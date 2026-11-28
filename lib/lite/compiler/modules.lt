@@ -921,7 +921,7 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
         }
     }
 
-    pkgCtxMod := if not frontend.isHostModuleIdentity(identity) {
+    pkgCtxMod := if not frontend.isHostModuleIdentity(identity) and not normPath.endsWith("/$preload.lt") {
         hostFs.findPackageContext(path, rootDir, projectRoot)
     } else {
         (found = false, path = "", display = "", identity = "", text = "")

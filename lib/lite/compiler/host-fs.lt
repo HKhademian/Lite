@@ -343,7 +343,7 @@ path: String, display: String, identity: String, text: String
 /** Walks up from `modulePath` to locate the owning package's optional `$context.lt` ambient context file. */
 pub findPackageContext := fn(modulePath: String, rootDir: String, projectRoot: String): (found: Bool, path: String, display: String, identity: String, text: String) {
     empty := (found = false, path = "", display = "", identity = "", text = "");
-    if modulePath == "" or path.baseName(modulePath) == "$context.lt" { return empty; }
+    if modulePath == "" or path.baseName(modulePath) == "$context.lt" or path.baseName(modulePath) == "$preload.lt" { return empty; }
     var dir := path.parentDir(modulePath);
     normRootDir := if rootDir =!= "" { path.normalize(rootDir) } else { "" };
     normProjRoot := if projectRoot =!= "" { path.normalize(projectRoot) } else { "" };
@@ -381,7 +381,7 @@ pub findPackageContext := fn(modulePath: String, rootDir: String, projectRoot: S
 pub findPackagePreload := fn(modulePath: String, rootDir: String, projectRoot: String): (found: Bool, path: String, display: String, identity: String, text: String) {
     empty := (found = false, path = "", display = "", identity = "", text = "");
     base := path.baseName(modulePath);
-    if modulePath == "" or base == "$preload.lt" or base == "$context.lt" { return empty; }
+    if modulePath == "" or base == "$preload.lt" { return empty; }
     var dir := path.parentDir(modulePath);
     normRootDir := if rootDir =!= "" { path.normalize(rootDir) } else { "" };
     normProjRoot := if projectRoot =!= "" { path.normalize(projectRoot) } else { "" };
