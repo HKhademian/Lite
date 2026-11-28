@@ -80,7 +80,7 @@ extraHostFunction := fn(moduleIdentity: String, name: String, rawParams: String,
         inp := "FrameInput@(open:Bool,width:Int,height:Int,pointerX:Float,pointerY:Float,pointerDown:Bool,key:String,deltaMs:Int)";
         dSurf := "Surface@(handle:Int)";
         dTex := "Texture@(handle:Int,width:Int,height:Int)";
-        dCol := "Color@(r:Float,g:Float,b:Float,a:Float)";
+        dCol := "Rgba<Float>@(r:Float,g:Float,b:Float,a:Float)";
         if name == "Surface.open" and params == "title=String|width=Int|height=Int" and result == dSurf { "lite$extraCanvasOpen" }
         else if name == "Surface.poll" and params == "surface=" + dSurf and result == inp { "lite$extraCanvasPoll" }
         else if name == "Surface.present" and params == "surface=" + dSurf and result == ir.VALUE_KIND_UNIT { "lite$extraCanvasPresent" }

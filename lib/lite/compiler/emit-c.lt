@@ -9248,11 +9248,11 @@ findCanvasRecordKind := fn(seedKinds: List<String>, name: String, fields: String
 };
 
 /** Emits the self-contained C11 `gfx/canvas` runtime (native macOS AppKit/CoreGraphics window + headless RGBA framebuffer + PNG encoder + vitals). */
-emitCExtraCanvasHelpers := fn(calls: Set<String>, ptKind: String, rcKind: String, inpKind: String, vitKind: String, bndKind: String): Unit {
+emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: String, colKind: String, ptKind: String, rcKind: String, inpKind: String, vitKind: String, bndKind: String): Unit {
     if not usesExtraCanvasBuiltins(calls) { return; }
-    surfTag := frontend.cStructTag("(handle:Int)");
-    texTag := frontend.cStructTag("(handle:Int,width:Int,height:Int)");
-    colTag := frontend.cStructTag("(r:Float,g:Float,b:Float,a:Float)");
+    surfTag := frontend.cStructTag(surfKind);
+    texTag := frontend.cStructTag(texKind);
+    colTag := frontend.cStructTag(colKind);
     ptTag := frontend.cStructTag(ptKind);
     rcTag := frontend.cStructTag(rcKind);
     inpTag := frontend.cStructTag(inpKind);
@@ -10372,15 +10372,18 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         }
     }
     hasExtraCanvas := usesExtraCanvasBuiltins(calls);
+    surfCanvasKind := findCanvasRecordKind(seedKinds, "Surface", "handle:Int", "(handle:Int)");
+    texCanvasKind := findCanvasRecordKind(seedKinds, "Texture", "handle:Int,width:Int,height:Int", "(handle:Int,width:Int,height:Int)");
+    colCanvasKind := findCanvasRecordKind(seedKinds, "Rgba<Float>", "r:Float,g:Float,b:Float,a:Float", "(r:Float,g:Float,b:Float,a:Float)");
     ptCanvasKind := findCanvasRecordKind(seedKinds, "Point", "x:Float,y:Float", "(x:Float,y:Float)");
     rcCanvasKind := findCanvasRecordKind(seedKinds, "Rect", "x:Float,y:Float,width:Float,height:Float", "(x:Float,y:Float,width:Float,height:Float)");
     inpCanvasKind := findCanvasRecordKind(seedKinds, "FrameInput", "open:Bool,width:Int,height:Int,pointerX:Float,pointerY:Float,pointerDown:Bool,key:String,deltaMs:Int", "(open:Bool,width:Int,height:Int,pointerX:Float,pointerY:Float,pointerDown:Bool,key:String,deltaMs:Int)");
     vitCanvasKind := findCanvasRecordKind(seedKinds, "Vitals", "frameCount:Int,frameTimeMs:Float,avgFrameTimeMs:Float,fps:Float,targetFps:Float,cpuTimeMs:Float,memoryBytes:Int,heapAllocs:Int,liveBytes:Int,tempPeakBytes:Int", "(frameCount:Int,frameTimeMs:Float,avgFrameTimeMs:Float,fps:Float,targetFps:Float,cpuTimeMs:Float,memoryBytes:Int,heapAllocs:Int,liveBytes:Int,tempPeakBytes:Int)");
     bndCanvasKind := findCanvasRecordKind(seedKinds, "Bounds", "x:Int,y:Int,width:Int,height:Int,fullscreen:Bool", "(x:Int,y:Int,width:Int,height:Int,fullscreen:Bool)");
     if hasExtraCanvas {
-        mut seedKinds.pushBack("(handle:Int)");
-        mut seedKinds.pushBack("(handle:Int,width:Int,height:Int)");
-        mut seedKinds.pushBack("(r:Float,g:Float,b:Float,a:Float)");
+        mut seedKinds.pushBack(surfCanvasKind);
+        mut seedKinds.pushBack(texCanvasKind);
+        mut seedKinds.pushBack(colCanvasKind);
         mut seedKinds.pushBack(ptCanvasKind);
         mut seedKinds.pushBack(rcCanvasKind);
         mut seedKinds.pushBack(inpCanvasKind);
@@ -11463,7 +11466,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     }
     emitCHostBuiltinHelpers(calls);
     emitCSoftBuiltinHelpers(calls, config);
-    emitCExtraCanvasHelpers(calls, ptCanvasKind, rcCanvasKind, inpCanvasKind, vitCanvasKind, bndCanvasKind);
+    emitCExtraCanvasHelpers(calls, surfCanvasKind, texCanvasKind, colCanvasKind, ptCanvasKind, rcCanvasKind, inpCanvasKind, vitCanvasKind, bndCanvasKind);
     emitCVmArenaHelpers(calls);
     if hasFunctions {
         if hasFnOutput { outLine("static int lt_io_status = 0;"); }
