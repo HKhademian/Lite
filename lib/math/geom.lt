@@ -1,57 +1,36 @@
 /** General-purpose N-dimensional and 2D/3D geometry primitives (`math/geom`) across TS and C11. */
 
+{ Number, Floating } := import "type/number";
 math := import "math/scalar";
-vec := import "math/vector";
-
-/** Outcome of a ray intersection query carrying the hit distance `t >= 0` when present. */
-pub RayHit := enum {
-    Miss;
-    Hit(Float);
-}
-
-/** True when `h` represents a valid intersection. */
-pub RayHit.isHit := fn(h: Self): Bool {
-    match h {
-        .Miss { false }
-        .Hit { true }
-    }
-};
-
-/** Returns the hit distance `t` when `h` is `.Hit(t)`, or `fallback` on `.Miss`. */
-pub RayHit.distanceOr := fn(h: Self, fallback: Float): Float {
-    match h {
-        .Miss { fallback }
-        .Hit(t) { t }
-    }
-};
+{ Vec, FVec2, Vec2 } := import "math/vector";
 
 /* ============================================================================
  * Generic N-Dimensional Box, Ray & Segment
  * ============================================================================ */
 
 /** Axis-aligned bounding box in `N` dimensions with component scalar type `T`. */
-pub Box := record<T: Type<math.Numeric>, N: Int> {
-    min: vec.Vec<T, N>;
-    max: vec.Vec<T, N>;
+pub Box := record<T: Type<Number>, N: Int> {
+    min: Vec<T, N>;
+    max: Vec<T, N>;
 }
 
 /** Constructs an axis-aligned `Box<T, N>` from `min` and `max` corners. */
-pub Box.fromMinMax := fn<T: Type<math.Numeric>, N: Int>(min: vec.Vec<T, N>, max: vec.Vec<T, N>): Self<T, N> {
-    Self<T, N> { min = min, max = max }
+pub Box.fromMinMax := fn<T: Type<Number>, N: Int>(min: Vec<T, N>, max: Vec<T, N>): Self<T, N> {
+    Self<T, N> { =min, =max }
 };
 
 /** Component-wise extent `max - min` of box `b`. */
-pub Box.size := fn<T: Type<math.Numeric>, N: Int>(b: Self<T, N>): vec.Vec<T, N> {
+pub Box.size := fn<T: Type<Number>, N: Int>(b: Self<T, N>): Vec<T, N> {
     b.max.sub(b.min)
 };
 
 /** Geometric center `(min + max) * 0.5` of a `Float` box `b`. */
-pub Box.center := fn<N: Int>(b: Self<Float, N>): vec.Vec<Float, N> {
+pub Box.center := fn<N: Int>(b: Self<Float, N>): Vec<Float, N> {
     b.min.add(b.max).scale(0.5)
 };
 
 /** True when point `p` lies inside or on the boundary of box `b`. */
-pub Box.containsPoint := fn<T: Type<math.Numeric>, N: Int>(b: Self<T, N>, p: vec.Vec<T, N>): Bool {
+pub Box.containsPoint := fn<T: Type<Number>, N: Int>(b: Self<T, N>, p: Vec<T, N>): Bool {
     loop 0..N as i {
         v := p.get(i);
         if v < b.min.get(i) or v > b.max.get(i) {
@@ -62,7 +41,7 @@ pub Box.containsPoint := fn<T: Type<math.Numeric>, N: Int>(b: Self<T, N>, p: vec
 };
 
 /** True when axis-aligned boxes `a` and `b` overlap or touch. */
-pub Box.intersects := fn<T: Type<math.Numeric>, N: Int>(a: Self<T, N>, b: Self<T, N>): Bool {
+pub Box.intersects := fn<T: Type<Number>, N: Int>(a: Self<T, N>, b: Self<T, N>): Bool {
     loop 0..N as i {
         if a.max.get(i) < b.min.get(i) or a.min.get(i) > b.max.get(i) {
             return false;
@@ -72,44 +51,44 @@ pub Box.intersects := fn<T: Type<math.Numeric>, N: Int>(a: Self<T, N>, b: Self<T
 };
 
 /** Returns the minimal box containing both `b` and point `p`. */
-pub Box.expandPoint := fn<T: Type<math.Numeric>, N: Int>(b: Self<T, N>, p: vec.Vec<T, N>): Self<T, N> {
+pub Box.expandPoint := fn<T: Type<Number>, N: Int>(b: Self<T, N>, p: Vec<T, N>): Self<T, N> {
     Box<T, N> { min = b.min.minComp(p), max = b.max.maxComp(p) }
 };
 
 /** Returns the minimal bounding box containing both `a` and `b`. */
-pub Box.unionBox := fn<T: Type<math.Numeric>, N: Int>(a: Self<T, N>, b: Self<T, N>): Self<T, N> {
+pub Box.unionBox := fn<T: Type<Number>, N: Int>(a: Self<T, N>, b: Self<T, N>): Self<T, N> {
     Box<T, N> { min = a.min.minComp(b.min), max = a.max.maxComp(b.max) }
 };
 
 /** Infinite ray `origin + dir * t` (`t >= 0`) in `N` dimensions. */
-pub Ray := record<T: Type<math.FloatScalar>, N: Int> {
-    origin: vec.Vec<T, N>;
-    dir: vec.Vec<T, N>;
+pub Ray := record<T: Type<Floating>, N: Int> {
+    origin: Vec<T, N>;
+    dir: Vec<T, N>;
 }
 
 /** Constructs an N-dimensional ray from `origin` and `dir`. */
-pub Ray.create := fn<T: Type<math.FloatScalar>, N: Int>(origin: vec.Vec<T, N>, dir: vec.Vec<T, N>): Self<T, N> {
-    Self<T, N> { origin = origin, dir = dir }
+pub Ray.create := fn<T: Type<Floating>, N: Int>(origin: Vec<T, N>, dir: Vec<T, N>): Self<T, N> {
+    Self<T, N> { =origin, =dir }
 };
 
 /** Evaluates `r.origin + r.dir * t` along ray `r`. */
-pub Ray.at := fn<T: Type<math.FloatScalar>, N: Int>(r: Self<T, N>, t: T): vec.Vec<T, N> {
+pub Ray.at := fn<T: Type<Floating>, N: Int>(r: Self<T, N>, t: T): Vec<T, N> {
     r.origin.add(r.dir.scale(t))
 };
 
-/** Slab intersection test between N-dimensional ray `r` and box `b` (`t >= 0`). */
-pub Ray.hitBox := fn<N: Int>(r: Self<Float, N>, b: Box<Float, N>): RayHit {
+/** Slab intersection test between N-dimensional ray `r` and box `b`, returning hit distance `.Some(t)` (`t >= 0`) or `.None`. */
+pub Ray.hitBox := fn<N: Int>(r: Self<Float, N>, b: Box<Float, N>): Option<Float> {
     var tMin := 0.0;
     var tMax := 0.0;
     var hasMax := false;
-    if N == 0 { return .Miss; }
+    if N == 0 { return .None; }
     loop 0..N as i {
         o := r.origin.get(i);
         d := r.dir.get(i);
         bMin := b.min.get(i);
         bMax := b.max.get(i);
-        if math.abs(d) <= 0.000000000001 {
-            if o < bMin or o > bMax { return .Miss; }
+        if math.isNearZero(d) {
+            if o < bMin or o > bMax { return .None; }
         } else {
             invD := 1.0 / d;
             t1 := (bMin - o) * invD;
@@ -119,46 +98,46 @@ pub Ray.hitBox := fn<N: Int>(r: Self<Float, N>, b: Box<Float, N>): RayHit {
             tMin = math.max(tMin, lo);
             tMax = if hasMax { math.min(tMax, hi) } else { hi };
             hasMax = true;
-            if tMax < tMin { return .Miss; }
+            if tMax < tMin { return .None; }
         }
     }
     if hasMax and tMax >= 0.0 {
-        .Hit(tMin)
+        .Some(tMin)
     } else {
-        .Miss
+        .None
     }
 };
 
-/** Intersection test between N-dimensional ray `r` and `Ball<Float, N>` `s` (`t >= 0`). */
-pub Ray.hitBall := fn<N: Int>(r: Self<Float, N>, s: Ball<Float, N>): RayHit {
+/** Intersection test between N-dimensional ray `r` and `Ball<Float, N>` `s`, returning hit distance `.Some(t)` (`t >= 0`) or `.None`. */
+pub Ray.hitBall := fn<N: Int>(r: Self<Float, N>, s: Ball<Float, N>): Option<Float> {
     a := r.dir.dot(r.dir);
-    if a <= 0.000000000001 { return .Miss; }
+    if math.isNearZero(a) { return .None; }
     oc := r.origin.sub(s.center);
     b := oc.dot(r.dir);
     c := oc.dot(oc) - (s.radius * s.radius);
     disc := (b * b) - (a * c);
-    if disc < 0.0 { return .Miss; }
+    if disc < 0.0 { return .None; }
     rootDisc := math.sqrt(disc);
-    t0 := (0.0 - b - rootDisc) / a;
-    if t0 >= 0.0 { return .Hit(t0); }
-    t1 := (0.0 - b + rootDisc) / a;
-    if t1 >= 0.0 { return .Hit(t1); }
-    .Miss
+    t0 := (-b - rootDisc) / a;
+    if t0 >= 0.0 { return .Some(t0); }
+    t1 := (-b + rootDisc) / a;
+    if t1 >= 0.0 { return .Some(t1); }
+    .None
 };
 
 /** Line segment between endpoints `a` and `b` in `N` dimensions. */
-pub Segment := record<T: Type<math.FloatScalar>, N: Int> {
-    a: vec.Vec<T, N>;
-    b: vec.Vec<T, N>;
+pub Segment := record<T: Type<Floating>, N: Int> {
+    a: Vec<T, N>;
+    b: Vec<T, N>;
 }
 
 /** Constructs an N-dimensional line segment between `a` and `b`. */
-pub Segment.create := fn<T: Type<math.FloatScalar>, N: Int>(a: vec.Vec<T, N>, b: vec.Vec<T, N>): Self<T, N> {
-    Self<T, N> { a = a, b = b }
+pub Segment.create := fn<T: Type<Floating>, N: Int>(a: Vec<T, N>, b: Vec<T, N>): Self<T, N> {
+    Self<T, N> { =a, =b }
 };
 
 /** Evaluates linear point `(1 - t) * a + t * b` along segment `s`. */
-pub Segment.at := fn<T: Type<math.FloatScalar>, N: Int>(s: Self<T, N>, t: T): vec.Vec<T, N> {
+pub Segment.at := fn<T: Type<Floating>, N: Int>(s: Self<T, N>, t: T): Vec<T, N> {
     s.a.lerp(s.b, t)
 };
 
@@ -179,9 +158,9 @@ pub Rect := record {
     height: Float;
 }
 
-/** Constructs a 2D `Rect`. */
-pub Rect.create := fn(x: Float, y: Float, width: Float, height: Float): Self {
-    Self { x = x, y = y, width = width, height = height }
+/** Constructs a 2D `Rect` from `(x, y, width, height)`. */
+pub Rect.of := fn(x: Float, y: Float, width: Float, height: Float): Self {
+    Self { =x, =y, =width, =height }
 };
 
 /** Right edge `r.x + r.width`. */
@@ -196,12 +175,12 @@ pub Rect.area := fn(r: Self): Float {
 };
 
 /** Center point of `r`. */
-pub Rect.center := fn(r: Self): vec.FVec2 {
-    vec.vec2(r.x + (r.width * 0.5), r.y + (r.height * 0.5))
+pub Rect.center := fn(r: Self): FVec2 {
+    Vec2.of(r.x + (r.width * 0.5), r.y + (r.height * 0.5))
 };
 
 /** True when 2D point `p` lies inside or on the border of `r`. */
-pub Rect.containsPoint := fn(r: Self, p: vec.FVec2): Bool {
+pub Rect.containsPoint := fn(r: Self, p: FVec2): Bool {
     p.x() >= r.x and p.x() <= r.right() and p.y() >= r.y and p.y() <= r.bottom()
 };
 
@@ -218,8 +197,8 @@ pub Rect.inset := fn(r: Self, pad: Float): Self {
 };
 
 /** Generic N-dimensional sphere (`Ball<T, N>`) with `center` and `radius`. */
-pub Ball := record<T: Type<math.FloatScalar>, N: Int> {
-    center: vec.Vec<T, N>;
+pub Ball := record<T: Type<Floating>, N: Int> {
+    center: Vec<T, N>;
     radius: T;
 }
 
@@ -230,28 +209,28 @@ pub Circle := alias Ball<Float, 2>;
 pub Sphere := alias Ball<Float, 3>;
 
 /** Constructs an N-dimensional `Ball<T, N>` (also inherited as `Circle.create` and `Sphere.create`). */
-pub Ball.create := fn<T: Type<math.FloatScalar>, N: Int>(center: vec.Vec<T, N>, radius: T): Self<T, N> {
-    Self<T, N> { center = center, radius = radius }
+pub Ball.create := fn<T: Type<Floating>, N: Int>(center: Vec<T, N>, radius: T): Self<T, N> {
+    Self<T, N> { =center, =radius }
 };
 
 /** Area `PI * radius^2` of 2D `Circle` `c` (`0.0` for non-positive radius). */
-pub Ball.area := fn(c: Self<Float, 2>): Float {
+pub Circle.area := fn(c: Self): Float {
     if c.radius <= 0.0 { 0.0 } else { math.PI * c.radius * c.radius }
 };
 
 /** True when N-D point `p` lies inside or on the boundary of `b`. */
-pub Ball.containsPoint := fn<T: Type<math.FloatScalar>, N: Int>(b: Self<T, N>, p: vec.Vec<T, N>): Bool {
+pub Ball.containsPoint := fn<T: Type<Floating>, N: Int>(b: Self<T, N>, p: Vec<T, N>): Bool {
     b.center.sub(p).lengthSq() <= (b.radius * b.radius)
 };
 
 /** True when N-D balls `a` and `b` overlap or touch. */
-pub Ball.intersects := fn<T: Type<math.FloatScalar>, N: Int>(a: Self<T, N>, b: Self<T, N>): Bool {
+pub Ball.intersects := fn<T: Type<Floating>, N: Int>(a: Self<T, N>, b: Self<T, N>): Bool {
     rSum := a.radius + b.radius;
     a.center.sub(b.center).lengthSq() <= (rSum * rSum)
 };
 
 /** True when 2D circle `c` overlaps or touches rectangle `r`. */
-pub Ball.intersectsRect := fn(c: Self<Float, 2>, r: Rect): Bool {
+pub Circle.intersectsRect := fn(c: Self, r: Rect): Bool {
     cx := math.clamp(c.center.x(), r.x, r.right());
     cy := math.clamp(c.center.y(), r.y, r.bottom());
     dx := c.center.x() - cx;

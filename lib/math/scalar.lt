@@ -1,18 +1,9 @@
-/** Universal mathematical constants, closed numeric constraints, and pure Int/Float numeric helpers. */
+/** Universal mathematical constants and pure Int/Float numeric helpers. */
 
 { Number } := import "type/number";
 
 /** Default geometric floating-point tolerance (`1e-12`). */
 pub EPSILON := 1e-12;
-
-/** Closed type-constraint union covering all built-in signed integer types. */
-pub IntScalar := alias Int | Int8 | Int16 | Int32;
-
-/** Closed type-constraint union covering all built-in floating-point types. */
-pub FloatScalar := alias Float | Float32;
-
-/** Closed type-constraint union covering all built-in integer and floating-point types. */
-pub Numeric := alias IntScalar | FloatScalar;
 
 /** Ratio of a circle's circumference to its diameter. */
 pub PI := 3.141592653589793;

@@ -1,19 +1,12 @@
 /** Abstract, target-independent 2D desktop & headless drawing surface (`lite.gfx.surface.v1`). */
 
 { Color } := import "gfx/color";
+pub { Rect } := import "math/geom";
 
 /** 2D point in logical surface coordinates. */
 pub Point := record {
     x: Float;
     y: Float;
-}
-
-/** Axis-aligned rectangle in logical surface coordinates. */
-pub Rect := record {
-    x: Float;
-    y: Float;
-    width: Float;
-    height: Float;
 }
 
 /** Opaque nominal handle identifying an open abstract drawing surface. */
@@ -66,11 +59,6 @@ pub Texture := record {
 /** Constructs a `Point` from `(x, y)` coordinates. */
 pub Point.of := fn(x: Float, y: Float): Self {
     Self { =x, =y }
-};
-
-/** Constructs a `Rect` from `(x, y, width, height)`. */
-pub Rect.of := fn(x: Float, y: Float, width: Float, height: Float): Self {
-    Self { =x, =y, =width, =height }
 };
 
 /** Opens an abstract drawing surface with the requested logical title and dimensions. */
