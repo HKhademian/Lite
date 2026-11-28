@@ -77,36 +77,45 @@ functionalSrc :=
 "    and math.clamp(f32c, f32a, f32b) == f32b;\n" +
 "io.outputLine(\"scalar\", mathCheck, genericScalar);\n" +
 "\n" +
-"/* 2. Generic Vec<T, N> across Int, Int32, Float, Float32 and mut setters */\n" +
-"iv1 := vec.vec2(3, 4);\n" +
-"iv2 := vec.vec2(1, -2);\n" +
+"/* 2. Generic Vec<T, N> across Int, Int32, Float, Float32, Index/IndexMut, and mut setters */\n" +
+"iv1 := vec.Vec2.of(3, 4);\n" +
+"iv2 := vec.Vec2.of(1, -2);\n" +
 "ivSum := iv1.add(iv2);\n" +
 "ivNeg := iv2.neg();\n" +
 "mut v32: vec.Vec<Int32, 3> = vec.Vec<Int32, 3>.splat(i32b);\n" +
-"mut v32.setX(2);\n" +
+"v32[0] = 2;\n" +
 "mut v32.setY(3);\n" +
 "mut v32.set(2, 6);\n" +
-"fvA := vec.vec3(1.0, 2.0, 3.0);\n" +
-"fvB := vec.vec3(4.0, 6.0, 3.0);\n" +
+"fvA := vec.Vec3.of(1.0, 2.0, 3.0);\n" +
+"fvB := vec.Vec3.of(4.0, 6.0, 3.0);\n" +
 "fvLerp := fvA.lerp(fvB, 0.5);\n" +
 "fvZero := vec.FVec4.zeroed();\n" +
-"mut fvMut := vec.vec4(0.1, 0.2, 0.3, 1.0);\n" +
+"mut fvMut := vec.Vec4.of(0.1, 0.2, 0.3, 1.0);\n" +
 "mut fvMut.setZ(0.8);\n" +
 "mut fvMut.setW(0.5);\n" +
 "vf32a := vec.Vec.from([f32b, f32c]);\n" +
 "vf32b := vec.Vec2.splat(f32b);\n" +
+"v32Alias: vec.Vec3<Int32> = v32;\n" +
+"epsCheck := math.isNearZero(0.0) and math.isNearZero(1e-13) and not math.isNearZero(0.01)\n" +
+"    and near(math.safeDiv(6.0, 2.0), 3.0) and near(math.safeDiv(6.0, 0.0, -9.0), -9.0);\n" +
 "vecCheck :=\n" +
-"    iv1.dim() == 2\n" +
+"    epsCheck\n" +
+"    and iv1.dim() == 2 and iv1[0] == 3 and iv1[1] == 4\n" +
 "    and iv1.dot(iv2) == -5\n" +
 "    and ivSum.x() == 4 and ivSum.y() == 2\n" +
 "    and ivNeg.x() == -1 and ivNeg.y() == 2\n" +
-"    and v32.x() == 2 and v32.y() == 3 and v32.z() == 6\n" +
+"    and v32Alias.x() == 2 and v32Alias.y() == 3 and v32Alias.z() == 6\n" +
 "    and v32.lengthSq() == 49\n" +
-"    and near(fvA.distance(vec.vec3(1.0, 6.0, 6.0)), 5.0)\n" +
+"    and near(fvA.distance(vec.Vec3.of(1.0, 6.0, 6.0)), 5.0)\n" +
 "    and near(fvLerp.x(), 2.5) and near(fvLerp.y(), 4.0) and near(fvLerp.z(), 3.0)\n" +
 "    and near(fvZero.w(), 0.0)\n" +
 "    and near(fvMut.r(), 0.1) and near(fvMut.g(), 0.2) and near(fvMut.b(), 0.8) and near(fvMut.a(), 0.5)\n" +
-"    and near(vec.vec2(3.0, 4.0).normalize().x(), 0.6)\n" +
+"    and near(vec.Vec2.of(3.0, 4.0).normalize().x(), 0.6)\n" +
+"    and vec.FVec2.ZERO.isNearZero()\n" +
+"    and vec.FVec2.ZERO.tryNormalize().isNone()\n" +
+"    and vec.Vec2.of(3.0, 4.0).tryNormalize().isSome()\n" +
+"    and near(vec.FVec2.ZERO.normalizeOr(vec.FVec2.UNIT_X).x(), 1.0)\n" +
+"    and near(vec.FVec2.UNIT_Y.y(), 1.0)\n" +
 "    and near(vf32a.dot(vf32b), 8.25);\n" +
 "io.outputLine(\"vecN\", vecCheck);\n" +
 "iv5: vec.IVec<5> = vec.IVec.from([1, 2, 3, 4, 5]);\n" +
@@ -116,46 +125,46 @@ functionalSrc :=
 "    fv5.dim() == 5 and near(fv5.get(4), 1.5), iv4.dim() == 4 and iv4.w() == 4);\n" +
 "\n" +
 "/* 3. math/geom generic Box<T, N>, Ray<T, N>, Segment<T, N>, Ball<T, N>, and 2D/3D shapes */\n" +
-"iboxA := geom.Box.fromMinMax(vec.vec2(0, 0), vec.vec2(4, 6));\n" +
-"iboxB := geom.Box.fromMinMax(vec.vec2(3, 5), vec.vec2(8, 9));\n" +
-"iboxExp := iboxA.expandPoint(vec.vec2(-2, 10));\n" +
-"fbox3 := geom.Box.fromMinMax(vec.vec3(2.0, -1.0, -1.0), vec.vec3(4.0, 1.0, 1.0));\n" +
-"rayHit3 := geom.Ray.create(vec.vec3(0.0, 0.0, 0.0), vec.vec3(1.0, 0.0, 0.0));\n" +
-"rayMiss3 := geom.Ray.create(vec.vec3(0.0, 5.0, 0.0), vec.vec3(1.0, 0.0, 0.0));\n" +
+"iboxA := geom.Box.fromMinMax(vec.Vec2.of(0, 0), vec.Vec2.of(4, 6));\n" +
+"iboxB := geom.Box.fromMinMax(vec.Vec2.of(3, 5), vec.Vec2.of(8, 9));\n" +
+"iboxExp := iboxA.expandPoint(vec.Vec2.of(-2, 10));\n" +
+"fbox3 := geom.Box.fromMinMax(vec.Vec3.of(2.0, -1.0, -1.0), vec.Vec3.of(4.0, 1.0, 1.0));\n" +
+"rayHit3 := geom.Ray.create(vec.Vec3.of(0.0, 0.0, 0.0), vec.Vec3.of(1.0, 0.0, 0.0));\n" +
+"rayMiss3 := geom.Ray.create(vec.Vec3.of(0.0, 5.0, 0.0), vec.Vec3.of(1.0, 0.0, 0.0));\n" +
 "hBox1 := rayHit3.hitBox(fbox3);\n" +
 "hBox2 := rayMiss3.hitBox(fbox3);\n" +
-"seg2 := geom.Segment.create(vec.vec2(1.0, 1.0), vec.vec2(4.0, 5.0));\n" +
-"r1 := geom.Rect.create(0.0, 0.0, 10.0, 6.0);\n" +
-"c1: geom.Ball<Float, 2> = geom.Circle.create(vec.vec2(12.0, 3.0), 2.5);\n" +
-"s1: geom.Ball<Float, 3> = geom.Sphere.create(vec.vec3(5.0, 0.0, 0.0), 1.0);\n" +
-"b2Gen := geom.Ball.create(vec.vec2(5.0, 0.0), 1.0);\n" +
-"hb2 := geom.Ray.create(vec.ZERO2, vec.vec2(1.0, 0.0)).hitBall(b2Gen);\n" +
-"hs1 := geom.Ray.create(vec.ZERO3, vec.UNIT_X3).hitBall(s1);\n" +
-"hs2 := geom.Ray.create(vec.vec3(5.0, 0.0, 0.0), vec.UNIT_X3).hitBall(s1);\n" +
-"hs3 := geom.Ray.create(vec.vec3(0.0, 3.0, 0.0), vec.UNIT_X3).hitBall(s1);\n" +
-"boxDist := match hBox1 { .Hit(d) { d } .Miss { -1.0 } };\n" +
+"seg2 := geom.Segment.create(vec.Vec2.of(1.0, 1.0), vec.Vec2.of(4.0, 5.0));\n" +
+"r1 := geom.Rect.of(0.0, 0.0, 10.0, 6.0);\n" +
+"c1: geom.Ball<Float, 2> = geom.Circle.create(vec.Vec2.of(12.0, 3.0), 2.5);\n" +
+"s1: geom.Ball<Float, 3> = geom.Sphere.create(vec.Vec3.of(5.0, 0.0, 0.0), 1.0);\n" +
+"b2Gen := geom.Ball.create(vec.Vec2.of(5.0, 0.0), 1.0);\n" +
+"hb2 := geom.Ray.create(vec.FVec2.ZERO, vec.Vec2.of(1.0, 0.0)).hitBall(b2Gen);\n" +
+"hs1 := geom.Ray.create(vec.FVec3.ZERO, vec.FVec3.UNIT_X).hitBall(s1);\n" +
+"hs2 := geom.Ray.create(vec.Vec3.of(5.0, 0.0, 0.0), vec.FVec3.UNIT_X).hitBall(s1);\n" +
+"hs3 := geom.Ray.create(vec.Vec3.of(0.0, 3.0, 0.0), vec.FVec3.UNIT_X).hitBall(s1);\n" +
+"boxDist := match hBox1 { .Some(d) { d } .None { -1.0 } };\n" +
 "geomCheck :=\n" +
 "    iboxA.size().x() == 4 and iboxA.size().y() == 6\n" +
-"    and iboxA.containsPoint(vec.vec2(4, 3))\n" +
-"    and not iboxA.containsPoint(vec.vec2(5, 3))\n" +
+"    and iboxA.containsPoint(vec.Vec2.of(4, 3))\n" +
+"    and not iboxA.containsPoint(vec.Vec2.of(5, 3))\n" +
 "    and iboxA.intersects(iboxB)\n" +
 "    and iboxExp.min.x() == -2 and iboxExp.max.y() == 10\n" +
 "    and iboxA.unionBox(iboxB).max.x() == 8\n" +
 "    and near(fbox3.center().x(), 3.0)\n" +
-"    and hBox1.isHit() and near(boxDist, 2.0) and near(hBox1.distanceOr(-1.0), 2.0)\n" +
-"    and not hBox2.isHit() and hBox2.distanceOr(-1.0) == -1.0\n" +
+"    and hBox1.isSome() and near(boxDist, 2.0) and near(hBox1.unwrapOr(-1.0), 2.0)\n" +
+"    and hBox2.isNone() and hBox2.unwrapOr(-1.0) == -1.0\n" +
 "    and near(rayHit3.at(2.0).x(), 2.0)\n" +
 "    and near(seg2.length(), 5.0) and near(seg2.at(0.5).y(), 3.0)\n" +
-"    and r1.containsPoint(vec.vec2(10.0, 6.0))\n" +
+"    and r1.containsPoint(vec.Vec2.of(10.0, 6.0))\n" +
 "    and r1.inset(1.0).area() == 32.0\n" +
 "    and c1.intersectsRect(r1)\n" +
 "    and c1.area() > 19.0\n" +
-"    and not c1.containsPoint(vec.vec2(0.0, 0.0))\n" +
-"    and s1.containsPoint(vec.vec3(5.0, 0.5, 0.0))\n" +
-"    and near(hb2.distanceOr(-1.0), 4.0)\n" +
-"    and near(hs1.distanceOr(-1.0), 4.0)\n" +
-"    and near(hs2.distanceOr(-1.0), 1.0)\n" +
-"    and not hs3.isHit();\n" +
+"    and not c1.containsPoint(vec.Vec2.of(0.0, 0.0))\n" +
+"    and s1.containsPoint(vec.Vec3.of(5.0, 0.5, 0.0))\n" +
+"    and near(hb2.unwrapOr(-1.0), 4.0)\n" +
+"    and near(hs1.unwrapOr(-1.0), 4.0)\n" +
+"    and near(hs2.unwrapOr(-1.0), 1.0)\n" +
+"    and hs3.isNone();\n" +
 "arrI := Array<Int, 4>.filled(9);\n" +
 "mut arrM := Array.filled<Int, 3>(1);\n" +
 "mut arrM.fill(7);\n" +
@@ -163,8 +172,8 @@ functionalSrc :=
 "arrZ := Array<Int, 4>.zeroed();\n" +
 "arrZ2 := Array.zeroed<Float, 2>();\n" +
 "ivZero := vec.IVec3.zeroed();\n" +
-"ivGen2: vec.Vec2<Int> = vec.vec2(3, 4);\n" +
-"fvGen2: vec.Vec2<Float> = vec.vec2(3.0, 4.0);\n" +
+"ivGen2: vec.Vec2<Int> = vec.Vec2.of(3, 4);\n" +
+"fvGen2: vec.Vec2<Float> = vec.Vec2.of(3.0, 4.0);\n" +
 "arrCheck :=\n" +
 "    arrI.length() == 4 and arrI[0] == 9 and arrI[3] == 9\n" +
 "    and arrM[0] == 7 and arrM[2] == 7\n" +
@@ -173,9 +182,9 @@ functionalSrc :=
 "    and arrZ2.length() == 2 and arrZ2[1] == 0.0\n" +
 "    and ivZero.x() == 0 and ivZero.z() == 0\n" +
 "    and ivGen2.x() == 3 and ivGen2.y() == 4\n" +
-"    and near(fvGen2.cross2(vec.vec2(1.0, 2.0)), 2.0)\n" +
-"    and vec.ZERO2.x() == 0.0 and vec.ZERO2.y() == 0.0\n" +
-"    and vec.ZERO4.w() == 0.0\n" +
+"    and near(fvGen2.cross2(vec.Vec2.of(1.0, 2.0)), 2.0)\n" +
+"    and vec.FVec2.ZERO.x() == 0.0 and vec.FVec2.ZERO.y() == 0.0\n" +
+"    and vec.FVec4.ZERO.w() == 0.0\n" +
 "    and vec.Vec2.of(3, 4).y() == 4\n" +
 "    and near(vec.FVec3.of(1.0, 2.0, 3.0).z(), 3.0)\n" +
 "    and vec.IVec4.of(1, 2, 3, 4).w() == 4\n" +
@@ -242,4 +251,23 @@ rejectClampString :=
 compilerTest.assertCompileErrorContains(root, tsComp, "reject clamp<String> ts", rejectClampString, "does not satisfy constraint");
 if ccInfo.available {
     compilerTest.assertCompileErrorContains(root, cComp, "reject clamp<String> c", rejectClampString, "does not satisfy constraint");
+}
+
+rejectVec2Z :=
+"vec := import \"math/vector\";\n" +
+"v := vec.Vec2.of(1.0, 2.0);\n" +
+"_ := v.z();\n";
+compilerTest.assertCompileErrorContains(root, tsComp, "reject Vec2.z ts", rejectVec2Z, "has no field or operation z");
+if ccInfo.available {
+    compilerTest.assertCompileErrorContains(root, cComp, "reject Vec2.z c", rejectVec2Z, "has no field or operation z");
+}
+
+rejectSphereArea :=
+"vec := import \"math/vector\";\n" +
+"geom := import \"math/geom\";\n" +
+"s := geom.Sphere.create(vec.FVec3.ZERO, 1.0);\n" +
+"_ := s.area();\n";
+compilerTest.assertCompileErrorContains(root, tsComp, "reject Sphere.area ts", rejectSphereArea, "has no field or operation area");
+if ccInfo.available {
+    compilerTest.assertCompileErrorContains(root, cComp, "reject Sphere.area c", rejectSphereArea, "has no field or operation area");
 }
