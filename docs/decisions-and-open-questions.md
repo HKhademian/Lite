@@ -1691,6 +1691,8 @@ The [capture and unwrapping reference](lite://doc/failure-capture-and-unwrapping
 
 ### Interfaces
 
+- Selected 2026-11-28. [Conformance declarations](lite://doc/composition-and-interfaces#providing-an-implementation) use `impl Target as Interface`. Interface-first `impl Interface for Target` is a temporary migration spelling. Completion requires rewriting live sources and removing its parser support.
+
 - Selected 2026-11-28. An interface can also constrain the [implementing type's API](lite://doc/composition-and-interfaces#instance-and-type-side-requirements). A type-side operation has no instance receiver and can return `Self`. Calls need a selected implementing type.
 
 - Selected 2026-11-28. [Composition and interfaces](lite://doc/composition-and-interfaces) defines bare interface parameters and locals, shared interface operations, and concrete, tagged, or runtime-selected lowering under one API. Type parameters belong in the generic header. The target-only implementation rule is a draft, and alias spelling and migration remain open.

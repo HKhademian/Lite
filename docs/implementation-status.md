@@ -33,6 +33,8 @@ Both TypeScript and native C11 targets share the self-hosted frontend and pass 3
 
 ## Remaining deferred items
 
+- [Target-first implementations](lite://doc/composition-and-interfaces#providing-an-implementation) will replace the current `impl Interface for Target` spelling after the source migration.
+
 - [Bare interface parameters and locals](lite://doc/composition-and-interfaces), interface-level operations, and adaptive dispatch under a single signature are selected design and await compiler work.
 
 - Package-local `$preload.lt` resolution (with `lib/$preload.lt` exposing `type/option` and `type/slice`) and explicit module ownership for `Rc`/`Slice`/`Simd`/`SimdNative`/`SoA` are shipped ([preload design](lite://doc/packages-and-preload)); automatic flat `({ ... })?` panic capture ([LP-0009](lite://doc/failure-capture-and-unwrapping)) remains open design work.

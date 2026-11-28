@@ -63,12 +63,12 @@ Codec := interface<T: Type> {
 that needs runtime choice can supply a typed factory. A runtime reference to
 an implementing type and its construction permissions need their own contract.
 
-Use the existing `impl Interface for Target` spelling for the first
-implementation phase. The target-first sketch `impl Target as Interface` is
-an alternative syntax from the discussion. It has no effect on ownership,
-lookup, or lowering. Inline and bodyless forms must both match required
-receiver kind, arguments, permissions, result and declared dependencies.
-Defaults can use the declared interface requirements and their lexical scope.
+Use target-first `impl Target as Interface` as the final spelling. The
+current interface-first form is a temporary bootstrap and source-migration
+bridge. The spelling change preserves ownership, lookup, and lowering.
+Inline and bodyless forms must both match required receiver kind,
+arguments, permissions, result and declared dependencies. Defaults can
+use the declared interface requirements and their lexical scope.
 
 A conformance has one identity for each resolved interface instance and
 concrete target. Two implementations may coexist for distinct instances such
@@ -264,8 +264,12 @@ both targets before claiming allocation or throughput guarantees.
 
 ## 6. Current-to-proposed language changes
 
-This is an additive migration at first. Keep the current source forms working
-while each new form gets its own TS and C11 acceptance and rejection cases.
+Use a temporary compatibility bridge for each source form selected for
+replacement. Add the new form, migrate maintained callers and compiler
+sources, then remove the old form from the compiler and tooling.
+Each retirement needs TS and C11 rejection cases and a clean inventory
+of live uses. Preserve forms that still express a distinct supported
+contract until their disposition is decided.
 In the examples below, **Today** describes the current compiler and
 **Change** describes the proposed increment. The
 [prototype checks](#prototype-checks) record which boundary cases were
@@ -463,17 +467,18 @@ impl Metric for FilterStage {
     measure := fn(self: Self): Int { self.passed };
 };
 
-// Header-based form
+// End state
 Metric := interface<V: Type> {
     measure: fn(self: Self): V;
 };
-impl Metric<Int> for FilterStage {
+impl FilterStage as Metric<Int> {
     measure := fn(self: Self): Int { self.passed };
 };
 ```
 
-Both declaration forms already exist in the compiler. In this example,
-a reader that uses `M.Value` can use `V` once its signature explicitly
+Both interface declaration forms already exist in the compiler. The
+end-state `impl` spelling requires the migration below. A reader that
+uses `M.Value` can use `V` once its signature explicitly
 constrains `M: Type<Metric<V>>` and the call can infer `V`. Keep shipped
 associated-type source working until migration rules are verified.
 
@@ -500,25 +505,45 @@ and from dynamic lowering in section 6.6.
 **Today.** The accepted forms are `impl Stage for Cat { ... }`,
 `impl Stage for Cat;`, and `pub impl<T: Type> Stage for Box<T> { ... }`.
 The parser expects the interface first, then `for`, then the target.
-`impl Cat as Stage { ... }` is the discussed target-first alternative.
 Ownership is checked after resolving names. The current rule recognizes
 either interface ownership or target ownership.
 
-**Change if the target-first form is selected.** Add
+**Change.** The final grammar uses
 `[pub] impl[<params>] Target as Interface { ... }` and its bodyless
 `;` form. Preserve generic parameter scope over both type expressions
-and the implementation body. Normalize both spellings to the same
-target, interface, generic binders, visibility and body before conformance
-checking. This makes a pair written in both styles a duplicate.
-Add malformed separator, missing type, wrong role, missing-method,
-generic-overlap and cross-module tests. Update formatter and diagnostics
-alongside the parser. Keep interface-first source accepted until a
-separate migration is chosen.
+and the implementation body. For example:
+
+```text
+impl Cat as Stage {
+    label := fn(self: Self): String { "cat" };
+};
+impl Dog as Stage;
+pub impl<T: Type> Box<T> as Stage { ... };
+```
+
+1. **Add the bridge.** Accept the target-first spelling alongside the
+   interface-first spelling. Parse both into the same conformance. Preserve
+   the target, interface, generic binders, visibility and body. A pair
+   written in both styles is a duplicate. Add malformed separator,
+   missing type, wrong role, missing-method, generic-overlap and
+   cross-module cases. Update the formatter and diagnostics with the parser.
+2. **Migrate all live uses.** Rewrite declarations in compiler sources,
+   libraries, samples, test fixtures, embedded source strings, executable
+   docs, and tooling. Check inline, bodyless, public, generic, multiline,
+   alias-qualified, and module-qualified declarations. Use a syntax-aware
+   inventory for the final sweep. Retain the old spelling in clearly
+   marked historical examples and the rejection cases that verify removal.
+3. **Remove the bridge.** Delete the interface-first parsing and formatting
+   paths. Require both targets and the language checker to reject the old
+   spelling. A diagnostic may show its replacement. Rebuild and verify the
+   final seed using only target-first compiler sources. The migration is
+   complete when maintained code uses the new spelling and the released
+   compiler accepts only that spelling.
 
 Resolve the target-only ownership draft independently of spelling.
 An alias may be considered as a spelling for an owned target, and
 cannot act as a grant to implement foreign types. Check duplicate
-identity after alias expansion in either `impl` order.
+identity after alias expansion.
 
 ### Prototype checks
 
@@ -592,12 +617,16 @@ In `interfaces.lt`, `frontend.lt`, `frontend-types.lt` and
 calls. Replace first-match overlap behavior with a deterministic check.
 Cover default method checking and add type-side requirements, including
 inline and bodyless implementations. Establish how defaults and explicit
-qualified calls identify their contract. Record the ownership migration
+qualified calls identify their contract. Prepare the target-first syntax
+bridge and verify that both spellings register the same conformance.
+Record the ownership migration
 decision before tightening the existing ownership check.
 
 **Exit gate.** Concrete, bounded, and shipped `dyn` calls agree on the
 implementation. Reversing the declarations of an overlapping pair fails
 in both orders. Type-side calls need a selected implementing type.
+The bridge accepts target-first source on both targets and rejects
+duplicate pairs declared using both forms.
 
 ### 2. Add owner patterns and scoped set extensions
 
@@ -677,19 +706,24 @@ the same `Block<64>`. Invalid constants are rejected even when the
 implementation is unused. Shared `DIM` still evaluates to `64`. Compiled
 metadata appears at runtime only where the program requires it.
 
-### 7. Integrate and migrate
+### 7. Migrate maintained source and remove the bridges
 
 Update formatter, syntax highlighting, checker entry points, diagnostics,
 handbook, and examples with each accepted form. Port
 [the plugin pipeline](lite://repo/samples/programs/records/plugin-pipeline.lts)
 once it can demonstrate both paths. Assess associated-type uses and
 existing orphan-rule conformances before selecting their migrations.
-Promote the generated seeds with the existing bootstrap verification.
-Adopt new syntax in compiler sources only after support and seed promotion
-are verified, in a separate atomic increment.
+Use the verified migration seed to rewrite every maintained use of
+`impl Interface for Target` to `impl Target as Interface`. Keep support,
+source adoption, and removal as separate atomic increments. Build and
+verify the migrated source with the bridge before removing the old parser
+and formatter branches. Promote the final seeds using the existing
+bootstrap checks and the [breaking source-form migration process](lite://doc/evolving-language#breaking-source-form-migrations).
 
 **Exit gate.** Migrated samples and their explanations agree with the
-accepted contract. The promoted seed can reproduce itself on both targets.
+accepted contract. The source inventory contains no remaining live use
+of interface-first `impl`. Both targets and the checker reject it. The
+final seed can reproduce itself on both targets.
 
 ## 8. Planned regression cases
 
@@ -706,6 +740,12 @@ fault behavior where applicable, and relevant codegen assertions.
   results. A call through `Stage` must print its implementation's literal.
   Reject overlapping generic and concrete conformances in both orders and
   report both declarations.
+- **IMPL-MIGRATION-01.** The bridge accepts equivalent public, generic,
+  inline and bodyless declarations in both spellings. A mixed-spelling
+  duplicate is rejected. After retirement, run the corresponding
+  target-first cases on both targets and require a syntax diagnostic for
+  interface-first input. Verify the maintained-source inventory and
+  final three-generation bootstrap.
 - **OWNER-01.** `FVec<3>.DIM` evaluates to `3` through `FVec<3>` and
   `Vec<Float, 3>` in an importing module. `FVec<3>.toVec<Int>()` type-checks
   as `Vec<Int, 3>`. Reject an owner constraint mismatch, an unbound owner

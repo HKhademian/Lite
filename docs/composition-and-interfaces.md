@@ -5,13 +5,16 @@ a parameter or local binding. A single declaration supports concrete and
 runtime-selected calls. An interface can require operations on an instance
 or on the implementing type itself. Interface-level operations use ordinary
 type-attached operation syntax. Interface type parameters belong in the
-generic header.
+generic header. Implementations use the target-first form
+`impl Target as Interface`.
 
 **Compiler status.** TS and C11 already support nominal `interface` and `impl`,
 default methods, interface bounds, associated types, and explicit borrowed
 `dyn Interface` and `mut dyn Interface`. Bare interface value positions,
 interface-level operations, type-side requirements, and the adaptive
-lowering in this specification still need implementation. The
+lowering in this specification still need implementation. The current
+compiler accepts `impl Interface for Target`. The migration will replace
+that spelling with the target-first form. The
 target-ownership rule below is a draft.
 See [implementation status](lite://doc/implementation-status).
 
@@ -78,19 +81,20 @@ open.
 
 ## Providing an implementation
 
-An inline implementation defines the required methods. In an `impl`, `Self`
+Write `impl Target as Interface` with the implementing type first. An
+inline implementation defines the required methods. In an `impl`, `Self`
 is the implementing type. A bodyless implementation uses existing type
 operations with matching signatures and the interface's applicable defaults.
 
 ```text
 FilterStage := record { name: String; passed: Int; };
 
-impl Stage for FilterStage {
+impl FilterStage as Stage {
     label := fn(self: Self): String { self.name + ":" + self.passed.toText() };
 };
 
 FilterStage.measure := fn(self: Self): Int { self.passed };
-impl Metric<Int> for FilterStage;
+impl FilterStage as Metric<Int>;
 ```
 
 The compiler substitutes the interface arguments and `Self`, then checks
@@ -109,8 +113,12 @@ Conformance is unique for a resolved pair of interface instance and concrete
 type. Separate instances, such as `Metric<Int>` and `Metric<Float>`, are
 different contracts. Duplicate implementations and overlapping generic
 patterns for the same pair must be diagnosed. In particular, an
-unrestricted `impl<T: Type> Stage for Box<T>` overlaps an
-`impl Stage for Box<Int>`. Declaration order has no role in selection.
+unrestricted `impl<T: Type> Box<T> as Stage` overlaps an
+`impl Box<Int> as Stage`. Declaration order has no role in selection.
+
+The [migration plan](lite://doc/interfaces-and-type-extensions-plan) uses
+both spellings temporarily so the compiler and its callers can migrate.
+The final compiler rejects interface-first declarations.
 
 ### Implementation ownership
 
@@ -123,7 +131,7 @@ record adapter and implement the interface for that new identity.
 
 A transparent `alias` preserves the target's identity and ownership. Whether
 an owner may spell an `impl` target through an alias is open. If allowed,
-`impl Stage for LocalAlias` and `impl Stage for Original` denote the same
+`impl LocalAlias as Stage` and `impl Original as Stage` denote the same
 conformance whenever the alias resolves to `Original`. An alias of an
 imported type never confers ownership over that type. See
 [aliases and distinct types](lite://doc/type-aliases).
