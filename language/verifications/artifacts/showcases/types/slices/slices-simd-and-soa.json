@@ -3,7 +3,7 @@
   "kind": "showcase",
   "source": {
     "file": "../../../../../showcases/types/slices/slices-simd-and-soa.lts",
-    "hash": "sha256:271a490b8420e66979c4e88921f1bc56b36146ebc7ddaf68581678d4d05a61bb"
+    "hash": "sha256:eeb58b31b739c895ae92eb0826a55ab6482e33c5205d4a961898ae6ea601c22f"
   },
   "features": [
     "feature.types.slices.borrowed-and-split",

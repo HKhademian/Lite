@@ -3,7 +3,7 @@
   "kind": "example",
   "source": {
     "file": "../../../../../examples/types/layout/option-simd-soa.lts",
-    "hash": "sha256:d4780473ae37e3419db2850d7a7cf78421a0bc37cd84ff31c860c98c45f1aa98"
+    "hash": "sha256:18dbe863a72bf55882e573f46ce84af2bfd4da00e33e59fbf109ba2f3ab159f9"
   },
   "features": [
     "feature.types.layout.option-simd-soa"

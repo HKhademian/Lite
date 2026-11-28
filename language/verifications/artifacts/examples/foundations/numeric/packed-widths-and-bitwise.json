@@ -3,7 +3,7 @@
   "kind": "example",
   "source": {
     "file": "../../../../../examples/foundations/numeric/packed-widths-and-bitwise.lts",
-    "hash": "sha256:7dd59a720dec4cedbb28f156d07a9dd37465d48f12aec16dcf7b95b3d3eb855f"
+    "hash": "sha256:896dc84d1d2d883140c6bf494204efebe31ff8e675a6861ba82101da7dd39e25"
   },
   "features": [
     "feature.numeric.widths.packed-bitwise"
