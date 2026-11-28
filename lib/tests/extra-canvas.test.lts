@@ -28,41 +28,48 @@ makeSrc := fn(outPng: String): String {
     "canvas := import \"gfx/surface\";\n" +
     "\n" +
     "zero: color.Color;\n" +
-    "io.outputLine(zero.red8(), zero.green8(), zero.blue8(), zero.alpha8());\n" +
+    "z8 := color.Rgba8.fromColor(zero);\n" +
+    "io.outputLine(cast<Int>(z8.r), cast<Int>(z8.g), cast<Int>(z8.b), cast<Int>(z8.a));\n" +
     "c1 := color.Color.fromRgb8(255, 128, 0);\n" +
-    "io.outputLine(c1.red8(), c1.green8(), c1.blue8(), c1.alpha8());\n" +
-    "mid := color.BLACK.mix(color.WHITE, 0.5);\n" +
-    "io.outputLine(mid.red8(), mid.alpha8());\n" +
+    "c1_8 := color.Rgba8.fromColor(c1);\n" +
+    "io.outputLine(cast<Int>(c1_8.r), cast<Int>(c1_8.g), cast<Int>(c1_8.b), cast<Int>(c1_8.a));\n" +
+    "mid := color.Color.BLACK.lerp(color.Color.WHITE, 0.5);\n" +
+    "mid8 := color.Rgba8.fromColor(mid);\n" +
+    "io.outputLine(cast<Int>(mid8.r), cast<Int>(mid8.a));\n" +
     "h := color.Color.fromHsl(120.0, 1.0, 0.5);\n" +
-    "io.outputLine(h.red8(), h.green8(), h.blue8());\n" +
+    "h8 := color.Rgba8.fromColor(h);\n" +
+    "io.outputLine(cast<Int>(h8.r), cast<Int>(h8.g), cast<Int>(h8.b));\n" +
+    "r4 := color.Rgba4.fromColor(color.Color.WHITE);\n" +
     "r8 := color.Rgba8.fromColor(c1);\n" +
     "u32p := r8.packU32();\n" +
     "r8u := color.Rgba8.unpackU32(u32p);\n" +
+    "argbP := r8.packArgbU32();\n" +
+    "argbU := color.Rgba8.unpackArgbU32(argbP);\n" +
     "r16 := color.Rgba16.fromColor(color.Color.RED);\n" +
     "r32 := color.Rgba32.fromColor(color.Color.CYAN);\n" +
+    "rf8 := color.RgbaF8.fromColor(color.Color.RED);\n" +
     "rf16 := color.RgbaF16.fromColor(color.Color.BLUE);\n" +
     "rf32 := color.RgbaF32.fromColor(color.Color.GREEN);\n" +
-    "rf64 := color.RgbaF64.fromColor(color.Color.YELLOW);\n" +
-    "io.outputLine(cast<Int>(r8u.r), cast<Int>(r8u.g), cast<Int>(r16.r), cast<Int>(r32.g), rf16.toColor().blue8(), rf32.toColor().green8(), rf64.toColor().red8());\n" +
+    "io.outputLine(cast<Int>(r8u.r), cast<Int>(argbU.g), cast<Int>(r4.r), cast<Int>(r16.r), cast<Int>(r32.g), rf8.toColor().r == 1.0, rf16.toColor().b == 1.0, rf32.toColor().g == 1.0);\n" +
     "\n" +
     "surf := canvas.Surface.open(\"Test\", 64, 48);\n" +
     "inp := surf.poll();\n" +
     "io.outputLine(inp.open, inp.width, inp.height);\n" +
     "surf.clear(color.Color.fromRgb(0.1, 0.2, 0.3));\n" +
-    "surf.fillRect(canvas.rect(4.0, 4.0, 20.0, 12.0), canvas.RED);\n" +
-    "surf.strokeRect(canvas.rect(2.0, 2.0, 60.0, 44.0), 2.0, canvas.WHITE);\n" +
-    "surf.fillCircle(canvas.point(32.0, 24.0), 10.0, canvas.CYAN.withAlphaFloat(0.5));\n" +
-    "surf.strokeLine(canvas.point(0.0, 0.0), canvas.point(63.0, 47.0), 2.0, canvas.YELLOW);\n" +
-    "surf.setClipRect(canvas.rect(4.0, 4.0, 56.0, 40.0));\n" +
-    "surf.fillTriangle(canvas.point(10.0, 10.0), canvas.point(40.0, 12.0), canvas.point(22.0, 36.0), canvas.MAGENTA);\n" +
+    "surf.fillRect(canvas.Rect.of(4.0, 4.0, 20.0, 12.0), color.Color.RED);\n" +
+    "surf.strokeRect(canvas.Rect.of(2.0, 2.0, 60.0, 44.0), 2.0, color.Color.WHITE);\n" +
+    "surf.fillCircle(canvas.Point.of(32.0, 24.0), 10.0, color.Color.CYAN.withAlpha(0.5));\n" +
+    "surf.strokeLine(canvas.Point.of(0.0, 0.0), canvas.Point.of(63.0, 47.0), 2.0, color.Color.YELLOW);\n" +
+    "surf.setClipRect(canvas.Rect.of(4.0, 4.0, 56.0, 40.0));\n" +
+    "surf.fillTriangle(canvas.Point.of(10.0, 10.0), canvas.Point.of(40.0, 12.0), canvas.Point.of(22.0, 36.0), color.Color.MAGENTA);\n" +
     "surf.clearClipRect();\n" +
-    "surf.drawText(\"Score: 100% [a-z] {ok}\", canvas.point(4.0, 28.0), 7.0, canvas.WHITE);\n" +
+    "surf.drawText(\"Score: 100% [a-z] {ok}\", canvas.Point.of(4.0, 28.0), 7.0, color.Color.WHITE);\n" +
     "tex := canvas.Texture.create(4, 4);\n" +
-    "tex.setPixel(1, 1, canvas.GREEN);\n" +
-    "tex.setPixel(2, 2, canvas.YELLOW);\n" +
-    "surf.blit(tex, canvas.point(6.0, 6.0));\n" +
-    "surf.blitScaled(tex, canvas.rect(12.0, 6.0, 8.0, 8.0));\n" +
-    "io.outputLine(tex.width(), tex.height(), surf.isKeyDown(\"Space\"), surf.isKeyPressed(\"a\"), surf.isKeyReleased(\"a\"), surf.isPointerPressed(), surf.isPointerReleased(), surf.wheelDelta());\n" +
+    "tex.setPixel(1, 1, color.Color.GREEN);\n" +
+    "tex.setPixel(2, 2, color.Color.YELLOW);\n" +
+    "surf.blit(tex, canvas.Point.of(6.0, 6.0));\n" +
+    "surf.blitScaled(tex, canvas.Rect.of(12.0, 6.0, 8.0, 8.0));\n" +
+    "io.outputLine(tex.width, tex.height, surf.isKeyDown(\"Space\"), surf.isKeyPressed(\"a\"), surf.isKeyReleased(\"a\"), surf.isPointerPressed(), surf.isPointerReleased(), surf.wheelDelta());\n" +
     "tex.destroy();\n" +
     "m0 := canvas.scratchMark();\n" +
     "_tmpHud := \"HUD=\" + (42).toText();\n" +
@@ -92,7 +99,7 @@ expected :=
 "255 128 0 255\n" +
 "128 255\n" +
 "0 255 0\n" +
-"255 128 65535 4294967295 255 255 255\n" +
+"255 128 15 65535 4294967295 true true true\n" +
 "true 64 48\n" +
 "4 4 false false false false false 0\n" +
 "1 true true true true true\n" +
@@ -137,24 +144,25 @@ if ccInfo.available {
     /* 3. C11 AddressSanitizer + UBSan + 5,000-frame RSS stability leak gate (with frame-scratch HUD strings, triangles, clipping, and texture blits) */
     leakSrc :=
     "io := import \"core/io\";\n" +
+    "color := import \"gfx/color\";\n" +
     "canvas := import \"gfx/surface\";\n" +
     "surf := canvas.Surface.open(\"LeakCheck\", 160, 120);\n" +
     "surf.uncapFrameRate();\n" +
     "spr := canvas.Texture.create(4, 4);\n" +
-    "spr.setPixel(1, 1, canvas.GREEN);\n" +
+    "spr.setPixel(1, 1, color.Color.GREEN);\n" +
     "var rssStart := 0;\n" +
     "var i := 0;\n" +
     "loop i < 5000 {\n" +
     "    mk := canvas.scratchMark();\n" +
     "    _inp := surf.poll();\n" +
-    "    surf.clear(canvas.BLACK);\n" +
-    "    surf.setClipRect(canvas.rect(4.0, 4.0, 152.0, 112.0));\n" +
-    "    surf.fillRect(canvas.rect(10.0, 10.0, 40.0, 30.0), canvas.RED);\n" +
-    "    surf.fillTriangle(canvas.point(60.0, 15.0), canvas.point(110.0, 20.0), canvas.point(80.0, 60.0), canvas.YELLOW);\n" +
-    "    surf.fillCircle(canvas.point(80.0, 60.0), 20.0, canvas.CYAN.withAlphaFloat(0.5));\n" +
-    "    surf.blitScaled(spr, canvas.rect(120.0, 10.0, 16.0, 16.0));\n" +
+    "    surf.clear(color.Color.BLACK);\n" +
+    "    surf.setClipRect(canvas.Rect.of(4.0, 4.0, 152.0, 112.0));\n" +
+    "    surf.fillRect(canvas.Rect.of(10.0, 10.0, 40.0, 30.0), color.Color.RED);\n" +
+    "    surf.fillTriangle(canvas.Point.of(60.0, 15.0), canvas.Point.of(110.0, 20.0), canvas.Point.of(80.0, 60.0), color.Color.YELLOW);\n" +
+    "    surf.fillCircle(canvas.Point.of(80.0, 60.0), 20.0, color.Color.CYAN.withAlpha(0.5));\n" +
+    "    surf.blitScaled(spr, canvas.Rect.of(120.0, 10.0, 16.0, 16.0));\n" +
     "    hud := \"FRAME \" + i.toText() + \" SCORE=\" + (i * 10).toText();\n" +
-    "    surf.drawText(hud, canvas.point(12.0, 12.0), 14.0, canvas.WHITE);\n" +
+    "    surf.drawText(hud, canvas.Point.of(12.0, 12.0), 14.0, color.Color.WHITE);\n" +
     "    surf.clearClipRect();\n" +
     "    surf.present();\n" +
     "    canvas.scratchRewind(mk);\n" +
@@ -186,14 +194,15 @@ if ccInfo.available {
 /* 4. Host-driven `surface.run` callback loop parity (TS + C11) */
 runSrc :=
 "io := import \"core/io\";\n" +
+"color := import \"gfx/color\";\n" +
 "surf := import \"gfx/surface\";\n" +
 "win := surf.Surface.open(\"RunLoop\", 32, 24);\n" +
 "win.uncapFrameRate();\n" +
 "var frames := 0;\n" +
 "win.run(fn(inp: surf.FrameInput): Bool {\n" +
 "    if not inp.open { return false; }\n" +
-"    win.clear(surf.BLACK);\n" +
-"    win.fillRect(surf.rect(frames * 1.0, 2.0, 4.0, 4.0), surf.RED);\n" +
+"    win.clear(color.Color.BLACK);\n" +
+"    win.fillRect(surf.Rect.of(frames * 1.0, 2.0, 4.0, 4.0), color.Color.RED);\n" +
 "    frames = frames + 1;\n" +
 "    frames < 5\n" +
 "});\n" +

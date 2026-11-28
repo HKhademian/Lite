@@ -175,6 +175,7 @@ capturePath: String
     hasResize := hasTopLevelFn(source, "onSurfaceResize");
 
     header :=
+    "__lpColor := import \"gfx/color\";\n" +
     "__lpSurf := import \"gfx/surface\";\n" +
     "__lpIo := import \"core/io\";\n" +
     "__lpTime := import \"core/time\";\n";
@@ -198,52 +199,52 @@ capturePath: String
     "    whole.toText() + \".\" + (if frac < 0 { 0 } else { frac }).toText()\n" +
     "};\n" +
     "__lpApplyFps := fn(win: __lpSurf.Surface, mode: Int): Unit {\n" +
-    "    if mode == 0 { __lpSurf.setTargetFps(win, 60.0); }\n" +
-    "    else if mode == 1 { __lpSurf.setTargetFps(win, 30.0); }\n" +
-    "    else if mode == 2 { __lpSurf.setTargetFps(win, 120.0); }\n" +
-    "    else { __lpSurf.uncapFrameRate(win); }\n" +
+    "    if mode == 0 { win.setTargetFps(60.0); }\n" +
+    "    else if mode == 1 { win.setTargetFps(30.0); }\n" +
+    "    else if mode == 2 { win.setTargetFps(120.0); }\n" +
+    "    else { win.uncapFrameRate(); }\n" +
     "};\n" +
     "__lpDrawStageBar := fn(win: __lpSurf.Surface, winW: Int, barY: Int, barH: Int, visible: Bool, paused: Bool, muted: Bool, fpsMode: Int, debugOn: Bool, fullOn: Bool, hudFps: Int): Unit {\n" +
     "    if barH <= 0 { return; }\n" +
     "    by := barY * 1.0;\n" +
     "    if not visible {\n" +
-    "        __lpSurf.fillRect(win, __lpSurf.rect(0.0, by, winW * 1.0, barH * 1.0), __lpSurf.rgb(0.04, 0.05, 0.08));\n" +
+    "        win.fillRect(__lpSurf.Rect.of(0.0, by, winW * 1.0, barH * 1.0), __lpColor.Color.fromRgb(0.04, 0.05, 0.08));\n" +
     "        return;\n" +
     "    }\n" +
-    "    __lpSurf.fillRect(win, __lpSurf.rect(0.0, by, winW * 1.0, barH * 1.0), __lpSurf.rgba(0.08, 0.10, 0.14, 0.92));\n" +
-    "    __lpSurf.fillRect(win, __lpSurf.rect(0.0, by, winW * 1.0, 1.0), __lpSurf.rgb(0.22, 0.27, 0.36));\n" +
-    "    pillBg := __lpSurf.rgb(0.15, 0.19, 0.26);\n" +
-    "    amberBg := __lpSurf.rgb(0.65, 0.42, 0.12);\n" +
-    "    coralBg := __lpSurf.rgb(0.62, 0.20, 0.24);\n" +
-    "    cyanBg := __lpSurf.rgb(0.14, 0.44, 0.56);\n" +
-    "    mintBg := __lpSurf.rgb(0.14, 0.46, 0.34);\n" +
-    "    __lpSurf.fillRect(win, __lpSurf.rect(6.0, by + 4.0, 62.0, 20.0), if paused { amberBg } else { pillBg });\n" +
-    "    __lpSurf.drawText(win, if paused { \"PLAY\" } else { \"PAUSE\" }, __lpSurf.point(12.0, by + 10.0), 8.0, __lpSurf.WHITE);\n" +
-    "    __lpSurf.fillRect(win, __lpSurf.rect(74.0, by + 4.0, 44.0, 20.0), pillBg);\n" +
-    "    __lpSurf.drawText(win, \"RST\", __lpSurf.point(82.0, by + 10.0), 8.0, __lpSurf.WHITE);\n" +
-    "    __lpSurf.fillRect(win, __lpSurf.rect(124.0, by + 4.0, 62.0, 20.0), if muted { coralBg } else { pillBg });\n" +
-    "    __lpSurf.drawText(win, if muted { \"MUTED\" } else { \"SOUND\" }, __lpSurf.point(130.0, by + 10.0), 8.0, __lpSurf.WHITE);\n" +
+    "    win.fillRect(__lpSurf.Rect.of(0.0, by, winW * 1.0, barH * 1.0), __lpColor.Color.fromRgba(0.08, 0.10, 0.14, 0.92));\n" +
+    "    win.fillRect(__lpSurf.Rect.of(0.0, by, winW * 1.0, 1.0), __lpColor.Color.fromRgb(0.22, 0.27, 0.36));\n" +
+    "    pillBg := __lpColor.Color.fromRgb(0.15, 0.19, 0.26);\n" +
+    "    amberBg := __lpColor.Color.fromRgb(0.65, 0.42, 0.12);\n" +
+    "    coralBg := __lpColor.Color.fromRgb(0.62, 0.20, 0.24);\n" +
+    "    cyanBg := __lpColor.Color.fromRgb(0.14, 0.44, 0.56);\n" +
+    "    mintBg := __lpColor.Color.fromRgb(0.14, 0.46, 0.34);\n" +
+    "    win.fillRect(__lpSurf.Rect.of(6.0, by + 4.0, 62.0, 20.0), if paused { amberBg } else { pillBg });\n" +
+    "    win.drawText(if paused { \"PLAY\" } else { \"PAUSE\" }, __lpSurf.Point.of(12.0, by + 10.0), 8.0, __lpColor.Color.WHITE);\n" +
+    "    win.fillRect(__lpSurf.Rect.of(74.0, by + 4.0, 44.0, 20.0), pillBg);\n" +
+    "    win.drawText(\"RST\", __lpSurf.Point.of(82.0, by + 10.0), 8.0, __lpColor.Color.WHITE);\n" +
+    "    win.fillRect(__lpSurf.Rect.of(124.0, by + 4.0, 62.0, 20.0), if muted { coralBg } else { pillBg });\n" +
+    "    win.drawText(if muted { \"MUTED\" } else { \"SOUND\" }, __lpSurf.Point.of(130.0, by + 10.0), 8.0, __lpColor.Color.WHITE);\n" +
     "    fpsLabel := if fpsMode == 0 { \"60FPS\" } else if fpsMode == 1 { \"30FPS\" } else if fpsMode == 2 { \"120FP\" } else { \"UNCAP\" };\n" +
-    "    __lpSurf.fillRect(win, __lpSurf.rect(192.0, by + 4.0, 64.0, 20.0), if fpsMode == 3 { cyanBg } else { pillBg });\n" +
-    "    __lpSurf.drawText(win, fpsLabel, __lpSurf.point(198.0, by + 10.0), 8.0, __lpSurf.WHITE);\n" +
-    "    __lpSurf.fillRect(win, __lpSurf.rect(262.0, by + 4.0, 44.0, 20.0), if debugOn { mintBg } else { pillBg });\n" +
-    "    __lpSurf.drawText(win, \"DBG\", __lpSurf.point(270.0, by + 10.0), 8.0, __lpSurf.WHITE);\n" +
-    "    __lpSurf.fillRect(win, __lpSurf.rect(312.0, by + 4.0, 50.0, 20.0), if fullOn { cyanBg } else { pillBg });\n" +
-    "    __lpSurf.drawText(win, if fullOn { \"WIN\" } else { \"FULL\" }, __lpSurf.point(318.0, by + 10.0), 8.0, __lpSurf.WHITE);\n" +
+    "    win.fillRect(__lpSurf.Rect.of(192.0, by + 4.0, 64.0, 20.0), if fpsMode == 3 { cyanBg } else { pillBg });\n" +
+    "    win.drawText(fpsLabel, __lpSurf.Point.of(198.0, by + 10.0), 8.0, __lpColor.Color.WHITE);\n" +
+    "    win.fillRect(__lpSurf.Rect.of(262.0, by + 4.0, 44.0, 20.0), if debugOn { mintBg } else { pillBg });\n" +
+    "    win.drawText(\"DBG\", __lpSurf.Point.of(270.0, by + 10.0), 8.0, __lpColor.Color.WHITE);\n" +
+    "    win.fillRect(__lpSurf.Rect.of(312.0, by + 4.0, 50.0, 20.0), if fullOn { cyanBg } else { pillBg });\n" +
+    "    win.drawText(if fullOn { \"WIN\" } else { \"FULL\" }, __lpSurf.Point.of(318.0, by + 10.0), 8.0, __lpColor.Color.WHITE);\n" +
     "    if winW >= 460 {\n" +
     "        stat := hudFps.toText() + \" FPS\";\n" +
-    "        __lpSurf.drawText(win, stat, __lpSurf.point((winW - 84) * 1.0, by + 10.0), 8.0, __lpSurf.rgb(0.68, 0.76, 0.86));\n" +
+    "        win.drawText(stat, __lpSurf.Point.of((winW - 84) * 1.0, by + 10.0), 8.0, __lpColor.Color.fromRgb(0.68, 0.76, 0.86));\n" +
     "    }\n" +
     "};\n" +
     "__lpDrawDebugHud := fn(win: __lpSurf.Surface, hudFps: Int, hudMsT: Int, hudCpuT: Int, hudRssT: Int, hudFrames: Int, fpsMode: Int, paused: Bool, muted: Bool): Unit {\n" +
-    "    __lpSurf.fillRect(win, __lpSurf.rect(8.0, 8.0, 296.0, 42.0), __lpSurf.rgba(0.04, 0.06, 0.10, 0.82));\n" +
-    "    __lpSurf.strokeRect(win, __lpSurf.rect(8.0, 8.0, 296.0, 42.0), 1.0, __lpSurf.rgba(0.45, 0.78, 0.90, 0.65));\n" +
+    "    win.fillRect(__lpSurf.Rect.of(8.0, 8.0, 296.0, 42.0), __lpColor.Color.fromRgba(0.04, 0.06, 0.10, 0.82));\n" +
+    "    win.strokeRect(__lpSurf.Rect.of(8.0, 8.0, 296.0, 42.0), 1.0, __lpColor.Color.fromRgba(0.45, 0.78, 0.90, 0.65));\n" +
     "    capTxt := if fpsMode == 0 { \"60\" } else if fpsMode == 1 { \"30\" } else if fpsMode == 2 { \"120\" } else { \"UNCAP\" };\n" +
     "    stTxt := (if paused { \" PAUSED\" } else { \"\" }) + (if muted { \" MUTED\" } else { \"\" });\n" +
     "    l1 := \"FPS \" + hudFps.toText() + \"  MS \" + __lpFmt1(hudMsT) + \"  CAP \" + capTxt + stTxt;\n" +
     "    l2 := \"RSS \" + __lpFmt1(hudRssT) + \"MB  CPU \" + __lpFmt1(hudCpuT) + \"MS  FRM \" + hudFrames.toText();\n" +
-    "    __lpSurf.drawText(win, l1, __lpSurf.point(14.0, 14.0), 8.0, __lpSurf.WHITE);\n" +
-    "    __lpSurf.drawText(win, l2, __lpSurf.point(14.0, 30.0), 8.0, __lpSurf.rgb(0.55, 0.88, 0.76));\n" +
+    "    win.drawText(l1, __lpSurf.Point.of(14.0, 14.0), 8.0, __lpColor.Color.WHITE);\n" +
+    "    win.drawText(l2, __lpSurf.Point.of(14.0, 30.0), 8.0, __lpColor.Color.fromRgb(0.55, 0.88, 0.76));\n" +
     "};\n" +
     "__lpRunPlay := fn(): Unit {\n" +
     "    snap := " + canvasAlias + ".litePlayCanvasSnapshot();\n" +
@@ -253,13 +254,13 @@ capturePath: String
     "    canvasW := snap.width * scale;\n" +
     "    canvasH := snap.height * scale;\n" +
     "    barH := " + (if (capturePath == "" or debugHud) and showBar { "28" } else { "0" }) + ";\n" +
-    "    win := __lpSurf.open(snap.title, canvasW, canvasH + barH);\n";
+    "    win := __lpSurf.Surface.open(snap.title, canvasW, canvasH + barH);\n";
 
     initFpsMode := if uncap { 3 } else if fps == 30 { 1 } else if fps == 120 { 2 } else { 0 };
     if uncap {
-        footer = footer + "    __lpSurf.uncapFrameRate(win);\n";
+        footer = footer + "    win.uncapFrameRate();\n";
     } else if fps > 0 {
-        footer = footer + "    __lpSurf.setTargetFps(win, " + fps.toText() + ".0);\n";
+        footer = footer + "    win.setTargetFps(" + fps.toText() + ".0);\n";
     }
 
     footer = footer + "    var lastDraw := -1;\n";
@@ -275,14 +276,14 @@ capturePath: String
         }
         if debugHud {
             footer = footer +
-            "    vtCap := __lpSurf.vitals(win);\n" +
+            "    vtCap := win.vitals();\n" +
             "    __lpDrawStageBar(win, canvasW, canvasH, barH, barH > 0, false, false, " + initFpsMode.toText() + ", true, false, 60);\n" +
             "    __lpDrawDebugHud(win, 60, 166, 12, __lpFloorInt(((vtCap.memoryBytes / 1048576.0) * 10.0) + 0.5), vtCap.frameCount, " + initFpsMode.toText() + ", false, false);\n";
         }
         footer = footer +
-        "    __lpSurf.present(win);\n" +
-        "    _capRes := __lpSurf.capture(win, \"" + escapeLiteString(capturePath) + "\");\n" +
-        "    __lpSurf.close(win);\n" +
+        "    win.present();\n" +
+        "    _capRes := win.capture(\"" + escapeLiteString(capturePath) + "\");\n" +
+        "    win.close();\n" +
         "    return;\n" +
         "};\n" +
         "__lpRunPlay();\n";
@@ -295,7 +296,7 @@ capturePath: String
     "    var debugOn := " + (if debugHud { "true" } else { "false" }) + ";\n" +
     "    var barVisible := " + (if showBar { "true" } else { "false" }) + ";\n" +
     "    var fullOn := " + (if startFullscreen { "true" } else { "false" }) + ";\n" +
-    (if startFullscreen { "    __lpSurf.setFullscreen(win, true);\n" } else { "" }) +
+    (if startFullscreen { "    win.setFullscreen(true);\n" } else { "" }) +
     "    var fpsMode := " + initFpsMode.toText() + ";\n" +
     "    var hudFps := 60;\n" +
     "    var hudMsT := 166;\n" +
@@ -307,7 +308,7 @@ capturePath: String
     "    drawBarY := if barH > 0 { canvasH } else { canvasH - 28 };\n" +
     "    __lpDrawStageBar(win, canvasW, drawBarY, drawBarH, barVisible, paused, muted, fpsMode, debugOn, fullOn, hudFps);\n" +
     "    if debugOn { __lpDrawDebugHud(win, hudFps, hudMsT, hudCpuT, hudRssT, hudFrames, fpsMode, paused, muted); }\n" +
-    "    __lpSurf.present(win);\n" +
+    "    win.present();\n" +
     "    var prevKey := \"\";\n" +
     "    var prevDown := false;\n" +
     "    var prevCol := -1;\n" +
@@ -317,7 +318,7 @@ capturePath: String
     "    var curWinW := canvasW;\n" +
     "    var curWinH := canvasH + barH;\n" +
     "    var curScale := scale;\n" +
-    "    __lpSurf.run(win, fn(inp: __lpSurf.FrameInput): Bool {\n" +
+    "    win.run(fn(inp: __lpSurf.FrameInput): Bool {\n" +
     "        if not inp.open or inp.key == \"Escape\" { return false; }\n" +
     "        if inp.width > 0 and inp.height > 0 and (inp.width =!= prevWinW or inp.height =!= prevWinH) {\n" +
     "            prevWinW = inp.width;\n" +
@@ -329,7 +330,7 @@ capturePath: String
     "            sy := availH / snap.height;\n" +
     "            fitS := if sx < sy { sx } else { sy };\n" +
     "            curScale = if fitS < 1 { 1 } else { fitS };\n" +
-    "            __lpSurf.clear(win, __lpSurf.rgb(0.04, 0.05, 0.08));\n" +
+    "            win.clear(__lpColor.Color.fromRgb(0.04, 0.05, 0.08));\n" +
     (if hasResize { "            onSurfaceResize(curWinW, availH);\n" } else { "" }) +
     "        }\n" +
     "        var handledKey := false;\n" +
@@ -337,8 +338,8 @@ capturePath: String
     "            barVisible = not barVisible;\n" +
     "            handledKey = true;\n" +
     "        } else if inp.key == \"f\" or inp.key == \"F\" or inp.key == \"F11\" {\n" +
-    "            __lpSurf.toggleFullscreen(win);\n" +
-    "            fullOn = __lpSurf.isFullscreen(win);\n" +
+    "            win.toggleFullscreen();\n" +
+    "            fullOn = win.isFullscreen();\n" +
     "            handledKey = true;\n" +
     "        } else if inp.key == \"p\" or inp.key == \"P\" {\n" +
     "            paused = not paused;\n" +
@@ -354,7 +355,7 @@ capturePath: String
     "            debugOn = not debugOn;\n" +
     "            handledKey = true;\n" +
     "        } else if inp.key == \"r\" or inp.key == \"R\" {\n" +
-    "            __lpSurf.close(win);\n" +
+    "            win.close();\n" +
     "            __lpIo.exit(42);\n" +
     "        }\n";
 
@@ -374,11 +375,11 @@ capturePath: String
     "        if inBar and inp.pointerDown and not prevDown {\n" +
     "            px := inp.pointerX;\n" +
     "            if px >= 6.0 and px <= 68.0 { paused = not paused; }\n" +
-    "            else if px >= 74.0 and px <= 118.0 { __lpSurf.close(win); __lpIo.exit(42); }\n" +
+    "            else if px >= 74.0 and px <= 118.0 { win.close(); __lpIo.exit(42); }\n" +
     "            else if px >= 124.0 and px <= 186.0 { muted = not muted; }\n" +
     "            else if px >= 192.0 and px <= 256.0 { fpsMode = (fpsMode + 1) % 4; __lpApplyFps(win, fpsMode); }\n" +
     "            else if px >= 262.0 and px <= 306.0 { debugOn = not debugOn; }\n" +
-    "            else if px >= 312.0 and px <= 362.0 { __lpSurf.toggleFullscreen(win); fullOn = __lpSurf.isFullscreen(win); }\n" +
+    "            else if px >= 312.0 and px <= 362.0 { win.toggleFullscreen(); fullOn = win.isFullscreen(); }\n" +
     "        }\n" +
     "        col := __lpFloorInt(inp.pointerX / (curScale * 1.0));\n" +
     "        row := __lpFloorInt(inp.pointerY / (curScale * 1.0));\n";
@@ -415,7 +416,7 @@ capturePath: String
     "        nowNs := __lpTime.monotonicNs();\n" +
     "        if nowNs >= nextHudNs {\n" +
     "            nextHudNs = nowNs + 250000000;\n" +
-    "            vt := __lpSurf.vitals(win);\n" +
+    "            vt := win.vitals();\n" +
     "            hudFps = __lpFloorInt(vt.fps + 0.5);\n" +
     "            hudMsT = __lpFloorInt((vt.avgFrameTimeMs * 10.0) + 0.5);\n" +
     "            hudCpuT = __lpFloorInt((vt.cpuTimeMs * 10.0) + 0.5);\n" +
@@ -427,7 +428,7 @@ capturePath: String
     "        if debugOn { __lpDrawDebugHud(win, hudFps, hudMsT, hudCpuT, hudRssT, hudFrames, fpsMode, paused, muted); }\n" +
     "        true\n" +
     "    });\n" +
-    "    __lpSurf.close(win);\n" +
+    "    win.close();\n" +
     "};\n" +
     "__lpRunPlay();\n";
 

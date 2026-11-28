@@ -19,6 +19,7 @@ tmpDir := tmpRes.path;
 appPath := path.join(tmpDir, "demo_stage.lts");
 appSrc :=
 "io := import \"core/io\";\n" +
+"color := import \"gfx/color\";\n" +
 "surf := import \"gfx/surface\";\n" +
 "win := surf.Surface.open(\"PlatformDemo\", 24, 16);\n" +
 "win.uncapFrameRate();\n" +
@@ -29,9 +30,9 @@ appSrc :=
 "    if win.isKeyDown(\"ArrowRight\") or inp.key == \"ArrowRight\" {\n" +
 "        moved = moved + 1;\n" +
 "    }\n" +
-"    win.clear(surf.BLACK);\n" +
-"    win.fillRect(surf.rect(2.0 + moved * 2.0, 2.0, 4.0, 4.0), surf.RED);\n" +
-"    win.drawText(\"OK\", surf.point(1.0, 8.0), 7.0, surf.WHITE);\n" +
+"    win.clear(color.Color.BLACK);\n" +
+"    win.fillRect(surf.Rect.of(2.0 + moved * 2.0, 2.0, 4.0, 4.0), color.Color.RED);\n" +
+"    win.drawText(\"OK\", surf.Point.of(1.0, 8.0), 7.0, color.Color.WHITE);\n" +
 "    frames = frames + 1;\n" +
 "    if frames == 3 {\n" +
 "        io.outputLine(\"frames=\" + frames.toText() + \",moved=\" + moved.toText());\n" +

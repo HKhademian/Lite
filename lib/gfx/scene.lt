@@ -123,7 +123,7 @@ pub Scene := record {
 pub Scene.new := fn(): Self {
     Self {
         instances = [],
-        light = DirectionalLight.new(vec.vec3(-0.5, -0.85, -0.35), color.WHITE, 1.05),
+        light = DirectionalLight.new(vec.vec3(-0.5, -0.85, -0.35), color.Color.WHITE, 1.05),
         ambientColor = color.Color.fromRgb(0.55, 0.65, 0.80),
         fogColor = color.Color.fromRgb(0.05, 0.07, 0.12),
         fogStart = 0.0,
@@ -427,27 +427,27 @@ shadeFace := fn(s: Scene, matDef: Material, worldPos: vec.FVec3, normal: vec.FVe
     specAngle := math.max(0.0, normal.dot(halfVec));
     specTerm := if nDotL > 0.0 and matDef.specular > 0.0 { matDef.specular * powSpec(specAngle, matDef.shininess) } else { 0.0 };
 
-    baseR := matDef.baseColor.redFloat();
-    baseG := matDef.baseColor.greenFloat();
-    baseB := matDef.baseColor.blueFloat();
-    ambR := s.ambientColor.redFloat() * matDef.ambient;
-    ambG := s.ambientColor.greenFloat() * matDef.ambient;
-    ambB := s.ambientColor.blueFloat() * matDef.ambient;
+    baseR := matDef.baseColor.r;
+    baseG := matDef.baseColor.g;
+    baseB := matDef.baseColor.b;
+    ambR := s.ambientColor.r * matDef.ambient;
+    ambG := s.ambientColor.g * matDef.ambient;
+    ambB := s.ambientColor.b * matDef.ambient;
     diffScale := matDef.diffuse * nDotL * s.light.intensity;
     specScale := specTerm * s.light.intensity;
-    lightR := s.light.color.redFloat();
-    lightG := s.light.color.greenFloat();
-    lightB := s.light.color.blueFloat();
+    lightR := s.light.color.r;
+    lightG := s.light.color.g;
+    lightB := s.light.color.b;
 
     var r := (baseR * (ambR + (diffScale * lightR))) + (specScale * lightR);
     var g := (baseG * (ambG + (diffScale * lightG))) + (specScale * lightG);
     var b := (baseB * (ambB + (diffScale * lightB))) + (specScale * lightB);
 
-    shaded := color.Color.fromRgba(math.clamp(r, 0.0, 1.0), math.clamp(g, 0.0, 1.0), math.clamp(b, 0.0, 1.0), matDef.baseColor.alphaFloat());
+    shaded := color.Color.fromRgba(math.clamp(r, 0.0, 1.0), math.clamp(g, 0.0, 1.0), math.clamp(b, 0.0, 1.0), matDef.baseColor.a);
     if s.fogEnd > s.fogStart {
         dist := camPos.sub(worldPos).length();
         fogFactor := math.clamp((dist - s.fogStart) / (s.fogEnd - s.fogStart), 0.0, 1.0);
-        return shaded.mix(s.fogColor, fogFactor);
+        return shaded.lerp(s.fogColor, fogFactor);
     }
     shaded
 };
@@ -576,13 +576,13 @@ pub Scene.render := fn(s: Self, surfObj: surf.Surface, cam: camera.Camera3D, vie
         var oi := 0;
         loop oi < drawn {
             idx := order[oi];
-            p0 := surf.point(triAx[idx], triAy[idx]);
-            p1 := surf.point(triBx[idx], triBy[idx]);
-            p2 := surf.point(triCx[idx], triCy[idx]);
+            p0 := surf.Point.of(triAx[idx], triAy[idx]);
+            p1 := surf.Point.of(triBx[idx], triBy[idx]);
+            p2 := surf.Point.of(triCx[idx], triCy[idx]);
             col := triColor[idx];
             surfObj.fillTriangle(p0, p1, p2, col);
             if triWire[idx] {
-                edgeCol := col.mix(color.WHITE, 0.35);
+                edgeCol := col.lerp(color.Color.WHITE, 0.35);
                 surfObj.strokeLine(p0, p1, 1.0, edgeCol);
                 surfObj.strokeLine(p1, p2, 1.0, edgeCol);
                 surfObj.strokeLine(p2, p0, 1.0, edgeCol);
@@ -598,19 +598,19 @@ pub renderWireframeGrid := fn(
 surfObj: surf.Surface, cam: camera.Camera3D, viewportW: Float, viewportH: Float, halfExtent: Int, step: Float, y: Float, lineColor: color.Color
 ): Unit {
     ext := halfExtent * step;
-    var i := 0 - halfExtent;
+    var i := -halfExtent;
     loop i <= halfExtent {
         coord := i * step;
         x0 := cam.project(vec.vec3(coord, y, -ext), viewportW, viewportH);
         x1 := cam.project(vec.vec3(coord, y, ext), viewportW, viewportH);
         match (x0, x1) {
-            (.Some(a), .Some(b)) { surfObj.strokeLine(surf.point(a.x(), a.y()), surf.point(b.x(), b.y()), 1.0, lineColor); }
+            (.Some(a), .Some(b)) { surfObj.strokeLine(surf.Point.of(a.x(), a.y()), surf.Point.of(b.x(), b.y()), 1.0, lineColor); }
             _ { }
         }
         z0 := cam.project(vec.vec3(-ext, y, coord), viewportW, viewportH);
         z1 := cam.project(vec.vec3(ext, y, coord), viewportW, viewportH);
         match (z0, z1) {
-            (.Some(a), .Some(b)) { surfObj.strokeLine(surf.point(a.x(), a.y()), surf.point(b.x(), b.y()), 1.0, lineColor); }
+            (.Some(a), .Some(b)) { surfObj.strokeLine(surf.Point.of(a.x(), a.y()), surf.Point.of(b.x(), b.y()), 1.0, lineColor); }
             _ { }
         }
         i += 1;
