@@ -100,7 +100,7 @@ runParity("local enum Option shadows preload", shadowPreloadSrc, "preload-shadow
 compilerTest.assertCompileErrorContains(root, tsComp, "unaliased import outside preload", "import \"type/option\";", "import requires a module alias");
 compilerTest.assertCompileErrorContains(root, tsComp, "unaliased pub import outside preload", "pub import \"type/option\";", "only allowed in $preload.lt");
 
-/* 6. Package-local empty $preload.lt clears Option and Slice and avoids implicit preload edge */
+/* 6. Package-local empty $preload.lt removes Int, String, List, Option, Slice, Error until explicitly imported */
 tmpRes := fs.makeTempDir("lite-preload-test-");
 test.check("tmpDir created: " + tmpRes.error, tmpRes.ok);
 tmpRoot := tmpRes.path;
@@ -109,18 +109,38 @@ emptyPkgDir := path.join(tmpRoot, "empty_pkg");
 _m1 := fs.makeDir(emptyPkgDir);
 _w1 := fs.writeText(path.join(emptyPkgDir, "$preload.lt"), "");
 emptyMain := path.join(emptyPkgDir, "main.lts");
-_w2 := fs.writeText(emptyMain, "io := import \"core/io\";\nx: Option<Int> = .None;\nio.outputLine(1);\n");
+_w2 := fs.writeText(emptyMain, "intMod := import \"type/int\";\nx: Option<intMod.Int> = .None;\n");
 emptyFail := compilerTest.compileFile(tsComp, emptyPkgDir, ["--out", path.join(emptyPkgDir, "out.ts"), emptyMain]);
 test.check("empty $preload.lt removes bare Option (got: " + emptyFail.stderr + ")", emptyFail.status =!= 0 and emptyFail.stderr.contains("unsupported local type Option"));
 
+emptyIntMain := path.join(emptyPkgDir, "bare_int.lts");
+_w2b := fs.writeText(emptyIntMain, "x: Int = 1;\n");
+emptyIntFail := compilerTest.compileFile(tsComp, emptyPkgDir, ["--out", path.join(emptyPkgDir, "int.ts"), emptyIntMain]);
+test.check("empty $preload.lt removes bare Int (got: " + emptyIntFail.stderr + ")", emptyIntFail.status =!= 0 and emptyIntFail.stderr.contains("Int"));
+
+emptyStrMain := path.join(emptyPkgDir, "bare_str.lts");
+_w2c := fs.writeText(emptyStrMain, "x: String = \"hi\";\n");
+emptyStrFail := compilerTest.compileFile(tsComp, emptyPkgDir, ["--out", path.join(emptyPkgDir, "str.ts"), emptyStrMain]);
+test.check("empty $preload.lt removes bare String (got: " + emptyStrFail.stderr + ")", emptyStrFail.status =!= 0 and emptyStrFail.stderr.contains("String"));
+
+emptyListMain := path.join(emptyPkgDir, "bare_list.lts");
+_w2d := fs.writeText(emptyListMain, "intMod := import \"type/int\";\nxs: List<intMod.Int> = [];\n");
+emptyListFail := compilerTest.compileFile(tsComp, emptyPkgDir, ["--out", path.join(emptyPkgDir, "list.ts"), emptyListMain]);
+test.check("empty $preload.lt removes bare List (got: " + emptyListFail.stderr + ")", emptyListFail.status =!= 0 and emptyListFail.stderr.contains("requires importing \"type/list\""));
+
+emptyErrMain := path.join(emptyPkgDir, "bare_err.lts");
+_w2e := fs.writeText(emptyErrMain, "e: Error = Error.new(\"e\", \"boom\");\n");
+emptyErrFail := compilerTest.compileFile(tsComp, emptyPkgDir, ["--out", path.join(emptyPkgDir, "err.ts"), emptyErrMain]);
+test.check("empty $preload.lt removes bare Error (got: " + emptyErrFail.stderr + ")", emptyErrFail.status =!= 0 and emptyErrFail.stderr.contains("Error"));
+
 emptySliceMain := path.join(emptyPkgDir, "slice_fail.lts");
-_w3 := fs.writeText(emptySliceMain, "f := fn(s: Slice<Int>): Int { s.length() };\n");
+_w3 := fs.writeText(emptySliceMain, "intMod := import \"type/int\";\nf := fn(s: Slice<intMod.Int>): intMod.Int { s.length() };\n");
 emptySliceFail := compilerTest.compileFile(tsComp, emptyPkgDir, ["--out", path.join(emptyPkgDir, "s.ts"), emptySliceMain]);
 test.check("empty $preload.lt removes bare Slice (got: " + emptySliceFail.stderr + ")", emptySliceFail.status =!= 0 and emptySliceFail.stderr.contains("requires importing \"type/slice\""));
 
 emptyOkMain := path.join(emptyPkgDir, "ok.lts");
 emptyTrace := path.join(emptyPkgDir, "trace.json");
-_w4 := fs.writeText(emptyOkMain, "io := import \"core/io\";\nopt := import \"type/option\";\nx: opt.Option<Int> = .Some(9);\nio.outputLine(x.unwrapOr(0));\n");
+_w4 := fs.writeText(emptyOkMain, "io := import \"core/io\";\n{ Int } := import \"type/int\";\nopt := import \"type/option\";\nx: opt.Option<Int> = .Some(9);\nio.outputLine(x.unwrapOr(0));\n");
 emptyOkComp := compilerTest.compileFile(tsComp, emptyPkgDir, ["--trace-json", emptyTrace, "--out", path.join(emptyPkgDir, "ok.ts"), emptyOkMain]);
 test.checkInt("empty $preload.lt explicit import compiles: " + emptyOkComp.stderr, 0, emptyOkComp.status);
 traceTxt := fs.readText(emptyTrace).text;
@@ -136,10 +156,11 @@ test.check("empty $preload.lt does not link default preload edge", not traceTxt.
 customPkgDir := path.join(tmpRoot, "custom_pkg");
 _m2 := fs.makeDir(customPkgDir);
 _c1 := fs.writeText(path.join(customPkgDir, "helper.lt"), "pub BASE := 10;\n");
-_c2 := fs.writeText(path.join(customPkgDir, "types.lt"), "pub Pair := record { a: Int; b: Int; };\n");
-_c3 := fs.writeText(path.join(customPkgDir, "mathx.lt"), "pub add2 := fn(x: Int, y: Int): Int { x + y };\n");
+_c2 := fs.writeText(path.join(customPkgDir, "types.lt"), "{ Int } := import \"type/int\";\npub Pair := record { a: Int; b: Int; };\n");
+_c3 := fs.writeText(path.join(customPkgDir, "mathx.lt"), "{ Int } := import \"type/int\";\npub add2 := fn(x: Int, y: Int): Int { x + y };\n");
 _c4 := fs.writeText(path.join(customPkgDir, "alt.lt"), "pub add2 := fn(x: Int, y: Int): Int { x * 100 + y };\n");
 _c5 := fs.writeText(path.join(customPkgDir, "$preload.lt"), [
+"pub import \"type/scalar\";",
 "helper := import \"./helper\";",
 "pub import \"./types\";",
 "pub mv := import \"./mathx\";",
@@ -206,23 +227,60 @@ _o3 := fs.writeText(outsideLeak, "lm := import \"../custom_pkg/libmod\";\np := P
 outsideLeakFail := compilerTest.compileFile(tsComp, outsideDir, ["--out", path.join(outsideDir, "ol.ts"), outsideLeak]);
 test.check("imported module preload does not leak across packages (got: " + outsideLeakFail.stderr + ")", outsideLeakFail.status =!= 0 and outsideLeakFail.stderr.contains("Pair"));
 
-/* 8. Default lib/$preload.lt exposes Byte, Nibble, Int, UnsignedInt, Float, and static bounds */
+/* 8. Default lib/$preload.lt exposes scalar, collection, option, and error families */
 defaultNumSrc := [
 "io := import \"core/io\";",
+"MyErr := record { msg: String; };",
+"impl ToError for MyErr {",
+"    toError := fn(self: Self): Error { Error.new(\"e\", self.msg) };",
+"};",
 "b: Byte = Byte.MAX;",
 "n: Nibble = Nibble.MAX;",
 "d: Float64 = 2.5;",
 "f: Float = d + Float.MIN;",
-"i: Int = 42;",
+"si: SignedInt = 42;",
+"i: Int = si;",
 "u: UnsignedInt = 99;",
-"io.outputLine(b, n, i, u, f > 2.0, Int8.MIN);"
+"sx: SignedInteger = si;",
+"ux: UnsignedInteger = u;",
+"ix: Integer = sx;",
+"fx: Floating = f;",
+"nx: Number = fx;",
+"sc: Scalar = \"ok\";",
+"ok: Bool = true;",
+"noop := fn(): Unit {};",
+"noop();",
+"xs: List<SignedInt> = [1, 2];",
+"sl: Slice<SignedInt> = xs[0..2];",
+"arr: Array<SignedInt, 2> = [7, 8];",
+"mut m: Map<String, Int>;",
+"mut m.set(\"k\", 3);",
+"mut st: Set<Int>;",
+"mut st.add(5);",
+"opt: Option<Int> = .Some(6);",
+"err: Error = Error.new(\"test\", \"boom\");",
+"asToErr := fn<T: Type<ToError>>(x: T): String { x.toError().message };",
+"myErr := MyErr { msg = \"boom\" };",
+"sxIs := if sx: SignedInt { true } else { false };",
+"uxIs := if ux: UnsignedInt { true } else { false };",
+"ixIs := if ix: Int { true } else { false };",
+"nxIs := if nx: Float { true } else { false };",
+"scIs := if sc: String { true } else { false };",
+"io.outputLine(b, n, i, u, f > 2.0, Int8.MIN, sxIs, uxIs, ixIs, nxIs, scIs, ok, xs.length(), sl.length(), arr.length(), m.size(), st.size(), opt.unwrapOr(0), err.message, asToErr(myErr));"
 ].join("\n");
-runParity("default preload Byte+Nibble+Int+UnsignedInt+Float", defaultNumSrc, "preload-default-num.lts", "255 15 42 99 true -128\n");
+runParity("default preload scalar+collection+option+error", defaultNumSrc, "preload-default-num.lts", "255 15 42 99 true -128 true true true true true true 2 2 2 1 1 6 boom boom\n");
 
 /* 9. Package-local $preload.lt overriding Int/Float rebinds lexical defaults while keeping Int64/Float64 intact */
 narrowPkgDir := path.join(tmpRoot, "narrow_pkg");
 _m4 := fs.makeDir(narrowPkgDir);
-_n1 := fs.writeText(path.join(narrowPkgDir, "$preload.lt"), "pub Int := alias Int32;\npub Float := alias Float32;\n");
+_n1 := fs.writeText(path.join(narrowPkgDir, "$preload.lt"), [
+"pub { Int32, Int64 } := import \"type/int\";",
+"pub { Float32, Float64 } := import \"type/float\";",
+"pub { Bool } := import \"type/bool\";",
+"pub { String } := import \"type/string\";",
+"pub Int := alias Int32;",
+"pub Float := alias Float32;"
+].join("\n") + "\n");
 narrowApp := path.join(narrowPkgDir, "app.lts");
 _n2 := fs.writeText(narrowApp, [
 "io := import \"core/io\";",
@@ -256,5 +314,26 @@ narrowOverflowApp := path.join(narrowPkgDir, "overflow.lts");
 _n3 := fs.writeText(narrowOverflowApp, "x := 5000000000;\n");
 narrowOverflowFail := compilerTest.compileFile(tsComp, narrowPkgDir, ["--out", path.join(narrowPkgDir, "ov.ts"), narrowOverflowApp]);
 test.check("narrow Int32 default rejects >Int32 literal (got: " + narrowOverflowFail.stderr + ")", narrowOverflowFail.status =!= 0 and narrowOverflowFail.stderr.contains("outside Int32 range"));
+
+/* 10. Reject user distinct #host declarations and removed UInt and Double type names */
+userHostMain := path.join(tmpRoot, "user_host.lts");
+_r1 := fs.writeText(userHostMain, "pub Foo := distinct #host;\n");
+userHostFail := compilerTest.compileFile(tsComp, tmpRoot, ["--out", path.join(tmpRoot, "uh.ts"), userHostMain]);
+test.check("user distinct #host is rejected (got: " + userHostFail.stderr + ")", userHostFail.status =!= 0 and userHostFail.stderr.contains("#host"));
+
+removedUInt8Main := path.join(tmpRoot, "removed_uint8.lts");
+_r2 := fs.writeText(removedUInt8Main, "x: UInt8 = 1;\n");
+removedUInt8Fail := compilerTest.compileFile(tsComp, tmpRoot, ["--out", path.join(tmpRoot, "u8.ts"), removedUInt8Main]);
+test.check("removed UInt8 is rejected (got: " + removedUInt8Fail.stderr + ")", removedUInt8Fail.status =!= 0 and removedUInt8Fail.stderr.contains("UInt8"));
+
+removedUInt64Main := path.join(tmpRoot, "removed_uint64.lts");
+_r3 := fs.writeText(removedUInt64Main, "x: UInt64 = 1;\n");
+removedUInt64Fail := compilerTest.compileFile(tsComp, tmpRoot, ["--out", path.join(tmpRoot, "u64.ts"), removedUInt64Main]);
+test.check("removed UInt64 is rejected (got: " + removedUInt64Fail.stderr + ")", removedUInt64Fail.status =!= 0 and removedUInt64Fail.stderr.contains("UInt64"));
+
+removedDoubleMain := path.join(tmpRoot, "removed_double.lts");
+_r4 := fs.writeText(removedDoubleMain, "x: Double = 1.0;\n");
+removedDoubleFail := compilerTest.compileFile(tsComp, tmpRoot, ["--out", path.join(tmpRoot, "dbl.ts"), removedDoubleMain]);
+test.check("removed Double is rejected (got: " + removedDoubleFail.stderr + ")", removedDoubleFail.status =!= 0 and removedDoubleFail.stderr.contains("Double"));
 
 test.done("preload");
