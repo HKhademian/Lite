@@ -4,8 +4,6 @@
     Number,
     Byte,
     Nibble,
-    UnsignedInt4,
-    UnsignedInt8,
     UnsignedInt16,
     UnsignedInt32,
     Float8,
@@ -45,8 +43,8 @@ pub RgbaF16 := alias Rgba<Float16>;
 /** Packed 4x32-bit single-precision float RGBA color. */
 pub RgbaF32 := alias Rgba<Float32>;
 
-MAX_U4 := cast<Int>(UnsignedInt4.MAX);
-MAX_U8 := cast<Int>(UnsignedInt8.MAX);
+MAX_U4 := cast<Int>(Nibble.MAX);
+MAX_U8 := cast<Int>(Byte.MAX);
 MAX_U16 := cast<Int>(UnsignedInt16.MAX);
 MAX_U32 := cast<Int>(UnsignedInt32.MAX);
 
@@ -162,7 +160,7 @@ pub Color.withAlpha := fn(c: Self, a: Float): Self {
 };
 
 /** Linearly interpolates between `a` and `b` by factor `t` (`0.0..1.0`). */
-pub Color.lerp := fn(a: Self, b: Color, t: Float): Self {
+pub Color.lerp := fn(a: Self, b: Self, t: Float): Self {
     k := clampUnit(t);
     inv := 1.0 - k;
     Self {

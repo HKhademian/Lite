@@ -2,7 +2,7 @@
 
 diag := import "core/diag";
 io := import "core/io";
-{ UnsignedInt8 } := import "type/uint";
+{ Byte } := import "type/uint";
 
 /** File kind enum returned by `kindOf`. */
 pub FileKind := enum {
@@ -28,7 +28,7 @@ pub FILE_KIND_OTHER := "other";
 BYTE_MIN := 0;
 
 /** Maximum inclusive raw byte value. */
-BYTE_MAX := cast<Int>(UnsignedInt8.MAX);
+BYTE_MAX := cast<Int>(Byte.MAX);
 
 /** Returns `"missing"`, `"file"`, `"dir"`, or `"other"` for the resolved filesystem entry at `path`. */
 pub kind := fn(path: String): String #host;

@@ -87,21 +87,21 @@ pub SignedInt64.MIN: SignedInt64 := -9223372036854775808;
 pub SignedInt64.MAX: SignedInt64 := 9223372036854775807;
 
 /** Checked signed 64-bit addition; `ok` is false instead of evaluating an overflow. */
-pub SignedInt64.checkedAdd := fn(left: Self, right: SignedInt64): (value: SignedInt64, ok: Bool) {
+pub SignedInt64.checkedAdd := fn(left: Self, right: Self): (value: Self, ok: Bool) {
     if right > 0 and left > SignedInt64.MAX - right { return (value = 0, ok = false); }
     if right < 0 and left < SignedInt64.MIN - right { return (value = 0, ok = false); }
     (value = left + right, ok = true)
 };
 
 /** Checked signed 64-bit subtraction; `ok` is false instead of evaluating an overflow. */
-pub SignedInt64.checkedSub := fn(left: Self, right: SignedInt64): (value: SignedInt64, ok: Bool) {
+pub SignedInt64.checkedSub := fn(left: Self, right: Self): (value: Self, ok: Bool) {
     if right < 0 and left > SignedInt64.MAX + right { return (value = 0, ok = false); }
     if right > 0 and left < SignedInt64.MIN + right { return (value = 0, ok = false); }
     (value = left - right, ok = true)
 };
 
 /** Checked signed 64-bit multiplication; `ok` is false instead of evaluating an overflow. */
-pub SignedInt64.checkedMul := fn(left: Self, right: SignedInt64): (value: SignedInt64, ok: Bool) {
+pub SignedInt64.checkedMul := fn(left: Self, right: Self): (value: Self, ok: Bool) {
     if left == 0 or right == 0 { return (value = 0, ok = true); }
     if left > 0 {
         if right > 0 {
@@ -118,21 +118,21 @@ pub SignedInt64.checkedMul := fn(left: Self, right: SignedInt64): (value: Signed
 };
 
 /** Checked truncating signed division; `ok` is false on zero or the signed-minimum overflow. */
-pub SignedInt64.checkedDiv := fn(left: Self, right: SignedInt64): (value: SignedInt64, ok: Bool) {
+pub SignedInt64.checkedDiv := fn(left: Self, right: Self): (value: Self, ok: Bool) {
     if right == 0 { return (value = 0, ok = false); }
     if left == SignedInt64.MIN and right == -1 { return (value = 0, ok = false); }
     (value = left / right, ok = true)
 };
 
 /** Checked truncating signed remainder; the minimum/-1 result is zero, with no overflowing quotient evaluation. */
-pub SignedInt64.checkedRem := fn(left: Self, right: SignedInt64): (value: SignedInt64, ok: Bool) {
+pub SignedInt64.checkedRem := fn(left: Self, right: Self): (value: Self, ok: Bool) {
     if right == 0 { return (value = 0, ok = false); }
     if left == SignedInt64.MIN and right == -1 { return (value = 0, ok = true); }
     (value = left % right, ok = true)
 };
 
 /** Checked floor division; `ok` is false on zero or the signed-minimum overflow. */
-pub SignedInt64.floorDiv := fn(left: Self, right: SignedInt64): (value: SignedInt64, ok: Bool) {
+pub SignedInt64.floorDiv := fn(left: Self, right: Self): (value: Self, ok: Bool) {
     if right == 0 { return (value = 0, ok = false); }
     if left == SignedInt64.MIN and right == -1 { return (value = 0, ok = false); }
     quotient := left / right;
@@ -144,7 +144,7 @@ pub SignedInt64.floorDiv := fn(left: Self, right: SignedInt64): (value: SignedIn
 };
 
 /** Checked floor modulo; `ok` is false only on a zero divisor. */
-pub SignedInt64.floorMod := fn(left: Self, right: SignedInt64): (value: SignedInt64, ok: Bool) {
+pub SignedInt64.floorMod := fn(left: Self, right: Self): (value: Self, ok: Bool) {
     if right == 0 { return (value = 0, ok = false); }
     remainder := left % right;
     if remainder =!= 0 and (remainder < 0) =!= (right < 0) {
@@ -155,7 +155,7 @@ pub SignedInt64.floorMod := fn(left: Self, right: SignedInt64): (value: SignedIn
 };
 
 /** Checked unary negation; `ok` is false for the signed minimum. */
-pub SignedInt64.checkedNeg := fn(value: Self): (value: SignedInt64, ok: Bool) {
+pub SignedInt64.checkedNeg := fn(value: Self): (value: Self, ok: Bool) {
     if value == SignedInt64.MIN { return (value = 0, ok = false); }
     (value = -value, ok = true)
 };
@@ -222,21 +222,21 @@ pub SignedInt4.toText := fn(value: Self): String {
 };
 
 /** Returns the absolute value of signed 64-bit integer `value`, faulting on `SignedInt64.MIN`. */
-pub SignedInt64.abs := fn(value: Self): SignedInt64 {
+pub SignedInt64.abs := fn(value: Self): Self {
     if value < 0 { -value } else { value }
 };
 
 /** Returns the smaller of signed 64-bit integers `a` and `b`. */
-pub SignedInt64.min := fn(a: Self, b: Self): SignedInt64 {
+pub SignedInt64.min := fn(a: Self, b: Self): Self {
     if a < b { a } else { b }
 };
 
 /** Returns the larger of signed 64-bit integers `a` and `b`. */
-pub SignedInt64.max := fn(a: Self, b: Self): SignedInt64 {
+pub SignedInt64.max := fn(a: Self, b: Self): Self {
     if a > b { a } else { b }
 };
 
 /** Clamps signed 64-bit integer `value` to `[lo, hi]`. */
-pub SignedInt64.clamp := fn(value: Self, lo: Self, hi: Self): SignedInt64 {
+pub SignedInt64.clamp := fn(value: Self, lo: Self, hi: Self): Self {
     if value < lo { lo } else if value > hi { hi } else { value }
 };

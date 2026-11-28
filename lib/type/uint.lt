@@ -68,17 +68,32 @@ pub UnsignedInt64.MIN: UnsignedInt64 := 0;
 /** Maximum 64-bit unsigned integer value (`18446744073709551615`). */
 pub UnsignedInt64.MAX: UnsignedInt64 := 18446744073709551615;
 
+/** Converts one `0..9` digit value into its ASCII numeral string. */
+digitChar := fn(digit: Int): String {
+    match {
+        digit == 0 { "0" }
+        digit == 1 { "1" }
+        digit == 2 { "2" }
+        digit == 3 { "3" }
+        digit == 4 { "4" }
+        digit == 5 { "5" }
+        digit == 6 { "6" }
+        digit == 7 { "7" }
+        digit == 8 { "8" }
+        _ { "9" }
+    }
+};
+
 /** Formats one 64-bit unsigned `UnsignedInt64` as base-10 text. */
 pub UnsignedInt64.toText := fn(value: Self): String {
     if value == 0 { return "0"; }
-    digits := "0123456789";
     ten: UnsignedInt64 = 10;
     var current := value;
     var out := "";
     loop current > 0 {
         rem := current % ten;
         idx := cast<Int>(rem);
-        out = digits.at(idx) + out;
+        out = digitChar(idx) + out;
         current = current / ten;
     }
     out
@@ -156,7 +171,7 @@ pub UnsignedInt32.popcnt := fn(value: Self): Int {
 };
 
 /** Returns `value` with its 4 bytes reversed. */
-pub UnsignedInt32.bswap := fn(value: Self): UnsignedInt32 {
+pub UnsignedInt32.bswap := fn(value: Self): Self {
     m: UnsignedInt32 = 255;
     b0 := value.bitAnd(m).shiftLeft(24);
     b1 := value.shiftRight(8).bitAnd(m).shiftLeft(16);
@@ -208,7 +223,7 @@ pub UnsignedInt64.popcnt := fn(value: Self): Int {
 };
 
 /** Returns `value` with its 8 bytes reversed. */
-pub UnsignedInt64.bswap := fn(value: Self): UnsignedInt64 {
+pub UnsignedInt64.bswap := fn(value: Self): Self {
     m: UnsignedInt64 = 255;
     b0 := value.bitAnd(m).shiftLeft(56);
     b1 := value.shiftRight(8).bitAnd(m).shiftLeft(48);
@@ -222,7 +237,7 @@ pub UnsignedInt64.bswap := fn(value: Self): UnsignedInt64 {
 };
 
 /** Returns the exact 128-bit unsigned product of `a` and `b` as `(lo, hi)`. */
-pub UnsignedInt64.mulWide := fn(a: Self, b: Self): (lo: UnsignedInt64, hi: UnsignedInt64) {
+pub UnsignedInt64.mulWide := fn(a: Self, b: Self): (lo: Self, hi: Self) {
     mask32: UnsignedInt64 = 4294967295;
     al := a.bitAnd(mask32);
     ah := a.shiftRight(32);
@@ -239,7 +254,7 @@ pub UnsignedInt64.mulWide := fn(a: Self, b: Self): (lo: UnsignedInt64, hi: Unsig
 };
 
 /** Returns `(sum, carry)` for `a + b + carry` in 64-bit unsigned arithmetic. */
-pub UnsignedInt64.addWithCarry := fn(a: Self, b: Self, carry: Bool): (sum: UnsignedInt64, carry: Bool) {
+pub UnsignedInt64.addWithCarry := fn(a: Self, b: Self, carry: Bool): (sum: Self, carry: Bool) {
     s1 := a.wrappingAdd(b);
     c1 := s1 < a;
     one: UnsignedInt64 = 1;
@@ -251,7 +266,7 @@ pub UnsignedInt64.addWithCarry := fn(a: Self, b: Self, carry: Bool): (sum: Unsig
 };
 
 /** Returns `(diff, borrow)` for `a - b - borrow` in 64-bit unsigned arithmetic. */
-pub UnsignedInt64.subWithBorrow := fn(a: Self, b: Self, borrow: Bool): (diff: UnsignedInt64, borrow: Bool) {
+pub UnsignedInt64.subWithBorrow := fn(a: Self, b: Self, borrow: Bool): (diff: Self, borrow: Bool) {
     d1 := a.wrappingSub(b);
     b1 := a < b;
     one: UnsignedInt64 = 1;

@@ -4,10 +4,10 @@ diag := import "core/diag";
 file := import "core/file";
 io := import "core/io";
 text := import "type/string";
-{ UnsignedInt8 } := import "type/uint";
+{ Byte } := import "type/uint";
 
-BYTE_MAX := cast<Int>(UnsignedInt8.MAX);
-BYTE_MASK_U64 := cast<UnsignedInt64>(UnsignedInt8.MAX);
+BYTE_MAX := cast<Int>(Byte.MAX);
+BYTE_MASK_U64 := cast<UnsignedInt64>(Byte.MAX);
 
 /** Generates `count` cryptographically strong random `0..255` byte values. */
 pub randomBytes := fn(count: Int): List<Int> #host;

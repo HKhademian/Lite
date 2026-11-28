@@ -24,7 +24,7 @@ pub Slice.uncheckedGet := fn<T>(values: Self<T>, index: Int): T #host;
 pub Slice.uncheckedSet := fn<T>(values: mut Self<T>, index: Int, value: T): Unit #host;
 
 /** Splits borrowed slice `values` into two contiguous halves `(values[0..mid), values[mid..len))`. */
-pub Slice.splitAt := fn<T>(values: Self<T>, mid: Int): (left: Slice<T>, right: Slice<T>) #host;
+pub Slice.splitAt := fn<T>(values: Self<T>, mid: Int): (left: Self<T>, right: Self<T>) #host;
 
 /** Materializes an independent owning `List<T>` copy of the elements viewed by `values`. */
 pub Slice.toList := fn<T>(values: Self<T>): List<T> #host;

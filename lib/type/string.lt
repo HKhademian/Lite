@@ -1,7 +1,7 @@
 /* Core String type, Unicode scalar codecs, and UAX #31 identifier classification (hard builtins, soft builtins, pure Lite). */
 
 integer := import "./int";
-uintLib := import "./uint";
+{ Byte } := import "./uint";
 _list := import "./list";
 sliceLib := import "./slice";
 
@@ -44,10 +44,10 @@ BYTE_MAX := 255;
 pub String.length := fn(text: Self): Int #host;
 
 /** Returns the Unicode scalar at a zero-based position, faulting outside the string. */
-pub String.at := fn(text: Self, position: Int): String #host;
+pub String.at := fn(text: Self, position: Int): Self #host;
 
 /** Returns the half-open Unicode scalar interval `[start, end)`, faulting outside the string. */
-pub String.slice := fn(text: Self, start: Int, end: Int): String #host;
+pub String.slice := fn(text: Self, start: Int, end: Int): Self #host;
 
 /** Returns the UTF-32 Unicode scalar code point list of `text`. */
 pub String.toCodePoints := fn(text: Self): List<Int> #host;
@@ -56,7 +56,7 @@ pub String.toCodePoints := fn(text: Self): List<Int> #host;
 pub String.fromCodePoints := fn(points: List<Int>): (ok: Bool, text: String, error: String) #host;
 
 /** Returns a zero-copy read-only UTF-8 byte slice over addressable `text`. */
-pub String.bytes := fn(text: Self): sliceLib.Slice<uintLib.UnsignedInt8> #host;
+pub String.bytes := fn(text: Self): sliceLib.Slice<Byte> #host;
 
 /* --- Pure Unicode scalar & UTF-8 / UTF-16 helpers --- */
 
@@ -247,7 +247,7 @@ pub String.fromUtf8Strict := fn(bytes: List<Int>): (ok: Bool, text: String, erro
 };
 
 /** Decodes raw `0..255` UTF-8 bytes to text, replacing malformed byte sequences with U+FFFD (soft builtin). */
-pub String.fromUtf8Lossy := fn(bytes: List<Int>): String {
+pub String.fromUtf8Lossy := fn(bytes: List<Int>): Self {
     utf8DecodeInternal(bytes, false).text
 };
 
@@ -554,7 +554,7 @@ pub String.toInt := fn(text: Self): (value: Int, ok: Bool) {
 };
 
 /** Returns `source` with leading Lite ASCII whitespace removed (soft builtin). */
-pub String.trimStart := fn(source: Self): String {
+pub String.trimStart := fn(source: Self): Self {
     size := source.length();
     var start := 0;
     loop start < size and source.at(start).isWhitespace() {
@@ -564,7 +564,7 @@ pub String.trimStart := fn(source: Self): String {
 };
 
 /** Returns `source` with trailing Lite ASCII whitespace removed (soft builtin). */
-pub String.trimEnd := fn(source: Self): String {
+pub String.trimEnd := fn(source: Self): Self {
     var end := source.length();
     loop end > 0 and source.at(end - 1).isWhitespace() {
         end -= 1;
@@ -573,7 +573,7 @@ pub String.trimEnd := fn(source: Self): String {
 };
 
 /** Returns `source` with both leading and trailing Lite ASCII whitespace removed (soft builtin). */
-pub String.trim := fn(source: Self): String {
+pub String.trim := fn(source: Self): Self {
     source.trimStart().trimEnd()
 };
 
@@ -591,7 +591,7 @@ pub String.endsWith := fn(source: Self, suffix: String): Bool {
 };
 
 /** Returns `value` repeated `count` times, or empty text when `count <= 0` (soft builtin). */
-pub String.repeat := fn(value: Self, count: Int): String {
+pub String.repeat := fn(value: Self, count: Int): Self {
     if count <= 0 { return ""; }
     var out := "";
     loop 0..count as _i {
@@ -606,19 +606,19 @@ pub String.contains := fn(source: Self, needle: String): Bool {
 };
 
 /** Returns `source` with ASCII uppercase letters `A`-`Z` converted to lowercase `a`-`z` (soft builtin). */
-pub String.toLowerAscii := fn(source: Self): String {
+pub String.toLowerAscii := fn(source: Self): Self {
     mapAsciiCodePointRange(source, 65, 90, 32)
 };
 
 /** Returns `source` with ASCII lowercase letters `a`-`z` converted to uppercase `A`-`Z`. */
-pub String.toUpperAscii := fn(source: Self): String {
+pub String.toUpperAscii := fn(source: Self): Self {
     mapAsciiCodePointRange(source, 97, 122, -32)
 };
 
 ASCII_CMP_ORDER := "\t\n\r !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
 
 /** Lexicographical Unicode code-point three-way comparison (`-1`, `0`, or `1`), with a fast ASCII path. */
-pub String.compare := fn(a: Self, b: String): Int {
+pub String.compare := fn(a: Self, b: Self): Int {
     la := a.length();
     lb := b.length();
     limit := if la < lb { la } else { lb };
@@ -640,12 +640,12 @@ pub String.compare := fn(a: Self, b: String): Int {
 };
 
 /** Lexicographical Unicode code-point comparison (`a <= b`), with a fast ASCII path. */
-pub String.lessOrEqual := fn(a: Self, b: String): Bool {
+pub String.lessOrEqual := fn(a: Self, b: Self): Bool {
     a.compare(b) <= 0
 };
 
 /** Returns `value` left-padded with `fill` up to `width` scalars, or unchanged when already at least `width` (or `fill` is empty). */
-pub String.padLeftWith := fn(value: Self, width: Int, fill: String): String {
+pub String.padLeftWith := fn(value: Self, width: Int, fill: String): Self {
     len := value.length();
     fillLen := fill.length();
     if len >= width or fillLen == 0 { return value; }
@@ -656,7 +656,7 @@ pub String.padLeftWith := fn(value: Self, width: Int, fill: String): String {
 };
 
 /** Returns `value` right-padded with `fill` up to `width` scalars, or unchanged when already at least `width` (or `fill` is empty). */
-pub String.padRightWith := fn(value: Self, width: Int, fill: String): String {
+pub String.padRightWith := fn(value: Self, width: Int, fill: String): Self {
     len := value.length();
     fillLen := fill.length();
     if len >= width or fillLen == 0 { return value; }
@@ -667,12 +667,12 @@ pub String.padRightWith := fn(value: Self, width: Int, fill: String): String {
 };
 
 /** Returns `value` left-padded with spaces up to `width` scalars, or unchanged when already at least `width`. */
-pub String.padLeft := fn(value: Self, width: Int): String {
+pub String.padLeft := fn(value: Self, width: Int): Self {
     value.padLeftWith(width, " ")
 };
 
 /** Returns `value` right-padded with spaces up to `width` scalars, or unchanged when already at least `width`. */
-pub String.padRight := fn(value: Self, width: Int): String {
+pub String.padRight := fn(value: Self, width: Int): Self {
     value.padRightWith(width, " ")
 };
 
@@ -719,7 +719,7 @@ pub String.splitLines := fn(source: Self): List<String> {
 };
 
 /** Replaces every non-overlapping occurrence of non-empty `needle` in `source` with `replacement` in O(n). */
-pub String.replaceAll := fn(source: Self, needle: String, replacement: String): String {
+pub String.replaceAll := fn(source: Self, needle: String, replacement: String): Self {
     needleLen := needle.length();
     if needleLen == 0 { return source; }
     first := source.indexOf(needle, 0);

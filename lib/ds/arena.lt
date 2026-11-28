@@ -2,13 +2,13 @@
 
 diag := import "core/diag";
 { Option } := import "type/option";
-{ SignedInt32 } := import "type/int";
-{ Byte, UnsignedInt8, UnsignedInt32 } := import "type/uint";
+{ Int32 } := import "type/int";
+{ Byte, UnsignedInt32 } := import "type/uint";
 { Index, IndexMut } := import "core/interface";
 
-BYTE_MASK := cast<Int>(UnsignedInt8.MAX);
-INT32_MIN := cast<Int>(SignedInt32.MIN);
-INT32_MAX := cast<Int>(SignedInt32.MAX);
+BYTE_MASK := cast<Int>(Byte.MAX);
+INT32_MIN := cast<Int>(Int32.MIN);
+INT32_MAX := cast<Int>(Int32.MAX);
 UINT32_MOD := cast<Int>(UnsignedInt32.MAX) + 1;
 
 /** A byte allocation span returned by `Arena` or `VmArena`. */

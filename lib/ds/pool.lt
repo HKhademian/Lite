@@ -1,8 +1,6 @@
 /* Fixed-capacity generational slot and typed object pools with O(1) packed free-list reuse. */
 
-{ SignedInt32 } := import "type/int";
-
-GEN_MASK := cast<Int>(SignedInt32.MAX);
+GEN_MASK := cast<Int>(Int32.MAX);
 ALIVE_BIT := GEN_MASK + 1;
 
 /** Generational handle identifying a slot inside a `SlotPool` or `Pool<T>`. */
