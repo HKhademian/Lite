@@ -1,7 +1,41 @@
-/* Numeric type union and default scalar alias barrel (`Byte`, `SignedInt`, `UnsignedInt`, `Integer`, `Double`, `Floating`, `Number`). */
+/* Numeric type unions and scalar alias barrel (`SignedInteger`, `UnsignedInteger`, `Integer`, `Floating`, `Number`). */
 
-pub { Byte, Int, SignedInt, UnsignedInt, Integer } := import "./int";
-pub { Float, Double, Floating } := import "./float";
+pub {
+    SignedInt1,
+    SignedInt2,
+    SignedInt4,
+    SignedInt8,
+    SignedInt16,
+    SignedInt32,
+    SignedInt64,
+    Int1,
+    Int2,
+    Int4,
+    Int8,
+    Int16,
+    Int32,
+    Int64,
+    SignedInt,
+    Int,
+    SignedInteger
+} := import "./int";
+pub {
+    UnsignedInt1,
+    UnsignedInt2,
+    UnsignedInt4,
+    UnsignedInt8,
+    UnsignedInt16,
+    UnsignedInt32,
+    UnsignedInt64,
+    UnsignedInt,
+    Nibble,
+    Byte,
+    UnsignedInteger
+} := import "./uint";
+pub { Float8, Float16, Float32, Float64, Float, Floating } := import "./float";
+
+/** Any signed or unsigned integer scalar type. */
+pub Integer := alias SignedInteger | UnsignedInteger;
 
 /** Any signed/unsigned integer or binary floating-point scalar type. */
 pub Number := alias Integer | Floating;

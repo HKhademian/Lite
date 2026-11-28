@@ -1,4 +1,7 @@
-/* Core zero-copy borrowed contiguous slice operations. */
+/* Core zero-copy borrowed contiguous slice type (`Slice<T>`) and operations. */
+
+/** Host-provided zero-copy borrowed contiguous slice view `Slice<T>`. */
+pub Slice := distinct<T: Type> #host;
 
 /** Returns the number of elements in borrowed slice `values`. */
 pub Slice.length := fn<T>(values: Self<T>): Int #host;

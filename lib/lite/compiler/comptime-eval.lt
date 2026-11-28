@@ -4643,7 +4643,7 @@ pub materializeValue := fn(target: String, kind: String, valId: Int): (code: Str
     if numeric.isIntKind(kind) {
         v := c.intVal;
         neg := v < 0;
-        digits := if v == integer.intMin { "9223372036854775808" } else if neg { (-v).toText() } else { v.toText() };
+        digits := if v == integer.Int64.MIN { "9223372036854775808" } else if neg { (-v).toText() } else { v.toText() };
         lit := ir.targetIntLiteralCode(target, v, neg, digits);
         code := if target == ir.TARGET_C and numeric.isNarrowSignedIntKind(kind) {
             bits := numeric.narrowIntBits(kind);

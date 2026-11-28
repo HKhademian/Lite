@@ -1,5 +1,8 @@
 /* Core parallel-column structure-of-arrays container (`SoA<R>`) with row operations and zero-copy disjoint column slice views. */
 
+/** Host-provided parallel-column structure-of-arrays container `SoA<R>`. */
+pub SoA := distinct<R: Type> #host;
+
 /** Creates an empty `SoA<R>` container with parallel column buffers allocated lazily on demand. */
 pub SoA.create := fn<R: Type>(): Self<R> #host;
 

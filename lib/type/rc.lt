@@ -1,5 +1,8 @@
 /* Core explicit reference-counted shared wrapper (`Rc<T>`). */
 
+/** Host-provided reference-counted shared allocation handle `Rc<T>`. */
+pub Rc := distinct<T: Type> #host;
+
 /** Allocates a reference-counted heap box holding `value` with `strongCount() == 1`. */
 pub Rc.create := fn<T>(value: T): Self<T> #host;
 

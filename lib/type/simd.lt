@@ -1,23 +1,30 @@
 /* Fixed-width portable SIMD vector types (`Simd<T, N>`, `SimdNative<T>`), common lane aliases, and lane operations. */
 
 sliceLib := import "./slice";
+uintLib := import "./uint";
+
+/** Host-provided fixed-width portable SIMD vector type `Simd<T, N>`. */
+pub Simd := distinct<T: Type, N: Int> #host;
+
+/** Host-provided baseline target-width SIMD vector type alias `SimdNative<T>`. */
+pub SimdNative := distinct<T: Type> #host;
 
 /** 16-lane signed 8-bit vector (128-bit baseline). */
 pub Int8x16 := alias Simd<Int8, 16>;
 /** 16-lane unsigned 8-bit vector (128-bit baseline). */
-pub UInt8x16 := alias Simd<UInt8, 16>;
+pub UnsignedInt8x16 := alias Simd<uintLib.UnsignedInt8, 16>;
 /** 8-lane signed 16-bit vector (128-bit baseline). */
 pub Int16x8 := alias Simd<Int16, 8>;
 /** 8-lane unsigned 16-bit vector (128-bit baseline). */
-pub UInt16x8 := alias Simd<UInt16, 8>;
+pub UnsignedInt16x8 := alias Simd<uintLib.UnsignedInt16, 8>;
 /** 4-lane signed 32-bit vector (128-bit baseline). */
 pub Int32x4 := alias Simd<Int32, 4>;
 /** 4-lane unsigned 32-bit vector (128-bit baseline). */
-pub UInt32x4 := alias Simd<UInt32, 4>;
+pub UnsignedInt32x4 := alias Simd<uintLib.UnsignedInt32, 4>;
 /** 2-lane signed 64-bit vector (128-bit baseline). */
 pub Int64x2 := alias Simd<Int, 2>;
 /** 2-lane unsigned 64-bit vector (128-bit baseline). */
-pub UInt64x2 := alias Simd<UInt64, 2>;
+pub UnsignedInt64x2 := alias Simd<uintLib.UnsignedInt64, 2>;
 /** 4-lane IEEE-754 single-precision float vector (128-bit baseline). */
 pub Float32x4 := alias Simd<Float32, 4>;
 /** 8-lane IEEE-754 single-precision float vector (256-bit). */

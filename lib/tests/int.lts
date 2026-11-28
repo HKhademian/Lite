@@ -5,10 +5,10 @@ sum := 2.checkedAdd(3);
 test.checkInt("int add", 5, sum.value);
 test.checkBool("int add ok", true, sum.ok);
 
-overflow := integer.intMax.checkedAdd(1);
+overflow := integer.Int64.MAX.checkedAdd(1);
 test.checkBool("int add overflow", false, overflow.ok);
 
-underflow := integer.intMin.checkedSub(1);
+underflow := integer.Int64.MIN.checkedSub(1);
 test.checkBool("int subtract underflow", false, underflow.ok);
 
 difference := 7.checkedSub(9);
@@ -16,21 +16,21 @@ test.checkInt("int subtract", -2, difference.value);
 
 product := (-6).checkedMul(7);
 test.checkInt("int multiply", -42, product.value);
-minimumProduct := integer.intMin.checkedMul(-1);
+minimumProduct := integer.Int64.MIN.checkedMul(-1);
 test.checkBool("int multiply min overflow", false, minimumProduct.ok);
 
 quotient := (-7).checkedDiv(2);
 test.checkInt("int divide", -3, quotient.value);
 zeroQuotient := 1.checkedDiv(0);
 test.checkBool("int divide zero", false, zeroQuotient.ok);
-minimumQuotient := integer.intMin.checkedDiv(-1);
+minimumQuotient := integer.Int64.MIN.checkedDiv(-1);
 test.checkBool("int divide min", false, minimumQuotient.ok);
 
 remainder := (-7).checkedRem(2);
 test.checkInt("int remainder", -1, remainder.value);
 zeroRemainder := 1.checkedRem(0);
 test.checkBool("int remainder zero", false, zeroRemainder.ok);
-minimumRemainder := integer.intMin.checkedRem(-1);
+minimumRemainder := integer.Int64.MIN.checkedRem(-1);
 test.checkBool("int remainder minimum valid", true, minimumRemainder.ok);
 test.checkInt("int remainder minimum", 0, minimumRemainder.value);
 
@@ -43,13 +43,13 @@ test.checkBool("int floor modulo zero", false, zeroModulo.ok);
 
 negated := 42.checkedNeg();
 test.checkInt("int negate", -42, negated.value);
-minimumNegation := integer.intMin.checkedNeg();
+minimumNegation := integer.Int64.MIN.checkedNeg();
 test.checkBool("int negate min", false, minimumNegation.ok);
 
 test.checkText("int text zero", "0", (0).toText());
 test.checkText("int text positive", "42", (42).toText());
 test.checkText("int text negative", "-42", (-42).toText());
-test.checkText("int text max", "9223372036854775807", integer.intMax.toText());
-test.checkText("int text min", "-9223372036854775808", integer.intMin.toText());
+test.checkText("int text max", "9223372036854775807", integer.Int64.MAX.toText());
+test.checkText("int text min", "-9223372036854775808", integer.Int64.MIN.toText());
 
 test.done("int");

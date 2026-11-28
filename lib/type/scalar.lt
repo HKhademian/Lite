@@ -1,0 +1,46 @@
+/* Standard built-in scalar type prelude (`Unit`, `Never`, `Bool`, integers, floats, `String`, and `Scalar`). */
+
+pub { Unit, Never } := import "./unit";
+pub { Bool } := import "./bool";
+pub {
+    SignedInt1,
+    SignedInt2,
+    SignedInt4,
+    SignedInt8,
+    SignedInt16,
+    SignedInt32,
+    SignedInt64,
+    Int1,
+    Int2,
+    Int4,
+    Int8,
+    Int16,
+    Int32,
+    Int64,
+    SignedInt,
+    Int,
+    SignedInteger,
+    UnsignedInt1,
+    UnsignedInt2,
+    UnsignedInt4,
+    UnsignedInt8,
+    UnsignedInt16,
+    UnsignedInt32,
+    UnsignedInt64,
+    UnsignedInt,
+    Nibble,
+    Byte,
+    UnsignedInteger,
+    Integer,
+    Float8,
+    Float16,
+    Float32,
+    Float64,
+    Float,
+    Floating,
+    Number
+} := import "./number";
+pub { String } := import "./string";
+
+/** Any scalar primitive type. */
+pub Scalar := alias Bool | Number | String | Unit;

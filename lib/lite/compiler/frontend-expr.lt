@@ -18303,7 +18303,7 @@ parseBinaryOperatorChain := fn(target: String, source: String, exprStart: Int, i
             if left.constant and right.constant {
                 folded := ctx.tryFoldInteger(operator.text, left.intValue, right.intValue);
                 if folded.ok and numeric.intKindFits(promoted, folded.value) {
-                    code := if (operator.text == "%" or operator.text == ":%") and left.intValue == integer.intMin and right.intValue == -1 {
+                    code := if (operator.text == "%" or operator.text == ":%") and left.intValue == integer.Int64.MIN and right.intValue == -1 {
                         ir.targetIntLiteralCode(target, 0, false, "0")
                     } else if operator.text == ":/" {
                         if numeric.isUnsignedIntKind(promoted) { "(" + left.code + " / " + right.code + ")" } else { ir.targetFloorDivCode(target, left.code, right.code) }

@@ -1,4 +1,7 @@
-/* Core set operations. */
+/* Core hash set type (`Set<T>`) and operations. */
+
+/** Host-provided hash set container `Set<T>` preserving insertion order. */
+pub Set := distinct<T: Type> #host;
 
 /** Inserts `value` into `s` in O(1). */
 pub Set.add := fn<T>(s: mut Self<T>, value: T): Unit #host;

@@ -1,4 +1,7 @@
-/* Built-in `Bool` operations. */
+/* Built-in `Bool` type and operations. */
+
+/** Host-provided boolean primitive (`true` or `false`). */
+pub Bool := distinct #host;
 
 /** Formats one `Bool` as `"true"` or `"false"`. */
 pub Bool.toText := fn(value: Self): String {

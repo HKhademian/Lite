@@ -2033,7 +2033,7 @@ foldPureConstIntCode := fn(code: String, target: String): String {
     loop tail < trimmed.length() and trimmed.at(tail) == " " { tail = tail + 1; }
     if tail =!= trimmed.length() { return code; }
     if target == ir.TARGET_C {
-        if res.value == integer.intMin { "INT64_MIN" } else { "INT64_C(" + res.value.toText() + ")" }
+        if res.value == integer.Int64.MIN { "INT64_MIN" } else { "INT64_C(" + res.value.toText() + ")" }
     } else {
         res.value.toText() + "n"
     }

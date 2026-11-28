@@ -1,0 +1,263 @@
+/* Built-in unsigned integer types (`UnsignedInt1`..`UnsignedInt64`, `UnsignedInt`, `Nibble`, `Byte`), bounds, and bit intrinsics. */
+
+/** Host-provided 1-bit unsigned integer primitive (`0..1`). */
+pub UnsignedInt1 := distinct #host;
+
+/** Host-provided 2-bit unsigned integer primitive (`0..3`). */
+pub UnsignedInt2 := distinct #host;
+
+/** Host-provided 4-bit unsigned integer primitive (`0..15`). */
+pub UnsignedInt4 := distinct #host;
+
+/** Host-provided 8-bit unsigned integer primitive (`0..255`). */
+pub UnsignedInt8 := distinct #host;
+
+/** Host-provided 16-bit unsigned integer primitive (`0..65535`). */
+pub UnsignedInt16 := distinct #host;
+
+/** Host-provided 32-bit unsigned integer primitive (`0..4294967295`). */
+pub UnsignedInt32 := distinct #host;
+
+/** Host-provided 64-bit unsigned integer primitive (`0..18446744073709551615`). */
+pub UnsignedInt64 := distinct #host;
+
+/** Default full-width unsigned integer alias (`UnsignedInt64`). */
+pub UnsignedInt := alias UnsignedInt64;
+
+/** Canonical 4-bit unsigned nibble alias (`UnsignedInt4`). */
+pub Nibble := alias UnsignedInt4;
+
+/** Canonical 8-bit unsigned byte alias (`UnsignedInt8`). */
+pub Byte := alias UnsignedInt8;
+
+/** Unsigned integer scalar constraint covering `UnsignedInt1` through `UnsignedInt64`. */
+pub UnsignedInteger := alias UnsignedInt1 | UnsignedInt2 | UnsignedInt4 | UnsignedInt8 | UnsignedInt16 | UnsignedInt32 | UnsignedInt64;
+
+/** Minimum 1-bit unsigned integer value (`0`). */
+pub UnsignedInt1.MIN: UnsignedInt1 := 0;
+/** Maximum 1-bit unsigned integer value (`1`). */
+pub UnsignedInt1.MAX: UnsignedInt1 := 1;
+
+/** Minimum 2-bit unsigned integer value (`0`). */
+pub UnsignedInt2.MIN: UnsignedInt2 := 0;
+/** Maximum 2-bit unsigned integer value (`3`). */
+pub UnsignedInt2.MAX: UnsignedInt2 := 3;
+
+/** Minimum 4-bit unsigned integer value (`0`). */
+pub UnsignedInt4.MIN: UnsignedInt4 := 0;
+/** Maximum 4-bit unsigned integer value (`15`). */
+pub UnsignedInt4.MAX: UnsignedInt4 := 15;
+
+/** Minimum 8-bit unsigned integer value (`0`). */
+pub UnsignedInt8.MIN: UnsignedInt8 := 0;
+/** Maximum 8-bit unsigned integer value (`255`). */
+pub UnsignedInt8.MAX: UnsignedInt8 := 255;
+
+/** Minimum 16-bit unsigned integer value (`0`). */
+pub UnsignedInt16.MIN: UnsignedInt16 := 0;
+/** Maximum 16-bit unsigned integer value (`65535`). */
+pub UnsignedInt16.MAX: UnsignedInt16 := 65535;
+
+/** Minimum 32-bit unsigned integer value (`0`). */
+pub UnsignedInt32.MIN: UnsignedInt32 := 0;
+/** Maximum 32-bit unsigned integer value (`4294967295`). */
+pub UnsignedInt32.MAX: UnsignedInt32 := 4294967295;
+
+/** Minimum 64-bit unsigned integer value (`0`). */
+pub UnsignedInt64.MIN: UnsignedInt64 := 0;
+/** Maximum 64-bit unsigned integer value (`18446744073709551615`). */
+pub UnsignedInt64.MAX: UnsignedInt64 := 18446744073709551615;
+
+/** Formats one 64-bit unsigned `UnsignedInt64` as base-10 text. */
+pub UnsignedInt64.toText := fn(value: Self): String {
+    if value == 0 { return "0"; }
+    digits := "0123456789";
+    ten: UnsignedInt64 = 10;
+    var current := value;
+    var out := "";
+    loop current > 0 {
+        rem := current % ten;
+        idx := cast<Int>(rem);
+        out = digits.at(idx) + out;
+        current = current / ten;
+    }
+    out
+};
+
+/** Formats one 1-bit unsigned `UnsignedInt1` as base-10 text. */
+pub UnsignedInt1.toText := fn(value: Self): String {
+    UnsignedInt64.toText(cast<UnsignedInt64>(value))
+};
+
+/** Formats one 2-bit unsigned `UnsignedInt2` as base-10 text. */
+pub UnsignedInt2.toText := fn(value: Self): String {
+    UnsignedInt64.toText(cast<UnsignedInt64>(value))
+};
+
+/** Formats one 4-bit unsigned `UnsignedInt4` as base-10 text. */
+pub UnsignedInt4.toText := fn(value: Self): String {
+    UnsignedInt64.toText(cast<UnsignedInt64>(value))
+};
+
+/** Formats one 8-bit unsigned `UnsignedInt8` as base-10 text. */
+pub UnsignedInt8.toText := fn(value: Self): String {
+    UnsignedInt64.toText(cast<UnsignedInt64>(value))
+};
+
+/** Formats one 16-bit unsigned `UnsignedInt16` as base-10 text. */
+pub UnsignedInt16.toText := fn(value: Self): String {
+    UnsignedInt64.toText(cast<UnsignedInt64>(value))
+};
+
+/** Formats one 32-bit unsigned `UnsignedInt32` as base-10 text. */
+pub UnsignedInt32.toText := fn(value: Self): String {
+    UnsignedInt64.toText(cast<UnsignedInt64>(value))
+};
+
+/** Returns the count of leading zero bits in `value` (`32` when zero). */
+pub UnsignedInt32.clz := fn(value: Self): Int {
+    zero: UnsignedInt32 = 0;
+    if value == zero { return 32; }
+    var v := value;
+    var count := 0;
+    top: UnsignedInt32 = 2147483648;
+    loop v.bitAnd(top) == zero {
+        count += 1;
+        v = v.shiftLeft(1);
+    }
+    count
+};
+
+/** Returns the count of trailing zero bits in `value` (`32` when zero). */
+pub UnsignedInt32.ctz := fn(value: Self): Int {
+    zero: UnsignedInt32 = 0;
+    if value == zero { return 32; }
+    var v := value;
+    var count := 0;
+    one: UnsignedInt32 = 1;
+    loop v.bitAnd(one) == zero {
+        count += 1;
+        v = v.shiftRight(1);
+    }
+    count
+};
+
+/** Returns the count of set bits in `value`. */
+pub UnsignedInt32.popcnt := fn(value: Self): Int {
+    var v := value;
+    var count := 0;
+    zero: UnsignedInt32 = 0;
+    one: UnsignedInt32 = 1;
+    loop v > zero {
+        v = v.bitAnd(v - one);
+        count += 1;
+    }
+    count
+};
+
+/** Returns `value` with its 4 bytes reversed. */
+pub UnsignedInt32.bswap := fn(value: Self): UnsignedInt32 {
+    m: UnsignedInt32 = 255;
+    b0 := value.bitAnd(m).shiftLeft(24);
+    b1 := value.shiftRight(8).bitAnd(m).shiftLeft(16);
+    b2 := value.shiftRight(16).bitAnd(m).shiftLeft(8);
+    b3 := value.shiftRight(24).bitAnd(m);
+    b0.bitOr(b1).bitOr(b2).bitOr(b3)
+};
+
+/** Returns the count of leading zero bits in `value` (`64` when zero). */
+pub UnsignedInt64.clz := fn(value: Self): Int {
+    zero: UnsignedInt64 = 0;
+    if value == zero { return 64; }
+    var v := value;
+    var count := 0;
+    one: UnsignedInt64 = 1;
+    top := one.shiftLeft(63);
+    loop v.bitAnd(top) == zero {
+        count += 1;
+        v = v.shiftLeft(1);
+    }
+    count
+};
+
+/** Returns the count of trailing zero bits in `value` (`64` when zero). */
+pub UnsignedInt64.ctz := fn(value: Self): Int {
+    zero: UnsignedInt64 = 0;
+    if value == zero { return 64; }
+    var v := value;
+    var count := 0;
+    one: UnsignedInt64 = 1;
+    loop v.bitAnd(one) == zero {
+        count += 1;
+        v = v.shiftRight(1);
+    }
+    count
+};
+
+/** Returns the count of set bits in `value`. */
+pub UnsignedInt64.popcnt := fn(value: Self): Int {
+    var v := value;
+    var count := 0;
+    zero: UnsignedInt64 = 0;
+    one: UnsignedInt64 = 1;
+    loop v > zero {
+        v = v.bitAnd(v - one);
+        count += 1;
+    }
+    count
+};
+
+/** Returns `value` with its 8 bytes reversed. */
+pub UnsignedInt64.bswap := fn(value: Self): UnsignedInt64 {
+    m: UnsignedInt64 = 255;
+    b0 := value.bitAnd(m).shiftLeft(56);
+    b1 := value.shiftRight(8).bitAnd(m).shiftLeft(48);
+    b2 := value.shiftRight(16).bitAnd(m).shiftLeft(40);
+    b3 := value.shiftRight(24).bitAnd(m).shiftLeft(32);
+    b4 := value.shiftRight(32).bitAnd(m).shiftLeft(24);
+    b5 := value.shiftRight(40).bitAnd(m).shiftLeft(16);
+    b6 := value.shiftRight(48).bitAnd(m).shiftLeft(8);
+    b7 := value.shiftRight(56).bitAnd(m);
+    b0.bitOr(b1).bitOr(b2).bitOr(b3).bitOr(b4).bitOr(b5).bitOr(b6).bitOr(b7)
+};
+
+/** Returns the exact 128-bit unsigned product of `a` and `b` as `(lo, hi)`. */
+pub UnsignedInt64.mulWide := fn(a: Self, b: Self): (lo: UnsignedInt64, hi: UnsignedInt64) {
+    mask32: UnsignedInt64 = 4294967295;
+    al := a.bitAnd(mask32);
+    ah := a.shiftRight(32);
+    bl := b.bitAnd(mask32);
+    bh := b.shiftRight(32);
+    p0 := al * bl;
+    p1 := al * bh;
+    p2 := ah * bl;
+    p3 := ah * bh;
+    mid := p0.shiftRight(32) + p1.bitAnd(mask32) + p2.bitAnd(mask32);
+    hiVal := p3 + p1.shiftRight(32) + p2.shiftRight(32) + mid.shiftRight(32);
+    loVal := p0.bitAnd(mask32).bitOr(mid.bitAnd(mask32).shiftLeft(32));
+    (lo = loVal, hi = hiVal)
+};
+
+/** Returns `(sum, carry)` for `a + b + carry` in 64-bit unsigned arithmetic. */
+pub UnsignedInt64.addWithCarry := fn(a: Self, b: Self, carry: Bool): (sum: UnsignedInt64, carry: Bool) {
+    s1 := a.wrappingAdd(b);
+    c1 := s1 < a;
+    one: UnsignedInt64 = 1;
+    zero: UnsignedInt64 = 0;
+    cIn := if carry { one } else { zero };
+    s2 := s1.wrappingAdd(cIn);
+    c2 := s2 < s1;
+    (sum = s2, carry = c1 or c2)
+};
+
+/** Returns `(diff, borrow)` for `a - b - borrow` in 64-bit unsigned arithmetic. */
+pub UnsignedInt64.subWithBorrow := fn(a: Self, b: Self, borrow: Bool): (diff: UnsignedInt64, borrow: Bool) {
+    d1 := a.wrappingSub(b);
+    b1 := a < b;
+    one: UnsignedInt64 = 1;
+    zero: UnsignedInt64 = 0;
+    bIn := if borrow { one } else { zero };
+    d2 := d1.wrappingSub(bIn);
+    b2 := d1 < bIn;
+    (diff = d2, borrow = b1 or b2)
+};

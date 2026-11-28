@@ -1,6 +1,6 @@
 /* Package-level automatic prelude: exposed as shadowed unprefixed defaults in every user module. */
 
+pub import "type/scalar";
+pub import "type/collection";
 pub import "type/option";
-pub import "type/slice";
-pub { Byte, Int } := import "type/int";
-pub { Float, Double } := import "type/float";
+pub import "type/error";

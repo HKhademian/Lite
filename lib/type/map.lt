@@ -1,4 +1,7 @@
-/* Core map operations. */
+/* Core hash map type (`Map<K, V>`) and operations. */
+
+/** Host-provided hash map container `Map<K, V>` preserving insertion order. */
+pub Map := distinct<K: Type, V: Type> #host;
 
 /** Inserts or updates `key` with `value` in O(1). */
 pub Map.set := fn<K, V>(entries: mut Self<K, V>, key: K, value: V): Unit #host;
