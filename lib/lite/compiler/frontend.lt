@@ -884,6 +884,9 @@ loopValMarkerId := fn(kind: String): Int { types.loopValMarkerId(kind) };
 /** Unifies two conditional branch kinds when one is `Never`, both match, one is a Pass 1 loop `.value` placeholder, or one losslessly widens to the other. */
 joinBranchKind := fn(current: String, nextKind: String): String { types.joinBranchKind(current, nextKind) };
 
+/** Extracts `(ok, retVar, blkBody)` from a C11 `/*@CBLK:<ret>@*/<body>` expression, or `ok = false` otherwise. */
+pub cSplitBlkExpr := fn(code: String): (ok: Bool, retVar: String, blkBody: String) { ctx.cSplitBlkExpr(code) };
+
 /** Builds a nested conditional expression while converting any branch that widens to `resultKind`. */
 ternaryChainCode := fn(target: String, resultKind: String, conditionCodes: List<String>, branchCodes: List<String>, branchKinds: List<String>, branchCount: Int): String { ctx.ternaryChainCode(target, resultKind, conditionCodes, branchCodes, branchKinds, branchCount) };
 

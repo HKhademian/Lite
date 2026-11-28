@@ -5600,6 +5600,7 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
     var seqLoopId := 0;
     mut loopSeqFlags: List<Int> = [];
     mut loopSeqReleases: List<String> = [];
+    mut ifExtraCloses: List<Int> = [];
     mut scopeOwned: List<(rt: String, kind: String, depth: Int, initFlag: String)> = [];
     mut loopOwnedDepths: List<Int> = [];
     var pendingLocFile := "";
@@ -5862,9 +5863,21 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
             indent = indent + "    ";
             blockDepth = blockDepth + 1;
         } else if item.kind == frontend.ITEM_KIND_IF {
-            outLine(indent + "if (" + code + ") {");
-            indent = indent + "    ";
-            blockDepth = blockDepth + 1;
+            cSplit := frontend.cSplitBlkExpr(code);
+            if cSplit.ok {
+                outLine(indent + "{");
+                indent = indent + "    ";
+                outLine(indent + cSplit.blkBody);
+                outLine(indent + "if (" + cSplit.retVar + ") {");
+                indent = indent + "    ";
+                blockDepth = blockDepth + 1;
+                mut ifExtraCloses.pushBack(1);
+            } else {
+                outLine(indent + "if (" + code + ") {");
+                indent = indent + "    ";
+                blockDepth = blockDepth + 1;
+                mut ifExtraCloses.pushBack(0);
+            }
         } else if item.kind == frontend.ITEM_KIND_ELSE {
             loop scopeOwned.length() > 0 and scopeOwned[scopeOwned.length() - 1].depth >= blockDepth {
                 popped := mut scopeOwned.popBack();
@@ -5887,8 +5900,19 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
                 }
             }
             indent = dedent(indent);
-            outLine(indent + "} else if (" + code + ") {");
-            indent = indent + "    ";
+            cSplit := frontend.cSplitBlkExpr(code);
+            if cSplit.ok {
+                outLine(indent + "} else {");
+                indent = indent + "    ";
+                outLine(indent + cSplit.blkBody);
+                outLine(indent + "if (" + cSplit.retVar + ") {");
+                indent = indent + "    ";
+                prevEx := if ifExtraCloses.length() > 0 { mut ifExtraCloses.popBack() } else { 0 };
+                mut ifExtraCloses.pushBack(prevEx + 1);
+            } else {
+                outLine(indent + "} else if (" + code + ") {");
+                indent = indent + "    ";
+            }
         } else if item.kind == frontend.ITEM_KIND_END_IF or item.kind == frontend.ITEM_KIND_END_SCOPE {
             loop scopeOwned.length() > 0 and scopeOwned[scopeOwned.length() - 1].depth >= blockDepth {
                 popped := mut scopeOwned.popBack();
@@ -5900,11 +5924,27 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
             }
             indent = dedent(indent);
             outLine(indent + "}");
+            if item.kind == frontend.ITEM_KIND_END_IF {
+                extraClose := if ifExtraCloses.length() > 0 { mut ifExtraCloses.popBack() } else { 0 };
+                var ec := 0;
+                loop ec < extraClose {
+                    indent = dedent(indent);
+                    outLine(indent + "}");
+                    ec = ec + 1;
+                }
+            }
             if blockDepth > 0 { blockDepth = blockDepth - 1; }
         } else if item.kind == frontend.ITEM_KIND_LOOP {
-            condition := if code == "" { "true" } else { code };
-            outLine(indent + "while (" + condition + ") {");
-            indent = indent + "    ";
+            cSplit := frontend.cSplitBlkExpr(code);
+            if cSplit.ok {
+                outLine(indent + "while (true) {");
+                indent = indent + "    ";
+                outLine(indent + "{ " + cSplit.blkBody + " if (!" + cSplit.retVar + ") { break; } }");
+            } else {
+                condition := if code == "" { "true" } else { code };
+                outLine(indent + "while (" + condition + ") {");
+                indent = indent + "    ";
+            }
             blockDepth = blockDepth + 1;
             mut loopSeqFlags.pushBack(0);
             mut loopSeqReleases.pushBack("");

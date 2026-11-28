@@ -5768,6 +5768,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                             patChainFlagVar = if target == ir.TARGET_C { "lt_ifm_" + patFlagId.toText() } else { "lite$ifm" + patFlagId.toText() };
                             mut ifPartsBuf.append(if target == ir.TARGET_C { "bool " + patChainFlagVar + " = false; (void)" + patChainFlagVar + "; " } else { "let " + patChainFlagVar + ": boolean = false; void " + patChainFlagVar + "; " });
                         }
+                        var ifExtraClose := 0;
                         loop true {
                             syntax.rejectHeaderBlockTag(source, ifCursor, prefix, if isFirstIf { "if" } else { "else if" });
                             if isPatLoopChain {
@@ -5835,10 +5836,20 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                             stmtIfCurLocals = applyUnionNarrowing(target, blockLocals, cumIfFalseFacts);
                             if isLoopTailPartialIf and syntax.isReservedBranchBlock(source, openPos - 1, prefix) >= 0 {
                                 resBrEnd := syntax.isReservedBranchBlock(source, openPos - 1, prefix);
-                                prefixKw := if isFirstIf { "if (" } else { " else if (" };
-                                mut ifPartsBuf.append(prefixKw);
-                                mut ifPartsBuf.append(condCode);
-                                mut ifPartsBuf.append(") { }");
+                                cCondSplit := if target == ir.TARGET_C { ctx.cSplitBlkExpr(condCode) } else { (ok = false, retVar = "", blkBody = "") };
+                                if cCondSplit.ok {
+                                    mut ifPartsBuf.append(if isFirstIf { "{ " } else { " else { " });
+                                    mut ifPartsBuf.append(cCondSplit.blkBody);
+                                    mut ifPartsBuf.append(" if (");
+                                    mut ifPartsBuf.append(cCondSplit.retVar);
+                                    mut ifPartsBuf.append(") { }");
+                                    ifExtraClose = ifExtraClose + 1;
+                                } else {
+                                    prefixKw := if isFirstIf { "if (" } else { " else if (" };
+                                    mut ifPartsBuf.append(prefixKw);
+                                    mut ifPartsBuf.append(condCode);
+                                    mut ifPartsBuf.append(") { }");
+                                }
                                 ifCursor = resBrEnd;
                                 allBranchesExit = false;
                                 if isFirstIf {
@@ -5868,12 +5879,24 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                                     contexts.clearLastBranchInitRows();
                                 }
                                 sym.rewindLocalsTo(brLocMark);
-                                prefixKw := if isFirstIf { "if (" } else { " else if (" };
-                                mut ifPartsBuf.append(prefixKw);
-                                mut ifPartsBuf.append(condCode);
-                                mut ifPartsBuf.append(") { ");
-                                mut ifPartsBuf.append(branch.code);
-                                mut ifPartsBuf.append(" }");
+                                cCondSplit := if target == ir.TARGET_C { ctx.cSplitBlkExpr(condCode) } else { (ok = false, retVar = "", blkBody = "") };
+                                if cCondSplit.ok {
+                                    mut ifPartsBuf.append(if isFirstIf { "{ " } else { " else { " });
+                                    mut ifPartsBuf.append(cCondSplit.blkBody);
+                                    mut ifPartsBuf.append(" if (");
+                                    mut ifPartsBuf.append(cCondSplit.retVar);
+                                    mut ifPartsBuf.append(") { ");
+                                    mut ifPartsBuf.append(branch.code);
+                                    mut ifPartsBuf.append(" }");
+                                    ifExtraClose = ifExtraClose + 1;
+                                } else {
+                                    prefixKw := if isFirstIf { "if (" } else { " else if (" };
+                                    mut ifPartsBuf.append(prefixKw);
+                                    mut ifPartsBuf.append(condCode);
+                                    mut ifPartsBuf.append(") { ");
+                                    mut ifPartsBuf.append(branch.code);
+                                    mut ifPartsBuf.append(" }");
+                                }
                                 ifCursor = branch.next;
                             }
                             isFirstIf = false;
@@ -5918,6 +5941,11 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                             } else {
                                 break;
                             }
+                        }
+                        var ifEc := 0;
+                        loop ifEc < ifExtraClose {
+                            mut ifPartsBuf.append(" }");
+                            ifEc = ifEc + 1;
                         }
                         ifParts := ifPartsBuf.build();
                         if not blockExits {
@@ -6005,6 +6033,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                         matchBarrierCtxs := ctx.appendCtx(ctxs, (id = 0, tag = "", kind = ir.CTX_KIND_MATCH, phase = ir.CTX_PHASE_BODY,
                         iifeDepth = bodyDepth, valKind = ir.VALUE_KIND_UNIT, valVar = "", label = "", iterLabel = "",
                         countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = ""));
+                        var matchExtraClose := 0;
                         loop true {
                             matchCursor = syntax.skipItemSeparators(source, matchCursor, prefix);
                             if matchCursor >= blockSourceSize {
@@ -6075,15 +6104,32 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                                 arm := parseBinaryCtx(target, source, armOpen, prefix, blockLocals, functions, params, currentName, matchArmExpected, 0, matchBarrierCtxs, bodyDepth, inferMode, matchArmSink, blockAliases);
                                 if inferMode { blockMarkers = ctx.collectParsedMarkers(blockMarkers, arm); }
                                 if arm.kind =!= ir.VALUE_KIND_NEVER { allArmsExit = false; }
-                                armKw := if armCount == 0 { "if (" } else { " else if (" };
-                                mut matchPartsBuf.append(armKw);
-                                mut matchPartsBuf.append(condCode);
-                                mut matchPartsBuf.append(") { ");
-                                mut matchPartsBuf.append(arm.code);
-                                mut matchPartsBuf.append(" }");
+                                cMatchSplit := if target == ir.TARGET_C { ctx.cSplitBlkExpr(condCode) } else { (ok = false, retVar = "", blkBody = "") };
+                                if cMatchSplit.ok {
+                                    mut matchPartsBuf.append(if armCount == 0 { "{ " } else { " else { " });
+                                    mut matchPartsBuf.append(cMatchSplit.blkBody);
+                                    mut matchPartsBuf.append(" if (");
+                                    mut matchPartsBuf.append(cMatchSplit.retVar);
+                                    mut matchPartsBuf.append(") { ");
+                                    mut matchPartsBuf.append(arm.code);
+                                    mut matchPartsBuf.append(" }");
+                                    matchExtraClose = matchExtraClose + 1;
+                                } else {
+                                    armKw := if armCount == 0 { "if (" } else { " else if (" };
+                                    mut matchPartsBuf.append(armKw);
+                                    mut matchPartsBuf.append(condCode);
+                                    mut matchPartsBuf.append(") { ");
+                                    mut matchPartsBuf.append(arm.code);
+                                    mut matchPartsBuf.append(" }");
+                                }
                                 armCount = armCount + 1;
                                 matchCursor = arm.next;
                             }
+                        }
+                        var mEc := 0;
+                        loop mEc < matchExtraClose {
+                            mut matchPartsBuf.append(" }");
+                            mEc = mEc + 1;
                         }
                         matchParts := matchPartsBuf.build();
                         if not blockExits {
@@ -6247,10 +6293,15 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                                 loopHeadCode = "for (const " + tempItemRuntime + " of " + tsSeqIter + ") { void " + tempItemRuntime + "; ";
                             }
                         } else {
-                            condText := if target == ir.TARGET_C {
-                                if loopCondCode == "" { "true" } else { loopCondCode }
-                            } else if loopCondCode == "" { "Boolean(true)" } else if loopCondCode == "false" { "Boolean(false)" } else { loopCondCode };
-                            loopHeadCode = "while (" + condText + ") { ";
+                            cLoopSplit := if target == ir.TARGET_C { ctx.cSplitBlkExpr(loopCondCode) } else { (ok = false, retVar = "", blkBody = "") };
+                            if cLoopSplit.ok {
+                                loopHeadCode = "while (true) { { " + cLoopSplit.blkBody + " if (!" + cLoopSplit.retVar + ") { break; } } ";
+                            } else {
+                                condText := if target == ir.TARGET_C {
+                                    if loopCondCode == "" { "true" } else { loopCondCode }
+                                } else if loopCondCode == "" { "Boolean(true)" } else if loopCondCode == "false" { "Boolean(false)" } else { loopCondCode };
+                                loopHeadCode = "while (" + condText + ") { ";
+                            }
                         }
                         stmtLoopLexDepthStr := (ir.maxLocalLexDepth(loopLocals) + 1).toText();
                         loopCtx := (id = loopId, tag = "", kind = ir.CTX_KIND_LOOP, phase = ir.CTX_PHASE_BODY,
@@ -7109,21 +7160,42 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                         blkPInitFlag := findBlockOwnedInitFlag(blockOwned, assignRt);
                         mut bpBuf: tb.TextBuilder;
                         var bpNeedsClose := false;
+                        var bpExtraClose := 0;
                         var bpFnDeps := entry.code;
                         loop blkPartialItems as pi {
                             if pi.kind == ir.ITEM_KIND_END {
                                 continue;
                             } else if pi.kind == ir.ITEM_KIND_IF {
                                 if bpNeedsClose { mut bpBuf.append(" } "); }
-                                mut bpBuf.append("if (");
-                                mut bpBuf.append(pi.code);
-                                mut bpBuf.append(") { ");
+                                cBpSplit := if target == ir.TARGET_C { ctx.cSplitBlkExpr(pi.code) } else { (ok = false, retVar = "", blkBody = "") };
+                                if cBpSplit.ok {
+                                    mut bpBuf.append("{ ");
+                                    mut bpBuf.append(cBpSplit.blkBody);
+                                    mut bpBuf.append(" if (");
+                                    mut bpBuf.append(cBpSplit.retVar);
+                                    mut bpBuf.append(") { ");
+                                    bpExtraClose = bpExtraClose + 1;
+                                } else {
+                                    mut bpBuf.append("if (");
+                                    mut bpBuf.append(pi.code);
+                                    mut bpBuf.append(") { ");
+                                }
                                 bpNeedsClose = true;
                             } else if pi.kind == ir.ITEM_KIND_ELSE_IF {
                                 if bpNeedsClose { mut bpBuf.append(" } "); }
-                                mut bpBuf.append("else if (");
-                                mut bpBuf.append(pi.code);
-                                mut bpBuf.append(") { ");
+                                cBpSplit := if target == ir.TARGET_C { ctx.cSplitBlkExpr(pi.code) } else { (ok = false, retVar = "", blkBody = "") };
+                                if cBpSplit.ok {
+                                    mut bpBuf.append("else { ");
+                                    mut bpBuf.append(cBpSplit.blkBody);
+                                    mut bpBuf.append(" if (");
+                                    mut bpBuf.append(cBpSplit.retVar);
+                                    mut bpBuf.append(") { ");
+                                    bpExtraClose = bpExtraClose + 1;
+                                } else {
+                                    mut bpBuf.append("else if (");
+                                    mut bpBuf.append(pi.code);
+                                    mut bpBuf.append(") { ");
+                                }
                                 bpNeedsClose = true;
                             } else if pi.kind == ir.ITEM_KIND_ELSE {
                                 if bpNeedsClose { mut bpBuf.append(" } "); }
@@ -7131,6 +7203,12 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                                 bpNeedsClose = true;
                             } else if pi.kind == ir.ITEM_KIND_END_IF {
                                 if bpNeedsClose { mut bpBuf.append(" }"); bpNeedsClose = false; }
+                                var bpEc := 0;
+                                loop bpEc < bpExtraClose {
+                                    mut bpBuf.append(" }");
+                                    bpEc = bpEc + 1;
+                                }
+                                bpExtraClose = 0;
                             } else {
                                 if target == ir.TARGET_TS and pi.code =!= "" {
                                     trace.checkTraceSafety(source, itemStart, prefix, pi.code, currentName, -1, blockLocals, functions, emptyFuturesHere, emptyItemsHere);
@@ -8345,7 +8423,12 @@ parseLoopExpr := fn(target: String, source: String, condParseStart: Int, condPar
                         elemDecl + metaStep + cBodyWithCont + " } " + brkDropLbl + "lt_list_" + seqTag + "_drop(&" + seqVar + "); }"
                     }
                 } else {
-                    "while (" + condCode + ") { " + metaStep + cBodyWithCont + " }"
+                    cExprLoopSplit := ctx.cSplitBlkExpr(condCode);
+                    if cExprLoopSplit.ok {
+                        "while (true) { { " + cExprLoopSplit.blkBody + " if (!" + cExprLoopSplit.retVar + ") { break; } } " + metaStep + cBodyWithCont + " }"
+                    } else {
+                        "while (" + condCode + ") { " + metaStep + cBodyWithCont + " }"
+                    }
                 }
             } else if isRangeLoop {
                 rangeCmp := if isRangeInclusive { "<=" } else { "<" };
@@ -10097,8 +10180,14 @@ parseSubjectMatchBody := fn(target: String, source: String, matchStart: Int, pre
         } else if not armDead {
             var innerMatch := "";
             if hasGuard and guardCode =!= "true" {
-                gCheck := if isCTarget { guardCode } else { "Boolean(" + guardCode + ")" };
-                innerMatch = assignStmts + voidStmts + "if (" + gCheck + ") { " + doneVar + " = true; " + bodyEmit + " }";
+                gSplit := if isCTarget { ctx.cSplitBlkExpr(guardCode) } else { (ok = false, retVar = "", blkBody = "") };
+                if gSplit.ok {
+                    canTernary = false;
+                    innerMatch = assignStmts + voidStmts + "{ " + gSplit.blkBody + " if (" + gSplit.retVar + ") { " + doneVar + " = true; " + bodyEmit + " } }";
+                } else {
+                    gCheck := if isCTarget { guardCode } else { "Boolean(" + guardCode + ")" };
+                    innerMatch = assignStmts + voidStmts + "if (" + gCheck + ") { " + doneVar + " = true; " + bodyEmit + " }";
+                }
             } else {
                 innerMatch = assignStmts + voidStmts + doneVar + " = true; " + bodyEmit;
             }
@@ -10277,8 +10366,13 @@ wrapPatternIfClauses := fn(target: String, clauses: List<IfPatternClause>, inner
     loop ci >= 0 {
         cl := clauses[ci];
         if not cl.isPat {
-            condExpr := if target == ir.TARGET_C { cl.condCode } else { "Boolean(" + cl.condCode + ")" };
-            wrapped = "if (" + condExpr + ") { " + wrapped + " }";
+            cPatSplit := if target == ir.TARGET_C { ctx.cSplitBlkExpr(cl.condCode) } else { (ok = false, retVar = "", blkBody = "") };
+            if cPatSplit.ok {
+                wrapped = "{ " + cPatSplit.blkBody + " if (" + cPatSplit.retVar + ") { " + wrapped + " } }";
+            } else {
+                condExpr := if target == ir.TARGET_C { cl.condCode } else { "Boolean(" + cl.condCode + ")" };
+                wrapped = "if (" + condExpr + ") { " + wrapped + " }";
+            }
         } else {
             safeInner := if target == ir.TARGET_C and cl.srcDrop =!= "" {
                 ctx.cRewriteExitDrops(wrapped, cl.srcDrop, cl.srcDrop, fnRetKind, exitPos + ci)
@@ -11365,6 +11459,7 @@ parseCondExpr := fn(target: String, source: String, condParseKind: String, condP
                 condCount := if passHasElse { passBranchCount - 1 } else { passBranchCount };
                 var cIdx := 0;
                 var emittedCondCount := 0;
+                var rawIfExtraClose := 0;
                 var hitConstTrue := false;
                 loop cIdx < condCount {
                     cState := passCondStates[cIdx];
@@ -11385,13 +11480,25 @@ parseCondExpr := fn(target: String, source: String, condParseKind: String, condP
                         break;
                     }
                     if cState =!= 0 {
-                        kwPrefix := if emittedCondCount == 0 { "if (" } else { " else if (" };
-                        condExprWrap := if isCCond { passCondCodes[cIdx] } else { "Boolean(" + passCondCodes[cIdx] + ")" };
-                        mut rawIfBuf.append(kwPrefix);
-                        mut rawIfBuf.append(condExprWrap);
-                        mut rawIfBuf.append(") { ");
-                        mut rawIfBuf.append(stmtPart);
-                        mut rawIfBuf.append(" }");
+                        cCondSplit := if isCCond { ctx.cSplitBlkExpr(passCondCodes[cIdx]) } else { (ok = false, retVar = "", blkBody = "") };
+                        if cCondSplit.ok {
+                            mut rawIfBuf.append(if emittedCondCount == 0 { "{ " } else { " else { " });
+                            mut rawIfBuf.append(cCondSplit.blkBody);
+                            mut rawIfBuf.append(" if (");
+                            mut rawIfBuf.append(cCondSplit.retVar);
+                            mut rawIfBuf.append(") { ");
+                            mut rawIfBuf.append(stmtPart);
+                            mut rawIfBuf.append(" }");
+                            rawIfExtraClose = rawIfExtraClose + 1;
+                        } else {
+                            kwPrefix := if emittedCondCount == 0 { "if (" } else { " else if (" };
+                            condExprWrap := if isCCond { passCondCodes[cIdx] } else { "Boolean(" + passCondCodes[cIdx] + ")" };
+                            mut rawIfBuf.append(kwPrefix);
+                            mut rawIfBuf.append(condExprWrap);
+                            mut rawIfBuf.append(") { ");
+                            mut rawIfBuf.append(stmtPart);
+                            mut rawIfBuf.append(" }");
+                        }
                         emittedCondCount = emittedCondCount + 1;
                     }
                     cIdx = cIdx + 1;
@@ -11410,6 +11517,11 @@ parseCondExpr := fn(target: String, source: String, condParseKind: String, condP
                             mut rawIfBuf.append(" }");
                         }
                     }
+                }
+                var rEc := 0;
+                loop rEc < rawIfExtraClose {
+                    mut rawIfBuf.append(" }");
+                    rEc = rEc + 1;
                 }
                 rawIfStmt = rawIfBuf.build();
             }
@@ -14648,23 +14760,24 @@ prepCCallArg := fn(isUserMod: Bool, effRuntime: String, expectedKind: String, ra
         return rawCode;
     }
     byPtr := isUserMod and types.cParamIsConstPtr(expectedKind);
-    if not byPtr and types.cDropFnForKind(expectedKind) == "" {
-        return rawCode;
-    }
     if rawCode.startsWithAt(0, "/*@CBLK:") {
-        endHdr := rawCode.indexOf("@*/", 8);
-        if endHdr > 8 {
-            retVar := rawCode.slice(8, endHdr);
-            blkBody := rawCode.slice(endHdr + 3, rawCode.length());
-            if retVar =!= "" and retVar =!= "0" {
+        cSplit := ctx.cSplitBlkExpr(rawCode);
+        if cSplit.ok {
+            if cSplit.retVar =!= "" and cSplit.retVar =!= "0" and expectedKind =!= ir.VALUE_KIND_UNIT and expectedKind =!= ir.VALUE_KIND_NEVER {
                 t := freshCOwnedTemp("lt_ot_");
                 cT := types.cValueType(expectedKind);
-                mut preBlkStmts.pushBack("/*@LTMP:" + cT + ":" + t + "@*/{ " + blkBody + " " + t + " = " + retVar + "; }");
+                mut preBlkStmts.pushBack("/*@LTMP:" + cT + ":" + t + "@*/{ " + cSplit.blkBody + " " + t + " = " + cSplit.retVar + "; }");
                 dFn := types.cDropFnForKind(expectedKind);
                 if dFn =!= "" { mut postDrops.pushBack(dFn + "(&" + t + ")"); }
                 return if byPtr { "&" + t } else { t };
+            } else {
+                mut preBlkStmts.pushBack("{ " + cSplit.blkBody + " }");
+                return cLiteral.unitLiteralCode;
             }
         }
+    }
+    if not byPtr and types.cDropFnForKind(expectedKind) == "" {
+        return rawCode;
     }
     b := cBorrowExprWithPostDrop(expectedKind, rawCode, byPtr);
     if b.drop =!= "" { mut postDrops.pushBack(b.drop); }
@@ -17628,6 +17741,7 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                 } else if info.runtime.startsWithAt(0, "lite$") {
                     var cursor := syntax.skipTrivia(source, postPosition + 1, prefix);
                     mut argumentCodes: List<String> = [];
+                    mut hostPreBlkStmts: List<String> = [];
                     mut hostDrops: List<String> = [];
                     var callMarkers := "";
                     var argumentCount := 0;
@@ -17654,9 +17768,13 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                             }
                             rawHostArg := ctx.assignReadOnlyArgCode(target, argExpected, argument.kind, argument.code);
                             if target == ir.TARGET_C and not argExpected.startsWithAt(0, "mut ") {
-                                hb := cBorrowExprWithPostDrop(argExpected, rawHostArg, false);
-                                if hb.drop =!= "" { mut hostDrops.pushBack(hb.drop); }
-                                (mut argumentCodes).pushBack(hb.expr);
+                                if rawHostArg.startsWithAt(0, "/*@CBLK:") {
+                                    (mut argumentCodes).pushBack(prepCCallArg(false, info.runtime, argExpected, rawHostArg, mut hostPreBlkStmts, mut hostDrops));
+                                } else {
+                                    hb := cBorrowExprWithPostDrop(argExpected, rawHostArg, false);
+                                    if hb.drop =!= "" { mut hostDrops.pushBack(hb.drop); }
+                                    (mut argumentCodes).pushBack(hb.expr);
+                                }
                             } else {
                                 (mut argumentCodes).pushBack(rawHostArg);
                             }
@@ -17694,7 +17812,16 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                     }
                     callResultKind := if optionalExit { ir.VALUE_KIND_NEVER } else { info.result };
                     rawHostCall := info.runtime + "(" + argumentCodes.join(", ") + ")";
-                    hostCallCode := if target == ir.TARGET_C { cWrapExprWithPostDrops(callResultKind, rawHostCall, hostDrops) } else { rawHostCall };
+                    hostCallCode := if target == ir.TARGET_C and hostPreBlkStmts.length() > 0 {
+                        dropsStmt := if hostDrops.length() > 0 { hostDrops.join("; ") + "; " } else { "" };
+                        if callResultKind == ir.VALUE_KIND_UNIT or callResultKind == ir.VALUE_KIND_NEVER {
+                            "/*@CBLK:0@*/{ " + hostPreBlkStmts.join(" ") + " (void)(" + rawHostCall + "); " + dropsStmt + "}"
+                        } else {
+                            cRv := freshCOwnedTemp("lt_or_");
+                            cRt := types.cValueType(callResultKind);
+                            "/*@CBLK:" + cRv + "@*/" + cRt + " " + cRv + "; { " + hostPreBlkStmts.join(" ") + " " + cRv + " = (" + rawHostCall + "); " + dropsStmt + "}"
+                        }
+                    } else if target == ir.TARGET_C { cWrapExprWithPostDrops(callResultKind, rawHostCall, hostDrops) } else { rawHostCall };
                     left = ctx.withMarkers((kind = callResultKind, code = hostCallCode,
                     intValue = 0, textValue = "", constant = false, next = cursor), callMarkers);
                 } else {

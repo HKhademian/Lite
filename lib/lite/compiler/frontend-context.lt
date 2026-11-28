@@ -1984,6 +1984,18 @@ pub cUnwrapIntoVar := fn(varName: String, kind: String, code: String): String {
     }
 };
 
+/** Extracts `(ok, retVar, blkBody)` from a C11 `/*@CBLK:<ret>@*/<body>` expression, or `ok = false` otherwise. */
+pub cSplitBlkExpr := fn(code: String): (ok: Bool, retVar: String, blkBody: String) {
+    if not code.startsWithAt(0, "/*@CBLK:") {
+        return (ok = false, retVar = "", blkBody = "");
+    }
+    endHdr := code.indexOf("@*/", 8);
+    if endHdr <= 8 {
+        return (ok = false, retVar = "", blkBody = "");
+    }
+    (ok = true, retVar = code.slice(8, endHdr), blkBody = code.slice(endHdr + 3, code.length()))
+};
+
 /** Builds a nested conditional expression while converting any branch that widens to `resultKind`. */
 pub ternaryChainCode := fn(target: String, resultKind: String, conditionCodes: List<String>, branchCodes: List<String>, branchKinds: List<String>, branchCount: Int): String {
     if target == ir.TARGET_C {
@@ -1996,6 +2008,14 @@ pub ternaryChainCode := fn(target: String, resultKind: String, conditionCodes: L
             }
             bi = bi + 1;
         }
+        var cChk := 0;
+        loop not hasCBlk and cChk < branchCount - 1 {
+            if conditionCodes[cChk].startsWithAt(0, "/*@CBLK:") {
+                hasCBlk = true;
+                break;
+            }
+            cChk = cChk + 1;
+        }
         if hasCBlk {
             if branchCount == 1 {
                 return branchCodes[0];
@@ -2003,6 +2023,7 @@ pub ternaryChainCode := fn(target: String, resultKind: String, conditionCodes: L
             cVar := if resultKind == ir.VALUE_KIND_UNIT or resultKind == ir.VALUE_KIND_NEVER { "" } else { "lt_cval_" + (branchCodes[0].length() + branchCount).toText() };
             var declPrefix := if cVar == "" { "" } else { types.cValueType(resultKind) + " " + cVar + "; " };
             mut stmtBuf: tb.TextBuilder;
+            var extraClose := 0;
             var ci := 0;
             loop ci < branchCount {
                 bCode := if branchKinds[ci] == ir.VALUE_KIND_NEVER or resultKind == ir.VALUE_KIND_UNIT or branchCodes[ci].startsWithAt(0, "/*@CBLK:") {
@@ -2012,23 +2033,52 @@ pub ternaryChainCode := fn(target: String, resultKind: String, conditionCodes: L
                 };
                 bStmt := cUnwrapIntoVar(cVar, branchKinds[ci], bCode);
                 if ci == 0 {
-                    mut stmtBuf.append("if (");
-                    mut stmtBuf.append(conditionCodes[0]);
-                    mut stmtBuf.append(") { ");
-                    mut stmtBuf.append(bStmt);
-                    mut stmtBuf.append(" }");
+                    cSplit := cSplitBlkExpr(conditionCodes[0]);
+                    if cSplit.ok {
+                        mut stmtBuf.append("{ ");
+                        mut stmtBuf.append(cSplit.blkBody);
+                        mut stmtBuf.append(" if (");
+                        mut stmtBuf.append(cSplit.retVar);
+                        mut stmtBuf.append(") { ");
+                        mut stmtBuf.append(bStmt);
+                        mut stmtBuf.append(" }");
+                        extraClose = extraClose + 1;
+                    } else {
+                        mut stmtBuf.append("if (");
+                        mut stmtBuf.append(conditionCodes[0]);
+                        mut stmtBuf.append(") { ");
+                        mut stmtBuf.append(bStmt);
+                        mut stmtBuf.append(" }");
+                    }
                 } else if ci < branchCount - 1 {
-                    mut stmtBuf.append(" else if (");
-                    mut stmtBuf.append(conditionCodes[ci]);
-                    mut stmtBuf.append(") { ");
-                    mut stmtBuf.append(bStmt);
-                    mut stmtBuf.append(" }");
+                    cSplit := cSplitBlkExpr(conditionCodes[ci]);
+                    if cSplit.ok {
+                        mut stmtBuf.append(" else { ");
+                        mut stmtBuf.append(cSplit.blkBody);
+                        mut stmtBuf.append(" if (");
+                        mut stmtBuf.append(cSplit.retVar);
+                        mut stmtBuf.append(") { ");
+                        mut stmtBuf.append(bStmt);
+                        mut stmtBuf.append(" }");
+                        extraClose = extraClose + 1;
+                    } else {
+                        mut stmtBuf.append(" else if (");
+                        mut stmtBuf.append(conditionCodes[ci]);
+                        mut stmtBuf.append(") { ");
+                        mut stmtBuf.append(bStmt);
+                        mut stmtBuf.append(" }");
+                    }
                 } else {
                     mut stmtBuf.append(" else { ");
                     mut stmtBuf.append(bStmt);
                     mut stmtBuf.append(" }");
                 }
                 ci = ci + 1;
+            }
+            var ec := 0;
+            loop ec < extraClose {
+                mut stmtBuf.append(" }");
+                ec = ec + 1;
             }
             retTok := if cVar == "" { "0" } else { cVar };
             return "/*@CBLK:" + retTok + "@*/" + declPrefix + stmtBuf.build();
