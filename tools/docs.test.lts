@@ -179,6 +179,7 @@ test.checkInt("modules count", 69, modOffsets.length());
 
 var foundIo := false;
 var foundCanvas := false;
+var foundColor := false;
 var foundFile := false;
 loop modOffsets as mPos {
     id := json.readFieldString(modRes.stdout, mPos, "id").value;
@@ -201,6 +202,18 @@ loop modOffsets as mPos {
     } else if id == "gfx/canvas" {
         foundCanvas = true;
         test.checkText("gfx/canvas env", "play", env);
+        var hasSnapshot := false;
+        loop symOffsets as sPos {
+            sKind := json.readFieldString(modRes.stdout, sPos, "kind").value;
+            sName := json.readFieldString(modRes.stdout, sPos, "name").value;
+            if sKind == "type" and sName == "Snapshot" {
+                hasSnapshot = true;
+            }
+        }
+        test.check("gfx/canvas has type Snapshot", hasSnapshot);
+    } else if id == "gfx/color" {
+        foundColor = true;
+        test.checkText("gfx/color env", "universal", env);
         var hasColor := false;
         loop symOffsets as sPos {
             sKind := json.readFieldString(modRes.stdout, sPos, "kind").value;
@@ -209,7 +222,7 @@ loop modOffsets as mPos {
                 hasColor = true;
             }
         }
-        test.check("gfx/canvas has type Color", hasColor);
+        test.check("gfx/color has type Color", hasColor);
     } else if id == "core/file" {
         foundFile = true;
         test.checkText("core/file env", "cli", env);
@@ -217,6 +230,7 @@ loop modOffsets as mPos {
 }
 test.check("core/io found", foundIo);
 test.check("gfx/canvas found", foundCanvas);
+test.check("gfx/color found", foundColor);
 test.check("core/file found", foundFile);
 
 /* 5. docs --check validates lite:// and lite:/ internal URIs, fragments, and module symbols offline */
