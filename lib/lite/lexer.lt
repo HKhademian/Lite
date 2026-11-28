@@ -1,15 +1,7 @@
 /* Public lexical scanner barrel re-exporting Lite's lexer phase for library callers. */
 
 impl := import "./compiler/lexer";
-
-/** One lexical token: kind, decoded text, source offset, and 1-based line/column. */
-pub Token := alias impl.Token;
-
-/** Tokens in source order, ending with one EOF token. */
-pub Tokens := alias impl.Tokens;
-
-/** Lexical token classification. */
-pub TokenKind := alias impl.TokenKind;
+pub { Token, Tokens, TokenKind } := import "./compiler/lexer";
 
 /** Scans Lite `source` into tokens using `prefix` for source-located diagnostics. */
 pub tokenize := fn(source: String, prefix: String): Tokens {

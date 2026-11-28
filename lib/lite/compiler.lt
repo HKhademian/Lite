@@ -7,24 +7,13 @@ frontend := import "./compiler/frontend";
 hostFs := import "./compiler/host-fs";
 modules := import "./compiler/modules";
 optCfg := import "./compiler/opt-config";
+pub { OptClass, EmitFormat, SourceMapMode, OptConfig } := import "./compiler/opt-config";
 fs := import "core/file";
 io := import "core/io";
 proc := import "core/process";
 
 /** Code generation target backend (`Ts` or `C`). */
 pub Target := enum { Ts; C; };
-
-/** Optimization preset level (`-O0`..`-O3`, `-Os`, `-Oc`). */
-pub OptClass := alias optCfg.OptClass;
-
-/** Emitted code formatting style. */
-pub EmitFormat := alias optCfg.EmitFormat;
-
-/** Emitted source-location mapping mode. */
-pub SourceMapMode := alias optCfg.SourceMapMode;
-
-/** Per-pass optimization and code-emission configuration. */
-pub OptConfig := alias optCfg.OptConfig;
 
 /** Options controlling an in-process compilation. */
 pub CompileOptions := record {

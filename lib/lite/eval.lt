@@ -1,18 +1,7 @@
 /* Public compile-time evaluator barrel re-exporting purity checking, evaluation, and materialization helpers. */
 
 impl := import "./compiler/comptime-eval";
-
-/** Control-flow outcome tag for compile-time evaluation. */
-pub FlowKind := alias impl.FlowKind;
-
-/** Indexed compile-time value cell. */
-pub CtCell := alias impl.CtCell;
-
-/** Result of evaluating a statement block, branch, or expression. */
-pub CtOutcome := alias impl.CtOutcome;
-
-/** Result of checking whether a source span performs direct or transitive effects. */
-pub EffectCheckResult := alias impl.EffectCheckResult;
+pub { FlowKind, CtCell, CtOutcome, EffectCheckResult } := import "./compiler/comptime-eval";
 
 /** Type alias entry passed into compile-time evaluators. */
 pub AliasDecl := alias (name: String, target: String, at: Int, end: Int, depth: Int);

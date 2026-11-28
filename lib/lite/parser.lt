@@ -2,15 +2,7 @@
 
 lex := import "./compiler/lexer";
 impl := import "./compiler/parser";
-
-/** Parse node classification. */
-pub NodeKind := alias impl.NodeKind;
-
-/** One flat parse node: kind, name, detail text, and source position. */
-pub Node := alias impl.Node;
-
-/** Parse nodes in source order. */
-pub Nodes := alias impl.Nodes;
+pub { NodeKind, Node, Nodes } := import "./compiler/parser";
 
 /** Returns the count of tokens up to and including the first EOF token. */
 pub tokenCount := fn(tokens: lex.Tokens): Int {

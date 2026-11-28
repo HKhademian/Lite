@@ -2,7 +2,7 @@
 
 fs := import "core/file";
 text := import "type/string";
-tb := import "core/text-builder";
+{ TextBuilder } := import "core/text-builder";
 
 /** Structured result of checking or formatting a file on disk. */
 pub FormatFileResult := record {
@@ -20,7 +20,7 @@ scanLineBraces := fn(line: String, startInBlock: Bool): (leadingCloses: Int, net
     var leadingCloses := 0;
     var sawCode := false;
     var netChange := 0;
-    mut out: tb.TextBuilder;
+    mut out: TextBuilder;
     var runStart := 0;
     var lastChar := "";
     lineLen := line.length();

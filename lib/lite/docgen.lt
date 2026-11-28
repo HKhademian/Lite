@@ -4,7 +4,7 @@ fs := import "core/file";
 text := import "type/string";
 path := import "core/path";
 json := import "data/json";
-tb := import "core/text-builder";
+{ TextBuilder } := import "core/text-builder";
 
 /** Strips leading block-comment delimiters, trailing close markers, and per-line `*` prefixes from a block comment body. */
 cleanDocComment := fn(rawComment: String): String {
@@ -48,11 +48,10 @@ cleanDocComment := fn(rawComment: String): String {
 /** Normalizes internal line breaks and repeated whitespace in a extracted signature string. */
 normalizeSignature := fn(raw: String): String {
     size := raw.length();
-    mut out: tb.TextBuilder;
+    mut out: TextBuilder;
     var lastCh := "";
-    var i := 0;
     var pendingSpace := false;
-    loop i < size {
+    loop 0..size as i {
         ch := raw.at(i);
         if ch.isWhitespace() {
             if lastCh =!= "" {
@@ -68,7 +67,6 @@ normalizeSignature := fn(raw: String): String {
             mut out.append(ch);
             lastCh = ch;
         }
-        i += 1;
     }
     out.build().trim()
 };

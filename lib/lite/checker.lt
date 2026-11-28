@@ -2,15 +2,7 @@
 
 lex := import "./compiler/lexer";
 impl := import "./compiler/check";
-
-/** Top-level symbol classification. */
-pub SymbolKind := alias impl.SymbolKind;
-
-/** One top-level checked symbol: kind, name, detail text, and source position. */
-pub Symbol := alias impl.Symbol;
-
-/** Top-level symbols in source order. */
-pub Symbols := alias impl.Symbols;
+pub { SymbolKind, Symbol, Symbols } := import "./compiler/check";
 
 /** Checks tokenized Lite `tokens` and returns top-level symbols in source order. */
 pub checkSource := fn(tokens: lex.Tokens, prefix: String): Symbols {

@@ -3,7 +3,7 @@
 fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
-tb := import "core/text-builder";
+{ TextBuilder } := import "core/text-builder";
 toolHost := import "./internal/tool-host";
 
 /** Execution target backend for `runScript` (`Ts` or `C`). */
@@ -74,18 +74,16 @@ pub defaultRunOptions := fn(scriptPath: String): RunOptions {
 };
 
 escapeLiteString := fn(raw: String): String {
-    mut out: tb.TextBuilder;
+    mut out: TextBuilder;
     n := raw.length();
     var runStart := 0;
-    var i := 0;
-    loop i < n {
+    loop 0..n as i {
         ch := raw.at(i);
         if ch == "\\" or ch == "\"" {
             if i > runStart { mut out.append(raw.slice(runStart, i)); }
             mut out.append(if ch == "\\" { "\\\\" } else { "\\\"" });
             runStart = i + 1;
         }
-        i += 1;
     }
     if runStart == 0 { return raw; }
     if runStart < n { mut out.append(raw.slice(runStart, n)); }
