@@ -114,7 +114,8 @@ An attached `comptime` block has no generic header and reads its owner
 parameters from the enclosing declaration.
 
 Keep current receiver-driven forms such as
-`Vec.lengthSq := fn<T, N>(v: Self<T, N>): T { ... }` working during rollout.
+`Vec.lengthSq := fn<T: Type<Number>, N: Int>(v: Self<T, N>): T { ... }`
+working during rollout.
 Use the explicit owner pattern for new examples of the uniform form. The
 grammar for calling with explicit method-only arguments and any later source
 migration should follow the [generic parameter rules](lite://doc/generic-notation).
@@ -261,7 +262,306 @@ static table model where possible. In TS, share tables and adapters where
 observably equivalent. Measure wrapper construction and runtime setup in
 both targets before claiming allocation or throughput guarantees.
 
-## 6. Implementation order and exit gates
+## 6. Current-to-proposed language changes
+
+This is an additive migration at first. Keep the current source forms working
+while each new form gets its own TS and C11 acceptance and rejection cases.
+In the examples below, **Today** describes the current compiler and
+**Change** describes the proposed increment. The
+[prototype checks](#prototype-checks) record which boundary cases were
+actually tried.
+
+### 6.1 Generic binders and `Self`
+
+**Today.** The declaration head names a type or alias directly. The
+`fn<...>` on the right introduces generic parameters. The receiver
+`Self<T, N>` connects those parameters to the owner of an instance method.
+A static constructor can use `Self<T, N>` in its result, and a fully
+specified call such as `Vec<Float, 3>.zeroed()` binds the owner arguments.
+The [current vector source](lite://repo/lib/math/vector.lt) contains both
+forms. On a local vector with `T: Type, N: Int`, `fn<T, N: Int>` succeeds
+and `fn<T, N>` fails with “expected comptime Int value, got N” at
+`Self<T, N>`. Inferring the kind of a type parameter and inferring the
+kind of a value parameter are separate cases.
+
+```text
+// Today, owner parameters are declared on the function.
+Vec.lengthSq := fn<T: Type<Number>, N: Int>(v: Self<T, N>): T { ... };
+Vec.zeroed := fn<T: Type<Number>, N: Int>(): Self<T, N> { ... };
+
+// Proposed, the owner pattern declares both parameters.
+Vec<T, N>.lengthSq := fn(v: Self): T { ... };
+Vec<T, N>.zeroed := fn(): Self { z: Self; z };
+```
+
+**Change.** Parse the declaration head as an owner pattern before processing
+the initializer. Resolve the family and bind each pattern name to the
+corresponding declared parameter, inheriting its kind and bounds. In the
+example, `T` is a type constrained by `Number` and `N` is a compile-time
+`Int`. The declaration is checked with those symbolic parameters. Concrete
+values arrive when the operation is selected. Bare `Self` denotes the
+matched, fully applied owner. Use the ordinary first-parameter rule for
+instance versus static operations.
+
+A function can still add its own parameters on the right. In
+`FVec<N>.toVec := fn<T: Type<Number>>(v: Self): Vec<T, N> { ... }`, the
+receiver or qualified owner binds `N`. Call inference or an explicit
+method argument binds `T`. A static operation resolves its owner from the
+type qualifier by the same rule. Keep ordinary function-only binders and
+the existing receiver-based forms. For the new owner-pattern form, report
+duplicate or unbound names and reject an attachment-local constraint that
+would silently narrow the owner family. Declare a narrowed alias first.
+
+### 6.2 Transparent aliases and scope
+
+**Today.** `FVec := alias<N: Int> Vec<Float, N>` and
+`FVec2 := alias FVec<2>` already work. A local concrete alias can attach a
+scoped operation, so `FVec2.dim := fn(v: Self): Int { 2 }` is available on
+a matching `Vec<Float, 2>` in that scope. This is already established
+[alias operation behavior](lite://doc/type-operations#scoped-aliasop-static-properties-and-foreign-type-isolation).
+A generic alias can also attach an operation today by binding its
+parameter on the right:
+
+```text
+FVec.dim := fn<N: Int>(v: Self<N>): Int { N };
+```
+
+**Change.** Let the same scoped extension use the entire alias family
+with `FVec<N>.dim := fn(v: Self): Int { N }`. Use two pieces of information
+during resolution. The resolved type pattern controls applicability and
+specialization, and the declaring module controls extension visibility.
+Expanding this alias fixes the first `Vec` argument to `Float` and exposes
+only its dimension as a binder. Access through `FVec<3>` or the equivalent
+`Vec<Float, 3>` must find the same operation wherever it is visible. A
+consumer that imports only `Vec` keeps its existing lookup. Canonicalize
+equivalent alias patterns for overlap checks. The alias grants no new
+conformance authority and creates no fresh type identity.
+
+### 6.3 Union values versus union extension domains
+
+**Today.** `Either := alias A | B` names a normalized union. It can already
+store either member, and a type test or pattern can narrow the payload.
+`Either.pick := fn(): Self { A { x = 7 } }` already works as a
+qualified operation on the union alias. The tested instance method
+`Either.get := fn(v: Self): Int { ... }` also works on the whole union
+returned by `Either.pick()`. A concrete property such as
+`Either.DIM := comptime { 2 }` works too. Those forms leave member
+lookup unchanged. `Either.zeroed := fn(): Self { ... }` does not add
+`A.zeroed()`. The unaliased declaration head `(A | B).zeroed` needs new
+parser and type-checking support.
+
+The [selected union initialization rule](lite://doc/union-zero) requires
+an explicit member choice for a bare multi-member union. The current
+compiler diverges from that rule in a probe with `v: A | B;`. TS and C11
+both compile it. The TS artifact initializes `A` and prints `true false`
+for the two membership tests. The C11 artifact initializes an empty
+discriminator and prints `false false`. Reconcile this behavior before
+using whole-union zeroing as a feature example.
+
+**Change.** Recognize both `Either.op` and `(A | B).op` as extension
+declarations over the same normalized domain. A concrete member call
+binds `Self` to that member. An actual whole-union call can bind `Self`
+to the union and pass the tagged value to one body. Decide `Self` during
+source-level resolution. An optimization that proves the active payload
+may simplify that body while preserving its meaning. A call that is
+already narrowed by the language's flow rules can select the concrete
+member operation. Keep a whole-union body and any member bodies as
+separate specializations of one declaration. Type-check the applicable
+members and emit only reachable versions.
+
+For example, `(A | B).zeroed := fn(): Self { v: Self; v }` can define
+`A.zeroed()` and `B.zeroed()` when both are zeroable. The selected union
+zero rule still governs a call with `Self = A | B`. Likewise,
+`c.commonOp()` can use a whole-union body on an unnarrowed `c: A | B`.
+The syntax for declaring whole-union-only operations or extending an
+arbitrary subset remains open.
+
+### 6.4 Extension lookup and ownership
+
+**Today.** Inherent public operations travel with the owned nominal type.
+A module can declare operations through a local alias and expose them
+under scoped lookup. A static property such as `FVec2.DIM` also works on
+a concrete owner. Visibility and right to declare `impl` are separate
+checks.
+
+**Change.** Extend scoped applicability to normalized union domains and
+to the conformers of an interface. Use the same domain rules for
+instance operations, type-side operations, and properties. In scope,
+`Number := alias Floating | Integer` can make an extension applicable
+on `Float32` directly. An explicit interface view still selects its
+own contract. The first increment should diagnose unresolved overlap
+after ordinary overload selection. Choosing precedence between an
+inherent operation, an interface extension, and overlapping sets such
+as `Floating` and `Number` requires a separate decision. A named alias
+and the underlying type expression must participate under the same
+identity. Test scope with two modules and reverse import order.
+
+### 6.5 Owner-bound `comptime` and required facts
+
+**Today.** `FVec2.DIM := comptime { 2 }` works with a concrete alias.
+Current compile-time blocks use `comptime { ... }`. A generic family
+property cannot bind its owner arguments with the new declaration head
+`FVec<N>.DIM`, and Lite has no generic `comptime<N>` block syntax.
+
+**Change.** An owner-dependent property is a declaration template:
+
+```text
+FVec<N>.DIM := comptime { N };
+Block<N>.DIM := comptime { N };
+```
+
+The property has no second parameter list. The owner supplies resolved
+compile-time bindings to the existing evaluator. Resolve the property
+and owner before evaluating it. A read of `FVec<3>.DIM` materializes
+`3` on both targets. Equivalent aliases reuse the same declaration and
+bindings. Runtime-dependent names are errors in this block, and
+effectful evaluation needs the existing effect policy plus the planned
+build-input rules. A per-implementation constant is a different
+declaration kind. It must be supplied and checked when admitting a
+conformance. Its spelling, validation syntax, and runtime exposure
+are separate decisions. Preserve existing compile-time blocks and
+concrete static properties throughout.
+
+### 6.6 Interface slots, shared bodies, and type-side requirements
+
+**Today.** An interface is usable as a generic bound and as a borrowed
+`dyn Stage` value. A concrete argument to a `dyn Stage` parameter uses
+the dynamic representation for that call. Bare `Stage` parameters and
+locals are rejected. Default method bodies can be supplied inside an
+interface. Its parser requires an instance receiver for interface
+method declarations. A separate `Stage.runStage := fn(s: Self) ...`
+and a type-side requirement such as `fromValue: fn(value: T): Self`
+need support.
+
+**Change.** Admit bare interface types in non-escaping parameters and
+locals first. Carry the declared interface and method identity across
+type checking and substitution. Track possible concrete types
+independently for storage and dispatch. For
+`a: Stage = Cat { ... }`, member lookup uses `Stage` and the call can
+lower directly. When a slot such as `var s: Stage` can hold a proven
+finite set, it can carry a tag. At an open borrowed boundary, use a shared
+entry and an implementation table. A caller with an existing borrowed
+`dyn Stage` can supply it to a bare `Stage` parameter by reusing that view.
+Preserve explicit `dyn Stage` during migration. A shared operation such
+as `Stage.runStage` has one
+body checked against the interface. A required type-side operation
+belongs to each conformance and needs a selected implementing type.
+Escaping storage and ABI cases remain gated on their ownership rules.
+
+The existing sample also uses an associated type. Migrate that part of
+the example to a header argument when the conformance inference change
+can support it:
+
+```text
+// Today
+Metric := interface {
+    Value: Type;
+    measure: fn(self: Self): Self.Value;
+};
+impl Metric for FilterStage {
+    Value := Int;
+    measure := fn(self: Self): Int { self.passed };
+};
+
+// Header-based form
+Metric := interface<V: Type> {
+    measure: fn(self: Self): V;
+};
+impl Metric<Int> for FilterStage {
+    measure := fn(self: Self): Int { self.passed };
+};
+```
+
+Both declaration forms already exist in the compiler. In this example,
+a reader that uses `M.Value` can use `V` once its signature explicitly
+constrains `M: Type<Metric<V>>` and the call can infer `V`. Keep shipped
+associated-type source working until migration rules are verified.
+
+### 6.7 Inference from interface arguments
+
+**Today.** A call through a known bound like `M: Type<Metric<Int>>` works.
+For `fn<V: Type, M: Type<Metric<V>>>(m: M): V`, the current compiler
+can learn the receiver type from `m` but does not infer `V` merely
+because that receiver has a matching `Metric<Int>` implementation.
+
+**Change.** Resolve ordinary explicit arguments and receiver types first.
+For a still-unbound interface argument, consider the visible conformances
+of that receiver. Unify the candidate interface instance with the
+required pattern, applying explicit bindings and any expected type
+information the callable inference rules permit. A single surviving
+binding infers `V`. Zero candidates report the unsatisfied constraint.
+Multiple candidates report ambiguity and name the competing interface
+instances. A fixed `Metric<Int>` contract needs no search for `V`.
+Keep this inference separate from owner binder inference in section 6.1
+and from dynamic lowering in section 6.6.
+
+### 6.8 `impl` syntax and migration
+
+**Today.** The accepted forms are `impl Stage for Cat { ... }`,
+`impl Stage for Cat;`, and `pub impl<T: Type> Stage for Box<T> { ... }`.
+The parser expects the interface first, then `for`, then the target.
+`impl Cat as Stage { ... }` is the discussed target-first alternative.
+Ownership is checked after resolving names. The current rule recognizes
+either interface ownership or target ownership.
+
+**Change if the target-first form is selected.** Add
+`[pub] impl[<params>] Target as Interface { ... }` and its bodyless
+`;` form. Preserve generic parameter scope over both type expressions
+and the implementation body. Normalize both spellings to the same
+target, interface, generic binders, visibility and body before conformance
+checking. This makes a pair written in both styles a duplicate.
+Add malformed separator, missing type, wrong role, missing-method,
+generic-overlap and cross-module tests. Update formatter and diagnostics
+alongside the parser. Keep interface-first source accepted until a
+separate migration is chosen.
+
+Resolve the target-only ownership draft independently of spelling.
+An alias may be considered as a spelling for an owned target, and
+cannot act as a grant to implement foreign types. Check duplicate
+identity after alias expansion in either `impl` order.
+
+### Prototype checks
+
+The checks in this subsection classify present compiler behavior. The
+named regression cases below describe future behavior and remain pending.
+
+Probed on 2026-11-28 using the public TS and C11 compiler entry points
+with the tracked seed in use at `3d44843b`
+([seed provenance](lite://repo/compiler/bootstrap/seed.ts), igniter hash
+`d43866c2…`). This is a focused snapshot. The native self-hosting and
+full corpus baselines are separate implementation gates.
+
+- **Generic owner.** On a local `Vec<T: Type, N: Int>`,
+  `Vec.dim := fn<T, N: Int>(v: Self<T, N>): Int { N }` compiles.
+  `fn<T, N>` rejects the value argument in `Self<T, N>`.
+  `Vec<T, N>.dim := fn(v: Self) ...` fails while parsing the owner type.
+- **Aliases and properties.** A local `FVec2.dim` is callable through a
+  concrete `Vec<Float, 2>`, and
+  `FVec.dim := fn<N: Int>(v: Self<N>): Int { N }` also works.
+  `FVec2.DIM := comptime { 2 }` compiles.
+  `FVec<N>.DIM` rejects the symbolic owner argument. The separate
+  attempt `FVec.DIM := comptime<N: Int> { N }` is rejected before the
+  right-hand block because the static property needs a concrete owner.
+  On a concrete owner, the same block form reaches the parser and
+  reports “expected { after comptime”.
+- **Union extension.** A qualified `Either.pick()` compiles, as does
+  `Either.DIM`. Calling `A.zeroed()` after attaching the operation to
+  `Either` fails because `A` has no such operation. The parenthesized
+  declaration head `(A | B).zeroed` is rejected.
+- **Interface types and operations.** A concrete value can be supplied
+  to a `dyn I` parameter. A bare `I) parameter or local is rejected with
+  a hint to use a bound or `dyn I`. `I.shared := fn(x: Self) ...` reports
+  that the operation cannot be attached to an interface. A receiverless
+  constructor requirement reports that its first parameter must be
+  `Self` or `mut Self`.
+- **Conformance inference and spelling.** The fixed `Metric<Int>`
+  bounded call compiles. The corresponding `Metric<V>` call reports
+  that it cannot infer `V`. A `dyn I` argument also fails a generic
+  `Type<I>` bound in the tested call. `impl I for NamedA` compiles when
+  `NamedA := alias A` refers to a locally owned target. The target-first
+  `impl A as I` fails because the parser expects an interface type first.
+
+## 7. Implementation order and exit gates
 
 Keep the existing TS and C11 paths working across each increment. Track
 decisions in the owning references when the corresponding surface is ready.
@@ -391,7 +691,7 @@ are verified, in a separate atomic increment.
 **Exit gate.** Migrated samples and their explanations agree with the
 accepted contract. The promoted seed can reproduce itself on both targets.
 
-## 7. Planned regression cases
+## 8. Planned regression cases
 
 Each case is pending. Verify accepted code and rejected code independently
 on TS and C11. Any runtime fixture should also name its ordinary output,
