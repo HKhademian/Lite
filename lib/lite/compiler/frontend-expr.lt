@@ -4386,6 +4386,10 @@ resolveLeadingDotExpr := fn(target: String, source: String, start: Int, prefix: 
 };
 
 /** Parses `{ ... }` block expressions, statement blocks, function bodies, loop bodies, finally blocks, and conditional branches. */
+cDeclTypePrefix := fn(kind: String, cType: String): String {
+    if kind =!= "" and cType.startsWithAt(0, "lt_") and cType =!= "lt_str" { "/*@T:" + kind + "@*/" } else { "" }
+};
+
 /** Emits one local declaration statement for TS or C11, unwrapping `/*@CBLK:<ret>@*/<body>` cleanly on C11. */
 blockDeclStmt := fn(target: String, declKw: String, runtime: String, kind: String, tsTypeAnn: String, initCode: String): String {
     if target == ir.TARGET_C {
@@ -4400,13 +4404,14 @@ blockDeclStmt := fn(target: String, declKw: String, runtime: String, kind: Strin
             }
         } else {
             cType := types.cValueType(kind);
+            tAnn := cDeclTypePrefix(kind, cType);
             if initCode.startsWithAt(0, "/*@CBLK:") {
                 endHdr := initCode.indexOf("@*/", 8);
                 retVar := initCode.slice(8, endHdr);
                 blkBody := initCode.slice(endHdr + 3, initCode.length());
-                cType + " " + runtime + "; { " + blkBody + " " + runtime + " = " + retVar + "; } (void)" + runtime + ";"
+                tAnn + cType + " " + runtime + "; { " + blkBody + " " + runtime + " = " + retVar + "; } (void)" + runtime + ";"
             } else {
-                cType + " " + runtime + " = " + initCode + "; (void)" + runtime + ";"
+                tAnn + cType + " " + runtime + " = " + initCode + "; (void)" + runtime + ";"
             }
         }
     } else {
@@ -4451,10 +4456,11 @@ preDecls: mut List<String>, stmts: mut List<String>, owned: mut List<(stmtIdx: I
         initFlag := "lt_init_" + rt;
         rewrittenInit := initCode.split("__LT_PINIT_FLAG__").join(initFlag);
         cType := types.cValueType(kind);
+        tAnn := cDeclTypePrefix(kind, cType);
         flagDecl := "uint8_t " + initFlag + " = 0; (void)" + initFlag + ";";
         if isTaggedBody {
             mut preDecls.pushBack(flagDecl);
-            mut preDecls.pushBack(cType + " " + rt + "; memset(&" + rt + ", 0, sizeof(" + rt + ")); (void)" + rt + ";");
+            mut preDecls.pushBack(tAnn + cType + " " + rt + "; memset(&" + rt + ", 0, sizeof(" + rt + ")); (void)" + rt + ";");
             if not isReserved {
                 if rewrittenInit.startsWithAt(0, "/*@CBLK:") {
                     endHdr := rewrittenInit.indexOf("@*/", 8);
@@ -4468,14 +4474,14 @@ preDecls: mut List<String>, stmts: mut List<String>, owned: mut List<(stmtIdx: I
             mut owned.pushBack((stmtIdx = -1, =rt, =kind, =initFlag));
         } else {
             if isReserved {
-                mut stmts.pushBack(flagDecl + " " + cType + " " + rt + "; memset(&" + rt + ", 0, sizeof(" + rt + ")); (void)" + rt + ";");
+                mut stmts.pushBack(flagDecl + " " + tAnn + cType + " " + rt + "; memset(&" + rt + ", 0, sizeof(" + rt + ")); (void)" + rt + ";");
             } else if rewrittenInit.startsWithAt(0, "/*@CBLK:") {
                 endHdr := rewrittenInit.indexOf("@*/", 8);
                 retVar := rewrittenInit.slice(8, endHdr);
                 blkBody := rewrittenInit.slice(endHdr + 3, rewrittenInit.length());
-                mut stmts.pushBack(flagDecl + " " + cType + " " + rt + "; memset(&" + rt + ", 0, sizeof(" + rt + ")); { " + blkBody + " " + rt + " = " + retVar + "; } (void)" + rt + ";");
+                mut stmts.pushBack(flagDecl + " " + tAnn + cType + " " + rt + "; memset(&" + rt + ", 0, sizeof(" + rt + ")); { " + blkBody + " " + rt + " = " + retVar + "; } (void)" + rt + ";");
             } else {
-                mut stmts.pushBack("uint8_t " + initFlag + " = 1; (void)" + initFlag + "; " + cType + " " + rt + " = " + rewrittenInit + "; (void)" + rt + ";");
+                mut stmts.pushBack("uint8_t " + initFlag + " = 1; (void)" + initFlag + "; " + tAnn + cType + " " + rt + " = " + rewrittenInit + "; (void)" + rt + ";");
             }
             mut owned.pushBack((stmtIdx = stmts.length() - 1, =rt, =kind, =initFlag));
         }
@@ -4483,7 +4489,8 @@ preDecls: mut List<String>, stmts: mut List<String>, owned: mut List<(stmtIdx: I
         return;
     }
     if target == ir.TARGET_C and isTaggedBody and not rt.startsWithAt(0, "(*lt_cell_") and types.cTypeNeedsDrop(kind) {
-        mut preDecls.pushBack(types.cValueType(kind) + " " + rt + " = " + ctx.zeroParsed(target, kind, 0).code + "; (void)" + rt + ";");
+        cTypeP := types.cValueType(kind);
+        mut preDecls.pushBack(cDeclTypePrefix(kind, cTypeP) + cTypeP + " " + rt + " = " + ctx.zeroParsed(target, kind, 0).code + "; (void)" + rt + ";");
         mut stmts.pushBack(blockAssignStmt(target, rt, "", initCode));
         mut owned.pushBack((stmtIdx = -1, =rt, =kind, initFlag = ""));
     } else {
@@ -4492,7 +4499,7 @@ preDecls: mut List<String>, stmts: mut List<String>, owned: mut List<(stmtIdx: I
         } else { initCode };
         if effInitCode == "memset_zero" and target == ir.TARGET_C and not rt.startsWithAt(0, "(*lt_cell_") {
             cTypeZ := types.cValueType(kind);
-            mut stmts.pushBack(cTypeZ + " " + rt + "; memset(&" + rt + ", 0, sizeof(" + rt + ")); (void)" + rt + ";");
+            mut stmts.pushBack(cDeclTypePrefix(kind, cTypeZ) + cTypeZ + " " + rt + "; memset(&" + rt + ", 0, sizeof(" + rt + ")); (void)" + rt + ";");
         } else {
             mut stmts.pushBack(blockDeclStmt(target, declKw, rt, kind, tsAnn, initCode));
         }
