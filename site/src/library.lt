@@ -7,13 +7,11 @@ challenges := import "../../tools/src/internal/challenges";
 json := import "data/json";
 
 hostModuleIdentity := fn(identities: List<String>, texts: List<String>, candidate: String): String {
-    var i := 0;
     n := identities.length();
-    loop i < n {
+    loop 0..n as i {
         if candidate == texts[i] {
             return identities[i];
         }
-        i = i + 1;
     }
     ""
 };
@@ -71,10 +69,8 @@ walkFilesWithSuffix := fn(absDir: String, relBase: String, suffix: String): List
 /** Returns directory component of a POSIX path. */
 pub posixDirname := fn(relPath: String): String {
     var lastSlash := -1;
-    var i := 0;
-    loop i < relPath.length() {
+    loop 0..relPath.length() as i {
         if relPath.at(i) == "/" { lastSlash = i; }
-        i = i + 1;
     }
     if lastSlash < 0 { "." } else if lastSlash == 0 { "/" } else { relPath.slice(0, lastSlash) }
 };
@@ -82,10 +78,8 @@ pub posixDirname := fn(relPath: String): String {
 /** Extracts filename from a POSIX path, optionally stripping a trailing extension. */
 pub posixBasename := fn(relPath: String, ext: String): String {
     var lastSlash := -1;
-    var i := 0;
-    loop i < relPath.length() {
+    loop 0..relPath.length() as i {
         if relPath.at(i) == "/" { lastSlash = i; }
-        i = i + 1;
     }
     name := if lastSlash >= 0 { relPath.slice(lastSlash + 1, relPath.length()) } else { relPath };
     if ext =!= "" and name.endsWith(ext) {
@@ -397,12 +391,10 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
         tOffsets := json.arrayOffsets(lText, tracksF.valuePos);
         tCount := tOffsets.length();
         mut tSortKeys: List<String> = [];
-        var ti := 0;
-        loop ti < tCount {
+        loop 0..tCount as ti {
             ordR := json.readFieldInt(lText, tOffsets[ti], "order");
             ordVal := if ordR.found and ordR.ok { ordR.value } else { 0 };
             mut tSortKeys.pushBack((ordVal + 1000000).toText().padLeftWith(9, "0") + ":" + ti.toText().padLeftWith(6, "0"));
-            ti = ti + 1;
         }
         sortedIdx := challenges.sortIndexByKeys(tSortKeys);
         loop sortedIdx as sIdx {

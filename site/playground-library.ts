@@ -131,7 +131,7 @@ export function deriveLibraryTags(
   if (/\p{Script=Armenian}/u.test(src) || /\barmenian\b/.test(titleLower)) addScriptMeta(['armenian']);
   if (/\p{Script=Georgian}/u.test(src) || /\bgeorgian\b/.test(titleLower)) addScriptMeta(['georgian']);
 
-  if (/import\s+"(core\/(list|map|set)|extra\/(deque|heap|ring|grid|pool|arena|lru|bitset|sparse))"/.test(src)) tags.add('collections');
+  if (/import\s+"(type\/(list|map|set|array|slice)|ds\/(deque|heap|ring|grid|pool|arena|lru|bitset|sparse))"/.test(src)) tags.add('collections');
   if (/\bloop\b/.test(src)) tags.add('loops');
   if (item.extraModules && Object.keys(item.extraModules).length > 0) tags.add('modules');
 
