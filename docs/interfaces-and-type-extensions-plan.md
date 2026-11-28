@@ -115,10 +115,10 @@ parameters from the enclosing declaration.
 
 Keep current receiver-driven forms such as
 `Vec.lengthSq := fn<T: Type<Number>, N: Int>(v: Self<T, N>): T { ... }`
-working during rollout.
-Use the explicit owner pattern for new examples of the uniform form. The
-grammar for calling with explicit method-only arguments and any later source
-migration should follow the [generic parameter rules](lite://doc/generic-notation).
+working during rollout. Migrate these owner-binding declarations to the
+uniform owner pattern before removing the bridge. Ordinary generic functions
+and method-only parameters still use `fn<...>`. See the
+[generic parameter rules](lite://doc/generic-notation).
 
 ### Closed union owners
 
@@ -312,7 +312,8 @@ A function can still add its own parameters on the right. In
 receiver or qualified owner binds `N`. Call inference or an explicit
 method argument binds `T`. A static operation resolves its owner from the
 type qualifier by the same rule. Keep ordinary function-only binders and
-the existing receiver-based forms. For the new owner-pattern form, report
+accept the existing receiver-based owner form during the bridge. For the
+new owner-pattern form, report
 duplicate or unbound names and reject an attachment-local constraint that
 would silently narrow the owner family. Declare a narrowed alias first.
 
@@ -849,6 +850,76 @@ their migrations. Rebuild generated artifacts from the migrated sources.
 Keep compiler support, library and tool adoption, and source retirement
 in separate atomic increments.
 
+#### 7.5 Record the end state for each source form
+
+The final inventory needs an explicit disposition for each affected form.
+A spelling can be scheduled for compiler removal, superseded in maintained
+source, or kept because it expresses a separate contract. For cases that
+still need a language decision, record the remaining uses and their blocker.
+
+- **Remove interface-first conformance declarations.**
+  `impl Stage for Cat` becomes `impl Cat as Stage`. Apply this to every
+  inline, bodyless, generic, public, and qualified declaration. Start with
+  [core interfaces](lite://module/core/interface) and the math and data
+  structure implementations above. Migrate compiler inputs in the
+  [interface](lite://repo/compiler/tests/codegen/phase9-interfaces.test.lts)
+  and [indexing](lite://repo/compiler/tests/codegen/phase11-overloading-and-index.test.lts)
+  suites, including declarations embedded in strings. The retired form
+  stays only in clearly marked history and rejection cases.
+- **Replace receiver-encoded owner parameters on attached operations.**
+  Rewrite `Vec.lengthSq := fn<T: Type<Number>, N: Int>(v: Self<T, N>) ...`
+  as `Vec<T, N>.lengthSq := fn(v: Self) ...`. Apply the same rewrite to
+  static methods and generic alias owners. A narrowed owner becomes an
+  alias first, for example `FVec<N>.length` for a floating-only operation.
+  Keep method-only parameters in `fn<...>`, as with the result-column
+  parameter of matrix multiplication. Once the rewrite covers maintained
+  code, retire the legacy attached-declaration form that binds the owner
+  through the function header and its `Self<...>` uses. Target the old
+  declaration shape in the parser and checker. Ordinary generic functions
+  and independently useful `Self` forms stay governed by their own rules.
+- **Consolidate replaced properties and wrappers.** Use a family
+  `FVec<N>.ZERO := comptime { ... }` in place of repeated concrete
+  definitions when it preserves their values and visibility. A shared
+  integer-family definition can replace literal `MIN` and `MAX`
+  declarations after the exact-bounds cases pass. Remove redundant bodies
+  and test the old public access paths through transparent aliases.
+  Concrete properties, ordinary `comptime { ... }`, and aliases still
+  have uses independent of these rewrites.
+- **Use bare interface slots for ordinary adaptive APIs.** Rewrite
+  `fn(s: dyn Stage)` and ordinary local `dyn Stage` annotations to
+  `Stage` where the new form preserves value and access semantics.
+  Start with the
+  [plugin pipeline](lite://repo/samples/programs/records/plugin-pipeline.lts)
+  and the [interface handbook](lite://handbook/interfaces-contexts-and-overloading).
+  Audit `mut dyn`, lexical contexts, callable types, escaping values, and
+  fixed ABI boundaries individually. Retiring the `dyn` keyword needs
+  a decision for uses that require explicit erasure, borrowing, or a
+  stable representation. The ordinary slot rewrite alone does not
+  settle those uses.
+- **Move associated type uses to a generic interface header where
+  equivalent.** Migrate `Metric.Value` to `Metric<V>`, move each
+  implementation's binding into the interface arguments, and update
+  projections such as `M.Value` and bound inference. Cover the sample,
+  handbook, and
+  [hardening fixtures](lite://repo/compiler/tests/codegen/phase18-hardening.test.lts).
+  Full parser removal needs a rule for any remaining use of dependent
+  defaults, projections, or a single associated type per implementer
+  that a generic header would otherwise leave ambiguous.
+- **Keep type identity and distinct contracts.** `alias`, `A | B`,
+  `interface`, and `T: Type<I>` remain useful. A named bound can tie
+  multiple parameters to the same concrete type. An ordinary bare
+  interface parameter expresses an independent capability. Existing
+  alias-scoped operations and concrete union or type operations continue
+  to resolve under the new extension rules. Preserve named indexing
+  operations that carry distinct semantics, such as matrix scalar access.
+
+Run the inventory over live Lite source, embedded compiler inputs,
+registered snippets, editor and formatter grammars, docs renderer
+examples, and generated seeds. Regenerate derived files from the migrated
+source. Compare each source batch before and after formatting and compile
+the formatted result on both targets. A bridge can retire only after its
+live count reaches zero and the replacement passes its own coverage.
+
 **Exit gate.** The numeric, vector, matrix, and indexing batches pass on
 TS and C11. The source inventory accounts for every replaced form, and
 the migrated compiler builds using the verified bridge.
@@ -862,8 +933,11 @@ using the existing bootstrap checks and the
 
 **Exit gate.** Migrated samples and their explanations agree with the
 accepted contract. The source inventory contains no remaining live use
-of interface-first `impl`. Both targets and the checker reject it. The
-final seed can reproduce itself on both targets.
+of interface-first `impl` or any other declaration form selected for
+retirement. Both targets and the checker reject each removed form. All
+remaining representation and type-relation cases have an explicit
+disposition before changing their syntax. The final seed can reproduce
+itself on both targets.
 
 ## 8. Planned regression cases
 
@@ -886,6 +960,12 @@ fault behavior where applicable, and relevant codegen assertions.
   target-first cases on both targets and require a syntax diagnostic for
   interface-first input. Verify the maintained-source inventory and
   final three-generation bootstrap.
+- **OWNER-MIGRATION-01.** Compile equivalent old and new attached
+  declarations in separate bridge fixtures. Cover a generic family, a
+  narrowed alias, a static constructor, and a method-only parameter.
+  After retirement, reject the old owner-binding shape and re-run the
+  new declarations on both targets. Include a standalone generic function
+  to check that ordinary `fn<...>` still works.
 - **LIB-NUMERIC-01.** Check `BIT_SIZE` and the exact `MIN`/`MAX` value and
   type at every signed and unsigned width. Compare with the original
   literals, especially `Int1`, `Int64`, and `UnsignedInt64`. Verify alias
