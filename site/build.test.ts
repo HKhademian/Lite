@@ -158,7 +158,7 @@ test('buildSite generates static pages and metadata in dist/site', () => {
   assert(coreIoHtml.includes('Used in Showcases &amp; Gallery'));
   const vectorHtml = readFileSync(join(out, 'modules/math/vector.html'), 'utf8');
   for (const [symbol, label] of [
-    ['vec2', 'Module function'],
+    ['Vec2.of', 'Static type function'],
     ['Vec.from', 'Static type function'],
     ['Vec.dim', 'Instance type function'],
     ['Vec.set', 'Instance type function'],

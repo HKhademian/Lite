@@ -69,13 +69,13 @@ Any static or instance operation owned by an underlying nominal type is automati
 ### Static properties and scoped `Alias.op`
 
 ```text
-pub Vec  := record<T: Type<math.Numeric>, N: Int> { data: [T; N]; }
-pub Vec2 := alias<T: Type<math.Numeric>> Vec<T, 2>;
+pub Vec  := record<T: Type<Number>, N: Int> { data: [T; N]; }
+pub Vec2 := alias<T: Type<Number>> Vec<T, 2>;
 pub FVec2 := alias Vec<Float, 2>;
 pub IVec2 := alias Vec<Int, 2>;
 
-pub Vec.zeroed := fn<T: Type<math.Numeric>, N: Int>(): Self<T, N> { res: Self<T, N>; res };
-pub Vec.splat  := fn<T: Type<math.Numeric>, N: Int>(val: T): Self<T, N> { ... };
+pub Vec.zeroed := fn<T: Type<Number>, N: Int>(): Self<T, N> { res: Self<T, N>; res };
+pub Vec.splat  := fn<T: Type<Number>, N: Int>(val: T): Self<T, N> { ... };
 
 pub FVec2.ZERO := FVec2 { data = [0.0, 0.0] };  /* contextual `.ZERO` and `FVec2.ZERO` */
 pub FVec2.x    := fn(v: Self): Float { v.data[0] }; /* visible only where FVec2 / its module is imported */
@@ -94,7 +94,7 @@ Implemented in Phase 17 on both TS and C11 backends:
 pub IVec2 := alias Vec<Int, 2>;
 pub ivec2 := alias vecN<Int, 2>;
 pub zeroIVec2 := alias zeroVec<Int, 2>;
-pub splat2 := alias<T: Type<math.Numeric>> splat<T, 2>;
+pub splat2 := alias<T: Type<Number>> splat<T, 2>;
 ```
 
 - **Uniform symmetry:** Uses the exact same `alias` and `alias<...>` syntax

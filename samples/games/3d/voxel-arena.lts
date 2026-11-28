@@ -40,7 +40,7 @@ shotMesh := scene.Mesh.sphere(0.18, 5, 6);
 floorMesh := scene.Mesh.plane(16.0, 16.0, 4, 4);
 
 mut sc := scene.Scene.new();
-mut sc.setLight(scene.DirectionalLight.new(vec.vec3(-0.45, -0.85, -0.35), color.Color.fromRgb(1.0, 0.96, 0.90), 1.1));
+mut sc.setLight(scene.DirectionalLight.new(vec.Vec3.of(-0.45, -0.85, -0.35), color.Color.fromRgb(1.0, 0.96, 0.90), 1.1));
 mut ui := im.UiState.new();
 
 var playerX := 0.0;
@@ -105,9 +105,9 @@ win.run(fn(inp: surf.FrameInput): Bool {
         win.playTone(523, 55, 22);
     }
 
-    camPos := vec.vec3(playerX * 0.45, 9.2, playerZ * 0.45 + 10.6);
-    camTarget := vec.vec3(playerX * 0.65, 0.2, playerZ * 0.65);
-    cam := camera.Camera3D.perspective(camPos, camTarget, vec.UNIT_Y3, math.PI / 3.4, (W * 1.0) / (H * 1.0), 0.3, 45.0);
+    camPos := vec.Vec3.of(playerX * 0.45, 9.2, playerZ * 0.45 + 10.6);
+    camTarget := vec.Vec3.of(playerX * 0.65, 0.2, playerZ * 0.65);
+    cam := camera.Camera3D.perspective(camPos, camTarget, vec.FVec3.UNIT_Y, math.PI / 3.4, (W * 1.0) / (H * 1.0), 0.3, 45.0);
 
     if not gameOver {
         var mx := 0.0;
@@ -117,7 +117,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
         if win.isKeyDown("w") or win.isKeyDown("ArrowUp") { mz = -1.0; }
         if win.isKeyDown("s") or win.isKeyDown("ArrowDown") { mz = 1.0; }
 
-        moveVec := vec.vec3(mx, 0.0, mz);
+        moveVec := vec.Vec3.of(mx, 0.0, mz);
         if moveVec.lengthSq() > 0.01 {
             dir := moveVec.normalize();
             playerX = math.clamp(playerX + (dir.x() * 4.4 * dt), -6.8, 6.8);
@@ -236,18 +236,18 @@ win.run(fn(inp: surf.FrameInput): Bool {
     }
 
     mut sc.clear();
-    mut sc.add(floorMesh, xform.Transform3D.fromPosition(vec.vec3(0.0, -0.35, 0.0)), scene.Material.matte(color.Color.fromRgb(0.16, 0.21, 0.28)));
+    mut sc.add(floorMesh, xform.Transform3D.fromPosition(vec.Vec3.of(0.0, -0.35, 0.0)), scene.Material.matte(color.Color.fromRgb(0.16, 0.21, 0.28)));
 
     pillarMat := scene.Material.matte(color.Color.fromRgb(0.38, 0.44, 0.56));
     var pi2 := 0;
     loop pi2 < 4 {
-        mut sc.add(pillarMesh, xform.Transform3D.fromPosition(vec.vec3(pillarXs[pi2], 0.55, pillarZs[pi2])), pillarMat);
+        mut sc.add(pillarMesh, xform.Transform3D.fromPosition(vec.Vec3.of(pillarXs[pi2], 0.55, pillarZs[pi2])), pillarMat);
         pi2 += 1;
     }
 
-    hullTx := xform.Transform3D.fromEuler(vec.vec3(playerX, 0.0, playerZ), 0.0, hullYaw, 0.0, vec.vec3(1.0, 1.0, 1.0));
-    turretTx := xform.Transform3D.fromEuler(vec.vec3(playerX, 0.36, playerZ), 0.0, turretYaw, 0.0, vec.vec3(1.0, 1.0, 1.0));
-    barrelTx := turretTx.combine(xform.Transform3D.fromPosition(vec.vec3(0.0, 0.02, -0.62)));
+    hullTx := xform.Transform3D.fromEuler(vec.Vec3.of(playerX, 0.0, playerZ), 0.0, hullYaw, 0.0, vec.Vec3.of(1.0, 1.0, 1.0));
+    turretTx := xform.Transform3D.fromEuler(vec.Vec3.of(playerX, 0.36, playerZ), 0.0, turretYaw, 0.0, vec.Vec3.of(1.0, 1.0, 1.0));
+    barrelTx := turretTx.combine(xform.Transform3D.fromPosition(vec.Vec3.of(0.0, 0.02, -0.62)));
     mut sc.add(tankHullMesh, hullTx, scene.Material.matte(color.Color.fromRgb(0.20, 0.62, 0.86)));
     mut sc.add(tankTurretMesh, turretTx, scene.Material.glossy(color.Color.fromRgb(0.32, 0.80, 0.98)));
     mut sc.add(barrelMesh, barrelTx, scene.Material.glossy(color.Color.fromRgb(0.86, 0.90, 0.96)));
@@ -256,14 +256,14 @@ win.run(fn(inp: surf.FrameInput): Bool {
     var di3 := 0;
     loop di3 < drones.length() {
         dr := drones[di3];
-        mut sc.add(droneMesh, xform.Transform3D.fromEuler(vec.vec3(dr.x, 0.28, dr.z), dr.angle * 0.5, dr.angle, 0.0, vec.vec3(1.0, 1.0, 1.0)), droneMat);
+        mut sc.add(droneMesh, xform.Transform3D.fromEuler(vec.Vec3.of(dr.x, 0.28, dr.z), dr.angle * 0.5, dr.angle, 0.0, vec.Vec3.of(1.0, 1.0, 1.0)), droneMat);
         di3 += 1;
     }
     shotMat := scene.Material.glossy(color.Color.YELLOW);
     var si2 := 0;
     loop si2 < shots.length() {
         sh := shots[si2];
-        mut sc.add(shotMesh, xform.Transform3D.fromPosition(vec.vec3(sh.x, 0.36, sh.z)), shotMat);
+        mut sc.add(shotMesh, xform.Transform3D.fromPosition(vec.Vec3.of(sh.x, 0.36, sh.z)), shotMat);
         si2 += 1;
     }
 

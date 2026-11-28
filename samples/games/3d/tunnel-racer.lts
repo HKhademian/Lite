@@ -31,7 +31,7 @@ gateMesh := scene.Mesh.box(1.0, 1.0, 0.6);
 ringMesh := scene.Mesh.torus(4.2, 0.14, 14, 4);
 
 mut sc := scene.Scene.new();
-mut sc.setLight(scene.DirectionalLight.new(vec.vec3(-0.3, -0.7, -0.6), color.Color.fromRgb(0.95, 0.98, 1.0), 1.15));
+mut sc.setLight(scene.DirectionalLight.new(vec.Vec3.of(-0.3, -0.7, -0.6), color.Color.fromRgb(0.95, 0.98, 1.0), 1.15));
 mut sc.setFog(color.Color.fromRgb(0.03, 0.05, 0.12), 14.0, 42.0);
 mut ui := im.UiState.new();
 
@@ -86,7 +86,7 @@ resetGame := fn(): Unit {
 
 resetGame();
 
-cam := camera.Camera3D.perspective(vec.vec3(0.0, 0.45, 4.4), vec.vec3(0.0, -0.25, -14.0), vec.UNIT_Y3, math.PI / 3.0, (W * 1.0) / (H * 1.0), 0.2, 55.0);
+cam := camera.Camera3D.perspective(vec.Vec3.of(0.0, 0.45, 4.4), vec.Vec3.of(0.0, -0.25, -14.0), vec.FVec3.UNIT_Y, math.PI / 3.0, (W * 1.0) / (H * 1.0), 0.2, 55.0);
 
 win.run(fn(inp: surf.FrameInput): Bool {
     if not inp.open or inp.key == "Escape" or inp.key == "q" {
@@ -164,7 +164,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
     ringMat := scene.Material.matte(color.Color.fromRgb(0.22, 0.56, 0.92));
     var ri2 := 0;
     loop ri2 < ringZs.length() {
-        mut sc.add(ringMesh, xform.Transform3D.fromEuler(vec.vec3(0.0, 0.0, ringZs[ri2]), math.HALF_PI, 0.0, elapsed * 0.25, vec.vec3(1.0, 1.0, 1.0)), ringMat);
+        mut sc.add(ringMesh, xform.Transform3D.fromEuler(vec.Vec3.of(0.0, 0.0, ringZs[ri2]), math.HALF_PI, 0.0, elapsed * 0.25, vec.Vec3.of(1.0, 1.0, 1.0)), ringMat);
         ri2 += 1;
     }
 
@@ -172,16 +172,16 @@ win.run(fn(inp: surf.FrameInput): Bool {
     var oi2 := 0;
     loop oi2 < obstacles.length() {
         ob := obstacles[oi2];
-        mut sc.add(gateMesh, xform.Transform3D.fromEuler(vec.vec3(ob.x, ob.y, ob.z), 0.0, 0.0, elapsed * 0.6 + (oi2 * 0.4), vec.vec3(ob.w, ob.h, 1.0)), blockMat);
+        mut sc.add(gateMesh, xform.Transform3D.fromEuler(vec.Vec3.of(ob.x, ob.y, ob.z), 0.0, 0.0, elapsed * 0.6 + (oi2 * 0.4), vec.Vec3.of(ob.w, ob.h, 1.0)), blockMat);
         oi2 += 1;
     }
 
     /* Player interceptor ship */
     flashSkip := invulnTimer > 0.0 and math.floorToInt(invulnTimer * 16.0) % 2 == 1;
     if not flashSkip {
-        roll := math.clamp(0.0 - (vx * 0.09), -0.65, 0.65);
+        roll := math.clamp(-(vx * 0.09), -0.65, 0.65);
         pitch := math.clamp(vy * 0.06, -0.35, 0.35);
-        shipTx := xform.Transform3D.fromEuler(vec.vec3(shipX, shipY, 0.0), pitch, 0.0, roll, vec.vec3(1.0, 1.0, 1.0));
+        shipTx := xform.Transform3D.fromEuler(vec.Vec3.of(shipX, shipY, 0.0), pitch, 0.0, roll, vec.Vec3.of(1.0, 1.0, 1.0));
         mut sc.add(shipBody, shipTx, scene.Material.glossy(color.Color.fromRgb(0.24, 0.88, 0.98)));
         mut sc.add(shipWing, shipTx, scene.Material.glossy(color.Color.fromRgb(0.94, 0.97, 1.0)));
     }

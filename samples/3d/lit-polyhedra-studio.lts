@@ -57,7 +57,7 @@ pyrM := scene.Mesh.pyramid(2.0, 2.2);
 plinthM := scene.Mesh.cylinder(1.9, 0.35, 16);
 
 mut sc := scene.Scene.new();
-mut orb := camera.OrbitCamera.new(vec.vec3(0.0, 0.3, 0.0), 0.72, 0.48, 6.8);
+mut orb := camera.OrbitCamera.new(vec.Vec3.of(0.0, 0.3, 0.0), 0.72, 0.48, 6.8);
 mut ui := im.UiState.new();
 
 var activeShape := ShapeKind.Torus;
@@ -96,7 +96,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
     lx := math.cos(lightElev) * math.cos(lightAzimuth);
     ly := math.sin(lightElev);
     lz := math.cos(lightElev) * math.sin(lightAzimuth);
-    mut sc.setLight(scene.DirectionalLight.new(vec.vec3(0.0 - lx, 0.0 - ly, 0.0 - lz), color.Color.fromRgb(1.0, 0.97, 0.92), 1.1));
+    mut sc.setLight(scene.DirectionalLight.new(vec.Vec3.of(-lx, -ly, -lz), color.Color.fromRgb(1.0, 0.97, 0.92), 1.1));
 
     mesh := match activeShape {
         .Torus { torusM }
@@ -110,8 +110,8 @@ win.run(fn(inp: surf.FrameInput): Bool {
     albedo := color.Color.fromHsl(hue, 0.82, 0.56);
     baseMat := if glossy { scene.Material.glossy(albedo) } else { scene.Material.matte(albedo) };
     mut sc.clear();
-    mut sc.add(plinthM, xform.Transform3D.fromPosition(vec.vec3(0.0, -1.45, 0.0)), scene.Material.matte(color.Color.fromRgb(0.22, 0.26, 0.34)));
-    mut sc.add(mesh, xform.Transform3D.fromEuler(vec.vec3(0.0, 0.35, 0.0), spinAngle * 0.35, spinAngle, 0.0, vec.vec3(1.0, 1.0, 1.0)), baseMat.withWireframe(wireframe));
+    mut sc.add(plinthM, xform.Transform3D.fromPosition(vec.Vec3.of(0.0, -1.45, 0.0)), scene.Material.matte(color.Color.fromRgb(0.22, 0.26, 0.34)));
+    mut sc.add(mesh, xform.Transform3D.fromEuler(vec.Vec3.of(0.0, 0.35, 0.0), spinAngle * 0.35, spinAngle, 0.0, vec.Vec3.of(1.0, 1.0, 1.0)), baseMat.withWireframe(wireframe));
 
     win.clear(color.Color.fromRgb(0.06, 0.08, 0.13));
     cam := orb.toCamera((W * 1.0) / (H * 1.0));

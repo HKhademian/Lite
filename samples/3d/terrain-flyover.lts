@@ -34,7 +34,7 @@ buildTerrain := fn(cx: Float, cz: Float, span: Float, gridN: Int): scene.Mesh {
         loop gx <= gridN {
             wx := cx - half + (gx * step);
             wy := terrainHeight(wx, wz);
-            mut verts.pushBack(vec.vec3(wx, wy, wz));
+            mut verts.pushBack(vec.Vec3.of(wx, wy, wz));
             gx += 1;
         }
         gz += 1;
@@ -79,11 +79,11 @@ win := surf.Surface.open("Alpine Terrain Flyover 3D", W, H);
 mut sc := scene.Scene.new();
 skyTop := color.Color.fromRgb(0.14, 0.24, 0.44);
 fogCol := color.Color.fromRgb(0.46, 0.60, 0.78);
-mut sc.setLight(scene.DirectionalLight.new(vec.vec3(-0.45, -0.82, 0.35), color.Color.fromRgb(1.0, 0.94, 0.84), 1.05));
+mut sc.setLight(scene.DirectionalLight.new(vec.Vec3.of(-0.45, -0.82, 0.35), color.Color.fromRgb(1.0, 0.94, 0.84), 1.05));
 mut sc.setFog(fogCol, 8.0, 26.0);
 
 mut ui := im.UiState.new();
-var pos := vec.vec3(0.0, 4.2, 6.0);
+var pos := vec.Vec3.of(0.0, 4.2, 6.0);
 var heading := 0.0;
 var speed := 4.5;
 var altitudeBias := 4.2;
@@ -124,17 +124,17 @@ win.run(fn(inp: surf.FrameInput): Bool {
     }
 
     heading = heading + (turnRate * dt);
-    fwd := vec.vec3(0.0 - math.sin(heading), 0.0, 0.0 - math.cos(heading));
+    fwd := vec.Vec3.of(-math.sin(heading), 0.0, -math.cos(heading));
     groundY := terrainHeight(pos.x(), pos.z());
     targetY := math.max(altitudeBias, groundY + 1.8);
     nextY := math.lerp(pos.y(), targetY, math.min(1.0, dt * 3.5));
-    pos = vec.vec3(pos.x() + (fwd.x() * speed * dt), nextY, pos.z() + (fwd.z() * speed * dt));
+    pos = vec.Vec3.of(pos.x() + (fwd.x() * speed * dt), nextY, pos.z() + (fwd.z() * speed * dt));
 
     /* Quantize terrain mesh origin so triangle vertices stay stable over world coords */
     snapStep := 2.4;
     snapX := math.floor(pos.x() / snapStep) * snapStep;
     snapZ := math.floor(pos.z() / snapStep) * snapStep;
-    fwdCenter := vec.vec3(snapX + (fwd.x() * 7.2), 0.0, snapZ + (fwd.z() * 7.2));
+    fwdCenter := vec.Vec3.of(snapX + (fwd.x() * 7.2), 0.0, snapZ + (fwd.z() * 7.2));
     terrainMesh := buildTerrain(fwdCenter.x(), fwdCenter.z(), 24.0, 10);
 
     /* Split terrain cells into elevation bands as separate triangle subsets to color biomes cleanly */
@@ -163,25 +163,25 @@ win.run(fn(inp: surf.FrameInput): Bool {
 
     mut sc.clear();
     if waterIdx.length() > 0 {
-        mut sc.add(scene.Mesh { vertices = terrainMesh.vertices, indices = waterIdx }, xform.Transform3D.identity(), scene.Material.glossy(colorForElevation(-1.5)).withWireframe(wireframe));
+        mut sc.add(scene.Mesh { vertices = terrainMesh.vertices, indices = waterIdx }, xform.Transform3D.IDENTITY, scene.Material.glossy(colorForElevation(-1.5)).withWireframe(wireframe));
     }
     if grassIdx.length() > 0 {
-        mut sc.add(scene.Mesh { vertices = terrainMesh.vertices, indices = grassIdx }, xform.Transform3D.identity(), scene.Material.matte(colorForElevation(0.2)).withWireframe(wireframe));
+        mut sc.add(scene.Mesh { vertices = terrainMesh.vertices, indices = grassIdx }, xform.Transform3D.IDENTITY, scene.Material.matte(colorForElevation(0.2)).withWireframe(wireframe));
     }
     if rockIdx.length() > 0 {
-        mut sc.add(scene.Mesh { vertices = terrainMesh.vertices, indices = rockIdx }, xform.Transform3D.identity(), scene.Material.matte(colorForElevation(1.4)).withWireframe(wireframe));
+        mut sc.add(scene.Mesh { vertices = terrainMesh.vertices, indices = rockIdx }, xform.Transform3D.IDENTITY, scene.Material.matte(colorForElevation(1.4)).withWireframe(wireframe));
     }
     if snowIdx.length() > 0 {
-        mut sc.add(scene.Mesh { vertices = terrainMesh.vertices, indices = snowIdx }, xform.Transform3D.identity(), scene.Material.glossy(colorForElevation(2.6)).withWireframe(wireframe));
+        mut sc.add(scene.Mesh { vertices = terrainMesh.vertices, indices = snowIdx }, xform.Transform3D.IDENTITY, scene.Material.glossy(colorForElevation(2.6)).withWireframe(wireframe));
     }
 
     /* Banked glider craft ahead of camera */
-    craftPos := pos.add(fwd.scale(4.2)).add(vec.vec3(0.0, -0.55, 0.0));
-    craftRot := xform.Quat.fromEuler(0.0, heading, 0.0 - (turnRate * 0.45));
-    craftTx := xform.Transform3D.fromTRS(craftPos, craftRot, vec.vec3(1.0, 1.0, 1.0));
+    craftPos := pos.add(fwd.scale(4.2)).add(vec.Vec3.of(0.0, -0.55, 0.0));
+    craftRot := xform.Quat.fromEuler(0.0, heading, -(turnRate * 0.45));
+    craftTx := xform.Transform3D.fromTRS(craftPos, craftRot, vec.Vec3.of(1.0, 1.0, 1.0));
     mut sc.add(gliderFuse, craftTx, scene.Material.glossy(color.Color.fromRgb(0.95, 0.34, 0.24)).withWireframe(wireframe));
     mut sc.add(gliderWing, craftTx, scene.Material.glossy(color.Color.fromRgb(0.94, 0.96, 0.99)).withWireframe(wireframe));
-    tailTx := craftTx.combine(xform.Transform3D.fromPosition(vec.vec3(0.0, 0.22, 0.55)));
+    tailTx := craftTx.combine(xform.Transform3D.fromPosition(vec.Vec3.of(0.0, 0.22, 0.55)));
     mut sc.add(gliderTail, tailTx, scene.Material.matte(color.Color.fromRgb(0.18, 0.72, 0.96)).withWireframe(wireframe));
 
     /* Sky horizon gradient */
@@ -189,7 +189,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
     win.fillRect(surf.Rect.of(0.0, H * 0.34, W * 1.0, H * 0.26), fogCol.withAlpha(0.62));
     win.fillRect(surf.Rect.of(0.0, H * 0.56, W * 1.0, H * 0.44), color.Color.fromRgb(0.14, 0.22, 0.32));
 
-    cam := camera.Camera3D.perspective(pos.add(vec.vec3(0.0, 0.9, 0.0)), craftPos.add(fwd.scale(5.5)), vec.UNIT_Y3, math.PI / 3.2, (W * 1.0) / (H * 1.0), 0.3, 45.0);
+    cam := camera.Camera3D.perspective(pos.add(vec.Vec3.of(0.0, 0.9, 0.0)), craftPos.add(fwd.scale(5.5)), vec.FVec3.UNIT_Y, math.PI / 3.2, (W * 1.0) / (H * 1.0), 0.3, 45.0);
     stats := sc.render(win, cam, W * 1.0, H * 1.0);
 
     mut ui.beginFrame(win, inp);
