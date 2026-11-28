@@ -215,6 +215,8 @@ Implemented across both self-hosted TypeScript and C11 compilers. Member dot acc
 
 ## Related concepts
 
+- [Interfaces and type extensions implementation plan](lite://doc/interfaces-and-type-extensions-plan)
+
 - [Documentation index](lite://doc/overview)
 - [Type-operations migration plan](lite://doc/compiler/type-operations-migration-plan)
 - [Functions](lite://doc/functions)

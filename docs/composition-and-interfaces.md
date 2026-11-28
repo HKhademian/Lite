@@ -287,6 +287,7 @@ behavior for the new contract.
 
 ## Related references
 
+- [Interfaces and type extensions implementation plan](lite://doc/interfaces-and-type-extensions-plan)
 - [Type-attached operations](lite://doc/type-operations)
 - [Generic parameters](lite://doc/generic-notation)
 - [Types and inference](lite://doc/types-and-inference)

@@ -71,5 +71,5 @@ Concrete improvements identified during the 2026-11-25 library and ergonomics au
 
 ## 5. Future planning backlog
 
-- **Interfaces and traits:** [Composition and interfaces](lite://doc/composition-and-interfaces) owns nominal conformance, interface-valued parameters and locals, and call-site specialization.
+- **Interfaces and traits:** [Composition and interfaces](lite://doc/composition-and-interfaces) owns nominal conformance, interface-valued parameters and locals, and call-site specialization. See the [implementation plan](lite://doc/interfaces-and-type-extensions-plan) for owner patterns, union extensions, compile-time properties, and conformance guarantees.
 - **Generic `Color<T>` (`FColor`, `BColor`):** Deferred in favor of non-generic nominal `Color` in [gfx/color](lite://module/gfx/color) for now; can be revisited later alongside numeric/channel abstraction once open constraints or storage conversions are prioritized.
