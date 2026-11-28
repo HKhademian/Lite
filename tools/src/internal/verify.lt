@@ -1443,7 +1443,9 @@ pub runVerification := fn(rootDir: String, args: List<String>): Int {
     mut pedanticBytes: List<Int> = [0, 0, 0, 0];
 
     dirKinds: List<String> = [KIND_FEATURE, KIND_EXAMPLE, KIND_SAMPLE, KIND_SHOWCASE];
-    workerBudget := if opts.jobs > 0 { opts.jobs } else { pool.cpuCount() };
+    halfCpus := pool.cpuCount() / 2;
+    defaultJobs := if halfCpus < 1 { 1 } else if halfCpus > 2 { 2 } else { halfCpus };
+    workerBudget := if opts.jobs > 0 { opts.jobs } else { defaultJobs };
     if not isWorker and not opts.hasShard and not opts.update and not opts.pedantic and workerBudget > 1 {
         var uncachedManifests := 0;
         loop dirKinds as mKind {
