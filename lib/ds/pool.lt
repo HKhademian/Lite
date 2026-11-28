@@ -1,5 +1,10 @@
 /* Fixed-capacity generational slot and typed object pools with O(1) packed free-list reuse. */
 
+{ SignedInt32 } := import "type/int";
+
+GEN_MASK := cast<Int>(SignedInt32.MAX);
+ALIVE_BIT := GEN_MASK + 1;
+
 /** Generational handle identifying a slot inside a `SlotPool` or `Pool<T>`. */
 pub Handle := record {
     index: Int;
@@ -7,7 +12,7 @@ pub Handle := record {
 };
 
 /** Sentinel invalid handle (`index = -1, generation = 0`). */
-pub INVALID_HANDLE := Handle { index = -1, generation = 0 };
+pub Handle.INVALID := Handle { index = -1, generation = 0 };
 
 /** True when `h` references a valid non-negative slot index and positive generation. */
 pub Handle.isValid := fn(h: Self): Bool {
@@ -40,23 +45,23 @@ pub Pool := record<T: Type> {
 pub IntPool := alias Pool<Int>;
 
 /** Convenience alias for a pool of `String` values. */
-pub TextPool := alias Pool<String>;
+pub StringPool := alias Pool<String>;
 
 packMeta := fn(gen: Int, alive: Bool): UnsignedInt32 {
-    masked := gen.bitAnd(2147483647);
-    cast<UnsignedInt32>(if alive { masked.bitOr(2147483648) } else { masked })
+    masked := gen.bitAnd(GEN_MASK);
+    cast<UnsignedInt32>(if alive { masked.bitOr(ALIVE_BIT) } else { masked })
 };
 
 metaGen := fn(meta: UnsignedInt32): Int {
-    cast<Int>(meta).bitAnd(2147483647)
+    cast<Int>(meta).bitAnd(GEN_MASK)
 };
 
 metaAlive := fn(meta: UnsignedInt32): Bool {
-    cast<Int>(meta).bitAnd(2147483648) =!= 0
+    cast<Int>(meta).bitAnd(ALIVE_BIT) =!= 0
 };
 
 bumpGeneration := fn(gen: Int): Int {
-    if gen >= 2147483647 { 1 } else { gen + 1 }
+    if gen >= GEN_MASK { 1 } else { gen + 1 }
 };
 
 /** Creates a `SlotPool` pre-populated with `capacity` recyclable generational slots. */
@@ -66,18 +71,16 @@ pub SlotPool.create := fn(capacity: Int): Self {
     if capacity <= 0 {
         return SlotPool { slotMeta = meta, freeList = free, cap = 0, liveCount = 0 };
     }
-    var i := 0;
-    loop i < capacity {
+    loop 0..capacity as i {
         mut meta.pushBack(packMeta(1, false));
         mut free.pushBack(cast<UnsignedInt32>(capacity - 1 - i));
-        i = i + 1;
     }
     SlotPool { slotMeta = meta, freeList = free, cap = capacity, liveCount = 0 }
 };
 
-/** Acquires one free slot handle in O(1), or `INVALID_HANDLE` when full. */
+/** Acquires one free slot handle in O(1), or `Handle.INVALID` when full. */
 pub SlotPool.acquire := fn(p: mut Self): Handle {
-    if p.freeList.length() == 0 { return INVALID_HANDLE; }
+    if p.freeList.length() == 0 { return Handle.INVALID; }
     slotIdx := cast<Int>(mut p.freeList.popBack());
     gen := metaGen(p.slotMeta[slotIdx]);
     mut p.slotMeta.setAt(slotIdx, packMeta(gen, true));
@@ -118,16 +121,12 @@ pub SlotPool.freeCount := fn(p: Self): Int { p.cap - p.liveCount };
 /** Invalidates all live handles in-place and resets the free list without reallocating. */
 pub SlotPool.clear := fn(p: mut Self): Unit {
     mut p.freeList.clear();
-    var i := 0;
-    loop i < p.cap {
+    loop 0..p.cap as i {
         nextGen := bumpGeneration(metaGen(p.slotMeta[i]));
         mut p.slotMeta.setAt(i, packMeta(nextGen, false));
-        i = i + 1;
     }
-    var j := 0;
-    loop j < p.cap {
+    loop 0..p.cap as j {
         mut p.freeList.pushBack(cast<UnsignedInt32>(p.cap - 1 - j));
-        j = j + 1;
     }
     p.liveCount = 0;
 };
@@ -140,18 +139,16 @@ pub Pool.create := fn<T: Type>(capacity: Int): Self<T> {
     if capacity <= 0 {
         return Pool<T> { values = vals, slotMeta = meta, freeList = free, cap = 0, liveCount = 0 };
     }
-    var i := 0;
-    loop i < capacity {
+    loop 0..capacity as i {
         mut meta.pushBack(packMeta(1, false));
         mut free.pushBack(cast<UnsignedInt32>(capacity - 1 - i));
-        i = i + 1;
     }
     Pool<T> { values = vals, slotMeta = meta, freeList = free, cap = capacity, liveCount = 0 }
 };
 
-/** Acquires a slot storing `value` in O(1), or returns `INVALID_HANDLE` when full. */
+/** Acquires a slot storing `value` in O(1), or returns `Handle.INVALID` when full. */
 pub Pool.acquire := fn<T: Type>(p: mut Self<T>, value: T): Handle {
-    if p.freeList.length() == 0 { return INVALID_HANDLE; }
+    if p.freeList.length() == 0 { return Handle.INVALID; }
     slotIdx := cast<Int>(mut p.freeList.popBack());
     loop p.values.length() <= slotIdx {
         mut p.values.pushBack(value);
@@ -209,16 +206,12 @@ pub Pool.freeCount := fn<T: Type>(p: Self<T>): Int { p.cap - p.liveCount };
 /** Clears all live objects in-place and bumps every slot's generation. */
 pub Pool.clear := fn<T: Type>(p: mut Self<T>): Unit {
     mut p.freeList.clear();
-    var i := 0;
-    loop i < p.cap {
+    loop 0..p.cap as i {
         nextGen := bumpGeneration(metaGen(p.slotMeta[i]));
         mut p.slotMeta.setAt(i, packMeta(nextGen, false));
-        i = i + 1;
     }
-    var j := 0;
-    loop j < p.cap {
+    loop 0..p.cap as j {
         mut p.freeList.pushBack(cast<UnsignedInt32>(p.cap - 1 - j));
-        j = j + 1;
     }
     p.liveCount = 0;
 };

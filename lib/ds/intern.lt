@@ -4,15 +4,12 @@
 pub SymbolId := distinct Int;
 
 /** Sentinel invalid symbol identifier. */
-pub INVALID_SYMBOL := cast<SymbolId>(-1);
+pub SymbolId.INVALID := cast<SymbolId>(-1);
 
 /** True when `id` is a valid non-negative symbol identifier. */
 pub SymbolId.isValid := fn(id: Self): Bool {
     cast<Int>(id) >= 0
 };
-
-/** Compatibility alias for `Option<String>` returned by `Interner.resolve`. */
-pub InternLookup := alias Option<String>;
 
 /** Deduplication statistics snapshot for an `Interner`. */
 pub InternStats := record {
@@ -51,16 +48,6 @@ pub Interner.intern := fn(table: mut Self, value: String): SymbolId {
     table.lookup = mp;
     table.totalChars = table.totalChars + value.length();
     cast<SymbolId>(eid)
-};
-
-/** Looks up `value` without inserting it. */
-pub Interner.lookupId := fn(table: Self, value: String): (found: Bool, id: SymbolId) {
-    res := table.lookup.get(value);
-    if res.found {
-        (found = true, id = cast<SymbolId>(res.value))
-    } else {
-        (found = false, id = INVALID_SYMBOL)
-    }
 };
 
 /** Looks up `value` without inserting it, returning `.Some(id)` or `.None`. */

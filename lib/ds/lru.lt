@@ -36,7 +36,7 @@ pub Lru := record<K: Type<LruKey>, V: Type> {
 }
 
 /** Bounded-capacity `String -> String` LRU cache alias. */
-pub LruText := alias Lru<String, String>;
+pub LruString := alias Lru<String, String>;
 
 /** Bounded-capacity `String -> Int` LRU cache alias. */
 pub LruInt := alias Lru<String, Int>;
