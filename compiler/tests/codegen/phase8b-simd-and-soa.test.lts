@@ -44,7 +44,7 @@ simdSoaSrc := [
 "        i += 1;",
 "    }",
 "};",
-"probeTypes := fn(a: simd.Float32x4, b: simd.Float32x8, c: simd.UInt8x16, p: soa.SoA<Particle>): Bool {",
+"probeTypes := fn(a: simd.Float32x4, b: simd.Float32x8, c: simd.UnsignedInt8x16, p: soa.SoA<Particle>): Bool {",
 "    a.lanes() == 4 and b.lanes() == 8 and c.lanes() == 16 and p.length() >= 0",
 "};",
 "main := fn(): Unit {",
@@ -77,14 +77,14 @@ simdSoaSrc := [
 "    dotVal := s32a.dot(s32b);",
 "    blended := s32a.select(s32b, [true, false, true, false]);",
 "    replaced := s32a.withLane(2, cast<Int32>(99));",
-"    u16 := simd.UInt8x16.splat(cast<UInt8>(250)).wrappingAdd(simd.UInt8x16.splat(cast<UInt8>(10)));",
+"    u16 := simd.UnsignedInt8x16.splat(cast<UnsignedInt8>(250)).wrappingAdd(simd.UnsignedInt8x16.splat(cast<UnsignedInt8>(10)));",
 "    uSum := u16.wrappingReduceAdd();",
 "    sq := a4.abs().sqrt();",
 "    /* Wide 256-bit and 64-bit integer lanes */",
 "    f8 := simd.Float32x8.splat(cast<Float32>(1.25));",
 "    f8Dot := f8.dot(simd.Float32x8.splat(cast<Float32>(2.0)));",
 "    i64 := simd.Int64x2.fromArray([1000000000000, -500000000000]);",
-"    u64 := simd.UInt64x2.splat(cast<UInt64>(7)).wrappingMul(simd.UInt64x2.splat(cast<UInt64>(6)));",
+"    u64 := simd.UnsignedInt64x2.splat(cast<UnsignedInt64>(7)).wrappingMul(simd.UnsignedInt64x2.splat(cast<UnsignedInt64>(6)));",
 "    eqOk := a4 == a4.add(simd.Float32x4.splat(cast<Float32>(0.0))) and a4 =!= b4;",
 "    io.outputLine(\"simd:\", nl, fmaMatch, dSum == dScalar, dSum, wrapped[0], xored[1], absOk, dotVal, blended.toArray(), replaced[2], u16[0], uSum, sq[2], f8Dot, i64.reduceAdd(), u64.wrappingReduceAdd(), eqOk);",
 "",
@@ -184,8 +184,8 @@ if ccProbe.available {
     "    _Static_assert(_Alignof(lt_simd_f32_4) == 16, \"Float32x4 align 16\");",
     "    _Static_assert(sizeof(lt_simd_f32_8) == 32, \"Float32x8 size 32\");",
     "    _Static_assert(_Alignof(lt_simd_f32_8) == 32, \"Float32x8 align 32\");",
-    "    _Static_assert(sizeof(lt_simd_u8_16) == 16, \"UInt8x16 size 16\");",
-    "    _Static_assert(_Alignof(lt_simd_u8_16) == 16, \"UInt8x16 align 16\");",
+    "    _Static_assert(sizeof(lt_simd_u8_16) == 16, \"UnsignedInt8x16 size 16\");",
+    "    _Static_assert(_Alignof(lt_simd_u8_16) == 16, \"UnsignedInt8x16 align 16\");",
     "    _Static_assert(sizeof(*lite_p) > sizeof(float *), \"SoA header holds parallel columns + len/cap\");"
     ].join("\n");
     patched := cCode.slice(0, probeBody + 3) + "\n" + simdAsserts + "\n" + cCode.slice(probeBody + 3, cCode.length());
@@ -294,8 +294,8 @@ compilerTest.assertCompileErrorContains(root, tsComp, "reject sqrt on Int32x4",
 compilerTest.assertCompileErrorContains(root, tsComp, "reject wrappingAdd on Float32x4",
 "simd := import \"type/simd\";\nv := simd.Float32x4.splat(cast<Float32>(1.0)).wrappingAdd(simd.Float32x4.splat(cast<Float32>(1.0)));", "requires an integer Simd type");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject neg on UInt32x4",
-"simd := import \"type/simd\";\nv := simd.UInt32x4.splat(cast<UInt32>(1)).neg();", "is not supported on unsigned Simd type");
+compilerTest.assertCompileErrorContains(root, tsComp, "reject neg on UnsignedInt32x4",
+"simd := import \"type/simd\";\nv := simd.UnsignedInt32x4.splat(cast<UnsignedInt32>(1)).neg();", "is not supported on unsigned Simd type");
 
 compilerTest.assertCompileErrorContains(root, tsComp, "reject #packed with Simd field",
 "simd := import \"type/simd\";\nP := record #packed { v: simd.Float32x4; };", "#packed record cannot contain heap-owned or drop-requiring fields");

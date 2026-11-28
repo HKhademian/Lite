@@ -204,7 +204,7 @@ pub coreHostFunction := fn(moduleIdentity: String, name: String, rawParams: Stri
         else if name == "String.slice" and params == "text=String|start=Int|end=Int" and result == ir.VALUE_KIND_STRING { "lite$textSlice" }
         else if name == "String.toCodePoints" and params == "text=String" and result == "List<Int>" { "lite$unicodeToCodePoints" }
         else if name == "String.fromCodePoints" and params == "points=List<Int>" and result == "(ok:Bool,text:String,error:String)" { "lite$unicodeFromCodePoints" }
-        else if name == "String.bytes" and params == "text=String" and result == "Slice<UInt8>" { "lite$core$text$bytes:v1" }
+        else if name == "String.bytes" and params == "text=String" and result == "Slice<" + ir.VALUE_KIND_UINT8 + ">" { "lite$core$text$bytes:v1" }
         else if (name == "Float.toText" or name == "Float64.toText") and (params == "value=Float" or params == "value=Float64") and result == ir.VALUE_KIND_STRING { "lite$floatToText" }
         else if name == "Float32.toText" and params == "value=Float32" and result == ir.VALUE_KIND_STRING { "lite$float32ToText" }
         else { "" }
@@ -438,27 +438,6 @@ softBuiltinAbi := fn(moduleName: String, name: String): (params: String, result:
         if name == "Int.clamp" or name == "SignedInt64.clamp" {
             return (params = "value=Int|lo=Int|hi=Int", result = ir.VALUE_KIND_INT);
         }
-        if name == "UInt32.clz" or name == "UInt32.ctz" or name == "UInt32.popcnt" {
-            return (params = "value=UInt32", result = ir.VALUE_KIND_INT);
-        }
-        if name == "UInt32.bswap" {
-            return (params = "value=UInt32", result = "UInt32");
-        }
-        if name == "UInt64.clz" or name == "UInt64.ctz" or name == "UInt64.popcnt" {
-            return (params = "value=UInt64", result = ir.VALUE_KIND_INT);
-        }
-        if name == "UInt64.bswap" {
-            return (params = "value=UInt64", result = "UInt64");
-        }
-        if name == "UInt64.mulWide" {
-            return (params = "a=UInt64|b=UInt64", result = "(lo:UInt64,hi:UInt64)");
-        }
-        if name == "UInt64.addWithCarry" {
-            return (params = "a=UInt64|b=UInt64|carry=Bool", result = "(sum:UInt64,carry:Bool)");
-        }
-        if name == "UInt64.subWithBorrow" {
-            return (params = "a=UInt64|b=UInt64|borrow=Bool", result = "(diff:UInt64,borrow:Bool)");
-        }
     } else if moduleName == "lib/type/uint" {
         u32K := ir.VALUE_KIND_UINT32;
         u64K := ir.VALUE_KIND_UINT64;
@@ -484,17 +463,18 @@ softBuiltinAbi := fn(moduleName: String, name: String): (params: String, result:
             return (params = "a=" + u64K + "|b=" + u64K + "|borrow=Bool", result = "(diff:" + u64K + ",borrow:Bool)");
         }
     } else if moduleName == "lib/type/list" {
+        u8K := ir.VALUE_KIND_UINT8;
         if name == "List.join" {
             return (params = "values=List<String>|separator=String", result = ir.VALUE_KIND_STRING);
         }
         if name == "List.fillBytes" {
-            return (params = "dst=mut List<UInt8>|offset=Int|length=Int|value=UInt8", result = ir.VALUE_KIND_UNIT);
+            return (params = "dst=mut List<" + u8K + ">|offset=Int|length=Int|value=" + u8K, result = ir.VALUE_KIND_UNIT);
         }
         if name == "List.copyBytes" {
-            return (params = "dst=mut List<UInt8>|dstOffset=Int|src=List<UInt8>|srcOffset=Int|length=Int", result = ir.VALUE_KIND_UNIT);
+            return (params = "dst=mut List<" + u8K + ">|dstOffset=Int|src=List<" + u8K + ">|srcOffset=Int|length=Int", result = ir.VALUE_KIND_UNIT);
         }
         if name == "List.indexOfByte" {
-            return (params = "values=List<UInt8>|needle=UInt8|start=Int", result = ir.VALUE_KIND_INT);
+            return (params = "values=List<" + u8K + ">|needle=" + u8K + "|start=Int", result = ir.VALUE_KIND_INT);
         }
     } else if moduleName == "lib/type/string" {
         if name == "String.skipSpaces" or name == "String.skipName" {

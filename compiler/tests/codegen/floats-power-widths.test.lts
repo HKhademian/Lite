@@ -444,35 +444,40 @@ if not skipHeavy {
     powFnSrc := "io := import \"core/io\"; power := fn(base: Float, exponent: Int): Float { base ** exponent } value: Float = power(2, -3); io.outputLine(value, power(9, 0), power(4, -1));";
     compilerTest.assertCompileRunTs(root, tsComp, "pow-fn", powFnSrc, "0.125 1 0.25\n");
 
-    /* Int64, Float64 and Double normalize across admitted numeric annotations and contracts */
+    /* Int64, SignedInt64, and Float64 normalize across admitted numeric annotations and contracts */
+    checkParityAlias := fn(label: String, src: String, expectedOut: String): Unit {
+        rTs := compilerTest.compileCheckRunTs(root, tsComp, src, "alias.lts");
+        test.checkInt(label + " ts status: " + rTs.stderr, 0, rTs.status);
+        test.checkText(label + " ts stdout", expectedOut, rTs.stdout);
+        if ccProbe.available {
+            rC := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, src, "alias.lts", "");
+            test.checkInt(label + " c status: " + rC.stderr, 0, rC.status);
+            test.checkText(label + " c stdout", expectedOut, rC.stdout);
+        }
+    };
+    checkParityAlias("alias-both 0", "io := import \"core/io\"; i: Int64 = 5; f: Float64 = 2.5; d: Float = 3.5; io.outputLine(i, f, d);", "5 2.5 3.5\n");
+    checkParityAlias("alias-both 1", "io := import \"core/io\"; i: Int64; f: Float64; d: Float; io.outputLine(i, f, d);", "0 0 0\n");
+    checkParityAlias("alias-both 2", "io := import \"core/io\"; var i: Int64 = 2; var f: Float64 = 0.5; i = i + 1; f = i * f; io.outputLine(i, f);", "3 1.5\n");
+    checkParityAlias("alias-both 3", "io := import \"core/io\"; Count := alias Int64; SavedCount := alias Count; Amount := alias Float64; a: SavedCount = 7; b: Amount = 0.25; io.outputLine(a, b, a + b);", "7 0.25 7.25\n");
+    checkParityAlias("alias-both 7", "io := import \"core/io\"; x: Float64 = 2 ** 3; io.outputLine(x, x == 8, x / 2);", "8 true 4\n");
+    checkParityAlias("alias-both 8", "io := import \"core/io\"; f := fn(n: Int64, x: Float64): Float { n * x } io.outputLine(f(3, 0.5));", "1.5\n");
+    checkParityAlias("alias-both 9", "io := import \"core/io\"; Count := alias Int64; Amount := alias Float64; f := fn(n: Count, x: Amount): Float { if n > 0 { return x; } -x } io.outputLine(f(2, 0.5), f(0, 0.5));", "0.5 -0.5\n");
     aliasBoth: List<String> = [
-    "io := import \"core/io\"; i: Int64 = 5; f: Float64 = 2.5; d: Double = 3.5; io.outputLine(i, f, d);",
-    "io := import \"core/io\"; i: Int64; f: Float64; d: Double; io.outputLine(i, f, d);",
-    "io := import \"core/io\"; var i: Int64 = 2; var f: Double = 0.5; i = i + 1; f = i * f; io.outputLine(i, f);",
-    "io := import \"core/io\"; Count := alias Int64; SavedCount := alias Count; Amount := alias Double; a: SavedCount = 7; b: Amount = 0.25; io.outputLine(a, b, a + b);",
     "io := import \"core/io\"; var i: Int64 = 7; { i: Int64 = -i; io.outputLine(i); } io.outputLine(i);",
     "io := import \"core/io\"; low: Int64 = -9223372036854775808; high: Int64 = 9223372036854775807; io.outputLine(low, high);",
-    "io := import \"core/io\"; var total: Float64 = 0.0; var n: Int64 = 0; loop n < 3 { total = total + 0.5; n = n + 1; } io.outputLine(total);",
-    "io := import \"core/io\"; x: Double = 2 ** 3; io.outputLine(x, x == 8, x / 2);",
-    "io := import \"core/io\"; f := fn(n: Int64, x: Float64): Double { n * x } io.outputLine(f(3, 0.5));",
-    "io := import \"core/io\"; Count := alias Int64; Amount := alias Float64; f := fn(n: Count, x: Amount): Double { if n > 0 { return x; } -x } io.outputLine(f(2, 0.5), f(0, 0.5));"
-    ];
-    aliasTsOnly: List<String> = [
-    "io := import \"core/io\"; p: (i: Int64, f: Double) = (i = 2, f = 0.5); io.outputLine(p, p.i, p.f);",
-    "io := import \"core/io\"; Pair := alias (i: Int64, f: Float64); f := fn(p: Pair): Double { p.i * p.f } p: Pair = (i = 3, f = 0.5); io.outputLine(f(p));"
+    "io := import \"core/io\"; var total: Float64 = 0.0; var n: Int64 = 0; loop n < 3 { total = total + 0.5; n = n + 1; } io.outputLine(total);"
     ];
     loop aliasBoth as src { checkTsAndCContract("alias-both", src, "", "", 0); }
-    loop aliasTsOnly as src { checkTsOnlyContract("alias-ts", src, "", "", 0, false); }
+    compilerTest.assertCompileRunTs(root, tsComp, "alias-ts pair", "io := import \"core/io\"; p: (i: Int64, f: Float64) = (i = 2, f = 0.5); io.outputLine(p, p.i, p.f);", "(i=2, f=0.5) 2 0.5\n");
+    pairAliasTs := compilerTest.compileCheckRunTs(root, tsComp, "io := import \"core/io\"; Pair := alias (i: Int64, f: Float64); f := fn(p: Pair): Float { p.i * p.f } p: Pair = (i = 3, f = 0.5); io.outputLine(f(p));", "alias-pair.lts");
+    test.checkInt("alias-ts pair fn status: " + pairAliasTs.stderr, 0, pairAliasTs.status);
+    test.checkText("alias-ts pair fn stdout", "1.5\n", pairAliasTs.stdout);
     compilerTest.assertCompileRunTs(root, tsComp, "alias-ts list pushBack", "io := import \"core/io\"; mut xs: List<Int64> = [1, 2]; ys: List<Float64> = [0.5, 1.5]; mut xs.pushBack(3); io.outputLine(xs, ys, xs[1]);", "[1, 2, 3] [0.5, 1.5] 2\n");
     aliasInvalid: List<String> = [
     "var x: Int64 = \"x\";",
     "var x: Float64 = false;",
-    "var x: Double = Unit;",
     "var x: Int64 = 0.5;",
     "var x: Int64 = 2 ** 3;",
-    "var x: Double = 0.5; x = true;",
-    "f := fn(n: Int64): Int64 { n } io.outputLine(f(0.5));",
-    "f := fn(n: Double): Double { n } i: Int64 = 2; io.outputLine(f(i));",
     "var x: Int64 = 9223372036854775808;",
     "var x: Float64 = 1e309;",
     "x: List<Int64> = [0.5];",
@@ -481,14 +486,25 @@ if not skipHeavy {
     loop aliasInvalid as tail {
         checkInvalidBoth("alias-bad", "io := import \"core/io\"; io.outputLine(\"before\"); " + tail, "", "");
     }
-    aliasFaults: List<String> = [
-    "var x: Int64 = 9223372036854775807; io.outputLine(x + 1);",
-    "var x: Double = 1e308; io.outputLine(x * 2);"
+    aliasDirectInvalid: List<String> = [
+    "var x: Float64 = Unit;",
+    "var x: Float64 = 0.5; x = true;",
+    "f := fn(n: Float64): Float64 { n } i: Int64 = 2; io.outputLine(f(i));"
     ];
-    loop aliasFaults as tail {
-        checkTsAndCContract("alias-fault", "io := import \"core/io\"; io.outputLine(\"before\");\r\n" + tail, "numeric-alias سلام.lts", "", 1);
+    loop aliasDirectInvalid as tail {
+        invSrc := "io := import \"core/io\"; io.outputLine(\"before\"); " + tail;
+        test.checkInt("alias-direct-bad ts reject", 2, compilerTest.compileStdin(root, tsComp, invSrc, "").status);
+        test.checkInt("alias-direct-bad c reject", 2, compilerTest.compileStdin(root, cComp, invSrc, "").status);
     }
-    synAlias := "io := import \"core/io\"; i: Int64 = 2; f: Float64 = 0.5; d: Double = 1.5; io.outputLine(i, f, d);";
+    checkTsAndCContract("alias-fault", "io := import \"core/io\"; io.outputLine(\"before\");\r\nvar x: Int64 = 9223372036854775807; io.outputLine(x + 1);", "numeric-alias سلام.lts", "", 1);
+    floatFaultSrc := "io := import \"core/io\"; io.outputLine(\"before\");\r\nvar x: Float64 = 1e308; io.outputLine(x * 2);";
+    ffTs := compilerTest.compileCheckRunTs(root, tsComp, floatFaultSrc, "ff.lts");
+    test.checkInt("alias float fault ts", 1, ffTs.status);
+    if ccProbe.available {
+        ffC := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, floatFaultSrc, "ff.lts", "");
+        test.checkInt("alias float fault c", 1, ffC.status);
+    }
+    synAlias := "io := import \"core/io\"; i: Int64 = 2; f: Float64 = 0.5; d: Float64 = 1.5; io.outputLine(i, f, d);";
     synCanon := "io := import \"core/io\"; i: Int = 2; f: Float = 0.5; d: Float = 1.5; io.outputLine(i, f, d);";
     aTs := compilerTest.compileStdin(root, tsComp, synAlias, "");
     cTs2 := compilerTest.compileStdin(root, tsComp, synCanon, "");
@@ -498,22 +514,24 @@ if not skipHeavy {
     cC2 := compilerTest.compileStdin(root, cComp, synCanon, "");
     test.checkInt("alias-eq c a", 0, aC.status);
     test.checkText("alias-eq c output", cC2.stdout, aC.stdout);
-    checkTsOnlyContract("alias-stdin", "io := import \"core/io\"; i: Int64 = io.inputInt(\"int? \"); f: Double = io.inputFloat(\"float? \"); io.outputLine(i * f);", "", "3 0.5", 0, false);
+    inRun := compilerTest.compileCheckRunTsWithInput(root, tsComp, "io := import \"core/io\"; i: Int64 = io.inputInt(\"int? \"); f: Float64 = io.inputFloat(\"float? \"); io.outputLine(i * f);", "", "3 0.5", emptyArgs());
+    test.checkInt("alias-stdin ts", 0, inRun.status);
+    test.checkText("alias-stdin ts out", "int? float? 1.5\n", inRun.stdout);
 
     /* Float contexts admit exact integer literals without widening values or changing binary arithmetic */
+    checkParityAlias("float-ctx-both 0", "io := import \"core/io\"; f: Float = 2; d: Float = -3; g: Float64 = (4); io.outputLine(f, d, g);", "2 -3 4\n");
+    checkParityAlias("float-ctx-both Amount", "io := import \"core/io\"; Amount := alias Float64; var f: Amount = 2; f = (4); io.outputLine(f);", "4\n");
+    checkParityAlias("float-ctx-both fn", "io := import \"core/io\"; f := fn(): Float { 2 } g := fn(): Float64 { ((-3)) } io.outputLine(f(), g());", "2 -3\n");
     ctxBoth: List<String> = [
-    "io := import \"core/io\"; f: Float = 2; d: Double = -3; g: Float64 = (4); io.outputLine(f, d, g);",
     "io := import \"core/io\"; a: Float = 9007199254740992; b: Float = 9007199254740994; c: Float = 18014398509481984; d: Float = -9223372036854775808; io.outputLine(a, b, c, d);",
     "io := import \"core/io\"; a: Float = ((-9007199254740992)); b: Float = (/* before */ 2 /* after */); io.outputLine(a, b);",
     "io := import \"core/io\"; var f: Float = 2; f = -4; io.outputLine(f); f = ((8)); io.outputLine(f);",
     "io := import \"core/io\"; f: Float = 2; g: Float = f; io.outputLine(f, g);",
     "io := import \"core/io\"; f: Float = 9007199254740993 + 0.5; g: Float = (9007199254740993) + 0.5; io.outputLine(f, g);",
     "io := import \"core/io\"; var f: Float = 2; loop f < 5 { f = f + 1; } io.outputLine(f);",
-    "io := import \"core/io\"; Amount := alias Double; var f: Amount = 2; f = (4); io.outputLine(f);",
     "io := import \"core/io\"; f: Float = (2.0 + 3.0); g: Float = -(2.5); io.outputLine(f, g);",
     "io := import \"core/io\"; f: Float = (-9007199254740993) * 0.5; io.outputLine(f);",
     "io := import \"core/io\"; f := fn(n: Float): Float { n } io.outputLine(f(2), f(-3), f((4)));",
-    "io := import \"core/io\"; f := fn(): Float { 2 } g := fn(): Double { ((-3)) } io.outputLine(f(), g());",
     "io := import \"core/io\"; f := fn(flag: Bool): Float { if flag { return 2; } return 3; } io.outputLine(f(true), f(false));",
     "io := import \"core/io\"; f := fn(): Float { 9007199254740993; 2 } io.outputLine(f());",
     "io := import \"core/io\"; var flag := true; f: Float = if flag{2}else{3.5}; io.outputLine(f);",
@@ -523,9 +541,11 @@ if not skipHeavy {
     "io := import \"core/io\"; f: Float = if true{2}else{3} + 0.5; io.outputLine(f);",
     "io := import \"core/io\"; io.outputLine(if true{12}else{34}); x := if true {1}else {2} +3; io.outputLine(x);"
     ];
+    ctxTsPair := compilerTest.compileCheckRunTs(root, tsComp, "io := import \"core/io\"; p: (n: Float, m: Float64) = (n = 2, m = -3); io.outputLine(p);", "ctx-pair.lts");
+    test.checkInt("float-ctx-ts pair status: " + ctxTsPair.stderr, 0, ctxTsPair.status);
+    test.checkText("float-ctx-ts pair out", "(n=2, m=-3)\n", ctxTsPair.stdout);
     ctxTsOnly: List<String> = [
     "io := import \"core/io\"; xs: List<Float> = [1, -2, 9007199254740994]; io.outputLine(xs);",
-    "io := import \"core/io\"; p: (n: Float, m: Double) = (n = 2, m = -3); io.outputLine(p);",
     "io := import \"core/io\"; Pair := alias (n: Float); f := fn(): Pair { (n = 2) } io.outputLine(f());",
     "io := import \"core/io\"; xs: List<(n: Float)> = [(n = 2), (n = -3)]; io.outputLine(xs);"
     ];

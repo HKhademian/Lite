@@ -3,7 +3,7 @@
   "kind": "feature",
   "source": {
     "file": "literal-context.lts",
-    "hash": "sha256:4b9d0aa8ba7239c9266ba333e70ee8f473549a080d224d238719166d4d3654b7"
+    "hash": "sha256:21f93221a3a242b694882baa507be4a6550d42783aa761b0062c9f0ed0773202"
   },
   "features": [
     "feature.numeric.floats.literal-context",

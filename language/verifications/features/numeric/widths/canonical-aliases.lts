@@ -2,8 +2,8 @@ io := import "core/io";
 
 var count: Int64 = 2;
 var weight: Float64 = 0.5;
-result: Double = count * weight;
-zero: Double;
+result: Float = count * weight;
+zero: Float64;
 io.outputLine(count, weight, result, zero);
 Count := alias Int64;
 Rate := alias Float64;

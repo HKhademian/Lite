@@ -7,9 +7,9 @@ soa := import "type/soa";
 rc := import "type/rc";
 
 Header := record #packed {
-    kind: UInt4;
-    flags: UInt4;
-    count: UInt16;
+    kind: Nibble;
+    flags: Nibble;
+    count: UnsignedInt16;
 };
 
 Particle := record {

@@ -59,8 +59,8 @@ test('stripLiteTs strips definite assignments, generic helpers, and as casts for
 });
 
 test('highlightLite highlights newer built-in types and operators', () => {
-  const html = highlightLite('pub f := fn(a: Int8, b: Int16, c: Int32, d: Int64, e: Float32, g: Float64, h: Double): Unit { var x := a ** 2; x += 1; } match { x > 0 { x } _ { 0 } }');
-  for (const typeName of ['Int8', 'Int16', 'Int32', 'Int64', 'Float32', 'Float64', 'Double', 'Unit']) {
+  const html = highlightLite('pub f := fn(a: Int8, b: Int16, c: Int32, d: Int64, e: Float32, g: Float64, h: SignedInt64): Unit { var x := a ** 2; x += 1; } match { x > 0 { x } _ { 0 } }');
+  for (const typeName of ['Int8', 'Int16', 'Int32', 'Int64', 'Float32', 'Float64', 'SignedInt64', 'Unit']) {
     assert(html.includes(`<span class="tok-type">${typeName}</span>`), `missing type highlight: ${typeName}`);
   }
   assert(html.includes('<span class="tok-keyword">match</span>'), 'missing keyword highlight: match');
@@ -81,11 +81,11 @@ test('highlightLite highlights newer built-in types and operators', () => {
   assert(typeOpHtml.includes('<span class="tok-type">Self</span>'), 'missing type highlight: Self');
   assert(typeOpHtml.includes('<span class="tok-type">Array</span>'), 'missing type highlight: Array');
 
-  const modernHtml = highlightLite('@packed Show := interface { f: fn(s: Slice<UInt4>, d: dyn Show) context(x: Int4): Option<Float16> ! Error; }; impl Show for X; v := do { comptime { cast<Simd<Float8, 4>>(1 ..= 4) } };');
+  const modernHtml = highlightLite('@packed Show := interface { f: fn(s: Slice<Nibble>, d: dyn Show) context(x: Int4): Option<Float16> ! Error; }; impl Show for X; v := do { comptime { cast<Simd<Float8, 4>>(1 ..= 4) } };');
   for (const kw of ['interface', 'impl', 'dyn', 'context', 'do', 'comptime', 'cast', '@packed']) {
     assert(modernHtml.includes(`<span class="tok-keyword">${kw}</span>`), `missing Phase 5-18 keyword highlight: ${kw}`);
   }
-  for (const ty of ['Slice', 'UInt4', 'Int4', 'Option', 'Float16', 'Error', 'Simd', 'Float8']) {
+  for (const ty of ['Slice', 'Nibble', 'Int4', 'Option', 'Float16', 'Error', 'Simd', 'Float8']) {
     assert(modernHtml.includes(`<span class="tok-type">${ty}</span>`), `missing Phase 5-18 type highlight: ${ty}`);
   }
   for (const op of ['..=']) {
@@ -509,7 +509,7 @@ test('stripLiteTs, highlightLite, formatCodeView, and deriveLibraryTags support 
   const execRes = (new Function(stripped) as () => { مجموع: bigint; خلاصه: string })();
   assert.deepEqual(execRes, { مجموع: 240n, خلاصه: 'الگوریتم' });
 
-  const liteHtml = highlightLite('@حلقه loop قفسه as مورد { break @حلقه; }\nHdr := record #packed { x: UInt8; };');
+  const liteHtml = highlightLite('@حلقه loop قفسه as مورد { break @حلقه; }\nHdr := record #packed { x: Byte; };');
   assert(liteHtml.includes('<span class="tok-keyword">@حلقه</span>'));
   assert(liteHtml.includes('<span class="tok-keyword">#packed</span>'));
   assert(liteHtml.includes('<span class="tok-keyword">loop</span>'));

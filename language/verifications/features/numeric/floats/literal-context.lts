@@ -2,9 +2,9 @@ io := import "core/io";
 
 var f: Float = 2;
 f = -4;
-g: Double = (9007199254740994);
+g: Float64 = (9007199254740994);
 low: Float64 = -9223372036854775808;
 io.outputLine(f, g, low);
-Amount := alias Double;
+Amount := alias Float64;
 a: Amount = ((8));
 io.outputLine(a, a / 2);

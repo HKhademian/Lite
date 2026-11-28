@@ -20,7 +20,7 @@ pub CORE_ERROR_KIND := "Record<type/error#0#Error;kind:String,message:String,cod
 
 /** True for type-constructor names that later slices will admit, not scalar, flat named-tuple or List aliases yet. */
 pub isUnsupportedAliasTarget := fn(name: String): Bool {
-    name == "List" or name == "Float" or name == "Double" or name == "Array" or
+    name == "List" or name == "Float" or name == "Array" or
     name == "Option" or name == "Result" or name == "record" or name == "fn"
 };
 
@@ -989,7 +989,7 @@ pub simdNativeElementKind := fn(kind: String): String {
     kind.slice(11, kind.length() - 1)
 };
 
-/** True when `kind` is an admitted byte-aligned fixed SIMD scalar lane type (`Int8..Int`, `UInt8..UInt64`, `Float32`, `Float`). */
+/** True when `kind` is an admitted byte-aligned fixed SIMD scalar lane type (`Int8..Int`, `UnsignedInt8..UnsignedInt64`, `Float32`, `Float`). */
 pub isSimdElemKind := fn(kind: String): Bool {
     kind == ir.VALUE_KIND_INT8 or kind == ir.VALUE_KIND_INT16 or kind == ir.VALUE_KIND_INT32 or kind == ir.VALUE_KIND_INT or
     kind == ir.VALUE_KIND_UINT8 or kind == ir.VALUE_KIND_UINT16 or kind == ir.VALUE_KIND_UINT32 or kind == ir.VALUE_KIND_UINT64 or
@@ -1296,7 +1296,7 @@ pub allConstraintMembers := fn(kind: String): List<String> {
     single
 };
 
-/** True when `elemKind` is stored in bit-packed sub-byte lanes (`Bool`, `Int1..Int4`, `UInt1..UInt4`). */
+/** True when `elemKind` is stored in bit-packed sub-byte lanes (`Bool`, `Int1..Int4`, `UnsignedInt1..UnsignedInt4`). */
 pub isBitPackedElemKind := fn(elemKind: String): Bool {
     base := distinctBaseKind(elemKind);
     base == ir.VALUE_KIND_BOOL or
@@ -1754,7 +1754,7 @@ pub coreBuiltinOwnerType := fn(moduleIdentity: String, typeName: String): String
     if moduleIdentity == "lite.type.bool.v1" and typeName == "Bool" { return "Bool"; }
     if moduleIdentity == "lite.type.unit.v1" and (typeName == "Unit" or typeName == "Never") { return typeName; }
     if moduleIdentity == "lite.type.float.v1" {
-        if typeName == "Float64" or typeName == "Double" { return "Float"; }
+        if typeName == "Float64" { return "Float"; }
         if numeric.isFloatKind(typeName) { return typeName; }
     }
     if moduleIdentity == "lite.type.int.v1" {
@@ -1765,9 +1765,6 @@ pub coreBuiltinOwnerType := fn(moduleIdentity: String, typeName: String): String
         if numeric.isIntKind(typeName) { return typeName; }
     }
     if moduleIdentity == "lite.type.uint.v1" {
-        if typeName == "UnsignedInt1" or typeName == "UnsignedInt2" or typeName == "UnsignedInt4" or typeName == "UnsignedInt8" or typeName == "UnsignedInt16" or typeName == "UnsignedInt32" or typeName == "UnsignedInt64" {
-            return "UInt" + typeName.slice(11, typeName.length());
-        }
         if numeric.isUnsignedIntKind(typeName) { return typeName; }
     }
     if moduleIdentity == "lite.type.array.v1" and typeName == "Array" { return "Array"; }
@@ -1812,7 +1809,7 @@ pub resolveHostTypeTarget := fn(moduleIdentity: String, typeName: String, hasGen
     } else if moduleIdentity == "lite.type.int.v1" and (typeName == "SignedInt1" or typeName == "SignedInt2" or typeName == "SignedInt4" or typeName == "SignedInt8" or typeName == "SignedInt16" or typeName == "SignedInt32" or typeName == "SignedInt64") {
         if typeName == "SignedInt64" { numeric.KIND_INT } else { typeName.slice(6, typeName.length()) }
     } else if moduleIdentity == "lite.type.uint.v1" and (typeName == "UnsignedInt1" or typeName == "UnsignedInt2" or typeName == "UnsignedInt4" or typeName == "UnsignedInt8" or typeName == "UnsignedInt16" or typeName == "UnsignedInt32" or typeName == "UnsignedInt64") {
-        "UInt" + typeName.slice(11, typeName.length())
+        typeName
     } else {
         ""
     };
@@ -5424,7 +5421,7 @@ resolveScalarAliasKind := fn(aliases: List<AliasDecl>, rawName: String, prefix: 
             end = end - 1;
         }
         name := cur.slice(clean, end);
-        if name == ir.VALUE_KIND_INT or name == ir.VALUE_KIND_FLOAT or name == "Double" {
+        if name == ir.VALUE_KIND_INT or name == ir.VALUE_KIND_FLOAT {
             idx := findAlias(activeAliases, name);
             if idx >= 0 {
                 item := activeAliases[idx];
@@ -6570,7 +6567,7 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
         return (kind = "SoA<" + recParsed.kind + ">", next = close + 1);
     }
     if isGenericParamName(genericType, name) { return (kind = name, next = after); }
-    isOverridableNum := name == ir.VALUE_KIND_INT or name == ir.VALUE_KIND_FLOAT or name == "Double";
+    isOverridableNum := name == ir.VALUE_KIND_INT or name == ir.VALUE_KIND_FLOAT;
     if not (isOverridableNum and findAlias(aliases, name) >= 0) {
         if name == ir.VALUE_KIND_INT or name == ir.VALUE_KIND_FLOAT or name == ir.VALUE_KIND_STRING or name == ir.VALUE_KIND_BOOL or name == ir.VALUE_KIND_UNIT or numeric.isNarrowNumericKind(name) {
             return (kind = name, next = after);
@@ -8810,7 +8807,7 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
         }
         return (ok = true, kind = "SoA<" + recRes.kind + ">", next = close + 1);
     }
-    isOverridableNum := name == ir.VALUE_KIND_INT or name == ir.VALUE_KIND_FLOAT or name == "Double";
+    isOverridableNum := name == ir.VALUE_KIND_INT or name == ir.VALUE_KIND_FLOAT;
     if not (isOverridableNum and findAlias(aliases, name) >= 0) {
         if name == ir.VALUE_KIND_INT or name == ir.VALUE_KIND_FLOAT or name == ir.VALUE_KIND_STRING or name == ir.VALUE_KIND_BOOL or name == ir.VALUE_KIND_UNIT {
             return (ok = true, kind = name, next = afterName);

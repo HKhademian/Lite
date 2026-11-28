@@ -3,14 +3,14 @@
   "kind": "feature",
   "source": {
     "file": "canonical-aliases.lts",
-    "hash": "sha256:99807dc98ff98b6adbd08fecf689bbe1e0287b850d7c639b54eed4f930df6686"
+    "hash": "sha256:2ddd1f37c642c116988b010bcf2ebbfeeb51d4d1b8c4a22fb6e3fc2321e3ea06"
   },
   "features": [
     "feature.numeric.widths.canonical-aliases",
     "feature.numeric.floats.mixed-arithmetic",
     "feature.types.aliases.transparent-aliases"
   ],
-  "guideline": "Checks Int64=Int and Float64=Double=Float across declarations, mutation, zero values and user aliases without introducing storage conversions.",
+  "guideline": "Checks Int64=SignedInt=Int and Float64=Float across declarations, mutation, zero values and user aliases without introducing storage conversions.",
   "targets": [
     "ts",
     "c"

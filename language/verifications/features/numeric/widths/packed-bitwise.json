@@ -3,12 +3,12 @@
   "kind": "feature",
   "source": {
     "file": "packed-bitwise.lts",
-    "hash": "sha256:483dfc088d2814103a53cb963bfc46c65c0567c8e688d18ddf9e723682c01eb9"
+    "hash": "sha256:31695328cfcb24f8f9b29e9307d58868fdd1140467a92a631ec0f7675013be14"
   },
   "features": [
     "feature.numeric.widths.packed-bitwise"
   ],
-  "guideline": "Checks sub-byte Int4/UInt4, Float16, wrappingAdd, bitwise methods, and FMA across TS and C11.",
+  "guideline": "Checks sub-byte Int4/Nibble, Float16, wrappingAdd, bitwise methods, and FMA across TS and C11.",
   "cases": [
     {
       "name": "default",

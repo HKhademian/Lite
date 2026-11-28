@@ -1,4 +1,4 @@
-/* Phase 18 verification: interface associated types & default method bodies, context C FFI NULL default shims / unused-context diagnostics / escaping mut closures, bit-packed Bool/Int1..4/UInt1..4 slices & non-byte splitAt, float-niche finite ingress & Option<Float*> packing, and complete rejection matrix. */
+/* Phase 18 verification: interface associated types & default method bodies, context C FFI NULL default shims / unused-context diagnostics / escaping mut closures, bit-packed Bool/Int1..4/UnsignedInt1..4 slices & non-byte splitAt, float-niche finite ingress & Option<Float*> packing, and complete rejection matrix. */
 
 io := import "core/io";
 test := import "core/test";
@@ -315,13 +315,13 @@ if ccInfo.available {
 }
 
 /* ============================================================================ */
-/* 3. Bit-packed slices (Bool, Int1..4, UInt1..4, non-byte splitAt, loop mut)   */
+/* 3. Bit-packed slices (Bool, Int1..4, UnsignedInt1..4, non-byte splitAt, loop mut)   */
 /* ============================================================================ */
 bitSliceSrc := [
 "io := import \"core/io\";",
 "arrs := import \"type/array\";",
 "",
-"sumTiny := fn(s: Slice<UInt2>): Int {",
+"sumTiny := fn(s: Slice<UnsignedInt2>): Int {",
 "    var acc := 0;",
 "    loop s as v { acc += cast<Int>(v); }",
 "    acc",
@@ -370,7 +370,7 @@ bitSliceSrc := [
 "    ownedNibs := roNibs.toList();",
 "    io.outputLine(\"nibs=\" + lastVal.toText() + \":\" + sumNibs(roNibs).toText() + \":\" + ownedNibs.length().toText() + \":\" + cast<Int>(nibs[0]).toText() + \":\" + cast<Int>(nibs[6]).toText());",
 "",
-"    mut bits2: [UInt2; 9] = [0, 1, 2, 3, 1, 2, 0, 3, 2];",
+"    mut bits2: [UnsignedInt2; 9] = [0, 1, 2, 3, 1, 2, 0, 3, 2];",
 "    do {",
 "        s2 := mut bits2[1..8];",
 "        s2[0] = 3;",
@@ -389,7 +389,7 @@ expBitSliceOut := [
 "u2=8:0:3:1:2"
 ].join("\n") + "\n";
 
-checkParity("bit-packed slices (Bool, Int4, UInt2, non-byte splitAt, loop mut)", bitSliceSrc, ["-O1"], expBitSliceOut, true);
+checkParity("bit-packed slices (Bool, Int4, UnsignedInt2, non-byte splitAt, loop mut)", bitSliceSrc, ["-O1"], expBitSliceOut, true);
 
 /* ============================================================================ */
 /* 4. Float-niche finite ingress & Option<Float*> packing                       */
@@ -465,7 +465,7 @@ if ccInfo.available {
 checkedBitsSrc := [
 "io := import \"core/io\";",
 "Option := enum<T: Type> { None, Some(T) };",
-"bits: UInt32 = 2143289344;",
+"bits: UnsignedInt32 = 2143289344;",
 "x := Float32.fromBits(bits);",
 "opt: Option<Float32> = .Some(x);",
 "io.outputLine(match opt { .None { \"none\" } .Some(_) { \"some\" } });"
@@ -475,7 +475,7 @@ checkFault("Float32.fromBits rejects NaN on TS and C", checkedBitsSrc, ["-O1"], 
 nanOptionIngressSrc := [
 "io := import \"core/io\";",
 "Option := enum<T: Type> { None, Some(T) };",
-"bits: UInt32 = 2143289344;",
+"bits: UnsignedInt32 = 2143289344;",
 "x := Float32.uncheckedFromBits(bits);",
 "opt: Option<Float32> = .Some(x);",
 "io.outputLine(match opt { .None { \"none\" } .Some(_) { \"some\" } });"

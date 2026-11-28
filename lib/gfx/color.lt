@@ -1,7 +1,7 @@
 /** Abstract, encoding-independent color values and color-space helpers. */
 
 /** Supported scalar channel storage types for packed/typed `Rgba<T>` colors. */
-pub ColorChannel := alias Byte | UInt16 | UInt32 | Float16 | Float32 | Float;
+pub ColorChannel := alias Byte | UnsignedInt16 | UnsignedInt32 | Float16 | Float32 | Float;
 
 /** Generic #packed 4-channel RGBA color parameterized over channel scalar type `T`. */
 pub Rgba := record<T: Type<ColorChannel>> #packed {
@@ -15,10 +15,10 @@ pub Rgba := record<T: Type<ColorChannel>> #packed {
 pub Rgba8 := alias Rgba<Byte>;
 
 /** Packed 4x16-bit unsigned integer RGBA color (`0..65535` per channel). */
-pub Rgba16 := alias Rgba<UInt16>;
+pub Rgba16 := alias Rgba<UnsignedInt16>;
 
 /** Packed 4x32-bit unsigned integer RGBA color (`0..4294967295` per channel). */
-pub Rgba32 := alias Rgba<UInt32>;
+pub Rgba32 := alias Rgba<UnsignedInt32>;
 
 /** Packed 4x16-bit half-float RGBA color. */
 pub RgbaF16 := alias Rgba<Float16>;
@@ -218,18 +218,18 @@ pub Rgba8.toColor := fn(c: Self): Color {
     )
 };
 
-/** Packs 8-bit RGBA channels into one 32-bit `UInt32` (`0xRRGGBBAA`). */
-pub Rgba8.packU32 := fn(c: Self): UInt32 {
-    r32 := cast<UInt32>(c.r).shiftLeft(24);
-    g32 := cast<UInt32>(c.g).shiftLeft(16);
-    b32 := cast<UInt32>(c.b).shiftLeft(8);
-    a32 := cast<UInt32>(c.a);
+/** Packs 8-bit RGBA channels into one 32-bit `UnsignedInt32` (`0xRRGGBBAA`). */
+pub Rgba8.packU32 := fn(c: Self): UnsignedInt32 {
+    r32 := cast<UnsignedInt32>(c.r).shiftLeft(24);
+    g32 := cast<UnsignedInt32>(c.g).shiftLeft(16);
+    b32 := cast<UnsignedInt32>(c.b).shiftLeft(8);
+    a32 := cast<UnsignedInt32>(c.a);
     r32.bitOr(g32).bitOr(b32).bitOr(a32)
 };
 
-/** Unpacks one 32-bit `UInt32` (`0xRRGGBBAA`) into `Rgba8`. */
-pub Rgba8.unpackU32 := fn(packed: UInt32): Self {
-    mask: UInt32 = 255;
+/** Unpacks one 32-bit `UnsignedInt32` (`0xRRGGBBAA`) into `Rgba8`. */
+pub Rgba8.unpackU32 := fn(packed: UnsignedInt32): Self {
+    mask: UnsignedInt32 = 255;
     Self {
         r = cast<Byte>(packed.shiftRight(24).bitAnd(mask)),
         g = cast<Byte>(packed.shiftRight(16).bitAnd(mask)),
@@ -239,17 +239,17 @@ pub Rgba8.unpackU32 := fn(packed: UInt32): Self {
 };
 
 /** Constructs a 16-bit `Rgba16` from `(r, g, b, a)` channels. */
-pub Rgba16.of := fn(r: UInt16, g: UInt16, b: UInt16, a: UInt16): Self {
+pub Rgba16.of := fn(r: UnsignedInt16, g: UnsignedInt16, b: UnsignedInt16, a: UnsignedInt16): Self {
     Self { =r, =g, =b, =a }
 };
 
 /** Quantizes a normalized `Color` into 16-bit `Rgba16`. */
 pub Rgba16.fromColor := fn(c: Color): Self {
     Self {
-        r = cast<UInt16>(quantizeChannel(c.redFloat(), 65535)),
-        g = cast<UInt16>(quantizeChannel(c.greenFloat(), 65535)),
-        b = cast<UInt16>(quantizeChannel(c.blueFloat(), 65535)),
-        a = cast<UInt16>(quantizeChannel(c.alphaFloat(), 65535))
+        r = cast<UnsignedInt16>(quantizeChannel(c.redFloat(), 65535)),
+        g = cast<UnsignedInt16>(quantizeChannel(c.greenFloat(), 65535)),
+        b = cast<UnsignedInt16>(quantizeChannel(c.blueFloat(), 65535)),
+        a = cast<UnsignedInt16>(quantizeChannel(c.alphaFloat(), 65535))
     }
 };
 
@@ -264,17 +264,17 @@ pub Rgba16.toColor := fn(c: Self): Color {
 };
 
 /** Constructs a 32-bit `Rgba32` from `(r, g, b, a)` channels. */
-pub Rgba32.of := fn(r: UInt32, g: UInt32, b: UInt32, a: UInt32): Self {
+pub Rgba32.of := fn(r: UnsignedInt32, g: UnsignedInt32, b: UnsignedInt32, a: UnsignedInt32): Self {
     Self { =r, =g, =b, =a }
 };
 
 /** Quantizes a normalized `Color` into 32-bit `Rgba32`. */
 pub Rgba32.fromColor := fn(c: Color): Self {
     Self {
-        r = cast<UInt32>(quantizeChannel(c.redFloat(), 4294967295)),
-        g = cast<UInt32>(quantizeChannel(c.greenFloat(), 4294967295)),
-        b = cast<UInt32>(quantizeChannel(c.blueFloat(), 4294967295)),
-        a = cast<UInt32>(quantizeChannel(c.alphaFloat(), 4294967295))
+        r = cast<UnsignedInt32>(quantizeChannel(c.redFloat(), 4294967295)),
+        g = cast<UnsignedInt32>(quantizeChannel(c.greenFloat(), 4294967295)),
+        b = cast<UnsignedInt32>(quantizeChannel(c.blueFloat(), 4294967295)),
+        a = cast<UnsignedInt32>(quantizeChannel(c.alphaFloat(), 4294967295))
     }
 };
 

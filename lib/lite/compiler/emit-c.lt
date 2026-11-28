@@ -987,7 +987,7 @@ usesUncheckedFloat := fn(calls: Set<String>): Bool {
     usesIntHelper(calls, "lt_f32_ufrom_bits(") or usesIntHelper(calls, "lt_f64_ufrom_bits(")
 };
 
-/** True when a program needs checked dynamic Int or UInt arithmetic, narrow range guards, or numeric casts. */
+/** True when a program needs checked dynamic Int or UnsignedInt arithmetic, narrow range guards, or numeric casts. */
 usesIntArithmetic := fn(calls: Set<String>): Bool {
     usesIntHelper(calls, "lt_checked_add(") or usesIntHelper(calls, "lt_checked_subtract(") or
     usesIntHelper(calls, "lt_checked_multiply(") or usesIntHelper(calls, "lt_checked_negate(") or
@@ -4231,10 +4231,10 @@ emitIntArithmeticHelpers := fn(calls: Set<String>, source: String, prefix: Strin
         } else {
             outLine("#if defined(__GNUC__) || defined(__clang__)");
             outLine("    uint64_t out = 0;");
-            outLine("    if (LT_UNLIKELY(__builtin_add_overflow(left, right, &out))) { lt_int_fault(at, \"integer outside UInt64 range\"); }");
+            outLine("    if (LT_UNLIKELY(__builtin_add_overflow(left, right, &out))) { lt_int_fault(at, \"integer outside UnsignedInt64 range\"); }");
             outLine("    return out;");
             outLine("#else");
-            outLine("    if (LT_UNLIKELY(left > UINT64_MAX - right)) { lt_int_fault(at, \"integer outside UInt64 range\"); }");
+            outLine("    if (LT_UNLIKELY(left > UINT64_MAX - right)) { lt_int_fault(at, \"integer outside UnsignedInt64 range\"); }");
             outLine("    return left + right;");
             outLine("#endif");
         }
@@ -4242,7 +4242,7 @@ emitIntArithmeticHelpers := fn(calls: Set<String>, source: String, prefix: Strin
     }
     if usesIntHelper(calls, "lt_checked_usub(") {
         outLine("LT_INLINE uint64_t lt_checked_usub(uint64_t left, uint64_t right, size_t at) {");
-        if config.checkArithmetic { outLine("    if (LT_UNLIKELY(left < right)) { lt_int_fault(at, \"integer outside UInt64 range\"); }"); }
+        if config.checkArithmetic { outLine("    if (LT_UNLIKELY(left < right)) { lt_int_fault(at, \"integer outside UnsignedInt64 range\"); }"); }
         else { outLine("    (void)at;"); }
         outLine("    return left - right;");
         outLine("}");
@@ -4254,10 +4254,10 @@ emitIntArithmeticHelpers := fn(calls: Set<String>, source: String, prefix: Strin
         } else {
             outLine("#if defined(__GNUC__) || defined(__clang__)");
             outLine("    uint64_t out = 0;");
-            outLine("    if (LT_UNLIKELY(__builtin_mul_overflow(left, right, &out))) { lt_int_fault(at, \"integer outside UInt64 range\"); }");
+            outLine("    if (LT_UNLIKELY(__builtin_mul_overflow(left, right, &out))) { lt_int_fault(at, \"integer outside UnsignedInt64 range\"); }");
             outLine("    return out;");
             outLine("#else");
-            outLine("    if (left != 0 && right > UINT64_MAX / left) { lt_int_fault(at, \"integer outside UInt64 range\"); }");
+            outLine("    if (left != 0 && right > UINT64_MAX / left) { lt_int_fault(at, \"integer outside UnsignedInt64 range\"); }");
             outLine("    return left * right;");
             outLine("#endif");
         }
@@ -4990,7 +4990,7 @@ emitUncheckedCHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Unit 
             } else if bits == 64 and isSigned {
                 outLine("    int64_t out = 0; if (LT_UNLIKELY(__builtin_add_overflow(a, b, &out))) { lt_int_fault(at, \"integer outside Int range\"); } return out;");
             } else if bits == 64 {
-                outLine("    uint64_t out = 0; if (LT_UNLIKELY(__builtin_add_overflow(a, b, &out))) { lt_int_fault(at, \"integer outside UInt64 range\"); } return out;");
+                outLine("    uint64_t out = 0; if (LT_UNLIKELY(__builtin_add_overflow(a, b, &out))) { lt_int_fault(at, \"integer outside UnsignedInt64 range\"); } return out;");
             } else if isSigned {
                 outLine("    int64_t r = (int64_t)a + (int64_t)b; if (LT_UNLIKELY(r < " + loExpr + " || r > " + hiExpr + ")) { lt_int_fault(at, \"integer overflow\"); } return (" + cT + ")r;");
             } else {
@@ -5018,7 +5018,7 @@ emitUncheckedCHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Unit 
             } else if bits == 64 and isSigned {
                 outLine("    int64_t out = 0; if (LT_UNLIKELY(__builtin_mul_overflow(a, b, &out))) { lt_int_fault(at, \"integer outside Int range\"); } return out;");
             } else if bits == 64 {
-                outLine("    uint64_t out = 0; if (LT_UNLIKELY(__builtin_mul_overflow(a, b, &out))) { lt_int_fault(at, \"integer outside UInt64 range\"); } return out;");
+                outLine("    uint64_t out = 0; if (LT_UNLIKELY(__builtin_mul_overflow(a, b, &out))) { lt_int_fault(at, \"integer outside UnsignedInt64 range\"); } return out;");
             } else if isSigned {
                 outLine("    int64_t r = (int64_t)a * (int64_t)b; if (LT_UNLIKELY(r < " + loExpr + " || r > " + hiExpr + ")) { lt_int_fault(at, \"integer overflow\"); } return (" + cT + ")r;");
             } else {
@@ -8070,23 +8070,6 @@ cSoftBuiltinExpr := fn(moduleName: String, fnName: String, params: String): Stri
             a2 := cParamRuntimeAt(params, 2);
             return "(" + arg0 + " < " + a1 + " ? " + a1 + " : (" + arg0 + " > " + a2 + " ? " + a2 + " : " + arg0 + "))";
         }
-        if fnName == "UInt32.clz" { return "lt_clz((uint64_t)(" + arg0 + "), 32)"; }
-        if fnName == "UInt32.ctz" { return "lt_ctz((uint64_t)(" + arg0 + "), 32)"; }
-        if fnName == "UInt32.popcnt" { return "lt_popcnt((uint64_t)(" + arg0 + "))"; }
-        if fnName == "UInt32.bswap" { return "lt_bswap32(" + arg0 + ")"; }
-        if fnName == "UInt64.clz" { return "lt_clz(" + arg0 + ", 64)"; }
-        if fnName == "UInt64.ctz" { return "lt_ctz(" + arg0 + ", 64)"; }
-        if fnName == "UInt64.popcnt" { return "lt_popcnt(" + arg0 + ")"; }
-        if fnName == "UInt64.bswap" { return "lt_bswap64(" + arg0 + ")"; }
-        if fnName == "UInt64.mulWide" {
-            return "lt_wmul_u64__" + frontend.cStructTag("(lo:UInt64,hi:UInt64)") + "(" + arg0 + ", " + cParamRuntimeAt(params, 1) + ")";
-        }
-        if fnName == "UInt64.addWithCarry" {
-            return "lt_c_u64_add_carry(" + arg0 + ", " + cParamRuntimeAt(params, 1) + ", " + cParamRuntimeAt(params, 2) + ")";
-        }
-        if fnName == "UInt64.subWithBorrow" {
-            return "lt_c_u64_sub_borrow(" + arg0 + ", " + cParamRuntimeAt(params, 1) + ", " + cParamRuntimeAt(params, 2) + ")";
-        }
     } else if moduleName == "lib/type/uint" {
         if fnName == "UnsignedInt32.clz" { return "lt_clz((uint64_t)(" + arg0 + "), 32)"; }
         if fnName == "UnsignedInt32.ctz" { return "lt_ctz((uint64_t)(" + arg0 + "), 32)"; }
@@ -9079,7 +9062,7 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         outLine("static " + okErrTag + " lt_c_io_write_line(" + shTag + " writer, lt_str text) { return lt_c_io_write_str_raw(writer, text, true); }");
     }
     if usesIntHelper(calls, "lt_c_u64_add_carry(") {
-        acTag := frontend.cStructTag("(sum:UInt64,carry:Bool)");
+        acTag := frontend.cStructTag("(sum:" + numeric.KIND_UINT64 + ",carry:Bool)");
         fSum := frontend.cFieldName("sum");
         fCarry := frontend.cFieldName("carry");
         outLine("LT_INLINE " + acTag + " lt_c_u64_add_carry(uint64_t a, uint64_t b, bool carry) {");
@@ -9091,7 +9074,7 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         outLine("}");
     }
     if usesIntHelper(calls, "lt_c_u64_sub_borrow(") {
-        sbTag := frontend.cStructTag("(diff:UInt64,borrow:Bool)");
+        sbTag := frontend.cStructTag("(diff:" + numeric.KIND_UINT64 + ",borrow:Bool)");
         fDiff := frontend.cFieldName("diff");
         fBorrow := frontend.cFieldName("borrow");
         outLine("LT_INLINE " + sbTag + " lt_c_u64_sub_borrow(uint64_t a, uint64_t b, bool borrow) {");
@@ -9104,7 +9087,7 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         outLine("}");
     }
     if usesIntHelper(calls, "lt_c_list_fill_bytes(") or usesIntHelper(calls, "lt_c_list_copy_bytes(") or usesIntHelper(calls, "lt_c_list_index_of_byte(") {
-        u8ListType := cScalarType("List<UInt8>");
+        u8ListType := cScalarType("List<" + numeric.KIND_UINT8 + ">");
         if usesIntHelper(calls, "lt_c_list_fill_bytes(") {
             outLine("static void lt_c_list_fill_bytes(" + u8ListType + " *dst, int64_t offset, int64_t length, uint8_t value) {");
             if config.checkBounds {
@@ -10268,14 +10251,14 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         mut seedKinds.pushBack("(ok:Bool,path:String,error:String)");
     }
     if usesIntHelper(calls, "lite$processEnvGet(") { mut seedKinds.pushBack("(found:Bool,value:String)"); }
-    if usesHelperPrefix(calls, "lt_wmul_u64__") { mut seedKinds.pushBack("(lo:UInt64,hi:UInt64)"); }
-    if usesIntHelper(calls, "lt_c_u64_add_carry(") { mut seedKinds.pushBack("(sum:UInt64,carry:Bool)"); }
-    if usesIntHelper(calls, "lt_c_u64_sub_borrow(") { mut seedKinds.pushBack("(diff:UInt64,borrow:Bool)"); }
+    if usesHelperPrefix(calls, "lt_wmul_u64__") { mut seedKinds.pushBack("(lo:" + numeric.KIND_UINT64 + ",hi:" + numeric.KIND_UINT64 + ")"); }
+    if usesIntHelper(calls, "lt_c_u64_add_carry(") { mut seedKinds.pushBack("(sum:" + numeric.KIND_UINT64 + ",carry:Bool)"); }
+    if usesIntHelper(calls, "lt_c_u64_sub_borrow(") { mut seedKinds.pushBack("(diff:" + numeric.KIND_UINT64 + ",borrow:Bool)"); }
     if usesIntHelper(calls, "lt_c_list_fill_bytes(") or usesIntHelper(calls, "lt_c_list_copy_bytes(") or usesIntHelper(calls, "lt_c_list_index_of_byte(") {
-        mut seedKinds.pushBack("List<UInt8>");
+        mut seedKinds.pushBack("List<" + numeric.KIND_UINT8 + ">");
     }
     if usesIntHelper(calls, "lt_str_bytes(") or usesIntHelper(calls, "lt_str_bytes_lit(") {
-        mut seedKinds.pushBack("Slice<UInt8>");
+        mut seedKinds.pushBack("Slice<" + numeric.KIND_UINT8 + ">");
     }
     loop reachable as item {
         if frontend.cArrayTag(item.kind) =!= "" or cListTagForKind(item.kind) =!= "" or frontend.cStructTag(item.kind) =!= "" or frontend.cMapTag(item.kind) =!= "" or frontend.cSetTag(item.kind) =!= "" or frontend.cRcTag(item.kind) =!= "" or frontend.cSliceTag(item.kind) =!= "" or frontend.cDynTag(item.kind) =!= "" or frontend.cSimdTag(item.kind) =!= "" or frontend.cSoaTag(item.kind) =!= "" or frontend.cCtxTag(item.kind) =!= "" or frontend.cFnTag(item.kind) =!= "" {

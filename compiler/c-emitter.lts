@@ -100,7 +100,6 @@ intText := fn(value: Int): String {
 }
 /* Provisional bootstrap text support. Not an official standard library. */
 
-
 /** True when `text` is exactly one ASCII decimal digit. */
 isDigit := fn(text: String): Bool {
     or text == "0" or text == "1" or text == "2" or text == "3" or text == "4"
@@ -326,7 +325,6 @@ expect := fn(prefix: String, condition: Bool, message: String): Unit {
 }
 /* Provisional bootstrap formatting support. Not an official standard library. */
 
-
 /** Formats one signed 64-bit Int as decimal textLib. */
 decimalText := fn(value: Int): String {
     intText(value)
@@ -501,15 +499,15 @@ comparisonCode := fn(op: String, kind: String, left: String, right: String): Str
         else { "strcmp(" + left + ", " + right + ") != 0" }
     } else {
         operator := if op == "==" { "==" }
-            else if op == "=!=" { "!=" }
-            else if op == "<" { "<" }
-            else if op == "<!" { ">=" }
-            else if op == "<=" { "<=" }
-            else if op == "<!=" { ">" }
-            else if op == ">" { ">" }
-            else if op == ">!" { "<=" }
-            else if op == ">=" { ">=" }
-            else { "<" };
+        else if op == "=!=" { "!=" }
+        else if op == "<" { "<" }
+        else if op == "<!" { ">=" }
+        else if op == "<=" { "<=" }
+        else if op == "<!=" { ">" }
+        else if op == ">" { ">" }
+        else if op == ">!" { "<=" }
+        else if op == ">=" { ">=" }
+        else { "<" };
         "(" + left + ") " + operator + " (" + right + ")"
     }
 }
@@ -628,7 +626,7 @@ comparisonChainCode := fn(codes: List<String>, kinds: List<String>, operators: L
 /** Resolves the three public 64-bit numeric synonyms, or returns empty text for any other spelling. Shared by the frontend and normalized parser/checker phases. */
 numericAliasKind := fn(name: String): String {
     if name == "Int64" { "Int" }
-    else if name == "Float64" or name == "Double" { "Float" }
+    else if name == "Float64" { "Float" }
     else { "" }
 }
 
@@ -713,7 +711,7 @@ scanNumericLiteral := fn(source: String, position: Int): (next: Int, integerEnd:
         if negativeExponent { exponent = -exponent; }
     }
     (next = cursor, integerEnd = integerEnd, fractionStart = fractionStart, fractionEnd = fractionEnd,
-        exponent = exponent, floating = floating, exponentMissingAt = exponentMissingAt, magnitude = magnitude, outsideInt = outsideInt)
+    exponent = exponent, floating = floating, exponentMissingAt = exponentMissingAt, magnitude = magnitude, outsideInt = outsideInt)
 }
 /* Shared restricted front-end. Not a standalone program: a target manifest
    places the target literal encoders before this file and the emitter/driver
@@ -836,7 +834,7 @@ consumeStatementEnd := fn(source: String, position: Int, prefix: String): Int {
     next := skipTrivia(source, position, prefix);
     if next < textLib.length(source) and textLib.at(source, next) == ";" { return skipTrivia(source, next + 1, prefix); }
     if next == textLib.length(source) or textLib.at(source, next) == "}" or
-        (position > 0 and textLib.at(source, position - 1) == "}") { return next; }
+    (position > 0 and textLib.at(source, position - 1) == "}") { return next; }
     -1
 }
 
@@ -853,7 +851,7 @@ isReservedWord := fn(name: String): Bool {
 featureDoc := fn(name: String): String {
     if name == "loop" { "docs/loops.md" }
     else if name == "if" or name == "else" or name == "and" or name == "or" or name == "not" or
-        name == "true" or name == "false" { "docs/conditionals.md" }
+    name == "true" or name == "false" { "docs/conditionals.md" }
     else if name == "var" or name == "mut" { "docs/declarations-and-assignment.md" }
     else if name == "fn" or name == "return" { "docs/functions.md" }
     else if name == "match" { "docs/match.md" }
@@ -868,7 +866,7 @@ featureDoc := fn(name: String): String {
 /** Reports a reserved Lite feature this compiler checkpoint cannot translate, with its documentation reference, then exits 2. */
 unsupportedFeature := fn(source: String, position: Int, name: String, prefix: String): Unit {
     failAt(source, position, prefix, "unsupported feature \"" + name + "\": see " + featureDoc(name) +
-        "; the restricted compiler accepts Int/Float/String/Bool expressions, locals, output/outputLine, if/else and loop only");
+    "; the restricted compiler accepts Int/Float/String/Bool expressions, locals, output/outputLine, if/else and loop only");
 }
 
 /** Returns the index of the previously declared function named `name`, or -1. */
@@ -883,14 +881,14 @@ findFunction := fn(functions: List<FunctionInfo>, name: String): Int {
 
 /** True for type-constructor names that later slices will admit, not scalar, flat named-tuple or List aliases yet. */
 isUnsupportedAliasTarget := fn(name: String): Bool {
-    name == "List" or name == "Float" or name == "Double" or name == "Array" or
+    name == "List" or name == "Float" or name == "Array" or
     name == "Option" or name == "Result" or name == "record" or name == "fn"
 }
 
 /** Reports one unsupported transparent-alias target, naming a known type constructor when possible. */
 unsupportedAliasTarget := fn(source: String, position: Int, prefix: String, target: String): Unit {
     failAt(source, position, prefix, "unsupported type alias " + target +
-        "; only Int, Float, String, Bool, Unit, List<T>, flat named tuples and aliases are supported");
+    "; only Int, Float, String, Bool, Unit, List<T>, flat named tuples and aliases are supported");
 }
 
 /** Returns the index of the first top-level alias named `name`, or -1 when absent. */
@@ -2010,7 +2008,7 @@ parseBinary := fn(source: String, position: Int, prefix: String, locals: List<Lo
                 elementKind = element.kind;
             } else if element.kind =!= elementKind {
                 failAt(source, elementStart, prefix, "list element " + decimalText(count + 1) + " must be " +
-                    displayKind(elementKind) + ", got " + displayKind(element.kind));
+                displayKind(elementKind) + ", got " + displayKind(element.kind));
             }
             list.pushBack(mut elementCodes, element.code);
             count = count + 1;
@@ -2026,7 +2024,7 @@ parseBinary := fn(source: String, position: Int, prefix: String, locals: List<Lo
             failAt(source, start, prefix, "empty list literal requires a List element type");
         }
         left = (kind = "List<" + elementKind + ">", code = "[" + joinTexts(elementCodes, ", ") + "]",
-            intValue = 0, textValue = "", constant = false, next = cursor);
+        intValue = 0, textValue = "", constant = false, next = cursor);
     } else if isNameStart(ch) {
         nameStart := start;
         next := skipName(source, start);
@@ -2092,7 +2090,7 @@ parseBinary := fn(source: String, position: Int, prefix: String, locals: List<Lo
                     branch := self(source, elseBranchStart, prefix, locals, functions, params, currentName, expected, 0);
                     if branch.kind =!= resultKind {
                         failAt(source, elseBranchStart, prefix, "value if branches must have the same kind, got " +
-                            displayKind(resultKind) + " and " + displayKind(branch.kind));
+                        displayKind(resultKind) + " and " + displayKind(branch.kind));
                     }
                     cursor = expectSymbol(source, skipTrivia(source, branch.next, prefix), "}", prefix);
                     list.pushBack(mut conditionCodes, elseConditionCode);
@@ -2104,7 +2102,7 @@ parseBinary := fn(source: String, position: Int, prefix: String, locals: List<Lo
                     branch := self(source, elseBranchStart, prefix, locals, functions, params, currentName, expected, 0);
                     if branch.kind =!= resultKind {
                         failAt(source, elseBranchStart, prefix, "value if branches must have the same kind, got " +
-                            displayKind(resultKind) + " and " + displayKind(branch.kind));
+                        displayKind(resultKind) + " and " + displayKind(branch.kind));
                     }
                     cursor = expectSymbol(source, skipTrivia(source, branch.next, prefix), "}", prefix);
                     list.pushBack(mut branchCodes, branch.code);
@@ -2146,7 +2144,7 @@ parseBinary := fn(source: String, position: Int, prefix: String, locals: List<Lo
                         argument := self(source, cursor, prefix, locals, functions, params, currentName, expected, 0);
                         if argument.kind =!= expected {
                             failAt(source, cursor, prefix, "argument " + decimalText(argumentCount + 1) + " of " +
-                                calleeName + " must be " + displayKind(expected) + ", got " + displayKind(argument.kind));
+                            calleeName + " must be " + displayKind(expected) + ", got " + displayKind(argument.kind));
                         }
                         list.pushBack(mut argumentCodes, copiedValueCode(argument.kind, argument.code));
                         argumentCount = argumentCount + 1;
@@ -2163,10 +2161,10 @@ parseBinary := fn(source: String, position: Int, prefix: String, locals: List<Lo
                 if argumentCount =!= info.count {
                     suffix := if info.count == 1 { " argument" } else { " arguments" };
                     failAt(source, nameStart, prefix, "function " + calleeName + " expects " + decimalText(info.count) +
-                        suffix + ", got " + decimalText(argumentCount));
+                    suffix + ", got " + decimalText(argumentCount));
                 }
                 left = (kind = info.result, code = info.runtime + "(" + joinTexts(argumentCodes, ", ") + ")",
-                    intValue = 0, textValue = "", constant = false, next = cursor);
+                intValue = 0, textValue = "", constant = false, next = cursor);
             } else if callableIndex >= 0 {
                 failAt(source, nameStart, prefix, "function " + calleeName + " must be called");
             } else if isAdmittedBuiltin(name) and localIndex(locals, name) < 0 {
@@ -2187,14 +2185,14 @@ parseBinary := fn(source: String, position: Int, prefix: String, locals: List<Lo
                             if builtinCount >= builtinArityCount {
                                 suffix := if builtinArityCount == 1 { " argument" } else { " arguments" };
                                 failAt(source, nameStart, prefix, name + " expects " + decimalText(builtinArityCount) +
-                                    suffix + ", got more");
+                                suffix + ", got more");
                             }
                             builtinExpected := builtinParameterKind(name, builtinCount);
                             builtinStart := builtinCursor;
                             builtinValue := self(source, builtinCursor, prefix, locals, functions, params, currentName, builtinExpected, 0);
                             if builtinValue.kind =!= builtinExpected {
                                 failAt(source, builtinStart, prefix, "argument " + decimalText(builtinCount + 1) + " of " +
-                                    name + " must be " + displayKind(builtinExpected) + ", got " + displayKind(builtinValue.kind));
+                                name + " must be " + displayKind(builtinExpected) + ", got " + displayKind(builtinValue.kind));
                             }
                             list.pushBack(mut builtinCodes, builtinValue.code);
                             builtinCount = builtinCount + 1;
@@ -2213,7 +2211,7 @@ parseBinary := fn(source: String, position: Int, prefix: String, locals: List<Lo
                 if builtinCount =!= builtinArityCount and not (optionalPrompt and builtinCount == 0) {
                     suffix := if builtinArityCount == 1 { " argument" } else { " arguments" };
                     failAt(source, nameStart, prefix, name + " expects " + decimalText(builtinArityCount) + suffix +
-                        ", got " + decimalText(builtinCount));
+                    ", got " + decimalText(builtinCount));
                 }
                 if optionalPrompt {
                     if builtinCount == 0 { list.pushBack(mut builtinCodes, "undefined"); }
@@ -2223,7 +2221,7 @@ parseBinary := fn(source: String, position: Int, prefix: String, locals: List<Lo
                 }
                 if name == "textAt" or name == "textSlice" { list.pushBack(mut builtinCodes, intText(nameStart)); }
                 left = (kind = builtinResultKind(name), code = "lite$" + name + "(" + joinTexts(builtinCodes, ", ") + ")",
-                    intValue = 0, textValue = "", constant = false, next = builtinCursor);
+                intValue = 0, textValue = "", constant = false, next = builtinCursor);
             } else if name == "push_back" and afterName < textLib.length(source) and textLib.at(source, afterName) == "(" {
                 grant := parseListGrant(source, afterName, prefix, locals, "push_back");
                 var cursor := skipTrivia(source, grant.next, prefix);
@@ -2235,16 +2233,16 @@ parseBinary := fn(source: String, position: Int, prefix: String, locals: List<Lo
                 value := self(source, valueStart, prefix, locals, functions, params, currentName, elementKind, 0);
                 if value.kind =!= elementKind {
                     failAt(source, valueStart, prefix, "push_back element must be " + displayKind(elementKind) +
-                        ", got " + displayKind(value.kind));
+                    ", got " + displayKind(value.kind));
                 }
                 close := expectNonemptyCallClose(source, value.next, prefix);
                 left = (kind = "Unit", code = grant.runtime + ".push(" + value.code + ")",
-                    intValue = 0, textValue = "", constant = false, next = close);
+                intValue = 0, textValue = "", constant = false, next = close);
             } else if name == "pop_back" and afterName < textLib.length(source) and textLib.at(source, afterName) == "(" {
                 grant := parseListGrant(source, afterName, prefix, locals, "pop_back");
                 close := expectNonemptyCallClose(source, grant.next, prefix);
                 left = (kind = listElementKind(grant.kind), code = "lite$listPopBack(" + grant.runtime + ", " + intText(nameStart) + ")",
-                    intValue = 0, textValue = "", constant = false, next = close);
+                intValue = 0, textValue = "", constant = false, next = close);
             } else {
                 index := localIndex(locals, name);
                 if index < 0 {
@@ -2286,8 +2284,8 @@ parseBinary := fn(source: String, position: Int, prefix: String, locals: List<Lo
             close := skipTrivia(source, index.next, prefix);
             next := expectSymbol(source, close, "]", prefix);
             left = (kind = listElementKind(left.kind),
-                code = "lite$listAt((" + left.code + "), " + index.code + ", " + intText(indexStart) + ")",
-                intValue = 0, textValue = "", constant = false, next = next);
+            code = "lite$listAt((" + left.code + "), " + index.code + ", " + intText(indexStart) + ")",
+            intValue = 0, textValue = "", constant = false, next = next);
         } else {
             break;
         }
@@ -2368,10 +2366,10 @@ parseBinary := fn(source: String, position: Int, prefix: String, locals: List<Lo
                 folded := tryFoldInteger(operator.text, left.intValue, right.intValue);
                 if folded.ok {
                     code := if (operator.text == "%" or operator.text == ":%") and left.intValue == intMin() and right.intValue == -1 {
-                            intLiteralCode(0, false, "0")
-                        } else if operator.text == ":/" { floorDivCode(left.code, right.code) }
-                        else if operator.text == ":%" { floorModCode(left.code, right.code) }
-                        else { "(" + left.code + " " + operator.text + " " + right.code + ")" };
+                        intLiteralCode(0, false, "0")
+                    } else if operator.text == ":/" { floorDivCode(left.code, right.code) }
+                    else if operator.text == ":%" { floorModCode(left.code, right.code) }
+                    else { "(" + left.code + " " + operator.text + " " + right.code + ")" };
                     left = intParsed(code, folded.value, true, right.next);
                 } else {
                     left = intParsed(runtimeIntegerCode(operator.text, left.code, right.code, operatorPosition), 0, false, right.next);
@@ -2557,7 +2555,7 @@ valueIfBranchAt := fn(source: String, open: Int, close: Int, prefix: String): Bo
     if isNameStart(textLib.at(source, cursor)) {
         word := textLib.slice(source, cursor, skipName(source, cursor));
         if word == "return" or word == "outputLine" or word == "output" or word == "var" or word == "loop" or
-            word == "break" or word == "continue" or word == "else" or word == "fn" {
+        word == "break" or word == "continue" or word == "else" or word == "fn" {
             return false;
         }
     }
@@ -2685,7 +2683,7 @@ parseExpressionItem := fn(source: String, position: Int, prefix: String, locals:
     returned := currentName =!= "" and valueTail and next < textLib.length(source) and textLib.at(source, next) == "}";
     if returned and parsed.kind =!= currentResult {
         failAt(source, position, prefix, "cannot return " + displayKind(parsed.kind) + " from function " + currentName +
-            " returning " + displayKind(currentResult));
+        " returning " + displayKind(currentResult));
     }
     (next = next, returned = returned, code = if returned { if parsed.kind == "Unit" { unitEvaluationCode(parsed.code) } else { copiedValueCode(currentResult, parsed.code) } } else { parsed.code }, valueKind = parsed.kind)
 }
@@ -2741,7 +2739,7 @@ collectFutureValues := fn(source: String, prefix: String): List<FutureValue> {
                     if kind =!= "" {
                         valueName := textLib.slice(source, nameStart, nameEnd);
                         list.pushBack(mut values, (name = valueName, runtime = "lite_" + valueName,
-                            kind = kind, at = nameStart, intValue = intValue, textValue = textValue));
+                        kind = kind, at = nameStart, intValue = intValue, textValue = textValue));
                     }
                 }
                 cursor = valueStart;
@@ -2878,7 +2876,7 @@ collectPublishedValues := fn(source: String, prefix: String): List<String> {
                 operator := skipTrivia(source, nameEnd, prefix);
                 value := skipTrivia(source, operator + 2, prefix);
                 if startsWithAt(source, operator, ":=") and
-                    not wordAt(source, value, "fn") and not wordAt(source, value, "type") {
+                not wordAt(source, value, "fn") and not wordAt(source, value, "type") {
                     list.pushBack(mut names, textLib.slice(source, declarationStart, nameEnd));
                 }
                 position = nameEnd;
@@ -2925,14 +2923,14 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
                 entryIndex = entryIndex + 1;
             }
             list.pushBack(mut functions, (name = exported.name, runtime = exported.runtime, result = exported.code,
-                first = first, count = exported.intValue));
+            first = first, count = exported.intValue));
         } else if exported.kind == "PublicValue" {
             if findFunction(functions, exported.name) >= 0 or localIndex(locals, exported.name) >= 0 {
                 fail(prefix, "duplicate imported public name " + exported.name);
             }
             list.pushBack(mut locals, (name = exported.name, runtime = exported.runtime, kind = exported.code,
-                mutable = false, writable = false, depth = 0, constant = false, code = exported.runtime,
-                intValue = 0, textValue = ""));
+            mutable = false, writable = false, depth = 0, constant = false, code = exported.runtime,
+            intValue = 0, textValue = ""));
         }
     }
     var blockCount := 0;
@@ -3005,7 +3003,7 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
                     failAt(source, position, prefix, "function " + currentName + " must return " + currentResult);
                 }
                 functionRuntime := if moduleId == 0 { "liteFn_" + currentName }
-                    else { "liteFn_m" + intText(moduleId) + "_" + currentName };
+                else { "liteFn_m" + intText(moduleId) + "_" + currentName };
                 if currentLive { list.pushBack(mut items, (kind = "FunctionEnd", name = "", runtime = functionRuntime,
                     code = "", intValue = 0, textValue = "")); }
                 currentName = "";
@@ -3020,7 +3018,7 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
             }
             completedReturn := blockCompletion(blockKind, currentReturned, branchesReturned, hasElse, loopForever);
             completedStop := blockCompletion(blockKind, if blockKind == "loop" { currentReturned } else { currentStopped },
-                branchesStopped, hasElse, loopForever);
+            branchesStopped, hasElse, loopForever);
             if blockKind == "loop" and completedReturn and currentLive {
                 list.pushBack(mut items, (kind = "Unreachable", name = "", runtime = "", code = "", intValue = 0, textValue = ""));
             }
@@ -3043,7 +3041,7 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
         if ch == "{" {
             if currentLive and not currentStopped { list.pushBack(mut items, (kind = "Scope", name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
             list.pushBack(mut savedStates, (returned = currentReturned, stopped = currentStopped,
-                branchesReturned = branchesReturned, branchesStopped = branchesStopped, hasElse = hasElse, loopForever = loopForever, live = currentLive));
+            branchesReturned = branchesReturned, branchesStopped = branchesStopped, hasElse = hasElse, loopForever = loopForever, live = currentLive));
             currentLive = currentLive and not currentStopped;
             currentReturned = false;
             currentStopped = false;
@@ -3058,11 +3056,11 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
             continue;
         }
         if isDigit(ch) or ch == "\"" or ch == "(" or ch == "[" or ch == "+" or ch == "-" or
-            (ch == "a" and wordAt(source, position, "and")) or (ch == "o" and wordAt(source, position, "or")) or
-            (ch == "n" and wordAt(source, position, "not")) or (ch == "t" and wordAt(source, position, "true")) or
-            (ch == "f" and wordAt(source, position, "false")) {
+        (ch == "a" and wordAt(source, position, "and")) or (ch == "o" and wordAt(source, position, "or")) or
+        (ch == "n" and wordAt(source, position, "not")) or (ch == "t" and wordAt(source, position, "true")) or
+        (ch == "f" and wordAt(source, position, "false")) {
             expression := parseExpressionItem(source, position, prefix, locals, functions, functionParams, currentName,
-                currentResult, atValueTail(blocks, blockCount) and not currentStopped);
+            currentResult, atValueTail(blocks, blockCount) and not currentStopped);
             if currentLive and not currentStopped { list.pushBack(mut items, (kind = if expression.returned { "Return" } else { "Discard" }, name = expression.valueKind,
                 runtime = "", code = expression.code, intValue = 0, textValue = "")); }
             if expression.returned { currentReturned = true; currentStopped = true; }
@@ -3103,7 +3101,7 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
                 failAt(source, skipTrivia(source, path.next, prefix), prefix, "expected ; after import");
             }
             list.pushBack(mut items, (kind = "Import", name = "", runtime = "", code = "",
-                intValue = 0, textValue = path.textValue));
+            intValue = 0, textValue = path.textValue));
             position = statementNext;
             continue;
         }
@@ -3129,7 +3127,7 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
             afterDefinition = skipTrivia(source, position + 2, prefix);
         }
         definition := blockCount == 0 and startsWithAt(source, position, ":=") and
-            (wordAt(source, afterDefinition, "fn") or wordAt(source, afterDefinition, "type"));
+        (wordAt(source, afterDefinition, "fn") or wordAt(source, afterDefinition, "type"));
         if name == "return" {
             if currentName == "" {
                 failAt(source, nameStart, prefix, "return outside a function");
@@ -3152,7 +3150,7 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
             parsed := parseExpressionAs(source, position, prefix, locals, functions, functionParams, currentName, currentResult);
             if parsed.kind =!= currentResult {
                 failAt(source, valueStart, prefix, "cannot return " + displayKind(parsed.kind) + " from function " +
-                    currentName + " returning " + displayKind(currentResult));
+                currentName + " returning " + displayKind(currentResult));
             }
             statementNext := consumeStatementEnd(source, parsed.next, prefix);
             if statementNext < 0 { failAt(source, skipTrivia(source, parsed.next, prefix), prefix, "expected ; after return"); }
@@ -3185,10 +3183,10 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
             callableIndex = findFunction(functions, currentName);
         }
         if (callableIndex >= 0 or name == "push_back" or name == "pop_back" or
-            (isAdmittedBuiltin(name) and localIndex(locals, name) < 0)) and
-            position < size and textLib.at(source, position) == "(" {
+        (isAdmittedBuiltin(name) and localIndex(locals, name) < 0)) and
+        position < size and textLib.at(source, position) == "(" {
             expression := parseExpressionItem(source, nameStart, prefix, locals, functions, functionParams, currentName,
-                currentResult, atValueTail(blocks, blockCount) and not currentStopped);
+            currentResult, atValueTail(blocks, blockCount) and not currentStopped);
             if currentLive and not currentStopped { list.pushBack(mut items, (kind = if expression.returned { "Return" } else { "Call" }, name = callName, runtime = "",
                 code = expression.code, intValue = 0, textValue = "")); }
             if expression.returned { currentReturned = true; currentStopped = true; }
@@ -3227,7 +3225,7 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
                     afterChain := skipItemSeparators(source, valueEnd, prefix);
                     if afterChain < size and textLib.at(source, afterChain) == "}" {
                         expression := parseExpressionItem(source, nameStart, prefix, locals, functions, functionParams, currentName,
-                            currentResult, true);
+                        currentResult, true);
                         if currentLive and not currentStopped { list.pushBack(mut items, (kind = "Return", name = "", runtime = "", code = expression.code,
                             intValue = 0, textValue = "")); }
                         currentReturned = true;
@@ -3258,7 +3256,7 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
             if currentLive and not currentStopped { list.pushBack(mut items, (kind = "If", name = "", runtime = "", code = conditionCode,
                 intValue = 0, textValue = "")); }
             list.pushBack(mut savedStates, (returned = currentReturned, stopped = currentStopped,
-                branchesReturned = branchesReturned, branchesStopped = branchesStopped, hasElse = hasElse, loopForever = loopForever, live = currentLive));
+            branchesReturned = branchesReturned, branchesStopped = branchesStopped, hasElse = hasElse, loopForever = loopForever, live = currentLive));
             currentLive = currentLive and not currentStopped;
             currentReturned = false;
             currentStopped = false;
@@ -3310,8 +3308,8 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
             if itemName =!= "" {
                 runtime := localRuntimeName(locals, itemName, nameStart, moduleId);
                 list.pushBack(mut locals, (name = itemName, runtime = runtime, kind = itemKind,
-                    mutable = false, writable = false, depth = depth + 1, constant = false, code = runtime,
-                    intValue = 0, textValue = ""));
+                mutable = false, writable = false, depth = depth + 1, constant = false, code = runtime,
+                intValue = 0, textValue = ""));
                 if currentLive and not currentStopped { list.pushBack(mut items, (kind = "LoopSeq", name = itemName, runtime = runtime, code = sequenceCode,
                     intValue = 0, textValue = itemKind)); }
             } else {
@@ -3319,7 +3317,7 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
                     intValue = 0, textValue = "")); }
             }
             list.pushBack(mut savedStates, (returned = currentReturned, stopped = currentStopped,
-                branchesReturned = branchesReturned, branchesStopped = branchesStopped, hasElse = hasElse, loopForever = loopForever, live = currentLive));
+            branchesReturned = branchesReturned, branchesStopped = branchesStopped, hasElse = hasElse, loopForever = loopForever, live = currentLive));
             currentLive = currentLive and not currentStopped;
             currentReturned = false;
             currentStopped = false;
@@ -3377,8 +3375,8 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
             position = statementNext;
             runtime := localRuntimeName(locals, localName, localStart, moduleId);
             list.pushBack(mut locals, (name = localName, runtime = runtime, kind = parsed.kind,
-                mutable = true, writable = declaredWritable, depth = depth, constant = false, code = parsed.code,
-                intValue = parsed.intValue, textValue = parsed.textValue));
+            mutable = true, writable = declaredWritable, depth = depth, constant = false, code = parsed.code,
+            intValue = parsed.intValue, textValue = parsed.textValue));
             if currentLive and not currentStopped { list.pushBack(mut items, (kind = "Var" + storageKind(parsed.kind), name = localName, runtime = runtime,
                 code = copiedValueCode(parsed.kind, parsed.code), intValue = parsed.intValue, textValue = itemTextPayload(parsed))); }
             continue;
@@ -3433,12 +3431,12 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
                 position = skipTrivia(source, header.next, prefix);
                 position = expectSymbol(source, position, "{", prefix);
                 functionRuntime := if moduleId == 0 { "liteFn_" + name }
-                    else { "liteFn_m" + intText(moduleId) + "_" + name };
+                else { "liteFn_m" + intText(moduleId) + "_" + name };
                 list.pushBack(mut functions, (name = name, runtime = functionRuntime, result = header.result,
-                    first = parameterTotal, count = header.count));
+                first = parameterTotal, count = header.count));
                 if listContainsText(publishedFunctions, name) {
                     list.pushBack(mut items, (kind = "PublicFunction", name = name, runtime = functionRuntime, code = header.result,
-                        intValue = header.count, textValue = header.params));
+                    intValue = header.count, textValue = header.params));
                 }
                 if currentLive and not currentStopped { list.pushBack(mut items, (kind = "FunctionStart", name = name, runtime = functionRuntime,
                     code = header.result, intValue = header.count, textValue = header.params)); }
@@ -3447,8 +3445,8 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
                 loop futureValues as future {
                     if future.at > nameStart {
                         list.pushBack(mut locals, (name = future.name, runtime = future.runtime, kind = future.kind,
-                            mutable = false, writable = false, depth = -1, constant = false, code = future.runtime,
-                            intValue = 0, textValue = ""));
+                        mutable = false, writable = false, depth = -1, constant = false, code = future.runtime,
+                        intValue = 0, textValue = ""));
                     }
                 }
                 loop entryIndex < header.count {
@@ -3461,8 +3459,8 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
                     runtime := "lite_" + parameterName;
                     list.pushBack(mut functionParams, entry);
                     list.pushBack(mut locals, (name = parameterName, runtime = runtime, kind = parameterKind,
-                        mutable = false, writable = false, depth = 1, constant = false, code = runtime,
-                        intValue = 0, textValue = ""));
+                    mutable = false, writable = false, depth = 1, constant = false, code = runtime,
+                    intValue = 0, textValue = ""));
                     parameterTotal = parameterTotal + 1;
                     entryStart = entryEnd + 1;
                     entryIndex = entryIndex + 1;
@@ -3470,7 +3468,7 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
                 currentName = name;
                 currentResult = header.result;
                 list.pushBack(mut savedStates, (returned = currentReturned, stopped = currentStopped,
-                    branchesReturned = branchesReturned, branchesStopped = branchesStopped, hasElse = hasElse, loopForever = loopForever, live = currentLive));
+                branchesReturned = branchesReturned, branchesStopped = branchesStopped, hasElse = hasElse, loopForever = loopForever, live = currentLive));
                 currentLive = currentLive and not currentStopped;
                 currentReturned = false;
                 currentStopped = false;
@@ -3500,11 +3498,11 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
             position = statementNext;
             runtime := localRuntimeName(locals, name, nameStart, moduleId);
             list.pushBack(mut locals, (name = name, runtime = runtime, kind = parsed.kind,
-                mutable = false, writable = false, depth = depth, constant = parsed.constant, code = parsed.code,
-                intValue = parsed.intValue, textValue = parsed.textValue));
+            mutable = false, writable = false, depth = depth, constant = parsed.constant, code = parsed.code,
+            intValue = parsed.intValue, textValue = parsed.textValue));
             if depth == 0 and blockCount == 0 and listContainsText(publishedValues, name) {
                 list.pushBack(mut items, (kind = "PublicValue", name = name, runtime = runtime, code = parsed.kind,
-                    intValue = 0, textValue = ""));
+                intValue = 0, textValue = ""));
             }
             if currentLive and not currentStopped { list.pushBack(mut items, (kind = "Local" + storageKind(parsed.kind), name = name, runtime = runtime,
                 code = copiedValueCode(parsed.kind, parsed.code), intValue = parsed.intValue, textValue = itemTextPayload(parsed))); }
@@ -3531,8 +3529,8 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
             position = statementNext;
             runtime := localRuntimeName(locals, name, nameStart, moduleId);
             list.pushBack(mut locals, (name = name, runtime = runtime, kind = typed.kind,
-                mutable = false, writable = typed.writable, depth = depth, constant = parsed.constant, code = parsed.code,
-                intValue = parsed.intValue, textValue = parsed.textValue));
+            mutable = false, writable = typed.writable, depth = depth, constant = parsed.constant, code = parsed.code,
+            intValue = parsed.intValue, textValue = parsed.textValue));
             if currentLive and not currentStopped { list.pushBack(mut items, (kind = "Local" + storageKind(typed.kind), name = name, runtime = runtime,
                 code = copiedValueCode(typed.kind, parsed.code), intValue = parsed.intValue, textValue = itemTextPayload(parsed))); }
             continue;
@@ -3555,14 +3553,14 @@ parseProgramWithExports := fn(source: String, prefix: String, exports: Items, mo
             if statementNext < 0 { failAt(source, skipTrivia(source, parsed.next, prefix), prefix, "expected ; after assignment to " + name); }
             position = statementNext;
             list.pushBack(mut locals, (name = entry.name, runtime = entry.runtime, kind = entry.kind,
-                mutable = true, writable = entry.writable, depth = entry.depth, constant = false, code = parsed.code,
-                intValue = parsed.intValue, textValue = parsed.textValue));
+            mutable = true, writable = entry.writable, depth = entry.depth, constant = false, code = parsed.code,
+            intValue = parsed.intValue, textValue = parsed.textValue));
             if currentLive and not currentStopped { list.pushBack(mut items, (kind = "Assign" + storageKind(entry.kind), name = name, runtime = entry.runtime,
                 code = copiedValueCode(entry.kind, parsed.code), intValue = parsed.intValue, textValue = itemTextPayload(parsed))); }
             continue;
         }
         expression := parseExpressionItem(source, nameStart, prefix, locals, functions, functionParams, currentName,
-            currentResult, atValueTail(blocks, blockCount) and not currentStopped);
+        currentResult, atValueTail(blocks, blockCount) and not currentStopped);
         if currentLive and not currentStopped { list.pushBack(mut items, (kind = if expression.returned { "Return" } else { "Discard" }, name = expression.valueKind,
             runtime = "", code = expression.code, intValue = 0, textValue = "")); }
         if expression.returned { currentReturned = true; currentStopped = true; }
@@ -3624,13 +3622,12 @@ unsupportedBuiltinCode := fn(calls: String): String {
     } else if usesIntHelper(calls, "lite$reportError(") or usesIntHelper(calls, "lite$exit(") {
         "C backend does not support reportError or exit yet"
     } else if usesIntHelper(calls, "lite$textLength(") or usesIntHelper(calls, "lite$textAt(") or
-        usesIntHelper(calls, "lite$textSlice(") {
+    usesIntHelper(calls, "lite$textSlice(") {
         "C backend does not support text builtins yet"
     } else {
         ""
     }
 }
-
 
 /** True when any emitted item needs one of the checked Int division helpers. */
 usesIntDivision := fn(calls: String): Bool {
@@ -3641,7 +3638,7 @@ usesIntDivision := fn(calls: String): Bool {
 /** True when a program needs checked dynamic Int64 arithmetic. */
 usesIntArithmetic := fn(calls: String): Bool {
     usesIntHelper(calls, "lt_checked_add(") or usesIntHelper(calls, "lt_checked_subtract(") or
-        usesIntHelper(calls, "lt_checked_multiply(") or usesIntHelper(calls, "lt_checked_negate(")
+    usesIntHelper(calls, "lt_checked_multiply(") or usesIntHelper(calls, "lt_checked_negate(")
 }
 
 /** True when binary64 operations need finite-result and zero-divisor guards. */
@@ -3725,7 +3722,7 @@ emitArithmeticTemporaries := fn(items: Items): Unit {
                 if startsWithAt(item.code, end, " = ") {
                     tag := if startsWithAt(item.code, cursor, "lt_cmp_") or startsWithAt(item.code, cursor, "lt_arg_f_") { textLib.at(item.code, cursor + 7) } else { "i" };
                     typeCode := if tag == "s" { "const char *" } else if tag == "b" { "bool " }
-                        else if tag == "f" { "double " } else { "int64_t " };
+                    else if tag == "f" { "double " } else { "int64_t " };
                     io.outputLine("    " + typeCode + textLib.slice(item.code, cursor, end) + ";");
                 }
                 cursor = end;
@@ -3903,9 +3900,9 @@ emitStringConcatHelper := fn(): Unit {
 emitOutputArgument := fn(kind: String, code: String, name: String, indent: String): Unit {
     if kind == "Unit" { return; }
     typeCode := if kind == "Int" { "int64_t " }
-        else if kind == "Bool" { "bool " }
-        else if kind == "Float" { "double " }
-        else { "const char *" };
+    else if kind == "Bool" { "bool " }
+    else if kind == "Float" { "double " }
+    else { "const char *" };
     io.outputLine(indent + typeCode + name + " = " + code + ";");
 }
 
@@ -3923,7 +3920,7 @@ emitProgram := fn(items: Items, source: String, prefix: String): Unit {
     loop items as item {
         if item.kind == "Float" { floatOutput = true; }
         if item.kind == "Float" or item.kind == "LocalFloat" or item.kind == "VarFloat" or item.kind == "AssignFloat" or
-            (item.kind == "Discard" and item.name == "Float") { floatValues = true; }
+        (item.kind == "Discard" and item.name == "Float") { floatValues = true; }
         if item.kind == "FunctionStart" {
             fail("", "C backend does not support top-level functions yet");
         }

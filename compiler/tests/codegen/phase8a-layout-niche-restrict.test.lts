@@ -31,18 +31,18 @@ layoutSrc := [
 "io := import \"core/io\";",
 "opt := import \"type/option\";",
 "rc := import \"type/rc\";",
-"SmallColor := enum: UInt8 { Red; Green; Blue; };",
+"SmallColor := enum: UnsignedInt8 { Red; Green; Blue; };",
 "PlainKind := enum { Alpha; Beta; };",
 "FullByte := enum: Int8 { " + e256Cases.build() + "};",
-"OptOutColor := enum: UInt8 #no_niche { Cyan; Magenta; };",
+"OptOutColor := enum: UnsignedInt8 #no_niche { Cyan; Magenta; };",
 "NoNicheOpt := enum<T: Type> #no_niche { Empty; Val(T); };",
-"PackedHdr := record #packed { kind: UInt8; size: UInt32; };",
-"Aligned16 := record #align(16) { tag: UInt8; count: UInt32; };",
+"PackedHdr := record #packed { kind: UnsignedInt8; size: UnsignedInt32; };",
+"Aligned16 := record #align(16) { tag: UnsignedInt8; count: UnsignedInt32; };",
 "Aligned64 := enum<T: Type> #align(64) { None; Some(T); };",
 "UserRec := record { active: Bool; label: String; score: Int; };",
 "SubIntRec := record { code: Int4; qty: Int; };",
 "checkLayoutProbe := fn(",
-"    p_opt_bool: opt.Option<Bool>, p_opt_i4: opt.Option<Int4>, p_opt_u4: opt.Option<UInt4>,",
+"    p_opt_bool: opt.Option<Bool>, p_opt_i4: opt.Option<Int4>, p_opt_u4: opt.Option<UnsignedInt4>,",
 "    p_opt_se: opt.Option<SmallColor>, p_opt_pe: opt.Option<PlainKind>, p_opt_str: opt.Option<String>,",
 "    p_opt_rc: opt.Option<rc.Rc<Int>>, p_opt_list: opt.Option<List<Int>>, p_rec: UserRec,",
 "    p_opt_rec: opt.Option<UserRec>, p_opt_subrec: opt.Option<SubIntRec>, p_opt_int: opt.Option<Int>,",
@@ -92,7 +92,7 @@ layoutSrc := [
 "    p_opt_bool = .Some(false);",
 "    bSome: opt.Option<Bool> = .Some(true);",
 "    var p_opt_i4: opt.Option<Int4> = .Some(-5);",
-"    var p_opt_u4: opt.Option<UInt4> = .Some(12);",
+"    var p_opt_u4: opt.Option<UnsignedInt4> = .Some(12);",
 "    var p_opt_se: opt.Option<SmallColor> = .Some(.Green);",
 "    var p_opt_pe: opt.Option<PlainKind> = .Some(.Beta);",
 "    var p_opt_str: opt.Option<String> = .Some(\"hello-niche-world\");",
@@ -246,7 +246,7 @@ if ccProbe.available {
     nicheAsserts := [
     "    _Static_assert(sizeof(*lite_p_opt_bool) == 1, \"Option<Bool> must be 1 byte\");",
     "    _Static_assert(sizeof(*lite_p_opt_i4) == 1, \"Option<Int4> must be 1 byte\");",
-    "    _Static_assert(sizeof(*lite_p_opt_u4) == 1, \"Option<UInt4> must be 1 byte\");",
+    "    _Static_assert(sizeof(*lite_p_opt_u4) == 1, \"Option<UnsignedInt4> must be 1 byte\");",
     "    _Static_assert(sizeof(*lite_p_opt_se) == 1, \"Option<SmallColor> must be 1 byte\");",
     "    _Static_assert(sizeof(*lite_p_opt_pe) == sizeof(int64_t), \"Option<PlainKind> reuses enum niche\");",
     "    _Static_assert(sizeof(*lite_p_opt_str) == 16, \"Option<String> must be 16 bytes\");",
@@ -321,34 +321,34 @@ compilerTest.assertCompileErrorContains(root, tsComp, "reject #packed on record 
 "R := record #packed { xs: List<Int>; };\n", "#packed record cannot contain heap-owned or drop-requiring fields");
 
 compilerTest.assertCompileErrorContains(root, tsComp, "reject #packed + #align combined",
-"R := record #packed #align(16) { a: UInt8; };\n", "#align cannot be combined with #packed");
+"R := record #packed #align(16) { a: UnsignedInt8; };\n", "#align cannot be combined with #packed");
 
 compilerTest.assertCompileErrorContains(root, tsComp, "reject #align(0)",
-"R := record #align(0) { a: UInt8; };\n", "#align(0) must be a power of two in 1..4096");
+"R := record #align(0) { a: UnsignedInt8; };\n", "#align(0) must be a power of two in 1..4096");
 
 compilerTest.assertCompileErrorContains(root, tsComp, "reject #align(3)",
-"R := record #align(3) { a: UInt8; };\n", "#align(3) must be a power of two in 1..4096");
+"R := record #align(3) { a: UnsignedInt8; };\n", "#align(3) must be a power of two in 1..4096");
 
 compilerTest.assertCompileErrorContains(root, tsComp, "reject #align(8192)",
-"R := record #align(8192) { a: UInt8; };\n", "#align(8192) must be a power of two in 1..4096");
+"R := record #align(8192) { a: UnsignedInt8; };\n", "#align(8192) must be a power of two in 1..4096");
 
 compilerTest.assertCompileErrorContains(root, tsComp, "reject duplicate #no_niche",
 "E := enum #no_niche #no_niche { A; B; };\n", "duplicate #no_niche attribute");
 
 compilerTest.assertCompileErrorContains(root, tsComp, "reject unknown #bogus on decl",
-"R := record #bogus { a: UInt8; };\n", "unknown type layout attribute #bogus");
+"R := record #bogus { a: UnsignedInt8; };\n", "unknown type layout attribute #bogus");
 
 compilerTest.assertCompileErrorContains(root, tsComp, "reject leading @packed",
-"@packed\nR := record { a: UInt8; };\n", "leading @packed is no longer supported");
+"@packed\nR := record { a: UnsignedInt8; };\n", "leading @packed is no longer supported");
 
 compilerTest.assertCompileErrorContains(root, tsComp, "reject leading @align",
-"@align(16)\nR := record { a: UInt8; };\n", "leading @align is no longer supported");
+"@align(16)\nR := record { a: UnsignedInt8; };\n", "leading @align is no longer supported");
 
 compilerTest.assertCompileErrorContains(root, tsComp, "reject leading @no_niche",
 "@no_niche\nE := enum { A; B; };\n", "leading @no_niche is no longer supported");
 
 compilerTest.assertCompileErrorContains(root, tsComp, "reject leading #packed before decl",
-"#packed\nR := record { a: UInt8; };\n", "layout attributes go after record/enum");
+"#packed\nR := record { a: UnsignedInt8; };\n", "layout attributes go after record/enum");
 
 compilerTest.assertCompileErrorContains(root, tsComp, "reject #packed before generic params",
 "R := record #packed <T> { a: T; };\n", "layout attributes must follow type parameters");

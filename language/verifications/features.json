@@ -22,7 +22,7 @@
     },
     {
       "id": "feature.numeric.widths.canonical-aliases",
-      "summary": "Int64, Float64 and Double as synonyms of the existing 64-bit numeric types.",
+      "summary": "Int64, SignedInt64 and Float64 as synonyms of the existing 64-bit numeric types.",
       "case": "features/numeric/widths/canonical-aliases.json",
       "status": "verified",
       "docs": [
@@ -549,7 +549,7 @@
     },
     {
       "id": "feature.numeric.widths.packed-bitwise",
-      "summary": "Sub-byte Int1..4/UInt1..4 and Float8/Float16 widths, wrapping/saturating math, bitwise methods, and FMA.",
+      "summary": "Sub-byte Int1..4/UnsignedInt1..4 and Float8/Float16 widths, wrapping/saturating math, bitwise methods, and FMA.",
       "case": "features/numeric/widths/packed-bitwise.json",
       "status": "verified",
       "docs": [

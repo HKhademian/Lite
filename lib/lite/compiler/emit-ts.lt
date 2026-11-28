@@ -331,7 +331,7 @@ usesHostOs := fn(calls: String): Bool {
     usesFile(calls) or usesStreamRuntime(calls) or usesProcess(calls) or usesCrypto(calls) or usesCryptoBuffer(calls) or usesTime(calls) or usesExternal(calls) or usesExtraCanvas(calls)
 }
 
-/** True when a program needs checked dynamic Int or UInt arithmetic, narrow range guards, or numeric casts. */
+/** True when a program needs checked dynamic Int or UnsignedInt arithmetic, narrow range guards, or numeric casts. */
 usesIntArithmetic := fn(calls: String): Bool {
     usesBuiltin(calls, "addInt") or usesBuiltin(calls, "subtractInt") or usesBuiltin(calls, "multiplyInt") or
     usesBuiltin(calls, "negateInt") or usesBuiltin(calls, "checkedNarrowInt") or usesBuiltin(calls, "uaddInt") or
@@ -604,7 +604,7 @@ emitIntArithmeticHelpers := fn(calls: String, source: String, prefix: String, co
         if config.checkArithmetic { outLine("const lite$uintMax = (1n << 64n) - 1n;"); }
         outLine("function lite$checkedUInt64(value: bigint, at: number): bigint {");
         if config.checkArithmetic {
-            outLine("    if (value < 0n || value > lite$uintMax) lite$intFault(at, \"integer outside UInt64 range\");");
+            outLine("    if (value < 0n || value > lite$uintMax) lite$intFault(at, \"integer outside UnsignedInt64 range\");");
             outLine("    return value;");
         } else {
             outLine("    void at;");
@@ -3803,17 +3803,6 @@ softBuiltinExpr := fn(moduleName: String, fnName: String, params: String): Strin
             a2 := paramRuntimeAt(params, 2);
             return "(" + arg0 + " < " + a1 + " ? " + a1 + " : (" + arg0 + " > " + a2 + " ? " + a2 + " : " + arg0 + "))";
         }
-        if fnName == "UInt32.clz" { return "lite$clz(" + arg0 + ", 32n)"; }
-        if fnName == "UInt32.ctz" { return "lite$ctz(" + arg0 + ", 32n)"; }
-        if fnName == "UInt32.popcnt" { return "lite$popcnt(" + arg0 + ", 32n)"; }
-        if fnName == "UInt32.bswap" { return "lite$bswapU(" + arg0 + ", 32n)"; }
-        if fnName == "UInt64.clz" { return "lite$clz(" + arg0 + ", 64n)"; }
-        if fnName == "UInt64.ctz" { return "lite$ctz(" + arg0 + ", 64n)"; }
-        if fnName == "UInt64.popcnt" { return "lite$popcnt(" + arg0 + ", 64n)"; }
-        if fnName == "UInt64.bswap" { return "lite$bswapU(" + arg0 + ", 64n)"; }
-        if fnName == "UInt64.mulWide" { return "lite$wmulU(" + arg0 + ", " + paramRuntimeAt(params, 1) + ", 64n)"; }
-        if fnName == "UInt64.addWithCarry" { return "lite$u64AddCarry(" + arg0 + ", " + paramRuntimeAt(params, 1) + ", " + paramRuntimeAt(params, 2) + ")"; }
-        if fnName == "UInt64.subWithBorrow" { return "lite$u64SubBorrow(" + arg0 + ", " + paramRuntimeAt(params, 1) + ", " + paramRuntimeAt(params, 2) + ")"; }
     } else if moduleName == "lib/type/uint" {
         if fnName == "UnsignedInt32.clz" { return "lite$clz(" + arg0 + ", 32n)"; }
         if fnName == "UnsignedInt32.ctz" { return "lite$ctz(" + arg0 + ", 32n)"; }

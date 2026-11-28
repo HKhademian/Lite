@@ -150,7 +150,7 @@ test('tokenize project samples and indexed examples using the real TextMate engi
   assert.ok(files >= 25, `expected lessons and examples, got ${files}`);
 });
 test('modules, self calls, sized numeric widths and aliases, loop as, and power operator highlight cleanly', async () => {
-  const rows = await tokenize('pub countDown := fn(a: Int8, b: Int16, c: Int32, n: Int64, f: Float32, x: Float64, y: Double): Int { if n > 0 { return self(a, b, c, n - 1, f, x, y); } var s := 2 ** 3; loop items as item { break; } 0 }');
+  const rows = await tokenize('pub countDown := fn(a: Int8, b: Int16, c: Int32, n: Int64, f: Float32, x: Float64, y: SignedInt64): Int { if n > 0 { return self(a, b, c, n - 1, f, x, y); } var s := 2 ** 3; loop items as item { break; } 0 }');
   has(rows, 0, 'pub', 'storage.modifier.lite');
   has(rows, 0, 'Int8', 'support.type.lite');
   has(rows, 0, 'Int16', 'support.type.lite');
@@ -158,7 +158,7 @@ test('modules, self calls, sized numeric widths and aliases, loop as, and power 
   has(rows, 0, 'Int64', 'support.type.lite');
   has(rows, 0, 'Float32', 'support.type.lite');
   has(rows, 0, 'Float64', 'support.type.lite');
-  has(rows, 0, 'Double', 'support.type.lite');
+  has(rows, 0, 'SignedInt64', 'support.type.lite');
   has(rows, 0, 'self', 'variable.language.lite');
   has(rows, 0, '**', 'keyword.operator.lite');
   has(rows, 0, 'as', 'keyword.control.lite');
@@ -173,9 +173,9 @@ test('type-attached operations, Self, Array, and index hooks highlight cleanly',
   has(rows, 1, 'Self', 'support.type.lite');
 });
 test('Phases 5-18 keywords, layout attributes, numeric types, and operators highlight cleanly', async () => {
-  const rows = await tokenize('Header := record #packed { tag: UInt4; val: Float16; };\nShow := interface { show: fn(self: Self): String; };\nimpl Show for Header;\nrun := fn(s: mut Slice<Int4>, d: dyn Show) context(tag: String): Int! {\n  comptime { cast<UInt8>(1).wrappingAdd(2).shiftLeft(1) }\n}\nxs := arr[0..=3];');
+  const rows = await tokenize('Header := record #packed { tag: Nibble; val: Float16; };\nShow := interface { show: fn(self: Self): String; };\nimpl Show for Header;\nrun := fn(s: mut Slice<Int4>, d: dyn Show) context(tag: String): Int! {\n  comptime { cast<Byte>(1).wrappingAdd(2).shiftLeft(1) }\n}\nxs := arr[0..=3];');
   has(rows, 0, '#packed', 'storage.modifier.directive.lite');
-  has(rows, 0, 'UInt4', 'support.type.lite');
+  has(rows, 0, 'Nibble', 'support.type.lite');
   has(rows, 0, 'Float16', 'support.type.lite');
   has(rows, 1, 'interface', 'storage.type.lite');
   has(rows, 2, 'impl', 'storage.type.lite');
@@ -185,7 +185,7 @@ test('Phases 5-18 keywords, layout attributes, numeric types, and operators high
   has(rows, 3, 'context', 'keyword.control.lite');
   has(rows, 4, 'comptime', 'keyword.control.lite');
   has(rows, 4, 'cast', 'keyword.operator.word.lite');
-  has(rows, 4, 'UInt8', 'support.type.lite');
+  has(rows, 4, 'Byte', 'support.type.lite');
   has(rows, 4, 'wrappingAdd', 'entity.name.function.call.lite');
   has(rows, 4, 'shiftLeft', 'entity.name.function.call.lite');
   has(rows, 6, '..=', 'keyword.operator.lite');

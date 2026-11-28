@@ -21,7 +21,7 @@ checkByteRange := fn(bytes: List<Int>): Unit {
     }
 };
 
-k256: [UInt32; 64] = [
+k256: [UnsignedInt32; 64] = [
 1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221,
 3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580,
 3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986,
@@ -32,7 +32,7 @@ k256: [UInt32; 64] = [
 1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298
 ];
 
-k512: [UInt64; 80] = [
+k512: [UnsignedInt64; 80] = [
 4794697086780616226, 8158064640168781261, 13096744586834688815, 16840607885511220156,
 4131703408338449720, 6480981068601479193, 10538285296894168987, 12329834152419229976,
 15566598209576043074, 1334009975649890238, 2608012711638119052, 6128411473006802146,
@@ -56,7 +56,7 @@ k512: [UInt64; 80] = [
 ];
 
 /** Formats an unsigned 32-bit integer as 8 lowercase hexadecimal digits. */
-word32Hex := fn(word: UInt32): String {
+word32Hex := fn(word: UnsignedInt32): String {
     var out := "";
     var step := 0;
     loop step < 8 {
@@ -68,7 +68,7 @@ word32Hex := fn(word: UInt32): String {
 };
 
 /** Formats an unsigned 64-bit integer as 16 lowercase hexadecimal digits. */
-word64Hex := fn(word: UInt64): String {
+word64Hex := fn(word: UnsignedInt64): String {
     var out := "";
     var step := 0;
     loop step < 16 {
@@ -81,18 +81,18 @@ word64Hex := fn(word: UInt64): String {
 
 /** Compresses one 64-byte SHA-256 block into the eight 32-bit state words using stack-inline schedule storage. */
 sha256Compress := fn(
-h0In: UInt32, h1In: UInt32, h2In: UInt32, h3In: UInt32,
-h4In: UInt32, h5In: UInt32, h6In: UInt32, h7In: UInt32,
+h0In: UnsignedInt32, h1In: UnsignedInt32, h2In: UnsignedInt32, h3In: UnsignedInt32,
+h4In: UnsignedInt32, h5In: UnsignedInt32, h6In: UnsignedInt32, h7In: UnsignedInt32,
 block: List<Int>, offset: Int
-): (h0: UInt32, h1: UInt32, h2: UInt32, h3: UInt32, h4: UInt32, h5: UInt32, h6: UInt32, h7: UInt32) {
-    var w: [UInt32; 64];
+): (h0: UnsignedInt32, h1: UnsignedInt32, h2: UnsignedInt32, h3: UnsignedInt32, h4: UnsignedInt32, h5: UnsignedInt32, h6: UnsignedInt32, h7: UnsignedInt32) {
+    var w: [UnsignedInt32; 64];
     var i := 0;
     loop i < 16 {
         p := offset + i * 4;
-        w[i] = cast<UInt32>(block[p]).shiftLeft(24)
-        .bitOr(cast<UInt32>(block[p + 1]).shiftLeft(16))
-        .bitOr(cast<UInt32>(block[p + 2]).shiftLeft(8))
-        .bitOr(cast<UInt32>(block[p + 3]));
+        w[i] = cast<UnsignedInt32>(block[p]).shiftLeft(24)
+        .bitOr(cast<UnsignedInt32>(block[p + 1]).shiftLeft(16))
+        .bitOr(cast<UnsignedInt32>(block[p + 2]).shiftLeft(8))
+        .bitOr(cast<UnsignedInt32>(block[p + 3]));
         i += 1;
     }
     loop i < 64 {
@@ -144,8 +144,8 @@ block: List<Int>, offset: Int
 
 /** Pads and hashes the remaining SHA-256 tail block(s) and returns the lowercase hex digest. */
 sha256FinalizeTail := fn(
-h0In: UInt32, h1In: UInt32, h2In: UInt32, h3In: UInt32,
-h4In: UInt32, h5In: UInt32, h6In: UInt32, h7In: UInt32,
+h0In: UnsignedInt32, h1In: UnsignedInt32, h2In: UnsignedInt32, h3In: UnsignedInt32,
+h4In: UnsignedInt32, h5In: UnsignedInt32, h6In: UnsignedInt32, h7In: UnsignedInt32,
 tail: List<Int>, totalBytes: Int
 ): String {
     var h0 := h0In;
@@ -164,7 +164,7 @@ tail: List<Int>, totalBytes: Int
     loop (padded.length() % 64) =!= 56 {
         mut padded.pushBack(0);
     }
-    bitLen := cast<UInt64>(totalBytes).shiftLeft(3);
+    bitLen := cast<UnsignedInt64>(totalBytes).shiftLeft(3);
     var k := 0;
     loop k < 8 {
         mut padded.pushBack(cast<Int>(bitLen.shiftRight(56 - k * 8).bitAnd(255)));
@@ -187,14 +187,14 @@ pub sha256Reader := fn(reader: io.Reader): (ok: Bool, hex: String, error: String
     if not reader.ok() {
         return (ok = false, hex = "", error = reader.error());
     }
-    var h0: UInt32 = 1779033703;
-    var h1: UInt32 = 3144134277;
-    var h2: UInt32 = 1013904242;
-    var h3: UInt32 = 2773480762;
-    var h4: UInt32 = 1359893119;
-    var h5: UInt32 = 2600822924;
-    var h6: UInt32 = 528734635;
-    var h7: UInt32 = 1541459225;
+    var h0: UnsignedInt32 = 1779033703;
+    var h1: UnsignedInt32 = 3144134277;
+    var h2: UnsignedInt32 = 1013904242;
+    var h3: UnsignedInt32 = 2773480762;
+    var h4: UnsignedInt32 = 1359893119;
+    var h5: UnsignedInt32 = 2600822924;
+    var h6: UnsignedInt32 = 528734635;
+    var h7: UnsignedInt32 = 1541459225;
     var totalBytes := 0;
     var mut tail: List<Int> = [];
     loop true {
@@ -239,14 +239,14 @@ pub sha256Reader := fn(reader: io.Reader): (ok: Bool, hex: String, error: String
 pub sha256Bytes := fn(bytes: List<Int>): String {
     checkByteRange(bytes);
     total := bytes.length();
-    var h0: UInt32 = 1779033703;
-    var h1: UInt32 = 3144134277;
-    var h2: UInt32 = 1013904242;
-    var h3: UInt32 = 2773480762;
-    var h4: UInt32 = 1359893119;
-    var h5: UInt32 = 2600822924;
-    var h6: UInt32 = 528734635;
-    var h7: UInt32 = 1541459225;
+    var h0: UnsignedInt32 = 1779033703;
+    var h1: UnsignedInt32 = 3144134277;
+    var h2: UnsignedInt32 = 1013904242;
+    var h3: UnsignedInt32 = 2773480762;
+    var h4: UnsignedInt32 = 1359893119;
+    var h5: UnsignedInt32 = 2600822924;
+    var h6: UnsignedInt32 = 528734635;
+    var h7: UnsignedInt32 = 1541459225;
     var pos := 0;
     loop pos + 64 <= total {
         st := sha256Compress(h0, h1, h2, h3, h4, h5, h6, h7, bytes, pos);
@@ -296,8 +296,8 @@ pub sha512Bytes := fn(bytes: List<Int>): String {
     loop (padded.length() % 128) =!= 112 {
         mut padded.pushBack(0);
     }
-    bitLenHi := cast<UInt64>(total).shiftRight(61);
-    bitLenLo := cast<UInt64>(total).shiftLeft(3);
+    bitLenHi := cast<UnsignedInt64>(total).shiftRight(61);
+    bitLenLo := cast<UnsignedInt64>(total).shiftLeft(3);
     var k := 0;
     loop k < 8 {
         mut padded.pushBack(cast<Int>(bitLenHi.shiftRight(56 - k * 8).bitAnd(255)));
@@ -309,30 +309,30 @@ pub sha512Bytes := fn(bytes: List<Int>): String {
         k += 1;
     }
 
-    var h0: UInt64 = 7640891576956012808;
-    var h1: UInt64 = 13503953896175478587;
-    var h2: UInt64 = 4354685564936845355;
-    var h3: UInt64 = 11912009170470909681;
-    var h4: UInt64 = 5840696475078001361;
-    var h5: UInt64 = 11170449401992604703;
-    var h6: UInt64 = 2270897969802886507;
-    var h7: UInt64 = 6620516959819538809;
+    var h0: UnsignedInt64 = 7640891576956012808;
+    var h1: UnsignedInt64 = 13503953896175478587;
+    var h2: UnsignedInt64 = 4354685564936845355;
+    var h3: UnsignedInt64 = 11912009170470909681;
+    var h4: UnsignedInt64 = 5840696475078001361;
+    var h5: UnsignedInt64 = 11170449401992604703;
+    var h6: UnsignedInt64 = 2270897969802886507;
+    var h7: UnsignedInt64 = 6620516959819538809;
 
     totalPadded := padded.length();
     var offset := 0;
-    var w: [UInt64; 80];
+    var w: [UnsignedInt64; 80];
     loop offset < totalPadded {
         var i := 0;
         loop i < 16 {
             p := offset + i * 8;
-            w[i] = cast<UInt64>(padded[p]).shiftLeft(56)
-            .bitOr(cast<UInt64>(padded[p + 1]).shiftLeft(48))
-            .bitOr(cast<UInt64>(padded[p + 2]).shiftLeft(40))
-            .bitOr(cast<UInt64>(padded[p + 3]).shiftLeft(32))
-            .bitOr(cast<UInt64>(padded[p + 4]).shiftLeft(24))
-            .bitOr(cast<UInt64>(padded[p + 5]).shiftLeft(16))
-            .bitOr(cast<UInt64>(padded[p + 6]).shiftLeft(8))
-            .bitOr(cast<UInt64>(padded[p + 7]));
+            w[i] = cast<UnsignedInt64>(padded[p]).shiftLeft(56)
+            .bitOr(cast<UnsignedInt64>(padded[p + 1]).shiftLeft(48))
+            .bitOr(cast<UnsignedInt64>(padded[p + 2]).shiftLeft(40))
+            .bitOr(cast<UnsignedInt64>(padded[p + 3]).shiftLeft(32))
+            .bitOr(cast<UnsignedInt64>(padded[p + 4]).shiftLeft(24))
+            .bitOr(cast<UnsignedInt64>(padded[p + 5]).shiftLeft(16))
+            .bitOr(cast<UnsignedInt64>(padded[p + 6]).shiftLeft(8))
+            .bitOr(cast<UnsignedInt64>(padded[p + 7]));
             i += 1;
         }
         loop i < 80 {

@@ -4,7 +4,7 @@ rc := import "type/rc";
 simd := import "type/simd";
 soa := import "type/soa";
 
-Pkt := record #packed { tag: UInt4; len: UInt4; };
+Pkt := record #packed { tag: Nibble; len: Nibble; };
 p := Pkt { tag = 3, len = 9 };
 ov: opt.Option<Int> = .Some(cast<Int>(p.len));
 

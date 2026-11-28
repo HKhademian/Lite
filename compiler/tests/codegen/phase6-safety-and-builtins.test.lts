@@ -85,7 +85,7 @@ checkFault := fn(label: String, src: String, opts: List<String>, needle: String)
 /* 1. Safety preset & flag precedence matrix (O0, O1..O3, Os, Oc, --sanitize, explicit -f* wins regardless of order). */
 nanUncheckedSrc :=
 "io := import \"core/io\";\n" +
-"bits: UInt32 = 2143289344;\n" +
+"bits: UnsignedInt32 = 2143289344;\n" +
 "x := Float32.uncheckedFromBits(bits);\n" +
 "io.outputLine((x =!= x).toText());\n";
 
@@ -228,7 +228,7 @@ checkParity("Float bit casts & uncheckedFma -O0", floatBitsSrc, ["-O0"], "106954
 
 nanFromBitsSrc :=
 "io := import \"core/io\";\n" +
-"nb: UInt64 = 9221120237041090560;\n" +
+"nb: UnsignedInt64 = 9221120237041090560;\n" +
 "x := Float.fromBits(nb);\n" +
 "io.outputLine((x =!= x).toText());\n";
 checkFault("Float64.fromBits NaN faults under default", nanFromBitsSrc, ["-O1"], "ArithmeticPanic");
@@ -248,25 +248,25 @@ softAllSrc :=
 "io := import \"core/io\";\n" +
 "_ := import \"type/int\";\n" +
 "lists := import \"type/list\";\n" +
-"z32: UInt32 = 0;\n" +
-"o32: UInt32 = 1;\n" +
-"m32: UInt32 = 2147483648;\n" +
-"v32: UInt32 = 305419896;\n" +
-"z64: UInt64 = 0;\n" +
-"o64: UInt64 = 1;\n" +
-"two64: UInt64 = 2;\n" +
-"max64: UInt64 = 18446744073709551615;\n" +
-"v64: UInt64 = 72623859790382856;\n" +
-"wm1 := UInt64.mulWide(max64, max64);\n" +
-"wm2 := UInt64.mulWide(max64, two64);\n" +
-"ac1 := UInt64.addWithCarry(max64, o64, false);\n" +
-"ac2 := UInt64.addWithCarry(max64, z64, true);\n" +
-"ac3 := UInt64.addWithCarry(two64, two64, true);\n" +
-"sb1 := UInt64.subWithBorrow(z64, o64, false);\n" +
-"sb2 := UInt64.subWithBorrow(two64, two64, true);\n" +
-"sb3 := UInt64.subWithBorrow(two64, o64, true);\n" +
-"mut buf: List<UInt8> = [1, 2, 3, 4, 5, 6];\n" +
-"src: List<UInt8> = [10, 20, 30, 40, 50];\n" +
+"z32: UnsignedInt32 = 0;\n" +
+"o32: UnsignedInt32 = 1;\n" +
+"m32: UnsignedInt32 = 2147483648;\n" +
+"v32: UnsignedInt32 = 305419896;\n" +
+"z64: UnsignedInt64 = 0;\n" +
+"o64: UnsignedInt64 = 1;\n" +
+"two64: UnsignedInt64 = 2;\n" +
+"max64: UnsignedInt64 = 18446744073709551615;\n" +
+"v64: UnsignedInt64 = 72623859790382856;\n" +
+"wm1 := UnsignedInt64.mulWide(max64, max64);\n" +
+"wm2 := UnsignedInt64.mulWide(max64, two64);\n" +
+"ac1 := UnsignedInt64.addWithCarry(max64, o64, false);\n" +
+"ac2 := UnsignedInt64.addWithCarry(max64, z64, true);\n" +
+"ac3 := UnsignedInt64.addWithCarry(two64, two64, true);\n" +
+"sb1 := UnsignedInt64.subWithBorrow(z64, o64, false);\n" +
+"sb2 := UnsignedInt64.subWithBorrow(two64, two64, true);\n" +
+"sb3 := UnsignedInt64.subWithBorrow(two64, o64, true);\n" +
+"mut buf: List<Byte> = [1, 2, 3, 4, 5, 6];\n" +
+"src: List<Byte> = [10, 20, 30, 40, 50];\n" +
 "List.fillBytes(mut buf, 1, 3, 9);\n" +
 "List.copyBytes(mut buf, 2, src, 1, 3);\n" +
 "List.copyBytes(mut buf, 0, src, 0, 0);\n" +
@@ -297,8 +297,8 @@ expectedSoftAll :=
 "18446744073709551615:true:18446744073709551615:true:0:false|" +
 "1:9:20:30:40:6:1:3:-1\n";
 
-builtinModes: List<String> = ["--builtin-mode=type/int=builtin", "--builtin-mode=type/list=builtin"];
-pureModes: List<String> = ["--builtin-mode=type/int=pure", "--builtin-mode=type/list=pure"];
+builtinModes: List<String> = ["--builtin-mode=type/int=builtin", "--builtin-mode=type/uint=builtin", "--builtin-mode=type/list=builtin"];
+pureModes: List<String> = ["--builtin-mode=type/int=pure", "--builtin-mode=type/uint=pure", "--builtin-mode=type/list=pure"];
 checkParity("soft builtins builtin mode", softAllSrc, builtinModes, expectedSoftAll);
 checkParity("soft builtins pure mode", softAllSrc, pureModes, expectedSoftAll);
 
@@ -319,15 +319,15 @@ checkFault("Int.abs(Int.min) pure faults", absMinSrc, pureModes, "ArithmeticPani
 
 fillOobSrc :=
 "_ := import \"type/list\";\n" +
-"mut buf: List<UInt8> = [1, 2, 3];\n" +
+"mut buf: List<Byte> = [1, 2, 3];\n" +
 "List.fillBytes(mut buf, 2, 2, 0);\n";
 checkFault("List.fillBytes OOB builtin faults", fillOobSrc, builtinModes, "BoundPanic");
 checkFault("List.fillBytes OOB pure faults", fillOobSrc, pureModes, "BoundPanic");
 
 copyOobSrc :=
 "_ := import \"type/list\";\n" +
-"mut dst: List<UInt8> = [1, 2, 3];\n" +
-"src: List<UInt8> = [4, 5];\n" +
+"mut dst: List<Byte> = [1, 2, 3];\n" +
+"src: List<Byte> = [4, 5];\n" +
 "List.copyBytes(mut dst, 1, src, 1, 2);\n";
 checkFault("List.copyBytes OOB builtin faults", copyOobSrc, builtinModes, "BoundPanic");
 checkFault("List.copyBytes OOB pure faults", copyOobSrc, pureModes, "BoundPanic");

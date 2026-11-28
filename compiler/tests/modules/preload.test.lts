@@ -206,16 +206,18 @@ _o3 := fs.writeText(outsideLeak, "lm := import \"../custom_pkg/libmod\";\np := P
 outsideLeakFail := compilerTest.compileFile(tsComp, outsideDir, ["--out", path.join(outsideDir, "ol.ts"), outsideLeak]);
 test.check("imported module preload does not leak across packages (got: " + outsideLeakFail.stderr + ")", outsideLeakFail.status =!= 0 and outsideLeakFail.stderr.contains("Pair"));
 
-/* 8. Default lib/$preload.lt exposes Byte, Int, Float, Double and static bounds */
+/* 8. Default lib/$preload.lt exposes Byte, Nibble, Int, UnsignedInt, Float, and static bounds */
 defaultNumSrc := [
 "io := import \"core/io\";",
 "b: Byte = Byte.MAX;",
-"d: Double = 2.5;",
+"n: Nibble = Nibble.MAX;",
+"d: Float64 = 2.5;",
 "f: Float = d + Float.MIN;",
 "i: Int = 42;",
-"io.outputLine(b, i, f > 2.0, Int8.MIN);"
+"u: UnsignedInt = 99;",
+"io.outputLine(b, n, i, u, f > 2.0, Int8.MIN);"
 ].join("\n");
-runParity("default preload Byte+Int+Float+Double", defaultNumSrc, "preload-default-num.lts", "255 42 true -128\n");
+runParity("default preload Byte+Nibble+Int+UnsignedInt+Float", defaultNumSrc, "preload-default-num.lts", "255 15 42 99 true -128\n");
 
 /* 9. Package-local $preload.lt overriding Int/Float rebinds lexical defaults while keeping Int64/Float64 intact */
 narrowPkgDir := path.join(tmpRoot, "narrow_pkg");

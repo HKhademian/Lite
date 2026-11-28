@@ -33,7 +33,7 @@ pub ArenaStats := record {
 
 /** Pre-allocated packed-byte bump arena with O(1) rewind marks and full reset. */
 pub Arena := record {
-    data: List<UInt8>;
+    data: List<Byte>;
     used: Int;
     cap: Int;
     peak: Int;
@@ -94,13 +94,13 @@ alignUp := fn(value: Int, align: Int): Int {
 /** Creates a packed byte bump arena storing `capacityBytes` bytes (invalid empty arena when `<= 0`). */
 pub Arena.create := fn(capacityBytes: Int): Self {
     if capacityBytes <= 0 {
-        emptyData: List<UInt8> = [];
+        emptyData: List<Byte> = [];
         return Arena { data = emptyData, used = 0, cap = 0, peak = 0, resets = 0, gen = 1 };
     }
-    mut buf: List<UInt8> = [];
+    mut buf: List<Byte> = [];
     var i := 0;
     loop i < capacityBytes {
-        mut buf.pushBack(cast<UInt8>(0));
+        mut buf.pushBack(cast<Byte>(0));
         i = i + 1;
     }
     Arena { data = buf, used = 0, cap = capacityBytes, peak = 0, resets = 0, gen = 1 }
@@ -139,7 +139,7 @@ pub Arena.writeByte := fn(a: mut Self, offset: Int, value: Int): Bool {
     if offset < 0 or offset >= a.cap or value < 0 or value > 255 {
         return false;
     }
-    mut a.data.setAt(offset, cast<UInt8>(value));
+    mut a.data.setAt(offset, cast<Byte>(value));
     true
 };
 
@@ -153,10 +153,10 @@ pub Arena.readByte := fn(a: Self, offset: Int): Int {
 pub Arena.writeInt32 := fn(a: mut Self, offset: Int, value: Int): Bool {
     if offset < 0 or offset + 4 > a.cap { return false; }
     if value < -2147483648 or value > 2147483647 { return false; }
-    mut a.data.setAt(offset, cast<UInt8>(value.bitAnd(255)));
-    mut a.data.setAt(offset + 1, cast<UInt8>(value.shiftRight(8).bitAnd(255)));
-    mut a.data.setAt(offset + 2, cast<UInt8>(value.shiftRight(16).bitAnd(255)));
-    mut a.data.setAt(offset + 3, cast<UInt8>(value.shiftRight(24).bitAnd(255)));
+    mut a.data.setAt(offset, cast<Byte>(value.bitAnd(255)));
+    mut a.data.setAt(offset + 1, cast<Byte>(value.shiftRight(8).bitAnd(255)));
+    mut a.data.setAt(offset + 2, cast<Byte>(value.shiftRight(16).bitAnd(255)));
+    mut a.data.setAt(offset + 3, cast<Byte>(value.shiftRight(24).bitAnd(255)));
     true
 };
 
@@ -228,7 +228,7 @@ pub Arena.stats := fn(a: Self): ArenaStats {
 
 /** Releases the backing buffer of `a` and invalidates active marks. */
 pub Arena.destroy := fn(a: mut Self): Unit {
-    emptyData: List<UInt8> = [];
+    emptyData: List<Byte> = [];
     a.data = emptyData;
     a.used = 0;
     a.cap = 0;

@@ -16130,7 +16130,7 @@ parseCoreTypeOpHardCall := fn(target: String, source: String, labelStart: Int, o
     }
     if runtime == "lite$core$text$bytes:v1" {
         close := syntax.expectSymbol(source, cursor, ")", prefix);
-        bytesKind := "Slice<UInt8>";
+        bytesKind := "Slice<" + numeric.KIND_UINT8 + ">";
         if receiver.constant {
             cStrLit := cLiteral.textLiteralCode(receiver.textValue);
             bytesCode := if target == ir.TARGET_C {

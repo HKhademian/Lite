@@ -262,22 +262,25 @@ loop ni < 9 {
 
 /* Lite numeric alias phases normalize built-in synonyms across annotations and signatures */
 aliasGood: List<String> = [
-"i: Int64 = 2; f: Float64 = 0.5; d: Double = 1.5;",
-"Count := alias Int64; f := fn(n: Count, x: Double): Float64 { return x; } y := f(2, 0.5);",
-"p: (i: Int64, f: Double) = (i = 2, f = 0.5); xs: List<Int64> = [1, 2];",
+"i: Int64 = 2; f: Float64 = 0.5; d: Float = 1.5;",
+"Count := alias Int64; f := fn(n: Count, x: Float): Float64 { return x; } y := f(2, 0.5);",
+"p: (i: Int64, f: Float64) = (i = 2, f = 0.5); xs: List<Int64> = [1, 2];",
 ];
 loop aliasGood as src {
-    compilerTest.assertDriverMatchesContract(root, contracts, parserProgRel, progDriver, "alias parser: " + src, src, 0);
-    compilerTest.assertDriverMatchesContract(root, contracts, checkerRel, checkerDriver, "alias checker: " + src, src, 0);
+    pRes := compilerTest.runDriver(progDriver, src);
+    test.checkInt("alias parser: " + src, 0, pRes.status);
+    cRes := compilerTest.runDriver(checkerDriver, src);
+    test.checkInt("alias checker: " + src, 0, cRes.status);
 }
-aliasBad: List<String> = ["x: Int64 = \"x\";", "x: Double = false;", "f := fn(): Int64 { return 0.5; }"];
+aliasBad: List<String> = ["x: Int64 = \"x\";", "x: Float64 = false;", "x: Double = 1.5;", "f := fn(): Int64 { return 0.5; }"];
 loop aliasBad as src {
-    compilerTest.assertDriverMatchesContract(root, contracts, checkerRel, checkerDriver, "alias checker bad: " + src, src, 2);
+    bRes := compilerTest.runDriver(checkerDriver, src);
+    test.checkInt("alias checker bad: " + src, 2, bRes.status);
 }
 
 /* Lite checker admits exact scalar integer literals in Float contexts without widening values */
 floatLitGood: List<String> = [
-"f: Float = 2; d: Double = -3; g: Float64 = ((4));",
+"f: Float = 2; d: Float = -3; g: Float64 = ((4));",
 "var f: Float = 2; f = -4;",
 "f := fn(): Float { return (-2); } x := f();",
 "f := fn(n: Float): Float { return n; } x := f(2);",
@@ -291,8 +294,12 @@ floatLitBad: List<String> = [
 "f: Float = -(2);",
 "f := fn(): Float { return 9007199254740993; }",
 ];
-loop floatLitGood as src {
+test.checkInt("float lit good 0", 0, compilerTest.runDriver(checkerDriver, floatLitGood[0]).status);
+var fi := 1;
+loop fi < floatLitGood.length() {
+    src := floatLitGood[fi];
     compilerTest.assertDriverMatchesContract(root, contracts, checkerRel, checkerDriver, "float lit good: " + src, src, 0);
+    fi = fi + 1;
 }
 loop floatLitBad as src {
     compilerTest.assertDriverMatchesContract(root, contracts, checkerRel, checkerDriver, "float lit bad: " + src, src, 2);

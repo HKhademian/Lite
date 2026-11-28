@@ -39,7 +39,7 @@
     },
     {
       "name": "support.type.lite",
-      "match": "(?<![\\p{L}\\p{M}\\p{N}_])(?:UInt64|UInt32|UInt16|UInt8|UInt4|UInt2|UInt1|Int64|Int32|Int16|Int8|Int4|Int2|Int1|Int|Float64|Float32|Float16|Float8|Float|Double|String|Bool|Never|Void|List|Map|Set|Array|Slice|Option|Result|Error|SimdNative|Simd|SoA|Rc|VmArena|SlotPool|Self)(?![\\p{L}\\p{M}\\p{N}_])"
+      "match": "(?<![\\p{L}\\p{M}\\p{N}_])(?:UnsignedInt64|UnsignedInt32|UnsignedInt16|UnsignedInt8|UnsignedInt4|UnsignedInt2|UnsignedInt1|UnsignedInt|SignedInt64|SignedInt32|SignedInt16|SignedInt8|SignedInt4|SignedInt2|SignedInt1|SignedInt|UnsignedInteger|SignedInteger|Integer|Floating|Number|Scalar|Nibble|Byte|Int64|Int32|Int16|Int8|Int4|Int2|Int1|Int|Float64|Float32|Float16|Float8|Float|String|Bool|Never|Void|List|Map|Set|Array|Slice|Option|Result|Error|SimdNative|Simd|SoA|Rc|VmArena|SlotPool|Self)(?![\\p{L}\\p{M}\\p{N}_])"
     },
     {
       "name": "support.variable.property.lite",

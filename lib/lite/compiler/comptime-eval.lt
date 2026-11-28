@@ -27,7 +27,7 @@ CellTag := enum {
     Unit;
     Bool;
     Int;
-    UInt;
+    Unsigned;
     Float;
     Str;
     Enum;
@@ -49,7 +49,7 @@ CellTag.name := fn(t: Self): String {
         .Unit { "unit" }
         .Bool { "bool" }
         .Int { "int" }
-        .UInt { "uint" }
+        .Unsigned { "uint" }
         .Float { "float" }
         .Str { "str" }
         .Enum { "enum" }
@@ -474,9 +474,9 @@ makeIntVal := fn(v: Int, kind: String, budget: mut EvalBudget): Int {
     allocCell(CtCell { tag = CellTag.Int, kind = k, intVal = v, floatVal = 0.0, strVal = v.toText(), children = [], keys = [] }, mut budget)
 };
 
-makeUIntVal := fn(v: UInt64, kind: String, budget: mut EvalBudget): Int {
+makeUIntVal := fn(v: UnsignedInt64, kind: String, budget: mut EvalBudget): Int {
     k := if kind == "" { ir.VALUE_KIND_UINT64 } else { kind };
-    allocCell(CtCell { tag = CellTag.UInt, kind = k, intVal = 0, floatVal = 0.0, strVal = v.toText(), children = [], keys = [] }, mut budget)
+    allocCell(CtCell { tag = CellTag.Unsigned, kind = k, intVal = 0, floatVal = 0.0, strVal = v.toText(), children = [], keys = [] }, mut budget)
 };
 
 makeFloatVal := fn(v: Float, kind: String, budget: mut EvalBudget): Int {
@@ -588,7 +588,7 @@ scalarKeyString := fn(valId: Int): String {
     c := ctPool[valId];
     if c.tag == CellTag.Str { return "S:" + c.strVal; }
     if c.tag == CellTag.Int { return "I:" + c.intVal.toText(); }
-    if c.tag == CellTag.UInt { return "U:" + c.strVal; }
+    if c.tag == CellTag.Unsigned { return "U:" + c.strVal; }
     if c.tag == CellTag.Bool { return "B:" + c.intVal.toText(); }
     if c.tag == CellTag.Enum { return "E:" + c.kind + "#" + c.intVal.toText(); }
     "K:" + c.tag.name() + ":" + c.strVal
@@ -601,7 +601,7 @@ formatCtVal := fn(valId: Int): String {
     if c.tag == CellTag.Unit { return "Unit"; }
     if c.tag == CellTag.Bool { return if c.intVal =!= 0 { "true" } else { "false" }; }
     if c.tag == CellTag.Int { return c.intVal.toText(); }
-    if c.tag == CellTag.UInt or c.tag == CellTag.Float or c.tag == CellTag.Str { return c.strVal; }
+    if c.tag == CellTag.Unsigned or c.tag == CellTag.Float or c.tag == CellTag.Str { return c.strVal; }
     if c.tag == CellTag.Enum {
         if c.children.length() == 0 { return c.strVal; }
         mut parts: List<String> = [];
@@ -663,7 +663,7 @@ ctValuesEqual := fn(aId: Int, bId: Int): Bool {
     if a.tag =!= b.tag { return false; }
     if a.tag == CellTag.Unit { return true; }
     if a.tag == CellTag.Bool or a.tag == CellTag.Int { return a.intVal == b.intVal; }
-    if a.tag == CellTag.UInt or a.tag == CellTag.Str { return a.strVal == b.strVal; }
+    if a.tag == CellTag.Unsigned or a.tag == CellTag.Str { return a.strVal == b.strVal; }
     if a.tag == CellTag.Float { return a.floatVal == b.floatVal; }
     if a.tag == CellTag.Enum { return a.intVal == b.intVal and a.children.length() == 0 and b.children.length() == 0; }
     if a.tag == CellTag.Result {
@@ -686,7 +686,7 @@ makeZeroCtVal := fn(kind: String, budget: mut EvalBudget, aliases: List<AliasDec
     }
     if kind == ir.VALUE_KIND_UNIT or kind == ir.VALUE_KIND_NEVER { return makeUnitVal(mut budget); }
     if kind == ir.VALUE_KIND_BOOL { return makeBoolVal(false, kind, mut budget); }
-    if numeric.isUnsignedIntKind(kind) { return makeUIntVal(cast<UInt64>(0), kind, mut budget); }
+    if numeric.isUnsignedIntKind(kind) { return makeUIntVal(cast<UnsignedInt64>(0), kind, mut budget); }
     if numeric.isIntKind(kind) { return makeIntVal(0, kind, mut budget); }
     if numeric.isFloatKind(kind) { return makeFloatVal(0.0, kind, mut budget); }
     if kind == ir.VALUE_KIND_STRING { return makeStrVal("", kind, mut budget); }
@@ -750,10 +750,10 @@ makeZeroCtVal := fn(kind: String, budget: mut EvalBudget, aliases: List<AliasDec
 };
 
 /** Parses an unsigned integer literal text (decimal, 0x, 0b, 0o, ignoring underscores and optional width suffix). */
-parseUInt64Text := fn(raw: String): (value: UInt64, ok: Bool) {
+parseUnsignedInt64Text := fn(raw: String): (value: UnsignedInt64, ok: Bool) {
     var s := raw.trim();
     if s.startsWith("+") { s = s.slice(1, s.length()); }
-    if s == "" or s.startsWith("-") { return (value = cast<UInt64>(0), ok = false); }
+    if s == "" or s.startsWith("-") { return (value = cast<UnsignedInt64>(0), ok = false); }
     uIdx := s.indexOf("u", 0);
     if uIdx >= 0 and not (s.startsWith("0x") or s.startsWith("0X")) {
         s = s.slice(0, uIdx);
@@ -762,12 +762,12 @@ parseUInt64Text := fn(raw: String): (value: UInt64, ok: Bool) {
     } else if s.endsWith("u8") or s.endsWith("u4") or s.endsWith("u2") or s.endsWith("u1") {
         s = s.slice(0, s.length() - 2);
     }
-    var base := cast<UInt64>(10);
+    var base := cast<UnsignedInt64>(10);
     var pos := 0;
-    if s.startsWith("0x") or s.startsWith("0X") { base = cast<UInt64>(16); pos = 2; }
-    else if s.startsWith("0b") or s.startsWith("0B") { base = cast<UInt64>(2); pos = 2; }
-    else if s.startsWith("0o") or s.startsWith("0O") { base = cast<UInt64>(8); pos = 2; }
-    var acc := cast<UInt64>(0);
+    if s.startsWith("0x") or s.startsWith("0X") { base = cast<UnsignedInt64>(16); pos = 2; }
+    else if s.startsWith("0b") or s.startsWith("0B") { base = cast<UnsignedInt64>(2); pos = 2; }
+    else if s.startsWith("0o") or s.startsWith("0O") { base = cast<UnsignedInt64>(8); pos = 2; }
+    var acc := cast<UnsignedInt64>(0);
     var digits := 0;
     loop pos < s.length() {
         ch := s.at(pos);
@@ -782,13 +782,13 @@ parseUInt64Text := fn(raw: String): (value: UInt64, ok: Bool) {
         } else if cp >= 65 and cp <= 70 {
             d = 10 + cp - 65;
         } else {
-            return (value = cast<UInt64>(0), ok = false);
+            return (value = cast<UnsignedInt64>(0), ok = false);
         }
-        if d < 0 or cast<UInt64>(d) >= base { return (value = cast<UInt64>(0), ok = false); }
-        acc = acc * base + cast<UInt64>(d);
+        if d < 0 or cast<UnsignedInt64>(d) >= base { return (value = cast<UnsignedInt64>(0), ok = false); }
+        acc = acc * base + cast<UnsignedInt64>(d);
         digits = digits + 1;
     }
-    if digits == 0 { return (value = cast<UInt64>(0), ok = false); }
+    if digits == 0 { return (value = cast<UnsignedInt64>(0), ok = false); }
     (value = acc, ok = true)
 };
 
@@ -876,7 +876,7 @@ evalCtEnumFrom := fn(source: String, prefix: String, enumKind: String, aliases: 
             matched = argCell.tag == CellTag.Int and di.ok and argCell.intVal == di.value;
         } else if numeric.isUnsignedIntKind(backing) {
             di := types.decodeEnumCaseInt(cInfo.valueCode);
-            matched = argCell.tag == CellTag.UInt and di.ok and argCell.strVal == di.digits;
+            matched = argCell.tag == CellTag.Unsigned and di.ok and argCell.strVal == di.digits;
         } else if numeric.isFloatKind(backing) {
             ft := types.decodeEnumCaseFloatToken(cInfo.valueCode);
             fRes := parseFloatText((if ft.neg { "-" } else { "" }) + ft.digits);
@@ -909,9 +909,9 @@ coerceCtValue := fn(targetKind: String, actualKind: String, valId: Int, budget: 
     if numeric.isSignedIntKind(targetKind) and numeric.isSignedIntKind(actualKind) and c.tag == CellTag.Int {
         return makeIntVal(c.intVal, targetKind, mut budget);
     }
-    if numeric.isUnsignedIntKind(targetKind) and numeric.isUnsignedIntKind(actualKind) and c.tag == CellTag.UInt {
-        uRes := parseUInt64Text(c.strVal);
-        return makeUIntVal(if uRes.ok { uRes.value } else { cast<UInt64>(0) }, targetKind, mut budget);
+    if numeric.isUnsignedIntKind(targetKind) and numeric.isUnsignedIntKind(actualKind) and c.tag == CellTag.Unsigned {
+        uRes := parseUnsignedInt64Text(c.strVal);
+        return makeUIntVal(if uRes.ok { uRes.value } else { cast<UnsignedInt64>(0) }, targetKind, mut budget);
     }
     if types.isUnionKind(targetKind) {
         if types.isUnionKind(actualKind) {
@@ -1364,11 +1364,11 @@ evalComparisonOp := fn(op: String, aId: Int, bId: Int): Bool {
     if (a.tag == CellTag.Int or a.tag == CellTag.Enum) and (b.tag == CellTag.Int or b.tag == CellTag.Enum) {
         return ctx.compareIntegers(op, a.intVal, b.intVal);
     }
-    if a.tag == CellTag.UInt and b.tag == CellTag.UInt {
-        au := parseUInt64Text(a.strVal);
-        bu := parseUInt64Text(b.strVal);
-        av := if au.ok { au.value } else { cast<UInt64>(0) };
-        bv := if bu.ok { bu.value } else { cast<UInt64>(0) };
+    if a.tag == CellTag.Unsigned and b.tag == CellTag.Unsigned {
+        au := parseUnsignedInt64Text(a.strVal);
+        bu := parseUnsignedInt64Text(b.strVal);
+        av := if au.ok { au.value } else { cast<UnsignedInt64>(0) };
+        bv := if bu.ok { bu.value } else { cast<UnsignedInt64>(0) };
         if op == "==" { return av == bv; }
         if op == "=!=" { return av =!= bv; }
         if op == "<" or op == ">!" { return av < bv; }
@@ -1876,24 +1876,24 @@ applyBinaryVal := fn(op: String, lId: Int, rId: Int, budget: mut EvalBudget): Ct
         resK := numeric.promoteNumericKind(l.kind, r.kind);
         return evalCheckedIntBin(op, l.intVal, r.intVal, if resK =!= "" { resK } else { ir.VALUE_KIND_INT }, mut budget);
     }
-    if l.tag == CellTag.UInt and r.tag == CellTag.UInt {
+    if l.tag == CellTag.Unsigned and r.tag == CellTag.Unsigned {
         resK := numeric.promoteNumericKind(l.kind, r.kind);
         rk := if resK =!= "" { resK } else { ir.VALUE_KIND_UINT64 };
-        au := parseUInt64Text(l.strVal);
-        bu := parseUInt64Text(r.strVal);
-        av := if au.ok { au.value } else { cast<UInt64>(0) };
-        bv := if bu.ok { bu.value } else { cast<UInt64>(0) };
-        if (op == "/" or op == "%" or op == ":/" or op == ":%") and bv == cast<UInt64>(0) {
+        au := parseUnsignedInt64Text(l.strVal);
+        bu := parseUnsignedInt64Text(r.strVal);
+        av := if au.ok { au.value } else { cast<UnsignedInt64>(0) };
+        bv := if bu.ok { bu.value } else { cast<UnsignedInt64>(0) };
+        if (op == "/" or op == "%" or op == ":/" or op == ":%") and bv == cast<UnsignedInt64>(0) {
             return CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "unsigned division by zero in compile-time evaluation" };
         }
-        u64Max: UInt64 = 18446744073709551615;
+        u64Max: UnsignedInt64 = 18446744073709551615;
         if op == "+" and bv > u64Max - av {
             return CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "unsigned overflow in compile-time evaluation" };
         }
         if op == "-" and av < bv {
             return CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "unsigned underflow in compile-time evaluation" };
         }
-        if op == "*" and av =!= cast<UInt64>(0) and bv > u64Max / av {
+        if op == "*" and av =!= cast<UnsignedInt64>(0) and bv > u64Max / av {
             return CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "unsigned overflow in compile-time evaluation" };
         }
         rv := if op == "+" { av + bv }
@@ -1901,7 +1901,7 @@ applyBinaryVal := fn(op: String, lId: Int, rId: Int, budget: mut EvalBudget): Ct
         else if op == "*" { av * bv }
         else if op == "/" or op == ":/" { av / bv }
         else { av % bv };
-        if rk =!= ir.VALUE_KIND_UINT64 and (rv > cast<UInt64>(9223372036854775807) or not numeric.intKindFits(rk, cast<Int>(rv))) {
+        if rk =!= ir.VALUE_KIND_UINT64 and (rv > cast<UnsignedInt64>(9223372036854775807) or not numeric.intKindFits(rk, cast<Int>(rv))) {
             return CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "integer outside " + rk + " range" };
         }
         return CtOutcome { ok = true, valId = makeUIntVal(rv, rk, mut budget), flow = FlowKind.None, error = "" };
@@ -3236,8 +3236,8 @@ evalPostfixChain := fn(source: String, exprStart: Int, limitPos: Int, prefix: St
                     valCellId = makeIntVal(if di.ok { di.value } else { 0 }, bk, mut budget);
                 } else if numeric.isUnsignedIntKind(bk) {
                     di := types.decodeEnumCaseInt(cInfo.valueCode);
-                    uRes := parseUInt64Text(if di.ok { di.digits } else { "0" });
-                    valCellId = makeUIntVal(if uRes.ok { uRes.value } else { cast<UInt64>(0) }, bk, mut budget);
+                    uRes := parseUnsignedInt64Text(if di.ok { di.digits } else { "0" });
+                    valCellId = makeUIntVal(if uRes.ok { uRes.value } else { cast<UnsignedInt64>(0) }, bk, mut budget);
                 } else if numeric.isFloatKind(bk) {
                     ft := types.decodeEnumCaseFloatToken(cInfo.valueCode);
                     fRes := parseFloatText((if ft.neg { "-" } else { "" }) + ft.digits);
@@ -3453,8 +3453,8 @@ evalPrimaryAt := fn(source: String, startPos: Int, limitPos: Int, prefix: String
                 res = CtOutcome { ok = true, valId = makeFloatVal(fv, numP.kind, mut budget), flow = FlowKind.None, error = "" };
             } else if numeric.isUnsignedIntKind(numP.kind) {
                 rawU := source.slice(start, numP.next);
-                uRes := parseUInt64Text(rawU);
-                res = CtOutcome { ok = true, valId = makeUIntVal(if uRes.ok { uRes.value } else { cast<UInt64>(0) }, numP.kind, mut budget), flow = FlowKind.None, error = "" };
+                uRes := parseUnsignedInt64Text(rawU);
+                res = CtOutcome { ok = true, valId = makeUIntVal(if uRes.ok { uRes.value } else { cast<UnsignedInt64>(0) }, numP.kind, mut budget), flow = FlowKind.None, error = "" };
             } else {
                 res = CtOutcome { ok = true, valId = makeIntVal(numP.intValue, numP.kind, mut budget), flow = FlowKind.None, error = "" };
             }
@@ -3484,8 +3484,8 @@ evalPrimaryAt := fn(source: String, startPos: Int, limitPos: Int, prefix: String
             res = CtOutcome { ok = true, valId = makeFloatVal(if fRes.ok { fRes.value } else { 0.0 }, numP.kind, mut budget), flow = FlowKind.None, error = "" };
         } else if numeric.isUnsignedIntKind(numP.kind) {
             rawU := source.slice(start, numP.next);
-            uRes := parseUInt64Text(rawU);
-            res = CtOutcome { ok = true, valId = makeUIntVal(if uRes.ok { uRes.value } else { cast<UInt64>(0) }, numP.kind, mut budget), flow = FlowKind.None, error = "" };
+            uRes := parseUnsignedInt64Text(rawU);
+            res = CtOutcome { ok = true, valId = makeUIntVal(if uRes.ok { uRes.value } else { cast<UnsignedInt64>(0) }, numP.kind, mut budget), flow = FlowKind.None, error = "" };
         } else {
             res = CtOutcome { ok = true, valId = makeIntVal(numP.intValue, numP.kind, mut budget), flow = FlowKind.None, error = "" };
         }
@@ -3735,10 +3735,10 @@ evalPrimaryAt := fn(source: String, startPos: Int, limitPos: Int, prefix: String
                     return (outcome = CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "float outside " + dstK + " range" }, next = resNext);
                 }
                 cVid = makeFloatVal(fv, dstK, mut budget);
-            } else if numeric.isFloatKind(dstK) and vCell.tag == CellTag.UInt {
-                uv := parseUInt64Text(vCell.strVal);
-                uVal := if uv.ok { uv.value } else { cast<UInt64>(0) };
-                if not uv.ok or (dstK == ir.VALUE_KIND_FLOAT8 and uVal > cast<UInt64>(448)) or (dstK == ir.VALUE_KIND_FLOAT16 and uVal > cast<UInt64>(65504)) or uVal > cast<UInt64>(9223372036854775807) {
+            } else if numeric.isFloatKind(dstK) and vCell.tag == CellTag.Unsigned {
+                uv := parseUnsignedInt64Text(vCell.strVal);
+                uVal := if uv.ok { uv.value } else { cast<UnsignedInt64>(0) };
+                if not uv.ok or (dstK == ir.VALUE_KIND_FLOAT8 and uVal > cast<UnsignedInt64>(448)) or (dstK == ir.VALUE_KIND_FLOAT16 and uVal > cast<UnsignedInt64>(65504)) or uVal > cast<UnsignedInt64>(9223372036854775807) {
                     return (outcome = CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "float outside " + dstK + " range" }, next = resNext);
                 }
                 cVid = makeFloatVal(cast<Float>(cast<Int>(uVal)), dstK, mut budget);
@@ -3747,10 +3747,10 @@ evalPrimaryAt := fn(source: String, startPos: Int, limitPos: Int, prefix: String
                     return (outcome = CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "float outside " + dstK + " range" }, next = resNext);
                 }
                 cVid = makeFloatVal(vCell.floatVal, dstK, mut budget);
-            } else if numeric.isSignedIntKind(dstK) and vCell.tag == CellTag.UInt {
-                uv := parseUInt64Text(vCell.strVal);
-                uVal := if uv.ok { uv.value } else { cast<UInt64>(0) };
-                if not uv.ok or uVal > cast<UInt64>(9223372036854775807) or not numeric.intKindFits(dstK, cast<Int>(uVal)) {
+            } else if numeric.isSignedIntKind(dstK) and vCell.tag == CellTag.Unsigned {
+                uv := parseUnsignedInt64Text(vCell.strVal);
+                uVal := if uv.ok { uv.value } else { cast<UnsignedInt64>(0) };
+                if not uv.ok or uVal > cast<UnsignedInt64>(9223372036854775807) or not numeric.intKindFits(dstK, cast<Int>(uVal)) {
                     return (outcome = CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "integer outside " + dstK + " range" }, next = resNext);
                 }
                 cVid = makeIntVal(cast<Int>(uVal), dstK, mut budget);
@@ -3758,16 +3758,16 @@ evalPrimaryAt := fn(source: String, startPos: Int, limitPos: Int, prefix: String
                 if vCell.intVal < 0 or (dstK =!= ir.VALUE_KIND_UINT64 and not numeric.intKindFits(dstK, vCell.intVal)) {
                     return (outcome = CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "integer outside " + dstK + " range" }, next = resNext);
                 }
-                cVid = makeUIntVal(cast<UInt64>(vCell.intVal), dstK, mut budget);
+                cVid = makeUIntVal(cast<UnsignedInt64>(vCell.intVal), dstK, mut budget);
             } else if numeric.isSignedIntKind(dstK) and vCell.tag == CellTag.Int {
                 if not numeric.intKindFits(dstK, vCell.intVal) {
                     return (outcome = CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "integer outside " + dstK + " range" }, next = resNext);
                 }
                 cVid = makeIntVal(vCell.intVal, dstK, mut budget);
-            } else if numeric.isUnsignedIntKind(dstK) and vCell.tag == CellTag.UInt {
-                uv := parseUInt64Text(vCell.strVal);
-                uVal := if uv.ok { uv.value } else { cast<UInt64>(0) };
-                if not uv.ok or (dstK =!= ir.VALUE_KIND_UINT64 and (uVal > cast<UInt64>(9223372036854775807) or not numeric.intKindFits(dstK, cast<Int>(uVal)))) {
+            } else if numeric.isUnsignedIntKind(dstK) and vCell.tag == CellTag.Unsigned {
+                uv := parseUnsignedInt64Text(vCell.strVal);
+                uVal := if uv.ok { uv.value } else { cast<UnsignedInt64>(0) };
+                if not uv.ok or (dstK =!= ir.VALUE_KIND_UINT64 and (uVal > cast<UnsignedInt64>(9223372036854775807) or not numeric.intKindFits(dstK, cast<Int>(uVal)))) {
                     return (outcome = CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "integer outside " + dstK + " range" }, next = resNext);
                 }
                 cVid = makeUIntVal(uVal, dstK, mut budget);

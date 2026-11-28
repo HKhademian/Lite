@@ -514,7 +514,7 @@ pub parseNumberWithDefaults := fn(target: String, source: String, position: Int,
         if not negative and intTarget == ir.VALUE_KIND_UINT64 {
             rawDigits := source.slice(digitStart, cursor);
             if not numeric.uint64DigitsFit(rawDigits) {
-                failAt(source, position, prefix, "integer literal outside UInt64 range");
+                failAt(source, position, prefix, "integer literal outside UnsignedInt64 range");
             }
             return (kind = ir.VALUE_KIND_UINT64, code = ir.targetUIntLiteralCode(target, rawDigits), intValue = 0, textValue = rawDigits, constant = false, next = cursor);
         }

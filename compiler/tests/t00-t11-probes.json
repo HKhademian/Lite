@@ -25,8 +25,8 @@
   },
   {
     "id": "numeric.float-aliases",
-    "summary": "Float64 and Double annotations",
-    "source": "f: Float64 = 2.5; d: Double = 3.5; outputLine(f, d);",
+    "summary": "Float64 and Float annotations",
+    "source": "f: Float64 = 2.5; d: Float = 3.5; outputLine(f, d);",
     "test": "numeric widths promote, widen losslessly and range-check"
   },
   {

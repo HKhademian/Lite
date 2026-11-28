@@ -2,7 +2,7 @@
 
 /** Explicit byte-buffer allocator interface with reset capability. */
 pub Allocator := interface {
-    alloc: fn(self: mut Self, bytes: Int): List<UInt8>;
+    alloc: fn(self: mut Self, bytes: Int): List<UnsignedInt8>;
     reset: fn(self: mut Self): Unit;
 };
 
