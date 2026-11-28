@@ -25,7 +25,7 @@ rtOkSrc :=
 "negSeven := -7;\n" +
 "two := 2;\n" +
 "fortyTwo := 42;\n" +
-"io.outputLine(2 + 3, 2 - 3, -6 * 7, negSeven / two, negSeven % two, -fortyTwo, integer.intMin);\n" +
+"io.outputLine(2 + 3, 2 - 3, -6 * 7, negSeven / two, negSeven % two, -fortyTwo, Int64.MIN);\n" +
 "io.outputLine(\"a🙂\".length(), \"a🙂\".at(1), \"a🙂b\".slice(1, 2));\n" +
 "mut src: List<Int> = [1, 2];\n" +
 "mut copy: List<Int> = src;\n" +
@@ -34,9 +34,9 @@ rtOkSrc :=
 compilerTest.assertCompileRunTs(root, tsComp, "runtime helpers ok", rtOkSrc, "5 -1 -42 -3 -1 -42 -9223372036854775808\n2 🙂 🙂\n2 3\n");
 
 rtFaultSrc: List<String> = [
-"integer := import \"type/int\"; io := import \"core/io\"; x := integer.intMax; io.outputLine(x + 1);",
+"integer := import \"type/int\"; io := import \"core/io\"; x := Int64.MAX; io.outputLine(x + 1);",
 "x := 0; io := import \"core/io\"; io.outputLine(1 / x);",
-"integer := import \"type/int\"; io := import \"core/io\"; x := integer.intMin; io.outputLine(-x);",
+"integer := import \"type/int\"; io := import \"core/io\"; x := Int64.MIN; io.outputLine(-x);",
 "io := import \"core/io\"; io.outputLine(\"a\".at(9));",
 ];
 rtFaultPat: List<String> = ["ArithmeticPanic:", "ArithmeticPanic:", "ArithmeticPanic:", "BoundPanic:"];

@@ -381,7 +381,7 @@ intTextSrc := [
 "text := import \"type/string\";",
 "nbsp := String.fromCodePoints([160]).text;",
 "vtab := String.fromCodePoints([11]).text;",
-"io.outputLine(0.toText(), (-42).toText(), integer.intMax.toText(), integer.intMin.toText());",
+"io.outputLine(0.toText(), (-42).toText(), Int64.MAX.toText(), Int64.MIN.toText());",
 "io.outputLine(\"A🙂B\".startsWithAt(1, \"🙂\"), \"A🙂B\".startsWithAt(2, \"B\"), \"A🙂B\".startsWithAt(-1, \"A\"), \"A🙂B\".startsWithAt(3, \"\"));",
 "io.outputLine(\"if_x\".wordAt(0, \"if\"), \"if 🙂\".wordAt(0, \"if\"), \"a🙂b\".wordAt(0, \"a\"), \"if\".wordAt(0, \"if\"));",
 "emptyParts: List<String> = []; onePart: List<String> = [\"x\"]; manyParts: List<String> = [\"a\", \"b\", \"c\"];",

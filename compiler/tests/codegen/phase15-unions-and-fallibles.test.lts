@@ -344,7 +344,7 @@ expectRejectBoth("reject-result-match-nonexhaustive",
 
 expectRejectBoth("reject-type-test-never",
 "f := fn(x: Int | String): Bool { return x: Never; };\n",
-"unsupported type test type Never");
+"cannot test type against Never");
 
 expectRejectBoth("reject-result-invalid-dot-case",
 "f := fn(): Int ! String { .bad(1) };\n",
