@@ -56,7 +56,7 @@ pub String.toCodePoints := fn(text: Self): List<Int> #host;
 pub String.fromCodePoints := fn(points: List<Int>): (ok: Bool, text: String, error: String) #host;
 
 /** Returns a zero-copy read-only UTF-8 byte slice over addressable `text`. */
-pub String.bytes := fn(text: Self): sliceLib.Slice<uintLib.Byte> #host;
+pub String.bytes := fn(text: Self): sliceLib.Slice<uintLib.UnsignedInt8> #host;
 
 /* --- Pure Unicode scalar & UTF-8 / UTF-16 helpers --- */
 

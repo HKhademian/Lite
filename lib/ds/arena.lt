@@ -1,6 +1,7 @@
 /* Bounded bump arenas (packed byte Arena, VM-backed VmArena, and generic TypedArena<T>). */
 
 diag := import "core/diag";
+{ Byte } := import "type/uint";
 
 /** A byte allocation result returned by `Arena` or `VmArena`. */
 pub Slice := record {
