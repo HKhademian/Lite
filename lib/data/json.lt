@@ -1,8 +1,7 @@
 /** Pure RFC-8259 JSON scanner, typed reader, and O(N) string serializer (`data/json`) across TS and C11. */
 
-errLib := import "type/error";
 text := import "type/string";
-tb := import "core/text-builder";
+{ TextBuilder } := import "core/text-builder";
 
 /** Top-level value classification at a JSON token offset. */
 pub JsonKind := enum {
@@ -96,7 +95,7 @@ scanStringToken := fn(source: String, start: Int, decode: Bool): JsonString {
         return JsonString { ok = false, value = "", next = start, error = "expected JSON string" };
     }
     var pos := start + 1;
-    mut out: tb.TextBuilder;
+    mut out: TextBuilder;
     var hasEscapes := false;
     loop true {
         nextQuote := source.indexOf("\"", pos);
@@ -500,21 +499,21 @@ pub findFieldOpt := fn(source: String, objectStart: Int, key: String): Option<In
 /** Decodes a JSON string literal at or after `start`, returning a fallible `String!`. */
 pub parseStringFallible := fn(source: String, start: Int): String! {
     res := readStringAt(source, start);
-    if not res.ok { return .err(errLib.Error.new("JsonError", res.error)); }
+    if not res.ok { return .err(Error.new("JsonError", res.error)); }
     res.value
 };
 
 /** Reads a JSON signed 64-bit integer token at or after `start`, returning a fallible `Int!`. */
 pub parseIntFallible := fn(source: String, start: Int): Int! {
     res := readIntAt(source, start);
-    if not res.ok { return .err(errLib.Error.new("JsonError", res.error)); }
+    if not res.ok { return .err(Error.new("JsonError", res.error)); }
     res.value
 };
 
 /** Reads a JSON boolean literal at or after `start`, returning a fallible `Bool!`. */
 pub parseBoolFallible := fn(source: String, start: Int): Bool! {
     res := readBoolAt(source, start);
-    if not res.ok { return .err(errLib.Error.new("JsonError", res.error)); }
+    if not res.ok { return .err(Error.new("JsonError", res.error)); }
     res.value
 };
 
@@ -606,7 +605,7 @@ ensureRareCtrlChars := fn(): List<String> {
 quoteStringWithCodePoints := fn(value: String): String {
     cps := value.toCodePoints();
     size := cps.length();
-    mut out: tb.TextBuilder;
+    mut out: TextBuilder;
     mut out.append("\"");
     var runStart := 0;
     loop 0..size as i {
@@ -650,7 +649,7 @@ pub quoteString := fn(value: String): String {
         return "\"" + value + "\"";
     }
     size := value.length();
-    mut out: tb.TextBuilder;
+    mut out: TextBuilder;
     mut out.append("\"");
     var runStart := 0;
     loop true {
