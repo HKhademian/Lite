@@ -1,8 +1,8 @@
 /** 3D perspective/orthographic cameras and interactive orbit controller (`gfx/camera`) across TS and C11. */
 
 math := import "math/scalar";
-vec := import "math/vector";
-mat := import "math/matrix";
+{ FVec3, Vec3, Vec4 } := import "math/vector";
+{ FMat4, Mat4 } := import "math/matrix";
 
 /** Projection mode for `Camera3D`. */
 pub ProjectionKind := enum: Int {
@@ -12,9 +12,9 @@ pub ProjectionKind := enum: Int {
 
 /** 3D camera storing eye/target/up basis and perspective or orthographic frustum settings. */
 pub Camera3D := record {
-    eye: vec.FVec3;
-    target: vec.FVec3;
-    up: vec.FVec3;
+    eye: FVec3;
+    target: FVec3;
+    up: FVec3;
     fovYRad: Float;
     aspect: Float;
     near: Float;
@@ -25,7 +25,7 @@ pub Camera3D := record {
 
 /** Constructs a perspective `Camera3D` with vertical field of view `fovYRad` (radians). */
 pub Camera3D.perspective := fn(
-eye: vec.FVec3, target: vec.FVec3, up: vec.FVec3, fovYRad: Float, aspect: Float, near: Float, far: Float
+eye: FVec3, target: FVec3, up: FVec3, fovYRad: Float, aspect: Float, near: Float, far: Float
 ): Self {
     Self {
         =eye,
@@ -42,7 +42,7 @@ eye: vec.FVec3, target: vec.FVec3, up: vec.FVec3, fovYRad: Float, aspect: Float,
 
 /** Constructs an orthographic `Camera3D` with vertical half-extent `halfHeight`. */
 pub Camera3D.orthographic := fn(
-eye: vec.FVec3, target: vec.FVec3, up: vec.FVec3, halfHeight: Float, aspect: Float, near: Float, far: Float
+eye: FVec3, target: FVec3, up: FVec3, halfHeight: Float, aspect: Float, near: Float, far: Float
 ): Self {
     Self {
         =eye,
@@ -58,49 +58,48 @@ eye: vec.FVec3, target: vec.FVec3, up: vec.FVec3, halfHeight: Float, aspect: Flo
 };
 
 /** Computes the right-handed 4x4 view matrix looking from `cam.eye` toward `cam.target`. */
-pub Camera3D.viewMatrix := fn(cam: Self): mat.FMat4 {
-    mat.Mat.lookAt(cam.eye, cam.target, cam.up)
+pub Camera3D.viewMatrix := fn(cam: Self): FMat4 {
+    Mat4.lookAt(cam.eye, cam.target, cam.up)
 };
 
 /** Computes the 4x4 projection matrix (`perspective` or `ortho`). */
-pub Camera3D.projectionMatrix := fn(cam: Self): mat.FMat4 {
+pub Camera3D.projectionMatrix := fn(cam: Self): FMat4 {
     if cam.projection == .Perspective {
-        return mat.Mat.perspective(cam.fovYRad, cam.aspect, cam.near, cam.far);
+        return Mat4.perspective(cam.fovYRad, cam.aspect, cam.near, cam.far);
     }
     hh := cam.orthoHalfHeight;
     hw := hh * cam.aspect;
-    mat.Mat.ortho(-hw, hw, -hh, hh, cam.near, cam.far)
+    Mat4.ortho(-hw, hw, -hh, hh, cam.near, cam.far)
 };
 
 /** Computes combined `projection * view` matrix for transforming world coordinates to clip space. */
-pub Camera3D.viewProjectionMatrix := fn(cam: Self): mat.FMat4 {
+pub Camera3D.viewProjectionMatrix := fn(cam: Self): FMat4 {
     cam.projectionMatrix().mul(cam.viewMatrix())
 };
 
 /** Normalized unit direction pointing from `cam.eye` toward `cam.target`. */
-pub Camera3D.forward := fn(cam: Self): vec.FVec3 {
-    raw := cam.target.sub(cam.eye);
-    if raw.lengthSq() <= 0.000000000001 { vec.vec3(0.0, 0.0, -1.0) } else { raw.normalize() }
+pub Camera3D.forward := fn(cam: Self): FVec3 {
+    cam.target.sub(cam.eye).normalizeOr(Vec3.of(0.0, 0.0, -1.0))
 };
 
 /** Normalized unit right vector perpendicular to `forward` and `cam.up`. */
-pub Camera3D.right := fn(cam: Self): vec.FVec3 {
+pub Camera3D.right := fn(cam: Self): FVec3 {
     fwd := cam.forward();
     var r := fwd.cross(cam.up);
-    if r.lengthSq() <= 0.000000000001 {
-        alt := if math.abs(fwd.y()) < 0.99 { vec.UNIT_Y3 } else { vec.UNIT_Z3 };
+    if r.isNearZero() {
+        alt := if math.abs(fwd.y()) < 0.99 { FVec3.UNIT_Y } else { FVec3.UNIT_Z };
         r = fwd.cross(alt);
     }
     r.normalize()
 };
 
 /** Projects a 3D world point onto pixel coordinates `(sx, sy, ndcZ)` inside `viewportW x viewportH`, or `.None` if behind the camera/outside depth bounds. */
-pub Camera3D.project := fn(cam: Self, worldPoint: vec.FVec3, viewportW: Float, viewportH: Float): Option<vec.FVec3> {
+pub Camera3D.project := fn(cam: Self, worldPoint: FVec3, viewportW: Float, viewportH: Float): Option<FVec3> {
     if viewportW <= 0.0 or viewportH <= 0.0 {
         return .None;
     }
     vp := cam.viewProjectionMatrix();
-    clip := vp.mulVec(vec.vec4(worldPoint.x(), worldPoint.y(), worldPoint.z(), 1.0));
+    clip := vp.mulVec(Vec4.of(worldPoint.x(), worldPoint.y(), worldPoint.z(), 1.0));
     if clip.w() <= 0.0001 {
         return .None;
     }
@@ -113,34 +112,32 @@ pub Camera3D.project := fn(cam: Self, worldPoint: vec.FVec3, viewportW: Float, v
     }
     sx := (ndcX + 1.0) * 0.5 * viewportW;
     sy := (1.0 - ndcY) * 0.5 * viewportH;
-    .Some(vec.vec3(sx, sy, ndcZ))
+    .Some(Vec3.of(sx, sy, ndcZ))
 };
 
 /** Unprojects a viewport pixel `(screenX, screenY)` into a world-space ray `(origin, dir)`, or `.None` if the camera matrix is singular. */
-pub Camera3D.unprojectRay := fn(cam: Self, screenX: Float, screenY: Float, viewportW: Float, viewportH: Float): Option<(origin: vec.FVec3, dir: vec.FVec3)> {
+pub Camera3D.unprojectRay := fn(cam: Self, screenX: Float, screenY: Float, viewportW: Float, viewportH: Float): Option<(origin: FVec3, dir: FVec3)> {
     if viewportW <= 0.0 or viewportH <= 0.0 {
         return .None;
     }
-    invOpt := cam.viewProjectionMatrix().inverse();
-    match invOpt {
-        .None { return .None; }
-        .Some(invVp) {
-            ndcX := (screenX / viewportW) * 2.0 - 1.0;
-            ndcY := 1.0 - (screenY / viewportH) * 2.0;
-            nearWorld := invVp.transformPoint3(vec.vec3(ndcX, ndcY, -1.0));
-            farWorld := invVp.transformPoint3(vec.vec3(ndcX, ndcY, 1.0));
-            dirRaw := farWorld.sub(nearWorld);
-            if dirRaw.lengthSq() > 0.000000000001 {
-                return .Some((origin = nearWorld, dir = dirRaw.normalize()));
-            }
+    if .Some(invVp) := cam.viewProjectionMatrix().inverse() {
+        ndcX := (screenX / viewportW) * 2.0 - 1.0;
+        ndcY := 1.0 - (screenY / viewportH) * 2.0;
+        nearWorld := invVp.transformPoint3(Vec3.of(ndcX, ndcY, -1.0));
+        farWorld := invVp.transformPoint3(Vec3.of(ndcX, ndcY, 1.0));
+        if .Some(dir) := farWorld.sub(nearWorld).tryNormalize() {
+            .Some((origin = nearWorld, =dir))
+        } else {
+            .None
         }
+    } else {
+        .None
     }
-    .None
 };
 
 /** Interactive spherical orbit camera around a 3D `target` point. */
 pub OrbitCamera := record {
-    target: vec.FVec3;
+    target: FVec3;
     yaw: Float;
     pitch: Float;
     distance: Float;
@@ -152,7 +149,7 @@ pub OrbitCamera := record {
 }
 
 /** Constructs an `OrbitCamera` looking at `target` from spherical `(yaw, pitch, distance)` radians/units. */
-pub OrbitCamera.new := fn(target: vec.FVec3, yaw: Float, pitch: Float, distance: Float): Self {
+pub OrbitCamera.new := fn(target: FVec3, yaw: Float, pitch: Float, distance: Float): Self {
     clampedDist := math.clamp(distance, 0.5, 500.0);
     Self {
         =target,
@@ -181,22 +178,22 @@ pub OrbitCamera.zoom := fn(o: mut Self, delta: Float): Unit {
 /** Pans `o.target` along camera right/up directions by `(dx, dy)` world units. */
 pub OrbitCamera.pan := fn(o: mut Self, dx: Float, dy: Float): Unit {
     fwd := o.target.sub(o.eye()).normalize();
-    right := fwd.cross(vec.UNIT_Y3).normalize();
+    right := fwd.cross(FVec3.UNIT_Y).normalize();
     up := right.cross(fwd).normalize();
     o.target = o.target.add(right.scale(dx)).add(up.scale(dy));
 };
 
 /** Computes the current world-space eye position of `o`. */
-pub OrbitCamera.eye := fn(o: Self): vec.FVec3 {
+pub OrbitCamera.eye := fn(o: Self): FVec3 {
     cp := math.cos(o.pitch);
     sp := math.sin(o.pitch);
     cy := math.cos(o.yaw);
     sy := math.sin(o.yaw);
-    offset := vec.vec3(o.distance * cp * sy, o.distance * sp, o.distance * cp * cy);
+    offset := Vec3.of(o.distance * cp * sy, o.distance * sp, o.distance * cp * cy);
     o.target.add(offset)
 };
 
 /** Converts `o` to a perspective `Camera3D` for `aspect = width / height`. */
 pub OrbitCamera.toCamera := fn(o: Self, aspect: Float): Camera3D {
-    Camera3D.perspective(o.eye(), o.target, vec.UNIT_Y3, o.fovYRad, aspect, o.near, o.far)
+    Camera3D.perspective(o.eye(), o.target, FVec3.UNIT_Y, o.fovYRad, aspect, o.near, o.far)
 };

@@ -2,22 +2,22 @@
 
 listMod := import "type/list";
 math := import "math/scalar";
-vec := import "math/vector";
-mat := import "math/matrix";
-xform := import "math/transform";
-color := import "gfx/color";
-surf := import "gfx/surface";
-camera := import "gfx/camera";
+{ FVec3, Vec3, Vec4 } := import "math/vector";
+{ FMat4 } := import "math/matrix";
+{ Transform3D } := import "math/transform";
+{ Color } := import "gfx/color";
+{ Surface, Point } := import "gfx/surface";
+{ Camera3D } := import "gfx/camera";
 
 /** Indexed triangle mesh storing 3D object-space positions and triangle index triples. */
 pub Mesh := record {
-    vertices: List<vec.FVec3>;
+    vertices: List<FVec3>;
     indices: List<Int>;
 }
 
 /** Surface shading parameters controlling diffuse, specular highlight, wireframe overlay, and culling. */
 pub Material := record {
-    baseColor: color.Color;
+    baseColor: Color;
     ambient: Float;
     diffuse: Float;
     specular: Float;
@@ -27,7 +27,7 @@ pub Material := record {
 }
 
 /** Constructs a matte material tinted with `baseColor`. */
-pub Material.matte := fn(baseColor: color.Color): Self {
+pub Material.matte := fn(baseColor: Color): Self {
     Self {
         =baseColor,
         ambient = 0.24,
@@ -40,7 +40,7 @@ pub Material.matte := fn(baseColor: color.Color): Self {
 };
 
 /** Constructs a glossy specular material tinted with `baseColor`. */
-pub Material.glossy := fn(baseColor: color.Color): Self {
+pub Material.glossy := fn(baseColor: Color): Self {
     Self {
         =baseColor,
         ambient = 0.20,
@@ -80,14 +80,14 @@ pub Material.withDoubleSided := fn(m: Self, doubleSided: Bool): Self {
 
 /** World-space directional light illuminating a `Scene`. */
 pub DirectionalLight := record {
-    direction: vec.FVec3;
-    color: color.Color;
+    direction: FVec3;
+    color: Color;
     intensity: Float;
 }
 
 /** Constructs a `DirectionalLight` shining in direction `dir` (vector toward surface; normalized automatically). */
-pub DirectionalLight.new := fn(dir: vec.FVec3, c: color.Color, intensity: Float): Self {
-    norm := if dir.lengthSq() <= 0.000000000001 { vec.vec3(-0.4, -0.8, -0.4).normalize() } else { dir.normalize() };
+pub DirectionalLight.new := fn(dir: FVec3, c: Color, intensity: Float): Self {
+    norm := dir.normalizeOr(Vec3.of(-0.4, -0.8, -0.4).normalize());
     Self {
         direction = norm,
         color = c,
@@ -105,7 +105,7 @@ pub RenderStats := record {
 /** One placed mesh object inside a 3D `Scene`. */
 pub MeshInstance := record {
     mesh: Mesh;
-    transform: xform.Transform3D;
+    transform: Transform3D;
     material: Material;
 }
 
@@ -113,8 +113,8 @@ pub MeshInstance := record {
 pub Scene := record {
     instances: List<MeshInstance>;
     light: DirectionalLight;
-    ambientColor: color.Color;
-    fogColor: color.Color;
+    ambientColor: Color;
+    fogColor: Color;
     fogStart: Float;
     fogEnd: Float;
 }
@@ -123,9 +123,9 @@ pub Scene := record {
 pub Scene.new := fn(): Self {
     Self {
         instances = [],
-        light = DirectionalLight.new(vec.vec3(-0.5, -0.85, -0.35), color.Color.WHITE, 1.05),
-        ambientColor = color.Color.fromRgb(0.55, 0.65, 0.80),
-        fogColor = color.Color.fromRgb(0.05, 0.07, 0.12),
+        light = DirectionalLight.new(Vec3.of(-0.5, -0.85, -0.35), Color.WHITE, 1.05),
+        ambientColor = Color.fromRgb(0.55, 0.65, 0.80),
+        fogColor = Color.fromRgb(0.05, 0.07, 0.12),
         fogStart = 0.0,
         fogEnd = 0.0
     }
@@ -137,7 +137,7 @@ pub Scene.clear := fn(s: mut Self): Unit {
 };
 
 /** Appends a transformed mesh instance to `s`. */
-pub Scene.add := fn(s: mut Self, mesh: Mesh, transform: xform.Transform3D, material: Material): Unit {
+pub Scene.add := fn(s: mut Self, mesh: Mesh, transform: Transform3D, material: Material): Unit {
     mut s.instances.pushBack(MeshInstance { =mesh, =transform, =material });
 };
 
@@ -147,7 +147,7 @@ pub Scene.setLight := fn(s: mut Self, light: DirectionalLight): Unit {
 };
 
 /** Configures linear world-distance fog (`endDist <= startDist` disables fog). */
-pub Scene.setFog := fn(s: mut Self, fogColor: color.Color, startDist: Float, endDist: Float): Unit {
+pub Scene.setFog := fn(s: mut Self, fogColor: Color, startDist: Float, endDist: Float): Unit {
     s.fogColor = fogColor;
     s.fogStart = startDist;
     s.fogEnd = endDist;
@@ -174,44 +174,44 @@ pub Mesh.box := fn(width: Float, height: Float, depth: Float): Self {
     hx := width * 0.5;
     hy := height * 0.5;
     hz := depth * 0.5;
-    mut verts: List<vec.FVec3> = [];
+    mut verts: List<FVec3> = [];
     mut idxs: List<Int> = [];
 
     /* 0..3 Front (+Z), 4..7 Back (-Z), 8..11 Right (+X), 12..15 Left (-X), 16..19 Top (+Y), 20..23 Bottom (-Y) */
-    mut verts.pushBack(vec.vec3(-hx, -hy, hz));
-    mut verts.pushBack(vec.vec3(hx, -hy, hz));
-    mut verts.pushBack(vec.vec3(hx, hy, hz));
-    mut verts.pushBack(vec.vec3(-hx, hy, hz));
+    mut verts.pushBack(Vec3.of(-hx, -hy, hz));
+    mut verts.pushBack(Vec3.of(hx, -hy, hz));
+    mut verts.pushBack(Vec3.of(hx, hy, hz));
+    mut verts.pushBack(Vec3.of(-hx, hy, hz));
     pushQuad(mut idxs, 0, 1, 2, 3);
 
-    mut verts.pushBack(vec.vec3(hx, -hy, -hz));
-    mut verts.pushBack(vec.vec3(-hx, -hy, -hz));
-    mut verts.pushBack(vec.vec3(-hx, hy, -hz));
-    mut verts.pushBack(vec.vec3(hx, hy, -hz));
+    mut verts.pushBack(Vec3.of(hx, -hy, -hz));
+    mut verts.pushBack(Vec3.of(-hx, -hy, -hz));
+    mut verts.pushBack(Vec3.of(-hx, hy, -hz));
+    mut verts.pushBack(Vec3.of(hx, hy, -hz));
     pushQuad(mut idxs, 4, 5, 6, 7);
 
-    mut verts.pushBack(vec.vec3(hx, -hy, hz));
-    mut verts.pushBack(vec.vec3(hx, -hy, -hz));
-    mut verts.pushBack(vec.vec3(hx, hy, -hz));
-    mut verts.pushBack(vec.vec3(hx, hy, hz));
+    mut verts.pushBack(Vec3.of(hx, -hy, hz));
+    mut verts.pushBack(Vec3.of(hx, -hy, -hz));
+    mut verts.pushBack(Vec3.of(hx, hy, -hz));
+    mut verts.pushBack(Vec3.of(hx, hy, hz));
     pushQuad(mut idxs, 8, 9, 10, 11);
 
-    mut verts.pushBack(vec.vec3(-hx, -hy, -hz));
-    mut verts.pushBack(vec.vec3(-hx, -hy, hz));
-    mut verts.pushBack(vec.vec3(-hx, hy, hz));
-    mut verts.pushBack(vec.vec3(-hx, hy, -hz));
+    mut verts.pushBack(Vec3.of(-hx, -hy, -hz));
+    mut verts.pushBack(Vec3.of(-hx, -hy, hz));
+    mut verts.pushBack(Vec3.of(-hx, hy, hz));
+    mut verts.pushBack(Vec3.of(-hx, hy, -hz));
     pushQuad(mut idxs, 12, 13, 14, 15);
 
-    mut verts.pushBack(vec.vec3(-hx, hy, hz));
-    mut verts.pushBack(vec.vec3(hx, hy, hz));
-    mut verts.pushBack(vec.vec3(hx, hy, -hz));
-    mut verts.pushBack(vec.vec3(-hx, hy, -hz));
+    mut verts.pushBack(Vec3.of(-hx, hy, hz));
+    mut verts.pushBack(Vec3.of(hx, hy, hz));
+    mut verts.pushBack(Vec3.of(hx, hy, -hz));
+    mut verts.pushBack(Vec3.of(-hx, hy, -hz));
     pushQuad(mut idxs, 16, 17, 18, 19);
 
-    mut verts.pushBack(vec.vec3(-hx, -hy, -hz));
-    mut verts.pushBack(vec.vec3(hx, -hy, -hz));
-    mut verts.pushBack(vec.vec3(hx, -hy, hz));
-    mut verts.pushBack(vec.vec3(-hx, -hy, hz));
+    mut verts.pushBack(Vec3.of(-hx, -hy, -hz));
+    mut verts.pushBack(Vec3.of(hx, -hy, -hz));
+    mut verts.pushBack(Vec3.of(hx, -hy, hz));
+    mut verts.pushBack(Vec3.of(-hx, -hy, hz));
     pushQuad(mut idxs, 20, 21, 22, 23);
 
     Self { vertices = verts, indices = idxs }
@@ -226,33 +226,25 @@ pub Mesh.cube := fn(size: Float): Self {
 pub Mesh.plane := fn(width: Float, depth: Float, segsX: Int, segsZ: Int): Self {
     nx := if segsX < 1 { 1 } else { segsX };
     nz := if segsZ < 1 { 1 } else { segsZ };
-    mut verts: List<vec.FVec3> = [];
+    mut verts: List<FVec3> = [];
     mut idxs: List<Int> = [];
-    var iz := 0;
-    loop iz <= nz {
+    loop 0..=nz as iz {
         vz := ((iz * 1.0) / (nz * 1.0) - 0.5) * depth;
-        var ix := 0;
-        loop ix <= nx {
+        loop 0..=nx as ix {
             vx := ((ix * 1.0) / (nx * 1.0) - 0.5) * width;
-            mut verts.pushBack(vec.vec3(vx, 0.0, vz));
-            ix += 1;
+            mut verts.pushBack(Vec3.of(vx, 0.0, vz));
         }
-        iz += 1;
     }
     stride := nx + 1;
-    var z := 0;
-    loop z < nz {
-        var x := 0;
-        loop x < nx {
+    loop 0..nz as z {
+        loop 0..nx as x {
             tl := z * stride + x;
             tr := tl + 1;
             bl := (z + 1) * stride + x;
             br := bl + 1;
             pushTri(mut idxs, tl, bl, br);
             pushTri(mut idxs, tl, br, tr);
-            x += 1;
         }
-        z += 1;
     }
     Self { vertices = verts, indices = idxs }
 };
@@ -261,37 +253,29 @@ pub Mesh.plane := fn(width: Float, depth: Float, segsX: Int, segsZ: Int): Self {
 pub Mesh.sphere := fn(radius: Float, rings: Int, sectors: Int): Self {
     rCnt := if rings < 3 { 3 } else { rings };
     sCnt := if sectors < 4 { 4 } else { sectors };
-    mut verts: List<vec.FVec3> = [];
+    mut verts: List<FVec3> = [];
     mut idxs: List<Int> = [];
-    var r := 0;
-    loop r <= rCnt {
+    loop 0..=rCnt as r {
         phi := ((r * 1.0) / (rCnt * 1.0)) * math.PI;
         sp := math.sin(phi);
         cp := math.cos(phi);
-        var s := 0;
-        loop s <= sCnt {
+        loop 0..=sCnt as s {
             theta := ((s * 1.0) / (sCnt * 1.0)) * math.TAU;
             st := math.sin(theta);
             ct := math.cos(theta);
-            mut verts.pushBack(vec.vec3(radius * sp * ct, radius * cp, radius * sp * st));
-            s += 1;
+            mut verts.pushBack(Vec3.of(radius * sp * ct, radius * cp, radius * sp * st));
         }
-        r += 1;
     }
     stride := sCnt + 1;
-    var ri := 0;
-    loop ri < rCnt {
-        var si := 0;
-        loop si < sCnt {
+    loop 0..rCnt as ri {
+        loop 0..sCnt as si {
             a := ri * stride + si;
             b := a + stride;
             c := b + 1;
             d := a + 1;
             if ri > 0 { pushTri(mut idxs, a, d, b); }
             if ri + 1 < rCnt { pushTri(mut idxs, d, c, b); }
-            si += 1;
         }
-        ri += 1;
     }
     Self { vertices = verts, indices = idxs }
 };
@@ -300,22 +284,19 @@ pub Mesh.sphere := fn(radius: Float, rings: Int, sectors: Int): Self {
 pub Mesh.cylinder := fn(radius: Float, height: Float, sectors: Int): Self {
     sCnt := if sectors < 3 { 3 } else { sectors };
     hy := height * 0.5;
-    mut verts: List<vec.FVec3> = [];
+    mut verts: List<FVec3> = [];
     mut idxs: List<Int> = [];
     /* 0 = top center, 1 = bottom center */
-    mut verts.pushBack(vec.vec3(0.0, hy, 0.0));
-    mut verts.pushBack(vec.vec3(0.0, -hy, 0.0));
-    var i := 0;
-    loop i < sCnt {
+    mut verts.pushBack(Vec3.of(0.0, hy, 0.0));
+    mut verts.pushBack(Vec3.of(0.0, -hy, 0.0));
+    loop 0..sCnt as i {
         ang := ((i * 1.0) / (sCnt * 1.0)) * math.TAU;
         px := radius * math.cos(ang);
         pz := radius * math.sin(ang);
-        mut verts.pushBack(vec.vec3(px, hy, pz));
-        mut verts.pushBack(vec.vec3(px, -hy, pz));
-        i += 1;
+        mut verts.pushBack(Vec3.of(px, hy, pz));
+        mut verts.pushBack(Vec3.of(px, -hy, pz));
     }
-    var j := 0;
-    loop j < sCnt {
+    loop 0..sCnt as j {
         nextJ := (j + 1) % sCnt;
         t0 := 2 + j * 2;
         b0 := t0 + 1;
@@ -324,7 +305,6 @@ pub Mesh.cylinder := fn(radius: Float, height: Float, sectors: Int): Self {
         pushTri(mut idxs, 0, t1, t0);
         pushTri(mut idxs, 1, b0, b1);
         pushQuad(mut idxs, t0, t1, b1, b0);
-        j += 1;
     }
     Self { vertices = verts, indices = idxs }
 };
@@ -333,38 +313,30 @@ pub Mesh.cylinder := fn(radius: Float, height: Float, sectors: Int): Self {
 pub Mesh.torus := fn(majorRadius: Float, minorRadius: Float, majorSegs: Int, minorSegs: Int): Self {
     maj := if majorSegs < 6 { 6 } else { majorSegs };
     minS := if minorSegs < 4 { 4 } else { minorSegs };
-    mut verts: List<vec.FVec3> = [];
+    mut verts: List<FVec3> = [];
     mut idxs: List<Int> = [];
-    var i := 0;
-    loop i <= maj {
+    loop 0..=maj as i {
         u := ((i * 1.0) / (maj * 1.0)) * math.TAU;
         cu := math.cos(u);
         su := math.sin(u);
-        var j := 0;
-        loop j <= minS {
+        loop 0..=minS as j {
             v := ((j * 1.0) / (minS * 1.0)) * math.TAU;
             cv := math.cos(v);
             sv := math.sin(v);
             ring := majorRadius + (minorRadius * cv);
-            mut verts.pushBack(vec.vec3(ring * cu, minorRadius * sv, ring * su));
-            j += 1;
+            mut verts.pushBack(Vec3.of(ring * cu, minorRadius * sv, ring * su));
         }
-        i += 1;
     }
     stride := minS + 1;
-    var mi := 0;
-    loop mi < maj {
-        var ni := 0;
-        loop ni < minS {
+    loop 0..maj as mi {
+        loop 0..minS as ni {
             a := mi * stride + ni;
             b := (mi + 1) * stride + ni;
             c := b + 1;
             d := a + 1;
             pushTri(mut idxs, a, b, d);
             pushTri(mut idxs, d, b, c);
-            ni += 1;
         }
-        mi += 1;
     }
     Self { vertices = verts, indices = idxs }
 };
@@ -373,12 +345,12 @@ pub Mesh.torus := fn(majorRadius: Float, minorRadius: Float, majorSegs: Int, min
 pub Mesh.pyramid := fn(baseSize: Float, height: Float): Self {
     hs := baseSize * 0.5;
     hy := height * 0.5;
-    verts: List<vec.FVec3> = [
-    vec.vec3(-hs, -hy, -hs),
-    vec.vec3(hs, -hy, -hs),
-    vec.vec3(hs, -hy, hs),
-    vec.vec3(-hs, -hy, hs),
-    vec.vec3(0.0, hy, 0.0)
+    verts: List<FVec3> = [
+    Vec3.of(-hs, -hy, -hs),
+    Vec3.of(hs, -hy, -hs),
+    Vec3.of(hs, -hy, hs),
+    Vec3.of(-hs, -hy, hs),
+    Vec3.of(0.0, hy, 0.0)
     ];
     mut idxs: List<Int> = [];
     pushQuad(mut idxs, 0, 1, 2, 3);
@@ -391,13 +363,13 @@ pub Mesh.pyramid := fn(baseSize: Float, height: Float): Self {
 
 /** Creates a regular octahedron centered at the origin with vertex radius `radius`. */
 pub Mesh.octahedron := fn(radius: Float): Self {
-    verts: List<vec.FVec3> = [
-    vec.vec3(0.0, radius, 0.0),
-    vec.vec3(radius, 0.0, 0.0),
-    vec.vec3(0.0, 0.0, radius),
-    vec.vec3(-radius, 0.0, 0.0),
-    vec.vec3(0.0, 0.0, -radius),
-    vec.vec3(0.0, -radius, 0.0)
+    verts: List<FVec3> = [
+    Vec3.of(0.0, radius, 0.0),
+    Vec3.of(radius, 0.0, 0.0),
+    Vec3.of(0.0, 0.0, radius),
+    Vec3.of(-radius, 0.0, 0.0),
+    Vec3.of(0.0, 0.0, -radius),
+    Vec3.of(0.0, -radius, 0.0)
     ];
     idxs: List<Int> = [
     0, 2, 1, 0, 1, 4, 0, 4, 3, 0, 3, 2,
@@ -420,7 +392,7 @@ powSpec := fn(base: Float, expVal: Float): Float {
     acc
 };
 
-shadeFace := fn(s: Scene, matDef: Material, worldPos: vec.FVec3, normal: vec.FVec3, camPos: vec.FVec3, toLight: vec.FVec3): color.Color {
+shadeFace := fn(s: Scene, matDef: Material, worldPos: FVec3, normal: FVec3, camPos: FVec3, toLight: FVec3): Color {
     nDotL := math.max(0.0, normal.dot(toLight));
     viewDir := camPos.sub(worldPos).normalize();
     halfVec := toLight.add(viewDir).normalize();
@@ -439,11 +411,11 @@ shadeFace := fn(s: Scene, matDef: Material, worldPos: vec.FVec3, normal: vec.FVe
     lightG := s.light.color.g;
     lightB := s.light.color.b;
 
-    var r := (baseR * (ambR + (diffScale * lightR))) + (specScale * lightR);
-    var g := (baseG * (ambG + (diffScale * lightG))) + (specScale * lightG);
-    var b := (baseB * (ambB + (diffScale * lightB))) + (specScale * lightB);
+    r := (baseR * (ambR + (diffScale * lightR))) + (specScale * lightR);
+    g := (baseG * (ambG + (diffScale * lightG))) + (specScale * lightG);
+    b := (baseB * (ambB + (diffScale * lightB))) + (specScale * lightB);
 
-    shaded := color.Color.fromRgba(math.clamp(r, 0.0, 1.0), math.clamp(g, 0.0, 1.0), math.clamp(b, 0.0, 1.0), matDef.baseColor.a);
+    shaded := Color.fromRgba(math.clamp(r, 0.0, 1.0), math.clamp(g, 0.0, 1.0), math.clamp(b, 0.0, 1.0), matDef.baseColor.a);
     if s.fogEnd > s.fogStart {
         dist := camPos.sub(worldPos).length();
         fogFactor := math.clamp((dist - s.fogStart) / (s.fogEnd - s.fogStart), 0.0, 1.0);
@@ -452,8 +424,8 @@ shadeFace := fn(s: Scene, matDef: Material, worldPos: vec.FVec3, normal: vec.FVe
     shaded
 };
 
-/** Renders all mesh instances in `s` onto `surf` using `cam` and back-to-front painter depth sorting. */
-pub Scene.render := fn(s: Self, surfObj: surf.Surface, cam: camera.Camera3D, viewportW: Float, viewportH: Float): RenderStats {
+/** Renders all mesh instances in `s` onto `surfObj` using `cam` and back-to-front painter depth sorting. */
+pub Scene.render := fn(s: Self, surfObj: Surface, cam: Camera3D, viewportW: Float, viewportH: Float): RenderStats {
     if viewportW <= 0.0 or viewportH <= 0.0 {
         return RenderStats { totalTriangles = 0, drawnTriangles = 0, culledTriangles = 0 };
     }
@@ -468,7 +440,7 @@ pub Scene.render := fn(s: Self, surfObj: surf.Surface, cam: camera.Camera3D, vie
     mut triCx: List<Float> = [];
     mut triCy: List<Float> = [];
     mut triDepth: List<Float> = [];
-    mut triColor: List<color.Color> = [];
+    mut triColor: List<Color> = [];
     mut triWire: List<Bool> = [];
     var totalTris := 0;
     var culledTris := 0;
@@ -483,16 +455,15 @@ pub Scene.render := fn(s: Self, surfObj: surf.Surface, cam: camera.Camera3D, vie
         modelMat := inst.transform.toMat4();
         mvp := vp.mul(modelMat);
 
-        mut worldPts: List<vec.FVec3> = [];
+        mut worldPts: List<FVec3> = [];
         mut scrX: List<Float> = [];
         mut scrY: List<Float> = [];
         mut clipW: List<Float> = [];
         mut ndcZ: List<Float> = [];
-        var vi := 0;
-        loop vi < vCount {
+        loop 0..vCount as vi {
             lp := mesh.vertices[vi];
             wp := modelMat.transformPoint3(lp);
-            clip := mvp.mulVec(vec.vec4(lp.x(), lp.y(), lp.z(), 1.0));
+            clip := mvp.mulVec(Vec4.of(lp.x(), lp.y(), lp.z(), 1.0));
             wVal := clip.w();
             invW := if math.abs(wVal) > 0.0001 { 1.0 / wVal } else { 1.0 };
             sx := ((clip.x() * invW) + 1.0) * 0.5 * viewportW;
@@ -502,7 +473,6 @@ pub Scene.render := fn(s: Self, surfObj: surf.Surface, cam: camera.Camera3D, vie
             mut scrY.pushBack(sy);
             mut clipW.pushBack(wVal);
             mut ndcZ.pushBack(clip.z() * invW);
-            vi += 1;
         }
 
         triEnd := iCount - 2;
@@ -544,7 +514,7 @@ pub Scene.render := fn(s: Self, surfObj: surf.Surface, cam: camera.Camera3D, vie
             pb := worldPts[ib];
             pc := worldPts[ic];
             rawNormal := pb.sub(pa).cross(pc.sub(pa));
-            if rawNormal.lengthSq() <= 0.000000000001 {
+            if rawNormal.isNearZero() {
                 culledTris += 1;
                 continue;
             }
@@ -573,21 +543,19 @@ pub Scene.render := fn(s: Self, surfObj: surf.Surface, cam: camera.Camera3D, vie
     drawn := triDepth.length();
     if drawn > 0 {
         order := listMod.sortIndicesBy(drawn, fn(a: Int, b: Int): Bool { triDepth[a] >= triDepth[b] });
-        var oi := 0;
-        loop oi < drawn {
+        loop 0..drawn as oi {
             idx := order[oi];
-            p0 := surf.Point.of(triAx[idx], triAy[idx]);
-            p1 := surf.Point.of(triBx[idx], triBy[idx]);
-            p2 := surf.Point.of(triCx[idx], triCy[idx]);
+            p0 := Point.of(triAx[idx], triAy[idx]);
+            p1 := Point.of(triBx[idx], triBy[idx]);
+            p2 := Point.of(triCx[idx], triCy[idx]);
             col := triColor[idx];
             surfObj.fillTriangle(p0, p1, p2, col);
             if triWire[idx] {
-                edgeCol := col.lerp(color.Color.WHITE, 0.35);
+                edgeCol := col.lerp(Color.WHITE, 0.35);
                 surfObj.strokeLine(p0, p1, 1.0, edgeCol);
                 surfObj.strokeLine(p1, p2, 1.0, edgeCol);
                 surfObj.strokeLine(p2, p0, 1.0, edgeCol);
             }
-            oi += 1;
         }
     }
     RenderStats { totalTriangles = totalTris, drawnTriangles = drawn, culledTriangles = culledTris }
@@ -595,24 +563,22 @@ pub Scene.render := fn(s: Self, surfObj: surf.Surface, cam: camera.Camera3D, vie
 
 /** Draws a 3D reference ground grid at world elevation `y` spanning `[-halfExtent*step, +halfExtent*step]` along X and Z. */
 pub renderWireframeGrid := fn(
-surfObj: surf.Surface, cam: camera.Camera3D, viewportW: Float, viewportH: Float, halfExtent: Int, step: Float, y: Float, lineColor: color.Color
+surfObj: Surface, cam: Camera3D, viewportW: Float, viewportH: Float, halfExtent: Int, step: Float, y: Float, lineColor: Color
 ): Unit {
     ext := halfExtent * step;
-    var i := -halfExtent;
-    loop i <= halfExtent {
+    loop -halfExtent..=halfExtent as i {
         coord := i * step;
-        x0 := cam.project(vec.vec3(coord, y, -ext), viewportW, viewportH);
-        x1 := cam.project(vec.vec3(coord, y, ext), viewportW, viewportH);
+        x0 := cam.project(Vec3.of(coord, y, -ext), viewportW, viewportH);
+        x1 := cam.project(Vec3.of(coord, y, ext), viewportW, viewportH);
         match (x0, x1) {
-            (.Some(a), .Some(b)) { surfObj.strokeLine(surf.Point.of(a.x(), a.y()), surf.Point.of(b.x(), b.y()), 1.0, lineColor); }
+            (.Some(a), .Some(b)) { surfObj.strokeLine(Point.of(a.x(), a.y()), Point.of(b.x(), b.y()), 1.0, lineColor); }
             _ { }
         }
-        z0 := cam.project(vec.vec3(-ext, y, coord), viewportW, viewportH);
-        z1 := cam.project(vec.vec3(ext, y, coord), viewportW, viewportH);
+        z0 := cam.project(Vec3.of(-ext, y, coord), viewportW, viewportH);
+        z1 := cam.project(Vec3.of(ext, y, coord), viewportW, viewportH);
         match (z0, z1) {
-            (.Some(a), .Some(b)) { surfObj.strokeLine(surf.Point.of(a.x(), a.y()), surf.Point.of(b.x(), b.y()), 1.0, lineColor); }
+            (.Some(a), .Some(b)) { surfObj.strokeLine(Point.of(a.x(), a.y()), Point.of(b.x(), b.y()), 1.0, lineColor); }
             _ { }
         }
-        i += 1;
     }
 };
