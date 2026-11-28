@@ -27,8 +27,7 @@ var mut life: List<Int> = [];
 var mut maxLife: List<Int> = [];
 var mut hueIdx: List<Int> = [];
 
-var initIdx := 0;
-loop initIdx < MAX_PARTICLES {
+loop 0..MAX_PARTICLES as _i {
     mut hGen.pushBack(0);
     mut px.pushBack(0);
     mut py.pushBack(0);
@@ -37,7 +36,6 @@ loop initIdx < MAX_PARTICLES {
     mut life.pushBack(0);
     mut maxLife.pushBack(1);
     mut hueIdx.pushBack(0);
-    initIdx += 1;
 }
 
 var rng := 2463534242;
@@ -46,7 +44,7 @@ var tick := 0;
 
 nextRand := fn(): Int {
     rng = ((rng * 1103515245) + 12345) % 2147483647;
-    if rng < 0 { rng = 0 - rng; }
+    if rng < 0 { rng = -rng; }
     rng
 };
 
@@ -74,13 +72,11 @@ spawnOne := fn(x: Int, y: Int, dx: Int, dy: Int, ttl: Int, colorIdx: Int): Unit 
 };
 
 spawnBurst := fn(cx: Int, cy: Int, count: Int, chime: Bool): Unit {
-    var k := 0;
-    loop k < count {
+    loop 0..count as k {
         dx := (nextRand() % 49) - 24;
-        dy := 0 - ((nextRand() % 38) + 12);
+        dy := -((nextRand() % 38) + 12);
         ttl := 35 + (nextRand() % 45);
         spawnOne(cx, cy, dx, dy, ttl, k + tick);
-        k += 1;
     }
     if chime {
         freqs: [Int; 5] = [392, 440, 523, 587, 659];
