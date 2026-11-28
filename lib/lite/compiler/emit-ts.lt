@@ -2025,6 +2025,29 @@ emitExtraCanvasHelpers := fn(calls: String): Unit {
     usesTexture := usesBuiltin(calls, "extraCanvasCreateTexture") or usesBuiltin(calls, "extraCanvasSetTexturePixel") or
     usesBuiltin(calls, "extraCanvasBlit") or usesBuiltin(calls, "extraCanvasBlitScaled") or
     usesBuiltin(calls, "extraCanvasDestroyTexture");
+    usesOpen := usesBuiltin(calls, "extraCanvasOpen");
+    usesRun := usesBuiltin(calls, "extraCanvasRun");
+    usesPoll := usesBuiltin(calls, "extraCanvasPoll") or usesRun;
+    usesPresent := usesBuiltin(calls, "extraCanvasPresent") or usesRun;
+    usesClose := usesBuiltin(calls, "extraCanvasClose") or usesRun;
+    usesSetTargetFps := usesBuiltin(calls, "extraCanvasSetTargetFps");
+    usesVitals := usesBuiltin(calls, "extraCanvasVitals");
+    usesClear := usesBuiltin(calls, "extraCanvasClear");
+    usesStrokeRect := usesBuiltin(calls, "extraCanvasStrokeRect");
+    usesDrawText := usesBuiltin(calls, "extraCanvasDrawText");
+    usesFillRect := usesBuiltin(calls, "extraCanvasFillRect") or usesStrokeRect or usesDrawText;
+    usesFillCircle := usesBuiltin(calls, "extraCanvasFillCircle");
+    usesStrokeLine := usesBuiltin(calls, "extraCanvasStrokeLine");
+    usesFillTriangle := usesBuiltin(calls, "extraCanvasFillTriangle");
+    usesBlit := usesBuiltin(calls, "extraCanvasBlit");
+    usesBlitScaled := usesBuiltin(calls, "extraCanvasBlitScaled");
+    usesSetTexturePixel := usesBuiltin(calls, "extraCanvasSetTexturePixel");
+    usesCapture := usesBuiltin(calls, "extraCanvasCapture");
+    usesSurfaceHost := usesOpen or usesPoll or usesPresent or usesClose or usesRun or usesBuiltin(calls, "extraCanvasPlayTone") or usesBuiltin(calls, "extraCanvasResize") or usesBuiltin(calls, "extraCanvasSetFullscreen");
+    usesCanvasMap := usesSurfaceHost or usesSetTargetFps or usesVitals or usesClear or usesFillRect or usesFillCircle or usesStrokeLine or usesCapture or usesBuiltin(calls, "extraCanvasBounds") or usesBuiltin(calls, "extraCanvasIsKeyDown") or usesBuiltin(calls, "extraCanvasIsKeyPressed") or usesBuiltin(calls, "extraCanvasIsKeyReleased") or usesBuiltin(calls, "extraCanvasIsPointerPressed") or usesBuiltin(calls, "extraCanvasIsPointerReleased") or usesBuiltin(calls, "extraCanvasWheelDelta") or usesBuiltin(calls, "extraCanvasSetClipRect") or usesBuiltin(calls, "extraCanvasClearClipRect") or usesFillTriangle or usesBlit or usesBlitScaled;
+    usesClampByte := usesClear or usesFillRect or usesFillCircle or usesStrokeLine or usesFillTriangle or usesSetTexturePixel;
+    usesBlend := usesFillRect or usesFillCircle or usesStrokeLine or usesFillTriangle or usesBlit or usesBlitScaled;
+    usesPng := usesPresent or usesCapture;
     outLine("declare const performance: { now(): number };");
     outLine("type LiteCanvasColor = { r: number; g: number; b: number; a: number };");
     outLine("type LiteCanvasPoint = { x: number; y: number };");
@@ -2053,171 +2076,199 @@ emitExtraCanvasHelpers := fn(calls: String): Unit {
     outLine("    setFullscreen?: (id: number, enabled: boolean, state: LiteCanvasState) => void;");
     outLine("    run?: (surface: LiteCanvasSurface, state: LiteCanvasState, onFrame: (inp: LiteCanvasInput) => boolean, api: LiteSurfaceHostApi) => boolean;");
     outLine("}");
-    outLine("function lite$surfaceHost(): LiteSurfaceHost | null {");
-    outLine("    const h = (globalThis as { __liteSurfaceHost?: LiteSurfaceHost }).__liteSurfaceHost;");
-    outLine("    return h && typeof h === \"object\" ? h : null;");
-    outLine("}");
-    outLine("const lite$canvasMap = new Map<number, LiteCanvasState>();");
+    if usesSurfaceHost {
+        outLine("function lite$surfaceHost(): LiteSurfaceHost | null {");
+        outLine("    const h = (globalThis as { __liteSurfaceHost?: LiteSurfaceHost }).__liteSurfaceHost;");
+        outLine("    return h && typeof h === \"object\" ? h : null;");
+        outLine("}");
+    }
+    if usesCanvasMap {
+        outLine("const lite$canvasMap = new Map<number, LiteCanvasState>();");
+    }
     if usesTexture {
         outLine("const lite$textureMap = new Map<number, LiteTextureState>();");
     }
-    outLine("let lite$canvasSleepArr: Int32Array | null = null;");
-    outLine("let lite$canvasNextId = 1;");
-    if usesTexture {
+    if usesPresent {
+        outLine("let lite$canvasSleepArr: Int32Array | null = null;");
+    }
+    if usesOpen {
+        outLine("let lite$canvasNextId = 1;");
+    }
+    if usesBuiltin(calls, "extraCanvasCreateTexture") {
         outLine("let lite$textureNextId = 1;");
     }
-    outLine("function lite$canvasClampByte(v: number): number { if (!(v > 0)) return 0; if (v >= 1) return 255; return Math.round(v * 255); }");
-    outLine("function lite$canvasBlend(s: LiteCanvasState, x: number, y: number, r: number, g: number, b: number, a: number): void {");
-    outLine("    if (x < 0 || y < 0 || x >= s.w || y >= s.h || a <= 0) return;");
-    outLine("    if (s.hasClip && (x < s.clipX0 || y < s.clipY0 || x >= s.clipX1 || y >= s.clipY1)) return;");
-    outLine("    const idx = (y * s.w + x) * 4;");
-    outLine("    if (a >= 255) { s.pixels[idx] = r; s.pixels[idx + 1] = g; s.pixels[idx + 2] = b; s.pixels[idx + 3] = 255; return; }");
-    outLine("    const inv = 255 - a;");
-    outLine("    s.pixels[idx] = (r * a + s.pixels[idx]! * inv + 127) >> 8;");
-    outLine("    s.pixels[idx + 1] = (g * a + s.pixels[idx + 1]! * inv + 127) >> 8;");
-    outLine("    s.pixels[idx + 2] = (b * a + s.pixels[idx + 2]! * inv + 127) >> 8;");
-    outLine("    s.pixels[idx + 3] = Math.min(255, a + ((s.pixels[idx + 3]! * inv + 127) >> 8));");
-    outLine("}");
-    outLine("const lite$canvasFont95: readonly (readonly number[])[] = [");
-    outLine("    [0,0,0,0,0,0,0], [4,4,4,4,4,0,4], [10,10,10,0,0,0,0], [10,10,31,10,31,10,10], [4,15,20,14,5,30,4], [24,25,2,4,8,19,3], [12,18,20,8,21,18,13], [4,4,8,0,0,0,0],");
-    outLine("    [2,4,8,8,8,4,2], [8,4,2,2,2,4,8], [0,4,21,14,21,4,0], [0,4,4,31,4,4,0], [0,0,0,0,0,4,8], [0,0,0,31,0,0,0], [0,0,0,0,0,12,12], [1,2,2,4,8,8,16],");
-    outLine("    [14,17,19,21,25,17,14], [4,12,4,4,4,4,14], [14,17,1,2,4,8,31], [30,1,1,14,1,1,30], [2,6,10,18,31,2,2], [31,16,30,1,1,17,14], [14,16,30,17,17,17,14], [31,1,2,4,8,8,8],");
-    outLine("    [14,17,17,14,17,17,14], [14,17,17,15,1,1,14], [0,4,4,0,4,4,0], [0,4,4,0,4,4,8], [2,4,8,16,8,4,2], [0,0,31,0,31,0,0], [8,4,2,1,2,4,8], [14,17,1,2,4,0,4],");
-    outLine("    [14,17,23,21,23,16,14], [14,17,17,31,17,17,17], [30,17,17,30,17,17,30], [14,17,16,16,16,17,14], [28,18,17,17,17,18,28], [31,16,16,30,16,16,31], [31,16,16,30,16,16,16], [14,17,16,23,17,17,15],");
-    outLine("    [17,17,17,31,17,17,17], [14,4,4,4,4,4,14], [7,2,2,2,18,18,12], [17,18,20,24,20,18,17], [16,16,16,16,16,16,31], [17,27,21,21,17,17,17], [17,25,21,19,17,17,17], [14,17,17,17,17,17,14],");
-    outLine("    [30,17,17,30,16,16,16], [14,17,17,17,21,18,13], [30,17,17,30,20,18,17], [15,16,16,14,1,1,30], [31,4,4,4,4,4,4], [17,17,17,17,17,17,14], [17,17,17,17,17,10,4], [17,17,17,21,21,27,17],");
-    outLine("    [17,17,10,4,10,17,17], [17,17,10,4,4,4,4], [31,1,2,4,8,16,31], [14,8,8,8,8,8,14], [16,8,8,4,2,2,1], [14,2,2,2,2,2,14], [4,10,17,0,0,0,0], [0,0,0,0,0,0,31],");
-    outLine("    [8,4,2,0,0,0,0], [0,0,14,1,15,17,15], [16,16,22,25,17,17,30], [0,0,15,16,16,17,14], [1,1,13,19,17,17,15], [0,0,14,17,31,16,14], [6,9,8,28,8,8,8], [0,15,17,17,15,1,14],");
-    outLine("    [16,16,22,25,17,17,17], [4,0,12,4,4,4,14], [2,0,6,2,2,18,12], [16,16,18,20,24,20,18], [12,4,4,4,4,4,14], [0,0,26,21,21,17,17], [0,0,22,25,17,17,17], [0,0,14,17,17,17,14],");
-    outLine("    [0,0,30,17,30,16,16], [0,0,13,19,15,1,1], [0,0,22,25,16,16,16], [0,0,15,16,14,1,30], [8,8,28,8,8,9,6], [0,0,17,17,17,19,13], [0,0,17,17,17,10,4], [0,0,17,17,21,21,10],");
-    outLine("    [0,0,17,10,4,10,17], [0,0,17,17,15,1,14], [0,0,31,2,4,8,31], [6,8,8,24,8,8,6], [4,4,4,4,4,4,4], [12,2,2,3,2,2,12], [0,0,8,21,2,0,0]");
-    outLine("];");
-    outLine("function lite$canvasCrc32(buf: Uint8Array): number {");
-    outLine("    let c = 0xffffffff;");
-    outLine("    for (let i = 0; i < buf.length; i += 1) { c ^= buf[i]!; for (let k = 0; k < 8; k += 1) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); }");
-    outLine("    return (c ^ 0xffffffff) >>> 0;");
-    outLine("}");
-    outLine("function lite$canvasPngChunk(type: string, data: Uint8Array): Uint8Array {");
-    outLine("    const out = new Uint8Array(12 + data.length);");
-    outLine("    const dv = new DataView(out.buffer);");
-    outLine("    dv.setUint32(0, data.length, false);");
-    outLine("    for (let i = 0; i < 4; i += 1) out[4 + i] = type.charCodeAt(i);");
-    outLine("    out.set(data, 8);");
-    outLine("    dv.setUint32(8 + data.length, lite$canvasCrc32(out.subarray(4, 8 + data.length)), false);");
-    outLine("    return out;");
-    outLine("}");
-    outLine("function lite$canvasEncodePng(s: LiteCanvasState): Uint8Array {");
-    outLine("    const zlib = (process as any).getBuiltinModule('node:zlib');");
-    outLine("    const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);");
-    outLine("    const ihdr = new Uint8Array(13); const dv = new DataView(ihdr.buffer);");
-    outLine("    dv.setUint32(0, s.w, false); dv.setUint32(4, s.h, false); ihdr[8] = 8; ihdr[9] = 6;");
-    outLine("    const raw = new Uint8Array(s.h * (1 + s.w * 4));");
-    outLine("    for (let y = 0; y < s.h; y += 1) { raw[y * (1 + s.w * 4)] = 0; raw.set(s.pixels.subarray(y * s.w * 4, (y + 1) * s.w * 4), y * (1 + s.w * 4) + 1); }");
-    outLine("    const idat = new Uint8Array(zlib.deflateSync(raw));");
-    outLine("    const c1 = lite$canvasPngChunk('IHDR', ihdr); const c2 = lite$canvasPngChunk('IDAT', idat); const c3 = lite$canvasPngChunk('IEND', new Uint8Array(0));");
-    outLine("    const out = new Uint8Array(sig.length + c1.length + c2.length + c3.length);");
-    outLine("    out.set(sig, 0); out.set(c1, sig.length); out.set(c2, sig.length + c1.length); out.set(c3, sig.length + c1.length + c2.length);");
-    outLine("    return out;");
-    outLine("}");
-    outLine("function lite$extraCanvasOpen(title: string, width: bigint, height: bigint): LiteCanvasSurface {");
-    outLine("    const w = Math.max(1, Number(width)); const h = Math.max(1, Number(height));");
-    outLine("    const id = lite$canvasNextId++;");
-    outLine("    const host = lite$surfaceHost();");
-    outLine("    const headless = !host && typeof process !== 'undefined' && process.env['LITE_CANVAS_HEADLESS'] === '1';");
-    outLine("    let dir = ''; let child: any = null;");
-    outLine("    if (!host && !headless) {");
-    outLine("        const fs = (process as any).getBuiltinModule('node:fs');");
-    outLine("        const os = (process as any).getBuiltinModule('node:os');");
-    outLine("        const pathMod = (process as any).getBuiltinModule('node:path');");
-    outLine("        const cp = (process as any).getBuiltinModule('node:child_process');");
-    outLine("        dir = fs.mkdtempSync(pathMod.join(os.tmpdir(), 'lite-canvas-'));");
-    outLine("        const bridge = `const http=require('node:http'),fs=require('node:fs'),cp=require('node:child_process');` +");
-    outLine("        `const dir=process.argv[1],title=process.argv[2],w=Number(process.argv[3]),h=Number(process.argv[4]);` +");
-    outLine("        `let st={open:true,width:w,height:h,pointerX:0,pointerY:0,pointerDown:false,key:''};` +");
-    outLine("        `const writeSt=()=>{try{fs.writeFileSync(dir+'/state.json',JSON.stringify(st));}catch{}};writeSt();` +");
-    outLine("        `const html='<!doctype html><html><head><meta charset=utf-8><title>'+title+'</title><style>body{margin:0;background:#111;display:flex;align-items:center;justify-content:center;height:100vh;overflow:hidden}canvas{box-shadow:0 8px 32px rgba(0,0,0,.6);image-rendering:auto}</style></head><body><canvas id=c width='+w+' height='+h+'></canvas><script>const c=document.getElementById(\"c\"),ctx=c.getContext(\"2d\");let busy=false;async function tick(){if(!busy){busy=true;try{const r=await fetch(\"/frame?t=\"+Date.now());if(r.ok){const b=await r.blob();const bm=await createImageBitmap(b);ctx.drawImage(bm,0,0);bm.close();}}catch{}busy=false;}requestAnimationFrame(tick);}tick();function send(p){fetch(\"/ev\",{method:\"POST\",body:JSON.stringify(p)}).catch(()=>{});}c.onmousemove=e=>{const r=c.getBoundingClientRect();send({pointerX:e.clientX-r.left,pointerY:e.clientY-r.top});};c.onmousedown=()=>send({pointerDown:true});window.onmouseup=()=>send({pointerDown:false});window.onkeydown=e=>send({key:e.key});window.onbeforeunload=()=>navigator.sendBeacon(\"/ev\",JSON.stringify({open:false}));</script></body></html>';` +");
-    outLine("        `const srv=http.createServer((req,res)=>{if(req.url==='/'){res.writeHead(200,{'content-type':'text/html'});res.end(html);return;}if(req.url&&req.url.startsWith('/frame')){try{const b=fs.readFileSync(dir+'/frame.png');res.writeHead(200,{'content-type':'image/png','cache-control':'no-store'});res.end(b);}catch{res.writeHead(204);res.end();}return;}if(req.url==='/ev'){let d='';req.on('data',c=>d+=c);req.on('end',()=>{try{Object.assign(st,JSON.parse(d));writeSt();if(!st.open)setTimeout(()=>process.exit(0),50);}catch{}res.writeHead(204);res.end();});return;}res.writeHead(404);res.end();});` +");
-    outLine("        `srv.listen(0,'127.0.0.1',()=>{const u='http://127.0.0.1:'+srv.address().port+'/';const cmd=process.platform==='darwin'?'open':process.platform==='win32'?'cmd':'xdg-open';const a=process.platform==='win32'?['/c','start','',u]:[u];cp.spawn(cmd,a,{stdio:'ignore',detached:true}).unref();});`;");
-    outLine("        child = cp.spawn(process.execPath, ['-e', bridge, dir, title, String(w), String(h)], { stdio: 'ignore' });");
-    outLine("    }");
-    outLine("    const nowMs = performance.now();");
-    outLine("    const state: LiteCanvasState = { w, h, x: 120, y: 120, fullscreen: false, title, pixels: new Uint8Array(w * h * 4), hasClip: false, clipX0: 0, clipY0: 0, clipX1: w, clipY1: h, open: true, pointerX: 0, pointerY: 0, pointerDown: false, prevPointerDown: false, pointerPressed: false, pointerReleased: false, key: '', keysDown: new Set<string>(), prevKeysDown: new Set<string>(), keysPressed: new Set<string>(), keysReleased: new Set<string>(), wheelDelta: 0, pendingWheelDelta: 0, lastMs: nowMs, pendingDeltaMs: -1, frameStartMs: nowMs, frameCount: 0, targetFps: 60.0, lastFrameMs: 0, avgFrameMs: 0, headless, asyncRunning: false, dir, child };");
-    outLine("    lite$canvasMap.set(id, state);");
-    outLine("    if (host && host.open) host.open(id, title, w, h, state);");
-    outLine("    return { handle: BigInt(id) };");
-    outLine("}");
-    outLine("function lite$extraCanvasPoll(surface: LiteCanvasSurface): LiteCanvasInput {");
-    outLine("    const id = Number(surface.handle);");
-    outLine("    const s = lite$canvasMap.get(id);");
-    outLine("    if (!s) return { open: false, width: 0n, height: 0n, pointerX: 0, pointerY: 0, pointerDown: false, key: '', deltaMs: 0n };");
-    outLine("    const host = lite$surfaceHost();");
-    outLine("    if (host && host.poll) {");
-    outLine("        host.poll(id, s);");
-    outLine("    } else if (!s.headless && s.dir) {");
-    outLine("        const fs = (process as any).getBuiltinModule('node:fs');");
-    outLine("        try { const st = JSON.parse(fs.readFileSync(s.dir + '/state.json', 'utf8')); s.open = Boolean(st.open); s.pointerX = Number(st.pointerX || 0); s.pointerY = Number(st.pointerY || 0); s.pointerDown = Boolean(st.pointerDown); s.key = String(st.key || ''); } catch {}");
-    outLine("    }");
-    outLine("    const now = performance.now(); const dt = s.pendingDeltaMs >= 0 ? s.pendingDeltaMs : Math.max(0, Math.round(now - s.lastMs)); s.pendingDeltaMs = -1; s.lastMs = now;");
-    outLine("    const k = s.key; s.key = '';");
-    outLine("    s.keysPressed.clear(); s.keysReleased.clear();");
-    outLine("    for (const dk of s.keysDown) { if (!s.prevKeysDown.has(dk)) s.keysPressed.add(dk); }");
-    outLine("    if (k && !s.prevKeysDown.has(k)) s.keysPressed.add(k);");
-    outLine("    for (const pk of s.prevKeysDown) { if (!s.keysDown.has(pk)) s.keysReleased.add(pk); }");
-    outLine("    s.prevKeysDown = new Set(s.keysDown);");
-    outLine("    s.pointerPressed = s.pointerDown && !s.prevPointerDown;");
-    outLine("    s.pointerReleased = !s.pointerDown && s.prevPointerDown;");
-    outLine("    s.prevPointerDown = s.pointerDown;");
-    outLine("    s.wheelDelta = s.pendingWheelDelta; s.pendingWheelDelta = 0;");
-    outLine("    return { open: s.open, width: BigInt(s.w), height: BigInt(s.h), pointerX: s.pointerX, pointerY: s.pointerY, pointerDown: s.pointerDown, key: k, deltaMs: BigInt(dt) };");
-    outLine("}");
-    outLine("function lite$extraCanvasPresent(surface: LiteCanvasSurface): void {");
-    outLine("    const id = Number(surface.handle);");
-    outLine("    const s = lite$canvasMap.get(id);");
-    outLine("    if (!s) return;");
-    outLine("    const host = lite$surfaceHost();");
-    outLine("    if (!host && !s.headless && s.dir) {");
-    outLine("        const fs = (process as any).getBuiltinModule('node:fs');");
-    outLine("        const tmp = s.dir + '/frame.tmp'; const dst = s.dir + '/frame.png';");
-    outLine("        try { fs.writeFileSync(tmp, lite$canvasEncodePng(s)); fs.renameSync(tmp, dst); } catch {}");
-    outLine("    }");
-    outLine("    if (!host && !s.headless && s.targetFps > 0 && typeof SharedArrayBuffer !== 'undefined') {");
-    outLine("        if (!lite$canvasSleepArr) lite$canvasSleepArr = new Int32Array(new SharedArrayBuffer(4));");
-    outLine("        const targetMs = 1000.0 / s.targetFps;");
-    outLine("        const elapsed = performance.now() - s.frameStartMs;");
-    outLine("        const rem = Math.floor(targetMs - elapsed);");
-    outLine("        if (rem >= 1) Atomics.wait(lite$canvasSleepArr, 0, 0, rem);");
-    outLine("    }");
-    outLine("    const endMs = performance.now();");
-    outLine("    const frameMs = Math.max(0.0001, endMs - s.frameStartMs);");
-    outLine("    s.frameStartMs = endMs;");
-    outLine("    s.frameCount += 1;");
-    outLine("    s.lastFrameMs = frameMs;");
-    outLine("    s.avgFrameMs = s.avgFrameMs <= 0 ? frameMs : s.avgFrameMs * 0.85 + frameMs * 0.15;");
-    outLine("    if (host && host.present) host.present(id, s);");
-    outLine("}");
-    outLine("function lite$extraCanvasSetTargetFps(surface: LiteCanvasSurface, fps: number): void {");
-    outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s) return;");
-    outLine("    s.targetFps = fps > 0 ? fps : 0;");
-    outLine("}");
-    outLine("function lite$extraCanvasVitals(surface: LiteCanvasSurface): LiteCanvasVitals {");
-    outLine("    const s = lite$canvasMap.get(Number(surface.handle));");
-    outLine("    const hasProc = typeof process !== 'undefined' && typeof (process as any).cpuUsage === 'function' && typeof (process as any).memoryUsage === 'function';");
-    outLine("    let cpuMs = 0; let rss = BigInt(s ? s.pixels.byteLength : 0);");
-    outLine("    if (hasProc) { const cpu = (process as any).cpuUsage(); cpuMs = (cpu.user + cpu.system) / 1000.0; rss = BigInt((process as any).memoryUsage().rss); }");
-    outLine("    if (!s) return { frameCount: 0n, frameTimeMs: 0, avgFrameTimeMs: 0, fps: 0, targetFps: 0, cpuTimeMs: cpuMs, memoryBytes: rss, heapAllocs: 0n, liveBytes: 0n, tempPeakBytes: 0n };");
-    outLine("    const fps = s.avgFrameMs > 0 ? 1000.0 / s.avgFrameMs : 0;");
-    outLine("    return { frameCount: BigInt(s.frameCount), frameTimeMs: s.lastFrameMs, avgFrameTimeMs: s.avgFrameMs, fps, targetFps: s.targetFps, cpuTimeMs: cpuMs, memoryBytes: rss, heapAllocs: 0n, liveBytes: 0n, tempPeakBytes: 0n };");
-    outLine("}");
-    outLine("function lite$extraCanvasClose(surface: LiteCanvasSurface): void {");
-    outLine("    const id = Number(surface.handle); const s = lite$canvasMap.get(id);");
-    outLine("    if (!s || s.asyncRunning) return; s.open = false;");
-    outLine("    const host = lite$surfaceHost();");
-    outLine("    if (host && host.close) host.close(id, s);");
-    outLine("    if (s.child) { try { s.child.kill(); } catch {} }");
-    outLine("    if (s.dir) { const fs = (process as any).getBuiltinModule('node:fs'); try { fs.rmSync(s.dir, { recursive: true, force: true }); } catch {} }");
-    outLine("    lite$canvasMap.delete(id);");
-    outLine("}");
-    if usesBuiltin(calls, "extraCanvasRun") {
+    if usesClampByte {
+        outLine("function lite$canvasClampByte(v: number): number { if (!(v > 0)) return 0; if (v >= 1) return 255; return Math.round(v * 255); }");
+    }
+    if usesBlend {
+        outLine("function lite$canvasBlend(s: LiteCanvasState, x: number, y: number, r: number, g: number, b: number, a: number): void {");
+        outLine("    if (x < 0 || y < 0 || x >= s.w || y >= s.h || a <= 0) return;");
+        outLine("    if (s.hasClip && (x < s.clipX0 || y < s.clipY0 || x >= s.clipX1 || y >= s.clipY1)) return;");
+        outLine("    const idx = (y * s.w + x) * 4;");
+        outLine("    if (a >= 255) { s.pixels[idx] = r; s.pixels[idx + 1] = g; s.pixels[idx + 2] = b; s.pixels[idx + 3] = 255; return; }");
+        outLine("    const inv = 255 - a;");
+        outLine("    s.pixels[idx] = (r * a + s.pixels[idx]! * inv + 127) >> 8;");
+        outLine("    s.pixels[idx + 1] = (g * a + s.pixels[idx + 1]! * inv + 127) >> 8;");
+        outLine("    s.pixels[idx + 2] = (b * a + s.pixels[idx + 2]! * inv + 127) >> 8;");
+        outLine("    s.pixels[idx + 3] = Math.min(255, a + ((s.pixels[idx + 3]! * inv + 127) >> 8));");
+        outLine("}");
+    }
+    if usesDrawText {
+        outLine("const lite$canvasFont95: readonly (readonly number[])[] = [");
+        outLine("    [0,0,0,0,0,0,0], [4,4,4,4,4,0,4], [10,10,10,0,0,0,0], [10,10,31,10,31,10,10], [4,15,20,14,5,30,4], [24,25,2,4,8,19,3], [12,18,20,8,21,18,13], [4,4,8,0,0,0,0],");
+        outLine("    [2,4,8,8,8,4,2], [8,4,2,2,2,4,8], [0,4,21,14,21,4,0], [0,4,4,31,4,4,0], [0,0,0,0,0,4,8], [0,0,0,31,0,0,0], [0,0,0,0,0,12,12], [1,2,2,4,8,8,16],");
+        outLine("    [14,17,19,21,25,17,14], [4,12,4,4,4,4,14], [14,17,1,2,4,8,31], [30,1,1,14,1,1,30], [2,6,10,18,31,2,2], [31,16,30,1,1,17,14], [14,16,30,17,17,17,14], [31,1,2,4,8,8,8],");
+        outLine("    [14,17,17,14,17,17,14], [14,17,17,15,1,1,14], [0,4,4,0,4,4,0], [0,4,4,0,4,4,8], [2,4,8,16,8,4,2], [0,0,31,0,31,0,0], [8,4,2,1,2,4,8], [14,17,1,2,4,0,4],");
+        outLine("    [14,17,23,21,23,16,14], [14,17,17,31,17,17,17], [30,17,17,30,17,17,30], [14,17,16,16,16,17,14], [28,18,17,17,17,18,28], [31,16,16,30,16,16,31], [31,16,16,30,16,16,16], [14,17,16,23,17,17,15],");
+        outLine("    [17,17,17,31,17,17,17], [14,4,4,4,4,4,14], [7,2,2,2,18,18,12], [17,18,20,24,20,18,17], [16,16,16,16,16,16,31], [17,27,21,21,17,17,17], [17,25,21,19,17,17,17], [14,17,17,17,17,17,14],");
+        outLine("    [30,17,17,30,16,16,16], [14,17,17,17,21,18,13], [30,17,17,30,20,18,17], [15,16,16,14,1,1,30], [31,4,4,4,4,4,4], [17,17,17,17,17,17,14], [17,17,17,17,17,10,4], [17,17,17,21,21,27,17],");
+        outLine("    [17,17,10,4,10,17,17], [17,17,10,4,4,4,4], [31,1,2,4,8,16,31], [14,8,8,8,8,8,14], [16,8,8,4,2,2,1], [14,2,2,2,2,2,14], [4,10,17,0,0,0,0], [0,0,0,0,0,0,31],");
+        outLine("    [8,4,2,0,0,0,0], [0,0,14,1,15,17,15], [16,16,22,25,17,17,30], [0,0,15,16,16,17,14], [1,1,13,19,17,17,15], [0,0,14,17,31,16,14], [6,9,8,28,8,8,8], [0,15,17,17,15,1,14],");
+        outLine("    [16,16,22,25,17,17,17], [4,0,12,4,4,4,14], [2,0,6,2,2,18,12], [16,16,18,20,24,20,18], [12,4,4,4,4,4,14], [0,0,26,21,21,17,17], [0,0,22,25,17,17,17], [0,0,14,17,17,17,14],");
+        outLine("    [0,0,30,17,30,16,16], [0,0,13,19,15,1,1], [0,0,22,25,16,16,16], [0,0,15,16,14,1,30], [8,8,28,8,8,9,6], [0,0,17,17,17,19,13], [0,0,17,17,17,10,4], [0,0,17,17,21,21,10],");
+        outLine("    [0,0,17,10,4,10,17], [0,0,17,17,15,1,14], [0,0,31,2,4,8,31], [6,8,8,24,8,8,6], [4,4,4,4,4,4,4], [12,2,2,3,2,2,12], [0,0,8,21,2,0,0]");
+        outLine("];");
+    }
+    if usesPng {
+        outLine("function lite$canvasCrc32(buf: Uint8Array): number {");
+        outLine("    let c = 0xffffffff;");
+        outLine("    for (let i = 0; i < buf.length; i += 1) { c ^= buf[i]!; for (let k = 0; k < 8; k += 1) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); }");
+        outLine("    return (c ^ 0xffffffff) >>> 0;");
+        outLine("}");
+        outLine("function lite$canvasPngChunk(type: string, data: Uint8Array): Uint8Array {");
+        outLine("    const out = new Uint8Array(12 + data.length);");
+        outLine("    const dv = new DataView(out.buffer);");
+        outLine("    dv.setUint32(0, data.length, false);");
+        outLine("    for (let i = 0; i < 4; i += 1) out[4 + i] = type.charCodeAt(i);");
+        outLine("    out.set(data, 8);");
+        outLine("    dv.setUint32(8 + data.length, lite$canvasCrc32(out.subarray(4, 8 + data.length)), false);");
+        outLine("    return out;");
+        outLine("}");
+        outLine("function lite$canvasEncodePng(s: LiteCanvasState): Uint8Array {");
+        outLine("    const zlib = (process as any).getBuiltinModule('node:zlib');");
+        outLine("    const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);");
+        outLine("    const ihdr = new Uint8Array(13); const dv = new DataView(ihdr.buffer);");
+        outLine("    dv.setUint32(0, s.w, false); dv.setUint32(4, s.h, false); ihdr[8] = 8; ihdr[9] = 6;");
+        outLine("    const raw = new Uint8Array(s.h * (1 + s.w * 4));");
+        outLine("    for (let y = 0; y < s.h; y += 1) { raw[y * (1 + s.w * 4)] = 0; raw.set(s.pixels.subarray(y * s.w * 4, (y + 1) * s.w * 4), y * (1 + s.w * 4) + 1); }");
+        outLine("    const idat = new Uint8Array(zlib.deflateSync(raw));");
+        outLine("    const c1 = lite$canvasPngChunk('IHDR', ihdr); const c2 = lite$canvasPngChunk('IDAT', idat); const c3 = lite$canvasPngChunk('IEND', new Uint8Array(0));");
+        outLine("    const out = new Uint8Array(sig.length + c1.length + c2.length + c3.length);");
+        outLine("    out.set(sig, 0); out.set(c1, sig.length); out.set(c2, sig.length + c1.length); out.set(c3, sig.length + c1.length + c2.length);");
+        outLine("    return out;");
+        outLine("}");
+    }
+    if usesOpen {
+        outLine("function lite$extraCanvasOpen(title: string, width: bigint, height: bigint): LiteCanvasSurface {");
+        outLine("    const w = Math.max(1, Number(width)); const h = Math.max(1, Number(height));");
+        outLine("    const id = lite$canvasNextId++;");
+        outLine("    const host = lite$surfaceHost();");
+        outLine("    const headless = !host && typeof process !== 'undefined' && process.env['LITE_CANVAS_HEADLESS'] === '1';");
+        outLine("    let dir = ''; let child: any = null;");
+        outLine("    if (!host && !headless) {");
+        outLine("        const fs = (process as any).getBuiltinModule('node:fs');");
+        outLine("        const os = (process as any).getBuiltinModule('node:os');");
+        outLine("        const pathMod = (process as any).getBuiltinModule('node:path');");
+        outLine("        const cp = (process as any).getBuiltinModule('node:child_process');");
+        outLine("        dir = fs.mkdtempSync(pathMod.join(os.tmpdir(), 'lite-canvas-'));");
+        outLine("        const bridge = `const http=require('node:http'),fs=require('node:fs'),cp=require('node:child_process');` +");
+        outLine("        `const dir=process.argv[1],title=process.argv[2],w=Number(process.argv[3]),h=Number(process.argv[4]);` +");
+        outLine("        `let st={open:true,width:w,height:h,pointerX:0,pointerY:0,pointerDown:false,key:''};` +");
+        outLine("        `const writeSt=()=>{try{fs.writeFileSync(dir+'/state.json',JSON.stringify(st));}catch{}};writeSt();` +");
+        outLine("        `const html='<!doctype html><html><head><meta charset=utf-8><title>'+title+'</title><style>body{margin:0;background:#111;display:flex;align-items:center;justify-content:center;height:100vh;overflow:hidden}canvas{box-shadow:0 8px 32px rgba(0,0,0,.6);image-rendering:auto}</style></head><body><canvas id=c width='+w+' height='+h+'></canvas><script>const c=document.getElementById(\"c\"),ctx=c.getContext(\"2d\");let busy=false;async function tick(){if(!busy){busy=true;try{const r=await fetch(\"/frame?t=\"+Date.now());if(r.ok){const b=await r.blob();const bm=await createImageBitmap(b);ctx.drawImage(bm,0,0);bm.close();}}catch{}busy=false;}requestAnimationFrame(tick);}tick();function send(p){fetch(\"/ev\",{method:\"POST\",body:JSON.stringify(p)}).catch(()=>{});}c.onmousemove=e=>{const r=c.getBoundingClientRect();send({pointerX:e.clientX-r.left,pointerY:e.clientY-r.top});};c.onmousedown=()=>send({pointerDown:true});window.onmouseup=()=>send({pointerDown:false});window.onkeydown=e=>send({key:e.key});window.onbeforeunload=()=>navigator.sendBeacon(\"/ev\",JSON.stringify({open:false}));</script></body></html>';` +");
+        outLine("        `const srv=http.createServer((req,res)=>{if(req.url==='/'){res.writeHead(200,{'content-type':'text/html'});res.end(html);return;}if(req.url&&req.url.startsWith('/frame')){try{const b=fs.readFileSync(dir+'/frame.png');res.writeHead(200,{'content-type':'image/png','cache-control':'no-store'});res.end(b);}catch{res.writeHead(204);res.end();}return;}if(req.url==='/ev'){let d='';req.on('data',c=>d+=c);req.on('end',()=>{try{Object.assign(st,JSON.parse(d));writeSt();if(!st.open)setTimeout(()=>process.exit(0),50);}catch{}res.writeHead(204);res.end();});return;}res.writeHead(404);res.end();});` +");
+        outLine("        `srv.listen(0,'127.0.0.1',()=>{const u='http://127.0.0.1:'+srv.address().port+'/';const cmd=process.platform==='darwin'?'open':process.platform==='win32'?'cmd':'xdg-open';const a=process.platform==='win32'?['/c','start','',u]:[u];cp.spawn(cmd,a,{stdio:'ignore',detached:true}).unref();});`;");
+        outLine("        child = cp.spawn(process.execPath, ['-e', bridge, dir, title, String(w), String(h)], { stdio: 'ignore' });");
+        outLine("    }");
+        outLine("    const nowMs = performance.now();");
+        outLine("    const state: LiteCanvasState = { w, h, x: 120, y: 120, fullscreen: false, title, pixels: new Uint8Array(w * h * 4), hasClip: false, clipX0: 0, clipY0: 0, clipX1: w, clipY1: h, open: true, pointerX: 0, pointerY: 0, pointerDown: false, prevPointerDown: false, pointerPressed: false, pointerReleased: false, key: '', keysDown: new Set<string>(), prevKeysDown: new Set<string>(), keysPressed: new Set<string>(), keysReleased: new Set<string>(), wheelDelta: 0, pendingWheelDelta: 0, lastMs: nowMs, pendingDeltaMs: -1, frameStartMs: nowMs, frameCount: 0, targetFps: 60.0, lastFrameMs: 0, avgFrameMs: 0, headless, asyncRunning: false, dir, child };");
+        outLine("    lite$canvasMap.set(id, state);");
+        outLine("    if (host && host.open) host.open(id, title, w, h, state);");
+        outLine("    return { handle: BigInt(id) };");
+        outLine("}");
+    }
+    if usesPoll {
+        outLine("function lite$extraCanvasPoll(surface: LiteCanvasSurface): LiteCanvasInput {");
+        outLine("    const id = Number(surface.handle);");
+        outLine("    const s = lite$canvasMap.get(id);");
+        outLine("    if (!s) return { open: false, width: 0n, height: 0n, pointerX: 0, pointerY: 0, pointerDown: false, key: '', deltaMs: 0n };");
+        outLine("    const host = lite$surfaceHost();");
+        outLine("    if (host && host.poll) {");
+        outLine("        host.poll(id, s);");
+        outLine("    } else if (!s.headless && s.dir) {");
+        outLine("        const fs = (process as any).getBuiltinModule('node:fs');");
+        outLine("        try { const st = JSON.parse(fs.readFileSync(s.dir + '/state.json', 'utf8')); s.open = Boolean(st.open); s.pointerX = Number(st.pointerX || 0); s.pointerY = Number(st.pointerY || 0); s.pointerDown = Boolean(st.pointerDown); s.key = String(st.key || ''); } catch {}");
+        outLine("    }");
+        outLine("    const now = performance.now(); const dt = s.pendingDeltaMs >= 0 ? s.pendingDeltaMs : Math.max(0, Math.round(now - s.lastMs)); s.pendingDeltaMs = -1; s.lastMs = now;");
+        outLine("    const k = s.key; s.key = '';");
+        outLine("    s.keysPressed.clear(); s.keysReleased.clear();");
+        outLine("    for (const dk of s.keysDown) { if (!s.prevKeysDown.has(dk)) s.keysPressed.add(dk); }");
+        outLine("    if (k && !s.prevKeysDown.has(k)) s.keysPressed.add(k);");
+        outLine("    for (const pk of s.prevKeysDown) { if (!s.keysDown.has(pk)) s.keysReleased.add(pk); }");
+        outLine("    s.prevKeysDown = new Set(s.keysDown);");
+        outLine("    s.pointerPressed = s.pointerDown && !s.prevPointerDown;");
+        outLine("    s.pointerReleased = !s.pointerDown && s.prevPointerDown;");
+        outLine("    s.prevPointerDown = s.pointerDown;");
+        outLine("    s.wheelDelta = s.pendingWheelDelta; s.pendingWheelDelta = 0;");
+        outLine("    return { open: s.open, width: BigInt(s.w), height: BigInt(s.h), pointerX: s.pointerX, pointerY: s.pointerY, pointerDown: s.pointerDown, key: k, deltaMs: BigInt(dt) };");
+        outLine("}");
+    }
+    if usesPresent {
+        outLine("function lite$extraCanvasPresent(surface: LiteCanvasSurface): void {");
+        outLine("    const id = Number(surface.handle);");
+        outLine("    const s = lite$canvasMap.get(id);");
+        outLine("    if (!s) return;");
+        outLine("    const host = lite$surfaceHost();");
+        outLine("    if (!host && !s.headless && s.dir) {");
+        outLine("        const fs = (process as any).getBuiltinModule('node:fs');");
+        outLine("        const tmp = s.dir + '/frame.tmp'; const dst = s.dir + '/frame.png';");
+        outLine("        try { fs.writeFileSync(tmp, lite$canvasEncodePng(s)); fs.renameSync(tmp, dst); } catch {}");
+        outLine("    }");
+        outLine("    if (!host && !s.headless && s.targetFps > 0 && typeof SharedArrayBuffer !== 'undefined') {");
+        outLine("        if (!lite$canvasSleepArr) lite$canvasSleepArr = new Int32Array(new SharedArrayBuffer(4));");
+        outLine("        const targetMs = 1000.0 / s.targetFps;");
+        outLine("        const elapsed = performance.now() - s.frameStartMs;");
+        outLine("        const rem = Math.floor(targetMs - elapsed);");
+        outLine("        if (rem >= 1) Atomics.wait(lite$canvasSleepArr, 0, 0, rem);");
+        outLine("    }");
+        outLine("    const endMs = performance.now();");
+        outLine("    const frameMs = Math.max(0.0001, endMs - s.frameStartMs);");
+        outLine("    s.frameStartMs = endMs;");
+        outLine("    s.frameCount += 1;");
+        outLine("    s.lastFrameMs = frameMs;");
+        outLine("    s.avgFrameMs = s.avgFrameMs <= 0 ? frameMs : s.avgFrameMs * 0.85 + frameMs * 0.15;");
+        outLine("    if (host && host.present) host.present(id, s);");
+        outLine("}");
+    }
+    if usesSetTargetFps {
+        outLine("function lite$extraCanvasSetTargetFps(surface: LiteCanvasSurface, fps: number): void {");
+        outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s) return;");
+        outLine("    s.targetFps = fps > 0 ? fps : 0;");
+        outLine("}");
+    }
+    if usesVitals {
+        outLine("function lite$extraCanvasVitals(surface: LiteCanvasSurface): LiteCanvasVitals {");
+        outLine("    const s = lite$canvasMap.get(Number(surface.handle));");
+        outLine("    const hasProc = typeof process !== 'undefined' && typeof (process as any).cpuUsage === 'function' && typeof (process as any).memoryUsage === 'function';");
+        outLine("    let cpuMs = 0; let rss = BigInt(s ? s.pixels.byteLength : 0);");
+        outLine("    if (hasProc) { const cpu = (process as any).cpuUsage(); cpuMs = (cpu.user + cpu.system) / 1000.0; rss = BigInt((process as any).memoryUsage().rss); }");
+        outLine("    if (!s) return { frameCount: 0n, frameTimeMs: 0, avgFrameTimeMs: 0, fps: 0, targetFps: 0, cpuTimeMs: cpuMs, memoryBytes: rss, heapAllocs: 0n, liveBytes: 0n, tempPeakBytes: 0n };");
+        outLine("    const fps = s.avgFrameMs > 0 ? 1000.0 / s.avgFrameMs : 0;");
+        outLine("    return { frameCount: BigInt(s.frameCount), frameTimeMs: s.lastFrameMs, avgFrameTimeMs: s.avgFrameMs, fps, targetFps: s.targetFps, cpuTimeMs: cpuMs, memoryBytes: rss, heapAllocs: 0n, liveBytes: 0n, tempPeakBytes: 0n };");
+        outLine("}");
+    }
+    if usesClose {
+        outLine("function lite$extraCanvasClose(surface: LiteCanvasSurface): void {");
+        outLine("    const id = Number(surface.handle); const s = lite$canvasMap.get(id);");
+        outLine("    if (!s || s.asyncRunning) return; s.open = false;");
+        outLine("    const host = lite$surfaceHost();");
+        outLine("    if (host && host.close) host.close(id, s);");
+        outLine("    if (s.child) { try { s.child.kill(); } catch {} }");
+        outLine("    if (s.dir) { const fs = (process as any).getBuiltinModule('node:fs'); try { fs.rmSync(s.dir, { recursive: true, force: true }); } catch {} }");
+        outLine("    lite$canvasMap.delete(id);");
+        outLine("}");
+    }
+    if usesRun {
         outLine("function lite$extraCanvasRun(surface: LiteCanvasSurface, onFrame: (inp: LiteCanvasInput) => boolean): void {");
         outLine("    const id = Number(surface.handle); const s = lite$canvasMap.get(id);");
         outLine("    if (!s) return;");
@@ -2240,62 +2291,74 @@ emitExtraCanvasHelpers := fn(calls: String): Unit {
         outLine("    }");
         outLine("}");
     }
-    outLine("function lite$extraCanvasClear(surface: LiteCanvasSurface, fill: LiteCanvasColor): void {");
-    outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s) return;");
-    outLine("    const r = lite$canvasClampByte(fill.r), g = lite$canvasClampByte(fill.g), b = lite$canvasClampByte(fill.b), a = lite$canvasClampByte(fill.a);");
-    outLine("    for (let i = 0; i < s.pixels.length; i += 4) { s.pixels[i] = r; s.pixels[i + 1] = g; s.pixels[i + 2] = b; s.pixels[i + 3] = a; }");
-    outLine("}");
-    outLine("function lite$extraCanvasFillRect(surface: LiteCanvasSurface, area: LiteCanvasRect, fill: LiteCanvasColor): void {");
-    outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s) return;");
-    outLine("    const r = lite$canvasClampByte(fill.r), g = lite$canvasClampByte(fill.g), b = lite$canvasClampByte(fill.b), a = lite$canvasClampByte(fill.a);");
-    outLine("    const x0 = Math.max(0, Math.floor(area.x)), y0 = Math.max(0, Math.floor(area.y));");
-    outLine("    const x1 = Math.min(s.w, Math.ceil(area.x + area.width)), y1 = Math.min(s.h, Math.ceil(area.y + area.height));");
-    outLine("    for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) lite$canvasBlend(s, x, y, r, g, b, a);");
-    outLine("}");
-    outLine("function lite$extraCanvasStrokeRect(surface: LiteCanvasSurface, area: LiteCanvasRect, lineWidth: number, stroke: LiteCanvasColor): void {");
-    outLine("    const lw = Math.max(1, lineWidth);");
-    outLine("    lite$extraCanvasFillRect(surface, { x: area.x, y: area.y, width: area.width, height: lw }, stroke);");
-    outLine("    lite$extraCanvasFillRect(surface, { x: area.x, y: area.y + area.height - lw, width: area.width, height: lw }, stroke);");
-    outLine("    lite$extraCanvasFillRect(surface, { x: area.x, y: area.y, width: lw, height: area.height }, stroke);");
-    outLine("    lite$extraCanvasFillRect(surface, { x: area.x + area.width - lw, y: area.y, width: lw, height: area.height }, stroke);");
-    outLine("}");
-    outLine("function lite$extraCanvasFillCircle(surface: LiteCanvasSurface, center: LiteCanvasPoint, radius: number, fill: LiteCanvasColor): void {");
-    outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s || radius <= 0) return;");
-    outLine("    const r = lite$canvasClampByte(fill.r), g = lite$canvasClampByte(fill.g), b = lite$canvasClampByte(fill.b), a = lite$canvasClampByte(fill.a);");
-    outLine("    const x0 = Math.max(0, Math.floor(center.x - radius)), y0 = Math.max(0, Math.floor(center.y - radius));");
-    outLine("    const x1 = Math.min(s.w, Math.ceil(center.x + radius)), y1 = Math.min(s.h, Math.ceil(center.y + radius));");
-    outLine("    const r2 = radius * radius;");
-    outLine("    for (let y = y0; y < y1; y += 1) { const dy = y + 0.5 - center.y; for (let x = x0; x < x1; x += 1) { const dx = x + 0.5 - center.x; if (dx * dx + dy * dy <= r2) lite$canvasBlend(s, x, y, r, g, b, a); } }");
-    outLine("}");
-    outLine("function lite$extraCanvasStrokeLine(surface: LiteCanvasSurface, start: LiteCanvasPoint, finish: LiteCanvasPoint, lineWidth: number, stroke: LiteCanvasColor): void {");
-    outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s) return;");
-    outLine("    const r = lite$canvasClampByte(stroke.r), g = lite$canvasClampByte(stroke.g), b = lite$canvasClampByte(stroke.b), a = lite$canvasClampByte(stroke.a);");
-    outLine("    const half = Math.max(0.5, lineWidth * 0.5); const h2 = half * half;");
-    outLine("    const x0 = Math.max(0, Math.floor(Math.min(start.x, finish.x) - half - 1)), y0 = Math.max(0, Math.floor(Math.min(start.y, finish.y) - half - 1));");
-    outLine("    const x1 = Math.min(s.w, Math.ceil(Math.max(start.x, finish.x) + half + 1)), y1 = Math.min(s.h, Math.ceil(Math.max(start.y, finish.y) + half + 1));");
-    outLine("    const vx = finish.x - start.x, vy = finish.y - start.y, len2 = vx * vx + vy * vy;");
-    outLine("    for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) {");
-    outLine("        const px = x + 0.5 - start.x, py = y + 0.5 - start.y;");
-    outLine("        const t = len2 > 0 ? Math.max(0, Math.min(1, (px * vx + py * vy) / len2)) : 0;");
-    outLine("        const dx = px - t * vx, dy = py - t * vy;");
-    outLine("        if (dx * dx + dy * dy <= h2) lite$canvasBlend(s, x, y, r, g, b, a);");
-    outLine("    }");
-    outLine("}");
-    outLine("function lite$extraCanvasDrawText(surface: LiteCanvasSurface, content: string, at: LiteCanvasPoint, size: number, fill: LiteCanvasColor): void {");
-    outLine("    const scale = Math.max(1, Math.round(size / 7));");
-    outLine("    let cx = Math.floor(at.x); const cy = Math.floor(at.y);");
-    outLine("    for (let i = 0; i < content.length; i += 1) {");
-    outLine("        const cc = content.charCodeAt(i);");
-    outLine("        const g = (cc >= 32 && cc <= 126) ? lite$canvasFont95[cc - 32]! : lite$canvasFont95[0]!;");
-    outLine("        for (let row = 0; row < 7; row += 1) {");
-    outLine("            const bits = g[row]!;");
-    outLine("            for (let col = 0; col < 5; col += 1) {");
-    outLine("                if ((bits & (16 >> col)) !== 0) lite$extraCanvasFillRect(surface, { x: cx + col * scale, y: cy + row * scale, width: scale, height: scale }, fill);");
-    outLine("            }");
-    outLine("        }");
-    outLine("        cx += 6 * scale;");
-    outLine("    }");
-    outLine("}");
+    if usesClear {
+        outLine("function lite$extraCanvasClear(surface: LiteCanvasSurface, fill: LiteCanvasColor): void {");
+        outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s) return;");
+        outLine("    const r = lite$canvasClampByte(fill.r), g = lite$canvasClampByte(fill.g), b = lite$canvasClampByte(fill.b), a = lite$canvasClampByte(fill.a);");
+        outLine("    for (let i = 0; i < s.pixels.length; i += 4) { s.pixels[i] = r; s.pixels[i + 1] = g; s.pixels[i + 2] = b; s.pixels[i + 3] = a; }");
+        outLine("}");
+    }
+    if usesFillRect {
+        outLine("function lite$extraCanvasFillRect(surface: LiteCanvasSurface, area: LiteCanvasRect, fill: LiteCanvasColor): void {");
+        outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s) return;");
+        outLine("    const r = lite$canvasClampByte(fill.r), g = lite$canvasClampByte(fill.g), b = lite$canvasClampByte(fill.b), a = lite$canvasClampByte(fill.a);");
+        outLine("    const x0 = Math.max(0, Math.floor(area.x)), y0 = Math.max(0, Math.floor(area.y));");
+        outLine("    const x1 = Math.min(s.w, Math.ceil(area.x + area.width)), y1 = Math.min(s.h, Math.ceil(area.y + area.height));");
+        outLine("    for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) lite$canvasBlend(s, x, y, r, g, b, a);");
+        outLine("}");
+    }
+    if usesStrokeRect {
+        outLine("function lite$extraCanvasStrokeRect(surface: LiteCanvasSurface, area: LiteCanvasRect, lineWidth: number, stroke: LiteCanvasColor): void {");
+        outLine("    const lw = Math.max(1, lineWidth);");
+        outLine("    lite$extraCanvasFillRect(surface, { x: area.x, y: area.y, width: area.width, height: lw }, stroke);");
+        outLine("    lite$extraCanvasFillRect(surface, { x: area.x, y: area.y + area.height - lw, width: area.width, height: lw }, stroke);");
+        outLine("    lite$extraCanvasFillRect(surface, { x: area.x, y: area.y, width: lw, height: area.height }, stroke);");
+        outLine("    lite$extraCanvasFillRect(surface, { x: area.x + area.width - lw, y: area.y, width: lw, height: area.height }, stroke);");
+        outLine("}");
+    }
+    if usesFillCircle {
+        outLine("function lite$extraCanvasFillCircle(surface: LiteCanvasSurface, center: LiteCanvasPoint, radius: number, fill: LiteCanvasColor): void {");
+        outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s || radius <= 0) return;");
+        outLine("    const r = lite$canvasClampByte(fill.r), g = lite$canvasClampByte(fill.g), b = lite$canvasClampByte(fill.b), a = lite$canvasClampByte(fill.a);");
+        outLine("    const x0 = Math.max(0, Math.floor(center.x - radius)), y0 = Math.max(0, Math.floor(center.y - radius));");
+        outLine("    const x1 = Math.min(s.w, Math.ceil(center.x + radius)), y1 = Math.min(s.h, Math.ceil(center.y + radius));");
+        outLine("    const r2 = radius * radius;");
+        outLine("    for (let y = y0; y < y1; y += 1) { const dy = y + 0.5 - center.y; for (let x = x0; x < x1; x += 1) { const dx = x + 0.5 - center.x; if (dx * dx + dy * dy <= r2) lite$canvasBlend(s, x, y, r, g, b, a); } }");
+        outLine("}");
+    }
+    if usesStrokeLine {
+        outLine("function lite$extraCanvasStrokeLine(surface: LiteCanvasSurface, start: LiteCanvasPoint, finish: LiteCanvasPoint, lineWidth: number, stroke: LiteCanvasColor): void {");
+        outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s) return;");
+        outLine("    const r = lite$canvasClampByte(stroke.r), g = lite$canvasClampByte(stroke.g), b = lite$canvasClampByte(stroke.b), a = lite$canvasClampByte(stroke.a);");
+        outLine("    const half = Math.max(0.5, lineWidth * 0.5); const h2 = half * half;");
+        outLine("    const x0 = Math.max(0, Math.floor(Math.min(start.x, finish.x) - half - 1)), y0 = Math.max(0, Math.floor(Math.min(start.y, finish.y) - half - 1));");
+        outLine("    const x1 = Math.min(s.w, Math.ceil(Math.max(start.x, finish.x) + half + 1)), y1 = Math.min(s.h, Math.ceil(Math.max(start.y, finish.y) + half + 1));");
+        outLine("    const vx = finish.x - start.x, vy = finish.y - start.y, len2 = vx * vx + vy * vy;");
+        outLine("    for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) {");
+        outLine("        const px = x + 0.5 - start.x, py = y + 0.5 - start.y;");
+        outLine("        const t = len2 > 0 ? Math.max(0, Math.min(1, (px * vx + py * vy) / len2)) : 0;");
+        outLine("        const dx = px - t * vx, dy = py - t * vy;");
+        outLine("        if (dx * dx + dy * dy <= h2) lite$canvasBlend(s, x, y, r, g, b, a);");
+        outLine("    }");
+        outLine("}");
+    }
+    if usesDrawText {
+        outLine("function lite$extraCanvasDrawText(surface: LiteCanvasSurface, content: string, at: LiteCanvasPoint, size: number, fill: LiteCanvasColor): void {");
+        outLine("    const scale = Math.max(1, Math.round(size / 7));");
+        outLine("    let cx = Math.floor(at.x); const cy = Math.floor(at.y);");
+        outLine("    for (let i = 0; i < content.length; i += 1) {");
+        outLine("        const cc = content.charCodeAt(i);");
+        outLine("        const g = (cc >= 32 && cc <= 126) ? lite$canvasFont95[cc - 32]! : lite$canvasFont95[0]!;");
+        outLine("        for (let row = 0; row < 7; row += 1) {");
+        outLine("            const bits = g[row]!;");
+        outLine("            for (let col = 0; col < 5; col += 1) {");
+        outLine("                if ((bits & (16 >> col)) !== 0) lite$extraCanvasFillRect(surface, { x: cx + col * scale, y: cy + row * scale, width: scale, height: scale }, fill);");
+        outLine("            }");
+        outLine("        }");
+        outLine("        cx += 6 * scale;");
+        outLine("    }");
+        outLine("}");
+    }
     if usesBuiltin(calls, "extraCanvasCapture") {
         outLine("function lite$extraCanvasCapture(surface: LiteCanvasSurface, outPath: string): { ok: boolean; error: string } {");
         outLine("    const s = lite$canvasMap.get(Number(surface.handle));");
