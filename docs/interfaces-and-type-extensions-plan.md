@@ -231,8 +231,8 @@ plain documentation promises distinct from enforceable invariants.
 Compiler discovery of the available `impl`s gives a pool of conformances.
 The possible concrete types of a value come from the program's data flow
 and the boundaries it crosses. An interface is open in the source
-language. An exhaustive list of currently imported implementations does
-not by itself close an API or make an open match exhaustive.
+language. Use the [shared match coverage rules](lite://doc/match#shared-coverage-for-enums-unions-and-interfaces)
+for enums, unions, and interface values.
 
 | Knowledge at the use | Representation and call |
 | --- | --- |

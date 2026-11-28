@@ -229,6 +229,30 @@ A later arm sees only subject possibilities not handled by earlier arms. For a s
 
 A guarded String arm can reject Strings through its guard, so it does not remove String entirely from the next arm's input. Partial literal/comparison/payload tests likewise cannot erase a whole containing type without a supported proof. Subject identity/stability is required to refine the original name; the once-evaluated subject does not cache future getters or calls. The outer declared type remains unchanged after the match. See [remaining subject types](lite://doc/type-tests-and-narrowing#remaining-subject-types-across-match-arms-selected).
 
+## Shared coverage for enums, unions, and interfaces
+
+Use one coverage model for enum cases, union members, and interface
+implementations. Start with the alternatives admitted by the subject's
+type and any narrowing guaranteed by the language at that point. Each
+arm covers the alternatives its pattern accepts. A guarded arm covers
+only the values for which its guard succeeds. The match is exhaustive
+when no admitted value can reach its end.
+
+- An enum starts with its declared cases, including their payloads.
+- A union starts with its normalized member types and any values their
+  patterns distinguish.
+- An interface starts with its open set of conforming types. Covering
+  every implementation visible to the compiler still leaves the open
+  remainder. A catch-all covers that remainder. Language-level narrowing
+  to a proven closed set can make a finite match exhaustive.
+
+Check exhaustiveness before choosing a lowering. A concrete subject,
+a tagged value, and a borrowed interface view can share these rules
+while generating different code. Evaluate the subject once and preserve
+the same arm order, guard behavior, and ownership across lowerings.
+Interface matching is part of the
+[planned interface work](lite://doc/interfaces-and-type-extensions-plan).
+
 ## Result and typing rules
 
 - With a subject, evaluate that input once. Without a subject, evaluate each reached Boolean arm condition once in source order.
