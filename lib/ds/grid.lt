@@ -1,31 +1,8 @@
 /** Generic flat-backed 2D grids (`ds/grid`) for tilemaps, cellular automata, and board games. */
 
-{ Number } := import "type/number";
-
-/** Comparable scalar set supported by `Grid.countValue`. */
-pub GridComparable := alias Number | String | Bool;
-
-/** Outcome of reading a cell from a generic `Grid<T>`. */
-pub GridCell := enum<T: Type> {
-    OutOfBounds;
-    Value(T);
-}
-
-/** True when `cell` holds a valid `.Value(...)`. */
-pub GridCell.isValue := fn<T: Type>(cell: Self<T>): Bool {
-    match cell {
-        .OutOfBounds { false }
-        .Value { true }
-    }
-};
-
-/** Returns the cell value when `.Value(v)`, or `fallback` when `.OutOfBounds`. */
-pub GridCell.unwrapOr := fn<T: Type>(cell: Self<T>, fallback: T): T {
-    match cell {
-        .OutOfBounds { fallback }
-        .Value(v) { v }
-    }
-};
+diag := import "core/diag";
+{ Equatable } := import "type/list";
+{ Index, IndexMut } := import "core/interface";
 
 /** Generic flat-backed 2D row-major grid storing `T` values. */
 pub Grid := record<T: Type> {
@@ -57,9 +34,9 @@ pub Grid.inBounds := fn<T: Type>(g: Self<T>, x: Int, y: Int): Bool {
     x >= 0 and x < g.width and y >= 0 and y < g.height
 };
 
-/** Reads cell `(x, y)` or `.OutOfBounds`. */
-pub Grid.get := fn<T: Type>(g: Self<T>, x: Int, y: Int): GridCell<T> {
-    if not g.inBounds(x, y) { .OutOfBounds } else { .Value(g.data[(y * g.width) + x]) }
+/** Reads cell `(x, y)` or `.None` when out of bounds. */
+pub Grid.get := fn<T: Type>(g: Self<T>, x: Int, y: Int): Option<T> {
+    if not g.inBounds(x, y) { .None } else { .Some(g.data[(y * g.width) + x]) }
 };
 
 /** Reads cell `(x, y)`, returning `fallback` when out of bounds. */
@@ -121,10 +98,29 @@ pub Grid.copyFrom := fn<T: Type>(dst: mut Self<T>, src: Self<T>): Unit {
 };
 
 /** Counts how many cells in `g` equal `target`. */
-pub Grid.countValue := fn<T: Type<GridComparable>>(g: Self<T>, target: T): Int {
+pub Grid.countValue := fn<T: Type<Equatable>>(g: Self<T>, target: T): Int {
     var total := 0;
     loop g.data as v {
         if v == target { total += 1; }
     }
     total
+};
+
+/** Read-only 2D coordinate indexing `grid[(x = col, y = row)]`. */
+pub impl<T: Type> Index<(x: Int, y: Int), T> for Grid<T> {
+    getIndex := fn(self: Self, key: (x: Int, y: Int)): T {
+        if not self.inBounds(key.x, key.y) {
+            diag.fail("BoundPanic", "Grid index out of bounds");
+        }
+        self.data[(key.y * self.width) + key.x]
+    };
+};
+
+/** Mutable 2D coordinate indexing `grid[(x = col, y = row)] = value`. */
+pub impl<T: Type> IndexMut<(x: Int, y: Int), T> for Grid<T> {
+    setIndex := fn(self: mut Self, key: (x: Int, y: Int), value: T): Unit {
+        if not mut self.set(key.x, key.y, value) {
+            diag.fail("BoundPanic", "Grid index out of bounds");
+        }
+    };
 };
