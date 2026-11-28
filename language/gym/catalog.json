@@ -521,8 +521,8 @@
       "brokenStarterSyntax": false,
       "expectedStarterFailure": "wrong-output",
       "hints": [
-        "Leading/trailing spaces or tabs count toward `text.length(line)` unless trimmed first.",
-        "Call `cleaned := text.trim(raw);` before reading `text.length(cleaned)` and `text.at(cleaned, ...)`."
+        "Leading/trailing spaces or tabs count toward `line.length()` unless trimmed first.",
+        "Call `cleaned := raw.trim();` before reading `cleaned.length()` and `cleaned.at(...)`."
       ],
       "relatedDocs": ["lib/type/string.lt", "language/learn/handbook/foundations/numbers-operators-and-strings.md"],
       "relatedLessons": ["learn.foundations.strings.strings-and-unicode"],
@@ -1012,7 +1012,7 @@
       "expectedStarterFailure": "wrong-output",
       "hints": [
         "Handle empty strings early (`n == 0`).",
-        "Track `var cur := text.at(line, 0)` and `var run := 1;`, flushing `cur + integer.intText(run)` whenever the character changes and once after the loop."
+        "Track `var cur := line.at(0)` and `var run := 1;`, flushing `cur + run.toText()` whenever the character changes and once after the loop."
       ],
       "relatedDocs": ["lib/type/string.lt"],
       "relatedLessons": ["learn.foundations.strings.strings-and-unicode"],

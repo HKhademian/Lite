@@ -201,7 +201,7 @@ pub buildToolsPayloadJson := fn(repoUrl: String): String {
     + "        </a>\n"
     + "        <a class=\"portal-card\" href=\"#playground-host\">\n"
     + "          <div class=\"portal-card-head\"><strong>Playground &amp; Play</strong><span class=\"status-pill status-pill-play\">Web Worker</span></div>\n"
-    + "          <p>Client-side TS &amp; C compilation with <code>extra/canvas</code> pixels and <code>extra/audio</code> synthesis.</p>\n"
+    + "          <p>Client-side TS &amp; C compilation with <code>gfx/canvas</code> pixels and <code>media/audio</code> synthesis.</p>\n"
     + "        </a>\n"
     + "      </div>\n"
     + "    </section>\n\n"

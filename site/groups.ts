@@ -435,7 +435,7 @@ export const showcaseSamples: readonly ShowcaseSample[] = [
     id: 'binary-search',
     group: 'programs',
     title: 'Binary search',
-    note: 'Sorted lookup returning a typed (index, found) tuple contract.',
+    note: 'Sorted lookup returning an Option<Int> index over sorted integers.',
     file: 'samples/programs/search/binary-search.lts',
     args: [],
     stdin: '',

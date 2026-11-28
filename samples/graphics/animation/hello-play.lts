@@ -1,4 +1,4 @@
-/* Minimal extra/canvas + extra/audio starter: runs identically in Browser Play and natively via `./bin/lite play`. */
+/* Minimal gfx/canvas + media/audio starter: runs identically in Browser Play and natively via `./bin/lite play`. */
 
 audio := import "media/audio";
 canvas := import "gfx/canvas";

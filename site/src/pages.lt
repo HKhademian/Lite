@@ -524,7 +524,7 @@ renderPlaygroundBody := fn(src: String): String {
     "      <div id=\"pg-canvas-empty\" class=\"pg-canvas-empty\">",
     "        <div class=\"pg-canvas-empty-frame\">",
     "          <div class=\"pg-canvas-empty-title\">No canvas output</div>",
-    "          <div class=\"pg-canvas-empty-sub\"><code>extra/canvas</code> not called</div>",
+    "          <div class=\"pg-canvas-empty-sub\"><code>gfx/canvas</code> / <code>gfx/surface</code> not called</div>",
     "        </div>",
     "      </div>",
     "      <div id=\"pg-canvas-wrap\" class=\"pg-canvas-wrap\" hidden>",

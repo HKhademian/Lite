@@ -1,4 +1,4 @@
-/* Zero-churn interactive particle fountain powered by ds/pool, ds/sparse, ds/arena, extra/canvas, and extra/audio. */
+/* Zero-churn interactive particle fountain powered by ds/pool, ds/sparse, ds/arena, gfx/canvas, and media/audio. */
 
 arena := import "ds/arena";
 audio := import "media/audio";
