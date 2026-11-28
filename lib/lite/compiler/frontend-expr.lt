@@ -3776,7 +3776,7 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
                 aliasTplKind = genInfo.tplKind;
             } else {
                 emptySeen: List<String> = [];
-                canRes := types.canResolveTypeAt(source, nameStart, prefix, aliases, "", emptySeen, 32);
+                canRes := types.canResolveTypeAt(name, 0, prefix, aliases, "", emptySeen, 32);
                 if not canRes.ok {
                     return (kind = "", code = "", intValue = 0, textValue = "", constant = false, next = start);
                 }
