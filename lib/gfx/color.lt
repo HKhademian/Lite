@@ -1,17 +1,33 @@
 /** Abstract, encoding-independent color values and color-space helpers. */
 
-/** Supported scalar channel storage types for packed/typed `Rgba<T>` colors. */
-pub ColorChannel := alias Byte | UnsignedInt16 | UnsignedInt32 | Float16 | Float32 | Float;
+{
+    Number,
+    Byte,
+    Nibble,
+    UnsignedInt4,
+    UnsignedInt8,
+    UnsignedInt16,
+    UnsignedInt32,
+    Float8,
+    Float16,
+    Float32
+} := import "type/number";
 
-/** Generic #packed 4-channel RGBA color parameterized over channel scalar type `T`. */
-pub Rgba := record<T: Type<ColorChannel>> #packed {
+/** Generic 4-channel RGBA color parameterized over numeric channel scalar `T`. */
+pub Rgba := record<T: Type<Number>> {
     r: T;
     g: T;
     b: T;
     a: T;
-}
+};
 
-/** Packed 4x8-bit unsigned integer RGBA color (`0..255` per channel, 4 bytes packed). */
+/** Default linear/normalized 64-bit floating RGBA color value. */
+pub Color := alias Rgba<Float>;
+
+/** Packed 4x4-bit unsigned integer nibble RGBA color (`0..15` per channel). */
+pub Rgba4 := alias Rgba<Nibble>;
+
+/** Packed 4x8-bit unsigned integer RGBA color (`0..255` per channel). */
 pub Rgba8 := alias Rgba<Byte>;
 
 /** Packed 4x16-bit unsigned integer RGBA color (`0..65535` per channel). */
@@ -20,19 +36,19 @@ pub Rgba16 := alias Rgba<UnsignedInt16>;
 /** Packed 4x32-bit unsigned integer RGBA color (`0..4294967295` per channel). */
 pub Rgba32 := alias Rgba<UnsignedInt32>;
 
+/** Compact 4x8-bit E4M3 floating-point RGBA color. */
+pub RgbaF8 := alias Rgba<Float8>;
+
 /** Packed 4x16-bit half-float RGBA color. */
 pub RgbaF16 := alias Rgba<Float16>;
 
 /** Packed 4x32-bit single-precision float RGBA color. */
 pub RgbaF32 := alias Rgba<Float32>;
 
-/** Packed 4x64-bit double-precision float RGBA color. */
-pub RgbaF64 := alias Rgba<Float>;
-
-RawColor := alias (r: Float, g: Float, b: Float, a: Float);
-
-/** Opaque nominal color value; zero-initialized `Color` is transparent black. */
-pub Color := distinct RawColor;
+MAX_U4 := cast<Int>(UnsignedInt4.MAX);
+MAX_U8 := cast<Int>(UnsignedInt8.MAX);
+MAX_U16 := cast<Int>(UnsignedInt16.MAX);
+MAX_U32 := cast<Int>(UnsignedInt32.MAX);
 
 clampUnit := fn(value: Float): Float {
     if value < 0.0 { return 0.0; }
@@ -42,82 +58,9 @@ clampUnit := fn(value: Float): Float {
 
 clampByte := fn(value: Int): Int {
     if value < 0 { return 0; }
-    if value > 255 { return 255; }
+    if value > MAX_U8 { return MAX_U8; }
     value
 };
-
-/** Constructs a color from normalized RGBA channel values in `0.0..1.0`. */
-pub Color.fromRgba := fn(r: Float, g: Float, b: Float, a: Float): Self {
-    cast((r = r, g = g, b = b, a = a))
-};
-
-/** Constructs an opaque color from normalized RGB channel values in `0.0..1.0`. */
-pub Color.fromRgb := fn(r: Float, g: Float, b: Float): Self {
-    cast((r = r, g = g, b = b, a = 1.0))
-};
-
-/** Constructs a color from 8-bit integer RGBA channel values in `0..255`. */
-pub Color.fromRgba8 := fn(r: Int, g: Int, b: Int, a: Int): Self {
-    cast((
-    r = clampByte(r) / 255.0,
-    g = clampByte(g) / 255.0,
-    b = clampByte(b) / 255.0,
-    a = clampByte(a) / 255.0
-    ))
-};
-
-/** Constructs an opaque color from 8-bit integer RGB channel values in `0..255`. */
-pub Color.fromRgb8 := fn(r: Int, g: Int, b: Int): Self {
-    Color.fromRgba8(r, g, b, 255)
-};
-
-hueToRgb := fn(p: Float, q: Float, rawT: Float): Float {
-    var t := rawT;
-    if t < 0.0 { t = t + 1.0; }
-    if t > 1.0 { t = t - 1.0; }
-    if t < 1.0 / 6.0 { return p + (q - p) * 6.0 * t; }
-    if t < 0.5 { return q; }
-    if t < 2.0 / 3.0 { return p + (q - p) * (2.0 / 3.0 - t) * 6.0; }
-    p
-};
-
-/** Constructs a color from hue (`0.0..360.0` degrees), saturation (`0.0..1.0`), lightness (`0.0..1.0`), and alpha (`0.0..1.0`). */
-pub Color.fromHsla := fn(hueDeg: Float, saturation: Float, lightness: Float, alpha: Float): Self {
-    s := clampUnit(saturation);
-    l := clampUnit(lightness);
-    a := clampUnit(alpha);
-    if s == 0.0 {
-        return cast((r = l, g = l, b = l, a = a));
-    }
-    var h := hueDeg / 360.0;
-    loop h < 0.0 { h = h + 1.0; }
-    loop h >= 1.0 { h = h - 1.0; }
-    q := if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
-    p := 2.0 * l - q;
-    cast((
-    r = hueToRgb(p, q, h + 1.0 / 3.0),
-    g = hueToRgb(p, q, h),
-    b = hueToRgb(p, q, h - 1.0 / 3.0),
-    a = a
-    ))
-};
-
-/** Constructs an opaque color from hue (`0.0..360.0` degrees), saturation (`0.0..1.0`), and lightness (`0.0..1.0`). */
-pub Color.fromHsl := fn(hueDeg: Float, saturation: Float, lightness: Float): Self {
-    Color.fromHsla(hueDeg, saturation, lightness, 1.0)
-};
-
-/** Reads the red channel as a normalized `Float` (`0.0..1.0`). */
-pub Color.redFloat := fn(c: Self): Float { cast<RawColor>(c).r };
-
-/** Reads the green channel as a normalized `Float` (`0.0..1.0`). */
-pub Color.greenFloat := fn(c: Self): Float { cast<RawColor>(c).g };
-
-/** Reads the blue channel as a normalized `Float` (`0.0..1.0`). */
-pub Color.blueFloat := fn(c: Self): Float { cast<RawColor>(c).b };
-
-/** Reads the alpha channel as a normalized `Float` (`0.0..1.0`). */
-pub Color.alphaFloat := fn(c: Self): Float { cast<RawColor>(c).a };
 
 quantizeChannel := fn(v: Float, maxInt: Int): Int {
     scaled := clampUnit(v) * (maxInt * 1.0) + 0.5;
@@ -134,63 +77,120 @@ quantizeChannel := fn(v: Float, maxInt: Int): Int {
     lo
 };
 
-toByte := fn(v: Float): Int {
-    quantizeChannel(v, 255)
+fromQuantizedRgba := fn(r: Int, g: Int, b: Int, a: Int, maxVal: Int): Color {
+    denom := maxVal * 1.0;
+    Rgba<Float> { r = r / denom, g = g / denom, b = b / denom, a = a / denom }
 };
 
-/** Reads the red channel quantized to `0..255`. */
-pub Color.red8 := fn(c: Self): Int { toByte(c.redFloat()) };
-
-/** Reads the green channel quantized to `0..255`. */
-pub Color.green8 := fn(c: Self): Int { toByte(c.greenFloat()) };
-
-/** Reads the blue channel quantized to `0..255`. */
-pub Color.blue8 := fn(c: Self): Int { toByte(c.blueFloat()) };
-
-/** Reads the alpha channel quantized to `0..255`. */
-pub Color.alpha8 := fn(c: Self): Int { toByte(c.alphaFloat()) };
-
-/** Returns a copy of `c` with its red channel replaced. */
-pub Color.withRedFloat := fn(c: Self, r: Float): Self {
-    raw := cast<RawColor>(c);
-    cast((r = r, g = raw.g, b = raw.b, a = raw.a))
+hueToRgb := fn(p: Float, q: Float, rawT: Float): Float {
+    var t := rawT;
+    if t < 0.0 { t = t + 1.0; }
+    if t > 1.0 { t = t - 1.0; }
+    if t < 1.0 / 6.0 { return p + (q - p) * 6.0 * t; }
+    if t < 0.5 { return q; }
+    if t < 2.0 / 3.0 { return p + (q - p) * (2.0 / 3.0 - t) * 6.0; }
+    p
 };
 
-/** Returns a copy of `c` with its green channel replaced. */
-pub Color.withGreenFloat := fn(c: Self, g: Float): Self {
-    raw := cast<RawColor>(c);
-    cast((r = raw.r, g = g, b = raw.b, a = raw.a))
+packChannelsU32 := fn(c3: Byte, c2: Byte, c1: Byte, c0: Byte): UnsignedInt32 {
+    b3 := cast<UnsignedInt32>(c3).shiftLeft(24);
+    b2 := cast<UnsignedInt32>(c2).shiftLeft(16);
+    b1 := cast<UnsignedInt32>(c1).shiftLeft(8);
+    b0 := cast<UnsignedInt32>(c0);
+    b3.bitOr(b2).bitOr(b1).bitOr(b0)
 };
 
-/** Returns a copy of `c` with its blue channel replaced. */
-pub Color.withBlueFloat := fn(c: Self, b: Float): Self {
-    raw := cast<RawColor>(c);
-    cast((r = raw.r, g = raw.g, b = b, a = raw.a))
-};
-
-/** Returns a copy of `c` with its alpha channel replaced. */
-pub Color.withAlphaFloat := fn(c: Self, a: Float): Self {
-    raw := cast<RawColor>(c);
-    cast((r = raw.r, g = raw.g, b = raw.b, a = a))
-};
-
-/** Linearly interpolates between `a` and `b` by factor `t` (`0.0..1.0`). */
-pub Color.mix := fn(a: Self, b: Color, t: Float): Self {
-    k := clampUnit(t);
-    inv := 1.0 - k;
-    ra := cast<RawColor>(a);
-    rb := cast<RawColor>(b);
-    cast((
-    r = ra.r * inv + rb.r * k,
-    g = ra.g * inv + rb.g * k,
-    b = ra.b * inv + rb.b * k,
-    a = ra.a * inv + rb.a * k
-    ))
+unpackByteAt := fn(packed: UnsignedInt32, shift: UnsignedInt32): Byte {
+    mask: UnsignedInt32 = 255;
+    cast<Byte>(packed.shiftRight(shift).bitAnd(mask))
 };
 
 /** Constructs an `Rgba<T>` from explicit channel components. */
-pub Rgba.of := fn<T: Type<ColorChannel>>(r: T, g: T, b: T, a: T): Self<T> {
+pub Rgba.of := fn<T: Type<Number>>(r: T, g: T, b: T, a: T): Self<T> {
     Self<T> { =r, =g, =b, =a }
+};
+
+/** Constructs a `Color` from normalized RGBA channel values in `0.0..1.0`. */
+pub Color.fromRgba := fn(r: Float, g: Float, b: Float, a: Float): Self {
+    Self { =r, =g, =b, =a }
+};
+
+/** Constructs an opaque `Color` from normalized RGB channel values in `0.0..1.0`. */
+pub Color.fromRgb := fn(r: Float, g: Float, b: Float): Self {
+    Self { =r, =g, =b, a = 1.0 }
+};
+
+/** Constructs a `Color` from 8-bit integer RGBA channel values in `0..255`. */
+pub Color.fromRgba8 := fn(r: Int, g: Int, b: Int, a: Int): Self {
+    fromQuantizedRgba(clampByte(r), clampByte(g), clampByte(b), clampByte(a), MAX_U8)
+};
+
+/** Constructs an opaque `Color` from 8-bit integer RGB channel values in `0..255`. */
+pub Color.fromRgb8 := fn(r: Int, g: Int, b: Int): Self {
+    Color.fromRgba8(r, g, b, MAX_U8)
+};
+
+/** Constructs a `Color` from hue (`0.0..360.0` degrees), saturation (`0.0..1.0`), lightness (`0.0..1.0`), and alpha (`0.0..1.0`). */
+pub Color.fromHsla := fn(hueDeg: Float, saturation: Float, lightness: Float, alpha: Float): Self {
+    s := clampUnit(saturation);
+    l := clampUnit(lightness);
+    a := clampUnit(alpha);
+    if s == 0.0 {
+        return Self { r = l, g = l, b = l, =a };
+    }
+    var h := hueDeg / 360.0;
+    loop h < 0.0 { h = h + 1.0; }
+    loop h >= 1.0 { h = h - 1.0; }
+    q := if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
+    p := 2.0 * l - q;
+    Self {
+        r = hueToRgb(p, q, h + 1.0 / 3.0),
+        g = hueToRgb(p, q, h),
+        b = hueToRgb(p, q, h - 1.0 / 3.0),
+        =a
+    }
+};
+
+/** Constructs an opaque `Color` from hue (`0.0..360.0` degrees), saturation (`0.0..1.0`), and lightness (`0.0..1.0`). */
+pub Color.fromHsl := fn(hueDeg: Float, saturation: Float, lightness: Float): Self {
+    Color.fromHsla(hueDeg, saturation, lightness, 1.0)
+};
+
+/** Returns a copy of `c` with its alpha channel replaced. */
+pub Color.withAlpha := fn(c: Self, a: Float): Self {
+    Self { r = c.r, g = c.g, b = c.b, =a }
+};
+
+/** Linearly interpolates between `a` and `b` by factor `t` (`0.0..1.0`). */
+pub Color.lerp := fn(a: Self, b: Color, t: Float): Self {
+    k := clampUnit(t);
+    inv := 1.0 - k;
+    Self {
+        r = a.r * inv + b.r * k,
+        g = a.g * inv + b.g * k,
+        b = a.b * inv + b.b * k,
+        a = a.a * inv + b.a * k
+    }
+};
+
+/** Constructs a packed 4-bit nibble `Rgba4` from `(r, g, b, a)` channels. */
+pub Rgba4.of := fn(r: Nibble, g: Nibble, b: Nibble, a: Nibble): Self {
+    Self { =r, =g, =b, =a }
+};
+
+/** Quantizes a normalized `Color` into packed 4-bit `Rgba4`. */
+pub Rgba4.fromColor := fn(c: Color): Self {
+    Self {
+        r = cast<Nibble>(quantizeChannel(c.r, MAX_U4)),
+        g = cast<Nibble>(quantizeChannel(c.g, MAX_U4)),
+        b = cast<Nibble>(quantizeChannel(c.b, MAX_U4)),
+        a = cast<Nibble>(quantizeChannel(c.a, MAX_U4))
+    }
+};
+
+/** Converts packed 4-bit `Rgba4` to normalized `Color`. */
+pub Rgba4.toColor := fn(c: Self): Color {
+    fromQuantizedRgba(cast<Int>(c.r), cast<Int>(c.g), cast<Int>(c.b), cast<Int>(c.a), MAX_U4)
 };
 
 /** Constructs a packed 8-bit `Rgba8` from `(r, g, b, a)` channel bytes. */
@@ -201,40 +201,45 @@ pub Rgba8.of := fn(r: Byte, g: Byte, b: Byte, a: Byte): Self {
 /** Quantizes a normalized `Color` into packed 8-bit `Rgba8`. */
 pub Rgba8.fromColor := fn(c: Color): Self {
     Self {
-        r = cast<Byte>(toByte(c.redFloat())),
-        g = cast<Byte>(toByte(c.greenFloat())),
-        b = cast<Byte>(toByte(c.blueFloat())),
-        a = cast<Byte>(toByte(c.alphaFloat()))
+        r = cast<Byte>(quantizeChannel(c.r, MAX_U8)),
+        g = cast<Byte>(quantizeChannel(c.g, MAX_U8)),
+        b = cast<Byte>(quantizeChannel(c.b, MAX_U8)),
+        a = cast<Byte>(quantizeChannel(c.a, MAX_U8))
     }
 };
 
 /** Converts packed 8-bit `Rgba8` to normalized `Color`. */
 pub Rgba8.toColor := fn(c: Self): Color {
-    Color.fromRgba(
-    cast<Int>(c.r) / 255.0,
-    cast<Int>(c.g) / 255.0,
-    cast<Int>(c.b) / 255.0,
-    cast<Int>(c.a) / 255.0
-    )
+    fromQuantizedRgba(cast<Int>(c.r), cast<Int>(c.g), cast<Int>(c.b), cast<Int>(c.a), MAX_U8)
 };
 
 /** Packs 8-bit RGBA channels into one 32-bit `UnsignedInt32` (`0xRRGGBBAA`). */
 pub Rgba8.packU32 := fn(c: Self): UnsignedInt32 {
-    r32 := cast<UnsignedInt32>(c.r).shiftLeft(24);
-    g32 := cast<UnsignedInt32>(c.g).shiftLeft(16);
-    b32 := cast<UnsignedInt32>(c.b).shiftLeft(8);
-    a32 := cast<UnsignedInt32>(c.a);
-    r32.bitOr(g32).bitOr(b32).bitOr(a32)
+    packChannelsU32(c.r, c.g, c.b, c.a)
 };
 
 /** Unpacks one 32-bit `UnsignedInt32` (`0xRRGGBBAA`) into `Rgba8`. */
 pub Rgba8.unpackU32 := fn(packed: UnsignedInt32): Self {
-    mask: UnsignedInt32 = 255;
     Self {
-        r = cast<Byte>(packed.shiftRight(24).bitAnd(mask)),
-        g = cast<Byte>(packed.shiftRight(16).bitAnd(mask)),
-        b = cast<Byte>(packed.shiftRight(8).bitAnd(mask)),
-        a = cast<Byte>(packed.bitAnd(mask))
+        r = unpackByteAt(packed, 24),
+        g = unpackByteAt(packed, 16),
+        b = unpackByteAt(packed, 8),
+        a = unpackByteAt(packed, 0)
+    }
+};
+
+/** Packs 8-bit RGBA channels into one 32-bit `UnsignedInt32` (`0xAARRGGBB`). */
+pub Rgba8.packArgbU32 := fn(c: Self): UnsignedInt32 {
+    packChannelsU32(c.a, c.r, c.g, c.b)
+};
+
+/** Unpacks one 32-bit `UnsignedInt32` (`0xAARRGGBB`) into `Rgba8`. */
+pub Rgba8.unpackArgbU32 := fn(packed: UnsignedInt32): Self {
+    Self {
+        r = unpackByteAt(packed, 16),
+        g = unpackByteAt(packed, 8),
+        b = unpackByteAt(packed, 0),
+        a = unpackByteAt(packed, 24)
     }
 };
 
@@ -246,21 +251,16 @@ pub Rgba16.of := fn(r: UnsignedInt16, g: UnsignedInt16, b: UnsignedInt16, a: Uns
 /** Quantizes a normalized `Color` into 16-bit `Rgba16`. */
 pub Rgba16.fromColor := fn(c: Color): Self {
     Self {
-        r = cast<UnsignedInt16>(quantizeChannel(c.redFloat(), 65535)),
-        g = cast<UnsignedInt16>(quantizeChannel(c.greenFloat(), 65535)),
-        b = cast<UnsignedInt16>(quantizeChannel(c.blueFloat(), 65535)),
-        a = cast<UnsignedInt16>(quantizeChannel(c.alphaFloat(), 65535))
+        r = cast<UnsignedInt16>(quantizeChannel(c.r, MAX_U16)),
+        g = cast<UnsignedInt16>(quantizeChannel(c.g, MAX_U16)),
+        b = cast<UnsignedInt16>(quantizeChannel(c.b, MAX_U16)),
+        a = cast<UnsignedInt16>(quantizeChannel(c.a, MAX_U16))
     }
 };
 
 /** Converts 16-bit `Rgba16` to normalized `Color`. */
 pub Rgba16.toColor := fn(c: Self): Color {
-    Color.fromRgba(
-    cast<Int>(c.r) / 65535.0,
-    cast<Int>(c.g) / 65535.0,
-    cast<Int>(c.b) / 65535.0,
-    cast<Int>(c.a) / 65535.0
-    )
+    fromQuantizedRgba(cast<Int>(c.r), cast<Int>(c.g), cast<Int>(c.b), cast<Int>(c.a), MAX_U16)
 };
 
 /** Constructs a 32-bit `Rgba32` from `(r, g, b, a)` channels. */
@@ -271,21 +271,36 @@ pub Rgba32.of := fn(r: UnsignedInt32, g: UnsignedInt32, b: UnsignedInt32, a: Uns
 /** Quantizes a normalized `Color` into 32-bit `Rgba32`. */
 pub Rgba32.fromColor := fn(c: Color): Self {
     Self {
-        r = cast<UnsignedInt32>(quantizeChannel(c.redFloat(), 4294967295)),
-        g = cast<UnsignedInt32>(quantizeChannel(c.greenFloat(), 4294967295)),
-        b = cast<UnsignedInt32>(quantizeChannel(c.blueFloat(), 4294967295)),
-        a = cast<UnsignedInt32>(quantizeChannel(c.alphaFloat(), 4294967295))
+        r = cast<UnsignedInt32>(quantizeChannel(c.r, MAX_U32)),
+        g = cast<UnsignedInt32>(quantizeChannel(c.g, MAX_U32)),
+        b = cast<UnsignedInt32>(quantizeChannel(c.b, MAX_U32)),
+        a = cast<UnsignedInt32>(quantizeChannel(c.a, MAX_U32))
     }
 };
 
 /** Converts 32-bit `Rgba32` to normalized `Color`. */
 pub Rgba32.toColor := fn(c: Self): Color {
-    Color.fromRgba(
-    cast<Int>(c.r) / 4294967295.0,
-    cast<Int>(c.g) / 4294967295.0,
-    cast<Int>(c.b) / 4294967295.0,
-    cast<Int>(c.a) / 4294967295.0
-    )
+    fromQuantizedRgba(cast<Int>(c.r), cast<Int>(c.g), cast<Int>(c.b), cast<Int>(c.a), MAX_U32)
+};
+
+/** Constructs an 8-bit E4M3 float `RgbaF8` from `(r, g, b, a)` channels. */
+pub RgbaF8.of := fn(r: Float8, g: Float8, b: Float8, a: Float8): Self {
+    Self { =r, =g, =b, =a }
+};
+
+/** Converts a normalized `Color` into 8-bit E4M3 float `RgbaF8`. */
+pub RgbaF8.fromColor := fn(c: Color): Self {
+    Self {
+        r = cast<Float8>(c.r),
+        g = cast<Float8>(c.g),
+        b = cast<Float8>(c.b),
+        a = cast<Float8>(c.a)
+    }
+};
+
+/** Converts 8-bit E4M3 float `RgbaF8` to normalized `Color`. */
+pub RgbaF8.toColor := fn(c: Self): Color {
+    Color.fromRgba(cast<Float>(c.r), cast<Float>(c.g), cast<Float>(c.b), cast<Float>(c.a))
 };
 
 /** Constructs a half-float `RgbaF16` from `(r, g, b, a)` channels. */
@@ -296,10 +311,10 @@ pub RgbaF16.of := fn(r: Float16, g: Float16, b: Float16, a: Float16): Self {
 /** Converts a normalized `Color` into half-float `RgbaF16`. */
 pub RgbaF16.fromColor := fn(c: Color): Self {
     Self {
-        r = cast<Float16>(c.redFloat()),
-        g = cast<Float16>(c.greenFloat()),
-        b = cast<Float16>(c.blueFloat()),
-        a = cast<Float16>(c.alphaFloat())
+        r = cast<Float16>(c.r),
+        g = cast<Float16>(c.g),
+        b = cast<Float16>(c.b),
+        a = cast<Float16>(c.a)
     }
 };
 
@@ -316,31 +331,16 @@ pub RgbaF32.of := fn(r: Float32, g: Float32, b: Float32, a: Float32): Self {
 /** Converts a normalized `Color` into 32-bit float `RgbaF32`. */
 pub RgbaF32.fromColor := fn(c: Color): Self {
     Self {
-        r = cast<Float32>(c.redFloat()),
-        g = cast<Float32>(c.greenFloat()),
-        b = cast<Float32>(c.blueFloat()),
-        a = cast<Float32>(c.alphaFloat())
+        r = cast<Float32>(c.r),
+        g = cast<Float32>(c.g),
+        b = cast<Float32>(c.b),
+        a = cast<Float32>(c.a)
     }
 };
 
 /** Converts 32-bit float `RgbaF32` to normalized `Color`. */
 pub RgbaF32.toColor := fn(c: Self): Color {
     Color.fromRgba(cast<Float>(c.r), cast<Float>(c.g), cast<Float>(c.b), cast<Float>(c.a))
-};
-
-/** Constructs a 64-bit float `RgbaF64` from `(r, g, b, a)` channels. */
-pub RgbaF64.of := fn(r: Float, g: Float, b: Float, a: Float): Self {
-    Self { =r, =g, =b, =a }
-};
-
-/** Converts a normalized `Color` into 64-bit float `RgbaF64`. */
-pub RgbaF64.fromColor := fn(c: Color): Self {
-    Self { r = c.redFloat(), g = c.greenFloat(), b = c.blueFloat(), a = c.alphaFloat() }
-};
-
-/** Converts 64-bit float `RgbaF64` to normalized `Color`. */
-pub RgbaF64.toColor := fn(c: Self): Color {
-    Color.fromRgba(c.r, c.g, c.b, c.a)
 };
 
 /** Transparent black (`0, 0, 0, 0`). */
@@ -369,30 +369,3 @@ pub Color.CYAN := Color.fromRgb(0.0, 1.0, 1.0);
 
 /** Pure magenta. */
 pub Color.MAGENTA := Color.fromRgb(1.0, 0.0, 1.0);
-
-/** Transparent black (`0, 0, 0, 0`). */
-pub TRANSPARENT := Color.TRANSPARENT;
-
-/** Opaque black. */
-pub BLACK := Color.BLACK;
-
-/** Opaque white. */
-pub WHITE := Color.WHITE;
-
-/** Pure red. */
-pub RED := Color.RED;
-
-/** Pure green. */
-pub GREEN := Color.GREEN;
-
-/** Pure blue. */
-pub BLUE := Color.BLUE;
-
-/** Pure yellow. */
-pub YELLOW := Color.YELLOW;
-
-/** Pure cyan. */
-pub CYAN := Color.CYAN;
-
-/** Pure magenta. */
-pub MAGENTA := Color.MAGENTA;
