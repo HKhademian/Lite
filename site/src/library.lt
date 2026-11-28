@@ -308,12 +308,12 @@ environment: String, extraModulesJson: String, sampleId: String
 /** Builds Playground library items JSON array for Samples, Examples, Cases, and Pieces. */
 pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (ok: Bool, jsonText: String, error: String) {
     hostSpecIds: List<String> = [
-    "lite.core.io.v1", "lite.type.int.v1", "lite.type.list.v1", "lite.type.string.v1",
+    "lite.core.io.v1", "lite.type.unit.v1", "lite.type.int.v1", "lite.type.uint.v1", "lite.type.float.v1", "lite.type.list.v1", "lite.type.string.v1",
     "lite.core.file.v1", "lite.core.process.v1", "lite.core.crypto.v1", "lite.core.time.v1",
     "lite.compiler.modules.v1"
     ];
     hostSpecPaths: List<String> = [
-    "lib/core/io.lt", "lib/type/int.lt", "lib/type/list.lt", "lib/type/string.lt",
+    "lib/core/io.lt", "lib/type/unit.lt", "lib/type/int.lt", "lib/type/uint.lt", "lib/type/float.lt", "lib/type/list.lt", "lib/type/string.lt",
     "lib/core/file.lt", "lib/core/process.lt", "lib/core/crypto.lt", "lib/core/time.lt",
     "lib/lite/compiler/modules.lt"
     ];

@@ -60,14 +60,19 @@ const outputDir = join(root, 'dist', 'site');
 function coreModuleIdentity(relPath: string): string {
   switch (relPath) {
     case 'lib/core/io.lt': return 'lite.core.io.v1';
+    case 'lib/type/unit.lt': return 'lite.type.unit.v1';
     case 'lib/type/int.lt': return 'lite.type.int.v1';
+    case 'lib/type/uint.lt': return 'lite.type.uint.v1';
     case 'lib/type/float.lt': return 'lite.type.float.v1';
+    case 'lib/type/number.lt': return 'lite.type.number.v1';
+    case 'lib/type/scalar.lt': return 'lite.type.scalar.v1';
     case 'lib/type/bool.lt': return 'lite.type.bool.v1';
     case 'lib/type/string.lt': return 'lite.type.string.v1';
     case 'lib/type/list.lt': return 'lite.type.list.v1';
     case 'lib/type/array.lt': return 'lite.type.array.v1';
     case 'lib/type/map.lt': return 'lite.type.map.v1';
     case 'lib/type/set.lt': return 'lite.type.set.v1';
+    case 'lib/type/collection.lt': return 'lite.type.collection.v1';
     case 'lib/type/rc.lt': return 'lite.type.rc.v1';
     case 'lib/type/slice.lt': return 'lite.type.slice.v1';
     case 'lib/type/simd.lt': return 'lite.type.simd.v1';

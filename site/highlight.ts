@@ -18,8 +18,12 @@ const liteKeywords = new Set([
 const liteTypes = new Set([
   'Bool',
   'Int', 'Int1', 'Int2', 'Int4', 'Int8', 'Int16', 'Int32', 'Int64',
+  'SignedInt', 'SignedInt1', 'SignedInt2', 'SignedInt4', 'SignedInt8', 'SignedInt16', 'SignedInt32', 'SignedInt64',
+  'UnsignedInt', 'UnsignedInt1', 'UnsignedInt2', 'UnsignedInt4', 'UnsignedInt8', 'UnsignedInt16', 'UnsignedInt32', 'UnsignedInt64',
   'UInt1', 'UInt2', 'UInt4', 'UInt8', 'UInt16', 'UInt32', 'UInt64',
+  'Byte', 'Nibble',
   'Float', 'Float8', 'Float16', 'Float32', 'Float64', 'Double',
+  'SignedInteger', 'UnsignedInteger', 'Integer', 'Floating', 'Number', 'Scalar',
   'String', 'Unit', 'Void', 'Never',
   'List', 'Map', 'Set', 'Array', 'Slice', 'Option', 'Result', 'Error',
   'Simd', 'SimdNative', 'SoA', 'Rc', 'VmArena', 'SlotPool', 'Self',
