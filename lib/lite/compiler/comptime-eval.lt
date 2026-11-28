@@ -294,6 +294,20 @@ pub lookupLocalCtVal := fn(runtime: String): Int {
     if res.found { res.value } else { -1 }
 };
 
+/** Resolves a compile-time static type/alias property across direct name, resolved kind, and owner key. */
+lookupCtTypeProp := fn(modKey: String, typeName: String, nomK: String, opName: String): Int {
+    direct := lookupLocalCtVal("$mod:" + modKey + "." + typeName + "." + opName);
+    if direct >= 0 { return direct; }
+    byKind := lookupLocalCtVal("$mod:" + modKey + ".$prop:" + nomK + "." + opName);
+    if byKind >= 0 { return byKind; }
+    oKey := types.typeOpOwnerKey(nomK);
+    if oKey =!= "" {
+        byOwner := lookupLocalCtVal("$mod:" + modKey + ".$prop:" + oKey + "." + opName);
+        if byOwner >= 0 { return byOwner; }
+    }
+    -1
+};
+
 /** Associates emitted materialized target `code` with its compile-time `valId` so bindings inherit compound values cleanly. */
 pub registerMaterializedCode := fn(code: String, valId: Int): Unit {
     if code =!= "" and valId >= 0 {
@@ -3858,7 +3872,7 @@ evalPrimaryAt := fn(source: String, startPos: Int, limitPos: Int, prefix: String
                         if inv.flow =!= FlowKind.None { return (outcome = inv, next = callA.next); }
                         return evalPostfixChain(source, callA.next, limitPos, prefix, inv.valId, "", mut frame, mut budget);
                     } else {
-                        modPropVal := lookupLocalCtVal("$mod:" + tModKey + "." + mName + "." + opName);
+                        modPropVal := lookupCtTypeProp(tModKey, mName, nomK, opName);
                         if modPropVal >= 0 {
                             return evalPostfixChain(source, opEnd, limitPos, prefix, modPropVal, "", mut frame, mut budget);
                         }
@@ -3968,7 +3982,7 @@ evalPrimaryAt := fn(source: String, startPos: Int, limitPos: Int, prefix: String
                     resNext = opE;
                     res = CtOutcome { ok = true, valId = makeEnumVal(nomK, ci, opName, [], mut budget), flow = FlowKind.None, error = "" };
                 } else {
-                    propCtId := lookupLocalCtVal("$mod:" + frame.moduleKey + "." + name + "." + opName);
+                    propCtId := lookupCtTypeProp(frame.moduleKey, name, nomK, opName);
                     if propCtId >= 0 {
                         resNext = opE;
                         res = CtOutcome { ok = true, valId = propCtId, flow = FlowKind.None, error = "" };
