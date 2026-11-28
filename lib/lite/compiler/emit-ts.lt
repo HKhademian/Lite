@@ -2049,33 +2049,49 @@ emitExtraCanvasHelpers := fn(calls: String): Unit {
     usesBlend := usesFillRect or usesFillCircle or usesStrokeLine or usesFillTriangle or usesBlit or usesBlitScaled;
     usesPng := usesPresent or usesCapture;
     outLine("declare const performance: { now(): number };");
-    outLine("type LiteCanvasColor = { r: number; g: number; b: number; a: number };");
-    outLine("type LiteCanvasPoint = { x: number; y: number };");
-    outLine("type LiteCanvasRect = { x: number; y: number; width: number; height: number };");
-    outLine("type LiteCanvasSurface = { handle: bigint };");
+    if usesClampByte {
+        outLine("type LiteCanvasColor = { r: number; g: number; b: number; a: number };");
+    }
+    if usesFillCircle or usesStrokeLine or usesDrawText or usesFillTriangle or usesBlit {
+        outLine("type LiteCanvasPoint = { x: number; y: number };");
+    }
+    if usesFillRect or usesBlitScaled or usesBuiltin(calls, "extraCanvasSetClipRect") {
+        outLine("type LiteCanvasRect = { x: number; y: number; width: number; height: number };");
+    }
+    if usesCanvasMap {
+        outLine("type LiteCanvasSurface = { handle: bigint };");
+    }
     if usesTexture {
         outLine("type LiteCanvasTexture = { handle: bigint; width: bigint; height: bigint };");
     }
-    outLine("type LiteCanvasInput = { open: boolean; width: bigint; height: bigint; pointerX: number; pointerY: number; pointerDown: boolean; key: string; deltaMs: bigint };");
-    outLine("type LiteCanvasVitals = { frameCount: bigint; frameTimeMs: number; avgFrameTimeMs: number; fps: number; targetFps: number; cpuTimeMs: number; memoryBytes: bigint; heapAllocs: bigint; liveBytes: bigint; tempPeakBytes: bigint };");
+    if usesPoll or usesRun or usesSurfaceHost {
+        outLine("type LiteCanvasInput = { open: boolean; width: bigint; height: bigint; pointerX: number; pointerY: number; pointerDown: boolean; key: string; deltaMs: bigint };");
+    }
+    if usesVitals {
+        outLine("type LiteCanvasVitals = { frameCount: bigint; frameTimeMs: number; avgFrameTimeMs: number; fps: number; targetFps: number; cpuTimeMs: number; memoryBytes: bigint; heapAllocs: bigint; liveBytes: bigint; tempPeakBytes: bigint };");
+    }
     if usesBuiltin(calls, "extraCanvasBounds") {
         outLine("type LiteCanvasBounds = { x: bigint; y: bigint; width: bigint; height: bigint; fullscreen: boolean };");
     }
-    outLine("interface LiteCanvasState { w: number; h: number; x: number; y: number; fullscreen: boolean; title: string; pixels: Uint8Array; hasClip: boolean; clipX0: number; clipY0: number; clipX1: number; clipY1: number; open: boolean; pointerX: number; pointerY: number; pointerDown: boolean; prevPointerDown: boolean; pointerPressed: boolean; pointerReleased: boolean; key: string; keysDown: Set<string>; prevKeysDown: Set<string>; keysPressed: Set<string>; keysReleased: Set<string>; wheelDelta: number; pendingWheelDelta: number; lastMs: number; pendingDeltaMs: number; frameStartMs: number; frameCount: number; targetFps: number; lastFrameMs: number; avgFrameMs: number; headless: boolean; asyncRunning: boolean; dir: string; child: any; }");
+    if usesCanvasMap {
+        outLine("interface LiteCanvasState { w: number; h: number; x: number; y: number; fullscreen: boolean; title: string; pixels: Uint8Array; hasClip: boolean; clipX0: number; clipY0: number; clipX1: number; clipY1: number; open: boolean; pointerX: number; pointerY: number; pointerDown: boolean; prevPointerDown: boolean; pointerPressed: boolean; pointerReleased: boolean; key: string; keysDown: Set<string>; prevKeysDown: Set<string>; keysPressed: Set<string>; keysReleased: Set<string>; wheelDelta: number; pendingWheelDelta: number; lastMs: number; pendingDeltaMs: number; frameStartMs: number; frameCount: number; targetFps: number; lastFrameMs: number; avgFrameMs: number; headless: boolean; asyncRunning: boolean; dir: string; child: any; }");
+    }
     if usesTexture {
         outLine("interface LiteTextureState { w: number; h: number; pixels: Uint8Array; }");
     }
-    outLine("interface LiteSurfaceHostApi { poll: () => LiteCanvasInput; present: () => void; close: () => void; }");
-    outLine("interface LiteSurfaceHost {");
-    outLine("    open?: (id: number, title: string, width: number, height: number, state: LiteCanvasState) => void;");
-    outLine("    poll?: (id: number, state: LiteCanvasState) => void;");
-    outLine("    present?: (id: number, state: LiteCanvasState) => void;");
-    outLine("    close?: (id: number, state: LiteCanvasState) => void;");
-    outLine("    playTone?: (id: number, frequency: number, durationMs: number, volume: number) => void;");
-    outLine("    resize?: (id: number, width: number, height: number, state: LiteCanvasState) => void;");
-    outLine("    setFullscreen?: (id: number, enabled: boolean, state: LiteCanvasState) => void;");
-    outLine("    run?: (surface: LiteCanvasSurface, state: LiteCanvasState, onFrame: (inp: LiteCanvasInput) => boolean, api: LiteSurfaceHostApi) => boolean;");
-    outLine("}");
+    if usesSurfaceHost {
+        outLine("interface LiteSurfaceHostApi { poll: () => LiteCanvasInput; present: () => void; close: () => void; }");
+        outLine("interface LiteSurfaceHost {");
+        outLine("    open?: (id: number, title: string, width: number, height: number, state: LiteCanvasState) => void;");
+        outLine("    poll?: (id: number, state: LiteCanvasState) => void;");
+        outLine("    present?: (id: number, state: LiteCanvasState) => void;");
+        outLine("    close?: (id: number, state: LiteCanvasState) => void;");
+        outLine("    playTone?: (id: number, frequency: number, durationMs: number, volume: number) => void;");
+        outLine("    resize?: (id: number, width: number, height: number, state: LiteCanvasState) => void;");
+        outLine("    setFullscreen?: (id: number, enabled: boolean, state: LiteCanvasState) => void;");
+        outLine("    run?: (surface: LiteCanvasSurface, state: LiteCanvasState, onFrame: (inp: LiteCanvasInput) => boolean, api: LiteSurfaceHostApi) => boolean;");
+        outLine("}");
+    }
     if usesSurfaceHost {
         outLine("function lite$surfaceHost(): LiteSurfaceHost | null {");
         outLine("    const h = (globalThis as { __liteSurfaceHost?: LiteSurfaceHost }).__liteSurfaceHost;");
