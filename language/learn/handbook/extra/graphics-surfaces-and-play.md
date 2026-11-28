@@ -44,7 +44,7 @@ For animation, add an `onCanvasUpdate(dt: Float): Int` callback. Return `0` to k
 
 [gfx/surface](lite://module/gfx/surface) is Lite's target-independent 2D desktop and headless surface API (`lite.gfx.surface.v1`), exposing nominal `Point`, `Rect`, `FrameInput`, `Vitals`, and `Bounds` records alongside `Surface` and `Texture` handles. On macOS it opens a native resizable, fullscreenable AppKit `NSWindow` with GPU-backed presentation, keyboard/pointer polling, native `NSSound` audio (`surface.playTone`), and live frame pacing and resource vitals.
 
-[gfx/color](lite://module/gfx/color) provides encoding-independent nominal `Color` values with static palette constants (`Color.RED`, `Color.CYAN`, `Color.WHITE`, ...), static constructors (`Color.fromRgb`, `Color.fromRgba8`, `Color.fromHsl`), blending (`mix`, `withAlphaFloat`, `red8`, `green8`, `blue8`), and `#packed Rgba<T>` channel types (`Rgba8`, `Rgba16`, `Rgba32`, `RgbaF16`, `RgbaF32`, `RgbaF64`) with `Rgba8.packU32`/`unpackU32` shared with `gfx/surface`:
+[gfx/color](lite://module/gfx/color) provides encoding-independent `Color` values (`Rgba<Float>`) with static palette constants (`Color.RED`, `Color.CYAN`, `Color.WHITE`, ...), static constructors (`Color.fromRgb`, `Color.fromRgba8`, `Color.fromHsl`), blending (`lerp`, `withAlpha`), and `#packed Rgba<T>` channel types (`Rgba4`, `Rgba8`, `Rgba16`, `Rgba32`, `RgbaF8`, `RgbaF16`, `RgbaF32`) with `Rgba8.packU32`/`unpackU32` shared with `gfx/surface`:
 
 ```lite
 io := import "core/io";
@@ -52,8 +52,9 @@ color := import "gfx/color";
 
 amber := color.Color.fromHsl(36.0, 0.85, 0.55);
 dusk := color.Color.fromRgb(0.08, 0.10, 0.16);
-mid := dusk.mix(amber, 0.5);
-io.outputLine(mid.red8(), mid.green8(), mid.blue8());
+mid := dusk.lerp(amber, 0.5);
+mid8 := color.Rgba8.fromColor(mid);
+io.outputLine(cast<Int>(mid8.r), cast<Int>(mid8.g), cast<Int>(mid8.b));
 ```
 
 Key `gfx/surface` capabilities:

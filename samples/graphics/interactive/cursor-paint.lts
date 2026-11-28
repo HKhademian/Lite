@@ -3,6 +3,7 @@
 audio := import "media/audio";
 board := import "gfx/board";
 canvas := import "gfx/canvas";
+color := import "gfx/color";
 io := import "core/io";
 
 ctx := canvas.play(width = 240, height = 160, title = "Pointer Paint · Drag to Paint, Space Clears");
@@ -10,7 +11,7 @@ bg := canvas.rgb(12, 18, 30);
 barBg := canvas.rgb(20, 26, 40);
 barLine := canvas.rgba(255, 255, 255, 32);
 softTrail := canvas.rgba(110, 196, 216, 70);
-palette: List<canvas.Color> = [
+palette: List<color.Color> = [
 canvas.rgb(240, 180, 90),
 canvas.rgb(137, 201, 131),
 canvas.rgb(198, 154, 232),

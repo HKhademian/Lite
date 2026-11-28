@@ -2,6 +2,7 @@
 
 board := import "gfx/board";
 canvas := import "gfx/canvas";
+color := import "gfx/color";
 io := import "core/io";
 
 Sensor := record {
@@ -29,7 +30,7 @@ loop gy < ctx.height {
     gy += 24;
 }
 
-sensorColor := fn(s: Sensor): Int {
+sensorColor := fn(s: Sensor): color.Color {
     match s {
         { online == false } { canvas.rgba(120, 130, 150, 120) }
         { >= 85 = level } { canvas.rgba(238, 102, 118, 195) }
@@ -40,12 +41,12 @@ sensorColor := fn(s: Sensor): Int {
 };
 
 sensors: [Sensor; 6] = [
-    Sensor { col = 0, row = 0, level = 92 },
-    Sensor { col = 1, row = 0, level = 68 },
-    Sensor { col = 2, row = 0, level = 24 },
-    Sensor { col = 0, row = 1, level = 0 },
-    Sensor { col = 1, row = 1, level = 55, online = false },
-    Sensor { col = 2, row = 1, level = 88 },
+Sensor { col = 0, row = 0, level = 92 },
+Sensor { col = 1, row = 0, level = 68 },
+Sensor { col = 2, row = 0, level = 24 },
+Sensor { col = 0, row = 1, level = 0 },
+Sensor { col = 1, row = 1, level = 55, online = false },
+Sensor { col = 2, row = 1, level = 88 },
 ];
 
 loop sensors as s {

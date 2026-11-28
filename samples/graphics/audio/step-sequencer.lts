@@ -3,12 +3,13 @@
 audio := import "media/audio";
 board := import "gfx/board";
 canvas := import "gfx/canvas";
+color := import "gfx/color";
 io := import "core/io";
 
 ctx := canvas.play(width = 320, height = 200, title = "Step Sequencer · Click Cells, Space Pause");
 bg := canvas.rgb(10, 12, 22);
 rowFreqs: List<Int> = [523, 392, 330, 262];
-rowColors: List<canvas.Color> = [
+rowColors: List<color.Color> = [
 canvas.rgb(240, 180, 90),
 canvas.rgb(198, 152, 232),
 canvas.rgb(137, 206, 142),

@@ -4,6 +4,7 @@ arena := import "ds/arena";
 audio := import "media/audio";
 board := import "gfx/board";
 canvas := import "gfx/canvas";
+color := import "gfx/color";
 io := import "core/io";
 pool := import "ds/pool";
 sparse := import "ds/sparse";
@@ -49,7 +50,7 @@ nextRand := fn(): Int {
     rng
 };
 
-paletteColor := fn(idx: Int, alpha: Int): canvas.Color {
+paletteColor := fn(idx: Int, alpha: Int): color.Color {
     c := idx % 4;
     if c == 0 { canvas.rgba(104, 196, 224, alpha) }
     else if c == 1 { canvas.rgba(240, 180, 90, alpha) }

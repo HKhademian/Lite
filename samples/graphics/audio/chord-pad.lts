@@ -3,11 +3,12 @@
 audio := import "media/audio";
 board := import "gfx/board";
 canvas := import "gfx/canvas";
+color := import "gfx/color";
 io := import "core/io";
 
 ctx := canvas.play(width = 320, height = 180, title = "Chord Pad · Click Cards or Keys 1-4");
 bg := canvas.rgb(11, 14, 24);
-padColors: List<canvas.Color> = [
+padColors: List<color.Color> = [
 canvas.rgb(104, 196, 224),
 canvas.rgb(137, 206, 142),
 canvas.rgb(240, 180, 92),
@@ -45,9 +46,9 @@ render := fn(): Unit {
 playChord := fn(idx: Int): Unit {
     selected = idx;
     render();
-    audio.playNote(audio.Note.of(roots[idx], 280, 14));
-    audio.playNote(audio.Note.of(thirds[idx], 280, 13));
-    audio.playNote(audio.Note.of(fifths[idx], 280, 13));
+    audio.Note.of(roots[idx], 280, 14).play();
+    audio.Note.of(thirds[idx], 280, 13).play();
+    audio.Note.of(fifths[idx], 280, 13).play();
 }
 
 onCanvasInit := fn(): Unit {

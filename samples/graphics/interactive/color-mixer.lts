@@ -3,6 +3,7 @@
 audio := import "media/audio";
 board := import "gfx/board";
 canvas := import "gfx/canvas";
+color := import "gfx/color";
 io := import "core/io";
 math := import "math/scalar";
 
@@ -22,7 +23,7 @@ setChannelFromX := fn(ch: Int, col: Int): Unit {
     channels[ch] = math.clamp(((col - 26) * 255) / 160, 0, 255);
 };
 
-renderSlider := fn(idx: Int, y: Int, value: Int, barColor: canvas.Color): Unit {
+renderSlider := fn(idx: Int, y: Int, value: Int, barColor: color.Color): Unit {
     canvas.fillRect(26, y, 160, 14, canvas.rgba(255, 255, 255, 22));
     fillW := (value * 160) / 255;
     if fillW > 0 {

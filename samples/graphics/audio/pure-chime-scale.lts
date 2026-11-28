@@ -13,6 +13,6 @@ audio.Note.of(523, 280, 38),
 ];
 
 loop scale as note {
-    audio.playNote(note);
+    note.play();
     io.outputLine("Queued chime", note.frequency, "Hz", note.durationMs, "ms");
 }

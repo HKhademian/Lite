@@ -259,7 +259,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
         mut sc.add(droneMesh, xform.Transform3D.fromEuler(vec.vec3(dr.x, 0.28, dr.z), dr.angle * 0.5, dr.angle, 0.0, vec.vec3(1.0, 1.0, 1.0)), droneMat);
         di3 += 1;
     }
-    shotMat := scene.Material.glossy(color.YELLOW);
+    shotMat := scene.Material.glossy(color.Color.YELLOW);
     var si2 := 0;
     loop si2 < shots.length() {
         sh := shots[si2];
@@ -271,14 +271,14 @@ win.run(fn(inp: surf.FrameInput): Bool {
     _ := sc.render(win, cam, W * 1.0, H * 1.0);
 
     mut ui.beginFrame(win, inp);
-    im.panel(mut ui, win, surf.rect(10.0, 10.0, 184.0, 74.0), "VOXEL TANK ARENA 3D");
-    im.label(ui, win, "WAVE " + wave.toText() + "   SCORE " + score.toText(), 18.0, 28.0, 11.0);
-    im.progressBar(ui, win, surf.rect(18.0, 44.0, 166.0, 11.0), (hp * 1.0) / 100.0, if hp > 35 { color.GREEN } else { color.RED });
-    im.mutedLabel(ui, win, "WASD: Drive  Mouse+Click/Space: Fire", 18.0, 62.0, 8.0);
+    mut ui.panel(win, surf.Rect.of(10.0, 10.0, 184.0, 74.0), "VOXEL TANK ARENA 3D");
+    ui.label(win, "WAVE " + wave.toText() + "   SCORE " + score.toText(), 18.0, 28.0, 11.0);
+    ui.progressBar(win, surf.Rect.of(18.0, 44.0, 166.0, 11.0), (hp * 1.0) / 100.0, if hp > 35 { color.Color.GREEN } else { color.Color.RED });
+    ui.mutedLabel(win, "WASD: Drive  Mouse+Click/Space: Fire", 18.0, 62.0, 8.0);
     if gameOver {
-        im.panel(mut ui, win, surf.rect(136.0, 102.0, 208.0, 86.0), "TANK DESTROYED");
-        im.label(ui, win, "WAVE " + wave.toText() + "  SCORE " + score.toText(), 160.0, 128.0, 12.0);
-        if im.button(mut ui, win, 501, surf.rect(176.0, 152.0, 128.0, 24.0), "Restart [Space]") {
+        mut ui.panel(win, surf.Rect.of(136.0, 102.0, 208.0, 86.0), "TANK DESTROYED");
+        ui.label(win, "WAVE " + wave.toText() + "  SCORE " + score.toText(), 160.0, 128.0, 12.0);
+        if mut ui.button(win, 501, surf.Rect.of(176.0, 152.0, 128.0, 24.0), "Restart [Space]") {
             resetArena();
             win.playTone(523, 55, 22);
         }

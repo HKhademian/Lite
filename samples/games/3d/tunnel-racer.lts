@@ -190,15 +190,15 @@ win.run(fn(inp: surf.FrameInput): Bool {
     _ := sc.render(win, cam, W * 1.0, H * 1.0);
 
     mut ui.beginFrame(win, inp);
-    im.panel(mut ui, win, surf.rect(10.0, 10.0, 174.0, 82.0), "STAR TUNNEL RACER");
-    im.label(ui, win, "SCORE " + score.toText() + "   x" + combo.toText(), 18.0, 28.0, 11.0);
-    im.mutedLabel(ui, win, "SHIELD", 18.0, 46.0, 8.0);
-    im.progressBar(ui, win, surf.rect(58.0, 44.0, 116.0, 11.0), (shield * 1.0) / 3.0, if shield > 1 { color.Color.fromRgb(0.24, 0.86, 0.62) } else { color.RED });
-    im.mutedLabel(ui, win, "WASD/Arrows: Steer  Space: Boost", 18.0, 62.0, 8.0);
+    mut ui.panel(win, surf.Rect.of(10.0, 10.0, 174.0, 82.0), "STAR TUNNEL RACER");
+    ui.label(win, "SCORE " + score.toText() + "   x" + combo.toText(), 18.0, 28.0, 11.0);
+    ui.mutedLabel(win, "SHIELD", 18.0, 46.0, 8.0);
+    ui.progressBar(win, surf.Rect.of(58.0, 44.0, 116.0, 11.0), (shield * 1.0) / 3.0, if shield > 1 { color.Color.fromRgb(0.24, 0.86, 0.62) } else { color.Color.RED });
+    ui.mutedLabel(win, "WASD/Arrows: Steer  Space: Boost", 18.0, 62.0, 8.0);
     if gameOver {
-        im.panel(mut ui, win, surf.rect(136.0, 102.0, 208.0, 86.0), "HULL BREACHED");
-        im.label(ui, win, "FINAL SCORE: " + score.toText(), 164.0, 128.0, 12.0);
-        if im.button(mut ui, win, 401, surf.rect(176.0, 152.0, 128.0, 24.0), "Play Again [Space]") {
+        mut ui.panel(win, surf.Rect.of(136.0, 102.0, 208.0, 86.0), "HULL BREACHED");
+        ui.label(win, "FINAL SCORE: " + score.toText(), 164.0, 128.0, 12.0);
+        if mut ui.button(win, 401, surf.Rect.of(176.0, 152.0, 128.0, 24.0), "Play Again [Space]") {
             resetGame();
             win.playTone(523, 60, 25);
         }

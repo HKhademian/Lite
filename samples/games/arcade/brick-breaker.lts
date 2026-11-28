@@ -3,6 +3,7 @@
 audio := import "media/audio";
 board := import "gfx/board";
 canvas := import "gfx/canvas";
+color := import "gfx/color";
 io := import "core/io";
 math := import "math/scalar";
 
@@ -13,7 +14,7 @@ brickRows := 3;
 brickCols := 6;
 brickCount := brickRows * brickCols;
 
-brickColors: List<canvas.Color> = [
+brickColors: List<color.Color> = [
 canvas.rgb(235, 114, 126),
 canvas.rgb(240, 180, 92),
 canvas.rgb(132, 210, 148),

@@ -119,19 +119,19 @@ win.run(fn(inp: surf.FrameInput): Bool {
     stats := sc.render(win, cam, W * 1.0, H * 1.0);
 
     mut ui.beginFrame(win, inp);
-    im.panel(mut ui, win, surf.rect(10.0, 10.0, 158.0, 184.0), "POLYHEDRA STUDIO");
-    if im.button(mut ui, win, 301, surf.rect(18.0, 28.0, 142.0, 20.0), "Mesh: " + shapeName(activeShape)) {
+    mut ui.panel(win, surf.Rect.of(10.0, 10.0, 158.0, 184.0), "POLYHEDRA STUDIO");
+    if mut ui.button(win, 301, surf.Rect.of(18.0, 28.0, 142.0, 20.0), "Mesh: " + shapeName(activeShape)) {
         activeShape = nextShape(activeShape);
         win.playTone(587 + (activeShape.value * 45), 40, 20);
     }
-    glossy = im.toggle(mut ui, win, 302, surf.rect(18.0, 52.0, 142.0, 18.0), "Specular Glossy", glossy);
-    wireframe = im.toggle(mut ui, win, 303, surf.rect(18.0, 74.0, 142.0, 18.0), "Wireframe Edges", wireframe);
-    autoSpin = im.toggle(mut ui, win, 304, surf.rect(18.0, 96.0, 142.0, 18.0), "Auto Spin", autoSpin);
-    hue = im.slider(mut ui, win, 305, surf.rect(18.0, 118.0, 142.0, 16.0), "Hue", hue, 0.0, 360.0);
-    lightAzimuth = im.slider(mut ui, win, 306, surf.rect(18.0, 138.0, 142.0, 16.0), "Light Azimuth", lightAzimuth, 0.0, math.TAU);
-    lightElev = im.slider(mut ui, win, 307, surf.rect(18.0, 158.0, 142.0, 16.0), "Light Height", lightElev, 0.2, 1.45);
-    im.mutedLabel(ui, win, "Space: Next Mesh  Drag: Orbit", 18.0, 179.0, 8.0);
-    im.badge(ui, win, "DRAWN " + stats.drawnTriangles.toText() + " / CULLED " + stats.culledTriangles.toText(), surf.rect(10.0, 268.0, 180.0, 20.0), color.Color.fromRgba(0.10, 0.16, 0.28, 0.85));
+    glossy = mut ui.toggle(win, 302, surf.Rect.of(18.0, 52.0, 142.0, 18.0), "Specular Glossy", glossy);
+    wireframe = mut ui.toggle(win, 303, surf.Rect.of(18.0, 74.0, 142.0, 18.0), "Wireframe Edges", wireframe);
+    autoSpin = mut ui.toggle(win, 304, surf.Rect.of(18.0, 96.0, 142.0, 18.0), "Auto Spin", autoSpin);
+    hue = mut ui.slider(win, 305, surf.Rect.of(18.0, 118.0, 142.0, 16.0), "Hue", hue, 0.0, 360.0);
+    lightAzimuth = mut ui.slider(win, 306, surf.Rect.of(18.0, 138.0, 142.0, 16.0), "Light Azimuth", lightAzimuth, 0.0, math.TAU);
+    lightElev = mut ui.slider(win, 307, surf.Rect.of(18.0, 158.0, 142.0, 16.0), "Light Height", lightElev, 0.2, 1.45);
+    ui.mutedLabel(win, "Space: Next Mesh  Drag: Orbit", 18.0, 179.0, 8.0);
+    ui.badge(win, "DRAWN " + stats.drawnTriangles.toText() + " / CULLED " + stats.culledTriangles.toText(), surf.Rect.of(10.0, 268.0, 180.0, 20.0), color.Color.fromRgba(0.10, 0.16, 0.28, 0.85));
     mut ui.endFrame();
 
     if inp.pointerDown and not ui.wantsPointer() {

@@ -3,6 +3,7 @@
 audio := import "media/audio";
 board := import "gfx/board";
 canvas := import "gfx/canvas";
+color := import "gfx/color";
 io := import "core/io";
 
 ctx := canvas.play(width = 320, height = 180, title = "Synth Arpeggio · Space or Click Pads");
@@ -11,7 +12,7 @@ frame := canvas.rgba(255, 255, 255, 28);
 dimPad := canvas.rgba(255, 255, 255, 24);
 specular := canvas.rgba(255, 255, 255, 65);
 activeGlow := canvas.rgba(255, 255, 255, 220);
-padColors: List<canvas.Color> = [
+padColors: List<color.Color> = [
 canvas.rgb(110, 196, 216),
 canvas.rgb(137, 201, 131),
 canvas.rgb(240, 180, 90),
@@ -54,7 +55,7 @@ drawPads := fn(): Unit {
 }
 
 triggerStep := fn(): Unit {
-    audio.playNote(notes[stepIndex]);
+    notes[stepIndex].play();
     drawPads();
 }
 

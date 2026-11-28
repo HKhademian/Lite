@@ -60,16 +60,16 @@ win.run(fn(inp: surf.FrameInput): Bool {
 
     win.clear(color.Color.fromRgb(0.04, 0.06, 0.11));
     win.fillRect(surf.Rect.of(10.0, 10.0, (W - 20) * 1.0, (H - 20) * 1.0), color.Color.fromRgba(0.08, 0.11, 0.18, 0.75));
-    win.strokeRect(surf.Rect.of(10.0, 10.0, (W - 20) * 1.0, (H - 20) * 1.0), 1.5, color.Color.CYAN.withAlphaFloat(0.45));
+    win.strokeRect(surf.Rect.of(10.0, 10.0, (W - 20) * 1.0, (H - 20) * 1.0), 1.5, color.Color.CYAN.withAlpha(0.45));
 
     mut nextRipples: List<Ripple> = [];
     loop ripples as rp {
         nr := rp.radius + (42.0 * dt);
         na := rp.alpha - (0.38 * dt);
         if na > 0.05 and nr < 130.0 {
-            ringCol := color.Color.fromHsl(rp.hue, 0.85, 0.62).withAlphaFloat(na);
+            ringCol := color.Color.fromHsl(rp.hue, 0.85, 0.62).withAlpha(na);
             center := surf.Point.of(rp.x, rp.y);
-            win.fillCircle(center, nr, ringCol.withAlphaFloat(na * 0.25));
+            win.fillCircle(center, nr, ringCol.withAlpha(na * 0.25));
             win.fillCircle(center, nr * 0.55, ringCol);
             mut nextRipples.pushBack(Ripple { x = rp.x, y = rp.y, radius = nr, hue = rp.hue, alpha = na });
         }

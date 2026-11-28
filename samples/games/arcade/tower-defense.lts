@@ -30,7 +30,7 @@ towerRange := fn(kind: TowerKind): Float {
 
 towerColor := fn(kind: TowerKind): color.Color {
     match kind {
-        .Laser { color.CYAN }
+        .Laser { color.Color.CYAN }
         .Cannon { color.Color.fromRgb(0.98, 0.56, 0.18) }
         .Frost { color.Color.fromRgb(0.45, 0.85, 1.0) }
     }
@@ -297,7 +297,7 @@ win.run(fn(inp: surf.FrameInput): Bool {
         loop c < 11 {
             rx := OX + (c * TILE);
             ry := OY + (r * TILE);
-            cellRect := surf.rect(rx, ry, TILE - 1.0, TILE - 1.0);
+            cellRect := surf.Rect.of(rx, ry, TILE - 1.0, TILE - 1.0);
             if isPathTile(c, r) {
                 win.fillRect(cellRect, color.Color.fromRgb(0.18, 0.21, 0.28));
             } else {
@@ -315,10 +315,10 @@ win.run(fn(inp: surf.FrameInput): Bool {
         tw := towers[ti2];
         tc := tileCenter(tw.gx, tw.gy);
         tCol := towerColor(tw.kind);
-        win.fillCircle(surf.point(tc.x, tc.y), 10.0, tCol.withAlphaFloat(0.25));
-        win.fillRect(surf.rect(tc.x - 7.0, tc.y - 7.0, 14.0, 14.0), tCol);
+        win.fillCircle(surf.Point.of(tc.x, tc.y), 10.0, tCol.withAlpha(0.25));
+        win.fillRect(surf.Rect.of(tc.x - 7.0, tc.y - 7.0, 14.0, 14.0), tCol);
         if tw.beamTimer > 0.0 {
-            win.strokeLine(surf.point(tc.x, tc.y), surf.point(tw.aimX, tw.aimY), if tw.kind == TowerKind.Cannon { 3.0 } else { 1.8 }, tCol);
+            win.strokeLine(surf.Point.of(tc.x, tc.y), surf.Point.of(tw.aimX, tw.aimY), if tw.kind == TowerKind.Cannon { 3.0 } else { 1.8 }, tCol);
         }
         ti2 += 1;
     }
@@ -328,36 +328,36 @@ win.run(fn(inp: surf.FrameInput): Bool {
     loop ci5 < creeps.length() {
         cr := creeps[ci5];
         bodyCol := if cr.slowTimer > 0.0 { color.Color.fromRgb(0.42, 0.84, 1.0) } else { color.Color.fromRgb(0.95, 0.28, 0.38) };
-        win.fillCircle(surf.point(cr.x, cr.y), 7.5, bodyCol);
-        win.fillRect(surf.rect(cr.x - 8.0, cr.y - 12.0, 16.0 * math.clamp(cr.hp / cr.maxHp, 0.0, 1.0), 3.0), color.GREEN);
+        win.fillCircle(surf.Point.of(cr.x, cr.y), 7.5, bodyCol);
+        win.fillRect(surf.Rect.of(cr.x - 8.0, cr.y - 12.0, 16.0 * math.clamp(cr.hp / cr.maxHp, 0.0, 1.0), 3.0), color.Color.GREEN);
         ci5 += 1;
     }
 
     /* Immediate UI Side Shop */
     mut ui.beginFrame(win, inp);
-    im.panel(mut ui, win, surf.rect(334.0, 14.0, 136.0, 272.0), "COMMAND HUD");
-    im.label(ui, win, "GOLD: " + gold.toText(), 344.0, 34.0, 11.0);
-    im.label(ui, win, "LIVES: " + lives.toText() + "   WAVE: " + wave.toText(), 344.0, 50.0, 10.0);
-    im.label(ui, win, "SCORE: " + score.toText(), 344.0, 66.0, 10.0);
-    im.mutedLabel(ui, win, "Select Tower + Click Tile:", 344.0, 88.0, 8.0);
-    if im.button(mut ui, win, 601, surf.rect(344.0, 104.0, 116.0, 24.0), "1 Laser ($40)") {
+    mut ui.panel(win, surf.Rect.of(334.0, 14.0, 136.0, 272.0), "COMMAND HUD");
+    ui.label(win, "GOLD: " + gold.toText(), 344.0, 34.0, 11.0);
+    ui.label(win, "LIVES: " + lives.toText() + "   WAVE: " + wave.toText(), 344.0, 50.0, 10.0);
+    ui.label(win, "SCORE: " + score.toText(), 344.0, 66.0, 10.0);
+    ui.mutedLabel(win, "Select Tower + Click Tile:", 344.0, 88.0, 8.0);
+    if mut ui.button(win, 601, surf.Rect.of(344.0, 104.0, 116.0, 24.0), "1 Laser ($40)") {
         selectedKind = TowerKind.Laser;
         win.playTone(520, 30, 15);
     }
-    if im.button(mut ui, win, 602, surf.rect(344.0, 134.0, 116.0, 24.0), "2 Cannon ($65)") {
+    if mut ui.button(win, 602, surf.Rect.of(344.0, 134.0, 116.0, 24.0), "2 Cannon ($65)") {
         selectedKind = TowerKind.Cannon;
         win.playTone(440, 30, 15);
     }
-    if im.button(mut ui, win, 603, surf.rect(344.0, 164.0, 116.0, 24.0), "3 Frost ($50)") {
+    if mut ui.button(win, 603, surf.Rect.of(344.0, 164.0, 116.0, 24.0), "3 Frost ($50)") {
         selectedKind = TowerKind.Frost;
         win.playTone(620, 30, 15);
     }
-    fastForward = im.toggle(mut ui, win, 604, surf.rect(344.0, 200.0, 116.0, 22.0), "2x Speed", fastForward);
-    if im.button(mut ui, win, 605, surf.rect(344.0, 230.0, 116.0, 22.0), "Reset Map") {
+    fastForward = mut ui.toggle(win, 604, surf.Rect.of(344.0, 200.0, 116.0, 22.0), "2x Speed", fastForward);
+    if mut ui.button(win, 605, surf.Rect.of(344.0, 230.0, 116.0, 22.0), "Reset Map") {
         resetTd();
         win.playTone(523, 50, 20);
     }
-    im.mutedLabel(ui, win, "Active: " + (if selectedKind == TowerKind.Laser { "Laser" } else if selectedKind == TowerKind.Cannon { "Cannon" } else { "Frost" }), 344.0, 264.0, 9.0);
+    ui.mutedLabel(win, "Active: " + (if selectedKind == TowerKind.Laser { "Laser" } else if selectedKind == TowerKind.Cannon { "Cannon" } else { "Frost" }), 344.0, 264.0, 9.0);
 
     /* Hover preview & tile placement on grid */
     if not ui.wantsPointer() and not gameOver {
@@ -366,9 +366,9 @@ win.run(fn(inp: surf.FrameInput): Bool {
         if hc >= 0 and hc < 11 and hr >= 0 and hr < 9 and not isPathTile(hc, hr) and findTowerAt(hc, hr) < 0 {
             htc := tileCenter(hc, hr);
             canAfford := gold >= towerCost(selectedKind);
-            prevCol := if canAfford { towerColor(selectedKind) } else { color.RED };
-            win.strokeRect(surf.rect(OX + (hc * TILE), OY + (hr * TILE), TILE - 1.0, TILE - 1.0), 1.5, prevCol);
-            win.fillCircle(surf.point(htc.x, htc.y), towerRange(selectedKind), prevCol.withAlphaFloat(0.10));
+            prevCol := if canAfford { towerColor(selectedKind) } else { color.Color.RED };
+            win.strokeRect(surf.Rect.of(OX + (hc * TILE), OY + (hr * TILE), TILE - 1.0, TILE - 1.0), 1.5, prevCol);
+            win.fillCircle(surf.Point.of(htc.x, htc.y), towerRange(selectedKind), prevCol.withAlpha(0.10));
             if win.isPointerPressed() and canAfford {
                 gold -= towerCost(selectedKind);
                 mut towers.pushBack(Tower { gx = hc, gy = hr, kind = selectedKind, cooldown = 0.0, aimX = 0.0, aimY = 0.0, beamTimer = 0.0 });
@@ -378,9 +378,9 @@ win.run(fn(inp: surf.FrameInput): Bool {
     }
 
     if gameOver {
-        im.panel(mut ui, win, surf.rect(86.0, 102.0, 208.0, 86.0), "BASE OVERRUN");
-        im.label(ui, win, "FINAL SCORE: " + score.toText(), 116.0, 128.0, 12.0);
-        if im.button(mut ui, win, 606, surf.rect(126.0, 152.0, 128.0, 24.0), "Retry [Space]") {
+        mut ui.panel(win, surf.Rect.of(86.0, 102.0, 208.0, 86.0), "BASE OVERRUN");
+        ui.label(win, "FINAL SCORE: " + score.toText(), 116.0, 128.0, 12.0);
+        if mut ui.button(win, 606, surf.Rect.of(126.0, 152.0, 128.0, 24.0), "Retry [Space]") {
             resetTd();
             win.playTone(523, 55, 22);
         }

@@ -2,6 +2,7 @@
 
 board := import "gfx/board";
 canvas := import "gfx/canvas";
+color := import "gfx/color";
 io := import "core/io";
 
 ctx := canvas.create(width = 320, height = 240, title = "Geometric Mandala");
@@ -24,7 +25,7 @@ loop r <= 96 {
 /* 16 symmetric spoke lines using precomputed Octant offsets scaled to radius 92 */
 offsetsX: List<Int> = [92, 85, 65, 35, 0, -35, -65, -85, -92, -85, -65, -35, 0, 35, 65, 85];
 offsetsY: List<Int> = [0, 35, 65, 85, 92, 85, 65, 35, 0, -35, -65, -85, -92, -85, -65, -35];
-petalColors: List<canvas.Color> = [
+petalColors: List<color.Color> = [
 canvas.rgba(110, 206, 232, 115),
 canvas.rgba(244, 178, 96, 115),
 canvas.rgba(196, 148, 236, 115),

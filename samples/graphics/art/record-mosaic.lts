@@ -2,6 +2,7 @@
 
 board := import "gfx/board";
 canvas := import "gfx/canvas";
+color := import "gfx/color";
 io := import "core/io";
 
 Tile := record {
@@ -9,16 +10,16 @@ Tile := record {
     y: Int;
     w: Int = 148;
     h: Int = 84;
-    fill: Int;
-    accent: Int = 0;
+    fill: color.Color;
+    accent: color.Color = color.Color.TRANSPARENT;
 };
 
 ctx := canvas.create(width = 360, height = 240, title = "Record Card Mosaic");
 
-palette: [Int; 3] = [
-    canvas.rgb(12, 16, 28),
-    canvas.rgba(255, 255, 255, 16),
-    canvas.rgba(240, 180, 90, 210),
+palette: [color.Color; 3] = [
+canvas.rgb(12, 16, 28),
+canvas.rgba(255, 255, 255, 16),
+canvas.rgba(240, 180, 90, 210),
 ];
 [bg, gridTint, frameTint] := palette;
 
@@ -48,10 +49,10 @@ topLeftTile := do {
 };
 
 tiles: [Tile; 4] = [
-    topLeftTile,
-    Tile { x = 188, y = 24, fill = canvas.rgba(240, 180, 90, 155), accent = cyanAccent },
-    { x = 24, y = 132, fill = canvas.rgba(198, 154, 232, 145), accent = cyanAccent },
-    { x = 188, y = 132, w = 148, h = 84, fill = canvas.rgba(104, 214, 172, 145), accent = amberAccent },
+topLeftTile,
+Tile { x = 188, y = 24, fill = canvas.rgba(240, 180, 90, 155), accent = cyanAccent },
+{ x = 24, y = 132, fill = canvas.rgba(198, 154, 232, 145), accent = cyanAccent },
+{ x = 188, y = 132, w = 148, h = 84, fill = canvas.rgba(104, 214, 172, 145), accent = amberAccent },
 ];
 
 loop tiles as tile {
