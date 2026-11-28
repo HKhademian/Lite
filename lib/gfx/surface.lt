@@ -1,9 +1,6 @@
 /** Abstract, target-independent 2D desktop & headless drawing surface (`lite.gfx.surface.v1`). */
 
-color := import "gfx/color";
-
-/** Opaque color value re-exported from `gfx/color`. */
-pub Color := alias color.Color;
+{ Color } := import "gfx/color";
 
 /** 2D point in logical surface coordinates. */
 pub Point := record {
@@ -20,7 +17,9 @@ pub Rect := record {
 }
 
 /** Opaque nominal handle identifying an open abstract drawing surface. */
-pub Surface := distinct (handle: Int);
+pub Surface := record {
+    handle: Int;
+};
 
 /** Snapshot of surface state and user input for the current frame. */
 pub FrameInput := record {
@@ -57,10 +56,12 @@ pub Bounds := record {
     fullscreen: Bool;
 }
 
-RawTexture := alias (handle: Int, width: Int, height: Int);
-
 /** Opaque nominal offscreen RGBA pixel texture handle created by `Texture.create`. */
-pub Texture := distinct RawTexture;
+pub Texture := record {
+    handle: Int;
+    width: Int;
+    height: Int;
+};
 
 /** Constructs a `Point` from `(x, y)` coordinates. */
 pub Point.of := fn(x: Float, y: Float): Self {
@@ -71,39 +72,6 @@ pub Point.of := fn(x: Float, y: Float): Self {
 pub Rect.of := fn(x: Float, y: Float, width: Float, height: Float): Self {
     Self { =x, =y, =width, =height }
 };
-
-/** Constructs a 2D point `(x, y)`. */
-pub point := fn(x: Float, y: Float): Point { Point { =x, =y } };
-
-/** Constructs a rectangle `(x, y, width, height)`. */
-pub rect := fn(x: Float, y: Float, width: Float, height: Float): Rect { Rect { =x, =y, =width, =height } };
-
-/** Transparent black. */
-pub TRANSPARENT := color.TRANSPARENT;
-
-/** Opaque black. */
-pub BLACK := color.BLACK;
-
-/** Opaque white. */
-pub WHITE := color.WHITE;
-
-/** Pure red. */
-pub RED := color.RED;
-
-/** Pure green. */
-pub GREEN := color.GREEN;
-
-/** Pure blue. */
-pub BLUE := color.BLUE;
-
-/** Pure yellow. */
-pub YELLOW := color.YELLOW;
-
-/** Pure cyan. */
-pub CYAN := color.CYAN;
-
-/** Pure magenta. */
-pub MAGENTA := color.MAGENTA;
 
 /** Opens an abstract drawing surface with the requested logical title and dimensions. */
 pub Surface.open := fn(title: String, width: Int, height: Int): Self #host;
@@ -237,16 +205,6 @@ pub Surface.fillTriangle := fn(surface: Self, a: Point, b: Point, c: Point, fill
 
 /** Allocates a transparent `width x height` offscreen RGBA texture. */
 pub Texture.create := fn(width: Int, height: Int): Self #host;
-
-/** Returns the texture width in pixels. */
-pub Texture.width := fn(tex: Self): Int {
-    cast<RawTexture>(tex).width
-};
-
-/** Returns the texture height in pixels. */
-pub Texture.height := fn(tex: Self): Int {
-    cast<RawTexture>(tex).height
-};
 
 /** Writes color `fill` directly to pixel `(x, y)` inside offscreen texture `tex`. */
 pub Texture.setPixel := fn(tex: Self, x: Int, y: Int, fill: Color): Unit #host;
