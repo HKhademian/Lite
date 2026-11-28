@@ -1,74 +1,259 @@
 # Composition and interfaces
 
-Status: **Phase 9 shipped and extended in Phase 18 — explicit nominal interfaces (`interface`), conformance (`impl`), associated types (`Type[<Bound>] [= Default]`, `Self.Assoc`, `T.Assoc`), default method bodies, monomorphized generic bounds (`Type<Iface>`), borrowed dynamic dispatch (`dyn Interface` / `mut dyn Interface`), and [core/interface](lite://module/core/interface) implemented across TS and C11; explicit delegation remains open.**
+**Selected design, 2026-11-28.** An interface can be used directly as the type of
+a parameter or local binding. A single declaration supports concrete and
+runtime-selected calls. Interface-level operations use ordinary type-attached
+operation syntax. Interface type parameters belong in the generic header.
 
-## Purpose
+**Compiler status.** TS and C11 already support nominal `interface` and `impl`,
+default methods, interface bounds, associated types, and explicit borrowed
+`dyn Interface` and `mut dyn Interface`. Bare interface value positions,
+interface-level operations, and the adaptive lowering in this specification
+still need implementation. The target-ownership rule below is a draft.
+See [implementation status](lite://doc/implementation-status).
 
-Build reusable programs around owned data and explicitly supplied behavior, with interfaces and composition as the primary alternative to class inheritance.
+## Declaring an interface
 
-## Record template
+An interface names an open, nominal contract. A type conforms through an
+explicit implementation of that interface. A matching method shape alone
+does not establish conformance. Interface identity comes from its declaration
+and resolved generic arguments. This lets unrelated data types share a
+capability without sharing a representation or a base class.
 
 ```text
-Student := record {
-    name: String;
-    grade: Int;
-}
+Stage := interface {
+    label: fn(self: Self): String;
+    render := fn(self: Self): String { "<" + self.label() + ">" };
+};
+
+Metric := interface<V: Type> {
+    measure: fn(self: Self): V;
+};
 ```
 
-The record keyword and typed-field surface are selected; see [records](lite://doc/records). Constructor syntax, accessors, and field visibility grammar are not finalized.
+A method signature declares a requirement. A method definition in the
+interface provides an overridable default. Defaults are checked against
+the interface contract and the lexical scope of the interface declaration.
+For example, `Stage.render` can call `self.label()`. Access to a field that
+only some concrete types happen to define is a declaration error.
 
-## Intended rules
+Use header parameters for relationships such as `Metric<V>` and
+`Index<K, V>`. For example, a `Metric<Int>` returns an `Int` and a
+`Metric<Float>` returns a `Float`. This is the selected form for new
+interface designs. The compiler currently also supports associated declarations
+such as `Value: Type` inside the interface and bindings such as `Value := Int`
+inside an implementation. Their migration or retention is open. Inference
+of an omitted interface argument from a conformance needs a unique solution
+and remains implementation work.
 
-- Prefer composed fields over superclass state.
-- Interfaces describe required behavior.
-- [Operation sugar](lite://doc/collection-operation-contracts) can resolve loops and bracket access through statically available contract implementations. The [function-signature proposal](lite://doc/collection-function-signatures) separately handles input requirements, output guarantees, generic type relationships, and runtime representation; a contract name alone does not select an interface object.
-- Collection consumers request minimal behavioral capabilities; standard/user collection types provide them without a required superclass representation, primitive-wrapper family, or conversion to one concrete container. Protocol names and complete conformance/dispatch rules remain open; see [collection abstractions](lite://doc/collection-abstractions).
-- Implementation should be explicit.
-- Generic constraints should allow static dispatch where possible.
-- Dynamic interface dispatch should be an explicit capability or value representation.
-- Fields and declarations should expose less by default; visibility is expanded deliberately.
-- Mutation through parameters should require an explicit contract.
+## Providing an implementation
 
-## Interface and implementation sketch
+An inline implementation defines the required methods. In an `impl`, `Self`
+is the implementing type. A bodyless implementation uses existing type
+operations with matching signatures and the interface's applicable defaults.
 
-Earlier sketches used `interface Named { ... }` and `impl Named for Student { ... }`. The later uniform-binding direction means their exact forms must be reconsidered rather than copied as final grammar.
+```text
+FilterStage := record { name: String; passed: Int; };
 
-An interface conceptually requires a name-producing function; a `Student` implementation satisfies it using its own data. Whether receiver syntax is `self`, a named parameter, or another form remains open.
+impl Stage for FilterStage {
+    label := fn(self: Self): String { self.name + ":" + self.passed.toText() };
+};
 
-[Mutability](lite://doc/mutability) treats a read operation and a mutating operation as requiring different receiver capabilities. Read access is the default; mutation requires a mut-qualified type on affected typed receivers/parameters, without an additional function-level mutation marker. Full method notation and ownership rules remain open. Var stays before a binding name; mut goes after the colon in annotated declarations, while inferred declarations retain their mut/var mut prefixes. Interface requirements must preserve those contracts rather than allowing an implementation to demand more write access than its declared requirement supplies.
+FilterStage.measure := fn(self: Self): Int { self.passed };
+impl Metric<Int> for FilterStage;
+```
 
-## Reuse mechanisms
+The compiler substitutes the interface arguments and `Self`, then checks
+each method's parameters, result, and access requirements. A method that
+takes `self: Self` promises read access. A method that takes
+`self: mut Self` requires writable access and the usual caller grant. An
+implementation cannot add a context dependency absent from its contract.
+An omitted method must have an applicable default. A bodyless implementation
+must find a unique matching operation for each method that needs one.
+`pub impl` exposes the conformance where its interface and implementing type
+are visible.
 
-Composed fields, interface default behavior, and explicit delegation were recommended as initial mechanisms. Unrestricted mixins were deferred because they need rules for conflicting methods, hidden state, and initialization order.
+Conformance is unique for a resolved pair of interface instance and concrete
+type. Separate instances, such as `Metric<Int>` and `Metric<Float>`, are
+different contracts. Duplicate implementations and overlapping generic
+patterns for the same pair must be diagnosed. In particular, an
+unrestricted `impl<T: Type> Stage for Box<T>` overlaps an
+`impl Stage for Box<Int>`. Declaration order has no role in selection.
 
-Modifiers may express visibility, mutation, effects, or dispatch, but their actual set and spelling are not selected.
+### Implementation ownership
 
-## Classes
+**Draft rule.** The module that declares the resolved nominal target owns
+its conformance declarations. It can implement its own or a visible imported
+interface for that target. Records, enums, and distinct types have their
+own identity. A generic type instance belongs to the declaration of its
+type family. A different module can declare a local `distinct` type or a
+record adapter and implement the interface for that new identity.
 
-Uniform bindings could support `Name := class { ... }` if classes are introduced. This is not a decision to add inheritance or classes to the initial language. A class or identity-bearing reference type must justify semantics not already covered by records, interfaces, and explicit ownership.
+A transparent `alias` preserves the target's identity and ownership. Whether
+an owner may spell an `impl` target through an alias is open. If allowed,
+`impl Stage for LocalAlias` and `impl Stage for Original` denote the same
+conformance whenever the alias resolves to `Original`. An alias of an
+imported type never confers ownership over that type. See
+[aliases and distinct types](lite://doc/type-aliases).
 
-An ordinary interface does not define a closed set of implementers. A union of listed types, an enum's named cases, and a sealed subtype family have different closure and identity contracts. Likewise, generated data operations do not establish value copying, deep immutability, or reference identity. See [type categories](lite://doc/type-categories) and the [enum design proposal](lite://doc/enums-and-variants#design-direction-after-the-category-review).
+The current compiler accepts an implementation when the declaring module
+owns either the interface or the target. A change to target-only ownership
+needs a migration rule for existing cross-module implementations and
+standard conformances such as those in [core/interface](lite://module/core/interface).
+Ownership here concerns the declaration site. The lifetime and access of a
+particular receiver follow its normal value, borrow, and mutation rules.
 
-## Next-stage planning note: generic protocol/trait constraints vs. closed union constraints
+## Using an interface as a type
 
-Status: **recorded for a future planning session (not yet designed or implemented)**.
+A binding or parameter annotated `Stage` accepts any value whose concrete
+type has a visible `Stage` conformance. A closed union can supply the value
+when every member that can reach the use conforms. The interface is the
+declared type of the binding or parameter. A parameter annotated
+`mut Stage` requires the caller's ordinary writable access grant.
+Within that contract, the compiler can track the current concrete type
+through initialization, branches, and assignments. A call through `Stage`
+resolves methods through the `Stage` contract even when a concrete type has
+an inherent method with the same name.
 
-Current generic functions can constrain type parameters only via closed type-union aliases (such as `Numeric := alias Int | Int8 | Int16 | Int32 | Float | Float32` or `Equatable := alias OrderedScalar | String | Bool` checked via `T: Type<Constraint>`). Closed unions intentionally enumerate fixed built-in sets and cannot express open abstractions over arbitrary user-defined types:
+An interface-level operation supplies a body shared by all conforming
+types. It is distinct from an overridable default declared inside the
+interface. Its `Self` receiver has the interface contract.
 
-- **Limitation of closed unions:** library operations like `List.sort`, `List.indexOf`, `List.dedup`, `Grid`, `Lru`, or `PriorityQueue` cannot yet accept user-defined records with custom equality, hashing, or ordering (`Point`, `Uuid`, etc.), nor express shared open contracts such as `Ordered`, `Equatable`, `Hashable`, `Collection`, `Numeric`, `Readable`, `Writable`, or `Drawable` across unrelated containers like `Array<T, N>` and `List<T>`.
-- **Planned future exploration (interfaces / traits vs. structural protocol constraints):**
-  - Compare **explicit nominal interfaces / traits** (explicit opt-in conformance / coherence across separate compilation, avoiding accidental structural matches) against **structural protocol constraints** (matching required static/instance operations by signature), and clarify how both interact with LiteLang's zero-inheritance record model.
-  - Keep **static monomorphization as the default** for bounded generic parameters, while treating any future dynamic trait-object dispatch as an explicit capability/type form.
-  - Specify how `Self` receiver capabilities (`Self` vs. `mut Self`), associated types (`Element`), and operator/collection hooks (`$getIndex`, `$setIndex`, iteration) participate in interface requirements and generic constraints.
+```text
+Stage.runStage := fn(s: Self)
+    context(pipelineId: String, stepNo: mut Int): Unit {
+    stepNo += 1;
+    io.outputLine(pipelineId, stepNo, s.render());
+};
+```
+
+This is the instance form of a standalone `runStage := fn(s: Stage) { ... }`.
+The body uses `Stage.render` for either calling convention. The lexical
+context supplies dependencies independently of how the stage is dispatched.
+
+Separate `Stage` parameters can receive different concrete types. To require
+one common concrete type, use a named bound such as
+`fn<S: Type<Stage>>(a: S, b: S)`. An interface is open to additional
+implementations. A [plain union](lite://doc/union-normalization) explicitly
+enumerates a closed set of member types.
+
+## Storage and dispatch
+
+The compiler chooses a representation for a local slot and a dispatch
+strategy at each use. These decisions preserve ordinary Lite initialization,
+evaluation order, ownership, and mutation rules.
+
+- **One known concrete type.** Use concrete storage when every value that
+  can occupy the slot has the same representation. A call with a known
+  concrete receiver specializes to a direct call through the selected
+  implementation. An immutable binding often proves this at initialization.
+  A `var` binding can prove it too.
+- **A proven finite set.** If all possible types are known and more than one
+  can reach a use, the compiler can use tagged storage and branch to
+  specialized bodies. This representation is a lowering choice. The
+  public interface remains open.
+- **A runtime-selected implementation.** A shared entry can operate through
+  a representation carrying the receiver and its interface implementation
+  table. The caller uses the same API as a caller with a concrete value.
+  The runtime path uses the same method contracts and defaults.
+
+A reassignment can narrow a particular use without changing the slot's
+physical representation. For example, suppose `nextStage()` can produce
+`FilterStage` or `FormatStage` at runtime.
+
+```text
+s1: Stage = FilterStage { name = "dedup", passed = 18 };
+var s2: Stage = FormatStage { tag = "json" };
+var s3: Stage = nextStage();
+
+s1.runStage();      // Known FilterStage
+s2.runStage();      // Known FormatStage
+s3.runStage();      // Runtime choice
+s3 = s1;
+s3.runStage();      // Known FilterStage at this use
+s3 = nextStage();
+s3.runStage();      // Runtime choice again
+```
+
+In this case `nextStage()` can return the closed union
+`FilterStage | FormatStage`. Assignment follows the ordinary transfer rules
+for the value. A write through an allowed alias or a control-flow join
+must widen the compiler's
+knowledge when it can change the concrete identity. A tagged slot can
+remain tagged after narrowing while a call on the narrowed path skips
+the dispatch branch.
+
+### Zero runtime overhead for concrete calls
+
+For an ordinary Lite call with a proven concrete receiver, the target
+is the same direct call and receiver passing as for an equivalent
+concrete version. The compiler must emit no interface box, dynamic
+descriptor, table lookup, or runtime conformance check on that path.
+This property must hold when inspecting generated code before the host
+optimizer runs. Arithmetic, checks, ownership work, and context passing
+required by the equivalent concrete code still apply.
+
+The compiler can reuse a specialization for multiple calls with the same
+concrete types. Specialization can increase code size. A tagged path pays
+for selecting a branch, and a shared table path can pay for an indirect
+call. The current C11 borrowed `dyn` representation is a receiver pointer
+plus a table pointer. This requires no interface header in every concrete
+value. Runtime allocation and ABI guarantees depend on the representation
+and lifetime chosen for an escaping value and remain open.
+
+## Acceptance cases
+
+These are design cases for both TS and C11. They describe expected compiler
+behavior for the new contract.
+
+- **Concrete calls.** Call one `runStage` declaration with a `FilterStage`
+  and a `FormatStage`. Each must invoke its own `Stage.render`. Inspect the
+  generated code for direct calls without dynamic descriptors. Repeat a
+  concrete type and confirm that it can reuse its specialization.
+- **Mixed calls.** Call the same declaration with one open runtime-selected
+  stage. Confirm that it uses the selected implementation and updates the
+  same lexical `stepNo` as the concrete calls.
+- **Flow narrowing.** In the example above, inspect the call after
+  `s3 = s1` for direct dispatch and the calls after `nextStage()` for
+  runtime selection. Check a branch join and a write that invalidates
+  narrowing. Reject a union admission with a reachable nonconforming member.
+- **Method identity and defaults.** Give `FilterStage` a same-named inherent
+  operation and another interface with a same-named method. Calls through
+  `Stage` must still select `Stage`. Reject an interface default that depends
+  on an undeclared concrete member.
+- **Conformance.** Cover inline and bodyless implementations, a default and
+  an override, a missing method, and a mismatched result or receiver
+  permission. Reject overlapping generic and concrete implementations in
+  either declaration order.
+- **Ownership.** Under the draft rule, accept an owner implementing an
+  imported interface for its own type. Reject an implementation of that
+  interface for an imported target, including via a local alias. Confirm that
+  a locally declared distinct wrapper can provide its own conformance.
+- **Typed results.** Verify that a generic-header `Metric<Int>` exposes an
+  `Int` result in both concrete and runtime-selected calls. Confirm that an
+  open interface parameter does not admit a type with only a matching method
+  and no conformance.
 
 ## Open decisions
 
-Nominal identity, structural conformance, interface coherence, orphan-style implementation rules, associated types, delegation syntax, default method conflicts, field privacy, construction, and reference identity remain open.
+- Whether an owner may write an alias as an implementation target and how
+  the draft target-only rule applies to built-in conformances.
+- How to migrate existing associated types and when omitted interface
+  arguments can be inferred from a unique conformance.
+- The representation and ownership contract for escaping interface values,
+  including returns, owning fields or collections, first-class callable
+  values, and ABI boundaries. The shipped restrictions on borrowed `dyn`
+  remain in force until those contracts are implemented.
+- How to qualify colliding methods at a concrete receiver or among multiple
+  bounds, and how interface-level operations coexist with same-named
+  operations on a conforming type.
 
-## Related concepts and references
+## Related references
 
-- [Declarations and assignment](lite://doc/declarations-and-assignment)
 - [Type-attached operations](lite://doc/type-operations)
+- [Generic parameters](lite://doc/generic-notation)
 - [Types and inference](lite://doc/types-and-inference)
-- [Memory and performance](lite://doc/memory-and-performance)
-- [Swift value and reference types](https://www.swift.org/documentation/articles/value-and-reference-types.html) is a useful comparison for local reasoning and composed values, not an adopted ARC or class model.
+- [Caller mutation grants](lite://doc/caller-mutation-grants)
+- [Composition and collection capabilities](lite://doc/collection-capabilities)
+- [Interface compiler tests](lite://repo/compiler/tests/codegen/phase9-interfaces.test.lts)
+- [Documentation index](lite://doc/overview)

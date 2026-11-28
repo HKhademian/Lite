@@ -223,7 +223,7 @@ See [generic notation](lite://doc/generic-notation) for current parameter forms 
 - [Callable input packs and lambda shorthand](lite://doc/callable-input-packs): implicit `arguments`, whole-pack/component bindings, unnamed function-type inputs, `.call` versus invocation sugar, singleton boundaries, inline callback probes, and unresolved ownership/capture/grammar contracts.
 - [Closures](lite://doc/closures): function values and return boundaries, with capture/context proposals and reference comparisons retained as deferred review history.
 - [Deferred context ideas](lite://doc/deferred-contexts): environment services such as allocators, explicit captures, caller-supplied versus private callable state, and lifetime alternatives pinned for later.
-- [Composition and interfaces](lite://doc/composition-and-interfaces): records, explicit capabilities, and reuse.
+- [Composition and interfaces](lite://doc/composition-and-interfaces): nominal conformance, implementation ownership, interface-valued parameters and locals, and call-site dispatch.
 - [Visibility](lite://doc/visibility): private defaults and explicitly expanded abilities.
 
 ## Control flow

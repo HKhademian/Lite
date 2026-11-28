@@ -1689,6 +1689,10 @@ The [capture and unwrapping reference](lite://doc/failure-capture-and-unwrapping
 
 - The [T] shorthand has an accepted complete indexed-sequence direction: cheap exact count, zero-based constant-time reads, and traversal in positional order with duplicates preserved. Mut access adds supported element replacement. Underlying hooks are get_index, set_index, iterable, and count; general keyed Indexable need not supply the full sequence bundle. Growth, ownership, contiguous storage, full generic/protocol grammar, and stored representations are separate. See [indexed sequences](lite://doc/indexed-sequence-contract).
 
+### Interfaces
+
+- Selected 2026-11-28. [Composition and interfaces](lite://doc/composition-and-interfaces) defines bare interface parameters and locals, shared interface operations, and concrete, tagged, or runtime-selected lowering under one API. Type parameters belong in the generic header. The target-only implementation rule is a draft, and alias spelling and migration remain open.
+
 ### Design method
 
 - Syntax and rule decisions apply a continuity/gradient test selected 2026-10-25: a small source edit should produce a local, predictable change in meaning; similar-looking constructs should share grammar, typing, evaluation, and diagnostic shape; a semantic jump requires a visible change in the input (keyword, punctuation, type, target, channel, or explicit phase). The method is qualitative and is not mathematical differentiability or a runtime-cost promise. Learning transfer is the practical check: understanding one pattern should predict semi-similar constructs elsewhere. See [continuity and analogical coherence](lite://doc/continuity-and-analogy).

@@ -71,5 +71,5 @@ Concrete improvements identified during the 2026-11-25 library and ergonomics au
 
 ## 5. Future planning backlog
 
-- **Interfaces / traits / structural protocol constraints:** Documented in [composition and interfaces](lite://doc/composition-and-interfaces#next-stage-planning-note-generic-protocoltrait-constraints-vs-closed-union-constraints) for the next language-design session so generic containers and algorithms can abstract over open user-defined types rather than closed type unions.
+- **Interfaces and traits:** [Composition and interfaces](lite://doc/composition-and-interfaces) owns nominal conformance, interface-valued parameters and locals, and call-site specialization.
 - **Generic `Color<T>` (`FColor`, `BColor`):** Deferred in favor of non-generic nominal `Color` in [gfx/color](lite://module/gfx/color) for now; can be revisited later alongside numeric/channel abstraction once open constraints or storage conversions are prioritized.
