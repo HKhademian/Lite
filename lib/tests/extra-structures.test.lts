@@ -35,7 +35,9 @@ functionalSrc :=
 "o3 := mut ri.push(30);\n" +
 "tp := mut ri.tryPush(99);\n" +
 "o4 := mut ri.push(40);\n" +
-"io.outputLine(\"ringInt\", o1, o2, o3, tp, o4, ri.peekFront().unwrapOr(-1), ri.peekBack().unwrapOr(-1), ri.get(1).unwrapOr(-1), ri.sum());\n" +
+"io.outputLine(\"ringInt\", o1, o2, o3, tp, o4, ri.peekFront().unwrapOr(-1), ri.peekBack().unwrapOr(-1), ri[1], ri.sum());\n" +
+"ri[1] = 35;\n" +
+"io.outputLine(\"ringIdx\", ri[1], ri.sum());\n" +
 "p1 := mut ri.pop();\n" +
 "io.outputLine(\"ringPop\", p1.isSome(), p1.unwrapOr(-1), ri.length());\n" +
 "\n" +
@@ -53,11 +55,15 @@ functionalSrc :=
 "_d3 := mut dq.pushBack(3);\n" +
 "_d4 := mut dq.pushFront(0);\n" +
 "dFull := mut dq.pushBack(9);\n" +
+"dq0 := dq[0];\n" +
+"dq[1] = 11;\n" +
+"dq1After := dq[1];\n" +
+"dq[1] = 1;\n" +
 "df := mut dq.popFront();\n" +
 "db := mut dq.popBack();\n" +
-"io.outputLine(\"dequeInt\", dFull, df.unwrapOr(-1), db.unwrapOr(-1), dq.peekFront().unwrapOr(-1), dq.peekBack().unwrapOr(-1), dq.length());\n" +
+"io.outputLine(\"dequeInt\", dFull, dq0, dq1After, df.unwrapOr(-1), db.unwrapOr(-1), dq.peekFront().unwrapOr(-1), dq.peekBack().unwrapOr(-1), dq.length());\n" +
 "\n" +
-"mut td: deque.TextDeque = deque.Deque<String>.create(3);\n" +
+"mut td: deque.StringDeque = deque.Deque<String>.create(3);\n" +
 "_t1 := mut td.pushBack(\"b\");\n" +
 "_t2 := mut td.pushFront(\"a\");\n" +
 "_t3 := mut td.pushBack(\"c\");\n" +
@@ -107,7 +113,10 @@ functionalSrc :=
 "_bs3 := mut b1.set(64);\n" +
 "_bs4 := mut b2.set(31);\n" +
 "_bs5 := mut b2.set(45);\n" +
-"io.outputLine(\"bitset1\", b1.test(0), b1.test(31), b1.test(64), b1.test(65), b1.countOnes(), b1.firstSet(), b1.firstClear());\n" +
+"b1[10] = true;\n" +
+"b1Bit10 := b1[10];\n" +
+"b1[10] = false;\n" +
+"io.outputLine(\"bitset1\", b1[0], b1.test(31), b1.test(64), b1.test(65), b1Bit10, b1.countOnes(), b1.firstSet(), b1.firstClear());\n" +
 "mut b1.orInto(b2);\n" +
 "cntOr := b1.countOnes();\n" +
 "mut b1.andInto(b2);\n" +
@@ -136,14 +145,15 @@ functionalSrc :=
 
 expectedOut :=
 "ringInt false false false false true 20 40 30 90\n" +
+"ringIdx 35 95\n" +
 "ringPop true 20 2\n" +
 "ringFloat 20 10 30 3\n" +
-"dequeInt false 0 3 1 2 2\n" +
+"dequeInt false 0 11 0 3 1 2 2\n" +
 "dequeText a c 1\n" +
 "minHeap 10 20 30 50 false\n" +
 "maxHeap 50 30 10\n" +
 "pq 10 101 20 102 1\n" +
-"bitset1 true true true false 3 0 1\n" +
+"bitset1 true true true false true 3 0 1\n" +
 "bitsetOps 4 2 true 0 -1\n" +
 "bitsetAll 65 -1\n" +
 "sparse true true false true true false false true true 2 99 7 0 true 99 true\n" +
