@@ -7,7 +7,7 @@ json := import "data/json";
 siteTools := import "./tools";
 
 escapeHtml := siteTools.escapeSiteHtml;
-mut gymMetaCache := lru.LruText.create(1024);
+mut gymMetaCache := lru.LruString.create(1024);
 
 beltLabel := fn(belt: String): String {
     if belt == "amber" { "Amber Belt" }

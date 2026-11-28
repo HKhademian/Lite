@@ -4,8 +4,8 @@ Alongside built-in `[T; N]`, `List<T>`, `Map<K, V>`, and `Set<T>`, Lite ships ge
 
 ## Bump Arenas & Generational Slot Pools (`ds/arena`, `ds/pool`)
 
-- [ds/arena](lite://module/ds/arena) provides O(1) scratch/frame bump allocators: byte-addressed `Arena` (`allocAligned`, `mark`/`rewind`, bulk `reset`, `ArenaStats`) and generic `TypedArena<T>` (`IntArena`, `FloatArena`).
-- [ds/pool](lite://module/ds/pool) provides fixed-capacity generational handle pools (`SlotPool` and generic `Pool<T>`, with `IntPool` and `TextPool` aliases) where every `Handle` pairs `(index, generation)` so stale handles after `release` are safely detected (`isAlive`, `get`) without use-after-free bugs:
+- [ds/arena](lite://module/ds/arena) provides O(1) scratch/frame bump allocators: byte-addressed `Arena` (`alloc` / `allocAligned` returning `Option<ArenaSlice>`, `mark`/`rewind`, bulk `reset`, `ArenaStats`) and generic `TypedArena<T>` (`IntArena`, `FloatArena`, indexed access `arena[i]`).
+- [ds/pool](lite://module/ds/pool) provides fixed-capacity generational handle pools (`SlotPool` and generic `Pool<T>`, with `IntPool` and `StringPool` aliases) where every `Handle` pairs `(index, generation)` (`Handle.INVALID` sentinel) so stale handles after `release` are safely detected (`isAlive`, `get`) without use-after-free bugs:
 
 ```lite
 io := import "core/io";
@@ -20,8 +20,8 @@ io.outputLine(p.isAlive(h1), p.get(h2).unwrapOr(-1), p.count());
 
 ## String Interning & O(1) LRU Caches (`ds/intern`, `ds/lru`)
 
-- [ds/intern](lite://module/ds/intern) deduplicates repeated strings into `distinct` `SymbolId` values inside a nominal `Interner` (`intern`, `lookupId`, `resolve`, `stats`)—used inside Lite's own site validator for fast symbol comparisons.
-- [ds/lru](lite://module/ds/lru) implements bounded-capacity generic O(1) least-recently-used caches (`Lru<K, V>`, with `LruText`, `LruInt`, and `IntLru` aliases) featuring strict recency tracking, eviction reporting (`LruEviction<K, V>`), and hit/miss counters (`LruStats`):
+- [ds/intern](lite://module/ds/intern) deduplicates repeated strings into `distinct` `SymbolId` values (`SymbolId.INVALID` sentinel) inside a nominal `Interner` (`intern`, `find`, `resolve`, `stats`)—used inside Lite's own site validator for fast symbol comparisons.
+- [ds/lru](lite://module/ds/lru) implements bounded-capacity generic O(1) least-recently-used caches (`Lru<K, V>`, with `LruString`, `LruInt`, and `IntLru` aliases) featuring strict recency tracking, eviction reporting (`LruEviction<K, V>`), and hit/miss counters (`LruStats`):
 
 ```lite
 io := import "core/io";
@@ -32,7 +32,7 @@ mut tbl := intern.Interner.create();
 idA := mut tbl.intern("alpha");
 idB := mut tbl.intern("alpha");
 
-mut cache := lru.LruText.create(2);
+mut cache := lru.LruString.create(2);
 _e1 := mut cache.put("a", "one");
 _e2 := mut cache.put("b", "two");
 ev := mut cache.put("c", "three");
@@ -43,10 +43,10 @@ io.outputLine(idA == idB, ev.evicted, ev.key);
 
 | Module | Types | Typical Use |
 | --- | --- | --- |
-| [ds/ring](lite://module/ds/ring) | `Ring<T>`, `IntRing`, `FloatRing` | Fixed-capacity circular buffers for rolling telemetry, FPS windows, and audio samples (`push`, `tryPush`, `pop`, `sum`, `avg`) |
-| [ds/deque](lite://module/ds/deque) | `Deque<T>`, `IntDeque`, `TextDeque` | O(1) double-ended queues and FIFO worklists (`pushFront`, `pushBack`, `popFront`, `popBack`) |
+| [ds/ring](lite://module/ds/ring) | `Ring<T>`, `IntRing`, `FloatRing` | Fixed-capacity circular buffers with `Index` subscripting for rolling telemetry, FPS windows, and audio samples (`push`, `tryPush`, `pop`, `sum`, `avg`) |
+| [ds/deque](lite://module/ds/deque) | `Deque<T>`, `IntDeque`, `StringDeque` | O(1) double-ended queues and FIFO worklists with `Index` subscripting (`pushFront`, `pushBack`, `popFront`, `popBack`) |
 | [ds/heap](lite://module/ds/heap) | `MinHeap`, `MaxHeap`, `PriorityQueue<T>` | Binary heaps and generic keyed priority queues for Dijkstra/A* pathfinding, event timers, and schedulers |
-| [ds/grid](lite://module/ds/grid) | `Grid<T>`, `IntGrid`, `FloatGrid` | Flat-backed 2D tilemaps and boards with generic value cells (`GridCell<T>`, `get`, `set`, `fillRect`, `copyFrom`, `countValue`) |
+| [ds/grid](lite://module/ds/grid) | `Grid<T>`, `IntGrid`, `FloatGrid` | Flat-backed 2D tilemaps and boards returning `Option<T>` (`get`) with `(x, y)` `Index` subscripting (`set`, `fillRect`, `copyFrom`, `countValue`) |
 | [ds/spatial](lite://module/ds/spatial) | `SpatialGrid2D` | Uniform 2D spatial hash grid for fast broad-phase `queryRect`, `queryCircle`, and `queryPoint` lookups |
 
 ## Structured Data Codecs (`data/json`, `data/csv`)
