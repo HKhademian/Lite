@@ -508,7 +508,14 @@ pub tsRecordFieldAccess := fn(objCode: String, label: String): String { types.ts
 /** Returns the C11 zero-value initializer expression for a callable return type. */
 pub cZeroExprForFnCall := fn(kind: String): String { ctx.zeroParsed(TARGET_C, kind, 0).code };
 /** Clears transient frontend type caches/spans. */
+/** Resets transient compiler type tables between independent compilation runs. */
 pub resetTypeStates := fn(): Unit { types.resetAll(); };
+
+/** Enables or disables strict preload-only built-in type resolution for user modules. */
+pub setStrictTypeScope := fn(strict: Bool): Unit { types.setStrictTypeScope(strict); };
+
+/** Returns true when strict preload-only built-in type resolution is active. */
+pub isStrictTypeScope := fn(): Bool { types.isStrictTypeScope() };
 /** True when `kind` is a nominal `distinct` type kind. */
 pub isDistinctKind := fn(kind: String): Bool { types.isDistinctKind(kind) };
 /** Returns the user-facing display name for a nominal distinct `kind`. */
@@ -2482,33 +2489,6 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
     var parameterTotal := 0;
     var futureValues: List<FutureValue> = [];
     if monoInstIdx < 0 {
-        if moduleIdentity == "lite.type.rc.v1" {
-            mut aliases.pushBack((name = "Rc", target = "$BuiltinFamily:Rc", at = -1, end = 0, depth = 0));
-            mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = "Rc", runtime = "", code = "$BuiltinFamily:Rc", intValue = 0, textValue = ""));
-        } else if moduleIdentity == "lite.type.slice.v1" {
-            mut aliases.pushBack((name = "Slice", target = "$BuiltinFamily:Slice", at = -1, end = 0, depth = 0));
-            mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = "Slice", runtime = "", code = "$BuiltinFamily:Slice", intValue = 0, textValue = ""));
-        } else if moduleIdentity == "lite.type.simd.v1" {
-            mut aliases.pushBack((name = "Simd", target = "$BuiltinFamily:Simd", at = -1, end = 0, depth = 0));
-            mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = "Simd", runtime = "", code = "$BuiltinFamily:Simd", intValue = 0, textValue = ""));
-            mut aliases.pushBack((name = "SimdNative", target = "$BuiltinFamily:SimdNative", at = -1, end = 0, depth = 0));
-            mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = "SimdNative", runtime = "", code = "$BuiltinFamily:SimdNative", intValue = 0, textValue = ""));
-        } else if moduleIdentity == "lite.type.soa.v1" {
-            mut aliases.pushBack((name = "SoA", target = "$BuiltinFamily:SoA", at = -1, end = 0, depth = 0));
-            mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = "SoA", runtime = "", code = "$BuiltinFamily:SoA", intValue = 0, textValue = ""));
-        } else if moduleIdentity == "lite.type.list.v1" {
-            mut aliases.pushBack((name = "List", target = "$BuiltinFamily:List", at = -1, end = 0, depth = 0));
-            mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = "List", runtime = "", code = "$BuiltinFamily:List", intValue = 0, textValue = ""));
-        } else if moduleIdentity == "lite.type.map.v1" {
-            mut aliases.pushBack((name = "Map", target = "$BuiltinFamily:Map", at = -1, end = 0, depth = 0));
-            mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = "Map", runtime = "", code = "$BuiltinFamily:Map", intValue = 0, textValue = ""));
-        } else if moduleIdentity == "lite.type.set.v1" {
-            mut aliases.pushBack((name = "Set", target = "$BuiltinFamily:Set", at = -1, end = 0, depth = 0));
-            mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = "Set", runtime = "", code = "$BuiltinFamily:Set", intValue = 0, textValue = ""));
-        } else if moduleIdentity == "lite.type.array.v1" {
-            mut aliases.pushBack((name = "Array", target = "$BuiltinFamily:Array", at = -1, end = 0, depth = 0));
-            mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = "Array", runtime = "", code = "$BuiltinFamily:Array", intValue = 0, textValue = ""));
-        }
         var inPreloadTypes := false;
         loop exports as exported {
             if exported.kind == ITEM_KIND_PRELOAD_MARK {
@@ -3669,7 +3649,6 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             aliases = popBlockAliases(aliases, depth);
             depth = depth - 1;
             if blockKind == BLOCK_KIND_FUNCTION {
-                locals = withoutFutureValues(locals);
                 if currentResult =!= VALUE_KIND_UNIT and not currentReturned {
                     if types.isResultKind(currentResult) and types.resultOkKind(currentResult) == VALUE_KIND_UNIT {
                         okFallCode := zeroParsed(target, currentResult, position).code;
@@ -7365,6 +7344,26 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
     items
 }
 
+/** Scans top-level `pub Name := distinct[<Params>] #host;` declarations from an in-progress cyclic `lite.type.*` module. */
+pub collectCycleHostTypeExports := fn(source: String, moduleIdentity: String, modAlias: String, depPath: String, prefix: String): Items {
+    if not moduleIdentity.startsWithAt(0, "lite.type.") {
+        empty: Items = [];
+        return empty;
+    }
+    decls := collectModuleDecls(TARGET_TS, source, prefix, "");
+    mut out: Items = [(kind = ITEM_KIND_MODULE_ALIAS, name = modAlias, runtime = "", code = moduleIdentity, intValue = 0, textValue = depPath)];
+    loop decls as decl {
+        if decl.kind == DECL_KIND_ALIAS and
+        (decl.code.startsWithAt(0, "@hosttype:") or decl.code.startsWithAt(0, "@hosttypegen:")) {
+            resHost := types.resolveHostTypeTarget(moduleIdentity, decl.name, decl.code.startsWithAt(0, "@hosttypegen:"));
+            if resHost.ok {
+                mut out.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = modAlias + "." + decl.name, runtime = "", code = resHost.target, intValue = 0, textValue = ""));
+            }
+        }
+    }
+    out
+};
+
 /** Parses complete source with selective function-body compilation and explicit `--builtin-mode` specs. */
 pub parseProgramWithModuleSelectiveSpecs := fn(target: String, source: String, prefix: String, exports: Items, moduleKey: String,
 moduleIdentity: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpecs: List<String>): Items {
@@ -7375,7 +7374,11 @@ moduleIdentity: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpecs:
 pub compileGenericInstance := fn(target: String, instIdx: Int): Items {
     emptyExports: Items = [];
     emptySpecs: List<String> = [];
-    parseProgramWithModuleInternal(target, "", "", emptyExports, "", "", "*", false, emptySpecs, instIdx)
+    prevStrict := types.isStrictTypeScope();
+    types.setStrictTypeScope(false);
+    out := parseProgramWithModuleInternal(target, "", "", emptyExports, "", "", "*", false, emptySpecs, instIdx);
+    types.setStrictTypeScope(prevStrict);
+    out
 }
 
 /** Drains all pending generic monomorphizations to fixed point, returning flat items grouped by `ITEM_KIND_MONO_OWNER` markers. */

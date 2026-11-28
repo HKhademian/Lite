@@ -3724,7 +3724,7 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
         return ctx.withMarkers((kind = targetKind, code = castCode, intValue = if castConst { arg.intValue } else { 0 }, textValue = if castConst { arg.textValue } else { "" }, constant = castConst, next = closeParen), argMarkers);
     }
     if afterName < source.length() and (source.at(afterName) == "." or source.at(afterName) == "<") and
-    (types.findAlias(aliases, name) >= 0 or name == "List" or name == "Map" or name == "Set" or name == "Array" or (source.at(afterName) == "." and (name == "String" or numeric.isNumericKind(name) or numeric.numericAliasKind(name) =!= ""))) {
+    (types.findAlias(aliases, name) >= 0 or (not types.isStrictTypeScope() and (name == "List" or name == "Map" or name == "Set" or name == "Array" or (source.at(afterName) == "." and (name == "String" or numeric.isNumericKind(name) or numeric.numericAliasKind(name) =!= ""))))) {
         var resolvedType := "";
         var typeOwnerKey := "";
         var aliasParamsCsv := "";
@@ -3762,7 +3762,7 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
                 }
                 syntax.failAt(source, dotPos, prefix, "expected { or . after type " + types.displayKind(resolvedType));
             }
-        } else if name == "List" or name == "Map" or name == "Set" or name == "Array" or name == "String" or (types.findAlias(aliases, name) < 0 and (numeric.isNumericKind(name) or numeric.numericAliasKind(name) =!= "")) {
+        } else if not types.isStrictTypeScope() and (name == "List" or name == "Map" or name == "Set" or name == "Array" or name == "String" or (types.findAlias(aliases, name) < 0 and (numeric.isNumericKind(name) or numeric.numericAliasKind(name) =!= ""))) {
             numAlias := numeric.numericAliasKind(name);
             typeOwnerKey = if numAlias =!= "" { numAlias } else { name };
         } else if types.builtinFamilyFromAlias(aliases, name) =!= "" {
@@ -3883,7 +3883,7 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
                 return (kind = "", code = "", intValue = 0, textValue = "", constant = false, next = start);
             }
             resolvedRec = canRes.kind;
-        } else if types.findAlias(aliases, name) < 0 and name == "Error" {
+        } else if not types.isStrictTypeScope() and types.findAlias(aliases, name) < 0 and name == "Error" {
             resolvedRec = types.CORE_ERROR_KIND;
         } else {
             emptySeen: List<String> = [];
@@ -3895,7 +3895,8 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
         return parseRecordLiteral(target, source, afterName, prefix, locals, functions, params, currentName, resolvedRec, ctxs, iifeDepth, inferMode, aliases);
     }
     if afterName < source.length() and (source.at(afterName) == "." or source.at(afterName) == "<") and
-    (name == "Rc" or name == "Slice" or name == "Simd" or name == "SimdNative" or name == "SoA") and
+    (name == "Rc" or name == "Slice" or name == "Simd" or name == "SimdNative" or name == "SoA" or
+    name == "List" or name == "Array" or name == "Map" or name == "Set") and
     types.findAlias(aliases, name) < 0 {
         types.failMissingBuiltinFamily(source, nameStart, prefix, name);
     }

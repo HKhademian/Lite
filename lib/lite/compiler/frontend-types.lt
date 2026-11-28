@@ -18,6 +18,19 @@ AliasDecl := alias (name: String, target: String, at: Int, end: Int, depth: Int)
 /** Canonical built-in `type/error.Error` record kind used by `T!` and implicit error values. */
 pub CORE_ERROR_KIND := "Record<type/error#0#Error;kind:String,message:String,code:Int>";
 
+/** When true, built-in scalar/collection/Error type names resolve only via `$preload.lt` or explicit `import`s. */
+var strictTypeScope := false;
+
+/** Sets strict preload-only built-in type resolution for user modules (`false` for host `lib/type` / `lib/core` modules and standalone drivers). */
+pub setStrictTypeScope := fn(strict: Bool): Unit {
+    strictTypeScope = strict;
+};
+
+/** Returns true when strict preload-only built-in type resolution is active. */
+pub isStrictTypeScope := fn(): Bool {
+    strictTypeScope
+};
+
 /** True for type-constructor names that later slices will admit, not scalar, flat named-tuple or List aliases yet. */
 pub isUnsupportedAliasTarget := fn(name: String): Bool {
     name == "List" or name == "Float" or name == "Array" or
@@ -695,6 +708,14 @@ pub failMissingBuiltinFamily := fn(source: String, position: Int, prefix: String
         "type/slice"
     } else if name == "Simd" or name == "SimdNative" {
         "type/simd"
+    } else if name == "List" {
+        "type/list"
+    } else if name == "Array" {
+        "type/array"
+    } else if name == "Map" {
+        "type/map"
+    } else if name == "Set" {
+        "type/set"
     } else {
         "type/soa"
     };
@@ -704,6 +725,14 @@ pub failMissingBuiltinFamily := fn(source: String, position: Int, prefix: String
         "slice"
     } else if name == "Simd" or name == "SimdNative" {
         "simd"
+    } else if name == "List" {
+        "list"
+    } else if name == "Array" {
+        "array"
+    } else if name == "Map" {
+        "map"
+    } else if name == "Set" {
+        "set"
     } else {
         "soa"
     };
@@ -6352,7 +6381,7 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
     } else {
         resolvedBuiltinFamily = builtinFamilyFromAlias(aliases, resolvedName);
     }
-    if (resolvedName == "List" or resolvedBuiltinFamily == "List") and afterName < size and source.at(afterName) == "<" {
+    if ((not strictTypeScope and resolvedName == "List") or resolvedBuiltinFamily == "List") and afterName < size and source.at(afterName) == "<" {
         innerStart := syntax.skipTrivia(source, afterName + 1, prefix);
         if innerStart >= size or source.at(innerStart) == ">" {
             syntax.failAt(errSource, if useLocalErr { innerStart } else { errPos }, prefix, "expected a list element type");
@@ -6371,7 +6400,7 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
         }
         return (kind = "List<" + inner.kind + ">", next = close + 1);
     }
-    if (resolvedName == "Array" or resolvedBuiltinFamily == "Array") and afterName < size and source.at(afterName) == "<" {
+    if ((not strictTypeScope and resolvedName == "Array") or resolvedBuiltinFamily == "Array") and afterName < size and source.at(afterName) == "<" {
         innerStart := syntax.skipTrivia(source, afterName + 1, prefix);
         if innerStart >= size or source.at(innerStart) == ">" {
             syntax.failAt(errSource, if useLocalErr { innerStart } else { errPos }, prefix, "expected an array element type");
@@ -6395,7 +6424,7 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
         ext := parseArrayExtentWithSeen(errSource, errPos, useLocalErr, source, extentStart, ">", "expected > in Array<T, N> type", prefix, aliases, genericType);
         return (kind = "[" + inner.kind + ";" + ext.extText + "]", next = ext.next);
     }
-    if (resolvedName == "Map" or resolvedBuiltinFamily == "Map") and afterName < size and source.at(afterName) == "<" {
+    if ((not strictTypeScope and resolvedName == "Map") or resolvedBuiltinFamily == "Map") and afterName < size and source.at(afterName) == "<" {
         keyStart := syntax.skipTrivia(source, afterName + 1, prefix);
         if keyStart >= size or source.at(keyStart) == ">" {
             syntax.failAt(errSource, if useLocalErr { keyStart } else { errPos }, prefix, "expected a map key type");
@@ -6430,7 +6459,7 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
         }
         return (kind = "Map<" + keyParsed.kind + "," + valParsed.kind + ">", next = close + 1);
     }
-    if (resolvedName == "Set" or resolvedBuiltinFamily == "Set") and afterName < size and source.at(afterName) == "<" {
+    if ((not strictTypeScope and resolvedName == "Set") or resolvedBuiltinFamily == "Set") and afterName < size and source.at(afterName) == "<" {
         elemStart := syntax.skipTrivia(source, afterName + 1, prefix);
         if elemStart >= size or source.at(elemStart) == ">" {
             syntax.failAt(errSource, if useLocalErr { elemStart } else { errPos }, prefix, "expected a set element type");
@@ -6568,7 +6597,7 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
     }
     if isGenericParamName(genericType, name) { return (kind = name, next = after); }
     isOverridableNum := name == ir.VALUE_KIND_INT or name == ir.VALUE_KIND_FLOAT;
-    if not (isOverridableNum and findAlias(aliases, name) >= 0) {
+    if not strictTypeScope and not (isOverridableNum and findAlias(aliases, name) >= 0) {
         if name == ir.VALUE_KIND_INT or name == ir.VALUE_KIND_FLOAT or name == ir.VALUE_KIND_STRING or name == ir.VALUE_KIND_BOOL or name == ir.VALUE_KIND_UNIT or numeric.isNarrowNumericKind(name) {
             return (kind = name, next = after);
         }
@@ -6777,14 +6806,15 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
         }
         return (kind = resolved.kind, next = after);
     }
-    if name == "Rc" or name == "Slice" or name == "Simd" or name == "SimdNative" or name == "SoA" {
+    if name == "Rc" or name == "Slice" or name == "Simd" or name == "SimdNative" or name == "SoA" or
+    name == "List" or name == "Array" or name == "Map" or name == "Set" {
         failMissingBuiltinFamily(errSource, nameStart, prefix, name);
     }
     if not useLocalErr and isUnsupportedAliasTarget(name) {
         unsupportedAliasTarget(errSource, errPos, prefix, name);
         return (kind = "", next = after);
     }
-    if name == "Error" {
+    if not strictTypeScope and name == "Error" {
         return (kind = CORE_ERROR_KIND, next = after);
     }
     if name.indexOf(".", 0) >= 0 or not useLocalErr {
@@ -7083,6 +7113,7 @@ mut fnDefaultSpansByKey: Map<String, List<FnDefaultSpan>>;
 
 /** Clears cached parameter default spans across independent compiler invocations. */
 pub resetAll := fn(): Unit {
+    strictTypeScope = false;
     mut fnDefaultSpansByKey.clear();
 };
 
@@ -8607,7 +8638,7 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
     } else {
         resolvedBuiltinFamily = builtinFamilyFromAlias(aliases, resolvedName);
     }
-    if resolvedName == "List" or resolvedBuiltinFamily == "List" {
+    if (not strictTypeScope and resolvedName == "List") or resolvedBuiltinFamily == "List" {
         afterList := syntax.skipTrivia(source, afterName, prefix);
         if afterList >= size or source.at(afterList) =!= "<" {
             return (ok = false, kind = "", next = afterList);
@@ -8622,7 +8653,7 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
         }
         return (ok = true, kind = "List<" + elem.kind + ">", next = close + 1);
     }
-    if resolvedName == "Array" or resolvedBuiltinFamily == "Array" {
+    if (not strictTypeScope and resolvedName == "Array") or resolvedBuiltinFamily == "Array" {
         afterArr := syntax.skipTrivia(source, afterName, prefix);
         if afterArr >= size or source.at(afterArr) =!= "<" {
             return (ok = false, kind = "", next = afterArr);
@@ -8643,7 +8674,7 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
         if not ext.ok { return (ok = false, kind = "", next = ext.next); }
         return (ok = true, kind = "[" + elem.kind + ";" + ext.extText + "]", next = ext.next);
     }
-    if resolvedName == "Map" or resolvedBuiltinFamily == "Map" {
+    if (not strictTypeScope and resolvedName == "Map") or resolvedBuiltinFamily == "Map" {
         afterMap := syntax.skipTrivia(source, afterName, prefix);
         if afterMap >= size or source.at(afterMap) =!= "<" {
             return (ok = false, kind = "", next = afterMap);
@@ -8666,7 +8697,7 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
         }
         return (ok = true, kind = "Map<" + keyRes.kind + "," + valRes.kind + ">", next = close + 1);
     }
-    if resolvedName == "Set" or resolvedBuiltinFamily == "Set" {
+    if (not strictTypeScope and resolvedName == "Set") or resolvedBuiltinFamily == "Set" {
         afterSet := syntax.skipTrivia(source, afterName, prefix);
         if afterSet >= size or source.at(afterSet) =!= "<" {
             return (ok = false, kind = "", next = afterSet);
@@ -8808,7 +8839,7 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
         return (ok = true, kind = "SoA<" + recRes.kind + ">", next = close + 1);
     }
     isOverridableNum := name == ir.VALUE_KIND_INT or name == ir.VALUE_KIND_FLOAT;
-    if not (isOverridableNum and findAlias(aliases, name) >= 0) {
+    if not strictTypeScope and not (isOverridableNum and findAlias(aliases, name) >= 0) {
         if name == ir.VALUE_KIND_INT or name == ir.VALUE_KIND_FLOAT or name == ir.VALUE_KIND_STRING or name == ir.VALUE_KIND_BOOL or name == ir.VALUE_KIND_UNIT {
             return (ok = true, kind = name, next = afterName);
         }
@@ -8824,7 +8855,7 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
     }
     aliasIdx := findAlias(aliases, name);
     if aliasIdx < 0 {
-        if name == "Error" { return (ok = true, kind = CORE_ERROR_KIND, next = afterName); }
+        if not strictTypeScope and name == "Error" { return (ok = true, kind = CORE_ERROR_KIND, next = afterName); }
         return (ok = false, kind = "", next = afterName);
     }
     aliasItem := aliases[aliasIdx];

@@ -323,38 +323,6 @@ collectPublicDeclsWithVisited := fn(graph: frontend.Items, path: String, seenPat
     result
 };
 
-/** Returns synthetic `$BuiltinFamily:` exports when an in-progress core owner module is imported cyclically during root core preloading. */
-coreCycleFamilyExports := fn(depPath: String, modAlias: String): frontend.Items {
-    normDep := normalizeSlashes(depPath);
-    if normDep.endsWith("/lib/type/slice.lt") {
-        return [
-        (kind = frontend.ITEM_KIND_MODULE_ALIAS, name = modAlias, runtime = "", code = "lite.type.slice.v1", intValue = 0, textValue = depPath),
-        (kind = frontend.ITEM_KIND_PUBLIC_TYPE, name = modAlias + ".Slice", runtime = "", code = "$BuiltinFamily:Slice", intValue = 0, textValue = "")
-        ];
-    }
-    if normDep.endsWith("/lib/type/rc.lt") {
-        return [
-        (kind = frontend.ITEM_KIND_MODULE_ALIAS, name = modAlias, runtime = "", code = "lite.type.rc.v1", intValue = 0, textValue = depPath),
-        (kind = frontend.ITEM_KIND_PUBLIC_TYPE, name = modAlias + ".Rc", runtime = "", code = "$BuiltinFamily:Rc", intValue = 0, textValue = "")
-        ];
-    }
-    if normDep.endsWith("/lib/type/simd.lt") {
-        return [
-        (kind = frontend.ITEM_KIND_MODULE_ALIAS, name = modAlias, runtime = "", code = "lite.type.simd.v1", intValue = 0, textValue = depPath),
-        (kind = frontend.ITEM_KIND_PUBLIC_TYPE, name = modAlias + ".Simd", runtime = "", code = "$BuiltinFamily:Simd", intValue = 0, textValue = ""),
-        (kind = frontend.ITEM_KIND_PUBLIC_TYPE, name = modAlias + ".SimdNative", runtime = "", code = "$BuiltinFamily:SimdNative", intValue = 0, textValue = "")
-        ];
-    }
-    if normDep.endsWith("/lib/type/soa.lt") {
-        return [
-        (kind = frontend.ITEM_KIND_MODULE_ALIAS, name = modAlias, runtime = "", code = "lite.type.soa.v1", intValue = 0, textValue = depPath),
-        (kind = frontend.ITEM_KIND_PUBLIC_TYPE, name = modAlias + ".SoA", runtime = "", code = "$BuiltinFamily:SoA", intValue = 0, textValue = "")
-        ];
-    }
-    empty: frontend.Items = [];
-    empty
-};
-
 /** Returns public declaration records for one completed source module. */
 modulePublicDeclarations := fn(graph: frontend.Items, path: String): frontend.Items {
     emptySeen: Set<String>;
@@ -834,10 +802,13 @@ resolveCoreModules := fn(target: String, initialGraph: frontend.Items, builtinSp
             if coreModuleNeedsReparse(target, modKey, reachable, compiledFns) {
                 importedExports := appendTransitiveTypeOps(graph, coreModuleExports(graph, modPath), modPath);
                 beforeCount := compiledFns.size();
+                prevStrict := frontend.isStrictTypeScope();
+                frontend.setStrictTypeScope(false);
                 reparsed := frontend.parseProgramWithModuleSelectiveSpecs(=target, source = metaSources[index],
                 prefix = metaDisplays[index], exports = importedExports, moduleKey = modKey,
                 moduleIdentity = metaIdentities[index], neededFns = reachable,
                 skipSoftBuiltins = target == frontend.TARGET_TS, =builtinSpecs);
+                frontend.setStrictTypeScope(prevStrict);
                 graph = replaceModuleItems(graph, modPath, reparsed);
                 coreGraph = replaceModuleItems(coreGraph, modPath, reparsed);
                 addCompiledFnsSet(reparsed, mut compiledFns);
@@ -1078,9 +1049,17 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
             };
             importedExports = appendModuleExports(importedExports, incomingClauseExports, path);
         } else if clause.code =!= "unpack" and clause.code =!= "pub_unpack" and clause.code =!= "destruct" and clause.code =!= "pub_destruct" {
-            cyclicFamily := coreCycleFamilyExports(depPath, clause.name);
-            if cyclicFamily.length() > 0 {
-                importedExports = appendModuleExports(importedExports, cyclicFamily, path);
+            var depIdxMatch := -1;
+            var diScan := 0;
+            loop diScan < depCount {
+                if depPaths[diScan] == depPath { depIdxMatch = diScan; break; }
+                diScan = diScan + 1;
+            }
+            if depIdxMatch >= 0 and depIdentities[depIdxMatch].startsWithAt(0, "lite.type.") {
+                cyclicFamily := frontend.collectCycleHostTypeExports(depTexts[depIdxMatch], depIdentities[depIdxMatch], clause.name, depPath, depDisplays[depIdxMatch]);
+                if cyclicFamily.length() > 0 {
+                    importedExports = appendModuleExports(importedExports, cyclicFamily, path);
+                }
             }
         }
         clauseIndex = clauseIndex + 1;
@@ -1103,6 +1082,8 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
     }
 
     isCoreMod := not isRoot and frontend.isHostModuleIdentity(identity);
+    prevStrictScope := frontend.isStrictTypeScope();
+    frontend.setStrictTypeScope(not skipPreload);
     localItems := if isCoreMod {
         frontend.parseProgramWithModuleSelectiveSpecs(=target, =source, prefix = display, exports = importedExports,
         =moduleKey, moduleIdentity = identity, neededFns = "|", skipSoftBuiltins = target == frontend.TARGET_TS, =builtinSpecs)
@@ -1110,6 +1091,7 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
         frontend.parseProgramWithModule(=target, =source, prefix = display, exports = importedExports,
         =moduleKey, moduleIdentity = identity)
     };
+    frontend.setStrictTypeScope(prevStrictScope);
     mut graph.pushBack((kind = frontend.ITEM_KIND_MODULE_START, name = path, runtime = moduleKey, code = logical,
     intValue = level, textValue = display));
     loop localItems as item { mut graph.pushBack(item); }
