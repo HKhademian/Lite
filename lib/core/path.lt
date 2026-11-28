@@ -195,8 +195,7 @@ splitSegments := fn(normalized: String): List<String> {
         start = 1;
     }
     var segStart := start;
-    var i := start;
-    loop i <= size {
+    loop start..=size as i {
         atEnd := i == size;
         if atEnd or isSep(normalized.at(i)) {
             if i > segStart {
@@ -204,7 +203,6 @@ splitSegments := fn(normalized: String): List<String> {
             }
             segStart = i + 1;
         }
-        i = i + 1;
     }
     parts
 }
@@ -224,15 +222,11 @@ pub relative := fn(fromDir: String, toPath: String): String {
         common = common + 1;
     }
     mut out: List<String> = [];
-    var up := common;
-    loop up < fromLen {
+    loop common..fromLen {
         mut out.pushBack("..");
-        up = up + 1;
     }
-    var down := common;
-    loop down < toLen {
+    loop common..toLen as down {
         mut out.pushBack(toSegs[down]);
-        down = down + 1;
     }
     if out.length() == 0 { return ""; }
     out.join(sep())

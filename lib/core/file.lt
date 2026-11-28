@@ -2,6 +2,15 @@
 
 diag := import "core/diag";
 io := import "core/io";
+{ UnsignedInt8 } := import "type/uint";
+
+/** File kind enum returned by `kindOf`. */
+pub FileKind := enum {
+    Missing;
+    File;
+    Dir;
+    Other;
+};
 
 /** File kind returned by `kind` when no filesystem entry exists at `path`. */
 pub FILE_KIND_MISSING := "missing";
@@ -19,10 +28,19 @@ pub FILE_KIND_OTHER := "other";
 BYTE_MIN := 0;
 
 /** Maximum inclusive raw byte value. */
-BYTE_MAX := 255;
+BYTE_MAX := cast<Int>(UnsignedInt8.MAX);
 
 /** Returns `"missing"`, `"file"`, `"dir"`, or `"other"` for the resolved filesystem entry at `path`. */
 pub kind := fn(path: String): String #host;
+
+/** Returns the typed `FileKind` for the resolved filesystem entry at `path`. */
+pub kindOf := fn(path: String): FileKind {
+    k := kind(path);
+    if k == FILE_KIND_FILE { FileKind.File }
+    else if k == FILE_KIND_DIR { FileKind.Dir }
+    else if k == FILE_KIND_OTHER { FileKind.Other }
+    else { FileKind.Missing }
+};
 
 /** Opens `path` as a synchronous `io.Reader` (recording open errors on the returned handle). */
 pub openReader := fn(path: String): io.Reader #host;

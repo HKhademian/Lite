@@ -4,6 +4,10 @@ diag := import "core/diag";
 file := import "core/file";
 io := import "core/io";
 text := import "type/string";
+{ UnsignedInt8 } := import "type/uint";
+
+BYTE_MAX := cast<Int>(UnsignedInt8.MAX);
+BYTE_MASK_U64 := cast<UnsignedInt64>(UnsignedInt8.MAX);
 
 /** Generates `count` cryptographically strong random `0..255` byte values. */
 pub randomBytes := fn(count: Int): List<Int> #host;
@@ -14,7 +18,7 @@ hexAlphabet := "0123456789abcdef";
 /** Validates that every integer in `bytes` falls within `0..255`. */
 checkByteRange := fn(bytes: List<Int>): Unit {
     loop bytes as b {
-        if b < 0 or b > 255 {
+        if b < 0 or b > BYTE_MAX {
             diag.fail("", "byte value outside 0..255: " + b.toText());
             return;
         }
@@ -58,11 +62,9 @@ k512: [UnsignedInt64; 80] = [
 /** Formats an unsigned 32-bit integer as 8 lowercase hexadecimal digits. */
 word32Hex := fn(word: UnsignedInt32): String {
     var out := "";
-    var step := 0;
-    loop step < 8 {
+    loop 0..8 as step {
         nib := cast<Int>(word.shiftRight(28 - step * 4).bitAnd(15));
         out += hexAlphabet.at(nib);
-        step += 1;
     }
     out
 };
@@ -70,11 +72,9 @@ word32Hex := fn(word: UnsignedInt32): String {
 /** Formats an unsigned 64-bit integer as 16 lowercase hexadecimal digits. */
 word64Hex := fn(word: UnsignedInt64): String {
     var out := "";
-    var step := 0;
-    loop step < 16 {
+    loop 0..16 as step {
         nib := cast<Int>(word.shiftRight(60 - step * 4).bitAnd(15));
         out += hexAlphabet.at(nib);
-        step += 1;
     }
     out
 };
@@ -86,22 +86,19 @@ h4In: UnsignedInt32, h5In: UnsignedInt32, h6In: UnsignedInt32, h7In: UnsignedInt
 block: List<Int>, offset: Int
 ): (h0: UnsignedInt32, h1: UnsignedInt32, h2: UnsignedInt32, h3: UnsignedInt32, h4: UnsignedInt32, h5: UnsignedInt32, h6: UnsignedInt32, h7: UnsignedInt32) {
     var w: [UnsignedInt32; 64];
-    var i := 0;
-    loop i < 16 {
+    loop 0..16 as i {
         p := offset + i * 4;
         w[i] = cast<UnsignedInt32>(block[p]).shiftLeft(24)
         .bitOr(cast<UnsignedInt32>(block[p + 1]).shiftLeft(16))
         .bitOr(cast<UnsignedInt32>(block[p + 2]).shiftLeft(8))
         .bitOr(cast<UnsignedInt32>(block[p + 3]));
-        i += 1;
     }
-    loop i < 64 {
+    loop 16..64 as i {
         w15 := w[i - 15];
         s0 := w15.rotateRight(7).bitXor(w15.rotateRight(18)).bitXor(w15.shiftRight(3));
         w2 := w[i - 2];
         s1 := w2.rotateRight(17).bitXor(w2.rotateRight(19)).bitXor(w2.shiftRight(10));
         w[i] = w[i - 16].wrappingAdd(s0).wrappingAdd(w[i - 7]).wrappingAdd(s1);
-        i += 1;
     }
 
     var a := h0In;
@@ -112,8 +109,7 @@ block: List<Int>, offset: Int
     var f := h5In;
     var g := h6In;
     var h := h7In;
-    var r := 0;
-    loop r < 64 {
+    loop 0..64 as r {
         capS1 := e.rotateRight(6).bitXor(e.rotateRight(11)).bitXor(e.rotateRight(25));
         ch := e.bitAnd(f).bitXor(e.bitNot().bitAnd(g));
         temp1 := h.wrappingAdd(capS1).wrappingAdd(ch).wrappingAdd(k256[r]).wrappingAdd(w[r]);
@@ -128,7 +124,6 @@ block: List<Int>, offset: Int
         c = b;
         b = a;
         a = temp1.wrappingAdd(temp2);
-        r += 1;
     }
     (
     h0 = h0In.wrappingAdd(a),
@@ -165,10 +160,8 @@ tail: List<Int>, totalBytes: Int
         mut padded.pushBack(0);
     }
     bitLen := cast<UnsignedInt64>(totalBytes).shiftLeft(3);
-    var k := 0;
-    loop k < 8 {
-        mut padded.pushBack(cast<Int>(bitLen.shiftRight(56 - k * 8).bitAnd(255)));
-        k += 1;
+    loop 0..8 as k {
+        mut padded.pushBack(cast<Int>(bitLen.shiftRight(56 - k * 8).bitAnd(BYTE_MASK_U64)));
     }
     totalPadded := padded.length();
     var pos := 0;
@@ -298,15 +291,11 @@ pub sha512Bytes := fn(bytes: List<Int>): String {
     }
     bitLenHi := cast<UnsignedInt64>(total).shiftRight(61);
     bitLenLo := cast<UnsignedInt64>(total).shiftLeft(3);
-    var k := 0;
-    loop k < 8 {
-        mut padded.pushBack(cast<Int>(bitLenHi.shiftRight(56 - k * 8).bitAnd(255)));
-        k += 1;
+    loop 0..8 as k {
+        mut padded.pushBack(cast<Int>(bitLenHi.shiftRight(56 - k * 8).bitAnd(BYTE_MASK_U64)));
     }
-    k = 0;
-    loop k < 8 {
-        mut padded.pushBack(cast<Int>(bitLenLo.shiftRight(56 - k * 8).bitAnd(255)));
-        k += 1;
+    loop 0..8 as k {
+        mut padded.pushBack(cast<Int>(bitLenLo.shiftRight(56 - k * 8).bitAnd(BYTE_MASK_U64)));
     }
 
     var h0: UnsignedInt64 = 7640891576956012808;
@@ -322,8 +311,7 @@ pub sha512Bytes := fn(bytes: List<Int>): String {
     var offset := 0;
     var w: [UnsignedInt64; 80];
     loop offset < totalPadded {
-        var i := 0;
-        loop i < 16 {
+        loop 0..16 as i {
             p := offset + i * 8;
             w[i] = cast<UnsignedInt64>(padded[p]).shiftLeft(56)
             .bitOr(cast<UnsignedInt64>(padded[p + 1]).shiftLeft(48))
@@ -333,15 +321,13 @@ pub sha512Bytes := fn(bytes: List<Int>): String {
             .bitOr(cast<UnsignedInt64>(padded[p + 5]).shiftLeft(16))
             .bitOr(cast<UnsignedInt64>(padded[p + 6]).shiftLeft(8))
             .bitOr(cast<UnsignedInt64>(padded[p + 7]));
-            i += 1;
         }
-        loop i < 80 {
+        loop 16..80 as i {
             w15 := w[i - 15];
             s0 := w15.rotateRight(1).bitXor(w15.rotateRight(8)).bitXor(w15.shiftRight(7));
             w2 := w[i - 2];
             s1 := w2.rotateRight(19).bitXor(w2.rotateRight(61)).bitXor(w2.shiftRight(6));
             w[i] = w[i - 16].wrappingAdd(s0).wrappingAdd(w[i - 7]).wrappingAdd(s1);
-            i += 1;
         }
 
         var a := h0;
@@ -353,8 +339,7 @@ pub sha512Bytes := fn(bytes: List<Int>): String {
         var g := h6;
         var h := h7;
 
-        var r := 0;
-        loop r < 80 {
+        loop 0..80 as r {
             sig1 := e.rotateRight(14).bitXor(e.rotateRight(18)).bitXor(e.rotateRight(41));
             ch := e.bitAnd(f).bitXor(e.bitNot().bitAnd(g));
             temp1 := h.wrappingAdd(sig1).wrappingAdd(ch).wrappingAdd(k512[r]).wrappingAdd(w[r]);
@@ -370,7 +355,6 @@ pub sha512Bytes := fn(bytes: List<Int>): String {
             c = b;
             b = a;
             a = temp1.wrappingAdd(temp2);
-            r += 1;
         }
 
         h0 = h0.wrappingAdd(a);
@@ -420,10 +404,8 @@ pub isValidBase64 := fn(encoded: String): Bool {
         padding += 1;
     }
     dataEnd := size - padding;
-    var index := 0;
-    loop index < dataEnd {
+    loop 0..dataEnd as index {
         if not isBase64DataChar(encoded.at(index)) { return false; }
-        index += 1;
     }
     true
 }
@@ -432,10 +414,8 @@ pub isValidBase64 := fn(encoded: String): Bool {
 pub isValidHex := fn(encoded: String): Bool {
     size := encoded.length();
     if size % 2 =!= 0 { return false; }
-    var index := 0;
-    loop index < size {
+    loop 0..size as index {
         if not isHexChar(encoded.at(index)) { return false; }
-        index += 1;
     }
     true
 }
@@ -538,12 +518,10 @@ pub hmacSha256Bytes := fn(key: List<Int>, data: List<Int>): String {
     }
     var mut inner: List<Int> = [];
     var mut outer: List<Int> = [];
-    var index := 0;
-    loop index < 64 {
+    loop 0..64 as index {
         kb := blockKey[index];
         mut inner.pushBack(byteXor(kb, 54));
         mut outer.pushBack(byteXor(kb, 92));
-        index += 1;
     }
     loop data as b {
         mut inner.pushBack(b);
