@@ -1,5 +1,10 @@
 /** Universal mathematical constants, closed numeric constraints, and pure Int/Float numeric helpers. */
 
+{ Number } := import "type/number";
+
+/** Default geometric floating-point tolerance (`1e-12`). */
+pub EPSILON := 1e-12;
+
 /** Closed type-constraint union covering all built-in signed integer types. */
 pub IntScalar := alias Int | Int8 | Int16 | Int32;
 
@@ -21,29 +26,39 @@ pub HALF_PI := 1.5707963267948966;
 /** Euler's number (`exp(1)`). */
 pub E := 2.718281828459045;
 
-/** Generic absolute value over any `Numeric` scalar type. */
-pub abs := fn<T: Type<Numeric>>(x: T): T {
+/** True when `abs(x) <= eps`. */
+pub isNearZero := fn(x: Float, eps: Float = EPSILON): Bool {
+    abs(x) <= eps
+};
+
+/** Safe floating-point division returning `fallback` when `abs(denom) <= eps`. */
+pub safeDiv := fn(num: Float, denom: Float, fallback: Float = 0.0, eps: Float = EPSILON): Float {
+    if abs(denom) <= eps { fallback } else { num / denom }
+};
+
+/** Generic absolute value over any `Number` scalar type. */
+pub abs := fn<T: Type<Number>>(x: T): T {
     z: T;
     if x < z { z - x } else { x }
 };
 
-/** Smaller of two values of any `Numeric` scalar type. */
-pub min := fn<T: Type<Numeric>>(a: T, b: T): T {
+/** Smaller of two values of any `Number` scalar type. */
+pub min := fn<T: Type<Number>>(a: T, b: T): T {
     if a <= b { a } else { b }
 };
 
-/** Larger of two values of any `Numeric` scalar type. */
-pub max := fn<T: Type<Numeric>>(a: T, b: T): T {
+/** Larger of two values of any `Number` scalar type. */
+pub max := fn<T: Type<Number>>(a: T, b: T): T {
     if a >= b { a } else { b }
 };
 
-/** Clamps `x` to the closed interval `[lo, hi]` for any `Numeric` scalar type. */
-pub clamp := fn<T: Type<Numeric>>(x: T, lo: T, hi: T): T {
+/** Clamps `x` to the closed interval `[lo, hi]` for any `Number` scalar type. */
+pub clamp := fn<T: Type<Number>>(x: T, lo: T, hi: T): T {
     if x < lo { lo } else if x > hi { hi } else { x }
 };
 
-/** Returns `-1`, `0`, or `1` (as `T`) according to the sign of `x` for any `Numeric` scalar type. */
-pub sign := fn<T: Type<Numeric>>(x: T): T {
+/** Returns `-1`, `0`, or `1` (as `T`) according to the sign of `x` for any `Number` scalar type. */
+pub sign := fn<T: Type<Number>>(x: T): T {
     z: T;
     if x > z { x / x } else if x < z { z - (x / x) } else { z }
 };

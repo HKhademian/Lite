@@ -1,6 +1,6 @@
 /** Fixed-capacity generic circular ring buffers (`ds/ring`) for rolling windows, telemetry, and audio rings. */
 
-math := import "math/scalar";
+{ Number } := import "type/number";
 
 /** Generic fixed-capacity circular ring buffer storing `T` values. */
 pub Ring := record<T: Type> {
@@ -114,7 +114,7 @@ pub Ring.clear := fn<T: Type>(r: mut Self<T>): Unit {
 };
 
 /** Sums all currently buffered numeric elements in `r`. */
-pub Ring.sum := fn<T: Type<math.Numeric>>(r: Self<T>): T {
+pub Ring.sum := fn<T: Type<Number>>(r: Self<T>): T {
     var total: T;
     loop 0..r.count as i {
         total = total + r.data[(r.head + i) % r.cap];

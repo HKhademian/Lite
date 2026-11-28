@@ -291,21 +291,21 @@ expectRejectBoth("reject-uninferred-comptime-value-param",
 /* Nested generic record forwarding differently-named outer comptime Int extents (Mat<T, R, C> -> Vec<T, C>). */
 matForwardSrc :=
 "io := import \"core/io\";\n" +
-"math := import \"math/scalar\";\n" +
-"Vec := record<T: Type<math.Numeric>, N: Int> {\n" +
+"{ Number } := import \"type/number\";\n" +
+"Vec := record<T: Type<Number>, N: Int> {\n" +
 "    data: [T; N];\n" +
 "}\n" +
-"Vec.dot := fn<T: Type<math.Numeric>, N: Int>(a: Self<T, N>, b: Self<T, N>): T {\n" +
+"Vec.dot := fn<T: Type<Number>, N: Int>(a: Self<T, N>, b: Self<T, N>): T {\n" +
 "    var acc: T;\n" +
 "    loop 0..N as i {\n" +
 "        acc = acc + (a.data[i] * b.data[i]);\n" +
 "    }\n" +
 "    acc\n" +
 "};\n" +
-"Mat := record<T: Type<math.Numeric>, R: Int, C: Int> {\n" +
+"Mat := record<T: Type<Number>, R: Int, C: Int> {\n" +
 "    rows: [Vec<T, C>; R];\n" +
 "}\n" +
-"Mat.mul := fn<T: Type<math.Numeric>, R: Int, K: Int, C: Int>(a: Self<T, R, K>, b: Self<T, K, C>): Self<T, R, C> {\n" +
+"Mat.mul := fn<T: Type<Number>, R: Int, K: Int, C: Int>(a: Self<T, R, K>, b: Self<T, K, C>): Self<T, R, C> {\n" +
 "    var out: [Vec<T, C>; R];\n" +
 "    loop 0..R as r {\n" +
 "        var row: [T; C];\n" +
@@ -320,7 +320,7 @@ matForwardSrc :=
 "    }\n" +
 "    Self<T, R, C> { rows = out }\n" +
 "};\n" +
-"Mat.transpose := fn<T: Type<math.Numeric>, R: Int, C: Int>(m: Self<T, R, C>): Self<T, C, R> {\n" +
+"Mat.transpose := fn<T: Type<Number>, R: Int, C: Int>(m: Self<T, R, C>): Self<T, C, R> {\n" +
 "    var out: [Vec<T, R>; C];\n" +
 "    loop 0..C as c {\n" +
 "        var row: [T; R];\n" +
@@ -331,7 +331,7 @@ matForwardSrc :=
 "    }\n" +
 "    Self<T, C, R> { rows = out }\n" +
 "};\n" +
-"Mat.mulVec := fn<T: Type<math.Numeric>, R: Int, C: Int>(m: Self<T, R, C>, v: Vec<T, C>): Vec<T, R> {\n" +
+"Mat.mulVec := fn<T: Type<Number>, R: Int, C: Int>(m: Self<T, R, C>, v: Vec<T, C>): Vec<T, R> {\n" +
 "    var out: [T; R];\n" +
 "    loop 0..R as r {\n" +
 "        out[r] = m.rows[r].dot(v);\n" +

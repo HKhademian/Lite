@@ -1,9 +1,9 @@
 /** Generic flat-backed 2D grids (`ds/grid`) for tilemaps, cellular automata, and board games. */
 
-math := import "math/scalar";
+{ Number } := import "type/number";
 
 /** Comparable scalar set supported by `Grid.countValue`. */
-pub GridComparable := alias math.Numeric | String | Bool;
+pub GridComparable := alias Number | String | Bool;
 
 /** Outcome of reading a cell from a generic `Grid<T>`. */
 pub GridCell := enum<T: Type> {
