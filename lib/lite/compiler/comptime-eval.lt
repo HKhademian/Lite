@@ -1839,8 +1839,8 @@ evalHostBuiltinCall := fn(modIdentity: String, opName: String, args: List<Int>, 
             return CtOutcome { ok = true, valId = makeStrVal(ctPool[args[0]].floatVal.toText(), "", mut budget), flow = FlowKind.None, error = "" };
         }
     }
-    if modIdentity == "lite.type.int.v1" {
-        return CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "unsupported host int builtin " + opName + " in comptime" };
+    if modIdentity == "lite.type.int.v1" or modIdentity == "lite.type.uint.v1" or modIdentity == "lite.type.unit.v1" {
+        return CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "unsupported host type builtin " + opName + " in comptime" };
     }
     if modIdentity == "lite.core.diag.v1" {
         if opName == "fail" {

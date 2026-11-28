@@ -1752,16 +1752,74 @@ pub coreBuiltinOwnerType := fn(moduleIdentity: String, typeName: String): String
     if moduleIdentity == "lite.type.soa.v1" and typeName == "SoA" { return "SoA"; }
     if moduleIdentity == "lite.type.string.v1" and typeName == "String" { return "String"; }
     if moduleIdentity == "lite.type.bool.v1" and typeName == "Bool" { return "Bool"; }
+    if moduleIdentity == "lite.type.unit.v1" and (typeName == "Unit" or typeName == "Never") { return typeName; }
     if moduleIdentity == "lite.type.float.v1" {
         if typeName == "Float64" or typeName == "Double" { return "Float"; }
         if numeric.isFloatKind(typeName) { return typeName; }
     }
     if moduleIdentity == "lite.type.int.v1" {
-        if typeName == "Int64" { return "Int"; }
+        if typeName == "Int64" or typeName == "SignedInt64" { return "Int"; }
+        if typeName == "SignedInt1" or typeName == "SignedInt2" or typeName == "SignedInt4" or typeName == "SignedInt8" or typeName == "SignedInt16" or typeName == "SignedInt32" {
+            return typeName.slice(6, typeName.length());
+        }
         if numeric.isIntKind(typeName) { return typeName; }
+    }
+    if moduleIdentity == "lite.type.uint.v1" {
+        if typeName == "UnsignedInt1" or typeName == "UnsignedInt2" or typeName == "UnsignedInt4" or typeName == "UnsignedInt8" or typeName == "UnsignedInt16" or typeName == "UnsignedInt32" or typeName == "UnsignedInt64" {
+            return "UInt" + typeName.slice(11, typeName.length());
+        }
+        if numeric.isUnsignedIntKind(typeName) { return typeName; }
     }
     if moduleIdentity == "lite.type.array.v1" and typeName == "Array" { return "Array"; }
     ""
+};
+
+/** Resolves a `distinct[<Params>] #host;` declaration in a verified `lite.type.*` module to its canonical host target or family. */
+pub resolveHostTypeTarget := fn(moduleIdentity: String, typeName: String, hasGenericParams: Bool): (ok: Bool, target: String, error: String) {
+    if not moduleIdentity.startsWithAt(0, "lite.type.") {
+        return (ok = false, target = "", error = "#host type declaration " + typeName + " is only allowed in lib/type/* host modules");
+    }
+    isGenFamily := typeName == "Array" or typeName == "List" or typeName == "Map" or typeName == "Set" or
+    typeName == "Slice" or typeName == "Rc" or typeName == "Simd" or typeName == "SimdNative" or typeName == "SoA";
+    if isGenFamily {
+        if not hasGenericParams {
+            return (ok = false, target = "", error = "generic host type " + typeName + " must declare type parameters");
+        }
+        validFamily := (moduleIdentity == "lite.type.array.v1" and typeName == "Array") or
+        (moduleIdentity == "lite.type.list.v1" and typeName == "List") or
+        (moduleIdentity == "lite.type.map.v1" and typeName == "Map") or
+        (moduleIdentity == "lite.type.set.v1" and typeName == "Set") or
+        (moduleIdentity == "lite.type.slice.v1" and typeName == "Slice") or
+        (moduleIdentity == "lite.type.rc.v1" and typeName == "Rc") or
+        (moduleIdentity == "lite.type.simd.v1" and (typeName == "Simd" or typeName == "SimdNative")) or
+        (moduleIdentity == "lite.type.soa.v1" and typeName == "SoA");
+        if not validFamily {
+            return (ok = false, target = "", error = "host type " + typeName + " does not belong to module " + moduleIdentity);
+        }
+        return (ok = true, target = "$BuiltinFamily:" + typeName, error = "");
+    }
+    if hasGenericParams {
+        return (ok = false, target = "", error = "scalar host type " + typeName + " cannot declare type parameters");
+    }
+    kind := if moduleIdentity == "lite.type.unit.v1" and (typeName == "Unit" or typeName == "Never") {
+        typeName
+    } else if moduleIdentity == "lite.type.bool.v1" and typeName == "Bool" {
+        "Bool"
+    } else if moduleIdentity == "lite.type.string.v1" and typeName == "String" {
+        "String"
+    } else if moduleIdentity == "lite.type.float.v1" and (typeName == "Float8" or typeName == "Float16" or typeName == "Float32" or typeName == "Float64") {
+        if typeName == "Float64" { numeric.KIND_FLOAT } else { typeName }
+    } else if moduleIdentity == "lite.type.int.v1" and (typeName == "SignedInt1" or typeName == "SignedInt2" or typeName == "SignedInt4" or typeName == "SignedInt8" or typeName == "SignedInt16" or typeName == "SignedInt32" or typeName == "SignedInt64") {
+        if typeName == "SignedInt64" { numeric.KIND_INT } else { typeName.slice(6, typeName.length()) }
+    } else if moduleIdentity == "lite.type.uint.v1" and (typeName == "UnsignedInt1" or typeName == "UnsignedInt2" or typeName == "UnsignedInt4" or typeName == "UnsignedInt8" or typeName == "UnsignedInt16" or typeName == "UnsignedInt32" or typeName == "UnsignedInt64") {
+        "UInt" + typeName.slice(11, typeName.length())
+    } else {
+        ""
+    };
+    if kind == "" {
+        return (ok = false, target = "", error = "unknown or mismatched #host type " + typeName + " in module " + moduleIdentity);
+    }
+    (ok = true, target = "$Kind:" + kind, error = "")
 };
 
 /** True when `typeName` is a generic built-in type family requiring explicit `Self<...>` arguments. */
@@ -6297,7 +6355,7 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
     } else {
         resolvedBuiltinFamily = builtinFamilyFromAlias(aliases, resolvedName);
     }
-    if resolvedName == "List" and afterName < size and source.at(afterName) == "<" {
+    if (resolvedName == "List" or resolvedBuiltinFamily == "List") and afterName < size and source.at(afterName) == "<" {
         innerStart := syntax.skipTrivia(source, afterName + 1, prefix);
         if innerStart >= size or source.at(innerStart) == ">" {
             syntax.failAt(errSource, if useLocalErr { innerStart } else { errPos }, prefix, "expected a list element type");
@@ -6316,7 +6374,7 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
         }
         return (kind = "List<" + inner.kind + ">", next = close + 1);
     }
-    if resolvedName == "Array" and afterName < size and source.at(afterName) == "<" {
+    if (resolvedName == "Array" or resolvedBuiltinFamily == "Array") and afterName < size and source.at(afterName) == "<" {
         innerStart := syntax.skipTrivia(source, afterName + 1, prefix);
         if innerStart >= size or source.at(innerStart) == ">" {
             syntax.failAt(errSource, if useLocalErr { innerStart } else { errPos }, prefix, "expected an array element type");
@@ -6340,7 +6398,7 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
         ext := parseArrayExtentWithSeen(errSource, errPos, useLocalErr, source, extentStart, ">", "expected > in Array<T, N> type", prefix, aliases, genericType);
         return (kind = "[" + inner.kind + ";" + ext.extText + "]", next = ext.next);
     }
-    if resolvedName == "Map" and afterName < size and source.at(afterName) == "<" {
+    if (resolvedName == "Map" or resolvedBuiltinFamily == "Map") and afterName < size and source.at(afterName) == "<" {
         keyStart := syntax.skipTrivia(source, afterName + 1, prefix);
         if keyStart >= size or source.at(keyStart) == ">" {
             syntax.failAt(errSource, if useLocalErr { keyStart } else { errPos }, prefix, "expected a map key type");
@@ -6375,7 +6433,7 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
         }
         return (kind = "Map<" + keyParsed.kind + "," + valParsed.kind + ">", next = close + 1);
     }
-    if resolvedName == "Set" and afterName < size and source.at(afterName) == "<" {
+    if (resolvedName == "Set" or resolvedBuiltinFamily == "Set") and afterName < size and source.at(afterName) == "<" {
         elemStart := syntax.skipTrivia(source, afterName + 1, prefix);
         if elemStart >= size or source.at(elemStart) == ">" {
             syntax.failAt(errSource, if useLocalErr { elemStart } else { errPos }, prefix, "expected a set element type");
@@ -7954,9 +8012,14 @@ pub collectRecordTarget := fn(source: String, bracePos: Int, prefix: String, mod
     collectRecordTargetWithAttrs(source, bracePos, prefix, moduleIdentity, declAt, recName, "")
 };
 
-/** Pre-scans `Name := distinct TargetType` into an encoded `@distraw:` target and end offset. */
+/** Pre-scans `Name := distinct TargetType` (or `#host`) into an encoded `@distraw:` or `@hosttype:` target and end offset. */
 pub collectDistinctTarget := fn(source: String, afterDistinctKw: Int, prefix: String, moduleIdentity: String, declAt: Int, distName: String): (text: String, next: Int) {
     targetStart := syntax.skipTrivia(source, afterDistinctKw, prefix);
+    size := source.length();
+    if targetStart + 5 <= size and source.startsWithAt(targetStart, "#host") and
+    (targetStart + 5 >= size or not source.at(targetStart + 5).isNameContinue()) {
+        return (text = "@hosttype:" + distName, next = targetStart + 5);
+    }
     rawTarget := collectTypeTarget(source, targetStart, prefix);
     distHeader := moduleIdentity + "#" + declAt.toText() + "#" + distName;
     (text = "@distraw:" + encodeLengthPrefixedText(distHeader) + encodeLengthPrefixedText(rawTarget.text), next = rawTarget.next)
@@ -8547,7 +8610,7 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
     } else {
         resolvedBuiltinFamily = builtinFamilyFromAlias(aliases, resolvedName);
     }
-    if resolvedName == "List" {
+    if resolvedName == "List" or resolvedBuiltinFamily == "List" {
         afterList := syntax.skipTrivia(source, afterName, prefix);
         if afterList >= size or source.at(afterList) =!= "<" {
             return (ok = false, kind = "", next = afterList);
@@ -8562,7 +8625,7 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
         }
         return (ok = true, kind = "List<" + elem.kind + ">", next = close + 1);
     }
-    if resolvedName == "Array" {
+    if resolvedName == "Array" or resolvedBuiltinFamily == "Array" {
         afterArr := syntax.skipTrivia(source, afterName, prefix);
         if afterArr >= size or source.at(afterArr) =!= "<" {
             return (ok = false, kind = "", next = afterArr);
@@ -8583,7 +8646,7 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
         if not ext.ok { return (ok = false, kind = "", next = ext.next); }
         return (ok = true, kind = "[" + elem.kind + ";" + ext.extText + "]", next = ext.next);
     }
-    if resolvedName == "Map" {
+    if resolvedName == "Map" or resolvedBuiltinFamily == "Map" {
         afterMap := syntax.skipTrivia(source, afterName, prefix);
         if afterMap >= size or source.at(afterMap) =!= "<" {
             return (ok = false, kind = "", next = afterMap);
@@ -8606,7 +8669,7 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
         }
         return (ok = true, kind = "Map<" + keyRes.kind + "," + valRes.kind + ">", next = close + 1);
     }
-    if resolvedName == "Set" {
+    if resolvedName == "Set" or resolvedBuiltinFamily == "Set" {
         afterSet := syntax.skipTrivia(source, afterName, prefix);
         if afterSet >= size or source.at(afterSet) =!= "<" {
             return (ok = false, kind = "", next = afterSet);

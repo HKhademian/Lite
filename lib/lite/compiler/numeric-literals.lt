@@ -25,7 +25,20 @@ pub KIND_NEVER := "Never";
 
 /** Resolves canonical numeric type alias `name` to its internal kind, or `""` if unknown. */
 pub numericAliasKind := fn(name: String): String {
-    if name == "Int64" { KIND_INT }
+    if name == "Int64" or name == "SignedInt64" { KIND_INT }
+    else if name == "SignedInt1" { KIND_INT1 }
+    else if name == "SignedInt2" { KIND_INT2 }
+    else if name == "SignedInt4" { KIND_INT4 }
+    else if name == "SignedInt8" { KIND_INT8 }
+    else if name == "SignedInt16" { KIND_INT16 }
+    else if name == "SignedInt32" { KIND_INT32 }
+    else if name == "UnsignedInt1" { KIND_UINT1 }
+    else if name == "UnsignedInt2" { KIND_UINT2 }
+    else if name == "UnsignedInt4" { KIND_UINT4 }
+    else if name == "UnsignedInt8" { KIND_UINT8 }
+    else if name == "UnsignedInt16" { KIND_UINT16 }
+    else if name == "UnsignedInt32" { KIND_UINT32 }
+    else if name == "UnsignedInt64" { KIND_UINT64 }
     else if name == "Float64" or name == "Double" { KIND_FLOAT }
     else { "" }
 }
@@ -238,7 +251,7 @@ finiteDigitsWithin := fn(digits: String, fractionCount: Int, exponent: Int, maxP
 /** Checks finite binary64 literal rounding using decimal digits, without requiring Float arithmetic in the bootstrap compiler. The excluded midpoint is 2^1024 - 2^970; a tie rounds to infinity. */
 pub finiteFloatDigits := fn(digits: String, fractionCount: Int, exponent: Int): Bool {
     finiteDigitsWithin(digits, fractionCount, exponent, 309,
-        "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792")
+    "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792")
 }
 
 /** Checks finite binary32 literal rounding using decimal digits so both TS Math.fround(Number(...)) and C strtof produce finite values. */
@@ -304,5 +317,5 @@ pub scanNumericLiteral := fn(source: String, position: Int): (next: Int, integer
         if negativeExponent { exponent = -exponent; }
     }
     (next = cursor, =integerEnd, =fractionStart, =fractionEnd,
-        =exponent, =floating, =exponentMissingAt, =magnitude, =outsideInt)
+    =exponent, =floating, =exponentMissingAt, =magnitude, =outsideInt)
 }

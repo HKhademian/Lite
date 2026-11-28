@@ -2581,6 +2581,14 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
         loop aiIdx < aliases.length() {
             aEntry := aliases[aiIdx];
             if aEntry.depth == 0 and aEntry.at >= 0 and
+            (aEntry.target.startsWithAt(0, "@hosttype:") or aEntry.target.startsWithAt(0, "@hosttypegen:")) {
+                if moduleIdentity.startsWithAt(0, "lite.type.") {
+                    resHost := types.resolveHostTypeTarget(moduleIdentity, aEntry.name, aEntry.target.startsWithAt(0, "@hosttypegen:"));
+                    if resHost.ok {
+                        aliases[aiIdx] = (name = aEntry.name, target = resHost.target, at = aEntry.at, end = aEntry.end, depth = 0);
+                    }
+                }
+            } else if aEntry.depth == 0 and aEntry.at >= 0 and
             (aEntry.target.startsWithAt(0, "Iface<") or (aEntry.target.startsWithAt(0, "@gentpl:") and aEntry.target.indexOf("Iface<", 0) >= 0)) {
                 afterNameP := skipTrivia(source, source.skipName(aEntry.at), prefix);
                 if source.startsWithAt(afterNameP, ":=") {
@@ -5915,6 +5923,47 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 failAt(source, gp.errPos, prefix, gp.errMsg);
             }
             targetStart := skipTrivia(source, gp.next, prefix);
+            isHostDecl := targetStart + 5 <= size and source.startsWithAt(targetStart, "#host") and
+            (targetStart + 5 >= size or not source.at(targetStart + 5).isNameContinue());
+            if isHostDecl {
+                if depth > 0 or blockCount > 0 or not moduleIdentity.startsWithAt(0, "lite.type.") {
+                    failAt(source, targetStart, prefix, "#host type declarations are only allowed at top level in lib/type/* host modules");
+                }
+                afterHost := skipTrivia(source, targetStart + 5, prefix);
+                if afterHost < size and source.at(afterHost) == "(" {
+                    failAt(source, afterHost, prefix, "#host does not take arguments");
+                }
+                afterHostStmt := consumeStatementEnd(source, afterHost, prefix);
+                if afterHostStmt < 0 { failAt(source, afterHost, prefix, "expected ; after #host distinct declaration " + name); }
+                hostRes := types.resolveHostTypeTarget(moduleIdentity, name, gp.hasParams);
+                if not hostRes.ok {
+                    failAt(source, nameStart, prefix, hostRes.error);
+                }
+                hostAliasIdx := aliasIndexAt(aliases, nameStart);
+                if hostAliasIdx >= 0 {
+                    aliases[hostAliasIdx] = (name = name, target = hostRes.target, at = aliases[hostAliasIdx].at, end = aliases[hostAliasIdx].end, depth = depth);
+                }
+                if depth == 0 and blockCount == 0 and publishedTypes.has(name) {
+                    emitHostCode := if hostRes.target.startsWithAt(0, "$Kind:") {
+                        hostRes.target.slice(6, hostRes.target.length())
+                    } else {
+                        hostRes.target
+                    };
+                    var hasExistingPub := false;
+                    loop items as existingItem {
+                        if existingItem.kind == ITEM_KIND_PUBLIC_TYPE and existingItem.name == name {
+                            hasExistingPub = true;
+                            break;
+                        }
+                    }
+                    if not hasExistingPub {
+                        mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = name, runtime = "", code = emitHostCode,
+                        intValue = 0, textValue = ""));
+                    }
+                }
+                position = afterHostStmt;
+                continue;
+            }
             if targetStart < size and source.at(targetStart) == "#" {
                 aliasAttr := types.parseTypeLayoutAttrs(source, targetStart, prefix);
                 if aliasAttr.hasAttrs {

@@ -3814,6 +3814,18 @@ softBuiltinExpr := fn(moduleName: String, fnName: String, params: String): Strin
         if fnName == "UInt64.mulWide" { return "lite$wmulU(" + arg0 + ", " + paramRuntimeAt(params, 1) + ", 64n)"; }
         if fnName == "UInt64.addWithCarry" { return "lite$u64AddCarry(" + arg0 + ", " + paramRuntimeAt(params, 1) + ", " + paramRuntimeAt(params, 2) + ")"; }
         if fnName == "UInt64.subWithBorrow" { return "lite$u64SubBorrow(" + arg0 + ", " + paramRuntimeAt(params, 1) + ", " + paramRuntimeAt(params, 2) + ")"; }
+    } else if moduleName == "lib/type/uint" {
+        if fnName == "UnsignedInt32.clz" { return "lite$clz(" + arg0 + ", 32n)"; }
+        if fnName == "UnsignedInt32.ctz" { return "lite$ctz(" + arg0 + ", 32n)"; }
+        if fnName == "UnsignedInt32.popcnt" { return "lite$popcnt(" + arg0 + ", 32n)"; }
+        if fnName == "UnsignedInt32.bswap" { return "lite$bswapU(" + arg0 + ", 32n)"; }
+        if fnName == "UnsignedInt64.clz" { return "lite$clz(" + arg0 + ", 64n)"; }
+        if fnName == "UnsignedInt64.ctz" { return "lite$ctz(" + arg0 + ", 64n)"; }
+        if fnName == "UnsignedInt64.popcnt" { return "lite$popcnt(" + arg0 + ", 64n)"; }
+        if fnName == "UnsignedInt64.bswap" { return "lite$bswapU(" + arg0 + ", 64n)"; }
+        if fnName == "UnsignedInt64.mulWide" { return "lite$wmulU(" + arg0 + ", " + paramRuntimeAt(params, 1) + ", 64n)"; }
+        if fnName == "UnsignedInt64.addWithCarry" { return "lite$u64AddCarry(" + arg0 + ", " + paramRuntimeAt(params, 1) + ", " + paramRuntimeAt(params, 2) + ")"; }
+        if fnName == "UnsignedInt64.subWithBorrow" { return "lite$u64SubBorrow(" + arg0 + ", " + paramRuntimeAt(params, 1) + ", " + paramRuntimeAt(params, 2) + ")"; }
     } else if moduleName == "lib/type/list" {
         if fnName == "List.join" { return arg0 + ".join(" + paramRuntimeAt(params, 1) + ")"; }
         if fnName == "List.fillBytes" {

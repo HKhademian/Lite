@@ -8087,6 +8087,24 @@ cSoftBuiltinExpr := fn(moduleName: String, fnName: String, params: String): Stri
         if fnName == "UInt64.subWithBorrow" {
             return "lt_c_u64_sub_borrow(" + arg0 + ", " + cParamRuntimeAt(params, 1) + ", " + cParamRuntimeAt(params, 2) + ")";
         }
+    } else if moduleName == "lib/type/uint" {
+        if fnName == "UnsignedInt32.clz" { return "lt_clz((uint64_t)(" + arg0 + "), 32)"; }
+        if fnName == "UnsignedInt32.ctz" { return "lt_ctz((uint64_t)(" + arg0 + "), 32)"; }
+        if fnName == "UnsignedInt32.popcnt" { return "lt_popcnt((uint64_t)(" + arg0 + "))"; }
+        if fnName == "UnsignedInt32.bswap" { return "lt_bswap32(" + arg0 + ")"; }
+        if fnName == "UnsignedInt64.clz" { return "lt_clz(" + arg0 + ", 64)"; }
+        if fnName == "UnsignedInt64.ctz" { return "lt_ctz(" + arg0 + ", 64)"; }
+        if fnName == "UnsignedInt64.popcnt" { return "lt_popcnt(" + arg0 + ")"; }
+        if fnName == "UnsignedInt64.bswap" { return "lt_bswap64(" + arg0 + ")"; }
+        if fnName == "UnsignedInt64.mulWide" {
+            return "lt_wmul_u64__" + frontend.cStructTag("(lo:" + numeric.KIND_UINT64 + ",hi:" + numeric.KIND_UINT64 + ")") + "(" + arg0 + ", " + cParamRuntimeAt(params, 1) + ")";
+        }
+        if fnName == "UnsignedInt64.addWithCarry" {
+            return "lt_c_u64_add_carry(" + arg0 + ", " + cParamRuntimeAt(params, 1) + ", " + cParamRuntimeAt(params, 2) + ")";
+        }
+        if fnName == "UnsignedInt64.subWithBorrow" {
+            return "lt_c_u64_sub_borrow(" + arg0 + ", " + cParamRuntimeAt(params, 1) + ", " + cParamRuntimeAt(params, 2) + ")";
+        }
     } else if moduleName == "lib/type/list" {
         if fnName == "List.join" { return "lt_c_text_join(" + arg0 + ", " + cParamRuntimeAt(params, 1) + ")"; }
         if fnName == "List.fillBytes" {

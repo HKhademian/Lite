@@ -374,6 +374,7 @@ softBuiltinModuleForIdentity := fn(moduleIdentity: String): String {
         moduleIdentity == "lite.core.crypto.v1" { "lib/core/crypto" }
         moduleIdentity == "lite.core.file.v1" { "lib/core/file" }
         moduleIdentity == "lite.type.int.v1" { "lib/type/int" }
+        moduleIdentity == "lite.type.uint.v1" { "lib/type/uint" }
         moduleIdentity == "lite.type.list.v1" { "lib/type/list" }
         moduleIdentity == "lite.type.string.v1" { "lib/type/string" }
         moduleIdentity == "lite.core.io.v1" { "lib/core/io" }
@@ -384,7 +385,7 @@ softBuiltinModuleForIdentity := fn(moduleIdentity: String): String {
 /** True when `moduleName` is a canonical core/type stdlib path with soft-builtin support. */
 isSoftBuiltinModule := fn(moduleName: String): Bool {
     moduleName == "lib/core/crypto" or moduleName == "lib/core/file" or moduleName == "lib/type/int" or
-    moduleName == "lib/type/list" or moduleName == "lib/type/string" or moduleName == "lib/core/io"
+    moduleName == "lib/type/uint" or moduleName == "lib/type/list" or moduleName == "lib/type/string" or moduleName == "lib/core/io"
 };
 
 /** Returns the expected `(params, result)` ABI for a registered soft-builtin function, or empty fields when absent. */
@@ -457,6 +458,30 @@ softBuiltinAbi := fn(moduleName: String, name: String): (params: String, result:
         }
         if name == "UInt64.subWithBorrow" {
             return (params = "a=UInt64|b=UInt64|borrow=Bool", result = "(diff:UInt64,borrow:Bool)");
+        }
+    } else if moduleName == "lib/type/uint" {
+        u32K := ir.VALUE_KIND_UINT32;
+        u64K := ir.VALUE_KIND_UINT64;
+        if name == "UnsignedInt32.clz" or name == "UnsignedInt32.ctz" or name == "UnsignedInt32.popcnt" {
+            return (params = "value=" + u32K, result = ir.VALUE_KIND_INT);
+        }
+        if name == "UnsignedInt32.bswap" {
+            return (params = "value=" + u32K, result = u32K);
+        }
+        if name == "UnsignedInt64.clz" or name == "UnsignedInt64.ctz" or name == "UnsignedInt64.popcnt" {
+            return (params = "value=" + u64K, result = ir.VALUE_KIND_INT);
+        }
+        if name == "UnsignedInt64.bswap" {
+            return (params = "value=" + u64K, result = u64K);
+        }
+        if name == "UnsignedInt64.mulWide" {
+            return (params = "a=" + u64K + "|b=" + u64K, result = "(lo:" + u64K + ",hi:" + u64K + ")");
+        }
+        if name == "UnsignedInt64.addWithCarry" {
+            return (params = "a=" + u64K + "|b=" + u64K + "|carry=Bool", result = "(sum:" + u64K + ",carry:Bool)");
+        }
+        if name == "UnsignedInt64.subWithBorrow" {
+            return (params = "a=" + u64K + "|b=" + u64K + "|borrow=Bool", result = "(diff:" + u64K + ",borrow:Bool)");
         }
     } else if moduleName == "lib/type/list" {
         if name == "List.join" {

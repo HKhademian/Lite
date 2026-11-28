@@ -1598,7 +1598,13 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                         continue;
                     }
                     distTarget := types.collectDistinctTarget(source, gp.next, prefix, moduleKey, nameStart, name);
-                    rawTxt := if gp.hasParams { "@genraw:" + types.encodeLengthPrefixedText(gp.paramsCsv) + distTarget.text } else { distTarget.text };
+                    rawTxt := if distTarget.text.startsWithAt(0, "@hosttype:") {
+                        if gp.hasParams { "@hosttypegen:" + name } else { distTarget.text }
+                    } else if gp.hasParams {
+                        "@genraw:" + types.encodeLengthPrefixedText(gp.paramsCsv) + distTarget.text
+                    } else {
+                        distTarget.text
+                    };
                     mut decls.pushBack((kind = ir.DECL_KIND_ALIAS, name = name, runtime = "", code = rawTxt,
                     intValue = nameStart, textValue = distTarget.next.toText()));
                     position = distTarget.next;
