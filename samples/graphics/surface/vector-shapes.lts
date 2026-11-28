@@ -1,0 +1,81 @@
+/* Interactive 2D vector primitives and color blending with `gfx/surface` and `gfx/color`. */
+
+color := import "gfx/color";
+math := import "math/scalar";
+surf := import "gfx/surface";
+proc := import "core/process";
+
+W := 360;
+H := 220;
+hlEnv := proc.envGet("LITE_CANVAS_HEADLESS");
+headless := hlEnv.found and hlEnv.value == "1";
+
+win := surf.Surface.open("Surface Vector Shapes", W, H);
+win.setTargetFps(60.0);
+
+var hueBase := 204.0;
+var focusX := 215.0;
+var focusY := 112.0;
+var frame := 0;
+var wasDown := false;
+
+wrapDeg := fn(deg: Float): Float {
+    var d := deg;
+    loop d >= 360.0 { d = d - 360.0; }
+    d
+};
+
+win.run(fn(inp: surf.FrameInput): Bool {
+    if not inp.open or inp.key == "Escape" or inp.key == "q" {
+        return false;
+    }
+    _dt := math.min(0.05, math.max(0.001, inp.deltaMs * 0.001));
+
+    if inp.key == " " {
+        hueBase = wrapDeg(hueBase + 48.0);
+    }
+    clicked := inp.pointerDown and not wasDown;
+    wasDown = inp.pointerDown;
+    if clicked or (inp.pointerDown and (inp.pointerX > 0.0 or inp.pointerY > 0.0)) {
+        focusX = math.min(324.0, math.max(36.0, inp.pointerX));
+        focusY = math.min(188.0, math.max(40.0, inp.pointerY));
+    }
+
+    bg := color.Color.fromRgb(0.04, 0.06, 0.10);
+    win.clear(bg);
+
+    primary := color.Color.fromHsl(hueBase, 0.85, 0.58);
+    secondary := color.Color.fromHsl(wrapDeg(hueBase + 135.0), 0.82, 0.60);
+    cardBg := color.Color.fromRgba(0.09, 0.12, 0.20, 0.82);
+
+    /* Layered panels and stroked frame */
+    win.fillRect(surf.Rect.of(12.0, 12.0, (W - 24) * 1.0, (H - 24) * 1.0), cardBg);
+    win.strokeRect(surf.Rect.of(12.0, 12.0, (W - 24) * 1.0, (H - 24) * 1.0), 1.5, primary.withAlpha(0.5));
+
+    loop 0..5 as i {
+        t := (i * 1.0) / 4.0;
+        bandCol := primary.lerp(secondary, t).withAlpha(0.18 + t * 0.14);
+        win.fillRect(surf.Rect.of(22.0, 42.0 + (i * 28) * 1.0, 108.0, 20.0), bandCol);
+        win.strokeRect(surf.Rect.of(22.0, 42.0 + (i * 28) * 1.0, 108.0, 20.0), 1.0, primary.lerp(secondary, t).withAlpha(0.55));
+    }
+
+    /* Radial guide lines toward focal orb */
+    focus := surf.Point.of(focusX, focusY);
+    win.strokeLine(surf.Point.of(148.0, 36.0), focus, 1.5, primary.withAlpha(0.45));
+    win.strokeLine(surf.Point.of(334.0, 36.0), focus, 1.5, secondary.withAlpha(0.45));
+    win.strokeLine(surf.Point.of(148.0, 194.0), focus, 1.5, secondary.withAlpha(0.45));
+    win.strokeLine(surf.Point.of(334.0, 194.0), focus, 1.5, primary.withAlpha(0.45));
+
+    /* Concentric blended vector circles */
+    mid := primary.lerp(secondary, 0.5);
+    win.fillCircle(focus, 46.0, primary.withAlpha(0.16));
+    win.fillCircle(focus, 31.0, mid.withAlpha(0.28));
+    win.fillCircle(focus, 16.0, secondary.withAlpha(0.88));
+    win.fillCircle(focus, 6.0, color.Color.WHITE);
+
+    win.drawText("Click: place orb | Space: shift hues", surf.Point.of(22.0, 20.0), 8.0, color.Color.WHITE);
+    frame += 1;
+    not headless or frame < 3
+});
+
+win.close();

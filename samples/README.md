@@ -8,7 +8,7 @@ For core language-specification examples (`001`–`024`), see [language/examples
 
 - [fibonacci](lite://play/fibonacci) — Iterative Fibonacci sequence and explicit formatting.
 - [primes-sieve](lite://play/primes-sieve) — Prime generation up to 50 with `mut List<Int>`.
-- [binary-search](lite://play/binary-search) — Binary search returning a named tuple result.
+- [binary-search](lite://play/binary-search) — Binary search returning an `Option<Int>` result.
 - [caesar-cipher](lite://play/caesar-cipher) — ASCII Caesar cipher round-trip over `type/string`.
 - [word-frequency](lite://play/word-frequency) — Word frequency counter via `type/list`.
 - [persian-bookshelf](lite://play/persian-bookshelf) — Native Persian identifiers, nominal records, helper functions, and loops.
@@ -50,7 +50,11 @@ For core language-specification examples (`001`–`024`), see [language/examples
 - [studio-lamp](lite://play/play-studio-lamp) — `280x180` clickable lamp toggle with Space/Enter support.
 - [color-mixer](lite://play/play-color-mixer) — `320x200` draggable RGBA channel sliders.
 - [pixel-maze](lite://play/play-pixel-maze) — `286x182` maze navigator with WASD/Arrows and chimes.
+
+## 2D Surface (`graphics/surface/`)
+
 - [surface-ripples](lite://play/play-surface-ripples) — `360x220` pure 2D `gfx/surface` & `gfx/color` interactive ripple rings.
+- [vector-shapes](lite://play/play-vector-shapes) — `360x220` pure 2D `gfx/surface` & `gfx/color` shapes, color `lerp`, and pointer focal orb.
 
 ## Audio & Synth (`graphics/audio/`)
 

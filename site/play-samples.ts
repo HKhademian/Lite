@@ -1,6 +1,6 @@
 /** Playable folder-grouped canvas, animation, interactive, audio, and game showcases. */
 
-export type PlayGroupId = 'play-art' | 'play-animation' | 'play-interactive' | 'play-audio' | 'play-3d' | 'play-games';
+export type PlayGroupId = 'play-art' | 'play-animation' | 'play-interactive' | 'play-surface' | 'play-audio' | 'play-3d' | 'play-games';
 
 export type PlayGroup = Readonly<{
   id: PlayGroupId;
@@ -42,6 +42,13 @@ export const playGroups: readonly PlayGroup[] = [
     description: 'Pointer clicks, drag gestures, and keyboard controls handled through `onCanvasPointer*` and `onCanvasKey*` hooks.',
     folder: 'samples/graphics/interactive',
     badge: 'Interactive',
+  },
+  {
+    id: 'play-surface',
+    title: '2D Surface',
+    description: 'Direct 2D vector drawing, alpha color blending, and frame-loop input using `gfx/surface` and `gfx/color`.',
+    folder: 'samples/graphics/surface',
+    badge: 'Surface',
   },
   {
     id: 'play-audio',
@@ -216,12 +223,22 @@ export const playSamples: readonly PlaySample[] = [
     args: [],
     stdin: '',
   },
+  /* 2D Surface */
   {
     id: 'play-surface-ripples',
-    group: 'play-interactive',
+    group: 'play-surface',
     title: 'Surface 2D Ripples',
     note: 'Pure 2D `gfx/surface` and `gfx/color` ripple study with pointer click spawn, Space palette shift, and nominal `Point`/`Rect` types (360×220).',
-    file: 'samples/graphics/interactive/surface-ripples.lts',
+    file: 'samples/graphics/surface/surface-ripples.lts',
+    args: [],
+    stdin: '',
+  },
+  {
+    id: 'play-vector-shapes',
+    group: 'play-surface',
+    title: 'Surface Vector Shapes',
+    note: 'Pure 2D `gfx/surface` and `gfx/color` interactive showcase combining rects, lines, concentric circles, `lerp`, and `withAlpha` (360×220).',
+    file: 'samples/graphics/surface/vector-shapes.lts',
     args: [],
     stdin: '',
   },
