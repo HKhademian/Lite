@@ -14,7 +14,7 @@ pub UiTheme := record {
     accent: color.Color;
     text: color.Color;
     mutedText: color.Color;
-}
+};
 
 /** Returns the default dark HUD theme for 3D scenes and games. */
 pub UiTheme.dark := fn(): Self {
@@ -25,7 +25,7 @@ pub UiTheme.dark := fn(): Self {
         buttonHover = color.Color.fromRgba(0.22, 0.32, 0.48, 0.96),
         buttonActive = color.Color.fromRgba(0.20, 0.56, 0.86, 0.98),
         accent = color.Color.fromRgb(0.22, 0.74, 0.97),
-        text = color.WHITE,
+        text = color.Color.WHITE,
         mutedText = color.Color.fromRgb(0.68, 0.76, 0.86)
     }
 };
@@ -46,45 +46,25 @@ pub UiTheme.light := fn(): Self {
 
 /** Per-frame immediate-mode UI interaction state. */
 pub UiState := record {
-    pointerX: Float;
-    pointerY: Float;
-    pointerDown: Bool;
-    pointerPressed: Bool;
-    pointerReleased: Bool;
-    hotId: Int;
-    activeId: Int;
-    consumedPointer: Bool;
-    theme: UiTheme;
-}
-
-/** Creates an `UiState` initialized with `UiTheme.dark()`. */
-pub UiState.new := fn(): Self {
-    Self {
-        pointerX = 0.0,
-        pointerY = 0.0,
-        pointerDown = false,
-        pointerPressed = false,
-        pointerReleased = false,
-        hotId = 0,
-        activeId = 0,
-        consumedPointer = false,
-        theme = UiTheme.dark()
-    }
+    pointerX: Float = 0.0;
+    pointerY: Float = 0.0;
+    pointerDown: Bool = false;
+    pointerPressed: Bool = false;
+    pointerReleased: Bool = false;
+    hotId: Int = 0;
+    activeId: Int = 0;
+    consumedPointer: Bool = false;
+    theme: UiTheme = UiTheme.dark();
 };
 
-/** Creates an `UiState` initialized with explicit `theme`. */
+/** Creates a `UiState` initialized with `UiTheme.dark()`. */
+pub UiState.new := fn(): Self {
+    Self {}
+};
+
+/** Creates a `UiState` initialized with explicit `theme`. */
 pub UiState.withTheme := fn(theme: UiTheme): Self {
-    Self {
-        pointerX = 0.0,
-        pointerY = 0.0,
-        pointerDown = false,
-        pointerPressed = false,
-        pointerReleased = false,
-        hotId = 0,
-        activeId = 0,
-        consumedPointer = false,
-        theme = theme
-    }
+    Self { =theme }
 };
 
 pointInRect := fn(px: Float, py: Float, r: surf.Rect): Bool {
@@ -118,36 +98,36 @@ pub UiState.wantsPointer := fn(ui: Self): Bool {
 };
 
 /** Draws a translucent panel background, border, and optional header `title`. */
-pub panel := fn(ui: mut UiState, s: surf.Surface, area: surf.Rect, title: String): Unit {
+pub UiState.panel := fn(ui: mut Self, s: surf.Surface, area: surf.Rect, title: String): Unit {
     if pointInRect(ui.pointerX, ui.pointerY, area) {
         ui.consumedPointer = true;
     }
     s.fillRect(area, ui.theme.panelBg);
     s.strokeRect(area, 1.0, ui.theme.panelBorder);
     if title =!= "" {
-        s.drawText(title, surf.point(area.x + 8.0, area.y + 7.0), 10.0, ui.theme.accent);
+        s.drawText(title, surf.Point.of(area.x + 8.0, area.y + 7.0), 10.0, ui.theme.accent);
     }
 };
 
 /** Draws HUD text `content` at `(x, y)` with logical height `size`. */
-pub label := fn(ui: UiState, s: surf.Surface, content: String, x: Float, y: Float, size: Float): Unit {
-    s.drawText(content, surf.point(x, y), size, ui.theme.text);
+pub UiState.label := fn(ui: Self, s: surf.Surface, content: String, x: Float, y: Float, size: Float): Unit {
+    s.drawText(content, surf.Point.of(x, y), size, ui.theme.text);
 };
 
 /** Draws muted secondary HUD text `content` at `(x, y)`. */
-pub mutedLabel := fn(ui: UiState, s: surf.Surface, content: String, x: Float, y: Float, size: Float): Unit {
-    s.drawText(content, surf.point(x, y), size, ui.theme.mutedText);
+pub UiState.mutedLabel := fn(ui: Self, s: surf.Surface, content: String, x: Float, y: Float, size: Float): Unit {
+    s.drawText(content, surf.Point.of(x, y), size, ui.theme.mutedText);
 };
 
 /** Draws a compact colored status pill containing `content`. */
-pub badge := fn(ui: UiState, s: surf.Surface, content: String, area: surf.Rect, fill: color.Color): Unit {
+pub UiState.badge := fn(ui: Self, s: surf.Surface, content: String, area: surf.Rect, fill: color.Color): Unit {
     s.fillRect(area, fill);
     s.strokeRect(area, 1.0, ui.theme.panelBorder);
-    s.drawText(content, surf.point(area.x + 6.0, area.y + math.max(2.0, (area.height - 9.0) * 0.5)), 9.0, ui.theme.text);
+    s.drawText(content, surf.Point.of(area.x + 6.0, area.y + math.max(2.0, (area.height - 9.0) * 0.5)), 9.0, ui.theme.text);
 };
 
 /** Immediate-mode push button identified by unique `id`; returns `true` when clicked. */
-pub button := fn(ui: mut UiState, s: surf.Surface, id: Int, area: surf.Rect, text: String): Bool {
+pub UiState.button := fn(ui: mut Self, s: surf.Surface, id: Int, area: surf.Rect, text: String): Bool {
     hovered := pointInRect(ui.pointerX, ui.pointerY, area);
     if hovered {
         ui.hotId = id;
@@ -168,12 +148,12 @@ pub button := fn(ui: mut UiState, s: surf.Surface, id: Int, area: surf.Rect, tex
     s.fillRect(area, bg);
     s.strokeRect(area, 1.0, border);
     textY := area.y + math.max(3.0, (area.height - 10.0) * 0.5);
-    s.drawText(text, surf.point(area.x + 7.0, textY), 10.0, ui.theme.text);
+    s.drawText(text, surf.Point.of(area.x + 7.0, textY), 10.0, ui.theme.text);
     clicked
 };
 
 /** Immediate-mode boolean toggle button identified by unique `id`; returns updated state. */
-pub toggle := fn(ui: mut UiState, s: surf.Surface, id: Int, area: surf.Rect, text: String, value: Bool): Bool {
+pub UiState.toggle := fn(ui: mut Self, s: surf.Surface, id: Int, area: surf.Rect, text: String, value: Bool): Bool {
     hovered := pointInRect(ui.pointerX, ui.pointerY, area);
     if hovered {
         ui.hotId = id;
@@ -195,13 +175,13 @@ pub toggle := fn(ui: mut UiState, s: surf.Surface, id: Int, area: surf.Rect, tex
     s.strokeRect(area, 1.0, if next or hovered { ui.theme.accent } else { ui.theme.panelBorder });
     prefix := if next { "[X] " } else { "[ ] " };
     textY := area.y + math.max(3.0, (area.height - 10.0) * 0.5);
-    s.drawText(prefix + text, surf.point(area.x + 6.0, textY), 10.0, ui.theme.text);
+    s.drawText(prefix + text, surf.Point.of(area.x + 6.0, textY), 10.0, ui.theme.text);
     next
 };
 
 /** Immediate-mode horizontal float slider in `[minVal, maxVal]` identified by unique `id`. */
-pub slider := fn(
-ui: mut UiState, s: surf.Surface, id: Int, area: surf.Rect, labelText: String, value: Float, minVal: Float, maxVal: Float
+pub UiState.slider := fn(
+ui: mut Self, s: surf.Surface, id: Int, area: surf.Rect, labelText: String, value: Float, minVal: Float, maxVal: Float
 ): Float {
     lo := math.min(minVal, maxVal);
     hi := math.max(minVal, maxVal);
@@ -226,25 +206,25 @@ ui: mut UiState, s: surf.Surface, id: Int, area: surf.Rect, labelText: String, v
     s.fillRect(area, ui.theme.buttonBg);
     fillW := math.max(0.0, (area.width - 4.0) * frac);
     if fillW > 0.0 {
-        s.fillRect(surf.rect(area.x + 2.0, area.y + 2.0, fillW, math.max(2.0, area.height - 4.0)), ui.theme.accent.withAlphaFloat(0.75));
+        s.fillRect(surf.Rect.of(area.x + 2.0, area.y + 2.0, fillW, math.max(2.0, area.height - 4.0)), ui.theme.accent.withAlpha(0.75));
     }
     thumbX := area.x + 2.0 + fillW;
-    s.fillRect(surf.rect(math.clamp(thumbX - 2.0, area.x + 1.0, area.x + area.width - 5.0), area.y + 1.0, 4.0, math.max(2.0, area.height - 2.0)), color.WHITE);
+    s.fillRect(surf.Rect.of(math.clamp(thumbX - 2.0, area.x + 1.0, area.x + area.width - 5.0), area.y + 1.0, 4.0, math.max(2.0, area.height - 2.0)), color.Color.WHITE);
     s.strokeRect(area, 1.0, if hovered or ui.activeId == id { ui.theme.accent } else { ui.theme.panelBorder });
     if labelText =!= "" {
         textY := area.y + math.max(2.0, (area.height - 9.0) * 0.5);
-        s.drawText(labelText, surf.point(area.x + 6.0, textY), 9.0, ui.theme.text);
+        s.drawText(labelText, surf.Point.of(area.x + 6.0, textY), 9.0, ui.theme.text);
     }
     cur
 };
 
 /** Draws a non-interactive horizontal progress/health bar for `fraction` in `0.0..1.0`. */
-pub progressBar := fn(ui: UiState, s: surf.Surface, area: surf.Rect, fraction: Float, fill: color.Color): Unit {
+pub UiState.progressBar := fn(ui: Self, s: surf.Surface, area: surf.Rect, fraction: Float, fill: color.Color): Unit {
     f := math.clamp(fraction, 0.0, 1.0);
     s.fillRect(area, ui.theme.buttonBg);
     fillW := math.max(0.0, (area.width - 2.0) * f);
     if fillW > 0.0 {
-        s.fillRect(surf.rect(area.x + 1.0, area.y + 1.0, fillW, math.max(2.0, area.height - 2.0)), fill);
+        s.fillRect(surf.Rect.of(area.x + 1.0, area.y + 1.0, fillW, math.max(2.0, area.height - 2.0)), fill);
     }
     s.strokeRect(area, 1.0, ui.theme.panelBorder);
 };

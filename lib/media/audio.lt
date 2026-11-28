@@ -24,10 +24,10 @@ pub tone := fn(frequency: Int, durationMs: Int, volume: Int): Unit {
     mut toneQueue.pushBack(volume);
 }
 
-/** Queues one structured `Note` value if all fields are within valid playback bounds. */
-pub playNote := fn(note: Note): Unit {
+/** Queues `note` for playback if all fields are within valid bounds. */
+pub Note.play := fn(note: Self): Unit {
     tone(frequency = note.frequency, durationMs = note.durationMs, volume = note.volume);
-}
+};
 
 /** Returns queued `[frequency, durationMs, volume, ...]` triples and clears the internal queue. */
 pub drain := fn(): List<Int> {
