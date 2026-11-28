@@ -913,10 +913,13 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
         coreOwnerRels: List<String> = ["lib/type/unit.lt", "lib/type/int.lt", "lib/type/uint.lt", "lib/type/float.lt", "lib/type/bool.lt", "lib/type/string.lt", "lib/type/list.lt", "lib/type/array.lt", "lib/type/map.lt", "lib/type/set.lt", "lib/type/rc.lt", "lib/type/slice.lt", "lib/type/simd.lt", "lib/type/soa.lt"];
         loop coreOwnerRels as ownerRel {
             loadedOwner := hostFs.tryReadCoreOwner(projectRoot, ownerRel);
-            if loadedOwner.ok and not moduleVisited(graph, loadedOwner.path) {
-                graph = self(=target, path = loadedOwner.path, display = loadedOwner.display,
-                identity = loadedOwner.identity, source = loadedOwner.text, initialGraph = graph,
-                =projectRoot, =cwd, =builtinSpecs);
+            if loadedOwner.ok {
+                if loadedOwner.path == path { break; }
+                if not moduleVisited(graph, loadedOwner.path) {
+                    graph = self(=target, path = loadedOwner.path, display = loadedOwner.display,
+                    identity = loadedOwner.identity, source = loadedOwner.text, initialGraph = graph,
+                    =projectRoot, =cwd, =builtinSpecs);
+                }
             }
         }
     }
