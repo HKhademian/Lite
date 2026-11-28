@@ -395,21 +395,17 @@ pub String.indexOf := fn(source: Self, needle: String, start: Int): Int {
     limit := srcLen - needleLen;
     if start > limit { return -1; }
     first := needle.at(0);
-    var i := start;
-    loop i <= limit {
+    loop start..=limit as i {
         if source.at(i) == first {
-            var j := 1;
             var matched := true;
-            loop j < needleLen {
+            loop 1..needleLen as j {
                 if source.at(i + j) =!= needle.at(j) {
                     matched = false;
                     break;
                 }
-                j += 1;
             }
             if matched { return i; }
         }
-        i += 1;
     }
     -1
 };
@@ -598,10 +594,8 @@ pub String.endsWith := fn(source: Self, suffix: String): Bool {
 pub String.repeat := fn(value: Self, count: Int): String {
     if count <= 0 { return ""; }
     var out := "";
-    var i := 0;
-    loop i < count {
+    loop 0..count as _i {
         out = out + value;
-        i += 1;
     }
     out
 };
@@ -628,8 +622,7 @@ pub String.compare := fn(a: Self, b: String): Int {
     la := a.length();
     lb := b.length();
     limit := if la < lb { la } else { lb };
-    var i := 0;
-    loop i < limit {
+    loop 0..limit as i {
         ca := a.at(i);
         cb := b.at(i);
         if ca =!= cb {
@@ -642,7 +635,6 @@ pub String.compare := fn(a: Self, b: String): Int {
             pb := cb.codePointAt(0);
             return if pa < pb { -1 } else { 1 };
         }
-        i += 1;
     }
     if la < lb { -1 } else if la > lb { 1 } else { 0 }
 };
@@ -690,10 +682,8 @@ pub String.split := fn(source: Self, divider: String): List<String> {
     srcLen := source.length();
     divLen := divider.length();
     if divLen == 0 {
-        var i := 0;
-        loop i < srcLen {
+        loop 0..srcLen as i {
             mut out.pushBack(source.at(i));
-            i += 1;
         }
         return out;
     }

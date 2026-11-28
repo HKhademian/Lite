@@ -292,10 +292,8 @@ pub List.fillBytes := fn(dst: mut List<uintLib.UnsignedInt8>, offset: Int, lengt
         _ := dst[-1];
         return;
     }
-    var i := 0;
-    loop i < length {
+    loop 0..length as i {
         dst[offset + i] = value;
-        i += 1;
     }
 };
 
@@ -313,21 +311,18 @@ pub List.copyBytes := fn(dst: mut List<uintLib.UnsignedInt8>, dstOffset: Int, sr
             i -= 1;
         }
     } else {
-        var i := 0;
-        loop i < length {
+        loop 0..length as i {
             dst[dstOffset + i] = src[srcOffset + i];
-            i += 1;
         }
     }
 };
 
 /** Returns the index of the first occurrence of `needle` at or after `start`, or `-1` when absent. */
 pub List.indexOfByte := fn(values: List<uintLib.UnsignedInt8>, needle: uintLib.UnsignedInt8, start: Int): Int {
-    var i := if start < 0 { 0 } else { start };
+    startPos := if start < 0 { 0 } else { start };
     n := values.length();
-    loop i < n {
+    loop startPos..n as i {
         if values[i] == needle { return i; }
-        i += 1;
     }
     -1
 };
@@ -338,10 +333,8 @@ pub IntComparator := alias fn(Int, Int): Bool;
 /** Returns a stable O(n log n) sorted index permutation `[0..count-1]` ordered by `lessOrEq(i, j)`. */
 pub sortIndicesBy := fn(count: Int, lessOrEq: IntComparator): List<Int> {
     var mut src: List<Int> = [];
-    var k := 0;
-    loop k < count {
+    loop 0..count as k {
         mut src.pushBack(k);
-        k += 1;
     }
     if count <= 1 { return src; }
     var width := 1;

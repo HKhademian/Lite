@@ -3,15 +3,14 @@
 text := import "type/string";
 json := import "data/json";
 md := import "data/markdown";
-tb := import "core/text-builder";
+{ TextBuilder } := import "core/text-builder";
 
 /** Escapes HTML special characters (`&`, `<`, `>`, `"`). */
 pub escapeHtml := fn(raw: String): String {
     size := raw.length();
-    mut out: tb.TextBuilder;
+    mut out: TextBuilder;
     var runStart := 0;
-    var i := 0;
-    loop i < size {
+    loop 0..size as i {
         ch := raw.at(i);
         var esc := "";
         if ch == "&" { esc = "&amp;"; }
@@ -23,7 +22,6 @@ pub escapeHtml := fn(raw: String): String {
             mut out.append(esc);
             runStart = i + 1;
         }
-        i += 1;
     }
     if runStart == 0 { return raw; }
     if runStart < size { mut out.append(raw.slice(runStart, size)); }
@@ -72,12 +70,10 @@ isExternalHref := fn(target: String): Bool {
     if target.startsWithAt(0, "//") { return true; }
     size := target.length();
     if size < 2 or not target.at(0).isAsciiLetter() { return false; }
-    var i := 1;
-    loop i < size {
+    loop 1..size as i {
         ch := target.at(i);
         if ch == ":" { return true; }
         if not isSchemeChar(ch) { return false; }
-        i += 1;
     }
     false
 };
@@ -227,7 +223,7 @@ findClosingEmph := fn(line: String, start: Int, doubleStar: Bool): Int {
 /* mode 0 = full HTML, mode 1 = TOC HTML (no nested links), mode 2 = plain text */
 renderInlineWithMode := fn(line: String, mode: Int): String {
     size := line.length();
-    mut out: tb.TextBuilder;
+    mut out: TextBuilder;
     var runStart := 0;
     var pos := 0;
     loop pos < size {
@@ -393,11 +389,10 @@ pub stripInlineMarkdown := fn(line: String): String {
 pub detectDocStatus := fn(docText: String): String {
     lines := splitLines(docText);
     total := lines.length();
-    var i := 0;
+    limit := if total < 20 { total } else { 20 };
     var headerBlock := "";
-    loop i < total and i < 20 {
+    loop 0..limit as i {
         headerBlock = headerBlock + "\n" + lines[i].toLowerAscii();
-        i += 1;
     }
     hasMarker := headerBlock.contains("status:") or headerBlock.contains("stage:");
     if not hasMarker { return "guide"; }
@@ -496,15 +491,13 @@ isHorizontalRule := fn(line: String): Bool {
     first := trimmed.at(0);
     if first =!= "-" and first =!= "*" and first =!= "_" { return false; }
     var count := 0;
-    var i := 0;
-    loop i < size {
+    loop 0..size as i {
         ch := trimmed.at(i);
         if ch == first {
             count += 1;
         } else if not ch.isWhitespace() {
             return false;
         }
-        i += 1;
     }
     count >= 3
 };
@@ -716,11 +709,9 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                     }
                     if alertKind =!= "" {
                         mut innerAlertLines: List<String> = [];
-                        var qi := 1;
                         qTotal := quoteLines.length();
-                        loop qi < qTotal {
+                        loop 1..qTotal as qi {
                             mut innerAlertLines.pushBack(quoteLines[qi]);
-                            qi += 1;
                         }
                         innerAlert := self(innerAlertLines, false);
                         mut blocks.pushBack("<div class=\"md-alert md-alert-" + alertKind + "\"><div class=\"md-alert-title\">" + alertLabel + "</div>" + innerAlert.html + "</div>");
@@ -738,11 +729,9 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                         if sepRes.ok {
                             renderedTable = true;
                             mut thParts: List<String> = [];
-                            var ci := 0;
-                            loop ci < colCount {
+                            loop 0..colCount as ci {
                                 styleAttr := alignCodeStyle(sepRes.packed.at(ci));
                                 mut thParts.pushBack("<th" + styleAttr + ">" + renderInline(headCells[ci]) + "</th>");
-                                ci += 1;
                             }
                             mut rowParts: List<String> = [];
                             i += 2;
@@ -753,12 +742,10 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                                 rowCells := parseTableRow(lines[i]);
                                 mut tdParts: List<String> = [];
                                 rowLen := rowCells.length();
-                                var rci := 0;
-                                loop rci < colCount {
+                                loop 0..colCount as rci {
                                     styleAttr := alignCodeStyle(sepRes.packed.at(rci));
                                     cellVal := if rci < rowLen { rowCells[rci] } else { "" };
                                     mut tdParts.pushBack("<td" + styleAttr + ">" + renderInline(cellVal) + "</td>");
-                                    rci += 1;
                                 }
                                 (mut rowParts).pushBack("<tr>" + tdParts.join("") + "</tr>");
                                 i += 1;

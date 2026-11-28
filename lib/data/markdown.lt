@@ -1,6 +1,6 @@
 /** Provisional Markdown parsing, heading/anchor extraction, link scanning, and fence checks. */
 
-tb := import "core/text-builder";
+{ TextBuilder } := import "core/text-builder";
 
 findLineEnd := fn(source: String, start: Int, size: Int): Int {
     idx := source.indexOf("\n", start);
@@ -8,10 +8,8 @@ findLineEnd := fn(source: String, start: Int, size: Int): Int {
 }
 
 isBlankRest := fn(source: String, fromPos: Int, lineEnd: Int): Bool {
-    var i := fromPos;
-    loop i < lineEnd {
+    loop fromPos..lineEnd as i {
         if not source.at(i).isWhitespace() { return false; }
-        i = i + 1;
     }
     true
 }
@@ -50,7 +48,7 @@ pub stripCodeBlocks := fn(source: String): String {
         return source;
     }
     size := source.length();
-    mut out: tb.TextBuilder;
+    mut out: TextBuilder;
     var runStart := 0;
     var pos := 0;
     var fence := FenceKind.None;
@@ -181,7 +179,7 @@ pub extractHeadings := fn(proseText: String): List<String> {
 /** Strips HTML tags (`<...>`) from `source`. */
 pub stripHtmlTags := fn(source: String): String {
     size := source.length();
-    mut out: tb.TextBuilder;
+    mut out: TextBuilder;
     var runStart := 0;
     var i := 0;
     loop i < size {
@@ -213,10 +211,9 @@ isUnicodeNonWordSymbol := fn(ch: String): Bool {
 pub headingAnchor := fn(heading: String): String {
     cleaned := stripHtmlTags(heading.toLowerAscii());
     size := cleaned.length();
-    mut out: tb.TextBuilder;
+    mut out: TextBuilder;
     var runStart := 0;
-    var i := 0;
-    loop i < size {
+    loop 0..size as i {
         ch := cleaned.at(i);
         if ch.isWhitespace() {
             if i > runStart { mut out.append(cleaned.slice(runStart, i)); }
@@ -227,7 +224,6 @@ pub headingAnchor := fn(heading: String): String {
             if i > runStart { mut out.append(cleaned.slice(runStart, i)); }
             runStart = i + 1;
         }
-        i = i + 1;
     }
     if runStart == 0 { return cleaned; }
     if runStart < size { mut out.append(cleaned.slice(runStart, size)); }
@@ -293,7 +289,7 @@ pub collectAnchors := fn(docText: String): List<String> {
 
 stripInlineCode := fn(proseText: String): String {
     size := proseText.length();
-    mut out: tb.TextBuilder;
+    mut out: TextBuilder;
     var runStart := 0;
     var pos := 0;
     loop pos < size {
