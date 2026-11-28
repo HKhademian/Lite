@@ -1,11 +1,9 @@
-/* Beginner pixel-graphics canvas layered on top of `gfx/surface` and `media/audio`. */
+/* Beginner pixel-graphics canvas layered on top of `gfx/surface`, `gfx/color`, and `media/audio`. */
 
 audioLib := import "media/audio";
-colorLib := import "./color";
+{ Color, Rgba8 } := import "./color";
 surfLib := import "./surface";
-
-/** Packed 32-bit ARGB color (`0xAARRGGBB`) stored inside Int. */
-pub Color := alias Int;
+{ UnsignedInt32 } := import "type/uint";
 
 /** Canvas dimensions and window title returned by setup and query calls. */
 pub Context := record {
@@ -14,51 +12,51 @@ pub Context := record {
     title: String;
 }
 
+/** Play-stage snapshot of canvas dimensions, title, mode, and redraw counter. */
+pub Snapshot := record {
+    width: Int;
+    height: Int;
+    title: String;
+    playing: Bool;
+    drawCount: Int;
+}
+
 /** Encoded canvas draw command opcode matching the Play stage wire format. */
 CanvasOp := enum: Int {
     Clear = 1;
     FillRect = 2;
 };
 
-/** Maximum 8-bit color channel intensity (`0..255`). */
-COLOR_CHANNEL_MAX := 255;
-
-/** Fully opaque 8-bit alpha channel value. */
-OPAQUE_ALPHA := 255;
-
-/** Default opaque black ARGB background (`0xFF000000`). */
-DEFAULT_BG := 4278190080;
-
 var canvasWidth := 0;
 var canvasHeight := 0;
 var canvasTitle := "";
 var canvasPlaying := false;
 var canvasDrawCount := 0;
-var canvasBg := DEFAULT_BG;
+var canvasBg: Color = Color.BLACK;
 var mut canvasPixels: List<Int> = [];
 var mut canvasOps: List<Int> = [];
 
-clampByte := fn(value: Int): Int {
-    if value < 0 { 0 } else if value > COLOR_CHANNEL_MAX { COLOR_CHANNEL_MAX } else { value }
-}
-
 clampSize := fn(value: Int): Int {
     if value < 0 { 0 } else { value }
-}
+};
 
-/** Packs RGBA color channels (each clamped to 0..255) into one Color integer. */
+packArgb := fn(color: Color): Int {
+    cast<Int>(Rgba8.fromColor(color).packArgbU32())
+};
+
+unpackArgb := fn(argb: Int): Color {
+    Rgba8.unpackArgbU32(cast<UnsignedInt32>(argb)).toColor()
+};
+
+/** Constructs a normalized `Color` from clamped 8-bit RGBA channels (`0..255`). */
 pub rgba := fn(red: Int, green: Int, blue: Int, alpha: Int): Color {
-    r := clampByte(red);
-    g := clampByte(green);
-    b := clampByte(blue);
-    a := clampByte(alpha);
-    (a * 16777216) + (r * 65536) + (g * 256) + b
-}
+    Color.fromRgba8(red, green, blue, alpha)
+};
 
-/** Packs opaque RGB color channels (each clamped to 0..255) into one Color integer. */
+/** Constructs an opaque normalized `Color` from clamped 8-bit RGB channels (`0..255`). */
 pub rgb := fn(red: Int, green: Int, blue: Int): Color {
-    rgba(=red, =green, =blue, alpha = OPAQUE_ALPHA)
-}
+    Color.fromRgb8(red, green, blue)
+};
 
 makeContext := fn(): Context {
     Context { width = canvasWidth, height = canvasHeight, title = canvasTitle }
@@ -70,12 +68,12 @@ pub create := fn(width: Int, height: Int, title: String): Context {
     canvasHeight = clampSize(height);
     canvasTitle = title;
     canvasPlaying = false;
-    canvasBg = DEFAULT_BG;
+    canvasBg = Color.BLACK;
     canvasPixels = [];
     canvasOps = [];
     canvasDrawCount += 1;
     makeContext()
-}
+};
 
 /** Configures an interactive animated canvas context and starts Play mode. */
 pub play := fn(width: Int, height: Int, title: String): Context {
@@ -83,12 +81,12 @@ pub play := fn(width: Int, height: Int, title: String): Context {
     canvasHeight = clampSize(height);
     canvasTitle = title;
     canvasPlaying = true;
-    canvasBg = DEFAULT_BG;
+    canvasBg = Color.BLACK;
     canvasPixels = [];
     canvasOps = [];
     canvasDrawCount += 1;
     makeContext()
-}
+};
 
 /** Resizes the active canvas while keeping its play mode and title. */
 pub resize := fn(width: Int, height: Int): Context {
@@ -98,19 +96,19 @@ pub resize := fn(width: Int, height: Int): Context {
     canvasOps = [];
     canvasDrawCount += 1;
     makeContext()
-}
+};
 
 /** Returns the active canvas context snapshot. */
 pub context := fn(): Context {
     makeContext()
-}
+};
 
 /** Clears the active canvas using its latest configured dimensions and `color`. */
 pub clear := fn(color: Color): Unit {
     canvasBg = color;
     canvasPixels = [];
-    canvasOps = [CanvasOp.Clear.value, color];
-}
+    canvasOps = [CanvasOp.Clear.value, packArgb(color)];
+};
 
 /** Draws a single pixel at `(x, y)` on the active canvas. */
 pub setPixel := fn(x: Int, y: Int, color: Color): Unit {
@@ -121,13 +119,13 @@ pub setPixel := fn(x: Int, y: Int, color: Color): Unit {
     mut canvasOps.pushBack(y);
     mut canvasOps.pushBack(1);
     mut canvasOps.pushBack(1);
-    mut canvasOps.pushBack(color);
-}
+    mut canvasOps.pushBack(packArgb(color));
+};
 
 /** Erases a single pixel at `(x, y)` back to the active canvas background color. */
 pub unsetPixel := fn(x: Int, y: Int): Unit {
     setPixel(x, y, canvasBg);
-}
+};
 
 /** Fills an axis-aligned rectangle `(x, y, width, height)` using alpha blending. */
 pub fillRect := fn(x: Int, y: Int, width: Int, height: Int, color: Color): Unit {
@@ -137,67 +135,59 @@ pub fillRect := fn(x: Int, y: Int, width: Int, height: Int, color: Color): Unit 
     mut canvasOps.pushBack(y);
     mut canvasOps.pushBack(width);
     mut canvasOps.pushBack(height);
-    mut canvasOps.pushBack(color);
-}
+    mut canvasOps.pushBack(packArgb(color));
+};
 
 /** Submits a row-major `width * height` pixel list for the latest canvas dimensions. */
 pub draw := fn(pixels: List<Color>): Unit {
-    canvasPixels = pixels;
+    mut packed: List<Int> = [];
+    loop pixels as px {
+        mut packed.pushBack(packArgb(px));
+    }
+    canvasPixels = packed;
     canvasOps = [];
     canvasDrawCount += 1;
-}
+};
 
 /** Returns the latest canvas width in pixels. */
-pub getWidth := fn(): Int { canvasWidth }
+pub getWidth := fn(): Int { canvasWidth };
 
 /** Returns the latest canvas height in pixels. */
-pub getHeight := fn(): Int { canvasHeight }
+pub getHeight := fn(): Int { canvasHeight };
 
 /** Returns the latest canvas title. */
-pub getTitle := fn(): String { canvasTitle }
+pub getTitle := fn(): String { canvasTitle };
 
 /** True when interactive Play mode was started with `play(...)`. */
-pub isPlaying := fn(): Bool { canvasPlaying }
+pub isPlaying := fn(): Bool { canvasPlaying };
 
-/** Returns a snapshot of the most recently drawn row-major pixel buffer. */
-pub getPixels := fn(): List<Int> { canvasPixels }
+/** Returns a snapshot of the most recently drawn packed ARGB pixel buffer. */
+pub getPixels := fn(): List<Int> { canvasPixels };
 
-/** Returns pending draw commands without clearing them. */
-pub getOps := fn(): List<Int> { canvasOps }
+/** Returns pending packed draw commands without clearing them. */
+pub getOps := fn(): List<Int> { canvasOps };
 
-/** Returns pending draw commands and clears the internal command queue. */
+/** Returns pending packed draw commands and clears the internal command queue. */
 pub takeOps := fn(): List<Int> {
     out := canvasOps;
     canvasOps = [];
     out
-}
+};
 
 /** Host bridge: returns current canvas metadata for the browser Play stage. */
-pub litePlayCanvasSnapshot := fn(): (width: Int, height: Int, title: String, playing: Bool, drawCount: Int) {
-    (width = canvasWidth, height = canvasHeight, title = canvasTitle, playing = canvasPlaying, drawCount = canvasDrawCount)
-}
+pub litePlayCanvasSnapshot := fn(): Snapshot {
+    Snapshot { width = canvasWidth, height = canvasHeight, title = canvasTitle, playing = canvasPlaying, drawCount = canvasDrawCount }
+};
 
-/** Host bridge: returns current pixel buffer for the browser Play stage. */
-pub litePlayCanvasPixels := fn(): List<Int> { canvasPixels }
+/** Host bridge: returns current packed pixel buffer for the browser Play stage. */
+pub litePlayCanvasPixels := fn(): List<Int> { canvasPixels };
 
-/** Host bridge: drains queued draw ops for the browser Play stage. */
-pub litePlayCanvasTakeOps := fn(): List<Int> { takeOps() }
-
-decodeColor := fn(argb: Color): colorLib.Color {
-    a0 := (argb / 16777216) % 256;
-    r0 := (argb / 65536) % 256;
-    g0 := (argb / 256) % 256;
-    b0 := argb % 256;
-    a := if a0 < 0 { a0 + 256 } else { a0 };
-    r := if r0 < 0 { r0 + 256 } else { r0 };
-    g := if g0 < 0 { g0 + 256 } else { g0 };
-    b := if b0 < 0 { b0 + 256 } else { b0 };
-    colorLib.Color.fromRgba8(r, g, b, a)
-}
+/** Host bridge: drains queued packed draw ops for the browser Play stage. */
+pub litePlayCanvasTakeOps := fn(): List<Int> { takeOps() };
 
 defaultScale := fn(width: Int): Int {
     if width <= 240 { 3 } else if width <= 480 { 2 } else { 1 }
-}
+};
 
 /** Renders any queued `gfx/canvas` pixel buffer, draw ops, and `media/audio` tones onto `win`, returning the updated draw count. */
 pub flushToSurface := fn(win: surfLib.Surface, scale: Int, lastDrawCount: Int, muted: Bool): Int {
@@ -207,8 +197,7 @@ pub flushToSurface := fn(win: surfLib.Surface, scale: Int, lastDrawCount: Int, m
     pxLen := canvasPixels.length();
     if pxLen > 0 and pxLen == canvasWidth * canvasHeight and canvasDrawCount =!= lastDrawCount {
         nextDraw = canvasDrawCount;
-        var py := 0;
-        loop py < canvasHeight {
+        loop 0..canvasHeight as py {
             rowOff := py * canvasWidth;
             var pxIdx := 0;
             loop pxIdx < canvasWidth {
@@ -217,40 +206,36 @@ pub flushToSurface := fn(win: surfLib.Surface, scale: Int, lastDrawCount: Int, m
                 loop runEnd < canvasWidth and canvasPixels[rowOff + runEnd] == colVal {
                     runEnd += 1;
                 }
-                win.fillRect(surfLib.rect(pxIdx * scaleF, py * scaleF, (runEnd - pxIdx) * scaleF, scaleF), decodeColor(colVal));
+                win.fillRect(surfLib.Rect.of(pxIdx * scaleF, py * scaleF, (runEnd - pxIdx) * scaleF, scaleF), unpackArgb(colVal));
                 pxIdx = runEnd;
             }
-            py += 1;
         }
     }
     ops := takeOps();
     n := ops.length();
     var i := 0;
     loop i < n {
-        match CanvasOp.from(ops[i]) {
-            .Some(op) {
-                match op {
-                    .Clear {
-                        if i + 1 < n {
-                            win.fillRect(surfLib.rect(0.0, 0.0, canvasWidth * scaleF, canvasHeight * scaleF), decodeColor(ops[i + 1]));
-                            i += 2;
-                        } else {
-                            break;
-                        }
+        if .Some(op) := CanvasOp.from(ops[i]) {
+            match op {
+                .Clear {
+                    if i + 1 < n {
+                        win.fillRect(surfLib.Rect.of(0.0, 0.0, canvasWidth * scaleF, canvasHeight * scaleF), unpackArgb(ops[i + 1]));
+                        i += 2;
+                    } else {
+                        break;
                     }
-                    .FillRect {
-                        if i + 5 < n {
-                            win.fillRect(surfLib.rect(ops[i + 1] * scaleF, ops[i + 2] * scaleF, ops[i + 3] * scaleF, ops[i + 4] * scaleF), decodeColor(ops[i + 5]));
-                            i += 6;
-                        } else {
-                            break;
-                        }
+                }
+                .FillRect {
+                    if i + 5 < n {
+                        win.fillRect(surfLib.Rect.of(ops[i + 1] * scaleF, ops[i + 2] * scaleF, ops[i + 3] * scaleF, ops[i + 4] * scaleF), unpackArgb(ops[i + 5]));
+                        i += 6;
+                    } else {
+                        break;
                     }
                 }
             }
-            .None {
-                break;
-            }
+        } else {
+            break;
         }
     }
     tones := audioLib.drain();
@@ -263,7 +248,7 @@ pub flushToSurface := fn(win: surfLib.Surface, scale: Int, lastDrawCount: Int, m
         }
     }
     nextDraw
-}
+};
 
 /** Presents a static `gfx/canvas` composition through `gfx/surface`. */
 pub show := fn(): Unit {
@@ -273,7 +258,7 @@ pub show := fn(): Unit {
     _d := flushToSurface(win, scale, -1, false);
     win.present();
     win.close();
-}
+};
 
 /** Runs an animated `gfx/canvas` update callback through `gfx/surface` until closed or `onUpdate` returns non-zero. */
 pub start := fn(onUpdate: fn(Float): Int): Unit {
@@ -290,4 +275,4 @@ pub start := fn(onUpdate: fn(Float): Int): Unit {
         st == 0
     });
     win.close();
-}
+};

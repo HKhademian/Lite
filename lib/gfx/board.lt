@@ -1,9 +1,10 @@
-/* Optional 2D shape, sprite, and pixel-grid helpers built on gfx/canvas. */
+/* Optional 2D shape, sprite, and pixel-grid helpers built on `gfx/canvas` and `gfx/color`. */
 
 canvas := import "./canvas";
+{ Color } := import "./color";
 
 /** Draws a crisp 1-pixel outline rectangle at `(x, y, width, height)` without double-blending corners. */
-pub drawRect := fn(x: Int, y: Int, width: Int, height: Int, color: canvas.Color): Unit {
+pub drawRect := fn(x: Int, y: Int, width: Int, height: Int, color: Color): Unit {
     if width <= 0 or height <= 0 { return; }
     canvas.fillRect(x, y, width, 1, color);
     if height > 1 {
@@ -15,17 +16,13 @@ pub drawRect := fn(x: Int, y: Int, width: Int, height: Int, color: canvas.Color)
             canvas.fillRect(x + width - 1, y + 1, 1, height - 2, color);
         }
     }
-}
-
-absInt := fn(value: Int): Int {
-    if value < 0 { 0 - value } else { value }
-}
+};
 
 /** Draws an integer Bresenham line from `(x0, y0)` to `(x1, y1)`. */
-pub drawLine := fn(x0: Int, y0: Int, x1: Int, y1: Int, color: canvas.Color): Unit {
-    dx := absInt(x1 - x0);
+pub drawLine := fn(x0: Int, y0: Int, x1: Int, y1: Int, color: Color): Unit {
+    dx := (x1 - x0).abs();
     sx := if x0 < x1 { 1 } else { -1 };
-    dy := 0 - absInt(y1 - y0);
+    dy := -(y1 - y0).abs();
     sy := if y0 < y1 { 1 } else { -1 };
     var cx := x0;
     var cy := y0;
@@ -43,10 +40,10 @@ pub drawLine := fn(x0: Int, y0: Int, x1: Int, y1: Int, color: canvas.Color): Uni
             cy += sy;
         }
     }
-}
+};
 
 /** Draws a crisp 1-pixel circle outline centered at `(cx, cy)` without overlapping octant pixels. */
-pub drawCircle := fn(cx: Int, cy: Int, radius: Int, color: canvas.Color): Unit {
+pub drawCircle := fn(cx: Int, cy: Int, radius: Int, color: Color): Unit {
     if radius < 0 { return; }
     if radius == 0 {
         canvas.setPixel(cx, cy, color);
@@ -84,13 +81,13 @@ pub drawCircle := fn(cx: Int, cy: Int, radius: Int, color: canvas.Color): Unit {
             err += (2 * (y - x)) + 1;
         }
     }
-}
+};
 
 /** Fills a raster disk centered at `(cx, cy)` using horizontal span rects. */
-pub fillCircle := fn(cx: Int, cy: Int, radius: Int, color: canvas.Color): Unit {
+pub fillCircle := fn(cx: Int, cy: Int, radius: Int, color: Color): Unit {
     if radius < 0 { return; }
     limit := radius * radius;
-    var dy := 0 - radius;
+    var dy := -radius;
     loop dy <= radius {
         var span := 0;
         loop (span * span) + (dy * dy) <= limit {
@@ -102,38 +99,34 @@ pub fillCircle := fn(cx: Int, cy: Int, radius: Int, color: canvas.Color): Unit {
         }
         dy += 1;
     }
-}
+};
 
 /** Draws every occurrence of `glyph` from `rows` at `(x, y)` scaled into `scale * scale` blocks. */
-pub drawSpriteScaled := fn(x: Int, y: Int, rows: List<String>, glyph: String, scale: Int, color: canvas.Color): Unit {
+pub drawSpriteScaled := fn(x: Int, y: Int, rows: List<String>, glyph: String, scale: Int, color: Color): Unit {
     if scale <= 0 { return; }
     var rowIdx := 0;
     loop rows as line {
         cols := line.length();
-        var colIdx := 0;
-        loop colIdx < cols {
+        loop 0..cols as colIdx {
             if line.at(colIdx) == glyph {
                 canvas.fillRect(x + (colIdx * scale), y + (rowIdx * scale), scale, scale, color);
             }
-            colIdx += 1;
         }
         rowIdx += 1;
     }
-}
+};
 
 /** Draws every occurrence of `glyph` from `rows` at top-left `(x, y)` in `color`. */
-pub drawSprite := fn(x: Int, y: Int, rows: List<String>, glyph: String, color: canvas.Color): Unit {
+pub drawSprite := fn(x: Int, y: Int, rows: List<String>, glyph: String, color: Color): Unit {
     drawSpriteScaled(x, y, rows, glyph, 1, color);
-}
+};
 
 /** Creates a row-major pixel buffer matching the latest canvas dimensions filled with `color`. */
-pub fillGrid := fn(color: canvas.Color): List<canvas.Color> {
-    mut pixels: List<canvas.Color> = [];
+pub fillGrid := fn(color: Color): List<Color> {
+    mut pixels: List<Color> = [];
     total := canvas.getWidth() * canvas.getHeight();
-    var index := 0;
-    loop index < total {
+    loop 0..total as _i {
         mut pixels.pushBack(color);
-        index += 1;
     }
     pixels
-}
+};
