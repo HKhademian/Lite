@@ -16,7 +16,7 @@ b % c;  /* remainder: -1 */
 b :% c; /* modulo: 1 */
 ```
 
-With an Int quotient, the truncating pair is / and %; the floor pair is :/ and :%. Their integer identities are a == b * (a / b) + (a % b) and a == b * (a :/ b) + (a :% b), for successful admitted operations. Nonzero remainder follows the dividend; nonzero modulo follows the divisor. A floating operand supplies floating arithmetic; Int storage applies / truncation or :/ floor to the quotient. Nonintegral floating literals and established floating values are admitted in this rule. Expected Float/Double results retain fractional /, including integer-spelled literal division. Without a result context, floating operands give fractional /. Exact precision/width compatibility, general conversions, numeric representation, and faults remain separate.
+With an Int quotient, the truncating pair is / and %; the floor pair is :/ and :%. Their integer identities are a == b * (a / b) + (a % b) and a == b * (a :/ b) + (a :% b), for successful admitted operations. Nonzero remainder follows the dividend; nonzero modulo follows the divisor. A floating operand supplies floating arithmetic; Int storage applies / truncation or :/ floor to the quotient. Nonintegral floating literals and established floating values are admitted in this rule. Expected Float/Float64 results retain fractional /, including integer-spelled literal division. Without a result context, floating operands give fractional /. Exact precision/width compatibility, general conversions, numeric representation, and faults remain separate.
 
 The old always-fractional Int division rule, the subsequent operand-only rule, // floor symbol, and %% modulo symbol are superseded. The new family is recorded in [division](lite://doc/division) and the updated [signed table](lite://doc/signed-division-table). Foreign-language spellings and observed probe results are unchanged.
 
@@ -40,11 +40,11 @@ The optional identity-leading + remains a no-op entry prefix. It must not invoke
 
 ## Expected result types guide division
 
-Floating operands select floating arithmetic; the destination determines what must be stored. For division stored in Int, / truncates the quotient toward zero and :/ floors it. The source operands retain their values throughout the division. An expected Float/Double result retains the fraction for / and can request fractional arithmetic for integer-spelled literals:
+Floating operands select floating arithmetic; the destination determines what must be stored. For division stored in Int, / truncates the quotient toward zero and :/ floors it. The source operands retain their values throughout the division. An expected Float/Float64 result retains the fraction for / and can request fractional arithmetic for integer-spelled literals:
 
 ```text
 fraction: Float = 2 / 7;   /* approximately 0.285714... */
-precise: Double = 2 / 7;   /* approximately 0.285714... */
+precise: Float64 = 2 / 7;  /* approximately 0.285714... */
 whole: Int = 2 / 7;        /* 0 */
 whole: Int = 2.0 / 7;      /* 0: floating calculation, integer storage */
 whole: Int = 2 / 7.0;      /* 0: floating calculation, integer storage */
@@ -65,7 +65,7 @@ The result contract does not settle general Float-to-Int assignment casts, mixed
 
 The user asks whether :/ is sufficient for pure Int calculations or whether explicit truncation is needed. Existing / already truncates in an integer-only calculation with an Int destination, while :/ floors; neither requires floating arithmetic. A typed Int intermediate is sufficient to establish that integer result before using it in a later expression.
 
-Recommendation, not selected: add a.truncDiv(b) as an ordinary numeric method for an explicitly truncating integer quotient whose meaning/result contract does not change with a surrounding Float/Double expectation. This complements the requested floorDiv method without requiring another symbolic operator. It would be useful when the programmer wants to choose a quotient inline rather than introduce an Int temporary. Ordinary div remains the requested counterpart of context-sensitive /.
+Recommendation, not selected: add a.truncDiv(b) as an ordinary numeric method for an explicitly truncating integer quotient whose meaning/result contract does not change with a surrounding Float/Float64 expectation. This complements the requested floorDiv method without requiring another symbolic operator. It would be useful when the programmer wants to choose a quotient inline rather than introduce an Int temporary. Ordinary div remains the requested counterpart of context-sensitive /.
 
 ```text
 /* Proposed API, not selected or implemented. */

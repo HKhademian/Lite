@@ -4,7 +4,7 @@ Lite pairs memory safety with zero-copy native layouts: borrowed non-escaping `S
 
 ## Borrowed `Slice<T>` Views & Disjoint `splitAt(mid)`
 
-Slice a `List<T>`, `[T; N]` array, or another `Slice<T>` with half-open `a..b` or inclusive `a..=b` ranges (`String.bytes()` returns a read-only `Slice<UInt8>`). Mutating through a writable slice requires `mut` (`mut seq[a..b]`). `mut s.splitAt(mid)` produces two disjoint mutable slices and suspends parent access until both halves go out of scope:
+Slice a `List<T>`, `[T; N]` array, or another `Slice<T>` with half-open `a..b` or inclusive `a..=b` ranges (`String.bytes()` returns a read-only `Slice<Byte>` / `Slice<UnsignedInt8>`). Mutating through a writable slice requires `mut` (`mut seq[a..b]`). `mut s.splitAt(mid)` produces two disjoint mutable slices and suspends parent access until both halves go out of scope:
 
 ```lite
 io := import "core/io";
@@ -23,7 +23,7 @@ do {
 io.outputLine(vals);
 ```
 
-Bit-packed fixed arrays `[Bool; N]`, `[Int1..4; N]`, and `[UInt1..4; N]` also support `Slice<T>`, non-byte-aligned `splitAt`, and `loop mut` element writes without copying.
+Bit-packed fixed arrays `[Bool; N]`, `[Int1..4; N]`, and `[UnsignedInt1..4; N]` also support `Slice<T>`, non-byte-aligned `splitAt`, and `loop mut` element writes without copying.
 
 ## Layout Attributes (`#packed`, `#align`) & Niche Packing
 
@@ -34,9 +34,9 @@ io := import "core/io";
 opt := import "type/option";
 
 PacketHeader := record #packed {
-    kind: UInt4;
-    flags: UInt4;
-    length: UInt16;
+    kind: Nibble;
+    flags: UnsignedInt4;
+    length: UnsignedInt16;
 };
 
 h := PacketHeader { kind = 3, flags = 1, length = 64 };

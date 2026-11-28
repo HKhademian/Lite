@@ -24,7 +24,7 @@ Run the interactive [typed maps example](lite://play/example/typed-maps), follow
 
 ## Key and value contracts
 
-- **Supported keys:** Scalar types (`Int`, `Int8`, `Int16`, `Int32`, `Int64`, `Float`, `Float32`, `Float64`, `Double`, `String`, `Bool`) and nominal `enum` types. Compound types (`List<T>`, `Map<K, V>`, records, tuples, functions) and `Unit`/`Never` are rejected as keys.
+- **Supported keys:** Scalar types (`Int`/`SignedInt`, `Int8`..`Int64`, `UnsignedInt`/`Byte`/`Nibble`, `UnsignedInt1`..`UnsignedInt64`, `Float`, `Float32`, `Float64`, `String`, `Bool`) and nominal `enum` types. Compound types (`List<T>`, `Map<K, V>`, records, tuples, functions) and `Unit`/`Never` are rejected as keys.
 - **Supported values:** Any value type (scalars, enums, records, tuples, `List<T>`, nested `Map<K, V>`, or function values). `Unit` and `Never` are rejected as map value types.
 - **Contextual `.Case` keys:** When `K` is an `enum`, contextual `.Case` shorthand works in `m[.Active] = ...`, `m[.Active]`, and `type/map` calls.
 

@@ -174,7 +174,7 @@ An enum may implement behavior through an interface without requiring every case
 
 ### Raw value mapping (`.value` and `Enum.from`)
 
-Value-backed enums (`enum : T { ... }` over `Int*`, `UInt*`, `Float*`, `String`, `Bool`) expose both `.value` on an enum instance and static `Enum.from(raw: T): Option<Self>` for validated conversion from external values:
+Value-backed enums (`enum : T { ... }` over `Int*`/`SignedInt*`, `UnsignedInt*`, `Float*`, `String`, `Bool`) expose both `.value` on an enum instance and static `Enum.from(raw: T): Option<Self>` for validated conversion from external values:
 
 - Returns `.Some(case)` when a declared backing value matches `raw`, or `.None` when absent.
 - When duplicate backing values exist across cases, cases are matched in declaration order (first declared case wins).
@@ -219,7 +219,7 @@ No representation is selected by writing these examples. Plain enums can have co
 
 ## Current compiler support and examples
 
-Both the TypeScript and C11 backends (as well as `comptime` evaluation) implement nominal plain and scalar-backed value enums (`Int*`, `UInt*`, `Float*`, `String`, `Bool`), auto-incremented integer cases, inferred backing types, zero-initialization to the first case, qualified `Enum.Case` and contextual `.Case` shorthand, `.value` reads, static `Enum.from(value: T): Option<Self>`, equality (`==` / `=!=`), and exhaustive `match`.
+Both the TypeScript and C11 backends (as well as `comptime` evaluation) implement nominal plain and scalar-backed value enums (`Int*`/`SignedInt*`, `UnsignedInt*`, `Float*`, `String`, `Bool`), auto-incremented integer cases, inferred backing types, zero-initialization to the first case, qualified `Enum.Case` and contextual `.Case` shorthand, `.value` reads, static `Enum.from(value: T): Option<Self>`, equality (`==` / `=!=`), and exhaustive `match`.
 
 - Interactive example: [value enums](lite://play/example/value-enums)
 - Guided lesson: [Nominal Plain & Value Enums](lite://learn/types/value-enums)

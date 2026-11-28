@@ -23,7 +23,7 @@ Run the interactive [typed sets example](lite://play/example/typed-sets), follow
 
 ## Element contracts
 
-- **Supported elements:** Scalar types (`Int`, `Int8`, `Int16`, `Int32`, `Int64`, `Float`, `Float32`, `Float64`, `Double`, `String`, `Bool`) and nominal `enum` types. Compound types (`List<T>`, `Map<K, V>`, `Set<T>`, records, tuples, functions) and `Unit`/`Never` are rejected as set elements.
+- **Supported elements:** Scalar types (`Int`/`SignedInt`, `Int8`..`Int64`, `UnsignedInt`/`Byte`/`Nibble`, `UnsignedInt1`..`UnsignedInt64`, `Float`, `Float32`, `Float64`, `String`, `Bool`) and nominal `enum` types. Compound types (`List<T>`, `Map<K, V>`, `Set<T>`, records, tuples, functions) and `Unit`/`Never` are rejected as set elements.
 - **Contextual `.Case` elements:** When `T` is an `enum`, contextual `.Case` shorthand works in `set.add(mut s, .Read)`, `set.has(s, .Read)`, and `set.remove(mut s, .Read)`.
 
 ## `type/set` operations

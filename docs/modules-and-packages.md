@@ -399,8 +399,7 @@ Preload exports use the [import visibility rules](lite://doc/modules-and-package
 
 ### Implicit core preloading gap
 
-See [the current compiler gap](lite://doc/compiler/module-import-stages#known-gap-in-explicit-module-imports).
-The compiler still has hard-coded preload and operation forwarding paths.
+Resolved in Phase A: all built-in primitive and container types are declared in `lib/type/*` via `pub Name := distinct[<Params>] #host;` and exposed to user packages solely through `$preload.lt` ([packages and preload](lite://doc/packages-and-preload)) or explicit `import`s; the compiler no longer injects `$BuiltinFamily:` or resolves unimported built-in type names implicitly.
 
 ## Separately compiled libraries and runtime agreement
 

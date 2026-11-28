@@ -1,10 +1,10 @@
 # Division, remainder, and modulo
 
-Status: **contextual division and quotient storage clarified 2026-10-25; / truncates for Int storage, :/ floors; % remainder and :% modulo remain selected**. A floating operand supplies floating arithmetic even when the destination is Int. Float/Double destinations retain the fraction for /. Compact/spaced equivalence remains required, with identifier-boundary scanning unresolved. Complete numeric representation, inference, fault rules, and parsing remain open.
+Status: **contextual division and quotient storage clarified 2026-10-25; / truncates for Int storage, :/ floors; % remainder and :% modulo remain selected**. A floating operand supplies floating arithmetic even when the destination is Int. Float/Float64 destinations retain the fraction for /. Compact/spaced equivalence remains required, with identifier-boundary scanning unresolved. Complete numeric representation, inference, fault rules, and parsing remain open.
 
 ## Selected family
 
-A floating operand supplies floating division semantics; an Int destination receives the rounded quotient rather than forcing integer operands. For Int storage, / truncates toward zero and :/ rounds toward negative infinity. A Float/Double destination retains the fraction for /, including 2 / 7. Without a result context, a floating operand gives fractional /; integer-only division retains its integer default. Remainder % pairs with truncating integer quotients; modulo :% pairs with floor quotients.
+A floating operand supplies floating division semantics; an Int destination receives the rounded quotient rather than forcing integer operands. For Int storage, / truncates toward zero and :/ rounds toward negative infinity. A Float/Float64 destination retains the fraction for /, including 2 / 7. Without a result context, a floating operand gives fractional /; integer-only division retains its integer default. Remainder % pairs with truncating integer quotients; modulo :% pairs with floor quotients.
 
 ```text
 b: Int = -7;
@@ -18,11 +18,11 @@ modulo := b :% c;   /* 1 */
 
 ## Contextual division selected
 
-Distinguish the arithmetic used for the calculation from the value stored. A floating operand, including a nonintegral literal or an established floating value, supplies floating arithmetic. An expected Float/Double result can also request fractional division from integer-spelled literals:
+Distinguish the arithmetic used for the calculation from the value stored. A floating operand, including a nonintegral literal or an established floating value, supplies floating arithmetic. An expected Float/Float64 result can also request fractional division from integer-spelled literals:
 
 ```text
 from_integers: Float = 2 / 7;    /* approximately 0.285714... */
-as_double: Double = 2 / 7;      /* approximately 0.285714... */
+as_f64: Float64 = 2 / 7;        /* approximately 0.285714... */
 left_decimal := 2.0 / 7;        /* fractional */
 right_decimal := 2 / 7.0;       /* fractional */
 both_decimal := 7.0 / 2.0;      /* 3.5 */
@@ -36,7 +36,7 @@ left_decimal: Int = 2.0 / 7;    /* 0 */
 right_decimal: Int = 2 / 7.0;   /* 0 */
 ```
 
-A floating operand keeps its floating arithmetic role under Int storage. The fractional cases do not truncate operands, switch to integer arithmetic because of the destination, or compute integer zero and then widen it to satisfy Float/Double. Ordinary integer-only division still needs no floating intermediate. These are language semantics, not a required sequence of CPU instructions.
+A floating operand keeps its floating arithmetic role under Int storage. The fractional cases do not truncate operands, switch to integer arithmetic because of the destination, or compute integer zero and then widen it to satisfy Float/Float64. Ordinary integer-only division still needs no floating intermediate. These are language semantics, not a required sequence of CPU instructions.
 
 ## Floating calculation and integer storage
 
@@ -55,7 +55,7 @@ fraction: Float = 7.5 / 2;     /* 3.75 */
 
 Truncation discards the fractional part toward zero; floor chooses the greatest integer no larger than the quotient. They agree for positive quotients but differ for negative inexact quotients. Never truncate 0.5 to a zero divisor or truncate 7.5 before division.
 
-The storage rule applies to these division expressions; it does not select an unrestricted Float-to-Int assignment cast or change a source binding's type/value. The floating-expression storage boundary is selected below; complete expected-type propagation and call/return conversion boundaries remain open. So do concrete Float/Double precision, mixed floating widths, representability, overflow, zero divisors, non-finite quotients, and floating remainder/modulo. The examples use small finite quotients and establish expected values, not a LiteScript runtime implementation. See [types and inference](lite://doc/types-and-inference), [arithmetic faults](lite://doc/arithmetic-faults), and [arithmetic methods](lite://doc/arithmetic-methods-and-division-revision).
+The storage rule applies to these division expressions; it does not select an unrestricted Float-to-Int assignment cast or change a source binding's type/value. The floating-expression storage boundary is selected below; complete expected-type propagation and call/return conversion boundaries remain open. So do concrete Float/Float64 precision, mixed floating widths, representability, overflow, zero divisors, non-finite quotients, and floating remainder/modulo. The examples use small finite quotients and establish expected values, not a LiteScript runtime implementation. See [types and inference](lite://doc/types-and-inference), [arithmetic faults](lite://doc/arithmetic-faults), and [arithmetic methods](lite://doc/arithmetic-methods-and-division-revision).
 
 ## Floating intermediates and storage boundaries
 
@@ -160,7 +160,7 @@ The former // and %% arithmetic spellings are superseded. This does not introduc
 ## Open numeric contracts
 
 - Preserve typed panics for defined arithmetic faults and local typed-else recovery; returned Result errors remain a separate channel.
-- Define numeric widths, Float/Double precision and mixed-width compatibility, representability/conversion faults, general numeric conversions, and expected-type propagation through unresolved subexpressions/calls/returns. Preserve the selected floating-expression storage boundary.
+- Define numeric widths, Float/Float64 precision and mixed-width compatibility, representability/conversion faults, general numeric conversions, and expected-type propagation through unresolved subexpressions/calls/returns. Preserve the selected floating-expression storage boundary.
 - Define precise zero-divisor and overflow/unrepresentable-result cases and payloads, including minimum-integer/-1 quotient and remainder/modulo cases.
 - Complete floating floor result typing beyond the selected Int-storage cases, floating remainder/modulo, and any combined quotient/remainder API.
 - Resolve identifier/operator scanning while retaining the user's compact/spaced requirement; complete the recursive grammar and numeric method signatures.

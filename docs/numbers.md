@@ -1,6 +1,6 @@
 # Numbers and ranges
 
-Status: **full exact-width integer and float ladder (`Int1`..`Int64`/`Int`, `UInt1`..`UInt64`, `Byte`, `Float8`/`Float16`/`Float32`/`Float64`/`Float`/`Double`), static `MIN`/`MAX`/`EPSILON` bounds in `type/int` and `type/float`, package-scoped lexical `Int`/`Float` defaulting via `$preload.lt`, bitwise operators, wrapping arithmetic (`+%`, `-%`, `*%`), overflow/division bounds panics, and arithmetic fault contracts implemented across TS and C11 (Phases 2–6); fixed-point decimal remains open**.
+Status: **full exact-width integer and float ladder (`SignedInt1`..`SignedInt64`/`Int1`..`Int64`/`SignedInt`/`Int`, `UnsignedInt1`..`UnsignedInt64`/`UnsignedInt`/`Nibble`/`Byte`, `Float8`/`Float16`/`Float32`/`Float64`/`Float`), category unions (`SignedInteger`, `UnsignedInteger`, `Integer`, `Floating`, `Number`), `distinct #host` type ownership in `type/int`, `type/uint`, `type/float`, and `type/number`, static `MIN`/`MAX`/`EPSILON` bounds, package-scoped lexical `Int`/`Float` defaulting via `$preload.lt`, bitwise operators, wrapping arithmetic (`+%`, `-%`, `*%`), overflow/division bounds panics, and arithmetic fault contracts implemented across TS and C11 (Phases 2–6, Phase A); fixed-point decimal remains open**.
 
 ## Purpose
 
@@ -42,13 +42,10 @@ Requiring a leading zero settles spelling only. Floating-point representation, d
 
 A signed 64-bit default `Int` was suggested, with explicit sized types and an optional arbitrary-precision library; the permanent language-wide representation is not selected. The bounded FVP profile below now selects temporary representations. When a basic arithmetic operation has a defined fault, it uses the typed panic channel rather than returning `Result`. Overflow must not silently wrap, become undefined, or change meaning between build modes. Recover a matching panic locally with target-level `else` and a typed filter; exact category names remain open. See [arithmetic fault boundaries](lite://doc/arithmetic-faults).
 
-Implementation checkpoint, 2026-11-01: the igniter accepts the sized integer
-types `Int8`, `Int16`, `Int32`, `Int64` and the floating types `Float32`,
-`Float64`. `Int` is an alias for `Int64`; `Float`, `Float64` and `Double` are
-one 64-bit floating type. Unannotated integer literals remain `Int` (Int64) and
-fractional literals remain `Float` (Float64); they do not become minimal-width.
-The Lite-generated TS/C targets, standalone parser, and standalone checker now
-implement both the three 64-bit synonyms (`Int64`, `Float64`, `Double`) and the
+Implementation checkpoint, 2026-11-01 (updated Phase A): the compiler declares sized signed integer primitives `SignedInt1`..`SignedInt64` (aliases `Int1`..`Int64`, default `SignedInt`/`Int` = `SignedInt64`), unsigned primitives `UnsignedInt1`..`UnsignedInt64` (aliases `Nibble` = `UnsignedInt4`, `Byte` = `UnsignedInt8`, default `UnsignedInt` = `UnsignedInt64`), and floating types `Float8`, `Float16`, `Float32`, `Float64` (default `Float` = `Float64`). Unannotated integer literals default to the lexical `Int` alias in scope and
+fractional literals default to `Float`; they do not become minimal-width.
+The Lite-generated TS/C targets, standalone parser, and standalone checker
+implement `Int64`/`Float64` alongside the
 narrow fixed-width scalar types (`Int8`, `Int16`, `Int32`, `Float32`) across
 annotations, transparent aliases, aggregate/function contracts, contextual
 literal bounds, same-family and mixed promotion, lossless scalar widening,
@@ -96,7 +93,7 @@ Selected **2026-10-30**, for the first experimental interpreter only:
   arithmetic panic; never silently wrap.
 - Floating values use one 64-bit binary floating representation for literals,
   arithmetic, and inputFloat success values. This does not permanently assign
-  widths to the public Float/Double names or select a native ABI.
+  widths to the public Float/Float64 names or select a native ABI.
 - Accept finite floating values only in this profile. Reject non-finite source
   literals/input; an arithmetic result that is non-finite raises a typed panic.
   Integer or floating division by zero also raises a typed arithmetic panic.
@@ -123,11 +120,11 @@ Within the selected set, prefix negation binds above multiplicative * / :/ % :%,
 
 ## Division
 
-Selected 2026-10-25: distinguish division calculation from storage. A floating operand supplies floating arithmetic even for an Int destination; / then truncates the quotient for integer storage, while :/ floors it. An expected Float/Double result keeps / fractional, including 2 / 7. Without either source of floating arithmetic, integer-only division retains its integer default:
+Selected 2026-10-25: distinguish division calculation from storage. A floating operand supplies floating arithmetic even for an Int destination; / then truncates the quotient for integer storage, while :/ floors it. An expected Float/Float64 result keeps / fractional, including 2 / 7. Without either source of floating arithmetic, integer-only division retains its integer default:
 
 ```text
 fraction: Float = 2 / 7;   /* approximately 0.285714... */
-fraction: Double = 2 / 7;  /* approximately 0.285714... */
+as_f64: Float64 = 2 / 7;   /* approximately 0.285714... */
 whole: Int = 2 / 7;        /* 0 */
 whole: Int = 2.0 / 7;      /* 0 */
 whole: Int = 2 / 7.0;      /* 0 */
@@ -140,7 +137,7 @@ floored: Int = -7.5 :/ 2;  /* -4 */
 small: Int = 2 / 0.5;      /* 4: divisor stays 0.5 */
 ```
 
-Nonintegral floating literals and established floating operands are admitted for division into Int. Preserve operand values during the calculation, then round the quotient as the operator requires; do not truncate operands or compute integer zero and widen it for Float/Double. Concrete floating precision, mixed widths, representability/non-finite faults, general assignment conversions, and complete expected-type propagation through unresolved subexpressions/calls/returns remain open. Floating intermediates now stay untruncated until the full value reaches Int storage: (7.5 / 2) * 2.0 stores 7, while half: Int = 7.5 / 2 stores 3 before half * 2 produces 6. Parentheses alone introduce no storage boundary; see [the selected rule](lite://doc/division#floating-intermediates-and-storage-boundaries). See [calculation and storage](lite://doc/division#floating-calculation-and-integer-storage).
+Nonintegral floating literals and established floating operands are admitted for division into Int. Preserve operand values during the calculation, then round the quotient as the operator requires; do not truncate operands or compute integer zero and widen it for Float/Float64. Concrete floating precision, mixed widths, representability/non-finite faults, general assignment conversions, and complete expected-type propagation through unresolved subexpressions/calls/returns remain open. Floating intermediates now stay untruncated until the full value reaches Int storage: (7.5 / 2) * 2.0 stores 7, while half: Int = 7.5 / 2 stores 3 before half * 2 produces 6. Parentheses alone introduce no storage boundary; see [the selected rule](lite://doc/division#floating-intermediates-and-storage-boundaries). See [calculation and storage](lite://doc/division#floating-calculation-and-integer-storage).
 
 Remainder % pairs with Int-result truncating / and follows the dividend when nonzero. Modulo :% pairs with floor :/ and follows the divisor when nonzero: -7 % 2 is -1, -7 :% 2 is 1, and 7 :% -2 is -1. The corresponding updates are /=, :/=, %=, and :%=.
 

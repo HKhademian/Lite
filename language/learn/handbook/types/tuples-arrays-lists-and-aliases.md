@@ -78,7 +78,7 @@ io.outputLine(scores["alice"], scores.getOr("carol", 0), scores.size(), scores.i
 
 ## Nominal Plain & Value Enums
 
-Declare nominal closed case sets with `enum { ... }` or attach scalar backing values with `enum : Type { ... }` (`Int*`, `UInt*`, `Float*`, `String`, `Bool`). Use contextual `.Case` shorthand wherever the enum type is known, read backing values via `.value`, parse raw values with `Enum.from(raw): Option<Self>`, and rely on exhaustive `match`:
+Declare nominal closed case sets with `enum { ... }` or attach scalar backing values with `enum : Type { ... }` (`Int*`/`SignedInt*`, `UnsignedInt*`, `Float*`, `String`, `Bool`). Use contextual `.Case` shorthand wherever the enum type is known, read backing values via `.value`, parse raw values with `Enum.from(raw): Option<Self>`, and rely on exhaustive `match`:
 
 ```lite
 io := import "core/io";
