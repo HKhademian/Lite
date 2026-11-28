@@ -24624,7 +24624,7 @@ export function main(lite$write?: (text: string) => void): string {
             void lite_dSurf;
             const lite_dTex = "Texture@(handle:Int,width:Int,height:Int)";
             void lite_dTex;
-            return (Boolean(((((((lite_name) === ("Surface.open"))) && (((lite_params) === ("title=String|width=Int|height=Int"))))) && (((lite_result) === (lite_dSurf))))) ? "lite$extraCanvasOpen" : (Boolean(((((((lite_name) === ("Surface.poll"))) && (((lite_params) === ("surface=Surface@(handle:Int)"))))) && (((lite_result) === (lite_inp))))) ? "lite$extraCanvasPoll" : (Boolean(((((((lite_name) === ("Surface.present"))) && (((lite_params) === ("surface=Surface@(handle:Int)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasPresent" : (Boolean(((((((lite_name) === ("Surface.close"))) && (((lite_params) === ("surface=Surface@(handle:Int)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasClose" : (Boolean(((((((lite_name) === ("Surface.run"))) && (((lite_params) === ("surface=Surface@(handle:Int)|onFrame=fn(:FrameInput@(open:Bool,width:Int,height:Int,pointerX:Float,pointerY:Float,pointerDown:Bool,key:String,deltaMs:Int)):Bool"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasRun" : (Boolean(((((((lite_name) === ("Surface.clear"))) && (((lite_params) === ("surface=Surface@(handle:Int)|fill=Color@(r:Float,g:Float,b:Float,a:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasClear" : (Boolean(((((((lite_name) === ("Surface.fillRect"))) && (((lite_params) === ("surface=Surface@(handle:Int)|area=Rect@(x:Float,y:Float,width:Float,height:Float)|fill=Color@(r:Float,g:Float,b:Float,a:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasFillRect" : (Boolean(((((((lite_name) === ("Surface.strokeRect"))) && (((lite_params) === ("surface=Surface@(handle:Int)|area=Rect@(x:Float,y:Float,width:Float,height:Float)|lineWidth=Float|stroke=Color@(r:Float,g:Float,b:Float,a:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasStrokeRect" : (Boolean(((((((lite_name) === ("Surface.fillCircle"))) && (((lite_params) === ("surface=Surface@(handle:Int)|center=Point@(x:Float,y:Float)|radius=Float|fill=Color@(r:Float,g:Float,b:Float,a:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasFillCircle" : (Boolean(((((((lite_name) === ("Surface.strokeLine"))) && (((lite_params) === ("surface=Surface@(handle:Int)|start=Point@(x:Float,y:Float)|finish=Point@(x:Float,y:Float)|lineWidth=Float|stroke=Color@(r:Float,g:Float,b:Float,a:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasStrokeLine" : (Boolean(((((((lite_name) === ("Surface.drawText"))) && (((lite_params) === ("surface=Surface@(handle:Int)|content=String|at=Point@(x:Float,y:Float)|size=Float|fill=Color@(r:Float,g:Float,b:Float,a:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasDrawText" : (Boolean(((((((lite_name) === ("Surface.capture"))) && (((lite_params) === ("surface=Surface@(handle:Int)|outPath=String"))))) && (((lite_result) === ("(ok:Bool,error:String)"))))) ? "lite$extraCanvasCapture" : (Boolean(((((((lite_name) === ("Surface.setTargetFps"))) && (((lite_params) === ("surface=Surface@(handle:Int)|fps=Float"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasSetTargetFps" : (Boolean(((((((lite_name) === ("Surface.vitals"))) && (((lite_params) === ("surface=Surface@(handle:Int)"))))) && (((lite_result) === ("Vitals@(frameCount:Int,frameTimeMs:Float,avgFrameTimeMs:Float,fps:Float,targetFps:Float,cpuTimeMs:Float,memoryBytes:Int,heapAllocs:Int,liveBytes:Int,tempPeakBytes:Int)"))))) ? "lite$extraCanvasVitals" : (Boolean(((((((lite_name) === ("Surface.playTone"))) && (((lite_params) === ("surface=Surface@(handle:Int)|frequency=Int|durationMs=Int|volume=Int"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasPlayTone" : (Boolean(((((((lite_name) === ("Surface.bounds"))) && (((lite_params) === ("surface=Surface@(handle:Int)"))))) && (((lite_result) === ("Bounds@(x:Int,y:Int,width:Int,height:Int,fullscreen:Bool)"))))) ? "lite$extraCanvasBounds" : (Boolean(((((((lite_name) === ("Surface.resize"))) && (((lite_params) === ("surface=Surface@(handle:Int)|width=Int|height=Int"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasResize" : (Boolean(((((((lite_name) === ("Surface.setFullscreen"))) && (((lite_params) === ("surface=Surface@(handle:Int)|enabled=Bool"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasSetFullscreen" : (Boolean(((((((lite_name) === ("Surface.isKeyDown"))) && (((lite_params) === ("surface=Surface@(handle:Int)|key=String"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_BOOL))))) ? "lite$extraCanvasIsKeyDown" : (Boolean(((((((lite_name) === ("Surface.isKeyPressed"))) && (((lite_params) === ("surface=Surface@(handle:Int)|key=String"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_BOOL))))) ? "lite$extraCanvasIsKeyPressed" : (Boolean(((((((lite_name) === ("Surface.isKeyReleased"))) && (((lite_params) === ("surface=Surface@(handle:Int)|key=String"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_BOOL))))) ? "lite$extraCanvasIsKeyReleased" : (Boolean(((((((lite_name) === ("Surface.isPointerPressed"))) && (((lite_params) === ("surface=Surface@(handle:Int)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_BOOL))))) ? "lite$extraCanvasIsPointerPressed" : (Boolean(((((((lite_name) === ("Surface.isPointerReleased"))) && (((lite_params) === ("surface=Surface@(handle:Int)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_BOOL))))) ? "lite$extraCanvasIsPointerReleased" : (Boolean(((((((lite_name) === ("Surface.wheelDelta"))) && (((lite_params) === ("surface=Surface@(handle:Int)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_FLOAT))))) ? "lite$extraCanvasWheelDelta" : (Boolean(((((((lite_name) === ("Surface.setClipRect"))) && (((lite_params) === ("surface=Surface@(handle:Int)|area=Rect@(x:Float,y:Float,width:Float,height:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasSetClipRect" : (Boolean(((((((lite_name) === ("Surface.clearClipRect"))) && (((lite_params) === ("surface=Surface@(handle:Int)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasClearClipRect" : (Boolean(((((((lite_name) === ("Surface.fillTriangle"))) && (((lite_params) === ("surface=Surface@(handle:Int)|a=Point@(x:Float,y:Float)|b=Point@(x:Float,y:Float)|c=Point@(x:Float,y:Float)|fill=Color@(r:Float,g:Float,b:Float,a:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasFillTriangle" : (Boolean(((((((lite_name) === ("Texture.create"))) && (((lite_params) === ("width=Int|height=Int"))))) && (((lite_result) === (lite_dTex))))) ? "lite$extraCanvasCreateTexture" : (Boolean(((((((lite_name) === ("Texture.setPixel"))) && (((lite_params) === ("tex=Texture@(handle:Int,width:Int,height:Int)|x=Int|y=Int|fill=Color@(r:Float,g:Float,b:Float,a:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasSetTexturePixel" : (Boolean(((((((lite_name) === ("Surface.blit"))) && (((lite_params) === ("surface=Surface@(handle:Int)|tex=Texture@(handle:Int,width:Int,height:Int)|at=Point@(x:Float,y:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasBlit" : (Boolean(((((((lite_name) === ("Surface.blitScaled"))) && (((lite_params) === ("surface=Surface@(handle:Int)|tex=Texture@(handle:Int,width:Int,height:Int)|dest=Rect@(x:Float,y:Float,width:Float,height:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasBlitScaled" : (Boolean(((((((lite_name) === ("Texture.destroy"))) && (((lite_params) === ("tex=Texture@(handle:Int,width:Int,height:Int)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasDestroyTexture" : (Boolean(((((((lite_name) === ("scratchMark"))) && (((lite_params) === (""))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_INT))))) ? "lite$extraCanvasScratchMark" : (Boolean(((((((lite_name) === ("scratchRewind"))) && (((lite_params) === ("mark=Int"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasScratchRewind" : ""))))))))))))))))))))))))))))))))));
+            return (Boolean(((((((lite_name) === ("Surface.open"))) && (((lite_params) === ("title=String|width=Int|height=Int"))))) && (((lite_result) === (lite_dSurf))))) ? "lite$extraCanvasOpen" : (Boolean(((((((lite_name) === ("Surface.poll"))) && (((lite_params) === ("surface=Surface@(handle:Int)"))))) && (((lite_result) === (lite_inp))))) ? "lite$extraCanvasPoll" : (Boolean(((((((lite_name) === ("Surface.present"))) && (((lite_params) === ("surface=Surface@(handle:Int)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasPresent" : (Boolean(((((((lite_name) === ("Surface.close"))) && (((lite_params) === ("surface=Surface@(handle:Int)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasClose" : (Boolean(((((((lite_name) === ("Surface.run"))) && (((lite_params) === ("surface=Surface@(handle:Int)|onFrame=fn(:FrameInput@(open:Bool,width:Int,height:Int,pointerX:Float,pointerY:Float,pointerDown:Bool,key:String,deltaMs:Int)):Bool"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasRun" : (Boolean(((((((lite_name) === ("Surface.clear"))) && (((lite_params) === ("surface=Surface@(handle:Int)|fill=Rgba<Float>@(r:Float,g:Float,b:Float,a:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasClear" : (Boolean(((((((lite_name) === ("Surface.fillRect"))) && (((lite_params) === ("surface=Surface@(handle:Int)|area=Rect@(x:Float,y:Float,width:Float,height:Float)|fill=Rgba<Float>@(r:Float,g:Float,b:Float,a:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasFillRect" : (Boolean(((((((lite_name) === ("Surface.strokeRect"))) && (((lite_params) === ("surface=Surface@(handle:Int)|area=Rect@(x:Float,y:Float,width:Float,height:Float)|lineWidth=Float|stroke=Rgba<Float>@(r:Float,g:Float,b:Float,a:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasStrokeRect" : (Boolean(((((((lite_name) === ("Surface.fillCircle"))) && (((lite_params) === ("surface=Surface@(handle:Int)|center=Point@(x:Float,y:Float)|radius=Float|fill=Rgba<Float>@(r:Float,g:Float,b:Float,a:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasFillCircle" : (Boolean(((((((lite_name) === ("Surface.strokeLine"))) && (((lite_params) === ("surface=Surface@(handle:Int)|start=Point@(x:Float,y:Float)|finish=Point@(x:Float,y:Float)|lineWidth=Float|stroke=Rgba<Float>@(r:Float,g:Float,b:Float,a:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasStrokeLine" : (Boolean(((((((lite_name) === ("Surface.drawText"))) && (((lite_params) === ("surface=Surface@(handle:Int)|content=String|at=Point@(x:Float,y:Float)|size=Float|fill=Rgba<Float>@(r:Float,g:Float,b:Float,a:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasDrawText" : (Boolean(((((((lite_name) === ("Surface.capture"))) && (((lite_params) === ("surface=Surface@(handle:Int)|outPath=String"))))) && (((lite_result) === ("(ok:Bool,error:String)"))))) ? "lite$extraCanvasCapture" : (Boolean(((((((lite_name) === ("Surface.setTargetFps"))) && (((lite_params) === ("surface=Surface@(handle:Int)|fps=Float"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasSetTargetFps" : (Boolean(((((((lite_name) === ("Surface.vitals"))) && (((lite_params) === ("surface=Surface@(handle:Int)"))))) && (((lite_result) === ("Vitals@(frameCount:Int,frameTimeMs:Float,avgFrameTimeMs:Float,fps:Float,targetFps:Float,cpuTimeMs:Float,memoryBytes:Int,heapAllocs:Int,liveBytes:Int,tempPeakBytes:Int)"))))) ? "lite$extraCanvasVitals" : (Boolean(((((((lite_name) === ("Surface.playTone"))) && (((lite_params) === ("surface=Surface@(handle:Int)|frequency=Int|durationMs=Int|volume=Int"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasPlayTone" : (Boolean(((((((lite_name) === ("Surface.bounds"))) && (((lite_params) === ("surface=Surface@(handle:Int)"))))) && (((lite_result) === ("Bounds@(x:Int,y:Int,width:Int,height:Int,fullscreen:Bool)"))))) ? "lite$extraCanvasBounds" : (Boolean(((((((lite_name) === ("Surface.resize"))) && (((lite_params) === ("surface=Surface@(handle:Int)|width=Int|height=Int"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasResize" : (Boolean(((((((lite_name) === ("Surface.setFullscreen"))) && (((lite_params) === ("surface=Surface@(handle:Int)|enabled=Bool"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasSetFullscreen" : (Boolean(((((((lite_name) === ("Surface.isKeyDown"))) && (((lite_params) === ("surface=Surface@(handle:Int)|key=String"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_BOOL))))) ? "lite$extraCanvasIsKeyDown" : (Boolean(((((((lite_name) === ("Surface.isKeyPressed"))) && (((lite_params) === ("surface=Surface@(handle:Int)|key=String"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_BOOL))))) ? "lite$extraCanvasIsKeyPressed" : (Boolean(((((((lite_name) === ("Surface.isKeyReleased"))) && (((lite_params) === ("surface=Surface@(handle:Int)|key=String"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_BOOL))))) ? "lite$extraCanvasIsKeyReleased" : (Boolean(((((((lite_name) === ("Surface.isPointerPressed"))) && (((lite_params) === ("surface=Surface@(handle:Int)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_BOOL))))) ? "lite$extraCanvasIsPointerPressed" : (Boolean(((((((lite_name) === ("Surface.isPointerReleased"))) && (((lite_params) === ("surface=Surface@(handle:Int)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_BOOL))))) ? "lite$extraCanvasIsPointerReleased" : (Boolean(((((((lite_name) === ("Surface.wheelDelta"))) && (((lite_params) === ("surface=Surface@(handle:Int)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_FLOAT))))) ? "lite$extraCanvasWheelDelta" : (Boolean(((((((lite_name) === ("Surface.setClipRect"))) && (((lite_params) === ("surface=Surface@(handle:Int)|area=Rect@(x:Float,y:Float,width:Float,height:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasSetClipRect" : (Boolean(((((((lite_name) === ("Surface.clearClipRect"))) && (((lite_params) === ("surface=Surface@(handle:Int)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasClearClipRect" : (Boolean(((((((lite_name) === ("Surface.fillTriangle"))) && (((lite_params) === ("surface=Surface@(handle:Int)|a=Point@(x:Float,y:Float)|b=Point@(x:Float,y:Float)|c=Point@(x:Float,y:Float)|fill=Rgba<Float>@(r:Float,g:Float,b:Float,a:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasFillTriangle" : (Boolean(((((((lite_name) === ("Texture.create"))) && (((lite_params) === ("width=Int|height=Int"))))) && (((lite_result) === (lite_dTex))))) ? "lite$extraCanvasCreateTexture" : (Boolean(((((((lite_name) === ("Texture.setPixel"))) && (((lite_params) === ("tex=Texture@(handle:Int,width:Int,height:Int)|x=Int|y=Int|fill=Rgba<Float>@(r:Float,g:Float,b:Float,a:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasSetTexturePixel" : (Boolean(((((((lite_name) === ("Surface.blit"))) && (((lite_params) === ("surface=Surface@(handle:Int)|tex=Texture@(handle:Int,width:Int,height:Int)|at=Point@(x:Float,y:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasBlit" : (Boolean(((((((lite_name) === ("Surface.blitScaled"))) && (((lite_params) === ("surface=Surface@(handle:Int)|tex=Texture@(handle:Int,width:Int,height:Int)|dest=Rect@(x:Float,y:Float,width:Float,height:Float)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasBlitScaled" : (Boolean(((((((lite_name) === ("Texture.destroy"))) && (((lite_params) === ("tex=Texture@(handle:Int,width:Int,height:Int)"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasDestroyTexture" : (Boolean(((((((lite_name) === ("scratchMark"))) && (((lite_params) === (""))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_INT))))) ? "lite$extraCanvasScratchMark" : (Boolean(((((((lite_name) === ("scratchRewind"))) && (((lite_params) === ("mark=Int"))))) && (((lite_result) === (lite$m$lib$lite$compiler$frontend__ir$VALUE_KIND_UNIT))))) ? "lite$extraCanvasScratchRewind" : ""))))))))))))))))))))))))))))))))));
         } else {
             return "";
         }
@@ -24899,15 +24899,15 @@ export function main(lite$write?: (text: string) => void): string {
         }
         const lite_rawLen = lite$textLength(lite_raw);
         void lite_rawLen;
-        if (((lite$textAt(lite_raw, lite$subtractInt(lite_rawLen, 1n, 44280), 44270)) === ("/"))) {
+        if (((lite$textAt(lite_raw, lite$subtractInt(lite_rawLen, 1n, 44286), 44276)) === ("/"))) {
             return "";
         }
         let lite_out = lite_raw;
         void lite_out;
-        if (((((lite_rawLen) > (4n))) && (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_raw, lite$subtractInt(lite_rawLen, 4n, 44373), ".lts")))) {
-            lite_out = lite$textSlice(lite_raw, 0n, lite$subtractInt(lite_rawLen, 4n, 44422), 44406);
-        } else if (((((lite_rawLen) > (3n))) && (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_raw, lite$subtractInt(lite_rawLen, 3n, 44481), ".lt")))) {
-            lite_out = lite$textSlice(lite_raw, 0n, lite$subtractInt(lite_rawLen, 3n, 44529), 44513);
+        if (((((lite_rawLen) > (4n))) && (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_raw, lite$subtractInt(lite_rawLen, 4n, 44379), ".lts")))) {
+            lite_out = lite$textSlice(lite_raw, 0n, lite$subtractInt(lite_rawLen, 4n, 44428), 44412);
+        } else if (((((lite_rawLen) > (3n))) && (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_raw, lite$subtractInt(lite_rawLen, 3n, 44487), ".lt")))) {
+            lite_out = lite$textSlice(lite_raw, 0n, lite$subtractInt(lite_rawLen, 3n, 44535), 44519);
         }
         if (((liteFn$lib$type$string$tp_String_op_indexOf(lite_out, ".", 0n)) >= (0n))) {
             return "";
@@ -24935,9 +24935,9 @@ export function main(lite$write?: (text: string) => void): string {
         if (((lite_eq) <= (0n))) {
             liteFn$lib$core$diag$fail(lite_prefix, (("invalid --builtin-mode specification: ") + (lite_spec)));
         }
-        const lite_target = lite$textSlice(lite_spec, 0n, lite_eq, 45363);
+        const lite_target = lite$textSlice(lite_spec, 0n, lite_eq, 45369);
         void lite_target;
-        const lite_mode = lite$textSlice(lite_spec, lite$addInt(lite_eq, 1n, 45403), lite$textLength(lite_spec), 45394);
+        const lite_mode = lite$textSlice(lite_spec, lite$addInt(lite_eq, 1n, 45409), lite$textLength(lite_spec), 45400);
         void lite_mode;
         if (((((lite_mode) !== (lite$m$lib$lite$compiler$frontend__ir$BUILTIN_MODE_BUILTIN))) && (((lite_mode) !== (lite$m$lib$lite$compiler$frontend__ir$BUILTIN_MODE_PURE))))) {
             liteFn$lib$core$diag$fail(lite_prefix, (("invalid --builtin-mode value: ") + (lite_mode)));
@@ -24946,10 +24946,10 @@ export function main(lite$write?: (text: string) => void): string {
         void lite_tLen;
         const lite_colon = liteFn$lib$type$string$tp_String_op_indexOf(lite_target, ":", 0n);
         void lite_colon;
-        if (((((lite_colon) > (0n))) && (((lite$addInt(lite_colon, 1n, 45670)) < (lite_tLen))))) {
-            const lite_modPart = lite$textSlice(lite_target, 0n, lite_colon, 45709);
+        if (((((lite_colon) > (0n))) && (((lite$addInt(lite_colon, 1n, 45676)) < (lite_tLen))))) {
+            const lite_modPart = lite$textSlice(lite_target, 0n, lite_colon, 45715);
             void lite_modPart;
-            const lite_fnPart = lite$textSlice(lite_target, lite$addInt(lite_colon, 1n, 45763), lite_tLen, 45751);
+            const lite_fnPart = lite$textSlice(lite_target, lite$addInt(lite_colon, 1n, 45769), lite_tLen, 45757);
             void lite_fnPart;
             const lite_normMod = liteFn$lib$lite$compiler$builtins__abi$normalizeBuiltinModule(lite_modPart);
             void lite_normMod;
@@ -24958,7 +24958,7 @@ export function main(lite$write?: (text: string) => void): string {
             }
             liteFn$lib$core$diag$fail(lite_prefix, (("invalid --builtin-mode function target: ") + (lite_target)));
         }
-        const lite_isLtsFile = (((((((lite_tLen) > (4n))) && (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_target, lite$subtractInt(lite_tLen, 4n, 46208), ".lts"))))) || ((((((lite_tLen) > (3n))) && (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_target, lite$subtractInt(lite_tLen, 3n, 46264), ".lt"))))));
+        const lite_isLtsFile = (((((((lite_tLen) > (4n))) && (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_target, lite$subtractInt(lite_tLen, 4n, 46214), ".lts"))))) || ((((((lite_tLen) > (3n))) && (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_target, lite$subtractInt(lite_tLen, 3n, 46270), ".lt"))))));
         void lite_isLtsFile;
         let lite_lastDot = (-1n);
         void lite_lastDot;
@@ -24971,12 +24971,12 @@ export function main(lite$write?: (text: string) => void): string {
                 break;
             }
             lite_lastDot = lite_found;
-            lite_scan = lite$addInt(lite_found, 1n, 46458);
+            lite_scan = lite$addInt(lite_found, 1n, 46464);
         }
-        if ((((((!(lite_isLtsFile))) && (((lite_lastDot) > (0n))))) && (((liteFn$lib$type$string$tp_String_op_indexOf(lite_target, "/", lite$addInt(lite_lastDot, 1n, 46538))) < (0n))))) {
-            const lite_modPart = lite$textSlice(lite_target, 0n, lite_lastDot, 46575);
+        if ((((((!(lite_isLtsFile))) && (((lite_lastDot) > (0n))))) && (((liteFn$lib$type$string$tp_String_op_indexOf(lite_target, "/", lite$addInt(lite_lastDot, 1n, 46544))) < (0n))))) {
+            const lite_modPart = lite$textSlice(lite_target, 0n, lite_lastDot, 46581);
             void lite_modPart;
-            const lite_fnPart = lite$textSlice(lite_target, lite$addInt(lite_lastDot, 1n, 46633), lite_tLen, 46619);
+            const lite_fnPart = lite$textSlice(lite_target, lite$addInt(lite_lastDot, 1n, 46639), lite_tLen, 46625);
             void lite_fnPart;
             if (((((liteFn$lib$type$string$tp_String_op_indexOf(lite_modPart, ".", 0n)) < (0n))) && (((lite_fnPart) !== (""))))) {
                 const lite_normMod = liteFn$lib$lite$compiler$builtins__abi$normalizeBuiltinModule(lite_modPart);
@@ -83315,199 +83315,289 @@ export function main(lite$write?: (text: string) => void): string {
         }
         const lite_usesTexture = ((((((((liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasCreateTexture")) || (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasSetTexturePixel")))) || (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasBlit")))) || (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasBlitScaled")))) || (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasDestroyTexture")));
         void lite_usesTexture;
+        const lite_usesOpen = liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasOpen");
+        void lite_usesOpen;
+        const lite_usesRun = liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasRun");
+        void lite_usesRun;
+        const lite_usesPoll = ((liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasPoll")) || (lite_usesRun));
+        void lite_usesPoll;
+        const lite_usesPresent = ((liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasPresent")) || (lite_usesRun));
+        void lite_usesPresent;
+        const lite_usesClose = ((liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasClose")) || (lite_usesRun));
+        void lite_usesClose;
+        const lite_usesSetTargetFps = liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasSetTargetFps");
+        void lite_usesSetTargetFps;
+        const lite_usesVitals = liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasVitals");
+        void lite_usesVitals;
+        const lite_usesClear = liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasClear");
+        void lite_usesClear;
+        const lite_usesStrokeRect = liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasStrokeRect");
+        void lite_usesStrokeRect;
+        const lite_usesDrawText = liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasDrawText");
+        void lite_usesDrawText;
+        const lite_usesFillRect = ((((liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasFillRect")) || (lite_usesStrokeRect))) || (lite_usesDrawText));
+        void lite_usesFillRect;
+        const lite_usesFillCircle = liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasFillCircle");
+        void lite_usesFillCircle;
+        const lite_usesStrokeLine = liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasStrokeLine");
+        void lite_usesStrokeLine;
+        const lite_usesFillTriangle = liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasFillTriangle");
+        void lite_usesFillTriangle;
+        const lite_usesBlit = liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasBlit");
+        void lite_usesBlit;
+        const lite_usesBlitScaled = liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasBlitScaled");
+        void lite_usesBlitScaled;
+        const lite_usesSetTexturePixel = liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasSetTexturePixel");
+        void lite_usesSetTexturePixel;
+        const lite_usesCapture = liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasCapture");
+        void lite_usesCapture;
+        const lite_usesSurfaceHost = ((((((((((((((lite_usesOpen) || (lite_usesPoll))) || (lite_usesPresent))) || (lite_usesClose))) || (lite_usesRun))) || (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasPlayTone")))) || (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasResize")))) || (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasSetFullscreen")));
+        void lite_usesSurfaceHost;
+        const lite_usesCanvasMap = ((((((((((((((((((((((((((((((((((((((lite_usesSurfaceHost) || (lite_usesSetTargetFps))) || (lite_usesVitals))) || (lite_usesClear))) || (lite_usesFillRect))) || (lite_usesFillCircle))) || (lite_usesStrokeLine))) || (lite_usesCapture))) || (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasBounds")))) || (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasIsKeyDown")))) || (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasIsKeyPressed")))) || (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasIsKeyReleased")))) || (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasIsPointerPressed")))) || (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasIsPointerReleased")))) || (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasWheelDelta")))) || (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasSetClipRect")))) || (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasClearClipRect")))) || (lite_usesFillTriangle))) || (lite_usesBlit))) || (lite_usesBlitScaled));
+        void lite_usesCanvasMap;
+        const lite_usesClampByte = ((((((((((lite_usesClear) || (lite_usesFillRect))) || (lite_usesFillCircle))) || (lite_usesStrokeLine))) || (lite_usesFillTriangle))) || (lite_usesSetTexturePixel));
+        void lite_usesClampByte;
+        const lite_usesBlend = ((((((((((lite_usesFillRect) || (lite_usesFillCircle))) || (lite_usesStrokeLine))) || (lite_usesFillTriangle))) || (lite_usesBlit))) || (lite_usesBlitScaled));
+        void lite_usesBlend;
+        const lite_usesPng = ((lite_usesPresent) || (lite_usesCapture));
+        void lite_usesPng;
         liteFn$lib$lite$compiler$emit__ts$outLine("declare const performance: { now(): number };");
-        liteFn$lib$lite$compiler$emit__ts$outLine("type LiteCanvasColor = { r: number; g: number; b: number; a: number };");
-        liteFn$lib$lite$compiler$emit__ts$outLine("type LiteCanvasPoint = { x: number; y: number };");
-        liteFn$lib$lite$compiler$emit__ts$outLine("type LiteCanvasRect = { x: number; y: number; width: number; height: number };");
-        liteFn$lib$lite$compiler$emit__ts$outLine("type LiteCanvasSurface = { handle: bigint };");
+        if (lite_usesClampByte) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("type LiteCanvasColor = { r: number; g: number; b: number; a: number };");
+        }
+        if (((((((((lite_usesFillCircle) || (lite_usesStrokeLine))) || (lite_usesDrawText))) || (lite_usesFillTriangle))) || (lite_usesBlit))) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("type LiteCanvasPoint = { x: number; y: number };");
+        }
+        if (((((lite_usesFillRect) || (lite_usesBlitScaled))) || (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasSetClipRect")))) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("type LiteCanvasRect = { x: number; y: number; width: number; height: number };");
+        }
+        if (lite_usesCanvasMap) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("type LiteCanvasSurface = { handle: bigint };");
+        }
         if (lite_usesTexture) {
             liteFn$lib$lite$compiler$emit__ts$outLine("type LiteCanvasTexture = { handle: bigint; width: bigint; height: bigint };");
         }
-        liteFn$lib$lite$compiler$emit__ts$outLine("type LiteCanvasInput = { open: boolean; width: bigint; height: bigint; pointerX: number; pointerY: number; pointerDown: boolean; key: string; deltaMs: bigint };");
-        liteFn$lib$lite$compiler$emit__ts$outLine("type LiteCanvasVitals = { frameCount: bigint; frameTimeMs: number; avgFrameTimeMs: number; fps: number; targetFps: number; cpuTimeMs: number; memoryBytes: bigint; heapAllocs: bigint; liveBytes: bigint; tempPeakBytes: bigint };");
+        if (((((lite_usesPoll) || (lite_usesRun))) || (lite_usesSurfaceHost))) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("type LiteCanvasInput = { open: boolean; width: bigint; height: bigint; pointerX: number; pointerY: number; pointerDown: boolean; key: string; deltaMs: bigint };");
+        }
+        if (lite_usesVitals) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("type LiteCanvasVitals = { frameCount: bigint; frameTimeMs: number; avgFrameTimeMs: number; fps: number; targetFps: number; cpuTimeMs: number; memoryBytes: bigint; heapAllocs: bigint; liveBytes: bigint; tempPeakBytes: bigint };");
+        }
         if (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasBounds")) {
             liteFn$lib$lite$compiler$emit__ts$outLine("type LiteCanvasBounds = { x: bigint; y: bigint; width: bigint; height: bigint; fullscreen: boolean };");
         }
-        liteFn$lib$lite$compiler$emit__ts$outLine("interface LiteCanvasState { w: number; h: number; x: number; y: number; fullscreen: boolean; title: string; pixels: Uint8Array; hasClip: boolean; clipX0: number; clipY0: number; clipX1: number; clipY1: number; open: boolean; pointerX: number; pointerY: number; pointerDown: boolean; prevPointerDown: boolean; pointerPressed: boolean; pointerReleased: boolean; key: string; keysDown: Set<string>; prevKeysDown: Set<string>; keysPressed: Set<string>; keysReleased: Set<string>; wheelDelta: number; pendingWheelDelta: number; lastMs: number; pendingDeltaMs: number; frameStartMs: number; frameCount: number; targetFps: number; lastFrameMs: number; avgFrameMs: number; headless: boolean; asyncRunning: boolean; dir: string; child: any; }");
+        if (lite_usesCanvasMap) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("interface LiteCanvasState { w: number; h: number; x: number; y: number; fullscreen: boolean; title: string; pixels: Uint8Array; hasClip: boolean; clipX0: number; clipY0: number; clipX1: number; clipY1: number; open: boolean; pointerX: number; pointerY: number; pointerDown: boolean; prevPointerDown: boolean; pointerPressed: boolean; pointerReleased: boolean; key: string; keysDown: Set<string>; prevKeysDown: Set<string>; keysPressed: Set<string>; keysReleased: Set<string>; wheelDelta: number; pendingWheelDelta: number; lastMs: number; pendingDeltaMs: number; frameStartMs: number; frameCount: number; targetFps: number; lastFrameMs: number; avgFrameMs: number; headless: boolean; asyncRunning: boolean; dir: string; child: any; }");
+        }
         if (lite_usesTexture) {
             liteFn$lib$lite$compiler$emit__ts$outLine("interface LiteTextureState { w: number; h: number; pixels: Uint8Array; }");
         }
-        liteFn$lib$lite$compiler$emit__ts$outLine("interface LiteSurfaceHostApi { poll: () => LiteCanvasInput; present: () => void; close: () => void; }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("interface LiteSurfaceHost {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    open?: (id: number, title: string, width: number, height: number, state: LiteCanvasState) => void;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    poll?: (id: number, state: LiteCanvasState) => void;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    present?: (id: number, state: LiteCanvasState) => void;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    close?: (id: number, state: LiteCanvasState) => void;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    playTone?: (id: number, frequency: number, durationMs: number, volume: number) => void;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    resize?: (id: number, width: number, height: number, state: LiteCanvasState) => void;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    setFullscreen?: (id: number, enabled: boolean, state: LiteCanvasState) => void;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    run?: (surface: LiteCanvasSurface, state: LiteCanvasState, onFrame: (inp: LiteCanvasInput) => boolean, api: LiteSurfaceHostApi) => boolean;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("}");
-        liteFn$lib$lite$compiler$emit__ts$outLine("function lite$surfaceHost(): LiteSurfaceHost | null {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const h = (globalThis as { __liteSurfaceHost?: LiteSurfaceHost }).__liteSurfaceHost;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    return h && typeof h === \"object\" ? h : null;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("}");
-        liteFn$lib$lite$compiler$emit__ts$outLine("const lite$canvasMap = new Map<number, LiteCanvasState>();");
+        if (lite_usesSurfaceHost) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("interface LiteSurfaceHostApi { poll: () => LiteCanvasInput; present: () => void; close: () => void; }");
+            liteFn$lib$lite$compiler$emit__ts$outLine("interface LiteSurfaceHost {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    open?: (id: number, title: string, width: number, height: number, state: LiteCanvasState) => void;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    poll?: (id: number, state: LiteCanvasState) => void;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    present?: (id: number, state: LiteCanvasState) => void;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    close?: (id: number, state: LiteCanvasState) => void;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    playTone?: (id: number, frequency: number, durationMs: number, volume: number) => void;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    resize?: (id: number, width: number, height: number, state: LiteCanvasState) => void;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    setFullscreen?: (id: number, enabled: boolean, state: LiteCanvasState) => void;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    run?: (surface: LiteCanvasSurface, state: LiteCanvasState, onFrame: (inp: LiteCanvasInput) => boolean, api: LiteSurfaceHostApi) => boolean;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("}");
+        }
+        if (lite_usesSurfaceHost) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("function lite$surfaceHost(): LiteSurfaceHost | null {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const h = (globalThis as { __liteSurfaceHost?: LiteSurfaceHost }).__liteSurfaceHost;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    return h && typeof h === \"object\" ? h : null;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("}");
+        }
+        if (lite_usesCanvasMap) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("const lite$canvasMap = new Map<number, LiteCanvasState>();");
+        }
         if (lite_usesTexture) {
             liteFn$lib$lite$compiler$emit__ts$outLine("const lite$textureMap = new Map<number, LiteTextureState>();");
         }
-        liteFn$lib$lite$compiler$emit__ts$outLine("let lite$canvasSleepArr: Int32Array | null = null;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("let lite$canvasNextId = 1;");
-        if (lite_usesTexture) {
+        if (lite_usesPresent) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("let lite$canvasSleepArr: Int32Array | null = null;");
+        }
+        if (lite_usesOpen) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("let lite$canvasNextId = 1;");
+        }
+        if (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasCreateTexture")) {
             liteFn$lib$lite$compiler$emit__ts$outLine("let lite$textureNextId = 1;");
         }
-        liteFn$lib$lite$compiler$emit__ts$outLine("function lite$canvasClampByte(v: number): number { if (!(v > 0)) return 0; if (v >= 1) return 255; return Math.round(v * 255); }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("function lite$canvasBlend(s: LiteCanvasState, x: number, y: number, r: number, g: number, b: number, a: number): void {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    if (x < 0 || y < 0 || x >= s.w || y >= s.h || a <= 0) return;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    if (s.hasClip && (x < s.clipX0 || y < s.clipY0 || x >= s.clipX1 || y >= s.clipY1)) return;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const idx = (y * s.w + x) * 4;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    if (a >= 255) { s.pixels[idx] = r; s.pixels[idx + 1] = g; s.pixels[idx + 2] = b; s.pixels[idx + 3] = 255; return; }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const inv = 255 - a;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    s.pixels[idx] = (r * a + s.pixels[idx]! * inv + 127) >> 8;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    s.pixels[idx + 1] = (g * a + s.pixels[idx + 1]! * inv + 127) >> 8;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    s.pixels[idx + 2] = (b * a + s.pixels[idx + 2]! * inv + 127) >> 8;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    s.pixels[idx + 3] = Math.min(255, a + ((s.pixels[idx + 3]! * inv + 127) >> 8));");
-        liteFn$lib$lite$compiler$emit__ts$outLine("}");
-        liteFn$lib$lite$compiler$emit__ts$outLine("const lite$canvasFont95: readonly (readonly number[])[] = [");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    [0,0,0,0,0,0,0], [4,4,4,4,4,0,4], [10,10,10,0,0,0,0], [10,10,31,10,31,10,10], [4,15,20,14,5,30,4], [24,25,2,4,8,19,3], [12,18,20,8,21,18,13], [4,4,8,0,0,0,0],");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    [2,4,8,8,8,4,2], [8,4,2,2,2,4,8], [0,4,21,14,21,4,0], [0,4,4,31,4,4,0], [0,0,0,0,0,4,8], [0,0,0,31,0,0,0], [0,0,0,0,0,12,12], [1,2,2,4,8,8,16],");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    [14,17,19,21,25,17,14], [4,12,4,4,4,4,14], [14,17,1,2,4,8,31], [30,1,1,14,1,1,30], [2,6,10,18,31,2,2], [31,16,30,1,1,17,14], [14,16,30,17,17,17,14], [31,1,2,4,8,8,8],");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    [14,17,17,14,17,17,14], [14,17,17,15,1,1,14], [0,4,4,0,4,4,0], [0,4,4,0,4,4,8], [2,4,8,16,8,4,2], [0,0,31,0,31,0,0], [8,4,2,1,2,4,8], [14,17,1,2,4,0,4],");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    [14,17,23,21,23,16,14], [14,17,17,31,17,17,17], [30,17,17,30,17,17,30], [14,17,16,16,16,17,14], [28,18,17,17,17,18,28], [31,16,16,30,16,16,31], [31,16,16,30,16,16,16], [14,17,16,23,17,17,15],");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    [17,17,17,31,17,17,17], [14,4,4,4,4,4,14], [7,2,2,2,18,18,12], [17,18,20,24,20,18,17], [16,16,16,16,16,16,31], [17,27,21,21,17,17,17], [17,25,21,19,17,17,17], [14,17,17,17,17,17,14],");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    [30,17,17,30,16,16,16], [14,17,17,17,21,18,13], [30,17,17,30,20,18,17], [15,16,16,14,1,1,30], [31,4,4,4,4,4,4], [17,17,17,17,17,17,14], [17,17,17,17,17,10,4], [17,17,17,21,21,27,17],");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    [17,17,10,4,10,17,17], [17,17,10,4,4,4,4], [31,1,2,4,8,16,31], [14,8,8,8,8,8,14], [16,8,8,4,2,2,1], [14,2,2,2,2,2,14], [4,10,17,0,0,0,0], [0,0,0,0,0,0,31],");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    [8,4,2,0,0,0,0], [0,0,14,1,15,17,15], [16,16,22,25,17,17,30], [0,0,15,16,16,17,14], [1,1,13,19,17,17,15], [0,0,14,17,31,16,14], [6,9,8,28,8,8,8], [0,15,17,17,15,1,14],");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    [16,16,22,25,17,17,17], [4,0,12,4,4,4,14], [2,0,6,2,2,18,12], [16,16,18,20,24,20,18], [12,4,4,4,4,4,14], [0,0,26,21,21,17,17], [0,0,22,25,17,17,17], [0,0,14,17,17,17,14],");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    [0,0,30,17,30,16,16], [0,0,13,19,15,1,1], [0,0,22,25,16,16,16], [0,0,15,16,14,1,30], [8,8,28,8,8,9,6], [0,0,17,17,17,19,13], [0,0,17,17,17,10,4], [0,0,17,17,21,21,10],");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    [0,0,17,10,4,10,17], [0,0,17,17,15,1,14], [0,0,31,2,4,8,31], [6,8,8,24,8,8,6], [4,4,4,4,4,4,4], [12,2,2,3,2,2,12], [0,0,8,21,2,0,0]");
-        liteFn$lib$lite$compiler$emit__ts$outLine("];");
-        liteFn$lib$lite$compiler$emit__ts$outLine("function lite$canvasCrc32(buf: Uint8Array): number {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    let c = 0xffffffff;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    for (let i = 0; i < buf.length; i += 1) { c ^= buf[i]!; for (let k = 0; k < 8; k += 1) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    return (c ^ 0xffffffff) >>> 0;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("}");
-        liteFn$lib$lite$compiler$emit__ts$outLine("function lite$canvasPngChunk(type: string, data: Uint8Array): Uint8Array {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const out = new Uint8Array(12 + data.length);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const dv = new DataView(out.buffer);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    dv.setUint32(0, data.length, false);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    for (let i = 0; i < 4; i += 1) out[4 + i] = type.charCodeAt(i);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    out.set(data, 8);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    dv.setUint32(8 + data.length, lite$canvasCrc32(out.subarray(4, 8 + data.length)), false);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    return out;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("}");
-        liteFn$lib$lite$compiler$emit__ts$outLine("function lite$canvasEncodePng(s: LiteCanvasState): Uint8Array {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const zlib = (process as any).getBuiltinModule('node:zlib');");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const ihdr = new Uint8Array(13); const dv = new DataView(ihdr.buffer);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    dv.setUint32(0, s.w, false); dv.setUint32(4, s.h, false); ihdr[8] = 8; ihdr[9] = 6;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const raw = new Uint8Array(s.h * (1 + s.w * 4));");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    for (let y = 0; y < s.h; y += 1) { raw[y * (1 + s.w * 4)] = 0; raw.set(s.pixels.subarray(y * s.w * 4, (y + 1) * s.w * 4), y * (1 + s.w * 4) + 1); }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const idat = new Uint8Array(zlib.deflateSync(raw));");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const c1 = lite$canvasPngChunk('IHDR', ihdr); const c2 = lite$canvasPngChunk('IDAT', idat); const c3 = lite$canvasPngChunk('IEND', new Uint8Array(0));");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const out = new Uint8Array(sig.length + c1.length + c2.length + c3.length);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    out.set(sig, 0); out.set(c1, sig.length); out.set(c2, sig.length + c1.length); out.set(c3, sig.length + c1.length + c2.length);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    return out;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("}");
-        liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasOpen(title: string, width: bigint, height: bigint): LiteCanvasSurface {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const w = Math.max(1, Number(width)); const h = Math.max(1, Number(height));");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const id = lite$canvasNextId++;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const host = lite$surfaceHost();");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const headless = !host && typeof process !== 'undefined' && process.env['LITE_CANVAS_HEADLESS'] === '1';");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    let dir = ''; let child: any = null;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    if (!host && !headless) {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        const fs = (process as any).getBuiltinModule('node:fs');");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        const os = (process as any).getBuiltinModule('node:os');");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        const pathMod = (process as any).getBuiltinModule('node:path');");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        const cp = (process as any).getBuiltinModule('node:child_process');");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        dir = fs.mkdtempSync(pathMod.join(os.tmpdir(), 'lite-canvas-'));");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        const bridge = `const http=require('node:http'),fs=require('node:fs'),cp=require('node:child_process');` +");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        `const dir=process.argv[1],title=process.argv[2],w=Number(process.argv[3]),h=Number(process.argv[4]);` +");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        `let st={open:true,width:w,height:h,pointerX:0,pointerY:0,pointerDown:false,key:''};` +");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        `const writeSt=()=>{try{fs.writeFileSync(dir+'/state.json',JSON.stringify(st));}catch{}};writeSt();` +");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        `const html='<!doctype html><html><head><meta charset=utf-8><title>'+title+'</title><style>body{margin:0;background:#111;display:flex;align-items:center;justify-content:center;height:100vh;overflow:hidden}canvas{box-shadow:0 8px 32px rgba(0,0,0,.6);image-rendering:auto}</style></head><body><canvas id=c width='+w+' height='+h+'></canvas><script>const c=document.getElementById(\"c\"),ctx=c.getContext(\"2d\");let busy=false;async function tick(){if(!busy){busy=true;try{const r=await fetch(\"/frame?t=\"+Date.now());if(r.ok){const b=await r.blob();const bm=await createImageBitmap(b);ctx.drawImage(bm,0,0);bm.close();}}catch{}busy=false;}requestAnimationFrame(tick);}tick();function send(p){fetch(\"/ev\",{method:\"POST\",body:JSON.stringify(p)}).catch(()=>{});}c.onmousemove=e=>{const r=c.getBoundingClientRect();send({pointerX:e.clientX-r.left,pointerY:e.clientY-r.top});};c.onmousedown=()=>send({pointerDown:true});window.onmouseup=()=>send({pointerDown:false});window.onkeydown=e=>send({key:e.key});window.onbeforeunload=()=>navigator.sendBeacon(\"/ev\",JSON.stringify({open:false}));</script></body></html>';` +");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        `const srv=http.createServer((req,res)=>{if(req.url==='/'){res.writeHead(200,{'content-type':'text/html'});res.end(html);return;}if(req.url&&req.url.startsWith('/frame')){try{const b=fs.readFileSync(dir+'/frame.png');res.writeHead(200,{'content-type':'image/png','cache-control':'no-store'});res.end(b);}catch{res.writeHead(204);res.end();}return;}if(req.url==='/ev'){let d='';req.on('data',c=>d+=c);req.on('end',()=>{try{Object.assign(st,JSON.parse(d));writeSt();if(!st.open)setTimeout(()=>process.exit(0),50);}catch{}res.writeHead(204);res.end();});return;}res.writeHead(404);res.end();});` +");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        `srv.listen(0,'127.0.0.1',()=>{const u='http://127.0.0.1:'+srv.address().port+'/';const cmd=process.platform==='darwin'?'open':process.platform==='win32'?'cmd':'xdg-open';const a=process.platform==='win32'?['/c','start','',u]:[u];cp.spawn(cmd,a,{stdio:'ignore',detached:true}).unref();});`;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        child = cp.spawn(process.execPath, ['-e', bridge, dir, title, String(w), String(h)], { stdio: 'ignore' });");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const nowMs = performance.now();");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const state: LiteCanvasState = { w, h, x: 120, y: 120, fullscreen: false, title, pixels: new Uint8Array(w * h * 4), hasClip: false, clipX0: 0, clipY0: 0, clipX1: w, clipY1: h, open: true, pointerX: 0, pointerY: 0, pointerDown: false, prevPointerDown: false, pointerPressed: false, pointerReleased: false, key: '', keysDown: new Set<string>(), prevKeysDown: new Set<string>(), keysPressed: new Set<string>(), keysReleased: new Set<string>(), wheelDelta: 0, pendingWheelDelta: 0, lastMs: nowMs, pendingDeltaMs: -1, frameStartMs: nowMs, frameCount: 0, targetFps: 60.0, lastFrameMs: 0, avgFrameMs: 0, headless, asyncRunning: false, dir, child };");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    lite$canvasMap.set(id, state);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    if (host && host.open) host.open(id, title, w, h, state);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    return { handle: BigInt(id) };");
-        liteFn$lib$lite$compiler$emit__ts$outLine("}");
-        liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasPoll(surface: LiteCanvasSurface): LiteCanvasInput {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const id = Number(surface.handle);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const s = lite$canvasMap.get(id);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    if (!s) return { open: false, width: 0n, height: 0n, pointerX: 0, pointerY: 0, pointerDown: false, key: '', deltaMs: 0n };");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const host = lite$surfaceHost();");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    if (host && host.poll) {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        host.poll(id, s);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    } else if (!s.headless && s.dir) {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        const fs = (process as any).getBuiltinModule('node:fs');");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        try { const st = JSON.parse(fs.readFileSync(s.dir + '/state.json', 'utf8')); s.open = Boolean(st.open); s.pointerX = Number(st.pointerX || 0); s.pointerY = Number(st.pointerY || 0); s.pointerDown = Boolean(st.pointerDown); s.key = String(st.key || ''); } catch {}");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const now = performance.now(); const dt = s.pendingDeltaMs >= 0 ? s.pendingDeltaMs : Math.max(0, Math.round(now - s.lastMs)); s.pendingDeltaMs = -1; s.lastMs = now;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const k = s.key; s.key = '';");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    s.keysPressed.clear(); s.keysReleased.clear();");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    for (const dk of s.keysDown) { if (!s.prevKeysDown.has(dk)) s.keysPressed.add(dk); }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    if (k && !s.prevKeysDown.has(k)) s.keysPressed.add(k);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    for (const pk of s.prevKeysDown) { if (!s.keysDown.has(pk)) s.keysReleased.add(pk); }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    s.prevKeysDown = new Set(s.keysDown);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    s.pointerPressed = s.pointerDown && !s.prevPointerDown;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    s.pointerReleased = !s.pointerDown && s.prevPointerDown;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    s.prevPointerDown = s.pointerDown;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    s.wheelDelta = s.pendingWheelDelta; s.pendingWheelDelta = 0;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    return { open: s.open, width: BigInt(s.w), height: BigInt(s.h), pointerX: s.pointerX, pointerY: s.pointerY, pointerDown: s.pointerDown, key: k, deltaMs: BigInt(dt) };");
-        liteFn$lib$lite$compiler$emit__ts$outLine("}");
-        liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasPresent(surface: LiteCanvasSurface): void {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const id = Number(surface.handle);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const s = lite$canvasMap.get(id);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    if (!s) return;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const host = lite$surfaceHost();");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    if (!host && !s.headless && s.dir) {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        const fs = (process as any).getBuiltinModule('node:fs');");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        const tmp = s.dir + '/frame.tmp'; const dst = s.dir + '/frame.png';");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        try { fs.writeFileSync(tmp, lite$canvasEncodePng(s)); fs.renameSync(tmp, dst); } catch {}");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    if (!host && !s.headless && s.targetFps > 0 && typeof SharedArrayBuffer !== 'undefined') {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        if (!lite$canvasSleepArr) lite$canvasSleepArr = new Int32Array(new SharedArrayBuffer(4));");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        const targetMs = 1000.0 / s.targetFps;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        const elapsed = performance.now() - s.frameStartMs;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        const rem = Math.floor(targetMs - elapsed);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        if (rem >= 1) Atomics.wait(lite$canvasSleepArr, 0, 0, rem);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const endMs = performance.now();");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const frameMs = Math.max(0.0001, endMs - s.frameStartMs);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    s.frameStartMs = endMs;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    s.frameCount += 1;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    s.lastFrameMs = frameMs;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    s.avgFrameMs = s.avgFrameMs <= 0 ? frameMs : s.avgFrameMs * 0.85 + frameMs * 0.15;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    if (host && host.present) host.present(id, s);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("}");
-        liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasSetTargetFps(surface: LiteCanvasSurface, fps: number): void {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s) return;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    s.targetFps = fps > 0 ? fps : 0;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("}");
-        liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasVitals(surface: LiteCanvasSurface): LiteCanvasVitals {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const s = lite$canvasMap.get(Number(surface.handle));");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const hasProc = typeof process !== 'undefined' && typeof (process as any).cpuUsage === 'function' && typeof (process as any).memoryUsage === 'function';");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    let cpuMs = 0; let rss = BigInt(s ? s.pixels.byteLength : 0);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    if (hasProc) { const cpu = (process as any).cpuUsage(); cpuMs = (cpu.user + cpu.system) / 1000.0; rss = BigInt((process as any).memoryUsage().rss); }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    if (!s) return { frameCount: 0n, frameTimeMs: 0, avgFrameTimeMs: 0, fps: 0, targetFps: 0, cpuTimeMs: cpuMs, memoryBytes: rss, heapAllocs: 0n, liveBytes: 0n, tempPeakBytes: 0n };");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const fps = s.avgFrameMs > 0 ? 1000.0 / s.avgFrameMs : 0;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    return { frameCount: BigInt(s.frameCount), frameTimeMs: s.lastFrameMs, avgFrameTimeMs: s.avgFrameMs, fps, targetFps: s.targetFps, cpuTimeMs: cpuMs, memoryBytes: rss, heapAllocs: 0n, liveBytes: 0n, tempPeakBytes: 0n };");
-        liteFn$lib$lite$compiler$emit__ts$outLine("}");
-        liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasClose(surface: LiteCanvasSurface): void {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const id = Number(surface.handle); const s = lite$canvasMap.get(id);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    if (!s || s.asyncRunning) return; s.open = false;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const host = lite$surfaceHost();");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    if (host && host.close) host.close(id, s);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    if (s.child) { try { s.child.kill(); } catch {} }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    if (s.dir) { const fs = (process as any).getBuiltinModule('node:fs'); try { fs.rmSync(s.dir, { recursive: true, force: true }); } catch {} }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    lite$canvasMap.delete(id);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("}");
-        if (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasRun")) {
+        if (lite_usesClampByte) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("function lite$canvasClampByte(v: number): number { if (!(v > 0)) return 0; if (v >= 1) return 255; return Math.round(v * 255); }");
+        }
+        if (lite_usesBlend) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("function lite$canvasBlend(s: LiteCanvasState, x: number, y: number, r: number, g: number, b: number, a: number): void {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    if (x < 0 || y < 0 || x >= s.w || y >= s.h || a <= 0) return;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    if (s.hasClip && (x < s.clipX0 || y < s.clipY0 || x >= s.clipX1 || y >= s.clipY1)) return;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const idx = (y * s.w + x) * 4;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    if (a >= 255) { s.pixels[idx] = r; s.pixels[idx + 1] = g; s.pixels[idx + 2] = b; s.pixels[idx + 3] = 255; return; }");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const inv = 255 - a;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    s.pixels[idx] = (r * a + s.pixels[idx]! * inv + 127) >> 8;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    s.pixels[idx + 1] = (g * a + s.pixels[idx + 1]! * inv + 127) >> 8;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    s.pixels[idx + 2] = (b * a + s.pixels[idx + 2]! * inv + 127) >> 8;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    s.pixels[idx + 3] = Math.min(255, a + ((s.pixels[idx + 3]! * inv + 127) >> 8));");
+            liteFn$lib$lite$compiler$emit__ts$outLine("}");
+        }
+        if (lite_usesDrawText) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("const lite$canvasFont95: readonly (readonly number[])[] = [");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    [0,0,0,0,0,0,0], [4,4,4,4,4,0,4], [10,10,10,0,0,0,0], [10,10,31,10,31,10,10], [4,15,20,14,5,30,4], [24,25,2,4,8,19,3], [12,18,20,8,21,18,13], [4,4,8,0,0,0,0],");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    [2,4,8,8,8,4,2], [8,4,2,2,2,4,8], [0,4,21,14,21,4,0], [0,4,4,31,4,4,0], [0,0,0,0,0,4,8], [0,0,0,31,0,0,0], [0,0,0,0,0,12,12], [1,2,2,4,8,8,16],");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    [14,17,19,21,25,17,14], [4,12,4,4,4,4,14], [14,17,1,2,4,8,31], [30,1,1,14,1,1,30], [2,6,10,18,31,2,2], [31,16,30,1,1,17,14], [14,16,30,17,17,17,14], [31,1,2,4,8,8,8],");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    [14,17,17,14,17,17,14], [14,17,17,15,1,1,14], [0,4,4,0,4,4,0], [0,4,4,0,4,4,8], [2,4,8,16,8,4,2], [0,0,31,0,31,0,0], [8,4,2,1,2,4,8], [14,17,1,2,4,0,4],");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    [14,17,23,21,23,16,14], [14,17,17,31,17,17,17], [30,17,17,30,17,17,30], [14,17,16,16,16,17,14], [28,18,17,17,17,18,28], [31,16,16,30,16,16,31], [31,16,16,30,16,16,16], [14,17,16,23,17,17,15],");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    [17,17,17,31,17,17,17], [14,4,4,4,4,4,14], [7,2,2,2,18,18,12], [17,18,20,24,20,18,17], [16,16,16,16,16,16,31], [17,27,21,21,17,17,17], [17,25,21,19,17,17,17], [14,17,17,17,17,17,14],");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    [30,17,17,30,16,16,16], [14,17,17,17,21,18,13], [30,17,17,30,20,18,17], [15,16,16,14,1,1,30], [31,4,4,4,4,4,4], [17,17,17,17,17,17,14], [17,17,17,17,17,10,4], [17,17,17,21,21,27,17],");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    [17,17,10,4,10,17,17], [17,17,10,4,4,4,4], [31,1,2,4,8,16,31], [14,8,8,8,8,8,14], [16,8,8,4,2,2,1], [14,2,2,2,2,2,14], [4,10,17,0,0,0,0], [0,0,0,0,0,0,31],");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    [8,4,2,0,0,0,0], [0,0,14,1,15,17,15], [16,16,22,25,17,17,30], [0,0,15,16,16,17,14], [1,1,13,19,17,17,15], [0,0,14,17,31,16,14], [6,9,8,28,8,8,8], [0,15,17,17,15,1,14],");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    [16,16,22,25,17,17,17], [4,0,12,4,4,4,14], [2,0,6,2,2,18,12], [16,16,18,20,24,20,18], [12,4,4,4,4,4,14], [0,0,26,21,21,17,17], [0,0,22,25,17,17,17], [0,0,14,17,17,17,14],");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    [0,0,30,17,30,16,16], [0,0,13,19,15,1,1], [0,0,22,25,16,16,16], [0,0,15,16,14,1,30], [8,8,28,8,8,9,6], [0,0,17,17,17,19,13], [0,0,17,17,17,10,4], [0,0,17,17,21,21,10],");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    [0,0,17,10,4,10,17], [0,0,17,17,15,1,14], [0,0,31,2,4,8,31], [6,8,8,24,8,8,6], [4,4,4,4,4,4,4], [12,2,2,3,2,2,12], [0,0,8,21,2,0,0]");
+            liteFn$lib$lite$compiler$emit__ts$outLine("];");
+        }
+        if (lite_usesPng) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("function lite$canvasCrc32(buf: Uint8Array): number {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    let c = 0xffffffff;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    for (let i = 0; i < buf.length; i += 1) { c ^= buf[i]!; for (let k = 0; k < 8; k += 1) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); }");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    return (c ^ 0xffffffff) >>> 0;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("}");
+            liteFn$lib$lite$compiler$emit__ts$outLine("function lite$canvasPngChunk(type: string, data: Uint8Array): Uint8Array {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const out = new Uint8Array(12 + data.length);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const dv = new DataView(out.buffer);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    dv.setUint32(0, data.length, false);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    for (let i = 0; i < 4; i += 1) out[4 + i] = type.charCodeAt(i);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    out.set(data, 8);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    dv.setUint32(8 + data.length, lite$canvasCrc32(out.subarray(4, 8 + data.length)), false);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    return out;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("}");
+            liteFn$lib$lite$compiler$emit__ts$outLine("function lite$canvasEncodePng(s: LiteCanvasState): Uint8Array {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const zlib = (process as any).getBuiltinModule('node:zlib');");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const ihdr = new Uint8Array(13); const dv = new DataView(ihdr.buffer);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    dv.setUint32(0, s.w, false); dv.setUint32(4, s.h, false); ihdr[8] = 8; ihdr[9] = 6;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const raw = new Uint8Array(s.h * (1 + s.w * 4));");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    for (let y = 0; y < s.h; y += 1) { raw[y * (1 + s.w * 4)] = 0; raw.set(s.pixels.subarray(y * s.w * 4, (y + 1) * s.w * 4), y * (1 + s.w * 4) + 1); }");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const idat = new Uint8Array(zlib.deflateSync(raw));");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const c1 = lite$canvasPngChunk('IHDR', ihdr); const c2 = lite$canvasPngChunk('IDAT', idat); const c3 = lite$canvasPngChunk('IEND', new Uint8Array(0));");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const out = new Uint8Array(sig.length + c1.length + c2.length + c3.length);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    out.set(sig, 0); out.set(c1, sig.length); out.set(c2, sig.length + c1.length); out.set(c3, sig.length + c1.length + c2.length);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    return out;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("}");
+        }
+        if (lite_usesOpen) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasOpen(title: string, width: bigint, height: bigint): LiteCanvasSurface {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const w = Math.max(1, Number(width)); const h = Math.max(1, Number(height));");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const id = lite$canvasNextId++;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const host = lite$surfaceHost();");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const headless = !host && typeof process !== 'undefined' && process.env['LITE_CANVAS_HEADLESS'] === '1';");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    let dir = ''; let child: any = null;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    if (!host && !headless) {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        const fs = (process as any).getBuiltinModule('node:fs');");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        const os = (process as any).getBuiltinModule('node:os');");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        const pathMod = (process as any).getBuiltinModule('node:path');");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        const cp = (process as any).getBuiltinModule('node:child_process');");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        dir = fs.mkdtempSync(pathMod.join(os.tmpdir(), 'lite-canvas-'));");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        const bridge = `const http=require('node:http'),fs=require('node:fs'),cp=require('node:child_process');` +");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        `const dir=process.argv[1],title=process.argv[2],w=Number(process.argv[3]),h=Number(process.argv[4]);` +");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        `let st={open:true,width:w,height:h,pointerX:0,pointerY:0,pointerDown:false,key:''};` +");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        `const writeSt=()=>{try{fs.writeFileSync(dir+'/state.json',JSON.stringify(st));}catch{}};writeSt();` +");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        `const html='<!doctype html><html><head><meta charset=utf-8><title>'+title+'</title><style>body{margin:0;background:#111;display:flex;align-items:center;justify-content:center;height:100vh;overflow:hidden}canvas{box-shadow:0 8px 32px rgba(0,0,0,.6);image-rendering:auto}</style></head><body><canvas id=c width='+w+' height='+h+'></canvas><script>const c=document.getElementById(\"c\"),ctx=c.getContext(\"2d\");let busy=false;async function tick(){if(!busy){busy=true;try{const r=await fetch(\"/frame?t=\"+Date.now());if(r.ok){const b=await r.blob();const bm=await createImageBitmap(b);ctx.drawImage(bm,0,0);bm.close();}}catch{}busy=false;}requestAnimationFrame(tick);}tick();function send(p){fetch(\"/ev\",{method:\"POST\",body:JSON.stringify(p)}).catch(()=>{});}c.onmousemove=e=>{const r=c.getBoundingClientRect();send({pointerX:e.clientX-r.left,pointerY:e.clientY-r.top});};c.onmousedown=()=>send({pointerDown:true});window.onmouseup=()=>send({pointerDown:false});window.onkeydown=e=>send({key:e.key});window.onbeforeunload=()=>navigator.sendBeacon(\"/ev\",JSON.stringify({open:false}));</script></body></html>';` +");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        `const srv=http.createServer((req,res)=>{if(req.url==='/'){res.writeHead(200,{'content-type':'text/html'});res.end(html);return;}if(req.url&&req.url.startsWith('/frame')){try{const b=fs.readFileSync(dir+'/frame.png');res.writeHead(200,{'content-type':'image/png','cache-control':'no-store'});res.end(b);}catch{res.writeHead(204);res.end();}return;}if(req.url==='/ev'){let d='';req.on('data',c=>d+=c);req.on('end',()=>{try{Object.assign(st,JSON.parse(d));writeSt();if(!st.open)setTimeout(()=>process.exit(0),50);}catch{}res.writeHead(204);res.end();});return;}res.writeHead(404);res.end();});` +");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        `srv.listen(0,'127.0.0.1',()=>{const u='http://127.0.0.1:'+srv.address().port+'/';const cmd=process.platform==='darwin'?'open':process.platform==='win32'?'cmd':'xdg-open';const a=process.platform==='win32'?['/c','start','',u]:[u];cp.spawn(cmd,a,{stdio:'ignore',detached:true}).unref();});`;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        child = cp.spawn(process.execPath, ['-e', bridge, dir, title, String(w), String(h)], { stdio: 'ignore' });");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    }");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const nowMs = performance.now();");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const state: LiteCanvasState = { w, h, x: 120, y: 120, fullscreen: false, title, pixels: new Uint8Array(w * h * 4), hasClip: false, clipX0: 0, clipY0: 0, clipX1: w, clipY1: h, open: true, pointerX: 0, pointerY: 0, pointerDown: false, prevPointerDown: false, pointerPressed: false, pointerReleased: false, key: '', keysDown: new Set<string>(), prevKeysDown: new Set<string>(), keysPressed: new Set<string>(), keysReleased: new Set<string>(), wheelDelta: 0, pendingWheelDelta: 0, lastMs: nowMs, pendingDeltaMs: -1, frameStartMs: nowMs, frameCount: 0, targetFps: 60.0, lastFrameMs: 0, avgFrameMs: 0, headless, asyncRunning: false, dir, child };");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    lite$canvasMap.set(id, state);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    if (host && host.open) host.open(id, title, w, h, state);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    return { handle: BigInt(id) };");
+            liteFn$lib$lite$compiler$emit__ts$outLine("}");
+        }
+        if (lite_usesPoll) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasPoll(surface: LiteCanvasSurface): LiteCanvasInput {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const id = Number(surface.handle);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const s = lite$canvasMap.get(id);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    if (!s) return { open: false, width: 0n, height: 0n, pointerX: 0, pointerY: 0, pointerDown: false, key: '', deltaMs: 0n };");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const host = lite$surfaceHost();");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    if (host && host.poll) {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        host.poll(id, s);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    } else if (!s.headless && s.dir) {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        const fs = (process as any).getBuiltinModule('node:fs');");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        try { const st = JSON.parse(fs.readFileSync(s.dir + '/state.json', 'utf8')); s.open = Boolean(st.open); s.pointerX = Number(st.pointerX || 0); s.pointerY = Number(st.pointerY || 0); s.pointerDown = Boolean(st.pointerDown); s.key = String(st.key || ''); } catch {}");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    }");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const now = performance.now(); const dt = s.pendingDeltaMs >= 0 ? s.pendingDeltaMs : Math.max(0, Math.round(now - s.lastMs)); s.pendingDeltaMs = -1; s.lastMs = now;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const k = s.key; s.key = '';");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    s.keysPressed.clear(); s.keysReleased.clear();");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    for (const dk of s.keysDown) { if (!s.prevKeysDown.has(dk)) s.keysPressed.add(dk); }");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    if (k && !s.prevKeysDown.has(k)) s.keysPressed.add(k);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    for (const pk of s.prevKeysDown) { if (!s.keysDown.has(pk)) s.keysReleased.add(pk); }");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    s.prevKeysDown = new Set(s.keysDown);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    s.pointerPressed = s.pointerDown && !s.prevPointerDown;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    s.pointerReleased = !s.pointerDown && s.prevPointerDown;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    s.prevPointerDown = s.pointerDown;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    s.wheelDelta = s.pendingWheelDelta; s.pendingWheelDelta = 0;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    return { open: s.open, width: BigInt(s.w), height: BigInt(s.h), pointerX: s.pointerX, pointerY: s.pointerY, pointerDown: s.pointerDown, key: k, deltaMs: BigInt(dt) };");
+            liteFn$lib$lite$compiler$emit__ts$outLine("}");
+        }
+        if (lite_usesPresent) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasPresent(surface: LiteCanvasSurface): void {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const id = Number(surface.handle);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const s = lite$canvasMap.get(id);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    if (!s) return;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const host = lite$surfaceHost();");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    if (!host && !s.headless && s.dir) {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        const fs = (process as any).getBuiltinModule('node:fs');");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        const tmp = s.dir + '/frame.tmp'; const dst = s.dir + '/frame.png';");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        try { fs.writeFileSync(tmp, lite$canvasEncodePng(s)); fs.renameSync(tmp, dst); } catch {}");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    }");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    if (!host && !s.headless && s.targetFps > 0 && typeof SharedArrayBuffer !== 'undefined') {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        if (!lite$canvasSleepArr) lite$canvasSleepArr = new Int32Array(new SharedArrayBuffer(4));");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        const targetMs = 1000.0 / s.targetFps;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        const elapsed = performance.now() - s.frameStartMs;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        const rem = Math.floor(targetMs - elapsed);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        if (rem >= 1) Atomics.wait(lite$canvasSleepArr, 0, 0, rem);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    }");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const endMs = performance.now();");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const frameMs = Math.max(0.0001, endMs - s.frameStartMs);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    s.frameStartMs = endMs;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    s.frameCount += 1;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    s.lastFrameMs = frameMs;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    s.avgFrameMs = s.avgFrameMs <= 0 ? frameMs : s.avgFrameMs * 0.85 + frameMs * 0.15;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    if (host && host.present) host.present(id, s);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("}");
+        }
+        if (lite_usesSetTargetFps) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasSetTargetFps(surface: LiteCanvasSurface, fps: number): void {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s) return;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    s.targetFps = fps > 0 ? fps : 0;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("}");
+        }
+        if (lite_usesVitals) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasVitals(surface: LiteCanvasSurface): LiteCanvasVitals {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const s = lite$canvasMap.get(Number(surface.handle));");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const hasProc = typeof process !== 'undefined' && typeof (process as any).cpuUsage === 'function' && typeof (process as any).memoryUsage === 'function';");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    let cpuMs = 0; let rss = BigInt(s ? s.pixels.byteLength : 0);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    if (hasProc) { const cpu = (process as any).cpuUsage(); cpuMs = (cpu.user + cpu.system) / 1000.0; rss = BigInt((process as any).memoryUsage().rss); }");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    if (!s) return { frameCount: 0n, frameTimeMs: 0, avgFrameTimeMs: 0, fps: 0, targetFps: 0, cpuTimeMs: cpuMs, memoryBytes: rss, heapAllocs: 0n, liveBytes: 0n, tempPeakBytes: 0n };");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const fps = s.avgFrameMs > 0 ? 1000.0 / s.avgFrameMs : 0;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    return { frameCount: BigInt(s.frameCount), frameTimeMs: s.lastFrameMs, avgFrameTimeMs: s.avgFrameMs, fps, targetFps: s.targetFps, cpuTimeMs: cpuMs, memoryBytes: rss, heapAllocs: 0n, liveBytes: 0n, tempPeakBytes: 0n };");
+            liteFn$lib$lite$compiler$emit__ts$outLine("}");
+        }
+        if (lite_usesClose) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasClose(surface: LiteCanvasSurface): void {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const id = Number(surface.handle); const s = lite$canvasMap.get(id);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    if (!s || s.asyncRunning) return; s.open = false;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const host = lite$surfaceHost();");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    if (host && host.close) host.close(id, s);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    if (s.child) { try { s.child.kill(); } catch {} }");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    if (s.dir) { const fs = (process as any).getBuiltinModule('node:fs'); try { fs.rmSync(s.dir, { recursive: true, force: true }); } catch {} }");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    lite$canvasMap.delete(id);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("}");
+        }
+        if (lite_usesRun) {
             liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasRun(surface: LiteCanvasSurface, onFrame: (inp: LiteCanvasInput) => boolean): void {");
             liteFn$lib$lite$compiler$emit__ts$outLine("    const id = Number(surface.handle); const s = lite$canvasMap.get(id);");
             liteFn$lib$lite$compiler$emit__ts$outLine("    if (!s) return;");
@@ -83530,62 +83620,74 @@ export function main(lite$write?: (text: string) => void): string {
             liteFn$lib$lite$compiler$emit__ts$outLine("    }");
             liteFn$lib$lite$compiler$emit__ts$outLine("}");
         }
-        liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasClear(surface: LiteCanvasSurface, fill: LiteCanvasColor): void {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s) return;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const r = lite$canvasClampByte(fill.r), g = lite$canvasClampByte(fill.g), b = lite$canvasClampByte(fill.b), a = lite$canvasClampByte(fill.a);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    for (let i = 0; i < s.pixels.length; i += 4) { s.pixels[i] = r; s.pixels[i + 1] = g; s.pixels[i + 2] = b; s.pixels[i + 3] = a; }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("}");
-        liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasFillRect(surface: LiteCanvasSurface, area: LiteCanvasRect, fill: LiteCanvasColor): void {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s) return;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const r = lite$canvasClampByte(fill.r), g = lite$canvasClampByte(fill.g), b = lite$canvasClampByte(fill.b), a = lite$canvasClampByte(fill.a);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const x0 = Math.max(0, Math.floor(area.x)), y0 = Math.max(0, Math.floor(area.y));");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const x1 = Math.min(s.w, Math.ceil(area.x + area.width)), y1 = Math.min(s.h, Math.ceil(area.y + area.height));");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) lite$canvasBlend(s, x, y, r, g, b, a);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("}");
-        liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasStrokeRect(surface: LiteCanvasSurface, area: LiteCanvasRect, lineWidth: number, stroke: LiteCanvasColor): void {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const lw = Math.max(1, lineWidth);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    lite$extraCanvasFillRect(surface, { x: area.x, y: area.y, width: area.width, height: lw }, stroke);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    lite$extraCanvasFillRect(surface, { x: area.x, y: area.y + area.height - lw, width: area.width, height: lw }, stroke);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    lite$extraCanvasFillRect(surface, { x: area.x, y: area.y, width: lw, height: area.height }, stroke);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    lite$extraCanvasFillRect(surface, { x: area.x + area.width - lw, y: area.y, width: lw, height: area.height }, stroke);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("}");
-        liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasFillCircle(surface: LiteCanvasSurface, center: LiteCanvasPoint, radius: number, fill: LiteCanvasColor): void {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s || radius <= 0) return;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const r = lite$canvasClampByte(fill.r), g = lite$canvasClampByte(fill.g), b = lite$canvasClampByte(fill.b), a = lite$canvasClampByte(fill.a);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const x0 = Math.max(0, Math.floor(center.x - radius)), y0 = Math.max(0, Math.floor(center.y - radius));");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const x1 = Math.min(s.w, Math.ceil(center.x + radius)), y1 = Math.min(s.h, Math.ceil(center.y + radius));");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const r2 = radius * radius;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    for (let y = y0; y < y1; y += 1) { const dy = y + 0.5 - center.y; for (let x = x0; x < x1; x += 1) { const dx = x + 0.5 - center.x; if (dx * dx + dy * dy <= r2) lite$canvasBlend(s, x, y, r, g, b, a); } }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("}");
-        liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasStrokeLine(surface: LiteCanvasSurface, start: LiteCanvasPoint, finish: LiteCanvasPoint, lineWidth: number, stroke: LiteCanvasColor): void {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s) return;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const r = lite$canvasClampByte(stroke.r), g = lite$canvasClampByte(stroke.g), b = lite$canvasClampByte(stroke.b), a = lite$canvasClampByte(stroke.a);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const half = Math.max(0.5, lineWidth * 0.5); const h2 = half * half;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const x0 = Math.max(0, Math.floor(Math.min(start.x, finish.x) - half - 1)), y0 = Math.max(0, Math.floor(Math.min(start.y, finish.y) - half - 1));");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const x1 = Math.min(s.w, Math.ceil(Math.max(start.x, finish.x) + half + 1)), y1 = Math.min(s.h, Math.ceil(Math.max(start.y, finish.y) + half + 1));");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const vx = finish.x - start.x, vy = finish.y - start.y, len2 = vx * vx + vy * vy;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        const px = x + 0.5 - start.x, py = y + 0.5 - start.y;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        const t = len2 > 0 ? Math.max(0, Math.min(1, (px * vx + py * vy) / len2)) : 0;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        const dx = px - t * vx, dy = py - t * vy;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        if (dx * dx + dy * dy <= h2) lite$canvasBlend(s, x, y, r, g, b, a);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("}");
-        liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasDrawText(surface: LiteCanvasSurface, content: string, at: LiteCanvasPoint, size: number, fill: LiteCanvasColor): void {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    const scale = Math.max(1, Math.round(size / 7));");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    let cx = Math.floor(at.x); const cy = Math.floor(at.y);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    for (let i = 0; i < content.length; i += 1) {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        const cc = content.charCodeAt(i);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        const g = (cc >= 32 && cc <= 126) ? lite$canvasFont95[cc - 32]! : lite$canvasFont95[0]!;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        for (let row = 0; row < 7; row += 1) {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("            const bits = g[row]!;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("            for (let col = 0; col < 5; col += 1) {");
-        liteFn$lib$lite$compiler$emit__ts$outLine("                if ((bits & (16 >> col)) !== 0) lite$extraCanvasFillRect(surface, { x: cx + col * scale, y: cy + row * scale, width: scale, height: scale }, fill);");
-        liteFn$lib$lite$compiler$emit__ts$outLine("            }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("        cx += 6 * scale;");
-        liteFn$lib$lite$compiler$emit__ts$outLine("    }");
-        liteFn$lib$lite$compiler$emit__ts$outLine("}");
+        if (lite_usesClear) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasClear(surface: LiteCanvasSurface, fill: LiteCanvasColor): void {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s) return;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const r = lite$canvasClampByte(fill.r), g = lite$canvasClampByte(fill.g), b = lite$canvasClampByte(fill.b), a = lite$canvasClampByte(fill.a);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    for (let i = 0; i < s.pixels.length; i += 4) { s.pixels[i] = r; s.pixels[i + 1] = g; s.pixels[i + 2] = b; s.pixels[i + 3] = a; }");
+            liteFn$lib$lite$compiler$emit__ts$outLine("}");
+        }
+        if (lite_usesFillRect) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasFillRect(surface: LiteCanvasSurface, area: LiteCanvasRect, fill: LiteCanvasColor): void {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s) return;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const r = lite$canvasClampByte(fill.r), g = lite$canvasClampByte(fill.g), b = lite$canvasClampByte(fill.b), a = lite$canvasClampByte(fill.a);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const x0 = Math.max(0, Math.floor(area.x)), y0 = Math.max(0, Math.floor(area.y));");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const x1 = Math.min(s.w, Math.ceil(area.x + area.width)), y1 = Math.min(s.h, Math.ceil(area.y + area.height));");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) lite$canvasBlend(s, x, y, r, g, b, a);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("}");
+        }
+        if (lite_usesStrokeRect) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasStrokeRect(surface: LiteCanvasSurface, area: LiteCanvasRect, lineWidth: number, stroke: LiteCanvasColor): void {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const lw = Math.max(1, lineWidth);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    lite$extraCanvasFillRect(surface, { x: area.x, y: area.y, width: area.width, height: lw }, stroke);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    lite$extraCanvasFillRect(surface, { x: area.x, y: area.y + area.height - lw, width: area.width, height: lw }, stroke);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    lite$extraCanvasFillRect(surface, { x: area.x, y: area.y, width: lw, height: area.height }, stroke);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    lite$extraCanvasFillRect(surface, { x: area.x + area.width - lw, y: area.y, width: lw, height: area.height }, stroke);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("}");
+        }
+        if (lite_usesFillCircle) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasFillCircle(surface: LiteCanvasSurface, center: LiteCanvasPoint, radius: number, fill: LiteCanvasColor): void {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s || radius <= 0) return;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const r = lite$canvasClampByte(fill.r), g = lite$canvasClampByte(fill.g), b = lite$canvasClampByte(fill.b), a = lite$canvasClampByte(fill.a);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const x0 = Math.max(0, Math.floor(center.x - radius)), y0 = Math.max(0, Math.floor(center.y - radius));");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const x1 = Math.min(s.w, Math.ceil(center.x + radius)), y1 = Math.min(s.h, Math.ceil(center.y + radius));");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const r2 = radius * radius;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    for (let y = y0; y < y1; y += 1) { const dy = y + 0.5 - center.y; for (let x = x0; x < x1; x += 1) { const dx = x + 0.5 - center.x; if (dx * dx + dy * dy <= r2) lite$canvasBlend(s, x, y, r, g, b, a); } }");
+            liteFn$lib$lite$compiler$emit__ts$outLine("}");
+        }
+        if (lite_usesStrokeLine) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasStrokeLine(surface: LiteCanvasSurface, start: LiteCanvasPoint, finish: LiteCanvasPoint, lineWidth: number, stroke: LiteCanvasColor): void {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const s = lite$canvasMap.get(Number(surface.handle)); if (!s) return;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const r = lite$canvasClampByte(stroke.r), g = lite$canvasClampByte(stroke.g), b = lite$canvasClampByte(stroke.b), a = lite$canvasClampByte(stroke.a);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const half = Math.max(0.5, lineWidth * 0.5); const h2 = half * half;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const x0 = Math.max(0, Math.floor(Math.min(start.x, finish.x) - half - 1)), y0 = Math.max(0, Math.floor(Math.min(start.y, finish.y) - half - 1));");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const x1 = Math.min(s.w, Math.ceil(Math.max(start.x, finish.x) + half + 1)), y1 = Math.min(s.h, Math.ceil(Math.max(start.y, finish.y) + half + 1));");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const vx = finish.x - start.x, vy = finish.y - start.y, len2 = vx * vx + vy * vy;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        const px = x + 0.5 - start.x, py = y + 0.5 - start.y;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        const t = len2 > 0 ? Math.max(0, Math.min(1, (px * vx + py * vy) / len2)) : 0;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        const dx = px - t * vx, dy = py - t * vy;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        if (dx * dx + dy * dy <= h2) lite$canvasBlend(s, x, y, r, g, b, a);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    }");
+            liteFn$lib$lite$compiler$emit__ts$outLine("}");
+        }
+        if (lite_usesDrawText) {
+            liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasDrawText(surface: LiteCanvasSurface, content: string, at: LiteCanvasPoint, size: number, fill: LiteCanvasColor): void {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    const scale = Math.max(1, Math.round(size / 7));");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    let cx = Math.floor(at.x); const cy = Math.floor(at.y);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    for (let i = 0; i < content.length; i += 1) {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        const cc = content.charCodeAt(i);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        const g = (cc >= 32 && cc <= 126) ? lite$canvasFont95[cc - 32]! : lite$canvasFont95[0]!;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        for (let row = 0; row < 7; row += 1) {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("            const bits = g[row]!;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("            for (let col = 0; col < 5; col += 1) {");
+            liteFn$lib$lite$compiler$emit__ts$outLine("                if ((bits & (16 >> col)) !== 0) lite$extraCanvasFillRect(surface, { x: cx + col * scale, y: cy + row * scale, width: scale, height: scale }, fill);");
+            liteFn$lib$lite$compiler$emit__ts$outLine("            }");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        }");
+            liteFn$lib$lite$compiler$emit__ts$outLine("        cx += 6 * scale;");
+            liteFn$lib$lite$compiler$emit__ts$outLine("    }");
+            liteFn$lib$lite$compiler$emit__ts$outLine("}");
+        }
         if (liteFn$lib$lite$compiler$emit__ts$usesBuiltin(lite_calls, "extraCanvasCapture")) {
             liteFn$lib$lite$compiler$emit__ts$outLine("function lite$extraCanvasCapture(surface: LiteCanvasSurface, outPath: string): { ok: boolean; error: string } {");
             liteFn$lib$lite$compiler$emit__ts$outLine("    const s = lite$canvasMap.get(Number(surface.handle));");
@@ -85200,20 +85302,20 @@ export function main(lite$write?: (text: string) => void): string {
                 lite_end = lite_separator;
             }
             if (((lite_index) === (lite_targetIndex))) {
-                const lite_entry = lite$textSlice(lite_encoded, lite_start, lite_end, 254856);
+                const lite_entry = lite$textSlice(lite_encoded, lite_start, lite_end, 259067);
                 void lite_entry;
                 const lite_eq = liteFn$lib$type$string$tp_String_op_indexOf(lite_entry, "=", 0n);
                 void lite_eq;
                 if (((lite_eq) <= (0n))) {
                     return "";
                 }
-                return (("lite_") + (lite$textSlice(lite_entry, 0n, lite_eq, 254989)));
+                return (("lite_") + (lite$textSlice(lite_entry, 0n, lite_eq, 259200)));
             }
             if (((lite_separator) < (0n))) {
                 return "";
             }
-            lite_index = lite$addInt(lite_index, 1n, 255067);
-            lite_start = lite$addInt(lite_separator, 1n, 255099);
+            lite_index = lite$addInt(lite_index, 1n, 259278);
+            lite_start = lite$addInt(lite_separator, 1n, 259310);
         }
         return "";
     }
@@ -85456,9 +85558,9 @@ export function main(lite$write?: (text: string) => void): string {
             void lite_item;
             if (((lite_skippingDepth) > (0n))) {
                 if ((((lite_item).kind) === (lite$m$lib$lite$compiler$frontend$ITEM_KIND_FUNCTION_START))) {
-                    lite_skippingDepth = lite$addInt(lite_skippingDepth, 1n, 264140);
+                    lite_skippingDepth = lite$addInt(lite_skippingDepth, 1n, 268351);
                 } else if ((((lite_item).kind) === (lite$m$lib$lite$compiler$frontend$ITEM_KIND_FUNCTION_END))) {
-                    lite_skippingDepth = lite$subtractInt(lite_skippingDepth, 1n, 264260);
+                    lite_skippingDepth = lite$subtractInt(lite_skippingDepth, 1n, 268471);
                     if (((lite_skippingDepth) === (0n))) {
                         void (lite_out.push(lite_item));
                     }
@@ -85504,7 +85606,7 @@ export function main(lite$write?: (text: string) => void): string {
             void lite_nl;
             const lite_end = (Boolean(((lite_nl) >= (0n))) ? lite_nl : lite_n);
             void lite_end;
-            const lite_rawLine = lite$textSlice(lite_commentText, lite_start, lite_end, 265897);
+            const lite_rawLine = lite$textSlice(lite_commentText, lite_start, lite_end, 270108);
             void lite_rawLine;
             const lite_cleanLine = (Boolean(((lite_start) === (0n))) ? lite_rawLine : (lite$textTrim(lite_rawLine, true, false)));
             void lite_cleanLine;
@@ -85516,13 +85618,13 @@ export function main(lite$write?: (text: string) => void): string {
             if (((lite_nl) < (0n))) {
                 break;
             }
-            lite_start = lite$addInt(lite_nl, 1n, 266178);
+            lite_start = lite$addInt(lite_nl, 1n, 270389);
         }
     }
     void liteFn$lib$lite$compiler$emit__ts$emitTsComment;
     function liteFn$lib$lite$compiler$emit__ts$tsInitTempName(lite_targetName: string): string {
         void lite_targetName;
-        const lite_base = (Boolean(liteFn$lib$type$string$tp_String_op_startsWithAt(lite_targetName, 0n, "lite_")) ? lite$textSlice(lite_targetName, 5n, lite$textLength(lite_targetName), 266426) : lite_targetName);
+        const lite_base = (Boolean(liteFn$lib$type$string$tp_String_op_startsWithAt(lite_targetName, 0n, "lite_")) ? lite$textSlice(lite_targetName, 5n, lite$textLength(lite_targetName), 270637) : lite_targetName);
         void lite_base;
         return (("_init_") + (lite_base));
     }
@@ -85537,24 +85639,24 @@ export function main(lite$write?: (text: string) => void): string {
         if ((((!(liteFn$lib$type$string$tp_String_op_startsWithAt(lite_trimmed, 0n, "(() => { ")))) || ((!(liteFn$lib$type$string$tp_String_op_endsWith(lite_trimmed, " })()")))))) {
             return { ok: false, declLine: "", loopLine: "", bindLine: "" };
         }
-        const lite_inner = liteFn$lib$type$string$tp_String_op_trim(lite$textSlice(lite_trimmed, 9n, lite$subtractInt(lite$textLength(lite_trimmed), 5n, 267068), 267042));
+        const lite_inner = liteFn$lib$type$string$tp_String_op_trim(lite$textSlice(lite_trimmed, 9n, lite$subtractInt(lite$textLength(lite_trimmed), 5n, 271279), 271253));
         void lite_inner;
         const lite_innerLen = lite$textLength(lite_inner);
         void lite_innerLen;
-        if (((((lite_innerLen) < (12n))) || (((lite$textAt(lite_inner, lite$subtractInt(lite_innerLen, 1n, 267155), 267143)) !== (";"))))) {
+        if (((((lite_innerLen) < (12n))) || (((lite$textAt(lite_inner, lite$subtractInt(lite_innerLen, 1n, 271366), 271354)) !== (";"))))) {
             return { ok: false, declLine: "", loopLine: "", bindLine: "" };
         }
-        let lite_retStart = lite$subtractInt(lite_innerLen, 1n, 267279);
+        let lite_retStart = lite$subtractInt(lite_innerLen, 1n, 271490);
         void lite_retStart;
-        while (((((lite_retStart) > (0n))) && ((((liteFn$lib$type$string$tp_String_op_isNameContinue(lite$textAt(lite_inner, lite$subtractInt(lite_retStart, 1n, 267329), 267317))) || (((lite$textAt(lite_inner, lite$subtractInt(lite_retStart, 1n, 267372), 267360)) === ("$")))))))) {
-            lite_retStart = lite$subtractInt(lite_retStart, 1n, 267415);
+        while (((((lite_retStart) > (0n))) && ((((liteFn$lib$type$string$tp_String_op_isNameContinue(lite$textAt(lite_inner, lite$subtractInt(lite_retStart, 1n, 271540), 271528))) || (((lite$textAt(lite_inner, lite$subtractInt(lite_retStart, 1n, 271583), 271571)) === ("$")))))))) {
+            lite_retStart = lite$subtractInt(lite_retStart, 1n, 271626);
         }
-        const lite_retVar = lite$textSlice(lite_inner, lite_retStart, lite$subtractInt(lite_innerLen, 1n, 267471), 267446);
+        const lite_retVar = lite$textSlice(lite_inner, lite_retStart, lite$subtractInt(lite_innerLen, 1n, 271682), 271657);
         void lite_retVar;
-        if (((((((lite_retVar) === (""))) || (((lite_retStart) < (8n))))) || (((lite$textSlice(lite_inner, lite$subtractInt(lite_retStart, 8n, 267537), lite_retStart, 267522)) !== (" return "))))) {
+        if (((((((lite_retVar) === (""))) || (((lite_retStart) < (8n))))) || (((lite$textSlice(lite_inner, lite$subtractInt(lite_retStart, 8n, 271748), lite_retStart, 271733)) !== (" return "))))) {
             return { ok: false, declLine: "", loopLine: "", bindLine: "" };
         }
-        const lite_beforeRet = liteFn$lib$type$string$tp_String_op_trim(lite$textSlice(lite_inner, 0n, lite$subtractInt(lite_retStart, 8n, 267690), 267672));
+        const lite_beforeRet = liteFn$lib$type$string$tp_String_op_trim(lite$textSlice(lite_inner, 0n, lite$subtractInt(lite_retStart, 8n, 271901), 271883));
         void lite_beforeRet;
         if (((((((lite_beforeRet) === (""))) || (((liteFn$lib$type$string$tp_String_op_indexOf(lite_beforeRet, "return ", 0n)) >= (0n))))) || (((liteFn$lib$type$string$tp_String_op_indexOf(lite_beforeRet, "return;", 0n)) >= (0n))))) {
             return { ok: false, declLine: "", loopLine: "", bindLine: "" };
@@ -85572,14 +85674,14 @@ export function main(lite$write?: (text: string) => void): string {
             void lite_typeStart;
             const lite_eqPos = liteFn$lib$type$string$tp_String_op_indexOf(lite_beforeRet, " = ", lite_typeStart);
             void lite_eqPos;
-            const lite_semiPos = (Boolean(((lite_eqPos) >= (0n))) ? liteFn$lib$lite$compiler$emit__format$findTopLevelSemi(lite_beforeRet, lite$addInt(lite_eqPos, 3n, 268442)) : (-1n));
+            const lite_semiPos = (Boolean(((lite_eqPos) >= (0n))) ? liteFn$lib$lite$compiler$emit__format$findTopLevelSemi(lite_beforeRet, lite$addInt(lite_eqPos, 3n, 272653)) : (-1n));
             void lite_semiPos;
             if (((((lite_eqPos) >= (0n))) && (((lite_semiPos) >= (0n))))) {
-                const lite_declType = lite$textSlice(lite_beforeRet, lite_typeStart, lite_eqPos, 268537);
+                const lite_declType = lite$textSlice(lite_beforeRet, lite_typeStart, lite_eqPos, 272748);
                 void lite_declType;
-                const lite_initExpr = lite$textSlice(lite_beforeRet, lite$addInt(lite_eqPos, 3n, 268608), lite_semiPos, 268596);
+                const lite_initExpr = lite$textSlice(lite_beforeRet, lite$addInt(lite_eqPos, 3n, 272819), lite_semiPos, 272807);
                 void lite_initExpr;
-                const lite_rest = liteFn$lib$type$string$tp_String_op_trim(lite$textSlice(lite_beforeRet, lite$addInt(lite_semiPos, 1n, 268667), lite$textLength(lite_beforeRet), 268653));
+                const lite_rest = liteFn$lib$type$string$tp_String_op_trim(lite$textSlice(lite_beforeRet, lite$addInt(lite_semiPos, 1n, 272878), lite$textLength(lite_beforeRet), 272864));
                 void lite_rest;
                 if (((liteFn$lib$lite$compiler$emit__format$isSingleScopedLoopStmt(lite_rest)) && ((!(liteFn$lib$lite$compiler$emit__format$codeUsesIdent(lite_initExpr, lite_retVar)))))) {
                     const lite_ann = (Boolean(((lite_explicitType) !== (""))) ? lite_explicitType : lite_declType);
@@ -85906,7 +86008,7 @@ export function main(lite$write?: (text: string) => void): string {
                 const lite_trimmedDiscard = liteFn$lib$type$string$tp_String_op_trim((lite_item).code);
                 void lite_trimmedDiscard;
                 const lite_unwrapped = (Boolean(((liteFn$lib$type$string$tp_String_op_startsWithAt(lite_trimmedDiscard, 0n, "(() => { ")) && (liteFn$lib$type$string$tp_String_op_endsWith(lite_trimmedDiscard, " return undefined; })()")))) ? (() => {
-                    const lite_innerBody = liteFn$lib$type$string$tp_String_op_trim(lite$textSlice(lite_trimmedDiscard, 9n, lite$subtractInt(lite$textLength(lite_trimmedDiscard), 23n, 282471), 282438));
+                    const lite_innerBody = liteFn$lib$type$string$tp_String_op_trim(lite$textSlice(lite_trimmedDiscard, 9n, lite$subtractInt(lite$textLength(lite_trimmedDiscard), 23n, 286682), 286649));
                     void lite_innerBody;
                     return (Boolean(((((liteFn$lib$type$string$tp_String_op_indexOf(lite_innerBody, "return ", 0n)) < (0n))) && (((liteFn$lib$type$string$tp_String_op_indexOf(lite_innerBody, "return;", 0n)) < (0n))))) ? (Boolean(((((((liteFn$lib$type$string$tp_String_op_startsWithAt(lite_innerBody, 0n, "for (")) || (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_innerBody, 0n, "while (")))) || (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_innerBody, 0n, "if (")))) || (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_innerBody, 0n, "try {")))) ? lite_innerBody : (Boolean(((lite_innerBody) === (""))) ? "" : (((("{ ") + (lite_innerBody))) + (" }")))) : "");
                 })() : "");
@@ -86064,7 +86166,7 @@ export function main(lite$write?: (text: string) => void): string {
                     void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, (liteFn$lib$lite$compiler$emit__ts$displayValueCode((lite_item).kind, (lite_item).code))));
                     return undefined;
                 })());
-                lite_count = lite$addInt(lite_count, 1n, 291845);
+                lite_count = lite$addInt(lite_count, 1n, 296056);
             }
         }
         if ((!(lite_mainStopped))) {
