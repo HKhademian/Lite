@@ -231,7 +231,7 @@ export const playSamples: readonly PlaySample[] = [
     id: 'play-pure-chime-scale',
     group: 'play-audio',
     title: 'Pure Audio Chime Scale',
-    note: 'Pure `media/audio` pentatonic chime sequence using `audio.Note` and `audio.playNote` without canvas boilerplate.',
+    note: 'Pure `media/audio` pentatonic chime sequence using `audio.Note` and `Note.play` without canvas boilerplate.',
     file: 'samples/graphics/audio/pure-chime-scale.lts',
     args: [],
     stdin: '',

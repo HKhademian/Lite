@@ -1029,9 +1029,10 @@ test('emitted playground worker.js compiles and runs edited Lite code', async ()
       id: 10,
       action: 'run',
       source: [
+        'color := import "gfx/color";',
         'surf := import "gfx/surface";',
         'win := surf.Surface.open("StaticSurf", 4, 4);',
-        'win.clear(surf.RED);',
+        'win.clear(color.Color.RED);',
         'win.present();',
         'win.close();',
       ].join('\n'),
@@ -1056,6 +1057,7 @@ test('emitted playground worker.js compiles and runs edited Lite code', async ()
       id: 11,
       action: 'run',
       source: [
+        'color := import "gfx/color";',
         'surf := import "gfx/surface";',
         'win := surf.Surface.open("LiveSurf", 8, 6);',
         'var x := 1.0;',
@@ -1063,8 +1065,8 @@ test('emitted playground worker.js compiles and runs edited Lite code', async ()
         '  if not inp.open { return false; }',
         '  if inp.key == "ArrowRight" { x = x + 2.0; win.playTone(660, 50, 30); }',
         '  if inp.key == "q" { return false; }',
-        '  win.clear(surf.BLACK);',
-        '  win.fillRect(surf.rect(x, 1.0, 2.0, 2.0), surf.GREEN);',
+        '  win.clear(color.Color.BLACK);',
+        '  win.fillRect(surf.Rect.of(x, 1.0, 2.0, 2.0), color.Color.GREEN);',
         '  x = x + 1.0;',
         '  true',
         '});',
@@ -2667,14 +2669,15 @@ test('renderFrameToImageData copies direct rgba buffers and createCanvasSurfaceH
 
   const compiler = buildTsCompiler();
   const src = [
+    'color := import "gfx/color";',
     'surf := import "gfx/surface";',
     'win := surf.Surface.open("MountTest", 6, 4);',
     'var x := 0.0;',
     'win.run(fn(inp: surf.FrameInput): Bool {',
     '  if not inp.open { return false; }',
     '  if inp.key == "ArrowRight" { x = x + 1.0; win.playTone(523, 60, 25); }',
-    '  win.clear(surf.BLACK);',
-    '  win.fillRect(surf.rect(x, 0.0, 1.0, 1.0), surf.RED);',
+    '  win.clear(color.Color.BLACK);',
+    '  win.fillRect(surf.Rect.of(x, 0.0, 1.0, 1.0), color.Color.RED);',
     '  x < 2.0',
     '});',
     'win.close();',

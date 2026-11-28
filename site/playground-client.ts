@@ -2289,7 +2289,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     },
     audio: {
       title: "Audio Chime",
-      code: 'audio := import "media/audio";\\nio := import "core/io";\\n\\nnotes := [audio.Note.of(392, 160, 28), audio.Note.of(494, 160, 30), audio.Note.of(587, 220, 34)];\\nloop notes as n {\\n  audio.playNote(n);\\n  io.outputLine("Note:", n.frequency, "Hz");\\n}\\n',
+      code: 'audio := import "media/audio";\\nio := import "core/io";\\n\\nnotes := [audio.Note.of(392, 160, 28), audio.Note.of(494, 160, 30), audio.Note.of(587, 220, 34)];\\nloop notes as n {\\n  n.play();\\n  io.outputLine("Note:", n.frequency, "Hz");\\n}\\n',
       stdin: "",
       args: "",
     },
