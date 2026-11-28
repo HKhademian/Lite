@@ -1,5 +1,8 @@
 /** Generic O(1) double-ended queues (`ds/deque`) backed by circular buffers. */
 
+diag := import "core/diag";
+{ Index, IndexMut } := import "core/interface";
+
 /** Generic O(1) bounded-capacity circular double-ended queue storing `T` values. */
 pub Deque := record<T: Type> {
     data: List<T>;
@@ -12,7 +15,7 @@ pub Deque := record<T: Type> {
 pub IntDeque := alias Deque<Int>;
 
 /** Bounded-capacity `String` double-ended queue alias. */
-pub TextDeque := alias Deque<String>;
+pub StringDeque := alias Deque<String>;
 
 /** Creates an empty generic `Deque<T>` with capacity `>= 1`. */
 pub Deque.create := fn<T: Type>(capacity: Int): Self<T> {
@@ -119,4 +122,27 @@ pub Deque.clear := fn<T: Type>(d: mut Self<T>): Unit {
     d.data = buf;
     d.head = 0;
     d.count = 0;
+};
+
+/** Read-only logical indexing `deque[index]` (`0` = front). */
+pub impl<T: Type> Index<Int, T> for Deque<T> {
+    getIndex := fn(self: Self, key: Int): T {
+        if key < 0 or key >= self.count {
+            diag.fail("BoundPanic", "Deque index out of bounds");
+        }
+        self.data[(self.head + key) % self.cap]
+    };
+};
+
+/** Mutable logical indexing `deque[index] = value` (`0` = front). */
+pub impl<T: Type> IndexMut<Int, T> for Deque<T> {
+    setIndex := fn(self: mut Self, key: Int, value: T): Unit {
+        if key < 0 or key >= self.count {
+            diag.fail("BoundPanic", "Deque index out of bounds");
+        }
+        pos := (self.head + key) % self.cap;
+        mut buf: List<T> = self.data;
+        mut buf.setAt(pos, value);
+        self.data = buf;
+    };
 };

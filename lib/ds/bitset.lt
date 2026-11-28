@@ -1,7 +1,11 @@
 /** Compact bit-arrays (`ds/bitset`) packed 30 bits per word for masks, visited flags, and collision layers. */
 
+diag := import "core/diag";
+{ SignedInt32 } := import "type/int";
+{ Index, IndexMut } := import "core/interface";
+
 WORD_BITS := 30;
-FULL_WORD := 1073741823; /* (2^30) - 1 */
+FULL_WORD := cast<Int>(SignedInt32.MAX) / 2; /* (2^30) - 1 */
 
 /** Fixed-length bit-array packing 30 bits per `Int` word. */
 pub Bitset := record {
@@ -9,76 +13,26 @@ pub Bitset := record {
     bitLen: Int;
 }
 
-pow2 := fn(exp: Int): Int {
-    var acc := 1;
-    loop 0..exp {
-        acc = acc * 2;
-    }
-    acc
-};
-
 wordHasBit := fn(word: Int, bit: Int): Bool {
-    ((word / pow2(bit)) % 2) == 1
+    word.bitAnd(1.shiftLeft(bit)) =!= 0
 };
 
 wordSetBit := fn(word: Int, bit: Int): Int {
-    if wordHasBit(word, bit) { word } else { word + pow2(bit) }
+    word.bitOr(1.shiftLeft(bit))
 };
 
 wordClearBit := fn(word: Int, bit: Int): Int {
-    if wordHasBit(word, bit) { word - pow2(bit) } else { word }
+    word.bitAnd(Int.bitNot(1.shiftLeft(bit)))
 };
 
 wordPopcount := fn(word: Int): Int {
     var x := word;
     var c := 0;
     loop x > 0 {
-        if (x % 2) == 1 { c += 1; }
-        x = x / 2;
+        c += 1;
+        x = x.bitAnd(x - 1);
     }
     c
-};
-
-wordOr := fn(a: Int, b: Int): Int {
-    var xa := a;
-    var xb := b;
-    var out := 0;
-    var p := 1;
-    loop xa > 0 or xb > 0 {
-        if ((xa % 2) == 1) or ((xb % 2) == 1) { out += p; }
-        xa = xa / 2;
-        xb = xb / 2;
-        p = p * 2;
-    }
-    out
-};
-
-wordAnd := fn(a: Int, b: Int): Int {
-    var xa := a;
-    var xb := b;
-    var out := 0;
-    var p := 1;
-    loop xa > 0 and xb > 0 {
-        if ((xa % 2) == 1) and ((xb % 2) == 1) { out += p; }
-        xa = xa / 2;
-        xb = xb / 2;
-        p = p * 2;
-    }
-    out
-};
-
-wordXor := fn(a: Int, b: Int): Int {
-    var xa := a;
-    var xb := b;
-    var out := 0;
-    var p := 1;
-    loop xa > 0 or xb > 0 {
-        if ((xa % 2) + (xb % 2)) == 1 { out += p; }
-        xa = xa / 2;
-        xb = xb / 2;
-        p = p * 2;
-    }
-    out
 };
 
 wordsForBits := fn(numBits: Int): Int {
@@ -182,7 +136,7 @@ pub Bitset.setAll := fn(bs: mut Self): Unit {
     mut ws: List<Int> = bs.words;
     loop 0..wCount as wi {
         rem := bs.bitLen - (wi * WORD_BITS);
-        val := if rem >= WORD_BITS { FULL_WORD } else { pow2(rem) - 1 };
+        val := if rem >= WORD_BITS { FULL_WORD } else { 1.shiftLeft(rem) - 1 };
         mut ws.setAt(wi, val);
     }
     bs.words = ws;
@@ -204,9 +158,9 @@ pub Bitset.orInto := fn(dst: mut Self, src: Self): Unit {
     wCount := wordsForBits(overlapBits);
     mut ws: List<Int> = dst.words;
     loop 0..wCount as i {
-        val := wordOr(ws[i], src.words[i]);
+        val := ws[i].bitOr(src.words[i]);
         rem := dst.bitLen - (i * WORD_BITS);
-        masked := if rem >= WORD_BITS { val } else { wordAnd(val, pow2(rem) - 1) };
+        masked := if rem >= WORD_BITS { val } else { val.bitAnd(1.shiftLeft(rem) - 1) };
         mut ws.setAt(i, masked);
     }
     dst.words = ws;
@@ -218,7 +172,7 @@ pub Bitset.andInto := fn(dst: mut Self, src: Self): Unit {
     sWords := src.words.length();
     mut ws: List<Int> = dst.words;
     loop 0..dWords as i {
-        val := if i < sWords { wordAnd(ws[i], src.words[i]) } else { 0 };
+        val := if i < sWords { ws[i].bitAnd(src.words[i]) } else { 0 };
         mut ws.setAt(i, val);
     }
     dst.words = ws;
@@ -230,9 +184,9 @@ pub Bitset.xorInto := fn(dst: mut Self, src: Self): Unit {
     wCount := wordsForBits(overlapBits);
     mut ws: List<Int> = dst.words;
     loop 0..wCount as i {
-        val := wordXor(ws[i], src.words[i]);
+        val := ws[i].bitXor(src.words[i]);
         rem := dst.bitLen - (i * WORD_BITS);
-        masked := if rem >= WORD_BITS { val } else { wordAnd(val, pow2(rem) - 1) };
+        masked := if rem >= WORD_BITS { val } else { val.bitAnd(1.shiftLeft(rem) - 1) };
         mut ws.setAt(i, masked);
     }
     dst.words = ws;
@@ -251,4 +205,28 @@ pub Bitset.equals := fn(a: Self, b: Self): Bool {
 /** Returns the total number of bits addressable in `bs`. */
 pub Bitset.length := fn(bs: Self): Int {
     bs.bitLen
+};
+
+/** Read-only indexed bit access `bits[index]`. */
+pub impl Index<Int, Bool> for Bitset {
+    getIndex := fn(self: Self, key: Int): Bool {
+        if key < 0 or key >= self.bitLen {
+            diag.fail("BoundPanic", "Bitset index out of bounds");
+        }
+        self.test(key)
+    };
+};
+
+/** Mutable indexed bit assignment `bits[index] = flag`. */
+pub impl IndexMut<Int, Bool> for Bitset {
+    setIndex := fn(self: mut Self, key: Int, value: Bool): Unit {
+        if key < 0 or key >= self.bitLen {
+            diag.fail("BoundPanic", "Bitset index out of bounds");
+        }
+        if value {
+            _ok := mut self.set(key);
+        } else {
+            _ok := mut self.clear(key);
+        }
+    };
 };
