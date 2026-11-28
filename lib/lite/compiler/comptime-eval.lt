@@ -1835,7 +1835,7 @@ evalHostBuiltinCall := fn(modIdentity: String, opName: String, args: List<Int>, 
                 flow = FlowKind.None, error = ""
             };
         }
-        if opName == "Float.toText" or opName == "Float32.toText" {
+        if opName == "Float.toText" or opName == "Float64.toText" or opName == "Float32.toText" {
             return CtOutcome { ok = true, valId = makeStrVal(ctPool[args[0]].floatVal.toText(), "", mut budget), flow = FlowKind.None, error = "" };
         }
     }

@@ -205,7 +205,7 @@ pub coreHostFunction := fn(moduleIdentity: String, name: String, rawParams: Stri
         else if name == "String.toCodePoints" and params == "text=String" and result == "List<Int>" { "lite$unicodeToCodePoints" }
         else if name == "String.fromCodePoints" and params == "points=List<Int>" and result == "(ok:Bool,text:String,error:String)" { "lite$unicodeFromCodePoints" }
         else if name == "String.bytes" and params == "text=String" and result == "Slice<UInt8>" { "lite$core$text$bytes:v1" }
-        else if name == "Float.toText" and params == "value=Float" and result == ir.VALUE_KIND_STRING { "lite$floatToText" }
+        else if (name == "Float.toText" or name == "Float64.toText") and (params == "value=Float" or params == "value=Float64") and result == ir.VALUE_KIND_STRING { "lite$floatToText" }
         else if name == "Float32.toText" and params == "value=Float32" and result == ir.VALUE_KIND_STRING { "lite$float32ToText" }
         else { "" }
     } else if effIdentity == "lite.type.list.v1" {
@@ -426,16 +426,16 @@ softBuiltinAbi := fn(moduleName: String, name: String): (params: String, result:
             return (params = "path=String|text=String", result = "(ok:Bool,error:String)");
         }
     } else if moduleName == "lib/type/int" {
-        if name == "Int.toText" {
+        if name == "Int.toText" or name == "SignedInt64.toText" {
             return (params = "value=Int", result = ir.VALUE_KIND_STRING);
         }
-        if name == "Int.abs" {
+        if name == "Int.abs" or name == "SignedInt64.abs" {
             return (params = "value=Int", result = ir.VALUE_KIND_INT);
         }
-        if name == "Int.min" or name == "Int.max" {
+        if name == "Int.min" or name == "SignedInt64.min" or name == "Int.max" or name == "SignedInt64.max" {
             return (params = "a=Int|b=Int", result = ir.VALUE_KIND_INT);
         }
-        if name == "Int.clamp" {
+        if name == "Int.clamp" or name == "SignedInt64.clamp" {
             return (params = "value=Int|lo=Int|hi=Int", result = ir.VALUE_KIND_INT);
         }
         if name == "UInt32.clz" or name == "UInt32.ctz" or name == "UInt32.popcnt" {
