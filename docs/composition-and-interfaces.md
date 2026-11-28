@@ -2,14 +2,17 @@
 
 **Selected design, 2026-11-28.** An interface can be used directly as the type of
 a parameter or local binding. A single declaration supports concrete and
-runtime-selected calls. Interface-level operations use ordinary type-attached
-operation syntax. Interface type parameters belong in the generic header.
+runtime-selected calls. An interface can require operations on an instance
+or on the implementing type itself. Interface-level operations use ordinary
+type-attached operation syntax. Interface type parameters belong in the
+generic header.
 
 **Compiler status.** TS and C11 already support nominal `interface` and `impl`,
 default methods, interface bounds, associated types, and explicit borrowed
 `dyn Interface` and `mut dyn Interface`. Bare interface value positions,
-interface-level operations, and the adaptive lowering in this specification
-still need implementation. The target-ownership rule below is a draft.
+interface-level operations, type-side requirements, and the adaptive
+lowering in this specification still need implementation. The
+target-ownership rule below is a draft.
 See [implementation status](lite://doc/implementation-status).
 
 ## Declaring an interface
@@ -46,6 +49,33 @@ inside an implementation. Their migration or retention is open. Inference
 of an omitted interface argument from a conformance needs a unique solution
 and remains implementation work.
 
+### Instance and type-side requirements
+
+The same interface can describe the instance API and the API of the
+implementing type itself. Use the ordinary receiver rules. An operation
+with an instance receiver is called on a value. A type-side operation has
+no instance receiver and is called on the implementing type.
+
+```text
+Codec := interface {
+    fromText: fn(text: String): Self;
+    toText: fn(self: Self): String;
+};
+
+decode := fn<C: Type<Codec>>(text: String): C {
+    C.fromText(text)
+};
+```
+
+`JsonCodec.fromText(text)` uses the `Codec` requirement on `JsonCodec`,
+and `value.toText()` uses its instance API. In `decode`, `Self` in the
+constructor's result is the implementing type `C`. A type-side requirement
+needs a selected implementing type. The interface name alone supplies no
+choice for `Codec.fromText(text)`. Calls with a known implementing type
+specialize directly. A caller that chooses a parser at runtime can provide
+a factory. The syntax and representation of runtime type references remain
+open.
+
 ## Providing an implementation
 
 An inline implementation defines the required methods. In an `impl`, `Self`
@@ -64,7 +94,9 @@ impl Metric<Int> for FilterStage;
 ```
 
 The compiler substitutes the interface arguments and `Self`, then checks
-each method's parameters, result, and access requirements. A method that
+each operation's receiver form, parameters, result, and access requirements.
+An inline or bodyless implementation must satisfy a type-side requirement
+with a type-side operation. A method that
 takes `self: Self` promises read access. A method that takes
 `self: mut Self` requires writable access and the usual caller grant. An
 implementation cannot add a context dependency absent from its contract.
@@ -233,6 +265,11 @@ behavior for the new contract.
   `Int` result in both concrete and runtime-selected calls. Confirm that an
   open interface parameter does not admit a type with only a matching method
   and no conformance.
+- **Type-side requirements.** Implement both operations of `Codec`. Check
+  that `C.fromText(text)` returns the chosen concrete type and lowers to a
+  direct call. Reject an implementation that supplies an instance method
+  for `fromText` and reject a call to `Codec.fromText(text)` without a selected
+  concrete type.
 
 ## Open decisions
 
