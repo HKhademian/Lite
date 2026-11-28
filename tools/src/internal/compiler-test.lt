@@ -10,10 +10,18 @@ cases := import "./cases";
 json := import "data/json";
 
 /** Result of compiling or executing a Lite program or compiler phase driver. */
-pub RunOutput := alias (status: Int, stdout: String, stderr: String);
+pub RunOutput := record {
+    status: Int;
+    stdout: String;
+    stderr: String;
+};
 
 /** Prepared TS-compiled phase driver artifact and isolated Node runner inside `workDir`. */
-pub TestDriver := alias (workDir: String, artifactPath: String, runnerPath: String);
+pub TestDriver := record {
+    workDir: String;
+    artifactPath: String;
+    runnerPath: String;
+};
 
 emptyEnv := fn(): List<String> {
     res: List<String> = [];
@@ -48,7 +56,7 @@ pub prepareDriver := fn(rootDir: String, compilerPath: String, relSourcePath: St
     wr := cases.writeTsRunner(runnerPath);
     test.check("prepareDriver runner.ts: " + wr.error, wr.ok);
 
-    (workDir = workDir, artifactPath = artifactPath, runnerPath = runnerPath)
+    TestDriver { workDir = workDir, artifactPath = artifactPath, runnerPath = runnerPath }
 };
 
 /** Removes temporary files allocated for `driver`. */
@@ -68,7 +76,7 @@ pub runDriver := fn(driver: TestDriver, stdinText: String): RunOutput {
     errRes := fs.readText(errPath);
     test.check("runDriver stdout decode: " + outRes.error, outRes.ok);
     test.check("runDriver stderr decode: " + errRes.error, errRes.ok);
-    (status = ran.status, stdout = outRes.text, stderr = errRes.text)
+    RunOutput { status = ran.status, stdout = outRes.text, stderr = errRes.text }
 };
 
 /** Runs `driver` on `stdinText` and asserts exact exit status, stdout, and stderr. */
@@ -113,7 +121,7 @@ extraCompilerArgs: List<String>
     outText := fs.readText(outPath).text;
     errText := fs.readText(errPath).text;
     _rm := fs.remove(workDir);
-    (status = res.status, stdout = outText, stderr = errText)
+    RunOutput { status = res.status, stdout = outText, stderr = errText }
 };
 
 /** Compiles inline `source` using `compilerPath` via `--stdin`, capturing exit status, stdout, and stderr. */
@@ -138,7 +146,7 @@ pub compileFile := fn(compilerPath: String, cwdDir: String, args: List<String>):
     outText := fs.readText(outPath).text;
     errText := fs.readText(errPath).text;
     _rm := fs.remove(workDir);
-    (status = res.status, stdout = outText, stderr = errText)
+    RunOutput { status = res.status, stdout = outText, stderr = errText }
 };
 
 /** Strict-typechecked TS artifact and isolated runner inside `workDir`. */
@@ -179,7 +187,7 @@ pub runPreparedTsWithBytes := fn(prepared: PreparedTs, stdinBytes: List<Int>, ex
     test.check("runPreparedTs error: " + ran.error, ran.error == "");
     outText := fs.readText(outPath).text;
     errText := fs.readText(errPath).text;
-    (status = ran.status, stdout = outText, stderr = errText)
+    RunOutput { status = ran.status, stdout = outText, stderr = errText }
 };
 
 /** Executes a prepared TS artifact with `stdinText` and `extraArgs`. */
@@ -365,7 +373,7 @@ pub compileAndRunC := fn(cCode: String, cc: String, stdinText: String): RunOutpu
     outText := fs.readText(runOut).text;
     errText := fs.readText(runErr).text;
     _rm := fs.remove(workDir);
-    (status = ran.status, stdout = outText, stderr = errText)
+    RunOutput { status = ran.status, stdout = outText, stderr = errText }
 };
 
 /** Compiles inline `source` with C compiler `cCompilerPath`, builds with `-std=c11 -Wall -Wextra -Werror`, and runs the binary. */

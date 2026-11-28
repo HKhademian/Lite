@@ -10,16 +10,16 @@ path := import "core/path";
 json := import "data/json";
 
 /** Result returned by `buildCompiler`. */
-pub CompilerBuildResult := alias (
-ok: Bool,
-path: String,
-sourceSha256: String,
-artifactSha256: String,
-builderSha256: String,
-cached: Bool,
-jsonText: String,
-error: String
-);
+pub CompilerBuildResult := record {
+    ok: Bool;
+    path: String;
+    sourceSha256: String;
+    artifactSha256: String;
+    builderSha256: String;
+    cached: Bool;
+    jsonText: String;
+    error: String;
+};
 
 sha256Text := fn(value: String): String {
     crypto.sha256Bytes(value.utf8Encode())
@@ -27,12 +27,10 @@ sha256Text := fn(value: String): String {
 
 isLowerHex64 := fn(value: String): Bool {
     if value.length() =!= 64 { return false; }
-    var i := 0;
-    loop i < 64 {
+    loop 0..64 as i {
         if "0123456789abcdef".indexOf(value.at(i), 0) < 0 {
             return false;
         }
-        i = i + 1;
     }
     true
 };
@@ -86,7 +84,7 @@ cached: Bool
 };
 
 failBuild := fn(message: String): CompilerBuildResult {
-    (ok = false, path = "", sourceSha256 = "", artifactSha256 = "", builderSha256 = "", cached = false, jsonText = "", error = message)
+    CompilerBuildResult { ok = false, path = "", sourceSha256 = "", artifactSha256 = "", builderSha256 = "", cached = false, jsonText = "", error = message }
 };
 
 readSeed := fn(rootDir: String): (
@@ -358,7 +356,7 @@ depsQuoted: List<String>
     }
 
     outJson := formatBuildJson(target, artPath, sourceSha256, artHash.hex, builderSha256, depsQuoted, true);
-    (ok = true, path = artPath, sourceSha256 = sourceSha256, artifactSha256 = artHash.hex, builderSha256 = builderSha256, cached = true, jsonText = outJson, error = "")
+    CompilerBuildResult { ok = true, path = artPath, sourceSha256 = sourceSha256, artifactSha256 = artHash.hex, builderSha256 = builderSha256, cached = true, jsonText = outJson, error = "" }
 };
 
 /** Flat return type used by `trySelectionCache` since nested tuples are not supported in Subset L. */
@@ -609,11 +607,11 @@ pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult
     seedInfo.artifactSha256, seedInfo.sourceSha256, seedInfo.seedPath
     );
     if selAttempt.hit {
-        return (
-        ok = selAttempt.ok, path = selAttempt.path, sourceSha256 = selAttempt.sourceSha256,
-        artifactSha256 = selAttempt.artifactSha256, builderSha256 = selAttempt.builderSha256,
-        cached = selAttempt.cached, jsonText = selAttempt.jsonText, error = selAttempt.error
-        );
+        return CompilerBuildResult {
+            ok = selAttempt.ok, path = selAttempt.path, sourceSha256 = selAttempt.sourceSha256,
+            artifactSha256 = selAttempt.artifactSha256, builderSha256 = selAttempt.builderSha256,
+            cached = selAttempt.cached, jsonText = selAttempt.jsonText, error = selAttempt.error
+        };
     }
 
     tmpRes := fs.makeTempDir("lite-comp-build-");
@@ -742,7 +740,7 @@ pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult
         wrIdx := writeSelectionIndex(indexPath, target, sourceName, sourceRootSha256, seedInfo.artifactSha256, depsQuoted, dhPretty, edgesPretty);
         if not wrIdx.ok { return failBuild(wrIdx.error); }
         seedJson := formatBuildJson(target, distCompilerPath, sourceSha256, artHash.hex, seedInfo.artifactSha256, depsQuoted, false);
-        return (ok = true, path = distCompilerPath, sourceSha256 = sourceSha256, artifactSha256 = artHash.hex, builderSha256 = seedInfo.artifactSha256, cached = false, jsonText = seedJson, error = "");
+        return CompilerBuildResult { ok = true, path = distCompilerPath, sourceSha256 = sourceSha256, artifactSha256 = artHash.hex, builderSha256 = seedInfo.artifactSha256, cached = false, jsonText = seedJson, error = "" };
     }
 
     key := sha256Text(target + ":O3:" + seedInfo.artifactSha256 + ":" + sourceSha256 + ":" + expectedDepsCompact);

@@ -53,7 +53,7 @@ compileAndRunCSanitized := fn(cCode: String, cc: String): compilerTest.RunOutput
     outText := fs.readText(runOut).text;
     errText := fs.readText(runErr).text;
     _rm := fs.remove(workDir);
-    (status = ran.status, stdout = outText, stderr = errText)
+    compilerTest.RunOutput { status = ran.status, stdout = outText, stderr = errText }
 };
 
 checkParity := fn(label: String, src: String, opts: List<String>, expOut: String): Unit {

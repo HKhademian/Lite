@@ -88,7 +88,7 @@ compileProjFile := fn(compPath: String, workDir: String, entryRel: String, outFi
     }
     res := proc.runBytes(project.nodeExecPath(), args, workDir, [], 60000, compStdin.utf8Encode(), compOut, compErr);
     test.check("compileProjFile error: " + res.error, res.error == "");
-    (status = res.status, stdout = fs.readText(compOut).text, stderr = fs.readText(compErr).text)
+    compilerTest.RunOutput { status = res.status, stdout = fs.readText(compOut).text, stderr = fs.readText(compErr).text }
 };
 
 expectRejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
@@ -345,22 +345,22 @@ runAll("handled-and-untaken-failure",
 /* 6. Rejection matrix (asserted on both TS & C11). */
 expectRejectProjBoth("bare-lt-inputInt",
 [(name = "bad.lt", content = "io := import \"core/io\";\npub X := io.inputInt();\n"),
- (name = "main.lts", content = "io := import \"core/io\";\nbad := import \"./bad\";\nio.outputLine(bad.X.toText());\n")],
+(name = "main.lts", content = "io := import \"core/io\";\nbad := import \"./bad\";\nio.outputLine(bad.X.toText());\n")],
 "main.lts", "comptime { ... }");
 
 expectRejectProjBoth("bare-lt-wrapper-fn",
 [(name = "bad.lt", content = "io := import \"core/io\";\nreadVal := fn(): Int { io.inputInt() };\npub X := readVal();\n"),
- (name = "main.lts", content = "io := import \"core/io\";\nbad := import \"./bad\";\nio.outputLine(bad.X.toText());\n")],
+(name = "main.lts", content = "io := import \"core/io\";\nbad := import \"./bad\";\nio.outputLine(bad.X.toText());\n")],
 "main.lts", "comptime { ... }");
 
 expectRejectProjBoth("bare-lt-readText",
 [(name = "bad.lt", content = "fs := import \"core/file\";\npub X := fs.readText(\"nope.txt\").ok;\n"),
- (name = "main.lts", content = "io := import \"core/io\";\nbad := import \"./bad\";\nio.outputLine(bad.X.toText());\n")],
+(name = "main.lts", content = "io := import \"core/io\";\nbad := import \"./bad\";\nio.outputLine(bad.X.toText());\n")],
 "main.lts", "comptime { ... }");
 
 expectRejectProjBoth("bare-lt-reads-mutable-global",
 [(name = "bad.lt", content = "var counter := 1;\npub X := counter + 1;\n"),
- (name = "main.lts", content = "io := import \"core/io\";\nbad := import \"./bad\";\nio.outputLine(bad.X.toText());\n")],
+(name = "main.lts", content = "io := import \"core/io\";\nbad := import \"./bad\";\nio.outputLine(bad.X.toText());\n")],
 "main.lts", "mutable binding counter");
 
 expectRejectBoth("runtime-local-in-comptime",
