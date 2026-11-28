@@ -706,19 +706,159 @@ the same `Block<64>`. Invalid constants are rejected even when the
 implementation is unused. Shared `DIM` still evaluates to `64`. Compiled
 metadata appears at runtime only where the program requires it.
 
-### 7. Migrate maintained source and remove the bridges
+### 7. Rewrite maintained source to use the new forms
 
-Update formatter, syntax highlighting, checker entry points, diagnostics,
-handbook, and examples with each accepted form. Port
-[the plugin pipeline](lite://repo/samples/programs/records/plugin-pipeline.lts)
-once it can demonstrate both paths. Assess associated-type uses and
-existing orphan-rule conformances before selecting their migrations.
-Use the verified migration seed to rewrite every maintained use of
-`impl Interface for Target` to `impl Target as Interface`. Keep support,
-source adoption, and removal as separate atomic increments. Build and
-verify the migrated source with the bridge before removing the old parser
-and formatter branches. Promote the final seeds using the existing
-bootstrap checks and the [breaking source-form migration process](lite://doc/evolving-language#breaking-source-form-migrations).
+Start this stage with a verified migration seed and the behavior baselines
+of the modules being rewritten. Build an inventory of live declarations
+and callers in the compiler, libraries, tools, samples, documentation
+fences, and test source strings. Classify each change as a mechanical
+spelling rewrite, a shared declaration replacing duplicate code, or a
+public contract change. The formatter normalizes migrated syntax. A
+source rewrite changes declaration shapes and must also check lookup,
+typing, and generated behavior.
+
+Use several reviewable batches. Make each batch work on both targets with
+the migration compiler before moving to dependent code.
+
+#### 7.1 Integer properties and shared bodies
+
+[Signed integers](lite://repo/lib/type/int.lt) and
+[unsigned integers](lite://repo/lib/type/uint.lt) currently spell
+`MIN` and `MAX` on each of seven widths. Use these modules as the first
+test of compile-time properties shared across a union. Introduce the
+width fact on each canonical primitive in its owning module. Transparent
+aliases such as `Int64`, `Int`, `Byte`, and `Nibble` resolve to the same
+facts as their underlying types. Use bit width, including for 1-, 2- and
+4-bit integers that may occupy a larger standalone storage slot.
+
+```text
+// Proposed shape, with the remaining widths declared the same way.
+SignedInt64.BIT_SIZE := 64;
+SignedInt32.BIT_SIZE := 32;
+
+SignedInteger.MAX := comptime { ... };  // From Self.BIT_SIZE
+SignedInteger.MIN := comptime { ... };  // From Self.MAX
+```
+
+The signed maximum is mathematically `2^(width - 1) - 1`, and the signed
+minimum is `-MAX - 1`. The unsigned maximum is `2^width - 1`, and its
+minimum is zero. [Integer](lite://repo/lib/type/number.lt) includes both
+families, so a signed-only formula belongs to `SignedInteger`. Share a
+common rule on `Integer` only when it accounts for both families. Each
+typed bound must have the exact concrete scalar type. These uses select
+a concrete member, such as `Int64.MAX`. A property read on the unresolved
+union would need a separately defined meaning.
+
+Use exact integer evaluation for the bounds. Lite's
+[power operator](lite://doc/operators#power-and-unary-minus-selected)
+returns `Float`, and the intermediate mathematical powers at the widest
+widths exceed their result types. One candidate is to construct the
+maximum from zero by adding one low bit at a time, using `width - 1`
+steps in a signed carrier and `width` steps in an unsigned carrier.
+Every intermediate then fits in the respective 64-bit carrier. Convert to
+the concrete scalar only after deriving the exact bound. Test the
+evaluator back-to-back with literal bounds before removing the literals.
+Check property dependencies such as `MIN → MAX → BIT_SIZE` and avoid
+introducing a dependency from scalar modules back to the number barrel.
+
+Preserve the public paths and checked arithmetic behavior, including
+minimum divided by minus one, minimum remainder minus one, and
+multiplication near the limits. Once the derived properties agree at
+every width on both targets, remove the replaced individual definitions.
+
+#### 7.2 Vector and matrix owner patterns
+
+[Vec](lite://repo/lib/math/vector.lt) and [Mat](lite://repo/lib/math/matrix.lt)
+already provide families, narrowed aliases, and typed operations. Use
+them to test that the owner pattern removes repeated owner binders while
+keeping method-only parameters explicit. These are migration examples:
+
+```text
+Vec<T, N>.lengthSq := fn(v: Self): T { v.dot(v) };
+FVec<N>.ZERO := comptime { Self.zeroed() };
+
+Mat<T, R, K>.mul := fn<C: Int>(left: Self, right: Mat<T, K, C>): Mat<T, R, C> {
+    ...
+};
+```
+
+`Vec<T, N>` binds the element type and dimension once. The `FVec<N>`
+alias fixes the element type to `Float`. The matrix multiplication
+receiver supplies `T`, `R`, and `K`. Its right operand supplies the extra
+method parameter `C`. Preserve the inner-dimension equality check and
+the result shape. Use bare `Self` for an exact receiver or an unchanged
+result type. Spell a changed shape directly, as with the return type
+`Mat<T, C, R>` of transpose.
+
+Migrate the general constructors and operations before folding repeated
+constants such as vector `ZERO` and square floating matrix `IDENTITY`.
+Give a square-only property a square alias as its owner domain. Keep
+axis constants and geometry transforms within the dimensions they
+currently support. Remove the individual definitions replaced by a
+family property in the same batch so lookups stay unambiguous. Verify
+that existing concrete aliases and qualified imports still find it.
+Keep the existing `dim()`, `rowsCount()`, and `colsCount()` callers unless
+their API migration is selected separately.
+
+Exercise signed and floating vectors, square and rectangular matrices,
+zeroed and identity values, multiplication and transpose, and the existing
+geometry, graphics, and sample consumers. Spot-check direct calls and
+compile-time materialization in the emitted artifacts.
+
+#### 7.3 Indexed access contracts and data structures
+
+[Core interfaces](lite://module/core/interface) already supply
+`Index<K, V>` for read access and `IndexMut<K, V>` for writes. They use
+`getIndex` and `setIndex` to back bracket syntax. `Vec<T, N>` already
+reads and replaces elements. `Mat<T, R, C>` currently reads a row for
+an integer key. Keep `m.at(row, col)` for scalar access in this migration.
+Migrate the existing conformances, including bodyless ones:
+
+```text
+pub impl<T: Type<Number>, N: Int> Vec<T, N> as Index<Int, T> { ... };
+pub impl<T: Type<Number>, N: Int> Vec<T, N> as IndexMut<Int, T> { ... };
+pub impl<T: Type<Number>, R: Int, C: Int> Mat<T, R, C> as Index<Int, Vec<T, C>>;
+```
+
+A `getByIndex` spelling can be a shared operation over the existing
+integer-keyed read contract if it performs the same lookup. Introduce a
+new conformance only when callers need a stronger guarantee. The existing
+[indexed-sequence direction](lite://doc/indexed-sequence-contract)
+describes one such refinement with an exact count, zero-based positions,
+constant-time reads, and ordered traversal. Decide how an implementation
+supplies and validates those guarantees before adding a new contract.
+Keep writable access, range access, and borrowed access distinct.
+Verify brackets and named calls against the same provider, and exercise
+the current bounds behavior, read-only rejections, and writable grants.
+Extend the batch to [deque](lite://repo/lib/ds/deque.lt),
+[ring](lite://repo/lib/ds/ring.lt), and [bitset](lite://repo/lib/ds/bitset.lt)
+after the vector and matrix cases pass.
+
+#### 7.4 Complete the source and tooling sweep
+
+Rewrite every maintained use of `impl Interface for Target` to
+`impl Target as Interface`, including compiler inputs embedded in tests.
+Use the same inventory to find legacy owner declarations selected for
+replacement. Check all public callers, tests, examples, formatter output,
+syntax highlighting, checker diagnostics, handbook, and generated
+documentation. Port the
+[plugin pipeline](lite://repo/samples/programs/records/plugin-pipeline.lts)
+when it can demonstrate direct and runtime-selected calls. Assess
+associated-type uses and existing orphan-rule conformances before selecting
+their migrations. Rebuild generated artifacts from the migrated sources.
+Keep compiler support, library and tool adoption, and source retirement
+in separate atomic increments.
+
+**Exit gate.** The numeric, vector, matrix, and indexing batches pass on
+TS and C11. The source inventory accounts for every replaced form, and
+the migrated compiler builds using the verified bridge.
+
+### 8. Remove the migration bridges
+
+Build and verify the migrated source with the bridge before removing the
+old parser, checker, and formatter branches. Promote the final seeds
+using the existing bootstrap checks and the
+[breaking source-form migration process](lite://doc/evolving-language#breaking-source-form-migrations).
 
 **Exit gate.** Migrated samples and their explanations agree with the
 accepted contract. The source inventory contains no remaining live use
@@ -746,6 +886,18 @@ fault behavior where applicable, and relevant codegen assertions.
   target-first cases on both targets and require a syntax diagnostic for
   interface-first input. Verify the maintained-source inventory and
   final three-generation bootstrap.
+- **LIB-NUMERIC-01.** Check `BIT_SIZE` and the exact `MIN`/`MAX` value and
+  type at every signed and unsigned width. Compare with the original
+  literals, especially `Int1`, `Int64`, and `UnsignedInt64`. Verify alias
+  equivalence and run checked arithmetic at the boundaries.
+- **LIB-MATH-01.** Zero an integer and a floating vector, read the same
+  constant through two equivalent aliases, and use a 3-by-3 identity
+  matrix on a known vector. Multiply a 2-by-3 matrix by a 3-by-4
+  matrix, check a 2-by-4 result, and reject a mismatched inner dimension.
+- **LIB-INDEX-01.** Read and replace a vector element through bracket
+  syntax. Read a matrix row and compare it with the existing named row
+  access. Check an out-of-range access and a write through read-only
+  access. Run the same conformance checks on one indexed data structure.
 - **OWNER-01.** `FVec<3>.DIM` evaluates to `3` through `FVec<3>` and
   `Vec<Float, 3>` in an importing module. `FVec<3>.toVec<Int>()` type-checks
   as `Vec<Int, 3>`. Reject an owner constraint mismatch, an unbound owner
