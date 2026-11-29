@@ -1017,6 +1017,30 @@ findFnIndicesInModule := fn(modKey: String, fnName: String): List<Int> {
     if res.found { res.value } else { [] }
 };
 
+/** Returns canonical host type name and built-in `lib/type` module base name for scalar kind `kind`, or empty. */
+builtinScalarOwnerInfo := fn(kind: String): (canonicalName: String, modBase: String) {
+    if kind == ir.VALUE_KIND_FLOAT { return (canonicalName = "Float64", modBase = "float"); }
+    if kind == numeric.KIND_FLOAT8 or kind == numeric.KIND_FLOAT16 or kind == numeric.KIND_FLOAT32 {
+        return (canonicalName = kind, modBase = "float");
+    }
+    if kind == ir.VALUE_KIND_INT { return (canonicalName = "SignedInt64", modBase = "int"); }
+    if numeric.isSignedIntKind(kind) { return (canonicalName = "Signed" + kind, modBase = "int"); }
+    if numeric.isUnsignedIntKind(kind) { return (canonicalName = kind, modBase = "uint"); }
+    if kind == ir.VALUE_KIND_BOOL { return (canonicalName = "Bool", modBase = "bool"); }
+    if kind == ir.VALUE_KIND_STRING { return (canonicalName = "String", modBase = "string"); }
+    (canonicalName = "", modBase = "")
+};
+
+/** Looks up registered `CtFnDef` indices for a canonical built-in scalar operation. */
+findBuiltinScalarFnIndices := fn(kind: String, opName: String): List<Int> {
+    info := builtinScalarOwnerInfo(kind);
+    if info.canonicalName == "" { return []; }
+    fnKey := info.canonicalName + "." + opName;
+    tsHits := findFnIndicesInModule("lib$type$" + info.modBase, fnKey);
+    if tsHits.length() > 0 { return tsHits; }
+    findFnIndicesInModule("lib_s_type_s_" + info.modBase, fnKey)
+};
+
 /** Checks recursively whether a function `defIdx` performs any direct/transitive host effect or reads a mutable module global. */
 checkFnDefEffects := fn(defIdx: Int, visited: mut Set<String>): EffectCheckResult {
     if defIdx < 0 or defIdx >= ctFnDefs.length() {
@@ -1849,7 +1873,7 @@ evalHostBuiltinCall := fn(modIdentity: String, opName: String, args: List<Int>, 
                 flow = FlowKind.None, error = ""
             };
         }
-        if opName == "Float.toText" or opName == "Float64.toText" or opName == "Float32.toText" {
+        if opName == "Float64.toText" or opName == "Float32.toText" {
             return CtOutcome { ok = true, valId = makeStrVal(ctPool[args[0]].floatVal.toText(), "", mut budget), flow = FlowKind.None, error = "" };
         }
     }
@@ -3159,16 +3183,13 @@ evalMethodCall := fn(source: String, methodName: String, recvId: Int, recvName: 
             return invokeCtFnDefWithTypeArgs(chosen, splitCanonicalNominalArgs(recv.kind), allArgs, labels, mut budget);
         }
     }
-    /* Also check `lib/type/string` soft methods cleanly */
-    if recv.tag == CellTag.Str {
-        mut textArgs: List<Int> = [recvId];
-        loop args as a { mut textArgs.pushBack(a); }
-        tIdx := findFnIndicesInModule("lib$type$string", "String." + methodName);
-        tIdx2 := if tIdx.length() > 0 { tIdx } else { findFnIndicesInModule("lib_s_type_s_string", "String." + methodName) };
-        if tIdx2.length() > 0 {
-            chosen := selectOverloadFnDef(tIdx2, textArgs.length() - labels.length(), labels);
-            return invokeCtFnDef(chosen, textArgs, labels, mut budget);
-        }
+    /* Also check canonical built-in scalar type operations (`lib/type/{string,float,int,uint,bool}`) */
+    builtinOpCands := findBuiltinScalarFnIndices(recv.kind, methodName);
+    if builtinOpCands.length() > 0 {
+        mut scalarArgs: List<Int> = [recvId];
+        loop args as a { mut scalarArgs.pushBack(a); }
+        chosenB := selectOverloadFnDef(builtinOpCands, scalarArgs.length() - labels.length(), labels);
+        return invokeCtFnDef(chosenB, scalarArgs, labels, mut budget);
     }
     aliasOpCands := findAliasOpIndicesInModule(frame.moduleKey, recv.kind, methodName);
     if aliasOpCands.length() > 0 {
@@ -3849,14 +3870,17 @@ evalPrimaryAt := fn(source: String, startPos: Int, limitPos: Int, prefix: String
                             return evalPostfixChain(source, callA.next, limitPos, prefix, efRes.valId, "", mut frame, mut budget);
                         }
                         if isEffectfulHostBuiltin(tModId, mName + "." + opName) or tModId.startsWithAt(0, "lite.core.") or tModId.startsWithAt(0, "lite.type.") {
-                            candsT := findFnIndicesInModule(tModKey, mName + "." + opName);
+                            rawModCands := findFnIndicesInModule(tModKey, mName + "." + opName);
+                            candsT := if rawModCands.length() > 0 { rawModCands } else { findBuiltinScalarFnIndices(nomK, opName) };
                             if candsT.length() > 0 {
                                 chosen := selectOverloadFnDef(candsT, callA.args.length() - callA.labels.length(), callA.labels);
                                 inv := invokeCtFnDefWithTypeArgs(chosen, splitCanonicalNominalArgs(nomK), callA.args, callA.labels, mut budget);
                                 if inv.flow =!= FlowKind.None { return (outcome = inv, next = callA.next); }
                                 return evalPostfixChain(source, callA.next, limitPos, prefix, inv.valId, "", mut frame, mut budget);
                             }
-                            hb := evalHostBuiltinCall(tModId, mName + "." + opName, callA.args, mut budget);
+                            bInfo := builtinScalarOwnerInfo(nomK);
+                            hostOpName := if bInfo.canonicalName =!= "" { bInfo.canonicalName + "." + opName } else { mName + "." + opName };
+                            hb := evalHostBuiltinCall(tModId, hostOpName, callA.args, mut budget);
                             if hb.flow =!= FlowKind.None { return (outcome = hb, next = callA.next); }
                             return evalPostfixChain(source, callA.next, limitPos, prefix, hb.valId, "", mut frame, mut budget);
                         }
@@ -3972,8 +3996,7 @@ evalPrimaryAt := fn(source: String, startPos: Int, limitPos: Int, prefix: String
                             findFnIndicesInModule(ownerMod, name + "." + opName)
                         };
                         candsAlias := if candsOwner.length() > 0 { candsOwner } else { findAliasOpIndicesInModule(frame.moduleKey, nomK, opName) };
-                        cands2 := if candsAlias.length() > 0 { candsAlias } else { findFnIndicesInModule("lib$type$string", name + "." + opName) };
-                        cands3 := if cands2.length() > 0 { cands2 } else { findFnIndicesInModule("lib_s_type_s_string", name + "." + opName) };
+                        cands3 := if candsAlias.length() > 0 { candsAlias } else { findBuiltinScalarFnIndices(nomK, opName) };
                         chosen := selectOverloadFnDef(cands3, callA.args.length() - callA.labels.length(), callA.labels);
                         res = invokeCtFnDefWithTypeArgs(chosen, splitCanonicalNominalArgs(nomK), callA.args, callA.labels, mut budget);
                     }

@@ -1592,7 +1592,7 @@ aliases: List<AliasDecl>, moduleKey: String, name: String): (def: interfaces.Int
 /** True when `targetOwnerKey` is owned by `(moduleKey, moduleIdentity)`. */
 isImplTargetOwned := fn(moduleKey: String, moduleIdentity: String, targetOwnerKey: String): Bool {
     if targetOwnerKey == "" { return false; }
-    if types.coreBuiltinOwnerType(moduleIdentity, targetOwnerKey) == targetOwnerKey { return true; }
+    if types.isCoreBuiltinOwnerKind(moduleIdentity, targetOwnerKey) { return true; }
     colonPos := targetOwnerKey.indexOf(":", 0);
     if colonPos <= 0 { return false; }
     tag := targetOwnerKey.slice(0, colonPos);

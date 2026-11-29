@@ -23,9 +23,9 @@ pub KIND_BOOL := "Bool";
 pub KIND_UNIT := "Unit";
 pub KIND_NEVER := "Never";
 
-/** Resolves canonical numeric type alias `name` to its internal kind, or `""` if unknown. */
+/** Resolves canonical host numeric type name `name` to its internal kind, or `""` if unknown. */
 pub numericAliasKind := fn(name: String): String {
-    if name == "Int64" or name == "SignedInt64" { KIND_INT }
+    if name == "SignedInt64" { KIND_INT }
     else if name == "SignedInt1" { KIND_INT1 }
     else if name == "SignedInt2" { KIND_INT2 }
     else if name == "SignedInt4" { KIND_INT4 }

@@ -260,11 +260,11 @@ loop ni < 9 {
     ni = ni + 1;
 }
 
-/* Lite numeric alias phases normalize built-in synonyms across annotations and signatures */
+/* Lite numeric host-name normalization across annotations, aliases, and signatures (standalone checker without $preload) */
 aliasGood: List<String> = [
-"i: Int64 = 2; f: Float64 = 0.5; d: Float = 1.5;",
-"Count := alias Int64; f := fn(n: Count, x: Float): Float64 { return x; } y := f(2, 0.5);",
-"p: (i: Int64, f: Float64) = (i = 2, f = 0.5); xs: List<Int64> = [1, 2];",
+"i: SignedInt64 = 2; f: Float64 = 0.5; d: Float = 1.5;",
+"Count := alias SignedInt64; f := fn(n: Count, x: Float): Float64 { return x; } y := f(2, 0.5);",
+"p: (i: SignedInt64, f: Float64) = (i = 2, f = 0.5); xs: List<SignedInt64> = [1, 2];",
 ];
 loop aliasGood as src {
     pRes := compilerTest.runDriver(progDriver, src);
@@ -272,7 +272,7 @@ loop aliasGood as src {
     cRes := compilerTest.runDriver(checkerDriver, src);
     test.checkInt("alias checker: " + src, 0, cRes.status);
 }
-aliasBad: List<String> = ["x: Int64 = \"x\";", "x: Float64 = false;", "x: Double = 1.5;", "f := fn(): Int64 { return 0.5; }"];
+aliasBad: List<String> = ["x: SignedInt64 = \"x\";", "x: Float64 = false;", "x: Double = 1.5;", "f := fn(): SignedInt64 { return 0.5; }"];
 loop aliasBad as src {
     bRes := compilerTest.runDriver(checkerDriver, src);
     test.checkInt("alias checker bad: " + src, 2, bRes.status);

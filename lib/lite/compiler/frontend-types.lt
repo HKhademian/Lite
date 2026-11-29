@@ -1783,21 +1783,39 @@ pub coreBuiltinOwnerType := fn(moduleIdentity: String, typeName: String): String
     if moduleIdentity == "lite.type.bool.v1" and typeName == "Bool" { return "Bool"; }
     if moduleIdentity == "lite.type.unit.v1" and (typeName == "Unit" or typeName == "Never") { return typeName; }
     if moduleIdentity == "lite.type.float.v1" {
-        if typeName == "Float64" { return "Float"; }
-        if numeric.isFloatKind(typeName) { return typeName; }
+        if typeName == "Float64" { return numeric.KIND_FLOAT; }
+        if typeName == "Float8" or typeName == "Float16" or typeName == "Float32" { return typeName; }
     }
     if moduleIdentity == "lite.type.int.v1" {
-        if typeName == "Int64" or typeName == "SignedInt64" { return "Int"; }
+        if typeName == "SignedInt64" { return numeric.KIND_INT; }
         if typeName == "SignedInt1" or typeName == "SignedInt2" or typeName == "SignedInt4" or typeName == "SignedInt8" or typeName == "SignedInt16" or typeName == "SignedInt32" {
             return typeName.slice(6, typeName.length());
         }
-        if numeric.isIntKind(typeName) { return typeName; }
     }
     if moduleIdentity == "lite.type.uint.v1" {
         if numeric.isUnsignedIntKind(typeName) { return typeName; }
     }
     if moduleIdentity == "lite.type.array.v1" and typeName == "Array" { return "Array"; }
     ""
+};
+
+/** True when canonical internal owner kind `ownerKey` is owned by built-in `moduleIdentity`. */
+pub isCoreBuiltinOwnerKind := fn(moduleIdentity: String, ownerKey: String): Bool {
+    if moduleIdentity == "lite.type.list.v1" { return ownerKey == "List"; }
+    if moduleIdentity == "lite.type.map.v1" { return ownerKey == "Map"; }
+    if moduleIdentity == "lite.type.set.v1" { return ownerKey == "Set"; }
+    if moduleIdentity == "lite.type.rc.v1" { return ownerKey == "Rc"; }
+    if moduleIdentity == "lite.type.slice.v1" { return ownerKey == "Slice"; }
+    if moduleIdentity == "lite.type.simd.v1" { return ownerKey == "Simd"; }
+    if moduleIdentity == "lite.type.soa.v1" { return ownerKey == "SoA"; }
+    if moduleIdentity == "lite.type.string.v1" { return ownerKey == "String"; }
+    if moduleIdentity == "lite.type.bool.v1" { return ownerKey == "Bool"; }
+    if moduleIdentity == "lite.type.unit.v1" { return ownerKey == "Unit" or ownerKey == "Never"; }
+    if moduleIdentity == "lite.type.float.v1" { return numeric.isFloatKind(ownerKey); }
+    if moduleIdentity == "lite.type.int.v1" { return numeric.isSignedIntKind(ownerKey); }
+    if moduleIdentity == "lite.type.uint.v1" { return numeric.isUnsignedIntKind(ownerKey); }
+    if moduleIdentity == "lite.type.array.v1" { return ownerKey == "Array"; }
+    false
 };
 
 /** Resolves a `distinct[<Params>] #host;` declaration in a verified `lite.type.*` module to its canonical host target or family. */

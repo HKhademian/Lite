@@ -395,4 +395,31 @@ runBoth("generic-alias-scoped-op",
 "io.outputLine(a.get(), b.get());\n",
 "42 hi\n");
 
+runBoth("canonical-host-and-alias-builtins",
+"io := import \"core/io\";\n" +
+"f: Float = 2.5;\n" +
+"f64: Float64 = 3.5;\n" +
+"f8: Float8 = 1.5;\n" +
+"f16: Float16 = 4.5;\n" +
+"n: Int = -9;\n" +
+"n64: Int64 = -4;\n" +
+"s64: SignedInt64 = -7;\n" +
+"ctF := comptime { Float.toText(1.5) + \"/\" + Float64.toText(2.5) };\n" +
+"io.outputLine(f.toText(), Float64.toText(f64), Float.toText(f64), f8.toText(), f16.toText());\n" +
+"io.outputLine(n.toText(), Int64.toText(n64), SignedInt64.toText(s64), n.abs(), Int64.clamp(n64, -2, 2), ctF);\n",
+"2.5 3.5 3.5 1.5 4.5\n" +
+"-9 -4 -7 9 -2 1.5/2.5\n");
+
+runBoth("shadowed-numeric-alias-names",
+"io := import \"core/io\";\n" +
+"Float := record { label: String; };\n" +
+"Float.toText := fn(me: Self): String { \"local-f:\" + me.label };\n" +
+"Int64 := record { v: SignedInt64; };\n" +
+"Int64.toText := fn(me: Self): String { \"local-i64:\" + SignedInt64.toText(me.v) };\n" +
+"lf := Float { label = \"ok\" };\n" +
+"li := Int64 { v = 7 };\n" +
+"rf: Float64 = 1.25;\n" +
+"io.outputLine(lf.toText(), Float.toText(lf), li.toText(), Int64.toText(li), Float64.toText(rf));\n",
+"local-f:ok local-f:ok local-i64:7 local-i64:7 1.25\n");
+
 test.done("alias-and-distinct");
