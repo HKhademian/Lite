@@ -2,6 +2,7 @@
 
 diag := import "core/diag";
 { Index, IndexMut } := import "type/indexable";
+{ Iterable, ListIter } := import "type/iterable";
 { Number } := import "type/number";
 
 /** Generic fixed-capacity circular ring buffer storing `T` values. */
@@ -164,5 +165,16 @@ pub impl<T: Type> Ring<T> as IndexMut<Int, T> {
         mut buf: List<T> = self.data;
         mut buf.setAt(pos, value);
         self.data = buf;
+    };
+};
+
+/** Forward logical iteration from oldest to newest (`loop ring as item`). */
+pub impl<T: Type> Ring<T> as Iterable<T, ListIter<T>> {
+    iter := fn(self: Self): ListIter<T> {
+        mut items: List<T> = [];
+        loop 0..self.count as i {
+            mut items.pushBack(self.data[(self.head + i) % self.cap]);
+        }
+        ListIter<T> { =items, index = 0 }
     };
 };

@@ -2,6 +2,7 @@
 
 diag := import "core/diag";
 { Index, IndexMut } := import "type/indexable";
+{ Iterable, ListIter } := import "type/iterable";
 
 /** Generic O(1) bounded-capacity circular double-ended queue storing `T` values. */
 pub Deque := record<T: Type> {
@@ -144,5 +145,16 @@ pub impl<T: Type> Deque<T> as IndexMut<Int, T> {
         mut buf: List<T> = self.data;
         mut buf.setAt(pos, value);
         self.data = buf;
+    };
+};
+
+/** Forward logical iteration from front to back (`loop deque as item`). */
+pub impl<T: Type> Deque<T> as Iterable<T, ListIter<T>> {
+    iter := fn(self: Self): ListIter<T> {
+        mut items: List<T> = [];
+        loop 0..self.count as i {
+            mut items.pushBack(self.data[(self.head + i) % self.cap]);
+        }
+        ListIter<T> { =items, index = 0 }
     };
 };

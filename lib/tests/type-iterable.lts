@@ -1,6 +1,8 @@
 /* Standalone tests for `type/iterable` (`Iterator<T>`, `Iterable<T, I>`, and built-in container iterators) prior to loop hooks. */
 
 test := import "core/test";
+deque := import "ds/deque";
+ring := import "ds/ring";
 { Range } := import "type/indexable";
 { Iterator, Iterable, RangeIter, ListIter, MapEntry, MapIter } := import "type/iterable";
 
@@ -112,5 +114,28 @@ collectAll := fn<T: Type, I: Type<Iterator<T>>, C: Type<Iterable<T, I>>>(src: C)
 
 fibs := collectAll<Int, FibIter, FibSeq>(FibSeq { count = 7 });
 test.checkText("Custom FibSeq Iterable", "0,1,1,2,3,5,8", fibs.map(fn(x: Int): String { x.toText() }).join(","));
+
+/* 7. Deque<T> and Ring<T> loop iteration after wrap-around */
+mut dq := deque.Deque<Int>.create(4);
+_p1 := mut dq.pushBack(10);
+_p2 := mut dq.pushBack(20);
+_p3 := mut dq.pushFront(5);
+_p4 := mut dq.pushBack(30);
+mut dqSeen: List<String> = [];
+loop dq as v {
+    mut dqSeen.pushBack(v.toText());
+}
+test.checkText("Deque loop order after wrap", "5,10,20,30", dqSeen.join(","));
+
+mut rg := ring.Ring<Int>.create(3);
+_r1 := mut rg.push(1);
+_r2 := mut rg.push(2);
+_r3 := mut rg.push(3);
+_r4 := mut rg.push(4);
+mut rgSeen: List<String> = [];
+loop rg as v {
+    mut rgSeen.pushBack(v.toText());
+}
+test.checkText("Ring loop order after overwrite", "2,3,4", rgSeen.join(","));
 
 test.done("type-iterable");

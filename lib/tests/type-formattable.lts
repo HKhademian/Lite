@@ -1,0 +1,49 @@
+/* Dual-target tests for `type/formattable` (`Formattable`, `Debug`, `format`, `debug`). */
+
+test := import "core/test";
+{ Formattable, Debug, format, debug } := import "type/formattable";
+
+/* 1. Built-in primitive conformances via bare interface parameters */
+test.checkText("format Int", "-42", format(-42));
+test.checkText("format Byte", "255", format(Byte.MAX));
+test.checkText("format Float", "3.5", format(3.5));
+test.checkText("format Bool", "true", format(true));
+test.checkText("format String", "hello", format("hello"));
+test.checkText("debug String quotes and escapes", "\"hi\\n\\\"lite\\\"\"", debug("hi\n\"lite\""));
+
+err := Error.withCode("ParseError", "bad token", 12);
+test.checkText("format Error", "ParseError(12): bad token", format(err));
+test.checkText("debug Error", "Error(\"ParseError(12): bad token\")", debug(err));
+
+/* 2. Custom user type implementing Formattable and Debug */
+Point := record {
+    x: Int;
+    y: Int;
+};
+
+impl Point as Formattable {
+    toText := fn(self: Self): String {
+        "(" + self.x.toText() + ", " + self.y.toText() + ")"
+    };
+};
+
+impl Point as Debug {
+    toDebug := fn(self: Self): String {
+        "Point { x = " + self.x.toText() + ", y = " + self.y.toText() + " }"
+    };
+};
+
+renderOpen: fn(Formattable): String = format;
+p := Point { x = 3, y = 4 };
+test.checkText("Point Formattable concrete", "(3, 4)", format(p));
+test.checkText("Point Formattable open dispatch", "(3, 4)", renderOpen(p));
+test.checkText("Int Formattable open dispatch", "99", renderOpen(99));
+test.checkText("Point Debug", "Point { x = 3, y = 4 }", debug(p));
+
+/* 3. Generic helper bounded by Formattable */
+labelValue := fn<T: Type<Formattable>>(tag: String, v: T): String {
+    tag + "=" + v.toText()
+};
+test.checkText("Generic Formattable bound", "pt=(3, 4)", labelValue("pt", p));
+
+test.done("type-formattable");
