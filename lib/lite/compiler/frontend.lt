@@ -6556,7 +6556,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         if types.isDynKind(typed.kind) or isBareIfaceVar { failAt(source, localStart, prefix, "interface binding requires an initializer"); }
                         parsed = zeroParsed(target, typed.kind, zeroEnd);
                     } else {
-                        rawVarAnn := parseInitializerExpression(target, source, rhsStart, prefix, locals, functions, functionParams, currentName, typed.kind, stmtCtxs, aliases);
+                        isMutIfaceVarBorrow := isBareIfaceVar and declaredWritable and source.wordAt(rhsStart, "mut");
+                        expVarInitKind := if isMutIfaceVarBorrow { "Dyn<" + typed.kind + ">" } else { typed.kind };
+                        rawVarAnn := parseInitializerExpression(target, source, rhsStart, prefix, locals, functions, functionParams, currentName, expVarInitKind, stmtCtxs, aliases);
                         declInitState = ctx.extractPartialInitState(rawVarAnn.textValue);
                         parsed = (kind = rawVarAnn.kind, code = rawVarAnn.code, intValue = rawVarAnn.intValue, textValue = ctx.stripPartialInitTag(rawVarAnn.textValue), constant = rawVarAnn.constant, next = rawVarAnn.next);
                         var coercedCode := "";
@@ -6567,7 +6569,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 failAt(source, localStart, prefix, "type " + displayKind(parsed.kind) + " does not implement interface " + displayKind(typed.kind));
                             }
                             scannedVarEnd := consumeStatementEnd(source, parsed.next, prefix);
-                            effVarStorageKind = if scannedVarEnd >= 0 {
+                            effVarStorageKind = if isMutIfaceVarBorrow {
+                                expVarInitKind
+                            } else if scannedVarEnd >= 0 {
                                 expr.scanBareIfaceVarStorageKind(target, source, scannedVarEnd, prefix, localName, typed.kind, parsed.kind, locals, functions, functionParams, currentName, stmtCtxs, aliases)
                             } else {
                                 parsed.kind
@@ -7830,13 +7834,29 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if types.isDynKind(typed.kind) or isBareIfaceDecl { failAt(source, nameStart, prefix, "interface binding requires an initializer"); }
                     parsed = zeroParsed(target, typed.kind, zeroEnd);
                 } else {
-                    rawAnn := parseInitializerExpression(target, source, rhsStart, prefix, locals, functions, functionParams, currentName, typed.kind, stmtCtxs, aliases);
+                    isMutIfaceDeclBorrow := isBareIfaceDecl and effWritable and source.wordAt(rhsStart, "mut");
+                    expDeclInitKind := if isMutIfaceDeclBorrow { "Dyn<" + typed.kind + ">" } else { typed.kind };
+                    rawAnn := parseInitializerExpression(target, source, rhsStart, prefix, locals, functions, functionParams, currentName, expDeclInitKind, stmtCtxs, aliases);
                     declInitState = ctx.extractPartialInitState(rawAnn.textValue);
                     parsed = (kind = rawAnn.kind, code = rawAnn.code, intValue = rawAnn.intValue, textValue = ctx.stripPartialInitTag(rawAnn.textValue), constant = rawAnn.constant, next = rawAnn.next);
                     var coercedAnnCode := parsed.code;
                     var coercedAnnText := parsed.textValue;
                     var wasDynAnn := false;
-                    if isBareIfaceDecl {
+                    if isMutIfaceDeclBorrow {
+                        if not types.kindSatisfiesBareInterface(parsed.kind, typed.kind) {
+                            failAt(source, nameStart, prefix, "type " + displayKind(parsed.kind) + " does not implement interface " + displayKind(typed.kind));
+                        }
+                        mut dummyMutDeclDrops: List<String> = [];
+                        dynMutC := expr.coerceToDynIfNeeded(target, source, nameStart, prefix, expDeclInitKind, effWritable, parsed.kind, parsed.code, parsed.textValue, false, locals, functions, mut dummyMutDeclDrops);
+                        if dynMutC.matched {
+                            wasDynAnn = true;
+                            annWasDyn = true;
+                            effDeclKind = expDeclInitKind;
+                            coercedAnnCode = dynMutC.code;
+                            coercedAnnText = dynMutC.textValue;
+                        }
+                        bareIfaceTagDecl = "$iface_bounds:" + typed.kind + "\n";
+                    } else if isBareIfaceDecl {
                         if not types.kindSatisfiesBareInterface(parsed.kind, typed.kind) {
                             failAt(source, nameStart, prefix, "type " + displayKind(parsed.kind) + " does not implement interface " + displayKind(typed.kind));
                         }
@@ -7858,7 +7878,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if not isBareIfaceDecl and not wasDynAnn and not isCompatibleKind(typed.kind, parsed.kind) {
                         failAt(source, nameStart, prefix, "cannot initialize " + displayKind(typed.kind) + " with " + displayKind(parsed.kind));
                     }
-                    parsed = (kind = if wasDynAnn { typed.kind } else { parsed.kind }, code = coercedAnnCode, intValue = parsed.intValue, textValue = coercedAnnText, constant = parsed.constant, next = parsed.next);
+                    parsed = (kind = if wasDynAnn { effDeclKind } else { parsed.kind }, code = coercedAnnCode, intValue = parsed.intValue, textValue = coercedAnnText, constant = parsed.constant, next = parsed.next);
                     if not wasDynAnn and not isBareIfaceDecl and declInitState == INIT_STATE_INIT { annCtRhsStart = rhsStart; }
                     locals = checkStatementTrace(target, source, nameStart, prefix, parsed.code, false, "", currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
                 }
