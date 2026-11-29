@@ -42,6 +42,7 @@ pub InterfaceMethod := record {
     recvName: String;
     recvMut: Bool;
     isStatic: Bool;
+    genericParams: String;
     params: String;
     paramCount: Int;
     result: String;
@@ -94,6 +95,7 @@ mut interfaceByKey: Map<String, Int>;
 mut implDefs: List<ImplDef> = [];
 mut implByKey: Map<String, Int>;
 mut implIdxsByOwner: Map<String, List<Int>>;
+mut dynCoercedConcretes: Map<String, List<String>>;
 
 /** Resets all interface and conformance registries before a fresh compilation. */
 pub resetAll := fn(): Unit {
@@ -102,6 +104,22 @@ pub resetAll := fn(): Unit {
     mut implDefs.clear();
     mut implByKey.clear();
     mut implIdxsByOwner.clear();
+    mut dynCoercedConcretes.clear();
+};
+
+/** Records a concrete type coerced into `Dyn<ifaceKind>` for closed-build generic method dispatch. */
+pub recordDynCoercedConcrete := fn(ifaceKind: String, concreteKind: String): Unit {
+    if ifaceKind == "" or concreteKind == "" { return; }
+    mut cur: List<String> = dynCoercedConcretes.getOr(ifaceKind, []);
+    if not cur.contains(concreteKind) {
+        mut cur.pushBack(concreteKind);
+        mut dynCoercedConcretes.set(ifaceKind, cur);
+    }
+};
+
+/** Returns all concrete types recorded as coerced into `Dyn<ifaceKind>` in the current build. */
+pub dynCoercedConcretesFor := fn(ifaceKind: String): List<String> {
+    dynCoercedConcretes.getOr(ifaceKind, [])
 };
 
 /** Registers or refreshes one `InterfaceDef` keyed by `def.key`. */
@@ -293,7 +311,8 @@ pub encodeInterfaceMeta := fn(def: InterfaceDef): String {
         if m.hasDefault { "1" } else { "0" },
         m.defaultBody,
         m.defaultPrefix,
-        if m.isStatic { "1" } else { "0" }
+        if m.isStatic { "1" } else { "0" },
+        m.genericParams
         ]));
     }
     mut aParts: List<String> = [];
@@ -342,6 +361,7 @@ pub decodeInterfaceMeta := fn(raw: String): (ok: Bool, def: InterfaceDef) {
             recvName = if mp.length() >= 9 { mp[5] } else { "self" },
             recvMut = mp[1] == "1",
             isStatic = mp.length() >= 10 and mp[9] == "1",
+            genericParams = if mp.length() >= 11 { mp[10] } else { "" },
             params = mp[2],
             paramCount = parseDec(mp[3], 0, mp[3].length()),
             result = mp[4],

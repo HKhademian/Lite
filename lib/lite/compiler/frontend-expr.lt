@@ -13073,8 +13073,8 @@ tsFieldWritebackStmt := fn(rootRt: String, fieldPathCsv: String, valueExpr: Stri
     rootRt + " = " + acc + ";"
 };
 
-/** Resolves TS/C concrete method runtime for one impl binding, instantiating generic `$gen:` impl templates when needed. */
-resolveImplBindingRuntime := fn(target: String, source: String, errPos: Int, prefix: String, implDef: interfaces.ImplDef, bindingsEnc: String, methodName: String, functions: List<FunctionInfo>): String {
+/** Resolves TS/C concrete method runtime for one impl binding, merging optional method-level generic type arguments. */
+resolveImplBindingRuntimeWithMethodArgs := fn(target: String, source: String, errPos: Int, prefix: String, implDef: interfaces.ImplDef, bindingsEnc: String, methodName: String, methodArgVals: List<String>, functions: List<FunctionInfo>): String {
     mb := interfaces.findBindingInImpl(implDef, methodName);
     if not mb.found {
         syntax.failAt(source, errPos, prefix, "internal error: missing impl method binding " + methodName);
@@ -13100,7 +13100,18 @@ resolveImplBindingRuntime := fn(target: String, source: String, errPos: Int, pre
         syntax.failAt(source, errPos, prefix, "internal error: missing generic impl template " + tplKey);
     }
     tpl := generics.getTemplate(tplIdx);
-    bMap := types.decodeImplBindings(bindingsEnc);
+    mut bMap := types.decodeImplBindings(bindingsEnc);
+    if methodArgVals.length() > 0 {
+        tplSpecs := types.splitParamSpecs(tpl.genericParams);
+        mBase := tplSpecs.length() - methodArgVals.length();
+        var mi := 0;
+        loop mi < methodArgVals.length() and mBase + mi < tplSpecs.length() {
+            if mBase + mi >= 0 {
+                mut bMap.set(tplSpecs[mBase + mi].name, methodArgVals[mi]);
+            }
+            mi = mi + 1;
+        }
+    }
     effRes := generics.substKind(tpl.genericParams, tpl.result, bMap);
     mut allSubstParts: List<String> = [];
     loop generics.splitPipeEntries(tpl.params, tpl.paramCount) as tpEntry {
@@ -13119,11 +13130,18 @@ resolveImplBindingRuntime := fn(target: String, source: String, errPos: Int, pre
     generics.requestInstance(target, tplKey, enc, allSubstParts.join("|"), effRes)
 };
 
+/** Resolves TS/C concrete method runtime for one non-generic impl binding. */
+resolveImplBindingRuntime := fn(target: String, source: String, errPos: Int, prefix: String, implDef: interfaces.ImplDef, bindingsEnc: String, methodName: String, functions: List<FunctionInfo>): String {
+    emptyMArgs: List<String> = [];
+    resolveImplBindingRuntimeWithMethodArgs(target, source, errPos, prefix, implDef, bindingsEnc, methodName, emptyMArgs, functions)
+};
+
 /** Builds the TypeScript vtable object literal `{ m1: ..., m2: ... }` for concrete `rhsKind` implementing `ifaceKind`. */
 buildTsDynVtableObj := fn(target: String, source: String, errPos: Int, prefix: String, implDef: interfaces.ImplDef, bindingsEncoded: String, rhsKind: String, methods: List<interfaces.InterfaceMethod>, functions: List<FunctionInfo>): String {
     tsConcrete := types.tsFunctionType(rhsKind);
     mut vtFields: List<String> = [];
     loop methods as m {
+        if m.genericParams =!= "" { continue; }
         fnRt := resolveImplBindingRuntime(target, source, errPos, prefix, implDef, bindingsEncoded, m.name, functions);
         mut tParams: List<String> = ["lite$ds: { v: unknown }"];
         mut callArgs: List<String> = [];
@@ -13169,6 +13187,7 @@ buildCDynVtableDef := fn(target: String, source: String, errPos: Int, prefix: St
     mut cTrampBuf: tb.TextBuilder;
     mut vtInits: List<String> = [];
     loop methods as m {
+        if m.genericParams =!= "" { continue; }
         fnRt := resolveImplBindingRuntime(target, source, errPos, prefix, implDef, bindingsEncoded, m.name, functions);
         mCField := types.cFieldName(m.name);
         tName := vtblSym + "_" + mCField;
@@ -13277,6 +13296,7 @@ pub coerceToDynIfNeeded := fn(target: String, source: String, errPos: Int, prefi
             if not types.findImplForConcrete(um, ifaceKind).found {
                 return (matched = false, code = rhsCode, textValue = rhsTextValue);
             }
+            interfaces.recordDynCoercedConcrete(ifaceKind, um);
         }
         if expectedWritable and not rhsTextValue.startsWithAt(0, "mut_dyn:") and not rhsTextValue.startsWithAt(0, "borrow_mut:") {
             syntax.failAt(source, errPos, prefix, "mut dyn Interface requires explicit mut source");
@@ -13374,6 +13394,7 @@ pub coerceToDynIfNeeded := fn(target: String, source: String, errPos: Int, prefi
             prov = "dyn_rval:";
         }
     }
+    interfaces.recordDynCoercedConcrete(ifaceKind, rhsKind);
     implDef := interfaces.getImpl(imp.implIdx);
     methods := types.instantiatedInterfaceMethods(ifaceKind);
     if target == ir.TARGET_TS {
@@ -13399,8 +13420,107 @@ pub coerceToDynIfNeeded := fn(target: String, source: String, errPos: Int, prefi
     (matched = true, code = dynExpr, textValue = prov)
 };
 
-/** Parses and lowers dynamic interface dispatch `d.method(args)` / `mut d.method(args)` through the `Dyn<Iface>` fat-pointer vtable. */
-parseDynMethodDotCall := fn(target: String, source: String, labelStart: Int, openParen: Int, receiver: Parsed, recvLocalIdx: Int, opLabel: String, explicitMut: Bool, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, ctxs: List<ConstructCtx>, iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>): Parsed {
+/** Parses optional explicit `<...>` type/comptime arguments before `(` on a generic interface method call. */
+parseIfaceMethodExplicitArgs := fn(source: String, openTok: Int, prefix: String, methodGP: String, opLabel: String, inferMode: Bool, aliases: List<AliasDecl>): (ok: Bool, openParen: Int, bindings: Map<String, String>) {
+    mut bMap: Map<String, String>;
+    size := source.length();
+    if openTok >= size or source.at(openTok) =!= "<" {
+        return (ok = true, openParen = openTok, bindings = bMap);
+    }
+    if methodGP == "" {
+        if inferMode { return (ok = false, openParen = openTok, bindings = bMap); }
+        syntax.failAt(source, openTok, prefix, "interface method " + opLabel + " does not take generic type arguments");
+    }
+    mSpecs := types.splitParamSpecs(methodGP);
+    var cur := syntax.skipTrivia(source, openTok + 1, prefix);
+    if cur >= size or source.at(cur) == ">" {
+        if inferMode { return (ok = false, openParen = openTok, bindings = bMap); }
+        syntax.failAt(source, cur, prefix, "expected at least one type argument in call to " + opLabel);
+    }
+    var idx := 0;
+    loop true {
+        if idx >= mSpecs.length() {
+            if inferMode { return (ok = false, openParen = openTok, bindings = bMap); }
+            syntax.failAt(source, cur, prefix, "interface method " + opLabel + " expects " + mSpecs.length().toText() + " comptime argument(s)");
+        }
+        sp := mSpecs[idx];
+        if types.isTypeParamKind(sp.kind) {
+            if inferMode {
+                emptyS: List<String> = [];
+                canT := types.canResolveTypeAt(source, cur, prefix, aliases, "", emptyS, 32);
+                if not canT.ok { return (ok = false, openParen = openTok, bindings = bMap); }
+                mut bMap.set(sp.name, canT.kind);
+                cur = syntax.skipTrivia(source, canT.next, prefix);
+            } else {
+                pT := types.parseTypeAt(source, cur, prefix, aliases, "type argument", "");
+                mut bMap.set(sp.name, pT.kind);
+                cur = syntax.skipTrivia(source, pT.next, prefix);
+            }
+        } else {
+            vArg := types.parseComptimeValueArg(source, cur, prefix, aliases, "", sp.kind);
+            if not vArg.ok {
+                if inferMode { return (ok = false, openParen = openTok, bindings = bMap); }
+                syntax.failAt(source, vArg.errPos, prefix, vArg.errMsg);
+            }
+            mut bMap.set(sp.name, vArg.token);
+            cur = syntax.skipTrivia(source, vArg.next, prefix);
+        }
+        idx = idx + 1;
+        if cur < size and source.at(cur) == "," {
+            cur = syntax.skipTrivia(source, cur + 1, prefix);
+        } else {
+            break;
+        }
+    }
+    if cur >= size or source.at(cur) =!= ">" {
+        if inferMode { return (ok = false, openParen = openTok, bindings = bMap); }
+        syntax.failAt(source, cur, prefix, "expected > after type arguments in call to " + opLabel);
+    }
+    (ok = true, openParen = syntax.skipTrivia(source, cur + 1, prefix), bindings = bMap)
+};
+
+/** Validates all generic method bindings in `mBindMap` against `methodGP` constraints and returns positional concrete values. */
+finalizeIfaceMethodBindings := fn(source: String, errPos: Int, prefix: String, methodGP: String, opLabel: String, mBindMap: Map<String, String>): List<String> {
+    mut vals: List<String> = [];
+    if methodGP == "" { return vals; }
+    loop types.splitParamSpecs(methodGP) as sp {
+        if not mBindMap.has(sp.name) {
+            syntax.failAt(source, errPos, prefix, "cannot infer comptime argument " + sp.name + " for interface method " + opLabel + "; pass explicit <...> type arguments");
+        }
+        valK := mBindMap.getOr(sp.name, "");
+        if types.isTypeConstraintKind(sp.kind) {
+            effC := types.substCanonicalKind(methodGP, types.typeConstraintUnion(sp.kind), mBindMap);
+            if not types.typeSatisfiesConstraint(valK, effC) {
+                syntax.failAt(source, errPos, prefix, "type " + types.displayKind(valK) + " does not satisfy constraint " + types.displayKind(effC) + " for " + opLabel);
+            }
+        }
+        mut vals.pushBack(valK);
+    }
+    vals
+};
+
+/** Collects all closed-build concrete types implementing `ifaceKind` (concrete impls + coerced generic instances). */
+collectClosedBuildIfaceConcretes := fn(ifaceKind: String): List<String> {
+    mut out: List<String> = [];
+    loop interfaces.dynCoercedConcretesFor(ifaceKind) as ck {
+        if not out.contains(ck) { mut out.pushBack(ck); }
+    }
+    iKey := types.ifaceKeyOf(ifaceKind);
+    var ii := 0;
+    loop ii < interfaces.implCount() {
+        impDef := interfaces.getImpl(ii);
+        if impDef.genericParams == "" and impDef.ifaceKey == iKey and not out.contains(impDef.targetPattern) {
+            if types.findImplForConcrete(impDef.targetPattern, ifaceKind).found {
+                mut out.pushBack(impDef.targetPattern);
+            }
+        }
+        ii = ii + 1;
+    }
+    out
+};
+
+/** Parses and lowers dynamic interface dispatch `d.method[<Args>](args)` / `mut d.method[<Args>](args)` through the `Dyn<Iface>` fat-pointer vtable or closed-build generic dispatch. */
+parseDynMethodDotCall := fn(target: String, source: String, labelStart: Int, openTok: Int, receiver: Parsed, recvLocalIdx: Int, opLabel: String, explicitMut: Bool, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, ctxs: List<ConstructCtx>, iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>): Parsed {
     size := source.length();
     ifaceKind := types.dynInterfaceKind(receiver.kind);
     methods := types.instantiatedInterfaceMethods(ifaceKind);
@@ -13416,11 +13536,20 @@ parseDynMethodDotCall := fn(target: String, source: String, labelStart: Int, ope
     if mIdx < 0 {
         sharedDyn := findDynSharedMethodOp(ifaceKind, opLabel, functions);
         if sharedDyn.found {
-            return parseTypeOpDotCallWithInit(target, source, labelStart, openParen, receiver, recvLocalIdx, sharedDyn.opIdx, opLabel, explicitMut, "", "", sharedDyn.initBindings, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
+            return parseTypeOpDotCallWithInit(target, source, labelStart, openTok, receiver, recvLocalIdx, sharedDyn.opIdx, opLabel, explicitMut, "", "", sharedDyn.initBindings, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
         }
         syntax.failAt(source, labelStart, prefix, "interface " + types.displayKind(ifaceKind) + " has no method " + opLabel);
     }
     m := methods[mIdx];
+    expArgsRes := parseIfaceMethodExplicitArgs(source, openTok, prefix, m.genericParams, opLabel, inferMode, aliases);
+    if not expArgsRes.ok {
+        return (kind = "", code = "", intValue = 0, textValue = "", constant = false, next = labelStart);
+    }
+    openParen := expArgsRes.openParen;
+    if openParen >= size or source.at(openParen) =!= "(" {
+        syntax.failAt(source, labelStart, prefix, "interface method " + opLabel + " must be called with (...)");
+    }
+    mut mBindMap := expArgsRes.bindings;
     if m.recvMut and explicitMut {
         if recvLocalIdx < 0 or not locals[recvLocalIdx].writable {
             syntax.failAt(source, labelStart, prefix, "cannot call mutating method " + opLabel + " on read-only dyn binding");
@@ -13441,6 +13570,8 @@ parseDynMethodDotCall := fn(target: String, source: String, labelStart: Int, ope
     var cursor := syntax.skipTrivia(source, openParen + 1, prefix);
     var callMarkers := "";
     mut argKinds: List<String> = [];
+    mut argBaseKinds: List<String> = [];
+    mut argMutFlags: List<Bool> = [];
     mut argCodes: List<String> = [];
     var ai := 0;
     mut postCallDrops: List<String> = [];
@@ -13455,7 +13586,9 @@ parseDynMethodDotCall := fn(target: String, source: String, labelStart: Int, ope
             }
             expRaw := types.paramKindOf(reqEntries[ai]);
             isMutExp := expRaw.startsWithAt(0, "mut ");
-            expBase := if isMutExp { expRaw.slice(4, expRaw.length()) } else { expRaw };
+            expPatBase := if isMutExp { expRaw.slice(4, expRaw.length()) } else { expRaw };
+            var expBase := if m.genericParams =!= "" { types.substCanonicalKind(m.genericParams, expPatBase, mBindMap) } else { expPatBase };
+            hasUnboundM := m.genericParams =!= "" and types.kindHasAnyGenericParam(m.genericParams, expBase);
             if isMutExp {
                 lease := tryParseGroupedMutLease(source, cursor, prefix, false);
                 if not lease.matched {
@@ -13470,6 +13603,13 @@ parseDynMethodDotCall := fn(target: String, source: String, labelStart: Int, ope
                     syntax.failAt(source, lease.nameStart, prefix, "cannot pass non-mut binding " + mName + " as mut");
                 }
                 sliceBorrows.checkCanMutateBinding(locals, mEntry.runtime, mName, source, lease.nameStart, prefix);
+                if hasUnboundM {
+                    uMErr := generics.unifyKindMut(m.genericParams, expBase, mEntry.kind, mut mBindMap);
+                    if uMErr =!= "" {
+                        syntax.failAt(source, lease.nameStart, prefix, "argument " + (ai + 1).toText() + " of " + opLabel + ": " + uMErr);
+                    }
+                    expBase = types.substCanonicalKind(m.genericParams, expPatBase, mBindMap);
+                }
                 mProv := "mut_dyn:" + mEntry.runtime + "#" + mEntry.depth.toText() + "#" + mName;
                 dynCheck := coerceToDynIfNeeded(target, source, lease.nameStart, prefix, expBase, true, mEntry.kind, mEntry.runtime, mProv, true, locals, functions, mut postCallDrops);
                 var finCode := mEntry.runtime;
@@ -13493,12 +13633,22 @@ parseDynMethodDotCall := fn(target: String, source: String, labelStart: Int, ope
                         }
                     }
                 }
-                mut argKinds.pushBack(expRaw);
+                mut argKinds.pushBack("mut " + expBase);
+                mut argBaseKinds.pushBack(expBase);
+                mut argMutFlags.pushBack(true);
                 mut argCodes.pushBack(finCode);
                 cursor = syntax.skipTrivia(source, lease.next, prefix);
             } else {
-                arg := parseBinaryCtx(target, source, cursor, prefix, locals, functions, params, currentName, expBase, 0, ctxs, argIifeDepth, inferMode, "", aliases);
+                parseExpArg := if hasUnboundM { "" } else { expBase };
+                arg := parseBinaryCtx(target, source, cursor, prefix, locals, functions, params, currentName, parseExpArg, 0, ctxs, argIifeDepth, inferMode, "", aliases);
                 if inferMode { callMarkers = ctx.collectParsedMarkers(callMarkers, arg); }
+                if hasUnboundM {
+                    uMErr2 := generics.unifyKindMut(m.genericParams, expBase, arg.kind, mut mBindMap);
+                    if uMErr2 =!= "" {
+                        syntax.failAt(source, cursor, prefix, "argument " + (ai + 1).toText() + " of " + opLabel + ": " + uMErr2);
+                    }
+                    expBase = types.substCanonicalKind(m.genericParams, expPatBase, mBindMap);
+                }
                 dynCheck := coerceToDynIfNeeded(target, source, cursor, prefix, expBase, false, arg.kind, arg.code, arg.textValue, true, locals, functions, mut postCallDrops);
                 var rawCode := arg.code;
                 if dynCheck.matched {
@@ -13515,6 +13665,8 @@ parseDynMethodDotCall := fn(target: String, source: String, labelStart: Int, ope
                     mut argCodes.pushBack(rawCode);
                 }
                 mut argKinds.pushBack(expBase);
+                mut argBaseKinds.pushBack(expBase);
+                mut argMutFlags.pushBack(false);
                 cursor = syntax.skipTrivia(source, arg.next, prefix);
             }
             ai = ai + 1;
@@ -13530,6 +13682,150 @@ parseDynMethodDotCall := fn(target: String, source: String, labelStart: Int, ope
         syntax.failAt(source, openParen, prefix, "method " + types.displayKind(ifaceKind) + "." + opLabel + " expects " + m.paramCount.toText() + " argument(s), got " + ai.toText());
     }
     cursor = syntax.expectSymbol(source, cursor, ")", prefix);
+    methodArgVals := finalizeIfaceMethodBindings(source, labelStart, prefix, m.genericParams, opLabel, mBindMap);
+    effResult := if m.genericParams =!= "" { types.substCanonicalKind(m.genericParams, m.result, mBindMap) } else { m.result };
+    if inferMode {
+        return ctx.withMarkers((kind = effResult, code = "", intValue = 0, textValue = "", constant = false, next = cursor), callMarkers);
+    }
+    if m.genericParams =!= "" {
+        concretes := collectClosedBuildIfaceConcretes(ifaceKind);
+        if target == ir.TARGET_TS {
+            mut pDecls: List<String> = ["lite$dr: " + types.tsFunctionType(receiver.kind)];
+            mut pArgRefs: List<String> = [];
+            mut iifeArgExprs: List<String> = [receiver.code];
+            var pa := 0;
+            loop pa < argCodes.length() {
+                pNm := "lite$ga" + pa.toText();
+                pTs := if argMutFlags[pa] and types.tsNeedsMutBox(argBaseKinds[pa]) {
+                    "{ v: " + types.tsFunctionType(argBaseKinds[pa]) + " }"
+                } else {
+                    types.tsFunctionType(argBaseKinds[pa])
+                };
+                mut pDecls.pushBack(pNm + ": " + pTs);
+                mut pArgRefs.pushBack(pNm);
+                mut iifeArgExprs.pushBack(argCodes[pa]);
+                pa = pa + 1;
+            }
+            extraArgsStr := if pArgRefs.length() > 0 { ", " + pArgRefs.join(", ") } else { "" };
+            mut branches: List<String> = [];
+            loop concretes as cK {
+                impC := types.findImplForConcrete(cK, ifaceKind);
+                if not impC.found { continue; }
+                implDefC := interfaces.getImpl(impC.implIdx);
+                fnRt := resolveImplBindingRuntimeWithMethodArgs(target, source, labelStart, prefix, implDefC, impC.bindingsEncoded, m.name, methodArgVals, functions);
+                tsC := types.tsFunctionType(cK);
+                recvCast := if m.recvMut and types.isRecordOrDistinctRecord(cK) {
+                    "(lite$dr.data as { v: " + tsC + " })"
+                } else {
+                    "(lite$dr.data.v as " + tsC + ")"
+                };
+                tkLit := ir.targetTextLiteralCode(ir.TARGET_TS, cK);
+                if effResult == ir.VALUE_KIND_UNIT {
+                    mut branches.pushBack("if (lite$dr._tk === " + tkLit + ") { " + fnRt + "(" + recvCast + extraArgsStr + "); return undefined; }");
+                } else {
+                    mut branches.pushBack("if (lite$dr._tk === " + tkLit + ") return " + fnRt + "(" + recvCast + extraArgsStr + ");");
+                }
+            }
+            retTs := types.tsFunctionType(effResult);
+            var tsGCall := "((" + pDecls.join(", ") + "): " + retTs + " => { " + branches.join(" ") + " throw new Error(\"unreachable\"); })(" + iifeArgExprs.join(", ") + ")";
+            if mutRecBoxNames.length() > 0 {
+                mut wbSetup: List<String> = [];
+                var bi := 0;
+                loop bi < mutRecBoxNames.length() {
+                    bN := mutRecBoxNames[bi];
+                    bL := mutRecLocalRuntimes[bi];
+                    bT := types.tsFunctionType(mutRecKinds[bi]);
+                    mut wbSetup.pushBack("const " + bN + ": { v: " + bT + " } = { get v(): " + bT + " { return " + bL + "; }, set v(lite$nv: " + bT + ") { " + bL + " = lite$nv; } };");
+                    bi = bi + 1;
+                }
+                tsGCall = if effResult == ir.VALUE_KIND_UNIT {
+                    "(() => { " + wbSetup.join(" ") + " void (" + tsGCall + "); return undefined; })()"
+                } else {
+                    "(((): " + retTs + " => { " + wbSetup.join(" ") + " return " + tsGCall + "; })())"
+                };
+            }
+            return ctx.withMarkers((kind = effResult, code = tsGCall, intValue = 0, textValue = "", constant = false, next = cursor), callMarkers);
+        }
+        /* C11 closed-build generic interface method dispatch helper */
+        dispKey := receiver.kind + "#" + m.name + "#" + methodArgVals.join(",") + "#" + concretes.join("|");
+        dispSym := "lt_gdyn_" + types.cStructHash(dispKey);
+        retC := types.cValueType(effResult);
+        dynCT := types.cValueType(receiver.kind);
+        mut cPDecls: List<String> = [dynCT + " lite_dr"];
+        mut cPArgRefs: List<String> = [];
+        var cpa := 0;
+        loop cpa < argBaseKinds.length() {
+            pK := argBaseKinds[cpa];
+            pC := types.cValueType(pK);
+            isBorrow := types.isSliceKind(pK) or types.isDynKind(pK);
+            pSigC := if argMutFlags[cpa] and not isBorrow { pC + " *" }
+            else if not argMutFlags[cpa] and types.cParamIsConstPtr(pK) { "const " + pC + " *" }
+            else { pC };
+            aNm := "a" + cpa.toText();
+            mut cPDecls.pushBack(pSigC + " " + aNm);
+            mut cPArgRefs.pushBack(aNm);
+            cpa = cpa + 1;
+        }
+        cExtraArgs := if cPArgRefs.length() > 0 { ", " + cPArgRefs.join(", ") } else { "" };
+        mut hoistBuf: tb.TextBuilder;
+        mut cBranches: List<String> = [];
+        loop concretes as cK {
+            impC := types.findImplForConcrete(cK, ifaceKind);
+            if not impC.found { continue; }
+            vtInfo := emitCDynVtableHoistForType(target, source, labelStart, prefix, receiver.kind, cK, functions);
+            if not vtInfo.found { continue; }
+            mut hoistBuf.append(vtInfo.hoisted);
+            implDefC := interfaces.getImpl(impC.implIdx);
+            fnRt := resolveImplBindingRuntimeWithMethodArgs(target, source, labelStart, prefix, implDefC, impC.bindingsEncoded, m.name, methodArgVals, functions);
+            cConcrete := types.cValueType(cK);
+            recvExprC := if m.recvMut and not types.isSliceKind(cK) and not types.isDynKind(cK) {
+                "(" + cConcrete + " *)lite_dr.data"
+            } else if not m.recvMut and types.cParamIsConstPtr(cK) {
+                "(const " + cConcrete + " *)lite_dr.data"
+            } else {
+                "(*((const " + cConcrete + " *)lite_dr.data))"
+            };
+            if effResult == ir.VALUE_KIND_UNIT or effResult == ir.VALUE_KIND_NEVER {
+                mut cBranches.pushBack("if (lite_dr.vt == &" + vtInfo.vtblSym + ") { (void)" + fnRt + "(" + recvExprC + cExtraArgs + "); return; }");
+            } else {
+                mut cBranches.pushBack("if (lite_dr.vt == &" + vtInfo.vtblSym + ") { return " + fnRt + "(" + recvExprC + cExtraArgs + "); }");
+            }
+        }
+        mut cFnBuf: tb.TextBuilder;
+        mut cFnBuf.append("static ");
+        mut cFnBuf.append(retC);
+        mut cFnBuf.append(" ");
+        mut cFnBuf.append(dispSym);
+        mut cFnBuf.append("(");
+        mut cFnBuf.append(cPDecls.join(", "));
+        mut cFnBuf.append(") { (void)lite_dr; ");
+        mut cFnBuf.append(cBranches.join(" "));
+        if effResult == ir.VALUE_KIND_UNIT or effResult == ir.VALUE_KIND_NEVER {
+            mut cFnBuf.append(" __builtin_trap(); }");
+        } else {
+            mut cFnBuf.append(" __builtin_trap(); ");
+            mut cFnBuf.append(retC);
+            mut cFnBuf.append(" lt_z = {0}; return lt_z; }");
+        }
+        dispHoist := hoistBuf.build() + "/*@CFN_START:" + dispSym + "@*/" + cFnBuf.build() + "/*@CFN_END@*/";
+        allGCArgs := if argCodes.length() > 0 { ", " + argCodes.join(", ") } else { "" };
+        rawGCCall := dispHoist + dispSym + "(" + receiver.code + allGCArgs + ")";
+        cGEmitted := if preBlkStmts.length() > 0 {
+            dropsStmt := if postCallDrops.length() > 0 { postCallDrops.join("; ") + "; " } else { "" };
+            if effResult == ir.VALUE_KIND_UNIT or effResult == ir.VALUE_KIND_NEVER {
+                "/*@CBLK:0@*/{ " + preBlkStmts.join(" ") + " (void)(" + rawGCCall + "); " + dropsStmt + "}"
+            } else {
+                cRv := freshCOwnedTemp("lt_or_");
+                cRt := types.cValueType(effResult);
+                "/*@CBLK:" + cRv + "@*/" + cRt + " " + cRv + "; { " + preBlkStmts.join(" ") + " " + cRv + " = (" + rawGCCall + "); " + dropsStmt + "}"
+            }
+        } else if postCallDrops.length() > 0 {
+            cWrapExprWithPostDrops(effResult, rawGCCall, postCallDrops)
+        } else {
+            rawGCCall
+        };
+        return ctx.withMarkers((kind = effResult, code = cGEmitted, intValue = 0, textValue = "", constant = false, next = cursor), callMarkers);
+    }
     if target == ir.TARGET_TS {
         allCallArgs := if argCodes.length() > 0 { ", " + argCodes.join(", ") } else { "" };
         var tsCall := if isCBorrowableLvalue(receiver.code) {
@@ -13584,7 +13880,7 @@ parseDynMethodDotCall := fn(target: String, source: String, labelStart: Int, ope
 };
 
 /** Parses and lowers finite-set interface dispatch `u.method(args)` / `mut u.method(args)` via a tag switch on a conforming `Union<...>` receiver. */
-parseFiniteUnionInterfaceDotCall := fn(target: String, source: String, labelStart: Int, openParen: Int, receiver: Parsed, recvLocalIdx: Int, opLabel: String, explicitMut: Bool, boundIfaces: List<String>, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, ctxs: List<ConstructCtx>, iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>): Parsed {
+parseFiniteUnionInterfaceDotCall := fn(target: String, source: String, labelStart: Int, openTok: Int, receiver: Parsed, recvLocalIdx: Int, opLabel: String, explicitMut: Bool, boundIfaces: List<String>, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, ctxs: List<ConstructCtx>, iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>): Parsed {
     size := source.length();
     var matchedIface := "";
     var matchedMethodIdx := -1;
@@ -13621,15 +13917,21 @@ parseFiniteUnionInterfaceDotCall := fn(target: String, source: String, labelStar
             syntax.failAt(source, labelStart, prefix, "ambiguous shared interface operation " + opLabel + " on " + types.displayKind(receiver.kind));
         }
         if shHitCount == 1 {
-            return parseTypeOpDotCallWithInit(target, source, labelStart, openParen, receiver, recvLocalIdx, shBestIdx, opLabel, explicitMut, "", "", shBestInit, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
+            return parseTypeOpDotCallWithInit(target, source, labelStart, openTok, receiver, recvLocalIdx, shBestIdx, opLabel, explicitMut, "", "", shBestInit, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
         }
         syntax.failAt(source, labelStart, prefix, "interface " + types.displayKind(boundIfaces[0]) + " has no method " + opLabel);
     }
+    methods := types.instantiatedInterfaceMethods(matchedIface);
+    m := methods[matchedMethodIdx];
+    expArgsRes := parseIfaceMethodExplicitArgs(source, openTok, prefix, m.genericParams, opLabel, inferMode, aliases);
+    if not expArgsRes.ok {
+        return (kind = "", code = "", intValue = 0, textValue = "", constant = false, next = labelStart);
+    }
+    openParen := expArgsRes.openParen;
     if openParen >= size or source.at(openParen) =!= "(" {
         syntax.failAt(source, labelStart, prefix, "interface method " + opLabel + " must be called with (...)");
     }
-    methods := types.instantiatedInterfaceMethods(matchedIface);
-    m := methods[matchedMethodIdx];
+    mut mBindMap := expArgsRes.bindings;
     if m.recvMut and explicitMut {
         if recvLocalIdx < 0 or not locals[recvLocalIdx].writable {
             syntax.failAt(source, labelStart, prefix, "cannot call mutating method " + opLabel + " on read-only interface binding");
@@ -13665,7 +13967,9 @@ parseFiniteUnionInterfaceDotCall := fn(target: String, source: String, labelStar
             }
             expRaw := types.paramKindOf(reqEntries[ai]);
             isMutExp := expRaw.startsWithAt(0, "mut ");
-            expBase := if isMutExp { expRaw.slice(4, expRaw.length()) } else { expRaw };
+            expPatBase := if isMutExp { expRaw.slice(4, expRaw.length()) } else { expRaw };
+            var expBase := if m.genericParams =!= "" { types.substCanonicalKind(m.genericParams, expPatBase, mBindMap) } else { expPatBase };
+            hasUnboundM := m.genericParams =!= "" and types.kindHasAnyGenericParam(m.genericParams, expBase);
             if isMutExp {
                 lease := tryParseGroupedMutLease(source, cursor, prefix, false);
                 if not lease.matched {
@@ -13680,6 +13984,13 @@ parseFiniteUnionInterfaceDotCall := fn(target: String, source: String, labelStar
                     syntax.failAt(source, lease.nameStart, prefix, "cannot pass non-mut binding " + mName + " as mut");
                 }
                 sliceBorrows.checkCanMutateBinding(locals, mEntry.runtime, mName, source, lease.nameStart, prefix);
+                if hasUnboundM {
+                    uMErr := generics.unifyKindMut(m.genericParams, expBase, mEntry.kind, mut mBindMap);
+                    if uMErr =!= "" {
+                        syntax.failAt(source, lease.nameStart, prefix, "argument " + (ai + 1).toText() + " of " + opLabel + ": " + uMErr);
+                    }
+                    expBase = types.substCanonicalKind(m.genericParams, expPatBase, mBindMap);
+                }
                 mProv := "mut_dyn:" + mEntry.runtime + "#" + mEntry.depth.toText() + "#" + mName;
                 dynCheck := coerceToDynIfNeeded(target, source, lease.nameStart, prefix, expBase, true, mEntry.kind, mEntry.runtime, mProv, true, locals, functions, mut postCallDrops);
                 var finCode := mEntry.runtime;
@@ -13708,8 +14019,16 @@ parseFiniteUnionInterfaceDotCall := fn(target: String, source: String, labelStar
                 mut argMutFlags.pushBack(true);
                 cursor = syntax.skipTrivia(source, lease.next, prefix);
             } else {
-                arg := parseBinaryCtx(target, source, cursor, prefix, locals, functions, params, currentName, expBase, 0, ctxs, argIifeDepth, inferMode, "", aliases);
+                parseExpArg := if hasUnboundM { "" } else { expBase };
+                arg := parseBinaryCtx(target, source, cursor, prefix, locals, functions, params, currentName, parseExpArg, 0, ctxs, argIifeDepth, inferMode, "", aliases);
                 if inferMode { callMarkers = ctx.collectParsedMarkers(callMarkers, arg); }
+                if hasUnboundM {
+                    uMErr2 := generics.unifyKindMut(m.genericParams, expBase, arg.kind, mut mBindMap);
+                    if uMErr2 =!= "" {
+                        syntax.failAt(source, cursor, prefix, "argument " + (ai + 1).toText() + " of " + opLabel + ": " + uMErr2);
+                    }
+                    expBase = types.substCanonicalKind(m.genericParams, expPatBase, mBindMap);
+                }
                 dynCheck := coerceToDynIfNeeded(target, source, cursor, prefix, expBase, false, arg.kind, arg.code, arg.textValue, true, locals, functions, mut postCallDrops);
                 var rawCode := arg.code;
                 if dynCheck.matched {
@@ -13750,8 +14069,10 @@ parseFiniteUnionInterfaceDotCall := fn(target: String, source: String, labelStar
         syntax.failAt(source, openParen, prefix, "method " + types.displayKind(matchedIface) + "." + opLabel + " expects " + m.paramCount.toText() + " argument(s), got " + ai.toText());
     }
     cursor = syntax.expectSymbol(source, cursor, ")", prefix);
+    methodArgVals := finalizeIfaceMethodBindings(source, labelStart, prefix, m.genericParams, opLabel, mBindMap);
+    effResult := if m.genericParams =!= "" { types.substCanonicalKind(m.genericParams, m.result, mBindMap) } else { m.result };
     if inferMode {
-        return ctx.withMarkers((kind = m.result, code = "", intValue = 0, textValue = "", constant = false, next = cursor), callMarkers);
+        return ctx.withMarkers((kind = effResult, code = "", intValue = 0, textValue = "", constant = false, next = cursor), callMarkers);
     }
     members := types.unionMembers(receiver.kind);
     if target == ir.TARGET_TS {
@@ -13784,18 +14105,18 @@ parseFiniteUnionInterfaceDotCall := fn(target: String, source: String, labelStar
                 syntax.failAt(source, labelStart, prefix, "type " + types.displayKind(mK) + " does not implement interface " + types.displayKind(matchedIface));
             }
             implDefM := interfaces.getImpl(impM.implIdx);
-            fnRt := resolveImplBindingRuntime(target, source, labelStart, prefix, implDefM, impM.bindingsEncoded, m.name, functions);
+            fnRt := resolveImplBindingRuntimeWithMethodArgs(target, source, labelStart, prefix, implDefM, impM.bindingsEncoded, m.name, methodArgVals, functions);
             tsM := types.tsFunctionType(mK);
             if m.recvMut {
                 recvSlot := "(" + receiver.code + " as { readonly _u: " + mi.toText() + "; readonly _v: " + tsM + " })._v";
                 if types.isRecordOrDistinctRecord(mK) {
-                    if m.result == ir.VALUE_KIND_UNIT {
+                    if effResult == ir.VALUE_KIND_UNIT {
                         mut swCases.pushBack("case " + mi.toText() + ": { const lite$ub: { v: " + tsM + " } = { v: " + recvSlot + " }; " + fnRt + "(lite$ub" + extraArgsStr + "); " + receiver.code + " = { _u: " + mi.toText() + ", _v: lite$ub.v }; return undefined; }");
                     } else {
                         mut swCases.pushBack("case " + mi.toText() + ": { const lite$ub: { v: " + tsM + " } = { v: " + recvSlot + " }; const lite$uv = " + fnRt + "(lite$ub" + extraArgsStr + "); " + receiver.code + " = { _u: " + mi.toText() + ", _v: lite$ub.v }; return lite$uv; }");
                     }
                 } else {
-                    if m.result == ir.VALUE_KIND_UNIT {
+                    if effResult == ir.VALUE_KIND_UNIT {
                         mut swCases.pushBack("case " + mi.toText() + ": " + fnRt + "(" + recvSlot + extraArgsStr + "); return undefined;");
                     } else {
                         mut swCases.pushBack("case " + mi.toText() + ": return " + fnRt + "(" + recvSlot + extraArgsStr + ");");
@@ -13803,7 +14124,7 @@ parseFiniteUnionInterfaceDotCall := fn(target: String, source: String, labelStar
                 }
             } else {
                 vExpr := if mK == ir.VALUE_KIND_UNIT { "undefined" } else { "lite$ur._v" };
-                if m.result == ir.VALUE_KIND_UNIT {
+                if effResult == ir.VALUE_KIND_UNIT {
                     mut swCases.pushBack("case " + mi.toText() + ": " + fnRt + "(" + vExpr + extraArgsStr + "); return undefined;");
                 } else {
                     mut swCases.pushBack("case " + mi.toText() + ": return " + fnRt + "(" + vExpr + extraArgsStr + ");");
@@ -13812,7 +14133,7 @@ parseFiniteUnionInterfaceDotCall := fn(target: String, source: String, labelStar
             mi = mi + 1;
         }
         swTag := if m.recvMut { "(" + receiver.code + ")._u" } else { "lite$ur._u" };
-        retTs := types.tsFunctionType(m.result);
+        retTs := types.tsFunctionType(effResult);
         var tsCall := "((" + iifeParams.join(", ") + "): " + retTs + " => { switch (" + swTag + ") { " + swCases.join(" ") + " default: throw new Error(\"unreachable\"); } })(" + iifeArgs.join(", ") + ")";
         if mutRecBoxNames.length() > 0 {
             mut wbSetup: List<String> = [];
@@ -13824,13 +14145,13 @@ parseFiniteUnionInterfaceDotCall := fn(target: String, source: String, labelStar
                 mut wbSetup.pushBack("const " + bN + ": { v: " + bT + " } = { get v(): " + bT + " { return " + bL + "; }, set v(lite$nv: " + bT + ") { " + bL + " = lite$nv; } };");
                 bi = bi + 1;
             }
-            tsCall = if m.result == ir.VALUE_KIND_UNIT {
+            tsCall = if effResult == ir.VALUE_KIND_UNIT {
                 "(() => { " + wbSetup.join(" ") + " void (" + tsCall + "); return undefined; })()"
             } else {
                 "(((): " + retTs + " => { " + wbSetup.join(" ") + " return " + tsCall + "; })())"
             };
         }
-        return ctx.withMarkers((kind = m.result, code = tsCall, intValue = 0, textValue = "", constant = false, next = cursor), callMarkers);
+        return ctx.withMarkers((kind = effResult, code = tsCall, intValue = 0, textValue = "", constant = false, next = cursor), callMarkers);
     }
     bu := cBorrowExprWithPostDrop(receiver.kind, receiver.code, true);
     if bu.drop =!= "" { mut postCallDrops.pushBack(bu.drop); }
@@ -13838,7 +14159,7 @@ parseFiniteUnionInterfaceDotCall := fn(target: String, source: String, labelStar
     cUnion := types.cValueType(receiver.kind);
     mut preBlkStmts.pushBack(cUnion + " *" + uPtr + " = (" + cUnion + " *)(" + bu.expr + ");");
     allCArgs := if argCodes.length() > 0 { ", " + argCodes.join(", ") } else { "" };
-    isVoidRet := m.result == ir.VALUE_KIND_UNIT or m.result == ir.VALUE_KIND_NEVER;
+    isVoidRet := effResult == ir.VALUE_KIND_UNIT or effResult == ir.VALUE_KIND_NEVER;
     cRv := if isVoidRet { "" } else { freshCOwnedTemp("lt_or_") };
     mut cCases: List<String> = [];
     var ci := 0;
@@ -13849,7 +14170,7 @@ parseFiniteUnionInterfaceDotCall := fn(target: String, source: String, labelStar
             syntax.failAt(source, labelStart, prefix, "type " + types.displayKind(mK) + " does not implement interface " + types.displayKind(matchedIface));
         }
         implDefM := interfaces.getImpl(impM.implIdx);
-        fnRt := resolveImplBindingRuntime(target, source, labelStart, prefix, implDefM, impM.bindingsEncoded, m.name, functions);
+        fnRt := resolveImplBindingRuntimeWithMethodArgs(target, source, labelStart, prefix, implDefM, impM.bindingsEncoded, m.name, methodArgVals, functions);
         cM := types.cValueType(mK);
         recvArgC := if m.recvMut and not types.isSliceKind(mK) and not types.isDynKind(mK) {
             "&" + uPtr + "->u.m" + ci.toText()
@@ -13871,11 +14192,11 @@ parseFiniteUnionInterfaceDotCall := fn(target: String, source: String, labelStar
     cEmitted := if isVoidRet {
         "/*@CBLK:0@*/{ " + preBlkStmts.join(" ") + " " + swStmt + " " + dropsStmt + "}"
     } else {
-        cRt := types.cValueType(m.result);
-        cZeroRv := ctx.zeroParsed(ir.TARGET_C, m.result, 0).code;
+        cRt := types.cValueType(effResult);
+        cZeroRv := ctx.zeroParsed(ir.TARGET_C, effResult, 0).code;
         "/*@CBLK:" + cRv + "@*/" + cRt + " " + cRv + " = " + cZeroRv + "; { " + preBlkStmts.join(" ") + " " + swStmt + " " + dropsStmt + "}"
     };
-    ctx.withMarkers((kind = m.result, code = cEmitted, intValue = 0, textValue = "", constant = false, next = cursor), callMarkers)
+    ctx.withMarkers((kind = effResult, code = cEmitted, intValue = 0, textValue = "", constant = false, next = cursor), callMarkers)
 };
 
 /** Pre-scans the enclosing block after a `var name: Iface = init;` declaration to determine concrete, finite-union, or open `Dyn` storage. */
@@ -18419,8 +18740,8 @@ parseMutReceiverCallExpr := fn(target: String, source: String, mutStart: Int, mN
             return (kind = "Slice<" + col.kind + ">", code = colSliceCode, intValue = 0, textValue = colProv, constant = false, next = labelEnd);
         }
         if types.isDynKind(curKind) {
-            if afterLabel >= size or source.at(afterLabel) =!= "(" {
-                syntax.failAt(source, labelStart, prefix, "dyn interface method " + label + " must be called with (...)");
+            if afterLabel >= size or (source.at(afterLabel) =!= "(" and source.at(afterLabel) =!= "<") {
+                syntax.failAt(source, labelStart, prefix, "interface method " + label + " must be called with (...)");
             }
             recvParsed := (kind = curKind, code = curCode, intValue = entry.intValue, textValue = entry.textValue, constant = false, next = pos);
             return parseDynMethodDotCall(target, source, labelStart, afterLabel, recvParsed, recvIdx, label, true, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
@@ -18908,8 +19229,8 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                     );
                 } else if types.isDynKind(left.kind) {
                     afterOpLabel := syntax.skipTrivia(source, labelEnd, prefix);
-                    if afterOpLabel >= sourceLen or source.at(afterOpLabel) =!= "(" {
-                        syntax.failAt(source, labelStart, prefix, "dyn interface method " + label + " must be called with (...)");
+                    if afterOpLabel >= sourceLen or (source.at(afterOpLabel) =!= "(" and source.at(afterOpLabel) =!= "<") {
+                        syntax.failAt(source, labelStart, prefix, "interface method " + label + " must be called with (...)");
                     }
                     left = parseDynMethodDotCall(target, source, labelStart, afterOpLabel, left, curRecvLocalIdx, label, false, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
                 } else {
@@ -18922,7 +19243,7 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                     var opIdx := -1;
                     var opExtraInit2 := "";
                     afterOpLabel := syntax.skipTrivia(source, labelEnd, prefix);
-                    if types.isUnionKind(left.kind) and recvBoundIfaces.length() > 0 and afterOpLabel < sourceLen and source.at(afterOpLabel) == "(" {
+                    if types.isUnionKind(left.kind) and recvBoundIfaces.length() > 0 and afterOpLabel < sourceLen and (source.at(afterOpLabel) == "(" or source.at(afterOpLabel) == "<") {
                         left = parseFiniteUnionInterfaceDotCall(target, source, labelStart, afterOpLabel, left, curRecvLocalIdx, label, false, recvBoundIfaces, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
                         continue;
                     }

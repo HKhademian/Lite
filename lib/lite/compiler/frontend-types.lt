@@ -4591,11 +4591,27 @@ pub instantiatedInterfaceMethods := fn(ifaceKind: String): List<interfaces.Inter
                     pStart = bar + 1;
                 }
             }
+            var newMGP := m.genericParams;
+            if m.genericParams =!= "" {
+                mut mgParts: List<String> = [];
+                loop splitParamSpecs(m.genericParams) as msp {
+                    if isTypeConstraintKind(msp.kind) {
+                        innerC := typeConstraintUnion(msp.kind);
+                        mut mgParts.pushBack(msp.name + "=Type<" + substCanonicalKind(def.genericParams, innerC, bindings) + ">");
+                    } else if msp.kind =!= "" {
+                        mut mgParts.pushBack(msp.name + "=" + msp.kind);
+                    } else {
+                        mut mgParts.pushBack(msp.name);
+                    }
+                }
+                newMGP = mgParts.join(",");
+            }
             mut out.pushBack(interfaces.InterfaceMethod {
                 name = m.name,
                 recvName = m.recvName,
                 recvMut = m.recvMut,
                 isStatic = m.isStatic,
+                genericParams = newMGP,
                 params = newPList.join("|"),
                 paramCount = m.paramCount,
                 result = newRes,
@@ -4642,11 +4658,27 @@ pub instantiatedInterfaceMethodsForTarget := fn(ifaceKind: String, targetKind: S
                 pStart = bar + 1;
             }
         }
+        var newMGP2 := m.genericParams;
+        if m.genericParams =!= "" {
+            mut mgParts2: List<String> = [];
+            loop splitParamSpecs(m.genericParams) as msp {
+                if isTypeConstraintKind(msp.kind) {
+                    innerC := typeConstraintUnion(msp.kind);
+                    mut mgParts2.pushBack(msp.name + "=Type<" + substCanonicalKind(effGP, innerC, bindings) + ">");
+                } else if msp.kind =!= "" {
+                    mut mgParts2.pushBack(msp.name + "=" + msp.kind);
+                } else {
+                    mut mgParts2.pushBack(msp.name);
+                }
+            }
+            newMGP2 = mgParts2.join(",");
+        }
         mut out.pushBack(interfaces.InterfaceMethod {
             name = m.name,
             recvName = m.recvName,
             recvMut = m.recvMut,
             isStatic = m.isStatic,
+            genericParams = newMGP2,
             params = newPList.join("|"),
             paramCount = m.paramCount,
             result = newRes,
@@ -5161,6 +5193,7 @@ pub tsFunctionType := fn(kind: String): String {
         methods := instantiatedInterfaceMethods(ifaceK);
         mut vtFields: List<String> = [];
         loop methods as m {
+            if m.genericParams =!= "" { continue; }
             mut pParts: List<String> = ["lite$ds: { v: unknown }"];
             if m.paramCount > 0 {
                 var pStart := 0;

@@ -261,10 +261,16 @@ escaping-value or fixed-ABI contract is designed:
 - **Mutable borrow exclusivity:** `mut dm: Tick = mut c;` borrows `c` mutably
   and enforces NLL exclusivity while `dm` is live; calling a `mut Self` method
   requires `mut` on both binding and call site.
-- **Fixed-ABI / separate dynamic-linking boundaries:** closed-build runtime
-  dispatch compiles all reachable `(Interface, Method, TypeArgs)` entries into
-  the program's implementation tables; open binary / dynamically linked ABI
-  boundaries remain an explicit open design decision.
+- **Generic interface methods & fixed-ABI boundaries:** Interface methods may
+  declare their own generic type parameters (for example
+  `stage.convert<Int>()` or `Hashable.hash<H: Type<Hasher>>(self, h: mut H)`).
+  In a closed build, the compiler specializes concrete calls directly,
+  dispatches finite unions via a tag switch, and synthesizes closed-build
+  runtime dispatch for open interface values over all reachable
+  `(Interface, Method, TypeArgs)` specializations without bloating the
+  non-generic implementation table. Open binary / separate dynamic-linking
+  boundaries (where call-site type arguments and implementers are not jointly
+  visible in one build) remain an explicit open design decision.
 
 ## Acceptance cases
 

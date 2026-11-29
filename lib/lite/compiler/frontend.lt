@@ -1865,9 +1865,27 @@ aliases: List<AliasDecl>, moduleKey: String, name: String): (def: interfaces.Int
             failAt(source, cursor, prefix, "expected fn signature for interface method " + name + "." + mName);
         }
         cursor = skipTrivia(source, cursor + 2, prefix);
+        var methodGenericParams := "";
         if cursor < size and source.at(cursor) == "<" {
-            failAt(source, cursor, prefix, "generic method type parameters on interface method " + name + "." + mName + " are not supported");
+            mgp := types.scanComptimeTypeParams(source, cursor, prefix);
+            if not mgp.ok {
+                failAt(source, mgp.errPos, prefix, mgp.errMsg);
+            }
+            methodGenericParams = types.resolveComptimeParamSpecs(source, cursor, prefix, scopedAliases, mgp.paramsCsv);
+            loop types.splitParamSpecs(methodGenericParams) as mps {
+                if mps.name == "Self" or (genericParams =!= "" and types.isAnyParamName(genericParams, mps.name)) {
+                    failAt(source, cursor, prefix, "generic method parameter " + mps.name + " shadows interface parameter on " + name + "." + mName);
+                }
+            }
+            cursor = skipTrivia(source, mgp.next, prefix);
         }
+        combinedMethodGP := if genericParams =!= "" and methodGenericParams =!= "" {
+            genericParams + "," + methodGenericParams
+        } else if genericParams =!= "" {
+            genericParams
+        } else {
+            methodGenericParams
+        };
         cursor = expectSymbol(source, cursor, "(", prefix);
         cursor = skipTrivia(source, cursor, prefix);
         mut pNames: List<String> = [];
@@ -1910,12 +1928,12 @@ aliases: List<AliasDecl>, moduleKey: String, name: String): (def: interfaces.Int
                     }
                 }
                 mut pNames.pushBack(pName);
-                pTypeParsed := types.parseFunctionType(source, pTypeStart, prefix, scopedAliases, genericParams);
+                pTypeParsed := types.parseFunctionType(source, pTypeStart, prefix, scopedAliases, combinedMethodGP);
                 if pCount == 0 and pTypeParsed.kind == "Self" {
                     recvMut = pAccess == "mut ";
                     hasValidRecv = true;
                 } else {
-                    if pAccess =!= "" and not types.isGenericParamName(genericParams, types.distinctBaseKind(pTypeParsed.kind)) and not types.isMutContainerKind(pTypeParsed.kind) {
+                    if pAccess =!= "" and not types.isGenericParamName(combinedMethodGP, types.distinctBaseKind(pTypeParsed.kind)) and not types.isMutContainerKind(pTypeParsed.kind) {
                         failAt(source, pTypeStart, prefix, "mut parameter signatures are reserved for List, Map, Set, or record parameters");
                     }
                     if isObjectSafe and hasValidRecv and types.kindHasAnyGenericParam("Self", pTypeParsed.kind) {
@@ -1942,7 +1960,7 @@ aliases: List<AliasDecl>, moduleKey: String, name: String): (def: interfaces.Int
         cursor = expectSymbol(source, cursor, ")", prefix);
         cursor = skipTrivia(source, cursor, prefix);
         cursor = expectSymbol(source, cursor, ":", prefix);
-        resParsed := types.parseFunctionType(source, cursor, prefix, scopedAliases, genericParams);
+        resParsed := types.parseFunctionType(source, cursor, prefix, scopedAliases, combinedMethodGP);
         if types.containsDynKind(resParsed.kind) {
             failAt(source, cursor, prefix, "borrowed dyn Interface cannot escape via interface method return type");
         }
@@ -1968,6 +1986,7 @@ aliases: List<AliasDecl>, moduleKey: String, name: String): (def: interfaces.Int
             recvName = if isStaticMethod { "" } else if pNames.length() > 0 { pNames[0] } else { "self" },
             recvMut = recvMut,
             isStatic = isStaticMethod,
+            genericParams = methodGenericParams,
             params = nonRecvParams.join("|"),
             paramCount = if isStaticMethod { pCount } else { pCount - 1 },
             result = resParsed.kind,
@@ -2020,11 +2039,56 @@ aliasesWithImplParams := fn(aliases: List<AliasDecl>, implParams: String, depth:
     out
 };
 
-/** Verifies two pipe-encoded parameter lists and result types match between impl method and instantiated interface method. */
+/** Verifies two pipe-encoded parameter lists, generic parameters, and result types match between impl method and instantiated interface method. */
 verifyImplMethodSignature := fn(source: String, errPos: Int, prefix: String, ifaceName: String, targetKind: String,
-reqMethod: interfaces.InterfaceMethod, actualParams: String, actualParamCount: Int, actualResult: String): Unit {
+reqMethod: interfaces.InterfaceMethod, actualParams: String, actualParamCount: Int, actualResult: String, actualGenericParams: String): Unit {
     if contexts.extractCtxKindFromParams(actualParams) =!= "" {
         failAt(source, errPos, prefix, "impl method " + ifaceName + "." + reqMethod.name + " cannot declare context requirements omitted by interface " + ifaceName);
+    }
+    var reqEffParams := reqMethod.params;
+    var reqEffResult := reqMethod.result;
+    if reqMethod.genericParams =!= "" or actualGenericParams =!= "" {
+        reqGSpecs := if reqMethod.genericParams =!= "" { types.splitParamSpecs(reqMethod.genericParams) } else {
+            emptyRG: List<(name: String, kind: String)> = [];
+            emptyRG
+        };
+        actGSpecs := if actualGenericParams =!= "" { types.splitParamSpecs(actualGenericParams) } else {
+            emptyAG: List<(name: String, kind: String)> = [];
+            emptyAG
+        };
+        if reqGSpecs.length() =!= actGSpecs.length() {
+            failAt(source, errPos, prefix, "impl method " + ifaceName + "." + reqMethod.name + " expects " + reqGSpecs.length().toText() + " generic parameter(s), got " + actGSpecs.length().toText());
+        }
+        mut renameMap: Map<String, String>;
+        var gi := 0;
+        loop gi < reqGSpecs.length() {
+            mut renameMap.set(reqGSpecs[gi].name, actGSpecs[gi].name);
+            gi = gi + 1;
+        }
+        var gj := 0;
+        loop gj < reqGSpecs.length() {
+            expK := if types.isTypeConstraintKind(reqGSpecs[gj].kind) {
+                "Type<" + types.substCanonicalKind(reqMethod.genericParams, types.typeConstraintUnion(reqGSpecs[gj].kind), renameMap) + ">"
+            } else {
+                reqGSpecs[gj].kind
+            };
+            if expK =!= actGSpecs[gj].kind {
+                failAt(source, errPos, prefix, "impl method " + ifaceName + "." + reqMethod.name + " generic parameter " + actGSpecs[gj].name + " constraint mismatch");
+            }
+            gj = gj + 1;
+        }
+        reqEffResult = types.substCanonicalKind(reqMethod.genericParams, reqMethod.result, renameMap);
+        if reqMethod.paramCount > 0 {
+            mut renP: List<String> = [];
+            loop splitPipeEntries(reqMethod.params, reqMethod.paramCount) as rp {
+                rN := paramNameOf(rp);
+                rRaw := paramKindOf(rp);
+                rAcc := if rRaw.startsWithAt(0, "mut ") { "mut " } else { "" };
+                rBase := if rAcc =!= "" { rRaw.slice(4, rRaw.length()) } else { rRaw };
+                mut renP.pushBack(rN + "=" + rAcc + types.substCanonicalKind(reqMethod.genericParams, rBase, renameMap));
+            }
+            reqEffParams = renP.join("|");
+        }
     }
     if reqMethod.isStatic {
         actualEntries := if actualParamCount > 0 { splitPipeEntries(actualParams, actualParamCount) } else {
@@ -2042,7 +2106,7 @@ reqMethod: interfaces.InterfaceMethod, actualParams: String, actualParamCount: I
             failAt(source, errPos, prefix, "impl method " + ifaceName + "." + reqMethod.name + " expects " + reqMethod.paramCount.toText() + " parameter(s), got " + actualParamCount.toText());
         }
         emptyReqs: List<String> = [];
-        reqEntries := if reqMethod.paramCount > 0 { splitPipeEntries(reqMethod.params, reqMethod.paramCount) } else { emptyReqs };
+        reqEntries := if reqMethod.paramCount > 0 { splitPipeEntries(reqEffParams, reqMethod.paramCount) } else { emptyReqs };
         var pi := 0;
         loop pi < reqMethod.paramCount {
             rawReq := paramKindOf(reqEntries[pi]);
@@ -2056,8 +2120,8 @@ reqMethod: interfaces.InterfaceMethod, actualParams: String, actualParamCount: I
             }
             pi = pi + 1;
         }
-        if actualResult =!= reqMethod.result {
-            failAt(source, errPos, prefix, "impl method " + ifaceName + "." + reqMethod.name + " return type mismatch: expected " + displayKind(reqMethod.result) + ", got " + displayKind(actualResult));
+        if actualResult =!= reqEffResult {
+            failAt(source, errPos, prefix, "impl method " + ifaceName + "." + reqMethod.name + " return type mismatch: expected " + displayKind(reqEffResult) + ", got " + displayKind(actualResult));
         }
         return;
     }
@@ -2077,7 +2141,7 @@ reqMethod: interfaces.InterfaceMethod, actualParams: String, actualParamCount: I
         failAt(source, errPos, prefix, "impl method " + ifaceName + "." + reqMethod.name + " receiver must be Self (" + displayKind(targetKind) + "), got " + displayKind(actRecvKind));
     }
     emptyReqs: List<String> = [];
-    reqEntries := if reqMethod.paramCount > 0 { splitPipeEntries(reqMethod.params, reqMethod.paramCount) } else { emptyReqs };
+    reqEntries := if reqMethod.paramCount > 0 { splitPipeEntries(reqEffParams, reqMethod.paramCount) } else { emptyReqs };
     var pi := 0;
     loop pi < reqMethod.paramCount {
         rawReq := paramKindOf(reqEntries[pi]);
@@ -2091,8 +2155,8 @@ reqMethod: interfaces.InterfaceMethod, actualParams: String, actualParamCount: I
         }
         pi = pi + 1;
     }
-    if actualResult =!= reqMethod.result {
-        failAt(source, errPos, prefix, "impl method " + ifaceName + "." + reqMethod.name + " return type mismatch: expected " + displayKind(reqMethod.result) + ", got " + displayKind(actualResult));
+    if actualResult =!= reqEffResult {
+        failAt(source, errPos, prefix, "impl method " + ifaceName + "." + reqMethod.name + " return type mismatch: expected " + displayKind(reqEffResult) + ", got " + displayKind(actualResult));
     }
 };
 
@@ -2161,7 +2225,14 @@ mSources: mut List<String>, mPrefixes: mut List<String>, mIsDefaults: mut List<B
     mut mParams.pushBack(fullParams);
     mut mCounts.pushBack(if req.isStatic { req.paramCount } else { req.paramCount + 1 });
     mut mResults.pushBack(req.result);
-    mut mGenerics.pushBack(implGenericParams);
+    effDefGen := if implGenericParams =!= "" and req.genericParams =!= "" {
+        implGenericParams + "," + req.genericParams
+    } else if implGenericParams =!= "" {
+        implGenericParams
+    } else {
+        req.genericParams
+    };
+    mut mGenerics.pushBack(effDefGen);
     mut mDeclAts.pushBack(implStart);
     mut mBodyStarts.pushBack(1);
     mut mBodyEnds.pushBack(req.defaultBody.length());
@@ -2506,7 +2577,25 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
                 ci = ci + 1;
             }
             chosenInfo := functions[chosenIdx];
-            verifyImplMethodSignature(source, implStart, prefix, ifaceDef.name, targetKind, req, chosenEffParams, chosenInfo.count, chosenEffResult);
+            var chosenMethodGP := "";
+            if chosenInfo.runtime.startsWithAt(0, "$gen:") {
+                cTplIdx := generics.findTemplate(chosenInfo.runtime.slice(5, chosenInfo.runtime.length()));
+                if cTplIdx >= 0 {
+                    cFullSpecs := types.splitParamSpecs(generics.getTemplate(cTplIdx).genericParams);
+                    ownerArgCount := types.nominalTypeArgs(targetKind).length();
+                    if cFullSpecs.length() > ownerArgCount {
+                        mut trailGPs: List<String> = [];
+                        var ti := ownerArgCount;
+                        loop ti < cFullSpecs.length() {
+                            sp := cFullSpecs[ti];
+                            mut trailGPs.pushBack(if sp.kind =!= "" { sp.name + "=" + sp.kind } else { sp.name });
+                            ti = ti + 1;
+                        }
+                        chosenMethodGP = trailGPs.join(",");
+                    }
+                }
+            }
+            verifyImplMethodSignature(source, implStart, prefix, ifaceDef.name, targetKind, req, chosenEffParams, chosenInfo.count, chosenEffResult, chosenMethodGP);
             boundFnKey := if opCands.length() > 1 { "$rt:" + chosenInfo.runtime } else { opKey };
             mut bindings.pushBack(interfaces.ImplMethodBinding { name = req.name, fnKey = boundFnKey, recvMut = req.recvMut });
         }
@@ -2695,7 +2784,7 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
         mHdr := types.parseTypeOpHeader(source, skipTrivia(source, afterColonEq + 2, prefix), prefix, scopedAliases,
         ifaceDef.name, mName, "$Kind:" + targetKind, targetOwnerKey, false);
         req := reqMethods[reqIdx];
-        verifyImplMethodSignature(source, mStart, prefix, ifaceDef.name, targetKind, req, mHdr.params, mHdr.count, mHdr.result);
+        verifyImplMethodSignature(source, mStart, prefix, ifaceDef.name, targetKind, req, mHdr.params, mHdr.count, mHdr.result, mHdr.genericType);
         afterHdr := skipTrivia(source, mHdr.next, prefix);
         mBodyEnd := skipBraceBlock(source, afterHdr + 1, prefix);
         var effGeneric := implGenericParams;

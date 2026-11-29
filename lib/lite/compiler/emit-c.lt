@@ -2616,11 +2616,16 @@ emitCDynHelpers := fn(kind: String): Unit {
     vTag := frontend.cVtableTag(kind);
     ifaceK := frontend.dynInterfaceKind(kind);
     methods := frontend.instantiatedInterfaceMethods(ifaceK);
-    if methods.length() == 0 {
+    var vCount := 0;
+    loop methods as m0 {
+        if m0.genericParams == "" { vCount = vCount + 1; }
+    }
+    if vCount == 0 {
         outLine("typedef struct " + vTag + " { int _unused; } " + vTag + ";");
     } else {
         outLine("typedef struct " + vTag + " {");
         loop methods as m {
+            if m.genericParams =!= "" { continue; }
             retC := cScalarType(m.result);
             mut pTypes: List<String> = ["void *"];
             if m.paramCount > 0 {
