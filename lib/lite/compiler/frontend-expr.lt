@@ -3703,7 +3703,7 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
         } else {
             entry.textValue
         };
-        return (kind = entry.kind, code = narrowedLocalReadCode(target, entry), intValue = entry.intValue, textValue = idText, constant = entry.constant, next = next);
+        return (kind = entry.kind, code = narrowedLocalReadCode(target, source, nameStart, prefix, entry, functions), intValue = entry.intValue, textValue = idText, constant = entry.constant, next = next);
     }
     fnCands := sym.findFunctions(functions, name);
     if fnCands.length() > 0 {
@@ -3759,7 +3759,7 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
         } else {
             entry.textValue
         };
-        return (kind = entry.kind, code = narrowedLocalReadCode(target, entry), intValue = entry.intValue, textValue = idText, constant = entry.constant, next = next);
+        return (kind = entry.kind, code = narrowedLocalReadCode(target, source, nameStart, prefix, entry, functions), intValue = entry.intValue, textValue = idText, constant = entry.constant, next = next);
     }
     if name == "cast" and afterName < source.length() and (source.at(afterName) == "<" or source.at(afterName) == "(") {
         size := source.length();
@@ -4771,23 +4771,105 @@ pub unwrapUnionOrigin := fn(loc: Local): (rt: String, kind: String) {
     (rt = loc.runtime, kind = loc.kind)
 };
 
-/** Projects a single narrowed union member or converts a sub-union when reading an existing local. */
-narrowedLocalReadCode := fn(target: String, entry: Local): String {
+/** Returns the open interface kind when `subjKind`/`subjTextValue` represents an open interface binding, or `""` for closed types. */
+openIfaceOfParsed := fn(subjKind: String, subjTextValue: String): String {
+    if types.isDynKind(subjKind) { return types.dynInterfaceKind(subjKind); }
+    bis := extractBoundIfaces(subjTextValue);
+    if bis.length() == 1 { return bis[0]; }
+    ""
+};
+
+/** Converts an open `Dyn<Iface>` expression into a closed conforming `Union<M0|M1|...>` value on TS and C11. */
+emitDynToUnionCode := fn(target: String, source: String, errPos: Int, prefix: String, dynKind: String, dstUnionKind: String, srcCode: String, functions: List<FunctionInfo>): String {
+    mems := types.unionMembers(dstUnionKind);
+    if target == ir.TARGET_TS {
+        tsDyn := types.tsFunctionType(dynKind);
+        tsUnion := types.tsFunctionType(dstUnionKind);
+        mut checks: List<String> = [];
+        var i := 0;
+        loop i < mems.length() {
+            mK := mems[i];
+            tkLit := ir.targetTextLiteralCode(ir.TARGET_TS, mK);
+            if mK == ir.VALUE_KIND_UNIT {
+                mut checks.pushBack("if (lite$dn._tk === " + tkLit + ") { return { _u: " + i.toText() + " as const }; }");
+            } else {
+                mut checks.pushBack("if (lite$dn._tk === " + tkLit + ") { return { _u: " + i.toText() + " as const, _v: lite$dn.data.v as " + types.tsFunctionType(mK) + " }; }");
+            }
+            i = i + 1;
+        }
+        return "((lite$dn: " + tsDyn + "): " + tsUnion + " => { " + checks.join(" ") + " throw new Error(\"unreachable\"); })(" + srcCode + ")";
+    }
+    dynTag := types.cDynTag(dynKind);
+    cUnion := types.cValueType(dstUnionKind);
+    d2uSym := "lt_d2u_" + types.cStructHash(dynKind + "|" + dstUnionKind);
+    mut hoistedBuf: tb.TextBuilder;
+    mut branches: List<String> = [];
+    var ci := 0;
+    loop ci < mems.length() {
+        mK := mems[ci];
+        h := emitCDynVtableHoistForType(target, source, errPos, prefix, dynKind, mK, functions);
+        if h.found {
+            mut hoistedBuf.append(h.hoisted);
+            if mK == ir.VALUE_KIND_UNIT {
+                mut branches.pushBack("if (lt_dn.vt == &" + h.vtblSym + ") { " + cUnion + " lt_r; lt_r.tag = " + ci.toText() + "; return lt_r; }");
+            } else {
+                cM := types.cValueType(mK);
+                rawRead := "(*((const " + cM + " *)lt_dn.data))";
+                copiedVal := ctx.copiedValueCode(ir.TARGET_C, mK, rawRead);
+                mut branches.pushBack("if (lt_dn.vt == &" + h.vtblSym + ") { " + cUnion + " lt_r; lt_r.tag = " + ci.toText() + "; lt_r.u.m" + ci.toText() + " = " + copiedVal + "; return lt_r; }");
+            }
+        }
+        ci = ci + 1;
+    }
+    d2uDef := "static inline " + cUnion + " " + d2uSym + "(" + dynTag + " lt_dn) { " + branches.join(" ") + " " + cUnion + " lt_r; lt_r.tag = -1; lt_r.u._empty = 0; return lt_r; }";
+    mut hoistedBuf.append("/*@CFN_START:");
+    mut hoistedBuf.append(d2uSym);
+    mut hoistedBuf.append("@*/");
+    mut hoistedBuf.append(d2uDef);
+    mut hoistedBuf.append("/*@CFN_END@*/");
+    dstVar := freshCOwnedTemp("lt_du_");
+    "/*@CBLK:" + dstVar + "@*/" + hoistedBuf.build() + "/*@T:" + dstUnionKind + "@*/" + cUnion + " " + dstVar + " = " + d2uSym + "(" + srcCode + ");"
+};
+
+/** Projects a single narrowed union or interface member or converts a sub-union when reading an existing local. */
+narrowedLocalReadCode := fn(target: String, source: String, errPos: Int, prefix: String, entry: Local, functions: List<FunctionInfo>): String {
     if entry.textValue.startsWithAt(0, "$unarrow:") {
         orig := unwrapUnionOrigin(entry);
         if entry.kind == orig.kind { return orig.rt; }
-        if types.isUnionKind(entry.kind) {
-            return ctx.convertUnionNarrowCode(target, entry.kind, orig.kind, orig.rt);
-        }
-        idx := types.unionMemberIndex(orig.kind, entry.kind);
-        if idx >= 0 {
+        if types.isDynKind(orig.kind) {
+            if types.isUnionKind(entry.kind) {
+                return emitDynToUnionCode(target, source, errPos, prefix, orig.kind, entry.kind, orig.rt, functions);
+            }
             if entry.kind == ir.VALUE_KIND_UNIT {
                 return ir.targetUnitLiteralCode(target);
             }
             if target == ir.TARGET_C {
-                return "((" + orig.rt + ").u.m" + idx.toText() + ")";
+                return "(*((const " + types.cValueType(entry.kind) + " *)((" + orig.rt + ").data)))";
             }
-            return "((" + orig.rt + " as { _u: " + idx.toText() + "; _v: " + types.tsFunctionType(entry.kind) + " })._v)";
+            return "((" + orig.rt + ").data.v as " + types.tsFunctionType(entry.kind) + ")";
+        }
+        if types.isUnionKind(orig.kind) {
+            if types.unionIntersect(orig.kind, entry.kind) == "" {
+                return ctx.zeroParsed(target, entry.kind, 0).code;
+            }
+            if types.isUnionKind(entry.kind) {
+                return ctx.convertUnionNarrowCode(target, entry.kind, orig.kind, orig.rt);
+            }
+            idx := types.unionMemberIndex(orig.kind, entry.kind);
+            if idx >= 0 {
+                if entry.kind == ir.VALUE_KIND_UNIT {
+                    return ir.targetUnitLiteralCode(target);
+                }
+                if target == ir.TARGET_C {
+                    return "((" + orig.rt + ").u.m" + idx.toText() + ")";
+                }
+                return "((" + orig.rt + " as { _u: " + idx.toText() + "; _v: " + types.tsFunctionType(entry.kind) + " })._v)";
+            }
+        } else {
+            if types.unionIntersect(orig.kind, entry.kind) == "" {
+                return ctx.zeroParsed(target, entry.kind, 0).code;
+            }
+            return ctx.assignValueCode(target, entry.kind, orig.kind, orig.rt);
         }
     }
     entry.runtime
@@ -4864,7 +4946,7 @@ pub applyUnionNarrowing := fn(target: String, locals: List<Local>, facts: String
             rt := line.slice(0, t1);
             origKind := line.slice(t1 + 1, t2);
             targetKind := line.slice(t2 + 1, end);
-            if rt =!= "" and targetKind =!= "" and types.isUnionKind(origKind) {
+            if rt =!= "" and targetKind =!= "" {
                 var latestIdx := -1;
                 var scanIdx := 0;
                 loop out as l {
@@ -4875,11 +4957,14 @@ pub applyUnionNarrowing := fn(target: String, locals: List<Local>, facts: String
                 }
                 if latestIdx >= 0 {
                     cur := out[latestIdx];
-                    refined := types.unionIntersect(cur.kind, targetKind);
-                    if refined =!= "" and refined =!= cur.kind {
-                        mut out.pushBack((name = cur.name, runtime = rt, kind = refined,
-                        mutable = cur.mutable, writable = cur.writable, depth = cur.depth, constant = false,
-                        code = cur.code, intValue = 0, textValue = "$unarrow:" + rt + "\t" + origKind, initState = cur.initState));
+                    curIsOpen := types.isDynKind(cur.kind) or extractBoundIfaces(cur.textValue).length() > 0;
+                    if types.isUnionKind(origKind) or types.isDynKind(origKind) or curIsOpen {
+                        refined := if curIsOpen { targetKind } else { types.unionIntersect(cur.kind, targetKind) };
+                        if refined =!= "" and (refined =!= cur.kind or curIsOpen) {
+                            mut out.pushBack((name = cur.name, runtime = rt, kind = refined,
+                            mutable = cur.mutable, writable = cur.writable, depth = cur.depth, constant = false,
+                            code = cur.code, intValue = 0, textValue = "$unarrow:" + rt + "\t" + origKind, initState = cur.initState));
+                        }
                     }
                 }
             }
@@ -9325,6 +9410,101 @@ buildUnionTypePattern := fn(target: String, source: String, pos: Int, prefix: St
     (cond = condStr, bindings = bindingsStr, irrefutable = isIrref, boolMask = 0, enumCases = bag, next = endPos, markers = "")
 };
 
+/** Builds a `: Type` or `name: Type` pattern against an open-interface subject across concrete, finite-union, and open `Dyn` lowerings. */
+buildOpenIfaceTypePattern := fn(target: String, source: String, pos: Int, prefix: String, subjKind: String, subjCode: String, openIface: String, bindWord: String, patTypeKind: String, endPos: Int, functions: List<FunctionInfo>): PatResult {
+    patMems: List<String> = if types.isUnionKind(patTypeKind) { types.unionMembers(patTypeKind) } else { [patTypeKind] };
+    loop patMems as pm {
+        if not types.findImplForConcrete(pm, openIface).found {
+            syntax.failAt(source, pos, prefix, "pattern type " + types.displayKind(patTypeKind) + " does not implement interface " + types.displayKind(openIface));
+        }
+    }
+    narrowTag := "$open_narrow:" + patTypeKind;
+    if types.isDynKind(subjKind) {
+        var condStr := "false";
+        if target == ir.TARGET_TS {
+            mut parts: List<String> = [];
+            loop patMems as pm {
+                mut parts.pushBack("((" + subjCode + ")._tk === " + ir.targetTextLiteralCode(ir.TARGET_TS, pm) + ")");
+            }
+            condStr = if parts.length() == 1 { parts[0] } else { "(" + parts.join(" || ") + ")" };
+        } else {
+            mut hoistedBuf: tb.TextBuilder;
+            mut parts: List<String> = [];
+            loop patMems as pm {
+                h := emitCDynVtableHoistForType(target, source, pos, prefix, subjKind, pm, functions);
+                if h.found {
+                    mut hoistedBuf.append(h.hoisted);
+                    mut parts.pushBack("((" + subjCode + ").vt == &" + h.vtblSym + ")");
+                }
+            }
+            rawCond := if parts.length() == 0 { "false" } else if parts.length() == 1 { parts[0] } else { "(" + parts.join(" || ") + ")" };
+            condStr = hoistedBuf.build() + rawCond;
+        }
+        var bindingsStr := "";
+        if bindWord =!= "" {
+            bindExpr := if types.isUnionKind(patTypeKind) {
+                emitDynToUnionCode(target, source, pos, prefix, subjKind, patTypeKind, subjCode, functions)
+            } else if patTypeKind == ir.VALUE_KIND_UNIT {
+                ir.targetUnitLiteralCode(target)
+            } else if target == ir.TARGET_C {
+                "(*((const " + types.cValueType(patTypeKind) + " *)((" + subjCode + ").data)))"
+            } else {
+                "((" + subjCode + ").data.v as " + types.tsFunctionType(patTypeKind) + ")"
+            };
+            bindingsStr = bindWord + "\t" + patTypeKind + "\t" + bindExpr + "\n";
+        }
+        return (cond = condStr, bindings = bindingsStr, irrefutable = false, boolMask = 0, enumCases = narrowTag, next = endPos, markers = "");
+    }
+    if types.isUnionKind(subjKind) {
+        inter := types.unionIntersect(subjKind, patTypeKind);
+        if inter == "" {
+            bindingsStr := if bindWord =!= "" { bindWord + "\t" + patTypeKind + "\t" + ctx.zeroParsed(target, patTypeKind, 0).code + "\n" } else { "" };
+            return (cond = "false", bindings = bindingsStr, irrefutable = false, boolMask = 0, enumCases = narrowTag, next = endPos, markers = "");
+        }
+        interMems := types.unionMembers(inter);
+        mut condParts: List<String> = [];
+        loop interMems as im {
+            idx := types.unionMemberIndex(subjKind, im);
+            if idx >= 0 {
+                if target == ir.TARGET_C {
+                    mut condParts.pushBack("(" + subjCode + ").tag == " + idx.toText());
+                } else {
+                    mut condParts.pushBack("(" + subjCode + ")._u === " + idx.toText());
+                }
+            }
+        }
+        condStr := if condParts.length() == 0 { "false" } else if condParts.length() == 1 { condParts[0] } else { "(" + condParts.join(" || ") + ")" };
+        var bindingsStr := "";
+        if bindWord =!= "" {
+            var bindExpr := subjCode;
+            if not types.isUnionKind(patTypeKind) {
+                mIdx := types.unionMemberIndex(subjKind, patTypeKind);
+                if patTypeKind == ir.VALUE_KIND_UNIT {
+                    bindExpr = ir.targetUnitLiteralCode(target);
+                } else if target == ir.TARGET_C {
+                    bindExpr = "((" + subjCode + ").u.m" + mIdx.toText() + ")";
+                } else {
+                    bindExpr = "((" + subjCode + " as { readonly _u: " + mIdx.toText() + "; readonly _v: " + types.tsFunctionType(patTypeKind) + " })._v)";
+                }
+            } else if patTypeKind =!= subjKind {
+                bindExpr = ctx.convertUnionNarrowCode(target, patTypeKind, subjKind, subjCode);
+            }
+            bindingsStr = bindWord + "\t" + patTypeKind + "\t" + bindExpr + "\n";
+        }
+        return (cond = condStr, bindings = bindingsStr, irrefutable = false, boolMask = 0, enumCases = narrowTag, next = endPos, markers = "");
+    }
+    interC := types.unionIntersect(subjKind, patTypeKind);
+    if interC == "" {
+        bindingsStr := if bindWord =!= "" { bindWord + "\t" + patTypeKind + "\t" + ctx.zeroParsed(target, patTypeKind, 0).code + "\n" } else { "" };
+        return (cond = "false", bindings = bindingsStr, irrefutable = false, boolMask = 0, enumCases = narrowTag, next = endPos, markers = "");
+    }
+    bindingsStr := if bindWord =!= "" {
+        bindExpr := if patTypeKind == subjKind { subjCode } else { ctx.assignValueCode(target, patTypeKind, subjKind, subjCode) };
+        bindWord + "\t" + patTypeKind + "\t" + bindExpr + "\n"
+    } else { "" };
+    (cond = "true", bindings = bindingsStr, irrefutable = false, boolMask = 0, enumCases = narrowTag, next = endPos, markers = "")
+};
+
 /** Parses one atomic subject-match pattern (without top-level `or` alternatives). */
 parseMatchPatternAtom := fn(target: String, source: String, start: Int, prefix: String, subjKind: String, subjCode: String, subjConst: Parsed, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, ctxs: List<ConstructCtx>, iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>, armDepth: Int): PatResult {
     pos := syntax.skipTrivia(source, start, prefix);
@@ -9401,6 +9581,10 @@ parseMatchPatternAtom := fn(target: String, source: String, start: Int, prefix: 
     }
     if ch == ":" {
         ty := types.parseTypeAt(source, pos + 1, prefix, aliases, "pattern type", "");
+        patOpenIface := openIfaceOfParsed(subjKind, subjConst.textValue);
+        if patOpenIface =!= "" {
+            return buildOpenIfaceTypePattern(target, source, pos, prefix, subjKind, subjCode, patOpenIface, "", ty.kind, ty.next, functions);
+        }
         if types.isUnionKind(subjKind) {
             return buildUnionTypePattern(target, source, pos, prefix, subjKind, subjCode, "", ty.kind, ty.next);
         }
@@ -9839,6 +10023,10 @@ parseMatchPatternAtom := fn(target: String, source: String, start: Int, prefix: 
         }
         if afterWord < size and source.at(afterWord) == ":" {
             ty := types.parseTypeAt(source, afterWord + 1, prefix, aliases, "pattern type", "");
+            patOpenIface2 := openIfaceOfParsed(subjKind, subjConst.textValue);
+            if patOpenIface2 =!= "" {
+                return buildOpenIfaceTypePattern(target, source, pos, prefix, subjKind, subjCode, patOpenIface2, word, ty.kind, ty.next, functions);
+            }
             if types.isUnionKind(subjKind) {
                 return buildUnionTypePattern(target, source, pos, prefix, subjKind, subjCode, word, ty.kind, ty.next);
             }
@@ -10051,10 +10239,12 @@ parseSubjectMatchBody := fn(target: String, source: String, matchStart: Int, pre
     var boolMask := 0;
     var coveredEnumBag := "|";
     var coveredEnumCount := 0;
-    enumTotalCases := if types.isEnumKind(subj.kind) { types.enumCaseCount(subj.kind) }
+    subjOpenIface := openIfaceOfParsed(subj.kind, subj.textValue);
+    enumTotalCases := if subjOpenIface =!= "" { -1 }
+    else if types.isEnumKind(subj.kind) { types.enumCaseCount(subj.kind) }
     else if types.isUnionKind(subj.kind) { types.unionMembers(subj.kind).length() }
     else { -1 };
-    var remUnionKind := if types.isUnionKind(subj.kind) { subj.kind } else { "" };
+    var remUnionKind := if subjOpenIface == "" and types.isUnionKind(subj.kind) { subj.kind } else { "" };
     subjLocalIdentM := extractSimpleLocalIdent(source, subjStart, subj.next, prefix);
     subjLocalIdxM := if subjLocalIdentM =!= "" { sym.localIndex(locals, subjLocalIdentM) } else { -1 };
     subjHasOrigM := subjLocalIdxM >= 0 and locals[subjLocalIdxM].depth >= -1 and locals[subjLocalIdxM].initState == ir.INIT_STATE_INIT;
@@ -10100,7 +10290,9 @@ parseSubjectMatchBody := fn(target: String, source: String, matchStart: Int, pre
         armStart := cursor;
         pat := parseMatchPattern(target, source, armStart, prefix, subj.kind, subjVar, subj, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases, armDepth);
         var armCoveredUnion := "";
-        if types.isUnionKind(subj.kind) {
+        if subjOpenIface =!= "" and pat.enumCases.startsWithAt(0, "$open_narrow:") {
+            armCoveredUnion = pat.enumCases.slice(13, pat.enumCases.length());
+        } else if types.isUnionKind(subj.kind) and subjOpenIface == "" {
             if pat.enumCases =!= "" {
                 subjMems := types.unionMembers(subj.kind);
                 mut armMems: List<String> = [];
@@ -10162,7 +10354,7 @@ parseSubjectMatchBody := fn(target: String, source: String, matchStart: Int, pre
         } else {
             locals
         };
-        if subjOrigM.rt =!= "" and types.isUnionKind(subjOrigM.kind) and armCoveredUnion =!= "" and armCoveredUnion =!= subjOrigM.kind {
+        if subjOrigM.rt =!= "" and armCoveredUnion =!= "" and (subjOpenIface =!= "" or (types.isUnionKind(subjOrigM.kind) and armCoveredUnion =!= subjOrigM.kind)) {
             armLocals = applyUnionNarrowing(target, armLocals, subjOrigM.rt + "\t" + subjOrigM.kind + "\t" + armCoveredUnion);
         }
         mut declStmtsBuf: tb.TextBuilder;
@@ -10198,11 +10390,14 @@ parseSubjectMatchBody := fn(target: String, source: String, matchStart: Int, pre
                     }
                 }
                 bRt := ir.localRuntimeName(target, locals, bName, "", armDepth);
+                bTextVal := if subjOpenIface =!= "" and pat.irrefutable and bKind == subj.kind and not types.isDynKind(bKind) {
+                    "$iface_bounds:" + subjOpenIface + "\n"
+                } else { "" };
                 if isCTarget and canTernary and bExpr =!= "" and not bExpr.startsWithAt(0, "/*@CBLK:") {
                     bindIsConst := subj.constant and bExpr == subjVar;
                     mut armLocals.pushBack((name = bName, runtime = bExpr, kind = bKind, mutable = false, writable = false,
                     depth = armDepth, constant = bindIsConst, code = bExpr, intValue = if bindIsConst { subj.intValue } else { 0 },
-                    textValue = if bindIsConst { subj.textValue } else { "" }, initState = ir.INIT_STATE_INIT));
+                    textValue = if bindIsConst { subj.textValue } else { bTextVal }, initState = ir.INIT_STATE_INIT));
                 } else {
                     if isCTarget {
                         if bExpr.startsWithAt(0, "/*@CBLK:") { canTernary = false; }
@@ -10258,7 +10453,7 @@ parseSubjectMatchBody := fn(target: String, source: String, matchStart: Int, pre
                     bindIsConst := subj.constant and bExpr == subjVar;
                     mut armLocals.pushBack((name = bName, runtime = bRt, kind = bKind, mutable = false, writable = false,
                     depth = armDepth, constant = bindIsConst, code = bRt, intValue = if bindIsConst { subj.intValue } else { 0 },
-                    textValue = if bindIsConst { subj.textValue } else { "" }, initState = ir.INIT_STATE_INIT));
+                    textValue = if bindIsConst { subj.textValue } else { bTextVal }, initState = ir.INIT_STATE_INIT));
                 }
             }
             bPos = lineEnd + 1;
@@ -19629,27 +19824,121 @@ parseBinaryOperatorChain := fn(target: String, source: String, exprStart: Int, i
             if isPlainInitTT {
                 locTT := locals[localIdxTT];
                 origTT := unwrapUnionOrigin(locTT);
-                tFactTT := if interTT =!= "" and interTT =!= locTT.kind { origTT.rt + "\t" + origTT.kind + "\t" + interTT } else { "" };
-                fFactTT := if remTT =!= "" and remTT =!= locTT.kind { origTT.rt + "\t" + origTT.kind + "\t" + remTT } else { "" };
-                ttFacts = encodeNarrowMeta(tFactTT, fFactTT);
-                if interTT == "" {
-                    ttCode = ir.targetBoolLiteralCode(target, false);
-                } else if remTT == "" or not types.isUnionKind(origTT.kind) {
-                    ttCode = ir.targetBoolLiteralCode(target, true);
-                } else {
-                    interMemsTT := types.unionMembers(interTT);
-                    mut condPartsTT: List<String> = [];
-                    loop interMemsTT as im {
-                        mi := types.unionMemberIndex(origTT.kind, im);
-                        if mi >= 0 {
-                            if target == ir.TARGET_C {
-                                mut condPartsTT.pushBack("(" + origTT.rt + ").tag == " + mi.toText());
-                            } else {
-                                mut condPartsTT.pushBack("(" + origTT.rt + ")._u === " + mi.toText());
-                            }
+                openIfaceTT := openIfaceOfParsed(locTT.kind, locTT.textValue);
+                if openIfaceTT =!= "" {
+                    tyMemsTT: List<String> = if types.isUnionKind(tyTT.kind) { types.unionMembers(tyTT.kind) } else { [tyTT.kind] };
+                    mut confMemsTT: List<String> = [];
+                    loop tyMemsTT as tm {
+                        if types.findImplForConcrete(tm, openIfaceTT).found and not confMemsTT.contains(tm) {
+                            mut confMemsTT.pushBack(tm);
                         }
                     }
-                    ttCode = if condPartsTT.length() == 0 { ir.targetBoolLiteralCode(target, false) } else if condPartsTT.length() == 1 { condPartsTT[0] } else { "(" + condPartsTT.join(" || ") + ")" };
+                    if confMemsTT.length() == 0 {
+                        ttCode = ir.targetBoolLiteralCode(target, false);
+                    } else {
+                        closedTargetTT := types.buildUnionKind(confMemsTT);
+                        tFactTT := origTT.rt + "\t" + origTT.kind + "\t" + closedTargetTT;
+                        ttFacts = encodeNarrowMeta(tFactTT, "");
+                        if types.isDynKind(origTT.kind) {
+                            if target == ir.TARGET_TS {
+                                mut partsTT: List<String> = [];
+                                loop confMemsTT as cm {
+                                    mut partsTT.pushBack("((" + origTT.rt + ")._tk === " + ir.targetTextLiteralCode(ir.TARGET_TS, cm) + ")");
+                                }
+                                ttCode = if partsTT.length() == 1 { partsTT[0] } else { "(" + partsTT.join(" || ") + ")" };
+                            } else {
+                                mut hBufTT: tb.TextBuilder;
+                                mut partsTT: List<String> = [];
+                                loop confMemsTT as cm {
+                                    h := emitCDynVtableHoistForType(target, source, operatorPosition, prefix, origTT.kind, cm, functions);
+                                    if h.found {
+                                        mut hBufTT.append(h.hoisted);
+                                        mut partsTT.pushBack("((" + origTT.rt + ").vt == &" + h.vtblSym + ")");
+                                    }
+                                }
+                                rawCondTT := if partsTT.length() == 0 { "false" } else if partsTT.length() == 1 { partsTT[0] } else { "(" + partsTT.join(" || ") + ")" };
+                                ttCode = hBufTT.build() + rawCondTT;
+                            }
+                        } else if types.isUnionKind(origTT.kind) {
+                            interOpenTT := types.unionIntersect(origTT.kind, closedTargetTT);
+                            remOpenTT := types.unionSubtract(origTT.kind, closedTargetTT);
+                            if interOpenTT == "" {
+                                ttCode = ir.targetBoolLiteralCode(target, false);
+                            } else if remOpenTT == "" {
+                                ttCode = ir.targetBoolLiteralCode(target, true);
+                            } else {
+                                mut condPartsTT: List<String> = [];
+                                loop types.unionMembers(interOpenTT) as im {
+                                    mi := types.unionMemberIndex(origTT.kind, im);
+                                    if mi >= 0 {
+                                        if target == ir.TARGET_C {
+                                            mut condPartsTT.pushBack("(" + origTT.rt + ").tag == " + mi.toText());
+                                        } else {
+                                            mut condPartsTT.pushBack("(" + origTT.rt + ")._u === " + mi.toText());
+                                        }
+                                    }
+                                }
+                                ttCode = if condPartsTT.length() == 0 { ir.targetBoolLiteralCode(target, false) } else if condPartsTT.length() == 1 { condPartsTT[0] } else { "(" + condPartsTT.join(" || ") + ")" };
+                            }
+                        } else {
+                            ttCode = ir.targetBoolLiteralCode(target, types.unionIntersect(origTT.kind, closedTargetTT) =!= "");
+                        }
+                    }
+                } else {
+                    tFactTT := if interTT =!= "" and interTT =!= locTT.kind { origTT.rt + "\t" + origTT.kind + "\t" + interTT } else { "" };
+                    fFactTT := if remTT =!= "" and remTT =!= locTT.kind { origTT.rt + "\t" + origTT.kind + "\t" + remTT } else { "" };
+                    ttFacts = encodeNarrowMeta(tFactTT, fFactTT);
+                    if interTT == "" {
+                        ttCode = ir.targetBoolLiteralCode(target, false);
+                    } else if remTT == "" or not types.isUnionKind(origTT.kind) {
+                        ttCode = ir.targetBoolLiteralCode(target, true);
+                    } else {
+                        interMemsTT := types.unionMembers(interTT);
+                        mut condPartsTT: List<String> = [];
+                        loop interMemsTT as im {
+                            mi := types.unionMemberIndex(origTT.kind, im);
+                            if mi >= 0 {
+                                if target == ir.TARGET_C {
+                                    mut condPartsTT.pushBack("(" + origTT.rt + ").tag == " + mi.toText());
+                                } else {
+                                    mut condPartsTT.pushBack("(" + origTT.rt + ")._u === " + mi.toText());
+                                }
+                            }
+                        }
+                        ttCode = if condPartsTT.length() == 0 { ir.targetBoolLiteralCode(target, false) } else if condPartsTT.length() == 1 { condPartsTT[0] } else { "(" + condPartsTT.join(" || ") + ")" };
+                    }
+                }
+            } else if types.isDynKind(left.kind) {
+                dynIfaceTT := types.dynInterfaceKind(left.kind);
+                tyMemsTT: List<String> = if types.isUnionKind(tyTT.kind) { types.unionMembers(tyTT.kind) } else { [tyTT.kind] };
+                mut confMemsTT: List<String> = [];
+                loop tyMemsTT as tm {
+                    if types.findImplForConcrete(tm, dynIfaceTT).found and not confMemsTT.contains(tm) {
+                        mut confMemsTT.pushBack(tm);
+                    }
+                }
+                if target == ir.TARGET_C {
+                    tmpL := freshCOwnedTemp("lt_tt_");
+                    tmpR := freshCOwnedTemp("lt_ttr_");
+                    mut hBufTT: tb.TextBuilder;
+                    mut partsTT: List<String> = [];
+                    loop confMemsTT as cm {
+                        h := emitCDynVtableHoistForType(target, source, operatorPosition, prefix, left.kind, cm, functions);
+                        if h.found {
+                            mut hBufTT.append(h.hoisted);
+                            mut partsTT.pushBack("(" + tmpL + ".vt == &" + h.vtblSym + ")");
+                        }
+                    }
+                    condStr := if partsTT.length() == 0 { "false" } else { partsTT.join(" || ") };
+                    lInit := if left.code.startsWithAt(0, "/*@CBLK:") { ctx.cUnwrapIntoVar(tmpL, left.kind, left.code) } else { tmpL + " = " + left.code + ";" };
+                    ttCode = "/*@CBLK:" + tmpR + "@*/" + hBufTT.build() + "bool " + tmpR + "; { " + types.cValueType(left.kind) + " " + tmpL + "; " + lInit + " " + tmpR + " = (" + condStr + "); }";
+                } else {
+                    mut partsTT: List<String> = [];
+                    loop confMemsTT as cm {
+                        mut partsTT.pushBack("(lite$tt._tk === " + ir.targetTextLiteralCode(ir.TARGET_TS, cm) + ")");
+                    }
+                    condStr := if partsTT.length() == 0 { "false" } else { partsTT.join(" || ") };
+                    ttCode = "((lite$tt: " + types.tsFunctionType(left.kind) + "): boolean => (" + condStr + "))(" + left.code + ")";
                 }
             } else {
                 if interTT == "" {
