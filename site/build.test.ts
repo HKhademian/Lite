@@ -2623,6 +2623,33 @@ test('play keepalive preserves Play bridge exports and callbacks across -O0..-O3
   }
 });
 
+test('play audio keepalive drains the same tones for namespace and selective imports', () => {
+  const variants = [
+    ['audio := import "media/audio";', 'audio.Note'],
+    ['{ Note } := import "media/audio";', 'Note'],
+    ['{\n  Note,\n} := import /* chime */ "media/audio";', 'Note'],
+  ] as const;
+  const compiler = sharedTsCompiler();
+  for (const [importLine, noteType] of variants) {
+    const source = `${importLine}\nnote := ${noteType}.of(392, 160, 28);\nnote.play();`;
+    const wrapped = appendPlayKeepalive(source);
+    assert(wrapped !== null, importLine);
+    const compiled = compileBuiltCompiler(compiler, { text: wrapped, name: 'audio-chime.lts', cwd: root, options: ['-O1'] });
+    assert.equal(compiled.status, 0, `${importLine}: ${compiled.stderr.toString('utf8')}`);
+    const stripped = stripPlayKeepaliveTs(compiled.stdout.toString('utf8'));
+    const drain = /\bfunction (liteFn\$[a-zA-Z0-9_$]+\$litePlayAudioDrain)\b/.exec(stripped)?.[1];
+    assert(drain, importLine);
+    assert(!stripped.includes('litePlayKeepalive99'), importLine);
+    const js = stripLiteTs(stripped).replace(/\bexport function main\b/, 'function main');
+    const withDrain = js.replace(
+      /(return (?:lite\$out\.join\(""\)|"");)(\s*\}\s*)$/,
+      `globalThis.tones = ${drain}().map(Number);\n$1$2`,
+    );
+    const tones = runInNewContext(`${withDrain}\nmain(() => {});\nglobalThis.tones;`);
+    assert.deepEqual(Array.from(tones), [392, 160, 28], importLine);
+  }
+});
+
 test('play C keepalive preserves Play callbacks across -O0..-O3 and C Program/Portable views show function bodies', () => {
   const hello = playSamples.find(s => s.id === 'play-hello');
   assert(hello !== undefined, 'missing play-hello sample');

@@ -40,6 +40,7 @@ function scanTopLevelSource(source: string): string {
     }
 
     if (ch === '/' && next === '*') {
+      if (commentDepth === 0 && braceDepth === 0) out.push(' ');
       commentDepth += 1;
       i += 2;
       continue;
@@ -80,14 +81,17 @@ function scanTopLevelSource(source: string): string {
     }
 
     if (ch === '{') {
-      if (braceDepth === 0) out.push('}');
+      if (braceDepth === 0) out.push('{');
       braceDepth += 1;
       i += 1;
       continue;
     }
 
     if (ch === '}') {
-      if (braceDepth > 0) braceDepth -= 1;
+      if (braceDepth > 0) {
+        braceDepth -= 1;
+        if (braceDepth === 0) out.push('}');
+      }
       i += 1;
       continue;
     }
@@ -130,24 +134,21 @@ function countBracesOutsideStrings(line: string): number {
 /** Appends a false-guarded keepalive block when `source` imports `gfx/canvas` or `media/audio`. */
 export function appendPlayKeepalive(source: string): string | null {
   const topLevel = scanTopLevelSource(source);
-  const canvasMatch = /(?:^|[;\n}])\s*(?:pub\s+)?([a-zA-Z_][a-zA-Z0-9_]*)\s*:=\s*import\s+"gfx\/canvas"/.exec(topLevel);
-  const audioMatch = /(?:^|[;\n}])\s*(?:pub\s+)?([a-zA-Z_][a-zA-Z0-9_]*)\s*:=\s*import\s+"media\/audio"/.exec(topLevel);
+  const importRe = /(?:^|[;\n}])\s*(?:pub\s+)?(?:[\p{L}_][\p{L}\p{M}\p{N}_]*|\{\s*\})\s*:=\s*import\s+"(gfx\/canvas|media\/audio)"/gu;
+  const modules = new Set(Array.from(topLevel.matchAll(importRe), (match) => match[1]));
+  if (modules.size === 0) return null;
 
-  const canvasAlias = canvasMatch?.[1];
-  const audioAlias = audioMatch?.[1];
-  if (canvasAlias === undefined && audioAlias === undefined) return null;
-
+  const imports: string[] = [];
   const calls: string[] = [];
-  if (canvasAlias !== undefined) {
-    calls.push(
-      `${canvasAlias}.litePlayCanvasSnapshot();`,
-      `${canvasAlias}.litePlayCanvasPixels();`,
-      `${canvasAlias}.litePlayCanvasTakeOps();`,
-    );
+  function keepModule(module: string, suffix: string, exports: readonly string[]): void {
+    if (!modules.has(module)) return;
+    let alias = KEEPALIVE_VAR + suffix;
+    while (source.includes(alias)) alias += 'X';
+    imports.push(`${alias} := import "${module}";`);
+    for (const name of exports) calls.push(`${alias}.${name}();`);
   }
-  if (audioAlias !== undefined) {
-    calls.push(`${audioAlias}.litePlayAudioDrain();`);
-  }
+  keepModule('gfx/canvas', 'Canvas', ['litePlayCanvasSnapshot', 'litePlayCanvasPixels', 'litePlayCanvasTakeOps']);
+  keepModule('media/audio', 'Audio', ['litePlayAudioDrain']);
 
   const seenCallbacks = new Set<string>();
   const callbackRe =
@@ -161,7 +162,7 @@ export function appendPlayKeepalive(source: string): string | null {
   }
 
   const body = calls.map((line) => `    ${line}`).join('\n');
-  return `${source}\n${KEEPALIVE_VAR} := fn(): Bool {\n    var k := false;\n    if k { k = false; }\n    k\n};\nif ${KEEPALIVE_VAR}() {\n${body}\n}\n`;
+  return `${source}\n${imports.join('\n')}\n${KEEPALIVE_VAR} := fn(): Bool {\n    var k := false;\n    if k { k = false; }\n    k\n};\nif ${KEEPALIVE_VAR}() {\n${body}\n}\n`;
 }
 
 /** Strips the synthetic Play keepalive guard and branch from emitted TypeScript. */
