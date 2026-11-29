@@ -412,6 +412,15 @@ distRootFail := compilerTest.compileFile(tsComp, distPkgDir, ["--out", path.join
 test.check("dist root empty $preload.lt suppresses lib/$preload.lt (got: " + distRootFail.stderr + ")", distRootFail.status =!= 0 and distRootFail.stderr.contains("Option"));
 distNestedFail := compilerTest.compileFile(tsComp, distSubDir, ["--out", path.join(distSubDir, "n.ts"), distNestedMain]);
 test.check("dist nested under empty root $preload.lt suppresses lib/$preload.lt (got: " + distNestedFail.stderr + ")", distNestedFail.status =!= 0 and distNestedFail.stderr.contains("Option"));
+distLibSubDir := path.join(distLibDir, "pkgsub");
+_md3 := fs.makeDir(distLibSubDir);
+distLibSubMain := path.join(distLibSubDir, "in_lib.lts");
+_wd3 := fs.writeText(distLibSubMain, "x: Option<Int> = .None;\n");
+distTsComp := path.join(distPkgDir, "comp.ts");
+_cpTsComp := fs.copy(tsComp, distTsComp);
+test.check("copy tsComp into dist_pkg", _cpTsComp.ok);
+distLibSubFail := compilerTest.compileFile(distTsComp, distLibSubDir, ["--out", path.join(distLibSubDir, "in_lib.ts"), distLibSubMain]);
+test.check("dist lib subpackage inherits root empty $preload.lt rather than lib/$preload.lt (got: " + distLibSubFail.stderr + ")", distLibSubFail.status =!= 0 and distLibSubFail.stderr.contains("Option"));
 if ccInfo.available {
     distRootFailC := compilerTest.compileFile(cComp, distPkgDir, ["--out", path.join(distPkgDir, "r.c"), distRootMain]);
     test.check("dist root empty $preload.lt suppresses lib/$preload.lt C", distRootFailC.status =!= 0 and distRootFailC.stderr.contains("Option"));

@@ -33,7 +33,7 @@ normalizeStartDir := fn(modulePath: String): String {
     canonicalizeTarget(path.parentDir(modulePath))
 };
 
-findUpwardFilePath := fn(modulePath: String, fileName: String, stopAtDir: String, projectRoot: String, includeProjRoot: Bool): String {
+findUpwardFilePath := fn(modulePath: String, fileName: String, stopAtDir: String, projectRoot: String, includeProjRoot: Bool, skipCanonPath: String): String {
     if modulePath == "" { return ""; }
     canonMod := canonicalizeTarget(modulePath);
     var dir := normalizeStartDir(modulePath);
@@ -51,7 +51,9 @@ findUpwardFilePath := fn(modulePath: String, fileName: String, stopAtDir: String
         if fs.kind(cand) == fs.FILE_KIND_FILE {
             canonPath := canonicalizeTarget(cand);
             if canonPath == canonMod { return ""; }
-            return canonPath;
+            if skipCanonPath == "" or canonPath =!= skipCanonPath {
+                return canonPath;
+            }
         }
         if normProjRoot =!= "" and normDir == normProjRoot {
             return "";
@@ -66,20 +68,20 @@ findUpwardFilePath := fn(modulePath: String, fileName: String, stopAtDir: String
     ""
 };
 
-/** Walks upward from `modulePath` to locate the closest enclosing `$preload.lt` (including empty files and at `projectRoot`), falling back to `<projectRoot>/lib/$preload.lt`. */
+/** Walks upward from `modulePath` to locate the closest enclosing `$preload.lt` (including empty files and at `projectRoot`), skipping the shipped fallback `<projectRoot>/lib/$preload.lt` during the upward walk and falling back to it only when no package preload is found. */
 pub findPackagePreloadPath := fn(modulePath: String, projectRoot: String): String {
     if modulePath == "" or path.baseName(modulePath) == "$preload.lt" { return ""; }
-    found := findUpwardFilePath(modulePath, "$preload.lt", "", projectRoot, true);
-    if found =!= "" { return found; }
-    if projectRoot =!= "" {
+    canonMod := canonicalizeTarget(modulePath);
+    defCanon := if projectRoot =!= "" {
         defCand := path.join(projectRoot, "lib/$preload.lt");
-        if fs.kind(defCand) == fs.FILE_KIND_FILE {
-            canonMod := canonicalizeTarget(modulePath);
-            defCanon := canonicalizeTarget(defCand);
-            if defCanon =!= canonMod {
-                return defCanon;
-            }
-        }
+        if fs.kind(defCand) == fs.FILE_KIND_FILE { canonicalizeTarget(defCand) } else { "" }
+    } else {
+        ""
+    };
+    found := findUpwardFilePath(modulePath, "$preload.lt", "", projectRoot, true, defCanon);
+    if found =!= "" { return found; }
+    if defCanon =!= "" and defCanon =!= canonMod {
+        return defCanon;
     }
     ""
 };
@@ -88,5 +90,5 @@ pub findPackagePreloadPath := fn(modulePath: String, projectRoot: String): Strin
 pub findPackageContextPath := fn(modulePath: String, rootDir: String, projectRoot: String): String {
     base := path.baseName(modulePath);
     if modulePath == "" or base == "$context.lt" or base == "$preload.lt" { return ""; }
-    findUpwardFilePath(modulePath, "$context.lt", rootDir, projectRoot, false)
+    findUpwardFilePath(modulePath, "$context.lt", rootDir, projectRoot, false, "")
 };
