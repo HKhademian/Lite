@@ -72,23 +72,15 @@ lruPushFront := fn<K: Type<Equatable, Hashable>, V: Type>(c: mut Lru<K, V>, idx:
 /** Creates a bounded O(1) `Lru<K, V>` cache holding at most `capacity` entries (`>= 1`). */
 pub Lru<K, V>.create := fn(capacity: Int): Self {
     cap := if capacity < 1 { 1 } else { capacity };
-    mut ks: List<K> = [];
-    mut vs: List<V> = [];
-    mut pr: List<Int> = [];
-    mut nx: List<Int> = [];
     mut fl: List<Int> = [];
-    zk: K;
-    zv: V;
     loop 0..cap as i {
-        mut ks.pushBack(zk);
-        mut vs.pushBack(zv);
-        mut pr.pushBack(-1);
-        mut nx.pushBack(-1);
         mut fl.pushBack(cap - 1 - i);
     }
     idxMap: Map<K, Int>;
     Self {
-        keys = ks, vals = vs, prev = pr, next = nx, freeSlots = fl, index = idxMap,
+        keys = List<K>.zeroed(cap), vals = List<V>.zeroed(cap),
+        prev = List<Int>.filled(cap, -1), next = List<Int>.filled(cap, -1),
+        freeSlots = fl, index = idxMap,
         cap = cap, head = -1, tail = -1, hits = 0, misses = 0, evictions = 0
     }
 };
