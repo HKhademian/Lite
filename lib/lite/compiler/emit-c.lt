@@ -6167,6 +6167,48 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
                 mut loopSeqFlags.pushBack(1);
                 mut loopSeqReleases.pushBack("");
                 mut loopOwnedDepths.pushBack(blockDepth);
+            } else if item.intValue == 8 {
+                /* Lazy Iterable<T, I> loop: annots[0] = iterKind, annots[1] = Option<T> kind, body = nextRt\npreStmts\niterInit\npostDrops. */
+                annotsI := extractCTypeAnnotations(item.code);
+                iterKind := if annotsI.length() > 0 and annotsI[0].startsWithAt(0, "T:") { annotsI[0].slice(2, annotsI[0].length()) } else { "" };
+                optKind := if annotsI.length() > 1 and annotsI[1].startsWithAt(0, "T:") { annotsI[1].slice(2, annotsI[1].length()) } else { "" };
+                var payloadStr := code;
+                loop payloadStr.startsWithAt(0, "/*@T:") {
+                    eT := payloadStr.indexOf("@*/", 5);
+                    if eT < 0 { break; }
+                    payloadStr = payloadStr.slice(eT + 3, payloadStr.length());
+                }
+                iParts := payloadStr.split("\n");
+                nextRt := if iParts.length() > 0 { iParts[0] } else { "" };
+                preStmts := if iParts.length() > 1 { iParts[1] } else { "" };
+                iterInit := if iParts.length() > 2 { iParts[2] } else { "" };
+                postDrops := if iParts.length() > 3 { iParts[3] } else { "" };
+                seqVar := "lt_seq_" + seqId;
+                optVar := "lt_opt_" + seqId;
+                itType := cScalarType(iterKind);
+                optType := cScalarType(optKind);
+                optTag := frontend.cStructTag(optKind);
+                itOps := cKindOps(iterKind);
+                optOps := cKindOps(optKind);
+                itDrop := if itOps.dropFn =!= "" { itOps.dropFn + "(&" + seqVar + ");" } else { "" };
+                optDrop := if optOps.dropFn =!= "" { optOps.dropFn + "(&" + optVar + ");" } else { "" };
+                optStep := if optOps.dropFn =!= "" { optOps.dropFn + "(&" + optVar + "), " + optVar + " = " + nextRt + "(&" + seqVar + ")" } else { optVar + " = " + nextRt + "(&" + seqVar + ")" };
+                outLine(indent + "{");
+                if preStmts =!= "" { outLine(indent + "    " + preStmts); }
+                outLine(indent + "    " + itType + " " + seqVar + " = " + iterInit + ";");
+                if postDrops =!= "" { outLine(indent + "    " + postDrops); }
+                outLine(indent + "    " + optType + " " + optVar + " = " + nextRt + "(&" + seqVar + ");");
+                outLine(indent + "    for (; " + optTag + "_tag(" + optVar + ") != 0; " + optStep + ") {");
+                if item.runtime =!= "" {
+                    outLine(indent + "        " + cScalarType(item.textValue) + " " + item.runtime + " = " + optTag + "_p_1_0(" + optVar + ");");
+                    outLine(indent + "        (void)" + item.runtime + ";");
+                }
+                indent = indent + "        ";
+                blockDepth = blockDepth + 1;
+                mut loopSeqFlags.pushBack(1);
+                relStr := if optDrop =!= "" and itDrop =!= "" { optDrop + " " + itDrop } else if optDrop =!= "" { optDrop } else { itDrop };
+                mut loopSeqReleases.pushBack(relStr);
+                mut loopOwnedDepths.pushBack(blockDepth);
             } else {
                 tag := frontend.cListTag(item.textValue);
                 seqVar := "lt_seq_" + seqId;
@@ -10149,7 +10191,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         ((item.kind == frontend.ITEM_KIND_LOCAL_FN or item.kind == frontend.ITEM_KIND_VAR_FN or item.kind == frontend.ITEM_KIND_ASSIGN_FN) and frontend.cFnTag(item.textValue) == "") {
             diagLib.fail("", "C backend does not support function values yet");
         }
-        if item.kind == frontend.ITEM_KIND_LOOP_SEQ and item.intValue =!= 6 and item.intValue =!= 7 and frontend.cListTag(item.textValue) == "" {
+        if item.kind == frontend.ITEM_KIND_LOOP_SEQ and item.intValue =!= 6 and item.intValue =!= 7 and item.intValue =!= 8 and frontend.cListTag(item.textValue) == "" {
             diagLib.fail("", "C backend does not support list traversal yet");
         }
         if item.kind =!= frontend.ITEM_KIND_FUNCTION_START and item.kind =!= frontend.ITEM_KIND_FUNCTION_END and
@@ -10433,10 +10475,12 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
                 mut seedKinds.pushBack(item.textValue);
             }
         }
-        if item.kind == frontend.ITEM_KIND_LOOP_SEQ and (item.intValue == 6 or item.intValue == 7) {
+        if item.kind == frontend.ITEM_KIND_LOOP_SEQ and (item.intValue == 6 or item.intValue == 7 or item.intValue == 8) {
             annotsA := extractCTypeAnnotations(item.code);
-            if annotsA.length() > 0 and annotsA[0].startsWithAt(0, "T:") {
-                mut seedKinds.pushBack(annotsA[0].slice(2, annotsA[0].length()));
+            loop annotsA as ann {
+                if ann.startsWithAt(0, "T:") {
+                    mut seedKinds.pushBack(ann.slice(2, ann.length()));
+                }
             }
         } else if item.kind == frontend.ITEM_KIND_LOOP_SEQ and item.intValue < 2 and frontend.cListTag(item.textValue) =!= "" {
             seqListKind := "List<" + item.textValue + ">";

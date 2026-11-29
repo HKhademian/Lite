@@ -6319,9 +6319,15 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             }
                         }
                     }
+                    isNativeSeqTop := isListKind(parsed.kind) or isArrayKind(parsed.kind) or types.isMapKind(parsed.kind) or types.isSetKind(parsed.kind) or types.isSliceKind(parsed.kind);
+                    iterHookTop := if not isNativeSeqTop {
+                        expr.resolveIterableLoopHook(target, source, position, prefix, parsed.kind, parsed.code, functions, false)
+                    } else {
+                        (found = false, itemKind = "", iterKind = "", optKind = "", iterRt = "", nextRt = "", tsLazyCode = "", cPreStmts = "", cIterInitCode = "", cPostDrops = "")
+                    };
                     if source.wordAt(afterParsed, "as") {
-                        if not isListKind(parsed.kind) and not isArrayKind(parsed.kind) and not types.isMapKind(parsed.kind) and not types.isSetKind(parsed.kind) and not types.isSliceKind(parsed.kind) {
-                            failAt(source, position, prefix, "loop sequence must be a List, Array, Map, Set, or Slice, got " + displayKind(parsed.kind));
+                        if not isNativeSeqTop and not iterHookTop.found {
+                            failAt(source, position, prefix, "loop sequence must be a List, Array, Map, Set, Slice, or Iterable, got " + displayKind(parsed.kind));
                         }
                         itemStart := skipTrivia(source, afterParsed + 2, prefix);
                         if itemStart >= size or not source.at(itemStart).isNameStart() {
@@ -6330,7 +6336,16 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         itemEnd := source.skipName(itemStart);
                         itemName = source.slice(itemStart, itemEnd);
                         if isReservedWord(itemName) { unsupportedFeature(source, itemStart, itemName, prefix); }
-                        if types.isMapKind(parsed.kind) {
+                        if iterHookTop.found {
+                            itemKind = iterHookTop.itemKind;
+                            if target == TARGET_C {
+                                sequenceCode = "/*@T:" + iterHookTop.iterKind + "@*//*@T:" + iterHookTop.optKind + "@*/" + iterHookTop.nextRt + "\n" + iterHookTop.cPreStmts + "\n" + iterHookTop.cIterInitCode + "\n" + iterHookTop.cPostDrops;
+                                loopSeqMode = 8;
+                            } else {
+                                sequenceCode = iterHookTop.tsLazyCode;
+                                loopSeqMode = 1;
+                            }
+                        } else if types.isMapKind(parsed.kind) {
                             kKind := types.mapKeyKind(parsed.kind);
                             vKind := types.mapValueKind(parsed.kind);
                             itemKind = "(key:" + kKind + ",value:" + vKind + ")";
@@ -6371,8 +6386,17 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             }
                         }
                         position = skipTrivia(source, itemEnd, prefix);
-                    } else if isListKind(parsed.kind) or isArrayKind(parsed.kind) or types.isMapKind(parsed.kind) or types.isSetKind(parsed.kind) or types.isSliceKind(parsed.kind) {
-                        if types.isMapKind(parsed.kind) {
+                    } else if isNativeSeqTop or iterHookTop.found {
+                        if iterHookTop.found {
+                            itemKind = iterHookTop.itemKind;
+                            if target == TARGET_C {
+                                sequenceCode = "/*@T:" + iterHookTop.iterKind + "@*//*@T:" + iterHookTop.optKind + "@*/" + iterHookTop.nextRt + "\n" + iterHookTop.cPreStmts + "\n" + iterHookTop.cIterInitCode + "\n" + iterHookTop.cPostDrops;
+                                loopSeqMode = 8;
+                            } else {
+                                sequenceCode = iterHookTop.tsLazyCode;
+                                loopSeqMode = 1;
+                            }
+                        } else if types.isMapKind(parsed.kind) {
                             kKind := types.mapKeyKind(parsed.kind);
                             vKind := types.mapValueKind(parsed.kind);
                             itemKind = "(key:" + kKind + ",value:" + vKind + ")";

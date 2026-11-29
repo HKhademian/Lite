@@ -6429,6 +6429,12 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                         var loopSeqKind := "";
                         var loopItemName := "";
                         var loopItemKind := "";
+                        var loopIsIterable := false;
+                        var loopIterKind := "";
+                        var loopIterOptKind := "";
+                        var loopIterNextRt := "";
+                        var loopIterPre := "";
+                        var loopIterPost := "";
                         if loopHeaderPos < blockSourceSize and source.at(loopHeaderPos) =!= "{" {
                             hdrParsed := parseBinaryCtx(target, source, loopHeaderPos, prefix, blockLocals, functions, params, currentName, "", 0, ctxs, bodyDepth, inferMode, "", blockAliases);
                             if inferMode { blockMarkers = ctx.collectParsedMarkers(blockMarkers, hdrParsed); }
@@ -6436,9 +6442,15 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                                 trace.checkTraceSafety(source, loopHeaderPos, prefix, hdrParsed.code, currentName, -1, blockLocals, functions, emptyFuturesHere, emptyItemsHere);
                             }
                             afterHdr := syntax.skipTrivia(source, hdrParsed.next, prefix);
+                            isNativeSeqHdr := types.isListKind(hdrParsed.kind) or types.isArrayKind(hdrParsed.kind) or types.isMapKind(hdrParsed.kind) or types.isSetKind(hdrParsed.kind) or types.isSliceKind(hdrParsed.kind);
+                            iterHookHdr := if not isNativeSeqHdr {
+                                resolveIterableLoopHook(target, source, loopHeaderPos, prefix, hdrParsed.kind, hdrParsed.code, functions, inferMode)
+                            } else {
+                                (found = false, itemKind = "", iterKind = "", optKind = "", iterRt = "", nextRt = "", tsLazyCode = "", cPreStmts = "", cIterInitCode = "", cPostDrops = "")
+                            };
                             if source.wordAt(afterHdr, "as") {
-                                if not types.isListKind(hdrParsed.kind) and not types.isArrayKind(hdrParsed.kind) and not types.isMapKind(hdrParsed.kind) and not types.isSetKind(hdrParsed.kind) and not types.isSliceKind(hdrParsed.kind) {
-                                    syntax.failAt(source, loopHeaderPos, prefix, "loop sequence must be a List, Array, Map, Set, or Slice, got " + types.displayKind(hdrParsed.kind));
+                                if not isNativeSeqHdr and not iterHookHdr.found {
+                                    syntax.failAt(source, loopHeaderPos, prefix, "loop sequence must be a List, Array, Map, Set, Slice, or Iterable, got " + types.displayKind(hdrParsed.kind));
                                 }
                                 asNameStart := syntax.skipTrivia(source, afterHdr + 2, prefix);
                                 if asNameStart >= blockSourceSize or not source.at(asNameStart).isNameStart() {
@@ -6448,7 +6460,16 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                                 loopItemName = source.slice(asNameStart, asNameEnd);
                                 if syntax.isReservedWord(loopItemName) { syntax.unsupportedFeature(source, asNameStart, loopItemName, prefix); }
                                 loopSeqKind = hdrParsed.kind;
-                                if types.isMapKind(hdrParsed.kind) {
+                                if iterHookHdr.found {
+                                    loopIsIterable = true;
+                                    loopItemKind = iterHookHdr.itemKind;
+                                    loopIterKind = iterHookHdr.iterKind;
+                                    loopIterOptKind = iterHookHdr.optKind;
+                                    loopIterNextRt = iterHookHdr.nextRt;
+                                    loopIterPre = iterHookHdr.cPreStmts;
+                                    loopIterPost = iterHookHdr.cPostDrops;
+                                    loopSeqCode = if target == ir.TARGET_TS { iterHookHdr.tsLazyCode } else { iterHookHdr.cIterInitCode };
+                                } else if types.isMapKind(hdrParsed.kind) {
                                     loopItemKind = "(key:" + types.mapKeyKind(hdrParsed.kind) + ",value:" + types.mapValueKind(hdrParsed.kind) + ")";
                                     loopSeqCode = "Array.from((" + hdrParsed.code + ").entries(), ([lite$mk, lite$mv]) => ({ key: lite$mk, value: lite$mv }))";
                                 } else if types.isSetKind(hdrParsed.kind) {
@@ -6463,9 +6484,18 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                                 }
                                 loopHeaderPos = syntax.skipTrivia(source, asNameEnd, prefix);
                                 syntax.rejectMisplacedTag(source, loopHeaderPos, prefix, "block tag cannot appear before { in loop");
-                            } else if types.isListKind(hdrParsed.kind) or types.isArrayKind(hdrParsed.kind) or types.isMapKind(hdrParsed.kind) or types.isSetKind(hdrParsed.kind) or types.isSliceKind(hdrParsed.kind) {
+                            } else if isNativeSeqHdr or iterHookHdr.found {
                                 loopSeqKind = hdrParsed.kind;
-                                if types.isMapKind(hdrParsed.kind) {
+                                if iterHookHdr.found {
+                                    loopIsIterable = true;
+                                    loopItemKind = iterHookHdr.itemKind;
+                                    loopIterKind = iterHookHdr.iterKind;
+                                    loopIterOptKind = iterHookHdr.optKind;
+                                    loopIterNextRt = iterHookHdr.nextRt;
+                                    loopIterPre = iterHookHdr.cPreStmts;
+                                    loopIterPost = iterHookHdr.cPostDrops;
+                                    loopSeqCode = if target == ir.TARGET_TS { iterHookHdr.tsLazyCode } else { iterHookHdr.cIterInitCode };
+                                } else if types.isMapKind(hdrParsed.kind) {
                                     loopItemKind = "(key:" + types.mapKeyKind(hdrParsed.kind) + ",value:" + types.mapValueKind(hdrParsed.kind) + ")";
                                     loopSeqCode = "Array.from((" + hdrParsed.code + ").entries(), ([lite$mk, lite$mv]) => ({ key: lite$mk, value: lite$mv }))";
                                 } else if types.isSetKind(hdrParsed.kind) {
@@ -6508,7 +6538,17 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                             if target == ir.TARGET_C {
                                 bSeqVar := "lt_bseq_" + loopId.toText() + "_" + itemStart.toText();
                                 bSeqI := "lt_bsi_" + loopId.toText() + "_" + itemStart.toText();
-                                if types.isArrayKind(loopSeqKind) and types.cArrayTag(loopSeqKind) =!= "" {
+                                if loopIsIterable {
+                                    bOptVar := "lt_bopt_" + loopId.toText() + "_" + itemStart.toText();
+                                    optTag := types.cStructTag(loopIterOptKind);
+                                    itDropFn := types.cDropFnForKind(loopIterKind);
+                                    optDropFn := types.cDropFnForKind(loopIterOptKind);
+                                    itDrop := if itDropFn =!= "" { itDropFn + "(&" + bSeqVar + "); " } else { "" };
+                                    optDrop := if optDropFn =!= "" { optDropFn + "(&" + bOptVar + "); " } else { "" };
+                                    optStep := if optDropFn =!= "" { optDropFn + "(&" + bOptVar + "), " + bOptVar + " = " + loopIterNextRt + "(&" + bSeqVar + ")" } else { bOptVar + " = " + loopIterNextRt + "(&" + bSeqVar + ")" };
+                                    loopHeadCode = "{ /*@T:" + loopIterKind + "@*//*@T:" + loopIterOptKind + "@*/ " + loopIterPre + " " + types.cValueType(loopIterKind) + " " + bSeqVar + " = " + loopSeqCode + "; " + loopIterPost + " " + types.cValueType(loopIterOptKind) + " " + bOptVar + " = " + loopIterNextRt + "(&" + bSeqVar + "); for (; " + optTag + "_tag(" + bOptVar + ") != 0; " + optStep + ") { " + types.cValueType(loopItemKind) + " " + loopItemRuntime + " = " + optTag + "_p_1_0(" + bOptVar + "); (void)" + loopItemRuntime + "; ";
+                                    loopTailClose = " } " + optDrop + itDrop + "}";
+                                } else if types.isArrayKind(loopSeqKind) and types.cArrayTag(loopSeqKind) =!= "" {
                                     aTag := types.cArrayTag(loopSeqKind);
                                     aExt := types.arrayExtent(loopSeqKind);
                                     itemRead := if numeric.isSubByteIntKind(loopItemKind) {
@@ -6529,7 +6569,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                                     loopTailClose = " } lt_list_" + bSeqTag + "_drop(&" + bSeqVar + "); }";
                                 }
                             } else {
-                                tsSeqIter := if types.isSliceKind(loopSeqKind) { "lite$sliceIter(" + loopSeqCode + ")" } else { ir.targetListCopyCode(target, loopSeqCode) };
+                                tsSeqIter := if loopIsIterable { loopSeqCode } else if types.isSliceKind(loopSeqKind) { "lite$sliceIter(" + loopSeqCode + ")" } else { ir.targetListCopyCode(target, loopSeqCode) };
                                 loopHeadCode = "for (const " + loopItemRuntime + " of " + tsSeqIter + ") { void " + loopItemRuntime + "; ";
                             }
                         } else if loopSeqCode =!= "" {
@@ -6540,7 +6580,17 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                             if target == ir.TARGET_C {
                                 bSeqVar := "lt_bseq_" + loopId.toText() + "_" + itemStart.toText();
                                 bSeqI := "lt_bsi_" + loopId.toText() + "_" + itemStart.toText();
-                                if types.isArrayKind(loopSeqKind) and types.cArrayTag(loopSeqKind) =!= "" {
+                                if loopIsIterable {
+                                    bOptVar := "lt_bopt_" + loopId.toText() + "_" + itemStart.toText();
+                                    optTag := types.cStructTag(loopIterOptKind);
+                                    itDropFn := types.cDropFnForKind(loopIterKind);
+                                    optDropFn := types.cDropFnForKind(loopIterOptKind);
+                                    itDrop := if itDropFn =!= "" { itDropFn + "(&" + bSeqVar + "); " } else { "" };
+                                    optDrop := if optDropFn =!= "" { optDropFn + "(&" + bOptVar + "); " } else { "" };
+                                    optStep := if optDropFn =!= "" { optDropFn + "(&" + bOptVar + "), " + bOptVar + " = " + loopIterNextRt + "(&" + bSeqVar + ")" } else { bOptVar + " = " + loopIterNextRt + "(&" + bSeqVar + ")" };
+                                    loopHeadCode = "{ /*@T:" + loopIterKind + "@*//*@T:" + loopIterOptKind + "@*/ " + loopIterPre + " " + types.cValueType(loopIterKind) + " " + bSeqVar + " = " + loopSeqCode + "; " + loopIterPost + " " + types.cValueType(loopIterOptKind) + " " + bOptVar + " = " + loopIterNextRt + "(&" + bSeqVar + "); for (; " + optTag + "_tag(" + bOptVar + ") != 0; " + optStep + ") { ";
+                                    loopTailClose = " } " + optDrop + itDrop + "}";
+                                } else if types.isArrayKind(loopSeqKind) and types.cArrayTag(loopSeqKind) =!= "" {
                                     aTag := types.cArrayTag(loopSeqKind);
                                     aExt := types.arrayExtent(loopSeqKind);
                                     loopHeadCode = "{ /*@T:" + loopSeqKind + "@*/" + aTag + " " + bSeqVar + " = " + loopSeqCode + "; (void)" + bSeqVar + "; for (int64_t " + bSeqI + " = 0; " + bSeqI + " < " + aExt.toText() + "; " + bSeqI + " += 1) { ";
@@ -6556,7 +6606,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                                     loopTailClose = " } lt_list_" + bSeqTag + "_drop(&" + bSeqVar + "); }";
                                 }
                             } else {
-                                tsSeqIter := if types.isSliceKind(loopSeqKind) { "lite$sliceIter(" + loopSeqCode + ")" } else { ir.targetListCopyCode(target, loopSeqCode) };
+                                tsSeqIter := if loopIsIterable { loopSeqCode } else if types.isSliceKind(loopSeqKind) { "lite$sliceIter(" + loopSeqCode + ")" } else { ir.targetListCopyCode(target, loopSeqCode) };
                                 loopHeadCode = "for (const " + tempItemRuntime + " of " + tsSeqIter + ") { void " + tempItemRuntime + "; ";
                             }
                         } else {
@@ -8423,8 +8473,14 @@ parseLoopExpr := fn(target: String, source: String, condParseStart: Int, condPar
                     beforeLoopOpen = afterEnd;
                 }
             } else if source.wordAt(afterHdr, "as") {
-                if not types.isListKind(hdr.kind) and not types.isArrayKind(hdr.kind) and not types.isMapKind(hdr.kind) and not types.isSetKind(hdr.kind) and not types.isSliceKind(hdr.kind) {
-                    syntax.failAt(source, hdrStart, prefix, "loop sequence must be a List, Array, Map, Set, or Slice, got " + types.displayKind(hdr.kind));
+                isNativeSeqExpr := types.isListKind(hdr.kind) or types.isArrayKind(hdr.kind) or types.isMapKind(hdr.kind) or types.isSetKind(hdr.kind) or types.isSliceKind(hdr.kind);
+                iterHookExpr := if not isNativeSeqExpr {
+                    resolveIterableLoopHook(target, source, hdrStart, prefix, hdr.kind, hdr.code, functions, passInfer)
+                } else {
+                    (found = false, itemKind = "", iterKind = "", optKind = "", iterRt = "", nextRt = "", tsLazyCode = "", cPreStmts = "", cIterInitCode = "", cPostDrops = "")
+                };
+                if not isNativeSeqExpr and not iterHookExpr.found {
+                    syntax.failAt(source, hdrStart, prefix, "loop sequence must be a List, Array, Map, Set, Slice, or Iterable, got " + types.displayKind(hdr.kind));
                 }
                 itemNameStart := syntax.skipTrivia(source, afterHdr + 2, prefix);
                 if itemNameStart >= source.length() or not source.at(itemNameStart).isNameStart() {
@@ -8434,19 +8490,25 @@ parseLoopExpr := fn(target: String, source: String, condParseStart: Int, condPar
                 seqItemName = source.slice(itemNameStart, itemNameEnd);
                 if syntax.isReservedWord(seqItemName) { syntax.unsupportedFeature(source, itemNameStart, seqItemName, prefix); }
                 isSeqLoop = true;
-                seqSrcKind = hdr.kind;
-                if types.isMapKind(hdr.kind) {
-                    seqItemKind = "(key:" + types.mapKeyKind(hdr.kind) + ",value:" + types.mapValueKind(hdr.kind) + ")";
-                    seqCode = "Array.from((" + hdr.code + ").entries(), ([lite$mk, lite$mv]) => ({ key: lite$mk, value: lite$mv }))";
-                } else if types.isSetKind(hdr.kind) {
-                    seqItemKind = types.setElementKind(hdr.kind);
-                    seqCode = "Array.from((" + hdr.code + ").values())";
-                } else if types.isSliceKind(hdr.kind) {
-                    seqCode = hdr.code;
-                    seqItemKind = types.sliceElementKind(hdr.kind);
+                if iterHookExpr.found {
+                    seqSrcKind = "$Iter:" + iterHookExpr.iterKind + "\n" + iterHookExpr.optKind + "\n" + iterHookExpr.nextRt + "\n" + iterHookExpr.cPreStmts + "\n" + iterHookExpr.cPostDrops;
+                    seqItemKind = iterHookExpr.itemKind;
+                    seqCode = if target == ir.TARGET_TS { iterHookExpr.tsLazyCode } else { iterHookExpr.cIterInitCode };
                 } else {
-                    seqCode = hdr.code;
-                    seqItemKind = if types.isListKind(hdr.kind) { types.listElementKind(hdr.kind) } else { types.arrayElementKind(hdr.kind) };
+                    seqSrcKind = hdr.kind;
+                    if types.isMapKind(hdr.kind) {
+                        seqItemKind = "(key:" + types.mapKeyKind(hdr.kind) + ",value:" + types.mapValueKind(hdr.kind) + ")";
+                        seqCode = "Array.from((" + hdr.code + ").entries(), ([lite$mk, lite$mv]) => ({ key: lite$mk, value: lite$mv }))";
+                    } else if types.isSetKind(hdr.kind) {
+                        seqItemKind = types.setElementKind(hdr.kind);
+                        seqCode = "Array.from((" + hdr.code + ").values())";
+                    } else if types.isSliceKind(hdr.kind) {
+                        seqCode = hdr.code;
+                        seqItemKind = types.sliceElementKind(hdr.kind);
+                    } else {
+                        seqCode = hdr.code;
+                        seqItemKind = if types.isListKind(hdr.kind) { types.listElementKind(hdr.kind) } else { types.arrayElementKind(hdr.kind) };
+                    }
                 }
                 beforeLoopOpen = syntax.skipTrivia(source, itemNameEnd, prefix);
             } else if types.isListKind(hdr.kind) or types.isArrayKind(hdr.kind) or types.isMapKind(hdr.kind) or types.isSetKind(hdr.kind) or types.isSliceKind(hdr.kind) {
@@ -8467,20 +8529,29 @@ parseLoopExpr := fn(target: String, source: String, condParseStart: Int, condPar
                 }
                 beforeLoopOpen = afterHdr;
             } else {
-                if hdr.kind =!= ir.VALUE_KIND_BOOL {
-                    syntax.failAt(source, hdrStart, prefix, "loop condition must be Bool");
-                }
-                if hdr.constant {
-                    if hdr.intValue == 0 {
-                        condCode = "false";
-                    } else {
-                        condCode = "true";
-                        isUncond = true;
-                    }
+                iterHookNoAs := resolveIterableLoopHook(target, source, hdrStart, prefix, hdr.kind, hdr.code, functions, passInfer);
+                if iterHookNoAs.found {
+                    isSeqLoop = true;
+                    seqSrcKind = "$Iter:" + iterHookNoAs.iterKind + "\n" + iterHookNoAs.optKind + "\n" + iterHookNoAs.nextRt + "\n" + iterHookNoAs.cPreStmts + "\n" + iterHookNoAs.cPostDrops;
+                    seqItemKind = iterHookNoAs.itemKind;
+                    seqCode = if target == ir.TARGET_TS { iterHookNoAs.tsLazyCode } else { iterHookNoAs.cIterInitCode };
+                    beforeLoopOpen = afterHdr;
                 } else {
-                    condCode = hdr.code;
+                    if hdr.kind =!= ir.VALUE_KIND_BOOL {
+                        syntax.failAt(source, hdrStart, prefix, "loop condition must be Bool");
+                    }
+                    if hdr.constant {
+                        if hdr.intValue == 0 {
+                            condCode = "false";
+                        } else {
+                            condCode = "true";
+                            isUncond = true;
+                        }
+                    } else {
+                        condCode = hdr.code;
+                    }
+                    beforeLoopOpen = afterHdr;
                 }
-                beforeLoopOpen = afterHdr;
             }
         }
         syntax.rejectMisplacedTag(source, beforeLoopOpen, prefix, "block tag cannot appear before { in loop");
@@ -8718,7 +8789,29 @@ parseLoopExpr := fn(target: String, source: String, condParseStart: Int, condPar
                 } else if isSeqLoop {
                     seqVar := "lt_lseq_" + loopIdStr;
                     seqI := "lt_lsi_" + loopIdStr;
-                    if types.isArrayKind(seqSrcKind) and types.cArrayTag(seqSrcKind) =!= "" {
+                    if seqSrcKind.startsWithAt(0, "$Iter:") {
+                        itParts := seqSrcKind.slice(6, seqSrcKind.length()).split("\n");
+                        eIterKind := itParts[0];
+                        eOptKind := itParts[1];
+                        eNextRt := itParts[2];
+                        ePre := itParts[3];
+                        ePost := itParts[4];
+                        optVar := "lt_lopt_" + loopIdStr;
+                        optTag := types.cStructTag(eOptKind);
+                        itDropFn := types.cDropFnForKind(eIterKind);
+                        optDropFn := types.cDropFnForKind(eOptKind);
+                        itDrop := if itDropFn =!= "" { itDropFn + "(&" + seqVar + "); " } else { "" };
+                        optDrop := if optDropFn =!= "" { optDropFn + "(&" + optVar + "); " } else { "" };
+                        optStep := if optDropFn =!= "" { optDropFn + "(&" + optVar + "), " + optVar + " = " + eNextRt + "(&" + seqVar + ")" } else { optVar + " = " + eNextRt + "(&" + seqVar + ")" };
+                        elemDecl := if iterUsedInBody {
+                            types.cValueType(seqItemKind) + " " + loopIterVar + " = " + optTag + "_p_1_0(" + optVar + "); "
+                        } else { "" };
+                        brkDropLbl := if reach.codeUsesTextCall(cBodyWithCont, "goto " + cBrkLbl + ";") { cBrkLbl + ": ; " } else { "" };
+                        "{ /*@T:" + eIterKind + "@*//*@T:" + eOptKind + "@*/ " + ePre + " " + types.cValueType(eIterKind) + " " + seqVar + " = " + seqCode + "; " + ePost + " " +
+                        types.cValueType(eOptKind) + " " + optVar + " = " + eNextRt + "(&" + seqVar + "); " +
+                        "for (; " + optTag + "_tag(" + optVar + ") != 0; " + optStep + ") { " +
+                        elemDecl + metaStep + cBodyWithCont + " } " + brkDropLbl + optDrop + itDrop + "}"
+                    } else if types.isArrayKind(seqSrcKind) and types.cArrayTag(seqSrcKind) =!= "" {
                         aTag := types.cArrayTag(seqSrcKind);
                         aExt := types.arrayExtent(seqSrcKind);
                         elemAccess := if numeric.isSubByteIntKind(seqItemKind) {
@@ -8777,7 +8870,7 @@ parseLoopExpr := fn(target: String, source: String, condParseStart: Int, condPar
                 }
             } else if isSeqLoop {
                 iterVoid := if not iterUsedInBody { "void " + loopIterVar + "; " } else { "" };
-                tsSeqExpr := if types.isSliceKind(seqSrcKind) { "lite$sliceIter(" + seqCode + ")" } else { ir.targetListCopyCode(target, seqCode) };
+                tsSeqExpr := if seqSrcKind.startsWithAt(0, "$Iter:") { seqCode } else if types.isSliceKind(seqSrcKind) { "lite$sliceIter(" + seqCode + ")" } else { ir.targetListCopyCode(target, seqCode) };
                 "for (const " + loopIterVar + " of " + tsSeqExpr + ") { " + iterVoid + metaStep + wrappedBody + " }"
             } else {
                 whileCond := if condCode == "true" or condCode == "false" { "Boolean(" + condCode + ")" } else { condCode };
@@ -12574,6 +12667,42 @@ evalComparisonPair := fn(target: String, source: String, at: Int, operator: Stri
     }
     nativeRes := ctx.compareParsed(target, source, at, operator, left, right, prefix);
     (code = nativeRes.code, intValue = nativeRes.intValue, constant = nativeRes.constant, hooked = false, isEq = false, runtime = "")
+};
+
+/** Resolves a `type/iterable.Iterable<T, I>` + `Iterator<T>` conformance for `loop xs as x` / `loop xs` on non-builtin iterables. */
+pub resolveIterableLoopHook := fn(target: String, source: String, errPos: Int, prefix: String,
+srcKind: String, srcCode: String, functions: List<FunctionInfo>, inferMode: Bool): (found: Bool, itemKind: String, iterKind: String, optKind: String, iterRt: String, nextRt: String, tsLazyCode: String, cPreStmts: String, cIterInitCode: String, cPostDrops: String) {
+    emptyRes := (found = false, itemKind = "", iterKind = "", optKind = "", iterRt = "", nextRt = "", tsLazyCode = "", cPreStmts = "", cIterInitCode = "", cPostDrops = "");
+    if srcKind == "" or srcKind == ir.VALUE_KIND_BOOL or srcKind == ir.VALUE_KIND_NEVER or types.isDynKind(srcKind) { return emptyRes; }
+    iterMod := if target == ir.TARGET_TS { "lib$type$iterable" } else { "lib_s_type_s_iterable" };
+    cands := types.findMatchingImplsByKey(srcKind, iterMod + "#Iterable");
+    if cands.length() == 0 { return emptyRes; }
+    best := cands[0];
+    itemKind := best.arg0;
+    iterKind := best.arg1;
+    iterIfaceKind := "Iface<" + iterMod + "#Iterator;" + itemKind + ">";
+    itImpl := types.findImplForConcrete(iterKind, iterIfaceKind);
+    if not itImpl.found { return emptyRes; }
+    itMethods := types.instantiatedInterfaceMethods(iterIfaceKind);
+    optKind := if itMethods.length() > 0 { itMethods[0].result } else { "" };
+    if optKind == "" { return emptyRes; }
+    if inferMode {
+        return (found = true, itemKind = itemKind, iterKind = iterKind, optKind = optKind, iterRt = "", nextRt = "", tsLazyCode = "", cPreStmts = "", cIterInitCode = "", cPostDrops = "");
+    }
+    iterRt := resolveImplBindingRuntime(target, source, errPos, prefix, interfaces.getImpl(best.implIdx), best.bindingsEncoded, "iter", functions);
+    nextRt := resolveImplBindingRuntime(target, source, errPos, prefix, interfaces.getImpl(itImpl.implIdx), itImpl.bindingsEncoded, "next", functions);
+    if target == ir.TARGET_TS {
+        itBoxed := types.tsNeedsMutBox(iterKind);
+        itDecl := if itBoxed { "const lite$it = { v: " + iterRt + "(lite$is) };" } else { "const lite$it = " + iterRt + "(lite$is);" };
+        tsCode := "((lite$is: " + types.tsFunctionType(srcKind) + ") => (function*() { " + itDecl + " while (true) { const lite$op = " + nextRt + "(lite$it); if (lite$op._t === 0) break; yield (lite$op as { readonly _t: 1; readonly _0: " + types.tsFunctionType(itemKind) + " })._0; } })())(" + srcCode + ")";
+        return (found = true, itemKind = itemKind, iterKind = iterKind, optKind = optKind, iterRt = iterRt, nextRt = nextRt, tsLazyCode = tsCode, cPreStmts = "", cIterInitCode = "", cPostDrops = "");
+    }
+    mut preS: List<String> = [];
+    mut postD: List<String> = [];
+    srcArg := prepCCallArg(true, "", srcKind, srcCode, mut preS, mut postD);
+    cInit := iterRt + "(" + srcArg + ")";
+    cDrops := if postD.length() > 0 { postD.join("; ") + ";" } else { "" };
+    (found = true, itemKind = itemKind, iterKind = iterKind, optKind = optKind, iterRt = iterRt, nextRt = nextRt, tsLazyCode = "", cPreStmts = preS.join(" "), cIterInitCode = cInit, cPostDrops = cDrops)
 };
 
 /** Resolves a `$getIndex` or `$setIndex` operator hook on `receiverKind`, instantiating generics on demand when `not inferMode`. */
