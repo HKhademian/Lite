@@ -104,11 +104,11 @@ extraCompilerArgs: List<String>
     rootTarget := if rootTargetOverride =!= "" {
         rootTargetOverride
     } else if logicalName == "" {
-        path.join(rootDir, "__lite_stdin__.lts")
+        path.join(workDir, "__lite_stdin__.lts")
     } else if logicalName.startsWithAt(0, "/") {
         logicalName
     } else {
-        path.join(rootDir, logicalName)
+        path.join(workDir, path.baseName(logicalName))
     };
     mut args: List<String> = [compilerPath, "--stdin", "--name", logicalName, "--root", rootTarget];
     loop extraCompilerArgs as extra {

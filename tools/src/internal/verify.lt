@@ -1159,7 +1159,7 @@ rootDir: String, compilerPath: String, workDir: String,
 sourceText: String, hasSourceFile: Bool, sourcePath: String, optLevel: Int
 ): (ok: Bool, artifactPath: String, compileNs: Int, emittedBytes: Int, error: String) {
     displayName := if hasSourceFile { path.relative(rootDir, sourcePath) } else { "" };
-    absRootPath := if hasSourceFile { sourcePath } else { path.join(rootDir, "__lite_stdin__.lts") };
+    absRootPath := if hasSourceFile { sourcePath } else { path.join(workDir, "__lite_stdin__.lts") };
     lvText := optLevel.toText();
     outTsPath := path.join(workDir, "artifact-O" + lvText + ".ts");
     errPath := path.join(workDir, "compile-O" + lvText + ".stderr");
@@ -1238,7 +1238,7 @@ rootDir: String, cCompilerPath: String, ccBin: String, workDir: String,
 sourceText: String, hasSourceFile: Bool, sourcePath: String
 ): (ok: Bool, binaryPath: String, error: String) {
     displayName := if hasSourceFile { path.relative(rootDir, sourcePath) } else { "" };
-    absRootPath := if hasSourceFile { sourcePath } else { path.join(rootDir, "__lite_stdin__.lts") };
+    absRootPath := if hasSourceFile { sourcePath } else { path.join(workDir, "__lite_stdin__.lts") };
     outCPath := path.join(workDir, "artifact.c");
     errCPath := path.join(workDir, "compile-c.stderr");
     emptyEnv: List<String> = [];
@@ -1288,7 +1288,7 @@ rootDir: String, compilerPath: String, workDir: String,
 sourceText: String, hasSourceFile: Bool, sourcePath: String
 ): (ok: Bool, artifactPath: String, error: String) {
     displayName := if hasSourceFile { path.relative(rootDir, sourcePath) } else { "" };
-    absRootPath := if hasSourceFile { sourcePath } else { path.join(rootDir, "__lite_stdin__.lts") };
+    absRootPath := if hasSourceFile { sourcePath } else { path.join(workDir, "__lite_stdin__.lts") };
     outTsPath := path.join(workDir, "artifact.ts");
     errPath := path.join(workDir, "compile.stderr");
     emptyEnv: List<String> = [];

@@ -1,0 +1,5 @@
+/* Shipped user-default package preload for language verification fixtures. */
+pub import "type/scalar";
+pub import "type/collection";
+pub import "type/option";
+pub import "type/error";

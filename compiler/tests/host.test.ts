@@ -181,6 +181,7 @@ function isolatedCheckout(): string {
     'config/versions.json',
     'compiler/bootstrap/igniter', 'compiler/bootstrap/igniter.ts', 'compiler/bootstrap/seed.ts', 'compiler/bootstrap/tsconfig.json',
     'compiler/manifests/ts.json', 'compiler/manifests/c.json', 'igniter/tsconfig.json',
+    ...(existsSync(join(root, '$preload.lt')) ? ['$preload.lt'] : []),
     ...dependencies, ...toolSources, ...typeLibs, ...coreLibs, ...dataLibs, ...externalLibs, ...gfxLibs, ...mediaLibs, ...uiLibs, ...mathLibs, ...liteLibs, ...liteInternalLibs, ...internalToolLibs, ...siteLibs,
   ]);
   for (const path of paths) {
