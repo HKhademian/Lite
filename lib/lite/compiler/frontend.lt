@@ -2998,6 +2998,15 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     first = first, count = exported.intValue, declAt = -1));
                 }
             } else if exported.kind == ITEM_KIND_PUBLIC_VALUE {
+                if exported.textValue.startsWithAt(0, "$proptpl:") or exported.textValue.startsWithAt(0, "$typeproptpl:") {
+                    if localIndex(locals, exported.textValue) < 0 {
+                        impTplDepth := if inPreloadDecls { -1 } else { 0 };
+                        (mut locals).pushBack((name = exported.textValue, runtime = "", kind = "",
+                        mutable = false, writable = false, depth = impTplDepth, constant = false, code = "",
+                        intValue = 0, textValue = exported.name, initState = INIT_STATE_INIT));
+                    }
+                    continue;
+                }
                 if findFunction(functions, exported.name) >= 0 or localIndex(locals, exported.name) >= 0 {
                     if inPreloadDecls { continue; }
                     diagLib.fail(prefix, "duplicate imported public name " + exported.name);
@@ -4447,7 +4456,46 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 pName := "_paren_" + pDeclStart.toText();
                 pQualName := pName + "." + pOpName;
                 if not source.wordAt(pAfterOpDecl, "fn") {
-                    failAt(source, pOpStart, prefix, "parenthesized union owner currently supports fn operations");
+                    if pOpName.startsWithAt(0, "$") {
+                        failAt(source, pOpStart, prefix, "compiler hook " + pOpName + " is not supported on union owner");
+                    }
+                    pOwnerP := resolveOwnedTypeOpHead(source, pDeclStart, false, true, "", -1, -1, parenHead.parenStart, parenHead.parenEnd, prefix, aliases, moduleKey, moduleIdentity, false, false);
+                    if not pOwnerP.ok {
+                        failAt(source, pDeclStart, prefix, pOwnerP.error);
+                    }
+                    if not source.wordAt(pAfterOpDecl, "comptime") {
+                        failAt(source, pOpStart, prefix, "owner-dependent static property on union must use a comptime { ... } block");
+                    }
+                    pCtBrace := skipTrivia(source, pAfterOpDecl + 8, prefix);
+                    if pCtBrace >= size or source.at(pCtBrace) =!= "{" {
+                        failAt(source, pCtBrace, prefix, "expected { after comptime");
+                    }
+                    pCtEnd := skipBraceBlock(source, pCtBrace + 1, prefix);
+                    pAnnRaw := if parenHead.afterOp < parenHead.colonEqPos and source.at(parenHead.afterOp) == ":" {
+                        source.slice(parenHead.afterOp + 1, parenHead.colonEqPos).trim()
+                    } else {
+                        ""
+                    };
+                    pTplKey := moduleKey + "#" + pQualName + "@" + pDeclStart.toText();
+                    pIsPubProp := publishedValues.has(pQualName);
+                    generics.registerPropTemplate((
+                    key = pTplKey, propName = pOpName, moduleKey = moduleKey, moduleIdentity = moduleIdentity,
+                    ownerKey = pOwnerP.ownerKey, ownerPattern = pOwnerP.ownerKind,
+                    ownerGenericParams = "__Self=Type<" + pOwnerP.ownerKind + ">", selfPattern = "__Self",
+                    isAliasTarget = true, aliasName = pName, annRaw = pAnnRaw,
+                    prefix = prefix, source = source, blockStart = pCtBrace, blockEnd = pCtEnd,
+                    declAt = pDeclStart, isPub = pIsPubProp
+                    ));
+                    pMarker := "$proptpl:" + pTplKey;
+                    mut locals.pushBack((name = pMarker, runtime = "", kind = "", mutable = false, writable = false,
+                    depth = 0, constant = false, code = "", intValue = 0, textValue = pQualName, initState = INIT_STATE_INIT));
+                    if pIsPubProp {
+                        mut items.pushBack((kind = ITEM_KIND_PUBLIC_VALUE, name = pQualName, runtime = "", code = "",
+                        intValue = 0, textValue = pMarker));
+                    }
+                    pStmtNext := consumeStatementEnd(source, pCtEnd, prefix);
+                    position = if pStmtNext >= 0 { pStmtNext } else { pCtEnd };
+                    continue;
                 }
                 if pOpName.startsWithAt(0, "$") {
                     failAt(source, pOpStart, prefix, "compiler hook " + pOpName + " is not supported on union owner");
@@ -6604,12 +6652,13 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 var afterOp := ownerHead.afterOp;
                 var hasPropAnn := false;
                 var propAnnKind := "";
-                if afterOp < size and source.at(afterOp) == ":" and not source.startsWithAt(afterOp, ":=") {
-                    propAnn := parseLocalType(source, afterOp + 1, prefix, aliases);
-                    if propAnn.writable { failAt(source, afterOp, prefix, "static property cannot use mut annotation"); }
+                var propAnnRaw := "";
+                var propAnnPos := -1;
+                if afterOp < ownerHead.colonEqPos and source.at(afterOp) == ":" and not source.startsWithAt(afterOp, ":=") {
                     hasPropAnn = true;
-                    propAnnKind = propAnn.kind;
-                    afterOp = skipTrivia(source, propAnn.next, prefix);
+                    propAnnPos = afterOp;
+                    propAnnRaw = source.slice(afterOp + 1, ownerHead.colonEqPos).trim();
+                    afterOp = ownerHead.colonEqPos;
                 }
                 if source.startsWithAt(afterOp, ":=") {
                     afterOpDecl := skipTrivia(source, afterOp + 2, prefix);
@@ -6622,8 +6671,79 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         if not owner.ok {
                             failAt(source, nameStart, prefix, owner.error);
                         }
+                        isOwnerDepProp := (ownerHead.isPattern and owner.isGenericOwner) or types.isUnionKind(owner.ownerKind) or types.isInterfaceKind(owner.ownerKind);
+                        if isOwnerDepProp {
+                            if not source.wordAt(afterOpDecl, "comptime") {
+                                failAt(source, opStart, prefix, "owner-dependent static property " + qualName + " must use a comptime { ... } block");
+                            }
+                            ctBracePos := skipTrivia(source, afterOpDecl + 8, prefix);
+                            if ctBracePos >= size or source.at(ctBracePos) =!= "{" {
+                                failAt(source, ctBracePos, prefix, "expected { after comptime");
+                            }
+                            ctBodyEnd := skipBraceBlock(source, ctBracePos + 1, prefix);
+                            if types.isInterfaceKind(owner.ownerKind) {
+                                iChkProp := interfaces.findInterface(types.ifaceKeyOf(owner.ownerKind));
+                                if iChkProp >= 0 {
+                                    loop interfaces.getInterface(iChkProp).methods as im {
+                                        if im.name == opName {
+                                            failAt(source, opStart, prefix, "static property " + qualName + " collides with interface requirement " + opName);
+                                        }
+                                    }
+                                }
+                            }
+                            tplOwnerPat := if types.isUnionKind(owner.ownerKind) and owner.ownerGenericParams == "" {
+                                owner.ownerKind
+                            } else if owner.ownerGenericParams =!= "" {
+                                "@gentpl:" + types.encodeLengthPrefixedText(owner.ownerGenericParams) + owner.ownerKind
+                            } else {
+                                owner.ownerKind
+                            };
+                            tplOwnerGen := if types.isUnionKind(owner.ownerKind) and owner.ownerGenericParams == "" {
+                                "__Self=Type<" + owner.ownerKind + ">"
+                            } else {
+                                owner.ownerGenericParams
+                            };
+                            tplSelfPat := if types.isUnionKind(owner.ownerKind) and owner.ownerGenericParams == "" {
+                                "__Self"
+                            } else {
+                                owner.ownerKind
+                            };
+                            var dupPropIdx := 0;
+                            loop dupPropIdx < generics.propTemplateCount() {
+                                exPt := generics.getPropTemplate(dupPropIdx);
+                                if exPt.propName == opName and exPt.ownerPattern == tplOwnerPat and (exPt.moduleKey == moduleKey or exPt.isPub) {
+                                    failAt(source, opStart, prefix, "duplicate owner-dependent static property " + qualName);
+                                }
+                                dupPropIdx = dupPropIdx + 1;
+                            }
+                            propTplKey := moduleKey + "#" + qualName + "@" + nameStart.toText();
+                            isPubPropTpl := publishedValues.has(qualName);
+                            generics.registerPropTemplate((
+                            key = propTplKey, propName = opName, moduleKey = moduleKey, moduleIdentity = moduleIdentity,
+                            ownerKey = owner.ownerKey, ownerPattern = tplOwnerPat,
+                            ownerGenericParams = tplOwnerGen, selfPattern = tplSelfPat,
+                            isAliasTarget = owner.isAliasTarget, aliasName = owner.aliasName, annRaw = propAnnRaw,
+                            prefix = prefix, source = source, blockStart = ctBracePos, blockEnd = ctBodyEnd,
+                            declAt = nameStart, isPub = isPubPropTpl
+                            ));
+                            propTplTag := (if owner.isAliasTarget { "$proptpl:" } else { "$typeproptpl:" }) + propTplKey;
+                            mut locals.pushBack((name = propTplTag, runtime = "", kind = "", mutable = false, writable = false,
+                            depth = 0, constant = false, code = "", intValue = 0, textValue = qualName, initState = INIT_STATE_INIT));
+                            if isPubPropTpl {
+                                mut items.pushBack((kind = ITEM_KIND_PUBLIC_VALUE, name = qualName, runtime = "", code = "",
+                                intValue = 0, textValue = propTplTag));
+                            }
+                            propTplNext := consumeStatementEnd(source, ctBodyEnd, prefix);
+                            position = if propTplNext >= 0 { propTplNext } else { ctBodyEnd };
+                            continue;
+                        }
                         if owner.isGenericOwner {
                             failAt(source, opStart, prefix, "static property " + qualName + " requires a concrete type or alias");
+                        }
+                        if hasPropAnn {
+                            propAnn := parseLocalType(source, propAnnPos + 1, prefix, aliases);
+                            if propAnn.writable { failAt(source, propAnnPos, prefix, "static property cannot use mut annotation"); }
+                            propAnnKind = propAnn.kind;
                         }
                         if types.isEnumKind(owner.ownerKind) and types.enumCaseIndex(owner.ownerKind, opName) >= 0 {
                             failAt(source, opStart, prefix, "static property " + qualName + " collides with enum case " + opName);

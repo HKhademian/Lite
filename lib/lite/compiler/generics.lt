@@ -61,8 +61,44 @@ moduleKey: String,
 compiled: Bool
 );
 
+/** One registered owner-dependent compile-time property template (`FVec<N>.DIM`, `Block<N>.DIM`, `SignedInteger.MIN`). */
+pub OwnerPropTemplate := alias (
+key: String,
+propName: String,
+moduleKey: String,
+moduleIdentity: String,
+ownerKey: String,
+ownerPattern: String,
+ownerGenericParams: String,
+selfPattern: String,
+isAliasTarget: Bool,
+aliasName: String,
+annRaw: String,
+prefix: String,
+source: String,
+blockStart: Int,
+blockEnd: Int,
+declAt: Int,
+isPub: Bool
+);
+
+/** Memoized compile-time evaluation result for `(tplKey, target, resolvedType)`. */
+pub PropEvalCacheEntry := alias (
+found: Bool,
+kind: String,
+code: String,
+intValue: Int,
+textValue: String,
+constant: Bool,
+ctValId: Int
+);
+
 mut templates: List<GenericTemplate> = [];
 mut templateByKey: Map<String, Int>;
+
+mut propTemplates: List<OwnerPropTemplate> = [];
+mut propTemplateByKey: Map<String, Int>;
+mut propEvalCache: Map<String, PropEvalCacheEntry>;
 
 mut envRanges: List<ModuleEnvRange> = [];
 mut moduleEnvByKey: Map<String, Int>;
@@ -84,6 +120,9 @@ mut fnAliasParams: Map<String, String>;
 pub resetAll := fn(): Unit {
     mut templates.clear();
     mut templateByKey.clear();
+    mut propTemplates.clear();
+    mut propTemplateByKey.clear();
+    mut propEvalCache.clear();
     mut envRanges.clear();
     mut moduleEnvByKey.clear();
     mut envLocalsPool.clear();
@@ -97,6 +136,48 @@ pub resetAll := fn(): Unit {
     mut fnAliasTargetKey.clear();
     mut fnAliasFixedEnc.clear();
     mut fnAliasParams.clear();
+};
+
+/** Registers or refreshes one `OwnerPropTemplate` keyed by `tpl.key`. */
+pub registerPropTemplate := fn(tpl: OwnerPropTemplate): Unit {
+    existing := propTemplateByKey.getOr(tpl.key, -1);
+    if existing >= 0 {
+        propTemplates[existing] = tpl;
+        return;
+    }
+    idx := propTemplates.length();
+    mut propTemplates.pushBack(tpl);
+    mut propTemplateByKey.set(tpl.key, idx);
+};
+
+/** Returns index of registered `OwnerPropTemplate` for `key`, or -1. */
+pub findPropTemplate := fn(key: String): Int {
+    propTemplateByKey.getOr(key, -1)
+};
+
+/** Returns registered `OwnerPropTemplate` at `idx`. */
+pub getPropTemplate := fn(idx: Int): OwnerPropTemplate {
+    propTemplates[idx]
+};
+
+/** Returns total number of registered `OwnerPropTemplate` entries. */
+pub propTemplateCount := fn(): Int {
+    propTemplates.length()
+};
+
+/** Looks up a memoized owner-property evaluation result for `(tplKey, target, resolvedType)`. */
+pub lookupPropEvalCache := fn(tplKey: String, target: String, resolvedType: String): PropEvalCacheEntry {
+    cacheKey := tplKey + "\t" + target + "\t" + resolvedType;
+    if propEvalCache.has(cacheKey) {
+        return propEvalCache.get(cacheKey).value;
+    }
+    (found = false, kind = "", code = "", intValue = 0, textValue = "", constant = false, ctValId = -1)
+};
+
+/** Stores a memoized owner-property evaluation result for `(tplKey, target, resolvedType)`. */
+pub storePropEvalCache := fn(tplKey: String, target: String, resolvedType: String, entry: PropEvalCacheEntry): Unit {
+    cacheKey := tplKey + "\t" + target + "\t" + resolvedType;
+    mut propEvalCache.set(cacheKey, entry);
 };
 
 /** Registers a partial generic function alias redirecting instantiations of `aliasTplKey` to `targetTplKey`. */

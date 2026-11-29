@@ -2167,7 +2167,7 @@ locals: mut List<Local>, functions: mut List<FunctionInfo>, functionParams: mut 
                     }
                     if tpCursor >= size or source.at(tpCursor) =!= ">" { continue; }
                     if parsedVals.length() =!= tSpecs.length() { continue; }
-                    mut bMap: Map<String, String>;
+                    var mut bMap: Map<String, String>;
                     mut concreteMap: Map<String, String>;
                     var bi := 0;
                     loop bi < tSpecs.length() {
@@ -2307,7 +2307,7 @@ locals: mut List<Local>, functions: mut List<FunctionInfo>, functionParams: mut 
                         continue;
                     }
                     if tpCursor >= size or source.at(tpCursor) =!= ">" or parsedVals.length() =!= tSpecs.length() { continue; }
-                    mut bMap: Map<String, String>;
+                    var mut bMap: Map<String, String>;
                     var bi := 0;
                     loop bi < tSpecs.length() {
                         mut bMap.set(tSpecs[bi].name, parsedVals[bi]);
@@ -3833,6 +3833,16 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
                 syntax.failAt(source, memberStart, prefix, "static property " + name + "." + memberName + " is not callable");
             }
             return (kind = pEntry.kind, code = pEntry.code, intValue = pEntry.intValue, textValue = pEntry.textValue, constant = pEntry.constant, next = memberEnd);
+        }
+        if resolvedType =!= "" {
+            tplPropRes := evalOwnerPropTemplate(target, source, memberStart, memberEnd, prefix, resolvedType, memberName, locals, functions, params, iifeDepth, inferMode, aliases);
+            if tplPropRes.kind =!= "" {
+                afterMemberTpl := syntax.skipTrivia(source, memberEnd, prefix);
+                if not inferMode and afterMemberTpl < source.length() and source.at(afterMemberTpl) == "(" and not types.isFnKind(tplPropRes.kind) {
+                    syntax.failAt(source, memberStart, prefix, "static property " + name + "." + memberName + " is not callable");
+                }
+                return tplPropRes;
+            }
         }
         if numeric.isIntKind(typeOwnerKey) and memberName == "trunc" {
             openTrunc := syntax.expectSymbol(source, syntax.skipTrivia(source, memberEnd, prefix), "(", prefix);
@@ -16564,7 +16574,7 @@ findDynSharedMethodOp := fn(ifaceKind: String, methodName: String, functions: Li
         if tplIdx < 0 { continue; }
         tpl := generics.getTemplate(tplIdx);
         ownPat := overloads.fnOwnerPatternFor(f.runtime);
-        mut bMap: Map<String, String>;
+        var mut bMap: Map<String, String>;
         if ownPat.startsWithAt(0, "@gentpl:") {
             pDec := types.decodeLengthPrefixedAt(ownPat, 8);
             if pDec.next < 0 { continue; }
@@ -16687,6 +16697,245 @@ findStaticTypeProperty := fn(source: String, errPos: Int, prefix: String, locals
         if hitIdx >= 0 { return hitIdx; }
     }
     -1
+};
+
+/** Evaluates a matching visible owner-dependent `comptime { ... }` property template for `(resolvedType, propName)`, returning `kind == ""` when absent. */
+evalOwnerPropTemplate := fn(
+target: String, source: String, memberStart: Int, memberEnd: Int, prefix: String,
+resolvedType: String, propName: String,
+locals: List<Local>, functions: List<FunctionInfo>, params: List<String>,
+iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>
+): Parsed {
+    emptyParsed := (kind = "", code = "", intValue = 0, textValue = "", constant = false, next = memberEnd);
+    if resolvedType == "" { return emptyParsed; }
+    mut matchedTplIdxs: List<Int> = [];
+    mut matchedBindEncs: List<String> = [];
+    mut seenKeys: List<String> = [];
+    loop locals as loc {
+        var tplKey := "";
+        if loc.name.startsWithAt(0, "$proptpl:") {
+            tplKey = loc.name.slice(9, loc.name.length());
+        } else if loc.name.startsWithAt(0, "$typeproptpl:") {
+            tplKey = loc.name.slice(13, loc.name.length());
+        }
+        if tplKey == "" or seenKeys.contains(tplKey) { continue; }
+        mut seenKeys.pushBack(tplKey);
+        tIdx := generics.findPropTemplate(tplKey);
+        if tIdx < 0 { continue; }
+        tpl := generics.getPropTemplate(tIdx);
+        if tpl.propName =!= propName { continue; }
+        var mut bMap: Map<String, String>;
+        var matched := false;
+        if tpl.ownerPattern.startsWithAt(0, "@gentpl:") {
+            pDec := types.decodeLengthPrefixedAt(tpl.ownerPattern, 8);
+            if pDec.next >= 0 {
+                patBody := tpl.ownerPattern.slice(pDec.next, tpl.ownerPattern.length());
+                if generics.unifyKindMut(pDec.text, patBody, resolvedType, mut bMap) == "" and findGenericConstraintError(pDec.text, bMap, "") == "" {
+                    matched = true;
+                } else if types.isInterfaceKind(patBody) and not types.isInterfaceKind(resolvedType) {
+                    /* Match via concrete implementer's conformance to the interface owner (e.g. MemBlock.DIM via Block<64>). */
+                    cOwner := types.typeOpOwnerKey(resolvedType);
+                    if cOwner =!= "" {
+                        activeM := types.getActiveImplModuleKey();
+                        loop interfaces.implIndicesForOwner(cOwner) as ci {
+                            imp := interfaces.getImpl(ci);
+                            if not imp.isPub and activeM =!= "" and imp.declModule =!= activeM { continue; }
+                            if imp.ifaceKey =!= types.ifaceKeyOf(patBody) { continue; }
+                            mut impB: Map<String, String>;
+                            if imp.genericParams =!= "" {
+                                if generics.unifyKindMut(imp.genericParams, imp.targetPattern, resolvedType, mut impB) =!= "" { continue; }
+                                if findGenericConstraintError(imp.genericParams, impB, "") =!= "" { continue; }
+                            } else if imp.targetPattern =!= resolvedType {
+                                continue;
+                            }
+                            rawIA := if imp.ifaceArgsCsv == "" {
+                                emptyIA2: List<String> = [];
+                                emptyIA2
+                            } else {
+                                types.splitTopLevelKinds(imp.ifaceArgsCsv)
+                            };
+                            mut subIA: List<String> = [];
+                            loop rawIA as ia {
+                                mut subIA.pushBack(if imp.genericParams =!= "" { types.substCanonicalKind(imp.genericParams, ia, impB) } else { ia });
+                            }
+                            concIface := types.buildInterfaceKind(imp.ifaceKey, subIA);
+                            mut tmpBM: Map<String, String>;
+                            if generics.unifyKindMut(pDec.text, patBody, concIface, mut tmpBM) == "" and findGenericConstraintError(pDec.text, tmpBM, "") == "" {
+                                bMap = tmpBM;
+                                matched = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        } else if types.isUnionKind(tpl.ownerPattern) {
+            if types.unionMembers(tpl.ownerPattern).contains(resolvedType) {
+                mut bMap.set("__Self", resolvedType);
+                matched = true;
+            }
+        } else if tpl.ownerPattern == resolvedType {
+            matched = true;
+        } else if types.isInterfaceKind(tpl.ownerPattern) and not types.isInterfaceKind(resolvedType) {
+            if types.findImplForConcrete(resolvedType, tpl.ownerPattern).found {
+                matched = true;
+            }
+        }
+        if matched {
+            mut matchedTplIdxs.pushBack(tIdx);
+            mut matchedBindEncs.pushBack(if tpl.ownerGenericParams =!= "" { generics.encodePartialBindings(tpl.ownerGenericParams, bMap) } else { "" });
+        }
+    }
+    if matchedTplIdxs.length() == 0 {
+        return emptyParsed;
+    }
+    if matchedTplIdxs.length() > 1 {
+        if not inferMode {
+            syntax.failAt(source, memberStart, prefix, "ambiguous static property " + propName + " on " + types.displayKind(resolvedType));
+        }
+        return emptyParsed;
+    }
+    tpl := generics.getPropTemplate(matchedTplIdxs[0]);
+    bindEnc := matchedBindEncs[0];
+    if not inferMode {
+        cached := generics.lookupPropEvalCache(tpl.key, target, resolvedType);
+        if cached.found {
+            if cached.ctValId >= 0 {
+                comptimeEval.registerLocalCtVal("$mod:" + comptimeEval.getActiveModule() + ".$prop:" + resolvedType + "." + propName, cached.ctValId);
+            }
+            return (kind = cached.kind, code = cached.code, intValue = cached.intValue, textValue = cached.textValue, constant = cached.constant, next = memberEnd);
+        }
+    }
+    mut bMapEval: Map<String, String>;
+    if bindEnc =!= "" {
+        loop generics.decodeBindings(bindEnc) as be {
+            if be.kind =!= "" { mut bMapEval.set(be.name, be.kind); }
+        }
+    }
+    mut evalLocals: List<Local> = [];
+    var mut evalFunctions: List<FunctionInfo> = [];
+    var mut evalParams: List<String> = [];
+    var mut evalAliases: List<AliasDecl> = [];
+    if tpl.moduleKey == comptimeEval.getActiveModule() {
+        loop locals as l {
+            if l.depth <= 0 and l.name =!= "$inComptimeBlock" { mut evalLocals.pushBack(l); }
+        }
+        evalFunctions = functions;
+        evalParams = params;
+        loop aliases as a {
+            if a.depth <= 0 { mut evalAliases.pushBack(a); }
+        }
+    } else {
+        envIdx := generics.findModuleEnv(tpl.moduleKey);
+        if envIdx >= 0 {
+            rng := generics.getModuleEnvRange(envIdx);
+            var ei := 0;
+            loop ei < rng.localsCount { mut evalLocals.pushBack(generics.getEnvLocal(rng.localsStart + ei)); ei = ei + 1; }
+            ei = 0;
+            loop ei < rng.fnsCount { mut evalFunctions.pushBack(generics.getEnvFunction(rng.fnsStart + ei)); ei = ei + 1; }
+            ei = 0;
+            loop ei < rng.paramsCount { mut evalParams.pushBack(generics.getEnvFnParam(rng.paramsStart + ei)); ei = ei + 1; }
+            ei = 0;
+            loop ei < rng.aliasesCount { mut evalAliases.pushBack(generics.getEnvAlias(rng.aliasesStart + ei)); ei = ei + 1; }
+        } else {
+            loop locals as l {
+                if l.depth <= 0 and l.name =!= "$inComptimeBlock" { mut evalLocals.pushBack(l); }
+            }
+            evalFunctions = functions;
+            evalParams = params;
+            loop aliases as a {
+                if a.depth <= 0 { mut evalAliases.pushBack(a); }
+            }
+        }
+    }
+    var substSelf := if tpl.ownerGenericParams =!= "" {
+        types.substCanonicalKind(tpl.ownerGenericParams, tpl.selfPattern, bMapEval)
+    } else {
+        tpl.selfPattern
+    };
+    if types.isInterfaceKind(substSelf) and not types.isInterfaceKind(resolvedType) {
+        substSelf = resolvedType;
+    }
+    evalAliases = types.withSelfAlias(evalAliases, "$Kind:" + substSelf, 1);
+    mut visBindings: List<(name: String, runtime: String, kind: String, constant: Bool, intValue: Int, textValue: String)> = [];
+    loop evalLocals as vb {
+        if vb.initState == ir.INIT_STATE_INIT and vb.name =!= "$inComptimeBlock" and vb.name =!= "$self_fn_rt" and
+        not vb.name.startsWithAt(0, "$proptpl:") and not vb.name.startsWithAt(0, "$typeproptpl:") and
+        vb.kind =!= ir.VALUE_KIND_MODULE and vb.kind =!= ir.VALUE_KIND_MODULE_FUNCTION and
+        (vb.constant or comptimeEval.lookupLocalCtVal(vb.runtime) >= 0) {
+            mut visBindings.pushBack((name = vb.name, runtime = vb.runtime, kind = vb.kind, constant = vb.constant, intValue = vb.intValue, textValue = vb.textValue));
+        }
+    }
+    if tpl.ownerGenericParams =!= "" {
+        loop types.splitParamSpecs(tpl.ownerGenericParams) as sp {
+            if not bMapEval.has(sp.name) { continue; }
+            bVal := bMapEval.getOr(sp.name, "");
+            if types.isTypeParamKind(sp.kind) {
+                mut evalAliases.pushBack((name = sp.name, target = "$Kind:" + bVal, at = tpl.declAt, end = tpl.declAt, depth = 1));
+            } else {
+                mut evalAliases.pushBack((name = sp.name, target = "$Val:" + bVal, at = tpl.declAt, end = tpl.declAt, depth = 1));
+                valKind := types.comptimeValueTokenKind(bVal);
+                var valInt := 0;
+                var valText := "";
+                var valCode := "";
+                if valKind == ir.VALUE_KIND_INT {
+                    nVal := types.comptimeIntValue(bVal);
+                    valInt = nVal;
+                    absDigits := if nVal == -9223372036854775808 { "9223372036854775808" } else if nVal < 0 { (0 - nVal).toText() } else { nVal.toText() };
+                    valCode = ir.targetIntLiteralCode(target, nVal, nVal < 0, absDigits);
+                } else if valKind == ir.VALUE_KIND_BOOL {
+                    bBool := types.comptimeBoolValue(bVal);
+                    valInt = if bBool { 1 } else { 0 };
+                    valCode = ir.targetBoolLiteralCode(target, bBool);
+                } else if valKind == ir.VALUE_KIND_STRING {
+                    sVal := types.comptimeStringValue(bVal);
+                    valText = sVal;
+                    valCode = ir.targetTextLiteralCode(target, sVal);
+                }
+                mut evalLocals.pushBack((name = sp.name, runtime = valCode, kind = valKind,
+                mutable = false, writable = false, depth = 1, constant = true, code = valCode,
+                intValue = valInt, textValue = valText, initState = ir.INIT_STATE_INIT));
+                mut visBindings.pushBack((name = sp.name, runtime = valCode, kind = valKind, constant = true, intValue = valInt, textValue = valText));
+            }
+        }
+    }
+    var expPropKind := "";
+    if tpl.annRaw =!= "" {
+        emptyAnnSeen: List<String> = [];
+        annRes := types.parseTypeWithSeen(tpl.source, tpl.declAt, false, tpl.annRaw, 0, tpl.prefix, evalAliases, "static property", "", emptyAnnSeen);
+        expPropKind = annRes.kind;
+    }
+    ctDepth := ir.maxLocalLexDepth(evalLocals);
+    ctLocMark := sym.localMark();
+    ctAliasMark := sym.aliasMark();
+    mut ctLocs: List<Local> = evalLocals;
+    mut ctLocs.pushBack((name = "$inComptimeBlock", runtime = "", kind = ir.VALUE_KIND_BOOL, mutable = false, writable = false, depth = 0, constant = true, code = "", intValue = ctDepth, textValue = "", initState = ir.INIT_STATE_INIT));
+    emptyCtxsP: List<ConstructCtx> = [];
+    typedRes := parseBlockExpr(target, tpl.source, tpl.blockStart, tpl.prefix, ctLocs, evalFunctions, evalParams, "", expPropKind, 0, emptyCtxsP, iifeDepth, inferMode, "", evalAliases);
+    sym.rewindLocalsTo(ctLocMark);
+    sym.rewindAliasesTo(ctAliasMark);
+    if inferMode {
+        effInfK := if expPropKind =!= "" { expPropKind } else { typedRes.kind };
+        return (kind = effInfK, code = "", intValue = 0, textValue = "", constant = false, next = memberEnd);
+    }
+    if expPropKind =!= "" and not types.isCompatibleKind(expPropKind, typedRes.kind) {
+        syntax.failAt(source, memberStart, prefix, "static property " + propName + " expected " + types.displayKind(expPropKind) + ", got " + types.displayKind(typedRes.kind));
+    }
+    effKind := if expPropKind =!= "" { expPropKind } else { typedRes.kind };
+    if not comptimeEval.isMaterializableKind(effKind) {
+        syntax.failAt(source, memberStart, prefix, "comptime property " + propName + " result type " + types.displayKind(effKind) + " cannot be materialized at compile time");
+    }
+    ev := comptimeEval.evalBlock(tpl.source, tpl.blockStart, tpl.prefix, tpl.moduleKey, effKind, evalAliases, visBindings);
+    if not ev.ok or ev.flow =!= comptimeEval.FlowKind.None {
+        errMsg := if ev.error =!= "" { ev.error } else { "compile-time evaluation failed for property " + propName };
+        syntax.failAt(source, memberStart, prefix, errMsg);
+    }
+    mat := comptimeEval.materializeValue(target, effKind, ev.valId);
+    comptimeEval.registerMaterializedCode(mat.code, ev.valId);
+    comptimeEval.registerLocalCtVal("$mod:" + tpl.moduleKey + ".$prop:" + resolvedType + "." + propName, ev.valId);
+    comptimeEval.registerLocalCtVal("$mod:" + comptimeEval.getActiveModule() + ".$prop:" + resolvedType + "." + propName, ev.valId);
+    generics.storePropEvalCache(tpl.key, target, resolvedType, (found = true, kind = effKind, code = mat.code, intValue = mat.intValue, textValue = mat.textValue, constant = mat.constant, ctValId = ev.valId));
+    (kind = effKind, code = mat.code, intValue = mat.intValue, textValue = mat.textValue, constant = mat.constant, next = memberEnd)
 };
 
 /** True when a type-attached operation is static/type-level (declared without an explicit `Self` receiver first parameter). */

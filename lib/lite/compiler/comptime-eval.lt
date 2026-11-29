@@ -1218,7 +1218,9 @@ pub checkExprEffects := fn(source: String, exprStart: Int, exprEnd: Int, prefix:
 
 resolveCtTypeAt := fn(source: String, pos: Int, prefix: String, aliases: List<AliasDecl>): (ok: Bool, kind: String, next: Int) {
     emptySeen: List<String> = [];
-    types.canResolveTypeAt(source, pos, prefix, aliases, "", emptySeen, 32)
+    direct := types.canResolveTypeAt(source, pos, prefix, aliases, "", emptySeen, 32);
+    if direct.ok { return direct; }
+    types.canResolveConstraintTypeAt(source, pos, prefix, aliases, "", emptySeen, 32)
 };
 
 rawNominalDisplay := fn(kind: String): String {
