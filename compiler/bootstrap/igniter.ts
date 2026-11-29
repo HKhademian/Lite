@@ -5656,132 +5656,6 @@ export function main(lite$write?: (text: string) => void): string {
         return liteFn$lib$lite$compiler$opt__config$withSafetyFlags(lite_cfg, lite_resArith, lite_resBounds, lite_resFinite, lite_resUnchecked, lite_resDebug);
     }
     void liteFn$lib$lite$compiler$opt__config$parseOptConfig;
-    function liteFn$lib$lite$compiler$package__lookup$isStopBoundary(lite_normDir: string): boolean {
-        void lite_normDir;
-        return ((((((((((((((((lite_normDir) === (""))) || (((lite_normDir) === ("/"))))) || (((lite_normDir) === ("/tmp"))))) || (((lite_normDir) === ("/private/tmp"))))) || (((lite_normDir) === ("/var"))))) || (((lite_normDir) === ("/private/var"))))) || (((lite_normDir) === ("/var/folders"))))) || (((lite_normDir) === ("/private/var/folders"))));
-    }
-    void liteFn$lib$lite$compiler$package__lookup$isStopBoundary;
-    function liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_p: string): string {
-        void lite_p;
-        if (((lite_p) === (""))) {
-            return "";
-        }
-        const lite_rp = lite$fileRealPath(lite_p);
-        void lite_rp;
-        if ((lite_rp).ok) {
-            return liteFn$lib$core$path$normalize((lite_rp).path);
-        }
-        const lite_parentRp = lite$fileRealPath((liteFn$lib$core$path$resolve(lite_p, "..")));
-        void lite_parentRp;
-        if ((lite_parentRp).ok) {
-            return liteFn$lib$core$path$normalize(liteFn$lib$core$path$join((lite_parentRp).path, liteFn$lib$core$path$baseName(lite_p)));
-        }
-        return liteFn$lib$core$path$normalize(lite_p);
-    }
-    void liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget;
-    function liteFn$lib$lite$compiler$package__lookup$normalizeStartDir(lite_modulePath: string): string {
-        void lite_modulePath;
-        if (((lite_modulePath) === (""))) {
-            return "";
-        }
-        if (((lite$fileKind(lite_modulePath)) === (lite$m$lib$core$file$FILE_KIND_DIR))) {
-            return liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_modulePath);
-        }
-        return liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget((liteFn$lib$core$path$resolve(lite_modulePath, "..")));
-    }
-    void liteFn$lib$lite$compiler$package__lookup$normalizeStartDir;
-    function liteFn$lib$lite$compiler$package__lookup$findUpwardFilePath(lite_modulePath: string, lite_fileName: string, lite_stopAtDir: string, lite_projectRoot: string, lite_includeProjRoot: boolean, lite_skipCanonPath: string): string {
-        void lite_modulePath;
-        void lite_fileName;
-        void lite_stopAtDir;
-        void lite_projectRoot;
-        void lite_includeProjRoot;
-        void lite_skipCanonPath;
-        if (((lite_modulePath) === (""))) {
-            return "";
-        }
-        const lite_canonMod = liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_modulePath);
-        void lite_canonMod;
-        let lite_dir = liteFn$lib$lite$compiler$package__lookup$normalizeStartDir(lite_modulePath);
-        void lite_dir;
-        const lite_normStopDir = (Boolean(((lite_stopAtDir) !== (""))) ? liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_stopAtDir) : "");
-        void lite_normStopDir;
-        const lite_normProjRoot = (Boolean(((lite_projectRoot) !== (""))) ? liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_projectRoot) : "");
-        void lite_normProjRoot;
-        while (Boolean(true)) {
-            const lite_normDir = liteFn$lib$core$path$normalize(lite_dir);
-            void lite_normDir;
-            if (liteFn$lib$lite$compiler$package__lookup$isStopBoundary(lite_normDir)) {
-                return "";
-            }
-            if (((((((lite_normProjRoot) !== (""))) && (((lite_normDir) === (lite_normProjRoot))))) && ((!(lite_includeProjRoot))))) {
-                return "";
-            }
-            const lite_cand = liteFn$lib$core$path$join(lite_normDir, lite_fileName);
-            void lite_cand;
-            if (((lite$fileKind(lite_cand)) === (lite$m$lib$core$file$FILE_KIND_FILE))) {
-                const lite_canonPath = liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_cand);
-                void lite_canonPath;
-                if (((lite_canonPath) === (lite_canonMod))) {
-                    return "";
-                }
-                if (((((lite_skipCanonPath) === (""))) || (((lite_canonPath) !== (lite_skipCanonPath))))) {
-                    return lite_canonPath;
-                }
-            }
-            if (((((lite_normProjRoot) !== (""))) && (((lite_normDir) === (lite_normProjRoot))))) {
-                return "";
-            }
-            if (((((lite_normStopDir) !== (""))) && (((lite_normDir) === (lite_normStopDir))))) {
-                return "";
-            }
-            const lite_parent = (liteFn$lib$core$path$resolve(lite_normDir, ".."));
-            void lite_parent;
-            if (((lite_parent) === (lite_normDir))) {
-                return "";
-            }
-            lite_dir = lite_parent;
-        }
-        return "";
-    }
-    void liteFn$lib$lite$compiler$package__lookup$findUpwardFilePath;
-    function liteFn$lib$lite$compiler$package__lookup$findPackagePreloadPath(lite_modulePath: string, lite_projectRoot: string): string {
-        void lite_modulePath;
-        void lite_projectRoot;
-        if (((((lite_modulePath) === (""))) || (((liteFn$lib$core$path$baseName(lite_modulePath)) === ("$preload.lt"))))) {
-            return "";
-        }
-        const lite_canonMod = liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_modulePath);
-        void lite_canonMod;
-        const lite_defCanon = (Boolean(((lite_projectRoot) !== (""))) ? (() => {
-            const lite_defCand = liteFn$lib$core$path$join(lite_projectRoot, "lib/$preload.lt");
-            void lite_defCand;
-            return (Boolean(((lite$fileKind(lite_defCand)) === (lite$m$lib$core$file$FILE_KIND_FILE))) ? liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_defCand) : "");
-        })() : "");
-        void lite_defCanon;
-        const lite_found = liteFn$lib$lite$compiler$package__lookup$findUpwardFilePath(lite_modulePath, "$preload.lt", "", lite_projectRoot, true, lite_defCanon);
-        void lite_found;
-        if (((lite_found) !== (""))) {
-            return lite_found;
-        }
-        if (((((lite_defCanon) !== (""))) && (((lite_defCanon) !== (lite_canonMod))))) {
-            return lite_defCanon;
-        }
-        return "";
-    }
-    void liteFn$lib$lite$compiler$package__lookup$findPackagePreloadPath;
-    function liteFn$lib$lite$compiler$package__lookup$findPackageContextPath(lite_modulePath: string, lite_rootDir: string, lite_projectRoot: string): string {
-        void lite_modulePath;
-        void lite_rootDir;
-        void lite_projectRoot;
-        const lite_base = liteFn$lib$core$path$baseName(lite_modulePath);
-        void lite_base;
-        if (((((((lite_modulePath) === (""))) || (((lite_base) === ("$context.lt"))))) || (((lite_base) === ("$preload.lt"))))) {
-            return "";
-        }
-        return liteFn$lib$lite$compiler$package__lookup$findUpwardFilePath(lite_modulePath, "$context.lt", lite_rootDir, lite_projectRoot, false, "");
-    }
-    void liteFn$lib$lite$compiler$package__lookup$findPackageContextPath;
     function liteFn$internal$project$findRepoRootFrom(lite_startPath: string): string {
         void lite_startPath;
         if (((lite_startPath) === (""))) {
@@ -6734,6 +6608,132 @@ export function main(lite$write?: (text: string) => void): string {
         return lite_a0;
     }
     void liteFn$lib$lite$compiler$c__literals$numericBuiltinCode;
+    function liteFn$lib$lite$compiler$package__lookup$isStopBoundary(lite_normDir: string): boolean {
+        void lite_normDir;
+        return ((((((((((((((((lite_normDir) === (""))) || (((lite_normDir) === ("/"))))) || (((lite_normDir) === ("/tmp"))))) || (((lite_normDir) === ("/private/tmp"))))) || (((lite_normDir) === ("/var"))))) || (((lite_normDir) === ("/private/var"))))) || (((lite_normDir) === ("/var/folders"))))) || (((lite_normDir) === ("/private/var/folders"))));
+    }
+    void liteFn$lib$lite$compiler$package__lookup$isStopBoundary;
+    function liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_p: string): string {
+        void lite_p;
+        if (((lite_p) === (""))) {
+            return "";
+        }
+        const lite_rp = lite$fileRealPath(lite_p);
+        void lite_rp;
+        if ((lite_rp).ok) {
+            return liteFn$lib$core$path$normalize((lite_rp).path);
+        }
+        const lite_parentRp = lite$fileRealPath((liteFn$lib$core$path$resolve(lite_p, "..")));
+        void lite_parentRp;
+        if ((lite_parentRp).ok) {
+            return liteFn$lib$core$path$normalize(liteFn$lib$core$path$join((lite_parentRp).path, liteFn$lib$core$path$baseName(lite_p)));
+        }
+        return liteFn$lib$core$path$normalize(lite_p);
+    }
+    void liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget;
+    function liteFn$lib$lite$compiler$package__lookup$normalizeStartDir(lite_modulePath: string): string {
+        void lite_modulePath;
+        if (((lite_modulePath) === (""))) {
+            return "";
+        }
+        if (((lite$fileKind(lite_modulePath)) === (lite$m$lib$core$file$FILE_KIND_DIR))) {
+            return liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_modulePath);
+        }
+        return liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget((liteFn$lib$core$path$resolve(lite_modulePath, "..")));
+    }
+    void liteFn$lib$lite$compiler$package__lookup$normalizeStartDir;
+    function liteFn$lib$lite$compiler$package__lookup$findUpwardFilePath(lite_modulePath: string, lite_fileName: string, lite_stopAtDir: string, lite_projectRoot: string, lite_includeProjRoot: boolean, lite_skipCanonPath: string): string {
+        void lite_modulePath;
+        void lite_fileName;
+        void lite_stopAtDir;
+        void lite_projectRoot;
+        void lite_includeProjRoot;
+        void lite_skipCanonPath;
+        if (((lite_modulePath) === (""))) {
+            return "";
+        }
+        const lite_canonMod = liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_modulePath);
+        void lite_canonMod;
+        let lite_dir = liteFn$lib$lite$compiler$package__lookup$normalizeStartDir(lite_modulePath);
+        void lite_dir;
+        const lite_normStopDir = (Boolean(((lite_stopAtDir) !== (""))) ? liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_stopAtDir) : "");
+        void lite_normStopDir;
+        const lite_normProjRoot = (Boolean(((lite_projectRoot) !== (""))) ? liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_projectRoot) : "");
+        void lite_normProjRoot;
+        while (Boolean(true)) {
+            const lite_normDir = liteFn$lib$core$path$normalize(lite_dir);
+            void lite_normDir;
+            if (liteFn$lib$lite$compiler$package__lookup$isStopBoundary(lite_normDir)) {
+                return "";
+            }
+            if (((((((lite_normProjRoot) !== (""))) && (((lite_normDir) === (lite_normProjRoot))))) && ((!(lite_includeProjRoot))))) {
+                return "";
+            }
+            const lite_cand = liteFn$lib$core$path$join(lite_normDir, lite_fileName);
+            void lite_cand;
+            if (((lite$fileKind(lite_cand)) === (lite$m$lib$core$file$FILE_KIND_FILE))) {
+                const lite_canonPath = liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_cand);
+                void lite_canonPath;
+                if (((lite_canonPath) === (lite_canonMod))) {
+                    return "";
+                }
+                if (((((lite_skipCanonPath) === (""))) || (((lite_canonPath) !== (lite_skipCanonPath))))) {
+                    return lite_canonPath;
+                }
+            }
+            if (((((lite_normProjRoot) !== (""))) && (((lite_normDir) === (lite_normProjRoot))))) {
+                return "";
+            }
+            if (((((lite_normStopDir) !== (""))) && (((lite_normDir) === (lite_normStopDir))))) {
+                return "";
+            }
+            const lite_parent = (liteFn$lib$core$path$resolve(lite_normDir, ".."));
+            void lite_parent;
+            if (((lite_parent) === (lite_normDir))) {
+                return "";
+            }
+            lite_dir = lite_parent;
+        }
+        return "";
+    }
+    void liteFn$lib$lite$compiler$package__lookup$findUpwardFilePath;
+    function liteFn$lib$lite$compiler$package__lookup$findPackagePreloadPath(lite_modulePath: string, lite_projectRoot: string): string {
+        void lite_modulePath;
+        void lite_projectRoot;
+        if (((((lite_modulePath) === (""))) || (((liteFn$lib$core$path$baseName(lite_modulePath)) === ("$preload.lt"))))) {
+            return "";
+        }
+        const lite_canonMod = liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_modulePath);
+        void lite_canonMod;
+        const lite_defCanon = (Boolean(((lite_projectRoot) !== (""))) ? (() => {
+            const lite_defCand = liteFn$lib$core$path$join(lite_projectRoot, "lib/$preload.lt");
+            void lite_defCand;
+            return (Boolean(((lite$fileKind(lite_defCand)) === (lite$m$lib$core$file$FILE_KIND_FILE))) ? liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_defCand) : "");
+        })() : "");
+        void lite_defCanon;
+        const lite_found = liteFn$lib$lite$compiler$package__lookup$findUpwardFilePath(lite_modulePath, "$preload.lt", "", lite_projectRoot, true, lite_defCanon);
+        void lite_found;
+        if (((lite_found) !== (""))) {
+            return lite_found;
+        }
+        if (((((lite_defCanon) !== (""))) && (((lite_defCanon) !== (lite_canonMod))))) {
+            return lite_defCanon;
+        }
+        return "";
+    }
+    void liteFn$lib$lite$compiler$package__lookup$findPackagePreloadPath;
+    function liteFn$lib$lite$compiler$package__lookup$findPackageContextPath(lite_modulePath: string, lite_rootDir: string, lite_projectRoot: string): string {
+        void lite_modulePath;
+        void lite_rootDir;
+        void lite_projectRoot;
+        const lite_base = liteFn$lib$core$path$baseName(lite_modulePath);
+        void lite_base;
+        if (((((((lite_modulePath) === (""))) || (((lite_base) === ("$context.lt"))))) || (((lite_base) === ("$preload.lt"))))) {
+            return "";
+        }
+        return liteFn$lib$lite$compiler$package__lookup$findUpwardFilePath(lite_modulePath, "$context.lt", lite_rootDir, lite_projectRoot, false, "");
+    }
+    void liteFn$lib$lite$compiler$package__lookup$findPackageContextPath;
     function liteFn$lib$lite$compiler$ts__literals$tsScalarType(lite_kind: string): string {
         void lite_kind;
         return (Boolean((((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_kind)) || (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind))))) ? "bigint" : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_STRING))) ? "string" : (Boolean(liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_kind)) ? "number" : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_BOOL))) ? "boolean" : "void"))));
