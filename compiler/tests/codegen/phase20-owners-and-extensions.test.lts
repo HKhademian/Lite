@@ -98,17 +98,13 @@ rejectBoth("owner-01-reject-bad-owner-constraint",
 ].join("\n"),
 "does not satisfy constraint");
 
-/* 2. OWNER-MIGRATION-01 (bridge): legacy receiver-encoded owner generics continue working alongside owner patterns. */
-ownerMigrationBridgeSrc := [
-"io := import \"core/io\";",
+/* 2. OWNER-MIGRATION-01 (post-retirement): legacy receiver-encoded owner generics `Self<...>` are rejected. */
+rejectBoth("owner-migration-01-reject-legacy-self-args",
+[
 "Vec := record<T: Type<Number>, N: Int> { x: T; };",
-"Vec.legacyDim := fn<T: Type<Number>, N: Int>(v: Self<T, N>): Int { N };",
-"Vec<T, N>.modernDim := fn(v: Self): Int { N };",
-"v := Vec<Int, 5> { x = 9 };",
-"io.outputLine(v.legacyDim(), v.modernDim());"
-].join("\n");
-
-runBoth("owner-migration-01-bridge", ownerMigrationBridgeSrc, "5 5\n");
+"Vec.legacyDim := fn<T: Type<Number>, N: Int>(v: Self<T, N>): Int { N };"
+].join("\n"),
+"legacy Self<...> receiver generics have been retired");
 
 /* 3. SET-01: closed union member extensions (named alias + parenthesized `(A | B)`), reachable-only emission on a 50-member union. */
 mut set50Lines: List<String> = ["io := import \"core/io\";"];
@@ -261,12 +257,13 @@ ifaceSharedSrc := [
 "    render := fn(self: Self): String { \"stage:\" + self.name };",
 "};",
 "viaBoundBlock := fn<B: Type<Block<64>>>(b: B): Int { b.capacity() + b.used() };",
-"viaDynBlock := fn(b: dyn Block<64>): Int { b.capacity() + b.used() };",
+"viaBareBlock := fn(b: Block<64>): Int { b.capacity() + b.used() };",
 "viaBoundStage := fn<S: Type<Stage>>(s: S): String { s.describe() };",
-"viaDynStage := fn(s: dyn Stage): String { s.describe() };",
+"viaBareStage := fn(s: Stage): String { s.describe() };",
+"openStage: fn(Stage): String = viaBareStage;",
 "mb := MemBlock { left = 14 };",
 "c := Cat { name = \"Milo\" };",
-"io.outputLine(mb.capacity(), mb.used(), viaBoundBlock(mb), viaDynBlock(mb), c.describe(), viaBoundStage(c), viaDynStage(c));"
+"io.outputLine(mb.capacity(), mb.used(), viaBoundBlock(mb), viaBareBlock(mb), c.describe(), viaBoundStage(c), openStage(c));"
 ].join("\n");
 
 runBoth("iface-owner-shared-operations", ifaceSharedSrc, "64 50 114 114 <stage:Milo> <stage:Milo> <stage:Milo>\n");

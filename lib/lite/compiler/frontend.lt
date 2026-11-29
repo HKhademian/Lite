@@ -2339,13 +2339,9 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
         ifaceParsed = parseTypeWithSeen(source, ifaceStart, false, source, ifaceStart, prefix, aliases, "impl", implGenericParams, []);
         headerEndPos = ifaceParsed.next;
     } else if source.wordAt(kwPos, "for") {
-        ifaceStart = firstStart;
-        ifaceParsed = firstParsed;
-        targetStart = skipTrivia(source, kwPos + 3, prefix);
-        targetParsed = parseTypeWithSeen(source, targetStart, false, source, targetStart, prefix, aliases, "impl target", implGenericParams, []);
-        headerEndPos = targetParsed.next;
+        failAt(source, kwPos, prefix, "legacy interface-first 'impl Interface for Target' has been retired; use target-first 'impl Target as Interface'");
     } else {
-        failAt(source, kwPos, prefix, "expected 'as' (or legacy 'for') in impl declaration");
+        failAt(source, kwPos, prefix, "expected 'as' in impl declaration");
     }
     if not types.isInterfaceKind(ifaceParsed.kind) {
         failAt(source, ifaceStart, prefix, "expected an interface type in impl, got " + displayKind(ifaceParsed.kind));

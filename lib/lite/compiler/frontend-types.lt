@@ -6668,22 +6668,7 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
         }
     }
     if source.wordAt(start, "dyn") and findAlias(aliases, "dyn") < 0 and not isGenericParamName(genericType, "dyn") {
-        ifaceStart := syntax.skipTrivia(source, start + 3, prefix);
-        if ifaceStart >= size or not source.at(ifaceStart).isNameStart() {
-            syntax.failAt(errSource, if useLocalErr { ifaceStart } else { errPos }, prefix, "expected interface type after dyn");
-        }
-        ifaceParsed := self(errSource, errPos, useLocalErr, source, ifaceStart, prefix, aliases, "dyn", genericType, seen);
-        if not isInterfaceKind(ifaceParsed.kind) {
-            syntax.failAt(errSource, if useLocalErr { ifaceStart } else { errPos }, prefix, "dyn requires an interface type, got " + displayKind(ifaceParsed.kind));
-        }
-        iIdx := interfaces.findInterface(ifaceKeyOf(ifaceParsed.kind));
-        if iIdx >= 0 {
-            def := interfaces.getInterface(iIdx);
-            if not def.isObjectSafe {
-                syntax.failAt(errSource, if useLocalErr { ifaceStart } else { errPos }, prefix, "interface " + def.name + " is not object-safe for dyn dispatch: " + def.unsafeReason);
-            }
-        }
-        return (kind = "Dyn<" + ifaceParsed.kind + ">", next = ifaceParsed.next);
+        syntax.failAt(errSource, if useLocalErr { start } else { errPos }, prefix, "the 'dyn' keyword has been removed; write bare interface types directly (e.g. fn(s: Stage) or fn(s: mut Stage))");
     }
     nameStart := if useLocalErr { start } else { errPos };
     parsedName := typeNameAt(source, start, prefix);
@@ -6723,14 +6708,13 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
     var resolvedName := name;
     var resolvedBuiltinFamily := "";
     if name == "Self" {
+        if afterName < size and source.at(afterName) == "<" {
+            syntax.failAt(errSource, nameStart, prefix, "legacy Self<...> receiver generics have been retired; declare generic arguments on the owner pattern (e.g. Type<T>.op := fn(x: Self))");
+        }
         selfIdx := findAlias(aliases, "Self");
         if selfIdx >= 0 and aliases[selfIdx].target.startsWithAt(0, "$Family:") {
             fam := aliases[selfIdx].target.slice(8, aliases[selfIdx].target.length());
-            if afterName >= size or source.at(afterName) =!= "<" {
-                syntax.failAt(errSource, nameStart, prefix, "generic type " + fam + " requires explicit type arguments on Self<...>");
-            }
-            resolvedName = fam;
-            resolvedBuiltinFamily = fam;
+            syntax.failAt(errSource, nameStart, prefix, "generic owner " + fam + " requires an owner pattern (e.g. " + fam + "<T>.op := fn(x: Self))");
         }
     } else {
         resolvedBuiltinFamily = builtinFamilyFromAlias(aliases, resolvedName);
@@ -6997,7 +6981,7 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
                     } else {
                         "Self"
                     };
-                    syntax.failAt(errSource, nameStart, prefix, "generic type " + famDisplay + " requires explicit type arguments on Self<...>");
+                    syntax.failAt(errSource, nameStart, prefix, "generic owner " + famDisplay + " requires an owner pattern (e.g. " + famDisplay + "<T>.op := fn(x: Self))");
                 }
                 syntax.failAt(errSource, nameStart, prefix, "generic type " + name + " requires explicit type arguments");
             }
@@ -9016,19 +9000,7 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
     }
     if not ch.isNameStart() { return (ok = false, kind = "", next = start); }
     if source.wordAt(start, "dyn") and findAlias(aliases, "dyn") < 0 and not isGenericParamName(genericType, "dyn") {
-        ifaceStart := syntax.skipTrivia(source, start + 3, prefix);
-        if ifaceStart >= size or not source.at(ifaceStart).isNameStart() {
-            return (ok = false, kind = "", next = ifaceStart);
-        }
-        ifaceRes := self(source, ifaceStart, prefix, aliases, genericType, seen, depthLeft - 1, true);
-        if not ifaceRes.ok or not isInterfaceKind(ifaceRes.kind) {
-            return (ok = false, kind = "", next = ifaceStart);
-        }
-        iIdx := interfaces.findInterface(ifaceKeyOf(ifaceRes.kind));
-        if iIdx >= 0 and not interfaces.getInterface(iIdx).isObjectSafe {
-            return (ok = false, kind = "", next = ifaceStart);
-        }
-        return (ok = true, kind = "Dyn<" + ifaceRes.kind + ">", next = ifaceRes.next);
+        return (ok = false, kind = "", next = start);
     }
     var afterName := source.skipName(start);
     var name := source.slice(start, afterName);
@@ -9063,11 +9035,12 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
     var resolvedName := name;
     var resolvedBuiltinFamily := "";
     if name == "Self" {
+        if afterName < size and source.at(afterName) == "<" {
+            return (ok = false, kind = "", next = start);
+        }
         selfIdx := findAlias(aliases, "Self");
         if selfIdx >= 0 and aliases[selfIdx].target.startsWithAt(0, "$Family:") {
-            fam := aliases[selfIdx].target.slice(8, aliases[selfIdx].target.length());
-            resolvedName = fam;
-            resolvedBuiltinFamily = fam;
+            return (ok = false, kind = "", next = start);
         }
     } else {
         resolvedBuiltinFamily = builtinFamilyFromAlias(aliases, resolvedName);

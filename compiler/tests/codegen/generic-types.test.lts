@@ -363,13 +363,13 @@ runBoth("attach-op-to-generic-alias",
 
 expectRejectBoth("attach-op-to-generic-interface-rejected",
 "I := interface<T: Type> { get: fn(self: Self): T; }\n" +
-"I.get := fn<T: Type>(b: Self<T>): T { b };\n",
+"I.get := fn<T: Type>(b: Self): T { b };\n",
 "cannot attach operation to interface I");
 
 expectRejectBoth("bare-self-on-generic-owner",
 "Box := record<T: Type> { value: T; }\n" +
 "Box.bad := fn<T: Type>(b: Self): Int { 0 };\n",
-"requires explicit type arguments on Self<...>");
+"requires an owner pattern");
 
 expectRejectBoth("default-on-generic-field",
 "Bad := record<T: Type> { value: T = 0; }\n",
