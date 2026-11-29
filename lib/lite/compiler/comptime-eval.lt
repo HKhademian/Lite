@@ -550,6 +550,9 @@ makeUnionVal := fn(unionKind: String, memberIdx: Int, innerValId: Int, budget: m
                 return allocCell(CtCell { tag = CellTag.Union, kind = unionKind, intVal = newIdx, floatVal = 0.0, strVal = "", children = [c.children[0]], keys = [] }, mut budget);
             }
         }
+        if c.intVal < 0 or c.children.length() == 0 {
+            return allocCell(CtCell { tag = CellTag.Union, kind = unionKind, intVal = -1, floatVal = 0.0, strVal = "", children = [], keys = [] }, mut budget);
+        }
         return makeUnitVal(mut budget);
     }
     allocCell(CtCell { tag = CellTag.Union, kind = unionKind, intVal = memberIdx, floatVal = 0.0, strVal = "", children = [innerValId], keys = [] }, mut budget)
@@ -649,7 +652,8 @@ formatCtVal := fn(valId: Int): String {
         loop c.children as cid { mut parts.pushBack(self(cid)); }
         return "[" + parts.join(", ") + "]";
     }
-    if c.tag == CellTag.Union and c.children.length() > 0 {
+    if c.tag == CellTag.Union {
+        if c.intVal < 0 or c.children.length() == 0 { return ""; }
         return self(c.children[0]);
     }
     if c.tag == CellTag.Result and c.children.length() > 0 {
@@ -665,13 +669,16 @@ ctValuesEqual := fn(aId: Int, bId: Int): Bool {
     if aId < 0 or bId < 0 or aId >= ctPool.length() or bId >= ctPool.length() { return false; }
     a := ctPool[aId];
     b := ctPool[bId];
-    if a.tag == CellTag.Union and a.children.length() > 0 {
-        if b.tag == CellTag.Union and b.children.length() > 0 {
+    if a.tag == CellTag.Union {
+        if a.intVal < 0 or a.children.length() == 0 { return false; }
+        if b.tag == CellTag.Union {
+            if b.intVal < 0 or b.children.length() == 0 { return false; }
             return self(a.children[0], b.children[0]) and ctPool[a.children[0]].kind == ctPool[b.children[0]].kind;
         }
         return self(a.children[0], bId) and ctPool[a.children[0]].kind == b.kind;
     }
-    if b.tag == CellTag.Union and b.children.length() > 0 {
+    if b.tag == CellTag.Union {
+        if b.intVal < 0 or b.children.length() == 0 { return false; }
         return self(aId, b.children[0]) and a.kind == ctPool[b.children[0]].kind;
     }
     if a.tag =!= b.tag { return false; }
@@ -754,11 +761,7 @@ makeZeroCtVal := fn(kind: String, budget: mut EvalBudget, aliases: List<AliasDec
         return makeResultVal(kind, false, okVal, mut budget);
     }
     if types.isUnionKind(kind) {
-        mems := types.unionMembers(kind);
-        if mems.length() > 0 {
-            inner := self(mems[0], mut budget, aliases, modKey);
-            return makeUnionVal(kind, 0, inner, mut budget);
-        }
+        return allocCell(CtCell { tag = CellTag.Union, kind = kind, intVal = -1, floatVal = 0.0, strVal = "", children = [], keys = [] }, mut budget);
     }
     makeUnitVal(mut budget)
 };
@@ -1435,6 +1438,9 @@ evalComparisonOp := fn(op: String, aId: Int, bId: Int): Bool {
 valueMatchesType := fn(valId: Int, targetKind: String): Bool {
     if valId < 0 or valId >= ctPool.length() { return false; }
     c := ctPool[valId];
+    if c.tag == CellTag.Union and (c.intVal < 0 or c.children.length() == 0) {
+        return false;
+    }
     actualKind := if c.tag == CellTag.Union and c.children.length() > 0 {
         ctPool[c.children[0]].kind
     } else {
@@ -4862,6 +4868,14 @@ pub materializeValue := fn(target: String, kind: String, valId: Int): (code: Str
     }
     if types.isUnionKind(kind) {
         mems := types.unionMembers(kind);
+        if c.tag == CellTag.Union and (c.intVal < 0 or c.children.length() == 0) {
+            if target == ir.TARGET_C {
+                uTag := types.cStructTag(kind);
+                return (code = "/*@T:" + kind + "@*/((" + uTag + "){ .tag = -1, .u = { ._empty = 0 } })", constant = false, intValue = 0, textValue = "");
+            }
+            tsT := types.tsFunctionType(kind);
+            return (code = "({ _u: -1 as const } as " + tsT + ")", constant = false, intValue = 0, textValue = "");
+        }
         innerId := if c.tag == CellTag.Union and c.children.length() > 0 { c.children[0] } else { valId };
         innerK := if c.tag == CellTag.Union and c.intVal >= 0 and c.intVal < mems.length() { mems[c.intVal] } else { ctPool[innerId].kind };
         mIdx := if c.tag == CellTag.Union { c.intVal } else { types.unionMemberIndex(kind, innerK) };

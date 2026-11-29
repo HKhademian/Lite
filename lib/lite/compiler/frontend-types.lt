@@ -4945,7 +4945,7 @@ pub tsFunctionType := fn(kind: String): String {
         out = ctxFieldsBuf.build();
     } else if isUnionKind(kind) {
         mems := unionMembers(kind);
-        mut uParts: List<String> = [];
+        mut uParts: List<String> = ["{ readonly _u: -1 }"];
         var ui := 0;
         loop ui < mems.length() {
             m := mems[ui];

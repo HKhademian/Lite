@@ -791,7 +791,7 @@ convertUnionOrResultCode := fn(target: String, expectedKind: String, actualKind:
             }
             ai = ai + 1;
         }
-        return "((lite$uw: " + tsAct + "): " + tsExp + " => { switch (lite$uw._u) { " + casesBuf.build() + "default: return lite$uw as unknown as " + tsExp + "; } })(" + actualCode + ")";
+        return "((lite$uw: " + tsAct + "): " + tsExp + " => { switch (lite$uw._u) { " + casesBuf.build() + "default: return ({ _u: -1 as const } as " + tsExp + "); } })(" + actualCode + ")";
     }
     if types.isResultKind(expectedKind) {
         okExp := types.resultOkKind(expectedKind);
@@ -1726,14 +1726,8 @@ pub zeroParsed := fn(target: String, kind: String, next: Int): Parsed {
             tag := types.cStructTag(kind);
             return (kind = kind, code = "/*@T:" + kind + "@*/((" + tag + "){ .tag = -1, .u = { ._empty = 0 } })", intValue = 0, textValue = "", constant = false, next = next);
         }
-        mem0 := types.unionMembers(kind)[0];
         tsT := types.tsFunctionType(kind);
-        zCode := if mem0 == ir.VALUE_KIND_UNIT {
-            "({ _u: 0 as const } as " + tsT + ")"
-        } else {
-            "({ _u: 0 as const, _v: " + self(target, mem0, next).code + " } as " + tsT + ")"
-        };
-        (kind = kind, code = zCode, intValue = 0, textValue = "", constant = false, next = next)
+        (kind = kind, code = "({ _u: -1 as const } as " + tsT + ")", intValue = 0, textValue = "", constant = false, next = next)
     }
     else if types.isResultKind(kind) {
         okK := types.resultOkKind(kind);

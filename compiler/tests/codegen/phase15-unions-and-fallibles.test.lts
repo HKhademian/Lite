@@ -311,6 +311,26 @@ runAll("postfix-bang-unwind-closure-and-else",
 "io.outputLine(recoverExit(-1));\n",
 "clean_ran\nlocal_buf:Ada:2\nclean_ran\nmissing\n50\nneg\n30\n-3\nerr:neg\n38\n-8\n");
 
+/* 5b. Bare multi-member union zero initialization parity (TS, C11, comptime: empty discriminator, no active member). */
+runAll("union-bare-zero-empty-parity",
+"io := import \"core/io\";\n" +
+"A := record { x: Int; }\n" +
+"B := record { y: String; }\n" +
+"var u: A | B;\n" +
+"uWide: A | B | Int = u;\n" +
+"s1: Int | String;\n" +
+"s2: Int | String;\n" +
+"ctPair := comptime {\n" +
+"    cu: A | B;\n" +
+"    cs1: Int | String;\n" +
+"    cs2: Int | String;\n" +
+"    (if cu: A { \"T\" } else { \"F\" }) + \":\" + (if cu: B { \"T\" } else { \"F\" }) + \":\" + (if cs1 == cs2 { \"T\" } else { \"F\" })\n" +
+"};\n" +
+"io.outputLine(u: A, u: B, s1 == s2, uWide: A, uWide: B, uWide: Int, ctPair);\n" +
+"u = A { x = 7 };\n" +
+"io.outputLine(u: A, u: B);\n",
+"false false false false false false F:F:F\ntrue false\n");
+
 /* 6. Compile-time rejection matrix (22 checks across TS + C11). */
 expectRejectBoth("reject-union-contextual-zero-decl",
 "x: Int | String = 0;\n",
