@@ -3,6 +3,7 @@ project := import "../../tools/src/internal/project";
 path := import "core/path";
 test := import "core/test";
 json := import "data/json";
+{ Int } := import "type/int";
 
 root := project.findRepoRoot();
 test.checkBool("repo root found", true, root =!= "");

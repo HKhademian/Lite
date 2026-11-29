@@ -4,6 +4,14 @@ test := import "core/test";
 lru := import "ds/lru";
 { Hasher, Hashable, FnvHasher, hashValue } := import "type/hashable";
 { Equatable } := import "type/comparable";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ UnsignedInt64 } := import "type/uint";
+{ Float } := import "type/float";
+{ String } := import "type/string";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
 
 /* 1. Primitive hashing consistency and hash/equality agreement */
 test.check("Int hash deterministic", hashValue(42) == hashValue(42));

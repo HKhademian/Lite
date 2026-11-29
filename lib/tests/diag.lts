@@ -1,5 +1,6 @@
 diag := import "core/diag";
 test := import "core/test";
+{ Int } := import "type/int";
 
 diag.expect("diag", true, "true condition must not fail");
 diag.expect("diag", 1 < 2, "comparison condition must not fail");

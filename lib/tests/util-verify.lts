@@ -1,5 +1,6 @@
 verify := import "../../tools/src/internal/verify";
 test := import "core/test";
+{ Int } := import "type/int";
 
 test.checkBool("usage mentions --coverage", true, verify.usageText().indexOf("--coverage", 0) >= 0);
 test.checkBool("usage mentions --jobs", true, verify.usageText().indexOf("--jobs", 0) >= 0);

@@ -5,6 +5,9 @@ path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
 project := import "./src/internal/project";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 rawRoot := project.findRepoRoot();
 test.check("repo root found", rawRoot =!= "");

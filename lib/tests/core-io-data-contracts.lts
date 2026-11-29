@@ -10,6 +10,11 @@ rand := import "math/random";
 { Writer, Flusher, ByteWriter, IoWriter, writeAll, writeText } := import "core/writer";
 { Clock, ManualClock, readNowNs } := import "core/clock";
 { Encoder, Decoder, Serializable, Deserializable, JsonEncoder, JsonDecoder, CsvRowEncoder, CsvRowDecoder, toJson, fromJson, toCsvRow, fromCsvRow } := import "data/serializable";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Error } := import "type/error";
 
 /* 1. Reader, BufferedReader, Seeker, Closer on ByteReader & io.Reader */
 mut br := ByteReader.fromText("alpha\r\nbeta\ngamma");

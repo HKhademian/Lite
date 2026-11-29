@@ -14,6 +14,9 @@ formatter := import "lite/formatter";
 lexer := import "lite/lexer";
 parser := import "lite/parser";
 runner := import "lite/runner";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 /* 1. Lexer, parser, and checker libraries */
 snippet := "answer := 40 + 2;\n";

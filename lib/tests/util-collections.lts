@@ -3,6 +3,10 @@
 collections := import "type/list";
 test := import "core/test";
 text := import "type/string";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 /* sortIndicesBy with capturing multi-key closure */
 keys: List<String> = ["b", "a", "c", "a2"];

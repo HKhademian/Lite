@@ -3,6 +3,7 @@ fs := import "core/file";
 json := import "data/json";
 path := import "core/path";
 test := import "core/test";
+{ Int } := import "type/int";
 
 tmpRes := fs.makeTempDir("lite-site-mods-test-");
 test.checkBool("temp dir ok", true, tmpRes.ok);

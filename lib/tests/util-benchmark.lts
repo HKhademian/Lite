@@ -1,5 +1,6 @@
 benchUtil := import "../../tools/src/internal/benchmark";
 test := import "core/test";
+{ Int } := import "type/int";
 
 p1 := benchUtil.parseMsToMicros("{\"loadMs\": 12.345}", 0, "loadMs");
 test.checkBool("parse fractional ms ok", true, p1.ok);

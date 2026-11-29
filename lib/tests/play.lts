@@ -3,6 +3,8 @@ board := import "gfx/board";
 canvas := import "gfx/canvas";
 color := import "gfx/color";
 test := import "core/test";
+{ Int } := import "type/int";
+{ List } := import "type/list";
 
 countList := fn(values: List<Int>): Int {
     var count := 0;

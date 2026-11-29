@@ -1,5 +1,8 @@
 text := import "type/string";
 test := import "core/test";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 test.checkBool("digit 7", true, "7".isDigit());
 test.checkBool("digit a", false, "a".isDigit());

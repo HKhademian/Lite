@@ -3,6 +3,9 @@
 test := import "core/test";
 ir := import "lite/compiler/frontend-ir";
 sym := import "lite/compiler/symbol-table";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 makeLocal := fn(name: String, rt: String, kind: String, depth: Int, initState: String): ir.Local {
     (name = name, runtime = rt, kind = kind, mutable = false, writable = false,

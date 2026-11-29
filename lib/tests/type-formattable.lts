@@ -2,6 +2,11 @@
 
 test := import "core/test";
 { Formattable, Debug, format, debug } := import "type/formattable";
+{ Int } := import "type/int";
+{ Byte } := import "type/uint";
+{ Float } := import "type/float";
+{ String } := import "type/string";
+{ Error } := import "type/error";
 
 /* 1. Built-in primitive conformances via bare interface parameters */
 test.checkText("format Int", "-42", format(-42));

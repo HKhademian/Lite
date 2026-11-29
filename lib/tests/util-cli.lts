@@ -1,6 +1,8 @@
 text := import "type/string";
 cli := import "../../tools/src/internal/cli";
 test := import "core/test";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 sepArgs: List<String> = ["--", "a.lts", "--", "--flag"];
 test.checkText("stripLeadingSeparator", "a.lts,--,--flag", cli.stripLeadingSeparator(sepArgs).join(","));

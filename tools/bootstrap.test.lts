@@ -7,6 +7,10 @@ test := import "core/test";
 compilerBuild := import "./src/internal/compiler-build";
 compilerTest := import "./src/internal/compiler-test";
 project := import "./src/internal/project";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 rawRoot := project.findRepoRoot();
 test.check("repo root found", rawRoot =!= "");

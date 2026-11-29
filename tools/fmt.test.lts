@@ -9,6 +9,10 @@ cases := import "./src/internal/cases";
 compilerBuild := import "./src/internal/compiler-build";
 compilerTest := import "./src/internal/compiler-test";
 project := import "./src/internal/project";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");

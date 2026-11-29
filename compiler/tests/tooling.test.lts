@@ -7,6 +7,11 @@ proc := import "core/process";
 test := import "core/test";
 json := import "data/json";
 project := import "../../tools/src/internal/project";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 rawRoot := project.findRepoRoot();
 test.check("repo root found", rawRoot =!= "");

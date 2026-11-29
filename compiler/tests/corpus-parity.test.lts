@@ -13,6 +13,9 @@ corpus := import "../../tools/src/internal/corpus";
 json := import "data/json";
 project := import "../../tools/src/internal/project";
 streams := import "../../tools/src/internal/streams";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");

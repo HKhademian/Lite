@@ -1,6 +1,9 @@
 file := import "core/file";
 path := import "core/path";
 test := import "core/test";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 test.checkText("normalize empty", ".", path.normalize(""));
 test.checkText("normalize dots", "a/c", path.normalize("a/./b/../c"));

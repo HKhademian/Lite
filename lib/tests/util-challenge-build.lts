@@ -4,6 +4,7 @@ fs := import "core/file";
 path := import "core/path";
 project := import "../../tools/src/internal/project";
 test := import "core/test";
+{ Int } := import "type/int";
 
 test.checkText("slugify basic", "breadth-first-search", chBuild.slugifyText("Breadth-First Search"));
 test.checkText("slugify ampersand", "bit-and-math", chBuild.slugifyText(" Bit & Math! "));

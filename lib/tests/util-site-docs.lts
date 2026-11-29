@@ -2,6 +2,7 @@ siteDocs := import "../../site/src/docs";
 json := import "data/json";
 project := import "../../tools/src/internal/project";
 test := import "core/test";
+{ Int } := import "type/int";
 
 test.checkText("rel same dir", "../spec/index.html", siteDocs.relativeHref("docs/handbook/overview-and-setup.html", "docs/spec/index.html"));
 test.checkText("rel dir trailing slash", "../../playground/", siteDocs.relativeHref("docs/handbook/overview-and-setup.html", "playground/"));

@@ -1,5 +1,6 @@
 source := import "core/source";
 test := import "core/test";
+{ Int } := import "type/int";
 
 place := source.lineColumn("ab\ncd", 3);
 test.checkInt("line column line", 2, place.line);

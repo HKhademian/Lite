@@ -6,6 +6,14 @@ pool := import "ds/pool";
 { Cloneable, Defaultable, cloneValue, defaultValue, repeatCloned, repeatDefault, defaultArray, fillArrayCloned } := import "type/cloneable";
 { Parsable, parseValue } := import "type/parsable";
 { Into, TryInto, convert, tryConvert } := import "type/convertible";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Byte, UnsignedInt64 } := import "type/uint";
+{ Float, Float32, Float64 } := import "type/float";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Error } := import "type/error";
 
 /* 1. Cloneable & Defaultable on primitives, containers, and custom types */
 test.checkInt("defaultValue Int", 0, defaultValue<Int>());

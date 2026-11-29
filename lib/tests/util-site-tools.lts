@@ -1,6 +1,7 @@
 siteTools := import "../../site/src/tools";
 json := import "data/json";
 test := import "core/test";
+{ Int } := import "type/int";
 
 withRepo := siteTools.buildToolsPayloadJson("https://github.com/example/lite");
 test.checkBool("valid json with repo", true, json.validate(withRepo).ok);

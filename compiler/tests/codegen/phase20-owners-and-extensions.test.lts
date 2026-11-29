@@ -5,6 +5,10 @@ test := import "core/test";
 project := import "../../../tools/src/internal/project";
 compilerBuild := import "../../../tools/src/internal/compiler-build";
 compilerTest := import "../../../tools/src/internal/compiler-test";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");

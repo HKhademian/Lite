@@ -9,6 +9,9 @@ compilerBuild := import "../../../tools/src/internal/compiler-build";
 compilerTest := import "../../../tools/src/internal/compiler-test";
 json := import "data/json";
 project := import "../../../tools/src/internal/project";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");

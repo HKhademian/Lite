@@ -7,6 +7,9 @@ path := import "core/path";
 proc := import "core/process";
 project := import "../../../tools/src/internal/project";
 test := import "core/test";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");

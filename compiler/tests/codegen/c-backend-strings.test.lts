@@ -3,6 +3,13 @@
 io := import "core/io";
 text := import "type/string";
 diag := import "core/diag";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
 
 assert := fn(cond: Bool, msg: String): Unit {
     if not cond { diag.fail("", "c-backend-strings failed: " + msg); }

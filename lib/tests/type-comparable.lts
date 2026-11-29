@@ -4,6 +4,11 @@ test := import "core/test";
 { Ordering, Equatable, Comparable } := import "type/comparable";
 { Grid } := import "ds/grid";
 { Heap } := import "ds/heap";
+{ Bool } := import "type/bool";
+{ Int, Int8 } := import "type/int";
+{ Byte } := import "type/uint";
+{ Float, Float32 } := import "type/float";
+{ List } := import "type/list";
 
 /* 1. Ordering helpers and conformances */
 test.check("Ordering.Less.isLess", Ordering.Less.isLess());

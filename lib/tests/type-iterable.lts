@@ -5,6 +5,12 @@ deque := import "ds/deque";
 ring := import "ds/ring";
 { Range } := import "type/indexable";
 { Iterator, Iterable, RangeIter, ListIter, MapEntry, MapIter } := import "type/iterable";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+{ Option } := import "type/option";
 
 /* 1. Range.iter() / RangeIter.next() */
 r := Range { start = 2, end = 5 };

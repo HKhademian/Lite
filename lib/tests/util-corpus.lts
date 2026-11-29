@@ -1,6 +1,9 @@
 corpus := import "../../tools/src/internal/corpus";
 project := import "../../tools/src/internal/project";
 test := import "core/test";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 allowed: List<String> = ["out", "artifact"];
 

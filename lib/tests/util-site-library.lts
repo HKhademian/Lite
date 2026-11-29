@@ -4,6 +4,7 @@ json := import "data/json";
 path := import "core/path";
 project := import "../../tools/src/internal/project";
 test := import "core/test";
+{ Int } := import "type/int";
 
 test.checkText("slug title", "Two Sum Sample", siteLib.slugToTitle("language/examples/two-sum_sample.lts"));
 test.checkText("env cli", "cli", siteLib.detectSourceEnvironment("fs := import \"core/file\";\nio := import \"core/io\";\n"));
