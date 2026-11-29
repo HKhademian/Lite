@@ -22,7 +22,7 @@ For core language-specification examples (`001`–`024`), see [language/examples
 - [signal-controller](lite://play/signal-controller) — Traffic signal state machine using an `Int`-backed value `enum`, `.value` durations, and exhaustive `match`.
 - [set-deduplicator](lite://play/set-deduplicator) — Deduplicates a sequence in O(n) using `Set<String>`, `type/set`, and insertion-order traversal.
 - [soa-simd-particles](lite://play/soa-simd-particles) — `SoA<Particle>` + `Float32x4` SIMD physics integrator, `Slice.splitAt`, `loop mut`, and `comptime`.
-- [plugin-pipeline](lite://play/plugin-pipeline) — Nominal `interface`/`impl` with associated types and defaults, `dyn` dispatch, lexical `context(...)`, and overloading.
+- [plugin-pipeline](lite://play/plugin-pipeline) — Target-first `impl`, `Metric<V>` conformance inference, adaptive bare-interface dispatch, lexical `context(...)`, and overloading.
 - [fallible-config-parser](lite://play/fallible-config-parser) — `A | B` unions, `T!` fallible pipeline, `ToError`, postfix `!`, `else(err)` recovery, `{ ... }` records, and defaults.
 - [packed-nibble-codec](lite://play/packed-nibble-codec) — Bit-packed `Slice<Int4>` & `Slice<Bool>`, `Byte`/`Int4` bitops, `#packed` records, `Option<T>`, and `Rc<T>`.
 

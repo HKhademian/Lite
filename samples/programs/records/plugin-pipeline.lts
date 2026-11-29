@@ -1,10 +1,9 @@
-/* Plugin Pipeline — nominal interface/impl, associated types, defaults, dyn dispatch, lexical contexts, and overloading. */
+/* Plugin Pipeline — target-first impl, conformance inference, unified bare interface dispatch, lexical contexts, and overloading. */
 
 io := import "core/io";
 
-Metric := interface {
-    Value: Type;
-    measure: fn(self: Self): Self.Value;
+Metric := interface<V: Type> {
+    measure: fn(self: Self): V;
 };
 
 Stage := interface {
@@ -13,16 +12,15 @@ Stage := interface {
 };
 
 FilterStage := record { name: String; passed: Int; };
-impl Stage for FilterStage {
+impl FilterStage as Stage {
     label := fn(self: FilterStage): String { self.name + ":" + self.passed.toText() };
 };
-impl Metric for FilterStage {
-    Value := Int;
+impl FilterStage as Metric<Int> {
     measure := fn(self: FilterStage): Int { self.passed };
 };
 
 FormatStage := record { tag: String; };
-impl Stage for FormatStage {
+impl FormatStage as Stage {
     label := fn(self: FormatStage): String { self.tag };
     render := fn(self: FormatStage): String { "[" + self.label() + "]" };
 };
@@ -33,18 +31,28 @@ context mut stepNo: Int = 0;
 fmtMetric := fn(n: Int): String { "count=" + n.toText() };
 fmtMetric := fn(s: String): String { "note=" + s };
 
-runStage := fn(s: dyn Stage) context(pipelineId: String, stepNo: mut Int): Unit {
+runStage := fn(s: Stage) context(pipelineId: String, stepNo: mut Int): Unit {
     stepNo += 1;
     io.outputLine(pipelineId, stepNo, s.render());
 };
 
-readMetric := fn<T: Type<Metric>>(m: T): T.Value { m.measure() };
+readMetric := fn<V: Type, T: Type<Metric<V>>>(m: T): V { m.measure() };
 
 flt := FilterStage { name = "dedup", passed = 18 };
 fmt := FormatStage { tag = "json" };
 
+/* 1. Concrete compile-time stage (direct specialized call). */
 runStage(flt);
+
+/* 2. Finite runtime stage choice. */
+var preferFmt := true;
+finiteStage: FilterStage | FormatStage = if preferFmt { fmt } else { flt };
 context (pipelineId = "audit") {
-    runStage(fmt);
+    runStage(finiteStage);
 }
+
+/* 3. Open runtime-selected stage through a function value. */
+dispatchStage: fn(Stage) context(pipelineId: String, stepNo: mut Int): Unit = runStage;
+dispatchStage(flt);
+
 io.outputLine(fmtMetric(readMetric(flt)), fmtMetric("done"));

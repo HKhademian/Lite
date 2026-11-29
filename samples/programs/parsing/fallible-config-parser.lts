@@ -8,7 +8,7 @@ ConfigErr := enum {
     InvalidPort(Int);
 };
 
-impl errs.ToError for ConfigErr {
+impl ConfigErr as errs.ToError {
     toError := fn(self: ConfigErr): errs.Error {
         match self {
             .EmptyKey { errs.Error.new("ConfigErr", "empty key") }
