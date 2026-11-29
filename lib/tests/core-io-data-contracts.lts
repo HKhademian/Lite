@@ -1,0 +1,131 @@
+/* Dual-target tests for Category 3 contracts (`core/reader`, `core/writer`, `core/closer`, `core/clock`, `core/timer`, `math/random`, `data/serializable`). */
+
+test := import "core/test";
+io := import "core/io";
+tb := import "core/text-builder";
+timer := import "core/timer";
+rand := import "math/random";
+{ Closer, closeResource } := import "core/closer";
+{ SeekFrom, Reader, BufferedReader, Seeker, ByteReader, IoReader, readAllBytes } := import "core/reader";
+{ Writer, Flusher, ByteWriter, IoWriter, writeAll, writeText } := import "core/writer";
+{ Clock, ManualClock, readNowNs } := import "core/clock";
+{ Encoder, Decoder, Serializable, Deserializable, JsonEncoder, JsonDecoder, CsvRowEncoder, CsvRowDecoder, toJson, fromJson, toCsvRow, fromCsvRow } := import "data/serializable";
+
+/* 1. Reader, BufferedReader, Seeker, Closer on ByteReader & io.Reader */
+mut br := ByteReader.fromText("alpha\r\nbeta\ngamma");
+l1 := (mut br.readLine() else(_e) { .None }).unwrapOr("");
+l2 := (mut br.readLine() else(_e) { .None }).unwrapOr("");
+l3 := (mut br.readLine() else(_e) { .None }).unwrapOr("");
+l4 := mut br.readLine() else(_e) { .Some("err") };
+test.checkText("ByteReader line 1 (CRLF)", "alpha", l1);
+test.checkText("ByteReader line 2 (LF)", "beta", l2);
+test.checkText("ByteReader line 3 (EOF)", "gamma", l3);
+test.check("ByteReader EOF returns .None", l4.isNone());
+
+seekPos := mut br.seek(SeekFrom.Start(0)) else(_e) { -1 };
+test.checkInt("ByteReader seek start", 0, seekPos);
+allBr := readAllBytes(mut br) else(_e) { [] };
+test.checkInt("ByteReader readAllBytes len", 17, allBr.length());
+closeResource(mut br);
+test.checkInt("ByteReader remaining after close", 0, br.remaining());
+
+mut ioR := IoReader.wrap(io.Reader.fromText("hello\nworld"));
+ioL1 := (mut ioR.readLine() else(_e) { .None }).unwrapOr("");
+test.checkText("IoReader BufferedReader line 1", "hello", ioL1);
+ioRest := readAllBytes(mut ioR) else(_e) { [] };
+test.checkInt("IoReader readAllBytes rest", 5, ioRest.length());
+closeResource(mut ioR);
+
+/* 2. Writer, Flusher, Closer on ByteWriter, IoWriter, and TextBuilder */
+mut bw := ByteWriter.create();
+writeText(mut bw, "lite") else(_e) { };
+writeText(mut bw, "-io") else(_e) { };
+mut bw.flush() else(_e) { };
+bwText := bw.toText() else(_e) { "" };
+test.checkText("ByteWriter text", "lite-io", bwText);
+closeResource(mut bw);
+
+mut ioW := IoWriter.wrap(io.Writer.buffer());
+writeText(mut ioW, "streamed") else(_e) { };
+mut ioW.flush() else(_e) { };
+test.checkText("IoWriter contract text", "streamed", ioW.inner.text().text);
+closeResource(mut ioW);
+
+mut builder: tb.TextBuilder;
+writeText(mut builder, "built-") else(_e) { };
+writeText(mut builder, "text") else(_e) { };
+test.checkText("TextBuilder Writer contract", "built-text", builder.build());
+
+/* 3. Clock contract on ManualClock, SystemClock, and Stopwatch */
+mut mc := ManualClock.create(1000);
+test.checkInt("ManualClock initial", 1000, readNowNs(mc));
+mut mc.advance(250);
+test.checkInt("ManualClock advanced", 1250, readNowNs(mc));
+openClock: fn(Clock): Int = readNowNs;
+test.checkInt("ManualClock open dispatch", 1250, openClock(mc));
+
+sc := timer.SystemClock.create();
+test.check("SystemClock monotonic > 0", readNowNs(sc) > 0);
+sw := timer.Stopwatch.start();
+test.check("Stopwatch Clock >= 0", readNowNs(sw) >= 0);
+
+/* 4. RandomSource contract on math/random.Rng */
+mut rng1 := rand.Rng.create(42);
+mut rng2 := rand.Rng.create(42);
+u1 := rand.drawU64(mut rng1);
+u2 := rand.drawU64(mut rng2);
+u3 := rand.drawU64(mut rng1);
+test.check("Rng RandomSource deterministic", u1 == u2);
+test.check("Rng RandomSource advances", u1 =!= u3);
+
+/* 5. Serializable & Deserializable with JSON and CSV codecs (including bare open dispatch!) */
+Person := record {
+    name: String;
+    age: Int;
+    active: Bool;
+};
+
+impl Person as Serializable {
+    encode := fn<E: Type<Encoder>>(self: Self, out: mut E): Unit {
+        mut out.beginObject();
+        mut out.writeFieldName("name");
+        mut out.writeString(self.name);
+        mut out.writeFieldName("age");
+        mut out.writeInt(self.age);
+        mut out.writeFieldName("active");
+        mut out.writeBool(self.active);
+        mut out.endObject();
+    };
+};
+
+impl Person as Deserializable {
+    decode := fn<D: Type<Decoder>>(inp: mut D): Self ! Error {
+        name := mut inp.readFieldString("name")!;
+        age := mut inp.readFieldInt("age")!;
+        active := mut inp.readFieldBool("active")!;
+        Person { =name, =age, =active }
+    };
+};
+
+alice := Person { name = "Ada, Lovelace", age = 36, active = true };
+aliceJson := toJson(alice);
+test.checkText("Person toJson", "{\"name\":\"Ada, Lovelace\",\"age\":36,\"active\":true}", aliceJson);
+
+openToJson: fn(Serializable): String = toJson;
+test.checkText("Person open Serializable toJson", aliceJson, openToJson(alice));
+test.checkText("Int open Serializable toJson", "123", openToJson(123));
+
+decodedJson := fromJson<Person>(aliceJson) else(_e) { Person { name = "", age = 0, active = false } };
+test.checkText("Person fromJson name", "Ada, Lovelace", decodedJson.name);
+test.checkInt("Person fromJson age", 36, decodedJson.age);
+test.check("Person fromJson active", decodedJson.active);
+
+aliceCsv := toCsvRow(alice, ",");
+test.checkText("Person toCsvRow", "\"Ada, Lovelace\",36,true", aliceCsv);
+
+decodedCsv := fromCsvRow<Person>(aliceCsv, ",") else(_e) { Person { name = "", age = 0, active = false } };
+test.checkText("Person fromCsvRow name", "Ada, Lovelace", decodedCsv.name);
+test.checkInt("Person fromCsvRow age", 36, decodedCsv.age);
+test.check("Person fromCsvRow active", decodedCsv.active);
+
+test.done("core-io-data-contracts");

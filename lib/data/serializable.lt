@@ -1,0 +1,342 @@
+/* Format-agnostic serialization contracts (`Encoder`, `Decoder`, `Serializable`, `Deserializable`) with JSON and CSV codecs. */
+
+json := import "data/json";
+csv := import "data/csv";
+{ TextBuilder } := import "core/text-builder";
+{ Error } := import "type/error";
+
+/** Format-agnostic structured value encoder contract. */
+pub Encoder := interface {
+    beginObject: fn(self: mut Self): Unit;
+    endObject: fn(self: mut Self): Unit;
+    beginArray: fn(self: mut Self): Unit;
+    endArray: fn(self: mut Self): Unit;
+    writeFieldName: fn(self: mut Self, name: String): Unit;
+    writeNull: fn(self: mut Self): Unit;
+    writeBool: fn(self: mut Self, value: Bool): Unit;
+    writeInt: fn(self: mut Self, value: Int): Unit;
+    writeString: fn(self: mut Self, value: String): Unit;
+    finish: fn(self: Self): String;
+};
+
+/** Format-agnostic structured value decoder contract. */
+pub Decoder := interface {
+    readBool: fn(self: mut Self): Bool ! Error;
+    readInt: fn(self: mut Self): Int ! Error;
+    readString: fn(self: mut Self): String ! Error;
+    readFieldBool: fn(self: mut Self, name: String): Bool ! Error;
+    readFieldInt: fn(self: mut Self, name: String): Int ! Error;
+    readFieldString: fn(self: mut Self, name: String): String ! Error;
+};
+
+/** Value serialization contract using generic encoder method `encode<E: Type<Encoder>>`. */
+pub Serializable := interface {
+    encode: fn<E: Type<Encoder>>(self: Self, out: mut E): Unit;
+};
+
+/** Value deserialization contract using generic decoder method `decode<D: Type<Decoder>>`. */
+pub Deserializable := interface {
+    decode: fn<D: Type<Decoder>>(inp: mut D): Self ! Error;
+};
+
+/* --- Built-in primitive conformances --- */
+
+pub impl Bool as Serializable {
+    encode := fn<E: Type<Encoder>>(self: Self, out: mut E): Unit {
+        mut out.writeBool(self);
+    };
+};
+
+pub impl Bool as Deserializable {
+    decode := fn<D: Type<Decoder>>(inp: mut D): Self ! Error {
+        mut inp.readBool()
+    };
+};
+
+pub impl Int as Serializable {
+    encode := fn<E: Type<Encoder>>(self: Self, out: mut E): Unit {
+        mut out.writeInt(self);
+    };
+};
+
+pub impl Int as Deserializable {
+    decode := fn<D: Type<Decoder>>(inp: mut D): Self ! Error {
+        mut inp.readInt()
+    };
+};
+
+pub impl String as Serializable {
+    encode := fn<E: Type<Encoder>>(self: Self, out: mut E): Unit {
+        mut out.writeString(self);
+    };
+};
+
+pub impl String as Deserializable {
+    decode := fn<D: Type<Decoder>>(inp: mut D): Self ! Error {
+        mut inp.readString()
+    };
+};
+
+/* --- JSON Encoder & Decoder --- */
+
+/** Streaming RFC-8259 JSON encoder implementing `Encoder`. */
+pub JsonEncoder := record {
+    buf: TextBuilder;
+    needsComma: List<Bool>;
+    expectFieldValue: Bool;
+};
+
+/** Creates a fresh `JsonEncoder`. */
+pub JsonEncoder.create := fn(): Self {
+    mut b: TextBuilder;
+    empty: List<Bool> = [];
+    Self { buf = b, needsComma = empty, expectFieldValue = false }
+};
+
+jsonBeforeValue := fn(enc: mut JsonEncoder): Unit {
+    if enc.expectFieldValue {
+        enc.expectFieldValue = false;
+        return;
+    }
+    depth := enc.needsComma.length();
+    if depth > 0 {
+        top := depth - 1;
+        if enc.needsComma[top] {
+            mut enc.buf.append(",");
+        } else {
+            mut enc.needsComma.setAt(top, true);
+        }
+    }
+};
+
+pub impl JsonEncoder as Encoder {
+    beginObject := fn(self: mut Self): Unit {
+        jsonBeforeValue(mut self);
+        mut self.buf.append("{");
+        mut self.needsComma.pushBack(false);
+    };
+    endObject := fn(self: mut Self): Unit {
+        if self.needsComma.length() > 0 {
+            _pop := mut self.needsComma.popBack();
+        }
+        mut self.buf.append("}");
+    };
+    beginArray := fn(self: mut Self): Unit {
+        jsonBeforeValue(mut self);
+        mut self.buf.append("[");
+        mut self.needsComma.pushBack(false);
+    };
+    endArray := fn(self: mut Self): Unit {
+        if self.needsComma.length() > 0 {
+            _pop := mut self.needsComma.popBack();
+        }
+        mut self.buf.append("]");
+    };
+    writeFieldName := fn(self: mut Self, name: String): Unit {
+        depth := self.needsComma.length();
+        if depth > 0 {
+            top := depth - 1;
+            if self.needsComma[top] {
+                mut self.buf.append(",");
+            } else {
+                mut self.needsComma.setAt(top, true);
+            }
+        }
+        mut self.buf.append(json.quoteString(name));
+        mut self.buf.append(":");
+        self.expectFieldValue = true;
+    };
+    writeNull := fn(self: mut Self): Unit {
+        jsonBeforeValue(mut self);
+        mut self.buf.append("null");
+    };
+    writeBool := fn(self: mut Self, value: Bool): Unit {
+        jsonBeforeValue(mut self);
+        mut self.buf.append(json.encodeBool(value));
+    };
+    writeInt := fn(self: mut Self, value: Int): Unit {
+        jsonBeforeValue(mut self);
+        mut self.buf.append(json.encodeInt(value));
+    };
+    writeString := fn(self: mut Self, value: String): Unit {
+        jsonBeforeValue(mut self);
+        mut self.buf.append(json.quoteString(value));
+    };
+    finish := fn(self: Self): String {
+        self.buf.build()
+    };
+};
+
+/** RFC-8259 JSON decoder implementing `Decoder`. */
+pub JsonDecoder := record {
+    source: String;
+    pos: Int;
+};
+
+/** Creates a `JsonDecoder` positioned at the start of `source`. */
+pub JsonDecoder.create := fn(source: String): Self {
+    Self { =source, pos = 0 }
+};
+
+pub impl JsonDecoder as Decoder {
+    readBool := fn(self: mut Self): Bool ! Error {
+        res := json.readBoolAt(self.source, self.pos);
+        if not res.ok {
+            return .err(Error.new("DecodeError", res.error));
+        }
+        self.pos = res.next;
+        res.value
+    };
+    readInt := fn(self: mut Self): Int ! Error {
+        res := json.readIntAt(self.source, self.pos);
+        if not res.ok {
+            return .err(Error.new("DecodeError", res.error));
+        }
+        self.pos = res.next;
+        res.value
+    };
+    readString := fn(self: mut Self): String ! Error {
+        res := json.readStringAt(self.source, self.pos);
+        if not res.ok {
+            return .err(Error.new("DecodeError", res.error));
+        }
+        self.pos = res.next;
+        res.value
+    };
+    readFieldBool := fn(self: mut Self, name: String): Bool ! Error {
+        res := json.readFieldBool(self.source, self.pos, name);
+        if not res.found {
+            return .err(Error.new("DecodeError", "missing JSON bool field: " + name));
+        }
+        if not res.ok {
+            return .err(Error.new("DecodeError", "invalid JSON bool field: " + name));
+        }
+        res.value
+    };
+    readFieldInt := fn(self: mut Self, name: String): Int ! Error {
+        res := json.readFieldInt(self.source, self.pos, name);
+        if not res.found {
+            return .err(Error.new("DecodeError", "missing JSON int field: " + name));
+        }
+        if not res.ok {
+            return .err(Error.new("DecodeError", "invalid JSON int field: " + name));
+        }
+        res.value
+    };
+    readFieldString := fn(self: mut Self, name: String): String ! Error {
+        res := json.readFieldString(self.source, self.pos, name);
+        if not res.found {
+            return .err(Error.new("DecodeError", "missing JSON string field: " + name));
+        }
+        if not res.ok {
+            return .err(Error.new("DecodeError", "invalid JSON string field: " + name));
+        }
+        res.value
+    };
+};
+
+/* --- CSV Row Encoder & Decoder --- */
+
+/** Single-row RFC-4180 CSV encoder implementing `Encoder`. */
+pub CsvRowEncoder := record {
+    delimiter: String;
+    cells: List<String>;
+};
+
+/** Creates a `CsvRowEncoder` using `delimiter` (`","` when empty). */
+pub CsvRowEncoder.create := fn(delimiter: String): Self {
+    empty: List<String> = [];
+    Self { =delimiter, cells = empty }
+};
+
+pub impl CsvRowEncoder as Encoder {
+    beginObject := fn(self: mut Self): Unit { };
+    endObject := fn(self: mut Self): Unit { };
+    beginArray := fn(self: mut Self): Unit { };
+    endArray := fn(self: mut Self): Unit { };
+    writeFieldName := fn(self: mut Self, _name: String): Unit { };
+    writeNull := fn(self: mut Self): Unit { mut self.cells.pushBack(""); };
+    writeBool := fn(self: mut Self, value: Bool): Unit { mut self.cells.pushBack(value.toText()); };
+    writeInt := fn(self: mut Self, value: Int): Unit { mut self.cells.pushBack(value.toText()); };
+    writeString := fn(self: mut Self, value: String): Unit { mut self.cells.pushBack(value); };
+    finish := fn(self: Self): String {
+        csv.CsvTable.encodeRow(self.cells, self.delimiter)
+    };
+};
+
+/** Single-row RFC-4180 CSV sequential decoder implementing `Decoder`. */
+pub CsvRowDecoder := record {
+    cells: List<String>;
+    index: Int;
+};
+
+/** Creates a `CsvRowDecoder` from one CSV `line` and `delimiter` (`","` when empty). */
+pub CsvRowDecoder.create := fn(line: String, delimiter: String): Self {
+    Self { cells = csv.CsvTable.parseRow(line, delimiter), index = 0 }
+};
+
+csvNextCell := fn(dec: mut CsvRowDecoder): String ! Error {
+    if dec.index >= dec.cells.length() {
+        return .err(Error.new("DecodeError", "unexpected end of CSV row"));
+    }
+    cell := dec.cells[dec.index];
+    dec.index = dec.index + 1;
+    cell
+};
+
+pub impl CsvRowDecoder as Decoder {
+    readBool := fn(self: mut Self): Bool ! Error {
+        raw := csvNextCell(mut self)!;
+        if raw == "true" { return true; }
+        if raw == "false" { return false; }
+        .err(Error.new("DecodeError", "invalid CSV bool: " + raw))
+    };
+    readInt := fn(self: mut Self): Int ! Error {
+        raw := csvNextCell(mut self)!;
+        parsed := raw.toInt();
+        if not parsed.ok {
+            return .err(Error.new("DecodeError", "invalid CSV int: " + raw));
+        }
+        parsed.value
+    };
+    readString := fn(self: mut Self): String ! Error {
+        csvNextCell(mut self)
+    };
+    readFieldBool := fn(self: mut Self, _name: String): Bool ! Error {
+        mut self.readBool()
+    };
+    readFieldInt := fn(self: mut Self, _name: String): Int ! Error {
+        mut self.readInt()
+    };
+    readFieldString := fn(self: mut Self, _name: String): String ! Error {
+        mut self.readString()
+    };
+};
+
+/* --- Convenience round-trip helpers --- */
+
+/** Encodes any `Serializable` value (including bare interface receivers) into compact JSON text. */
+pub toJson := fn(value: Serializable): String {
+    mut enc := JsonEncoder.create();
+    value.encode(mut enc);
+    enc.finish()
+};
+
+/** Decodes any `Deserializable` type `T` from compact JSON `source`. */
+pub fromJson := fn<T: Type<Deserializable>>(source: String): T ! Error {
+    mut dec := JsonDecoder.create(source);
+    T.decode(mut dec)
+};
+
+/** Encodes any `Serializable` value (including bare interface receivers) into one RFC-4180 CSV row. */
+pub toCsvRow := fn(value: Serializable, delimiter: String): String {
+    mut enc := CsvRowEncoder.create(delimiter);
+    value.encode(mut enc);
+    enc.finish()
+};
+
+/** Decodes any `Deserializable` type `T` from one RFC-4180 CSV `line`. */
+pub fromCsvRow := fn<T: Type<Deserializable>>(line: String, delimiter: String): T ! Error {
+    mut dec := CsvRowDecoder.create(line, delimiter);
+    T.decode(mut dec)
+};

@@ -1,0 +1,11 @@
+/* Standard resource-closing contract (`Closer`). */
+
+/** Deterministic resource-closing contract. */
+pub Closer := interface {
+    close: fn(self: mut Self): Unit;
+};
+
+/** Closes any `Closer` resource via bare interface dispatch. */
+pub closeResource := fn(res: mut Closer): Unit {
+    mut res.close();
+};

@@ -1,0 +1,32 @@
+/* Standard monotonic clock contract (`Clock`) and deterministic `ManualClock` for tests and simulations. */
+
+/** Read-only nanosecond clock contract. */
+pub Clock := interface {
+    nowNs: fn(self: Self): Int;
+};
+
+/** Deterministic manually advanced clock implementing `Clock` for testing and replayable simulations. */
+pub ManualClock := record {
+    currentNs: Int;
+};
+
+/** Creates a `ManualClock` initialized at `initialNs` nanoseconds. */
+pub ManualClock.create := fn(initialNs: Int): Self {
+    Self { currentNs = initialNs }
+};
+
+/** Advances `c` forward by `deltaNs` nanoseconds. */
+pub ManualClock.advance := fn(c: mut Self, deltaNs: Int): Unit {
+    c.currentNs = c.currentNs + deltaNs;
+};
+
+pub impl ManualClock as Clock {
+    nowNs := fn(self: Self): Int {
+        self.currentNs
+    };
+};
+
+/** Reads the current nanosecond timestamp from any `Clock` via bare interface dispatch. */
+pub readNowNs := fn(clock: Clock): Int {
+    clock.nowNs()
+};

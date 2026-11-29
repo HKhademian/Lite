@@ -1,6 +1,7 @@
 /** Nominal fixed-timestep accumulators, cooldowns, and monotonic stopwatches (`core/timer`). */
 
 time := import "core/time";
+{ Clock } := import "core/clock";
 
 /** Fixed-timestep accumulator state for deterministic simulation updates (UPS). */
 pub StepClock := record {
@@ -35,12 +36,12 @@ pub StepClock.create := fn(ups: Float, maxDeltaSec: Float): Self {
     rate := if ups <= 0.0 { 60.0 } else { ups };
     cap := if maxDeltaSec <= 0.0 { 0.1 } else { maxDeltaSec };
     Self {
-    stepSec = 1.0 / rate,
-    maxDeltaSec = cap,
-    accumulatorSec = 0.0,
-    totalSteps = 0,
-    lastSteps = 0,
-    alpha = 0.0
+        stepSec = 1.0 / rate,
+        maxDeltaSec = cap,
+        accumulatorSec = 0.0,
+        totalSteps = 0,
+        lastSteps = 0,
+        alpha = 0.0
     }
 };
 
@@ -116,6 +117,28 @@ pub Cooldown.progress := fn(cd: Self): Float {
 pub Stopwatch.start := fn(): Self {
     now := time.monotonicNs();
     Self { startNs = now, lastLapNs = now, lastLapMs = 0.0 }
+};
+
+/** Host monotonic system clock implementing `core/clock.Clock`. */
+pub SystemClock := record {
+    offsetNs: Int;
+};
+
+/** Creates a `SystemClock` reporting `core/time.monotonicNs()`. */
+pub SystemClock.create := fn(): Self {
+    Self { offsetNs = 0 }
+};
+
+pub impl SystemClock as Clock {
+    nowNs := fn(self: Self): Int {
+        time.monotonicNs() + self.offsetNs
+    };
+};
+
+pub impl Stopwatch as Clock {
+    nowNs := fn(self: Self): Int {
+        time.monotonicNs() - self.startNs
+    };
 };
 
 /** Returns elapsed milliseconds since `sw` was started. */

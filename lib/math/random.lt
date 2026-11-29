@@ -1,5 +1,15 @@
 /** Deterministic, seedable pseudorandom number generator (`math/random`). */
 
+/** Random number source contract producing unsigned 64-bit values. */
+pub RandomSource := interface {
+    nextU64: fn(self: mut Self): UnsignedInt64;
+};
+
+/** Draws one unsigned 64-bit random value from any `RandomSource`. */
+pub drawU64 := fn(src: mut RandomSource): UnsignedInt64 {
+    mut src.nextU64()
+};
+
 /** Mutable-method PRNG state handle; construct with `Rng.create` and advance with `mut rng.nextInt()`, `mut rng.rangeInt(...)`, or `mut rng.nextBool()`. */
 pub Rng := record {
     state: Int;
@@ -47,6 +57,19 @@ pub Rng.rangeInt := fn(rng: mut Self, minVal: Int, maxExclusive: Int): Int {
 pub Rng.nextBool := fn(rng: mut Self): Bool {
     val := mut rng.nextInt();
     (val % 2) == 1
+};
+
+/** Advances `rng` in place and returns a deterministic 64-bit unsigned value. */
+pub Rng.nextU64 := fn(rng: mut Self): UnsignedInt64 {
+    hi := cast<UnsignedInt64>(mut rng.nextInt());
+    lo := cast<UnsignedInt64>(mut rng.nextInt());
+    hi.shiftLeft(31).bitXor(lo)
+};
+
+pub impl Rng as RandomSource {
+    nextU64 := fn(self: mut Self): UnsignedInt64 {
+        mut self.nextU64()
+    };
 };
 
 var mut defaultRng: Rng = Rng.create(1234567);
