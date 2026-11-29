@@ -75,7 +75,7 @@ tsParameterList := fn(encoded: String): String {
         } else {
             mut result.append("lite_");
             mut result.append(parameterName);
-            if isMutParam and frontend.isRecordOrDistinctRecord(parameterKind) {
+            if isMutParam and frontend.tsNeedsMutBox(parameterKind) {
                 mut result.append(": { v: ");
                 mut result.append(tsFunctionType(parameterKind));
                 mut result.append(" }");

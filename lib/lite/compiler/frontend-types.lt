@@ -925,6 +925,31 @@ pub isRecordOrDistinctRecord := fn(kind: String): Bool {
     isRecordKind(distinctBaseKind(kind))
 };
 
+/** True when `kind` is a mutable container or a finite union whose members are all mutable containers. */
+pub isMutContainerOrUnionKind := fn(kind: String): Bool {
+    if isMutContainerKind(kind) { return true; }
+    if isUnionKind(kind) {
+        mems := unionMembers(kind);
+        if mems.length() == 0 { return false; }
+        loop mems as m {
+            if not isMutContainerKind(m) { return false; }
+        }
+        return true;
+    }
+    false
+};
+
+/** True when a `mut` binding/parameter of `kind` requires TS `let` / `{ v: T }` writeback boxing. */
+pub tsNeedsMutBox := fn(kind: String): Bool {
+    if isRecordOrDistinctRecord(kind) { return true; }
+    if isUnionKind(kind) {
+        loop unionMembers(kind) as m {
+            if isRecordOrDistinctRecord(m) { return true; }
+        }
+    }
+    false
+};
+
 /** True when `kind` is a value-comparable scalar or payload-free nominal enum kind admissible as a `Map<K, V>` key. */
 pub isMapKeyKind := fn(kind: String): Bool {
     if isDistinctKind(kind) { return self(distinctBaseKind(kind)); }
@@ -2385,7 +2410,7 @@ pub cFieldName := fn(prop: String): String {
 };
 
 /** Deterministic dual-prime hash of canonical kind string `kind` for C11 struct typedef names. */
-cStructHash := fn(kind: String): String {
+pub cStructHash := fn(kind: String): String {
     table := "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_():,;<>#[]!@$-./=";
     var h1 := 5381;
     var h2 := 216613626;
@@ -5109,7 +5134,7 @@ pub tsFunctionType := fn(kind: String): String {
                         rawPK := entry.slice(eq + 1, entry.length());
                         pMut := rawPK.startsWithAt(0, "mut ");
                         pKind := if pMut { rawPK.slice(4, rawPK.length()) } else { rawPK };
-                        pTs := if pMut and isRecordOrDistinctRecord(pKind) { "{ v: " + self(pKind) + " }" } else { self(pKind) };
+                        pTs := if pMut and tsNeedsMutBox(pKind) { "{ v: " + self(pKind) + " }" } else { self(pKind) };
                         mut pParts.pushBack("a" + pIdx.toText() + ": " + pTs);
                         pIdx = pIdx + 1;
                     }
@@ -5120,7 +5145,7 @@ pub tsFunctionType := fn(kind: String): String {
             mut vtFields.pushBack("readonly " + m.name + ": (" + pParts.join(", ") + ") => " + self(m.result));
         }
         vtType := if vtFields.length() == 0 { "{}" } else { "{ " + vtFields.join("; ") + " }" };
-        out = "{ readonly data: { v: unknown }; readonly vt: " + vtType + " }";
+        out = "{ readonly data: { v: unknown }; readonly vt: " + vtType + "; readonly _tk: string }";
     }
     else if isSimdKind(kind) { out = self(simdElementKind(kind)) + "[]"; }
     else if isSoaKind(kind) {
@@ -5240,7 +5265,7 @@ pub tsFunctionType := fn(kind: String): String {
             paramLabel := if comp.label =!= "" { "lite_" + comp.label } else { "lite_arg" + index.toText() };
             isMutP := comp.kind.startsWithAt(0, "mut ");
             basePK := if isMutP { comp.kind.slice(4, comp.kind.length()) } else { comp.kind };
-            tsPT := if isMutP and isRecordOrDistinctRecord(basePK) { "{ v: " + self(basePK) + " }" } else { self(basePK) };
+            tsPT := if isMutP and tsNeedsMutBox(basePK) { "{ v: " + self(basePK) + " }" } else { self(basePK) };
             if fnParamIsOptional(kind, index) {
                 mut paramsBuf.append(paramLabel);
                 mut paramsBuf.append("?: ");
@@ -6116,7 +6141,18 @@ aliases: List<AliasDecl>, genericType: String, seen: List<String>
         if typed.kind == ir.VALUE_KIND_UNIT {
             syntax.failAt(errSource, if useLocalErr { cursor } else { errPos }, prefix, "context slot " + slotName + " cannot have type Unit");
         }
-        mut slots.pushBack(contexts.CtxSlot { name = slotName, isMut = isMut, kind = typed.kind });
+        var effSlotKind := typed.kind;
+        if isInterfaceKind(effSlotKind) {
+            ciIdx := interfaces.findInterface(ifaceKeyOf(effSlotKind));
+            if ciIdx >= 0 {
+                ciDef := interfaces.getInterface(ciIdx);
+                if not ciDef.isObjectSafe {
+                    syntax.failAt(errSource, if useLocalErr { cursor } else { errPos }, prefix, "interface " + ciDef.name + " cannot be used for runtime dispatch: " + ciDef.unsafeReason);
+                }
+            }
+            effSlotKind = "Dyn<" + effSlotKind + ">";
+        }
+        mut slots.pushBack(contexts.CtxSlot { name = slotName, isMut = isMut, kind = effSlotKind });
         cursor = syntax.skipTrivia(source, typed.next, prefix);
         if cursor < size and source.at(cursor) == "," {
             cursor = syntax.skipTrivia(source, cursor + 1, prefix);
@@ -6549,7 +6585,7 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
                     }
                     paramStart = syntax.skipTrivia(source, paramStart + 3, prefix);
                 }
-                paramType := parseTypeWithSeen(errSource, errPos, useLocalErr, source, paramStart, prefix, aliases, "function", genericType, seen);
+                paramType := parseTypeWithSeen(errSource, errPos, useLocalErr, source, paramStart, prefix, aliases, "fn-param", genericType, seen);
                 if pAccess =!= "" and not isGenericParamName(genericType, paramType.kind) and not isMutContainerKind(paramType.kind) {
                     syntax.failAt(errSource, if useLocalErr { paramStart } else { errPos }, prefix, "mut parameter signatures are reserved for List, Map, Set, or record parameters or registered core declarations");
                 }
@@ -7053,7 +7089,7 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
             }
             instKind := substCanonicalKind(resolvedTplParamsCsv, templateKind, bindings);
             if isInterfaceKind(instKind) {
-                if context =!= "alias" and context =!= "constraint" and context =!= "dyn" and context =!= "impl" and context =!= "type expression" and context =!= "param" and context =!= "local" {
+                if context =!= "alias" and context =!= "constraint" and context =!= "dyn" and context =!= "impl" and context =!= "type expression" and context =!= "param" and context =!= "local" and context =!= "context" and context =!= "fn-param" {
                     syntax.failAt(errSource, nameStart, prefix, "bare interface " + displayKind(instKind) + " cannot be used in " + context + "; escaping or owned interface storage requires an explicit lifetime/representation contract");
                 }
                 loop ifaceArgsOf(instKind) as ia {
@@ -7191,8 +7227,19 @@ pub parseTypeWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Bool, s
             if lbErr =!= "" { syntax.failAt(errSource, if useLocalErr { start } else { errPos }, prefix, lbErr); }
         }
     }
-    if isInterfaceKind(leftKind) and context =!= "alias" and context =!= "constraint" and context =!= "dyn" and context =!= "impl" and context =!= "type expression" and context =!= "param" and context =!= "local" {
-        syntax.failAt(errSource, if useLocalErr { start } else { errPos }, prefix, "bare interface " + displayKind(leftKind) + " cannot be used in " + context + "; escaping or owned interface storage requires an explicit lifetime/representation contract");
+    if isInterfaceKind(leftKind) {
+        if context == "context" or context == "fn-param" {
+            liIdx := interfaces.findInterface(ifaceKeyOf(leftKind));
+            if liIdx >= 0 {
+                liDef := interfaces.getInterface(liIdx);
+                if not liDef.isObjectSafe {
+                    syntax.failAt(errSource, if useLocalErr { start } else { errPos }, prefix, "interface " + liDef.name + " cannot be used for runtime dispatch: " + liDef.unsafeReason);
+                }
+            }
+            leftKind = "Dyn<" + leftKind + ">";
+        } else if context =!= "alias" and context =!= "constraint" and context =!= "dyn" and context =!= "impl" and context =!= "type expression" and context =!= "param" and context =!= "local" {
+            syntax.failAt(errSource, if useLocalErr { start } else { errPos }, prefix, "bare interface " + displayKind(leftKind) + " cannot be used in " + context + "; escaping or owned interface storage requires an explicit lifetime/representation contract");
+        }
     }
     if cursor < size and source.at(cursor) == "!" {
         if context == "constraint" {
@@ -8829,7 +8876,17 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
                 pAccess = "mut ";
                 pTypeStart = syntax.skipTrivia(source, pTypeStart + 3, prefix);
             }
-            parsedParam := canResolveTypeAt(source, pTypeStart, prefix, aliases, genericType, seen, depthLeft - 1);
+            var parsedParam := canResolveTypeAt(source, pTypeStart, prefix, aliases, genericType, seen, depthLeft - 1);
+            if not parsedParam.ok {
+                ifaceParamRes := self(source, pTypeStart, prefix, aliases, genericType, seen, depthLeft - 1, true);
+                if ifaceParamRes.ok and isInterfaceKind(ifaceParamRes.kind) {
+                    ipIdx := interfaces.findInterface(ifaceKeyOf(ifaceParamRes.kind));
+                    if ipIdx >= 0 and not interfaces.getInterface(ipIdx).isObjectSafe {
+                        return (ok = false, kind = "", next = pTypeStart);
+                    }
+                    parsedParam = (ok = true, kind = "Dyn<" + ifaceParamRes.kind + ">", next = ifaceParamRes.next);
+                }
+            }
             if not parsedParam.ok { return (ok = false, kind = "", next = pTypeStart); }
             if pAccess =!= "" and not isGenericParamName(genericType, parsedParam.kind) and not isMutContainerKind(parsedParam.kind) {
                 return (ok = false, kind = "", next = pTypeStart);
@@ -8883,11 +8940,19 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
                     cIsMut = true;
                     cCursor = syntax.skipTrivia(source, cCursor + 3, prefix);
                 }
-                cType := self(source, cCursor, prefix, aliases, genericType, seen, depthLeft - 1, false);
+                cType := self(source, cCursor, prefix, aliases, genericType, seen, depthLeft - 1, true);
                 if not cType.ok or cType.kind == ir.VALUE_KIND_UNIT {
                     return (ok = false, kind = "", next = cCursor);
                 }
-                mut ctxSlots.pushBack(contexts.CtxSlot { name = cName, isMut = cIsMut, kind = cType.kind });
+                var cKindEff := cType.kind;
+                if isInterfaceKind(cKindEff) {
+                    icIdx := interfaces.findInterface(ifaceKeyOf(cKindEff));
+                    if icIdx >= 0 and not interfaces.getInterface(icIdx).isObjectSafe {
+                        return (ok = false, kind = "", next = cCursor);
+                    }
+                    cKindEff = "Dyn<" + cKindEff + ">";
+                }
+                mut ctxSlots.pushBack(contexts.CtxSlot { name = cName, isMut = cIsMut, kind = cKindEff });
                 cCursor = syntax.skipTrivia(source, cType.next, prefix);
                 if cCursor < size and source.at(cCursor) == "," {
                     cCursor = syntax.skipTrivia(source, cCursor + 1, prefix);

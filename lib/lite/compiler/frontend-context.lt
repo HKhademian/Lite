@@ -899,7 +899,7 @@ adaptFnValueCode := fn(target: String, expectedKind: String, actualKind: String,
             _unusedOpt := aOpt;
             eIsMut := eComp.kind.startsWithAt(0, "mut ");
             eBase := if eIsMut { eComp.kind.slice(4, eComp.kind.length()) } else { eComp.kind };
-            tsEK := if eIsMut and types.isRecordOrDistinctRecord(eBase) { "{ v: " + types.tsFunctionType(eBase) + " }" } else { types.tsFunctionType(eBase) };
+            tsEK := if eIsMut and types.tsNeedsMutBox(eBase) { "{ v: " + types.tsFunctionType(eBase) + " }" } else { types.tsFunctionType(eBase) };
             aName := "lite$a_" + idx.toText();
             if idx > 0 {
                 mut expParamsBuf.append(", ");

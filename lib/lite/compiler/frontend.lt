@@ -526,6 +526,8 @@ pub distinctUnderlyingKind := fn(kind: String): String { types.distinctUnderlyin
 pub distinctBaseKind := fn(kind: String): String { types.distinctBaseKind(kind) };
 /** True when `kind` is a nominal record or a distinct type whose base representation is a nominal record. */
 pub isRecordOrDistinctRecord := fn(kind: String): Bool { types.isRecordOrDistinctRecord(kind) };
+/** True when a `mut` binding/parameter of `kind` requires TS `let` / `{ v: T }` writeback boxing. */
+pub tsNeedsMutBox := fn(kind: String): Bool { types.tsNeedsMutBox(kind) };
 
 /** Returns the runtime JS property name for a tuple field (`_0` when unnamed, otherwise the field label). */
 pub tupleRuntimeProp := fn(label: String, index: Int): String { types.tupleRuntimeProp(label, index) };
@@ -3585,7 +3587,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             isOptParam := paramIsOptional(entry);
             isConstPtrParam := not isOptParam and target == TARGET_C and not isMutParam and parameterKind =!= "$InferParam" and types.cParamIsConstPtr(parameterKind);
             runtime := if (isMutParam and not isBorrowView and target == TARGET_C) or isConstPtrParam { "(*lite_" + pRuntime + ")" }
-            else if isMutParam and types.isRecordOrDistinctRecord(parameterKind) { "lite_" + pRuntime + ".v" }
+            else if isMutParam and types.tsNeedsMutBox(parameterKind) { "lite_" + pRuntime + ".v" }
             else { "lite_" + pRuntime };
             var paramTextVal := if isBorrowView { "borrow_param:" } else { "" };
             mut boundIfaceList: List<String> = [];
@@ -4730,7 +4732,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 isBorrowView := isSliceParam or isDynParam;
                 isConstPtrParam := target == TARGET_C and not isMutParam and types.cParamIsConstPtr(parameterKind);
                 runtime := if (isMutParam and not isBorrowView and target == TARGET_C) or isConstPtrParam { "(*lite_" + pRuntime + ")" }
-                else if isMutParam and types.isRecordOrDistinctRecord(parameterKind) { "lite_" + pRuntime + ".v" }
+                else if isMutParam and types.tsNeedsMutBox(parameterKind) { "lite_" + pRuntime + ".v" }
                 else { "lite_" + pRuntime };
                 fnParamSeedBag = appendPipeBag(fnParamSeedBag, parameterName);
                 mut blockDecls.pushBack((name = parameterName, depth = 1));
@@ -6141,7 +6143,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             intValue = parsed.intValue, textValue = mutBorrow.textValue, initState = mutInitState));
             if currentLive and not currentStopped {
                 itemCode := if mutInitState == INIT_STATE_INIT { copiedValueCode(target, parsed.kind, parsed.code) } else { parsed.code };
-                mutPrefix := if mutInitState =!= INIT_STATE_INIT or (target == TARGET_TS and types.isRecordOrDistinctRecord(parsed.kind)) { ITEM_PREFIX_VAR } else { ITEM_PREFIX_LOCAL };
+                mutPrefix := if mutInitState =!= INIT_STATE_INIT or (target == TARGET_TS and types.tsNeedsMutBox(parsed.kind)) { ITEM_PREFIX_VAR } else { ITEM_PREFIX_LOCAL };
                 mutIntVal := if mutInitState =!= INIT_STATE_INIT and target == TARGET_C and types.cTypeNeedsDrop(parsed.kind) { 1 } else { parsed.intValue };
                 mut items.pushBack((kind = mutPrefix + storageKind(parsed.kind), name = localName, runtime = runtime,
                 code = itemCode, intValue = mutIntVal, textValue = itemTextPayload(parsed)));
@@ -6239,11 +6241,25 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             if not types.kindSatisfiesBareInterface(parsed.kind, typed.kind) {
                                 failAt(source, localStart, prefix, "type " + displayKind(parsed.kind) + " does not implement interface " + displayKind(typed.kind));
                             }
-                            if declaredWritable and not types.isDynKind(parsed.kind) and not types.isMutContainerKind(parsed.kind) {
-                                failAt(source, localStart, prefix, "mut requires a List, Map, Set, or record value, got " + displayKind(parsed.kind));
+                            scannedVarEnd := consumeStatementEnd(source, parsed.next, prefix);
+                            effVarStorageKind = if scannedVarEnd >= 0 {
+                                expr.scanBareIfaceVarStorageKind(target, source, scannedVarEnd, prefix, localName, typed.kind, parsed.kind, locals, functions, functionParams, currentName, stmtCtxs, aliases)
+                            } else {
+                                parsed.kind
+                            };
+                            if declaredWritable and not types.isDynKind(effVarStorageKind) and not types.isMutContainerOrUnionKind(effVarStorageKind) {
+                                failAt(source, localStart, prefix, "mut requires a List, Map, Set, or record value, got " + displayKind(effVarStorageKind));
                             }
-                            effVarStorageKind = parsed.kind;
                             bareIfaceTagVar = "$iface_bounds:" + typed.kind + "\n";
+                            if types.isDynKind(effVarStorageKind) and effVarStorageKind =!= parsed.kind {
+                                mut dummyVarDrops: List<String> = [];
+                                dynVarC := expr.coerceToDynIfNeeded(target, source, localStart, prefix, effVarStorageKind, declaredWritable, parsed.kind, parsed.code, parsed.textValue, false, locals, functions, mut dummyVarDrops);
+                                if dynVarC.matched {
+                                    wasDynCoerced = true;
+                                    coercedCode = dynVarC.code;
+                                    coercedText = dynVarC.textValue;
+                                }
+                            }
                         } else if types.isDynKind(typed.kind) {
                             mut dummyDrops: List<String> = [];
                             dynC := expr.coerceToDynIfNeeded(target, source, localStart, prefix, typed.kind, declaredWritable, parsed.kind, parsed.code, parsed.textValue, false, locals, functions, mut dummyDrops);
@@ -7087,7 +7103,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         isOptParam := paramIsOptional(entry);
                         isConstPtrParam := not isOptParam and target == TARGET_C and not isMutParam and types.cParamIsConstPtr(parameterKind);
                         runtime := if (isMutParam and not isBorrowView and target == TARGET_C) or isConstPtrParam { "(*lite_" + pRuntime + ")" }
-                        else if isMutParam and types.isRecordOrDistinctRecord(parameterKind) { "lite_" + pRuntime + ".v" }
+                        else if isMutParam and types.tsNeedsMutBox(parameterKind) { "lite_" + pRuntime + ".v" }
                         else { "lite_" + pRuntime };
                         fnParamSeedBag = appendPipeBag(fnParamSeedBag, parameterName);
                         mut blockDecls.pushBack((name = parameterName, depth = 1));
@@ -7333,7 +7349,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     isOptParam := paramIsOptional(entry);
                     isConstPtrParam := not isOptParam and target == TARGET_C and not isMutParam and types.cParamIsConstPtr(parameterKind);
                     runtime := if (isMutParam and not isBorrowView and target == TARGET_C) or isConstPtrParam { "(*lite_" + pRuntime + ")" }
-                    else if isMutParam and types.isRecordOrDistinctRecord(parameterKind) { "lite_" + pRuntime + ".v" }
+                    else if isMutParam and types.tsNeedsMutBox(parameterKind) { "lite_" + pRuntime + ".v" }
                     else { "lite_" + pRuntime };
                     fnParamSeedBag = appendPipeBag(fnParamSeedBag, parameterName);
                     mut blockDecls.pushBack((name = parameterName, depth = 1));
@@ -7499,7 +7515,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         if not types.kindSatisfiesBareInterface(parsed.kind, typed.kind) {
                             failAt(source, nameStart, prefix, "type " + displayKind(parsed.kind) + " does not implement interface " + displayKind(typed.kind));
                         }
-                        if effWritable and not types.isDynKind(parsed.kind) and not types.isMutContainerKind(parsed.kind) {
+                        if effWritable and not types.isDynKind(parsed.kind) and not types.isMutContainerOrUnionKind(parsed.kind) {
                             failAt(source, nameStart, prefix, "mut requires a List, Map, Set, or record value, got " + displayKind(parsed.kind));
                         }
                         effDeclKind = parsed.kind;
@@ -7579,7 +7595,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 mut items.pushBack((kind = ITEM_KIND_PUBLIC_VALUE, name = name, runtime = runtime, code = effDeclKind,
                 intValue = if annCtId >= 0 { annCtId + 1 } else { 0 }, textValue = ""));
             }
-            declItemPrefix := if declInitState == INIT_STATE_INIT and not (target == TARGET_TS and effWritable and types.isRecordOrDistinctRecord(effDeclKind)) { ITEM_PREFIX_LOCAL } else { ITEM_PREFIX_VAR };
+            declItemPrefix := if declInitState == INIT_STATE_INIT and not (target == TARGET_TS and effWritable and types.tsNeedsMutBox(effDeclKind)) { ITEM_PREFIX_LOCAL } else { ITEM_PREFIX_VAR };
             if currentLive and not currentStopped {
                 if rhsDiverged {
                     mut items.pushBack((kind = expressionStatementKind(VALUE_KIND_NEVER, false, ITEM_KIND_CALL, currentResult), name = "", runtime = "",
@@ -7866,7 +7882,12 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 failAt(source, nameStart, prefix, "cannot assign to possibly initialized immutable local " + name);
             }
             sliceBorrows.checkCanMutateBinding(locals, assignRtTop, name, source, nameStart, prefix);
-            parsed := parseExpressionAsCtx(target, source, position, prefix, locals, functions, functionParams, currentName, assignKTop, stmtCtxs, aliases);
+            origIfaceTagTop := expr.lookupOrigIfaceBoundsTag(locals, assignRtTop);
+            rhsExpectedTop := if origIfaceTagTop =!= "" and not types.isDynKind(assignKTop) {
+                origBoundsTop := expr.extractBoundIfaces(origIfaceTagTop);
+                if origBoundsTop.length() == 1 { origBoundsTop[0] } else { assignKTop }
+            } else { assignKTop };
+            parsed := parseExpressionAsCtx(target, source, position, prefix, locals, functions, functionParams, currentName, rhsExpectedTop, stmtCtxs, aliases);
             var assignCode := parsed.code;
             var assignText := parsed.textValue;
             var wasDynAssign := false;
@@ -7895,9 +7916,10 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 newDeps := computeCallableRhsDeps(parsed.code);
                 if entry.depth == depth { newDeps } else { mergeCallableLocalDeps(entry.code, newDeps) }
             } else { assignedCode };
+            nextTopAssignText := (if isUnarrowTop { "" } else { assignBorrow.textValue }) + origIfaceTagTop;
             mut locals.pushBack((name = entry.name, runtime = assignRtTop, kind = assignKTop,
             mutable = entry.mutable, writable = entry.writable, depth = entry.depth, constant = false, code = assignLocalCode,
-            intValue = parsed.intValue, textValue = if isUnarrowTop { "" } else { assignBorrow.textValue }, initState = INIT_STATE_INIT));
+            intValue = parsed.intValue, textValue = nextTopAssignText, initState = INIT_STATE_INIT));
             if currentLive and not currentStopped {
                 if rhsDiverged {
                     mut items.pushBack((kind = expressionStatementKind(VALUE_KIND_NEVER, false, ITEM_KIND_CALL, currentResult), name = "", runtime = "",
