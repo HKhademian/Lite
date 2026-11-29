@@ -949,7 +949,9 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
         }
     }
 
-    skipPreload := frontend.isHostModuleIdentity(identity) or normPath.endsWith("/$preload.lt") or normPath.contains("/lib/core/") or display.startsWithAt(0, "lib/core/") or normPath.contains("/lib/type/") or display.startsWithAt(0, "lib/type/");
+    /* Temporary bootstrap compatibility path for legacy unimported host/stdlib modules until Phase 2 migrates them to explicit imports. */
+    isLegacyIntrinsicScope := frontend.isHostModuleIdentity(identity) or normPath.endsWith("/$preload.lt") or normPath.contains("/lib/core/") or display.startsWithAt(0, "lib/core/") or normPath.contains("/lib/type/") or display.startsWithAt(0, "lib/type/");
+    skipPreload := isLegacyIntrinsicScope;
     pkgPreloadMod := if not skipPreload {
         hostFs.findPackagePreload(path, rootDir, projectRoot)
     } else {
@@ -1091,7 +1093,7 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
 
     isCoreMod := not isRoot and frontend.isHostModuleIdentity(identity);
     prevStrictScope := frontend.isStrictTypeScope();
-    frontend.setStrictTypeScope(not skipPreload);
+    frontend.setStrictTypeScope(not isLegacyIntrinsicScope);
     localItems := if isCoreMod {
         frontend.parseProgramWithModuleSelectiveSpecs(=target, =source, prefix = display, exports = importedExports,
         =moduleKey, moduleIdentity = identity, neededFns = "|", skipSoftBuiltins = target == frontend.TARGET_TS, =builtinSpecs)

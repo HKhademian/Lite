@@ -8,6 +8,7 @@ text := import "type/string";
 list := import "type/list";
 path := import "core/path";
 json := import "data/json";
+pkgLookup := import "lite/compiler/package-lookup";
 
 /** Result returned by `buildCompiler`. */
 pub CompilerBuildResult := record {
@@ -46,6 +47,12 @@ isSafeRelPath := fn(relPath: String): Bool {
 };
 
 resolveEdgeImportPath := fn(rootDir: String, importerAbs: String, spec: String): String {
+    if spec == "$preload" {
+        return pkgLookup.findPackagePreloadPath(importerAbs, rootDir);
+    }
+    if spec == "$context" {
+        return pkgLookup.findPackageContextPath(importerAbs, path.parentDir(importerAbs), rootDir);
+    }
     sourceSpec := if spec.endsWith(".lts") { spec } else { spec + ".lt" };
     if sourceSpec.startsWithAt(0, "/") {
         return path.normalize(sourceSpec);
@@ -451,6 +458,7 @@ seedPath: String
 
     mut edgesCompact: List<String> = [];
     var edgesValid := true;
+    var rootPreloadSeen := false;
     loop json.arrayOffsets(idxText, edgesField.valuePos) as pos {
         imp := json.readFieldString(idxText, pos, "importer");
         sp := json.readFieldString(idxText, pos, "spec");
@@ -459,12 +467,20 @@ seedPath: String
             return tryHitFail("compiler source dependency index is invalid: " + indexPath);
         }
         (mut edgesCompact).pushBack("{\"importer\":" + json.quoteString(imp.value) + ",\"spec\":" + json.quoteString(sp.value) + ",\"path\":" + json.quoteString(tp.value) + "}");
+        if imp.value == sourceName and sp.value == "$preload" {
+            rootPreloadSeen = true;
+        }
         if edgesValid {
             if not depPaths.contains(imp.value) or not depPaths.contains(tp.value) {
                 edgesValid = false;
             } else if not sameRealPath(resolveEdgeImportPath(rootDir, path.resolve(rootDir, imp.value), sp.value), path.resolve(rootDir, tp.value)) {
                 edgesValid = false;
             }
+        }
+    }
+    if edgesValid and not rootPreloadSeen {
+        if pkgLookup.findPackagePreloadPath(path.resolve(rootDir, sourceName), rootDir) =!= "" {
+            edgesValid = false;
         }
     }
 

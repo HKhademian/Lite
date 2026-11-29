@@ -336,4 +336,133 @@ _r4 := fs.writeText(removedDoubleMain, "x: Double = 1.0;\n");
 removedDoubleFail := compilerTest.compileFile(tsComp, tmpRoot, ["--out", path.join(tmpRoot, "dbl.ts"), removedDoubleMain]);
 test.check("removed Double is rejected (got: " + removedDoubleFail.stderr + ")", removedDoubleFail.status =!= 0 and removedDoubleFail.stderr.contains("Double"));
 
+/* 11. Nested subdirectories under empty root and closer nested $preload.lt overrides */
+emptyNestedDir := path.join(emptyPkgDir, "sub/deep");
+_mn1 := fs.makeDir(emptyNestedDir);
+nestedFailMain := path.join(emptyNestedDir, "fail.lts");
+_wn1 := fs.writeText(nestedFailMain, "x: Option<Int> = .None;\n");
+nestedEmptyFailTs := compilerTest.compileFile(tsComp, emptyNestedDir, ["--out", path.join(emptyNestedDir, "fail.ts"), nestedFailMain]);
+test.check("nested under empty $preload.lt fails without explicit Option (got: " + nestedEmptyFailTs.stderr + ")", nestedEmptyFailTs.status =!= 0 and nestedEmptyFailTs.stderr.contains("Option"));
+if ccInfo.available {
+    nestedEmptyFailC := compilerTest.compileFile(cComp, emptyNestedDir, ["--out", path.join(emptyNestedDir, "fail.c"), nestedFailMain]);
+    test.check("nested under empty $preload.lt fails C without explicit Option (got: " + nestedEmptyFailC.stderr + ")", nestedEmptyFailC.status =!= 0 and nestedEmptyFailC.stderr.contains("Option"));
+}
+
+nestedOkMain := path.join(emptyNestedDir, "ok.lts");
+_wn2 := fs.writeText(nestedOkMain, "io := import \"core/io\";\n{ Int } := import \"type/int\";\nopt := import \"type/option\";\nv: opt.Option<Int> = .Some(17);\nio.outputLine(v.unwrapOr(0));\n");
+tsNestOut := path.join(emptyNestedDir, "ok.ts");
+tsNestComp := compilerTest.compileFile(tsComp, emptyNestedDir, ["--out", tsNestOut, nestedOkMain]);
+test.checkInt("nested under empty $preload.lt TS compile: " + tsNestComp.stderr, 0, tsNestComp.status);
+tsNestRun := runNodeTs(tsNestOut, emptyNestedDir);
+test.checkText("nested under empty $preload.lt TS stdout", "17\n", tsNestRun.stdout);
+if ccInfo.available {
+    cNestOut := path.join(emptyNestedDir, "ok.c");
+    cNestComp := compilerTest.compileFile(cComp, emptyNestedDir, ["--out", cNestOut, nestedOkMain]);
+    test.checkInt("nested under empty $preload.lt C compile: " + cNestComp.stderr, 0, cNestComp.status);
+    cNestBin := path.join(emptyNestedDir, "ok_bin");
+    cNestRun := compileAndRunCSan(ccInfo.cc, emptyNestedDir, cNestOut, cNestBin);
+    test.checkText("nested under empty $preload.lt C stdout", "17\n", cNestRun.stdout);
+}
+
+outerDir := path.join(tmpRoot, "outer_pkg");
+outerSubDir := path.join(outerDir, "sub");
+outerOtherDir := path.join(outerDir, "other");
+_mo1 := fs.makeDir(outerSubDir);
+_mo2 := fs.makeDir(outerOtherDir);
+_wo1 := fs.writeText(path.join(outerDir, "$preload.lt"), "pub import \"type/scalar\";\npub SCALE := 10;\n");
+_wo2 := fs.writeText(path.join(outerSubDir, "$preload.lt"), "pub import \"type/scalar\";\npub SCALE := 99;\n");
+
+subApp := path.join(outerSubDir, "app.lts");
+otherApp := path.join(outerOtherDir, "app.lts");
+_wo3 := fs.writeText(subApp, "io := import \"core/io\";\nio.outputLine(SCALE);\n");
+_wo4 := fs.writeText(otherApp, "io := import \"core/io\";\nio.outputLine(SCALE);\n");
+tsSubOut := path.join(outerSubDir, "app.ts");
+test.checkInt("closer override TS compile", 0, compilerTest.compileFile(tsComp, outerSubDir, ["--out", tsSubOut, subApp]).status);
+test.checkText("closer override TS stdout", "99\n", runNodeTs(tsSubOut, outerSubDir).stdout);
+tsOtherOut := path.join(outerOtherDir, "app.ts");
+test.checkInt("outer inherited TS compile", 0, compilerTest.compileFile(tsComp, outerOtherDir, ["--out", tsOtherOut, otherApp]).status);
+test.checkText("outer inherited TS stdout", "10\n", runNodeTs(tsOtherOut, outerOtherDir).stdout);
+if ccInfo.available {
+    cSubOut := path.join(outerSubDir, "app.c");
+    test.checkInt("closer override C compile", 0, compilerTest.compileFile(cComp, outerSubDir, ["--out", cSubOut, subApp]).status);
+    test.checkText("closer override C stdout", "99\n", compileAndRunCSan(ccInfo.cc, outerSubDir, cSubOut, path.join(outerSubDir, "app_bin")).stdout);
+    cOtherOut := path.join(outerOtherDir, "app.c");
+    test.checkInt("outer inherited C compile", 0, compilerTest.compileFile(cComp, outerOtherDir, ["--out", cOtherOut, otherApp]).status);
+    test.checkText("outer inherited C stdout", "10\n", compileAndRunCSan(ccInfo.cc, outerOtherDir, cOtherOut, path.join(outerOtherDir, "app_bin")).stdout);
+}
+
+/* 12. Package whose root IS ALSO the distribution root uses root $preload.lt before lib/$preload.lt */
+distPkgDir := path.join(tmpRoot, "dist_pkg");
+distLibDir := path.join(distPkgDir, "lib");
+distSubDir := path.join(distPkgDir, "nested");
+_md1 := fs.makeDir(distLibDir);
+_md2 := fs.makeDir(distSubDir);
+lnRes := proc.run("ln", ["-s", path.join(root, "lib/core"), path.join(distLibDir, "core")], distLibDir, emptyEnv, true, "");
+test.checkInt("ln dist/lib/core", 0, lnRes.status);
+lnTypeRes := proc.run("ln", ["-s", path.join(root, "lib/type"), path.join(distLibDir, "type")], distLibDir, emptyEnv, true, "");
+test.checkInt("ln dist/lib/type", 0, lnTypeRes.status);
+_cpDef := fs.copy(path.join(root, "lib/$preload.lt"), path.join(distLibDir, "$preload.lt"));
+test.check("copy dist/lib/$preload.lt", _cpDef.ok);
+_wdPre := fs.writeText(path.join(distPkgDir, "$preload.lt"), "");
+distRootMain := path.join(distPkgDir, "root_entry.lts");
+distNestedMain := path.join(distSubDir, "nested_entry.lts");
+_wd1 := fs.writeText(distRootMain, "x: Option<Int> = .None;\n");
+_wd2 := fs.writeText(distNestedMain, "x: Option<Int> = .None;\n");
+distRootFail := compilerTest.compileFile(tsComp, distPkgDir, ["--out", path.join(distPkgDir, "r.ts"), distRootMain]);
+test.check("dist root empty $preload.lt suppresses lib/$preload.lt (got: " + distRootFail.stderr + ")", distRootFail.status =!= 0 and distRootFail.stderr.contains("Option"));
+distNestedFail := compilerTest.compileFile(tsComp, distSubDir, ["--out", path.join(distSubDir, "n.ts"), distNestedMain]);
+test.check("dist nested under empty root $preload.lt suppresses lib/$preload.lt (got: " + distNestedFail.stderr + ")", distNestedFail.status =!= 0 and distNestedFail.stderr.contains("Option"));
+if ccInfo.available {
+    distRootFailC := compilerTest.compileFile(cComp, distPkgDir, ["--out", path.join(distPkgDir, "r.c"), distRootMain]);
+    test.check("dist root empty $preload.lt suppresses lib/$preload.lt C", distRootFailC.status =!= 0 and distRootFailC.stderr.contains("Option"));
+}
+_wdRm := fs.remove(path.join(distPkgDir, "$preload.lt"));
+distFallbackOk := compilerTest.compileFile(tsComp, distPkgDir, ["--out", path.join(distPkgDir, "r_fb.ts"), distRootMain]);
+test.checkInt("removing dist root $preload.lt restores lib/$preload.lt fallback: " + distFallbackOk.stderr, 0, distFallbackOk.status);
+
+/* 13. Named --stdin with --root <dir> and --root <file>, plus $context.lt independence */
+stdinDirRes := compilerTest.compileStdinWithOpts(root, tsComp, root, "x: Option<Int> = .None;\n", "stdin_dir.lts", emptyPkgDir, emptyEnv);
+test.check("stdin --root <empty_pkg_dir> selects empty $preload.lt (got: " + stdinDirRes.stderr + ")", stdinDirRes.status =!= 0 and stdinDirRes.stderr.contains("Option"));
+stdinSubRes := compilerTest.compileStdinWithOpts(root, tsComp, root, "io := import \"core/io\";\nio.outputLine(SCALE);\n", "app.lts", path.join(outerSubDir, "virtual.lts"), emptyEnv);
+test.checkInt("stdin --root <outer/sub/virtual.lts> compiles: " + stdinSubRes.stderr, 0, stdinSubRes.status);
+
+ctxIndepDir := path.join(emptyPkgDir, "with_ctx");
+_mci := fs.makeDir(ctxIndepDir);
+_wci1 := fs.writeText(path.join(ctxIndepDir, "$context.lt"), "pub { String } := import \"type/string\";\npub context label := \"ctx-indep\";\n");
+ctxIndepMain := path.join(ctxIndepDir, "main.lts");
+_wci2 := fs.writeText(ctxIndepMain, "io := import \"core/io\";\n_ctx := import \"./$context\";\n{ String } := import \"type/string\";\ngetLabel := fn() context(label: String): String { label };\nio.outputLine(getLabel());\n");
+tsCtxIndep := path.join(ctxIndepDir, "main.ts");
+test.checkInt("$context.lt works under empty $preload.lt TS: ", 0, compilerTest.compileFile(tsComp, ctxIndepDir, ["--out", tsCtxIndep, ctxIndepMain]).status);
+test.checkText("$context.lt works under empty $preload.lt stdout", "ctx-indep\n", runNodeTs(tsCtxIndep, ctxIndepDir).stdout);
+
+/* 14. Warm-cache invalidation for compiler-build when $preload.lt changes */
+isoDir := path.join(tmpRoot, "iso_checkout");
+_mis := fs.makeDir(isoDir);
+_cpC := proc.run("cp", ["-R", path.join(root, "compiler"), path.join(isoDir, "compiler")], isoDir, emptyEnv, true, "");
+test.checkInt("cp compiler", 0, _cpC.status);
+_cpL := proc.run("cp", ["-R", path.join(root, "lib"), path.join(isoDir, "lib")], isoDir, emptyEnv, true, "");
+test.checkInt("cp lib", 0, _cpL.status);
+_lnN := proc.run("ln", ["-s", path.join(root, "igniter"), path.join(isoDir, "igniter")], isoDir, emptyEnv, true, "");
+test.checkInt("ln igniter", 0, _lnN.status);
+_lnCfg := proc.run("ln", ["-s", path.join(root, "config"), path.join(isoDir, "config")], isoDir, emptyEnv, true, "");
+test.checkInt("ln config", 0, _lnCfg.status);
+b1 := compilerBuild.buildCompiler(isoDir, "c");
+test.check("iso build C 1: " + b1.error, b1.ok);
+b2 := compilerBuild.buildCompiler(isoDir, "c");
+test.check("iso build C 2 cached: " + b2.error, b2.ok and b2.cached and b2.path == b1.path);
+bTs1 := compilerBuild.buildCompiler(isoDir, "ts");
+test.check("iso build TS 1: " + bTs1.error, bTs1.ok);
+bTs2 := compilerBuild.buildCompiler(isoDir, "ts");
+test.check("iso build TS 2 warm: " + bTs2.error, bTs2.ok and bTs2.path == bTs1.path);
+isoPreload := path.join(isoDir, "lib/$preload.lt");
+_editPre := fs.writeText(isoPreload, fs.readText(isoPreload).text + "\n/* cache invalidation probe */\n");
+b3 := compilerBuild.buildCompiler(isoDir, "c");
+test.check("iso build C 3 misses cache after $preload edit: " + b3.error, b3.ok and b3.sourceSha256 =!= b2.sourceSha256 and b3.path =!= b2.path);
+b4 := compilerBuild.buildCompiler(isoDir, "c");
+test.check("iso build C 4 hits warm cache again: " + b4.error, b4.ok and b4.cached and b4.sourceSha256 == b3.sourceSha256 and b4.path == b3.path);
+bTs3 := compilerBuild.buildCompiler(isoDir, "ts");
+test.check("iso build TS 3 misses cache after $preload edit: " + bTs3.error, bTs3.ok and bTs3.sourceSha256 =!= bTs2.sourceSha256 and bTs3.path =!= bTs2.path);
+bTs4 := compilerBuild.buildCompiler(isoDir, "ts");
+test.check("iso build TS 4 hits warm cache again: " + bTs4.error, bTs4.ok and bTs4.cached and bTs4.sourceSha256 == bTs3.sourceSha256 and bTs4.path == bTs3.path);
+
 test.done("preload");

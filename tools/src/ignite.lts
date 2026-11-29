@@ -307,6 +307,7 @@ readValidProvenance := fn(rootDir: String, name: String, expectedTarget: String,
     }
 
     edgeOffsets := json.arrayOffsets(provText, edgesField.valuePos);
+    var rootPreloadSeen := false;
     loop edgeOffsets as ePos {
         ei := json.readFieldString(provText, ePos, "importer");
         es := json.readFieldString(provText, ePos, "spec");
@@ -316,6 +317,9 @@ readValidProvenance := fn(rootDir: String, name: String, expectedTarget: String,
         }
         if not depPaths.contains(ei.value) or not depPaths.contains(ep.value) {
             return (valid = false, path = "", sha256 = "");
+        }
+        if ei.value == "tools/src/" + name + ".lts" and es.value == "$preload" {
+            rootPreloadSeen = true;
         }
         impFull := path.join(rootDir, ei.value);
         resolved := if es.value == "$preload" {
@@ -331,6 +335,12 @@ readValidProvenance := fn(rootDir: String, name: String, expectedTarget: String,
         rpRes := fs.realPath(resolved.path);
         rpExp := fs.realPath(path.join(rootDir, ep.value));
         if not rpRes.ok or not rpExp.ok or rpRes.path =!= rpExp.path {
+            return (valid = false, path = "", sha256 = "");
+        }
+    }
+    if not rootPreloadSeen {
+        toolMain := path.join(rootDir, "tools/src/" + name + ".lts");
+        if hostFs.findPackagePreload(toolMain, path.parentDir(toolMain), rootDir).found {
             return (valid = false, path = "", sha256 = "");
         }
     }

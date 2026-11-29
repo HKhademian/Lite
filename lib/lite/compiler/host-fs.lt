@@ -9,6 +9,7 @@ textLib := import "type/string";
 tb := import "core/text-builder";
 frontend := import "./frontend";
 optCfg := import "./opt-config";
+pkgLookup := import "./package-lookup";
 
 /** Parses I/O and trace CLI flags and positional file target for TS and C compiler drivers without reading `io.inputArgs()`. */
 pub parseCompilerFlags := fn(rawArgs: List<String>): (
@@ -343,91 +344,26 @@ path: String, display: String, identity: String, text: String
 /** Walks up from `modulePath` to locate the owning package's optional `$context.lt` ambient context file. */
 pub findPackageContext := fn(modulePath: String, rootDir: String, projectRoot: String): (found: Bool, path: String, display: String, identity: String, text: String) {
     empty := (found = false, path = "", display = "", identity = "", text = "");
-    if modulePath == "" or path.baseName(modulePath) == "$context.lt" or path.baseName(modulePath) == "$preload.lt" { return empty; }
-    var dir := path.parentDir(modulePath);
-    normRootDir := if rootDir =!= "" { path.normalize(rootDir) } else { "" };
-    normProjRoot := if projectRoot =!= "" { path.normalize(projectRoot) } else { "" };
-    loop true {
-        normDir := path.normalize(dir);
-        if normDir == "" or normDir == "/" or normDir == "/tmp" or normDir == "/private/tmp" or normDir == "/var" or normDir == "/var/folders" {
-            return empty;
-        }
-        if normProjRoot =!= "" and normDir == normProjRoot {
-            return empty;
-        }
-        cand := path.join(normDir, "$context.lt");
-        if fs.kind(cand) == fs.FILE_KIND_FILE {
-            rp := fs.realPath(cand);
-            canonPath := if rp.ok { rp.path } else { cand };
-            if canonPath == modulePath { return empty; }
-            readRes := fs.readText(canonPath);
-            if readRes.ok {
-                display := displaySourcePath(canonPath, projectRoot);
-                identity := sourceModuleIdentity(projectRoot, readRes.text);
-                return (found = true, path = canonPath, =display, =identity, text = readRes.text);
-            }
-        }
-        if normRootDir =!= "" and normDir == normRootDir {
-            return empty;
-        }
-        parent := path.parentDir(normDir);
-        if parent == normDir { break; }
-        dir = parent;
-    }
-    empty
+    canonPath := pkgLookup.findPackageContextPath(modulePath, rootDir, projectRoot);
+    if canonPath == "" { return empty; }
+    readRes := fs.readText(canonPath);
+    if not readRes.ok { return empty; }
+    display := displaySourcePath(canonPath, projectRoot);
+    identity := sourceModuleIdentity(projectRoot, readRes.text);
+    (found = true, path = canonPath, =display, =identity, text = readRes.text)
 }
 
-/** Walks up from `modulePath` to locate the owning package's optional `$preload.lt`, falling back to `lib/$preload.lt`. */
+/** Walks up from `modulePath` to locate the owning package's optional `$preload.lt` (stopping at or inside `projectRoot`), falling back to `lib/$preload.lt`. */
 pub findPackagePreload := fn(modulePath: String, rootDir: String, projectRoot: String): (found: Bool, path: String, display: String, identity: String, text: String) {
+    _unusedRoot := rootDir;
     empty := (found = false, path = "", display = "", identity = "", text = "");
-    base := path.baseName(modulePath);
-    if modulePath == "" or base == "$preload.lt" { return empty; }
-    var dir := path.parentDir(modulePath);
-    normRootDir := if rootDir =!= "" { path.normalize(rootDir) } else { "" };
-    normProjRoot := if projectRoot =!= "" { path.normalize(projectRoot) } else { "" };
-    loop true {
-        normDir := path.normalize(dir);
-        if normDir == "" or normDir == "/" or normDir == "/tmp" or normDir == "/private/tmp" or normDir == "/var" or normDir == "/var/folders" {
-            break;
-        }
-        if normProjRoot =!= "" and normDir == normProjRoot {
-            break;
-        }
-        cand := path.join(normDir, "$preload.lt");
-        if fs.kind(cand) == fs.FILE_KIND_FILE {
-            rp := fs.realPath(cand);
-            canonPath := if rp.ok { rp.path } else { cand };
-            if canonPath == modulePath { return empty; }
-            readRes := fs.readText(canonPath);
-            if readRes.ok {
-                display := displaySourcePath(canonPath, projectRoot);
-                identity := sourceModuleIdentity(projectRoot, readRes.text);
-                return (found = true, path = canonPath, =display, =identity, text = readRes.text);
-            }
-        }
-        if normRootDir =!= "" and normDir == normRootDir {
-            break;
-        }
-        parent := path.parentDir(normDir);
-        if parent == normDir { break; }
-        dir = parent;
-    }
-    if projectRoot =!= "" {
-        defCand := path.join(projectRoot, "lib/$preload.lt");
-        if fs.kind(defCand) == fs.FILE_KIND_FILE {
-            defRp := fs.realPath(defCand);
-            defCanon := if defRp.ok { defRp.path } else { defCand };
-            if defCanon =!= modulePath {
-                defRead := fs.readText(defCanon);
-                if defRead.ok {
-                    defDisp := displaySourcePath(defCanon, projectRoot);
-                    defId := sourceModuleIdentity(projectRoot, defRead.text);
-                    return (found = true, path = defCanon, display = defDisp, identity = defId, text = defRead.text);
-                }
-            }
-        }
-    }
-    empty
+    canonPath := pkgLookup.findPackagePreloadPath(modulePath, projectRoot);
+    if canonPath == "" { return empty; }
+    readRes := fs.readText(canonPath);
+    if not readRes.ok { return empty; }
+    display := displaySourcePath(canonPath, projectRoot);
+    identity := sourceModuleIdentity(projectRoot, readRes.text);
+    (found = true, path = canonPath, =display, =identity, text = readRes.text)
 }
 
 /** Reads one shipped built-in core owner module if present and identity-verified, without failing when absent. */
@@ -453,7 +389,13 @@ cwd: String, entryPathHint: String, stdinText: String
 ): (path: String, display: String, identity: String, text: String, projectRoot: String) {
     if isStdin {
         rootHint := if hasRoot and optRoot =!= "" { optRoot } else if hasName and optName =!= "" { optName } else { "__lite_stdin__.lts" };
-        canonRoot := canonicalizeRootPath(rootHint, cwd);
+        rawCanonRoot := canonicalizeRootPath(rootHint, cwd);
+        canonRoot := if hasRoot and optRoot =!= "" and fs.kind(rawCanonRoot) == fs.FILE_KIND_DIR {
+            leafName := if hasName and optName =!= "" { path.baseName(optName) } else { "__lite_stdin__.lts" };
+            path.join(rawCanonRoot, leafName)
+        } else {
+            rawCanonRoot
+        };
         projectRoot := findProjectRoot(entryPathHint, canonRoot, cwd);
         display := if hasName { optName } else { "" };
         identity := sourceModuleIdentity(projectRoot, stdinText);

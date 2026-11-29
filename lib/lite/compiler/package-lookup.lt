@@ -1,0 +1,92 @@
+/** Pure path discovery for owning-package `$preload.lt` and `$context.lt` files (`host-fs.lt` & `compiler-build.lt`). */
+
+fs := import "core/file";
+path := import "core/path";
+
+isStopBoundary := fn(normDir: String): Bool {
+    normDir == ""
+    or normDir == "/"
+    or normDir == "/tmp"
+    or normDir == "/private/tmp"
+    or normDir == "/var"
+    or normDir == "/private/var"
+    or normDir == "/var/folders"
+    or normDir == "/private/var/folders"
+};
+
+canonicalizeTarget := fn(p: String): String {
+    if p == "" { return ""; }
+    rp := fs.realPath(p);
+    if rp.ok { return path.normalize(rp.path); }
+    parentRp := fs.realPath(path.parentDir(p));
+    if parentRp.ok {
+        return path.normalize(path.join(parentRp.path, path.baseName(p)));
+    }
+    path.normalize(p)
+};
+
+normalizeStartDir := fn(modulePath: String): String {
+    if modulePath == "" { return ""; }
+    if fs.kind(modulePath) == fs.FILE_KIND_DIR {
+        return canonicalizeTarget(modulePath);
+    }
+    canonicalizeTarget(path.parentDir(modulePath))
+};
+
+findUpwardFilePath := fn(modulePath: String, fileName: String, stopAtDir: String, projectRoot: String, includeProjRoot: Bool): String {
+    if modulePath == "" { return ""; }
+    canonMod := canonicalizeTarget(modulePath);
+    var dir := normalizeStartDir(modulePath);
+    normStopDir := if stopAtDir =!= "" { canonicalizeTarget(stopAtDir) } else { "" };
+    normProjRoot := if projectRoot =!= "" { canonicalizeTarget(projectRoot) } else { "" };
+    loop true {
+        normDir := path.normalize(dir);
+        if isStopBoundary(normDir) {
+            return "";
+        }
+        if normProjRoot =!= "" and normDir == normProjRoot and not includeProjRoot {
+            return "";
+        }
+        cand := path.join(normDir, fileName);
+        if fs.kind(cand) == fs.FILE_KIND_FILE {
+            canonPath := canonicalizeTarget(cand);
+            if canonPath == canonMod { return ""; }
+            return canonPath;
+        }
+        if normProjRoot =!= "" and normDir == normProjRoot {
+            return "";
+        }
+        if normStopDir =!= "" and normDir == normStopDir {
+            return "";
+        }
+        parent := path.parentDir(normDir);
+        if parent == normDir { return ""; }
+        dir = parent;
+    }
+    ""
+};
+
+/** Walks upward from `modulePath` to locate the closest enclosing `$preload.lt` (including empty files and at `projectRoot`), falling back to `<projectRoot>/lib/$preload.lt`. */
+pub findPackagePreloadPath := fn(modulePath: String, projectRoot: String): String {
+    if modulePath == "" or path.baseName(modulePath) == "$preload.lt" { return ""; }
+    found := findUpwardFilePath(modulePath, "$preload.lt", "", projectRoot, true);
+    if found =!= "" { return found; }
+    if projectRoot =!= "" {
+        defCand := path.join(projectRoot, "lib/$preload.lt");
+        if fs.kind(defCand) == fs.FILE_KIND_FILE {
+            canonMod := canonicalizeTarget(modulePath);
+            defCanon := canonicalizeTarget(defCand);
+            if defCanon =!= canonMod {
+                return defCanon;
+            }
+        }
+    }
+    ""
+};
+
+/** Walks upward from `modulePath` to locate the owning package's optional `$context.lt` ambient context file. */
+pub findPackageContextPath := fn(modulePath: String, rootDir: String, projectRoot: String): String {
+    base := path.baseName(modulePath);
+    if modulePath == "" or base == "$context.lt" or base == "$preload.lt" { return ""; }
+    findUpwardFilePath(modulePath, "$context.lt", rootDir, projectRoot, false)
+};
