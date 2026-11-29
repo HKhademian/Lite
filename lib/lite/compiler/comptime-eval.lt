@@ -4018,31 +4018,56 @@ evalPrimaryAt := fn(source: String, startPos: Int, limitPos: Int, prefix: String
                         resNext = opE;
                         res = CtOutcome { ok = true, valId = propCtId, flow = FlowKind.None, error = "" };
                     } else {
-                        factHit := types.findImplFactForConcrete(nomK, opName, []);
-                        if factHit.ambiguous {
-                            return (outcome = CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "ambiguous compile-time fact " + name + "." + opName }, next = opE);
+                        var tplCtId := -1;
+                        var ti := 0;
+                        tCount := generics.propTemplateCount();
+                        loop ti < tCount {
+                            tpl := generics.getPropTemplate(ti);
+                            if tpl.propName == opName and (tpl.ownerPattern == nomK or (types.isUnionKind(tpl.ownerPattern) and types.unionMembers(tpl.ownerPattern).contains(nomK))) {
+                                tplAliases := types.withSelfAlias(frame.aliases, "$Kind:" + nomK, 1);
+                                var mut tplFrame := CtFrame {
+                                    bindings = [], fnResultKind = "", moduleKey = tpl.moduleKey,
+                                    aliases = tplAliases, loopCount = -1, loopIndex = 0, loopItemId = -1, hasLoopItem = false, activeTag = ""
+                                };
+                                tplEv := evalBracedBlock(tpl.source, tpl.blockStart, tpl.prefix, "", mut tplFrame, mut budget);
+                                if tplEv.outcome.ok and tplEv.outcome.flow == FlowKind.None {
+                                    tplCtId = tplEv.outcome.valId;
+                                    registerLocalCtVal("$mod:" + frame.moduleKey + ".$prop:" + nomK + "." + opName, tplCtId);
+                                }
+                                break;
+                            }
+                            ti = ti + 1;
                         }
-                        if factHit.found {
-                            tok := factHit.valToken;
-                            var fVid := -1;
-                            if factHit.kind == ir.VALUE_KIND_BOOL {
-                                fVid = makeBoolVal(types.comptimeBoolValue(tok), factHit.kind, mut budget);
-                            } else if factHit.kind == ir.VALUE_KIND_STRING {
-                                fVid = makeStrVal(types.comptimeStringValue(tok), factHit.kind, mut budget);
-                            } else if numeric.isIntKind(factHit.kind) {
-                                fVid = makeIntVal(types.comptimeIntValue(tok), factHit.kind, mut budget);
-                            } else if types.isEnumKind(factHit.kind) and not types.isPayloadEnumKind(factHit.kind) {
-                                eIdx := types.comptimeEnumCaseIndex(tok);
-                                fVid = makeEnumVal(factHit.kind, eIdx, types.enumCaseAt(factHit.kind, eIdx).name, [], mut budget);
-                            }
-                            if fVid >= 0 {
-                                resNext = opE;
-                                res = CtOutcome { ok = true, valId = fVid, flow = FlowKind.None, error = "" };
-                            } else {
-                                return (outcome = CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "cannot decode compile-time fact " + name + "." + opName }, next = opE);
-                            }
+                        if tplCtId >= 0 {
+                            resNext = opE;
+                            res = CtOutcome { ok = true, valId = tplCtId, flow = FlowKind.None, error = "" };
                         } else {
-                            return (outcome = CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "unknown compile-time static member " + name + "." + opName }, next = opE);
+                            factHit := types.findImplFactForConcrete(nomK, opName, []);
+                            if factHit.ambiguous {
+                                return (outcome = CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "ambiguous compile-time fact " + name + "." + opName }, next = opE);
+                            }
+                            if factHit.found {
+                                tok := factHit.valToken;
+                                var fVid := -1;
+                                if factHit.kind == ir.VALUE_KIND_BOOL {
+                                    fVid = makeBoolVal(types.comptimeBoolValue(tok), factHit.kind, mut budget);
+                                } else if factHit.kind == ir.VALUE_KIND_STRING {
+                                    fVid = makeStrVal(types.comptimeStringValue(tok), factHit.kind, mut budget);
+                                } else if numeric.isIntKind(factHit.kind) {
+                                    fVid = makeIntVal(types.comptimeIntValue(tok), factHit.kind, mut budget);
+                                } else if types.isEnumKind(factHit.kind) and not types.isPayloadEnumKind(factHit.kind) {
+                                    eIdx := types.comptimeEnumCaseIndex(tok);
+                                    fVid = makeEnumVal(factHit.kind, eIdx, types.enumCaseAt(factHit.kind, eIdx).name, [], mut budget);
+                                }
+                                if fVid >= 0 {
+                                    resNext = opE;
+                                    res = CtOutcome { ok = true, valId = fVid, flow = FlowKind.None, error = "" };
+                                } else {
+                                    return (outcome = CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "cannot decode compile-time fact " + name + "." + opName }, next = opE);
+                                }
+                            } else {
+                                return (outcome = CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "unknown compile-time static member " + name + "." + opName }, next = opE);
+                            }
                         }
                     }
                 }

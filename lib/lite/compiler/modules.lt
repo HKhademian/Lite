@@ -379,7 +379,7 @@ appendTransitiveTypeOps := fn(graph: frontend.Items, existing: frontend.Items, s
     mut seenOps: Set<String>;
     loop existing as prev {
         if prev.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP or prev.kind == frontend.ITEM_KIND_PUBLIC_IMPL or
-        (prev.kind == frontend.ITEM_KIND_PUBLIC_VALUE and (prev.textValue.startsWithAt(0, "$typeprop:") or prev.textValue.startsWithAt(0, "$typeproptpl:"))) {
+        (prev.kind == frontend.ITEM_KIND_PUBLIC_VALUE and (prev.textValue.startsWithAt(0, "$typeprop:") or prev.textValue.startsWithAt(0, "$typeproptpl:") or prev.textValue.startsWithAt(0, "$proptpl:"))) {
             mut seenOps.add(prev.kind + "|" + prev.name + "|" + prev.runtime + "|" + prev.textValue);
         }
     }
@@ -392,7 +392,7 @@ appendTransitiveTypeOps := fn(graph: frontend.Items, existing: frontend.Items, s
         } else if not insideSkip and (
         (item.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP and not frontend.isAliasOpKey(item.name)) or
         item.kind == frontend.ITEM_KIND_PUBLIC_IMPL or
-        (item.kind == frontend.ITEM_KIND_PUBLIC_VALUE and (item.textValue.startsWithAt(0, "$typeprop:") or item.textValue.startsWithAt(0, "$typeproptpl:")))) {
+        (item.kind == frontend.ITEM_KIND_PUBLIC_VALUE and (item.textValue.startsWithAt(0, "$typeprop:") or item.textValue.startsWithAt(0, "$typeproptpl:") or item.textValue.startsWithAt(0, "$proptpl:")))) {
             opDedupKey := item.kind + "|" + item.name + "|" + item.runtime + "|" + item.textValue;
             if not seenOps.has(opDedupKey) {
                 mut seenOps.add(opDedupKey);
