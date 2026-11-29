@@ -613,7 +613,7 @@ headerBaseEnd := fn(hdr: String): Int {
 };
 
 /** Splits comma-separated canonical type kinds at top level using `skipKindToken`. */
-splitTopLevelKinds := fn(csv: String): List<String> {
+pub splitTopLevelKinds := fn(csv: String): List<String> {
     mut out: List<String> = [];
     size := csv.length();
     var cursor := 0;
@@ -4377,7 +4377,7 @@ pub resolveAssocKind := fn(ownerKind: String, ifaceKind: String, assocName: Stri
                 bi = bi + 1;
             }
             mut bindings.set("Self", ownerKind);
-            effParams := if def.genericParams =!= "" { def.genericParams + ",Self:Type" } else { "Self:Type" };
+            effParams := if def.genericParams =!= "" { def.genericParams + ",Self=Type" } else { "Self=Type" };
             return substCanonicalKind(effParams, aHit.assoc.defaultKind, bindings);
         }
     }
@@ -4442,7 +4442,7 @@ pub tryResolveConcreteAssoc := fn(ownerKind: String, assocName: String): (found:
                         bi = bi + 1;
                     }
                     mut dBind.set("Self", ownerKind);
-                    effP := if def.genericParams =!= "" { def.genericParams + ",Self:Type" } else { "Self:Type" };
+                    effP := if def.genericParams =!= "" { def.genericParams + ",Self=Type" } else { "Self=Type" };
                     resolved = substCanonicalKind(effP, aHit.assoc.defaultKind, dBind);
                 }
             }
@@ -4524,6 +4524,7 @@ pub instantiatedInterfaceMethods := fn(ifaceKind: String): List<interfaces.Inter
                 name = m.name,
                 recvName = m.recvName,
                 recvMut = m.recvMut,
+                isStatic = m.isStatic,
                 params = newPList.join("|"),
                 paramCount = m.paramCount,
                 result = newRes,
@@ -4541,7 +4542,7 @@ pub instantiatedInterfaceMethodsForTarget := fn(ifaceKind: String, targetKind: S
     baseMethods := instantiatedInterfaceMethods(ifaceKind);
     iIdx := if isInterfaceKind(ifaceKind) { interfaces.findInterface(ifaceKeyOf(ifaceKind)) } else { -1 };
     defGP := if iIdx >= 0 { interfaces.getInterface(iIdx).genericParams } else { "" };
-    effGP := if defGP =!= "" { defGP + ",Self:Type" } else { "Self:Type" };
+    effGP := if defGP =!= "" { defGP + ",Self=Type" } else { "Self=Type" };
     mut bindings: Map<String, String>;
     mut bindings.set("Self", targetKind);
     loop assocMap as kv {
@@ -4574,6 +4575,7 @@ pub instantiatedInterfaceMethodsForTarget := fn(ifaceKind: String, targetKind: S
             name = m.name,
             recvName = m.recvName,
             recvMut = m.recvMut,
+            isStatic = m.isStatic,
             params = newPList.join("|"),
             paramCount = m.paramCount,
             result = newRes,
@@ -4729,18 +4731,250 @@ pub typeSatisfiesConstraint := fn(actualKind: String, constraintKind: String): B
     true
 };
 
-/** Finds a unique visible conformance method `methodName` on concrete `actualKind` (among all impls or restricted to `allowedIfaceKinds` when non-empty). */
-pub findImplMethodForConcrete := fn(actualKind: String, methodName: String, allowedIfaceKinds: List<String>): (found: Bool, ambiguous: Bool, ifaceName: String, fnKey: String, implIdx: Int, bindingsEncoded: String, recvMut: Bool) {
-    emptyRet := (found = false, ambiguous = false, ifaceName = "", fnKey = "", implIdx = -1, bindingsEncoded = "", recvMut = false);
+/** Follows symmetric overlap-unification bindings from `k` to its current root term. */
+resolveOverlapVar := fn(bindings: Map<String, String>, k: String): String {
+    var cur := k;
+    var depth := 0;
+    loop depth < 16 {
+        if not bindings.has(cur) { break; }
+        nxt := bindings.getOr(cur, "");
+        if nxt == "" or nxt == cur { break; }
+        cur = nxt;
+        depth = depth + 1;
+    }
+    cur
+};
+
+/** Symmetric two-sided pattern unification used to detect overlapping `impl` conformances regardless of declaration order. */
+unifyPatternsSymmetricMut := fn(combGP: String, rawA: String, rawB: String, bindings: mut Map<String, String>): Bool {
+    a := resolveOverlapVar(bindings, rawA);
+    b := resolveOverlapVar(bindings, rawB);
+    if a == b { return true; }
+    aIsVal := valueParamKind(combGP, a) =!= "";
+    bIsVal := valueParamKind(combGP, b) =!= "";
+    aIsTyp := isGenericParamName(combGP, a);
+    bIsTyp := isGenericParamName(combGP, b);
+    if aIsVal or aIsTyp {
+        if aIsVal {
+            if not bIsVal and not isComptimeValueToken(b) { return false; }
+            if bIsVal and valueParamKind(combGP, a) =!= valueParamKind(combGP, b) { return false; }
+        } else {
+            if bIsVal or isComptimeValueToken(b) { return false; }
+            if kindHasAnyGenericParam(a + "=Type", b) { return false; }
+        }
+        (mut bindings).set(a, b);
+        return true;
+    }
+    if bIsVal or bIsTyp {
+        if bIsVal {
+            if not isComptimeValueToken(a) { return false; }
+        } else {
+            if isComptimeValueToken(a) { return false; }
+            if kindHasAnyGenericParam(b + "=Type", a) { return false; }
+        }
+        (mut bindings).set(b, a);
+        return true;
+    }
+    if isListKind(a) { return isListKind(b) and self(combGP, listElementKind(a), listElementKind(b), mut bindings); }
+    if isSetKind(a) { return isSetKind(b) and self(combGP, setElementKind(a), setElementKind(b), mut bindings); }
+    if isRcKind(a) { return isRcKind(b) and self(combGP, rcElementKind(a), rcElementKind(b), mut bindings); }
+    if isSliceKind(a) { return isSliceKind(b) and self(combGP, sliceElementKind(a), sliceElementKind(b), mut bindings); }
+    if isSoaKind(a) { return isSoaKind(b) and self(combGP, soaRecordKind(a), soaRecordKind(b), mut bindings); }
+    if isMapKind(a) {
+        return isMapKind(b) and self(combGP, mapKeyKind(a), mapKeyKind(b), mut bindings) and self(combGP, mapValueKind(a), mapValueKind(b), mut bindings);
+    }
+    if isArrayKind(a) {
+        if not isArrayKind(b) { return false; }
+        extA := arrayExtentText(a);
+        extB := arrayExtentText(b);
+        if extA =!= "*" and extB =!= "*" {
+            tokA := if valueParamKind(combGP, extA) =!= "" { extA } else { comptimeIntToken(arrayExtent(a)) };
+            tokB := if valueParamKind(combGP, extB) =!= "" { extB } else { comptimeIntToken(arrayExtent(b)) };
+            if not self(combGP, tokA, tokB, mut bindings) { return false; }
+        }
+        return self(combGP, arrayElementKind(a), arrayElementKind(b), mut bindings);
+    }
+    if isSimdKind(a) {
+        if not isSimdKind(b) { return false; }
+        lA := simdLaneCountText(a);
+        lB := simdLaneCountText(b);
+        tokA := if valueParamKind(combGP, lA) =!= "" { lA } else { comptimeIntToken(simdLaneCount(a)) };
+        tokB := if valueParamKind(combGP, lB) =!= "" { lB } else { comptimeIntToken(simdLaneCount(b)) };
+        if not self(combGP, tokA, tokB, mut bindings) { return false; }
+        return self(combGP, simdElementKind(a), simdElementKind(b), mut bindings);
+    }
+    if isTupleKind(a) {
+        if not isTupleKind(b) or tupleComponentCount(a) =!= tupleComponentCount(b) { return false; }
+        n := tupleComponentCount(a);
+        var i := 0;
+        loop i < n {
+            ca := tupleComponent(a, i);
+            cb := tupleComponent(b, i);
+            if ca.label =!= cb.label { return false; }
+            if not self(combGP, ca.kind, cb.kind, mut bindings) { return false; }
+            i = i + 1;
+        }
+        return true;
+    }
+    if isResultKind(a) {
+        return isResultKind(b) and self(combGP, resultOkKind(a), resultOkKind(b), mut bindings) and self(combGP, resultErrKind(a), resultErrKind(b), mut bindings);
+    }
+    if isInterfaceKind(a) {
+        if not isInterfaceKind(b) or ifaceKeyOf(a) =!= ifaceKeyOf(b) { return false; }
+        aa := ifaceArgsOf(a);
+        ba := ifaceArgsOf(b);
+        if aa.length() =!= ba.length() { return false; }
+        var i := 0;
+        loop i < aa.length() {
+            if not self(combGP, aa[i], ba[i], mut bindings) { return false; }
+            i = i + 1;
+        }
+        return true;
+    }
+    aArgs := nominalTypeArgs(a);
+    bArgs := nominalTypeArgs(b);
+    if aArgs.length() > 0 or bArgs.length() > 0 {
+        if typeOpOwnerKey(a) =!= typeOpOwnerKey(b) or aArgs.length() =!= bArgs.length() { return false; }
+        var i := 0;
+        loop i < aArgs.length() {
+            if not self(combGP, aArgs[i], bArgs[i], mut bindings) { return false; }
+            i = i + 1;
+        }
+        return true;
+    }
+    a == b
+};
+
+/** Renames all parameters in `gp` to fresh `__ov<tag><i...>` names and returns renamed param specs + substitution map. */
+renameOverlapParams := fn(gp: String, tag: String): (renamedGP: String, subMap: Map<String, String>) {
+    mut sub: Map<String, String>;
+    if gp == "" { return (renamedGP = "", subMap = sub); }
+    specs := splitParamSpecs(gp);
+    var idx := 0;
+    loop idx < specs.length() {
+        mut sub.set(specs[idx].name, "__ov" + tag + idx.toText());
+        idx = idx + 1;
+    }
+    mut parts: List<String> = [];
+    idx = 0;
+    loop idx < specs.length() {
+        sp := specs[idx];
+        freshN := "__ov" + tag + idx.toText();
+        renK := substCanonicalKind(gp, sp.kind, sub);
+        mut parts.pushBack(freshN + "=" + renK);
+        idx = idx + 1;
+    }
+    (renamedGP = parts.join(","), subMap = sub)
+};
+
+/** Returns closed-union concrete member list when `cKind` is purely a closed union of concrete types (no interface bounds), else empty. */
+closedUnionMembersOnly := fn(cKind: String): List<String> {
+    if cKind == "" or isAllConstraintKind(cKind) or isInterfaceKind(cKind) { return []; }
+    mems := unionMembers(cKind);
+    loop mems as m {
+        if isInterfaceKind(m) { return []; }
+    }
+    mems
+};
+
+/** Detects any existing `ImplDef` overlapping `(ifaceKey, ifaceArgsCsv, targetOwnerKey, targetPattern, genericParams)` independent of declaration order. */
+pub findOverlappingImpl := fn(ifaceKey: String, ifaceArgsCsv: String, targetOwnerKey: String, targetPattern: String, genericParams: String, excludeKey: String): (found: Bool, existing: interfaces.ImplDef) {
+    emptyDef := interfaces.ImplDef {
+        key = "", ifaceKey = "", ifaceArgsCsv = "", targetOwnerKey = "",
+        targetPattern = "", genericParams = "", assocBindings = [], methods = [], isPub = false, declModule = "", declAt = -1
+    };
+    argsA := if ifaceArgsCsv == "" {
+        emptyA: List<String> = [];
+        emptyA
+    } else {
+        splitTopLevelKinds(ifaceArgsCsv)
+    };
+    renA := renameOverlapParams(genericParams, "A");
+    tPatA := if genericParams =!= "" { substCanonicalKind(genericParams, targetPattern, renA.subMap) } else { targetPattern };
+    mut rArgsA: List<String> = [];
+    loop argsA as a {
+        mut rArgsA.pushBack(if genericParams =!= "" { substCanonicalKind(genericParams, a, renA.subMap) } else { a });
+    }
+    candidates := interfaces.implIndicesForOwner(targetOwnerKey);
+    loop candidates as ci {
+        d := interfaces.getImpl(ci);
+        if d.key == excludeKey { continue; }
+        if d.ifaceKey =!= ifaceKey or d.targetOwnerKey =!= targetOwnerKey { continue; }
+        argsB := if d.ifaceArgsCsv == "" {
+            emptyB: List<String> = [];
+            emptyB
+        } else {
+            splitTopLevelKinds(d.ifaceArgsCsv)
+        };
+        if argsB.length() =!= argsA.length() { continue; }
+        renB := renameOverlapParams(d.genericParams, "B");
+        tPatB := if d.genericParams =!= "" { substCanonicalKind(d.genericParams, d.targetPattern, renB.subMap) } else { d.targetPattern };
+        combGP := if renA.renamedGP =!= "" and renB.renamedGP =!= "" { renA.renamedGP + "," + renB.renamedGP }
+        else if renA.renamedGP =!= "" { renA.renamedGP }
+        else { renB.renamedGP };
+        mut bindings: Map<String, String>;
+        if not unifyPatternsSymmetricMut(combGP, tPatA, tPatB, mut bindings) { continue; }
+        var argsOverlap := true;
+        var ai := 0;
+        loop ai < argsB.length() {
+            rArgB := if d.genericParams =!= "" { substCanonicalKind(d.genericParams, argsB[ai], renB.subMap) } else { argsB[ai] };
+            if not unifyPatternsSymmetricMut(combGP, rArgsA[ai], rArgB, mut bindings) {
+                argsOverlap = false;
+                break;
+            }
+            ai = ai + 1;
+        }
+        if not argsOverlap { continue; }
+        /* Check whether closed-union constraints make the unified instance provably disjoint. */
+        var satisfiable := true;
+        loop splitParamSpecs(combGP) as sp {
+            if isTypeConstraintKind(sp.kind) {
+                cMems := closedUnionMembersOnly(typeConstraintUnion(sp.kind));
+                if cMems.length() > 0 {
+                    rootV := resolveOverlapVar(bindings, sp.name);
+                    if not isGenericParamName(combGP, rootV) and not kindHasAnyGenericParam(combGP, rootV) {
+                        if not cMems.contains(rootV) {
+                            satisfiable = false;
+                            break;
+                        }
+                    } else if isGenericParamName(combGP, rootV) and rootV =!= sp.name {
+                        otherC := typeParamConstraintKind(combGP, rootV);
+                        otherMems := closedUnionMembersOnly(otherC);
+                        if otherMems.length() > 0 {
+                            var hasCommon := false;
+                            loop cMems as cm {
+                                if otherMems.contains(cm) { hasCommon = true; break; }
+                            }
+                            if not hasCommon {
+                                satisfiable = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if satisfiable {
+            return (found = true, existing = d);
+        }
+    }
+    (found = false, existing = emptyDef)
+};
+
+/** Finds a unique visible conformance method `methodName` on concrete `actualKind` matching `wantStatic` (optionally restricted to `allowedIfaceKinds`). */
+pub findImplMethodForConcreteFiltered := fn(actualKind: String, methodName: String, allowedIfaceKinds: List<String>, wantStatic: Bool): (found: Bool, ambiguous: Bool, ifaceName: String, ifaceKind: String, fnKey: String, implIdx: Int, bindingsEncoded: String, recvMut: Bool, isStatic: Bool) {
+    emptyRet := (found = false, ambiguous = false, ifaceName = "", ifaceKind = "", fnKey = "", implIdx = -1, bindingsEncoded = "", recvMut = false, isStatic = false);
     if actualKind == "" or methodName == "" { return emptyRet; }
     owner := typeOpOwnerKey(actualKind);
     candidates := interfaces.implIndicesForOwner(owner);
     var matchCount := 0;
     var bestIface := "";
+    var bestIfaceKind := "";
     var bestFnKey := "";
     var bestImplIdx := -1;
     var bestBindings := "";
     var bestRecvMut := false;
+    var bestIsStatic := false;
     loop candidates as ci {
         imp := interfaces.getImpl(ci);
         if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey { continue; }
@@ -4776,21 +5010,41 @@ pub findImplMethodForConcrete := fn(actualKind: String, methodName: String, allo
         if not boundsOk { continue; }
         mb := interfaces.findBindingInImpl(imp, methodName);
         if not mb.found { continue; }
+        iIdx := interfaces.findInterface(imp.ifaceKey);
+        var mIsStatic := false;
+        var mDeclared := false;
+        if iIdx >= 0 {
+            loop interfaces.getInterface(iIdx).methods as imDecl {
+                if imDecl.name == methodName {
+                    mIsStatic = imDecl.isStatic;
+                    mDeclared = true;
+                    break;
+                }
+            }
+        }
+        if mDeclared and mIsStatic =!= wantStatic { continue; }
         if matchCount == 0 or mb.binding.fnKey =!= bestFnKey {
             matchCount = matchCount + 1;
-            iIdx := interfaces.findInterface(imp.ifaceKey);
             bestIface = if iIdx >= 0 { interfaces.getInterface(iIdx).name } else { imp.ifaceKey };
+            bestIfaceKind = instIface;
             bestFnKey = mb.binding.fnKey;
             bestImplIdx = ci;
             bestBindings = encodeImplBindings(imp.genericParams, bindings);
             bestRecvMut = mb.binding.recvMut;
+            bestIsStatic = mIsStatic;
         }
     }
     if matchCount == 0 { return emptyRet; }
     if matchCount > 1 {
-        return (found = false, ambiguous = true, ifaceName = bestIface, fnKey = "", implIdx = -1, bindingsEncoded = "", recvMut = false);
+        return (found = false, ambiguous = true, ifaceName = bestIface, ifaceKind = bestIfaceKind, fnKey = "", implIdx = -1, bindingsEncoded = "", recvMut = false, isStatic = false);
     }
-    (found = true, ambiguous = false, ifaceName = bestIface, fnKey = bestFnKey, implIdx = bestImplIdx, bindingsEncoded = bestBindings, recvMut = bestRecvMut)
+    (found = true, ambiguous = false, ifaceName = bestIface, ifaceKind = bestIfaceKind, fnKey = bestFnKey, implIdx = bestImplIdx, bindingsEncoded = bestBindings, recvMut = bestRecvMut, isStatic = bestIsStatic)
+};
+
+/** Finds a unique visible instance conformance method `methodName` on concrete `actualKind` (among all impls or restricted to `allowedIfaceKinds` when non-empty). */
+pub findImplMethodForConcrete := fn(actualKind: String, methodName: String, allowedIfaceKinds: List<String>): (found: Bool, ambiguous: Bool, ifaceName: String, fnKey: String, implIdx: Int, bindingsEncoded: String, recvMut: Bool) {
+    res := findImplMethodForConcreteFiltered(actualKind, methodName, allowedIfaceKinds, false);
+    (found = res.found, ambiguous = res.ambiguous, ifaceName = res.ifaceName, fnKey = res.fnKey, implIdx = res.implIdx, bindingsEncoded = res.bindingsEncoded, recvMut = res.recvMut)
 };
 
 /** Maps a restricted Lite scalar, flat named-tuple, fixed-array, List or callable kind to its TypeScript type. */
@@ -6794,7 +7048,7 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
             }
             instKind := substCanonicalKind(resolvedTplParamsCsv, templateKind, bindings);
             if isInterfaceKind(instKind) {
-                if context =!= "alias" and context =!= "constraint" and context =!= "dyn" and context =!= "impl" {
+                if context =!= "alias" and context =!= "constraint" and context =!= "dyn" and context =!= "impl" and context =!= "type expression" {
                     syntax.failAt(errSource, nameStart, prefix, "interface " + displayKind(instKind) + " cannot be used directly as a value type; use T: Type<" + displayKind(instKind) + "> for static dispatch or dyn " + displayKind(instKind) + " for dynamic dispatch");
                 }
                 loop ifaceArgsOf(instKind) as ia {
@@ -6932,7 +7186,7 @@ pub parseTypeWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Bool, s
             if lbErr =!= "" { syntax.failAt(errSource, if useLocalErr { start } else { errPos }, prefix, lbErr); }
         }
     }
-    if isInterfaceKind(leftKind) and context =!= "alias" and context =!= "constraint" and context =!= "dyn" and context =!= "impl" {
+    if isInterfaceKind(leftKind) and context =!= "alias" and context =!= "constraint" and context =!= "dyn" and context =!= "impl" and context =!= "type expression" {
         syntax.failAt(errSource, if useLocalErr { start } else { errPos }, prefix, "interface " + displayKind(leftKind) + " cannot be used directly as a value type; use T: Type<" + displayKind(leftKind) + "> for static dispatch or dyn " + displayKind(leftKind) + " for dynamic dispatch");
     }
     if cursor < size and source.at(cursor) == "!" {

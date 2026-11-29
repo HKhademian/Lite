@@ -3742,7 +3742,8 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
                 typeOwnerKey = types.typeOpOwnerKey(resolvedType);
                 dotPos = syntax.skipTrivia(source, canRes.next, prefix);
             } else {
-                parsedType := types.parseTypeAt(source, nameStart, prefix, aliases, "type expression", "");
+                emptySeenT: List<String> = [];
+                parsedType := types.parseTypeWithSeen(source, nameStart, true, source, nameStart, prefix, aliases, "type expression", "", emptySeenT);
                 resolvedType = parsedType.kind;
                 typeOwnerKey = types.typeOpOwnerKey(resolvedType);
                 dotPos = syntax.skipTrivia(source, parsedType.next, prefix);
@@ -3846,6 +3847,22 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
             locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases
             );
         }
+        if types.isInterfaceKind(resolvedType) {
+            syntax.failAt(source, memberStart, prefix, "cannot call interface requirement " + types.displayKind(resolvedType) + "." + memberName + " without selecting an implementing type");
+        }
+        tparamIfaces := if not isTypeApp { lookupTypeParamBoundIfaces(aliases, name) } else {
+            emptyTI: List<String> = [];
+            emptyTI
+        };
+        if tparamIfaces.length() > 0 {
+            tIm := resolveStaticInterfaceMethodOp(source, memberStart, prefix, resolvedType, memberName, tparamIfaces, functions);
+            if tIm.found {
+                dispType := if resolvedType =!= "" { types.displayKind(resolvedType) } else { name };
+                opCode := nameStart.toText() + (if tIm.initBindings =!= "" { "|" + tIm.initBindings } else { "" });
+                return (kind = ir.VALUE_KIND_MODULE_FUNCTION, code = opCode, intValue = tIm.opIdx,
+                textValue = dispType + "." + memberName, constant = false, next = memberEnd);
+            }
+        }
         opCands := findAllTypeOpsForKind(functions, typeOwnerKey, resolvedType, aliasTplKind, memberName);
         if opCands.length() > 1 {
             dispType := if resolvedType =!= "" { types.displayKind(resolvedType) } else { name };
@@ -3865,6 +3882,16 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
             opCode := nameStart.toText() + (if opRes.initBindings =!= "" { "|" + opRes.initBindings } else { "" });
             return (kind = ir.VALUE_KIND_MODULE_FUNCTION, code = opCode, intValue = opIdx,
             textValue = dispType + "." + memberName, constant = false, next = memberEnd);
+        }
+        if resolvedType =!= "" {
+            emptyStaticIfaces: List<String> = [];
+            staticIm := resolveStaticInterfaceMethodOp(source, memberStart, prefix, resolvedType, memberName, emptyStaticIfaces, functions);
+            if staticIm.found {
+                dispType := types.displayKind(resolvedType);
+                opCode := nameStart.toText() + (if staticIm.initBindings =!= "" { "|" + staticIm.initBindings } else { "" });
+                return (kind = ir.VALUE_KIND_MODULE_FUNCTION, code = opCode, intValue = staticIm.opIdx,
+                textValue = dispType + "." + memberName, constant = false, next = memberEnd);
+            }
         }
         if types.isEnumKind(resolvedType) {
             syntax.failAt(source, memberStart, prefix, "enum " + types.enumDisplayName(resolvedType) + " has no case " + memberName);
@@ -16446,6 +16473,63 @@ findAllTypeOpsForKind := fn(functions: List<FunctionInfo>, ownerKey: String, tar
     out
 };
 
+/** Extracts declared interface bounds encoded as `$iface_bounds:<I1>\t<I2>;` in a local's `textValue`. */
+extractBoundIfaces := fn(tv: String): List<String> {
+    mut out: List<String> = [];
+    tagStart := tv.indexOf("$iface_bounds:", 0);
+    if tagStart < 0 { return out; }
+    valStart := tagStart + 14;
+    semi := tv.indexOf(";", valStart);
+    raw := if semi >= 0 { tv.slice(valStart, semi) } else { tv.slice(valStart, tv.length()) };
+    if raw == "" { return out; }
+    loop raw.split("\t") as entry {
+        if entry =!= "" and not out.contains(entry) { mut out.pushBack(entry); }
+    }
+    out
+};
+
+/** Looks up declared interface bounds for a monomorphized type parameter name via `$tparam_ifaces:<name>` in `aliases`. */
+lookupTypeParamBoundIfaces := fn(aliases: List<AliasDecl>, name: String): List<String> {
+    mut out: List<String> = [];
+    idx := types.findAlias(aliases, "$tparam_ifaces:" + name);
+    if idx < 0 { return out; }
+    raw := aliases[idx].target;
+    if raw == "" { return out; }
+    loop raw.split("\t") as entry {
+        if entry =!= "" and not out.contains(entry) { mut out.pushBack(entry); }
+    }
+    out
+};
+
+/** Resolves a static type-side interface requirement (`Concrete.op` or `T.op`) to a callable function index + partial generic bindings. */
+resolveStaticInterfaceMethodOp := fn(source: String, errPos: Int, prefix: String, resolvedType: String, memberName: String,
+allowedIfaces: List<String>, functions: List<FunctionInfo>): (found: Bool, opIdx: Int, initBindings: String) {
+    emptyRes := (found = false, opIdx = -1, initBindings = "");
+    if resolvedType == "" { return emptyRes; }
+    im := types.findImplMethodForConcreteFiltered(resolvedType, memberName, allowedIfaces, true);
+    if im.ambiguous {
+        syntax.failAt(source, errPos, prefix, "ambiguous type-side interface requirement " + memberName + " on " + types.displayKind(resolvedType) + "; multiple interface impls provide it");
+    }
+    if not im.found { return emptyRes; }
+    opIdx := if im.fnKey.startsWithAt(0, "$rt:") {
+        sym.findFunctionByRuntime(functions, im.fnKey.slice(4, im.fnKey.length()))
+    } else {
+        sym.findFunction(functions, im.fnKey)
+    };
+    if opIdx < 0 { return emptyRes; }
+    var initB := "";
+    opInfo := functions[opIdx];
+    if opInfo.runtime.startsWithAt(0, "$gen:") and im.bindingsEncoded =!= "" {
+        tplIdx := generics.findTemplate(opInfo.runtime.slice(5, opInfo.runtime.length()));
+        if tplIdx >= 0 {
+            tpl := generics.getTemplate(tplIdx);
+            bMap := types.decodeImplBindings(im.bindingsEncoded);
+            initB = generics.encodePartialBindings(tpl.genericParams, bMap);
+        }
+    }
+    (found = true, opIdx = opIdx, initBindings = initB)
+};
+
 /** Looks up a static `Type.PROP` or `Alias.PROP` local entry by explicit qualified name, nominal owner key, or scoped alias target kind. */
 findStaticTypeProperty := fn(source: String, errPos: Int, prefix: String, locals: List<Local>, qualName: String, ownerKey: String, targetKind: String, propName: String, inferMode: Bool): Int {
     if qualName =!= "" {
@@ -16807,8 +16891,29 @@ parseMutReceiverCallExpr := fn(target: String, source: String, mutStart: Int, mN
             return parseDynMethodDotCall(target, source, labelStart, afterLabel, recvParsed, recvIdx, label, true, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
         }
         ownerKey := types.typeOpOwnerKey(curKind);
-        opCands := findAllTypeOpsForKind(functions, ownerKey, curKind, "", label);
-        var opIdx := if opCands.length() > 0 { opCands[0] } else { -1 };
+        recvBoundIfaces := if fieldPath.length() == 0 { extractBoundIfaces(entry.textValue) } else {
+            emptyBI: List<String> = [];
+            emptyBI
+        };
+        var opCands: List<Int> = [];
+        var opIdx := -1;
+        if recvBoundIfaces.length() > 0 {
+            imBound := types.findImplMethodForConcreteFiltered(curKind, label, recvBoundIfaces, false);
+            if imBound.ambiguous {
+                syntax.failAt(source, labelStart, prefix, "ambiguous method " + label + " on " + types.displayKind(curKind) + "; multiple bound interfaces provide it");
+            }
+            if imBound.found {
+                opIdx = if imBound.fnKey.startsWithAt(0, "$rt:") {
+                    sym.findFunctionByRuntime(functions, imBound.fnKey.slice(4, imBound.fnKey.length()))
+                } else {
+                    sym.findFunction(functions, imBound.fnKey)
+                };
+            }
+        }
+        if opIdx < 0 {
+            opCands = findAllTypeOpsForKind(functions, ownerKey, curKind, "", label);
+            opIdx = if opCands.length() > 0 { opCands[0] } else { -1 };
+        }
         if opIdx < 0 {
             emptyIfaces: List<String> = [];
             im := types.findImplMethodForConcrete(curKind, label, emptyIfaces);
@@ -16968,7 +17073,8 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                                     modTypeOwnerKey = types.typeOpOwnerKey(modTypeKind);
                                     modDotOrBracePos = syntax.skipTrivia(source, canRes.next, prefix);
                                 } else {
-                                    parsedModType := types.parseTypeAt(source, exprStart, prefix, aliases, "type expression", "");
+                                    emptySeenMT: List<String> = [];
+                                    parsedModType := types.parseTypeWithSeen(source, exprStart, true, source, exprStart, prefix, aliases, "type expression", "", emptySeenMT);
                                     modTypeKind = parsedModType.kind;
                                     modTypeOwnerKey = types.typeOpOwnerKey(modTypeKind);
                                     modDotOrBracePos = syntax.skipTrivia(source, parsedModType.next, prefix);
@@ -17060,6 +17166,9 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                                     }
                                 }
                                 if not handledModMember {
+                                    if types.isInterfaceKind(modTypeKind) {
+                                        syntax.failAt(source, caseStart, prefix, "cannot call interface requirement " + types.displayKind(modTypeKind) + "." + caseName + " without selecting an implementing type");
+                                    }
                                     modOpCands := findAllTypeOpsForKind(functions, modTypeOwnerKey, modTypeKind, modAliasTplKind, caseName);
                                     if modOpCands.length() > 1 {
                                         ovModTopCode := ["$ovtop:", modTypeOwnerKey, caseName, modTypeKind, modAliasParamsCsv, modAliasTplKind, exprStart.toText(), caseStart.toText()].join("\n");
@@ -17079,6 +17188,15 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                                         left = (kind = ir.VALUE_KIND_MODULE_FUNCTION, code = modOpCode, intValue = modOpIdx,
                                         textValue = (if modTypeKind =!= "" { types.displayKind(modTypeKind) } else { qualified }) + "." + caseName, constant = false, next = caseEnd);
                                         handledModMember = true;
+                                    } else if modTypeKind =!= "" {
+                                        emptyModStaticIfaces: List<String> = [];
+                                        modStaticIm := resolveStaticInterfaceMethodOp(source, caseStart, prefix, modTypeKind, caseName, emptyModStaticIfaces, functions);
+                                        if modStaticIm.found {
+                                            modOpCode := exprStart.toText() + (if modStaticIm.initBindings =!= "" { "|" + modStaticIm.initBindings } else { "" });
+                                            left = (kind = ir.VALUE_KIND_MODULE_FUNCTION, code = modOpCode, intValue = modStaticIm.opIdx,
+                                            textValue = types.displayKind(modTypeKind) + "." + caseName, constant = false, next = caseEnd);
+                                            handledModMember = true;
+                                        }
                                     }
                                 }
                                 if not handledModMember {
@@ -17221,9 +17339,30 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                     left = parseDynMethodDotCall(target, source, labelStart, afterOpLabel, left, curRecvLocalIdx, label, false, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
                 } else {
                     ownerKey := types.typeOpOwnerKey(left.kind);
-                    opCands := findAllTypeOpsForKind(functions, ownerKey, left.kind, "", label);
-                    var opIdx := if opCands.length() > 0 { opCands[0] } else { -1 };
+                    recvBoundIfaces := if curRecvLocalIdx >= 0 { extractBoundIfaces(locals[curRecvLocalIdx].textValue) } else {
+                        emptyBI2: List<String> = [];
+                        emptyBI2
+                    };
+                    var opCands: List<Int> = [];
+                    var opIdx := -1;
                     afterOpLabel := syntax.skipTrivia(source, labelEnd, prefix);
+                    if recvBoundIfaces.length() > 0 {
+                        imBound := types.findImplMethodForConcreteFiltered(left.kind, label, recvBoundIfaces, false);
+                        if imBound.ambiguous {
+                            syntax.failAt(source, labelStart, prefix, "ambiguous method " + label + " on " + types.displayKind(left.kind) + "; multiple bound interfaces provide it");
+                        }
+                        if imBound.found {
+                            opIdx = if imBound.fnKey.startsWithAt(0, "$rt:") {
+                                sym.findFunctionByRuntime(functions, imBound.fnKey.slice(4, imBound.fnKey.length()))
+                            } else {
+                                sym.findFunction(functions, imBound.fnKey)
+                            };
+                        }
+                    }
+                    if opIdx < 0 {
+                        opCands = findAllTypeOpsForKind(functions, ownerKey, left.kind, "", label);
+                        opIdx = if opCands.length() > 0 { opCands[0] } else { -1 };
+                    }
                     if opIdx < 0 and not (types.isSoaKind(left.kind) and (afterOpLabel >= sourceLen or source.at(afterOpLabel) =!= "(")) {
                         emptyIfaces: List<String> = [];
                         im := types.findImplMethodForConcrete(left.kind, label, emptyIfaces);

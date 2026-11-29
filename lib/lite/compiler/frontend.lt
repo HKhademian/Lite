@@ -1505,17 +1505,14 @@ aliases: List<AliasDecl>, moduleKey: String, name: String): (def: interfaces.Int
                 }
                 mut pNames.pushBack(pName);
                 pTypeParsed := types.parseFunctionType(source, pTypeStart, prefix, scopedAliases, genericParams);
-                if pCount == 0 {
-                    if pTypeParsed.kind =!= "Self" {
-                        failAt(source, pTypeStart, prefix, "interface method " + name + "." + mName + " first parameter must have type Self or mut Self");
-                    }
+                if pCount == 0 and pTypeParsed.kind == "Self" {
                     recvMut = pAccess == "mut ";
                     hasValidRecv = true;
                 } else {
                     if pAccess =!= "" and not types.isGenericParamName(genericParams, types.distinctBaseKind(pTypeParsed.kind)) and not types.isMutContainerKind(pTypeParsed.kind) {
                         failAt(source, pTypeStart, prefix, "mut parameter signatures are reserved for List, Map, Set, or record parameters");
                     }
-                    if isObjectSafe and types.kindHasAnyGenericParam("Self", pTypeParsed.kind) {
+                    if isObjectSafe and hasValidRecv and types.kindHasAnyGenericParam("Self", pTypeParsed.kind) {
                         isObjectSafe = false;
                         unsafeReason = "method " + mName + " takes Self outside receiver";
                     }
@@ -1531,8 +1528,10 @@ aliases: List<AliasDecl>, moduleKey: String, name: String): (def: interfaces.Int
                 }
             }
         }
-        if not hasValidRecv {
-            failAt(source, mStart, prefix, "interface method " + name + "." + mName + " must take Self or mut Self as first parameter");
+        isStaticMethod := not hasValidRecv;
+        if isStaticMethod and isObjectSafe {
+            isObjectSafe = false;
+            unsafeReason = "method " + mName + " has no Self receiver";
         }
         cursor = expectSymbol(source, cursor, ")", prefix);
         cursor = skipTrivia(source, cursor, prefix);
@@ -1560,10 +1559,11 @@ aliases: List<AliasDecl>, moduleKey: String, name: String): (def: interfaces.Int
         }
         mut methods.pushBack(interfaces.InterfaceMethod {
             name = mName,
-            recvName = if pNames.length() > 0 { pNames[0] } else { "self" },
+            recvName = if isStaticMethod { "" } else if pNames.length() > 0 { pNames[0] } else { "self" },
             recvMut = recvMut,
+            isStatic = isStaticMethod,
             params = nonRecvParams.join("|"),
-            paramCount = pCount - 1,
+            paramCount = if isStaticMethod { pCount } else { pCount - 1 },
             result = resParsed.kind,
             hasDefault = hasDefault,
             defaultBody = defaultBody,
@@ -1618,6 +1618,41 @@ reqMethod: interfaces.InterfaceMethod, actualParams: String, actualParamCount: I
     if contexts.extractCtxKindFromParams(actualParams) =!= "" {
         failAt(source, errPos, prefix, "impl method " + ifaceName + "." + reqMethod.name + " cannot declare context requirements omitted by interface " + ifaceName);
     }
+    if reqMethod.isStatic {
+        actualEntries := if actualParamCount > 0 { splitPipeEntries(actualParams, actualParamCount) } else {
+            emptyAct: List<String> = [];
+            emptyAct
+        };
+        if actualParamCount == reqMethod.paramCount + 1 and actualEntries.length() > 0 {
+            firstRaw := paramKindOf(actualEntries[0]);
+            firstBase := if firstRaw.startsWithAt(0, "mut ") { firstRaw.slice(4, firstRaw.length()) } else { firstRaw };
+            if firstBase == targetKind {
+                failAt(source, errPos, prefix, "impl method " + ifaceName + "." + reqMethod.name + " is a type-side requirement and cannot take a Self receiver");
+            }
+        }
+        if actualParamCount =!= reqMethod.paramCount {
+            failAt(source, errPos, prefix, "impl method " + ifaceName + "." + reqMethod.name + " expects " + reqMethod.paramCount.toText() + " parameter(s), got " + actualParamCount.toText());
+        }
+        emptyReqs: List<String> = [];
+        reqEntries := if reqMethod.paramCount > 0 { splitPipeEntries(reqMethod.params, reqMethod.paramCount) } else { emptyReqs };
+        var pi := 0;
+        loop pi < reqMethod.paramCount {
+            rawReq := paramKindOf(reqEntries[pi]);
+            reqMut := rawReq.startsWithAt(0, "mut ");
+            reqKind := if reqMut { rawReq.slice(4, rawReq.length()) } else { rawReq };
+            rawAct := paramKindOf(actualEntries[pi]);
+            actMut := rawAct.startsWithAt(0, "mut ");
+            actKind := if actMut { rawAct.slice(4, rawAct.length()) } else { rawAct };
+            if reqMut =!= actMut or reqKind =!= actKind {
+                failAt(source, errPos, prefix, "impl method " + ifaceName + "." + reqMethod.name + " parameter " + (pi + 1).toText() + " mismatch: expected " + rawReq + ", got " + rawAct);
+            }
+            pi = pi + 1;
+        }
+        if actualResult =!= reqMethod.result {
+            failAt(source, errPos, prefix, "impl method " + ifaceName + "." + reqMethod.name + " return type mismatch: expected " + displayKind(reqMethod.result) + ", got " + displayKind(actualResult));
+        }
+        return;
+    }
     expectedTotal := reqMethod.paramCount + 1;
     if actualParamCount =!= expectedTotal {
         failAt(source, errPos, prefix, "impl method " + ifaceName + "." + reqMethod.name + " expects " + expectedTotal.toText() + " parameter(s), got " + actualParamCount.toText());
@@ -1666,7 +1701,7 @@ targetKind: String, implGenericParams: String, assoc: interfaces.InterfaceAssocT
         bi = bi + 1;
     }
     mut subMap.set("Self", targetKind);
-    effGP := if ifaceDef.genericParams =!= "" { ifaceDef.genericParams + ",Self:Type" } else { "Self:Type" };
+    effGP := if ifaceDef.genericParams =!= "" { ifaceDef.genericParams + ",Self=Type" } else { "Self=Type" };
     effBound := types.substCanonicalKind(effGP, assoc.bound, subMap);
     if implGenericParams =!= "" and types.isGenericParamName(implGenericParams, actKind) {
         outerC := types.typeParamConstraintKind(implGenericParams, actKind);
@@ -1694,7 +1729,7 @@ substAssocDefaultForTarget := fn(ifaceDef: interfaces.InterfaceDef, ifaceParsedK
     loop assocMap as kv {
         mut subMap.set("$assoc:" + kv.key, kv.value);
     }
-    effGP := if ifaceDef.genericParams =!= "" { ifaceDef.genericParams + ",Self:Type" } else { "Self:Type" };
+    effGP := if ifaceDef.genericParams =!= "" { ifaceDef.genericParams + ",Self=Type" } else { "Self=Type" };
     types.substCanonicalKind(effGP, rawDefault, subMap)
 };
 
@@ -1705,14 +1740,18 @@ mNames: mut List<String>, mFnKeys: mut List<String>, mRuntimes: mut List<String>
 mResults: mut List<String>, mGenerics: mut List<String>, mDeclAts: mut List<Int>, mBodyStarts: mut List<Int>, mBodyEnds: mut List<Int>,
 mSources: mut List<String>, mPrefixes: mut List<String>, mIsDefaults: mut List<Bool>): Unit {
     fnKey := "$implop:" + implKey + "." + req.name;
-    recvN := if req.recvName =!= "" { req.recvName } else { "self" };
-    recvEntry := recvN + "=" + (if req.recvMut { "mut " } else { "" }) + targetKind;
-    fullParams := if req.paramCount > 0 and req.params =!= "" { recvEntry + "|" + req.params } else { recvEntry };
+    fullParams := if req.isStatic {
+        req.params
+    } else {
+        recvN := if req.recvName =!= "" { req.recvName } else { "self" };
+        recvEntry := recvN + "=" + (if req.recvMut { "mut " } else { "" }) + targetKind;
+        if req.paramCount > 0 and req.params =!= "" { recvEntry + "|" + req.params } else { recvEntry }
+    };
     mut mNames.pushBack(req.name);
     mut mFnKeys.pushBack(fnKey);
     mut mRuntimes.pushBack("");
     mut mParams.pushBack(fullParams);
-    mut mCounts.pushBack(req.paramCount + 1);
+    mut mCounts.pushBack(if req.isStatic { req.paramCount } else { req.paramCount + 1 });
     mut mResults.pushBack(req.result);
     mut mGenerics.pushBack(implGenericParams);
     mut mDeclAts.pushBack(implStart);
@@ -1798,8 +1837,13 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
         failAt(source, implStart, prefix, "orphan impl: neither interface " + ifaceDef.name + " nor target type " + displayKind(targetKind) + " is owned by this module");
     }
     implKey := moduleKey + "#" + ifaceDef.key + "#" + targetKind + "#" + ifaceArgsCsv + "@" + implStart.toText();
-    if interfaces.hasDuplicateImpl(ifaceDef.key, ifaceArgsCsv, targetOwnerKey, targetKind, implKey) {
-        failAt(source, implStart, prefix, "duplicate impl of " + displayKind(ifaceParsed.kind) + " for " + displayKind(targetKind));
+    ovImpl := types.findOverlappingImpl(ifaceDef.key, ifaceArgsCsv, targetOwnerKey, targetKind, implGenericParams, implKey);
+    if ovImpl.found {
+        isExact := ovImpl.existing.targetPattern == targetKind and ovImpl.existing.ifaceArgsCsv == ifaceArgsCsv;
+        if isExact {
+            failAt(source, implStart, prefix, "duplicate impl of " + displayKind(ifaceParsed.kind) + " for " + displayKind(targetKind));
+        }
+        failAt(source, implStart, prefix, "overlapping impl of " + displayKind(ifaceParsed.kind) + " for " + displayKind(targetKind) + " conflicts with existing impl for " + displayKind(ovImpl.existing.targetPattern));
     }
     delimPos := skipTrivia(source, targetParsed.next, prefix);
     mut mNames: List<String> = [];
@@ -1830,7 +1874,7 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
         }
         reqMethods := types.instantiatedInterfaceMethodsForTarget(ifaceParsed.kind, targetKind, assocMap);
         loop reqMethods as req {
-            opKey := "$typeop:" + targetOwnerKey + "." + req.name;
+            opKey := (if req.isStatic { "$statictypeop:" } else { "$typeop:" }) + targetOwnerKey + "." + req.name;
             opCands := sym.findFunctions(functions, opKey);
             if opCands.length() == 0 {
                 if req.hasDefault {
@@ -1887,16 +1931,24 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
                     chosenEffParams = effActParams;
                     chosenEffResult = effActResult;
                 }
-                if opCands.length() > 1 and contexts.extractCtxKindFromParams(effActParams) == "" and fInfo.count == req.paramCount + 1 {
-                    cParts := splitPipeEntries(effActParams, fInfo.count);
-                    cRecvRaw := paramKindOf(cParts[0]);
-                    cRecvMut := cRecvRaw.startsWithAt(0, "mut ");
-                    var allMatch := cRecvMut == req.recvMut and isCompatibleKind(req.result, effActResult);
+                expectedCandCount := if req.isStatic { req.paramCount } else { req.paramCount + 1 };
+                if opCands.length() > 1 and contexts.extractCtxKindFromParams(effActParams) == "" and fInfo.count == expectedCandCount {
+                    cParts := if fInfo.count > 0 { splitPipeEntries(effActParams, fInfo.count) } else {
+                        emptyCP: List<String> = [];
+                        emptyCP
+                    };
+                    var allMatch := isCompatibleKind(req.result, effActResult);
+                    if not req.isStatic and allMatch {
+                        cRecvRaw := paramKindOf(cParts[0]);
+                        cRecvMut := cRecvRaw.startsWithAt(0, "mut ");
+                        if cRecvMut =!= req.recvMut { allMatch = false; }
+                    }
                     if allMatch {
                         var pi := 0;
+                        pShift := if req.isStatic { 0 } else { 1 };
                         loop pi < req.paramCount {
                             rP := paramKindOf(splitPipeEntries(req.params, req.paramCount)[pi]);
-                            aP := paramKindOf(cParts[pi + 1]);
+                            aP := paramKindOf(cParts[pi + pShift]);
                             if rP.startsWithAt(0, "mut ") =!= aP.startsWithAt(0, "mut ") or not isCompatibleKind(
                             (if rP.startsWithAt(0, "mut ") { rP.slice(4, rP.length()) } else { rP }),
                             (if aP.startsWithAt(0, "mut ") { aP.slice(4, aP.length()) } else { aP })
@@ -1931,7 +1983,8 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
             assocBindings = assocBindings,
             methods = bindings,
             isPub = isPub,
-            declModule = moduleKey
+            declModule = moduleKey,
+            declAt = implStart
         };
         afterSemi := skipTrivia(source, delimPos + 1, prefix);
         return ParsedImplHeader {
@@ -2111,7 +2164,8 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
         assocBindings = assocBindings,
         methods = bindings,
         isPub = isPub,
-        declModule = moduleKey
+        declModule = moduleKey,
+        declAt = implStart
     };
     afterBlock := skipTrivia(source, braceEndPos, prefix);
     afterEnd := if afterBlock < size and source.at(afterBlock) == ";" { skipTrivia(source, afterBlock + 1, prefix) } else { afterBlock };
@@ -3199,6 +3253,44 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             intValue = upg.intValue, textValue = upgText, initState = upg.initState));
         }
         var fnParamSeedBag := "";
+        rawTplParamEntries := if tpl.paramCount > 0 { splitPipeEntries(tpl.params, tpl.paramCount) } else {
+            emptyTplP: List<String> = [];
+            emptyTplP
+        };
+        monoBindMap := types.decodeImplBindings(inst.bindingsEncoded);
+        var defaultSelfIfaceKind := "";
+        if tpl.typeOpKey.startsWithAt(0, "$implop:") {
+            var dDot := -1;
+            var dScan := 8;
+            loop true {
+                nd := tpl.typeOpKey.indexOf(".", dScan);
+                if nd < 0 { break; }
+                dDot = nd;
+                dScan = nd + 1;
+            }
+            if dDot > 8 {
+                impKeyD := tpl.typeOpKey.slice(8, dDot);
+                impD := interfaces.findImplByKey(impKeyD);
+                if impD.found {
+                    rawIArgs := if impD.def.ifaceArgsCsv == "" {
+                        emptyIA: List<String> = [];
+                        emptyIA
+                    } else {
+                        types.splitTopLevelKinds(impD.def.ifaceArgsCsv)
+                    };
+                    mut subIArgs: List<String> = [];
+                    loop rawIArgs as ia {
+                        mut subIArgs.pushBack(if impD.def.genericParams =!= "" and inst.bindingsEncoded =!= "" {
+                            types.substCanonicalKind(impD.def.genericParams, ia, monoBindMap)
+                        } else {
+                            ia
+                        });
+                    }
+                    defaultSelfIfaceKind = types.buildInterfaceKind(impD.def.ifaceKey, subIArgs);
+                }
+            }
+        }
+        var mpIdx := 0;
         loop splitPipeEntries(inst.substParams, tpl.paramCount) as entry {
             parameterName := paramNameOf(entry);
             rawParamKind := paramKindOf(entry);
@@ -3213,11 +3305,35 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             runtime := if (isMutParam and not isBorrowView and target == TARGET_C) or isConstPtrParam { "(*lite_" + pRuntime + ")" }
             else if isMutParam and types.isRecordOrDistinctRecord(parameterKind) { "lite_" + pRuntime + ".v" }
             else { "lite_" + pRuntime };
+            var paramTextVal := if isBorrowView { "borrow_param:" } else { "" };
+            mut boundIfaceList: List<String> = [];
+            if mpIdx < rawTplParamEntries.length() and tpl.genericParams =!= "" {
+                rawTplK := paramKindOf(rawTplParamEntries[mpIdx]);
+                rawTplBase := if rawTplK.startsWithAt(0, "mut ") { rawTplK.slice(4, rawTplK.length()) } else { rawTplK };
+                if types.isGenericParamName(tpl.genericParams, rawTplBase) {
+                    cRaw := types.typeParamConstraintKind(tpl.genericParams, rawTplBase);
+                    if cRaw =!= "" {
+                        cEff := types.substCanonicalKind(tpl.genericParams, cRaw, monoBindMap);
+                        loop types.allConstraintMembers(cEff) as cm {
+                            if types.isInterfaceKind(cm) and not boundIfaceList.contains(cm) {
+                                mut boundIfaceList.pushBack(cm);
+                            }
+                        }
+                    }
+                }
+            }
+            if mpIdx == 0 and defaultSelfIfaceKind =!= "" and not boundIfaceList.contains(defaultSelfIfaceKind) and tpl.bodyStart == 1 {
+                mut boundIfaceList.pushBack(defaultSelfIfaceKind);
+            }
+            if boundIfaceList.length() > 0 {
+                paramTextVal = paramTextVal + "$iface_bounds:" + boundIfaceList.join("\t") + ";";
+            }
             fnParamSeedBag = appendPipeBag(fnParamSeedBag, parameterName);
             mut blockDecls.pushBack((name = parameterName, depth = 1));
             mut locals.pushBack((name = parameterName, runtime = runtime, kind = parameterKind,
             mutable = false, writable = isMutParam, depth = 1, constant = false, code = runtime,
-            intValue = 0, textValue = if isBorrowView { "borrow_param:" } else { "" }, initState = INIT_STATE_INIT));
+            intValue = 0, textValue = paramTextVal, initState = INIT_STATE_INIT));
+            mpIdx = mpIdx + 1;
         }
         bindFunctionContextSlots(target, source, tpl.declAt, prefix, monoCtxKind, if target == TARGET_C { "lite_ctx" } else { "lite$ctx" }, fnParamSeedBag, mut locals, mut blockDecls);
         registerFnAmbientDefaultInit(target, source, tpl.declAt, prefix, inst.runtime, monoCtxKind, locals, functions);
@@ -3300,6 +3416,19 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 intValue = valInt, textValue = valText, initState = INIT_STATE_INIT));
             } else {
                 mut aliases.pushBack((name = b.name, target = "$Kind:" + b.kind, at = tpl.declAt, end = tpl.declAt, depth = 1));
+                if tpl.genericParams =!= "" {
+                    cRawB := types.typeParamConstraintKind(tpl.genericParams, b.name);
+                    if cRawB =!= "" {
+                        cEffB := types.substCanonicalKind(tpl.genericParams, cRawB, monoBindMap);
+                        mut bIfaces: List<String> = [];
+                        loop types.allConstraintMembers(cEffB) as cm {
+                            if types.isInterfaceKind(cm) and not bIfaces.contains(cm) { mut bIfaces.pushBack(cm); }
+                        }
+                        if bIfaces.length() > 0 {
+                            mut aliases.pushBack((name = "$tparam_ifaces:" + b.name, target = bIfaces.join("\t"), at = tpl.declAt, end = tpl.declAt, depth = 1));
+                        }
+                    }
+                }
             }
         }
         if types.hasComptimeValueParam(tpl.genericParams) {

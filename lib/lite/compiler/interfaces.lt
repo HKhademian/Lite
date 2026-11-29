@@ -15,11 +15,12 @@ pub ImplAssocBinding := record {
     kind: String;
 };
 
-/** One required method signature in an interface definition (`params` encodes non-receiver params as `|`). */
+/** One required method signature in an interface definition (`params` encodes non-receiver params as `|`, or all params when `isStatic`). */
 pub InterfaceMethod := record {
     name: String;
     recvName: String;
     recvMut: Bool;
+    isStatic: Bool;
     params: String;
     paramCount: Int;
     result: String;
@@ -60,6 +61,7 @@ pub ImplDef := record {
     methods: List<ImplMethodBinding>;
     isPub: Bool;
     declModule: String;
+    declAt: Int;
 };
 
 mut interfaceDefs: List<InterfaceDef> = [];
@@ -157,7 +159,7 @@ pub findBindingInImpl := fn(def: ImplDef, methodName: String): (found: Bool, bin
 pub findImplByKey := fn(key: String): (found: Bool, def: ImplDef) {
     emptyDef := ImplDef {
         key = "", ifaceKey = "", ifaceArgsCsv = "", targetOwnerKey = "",
-        targetPattern = "", genericParams = "", assocBindings = [], methods = [], isPub = false, declModule = ""
+        targetPattern = "", genericParams = "", assocBindings = [], methods = [], isPub = false, declModule = "", declAt = -1
     };
     idx := implByKey.getOr(key, -1);
     if idx < 0 { return (found = false, def = emptyDef); }
@@ -238,15 +240,16 @@ pub encodeInterfaceMeta := fn(def: InterfaceDef): String {
     mut mParts: List<String> = [];
     loop def.methods as m {
         mut mParts.pushBack(encodeParts([
-            m.name,
-            if m.recvMut { "1" } else { "0" },
-            m.params,
-            m.paramCount.toText(),
-            m.result,
-            m.recvName,
-            if m.hasDefault { "1" } else { "0" },
-            m.defaultBody,
-            m.defaultPrefix
+        m.name,
+        if m.recvMut { "1" } else { "0" },
+        m.params,
+        m.paramCount.toText(),
+        m.result,
+        m.recvName,
+        if m.hasDefault { "1" } else { "0" },
+        m.defaultBody,
+        m.defaultPrefix,
+        if m.isStatic { "1" } else { "0" }
         ]));
     }
     mut aParts: List<String> = [];
@@ -254,15 +257,15 @@ pub encodeInterfaceMeta := fn(def: InterfaceDef): String {
         mut aParts.pushBack(encodeParts([a.name, a.bound, a.defaultKind]));
     }
     "@ifacedef:" + encodeParts([
-        def.key,
-        def.name,
-        def.moduleKey,
-        def.genericParams,
-        if def.isObjectSafe { "1" } else { "0" },
-        def.unsafeReason,
-        def.declAt.toText(),
-        encodeParts(mParts),
-        encodeParts(aParts)
+    def.key,
+    def.name,
+    def.moduleKey,
+    def.genericParams,
+    if def.isObjectSafe { "1" } else { "0" },
+    def.unsafeReason,
+    def.declAt.toText(),
+    encodeParts(mParts),
+    encodeParts(aParts)
     ])
 };
 
@@ -282,8 +285,9 @@ pub decodeInterfaceMeta := fn(raw: String): (ok: Bool, def: InterfaceDef) {
         if mp.length() < 5 { continue; }
         mut methods.pushBack(InterfaceMethod {
             name = mp[0],
-            recvName = if mp.length() >= 9 and mp[5] =!= "" { mp[5] } else { "self" },
+            recvName = if mp.length() >= 9 { mp[5] } else { "self" },
             recvMut = mp[1] == "1",
+            isStatic = mp.length() >= 10 and mp[9] == "1",
             params = mp[2],
             paramCount = parseDec(mp[3], 0, mp[3].length()),
             result = mp[4],
@@ -323,9 +327,9 @@ pub encodeImplMeta := fn(def: ImplDef): String {
     mut mParts: List<String> = [];
     loop def.methods as m {
         mut mParts.pushBack(encodeParts([
-            m.name,
-            m.fnKey,
-            if m.recvMut { "1" } else { "0" }
+        m.name,
+        m.fnKey,
+        if m.recvMut { "1" } else { "0" }
         ]));
     }
     mut aParts: List<String> = [];
@@ -333,16 +337,17 @@ pub encodeImplMeta := fn(def: ImplDef): String {
         mut aParts.pushBack(encodeParts([a.name, a.kind]));
     }
     "@impldef:" + encodeParts([
-        def.key,
-        def.ifaceKey,
-        def.ifaceArgsCsv,
-        def.targetOwnerKey,
-        def.targetPattern,
-        def.genericParams,
-        if def.isPub { "1" } else { "0" },
-        def.declModule,
-        encodeParts(mParts),
-        encodeParts(aParts)
+    def.key,
+    def.ifaceKey,
+    def.ifaceArgsCsv,
+    def.targetOwnerKey,
+    def.targetPattern,
+    def.genericParams,
+    if def.isPub { "1" } else { "0" },
+    def.declModule,
+    encodeParts(mParts),
+    encodeParts(aParts),
+    def.declAt.toText()
     ])
 };
 
@@ -350,7 +355,7 @@ pub encodeImplMeta := fn(def: ImplDef): String {
 pub decodeImplMeta := fn(raw: String): (ok: Bool, def: ImplDef) {
     emptyDef := ImplDef {
         key = "", ifaceKey = "", ifaceArgsCsv = "", targetOwnerKey = "",
-        targetPattern = "", genericParams = "", assocBindings = [], methods = [], isPub = false, declModule = ""
+        targetPattern = "", genericParams = "", assocBindings = [], methods = [], isPub = false, declModule = "", declAt = -1
     };
     if not raw.startsWithAt(0, "@impldef:") { return (ok = false, def = emptyDef); }
     top := decodeParts(raw.slice(9, raw.length()));
@@ -388,6 +393,7 @@ pub decodeImplMeta := fn(raw: String): (ok: Bool, def: ImplDef) {
         assocBindings = assocBindings,
         methods = methods,
         isPub = top[6] == "1",
-        declModule = top[7]
+        declModule = top[7],
+        declAt = if top.length() >= 11 { parseDec(top[10], 0, top[10].length()) } else { -1 }
     })
 };
