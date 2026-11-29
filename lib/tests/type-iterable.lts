@@ -1,0 +1,116 @@
+/* Standalone tests for `type/iterable` (`Iterator<T>`, `Iterable<T, I>`, and built-in container iterators) prior to loop hooks. */
+
+test := import "core/test";
+{ Range } := import "type/indexable";
+{ Iterator, Iterable, RangeIter, ListIter, MapEntry, MapIter } := import "type/iterable";
+
+/* 1. Range.iter() / RangeIter.next() */
+r := Range { start = 2, end = 5 };
+mut rit := r.iter();
+mut rVals: List<Int> = [];
+loop true {
+    match mut rit.next() {
+        .Some(v) { mut rVals.pushBack(v); }
+        .None { break; }
+    }
+}
+test.checkText("RangeIter yields 2,3,4", "2,3,4", rVals.map(fn(x: Int): String { x.toText() }).join(","));
+
+/* 2. List<Int>.iter() */
+nums: List<Int> = [10, 20, 30];
+mut lit := nums.iter();
+var lSum := 0;
+loop true {
+    match mut lit.next() {
+        .Some(v) { lSum = lSum + v; }
+        .None { break; }
+    }
+}
+test.checkInt("ListIter sum", 60, lSum);
+
+/* 3. [Int; 3].iter() */
+arr: [Int; 3] = [4, 5, 6];
+mut ait := arr.iter();
+var aSum := 0;
+loop true {
+    match mut ait.next() {
+        .Some(v) { aSum = aSum + v; }
+        .None { break; }
+    }
+}
+test.checkInt("ArrayIter sum", 15, aSum);
+
+/* 4. Set<String>.iter() */
+mut s: Set<String> = ["a", "b", "c"];
+mut sit := s.iter();
+mut sOut: List<String> = [];
+loop true {
+    match mut sit.next() {
+        .Some(v) { mut sOut.pushBack(v); }
+        .None { break; }
+    }
+}
+test.checkText("SetIter values", "a,b,c", sOut.join(","));
+
+/* 5. Map<String, Int>.iter() */
+mut m: Map<String, Int> = ["x" = 1, "y" = 2];
+mut mit := m.iter();
+var mSum := 0;
+mut mKeys: List<String> = [];
+loop true {
+    match mut mit.next() {
+        .Some(e) {
+            mut mKeys.pushBack(e.key);
+            mSum = mSum + e.value;
+        }
+        .None { break; }
+    }
+}
+test.checkText("MapIter keys", "x,y", mKeys.join(","));
+test.checkInt("MapIter sum", 3, mSum);
+
+/* 6. Custom user-defined Iterator + Iterable (Fibonacci sequence) */
+FibIter := record {
+    a: Int;
+    b: Int;
+    rem: Int;
+};
+
+impl FibIter as Iterator<Int> {
+    next := fn(self: mut Self): Option<Int> {
+        if self.rem <= 0 { return .None; }
+        v := self.a;
+        nxt := self.a + self.b;
+        self.a = self.b;
+        self.b = nxt;
+        self.rem = self.rem - 1;
+        .Some(v)
+    };
+};
+
+FibSeq := record {
+    count: Int;
+};
+
+impl FibSeq as Iterable<Int, FibIter> {
+    iter := fn(self: Self): FibIter {
+        FibIter { a = 0, b = 1, rem = self.count }
+    };
+};
+
+collectAll := fn<T: Type, I: Type<Iterator<T>>, C: Type<Iterable<T, I>>>(src: C): List<T> {
+    mut it := src.iter();
+    mut out: List<T> = [];
+    loop true {
+        match mut it.next() {
+            .Some(v) { mut out.pushBack(v); }
+            .None { break; }
+        }
+    }
+    out
+};
+
+fibs := collectAll<Int, FibIter, FibSeq>(FibSeq { count = 7 });
+test.checkText("Custom FibSeq Iterable", "0,1,1,2,3,5,8", fibs.map(fn(x: Int): String { x.toText() }).join(","));
+
+test.done("type-iterable");

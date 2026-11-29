@@ -7125,18 +7125,24 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
             if argKinds.length() =!= paramSpecs.length() {
                 syntax.failAt(errSource, nameStart, prefix, "generic type " + name + " expects " + paramSpecs.length().toText() + " comptime argument(s), got " + argKinds.length().toText());
             }
+            mut chkBinds: Map<String, String>;
+            var cbi := 0;
+            loop cbi < paramSpecs.length() {
+                mut chkBinds.set(paramSpecs[cbi].name, argKinds[cbi]);
+                cbi = cbi + 1;
+            }
             var chkIdx := 0;
             loop chkIdx < paramSpecs.length() {
                 cSpec := paramSpecs[chkIdx];
                 if isTypeConstraintKind(cSpec.kind) {
-                    constraint := typeConstraintUnion(cSpec.kind);
+                    constraint := substCanonicalKind(resolvedTplParamsCsv, typeConstraintUnion(cSpec.kind), chkBinds);
                     argK := argKinds[chkIdx];
                     if isGenericParamName(genericType, argK) {
                         outerC := typeParamConstraintKind(genericType, argK);
                         if outerC == "" or not constraintIsSubset(outerC, constraint) {
                             syntax.failAt(errSource, nameStart, prefix, "type " + argK + " does not satisfy constraint " + displayKind(constraint) + " for parameter " + cSpec.name);
                         }
-                    } else if not kindHasAnyGenericParam(genericType, argK) {
+                    } else if not kindHasAnyGenericParam(genericType, argK) and not kindHasAnyGenericParam(genericType, constraint) {
                         if not typeSatisfiesConstraint(argK, constraint) {
                             syntax.failAt(errSource, nameStart, prefix, "type " + displayKind(argK) + " does not satisfy constraint " + displayKind(constraint) + " for parameter " + cSpec.name);
                         }
@@ -7403,17 +7409,18 @@ pub resolveComptimeParamSpecs := fn(source: String, position: Int, prefix: Strin
             mut shellParts.pushBack(spec0.name + "=" + res0.kind);
         }
     }
-    allShellCsv := shellParts.join(",");
     mut out: List<String> = [];
     emptySeen: List<String> = [];
+    var specIdx := 0;
     loop specs as spec {
         if spec.kind == "" {
             mut out.pushBack(spec.name);
         } else if isTypeConstraintKind(spec.kind) {
+            curShellCsv := shellParts.join(",");
             rawBounds := typeConstraintUnion(spec.kind);
             mut boundKinds: List<String> = [];
             loop splitTopLevelCommaRaw(rawBounds, prefix) as rb {
-                bParsed := parseTypeWithSeen(source, position, false, rb, 0, prefix, aliases, "constraint", allShellCsv, emptySeen);
+                bParsed := parseTypeWithSeen(source, position, false, rb, 0, prefix, aliases, "constraint", curShellCsv, emptySeen);
                 if syntax.skipTrivia(rb, bParsed.next, prefix) < rb.length() {
                     syntax.failAt(source, position, prefix, "unexpected text after type constraint");
                 }
@@ -7426,7 +7433,9 @@ pub resolveComptimeParamSpecs := fn(source: String, position: Int, prefix: Strin
             if not inter.ok {
                 syntax.failAt(source, position, prefix, "unsatisfiable empty type constraint on parameter " + spec.name);
             }
-            mut out.pushBack(spec.name + "=Type<" + inter.kind + ">");
+            resolvedSpec := spec.name + "=Type<" + inter.kind + ">";
+            mut out.pushBack(resolvedSpec);
+            mut shellParts.setAt(specIdx, resolvedSpec);
         } else {
             res := resolveDiscreteType(aliases, spec.kind, prefix);
             if not res.ok {
@@ -7434,6 +7443,7 @@ pub resolveComptimeParamSpecs := fn(source: String, position: Int, prefix: Strin
             }
             mut out.pushBack(spec.name + "=" + res.kind);
         }
+        specIdx = specIdx + 1;
     }
     out.join(",")
 };
@@ -9428,18 +9438,24 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
         if argKinds.length() =!= paramSpecs.length() {
             return (ok = false, kind = "", next = afterClose);
         }
+        mut chkBinds: Map<String, String>;
+        var cbi := 0;
+        loop cbi < paramSpecs.length() {
+            mut chkBinds.set(paramSpecs[cbi].name, argKinds[cbi]);
+            cbi = cbi + 1;
+        }
         var chkIdx := 0;
         loop chkIdx < paramSpecs.length() {
             cSpec := paramSpecs[chkIdx];
             if isTypeConstraintKind(cSpec.kind) {
-                constraint := typeConstraintUnion(cSpec.kind);
+                constraint := substCanonicalKind(resolvedTplParamsCsv, typeConstraintUnion(cSpec.kind), chkBinds);
                 argK := argKinds[chkIdx];
                 if isGenericParamName(genericType, argK) {
                     outerC := typeParamConstraintKind(genericType, argK);
                     if outerC == "" or not constraintIsSubset(outerC, constraint) {
                         return (ok = false, kind = "", next = afterClose);
                     }
-                } else if not kindHasAnyGenericParam(genericType, argK) {
+                } else if not kindHasAnyGenericParam(genericType, argK) and not kindHasAnyGenericParam(genericType, constraint) {
                     if not typeSatisfiesConstraint(argK, constraint) {
                         return (ok = false, kind = "", next = afterClose);
                     }

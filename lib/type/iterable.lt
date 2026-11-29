@@ -1,0 +1,116 @@
+/* Standard iteration contracts (`Iterator<T>`, `Iterable<T, I>`) and built-in container iterators.
+ *
+ * Ownership and mutation policy:
+ * - `Iterable.iter(self: Self)` constructs an owned value-semantic cursor `I`.
+ * - Because `self` is read-only and value-semantic, mutating the source container
+ *   during a `loop xs as x` loop cannot invalidate the active cursor.
+ * - Iteration terminates when `mut it.next()` returns `Option<T>.None`.
+ */
+
+{ Option } := import "./option";
+{ Range } := import "./indexable";
+{ List } := import "./list";
+{ Map } := import "./map";
+{ Set } := import "./set";
+
+/** Stateful single-pass cursor yielding elements of type `T` until `.None`. */
+pub Iterator := interface<T: Type> {
+    next: fn(self: mut Self): Option<T>;
+};
+
+/** Value container or generator capable of producing an `Iterator<T>` cursor `I`. */
+pub Iterable := interface<T: Type, I: Type<Iterator<T>>> {
+    iter: fn(self: Self): I;
+};
+
+/* --- Range iterator --- */
+
+/** Half-open integer range iterator over `[cur..end)`. */
+pub RangeIter := record {
+    cur: Int;
+    end: Int;
+};
+
+pub impl RangeIter as Iterator<Int> {
+    next := fn(self: mut Self): Option<Int> {
+        if self.cur >= self.end { return .None; }
+        v := self.cur;
+        self.cur = self.cur + 1;
+        .Some(v)
+    };
+};
+
+pub impl Range as Iterable<Int, RangeIter> {
+    iter := fn(self: Self): RangeIter {
+        RangeIter { cur = self.start, end = self.end }
+    };
+};
+
+/* --- List<T> iterator --- */
+
+/** Value-snapshot forward iterator over a `List<T>`. */
+pub ListIter := record<T: Type> {
+    items: List<T>;
+    index: Int;
+};
+
+pub impl<T: Type> ListIter<T> as Iterator<T> {
+    next := fn(self: mut Self): Option<T> {
+        if self.index >= self.items.length() { return .None; }
+        v := self.items[self.index];
+        self.index = self.index + 1;
+        .Some(v)
+    };
+};
+
+pub impl<T: Type> List<T> as Iterable<T, ListIter<T>> {
+    iter := fn(self: Self): ListIter<T> {
+        ListIter<T> { items = self, index = 0 }
+    };
+};
+
+/* --- Array<T, N> iterator --- */
+
+pub impl<T: Type, N: Int> [T; N] as Iterable<T, ListIter<T>> {
+    iter := fn(self: Self): ListIter<T> {
+        ListIter<T> { items = self.toList(), index = 0 }
+    };
+};
+
+/* --- Set<T> iterator --- */
+
+pub impl<T: Type> Set<T> as Iterable<T, ListIter<T>> {
+    iter := fn(self: Self): ListIter<T> {
+        ListIter<T> { items = self.values(), index = 0 }
+    };
+};
+
+/* --- Map<K, V> iterator --- */
+
+/** Key-value pair yielded by `MapIter<K, V>`. */
+pub MapEntry := record<K: Type, V: Type> {
+    key: K;
+    value: V;
+};
+
+/** Insertion-order forward iterator over a `Map<K, V>`. */
+pub MapIter := record<K: Type, V: Type> {
+    keys: List<K>;
+    vals: List<V>;
+    index: Int;
+};
+
+pub impl<K: Type, V: Type> MapIter<K, V> as Iterator<MapEntry<K, V>> {
+    next := fn(self: mut Self): Option<MapEntry<K, V>> {
+        if self.index >= self.keys.length() { return .None; }
+        e := MapEntry<K, V> { key = self.keys[self.index], value = self.vals[self.index] };
+        self.index = self.index + 1;
+        .Some(e)
+    };
+};
+
+pub impl<K: Type, V: Type> Map<K, V> as Iterable<MapEntry<K, V>, MapIter<K, V>> {
+    iter := fn(self: Self): MapIter<K, V> {
+        MapIter<K, V> { keys = self.keys(), vals = self.values(), index = 0 }
+    };
+};
