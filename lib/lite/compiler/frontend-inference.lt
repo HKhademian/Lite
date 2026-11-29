@@ -1362,6 +1362,28 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
             position = position + 1;
         } else if ch == "(" or ch == "[" {
             if depth == 0 and parenDepth == 0 {
+                if ch == "(" {
+                    parenHead := syntax.scanAttachedOwnerHead(source, position, prefix);
+                    if parenHead.ok {
+                        valStartP := syntax.skipTrivia(source, parenHead.colonEqPos + 2, prefix);
+                        if source.wordAt(valStartP, "fn") {
+                            headerPosP := syntax.skipTrivia(source, valStartP + 2, prefix);
+                            mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_TYPE_OP, name = "$head." + parenHead.opName, runtime = "", code = "",
+                            intValue = position, textValue = headerPosP.toText()));
+                            skippedFnP := skipFnExprSpan(source, headerPosP, size, prefix, not hasInnerAlias or not hasInnerFn);
+                            if not hasInnerAlias and skippedFnP.hasInnerAlias {
+                                hasInnerAlias = true;
+                                mut decls.pushBack((kind = ir.DECL_KIND_HAS_INNER_ALIAS, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
+                            }
+                            if not hasInnerFn and skippedFnP.hasInnerFn {
+                                hasInnerFn = true;
+                                mut decls.pushBack((kind = ir.DECL_KIND_HAS_INNER_FN, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
+                            }
+                            position = skippedFnP.next;
+                            continue;
+                        }
+                    }
+                }
                 patEnd := if ch == "(" { syntax.scanParenEnd(source, position, prefix) } else { syntax.scanBracketEnd(source, position, prefix) };
                 afterPat := if patEnd >= 0 { syntax.skipTrivia(source, patEnd, prefix) } else { -1 };
                 if afterPat >= 0 and source.startsWithAt(afterPat, ":=") {
@@ -1390,30 +1412,19 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                         continue;
                     }
                 }
-                if declStart < size and source.at(declStart).isNameStart() {
+                pubHead := syntax.scanAttachedOwnerHead(source, declStart, prefix);
+                if pubHead.ok {
+                    valStart := syntax.skipTrivia(source, pubHead.colonEqPos + 2, prefix);
+                    qualName := (if pubHead.isParen { "$paren@" + declStart.toText() } else { pubHead.ownerName }) + "." + pubHead.opName;
+                    if source.wordAt(valStart, "fn") {
+                        mut decls.pushBack((kind = ir.DECL_KIND_PUB_TYPE_OP, name = qualName, runtime = "", code = "", intValue = declStart, textValue = ""));
+                    } else {
+                        mut decls.pushBack((kind = ir.DECL_KIND_PUB_VAL, name = qualName, runtime = "", code = "", intValue = declStart, textValue = ""));
+                    }
+                } else if declStart < size and source.at(declStart).isNameStart() {
                     declEnd := source.skipName(declStart);
                     operator := syntax.skipTrivia(source, declEnd, prefix);
-                    if operator < size and source.at(operator) == "." {
-                        opStart := syntax.skipTrivia(source, operator + 1, prefix);
-                        var opScan := opStart;
-                        if opScan < size and source.at(opScan) == "$" { opScan = opScan + 1; }
-                        if opScan < size and source.at(opScan).isNameStart() {
-                            opEnd := source.skipName(opScan);
-                            var afterOp := syntax.skipTrivia(source, opEnd, prefix);
-                            if afterOp < size and source.at(afterOp) == ":" and not source.startsWithAt(afterOp, ":=") {
-                                afterOp = syntax.skipTrivia(source, skipTypeAnnotationBeforeColonEq(source, afterOp + 1, size, prefix), prefix);
-                            }
-                            if source.startsWithAt(afterOp, ":=") {
-                                valStart := syntax.skipTrivia(source, afterOp + 2, prefix);
-                                qualName := source.slice(declStart, declEnd) + "." + source.slice(opStart, opEnd);
-                                if source.wordAt(valStart, "fn") {
-                                    mut decls.pushBack((kind = ir.DECL_KIND_PUB_TYPE_OP, name = qualName, runtime = "", code = "", intValue = declStart, textValue = ""));
-                                } else {
-                                    mut decls.pushBack((kind = ir.DECL_KIND_PUB_VAL, name = qualName, runtime = "", code = "", intValue = 0, textValue = ""));
-                                }
-                            }
-                        }
-                    } else if source.startsWithAt(operator, ":=") {
+                    if source.startsWithAt(operator, ":=") {
                         valStart := syntax.skipTrivia(source, operator + 2, prefix);
                         declName := source.slice(declStart, declEnd);
                         if source.wordAt(valStart, "fn") {
@@ -1546,32 +1557,26 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                 mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_IMPL, name = "", runtime = "", code = "", intValue = nameStart, textValue = aliasPosition.toText()));
                 continue;
             }
-            if aliasPosition < size and source.at(aliasPosition) == "." {
-                opStart := syntax.skipTrivia(source, aliasPosition + 1, prefix);
-                var opScan := opStart;
-                if opScan < size and source.at(opScan) == "$" { opScan = opScan + 1; }
-                if opScan < size and source.at(opScan).isNameStart() {
-                    opEnd := source.skipName(opScan);
-                    afterOp := syntax.skipTrivia(source, opEnd, prefix);
-                    if source.startsWithAt(afterOp, ":=") {
-                        valStart := syntax.skipTrivia(source, afterOp + 2, prefix);
-                        if source.wordAt(valStart, "fn") {
-                            headerPos := syntax.skipTrivia(source, valStart + 2, prefix);
-                            qualName := name + "." + source.slice(opStart, opEnd);
-                            mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_TYPE_OP, name = qualName, runtime = "", code = "",
-                            intValue = nameStart, textValue = headerPos.toText()));
-                            skippedFn := skipFnExprSpan(source, headerPos, size, prefix, not hasInnerAlias or not hasInnerFn);
-                            if not hasInnerAlias and skippedFn.hasInnerAlias {
-                                hasInnerAlias = true;
-                                mut decls.pushBack((kind = ir.DECL_KIND_HAS_INNER_ALIAS, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
-                            }
-                            if not hasInnerFn and skippedFn.hasInnerFn {
-                                hasInnerFn = true;
-                                mut decls.pushBack((kind = ir.DECL_KIND_HAS_INNER_FN, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
-                            }
-                            position = skippedFn.next;
-                            continue;
+            if aliasPosition < size and (source.at(aliasPosition) == "." or source.at(aliasPosition) == "<") {
+                ownerHead := syntax.scanAttachedOwnerHead(source, nameStart, prefix);
+                if ownerHead.ok {
+                    valStart := syntax.skipTrivia(source, ownerHead.colonEqPos + 2, prefix);
+                    if source.wordAt(valStart, "fn") {
+                        headerPos := syntax.skipTrivia(source, valStart + 2, prefix);
+                        qualName := ownerHead.ownerName + "." + ownerHead.opName;
+                        mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_TYPE_OP, name = qualName, runtime = "", code = "",
+                        intValue = nameStart, textValue = headerPos.toText()));
+                        skippedFn := skipFnExprSpan(source, headerPos, size, prefix, not hasInnerAlias or not hasInnerFn);
+                        if not hasInnerAlias and skippedFn.hasInnerAlias {
+                            hasInnerAlias = true;
+                            mut decls.pushBack((kind = ir.DECL_KIND_HAS_INNER_ALIAS, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
                         }
+                        if not hasInnerFn and skippedFn.hasInnerFn {
+                            hasInnerFn = true;
+                            mut decls.pushBack((kind = ir.DECL_KIND_HAS_INNER_FN, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
+                        }
+                        position = skippedFn.next;
+                        continue;
                     }
                 }
             }

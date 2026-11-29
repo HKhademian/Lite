@@ -16429,7 +16429,32 @@ findAllTypeOps := fn(functions: List<FunctionInfo>, ownerKey: String, opName: St
 
 /** Returns nominal type ops for `ownerKey` plus visible scoped alias ops matching concrete `targetKind` or generic `aliasTplKind`. */
 findAllTypeOpsForKind := fn(functions: List<FunctionInfo>, ownerKey: String, targetKind: String, aliasTplKind: String, opName: String): List<Int> {
-    mut out: List<Int> = if ownerKey =!= "" { findAllTypeOps(functions, ownerKey, opName) } else { [] };
+    rawNom := if ownerKey =!= "" { findAllTypeOps(functions, ownerKey, opName) } else {
+        emptyNom: List<Int> = [];
+        emptyNom
+    };
+    mut out: List<Int> = [];
+    loop rawNom as oi {
+        ownPat := overloads.fnOwnerPatternFor(functions[oi].runtime);
+        if ownPat =!= "" and targetKind =!= "" {
+            if ownPat == targetKind {
+                mut out.pushBack(oi);
+            } else if ownPat.startsWithAt(0, "@gentpl:") {
+                pDecN := types.decodeLengthPrefixedAt(ownPat, 8);
+                if pDecN.next >= 0 {
+                    tplBodyN := ownPat.slice(pDecN.next, ownPat.length());
+                    mut tmpBN: Map<String, String>;
+                    if generics.unifyKindMut(pDecN.text, tplBodyN, targetKind, mut tmpBN) == "" {
+                        if findGenericConstraintError(pDecN.text, tmpBN, "") == "" {
+                            mut out.pushBack(oi);
+                        }
+                    }
+                }
+            }
+        } else {
+            mut out.pushBack(oi);
+        }
+    }
     mut seenRts: List<String> = [];
     loop out as oi {
         if functions[oi].runtime =!= "" { mut seenRts.pushBack(functions[oi].runtime); }
@@ -16603,6 +16628,14 @@ functions: List<FunctionInfo>, params: List<String>, inferMode: Bool
                     syntax.failAt(source, memberStart, prefix, "operation " + memberName + " requires " + types.displayKind(opInfo.result) + ", got " + types.displayKind(targetKind));
                 }
             }
+        } else if tpl.selfTarget.startsWithAt(0, "$Kind:") {
+            ownerPatKind := tpl.selfTarget.slice(6, tpl.selfTarget.length());
+            if generics.unifyKindMut(tpl.genericParams, ownerPatKind, targetKind, mut rawB) =!= "" {
+                if targetParamsCsv == "" {
+                    if inferMode { return (ok = false, initBindings = ""); }
+                    syntax.failAt(source, memberStart, prefix, "operation " + memberName + " requires " + types.displayKind(ownerPatKind) + ", got " + types.displayKind(targetKind));
+                }
+            }
         } else if tpl.selfTarget.startsWithAt(0, "@gentpl:") {
             pDec := types.decodeLengthPrefixedAt(tpl.selfTarget, 8);
             ownerParamsCsv := pDec.text;
@@ -16687,6 +16720,7 @@ parseTypeOpDotCall := fn(target: String, source: String, labelStart: Int, openPa
         return parseCoreTypeOpHardCall(target, source, labelStart, openParen, receiver, recvLocalIdx, info.runtime, opLabel, isMutRecv or (isSplitAt and explicitMut), prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
     }
     isGenOp := info.runtime.startsWithAt(0, "$gen:");
+    var callOpenPos := openParen;
     var initGenBindings := "";
     var concreteRecvExpected := baseExpected;
     if isGenOp {
@@ -16700,6 +16734,84 @@ parseTypeOpDotCall := fn(target: String, source: String, labelStart: Int, openPa
         uErr := generics.unifyKindMut(tpl.genericParams, baseExpected, receiver.kind, mut recvBindings);
         if uErr =!= "" {
             syntax.failAt(source, labelStart, prefix, "operation " + opLabel + " requires " + types.displayKind(baseExpected) + ", got " + types.displayKind(receiver.kind));
+        }
+        if callOpenPos < source.length() and source.at(callOpenPos) == "<" {
+            allDotSpecs := types.splitParamSpecs(tpl.genericParams);
+            mut remDotSpecs: List<(name: String, kind: String)> = [];
+            loop allDotSpecs as sp {
+                if not recvBindings.has(sp.name) {
+                    mut remDotSpecs.pushBack(sp);
+                }
+            }
+            var tpCur := syntax.skipTrivia(source, callOpenPos + 1, prefix);
+            if tpCur >= source.length() or source.at(tpCur) == ">" {
+                syntax.failAt(source, tpCur, prefix, "expected at least one type argument in call to " + opLabel);
+            }
+            mut expDotKinds: List<String> = [];
+            var tpI := 0;
+            loop true {
+                if tpI >= remDotSpecs.length() {
+                    if inferMode {
+                        return (kind = "", code = "", intValue = 0, textValue = "", constant = false, next = labelStart);
+                    }
+                    syntax.failAt(source, tpCur, prefix, "operation " + opLabel + " expects " + remDotSpecs.length().toText() + " comptime argument(s)");
+                }
+                pSpec := remDotSpecs[tpI];
+                if types.isTypeParamKind(pSpec.kind) {
+                    if inferMode {
+                        emptySeenDotT: List<String> = [];
+                        canT := types.canResolveTypeAt(source, tpCur, prefix, aliases, "", emptySeenDotT, 32);
+                        if not canT.ok {
+                            return (kind = "", code = "", intValue = 0, textValue = "", constant = false, next = labelStart);
+                        }
+                        mut expDotKinds.pushBack(canT.kind);
+                        tpCur = syntax.skipTrivia(source, canT.next, prefix);
+                    } else {
+                        pT := types.parseTypeAt(source, tpCur, prefix, aliases, "type argument", "");
+                        mut expDotKinds.pushBack(pT.kind);
+                        tpCur = syntax.skipTrivia(source, pT.next, prefix);
+                    }
+                } else {
+                    valArg := types.parseComptimeValueArg(source, tpCur, prefix, aliases, "", pSpec.kind);
+                    if not valArg.ok {
+                        if inferMode {
+                            return (kind = "", code = "", intValue = 0, textValue = "", constant = false, next = labelStart);
+                        }
+                        syntax.failAt(source, valArg.errPos, prefix, valArg.errMsg);
+                    }
+                    mut expDotKinds.pushBack(valArg.token);
+                    tpCur = syntax.skipTrivia(source, valArg.next, prefix);
+                }
+                tpI = tpI + 1;
+                if tpCur < source.length() and source.at(tpCur) == "," {
+                    tpCur = syntax.skipTrivia(source, tpCur + 1, prefix);
+                    if tpCur < source.length() and source.at(tpCur) == ">" { break; }
+                } else {
+                    break;
+                }
+            }
+            if tpCur >= source.length() or source.at(tpCur) =!= ">" {
+                if inferMode {
+                    return (kind = "", code = "", intValue = 0, textValue = "", constant = false, next = labelStart);
+                }
+                syntax.failAt(source, tpCur, prefix, "expected > after type arguments in call to " + opLabel);
+            }
+            nextOpen := syntax.skipTrivia(source, tpCur + 1, prefix);
+            if nextOpen >= source.length() or source.at(nextOpen) =!= "(" {
+                if inferMode {
+                    return (kind = "", code = "", intValue = 0, textValue = "", constant = false, next = labelStart);
+                }
+                syntax.failAt(source, nextOpen, prefix, "expected ( after type arguments in call to " + opLabel);
+            }
+            if expDotKinds.length() =!= remDotSpecs.length() {
+                syntax.failAt(source, callOpenPos, prefix, "operation " + opLabel + " expects " + remDotSpecs.length().toText() + " comptime argument(s), got " + expDotKinds.length().toText());
+            }
+            var ei := 0;
+            loop ei < remDotSpecs.length() {
+                mut recvBindings.set(remDotSpecs[ei].name, expDotKinds[ei]);
+                ei = ei + 1;
+            }
+            callOpenPos = nextOpen;
         }
         cErr := findGenericConstraintError(tpl.genericParams, recvBindings, "");
         if cErr =!= "" {
@@ -16765,7 +16877,7 @@ parseTypeOpDotCall := fn(target: String, source: String, labelStart: Int, openPa
         recvCode = ctx.readOnlyArgWithSnapshot(target, concreteRecvExpected, receiver.kind, receiver.code, recvNeedsSnap);
     }
     calleeDisp := types.displayKind(receiver.kind) + "." + opLabel;
-    callRes := parseUserOrIndirectCallWithRecv(target, source, openParen, labelStart, true, calleeDisp, info.runtime, params, info.first + 1, info.count - 1, info.result, contexts.fnContextFor(info.runtime), true, recvCode, recvWritebackLocal, recvWritebackBox, recvWritebackStmt, recvWritebackKind, recvRootRt, initGenBindings, callExpectedRet, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
+    callRes := parseUserOrIndirectCallWithRecv(target, source, callOpenPos, labelStart, true, calleeDisp, info.runtime, params, info.first + 1, info.count - 1, info.result, contexts.fnContextFor(info.runtime), true, recvCode, recvWritebackLocal, recvWritebackBox, recvWritebackStmt, recvWritebackKind, recvRootRt, initGenBindings, callExpectedRet, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
     if inferMode {
         return ctx.withMarkers(callRes, ctx.collectParsedMarkers(ctx.collectParsedMarkers("", receiver), callRes));
     }
@@ -16931,7 +17043,8 @@ parseMutReceiverCallExpr := fn(target: String, source: String, mutStart: Int, mN
         if opIdx < 0 {
             syntax.failAt(source, labelStart, prefix, "type " + types.displayKind(curKind) + " has no operation " + label);
         }
-        if afterLabel >= size or source.at(afterLabel) =!= "(" {
+        hasDotCallOpen := afterLabel < size and (source.at(afterLabel) == "(" or (source.at(afterLabel) == "<" and functions[opIdx].runtime.startsWithAt(0, "$gen:")));
+        if not hasDotCallOpen {
             syntax.failAt(source, labelStart, prefix, "type operation " + types.displayKind(curKind) + "." + label + " must be called with (...)");
         }
         if opCands.length() > 1 {
@@ -17377,7 +17490,8 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                             };
                         }
                     }
-                    if opIdx >= 0 and afterOpLabel < sourceLen and source.at(afterOpLabel) == "(" {
+                    hasDotCallOpen2 := opIdx >= 0 and afterOpLabel < sourceLen and (source.at(afterOpLabel) == "(" or (source.at(afterOpLabel) == "<" and functions[opIdx].runtime.startsWithAt(0, "$gen:")));
+                    if hasDotCallOpen2 {
                         if opCands.length() > 1 {
                             selOp := selectOverloadForCall(
                             target, source, afterOpLabel, labelStart, prefix, types.displayKind(left.kind) + "." + label,

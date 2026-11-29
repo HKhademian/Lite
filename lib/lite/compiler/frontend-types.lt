@@ -7581,17 +7581,28 @@ pub withSelfAlias := fn(aliases: List<AliasDecl>, selfTarget: String, depth: Int
     out
 };
 
-/** Parses a `TypeName.op := fn[<TypeParams>](...): Ret` header, reporting `hasSelfRecv` when param 0 explicitly has `Self` type. */
-pub parseTypeOpHeader := fn(source: String, position: Int, prefix: String, aliases: List<AliasDecl>, typeName: String, opName: String, selfTarget: String, ownerKey: String, isGenericOwner: Bool): (next: Int, result: String, params: String, count: Int, genericType: String, hasSelfRecv: Bool) {
+/** Parses a `TypeName.op := fn[<TypeParams>](...): Ret` header with optional pre-bound `ownerGenericParams` from an owner pattern. */
+pub parseTypeOpHeaderWithOwner := fn(source: String, position: Int, prefix: String, aliases: List<AliasDecl>, typeName: String, opName: String, selfTarget: String, ownerKey: String, isGenericOwner: Bool, ownerGenericParams: String): (next: Int, result: String, params: String, count: Int, genericType: String, hasSelfRecv: Bool) {
     size := source.length();
     var cursor := syntax.skipTrivia(source, position, prefix);
-    var genericType := "";
+    var genericType := ownerGenericParams;
     if cursor < size and source.at(cursor) == "<" {
         gp := scanComptimeTypeParams(source, cursor, prefix);
         if not gp.ok {
             syntax.failAt(source, gp.errPos, prefix, gp.errMsg);
         }
-        genericType = resolveComptimeParamSpecs(source, cursor, prefix, aliases, gp.paramsCsv);
+        fnGen := resolveComptimeParamSpecs(source, cursor, prefix, aliases, gp.paramsCsv);
+        if ownerGenericParams =!= "" {
+            ownerNames := splitCommaNames(ownerGenericParams);
+            loop splitParamSpecs(fnGen) as fsp {
+                if ownerNames.contains(fsp.name) {
+                    syntax.failAt(source, cursor, prefix, "duplicate generic parameter " + fsp.name + " already bound by owner pattern");
+                }
+            }
+            genericType = ownerGenericParams + "," + fnGen;
+        } else {
+            genericType = fnGen;
+        }
         cursor = syntax.skipTrivia(source, gp.next, prefix);
     }
     scopedAliases := withSelfAlias(aliases, selfTarget, 0);
@@ -7762,6 +7773,11 @@ pub parseTypeOpHeader := fn(source: String, position: Int, prefix: String, alias
         }
     }
     (next = resultType.next, result = resultType.kind, params = contexts.appendCtxToParams(encoded, fnCtxKind), count = count, genericType = genericType, hasSelfRecv = hasSelfRecv)
+};
+
+/** Parses a `TypeName.op := fn[<TypeParams>](...): Ret` header without owner-pattern generic binders. */
+pub parseTypeOpHeader := fn(source: String, position: Int, prefix: String, aliases: List<AliasDecl>, typeName: String, opName: String, selfTarget: String, ownerKey: String, isGenericOwner: Bool): (next: Int, result: String, params: String, count: Int, genericType: String, hasSelfRecv: Bool) {
+    parseTypeOpHeaderWithOwner(source, position, prefix, aliases, typeName, opName, selfTarget, ownerKey, isGenericOwner, "")
 };
 
 /** Returns the source name from one encoded `name[?]=kind` function parameter entry. */
@@ -9497,11 +9513,11 @@ pub canPreResolveLocalType := fn(source: String, position: Int, prefix: String, 
     canResolveTypeAt(source, cursor, prefix, aliases, "", emptySeen, 32).ok
 };
 
-/** Non-failing guard checking whether `parseFunctionHeader` can succeed at `position` without triggering diagnostics. */
-pub canPreParseFunctionHeader := fn(source: String, position: Int, prefix: String, aliases: List<AliasDecl>, listIntrinsic: Bool): Bool {
+/** Non-failing guard checking whether `parseFunctionHeader` can succeed at `position` with optional `ownerGenericParams`. */
+pub canPreParseFunctionHeaderWithOwner := fn(source: String, position: Int, prefix: String, aliases: List<AliasDecl>, listIntrinsic: Bool, ownerGenericParams: String): Bool {
     size := source.length();
     var cursor := syntax.skipTrivia(source, position, prefix);
-    var genericType := "";
+    var genericType := ownerGenericParams;
     if cursor < size and source.at(cursor) == "<" {
         if listIntrinsic {
             binderStart := syntax.skipTrivia(source, cursor + 1, prefix);
@@ -9529,7 +9545,7 @@ pub canPreParseFunctionHeader := fn(source: String, position: Int, prefix: Strin
             if not gp.ok or not gp.hasParams { return false; }
             resGp := canResolveComptimeParamSpecs(prefix, aliases, gp.paramsCsv);
             if not resGp.ok { return false; }
-            genericType = resGp.csv;
+            genericType = if ownerGenericParams =!= "" { ownerGenericParams + "," + resGp.csv } else { resGp.csv };
             cursor = syntax.skipTrivia(source, gp.next, prefix);
         }
     }
@@ -9638,6 +9654,41 @@ pub canPreParseFunctionHeader := fn(source: String, position: Int, prefix: Strin
     afterHeader := syntax.skipTrivia(source, retType.next, prefix);
     if afterHeader < size and source.at(afterHeader) == "@" { return false; }
     true
+};
+
+/** Non-failing guard checking whether `parseFunctionHeader` can succeed at `position` without triggering diagnostics. */
+pub canPreParseFunctionHeader := fn(source: String, position: Int, prefix: String, aliases: List<AliasDecl>, listIntrinsic: Bool): Bool {
+    canPreParseFunctionHeaderWithOwner(source, position, prefix, aliases, listIntrinsic, "")
+};
+
+/** Splits comma-separated top-level type/value arguments inside `<...>` respecting nested `<...>`, `(...)`, `[...]`. */
+pub splitOwnerPatternArgs := fn(source: String, argsStart: Int, argsEnd: Int, prefix: String): List<(start: Int, end: Int, text: String)> {
+    mut out: List<(start: Int, end: Int, text: String)> = [];
+    var cur := syntax.skipTrivia(source, argsStart, prefix);
+    var itemStart := cur;
+    var depth := 0;
+    loop cur < argsEnd {
+        ch := source.at(cur);
+        if ch == "\"" { cur = syntax.skipAliasString(source, cur); }
+        else if ch == "/" and source.startsWithAt(cur, "/*") { cur = syntax.skipComment(source, cur, prefix); }
+        else if ch == "<" or ch == "(" or ch == "[" { depth = depth + 1; cur = cur + 1; }
+        else if ch == ">" or ch == ")" or ch == "]" {
+            if depth > 0 { depth = depth - 1; }
+            cur = cur + 1;
+        } else if ch == "," and depth == 0 {
+            seg := source.slice(itemStart, cur).trim();
+            mut out.pushBack((start = itemStart, end = cur, text = seg));
+            cur = syntax.skipTrivia(source, cur + 1, prefix);
+            itemStart = cur;
+        } else {
+            cur = cur + 1;
+        }
+    }
+    tailSeg := source.slice(itemStart, argsEnd).trim();
+    if tailSeg =!= "" {
+        mut out.pushBack((start = itemStart, end = argsEnd, text = tailSeg));
+    }
+    out
 };
 
 /** Extracts the loop context id encoded in a Pass 1 `"__loopVal:<id>"` placeholder kind, or returns -1. */

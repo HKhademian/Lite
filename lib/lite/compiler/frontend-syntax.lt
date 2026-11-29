@@ -878,6 +878,108 @@ pub startsArrayTargetImpl := fn(source: String, start: Int, prefix: String): Boo
     after < size and source.wordAt(after, "as")
 };
 
+/**
+Scans a top-level attached operation or static property declaration head starting at `start`:
+`Name.op [ : Type ] := ...`, `Name<Args>.op [ : Type ] := ...`, or `(TypeExpr).op [ : Type ] := ...`.
+Returns `ok = false` if `start` does not begin an attached declaration head ending in `:=`.
+*/
+pub scanAttachedOwnerHead := fn(source: String, start: Int, prefix: String): (ok: Bool, isPattern: Bool, isParen: Bool, ownerName: String, argsStart: Int, argsEnd: Int, parenStart: Int, parenEnd: Int, opStart: Int, opEnd: Int, opName: String, afterOp: Int, colonEqPos: Int) {
+    emptyHead := (ok = false, isPattern = false, isParen = false, ownerName = "", argsStart = -1, argsEnd = -1, parenStart = -1, parenEnd = -1, opStart = -1, opEnd = -1, opName = "", afterOp = -1, colonEqPos = -1);
+    size := source.length();
+    if start < 0 or start >= size { return emptyHead; }
+    var isPattern := false;
+    var isParen := false;
+    var ownerName := "";
+    var argsStart := -1;
+    var argsEnd := -1;
+    var parenStart := -1;
+    var parenEnd := -1;
+    var dotPos := -1;
+    ch0 := source.at(start);
+    if ch0 == "(" {
+        closeParen := scanParenEnd(source, start, prefix);
+        if closeParen < 0 { return emptyHead; }
+        afterClose := skipTrivia(source, closeParen, prefix);
+        if afterClose >= size or source.at(afterClose) =!= "." { return emptyHead; }
+        isParen = true;
+        parenStart = start + 1;
+        parenEnd = closeParen - 1;
+        dotPos = afterClose;
+    } else if ch0.isNameStart() {
+        nameEnd := source.skipName(start);
+        ownerName = source.slice(start, nameEnd);
+        if isReservedWord(ownerName) { return emptyHead; }
+        afterName := skipTrivia(source, nameEnd, prefix);
+        if afterName >= size { return emptyHead; }
+        if source.at(afterName) == "." {
+            dotPos = afterName;
+        } else if source.at(afterName) == "<" {
+            var cursor := afterName + 1;
+            var angleDepth := 1;
+            var otherDepth := 0;
+            loop cursor < size and angleDepth > 0 {
+                ch := source.at(cursor);
+                if ch == "\"" { cursor = skipAliasString(source, cursor); }
+                else if ch == "/" and source.startsWithAt(cursor, "/*") { cursor = skipComment(source, cursor, prefix); }
+                else if ch == "<" { angleDepth = angleDepth + 1; cursor = cursor + 1; }
+                else if ch == ">" { angleDepth = angleDepth - 1; cursor = cursor + 1; }
+                else if ch == "(" or ch == "[" { otherDepth = otherDepth + 1; cursor = cursor + 1; }
+                else if ch == ")" or ch == "]" {
+                    if otherDepth == 0 { return emptyHead; }
+                    otherDepth = otherDepth - 1;
+                    cursor = cursor + 1;
+                } else if (ch == ";" and otherDepth == 0) or ch == "{" or ch == "}" {
+                    return emptyHead;
+                } else {
+                    cursor = cursor + 1;
+                }
+            }
+            if angleDepth =!= 0 or otherDepth =!= 0 { return emptyHead; }
+            afterAngles := skipTrivia(source, cursor, prefix);
+            if afterAngles >= size or source.at(afterAngles) =!= "." { return emptyHead; }
+            isPattern = true;
+            argsStart = afterName + 1;
+            argsEnd = cursor - 1;
+            dotPos = afterAngles;
+        } else {
+            return emptyHead;
+        }
+    } else {
+        return emptyHead;
+    }
+    opStart := skipTrivia(source, dotPos + 1, prefix);
+    var opScan := opStart;
+    if opScan < size and source.at(opScan) == "$" { opScan = opScan + 1; }
+    if opScan >= size or not source.at(opScan).isNameStart() { return emptyHead; }
+    opEnd := source.skipName(opScan);
+    opName := source.slice(opStart, opEnd);
+    afterOp := skipTrivia(source, opEnd, prefix);
+    var colonEqPos := afterOp;
+    if colonEqPos < size and source.at(colonEqPos) == ":" and not source.startsWithAt(colonEqPos, ":=") {
+        var tc := colonEqPos + 1;
+        var tDepth := 0;
+        loop tc < size {
+            tch := source.at(tc);
+            if tch == "\"" { tc = skipAliasString(source, tc); }
+            else if tch == "/" and source.startsWithAt(tc, "/*") { tc = skipComment(source, tc, prefix); }
+            else if tch == "(" or tch == "[" or tch == "<" { tDepth = tDepth + 1; tc = tc + 1; }
+            else if tch == ")" or tch == "]" or tch == ">" {
+                if tDepth > 0 { tDepth = tDepth - 1; }
+                tc = tc + 1;
+            } else if tDepth == 0 and source.startsWithAt(tc, ":=") {
+                break;
+            } else if tDepth == 0 and (tch == ";" or tch == "{" or tch == "}") {
+                return emptyHead;
+            } else {
+                tc = tc + 1;
+            }
+        }
+        colonEqPos = tc;
+    }
+    if not source.startsWithAt(colonEqPos, ":=") { return emptyHead; }
+    (ok = true, isPattern = isPattern, isParen = isParen, ownerName = ownerName, argsStart = argsStart, argsEnd = argsEnd, parenStart = parenStart, parenEnd = parenEnd, opStart = opStart, opEnd = opEnd, opName = opName, afterOp = afterOp, colonEqPos = colonEqPos)
+};
+
 /** Returns the position of the `{` that opens the branch after the condition starting at `start`, or -1 when absent. */
 pub scanConditionOpen := fn(source: String, start: Int, prefix: String): Int {
     size := source.length();

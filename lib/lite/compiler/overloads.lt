@@ -8,12 +8,14 @@ generics := import "./generics";
 mut fnSigByRuntime: Map<String, String>;
 mut fnGenByRuntime: Map<String, String>;
 mut fnParamsByRuntime: Map<String, String>;
+mut fnOwnerPatternByRuntime: Map<String, String>;
 
 /** Clears all registered overload signature metadata before a fresh compilation graph. */
 pub resetAll := fn(): Unit {
     mut fnSigByRuntime.clear();
     mut fnGenByRuntime.clear();
     mut fnParamsByRuntime.clear();
+    mut fnOwnerPatternByRuntime.clear();
 };
 
 /** Records canonical overload collision key, generic params, and encoded param list for `runtime`. */
@@ -22,6 +24,17 @@ pub registerFnSig := fn(runtime: String, sigKey: String, genericParams: String, 
     mut fnSigByRuntime.set(runtime, sigKey);
     mut fnGenByRuntime.set(runtime, genericParams);
     mut fnParamsByRuntime.set(runtime, paramsEncoded);
+};
+
+/** Records a narrowed or concrete owner-pattern key (`@gentpl:...` or concrete kind) for nominal type operation `runtime`. */
+pub registerFnOwnerPattern := fn(runtime: String, ownerPattern: String): Unit {
+    if runtime == "" or ownerPattern == "" { return; }
+    mut fnOwnerPatternByRuntime.set(runtime, ownerPattern);
+};
+
+/** Returns registered narrowed/concrete owner-pattern key for `runtime`, or `""` if unrestricted. */
+pub fnOwnerPatternFor := fn(runtime: String): String {
+    fnOwnerPatternByRuntime.getOr(runtime, "")
 };
 
 /** Returns canonical overload collision key for `runtime`, or `""` if none. */
@@ -219,8 +232,8 @@ pub comparePatternSpecificity := fn(gpA: String, patA: String, gpB: String, patB
 
 /** True when candidate A strictly dominates candidate B across `(tier, matchedPatterns)`. */
 pub isMoreSpecificCandidate := fn(
-    tierA: Int, gpA: String, patsA: List<String>,
-    tierB: Int, gpB: String, patsB: List<String>
+tierA: Int, gpA: String, patsA: List<String>,
+tierB: Int, gpB: String, patsB: List<String>
 ): Bool {
     if tierA < tierB { return true; }
     if tierB < tierA { return false; }

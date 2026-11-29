@@ -1,0 +1,113 @@
+/* Phase 20 (Plan Phase 5): Generic owner patterns, scoped alias/set extensions, and interface-attached shared operations. */
+
+io := import "core/io";
+test := import "core/test";
+project := import "../../../tools/src/internal/project";
+compilerBuild := import "../../../tools/src/internal/compiler-build";
+compilerTest := import "../../../tools/src/internal/compiler-test";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+
+selTs := compilerBuild.buildCompiler(root, "ts");
+test.check("build TS compiler: " + selTs.error, selTs.ok);
+selC := compilerBuild.buildCompiler(root, "c");
+test.check("build C compiler: " + selC.error, selC.ok);
+tsComp := selTs.path;
+cComp := selC.path;
+ccProbe := compilerTest.probeCc();
+
+runBoth := fn(label: String, src: String, expectedStdout: String): Unit {
+    tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, label + "-ts.lts");
+    test.checkInt(label + " ts status: " + tsRes.stderr, 0, tsRes.status);
+    test.checkText(label + " ts stderr", "", tsRes.stderr);
+    test.checkText(label + " ts stdout", expectedStdout, tsRes.stdout);
+    if ccProbe.available {
+        cEmit := compilerTest.compileStdin(root, cComp, src, label + "-c.lts");
+        test.checkInt(label + " c emit: " + cEmit.stderr, 0, cEmit.status);
+        cRun := compilerTest.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
+        test.checkInt(label + " c run: " + cRun.stderr, 0, cRun.status);
+        test.checkText(label + " c stderr", "", cRun.stderr);
+        test.checkText(label + " c stdout parity", expectedStdout, cRun.stdout);
+    }
+};
+
+rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
+    compilerTest.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
+    if ccProbe.available {
+        compilerTest.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
+    }
+};
+
+/* 1. OWNER-01: generic owner patterns on nominal families, narrowed aliases, method-only generics, and static operations. */
+owner01Src := [
+"io := import \"core/io\";",
+"Vec := record<T: Type<Number>, N: Int> {",
+"    x: T;",
+"    y: T;",
+"};",
+"Vec<T, N>.dim := fn(): Int { N };",
+"Vec<T, N>.sum := fn(v: Self): T { v.x + v.y };",
+"Vec<T, N>.fromPair := fn(a: T, b: T): Self { Self { x = a, y = b } };",
+"FVec := alias<N: Int> Vec<Float, N>;",
+"FVec<N>.scaledSum := fn(v: Self, s: Float): Float { (v.x + v.y) * s };",
+"FVec<N>.tag := fn(): Int { N * 10 };",
+"FVec<N>.rebind := fn<U: Type<Number>>(v: Self, a: U, b: U): Vec<U, N> { Vec<U, N> { x = a, y = b } };",
+"Mat := record<T: Type<Number>, R: Int, K: Int> { seed: T; };",
+"Mat<T, R, K>.mul := fn<C: Int>(a: Self, b: Mat<T, K, C>): Mat<T, R, C> {",
+"    Mat<T, R, C> { seed = a.seed * b.seed + K }",
+"};",
+"Mat<T, N, N>.diagLabel := fn(m: Self): Int { N * 100 + m.seed };",
+"vi := Vec<Int, 2>.fromPair(3, 4);",
+"vf := FVec<3> { x = 1.5, y = 2.5 };",
+"rebound := vf.rebind<Int>(10, 20);",
+"reboundStatic := FVec<3>.rebind<Int>(vf, 5, 6);",
+"m1 := Mat<Int, 2, 3> { seed = 4 };",
+"m2 := Mat<Int, 3, 5> { seed = 6 };",
+"m3 := m1.mul(m2);",
+"sq := Mat<Int, 4, 4> { seed = 7 };",
+"io.outputLine(Vec<Int, 2>.dim(), vi.sum(), FVec<3>.tag(), Vec<Float, 3>.tag(), vf.scaledSum(2.0), rebound.sum(), reboundStatic.sum(), m3.seed, sq.diagLabel());"
+].join("\n");
+
+runBoth("owner-01-generic-owner-patterns", owner01Src, "2 7 30 30 8 30 11 27 407\n");
+
+/* Narrowed alias extension applies identically through canonical Vec<Float, 3> and does NOT match Vec<Int, 3>. */
+rejectBoth("owner-01-narrowed-alias-rejects-wrong-elem",
+[
+"Vec := record<T: Type<Number>, N: Int> { x: T; };",
+"FVec := alias<N: Int> Vec<Float, N>;",
+"FVec<N>.onlyFloat := fn(v: Self): Float { v.x };",
+"vi := Vec<Int, 3> { x = 1 };",
+"x := vi.onlyFloat();"
+].join("\n"),
+"has no field or operation onlyFloat");
+
+/* Owner pattern rejects duplicate binder name in fn<...>. */
+rejectBoth("owner-01-reject-dup-owner-and-method-binder",
+[
+"Vec := record<T: Type<Number>, N: Int> { x: T; };",
+"Vec<T, N>.bad := fn<N: Int>(v: Self): Int { N };"
+].join("\n"),
+"already bound by owner pattern");
+
+/* Owner pattern validates owner parameter constraints on concrete args. */
+rejectBoth("owner-01-reject-bad-owner-constraint",
+[
+"Vec := record<T: Type<Number>, N: Int> { x: T; };",
+"Vec<String, 3>.bad := fn(v: Self): Int { 3 };"
+].join("\n"),
+"does not satisfy constraint");
+
+/* 2. OWNER-MIGRATION-01 (bridge): legacy receiver-encoded owner generics continue working alongside owner patterns. */
+ownerMigrationBridgeSrc := [
+"io := import \"core/io\";",
+"Vec := record<T: Type<Number>, N: Int> { x: T; };",
+"Vec.legacyDim := fn<T: Type<Number>, N: Int>(v: Self<T, N>): Int { N };",
+"Vec<T, N>.modernDim := fn(v: Self): Int { N };",
+"v := Vec<Int, 5> { x = 9 };",
+"io.outputLine(v.legacyDim(), v.modernDim());"
+].join("\n");
+
+runBoth("owner-migration-01-bridge", ownerMigrationBridgeSrc, "5 5\n");
+
+test.done("phase20-owners-and-extensions");
