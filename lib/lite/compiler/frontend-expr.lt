@@ -747,30 +747,43 @@ parseListOrArrayExpr := fn(target: String, source: String, start: Int, prefix: S
             countStart := syntax.skipTrivia(source, cursor + 1, prefix);
             countExpr := parseBinaryCtx(target, source, countStart, prefix, locals, functions, params, currentName, ir.VALUE_KIND_INT, 0, ctxs, iifeDepth, inferMode, "", aliases);
             if inferMode { listMarkers = ctx.collectParsedMarkers(listMarkers, countExpr); }
-            if not countExpr.constant or not numeric.isIntKind(countExpr.kind) {
-                syntax.failAt(source, countStart, prefix, "repeat array count must be a compile-time Int constant");
+            if not numeric.isIntKind(countExpr.kind) {
+                syntax.failAt(source, countStart, prefix, "repeat literal count must be an Int");
             }
-            if countExpr.intValue < 0 {
-                syntax.failAt(source, countStart, prefix, "repeat array count cannot be negative");
-            }
-            if countExpr.intValue > 65536 {
-                syntax.failAt(source, countStart, prefix, "repeat array count exceeds maximum 65536");
+            if countExpr.constant {
+                if countExpr.intValue < 0 {
+                    syntax.failAt(source, countStart, prefix, "repeat array count cannot be negative");
+                }
+                if not types.isListKind(expected) and not isListAny and countExpr.intValue > 65536 {
+                    syntax.failAt(source, countStart, prefix, "repeat array count exceeds maximum 65536");
+                }
+            } else if types.isArrayKind(expected) {
+                syntax.failAt(source, countStart, prefix, "fixed-length array repeat count must be a compile-time Int constant");
             }
             repEnd := syntax.expectSymbol(source, syntax.skipTrivia(source, countExpr.next, prefix), "]", prefix);
-            repeatCount := countExpr.intValue;
-            repResultKind := if types.isListKind(expected) or isListAny {
+            isConstRepeat := countExpr.constant;
+            repeatCount := if isConstRepeat { countExpr.intValue } else { 0 };
+            repResultKind := if not isConstRepeat or types.isListKind(expected) or isListAny {
                 "List<" + elementKind + ">"
             } else {
                 "[" + elementKind + ";" + repeatCount.toText() + "]"
             };
             elemValCode := elementCodes[0];
             repHasCBlk := target == ir.TARGET_C and elemValCode.startsWithAt(0, "/*@CBLK:");
+            countTypedCode := ctx.assignValueCode(target, ir.VALUE_KIND_INT, countExpr.kind, countExpr.code);
+            repCountHasCBlk := target == ir.TARGET_C and not isConstRepeat and countTypedCode.startsWithAt(0, "/*@CBLK:");
             var repUnwrapStmt := "";
             var repArgExpr := elemValCode;
+            var repCountArgExpr := if isConstRepeat { repeatCount.toText() } else { countTypedCode };
             if repHasCBlk {
                 repTmp := freshCOwnedTemp("lt_le_");
-                repUnwrapStmt = types.cValueType(elementKind) + " " + repTmp + "; " + ctx.cUnwrapIntoVar(repTmp, elementKind, elemValCode) + " (void)" + repTmp + "; ";
+                repUnwrapStmt = repUnwrapStmt + types.cValueType(elementKind) + " " + repTmp + "; " + ctx.cUnwrapIntoVar(repTmp, elementKind, elemValCode) + " (void)" + repTmp + "; ";
                 repArgExpr = repTmp;
+            }
+            if repCountHasCBlk {
+                cntTmp := freshCOwnedTemp("lt_lc_");
+                repUnwrapStmt = repUnwrapStmt + "int64_t " + cntTmp + " = 0; " + ctx.cUnwrapIntoVar(cntTmp, ir.VALUE_KIND_INT, countTypedCode) + " (void)" + cntTmp + "; ";
+                repCountArgExpr = cntTmp;
             }
             repCode := if target == ir.TARGET_C and types.isArrayKind(repResultKind) and types.cArrayTag(repResultKind) =!= "" {
                 aTag := types.cArrayTag(repResultKind);
@@ -792,7 +805,7 @@ parseListOrArrayExpr := fn(target: String, source: String, start: Int, prefix: S
                 }
             } else if target == ir.TARGET_C and types.cListTag(elementKind) =!= "" {
                 cTag := types.cListTag(elementKind);
-                if repeatCount == 0 {
+                if isConstRepeat and repeatCount == 0 {
                     if element.constant {
                         "/*@T:" + repResultKind + "@*/lt_list_" + cTag + "_from(0, NULL)"
                     } else if repHasCBlk {
@@ -802,8 +815,8 @@ parseListOrArrayExpr := fn(target: String, source: String, start: Int, prefix: S
                         "/*@T:" + repResultKind + "@*/((void)(" + elemValCode + "), lt_list_" + cTag + "_from(0, NULL))"
                     }
                 } else {
-                    baseRep := "/*@T:" + repResultKind + "@*/lt_list_" + cTag + "_repeat(" + repeatCount.toText() + ", " + repArgExpr + ")";
-                    if repHasCBlk {
+                    baseRep := "/*@T:" + repResultKind + "@*/lt_list_" + cTag + "_repeat(" + repCountArgExpr + ", " + repArgExpr + ")";
+                    if repHasCBlk or repCountHasCBlk {
                         rVar := freshCOwnedTemp("lt_lr_");
                         "/*@CBLK:" + rVar + "@*/lt_list_" + cTag + " " + rVar + "; { " + repUnwrapStmt + rVar + " = " + baseRep + "; }"
                     } else { baseRep }
@@ -811,13 +824,13 @@ parseListOrArrayExpr := fn(target: String, source: String, start: Int, prefix: S
             } else {
                 tsElem := types.tsFunctionType(elementKind);
                 tsSlot := ctx.tsDeepCloneValueCode(elementKind, "lite$v");
-                if repeatCount == 0 {
+                if isConstRepeat and repeatCount == 0 {
                     if element.constant {
                         "[]"
                     } else {
                         "((lite$v: " + tsElem + "): " + tsElem + "[] => { void lite$v; return []; })(" + elemValCode + ")"
                     }
-                } else if element.constant and tsSlot == "lite$v" and repeatCount <= 32 {
+                } else if isConstRepeat and element.constant and tsSlot == "lite$v" and repeatCount <= 32 {
                     mut repBuf: tb.TextBuilder;
                     mut repBuf.append("[");
                     var ri := 0;
@@ -828,8 +841,10 @@ parseListOrArrayExpr := fn(target: String, source: String, start: Int, prefix: S
                     }
                     mut repBuf.append("]");
                     repBuf.build()
-                } else {
+                } else if isConstRepeat {
                     "((lite$v: " + tsElem + "): " + tsElem + "[] => { const lite$a: " + tsElem + "[] = []; for (let lite$i = 0; lite$i < " + repeatCount.toText() + "; lite$i += 1) { lite$a.push(" + tsSlot + "); } return lite$a; })(" + elemValCode + ")"
+                } else {
+                    "((lite$v: " + tsElem + ", lite$n: bigint): " + tsElem + "[] => { const lite$len = lite$n <= 0n ? 0 : Number(lite$n); const lite$a: " + tsElem + "[] = new Array(lite$len); for (let lite$i = 0; lite$i < lite$len; lite$i += 1) { lite$a[lite$i] = " + tsSlot + "; } return lite$a; })(" + elemValCode + ", " + countTypedCode + ")"
                 }
             };
             return ctx.withMarkers((kind = repResultKind, code = repCode, intValue = 0, textValue = "", constant = false, next = repEnd), listMarkers);

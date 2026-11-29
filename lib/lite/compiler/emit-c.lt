@@ -3721,7 +3721,24 @@ emitCListTagHelpers := fn(tag: String, elemKind: String, calls: Set<String>, nee
     }
     if hasRepeat {
         outLine("static " + lType + " " + lType + "_repeat(int64_t count, " + cType + " val) {");
-        outLine("    if (count <= 0) { return (" + lType + "){ NULL, 0u, 0u }; }");
+        if elemNeedsDeepCopy {
+            outLine("    if (count <= 0) { " + elOps.dropFn + "(&val); return (" + lType + "){ NULL, 0u, 0u }; }");
+        } else {
+            outLine("    if (count <= 0) { return (" + lType + "){ NULL, 0u, 0u }; }");
+        }
+        outLine("    if (LT_UNLIKELY(count >= (int64_t)0x7FFFFFFF)) {");
+        outLine("        char *blk = lt_heap_alloc(sizeof(lt_list_jumbo_hdr) + (size_t)count * sizeof(" + cType + "));");
+        outLine("        lt_list_jumbo_hdr *h = (lt_list_jumbo_hdr *)blk;");
+        outLine("        h->len = (uint64_t)count; h->cap = (uint64_t)count;");
+        outLine("        " + cType + " *d = (" + cType + " *)(blk + sizeof(lt_list_jumbo_hdr));");
+        if elemNeedsDeepCopy {
+            outLine("        for (int64_t i = 0; i < count; i += 1) { d[i] = " + elOps.copyFn + "(val); }");
+            outLine("        " + elOps.dropFn + "(&val);");
+        } else {
+            outLine("        for (int64_t i = 0; i < count; i += 1) { d[i] = val; }");
+        }
+        outLine("        return (" + lType + "){ d, UINT32_MAX, UINT32_MAX };");
+        outLine("    }");
         outLine("    " + cType + " *d = lt_heap_alloc((size_t)count * sizeof(" + cType + "));");
         if elemNeedsDeepCopy {
             outLine("    for (int64_t i = 0; i < count; i += 1) { d[i] = " + elOps.copyFn + "(val); }");
