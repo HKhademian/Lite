@@ -2001,6 +2001,9 @@ findGenericConstraintError := fn(genericParams: String, bindings: Map<String, St
                 boundEntry := bindings.get(gp);
                 boundKind := boundEntry.value;
                 effConstraint := types.substCanonicalKind(genericParams, gpConstraint, bindings);
+                if gp == "__Self" and (boundKind == effConstraint or (types.isDynKind(boundKind) and types.dynInterfaceKind(boundKind) == effConstraint)) {
+                    continue;
+                }
                 if not types.typeSatisfiesConstraint(boundKind, effConstraint) {
                     return "type " + types.displayKind(boundKind) + " does not satisfy constraint " + types.displayKind(effConstraint) + " for parameter " + gp + calleeSuffix;
                 }
@@ -3766,6 +3769,9 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
         } else if not types.isStrictTypeScope() and (name == "List" or name == "Map" or name == "Set" or name == "Array" or name == "String" or (types.findAlias(aliases, name) < 0 and (numeric.isNumericKind(name) or numeric.numericAliasKind(name) =!= ""))) {
             numAlias := numeric.numericAliasKind(name);
             typeOwnerKey = if numAlias =!= "" { numAlias } else { name };
+            if numeric.isNumericKind(typeOwnerKey) or typeOwnerKey == ir.VALUE_KIND_STRING {
+                resolvedType = typeOwnerKey;
+            }
         } else if types.builtinFamilyFromAlias(aliases, name) =!= "" {
             bfFam := types.builtinFamilyFromAlias(aliases, name);
             typeOwnerKey = if bfFam == "SimdNative" { "Simd" } else { bfFam };
@@ -12896,6 +12902,10 @@ parseDynMethodDotCall := fn(target: String, source: String, labelStart: Int, ope
         i = i + 1;
     }
     if mIdx < 0 {
+        sharedDyn := findDynSharedMethodOp(ifaceKind, opLabel, functions);
+        if sharedDyn.found {
+            return parseTypeOpDotCallWithInit(target, source, labelStart, openParen, receiver, recvLocalIdx, sharedDyn.opIdx, opLabel, explicitMut, "", "", sharedDyn.initBindings, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
+        }
         syntax.failAt(source, labelStart, prefix, "interface " + types.displayKind(ifaceKind) + " has no method " + opLabel);
     }
     m := methods[mIdx];
@@ -13784,11 +13794,24 @@ ctxs: List<ConstructCtx>, iifeDepth: Int, aliases: List<AliasDecl>
         if not candViable { continue; }
         /* For zero-arg generic vs non-generic, treat non-generic as Tier 0, unconstrained generic as Tier 4, constrained as Tier 2. */
         if isGen and userCount == 0 and hasComptime { candTier = 0; }
+        /* Union-extension owner binder `__Self` does not rank below inherent or subset-union overloads:
+        unresolved overlaps between inherent/subset/broader/overlapping union extensions must diagnose ambiguously regardless of order. */
+        var effGpForSpec := gpStr;
+        var effPatsForSpec := candPats.join("\n");
+        if isGen and gpStr.startsWithAt(0, "__Self=Type<") and types.splitParamSpecs(gpStr).length() == 1 {
+            if candTier == 2 or candTier == 4 { candTier = 0; }
+            effGpForSpec = "";
+            mut subPats: List<String> = [];
+            loop candPats as cp {
+                mut subPats.pushBack(generics.substKind(gpStr, cp, genBindings));
+            }
+            effPatsForSpec = subPats.join("\n");
+        }
         mut viableIdxs.pushBack(candIdx);
         mut viableBindings.pushBack(preBindEnc);
         mut viableTiers.pushBack(candTier);
-        mut viableGenParams.pushBack(gpStr);
-        mut viablePatsCsv.pushBack(candPats.join("\n"));
+        mut viableGenParams.pushBack(effGpForSpec);
+        mut viablePatsCsv.pushBack(effPatsForSpec);
         mut viableOmitted.pushBack(omittedCnt);
     }
 
@@ -16469,6 +16492,8 @@ findAllTypeOpsForKind := fn(functions: List<FunctionInfo>, ownerKey: String, tar
                 if targetKind =!= "" {
                     if ak.targetKind == targetKind {
                         matched = true;
+                    } else if types.isUnionKind(ak.targetKind) and types.unionMembers(ak.targetKind).contains(targetKind) {
+                        matched = true;
                     } else if ak.targetKind.startsWithAt(0, "@gentpl:") {
                         pDec := types.decodeLengthPrefixedAt(ak.targetKind, 8);
                         if pDec.next >= 0 {
@@ -16524,6 +16549,84 @@ lookupTypeParamBoundIfaces := fn(aliases: List<AliasDecl>, name: String): List<S
         if entry =!= "" and not out.contains(entry) { mut out.pushBack(entry); }
     }
     out
+};
+
+/** Resolves a shared operation attached to an interface owner (`Iface<...>.op`) for a `dyn` receiver of `ifaceKind`. */
+findDynSharedMethodOp := fn(ifaceKind: String, methodName: String, functions: List<FunctionInfo>): (found: Bool, opIdx: Int, initBindings: String) {
+    emptyRes := (found = false, opIdx = -1, initBindings = "");
+    ifaceKey := types.ifaceKeyOf(ifaceKind);
+    if ifaceKey == "" { return emptyRes; }
+    cands := findAllTypeOps(functions, "Iface:" + ifaceKey, methodName);
+    loop cands as oi {
+        f := functions[oi];
+        if isStaticTypeOp(f) or not f.runtime.startsWithAt(0, "$gen:") { continue; }
+        tplIdx := generics.findTemplate(f.runtime.slice(5, f.runtime.length()));
+        if tplIdx < 0 { continue; }
+        tpl := generics.getTemplate(tplIdx);
+        ownPat := overloads.fnOwnerPatternFor(f.runtime);
+        mut bMap: Map<String, String>;
+        if ownPat.startsWithAt(0, "@gentpl:") {
+            pDec := types.decodeLengthPrefixedAt(ownPat, 8);
+            if pDec.next < 0 { continue; }
+            patBody := ownPat.slice(pDec.next, ownPat.length());
+            if generics.unifyKindMut(pDec.text, patBody, ifaceKind, mut bMap) =!= "" { continue; }
+        } else if ownPat =!= "" and ownPat =!= ifaceKind {
+            continue;
+        }
+        return (found = true, opIdx = oi, initBindings = generics.encodePartialBindings(tpl.genericParams, bMap));
+    }
+    emptyRes
+};
+
+/** Resolves a shared operation attached to an interface owner implemented by concrete `actualKind` (optionally restricted to `allowedIfaces`). */
+findInterfaceSharedMethodOp := fn(actualKind: String, methodName: String, allowedIfaces: List<String>, functions: List<FunctionInfo>): (found: Bool, ambiguous: Bool, opIdx: Int, initBindings: String) {
+    emptyRes := (found = false, ambiguous = false, opIdx = -1, initBindings = "");
+    if actualKind == "" { return emptyRes; }
+    owner := types.typeOpOwnerKey(actualKind);
+    if owner == "" { return emptyRes; }
+    cands := interfaces.implIndicesForOwner(owner);
+    var hitCount := 0;
+    var bestIdx := -1;
+    var bestInit := "";
+    mut seenOpIdxs: List<Int> = [];
+    loop cands as ci {
+        imp := interfaces.getImpl(ci);
+        activeMod := types.getActiveImplModuleKey();
+        if not imp.isPub and activeMod =!= "" and imp.declModule =!= activeMod { continue; }
+        mut impB: Map<String, String>;
+        if imp.genericParams =!= "" {
+            if generics.unifyKindMut(imp.genericParams, imp.targetPattern, actualKind, mut impB) =!= "" { continue; }
+            if findGenericConstraintError(imp.genericParams, impB, "") =!= "" { continue; }
+        } else if imp.targetPattern =!= actualKind {
+            continue;
+        }
+        rawIArgs := if imp.ifaceArgsCsv == "" {
+            emptyIA: List<String> = [];
+            emptyIA
+        } else {
+            types.splitTopLevelKinds(imp.ifaceArgsCsv)
+        };
+        mut subIArgs: List<String> = [];
+        loop rawIArgs as ia {
+            mut subIArgs.pushBack(if imp.genericParams =!= "" { types.substCanonicalKind(imp.genericParams, ia, impB) } else { ia });
+        }
+        concIfaceKind := types.buildInterfaceKind(imp.ifaceKey, subIArgs);
+        if allowedIfaces.length() > 0 and not allowedIfaces.contains(concIfaceKind) { continue; }
+        sh := findDynSharedMethodOp(concIfaceKind, methodName, functions);
+        if sh.found and not seenOpIdxs.contains(sh.opIdx) {
+            mut seenOpIdxs.pushBack(sh.opIdx);
+            hitCount = hitCount + 1;
+            bestIdx = sh.opIdx;
+            bestInit = sh.initBindings;
+        }
+    }
+    if hitCount > 1 {
+        return (found = false, ambiguous = true, opIdx = -1, initBindings = "");
+    }
+    if hitCount == 1 {
+        return (found = true, ambiguous = false, opIdx = bestIdx, initBindings = bestInit);
+    }
+    emptyRes
 };
 
 /** Resolves a static type-side interface requirement (`Concrete.op` or `T.op`) to a callable function index + partial generic bindings. */
@@ -16692,8 +16795,8 @@ isHardBuiltinTypeOpRuntime := fn(runtime: String): Bool {
     runtime.startsWithAt(0, "lite$core$soa$")
 };
 
-/** Parses a type-attached dot call `receiver.op(args...)`, validating explicit call-site `mut` lease, `mut Self` permission, unifying generic receivers, and forwarding receiver as argument 0. */
-parseTypeOpDotCall := fn(target: String, source: String, labelStart: Int, openParen: Int, receiver: Parsed, recvLocalIdx: Int, opIdx: Int, opLabel: String, explicitMut: Bool, recvFieldPath: String, callExpectedRet: String, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, ctxs: List<ConstructCtx>, iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>): Parsed {
+/** Parses a type-attached dot call `receiver.op(args...)`, optionally seeding `extraInitBindings` (e.g. from interface-owner conformance). */
+parseTypeOpDotCallWithInit := fn(target: String, source: String, labelStart: Int, openParen: Int, receiver: Parsed, recvLocalIdx: Int, opIdx: Int, opLabel: String, explicitMut: Bool, recvFieldPath: String, callExpectedRet: String, extraInitBindings: String, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, ctxs: List<ConstructCtx>, iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>): Parsed {
     info := functions[opIdx];
     if isStaticTypeOp(info) {
         syntax.failAt(source, labelStart, prefix, "operation " + opLabel + " is a type-level operation with no Self receiver; call it on the type instead");
@@ -16731,6 +16834,11 @@ parseTypeOpDotCall := fn(target: String, source: String, labelStart: Int, openPa
         }
         tpl := generics.getTemplate(tplIdx);
         mut recvBindings: Map<String, String>;
+        if extraInitBindings =!= "" {
+            loop generics.decodeBindings(extraInitBindings) as eb {
+                if eb.kind =!= "" { mut recvBindings.set(eb.name, eb.kind); }
+            }
+        }
         uErr := generics.unifyKindMut(tpl.genericParams, baseExpected, receiver.kind, mut recvBindings);
         if uErr =!= "" {
             syntax.failAt(source, labelStart, prefix, "operation " + opLabel + " requires " + types.displayKind(baseExpected) + ", got " + types.displayKind(receiver.kind));
@@ -16839,9 +16947,9 @@ parseTypeOpDotCall := fn(target: String, source: String, labelStart: Int, openPa
         }
         locEntry := locals[recvLocalIdx];
         recvRootRt = locEntry.runtime;
-        if target == ir.TARGET_C {
+        if target == ir.TARGET_C and not types.isDynKind(receiver.kind) {
             recvCode = if recvFieldPath == "" { "&" + locEntry.runtime } else { "&(" + receiver.code + ")" };
-        } else if types.isRecordOrDistinctRecord(receiver.kind) {
+        } else if target =!= ir.TARGET_C and types.isRecordOrDistinctRecord(receiver.kind) {
             if recvFieldPath =!= "" {
                 recvWritebackBox = "lite$mb_recv";
                 recvWritebackLocal = receiver.code;
@@ -16882,6 +16990,11 @@ parseTypeOpDotCall := fn(target: String, source: String, labelStart: Int, openPa
         return ctx.withMarkers(callRes, ctx.collectParsedMarkers(ctx.collectParsedMarkers("", receiver), callRes));
     }
     callRes
+};
+
+/** Parses a type-attached dot call `receiver.op(args...)` without pre-seeded extra generic bindings. */
+parseTypeOpDotCall := fn(target: String, source: String, labelStart: Int, openParen: Int, receiver: Parsed, recvLocalIdx: Int, opIdx: Int, opLabel: String, explicitMut: Bool, recvFieldPath: String, callExpectedRet: String, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, ctxs: List<ConstructCtx>, iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>): Parsed {
+    parseTypeOpDotCallWithInit(target, source, labelStart, openParen, receiver, recvLocalIdx, opIdx, opLabel, explicitMut, recvFieldPath, callExpectedRet, "", prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases)
 };
 
 /** Parses an explicit mutating dot call `mut receiver(.field)*.op(args...)` or `(mut receiver).op(args...)`, enforcing root receiver mutability and `mut Self` signature. */
@@ -17009,6 +17122,7 @@ parseMutReceiverCallExpr := fn(target: String, source: String, mutStart: Int, mN
         };
         var opCands: List<Int> = [];
         var opIdx := -1;
+        var opExtraInit := "";
         if recvBoundIfaces.length() > 0 {
             imBound := types.findImplMethodForConcreteFiltered(curKind, label, recvBoundIfaces, false);
             if imBound.ambiguous {
@@ -17020,6 +17134,15 @@ parseMutReceiverCallExpr := fn(target: String, source: String, mutStart: Int, mN
                 } else {
                     sym.findFunction(functions, imBound.fnKey)
                 };
+            } else {
+                shBound := findInterfaceSharedMethodOp(curKind, label, recvBoundIfaces, functions);
+                if shBound.ambiguous {
+                    syntax.failAt(source, labelStart, prefix, "ambiguous shared interface operation " + label + " on " + types.displayKind(curKind));
+                }
+                if shBound.found {
+                    opIdx = shBound.opIdx;
+                    opExtraInit = shBound.initBindings;
+                }
             }
         }
         if opIdx < 0 {
@@ -17038,6 +17161,15 @@ parseMutReceiverCallExpr := fn(target: String, source: String, mutStart: Int, mN
                 } else {
                     sym.findFunction(functions, im.fnKey)
                 };
+            } else {
+                shAny := findInterfaceSharedMethodOp(curKind, label, emptyIfaces, functions);
+                if shAny.ambiguous {
+                    syntax.failAt(source, labelStart, prefix, "ambiguous shared interface operation " + label + " on " + types.displayKind(curKind));
+                }
+                if shAny.found {
+                    opIdx = shAny.opIdx;
+                    opExtraInit = shAny.initBindings;
+                }
             }
         }
         if opIdx < 0 {
@@ -17058,7 +17190,7 @@ parseMutReceiverCallExpr := fn(target: String, source: String, mutStart: Int, mN
         }
         sliceBorrows.checkCanMutateBinding(locals, entry.runtime, recvName, source, mNameStart, prefix);
         recvParsed := (kind = curKind, code = curCode, intValue = entry.intValue, textValue = entry.textValue, constant = false, next = pos);
-        return parseTypeOpDotCall(target, source, labelStart, afterLabel, recvParsed, recvIdx, opIdx, label, true, fieldPath.join("."), expected, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
+        return parseTypeOpDotCallWithInit(target, source, labelStart, afterLabel, recvParsed, recvIdx, opIdx, label, true, fieldPath.join("."), expected, opExtraInit, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
     }
     ctx.intParsed("", 0, false, afterRecv)
 };
@@ -17458,6 +17590,7 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                     };
                     var opCands: List<Int> = [];
                     var opIdx := -1;
+                    var opExtraInit2 := "";
                     afterOpLabel := syntax.skipTrivia(source, labelEnd, prefix);
                     if recvBoundIfaces.length() > 0 {
                         imBound := types.findImplMethodForConcreteFiltered(left.kind, label, recvBoundIfaces, false);
@@ -17470,6 +17603,15 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                             } else {
                                 sym.findFunction(functions, imBound.fnKey)
                             };
+                        } else {
+                            shBound2 := findInterfaceSharedMethodOp(left.kind, label, recvBoundIfaces, functions);
+                            if shBound2.ambiguous {
+                                syntax.failAt(source, labelStart, prefix, "ambiguous shared interface operation " + label + " on " + types.displayKind(left.kind));
+                            }
+                            if shBound2.found {
+                                opIdx = shBound2.opIdx;
+                                opExtraInit2 = shBound2.initBindings;
+                            }
                         }
                     }
                     if opIdx < 0 {
@@ -17488,6 +17630,15 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                             } else {
                                 sym.findFunction(functions, im.fnKey)
                             };
+                        } else {
+                            shAny2 := findInterfaceSharedMethodOp(left.kind, label, emptyIfaces, functions);
+                            if shAny2.ambiguous {
+                                syntax.failAt(source, labelStart, prefix, "ambiguous shared interface operation " + label + " on " + types.displayKind(left.kind));
+                            }
+                            if shAny2.found {
+                                opIdx = shAny2.opIdx;
+                                opExtraInit2 = shAny2.initBindings;
+                            }
                         }
                     }
                     hasDotCallOpen2 := opIdx >= 0 and afterOpLabel < sourceLen and (source.at(afterOpLabel) == "(" or (source.at(afterOpLabel) == "<" and functions[opIdx].runtime.startsWithAt(0, "$gen:")));
@@ -17501,7 +17652,7 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                             );
                             opIdx = selOp.chosenIdx;
                         }
-                        left = parseTypeOpDotCall(target, source, labelStart, afterOpLabel, left, curRecvLocalIdx, opIdx, label, false, "", expected, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
+                        left = parseTypeOpDotCallWithInit(target, source, labelStart, afterOpLabel, left, curRecvLocalIdx, opIdx, label, false, "", expected, opExtraInit2, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
                     } else if types.isSoaKind(left.kind) and (afterOpLabel >= sourceLen or source.at(afterOpLabel) =!= "(") {
                         col := soaColInfo(left.kind, label);
                         if col.idx < 0 {

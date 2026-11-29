@@ -1161,6 +1161,11 @@ pub setActiveImplModuleKey := fn(moduleKey: String): Unit {
     activeImplModuleKey = moduleKey;
 };
 
+/** Returns the active module key used for private-vs-public `impl` conformance lookup. */
+pub getActiveImplModuleKey := fn(): String {
+    activeImplModuleKey
+};
+
 /** True when `kind` is a canonical interface reference `Iface<key>` or `Iface<key;Arg1,...>`. */
 pub isInterfaceKind := fn(kind: String): Bool {
     size := kind.length();
@@ -7655,7 +7660,7 @@ pub parseTypeOpHeaderWithOwner := fn(source: String, position: Int, prefix: Stri
                 }
                 typeStart := cursor;
                 typed := parseFunctionType(source, typeStart, prefix, scopedAliases, genericType);
-                if count == 0 and source.wordAt(typeStart, "Self") and (typeOpOwnerKey(typed.kind) == ownerKey or ownerKey.startsWithAt(0, "$alias:")) {
+                if count == 0 and source.wordAt(typeStart, "Self") and (typeOpOwnerKey(typed.kind) == ownerKey or ownerKey.startsWithAt(0, "$alias:") or ownerKey.startsWithAt(0, "Iface:")) {
                     hasSelfRecv = true;
                 }
                 if access =!= "" and not isGenericCoreOwner(typeName) and not isGenericParamName(genericType, distinctBaseKind(typed.kind)) and not isMutContainerKind(typed.kind) {

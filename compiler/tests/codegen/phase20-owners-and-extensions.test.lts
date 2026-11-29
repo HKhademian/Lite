@@ -110,4 +110,165 @@ ownerMigrationBridgeSrc := [
 
 runBoth("owner-migration-01-bridge", ownerMigrationBridgeSrc, "5 5\n");
 
+/* 3. SET-01: closed union member extensions (named alias + parenthesized `(A | B)`), reachable-only emission on a 50-member union. */
+mut set50Lines: List<String> = ["io := import \"core/io\";"];
+mut set50UnionParts: List<String> = [];
+var ui := 1;
+loop ui <= 50 {
+    mut set50Lines.pushBack("T" + ui.toText() + " := record { v: Int = " + ui.toText() + "; };");
+    mut set50UnionParts.pushBack("T" + ui.toText());
+    ui = ui + 1;
+}
+mut set50Lines.pushBack("BigSet := alias " + set50UnionParts.join(" | ") + ";");
+mut set50Lines.pushBack("BigSet.zeroed := fn(): Self { z: Self; z };");
+mut set50Lines.pushBack("BigSet.makeDef := fn(): Self { Self {} };");
+mut set50Lines.pushBack("(T4 | T19).tagVal := fn(x: Self): Int { x.v * 10 };");
+mut set50Lines.pushBack("z4 := T4.zeroed();");
+mut set50Lines.pushBack("z19 := T19.zeroed();");
+mut set50Lines.pushBack("a := T4.makeDef();");
+mut set50Lines.pushBack("b := T19.makeDef();");
+mut set50Lines.pushBack("io.outputLine(z4.v, z19.v, a.v, b.v, a.tagVal(), b.tagVal());");
+set01Src := set50Lines.join("\n");
+
+runBoth("set-01-50-member-union-reachable-only", set01Src, "0 0 4 19 40 190\n");
+
+/* Verify SET-01 emits ONLY 2 specialized `BigSet.zeroed` bodies (for T4 and T19), NOT 50! */
+set01TsEmit := compilerTest.compileStdin(root, tsComp, set01Src, "set01-ts-check.lts");
+test.checkInt("set-01 ts emit ok", 0, set01TsEmit.status);
+var tsZeroedCount := 0;
+var tsScan := 0;
+loop true {
+    hit := set01TsEmit.stdout.indexOf("function liteFn_tp_BigSet_op_zeroed__", tsScan);
+    if hit < 0 { break; }
+    tsZeroedCount = tsZeroedCount + 1;
+    tsScan = hit + 10;
+}
+test.checkInt("set-01 ts emits exactly 2 reachable BigSet.zeroed bodies", 2, tsZeroedCount);
+if ccProbe.available {
+    set01CEmit := compilerTest.compileStdin(root, cComp, set01Src, "set01-c-check.lts");
+    test.checkInt("set-01 c emit ok", 0, set01CEmit.status);
+    var cZeroedCount := 0;
+    var cScan := 0;
+    loop true {
+        hit := set01CEmit.stdout.indexOf("lt_fn__tp_BigSet_op_zeroed__", cScan);
+        if hit < 0 { break; }
+        /* Count definitions (followed by `(` and `{` on the same signature line, not forward decls `;`). */
+        lineEnd := set01CEmit.stdout.indexOf("\n", hit);
+        seg := if lineEnd > hit { set01CEmit.stdout.slice(hit, lineEnd) } else { "" };
+        if seg.contains("{") { cZeroedCount = cZeroedCount + 1; }
+        cScan = hit + 10;
+    }
+    test.checkInt("set-01 c emits exactly 2 reachable BigSet.zeroed bodies", 2, cZeroedCount);
+}
+
+/* 4. SET-02: whole-union dispatch body inspecting the existing tagged union directly, plus member call on same union. */
+set02Src := [
+"io := import \"core/io\";",
+"A := record { a: Int; };",
+"B := record { b: Int; };",
+"Either := alias A | B;",
+"Either.score := fn(v: Self): Int {",
+"    match v {",
+"        a: A { a.a + 1 }",
+"        b: B { b.b + 2 }",
+"    }",
+"};",
+"(A | B).label := fn(v: Self): String {",
+"    if v: A { \"A:\" + v.a.toText() } else if v: B { \"B:\" + v.b.toText() } else { \"?\" }",
+"};",
+"var u: Either = A { a = 10 };",
+"s1 := u.score();",
+"l1 := u.label();",
+"u = B { b = 20 };",
+"io.outputLine(s1, l1, u.score(), u.label());"
+].join("\n");
+
+runBoth("set-02-whole-union-dispatch", set02Src, "11 A:10 22 B:20\n");
+
+/* Order-independent rejection of unresolved overlaps (inherent vs union, subset vs superset, overlapping unions, duplicate normalized alias domains). */
+rejectBoth("set-01-overlap-inherent-then-union",
+[
+"A := record { x: Int; };",
+"B := record { x: Int; };",
+"A.op := fn(v: Self): Int { 1 };",
+"(A | B).op := fn(v: Self): Int { 2 };",
+"r := (A { x = 0 }).op();"
+].join("\n"),
+"ambiguous");
+
+rejectBoth("set-01-overlap-union-then-inherent",
+[
+"A := record { x: Int; };",
+"B := record { x: Int; };",
+"(A | B).op := fn(v: Self): Int { 2 };",
+"A.op := fn(v: Self): Int { 1 };",
+"r := (A { x = 0 }).op();"
+].join("\n"),
+"ambiguous");
+
+rejectBoth("set-01-overlap-subset-and-superset-union",
+[
+"A := record { x: Int; };",
+"B := record { x: Int; };",
+"C := record { x: Int; };",
+"(A | B).op := fn(v: Self): Int { 1 };",
+"(A | B | C).op := fn(v: Self): Int { 2 };",
+"r := (A { x = 0 }).op();"
+].join("\n"),
+"ambiguous");
+
+rejectBoth("set-01-overlap-superset-and-subset-union",
+[
+"A := record { x: Int; };",
+"B := record { x: Int; };",
+"C := record { x: Int; };",
+"(A | B | C).op := fn(v: Self): Int { 2 };",
+"(A | B).op := fn(v: Self): Int { 1 };",
+"r := (A { x = 0 }).op();"
+].join("\n"),
+"ambiguous");
+
+rejectBoth("set-01-duplicate-normalized-union-aliases",
+[
+"A := record { x: Int; };",
+"B := record { x: Int; };",
+"U1 := alias A | B;",
+"U2 := alias B | A;",
+"U1.op := fn(v: Self): Int { 1 };",
+"U2.op := fn(v: Self): Int { 2 };"
+].join("\n"),
+"collides");
+
+/* 5. Shared operations attached to interface owners (`Block<N>.capacity` and `Stage.describe`) on concrete, bounded generic, and dyn receivers. */
+ifaceSharedSrc := [
+"io := import \"core/io\";",
+"Block := interface<N: Int> {",
+"    remaining: fn(self: Self): Int;",
+"};",
+"Block<N>.capacity := fn(block: Self): Int { N };",
+"Block<N>.used := fn(block: Self): Int { N - block.remaining() };",
+"Stage := interface {",
+"    render: fn(self: Self): String;",
+"};",
+"Stage.describe := fn(s: Self): String { \"<\" + s.render() + \">\" };",
+"MemBlock := record { left: Int; };",
+"impl MemBlock as Block<64> {",
+"    remaining := fn(self: Self): Int { self.left };",
+"};",
+"Cat := record { name: String; };",
+"Cat.render := fn(self: Self): String { \"inherent:\" + self.name };",
+"impl Cat as Stage {",
+"    render := fn(self: Self): String { \"stage:\" + self.name };",
+"};",
+"viaBoundBlock := fn<B: Type<Block<64>>>(b: B): Int { b.capacity() + b.used() };",
+"viaDynBlock := fn(b: dyn Block<64>): Int { b.capacity() + b.used() };",
+"viaBoundStage := fn<S: Type<Stage>>(s: S): String { s.describe() };",
+"viaDynStage := fn(s: dyn Stage): String { s.describe() };",
+"mb := MemBlock { left = 14 };",
+"c := Cat { name = \"Milo\" };",
+"io.outputLine(mb.capacity(), mb.used(), viaBoundBlock(mb), viaDynBlock(mb), c.describe(), viaBoundStage(c), viaDynStage(c));"
+].join("\n");
+
+runBoth("iface-owner-shared-operations", ifaceSharedSrc, "64 50 114 114 <stage:Milo> <stage:Milo> <stage:Milo>\n");
+
 test.done("phase20-owners-and-extensions");
