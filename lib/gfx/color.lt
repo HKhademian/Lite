@@ -104,8 +104,8 @@ unpackByteAt := fn(packed: UnsignedInt32, shift: UnsignedInt32): Byte {
 };
 
 /** Constructs an `Rgba<T>` from explicit channel components. */
-pub Rgba.of := fn<T: Type<Number>>(r: T, g: T, b: T, a: T): Self<T> {
-    Self<T> { =r, =g, =b, =a }
+pub Rgba<T>.of := fn(r: T, g: T, b: T, a: T): Self {
+    Self { =r, =g, =b, =a }
 };
 
 /** Constructs a `Color` from normalized RGBA channel values in `0.0..1.0`. */

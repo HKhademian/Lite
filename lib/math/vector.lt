@@ -43,12 +43,12 @@ pub IVec4 := alias IVec<4>;
 pub FVec4 := alias FVec<4>;
 
 /** Read-only indexed component access (`v[i]`). */
-pub impl<T: Type<Number>, N: Int> Index<Int, T> for Vec<T, N> {
+pub impl<T: Type<Number>, N: Int> Vec<T, N> as Index<Int, T> {
     getIndex := fn(self: Self, key: Int): T { self.data[key] };
 };
 
 /** Mutable indexed component assignment (`v[i] = val`). */
-pub impl<T: Type<Number>, N: Int> IndexMut<Int, T> for Vec<T, N> {
+pub impl<T: Type<Number>, N: Int> Vec<T, N> as IndexMut<Int, T> {
     setIndex := fn(self: mut Self, key: Int, value: T): Unit {
         var nextData := self.data;
         nextData[key] = value;
@@ -57,47 +57,44 @@ pub impl<T: Type<Number>, N: Int> IndexMut<Int, T> for Vec<T, N> {
 };
 
 /** Constructs a generic `Vec<T, N>` from a fixed array `[T; N]`. */
-pub Vec.from := fn<T: Type<Number>, N: Int>(data: [T; N]): Self<T, N> {
-    Self<T, N> { =data }
+pub Vec<T, N>.from := fn(data: [T; N]): Self {
+    Self { =data }
 };
 
 /** Constructs a generic `Vec<T, N>` with all `N` components set to `val`. */
-pub Vec.splat := fn<T: Type<Number>, N: Int>(val: T): Self<T, N> {
-    Self<T, N> { data = Array<T, N>.filled(val) }
+pub Vec<T, N>.splat := fn(val: T): Self {
+    Self { data = Array<T, N>.filled(val) }
 };
 
 /** Zero-initialized generic `Vec<T, N>`. */
-pub Vec.zeroed := fn<T: Type<Number>, N: Int>(): Self<T, N> {
-    res: Self<T, N>;
+pub Vec<T, N>.zeroed := fn(): Self {
+    res: Self;
     res
 };
 
 /** Constructs a 2D generic vector `Vec2<T>` from `(x, y)`. */
-pub Vec2.of := fn<T: Type<Number>>(x: T, y: T): Self<T> {
+pub Vec2<T>.of := fn(x: T, y: T): Self {
     Vec<T, 2> { data = [x, y] }
 };
 
 /** Constructs a 3D generic vector `Vec3<T>` from `(x, y, z)`. */
-pub Vec3.of := fn<T: Type<Number>>(x: T, y: T, z: T): Self<T> {
+pub Vec3<T>.of := fn(x: T, y: T, z: T): Self {
     Vec<T, 3> { data = [x, y, z] }
 };
 
 /** Constructs a 4D generic vector `Vec4<T>` from `(x, y, z, w)`. */
-pub Vec4.of := fn<T: Type<Number>>(x: T, y: T, z: T, w: T): Self<T> {
+pub Vec4<T>.of := fn(x: T, y: T, z: T, w: T): Self {
     Vec<T, 4> { data = [x, y, z, w] }
 };
 
-/** Zero 2D `Float` vector `(0, 0)`. */
-pub FVec2.ZERO := FVec2.zeroed();
+/** Zero N-dimensional `Float` vector. */
+pub Vec<Float, N>.ZERO: Self := comptime { Self.zeroed() };
 
 /** Unit 2D X axis `(1, 0)`. */
 pub FVec2.UNIT_X := Vec2<Float>.of(1.0, 0.0);
 
 /** Unit 2D Y axis `(0, 1)`. */
 pub FVec2.UNIT_Y := Vec2<Float>.of(0.0, 1.0);
-
-/** Zero 3D `Float` vector `(0, 0, 0)`. */
-pub FVec3.ZERO := FVec3.zeroed();
 
 /** Unit 3D X axis `(1, 0, 0)`. */
 pub FVec3.UNIT_X := Vec3<Float>.of(1.0, 0.0, 0.0);
@@ -108,92 +105,89 @@ pub FVec3.UNIT_Y := Vec3<Float>.of(0.0, 1.0, 0.0);
 /** Unit 3D Z axis `(0, 0, 1)`. */
 pub FVec3.UNIT_Z := Vec3<Float>.of(0.0, 0.0, 1.0);
 
-/** Zero 4D `Float` vector `(0, 0, 0, 0)`. */
-pub FVec4.ZERO := FVec4.zeroed();
-
 /** Compile-time component count `N` of `v`. */
-pub Vec.dim := fn<T: Type<Number>, N: Int>(v: Self<T, N>): Int {
+pub Vec<T, N>.dim := fn(v: Self): Int {
     v.data.length()
 };
 
 /** Returns component at zero-based `index` (runtime bounds-checked). */
-pub Vec.get := fn<T: Type<Number>, N: Int>(v: Self<T, N>, index: Int): T {
+pub Vec<T, N>.get := fn(v: Self, index: Int): T {
     v.data[index]
 };
 
 /** Sets component at zero-based `index` to `val` (runtime bounds-checked). */
-pub Vec.set := fn<T: Type<Number>, N: Int>(v: mut Self<T, N>, index: Int, val: T): Unit {
+pub Vec<T, N>.set := fn(v: mut Self, index: Int, val: T): Unit {
     var nextData := v.data;
     nextData[index] = val;
     v.data = nextData;
 };
 
 /** Component-wise addition `a + b`. */
-pub Vec.add := fn<T: Type<Number>, N: Int>(a: Self<T, N>, b: Self<T, N>): Self<T, N> {
+pub Vec<T, N>.add := fn(a: Self, b: Self): Self {
     var out: [T; N];
     loop 0..N as i {
         out[i] = a.data[i] + b.data[i];
     }
-    Self<T, N> { data = out }
+    Self { data = out }
 };
 
 /** Component-wise subtraction `a - b`. */
-pub Vec.sub := fn<T: Type<Number>, N: Int>(a: Self<T, N>, b: Self<T, N>): Self<T, N> {
+pub Vec<T, N>.sub := fn(a: Self, b: Self): Self {
     var out: [T; N];
     loop 0..N as i {
         out[i] = a.data[i] - b.data[i];
     }
-    Self<T, N> { data = out }
+    Self { data = out }
 };
 
 /** Component-wise product `a * b`. */
-pub Vec.mul := fn<T: Type<Number>, N: Int>(a: Self<T, N>, b: Self<T, N>): Self<T, N> {
+pub Vec<T, N>.mul := fn(a: Self, b: Self): Self {
     var out: [T; N];
     loop 0..N as i {
         out[i] = a.data[i] * b.data[i];
     }
-    Self<T, N> { data = out }
+    Self { data = out }
 };
 
 /** Multiplies every component of `v` by scalar `s`. */
-pub Vec.scale := fn<T: Type<Number>, N: Int>(v: Self<T, N>, s: T): Self<T, N> {
+pub Vec<T, N>.scale := fn(v: Self, s: T): Self {
     var out: [T; N];
     loop 0..N as i {
         out[i] = v.data[i] * s;
     }
-    Self<T, N> { data = out }
+    Self { data = out }
 };
 
 /** Negates every component of `v`. */
-pub Vec.neg := fn<T: Type<Number>, N: Int>(v: Self<T, N>): Self<T, N> {
+pub Vec<T, N>.neg := fn(v: Self): Self {
     var out: [T; N];
     z: T;
     loop 0..N as i {
         out[i] = z - v.data[i];
     }
-    Self<T, N> { data = out }
+    Self { data = out }
 };
 
 /** Component-wise minimum of `a` and `b`. */
-pub Vec.minComp := fn<T: Type<Number>, N: Int>(a: Self<T, N>, b: Self<T, N>): Self<T, N> {
+pub Vec<T, N>.minComp := fn(a: Self, b: Self): Self {
     var out: [T; N];
     loop 0..N as i {
         out[i] = if a.data[i] <= b.data[i] { a.data[i] } else { b.data[i] };
     }
-    Self<T, N> { data = out }
+    Self { data = out }
 };
 
 /** Component-wise maximum of `a` and `b`. */
-pub Vec.maxComp := fn<T: Type<Number>, N: Int>(a: Self<T, N>, b: Self<T, N>): Self<T, N> {
+pub Vec<T, N>.maxComp := fn(a: Self, b: Self): Self {
     var out: [T; N];
     loop 0..N as i {
         out[i] = if a.data[i] >= b.data[i] { a.data[i] } else { b.data[i] };
     }
-    Self<T, N> { data = out }
+    Self { data = out }
 };
 
 /** Euclidean dot product `sum_i (a[i] * b[i])`. */
-pub Vec.dot := fn<T: Type<Number>, N: Int>(a: Self<T, N>, b: Self<T, N>): T {
+pub Vec<T, N>.dot := fn(a: Self, b: Self): T {
     var acc: T;
     loop 0..N as i {
         acc = acc + (a.data[i] * b.data[i]);
@@ -202,118 +196,118 @@ pub Vec.dot := fn<T: Type<Number>, N: Int>(a: Self<T, N>, b: Self<T, N>): T {
 };
 
 /** Squared Euclidean length of `v`. */
-pub Vec.lengthSq := fn<T: Type<Number>, N: Int>(v: Self<T, N>): T {
+pub Vec<T, N>.lengthSq := fn(v: Self): T {
     v.dot(v)
 };
 
 /** Component-wise linear interpolation between `a` and `b` by `t`. */
-pub Vec.lerp := fn<T: Type<Floating>, N: Int>(a: Self<T, N>, b: Self<T, N>, t: T): Self<T, N> {
+pub Vec<T, N>.lerp := fn(a: Self, b: Self, t: T): Self {
     var out: [T; N];
     loop 0..N as i {
         out[i] = a.data[i] + (b.data[i] - a.data[i]) * t;
     }
-    Self<T, N> { data = out }
+    Self { data = out }
 };
 
 /** Euclidean length of a `Float` vector `v`. */
-pub Vec.length := fn<N: Int>(v: Self<Float, N>): Float {
+pub Vec<Float, N>.length := fn(v: Self): Float {
     math.sqrt(v.lengthSq())
 };
 
 /** Euclidean distance between `Float` vectors `a` and `b`. */
-pub Vec.distance := fn<N: Int>(a: Self<Float, N>, b: Self<Float, N>): Float {
+pub Vec<Float, N>.distance := fn(a: Self, b: Self): Float {
     a.sub(b).length()
 };
 
 /** True when `v.lengthSq() <= eps`. */
-pub Vec.isNearZero := fn<N: Int>(v: Self<Float, N>, eps: Float = math.EPSILON): Bool {
+pub Vec<Float, N>.isNearZero := fn(v: Self, eps: Float = math.EPSILON): Bool {
     v.lengthSq() <= eps
 };
 
 /** Unit-length vector in the direction of `v`, or `.None` when near zero. */
-pub Vec.tryNormalize := fn<N: Int>(v: Self<Float, N>): Option<Self<Float, N>> {
+pub Vec<Float, N>.tryNormalize := fn(v: Self): Option<Self> {
     len := v.length();
     if math.isNearZero(len) { .None } else { .Some(v.scale(1.0 / len)) }
 };
 
 /** Unit-length vector in the direction of `v`, or `fallback` when near zero. */
-pub Vec.normalizeOr := fn<N: Int>(v: Self<Float, N>, fallback: Self<Float, N>): Self<Float, N> {
+pub Vec<Float, N>.normalizeOr := fn(v: Self, fallback: Self): Self {
     match v.tryNormalize() {
         .Some(u) { u }
         .None { fallback }
     }
 };
 
-/** Unit-length vector in the direction of `v`, or `Self<Float, N>.zeroed()` when near zero. */
-pub Vec.normalize := fn<N: Int>(v: Self<Float, N>): Self<Float, N> {
-    v.normalizeOr(Self<Float, N>.zeroed())
+/** Unit-length vector in the direction of `v`, or `Self.zeroed()` when near zero. */
+pub Vec<Float, N>.normalize := fn(v: Self): Self {
+    v.normalizeOr(Self.zeroed())
 };
 
 /** First coordinate (`data[0]`) of a 2D vector. */
-pub Vec2.x := fn<T: Type<Number>>(v: Self<T>): T { v.data[0] };
+pub Vec<T, 2>.x := fn(v: Self): T { v.data[0] };
 
 /** Second coordinate (`data[1]`) of a 2D vector. */
-pub Vec2.y := fn<T: Type<Number>>(v: Self<T>): T { v.data[1] };
+pub Vec<T, 2>.y := fn(v: Self): T { v.data[1] };
 
 /** Sets the first coordinate (`data[0]`) of a 2D vector to `val`. */
-pub Vec2.setX := fn<T: Type<Number>>(v: mut Self<T>, val: T): Unit { mut v.set(0, val); };
+pub Vec<T, 2>.setX := fn(v: mut Self, val: T): Unit { mut v.set(0, val); };
 
 /** Sets the second coordinate (`data[1]`) of a 2D vector to `val`. */
-pub Vec2.setY := fn<T: Type<Number>>(v: mut Self<T>, val: T): Unit { mut v.set(1, val); };
+pub Vec<T, 2>.setY := fn(v: mut Self, val: T): Unit { mut v.set(1, val); };
 
 /** 2D signed cross product `(a.x * b.y) - (a.y * b.x)`. */
-pub FVec2.cross2 := fn(a: Self, b: Self): Float {
+pub Vec<Float, 2>.cross2 := fn(a: Self, b: Self): Float {
     (a.x() * b.y()) - (a.y() * b.x())
 };
 
 /** Rotates 2D `Float` vector `v` counter-clockwise by `radians`. */
-pub FVec2.rotate := fn(v: Self, radians: Float): Self {
+pub Vec<Float, 2>.rotate := fn(v: Self, radians: Float): Self {
     c := math.cos(radians);
     s := math.sin(radians);
     Vec2.of((v.x() * c) - (v.y() * s), (v.x() * s) + (v.y() * c))
 };
 
 /** Returns the 90-degree counter-clockwise perpendicular 2D vector `(-y, x)`. */
-pub FVec2.perp := fn(v: Self): Self {
+pub Vec<Float, 2>.perp := fn(v: Self): Self {
     Vec2.of(-v.y(), v.x())
 };
 
 /** Clamps the magnitude of 2D `Float` vector `v` to at most `maxLen`. */
-pub FVec2.clampLength := fn(v: Self, maxLen: Float): Self {
+pub Vec<Float, 2>.clampLength := fn(v: Self, maxLen: Float): Self {
     if maxLen <= 0.0 { return FVec2.ZERO; }
     lenSq := v.lengthSq();
     if lenSq <= (maxLen * maxLen) { v } else { v.scale(maxLen / math.sqrt(lenSq)) }
 };
 
 /** First coordinate (`data[0]`) of a 3D vector. */
-pub Vec3.x := fn<T: Type<Number>>(v: Self<T>): T { v.data[0] };
+pub Vec<T, 3>.x := fn(v: Self): T { v.data[0] };
 
 /** Second coordinate (`data[1]`) of a 3D vector. */
-pub Vec3.y := fn<T: Type<Number>>(v: Self<T>): T { v.data[1] };
+pub Vec<T, 3>.y := fn(v: Self): T { v.data[1] };
 
 /** Third coordinate (`data[2]`) of a 3D vector. */
-pub Vec3.z := fn<T: Type<Number>>(v: Self<T>): T { v.data[2] };
+pub Vec<T, 3>.z := fn(v: Self): T { v.data[2] };
 
 /** Red / first channel (`data[0]`) of a 3D vector. */
-pub Vec3.r := fn<T: Type<Number>>(v: Self<T>): T { v.data[0] };
+pub Vec<T, 3>.r := fn(v: Self): T { v.data[0] };
 
 /** Green / second channel (`data[1]`) of a 3D vector. */
-pub Vec3.g := fn<T: Type<Number>>(v: Self<T>): T { v.data[1] };
+pub Vec<T, 3>.g := fn(v: Self): T { v.data[1] };
 
 /** Blue / third channel (`data[2]`) of a 3D vector. */
-pub Vec3.b := fn<T: Type<Number>>(v: Self<T>): T { v.data[2] };
+pub Vec<T, 3>.b := fn(v: Self): T { v.data[2] };
 
 /** Sets the first coordinate (`data[0]`) of a 3D vector to `val`. */
-pub Vec3.setX := fn<T: Type<Number>>(v: mut Self<T>, val: T): Unit { mut v.set(0, val); };
+pub Vec<T, 3>.setX := fn(v: mut Self, val: T): Unit { mut v.set(0, val); };
 
 /** Sets the second coordinate (`data[1]`) of a 3D vector to `val`. */
-pub Vec3.setY := fn<T: Type<Number>>(v: mut Self<T>, val: T): Unit { mut v.set(1, val); };
+pub Vec<T, 3>.setY := fn(v: mut Self, val: T): Unit { mut v.set(1, val); };
 
 /** Sets the third coordinate (`data[2]`) of a 3D vector to `val`. */
-pub Vec3.setZ := fn<T: Type<Number>>(v: mut Self<T>, val: T): Unit { mut v.set(2, val); };
+pub Vec<T, 3>.setZ := fn(v: mut Self, val: T): Unit { mut v.set(2, val); };
 
 /** 3D cross product `a x b`. */
-pub FVec3.cross := fn(a: Self, b: Self): Self {
+pub Vec<Float, 3>.cross := fn(a: Self, b: Self): Self {
     Vec3.of(
     (a.y() * b.z()) - (a.z() * b.y()),
     (a.z() * b.x()) - (a.x() * b.z()),
@@ -322,43 +316,43 @@ pub FVec3.cross := fn(a: Self, b: Self): Self {
 };
 
 /** Reflects 3D incident vector `v` across unit surface normal `normal`. */
-pub FVec3.reflect := fn(v: Self, normal: Self): Self {
+pub Vec<Float, 3>.reflect := fn(v: Self, normal: Self): Self {
     d := 2.0 * v.dot(normal);
     v.sub(normal.scale(d))
 };
 
 /** First coordinate (`data[0]`) of a 4D vector. */
-pub Vec4.x := fn<T: Type<Number>>(v: Self<T>): T { v.data[0] };
+pub Vec<T, 4>.x := fn(v: Self): T { v.data[0] };
 
 /** Second coordinate (`data[1]`) of a 4D vector. */
-pub Vec4.y := fn<T: Type<Number>>(v: Self<T>): T { v.data[1] };
+pub Vec<T, 4>.y := fn(v: Self): T { v.data[1] };
 
 /** Third coordinate (`data[2]`) of a 4D vector. */
-pub Vec4.z := fn<T: Type<Number>>(v: Self<T>): T { v.data[2] };
+pub Vec<T, 4>.z := fn(v: Self): T { v.data[2] };
 
 /** Fourth coordinate (`data[3]`) of a 4D vector. */
-pub Vec4.w := fn<T: Type<Number>>(v: Self<T>): T { v.data[3] };
+pub Vec<T, 4>.w := fn(v: Self): T { v.data[3] };
 
 /** Red / first channel (`data[0]`) of a 4D vector. */
-pub Vec4.r := fn<T: Type<Number>>(v: Self<T>): T { v.data[0] };
+pub Vec<T, 4>.r := fn(v: Self): T { v.data[0] };
 
 /** Green / second channel (`data[1]`) of a 4D vector. */
-pub Vec4.g := fn<T: Type<Number>>(v: Self<T>): T { v.data[1] };
+pub Vec<T, 4>.g := fn(v: Self): T { v.data[1] };
 
 /** Blue / third channel (`data[2]`) of a 4D vector. */
-pub Vec4.b := fn<T: Type<Number>>(v: Self<T>): T { v.data[2] };
+pub Vec<T, 4>.b := fn(v: Self): T { v.data[2] };
 
 /** Alpha / fourth channel (`data[3]`) of a 4D vector. */
-pub Vec4.a := fn<T: Type<Number>>(v: Self<T>): T { v.data[3] };
+pub Vec<T, 4>.a := fn(v: Self): T { v.data[3] };
 
 /** Sets the first coordinate (`data[0]`) of a 4D vector to `val`. */
-pub Vec4.setX := fn<T: Type<Number>>(v: mut Self<T>, val: T): Unit { mut v.set(0, val); };
+pub Vec<T, 4>.setX := fn(v: mut Self, val: T): Unit { mut v.set(0, val); };
 
 /** Sets the second coordinate (`data[1]`) of a 4D vector to `val`. */
-pub Vec4.setY := fn<T: Type<Number>>(v: mut Self<T>, val: T): Unit { mut v.set(1, val); };
+pub Vec<T, 4>.setY := fn(v: mut Self, val: T): Unit { mut v.set(1, val); };
 
 /** Sets the third coordinate (`data[2]`) of a 4D vector to `val`. */
-pub Vec4.setZ := fn<T: Type<Number>>(v: mut Self<T>, val: T): Unit { mut v.set(2, val); };
+pub Vec<T, 4>.setZ := fn(v: mut Self, val: T): Unit { mut v.set(2, val); };
 
 /** Sets the fourth coordinate (`data[3]`) of a 4D vector to `val`. */
-pub Vec4.setW := fn<T: Type<Number>>(v: mut Self<T>, val: T): Unit { mut v.set(3, val); };
+pub Vec<T, 4>.setW := fn(v: mut Self, val: T): Unit { mut v.set(3, val); };

@@ -44,45 +44,45 @@ pub IMat4 := alias IMat<4, 4>;
 pub FMat4 := alias FMat<4, 4>;
 
 /** Constructs a generic `Mat<T, R, C>` from row vectors `[Vec<T, C>; R]`. */
-pub Mat.from := fn<T: Type<Number>, R: Int, C: Int>(rows: [Vec<T, C>; R]): Self<T, R, C> {
-    Self<T, R, C> { =rows }
+pub Mat<T, R, C>.from := fn(rows: [Vec<T, C>; R]): Self {
+    Self { =rows }
 };
 
 /** Zero-initialized generic `Mat<T, R, C>`. */
-pub Mat.zeroed := fn<T: Type<Number>, R: Int, C: Int>(): Self<T, R, C> {
-    res: Self<T, R, C>;
+pub Mat<T, R, C>.zeroed := fn(): Self {
+    res: Self;
     res
 };
 
 /** Generic N×N `Float` identity matrix. */
-pub Mat.identity := fn<N: Int>(): Self<Float, N, N> {
+pub Mat<Float, N, N>.identity := fn(): Self {
     var out: [Vec<Float, N>; N];
     loop 0..N as i {
         var row: [Float; N];
         row[i] = 1.0;
         out[i] = Vec<Float, N> { data = row };
     }
-    Self<Float, N, N> { rows = out }
+    Self { rows = out }
 };
 
 /** Compile-time row count `R` of `m`. */
-pub Mat.rowsCount := fn<T: Type<Number>, R: Int, C: Int>(m: Self<T, R, C>): Int {
+pub Mat<T, R, C>.rowsCount := fn(m: Self): Int {
     m.rows.length()
 };
 
 /** Compile-time column count `C` of `m`. */
-pub Mat.colsCount := fn<T: Type<Number>, R: Int, C: Int>(m: Self<T, R, C>): Int {
+pub Mat<T, R, C>.colsCount := fn(m: Self): Int {
     _unused := m.rows.length();
     C
 };
 
 /** Returns entry `(r, c)` of matrix `m` (runtime bounds-checked). */
-pub Mat.at := fn<T: Type<Number>, R: Int, C: Int>(m: Self<T, R, C>, r: Int, c: Int): T {
+pub Mat<T, R, C>.at := fn(m: Self, r: Int, c: Int): T {
     m.rows[r].data[c]
 };
 
 /** Sets entry `(r, c)` of matrix `m` to `val` (runtime bounds-checked). */
-pub Mat.set := fn<T: Type<Number>, R: Int, C: Int>(m: mut Self<T, R, C>, r: Int, c: Int, val: T): Unit {
+pub Mat<T, R, C>.set := fn(m: mut Self, r: Int, c: Int, val: T): Unit {
     var nextRows := m.rows;
     var rowVec := nextRows[r];
     mut rowVec.set(c, val);
@@ -91,20 +91,20 @@ pub Mat.set := fn<T: Type<Number>, R: Int, C: Int>(m: mut Self<T, R, C>, r: Int,
 };
 
 /** Returns row `r` as `Vec<T, C>`. */
-pub Mat.row := fn<T: Type<Number>, R: Int, C: Int>(m: Self<T, R, C>, r: Int): Vec<T, C> {
+pub Mat<T, R, C>.row := fn(m: Self, r: Int): Vec<T, C> {
     m.rows[r]
 };
 
 /** Returns row `r` for indexed access `m[r]`. */
-pub Mat.getIndex := fn<T: Type<Number>, R: Int, C: Int>(m: Self<T, R, C>, r: Int): Vec<T, C> {
+pub Mat<T, R, C>.getIndex := fn(m: Self, r: Int): Vec<T, C> {
     m.rows[r]
 };
 
 /** Read-only row indexing conformance (`m[r][c]`). */
-pub impl<T: Type<Number>, R: Int, C: Int> Index<Int, Vec<T, C>> for Mat<T, R, C>;
+pub impl<T: Type<Number>, R: Int, C: Int> Mat<T, R, C> as Index<Int, Vec<T, C>>;
 
 /** Returns column `c` as `Vec<T, R>`. */
-pub Mat.col := fn<T: Type<Number>, R: Int, C: Int>(m: Self<T, R, C>, c: Int): Vec<T, R> {
+pub Mat<T, R, C>.col := fn(m: Self, c: Int): Vec<T, R> {
     var out: [T; R];
     loop 0..R as r {
         out[r] = m.rows[r].data[c];
@@ -113,34 +113,34 @@ pub Mat.col := fn<T: Type<Number>, R: Int, C: Int>(m: Self<T, R, C>, c: Int): Ve
 };
 
 /** Component-wise matrix addition `a + b`. */
-pub Mat.add := fn<T: Type<Number>, R: Int, C: Int>(a: Self<T, R, C>, b: Self<T, R, C>): Self<T, R, C> {
+pub Mat<T, R, C>.add := fn(a: Self, b: Self): Self {
     var out: [Vec<T, C>; R];
     loop 0..R as r {
         out[r] = a.rows[r].add(b.rows[r]);
     }
-    Self<T, R, C> { rows = out }
+    Self { rows = out }
 };
 
 /** Component-wise matrix subtraction `a - b`. */
-pub Mat.sub := fn<T: Type<Number>, R: Int, C: Int>(a: Self<T, R, C>, b: Self<T, R, C>): Self<T, R, C> {
+pub Mat<T, R, C>.sub := fn(a: Self, b: Self): Self {
     var out: [Vec<T, C>; R];
     loop 0..R as r {
         out[r] = a.rows[r].sub(b.rows[r]);
     }
-    Self<T, R, C> { rows = out }
+    Self { rows = out }
 };
 
 /** Multiplies every entry of matrix `m` by scalar `s`. */
-pub Mat.scale := fn<T: Type<Number>, R: Int, C: Int>(m: Self<T, R, C>, s: T): Self<T, R, C> {
+pub Mat<T, R, C>.scale := fn(m: Self, s: T): Self {
     var out: [Vec<T, C>; R];
     loop 0..R as r {
         out[r] = m.rows[r].scale(s);
     }
-    Self<T, R, C> { rows = out }
+    Self { rows = out }
 };
 
 /** Matrix product `(R×K) * (K×C) -> (R×C)`. */
-pub Mat.mul := fn<T: Type<Number>, R: Int, K: Int, C: Int>(a: Self<T, R, K>, b: Self<T, K, C>): Self<T, R, C> {
+pub Mat<T, R, K>.mul := fn<C: Int>(a: Self, b: Mat<T, K, C>): Mat<T, R, C> {
     var out: [Vec<T, C>; R];
     loop 0..R as r {
         var row: [T; C];
@@ -153,11 +153,11 @@ pub Mat.mul := fn<T: Type<Number>, R: Int, K: Int, C: Int>(a: Self<T, R, K>, b: 
         }
         out[r] = Vec<T, C> { data = row };
     }
-    Self<T, R, C> { rows = out }
+    Mat<T, R, C> { rows = out }
 };
 
 /** Matrix-vector product `(R×C) * Vec<T, C> -> Vec<T, R>`. */
-pub Mat.mulVec := fn<T: Type<Number>, R: Int, C: Int>(m: Self<T, R, C>, v: Vec<T, C>): Vec<T, R> {
+pub Mat<T, R, C>.mulVec := fn(m: Self, v: Vec<T, C>): Vec<T, R> {
     var out: [T; R];
     loop 0..R as r {
         out[r] = m.rows[r].dot(v);
@@ -166,7 +166,7 @@ pub Mat.mulVec := fn<T: Type<Number>, R: Int, C: Int>(m: Self<T, R, C>, v: Vec<T
 };
 
 /** Transpose of `(R×C)` matrix `m` into `(C×R)`. */
-pub Mat.transpose := fn<T: Type<Number>, R: Int, C: Int>(m: Self<T, R, C>): Self<T, C, R> {
+pub Mat<T, R, C>.transpose := fn(m: Self): Mat<T, C, R> {
     var out: [Vec<T, R>; C];
     loop 0..C as c {
         var row: [T; R];
@@ -175,7 +175,7 @@ pub Mat.transpose := fn<T: Type<Number>, R: Int, C: Int>(m: Self<T, R, C>): Self
         }
         out[c] = Vec<T, R> { data = row };
     }
-    Self<T, C, R> { rows = out }
+    Mat<T, C, R> { rows = out }
 };
 
 minor3 := fn(r1: [Float; 4], r2: [Float; 4], r3: [Float; 4], c0: Int, c1: Int, c2: Int): Float {
@@ -185,7 +185,7 @@ minor3 := fn(r1: [Float; 4], r2: [Float; 4], r3: [Float; 4], c0: Int, c1: Int, c
 };
 
 /** Determinant of an N×N `Float` matrix (exact closed form for N in `1..=4`). */
-pub Mat.det := fn<N: Int>(m: Self<Float, N, N>): Float {
+pub Mat<Float, N, N>.det := fn(m: Self): Float {
     if N == 1 {
         m.rows[0].data[0]
     } else if N == 2 {
@@ -215,27 +215,18 @@ pub Mat.det := fn<N: Int>(m: Self<Float, N, N>): Float {
  * 2x2 / 3x3 / 4x4 Narrowed Constructors & Spatial Transforms
  * ============================================================================ */
 
-/** 2x2 `Float` identity constant. */
-pub FMat2.IDENTITY := Mat<Float, 2, 2> { rows = [Vec<Float, 2> { data = [1.0, 0.0] }, Vec<Float, 2> { data = [0.0, 1.0] }] };
+/** Square N×N `Float` identity constant (`FMat2.IDENTITY`, `FMat3.IDENTITY`, `FMat4.IDENTITY`). */
+pub Mat<Float, N, N>.IDENTITY: Self := comptime { Self.identity() };
 
 /** Narrowed 2x2 counter-clockwise rotation matrix by `radians` on `Mat2`. */
-pub Mat2.rotation := fn(radians: Float): Self<Float> {
+pub Mat2<Float>.rotation := fn(radians: Float): Self {
     c := math.cos(radians);
     s := math.sin(radians);
     Mat<Float, 2, 2> { rows = [Vec2.of(c, -s), Vec2.of(s, c)] }
 };
 
-/** 3x3 `Float` identity constant. */
-pub FMat3.IDENTITY := Mat<Float, 3, 3> {
-    rows = [
-    Vec<Float, 3> { data = [1.0, 0.0, 0.0] },
-    Vec<Float, 3> { data = [0.0, 1.0, 0.0] },
-    Vec<Float, 3> { data = [0.0, 0.0, 1.0] }
-    ]
-};
-
 /** Narrowed 2D affine translation constructor on `Mat3`. */
-pub Mat3.translation := fn(tx: Float, ty: Float): Self<Float> {
+pub Mat3<Float>.translation := fn(tx: Float, ty: Float): Self {
     Mat<Float, 3, 3> {
         rows = [
         Vec3.of(1.0, 0.0, tx),
@@ -246,7 +237,7 @@ pub Mat3.translation := fn(tx: Float, ty: Float): Self<Float> {
 };
 
 /** Narrowed 2D affine scale constructor on `Mat3`. */
-pub Mat3.scaling := fn(sx: Float, sy: Float): Self<Float> {
+pub Mat3<Float>.scaling := fn(sx: Float, sy: Float): Self {
     Mat<Float, 3, 3> {
         rows = [
         Vec3.of(sx, 0.0, 0.0),
@@ -257,7 +248,7 @@ pub Mat3.scaling := fn(sx: Float, sy: Float): Self<Float> {
 };
 
 /** Narrowed 2D affine rotation constructor on `Mat3`. */
-pub Mat3.rotation := fn(radians: Float): Self<Float> {
+pub Mat3<Float>.rotation := fn(radians: Float): Self {
     c := math.cos(radians);
     s := math.sin(radians);
     Mat<Float, 3, 3> {
@@ -275,18 +266,8 @@ pub FMat3.transformPoint2 := fn(m: Self, p: FVec2): FVec2 {
     Vec2.of(res.x(), res.y())
 };
 
-/** 4x4 `Float` identity constant. */
-pub FMat4.IDENTITY := Mat<Float, 4, 4> {
-    rows = [
-    Vec<Float, 4> { data = [1.0, 0.0, 0.0, 0.0] },
-    Vec<Float, 4> { data = [0.0, 1.0, 0.0, 0.0] },
-    Vec<Float, 4> { data = [0.0, 0.0, 1.0, 0.0] },
-    Vec<Float, 4> { data = [0.0, 0.0, 0.0, 1.0] }
-    ]
-};
-
 /** Narrowed 3D translation constructor on `Mat4`. */
-pub Mat4.translation := fn(tx: Float, ty: Float, tz: Float): Self<Float> {
+pub Mat4<Float>.translation := fn(tx: Float, ty: Float, tz: Float): Self {
     Mat<Float, 4, 4> {
         rows = [
         Vec4.of(1.0, 0.0, 0.0, tx),
@@ -298,7 +279,7 @@ pub Mat4.translation := fn(tx: Float, ty: Float, tz: Float): Self<Float> {
 };
 
 /** Narrowed 3D scale constructor on `Mat4`. */
-pub Mat4.scaling := fn(sx: Float, sy: Float, sz: Float): Self<Float> {
+pub Mat4<Float>.scaling := fn(sx: Float, sy: Float, sz: Float): Self {
     Mat<Float, 4, 4> {
         rows = [
         Vec4.of(sx, 0.0, 0.0, 0.0),
@@ -310,7 +291,7 @@ pub Mat4.scaling := fn(sx: Float, sy: Float, sz: Float): Self<Float> {
 };
 
 /** 3D rotation matrix around the X axis by `radians`. */
-pub Mat4.rotateX := fn(radians: Float): Self<Float> {
+pub Mat4<Float>.rotateX := fn(radians: Float): Self {
     c := math.cos(radians);
     s := math.sin(radians);
     Mat<Float, 4, 4> {
@@ -324,7 +305,7 @@ pub Mat4.rotateX := fn(radians: Float): Self<Float> {
 };
 
 /** 3D rotation matrix around the Y axis by `radians`. */
-pub Mat4.rotateY := fn(radians: Float): Self<Float> {
+pub Mat4<Float>.rotateY := fn(radians: Float): Self {
     c := math.cos(radians);
     s := math.sin(radians);
     Mat<Float, 4, 4> {
@@ -338,7 +319,7 @@ pub Mat4.rotateY := fn(radians: Float): Self<Float> {
 };
 
 /** 3D rotation matrix around the Z axis by `radians`. */
-pub Mat4.rotateZ := fn(radians: Float): Self<Float> {
+pub Mat4<Float>.rotateZ := fn(radians: Float): Self {
     c := math.cos(radians);
     s := math.sin(radians);
     Mat<Float, 4, 4> {
@@ -352,7 +333,7 @@ pub Mat4.rotateZ := fn(radians: Float): Self<Float> {
 };
 
 /** Right-handed perspective projection matrix (`fovYRad`, `aspect`, `near`, `far`). */
-pub Mat4.perspective := fn(fovYRad: Float, aspect: Float, near: Float, far: Float): Self<Float> {
+pub Mat4<Float>.perspective := fn(fovYRad: Float, aspect: Float, near: Float, far: Float): Self {
     half := fovYRad * 0.5;
     s := math.sin(half);
     c := math.cos(half);
@@ -369,7 +350,7 @@ pub Mat4.perspective := fn(fovYRad: Float, aspect: Float, near: Float, far: Floa
 };
 
 /** Right-handed orthographic projection matrix mapping `[left, right] x [bottom, top] x [-near, -far]` to NDC `[-1, 1]^3`. */
-pub Mat4.ortho := fn(left: Float, right: Float, bottom: Float, top: Float, near: Float, far: Float): Self<Float> {
+pub Mat4<Float>.ortho := fn(left: Float, right: Float, bottom: Float, top: Float, near: Float, far: Float): Self {
     rl := right - left;
     tb := top - bottom;
     fnSpan := far - near;
@@ -390,7 +371,7 @@ pub Mat4.ortho := fn(left: Float, right: Float, bottom: Float, top: Float, near:
 };
 
 /** Right-handed view matrix looking from `eye` toward `target` with world `up` vector (camera looks down `-Z`). */
-pub Mat4.lookAt := fn(eye: FVec3, target: FVec3, up: FVec3): Self<Float> {
+pub Mat4<Float>.lookAt := fn(eye: FVec3, target: FVec3, up: FVec3): Self {
     fwd := target.sub(eye).normalizeOr(Vec3.of(0.0, 0.0, -1.0));
     upNorm := up.normalizeOr(FVec3.UNIT_Y);
     var rightRaw := fwd.cross(upNorm);
