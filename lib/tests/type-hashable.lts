@@ -1,6 +1,7 @@
 /* Standalone tests for `type/hashable` (`Hasher`, `FnvHasher`, `Hashable`, `hashValue`). */
 
 test := import "core/test";
+lru := import "ds/lru";
 { Hasher, Hashable, FnvHasher, hashValue } := import "type/hashable";
 { Equatable } := import "type/comparable";
 
@@ -78,5 +79,14 @@ test.checkInt("Set<UserKey> dedup size", 2, seenKeys.size());
 test.check("Set<UserKey> has equal key", seenKeys.has(UserKey { tenant = "acme", id = 7 }));
 test.check("Set<UserKey> remove", mut seenKeys.remove(k2));
 test.checkInt("Set<UserKey> size after remove", 1, seenKeys.size());
+
+mut cache := lru.Lru<UserKey, String>.create(2);
+_ev1 := mut cache.put(k1, "first");
+_ev2 := mut cache.put(k3, "second");
+hit := mut cache.get(k2);
+test.check("Lru<UserKey, String> hit via equal key", hit.unwrapOr("") == "first");
+ev3 := mut cache.put(k4, "third");
+test.check("Lru<UserKey, String> evicts LRU custom key", ev3.evicted and ev3.key == k3 and ev3.value == "second");
+test.check("Lru<UserKey, String> retains promoted key", cache.has(k1) and cache.has(k4) and not cache.has(k3));
 
 test.done("type-hashable");

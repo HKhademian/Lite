@@ -1,7 +1,7 @@
 /** Bounded-capacity generic O(1) LRU caches (`ds/lru`) with strict memory ceilings across TS and C11. */
 
-/** Supported cache key scalar types. */
-pub LruKey := alias Int | String;
+{ Equatable } := import "type/comparable";
+{ Hashable } := import "type/hashable";
 
 /** Cache occupancy and hit/miss/eviction counters. */
 pub LruStats := record {
@@ -13,14 +13,14 @@ pub LruStats := record {
 }
 
 /** Eviction report returned by `Lru.put` and `Lru.evictOldest`. */
-pub LruEviction := record<K: Type<LruKey>, V: Type> {
+pub LruEviction := record<K: Type<Equatable, Hashable>, V: Type> {
     evicted: Bool;
     key: K;
     value: V;
 }
 
 /** Generic bounded-capacity O(1) LRU cache mapping `K` keys to `V` values. */
-pub Lru := record<K: Type<LruKey>, V: Type> {
+pub Lru := record<K: Type<Equatable, Hashable>, V: Type> {
     keys: List<K>;
     vals: List<V>;
     prev: List<Int>;
@@ -44,7 +44,7 @@ pub LruInt := alias Lru<String, Int>;
 /** Bounded-capacity `Int -> Int` LRU cache alias. */
 pub IntLru := alias Lru<Int, Int>;
 
-lruUnlink := fn<K: Type<LruKey>, V: Type>(c: mut Lru<K, V>, idx: Int): Unit {
+lruUnlink := fn<K: Type<Equatable, Hashable>, V: Type>(c: mut Lru<K, V>, idx: Int): Unit {
     p := c.prev[idx];
     n := c.next[idx];
     mut pr: List<Int> = c.prev;
@@ -57,7 +57,7 @@ lruUnlink := fn<K: Type<LruKey>, V: Type>(c: mut Lru<K, V>, idx: Int): Unit {
     c.next = nx;
 };
 
-lruPushFront := fn<K: Type<LruKey>, V: Type>(c: mut Lru<K, V>, idx: Int): Unit {
+lruPushFront := fn<K: Type<Equatable, Hashable>, V: Type>(c: mut Lru<K, V>, idx: Int): Unit {
     oldHead := c.head;
     mut pr: List<Int> = c.prev;
     mut nx: List<Int> = c.next;
@@ -87,7 +87,7 @@ pub Lru<K, V>.create := fn(capacity: Int): Self {
         mut fl.pushBack(cap - 1 - i);
     }
     idxMap: Map<K, Int>;
-    Lru<K, V> {
+    Self {
         keys = ks, vals = vs, prev = pr, next = nx, freeSlots = fl, index = idxMap,
         cap = cap, head = -1, tail = -1, hits = 0, misses = 0, evictions = 0
     }
