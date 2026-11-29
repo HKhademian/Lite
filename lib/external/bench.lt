@@ -1,4 +1,7 @@
 /* Provisional external compiler-worker measurement host bindings. */
 
 /** Dynamically loads and times compiled TS compiler artifact `artifactPath`, writing JSON metrics to `metricsFile` or fd 3. */
+{ Int } := import "type/int";
+{ String } := import "type/string";
+
 pub measureCompilerArtifact := fn(engine: String, artifactPath: String, sourceName: String, rootPath: String, metricsFile: String): Int #host;

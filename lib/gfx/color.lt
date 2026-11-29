@@ -1,4 +1,6 @@
 /** Abstract, encoding-independent color values and color-space helpers. */
+{ Int } := import "type/int";
+{ Float } := import "type/float";
 
 {
     Number,

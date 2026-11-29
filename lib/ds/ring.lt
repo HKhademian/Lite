@@ -4,6 +4,12 @@ diag := import "core/diag";
 { Index, IndexMut } := import "type/indexable";
 { Iterable, ListIter } := import "type/iterable";
 { Number } := import "type/number";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ List } := import "type/list";
+{ Option } := import "type/option";
 
 /** Generic fixed-capacity circular ring buffer storing `T` values. */
 pub Ring := record<T: Type> {

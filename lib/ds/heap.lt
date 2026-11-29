@@ -1,6 +1,11 @@
 /** Binary heaps and generic keyed priority queues (`ds/heap`) for timers, schedulers, and pathfinding. */
 
 { Comparable } := import "type/comparable";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
 
 /** Generic fixed-capacity binary heap storing any `Comparable` element type `T`. */
 pub Heap := record<T: Type<Comparable>> {

@@ -2,6 +2,11 @@
 
 { Color } := import "gfx/color";
 pub { Rect } := import "math/geom";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ String } := import "type/string";
 
 /** 2D point in logical surface coordinates. */
 pub Point := record {

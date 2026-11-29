@@ -3,6 +3,12 @@
 { Number, Floating } := import "type/number";
 { Index, IndexMut } := import "type/indexable";
 math := import "math/scalar";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ Array } := import "type/array";
+{ Option } := import "type/option";
 
 /** Generic N-dimensional numeric vector backed by a fixed-length array `[T; N]`. */
 pub Vec := record<T: Type<Number>, N: Int> {

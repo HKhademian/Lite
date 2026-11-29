@@ -2,6 +2,14 @@
 
 text := import "type/string";
 { TextBuilder } := import "core/text-builder";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Number } := import "type/number";
+{ String } := import "type/string";
+{ Array } := import "type/array";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Error } := import "type/error";
 
 /** Top-level value classification at a JSON token offset. */
 pub JsonKind := enum {

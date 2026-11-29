@@ -2,6 +2,10 @@
 
 canvas := import "./canvas";
 { Color } := import "./color";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 /** Draws a crisp 1-pixel outline rectangle at `(x, y, width, height)` without double-blending corners. */
 pub drawRect := fn(x: Int, y: Int, width: Int, height: Int, color: Color): Unit {

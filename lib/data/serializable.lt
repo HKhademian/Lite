@@ -4,6 +4,11 @@ json := import "data/json";
 csv := import "data/csv";
 { TextBuilder } := import "core/text-builder";
 { Error } := import "type/error";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 /** Format-agnostic structured value encoder contract. */
 pub Encoder := interface {

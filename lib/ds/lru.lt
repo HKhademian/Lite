@@ -2,6 +2,13 @@
 
 { Equatable } := import "type/comparable";
 { Hashable } := import "type/hashable";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Option } := import "type/option";
 
 /** Cache occupancy and hit/miss/eviction counters. */
 pub LruStats := record {

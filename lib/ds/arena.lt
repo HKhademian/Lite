@@ -5,6 +5,11 @@ diag := import "core/diag";
 { Int32 } := import "type/int";
 { Byte, UnsignedInt32 } := import "type/uint";
 { Index, IndexMut } := import "type/indexable";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ List } := import "type/list";
 
 BYTE_MASK := cast<Int>(Byte.MAX);
 INT32_MIN := cast<Int>(Int32.MIN);

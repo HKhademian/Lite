@@ -4,6 +4,10 @@
 { Index } := import "type/indexable";
 math := import "math/scalar";
 { Vec, FVec2, FVec3, Vec2, Vec3, Vec4 } := import "math/vector";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ Option } := import "type/option";
 
 /** Generic R×C numeric matrix stored row-major as `[Vec<T, C>; R]`. */
 pub Mat := record<T: Type<Number>, R: Int, C: Int> {

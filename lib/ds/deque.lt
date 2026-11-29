@@ -3,6 +3,12 @@
 diag := import "core/diag";
 { Index, IndexMut } := import "type/indexable";
 { Iterable, ListIter } := import "type/iterable";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Option } := import "type/option";
 
 /** Generic O(1) bounded-capacity circular double-ended queue storing `T` values. */
 pub Deque := record<T: Type> {

@@ -3,6 +3,10 @@
 math := import "math/scalar";
 { FVec3, Vec3, Vec4 } := import "math/vector";
 { FMat4, Mat4 } := import "math/matrix";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ Option } := import "type/option";
 
 /** Projection mode for `Camera3D`. */
 pub ProjectionKind := enum: Int {

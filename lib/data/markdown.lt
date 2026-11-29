@@ -1,6 +1,12 @@
 /** Provisional Markdown parsing, heading/anchor extraction, link scanning, and fence checks. */
 
 { TextBuilder } := import "core/text-builder";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
 
 findLineEnd := fn(source: String, start: Int, size: Int): Int {
     idx := source.indexOf("\n", start);

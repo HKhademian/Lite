@@ -1,6 +1,14 @@
 /** String interner and symbol table (`ds/intern`) for O(1) identity checks and deduplication. */
 
 /** Distinct integer identifier representing a unique interned string inside an `Interner`. */
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Option } := import "type/option";
+
 pub SymbolId := distinct Int;
 
 /** Sentinel invalid symbol identifier. */

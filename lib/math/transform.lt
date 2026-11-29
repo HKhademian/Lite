@@ -3,6 +3,8 @@
 math := import "math/scalar";
 { FVec3, FVec4, Vec, Vec3, Vec4 } := import "math/vector";
 { Mat, FMat4 } := import "math/matrix";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
 
 /** Unit-convention 3D rotation quaternion `(x, y, z, w)` backed by `FVec4`. */
 pub Quat := distinct FVec4;

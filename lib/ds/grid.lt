@@ -4,6 +4,12 @@ diag := import "core/diag";
 { Cloneable, Defaultable } := import "type/cloneable";
 { Equatable } := import "type/comparable";
 { Index, IndexMut } := import "type/indexable";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ List } := import "type/list";
+{ Option } := import "type/option";
 
 /** Generic flat-backed 2D row-major grid storing `T` values. */
 pub Grid := record<T: Type> {

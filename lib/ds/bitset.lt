@@ -2,6 +2,10 @@
 
 diag := import "core/diag";
 { Index, IndexMut } := import "type/indexable";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int, Int32 } := import "type/int";
+{ List } := import "type/list";
 
 WORD_BITS := 30;
 FULL_WORD := cast<Int>(Int32.MAX) / 2; /* (2^30) - 1 */

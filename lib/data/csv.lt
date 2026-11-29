@@ -2,6 +2,11 @@
 
 text := import "type/string";
 { TextBuilder } := import "core/text-builder";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Slice } := import "type/slice";
+{ Option } := import "type/option";
 
 /** Flat-backed parsed CSV table supporting variable-width rows across TS and C11. */
 pub CsvTable := record {

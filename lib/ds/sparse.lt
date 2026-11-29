@@ -1,6 +1,13 @@
 /** Sparse sets (`ds/sparse`) with O(1) membership/removal and cache-friendly dense iteration. */
 
 /** Bounded-universe integer sparse set (`0..capacity-1`) with O(1) ops and dense iteration. */
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Slice } := import "type/slice";
+{ Option } := import "type/option";
+
 pub SparseSet := record {
     sparse: List<Int>;
     dense: List<Int>;

@@ -4,6 +4,13 @@ audioLib := import "media/audio";
 { Color, Rgba8 } := import "./color";
 surfLib := import "./surface";
 { UnsignedInt32 } := import "type/uint";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Option } := import "type/option";
 
 /** Canvas dimensions and window title returned by setup and query calls. */
 pub Context := record {

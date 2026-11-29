@@ -3,6 +3,11 @@
 math := import "math/scalar";
 color := import "gfx/color";
 surf := import "gfx/surface";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ String } := import "type/string";
 
 /** Color palette styling immediate-mode `ui/im` panels, buttons, toggles, and sliders. */
 pub UiTheme := record {

@@ -8,6 +8,11 @@ math := import "math/scalar";
 { Color } := import "gfx/color";
 { Surface, Point } := import "gfx/surface";
 { Camera3D } := import "gfx/camera";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ List } := import "type/list";
 
 /** Indexed triangle mesh storing 3D object-space positions and triangle index triples. */
 pub Mesh := record {

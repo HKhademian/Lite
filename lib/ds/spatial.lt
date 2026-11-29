@@ -2,6 +2,12 @@
 
 math := import "math/scalar";
 geom := import "math/geom";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
 
 /** Unbounded 2D spatial hash grid indexing integer entity IDs across uniform square cells. */
 pub SpatialGrid2D := record {

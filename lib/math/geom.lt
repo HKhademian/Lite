@@ -3,6 +3,10 @@
 { Number, Floating } := import "type/number";
 math := import "math/scalar";
 { Vec, FVec2, Vec2 } := import "math/vector";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ Option } := import "type/option";
 
 /* ============================================================================
  * Generic N-Dimensional Box, Ray & Segment
