@@ -233,6 +233,31 @@ pub extractModuleJson := fn(source: String, namespace: String, name: String, fil
             nameEnd := source.skipName(nameStart);
             var declName := source.slice(nameStart, nameEnd);
             var afterName := skipInlineTrivia(source, nameEnd, afterPub.nextLine);
+            var ownerPatternPart := "";
+            if declName =!= "" and afterName.next < size and source.at(afterName.next) == "<" {
+                var pDepth := 0;
+                var pPos := afterName.next;
+                var pLine := afterName.nextLine;
+                loop pPos < size {
+                    pc := source.at(pPos);
+                    if pc == "<" {
+                        pDepth += 1;
+                        pPos += 1;
+                    } else if pc == ">" {
+                        pDepth -= 1;
+                        pPos += 1;
+                        if pDepth == 0 { break; }
+                    } else {
+                        if pc == "\n" { pLine += 1; }
+                        pPos += 1;
+                    }
+                }
+                if pDepth == 0 {
+                    ownerPatternPart = normalizeSignature(source.slice(afterName.next, pPos));
+                    afterName = skipInlineTrivia(source, pPos, pLine);
+                }
+            }
+            var sigName := declName + ownerPatternPart;
             if declName =!= "" and afterName.next < size and source.at(afterName.next) == "." {
                 afterDot := skipInlineTrivia(source, afterName.next + 1, afterName.nextLine);
                 var opStart := afterDot.next;
@@ -245,7 +270,31 @@ pub extractModuleJson := fn(source: String, namespace: String, name: String, fil
                 if opEnd > opStart {
                     opPart := (if hasDollar { "$" } else { "" }) + source.slice(opStart, opEnd);
                     declName = declName + "." + opPart;
+                    sigName = sigName + "." + opPart;
                     afterName = skipInlineTrivia(source, opEnd, afterDot.nextLine);
+                }
+            }
+            var typeAnnPart := "";
+            if declName =!= "" and afterName.next < size and source.at(afterName.next) == ":" and not source.startsWithAt(afterName.next, ":=") {
+                var tPos := afterName.next + 1;
+                var tLine := afterName.nextLine;
+                var tDepth := 0;
+                loop tPos < size {
+                    if tDepth == 0 and source.startsWithAt(tPos, ":=") { break; }
+                    tc := source.at(tPos);
+                    if tc == "(" or tc == "<" or tc == "[" {
+                        tDepth += 1;
+                    } else if (tc == ")" or tc == ">" or tc == "]") and tDepth > 0 {
+                        tDepth -= 1;
+                    } else if tc == ";" and tDepth == 0 {
+                        break;
+                    }
+                    if tc == "\n" { tLine += 1; }
+                    tPos += 1;
+                }
+                if source.startsWithAt(tPos, ":=") {
+                    typeAnnPart = ": " + normalizeSignature(source.slice(afterName.next + 1, tPos));
+                    afterName = (next = tPos, nextLine = tLine);
                 }
             }
             if declName =!= "" and source.startsWithAt(afterName.next, ":=") {
@@ -307,7 +356,7 @@ pub extractModuleJson := fn(source: String, namespace: String, name: String, fil
                 else if not typeFunction { "module" }
                 else if firstParameterIsReceiver(source, paramsAt, rhsProbe.nextLine) { "instance" }
                 else { "static" };
-                sig := "pub " + declName + " := " + normRhs + (if stoppedAt == ";" { ";" } else { "" });
+                sig := "pub " + sigName + typeAnnPart + " := " + normRhs + (if stoppedAt == ";" { ";" } else { "" });
                 symJson := "{\"kind\":" + json.quoteString(kind) +
                 ",\"name\":" + json.quoteString(declName) +
                 ",\"signature\":" + json.quoteString(sig) +
