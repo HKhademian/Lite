@@ -53,7 +53,7 @@ pub String.slice := fn(text: Self, start: Int, end: Int): Self #host;
 pub String.toCodePoints := fn(text: Self): List<Int> #host;
 
 /** Encodes UTF-32 Unicode scalar code points into text, rejecting invalid scalar values or surrogates. */
-pub String.fromCodePoints := fn(points: List<Int>): (ok: Bool, text: String, error: String) #host;
+pub String.fromCodePoints := fn(points: List<Int>): (ok: Bool, text: Self, error: String) #host;
 
 /** Returns a zero-copy read-only UTF-8 byte slice over addressable `text`. */
 pub String.bytes := fn(text: Self): sliceLib.Slice<Byte> #host;
@@ -66,7 +66,7 @@ pub isValidScalar := fn(point: Int): Bool {
 };
 
 /** Encodes a single Unicode scalar code point into a one-character string when valid. */
-pub String.fromCodePoint := fn(point: Int): (ok: Bool, text: String, error: String) {
+pub String.fromCodePoint := fn(point: Int): (ok: Bool, text: Self, error: String) {
     points: List<Int> = [point];
     String.fromCodePoints(points)
 };
@@ -103,7 +103,7 @@ pub String.utf16Encode := fn(text: Self): List<Int> {
 };
 
 /** Decodes UTF-16 `0..65535` code units to text, rejecting out-of-range values or unpaired surrogates. */
-pub String.fromUtf16Strict := fn(units: List<Int>): (ok: Bool, text: String, error: String) {
+pub String.fromUtf16Strict := fn(units: List<Int>): (ok: Bool, text: Self, error: String) {
     count := units.length();
     var mut points: List<Int> = [];
     var index := 0;
@@ -242,7 +242,7 @@ utf8DecodeInternal := fn(bytes: List<Int>, strict: Bool): (ok: Bool, text: Strin
 /** Decodes UTF-8 bytes in 0..255. On invalid input, returns ok=false, empty text, and a diagnostic in error.
  * See the [UTF-8 round trip](lite://handbook/numbers-operators-and-strings#utf-8-round-trip).
  */
-pub String.fromUtf8Strict := fn(bytes: List<Int>): (ok: Bool, text: String, error: String) {
+pub String.fromUtf8Strict := fn(bytes: List<Int>): (ok: Bool, text: Self, error: String) {
     utf8DecodeInternal(bytes, true)
 };
 
@@ -386,7 +386,7 @@ pub String.isEmpty := fn(source: Self): Bool {
 };
 
 /** Returns the first zero-based Unicode scalar index at or after `start` where `needle` occurs, or -1 when absent (soft builtin). */
-pub String.indexOf := fn(source: Self, needle: String, start: Int): Int {
+pub String.indexOf := fn(source: Self, needle: Self, start: Int): Int {
     if start < 0 { return -1; }
     srcLen := source.length();
     if start > srcLen { return -1; }
@@ -418,7 +418,7 @@ pub earliestIndex := fn(a: Int, b: Int): Int {
 };
 
 /** Returns the earliest position at or after `start` where any string in `needles` occurs, or `-1`. */
-pub String.indexOfAny := fn(source: Self, needles: List<String>, start: Int): Int {
+pub String.indexOfAny := fn(source: Self, needles: List<Self>, start: Int): Int {
     var best := -1;
     loop needles as needle {
         best = earliestIndex(best, source.indexOf(needle, start));
@@ -506,7 +506,7 @@ pub String.skipName := fn(source: Self, start: Int): Int {
 };
 
 /** True when `text` occurs at `position` and stays inside `source` (soft builtin). */
-pub String.startsWithAt := fn(source: Self, position: Int, text: String): Bool {
+pub String.startsWithAt := fn(source: Self, position: Int, text: Self): Bool {
     width := text.length();
     size := source.length();
     if position < 0 or position + width > size { return false; }
@@ -517,7 +517,7 @@ pub String.startsWithAt := fn(source: Self, position: Int, text: String): Bool {
 };
 
 /** True when the whole identifier `word` occurs at `position` (soft builtin). */
-pub String.wordAt := fn(source: Self, position: Int, word: String): Bool {
+pub String.wordAt := fn(source: Self, position: Int, word: Self): Bool {
     if not source.startsWithAt(position, word) { return false; }
     after := position + word.length();
     after >= source.length() or not source.at(after).isNameContinue()
@@ -578,12 +578,12 @@ pub String.trim := fn(source: Self): Self {
 };
 
 /** True when `source` starts with `prefix`. */
-pub String.startsWith := fn(source: Self, prefix: String): Bool {
+pub String.startsWith := fn(source: Self, prefix: Self): Bool {
     source.startsWithAt(0, prefix)
 };
 
 /** True when `source` ends with `suffix` (soft builtin). */
-pub String.endsWith := fn(source: Self, suffix: String): Bool {
+pub String.endsWith := fn(source: Self, suffix: Self): Bool {
     sourceLen := source.length();
     suffixLen := suffix.length();
     if suffixLen > sourceLen { return false; }
@@ -601,7 +601,7 @@ pub String.repeat := fn(value: Self, count: Int): Self {
 };
 
 /** True when `needle` occurs anywhere inside `source` (soft builtin). */
-pub String.contains := fn(source: Self, needle: String): Bool {
+pub String.contains := fn(source: Self, needle: Self): Bool {
     source.indexOf(needle, 0) >= 0
 };
 
@@ -645,7 +645,7 @@ pub String.lessOrEqual := fn(a: Self, b: Self): Bool {
 };
 
 /** Returns `value` left-padded with `fill` up to `width` scalars, or unchanged when already at least `width` (or `fill` is empty). */
-pub String.padLeftWith := fn(value: Self, width: Int, fill: String): Self {
+pub String.padLeftWith := fn(value: Self, width: Int, fill: Self): Self {
     len := value.length();
     fillLen := fill.length();
     if len >= width or fillLen == 0 { return value; }
@@ -656,7 +656,7 @@ pub String.padLeftWith := fn(value: Self, width: Int, fill: String): Self {
 };
 
 /** Returns `value` right-padded with `fill` up to `width` scalars, or unchanged when already at least `width` (or `fill` is empty). */
-pub String.padRightWith := fn(value: Self, width: Int, fill: String): Self {
+pub String.padRightWith := fn(value: Self, width: Int, fill: Self): Self {
     len := value.length();
     fillLen := fill.length();
     if len >= width or fillLen == 0 { return value; }
@@ -677,7 +677,7 @@ pub String.padRight := fn(value: Self, width: Int): Self {
 };
 
 /** Splits `source` on every non-overlapping occurrence of `divider`. When `divider` is empty, splits into Unicode scalars. */
-pub String.split := fn(source: Self, divider: String): List<String> {
+pub String.split := fn(source: Self, divider: Self): List<Self> {
     mut out: List<String> = [];
     srcLen := source.length();
     divLen := divider.length();
@@ -701,7 +701,7 @@ pub String.split := fn(source: Self, divider: String): List<String> {
 };
 
 /** Splits `source` into lines on `\\n` (stripping any preceding `\\r`). */
-pub String.splitLines := fn(source: Self): List<String> {
+pub String.splitLines := fn(source: Self): List<Self> {
     mut out: List<String> = [];
     srcLen := source.length();
     if srcLen == 0 { return out; }
@@ -719,7 +719,7 @@ pub String.splitLines := fn(source: Self): List<String> {
 };
 
 /** Replaces every non-overlapping occurrence of non-empty `needle` in `source` with `replacement` in O(n). */
-pub String.replaceAll := fn(source: Self, needle: String, replacement: String): Self {
+pub String.replaceAll := fn(source: Self, needle: Self, replacement: Self): Self {
     needleLen := needle.length();
     if needleLen == 0 { return source; }
     first := source.indexOf(needle, 0);
