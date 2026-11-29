@@ -1159,14 +1159,6 @@ pub containsSliceKind := fn(kind: String): Bool {
         return self(resultOkKind(kind)) or self(resultErrKind(kind));
     }
     if isFnKind(kind) {
-        var pi := 0;
-        pc := fnParamCount(kind);
-        loop pi < pc {
-            if self(fnParamComponent(kind, pi).kind) { return true; }
-            pi = pi + 1;
-        }
-        fnCtx := fnContextKind(kind);
-        if fnCtx =!= "" and self(fnCtx) { return true; }
         return self(fnResultKind(kind));
     }
     if isCtxKind(kind) {
@@ -1310,14 +1302,6 @@ pub containsDynKind := fn(kind: String): Bool {
         return self(resultOkKind(kind)) or self(resultErrKind(kind));
     }
     if isFnKind(kind) {
-        var pi := 0;
-        pc := fnParamCount(kind);
-        loop pi < pc {
-            if self(fnParamComponent(kind, pi).kind) { return true; }
-            pi = pi + 1;
-        }
-        fnCtx := fnContextKind(kind);
-        if fnCtx =!= "" and self(fnCtx) { return true; }
         return self(fnResultKind(kind));
     }
     if isCtxKind(kind) {

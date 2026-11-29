@@ -13861,7 +13861,8 @@ parseFiniteUnionInterfaceDotCall := fn(target: String, source: String, labelStar
         "/*@CBLK:0@*/{ " + preBlkStmts.join(" ") + " " + swStmt + " " + dropsStmt + "}"
     } else {
         cRt := types.cValueType(m.result);
-        "/*@CBLK:" + cRv + "@*/" + cRt + " " + cRv + "; { " + preBlkStmts.join(" ") + " " + swStmt + " " + dropsStmt + "}"
+        cZeroRv := ctx.zeroParsed(ir.TARGET_C, m.result, 0).code;
+        "/*@CBLK:" + cRv + "@*/" + cRt + " " + cRv + " = " + cZeroRv + "; { " + preBlkStmts.join(" ") + " " + swStmt + " " + dropsStmt + "}"
     };
     ctx.withMarkers((kind = m.result, code = cEmitted, intValue = 0, textValue = "", constant = false, next = cursor), callMarkers)
 };
@@ -13870,10 +13871,10 @@ parseFiniteUnionInterfaceDotCall := fn(target: String, source: String, labelStar
 pub scanBareIfaceVarStorageKind := fn(target: String, source: String, scanStart: Int, prefix: String, varName: String, ifaceKind: String, initKind: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, ctxs: List<ConstructCtx>, aliases: List<AliasDecl>): String {
     if types.isDynKind(initKind) { return "Dyn<" + ifaceKind + ">"; }
     size := source.length();
-    /* Fast token check: if varName is never assigned via single `=` in this block, keep initKind directly. */
+    /* Fast token check: locate the last single `=` assignment to varName in this block (if any). */
     var quickPos := syntax.skipTrivia(source, scanStart, prefix);
     var quickDepth := 0;
-    var sawAssign := false;
+    var lastAssignPos := -1;
     var prevWasDot := false;
     loop quickPos < size {
         ch := source.at(quickPos);
@@ -13896,8 +13897,7 @@ pub scanBareIfaceVarStorageKind := fn(target: String, source: String, scanStart:
             if not prevWasDot and source.slice(quickPos, nEnd) == varName {
                 afterN := syntax.skipTrivia(source, nEnd, prefix);
                 if afterN < size and syntax.isSingleEquals(source, afterN) {
-                    sawAssign = true;
-                    break;
+                    lastAssignPos = quickPos;
                 }
             }
             prevWasDot = false;
@@ -13907,7 +13907,7 @@ pub scanBareIfaceVarStorageKind := fn(target: String, source: String, scanStart:
         prevWasDot = false;
         quickPos = syntax.skipTrivia(source, quickPos + 1, prefix);
     }
-    if not sawAssign { return initKind; }
+    if lastAssignPos < 0 { return initKind; }
     mut members: List<String> = [];
     if types.isUnionKind(initKind) {
         loop types.unionMembers(initKind) as im {
@@ -13918,13 +13918,16 @@ pub scanBareIfaceVarStorageKind := fn(target: String, source: String, scanStart:
     }
     var hasDyn := false;
     mut scanLocals: List<Local> = locals;
+    mut scanLocals.pushBack((name = varName, runtime = "lt_scan_" + varName, kind = initKind,
+    mutable = true, writable = true, depth = ir.maxLocalLexDepth(locals) + 1, constant = false, code = "",
+    intValue = 0, textValue = "$iface_bounds:" + ifaceKind + "\n", initState = ir.INIT_STATE_INIT));
     var pos := syntax.skipTrivia(source, scanStart, prefix);
     var bDepth := 0;
     var shadowDepth := -1;
     var atStmt := true;
-    loop pos < size {
+    loop pos < size and pos <= lastAssignPos {
         pos = syntax.skipTrivia(source, pos, prefix);
-        if pos >= size { break; }
+        if pos >= size or pos > lastAssignPos { break; }
         ch := source.at(pos);
         if ch == "\"" {
             pos = syntax.skipAliasString(source, pos);
@@ -13990,12 +13993,18 @@ pub scanBareIfaceVarStorageKind := fn(target: String, source: String, scanStart:
                         if shadowDepth < 0 { shadowDepth = bDepth; }
                     }
                     rhsPos := syntax.skipTrivia(source, afterId + 2, prefix);
-                    rhsP := parseBinaryCtx(target, source, rhsPos, prefix, scanLocals, functions, params, currentName, "", 0, ctxs, 0, true, "", aliases);
-                    if idName =!= varName and rhsP.kind =!= "" {
-                        mut scanLocals.pushBack((name = idName, runtime = "lt_scan_" + idName, kind = rhsP.kind,
-                        mutable = isVarOrMut, writable = isVarOrMut, depth = bDepth + 1, constant = false, code = "", intValue = 0, textValue = "", initState = ir.INIT_STATE_INIT));
+                    if bDepth == 0 {
+                        sym.invalidateLocals();
+                        rhsP := parseBinaryCtx(target, source, rhsPos, prefix, scanLocals, functions, params, currentName, "", 0, ctxs, 0, true, "", aliases);
+                        sym.invalidateLocals();
+                        if idName =!= varName and rhsP.kind =!= "" {
+                            mut scanLocals.pushBack((name = idName, runtime = "lt_scan_" + idName, kind = rhsP.kind,
+                            mutable = isVarOrMut, writable = isVarOrMut, depth = bDepth + 1, constant = false, code = "", intValue = 0, textValue = "", initState = ir.INIT_STATE_INIT));
+                        }
+                        pos = rhsP.next;
+                    } else {
+                        pos = syntax.scanExpressionItemEnd(source, rhsPos, prefix);
                     }
-                    pos = rhsP.next;
                     atStmt = false;
                     continue;
                 }
@@ -14014,17 +14023,21 @@ pub scanBareIfaceVarStorageKind := fn(target: String, source: String, scanStart:
                     if tRes.ok {
                         afterT := syntax.skipTrivia(source, tRes.next, prefix);
                         var resolvedScanK := tRes.kind;
+                        scanTag := if types.isInterfaceKind(tRes.kind) { "$iface_bounds:" + tRes.kind + "\n" } else { "" };
                         if afterT < size and syntax.isSingleEquals(source, afterT) {
                             rhsPos := syntax.skipTrivia(source, afterT + 1, prefix);
+                            sym.invalidateLocals();
                             rhsP := parseBinaryCtx(target, source, rhsPos, prefix, scanLocals, functions, params, currentName, tRes.kind, 0, ctxs, 0, true, "", aliases);
+                            sym.invalidateLocals();
                             if types.isInterfaceKind(resolvedScanK) and rhsP.kind =!= "" { resolvedScanK = rhsP.kind; }
                             pos = rhsP.next;
                         } else {
                             pos = afterT;
                         }
-                        if idName =!= varName and not types.isInterfaceKind(resolvedScanK) {
-                            mut scanLocals.pushBack((name = idName, runtime = "lt_scan_" + idName, kind = resolvedScanK,
-                            mutable = isVarOrMut, writable = isVarOrMut, depth = bDepth + 1, constant = false, code = "", intValue = 0, textValue = "", initState = ir.INIT_STATE_INIT));
+                        if idName =!= varName {
+                            effScanK := if types.isInterfaceKind(resolvedScanK) { "Dyn<" + resolvedScanK + ">" } else { resolvedScanK };
+                            mut scanLocals.pushBack((name = idName, runtime = "lt_scan_" + idName, kind = effScanK,
+                            mutable = isVarOrMut, writable = isVarOrMut, depth = bDepth + 1, constant = false, code = "", intValue = 0, textValue = scanTag, initState = ir.INIT_STATE_INIT));
                         }
                         atStmt = false;
                         continue;
@@ -14032,7 +14045,9 @@ pub scanBareIfaceVarStorageKind := fn(target: String, source: String, scanStart:
                 }
                 if not isVarOrMut and shadowDepth < 0 and idName == varName and afterId < size and syntax.isSingleEquals(source, afterId) {
                     rhsPos := syntax.skipTrivia(source, afterId + 1, prefix);
+                    sym.invalidateLocals();
                     rhsP := parseBinaryCtx(target, source, rhsPos, prefix, scanLocals, functions, params, currentName, ifaceKind, 0, ctxs, 0, true, "", aliases);
+                    sym.invalidateLocals();
                     if types.isDynKind(rhsP.kind) {
                         hasDyn = true;
                     } else if types.isUnionKind(rhsP.kind) {
