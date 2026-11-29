@@ -33,40 +33,37 @@ pub Byte := alias UnsignedInt8;
 /** Unsigned integer scalar constraint covering `UnsignedInt1` through `UnsignedInt64`. */
 pub UnsignedInteger := alias UnsignedInt1 | UnsignedInt2 | UnsignedInt4 | UnsignedInt8 | UnsignedInt16 | UnsignedInt32 | UnsignedInt64;
 
-/** Minimum 1-bit unsigned integer value (`0`). */
-pub UnsignedInt1.MIN: UnsignedInt1 := 0;
-/** Maximum 1-bit unsigned integer value (`1`). */
-pub UnsignedInt1.MAX: UnsignedInt1 := 1;
+/** Bit width of 1-bit unsigned integer (`1`). */
+pub UnsignedInt1.BIT_SIZE: Int := 1;
+/** Bit width of 2-bit unsigned integer (`2`). */
+pub UnsignedInt2.BIT_SIZE: Int := 2;
+/** Bit width of 4-bit unsigned integer (`4`). */
+pub UnsignedInt4.BIT_SIZE: Int := 4;
+/** Bit width of 8-bit unsigned integer (`8`). */
+pub UnsignedInt8.BIT_SIZE: Int := 8;
+/** Bit width of 16-bit unsigned integer (`16`). */
+pub UnsignedInt16.BIT_SIZE: Int := 16;
+/** Bit width of 32-bit unsigned integer (`32`). */
+pub UnsignedInt32.BIT_SIZE: Int := 32;
+/** Bit width of 64-bit unsigned integer (`64`). */
+pub UnsignedInt64.BIT_SIZE: Int := 64;
 
-/** Minimum 2-bit unsigned integer value (`0`). */
-pub UnsignedInt2.MIN: UnsignedInt2 := 0;
-/** Maximum 2-bit unsigned integer value (`3`). */
-pub UnsignedInt2.MAX: UnsignedInt2 := 3;
+/** Shared compile-time minimum value across all unsigned integer widths (`0`). */
+pub UnsignedInteger.MIN: Self := comptime {
+    cast<Self>(0)
+};
 
-/** Minimum 4-bit unsigned integer value (`0`). */
-pub UnsignedInt4.MIN: UnsignedInt4 := 0;
-/** Maximum 4-bit unsigned integer value (`15`). */
-pub UnsignedInt4.MAX: UnsignedInt4 := 15;
-
-/** Minimum 8-bit unsigned integer value (`0`). */
-pub UnsignedInt8.MIN: UnsignedInt8 := 0;
-/** Maximum 8-bit unsigned integer value (`255`). */
-pub UnsignedInt8.MAX: UnsignedInt8 := 255;
-
-/** Minimum 16-bit unsigned integer value (`0`). */
-pub UnsignedInt16.MIN: UnsignedInt16 := 0;
-/** Maximum 16-bit unsigned integer value (`65535`). */
-pub UnsignedInt16.MAX: UnsignedInt16 := 65535;
-
-/** Minimum 32-bit unsigned integer value (`0`). */
-pub UnsignedInt32.MIN: UnsignedInt32 := 0;
-/** Maximum 32-bit unsigned integer value (`4294967295`). */
-pub UnsignedInt32.MAX: UnsignedInt32 := 4294967295;
-
-/** Minimum 64-bit unsigned integer value (`0`). */
-pub UnsignedInt64.MIN: UnsignedInt64 := 0;
-/** Maximum 64-bit unsigned integer value (`18446744073709551615`). */
-pub UnsignedInt64.MAX: UnsignedInt64 := 18446744073709551615;
+/** Shared compile-time maximum value across all unsigned integer widths (`2^BIT_SIZE - 1`). */
+pub UnsignedInteger.MAX: Self := comptime {
+    var acc: UnsignedInt64 = 0;
+    one: UnsignedInt64 = 1;
+    var i := 0;
+    loop i < Self.BIT_SIZE {
+        acc = acc + acc + one;
+        i = i + 1;
+    }
+    cast<Self>(acc)
+};
 
 /** Converts one `0..9` digit value into its ASCII numeral string. */
 digitChar := fn(digit: Int): String {
