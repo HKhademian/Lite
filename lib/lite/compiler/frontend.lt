@@ -1374,53 +1374,74 @@ prefix: String, aliases: List<AliasDecl>, moduleKey: String, moduleIdentity: Str
         }
         return (ok = base.ok, ownerKind = base.ownerKind, ownerKey = base.ownerKey, selfTarget = base.selfTarget, isGenericOwner = base.isGenericOwner, isAliasTarget = base.isAliasTarget, aliasName = base.aliasName, aliasTargetKind = base.aliasTargetKind, ownerGenericParams = "", ownerPattern = "", error = base.error);
     }
-    var foundIdx := -1;
-    var i := 0;
-    loop aliases as a {
-        if a.name == ownerName and a.depth == 0 {
-            foundIdx = i;
-        }
-        i = i + 1;
-    }
-    if foundIdx < 0 or aliases[foundIdx].at < 0 {
-        return mkErr("cannot attach operation to unknown or foreign type " + ownerName + "; operations may only be attached to a locally declared type, alias, or built-in type");
-    }
-    entry := aliases[foundIdx];
     var baseParamsCsv := "";
     var baseBody := "";
     var isNomGen := false;
     var isIfaceGen := false;
-    if entry.target.startsWithAt(0, "@genraw:") {
-        pDec := types.decodeLengthPrefixedAt(entry.target, 8);
-        innerRaw := if pDec.next >= 0 { entry.target.slice(pDec.next, entry.target.length()) } else { "" };
-        if innerRaw.startsWithAt(0, "@gentpl:") or innerRaw.startsWithAt(0, "Iface<") {
-            return mkErr("cannot attach operation to interface " + ownerName);
-        }
-        if allowUnresolved {
-            canP := types.canResolveComptimeParamSpecs(prefix, aliases, pDec.text);
-            if not canP.ok { return mkErr("unresolved generic owner parameters on " + ownerName); }
-            baseParamsCsv = canP.csv;
-            emptySeenG: List<String> = [];
-            canB := types.canResolveTypeAt(innerRaw, 0, prefix, aliases, baseParamsCsv, emptySeenG, 32);
-            if not canB.ok { return mkErr("unresolved generic owner " + ownerName); }
-            baseBody = canB.kind;
-        } else {
-            emptySeenG2: List<String> = [];
-            baseParamsCsv = types.resolveComptimeParamSpecs(source, headStart, prefix, aliases, pDec.text);
-            baseBody = types.resolveGenericTypeText(source, headStart, prefix, aliases, innerRaw, baseParamsCsv, emptySeenG2);
-        }
-        isNomGen = innerRaw.startsWithAt(0, "@recraw:") or innerRaw.startsWithAt(0, "@enumraw:") or innerRaw.startsWithAt(0, "@distraw:");
-    } else if entry.target.startsWithAt(0, "@gentpl:") {
-        pDec := types.decodeLengthPrefixedAt(entry.target, 8);
-        baseParamsCsv = pDec.text;
-        baseBody = if pDec.next >= 0 { entry.target.slice(pDec.next, entry.target.length()) } else { "" };
-        if baseBody.startsWithAt(0, "Iface<") {
-            isIfaceGen = true;
-        } else {
-            isNomGen = (types.isRecordKind(baseBody) or types.isEnumKind(baseBody) or types.isDistinctKind(baseBody)) and types.typeOpOwnerKey(baseBody) =!= "";
+    coreOwner := types.coreBuiltinOwnerType(moduleIdentity, ownerName);
+    if coreOwner =!= "" and types.isGenericCoreOwner(coreOwner) {
+        isNomGen = true;
+        if coreOwner == "List" or coreOwner == "Set" or coreOwner == "Rc" or coreOwner == "Slice" {
+            baseParamsCsv = "T";
+            baseBody = coreOwner + "<T>";
+        } else if coreOwner == "SoA" {
+            baseParamsCsv = "R";
+            baseBody = coreOwner + "<R>";
+        } else if coreOwner == "Map" {
+            baseParamsCsv = "K,V";
+            baseBody = coreOwner + "<K,V>";
+        } else if coreOwner == "Array" {
+            baseParamsCsv = "T,N=Int";
+            baseBody = "[T;N]";
+        } else if coreOwner == "Simd" {
+            baseParamsCsv = "T,N=Int";
+            baseBody = coreOwner + "<T,N>";
         }
     } else {
-        return mkErr("type " + ownerName + " is not generic and does not accept owner pattern arguments");
+        var foundIdx := -1;
+        var i := 0;
+        loop aliases as a {
+            if a.name == ownerName and a.depth == 0 {
+                foundIdx = i;
+            }
+            i = i + 1;
+        }
+        if foundIdx < 0 or aliases[foundIdx].at < 0 {
+            return mkErr("cannot attach operation to unknown or foreign type " + ownerName + "; operations may only be attached to a locally declared type, alias, or built-in type");
+        }
+        entry := aliases[foundIdx];
+        if entry.target.startsWithAt(0, "@genraw:") {
+            pDec := types.decodeLengthPrefixedAt(entry.target, 8);
+            innerRaw := if pDec.next >= 0 { entry.target.slice(pDec.next, entry.target.length()) } else { "" };
+            if innerRaw.startsWithAt(0, "@gentpl:") or innerRaw.startsWithAt(0, "Iface<") {
+                return mkErr("cannot attach operation to interface " + ownerName);
+            }
+            if allowUnresolved {
+                canP := types.canResolveComptimeParamSpecs(prefix, aliases, pDec.text);
+                if not canP.ok { return mkErr("unresolved generic owner parameters on " + ownerName); }
+                baseParamsCsv = canP.csv;
+                emptySeenG: List<String> = [];
+                canB := types.canResolveTypeAt(innerRaw, 0, prefix, aliases, baseParamsCsv, emptySeenG, 32);
+                if not canB.ok { return mkErr("unresolved generic owner " + ownerName); }
+                baseBody = canB.kind;
+            } else {
+                emptySeenG2: List<String> = [];
+                baseParamsCsv = types.resolveComptimeParamSpecs(source, headStart, prefix, aliases, pDec.text);
+                baseBody = types.resolveGenericTypeText(source, headStart, prefix, aliases, innerRaw, baseParamsCsv, emptySeenG2);
+            }
+            isNomGen = innerRaw.startsWithAt(0, "@recraw:") or innerRaw.startsWithAt(0, "@enumraw:") or innerRaw.startsWithAt(0, "@distraw:");
+        } else if entry.target.startsWithAt(0, "@gentpl:") {
+            pDec := types.decodeLengthPrefixedAt(entry.target, 8);
+            baseParamsCsv = pDec.text;
+            baseBody = if pDec.next >= 0 { entry.target.slice(pDec.next, entry.target.length()) } else { "" };
+            if baseBody.startsWithAt(0, "Iface<") {
+                isIfaceGen = true;
+            } else {
+                isNomGen = (types.isRecordKind(baseBody) or types.isEnumKind(baseBody) or types.isDistinctKind(baseBody)) and types.typeOpOwnerKey(baseBody) =!= "";
+            }
+        } else {
+            return mkErr("type " + ownerName + " is not generic and does not accept owner pattern arguments");
+        }
     }
     baseSpecs := types.splitParamSpecs(baseParamsCsv);
     rawArgs := types.splitOwnerPatternArgs(source, argsStart, argsEnd, prefix);
