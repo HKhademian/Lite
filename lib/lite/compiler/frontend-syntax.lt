@@ -859,6 +859,25 @@ pub ifChainHasPattern := fn(source: String, ifPos: Int, prefix: String): Bool {
     false
 };
 
+/** True when `start` begins an array-target `impl` header such as `[T; N] as Index<Int, T>`. */
+pub startsArrayTargetImpl := fn(source: String, start: Int, prefix: String): Bool {
+    size := source.length();
+    if start < 0 or start >= size or source.at(start) =!= "[" { return false; }
+    var cursor := start + 1;
+    var depth := 1;
+    loop cursor < size and depth > 0 {
+        ch := source.at(cursor);
+        if ch == "\"" { cursor = skipAliasString(source, cursor); }
+        else if ch == "/" and source.startsWithAt(cursor, "/*") { cursor = skipComment(source, cursor, prefix); }
+        else if ch == "[" { depth = depth + 1; cursor = cursor + 1; }
+        else if ch == "]" { depth = depth - 1; cursor = cursor + 1; }
+        else { cursor = cursor + 1; }
+    }
+    if depth =!= 0 { return false; }
+    after := skipTrivia(source, cursor, prefix);
+    after < size and source.wordAt(after, "as")
+};
+
 /** Returns the position of the `{` that opens the branch after the condition starting at `start`, or -1 when absent. */
 pub scanConditionOpen := fn(source: String, start: Int, prefix: String): Int {
     size := source.length();

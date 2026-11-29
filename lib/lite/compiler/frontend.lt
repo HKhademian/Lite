@@ -1788,7 +1788,7 @@ ParsedImplHeader := record {
     methodIsDefault: List<Bool>;
 };
 
-/** Parses `[pub] impl[<Params>] Iface[<Args>] for Target[<Args>];` or `{ ... }`, returning updated position and body-compilation info. */
+/** Parses `[pub] impl[<Params>] Target[<Args>] as Iface[<Args>];` (or legacy `Iface[<Args>] for Target[<Args>]`), returning updated position and body-compilation info. */
 parseImplHeaderAndValidate := fn(source: String, implStart: Int, afterImplKw: Int, prefix: String,
 aliases: List<AliasDecl>, moduleKey: String, moduleIdentity: String, isPub: Bool,
 functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
@@ -1802,8 +1802,29 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
     } else {
         ""
     };
-    ifaceStart := skipTrivia(source, gp.next, prefix);
-    ifaceParsed := parseTypeWithSeen(source, ifaceStart, false, source, ifaceStart, prefix, aliases, "impl", implGenericParams, []);
+    firstStart := skipTrivia(source, gp.next, prefix);
+    firstParsed := parseTypeWithSeen(source, firstStart, false, source, firstStart, prefix, aliases, "impl", implGenericParams, []);
+    kwPos := skipTrivia(source, firstParsed.next, prefix);
+    var ifaceStart := firstStart;
+    var ifaceParsed := firstParsed;
+    var targetStart := firstStart;
+    var targetParsed := firstParsed;
+    var headerEndPos := firstParsed.next;
+    if source.wordAt(kwPos, "as") {
+        targetStart = firstStart;
+        targetParsed = firstParsed;
+        ifaceStart = skipTrivia(source, kwPos + 2, prefix);
+        ifaceParsed = parseTypeWithSeen(source, ifaceStart, false, source, ifaceStart, prefix, aliases, "impl", implGenericParams, []);
+        headerEndPos = ifaceParsed.next;
+    } else if source.wordAt(kwPos, "for") {
+        ifaceStart = firstStart;
+        ifaceParsed = firstParsed;
+        targetStart = skipTrivia(source, kwPos + 3, prefix);
+        targetParsed = parseTypeWithSeen(source, targetStart, false, source, targetStart, prefix, aliases, "impl target", implGenericParams, []);
+        headerEndPos = targetParsed.next;
+    } else {
+        failAt(source, kwPos, prefix, "expected 'as' (or legacy 'for') in impl declaration");
+    }
     if not types.isInterfaceKind(ifaceParsed.kind) {
         failAt(source, ifaceStart, prefix, "expected an interface type in impl, got " + displayKind(ifaceParsed.kind));
     }
@@ -1814,12 +1835,6 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
     }
     ifaceDef := interfaces.getInterface(ifaceIdx);
     ifaceArgsCsv := types.ifaceArgsOf(ifaceParsed.kind).join(",");
-    forPos := skipTrivia(source, ifaceParsed.next, prefix);
-    if not source.wordAt(forPos, "for") {
-        failAt(source, forPos, prefix, "expected 'for' after interface in impl");
-    }
-    targetStart := skipTrivia(source, forPos + 3, prefix);
-    targetParsed := parseTypeWithSeen(source, targetStart, false, source, targetStart, prefix, aliases, "impl target", implGenericParams, []);
     targetKind := targetParsed.kind;
     if types.isDynKind(targetKind) or types.isSliceKind(targetKind) or types.isInterfaceKind(targetKind) or
     targetKind == VALUE_KIND_UNIT or targetKind == VALUE_KIND_NEVER {
@@ -1845,7 +1860,7 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
         }
         failAt(source, implStart, prefix, "overlapping impl of " + displayKind(ifaceParsed.kind) + " for " + displayKind(targetKind) + " conflicts with existing impl for " + displayKind(ovImpl.existing.targetPattern));
     }
-    delimPos := skipTrivia(source, targetParsed.next, prefix);
+    delimPos := skipTrivia(source, headerEndPos, prefix);
     mut mNames: List<String> = [];
     mut mFnKeys: List<String> = [];
     mut mRuntimes: List<String> = [];
@@ -4422,7 +4437,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 continue;
             } else if pubDeclName == "impl" and declarationOperator < size and
             not source.startsWithAt(declarationOperator, ":") and not isSingleEquals(source, declarationOperator) and
-            (source.at(declarationOperator) == "<" or source.at(declarationOperator).isNameStart()) {
+            (source.at(declarationOperator) == "<" or source.at(declarationOperator).isNameStart() or syntax.startsArrayTargetImpl(source, declarationOperator, prefix)) {
                 isPubImpl = true;
                 position = skipTrivia(source, declarationEnd, prefix);
                 nameStart = declarationStart;
@@ -4470,8 +4485,8 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
         }
         position = skipTrivia(source, position, prefix);
         if name == "impl" and position < size and not source.startsWithAt(position, ":") and not isSingleEquals(source, position) and
-        not source.startsWithAt(position, ".") and not source.startsWithAt(position, "(") and not source.startsWithAt(position, "[") and
-        (source.at(position) == "<" or source.at(position).isNameStart()) {
+        not source.startsWithAt(position, ".") and not source.startsWithAt(position, "(") and
+        (source.at(position) == "<" or source.at(position).isNameStart() or syntax.startsArrayTargetImpl(source, position, prefix)) {
             if blockCount =!= 0 or depth =!= 0 {
                 failAt(source, nameStart, prefix, "impl declaration is only allowed at top level");
             }

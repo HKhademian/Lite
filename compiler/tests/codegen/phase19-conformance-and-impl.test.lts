@@ -148,4 +148,103 @@ runBoth("conformance-02-disjoint-impls-allowed",
 ].join("\n"),
 "int:7 str:ok\n");
 
+/* 3. IMPL-MIGRATION-01: target-first `impl Target as Interface` bridge (inline, bodyless, pub, generic, qualified, [T; N], and mixed-spelling duplicate/overlap rejection). */
+implMigration01Src := [
+"io := import \"core/io\";",
+"idx := import \"type/indexable\";",
+"Codec := interface<T: Type> {",
+"    fromValue: fn(value: T): Self;",
+"    get: fn(self: Self): T;",
+"    label := fn(self: Self): String { \"codec\" };",
+"};",
+"Stage := interface {",
+"    render: fn(self: Self): String;",
+"};",
+"Box := record { raw: Int; };",
+"pub impl Box as Codec<Int> {",
+"    fromValue := fn(value: Int): Self { Box { raw = value } };",
+"    get := fn(self: Self): Int { self.raw };",
+"};",
+"Tag := record { n: Int; };",
+"Tag.fromValue := fn(value: Int): Self { Tag { n = value + 10 } };",
+"Tag.get := fn(self: Self): Int { self.n };",
+"pub impl Tag as Codec<Int>;",
+"Wrap := record<T: Type> { item: T; };",
+"impl<T: Type> Wrap<T> as idx.Index<Int, T> {",
+"    getIndex := fn(self: Self, i: Int): T { self.item };",
+"};",
+"impl [Int; 2] as Stage {",
+"    render := fn(self: Self): String { (self[0] + self[1]).toText() };",
+"};",
+"roundTrip := fn<C: Type<Codec<Int>>>(v: Int): Int {",
+"    inst: C = C.fromValue(v);",
+"    inst.get()",
+"};",
+"renderStage := fn<S: Type<Stage>>(s: S): String { s.render() };",
+"w := Wrap<String> { item = \"hi\" };",
+"pair: [Int; 2] = [4, 5];",
+"io.outputLine(roundTrip<Box>(7), roundTrip<Tag>(7), w[0], renderStage(pair));"
+].join("\n");
+
+runBoth("impl-migration-01-target-first-forms", implMigration01Src, "7 17 hi 9\n");
+
+/* Target-first generic [T; N] impl. */
+implArrayGenericSrc := [
+"io := import \"core/io\";",
+"First := interface<T: Type> {",
+"    first: fn(self: Self): T;",
+"};",
+"impl<T: Type, N: Int> [T; N] as First<T> {",
+"    first := fn(self: Self): T { self[0] };",
+"};",
+"getFirst := fn<A: Type<First<Int>>>(a: A): Int { a.first() };",
+"arr: [Int; 3] = [11, 22, 33];",
+"io.outputLine(getFirst(arr));"
+].join("\n");
+
+runBoth("impl-migration-01-generic-array-target", implArrayGenericSrc, "11\n");
+
+/* Formatter idempotency for target-first impl declarations. */
+fmt := import "../../../lib/lite/formatter";
+fmtSrc := "pub impl<T: Type> Wrap<T> as Stage {\n    render := fn(self: Self): String {\n        \"ok\"\n    };\n};\n";
+test.checkText("impl-migration-01-formatter", fmtSrc, fmt.formatLite(fmtSrc));
+
+/* Mixed-spelling duplicate rejection in both orders. */
+rejectBoth("impl-migration-01-mixed-dup-new-then-old",
+[
+"Stage := interface { render: fn(self: Self): String; };",
+"Cat := record { n: Int; };",
+"impl Cat as Stage { render := fn(self: Self): String { \"a\" }; };",
+"impl Stage for Cat { render := fn(self: Self): String { \"b\" }; };"
+].join("\n"),
+"duplicate impl");
+
+rejectBoth("impl-migration-01-mixed-dup-old-then-new",
+[
+"Stage := interface { render: fn(self: Self): String; };",
+"Cat := record { n: Int; };",
+"impl Stage for Cat { render := fn(self: Self): String { \"a\" }; };",
+"impl Cat as Stage { render := fn(self: Self): String { \"b\" }; };"
+].join("\n"),
+"duplicate impl");
+
+/* Mixed-spelling overlap rejection in both orders. */
+rejectBoth("impl-migration-01-mixed-overlap-new-then-old",
+[
+"Stage := interface { render: fn(self: Self): String; };",
+"Wrap := record<T: Type> { item: T; };",
+"impl<T: Type> Wrap<T> as Stage { render := fn(self: Self): String { \"gen\" }; };",
+"impl Stage for Wrap<Int> { render := fn(self: Self): String { \"int\" }; };"
+].join("\n"),
+"overlapping impl");
+
+rejectBoth("impl-migration-01-mixed-overlap-old-then-new",
+[
+"Stage := interface { render: fn(self: Self): String; };",
+"Wrap := record<T: Type> { item: T; };",
+"impl Stage for Wrap<Int> { render := fn(self: Self): String { \"int\" }; };",
+"impl<T: Type> Wrap<T> as Stage { render := fn(self: Self): String { \"gen\" }; };"
+].join("\n"),
+"overlapping impl");
+
 test.done("phase19-conformance-and-impl");
