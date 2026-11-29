@@ -1,0 +1,82 @@
+/* Standalone tests for `type/hashable` (`Hasher`, `FnvHasher`, `Hashable`, `hashValue`). */
+
+test := import "core/test";
+{ Hasher, Hashable, FnvHasher, hashValue } := import "type/hashable";
+{ Equatable } := import "type/comparable";
+
+/* 1. Primitive hashing consistency and hash/equality agreement */
+test.check("Int hash deterministic", hashValue(42) == hashValue(42));
+test.check("Int hash distinct", hashValue(42) =!= hashValue(43));
+test.check("Int.MIN hash safe", hashValue(Int.MIN) =!= hashValue(Int.MAX));
+
+fn0: Float = -0.0;
+fp0: Float = 0.0;
+test.check("Float -0.0 == +0.0 hash agreement", hashValue(fn0) == hashValue(fp0));
+test.check("Float distinct hashes", hashValue(1.5) =!= hashValue(-1.5));
+
+test.check("Bool hash distinct", hashValue(true) =!= hashValue(false));
+test.check("String hash deterministic", hashValue("hello") == hashValue("hello"));
+test.check("String hash distinct", hashValue("hello") =!= hashValue("world"));
+
+/* 2. Custom composite record implementing Equatable + Hashable */
+UserKey := record {
+    tenant: String;
+    id: Int;
+};
+
+impl UserKey as Equatable {
+    eq := fn(self: Self, other: Self): Bool {
+        self.tenant == other.tenant and self.id == other.id
+    };
+};
+
+impl UserKey as Hashable {
+    hash := fn<H: Type<Hasher>>(self: Self, h: mut H): Unit {
+        self.tenant.hash(mut h);
+        self.id.hash(mut h);
+    };
+};
+
+k1 := UserKey { tenant = "acme", id = 7 };
+k2 := UserKey { tenant = "acme", id = 7 };
+k3 := UserKey { tenant = "acme", id = 8 };
+k4 := UserKey { tenant = "beta", id = 7 };
+test.check("UserKey eq and hash agreement", k1 == k2 and hashValue(k1) == hashValue(k2));
+test.check("UserKey distinct hash", hashValue(k1) =!= hashValue(k3) and hashValue(k1) =!= hashValue(k4));
+
+/* 3. Bare Hashable runtime dispatch with generic method hash<H> */
+hashBare := fn(v: Hashable): UnsignedInt64 {
+    mut h := FnvHasher.create();
+    v.hash(mut h);
+    h.finish()
+};
+openHash: fn(Hashable): UnsignedInt64 = hashBare;
+test.check("Bare Hashable open dispatch matches concrete", openHash(k1) == hashValue(k1));
+test.check("Bare Hashable String matches concrete", openHash("hello") =!= hashValue(k1) and openHash("hello") == hashValue("hello"));
+
+/* 4. Custom Equatable + Hashable record keys in Map<K, V>, Set<K>, and Lru<K, V> */
+mut scores: Map<UserKey, Int> = [];
+mut scores.set(k1, 100);
+mut scores.set(k3, 200);
+mut scores.set(k4, 300);
+test.checkInt("Map<UserKey, Int> size", 3, scores.size());
+test.check("Map<UserKey, Int> has equal key", scores.has(k2));
+test.checkInt("Map<UserKey, Int> index lookup by equal key", 100, scores[k2]);
+mut scores.set(k2, 150);
+test.checkInt("Map<UserKey, Int> update via equal key", 150, scores.getOr(k1, -1));
+test.check("Map<UserKey, Int> remove", mut scores.remove(k3));
+test.checkInt("Map<UserKey, Int> size after remove", 2, scores.size());
+test.check("Map<UserKey, Int> removed absent", not scores.has(k3));
+scoresCopy := scores;
+test.checkInt("Map<UserKey, Int> value copy", 150, scoresCopy.getOr(k1, -1));
+
+mut seenKeys: Set<UserKey> = [];
+mut seenKeys.add(k1);
+mut seenKeys.add(k2);
+mut seenKeys.add(k3);
+test.checkInt("Set<UserKey> dedup size", 2, seenKeys.size());
+test.check("Set<UserKey> has equal key", seenKeys.has(UserKey { tenant = "acme", id = 7 }));
+test.check("Set<UserKey> remove", mut seenKeys.remove(k2));
+test.checkInt("Set<UserKey> size after remove", 1, seenKeys.size());
+
+test.done("type-hashable");

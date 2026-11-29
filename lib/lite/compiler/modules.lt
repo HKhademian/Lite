@@ -790,6 +790,9 @@ resolveCoreModules := fn(target: String, initialGraph: frontend.Items, builtinSp
     loop allMonoItems as mi {
         if mi.kind =!= frontend.ITEM_KIND_MONO_OWNER { scanItemTokens(mi, mut reachableTokens); }
     }
+    loop interfaces.allCustomHashKeyRuntimes() as hkRt {
+        frontend.tokenBucketAdd(mut reachableTokens, hkRt + "(");
+    }
     mut scannedTokens: Set<String>;
     closeReachableTokens(graph, mut reachableTokens, mut scannedTokens);
     var coreGraph := collectCoreGraphSlice(graph, metaPaths);
@@ -912,7 +915,7 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
     intValue = if isRoot { 1 } else { 0 }, textValue = moduleKey));
 
     if isRoot and projectRoot =!= "" {
-        coreOwnerRels: List<String> = ["lib/type/unit.lt", "lib/type/int.lt", "lib/type/indexable.lt", "lib/type/uint.lt", "lib/type/float.lt", "lib/type/bool.lt", "lib/type/string.lt", "lib/type/comparable.lt", "lib/type/list.lt", "lib/type/array.lt", "lib/type/map.lt", "lib/type/set.lt", "lib/type/rc.lt", "lib/type/slice.lt", "lib/type/simd.lt", "lib/type/soa.lt"];
+        coreOwnerRels: List<String> = ["lib/type/unit.lt", "lib/type/int.lt", "lib/type/indexable.lt", "lib/type/uint.lt", "lib/type/float.lt", "lib/type/bool.lt", "lib/type/string.lt", "lib/type/comparable.lt", "lib/type/list.lt", "lib/type/array.lt", "lib/type/map.lt", "lib/type/set.lt", "lib/type/rc.lt", "lib/type/slice.lt", "lib/type/hashable.lt", "lib/type/simd.lt", "lib/type/soa.lt"];
         loop coreOwnerRels as ownerRel {
             loadedOwner := hostFs.tryReadCoreOwner(projectRoot, ownerRel);
             if loadedOwner.ok {

@@ -2006,7 +2006,18 @@ emitCMapHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
     kTag := frontend.cMapKeyTag(kKind);
     kType := cScalarType(kKind);
     vType := cScalarType(vKind);
-    kEq := if kTag == "str" { "lt_text_eq(a, b)" }
+    isCustomKey := frontend.isCustomHashMapKeyKind(kKind);
+    kHooks := if isCustomKey { frontend.lookupCustomHashKeyHooks(kKind) } else { (found = false, eqRt = "", hashRt = "", fnvKind = "") };
+    kParamPtr := isCustomKey and frontend.cParamIsConstPtr(kKind);
+    kParamTy := if kParamPtr { "const " + kType + " *" } else { kType };
+    kOps := cKindOps(kKind);
+    keyNeedsDrop := kOps.dropFn =!= "";
+    kCopy := if kOps.copyFn =!= "" { kOps.copyFn + "(k)" } else { "k" };
+    kEq := if isCustomKey and kHooks.found {
+        aArg := if kParamPtr { "&a" } else { "a" };
+        bArg := if kParamPtr { "&b" } else { "b" };
+        kHooks.eqRt + "(" + aArg + ", " + bArg + ")"
+    } else if kTag == "str" { "lt_text_eq(a, b)" }
     else if kTag == "f8" { "lt_f8_to_f64(a) == lt_f8_to_f64(b)" }
     else if kTag == "f16" { "lt_f16_to_f64(a) == lt_f16_to_f64(b)" }
     else { "a == b" };
@@ -2038,9 +2049,11 @@ emitCMapHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
     outLine("LT_INLINE bool " + mTag + "_is_dead(" + mTag + " m, uint32_t i) { return (m.len != m.used) && (((" + mTag + "_dead(m)[i >> 3] >> (i & 7u)) & 1u) != 0u); }");
     outLine("LT_INLINE void " + mTag + "_drop(" + mTag + " *m) {");
     outLine("    if (m->blk != NULL) {");
-    if valNeedsDrop {
+    if keyNeedsDrop or valNeedsDrop {
         outLine("        " + mTag + "_entry *d = " + mTag + "_data(*m);");
-        outLine("        for (uint32_t i = 0u; i < m->used; i += 1u) { if (!" + mTag + "_is_dead(*m, i)) { " + vOps.dropFn + "(&d[i].val); } }");
+        kDropCall := if keyNeedsDrop { kOps.dropFn + "(&d[i].key); " } else { "" };
+        vDropCall := if valNeedsDrop { vOps.dropFn + "(&d[i].val); " } else { "" };
+        outLine("        for (uint32_t i = 0u; i < m->used; i += 1u) { if (!" + mTag + "_is_dead(*m, i)) { " + kDropCall + vDropCall + "} }");
     }
     outLine("        lt_heap_free(m->blk);");
     outLine("        m->blk = NULL; m->len = 0u; m->used = 0u; m->cap = 0u; m->idx_cap = 0u;");
@@ -2049,9 +2062,22 @@ emitCMapHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
     outLine("LT_INLINE " + mTag + " " + mTag + "_move(" + mTag + " *m) { " + mTag + " r = *m; m->blk = NULL; m->len = 0u; m->used = 0u; m->cap = 0u; m->idx_cap = 0u; return r; }");
     needFind := hasFrom or hasSet or hasHas or hasAt or hasGet or hasGetOr or hasRemove;
     needMut := hasFrom or hasSet or hasRemove or hasCopy;
+    if isCustomKey and kHooks.found and (needFind or hasCopy) {
+        fnvCType := cScalarType(kHooks.fnvKind);
+        outLine("static void " + kHooks.hashRt + "(" + kParamTy + ", " + fnvCType + " *);");
+        if needFind {
+            outLine("static bool " + kHooks.eqRt + "(" + kParamTy + ", " + kParamTy + ");");
+        }
+    }
     if needFind or hasCopy {
         outLine("static uint64_t " + mTag + "_hash(" + kType + " k) {");
-        if kTag == "str" {
+        if isCustomKey and kHooks.found {
+            fnvCType := cScalarType(kHooks.fnvKind);
+            kArg := if kParamPtr { "&k" } else { "k" };
+            outLine("    " + fnvCType + " h = { .f_state = UINT64_C(14695981039346656037) };");
+            outLine("    " + kHooks.hashRt + "(" + kArg + ", &h);");
+            outLine("    return h.f_state;");
+        } else if kTag == "str" {
             outLine("    return lt_text_hash(k);");
         } else {
             if kTag == "f64" or kTag == "f16" {
@@ -2115,6 +2141,9 @@ emitCMapHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
         outLine("    int64_t idx = " + mTag + "_find(*m, k);");
         outLine("    if (idx >= 0) {");
         outLine("        " + mTag + "_entry *d = " + mTag + "_data(*m);");
+        if keyNeedsDrop {
+            outLine("        " + kOps.dropFn + "(&k);");
+        }
         if valNeedsDrop {
             outLine("        " + vOps.dropFn + "(&d[idx].val);");
         }
@@ -2161,10 +2190,10 @@ emitCMapHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
         outLine("    uint32_t w = 0u;");
         outLine("    for (uint32_t i = 0u; i < src.used; i += 1u) {");
         outLine("        if (" + mTag + "_is_dead(src, i)) { continue; }");
-        if vCopy == "v" {
+        if vCopy == "v" and kCopy == "k" {
             outLine("        ndata[w] = sdata[i]; w += 1u;");
         } else {
-            outLine("        " + vType + " v = sdata[i].val; ndata[w].key = sdata[i].key; ndata[w].val = " + vCopy + "; w += 1u;");
+            outLine("        " + kType + " k = sdata[i].key; " + vType + " v = sdata[i].val; ndata[w].key = " + kCopy + "; ndata[w].val = " + vCopy + "; w += 1u;");
         }
         outLine("    }");
         outLine("    int32_t *nidx = (int32_t *)((char *)nblk + " + mTag + "_idx_off(ncap));");
@@ -2179,11 +2208,18 @@ emitCMapHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
         outLine("}");
     }
     if hasHas {
-        outLine("static bool " + mTag + "_has(" + mTag + " m, " + kType + " k) { return " + mTag + "_find(m, k) >= 0; }");
+        if keyNeedsDrop {
+            outLine("static bool " + mTag + "_has(" + mTag + " m, " + kType + " k) { bool r = " + mTag + "_find(m, k) >= 0; " + kOps.dropFn + "(&k); return r; }");
+        } else {
+            outLine("static bool " + mTag + "_has(" + mTag + " m, " + kType + " k) { return " + mTag + "_find(m, k) >= 0; }");
+        }
     }
     if hasAt {
         outLine("static " + vType + " " + mTag + "_at(" + mTag + " m, " + kType + " k, size_t at) {");
         outLine("    int64_t idx = " + mTag + "_find(m, k);");
+        if keyNeedsDrop {
+            outLine("    " + kOps.dropFn + "(&k);");
+        }
         outLine("    if (idx < 0) { lt_bound_fault(at, \"map key not found\"); }");
         outLine("    " + vType + " v = " + mTag + "_data(m)[idx].val; return " + vCopy + ";");
         outLine("}");
@@ -2192,6 +2228,9 @@ emitCMapHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
         resTag := frontend.cStructTag("(found:Bool,value:" + vKind + ")");
         outLine("static " + resTag + " " + mTag + "_get(" + mTag + " m, " + kType + " k, " + vType + " zero) {");
         outLine("    int64_t idx = " + mTag + "_find(m, k);");
+        if keyNeedsDrop {
+            outLine("    " + kOps.dropFn + "(&k);");
+        }
         outLine("    if (idx < 0) { return (" + resTag + "){ .f_found = false, .f_value = zero }; }");
         if valNeedsDrop {
             outLine("    " + vOps.dropFn + "(&zero);");
@@ -2202,6 +2241,9 @@ emitCMapHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
     if hasGetOr {
         outLine("static " + vType + " " + mTag + "_get_or(" + mTag + " m, " + kType + " k, " + vType + " fb) {");
         outLine("    int64_t idx = " + mTag + "_find(m, k);");
+        if keyNeedsDrop {
+            outLine("    " + kOps.dropFn + "(&k);");
+        }
         outLine("    if (idx < 0) { return fb; }");
         if valNeedsDrop {
             outLine("    " + vOps.dropFn + "(&fb);");
@@ -2211,7 +2253,7 @@ emitCMapHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
     }
     if hasRemove {
         outLine("static bool " + mTag + "_remove(" + mTag + " *m, " + kType + " k) {");
-        outLine("    if (m->len == 0u || m->blk == NULL) { return false; }");
+        outLine("    if (m->len == 0u || m->blk == NULL) { " + (if keyNeedsDrop { kOps.dropFn + "(&k); " } else { "" }) + "return false; }");
         outLine("    " + mTag + "_entry *d = " + mTag + "_data(*m);");
         outLine("    int32_t *hidx = " + mTag + "_idx(*m);");
         outLine("    uint64_t mask = (uint64_t)(m->idx_cap - 1u);");
@@ -2219,10 +2261,14 @@ emitCMapHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
         outLine("    int64_t slot_idx = -1;");
         outLine("    for (;;) {");
         outLine("        int32_t slot = hidx[pos];");
-        outLine("        if (slot == 0) { return false; }");
+        outLine("        if (slot == 0) { " + (if keyNeedsDrop { kOps.dropFn + "(&k); " } else { "" }) + "return false; }");
         outLine("        if (slot > 0 && " + mTag + "_keq(d[slot - 1].key, k)) { slot_idx = (int64_t)(slot - 1); hidx[pos] = -1; break; }");
         outLine("        pos = (pos + 1u) & mask;");
         outLine("    }");
+        if keyNeedsDrop {
+            outLine("    " + kOps.dropFn + "(&k);");
+            outLine("    " + kOps.dropFn + "(&d[slot_idx].key);");
+        }
         if valNeedsDrop {
             outLine("    " + vOps.dropFn + "(&d[slot_idx].val);");
         }
@@ -2242,9 +2288,11 @@ emitCMapHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
     if hasClear {
         outLine("static void " + mTag + "_clear(" + mTag + " *m) {");
         outLine("    if (m->blk != NULL) {");
-        if valNeedsDrop {
+        if keyNeedsDrop or valNeedsDrop {
             outLine("        " + mTag + "_entry *d = " + mTag + "_data(*m);");
-            outLine("        for (uint32_t i = 0u; i < m->used; i += 1u) { if (!" + mTag + "_is_dead(*m, i)) { " + vOps.dropFn + "(&d[i].val); } }");
+            kDropCall := if keyNeedsDrop { kOps.dropFn + "(&d[i].key); " } else { "" };
+            vDropCall := if valNeedsDrop { vOps.dropFn + "(&d[i].val); " } else { "" };
+            outLine("        for (uint32_t i = 0u; i < m->used; i += 1u) { if (!" + mTag + "_is_dead(*m, i)) { " + kDropCall + vDropCall + "} }");
         }
         outLine("        memset(" + mTag + "_idx(*m), 0, " + mTag + "_blk_bytes(m->cap, m->idx_cap) - " + mTag + "_idx_off(m->cap));");
         outLine("    }");
@@ -2259,7 +2307,7 @@ emitCMapHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
         outLine("        out.data = lt_heap_alloc((size_t)m.len * sizeof(" + kType + "));");
         outLine("        " + mTag + "_entry *d = " + mTag + "_data(m);");
         outLine("        uint32_t w = 0u;");
-        outLine("        for (uint32_t i = 0u; i < m.used; i += 1u) { if (!" + mTag + "_is_dead(m, i)) { out.data[w] = d[i].key; w += 1u; } }");
+        outLine("        for (uint32_t i = 0u; i < m.used; i += 1u) { if (!" + mTag + "_is_dead(m, i)) { " + kType + " k = d[i].key; out.data[w] = " + kCopy + "; w += 1u; } }");
         outLine("    }");
         outLine("    return out;");
         outLine("}");
@@ -2306,7 +2354,18 @@ emitCSetHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
     kTag := frontend.cMapKeyTag(eKind);
     eType := cScalarType(eKind);
     eConstPtr := "const " + eType + " *";
-    kEq := if kTag == "str" { "lt_text_eq(a, b)" }
+    isCustomElem := frontend.isCustomHashMapKeyKind(eKind);
+    eHooks := if isCustomElem { frontend.lookupCustomHashKeyHooks(eKind) } else { (found = false, eqRt = "", hashRt = "", fnvKind = "") };
+    eParamPtr := isCustomElem and frontend.cParamIsConstPtr(eKind);
+    eParamTy := if eParamPtr { "const " + eType + " *" } else { eType };
+    eOps := cKindOps(eKind);
+    elemNeedsDrop := eOps.dropFn =!= "";
+    eCopy := if eOps.copyFn =!= "" { eOps.copyFn + "(e)" } else { "e" };
+    kEq := if isCustomElem and eHooks.found {
+        aArg := if eParamPtr { "&a" } else { "a" };
+        bArg := if eParamPtr { "&b" } else { "b" };
+        eHooks.eqRt + "(" + aArg + ", " + bArg + ")"
+    } else if kTag == "str" { "lt_text_eq(a, b)" }
     else if kTag == "f8" { "lt_f8_to_f64(a) == lt_f8_to_f64(b)" }
     else if kTag == "f16" { "lt_f16_to_f64(a) == lt_f16_to_f64(b)" }
     else { "a == b" };
@@ -2329,14 +2388,33 @@ emitCSetHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
     outLine("LT_INLINE uint8_t *" + sTag + "_dead(" + sTag + " s) { return (uint8_t *)((char *)s.blk + " + sTag + "_dead_off(s.cap, s.idx_cap)); }");
     outLine("LT_INLINE bool " + sTag + "_is_dead(" + sTag + " s, uint32_t i) { return (s.len != s.used) && (((" + sTag + "_dead(s)[i >> 3] >> (i & 7u)) & 1u) != 0u); }");
     outLine("LT_INLINE void " + sTag + "_drop(" + sTag + " *s) {");
-    outLine("    if (s->blk != NULL) { lt_heap_free(s->blk); s->blk = NULL; s->len = 0u; s->used = 0u; s->cap = 0u; s->idx_cap = 0u; }");
+    outLine("    if (s->blk != NULL) {");
+    if elemNeedsDrop {
+        outLine("        " + eType + " *d = " + sTag + "_data(*s);");
+        outLine("        for (uint32_t i = 0u; i < s->used; i += 1u) { if (!" + sTag + "_is_dead(*s, i)) { " + eOps.dropFn + "(&d[i]); } }");
+    }
+    outLine("        lt_heap_free(s->blk); s->blk = NULL; s->len = 0u; s->used = 0u; s->cap = 0u; s->idx_cap = 0u;");
+    outLine("    }");
     outLine("}");
     outLine("LT_INLINE " + sTag + " " + sTag + "_move(" + sTag + " *s) { " + sTag + " r = *s; s->blk = NULL; s->len = 0u; s->used = 0u; s->cap = 0u; s->idx_cap = 0u; return r; }");
     needFind := hasFrom or hasAdd or hasHas or hasRemove;
     needMut := hasFrom or hasAdd or hasRemove or hasCopy;
+    if isCustomElem and eHooks.found and (needFind or hasCopy) {
+        fnvCType := cScalarType(eHooks.fnvKind);
+        outLine("static void " + eHooks.hashRt + "(" + eParamTy + ", " + fnvCType + " *);");
+        if needFind {
+            outLine("static bool " + eHooks.eqRt + "(" + eParamTy + ", " + eParamTy + ");");
+        }
+    }
     if needFind or hasCopy {
         outLine("static uint64_t " + sTag + "_hash(" + eType + " k) {");
-        if kTag == "str" {
+        if isCustomElem and eHooks.found {
+            fnvCType := cScalarType(eHooks.fnvKind);
+            kArg := if eParamPtr { "&k" } else { "k" };
+            outLine("    " + fnvCType + " h = { .f_state = UINT64_C(14695981039346656037) };");
+            outLine("    " + eHooks.hashRt + "(" + kArg + ", &h);");
+            outLine("    return h.f_state;");
+        } else if kTag == "str" {
             outLine("    return lt_text_hash(k);");
         } else {
             if kTag == "f64" or kTag == "f16" {
@@ -2397,7 +2475,7 @@ emitCSetHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
     }
     if hasFrom or hasAdd {
         outLine("static void " + sTag + "_add(" + sTag + " *s, " + eType + " v) {");
-        outLine("    if (" + sTag + "_find(*s, v) >= 0) { return; }");
+        outLine("    if (" + sTag + "_find(*s, v) >= 0) { " + (if elemNeedsDrop { eOps.dropFn + "(&v); " } else { "" }) + "return; }");
         outLine("    if (s->blk == NULL || s->used >= s->cap || s->used * 2u >= s->idx_cap) {");
         outLine("        uint32_t ncap = s->cap == 0u ? 8u : ((s->len * 2u <= s->cap && s->used >= s->cap) ? s->cap : s->cap * 2u);");
         outLine("        uint32_t nic = s->idx_cap > 0u ? s->idx_cap : 16u;");
@@ -2437,7 +2515,7 @@ emitCSetHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
         outLine("    " + eType + " *ndata = (" + eType + " *)nblk;");
         outLine("    " + eType + " *sdata = " + sTag + "_data(src);");
         outLine("    uint32_t w = 0u;");
-        outLine("    for (uint32_t i = 0u; i < src.used; i += 1u) { if (!" + sTag + "_is_dead(src, i)) { ndata[w] = sdata[i]; w += 1u; } }");
+        outLine("    for (uint32_t i = 0u; i < src.used; i += 1u) { if (!" + sTag + "_is_dead(src, i)) { " + eType + " e = sdata[i]; ndata[w] = " + eCopy + "; w += 1u; } }");
         outLine("    int32_t *nidx = (int32_t *)((char *)nblk + " + sTag + "_idx_off(ncap));");
         outLine("    memset(nidx, 0, nb - " + sTag + "_idx_off(ncap));");
         outLine("    uint64_t mask = (uint64_t)(nic - 1u);");
@@ -2450,11 +2528,15 @@ emitCSetHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
         outLine("}");
     }
     if hasHas {
-        outLine("static bool " + sTag + "_has(" + sTag + " s, " + eType + " v) { return " + sTag + "_find(s, v) >= 0; }");
+        if elemNeedsDrop {
+            outLine("static bool " + sTag + "_has(" + sTag + " s, " + eType + " v) { bool r = " + sTag + "_find(s, v) >= 0; " + eOps.dropFn + "(&v); return r; }");
+        } else {
+            outLine("static bool " + sTag + "_has(" + sTag + " s, " + eType + " v) { return " + sTag + "_find(s, v) >= 0; }");
+        }
     }
     if hasRemove {
         outLine("static bool " + sTag + "_remove(" + sTag + " *s, " + eType + " v) {");
-        outLine("    if (s->len == 0u || s->blk == NULL) { return false; }");
+        outLine("    if (s->len == 0u || s->blk == NULL) { " + (if elemNeedsDrop { eOps.dropFn + "(&v); " } else { "" }) + "return false; }");
         outLine("    " + eType + " *d = " + sTag + "_data(*s);");
         outLine("    int32_t *hidx = " + sTag + "_idx(*s);");
         outLine("    uint64_t mask = (uint64_t)(s->idx_cap - 1u);");
@@ -2462,10 +2544,14 @@ emitCSetHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
         outLine("    int64_t slot_idx = -1;");
         outLine("    for (;;) {");
         outLine("        int32_t slot = hidx[pos];");
-        outLine("        if (slot == 0) { return false; }");
+        outLine("        if (slot == 0) { " + (if elemNeedsDrop { eOps.dropFn + "(&v); " } else { "" }) + "return false; }");
         outLine("        if (slot > 0 && " + sTag + "_eq(d[slot - 1], v)) { slot_idx = (int64_t)(slot - 1); hidx[pos] = -1; break; }");
         outLine("        pos = (pos + 1u) & mask;");
         outLine("    }");
+        if elemNeedsDrop {
+            outLine("    " + eOps.dropFn + "(&v);");
+            outLine("    " + eOps.dropFn + "(&d[slot_idx]);");
+        }
         outLine("    uint8_t *dead = " + sTag + "_dead(*s);");
         outLine("    dead[(size_t)slot_idx >> 3] |= (uint8_t)(1u << ((size_t)slot_idx & 7u));");
         outLine("    s->len -= 1u;");
@@ -2481,7 +2567,13 @@ emitCSetHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
     }
     if hasClear {
         outLine("static void " + sTag + "_clear(" + sTag + " *s) {");
-        outLine("    if (s->blk != NULL) { memset(" + sTag + "_idx(*s), 0, " + sTag + "_blk_bytes(s->cap, s->idx_cap) - " + sTag + "_idx_off(s->cap)); }");
+        outLine("    if (s->blk != NULL) {");
+        if elemNeedsDrop {
+            outLine("        " + eType + " *d = " + sTag + "_data(*s);");
+            outLine("        for (uint32_t i = 0u; i < s->used; i += 1u) { if (!" + sTag + "_is_dead(*s, i)) { " + eOps.dropFn + "(&d[i]); } }");
+        }
+        outLine("        memset(" + sTag + "_idx(*s), 0, " + sTag + "_blk_bytes(s->cap, s->idx_cap) - " + sTag + "_idx_off(s->cap));");
+        outLine("    }");
         outLine("    s->used = 0u; s->len = 0u;");
         outLine("}");
     }
@@ -2493,7 +2585,7 @@ emitCSetHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
         outLine("        out.data = lt_heap_alloc((size_t)s.len * sizeof(" + eType + "));");
         outLine("        " + eType + " *d = " + sTag + "_data(s);");
         outLine("        uint32_t w = 0u;");
-        outLine("        for (uint32_t i = 0u; i < s.used; i += 1u) { if (!" + sTag + "_is_dead(s, i)) { out.data[w] = d[i]; w += 1u; } }");
+        outLine("        for (uint32_t i = 0u; i < s.used; i += 1u) { if (!" + sTag + "_is_dead(s, i)) { " + eType + " e = d[i]; out.data[w] = " + eCopy + "; w += 1u; } }");
         outLine("    }");
         outLine("    return out;");
         outLine("}");
@@ -6422,6 +6514,13 @@ collectSubKinds := fn(kind: String): List<String> {
         if frontend.cMapTag(kind) == "" { return out; }
         kKind := frontend.mapKeyKind(kind);
         vKind := frontend.mapValueKind(kind);
+        if frontend.isCustomHashMapKeyKind(kKind) {
+            kHooks := frontend.lookupCustomHashKeyHooks(kKind);
+            if kHooks.found and kHooks.fnvKind =!= "" {
+                subFnv := self(kHooks.fnvKind);
+                loop subFnv as s { mut out.pushBack(s); }
+            }
+        }
         subK := self("List<" + kKind + ">");
         loop subK as s { mut out.pushBack(s); }
         subV := self(vKind);
@@ -6438,6 +6537,13 @@ collectSubKinds := fn(kind: String): List<String> {
     if frontend.isSetKind(kind) {
         if frontend.cSetTag(kind) == "" { return out; }
         eKind := frontend.setElementKind(kind);
+        if frontend.isCustomHashMapKeyKind(eKind) {
+            eHooks := frontend.lookupCustomHashKeyHooks(eKind);
+            if eHooks.found and eHooks.fnvKind =!= "" {
+                subFnv := self(eHooks.fnvKind);
+                loop subFnv as s { mut out.pushBack(s); }
+            }
+        }
         subE := self("List<" + eKind + ">");
         loop subE as s { mut out.pushBack(s); }
         (mut out).pushBack("E|" + kind);

@@ -9,6 +9,8 @@ ir := import "./frontend-ir";
 sym := import "./symbol-table";
 syntax := import "./frontend-syntax";
 types := import "./frontend-types";
+interfaces := import "./interfaces";
+generics := import "./generics";
 trace := import "./trace-safety";
 
 /** One parsed expression matching `frontend-ir.Parsed`. */
@@ -196,6 +198,108 @@ unionOrResultEqExpr := fn(target: String, kind: String, leftCode: String, rightC
     };
     tsResEq := "((a: " + tsT + ", b: " + tsT + "): boolean => a._r === b._r && (a._r === 0 ? " + okEq + " : " + errEq + "))(" + leftCode + ", " + rightCode + ")";
     if negate { "(!" + tsResEq + ")" } else { tsResEq }
+};
+
+/** Ensures `Equatable.eq` and `Hashable.hash<FnvHasher>` runtime hooks are instantiated and registered for custom `Map`/`Set` key `kKind`. */
+pub ensureCustomHashKeyHooks := fn(target: String, kKind: String): (found: Bool, eqRt: String, hashRt: String, fnvKind: String) {
+    emptyRes := (found = false, eqRt = "", hashRt = "", fnvKind = "");
+    if not types.isCustomHashMapKeyKind(kKind) { return emptyRes; }
+    cached := interfaces.lookupCustomHashKeyHooks(kKind);
+    if cached.found { return cached; }
+    fnvKind := interfaces.getFnvHasherKind();
+    if fnvKind == "" { return emptyRes; }
+    eqMod := if target == ir.TARGET_TS { "lib$type$comparable" } else { "lib_s_type_s_comparable" };
+    hMod := if target == ir.TARGET_TS { "lib$type$hashable" } else { "lib_s_type_s_hashable" };
+    eqImpl := types.findImplForConcrete(kKind, "Iface<" + eqMod + "#Equatable>");
+    hImpl := types.findImplForConcrete(kKind, "Iface<" + hMod + "#Hashable>");
+    if not eqImpl.found or not hImpl.found { return emptyRes; }
+    resolveBinding := fn(implDef: interfaces.ImplDef, bindingsEnc: String, methodName: String, extraArg: String): String {
+        mb := interfaces.findBindingInImpl(implDef, methodName);
+        if not mb.found { return ""; }
+        rawRt := if mb.binding.fnKey.startsWithAt(0, "$rt:") {
+            mb.binding.fnKey.slice(4, mb.binding.fnKey.length())
+        } else {
+            interfaces.lookupImplMethodRuntime(mb.binding.fnKey)
+        };
+        if rawRt == "" { return ""; }
+        if not rawRt.startsWithAt(0, "$gen:") { return rawRt; }
+        tplKey := rawRt.slice(5, rawRt.length());
+        tplIdx := generics.findTemplate(tplKey);
+        if tplIdx < 0 { return ""; }
+        tpl := generics.getTemplate(tplIdx);
+        mut bMap := types.decodeImplBindings(bindingsEnc);
+        if extraArg =!= "" {
+            tplSpecs := types.splitParamSpecs(tpl.genericParams);
+            if tplSpecs.length() > 0 {
+                mut bMap.set(tplSpecs[tplSpecs.length() - 1].name, extraArg);
+            }
+        }
+        effRes := generics.substKind(tpl.genericParams, tpl.result, bMap);
+        mut allSubstParts: List<String> = [];
+        loop generics.splitPipeEntries(tpl.params, tpl.paramCount) as tpEntry {
+            eqPos := tpEntry.indexOf("=", 0);
+            if eqPos > 0 {
+                pName := tpEntry.slice(0, eqPos);
+                pKind := tpEntry.slice(eqPos + 1, tpEntry.length());
+                if pKind.startsWithAt(0, "mut ") {
+                    mut allSubstParts.pushBack(pName + "=mut " + generics.substKind(tpl.genericParams, pKind.slice(4, pKind.length()), bMap));
+                } else {
+                    mut allSubstParts.pushBack(pName + "=" + generics.substKind(tpl.genericParams, pKind, bMap));
+                }
+            } else {
+                mut allSubstParts.pushBack(tpEntry);
+            }
+        }
+        effParams := allSubstParts.join("|");
+        enc := generics.encodeBindings(tpl.genericParams, bMap);
+        generics.requestInstance(target, tplKey, enc, effParams, effRes)
+    };
+    eqRt := resolveBinding(interfaces.getImpl(eqImpl.implIdx), eqImpl.bindingsEncoded, "eq", "");
+    hashRt := resolveBinding(interfaces.getImpl(hImpl.implIdx), hImpl.bindingsEncoded, "hash", fnvKind);
+    if eqRt == "" or hashRt == "" { return emptyRes; }
+    interfaces.registerCustomHashKeyHooks(kKind, eqRt, hashRt, fnvKind);
+    (found = true, eqRt = eqRt, hashRt = hashRt, fnvKind = fnvKind)
+};
+
+/** Emits a TS `Map<K, V>` construction expression using native `new Map` for scalar keys or `lite$hashMap` for custom `Equatable + Hashable` keys. */
+pub tsNewMapExpr := fn(kKind: String, vKind: String, initEntriesCode: String): String {
+    kTs := types.tsFunctionType(kKind);
+    vTs := types.tsFunctionType(vKind);
+    if types.isCustomHashMapKeyKind(kKind) {
+        hooks := ensureCustomHashKeyHooks(ir.TARGET_TS, kKind);
+        if hooks.found {
+            hFn := "(lite$hk: " + kTs + "): bigint => { const lite$hb = { v: { state: 14695981039346656037n } }; " + hooks.hashRt + "(lite$hk, lite$hb); return lite$hb.v.state; }";
+            if initEntriesCode == "" {
+                return "(lite$hashMap(" + hFn + ", " + hooks.eqRt + ") as Map<" + kTs + ", " + vTs + ">)";
+            }
+            return "(lite$hashMap(" + hFn + ", " + hooks.eqRt + ", [" + initEntriesCode + "]) as Map<" + kTs + ", " + vTs + ">)";
+        }
+    }
+    if initEntriesCode == "" {
+        "new Map<" + kTs + ", " + vTs + ">()"
+    } else {
+        "new Map<" + kTs + ", " + vTs + ">([" + initEntriesCode + "])"
+    }
+};
+
+/** Emits a TS `Set<E>` construction expression using native `new Set` for scalar keys or `lite$hashSet` for custom `Equatable + Hashable` elements. */
+pub tsNewSetExpr := fn(eKind: String, initElemsCode: String): String {
+    eTs := types.tsFunctionType(eKind);
+    if types.isCustomHashMapKeyKind(eKind) {
+        hooks := ensureCustomHashKeyHooks(ir.TARGET_TS, eKind);
+        if hooks.found {
+            hFn := "(lite$hk: " + eTs + "): bigint => { const lite$hb = { v: { state: 14695981039346656037n } }; " + hooks.hashRt + "(lite$hk, lite$hb); return lite$hb.v.state; }";
+            if initElemsCode == "" {
+                return "(lite$hashSet(" + hFn + ", " + hooks.eqRt + ") as Set<" + eTs + ">)";
+            }
+            return "(lite$hashSet(" + hFn + ", " + hooks.eqRt + ", [" + initElemsCode + "]) as Set<" + eTs + ">)";
+        }
+    }
+    if initElemsCode == "" {
+        "new Set<" + eTs + ">()"
+    } else {
+        "new Set<" + eTs + ">([" + initElemsCode + "])"
+    }
 };
 
 /** Checks and folds or lowers one comparison expression at operator offset `at`, then returns its Bool parsed value. */
@@ -488,14 +592,23 @@ pub copiedValueCode := fn(target: String, kind: String, code: String): String {
     }
     else if types.isMapKind(kind) {
         if target == ir.TARGET_C {
+            if types.isCustomHashMapKeyKind(types.mapKeyKind(kind)) { _ := ensureCustomHashKeyHooks(ir.TARGET_C, types.mapKeyKind(kind)); }
             mTag := types.cMapTag(kind);
             if mTag =!= "" and not code.startsWithAt(0, "/*@T:") and not code.startsWithAt(0, mTag + "_from(") and not code.startsWithAt(0, mTag + "_copy(") and not code.startsWithAt(0, mTag + "_move(") {
                 mTag + "_copy(" + code + ")"
             } else {
                 code
             }
-        } else if target == ir.TARGET_TS and not code.startsWithAt(0, "new Map<") and not code.startsWithAt(0, "new Map(") {
-            if types.cTypeHasListField(types.mapValueKind(kind)) {
+        } else if target == ir.TARGET_TS and not code.startsWithAt(0, "new Map<") and not code.startsWithAt(0, "new Map(") and not code.startsWithAt(0, "(lite$hashMap(") and not code.startsWithAt(0, "lite$cloneHashMap(") {
+            if types.isCustomHashMapKeyKind(types.mapKeyKind(kind)) {
+                valKind := types.mapValueKind(kind);
+                if types.cTypeHasListField(valKind) {
+                    valCloned := tsDeepCloneValueCode(valKind, "lite$mv");
+                    "lite$cloneHashMap(" + code + ", (lite$mv: " + types.tsFunctionType(valKind) + ") => " + valCloned + ")"
+                } else {
+                    "lite$cloneHashMap(" + code + ")"
+                }
+            } else if types.cTypeHasListField(types.mapValueKind(kind)) {
                 tsDeepCloneValueCode(kind, code)
             } else {
                 "new Map(" + code + ")"
@@ -506,14 +619,19 @@ pub copiedValueCode := fn(target: String, kind: String, code: String): String {
     }
     else if types.isSetKind(kind) {
         if target == ir.TARGET_C {
+            if types.isCustomHashMapKeyKind(types.setElementKind(kind)) { _ := ensureCustomHashKeyHooks(ir.TARGET_C, types.setElementKind(kind)); }
             sTag := types.cSetTag(kind);
             if sTag =!= "" and not code.startsWithAt(0, "/*@T:") and not code.startsWithAt(0, sTag + "_from(") and not code.startsWithAt(0, sTag + "_copy(") and not code.startsWithAt(0, sTag + "_move(") {
                 sTag + "_copy(" + code + ")"
             } else {
                 code
             }
-        } else if target == ir.TARGET_TS and not code.startsWithAt(0, "new Set<") and not code.startsWithAt(0, "new Set(") {
-            "new Set(" + code + ")"
+        } else if target == ir.TARGET_TS and not code.startsWithAt(0, "new Set<") and not code.startsWithAt(0, "new Set(") and not code.startsWithAt(0, "(lite$hashSet(") and not code.startsWithAt(0, "lite$cloneHashSet(") {
+            if types.isCustomHashMapKeyKind(types.setElementKind(kind)) {
+                "lite$cloneHashSet(" + code + ")"
+            } else {
+                "new Set(" + code + ")"
+            }
         } else {
             code
         }
@@ -594,12 +712,21 @@ pub tsDeepCloneValueCode := fn(kind: String, expr: String): String {
         keyKind := types.mapKeyKind(kind);
         valKind := types.mapValueKind(kind);
         valCloned := self(valKind, "lite$mv");
+        if types.isCustomHashMapKeyKind(keyKind) {
+            if valCloned =!= "lite$mv" {
+                return "lite$cloneHashMap(" + expr + ", (lite$mv: " + types.tsFunctionType(valKind) + ") => " + valCloned + ")";
+            }
+            return "lite$cloneHashMap(" + expr + ")";
+        }
         if valCloned =!= "lite$mv" {
             return "new Map(Array.from(" + expr + ", ([lite$mk, lite$mv]: [" + types.tsFunctionType(keyKind) + ", " + types.tsFunctionType(valKind) + "]) => [lite$mk, " + valCloned + "]))";
         }
         return "new Map(" + expr + ")";
     }
     if types.isSetKind(kind) {
+        if types.isCustomHashMapKeyKind(types.setElementKind(kind)) {
+            return "lite$cloneHashSet(" + expr + ")";
+        }
         return "new Set(" + expr + ")";
     }
     if types.isRcKind(kind) {
@@ -1668,19 +1795,21 @@ pub zeroParsed := fn(target: String, kind: String, next: Int): Parsed {
         (kind = kind, code = codeBuf.build(), intValue = 0, textValue = "", constant = false, next = next)
     }
     else if types.isMapKind(kind) {
+        kK := types.mapKeyKind(kind);
+        vK := types.mapValueKind(kind);
         if target == ir.TARGET_C and types.cMapTag(kind) =!= "" {
+            if types.isCustomHashMapKeyKind(kK) { _ := ensureCustomHashKeyHooks(ir.TARGET_C, kK); }
             return (kind = kind, code = "/*@T:" + kind + "@*/" + types.cMapTag(kind) + "_from(0, NULL)", intValue = 0, textValue = "", constant = false, next = next);
         }
-        kTs := types.tsFunctionType(types.mapKeyKind(kind));
-        vTs := types.tsFunctionType(types.mapValueKind(kind));
-        (kind = kind, code = "new Map<" + kTs + ", " + vTs + ">()", intValue = 0, textValue = "", constant = false, next = next)
+        (kind = kind, code = tsNewMapExpr(kK, vK, ""), intValue = 0, textValue = "", constant = false, next = next)
     }
     else if types.isSetKind(kind) {
+        eK := types.setElementKind(kind);
         if target == ir.TARGET_C and types.cSetTag(kind) =!= "" {
+            if types.isCustomHashMapKeyKind(eK) { _ := ensureCustomHashKeyHooks(ir.TARGET_C, eK); }
             return (kind = kind, code = "/*@T:" + kind + "@*/" + types.cSetTag(kind) + "_from(0, NULL)", intValue = 0, textValue = "", constant = false, next = next);
         }
-        eTs := types.tsFunctionType(types.setElementKind(kind));
-        (kind = kind, code = "new Set<" + eTs + ">()", intValue = 0, textValue = "", constant = false, next = next)
+        (kind = kind, code = tsNewSetExpr(eK, ""), intValue = 0, textValue = "", constant = false, next = next)
     }
     else if types.isRcKind(kind) {
         if target == ir.TARGET_C and types.cRcTag(kind) =!= "" {

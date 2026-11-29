@@ -7,6 +7,7 @@ ir := import "./frontend-ir";
 optCfg := import "./opt-config";
 syntax := import "./frontend-syntax";
 types := import "./frontend-types";
+interfaces := import "./interfaces";
 contexts := import "./contexts";
 trace := import "./trace-safety";
 
@@ -2197,6 +2198,14 @@ pub filterReachableItemsWithConfig := fn(items: Items, target: String, cfg: optC
         pIdx = pIdx + 1;
     }
     if not hasPrunable { return pruned; }
+
+    loop interfaces.allCustomHashKeyRuntimes() as hkRt {
+        hkTok := hkRt + "(";
+        if not reachable.has(hkTok) {
+            mut reachable.add(hkTok);
+            mut queue.pushBack(hkTok);
+        }
+    }
 
     mut scanned: Set<String>;
     var qHead := 0;

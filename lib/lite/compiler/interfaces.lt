@@ -92,11 +92,32 @@ pub ImplDef := record {
 mut interfaceDefs: List<InterfaceDef> = [];
 mut interfaceByKey: Map<String, Int>;
 
+/** Function signature entry registered for cross-module impl method resolution during generic monomorphization. */
+pub ImplMethodFnEntry := record {
+    fnKey: String;
+    runtime: String;
+    params: String;
+    paramCount: Int;
+    result: String;
+    declAt: Int;
+};
+
+/** Resolved `Equatable.eq` and `Hashable.hash<FnvHasher>` runtime hooks for a custom `Map`/`Set` key kind. */
+pub CustomHashKeyHooks := record {
+    eqRt: String;
+    hashRt: String;
+    fnvKind: String;
+};
+
 mut implDefs: List<ImplDef> = [];
 mut implByKey: Map<String, Int>;
 mut implIdxsByOwner: Map<String, List<Int>>;
 mut dynCoercedConcretes: Map<String, List<String>>;
 mut implMethodRuntimes: Map<String, String>;
+mut implMethodFns: List<ImplMethodFnEntry> = [];
+mut implMethodFnSeen: Set<String>;
+mut customHashKeyHooks: Map<String, CustomHashKeyHooks>;
+var fnvHasherRecordKind := "";
 
 /** Resets all interface and conformance registries before a fresh compilation. */
 pub resetAll := fn(): Unit {
@@ -107,13 +128,62 @@ pub resetAll := fn(): Unit {
     mut implIdxsByOwner.clear();
     mut dynCoercedConcretes.clear();
     mut implMethodRuntimes.clear();
+    mut implMethodFns.clear();
+    mut implMethodFnSeen.clear();
+    mut customHashKeyHooks.clear();
+    fnvHasherRecordKind = "";
 };
 
-/** Registers the resolved target runtime (or `$gen:...` template key) for one impl method binding key across module boundaries. */
-pub registerImplMethodRuntime := fn(fnKey: String, runtime: String): Unit {
-    if fnKey =!= "" and runtime =!= "" {
-        mut implMethodRuntimes.set(fnKey, runtime);
+/** Returns the canonical `Record<...#FnvHasher;...>` kind from `lib/type/hashable.lt`, or `""` when not loaded. */
+pub getFnvHasherKind := fn(): String {
+    fnvHasherRecordKind
+};
+
+/** Registers resolved `Equatable.eq` and `Hashable.hash<FnvHasher>` runtime hooks for custom `Map`/`Set` key `kKind`. */
+pub registerCustomHashKeyHooks := fn(kKind: String, eqRt: String, hashRt: String, fnvKind: String): Unit {
+    if kKind =!= "" and eqRt =!= "" and hashRt =!= "" {
+        mut customHashKeyHooks.set(kKind, CustomHashKeyHooks { eqRt = eqRt, hashRt = hashRt, fnvKind = fnvKind });
     }
+};
+
+/** Looks up registered `Equatable.eq` / `Hashable.hash<FnvHasher>` hooks for custom `Map`/`Set` key `kKind`. */
+pub lookupCustomHashKeyHooks := fn(kKind: String): (found: Bool, eqRt: String, hashRt: String, fnvKind: String) {
+    hit := customHashKeyHooks.get(kKind);
+    if not hit.found { return (found = false, eqRt = "", hashRt = "", fnvKind = ""); }
+    (found = true, eqRt = hit.value.eqRt, hashRt = hit.value.hashRt, fnvKind = hit.value.fnvKind)
+};
+
+/** Returns all registered `eq` and `hash<FnvHasher>` runtime identifiers for reachability seeding. */
+pub allCustomHashKeyRuntimes := fn(): List<String> {
+    mut out: List<String> = [];
+    loop customHashKeyHooks.values() as h {
+        if h.eqRt =!= "" { mut out.pushBack(h.eqRt); }
+        if h.hashRt =!= "" { mut out.pushBack(h.hashRt); }
+    }
+    out
+};
+
+/** Registers the resolved target runtime and signature for one impl method binding key across module boundaries. */
+pub registerImplMethodFn := fn(fnKey: String, runtime: String, params: String, paramCount: Int, result: String, declAt: Int): Unit {
+    if fnKey == "" or runtime == "" { return; }
+    mut implMethodRuntimes.set(fnKey, runtime);
+    dedupKey := fnKey + "\t" + runtime;
+    if not implMethodFnSeen.has(dedupKey) {
+        mut implMethodFnSeen.add(dedupKey);
+        mut implMethodFns.pushBack(ImplMethodFnEntry {
+            fnKey = fnKey,
+            runtime = runtime,
+            params = params,
+            paramCount = paramCount,
+            result = result,
+            declAt = declAt
+        });
+    }
+};
+
+/** Returns all registered impl method function entries for cross-module generic monomorphization. */
+pub allImplMethodFns := fn(): List<ImplMethodFnEntry> {
+    implMethodFns
 };
 
 /** Looks up the registered runtime (or `$gen:...` template key) for an impl method binding key, or `""`. */
@@ -199,6 +269,9 @@ pub registerImpl := fn(def: ImplDef): Unit {
     var mut bucket: List<Int> = implIdxsByOwner.getOr(ownerBucket, []);
     mut bucket.pushBack(idx);
     mut implIdxsByOwner.set(ownerBucket, bucket);
+    if (def.declModule == "lib$type$hashable" or def.declModule == "lib_s_type_s_hashable") and def.ifaceKey.endsWith("#Hasher") {
+        fnvHasherRecordKind = def.targetPattern;
+    }
 };
 
 /** Finds the method binding named `methodName` in `def`, returning `found = false` when absent. */

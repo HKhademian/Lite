@@ -950,11 +950,26 @@ pub tsNeedsMutBox := fn(kind: String): Bool {
     false
 };
 
-/** True when `kind` is a value-comparable scalar or payload-free nominal enum kind admissible as a `Map<K, V>` key. */
-pub isMapKeyKind := fn(kind: String): Bool {
+/** True when `kind` is a native scalar or payload-free nominal enum key directly hashed by `Map`/`Set`. */
+pub isNativeMapKeyKind := fn(kind: String): Bool {
     if isDistinctKind(kind) { return self(distinctBaseKind(kind)); }
     numeric.isIntKind(kind) or numeric.isFloatKind(kind) or kind == ir.VALUE_KIND_STRING or
     kind == ir.VALUE_KIND_BOOL or (isEnumKind(kind) and not isPayloadEnumKind(kind))
+};
+
+/** True when `kind` is a non-native concrete type implementing both `type/comparable.Equatable` and `type/hashable.Hashable`. */
+pub isCustomHashMapKeyKind := fn(kind: String): Bool {
+    if kind == "" or isNativeMapKeyKind(kind) or isDynKind(kind) or isFnKind(kind) or isSliceKind(kind) { return false; }
+    useTsKeys := interfaces.findInterface("lib$type$comparable#Equatable") >= 0;
+    eqKey := if useTsKeys { "Iface<lib$type$comparable#Equatable>" } else { "Iface<lib_s_type_s_comparable#Equatable>" };
+    hashKey := if useTsKeys { "Iface<lib$type$hashable#Hashable>" } else { "Iface<lib_s_type_s_hashable#Hashable>" };
+    if interfaces.findInterface(if useTsKeys { "lib$type$hashable#Hashable" } else { "lib_s_type_s_hashable#Hashable" }) < 0 { return false; }
+    findImplForConcrete(kind, eqKey).found and findImplForConcrete(kind, hashKey).found
+};
+
+/** True when `kind` is admissible as a `Map<K, V>` key or `Set<K>` element (native scalar/enum or `Equatable + Hashable`). */
+pub isMapKeyKind := fn(kind: String): Bool {
+    isNativeMapKeyKind(kind) or isCustomHashMapKeyKind(kind)
 };
 
 /** True when `kind` is canonical `Set<T>`. */
@@ -2760,8 +2775,14 @@ cNonArrayListTag := fn(elemKind: String): String {
 
 /** Maps a C-supported map/set key kind to its C11 tag (`i1..i64`, `u1..u64`, `f8..f64`, `bool`, `str`), or `""`. */
 pub cMapKeyTag := fn(kKind: String): String {
-    if isDistinctKind(kKind) { return self(distinctBaseKind(kKind)); }
-    cScalarTag(kKind)
+    if isNativeMapKeyKind(kKind) {
+        if isDistinctKind(kKind) { return self(distinctBaseKind(kKind)); }
+        return cScalarTag(kKind);
+    }
+    if isCustomHashMapKeyKind(kKind) {
+        return cNonArrayListTag(kKind);
+    }
+    ""
 };
 
 /** Maps a concrete fixed-size `[T; N]` array kind to its inline C11 struct typedef name `lt_arr_<elemTag>_<N>`, or `""` for non-arrays, `[T; *]`, or unsupported element types. */

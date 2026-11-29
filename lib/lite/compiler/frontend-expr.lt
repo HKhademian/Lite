@@ -597,27 +597,29 @@ parseListOrArrayExpr := fn(target: String, source: String, start: Int, prefix: S
     if cursor < source.length() and source.at(cursor) == "]" {
         if isMapTarget {
             close := syntax.expectSymbol(source, cursor, "]", prefix);
+            kKind := types.mapKeyKind(expected);
+            vKind := types.mapValueKind(expected);
             if target == ir.TARGET_C {
+                if types.isCustomHashMapKeyKind(kKind) { _ := ctx.ensureCustomHashKeyHooks(ir.TARGET_C, kKind); }
                 mTag := types.cMapTag(expected);
                 if mTag == "" { syntax.failAt(source, start, prefix, "C backend does not support Map yet"); }
                 return (kind = expected, code = "/*@T:" + expected + "@*/" + mTag + "_from(0, NULL)",
                 intValue = 0, textValue = "", constant = false, next = close);
             }
-            kKind := types.mapKeyKind(expected);
-            vKind := types.mapValueKind(expected);
-            return (kind = expected, code = "new Map<" + types.tsFunctionType(kKind) + ", " + types.tsFunctionType(vKind) + ">()",
+            return (kind = expected, code = ctx.tsNewMapExpr(kKind, vKind, ""),
             intValue = 0, textValue = "", constant = false, next = close);
         }
         if isSetTarget {
             close := syntax.expectSymbol(source, cursor, "]", prefix);
+            eKind := types.setElementKind(expected);
             if target == ir.TARGET_C {
+                if types.isCustomHashMapKeyKind(eKind) { _ := ctx.ensureCustomHashKeyHooks(ir.TARGET_C, eKind); }
                 sTag := types.cSetTag(expected);
                 if sTag == "" { syntax.failAt(source, start, prefix, "C backend does not support Set yet"); }
                 return (kind = expected, code = "/*@T:" + expected + "@*/" + sTag + "_from(0, NULL)",
                 intValue = 0, textValue = "", constant = false, next = close);
             }
-            eKind := types.setElementKind(expected);
-            return (kind = expected, code = "new Set<" + types.tsFunctionType(eKind) + ">()",
+            return (kind = expected, code = ctx.tsNewSetExpr(eKind, ""),
             intValue = 0, textValue = "", constant = false, next = close);
         }
     }
@@ -689,6 +691,7 @@ parseListOrArrayExpr := fn(target: String, source: String, start: Int, prefix: S
             cursor = syntax.expectSymbol(source, cursor, "]", prefix);
             mapKind := "Map<" + keyKind + "," + valKind + ">";
             if target == ir.TARGET_C {
+                if types.isCustomHashMapKeyKind(keyKind) { _ := ctx.ensureCustomHashKeyHooks(ir.TARGET_C, keyKind); }
                 mTag := types.cMapTag(mapKind);
                 if mTag == "" { syntax.failAt(source, start, prefix, "C backend does not support Map yet"); }
                 return ctx.withMarkers((kind = mapKind,
@@ -696,7 +699,7 @@ parseListOrArrayExpr := fn(target: String, source: String, start: Int, prefix: S
                 intValue = 0, textValue = "", constant = false, next = cursor), mapMarkers);
             }
             return ctx.withMarkers((kind = mapKind,
-            code = "new Map<" + types.tsFunctionType(keyKind) + ", " + types.tsFunctionType(valKind) + ">([" + entryCodes.join(", ") + "])",
+            code = ctx.tsNewMapExpr(keyKind, valKind, entryCodes.join(", ")),
             intValue = 0, textValue = "", constant = false, next = cursor), mapMarkers);
         }
         if isMapTarget {
@@ -867,10 +870,10 @@ parseListOrArrayExpr := fn(target: String, source: String, start: Int, prefix: S
     }
     if isSetTarget {
         if target == ir.TARGET_C {
+            if types.isCustomHashMapKeyKind(elementKind) { _ := ctx.ensureCustomHashKeyHooks(ir.TARGET_C, elementKind); }
             sTag := types.cSetTag(expected);
             if sTag == "" { syntax.failAt(source, start, prefix, "C backend does not support Set yet"); }
-            kTag := types.cMapKeyTag(elementKind);
-            cArrType := "const " + types.cListElemType(kTag);
+            cArrType := "const " + types.cValueType(elementKind);
             sCode := if count == 0 {
                 "/*@T:" + expected + "@*/" + sTag + "_from(0, NULL)"
             } else {
@@ -883,7 +886,7 @@ parseListOrArrayExpr := fn(target: String, source: String, start: Int, prefix: S
             return ctx.withMarkers((kind = expected, code = sCode, intValue = 0, textValue = "", constant = false, next = cursor), listMarkers);
         }
         return ctx.withMarkers((kind = expected,
-        code = "new Set<" + types.tsFunctionType(elementKind) + ">([" + elementCodes.join(", ") + "])",
+        code = ctx.tsNewSetExpr(elementKind, elementCodes.join(", ")),
         intValue = 0, textValue = "", constant = false, next = cursor), listMarkers);
     }
     if count > 0 and elementKind == "" {

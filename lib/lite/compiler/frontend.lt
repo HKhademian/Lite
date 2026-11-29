@@ -473,6 +473,8 @@ pub cRewriteExitDrops := fn(bodyCode: String, retDropStmt: String, loopDropStmt:
 pub cTupleConvertName := fn(expectedKind: String, actualKind: String): String { types.cTupleConvertName(expectedKind, actualKind) };
 /** Returns the C11 map key tag for `kKind`. */
 pub cMapKeyTag := fn(kKind: String): String { types.cMapKeyTag(kKind) };
+pub isCustomHashMapKeyKind := fn(kKind: String): Bool { types.isCustomHashMapKeyKind(kKind) };
+pub lookupCustomHashKeyHooks := fn(kKind: String): (found: Bool, eqRt: String, hashRt: String, fnvKind: String) { interfaces.lookupCustomHashKeyHooks(kKind) };
 /** Returns the C11 map value tag for `vKind`. */
 pub cMapValTag := fn(vKind: String): String { types.cMapValTag(vKind) };
 /** Returns the C11 map typedef tag for `kind`. */
@@ -2597,7 +2599,7 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
             }
             verifyImplMethodSignature(source, implStart, prefix, ifaceDef.name, targetKind, req, chosenEffParams, chosenInfo.count, chosenEffResult, chosenMethodGP);
             boundFnKey := if opCands.length() > 1 { "$rt:" + chosenInfo.runtime } else { opKey };
-            interfaces.registerImplMethodRuntime(boundFnKey, chosenInfo.runtime);
+            interfaces.registerImplMethodFn(opKey, chosenInfo.runtime, chosenEffParams, chosenInfo.count, chosenEffResult, chosenInfo.declAt);
             mut bindings.pushBack(interfaces.ImplMethodBinding { name = req.name, fnKey = boundFnKey, recvMut = req.recvMut });
         }
         def := interfaces.ImplDef {
@@ -3699,7 +3701,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             }
                         }
                         contexts.registerFnContext(mRuntime, contexts.extractCtxKindFromParams(mParams));
-                        interfaces.registerImplMethodRuntime(mFnKey, mRuntime);
+                        interfaces.registerImplMethodFn(mFnKey, mRuntime, mParams, mCount, mResult, mDeclAt);
                         if findFunction(functions, mFnKey) < 0 {
                             (mut functions).pushBack((name = mFnKey, runtime = mRuntime, result = mResult,
                             first = parameterTotal, count = mCount, declAt = mDeclAt));
@@ -3885,6 +3887,20 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 mut functionParams.pushBack(generics.getEnvFnParam(rng.paramsStart + ei));
                 parameterTotal = parameterTotal + 1;
                 ei = ei + 1;
+            }
+            mut envFnSeen: Set<String>;
+            loop functions as ef { mut envFnSeen.add(ef.name + "\t" + ef.runtime); }
+            loop interfaces.allImplMethodFns() as imf {
+                imfKey := imf.fnKey + "\t" + imf.runtime;
+                if not envFnSeen.has(imfKey) {
+                    mut envFnSeen.add(imfKey);
+                    mut functions.pushBack((name = imf.fnKey, runtime = imf.runtime, result = imf.result,
+                    first = parameterTotal, count = imf.paramCount, declAt = imf.declAt));
+                    loop splitPipeEntries(imf.params, imf.paramCount) as impP {
+                        mut functionParams.pushBack(impP);
+                        parameterTotal = parameterTotal + 1;
+                    }
+                }
             }
             ei = 0;
             loop ei < rng.aliasesCount {
@@ -5342,7 +5358,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             }
                         }
                         contexts.registerFnContext(mRuntime, contexts.extractCtxKindFromParams(mParams));
-                        interfaces.registerImplMethodRuntime(mFnKey, mRuntime);
+                        interfaces.registerImplMethodFn(mFnKey, mRuntime, mParams, mCount, mResult, mDeclAt);
                         if findFunction(functions, mFnKey) < 0 {
                             (mut functions).pushBack((name = mFnKey, runtime = mRuntime, result = mResult,
                             first = parameterTotal, count = mCount, declAt = mDeclAt));
@@ -7398,6 +7414,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         contexts.registerFnContext(genRuntime, contexts.extractCtxKindFromParams(header.params));
                         overloads.registerFnSig(genRuntime, opSigKey, header.genericType, header.params);
                         overloads.registerFnOwnerPattern(genRuntime, owner.ownerPattern);
+                        comptimeEval.registerFnDef(genRuntime, qualName, moduleKey, moduleIdentity, source, prefix, bodyStart, bodyEnd - 1, header.params, header.count, header.result, false, aliases);
                         if owner.isAliasTarget {
                             comptimeEval.registerAliasOpFn(moduleKey, owner.aliasTargetKind, opName, genRuntime);
                         }
@@ -7655,6 +7672,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     }
                     contexts.registerFnContext(genRuntime, contexts.extractCtxKindFromParams(header.params));
                     overloads.registerFnSig(genRuntime, fnSigKey, header.genericType, header.params);
+                    comptimeEval.registerFnDef(genRuntime, name, moduleKey, moduleIdentity, source, prefix, bodyStart, bodyEnd - 1, header.params, header.count, header.result, false, aliases);
                     if isPubFn {
                         mut items.pushBack((kind = ITEM_KIND_PUBLIC_FUNCTION, name = name, runtime = genRuntime, code = header.result,
                         intValue = header.count, textValue = header.params));

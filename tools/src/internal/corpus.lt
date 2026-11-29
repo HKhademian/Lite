@@ -183,6 +183,7 @@ MODULE_IDENTITIES: Map<String, String> = [
 "lib/type/collection.lt" = "lite.type.collection.v1",
 "lib/type/rc.lt" = "lite.type.rc.v1",
 "lib/type/slice.lt" = "lite.type.slice.v1",
+"lib/type/hashable.lt" = "lite.type.hashable.v1",
 "lib/type/simd.lt" = "lite.type.simd.v1",
 "lib/type/soa.lt" = "lite.type.soa.v1",
 "lib/type/option.lt" = "lite.type.option.v1",

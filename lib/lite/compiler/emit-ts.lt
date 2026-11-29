@@ -3254,6 +3254,117 @@ emitMapGetOrHelper := fn(): Unit {
     outLine("");
 }
 
+/** Emits the value-equality bucketed `Map<K, V>` runtime for custom `Equatable + Hashable` keys. */
+emitCustomHashMapHelper := fn(): Unit {
+    outLine("class Lite$HashMap<K, V> {");
+    outLine("    private _h: (k: K) => bigint;");
+    outLine("    private _e: (a: K, b: K) => boolean;");
+    outLine("    private _b: Map<bigint, Array<{ k: K; v: V; o: number }>> = new Map();");
+    outLine("    private _entries: Array<{ k: K; v: V; alive: boolean }> = [];");
+    outLine("    private _sz = 0;");
+    outLine("    constructor(h: (k: K) => bigint, e: (a: K, b: K) => boolean, init?: ReadonlyArray<readonly [K, V]>) {");
+    outLine("        this._h = h; this._e = e;");
+    outLine("        if (init) { for (const [k, v] of init) { this.set(k, v); } }");
+    outLine("    }");
+    outLine("    get size(): number { return this._sz; }");
+    outLine("    has(key: K): boolean {");
+    outLine("        const bk = this._b.get(this._h(key)); if (!bk) return false;");
+    outLine("        for (const it of bk) { if (this._e(it.k, key)) return true; }");
+    outLine("        return false;");
+    outLine("    }");
+    outLine("    get(key: K): V | undefined {");
+    outLine("        const bk = this._b.get(this._h(key)); if (!bk) return undefined;");
+    outLine("        for (const it of bk) { if (this._e(it.k, key)) return it.v; }");
+    outLine("        return undefined;");
+    outLine("    }");
+    outLine("    set(key: K, value: V): this {");
+    outLine("        const hc = this._h(key); let bk = this._b.get(hc);");
+    outLine("        if (bk) { for (const it of bk) { if (this._e(it.k, key)) { it.v = value; this._entries[it.o]!.v = value; return this; } } }");
+    outLine("        else { bk = []; this._b.set(hc, bk); }");
+    outLine("        const o = this._entries.length; this._entries.push({ k: key, v: value, alive: true });");
+    outLine("        bk.push({ k: key, v: value, o }); this._sz += 1; return this;");
+    outLine("    }");
+    outLine("    delete(key: K): boolean {");
+    outLine("        const hc = this._h(key); const bk = this._b.get(hc); if (!bk) return false;");
+    outLine("        for (let i = 0; i < bk.length; i += 1) {");
+    outLine("            const cur = bk[i]!;");
+    outLine("            if (this._e(cur.k, key)) { this._entries[cur.o]!.alive = false; bk.splice(i, 1); if (bk.length === 0) this._b.delete(hc); this._sz -= 1; return true; }");
+    outLine("        }");
+    outLine("        return false;");
+    outLine("    }");
+    outLine("    clear(): void { this._b.clear(); this._entries = []; this._sz = 0; }");
+    outLine("    *entries(): IterableIterator<[K, V]> { for (const e of this._entries) { if (e.alive) yield [e.k, e.v]; } }");
+    outLine("    *keys(): IterableIterator<K> { for (const e of this._entries) { if (e.alive) yield e.k; } }");
+    outLine("    *values(): IterableIterator<V> { for (const e of this._entries) { if (e.alive) yield e.v; } }");
+    outLine("    [Symbol.iterator](): IterableIterator<[K, V]> { return this.entries(); }");
+    outLine("    _clone(vc?: (v: V) => V): Map<K, V> {");
+    outLine("        const out = new Lite$HashMap<K, V>(this._h, this._e);");
+    outLine("        for (const e of this._entries) { if (e.alive) out.set(e.k, vc ? vc(e.v) : e.v); }");
+    outLine("        return out as unknown as Map<K, V>;");
+    outLine("    }");
+    outLine("}");
+    outLine("function lite$hashMap<K, V>(h: (k: K) => bigint, e: (a: K, b: K) => boolean, init?: ReadonlyArray<readonly [K, V]>): Map<K, V> {");
+    outLine("    return new Lite$HashMap<K, V>(h, e, init) as unknown as Map<K, V>;");
+    outLine("}");
+    outLine("function lite$cloneHashMap<K, V>(m: Map<K, V>, vc?: (v: V) => V): Map<K, V> {");
+    outLine("    if (m instanceof Lite$HashMap) return m._clone(vc);");
+    outLine("    return vc ? new Map(Array.from(m, ([k, v]) => [k, vc(v)])) : new Map(m);");
+    outLine("}");
+    outLine("");
+};
+
+/** Emits the value-equality bucketed `Set<K>` runtime for custom `Equatable + Hashable` elements. */
+emitCustomHashSetHelper := fn(): Unit {
+    outLine("class Lite$HashSet<K> {");
+    outLine("    private _h: (k: K) => bigint;");
+    outLine("    private _e: (a: K, b: K) => boolean;");
+    outLine("    private _b: Map<bigint, Array<{ k: K; o: number }>> = new Map();");
+    outLine("    private _entries: Array<{ k: K; alive: boolean }> = [];");
+    outLine("    private _sz = 0;");
+    outLine("    constructor(h: (k: K) => bigint, e: (a: K, b: K) => boolean, init?: ReadonlyArray<K>) {");
+    outLine("        this._h = h; this._e = e;");
+    outLine("        if (init) { for (const k of init) { this.add(k); } }");
+    outLine("    }");
+    outLine("    get size(): number { return this._sz; }");
+    outLine("    has(key: K): boolean {");
+    outLine("        const bk = this._b.get(this._h(key)); if (!bk) return false;");
+    outLine("        for (const it of bk) { if (this._e(it.k, key)) return true; }");
+    outLine("        return false;");
+    outLine("    }");
+    outLine("    add(key: K): this {");
+    outLine("        const hc = this._h(key); let bk = this._b.get(hc);");
+    outLine("        if (bk) { for (const it of bk) { if (this._e(it.k, key)) return this; } }");
+    outLine("        else { bk = []; this._b.set(hc, bk); }");
+    outLine("        const o = this._entries.length; this._entries.push({ k: key, alive: true });");
+    outLine("        bk.push({ k: key, o }); this._sz += 1; return this;");
+    outLine("    }");
+    outLine("    delete(key: K): boolean {");
+    outLine("        const hc = this._h(key); const bk = this._b.get(hc); if (!bk) return false;");
+    outLine("        for (let i = 0; i < bk.length; i += 1) {");
+    outLine("            const cur = bk[i]!;");
+    outLine("            if (this._e(cur.k, key)) { this._entries[cur.o]!.alive = false; bk.splice(i, 1); if (bk.length === 0) this._b.delete(hc); this._sz -= 1; return true; }");
+    outLine("        }");
+    outLine("        return false;");
+    outLine("    }");
+    outLine("    clear(): void { this._b.clear(); this._entries = []; this._sz = 0; }");
+    outLine("    *values(): IterableIterator<K> { for (const e of this._entries) { if (e.alive) yield e.k; } }");
+    outLine("    [Symbol.iterator](): IterableIterator<K> { return this.values(); }");
+    outLine("    _clone(): Set<K> {");
+    outLine("        const out = new Lite$HashSet<K>(this._h, this._e);");
+    outLine("        for (const e of this._entries) { if (e.alive) out.add(e.k); }");
+    outLine("        return out as unknown as Set<K>;");
+    outLine("    }");
+    outLine("}");
+    outLine("function lite$hashSet<K>(h: (k: K) => bigint, e: (a: K, b: K) => boolean, init?: ReadonlyArray<K>): Set<K> {");
+    outLine("    return new Lite$HashSet<K>(h, e, init) as unknown as Set<K>;");
+    outLine("}");
+    outLine("function lite$cloneHashSet<K>(s: Set<K>): Set<K> {");
+    outLine("    if (s instanceof Lite$HashSet) return s._clone();");
+    outLine("    return new Set(s);");
+    outLine("}");
+    outLine("");
+};
+
 /** Emits the checked list-write helper used by generated programs that mutate list/array elements by index. */
 emitListSetHelper := fn(config: optCfg.OptConfig): Unit {
     outLine("function lite$listSet<T>(items: T[], index: bigint, value: T, at: number): void {");
@@ -4171,6 +4282,8 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     if usesMapIndex(calls) { emitMapIndexHelper(); }
     if usesMapGet(calls) { emitMapGetHelper(); }
     if usesMapGetOr(calls) { emitMapGetOrHelper(); }
+    if usesBuiltin(calls, "hashMap") or usesBuiltin(calls, "cloneHashMap") { emitCustomHashMapHelper(); }
+    if usesBuiltin(calls, "hashSet") or usesBuiltin(calls, "cloneHashSet") { emitCustomHashSetHelper(); }
     if usesListPop(calls) { emitListPopHelper(); }
     if usesListPopFront(calls) { emitListPopFrontHelper(); }
     emitIntArithmeticHelpers(calls, source, prefix, config);

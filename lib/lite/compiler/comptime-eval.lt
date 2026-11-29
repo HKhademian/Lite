@@ -2314,12 +2314,11 @@ invokeCtFnDefWithTypeArgs := fn(defIdx: Int, explicitTypeArgs: List<String>, arg
         tIdx := generics.findTemplate(tplKey);
         if tIdx >= 0 {
             tpl := generics.getTemplate(tIdx);
-            pSpecs := generics.splitGenericParams(tpl.genericParams);
+            pSpecs := types.splitParamSpecs(tpl.genericParams);
             mut bindMap: Map<String, String>;
             var ti := 0;
             loop ti < pSpecs.length() and ti < explicitTypeArgs.length() {
-                colP := pSpecs[ti].indexOf(":", 0);
-                gpName := if colP >= 0 { pSpecs[ti].slice(0, colP).trim() } else { pSpecs[ti].trim() };
+                gpName := pSpecs[ti].name;
                 mut bindMap.set(gpName, explicitTypeArgs[ti]);
                 ti = ti + 1;
             }
@@ -2337,8 +2336,7 @@ invokeCtFnDefWithTypeArgs := fn(defIdx: Int, explicitTypeArgs: List<String>, arg
             }
             var piSpec := 0;
             loop piSpec < pSpecs.length() {
-                colP := pSpecs[piSpec].indexOf(":", 0);
-                gpName := if colP >= 0 { pSpecs[piSpec].slice(0, colP).trim() } else { pSpecs[piSpec].trim() };
+                gpName := pSpecs[piSpec].name;
                 bGot := bindMap.get(gpName);
                 if bGot.found {
                     argK := bGot.value;
