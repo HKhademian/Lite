@@ -1429,11 +1429,14 @@ prefix: String, aliases: List<AliasDecl>, moduleKey: String, moduleIdentity: Str
     }
     mut binderNames: List<String> = [];
     mut binderSpecs: List<String> = [];
+    mut argBinderNames: List<String> = [];
     var allDistinctBinders := true;
     var ai := 0;
     loop ai < baseSpecs.length() {
         bp := baseSpecs[ai];
-        argText := rawArgs[ai].text;
+        argItem := rawArgs[ai];
+        argText := argItem.text;
+        var matchedBinder := "";
         if isSimpleBinderIdent(argText) {
             isTypeP := types.isTypeParamKind(bp.kind);
             isConcreteName := if isTypeP {
@@ -1442,6 +1445,7 @@ prefix: String, aliases: List<AliasDecl>, moduleKey: String, moduleIdentity: Str
                 argText == "true" or argText == "false"
             };
             if not isConcreteName {
+                matchedBinder = argText;
                 if binderNames.contains(argText) {
                     allDistinctBinders = false;
                 } else {
@@ -1452,8 +1456,45 @@ prefix: String, aliases: List<AliasDecl>, moduleKey: String, moduleIdentity: Str
                 allDistinctBinders = false;
             }
         } else {
-            allDistinctBinders = false;
+            bStart := skipTrivia(source, argItem.start, prefix);
+            bEnd := source.skipName(bStart);
+            afterB := skipTrivia(source, bEnd, prefix);
+            if bEnd > bStart and afterB < argItem.end and source.at(afterB) == ":" {
+                bName := source.slice(bStart, bEnd);
+                if isSimpleBinderIdent(bName) and not isKnownTypeOrBuiltinName(aliases, bName) and not binderNames.contains(bName) {
+                    cStart := skipTrivia(source, afterB + 1, prefix);
+                    rawSpec := if cStart < argItem.end { source.slice(cStart, argItem.end).trim() } else { "" };
+                    if types.isTypeParamKind(bp.kind) and (rawSpec == "Type" or types.isTypeConstraintKind(rawSpec)) {
+                        rawCsv := if rawSpec == "Type" { bName } else { bName + "=" + rawSpec };
+                        var resolvedSpec := "";
+                        if allowUnresolved {
+                            canS := types.canResolveComptimeParamSpecs(prefix, aliases, rawCsv);
+                            if not canS.ok { return mkErr("unresolved owner pattern constraint " + argText); }
+                            resolvedSpec = canS.csv;
+                        } else {
+                            resolvedSpec = types.resolveComptimeParamSpecs(source, cStart, prefix, aliases, rawCsv);
+                        }
+                        matchedBinder = bName;
+                        mut binderNames.pushBack(bName);
+                        mut binderSpecs.pushBack(resolvedSpec);
+                        if resolvedSpec =!= bName + "=" + bp.kind {
+                            allDistinctBinders = false;
+                        }
+                    } else if not types.isTypeParamKind(bp.kind) and rawSpec == bp.kind {
+                        matchedBinder = bName;
+                        mut binderNames.pushBack(bName);
+                        mut binderSpecs.pushBack(bName + "=" + bp.kind);
+                    } else {
+                        allDistinctBinders = false;
+                    }
+                } else {
+                    allDistinctBinders = false;
+                }
+            } else {
+                allDistinctBinders = false;
+            }
         }
+        mut argBinderNames.pushBack(matchedBinder);
         ai = ai + 1;
     }
     ownerGenParams := binderSpecs.join(",");
@@ -1463,10 +1504,11 @@ prefix: String, aliases: List<AliasDecl>, moduleKey: String, moduleIdentity: Str
         bp := baseSpecs[bi];
         argItem := rawArgs[bi];
         argText := argItem.text;
+        argBName := argBinderNames[bi];
         if types.isTypeParamKind(bp.kind) {
             var resolvedArg := "";
-            if binderNames.contains(argText) {
-                resolvedArg = argText;
+            if argBName =!= "" {
+                resolvedArg = argBName;
             } else if allowUnresolved {
                 emptySeenA: List<String> = [];
                 canA := types.canResolveTypeAt(source, argItem.start, prefix, aliases, ownerGenParams, emptySeenA, 32);
@@ -1489,8 +1531,8 @@ prefix: String, aliases: List<AliasDecl>, moduleKey: String, moduleIdentity: Str
             mut subMap.set(bp.name, resolvedArg);
         } else {
             var resolvedVal := "";
-            if binderNames.contains(argText) {
-                resolvedVal = argText;
+            if argBName =!= "" {
+                resolvedVal = argBName;
             } else if bp.kind == "Bool" and (argText == "true" or argText == "false") {
                 resolvedVal = types.comptimeBoolToken(argText == "true");
             } else {
