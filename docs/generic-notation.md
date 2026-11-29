@@ -10,17 +10,18 @@ the signature. The signature may supply evidence through a receiver, an
 ordinary parameter, a return type, or a fixed-array extent.
 
 ```text
-Vec.first := fn<Element, Size>(v: Self<Element, Size>): Element {
+Vec<Element, Size>.first := fn(v: Self): Element {
     v.data[0]
 };
-Vec.splat := fn<Element, Size>(value: Element): Self<Element, Size> {
-    Self<Element, Size> { data = [value; Size] }
+Vec<Element, Size>.splat := fn(value: Element): Self {
+    Self { data = [value; Size] }
 };
 repeat := fn<Item, Count>(value: Item): [Item; Count] { [value; Count] };
 ```
 
 For an owner declared as `Vec := record<T: Type, N: Int> { ... }`, the
-positions in `Self<Element, Size>` require `Element: Type` and `Size: Int`.
+owner pattern `Vec<Element, Size>` inherits `Element: Type` and `Size: Int`
+and binds `Self` to `Vec<Element, Size>`.
 The operation can use its own binder names. A static operation obtains that
 evidence from its result type. `repeat` instead gets evidence from an
 ordinary type position and an array extent. Use an explicit annotation when

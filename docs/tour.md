@@ -51,7 +51,7 @@ See [Slices, SIMD, SoA & Layout](lite://handbook/slices-simd-and-layout), [Slice
 
 ## Interfaces, dynamic dispatch, and lexical contexts (Phases 9–11, 18)
 
-Nominal `interface` declarations define method contracts and optional associated types (`Item: Type`), and concrete types opt in via explicit `impl Interface for Type { ... }` blocks (with optional default method bodies). Functions accept bounded generics (`fn<T: Printable>(x: T)`) or zero-allocation borrowed `dyn Interface` / `mut dyn Interface` trait objects, while `context(...)` passes ambient read/write dependencies lexically across calls (with package-private `$context.lt` defaults). Free functions and type operations also support specificity-ranked overloading.
+Nominal `interface` declarations define method contracts and optional associated types (`Item: Type`), and concrete types opt in via explicit target-first `impl Type as Interface { ... }` blocks (with optional default method bodies). Functions accept bounded generics (`fn<T: Type<Printable>>(x: T)`) or bare interface parameters (`fn(x: Printable)` / `fn(x: mut Printable)`) with adaptive dispatch, while `context(...)` passes ambient read/write dependencies lexically across calls (with package-private `$context.lt` defaults). Free functions and type operations also support specificity-ranked overloading.
 
 See [Interfaces, Contexts & Overloading](lite://handbook/interfaces-contexts-and-overloading), [Interfaces & dyn example](lite://play/interfaces-and-dyn), [Lexical contexts example](lite://play/lexical-context-and-overloads), [composition and interfaces](lite://doc/composition-and-interfaces), [tags and contexts](lite://doc/tags-and-contexts), and [the architecture plan](lite://doc/c11-memory-and-codegen-plan).
 

@@ -8,14 +8,15 @@ type-attached operation syntax. Interface type parameters belong in the
 generic header. Implementations use the target-first form
 `impl Target as Interface`.
 
-**Compiler status.** TS and C11 already support nominal `interface` and `impl`,
-default methods, interface bounds, associated types, and explicit borrowed
-`dyn Interface` and `mut dyn Interface`. Bare interface value positions,
-interface-level operations, type-side requirements, and the adaptive
-lowering in this specification still need implementation. The current
-compiler accepts `impl Interface for Target`. The migration will replace
-that spelling with the target-first form. The
-target-ownership rule below is a draft.
+**Compiler status.** TS and C11 support nominal `interface`, target-first
+`impl Target as Interface`, default methods, interface bounds, associated types,
+generic-header interfaces with conformance argument inference (`Metric<V>`),
+owner-dependent `comptime` properties, per-`impl` `comptime` facts and
+conformance-admission validators (`comptime check`), bare interface value
+positions (`fn(s: Stage)`, `fn(s: mut Stage)`, locals, lexical `context(...)`,
+and `fn(Stage): R` callable types), adaptive 3-way dispatch (zero-overhead
+concrete specialization, finite tagged sets, and open implementation tables),
+and shared `match` coverage across concrete, finite, and open lowerings.
 See [implementation status](lite://doc/implementation-status).
 
 ## Declaring an interface
@@ -240,6 +241,30 @@ call. The current C11 borrowed `dyn` representation is a receiver pointer
 plus a table pointer. This requires no interface header in every concrete
 value. Runtime allocation and ABI guarantees depend on the representation
 and lifetime chosen for an escaping value and remain open.
+
+### Remaining lifetime, escaping-value, and fixed-ABI boundaries
+
+With bare interface types (`Stage` / `mut Stage`) serving as the single public
+API across compile-time-known, finite-choice, and open runtime-selected values,
+the compiler's internal implementation-table representation (`{ data_ptr, vtable_ptr }`
+in C11, `{ v, vt, _tk }` in TS) remains non-escaping and borrowed. The
+following boundaries stay explicitly enforced at compile time until an owning
+escaping-value or fixed-ABI contract is designed:
+
+- **No escaping interface return types:** `fn(...): Stage` is rejected because
+  returning a borrowed table handle would outlive its backing local.
+- **No owning container storage:** storing bare `Stage` in record fields,
+  `List<Stage>`, `Map<K, Stage>`, or `Set<Stage>` is rejected.
+- **No escaping closure capture of borrowed interface views or contexts:**
+  capturing a runtime-selected `Stage` parameter or `context(s: Stage)` slot
+  into an escaping closure is rejected.
+- **Mutable borrow exclusivity:** `mut dm: Tick = mut c;` borrows `c` mutably
+  and enforces NLL exclusivity while `dm` is live; calling a `mut Self` method
+  requires `mut` on both binding and call site.
+- **Fixed-ABI / separate dynamic-linking boundaries:** closed-build runtime
+  dispatch compiles all reachable `(Interface, Method, TypeArgs)` entries into
+  the program's implementation tables; open binary / dynamically linked ABI
+  boundaries remain an explicit open design decision.
 
 ## Acceptance cases
 

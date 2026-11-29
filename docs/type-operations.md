@@ -43,25 +43,25 @@ The agreed [generic parameter inference direction](lite://doc/generic-notation#e
 keeps `fn<...>` binders explicit and allows their annotations to be inferred
 from the signature. The following examples use the currently supported forms.
 
-All type parameters stay in `fn<...>`, with no angle brackets on the left-hand side of `:=`, and the receiver uses `Self<...>`:
+Generic owner patterns declare owner binders on the left-hand side of `:=`, inheriting their kinds and constraints from the owner declaration, while `Self` refers directly to that owner pattern (method-only type parameters stay in `fn<...>`):
 
 ```text
 // Generic operation on a generic type family:
-pub List.pushBack := fn<T>(items: mut Self<T>, value: T): Unit { ... }
-pub Map.getOr := fn<K, V>(entries: Self<K, V>, key: K, fallback: V): V { ... }
+pub List<T>.pushBack := fn(items: mut Self, value: T): Unit { ... }
+pub Map<K, V>.getOr := fn(entries: Self, key: K, fallback: V): V { ... }
 
 // Receiver type parameter T plus operation-only type parameter U:
-pub List.map := fn<T, U>(items: Self<T>, f: fn(T): U): Self<U> { ... }
+pub List<T>.map := fn<U>(items: Self, f: fn(T): U): List<U> { ... }
 
 // Nested generic receiver:
-pub List.flatten := fn<T>(items: Self<Self<T>>): Self<T> { ... }
+pub List<List<T>>.flatten := fn(items: Self): List<T> { ... }
 
 // Operation restricted to one concrete instantiation:
-pub List.sum := fn(items: Self<Int>): Int { ... }
-pub List.join := fn(items: Self<String>, sep: String): String { ... }
+pub List<Int>.sum := fn(items: Self): Int { ... }
+pub List<String>.join := fn(items: Self, sep: String): String { ... }
 ```
 
-Keeping `<...>` solely on `fn<...>` avoids ambiguity between fresh type variables (`T`) and concrete types (`Int`), keeps the right-hand side of `:=` a standalone function expression, and lets receiver-driven inference bind `T` from the receiver before checking callback arguments.
+The owner pattern avoids repeating owner parameter lists on every operation and keeps `Self` uniform across non-generic, generic, and specialized owners.
 
 ## `self` versus `Self`
 
@@ -116,12 +116,12 @@ Status: **provisional temporary bridge selected 2026-11-23; final operator/inter
 Until LiteLang settles its long-term operator and [interface](lite://doc/composition-and-interfaces) syntax, owned nominal types may define bracket-indexing behavior using a closed, compiler-reserved `$`-prefixed hook pair on `TypeName.$...` — one unified pair for both positional indexing (`List<T>`, `Array`) and keyed lookup (`Map<K, V>`, user types), rather than splitting `[]` into separate `At` versus `Key` operators:
 
 ```text
-// Hard builtins in lib/type/list.lts and lib/type/map.lts:
-pub List.$getIndex := fn<T>(items: Self<T>, index: Int): T;
-pub List.$setIndex := fn<T>(items: mut Self<T>, index: Int, value: T): Unit;
+// Hard builtins in lib/type/list.lt and lib/type/map.lt:
+pub List<T>.$getIndex := fn(items: Self, index: Int): T #host;
+pub List<T>.$setIndex := fn(items: mut Self, index: Int, value: T): Unit #host;
 
-pub Map.$getIndex := fn<K, V>(entries: Self<K, V>, key: K): V;
-pub Map.$setIndex := fn<K, V>(entries: mut Self<K, V>, key: K, value: V): Unit;
+pub Map<K, V>.$getIndex := fn(entries: Self, key: K): V #host;
+pub Map<K, V>.$setIndex := fn(entries: mut Self, key: K, value: V): Unit #host;
 
 // Pure-Lite hook on a user nominal record:
 pub Grid.$getIndex := fn(g: Self, pos: Int): Int { ... }

@@ -74,8 +74,8 @@ pub Vec2 := alias<T: Type<Number>> Vec<T, 2>;
 pub FVec2 := alias Vec<Float, 2>;
 pub IVec2 := alias Vec<Int, 2>;
 
-pub Vec.zeroed := fn<T: Type<Number>, N: Int>(): Self<T, N> { res: Self<T, N>; res };
-pub Vec.splat  := fn<T: Type<Number>, N: Int>(val: T): Self<T, N> { ... };
+pub Vec<T, N>.zeroed := fn(): Self { res: Self; res };
+pub Vec<T, N>.splat  := fn(val: T): Self { ... };
 
 pub FVec2.ZERO := FVec2 { data = [0.0, 0.0] };  /* contextual `.ZERO` and `FVec2.ZERO` */
 pub FVec2.x    := fn(v: Self): Float { v.data[0] }; /* visible only where FVec2 / its module is imported */
