@@ -1,0 +1,149 @@
+/* Phase 26 (Plan Phase 13.2): Language-wired Equatable (`==`, `=!=`) and Comparable (`<`, `<!`, `<=`, `<!=`, `>`, `>!`, `>=`, `>!=` and chains) operator hooks across TS, C11, and ASan/UBSan. */
+
+test := import "core/test";
+project := import "../../../tools/src/internal/project";
+compilerBuild := import "../../../tools/src/internal/compiler-build";
+compilerTest := import "../../../tools/src/internal/compiler-test";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+
+selTs := compilerBuild.buildCompiler(root, "ts");
+test.check("build TS compiler: " + selTs.error, selTs.ok);
+selC := compilerBuild.buildCompiler(root, "c");
+test.check("build C compiler: " + selC.error, selC.ok);
+tsComp := selTs.path;
+cComp := selC.path;
+ccProbe := compilerTest.probeCc();
+
+runBoth := fn(label: String, src: String, expectedStdout: String): Unit {
+    tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, label + "-ts.lts");
+    test.checkInt(label + " ts status: " + tsRes.stderr, 0, tsRes.status);
+    test.checkText(label + " ts stderr", "", tsRes.stderr);
+    test.checkText(label + " ts stdout", expectedStdout, tsRes.stdout);
+    if ccProbe.available {
+        cEmit := compilerTest.compileStdin(root, cComp, src, label + "-c.lts");
+        test.checkInt(label + " c emit: " + cEmit.stderr, 0, cEmit.status);
+        cRun := compilerTest.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
+        test.checkInt(label + " c run: " + cRun.stderr, 0, cRun.status);
+        test.checkText(label + " c stderr", "", cRun.stderr);
+        test.checkText(label + " c stdout parity", expectedStdout, cRun.stdout);
+    }
+};
+
+rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
+    compilerTest.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
+    if ccProbe.available {
+        compilerTest.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
+    }
+};
+
+/* 1. All 10 comparison operators + chains + single-evaluation/short-circuit + generic bounds + String/Bool ordering */
+opsSrc := [
+"io := import \"core/io\";",
+"{ Ordering, Equatable, Comparable } := import \"type/comparable\";",
+"Version := record { major: Int; minor: Int; label: String; };",
+"impl Version as Equatable {",
+"    eq := fn(self: Self, other: Self): Bool {",
+"        self.major == other.major and self.minor == other.minor",
+"    };",
+"};",
+"impl Version as Comparable {",
+"    cmp := fn(self: Self, other: Self): Ordering {",
+"        if self.major < other.major { Ordering.Less }",
+"        else if self.major > other.major { Ordering.Greater }",
+"        else if self.minor < other.minor { Ordering.Less }",
+"        else if self.minor > other.minor { Ordering.Greater }",
+"        else { Ordering.Equal }",
+"    };",
+"};",
+"v1 := Version { major = 1, minor = 2, label = \"a\" };",
+"v1b := Version { major = 1, minor = 2, label = \"b\" };",
+"v2 := Version { major = 1, minor = 5, label = \"c\" };",
+"v3 := Version { major = 2, minor = 0, label = \"d\" };",
+"io.outputLine(\"eq\", v1 == v1b, v1 == v2, v1 =!= v2, v1 =!= v1b);",
+"io.outputLine(\"lt\", v1 < v2, v2 < v1, v1 <! v2, v2 <! v1, v1 <! v1b);",
+"io.outputLine(\"le\", v1 <= v2, v1 <= v1b, v2 <= v1, v1 <!= v2, v2 <!= v1);",
+"io.outputLine(\"gt\", v2 > v1, v1 > v2, v2 >! v1, v1 >! v2, v1 >! v1b);",
+"io.outputLine(\"ge\", v2 >= v1, v1 >= v1b, v1 >= v2, v2 >!= v1, v1 >!= v2);",
+"/* Comparison chains + single eval + lazy short-circuit */",
+"HitBox := record { n: Int; };",
+"mut hits := HitBox { n = 0 };",
+"bump := fn(h: mut HitBox, v: Version): Version { h.n = h.n + 1; v };",
+"c1 := v1 < bump(mut hits, v2) <= bump(mut hits, v3);",
+"h1 := hits.n;",
+"c2 := v3 < bump(mut hits, v2) <= bump(mut hits, v1);",
+"h2 := hits.n;",
+"io.outputLine(\"chain\", c1, h1, c2, h2, v1 == v1b == Version { major = 1, minor = 2, label = \"z\" });",
+"/* String and Bool ordering via built-in Comparable */",
+"io.outputLine(\"str\", \"apple\" < \"banana\", \"alpha\" <= \"beta\" < \"gamma\", false < true);",
+"/* Generic bounded functions using operators directly */",
+"inRange := fn<T: Type<Comparable>>(lo: T, x: T, hi: T): Bool { lo <= x <= hi };",
+"areSame := fn<T: Type<Equatable>>(a: T, b: T): Bool { a == b };",
+"io.outputLine(\"gen\", inRange(v1, v2, v3), inRange(v2, v1, v3), inRange(\"a\", \"m\", \"z\"), inRange(0, 5, 10), areSame(v1, v1b), areSame(3, 3));"
+].join("\n");
+
+runBoth("phase13-comparable-operators", opsSrc,
+"eq true false true false\n" +
+"lt true false false true true\n" +
+"le true true false false true\n" +
+"gt true false false true true\n" +
+"ge true true false false true\n" +
+"chain true 2 false 3 true\n" +
+"str true true true\n" +
+"gen true false true true true true\n");
+
+/* 2. C11 ASan/UBSan check on heap-owning Version temporaries in single comparisons and short-circuited chains */
+if ccProbe.available {
+    cEmitOps := compilerTest.compileStdin(root, cComp, opsSrc, "phase13-ops-asan.lts");
+    test.checkInt("phase13-ops asan c emit: " + cEmitOps.stderr, 0, cEmitOps.status);
+    cSan := compilerTest.compileAndRunC(cEmitOps.stdout, ccProbe.cc, "-fsanitize=address,undefined");
+    test.checkInt("phase13-ops ASan/UBSan: " + cSan.stderr, 0, cSan.status);
+    test.checkText("phase13-ops ASan/UBSan stdout",
+    "eq true false true false\n" +
+    "lt true false false true true\n" +
+    "le true true false false true\n" +
+    "gt true false false true true\n" +
+    "ge true true false false true\n" +
+    "chain true 2 false 3 true\n" +
+    "str true true true\n" +
+    "gen true false true true true true\n", cSan.stdout);
+}
+
+/* 3. Verify native Int comparison retains zero-overhead fast path */
+nativeIntSrc := [
+"io := import \"core/io\";",
+"check := fn(a: Int, b: Int): Bool { a < b and a =!= b };",
+"io.outputLine(check(1, 2));"
+].join("\n");
+tsNative := compilerTest.compileStdin(root, tsComp, nativeIntSrc, "phase13-native-ts.lts");
+test.checkInt("phase13 native ts emit: " + tsNative.stderr, 0, tsNative.status);
+test.check("native Int comparison does not call comparable.cmp", tsNative.stdout.indexOf("lib$type$comparable", 0) < 0);
+
+/* 4. Rejection tests: non-conforming records */
+rejectBoth("phase13-reject-no-equatable", [
+"Plain := record { x: Int; };",
+"a := Plain { x = 1 };",
+"b := Plain { x = 1 };",
+"ok := a == b;"
+].join("\n"), "cannot compare record values");
+
+rejectBoth("phase13-reject-eq-only-on-lt", [
+"{ Equatable } := import \"type/comparable\";",
+"EqOnly := record { x: Int; };",
+"impl EqOnly as Equatable { eq := fn(self: Self, other: Self): Bool { self.x == other.x }; };",
+"a := EqOnly { x = 1 };",
+"b := EqOnly { x = 2 };",
+"ok := a < b;"
+].join("\n"), "cannot compare record values");
+
+rejectBoth("phase13-reject-cmp-only-on-eq", [
+"{ Ordering, Comparable } := import \"type/comparable\";",
+"CmpOnly := record { x: Int; };",
+"impl CmpOnly as Comparable { cmp := fn(self: Self, other: Self): Ordering { Ordering.Equal }; };",
+"a := CmpOnly { x = 1 };",
+"b := CmpOnly { x = 2 };",
+"ok := a == b;"
+].join("\n"), "cannot compare record values");
+
+test.done("phase26-comparable-operators");

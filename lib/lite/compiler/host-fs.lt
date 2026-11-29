@@ -251,13 +251,13 @@ pub sourceModuleIdentity := fn(projectRoot: String, sourceText: String): String 
     if projectRoot == "" { return ""; }
     paths: List<String> = [
     "lib/core/io.lt", "lib/core/file.lt", "lib/core/process.lt", "lib/core/crypto.lt", "lib/core/time.lt",
-    "lib/type/unit.lt", "lib/type/int.lt", "lib/type/uint.lt", "lib/type/float.lt", "lib/type/number.lt", "lib/type/scalar.lt", "lib/type/bool.lt", "lib/type/string.lt", "lib/type/indexable.lt", "lib/type/list.lt", "lib/type/array.lt", "lib/type/map.lt", "lib/type/set.lt", "lib/type/collection.lt", "lib/type/rc.lt", "lib/type/slice.lt", "lib/type/simd.lt", "lib/type/soa.lt", "lib/type/option.lt", "lib/type/error.lt",
+    "lib/type/unit.lt", "lib/type/int.lt", "lib/type/uint.lt", "lib/type/float.lt", "lib/type/number.lt", "lib/type/scalar.lt", "lib/type/bool.lt", "lib/type/string.lt", "lib/type/indexable.lt", "lib/type/comparable.lt", "lib/type/list.lt", "lib/type/array.lt", "lib/type/map.lt", "lib/type/set.lt", "lib/type/collection.lt", "lib/type/rc.lt", "lib/type/slice.lt", "lib/type/simd.lt", "lib/type/soa.lt", "lib/type/option.lt", "lib/type/error.lt",
     "lib/ds/arena.lt", "lib/external/ts.lt", "lib/external/http.lt", "lib/external/bench.lt",
     "lib/external/pool.lt", "lib/gfx/surface.lt", "lib/lite/compiler/modules.lt"
     ];
     identities: List<String> = [
     "lite.core.io.v1", "lite.core.file.v1", "lite.core.process.v1", "lite.core.crypto.v1", "lite.core.time.v1",
-    "lite.type.unit.v1", "lite.type.int.v1", "lite.type.uint.v1", "lite.type.float.v1", "lite.type.number.v1", "lite.type.scalar.v1", "lite.type.bool.v1", "lite.type.string.v1", "lite.type.indexable.v1", "lite.type.list.v1", "lite.type.array.v1", "lite.type.map.v1", "lite.type.set.v1", "lite.type.collection.v1", "lite.type.rc.v1", "lite.type.slice.v1", "lite.type.simd.v1", "lite.type.soa.v1", "lite.type.option.v1", "lite.type.error.v1",
+    "lite.type.unit.v1", "lite.type.int.v1", "lite.type.uint.v1", "lite.type.float.v1", "lite.type.number.v1", "lite.type.scalar.v1", "lite.type.bool.v1", "lite.type.string.v1", "lite.type.indexable.v1", "lite.type.comparable.v1", "lite.type.list.v1", "lite.type.array.v1", "lite.type.map.v1", "lite.type.set.v1", "lite.type.collection.v1", "lite.type.rc.v1", "lite.type.slice.v1", "lite.type.simd.v1", "lite.type.soa.v1", "lite.type.option.v1", "lite.type.error.v1",
     "lite.ds.arena.v1", "lite.external.ts.v1", "lite.external.http.v1", "lite.external.bench.v1",
     "lite.external.pool.v1", "lite.gfx.surface.v1", "lite.compiler.modules.v1"
     ];

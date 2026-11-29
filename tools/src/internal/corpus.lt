@@ -175,6 +175,7 @@ MODULE_IDENTITIES: Map<String, String> = [
 "lib/type/bool.lt" = "lite.type.bool.v1",
 "lib/type/string.lt" = "lite.type.string.v1",
 "lib/type/indexable.lt" = "lite.type.indexable.v1",
+"lib/type/comparable.lt" = "lite.type.comparable.v1",
 "lib/type/list.lt" = "lite.type.list.v1",
 "lib/type/array.lt" = "lite.type.array.v1",
 "lib/type/map.lt" = "lite.type.map.v1",

@@ -12493,6 +12493,86 @@ receiverKind: String, keyKind: String, isMut: Bool, functions: List<FunctionInfo
     (found = true, runtime = fnRt, keyKind = best.arg0, valKind = best.arg1, resultKind = resK)
 };
 
+/** True when `operator` on `leftKind` and `rightKind` should use the native comparison fast path instead of `Equatable` / `Comparable`. */
+isNativeComparisonFastPath := fn(operator: String, leftKind: String, rightKind: String): Bool {
+    if numeric.isNumericKind(leftKind) and numeric.isNumericKind(rightKind) { return true; }
+    if operator =!= "==" and operator =!= "=!=" { return false; }
+    if leftKind =!= rightKind { return true; }
+    if types.isUnionKind(leftKind) or types.isResultKind(leftKind) or types.isSimdKind(leftKind) { return true; }
+    if types.isDistinctKind(leftKind) {
+        return false;
+    }
+    leftKind == ir.VALUE_KIND_BOOL or leftKind == ir.VALUE_KIND_STRING or (types.isEnumKind(leftKind) and not types.isPayloadEnumKind(leftKind))
+};
+
+/** Resolves an `Equatable.eq` (`==`, `=!=`) or `Comparable.cmp` (`<`..`>!=`) conformance on `kind`. */
+resolveInterfaceComparisonImpl := fn(target: String, source: String, errPos: Int, prefix: String,
+operator: String, kind: String, functions: List<FunctionInfo>, inferMode: Bool): (found: Bool, isEq: Bool, runtime: String) {
+    isEq := operator == "==" or operator == "=!=";
+    emptyRes := (found = false, isEq = isEq, runtime = "");
+    if kind == "" or kind == ir.VALUE_KIND_NEVER or types.isDynKind(kind) { return emptyRes; }
+    modKey := if target == ir.TARGET_TS { "lib$type$comparable" } else { "lib_s_type_s_comparable" };
+    ifaceKind := "Iface<" + modKey + (if isEq { "#Equatable" } else { "#Comparable" }) + ">";
+    foundImpl := types.findImplForConcrete(kind, ifaceKind);
+    if not foundImpl.found { return emptyRes; }
+    imp := interfaces.getImpl(foundImpl.implIdx);
+    mName := if isEq { "eq" } else { "cmp" };
+    fnRt := if inferMode { "$infer_cmp" } else { resolveImplBindingRuntime(target, source, errPos, prefix, imp, foundImpl.bindingsEncoded, mName, functions) };
+    (found = true, isEq = isEq, runtime = fnRt)
+};
+
+/** Emits a TS or C11 boolean expression invoking `Equatable.eq` or `Comparable.cmp` (`Ordering`: 0=Less, 1=Equal, 2=Greater). */
+emitInterfaceComparisonCall := fn(target: String, operator: String, isEq: Bool, fnRt: String, kind: String, leftCode: String, rightCode: String): String {
+    if target == ir.TARGET_TS {
+        call := fnRt + "(" + leftCode + ", " + rightCode + ")";
+        if isEq {
+            return if operator == "=!=" { "(!" + call + ")" } else { call };
+        }
+        if operator == "<" or operator == ">!=" { return "(" + call + " === 0)"; }
+        if operator == "<!" or operator == ">=" { return "(" + call + " !== 0)"; }
+        if operator == "<=" or operator == ">!" { return "(" + call + " !== 2)"; }
+        return "(" + call + " === 2)";
+    }
+    mut preBlkStmts: List<String> = [];
+    mut postCallDrops: List<String> = [];
+    lArg := prepCCallArg(true, "", kind, leftCode, mut preBlkStmts, mut postCallDrops);
+    rArg := prepCCallArg(true, "", kind, rightCode, mut preBlkStmts, mut postCallDrops);
+    call := fnRt + "(" + lArg + ", " + rArg + ")";
+    boolExpr := if isEq {
+        if operator == "=!=" { "(!" + call + ")" } else { call }
+    } else if operator == "<" or operator == ">!=" {
+        "((" + call + ") == 0)"
+    } else if operator == "<!" or operator == ">=" {
+        "((" + call + ") != 0)"
+    } else if operator == "<=" or operator == ">!" {
+        "((" + call + ") != 2)"
+    } else {
+        "((" + call + ") == 2)"
+    };
+    if preBlkStmts.length() > 0 or postCallDrops.length() > 0 {
+        rv := freshCOwnedTemp("lt_icp_");
+        dropsStmt := if postCallDrops.length() > 0 { " " + postCallDrops.join("; ") + ";" } else { "" };
+        return "/*@CBLK:" + rv + "@*/bool " + rv + "; { " + preBlkStmts.join(" ") + " " + rv + " = " + boolExpr + ";" + dropsStmt + " }";
+    }
+    boolExpr
+};
+
+/** Evaluates one comparison pair using `Equatable` / `Comparable` when non-native, or falls back to `ctx.compareParsed`. */
+evalComparisonPair := fn(target: String, source: String, at: Int, operator: String, left: Parsed, right: Parsed, prefix: String, functions: List<FunctionInfo>, inferMode: Bool): (code: String, intValue: Int, constant: Bool, hooked: Bool, isEq: Bool, runtime: String) {
+    if left.kind == right.kind and not isNativeComparisonFastPath(operator, left.kind, right.kind) {
+        hook := resolveInterfaceComparisonImpl(target, source, at, prefix, operator, left.kind, functions, inferMode);
+        if hook.found {
+            if inferMode {
+                return (code = "", intValue = 0, constant = false, hooked = true, isEq = hook.isEq, runtime = hook.runtime);
+            }
+            code := emitInterfaceComparisonCall(target, operator, hook.isEq, hook.runtime, left.kind, left.code, right.code);
+            return (code = code, intValue = 0, constant = false, hooked = true, isEq = hook.isEq, runtime = hook.runtime);
+        }
+    }
+    nativeRes := ctx.compareParsed(target, source, at, operator, left, right, prefix);
+    (code = nativeRes.code, intValue = nativeRes.intValue, constant = nativeRes.constant, hooked = false, isEq = false, runtime = "")
+};
+
 /** Resolves a `$getIndex` or `$setIndex` operator hook on `receiverKind`, instantiating generics on demand when `not inferMode`. */
 pub resolveIndexHookOp := fn(target: String, source: String, errPos: Int, prefix: String, receiverKind: String, opName: String, functions: List<FunctionInfo>, params: List<String>, inferMode: Bool): (found: Bool, runtime: String, keyKind: String, valKind: String, resultKind: String) {
     if types.isSliceKind(receiverKind) and (opName == "$getIndex" or opName == "$setIndex") {
@@ -20467,16 +20547,23 @@ parseBinaryOperatorChain := fn(target: String, source: String, exprStart: Int, i
                     left = ctx.boolParsed("", false, false, right.next);
                 } else if syntax.isComparison(operator.text) {
                     if peerKind == ir.VALUE_KIND_NEVER { syntax.failAt(source, operatorPosition, prefix, "cannot compare Never values"); }
-                    if types.isTupleKind(peerKind) { syntax.failAt(source, operatorPosition, prefix, "cannot compare tuple values"); }
-                    if types.isListKind(peerKind) { syntax.failAt(source, operatorPosition, prefix, "cannot compare list values"); }
-                    if types.isMapKind(peerKind) { syntax.failAt(source, operatorPosition, prefix, "cannot compare map values"); }
-                    if types.isSetKind(peerKind) { syntax.failAt(source, operatorPosition, prefix, "cannot compare set values"); }
-                    if types.isRcKind(peerKind) { syntax.failAt(source, operatorPosition, prefix, "cannot compare Rc values"); }
-                    if types.isSoaKind(peerKind) { syntax.failAt(source, operatorPosition, prefix, "cannot compare SoA values"); }
-                    if types.isFnKind(peerKind) { syntax.failAt(source, operatorPosition, prefix, "cannot compare function values"); }
-                    if types.isDynKind(peerKind) { syntax.failAt(source, operatorPosition, prefix, "cannot compare dyn interface values"); }
-                    if operator.text =!= "==" and operator.text =!= "=!=" and not numeric.isNumericKind(peerKind) {
-                        syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " requires Int operands");
+                    peerHook := if not isNativeComparisonFastPath(operator.text, peerKind, peerKind) {
+                        resolveInterfaceComparisonImpl(target, source, operatorPosition, prefix, operator.text, peerKind, functions, true)
+                    } else {
+                        (found = false, isEq = false, runtime = "")
+                    };
+                    if not peerHook.found {
+                        if types.isTupleKind(peerKind) { syntax.failAt(source, operatorPosition, prefix, "cannot compare tuple values"); }
+                        if types.isListKind(peerKind) { syntax.failAt(source, operatorPosition, prefix, "cannot compare list values"); }
+                        if types.isMapKind(peerKind) { syntax.failAt(source, operatorPosition, prefix, "cannot compare map values"); }
+                        if types.isSetKind(peerKind) { syntax.failAt(source, operatorPosition, prefix, "cannot compare set values"); }
+                        if types.isRcKind(peerKind) { syntax.failAt(source, operatorPosition, prefix, "cannot compare Rc values"); }
+                        if types.isSoaKind(peerKind) { syntax.failAt(source, operatorPosition, prefix, "cannot compare SoA values"); }
+                        if types.isFnKind(peerKind) { syntax.failAt(source, operatorPosition, prefix, "cannot compare function values"); }
+                        if types.isDynKind(peerKind) { syntax.failAt(source, operatorPosition, prefix, "cannot compare dyn interface values"); }
+                        if operator.text =!= "==" and operator.text =!= "=!=" and not numeric.isNumericKind(peerKind) {
+                            syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " requires Int operands");
+                        }
                     }
                     opMarkers = opMarkers + targetLoopId.toText() + "=" + peerKind + "\n";
                     var chainEnd := right.next;
@@ -20572,37 +20659,126 @@ parseBinaryOperatorChain := fn(target: String, source: String, exprStart: Int, i
                 left = (kind = ir.VALUE_KIND_BOOL, code = logicCode, intValue = 0, textValue = combinedNf, constant = false, next = right.next);
             }
         } else if syntax.isComparison(operator.text) {
-            firstPair := ctx.compareParsed(target, source, operatorPosition, operator.text, left, right, prefix);
+            firstEval := evalComparisonPair(target, source, operatorPosition, operator.text, left, right, prefix, functions, inferMode);
+            firstPair := ctx.boolParsed(firstEval.code, firstEval.intValue =!= 0, firstEval.constant, right.next);
             var nextPosition := syntax.skipTrivia(source, right.next, prefix);
             var nextOperator := syntax.comparisonOperatorAt(source, nextPosition);
             if not syntax.isComparison(nextOperator.text) {
                 left = firstPair;
             } else {
                 mut codes: List<String> = [left.code, right.code];
+                mut rawKinds: List<String> = [left.kind, right.kind];
                 mut kinds: List<String> = [types.distinctBaseKind(left.kind), types.distinctBaseKind(right.kind)];
                 mut operators: List<String> = [operator.text];
+                mut pairOpsAt: List<Int> = [operatorPosition];
+                mut pairHooked: List<Bool> = [firstEval.hooked];
+                mut pairIsEq: List<Bool> = [firstEval.isEq];
+                mut pairRts: List<String> = [firstEval.runtime];
+                var anyHooked := firstEval.hooked;
                 var count := 1;
                 var previous := right;
                 var end := right.next;
-                var constant := left.constant and right.constant;
+                var constant := left.constant and right.constant and not firstEval.hooked;
                 var value := firstPair.intValue =!= 0;
                 loop syntax.isComparison(nextOperator.text) {
                     operand := parseBinaryCtx(target, source, nextPosition + nextOperator.width, prefix, locals, functions, params, currentName, "", level + 1, ctxs, iifeDepth, inferMode, "", aliases);
                     if inferMode { opMarkers = ctx.collectParsedMarkers(opMarkers, operand); }
-                    pair := ctx.compareParsed(target, source, nextPosition, nextOperator.text, previous, operand, prefix);
+                    pairEval := evalComparisonPair(target, source, nextPosition, nextOperator.text, previous, operand, prefix, functions, inferMode);
                     mut codes.pushBack(operand.code);
+                    mut rawKinds.pushBack(operand.kind);
                     mut kinds.pushBack(types.distinctBaseKind(operand.kind));
                     mut operators.pushBack(nextOperator.text);
-                    constant = constant and operand.constant;
-                    if constant { value = value and pair.intValue =!= 0; }
+                    mut pairOpsAt.pushBack(nextPosition);
+                    mut pairHooked.pushBack(pairEval.hooked);
+                    mut pairIsEq.pushBack(pairEval.isEq);
+                    mut pairRts.pushBack(pairEval.runtime);
+                    if pairEval.hooked { anyHooked = true; }
+                    constant = constant and operand.constant and not pairEval.hooked;
+                    if constant { value = value and pairEval.intValue =!= 0; }
                     count = count + 1;
                     previous = operand;
                     end = operand.next;
                     nextPosition = syntax.skipTrivia(source, end, prefix);
                     nextOperator = syntax.comparisonOperatorAt(source, nextPosition);
                 }
-                if constant { left = ctx.boolParsed(ir.targetBoolLiteralCode(target, value), value, true, end); }
-                else {
+                if inferMode {
+                    left = ctx.boolParsed("", false, false, end);
+                } else if constant {
+                    left = ctx.boolParsed(ir.targetBoolLiteralCode(target, value), value, true, end);
+                } else if anyHooked {
+                    chainCode := if target == ir.TARGET_TS {
+                        mut stmts: List<String> = [];
+                        var ci := 0;
+                        loop ci <= count {
+                            vName := "lite$cc" + ci.toText();
+                            mut stmts.pushBack("const " + vName + ": " + types.tsFunctionType(rawKinds[ci]) + " = " + codes[ci] + ";");
+                            if ci > 0 {
+                                prevName := "lite$cc" + (ci - 1).toText();
+                                pOp := operators[ci - 1];
+                                pExpr := if pairHooked[ci - 1] {
+                                    emitInterfaceComparisonCall(target, pOp, pairIsEq[ci - 1], pairRts[ci - 1], rawKinds[ci], prevName, vName)
+                                } else {
+                                    lSyn: Parsed = (kind = rawKinds[ci - 1], code = prevName, intValue = 0, textValue = "", constant = false, next = 0);
+                                    rSyn: Parsed = (kind = rawKinds[ci], code = vName, intValue = 0, textValue = "", constant = false, next = 0);
+                                    ctx.compareParsed(target, source, pairOpsAt[ci - 1], pOp, lSyn, rSyn, prefix).code
+                                };
+                                if ci < count {
+                                    mut stmts.pushBack("if (!(" + pExpr + ")) return false;");
+                                } else {
+                                    mut stmts.pushBack("return " + pExpr + ";");
+                                }
+                            }
+                            ci = ci + 1;
+                        }
+                        "((): boolean => { " + stmts.join(" ") + " })()"
+                    } else {
+                        resVar := freshCOwnedTemp("lt_icp_");
+                        mut decls: List<String> = [];
+                        mut bodyStmts: List<String> = [];
+                        mut dropStmts: List<String> = [];
+                        mut vNames: List<String> = [];
+                        var ci := 0;
+                        loop ci <= count {
+                            vName := freshCOwnedTemp("lt_icc_");
+                            mut vNames.pushBack(vName);
+                            rk := rawKinds[ci];
+                            cTy := types.cValueType(rk);
+                            cZero := ctx.zeroParsed(ir.TARGET_C, rk, 0).code;
+                            cDf := types.cDropFnForKind(rk);
+                            needOwnDrop := cDf =!= "" and (codes[ci].startsWithAt(0, "/*@CBLK:") or ctx.isCFreshOwnedExpr(codes[ci]));
+                            mut decls.pushBack(cTy + " " + vName + " = " + cZero + ";");
+                            initFlag := vName + "_in";
+                            if needOwnDrop {
+                                mut decls.pushBack("bool " + initFlag + " = false;");
+                                mut dropStmts.pushBack("if (" + initFlag + ") { " + cDf + "(&" + vName + "); }");
+                            }
+                            evalCode := ctx.cUnwrapIntoVar(vName, rk, codes[ci]);
+                            markInit := if needOwnDrop { " " + initFlag + " = true;" } else { "" };
+                            if ci == 0 {
+                                mut bodyStmts.pushBack(evalCode + markInit);
+                            } else {
+                                prevName := vNames[ci - 1];
+                                pOp := operators[ci - 1];
+                                pCode := if pairHooked[ci - 1] {
+                                    emitInterfaceComparisonCall(target, pOp, pairIsEq[ci - 1], pairRts[ci - 1], rk, prevName, vName)
+                                } else {
+                                    lSyn: Parsed = (kind = rawKinds[ci - 1], code = prevName, intValue = 0, textValue = "", constant = false, next = 0);
+                                    rSyn: Parsed = (kind = rk, code = vName, intValue = 0, textValue = "", constant = false, next = 0);
+                                    ctx.compareParsed(target, source, pairOpsAt[ci - 1], pOp, lSyn, rSyn, prefix).code
+                                };
+                                assignRes := ctx.cUnwrapIntoVar(resVar, ir.VALUE_KIND_BOOL, pCode);
+                                if ci == 1 {
+                                    mut bodyStmts.pushBack(evalCode + markInit + " " + assignRes);
+                                } else {
+                                    mut bodyStmts.pushBack("if (" + resVar + ") { " + evalCode + markInit + " " + assignRes + " }");
+                                }
+                            }
+                            ci = ci + 1;
+                        }
+                        "/*@CBLK:" + resVar + "@*/bool " + resVar + " = true; { " + decls.join(" ") + " " + bodyStmts.join(" ") + (if dropStmts.length() > 0 { " " + dropStmts.join(" ") } else { "" }) + " }"
+                    };
+                    left = ctx.boolParsed(chainCode, false, false, end);
+                } else {
                     var hasChainCBlk := false;
                     if target == ir.TARGET_C {
                         loop codes as cItem {
