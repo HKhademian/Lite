@@ -4018,7 +4018,32 @@ evalPrimaryAt := fn(source: String, startPos: Int, limitPos: Int, prefix: String
                         resNext = opE;
                         res = CtOutcome { ok = true, valId = propCtId, flow = FlowKind.None, error = "" };
                     } else {
-                        return (outcome = CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "unknown compile-time static member " + name + "." + opName }, next = opE);
+                        factHit := types.findImplFactForConcrete(nomK, opName, []);
+                        if factHit.ambiguous {
+                            return (outcome = CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "ambiguous compile-time fact " + name + "." + opName }, next = opE);
+                        }
+                        if factHit.found {
+                            tok := factHit.valToken;
+                            var fVid := -1;
+                            if factHit.kind == ir.VALUE_KIND_BOOL {
+                                fVid = makeBoolVal(types.comptimeBoolValue(tok), factHit.kind, mut budget);
+                            } else if factHit.kind == ir.VALUE_KIND_STRING {
+                                fVid = makeStrVal(types.comptimeStringValue(tok), factHit.kind, mut budget);
+                            } else if numeric.isIntKind(factHit.kind) {
+                                fVid = makeIntVal(types.comptimeIntValue(tok), factHit.kind, mut budget);
+                            } else if types.isEnumKind(factHit.kind) and not types.isPayloadEnumKind(factHit.kind) {
+                                eIdx := types.comptimeEnumCaseIndex(tok);
+                                fVid = makeEnumVal(factHit.kind, eIdx, types.enumCaseAt(factHit.kind, eIdx).name, [], mut budget);
+                            }
+                            if fVid >= 0 {
+                                resNext = opE;
+                                res = CtOutcome { ok = true, valId = fVid, flow = FlowKind.None, error = "" };
+                            } else {
+                                return (outcome = CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "cannot decode compile-time fact " + name + "." + opName }, next = opE);
+                            }
+                        } else {
+                            return (outcome = CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "unknown compile-time static member " + name + "." + opName }, next = opE);
+                        }
                     }
                 }
             } else if afterName < limitPos and (source.at(afterName) == "(" or source.at(afterName) == "<") {
@@ -4591,7 +4616,7 @@ aliases: List<AliasDecl>, visibleBindings: List<(name: String, runtime: String, 
 pub comptimeValToken := fn(kind: String, valId: Int): String {
     if valId < 0 or valId >= ctPool.length() { return ""; }
     c := ctPool[valId];
-    if kind == ir.VALUE_KIND_INT and c.tag == CellTag.Int { return "$Val:" + types.comptimeIntToken(c.intVal); }
+    if numeric.isIntKind(kind) and c.tag == CellTag.Int { return "$Val:" + types.comptimeIntToken(c.intVal); }
     if kind == ir.VALUE_KIND_BOOL and c.tag == CellTag.Bool { return "$Val:" + types.comptimeBoolToken(c.intVal =!= 0); }
     if kind == ir.VALUE_KIND_STRING and c.tag == CellTag.Str { return "$Val:" + types.comptimeStringToken(c.strVal); }
     if types.isEnumKind(kind) and not types.isPayloadEnumKind(kind) and c.tag == CellTag.Enum {

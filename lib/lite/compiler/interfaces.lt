@@ -15,6 +15,27 @@ pub ImplAssocBinding := record {
     kind: String;
 };
 
+/** One per-implementation compile-time fact declared in an interface (`comptime NAME: Type [= default];`). */
+pub InterfaceFact := record {
+    name: String;
+    kind: String;
+    hasDefault: Bool;
+    defaultExpr: String;
+};
+
+/** One conformance-admission compile-time check declared in an interface (`comptime check <boolExpr>;`). */
+pub InterfaceCheck := record {
+    exprRaw: String;
+    declAt: Int;
+};
+
+/** One per-implementation compile-time fact value supplied by an `impl` (`NAME := <comptimeExpr>;`). */
+pub ImplFactBinding := record {
+    name: String;
+    kind: String;
+    valToken: String;
+};
+
 /** One required method signature in an interface definition (`params` encodes non-receiver params as `|`, or all params when `isStatic`). */
 pub InterfaceMethod := record {
     name: String;
@@ -36,6 +57,8 @@ pub InterfaceDef := record {
     moduleKey: String;
     genericParams: String;
     assocTypes: List<InterfaceAssocType>;
+    facts: List<InterfaceFact>;
+    checks: List<InterfaceCheck>;
     methods: List<InterfaceMethod>;
     isObjectSafe: Bool;
     unsafeReason: String;
@@ -58,6 +81,7 @@ pub ImplDef := record {
     targetPattern: String;
     genericParams: String;
     assocBindings: List<ImplAssocBinding>;
+    facts: List<ImplFactBinding>;
     methods: List<ImplMethodBinding>;
     isPub: Bool;
     declModule: String;
@@ -159,7 +183,7 @@ pub findBindingInImpl := fn(def: ImplDef, methodName: String): (found: Bool, bin
 pub findImplByKey := fn(key: String): (found: Bool, def: ImplDef) {
     emptyDef := ImplDef {
         key = "", ifaceKey = "", ifaceArgsCsv = "", targetOwnerKey = "",
-        targetPattern = "", genericParams = "", assocBindings = [], methods = [], isPub = false, declModule = "", declAt = -1
+        targetPattern = "", genericParams = "", assocBindings = [], facts = [], methods = [], isPub = false, declModule = "", declAt = -1
     };
     idx := implByKey.getOr(key, -1);
     if idx < 0 { return (found = false, def = emptyDef); }
@@ -184,6 +208,26 @@ pub findAssocInImpl := fn(def: ImplDef, name: String): (found: Bool, kind: Strin
         }
     }
     (found = false, kind = "")
+};
+
+/** Looks up a compile-time fact declaration named `name` inside `def`. */
+pub findFactInInterface := fn(def: InterfaceDef, name: String): (found: Bool, fact: InterfaceFact) {
+    loop def.facts as f {
+        if f.name == name {
+            return (found = true, fact = f);
+        }
+    }
+    (found = false, fact = InterfaceFact { name = "", kind = "", hasDefault = false, defaultExpr = "" })
+};
+
+/** Looks up a compile-time fact binding named `name` inside `def`. */
+pub findFactInImpl := fn(def: ImplDef, name: String): (found: Bool, fact: ImplFactBinding) {
+    loop def.facts as f {
+        if f.name == name {
+            return (found = true, fact = f);
+        }
+    }
+    (found = false, fact = ImplFactBinding { name = "", kind = "", valToken = "" })
 };
 
 /** Parses decimal integer from `text[start..end)`. */
@@ -256,6 +300,14 @@ pub encodeInterfaceMeta := fn(def: InterfaceDef): String {
     loop def.assocTypes as a {
         mut aParts.pushBack(encodeParts([a.name, a.bound, a.defaultKind]));
     }
+    mut fParts: List<String> = [];
+    loop def.facts as f {
+        mut fParts.pushBack(encodeParts([f.name, f.kind, if f.hasDefault { "1" } else { "0" }, f.defaultExpr]));
+    }
+    mut cParts: List<String> = [];
+    loop def.checks as c {
+        mut cParts.pushBack(encodeParts([c.exprRaw, c.declAt.toText()]));
+    }
     "@ifacedef:" + encodeParts([
     def.key,
     def.name,
@@ -265,7 +317,9 @@ pub encodeInterfaceMeta := fn(def: InterfaceDef): String {
     def.unsafeReason,
     def.declAt.toText(),
     encodeParts(mParts),
-    encodeParts(aParts)
+    encodeParts(aParts),
+    encodeParts(fParts),
+    encodeParts(cParts)
     ])
 };
 
@@ -273,7 +327,7 @@ pub encodeInterfaceMeta := fn(def: InterfaceDef): String {
 pub decodeInterfaceMeta := fn(raw: String): (ok: Bool, def: InterfaceDef) {
     emptyDef := InterfaceDef {
         key = "", name = "", moduleKey = "", genericParams = "",
-        assocTypes = [], methods = [], isObjectSafe = false, unsafeReason = "", declAt = -1
+        assocTypes = [], facts = [], checks = [], methods = [], isObjectSafe = false, unsafeReason = "", declAt = -1
     };
     if not raw.startsWithAt(0, "@ifacedef:") { return (ok = false, def = emptyDef); }
     top := decodeParts(raw.slice(10, raw.length()));
@@ -309,12 +363,40 @@ pub decodeInterfaceMeta := fn(raw: String): (ok: Bool, def: InterfaceDef) {
             });
         }
     }
+    mut facts: List<InterfaceFact> = [];
+    if top.length() >= 10 {
+        rawFacts := decodeParts(top[9]);
+        loop rawFacts as rf {
+            fp := decodeParts(rf);
+            if fp.length() < 4 { continue; }
+            mut facts.pushBack(InterfaceFact {
+                name = fp[0],
+                kind = fp[1],
+                hasDefault = fp[2] == "1",
+                defaultExpr = fp[3]
+            });
+        }
+    }
+    mut checks: List<InterfaceCheck> = [];
+    if top.length() >= 11 {
+        rawChecks := decodeParts(top[10]);
+        loop rawChecks as rc {
+            cp := decodeParts(rc);
+            if cp.length() < 2 { continue; }
+            mut checks.pushBack(InterfaceCheck {
+                exprRaw = cp[0],
+                declAt = parseDec(cp[1], 0, cp[1].length())
+            });
+        }
+    }
     (ok = true, def = InterfaceDef {
         key = top[0],
         name = top[1],
         moduleKey = top[2],
         genericParams = top[3],
         assocTypes = assocTypes,
+        facts = facts,
+        checks = checks,
         methods = methods,
         isObjectSafe = top[4] == "1",
         unsafeReason = top[5],
@@ -336,6 +418,10 @@ pub encodeImplMeta := fn(def: ImplDef): String {
     loop def.assocBindings as a {
         mut aParts.pushBack(encodeParts([a.name, a.kind]));
     }
+    mut fParts: List<String> = [];
+    loop def.facts as f {
+        mut fParts.pushBack(encodeParts([f.name, f.kind, f.valToken]));
+    }
     "@impldef:" + encodeParts([
     def.key,
     def.ifaceKey,
@@ -347,7 +433,8 @@ pub encodeImplMeta := fn(def: ImplDef): String {
     def.declModule,
     encodeParts(mParts),
     encodeParts(aParts),
-    def.declAt.toText()
+    def.declAt.toText(),
+    encodeParts(fParts)
     ])
 };
 
@@ -355,7 +442,7 @@ pub encodeImplMeta := fn(def: ImplDef): String {
 pub decodeImplMeta := fn(raw: String): (ok: Bool, def: ImplDef) {
     emptyDef := ImplDef {
         key = "", ifaceKey = "", ifaceArgsCsv = "", targetOwnerKey = "",
-        targetPattern = "", genericParams = "", assocBindings = [], methods = [], isPub = false, declModule = "", declAt = -1
+        targetPattern = "", genericParams = "", assocBindings = [], facts = [], methods = [], isPub = false, declModule = "", declAt = -1
     };
     if not raw.startsWithAt(0, "@impldef:") { return (ok = false, def = emptyDef); }
     top := decodeParts(raw.slice(9, raw.length()));
@@ -383,6 +470,19 @@ pub decodeImplMeta := fn(raw: String): (ok: Bool, def: ImplDef) {
             });
         }
     }
+    mut factBindings: List<ImplFactBinding> = [];
+    if top.length() >= 12 {
+        rawFacts := decodeParts(top[11]);
+        loop rawFacts as rf {
+            fp := decodeParts(rf);
+            if fp.length() < 3 { continue; }
+            mut factBindings.pushBack(ImplFactBinding {
+                name = fp[0],
+                kind = fp[1],
+                valToken = fp[2]
+            });
+        }
+    }
     (ok = true, def = ImplDef {
         key = top[0],
         ifaceKey = top[1],
@@ -391,6 +491,7 @@ pub decodeImplMeta := fn(raw: String): (ok: Bool, def: ImplDef) {
         targetPattern = top[4],
         genericParams = top[5],
         assocBindings = assocBindings,
+        facts = factBindings,
         methods = methods,
         isPub = top[6] == "1",
         declModule = top[7],

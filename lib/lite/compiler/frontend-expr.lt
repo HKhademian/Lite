@@ -3961,6 +3961,17 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
                 }
                 return tplPropRes;
             }
+            factBoundIfaces := if not isTypeApp { lookupTypeParamBoundIfaces(aliases, name) } else {
+                emptyFI: List<String> = [];
+                emptyFI
+            };
+            factHit := types.findImplFactForConcrete(resolvedType, memberName, factBoundIfaces);
+            if factHit.ambiguous {
+                syntax.failAt(source, memberStart, prefix, "ambiguous compile-time fact " + memberName + " on " + types.displayKind(resolvedType));
+            }
+            if factHit.found {
+                return materializeImplFactParsed(target, source, memberStart, memberEnd, prefix, name + "." + memberName, factHit.kind, factHit.valToken, inferMode);
+            }
         }
         if numeric.isIntKind(typeOwnerKey) and memberName == "trunc" {
             openTrunc := syntax.expectSymbol(source, syntax.skipTrivia(source, memberEnd, prefix), "(", prefix);
@@ -17687,6 +17698,37 @@ allowedIfaces: List<String>, functions: List<FunctionInfo>): (found: Bool, opIdx
     (found = true, opIdx = opIdx, initBindings = initB)
 };
 
+/** Materializes a resolved per-`impl` compile-time fact token into a constant `Parsed` expression with zero runtime metadata. */
+materializeImplFactParsed := fn(target: String, source: String, memberStart: Int, memberEnd: Int, prefix: String, displayProp: String, factKind: String, valToken: String, inferMode: Bool): Parsed {
+    afterMember := syntax.skipTrivia(source, memberEnd, prefix);
+    if not inferMode and afterMember < source.length() and source.at(afterMember) == "(" and not types.isFnKind(factKind) {
+        syntax.failAt(source, memberStart, prefix, "compile-time fact " + displayProp + " is not callable");
+    }
+    var valInt := 0;
+    var valText := "";
+    var valCode := "";
+    if factKind == ir.VALUE_KIND_BOOL {
+        bVal := types.comptimeBoolValue(valToken);
+        valInt = if bVal { 1 } else { 0 };
+        valCode = ir.targetBoolLiteralCode(target, bVal);
+    } else if factKind == ir.VALUE_KIND_STRING {
+        sVal := types.comptimeStringValue(valToken);
+        valText = sVal;
+        valCode = ir.targetTextLiteralCode(target, sVal);
+    } else if numeric.isIntKind(factKind) {
+        nVal := types.comptimeIntValue(valToken);
+        valInt = nVal;
+        absDigits := if nVal == -9223372036854775808 { "9223372036854775808" } else if nVal < 0 { (0 - nVal).toText() } else { nVal.toText() };
+        rawLit := ir.targetIntLiteralCode(target, nVal, nVal < 0, absDigits);
+        valCode = ctx.assignValueCode(target, factKind, ir.VALUE_KIND_INT, rawLit);
+    } else if types.isEnumKind(factKind) and not types.isPayloadEnumKind(factKind) {
+        eIdx := types.comptimeEnumCaseIndex(valToken);
+        valInt = eIdx;
+        valCode = if target == ir.TARGET_C { "(" + types.cValueType(factKind) + ")" + eIdx.toText() } else { eIdx.toText() };
+    }
+    (kind = factKind, code = valCode, intValue = valInt, textValue = valText, constant = true, next = memberEnd)
+};
+
 /** Looks up a static `Type.PROP` or `Alias.PROP` local entry by explicit qualified name, nominal owner key, or scoped alias target kind. */
 findStaticTypeProperty := fn(source: String, errPos: Int, prefix: String, locals: List<Local>, qualName: String, ownerKey: String, targetKind: String, propName: String, inferMode: Bool): Int {
     if qualName =!= "" {
@@ -18680,6 +18722,22 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                                         }
                                         left = (kind = mp.kind, code = mp.code, intValue = mp.intValue, textValue = mp.textValue, constant = mp.constant, next = caseEnd);
                                         handledModMember = true;
+                                    } else if modTypeKind =!= "" {
+                                        modTplProp := evalOwnerPropTemplate(target, source, caseStart, caseEnd, prefix, modTypeKind, caseName, locals, functions, params, iifeDepth, inferMode, aliases);
+                                        if modTplProp.kind =!= "" {
+                                            left = modTplProp;
+                                            handledModMember = true;
+                                        } else {
+                                            emptyMFI: List<String> = [];
+                                            modFactHit := types.findImplFactForConcrete(modTypeKind, caseName, emptyMFI);
+                                            if modFactHit.ambiguous {
+                                                syntax.failAt(source, caseStart, prefix, "ambiguous compile-time fact " + caseName + " on " + types.displayKind(modTypeKind));
+                                            }
+                                            if modFactHit.found {
+                                                left = materializeImplFactParsed(target, source, caseStart, caseEnd, prefix, qualified + "." + caseName, modFactHit.kind, modFactHit.valToken, inferMode);
+                                                handledModMember = true;
+                                            }
+                                        }
                                     }
                                 }
                                 if not handledModMember {

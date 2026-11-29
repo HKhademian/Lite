@@ -4470,6 +4470,63 @@ pub tryResolveConcreteAssoc := fn(ownerKind: String, assocName: String): (found:
     (found = true, ambiguous = false, kind = distinctKinds[0])
 };
 
+/** Searches visible `impl`s of concrete `ownerKind` (optionally restricted to `allowedIfaces`) for a compile-time fact `factName`. */
+pub findImplFactForConcrete := fn(ownerKind: String, factName: String, allowedIfaces: List<String>): (found: Bool, ambiguous: Bool, kind: String, valToken: String) {
+    emptyRet := (found = false, ambiguous = false, kind = "", valToken = "");
+    if ownerKind == "" or factName == "" { return emptyRet; }
+    owner := typeOpOwnerKey(ownerKind);
+    if owner == "" { return emptyRet; }
+    candidates := interfaces.implIndicesForOwner(owner);
+    mut hitIfaces: List<String> = [];
+    var hitKind := "";
+    var hitVal := "";
+    loop candidates as ci {
+        imp := interfaces.getImpl(ci);
+        if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey { continue; }
+        mut bindings: Map<String, String>;
+        if not unifyImplPatternMut(imp.genericParams, imp.targetPattern, ownerKind, mut bindings) { continue; }
+        var allBound := true;
+        loop splitParamSpecs(imp.genericParams) as sp {
+            if not bindings.has(sp.name) { allBound = false; break; }
+        }
+        if not allBound { continue; }
+        var boundsOk := true;
+        loop splitParamSpecs(imp.genericParams) as sp {
+            if isTypeConstraintKind(sp.kind) {
+                cKind := substCanonicalKind(imp.genericParams, typeConstraintUnion(sp.kind), bindings);
+                if not typeSatisfiesConstraint(bindings.getOr(sp.name, ""), cKind) {
+                    boundsOk = false;
+                    break;
+                }
+            }
+        }
+        if not boundsOk { continue; }
+        impArgs := if imp.ifaceArgsCsv == "" {
+            emptyA: List<String> = [];
+            emptyA
+        } else {
+            splitTopLevelKinds(imp.ifaceArgsCsv)
+        };
+        mut subArgs: List<String> = [];
+        loop impArgs as ia {
+            mut subArgs.pushBack(if imp.genericParams =!= "" { substCanonicalKind(imp.genericParams, ia, bindings) } else { ia });
+        }
+        instIface := buildInterfaceKind(imp.ifaceKey, subArgs);
+        if allowedIfaces.length() > 0 and not allowedIfaces.contains(instIface) { continue; }
+        fb := interfaces.findFactInImpl(imp, factName);
+        if fb.found {
+            if not hitIfaces.contains(instIface) {
+                mut hitIfaces.pushBack(instIface);
+                hitKind = if imp.genericParams =!= "" { substCanonicalKind(imp.genericParams, fb.fact.kind, bindings) } else { fb.fact.kind };
+                hitVal = fb.fact.valToken;
+            }
+        }
+    }
+    if hitIfaces.length() == 0 { return emptyRet; }
+    if hitIfaces.length() > 1 { return (found = false, ambiguous = true, kind = "", valToken = ""); }
+    (found = true, ambiguous = false, kind = hitKind, valToken = hitVal)
+};
+
 /** Resolves `genericParam.assocName` via `genericParam`'s interface bounds in `genericType`. */
 findGenericParamAssocIface := fn(genericType: String, paramName: String, assocName: String): (ok: Bool, ifaceKind: String, errMsg: String) {
     cKind := typeParamConstraintKind(genericType, paramName);
