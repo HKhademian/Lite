@@ -1415,7 +1415,7 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                 pubHead := syntax.scanAttachedOwnerHead(source, declStart, prefix);
                 if pubHead.ok {
                     valStart := syntax.skipTrivia(source, pubHead.colonEqPos + 2, prefix);
-                    qualName := (if pubHead.isParen { "$paren@" + declStart.toText() } else { pubHead.ownerName }) + "." + pubHead.opName;
+                    qualName := (if pubHead.isParen { "_paren_" + declStart.toText() } else { pubHead.ownerName }) + "." + pubHead.opName;
                     if source.wordAt(valStart, "fn") {
                         mut decls.pushBack((kind = ir.DECL_KIND_PUB_TYPE_OP, name = qualName, runtime = "", code = "", intValue = declStart, textValue = ""));
                     } else {
