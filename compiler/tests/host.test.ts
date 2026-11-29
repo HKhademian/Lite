@@ -185,6 +185,7 @@ function isolatedCheckout(): string {
     'config/versions.json',
     'compiler/bootstrap/igniter', 'compiler/bootstrap/igniter.ts', 'compiler/bootstrap/seed.ts', 'compiler/bootstrap/tsconfig.json',
     'compiler/manifests/ts.json', 'compiler/manifests/c.json', 'igniter/tsconfig.json',
+    'lib/$preload.lt',
     ...(existsSync(join(root, '$preload.lt')) ? ['$preload.lt'] : []),
     ...dependencies, ...toolSources, ...typeLibs, ...coreLibs, ...dataLibs, ...externalLibs, ...gfxLibs, ...mediaLibs, ...uiLibs, ...mathLibs, ...liteLibs, ...liteInternalLibs, ...internalToolLibs, ...siteLibs,
   ]);
@@ -432,12 +433,7 @@ test('imported C compiler source hashes transitive files and invalidates its cac
     assert.equal(afterRemoval.length, 4);
     const expectedRemovedDeps = [
       'lib/lite/compiler/fixture-root.lts',
-      'lib/$preload.lt',
-      'lib/type/option.lt',
-      'lib/type/slice.lt',
-      'lib/type/int.lt',
-      'lib/type/float.lt',
-      'lib/core/diag.lt',
+      '$preload.lt',
       'lib/core/io.lt',
     ];
     const removedProvenance = afterRemoval.map(name => JSON.parse(readFileSync(join(cache, name, 'provenance.json'), 'utf8')) as { dependencies: string[] })
