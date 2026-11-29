@@ -3,7 +3,7 @@
   "kind": "example",
   "source": {
     "file": "../../../../../examples/types/interfaces/interfaces-and-dyn.lts",
-    "hash": "sha256:f594d93cdb4aa49193613ce2a2a890d2c1428680a866be5dc7a138589ed9c9cb"
+    "hash": "sha256:2cbfd292eb5ccfc722e534bb3758f113aa41335a7e0fafa64159282733839bb5"
   },
   "features": [
     "feature.types.interfaces.nominal-and-dyn"

@@ -3,7 +3,7 @@
   "kind": "showcase",
   "source": {
     "file": "../../../../../showcases/types/interfaces/interfaces-contexts-and-overloads.lts",
-    "hash": "sha256:0b6e200dfd09ec15dc11b94a9bc94b4773204a958acb04e3642000091a4eb217"
+    "hash": "sha256:012b3c77565a755003a3a9d1f7ba725d7df7fdcbebfe180a7918c0e376a41a30"
   },
   "features": [
     "feature.types.interfaces.nominal-and-dyn",

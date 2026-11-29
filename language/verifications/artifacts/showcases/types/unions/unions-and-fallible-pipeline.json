@@ -3,7 +3,7 @@
   "kind": "showcase",
   "source": {
     "file": "../../../../../showcases/types/unions/unions-and-fallible-pipeline.lts",
-    "hash": "sha256:85819d96c18ff7da04955d3855ce9074af97d949e6ffabb9202664e3ff1bffca"
+    "hash": "sha256:8fd0f812fc1f0b59897f56ee194b2e254b6e1cd6ce1dc912c1d8adb9a8e1fea9"
   },
   "features": [
     "feature.types.unions.unions-and-fallibles",

@@ -3,7 +3,7 @@
   "kind": "feature",
   "source": {
     "file": "nominal-and-dyn.lts",
-    "hash": "sha256:95ba231d80aace4037bb35d339a07e148b698f1dd77b86dabd4ee36162ab8036"
+    "hash": "sha256:678ce540b98c91644bac95b3eb01d83b12031cce5895eb5e829e6e371537623e"
   },
   "features": [
     "feature.types.interfaces.nominal-and-dyn"

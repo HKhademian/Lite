@@ -3,7 +3,7 @@
   "kind": "example",
   "source": {
     "file": "../../../../../examples/types/unions/unions-and-fallibles.lts",
-    "hash": "sha256:13a2ff6cc1cd818399425c7fc842666a390944d2721daf7f8807452924841115"
+    "hash": "sha256:bd4240cd3d04ad3ac24389d2854c19657b4adb975e01a3fd4053f29fb768954a"
   },
   "features": [
     "feature.types.unions.unions-and-fallibles"
