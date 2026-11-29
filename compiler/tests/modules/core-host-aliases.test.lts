@@ -19,7 +19,10 @@ tsComp := selTs.path;
 cComp := selC.path;
 
 /* core integer operations are available through a module alias */
-coreIntName := path.join(root, "compiler/tests/fixtures/core-int-alias.lts");
+userFixtureTmp := fs.makeTempDir("lite-host-alias-user-");
+test.check("makeTempDir userFixture", userFixtureTmp.ok);
+userFixtureDir := fs.realPath(userFixtureTmp.path).path;
+coreIntName := path.join(userFixtureDir, "core-int-alias.lts");
 coreIntSrc :=
 "io := import \"core/io\"; integer := import \"type/int\";\n" +
 "sum := 40.checkedAdd(2);\n" +
@@ -27,7 +30,7 @@ coreIntSrc :=
 compilerTest.assertCompileRunTsNamed(root, tsComp, "type/int alias", coreIntSrc, coreIntName, "42 true\n");
 
 /* imported output aliases preserve the heterogeneous host-output contract */
-fixtureName := path.join(root, "compiler/tests/fixtures/core-host-io.lts");
+fixtureName := path.join(userFixtureDir, "core-host-io.lts");
 hostIoSrc :=
 "io := import \"core/io\";\n" +
 "outputLine := fn(text: String): Int { 99 };\n" +
@@ -98,5 +101,6 @@ compilerTest.assertCompileRunTsNamed(root, tsComp, "import public value", fs.rea
 compilerTest.assertCompileErrorContainsNamed(root, tsComp, "import private value rejected", "io := import \"core/io\"; math := import \"./math.lts\"; io.outputLine(math.privateBase);", valRoot, "unknown module member math.privateBase");
 compilerTest.assertCompileErrorContainsNamed(root, tsComp, "import value reassignment rejected", "math := import \"./math.lts\"; math.answer = 43;", valRoot, "module members are immutable");
 _rmVal := fs.remove(valDir);
+_rmUserFix := fs.remove(userFixtureDir);
 
 test.done("modules/core-host-aliases");
