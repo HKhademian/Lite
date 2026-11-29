@@ -1,12 +1,7 @@
 /* Core fixed-length array type (`Array<T, N>`) and operations. */
 
 { Index, IndexMut } := import "./indexable";
-
-/** Closed numeric scalar constraint supported by `Array.sort`. */
-ArrayOrderedScalar := alias Int | Int8 | Int16 | Int32 | Float | Float32;
-
-/** Closed equatable scalar constraint supported by `Array.indexOf`, `Array.contains`, and `Array.dedup`. */
-ArrayEquatable := alias ArrayOrderedScalar | String | Bool;
+{ Equatable, Comparable } := import "./comparable";
 
 /** Host-provided inline fixed-length value array `[T; N]` / `Array<T, N>`. */
 pub Array := distinct<T: Type, N: Int> #host;
@@ -64,7 +59,7 @@ pub Array<String, N>.join := fn(values: Self, separator: String): String {
 };
 
 /** Returns the zero-based index of `target` in `values`, or -1 when absent. */
-pub Array<T: Type<ArrayEquatable>, N>.indexOf := fn(values: Self, target: T): Int {
+pub Array<T: Type<Equatable>, N>.indexOf := fn(values: Self, target: T): Int {
     loop 0..values.length() as i {
         if values[i] == target { return i; }
     }
@@ -72,7 +67,7 @@ pub Array<T: Type<ArrayEquatable>, N>.indexOf := fn(values: Self, target: T): In
 };
 
 /** True when `values` contains `target`. */
-pub Array<T: Type<ArrayEquatable>, N>.contains := fn(values: Self, target: T): Bool {
+pub Array<T: Type<Equatable>, N>.contains := fn(values: Self, target: T): Bool {
     values.indexOf(target) >= 0
 };
 
@@ -137,8 +132,8 @@ pub Array<T, N>.filter := fn(values: Self, pred: fn(T): Bool): List<T> {
     out
 };
 
-/** Returns unique elements of `values` preserving first-seen order in O(n). */
-pub Array<T: Type<ArrayEquatable>, N>.dedup := fn(values: Self): List<T> {
+/** Returns unique elements of `values` preserving first-seen order. */
+pub Array<T: Type<Equatable>, N>.dedup := fn(values: Self): List<T> {
     values.toList().dedup()
 };
 
@@ -147,14 +142,14 @@ pub Array<T, N>.sortBy := fn(values: Self, lessOrEqual: fn(T, T): Bool): List<T>
     values.toList().sortBy(lessOrEqual)
 };
 
-/** Returns a new sorted ascending `List<T>` copy of numeric scalar `values`. */
-pub Array<T: Type<ArrayOrderedScalar>, N>.sort := fn(values: Self): List<T> {
+/** Returns a new sorted ascending `List<T>` copy of `Comparable` `values`. */
+pub Array<T: Type<Comparable>, N>.sort := fn(values: Self): List<T> {
     values.toList().sort()
 };
 
 /** Returns a new lexicographically sorted ascending `List<String>` copy of `values`. */
 pub Array<String, N>.sortTexts := fn(values: Self): List<String> {
-    values.toList().sortTexts()
+    values.toList().sort()
 };
 
 /** Built-in indexed read conformance for fixed arrays `[T; N]` (`fn<C: Type<Index<Int, T>>>`). */

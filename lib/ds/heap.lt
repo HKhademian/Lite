@@ -1,5 +1,14 @@
 /** Binary heaps and generic keyed priority queues (`ds/heap`) for timers, schedulers, and pathfinding. */
 
+{ Comparable } := import "type/comparable";
+
+/** Generic fixed-capacity binary heap storing any `Comparable` element type `T`. */
+pub Heap := record<T: Type<Comparable>> {
+    data: List<T>;
+    cap: Int;
+    isMax: Bool;
+}
+
 /** Entry stored in a keyed `PriorityQueue<T>`. */
 pub PQEntry := record<T: Type> {
     priority: Int;
@@ -276,4 +285,104 @@ pub PriorityQueue<T>.clear := fn(pq: mut Self): Unit {
     ei: List<T> = [];
     pq.prios = ep;
     pq.items = ei;
+};
+
+/* ============================================================================
+ * Generic Heap<T: Type<Comparable>>
+ * ============================================================================ */
+
+genericHeapBetter := fn<T: Type<Comparable>>(a: T, b: T, isMax: Bool): Bool {
+    if isMax { a > b } else { a < b }
+};
+
+/** Creates a generic fixed-capacity binary min-heap for any `Comparable` type `T`. */
+pub Heap<T: Type<Comparable>>.min := fn(capacity: Int): Self {
+    cap := if capacity < 1 { 1 } else { capacity };
+    empty: List<T> = [];
+    Self { data = empty, cap = cap, isMax = false }
+};
+
+/** Creates a generic fixed-capacity binary max-heap for any `Comparable` type `T`. */
+pub Heap<T: Type<Comparable>>.max := fn(capacity: Int): Self {
+    cap := if capacity < 1 { 1 } else { capacity };
+    empty: List<T> = [];
+    Self { data = empty, cap = cap, isMax = true }
+};
+
+/** Inserts `value` into generic heap `h` in O(log n); returns `false` if full. */
+pub Heap<T: Type<Comparable>>.push := fn(h: mut Self, value: T): Bool {
+    cnt := h.data.length();
+    if cnt >= h.cap { return false; }
+    mut buf: List<T> = h.data;
+    mut buf.pushBack(value);
+    var idx := cnt;
+    loop idx > 0 {
+        parent := (idx - 1) / 2;
+        pv := buf[parent];
+        cv := buf[idx];
+        if genericHeapBetter(cv, pv, h.isMax) {
+            mut buf.setAt(parent, cv);
+            mut buf.setAt(idx, pv);
+            idx = parent;
+        } else {
+            break;
+        }
+    }
+    h.data = buf;
+    true
+};
+
+/** Removes and returns the root element of `h` in O(log n). */
+pub Heap<T: Type<Comparable>>.pop := fn(h: mut Self): Option<T> {
+    cnt := h.data.length();
+    if cnt <= 0 { return .None; }
+    mut buf: List<T> = h.data;
+    top := buf[0];
+    last := mut buf.popBack();
+    nextCnt := buf.length();
+    if nextCnt > 0 {
+        mut buf.setAt(0, last);
+        var idx := 0;
+        loop true {
+            left := (idx * 2) + 1;
+            right := left + 1;
+            var best := idx;
+            if left < nextCnt and genericHeapBetter(buf[left], buf[best], h.isMax) {
+                best = left;
+            }
+            if right < nextCnt and genericHeapBetter(buf[right], buf[best], h.isMax) {
+                best = right;
+            }
+            if best == idx { break; }
+            tmp := buf[idx];
+            mut buf.setAt(idx, buf[best]);
+            mut buf.setAt(best, tmp);
+            idx = best;
+        }
+    }
+    h.data = buf;
+    .Some(top)
+};
+
+/** Returns the root element of `h` without removing it in O(1). */
+pub Heap<T: Type<Comparable>>.peek := fn(h: Self): Option<T> {
+    if h.data.length() == 0 { .None } else { .Some(h.data[0]) }
+};
+
+/** Returns the number of elements currently in `h`. */
+pub Heap<T: Type<Comparable>>.count := fn(h: Self): Int { h.data.length() };
+
+/** Returns the maximum capacity of `h`. */
+pub Heap<T: Type<Comparable>>.capacity := fn(h: Self): Int { h.cap };
+
+/** True when `h` contains zero elements. */
+pub Heap<T: Type<Comparable>>.isEmpty := fn(h: Self): Bool { h.data.length() == 0 };
+
+/** True when `h` has reached capacity. */
+pub Heap<T: Type<Comparable>>.isFull := fn(h: Self): Bool { h.data.length() >= h.cap };
+
+/** Clears `h` in O(1). */
+pub Heap<T: Type<Comparable>>.clear := fn(h: mut Self): Unit {
+    empty: List<T> = [];
+    h.data = empty;
 };

@@ -1,7 +1,7 @@
 /** Generic flat-backed 2D grids (`ds/grid`) for tilemaps, cellular automata, and board games. */
 
 diag := import "core/diag";
-{ Equatable } := import "type/list";
+{ Equatable } := import "type/comparable";
 { Index, IndexMut } := import "type/indexable";
 
 /** Generic flat-backed 2D row-major grid storing `T` values. */

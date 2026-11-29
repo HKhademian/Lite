@@ -1,7 +1,7 @@
 /* Standard built-in collection and slice prelude (`Array`, `List`, `Map`, `Set`, `Slice`). */
 
 pub { Array } := import "./array";
-pub { List, OrderedScalar, Equatable } := import "./list";
+pub { List } := import "./list";
 pub { Map } := import "./map";
 pub { Set } := import "./set";
 pub { Slice } := import "./slice";

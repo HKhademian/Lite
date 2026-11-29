@@ -2,6 +2,8 @@
 
 test := import "core/test";
 { Ordering, Equatable, Comparable } := import "type/comparable";
+{ Grid } := import "ds/grid";
+{ Heap } := import "ds/heap";
 
 /* 1. Ordering helpers and conformances */
 test.check("Ordering.Less.isLess", Ordering.Less.isLess());
@@ -89,5 +91,41 @@ test.check("Version.eq", sameOf(v1, Version { major = 1, minor = 2 }) and not sa
 test.check("Version.cmp via generic minOf", minOf(v2, v1).eq(v1) and minOf(v3, v2).eq(v2));
 test.checkInt("Int via generic minOf", 3, minOf(7, 3));
 test.checkText("String via generic minOf", "alpha", minOf("beta", "alpha"));
+
+/* 6. Generalized collections with custom Equatable / Comparable records */
+vs: List<Version> = [v3, v1, v2, Version { major = 1, minor = 2 }];
+sortedVs := vs.sort();
+test.check("List<Version>.sort order", sortedVs[0] == v1 and sortedVs[1] == v1 and sortedVs[2] == v2 and sortedVs[3] == v3);
+test.checkInt("List<Version>.indexOf", 2, vs.indexOf(v2));
+test.check("List<Version>.contains", vs.contains(v3) and not vs.contains(Version { major = 9, minor = 9 }));
+dedupVs := vs.dedup();
+test.checkInt("List<Version>.dedup length", 3, dedupVs.length());
+test.check("List<String>.sort directly", ["pear", "apple", "fig"].sort().join(",") == "apple,fig,pear");
+
+arrVs: [Version; 3] = [v3, v1, v2];
+test.check("Array<Version, 3>.sort", arrVs.sort()[0] == v1 and arrVs.sort()[2] == v3);
+test.checkInt("Array<Version, 3>.indexOf", 1, arrVs.indexOf(v1));
+test.check("Array<Version, 3>.contains", arrVs.contains(v2));
+
+mut g := Grid<Version>.create(2, 2, v1);
+test.check("Grid<Version>.set", mut g.set(1, 0, v2));
+test.checkInt("Grid<Version>.countValue", 3, g.countValue(v1));
+test.checkInt("Grid<Version>.countValue v2", 1, g.countValue(v2));
+
+mut minH := Heap<Version>.min(8);
+test.check("Heap<Version>.min push 1", mut minH.push(v3));
+test.check("Heap<Version>.min push 2", mut minH.push(v1));
+test.check("Heap<Version>.min push 3", mut minH.push(v2));
+test.check("Heap<Version>.min pop 1", mut minH.pop().unwrapOr(v3) == v1);
+test.check("Heap<Version>.min pop 2", mut minH.pop().unwrapOr(v3) == v2);
+test.check("Heap<Version>.min pop 3", mut minH.pop().unwrapOr(v1) == v3);
+
+mut maxH := Heap<Version>.max(8);
+test.check("Heap<Version>.max push 1", mut maxH.push(v1));
+test.check("Heap<Version>.max push 2", mut maxH.push(v3));
+test.check("Heap<Version>.max push 3", mut maxH.push(v2));
+test.check("Heap<Version>.max pop 1", mut maxH.pop().unwrapOr(v1) == v3);
+test.check("Heap<Version>.max pop 2", mut maxH.pop().unwrapOr(v1) == v2);
+test.check("Heap<Version>.max pop 3", mut maxH.pop().unwrapOr(v3) == v1);
 
 test.done("type-comparable");

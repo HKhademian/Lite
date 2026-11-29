@@ -4,15 +4,10 @@ _map := import "./map";
 _set := import "./set";
 { Byte } := import "./uint";
 { Index, IndexMut } := import "./indexable";
+{ Equatable, Comparable } := import "./comparable";
 
 /** Host-provided growable owning array container `List<T>`. */
 pub List := distinct<T: Type> #host;
-
-/** Closed numeric scalar constraint supported by `List.sort`. */
-pub OrderedScalar := alias Int | Int8 | Int16 | Int32 | Float | Float32;
-
-/** Closed equatable scalar constraint supported by `List.indexOf`, `List.contains`, and `List.dedup`. */
-pub Equatable := alias OrderedScalar | String | Bool;
 
 /** Appends `value` to the end of `values`. */
 pub List<T>.pushBack := fn(values: mut Self, value: T): Unit #host;
@@ -137,8 +132,8 @@ pub List<T>.sortBy := fn(values: Self, lessOrEqual: fn(T, T): Bool): Self {
     src
 };
 
-/** Returns a new sorted ascending copy of numeric scalar `values` using stable O(n log n) merge sort. */
-pub List<T: Type<OrderedScalar>>.sort := fn(values: Self): Self {
+/** Returns a new sorted ascending copy of `Comparable` `values` using stable O(n log n) merge sort. */
+pub List<T: Type<Comparable>>.sort := fn(values: Self): Self {
     n := values.length();
     if n <= 1 { return values; }
     var mut src: List<T> = values;
@@ -178,41 +173,7 @@ pub List<T: Type<OrderedScalar>>.sort := fn(values: Self): Self {
 
 /** Returns a new lexicographically sorted ascending copy of `values` using stable O(n log n) merge sort. */
 pub List<String>.sortTexts := fn(values: Self): Self {
-    n := values.length();
-    if n <= 1 { return values; }
-    var mut src: List<String> = values;
-    var width := 1;
-    loop width < n {
-        mut dst: List<String> = [];
-        var left := 0;
-        loop left < n {
-            mid := if left + width < n { left + width } else { n };
-            right := if left + width * 2 < n { left + width * 2 } else { n };
-            var i := left;
-            var j := mid;
-            loop i < mid and j < right {
-                if src[i].lessOrEqual(src[j]) {
-                    mut dst.pushBack(src[i]);
-                    i += 1;
-                } else {
-                    mut dst.pushBack(src[j]);
-                    j += 1;
-                }
-            }
-            loop i < mid {
-                mut dst.pushBack(src[i]);
-                i += 1;
-            }
-            loop j < right {
-                mut dst.pushBack(src[j]);
-                j += 1;
-            }
-            left += width * 2;
-        }
-        src = dst;
-        width = width * 2;
-    }
-    src
+    values.sort()
 };
 
 /** Returns the index of `target` in `values`, or -1 when absent. */
@@ -230,13 +191,11 @@ pub List<T: Type<Equatable>>.contains := fn(values: Self, target: T): Bool {
     values.indexOf(target) >= 0
 };
 
-/** Returns unique elements of `values` preserving first-seen order in O(n). */
+/** Returns unique elements of `values` preserving first-seen order. */
 pub List<T: Type<Equatable>>.dedup := fn(values: Self): Self {
-    mut seen: Set<T>;
     mut out: List<T> = [];
     loop values as value {
-        if not seen.has(value) {
-            mut seen.add(value);
+        if not out.contains(value) {
             mut out.pushBack(value);
         }
     }
