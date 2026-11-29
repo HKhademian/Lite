@@ -1,6 +1,12 @@
 /** Phase 10 lexical context slot codecs, canonical `Ctx<...>` helpers, and ambient `$context.lt` / callable context registries. */
 
 tb := import "core/text-builder";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
 
 /** One resolved context slot requirement inside canonical `Ctx<slot:Kind,...>`. */
 pub CtxSlot := record {

@@ -3,6 +3,11 @@
 numeric := import "./numeric-literals";
 tsLiteral := import "./ts-literals";
 cLiteral := import "./c-literals";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Set } := import "type/set";
 
 /** One parsed expression: target `code`, checked compile-time value, whether that value is a constant, and the next source position. */
 pub Parsed := alias (kind: String, code: String, intValue: Int, textValue: String, constant: Bool, next: Int);

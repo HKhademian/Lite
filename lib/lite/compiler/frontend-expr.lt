@@ -24,6 +24,13 @@ sliceBorrows := import "./slice-borrows";
 comptimeEval := import "./comptime-eval";
 textLib := import "type/string";
 tb := import "core/text-builder";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
 
 /** One parsed expression matching `frontend-ir.Parsed`. */
 Parsed := alias (kind: String, code: String, intValue: Int, textValue: String, constant: Bool, next: Int);

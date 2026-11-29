@@ -5,6 +5,10 @@ fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
 json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 /** Resolves the Node executable path from `LITE_NODE`, `proc.execPath()`, or `"node"`. */
 pub nodeExecPath := fn(): String {

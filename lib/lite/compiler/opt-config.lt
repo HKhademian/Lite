@@ -2,6 +2,11 @@
 
 
 /** Native optimization preset class (`-O0`, `-O1`, `-O2`, `-O3`, `-Os`, `-Oc`). */
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
 pub OptClass := enum { O0; O1; O2; O3; Os; Oc; };
 
 /** Emitted code formatting style (`--emit-format`). */

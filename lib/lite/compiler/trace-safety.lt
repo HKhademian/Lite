@@ -7,6 +7,12 @@ ir := import "./frontend-ir";
 sym := import "./symbol-table";
 syntax := import "./frontend-syntax";
 types := import "./frontend-types";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Set } := import "type/set";
 
 /** One local visible to later statements matching `frontend-ir.Local`. */
 Local := alias (name: String, runtime: String, kind: String, mutable: Bool, writable: Bool, depth: Int, constant: Bool, code: String, intValue: Int, textValue: String, initState: String);

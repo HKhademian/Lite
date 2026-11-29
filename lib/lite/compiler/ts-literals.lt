@@ -2,6 +2,10 @@
 
 numeric := import "./numeric-literals";
 tb := import "core/text-builder";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 /** Maps a restricted Lite scalar kind to its TypeScript type. */
 pub tsScalarType := fn(kind: String): String {

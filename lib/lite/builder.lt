@@ -6,6 +6,10 @@ proc := import "core/process";
 tb := import "core/text-builder";
 mdHtml := import "data/markdown-html";
 toolHost := import "./internal/tool-host";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 /** Supported output target platform for `buildScript`. */
 pub TargetPlatform := enum { Native; Macos; Linux; Windows; Headless; Web; };

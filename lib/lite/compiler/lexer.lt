@@ -5,6 +5,12 @@ diag := import "core/diag";
 numeric := import "./numeric-literals";
 io := import "core/io";
 tb := import "core/text-builder";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 /** Lexical token classification. */
 pub TokenKind := enum {

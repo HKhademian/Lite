@@ -2,6 +2,10 @@
 
 numeric := import "./numeric-literals";
 tb := import "core/text-builder";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 /** Formats a checked Int value as a C signed 64-bit literal (`INT64_C`, `INT64_MIN`). */
 pub intLiteralCode := fn(value: Int, negative: Bool, digits: String): String {

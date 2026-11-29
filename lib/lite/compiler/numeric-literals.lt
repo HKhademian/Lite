@@ -1,4 +1,7 @@
 /** Resolves the three public 64-bit numeric synonyms, or returns empty text for any other spelling. Shared by the frontend and normalized parser/checker phases. */
+{ Bool } := import "type/bool";
+{ Int8, Int, Int16 } := import "type/int";
+{ String } := import "type/string";
 
 pub KIND_INT1 := "Int1";
 pub KIND_INT2 := "Int2";

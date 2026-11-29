@@ -5,6 +5,10 @@ text := import "type/string";
 path := import "core/path";
 json := import "data/json";
 { TextBuilder } := import "core/text-builder";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 /** Strips leading block-comment delimiters, trailing close markers, and per-line `*` prefixes from a block comment body. */
 cleanDocComment := fn(rawComment: String): String {

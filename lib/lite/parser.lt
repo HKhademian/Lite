@@ -3,6 +3,10 @@
 lex := import "./compiler/lexer";
 impl := import "./compiler/parser";
 pub { NodeKind, Node, Nodes } := import "./compiler/parser";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
 
 /** Returns the count of tokens up to and including the first EOF token. */
 pub tokenCount := fn(tokens: lex.Tokens): Int {

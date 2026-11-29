@@ -2,6 +2,11 @@
 
 impl := import "./compiler/comptime-eval";
 pub { FlowKind, CtCell, CtOutcome, EffectCheckResult } := import "./compiler/comptime-eval";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 /** Type alias entry passed into compile-time evaluators. */
 pub AliasDecl := alias (name: String, target: String, at: Int, end: Int, depth: Int);

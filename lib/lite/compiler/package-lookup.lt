@@ -2,6 +2,8 @@
 
 fs := import "core/file";
 path := import "core/path";
+{ Bool } := import "type/bool";
+{ String } := import "type/string";
 
 isStopBoundary := fn(normDir: String): Bool {
     normDir == ""

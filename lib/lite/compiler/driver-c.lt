@@ -8,6 +8,10 @@ diagLib := import "core/diag";
 fs := import "core/file";
 io := import "core/io";
 proc := import "core/process";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 /** Runs the C emitter over one parsed CLI argument list (`--stdin`, file path, `--out`, `--trace-json`, `--builtin-mode`, `-O...`, `-f...`). */
 pub run := fn(args: List<String>): Unit {

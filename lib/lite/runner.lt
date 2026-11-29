@@ -5,6 +5,10 @@ path := import "core/path";
 proc := import "core/process";
 { TextBuilder } := import "core/text-builder";
 toolHost := import "./internal/tool-host";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 /** Execution target backend for `runScript` (`Ts` or `C`). */
 pub RunTarget := enum { Ts; C; };

@@ -18,6 +18,16 @@ ctx := import "./frontend-context";
 interfaces := import "./interfaces";
 sym := import "./symbol-table";
 generics := import "./generics";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ UnsignedInt64 } := import "type/uint";
+{ Float } := import "type/float";
+{ String } := import "type/string";
+{ Array } := import "type/array";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
 
 /** Transparent type alias matching `frontend-ir.AliasDecl`. */
 AliasDecl := alias (name: String, target: String, at: Int, end: Int, depth: Int);

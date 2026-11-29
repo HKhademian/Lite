@@ -5,6 +5,12 @@ numeric := import "./numeric-literals";
 ir := import "./frontend-ir";
 types := import "./frontend-types";
 contexts := import "./contexts";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
 
 /** Local alias for `ir.Item`. */
 Item := alias ir.Item;

@@ -9,6 +9,12 @@ overloads := import "./overloads";
 generics := import "./generics";
 hostFs := import "./host-fs";
 comptimeEval := import "./comptime-eval";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Set } := import "type/set";
 /* Initial source graph traversal for the generated TypeScript compiler. */
 
 /** True when the graph has entered one canonical source path. */

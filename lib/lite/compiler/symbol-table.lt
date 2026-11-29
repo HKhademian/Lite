@@ -1,6 +1,13 @@
 /** Scoped O(1) symbol-table index with undo-stack lexical shadowing and trace-safety invariants. */
 
 ir := import "./frontend-ir";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
 
 /** Local alias for `ir.Local`. */
 Local := alias ir.Local;

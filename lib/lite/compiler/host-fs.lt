@@ -10,6 +10,12 @@ tb := import "core/text-builder";
 frontend := import "./frontend";
 optCfg := import "./opt-config";
 pkgLookup := import "./package-lookup";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Set } := import "type/set";
 
 /** Parses I/O and trace CLI flags and positional file target for TS and C compiler drivers without reading `io.inputArgs()`. */
 pub parseCompilerFlags := fn(rawArgs: List<String>): (

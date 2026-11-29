@@ -3,6 +3,10 @@
 diagLib := import "core/diag";
 ir := import "./frontend-ir";
 types := import "./frontend-types";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 /** One parsed item entry matching `frontend-ir.Item`. */
 Item := alias (kind: String, name: String, runtime: String, code: String, intValue: Int, textValue: String);

@@ -4,6 +4,12 @@ tb := import "core/text-builder";
 contexts := import "./contexts";
 types := import "./frontend-types";
 generics := import "./generics";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
 
 mut fnSigByRuntime: Map<String, String>;
 mut fnGenByRuntime: Map<String, String>;

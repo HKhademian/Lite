@@ -2,6 +2,8 @@
 
 impl := import "./compiler/lexer";
 pub { Token, Tokens, TokenKind } := import "./compiler/lexer";
+{ Unit } := import "type/unit";
+{ String } := import "type/string";
 
 /** Scans Lite `source` into tokens using `prefix` for source-located diagnostics. */
 pub tokenize := fn(source: String, prefix: String): Tokens {

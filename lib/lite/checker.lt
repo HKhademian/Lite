@@ -3,6 +3,8 @@
 lex := import "./compiler/lexer";
 impl := import "./compiler/check";
 pub { SymbolKind, Symbol, Symbols } := import "./compiler/check";
+{ Unit } := import "type/unit";
+{ String } := import "type/string";
 
 /** Checks tokenized Lite `tokens` and returns top-level symbols in source order. */
 pub checkSource := fn(tokens: lex.Tokens, prefix: String): Symbols {

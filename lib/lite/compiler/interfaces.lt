@@ -1,6 +1,13 @@
 /** Nominal interface definitions, explicit conformance (`impl`) registry, and cross-module metadata codecs. */
 
 tb := import "core/text-builder";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
 
 /** One associated type declaration in an interface (`Name: Type[<Bound>] [= Default]`). */
 pub InterfaceAssocType := record {

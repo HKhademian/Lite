@@ -11,6 +11,9 @@ pub { OptClass, EmitFormat, SourceMapMode, OptConfig } := import "./compiler/opt
 fs := import "core/file";
 io := import "core/io";
 proc := import "core/process";
+{ Bool } := import "type/bool";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 /** Code generation target backend (`Ts` or `C`). */
 pub Target := enum { Ts; C; };

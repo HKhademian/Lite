@@ -1,6 +1,10 @@
 /** Shared token-aware structured formatter for emitted TypeScript and C11 target code. */
 
 tb := import "core/text-builder";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 /** True when `name` is a clean ASCII target identifier that cannot collide with JS/TS/C keywords or standard headers. */
 pub isSafeTargetIdent := fn(name: String, isC: Bool): Bool {
