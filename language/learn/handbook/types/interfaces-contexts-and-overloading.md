@@ -4,7 +4,7 @@ Lite separates data declarations from behavior contracts (`interface` / `impl`),
 
 ## Nominal `interface`, `impl`, Associated Types, & Defaults
 
-Declare a contract with `interface { ... }`—including method signatures, associated types (`Item: Type`), and optional default method bodies—then opt concrete types in explicitly with `impl Interface for Type`. Use bounded generics (`fn<T: Iface>(x: T)`) for zero-vtable static specialization, or `dyn Interface` / `mut dyn Interface` for borrowed 16-byte fat-pointer dispatch:
+Declare a contract with `interface { ... }`—including method signatures, associated types (`Item: Type`), and optional default method bodies—then opt concrete types in explicitly with target-first `impl Type as Interface`. Use bounded generics (`fn<T: Type<Iface>>(x: T)`) or bare interface parameters (`fn(x: Interface)` / `fn(x: mut Interface)`), where the compiler specializes concrete calls directly and uses tagged or implementation-table dispatch only when runtime selection is needed:
 
 ```lite
 io := import "core/io";
@@ -20,26 +20,26 @@ Source := interface {
 };
 
 Meter := record { scale: Int = 1; };
-impl Show for Meter {
+impl Meter as Show {
     unitName := fn(self: Meter): String { "m*" + self.scale.toText() };
 };
-impl Source for Meter {
+impl Meter as Source {
     Item := Int;
     nextVal := fn(self: Meter): Int { self.scale * 10 };
 };
 
 Pixel := record { dpi: Int = 96; };
-impl Show for Pixel {
+impl Pixel as Show {
     unitName := fn(self: Pixel): String { "px@" + self.dpi.toText() };
     describe := fn(self: Pixel): String { "screen:" + self.unitName() };
 };
 
 readFirst := fn<T: Type<Source>>(src: T): T.Item { src.nextVal() };
-printDyn := fn(x: dyn Show): String { x.describe() };
+printShow := fn(x: Show): String { x.describe() };
 
 m := Meter { scale = 10 };
 p := Pixel { dpi = 144 };
-io.outputLine(readFirst(m), m.describe(), printDyn(p));
+io.outputLine(readFirst(m), m.describe(), printShow(p));
 ```
 
 ## Lexical Contexts (`context(...)`) & `$context.lt`
@@ -65,7 +65,7 @@ io.outputLine(a, b, c);
 
 ## Function Overloading & `Index` / `Range`
 
-Multiple free functions or type operations can share one name when their parameter arities or concrete/bound parameter types differ. The compiler ranks candidates statically (`concrete > multi-bound > single-bound > dyn > generic`). Standard [type/indexable](lite://module/type/indexable) `Index` / `Range` hooks unify indexing and slicing uniformly:
+Multiple free functions or type operations can share one name when their parameter arities or concrete/bound parameter types differ. The compiler ranks candidates statically (`concrete > multi-bound > single-bound > interface > generic`). Standard [type/indexable](lite://module/type/indexable) `Index` / `Range` hooks unify indexing and slicing uniformly:
 
 ```lite
 io := import "core/io";

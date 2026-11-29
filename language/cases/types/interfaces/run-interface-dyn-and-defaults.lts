@@ -5,8 +5,8 @@ Show := interface {
     tag := fn(self: Self): String { "<" + self.name() + ">" };
 };
 Item := record { id: Int; };
-impl Show for Item {
+impl Item as Show {
     name := fn(self: Item): String { "item-" + self.id.toText() };
 };
-render := fn(s: dyn Show): String { s.tag() };
+render := fn(s: Show): String { s.tag() };
 io.outputLine(render(Item { id = 4 }));

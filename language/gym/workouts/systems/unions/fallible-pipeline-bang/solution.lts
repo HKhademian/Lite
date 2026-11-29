@@ -2,7 +2,7 @@ io := import "core/io";
 errs := import "type/error";
 
 PortErr := enum { BadPort(Int); };
-impl errs.ToError for PortErr {
+impl PortErr as errs.ToError {
     toError := fn(self: PortErr): errs.Error {
         match self {
             .BadPort(p) { errs.Error.withCode("PortErr", "invalid port " + p.toText(), 400) }
@@ -11,7 +11,7 @@ impl errs.ToError for PortErr {
 };
 
 TimeoutErr := enum { BadTimeout(Int); };
-impl errs.ToError for TimeoutErr {
+impl TimeoutErr as errs.ToError {
     toError := fn(self: TimeoutErr): errs.Error {
         match self {
             .BadTimeout(t) { errs.Error.withCode("TimeoutErr", "invalid timeout " + t.toText(), 422) }

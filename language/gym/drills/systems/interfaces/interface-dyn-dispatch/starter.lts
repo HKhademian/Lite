@@ -7,7 +7,7 @@ Show := interface {
 
 MetricBox := record { tag: String; val: Int; };
 
-renderDyn := fn(s: dyn Show): String { s.banner() };
+renderDyn := fn(s: Show): String { s.banner() };
 
 name := io.inputLine().trim();
 n := io.inputInt();

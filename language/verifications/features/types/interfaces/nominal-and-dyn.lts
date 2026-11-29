@@ -6,14 +6,14 @@ Label := interface {
     wrap := fn(self: Self): String { "ok" };
 };
 Box := record { v: Int; };
-impl Label for Box {
+impl Box as Label {
     Item := Int;
     tag := fn(self: Box): Int { self.v };
 };
 
 Render := interface { text: fn(self: Self): String; };
-impl Render for Box { text := fn(self: Box): String { "B:" + self.v.toText() }; };
+impl Box as Render { text := fn(self: Box): String { "B:" + self.v.toText() }; };
 
-showDyn := fn(r: dyn Render): String { r.text() };
+showDyn := fn(r: Render): String { r.text() };
 b := Box { v = 7 };
 io.outputLine(b.tag(), b.wrap(), showDyn(b));

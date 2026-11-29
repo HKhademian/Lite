@@ -4,7 +4,7 @@ io := import "core/io";
 errs := import "type/error";
 
 PortErr := enum { Empty; OutOfRange(Int); };
-impl errs.ToError for PortErr {
+impl PortErr as errs.ToError {
     toError := fn(self: PortErr): errs.Error {
         match self {
             .Empty { errs.Error.new("PortErr", "empty") }

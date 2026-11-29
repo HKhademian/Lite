@@ -4,7 +4,7 @@ io := import "core/io";
 errs := import "type/error";
 
 ConfigErr := enum { Missing; OutOfBand(Int); };
-impl errs.ToError for ConfigErr {
+impl ConfigErr as errs.ToError {
     toError := fn(self: ConfigErr): errs.Error {
         match self {
             .Missing { errs.Error.new("ConfigErr", "missing") }

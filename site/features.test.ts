@@ -77,12 +77,12 @@ test('highlightLite highlights newer built-in types and operators', () => {
     assert(flowHtml.includes(`<span class="tok-keyword">${kw}</span>`), `missing control-flow highlight: ${kw}`);
   }
   assert(highlightLite('fail := fn(): Never { exit(1); }').includes('<span class="tok-type">Never</span>'));
-  const typeOpHtml = highlightLite('pub List.pushBack := fn<T>(values: mut Self<T>, v: T): Unit; pub Array.length := fn<T>(a: Self<T>): Int;');
+  const typeOpHtml = highlightLite('pub List<T>.pushBack := fn(values: mut Self, v: T): Unit; pub Array<T, N>.length := fn(a: Self): Int;');
   assert(typeOpHtml.includes('<span class="tok-type">Self</span>'), 'missing type highlight: Self');
   assert(typeOpHtml.includes('<span class="tok-type">Array</span>'), 'missing type highlight: Array');
 
-  const modernHtml = highlightLite('@packed Show := interface { f: fn(s: Slice<Nibble>, d: dyn Show) context(x: Int4): Option<Float16> ! Error; }; impl Show for X; v := do { comptime { cast<Simd<Float8, 4>>(1 ..= 4) } };');
-  for (const kw of ['interface', 'impl', 'dyn', 'context', 'do', 'comptime', 'cast', '@packed']) {
+  const modernHtml = highlightLite('@packed Show := interface { f: fn(s: Slice<Nibble>, d: Show) context(x: Int4): Option<Float16> ! Error; }; impl X as Show; v := do { comptime { cast<Simd<Float8, 4>>(1 ..= 4) } };');
+  for (const kw of ['interface', 'impl', 'as', 'context', 'do', 'comptime', 'cast', '@packed']) {
     assert(modernHtml.includes(`<span class="tok-keyword">${kw}</span>`), `missing Phase 5-18 keyword highlight: ${kw}`);
   }
   for (const ty of ['Slice', 'Nibble', 'Int4', 'Option', 'Float16', 'Error', 'Simd', 'Float8']) {

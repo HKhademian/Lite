@@ -54,7 +54,7 @@ io := import "core/io";
 errs := import "type/error";
 
 ParseErr := enum { Empty; Negative(Int); };
-impl errs.ToError for ParseErr {
+impl ParseErr as errs.ToError {
     toError := fn(self: ParseErr): errs.Error {
         match self {
             .Empty { errs.Error.new("ParseErr", "empty input") }

@@ -6,11 +6,11 @@ Show := interface {
 };
 
 MetricBox := record { tag: String; val: Int; };
-impl Show for MetricBox {
+impl MetricBox as Show {
     label := fn(self: MetricBox): String { self.tag + "=" + self.val.toText() };
 };
 
-renderDyn := fn(s: dyn Show): String { s.banner() };
+renderDyn := fn(s: Show): String { s.banner() };
 
 name := io.inputLine().trim();
 n := io.inputInt();
