@@ -4408,7 +4408,7 @@ pub tryResolveConcreteAssoc := fn(ownerKind: String, assocName: String): (found:
     mut distinctKinds: List<String> = [];
     loop candidates as ci {
         imp := interfaces.getImpl(ci);
-        if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey { continue; }
+        if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey and imp.declModule =!= "" { continue; }
         mut bindings: Map<String, String>;
         if not unifyImplPatternMut(imp.genericParams, imp.targetPattern, ownerKind, mut bindings) { continue; }
         var allBound := true;
@@ -4482,7 +4482,7 @@ pub findImplFactForConcrete := fn(ownerKind: String, factName: String, allowedIf
     var hitVal := "";
     loop candidates as ci {
         imp := interfaces.getImpl(ci);
-        if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey { continue; }
+        if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey and imp.declModule =!= "" { continue; }
         mut bindings: Map<String, String>;
         if not unifyImplPatternMut(imp.genericParams, imp.targetPattern, ownerKind, mut bindings) { continue; }
         var allBound := true;
@@ -4701,7 +4701,7 @@ pub findImplForConcrete := fn(actualKind: String, ifaceKind: String): (found: Bo
     candidates := interfaces.implIndicesForOwner(owner);
     loop candidates as ci {
         imp := interfaces.getImpl(ci);
-        if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey { continue; }
+        if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey and imp.declModule =!= "" { continue; }
         if imp.ifaceKey =!= reqKey { continue; }
         mut bindings: Map<String, String>;
         if not unifyImplPatternMut(imp.genericParams, imp.targetPattern, actualKind, mut bindings) { continue; }
@@ -4776,7 +4776,7 @@ pub findMatchingImplsByKey := fn(actualKind: String, reqKey: String): List<(impl
     candidates := interfaces.implIndicesForOwner(owner);
     loop candidates as ci {
         imp := interfaces.getImpl(ci);
-        if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey { continue; }
+        if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey and imp.declModule =!= "" { continue; }
         if imp.ifaceKey =!= reqKey { continue; }
         mut bindings: Map<String, String>;
         if not unifyImplPatternMut(imp.genericParams, imp.targetPattern, actualKind, mut bindings) { continue; }
@@ -5080,7 +5080,7 @@ pub findImplMethodForConcreteFiltered := fn(actualKind: String, methodName: Stri
     var bestIsStatic := false;
     loop candidates as ci {
         imp := interfaces.getImpl(ci);
-        if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey { continue; }
+        if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey and imp.declModule =!= "" { continue; }
         mut bindings: Map<String, String>;
         if not unifyImplPatternMut(imp.genericParams, imp.targetPattern, actualKind, mut bindings) { continue; }
         var allBound := true;

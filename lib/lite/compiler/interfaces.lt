@@ -96,6 +96,7 @@ mut implDefs: List<ImplDef> = [];
 mut implByKey: Map<String, Int>;
 mut implIdxsByOwner: Map<String, List<Int>>;
 mut dynCoercedConcretes: Map<String, List<String>>;
+mut implMethodRuntimes: Map<String, String>;
 
 /** Resets all interface and conformance registries before a fresh compilation. */
 pub resetAll := fn(): Unit {
@@ -105,6 +106,19 @@ pub resetAll := fn(): Unit {
     mut implByKey.clear();
     mut implIdxsByOwner.clear();
     mut dynCoercedConcretes.clear();
+    mut implMethodRuntimes.clear();
+};
+
+/** Registers the resolved target runtime (or `$gen:...` template key) for one impl method binding key across module boundaries. */
+pub registerImplMethodRuntime := fn(fnKey: String, runtime: String): Unit {
+    if fnKey =!= "" and runtime =!= "" {
+        mut implMethodRuntimes.set(fnKey, runtime);
+    }
+};
+
+/** Looks up the registered runtime (or `$gen:...` template key) for an impl method binding key, or `""`. */
+pub lookupImplMethodRuntime := fn(fnKey: String): String {
+    implMethodRuntimes.getOr(fnKey, "")
 };
 
 /** Records a concrete type coerced into `Dyn<ifaceKind>` for closed-build generic method dispatch. */

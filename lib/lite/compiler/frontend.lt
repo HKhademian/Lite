@@ -2597,6 +2597,7 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
             }
             verifyImplMethodSignature(source, implStart, prefix, ifaceDef.name, targetKind, req, chosenEffParams, chosenInfo.count, chosenEffResult, chosenMethodGP);
             boundFnKey := if opCands.length() > 1 { "$rt:" + chosenInfo.runtime } else { opKey };
+            interfaces.registerImplMethodRuntime(boundFnKey, chosenInfo.runtime);
             mut bindings.pushBack(interfaces.ImplMethodBinding { name = req.name, fnKey = boundFnKey, recvMut = req.recvMut });
         }
         def := interfaces.ImplDef {
@@ -3698,6 +3699,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             }
                         }
                         contexts.registerFnContext(mRuntime, contexts.extractCtxKindFromParams(mParams));
+                        interfaces.registerImplMethodRuntime(mFnKey, mRuntime);
                         if findFunction(functions, mFnKey) < 0 {
                             (mut functions).pushBack((name = mFnKey, runtime = mRuntime, result = mResult,
                             first = parameterTotal, count = mCount, declAt = mDeclAt));
@@ -5340,6 +5342,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             }
                         }
                         contexts.registerFnContext(mRuntime, contexts.extractCtxKindFromParams(mParams));
+                        interfaces.registerImplMethodRuntime(mFnKey, mRuntime);
                         if findFunction(functions, mFnKey) < 0 {
                             (mut functions).pushBack((name = mFnKey, runtime = mRuntime, result = mResult,
                             first = parameterTotal, count = mCount, declAt = mDeclAt));

@@ -13167,14 +13167,20 @@ resolveImplBindingRuntimeWithMethodArgs := fn(target: String, source: String, er
         }
     };
     fnIdx := findFnByKey(functions, mb.binding.fnKey);
-    if fnIdx < 0 {
+    resolvedRt := if fnIdx >= 0 {
+        functions[fnIdx].runtime
+    } else if mb.binding.fnKey.startsWithAt(0, "$rt:") {
+        mb.binding.fnKey.slice(4, mb.binding.fnKey.length())
+    } else {
+        interfaces.lookupImplMethodRuntime(mb.binding.fnKey)
+    };
+    if resolvedRt == "" {
         syntax.failAt(source, errPos, prefix, "internal error: missing function entry " + mb.binding.fnKey);
     }
-    fInfo := functions[fnIdx];
-    if not fInfo.runtime.startsWithAt(0, "$gen:") {
-        return fInfo.runtime;
+    if not resolvedRt.startsWithAt(0, "$gen:") {
+        return resolvedRt;
     }
-    tplKey := fInfo.runtime.slice(5, fInfo.runtime.length());
+    tplKey := resolvedRt.slice(5, resolvedRt.length());
     tplIdx := generics.findTemplate(tplKey);
     if tplIdx < 0 {
         syntax.failAt(source, errPos, prefix, "internal error: missing generic impl template " + tplKey);
