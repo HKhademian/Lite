@@ -1,0 +1,93 @@
+/* Standalone tests for `type/comparable` (`Ordering`, `Equatable`, `Comparable`). */
+
+test := import "core/test";
+{ Ordering, Equatable, Comparable } := import "type/comparable";
+
+/* 1. Ordering helpers and conformances */
+test.check("Ordering.Less.isLess", Ordering.Less.isLess());
+test.check("Ordering.Equal.isEqual", Ordering.Equal.isEqual());
+test.check("Ordering.Greater.isGreater", Ordering.Greater.isGreater());
+test.check("Ordering.Less.reverse", Ordering.Less.reverse().isGreater());
+test.check("Ordering.Equal.reverse", Ordering.Equal.reverse().isEqual());
+test.check("Ordering.Greater.reverse", Ordering.Greater.reverse().isLess());
+test.check("Ordering.eq", Ordering.Less.eq(Ordering.Less) and not Ordering.Less.eq(Ordering.Greater));
+test.check("Ordering.cmp", Ordering.Less.cmp(Ordering.Equal).isLess() and Ordering.Greater.cmp(Ordering.Equal).isGreater());
+
+/* 2. Signed & unsigned integer conformances */
+a: Int = 10;
+b: Int = 20;
+test.check("Int.eq true", a.eq(10));
+test.check("Int.eq false", not a.eq(b));
+test.check("Int.cmp Less", a.cmp(b).isLess());
+test.check("Int.cmp Equal", a.cmp(10).isEqual());
+test.check("Int.cmp Greater", b.cmp(a).isGreater());
+
+b1: Byte = 5;
+b2: Byte = 200;
+test.check("Byte.eq", b1.eq(5) and not b1.eq(b2));
+test.check("Byte.cmp", b1.cmp(b2).isLess() and b2.cmp(b1).isGreater());
+
+s8a: Int8 = -10;
+s8b: Int8 = 10;
+test.check("Int8.cmp", s8a.cmp(s8b).isLess());
+
+/* 3. Float conformances including -0.0, negative, and multi-width floats */
+f0: Float = 0.0;
+fn0: Float = -0.0;
+f1: Float = 1.5;
+fm: Float = -2.25;
+test.check("Float.eq -0.0 == 0.0", fn0.eq(f0));
+test.check("Float.eq 1.5 != -2.25", not f1.eq(fm));
+test.check("Float.cmp -0.0 == 0.0", fn0.cmp(f0).isEqual());
+test.check("Float.cmp -2.25 < 0.0", fm.cmp(f0).isLess());
+test.check("Float.cmp 0.0 < 1.5", f0.cmp(f1).isLess());
+test.check("Float.cmp 1.5 > -2.25", f1.cmp(fm).isGreater());
+f32a: Float32 = 1.25;
+f32b: Float32 = 2.5;
+test.check("Float32.cmp", f32a.cmp(f32b).isLess() and f32b.cmp(f32a).isGreater());
+
+/* 4. Bool & String conformances */
+test.check("Bool.eq", true.eq(true) and not true.eq(false));
+test.check("Bool.cmp", false.cmp(true).isLess() and true.cmp(false).isGreater());
+test.check("String.eq", "abc".eq("abc") and not "abc".eq("abd"));
+test.check("String.cmp", "abc".cmp("abd").isLess() and "abd".cmp("abc").isGreater() and "abc".cmp("abc").isEqual());
+
+/* 5. Custom record conformance & generic algorithm using Equatable / Comparable */
+Version := record {
+    major: Int;
+    minor: Int;
+};
+
+impl Version as Equatable {
+    eq := fn(self: Self, other: Self): Bool {
+        self.major == other.major and self.minor == other.minor
+    };
+};
+
+impl Version as Comparable {
+    cmp := fn(self: Self, other: Self): Ordering {
+        if self.major < other.major { Ordering.Less }
+        else if self.major > other.major { Ordering.Greater }
+        else if self.minor < other.minor { Ordering.Less }
+        else if self.minor > other.minor { Ordering.Greater }
+        else { Ordering.Equal }
+    };
+};
+
+minOf := fn<T: Type<Comparable>>(x: T, y: T): T {
+    if x.cmp(y).isGreater() { y } else { x }
+};
+
+sameOf := fn<T: Type<Equatable>>(x: T, y: T): Bool {
+    x.eq(y)
+};
+
+v1 := Version { major = 1, minor = 2 };
+v2 := Version { major = 1, minor = 9 };
+v3 := Version { major = 2, minor = 0 };
+test.check("Version.eq", sameOf(v1, Version { major = 1, minor = 2 }) and not sameOf(v1, v2));
+test.check("Version.cmp via generic minOf", minOf(v2, v1).eq(v1) and minOf(v3, v2).eq(v2));
+test.checkInt("Int via generic minOf", 3, minOf(7, 3));
+test.checkText("String via generic minOf", "alpha", minOf("beta", "alpha"));
+
+test.done("type-comparable");

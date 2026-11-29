@@ -1,0 +1,201 @@
+/* Standard equality and total-ordering contracts (`Ordering`, `Equatable`, `Comparable`). */
+
+/** Three-way total-ordering comparison result (`Less`, `Equal`, `Greater`). */
+pub Ordering := enum {
+    Less;
+    Equal;
+    Greater;
+};
+
+/** True when `self` is `Ordering.Less`. */
+pub Ordering.isLess := fn(self: Self): Bool {
+    match self {
+        Ordering.Less { true }
+        _ { false }
+    }
+};
+
+/** True when `self` is `Ordering.Equal`. */
+pub Ordering.isEqual := fn(self: Self): Bool {
+    match self {
+        Ordering.Equal { true }
+        _ { false }
+    }
+};
+
+/** True when `self` is `Ordering.Greater`. */
+pub Ordering.isGreater := fn(self: Self): Bool {
+    match self {
+        Ordering.Greater { true }
+        _ { false }
+    }
+};
+
+/** Returns the reversed ordering (`Less <-> Greater`, `Equal -> Equal`). */
+pub Ordering.reverse := fn(self: Self): Self {
+    match self {
+        Ordering.Less { Ordering.Greater }
+        Ordering.Equal { Ordering.Equal }
+        Ordering.Greater { Ordering.Less }
+    }
+};
+
+/** Structural value equality contract (`==`, `=!=`).
+ *
+ * Floating-point equality follows IEEE-754 (`-0.0.eq(0.0)` is `true`,
+ * `NaN.eq(NaN)` is `false`). Types implementing both `Equatable` and
+ * `Hashable` must preserve `a.eq(b) => hash(a) == hash(b)`.
+ */
+pub Equatable := interface {
+    eq: fn(self: Self, other: Self): Bool;
+};
+
+/** Total-ordering comparison contract (`<`, `<!`, `<=`, `<!=`, `>`, `>!`, `>=`, `>!=`).
+ *
+ * Floating-point `Comparable.cmp` defines a deterministic total order for sorting
+ * and ordered containers: finite values and infinities compare numerically
+ * (`-0.0` equals `+0.0`), `NaN` sorts after `+Infinity`, and two `NaN` values
+ * compare `Ordering.Equal`. Native float `<`, `<=`, `>`, `>=` retain IEEE-754
+ * semantics directly.
+ */
+pub Comparable := interface {
+    cmp: fn(self: Self, other: Self): Ordering;
+};
+
+ordRank := fn(o: Ordering): Int {
+    match o {
+        Ordering.Less { -1 }
+        Ordering.Equal { 0 }
+        Ordering.Greater { 1 }
+    }
+};
+
+pub impl Ordering as Equatable {
+    eq := fn(self: Self, other: Self): Bool { ordRank(self) == ordRank(other) };
+};
+
+pub impl Ordering as Comparable {
+    cmp := fn(self: Self, other: Self): Ordering {
+        a := ordRank(self);
+        b := ordRank(other);
+        if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal }
+    };
+};
+
+/* --- Built-in signed integer conformances --- */
+
+pub impl SignedInt1 as Equatable { eq := fn(self: Self, other: Self): Bool { self == other }; };
+pub impl SignedInt2 as Equatable { eq := fn(self: Self, other: Self): Bool { self == other }; };
+pub impl SignedInt4 as Equatable { eq := fn(self: Self, other: Self): Bool { self == other }; };
+pub impl SignedInt8 as Equatable { eq := fn(self: Self, other: Self): Bool { self == other }; };
+pub impl SignedInt16 as Equatable { eq := fn(self: Self, other: Self): Bool { self == other }; };
+pub impl SignedInt32 as Equatable { eq := fn(self: Self, other: Self): Bool { self == other }; };
+pub impl SignedInt64 as Equatable { eq := fn(self: Self, other: Self): Bool { self == other }; };
+
+pub impl SignedInt1 as Comparable { cmp := fn(self: Self, other: Self): Ordering { if self < other { Ordering.Less } else if self > other { Ordering.Greater } else { Ordering.Equal } }; };
+pub impl SignedInt2 as Comparable { cmp := fn(self: Self, other: Self): Ordering { if self < other { Ordering.Less } else if self > other { Ordering.Greater } else { Ordering.Equal } }; };
+pub impl SignedInt4 as Comparable { cmp := fn(self: Self, other: Self): Ordering { if self < other { Ordering.Less } else if self > other { Ordering.Greater } else { Ordering.Equal } }; };
+pub impl SignedInt8 as Comparable { cmp := fn(self: Self, other: Self): Ordering { if self < other { Ordering.Less } else if self > other { Ordering.Greater } else { Ordering.Equal } }; };
+pub impl SignedInt16 as Comparable { cmp := fn(self: Self, other: Self): Ordering { if self < other { Ordering.Less } else if self > other { Ordering.Greater } else { Ordering.Equal } }; };
+pub impl SignedInt32 as Comparable { cmp := fn(self: Self, other: Self): Ordering { if self < other { Ordering.Less } else if self > other { Ordering.Greater } else { Ordering.Equal } }; };
+pub impl SignedInt64 as Comparable { cmp := fn(self: Self, other: Self): Ordering { if self < other { Ordering.Less } else if self > other { Ordering.Greater } else { Ordering.Equal } }; };
+
+/* --- Built-in unsigned integer conformances --- */
+
+pub impl UnsignedInt1 as Equatable { eq := fn(self: Self, other: Self): Bool { self == other }; };
+pub impl UnsignedInt2 as Equatable { eq := fn(self: Self, other: Self): Bool { self == other }; };
+pub impl UnsignedInt4 as Equatable { eq := fn(self: Self, other: Self): Bool { self == other }; };
+pub impl UnsignedInt8 as Equatable { eq := fn(self: Self, other: Self): Bool { self == other }; };
+pub impl UnsignedInt16 as Equatable { eq := fn(self: Self, other: Self): Bool { self == other }; };
+pub impl UnsignedInt32 as Equatable { eq := fn(self: Self, other: Self): Bool { self == other }; };
+pub impl UnsignedInt64 as Equatable { eq := fn(self: Self, other: Self): Bool { self == other }; };
+
+pub impl UnsignedInt1 as Comparable { cmp := fn(self: Self, other: Self): Ordering { if self < other { Ordering.Less } else if self > other { Ordering.Greater } else { Ordering.Equal } }; };
+pub impl UnsignedInt2 as Comparable { cmp := fn(self: Self, other: Self): Ordering { if self < other { Ordering.Less } else if self > other { Ordering.Greater } else { Ordering.Equal } }; };
+pub impl UnsignedInt4 as Comparable { cmp := fn(self: Self, other: Self): Ordering { if self < other { Ordering.Less } else if self > other { Ordering.Greater } else { Ordering.Equal } }; };
+pub impl UnsignedInt8 as Comparable { cmp := fn(self: Self, other: Self): Ordering { if self < other { Ordering.Less } else if self > other { Ordering.Greater } else { Ordering.Equal } }; };
+pub impl UnsignedInt16 as Comparable { cmp := fn(self: Self, other: Self): Ordering { if self < other { Ordering.Less } else if self > other { Ordering.Greater } else { Ordering.Equal } }; };
+pub impl UnsignedInt32 as Comparable { cmp := fn(self: Self, other: Self): Ordering { if self < other { Ordering.Less } else if self > other { Ordering.Greater } else { Ordering.Equal } }; };
+pub impl UnsignedInt64 as Comparable { cmp := fn(self: Self, other: Self): Ordering { if self < other { Ordering.Less } else if self > other { Ordering.Greater } else { Ordering.Equal } }; };
+
+/* --- Built-in IEEE-754 floating-point conformances --- */
+
+pub impl Float8 as Equatable { eq := fn(self: Self, other: Self): Bool { self == other }; };
+pub impl Float16 as Equatable { eq := fn(self: Self, other: Self): Bool { self == other }; };
+pub impl Float32 as Equatable { eq := fn(self: Self, other: Self): Bool { self == other }; };
+pub impl Float64 as Equatable { eq := fn(self: Self, other: Self): Bool { self == other }; };
+
+pub impl Float8 as Comparable {
+    cmp := fn(self: Self, other: Self): Ordering {
+        aNaN := self =!= self;
+        bNaN := other =!= other;
+        if aNaN and bNaN { Ordering.Equal }
+        else if aNaN { Ordering.Greater }
+        else if bNaN { Ordering.Less }
+        else if self < other { Ordering.Less }
+        else if self > other { Ordering.Greater }
+        else { Ordering.Equal }
+    };
+};
+
+pub impl Float16 as Comparable {
+    cmp := fn(self: Self, other: Self): Ordering {
+        aNaN := self =!= self;
+        bNaN := other =!= other;
+        if aNaN and bNaN { Ordering.Equal }
+        else if aNaN { Ordering.Greater }
+        else if bNaN { Ordering.Less }
+        else if self < other { Ordering.Less }
+        else if self > other { Ordering.Greater }
+        else { Ordering.Equal }
+    };
+};
+
+pub impl Float32 as Comparable {
+    cmp := fn(self: Self, other: Self): Ordering {
+        aNaN := self =!= self;
+        bNaN := other =!= other;
+        if aNaN and bNaN { Ordering.Equal }
+        else if aNaN { Ordering.Greater }
+        else if bNaN { Ordering.Less }
+        else if self < other { Ordering.Less }
+        else if self > other { Ordering.Greater }
+        else { Ordering.Equal }
+    };
+};
+
+pub impl Float64 as Comparable {
+    cmp := fn(self: Self, other: Self): Ordering {
+        aNaN := self =!= self;
+        bNaN := other =!= other;
+        if aNaN and bNaN { Ordering.Equal }
+        else if aNaN { Ordering.Greater }
+        else if bNaN { Ordering.Less }
+        else if self < other { Ordering.Less }
+        else if self > other { Ordering.Greater }
+        else { Ordering.Equal }
+    };
+};
+
+/* --- Built-in Bool and String conformances --- */
+
+pub impl Bool as Equatable {
+    eq := fn(self: Self, other: Self): Bool { self == other };
+};
+
+pub impl Bool as Comparable {
+    cmp := fn(self: Self, other: Self): Ordering {
+        if self == other { Ordering.Equal } else if not self { Ordering.Less } else { Ordering.Greater }
+    };
+};
+
+pub impl String as Equatable {
+    eq := fn(self: Self, other: Self): Bool { self == other };
+};
+
+pub impl String as Comparable {
+    cmp := fn(self: Self, other: Self): Ordering {
+        d := self.compare(other);
+        if d < 0 { Ordering.Less } else if d > 0 { Ordering.Greater } else { Ordering.Equal }
+    };
+};
