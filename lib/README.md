@@ -4,13 +4,13 @@
 declaration carries a `/** ... */` doc comment and is published automatically to
 the `/modules/` reference on the site (`./bin/lite docs --modules-json`).
 
-## Built-in Type Modules (`lib/type/` — 20 modules)
+## Built-in Type Modules (`lib/type/` — 27 modules)
 
-Built-in value, container, contract, and numeric owners are declared cleanly via `distinct #host` across [unit/never](lite://module/type/unit), [signed integers](lite://module/type/int) (`SignedInt1`..`SignedInt64`, `Int1`..`Int64`, `SignedInt`, `Int`, `SignedInteger`, bounds `MIN`/`MAX`), [unsigned integers](lite://module/type/uint) (`UnsignedInt1`..`UnsignedInt64`, `UnsignedInt`, `Nibble`, `Byte`, `UnsignedInteger`, bounds `MIN`/`MAX`), [floats](lite://module/type/float) (`Float8`/`Float16`/`Float32`/`Float64`/`Float`, `Floating`, `MIN`/`MAX`/`EPSILON`), [numeric unions](lite://module/type/number) (`Integer`, `Number`), [scalar prelude](lite://module/type/scalar) (`Scalar`), [booleans](lite://module/type/bool), [strings](lite://module/type/string), [indexable contracts](lite://module/type/indexable) (`Index`, `IndexMut`, `Range`), [fixed arrays](lite://module/type/array), [lists](lite://module/type/list), [maps](lite://module/type/map), [sets](lite://module/type/set), [collection prelude](lite://module/type/collection), [optional values](lite://module/type/option), [errors](lite://module/type/error) (`Error`, `ToError`), zero-copy [borrowed slices](lite://module/type/slice), fixed-width [SIMD vectors](lite://module/type/simd), parallel-column [structure-of-arrays storage](lite://module/type/soa), and explicit [reference-counted handles](lite://module/type/rc). All standard scalars, containers (`Array`/`List`/`Map`/`Set`/`Slice`), `Option<T>`, and `Error`/`ToError` are re-exported by [lib/$preload.lt](lite://repo/lib/$preload.lt) (`pub import "type/{scalar,collection,option,error}";`).
+Built-in value, container, contract, and numeric owners are declared cleanly via `distinct #host` across [unit/never](lite://module/type/unit), [signed integers](lite://module/type/int) (`SignedInt1`..`SignedInt64`, `Int1`..`Int64`, `SignedInt`, `Int`, `SignedInteger`, bounds `MIN`/`MAX`), [unsigned integers](lite://module/type/uint) (`UnsignedInt1`..`UnsignedInt64`, `UnsignedInt`, `Nibble`, `Byte`, `UnsignedInteger`, bounds `MIN`/`MAX`), [floats](lite://module/type/float) (`Float8`/`Float16`/`Float32`/`Float64`/`Float`, `Floating`, `MIN`/`MAX`/`EPSILON`), [numeric unions](lite://module/type/number) (`Integer`, `Number`), [scalar prelude](lite://module/type/scalar) (`Scalar`), [booleans](lite://module/type/bool), [strings](lite://module/type/string), [indexable contracts](lite://module/type/indexable) (`Index`, `IndexMut`, `Range`), [equality and ordering contracts](lite://module/type/comparable) (`Ordering`, `Equatable`, `Comparable`), [hashing contracts](lite://module/type/hashable) (`Hasher`, `FnvHasher`, `Hashable`), [iteration contracts](lite://module/type/iterable) (`Iterator`, `Iterable`), [formatting contracts](lite://module/type/formattable) (`Formattable`, `Debug`), [cloning and default contracts](lite://module/type/cloneable) (`Cloneable`, `Defaultable`), [parsing contracts](lite://module/type/parsable) (`Parsable`), [conversion contracts](lite://module/type/convertible) (`Into`, `TryInto`), [fixed arrays](lite://module/type/array), [lists](lite://module/type/list), [maps](lite://module/type/map), [sets](lite://module/type/set), [collection prelude](lite://module/type/collection), [optional values](lite://module/type/option), [errors](lite://module/type/error) (`Error`, `ToError`), zero-copy [borrowed slices](lite://module/type/slice), fixed-width [SIMD vectors](lite://module/type/simd), parallel-column [structure-of-arrays storage](lite://module/type/soa), and explicit [reference-counted handles](lite://module/type/rc). All standard scalars, containers (`Array`/`List`/`Map`/`Set`/`Slice`), `Option<T>`, and `Error`/`ToError` are re-exported by [lib/$preload.lt](lite://repo/lib/$preload.lt) (`pub import "type/{scalar,collection,option,error}";`).
 
-## Core Modules (`lib/core/` — 13 modules)
+## Core Modules (`lib/core/` — 17 modules)
 
-Core facilities cover [I/O](lite://module/core/io), [allocators](lite://module/core/allocator), [loggers](lite://module/core/logger), [text builders](lite://module/core/text-builder), [paths](lite://module/core/path), [filesystem](lite://module/core/file), [processes](lite://module/core/process), [cryptography](lite://module/core/crypto), [time](lite://module/core/time), [timers](lite://module/core/timer), [sources](lite://module/core/source), [diagnostics](lite://module/core/diag), and [unit testing](lite://module/core/test). Check each generated module page for its environment and operations.
+Core facilities cover [I/O](lite://module/core/io), [reader contracts](lite://module/core/reader) (`Reader`, `BufferedReader`, `Seeker`, `ByteReader`, `IoReader`), [writer contracts](lite://module/core/writer) (`Writer`, `Flusher`, `ByteWriter`, `IoWriter`), [closer contracts](lite://module/core/closer) (`Closer`), [clock contracts](lite://module/core/clock) (`Clock`, `ManualClock`), [allocators](lite://module/core/allocator), [loggers](lite://module/core/logger), [text builders](lite://module/core/text-builder), [paths](lite://module/core/path), [filesystem](lite://module/core/file), [processes](lite://module/core/process), [cryptography](lite://module/core/crypto), [time](lite://module/core/time), [timers](lite://module/core/timer), [sources](lite://module/core/source), [diagnostics](lite://module/core/diag), and [unit testing](lite://module/core/test). Check each generated module page for its environment and operations.
 
 ## Math Modules (`lib/math/` — 6 modules)
 
@@ -33,9 +33,9 @@ as `FMat2.IDENTITY`, `Mat2.rotation`, `Mat3.translation`, and `Mat4.scaling`.
 
 See [grids](lite://module/ds/grid), [pools](lite://module/ds/pool), and other data structures in the generated reference.
 
-## Data & Codecs (`lib/data/` — 4 modules)
+## Data & Codecs (`lib/data/` — 5 modules)
 
-Use [JSON](lite://module/data/json), [CSV](lite://module/data/csv), [Markdown](lite://module/data/markdown), or [Markdown HTML](lite://module/data/markdown-html).
+Use [JSON](lite://module/data/json), [CSV](lite://module/data/csv), [Serializable](lite://module/data/serializable) (`Encoder`, `Decoder`, `Serializable`, `Deserializable`), [Markdown](lite://module/data/markdown), or [Markdown HTML](lite://module/data/markdown-html).
 
 ## Graphics Modules (`lib/gfx/` — 6 modules)
 
@@ -51,6 +51,7 @@ All `lib/{core,math,ds,data,gfx,media,ui,lite}/*` suites run under dual-target T
 
 ```sh
 ./bin/lite test --unit libraries
+./bin/lite test --unit std-contracts
 ./bin/lite test --unit math-geom
 ./bin/lite test --unit ds-data-generic
 ./bin/lite test --unit extra-canvas

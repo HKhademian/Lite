@@ -117,9 +117,7 @@ patterns for the same pair must be diagnosed. In particular, an
 unrestricted `impl<T: Type> Box<T> as Stage` overlaps an
 `impl Box<Int> as Stage`. Declaration order has no role in selection.
 
-The [migration plan](lite://doc/interfaces-and-type-extensions-plan) uses
-both spellings temporarily so the compiler and its callers can migrate.
-The final compiler rejects interface-first declarations.
+Target-first `impl T as I` is the sole supported conformance spelling; legacy interface-first `impl I for T` declarations are rejected by the compiler.
 
 ### Implementation ownership
 
@@ -326,7 +324,6 @@ behavior for the new contract.
 
 ## Related references
 
-- [Interfaces and type extensions implementation plan](lite://doc/interfaces-and-type-extensions-plan)
 - [Type-attached operations](lite://doc/type-operations)
 - [Generic parameters](lite://doc/generic-notation)
 - [Types and inference](lite://doc/types-and-inference)

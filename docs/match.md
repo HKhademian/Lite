@@ -247,11 +247,10 @@ when no admitted value can reach its end.
   to a proven closed set can make a finite match exhaustive.
 
 Check exhaustiveness before choosing a lowering. A concrete subject,
-a tagged value, and a borrowed interface view can share these rules
-while generating different code. Evaluate the subject once and preserve
-the same arm order, guard behavior, and ownership across lowerings.
-Interface matching is part of the
-[planned interface work](lite://doc/interfaces-and-type-extensions-plan).
+a tagged value, and an interface view share these rules while generating
+different code. Evaluate the subject once and preserve the same arm order,
+guard behavior, and ownership across lowerings. See
+[composition and interfaces](lite://doc/composition-and-interfaces).
 
 ## Result and typing rules
 
