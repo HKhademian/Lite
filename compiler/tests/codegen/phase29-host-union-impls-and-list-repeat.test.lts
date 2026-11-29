@@ -75,6 +75,61 @@ if ccProbe.available {
     test.checkInt("phase29-repeat ASan/UBSan: " + cSanRep.stderr, 0, cSanRep.status);
 }
 
+/* 1b. Comptime + runtime parity for [v; cap], List<T>.filled, and List<T>.zeroed */
+filledZeroedParitySrc := [
+"io := import \"core/io\";",
+"Bag := record { count: Int; flag: Bool; label: String; xs: List<Int>; };",
+"runCheck := fn(): String {",
+"    var cap := 3;",
+"    var neg := -2;",
+"    fInt := List<Int>.filled(cap, 42);",
+"    fStr := List<String>.filled(2, \"hi-\" + \"lite\");",
+"    mut fBag := List<Bag>.filled(2, Bag { count = 7, flag = true, label = \"b\", xs = [1, 2] });",
+"    mut b0 := fBag[0];",
+"    mut b0Xs := b0.xs;",
+"    mut b0Xs.pushBack(99);",
+"    b0.xs = b0Xs;",
+"    b0.count = 88;",
+"    fBag[0] = b0;",
+"    fEmpty := List<String>.filled(neg, \"drop-\" + \"me\");",
+"    zInt := List<Int>.zeroed(2);",
+"    zStr := List<String>.zeroed(2);",
+"    zBag := List<Bag>.zeroed(2);",
+"    zZero := List<Bag>.zeroed(0);",
+"    zNeg := List<Int>.zeroed(neg);",
+"    repArr: [Int; 3] = [5; 3];",
+"    mut repLst := [Bag { count = 4, flag = false, label = \"r\", xs = [8] }; cap];",
+"    mut r0 := repLst[0];",
+"    r0.count = 9;",
+"    repLst[0] = r0;",
+"    fInt.length().toText() + \":\" + fInt[2].toText() + \"|\" +",
+"    fStr.length().toText() + \":\" + fStr[1] + \"|\" +",
+"    fBag[0].count.toText() + \":\" + fBag[0].xs.length().toText() + \":\" + fBag[1].count.toText() + \":\" + fBag[1].xs.length().toText() + \"|\" +",
+"    fEmpty.length().toText() + \"|\" +",
+"    zInt[0].toText() + \":\" + zInt[1].toText() + \":\" + (zStr[1] == \"\").toText() + \"|\" +",
+"    zBag.length().toText() + \":\" + zBag[1].count.toText() + \":\" + zBag[1].flag.toText() + \":\" + (zBag[1].label == \"\").toText() + \":\" + zBag[1].xs.length().toText() + \"|\" +",
+"    zZero.length().toText() + \":\" + zNeg.length().toText() + \"|\" +",
+"    repArr.length().toText() + \":\" + repArr[2].toText() + \":\" + repLst.length().toText() + \":\" + repLst[0].count.toText() + \":\" + repLst[2].count.toText()",
+"};",
+"rtOut := runCheck();",
+"ctOut := comptime { runCheck() };",
+"io.outputLine(rtOut);",
+"io.outputLine(rtOut == ctOut, ctOut);"
+].join("\n");
+
+expectedFilledZeroed :=
+"3:42|2:hi-lite|88:3:7:2|0|0:0:true|2:0:false:true:0|0:0|3:5:3:9:4\n" +
+"true 3:42|2:hi-lite|88:3:7:2|0|0:0:true|2:0:false:true:0|0:0|3:5:3:9:4\n";
+
+runBoth("phase29-filled-zeroed-comptime-parity", filledZeroedParitySrc, expectedFilledZeroed);
+
+if ccProbe.available {
+    cEmitFz := compilerTest.compileStdin(root, cComp, filledZeroedParitySrc, "phase29-fz-asan.lts");
+    test.checkInt("phase29-fz asan emit: " + cEmitFz.stderr, 0, cEmitFz.status);
+    cSanFz := compilerTest.compileAndRunC(cEmitFz.stdout, ccProbe.cc, "-fsanitize=address,undefined");
+    test.checkInt("phase29-fz ASan/UBSan: " + cSanFz.stderr, 0, cSanFz.status);
+}
+
 /* 2. Union-target impls (bodyless `;`, inline `{ ... }`, generic methods, finite union & dyn dispatch) */
 unionImplSrc := [
 "io := import \"core/io\";",
@@ -195,5 +250,17 @@ rejectBoth("phase29-reject-generic-union-overlap", [
 "impl<T: Type> Box<T> as J { g := fn(self: Self): Int { 1 }; };",
 "impl A | Box<Int> as J { g := fn(self: Self): Int { 2 }; };"
 ].join("\n"), "overlapping impl");
+
+rejectBoth("phase29-reject-filled-element-type", [
+"xs := List<Int>.filled(3, \"bad\");"
+].join("\n"), "String");
+
+rejectBoth("phase29-reject-zeroed-count-type", [
+"xs := List<Int>.zeroed(\"bad\");"
+].join("\n"), "Int");
+
+rejectBoth("phase29-reject-comptime-neg-array", [
+"x := comptime { a := [1; -1]; a.length() };"
+].join("\n"), "negative");
 
 test.done("phase29-host-union-impls-and-list-repeat");

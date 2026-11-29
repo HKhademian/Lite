@@ -89,9 +89,9 @@ expectedRepeat :=
 
 runBoth("repeat-arrays", repeatSrc, expectedRepeat);
 
-expectRejectBoth("repeat non-const count", "f := fn(n: Int): Int { x := [1; n]; x.length() };\n", "repeat array count must be a compile-time Int constant");
+expectRejectBoth("repeat non-const fixed-array count", "f := fn(n: Int): Int { x: [Int; 4] = [1; n]; x.length() };\n", "fixed-length array repeat count must be a compile-time Int constant");
 expectRejectBoth("repeat negative count", "x := [1; -1];\n", "repeat array count cannot be negative");
-expectRejectBoth("repeat non-Int count", "x := [1; \"a\"];\n", "repeat array count must be a compile-time Int constant");
+expectRejectBoth("repeat non-Int count", "x := [1; \"a\"];\n", "repeat literal count must be an Int");
 expectRejectBoth("repeat Set target", "s: Set<Int> = [1; 3];\n", "repeat literal [val; N] is not valid for Set");
 
 test.done("repeat-arrays");
