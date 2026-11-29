@@ -3255,7 +3255,7 @@ emitMapGetOrHelper := fn(): Unit {
 }
 
 /** Emits the value-equality bucketed `Map<K, V>` runtime for custom `Equatable + Hashable` keys. */
-emitCustomHashMapHelper := fn(): Unit {
+emitCustomHashMapHelper := fn(emitCtor: Bool, emitClone: Bool): Unit {
     outLine("class Lite$HashMap<K, V> {");
     outLine("    private _h: (k: K) => bigint;");
     outLine("    private _e: (a: K, b: K) => boolean;");
@@ -3303,18 +3303,22 @@ emitCustomHashMapHelper := fn(): Unit {
     outLine("        return out as unknown as Map<K, V>;");
     outLine("    }");
     outLine("}");
-    outLine("function lite$hashMap<K, V>(h: (k: K) => bigint, e: (a: K, b: K) => boolean, init?: ReadonlyArray<readonly [K, V]>): Map<K, V> {");
-    outLine("    return new Lite$HashMap<K, V>(h, e, init) as unknown as Map<K, V>;");
-    outLine("}");
-    outLine("function lite$cloneHashMap<K, V>(m: Map<K, V>, vc?: (v: V) => V): Map<K, V> {");
-    outLine("    if (m instanceof Lite$HashMap) return m._clone(vc);");
-    outLine("    return vc ? new Map(Array.from(m, ([k, v]) => [k, vc(v)])) : new Map(m);");
-    outLine("}");
+    if emitCtor {
+        outLine("function lite$hashMap<K, V>(h: (k: K) => bigint, e: (a: K, b: K) => boolean, init?: ReadonlyArray<readonly [K, V]>): Map<K, V> {");
+        outLine("    return new Lite$HashMap<K, V>(h, e, init) as unknown as Map<K, V>;");
+        outLine("}");
+    }
+    if emitClone {
+        outLine("function lite$cloneHashMap<K, V>(m: Map<K, V>, vc?: (v: V) => V): Map<K, V> {");
+        outLine("    if (m instanceof Lite$HashMap) return m._clone(vc);");
+        outLine("    return vc ? new Map(Array.from(m, ([k, v]) => [k, vc(v)])) : new Map(m);");
+        outLine("}");
+    }
     outLine("");
 };
 
 /** Emits the value-equality bucketed `Set<K>` runtime for custom `Equatable + Hashable` elements. */
-emitCustomHashSetHelper := fn(): Unit {
+emitCustomHashSetHelper := fn(emitCtor: Bool, emitClone: Bool): Unit {
     outLine("class Lite$HashSet<K> {");
     outLine("    private _h: (k: K) => bigint;");
     outLine("    private _e: (a: K, b: K) => boolean;");
@@ -3355,13 +3359,17 @@ emitCustomHashSetHelper := fn(): Unit {
     outLine("        return out as unknown as Set<K>;");
     outLine("    }");
     outLine("}");
-    outLine("function lite$hashSet<K>(h: (k: K) => bigint, e: (a: K, b: K) => boolean, init?: ReadonlyArray<K>): Set<K> {");
-    outLine("    return new Lite$HashSet<K>(h, e, init) as unknown as Set<K>;");
-    outLine("}");
-    outLine("function lite$cloneHashSet<K>(s: Set<K>): Set<K> {");
-    outLine("    if (s instanceof Lite$HashSet) return s._clone();");
-    outLine("    return new Set(s);");
-    outLine("}");
+    if emitCtor {
+        outLine("function lite$hashSet<K>(h: (k: K) => bigint, e: (a: K, b: K) => boolean, init?: ReadonlyArray<K>): Set<K> {");
+        outLine("    return new Lite$HashSet<K>(h, e, init) as unknown as Set<K>;");
+        outLine("}");
+    }
+    if emitClone {
+        outLine("function lite$cloneHashSet<K>(s: Set<K>): Set<K> {");
+        outLine("    if (s instanceof Lite$HashSet) return s._clone();");
+        outLine("    return new Set(s);");
+        outLine("}");
+    }
     outLine("");
 };
 
@@ -4282,8 +4290,12 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     if usesMapIndex(calls) { emitMapIndexHelper(); }
     if usesMapGet(calls) { emitMapGetHelper(); }
     if usesMapGetOr(calls) { emitMapGetOrHelper(); }
-    if usesBuiltin(calls, "hashMap") or usesBuiltin(calls, "cloneHashMap") { emitCustomHashMapHelper(); }
-    if usesBuiltin(calls, "hashSet") or usesBuiltin(calls, "cloneHashSet") { emitCustomHashSetHelper(); }
+    needHashMap := usesBuiltin(calls, "hashMap");
+    needCloneHashMap := usesBuiltin(calls, "cloneHashMap");
+    if needHashMap or needCloneHashMap { emitCustomHashMapHelper(needHashMap, needCloneHashMap); }
+    needHashSet := usesBuiltin(calls, "hashSet");
+    needCloneHashSet := usesBuiltin(calls, "cloneHashSet");
+    if needHashSet or needCloneHashSet { emitCustomHashSetHelper(needHashSet, needCloneHashSet); }
     if usesListPop(calls) { emitListPopHelper(); }
     if usesListPopFront(calls) { emitListPopFrontHelper(); }
     emitIntArithmeticHelpers(calls, source, prefix, config);
