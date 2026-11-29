@@ -4,24 +4,24 @@
 pub Set := distinct<T: Type> #host;
 
 /** Inserts `value` into `s` in O(1). */
-pub Set.add := fn<T>(s: mut Self<T>, value: T): Unit #host;
+pub Set<T>.add := fn(s: mut Self, value: T): Unit #host;
 
 /** True when `s` contains `value` in O(1). */
-pub Set.has := fn<T>(s: Self<T>, value: T): Bool #host;
+pub Set<T>.has := fn(s: Self, value: T): Bool #host;
 
 /** Removes `value` and returns true when it was present in O(1). */
-pub Set.remove := fn<T>(s: mut Self<T>, value: T): Bool #host;
+pub Set<T>.remove := fn(s: mut Self, value: T): Bool #host;
 
 /** Returns the number of elements in `s` in O(1). */
-pub Set.size := fn<T>(s: Self<T>): Int #host;
+pub Set<T>.size := fn(s: Self): Int #host;
 
 /** Removes all elements from `s` in O(1). */
-pub Set.clear := fn<T>(s: mut Self<T>): Unit #host;
+pub Set<T>.clear := fn(s: mut Self): Unit #host;
 
 /** Returns all elements in insertion order in O(n). */
-pub Set.values := fn<T>(s: Self<T>): List<T> #host;
+pub Set<T>.values := fn(s: Self): List<T> #host;
 
 /** True when `s` contains zero elements. */
-pub Set.isEmpty := fn<T>(s: Self<T>): Bool {
+pub Set<T>.isEmpty := fn(s: Self): Bool {
     s.size() == 0
 };

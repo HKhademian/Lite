@@ -9,7 +9,7 @@ pub Option := enum<T: Type> {
 };
 
 /** True when `opt` holds `.Some(...)`. */
-pub Option.isSome := fn<T: Type>(opt: Self<T>): Bool {
+pub Option<T>.isSome := fn(opt: Self): Bool {
     match opt {
         Option<T>.None { false }
         Option<T>.Some(_) { true }
@@ -17,7 +17,7 @@ pub Option.isSome := fn<T: Type>(opt: Self<T>): Bool {
 };
 
 /** True when `opt` holds `.None`. */
-pub Option.isNone := fn<T: Type>(opt: Self<T>): Bool {
+pub Option<T>.isNone := fn(opt: Self): Bool {
     match opt {
         Option<T>.None { true }
         Option<T>.Some(_) { false }
@@ -25,7 +25,7 @@ pub Option.isNone := fn<T: Type>(opt: Self<T>): Bool {
 };
 
 /** Returns the wrapped value when `.Some(v)`, or `fallback` when `.None`. */
-pub Option.unwrapOr := fn<T: Type>(opt: Self<T>, fallback: T): T {
+pub Option<T>.unwrapOr := fn(opt: Self, fallback: T): T {
     match opt {
         Option<T>.None { fallback }
         Option<T>.Some(v) { v }
@@ -33,7 +33,7 @@ pub Option.unwrapOr := fn<T: Type>(opt: Self<T>, fallback: T): T {
 };
 
 /** Returns the wrapped value when `.Some(v)`, or exits with `message` when `.None`. */
-pub Option.expect := fn<T: Type>(opt: Self<T>, message: String): T {
+pub Option<T>.expect := fn(opt: Self, message: String): T {
     match opt {
         Option<T>.None {
             diag.fail("Option", message);

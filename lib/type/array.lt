@@ -12,45 +12,45 @@ ArrayEquatable := alias ArrayOrderedScalar | String | Bool;
 pub Array := distinct<T: Type, N: Int> #host;
 
 /** Returns the compile-time element count of fixed-length array `values`. */
-pub Array.length := fn<T: Type, N: Int>(values: Self<T, N>): Int #host;
+pub Array<T, N>.length := fn(values: Self): Int #host;
 
 /** Returns the element at zero-based `index` in fixed-length array `values`, faulting on out-of-bounds access. */
-pub Array.$getIndex := fn<T: Type, N: Int>(values: Self<T, N>, index: Int): T #host;
+pub Array<T, N>.$getIndex := fn(values: Self, index: Int): T #host;
 
 /** Replaces the element at zero-based `index` in fixed-length array `values`, faulting on out-of-bounds access. */
-pub Array.$setIndex := fn<T: Type, N: Int>(values: mut Self<T, N>, index: Int, value: T): Unit #host;
+pub Array<T, N>.$setIndex := fn(values: mut Self, index: Int, value: T): Unit #host;
 
 /** Returns the element at zero-based `index` in fixed-length array `values`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub Array.uncheckedGet := fn<T: Type, N: Int>(values: Self<T, N>, index: Int): T #host;
+pub Array<T, N>.uncheckedGet := fn(values: Self, index: Int): T #host;
 
 /** Replaces the element at zero-based `index` in fixed-length array `values`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub Array.uncheckedSet := fn<T: Type, N: Int>(values: mut Self<T, N>, index: Int, value: T): Unit #host;
+pub Array<T, N>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit #host;
 
 /** True when fixed-length array `values` has zero elements. */
-pub Array.isEmpty := fn<T: Type, N: Int>(values: Self<T, N>): Bool {
+pub Array<T, N>.isEmpty := fn(values: Self): Bool {
     values.length() == 0
 };
 
 /** Constructs a fixed-length array `Array<T, N>` with every element initialized to `val`. */
-pub Array.filled := fn<T: Type, N: Int>(val: T): Self<T, N> {
+pub Array<T, N>.filled := fn(val: T): Self {
     [val; N]
 };
 
 /** Constructs a zero-initialized fixed-length array `Array<T, N>`. */
-pub Array.zeroed := fn<T: Type, N: Int>(): Self<T, N> {
-    res: Self<T, N>;
+pub Array<T, N>.zeroed := fn(): Self {
+    res: Self;
     res
 };
 
 /** Overwrites every element of fixed-length array `values` with `val` in-place. */
-pub Array.fill := fn<T: Type, N: Int>(values: mut Self<T, N>, val: T): Unit {
+pub Array<T, N>.fill := fn(values: mut Self, val: T): Unit {
     loop 0..values.length() as i {
         values[i] = val;
     }
 };
 
 /** Converts fixed-length array `values` into a dynamic `List<T>`. */
-pub Array.toList := fn<T: Type, N: Int>(values: Self<T, N>): List<T> {
+pub Array<T, N>.toList := fn(values: Self): List<T> {
     mut out: List<T> = [];
     loop 0..values.length() as i {
         mut out.pushBack(values[i]);
@@ -59,12 +59,12 @@ pub Array.toList := fn<T: Type, N: Int>(values: Self<T, N>): List<T> {
 };
 
 /** Joins string array elements in order with `separator` between adjacent items. */
-pub Array.join := fn<N: Int>(values: Self<String, N>, separator: String): String {
+pub Array<String, N>.join := fn(values: Self, separator: String): String {
     values.toList().join(separator)
 };
 
 /** Returns the zero-based index of `target` in `values`, or -1 when absent. */
-pub Array.indexOf := fn<T: Type<ArrayEquatable>, N: Int>(values: Self<T, N>, target: T): Int {
+pub Array<T: Type<ArrayEquatable>, N>.indexOf := fn(values: Self, target: T): Int {
     loop 0..values.length() as i {
         if values[i] == target { return i; }
     }
@@ -72,12 +72,12 @@ pub Array.indexOf := fn<T: Type<ArrayEquatable>, N: Int>(values: Self<T, N>, tar
 };
 
 /** True when `values` contains `target`. */
-pub Array.contains := fn<T: Type<ArrayEquatable>, N: Int>(values: Self<T, N>, target: T): Bool {
+pub Array<T: Type<ArrayEquatable>, N>.contains := fn(values: Self, target: T): Bool {
     values.indexOf(target) >= 0
 };
 
 /** Folds `values` left-to-right starting from `initial` using `step(acc, item)`. */
-pub Array.fold := fn<T: Type, U: Type, N: Int>(values: Self<T, N>, initial: U, step: fn(U, T): U): U {
+pub Array<T, N>.fold := fn<U: Type>(values: Self, initial: U, step: fn(U, T): U): U {
     var acc := initial;
     loop 0..values.length() as i {
         acc = step(acc, values[i]);
@@ -86,7 +86,7 @@ pub Array.fold := fn<T: Type, U: Type, N: Int>(values: Self<T, N>, initial: U, s
 };
 
 /** True when any element of `values` satisfies `pred`. */
-pub Array.any := fn<T: Type, N: Int>(values: Self<T, N>, pred: fn(T): Bool): Bool {
+pub Array<T, N>.any := fn(values: Self, pred: fn(T): Bool): Bool {
     loop 0..values.length() as i {
         if pred(values[i]) { return true; }
     }
@@ -94,7 +94,7 @@ pub Array.any := fn<T: Type, N: Int>(values: Self<T, N>, pred: fn(T): Bool): Boo
 };
 
 /** True when every element of `values` satisfies `pred`. */
-pub Array.all := fn<T: Type, N: Int>(values: Self<T, N>, pred: fn(T): Bool): Bool {
+pub Array<T, N>.all := fn(values: Self, pred: fn(T): Bool): Bool {
     loop 0..values.length() as i {
         if not pred(values[i]) { return false; }
     }
@@ -102,7 +102,7 @@ pub Array.all := fn<T: Type, N: Int>(values: Self<T, N>, pred: fn(T): Bool): Boo
 };
 
 /** Returns the zero-based index of the first element satisfying `pred`, or -1 when absent. */
-pub Array.findIndex := fn<T: Type, N: Int>(values: Self<T, N>, pred: fn(T): Bool): Int {
+pub Array<T, N>.findIndex := fn(values: Self, pred: fn(T): Bool): Int {
     loop 0..values.length() as i {
         if pred(values[i]) { return i; }
     }
@@ -110,7 +110,7 @@ pub Array.findIndex := fn<T: Type, N: Int>(values: Self<T, N>, pred: fn(T): Bool
 };
 
 /** Returns `(found = true, value = item)` for the first element satisfying `pred`, or `(found = false, value = zero)`. */
-pub Array.find := fn<T: Type, N: Int>(values: Self<T, N>, pred: fn(T): Bool): (found: Bool, value: T) {
+pub Array<T, N>.find := fn(values: Self, pred: fn(T): Bool): (found: Bool, value: T) {
     z: T;
     loop 0..values.length() as i {
         if pred(values[i]) { return (found = true, value = values[i]); }
@@ -119,8 +119,8 @@ pub Array.find := fn<T: Type, N: Int>(values: Self<T, N>, pred: fn(T): Bool): (f
 };
 
 /** Returns a new fixed-length array `Array<U, N>` obtained by applying `transform` to every element of `values`. */
-pub Array.map := fn<T: Type, U: Type, N: Int>(values: Self<T, N>, transform: fn(T): U): Self<U, N> {
-    mut out: Self<U, N>;
+pub Array<T, N>.map := fn<U: Type>(values: Self, transform: fn(T): U): [U; N] {
+    mut out: [U; N];
     loop 0..values.length() as i {
         out[i] = transform(values[i]);
     }
@@ -128,7 +128,7 @@ pub Array.map := fn<T: Type, U: Type, N: Int>(values: Self<T, N>, transform: fn(
 };
 
 /** Returns a new `List<T>` containing the elements of `values` satisfying `pred`. */
-pub Array.filter := fn<T: Type, N: Int>(values: Self<T, N>, pred: fn(T): Bool): List<T> {
+pub Array<T, N>.filter := fn(values: Self, pred: fn(T): Bool): List<T> {
     mut out: List<T> = [];
     loop 0..values.length() as i {
         item := values[i];
@@ -138,31 +138,31 @@ pub Array.filter := fn<T: Type, N: Int>(values: Self<T, N>, pred: fn(T): Bool): 
 };
 
 /** Returns unique elements of `values` preserving first-seen order in O(n). */
-pub Array.dedup := fn<T: Type<ArrayEquatable>, N: Int>(values: Self<T, N>): List<T> {
+pub Array<T: Type<ArrayEquatable>, N>.dedup := fn(values: Self): List<T> {
     values.toList().dedup()
 };
 
 /** Returns a stable O(n log n) `List<T>` copy of `values` ordered by `lessOrEqual(a, b)`. */
-pub Array.sortBy := fn<T: Type, N: Int>(values: Self<T, N>, lessOrEqual: fn(T, T): Bool): List<T> {
+pub Array<T, N>.sortBy := fn(values: Self, lessOrEqual: fn(T, T): Bool): List<T> {
     values.toList().sortBy(lessOrEqual)
 };
 
 /** Returns a new sorted ascending `List<T>` copy of numeric scalar `values`. */
-pub Array.sort := fn<T: Type<ArrayOrderedScalar>, N: Int>(values: Self<T, N>): List<T> {
+pub Array<T: Type<ArrayOrderedScalar>, N>.sort := fn(values: Self): List<T> {
     values.toList().sort()
 };
 
 /** Returns a new lexicographically sorted ascending `List<String>` copy of `values`. */
-pub Array.sortTexts := fn<N: Int>(values: Self<String, N>): List<String> {
+pub Array<String, N>.sortTexts := fn(values: Self): List<String> {
     values.toList().sortTexts()
 };
 
 /** Built-in indexed read conformance for fixed arrays `[T; N]` (`fn<C: Type<Index<Int, T>>>`). */
-pub impl<T: Type, N: Int> Index<Int, T> for [T; N] {
+pub impl<T: Type, N: Int> [T; N] as Index<Int, T> {
     getIndex := fn(self: Self, key: Int): T { self[key] };
 };
 
 /** Built-in indexed write conformance for fixed arrays `[T; N]` (`fn<C: Type<IndexMut<Int, T>>>`). */
-pub impl<T: Type, N: Int> IndexMut<Int, T> for [T; N] {
+pub impl<T: Type, N: Int> [T; N] as IndexMut<Int, T> {
     setIndex := fn(self: mut Self, key: Int, value: T): Unit { self[key] = value; };
 };

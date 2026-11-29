@@ -15,51 +15,51 @@ pub OrderedScalar := alias Int | Int8 | Int16 | Int32 | Float | Float32;
 pub Equatable := alias OrderedScalar | String | Bool;
 
 /** Appends `value` to the end of `values`. */
-pub List.pushBack := fn<T>(values: mut Self<T>, value: T): Unit #host;
+pub List<T>.pushBack := fn(values: mut Self, value: T): Unit #host;
 
 /** Removes and returns the last element of `values`, faulting when empty. */
-pub List.popBack := fn<T>(values: mut Self<T>): T #host;
+pub List<T>.popBack := fn(values: mut Self): T #host;
 
 /** Prepends `value` to the front of `values`. */
-pub List.pushFront := fn<T>(values: mut Self<T>, value: T): Unit #host;
+pub List<T>.pushFront := fn(values: mut Self, value: T): Unit #host;
 
 /** Removes and returns the first element of `values`, faulting when empty. */
-pub List.popFront := fn<T>(values: mut Self<T>): T #host;
+pub List<T>.popFront := fn(values: mut Self): T #host;
 
 /** Returns the number of elements in `values`. */
-pub List.length := fn<T>(values: Self<T>): Int #host;
+pub List<T>.length := fn(values: Self): Int #host;
 
 /** Replaces the element at zero-based `index` in `values`, faulting when out of bounds. */
-pub List.setAt := fn<T>(values: mut Self<T>, index: Int, value: T): Unit #host;
+pub List<T>.setAt := fn(values: mut Self, index: Int, value: T): Unit #host;
 
 /** Returns a new list containing the half-open slice `values[start..end)`. */
-pub List.slice := fn<T>(values: Self<T>, start: Int, end: Int): Self<T> #host;
+pub List<T>.slice := fn(values: Self, start: Int, end: Int): Self #host;
 
 /** Returns a new list with the elements of `values` in reverse order. */
-pub List.reverse := fn<T>(values: Self<T>): Self<T> #host;
+pub List<T>.reverse := fn(values: Self): Self #host;
 
 /** Removes all elements from `values`. */
-pub List.clear := fn<T>(values: mut Self<T>): Unit #host;
+pub List<T>.clear := fn(values: mut Self): Unit #host;
 
 /** Returns the element at zero-based `index`, faulting when out of bounds. */
-pub List.$getIndex := fn<T>(values: Self<T>, index: Int): T #host;
+pub List<T>.$getIndex := fn(values: Self, index: Int): T #host;
 
 /** Replaces the element at zero-based `index` via `values[index] = value`. */
-pub List.$setIndex := fn<T>(values: mut Self<T>, index: Int, value: T): Unit #host;
+pub List<T>.$setIndex := fn(values: mut Self, index: Int, value: T): Unit #host;
 
 /** Returns the element at zero-based `index`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub List.uncheckedGet := fn<T>(values: Self<T>, index: Int): T #host;
+pub List<T>.uncheckedGet := fn(values: Self, index: Int): T #host;
 
 /** Replaces the element at zero-based `index`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub List.uncheckedSet := fn<T>(values: mut Self<T>, index: Int, value: T): Unit #host;
+pub List<T>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit #host;
 
 /** True when `values` has zero elements. */
-pub List.isEmpty := fn<T>(values: Self<T>): Bool {
+pub List<T>.isEmpty := fn(values: Self): Bool {
     values.length() == 0
 };
 
 /** Returns a new list obtained by applying `transform` to every element of `values`. */
-pub List.map := fn<T, U>(values: Self<T>, transform: fn(T): U): Self<U> {
+pub List<T>.map := fn<U>(values: Self, transform: fn(T): U): List<U> {
     mut out: List<U> = [];
     loop values as item {
         mut out.pushBack(transform(item));
@@ -68,7 +68,7 @@ pub List.map := fn<T, U>(values: Self<T>, transform: fn(T): U): Self<U> {
 };
 
 /** Returns a new list containing the elements of `values` satisfying `pred`. */
-pub List.filter := fn<T>(values: Self<T>, pred: fn(T): Bool): Self<T> {
+pub List<T>.filter := fn(values: Self, pred: fn(T): Bool): Self {
     mut out: List<T> = [];
     loop values as item {
         if pred(item) { mut out.pushBack(item); }
@@ -77,7 +77,7 @@ pub List.filter := fn<T>(values: Self<T>, pred: fn(T): Bool): Self<T> {
 };
 
 /** Joins string list elements in order with `separator` between adjacent items (soft builtin). */
-pub List.join := fn(values: Self<String>, separator: String): String {
+pub List<String>.join := fn(values: Self, separator: String): String {
     n := values.length();
     if n == 0 { return ""; }
     if n == 1 { return values[0]; }
@@ -99,7 +99,7 @@ pub List.join := fn(values: Self<String>, separator: String): String {
 };
 
 /** Returns a stable O(n log n) copy of `values` ordered by `lessOrEqual(a, b)`. */
-pub List.sortBy := fn<T: Type>(values: Self<T>, lessOrEqual: fn(T, T): Bool): Self<T> {
+pub List<T>.sortBy := fn(values: Self, lessOrEqual: fn(T, T): Bool): Self {
     n := values.length();
     if n <= 1 { return values; }
     var mut src: List<T> = values;
@@ -138,7 +138,7 @@ pub List.sortBy := fn<T: Type>(values: Self<T>, lessOrEqual: fn(T, T): Bool): Se
 };
 
 /** Returns a new sorted ascending copy of numeric scalar `values` using stable O(n log n) merge sort. */
-pub List.sort := fn<T: Type<OrderedScalar>>(values: Self<T>): Self<T> {
+pub List<T: Type<OrderedScalar>>.sort := fn(values: Self): Self {
     n := values.length();
     if n <= 1 { return values; }
     var mut src: List<T> = values;
@@ -177,7 +177,7 @@ pub List.sort := fn<T: Type<OrderedScalar>>(values: Self<T>): Self<T> {
 };
 
 /** Returns a new lexicographically sorted ascending copy of `values` using stable O(n log n) merge sort. */
-pub List.sortTexts := fn(values: Self<String>): Self<String> {
+pub List<String>.sortTexts := fn(values: Self): Self {
     n := values.length();
     if n <= 1 { return values; }
     var mut src: List<String> = values;
@@ -216,7 +216,7 @@ pub List.sortTexts := fn(values: Self<String>): Self<String> {
 };
 
 /** Returns the index of `target` in `values`, or -1 when absent. */
-pub List.indexOf := fn<T: Type<Equatable>>(values: Self<T>, target: T): Int {
+pub List<T: Type<Equatable>>.indexOf := fn(values: Self, target: T): Int {
     var index := 0;
     loop values as value {
         if value == target { return index; }
@@ -226,12 +226,12 @@ pub List.indexOf := fn<T: Type<Equatable>>(values: Self<T>, target: T): Int {
 };
 
 /** True when `values` contains `target`. */
-pub List.contains := fn<T: Type<Equatable>>(values: Self<T>, target: T): Bool {
+pub List<T: Type<Equatable>>.contains := fn(values: Self, target: T): Bool {
     values.indexOf(target) >= 0
 };
 
 /** Returns unique elements of `values` preserving first-seen order in O(n). */
-pub List.dedup := fn<T: Type<Equatable>>(values: Self<T>): Self<T> {
+pub List<T: Type<Equatable>>.dedup := fn(values: Self): Self {
     mut seen: Set<T>;
     mut out: List<T> = [];
     loop values as value {
@@ -244,7 +244,7 @@ pub List.dedup := fn<T: Type<Equatable>>(values: Self<T>): Self<T> {
 };
 
 /** Folds `values` left-to-right starting from `initial` using `step(acc, item)`. */
-pub List.fold := fn<T: Type, U: Type>(values: Self<T>, initial: U, step: fn(U, T): U): U {
+pub List<T>.fold := fn<U: Type>(values: Self, initial: U, step: fn(U, T): U): U {
     var acc := initial;
     loop values as item {
         acc = step(acc, item);
@@ -253,7 +253,7 @@ pub List.fold := fn<T: Type, U: Type>(values: Self<T>, initial: U, step: fn(U, T
 };
 
 /** True when any element of `values` satisfies `pred`. */
-pub List.any := fn<T: Type>(values: Self<T>, pred: fn(T): Bool): Bool {
+pub List<T>.any := fn(values: Self, pred: fn(T): Bool): Bool {
     loop values as item {
         if pred(item) { return true; }
     }
@@ -261,7 +261,7 @@ pub List.any := fn<T: Type>(values: Self<T>, pred: fn(T): Bool): Bool {
 };
 
 /** True when every element of `values` satisfies `pred`. */
-pub List.all := fn<T: Type>(values: Self<T>, pred: fn(T): Bool): Bool {
+pub List<T>.all := fn(values: Self, pred: fn(T): Bool): Bool {
     loop values as item {
         if not pred(item) { return false; }
     }
@@ -269,7 +269,7 @@ pub List.all := fn<T: Type>(values: Self<T>, pred: fn(T): Bool): Bool {
 };
 
 /** Returns the zero-based index of the first element satisfying `pred`, or -1 when absent. */
-pub List.findIndex := fn<T: Type>(values: Self<T>, pred: fn(T): Bool): Int {
+pub List<T>.findIndex := fn(values: Self, pred: fn(T): Bool): Int {
     var index := 0;
     loop values as item {
         if pred(item) { return index; }
@@ -279,7 +279,7 @@ pub List.findIndex := fn<T: Type>(values: Self<T>, pred: fn(T): Bool): Int {
 };
 
 /** Returns `(found = true, value = item)` for the first element satisfying `pred`, or `(found = false, value = zero)`. */
-pub List.find := fn<T: Type>(values: Self<T>, pred: fn(T): Bool): (found: Bool, value: T) {
+pub List<T>.find := fn(values: Self, pred: fn(T): Bool): (found: Bool, value: T) {
     z: T;
     loop values as item {
         if pred(item) { return (found = true, value = item); }
@@ -288,7 +288,7 @@ pub List.find := fn<T: Type>(values: Self<T>, pred: fn(T): Bool): (found: Bool, 
 };
 
 /** Fills `length` bytes of `dst` starting at `offset` with `value`, faulting when out of bounds. */
-pub List.fillBytes := fn(dst: mut Self<Byte>, offset: Int, length: Int, value: Byte): Unit {
+pub List<Byte>.fillBytes := fn(dst: mut Self, offset: Int, length: Int, value: Byte): Unit {
     if offset < 0 or length < 0 or length > dst.length() or offset > dst.length() - length {
         _ := dst[-1];
         return;
@@ -299,7 +299,7 @@ pub List.fillBytes := fn(dst: mut Self<Byte>, offset: Int, length: Int, value: B
 };
 
 /** Copies `length` bytes from `src[srcOffset..]` into `dst[dstOffset..]`, overlap-safe and bounds-checked. */
-pub List.copyBytes := fn(dst: mut Self<Byte>, dstOffset: Int, src: Self<Byte>, srcOffset: Int, length: Int): Unit {
+pub List<Byte>.copyBytes := fn(dst: mut Self, dstOffset: Int, src: Self, srcOffset: Int, length: Int): Unit {
     if dstOffset < 0 or srcOffset < 0 or length < 0 or length > dst.length() or dstOffset > dst.length() - length or length > src.length() or srcOffset > src.length() - length {
         _ := dst[-1];
         return;
@@ -319,7 +319,7 @@ pub List.copyBytes := fn(dst: mut Self<Byte>, dstOffset: Int, src: Self<Byte>, s
 };
 
 /** Returns the index of the first occurrence of `needle` at or after `start`, or `-1` when absent. */
-pub List.indexOfByte := fn(values: Self<Byte>, needle: Byte, start: Int): Int {
+pub List<Byte>.indexOfByte := fn(values: Self, needle: Byte, start: Int): Int {
     startPos := if start < 0 { 0 } else { start };
     n := values.length();
     loop startPos..n as i {
@@ -383,11 +383,11 @@ pub countTexts := fn(values: List<String>): Map<String, Int> {
 };
 
 /** Built-in indexed read conformance for `List<T>` (`fn<C: Type<Index<Int, T>>>`). */
-pub impl<T: Type> Index<Int, T> for List<T> {
+pub impl<T: Type> List<T> as Index<Int, T> {
     getIndex := fn(self: Self, key: Int): T { self[key] };
 };
 
 /** Built-in indexed write conformance for `List<T>` (`fn<C: Type<IndexMut<Int, T>>>`). */
-pub impl<T: Type> IndexMut<Int, T> for List<T> {
+pub impl<T: Type> List<T> as IndexMut<Int, T> {
     setIndex := fn(self: mut Self, key: Int, value: T): Unit { self[key] = value; };
 };

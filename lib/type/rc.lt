@@ -4,33 +4,33 @@
 pub Rc := distinct<T: Type> #host;
 
 /** Allocates a reference-counted heap box holding `value` with `strongCount() == 1`. */
-pub Rc.create := fn<T>(value: T): Self<T> #host;
+pub Rc<T>.create := fn(value: T): Self #host;
 
 /** Returns a clone/value copy of the payload inside `r`, faulting if `r` is empty. */
-pub Rc.get := fn<T>(r: Self<T>): T #host;
+pub Rc<T>.get := fn(r: Self): T #host;
 
 /** Returns a new handle sharing the same heap allocation and incrementing `strongCount`. */
-pub Rc.share := fn<T>(r: Self<T>): Self<T> #host;
+pub Rc<T>.share := fn(r: Self): Self #host;
 
 /** True when `r` points to no allocation (default zero state or after `reset`). */
-pub Rc.isEmpty := fn<T>(r: Self<T>): Bool #host;
+pub Rc<T>.isEmpty := fn(r: Self): Bool #host;
 
 /** Returns the current strong reference count (`0` when empty). */
-pub Rc.strongCount := fn<T>(r: Self<T>): Int #host;
+pub Rc<T>.strongCount := fn(r: Self): Int #host;
 
 /** True when `r` has exactly one strong owner (`strongCount() == 1`). */
-pub Rc.isUnique := fn<T>(r: Self<T>): Bool {
+pub Rc<T>.isUnique := fn(r: Self): Bool {
     r.strongCount() == 1
 };
 
 /** True when `a` and `b` share the exact same underlying heap cell (or are both empty). */
-pub Rc.ptrEqual := fn<T>(a: Self<T>, b: Self<T>): Bool #host;
+pub Rc<T>.ptrEqual := fn(a: Self, b: Self): Bool #host;
 
 /** Detaches `r` into a fresh unique copy (`strongCount() == 1`) when shared (`strongCount() > 1`). */
-pub Rc.makeUnique := fn<T>(r: mut Self<T>): Unit #host;
+pub Rc<T>.makeUnique := fn(r: mut Self): Unit #host;
 
 /** Replaces the payload held by `r` with `value` (allocating a new unique box when empty). */
-pub Rc.replace := fn<T>(r: mut Self<T>, value: T): Unit #host;
+pub Rc<T>.replace := fn(r: mut Self, value: T): Unit #host;
 
 /** Drops this handle's reference and resets `r` to empty. */
-pub Rc.reset := fn<T>(r: mut Self<T>): Unit #host;
+pub Rc<T>.reset := fn(r: mut Self): Unit #host;
