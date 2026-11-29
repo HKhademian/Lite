@@ -7053,8 +7053,8 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
             }
             instKind := substCanonicalKind(resolvedTplParamsCsv, templateKind, bindings);
             if isInterfaceKind(instKind) {
-                if context =!= "alias" and context =!= "constraint" and context =!= "dyn" and context =!= "impl" and context =!= "type expression" {
-                    syntax.failAt(errSource, nameStart, prefix, "interface " + displayKind(instKind) + " cannot be used directly as a value type; use T: Type<" + displayKind(instKind) + "> for static dispatch or dyn " + displayKind(instKind) + " for dynamic dispatch");
+                if context =!= "alias" and context =!= "constraint" and context =!= "dyn" and context =!= "impl" and context =!= "type expression" and context =!= "param" and context =!= "local" {
+                    syntax.failAt(errSource, nameStart, prefix, "bare interface " + displayKind(instKind) + " cannot be used in " + context + "; escaping or owned interface storage requires an explicit lifetime/representation contract");
                 }
                 loop ifaceArgsOf(instKind) as ia {
                     iaErr := validateCanonicalKind(ia, genericType);
@@ -7191,8 +7191,8 @@ pub parseTypeWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Bool, s
             if lbErr =!= "" { syntax.failAt(errSource, if useLocalErr { start } else { errPos }, prefix, lbErr); }
         }
     }
-    if isInterfaceKind(leftKind) and context =!= "alias" and context =!= "constraint" and context =!= "dyn" and context =!= "impl" and context =!= "type expression" {
-        syntax.failAt(errSource, if useLocalErr { start } else { errPos }, prefix, "interface " + displayKind(leftKind) + " cannot be used directly as a value type; use T: Type<" + displayKind(leftKind) + "> for static dispatch or dyn " + displayKind(leftKind) + " for dynamic dispatch");
+    if isInterfaceKind(leftKind) and context =!= "alias" and context =!= "constraint" and context =!= "dyn" and context =!= "impl" and context =!= "type expression" and context =!= "param" and context =!= "local" {
+        syntax.failAt(errSource, if useLocalErr { start } else { errPos }, prefix, "bare interface " + displayKind(leftKind) + " cannot be used in " + context + "; escaping or owned interface storage requires an explicit lifetime/representation contract");
     }
     if cursor < size and source.at(cursor) == "!" {
         if context == "constraint" {
@@ -7264,17 +7264,30 @@ pub resolveTypeText := fn(source: String, position: Int, prefix: String, aliases
 /** Resolves all `Type<...>` constraint bounds (including intersections) and discrete value parameter types in `rawParamsCsv` against `aliases`. */
 pub resolveComptimeParamSpecs := fn(source: String, position: Int, prefix: String, aliases: List<AliasDecl>, rawParamsCsv: String): String {
     if rawParamsCsv == "" { return ""; }
+    specs := splitParamSpecs(rawParamsCsv);
+    mut shellParts: List<String> = [];
+    loop specs as spec0 {
+        if spec0.kind == "" or isTypeConstraintKind(spec0.kind) {
+            mut shellParts.pushBack(spec0.name);
+        } else {
+            res0 := resolveDiscreteType(aliases, spec0.kind, prefix);
+            if not res0.ok {
+                syntax.failAt(source, position, prefix, res0.error);
+            }
+            mut shellParts.pushBack(spec0.name + "=" + res0.kind);
+        }
+    }
+    allShellCsv := shellParts.join(",");
     mut out: List<String> = [];
     emptySeen: List<String> = [];
-    loop splitParamSpecs(rawParamsCsv) as spec {
-        alreadyCsv := out.join(",");
+    loop specs as spec {
         if spec.kind == "" {
             mut out.pushBack(spec.name);
         } else if isTypeConstraintKind(spec.kind) {
             rawBounds := typeConstraintUnion(spec.kind);
             mut boundKinds: List<String> = [];
             loop splitTopLevelCommaRaw(rawBounds, prefix) as rb {
-                bParsed := parseTypeWithSeen(source, position, false, rb, 0, prefix, aliases, "constraint", alreadyCsv, emptySeen);
+                bParsed := parseTypeWithSeen(source, position, false, rb, 0, prefix, aliases, "constraint", allShellCsv, emptySeen);
                 if syntax.skipTrivia(rb, bParsed.next, prefix) < rb.length() {
                     syntax.failAt(source, position, prefix, "unexpected text after type constraint");
                 }
@@ -7373,9 +7386,14 @@ pub parseTypeAt := fn(source: String, position: Int, prefix: String, aliases: Li
     parseTypeWithSeen(source, position, true, source, position, prefix, aliases, context, genericType, emptySeen)
 };
 
-/** Parses one function parameter or result type, including flat named tuples and transparent aliases. */
+/** Parses one function result or general function-signature type, rejecting bare escaping interfaces. */
 pub parseFunctionType := fn(source: String, position: Int, prefix: String, aliases: List<AliasDecl>, genericType: String): (kind: String, next: Int) {
     parseTypeAt(source, position, prefix, aliases, "function", genericType)
+};
+
+/** Parses one function parameter type, admitting bare interface parameters (`s: Stage`, `s: mut Stage`). */
+pub parseParamType := fn(source: String, position: Int, prefix: String, aliases: List<AliasDecl>, genericType: String): (kind: String, next: Int) {
+    parseTypeAt(source, position, prefix, aliases, "param", genericType)
 };
 
 /** Parses `context([mut] name: [mut] Type, ...)` into canonical name-sorted `Ctx<...>` and next offset. */
@@ -7491,11 +7509,21 @@ pub parseFunctionHeader := fn(source: String, position: Int, prefix: String, ali
                     access = "mut ";
                     cursor = syntax.skipTrivia(source, cursor + 3, prefix);
                 }
-                typed := parseFunctionType(source, cursor, prefix, aliases, genericType);
-                if access =!= "" and not listIntrinsic and not isGenericParamName(genericType, typed.kind) and not isMutContainerKind(typed.kind) {
-                    syntax.failAt(source, cursor, prefix, "mut parameter signatures are reserved for List, Map, Set, or record parameters or registered core declarations");
+                typed := parseParamType(source, cursor, prefix, aliases, genericType);
+                if isInterfaceKind(typed.kind) {
+                    if listIntrinsic {
+                        syntax.failAt(source, cursor, prefix, "intrinsic parameter cannot use bare interface " + displayKind(typed.kind));
+                    }
+                    ifaceParamName := "__Iface" + count.toText();
+                    ifaceParamSpec := ifaceParamName + "=Type<" + typed.kind + ">";
+                    genericType = if genericType =!= "" { genericType + "," + ifaceParamSpec } else { ifaceParamSpec };
+                    paramKind = ifaceParamName;
+                } else {
+                    if access =!= "" and not listIntrinsic and not isGenericParamName(genericType, typed.kind) and not isMutContainerKind(typed.kind) {
+                        syntax.failAt(source, cursor, prefix, "mut parameter signatures are reserved for List, Map, Set, or record parameters or registered core declarations");
+                    }
+                    paramKind = typed.kind;
                 }
-                paramKind = typed.kind;
                 cursor = syntax.skipTrivia(source, typed.next, prefix);
                 if cursor < size and syntax.isSingleEquals(source, cursor) {
                     if access =!= "" {
@@ -7659,14 +7687,21 @@ pub parseTypeOpHeaderWithOwner := fn(source: String, position: Int, prefix: Stri
                     cursor = syntax.skipTrivia(source, cursor + 3, prefix);
                 }
                 typeStart := cursor;
-                typed := parseFunctionType(source, typeStart, prefix, scopedAliases, genericType);
+                typed := parseParamType(source, typeStart, prefix, scopedAliases, genericType);
                 if count == 0 and source.wordAt(typeStart, "Self") and (typeOpOwnerKey(typed.kind) == ownerKey or ownerKey.startsWithAt(0, "$alias:") or ownerKey.startsWithAt(0, "Iface:")) {
                     hasSelfRecv = true;
                 }
-                if access =!= "" and not isGenericCoreOwner(typeName) and not isGenericParamName(genericType, distinctBaseKind(typed.kind)) and not isMutContainerKind(typed.kind) {
-                    syntax.failAt(source, typeStart, prefix, "mut parameter signatures are reserved for List, Map, Set, or record parameters or registered core declarations");
+                if isInterfaceKind(typed.kind) and not (count == 0 and hasSelfRecv) {
+                    ifaceParamName := "__Iface" + count.toText();
+                    ifaceParamSpec := ifaceParamName + "=Type<" + typed.kind + ">";
+                    genericType = if genericType =!= "" { genericType + "," + ifaceParamSpec } else { ifaceParamSpec };
+                    paramKind = ifaceParamName;
+                } else {
+                    if access =!= "" and not isGenericCoreOwner(typeName) and not isGenericParamName(genericType, distinctBaseKind(typed.kind)) and not isMutContainerKind(typed.kind) {
+                        syntax.failAt(source, typeStart, prefix, "mut parameter signatures are reserved for List, Map, Set, or record parameters or registered core declarations");
+                    }
+                    paramKind = typed.kind;
                 }
-                paramKind = typed.kind;
                 cursor = syntax.skipTrivia(source, typed.next, prefix);
                 if cursor < size and syntax.isSingleEquals(source, cursor) {
                     if access =!= "" {
@@ -9477,17 +9512,28 @@ pub canResolveTypeAt := fn(source: String, position: Int, prefix: String, aliase
 /** Non-failing resolution and intersection of comptime `<...>` parameter specs for header guards. */
 pub canResolveComptimeParamSpecs := fn(prefix: String, aliases: List<AliasDecl>, rawParamsCsv: String): (ok: Bool, csv: String) {
     if rawParamsCsv == "" { return (ok = true, csv = ""); }
+    specs := splitParamSpecs(rawParamsCsv);
+    mut shellParts: List<String> = [];
+    loop specs as spec0 {
+        if spec0.kind == "" or isTypeConstraintKind(spec0.kind) {
+            mut shellParts.pushBack(spec0.name);
+        } else {
+            res0 := resolveDiscreteType(aliases, spec0.kind, prefix);
+            if not res0.ok { return (ok = false, csv = ""); }
+            mut shellParts.pushBack(spec0.name + "=" + res0.kind);
+        }
+    }
+    allShellCsv := shellParts.join(",");
     mut out: List<String> = [];
     emptySeen: List<String> = [];
-    loop splitParamSpecs(rawParamsCsv) as spec {
-        alreadyCsv := out.join(",");
+    loop specs as spec {
         if spec.kind == "" {
             mut out.pushBack(spec.name);
         } else if isTypeConstraintKind(spec.kind) {
             rawBounds := typeConstraintUnion(spec.kind);
             mut boundKinds: List<String> = [];
             loop splitTopLevelCommaRaw(rawBounds, prefix) as rb {
-                bParsed := canResolveConstraintTypeAt(rb, 0, prefix, aliases, alreadyCsv, emptySeen, 32);
+                bParsed := canResolveConstraintTypeAt(rb, 0, prefix, aliases, allShellCsv, emptySeen, 32);
                 if not bParsed.ok or syntax.skipTrivia(rb, bParsed.next, prefix) < rb.length() {
                     return (ok = false, csv = "");
                 }
@@ -9515,7 +9561,10 @@ pub canPreResolveLocalType := fn(source: String, position: Int, prefix: String, 
         return false;
     }
     emptySeen: List<String> = [];
-    canResolveTypeAt(source, cursor, prefix, aliases, "", emptySeen, 32).ok
+    direct := canResolveTypeAt(source, cursor, prefix, aliases, "", emptySeen, 32);
+    if direct.ok { return true; }
+    ifaceRes := canResolveConstraintTypeAt(source, cursor, prefix, aliases, "", emptySeen, 32);
+    ifaceRes.ok and isInterfaceKind(ifaceRes.kind)
 };
 
 /** Non-failing guard checking whether `parseFunctionHeader` can succeed at `position` with optional `ownerGenericParams`. */
@@ -9595,9 +9644,16 @@ pub canPreParseFunctionHeaderWithOwner := fn(source: String, position: Int, pref
                 isMutP = true;
                 cursor = syntax.skipTrivia(source, cursor + 3, prefix);
             }
-            pType := canResolveTypeAt(source, cursor, prefix, aliases, genericType, emptySeen, 32);
-            if not pType.ok { return false; }
-            if isMutP and not listIntrinsic and not isGenericParamName(genericType, pType.kind) and not isMutContainerKind(pType.kind) {
+            var pType := canResolveTypeAt(source, cursor, prefix, aliases, genericType, emptySeen, 32);
+            if not pType.ok {
+                pIface := canResolveConstraintTypeAt(source, cursor, prefix, aliases, genericType, emptySeen, 32);
+                if pIface.ok and isInterfaceKind(pIface.kind) and not listIntrinsic {
+                    pType = pIface;
+                } else {
+                    return false;
+                }
+            }
+            if isMutP and not listIntrinsic and not isInterfaceKind(pType.kind) and not isGenericParamName(genericType, pType.kind) and not isMutContainerKind(pType.kind) {
                 return false;
             }
             paramCount = paramCount + 1;
@@ -9724,7 +9780,24 @@ pub joinBranchKind := fn(current: String, nextKind: String): String {
     ""
 };
 
-/** Joins two branch kinds allowing incompatible branches to widen into an expected `Union` or `Result`. */
+/** True when `actualKind` (concrete implementer, finite conforming union, or `dyn`/`mut dyn` of `ifaceKind`) satisfies bare interface `ifaceKind`. */
+pub kindSatisfiesBareInterface := fn(actualKind: String, ifaceKind: String): Bool {
+    if actualKind == "" or not isInterfaceKind(ifaceKind) { return false; }
+    if isDynKind(actualKind) {
+        return dynInterfaceKind(actualKind) == ifaceKind;
+    }
+    if isUnionKind(actualKind) {
+        members := unionMembers(actualKind);
+        if members.length() == 0 { return false; }
+        loop members as m {
+            if not findImplForConcrete(m, ifaceKind).found { return false; }
+        }
+        return true;
+    }
+    findImplForConcrete(actualKind, ifaceKind).found
+};
+
+/** Joins two branch kinds allowing incompatible branches to widen into an expected `Union`, `Result`, or bare `Interface`. */
 pub joinBranchKindWithExpected := fn(expected: String, current: String, nextKind: String): String {
     direct := joinBranchKind(current, nextKind);
     if direct =!= "" { return direct; }
@@ -9732,6 +9805,14 @@ pub joinBranchKindWithExpected := fn(expected: String, current: String, nextKind
     if normExp =!= "" and (isUnionKind(normExp) or isResultKind(normExp)) {
         if isCompatibleKind(normExp, current) and isCompatibleKind(normExp, nextKind) {
             return normExp;
+        }
+    }
+    if normExp =!= "" and isInterfaceKind(normExp) {
+        if kindSatisfiesBareInterface(current, normExp) and kindSatisfiesBareInterface(nextKind, normExp) {
+            if isDynKind(current) or isDynKind(nextKind) {
+                return "Dyn<" + normExp + ">";
+            }
+            return buildUnionKind([current, nextKind]);
         }
     }
     ""

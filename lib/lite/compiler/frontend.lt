@@ -3608,7 +3608,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 mut boundIfaceList.pushBack(defaultSelfIfaceKind);
             }
             if boundIfaceList.length() > 0 {
-                paramTextVal = paramTextVal + "$iface_bounds:" + boundIfaceList.join("\t") + ";";
+                paramTextVal = paramTextVal + "$iface_bounds:" + boundIfaceList.join("\t") + "\n";
             }
             fnParamSeedBag = appendPipeBag(fnParamSeedBag, parameterName);
             mut blockDecls.pushBack((name = parameterName, depth = 1));
@@ -6178,6 +6178,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             var declIsReserved := false;
             var rhsDiverged := false;
             var rawVarRhsCode := "";
+            var bareIfaceTagVar := "";
             if source.startsWithAt(position, ":=") {
                 varRhsStart := skipTrivia(source, position + 2, prefix);
                 position = varRhsStart;
@@ -6198,11 +6199,13 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 }
             } else if position < size and source.at(position) == ":" {
                 typed := parseLocalType(source, position + 1, prefix, aliases);
+                isBareIfaceVar := types.isInterfaceKind(typed.kind);
+                var effVarStorageKind := typed.kind;
                 if declaredWritable and typed.writable {
                     failAt(source, localStart, prefix, "duplicate mut qualifier on declaration " + localName);
                 }
                 declaredWritable = declaredWritable or typed.writable;
-                if declaredWritable and not types.isMutContainerKind(typed.kind) {
+                if declaredWritable and not isBareIfaceVar and not types.isMutContainerKind(typed.kind) {
                     failAt(source, localStart, prefix, "mut requires a List, Map, Set, or record type, got " + displayKind(typed.kind));
                 }
                 position = skipTrivia(source, typed.next, prefix);
@@ -6216,14 +6219,14 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         if types.isSetKind(typed.kind) { failAt(source, localStart, prefix, "reserved storage is not supported for Set"); }
                         if types.isRcKind(typed.kind) { failAt(source, localStart, prefix, "reserved storage is not supported for Rc"); }
                         if types.isSliceKind(typed.kind) { failAt(source, localStart, prefix, "reserved storage is not supported for Slice"); }
-                        if types.isDynKind(typed.kind) { failAt(source, localStart, prefix, "reserved storage is not supported for dyn Interface"); }
+                        if types.isDynKind(typed.kind) or isBareIfaceVar { failAt(source, localStart, prefix, "reserved storage is not supported for interface binding"); }
                         declInitState = if hasBlockDecl(blockAssignedDecls, depth, localName) { INIT_STATE_UNINIT_ASSIGNED } else { INIT_STATE_UNINIT };
                         declIsReserved = true;
                         parsed = zeroParsed(target, typed.kind, reservedEnd);
                     } else if zeroEnd >= 0 and types.isUnionKind(typed.kind) {
                         failAt(source, rhsStart, prefix, "ambiguous 0 initializer for union " + displayKind(typed.kind));
                     } else if zeroEnd >= 0 and not numeric.isNumericKind(typed.kind) {
-                        if types.isDynKind(typed.kind) { failAt(source, localStart, prefix, "dyn Interface binding requires an initializer"); }
+                        if types.isDynKind(typed.kind) or isBareIfaceVar { failAt(source, localStart, prefix, "interface binding requires an initializer"); }
                         parsed = zeroParsed(target, typed.kind, zeroEnd);
                     } else {
                         rawVarAnn := parseInitializerExpression(target, source, rhsStart, prefix, locals, functions, functionParams, currentName, typed.kind, stmtCtxs, aliases);
@@ -6232,7 +6235,16 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         var coercedCode := "";
                         var coercedText := parsed.textValue;
                         var wasDynCoerced := false;
-                        if types.isDynKind(typed.kind) {
+                        if isBareIfaceVar {
+                            if not types.kindSatisfiesBareInterface(parsed.kind, typed.kind) {
+                                failAt(source, localStart, prefix, "type " + displayKind(parsed.kind) + " does not implement interface " + displayKind(typed.kind));
+                            }
+                            if declaredWritable and not types.isDynKind(parsed.kind) and not types.isMutContainerKind(parsed.kind) {
+                                failAt(source, localStart, prefix, "mut requires a List, Map, Set, or record value, got " + displayKind(parsed.kind));
+                            }
+                            effVarStorageKind = parsed.kind;
+                            bareIfaceTagVar = "$iface_bounds:" + typed.kind + "\n";
+                        } else if types.isDynKind(typed.kind) {
                             mut dummyDrops: List<String> = [];
                             dynC := expr.coerceToDynIfNeeded(target, source, localStart, prefix, typed.kind, declaredWritable, parsed.kind, parsed.code, parsed.textValue, false, locals, functions, mut dummyDrops);
                             if dynC.matched {
@@ -6241,20 +6253,20 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 coercedText = dynC.textValue;
                             }
                         }
-                        if not wasDynCoerced and not isCompatibleKind(typed.kind, parsed.kind) {
+                        if not isBareIfaceVar and not wasDynCoerced and not isCompatibleKind(typed.kind, parsed.kind) {
                             failAt(source, localStart, prefix, "cannot initialize " + displayKind(typed.kind) + " with " + displayKind(parsed.kind));
                         }
                         rawVarRhsCode = if wasDynCoerced { coercedCode } else { parsed.code };
                         locals = checkStatementTrace(target, source, localStart, prefix, rawVarRhsCode, false, "", currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
                         rhsDiverged = parsed.kind == VALUE_KIND_NEVER;
-                        converted := if wasDynCoerced { coercedCode } else if declInitState == INIT_STATE_INIT { assignValueCode(target, typed.kind, parsed.kind, parsed.code) } else { parsed.code };
-                        parsed = (kind = typed.kind, code = converted, intValue = parsed.intValue, textValue = coercedText, constant = parsed.constant, next = parsed.next);
-                        if isLtModule and blockCount == 0 and declInitState == INIT_STATE_INIT and not wasDynCoerced {
-                            parsed = stage1EvalTopLevelInit(target, source, rhsStart, prefix, moduleKey, typed.kind, parsed, aliases, locals);
+                        converted := if wasDynCoerced { coercedCode } else if declInitState == INIT_STATE_INIT { assignValueCode(target, effVarStorageKind, parsed.kind, parsed.code) } else { parsed.code };
+                        parsed = (kind = effVarStorageKind, code = converted, intValue = parsed.intValue, textValue = coercedText, constant = parsed.constant, next = parsed.next);
+                        if isLtModule and blockCount == 0 and declInitState == INIT_STATE_INIT and not wasDynCoerced and not isBareIfaceVar {
+                            parsed = stage1EvalTopLevelInit(target, source, rhsStart, prefix, moduleKey, effVarStorageKind, parsed, aliases, locals);
                         }
                     }
                 } else {
-                    if types.isDynKind(typed.kind) { failAt(source, localStart, prefix, "dyn Interface binding requires an initializer"); }
+                    if types.isDynKind(typed.kind) or isBareIfaceVar { failAt(source, localStart, prefix, "interface binding requires an initializer"); }
                     parsed = zeroParsed(target, typed.kind, position);
                 }
             } else {
@@ -6262,6 +6274,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             }
             varBorrow := sliceBorrows.borrowTagForBinding(parsed.kind, declaredWritable, parsed.textValue);
             if not varBorrow.ok { failAt(source, localStart, prefix, varBorrow.error); }
+            effVarTextVal := varBorrow.textValue + bareIfaceTagVar;
             statementNext := consumeStatementEnd(source, parsed.next, prefix);
             if statementNext < 0 { failAt(source, skipTrivia(source, parsed.next, prefix), prefix, "expected ; after local declaration " + localName); }
             position = statementNext;
@@ -6275,7 +6288,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             mut blockDecls.pushBack((name = localName, depth = depth));
             mut locals.pushBack((name = localName, runtime = runtime, kind = parsed.kind,
             mutable = true, writable = declaredWritable, depth = depth, constant = false, code = varLocalCode,
-            intValue = parsed.intValue, textValue = varBorrow.textValue, initState = declInitState));
+            intValue = parsed.intValue, textValue = effVarTextVal, initState = declInitState));
             if currentLive and not currentStopped {
                 if rhsDiverged {
                     mut items.pushBack((kind = expressionStatementKind(VALUE_KIND_NEVER, false, ITEM_KIND_CALL, currentResult), name = "", runtime = "",
@@ -7437,15 +7450,21 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             if isReservedWord(name) { unsupportedFeature(source, nameStart, name, prefix); }
             rejectDuplicateBlockDecl(source, nameStart, prefix, blockDecls, depth, name);
             typed := parseLocalType(source, position + 1, prefix, aliases);
+            isBareIfaceDecl := types.isInterfaceKind(typed.kind);
+            var effDeclKind := typed.kind;
+            var bareIfaceTagDecl := "";
+            if isBareIfaceDecl and depth == 0 and blockCount == 0 and publishedValues.has(name) {
+                failAt(source, nameStart, prefix, "public module binding " + name + " cannot use bare interface " + displayKind(typed.kind));
+            }
             if fixedMutDecl and typed.writable {
                 failAt(source, nameStart, prefix, "duplicate mut qualifier on declaration " + name);
             }
             effWritable := fixedMutDecl or typed.writable;
-            if effWritable and not types.isMutContainerKind(typed.kind) {
+            if effWritable and not isBareIfaceDecl and not types.isMutContainerKind(typed.kind) {
                 failAt(source, nameStart, prefix, "mut requires a List, Map, Set, or record type, got " + displayKind(typed.kind));
             }
             position = skipTrivia(source, typed.next, prefix);
-            var parsed := zeroParsed(target, typed.kind, position);
+            var parsed := if isBareIfaceDecl { (kind = "", code = "", intValue = 0, textValue = "", constant = false, next = position) } else { zeroParsed(target, typed.kind, position) };
             var declInitState := INIT_STATE_INIT;
             var declIsReserved := false;
             var annCtRhsStart := -1;
@@ -7460,14 +7479,14 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if types.isSetKind(typed.kind) { failAt(source, nameStart, prefix, "reserved storage is not supported for Set"); }
                     if types.isRcKind(typed.kind) { failAt(source, nameStart, prefix, "reserved storage is not supported for Rc"); }
                     if types.isSliceKind(typed.kind) { failAt(source, nameStart, prefix, "reserved storage is not supported for Slice"); }
-                    if types.isDynKind(typed.kind) { failAt(source, nameStart, prefix, "reserved storage is not supported for dyn Interface"); }
+                    if types.isDynKind(typed.kind) or isBareIfaceDecl { failAt(source, nameStart, prefix, "reserved storage is not supported for interface binding"); }
                     declInitState = if hasBlockDecl(blockAssignedDecls, depth, name) { INIT_STATE_UNINIT_ASSIGNED } else { INIT_STATE_UNINIT };
                     declIsReserved = true;
                     parsed = zeroParsed(target, typed.kind, reservedEnd);
                 } else if zeroEnd >= 0 and types.isUnionKind(typed.kind) {
                     failAt(source, rhsStart, prefix, "ambiguous 0 initializer for union " + displayKind(typed.kind));
                 } else if zeroEnd >= 0 and not numeric.isNumericKind(typed.kind) {
-                    if types.isDynKind(typed.kind) { failAt(source, nameStart, prefix, "dyn Interface binding requires an initializer"); }
+                    if types.isDynKind(typed.kind) or isBareIfaceDecl { failAt(source, nameStart, prefix, "interface binding requires an initializer"); }
                     parsed = zeroParsed(target, typed.kind, zeroEnd);
                 } else {
                     rawAnn := parseInitializerExpression(target, source, rhsStart, prefix, locals, functions, functionParams, currentName, typed.kind, stmtCtxs, aliases);
@@ -7476,7 +7495,16 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     var coercedAnnCode := parsed.code;
                     var coercedAnnText := parsed.textValue;
                     var wasDynAnn := false;
-                    if types.isDynKind(typed.kind) {
+                    if isBareIfaceDecl {
+                        if not types.kindSatisfiesBareInterface(parsed.kind, typed.kind) {
+                            failAt(source, nameStart, prefix, "type " + displayKind(parsed.kind) + " does not implement interface " + displayKind(typed.kind));
+                        }
+                        if effWritable and not types.isDynKind(parsed.kind) and not types.isMutContainerKind(parsed.kind) {
+                            failAt(source, nameStart, prefix, "mut requires a List, Map, Set, or record value, got " + displayKind(parsed.kind));
+                        }
+                        effDeclKind = parsed.kind;
+                        bareIfaceTagDecl = "$iface_bounds:" + typed.kind + "\n";
+                    } else if types.isDynKind(typed.kind) {
                         mut dummyDrops: List<String> = [];
                         dynC := expr.coerceToDynIfNeeded(target, source, nameStart, prefix, typed.kind, effWritable, parsed.kind, parsed.code, parsed.textValue, false, locals, functions, mut dummyDrops);
                         if dynC.matched {
@@ -7486,23 +7514,24 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             coercedAnnText = dynC.textValue;
                         }
                     }
-                    if not wasDynAnn and not isCompatibleKind(typed.kind, parsed.kind) {
+                    if not isBareIfaceDecl and not wasDynAnn and not isCompatibleKind(typed.kind, parsed.kind) {
                         failAt(source, nameStart, prefix, "cannot initialize " + displayKind(typed.kind) + " with " + displayKind(parsed.kind));
                     }
                     parsed = (kind = if wasDynAnn { typed.kind } else { parsed.kind }, code = coercedAnnCode, intValue = parsed.intValue, textValue = coercedAnnText, constant = parsed.constant, next = parsed.next);
-                    if not wasDynAnn and declInitState == INIT_STATE_INIT { annCtRhsStart = rhsStart; }
+                    if not wasDynAnn and not isBareIfaceDecl and declInitState == INIT_STATE_INIT { annCtRhsStart = rhsStart; }
                     locals = checkStatementTrace(target, source, nameStart, prefix, parsed.code, false, "", currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
                 }
-            } else if types.isDynKind(typed.kind) {
-                failAt(source, nameStart, prefix, "dyn Interface binding requires an initializer");
+            } else if types.isDynKind(typed.kind) or isBareIfaceDecl {
+                failAt(source, nameStart, prefix, "interface binding requires an initializer");
             }
             var stage1AnnCtId := -1;
-            if isLtModule and blockCount == 0 and annCtRhsStart >= 0 and not annWasDyn {
-                parsed = stage1EvalTopLevelInit(target, source, annCtRhsStart, prefix, moduleKey, typed.kind, parsed, aliases, locals);
+            if isLtModule and blockCount == 0 and annCtRhsStart >= 0 and not annWasDyn and not isBareIfaceDecl {
+                parsed = stage1EvalTopLevelInit(target, source, annCtRhsStart, prefix, moduleKey, effDeclKind, parsed, aliases, locals);
                 stage1AnnCtId = comptimeEval.lookupMaterializedCode(parsed.code);
             }
-            annBorrow := sliceBorrows.borrowTagForBinding(typed.kind, effWritable, parsed.textValue);
+            annBorrow := sliceBorrows.borrowTagForBinding(effDeclKind, effWritable, parsed.textValue);
             if not annBorrow.ok { failAt(source, nameStart, prefix, annBorrow.error); }
+            effAnnTextVal := annBorrow.textValue + bareIfaceTagDecl;
             statementNext := consumeStatementEnd(source, parsed.next, prefix);
             if statementNext < 0 { failAt(source, skipTrivia(source, parsed.next, prefix), prefix, "expected ; after local declaration " + name); }
             position = statementNext;
@@ -7511,11 +7540,11 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 comptimeEval.registerModuleMutableGlobal(moduleKey, name, runtime);
             }
             var annCtId := -1;
-            if not effWritable and declInitState == INIT_STATE_INIT {
+            if not effWritable and declInitState == INIT_STATE_INIT and not isBareIfaceDecl {
                 annCtId = if stage1AnnCtId >= 0 { comptimeEval.registerLocalCtVal(runtime, stage1AnnCtId); stage1AnnCtId }
-                else { comptimeEval.registerScalarOrMatLocal(runtime, typed.kind, parsed.constant, parsed.intValue, parsed.textValue, parsed.code) };
+                else { comptimeEval.registerScalarOrMatLocal(runtime, effDeclKind, parsed.constant, parsed.intValue, parsed.textValue, parsed.code) };
                 if annCtId < 0 and annCtRhsStart >= 0 and not (isLtModule and blockCount == 0) and not parsed.constant and parsed.kind =!= VALUE_KIND_NEVER {
-                    specAnn := comptimeEval.tryEvalPureSpeculative(source, annCtRhsStart, parsed.next, prefix, moduleKey, typed.kind, aliases, collectVisibleCtBindings(locals));
+                    specAnn := comptimeEval.tryEvalPureSpeculative(source, annCtRhsStart, parsed.next, prefix, moduleKey, effDeclKind, aliases, collectVisibleCtBindings(locals));
                     if specAnn.ok {
                         comptimeEval.registerLocalCtVal(runtime, specAnn.valId);
                         annCtId = specAnn.valId;
@@ -7525,32 +7554,32 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if depth == 0 and blockCount == 0 {
                         comptimeEval.registerLocalCtVal("$mod:" + moduleKey + "." + name, annCtId);
                     }
-                    ctTok := comptimeEval.comptimeValToken(typed.kind, annCtId);
+                    ctTok := comptimeEval.comptimeValToken(effDeclKind, annCtId);
                     if ctTok =!= "" {
                         mut aliases.pushBack((name = "$ctv:" + name, target = ctTok, at = -1, end = 0, depth = depth));
                     }
                 }
             }
             rhsDiverged := parsed.kind == VALUE_KIND_NEVER;
-            assignedCode := if declIsReserved and target == TARGET_C and types.cTypeNeedsDrop(typed.kind) {
+            assignedCode := if declIsReserved and target == TARGET_C and types.cTypeNeedsDrop(effDeclKind) {
                 "/*@CZEROMEMSET@*/"
             } else if declInitState == INIT_STATE_INIT {
-                assignValueCode(target, typed.kind, parsed.kind, parsed.code)
+                assignValueCode(target, effDeclKind, parsed.kind, parsed.code)
             } else {
                 parsed.code
             };
-            annLocalCode := if target == TARGET_TS and containsFnKind(typed.kind) {
+            annLocalCode := if target == TARGET_TS and containsFnKind(effDeclKind) {
                 if declInitState == INIT_STATE_INIT { computeCallableRhsDeps(parsed.code) } else { "" }
             } else { assignedCode };
             mut blockDecls.pushBack((name = name, depth = depth));
-            mut locals.pushBack((name = name, runtime = runtime, kind = typed.kind,
-            mutable = false, writable = effWritable, depth = depth, constant = if declInitState == INIT_STATE_INIT and not numeric.isFloatKind(typed.kind) { parsed.constant } else { false },
-            code = annLocalCode, intValue = parsed.intValue, textValue = annBorrow.textValue, initState = declInitState));
+            mut locals.pushBack((name = name, runtime = runtime, kind = effDeclKind,
+            mutable = false, writable = effWritable, depth = depth, constant = if declInitState == INIT_STATE_INIT and not numeric.isFloatKind(effDeclKind) and not isBareIfaceDecl { parsed.constant } else { false },
+            code = annLocalCode, intValue = parsed.intValue, textValue = effAnnTextVal, initState = declInitState));
             if depth == 0 and blockCount == 0 and publishedValues.has(name) {
-                mut items.pushBack((kind = ITEM_KIND_PUBLIC_VALUE, name = name, runtime = runtime, code = typed.kind,
+                mut items.pushBack((kind = ITEM_KIND_PUBLIC_VALUE, name = name, runtime = runtime, code = effDeclKind,
                 intValue = if annCtId >= 0 { annCtId + 1 } else { 0 }, textValue = ""));
             }
-            declItemPrefix := if declInitState == INIT_STATE_INIT and not (target == TARGET_TS and effWritable and types.isRecordOrDistinctRecord(typed.kind)) { ITEM_PREFIX_LOCAL } else { ITEM_PREFIX_VAR };
+            declItemPrefix := if declInitState == INIT_STATE_INIT and not (target == TARGET_TS and effWritable and types.isRecordOrDistinctRecord(effDeclKind)) { ITEM_PREFIX_LOCAL } else { ITEM_PREFIX_VAR };
             if currentLive and not currentStopped {
                 if rhsDiverged {
                     mut items.pushBack((kind = expressionStatementKind(VALUE_KIND_NEVER, false, ITEM_KIND_CALL, currentResult), name = "", runtime = "",
@@ -7559,9 +7588,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if declItemPrefix == ITEM_PREFIX_LOCAL and declInitState == INIT_STATE_INIT and depth == 0 and blockCount == 0 and isHostModuleIdentity(moduleIdentity) {
                         mut items.pushBack((kind = ITEM_KIND_PURE_GLOBAL, name = runtime, runtime = runtime, code = "", intValue = 0, textValue = ""));
                     }
-                    annItemInt := if declInitState =!= INIT_STATE_INIT and target == TARGET_C and types.cTypeNeedsDrop(typed.kind) { 1 } else { parsed.intValue };
-                    (mut items).pushBack((kind = declItemPrefix + storageKind(typed.kind), name = name, runtime = runtime,
-                    code = assignedCode, intValue = annItemInt, textValue = storageTextPayload(typed.kind, parsed.textValue)));
+                    annItemInt := if declInitState =!= INIT_STATE_INIT and target == TARGET_C and types.cTypeNeedsDrop(effDeclKind) { 1 } else { parsed.intValue };
+                    (mut items).pushBack((kind = declItemPrefix + storageKind(effDeclKind), name = name, runtime = runtime,
+                    code = assignedCode, intValue = annItemInt, textValue = storageTextPayload(effDeclKind, effAnnTextVal)));
                 }
                 if codeHasRawTransfer(assignedCode) {
                     mut transferCodes.pushBack(assignedCode);

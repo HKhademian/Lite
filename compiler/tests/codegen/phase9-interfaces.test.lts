@@ -333,9 +333,9 @@ compilerTest.assertCompileErrorContains(root, tsComp, "reject non-object-safe dy
 "Eq := interface { eq: fn(self: Self, other: Self): Bool; };\nf := fn(e: dyn Eq): Unit { };",
 "not object-safe");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject bare interface value type",
-"Show := interface { show: fn(self: Self): String; };\nf := fn(s: Show): Unit { };",
-"dyn Show");
+compilerTest.assertCompileErrorContains(root, tsComp, "reject escaping bare interface return type",
+"Show := interface { show: fn(self: Self): String; };\nf := fn(): Show { };",
+"cannot be used in function");
 
 compilerTest.assertCompileErrorContains(root, tsComp, "reject dyn escape in fn return",
 "Show := interface { show: fn(self: Self): String; };\nf := fn(s: dyn Show): dyn Show { s };",
