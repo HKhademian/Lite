@@ -1,5 +1,6 @@
 /* Standard duplication (`Cloneable`) and default-construction (`Defaultable`) contracts. */
 
+{ Number } := import "./number";
 { Option } := import "./option";
 { List } := import "./list";
 { Array } := import "./array";
@@ -26,90 +27,59 @@ pub defaultValue := fn<T: Type<Defaultable>>(): T {
     T.default()
 };
 
-/* --- Signed integer conformances --- */
+/* --- Built-in scalar and container conformances --- */
 
-pub impl SignedInt1 as Cloneable { clone := fn(self: Self): Self { self }; };
-pub impl SignedInt2 as Cloneable { clone := fn(self: Self): Self { self }; };
-pub impl SignedInt4 as Cloneable { clone := fn(self: Self): Self { self }; };
-pub impl SignedInt8 as Cloneable { clone := fn(self: Self): Self { self }; };
-pub impl SignedInt16 as Cloneable { clone := fn(self: Self): Self { self }; };
-pub impl SignedInt32 as Cloneable { clone := fn(self: Self): Self { self }; };
-pub impl SignedInt64 as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl Number | Bool | String as Cloneable {
+    clone := fn(self: Self): Self { self };
+};
 
-pub impl SignedInt1 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
-pub impl SignedInt2 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
-pub impl SignedInt4 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
-pub impl SignedInt8 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
-pub impl SignedInt16 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
-pub impl SignedInt32 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
-pub impl SignedInt64 as Defaultable { default := fn(): Self { 0 }; };
+pub impl Number | Bool | String as Defaultable {
+    default := fn(): Self {
+        res: Self;
+        res
+    };
+};
 
-/* --- Unsigned integer conformances --- */
+pub impl<T: Type> Option<T> as Cloneable {
+    clone := fn(self: Self): Self { self };
+};
 
-pub impl UnsignedInt1 as Cloneable { clone := fn(self: Self): Self { self }; };
-pub impl UnsignedInt2 as Cloneable { clone := fn(self: Self): Self { self }; };
-pub impl UnsignedInt4 as Cloneable { clone := fn(self: Self): Self { self }; };
-pub impl UnsignedInt8 as Cloneable { clone := fn(self: Self): Self { self }; };
-pub impl UnsignedInt16 as Cloneable { clone := fn(self: Self): Self { self }; };
-pub impl UnsignedInt32 as Cloneable { clone := fn(self: Self): Self { self }; };
-pub impl UnsignedInt64 as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl<T: Type> Option<T> as Defaultable {
+    default := fn(): Self { .None };
+};
 
-pub impl UnsignedInt1 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
-pub impl UnsignedInt2 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
-pub impl UnsignedInt4 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
-pub impl UnsignedInt8 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
-pub impl UnsignedInt16 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
-pub impl UnsignedInt32 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
-pub impl UnsignedInt64 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
+pub impl<T: Type> List<T> as Cloneable {
+    clone := fn(self: Self): Self { self };
+};
 
-/* --- Floating-point conformances --- */
-
-pub impl Float8 as Cloneable { clone := fn(self: Self): Self { self }; };
-pub impl Float16 as Cloneable { clone := fn(self: Self): Self { self }; };
-pub impl Float32 as Cloneable { clone := fn(self: Self): Self { self }; };
-pub impl Float64 as Cloneable { clone := fn(self: Self): Self { self }; };
-
-pub impl Float8 as Defaultable { default := fn(): Self { cast<Self>(0.0) }; };
-pub impl Float16 as Defaultable { default := fn(): Self { cast<Self>(0.0) }; };
-pub impl Float32 as Defaultable { default := fn(): Self { cast<Self>(0.0) }; };
-pub impl Float64 as Defaultable { default := fn(): Self { 0.0 }; };
-
-/* --- Bool, String, and built-in container conformances --- */
-
-pub impl Bool as Cloneable { clone := fn(self: Self): Self { self }; };
-pub impl Bool as Defaultable { default := fn(): Self { false }; };
-
-pub impl String as Cloneable { clone := fn(self: Self): Self { self }; };
-pub impl String as Defaultable { default := fn(): Self { "" }; };
-
-pub impl<T: Type> Option<T> as Cloneable { clone := fn(self: Self): Self { self }; };
-pub impl<T: Type> Option<T> as Defaultable { default := fn(): Self { .None }; };
-
-pub impl<T: Type> List<T> as Cloneable { clone := fn(self: Self): Self { self }; };
 pub impl<T: Type> List<T> as Defaultable {
     default := fn(): Self {
-        mut out: List<T> = [];
-        out
+        res: Self;
+        res
     };
 };
 
-pub impl<K: Type, V: Type> Map<K, V> as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl<K: Type, V: Type> Map<K, V> as Cloneable {
+    clone := fn(self: Self): Self { self };
+};
+
 pub impl<K: Type, V: Type> Map<K, V> as Defaultable {
     default := fn(): Self {
-        out: Map<K, V>;
-        out
+        res: Self;
+        res
     };
 };
 
-pub impl<T: Type> Set<T> as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl<T: Type> Set<T> as Cloneable {
+    clone := fn(self: Self): Self { self };
+};
+
 pub impl<T: Type> Set<T> as Defaultable {
     default := fn(): Self {
-        out: Set<T>;
-        out
+        res: Self;
+        res
     };
 };
-
-/* --- Contract-powered container helpers --- */
 
 /** Creates a `List<T>` containing `count` clones of `item` (empty when `count <= 0`). */
 pub repeatCloned := fn<T: Type<Cloneable>>(item: T, count: Int): List<T> {

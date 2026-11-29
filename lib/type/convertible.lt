@@ -24,39 +24,11 @@ pub tryConvert := fn<T: Type, E: Type, S: Type<TryInto<T, E>>>(value: S): T ! E 
 
 /* --- Lossless numeric widening conformances --- */
 
-pub impl SignedInt8 as Into<SignedInt64> {
+pub impl SignedInt8 | SignedInt16 | SignedInt32 | UnsignedInt8 | UnsignedInt16 | UnsignedInt32 as Into<SignedInt64> {
     into := fn(self: Self): SignedInt64 { cast<SignedInt64>(self) };
 };
 
-pub impl SignedInt16 as Into<SignedInt64> {
-    into := fn(self: Self): SignedInt64 { cast<SignedInt64>(self) };
-};
-
-pub impl SignedInt32 as Into<SignedInt64> {
-    into := fn(self: Self): SignedInt64 { cast<SignedInt64>(self) };
-};
-
-pub impl UnsignedInt8 as Into<SignedInt64> {
-    into := fn(self: Self): SignedInt64 { cast<SignedInt64>(self) };
-};
-
-pub impl UnsignedInt16 as Into<SignedInt64> {
-    into := fn(self: Self): SignedInt64 { cast<SignedInt64>(self) };
-};
-
-pub impl UnsignedInt32 as Into<SignedInt64> {
-    into := fn(self: Self): SignedInt64 { cast<SignedInt64>(self) };
-};
-
-pub impl UnsignedInt8 as Into<UnsignedInt64> {
-    into := fn(self: Self): UnsignedInt64 { cast<UnsignedInt64>(self) };
-};
-
-pub impl UnsignedInt16 as Into<UnsignedInt64> {
-    into := fn(self: Self): UnsignedInt64 { cast<UnsignedInt64>(self) };
-};
-
-pub impl UnsignedInt32 as Into<UnsignedInt64> {
+pub impl UnsignedInt8 | UnsignedInt16 | UnsignedInt32 as Into<UnsignedInt64> {
     into := fn(self: Self): UnsignedInt64 { cast<UnsignedInt64>(self) };
 };
 

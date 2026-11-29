@@ -13406,18 +13406,20 @@ errPos: Int
     if hostFnKey == "$hostimpl:Equatable.eq" {
         a0 := argCodes[0];
         if target == ir.TARGET_TS {
-            return "((" + recvCode + ") === (" + a0 + "))";
+            tsC := types.tsFunctionType(concreteKind);
+            return "((" + recvCode + " as " + tsC + ") === (" + a0 + " as " + tsC + "))";
         }
         a0Val := if argIsPtrC.length() > 0 and argIsPtrC[0] { "(*(" + a0 + "))" } else { a0 };
         if concreteKind == ir.VALUE_KIND_STRING {
-            return "lt_str_eq(" + rVal + ", " + a0Val + ")";
+            return "lt_text_eq(" + rVal + ", " + a0Val + ")";
         }
         return "((" + rVal + ") == (" + a0Val + "))";
     }
     if hostFnKey == "$hostimpl:Comparable.cmp" {
         a0 := argCodes[0];
         if target == ir.TARGET_TS {
-            return "((" + recvCode + ") < (" + a0 + ") ? 0 : ((" + recvCode + ") > (" + a0 + ") ? 2 : 1))";
+            tsC := types.tsFunctionType(concreteKind);
+            return "((lite$ca: " + tsC + ", lite$cb: " + tsC + ") => (lite$ca < lite$cb ? 0 : (lite$ca > lite$cb ? 2 : 1)))(" + recvCode + ", " + a0 + ")";
         }
         a0Val := if argIsPtrC.length() > 0 and argIsPtrC[0] { "(*(" + a0 + "))" } else { a0 };
         ordKind := resolveHostImplOrderingKind(ifaceKey);
@@ -13558,12 +13560,20 @@ parseHostImplDotCall := fn(target: String, source: String, labelStart: Int, open
     }
     mut preBlkStmts: List<String> = [];
     mut postDrops: List<String> = [];
-    rPrep := prepCCallArg(false, "", receiver.kind, receiver.code, mut preBlkStmts, mut postDrops);
+    var rPrep := prepCCallArg(false, "", receiver.kind, receiver.code, mut preBlkStmts, mut postDrops);
     mut cArgPreps: List<String> = [];
     var ci := 0;
     loop ci < argCodes.length() {
         mut cArgPreps.pushBack(prepCCallArg(false, "", argBaseKinds[ci], argCodes[ci], mut preBlkStmts, mut postDrops));
         ci = ci + 1;
+    }
+    if hostFnKey == "$hostimpl:Comparable.cmp" {
+        cInT := types.cValueType(receiver.kind);
+        la := freshCOwnedTemp("lt_hl_");
+        ra := freshCOwnedTemp("lt_hr_");
+        mut preBlkStmts.pushBack(cInT + " " + la + " = (" + rPrep + "); " + cInT + " " + ra + " = (" + cArgPreps[0] + ");");
+        rPrep = la;
+        cArgPreps[0] = ra;
     }
     expr := emitHostImplExpr(ir.TARGET_C, receiver.kind, hostFnKey, ifaceKey, rPrep, false, cArgPreps, emptyPtrs, false, labelStart);
     cCode := if preBlkStmts.length() > 0 {

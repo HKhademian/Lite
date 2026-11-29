@@ -22,12 +22,7 @@ pub FloatRing := alias Ring<Float>;
 /** Creates an empty generic `Ring<T>` with fixed capacity `>= 1`. */
 pub Ring<T>.create := fn(capacity: Int): Self {
     cap := if capacity < 1 { 1 } else { capacity };
-    mut buf: List<T> = [];
-    z: T;
-    loop 0..cap {
-        mut buf.pushBack(z);
-    }
-    Self { data = buf, cap = cap, head = 0, count = 0 }
+    Self { data = List<T>.zeroed(cap), cap = cap, head = 0, count = 0 }
 };
 
 /** Number of stored elements currently in `r`. */

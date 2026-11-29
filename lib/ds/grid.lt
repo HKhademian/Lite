@@ -22,12 +22,7 @@ pub FloatGrid := alias Grid<Float>;
 pub Grid<T>.create := fn(width: Int, height: Int, fill: T): Self {
     w := if width < 1 { 1 } else { width };
     h := if height < 1 { 1 } else { height };
-    total := w * h;
-    mut buf: List<T> = [];
-    loop 0..total {
-        mut buf.pushBack(fill);
-    }
-    Self { width = w, height = h, data = buf }
+    Self { width = w, height = h, data = List<T>.filled(w * h, fill) }
 };
 
 /** True when `(x, y)` lies inside `g`. */

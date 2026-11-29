@@ -21,12 +21,7 @@ pub StringDeque := alias Deque<String>;
 /** Creates an empty generic `Deque<T>` with capacity `>= 1`. */
 pub Deque<T>.create := fn(capacity: Int): Self {
     cap := if capacity < 1 { 1 } else { capacity };
-    mut buf: List<T> = [];
-    z: T;
-    loop 0..cap {
-        mut buf.pushBack(z);
-    }
-    Self { data = buf, cap = cap, head = 0, count = 0 }
+    Self { data = List<T>.zeroed(cap), cap = cap, head = 0, count = 0 }
 };
 
 /** Number of stored elements currently in `d`. */

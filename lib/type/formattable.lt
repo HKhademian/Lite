@@ -1,5 +1,6 @@
 /* Standard display (`Formattable`) and diagnostic (`Debug`) text-formatting contracts. */
 
+{ Number } := import "./number";
 { Error } := import "./error";
 
 /** Human-readable display formatting contract. */
@@ -44,58 +45,14 @@ quoteDebugString := fn(s: String): String {
     out + "\""
 };
 
-/* --- Signed integer conformances --- */
+/* --- Numeric and Bool conformances --- */
 
-pub impl SignedInt1 as Formattable { toText := fn(self: Self): String { self.toText() }; };
-pub impl SignedInt2 as Formattable { toText := fn(self: Self): String { self.toText() }; };
-pub impl SignedInt4 as Formattable { toText := fn(self: Self): String { self.toText() }; };
-pub impl SignedInt8 as Formattable { toText := fn(self: Self): String { self.toText() }; };
-pub impl SignedInt16 as Formattable { toText := fn(self: Self): String { self.toText() }; };
-pub impl SignedInt32 as Formattable { toText := fn(self: Self): String { self.toText() }; };
-pub impl SignedInt64 as Formattable { toText := fn(self: Self): String { self.toText() }; };
+pub impl Number | Bool as Formattable;
+pub impl Number | Bool as Debug {
+    toDebug := fn(self: Self): String { self.toText() };
+};
 
-pub impl SignedInt1 as Debug { toDebug := fn(self: Self): String { self.toText() }; };
-pub impl SignedInt2 as Debug { toDebug := fn(self: Self): String { self.toText() }; };
-pub impl SignedInt4 as Debug { toDebug := fn(self: Self): String { self.toText() }; };
-pub impl SignedInt8 as Debug { toDebug := fn(self: Self): String { self.toText() }; };
-pub impl SignedInt16 as Debug { toDebug := fn(self: Self): String { self.toText() }; };
-pub impl SignedInt32 as Debug { toDebug := fn(self: Self): String { self.toText() }; };
-pub impl SignedInt64 as Debug { toDebug := fn(self: Self): String { self.toText() }; };
-
-/* --- Unsigned integer conformances --- */
-
-pub impl UnsignedInt1 as Formattable { toText := fn(self: Self): String { self.toText() }; };
-pub impl UnsignedInt2 as Formattable { toText := fn(self: Self): String { self.toText() }; };
-pub impl UnsignedInt4 as Formattable { toText := fn(self: Self): String { self.toText() }; };
-pub impl UnsignedInt8 as Formattable { toText := fn(self: Self): String { self.toText() }; };
-pub impl UnsignedInt16 as Formattable { toText := fn(self: Self): String { self.toText() }; };
-pub impl UnsignedInt32 as Formattable { toText := fn(self: Self): String { self.toText() }; };
-pub impl UnsignedInt64 as Formattable { toText := fn(self: Self): String { self.toText() }; };
-
-pub impl UnsignedInt1 as Debug { toDebug := fn(self: Self): String { self.toText() }; };
-pub impl UnsignedInt2 as Debug { toDebug := fn(self: Self): String { self.toText() }; };
-pub impl UnsignedInt4 as Debug { toDebug := fn(self: Self): String { self.toText() }; };
-pub impl UnsignedInt8 as Debug { toDebug := fn(self: Self): String { self.toText() }; };
-pub impl UnsignedInt16 as Debug { toDebug := fn(self: Self): String { self.toText() }; };
-pub impl UnsignedInt32 as Debug { toDebug := fn(self: Self): String { self.toText() }; };
-pub impl UnsignedInt64 as Debug { toDebug := fn(self: Self): String { self.toText() }; };
-
-/* --- Floating-point conformances --- */
-
-pub impl Float8 as Formattable { toText := fn(self: Self): String { self.toText() }; };
-pub impl Float16 as Formattable { toText := fn(self: Self): String { self.toText() }; };
-pub impl Float32 as Formattable { toText := fn(self: Self): String { self.toText() }; };
-pub impl Float64 as Formattable { toText := fn(self: Self): String { self.toText() }; };
-
-pub impl Float8 as Debug { toDebug := fn(self: Self): String { self.toText() }; };
-pub impl Float16 as Debug { toDebug := fn(self: Self): String { self.toText() }; };
-pub impl Float32 as Debug { toDebug := fn(self: Self): String { self.toText() }; };
-pub impl Float64 as Debug { toDebug := fn(self: Self): String { self.toText() }; };
-
-/* --- Bool, String, and Error conformances --- */
-
-pub impl Bool as Formattable { toText := fn(self: Self): String { self.toText() }; };
-pub impl Bool as Debug { toDebug := fn(self: Self): String { self.toText() }; };
+/* --- String and Error conformances --- */
 
 pub impl String as Formattable { toText := fn(self: Self): String { self }; };
 pub impl String as Debug { toDebug := fn(self: Self): String { quoteDebugString(self) }; };

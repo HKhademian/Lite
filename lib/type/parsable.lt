@@ -140,29 +140,11 @@ pub impl SignedInt64 as Parsable {
     };
 };
 
-pub impl SignedInt32 as Parsable {
+pub impl SignedInt32 | SignedInt16 | SignedInt8 as Parsable {
     parse := fn(text: String): Option<Self> {
         res := text.toInt();
         if not res.ok { return .None; }
-        if res.value < cast<Int>(SignedInt32.MIN) or res.value > cast<Int>(SignedInt32.MAX) { return .None; }
-        .Some(cast<Self>(res.value))
-    };
-};
-
-pub impl SignedInt16 as Parsable {
-    parse := fn(text: String): Option<Self> {
-        res := text.toInt();
-        if not res.ok { return .None; }
-        if res.value < cast<Int>(SignedInt16.MIN) or res.value > cast<Int>(SignedInt16.MAX) { return .None; }
-        .Some(cast<Self>(res.value))
-    };
-};
-
-pub impl SignedInt8 as Parsable {
-    parse := fn(text: String): Option<Self> {
-        res := text.toInt();
-        if not res.ok { return .None; }
-        if res.value < cast<Int>(SignedInt8.MIN) or res.value > cast<Int>(SignedInt8.MAX) { return .None; }
+        if res.value < cast<Int>(Self.MIN) or res.value > cast<Int>(Self.MAX) { return .None; }
         .Some(cast<Self>(res.value))
     };
 };
@@ -173,34 +155,12 @@ pub impl UnsignedInt64 as Parsable {
     };
 };
 
-pub impl UnsignedInt32 as Parsable {
+pub impl UnsignedInt32 | UnsignedInt16 | UnsignedInt8 as Parsable {
     parse := fn(text: String): Option<Self> {
         match parseUnsigned64(text) {
             .None { .None }
             .Some(v) {
-                if v > cast<UnsignedInt64>(UnsignedInt32.MAX) { .None } else { .Some(cast<Self>(v)) }
-            }
-        }
-    };
-};
-
-pub impl UnsignedInt16 as Parsable {
-    parse := fn(text: String): Option<Self> {
-        match parseUnsigned64(text) {
-            .None { .None }
-            .Some(v) {
-                if v > cast<UnsignedInt64>(UnsignedInt16.MAX) { .None } else { .Some(cast<Self>(v)) }
-            }
-        }
-    };
-};
-
-pub impl UnsignedInt8 as Parsable {
-    parse := fn(text: String): Option<Self> {
-        match parseUnsigned64(text) {
-            .None { .None }
-            .Some(v) {
-                if v > cast<UnsignedInt64>(UnsignedInt8.MAX) { .None } else { .Some(cast<Self>(v)) }
+                if v > cast<UnsignedInt64>(Self.MAX) { .None } else { .Some(cast<Self>(v)) }
             }
         }
     };

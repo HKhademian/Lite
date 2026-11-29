@@ -11,13 +11,7 @@ pub SparseSet := record {
 /** Creates a sparse set supporting integer IDs in `0..capacity-1`. */
 pub SparseSet.create := fn(capacity: Int): Self {
     cap := if capacity < 1 { 1 } else { capacity };
-    mut sp: List<Int> = [];
-    mut dn: List<Int> = [];
-    loop 0..cap {
-        mut sp.pushBack(-1);
-        mut dn.pushBack(0);
-    }
-    Self { sparse = sp, dense = dn, cap = cap, liveCount = 0 }
+    Self { sparse = List<Int>.filled(cap, -1), dense = List<Int>.zeroed(cap), cap = cap, liveCount = 0 }
 };
 
 /** True when `value` is currently a member of `s` in O(1). */

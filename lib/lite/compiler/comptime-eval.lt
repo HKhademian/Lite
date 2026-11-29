@@ -1031,6 +1031,10 @@ builtinScalarOwnerInfo := fn(kind: String): (canonicalName: String, modBase: Str
     if numeric.isUnsignedIntKind(kind) { return (canonicalName = kind, modBase = "uint"); }
     if kind == ir.VALUE_KIND_BOOL { return (canonicalName = "Bool", modBase = "bool"); }
     if kind == ir.VALUE_KIND_STRING { return (canonicalName = "String", modBase = "string"); }
+    if types.isListKind(kind) { return (canonicalName = "List", modBase = "list"); }
+    if types.isArrayKind(kind) { return (canonicalName = "Array", modBase = "array"); }
+    if types.isMapKind(kind) { return (canonicalName = "Map", modBase = "map"); }
+    if types.isSetKind(kind) { return (canonicalName = "Set", modBase = "set"); }
     (canonicalName = "", modBase = "")
 };
 
@@ -1238,6 +1242,10 @@ baseNominalName := fn(kind: String): String {
 };
 
 splitCanonicalNominalArgs := fn(kind: String): List<String> {
+    if types.isListKind(kind) { return [types.listElementKind(kind)]; }
+    if types.isArrayKind(kind) { return [types.arrayElementKind(kind), types.arrayExtent(kind).toText()]; }
+    if types.isMapKind(kind) { return [types.mapKeyKind(kind), types.mapValueKind(kind)]; }
+    if types.isSetKind(kind) { return [types.setElementKind(kind)]; }
     types.nominalTypeArgs(kind)
 };
 

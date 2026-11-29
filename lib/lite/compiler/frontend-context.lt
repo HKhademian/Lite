@@ -309,7 +309,7 @@ pub compareParsed := fn(target: String, source: String, at: Int, operator: Strin
         sid := cUnionTmpSeq.toText();
         lVar := "lt_cl_" + sid;
         rVar := "lt_cr_" + sid;
-        resVar := "lt_cmp_" + sid;
+        resVar := "lt_cp_" + sid;
         lSyn: Parsed = (kind = left.kind, code = lVar, intValue = left.intValue, textValue = left.textValue, constant = false, next = left.next);
         rSyn: Parsed = (kind = right.kind, code = rVar, intValue = right.intValue, textValue = right.textValue, constant = false, next = right.next);
         inner := self(target, source, at, operator, lSyn, rSyn, prefix);

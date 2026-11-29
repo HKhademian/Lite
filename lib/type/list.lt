@@ -53,6 +53,16 @@ pub List<T>.isEmpty := fn(values: Self): Bool {
     values.length() == 0
 };
 
+/** Creates a `List<T>` of length `count` filled with `value` (empty when `count <= 0`). */
+pub List<T>.filled := fn(count: Int, value: T): Self {
+    [value; count]
+};
+
+/** Creates a zero-initialized `List<T>` of length `count` (empty when `count <= 0`). */
+pub List<T>.zeroed := fn(count: Int): Self {
+    z: T; [z; count]
+};
+
 /** Returns a new list obtained by applying `transform` to every element of `values`. */
 pub List<T>.map := fn<U>(values: Self, transform: fn(T): U): List<U> {
     mut out: List<U> = [];
@@ -342,11 +352,7 @@ pub countTexts := fn(values: List<String>): Map<String, Int> {
 };
 
 /** Built-in indexed read conformance for `List<T>` (`fn<C: Type<Index<Int, T>>>`). */
-pub impl<T: Type> List<T> as Index<Int, T> {
-    getIndex := fn(self: Self, key: Int): T { self[key] };
-};
+pub impl<T: Type> List<T> as Index<Int, T> #host;
 
 /** Built-in indexed write conformance for `List<T>` (`fn<C: Type<IndexMut<Int, T>>>`). */
-pub impl<T: Type> List<T> as IndexMut<Int, T> {
-    setIndex := fn(self: mut Self, key: Int, value: T): Unit { self[key] = value; };
-};
+pub impl<T: Type> List<T> as IndexMut<Int, T> #host;

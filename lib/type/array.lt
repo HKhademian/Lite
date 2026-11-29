@@ -153,11 +153,7 @@ pub Array<String, N>.sortTexts := fn(values: Self): List<String> {
 };
 
 /** Built-in indexed read conformance for fixed arrays `[T; N]` (`fn<C: Type<Index<Int, T>>>`). */
-pub impl<T: Type, N: Int> [T; N] as Index<Int, T> {
-    getIndex := fn(self: Self, key: Int): T { self[key] };
-};
+pub impl<T: Type, N: Int> [T; N] as Index<Int, T> #host;
 
 /** Built-in indexed write conformance for fixed arrays `[T; N]` (`fn<C: Type<IndexMut<Int, T>>>`). */
-pub impl<T: Type, N: Int> [T; N] as IndexMut<Int, T> {
-    setIndex := fn(self: mut Self, key: Int, value: T): Unit { self[key] = value; };
-};
+pub impl<T: Type, N: Int> [T; N] as IndexMut<Int, T> #host;
