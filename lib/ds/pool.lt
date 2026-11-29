@@ -130,7 +130,7 @@ pub SlotPool.clear := fn(p: mut Self): Unit {
 };
 
 /** Creates a typed object pool with capacity `capacity` and dense value storage. */
-pub Pool.create := fn<T: Type>(capacity: Int): Self<T> {
+pub Pool<T>.create := fn(capacity: Int): Self {
     mut vals: List<T> = [];
     mut meta: List<UnsignedInt32> = [];
     mut free: List<UnsignedInt32> = [];
@@ -145,7 +145,7 @@ pub Pool.create := fn<T: Type>(capacity: Int): Self<T> {
 };
 
 /** Acquires a slot storing `value` in O(1), or returns `Handle.INVALID` when full. */
-pub Pool.acquire := fn<T: Type>(p: mut Self<T>, value: T): Handle {
+pub Pool<T>.acquire := fn(p: mut Self, value: T): Handle {
     if p.freeList.length() == 0 { return Handle.INVALID; }
     slotIdx := cast<Int>(mut p.freeList.popBack());
     loop p.values.length() <= slotIdx {
@@ -159,33 +159,33 @@ pub Pool.acquire := fn<T: Type>(p: mut Self<T>, value: T): Handle {
 };
 
 /** Acquires a slot storing `value` in O(1), returning `.None` when full. */
-pub Pool.tryInsert := fn<T: Type>(p: mut Self<T>, value: T): Option<Handle> {
+pub Pool<T>.tryInsert := fn(p: mut Self, value: T): Option<Handle> {
     if p.freeList.length() == 0 { return .None; }
     .Some(mut p.acquire(value))
 };
 
 /** True when `h` points to a live slot in `p`. */
-pub Pool.isAlive := fn<T: Type>(p: Self<T>, h: Handle): Bool {
+pub Pool<T>.isAlive := fn(p: Self, h: Handle): Bool {
     if h.index < 0 or h.index >= p.cap or h.generation <= 0 { return false; }
     m := p.slotMeta[h.index];
     metaAlive(m) and metaGen(m) == h.generation
 };
 
 /** Returns `.Some(value)` if `h` is alive, otherwise `.None`. */
-pub Pool.get := fn<T: Type>(p: Self<T>, h: Handle): Option<T> {
+pub Pool<T>.get := fn(p: Self, h: Handle): Option<T> {
     if not p.isAlive(h) { return .None; }
     .Some(p.values[h.index])
 };
 
 /** Overwrites a live slot's stored value in-place; returns `false` for stale/invalid handles. */
-pub Pool.set := fn<T: Type>(p: mut Self<T>, h: Handle, value: T): Bool {
+pub Pool<T>.set := fn(p: mut Self, h: Handle, value: T): Bool {
     if not p.isAlive(h) { return false; }
     mut p.values.setAt(h.index, value);
     true
 };
 
 /** Releases `h` and returns it to the free list while incrementing generation. */
-pub Pool.release := fn<T: Type>(p: mut Self<T>, h: Handle): Bool {
+pub Pool<T>.release := fn(p: mut Self, h: Handle): Bool {
     if not p.isAlive(h) { return false; }
     nextGen := bumpGeneration(metaGen(p.slotMeta[h.index]));
     mut p.slotMeta.setAt(h.index, packMeta(nextGen, false));
@@ -195,14 +195,14 @@ pub Pool.release := fn<T: Type>(p: mut Self<T>, h: Handle): Bool {
 };
 
 /** Returns number of live objects held in `p`. */
-pub Pool.count := fn<T: Type>(p: Self<T>): Int { p.liveCount };
+pub Pool<T>.count := fn(p: Self): Int { p.liveCount };
 /** Returns total slot capacity of `p`. */
-pub Pool.capacity := fn<T: Type>(p: Self<T>): Int { p.cap };
+pub Pool<T>.capacity := fn(p: Self): Int { p.cap };
 /** Returns remaining free slot count in `p`. */
-pub Pool.freeCount := fn<T: Type>(p: Self<T>): Int { p.cap - p.liveCount };
+pub Pool<T>.freeCount := fn(p: Self): Int { p.cap - p.liveCount };
 
 /** Clears all live objects in-place and bumps every slot's generation. */
-pub Pool.clear := fn<T: Type>(p: mut Self<T>): Unit {
+pub Pool<T>.clear := fn(p: mut Self): Unit {
     mut p.freeList.clear();
     loop 0..p.cap as i {
         nextGen := bumpGeneration(metaGen(p.slotMeta[i]));

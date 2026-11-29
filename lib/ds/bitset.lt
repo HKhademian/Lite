@@ -207,7 +207,7 @@ pub Bitset.length := fn(bs: Self): Int {
 };
 
 /** Read-only indexed bit access `bits[index]`. */
-pub impl Index<Int, Bool> for Bitset {
+pub impl Bitset as Index<Int, Bool> {
     getIndex := fn(self: Self, key: Int): Bool {
         if key < 0 or key >= self.bitLen {
             diag.fail("BoundPanic", "Bitset index out of bounds");
@@ -217,7 +217,7 @@ pub impl Index<Int, Bool> for Bitset {
 };
 
 /** Mutable indexed bit assignment `bits[index] = flag`. */
-pub impl IndexMut<Int, Bool> for Bitset {
+pub impl Bitset as IndexMut<Int, Bool> {
     setIndex := fn(self: mut Self, key: Int, value: Bool): Unit {
         if key < 0 or key >= self.bitLen {
             diag.fail("BoundPanic", "Bitset index out of bounds");

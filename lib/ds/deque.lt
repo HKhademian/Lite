@@ -18,38 +18,38 @@ pub IntDeque := alias Deque<Int>;
 pub StringDeque := alias Deque<String>;
 
 /** Creates an empty generic `Deque<T>` with capacity `>= 1`. */
-pub Deque.create := fn<T: Type>(capacity: Int): Self<T> {
+pub Deque<T>.create := fn(capacity: Int): Self {
     cap := if capacity < 1 { 1 } else { capacity };
     mut buf: List<T> = [];
     z: T;
     loop 0..cap {
         mut buf.pushBack(z);
     }
-    Self<T> { data = buf, cap = cap, head = 0, count = 0 }
+    Self { data = buf, cap = cap, head = 0, count = 0 }
 };
 
 /** Number of stored elements currently in `d`. */
-pub Deque.length := fn<T: Type>(d: Self<T>): Int {
+pub Deque<T>.length := fn(d: Self): Int {
     d.count
 };
 
 /** Fixed capacity of `d`. */
-pub Deque.capacity := fn<T: Type>(d: Self<T>): Int {
+pub Deque<T>.capacity := fn(d: Self): Int {
     d.cap
 };
 
 /** True when `d` contains zero elements. */
-pub Deque.isEmpty := fn<T: Type>(d: Self<T>): Bool {
+pub Deque<T>.isEmpty := fn(d: Self): Bool {
     d.count == 0
 };
 
 /** True when `d` has reached capacity. */
-pub Deque.isFull := fn<T: Type>(d: Self<T>): Bool {
+pub Deque<T>.isFull := fn(d: Self): Bool {
     d.count >= d.cap
 };
 
 /** Pushes `value` onto the back of `d` in O(1); returns `false` if full. */
-pub Deque.pushBack := fn<T: Type>(d: mut Self<T>, value: T): Bool {
+pub Deque<T>.pushBack := fn(d: mut Self, value: T): Bool {
     if d.count >= d.cap { return false; }
     tail := (d.head + d.count) % d.cap;
     mut buf: List<T> = d.data;
@@ -60,7 +60,7 @@ pub Deque.pushBack := fn<T: Type>(d: mut Self<T>, value: T): Bool {
 };
 
 /** Pushes `value` onto the front of `d` in O(1); returns `false` if full. */
-pub Deque.pushFront := fn<T: Type>(d: mut Self<T>, value: T): Bool {
+pub Deque<T>.pushFront := fn(d: mut Self, value: T): Bool {
     if d.count >= d.cap { return false; }
     nextHead := (d.head + d.cap - 1) % d.cap;
     mut buf: List<T> = d.data;
@@ -72,7 +72,7 @@ pub Deque.pushFront := fn<T: Type>(d: mut Self<T>, value: T): Bool {
 };
 
 /** Pops and returns the back element, or `.None` if empty. */
-pub Deque.popBack := fn<T: Type>(d: mut Self<T>): Option<T> {
+pub Deque<T>.popBack := fn(d: mut Self): Option<T> {
     if d.count <= 0 { return .None; }
     pos := (d.head + d.count - 1) % d.cap;
     val := d.data[pos];
@@ -85,7 +85,7 @@ pub Deque.popBack := fn<T: Type>(d: mut Self<T>): Option<T> {
 };
 
 /** Pops and returns the front element, or `.None` if empty. */
-pub Deque.popFront := fn<T: Type>(d: mut Self<T>): Option<T> {
+pub Deque<T>.popFront := fn(d: mut Self): Option<T> {
     if d.count <= 0 { return .None; }
     val := d.data[d.head];
     z: T;
@@ -98,22 +98,22 @@ pub Deque.popFront := fn<T: Type>(d: mut Self<T>): Option<T> {
 };
 
 /** Returns the front element without removing it. */
-pub Deque.peekFront := fn<T: Type>(d: Self<T>): Option<T> {
+pub Deque<T>.peekFront := fn(d: Self): Option<T> {
     if d.count <= 0 { .None } else { .Some(d.data[d.head]) }
 };
 
 /** Returns the back element without removing it. */
-pub Deque.peekBack := fn<T: Type>(d: Self<T>): Option<T> {
+pub Deque<T>.peekBack := fn(d: Self): Option<T> {
     if d.count <= 0 { .None } else { .Some(d.data[(d.head + d.count - 1) % d.cap]) }
 };
 
 /** Returns the element at zero-based logical `index` (`0` = front). */
-pub Deque.get := fn<T: Type>(d: Self<T>, index: Int): Option<T> {
+pub Deque<T>.get := fn(d: Self, index: Int): Option<T> {
     if index < 0 or index >= d.count { .None } else { .Some(d.data[(d.head + index) % d.cap]) }
 };
 
 /** Clears `d` and resets all slots to their zero value. */
-pub Deque.clear := fn<T: Type>(d: mut Self<T>): Unit {
+pub Deque<T>.clear := fn(d: mut Self): Unit {
     mut buf: List<T> = d.data;
     z: T;
     loop 0..d.cap as i {
@@ -125,7 +125,7 @@ pub Deque.clear := fn<T: Type>(d: mut Self<T>): Unit {
 };
 
 /** Read-only logical indexing `deque[index]` (`0` = front). */
-pub impl<T: Type> Index<Int, T> for Deque<T> {
+pub impl<T: Type> Deque<T> as Index<Int, T> {
     getIndex := fn(self: Self, key: Int): T {
         if key < 0 or key >= self.count {
             diag.fail("BoundPanic", "Deque index out of bounds");
@@ -135,7 +135,7 @@ pub impl<T: Type> Index<Int, T> for Deque<T> {
 };
 
 /** Mutable logical indexing `deque[index] = value` (`0` = front). */
-pub impl<T: Type> IndexMut<Int, T> for Deque<T> {
+pub impl<T: Type> Deque<T> as IndexMut<Int, T> {
     setIndex := fn(self: mut Self, key: Int, value: T): Unit {
         if key < 0 or key >= self.count {
             diag.fail("BoundPanic", "Deque index out of bounds");

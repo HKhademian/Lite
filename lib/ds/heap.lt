@@ -180,13 +180,13 @@ pub MaxHeap.clear := fn(h: mut Self): Unit {
  * ============================================================================ */
 
 /** Creates a fixed-capacity generic min-priority queue storing `(priority, item)` pairs. */
-pub PriorityQueue.create := fn<T: Type>(capacity: Int): Self<T> {
+pub PriorityQueue<T>.create := fn(capacity: Int): Self {
     cap := if capacity < 1 { 1 } else { capacity };
-    Self<T> { cap = cap }
+    Self { cap = cap }
 };
 
 /** Enqueues `(priority, item)` into `pq` in O(log n); returns `false` if full. */
-pub PriorityQueue.push := fn<T: Type>(pq: mut Self<T>, priority: Int, item: T): Bool {
+pub PriorityQueue<T>.push := fn(pq: mut Self, priority: Int, item: T): Bool {
     cnt := pq.prios.length();
     if cnt >= pq.cap { return false; }
     mut ps: List<Int> = pq.prios;
@@ -214,7 +214,7 @@ pub PriorityQueue.push := fn<T: Type>(pq: mut Self<T>, priority: Int, item: T): 
 };
 
 /** Removes and returns the lowest-priority `PQEntry<T>` in O(log n). */
-pub PriorityQueue.pop := fn<T: Type>(pq: mut Self<T>): Option<PQEntry<T>> {
+pub PriorityQueue<T>.pop := fn(pq: mut Self): Option<PQEntry<T>> {
     cnt := pq.prios.length();
     if cnt <= 0 { return .None; }
     topP := pq.prios[0];
@@ -250,7 +250,7 @@ pub PriorityQueue.pop := fn<T: Type>(pq: mut Self<T>): Option<PQEntry<T>> {
 };
 
 /** Returns the lowest-priority `PQEntry<T>` without removing it in O(1). */
-pub PriorityQueue.peek := fn<T: Type>(pq: Self<T>): Option<PQEntry<T>> {
+pub PriorityQueue<T>.peek := fn(pq: Self): Option<PQEntry<T>> {
     if pq.prios.length() == 0 {
         .None
     } else {
@@ -259,19 +259,19 @@ pub PriorityQueue.peek := fn<T: Type>(pq: Self<T>): Option<PQEntry<T>> {
 };
 
 /** Returns the number of entries in `pq`. */
-pub PriorityQueue.count := fn<T: Type>(pq: Self<T>): Int { pq.prios.length() };
+pub PriorityQueue<T>.count := fn(pq: Self): Int { pq.prios.length() };
 
 /** Returns the maximum capacity of `pq`. */
-pub PriorityQueue.capacity := fn<T: Type>(pq: Self<T>): Int { pq.cap };
+pub PriorityQueue<T>.capacity := fn(pq: Self): Int { pq.cap };
 
 /** True when `pq` contains zero entries. */
-pub PriorityQueue.isEmpty := fn<T: Type>(pq: Self<T>): Bool { pq.prios.length() == 0 };
+pub PriorityQueue<T>.isEmpty := fn(pq: Self): Bool { pq.prios.length() == 0 };
 
 /** True when `pq` has reached capacity. */
-pub PriorityQueue.isFull := fn<T: Type>(pq: Self<T>): Bool { pq.prios.length() >= pq.cap };
+pub PriorityQueue<T>.isFull := fn(pq: Self): Bool { pq.prios.length() >= pq.cap };
 
 /** Clears all entries from `pq` in O(1). */
-pub PriorityQueue.clear := fn<T: Type>(pq: mut Self<T>): Unit {
+pub PriorityQueue<T>.clear := fn(pq: mut Self): Unit {
     ep: List<Int> = [];
     ei: List<T> = [];
     pq.prios = ep;

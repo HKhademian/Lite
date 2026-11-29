@@ -70,7 +70,7 @@ lruPushFront := fn<K: Type<LruKey>, V: Type>(c: mut Lru<K, V>, idx: Int): Unit {
 };
 
 /** Creates a bounded O(1) `Lru<K, V>` cache holding at most `capacity` entries (`>= 1`). */
-pub Lru.create := fn<K: Type<LruKey>, V: Type>(capacity: Int): Self<K, V> {
+pub Lru<K, V>.create := fn(capacity: Int): Self {
     cap := if capacity < 1 { 1 } else { capacity };
     mut ks: List<K> = [];
     mut vs: List<V> = [];
@@ -94,7 +94,7 @@ pub Lru.create := fn<K: Type<LruKey>, V: Type>(capacity: Int): Self<K, V> {
 };
 
 /** Inserts or updates `key -> value`, moving it to most-recently-used and returning any evicted entry. */
-pub Lru.put := fn<K: Type<LruKey>, V: Type>(c: mut Self<K, V>, key: K, value: V): LruEviction<K, V> {
+pub Lru<K, V>.put := fn(c: mut Self, key: K, value: V): LruEviction<K, V> {
     existing := c.index.get(key);
     if existing.found {
         idx := existing.value;
@@ -137,7 +137,7 @@ pub Lru.put := fn<K: Type<LruKey>, V: Type>(c: mut Self<K, V>, key: K, value: V)
 };
 
 /** Looks up `key` in O(1), updating hit/miss counters and promoting to most-recently-used on hit. */
-pub Lru.get := fn<K: Type<LruKey>, V: Type>(c: mut Self<K, V>, key: K): Option<V> {
+pub Lru<K, V>.get := fn(c: mut Self, key: K): Option<V> {
     res := c.index.get(key);
     if not res.found {
         c.misses = c.misses + 1;
@@ -151,18 +151,18 @@ pub Lru.get := fn<K: Type<LruKey>, V: Type>(c: mut Self<K, V>, key: K): Option<V
 };
 
 /** Reads `key` in O(1) without changing recency order or hit/miss counters. */
-pub Lru.peek := fn<K: Type<LruKey>, V: Type>(c: Self<K, V>, key: K): Option<V> {
+pub Lru<K, V>.peek := fn(c: Self, key: K): Option<V> {
     res := c.index.get(key);
     if not res.found { .None } else { .Some(c.vals[res.value]) }
 };
 
 /** True when `key` is currently cached. */
-pub Lru.has := fn<K: Type<LruKey>, V: Type>(c: Self<K, V>, key: K): Bool {
+pub Lru<K, V>.has := fn(c: Self, key: K): Bool {
     c.index.has(key)
 };
 
 /** Removes `key` from `c` in O(1); returns `true` if it was present. */
-pub Lru.remove := fn<K: Type<LruKey>, V: Type>(c: mut Self<K, V>, key: K): Bool {
+pub Lru<K, V>.remove := fn(c: mut Self, key: K): Bool {
     res := c.index.get(key);
     if not res.found { return false; }
     idx := res.value;
@@ -185,7 +185,7 @@ pub Lru.remove := fn<K: Type<LruKey>, V: Type>(c: mut Self<K, V>, key: K): Bool 
 };
 
 /** Evicts and returns the least-recently-used entry, or `evicted = false` when empty. */
-pub Lru.evictOldest := fn<K: Type<LruKey>, V: Type>(c: mut Self<K, V>): LruEviction<K, V> {
+pub Lru<K, V>.evictOldest := fn(c: mut Self): LruEviction<K, V> {
     if c.tail < 0 { return LruEviction<K, V> {}; }
     victim := c.tail;
     ev := LruEviction<K, V> { evicted = true, key = c.keys[victim], value = c.vals[victim] };
@@ -209,27 +209,27 @@ pub Lru.evictOldest := fn<K: Type<LruKey>, V: Type>(c: mut Self<K, V>): LruEvict
 };
 
 /** Returns the most-recently-used key, or `.None` if empty. */
-pub Lru.newestKey := fn<K: Type<LruKey>, V: Type>(c: Self<K, V>): Option<K> {
+pub Lru<K, V>.newestKey := fn(c: Self): Option<K> {
     if c.head < 0 { .None } else { .Some(c.keys[c.head]) }
 };
 
 /** Returns the least-recently-used key, or `.None` if empty. */
-pub Lru.oldestKey := fn<K: Type<LruKey>, V: Type>(c: Self<K, V>): Option<K> {
+pub Lru<K, V>.oldestKey := fn(c: Self): Option<K> {
     if c.tail < 0 { .None } else { .Some(c.keys[c.tail]) }
 };
 
 /** Number of entries currently stored in `c`. */
-pub Lru.count := fn<K: Type<LruKey>, V: Type>(c: Self<K, V>): Int {
+pub Lru<K, V>.count := fn(c: Self): Int {
     c.index.size()
 };
 
 /** Maximum entry capacity of `c`. */
-pub Lru.capacity := fn<K: Type<LruKey>, V: Type>(c: Self<K, V>): Int {
+pub Lru<K, V>.capacity := fn(c: Self): Int {
     c.cap
 };
 
 /** Returns an `LruStats` snapshot for `c`. */
-pub Lru.stats := fn<K: Type<LruKey>, V: Type>(c: Self<K, V>): LruStats {
+pub Lru<K, V>.stats := fn(c: Self): LruStats {
     LruStats {
         count = c.index.size(),
         capacity = c.cap,
@@ -240,7 +240,7 @@ pub Lru.stats := fn<K: Type<LruKey>, V: Type>(c: Self<K, V>): LruStats {
 };
 
 /** Clears all entries and resets statistics counters on `c`. */
-pub Lru.clear := fn<K: Type<LruKey>, V: Type>(c: mut Self<K, V>): Unit {
+pub Lru<K, V>.clear := fn(c: mut Self): Unit {
     zk: K;
     zv: V;
     mut ks: List<K> = c.keys;

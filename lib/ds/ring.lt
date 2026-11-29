@@ -19,38 +19,38 @@ pub IntRing := alias Ring<Int>;
 pub FloatRing := alias Ring<Float>;
 
 /** Creates an empty generic `Ring<T>` with fixed capacity `>= 1`. */
-pub Ring.create := fn<T: Type>(capacity: Int): Self<T> {
+pub Ring<T>.create := fn(capacity: Int): Self {
     cap := if capacity < 1 { 1 } else { capacity };
     mut buf: List<T> = [];
     z: T;
     loop 0..cap {
         mut buf.pushBack(z);
     }
-    Self<T> { data = buf, cap = cap, head = 0, count = 0 }
+    Self { data = buf, cap = cap, head = 0, count = 0 }
 };
 
 /** Number of stored elements currently in `r`. */
-pub Ring.length := fn<T: Type>(r: Self<T>): Int {
+pub Ring<T>.length := fn(r: Self): Int {
     r.count
 };
 
 /** Fixed slot capacity of `r`. */
-pub Ring.capacity := fn<T: Type>(r: Self<T>): Int {
+pub Ring<T>.capacity := fn(r: Self): Int {
     r.cap
 };
 
 /** True when `r` contains zero elements. */
-pub Ring.isEmpty := fn<T: Type>(r: Self<T>): Bool {
+pub Ring<T>.isEmpty := fn(r: Self): Bool {
     r.count == 0
 };
 
 /** True when `r` has reached capacity. */
-pub Ring.isFull := fn<T: Type>(r: Self<T>): Bool {
+pub Ring<T>.isFull := fn(r: Self): Bool {
     r.count >= r.cap
 };
 
 /** Appends `value` in O(1), overwriting the oldest element if full; returns `true` when an overwrite occurred. */
-pub Ring.push := fn<T: Type>(r: mut Self<T>, value: T): Bool {
+pub Ring<T>.push := fn(r: mut Self, value: T): Bool {
     tail := (r.head + r.count) % r.cap;
     mut buf: List<T> = r.data;
     mut buf.setAt(tail, value);
@@ -65,7 +65,7 @@ pub Ring.push := fn<T: Type>(r: mut Self<T>, value: T): Bool {
 };
 
 /** Appends `value` only if space remains; returns `true` on success or `false` when full. */
-pub Ring.tryPush := fn<T: Type>(r: mut Self<T>, value: T): Bool {
+pub Ring<T>.tryPush := fn(r: mut Self, value: T): Bool {
     if r.count >= r.cap { return false; }
     tail := (r.head + r.count) % r.cap;
     mut buf: List<T> = r.data;
@@ -76,7 +76,7 @@ pub Ring.tryPush := fn<T: Type>(r: mut Self<T>, value: T): Bool {
 };
 
 /** Removes and returns the oldest element, or `.None` if empty. */
-pub Ring.pop := fn<T: Type>(r: mut Self<T>): Option<T> {
+pub Ring<T>.pop := fn(r: mut Self): Option<T> {
     if r.count <= 0 { return .None; }
     val := r.data[r.head];
     z: T;
@@ -89,22 +89,22 @@ pub Ring.pop := fn<T: Type>(r: mut Self<T>): Option<T> {
 };
 
 /** Returns the oldest element without removing it. */
-pub Ring.peekFront := fn<T: Type>(r: Self<T>): Option<T> {
+pub Ring<T>.peekFront := fn(r: Self): Option<T> {
     if r.count <= 0 { .None } else { .Some(r.data[r.head]) }
 };
 
 /** Returns the most recently pushed element without removing it. */
-pub Ring.peekBack := fn<T: Type>(r: Self<T>): Option<T> {
+pub Ring<T>.peekBack := fn(r: Self): Option<T> {
     if r.count <= 0 { .None } else { .Some(r.data[(r.head + r.count - 1) % r.cap]) }
 };
 
 /** Returns the `index`-th element (`0` = oldest) without removing it. */
-pub Ring.get := fn<T: Type>(r: Self<T>, index: Int): Option<T> {
+pub Ring<T>.get := fn(r: Self, index: Int): Option<T> {
     if index < 0 or index >= r.count { .None } else { .Some(r.data[(r.head + index) % r.cap]) }
 };
 
 /** Resets `r` to empty and clears stored elements to their zero value. */
-pub Ring.clear := fn<T: Type>(r: mut Self<T>): Unit {
+pub Ring<T>.clear := fn(r: mut Self): Unit {
     mut buf: List<T> = r.data;
     z: T;
     loop 0..r.cap as i {
@@ -116,7 +116,7 @@ pub Ring.clear := fn<T: Type>(r: mut Self<T>): Unit {
 };
 
 /** Sums all currently buffered numeric elements in `r`. */
-pub Ring.sum := fn<T: Type<Number>>(r: Self<T>): T {
+pub Ring<T: Type<Number>>.sum := fn(r: Self): T {
     var total: T;
     loop 0..r.count as i {
         total = total + r.data[(r.head + i) % r.cap];
@@ -125,13 +125,13 @@ pub Ring.sum := fn<T: Type<Number>>(r: Self<T>): T {
 };
 
 /** Computes the arithmetic mean of a `Float` ring buffer (`0.0` when empty). */
-pub Ring.avg := fn(r: Self<Float>): Float {
+pub Ring<Float>.avg := fn(r: Self): Float {
     if r.count <= 0 { return 0.0; }
     r.sum() / (r.count * 1.0)
 };
 
 /** Returns `(found, min, max)` over all elements currently in a `Float` ring buffer. */
-pub Ring.minMax := fn(r: Self<Float>): (found: Bool, min: Float, max: Float) {
+pub Ring<Float>.minMax := fn(r: Self): (found: Bool, min: Float, max: Float) {
     if r.count <= 0 { return (found = false, min = 0.0, max = 0.0); }
     first := r.data[r.head];
     var lo := first;
@@ -145,7 +145,7 @@ pub Ring.minMax := fn(r: Self<Float>): (found: Bool, min: Float, max: Float) {
 };
 
 /** Read-only logical indexing `ring[index]` (`0` = oldest). */
-pub impl<T: Type> Index<Int, T> for Ring<T> {
+pub impl<T: Type> Ring<T> as Index<Int, T> {
     getIndex := fn(self: Self, key: Int): T {
         if key < 0 or key >= self.count {
             diag.fail("BoundPanic", "Ring index out of bounds");
@@ -155,7 +155,7 @@ pub impl<T: Type> Index<Int, T> for Ring<T> {
 };
 
 /** Mutable logical indexing `ring[index] = value` (`0` = oldest). */
-pub impl<T: Type> IndexMut<Int, T> for Ring<T> {
+pub impl<T: Type> Ring<T> as IndexMut<Int, T> {
     setIndex := fn(self: mut Self, key: Int, value: T): Unit {
         if key < 0 or key >= self.count {
             diag.fail("BoundPanic", "Ring index out of bounds");

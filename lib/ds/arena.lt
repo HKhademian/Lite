@@ -376,7 +376,7 @@ pub VmArena.destroy := fn(a: mut Self): Unit {
 };
 
 /** Creates a typed arena holding up to `capacity` values of type `T`. */
-pub TypedArena.create := fn<T: Type>(capacity: Int): Self<T> {
+pub TypedArena<T>.create := fn(capacity: Int): Self {
     emptyData: List<T> = [];
     if capacity <= 0 {
         return TypedArena<T> { data = emptyData, len = 0, cap = 0, peak = 0, resets = 0, gen = 1 };
@@ -385,12 +385,12 @@ pub TypedArena.create := fn<T: Type>(capacity: Int): Self<T> {
 };
 
 /** True when `a` has positive capacity. */
-pub TypedArena.isValid := fn<T: Type>(a: Self<T>): Bool {
+pub TypedArena<T>.isValid := fn(a: Self): Bool {
     a.cap > 0
 };
 
 /** Allocates one slot initialized with `value`, returning its index or `-1` when full. */
-pub TypedArena.alloc := fn<T: Type>(a: mut Self<T>, value: T): Int {
+pub TypedArena<T>.alloc := fn(a: mut Self, value: T): Int {
     if a.cap <= 0 or a.len >= a.cap { return -1; }
     slot := a.len;
     if slot < a.data.length() {
@@ -404,7 +404,7 @@ pub TypedArena.alloc := fn<T: Type>(a: mut Self<T>, value: T): Int {
 };
 
 /** Allocates a contiguous `count`-slot span initialized with `fill`. */
-pub TypedArena.allocSpan := fn<T: Type>(a: mut Self<T>, count: Int, fill: T): Option<Span> {
+pub TypedArena<T>.allocSpan := fn(a: mut Self, count: Int, fill: T): Option<Span> {
     if a.cap <= 0 or count < 0 or a.len + count > a.cap {
         return .None;
     }
@@ -423,7 +423,7 @@ pub TypedArena.allocSpan := fn<T: Type>(a: mut Self<T>, count: Int, fill: T): Op
 };
 
 /** Reads the value stored at `offset`, faulting when out of bounds. */
-pub TypedArena.get := fn<T: Type>(a: Self<T>, offset: Int): T {
+pub TypedArena<T>.get := fn(a: Self, offset: Int): T {
     if offset < 0 or offset >= a.len {
         diag.fail("BoundPanic", "TypedArena.get offset outside active span");
     }
@@ -431,48 +431,48 @@ pub TypedArena.get := fn<T: Type>(a: Self<T>, offset: Int): T {
 };
 
 /** Overwrites an active slot at `offset` in-place. */
-pub TypedArena.set := fn<T: Type>(a: mut Self<T>, offset: Int, value: T): Bool {
+pub TypedArena<T>.set := fn(a: mut Self, offset: Int, value: T): Bool {
     if offset < 0 or offset >= a.len { return false; }
     mut a.data.setAt(offset, value);
     true
 };
 
 /** Captures the current cursor and generation of `a`. */
-pub TypedArena.mark := fn<T: Type>(a: Self<T>): Mark {
+pub TypedArena<T>.mark := fn(a: Self): Mark {
     Mark { offset = a.len, gen = a.gen }
 };
 
 /** Rewinds `a` back to `m`. */
-pub TypedArena.rewind := fn<T: Type>(a: mut Self<T>, m: Mark): Bool {
+pub TypedArena<T>.rewind := fn(a: mut Self, m: Mark): Bool {
     if m.gen =!= a.gen or m.offset < 0 or m.offset > a.len { return false; }
     a.len = m.offset;
     true
 };
 
 /** Resets `a` to zero used slots while retaining allocated storage for reuse. */
-pub TypedArena.reset := fn<T: Type>(a: mut Self<T>): Unit {
+pub TypedArena<T>.reset := fn(a: mut Self): Unit {
     a.len = 0;
     a.resets = a.resets + 1;
     a.gen = a.gen + 1;
 };
 
 /** Returns active slot count in `a`. */
-pub TypedArena.used := fn<T: Type>(a: Self<T>): Int {
+pub TypedArena<T>.used := fn(a: Self): Int {
     a.len
 };
 
 /** Returns capacity of `a` in slots. */
-pub TypedArena.capacity := fn<T: Type>(a: Self<T>): Int {
+pub TypedArena<T>.capacity := fn(a: Self): Int {
     a.cap
 };
 
 /** Returns peak active slot count observed in `a`. */
-pub TypedArena.peakUsed := fn<T: Type>(a: Self<T>): Int {
+pub TypedArena<T>.peakUsed := fn(a: Self): Int {
     a.peak
 };
 
 /** Releases all storage held by `a` and invalidates marks. */
-pub TypedArena.destroy := fn<T: Type>(a: mut Self<T>): Unit {
+pub TypedArena<T>.destroy := fn(a: mut Self): Unit {
     emptyData: List<T> = [];
     a.data = emptyData;
     a.len = 0;
@@ -482,12 +482,12 @@ pub TypedArena.destroy := fn<T: Type>(a: mut Self<T>): Unit {
 };
 
 /** Read-only indexed access `arena[offset]` across active typed arena slots. */
-pub impl<T: Type> Index<Int, T> for TypedArena<T> {
+pub impl<T: Type> TypedArena<T> as Index<Int, T> {
     getIndex := fn(self: Self, key: Int): T { self.get(key) };
 };
 
 /** Mutable indexed assignment `arena[offset] = value` across active typed arena slots. */
-pub impl<T: Type> IndexMut<Int, T> for TypedArena<T> {
+pub impl<T: Type> TypedArena<T> as IndexMut<Int, T> {
     setIndex := fn(self: mut Self, key: Int, value: T): Unit {
         if not mut self.set(key, value) {
             diag.fail("BoundPanic", "TypedArena index outside active span");
