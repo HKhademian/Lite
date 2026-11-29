@@ -1,0 +1,199 @@
+/* Phase 29: Runtime [v; cap] list repeat, union-target impls (bodyless & inline), and #host impl diagnostics + dispatch parity (TS + C11 + ASan/UBSan). */
+
+test := import "core/test";
+project := import "../../../tools/src/internal/project";
+compilerBuild := import "../../../tools/src/internal/compiler-build";
+compilerTest := import "../../../tools/src/internal/compiler-test";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+
+selTs := compilerBuild.buildCompiler(root, "ts");
+test.check("build TS compiler: " + selTs.error, selTs.ok);
+selC := compilerBuild.buildCompiler(root, "c");
+test.check("build C compiler: " + selC.error, selC.ok);
+tsComp := selTs.path;
+cComp := selC.path;
+ccProbe := compilerTest.probeCc();
+
+runBoth := fn(label: String, src: String, expectedStdout: String): Unit {
+    tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, label + "-ts.lts");
+    test.checkInt(label + " ts status: " + tsRes.stderr, 0, tsRes.status);
+    test.checkText(label + " ts stderr", "", tsRes.stderr);
+    test.checkText(label + " ts stdout", expectedStdout, tsRes.stdout);
+    if ccProbe.available {
+        cEmit := compilerTest.compileStdin(root, cComp, src, label + "-c.lts");
+        test.checkInt(label + " c emit: " + cEmit.stderr, 0, cEmit.status);
+        cRun := compilerTest.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
+        test.checkInt(label + " c run: " + cRun.stderr, 0, cRun.status);
+        test.checkText(label + " c stderr", "", cRun.stderr);
+        test.checkText(label + " c stdout parity", expectedStdout, cRun.stdout);
+    }
+};
+
+rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
+    compilerTest.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
+    if ccProbe.available {
+        compilerTest.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
+    }
+};
+
+/* 1. Runtime [v; cap] list repeat + ASan/UBSan safety for heap-owning elements */
+repeatSrc := [
+"io := import \"core/io\";",
+"Bag := record { xs: List<Int>; };",
+"var n := 3;",
+"ints: List<Int> = [42; n];",
+"var m := 2;",
+"strs := [\"hi-\" + \"there\"; m];",
+"bags := [Bag { xs = [1, 2] }; m];",
+"mut mutBags := bags;",
+"mut b0 := mutBags[0];",
+"mut b0.xs.pushBack(9);",
+"mutBags[0] = b0;",
+"var zeroN := 0;",
+"var negN := -4;",
+"empty0 := [\"leak-\" + \"check\"; zeroN];",
+"emptyNeg := [[\"nested-\" + \"drop\"]; negN];",
+"fixedArr := [7; 4];",
+"io.outputLine(\"ints\", ints.length(), ints[0], ints[2]);",
+"io.outputLine(\"strs\", strs.length(), strs[0], strs[1]);",
+"io.outputLine(\"bags\", mutBags[0].xs.length(), bags[1].xs.length());",
+"io.outputLine(\"empty\", empty0.length(), emptyNeg.length(), fixedArr.length(), fixedArr[3]);"
+].join("\n");
+
+runBoth("phase29-runtime-repeat", repeatSrc,
+"ints 3 42 42\n" +
+"strs 2 hi-there hi-there\n" +
+"bags 3 2\n" +
+"empty 0 0 4 7\n");
+
+if ccProbe.available {
+    cEmitRep := compilerTest.compileStdin(root, cComp, repeatSrc, "phase29-repeat-asan.lts");
+    test.checkInt("phase29-repeat asan emit: " + cEmitRep.stderr, 0, cEmitRep.status);
+    cSanRep := compilerTest.compileAndRunC(cEmitRep.stdout, ccProbe.cc, "-fsanitize=address,undefined");
+    test.checkInt("phase29-repeat ASan/UBSan: " + cSanRep.stderr, 0, cSanRep.status);
+}
+
+/* 2. Union-target impls (bodyless `;`, inline `{ ... }`, generic methods, finite union & dyn dispatch) */
+unionImplSrc := [
+"io := import \"core/io\";",
+"BoxA := record { tag: String; score: Int; };",
+"BoxB := record { tag: String; score: Int; };",
+"BoxAB := alias BoxA | BoxB;",
+"Describable := interface {",
+"    describe: fn(self: Self): String;",
+"};",
+"BoxA.describe := fn(self: Self): String { \"A:\" + self.tag };",
+"BoxB.describe := fn(self: Self): String { \"B:\" + self.tag };",
+"impl BoxA | BoxB as Describable;",
+"Taggable := interface {",
+"    label: fn(self: Self): String;",
+"    choose: fn<U: Type>(self: Self, fallback: U): U;",
+"};",
+"TagA := record { name: String; count: Int; };",
+"TagB := record { name: String; count: Int; };",
+"impl TagA | TagB as Taggable {",
+"    label := fn(self: Self): String { self.name + \":\" + self.count.toText() };",
+"    choose := fn<U: Type>(self: Self, fallback: U): U { if self.count > 0 { fallback } else { fallback } };",
+"};",
+"AliasShow := interface {",
+"    shown: fn(self: Self): String;",
+"};",
+"BoxAB.shown := fn(self: Self): String { self.tag + \"!\" };",
+"impl BoxA | BoxB as AliasShow;",
+"showDyn := fn(d: Describable): String { d.describe() };",
+"pickDyn := fn(t: Taggable, alt: String): String { t.label() + \"/\" + t.choose<String>(alt) };",
+"renderGeneric := fn<T: Type<Taggable>>(x: T): String { x.label() };",
+"a := BoxA { tag = \"alpha\", score = 1 };",
+"b := BoxB { tag = \"beta\", score = 2 };",
+"ta := TagA { name = \"first\", count = 3 };",
+"tb := TagB { name = \"second\", count = 0 };",
+"var u: Describable = a;",
+"d1 := u.describe();",
+"u = b;",
+"d2 := u.describe();",
+"var u2: Taggable = ta;",
+"io.outputLine(\"desc\", showDyn(a), showDyn(b), d1, d2);",
+"io.outputLine(\"alias\", a.shown(), b.shown());",
+"io.outputLine(\"tag\", renderGeneric(ta), renderGeneric(tb), u2.label(), pickDyn(tb, \"ok\"));"
+].join("\n");
+
+runBoth("phase29-union-impls", unionImplSrc,
+"desc A:alpha B:beta A:alpha B:beta\n" +
+"alias alpha! beta!\n" +
+"tag first:3 second:0 first:3 second:0/ok\n");
+
+/* 3. Standard contract methods exercised directly, generically, and via runtime dyn */
+contractDispatchSrc := [
+"io := import \"core/io\";",
+"{ Equatable, Comparable, Ordering } := import \"type/comparable\";",
+"{ Cloneable, Defaultable } := import \"type/cloneable\";",
+"{ Index, IndexMut } := import \"type/indexable\";",
+"makeDef := fn<T: Type<Defaultable>>(): T { T.default() };",
+"cloneIt := fn<T: Type<Cloneable>>(v: T): T { v.clone() };",
+"eqSame := fn<T: Type<Equatable>>(a: T, b: T): Bool { a.eq(b) };",
+"cmpSelf := fn<T: Type<Comparable>>(a: T, b: T): Int { if a.cmp(b) == Ordering.Equal { 1 } else { 0 } };",
+"readAt := fn(c: Index<Int, Int>, i: Int): Int { c.getIndex(i) };",
+"writeAt := fn(c: mut IndexMut<Int, Int>, i: Int, v: Int): Unit { mut c.setIndex(i, v); };",
+"readStrAt := fn(c: Index<Int, String>, i: Int): String { c.getIndex(i) };",
+"writeStrAt := fn(c: mut IndexMut<Int, String>, i: Int, v: String): Unit { mut c.setIndex(i, v); };",
+"cloneDyn := fn(c: Cloneable): Int { _ := c.clone(); 7 };",
+"dInt := Int.default();",
+"dStr := makeDef<String>();",
+"dList := makeDef<List<Int>>();",
+"cList := cloneIt<List<Int>>([1, 2, 3]);",
+"mut xs: List<Int> = [10, 20, 30];",
+"mut arr: [Int; 3] = [4, 5, 6];",
+"v0 := xs.getIndex(1);",
+"mut xs.setIndex(1, 99);",
+"writeAt(mut xs, 0, 88);",
+"writeAt(mut arr, 2, 77);",
+"mut sList: List<String> = [\"a\", \"b\"];",
+"writeStrAt(mut sList, 1, \"B\" + \"!\");",
+"b0 := (5).eq(5);",
+"b1 := (5).cmp(9) == Ordering.Less;",
+"io.outputLine(\"contracts\", dInt, dStr == \"\", dList.length(), cList.length(), v0, xs.getIndex(1), b0, b1);",
+"io.outputLine(\"dyn\", eqSame(\"hi\", \"hi\"), cmpSelf(12, 12), cloneDyn(xs), readAt(xs, 0), readAt(arr, 2), readStrAt(sList, 1));"
+].join("\n");
+
+runBoth("phase29-contract-dispatch", contractDispatchSrc,
+"contracts 0 true 0 3 20 99 true true\n" +
+"dyn true 1 7 88 77 B!\n");
+
+if ccProbe.available {
+    cEmitC := compilerTest.compileStdin(root, cComp, contractDispatchSrc, "phase29-contracts-asan.lts");
+    test.checkInt("phase29-contracts asan emit: " + cEmitC.stderr, 0, cEmitC.status);
+    cSanC := compilerTest.compileAndRunC(cEmitC.stdout, ccProbe.cc, "-fsanitize=address,undefined");
+    test.checkInt("phase29-contracts ASan/UBSan: " + cSanC.stderr, 0, cSanC.status);
+}
+
+/* 4. Rejections: non-constant fixed-array repeat count, user #host impl, overlapping union impl */
+rejectBoth("phase29-reject-runtime-fixed-array", [
+"var n := 4;",
+"xs: [Int; 4] = [1; n];"
+].join("\n"), "compile-time Int constant");
+
+rejectBoth("phase29-reject-user-host-impl", [
+"I := interface { f: fn(self: Self): Int; };",
+"R := record { v: Int; };",
+"impl R as I #host;"
+].join("\n"), "host modules");
+
+rejectBoth("phase29-reject-overlapping-union-impl", [
+"I := interface { f: fn(self: Self): Int; };",
+"A := record { v: Int; };",
+"B := record { v: Int; };",
+"impl A | B as I { f := fn(self: Self): Int { self.v }; };",
+"impl B as I { f := fn(self: Self): Int { self.v + 1 }; };"
+].join("\n"), "duplicate impl of I for B");
+
+rejectBoth("phase29-reject-generic-union-overlap", [
+"J := interface { g: fn(self: Self): Int; };",
+"A := record { v: Int; };",
+"Box := record<T: Type> { item: T; };",
+"impl<T: Type> Box<T> as J { g := fn(self: Self): Int { 1 }; };",
+"impl A | Box<Int> as J { g := fn(self: Self): Int { 2 }; };"
+].join("\n"), "overlapping impl");
+
+test.done("phase29-host-union-impls-and-list-repeat");

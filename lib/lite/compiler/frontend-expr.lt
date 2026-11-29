@@ -4021,6 +4021,11 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
             tIm := resolveStaticInterfaceMethodOp(source, memberStart, prefix, resolvedType, memberName, tparamIfaces, functions);
             if tIm.found {
                 dispType := if resolvedType =!= "" { types.displayKind(resolvedType) } else { name };
+                if tIm.hostFnKey =!= "" {
+                    hsCode := "$hoststatic:" + resolvedType + "\n" + tIm.hostFnKey + "\n" + tIm.implIdx.toText() + "\n" + nameStart.toText();
+                    return (kind = ir.VALUE_KIND_MODULE_FUNCTION, code = hsCode, intValue = -1,
+                    textValue = dispType + "." + memberName, constant = false, next = memberEnd);
+                }
                 opCode := nameStart.toText() + (if tIm.initBindings =!= "" { "|" + tIm.initBindings } else { "" });
                 return (kind = ir.VALUE_KIND_MODULE_FUNCTION, code = opCode, intValue = tIm.opIdx,
                 textValue = dispType + "." + memberName, constant = false, next = memberEnd);
@@ -4051,6 +4056,11 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
             staticIm := resolveStaticInterfaceMethodOp(source, memberStart, prefix, resolvedType, memberName, emptyStaticIfaces, functions);
             if staticIm.found {
                 dispType := types.displayKind(resolvedType);
+                if staticIm.hostFnKey =!= "" {
+                    hsCode := "$hoststatic:" + resolvedType + "\n" + staticIm.hostFnKey + "\n" + staticIm.implIdx.toText() + "\n" + nameStart.toText();
+                    return (kind = ir.VALUE_KIND_MODULE_FUNCTION, code = hsCode, intValue = -1,
+                    textValue = dispType + "." + memberName, constant = false, next = memberEnd);
+                }
                 opCode := nameStart.toText() + (if staticIm.initBindings =!= "" { "|" + staticIm.initBindings } else { "" });
                 return (kind = ir.VALUE_KIND_MODULE_FUNCTION, code = opCode, intValue = staticIm.opIdx,
                 textValue = dispType + "." + memberName, constant = false, next = memberEnd);
@@ -13334,6 +13344,9 @@ resolveImplBindingRuntimeWithMethodArgs := fn(target: String, source: String, er
     }
     tpl := generics.getTemplate(tplIdx);
     mut bMap := types.decodeImplBindings(bindingsEnc);
+    if tpl.selfTarget == "$Kind:__Self" and not bMap.has("__Self") and not types.isUnionKind(implDef.targetPattern) {
+        mut bMap.set("__Self", implDef.targetPattern);
+    }
     if methodArgVals.length() > 0 {
         tplSpecs := types.splitParamSpecs(tpl.genericParams);
         mBase := tplSpecs.length() - methodArgVals.length();
@@ -13369,13 +13382,210 @@ resolveImplBindingRuntime := fn(target: String, source: String, errPos: Int, pre
     resolveImplBindingRuntimeWithMethodArgs(target, source, errPos, prefix, implDef, bindingsEnc, methodName, emptyMArgs, functions)
 };
 
+/** Resolves the canonical `Ordering` enum kind from an interface key without hardcoding module keys. */
+resolveHostImplOrderingKind := fn(ifaceKey: String): String {
+    if ifaceKey == "" { return ""; }
+    ifaceIdx := interfaces.findInterface(ifaceKey);
+    if ifaceIdx < 0 { return ""; }
+    ifaceDef := interfaces.getInterface(ifaceIdx);
+    loop ifaceDef.methods as m {
+        if m.name == "cmp" { return m.result; }
+    }
+    ""
+};
+
+/** Emits a TS or C11 expression for one `$hostimpl:` interface method. */
+emitHostImplExpr := fn(
+target: String, concreteKind: String, hostFnKey: String, ifaceKey: String,
+recvCode: String, recvIsPtrC: Bool,
+argCodes: List<String>, argIsPtrC: List<Bool>, copyValArgC: Bool,
+errPos: Int
+): String {
+    rVal := if target == ir.TARGET_C and recvIsPtrC { "(*(" + recvCode + "))" } else { recvCode };
+    rPtr := if target == ir.TARGET_C and not recvIsPtrC { "&(" + recvCode + ")" } else { recvCode };
+    if hostFnKey == "$hostimpl:Equatable.eq" {
+        a0 := argCodes[0];
+        if target == ir.TARGET_TS {
+            return "((" + recvCode + ") === (" + a0 + "))";
+        }
+        a0Val := if argIsPtrC.length() > 0 and argIsPtrC[0] { "(*(" + a0 + "))" } else { a0 };
+        if concreteKind == ir.VALUE_KIND_STRING {
+            return "lt_str_eq(" + rVal + ", " + a0Val + ")";
+        }
+        return "((" + rVal + ") == (" + a0Val + "))";
+    }
+    if hostFnKey == "$hostimpl:Comparable.cmp" {
+        a0 := argCodes[0];
+        if target == ir.TARGET_TS {
+            return "((" + recvCode + ") < (" + a0 + ") ? 0 : ((" + recvCode + ") > (" + a0 + ") ? 2 : 1))";
+        }
+        a0Val := if argIsPtrC.length() > 0 and argIsPtrC[0] { "(*(" + a0 + "))" } else { a0 };
+        ordKind := resolveHostImplOrderingKind(ifaceKey);
+        ordC := if ordKind =!= "" { types.cValueType(ordKind) } else { "int64_t" };
+        tagPrefix := if ordKind =!= "" { "/*@T:" + ordKind + "@*/" } else { "" };
+        return tagPrefix + "((" + rVal + ") < (" + a0Val + ") ? (" + ordC + ")0 : ((" + rVal + ") > (" + a0Val + ") ? (" + ordC + ")2 : (" + ordC + ")1))";
+    }
+    if hostFnKey == "$hostimpl:Index.getIndex" {
+        elKind := if types.isListKind(concreteKind) { types.listElementKind(concreteKind) } else { types.arrayElementKind(concreteKind) };
+        if target == ir.TARGET_TS {
+            return "lite$listAt(" + recvCode + ", " + argCodes[0] + ", " + errPos.toText() + ")";
+        }
+        a0Val := if argIsPtrC.length() > 0 and argIsPtrC[0] { "(*(" + argCodes[0] + "))" } else { argCodes[0] };
+        if types.isArrayKind(concreteKind) and types.cArrayTag(concreteKind) =!= "" {
+            return "/*@T:" + concreteKind + "@*/" + types.cArrayTag(concreteKind) + "_at(" + rVal + ", " + a0Val + ", " + errPos.toText() + ")";
+        }
+        return "lt_list_" + types.cListTag(elKind) + "_at(" + rVal + ", " + a0Val + ", " + errPos.toText() + ")";
+    }
+    if hostFnKey == "$hostimpl:IndexMut.setIndex" {
+        elKind := if types.isListKind(concreteKind) { types.listElementKind(concreteKind) } else { types.arrayElementKind(concreteKind) };
+        if target == ir.TARGET_TS {
+            return "(lite$listSet(" + recvCode + ", " + argCodes[0] + ", " + argCodes[1] + ", " + errPos.toText() + "), undefined)";
+        }
+        a0Val := if argIsPtrC.length() > 0 and argIsPtrC[0] { "(*(" + argCodes[0] + "))" } else { argCodes[0] };
+        rawA1 := if argIsPtrC.length() > 1 and argIsPtrC[1] { "(*(" + argCodes[1] + "))" } else { argCodes[1] };
+        copyFn := if copyValArgC { types.cCopyFnForKind(elKind) } else { "" };
+        vOwned := if copyFn =!= "" { copyFn + "(" + rawA1 + ")" } else { rawA1 };
+        if types.isArrayKind(concreteKind) and types.cArrayTag(concreteKind) =!= "" {
+            return "/*@T:" + concreteKind + "@*/" + types.cArrayTag(concreteKind) + "_set(" + rPtr + ", " + a0Val + ", " + vOwned + ", " + errPos.toText() + ")";
+        }
+        return "lt_list_" + types.cListTag(elKind) + "_set(" + rPtr + ", " + a0Val + ", " + vOwned + ", " + errPos.toText() + ")";
+    }
+    if hostFnKey == "$hostimpl:Cloneable.clone" {
+        if target == ir.TARGET_TS {
+            return ctx.tsDeepCloneValueCode(concreteKind, recvCode);
+        }
+        copyFn := types.cCopyFnForKind(concreteKind);
+        if copyFn =!= "" {
+            return copyFn + "(" + rVal + ")";
+        }
+        return rVal;
+    }
+    if hostFnKey == "$hostimpl:Defaultable.default" {
+        return ctx.zeroParsed(target, concreteKind, 0).code;
+    }
+    ""
+};
+
+/** Parses and emits a direct dot call to a `#host` interface implementation (`$hostimpl:...`). */
+parseHostImplDotCall := fn(target: String, source: String, labelStart: Int, openParen: Int, receiver: Parsed, recvLocalIdx: Int, hostFnKey: String, implIdx: Int, opLabel: String, explicitMut: Bool, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, ctxs: List<ConstructCtx>, iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>): Parsed {
+    if hostFnKey == "$hostimpl:Defaultable.default" {
+        syntax.failAt(source, labelStart, prefix, "operation " + opLabel + " is a type-level operation with no Self receiver; call it on the type instead");
+    }
+    requiresMut := hostFnKey == "$hostimpl:IndexMut.setIndex";
+    if requiresMut and explicitMut {
+        if recvLocalIdx < 0 or not locals[recvLocalIdx].writable {
+            syntax.failAt(source, labelStart, prefix, "cannot call mutating operation " + opLabel + " on read-only value");
+        }
+    }
+    if requiresMut and not explicitMut {
+        if recvLocalIdx < 0 or not locals[recvLocalIdx].writable {
+            syntax.failAt(source, labelStart, prefix, "cannot call mutating operation " + opLabel + " on read-only value");
+        }
+        syntax.failAt(source, labelStart, prefix, "mutating operation " + types.displayKind(receiver.kind) + "." + opLabel + " requires mut at call site");
+    }
+    if not requiresMut and explicitMut {
+        syntax.failAt(source, labelStart, prefix, "operation " + types.displayKind(receiver.kind) + "." + opLabel + " does not mutate its receiver; remove mut");
+    }
+    elKind := if types.isListKind(receiver.kind) { types.listElementKind(receiver.kind) } else if types.isArrayKind(receiver.kind) { types.arrayElementKind(receiver.kind) } else { "" };
+    imp := interfaces.getImpl(implIdx);
+    ifaceKey := imp.ifaceKey;
+    mut expArgKinds: List<String> = [];
+    var resKind := "";
+    if hostFnKey == "$hostimpl:Equatable.eq" {
+        mut expArgKinds.pushBack(receiver.kind);
+        resKind = ir.VALUE_KIND_BOOL;
+    } else if hostFnKey == "$hostimpl:Comparable.cmp" {
+        mut expArgKinds.pushBack(receiver.kind);
+        resKind = resolveHostImplOrderingKind(ifaceKey);
+    } else if hostFnKey == "$hostimpl:Index.getIndex" {
+        mut expArgKinds.pushBack(ir.VALUE_KIND_INT);
+        resKind = elKind;
+    } else if hostFnKey == "$hostimpl:IndexMut.setIndex" {
+        mut expArgKinds.pushBack(ir.VALUE_KIND_INT);
+        mut expArgKinds.pushBack(elKind);
+        resKind = ir.VALUE_KIND_UNIT;
+    } else if hostFnKey == "$hostimpl:Cloneable.clone" {
+        resKind = receiver.kind;
+    } else {
+        syntax.failAt(source, labelStart, prefix, "internal error: unknown #host impl method " + hostFnKey);
+    }
+    open := syntax.expectSymbol(source, syntax.skipTrivia(source, openParen, prefix), "(", prefix);
+    var cursor := syntax.skipTrivia(source, open, prefix);
+    size := source.length();
+    var markers := "";
+    mut argCodes: List<String> = [];
+    mut argBaseKinds: List<String> = [];
+    var ai := 0;
+    if expArgKinds.length() == 0 {
+        if cursor < size and source.at(cursor) =!= ")" {
+            syntax.failAt(source, cursor, prefix, "operation " + types.displayKind(receiver.kind) + "." + opLabel + " expects 0 argument(s), got more");
+        }
+        cursor = syntax.expectSymbol(source, cursor, ")", prefix);
+    } else {
+        loop ai < expArgKinds.length() {
+            if ai > 0 {
+                cursor = syntax.skipTrivia(source, syntax.expectSymbol(source, cursor, ",", prefix), prefix);
+            }
+            expK := expArgKinds[ai];
+            argStart := cursor;
+            argP := parseBinaryCtx(target, source, argStart, prefix, locals, functions, params, currentName, expK, 0, ctxs, iifeDepth, inferMode, "", aliases);
+            if inferMode { markers = ctx.collectParsedMarkers(markers, argP); }
+            if not types.isCompatibleKind(expK, argP.kind) {
+                syntax.failAt(source, argStart, prefix, "argument " + (ai + 1).toText() + " of " + opLabel + " must be " + types.displayKind(expK) + ", got " + types.displayKind(argP.kind));
+            }
+            mut argCodes.pushBack(ctx.assignValueCode(target, expK, argP.kind, argP.code));
+            mut argBaseKinds.pushBack(expK);
+            cursor = syntax.skipTrivia(source, argP.next, prefix);
+            ai = ai + 1;
+        }
+        cursor = ctx.expectNonemptyCallClose(source, cursor, prefix);
+    }
+    if inferMode {
+        return ctx.withMarkers((kind = resKind, code = "", intValue = 0, textValue = "", constant = false, next = cursor), markers);
+    }
+    emptyPtrs: List<Bool> = [false, false];
+    if target == ir.TARGET_TS {
+        tsCode := emitHostImplExpr(target, receiver.kind, hostFnKey, ifaceKey, receiver.code, false, argCodes, emptyPtrs, false, labelStart);
+        return (kind = resKind, code = tsCode, intValue = 0, textValue = "", constant = false, next = cursor);
+    }
+    if hostFnKey == "$hostimpl:Cloneable.clone" {
+        cClone := ctx.assignValueCode(ir.TARGET_C, receiver.kind, receiver.kind, receiver.code);
+        return (kind = resKind, code = cClone, intValue = 0, textValue = "", constant = false, next = cursor);
+    }
+    if hostFnKey == "$hostimpl:IndexMut.setIndex" {
+        cSet := emitHostImplExpr(ir.TARGET_C, receiver.kind, hostFnKey, ifaceKey, receiver.code, false, argCodes, emptyPtrs, false, labelStart);
+        return (kind = resKind, code = cSet, intValue = 0, textValue = "", constant = false, next = cursor);
+    }
+    mut preBlkStmts: List<String> = [];
+    mut postDrops: List<String> = [];
+    rPrep := prepCCallArg(false, "", receiver.kind, receiver.code, mut preBlkStmts, mut postDrops);
+    mut cArgPreps: List<String> = [];
+    var ci := 0;
+    loop ci < argCodes.length() {
+        mut cArgPreps.pushBack(prepCCallArg(false, "", argBaseKinds[ci], argCodes[ci], mut preBlkStmts, mut postDrops));
+        ci = ci + 1;
+    }
+    expr := emitHostImplExpr(ir.TARGET_C, receiver.kind, hostFnKey, ifaceKey, rPrep, false, cArgPreps, emptyPtrs, false, labelStart);
+    cCode := if preBlkStmts.length() > 0 {
+        rv := freshCOwnedTemp("lt_hi_");
+        cRt := types.cValueType(resKind);
+        dropsStmt := if postDrops.length() > 0 { " " + postDrops.join("; ") + ";" } else { "" };
+        "/*@CBLK:" + rv + "@*/" + cRt + " " + rv + "; { " + preBlkStmts.join(" ") + " " + rv + " = (" + expr + ");" + dropsStmt + " }"
+    } else {
+        cWrapExprWithPostDrops(resKind, expr, postDrops)
+    };
+    (kind = resKind, code = cCode, intValue = 0, textValue = "", constant = false, next = cursor)
+};
+
 /** Builds the TypeScript vtable object literal `{ m1: ..., m2: ... }` for concrete `rhsKind` implementing `ifaceKind`. */
 buildTsDynVtableObj := fn(target: String, source: String, errPos: Int, prefix: String, implDef: interfaces.ImplDef, bindingsEncoded: String, rhsKind: String, methods: List<interfaces.InterfaceMethod>, functions: List<FunctionInfo>): String {
     tsConcrete := types.tsFunctionType(rhsKind);
     mut vtFields: List<String> = [];
     loop methods as m {
         if m.genericParams =!= "" { continue; }
-        fnRt := resolveImplBindingRuntime(target, source, errPos, prefix, implDef, bindingsEncoded, m.name, functions);
+        mb := interfaces.findBindingInImpl(implDef, m.name);
+        isHostBinding := mb.found and mb.binding.fnKey.startsWithAt(0, "$hostimpl:");
+        fnRt := if isHostBinding { "" } else { resolveImplBindingRuntime(target, source, errPos, prefix, implDef, bindingsEncoded, m.name, functions) };
         mut tParams: List<String> = ["lite$ds: { v: unknown }"];
         mut callArgs: List<String> = [];
         if m.recvMut and types.isRecordOrDistinctRecord(rhsKind) {
@@ -13383,6 +13593,7 @@ buildTsDynVtableObj := fn(target: String, source: String, errPos: Int, prefix: S
         } else {
             mut callArgs.pushBack("(lite$ds.v as " + tsConcrete + ")");
         }
+        mut argNames: List<String> = [];
         if m.paramCount > 0 {
             var pStart := 0;
             pLen := m.params.length();
@@ -13400,6 +13611,7 @@ buildTsDynVtableObj := fn(target: String, source: String, errPos: Int, prefix: S
                     aName := "a" + pIdx.toText();
                     mut tParams.pushBack(aName + ": " + pTs);
                     mut callArgs.pushBack(aName);
+                    mut argNames.pushBack(aName);
                     pIdx = pIdx + 1;
                 }
                 if bar < 0 { break; }
@@ -13407,7 +13619,13 @@ buildTsDynVtableObj := fn(target: String, source: String, errPos: Int, prefix: S
             }
         }
         retTs := types.tsFunctionType(m.result);
-        mut vtFields.pushBack(m.name + ": (" + tParams.join(", ") + "): " + retTs + " => " + fnRt + "(" + callArgs.join(", ") + ")");
+        bodyTs := if isHostBinding {
+            emptyPtrs: List<Bool> = [];
+            emitHostImplExpr(target, rhsKind, mb.binding.fnKey, implDef.ifaceKey, callArgs[0], false, argNames, emptyPtrs, false, errPos)
+        } else {
+            fnRt + "(" + callArgs.join(", ") + ")"
+        };
+        mut vtFields.pushBack(m.name + ": (" + tParams.join(", ") + "): " + retTs + " => " + bodyTs);
     }
     if vtFields.length() == 0 { "{}" } else { "{ " + vtFields.join(", ") + " }" }
 };
@@ -13421,21 +13639,28 @@ buildCDynVtableDef := fn(target: String, source: String, errPos: Int, prefix: St
     mut vtInits: List<String> = [];
     loop methods as m {
         if m.genericParams =!= "" { continue; }
-        fnRt := resolveImplBindingRuntime(target, source, errPos, prefix, implDef, bindingsEncoded, m.name, functions);
+        mb := interfaces.findBindingInImpl(implDef, m.name);
+        isHostBinding := mb.found and mb.binding.fnKey.startsWithAt(0, "$hostimpl:");
+        fnRt := if isHostBinding { "" } else { resolveImplBindingRuntime(target, source, errPos, prefix, implDef, bindingsEncoded, m.name, functions) };
         mCField := types.cFieldName(m.name);
         tName := vtblSym + "_" + mCField;
         mut vtInits.pushBack("." + mCField + " = " + tName);
         retC := types.cValueType(m.result);
         mut tParams: List<String> = ["void *lite_ds"];
         var recvExpr := "";
+        var recvIsPtrC := false;
         if m.recvMut and not types.isSliceKind(rhsKind) and not types.isDynKind(rhsKind) {
             recvExpr = "(" + cConcrete + " *)lite_ds";
+            recvIsPtrC = true;
         } else if not m.recvMut and types.cParamIsConstPtr(rhsKind) {
             recvExpr = "(const " + cConcrete + " *)lite_ds";
+            recvIsPtrC = true;
         } else {
             recvExpr = "(*((const " + cConcrete + " *)lite_ds))";
         }
         mut callArgs: List<String> = [recvExpr];
+        mut argNames: List<String> = [];
+        mut argPtrFlags: List<Bool> = [];
         if m.paramCount > 0 {
             var pStart := 0;
             pLen := m.params.length();
@@ -13451,12 +13676,15 @@ buildCDynVtableDef := fn(target: String, source: String, errPos: Int, prefix: St
                     pKind := if pMut { rawPK.slice(4, rawPK.length()) } else { rawPK };
                     pC := types.cValueType(pKind);
                     isBorrow := types.isSliceKind(pKind) or types.isDynKind(pKind);
+                    isArgPtr := (pMut and not isBorrow) or (not pMut and types.cParamIsConstPtr(pKind));
                     pSigC := if pMut and not isBorrow { pC + " *" }
                     else if not pMut and types.cParamIsConstPtr(pKind) { "const " + pC + " *" }
                     else { pC };
                     aName := "a" + pIdx.toText();
                     mut tParams.pushBack(pSigC + " " + aName);
                     mut callArgs.pushBack(aName);
+                    mut argNames.pushBack(aName);
+                    mut argPtrFlags.pushBack(isArgPtr);
                     pIdx = pIdx + 1;
                 }
                 if bar < 0 { break; }
@@ -13470,11 +13698,18 @@ buildCDynVtableDef := fn(target: String, source: String, errPos: Int, prefix: St
         mut cTrampBuf.append("(");
         mut cTrampBuf.append(tParams.join(", "));
         mut cTrampBuf.append(") { ");
-        if retC =!= "void" { mut cTrampBuf.append("return "); }
-        mut cTrampBuf.append(fnRt);
-        mut cTrampBuf.append("(");
-        mut cTrampBuf.append(callArgs.join(", "));
-        mut cTrampBuf.append("); }\n");
+        if isHostBinding {
+            hostBody := emitHostImplExpr(target, rhsKind, mb.binding.fnKey, implDef.ifaceKey, recvExpr, recvIsPtrC, argNames, argPtrFlags, true, errPos);
+            if retC =!= "void" { mut cTrampBuf.append("return "); }
+            mut cTrampBuf.append(hostBody);
+            mut cTrampBuf.append("; }\n");
+        } else {
+            if retC =!= "void" { mut cTrampBuf.append("return "); }
+            mut cTrampBuf.append(fnRt);
+            mut cTrampBuf.append("(");
+            mut cTrampBuf.append(callArgs.join(", "));
+            mut cTrampBuf.append("); }\n");
+        }
     }
     mut cTrampBuf.append("static const ");
     mut cTrampBuf.append(vtTag);
@@ -13945,7 +14180,8 @@ parseDynMethodDotCall := fn(target: String, source: String, labelStart: Int, ope
                 impC := types.findImplForConcrete(cK, ifaceKind);
                 if not impC.found { continue; }
                 implDefC := interfaces.getImpl(impC.implIdx);
-                fnRt := resolveImplBindingRuntimeWithMethodArgs(target, source, labelStart, prefix, implDefC, impC.bindingsEncoded, m.name, methodArgVals, functions);
+                mbC := interfaces.findBindingInImpl(implDefC, m.name);
+                isHostC := mbC.found and mbC.binding.fnKey.startsWithAt(0, "$hostimpl:");
                 tsC := types.tsFunctionType(cK);
                 recvCast := if m.recvMut and types.isRecordOrDistinctRecord(cK) {
                     "(lite$dr.data as { v: " + tsC + " })"
@@ -13953,10 +14189,21 @@ parseDynMethodDotCall := fn(target: String, source: String, labelStart: Int, ope
                     "(lite$dr.data.v as " + tsC + ")"
                 };
                 tkLit := ir.targetTextLiteralCode(ir.TARGET_TS, cK);
-                if effResult == ir.VALUE_KIND_UNIT {
-                    mut branches.pushBack("if (lite$dr._tk === " + tkLit + ") { " + fnRt + "(" + recvCast + extraArgsStr + "); return undefined; }");
+                if isHostC {
+                    emptyPtrs: List<Bool> = [];
+                    hBody := emitHostImplExpr(target, cK, mbC.binding.fnKey, implDefC.ifaceKey, recvCast, false, pArgRefs, emptyPtrs, false, labelStart);
+                    if effResult == ir.VALUE_KIND_UNIT {
+                        mut branches.pushBack("if (lite$dr._tk === " + tkLit + ") { " + hBody + "; return undefined; }");
+                    } else {
+                        mut branches.pushBack("if (lite$dr._tk === " + tkLit + ") return " + hBody + ";");
+                    }
                 } else {
-                    mut branches.pushBack("if (lite$dr._tk === " + tkLit + ") return " + fnRt + "(" + recvCast + extraArgsStr + ");");
+                    fnRt := resolveImplBindingRuntimeWithMethodArgs(target, source, labelStart, prefix, implDefC, impC.bindingsEncoded, m.name, methodArgVals, functions);
+                    if effResult == ir.VALUE_KIND_UNIT {
+                        mut branches.pushBack("if (lite$dr._tk === " + tkLit + ") { " + fnRt + "(" + recvCast + extraArgsStr + "); return undefined; }");
+                    } else {
+                        mut branches.pushBack("if (lite$dr._tk === " + tkLit + ") return " + fnRt + "(" + recvCast + extraArgsStr + ");");
+                    }
                 }
             }
             retTs := types.tsFunctionType(effResult);
@@ -14002,6 +14249,14 @@ parseDynMethodDotCall := fn(target: String, source: String, labelStart: Int, ope
         cExtraArgs := if cPArgRefs.length() > 0 { ", " + cPArgRefs.join(", ") } else { "" };
         mut hoistBuf: tb.TextBuilder;
         mut cBranches: List<String> = [];
+        mut cArgPtrFlags: List<Bool> = [];
+        var pfIdx := 0;
+        loop pfIdx < argBaseKinds.length() {
+            pK2 := argBaseKinds[pfIdx];
+            isBor2 := types.isSliceKind(pK2) or types.isDynKind(pK2);
+            mut cArgPtrFlags.pushBack((argMutFlags[pfIdx] and not isBor2) or (not argMutFlags[pfIdx] and types.cParamIsConstPtr(pK2)));
+            pfIdx = pfIdx + 1;
+        }
         loop concretes as cK {
             impC := types.findImplForConcrete(cK, ifaceKind);
             if not impC.found { continue; }
@@ -14009,19 +14264,34 @@ parseDynMethodDotCall := fn(target: String, source: String, labelStart: Int, ope
             if not vtInfo.found { continue; }
             mut hoistBuf.append(vtInfo.hoisted);
             implDefC := interfaces.getImpl(impC.implIdx);
-            fnRt := resolveImplBindingRuntimeWithMethodArgs(target, source, labelStart, prefix, implDefC, impC.bindingsEncoded, m.name, methodArgVals, functions);
+            mbC := interfaces.findBindingInImpl(implDefC, m.name);
+            isHostC := mbC.found and mbC.binding.fnKey.startsWithAt(0, "$hostimpl:");
             cConcrete := types.cValueType(cK);
-            recvExprC := if m.recvMut and not types.isSliceKind(cK) and not types.isDynKind(cK) {
-                "(" + cConcrete + " *)lite_dr.data"
+            var recvIsPtrC := false;
+            var recvExprC := "";
+            if m.recvMut and not types.isSliceKind(cK) and not types.isDynKind(cK) {
+                recvExprC = "(" + cConcrete + " *)lite_dr.data";
+                recvIsPtrC = true;
             } else if not m.recvMut and types.cParamIsConstPtr(cK) {
-                "(const " + cConcrete + " *)lite_dr.data"
+                recvExprC = "(const " + cConcrete + " *)lite_dr.data";
+                recvIsPtrC = true;
             } else {
-                "(*((const " + cConcrete + " *)lite_dr.data))"
-            };
-            if effResult == ir.VALUE_KIND_UNIT or effResult == ir.VALUE_KIND_NEVER {
-                mut cBranches.pushBack("if (lite_dr.vt == &" + vtInfo.vtblSym + ") { (void)" + fnRt + "(" + recvExprC + cExtraArgs + "); return; }");
+                recvExprC = "(*((const " + cConcrete + " *)lite_dr.data))";
+            }
+            if isHostC {
+                hBody := emitHostImplExpr(target, cK, mbC.binding.fnKey, implDefC.ifaceKey, recvExprC, recvIsPtrC, cPArgRefs, cArgPtrFlags, true, labelStart);
+                if effResult == ir.VALUE_KIND_UNIT or effResult == ir.VALUE_KIND_NEVER {
+                    mut cBranches.pushBack("if (lite_dr.vt == &" + vtInfo.vtblSym + ") { (void)(" + hBody + "); return; }");
+                } else {
+                    mut cBranches.pushBack("if (lite_dr.vt == &" + vtInfo.vtblSym + ") { return " + hBody + "; }");
+                }
             } else {
-                mut cBranches.pushBack("if (lite_dr.vt == &" + vtInfo.vtblSym + ") { return " + fnRt + "(" + recvExprC + cExtraArgs + "); }");
+                fnRt := resolveImplBindingRuntimeWithMethodArgs(target, source, labelStart, prefix, implDefC, impC.bindingsEncoded, m.name, methodArgVals, functions);
+                if effResult == ir.VALUE_KIND_UNIT or effResult == ir.VALUE_KIND_NEVER {
+                    mut cBranches.pushBack("if (lite_dr.vt == &" + vtInfo.vtblSym + ") { (void)" + fnRt + "(" + recvExprC + cExtraArgs + "); return; }");
+                } else {
+                    mut cBranches.pushBack("if (lite_dr.vt == &" + vtInfo.vtblSym + ") { return " + fnRt + "(" + recvExprC + cExtraArgs + "); }");
+                }
             }
         }
         mut cFnBuf: tb.TextBuilder;
@@ -14338,29 +14608,48 @@ parseFiniteUnionInterfaceDotCall := fn(target: String, source: String, labelStar
                 syntax.failAt(source, labelStart, prefix, "type " + types.displayKind(mK) + " does not implement interface " + types.displayKind(matchedIface));
             }
             implDefM := interfaces.getImpl(impM.implIdx);
-            fnRt := resolveImplBindingRuntimeWithMethodArgs(target, source, labelStart, prefix, implDefM, impM.bindingsEncoded, m.name, methodArgVals, functions);
+            mbM := interfaces.findBindingInImpl(implDefM, m.name);
+            isHostM := mbM.found and mbM.binding.fnKey.startsWithAt(0, "$hostimpl:");
             tsM := types.tsFunctionType(mK);
-            if m.recvMut {
-                recvSlot := "(" + receiver.code + " as { readonly _u: " + mi.toText() + "; readonly _v: " + tsM + " })._v";
-                if types.isRecordOrDistinctRecord(mK) {
-                    if effResult == ir.VALUE_KIND_UNIT {
-                        mut swCases.pushBack("case " + mi.toText() + ": { const lite$ub: { v: " + tsM + " } = { v: " + recvSlot + " }; " + fnRt + "(lite$ub" + extraArgsStr + "); " + receiver.code + " = { _u: " + mi.toText() + ", _v: lite$ub.v }; return undefined; }");
-                    } else {
-                        mut swCases.pushBack("case " + mi.toText() + ": { const lite$ub: { v: " + tsM + " } = { v: " + recvSlot + " }; const lite$uv = " + fnRt + "(lite$ub" + extraArgsStr + "); " + receiver.code + " = { _u: " + mi.toText() + ", _v: lite$ub.v }; return lite$uv; }");
-                    }
+            if isHostM {
+                emptyPtrs: List<Bool> = [];
+                recvH := if m.recvMut {
+                    "(" + receiver.code + " as { readonly _u: " + mi.toText() + "; readonly _v: " + tsM + " })._v"
+                } else if mK == ir.VALUE_KIND_UNIT {
+                    "undefined"
                 } else {
-                    if effResult == ir.VALUE_KIND_UNIT {
-                        mut swCases.pushBack("case " + mi.toText() + ": " + fnRt + "(" + recvSlot + extraArgsStr + "); return undefined;");
-                    } else {
-                        mut swCases.pushBack("case " + mi.toText() + ": return " + fnRt + "(" + recvSlot + extraArgsStr + ");");
-                    }
+                    "(lite$ur as { readonly _u: " + mi.toText() + "; readonly _v: " + tsM + " })._v"
+                };
+                hBody := emitHostImplExpr(target, mK, mbM.binding.fnKey, implDefM.ifaceKey, recvH, false, swArgRefs, emptyPtrs, false, labelStart);
+                if effResult == ir.VALUE_KIND_UNIT {
+                    mut swCases.pushBack("case " + mi.toText() + ": { " + hBody + "; return undefined; }");
+                } else {
+                    mut swCases.pushBack("case " + mi.toText() + ": return " + hBody + ";");
                 }
             } else {
-                vExpr := if mK == ir.VALUE_KIND_UNIT { "undefined" } else { "lite$ur._v" };
-                if effResult == ir.VALUE_KIND_UNIT {
-                    mut swCases.pushBack("case " + mi.toText() + ": " + fnRt + "(" + vExpr + extraArgsStr + "); return undefined;");
+                fnRt := resolveImplBindingRuntimeWithMethodArgs(target, source, labelStart, prefix, implDefM, impM.bindingsEncoded, m.name, methodArgVals, functions);
+                if m.recvMut {
+                    recvSlot := "(" + receiver.code + " as { readonly _u: " + mi.toText() + "; readonly _v: " + tsM + " })._v";
+                    if types.isRecordOrDistinctRecord(mK) {
+                        if effResult == ir.VALUE_KIND_UNIT {
+                            mut swCases.pushBack("case " + mi.toText() + ": { const lite$ub: { v: " + tsM + " } = { v: " + recvSlot + " }; " + fnRt + "(lite$ub" + extraArgsStr + "); " + receiver.code + " = { _u: " + mi.toText() + ", _v: lite$ub.v }; return undefined; }");
+                        } else {
+                            mut swCases.pushBack("case " + mi.toText() + ": { const lite$ub: { v: " + tsM + " } = { v: " + recvSlot + " }; const lite$uv = " + fnRt + "(lite$ub" + extraArgsStr + "); " + receiver.code + " = { _u: " + mi.toText() + ", _v: lite$ub.v }; return lite$uv; }");
+                        }
+                    } else {
+                        if effResult == ir.VALUE_KIND_UNIT {
+                            mut swCases.pushBack("case " + mi.toText() + ": " + fnRt + "(" + recvSlot + extraArgsStr + "); return undefined;");
+                        } else {
+                            mut swCases.pushBack("case " + mi.toText() + ": return " + fnRt + "(" + recvSlot + extraArgsStr + ");");
+                        }
+                    }
                 } else {
-                    mut swCases.pushBack("case " + mi.toText() + ": return " + fnRt + "(" + vExpr + extraArgsStr + ");");
+                    vExpr := if mK == ir.VALUE_KIND_UNIT { "undefined" } else { "lite$ur._v" };
+                    if effResult == ir.VALUE_KIND_UNIT {
+                        mut swCases.pushBack("case " + mi.toText() + ": " + fnRt + "(" + vExpr + extraArgsStr + "); return undefined;");
+                    } else {
+                        mut swCases.pushBack("case " + mi.toText() + ": return " + fnRt + "(" + vExpr + extraArgsStr + ");");
+                    }
                 }
             }
             mi = mi + 1;
@@ -14395,6 +14684,14 @@ parseFiniteUnionInterfaceDotCall := fn(target: String, source: String, labelStar
     isVoidRet := effResult == ir.VALUE_KIND_UNIT or effResult == ir.VALUE_KIND_NEVER;
     cRv := if isVoidRet { "" } else { freshCOwnedTemp("lt_or_") };
     mut cCases: List<String> = [];
+    mut cArgPtrFlags: List<Bool> = [];
+    var uapIdx := 0;
+    loop uapIdx < argBaseKinds.length() {
+        uPK := argBaseKinds[uapIdx];
+        uIsBor := types.isSliceKind(uPK) or types.isDynKind(uPK);
+        mut cArgPtrFlags.pushBack((argMutFlags[uapIdx] and not uIsBor) or (not argMutFlags[uapIdx] and types.cParamIsConstPtr(uPK)));
+        uapIdx = uapIdx + 1;
+    }
     var ci := 0;
     loop ci < members.length() {
         mK := members[ci];
@@ -14403,16 +14700,26 @@ parseFiniteUnionInterfaceDotCall := fn(target: String, source: String, labelStar
             syntax.failAt(source, labelStart, prefix, "type " + types.displayKind(mK) + " does not implement interface " + types.displayKind(matchedIface));
         }
         implDefM := interfaces.getImpl(impM.implIdx);
-        fnRt := resolveImplBindingRuntimeWithMethodArgs(target, source, labelStart, prefix, implDefM, impM.bindingsEncoded, m.name, methodArgVals, functions);
+        mbM := interfaces.findBindingInImpl(implDefM, m.name);
+        isHostM := mbM.found and mbM.binding.fnKey.startsWithAt(0, "$hostimpl:");
         cM := types.cValueType(mK);
-        recvArgC := if m.recvMut and not types.isSliceKind(mK) and not types.isDynKind(mK) {
-            "&" + uPtr + "->u.m" + ci.toText()
+        var recvIsPtrC := false;
+        var recvArgC := "";
+        if m.recvMut and not types.isSliceKind(mK) and not types.isDynKind(mK) {
+            recvArgC = "&" + uPtr + "->u.m" + ci.toText();
+            recvIsPtrC = true;
         } else if not m.recvMut and types.cParamIsConstPtr(mK) {
-            "(const " + cM + " *)&" + uPtr + "->u.m" + ci.toText()
+            recvArgC = "(const " + cM + " *)&" + uPtr + "->u.m" + ci.toText();
+            recvIsPtrC = true;
         } else {
-            uPtr + "->u.m" + ci.toText()
+            recvArgC = uPtr + "->u.m" + ci.toText();
+        }
+        callC := if isHostM {
+            emitHostImplExpr(target, mK, mbM.binding.fnKey, implDefM.ifaceKey, recvArgC, recvIsPtrC, argCodes, cArgPtrFlags, true, labelStart)
+        } else {
+            fnRt := resolveImplBindingRuntimeWithMethodArgs(target, source, labelStart, prefix, implDefM, impM.bindingsEncoded, m.name, methodArgVals, functions);
+            fnRt + "(" + recvArgC + allCArgs + ")"
         };
-        callC := fnRt + "(" + recvArgC + allCArgs + ")";
         if isVoidRet {
             mut cCases.pushBack("case " + ci.toText() + ": (void)(" + callC + "); break;");
         } else {
@@ -18225,14 +18532,17 @@ findInterfaceSharedMethodOp := fn(actualKind: String, methodName: String, allowe
 
 /** Resolves a static type-side interface requirement (`Concrete.op` or `T.op`) to a callable function index + partial generic bindings. */
 resolveStaticInterfaceMethodOp := fn(source: String, errPos: Int, prefix: String, resolvedType: String, memberName: String,
-allowedIfaces: List<String>, functions: List<FunctionInfo>): (found: Bool, opIdx: Int, initBindings: String) {
-    emptyRes := (found = false, opIdx = -1, initBindings = "");
+allowedIfaces: List<String>, functions: List<FunctionInfo>): (found: Bool, opIdx: Int, initBindings: String, hostFnKey: String, implIdx: Int) {
+    emptyRes := (found = false, opIdx = -1, initBindings = "", hostFnKey = "", implIdx = -1);
     if resolvedType == "" { return emptyRes; }
     im := types.findImplMethodForConcreteFiltered(resolvedType, memberName, allowedIfaces, true);
     if im.ambiguous {
         syntax.failAt(source, errPos, prefix, "ambiguous type-side interface requirement " + memberName + " on " + types.displayKind(resolvedType) + "; multiple interface impls provide it");
     }
     if not im.found { return emptyRes; }
+    if im.fnKey.startsWithAt(0, "$hostimpl:") {
+        return (found = true, opIdx = -1, initBindings = "", hostFnKey = im.fnKey, implIdx = im.implIdx);
+    }
     opIdx := if im.fnKey.startsWithAt(0, "$rt:") {
         sym.findFunctionByRuntime(functions, im.fnKey.slice(4, im.fnKey.length()))
     } else {
@@ -18249,7 +18559,7 @@ allowedIfaces: List<String>, functions: List<FunctionInfo>): (found: Bool, opIdx
             initB = generics.encodePartialBindings(tpl.genericParams, bMap);
         }
     }
-    (found = true, opIdx = opIdx, initBindings = initB)
+    (found = true, opIdx = opIdx, initBindings = initB, hostFnKey = "", implIdx = -1)
 };
 
 /** Materializes a resolved per-`impl` compile-time fact token into a constant `Parsed` expression with zero runtime metadata. */
@@ -18991,17 +19301,24 @@ parseMutReceiverCallExpr := fn(target: String, source: String, mutStart: Int, mN
         var opCands: List<Int> = [];
         var opIdx := -1;
         var opExtraInit := "";
+        var hostFnKey := "";
+        var hostImplIdx := -1;
         if recvBoundIfaces.length() > 0 {
             imBound := types.findImplMethodForConcreteFiltered(curKind, label, recvBoundIfaces, false);
             if imBound.ambiguous {
                 syntax.failAt(source, labelStart, prefix, "ambiguous method " + label + " on " + types.displayKind(curKind) + "; multiple bound interfaces provide it");
             }
             if imBound.found {
-                opIdx = if imBound.fnKey.startsWithAt(0, "$rt:") {
-                    sym.findFunctionByRuntime(functions, imBound.fnKey.slice(4, imBound.fnKey.length()))
+                if imBound.fnKey.startsWithAt(0, "$hostimpl:") {
+                    hostFnKey = imBound.fnKey;
+                    hostImplIdx = imBound.implIdx;
                 } else {
-                    sym.findFunction(functions, imBound.fnKey)
-                };
+                    opIdx = if imBound.fnKey.startsWithAt(0, "$rt:") {
+                        sym.findFunctionByRuntime(functions, imBound.fnKey.slice(4, imBound.fnKey.length()))
+                    } else {
+                        sym.findFunction(functions, imBound.fnKey)
+                    };
+                }
             } else {
                 shBound := findInterfaceSharedMethodOp(curKind, label, recvBoundIfaces, functions);
                 if shBound.ambiguous {
@@ -19013,22 +19330,27 @@ parseMutReceiverCallExpr := fn(target: String, source: String, mutStart: Int, mN
                 }
             }
         }
-        if opIdx < 0 {
+        if hostFnKey == "" and opIdx < 0 {
             opCands = findAllTypeOpsForKind(functions, ownerKey, curKind, "", label);
             opIdx = if opCands.length() > 0 { opCands[0] } else { -1 };
         }
-        if opIdx < 0 {
+        if hostFnKey == "" and opIdx < 0 {
             emptyIfaces: List<String> = [];
             im := types.findImplMethodForConcrete(curKind, label, emptyIfaces);
             if im.ambiguous {
                 syntax.failAt(source, labelStart, prefix, "ambiguous method " + label + " on " + types.displayKind(curKind) + "; multiple interface impls provide it");
             }
             if im.found {
-                opIdx = if im.fnKey.startsWithAt(0, "$rt:") {
-                    sym.findFunctionByRuntime(functions, im.fnKey.slice(4, im.fnKey.length()))
+                if im.fnKey.startsWithAt(0, "$hostimpl:") {
+                    hostFnKey = im.fnKey;
+                    hostImplIdx = im.implIdx;
                 } else {
-                    sym.findFunction(functions, im.fnKey)
-                };
+                    opIdx = if im.fnKey.startsWithAt(0, "$rt:") {
+                        sym.findFunctionByRuntime(functions, im.fnKey.slice(4, im.fnKey.length()))
+                    } else {
+                        sym.findFunction(functions, im.fnKey)
+                    };
+                }
             } else {
                 shAny := findInterfaceSharedMethodOp(curKind, label, emptyIfaces, functions);
                 if shAny.ambiguous {
@@ -19039,6 +19361,14 @@ parseMutReceiverCallExpr := fn(target: String, source: String, mutStart: Int, mN
                     opExtraInit = shAny.initBindings;
                 }
             }
+        }
+        if hostFnKey =!= "" {
+            if afterLabel >= size or source.at(afterLabel) =!= "(" {
+                syntax.failAt(source, labelStart, prefix, "type operation " + types.displayKind(curKind) + "." + label + " must be called with (...)");
+            }
+            sliceBorrows.checkCanMutateBinding(locals, entry.runtime, recvName, source, mNameStart, prefix);
+            recvParsed := (kind = curKind, code = curCode, intValue = entry.intValue, textValue = entry.textValue, constant = false, next = pos);
+            return parseHostImplDotCall(target, source, labelStart, afterLabel, recvParsed, recvIdx, hostFnKey, hostImplIdx, label, true, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
         }
         if opIdx < 0 {
             syntax.failAt(source, labelStart, prefix, "type " + types.displayKind(curKind) + " has no operation " + label);
@@ -19321,9 +19651,15 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                                         emptyModStaticIfaces: List<String> = [];
                                         modStaticIm := resolveStaticInterfaceMethodOp(source, caseStart, prefix, modTypeKind, caseName, emptyModStaticIfaces, functions);
                                         if modStaticIm.found {
-                                            modOpCode := exprStart.toText() + (if modStaticIm.initBindings =!= "" { "|" + modStaticIm.initBindings } else { "" });
-                                            left = (kind = ir.VALUE_KIND_MODULE_FUNCTION, code = modOpCode, intValue = modStaticIm.opIdx,
-                                            textValue = types.displayKind(modTypeKind) + "." + caseName, constant = false, next = caseEnd);
+                                            if modStaticIm.hostFnKey =!= "" {
+                                                hsCode := "$hoststatic:" + modTypeKind + "\n" + modStaticIm.hostFnKey + "\n" + modStaticIm.implIdx.toText() + "\n" + exprStart.toText();
+                                                left = (kind = ir.VALUE_KIND_MODULE_FUNCTION, code = hsCode, intValue = -1,
+                                                textValue = types.displayKind(modTypeKind) + "." + caseName, constant = false, next = caseEnd);
+                                            } else {
+                                                modOpCode := exprStart.toText() + (if modStaticIm.initBindings =!= "" { "|" + modStaticIm.initBindings } else { "" });
+                                                left = (kind = ir.VALUE_KIND_MODULE_FUNCTION, code = modOpCode, intValue = modStaticIm.opIdx,
+                                                textValue = types.displayKind(modTypeKind) + "." + caseName, constant = false, next = caseEnd);
+                                            }
                                             handledModMember = true;
                                         }
                                     }
@@ -19475,6 +19811,8 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                     var opCands: List<Int> = [];
                     var opIdx := -1;
                     var opExtraInit2 := "";
+                    var hostFnKey2 := "";
+                    var hostImplIdx2 := -1;
                     afterOpLabel := syntax.skipTrivia(source, labelEnd, prefix);
                     if types.isUnionKind(left.kind) and recvBoundIfaces.length() > 0 and afterOpLabel < sourceLen and (source.at(afterOpLabel) == "(" or source.at(afterOpLabel) == "<") {
                         left = parseFiniteUnionInterfaceDotCall(target, source, labelStart, afterOpLabel, left, curRecvLocalIdx, label, false, recvBoundIfaces, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
@@ -19486,11 +19824,16 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                             syntax.failAt(source, labelStart, prefix, "ambiguous method " + label + " on " + types.displayKind(left.kind) + "; multiple bound interfaces provide it");
                         }
                         if imBound.found {
-                            opIdx = if imBound.fnKey.startsWithAt(0, "$rt:") {
-                                sym.findFunctionByRuntime(functions, imBound.fnKey.slice(4, imBound.fnKey.length()))
+                            if imBound.fnKey.startsWithAt(0, "$hostimpl:") {
+                                hostFnKey2 = imBound.fnKey;
+                                hostImplIdx2 = imBound.implIdx;
                             } else {
-                                sym.findFunction(functions, imBound.fnKey)
-                            };
+                                opIdx = if imBound.fnKey.startsWithAt(0, "$rt:") {
+                                    sym.findFunctionByRuntime(functions, imBound.fnKey.slice(4, imBound.fnKey.length()))
+                                } else {
+                                    sym.findFunction(functions, imBound.fnKey)
+                                };
+                            }
                         } else {
                             shBound2 := findInterfaceSharedMethodOp(left.kind, label, recvBoundIfaces, functions);
                             if shBound2.ambiguous {
@@ -19502,22 +19845,27 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                             }
                         }
                     }
-                    if opIdx < 0 {
+                    if hostFnKey2 == "" and opIdx < 0 {
                         opCands = findAllTypeOpsForKind(functions, ownerKey, left.kind, "", label);
                         opIdx = if opCands.length() > 0 { opCands[0] } else { -1 };
                     }
-                    if opIdx < 0 and not (types.isSoaKind(left.kind) and (afterOpLabel >= sourceLen or source.at(afterOpLabel) =!= "(")) {
+                    if hostFnKey2 == "" and opIdx < 0 and not (types.isSoaKind(left.kind) and (afterOpLabel >= sourceLen or source.at(afterOpLabel) =!= "(")) {
                         emptyIfaces: List<String> = [];
                         im := types.findImplMethodForConcrete(left.kind, label, emptyIfaces);
                         if im.ambiguous {
                             syntax.failAt(source, labelStart, prefix, "ambiguous method " + label + " on " + types.displayKind(left.kind) + "; multiple interface impls provide it");
                         }
                         if im.found {
-                            opIdx = if im.fnKey.startsWithAt(0, "$rt:") {
-                                sym.findFunctionByRuntime(functions, im.fnKey.slice(4, im.fnKey.length()))
+                            if im.fnKey.startsWithAt(0, "$hostimpl:") {
+                                hostFnKey2 = im.fnKey;
+                                hostImplIdx2 = im.implIdx;
                             } else {
-                                sym.findFunction(functions, im.fnKey)
-                            };
+                                opIdx = if im.fnKey.startsWithAt(0, "$rt:") {
+                                    sym.findFunctionByRuntime(functions, im.fnKey.slice(4, im.fnKey.length()))
+                                } else {
+                                    sym.findFunction(functions, im.fnKey)
+                                };
+                            }
                         } else {
                             shAny2 := findInterfaceSharedMethodOp(left.kind, label, emptyIfaces, functions);
                             if shAny2.ambiguous {
@@ -19530,7 +19878,9 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                         }
                     }
                     hasDotCallOpen2 := opIdx >= 0 and afterOpLabel < sourceLen and (source.at(afterOpLabel) == "(" or (source.at(afterOpLabel) == "<" and functions[opIdx].runtime.startsWithAt(0, "$gen:")));
-                    if hasDotCallOpen2 {
+                    if hostFnKey2 =!= "" and afterOpLabel < sourceLen and source.at(afterOpLabel) == "(" {
+                        left = parseHostImplDotCall(target, source, labelStart, afterOpLabel, left, curRecvLocalIdx, hostFnKey2, hostImplIdx2, label, false, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
+                    } else if hasDotCallOpen2 {
                         if opCands.length() > 1 {
                             selOp := selectOverloadForCall(
                             target, source, afterOpLabel, labelStart, prefix, types.displayKind(left.kind) + "." + label,
@@ -19556,7 +19906,7 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                         colProv := sliceBorrows.makeColumnSliceProvenance("ro_slice", rEntry.runtime, rEntry.depth, rEntry.name, rEntry.textValue, label);
                         left = ctx.withMarkers((kind = "Slice<" + col.kind + ">", code = colSliceCode, intValue = 0, textValue = colProv, constant = false, next = labelEnd),
                         if inferMode { ctx.collectParsedMarkers("", left) } else { "" });
-                    } else if opIdx >= 0 {
+                    } else if opIdx >= 0 or hostFnKey2 =!= "" {
                         syntax.failAt(source, labelStart, prefix, "type operation " + types.displayKind(left.kind) + "." + label + " must be called with (...)");
                     } else if types.isEnumKind(left.kind) {
                         syntax.failAt(source, labelStart, prefix, "enum " + types.enumDisplayName(left.kind) + " has no field or operation " + label);
@@ -19724,6 +20074,32 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
             var preGenBindings := "";
             if isModuleFn {
                 calleeDisplay = left.textValue;
+                if left.code.startsWithAt(0, "$hoststatic:") {
+                    hsParts := left.code.split("\n");
+                    hsType := hsParts[1];
+                    hsFnKey := hsParts[2];
+                    hsImplIdx := syntax.parseDigits(hsParts[3], 0, hsParts[3].length());
+                    hsErrPos := syntax.parseDigits(hsParts[4], 0, hsParts[4].length());
+                    if hsFnKey =!= "$hostimpl:Defaultable.default" {
+                        syntax.failAt(source, hsErrPos, prefix, "internal error: unsupported #host static method " + hsFnKey);
+                    }
+                    if postPosition >= source.length() or source.at(postPosition) =!= "(" {
+                        syntax.failAt(source, hsErrPos, prefix, "static interface method " + calleeDisplay + " must be called with (...)");
+                    }
+                    hsOpen := syntax.expectSymbol(source, postPosition, "(", prefix);
+                    hsCur := syntax.skipTrivia(source, hsOpen, prefix);
+                    if hsCur < source.length() and source.at(hsCur) =!= ")" {
+                        syntax.failAt(source, hsCur, prefix, "method " + calleeDisplay + " expects 0 argument(s), got more");
+                    }
+                    hsClose := syntax.expectSymbol(source, hsCur, ")", prefix);
+                    if inferMode {
+                        left = (kind = hsType, code = "", intValue = 0, textValue = "", constant = false, next = hsClose);
+                    } else {
+                        left = ctx.zeroParsed(target, hsType, hsClose);
+                    }
+                    _ := hsImplIdx;
+                    continue;
+                }
                 var effFnIdx := left.intValue;
                 var ovPreResolved := false;
                 if left.code.startsWithAt(0, "$ovfn:") or left.code.startsWithAt(0, "$ovtop:") or left.code.startsWithAt(0, "$ovstatictop:") {

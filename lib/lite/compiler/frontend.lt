@@ -2368,6 +2368,7 @@ ParsedImplHeader := record {
     implKey: String;
     implGenericParams: String;
     targetKind: String;
+    runtimeTag: String;
     methodNames: List<String>;
     methodFnKeys: List<String>;
     methodRuntimes: List<String>;
@@ -2383,50 +2384,106 @@ ParsedImplHeader := record {
     methodIsDefault: List<Bool>;
 };
 
-/** Parses `[pub] impl[<Params>] Target[<Args>] as Iface[<Args>];` (or legacy `Iface[<Args>] for Target[<Args>]`), returning updated position and body-compilation info. */
-parseImplHeaderAndValidate := fn(source: String, implStart: Int, afterImplKw: Int, prefix: String,
+/** True when `kind` is a valid concrete or generic nominal target for `impl`. */
+isValidImplTargetKind := fn(kind: String, implGenericParams: String): Bool {
+    if types.isDynKind(kind) or types.isSliceKind(kind) or types.isInterfaceKind(kind) or
+    kind == VALUE_KIND_UNIT or kind == VALUE_KIND_NEVER {
+        return false;
+    }
+    if types.isGenericParamName(implGenericParams, kind) { return false; }
+    types.typeOpOwnerKey(kind) =!= ""
+};
+
+/** Validates a built-in `#host;` `impl` declaration against the compiler's supported host conformances. */
+validateHostImplSpec := fn(ifaceName: String, ifaceArgsCsv: String, targetKind: String, implGenericParams: String): (ok: Bool, error: String) {
+    mems := types.unionMembers(targetKind);
+    if mems.length() == 0 { return (ok = false, error = "empty target in #host impl"); }
+    if ifaceName == "Equatable" {
+        if ifaceArgsCsv =!= "" or implGenericParams =!= "" {
+            return (ok = false, error = "#host Equatable impl cannot take generic parameters");
+        }
+        loop mems as m {
+            if not (numeric.isNumericKind(m) or m == VALUE_KIND_BOOL or m == VALUE_KIND_STRING) {
+                return (ok = false, error = "unsupported #host Equatable target " + displayKind(m));
+            }
+        }
+        return (ok = true, error = "");
+    }
+    if ifaceName == "Comparable" {
+        if ifaceArgsCsv =!= "" or implGenericParams =!= "" {
+            return (ok = false, error = "#host Comparable impl cannot take generic parameters");
+        }
+        loop mems as m {
+            if not numeric.isIntKind(m) {
+                return (ok = false, error = "unsupported #host Comparable target " + displayKind(m));
+            }
+        }
+        return (ok = true, error = "");
+    }
+    if ifaceName == "Index" or ifaceName == "IndexMut" {
+        if types.isUnionKind(targetKind) {
+            return (ok = false, error = "#host " + ifaceName + " does not support union targets");
+        }
+        elemK := if types.isListKind(targetKind) { types.listElementKind(targetKind) }
+        else if types.isArrayKind(targetKind) { types.arrayElementKind(targetKind) }
+        else { "" };
+        if elemK == "" or ifaceArgsCsv =!= VALUE_KIND_INT + "," + elemK {
+            return (ok = false, error = "unsupported #host " + ifaceName + " target " + displayKind(targetKind));
+        }
+        return (ok = true, error = "");
+    }
+    if ifaceName == "Cloneable" or ifaceName == "Defaultable" {
+        if ifaceArgsCsv =!= "" {
+            return (ok = false, error = "#host " + ifaceName + " impl takes no interface type arguments");
+        }
+        loop mems as m {
+            isOpt := types.isEnumKind(m) and types.enumDisplayName(m) == "Option";
+            isSupported := numeric.isNumericKind(m) or m == VALUE_KIND_BOOL or m == VALUE_KIND_STRING or
+            isOpt or types.isListKind(m) or types.isMapKind(m) or types.isSetKind(m);
+            if not isSupported {
+                return (ok = false, error = "unsupported #host " + ifaceName + " target " + displayKind(m));
+            }
+        }
+        return (ok = true, error = "");
+    }
+    (ok = false, error = "unsupported #host impl for interface " + ifaceName)
+};
+
+/** Finds type-operation candidate indices for `targetKind` in `functions`, falling back to matching union-owner ops. */
+findBodylessImplOpCandidates := fn(functions: List<FunctionInfo>, targetOwnerKey: String, targetKind: String, opKey: String, opName: String): List<Int> {
+    direct := sym.findFunctions(functions, opKey);
+    if direct.length() > 0 {
+        return direct;
+    }
+    mut aliasCands: List<Int> = [];
+    tabOp := "\t" + opName;
+    var fi := 0;
+    loop functions as f {
+        if ir.isAliasOpKey(f.name) and f.name.endsWith(tabOp) {
+            ak := ir.parseAliasOpKey(f.name);
+            if ak.ok and ak.opName == opName {
+                matched := if ak.targetKind == targetKind {
+                    true
+                } else if types.isUnionKind(ak.targetKind) {
+                    types.unionMembers(ak.targetKind).contains(targetKind)
+                } else {
+                    false
+                };
+                if matched { mut aliasCands.pushBack(fi); }
+            }
+        }
+        fi = fi + 1;
+    }
+    aliasCands
+};
+
+/** Validates and parses one concrete/generic target for an `impl` declaration (`;` or `{ ... }`). */
+parseSingleImplTarget := fn(source: String, implStart: Int, targetStart: Int, delimPos: Int, prefix: String,
 aliases: List<AliasDecl>, moduleKey: String, moduleIdentity: String, isPub: Bool,
-functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
+functions: List<FunctionInfo>, functionParams: List<String>,
+implGenericParams: String, ifaceDef: interfaces.InterfaceDef, ifaceKind: String, ifaceArgsCsv: String,
+targetKind: String, forceTemplateMethods: Bool, runtimeTag: String): ParsedImplHeader {
     size := source.length();
-    gp := types.scanComptimeTypeParams(source, afterImplKw, prefix);
-    if not gp.ok {
-        failAt(source, gp.errPos, prefix, gp.errMsg);
-    }
-    implGenericParams := if gp.hasParams {
-        types.resolveComptimeParamSpecs(source, afterImplKw, prefix, aliases, gp.paramsCsv)
-    } else {
-        ""
-    };
-    firstStart := skipTrivia(source, gp.next, prefix);
-    firstParsed := parseTypeWithSeen(source, firstStart, false, source, firstStart, prefix, aliases, "impl", implGenericParams, []);
-    kwPos := skipTrivia(source, firstParsed.next, prefix);
-    var ifaceStart := firstStart;
-    var ifaceParsed := firstParsed;
-    var targetStart := firstStart;
-    var targetParsed := firstParsed;
-    var headerEndPos := firstParsed.next;
-    if source.wordAt(kwPos, "as") {
-        targetStart = firstStart;
-        targetParsed = firstParsed;
-        ifaceStart = skipTrivia(source, kwPos + 2, prefix);
-        ifaceParsed = parseTypeWithSeen(source, ifaceStart, false, source, ifaceStart, prefix, aliases, "impl", implGenericParams, []);
-        headerEndPos = ifaceParsed.next;
-    } else if source.wordAt(kwPos, "for") {
-        failAt(source, kwPos, prefix, "legacy interface-first 'impl Interface for Target' has been retired; use target-first 'impl Target as Interface'");
-    } else {
-        failAt(source, kwPos, prefix, "expected 'as' in impl declaration");
-    }
-    if not types.isInterfaceKind(ifaceParsed.kind) {
-        failAt(source, ifaceStart, prefix, "expected an interface type in impl, got " + displayKind(ifaceParsed.kind));
-    }
-    ifaceKey := types.ifaceKeyOf(ifaceParsed.kind);
-    ifaceIdx := interfaces.findInterface(ifaceKey);
-    if ifaceIdx < 0 {
-        failAt(source, ifaceStart, prefix, "unknown interface in impl");
-    }
-    ifaceDef := interfaces.getInterface(ifaceIdx);
-    ifaceArgsCsv := types.ifaceArgsOf(ifaceParsed.kind).join(",");
-    targetKind := targetParsed.kind;
     if types.isDynKind(targetKind) or types.isSliceKind(targetKind) or types.isInterfaceKind(targetKind) or
     targetKind == VALUE_KIND_UNIT or targetKind == VALUE_KIND_NEVER {
         failAt(source, targetStart, prefix, "cannot implement interface for " + displayKind(targetKind));
@@ -2447,11 +2504,10 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
     if ovImpl.found {
         isExact := ovImpl.existing.targetPattern == targetKind and ovImpl.existing.ifaceArgsCsv == ifaceArgsCsv;
         if isExact {
-            failAt(source, implStart, prefix, "duplicate impl of " + displayKind(ifaceParsed.kind) + " for " + displayKind(targetKind));
+            failAt(source, implStart, prefix, "duplicate impl of " + displayKind(ifaceKind) + " for " + displayKind(targetKind));
         }
-        failAt(source, implStart, prefix, "overlapping impl of " + displayKind(ifaceParsed.kind) + " for " + displayKind(targetKind) + " conflicts with existing impl for " + displayKind(ovImpl.existing.targetPattern));
+        failAt(source, implStart, prefix, "overlapping impl of " + displayKind(ifaceKind) + " for " + displayKind(targetKind) + " conflicts with existing impl for " + displayKind(ovImpl.existing.targetPattern));
     }
-    delimPos := skipTrivia(source, headerEndPos, prefix);
     mut mNames: List<String> = [];
     mut mFnKeys: List<String> = [];
     mut mRuntimes: List<String> = [];
@@ -2473,19 +2529,19 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
             if at.defaultKind == "" {
                 failAt(source, implStart, prefix, "impl of " + ifaceDef.name + " for " + displayKind(targetKind) + " is missing required associated type " + at.name + "; use inline impl { ... }");
             }
-            defK := substAssocDefaultForTarget(ifaceDef, ifaceParsed.kind, targetKind, at.defaultKind, assocMap);
-            validateImplAssocBound(source, implStart, prefix, ifaceDef, ifaceParsed.kind, targetKind, implGenericParams, at, defK);
+            defK := substAssocDefaultForTarget(ifaceDef, ifaceKind, targetKind, at.defaultKind, assocMap);
+            validateImplAssocBound(source, implStart, prefix, ifaceDef, ifaceKind, targetKind, implGenericParams, at, defK);
             mut assocMap.set(at.name, defK);
             mut assocBindings.pushBack(interfaces.ImplAssocBinding { name = at.name, kind = defK });
         }
         mut bodylessFactExprs: Map<String, String>;
         mut bodylessFactPos: Map<String, Int>;
         bodylessScopedAliases := types.withSelfAlias(aliasesWithImplParams(aliases, implGenericParams, 99), "$Kind:" + targetKind, 0);
-        bodylessFacts := evalImplFactsAndChecks(source, implStart, prefix, moduleKey, ifaceDef, ifaceParsed.kind, targetKind, implGenericParams, bodylessScopedAliases, bodylessFactExprs, bodylessFactPos);
-        reqMethods := types.instantiatedInterfaceMethodsForTarget(ifaceParsed.kind, targetKind, assocMap);
+        bodylessFacts := evalImplFactsAndChecks(source, implStart, prefix, moduleKey, ifaceDef, ifaceKind, targetKind, implGenericParams, bodylessScopedAliases, bodylessFactExprs, bodylessFactPos);
+        reqMethods := types.instantiatedInterfaceMethodsForTarget(ifaceKind, targetKind, assocMap);
         loop reqMethods as req {
             opKey := (if req.isStatic { "$statictypeop:" } else { "$typeop:" }) + targetOwnerKey + "." + req.name;
-            opCands := sym.findFunctions(functions, opKey);
+            opCands := findBodylessImplOpCandidates(functions, targetOwnerKey, targetKind, opKey, req.name);
             if opCands.length() == 0 {
                 if req.hasDefault {
                     appendSynthesizedDefaultMethod(req, implKey, targetKind, implGenericParams, implStart, mut bindings,
@@ -2513,28 +2569,43 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
                 if fInfo.count > 0 {
                     firstRaw := paramKindOf(actParts[0]);
                     firstType := if firstRaw.startsWithAt(0, "mut ") { firstRaw.slice(4, firstRaw.length()) } else { firstRaw };
-                    ownerArgs := types.nominalTypeArgs(firstType);
-                    tgtArgs := types.nominalTypeArgs(targetKind);
-                    if ownerArgs.length() > 0 and ownerArgs.length() == tgtArgs.length() and firstType =!= targetKind {
-                        mut ownerParamNames: List<String> = [];
-                        mut subMap: Map<String, String>;
-                        var oi := 0;
-                        loop oi < ownerArgs.length() {
-                            mut ownerParamNames.pushBack(ownerArgs[oi]);
-                            mut subMap.set(ownerArgs[oi], tgtArgs[oi]);
-                            oi = oi + 1;
-                        }
-                        oParamCsv := ownerParamNames.join(",");
-                        mut newParts: List<String> = [];
+                    if firstType == "__Self" {
+                        mut selfSubMap: Map<String, String>;
+                        mut selfSubMap.set("__Self", targetKind);
+                        mut selfNewParts: List<String> = [];
                         loop actParts as ap {
                             pN := paramNameOf(ap);
                             pRK := paramKindOf(ap);
                             pAcc := if pRK.startsWithAt(0, "mut ") { "mut " } else { "" };
                             pTK := if pAcc =!= "" { pRK.slice(4, pRK.length()) } else { pRK };
-                            mut newParts.pushBack(pN + "=" + pAcc + types.substCanonicalKind(oParamCsv, pTK, subMap));
+                            mut selfNewParts.pushBack(pN + "=" + pAcc + types.substCanonicalKind("__Self=Type", pTK, selfSubMap));
                         }
-                        effActParams = newParts.join("|");
-                        effActResult = types.substCanonicalKind(oParamCsv, fInfo.result, subMap);
+                        effActParams = selfNewParts.join("|");
+                        effActResult = types.substCanonicalKind("__Self=Type", fInfo.result, selfSubMap);
+                    } else {
+                        ownerArgs := types.nominalTypeArgs(firstType);
+                        tgtArgs := types.nominalTypeArgs(targetKind);
+                        if ownerArgs.length() > 0 and ownerArgs.length() == tgtArgs.length() and firstType =!= targetKind {
+                            mut ownerParamNames: List<String> = [];
+                            mut subMap: Map<String, String>;
+                            var oi := 0;
+                            loop oi < ownerArgs.length() {
+                                mut ownerParamNames.pushBack(ownerArgs[oi]);
+                                mut subMap.set(ownerArgs[oi], tgtArgs[oi]);
+                                oi = oi + 1;
+                            }
+                            oParamCsv := ownerParamNames.join(",");
+                            mut newParts: List<String> = [];
+                            loop actParts as ap {
+                                pN := paramNameOf(ap);
+                                pRK := paramKindOf(ap);
+                                pAcc := if pRK.startsWithAt(0, "mut ") { "mut " } else { "" };
+                                pTK := if pAcc =!= "" { pRK.slice(4, pRK.length()) } else { pRK };
+                                mut newParts.pushBack(pN + "=" + pAcc + types.substCanonicalKind(oParamCsv, pTK, subMap));
+                            }
+                            effActParams = newParts.join("|");
+                            effActResult = types.substCanonicalKind(oParamCsv, fInfo.result, subMap);
+                        }
                     }
                 }
                 if ci == 0 {
@@ -2590,7 +2661,9 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
                         var ti := ownerArgCount;
                         loop ti < cFullSpecs.length() {
                             sp := cFullSpecs[ti];
-                            mut trailGPs.pushBack(if sp.kind =!= "" { sp.name + "=" + sp.kind } else { sp.name });
+                            if sp.name =!= "__Self" {
+                                mut trailGPs.pushBack(if sp.kind =!= "" { sp.name + "=" + sp.kind } else { sp.name });
+                            }
                             ti = ti + 1;
                         }
                         chosenMethodGP = trailGPs.join(",");
@@ -2598,7 +2671,7 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
                 }
             }
             verifyImplMethodSignature(source, implStart, prefix, ifaceDef.name, targetKind, req, chosenEffParams, chosenInfo.count, chosenEffResult, chosenMethodGP);
-            boundFnKey := if opCands.length() > 1 { "$rt:" + chosenInfo.runtime } else { opKey };
+            boundFnKey := if chosenInfo.name =!= opKey or opCands.length() > 1 { "$rt:" + chosenInfo.runtime } else { opKey };
             interfaces.registerImplMethodFn(opKey, chosenInfo.runtime, chosenEffParams, chosenInfo.count, chosenEffResult, chosenInfo.declAt);
             mut bindings.pushBack(interfaces.ImplMethodBinding { name = req.name, fnKey = boundFnKey, recvMut = req.recvMut });
         }
@@ -2619,7 +2692,7 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
         afterSemi := skipTrivia(source, delimPos + 1, prefix);
         return ParsedImplHeader {
             isInline = false, afterEnd = afterSemi, bodyFirstPos = afterSemi, braceEndPos = -1,
-            implDef = def, implKey = implKey, implGenericParams = implGenericParams, targetKind = targetKind,
+            implDef = def, implKey = implKey, implGenericParams = implGenericParams, targetKind = targetKind, runtimeTag = runtimeTag,
             methodNames = mNames, methodFnKeys = mFnKeys, methodRuntimes = mRuntimes,
             methodParams = mParams, methodParamCounts = mCounts, methodResults = mResults,
             methodGenerics = mGenerics, methodDeclAts = mDeclAts,
@@ -2694,7 +2767,7 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
             mut seenAssocNames.add(memName);
             rhsPos := if source.wordAt(afterEq, "alias") { skipTrivia(source, afterEq + 5, prefix) } else { afterEq };
             aParsed := types.parseTypeWithSeen(source, rhsPos, true, source, rhsPos, prefix, scopedAliases, "alias", implGenericParams, []);
-            validateImplAssocBound(source, rhsPos, prefix, ifaceDef, ifaceParsed.kind, targetKind, implGenericParams, assocHit.assoc, aParsed.kind);
+            validateImplAssocBound(source, rhsPos, prefix, ifaceDef, ifaceKind, targetKind, implGenericParams, assocHit.assoc, aParsed.kind);
             mut assocMap.set(memName, aParsed.kind);
             mut assocBindings.pushBack(interfaces.ImplAssocBinding { name = memName, kind = aParsed.kind });
             mut scopedAliases.pushBack((name = "$self_assoc:" + memName, target = "$Kind:" + aParsed.kind, at = memStart, end = aParsed.next, depth = 0));
@@ -2729,15 +2802,15 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
             if at.defaultKind == "" {
                 failAt(source, implStart, prefix, "impl of " + ifaceDef.name + " for " + displayKind(targetKind) + " is missing required associated type " + at.name);
             }
-            defK := substAssocDefaultForTarget(ifaceDef, ifaceParsed.kind, targetKind, at.defaultKind, assocMap);
-            validateImplAssocBound(source, implStart, prefix, ifaceDef, ifaceParsed.kind, targetKind, implGenericParams, at, defK);
+            defK := substAssocDefaultForTarget(ifaceDef, ifaceKind, targetKind, at.defaultKind, assocMap);
+            validateImplAssocBound(source, implStart, prefix, ifaceDef, ifaceKind, targetKind, implGenericParams, at, defK);
             mut assocMap.set(at.name, defK);
             mut assocBindings.pushBack(interfaces.ImplAssocBinding { name = at.name, kind = defK });
             mut scopedAliases.pushBack((name = "$self_assoc:" + at.name, target = "$Kind:" + defK, at = -1, end = 0, depth = 0));
         }
     }
-    inlineFacts := evalImplFactsAndChecks(source, implStart, prefix, moduleKey, ifaceDef, ifaceParsed.kind, targetKind, implGenericParams, scopedAliases, suppliedFactExprs, suppliedFactPos);
-    reqMethods := types.instantiatedInterfaceMethodsForTarget(ifaceParsed.kind, targetKind, assocMap);
+    inlineFacts := evalImplFactsAndChecks(source, implStart, prefix, moduleKey, ifaceDef, ifaceKind, targetKind, implGenericParams, scopedAliases, suppliedFactExprs, suppliedFactPos);
+    reqMethods := types.instantiatedInterfaceMethodsForTarget(ifaceKind, targetKind, assocMap);
     /* Pass 2: validate explicit methods against instantiated requirements */
     var scan := firstInside;
     loop scan < braceEndPos - 1 {
@@ -2812,7 +2885,7 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
         mut mBodyEnds.pushBack(mBodyEnd);
         mut mSources.pushBack(source);
         mut mPrefixes.pushBack(prefix);
-        mut mIsDefaults.pushBack(false);
+        mut mIsDefaults.pushBack(forceTemplateMethods and effGeneric == "");
         mut bindings.pushBack(interfaces.ImplMethodBinding { name = mName, fnKey = fnKey, recvMut = req.recvMut });
         scan = skipTrivia(source, mBodyEnd, prefix);
     }
@@ -2844,7 +2917,7 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
     afterBlock := skipTrivia(source, braceEndPos, prefix);
     afterEnd := if afterBlock < size and source.at(afterBlock) == ";" { skipTrivia(source, afterBlock + 1, prefix) } else { afterBlock };
     ParsedImplHeader {
-        isInline = true,
+        isInline = not forceTemplateMethods,
         afterEnd = afterEnd,
         bodyFirstPos = firstInside,
         braceEndPos = braceEndPos,
@@ -2852,6 +2925,7 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
         implKey = implKey,
         implGenericParams = implGenericParams,
         targetKind = targetKind,
+        runtimeTag = runtimeTag,
         methodNames = mNames,
         methodFnKeys = mFnKeys,
         methodRuntimes = mRuntimes,
@@ -2866,6 +2940,234 @@ functions: List<FunctionInfo>, functionParams: List<String>): ParsedImplHeader {
         methodPrefixes = mPrefixes,
         methodIsDefault = mIsDefaults
     }
+};
+
+/** Parses `[pub] impl[<Params>] Target[<Args>] as Iface[<Args>] (; | #host; | { ... })`, expanding union targets per member. */
+parseImplDeclsAndValidate := fn(source: String, implStart: Int, afterImplKw: Int, prefix: String,
+aliases: List<AliasDecl>, moduleKey: String, moduleIdentity: String, isPub: Bool,
+functions: List<FunctionInfo>, functionParams: List<String>): List<ParsedImplHeader> {
+    size := source.length();
+    gp := types.scanComptimeTypeParams(source, afterImplKw, prefix);
+    if not gp.ok {
+        failAt(source, gp.errPos, prefix, gp.errMsg);
+    }
+    implGenericParams := if gp.hasParams {
+        types.resolveComptimeParamSpecs(source, afterImplKw, prefix, aliases, gp.paramsCsv)
+    } else {
+        ""
+    };
+    firstStart := skipTrivia(source, gp.next, prefix);
+    firstParsed := parseTypeWithSeen(source, firstStart, false, source, firstStart, prefix, aliases, "impl", implGenericParams, []);
+    kwPos := skipTrivia(source, firstParsed.next, prefix);
+    var ifaceStart := firstStart;
+    var ifaceParsed := firstParsed;
+    var targetStart := firstStart;
+    var targetParsed := firstParsed;
+    var headerEndPos := firstParsed.next;
+    if source.wordAt(kwPos, "as") {
+        targetStart = firstStart;
+        targetParsed = firstParsed;
+        ifaceStart = skipTrivia(source, kwPos + 2, prefix);
+        ifaceParsed = parseTypeWithSeen(source, ifaceStart, false, source, ifaceStart, prefix, aliases, "impl", implGenericParams, []);
+        headerEndPos = ifaceParsed.next;
+    } else if source.wordAt(kwPos, "for") {
+        failAt(source, kwPos, prefix, "legacy interface-first 'impl Interface for Target' has been retired; use target-first 'impl Target as Interface'");
+    } else {
+        failAt(source, kwPos, prefix, "expected 'as' in impl declaration");
+    }
+    if not types.isInterfaceKind(ifaceParsed.kind) {
+        failAt(source, ifaceStart, prefix, "expected an interface type in impl, got " + displayKind(ifaceParsed.kind));
+    }
+    ifaceKey := types.ifaceKeyOf(ifaceParsed.kind);
+    ifaceIdx := interfaces.findInterface(ifaceKey);
+    if ifaceIdx < 0 {
+        failAt(source, ifaceStart, prefix, "unknown interface in impl");
+    }
+    ifaceDef := interfaces.getInterface(ifaceIdx);
+    ifaceArgsCsv := types.ifaceArgsOf(ifaceParsed.kind).join(",");
+    delimPos := skipTrivia(source, headerEndPos, prefix);
+    isHostImpl := delimPos < size and source.startsWithAt(delimPos, "#host") and
+    (delimPos + 5 >= size or not source.at(delimPos + 5).isNameContinue());
+    if isHostImpl {
+        if not isHostModuleIdentity(moduleIdentity) {
+            failAt(source, delimPos, prefix, "#host impl declarations are only allowed in host modules");
+        }
+        afterHostSemi := expectSymbol(source, skipTrivia(source, delimPos + 5, prefix), ";", prefix);
+        afterEnd := skipTrivia(source, afterHostSemi, prefix);
+        targetKind := targetParsed.kind;
+        if types.isGenericParamName(implGenericParams, targetKind) {
+            failAt(source, targetStart, prefix, "blanket impl for generic parameter " + targetKind + " is not supported; name a concrete or generic nominal target type");
+        }
+        if types.isUnionKind(targetKind) and implGenericParams =!= "" {
+            failAt(source, implStart, prefix, "union-target #host impl cannot declare generic parameters");
+        }
+        hostMems := types.unionMembers(targetKind);
+        mut ownerParts: List<String> = [];
+        loop hostMems as hm {
+            if not isValidImplTargetKind(hm, implGenericParams) {
+                failAt(source, targetStart, prefix, "cannot implement interface for " + displayKind(hm));
+            }
+            mOwner := types.typeOpOwnerKey(hm);
+            if ifaceDef.moduleKey =!= moduleKey and not isImplTargetOwned(moduleKey, moduleIdentity, mOwner) {
+                failAt(source, implStart, prefix, "orphan impl: neither interface " + ifaceDef.name + " nor target type " + displayKind(hm) + " is owned by this module");
+            }
+            if not ownerParts.contains(mOwner) { mut ownerParts.pushBack(mOwner); }
+        }
+        targetOwnerKey := ownerParts.join("|");
+        implKey := moduleKey + "#" + ifaceDef.key + "#" + targetKind + "#" + ifaceArgsCsv + "@" + implStart.toText();
+        ovHost := types.findOverlappingImpl(ifaceDef.key, ifaceArgsCsv, targetOwnerKey, targetKind, implGenericParams, implKey);
+        if ovHost.found {
+            failAt(source, implStart, prefix, "overlapping impl of " + displayKind(ifaceParsed.kind) + " for " + displayKind(targetKind) + " conflicts with existing impl for " + displayKind(ovHost.existing.targetPattern));
+        }
+        hostCheck := validateHostImplSpec(ifaceDef.name, ifaceArgsCsv, targetKind, implGenericParams);
+        if not hostCheck.ok {
+            failAt(source, implStart, prefix, hostCheck.error);
+        }
+        if ifaceDef.assocTypes.length() > 0 {
+            failAt(source, implStart, prefix, "#host impl does not support interfaces with associated types");
+        }
+        mut hostFactExprs: Map<String, String>;
+        mut hostFactPos: Map<String, Int>;
+        mut hostBindings: List<interfaces.ImplMethodBinding> = [];
+        loop ifaceDef.methods as req {
+            mut hostBindings.pushBack(interfaces.ImplMethodBinding {
+                name = req.name,
+                fnKey = "$hostimpl:" + ifaceDef.name + "." + req.name,
+                recvMut = req.recvMut
+            });
+        }
+        emptyS: List<String> = [];
+        emptyI: List<Int> = [];
+        emptyB: List<Bool> = [];
+        emptyAssoc: List<interfaces.ImplAssocBinding> = [];
+        hostFacts := evalImplFactsAndChecks(source, implStart, prefix, moduleKey, ifaceDef, ifaceParsed.kind, targetKind, implGenericParams, aliases, hostFactExprs, hostFactPos);
+        def := interfaces.ImplDef {
+            key = implKey,
+            ifaceKey = ifaceDef.key,
+            ifaceArgsCsv = ifaceArgsCsv,
+            targetOwnerKey = targetOwnerKey,
+            targetPattern = targetKind,
+            genericParams = implGenericParams,
+            assocBindings = emptyAssoc,
+            facts = hostFacts,
+            methods = hostBindings,
+            isPub = isPub,
+            declModule = moduleKey,
+            declAt = implStart
+        };
+        return [ParsedImplHeader {
+            isInline = false, afterEnd = afterEnd, bodyFirstPos = afterEnd, braceEndPos = -1,
+            implDef = def, implKey = implKey, implGenericParams = implGenericParams, targetKind = targetKind, runtimeTag = "",
+            methodNames = emptyS, methodFnKeys = emptyS, methodRuntimes = emptyS,
+            methodParams = emptyS, methodParamCounts = emptyI, methodResults = emptyS,
+            methodGenerics = emptyS, methodDeclAts = emptyI,
+            methodBodyStarts = emptyI, methodBodyEnds = emptyI,
+            methodSources = emptyS, methodPrefixes = emptyS, methodIsDefault = emptyB
+        }];
+    }
+    if types.isUnionKind(targetParsed.kind) {
+        if implGenericParams =!= "" {
+            failAt(source, implStart, prefix, "union-target impl cannot declare generic parameters");
+        }
+        members := types.unionMembers(targetParsed.kind);
+        mut expanded: List<ParsedImplHeader> = [];
+        var mi := 0;
+        loop members as memKind {
+            one := parseSingleImplTarget(source, implStart, targetStart, delimPos, prefix, aliases, moduleKey, moduleIdentity, isPub,
+            functions, functionParams, implGenericParams, ifaceDef, ifaceParsed.kind, ifaceArgsCsv, memKind, true, "u" + mi.toText() + "$");
+            mut expanded.pushBack(one);
+            mi = mi + 1;
+        }
+        return expanded;
+    }
+    out: List<ParsedImplHeader> = [parseSingleImplTarget(source, implStart, targetStart, delimPos, prefix, aliases, moduleKey, moduleIdentity, isPub,
+    functions, functionParams, implGenericParams, ifaceDef, ifaceParsed.kind, ifaceArgsCsv, targetParsed.kind, false, "")];
+    out
+};
+
+/** Registers one validated `ParsedImplHeader` (metadata, methods/templates, and exports). */
+registerParsedImplHeader := fn(target: String, moduleKey: String, moduleIdentity: String, isPub: Bool, skipIfRegistered: Bool,
+impParsed: ParsedImplHeader, functions: mut List<FunctionInfo>, functionParams: mut List<String>,
+parameterTotalInit: Int, items: mut Items): Int {
+    var parameterTotal := parameterTotalInit;
+    var foundPre := false;
+    if skipIfRegistered {
+        var ii := 0;
+        loop ii < interfaces.implCount() {
+            if interfaces.getImpl(ii).key == impParsed.implKey {
+                foundPre = true;
+                break;
+            }
+            ii = ii + 1;
+        }
+    }
+    interfaces.registerImpl(impParsed.implDef);
+    if foundPre { return parameterTotal; }
+    if impParsed.methodNames.length() > 0 {
+        var mi := 0;
+        loop mi < impParsed.methodNames.length() {
+            mFnKey := impParsed.methodFnKeys[mi];
+            mName := impParsed.methodNames[mi];
+            mParams := impParsed.methodParams[mi];
+            mCount := impParsed.methodParamCounts[mi];
+            mResult := impParsed.methodResults[mi];
+            mGen := impParsed.methodGenerics[mi];
+            mDeclAt := impParsed.methodDeclAts[mi];
+            mSrc := impParsed.methodSources[mi];
+            mPref := impParsed.methodPrefixes[mi];
+            mIsDef := impParsed.methodIsDefault[mi];
+            qualSuffix := "impl$" + mDeclAt.toText() + "$" + impParsed.runtimeTag + mName;
+            var mRuntime := "";
+            if mGen =!= "" {
+                tplKey := moduleKey + "#" + mFnKey;
+                mRuntime = "$gen:" + tplKey;
+                generics.registerTemplate((
+                key = tplKey, qualName = qualSuffix, typeOpKey = mFnKey,
+                moduleKey = moduleKey, moduleIdentity = moduleIdentity,
+                prefix = mPref, source = mSrc,
+                bodyStart = impParsed.methodBodyStarts[mi], bodyEnd = impParsed.methodBodyEnds[mi], declAt = mDeclAt,
+                genericParams = mGen, params = mParams,
+                paramCount = mCount, result = mResult,
+                selfTarget = "$Kind:" + impParsed.targetKind, isPub = isPub
+                ));
+            } else {
+                mRuntime = moduleFunctionRuntime(target, moduleKey, qualSuffix);
+                if mIsDef {
+                    tplKey := moduleKey + "#" + mFnKey;
+                    generics.registerTemplate((
+                    key = tplKey, qualName = qualSuffix, typeOpKey = mFnKey,
+                    moduleKey = moduleKey, moduleIdentity = moduleIdentity,
+                    prefix = mPref, source = mSrc,
+                    bodyStart = impParsed.methodBodyStarts[mi], bodyEnd = impParsed.methodBodyEnds[mi], declAt = mDeclAt,
+                    genericParams = "", params = mParams,
+                    paramCount = mCount, result = mResult,
+                    selfTarget = "$Kind:" + impParsed.targetKind, isPub = isPub
+                    ));
+                    generics.requestFixedInstance(tplKey, mRuntime, mParams, mResult);
+                }
+            }
+            contexts.registerFnContext(mRuntime, contexts.extractCtxKindFromParams(mParams));
+            interfaces.registerImplMethodFn(mFnKey, mRuntime, mParams, mCount, mResult, mDeclAt);
+            if findFunction(functions, mFnKey) < 0 {
+                mut functions.pushBack((name = mFnKey, runtime = mRuntime, result = mResult,
+                first = parameterTotal, count = mCount, declAt = mDeclAt));
+                loop splitPipeEntries(mParams, mCount) as hp {
+                    mut functionParams.pushBack(hp);
+                    parameterTotal = parameterTotal + 1;
+                }
+            }
+            if isPub {
+                mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE_OP, name = mFnKey, runtime = mRuntime, code = mResult,
+                intValue = mCount, textValue = mParams));
+            }
+            mi = mi + 1;
+        }
+    }
+    if isPub {
+        mut items.pushBack((kind = ITEM_KIND_PUBLIC_IMPL, name = impParsed.implKey, runtime = impParsed.implKey,
+        code = "", intValue = 0, textValue = interfaces.encodeImplMeta(impParsed.implDef)));
+    }
+    parameterTotal
 };
 
 /** Collects top-level declarations for one module before full body parsing. */
@@ -3656,70 +3958,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 implStart := decl.intValue;
                 afterImplKw := parseDigits(decl.textValue, 0, decl.textValue.length());
                 isPubPreImpl := publishedTypeOps.has("$pubimpl@" + implStart.toText());
-                impParsed := parseImplHeaderAndValidate(source, implStart, afterImplKw, prefix, aliases, moduleKey, moduleIdentity, isPubPreImpl, functions, functionParams);
-                interfaces.registerImpl(impParsed.implDef);
-                if impParsed.methodNames.length() > 0 {
-                    var mi := 0;
-                    loop mi < impParsed.methodNames.length() {
-                        mFnKey := impParsed.methodFnKeys[mi];
-                        mName := impParsed.methodNames[mi];
-                        mParams := impParsed.methodParams[mi];
-                        mCount := impParsed.methodParamCounts[mi];
-                        mResult := impParsed.methodResults[mi];
-                        mGen := impParsed.methodGenerics[mi];
-                        mDeclAt := impParsed.methodDeclAts[mi];
-                        mSrc := impParsed.methodSources[mi];
-                        mPref := impParsed.methodPrefixes[mi];
-                        mIsDef := impParsed.methodIsDefault[mi];
-                        var mRuntime := "";
-                        if mGen =!= "" {
-                            tplKey := moduleKey + "#" + mFnKey;
-                            mRuntime = "$gen:" + tplKey;
-                            generics.registerTemplate((
-                            key = tplKey, qualName = "impl$" + mDeclAt.toText() + "$" + mName, typeOpKey = mFnKey,
-                            moduleKey = moduleKey, moduleIdentity = moduleIdentity,
-                            prefix = mPref, source = mSrc,
-                            bodyStart = impParsed.methodBodyStarts[mi], bodyEnd = impParsed.methodBodyEnds[mi], declAt = mDeclAt,
-                            genericParams = mGen, params = mParams,
-                            paramCount = mCount, result = mResult,
-                            selfTarget = "$Kind:" + impParsed.targetKind, isPub = isPubPreImpl
-                            ));
-                        } else {
-                            mRuntime = moduleFunctionRuntime(target, moduleKey, "impl$" + mDeclAt.toText() + "$" + mName);
-                            if mIsDef {
-                                tplKey := moduleKey + "#" + mFnKey;
-                                generics.registerTemplate((
-                                key = tplKey, qualName = "impl$" + mDeclAt.toText() + "$" + mName, typeOpKey = mFnKey,
-                                moduleKey = moduleKey, moduleIdentity = moduleIdentity,
-                                prefix = mPref, source = mSrc,
-                                bodyStart = impParsed.methodBodyStarts[mi], bodyEnd = impParsed.methodBodyEnds[mi], declAt = mDeclAt,
-                                genericParams = "", params = mParams,
-                                paramCount = mCount, result = mResult,
-                                selfTarget = "$Kind:" + impParsed.targetKind, isPub = isPubPreImpl
-                                ));
-                                generics.requestFixedInstance(tplKey, mRuntime, mParams, mResult);
-                            }
-                        }
-                        contexts.registerFnContext(mRuntime, contexts.extractCtxKindFromParams(mParams));
-                        interfaces.registerImplMethodFn(mFnKey, mRuntime, mParams, mCount, mResult, mDeclAt);
-                        if findFunction(functions, mFnKey) < 0 {
-                            (mut functions).pushBack((name = mFnKey, runtime = mRuntime, result = mResult,
-                            first = parameterTotal, count = mCount, declAt = mDeclAt));
-                            loop splitPipeEntries(mParams, mCount) as hp {
-                                mut functionParams.pushBack(hp);
-                                parameterTotal = parameterTotal + 1;
-                            }
-                        }
-                        if isPubPreImpl {
-                            mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE_OP, name = mFnKey, runtime = mRuntime, code = mResult,
-                            intValue = mCount, textValue = mParams));
-                        }
-                        mi = mi + 1;
-                    }
-                }
-                if isPubPreImpl {
-                    mut items.pushBack((kind = ITEM_KIND_PUBLIC_IMPL, name = impParsed.implKey, runtime = impParsed.implKey,
-                    code = "", intValue = 0, textValue = interfaces.encodeImplMeta(impParsed.implDef)));
+                impHeaders := parseImplDeclsAndValidate(source, implStart, afterImplKw, prefix, aliases, moduleKey, moduleIdentity, isPubPreImpl, functions, functionParams);
+                loop impHeaders as impParsed {
+                    parameterTotal = registerParsedImplHeader(target, moduleKey, moduleIdentity, isPubPreImpl, false, impParsed, mut functions, mut functionParams, parameterTotal, mut items);
                 }
             }
         }
@@ -5303,83 +5544,12 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             if blockCount =!= 0 or depth =!= 0 {
                 failAt(source, nameStart, prefix, "impl declaration is only allowed at top level");
             }
-            impParsed := parseImplHeaderAndValidate(source, nameStart, position, prefix, aliases, moduleKey, moduleIdentity, isPubImpl, functions, functionParams);
-            var foundPre := false;
-            var ii := 0;
-            loop ii < interfaces.implCount() {
-                if interfaces.getImpl(ii).key == impParsed.implKey {
-                    foundPre = true;
-                    break;
-                }
-                ii = ii + 1;
+            impHeaders := parseImplDeclsAndValidate(source, nameStart, position, prefix, aliases, moduleKey, moduleIdentity, isPubImpl, functions, functionParams);
+            loop impHeaders as impHdr {
+                parameterTotal = registerParsedImplHeader(target, moduleKey, moduleIdentity, isPubImpl, true, impHdr, mut functions, mut functionParams, parameterTotal, mut items);
             }
-            interfaces.registerImpl(impParsed.implDef);
-            if not foundPre {
-                if impParsed.methodNames.length() > 0 {
-                    var mi := 0;
-                    loop mi < impParsed.methodNames.length() {
-                        mFnKey := impParsed.methodFnKeys[mi];
-                        mName := impParsed.methodNames[mi];
-                        mParams := impParsed.methodParams[mi];
-                        mCount := impParsed.methodParamCounts[mi];
-                        mResult := impParsed.methodResults[mi];
-                        mGen := impParsed.methodGenerics[mi];
-                        mDeclAt := impParsed.methodDeclAts[mi];
-                        mSrc := impParsed.methodSources[mi];
-                        mPref := impParsed.methodPrefixes[mi];
-                        mIsDef := impParsed.methodIsDefault[mi];
-                        var mRuntime := "";
-                        if mGen =!= "" {
-                            tplKey := moduleKey + "#" + mFnKey;
-                            mRuntime = "$gen:" + tplKey;
-                            generics.registerTemplate((
-                            key = tplKey, qualName = "impl$" + mDeclAt.toText() + "$" + mName, typeOpKey = mFnKey,
-                            moduleKey = moduleKey, moduleIdentity = moduleIdentity,
-                            prefix = mPref, source = mSrc,
-                            bodyStart = impParsed.methodBodyStarts[mi], bodyEnd = impParsed.methodBodyEnds[mi], declAt = mDeclAt,
-                            genericParams = mGen, params = mParams,
-                            paramCount = mCount, result = mResult,
-                            selfTarget = "$Kind:" + impParsed.targetKind, isPub = isPubImpl
-                            ));
-                        } else {
-                            mRuntime = moduleFunctionRuntime(target, moduleKey, "impl$" + mDeclAt.toText() + "$" + mName);
-                            if mIsDef {
-                                tplKey := moduleKey + "#" + mFnKey;
-                                generics.registerTemplate((
-                                key = tplKey, qualName = "impl$" + mDeclAt.toText() + "$" + mName, typeOpKey = mFnKey,
-                                moduleKey = moduleKey, moduleIdentity = moduleIdentity,
-                                prefix = mPref, source = mSrc,
-                                bodyStart = impParsed.methodBodyStarts[mi], bodyEnd = impParsed.methodBodyEnds[mi], declAt = mDeclAt,
-                                genericParams = "", params = mParams,
-                                paramCount = mCount, result = mResult,
-                                selfTarget = "$Kind:" + impParsed.targetKind, isPub = isPubImpl
-                                ));
-                                generics.requestFixedInstance(tplKey, mRuntime, mParams, mResult);
-                            }
-                        }
-                        contexts.registerFnContext(mRuntime, contexts.extractCtxKindFromParams(mParams));
-                        interfaces.registerImplMethodFn(mFnKey, mRuntime, mParams, mCount, mResult, mDeclAt);
-                        if findFunction(functions, mFnKey) < 0 {
-                            (mut functions).pushBack((name = mFnKey, runtime = mRuntime, result = mResult,
-                            first = parameterTotal, count = mCount, declAt = mDeclAt));
-                            loop splitPipeEntries(mParams, mCount) as hp {
-                                mut functionParams.pushBack(hp);
-                                parameterTotal = parameterTotal + 1;
-                            }
-                        }
-                        if isPubImpl {
-                            mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE_OP, name = mFnKey, runtime = mRuntime, code = mResult,
-                            intValue = mCount, textValue = mParams));
-                        }
-                        mi = mi + 1;
-                    }
-                }
-                if isPubImpl {
-                    mut items.pushBack((kind = ITEM_KIND_PUBLIC_IMPL, name = impParsed.implKey, runtime = impParsed.implKey,
-                    code = "", intValue = 0, textValue = interfaces.encodeImplMeta(impParsed.implDef)));
-                }
-            }
-            if not impParsed.isInline {
+            impParsed := impHeaders[0];
+            if impHeaders.length() > 1 or not impParsed.isInline {
                 position = impParsed.afterEnd;
                 continue;
             }

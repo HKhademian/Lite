@@ -4711,6 +4711,14 @@ pub instantiatedInterfaceMethodsForTarget := fn(ifaceKind: String, targetKind: S
     out
 };
 
+/** Matches an `impl` target pattern (including union targets with empty generic params) against concrete `actualKind`. */
+implTargetMatchesKind := fn(genericParams: String, targetPattern: String, actualKind: String, bindings: mut Map<String, String>): Bool {
+    if genericParams == "" and isUnionKind(targetPattern) {
+        return unionMembers(targetPattern).contains(actualKind);
+    }
+    unifyImplPatternMut(genericParams, targetPattern, actualKind, mut bindings)
+};
+
 /** Finds a visible `impl` binding `actualKind` to `ifaceKind`, returning bound generic arguments when matched. */
 pub findImplForConcrete := fn(actualKind: String, ifaceKind: String): (found: Bool, implIdx: Int, bindingsEncoded: String) {
     if actualKind == "" or not isInterfaceKind(ifaceKind) {
@@ -4725,7 +4733,7 @@ pub findImplForConcrete := fn(actualKind: String, ifaceKind: String): (found: Bo
         if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey and imp.declModule =!= "" { continue; }
         if imp.ifaceKey =!= reqKey { continue; }
         mut bindings: Map<String, String>;
-        if not unifyImplPatternMut(imp.genericParams, imp.targetPattern, actualKind, mut bindings) { continue; }
+        if not implTargetMatchesKind(imp.genericParams, imp.targetPattern, actualKind, mut bindings) { continue; }
         var allBound := true;
         var constraintsOk := true;
         loop splitParamSpecs(imp.genericParams) as sp {
@@ -4800,7 +4808,7 @@ pub findMatchingImplsByKey := fn(actualKind: String, reqKey: String): List<(impl
         if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey and imp.declModule =!= "" { continue; }
         if imp.ifaceKey =!= reqKey { continue; }
         mut bindings: Map<String, String>;
-        if not unifyImplPatternMut(imp.genericParams, imp.targetPattern, actualKind, mut bindings) { continue; }
+        if not implTargetMatchesKind(imp.genericParams, imp.targetPattern, actualKind, mut bindings) { continue; }
         var allBound := true;
         loop splitParamSpecs(imp.genericParams) as sp {
             if not bindings.has(sp.name) { allBound = false; break; }
@@ -5019,11 +5027,34 @@ pub findOverlappingImpl := fn(ifaceKey: String, ifaceArgsCsv: String, targetOwne
     loop argsA as a {
         mut rArgsA.pushBack(if genericParams =!= "" { substCanonicalKind(genericParams, a, renA.subMap) } else { a });
     }
-    candidates := interfaces.implIndicesForOwner(targetOwnerKey);
+    candidates := if targetOwnerKey.indexOf("|", 0) >= 0 {
+        mut mergedCands: List<Int> = [];
+        mut candSeen: Set<Int>;
+        var op := 0;
+        okLen := targetOwnerKey.length();
+        loop op <= okLen {
+            bar := targetOwnerKey.indexOf("|", op);
+            end := if bar < 0 { okLen } else { bar };
+            part := targetOwnerKey.slice(op, end);
+            if part =!= "" {
+                loop interfaces.implIndicesForOwner(part) as ci {
+                    if not candSeen.has(ci) {
+                        mut candSeen.add(ci);
+                        mut mergedCands.pushBack(ci);
+                    }
+                }
+            }
+            if bar < 0 { break; }
+            op = bar + 1;
+        }
+        mergedCands
+    } else {
+        interfaces.implIndicesForOwner(targetOwnerKey)
+    };
     loop candidates as ci {
         d := interfaces.getImpl(ci);
         if d.key == excludeKey { continue; }
-        if d.ifaceKey =!= ifaceKey or d.targetOwnerKey =!= targetOwnerKey { continue; }
+        if d.ifaceKey =!= ifaceKey { continue; }
         argsB := if d.ifaceArgsCsv == "" {
             emptyB: List<String> = [];
             emptyB
@@ -5036,50 +5067,56 @@ pub findOverlappingImpl := fn(ifaceKey: String, ifaceArgsCsv: String, targetOwne
         combGP := if renA.renamedGP =!= "" and renB.renamedGP =!= "" { renA.renamedGP + "," + renB.renamedGP }
         else if renA.renamedGP =!= "" { renA.renamedGP }
         else { renB.renamedGP };
-        mut bindings: Map<String, String>;
-        if not unifyPatternsSymmetricMut(combGP, tPatA, tPatB, mut bindings) { continue; }
-        var argsOverlap := true;
-        var ai := 0;
-        loop ai < argsB.length() {
-            rArgB := if d.genericParams =!= "" { substCanonicalKind(d.genericParams, argsB[ai], renB.subMap) } else { argsB[ai] };
-            if not unifyPatternsSymmetricMut(combGP, rArgsA[ai], rArgB, mut bindings) {
-                argsOverlap = false;
-                break;
-            }
-            ai = ai + 1;
-        }
-        if not argsOverlap { continue; }
-        /* Check whether closed-union constraints make the unified instance provably disjoint. */
-        var satisfiable := true;
-        loop splitParamSpecs(combGP) as sp {
-            if isTypeConstraintKind(sp.kind) {
-                cMems := closedUnionMembersOnly(typeConstraintUnion(sp.kind));
-                if cMems.length() > 0 {
-                    rootV := resolveOverlapVar(bindings, sp.name);
-                    if not isGenericParamName(combGP, rootV) and not kindHasAnyGenericParam(combGP, rootV) {
-                        if not cMems.contains(rootV) {
-                            satisfiable = false;
-                            break;
-                        }
-                    } else if isGenericParamName(combGP, rootV) and rootV =!= sp.name {
-                        otherC := typeParamConstraintKind(combGP, rootV);
-                        otherMems := closedUnionMembersOnly(otherC);
-                        if otherMems.length() > 0 {
-                            var hasCommon := false;
-                            loop cMems as cm {
-                                if otherMems.contains(cm) { hasCommon = true; break; }
-                            }
-                            if not hasCommon {
-                                satisfiable = false;
-                                break;
+        patsA := unionMembers(tPatA);
+        patsB := unionMembers(tPatB);
+        loop patsA as pA {
+            loop patsB as pB {
+                mut bindings: Map<String, String>;
+                if not unifyPatternsSymmetricMut(combGP, pA, pB, mut bindings) { continue; }
+                var argsOverlap := true;
+                var ai := 0;
+                loop ai < argsB.length() {
+                    rArgB := if d.genericParams =!= "" { substCanonicalKind(d.genericParams, argsB[ai], renB.subMap) } else { argsB[ai] };
+                    if not unifyPatternsSymmetricMut(combGP, rArgsA[ai], rArgB, mut bindings) {
+                        argsOverlap = false;
+                        break;
+                    }
+                    ai = ai + 1;
+                }
+                if not argsOverlap { continue; }
+                /* Check whether closed-union constraints make the unified instance provably disjoint. */
+                var satisfiable := true;
+                loop splitParamSpecs(combGP) as sp {
+                    if isTypeConstraintKind(sp.kind) {
+                        cMems := closedUnionMembersOnly(typeConstraintUnion(sp.kind));
+                        if cMems.length() > 0 {
+                            rootV := resolveOverlapVar(bindings, sp.name);
+                            if not isGenericParamName(combGP, rootV) and not kindHasAnyGenericParam(combGP, rootV) {
+                                if not cMems.contains(rootV) {
+                                    satisfiable = false;
+                                    break;
+                                }
+                            } else if isGenericParamName(combGP, rootV) and rootV =!= sp.name {
+                                otherC := typeParamConstraintKind(combGP, rootV);
+                                otherMems := closedUnionMembersOnly(otherC);
+                                if otherMems.length() > 0 {
+                                    var hasCommon := false;
+                                    loop cMems as cm {
+                                        if otherMems.contains(cm) { hasCommon = true; break; }
+                                    }
+                                    if not hasCommon {
+                                        satisfiable = false;
+                                        break;
+                                    }
+                                }
                             }
                         }
                     }
                 }
+                if satisfiable {
+                    return (found = true, existing = d);
+                }
             }
-        }
-        if satisfiable {
-            return (found = true, existing = d);
         }
     }
     (found = false, existing = emptyDef)
@@ -5103,7 +5140,7 @@ pub findImplMethodForConcreteFiltered := fn(actualKind: String, methodName: Stri
         imp := interfaces.getImpl(ci);
         if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey and imp.declModule =!= "" { continue; }
         mut bindings: Map<String, String>;
-        if not unifyImplPatternMut(imp.genericParams, imp.targetPattern, actualKind, mut bindings) { continue; }
+        if not implTargetMatchesKind(imp.genericParams, imp.targetPattern, actualKind, mut bindings) { continue; }
         var allBound := true;
         loop splitParamSpecs(imp.genericParams) as sp {
             if not bindings.has(sp.name) { allBound = false; break; }

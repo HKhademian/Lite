@@ -265,10 +265,32 @@ pub registerImpl := fn(def: ImplDef): Unit {
     idx := implDefs.length();
     mut implDefs.pushBack(def);
     mut implByKey.set(def.key, idx);
-    ownerBucket := if def.targetOwnerKey =!= "" { def.targetOwnerKey } else { "*" };
-    var mut bucket: List<Int> = implIdxsByOwner.getOr(ownerBucket, []);
-    mut bucket.pushBack(idx);
-    mut implIdxsByOwner.set(ownerBucket, bucket);
+    if def.targetOwnerKey == "" {
+        mut bucket: List<Int> = implIdxsByOwner.getOr("*", []);
+        mut bucket.pushBack(idx);
+        mut implIdxsByOwner.set("*", bucket);
+    } else if def.targetOwnerKey.indexOf("|", 0) >= 0 {
+        mut seenOwners: List<String> = [];
+        var p := 0;
+        oLen := def.targetOwnerKey.length();
+        loop p <= oLen {
+            bar := def.targetOwnerKey.indexOf("|", p);
+            end := if bar < 0 { oLen } else { bar };
+            part := def.targetOwnerKey.slice(p, end);
+            if part =!= "" and not seenOwners.contains(part) {
+                mut seenOwners.pushBack(part);
+                mut bucket: List<Int> = implIdxsByOwner.getOr(part, []);
+                mut bucket.pushBack(idx);
+                mut implIdxsByOwner.set(part, bucket);
+            }
+            if bar < 0 { break; }
+            p = bar + 1;
+        }
+    } else {
+        mut bucket: List<Int> = implIdxsByOwner.getOr(def.targetOwnerKey, []);
+        mut bucket.pushBack(idx);
+        mut implIdxsByOwner.set(def.targetOwnerKey, bucket);
+    }
     if (def.declModule == "lib$type$hashable" or def.declModule == "lib_s_type_s_hashable") and def.ifaceKey.endsWith("#Hasher") {
         fnvHasherRecordKind = def.targetPattern;
     }
