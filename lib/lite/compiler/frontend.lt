@@ -1492,7 +1492,7 @@ prefix: String, aliases: List<AliasDecl>, moduleKey: String, moduleIdentity: Str
             if binderNames.contains(argText) {
                 resolvedVal = argText;
             } else if bp.kind == "Bool" and (argText == "true" or argText == "false") {
-                resolvedVal = argText;
+                resolvedVal = types.comptimeBoolToken(argText == "true");
             } else {
                 vStart := skipTrivia(source, argItem.start, prefix);
                 var vNeg := false;
@@ -1505,7 +1505,7 @@ prefix: String, aliases: List<AliasDecl>, moduleKey: String, moduleIdentity: Str
                     var vEnd := vCur;
                     loop vEnd < argItem.end and source.at(vEnd).isDigit() { vEnd = vEnd + 1; }
                     digits := source.slice(vCur, vEnd);
-                    resolvedVal = if vNeg { "-" + digits } else { digits };
+                    resolvedVal = "ValI<" + (if vNeg { "-" + digits } else { digits }) + ">";
                 } else {
                     return mkErr("expected compile-time " + bp.kind + " argument or binder for owner parameter " + bp.name + ", got " + argText);
                 }
@@ -6969,15 +6969,15 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             } else {
                                 owner.ownerKind
                             };
+                            propTplKey := moduleKey + "#" + qualName + "@" + nameStart.toText();
                             var dupPropIdx := 0;
                             loop dupPropIdx < generics.propTemplateCount() {
                                 exPt := generics.getPropTemplate(dupPropIdx);
-                                if exPt.propName == opName and exPt.ownerPattern == tplOwnerPat and (exPt.moduleKey == moduleKey or exPt.isPub) {
+                                if exPt.key =!= propTplKey and not (exPt.prefix == prefix and exPt.declAt == nameStart) and exPt.propName == opName and exPt.ownerPattern == tplOwnerPat and (exPt.moduleKey == moduleKey or exPt.isPub) {
                                     failAt(source, opStart, prefix, "duplicate owner-dependent static property " + qualName);
                                 }
                                 dupPropIdx = dupPropIdx + 1;
                             }
-                            propTplKey := moduleKey + "#" + qualName + "@" + nameStart.toText();
                             isPubPropTpl := publishedValues.has(qualName);
                             generics.registerPropTemplate((
                             key = propTplKey, propName = opName, moduleKey = moduleKey, moduleIdentity = moduleIdentity,
