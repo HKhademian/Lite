@@ -65,7 +65,7 @@ io.outputLine(a, b, c);
 
 ## Function Overloading & `Index` / `Range`
 
-Multiple free functions or type operations can share one name when their parameter arities or concrete/bound parameter types differ. The compiler ranks candidates statically (`concrete > multi-bound > single-bound > dyn > generic`). Standard [core/interface](lite://module/core/interface) `Index` / `Range` hooks unify indexing and slicing uniformly:
+Multiple free functions or type operations can share one name when their parameter arities or concrete/bound parameter types differ. The compiler ranks candidates statically (`concrete > multi-bound > single-bound > dyn > generic`). Standard [type/indexable](lite://module/type/indexable) `Index` / `Range` hooks unify indexing and slicing uniformly:
 
 ```lite
 io := import "core/io";
@@ -77,7 +77,7 @@ fmtVal := fn(a: Int, b: Int): String { (a + b).toText() };
 io.outputLine(fmtVal(7), fmtVal("ok"), fmtVal(10, 20));
 ```
 
-See [Composition & Interfaces](lite://doc/composition-and-interfaces), [Tags & Contexts](lite://doc/tags-and-contexts), and [core/interface](lite://module/core/interface).
+See [Composition & Interfaces](lite://doc/composition-and-interfaces), [Tags & Contexts](lite://doc/tags-and-contexts), [type/indexable](lite://module/type/indexable), [core/allocator](lite://module/core/allocator), and [core/logger](lite://module/core/logger).
 
 Try [Interfaces & Dyn Dispatch](lite://play/interfaces-and-dyn), [Lexical Contexts & Overloads](lite://play/lexical-context-and-overloads), and the [verified Interfaces, Contexts & Overloads showcase](lite://play/example/showcase-interfaces-contexts-and-overloads).
 

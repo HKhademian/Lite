@@ -139,7 +139,7 @@ imported type never confers ownership over that type. See
 The current compiler accepts an implementation when the declaring module
 owns either the interface or the target. A change to target-only ownership
 needs a migration rule for existing cross-module implementations and
-standard conformances such as those in [core/interface](lite://module/core/interface).
+standard conformances such as those in [type/indexable](lite://module/type/indexable), [core/allocator](lite://module/core/allocator), and [core/logger](lite://module/core/logger).
 Ownership here concerns the declaration site. The lifetime and access of a
 particular receiver follow its normal value, borrow, and mutation rules.
 

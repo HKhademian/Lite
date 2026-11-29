@@ -575,7 +575,7 @@ full corpus baselines are separate implementation gates.
   `Either` fails because `A` has no such operation. The parenthesized
   declaration head `(A | B).zeroed` is rejected.
 - **Interface types and operations.** A concrete value can be supplied
-  to a `dyn I` parameter. A bare `I) parameter or local is rejected with
+  to a `dyn I` parameter. A bare `I` parameter or local is rejected with
   a hint to use a bound or `dyn I`. `I.shared := fn(x: Self) ...` reports
   that the operation cannot be attached to an interface. A receiverless
   constructor requirement reports that its first parameter must be
@@ -808,7 +808,7 @@ compile-time materialization in the emitted artifacts.
 
 #### 7.3 Indexed access contracts and data structures
 
-[Core interfaces](lite://module/core/interface) already supply
+[Indexable contracts](lite://module/type/indexable) already supply
 `Index<K, V>` for read access and `IndexMut<K, V>` for writes. They use
 `getIndex` and `setIndex` to back bracket syntax. `Vec<T, N>` already
 reads and replaces elements. `Mat<T, R, C>` currently reads a row for
@@ -860,7 +860,7 @@ still need a language decision, record the remaining uses and their blocker.
 - **Remove interface-first conformance declarations.**
   `impl Stage for Cat` becomes `impl Cat as Stage`. Apply this to every
   inline, bodyless, generic, public, and qualified declaration. Start with
-  [core interfaces](lite://module/core/interface) and the math and data
+  [type/indexable](lite://module/type/indexable) and the math and data
   structure implementations above. Migrate compiler inputs in the
   [interface](lite://repo/compiler/tests/codegen/phase9-interfaces.test.lts)
   and [indexing](lite://repo/compiler/tests/codegen/phase11-overloading-and-index.test.lts)

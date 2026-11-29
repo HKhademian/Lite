@@ -47,7 +47,7 @@ Shipped modules documented in [Modules](lite://module) (`type/*`, `core/*`, `mat
 
 | Environment | Modules | Where it runs |
 | --- | --- | --- |
-| **Browser + CLI (`type/*`, `core/*`)** | `type/int`, `type/float`, `type/bool`, `type/string`, `type/list`, `type/array`, `type/map`, `type/set`, `type/option`, `type/error`, `type/slice`, `type/number`, `type/rc`, `type/simd`, `type/soa`, `core/io`, `core/crypto`, `core/source`, `core/test`, `core/diag`, `core/interface`, `core/text-builder` | Runs everywhere: Browser Worker, CLI TS & native C11 |
+| **Browser + CLI (`type/*`, `core/*`)** | `type/int`, `type/float`, `type/bool`, `type/string`, `type/indexable`, `type/list`, `type/array`, `type/map`, `type/set`, `type/option`, `type/error`, `type/slice`, `type/number`, `type/rc`, `type/simd`, `type/soa`, `core/io`, `core/allocator`, `core/logger`, `core/crypto`, `core/source`, `core/test`, `core/diag`, `core/text-builder` | Runs everywhere: Browser Worker, CLI TS & native C11 |
 | **Browser + CLI (`math/*`, `ds/*`, `data/*`, `gfx/color`)** | `math/scalar`, `math/random`, `math/vector`, `math/matrix`, `math/geom`, `ds/grid`, `ds/arena`, `ds/pool`, `ds/intern`, `ds/lru`, `ds/ring`, `ds/deque`, `ds/heap`, `ds/bitset`, `ds/sparse`, `ds/spatial`, `data/json`, `data/csv`, `gfx/color`, `core/timer` | Pure Lite math, geometry, data structures, codecs & allocators on TS & C11 |
 | **Lite Play & Surfaces** | `gfx/canvas`, `gfx/surface`, `gfx/board`, `media/audio` | Browser Play Canvas, `./bin/lite play` desktop stage & headless tests |
 | **CLI / Host OS** | `core/file`, `core/path`, `core/process`, `core/time` | Requires local `./bin/lite run` or native C11 host OS access |
