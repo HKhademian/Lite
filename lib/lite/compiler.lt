@@ -73,7 +73,8 @@ pub compileSource := fn(source: String, opts: CompileOptions): CompileResult {
     } else {
         hostFs.findProjectRoot(proc.entryPath(), canonPath, effectiveCwd)
     };
-    identity := hostFs.sourceModuleIdentity(effectiveRoot, source);
+    hostFs.resetFileCaches();
+    identity := hostFs.sourceModuleIdentityForPath(effectiveRoot, canonPath, source, false);
     targetName := if opts.target == Target.C { frontend.TARGET_C } else { frontend.TARGET_TS };
 
     comptimeEval.setStdoutIsArtifact(false);

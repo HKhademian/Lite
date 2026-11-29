@@ -15,6 +15,7 @@ pkgLookup := import "./package-lookup";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+{ Map } := import "type/map";
 { Set } := import "type/set";
 
 /** Parses I/O and trace CLI flags and positional file target for TS and C compiler drivers without reading `io.inputArgs()`. */
@@ -252,48 +253,126 @@ pub displaySourcePath := fn(filePath: String, projectRoot: String): String {
 var cachedIdentityRoot := "";
 var mut cachedIdentityLoaded: List<Bool> = [];
 var mut cachedIdentityTexts: List<String> = [];
+var mut cachedSourceTexts: Map<String, String>;
 
-/** Identifies source text matching a shipped core/compiler host module in `projectRoot`. */
-pub sourceModuleIdentity := fn(projectRoot: String, sourceText: String): String {
-    if projectRoot == "" { return ""; }
-    paths: List<String> = [
+/** Clears per-compilation source text and identity caches. */
+pub resetFileCaches := fn(): Unit {
+    mut emptySources: Map<String, String>;
+    cachedSourceTexts = emptySources;
+    cachedIdentityRoot = "";
+    cachedIdentityLoaded = [];
+    cachedIdentityTexts = [];
+};
+
+/** Reads canonical UTF-8 source text from `canonPath`, returning the cached copy on repeat requests within one compilation. */
+readTextCached := fn(canonPath: String): (ok: Bool, text: String, error: String) {
+    if cachedSourceTexts.has(canonPath) {
+        return (ok = true, text = cachedSourceTexts[canonPath], error = "");
+    }
+    res := fs.readText(canonPath);
+    if res.ok {
+        mut cachedSourceTexts.set(canonPath, res.text);
+    }
+    res
+};
+
+/** Returns canonical relative paths of shipped core/compiler host modules. */
+hostModulePaths := fn(): List<String> {
+    out: List<String> = [
     "lib/core/io.lt", "lib/core/file.lt", "lib/core/process.lt", "lib/core/crypto.lt", "lib/core/time.lt",
     "lib/type/unit.lt", "lib/type/int.lt", "lib/type/uint.lt", "lib/type/float.lt", "lib/type/number.lt", "lib/type/scalar.lt", "lib/type/bool.lt", "lib/type/string.lt", "lib/type/indexable.lt", "lib/type/comparable.lt", "lib/type/list.lt", "lib/type/array.lt", "lib/type/map.lt", "lib/type/set.lt", "lib/type/collection.lt", "lib/type/rc.lt", "lib/type/slice.lt", "lib/type/hashable.lt", "lib/type/iterable.lt", "lib/type/simd.lt", "lib/type/soa.lt", "lib/type/option.lt", "lib/type/error.lt",
     "lib/ds/arena.lt", "lib/external/ts.lt", "lib/external/http.lt", "lib/external/bench.lt",
     "lib/external/pool.lt", "lib/gfx/surface.lt", "lib/lite/compiler/modules.lt"
     ];
-    identities: List<String> = [
+    out
+};
+
+/** Returns canonical identity strings paired 1:1 with `hostModulePaths()`. */
+hostModuleIdentities := fn(): List<String> {
+    out: List<String> = [
     "lite.core.io.v1", "lite.core.file.v1", "lite.core.process.v1", "lite.core.crypto.v1", "lite.core.time.v1",
     "lite.type.unit.v1", "lite.type.int.v1", "lite.type.uint.v1", "lite.type.float.v1", "lite.type.number.v1", "lite.type.scalar.v1", "lite.type.bool.v1", "lite.type.string.v1", "lite.type.indexable.v1", "lite.type.comparable.v1", "lite.type.list.v1", "lite.type.array.v1", "lite.type.map.v1", "lite.type.set.v1", "lite.type.collection.v1", "lite.type.rc.v1", "lite.type.slice.v1", "lite.type.hashable.v1", "lite.type.iterable.v1", "lite.type.simd.v1", "lite.type.soa.v1", "lite.type.option.v1", "lite.type.error.v1",
     "lite.ds.arena.v1", "lite.external.ts.v1", "lite.external.http.v1", "lite.external.bench.v1",
     "lite.external.pool.v1", "lite.gfx.surface.v1", "lite.compiler.modules.v1"
     ];
-    if cachedIdentityRoot =!= projectRoot {
-        cachedIdentityRoot = projectRoot;
-        cachedIdentityLoaded = [];
-        cachedIdentityTexts = [];
-        var loadIdx := 0;
-        loop loadIdx < paths.length() {
-            full := path.join(projectRoot, paths[loadIdx]);
-            if fs.kind(full) == fs.FILE_KIND_FILE {
-                loaded := fs.readText(full);
-                if loaded.ok {
-                    mut cachedIdentityLoaded.pushBack(true);
-                    mut cachedIdentityTexts.pushBack(loaded.text);
-                } else {
-                    mut cachedIdentityLoaded.pushBack(false);
-                    mut cachedIdentityTexts.pushBack("");
-                }
-            } else {
-                mut cachedIdentityLoaded.pushBack(false);
-                mut cachedIdentityTexts.pushBack("");
-            }
-            loadIdx = loadIdx + 1;
-        }
+    out
+};
+
+/** Ensures identity cache slots exist for `projectRoot` without eagerly reading files from disk. */
+ensureIdentityCache := fn(projectRoot: String, count: Int): Unit {
+    if cachedIdentityRoot == projectRoot and cachedIdentityLoaded.length() == count { return; }
+    cachedIdentityRoot = projectRoot;
+    cachedIdentityLoaded = [];
+    cachedIdentityTexts = [];
+    var idx := 0;
+    loop idx < count {
+        mut cachedIdentityLoaded.pushBack(false);
+        mut cachedIdentityTexts.pushBack("");
+        idx = idx + 1;
     }
+};
+
+/** Loads at most one host module identity slot on demand from `projectRoot`. */
+loadIdentitySlot := fn(projectRoot: String, relPath: String, index: Int): Bool {
+    if cachedIdentityLoaded[index] { return true; }
+    full := path.join(projectRoot, relPath);
+    if fs.kind(full) =!= fs.FILE_KIND_FILE { return false; }
+    rp := fs.realPath(full);
+    readPath := if rp.ok { rp.path } else { full };
+    loaded := readTextCached(readPath);
+    if not loaded.ok { return false; }
+    mut cachedIdentityLoaded.setAt(index, true);
+    mut cachedIdentityTexts.setAt(index, loaded.text);
+    true
+};
+
+/** Returns the slot index of `rel` in `paths`, or `-1`. */
+hostModuleIndexForRel := fn(paths: List<String>, rel: String): Int {
     var i := 0;
     loop i < paths.length() {
-        if cachedIdentityLoaded[i] and cachedIdentityTexts[i] == sourceText {
+        if paths[i] == rel { return i; }
+        i = i + 1;
+    }
+    -1
+};
+
+/** Identifies a module at `canonPath` matching a shipped core/compiler host module in `projectRoot`, avoiding unrelated disk reads. */
+pub sourceModuleIdentityForPath := fn(projectRoot: String, canonPath: String, sourceText: String, verifiedFromDisk: Bool): String {
+    if projectRoot == "" or canonPath == "" { return ""; }
+    rel := displaySourcePath(canonPath, projectRoot);
+    paths := hostModulePaths();
+    idx := hostModuleIndexForRel(paths, rel);
+    if idx < 0 { return ""; }
+    identities := hostModuleIdentities();
+    ensureIdentityCache(projectRoot, paths.length());
+    expectedFull := path.join(projectRoot, paths[idx]);
+    if verifiedFromDisk {
+        var pathMatches := canonPath == expectedFull;
+        if not pathMatches {
+            rpExpected := fs.realPath(expectedFull);
+            pathMatches = rpExpected.ok and rpExpected.path == canonPath;
+        }
+        if not pathMatches { return ""; }
+        mut cachedIdentityLoaded.setAt(idx, true);
+        mut cachedIdentityTexts.setAt(idx, sourceText);
+        return identities[idx];
+    }
+    if not loadIdentitySlot(projectRoot, paths[idx], idx) { return ""; }
+    if cachedIdentityTexts[idx] == sourceText {
+        return identities[idx];
+    }
+    ""
+};
+
+/** Identifies source text matching a shipped core/compiler host module in `projectRoot`, loading slots lazily. */
+pub sourceModuleIdentity := fn(projectRoot: String, sourceText: String): String {
+    if projectRoot == "" { return ""; }
+    paths := hostModulePaths();
+    identities := hostModuleIdentities();
+    ensureIdentityCache(projectRoot, paths.length());
+    var i := 0;
+    loop i < paths.length() {
+        if loadIdentitySlot(projectRoot, paths[i], i) and cachedIdentityTexts[i] == sourceText {
             return identities[i];
         }
         i = i + 1;
@@ -334,7 +413,7 @@ path: String, display: String, identity: String, text: String
         diagLib.fail(importerDisplay, "cannot read imported source " + spec + " (" + code + ")");
     }
     canonPath := rp.path;
-    readRes := fs.readText(canonPath);
+    readRes := readTextCached(canonPath);
     if not readRes.ok {
         if isUtf8DecodeError(readRes.error) {
             diagLib.fail(importerDisplay, "imported source " + spec + " is not valid UTF-8");
@@ -343,7 +422,7 @@ path: String, display: String, identity: String, text: String
         diagLib.fail(importerDisplay, "cannot read imported source " + spec + " (" + code + ")");
     }
     display := displaySourcePath(canonPath, projectRoot);
-    identity := sourceModuleIdentity(projectRoot, readRes.text);
+    identity := sourceModuleIdentityForPath(projectRoot, canonPath, readRes.text, true);
     (path = canonPath, =display, =identity, text = readRes.text)
 }
 
@@ -352,10 +431,10 @@ pub findPackageContext := fn(modulePath: String, rootDir: String, projectRoot: S
     empty := (found = false, path = "", display = "", identity = "", text = "");
     canonPath := pkgLookup.findPackageContextPath(modulePath, rootDir, projectRoot);
     if canonPath == "" { return empty; }
-    readRes := fs.readText(canonPath);
+    readRes := readTextCached(canonPath);
     if not readRes.ok { return empty; }
     display := displaySourcePath(canonPath, projectRoot);
-    identity := sourceModuleIdentity(projectRoot, readRes.text);
+    identity := sourceModuleIdentityForPath(projectRoot, canonPath, readRes.text, true);
     (found = true, path = canonPath, =display, =identity, text = readRes.text)
 }
 
@@ -365,10 +444,10 @@ pub findPackagePreload := fn(modulePath: String, rootDir: String, projectRoot: S
     empty := (found = false, path = "", display = "", identity = "", text = "");
     canonPath := pkgLookup.findPackagePreloadPath(modulePath, projectRoot);
     if canonPath == "" { return empty; }
-    readRes := fs.readText(canonPath);
+    readRes := readTextCached(canonPath);
     if not readRes.ok { return empty; }
     display := displaySourcePath(canonPath, projectRoot);
-    identity := sourceModuleIdentity(projectRoot, readRes.text);
+    identity := sourceModuleIdentityForPath(projectRoot, canonPath, readRes.text, true);
     (found = true, path = canonPath, =display, =identity, text = readRes.text)
 }
 
@@ -381,9 +460,9 @@ ok: Bool, path: String, display: String, identity: String, text: String
     if fs.kind(full) =!= fs.FILE_KIND_FILE { return (ok = false, path = "", display = "", identity = "", text = ""); }
     rp := fs.realPath(full);
     if not rp.ok { return (ok = false, path = "", display = "", identity = "", text = ""); }
-    readRes := fs.readText(rp.path);
+    readRes := readTextCached(rp.path);
     if not readRes.ok { return (ok = false, path = "", display = "", identity = "", text = ""); }
-    identity := sourceModuleIdentity(projectRoot, readRes.text);
+    identity := sourceModuleIdentityForPath(projectRoot, rp.path, readRes.text, true);
     if identity == "" { return (ok = false, path = "", display = "", identity = "", text = ""); }
     (ok = true, path = rp.path, display = displaySourcePath(rp.path, projectRoot), =identity, text = readRes.text)
 }
@@ -404,7 +483,7 @@ cwd: String, entryPathHint: String, stdinText: String
         };
         projectRoot := findProjectRoot(entryPathHint, canonRoot, cwd);
         display := if hasName { optName } else { "" };
-        identity := sourceModuleIdentity(projectRoot, stdinText);
+        identity := sourceModuleIdentityForPath(projectRoot, canonRoot, stdinText, false);
         return (path = canonRoot, =display, =identity, text = stdinText, =projectRoot);
     }
 
@@ -416,7 +495,7 @@ cwd: String, entryPathHint: String, stdinText: String
         io.exit(2);
     }
     canonPath := rp.path;
-    readRes := fs.readText(canonPath);
+    readRes := readTextCached(canonPath);
     if not readRes.ok {
         if isUtf8DecodeError(readRes.error) {
             io.errorLine(filePath + ": InputFault: cannot read input: invalid UTF-8");
@@ -427,7 +506,7 @@ cwd: String, entryPathHint: String, stdinText: String
     }
     canonDisplay := displaySourcePath(canonPath, projectRoot);
     display := if hasName { optName } else if canonDisplay =!= canonPath { canonDisplay } else { rawAbs };
-    identity := sourceModuleIdentity(projectRoot, readRes.text);
+    identity := sourceModuleIdentityForPath(projectRoot, canonPath, readRes.text, true);
     (path = canonPath, =display, =identity, text = readRes.text, =projectRoot)
 }
 
@@ -477,11 +556,17 @@ pub writeTraceJson := fn(tracePath: String, graph: frontend.Items): Unit {
     loop graph as item {
         if item.kind == frontend.ITEM_KIND_MODULE_LOADED {
             mut loadedPaths.add(item.name);
-            hRes := crypto.sha256File(item.name);
-            if not hRes.ok {
-                diagLib.fail("", "cannot hash traced source " + item.name + ": " + hRes.error);
+            var hex := "";
+            if cachedSourceTexts.has(item.name) {
+                hex = crypto.sha256Text(cachedSourceTexts[item.name]);
+            } else {
+                hRes := crypto.sha256File(item.name);
+                if not hRes.ok {
+                    diagLib.fail("", "cannot hash traced source " + item.name + ": " + hRes.error);
+                }
+                hex = hRes.hex;
             }
-            (mut fileEntries).pushBack("{\"path\":" + quoteJson(item.name) + ",\"sha256\":" + quoteJson(hRes.hex) + "}");
+            (mut fileEntries).pushBack("{\"path\":" + quoteJson(item.name) + ",\"sha256\":" + quoteJson(hex) + "}");
         } else if item.kind == frontend.ITEM_KIND_IMPORT_EDGE {
             mut edgeEntries.pushBack("{\"importer\":" + quoteJson(item.name) + ",\"spec\":" + quoteJson(item.code) + ",\"path\":" + quoteJson(item.runtime) + "}");
         }
