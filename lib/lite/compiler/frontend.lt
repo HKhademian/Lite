@@ -1319,6 +1319,33 @@ isKnownTypeOrBuiltinName := fn(aliases: List<AliasDecl>, name: String): Bool {
     name == "Rc" or name == "Simd" or name == "SimdNative" or name == "SoA" or name == "Error"
 };
 
+/** Discovers unbound type-parameter binders nested inside a compound owner-pattern argument (e.g. `Box<T>` in `Box<Box<T>>.flatten`). */
+collectNestedOwnerBinders := fn(source: String, start: Int, end: Int, prefix: String, aliases: List<AliasDecl>, binderNames: mut List<String>, binderSpecs: mut List<String>): Unit {
+    var pos := skipTrivia(source, start, prefix);
+    var prevDot := false;
+    loop pos < end {
+        ch := source.at(pos);
+        if ch == "." {
+            prevDot = true;
+            pos = skipTrivia(source, pos + 1, prefix);
+        } else if ch.isNameStart() {
+            nEnd := source.skipName(pos);
+            ident := source.slice(pos, nEnd);
+            after := skipTrivia(source, nEnd, prefix);
+            isFieldLabel := after < end and source.at(after) == ":" and not source.startsWithAt(after, "::");
+            if not prevDot and not isFieldLabel and isSimpleBinderIdent(ident) and not isKnownTypeOrBuiltinName(aliases, ident) and not binderNames.contains(ident) {
+                mut binderNames.pushBack(ident);
+                mut binderSpecs.pushBack(ident);
+            }
+            prevDot = false;
+            pos = after;
+        } else {
+            prevDot = false;
+            pos = skipTrivia(source, pos + 1, prefix);
+        }
+    }
+};
+
 /**
 Resolves an attached operation/property owner head (`Name`, `Name<Args>`, or `(TypeExpr)`).
 Infers owner-pattern binders (`ownerGenericParams`) from the resolved owner declaration and returns
@@ -1512,6 +1539,9 @@ prefix: String, aliases: List<AliasDecl>, moduleKey: String, moduleIdentity: Str
                     allDistinctBinders = false;
                 }
             } else {
+                if types.isTypeParamKind(bp.kind) {
+                    collectNestedOwnerBinders(source, argItem.start, argItem.end, prefix, aliases, mut binderNames, mut binderSpecs);
+                }
                 allDistinctBinders = false;
             }
         }
