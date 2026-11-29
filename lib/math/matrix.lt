@@ -219,14 +219,14 @@ pub Mat<Float, N, N>.det := fn(m: Self): Float {
 pub Mat<Float, N, N>.IDENTITY: Self := comptime { Self.identity() };
 
 /** Narrowed 2x2 counter-clockwise rotation matrix by `radians` on `Mat2`. */
-pub Mat2<Float>.rotation := fn(radians: Float): Self {
+pub Mat<Float, 2, 2>.rotation := fn(radians: Float): Self {
     c := math.cos(radians);
     s := math.sin(radians);
     Mat<Float, 2, 2> { rows = [Vec2.of(c, -s), Vec2.of(s, c)] }
 };
 
 /** Narrowed 2D affine translation constructor on `Mat3`. */
-pub Mat3<Float>.translation := fn(tx: Float, ty: Float): Self {
+pub Mat<Float, 3, 3>.translation := fn(tx: Float, ty: Float): Self {
     Mat<Float, 3, 3> {
         rows = [
         Vec3.of(1.0, 0.0, tx),
@@ -237,7 +237,7 @@ pub Mat3<Float>.translation := fn(tx: Float, ty: Float): Self {
 };
 
 /** Narrowed 2D affine scale constructor on `Mat3`. */
-pub Mat3<Float>.scaling := fn(sx: Float, sy: Float): Self {
+pub Mat<Float, 3, 3>.scaling := fn(sx: Float, sy: Float): Self {
     Mat<Float, 3, 3> {
         rows = [
         Vec3.of(sx, 0.0, 0.0),
@@ -248,7 +248,7 @@ pub Mat3<Float>.scaling := fn(sx: Float, sy: Float): Self {
 };
 
 /** Narrowed 2D affine rotation constructor on `Mat3`. */
-pub Mat3<Float>.rotation := fn(radians: Float): Self {
+pub Mat<Float, 3, 3>.rotation := fn(radians: Float): Self {
     c := math.cos(radians);
     s := math.sin(radians);
     Mat<Float, 3, 3> {
@@ -267,7 +267,7 @@ pub FMat3.transformPoint2 := fn(m: Self, p: FVec2): FVec2 {
 };
 
 /** Narrowed 3D translation constructor on `Mat4`. */
-pub Mat4<Float>.translation := fn(tx: Float, ty: Float, tz: Float): Self {
+pub Mat<Float, 4, 4>.translation := fn(tx: Float, ty: Float, tz: Float): Self {
     Mat<Float, 4, 4> {
         rows = [
         Vec4.of(1.0, 0.0, 0.0, tx),
@@ -279,7 +279,7 @@ pub Mat4<Float>.translation := fn(tx: Float, ty: Float, tz: Float): Self {
 };
 
 /** Narrowed 3D scale constructor on `Mat4`. */
-pub Mat4<Float>.scaling := fn(sx: Float, sy: Float, sz: Float): Self {
+pub Mat<Float, 4, 4>.scaling := fn(sx: Float, sy: Float, sz: Float): Self {
     Mat<Float, 4, 4> {
         rows = [
         Vec4.of(sx, 0.0, 0.0, 0.0),
@@ -291,7 +291,7 @@ pub Mat4<Float>.scaling := fn(sx: Float, sy: Float, sz: Float): Self {
 };
 
 /** 3D rotation matrix around the X axis by `radians`. */
-pub Mat4<Float>.rotateX := fn(radians: Float): Self {
+pub Mat<Float, 4, 4>.rotateX := fn(radians: Float): Self {
     c := math.cos(radians);
     s := math.sin(radians);
     Mat<Float, 4, 4> {
@@ -305,7 +305,7 @@ pub Mat4<Float>.rotateX := fn(radians: Float): Self {
 };
 
 /** 3D rotation matrix around the Y axis by `radians`. */
-pub Mat4<Float>.rotateY := fn(radians: Float): Self {
+pub Mat<Float, 4, 4>.rotateY := fn(radians: Float): Self {
     c := math.cos(radians);
     s := math.sin(radians);
     Mat<Float, 4, 4> {
@@ -319,7 +319,7 @@ pub Mat4<Float>.rotateY := fn(radians: Float): Self {
 };
 
 /** 3D rotation matrix around the Z axis by `radians`. */
-pub Mat4<Float>.rotateZ := fn(radians: Float): Self {
+pub Mat<Float, 4, 4>.rotateZ := fn(radians: Float): Self {
     c := math.cos(radians);
     s := math.sin(radians);
     Mat<Float, 4, 4> {
@@ -333,7 +333,7 @@ pub Mat4<Float>.rotateZ := fn(radians: Float): Self {
 };
 
 /** Right-handed perspective projection matrix (`fovYRad`, `aspect`, `near`, `far`). */
-pub Mat4<Float>.perspective := fn(fovYRad: Float, aspect: Float, near: Float, far: Float): Self {
+pub Mat<Float, 4, 4>.perspective := fn(fovYRad: Float, aspect: Float, near: Float, far: Float): Self {
     half := fovYRad * 0.5;
     s := math.sin(half);
     c := math.cos(half);
@@ -350,7 +350,7 @@ pub Mat4<Float>.perspective := fn(fovYRad: Float, aspect: Float, near: Float, fa
 };
 
 /** Right-handed orthographic projection matrix mapping `[left, right] x [bottom, top] x [-near, -far]` to NDC `[-1, 1]^3`. */
-pub Mat4<Float>.ortho := fn(left: Float, right: Float, bottom: Float, top: Float, near: Float, far: Float): Self {
+pub Mat<Float, 4, 4>.ortho := fn(left: Float, right: Float, bottom: Float, top: Float, near: Float, far: Float): Self {
     rl := right - left;
     tb := top - bottom;
     fnSpan := far - near;
@@ -371,7 +371,7 @@ pub Mat4<Float>.ortho := fn(left: Float, right: Float, bottom: Float, top: Float
 };
 
 /** Right-handed view matrix looking from `eye` toward `target` with world `up` vector (camera looks down `-Z`). */
-pub Mat4<Float>.lookAt := fn(eye: FVec3, target: FVec3, up: FVec3): Self {
+pub Mat<Float, 4, 4>.lookAt := fn(eye: FVec3, target: FVec3, up: FVec3): Self {
     fwd := target.sub(eye).normalizeOr(Vec3.of(0.0, 0.0, -1.0));
     upNorm := up.normalizeOr(FVec3.UNIT_Y);
     var rightRaw := fwd.cross(upNorm);
