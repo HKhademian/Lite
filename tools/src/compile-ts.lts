@@ -4,6 +4,10 @@ io := import "core/io";
 fs := import "core/file";
 project := import "./internal/project";
 compilerBuild := import "./internal/compiler-build";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 usageExit := fn(): Unit {
     io.errorLine("Usage: ./bin/lite-compile-ts [-O0|-O1|-O2|-O3|-Os] [--builtin-mode SPEC]... file.lts");

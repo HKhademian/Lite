@@ -7,6 +7,10 @@ text := import "type/string";
 intern := import "ds/intern";
 challenges := import "../../tools/src/internal/challenges";
 json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 replaceAllText := fn(source: String, needle: String, replacement: String): String {
     if source.indexOf(needle, 0) < 0 { return source; }

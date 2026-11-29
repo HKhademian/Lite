@@ -9,6 +9,11 @@ json := import "data/json";
 project := import "./internal/project";
 rel := import "./internal/release";
 unitTests := import "./internal/unit-tests";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 failCi := fn(message: String): Unit {
     io.errorLine(message);

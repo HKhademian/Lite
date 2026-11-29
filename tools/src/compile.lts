@@ -2,6 +2,10 @@
 
 io := import "core/io";
 project := import "./internal/project";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 TARGET_TS := "ts";
 TARGET_C := "c";

@@ -6,6 +6,10 @@ path := import "core/path";
 text := import "type/string";
 extTs := import "external/ts";
 project := import "./internal/project";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 replaceAll := fn(haystack: String, needle: String, replacement: String): String {
     nLen := needle.length();

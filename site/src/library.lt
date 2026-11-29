@@ -5,6 +5,11 @@ path := import "core/path";
 text := import "type/string";
 challenges := import "../../tools/src/internal/challenges";
 json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Set } := import "type/set";
 
 hostModuleIdentity := fn(identities: List<String>, texts: List<String>, candidate: String): String {
     n := identities.length();

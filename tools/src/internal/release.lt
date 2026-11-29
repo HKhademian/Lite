@@ -5,6 +5,10 @@ text := import "type/string";
 list := import "type/list";
 path := import "core/path";
 json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 isIdentChar := fn(ch: String): Bool {
     ch.isDigit() or ch.isAsciiLetter() or ch == "-"

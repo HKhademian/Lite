@@ -3,6 +3,9 @@
 list := import "type/list";
 proc := import "core/process";
 path := import "core/path";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 /** Strips a leading `--` argument separator when present using `list.popFront`. */
 pub stripLeadingSeparator := fn(rawArgs: List<String>): List<String> {

@@ -7,6 +7,12 @@ collections := import "type/list";
 json := import "data/json";
 mdHtml := import "data/markdown-html";
 siteTools := import "./tools";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
 
 escapeHtml := siteTools.escapeSiteHtml;
 

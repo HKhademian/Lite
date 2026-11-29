@@ -8,6 +8,11 @@ json := import "data/json";
 md := import "data/markdown";
 docgen := import "lite/docgen";
 tb := import "core/text-builder";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
 
 /** Default directory names excluded when discovering repository Markdown files. */
 pub defaultIgnoredDirs := fn(): List<String> {

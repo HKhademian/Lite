@@ -3,6 +3,9 @@
 text := import "type/string";
 json := import "data/json";
 tb := import "core/text-builder";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 /** Escapes HTML special characters (`&`, `<`, `>`, `"`, `'`). */
 pub escapeSiteHtml := fn(raw: String): String {

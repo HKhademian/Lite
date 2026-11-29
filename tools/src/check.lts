@@ -9,6 +9,10 @@ json := import "data/json";
 docsUtil := import "./internal/docs";
 casesUtil := import "./internal/cases";
 project := import "./internal/project";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 failDoctor := fn(message: String): Unit {
     io.errorLine(message);

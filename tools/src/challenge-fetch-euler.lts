@@ -6,6 +6,10 @@ path := import "core/path";
 cfetch := import "./internal/challenge-fetch";
 json := import "data/json";
 project := import "./internal/project";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 extractEulerNumber := fn(entryPath: String): (ok: Bool, num: Int) {
     if not entryPath.startsWithAt(0, "python/p") or not entryPath.endsWith(".py") or entryPath.length() =!= 14 {

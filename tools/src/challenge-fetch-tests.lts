@@ -7,6 +7,9 @@ cfetch := import "./internal/challenge-fetch";
 challenges := import "./internal/challenges";
 json := import "data/json";
 project := import "./internal/project";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 run := fn(rawArgs: List<String>): Int {
     loop rawArgs as arg {

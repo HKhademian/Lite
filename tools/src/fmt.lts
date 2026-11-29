@@ -6,6 +6,10 @@ io := import "core/io";
 path := import "core/path";
 proc := import "core/process";
 project := import "./internal/project";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 run := fn(rawArgs: List<String>): Unit {
     project.handleVersionFlag(rawArgs, "formatter", "fmt");

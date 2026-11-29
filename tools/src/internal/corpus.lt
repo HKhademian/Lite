@@ -13,6 +13,11 @@ json := import "data/json";
 streams := import "./streams";
 cases := import "./cases";
 compilerBuild := import "./compiler-build";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
 
 /** Reads string items from a JSON array starting at `arrPos`. */
 pub readStringListAt := fn(source: String, arrPos: Int): List<String> {

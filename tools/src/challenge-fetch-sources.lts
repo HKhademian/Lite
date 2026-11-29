@@ -6,6 +6,10 @@ list := import "type/list";
 path := import "core/path";
 cfetch := import "./internal/challenge-fetch";
 project := import "./internal/project";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 failFetch := fn(message: String): Int {
     io.errorLine("FAIL: " + message);

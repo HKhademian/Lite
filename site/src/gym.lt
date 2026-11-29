@@ -5,6 +5,10 @@ lru := import "ds/lru";
 challenges := import "../../tools/src/internal/challenges";
 json := import "data/json";
 siteTools := import "./tools";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 escapeHtml := siteTools.escapeSiteHtml;
 mut gymMetaCache := lru.LruString.create(1024);

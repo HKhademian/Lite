@@ -3,6 +3,7 @@
 io := import "core/io";
 project := import "./internal/project";
 challenges := import "./internal/challenges";
+{ Int } := import "type/int";
 
 run := fn(): Int {
     root := project.findRepoRoot();

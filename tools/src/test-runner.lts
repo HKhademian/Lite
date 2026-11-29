@@ -8,6 +8,11 @@ cases := import "./internal/cases";
 project := import "./internal/project";
 unitTests := import "./internal/unit-tests";
 verify := import "./internal/verify";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 smokeTestFiles := fn(): List<String> {
     files: List<String> = [

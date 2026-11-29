@@ -5,6 +5,10 @@ fs := import "core/file";
 list := import "type/list";
 path := import "core/path";
 json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 isHex64 := fn(value: String): Bool {
     if value.length() =!= 64 { return false; }

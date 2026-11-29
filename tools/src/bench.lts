@@ -11,6 +11,11 @@ project := import "./internal/project";
 json := import "data/json";
 cases := import "./internal/cases";
 release := import "./internal/release";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 formatNsAsMsJson := fn(nsRaw: Int): String {
     ns := if nsRaw < 0 { 0 } else { nsRaw };

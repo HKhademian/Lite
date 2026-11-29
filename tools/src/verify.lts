@@ -5,6 +5,10 @@ cli := import "./internal/cli";
 project := import "./internal/project";
 cases := import "./internal/cases";
 verify := import "./internal/verify";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 run := fn(rawArgs: List<String>): Unit {
     project.handleVersionFlag(rawArgs, "verifier", "verify");

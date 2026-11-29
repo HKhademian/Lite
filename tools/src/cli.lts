@@ -3,6 +3,11 @@
 io := import "core/io";
 cli := import "./internal/cli";
 project := import "./internal/project";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
 
 usageText := fn(): String {
     "Usage: ./bin/lite <command> [options]\n\nCommands:\n" +

@@ -4,6 +4,9 @@ io := import "core/io";
 path := import "core/path";
 cfetch := import "./internal/challenge-fetch";
 project := import "./internal/project";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 run := fn(rawArgs: List<String>): Int {
     loop rawArgs as arg {

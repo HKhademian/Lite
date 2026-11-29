@@ -4,6 +4,7 @@ io := import "core/io";
 cli := import "./internal/cli";
 project := import "./internal/project";
 corpus := import "./internal/corpus";
+{ Int } := import "type/int";
 
 run := fn(): Int {
     root := project.findRepoRoot();

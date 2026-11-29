@@ -4,6 +4,10 @@ cli := import "./internal/cli";
 io := import "core/io";
 project := import "./internal/project";
 siteLib := import "../../site/src/library";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 run := fn(rawArgs: List<String>): Unit {
     args := cli.stripLeadingSeparator(rawArgs);

@@ -13,6 +13,10 @@ streams := import "./streams";
 cases := import "./cases";
 rel := import "./release";
 corpus := import "./corpus";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 usageLine := fn(): String {
     "Usage: node compiler/scripts/release.ts prepare|finalize OUT | native OUT SOURCES"

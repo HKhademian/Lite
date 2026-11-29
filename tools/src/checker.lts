@@ -7,6 +7,10 @@ path := import "core/path";
 project := import "./internal/project";
 compilerBuild := import "./internal/compiler-build";
 cases := import "./internal/cases";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 run := fn(rawArgs: List<String>): Unit {
     project.handleVersionFlag(rawArgs, "checker", "check");

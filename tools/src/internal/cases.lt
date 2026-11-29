@@ -10,6 +10,11 @@ list := import "type/list";
 path := import "core/path";
 json := import "data/json";
 streams := import "./streams";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Set } := import "type/set";
 
 CASE_KIND_TOOL := "tool";
 CASE_KIND_FEATURE := "feature";

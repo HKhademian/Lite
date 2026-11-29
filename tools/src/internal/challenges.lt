@@ -10,6 +10,12 @@ collections := import "type/list";
 json := import "data/json";
 md := import "data/markdown";
 tb := import "core/text-builder";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
 
 pub readNormalizedText := fn(filePath: String): (ok: Bool, text: String, error: String) {
     res := fs.readText(filePath);

@@ -7,6 +7,11 @@ proc := import "core/process";
 text := import "type/string";
 path := import "core/path";
 json := import "data/json";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 findRepoRootFrom := fn(startPath: String): String {
     if startPath == "" { return ""; }

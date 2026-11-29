@@ -9,6 +9,10 @@ docgen := import "lite/docgen";
 docsUtil := import "./internal/docs";
 mdHtml := import "data/markdown-html";
 project := import "./internal/project";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 splitNonEmptyLines := fn(raw: String): List<String> {
     mut lines: List<String> = [];

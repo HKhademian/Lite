@@ -17,6 +17,12 @@ modules := import "lite/compiler/modules";
 emitter := import "lite/compiler/emit-ts";
 hostFs := import "lite/compiler/host-fs";
 optCfg := import "lite/compiler/opt-config";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Set } := import "type/set";
 
 /** Maps a launcher symlink or alias script path to its canonical `tools/src/<name>.lts` tool name, or `""` for direct igniter CLI mode. */
 toolForEntry := fn(rawEntry: String): String {

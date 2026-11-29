@@ -2,6 +2,8 @@
 
 io := import "core/io";
 siteMods := import "../../site/src/modules";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
 
 run := fn(): Unit {
     stdinRes := io.Reader.stdin().readAllText();

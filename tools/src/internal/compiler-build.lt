@@ -9,6 +9,11 @@ list := import "type/list";
 path := import "core/path";
 json := import "data/json";
 pkgLookup := import "lite/compiler/package-lookup";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
 
 /** Result returned by `buildCompiler`. */
 pub CompilerBuildResult := record {

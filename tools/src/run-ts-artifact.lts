@@ -7,6 +7,10 @@ path := import "core/path";
 json := import "data/json";
 project := import "./internal/project";
 cases := import "./internal/cases";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 splitNonEmptyCsv := fn(raw: String): List<String> {
     mut out: List<String> = [];

@@ -5,6 +5,9 @@ io := import "core/io";
 path := import "core/path";
 proc := import "core/process";
 project := import "./internal/project";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 run := fn(rawArgs: List<String>): Int {
     mut args: List<String> = rawArgs;

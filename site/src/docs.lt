@@ -9,6 +9,13 @@ mdHtml := import "data/markdown-html";
 siteLib := import "./library";
 siteTools := import "./tools";
 tb := import "core/text-builder";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
 
 escapeHtml := siteTools.escapeSiteHtml;
 

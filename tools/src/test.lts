@@ -3,6 +3,9 @@
 io := import "core/io";
 project := import "./internal/project";
 cases := import "./internal/cases";
+{ Unit } := import "type/unit";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 run := fn(rawArgs: List<String>): Unit {
     io.exit(cases.runCaseCli(project.findRepoRoot(), rawArgs));

@@ -10,6 +10,11 @@ json := import "data/json";
 project := import "./internal/project";
 rel := import "./internal/release";
 tb := import "core/text-builder";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 failRelease := fn(workToClean: String, message: String): Unit {
     if workToClean =!= "" {

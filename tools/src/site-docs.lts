@@ -3,6 +3,10 @@
 io := import "core/io";
 project := import "./internal/project";
 siteDocs := import "../../site/src/docs";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 run := fn(rawArgs: List<String>): Unit {
     mut args: List<String> = rawArgs;
