@@ -3,6 +3,7 @@
 _map := import "./map";
 _set := import "./set";
 { Byte } := import "./uint";
+{ Index, IndexMut } := import "./indexable";
 
 /** Host-provided growable owning array container `List<T>`. */
 pub List := distinct<T: Type> #host;
@@ -379,4 +380,14 @@ pub countTexts := fn(values: List<String>): Map<String, Int> {
         mut counts.set(v, prev + 1);
     }
     counts
+};
+
+/** Built-in indexed read conformance for `List<T>` (`fn<C: Type<Index<Int, T>>>`). */
+pub impl<T: Type> Index<Int, T> for List<T> {
+    getIndex := fn(self: Self, key: Int): T { self[key] };
+};
+
+/** Built-in indexed write conformance for `List<T>` (`fn<C: Type<IndexMut<Int, T>>>`). */
+pub impl<T: Type> IndexMut<Int, T> for List<T> {
+    setIndex := fn(self: mut Self, key: Int, value: T): Unit { self[key] = value; };
 };

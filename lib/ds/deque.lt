@@ -1,7 +1,7 @@
 /** Generic O(1) double-ended queues (`ds/deque`) backed by circular buffers. */
 
 diag := import "core/diag";
-{ Index, IndexMut } := import "core/interface";
+{ Index, IndexMut } := import "type/indexable";
 
 /** Generic O(1) bounded-capacity circular double-ended queue storing `T` values. */
 pub Deque := record<T: Type> {

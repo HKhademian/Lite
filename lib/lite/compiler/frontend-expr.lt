@@ -12017,18 +12017,18 @@ pub hasIndexHook := fn(kind: String, opName: String, functions: List<FunctionInf
     findAllTypeOpsForKind(functions, ownerKey, kind, "", opName).length() > 0
 };
 
-/** True when `kind` implements `core/interface.Index` (or `IndexMut` when `isMut`). */
+/** True when `kind` implements `type/indexable.Index` (or `IndexMut` when `isMut`). */
 pub hasInterfaceIndexImpl := fn(target: String, kind: String, isMut: Bool): Bool {
-    modKey := if target == ir.TARGET_TS { "lib$core$interface" } else { "lib_s_core_s_interface" };
+    modKey := if target == ir.TARGET_TS { "lib$type$indexable" } else { "lib_s_type_s_indexable" };
     reqKey := modKey + (if isMut { "#IndexMut" } else { "#Index" });
     types.findMatchingImplsByKey(kind, reqKey).length() > 0
 };
 
-/** Resolves an `Index<K, V>` or `IndexMut<K, V>` impl method on `receiverKind` matching `keyKind` (or `"$Range"` for `core/interface.Range`). */
+/** Resolves an `Index<K, V>` or `IndexMut<K, V>` impl method on `receiverKind` matching `keyKind` (or `"$Range"` for `type/indexable.Range`). */
 pub resolveInterfaceIndexImpl := fn(target: String, source: String, errPos: Int, prefix: String,
 receiverKind: String, keyKind: String, isMut: Bool, functions: List<FunctionInfo>, inferMode: Bool): (found: Bool, runtime: String, keyKind: String, valKind: String, resultKind: String) {
     emptyRes := (found = false, runtime = "", keyKind = "", valKind = "", resultKind = "");
-    modKey := if target == ir.TARGET_TS { "lib$core$interface" } else { "lib_s_core_s_interface" };
+    modKey := if target == ir.TARGET_TS { "lib$type$indexable" } else { "lib_s_type_s_indexable" };
     reqKey := modKey + (if isMut { "#IndexMut" } else { "#Index" });
     cands := types.findMatchingImplsByKey(receiverKind, reqKey);
     if cands.length() == 0 { return emptyRes; }

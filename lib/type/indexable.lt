@@ -1,0 +1,17 @@
+/* Indexed access and range-slicing contracts (`Index`, `IndexMut`, `Range`). */
+
+/** Read-only key-to-value indexed lookup contract (`container[key]`). */
+pub Index := interface<K: Type, V: Type> {
+    getIndex: fn(self: Self, key: K): V;
+};
+
+/** Mutable key-to-value indexed update contract (`container[key] = value`). */
+pub IndexMut := interface<K: Type, V: Type> {
+    setIndex: fn(self: mut Self, key: K, value: V): Unit;
+};
+
+/** Half-open integer index range `[start..end)` passed to `Index<Range, R>` containers. */
+pub Range := record {
+    start: Int;
+    end: Int;
+};

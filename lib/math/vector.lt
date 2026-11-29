@@ -1,7 +1,7 @@
 /** 2D/3D/4D vectors and generic N-dimensional `Vec<T, N>` math (`math/vector`) across TS and C11. */
 
 { Number, Floating } := import "type/number";
-{ Index, IndexMut } := import "core/interface";
+{ Index, IndexMut } := import "type/indexable";
 math := import "math/scalar";
 
 /** Generic N-dimensional numeric vector backed by a fixed-length array `[T; N]`. */

@@ -1,0 +1,9 @@
+/* Explicit byte-buffer allocator contract (`Allocator`). */
+
+{ Byte } := import "type/uint";
+
+/** Explicit byte-buffer allocator interface with reset capability. */
+pub Allocator := interface {
+    alloc: fn(self: mut Self, bytes: Int): List<Byte>;
+    reset: fn(self: mut Self): Unit;
+};

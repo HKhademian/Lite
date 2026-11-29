@@ -28,10 +28,12 @@ tsComp := selTs.path;
 cComp := selC.path;
 ccProbe := compilerTest.probeCc();
 
-/* 1. Core feature matrix: core/interface, bodyless & inline impl, generic impl<T>, static bounds & multi-bounds, dyn & mut dyn, rvalue post-drop, NLL scoping */
+/* 1. Core feature matrix: core/allocator, core/logger, type/indexable, bodyless & inline impl, generic impl<T>, static bounds & multi-bounds, dyn & mut dyn, rvalue post-drop, NLL scoping */
 fullSrc := [
 "io := import \"core/io\";",
-"iface := import \"core/interface\";",
+"allocMod := import \"core/allocator\";",
+"logMod := import \"core/logger\";",
+"idxMod := import \"type/indexable\";",
 "",
 "Show := interface { show: fn(self: Self): String; };",
 "Tick := interface { inc: fn(self: mut Self, delta: Int): Unit; val: fn(self: Self): Int; };",
@@ -60,9 +62,9 @@ fullSrc := [
 "    show := fn(self: Self): String { \"Box[\" + self.item.show() + \"]\" };",
 "};",
 "",
-"/* core/interface implementations: BumpAlloc, MemLogger, VecPair */",
+"/* Domain contract implementations: BumpAlloc, MemLogger, IntVec */",
 "BumpAlloc := record { used: Int; cap: Int; };",
-"impl iface.Allocator for BumpAlloc {",
+"impl allocMod.Allocator for BumpAlloc {",
 "    alloc := fn(self: mut Self, bytes: Int): List<Byte> {",
 "        mut out: List<Byte> = [];",
 "        var i := 0;",
@@ -79,17 +81,17 @@ fullSrc := [
 "};",
 "",
 "MemLogger := record { entries: List<String>; };",
-"impl iface.Logger for MemLogger {",
+"impl logMod.Logger for MemLogger {",
 "    log := fn(self: mut Self, level: String, msg: String): Unit {",
 "        mut self.entries.pushBack(level + \":\" + msg);",
 "    };",
 "};",
 "",
 "IntVec := record { data: List<Int>; };",
-"impl iface.Index<Int, Int> for IntVec {",
+"impl idxMod.Index<Int, Int> for IntVec {",
 "    getIndex := fn(self: Self, key: Int): Int { self.data[key] };",
 "};",
-"impl iface.IndexMut<Int, Int> for IntVec {",
+"impl idxMod.IndexMut<Int, Int> for IntVec {",
 "    setIndex := fn(self: mut Self, key: Int, value: Int): Unit {",
 "        mut self.data.setAt(key, value);",
 "    };",
@@ -105,7 +107,7 @@ fullSrc := [
 "    x.show() + \"#\" + x.val().toText()",
 "};",
 "",
-"readAt := fn<K: Type, V: Type, C: Type<iface.Index<K, V>>>(c: C, k: K): V {",
+"readAt := fn<K: Type, V: Type, C: Type<idxMod.Index<K, V>>>(c: C, k: K): V {",
 "    c.getIndex(k)",
 "};",
 "",
@@ -115,7 +117,7 @@ fullSrc := [
 "    mut t.inc(n);",
 "    t.val()",
 "};",
-"dynLogAlloc := fn(alloc: mut dyn iface.Allocator, log: mut dyn iface.Logger): Int {",
+"dynLogAlloc := fn(alloc: mut dyn allocMod.Allocator, log: mut dyn logMod.Logger): Int {",
 "    buf := mut alloc.alloc(4);",
 "    mut log.log(\"info\", \"n=\" + buf.length().toText());",
 "    mut alloc.reset();",
@@ -168,7 +170,7 @@ fullSrc := [
 "    rvalOut := dynShow(Boxed<Counter> { item = Counter { name = \"tmp\", count = 42 } });",
 "    io.outputLine(\"rval:\", rvalOut);",
 "",
-"    /* core/interface Allocator, Logger, Index, IndexMut */",
+"    /* Domain contracts: Allocator, Logger, Index, IndexMut */",
 "    var mut bump := BumpAlloc { used = 0, cap = 64 };",
 "    var mut logger := MemLogger { entries = [] };",
 "    n2 := dynLogAlloc(mut bump, mut logger);",
@@ -292,9 +294,9 @@ if ccProbe.available {
 /* 4. Multi-module orphan impl rejection */
 orphanPath := path.join(modTmp.path, "orphan.lts");
 _wOrphan := fs.writeText(orphanPath, [
-"iface := import \"core/interface\";",
+"logMod := import \"core/logger\";",
 "pt := import \"./point\";",
-"impl iface.Logger for pt.Point {",
+"impl logMod.Logger for pt.Point {",
 "    log := fn(self: mut Self, level: String, msg: String): Unit { };",
 "};"
 ].join("\n"));

@@ -4,7 +4,7 @@ diag := import "core/diag";
 { Option } := import "type/option";
 { Int32 } := import "type/int";
 { Byte, UnsignedInt32 } := import "type/uint";
-{ Index, IndexMut } := import "core/interface";
+{ Index, IndexMut } := import "type/indexable";
 
 BYTE_MASK := cast<Int>(Byte.MAX);
 INT32_MIN := cast<Int>(Int32.MIN);

@@ -1,7 +1,7 @@
 /** Generic NxM and 2x2/3x3/4x4 matrix math (`math/matrix`) backed by `Mat<T, R, C>` across TS and C11. */
 
 { Number } := import "type/number";
-{ Index } := import "core/interface";
+{ Index } := import "type/indexable";
 math := import "math/scalar";
 { Vec, FVec2, FVec3, Vec2, Vec3, Vec4 } := import "math/vector";
 

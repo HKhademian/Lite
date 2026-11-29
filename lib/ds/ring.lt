@@ -1,7 +1,7 @@
 /** Fixed-capacity generic circular ring buffers (`ds/ring`) for rolling windows, telemetry, and audio rings. */
 
 diag := import "core/diag";
-{ Index, IndexMut } := import "core/interface";
+{ Index, IndexMut } := import "type/indexable";
 { Number } := import "type/number";
 
 /** Generic fixed-capacity circular ring buffer storing `T` values. */

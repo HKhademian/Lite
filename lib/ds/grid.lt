@@ -2,7 +2,7 @@
 
 diag := import "core/diag";
 { Equatable } := import "type/list";
-{ Index, IndexMut } := import "core/interface";
+{ Index, IndexMut } := import "type/indexable";
 
 /** Generic flat-backed 2D row-major grid storing `T` values. */
 pub Grid := record<T: Type> {

@@ -1,5 +1,7 @@
 /* Core fixed-length array type (`Array<T, N>`) and operations. */
 
+{ Index, IndexMut } := import "./indexable";
+
 /** Closed numeric scalar constraint supported by `Array.sort`. */
 ArrayOrderedScalar := alias Int | Int8 | Int16 | Int32 | Float | Float32;
 
@@ -153,4 +155,14 @@ pub Array.sort := fn<T: Type<ArrayOrderedScalar>, N: Int>(values: Self<T, N>): L
 /** Returns a new lexicographically sorted ascending `List<String>` copy of `values`. */
 pub Array.sortTexts := fn<N: Int>(values: Self<String, N>): List<String> {
     values.toList().sortTexts()
+};
+
+/** Built-in indexed read conformance for fixed arrays `[T; N]` (`fn<C: Type<Index<Int, T>>>`). */
+pub impl<T: Type, N: Int> Index<Int, T> for [T; N] {
+    getIndex := fn(self: Self, key: Int): T { self[key] };
+};
+
+/** Built-in indexed write conformance for fixed arrays `[T; N]` (`fn<C: Type<IndexMut<Int, T>>>`). */
+pub impl<T: Type, N: Int> IndexMut<Int, T> for [T; N] {
+    setIndex := fn(self: mut Self, key: Int, value: T): Unit { self[key] = value; };
 };
