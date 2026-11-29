@@ -478,4 +478,13 @@ test.check("iso build TS 3 misses cache after $preload edit: " + bTs3.error, bTs
 bTs4 := compilerBuild.buildCompiler(isoDir, "ts");
 test.check("iso build TS 4 hits warm cache again: " + bTs4.error, bTs4.ok and bTs4.cached and bTs4.sourceSha256 == bTs3.sourceSha256 and bTs4.path == bTs3.path);
 
+/* 15. Checkout-root empty $preload.lt rejects omitted imports inside the repo while external user dirs still receive lib/$preload.lt */
+repoEmptyRes := compilerTest.compileStdinWithOpts(root, tsComp, root, "x: Option<Int> = .None;\n", "internal_probe.lts", path.join(root, "internal_probe.lts"), emptyEnv);
+test.check("checkout-root empty $preload.lt rejects bare Option (got: " + repoEmptyRes.stderr + ")", repoEmptyRes.status =!= 0 and repoEmptyRes.stderr.contains("Option"));
+userExtDirRes := fs.makeTempDir("lite-ext-user-");
+test.check("ext user temp dir", userExtDirRes.ok);
+userExtRes := compilerTest.compileStdinWithOpts(root, tsComp, userExtDirRes.path, "x: Option<Int> = .None;\n", "user_probe.lts", path.join(userExtDirRes.path, "user_probe.lts"), emptyEnv);
+test.checkInt("external user package still receives lib/$preload.lt: " + userExtRes.stderr, 0, userExtRes.status);
+_rmExt := fs.remove(userExtDirRes.path);
+
 test.done("preload");

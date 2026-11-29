@@ -405,8 +405,9 @@ function getInProcessCompilerFactory(artifact: string): InProcessCompilerFactory
 /** Compiles one whole Lite source through a generated compiler artifact path. */
 export function invokeCompilerArtifact(artifact: string, input: CompilerInput): CompilerResult {
   const cwd = input.cwd ?? process.cwd();
-  const leafName = input.name === undefined || input.name === '' ? '__lite_stdin__.lts' : (input.name.split(/[/\\]/).pop() || '__lite_stdin__.lts');
-  const rootPath = input.rootPath ?? resolve(tmpdir(), leafName);
+  const rawName = input.name ?? '';
+  const hasDir = rawName.includes('/') || rawName.includes('\\');
+  const rootPath = input.rootPath ?? (hasDir ? resolve(cwd, rawName) : resolve(tmpdir(), rawName === '' ? '__lite_stdin__.lts' : rawName));
   const cliArgs = [process.execPath, artifact, '--stdin', '--name', input.name ?? '', '--root', rootPath, ...(input.options ?? [])];
 
   const factory = getInProcessCompilerFactory(artifact);

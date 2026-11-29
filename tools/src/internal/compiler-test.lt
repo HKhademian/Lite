@@ -112,8 +112,10 @@ extraCompilerArgs: List<String>
         path.join(workDir, "__lite_stdin__.lts")
     } else if logicalName.startsWithAt(0, "/") {
         logicalName
+    } else if logicalName.contains("/") or logicalName.contains("\\") {
+        path.join(rootDir, logicalName)
     } else {
-        path.join(workDir, path.baseName(logicalName))
+        path.join(workDir, logicalName)
     };
     mut args: List<String> = [compilerPath, "--stdin", "--name", logicalName, "--root", rootTarget];
     loop extraCompilerArgs as extra {

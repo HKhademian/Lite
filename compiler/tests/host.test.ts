@@ -82,45 +82,49 @@ test('artifact check-only reports strict errors without loading or executing a m
 
 test('public commands compile, run and check TS artifacts without T00 and reject C output', () => {
   const directory = isolatedCheckout();
+  const userDir = mkdtempSync(join(tmpdir(), 'lite-host-cmd-'));
   try {
     symlinkSync(join(root, 'igniter/node_modules'), join(directory, 'igniter/node_modules'));
     assert.equal(existsSync(join(directory, 'igniter/lite.ts')), false);
     const isoEnv = { ...env, LITE_IGNITE_TARGET: 'ts' };
-    const path = join(directory, 'program with spaces.lts');
-    writeFileSync(join(directory, 'helper.lts'), 'pub twice := fn(n: Int): Int { n * 2 }');
+    const path = join(userDir, 'program with spaces.lts');
+    writeFileSync(join(userDir, 'helper.lts'), 'pub twice := fn(n: Int): Int { n * 2 }');
     writeFileSync(path, 'io := import "core/io"; helper := import "./helper.lts";\nio.outputLine(helper.twice(io.inputInt("n? ")));');
-    const compiled = spawnSync(join(directory, 'bin/lite'), ['compile', path], { env: isoEnv, timeout: 120000 });
+    const compiled = spawnSync(join(directory, 'bin/lite'), ['compile', path], { cwd: userDir, env: isoEnv, timeout: 120000 });
     assert.equal(compiled.status, 0, compiled.stderr.toString()); assert.equal(compiled.stderr.length, 0);
-    const artifact = join(directory, 'program.ts'); writeFileSync(artifact, compiled.stdout);
+    const artifact = join(userDir, 'program.ts'); writeFileSync(artifact, compiled.stdout);
     const runnerScript = "import { writeSync } from 'node:fs'; import { pathToFileURL } from 'node:url'; const m = await import(pathToFileURL(process.argv[1]).href); const out = m.main((t) => writeSync(1, t)); if (typeof out === 'string' && out.length > 0) writeSync(1, out);";
     const executed = spawnSync(process.execPath, ['--input-type=module', '-e', runnerScript, artifact], { input: '7', env: isoEnv, timeout: 60000 });
     assert.equal(executed.status, 0, executed.stderr.toString()); assert.equal(executed.stdout.toString(), 'n? 14\n');
-    const ran = spawnSync(join(directory, 'bin/lite'), ['run', path], { input: '7', env: isoEnv, timeout: 60000 });
+    const ran = spawnSync(join(directory, 'bin/lite'), ['run', path], { cwd: userDir, input: '7', env: isoEnv, timeout: 60000 });
     assert.equal(ran.status, 0, ran.stderr.toString()); assert.equal(ran.stdout.toString(), 'n? 14\n'); assert.equal(ran.stderr.length, 0);
-    const checked = spawnSync(join(directory, 'bin/lite'), ['check', path], { input: Buffer.from([0xff]), env: isoEnv, timeout: 60000 });
+    const checked = spawnSync(join(directory, 'bin/lite'), ['check', path], { cwd: userDir, input: Buffer.from([0xff]), env: isoEnv, timeout: 60000 });
     assert.equal(checked.status, 0, checked.stderr.toString()); assert.equal(checked.stdout.length, 0); assert.equal(checked.stderr.length, 0);
-    writeFileSync(join(directory, 'helper.lts'), 'twice := fn(n: Int): Int { n * 2 }');
+    writeFileSync(join(userDir, 'helper.lts'), 'twice := fn(n: Int): Int { n * 2 }');
     writeFileSync(path, 'io := import "core/io"; helper := import "./helper.lts"; io.outputLine(helper.twice(21));');
-    const privateCompile = spawnSync(join(directory, 'bin/lite'), ['compile', path], { env: isoEnv, timeout: 60000 });
+    const privateCompile = spawnSync(join(directory, 'bin/lite'), ['compile', path], { cwd: userDir, env: isoEnv, timeout: 60000 });
     assert.equal(privateCompile.status, 2); assert.equal(privateCompile.stdout.length, 0);
     assert.match(privateCompile.stderr.toString(), /unknown module member helper\.twice/);
-    const privateCheck = spawnSync(join(directory, 'bin/lite'), ['check', path], { env: isoEnv, timeout: 60000 });
+    const privateCheck = spawnSync(join(directory, 'bin/lite'), ['check', path], { cwd: userDir, env: isoEnv, timeout: 60000 });
     assert.equal(privateCheck.status, 1); assert.equal(privateCheck.stdout.length, 0);
     assert.match(privateCheck.stderr.toString(), /unknown module member helper\.twice/);
-    const privateRun = spawnSync(join(directory, 'bin/lite'), ['run', path], { env: isoEnv, timeout: 60000 });
+    const privateRun = spawnSync(join(directory, 'bin/lite'), ['run', path], { cwd: userDir, env: isoEnv, timeout: 60000 });
     assert.equal(privateRun.status, 2); assert.equal(privateRun.stdout.length, 0);
     assert.match(privateRun.stderr.toString(), /unknown module member helper\.twice/);
-    const cErr = spawnSync(join(directory, 'bin/lite'), ['compile', '--target', 'c', path], { env: isoEnv, timeout: 120000 });
+    const cErr = spawnSync(join(directory, 'bin/lite'), ['compile', '--target', 'c', path], { cwd: userDir, env: isoEnv, timeout: 120000 });
     assert.equal(cErr.status, 2); assert.equal(cErr.stdout.length, 0);
     assert.match(cErr.stderr.toString(), /unknown module member helper\.twice/);
     writeFileSync(path, 'io := import "core/io"; io.outputLine("before"); record Foo { };');
-    const unsupported = spawnSync(join(directory, 'bin/lite'), ['check', path], { env: isoEnv, timeout: 60000 });
+    const unsupported = spawnSync(join(directory, 'bin/lite'), ['check', path], { cwd: userDir, env: isoEnv, timeout: 60000 });
     assert.equal(unsupported.status, 1); assert.equal(unsupported.stdout.length, 0);
     assert.match(unsupported.stderr.toString(), /unsupported feature "record"/);
     writeFileSync(path, 'io := import "core/io"; io.outputLine("before"); unknown();');
-    const invalid = spawnSync(join(directory, 'bin/lite'), ['compile', path], { env: isoEnv, timeout: 60000 });
+    const invalid = spawnSync(join(directory, 'bin/lite'), ['compile', path], { cwd: userDir, env: isoEnv, timeout: 60000 });
     assert.equal(invalid.status, 2); assert.equal(invalid.stdout.length, 0); assert.match(invalid.stderr.toString(), /unknown value unknown/);
-  } finally { rmSync(directory, { recursive: true, force: true }); }
+  } finally {
+    rmSync(userDir, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('default verification and expectation updates use TS artifacts without T00', context => {
@@ -194,17 +198,22 @@ function isolatedCheckout(): string {
   return directory;
 }
 
-/** Invokes the copied launcher and captures exact bytes, without a fallback interpreter. */
+/** Invokes the copied launcher on an external user-package fixture (receiving `directory/lib/$preload.lt`), without a fallback interpreter. */
 function invoke(directory: string, source: string | Buffer, target: CompilerTarget = 'ts') {
-  const path = join(directory, 'source with spaces.lts');
-  writeFileSync(path, source);
-  return target === 'ts'
-    ? spawnSync(join(directory, 'bin/lite-compile-ts'), [path], { env, timeout: 120000 })
-    : spawnSync(process.execPath, [
-      '--input-type=module', '-e',
-      "import { buildCompiler } from './igniter/artifacts.ts'; import { writeSync } from 'node:fs'; import { pathToFileURL } from 'node:url'; const c = buildCompiler('c').path; const m = await import(pathToFileURL(c).href); process.argv = [process.execPath, c, process.argv[1]]; const out = m.main((t) => writeSync(1, t)); if (out === undefined) process.exitCode = 2; else if (typeof out !== 'string') process.exitCode = 1; else if (out.length > 0) writeSync(1, out);",
-      path,
-    ], { cwd: directory, env, timeout: 120000 });
+  const userDir = mkdtempSync(join(tmpdir(), 'lite-host-user-'));
+  const filePath = join(userDir, 'source with spaces.lts');
+  writeFileSync(filePath, source);
+  try {
+    return target === 'ts'
+      ? spawnSync(join(directory, 'bin/lite-compile-ts'), [filePath], { cwd: userDir, env, timeout: 120000 })
+      : spawnSync(process.execPath, [
+        '--input-type=module', '-e',
+        "import { buildCompiler } from './igniter/artifacts.ts'; import { writeSync } from 'node:fs'; import { pathToFileURL } from 'node:url'; const c = buildCompiler('c').path; const m = await import(pathToFileURL(c).href); process.argv = [process.execPath, c, process.argv[1]]; const out = m.main((t) => writeSync(1, t)); if (out === undefined) process.exitCode = 2; else if (typeof out !== 'string') process.exitCode = 1; else if (out.length > 0) writeSync(1, out);",
+        filePath,
+      ], { cwd: directory, env, timeout: 120000 });
+  } finally {
+    rmSync(userDir, { recursive: true, force: true });
+  }
 }
 
 test('TS host rebuilds the Lite source graph and preserves output, diagnostics and source names', () => {
@@ -292,9 +301,12 @@ test('a modified bootstrap seed fails explicitly without executing T00', () => {
 test('selected compiler build exposes its imported source dependencies', () => {
   const selected = buildCompiler('ts');
   assert.deepEqual(selected.dependencies.slice(0, 6), [
-    'lib/lite/compiler/ts-root.lts', 'lib/$preload.lt', 'lib/type/option.lt', 'lib/type/slice.lt',
-    'lib/type/int.lt', 'lib/type/float.lt',
+    'lib/lite/compiler/ts-root.lts', '$preload.lt', 'lib/lite/compiler/driver-ts.lt',
+    'lib/core/io.lt', 'lib/lite/compiler/frontend.lt', 'lib/lite/compiler/modules.lt',
   ]);
+  assert.ok(!selected.dependencies.includes('lib/$preload.lt'));
+  assert.ok(!selected.dependencies.includes('lib/type/scalar.lt'));
+  assert.ok(!selected.dependencies.includes('lib/type/collection.lt'));
   assert.ok(selected.dependencies.includes('lib/type/int.lt'));
   assert.ok(selected.dependencies.includes('lib/type/list.lt'));
   assert.ok(selected.dependencies.includes('lib/type/set.lt'));
@@ -395,14 +407,9 @@ test('imported C compiler source hashes transitive files and invalidates its cac
     const provenance = JSON.parse(readFileSync(join(cache, entries()[0]!, 'provenance.json'), 'utf8')) as { dependencies: string[] };
     assert.deepEqual(provenance.dependencies, [
       'lib/lite/compiler/fixture-root.lts',
-      'lib/$preload.lt',
-      'lib/type/option.lt',
-      'lib/type/slice.lt',
-      'lib/type/int.lt',
-      'lib/type/float.lt',
-      'lib/core/diag.lt',
-      'lib/core/io.lt',
+      '$preload.lt',
       'lib/lite/compiler/fixture-c.lts',
+      'lib/core/io.lt',
     ]);
     writeFileSync(join(directory, 'lib/lite/compiler/fixture-c.lts'), 'io := import "core/io"; source := io.inputAll(); io.outputLine("changed nested C");');
     const changed = invoke(directory, 'io := import "core/io"; io.outputLine(42);', 'c');
