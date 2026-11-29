@@ -41,7 +41,7 @@ _wCtxRoot := fs.writeText(path.join(pkgTmp.path, "$context.lt"), [
 "iface := import \"core/logger\";",
 "",
 "pub MemLog := record { entries: List<String>; };",
-"pub impl iface.Logger for MemLog {",
+"pub impl MemLog as iface.Logger {",
 "    log := fn(self: mut Self, level: String, msg: String): Unit {",
 "        mut self.entries.pushBack(level + \":\" + msg);",
 "    };",
@@ -49,7 +49,7 @@ _wCtxRoot := fs.writeText(path.join(pkgTmp.path, "$context.lt"), [
 "",
 "pub context appTag := \"root\";",
 "pub context mut rootCount: Int = 10;",
-"pub context mut dynLog: dyn iface.Logger = MemLog { entries = [] };"
+"pub context mut dynLog: iface.Logger = MemLog { entries = [] };"
 ].join("\n"));
 
 _wCtxA := fs.writeText(path.join(depADir, "$context.lt"), [
@@ -96,7 +96,7 @@ mainPkgSrc := [
 "    if b { x + a * 2 } else { x - a * 2 }",
 "};",
 "",
-"emitDyn := fn(msg: String) context(dynLog: mut dyn iface.Logger): Unit {",
+"emitDyn := fn(msg: String) context(dynLog: mut iface.Logger): Unit {",
 "    mut dynLog.log(\"INFO\", msg);",
 "};",
 "",
@@ -233,7 +233,7 @@ staticCtxSrc := [
 "io := import \"core/io\";",
 "iface := import \"core/logger\";",
 "BufLog := record { lines: List<String>; };",
-"impl iface.Logger for BufLog {",
+"impl BufLog as iface.Logger {",
 "    log := fn(self: mut Self, level: String, msg: String): Unit {",
 "        mut self.lines.pushBack(level + \":\" + msg);",
 "    };",
@@ -326,9 +326,9 @@ compilerTest.assertCompileErrorContains(root, tsComp, "reject ambient context Sl
 "xs: List<Int> = [1, 2];\ncontext bad := xs[0..2];",
 "borrowed Slice<T> cannot be stored in ambient context");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject ambient context inferred dyn Interface",
-"Show := interface { show: fn(self: Self): String; };\nR := record { x: Int; };\nimpl Show for R { show := fn(self: Self): String { \"x\" }; };\nr := R { x = 1 };\nd: dyn Show = r;\ncontext s := d;",
-"ambient context cannot infer borrowed dyn Interface without explicit annotation");
+compilerTest.assertCompileErrorContains(root, tsComp, "reject ambient context non-conforming bare Interface",
+"Show := interface { show: fn(self: Self): String; };\nR := record { x: Int; };\ncontext s: Show = R { x = 1 };",
+"does not implement");
 
 compilerTest.assertCompileErrorContains(root, tsComp, "reject mutating local while borrowed by active mut context",
 "need := fn() context(x: mut Int): Int { x };\nf := fn(): Int {\n    var v := 1;\n    context (mut x = v) {\n        v = 2;\n        need()\n    }\n};",
@@ -339,7 +339,7 @@ compilerTest.assertCompileErrorContains(root, tsComp, "reject reading local whil
 "while mutably borrowed by context x");
 
 compilerTest.assertCompileErrorContains(root, tsComp, "reject impl method adding extra context()",
-"I := interface { ping: fn(self: Self): Int; };\nR := record { x: Int; };\nimpl I for R { ping := fn(self: Self) context(tag: String): Int { self.x }; };",
+"I := interface { ping: fn(self: Self): Int; };\nR := record { x: Int; };\nimpl R as I { ping := fn(self: Self) context(tag: String): Int { self.x }; };",
 "cannot declare context requirements omitted by interface");
 
 test.done("phase10-lexical-contexts");

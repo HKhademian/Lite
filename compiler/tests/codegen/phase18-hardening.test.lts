@@ -140,27 +140,27 @@ assocAndDefaultsSrc := [
 "",
 "Word := record { text: String; };",
 "Word.label := fn(self: Self): String { self.text };",
-"impl Show for Word;",
+"impl Word as Show;",
 "",
 "LoudWord := record { text: String; };",
-"impl Show for LoudWord {",
+"impl LoudWord as Show {",
 "    label := fn(self: Self): String { self.text + \"!\" };",
 "    tagged := fn(self: Self): String { \"override:\" + self.label() };",
 "};",
 "",
 "PairSrc := record { w: Word; };",
-"impl Source for PairSrc {",
+"impl PairSrc as Source {",
 "    Item := Word;",
 "    head := fn(self: Self): Self.Item { self.w };",
 "};",
 "",
 "BoxSrc := record<T: Type<Show>> { inner: T; };",
-"impl<T: Type<Show>> Source for BoxSrc<T> {",
+"impl<T: Type<Show>> BoxSrc<T> as Source {",
 "    Item := T;",
 "    head := fn(self: Self): Self.Item { self.inner };",
 "};",
 "",
-"renderDyn := fn(s: dyn Show): String {",
+"renderDyn := fn(s: Show): String {",
 "    s.banner(\"dyn\") + \"|\" + s.tagged()",
 "};",
 "",
@@ -209,7 +209,7 @@ _wIfaceMod := fs.writeText(path.join(pkgDir, "traits.lt"), [
 "};",
 "pub BoxedNum := record { v: Int; };",
 "pub BoxedNum.raw := fn(self: Self): Int { self.v };",
-"pub impl Tagged for BoxedNum;",
+"pub impl BoxedNum as Tagged;",
 ""
 ].join("\n"));
 crossMainPath := path.join(pkgDir, "main.lts");
@@ -218,7 +218,7 @@ _wCrossMain := fs.writeText(crossMainPath, [
 "tr := import \"./traits\";",
 "",
 "LocalNum := record { n: Int; };",
-"impl tr.Tagged for LocalNum {",
+"impl LocalNum as tr.Tagged {",
 "    raw := fn(self: Self): Self.Val { self.n * 2 };",
 "};",
 "",
@@ -491,16 +491,16 @@ checkParity("-fno-check-float-finite preserves Some(NaN) distinct from None", na
 /* ============================================================================ */
 /* 5. Rejection matrix                                                          */
 /* ============================================================================ */
-compilerTest.assertCompileErrorContains(root, tsComp, "reject dyn on interface with associated type",
-"Iter := interface { Item: Type; next: fn(self: Self): Self.Item; };\nf := fn(it: dyn Iter): Unit { };",
-"is not object-safe");
+compilerTest.assertCompileErrorContains(root, tsComp, "reject bare interface on interface with associated type",
+"Iter := interface { Item: Type; next: fn(self: Self): Self.Item; };\nf := fn(g: fn(Iter): Unit): Unit { };",
+"cannot be used for runtime dispatch");
 
 compilerTest.assertCompileErrorContains(root, tsComp, "reject missing required associated type in impl",
-"Iter := interface { Item: Type; next: fn(self: Self): Self.Item; };\nS := record { x: Int; };\nimpl Iter for S { next := fn(self: Self): Int { self.x }; };",
+"Iter := interface { Item: Type; next: fn(self: Self): Self.Item; };\nS := record { x: Int; };\nimpl S as Iter { next := fn(self: Self): Int { self.x }; };",
 "missing required associated type Item");
 
 compilerTest.assertCompileErrorContains(root, tsComp, "reject associated type violating interface bound",
-"Tag := interface { tag: fn(self: Self): String; };\nIter := interface { Item: Type<Tag>; next: fn(self: Self): Self.Item; };\nS := record { x: Int; };\nimpl Iter for S { Item := Int; next := fn(self: Self): Self.Item { 1 }; };",
+"Tag := interface { tag: fn(self: Self): String; };\nIter := interface { Item: Type<Tag>; next: fn(self: Self): Self.Item; };\nS := record { x: Int; };\nimpl S as Iter { Item := Int; next := fn(self: Self): Self.Item { 1 }; };",
 "does not satisfy bound");
 
 compilerTest.assertCompileErrorContains(root, tsComp, "reject unknown Self.Assoc",
@@ -527,8 +527,8 @@ compilerTest.assertCompileErrorContains(root, tsComp, "reject escaping closure c
 "make := fn() context(cnt: mut Int): fn(): Int { fn(): Int { cnt = cnt + 1; cnt } };",
 "cannot capture borrowed or mut context 'cnt'");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject escaping closure capturing dyn context slot",
-"Log := interface { log: fn(self: Self, s: String): Unit; };\nmake := fn() context(lg: dyn Log): fn(): Unit { fn(): Unit { lg.log(\"hi\"); } };",
+compilerTest.assertCompileErrorContains(root, tsComp, "reject escaping closure capturing bare interface context slot",
+"Log := interface { log: fn(self: Self, s: String): Unit; };\nmake := fn() context(lg: Log): fn(): Unit { fn(): Unit { lg.log(\"hi\"); } };",
 "cannot capture borrowed or mut context 'lg'");
 
 io.outputLine("phase18-hardening: ok");

@@ -107,16 +107,16 @@ dispatch01Src := [
 "    render := fn(self: Self): String { \"stage:\" + self.label + \":\" + self.count.toText() };",
 "    step := fn(self: mut Self): Unit { self.count = self.count + 1; };",
 "};",
-"runStage := fn(s: Stage) context(audit: mut dyn Audit): String {",
+"runStage := fn(s: Stage) context(audit: mut Audit): String {",
 "    r := s.render();",
 "    mut audit.recordMsg(r);",
 "    r",
 "};",
-"stepAndRun := fn(s: mut Stage) context(audit: mut dyn Audit): String {",
+"stepAndRun := fn(s: mut Stage) context(audit: mut Audit): String {",
 "    mut s.step();",
 "    runStage(s)",
 "};",
-"viaDynBridge := fn(s: dyn Stage) context(audit: mut dyn Audit): String {",
+"viaForward := fn(s: Stage) context(audit: mut Audit): String {",
 "    runStage(s)",
 "};",
 "mut log := BufAudit { out = \"\" };",
@@ -126,13 +126,13 @@ dispatch01Src := [
 "rLocal := localView.render();",
 "var rDirect := \"\";",
 "var rMut := \"\";",
-"var rDyn := \"\";",
+"var rFwd := \"\";",
 "context(audit = mut log) {",
 "    rDirect = runStage(f);",
 "    rMut = stepAndRun(mut f);",
-"    rDyn = viaDynBridge(f);",
+"    rFwd = viaForward(f);",
 "};",
-"io.outputLine(rInherent, rLocal, rDirect, rMut, rDyn, log.out);"
+"io.outputLine(rInherent, rLocal, rDirect, rMut, rFwd, log.out);"
 ].join("\n");
 
 runBoth("dispatch-01-single-api-bare-iface", dispatch01Src, "inherent:f stage:f:1 stage:f:1 stage:f:2 stage:f:2 stage:f:1;stage:f:2;stage:f:2;\n");

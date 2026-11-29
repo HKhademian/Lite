@@ -215,7 +215,7 @@ runAll("fallibles-result-error-toerror-unit",
 "errs := import \"type/error\";\n" +
 "\n" +
 "ParseErr := enum { Empty; BadSyntax(String); }\n" +
-"impl errs.ToError for ParseErr {\n" +
+"impl ParseErr as errs.ToError {\n" +
 "    toError := fn(self: ParseErr): errs.Error {\n" +
 "        match self {\n" +
 "            .Empty { errs.Error.new(\"Error\", \"empty input\") }\n" +
