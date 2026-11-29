@@ -87,7 +87,7 @@ expectedOut :=
 /* Run under default builtin mode, full pure mode, and targeted TypeName.op pure override! */
 builtinArgs: List<String> = ["--builtin-mode=builtin"];
 pureArgs: List<String> = ["--builtin-mode=pure"];
-targetedArgs: List<String> = ["--builtin-mode=type/string:String.trim=pure", "--builtin-mode=type/int:Int.toText=pure"];
+targetedArgs: List<String> = ["--builtin-mode=type/string:String.trim=pure", "--builtin-mode=type/int:SignedInt64.toText=pure"];
 
 runWithModes("core-type-ops-builtin", coreOpsSrc, expectedOut, builtinArgs);
 runWithModes("core-type-ops-pure", coreOpsSrc, expectedOut, pureArgs);

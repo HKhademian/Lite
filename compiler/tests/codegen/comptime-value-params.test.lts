@@ -50,7 +50,7 @@ coreSrc :=
 "Row := distinct<T: Type, N: Int> Vec<T, N>;\n" +
 "Axis := enum<N: Int> { First; Second; }\n" +
 "\n" +
-"Vec.sum := fn<N: Int>(v: Self<Int, N>): Int {\n" +
+"Vec<Int, N>.sum := fn(v: Self): Int {\n" +
 "    var total := 0;\n" +
 "    var i := 0;\n" +
 "    loop i < N {\n" +
@@ -201,7 +201,7 @@ libSrc :=
 "pub FixedVec := record<T: Type, N: Int> {\n" +
 "    items: [T; N];\n" +
 "}\n" +
-"pub FixedVec.get := fn<T: Type, N: Int>(v: Self<T, N>, idx: Int): T {\n" +
+"pub FixedVec<T, N>.get := fn(v: Self, idx: Int): T {\n" +
 "    v.items[idx]\n" +
 "};\n" +
 "pub scaleMode := fn<M: Mode>(v: Int): Int {\n" +
@@ -295,7 +295,7 @@ matForwardSrc :=
 "Vec := record<T: Type<Number>, N: Int> {\n" +
 "    data: [T; N];\n" +
 "}\n" +
-"Vec.dot := fn<T: Type<Number>, N: Int>(a: Self<T, N>, b: Self<T, N>): T {\n" +
+"Vec<T, N>.dot := fn(a: Self, b: Self): T {\n" +
 "    var acc: T;\n" +
 "    loop 0..N as i {\n" +
 "        acc = acc + (a.data[i] * b.data[i]);\n" +
@@ -305,7 +305,7 @@ matForwardSrc :=
 "Mat := record<T: Type<Number>, R: Int, C: Int> {\n" +
 "    rows: [Vec<T, C>; R];\n" +
 "}\n" +
-"Mat.mul := fn<T: Type<Number>, R: Int, K: Int, C: Int>(a: Self<T, R, K>, b: Self<T, K, C>): Self<T, R, C> {\n" +
+"Mat<T, R, K>.mul := fn<C: Int>(a: Self, b: Mat<T, K, C>): Mat<T, R, C> {\n" +
 "    var out: [Vec<T, C>; R];\n" +
 "    loop 0..R as r {\n" +
 "        var row: [T; C];\n" +
@@ -318,9 +318,9 @@ matForwardSrc :=
 "        }\n" +
 "        out[r] = Vec<T, C> { data = row };\n" +
 "    }\n" +
-"    Self<T, R, C> { rows = out }\n" +
+"    Mat<T, R, C> { rows = out }\n" +
 "};\n" +
-"Mat.transpose := fn<T: Type<Number>, R: Int, C: Int>(m: Self<T, R, C>): Self<T, C, R> {\n" +
+"Mat<T, R, C>.transpose := fn(m: Self): Mat<T, C, R> {\n" +
 "    var out: [Vec<T, R>; C];\n" +
 "    loop 0..C as c {\n" +
 "        var row: [T; R];\n" +
@@ -329,16 +329,16 @@ matForwardSrc :=
 "        }\n" +
 "        out[c] = Vec<T, R> { data = row };\n" +
 "    }\n" +
-"    Self<T, C, R> { rows = out }\n" +
+"    Mat<T, C, R> { rows = out }\n" +
 "};\n" +
-"Mat.mulVec := fn<T: Type<Number>, R: Int, C: Int>(m: Self<T, R, C>, v: Vec<T, C>): Vec<T, R> {\n" +
+"Mat<T, R, C>.mulVec := fn(m: Self, v: Vec<T, C>): Vec<T, R> {\n" +
 "    var out: [T; R];\n" +
 "    loop 0..R as r {\n" +
 "        out[r] = m.rows[r].dot(v);\n" +
 "    }\n" +
 "    Vec<T, R> { data = out }\n" +
 "};\n" +
-"Mat.det := fn<N: Int>(m: Self<Float, N, N>): Float {\n" +
+"Mat<Float, N, N>.det := fn(m: Self): Float {\n" +
 "    if N == 2 {\n" +
 "        (m.rows[0].data[0] * m.rows[1].data[1]) - (m.rows[0].data[1] * m.rows[1].data[0])\n" +
 "    } else {\n" +

@@ -150,8 +150,8 @@ compilerTest.assertCompileErrorContains(root, tsComp, "unaliased host import", "
 
 /* core list mutations preserve element and mutability checks */
 listSrc := fs.readText(path.join(root, "lib/type/list.lt")).text;
-test.check("type/list pushBack signature", listSrc.contains("pub List.pushBack := fn<T>(values: mut Self<T>, value: T): Unit #host;"));
-test.check("type/list popBack signature", listSrc.contains("pub List.popBack := fn<T>(values: mut Self<T>): T #host;"));
+test.check("type/list pushBack signature", listSrc.contains("pub List<T>.pushBack := fn(values: mut Self, value: T): Unit #host;"));
+test.check("type/list popBack signature", listSrc.contains("pub List<T>.popBack := fn(values: mut Self): T #host;"));
 test.check("type/list not variadic", not listSrc.contains("pub List.pushBack := fn(..."));
 test.check("type/list popBack not variadic", not listSrc.contains("pub List.popBack := fn(..."));
 

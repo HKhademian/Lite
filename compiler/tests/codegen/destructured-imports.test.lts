@@ -34,7 +34,7 @@ _wBase := fs.writeText(path.join(tmpDir.path, "base.lt"),
 "pub Pair := alias (first: Int, second: Int);\n" +
 "pub Mode := enum : Int { Fast = 1; Safe = 2; };\n" +
 "pub Labelled := interface { label: fn(self: Self): String; };\n" +
-"pub impl Labelled for Point {\n" +
+"pub impl Point as Labelled {\n" +
 "    label := fn(self: Point): String { \"(\" + self.x.toText() + \",\" + self.y.toText() + \")\" };\n" +
 "};\n" +
 "pub combine := fn(a: Int, b: Int): Int { (a + b) * SCALE };\n" +

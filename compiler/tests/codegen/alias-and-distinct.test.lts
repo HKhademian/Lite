@@ -272,7 +272,7 @@ test.check("makeTempDir alias scope: " + modDir.error, modDir.ok);
 
 _wVecBase := file.writeText(pathMod.join(modDir.path, "vec_base.lt"),
 "pub Vec := record<T: Type, N: Int> { data: [T; N]; };\n" +
-"pub Vec.dim := fn<T: Type, N: Int>(v: Self<T, N>): Int { _d := v; N };\n"
+"pub Vec<T, N>.dim := fn(v: Self): Int { _d := v; N };\n"
 );
 _wVecExt := file.writeText(pathMod.join(modDir.path, "vec_ext.lt"),
 "pub { Vec } := import \"./vec_base\";\n" +
@@ -351,7 +351,7 @@ assertModErrBoth("narrowed-generic-alias-op-dim-mismatch",
 "has no field or operation x");
 /* Direct attachment to foreign imported nominal type without local alias is still rejected */
 assertModErrBoth("foreign-type-op-still-rejected",
-"{ Vec } := import \"./vec_base\";\nVec.extra := fn<T: Type, N: Int>(v: Self<T, N>): Int { N };\n",
+"{ Vec } := import \"./vec_base\";\nVec<T, N>.extra := fn(v: Self): Int { N };\n",
 "cannot attach operation to unknown or foreign type Vec");
 /* Cross-module overload collision between two alias extensions on the same type */
 _wExtA := file.writeText(pathMod.join(modDir.path, "ext_a.lt"),
@@ -389,7 +389,7 @@ runBoth("generic-alias-scoped-op",
 "io := import \"core/io\";\n" +
 "Box := record<T: Type> { value: T; }\n" +
 "AliasBox := alias<T: Type> Box<T>;\n" +
-"AliasBox.get := fn<T: Type>(b: Self<T>): T { b.value };\n" +
+"AliasBox<T>.get := fn(b: Self): T { b.value };\n" +
 "a := AliasBox<Int> { value = 42 };\n" +
 "b := Box<String> { value = \"hi\" };\n" +
 "io.outputLine(a.get(), b.get());\n",

@@ -76,10 +76,10 @@ coreSrc :=
 "Tag := enum<T: Type> { A; B; }\n" +
 "Code := enum<T: Type> : Int { Ok = 200; Err = 500; }\n" +
 "\n" +
-"Wrap.get := fn<T: Type>(w: Self<T>): T {\n" +
+"Wrap<T>.get := fn(w: Self): T {\n" +
 "    cast<Box<T>>(w).value\n" +
 "};\n" +
-"Wrap.set := fn<T: Type>(w: mut Self<T>, v: T): Unit {\n" +
+"Wrap<T>.set := fn(w: mut Self, v: T): Unit {\n" +
 "    w.value = v;\n" +
 "};\n";
 
@@ -131,17 +131,17 @@ cleanCoreSrc :=
 "Tag := enum<T: Type> { A; B; }\n" +
 "Code := enum<T: Type> : Int { Ok = 200; Err = 500; }\n" +
 "\n" +
-"Box.get := fn<T: Type>(b: Self<T>): T { b.value };\n" +
-"Box.set := fn<T: Type>(b: mut Self<T>, v: T): Unit { b.value = v; };\n" +
-"Box.map := fn<T: Type, U: Type>(b: Self<T>, f: fn(T): U): Self<U> {\n" +
-"    Self<U> { value = f(b.value) }\n" +
+"Box<T>.get := fn(b: Self): T { b.value };\n" +
+"Box<T>.set := fn(b: mut Self, v: T): Unit { b.value = v; };\n" +
+"Box<T>.map := fn<U: Type>(b: Self, f: fn(T): U): Box<U> {\n" +
+"    Box<U> { value = f(b.value) }\n" +
 "};\n" +
-"Box.flatten := fn<T: Type>(b: Self<Self<T>>): Self<T> { b.value };\n" +
-"Box.doubled := fn(b: Self<Int>): Int { b.value * 2 };\n" +
-"Box.$getIndex := fn<T: Type>(b: Self<T>, idx: Int): T { _idx := idx; b.value };\n" +
-"Box.$setIndex := fn<T: Type>(b: mut Self<T>, idx: Int, v: T): Unit { _idx := idx; b.value = v; };\n" +
+"Box<Box<T>>.flatten := fn(b: Self): Box<T> { b.value };\n" +
+"Box<Int>.doubled := fn(b: Self): Int { b.value * 2 };\n" +
+"Box<T>.$getIndex := fn(b: Self, idx: Int): T { _idx := idx; b.value };\n" +
+"Box<T>.$setIndex := fn(b: mut Self, idx: Int, v: T): Unit { _idx := idx; b.value = v; };\n" +
 "\n" +
-"Id.raw := fn<T: Type>(id: Self<T>): Int { cast<Int>(id) };\n" +
+"Id<T>.raw := fn(id: Self): Int { cast<Int>(id) };\n" +
 "\n" +
 "bInt := makeBox(42);\n" +
 "bStr: Box<String> = { value = \"hi\" };\n" +
@@ -215,7 +215,7 @@ runBoth("generic-types-core", cleanCoreSrc, expectedCore);
 mutDistRecSrc :=
 "io := import \"core/io\";\n" +
 "Box := record<T: Type> { value: T; }\n" +
-"Box.bump := fn(b: mut Self<Int>): Unit { b.value += 1; };\n" +
+"Box<Int>.bump := fn(b: mut Self): Unit { b.value += 1; };\n" +
 "TagBox := distinct<T: Type> Box<T>;\n" +
 "var tb := cast<TagBox<Int>>(Box<Int> { value = 5 });\n" +
 "snapTb := tb;\n" +
@@ -239,10 +239,10 @@ libSrc :=
 "    payload: T;\n" +
 "    version: Int = 3;\n" +
 "}\n" +
-"pub Envelope.read := fn<T: Type>(e: Self<T>): T { e.payload };\n" +
-"pub Envelope.secretCode := fn<T: Type>(e: Self<T>): Int { e.secret.code };\n" +
+"pub Envelope<T>.read := fn(e: Self): T { e.payload };\n" +
+"pub Envelope<T>.secretCode := fn(e: Self): Int { e.secret.code };\n" +
 "pub Handle := distinct<T: Type> Int;\n" +
-"pub Handle.id := fn<T: Type>(h: Self<T>): Int { cast<Int>(h) };\n" +
+"pub Handle<T>.id := fn(h: Self): Int { cast<Int>(h) };\n" +
 "pub Mode := enum<T: Type> { Fast; Safe; }\n" +
 "pub Wrapped := alias<T: Type> Envelope<T>;\n";
 
@@ -315,17 +315,17 @@ expectRejectBoth("nominal-enum-arg-mismatch",
 
 expectRejectBoth("concrete-specialization-receiver-mismatch",
 "Box := record<T: Type> { value: T; }\n" +
-"Box.doubled := fn(b: Self<Int>): Int { b.value * 2 };\n" +
+"Box<Int>.doubled := fn(b: Self): Int { b.value * 2 };\n" +
 "s := Box<String> { value = \"hi\" };\n" +
 "n := s.doubled();\n",
-"operation doubled requires Box<Int>, got Box<String>");
+"has no field or operation doubled");
 
 expectRejectBoth("explicit-type-app-receiver-mismatch",
 "Box := record<T: Type> { value: T; }\n" +
-"Box.doubled := fn(b: Self<Int>): Int { b.value * 2 };\n" +
+"Box<Int>.doubled := fn(b: Self): Int { b.value * 2 };\n" +
 "b := Box<Int> { value = 3 };\n" +
 "n := Box<String>.doubled(b);\n",
-"operation doubled requires Box<Int>, got Box<String>");
+"has no operation doubled");
 
 expectRejectBoth("invalid-substituted-map-key",
 "Box := record<T: Type> { value: T; }\n" +
@@ -355,7 +355,7 @@ runBoth("attach-op-to-generic-alias",
 "io := import \"core/io\";\n" +
 "Box := record<T: Type> { value: T; }\n" +
 "AliasBox := alias<T: Type> Box<T>;\n" +
-"AliasBox.get := fn<T: Type>(b: Self<T>): T { b.value };\n" +
+"AliasBox<T>.get := fn(b: Self): T { b.value };\n" +
 "a := AliasBox<Int> { value = 42 };\n" +
 "b := Box<String> { value = \"hi\" };\n" +
 "io.outputLine(a.get(), b.get());\n",

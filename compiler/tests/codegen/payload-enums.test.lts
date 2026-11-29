@@ -61,21 +61,21 @@ coreSrc :=
 "    y: Int;\n" +
 "}\n" +
 "\n" +
-"Option.unwrapOr := fn<T: Type>(opt: Self<T>, fallback: T): T {\n" +
+"Option<T>.unwrapOr := fn(opt: Self, fallback: T): T {\n" +
 "    match opt {\n" +
 "        .None { fallback }\n" +
 "        .Some(v) { v }\n" +
 "    }\n" +
 "};\n" +
 "\n" +
-"Option.isSome := fn<T: Type>(opt: Self<T>): Bool {\n" +
+"Option<T>.isSome := fn(opt: Self): Bool {\n" +
 "    match opt {\n" +
 "        .Some { true }\n" +
 "        .None { false }\n" +
 "    }\n" +
 "};\n" +
 "\n" +
-"Result.unwrapOr := fn<T: Type, E: Type>(r: Self<T, E>, fallback: T): T {\n" +
+"Result<T, E>.unwrapOr := fn(r: Self, fallback: T): T {\n" +
 "    match r {\n" +
 "        .Ok(v) { v }\n" +
 "        .Err { fallback }\n" +
@@ -207,7 +207,7 @@ libSrc :=
 "    None;\n" +
 "    Some(T);\n" +
 "}\n" +
-"pub Option.unwrapOr := fn<T: Type>(opt: Self<T>, def: T): T {\n" +
+"pub Option<T>.unwrapOr := fn(opt: Self, def: T): T {\n" +
 "    match opt {\n" +
 "        .None { def }\n" +
 "        .Some(v) { v }\n" +

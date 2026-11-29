@@ -51,7 +51,7 @@ coreConstraintsSrc :=
 "    data: [T; N];\n" +
 "}\n" +
 "\n" +
-"Vec.dot := fn<T: Type<Numeric>, N: Int>(a: Self<T, N>, b: Self<T, N>): T {\n" +
+"Vec<T, N>.dot := fn(a: Self, b: Self): T {\n" +
 "    var acc: T = a.data[0] * b.data[0];\n" +
 "    var i := 1;\n" +
 "    loop i < N {\n" +
@@ -68,8 +68,8 @@ coreConstraintsSrc :=
 "    Idle;\n" +
 "}\n" +
 "\n" +
-"ModeTag.isActive := fn<T: Type<Int | Bool>>(m: Self<T>): Bool {\n" +
-"    m == Self<T>.Active\n" +
+"ModeTag<T>.isActive := fn(m: Self): Bool {\n" +
+"    m == Self.Active\n" +
 "};\n" +
 "\n" +
 "doubleNumeric := fn<T: Type<Numeric>>(x: T): T {\n" +
@@ -140,7 +140,7 @@ libSrc :=
 "    x: T;\n" +
 "    y: T;\n" +
 "}\n" +
-"pub PairNum.sum := fn<T: Type<Num>>(p: Self<T>): T { p.x + p.y };\n" +
+"pub PairNum<T>.sum := fn(p: Self): T { p.x + p.y };\n" +
 "pub scaleNum := fn<T: Type<IntLike, Int | Int32 | String>>(a: T): T { a + a };\n";
 
 appSrc :=
@@ -270,7 +270,7 @@ expectRejectBoth("reject-union-in-distinct",
 expectRejectBoth("reject-typeop-constraint-violation",
 "Numeric := alias Int | Float;\n" +
 "Vec := record<T: Type, N: Int> { data: [T; N]; }\n" +
-"Vec.dot := fn<T: Type<Numeric>, N: Int>(a: Self<T, N>, b: Self<T, N>): T { a.data[0] };\n" +
+"Vec<T: Type<Numeric>, N>.dot := fn(a: Self, b: Self): T { a.data[0] };\n" +
 "vs := Vec<String, 2> { data = [\"a\", \"b\"] };\n" +
 "_ := vs.dot(vs);\n",
-"does not satisfy constraint");
+"has no field or operation dot");

@@ -231,7 +231,7 @@ test.check("imported module preload does not leak across packages (got: " + outs
 defaultNumSrc := [
 "io := import \"core/io\";",
 "MyErr := record { msg: String; };",
-"impl ToError for MyErr {",
+"impl MyErr as ToError {",
 "    toError := fn(self: Self): Error { Error.new(\"e\", self.msg) };",
 "};",
 "b: Byte = Byte.MAX;",
