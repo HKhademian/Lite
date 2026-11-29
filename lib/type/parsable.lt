@@ -1,0 +1,222 @@
+/* Standard text-parsing contract (`Parsable`) with built-in primitive conformances. */
+
+{ Option } := import "./option";
+
+/** Value parsing contract from textual input (`Option<Self>`). */
+pub Parsable := interface {
+    parse: fn(text: String): Option<Self>;
+};
+
+/** Parses `text` as a value of `Parsable` type `T`. */
+pub parseValue := fn<T: Type<Parsable>>(text: String): Option<T> {
+    T.parse(text)
+};
+
+parseUnsigned64 := fn(text: String): Option<UnsignedInt64> {
+    size := text.length();
+    if size == 0 { return .None; }
+    var pos := 0;
+    if text.at(0) == "+" {
+        pos = 1;
+    }
+    if pos >= size { return .None; }
+    ten: UnsignedInt64 = 10;
+    maxDiv10 := UnsignedInt64.MAX / ten;
+    maxMod10 := UnsignedInt64.MAX % ten;
+    var acc: UnsignedInt64 = 0;
+    loop pos < size {
+        ch := text.at(pos);
+        if not ch.isDigit() { return .None; }
+        d := cast<UnsignedInt64>(ch.digitValue());
+        if acc > maxDiv10 or (acc == maxDiv10 and d > maxMod10) {
+            return .None;
+        }
+        acc = acc * ten + d;
+        pos += 1;
+    }
+    .Some(acc)
+};
+
+parseFloat64 := fn(text: String): Option<Float64> {
+    size := text.length();
+    if size == 0 { return .None; }
+    var pos := 0;
+    var neg := false;
+    if text.at(0) == "-" {
+        neg = true;
+        pos = 1;
+    } else if text.at(0) == "+" {
+        pos = 1;
+    }
+    if pos >= size { return .None; }
+
+    var intPart := 0.0;
+    var hasDigits := false;
+    loop pos < size and text.at(pos).isDigit() {
+        hasDigits = true;
+        intPart = intPart * 10.0 + cast<Float64>(text.at(pos).digitValue());
+        pos += 1;
+    }
+
+    var fracPart := 0.0;
+    var fracScale := 0.1;
+    if pos < size and text.at(pos) == "." {
+        pos += 1;
+        loop pos < size and text.at(pos).isDigit() {
+            hasDigits = true;
+            fracPart = fracPart + cast<Float64>(text.at(pos).digitValue()) * fracScale;
+            fracScale = fracScale * 0.1;
+            pos += 1;
+        }
+    }
+    if not hasDigits { return .None; }
+
+    var expVal := 0;
+    if pos < size and (text.at(pos) == "e" or text.at(pos) == "E") {
+        pos += 1;
+        var expNeg := false;
+        if pos < size and text.at(pos) == "-" {
+            expNeg = true;
+            pos += 1;
+        } else if pos < size and text.at(pos) == "+" {
+            pos += 1;
+        }
+        if pos >= size or not text.at(pos).isDigit() { return .None; }
+        var expAbs := 0;
+        loop pos < size and text.at(pos).isDigit() {
+            if expAbs < 10000 {
+                expAbs = expAbs * 10 + text.at(pos).digitValue();
+            }
+            pos += 1;
+        }
+        expVal = if expNeg { -expAbs } else { expAbs };
+    }
+    if pos =!= size { return .None; }
+
+    var val := intPart + fracPart;
+    if expVal > 0 {
+        if expVal > 308 { return .None; }
+        var p := 0;
+        loop p < expVal {
+            val = val * 10.0;
+            p += 1;
+        }
+    } else if expVal < 0 {
+        var steps := -expVal;
+        if steps > 324 {
+            val = 0.0;
+        } else {
+            var p := 0;
+            loop p < steps {
+                val = val * 0.1;
+                p += 1;
+            }
+        }
+    }
+    if neg { val = -val; }
+    .Some(val)
+};
+
+/* --- Built-in primitive conformances --- */
+
+pub impl Bool as Parsable {
+    parse := fn(text: String): Option<Self> {
+        if text == "true" { return .Some(true); }
+        if text == "false" { return .Some(false); }
+        .None
+    };
+};
+
+pub impl String as Parsable {
+    parse := fn(text: String): Option<Self> {
+        .Some(text)
+    };
+};
+
+pub impl SignedInt64 as Parsable {
+    parse := fn(text: String): Option<Self> {
+        res := text.toInt();
+        if res.ok { .Some(res.value) } else { .None }
+    };
+};
+
+pub impl SignedInt32 as Parsable {
+    parse := fn(text: String): Option<Self> {
+        res := text.toInt();
+        if not res.ok { return .None; }
+        if res.value < cast<Int>(SignedInt32.MIN) or res.value > cast<Int>(SignedInt32.MAX) { return .None; }
+        .Some(cast<Self>(res.value))
+    };
+};
+
+pub impl SignedInt16 as Parsable {
+    parse := fn(text: String): Option<Self> {
+        res := text.toInt();
+        if not res.ok { return .None; }
+        if res.value < cast<Int>(SignedInt16.MIN) or res.value > cast<Int>(SignedInt16.MAX) { return .None; }
+        .Some(cast<Self>(res.value))
+    };
+};
+
+pub impl SignedInt8 as Parsable {
+    parse := fn(text: String): Option<Self> {
+        res := text.toInt();
+        if not res.ok { return .None; }
+        if res.value < cast<Int>(SignedInt8.MIN) or res.value > cast<Int>(SignedInt8.MAX) { return .None; }
+        .Some(cast<Self>(res.value))
+    };
+};
+
+pub impl UnsignedInt64 as Parsable {
+    parse := fn(text: String): Option<Self> {
+        parseUnsigned64(text)
+    };
+};
+
+pub impl UnsignedInt32 as Parsable {
+    parse := fn(text: String): Option<Self> {
+        match parseUnsigned64(text) {
+            .None { .None }
+            .Some(v) {
+                if v > cast<UnsignedInt64>(UnsignedInt32.MAX) { .None } else { .Some(cast<Self>(v)) }
+            }
+        }
+    };
+};
+
+pub impl UnsignedInt16 as Parsable {
+    parse := fn(text: String): Option<Self> {
+        match parseUnsigned64(text) {
+            .None { .None }
+            .Some(v) {
+                if v > cast<UnsignedInt64>(UnsignedInt16.MAX) { .None } else { .Some(cast<Self>(v)) }
+            }
+        }
+    };
+};
+
+pub impl UnsignedInt8 as Parsable {
+    parse := fn(text: String): Option<Self> {
+        match parseUnsigned64(text) {
+            .None { .None }
+            .Some(v) {
+                if v > cast<UnsignedInt64>(UnsignedInt8.MAX) { .None } else { .Some(cast<Self>(v)) }
+            }
+        }
+    };
+};
+
+pub impl Float64 as Parsable {
+    parse := fn(text: String): Option<Self> {
+        parseFloat64(text)
+    };
+};
+
+pub impl Float32 as Parsable {
+    parse := fn(text: String): Option<Self> {
+        match parseFloat64(text) {
+            .None { .None }
+            .Some(v) { .Some(cast<Self>(v)) }
+        }
+    };
+};

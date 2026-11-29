@@ -1,0 +1,148 @@
+/* Standard duplication (`Cloneable`) and default-construction (`Defaultable`) contracts. */
+
+{ Option } := import "./option";
+{ List } := import "./list";
+{ Array } := import "./array";
+{ Map } := import "./map";
+{ Set } := import "./set";
+
+/** Explicit value-duplication contract. */
+pub Cloneable := interface {
+    clone: fn(self: Self): Self;
+};
+
+/** Default value construction contract. */
+pub Defaultable := interface {
+    default: fn(): Self;
+};
+
+/** Duplicates a `Cloneable` value. */
+pub cloneValue := fn<T: Type<Cloneable>>(value: T): T {
+    value.clone()
+};
+
+/** Constructs the default value for any `Defaultable` type `T`. */
+pub defaultValue := fn<T: Type<Defaultable>>(): T {
+    T.default()
+};
+
+/* --- Signed integer conformances --- */
+
+pub impl SignedInt1 as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl SignedInt2 as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl SignedInt4 as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl SignedInt8 as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl SignedInt16 as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl SignedInt32 as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl SignedInt64 as Cloneable { clone := fn(self: Self): Self { self }; };
+
+pub impl SignedInt1 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
+pub impl SignedInt2 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
+pub impl SignedInt4 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
+pub impl SignedInt8 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
+pub impl SignedInt16 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
+pub impl SignedInt32 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
+pub impl SignedInt64 as Defaultable { default := fn(): Self { 0 }; };
+
+/* --- Unsigned integer conformances --- */
+
+pub impl UnsignedInt1 as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl UnsignedInt2 as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl UnsignedInt4 as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl UnsignedInt8 as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl UnsignedInt16 as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl UnsignedInt32 as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl UnsignedInt64 as Cloneable { clone := fn(self: Self): Self { self }; };
+
+pub impl UnsignedInt1 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
+pub impl UnsignedInt2 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
+pub impl UnsignedInt4 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
+pub impl UnsignedInt8 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
+pub impl UnsignedInt16 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
+pub impl UnsignedInt32 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
+pub impl UnsignedInt64 as Defaultable { default := fn(): Self { cast<Self>(0) }; };
+
+/* --- Floating-point conformances --- */
+
+pub impl Float8 as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl Float16 as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl Float32 as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl Float64 as Cloneable { clone := fn(self: Self): Self { self }; };
+
+pub impl Float8 as Defaultable { default := fn(): Self { cast<Self>(0.0) }; };
+pub impl Float16 as Defaultable { default := fn(): Self { cast<Self>(0.0) }; };
+pub impl Float32 as Defaultable { default := fn(): Self { cast<Self>(0.0) }; };
+pub impl Float64 as Defaultable { default := fn(): Self { 0.0 }; };
+
+/* --- Bool, String, and built-in container conformances --- */
+
+pub impl Bool as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl Bool as Defaultable { default := fn(): Self { false }; };
+
+pub impl String as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl String as Defaultable { default := fn(): Self { "" }; };
+
+pub impl<T: Type> Option<T> as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl<T: Type> Option<T> as Defaultable { default := fn(): Self { .None }; };
+
+pub impl<T: Type> List<T> as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl<T: Type> List<T> as Defaultable {
+    default := fn(): Self {
+        mut out: List<T> = [];
+        out
+    };
+};
+
+pub impl<K: Type, V: Type> Map<K, V> as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl<K: Type, V: Type> Map<K, V> as Defaultable {
+    default := fn(): Self {
+        out: Map<K, V>;
+        out
+    };
+};
+
+pub impl<T: Type> Set<T> as Cloneable { clone := fn(self: Self): Self { self }; };
+pub impl<T: Type> Set<T> as Defaultable {
+    default := fn(): Self {
+        out: Set<T>;
+        out
+    };
+};
+
+/* --- Contract-powered container helpers --- */
+
+/** Creates a `List<T>` containing `count` clones of `item` (empty when `count <= 0`). */
+pub repeatCloned := fn<T: Type<Cloneable>>(item: T, count: Int): List<T> {
+    mut out: List<T> = [];
+    if count <= 0 { return out; }
+    loop 0..count {
+        mut out.pushBack(item.clone());
+    }
+    out
+};
+
+/** Creates a `List<T>` containing `count` default values of `T` (empty when `count <= 0`). */
+pub repeatDefault := fn<T: Type<Defaultable>>(count: Int): List<T> {
+    mut out: List<T> = [];
+    if count <= 0 { return out; }
+    loop 0..count {
+        mut out.pushBack(T.default());
+    }
+    out
+};
+
+/** Constructs a fixed-length array `[T; N]` populated with `T.default()`. */
+pub defaultArray := fn<T: Type<Defaultable>, N: Int>(): [T; N] {
+    mut out: [T; N];
+    loop 0..N as i {
+        out[i] = T.default();
+    }
+    out
+};
+
+/** Overwrites every element of fixed-length array `values` with a fresh `item.clone()`. */
+pub fillArrayCloned := fn<T: Type<Cloneable>, N: Int>(values: mut [T; N], item: T): Unit {
+    loop 0..values.length() as i {
+        values[i] = item.clone();
+    }
+};

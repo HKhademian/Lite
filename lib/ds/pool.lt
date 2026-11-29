@@ -1,5 +1,7 @@
 /* Fixed-capacity generational slot and typed object pools with O(1) packed free-list reuse. */
 
+{ Cloneable, Defaultable } := import "type/cloneable";
+
 GEN_MASK := cast<Int>(Int32.MAX);
 ALIVE_BIT := GEN_MASK + 1;
 
@@ -162,6 +164,16 @@ pub Pool<T>.acquire := fn(p: mut Self, value: T): Handle {
 pub Pool<T>.tryInsert := fn(p: mut Self, value: T): Option<Handle> {
     if p.freeList.length() == 0 { return .None; }
     .Some(mut p.acquire(value))
+};
+
+/** Acquires a slot initialized with `T.default()` in O(1), or returns `Handle.INVALID` when full. */
+pub Pool<T: Type<Defaultable>>.acquireDefault := fn(p: mut Self): Handle {
+    mut p.acquire(T.default())
+};
+
+/** Acquires a slot initialized with `value.clone()` in O(1), or returns `Handle.INVALID` when full. */
+pub Pool<T: Type<Cloneable>>.acquireCloned := fn(p: mut Self, value: T): Handle {
+    mut p.acquire(value.clone())
 };
 
 /** True when `h` points to a live slot in `p`. */

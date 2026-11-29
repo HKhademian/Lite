@@ -1,6 +1,7 @@
 /** Generic flat-backed 2D grids (`ds/grid`) for tilemaps, cellular automata, and board games. */
 
 diag := import "core/diag";
+{ Cloneable, Defaultable } := import "type/cloneable";
 { Equatable } := import "type/comparable";
 { Index, IndexMut } := import "type/indexable";
 
@@ -104,6 +105,28 @@ pub Grid<T: Type<Equatable>>.countValue := fn(g: Self, target: T): Int {
         if v == target { total += 1; }
     }
     total
+};
+
+/** Creates a `width x height` grid filled with `T.default()` cells. */
+pub Grid<T: Type<Defaultable>>.createDefault := fn(width: Int, height: Int): Self {
+    w := if width < 1 { 1 } else { width };
+    h := if height < 1 { 1 } else { height };
+    total := w * h;
+    mut buf: List<T> = [];
+    loop 0..total {
+        mut buf.pushBack(T.default());
+    }
+    Self { width = w, height = h, data = buf }
+};
+
+/** Resets every cell in `g` to a fresh `fill.clone()`. */
+pub Grid<T: Type<Cloneable>>.fillCloned := fn(g: mut Self, fill: T): Unit {
+    mut buf: List<T> = g.data;
+    total := g.width * g.height;
+    loop 0..total as i {
+        mut buf.setAt(i, fill.clone());
+    }
+    g.data = buf;
 };
 
 /** Read-only 2D coordinate indexing `grid[(x = col, y = row)]`. */

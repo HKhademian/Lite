@@ -1,0 +1,121 @@
+/* Standard lossless (`Into<T>`) and fallible (`TryInto<T, E>`) value conversion contracts. */
+
+{ Error } := import "./error";
+
+/** Lossless value-to-value conversion into target type `T`. */
+pub Into := interface<T: Type> {
+    into: fn(self: Self): T;
+};
+
+/** Fallible value-to-value conversion into target type `T` with typed error `E`. */
+pub TryInto := interface<T: Type, E: Type> {
+    tryInto: fn(self: Self): T ! E;
+};
+
+/** Converts `value` into target type `T` via `Into<T>`. */
+pub convert := fn<T: Type, S: Type<Into<T>>>(value: S): T {
+    value.into()
+};
+
+/** Fallibly converts `value` into target type `T` via `TryInto<T, E>`. */
+pub tryConvert := fn<T: Type, E: Type, S: Type<TryInto<T, E>>>(value: S): T ! E {
+    value.tryInto()
+};
+
+/* --- Lossless numeric widening conformances --- */
+
+pub impl SignedInt8 as Into<SignedInt64> {
+    into := fn(self: Self): SignedInt64 { cast<SignedInt64>(self) };
+};
+
+pub impl SignedInt16 as Into<SignedInt64> {
+    into := fn(self: Self): SignedInt64 { cast<SignedInt64>(self) };
+};
+
+pub impl SignedInt32 as Into<SignedInt64> {
+    into := fn(self: Self): SignedInt64 { cast<SignedInt64>(self) };
+};
+
+pub impl UnsignedInt8 as Into<SignedInt64> {
+    into := fn(self: Self): SignedInt64 { cast<SignedInt64>(self) };
+};
+
+pub impl UnsignedInt16 as Into<SignedInt64> {
+    into := fn(self: Self): SignedInt64 { cast<SignedInt64>(self) };
+};
+
+pub impl UnsignedInt32 as Into<SignedInt64> {
+    into := fn(self: Self): SignedInt64 { cast<SignedInt64>(self) };
+};
+
+pub impl UnsignedInt8 as Into<UnsignedInt64> {
+    into := fn(self: Self): UnsignedInt64 { cast<UnsignedInt64>(self) };
+};
+
+pub impl UnsignedInt16 as Into<UnsignedInt64> {
+    into := fn(self: Self): UnsignedInt64 { cast<UnsignedInt64>(self) };
+};
+
+pub impl UnsignedInt32 as Into<UnsignedInt64> {
+    into := fn(self: Self): UnsignedInt64 { cast<UnsignedInt64>(self) };
+};
+
+pub impl SignedInt32 as Into<Float64> {
+    into := fn(self: Self): Float64 { cast<Float64>(self) };
+};
+
+pub impl Float32 as Into<Float64> {
+    into := fn(self: Self): Float64 { cast<Float64>(self) };
+};
+
+pub impl Bool as Into<SignedInt64> {
+    into := fn(self: Self): SignedInt64 { if self { 1 } else { 0 } };
+};
+
+/* --- Fallible narrowing and parsing conformances --- */
+
+pub impl SignedInt64 as TryInto<UnsignedInt8, Error> {
+    tryInto := fn(self: Self): UnsignedInt8 ! Error {
+        if self < 0 or self > cast<SignedInt64>(UnsignedInt8.MAX) {
+            return .err(Error.new("RangeError", "Int out of Byte range 0..255: " + self.toText()));
+        }
+        cast<UnsignedInt8>(self)
+    };
+};
+
+pub impl SignedInt64 as TryInto<SignedInt32, Error> {
+    tryInto := fn(self: Self): SignedInt32 ! Error {
+        if self < cast<SignedInt64>(SignedInt32.MIN) or self > cast<SignedInt64>(SignedInt32.MAX) {
+            return .err(Error.new("RangeError", "Int out of SignedInt32 range: " + self.toText()));
+        }
+        cast<SignedInt32>(self)
+    };
+};
+
+pub impl SignedInt64 as TryInto<UnsignedInt64, Error> {
+    tryInto := fn(self: Self): UnsignedInt64 ! Error {
+        if self < 0 {
+            return .err(Error.new("RangeError", "negative Int cannot convert to UnsignedInt64: " + self.toText()));
+        }
+        cast<UnsignedInt64>(self)
+    };
+};
+
+pub impl UnsignedInt64 as TryInto<SignedInt64, Error> {
+    tryInto := fn(self: Self): SignedInt64 ! Error {
+        if self > cast<UnsignedInt64>(SignedInt64.MAX) {
+            return .err(Error.new("RangeError", "UnsignedInt64 exceeds SignedInt64.MAX"));
+        }
+        cast<SignedInt64>(self)
+    };
+};
+
+pub impl String as TryInto<SignedInt64, Error> {
+    tryInto := fn(self: Self): SignedInt64 ! Error {
+        parsed := self.toInt();
+        if not parsed.ok {
+            return .err(Error.new("ParseError", "invalid Int text: " + self));
+        }
+        parsed.value
+    };
+};

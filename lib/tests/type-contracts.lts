@@ -1,0 +1,116 @@
+/* Dual-target tests for `type/cloneable`, `type/parsable`, and `type/convertible`. */
+
+test := import "core/test";
+grid := import "ds/grid";
+pool := import "ds/pool";
+{ Cloneable, Defaultable, cloneValue, defaultValue, repeatCloned, repeatDefault, defaultArray, fillArrayCloned } := import "type/cloneable";
+{ Parsable, parseValue } := import "type/parsable";
+{ Into, TryInto, convert, tryConvert } := import "type/convertible";
+
+/* 1. Cloneable & Defaultable on primitives, containers, and custom types */
+test.checkInt("defaultValue Int", 0, defaultValue<Int>());
+test.check("defaultValue Bool", not defaultValue<Bool>());
+test.checkText("defaultValue String", "", defaultValue<String>());
+test.check("defaultValue Option", defaultValue<Option<Int>>().isNone());
+test.checkInt("defaultValue List", 0, defaultValue<List<Int>>().length());
+test.checkInt("cloneValue Int", 77, cloneValue(77));
+test.checkText("cloneValue String", "hi", cloneValue("hi"));
+
+Config := record {
+    name: String;
+    retries: Int;
+};
+
+impl Config as Cloneable {
+    clone := fn(self: Self): Self {
+        Config { name = self.name, retries = self.retries }
+    };
+};
+
+impl Config as Defaultable {
+    default := fn(): Self {
+        Config { name = "default", retries = 3 }
+    };
+};
+
+cfgs := repeatDefault<Config>(2);
+test.checkInt("repeatDefault length", 2, cfgs.length());
+test.checkText("repeatDefault item name", "default", cfgs[0].name);
+test.checkInt("repeatDefault item retries", 3, cfgs[1].retries);
+
+clonedList := repeatCloned(Config { name = "custom", retries = 5 }, 3);
+test.checkInt("repeatCloned length", 3, clonedList.length());
+test.checkInt("repeatCloned item retries", 5, clonedList[2].retries);
+
+mut arr := defaultArray<Config, 2>();
+test.checkText("defaultArray item", "default", arr[0].name);
+fillArrayCloned<Config, 2>(mut arr, Config { name = "filled", retries = 9 });
+test.checkText("fillArrayCloned item", "filled", arr[1].name);
+
+mut g := grid.Grid<Config>.createDefault(2, 2);
+test.checkInt("Grid.createDefault retries", 3, g[(x = 1, y = 1)].retries);
+mut g.fillCloned(Config { name = "tile", retries = 1 });
+test.checkText("Grid.fillCloned name", "tile", g[(x = 0, y = 0)].name);
+
+mut p := pool.Pool<Config>.create(4);
+h1 := mut p.acquireDefault();
+h2 := mut p.acquireCloned(Config { name = "worker", retries = 7 });
+test.checkText("Pool.acquireDefault", "default", p.get(h1).unwrapOr(Config { name = "", retries = 0 }).name);
+test.checkInt("Pool.acquireCloned", 7, p.get(h2).unwrapOr(Config { name = "", retries = 0 }).retries);
+
+/* 2. Parsable on primitives and custom record */
+test.check("parse Bool true", parseValue<Bool>("true").unwrapOr(false));
+test.check("parse Bool false", not parseValue<Bool>("false").unwrapOr(true));
+test.check("parse Bool invalid", parseValue<Bool>("yes").isNone());
+
+test.checkInt("parse Int", -12345, parseValue<Int>("-12345").unwrapOr(0));
+test.check("parse Int invalid", parseValue<Int>("12a").isNone());
+test.checkInt("parse Byte ok", 255, cast<Int>(parseValue<Byte>("255").unwrapOr(cast<Byte>(0))));
+test.check("parse Byte overflow", parseValue<Byte>("256").isNone());
+test.check("parse UnsignedInt64 MAX", parseValue<UnsignedInt64>("18446744073709551615").unwrapOr(cast<UnsignedInt64>(0)) == UnsignedInt64.MAX);
+test.check("parse UnsignedInt64 overflow", parseValue<UnsignedInt64>("18446744073709551616").isNone());
+
+f1 := parseValue<Float>("-12.5").unwrapOr(0.0);
+test.check("parse Float decimal", f1 == -12.5);
+f2 := parseValue<Float>("2.5e2").unwrapOr(0.0);
+test.check("parse Float exponent", f2 == 250.0);
+test.check("parse Float invalid", parseValue<Float>("1.2.3").isNone());
+
+Port := distinct Int;
+impl Port as Parsable {
+    parse := fn(text: String): Option<Self> {
+        match parseValue<Int>(text) {
+            .None { .None }
+            .Some(v) {
+                if v >= 1 and v <= 65535 { .Some(cast<Self>(v)) } else { .None }
+            }
+        }
+    };
+};
+test.checkInt("parse custom Port valid", 8080, cast<Int>(parseValue<Port>("8080").unwrapOr(cast<Port>(0))));
+test.check("parse custom Port out of range", parseValue<Port>("70000").isNone());
+
+/* 3. Into<T> and TryInto<T, E> */
+bVal: Byte = cast<Byte>(200);
+test.checkInt("Byte Into<Int>", 200, convert<Int, Byte>(bVal));
+test.checkInt("Bool Into<Int>", 1, convert<Int, Bool>(true));
+
+f32Val: Float32 = cast<Float32>(1.5);
+f64Val: Float64 = convert<Float64, Float32>(f32Val);
+test.check("Float32 Into<Float64>", f64Val == 1.5);
+
+tryToByte := fn(x: Int): Int {
+    res := tryConvert<Byte, Error, Int>(x) else(_err) { return -1; };
+    cast<Int>(res)
+};
+test.checkInt("Int TryInto<Byte> ok", 42, tryToByte(42));
+test.checkInt("Int TryInto<Byte> range error", -1, tryToByte(300));
+
+parseViaTryInto := fn(s: String): Int {
+    val := tryConvert<Int, Error, String>(s) else(_err) { return -999; };
+    val
+};
+test.checkInt("String TryInto<Int> ok", 512, parseViaTryInto("512"));
+test.checkInt("String TryInto<Int> error", -999, parseViaTryInto("nope"));
+
+test.done("type-contracts");
