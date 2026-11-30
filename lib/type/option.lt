@@ -1,7 +1,9 @@
 /* Core explicit optional value (`Option<T>`) with niche-packed C11 layout when `T` has spare bit patterns. */
 
-diag := import "core/diag";
+{ Bool } := import "./bool";
+{ String } := import "./string";
 { Cloneable, Defaultable } := import "./ops";
+diag := import "core/diag";
 
 /** Explicit optional value: `.None` when absent, `.Some(value)` when present. */
 pub Option := enum<T: Type> {

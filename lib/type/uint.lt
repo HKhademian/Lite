@@ -1,5 +1,8 @@
 /* Built-in unsigned integer types (`UnsignedInt1`..`UnsignedInt64`, `UnsignedInt`, `Nibble`, `Byte`), bounds, and bit intrinsics. */
 
+{ Bool } := import "./bool";
+{ Int } := import "./int";
+{ String } := import "./string";
 { Integer } := import "./ops";
 { Formattable, Debug } := import "./formattable";
 

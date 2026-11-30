@@ -1,5 +1,9 @@
 /* Core explicit reference-counted shared wrapper (`Rc<T>`). */
 
+{ Unit } := import "./unit";
+{ Bool } := import "./bool";
+{ Int } := import "./int";
+
 /** Host-provided reference-counted shared allocation handle `Rc<T>`. */
 pub Rc := distinct<T: Type> #host;
 

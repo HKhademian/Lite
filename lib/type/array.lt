@@ -1,5 +1,9 @@
 /* Core fixed-length array type (`Array<T, N>`) and operations. */
 
+{ Unit } := import "./unit";
+{ Bool } := import "./bool";
+{ Int } := import "./int";
+{ String } := import "./string";
 { Index, IndexMut, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
 { List } := import "./list";
 

@@ -1,6 +1,8 @@
 /* Core String type, Unicode scalar codecs, and UAX #31 identifier classification (hard builtins, soft builtins, pure Lite). */
 
-integer := import "./int";
+{ Unit } := import "./unit";
+{ Bool } := import "./bool";
+{ Int } := import "./int";
 { Byte } := import "./uint";
 { List } := import "./list";
 { Plus, Ordering, Equatable, Comparable, Cloneable, Defaultable, Scalar } := import "./ops";
@@ -544,10 +546,10 @@ pub String.toInt := fn(text: Self): (value: Int, ok: Bool) {
         if not ch.isDigit() { return (value = 0, ok = false); }
         digit := ch.digitValue();
         if negative {
-            if value < (integer.Int64.MIN + digit) / 10 { return (value = 0, ok = false); }
+            if value < (Int.MIN + digit) / 10 { return (value = 0, ok = false); }
             value = value * 10 - digit;
         } else {
-            if value > (integer.Int64.MAX - digit) / 10 { return (value = 0, ok = false); }
+            if value > (Int.MAX - digit) / 10 { return (value = 0, ok = false); }
             value = value * 10 + digit;
         }
         position += 1;

@@ -1,5 +1,7 @@
 /* Standard display (`Formattable`) and diagnostic (`Debug`) text-formatting contracts. */
 
+{ String } := import "./string";
+
 /** Human-readable display formatting contract. */
 pub Formattable := interface {
     toText: fn(self: Self): String;

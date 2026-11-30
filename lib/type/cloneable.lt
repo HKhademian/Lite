@@ -1,6 +1,8 @@
 /* Standard duplication (`Cloneable`) and default-construction (`Defaultable`) contracts and helpers. */
 
 pub { Cloneable, Defaultable } := import "./ops";
+{ Unit } := import "./unit";
+{ Int } := import "./int";
 { List } := import "./list";
 { Array } := import "./array";
 

@@ -1,5 +1,7 @@
 /* Built-in signed integer types (`SignedInt1`..`SignedInt64`, `Int1`..`Int64`, `SignedInt`, `Int`), bounds, and operations. */
 
+{ Bool } := import "./bool";
+{ String } := import "./string";
 { Integer, SignedNumber } := import "./ops";
 { Formattable, Debug } := import "./formattable";
 

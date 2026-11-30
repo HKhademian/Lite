@@ -1,5 +1,8 @@
 /* Core parallel-column structure-of-arrays container (`SoA<R>`) with row operations and zero-copy disjoint column slice views. */
 
+{ Unit } := import "./unit";
+{ Bool } := import "./bool";
+{ Int } := import "./int";
 { Index, IndexMut } := import "./ops";
 
 /** Host-provided parallel-column structure-of-arrays container `SoA<R>`. */

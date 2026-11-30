@@ -1,6 +1,7 @@
 /* Built-in `Bool` type, operations, and standard conformances. */
 
 { Ordering, Equatable, Comparable, Cloneable, Defaultable, Scalar } := import "./ops";
+{ String } := import "./string";
 { Formattable, Debug } := import "./formattable";
 
 /** Host-provided boolean primitive (`true` or `false`). */

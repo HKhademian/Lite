@@ -1,6 +1,7 @@
 /* Indexed access contracts (re-exported from `type/ops`) and half-open `Range`. */
 
 pub { Index, IndexMut } := import "./ops";
+{ Int } := import "./int";
 
 /** Half-open integer index range `[start..end)` passed to `Index<Range, R>` containers. */
 pub Range := record {

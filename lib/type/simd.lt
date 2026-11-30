@@ -1,5 +1,7 @@
 /* Fixed-width portable SIMD vector types (`Simd<T, N>`, `SimdNative<T>`), common lane aliases, and lane operations. */
 
+{ Unit } := import "./unit";
+{ Bool } := import "./bool";
 sliceLib := import "./slice";
 uintLib := import "./uint";
 { Int, Int8, Int16, Int32 } := import "./int";

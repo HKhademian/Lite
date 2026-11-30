@@ -1,5 +1,9 @@
 /* Core dynamic list type (`List<T>`) and operations. */
 
+{ Unit } := import "./unit";
+{ Bool } := import "./bool";
+{ Int } := import "./int";
+{ String } := import "./string";
 { Map } := import "./map";
 { Byte } := import "./uint";
 { Plus, Index, IndexMut, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";

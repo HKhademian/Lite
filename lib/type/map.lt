@@ -1,5 +1,9 @@
 /* Core hash map type (`Map<K, V>`) and operations. */
 
+{ Unit } := import "./unit";
+{ Bool } := import "./bool";
+{ Int } := import "./int";
+{ List } := import "./list";
 { Index, IndexMut, Cloneable, Defaultable } := import "./ops";
 
 /** Host-provided hash map container `Map<K, V>` preserving insertion order. */

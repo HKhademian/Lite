@@ -1,5 +1,9 @@
 /* Layer 0 unified operator, comparison, comparator, and indexing contracts. */
 
+{ Unit } := import "./unit";
+{ Bool } := import "./bool";
+{ Float } := import "./float";
+
 /** Binary addition contract (`+`, `+=`). */
 pub Plus := interface<Rhs: Type, Out: Type> {
     add: fn(self: Self, rhs: Rhs): Out;

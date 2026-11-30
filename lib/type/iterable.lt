@@ -7,6 +7,7 @@
  * - Iteration terminates when `mut it.next()` returns `Option<T>.None`.
  */
 
+{ Int } := import "./int";
 { Option } := import "./option";
 { Range } := import "./indexable";
 { Array } := import "./array";

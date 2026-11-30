@@ -1,5 +1,9 @@
 /* Core zero-copy borrowed contiguous slice type (`Slice<T>`) and operations. */
 
+{ Unit } := import "./unit";
+{ Bool } := import "./bool";
+{ Int } := import "./int";
+{ List } := import "./list";
 { Index, IndexMut } := import "./ops";
 
 /** Host-provided zero-copy borrowed contiguous slice view `Slice<T>`. */

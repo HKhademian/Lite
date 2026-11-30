@@ -1,5 +1,9 @@
 /* Core hash set type (`Set<T>`) and operations. */
 
+{ Unit } := import "./unit";
+{ Bool } := import "./bool";
+{ Int } := import "./int";
+{ List } := import "./list";
 { Cloneable, Defaultable } := import "./ops";
 
 /** Host-provided hash set container `Set<T>` preserving insertion order. */

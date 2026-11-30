@@ -1,6 +1,7 @@
 /* Built-in IEEE-754 floating-point types (`Float8`, `Float16`, `Float32`, `Float64`, `Float`), bounds, and formatting. */
 
 { SignedNumber, Ordering, Comparable } := import "./ops";
+{ String } := import "./string";
 { Formattable, Debug } := import "./formattable";
 
 /** Host-provided 8-bit OCP E4M3 floating-point primitive. */
