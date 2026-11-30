@@ -96,6 +96,28 @@ loop standaloneMods as modPath {
     }
 }
 
+/* The thin contract module and both public paths resolve the same Scalar conformance. */
+scalarFacadeSrc := [
+"{ outputLine } := import \"core/io\";",
+"{ Int } := import \"type/int\";",
+"{ Unit } := import \"type/unit\";",
+"{ Scalar } := import \"type/ops\";",
+"{ PublicScalar = Scalar } := import \"type/scalar\";",
+"{ DirectScalar = Scalar } := import \"type/ops/scalar\";",
+"takeOps := fn<T: Type<Scalar>>(): Int { 1 };",
+"takePublic := fn<T: Type<PublicScalar>>(): Int { 2 };",
+"takeDirect := fn<T: Type<DirectScalar>>(): Int { 3 };",
+"outputLine(takeOps<Unit>(), takePublic<Unit>(), takeDirect<Unit>(), takeOps<Int>());"
+].join("\n");
+runBothAsan("scalar contract and facades", scalarFacadeSrc, "1 2 3 1\n");
+rejectBoth("scalar facade rejects nonconformance", [
+"{ Int } := import \"type/int\";",
+"{ Scalar } := import \"type/ops\";",
+"Plain := record { x: Int; };",
+"take := fn<T: Type<Scalar>>(): Int { 1 };",
+"value := take<Plain>();"
+].join("\n"), "type Plain does not satisfy constraint Scalar");
+
 /* 1. Grouping hierarchy, constraintIsSubset forwarding, and interface-owner comptime bounds */
 hierarchySrc := [
 "io := import \"core/io\";",

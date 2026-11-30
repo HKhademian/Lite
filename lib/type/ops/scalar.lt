@@ -1,0 +1,2 @@
+/** Any scalar primitive type (`Bool`, `Number`, `String`, `Unit`). */
+pub Scalar := interface {};

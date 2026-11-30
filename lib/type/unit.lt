@@ -1,6 +1,6 @@
 /* Built-in unit and bottom types (`Unit`, `Never`). */
 
-{ Scalar } := import "./ops";
+{ Scalar } := import "./ops/scalar";
 
 /** Host-provided zero-sized unit type whose only value is `()`. */
 pub Unit := distinct #host;

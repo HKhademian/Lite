@@ -3,6 +3,7 @@
 { Unit } := import "./unit";
 { Bool } := import "./bool";
 { Float } := import "./float";
+pub { Scalar } := import "./ops/scalar";
 
 /** Binary addition contract (`+`, `+=`). */
 pub Plus := interface<Rhs: Type, Out: Type> {
@@ -144,9 +145,6 @@ pub SignedNumber := interface {};
 
 /** Any signed/unsigned integer or binary floating-point scalar type. */
 pub Number := interface {};
-
-/** Any scalar primitive type (`Bool`, `Number`, `String`, `Unit`). */
-pub Scalar := interface {};
 
 pub impl Integer as Number {};
 pub impl SignedNumber as Number {};

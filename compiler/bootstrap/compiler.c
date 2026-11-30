@@ -16109,7 +16109,7 @@ static int64_t lt_fn_lib_s_type_s_ops__tp_SignedNumber_op_abs__G_Int(int64_t lit
     (void)lite_value;
     int64_t lite_z = INT64_C(0);
     (void)lite_z;
-    return (((lite_value) < (lite_z)) ? lt_checked_negate(lite_value, 5177) : lite_value);
+    return (((lite_value) < (lite_z)) ? lt_checked_negate(lite_value, 5118) : lite_value);
 }
 
 static int64_t lt_fn_lib_s_type_s_ops__tp_Comparable_op_min__G_Int(int64_t lite_a, int64_t lite_b) {
