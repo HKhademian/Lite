@@ -301,13 +301,16 @@ test('a modified bootstrap seed fails explicitly without executing T00', () => {
 
 test('selected compiler build exposes its imported source dependencies', () => {
   const selected = buildCompiler('ts');
-  assert.deepEqual(selected.dependencies.slice(0, 6), [
+  assert.deepEqual(selected.dependencies.slice(0, 4), [
     'lib/lite/compiler/ts-root.lts', '$preload.lt', 'lib/lite/compiler/driver-ts.lt',
-    'lib/core/io.lt', 'lib/lite/compiler/frontend.lt', 'lib/lite/compiler/modules.lt',
+    'lib/core/io.lt',
   ]);
   assert.ok(!selected.dependencies.includes('lib/$preload.lt'));
   assert.ok(!selected.dependencies.includes('lib/type/scalar.lt'));
   assert.ok(!selected.dependencies.includes('lib/type/collection.lt'));
+  assert.ok(!selected.dependencies.includes('lib/type/rc.lt'));
+  assert.ok(!selected.dependencies.includes('lib/type/simd.lt'));
+  assert.ok(!selected.dependencies.includes('lib/type/soa.lt'));
   assert.ok(selected.dependencies.includes('lib/type/int.lt'));
   assert.ok(selected.dependencies.includes('lib/type/list.lt'));
   assert.ok(selected.dependencies.includes('lib/type/set.lt'));
@@ -405,12 +408,27 @@ test('imported C compiler source hashes transitive files and invalidates its cac
     const cache = join(directory, 'dist/compiler-cache');
     const entries = () => readdirSync(cache).filter(name => name !== 'selection' && !name.startsWith('build-'));
     assert.equal(entries().length, 1);
+    const ioTransitiveDeps = [
+      'lib/core/io.lt',
+      'lib/type/unit.lt',
+      'lib/type/bool.lt',
+      'lib/type/int.lt',
+      'lib/type/float.lt',
+      'lib/type/string.lt',
+      'lib/type/list.lt',
+      'lib/type/map.lt',
+      'lib/type/uint.lt',
+      'lib/type/indexable.lt',
+      'lib/type/comparable.lt',
+      'lib/type/number.lt',
+      'lib/type/slice.lt',
+    ];
     const provenance = JSON.parse(readFileSync(join(cache, entries()[0]!, 'provenance.json'), 'utf8')) as { dependencies: string[] };
     assert.deepEqual(provenance.dependencies, [
       'lib/lite/compiler/fixture-root.lts',
       '$preload.lt',
       'lib/lite/compiler/fixture-c.lts',
-      'lib/core/io.lt',
+      ...ioTransitiveDeps,
     ]);
     writeFileSync(join(directory, 'lib/lite/compiler/fixture-c.lts'), 'io := import "core/io"; source := io.inputAll(); io.outputLine("changed nested C");');
     const changed = invoke(directory, 'io := import "core/io"; io.outputLine(42);', 'c');
@@ -434,7 +452,7 @@ test('imported C compiler source hashes transitive files and invalidates its cac
     const expectedRemovedDeps = [
       'lib/lite/compiler/fixture-root.lts',
       '$preload.lt',
-      'lib/core/io.lt',
+      ...ioTransitiveDeps,
     ];
     const removedProvenance = afterRemoval.map(name => JSON.parse(readFileSync(join(cache, name, 'provenance.json'), 'utf8')) as { dependencies: string[] })
       .find(item => item.dependencies.length === expectedRemovedDeps.length && expectedRemovedDeps.every((dep, idx) => item.dependencies[idx] === dep));
