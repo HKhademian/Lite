@@ -226,12 +226,10 @@ test.checkInt("copy cComp", 0, _cpCComp.status);
 
 hostScalarAdd := [
 "",
-"{ Plus, Neg } := import \"./ops\";",
-"pub HostArith := interface {};",
-"pub impl HostArith as Plus<Self, Self> #host;",
-"pub impl HostArith as Neg<Self> #host;",
-"pub impl Int as HostArith {};",
-"pub impl UnsignedInt32 as HostArith {};"
+"{ Neg } := import \"./ops\";",
+"pub HostNegOnly := interface {};",
+"pub impl HostNegOnly as Neg<Self> #host;",
+"pub impl UnsignedInt32 as HostNegOnly {};"
 ].join("\n") + "\n";
 origScalar := fs.readText(path.join(hostRoot, "lib/type/scalar.lt")).text;
 _wrHostScalar := fs.writeText(path.join(hostRoot, "lib/type/scalar.lt"), origScalar + hostScalarAdd);
@@ -242,7 +240,6 @@ _wrHostOpsPass := fs.writeText(hostOpsPassMain, [
 "io := import \"core/io\";",
 "{ Int } := import \"type/int\";",
 "{ Plus, Neg } := import \"type/ops\";",
-"{ HostArith } := import \"type/scalar\";",
 "genAdd := fn<T: Type<Plus<T, T>>>(a: T, b: T): T { a.add(b) };",
 "genNeg := fn<T: Type<Neg<T>>>(a: T): T { a.neg() };",
 "io.outputLine(\"hostops\", genAdd(3, 9), genNeg(7), (5).add(8), (4).neg());"
@@ -266,7 +263,7 @@ hostOpsRejectUnsigned := path.join(hostRoot, "rej_u.lts");
 _wrRejU := fs.writeText(hostOpsRejectUnsigned, [
 "{ UnsignedInt32 } := import \"type/uint\";",
 "{ Neg } := import \"type/ops\";",
-"{ HostArith } := import \"type/scalar\";",
+"{ HostNegOnly } := import \"type/scalar\";",
 "genNeg := fn<T: Type<Neg<T>>>(a: T): T { a.neg() };",
 "u: UnsignedInt32 = 3;",
 "_ := genNeg(u);"

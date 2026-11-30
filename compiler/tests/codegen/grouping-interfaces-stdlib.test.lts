@@ -1,0 +1,206 @@
+/* Stage 4: Grouping interfaces, comptime bounds, transitive constraints, Neg exclusion on UnsignedInteger, List/String Plus, #host container impls, and standalone type modules (TS + C11 + ASan/UBSan). */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "../../../tools/src/internal/project";
+compilerBuild := import "../../../tools/src/internal/compiler-build";
+compilerTest := import "../../../tools/src/internal/compiler-test";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+
+selTs := compilerBuild.buildCompiler(root, "ts");
+test.check("build TS compiler: " + selTs.error, selTs.ok);
+selC := compilerBuild.buildCompiler(root, "c");
+test.check("build C compiler: " + selC.error, selC.ok);
+tsComp := selTs.path;
+cComp := selC.path;
+ccProbe := compilerTest.probeCc();
+
+compileAndRunCAsan := fn(cCode: String, cc: String): compilerTest.RunOutput {
+    tmpRes := fs.makeTempDir("lite-stage4-casan-");
+    test.check("makeTempDir asan", tmpRes.ok);
+    workDir := tmpRes.path;
+    cPath := path.join(workDir, "artifact.c");
+    exePath := path.join(workDir, "artifact");
+    _wc := fs.writeText(cPath, cCode);
+    ccOut := path.join(workDir, "cc.stdout");
+    ccErr := path.join(workDir, "cc.stderr");
+    emptyStrs: List<String> = [];
+    emptyBytes: List<Int> = [];
+    ccArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", cPath, "-o", exePath, "-lm"];
+    ccRes := proc.runBytes(cc, ccArgs, workDir, emptyStrs, 30000, emptyBytes, ccOut, ccErr);
+    if ccRes.status =!= 0 {
+        msg := fs.readText(ccErr).text;
+        _rmCc := fs.remove(workDir);
+        test.check("ASan cc failed: " + msg, false);
+    }
+    runOut := path.join(workDir, "run.stdout");
+    runErr := path.join(workDir, "run.stderr");
+    ran := proc.runBytes(exePath, emptyStrs, workDir, emptyStrs, 10000, emptyBytes, runOut, runErr);
+    outText := fs.readText(runOut).text;
+    errText := fs.readText(runErr).text;
+    _rm := fs.remove(workDir);
+    compilerTest.RunOutput { status = ran.status, stdout = outText, stderr = errText }
+};
+
+runBothAsan := fn(label: String, src: String, expectedStdout: String): Unit {
+    tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, label + "-ts.lts");
+    test.checkInt(label + " ts status: " + tsRes.stderr, 0, tsRes.status);
+    test.checkText(label + " ts stderr", "", tsRes.stderr);
+    test.checkText(label + " ts stdout", expectedStdout, tsRes.stdout);
+    if ccProbe.available {
+        cEmit := compilerTest.compileStdin(root, cComp, src, label + "-c.lts");
+        test.checkInt(label + " c emit: " + cEmit.stderr, 0, cEmit.status);
+        cRun := compilerTest.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
+        test.checkInt(label + " c run: " + cRun.stderr, 0, cRun.status);
+        test.checkText(label + " c stderr", "", cRun.stderr);
+        test.checkText(label + " c stdout parity", expectedStdout, cRun.stdout);
+
+        cSan := compileAndRunCAsan(cEmit.stdout, ccProbe.cc);
+        test.checkInt(label + " ASan/UBSan: " + cSan.stderr, 0, cSan.status);
+        test.checkText(label + " ASan stdout parity", expectedStdout, cSan.stdout);
+    }
+};
+
+rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
+    compilerTest.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
+    if ccProbe.available {
+        compilerTest.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
+    }
+};
+
+/* 0. Core Layer 0-1 refactored modules compile standalone on TS & C11 under empty root $preload.lt */
+standaloneMods: List<String> = [
+    "lib/type/ops.lt",
+    "lib/type/formattable.lt",
+    "lib/type/number.lt",
+    "lib/type/scalar.lt",
+    "lib/type/error.lt",
+    "lib/type/cloneable.lt",
+];
+loop standaloneMods as modPath {
+    modSrc := fs.readText(path.join(root, modPath)).text;
+    tsChk := compilerTest.compileStdin(root, tsComp, modSrc, modPath);
+    test.checkInt(modPath + " standalone ts: " + tsChk.stderr, 0, tsChk.status);
+    if ccProbe.available {
+        cChk := compilerTest.compileStdin(root, cComp, modSrc, modPath);
+        test.checkInt(modPath + " standalone c: " + cChk.stderr, 0, cChk.status);
+    }
+}
+
+/* 1. Grouping hierarchy, constraintIsSubset forwarding, and interface-owner comptime bounds */
+hierarchySrc := [
+"io := import \"core/io\";",
+"{ Int, Int8, SignedInteger, UnsignedInt16, Byte, SignedNumber, Floating, Number, Scalar, Float } := import \"type/scalar\";",
+"{ Formattable } := import \"type/formattable\";",
+"{ Vec } := import \"math/vector\";",
+"",
+"addAsNum := fn<U: Type<Number>>(a: U, b: U): U { a + b };",
+"negAsSigned := fn<S: Type<SignedNumber>>(a: S): S { -a };",
+"normVec := fn<F: Type<Floating>>(x: F, y: F): F {",
+"    v := Vec<F, 2> { data = [x, y] };",
+"    s := addAsNum(v[0], v[1]);",
+"    negAsSigned(s)",
+"};",
+"isScalar := fn<S: Type<Scalar>>(): Int { 1 };",
+"",
+"io.outputLine(Int8.MIN, Int8.MAX, UnsignedInt16.MAX, Byte.MAX, Int.MIN < Int.MAX, normVec(1.5, 2.5), addAsNum(3, 4), negAsSigned(-9), isScalar<String>(), isScalar<Unit>(), isScalar<Bool>(), isScalar<Int>());"
+].join("\n");
+runBothAsan("stage4-hierarchy-and-bounds", hierarchySrc, "-128 127 65535 255 true -4 7 9 1 1 1 1\n");
+
+/* 2. UnsignedInteger strictly excludes Neg<Self> (-u and generic Neg constraint) */
+rejectBoth("unsigned-literal-neg", [
+"{ Byte } := import \"type/uint\";",
+"b: Byte = 3;",
+"_ := -b;"
+].join("\n"), "negate");
+
+rejectBoth("unsigned-generic-neg-constraint", [
+"{ UnsignedInt64 } := import \"type/uint\";",
+"{ Neg } := import \"type/ops\";",
+"f := fn<T: Type<Neg<T>>>(x: T): T { -x };",
+"u: UnsignedInt64 = 5;",
+"_ := f(u);"
+].join("\n"), "does not satisfy constraint Neg");
+
+/* 3. List<T> + List<T> (including heap-owning String elements) and String + String via Plus */
+plusConcatSrc := [
+"io := import \"core/io\";",
+"{ Int } := import \"type/int\";",
+"{ String } := import \"type/string\";",
+"{ List } := import \"type/list\";",
+"{ Plus } := import \"type/ops\";",
+"",
+"concatAny := fn<T: Type<Plus<T, T>>>(a: T, b: T): T { a + b };",
+"aNums: List<Int> = [1, 2];",
+"bNums: List<Int> = [3, 4];",
+"nums := concatAny(aNums, bNums);",
+"aWords: List<String> = [\"alpha\", \"beta\"];",
+"bWords: List<String> = [\"gamma\"];",
+"words := concatAny(aWords, bWords);",
+"text := concatAny(\"lite\", \"script\");",
+"io.outputLine(nums.length(), nums[3], words.length(), words[0], words[2], text);"
+].join("\n");
+runBothAsan("stage4-list-and-string-plus", plusConcatSrc, "4 4 3 alpha gamma litescript\n");
+
+/* 4. Co-located #host Index/IndexMut across Map, Slice, SoA, Simd and Cloneable/Defaultable across Array, Option, List, Map, Set */
+containersSrc := [
+"io := import \"core/io\";",
+"{ Int } := import \"type/int\";",
+"{ Bool } := import \"type/bool\";",
+"{ String } := import \"type/string\";",
+"{ Option } := import \"type/option\";",
+"{ List } := import \"type/list\";",
+"{ Map } := import \"type/map\";",
+"{ Set } := import \"type/set\";",
+"{ Slice } := import \"type/slice\";",
+"{ Simd } := import \"type/simd\";",
+"{ SoA } := import \"type/soa\";",
+"{ Index, IndexMut, Cloneable, Defaultable } := import \"type/ops\";",
+"",
+"Row := record { k: Int; label: String; };",
+"readAt := fn<K: Type, V: Type, C: Type<Index<K, V>>>(c: C, key: K): V { c.getIndex(key) };",
+"writeAt := fn<K: Type, V: Type, C: Type<IndexMut<K, V>>>(c: mut C, key: K, v: V): Unit { mut c.setIndex(key, v); };",
+"dupVal := fn<T: Type<Cloneable>>(v: T): T { v.clone() };",
+"mkDef := fn<T: Type<Defaultable>>(): T { T.default() };",
+"",
+"mut m: Map<String, Int> = mkDef<Map<String, Int>>();",
+"writeAt<String, Int, Map<String, Int>>(mut m, \"a\", 10);",
+"writeAt<String, Int, Map<String, Int>>(mut m, \"a\", 42);",
+"mClone := dupVal(m);",
+"",
+"mut xs: List<Int> = [1, 2, 3];",
+"slRead := do {",
+"    mut sl := (mut xs)[0..3];",
+"    writeAt<Int, Int, Slice<Int>>(mut sl, 1, 99);",
+"    readAt<Int, Int, Slice<Int>>(sl, 1)",
+"};",
+"",
+"mut s: SoA<Row> = SoA<Row>.create();",
+"mut s.pushBack(Row { k = 5, label = \"five\" });",
+"writeAt<Int, Row, SoA<Row>>(mut s, 0, Row { k = 7, label = \"seven\" });",
+"rowRead := readAt<Int, Row, SoA<Row>>(s, 0);",
+"",
+"vec := Simd<Int, 4>.fromArray([11, 22, 33, 44]);",
+"lane2 := readAt<Int, Int, Simd<Int, 4>>(vec, 2);",
+"",
+"defArr := mkDef<[Int; 3]>();",
+"arrClone := dupVal([3, 6, 9]);",
+"defOpt := mkDef<Option<Int>>();",
+"optClone := dupVal(Option<Int>.Some(8));",
+"defSet := mkDef<Set<Int>>();",
+"mut st: Set<Int> = [4, 5];",
+"stClone := dupVal(st);",
+"io.outputLine(m[\"a\"], mClone[\"a\"], slRead, xs[1], rowRead.k, rowRead.label, lane2, defArr[0], arrClone[2], defOpt.isNone(), optClone.unwrapOr(0), defSet.size(), stClone.size());"
+].join("\n");
+runBothAsan("stage4-host-containers", containersSrc, "42 42 99 99 7 seven 33 0 9 true 8 0 2\n");
+
+test.done("grouping-interfaces-stdlib");

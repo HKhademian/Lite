@@ -416,11 +416,10 @@ test('imported C compiler source hashes transitive files and invalidates its cac
       'lib/type/float.lt',
       'lib/type/string.lt',
       'lib/type/list.lt',
+      'lib/type/ops.lt',
+      'lib/type/formattable.lt',
       'lib/type/map.lt',
       'lib/type/uint.lt',
-      'lib/type/indexable.lt',
-      'lib/type/comparable.lt',
-      'lib/type/number.lt',
       'lib/type/slice.lt',
     ];
     const provenance = JSON.parse(readFileSync(join(cache, entries()[0]!, 'provenance.json'), 'utf8')) as { dependencies: string[] };
