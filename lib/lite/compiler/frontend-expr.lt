@@ -14472,7 +14472,7 @@ collectClosedBuildIfaceConcretes := fn(ifaceKind: String): List<String> {
     var ii := 0;
     loop ii < interfaces.implCount() {
         impDef := interfaces.getImpl(ii);
-        if impDef.genericParams == "" and impDef.ifaceKey == iKey and not out.contains(impDef.targetPattern) {
+        if impDef.genericParams == "" and not types.isInterfaceKind(impDef.targetPattern) and not out.contains(impDef.targetPattern) {
             if types.findImplForConcrete(impDef.targetPattern, ifaceKind).found {
                 mut out.pushBack(impDef.targetPattern);
             }
@@ -20544,11 +20544,11 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
             if isModuleFn {
                 calleeDisplay = left.textValue;
                 if left.code.startsWithAt(0, "$hoststatic:") {
-                    hsParts := left.code.split("\n");
-                    hsType := hsParts[1];
-                    hsFnKey := hsParts[2];
-                    hsImplIdx := syntax.parseDigits(hsParts[3], 0, hsParts[3].length());
-                    hsErrPos := syntax.parseDigits(hsParts[4], 0, hsParts[4].length());
+                    hsParts := left.code.slice(12, left.code.length()).split("\n");
+                    hsType := hsParts[0];
+                    hsFnKey := hsParts[1];
+                    hsImplIdx := syntax.parseDigits(hsParts[2], 0, hsParts[2].length());
+                    hsErrPos := syntax.parseDigits(hsParts[3], 0, hsParts[3].length());
                     if hsFnKey =!= "$hostimpl:Defaultable.default" {
                         syntax.failAt(source, hsErrPos, prefix, "internal error: unsupported #host static method " + hsFnKey);
                     }

@@ -1905,6 +1905,7 @@ pub isCoreBuiltinOwnerKind := fn(moduleIdentity: String, ownerKey: String): Bool
     if moduleIdentity == "lite.type.int.v1" { return numeric.isSignedIntKind(ownerKey); }
     if moduleIdentity == "lite.type.uint.v1" { return numeric.isUnsignedIntKind(ownerKey); }
     if moduleIdentity == "lite.type.array.v1" { return ownerKey == "Array"; }
+    if moduleIdentity == "lite.type.error.v1" { return ownerKey == "Record:type/error#0#Error"; }
     false
 };
 
@@ -8920,6 +8921,12 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
     if source.startsWithAt(start, "Enum<") {
         end := skipKindToken(source, start);
         if end > start + 6 and source.at(end - 1) == ">" {
+            return (ok = true, kind = source.slice(start, end), next = end);
+        }
+    }
+    if source.startsWithAt(start, "Iface<") or source.startsWithAt(start, "Dyn<") {
+        end := skipKindToken(source, start);
+        if end > start + 4 and source.at(end - 1) == ">" {
             return (ok = true, kind = source.slice(start, end), next = end);
         }
     }
