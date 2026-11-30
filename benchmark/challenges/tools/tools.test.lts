@@ -4,6 +4,7 @@ fs := import "core/file";
 path := import "core/path";
 test := import "core/test";
 text := import "type/string";
+{ String } := import "type/string";
 cbuild := import "../../../tools/src/internal/challenge-build";
 ch := import "../../../tools/src/internal/challenges";
 project := import "../../../tools/src/internal/project";

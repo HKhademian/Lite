@@ -98,6 +98,8 @@ benchSrc := [
 "crypto := import \"core/crypto\";",
 "io := import \"core/io\";",
 "time := import \"core/time\";",
+"{ Int } := import \"type/int\";",
+"{ List } := import \"type/list\";",
 "mut buf: List<Int> = [];",
 "var i := 0;",
 "loop i < 1048576 {",
