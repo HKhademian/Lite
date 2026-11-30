@@ -433,15 +433,6 @@ softBuiltinAbi := fn(moduleName: String, name: String): (params: String, result:
         if name == "SignedInt64.toText" {
             return (params = "value=" + ir.VALUE_KIND_INT, result = ir.VALUE_KIND_STRING);
         }
-        if name == "SignedInt64.abs" {
-            return (params = "value=" + ir.VALUE_KIND_INT, result = ir.VALUE_KIND_INT);
-        }
-        if name == "SignedInt64.min" or name == "SignedInt64.max" {
-            return (params = "a=" + ir.VALUE_KIND_INT + "|b=" + ir.VALUE_KIND_INT, result = ir.VALUE_KIND_INT);
-        }
-        if name == "SignedInt64.clamp" {
-            return (params = "value=" + ir.VALUE_KIND_INT + "|lo=" + ir.VALUE_KIND_INT + "|hi=" + ir.VALUE_KIND_INT, result = ir.VALUE_KIND_INT);
-        }
     } else if moduleName == "lib/type/uint" {
         u32K := ir.VALUE_KIND_UINT32;
         u64K := ir.VALUE_KIND_UINT64;

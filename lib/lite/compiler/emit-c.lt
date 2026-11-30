@@ -8279,14 +8279,6 @@ cSoftBuiltinExpr := fn(moduleName: String, fnName: String, params: String): Stri
     arg0 := cParamRuntimeAt(params, 0);
     if moduleName == "lib/type/int" {
         if fnName == "SignedInt64.toText" { return "lt_c_int_text(" + arg0 + ")"; }
-        if fnName == "SignedInt64.abs" { return "(" + arg0 + " < 0 ? lt_checked_negate(" + arg0 + ", 0) : " + arg0 + ")"; }
-        if fnName == "SignedInt64.min" { return "(" + arg0 + " < " + cParamRuntimeAt(params, 1) + " ? " + arg0 + " : " + cParamRuntimeAt(params, 1) + ")"; }
-        if fnName == "SignedInt64.max" { return "(" + arg0 + " > " + cParamRuntimeAt(params, 1) + " ? " + arg0 + " : " + cParamRuntimeAt(params, 1) + ")"; }
-        if fnName == "SignedInt64.clamp" {
-            a1 := cParamRuntimeAt(params, 1);
-            a2 := cParamRuntimeAt(params, 2);
-            return "(" + arg0 + " < " + a1 + " ? " + a1 + " : (" + arg0 + " > " + a2 + " ? " + a2 + " : " + arg0 + "))";
-        }
     } else if moduleName == "lib/type/uint" {
         if fnName == "UnsignedInt32.clz" { return "lt_clz((uint64_t)(" + arg0 + "), 32)"; }
         if fnName == "UnsignedInt32.ctz" { return "lt_ctz((uint64_t)(" + arg0 + "), 32)"; }

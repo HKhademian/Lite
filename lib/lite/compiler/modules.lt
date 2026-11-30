@@ -53,26 +53,6 @@ asciiCode := fn(ch: String): Int {
     -1
 }
 
-/** Strict weak lexicographic comparison of two strings via ASCII codes (-1, 0, or 1). */
-compareText := fn(left: String, right: String): Int {
-    leftLen := left.length();
-    rightLen := right.length();
-    limit := if leftLen < rightLen { leftLen } else { rightLen };
-    var index := 0;
-    loop index < limit {
-        leftCh := left.at(index);
-        rightCh := right.at(index);
-        if leftCh =!= rightCh {
-            leftCode := asciiCode(leftCh);
-            rightCode := asciiCode(rightCh);
-            if leftCode < rightCode { return -1; }
-            if leftCode > rightCode { return 1; }
-        }
-        index = index + 1;
-    }
-    if leftLen < rightLen { -1 } else if leftLen > rightLen { 1 } else { 0 }
-}
-
 /** Converts Windows backslashes to forward slashes so path slugs are platform-uniform. */
 normalizeSlashes := fn(path: String): String {
     if path.indexOf("\\", 0) < 0 { return path; }
@@ -266,8 +246,7 @@ moduleLevelForPath := fn(graph: frontend.Items, path: String): Int {
 /** Returns direct dependency indices `[0..count)` sorted deterministically by `(logical, path)`. */
 sortedDepIndices := fn(logicals: List<String>, paths: List<String>, count: Int): List<Int> {
     collections.sortIndicesBy(count, fn(a: Int, b: Int): Bool {
-        cmpLogical := compareText(logicals[a], logicals[b]);
-        if cmpLogical =!= 0 { cmpLogical < 0 } else { compareText(paths[a], paths[b]) <= 0 }
+        if logicals[a] =!= logicals[b] { logicals[a] < logicals[b] } else { paths[a] <= paths[b] }
     })
 }
 
@@ -1148,8 +1127,7 @@ pub moduleItems := fn(graph: frontend.Items): frontend.Items {
         if startLevels[a] =!= startLevels[b] {
             startLevels[a] < startLevels[b]
         } else {
-            cmpLogical := compareText(startLogicals[a], startLogicals[b]);
-            if cmpLogical =!= 0 { cmpLogical < 0 } else { compareText(startPaths[a], startPaths[b]) <= 0 }
+            if startLogicals[a] =!= startLogicals[b] { startLogicals[a] < startLogicals[b] } else { startPaths[a] <= startPaths[b] }
         }
     });
     mut result: frontend.Items = [];

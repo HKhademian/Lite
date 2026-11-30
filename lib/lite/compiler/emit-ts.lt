@@ -3998,14 +3998,6 @@ softBuiltinExpr := fn(moduleName: String, fnName: String, params: String): Strin
         if fnName == "hexDecode" { return "lite$cryptoDecodeBytes(\"hex\", " + arg0 + ")"; }
     } else if moduleName == "lib/type/int" {
         if fnName == "SignedInt64.toText" { return "String(" + arg0 + ")"; }
-        if fnName == "SignedInt64.abs" { return "(" + arg0 + " < 0n ? lite$negateInt(" + arg0 + ", 0) : " + arg0 + ")"; }
-        if fnName == "SignedInt64.min" { return "(" + arg0 + " < " + paramRuntimeAt(params, 1) + " ? " + arg0 + " : " + paramRuntimeAt(params, 1) + ")"; }
-        if fnName == "SignedInt64.max" { return "(" + arg0 + " > " + paramRuntimeAt(params, 1) + " ? " + arg0 + " : " + paramRuntimeAt(params, 1) + ")"; }
-        if fnName == "SignedInt64.clamp" {
-            a1 := paramRuntimeAt(params, 1);
-            a2 := paramRuntimeAt(params, 2);
-            return "(" + arg0 + " < " + a1 + " ? " + a1 + " : (" + arg0 + " > " + a2 + " ? " + a2 + " : " + arg0 + "))";
-        }
     } else if moduleName == "lib/type/uint" {
         if fnName == "UnsignedInt32.clz" { return "lite$clz(" + arg0 + ", 32n)"; }
         if fnName == "UnsignedInt32.ctz" { return "lite$ctz(" + arg0 + ", 32n)"; }
