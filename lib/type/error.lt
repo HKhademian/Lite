@@ -2,6 +2,7 @@
 
 { Int } := import "./int";
 { String } := import "./string";
+{ Formattable, Debug } := import "./formattable";
 
 /** Value-semantic general recoverable error used by `T!` (`T ! Error`). */
 pub Error := record {
@@ -29,4 +30,12 @@ pub Error.format := fn(self: Self): String {
 /** Conversion contract allowing domain error types to propagate into `T!` (`T ! Error`). */
 pub ToError := interface {
     toError: fn(self: Self): Error;
+};
+
+pub impl Error as Formattable {
+    toText := fn(self: Self): String { self.format() };
+};
+
+pub impl Error as Debug {
+    toDebug := fn(self: Self): String { "Error(" + self.format().toDebug() + ")" };
 };

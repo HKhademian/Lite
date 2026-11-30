@@ -1,7 +1,11 @@
 /* Built-in unit and bottom types (`Unit`, `Never`). */
 
+{ Scalar } := import "./ops";
+
 /** Host-provided zero-sized unit type whose only value is `()`. */
 pub Unit := distinct #host;
 
 /** Host-provided uninhabited bottom type produced by diverging expressions (`return`, `break`, `continue`). */
 pub Never := distinct #host;
+
+pub impl Unit as Scalar {};

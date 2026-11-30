@@ -1,5 +1,7 @@
 /* Core zero-copy borrowed contiguous slice type (`Slice<T>`) and operations. */
 
+{ Index, IndexMut } := import "./ops";
+
 /** Host-provided zero-copy borrowed contiguous slice view `Slice<T>`. */
 pub Slice := distinct<T: Type> #host;
 
@@ -28,3 +30,6 @@ pub Slice<T>.splitAt := fn(values: Self, mid: Int): (left: Self, right: Self) #h
 
 /** Materializes an independent owning `List<T>` copy of the elements viewed by `values`. */
 pub Slice<T>.toList := fn(values: Self): List<T> #host;
+
+pub impl<T: Type> Slice<T> as Index<Int, T> #host;
+pub impl<T: Type> Slice<T> as IndexMut<Int, T> #host;

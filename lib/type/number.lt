@@ -1,4 +1,4 @@
-/* Numeric type unions and scalar alias barrel (`SignedInteger`, `UnsignedInteger`, `Integer`, `Floating`, `Number`). */
+/* Numeric grouping contracts and scalar alias barrel (`SignedInteger`, `UnsignedInteger`, `Integer`, `Floating`, `SignedNumber`, `Number`). */
 
 pub {
     SignedInt1,
@@ -33,9 +33,4 @@ pub {
     UnsignedInteger
 } := import "./uint";
 pub { Float8, Float16, Float32, Float64, Float, Floating } := import "./float";
-
-/** Any signed or unsigned integer scalar type. */
-pub Integer := alias SignedInteger | UnsignedInteger;
-
-/** Any signed/unsigned integer or binary floating-point scalar type. */
-pub Number := alias Integer | Floating;
+pub { Integer, SignedNumber, Number } := import "./ops";

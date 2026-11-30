@@ -1,5 +1,8 @@
 /* Built-in IEEE-754 floating-point types (`Float8`, `Float16`, `Float32`, `Float64`, `Float`), bounds, and formatting. */
 
+{ SignedNumber, Ordering, Comparable } := import "./ops";
+{ Formattable, Debug } := import "./formattable";
+
 /** Host-provided 8-bit OCP E4M3 floating-point primitive. */
 pub Float8 := distinct #host;
 
@@ -16,7 +19,13 @@ pub Float64 := distinct #host;
 pub Float := alias Float64;
 
 /** Any binary floating-point scalar type. */
-pub Floating := alias Float8 | Float16 | Float32 | Float64;
+pub Floating := interface {};
+
+pub impl Float8 as Floating {};
+pub impl Float16 as Floating {};
+pub impl Float32 as Floating {};
+pub impl Float64 as Floating {};
+pub impl Floating as SignedNumber {};
 
 /** Smallest positive finite normal 8-bit E4M3 float (`2^-6 = 0.015625`). */
 pub Float8.MIN: Float8 := 0.015625;
@@ -60,4 +69,25 @@ pub Float8.toText := fn(value: Self): String {
 /** Formats one 16-bit IEEE binary16 `Float16` as decimal text (`-0.0` formats as `"0"`). */
 pub Float16.toText := fn(value: Self): String {
     Float64.toText(cast<Float64>(value))
+};
+
+pub impl Floating as Comparable {
+    cmp := fn(self: Self, other: Self): Ordering {
+        aNaN := self =!= self;
+        bNaN := other =!= other;
+        if aNaN and bNaN { Ordering.Equal }
+        else if aNaN { Ordering.Greater }
+        else if bNaN { Ordering.Less }
+        else if self < other { Ordering.Less }
+        else if self > other { Ordering.Greater }
+        else { Ordering.Equal }
+    };
+};
+
+pub impl Floating as Formattable {
+    toText := fn(self: Self): String { self.toText() };
+};
+
+pub impl Floating as Debug {
+    toDebug := fn(self: Self): String { self.toText() };
 };

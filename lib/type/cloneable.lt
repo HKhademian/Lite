@@ -1,23 +1,8 @@
-/* Standard duplication (`Cloneable`) and default-construction (`Defaultable`) contracts. */
+/* Standard duplication (`Cloneable`) and default-construction (`Defaultable`) contracts and helpers. */
 
-{ Number } := import "./number";
-{ Bool } := import "./bool";
-{ String } := import "./string";
-{ Option } := import "./option";
+pub { Cloneable, Defaultable } := import "./ops";
 { List } := import "./list";
 { Array } := import "./array";
-{ Map } := import "./map";
-{ Set } := import "./set";
-
-/** Explicit value-duplication contract. */
-pub Cloneable := interface {
-    clone: fn(self: Self): Self;
-};
-
-/** Default value construction contract. */
-pub Defaultable := interface {
-    default: fn(): Self;
-};
 
 /** Duplicates a `Cloneable` value. */
 pub cloneValue := fn<T: Type<Cloneable>>(value: T): T {
@@ -27,60 +12,6 @@ pub cloneValue := fn<T: Type<Cloneable>>(value: T): T {
 /** Constructs the default value for any `Defaultable` type `T`. */
 pub defaultValue := fn<T: Type<Defaultable>>(): T {
     T.default()
-};
-
-/* --- Built-in scalar and container conformances --- */
-
-pub impl Number | Bool | String as Cloneable {
-    clone := fn(self: Self): Self { self };
-};
-
-pub impl Number | Bool | String as Defaultable {
-    default := fn(): Self {
-        res: Self;
-        res
-    };
-};
-
-pub impl<T: Type> Option<T> as Cloneable {
-    clone := fn(self: Self): Self { self };
-};
-
-pub impl<T: Type> Option<T> as Defaultable {
-    default := fn(): Self { .None };
-};
-
-pub impl<T: Type> List<T> as Cloneable {
-    clone := fn(self: Self): Self { self };
-};
-
-pub impl<T: Type> List<T> as Defaultable {
-    default := fn(): Self {
-        res: Self;
-        res
-    };
-};
-
-pub impl<K: Type, V: Type> Map<K, V> as Cloneable {
-    clone := fn(self: Self): Self { self };
-};
-
-pub impl<K: Type, V: Type> Map<K, V> as Defaultable {
-    default := fn(): Self {
-        res: Self;
-        res
-    };
-};
-
-pub impl<T: Type> Set<T> as Cloneable {
-    clone := fn(self: Self): Self { self };
-};
-
-pub impl<T: Type> Set<T> as Defaultable {
-    default := fn(): Self {
-        res: Self;
-        res
-    };
 };
 
 /** Creates a `List<T>` containing `count` clones of `item` (empty when `count <= 0`). */

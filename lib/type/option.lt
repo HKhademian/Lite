@@ -1,6 +1,7 @@
 /* Core explicit optional value (`Option<T>`) with niche-packed C11 layout when `T` has spare bit patterns. */
 
 diag := import "core/diag";
+{ Cloneable, Defaultable } := import "./ops";
 
 /** Explicit optional value: `.None` when absent, `.Some(value)` when present. */
 pub Option := enum<T: Type> {
@@ -44,4 +45,12 @@ pub Option<T>.expect := fn(opt: Self, message: String): T {
     }
     var fallback: T;
     fallback
+};
+
+pub impl<T: Type> Option<T> as Cloneable {
+    clone := fn(self: Self): Self { self };
+};
+
+pub impl<T: Type> Option<T> as Defaultable {
+    default := fn(): Self { .None };
 };

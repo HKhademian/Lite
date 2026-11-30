@@ -38,9 +38,8 @@ pub {
     Float64,
     Float,
     Floating,
+    SignedNumber,
     Number
 } := import "./number";
 pub { String } := import "./string";
-
-/** Any scalar primitive type. */
-pub Scalar := alias Bool | Number | String | Unit;
+pub { Scalar } := import "./ops";

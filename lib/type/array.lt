@@ -1,7 +1,6 @@
 /* Core fixed-length array type (`Array<T, N>`) and operations. */
 
-{ Index, IndexMut } := import "./indexable";
-{ Equatable, Comparable } := import "./comparable";
+{ Index, IndexMut, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
 { List } := import "./list";
 
 /** Host-provided inline fixed-length value array `[T; N]` / `Array<T, N>`. */
@@ -153,3 +152,9 @@ pub impl<T: Type, N: Int> [T; N] as Index<Int, T> #host;
 
 /** Built-in indexed write conformance for fixed arrays `[T; N]` (`fn<C: Type<IndexMut<Int, T>>>`). */
 pub impl<T: Type, N: Int> [T; N] as IndexMut<Int, T> #host;
+
+/** Value-duplication conformance for fixed-length arrays `[T; N]`. */
+pub impl<T: Type, N: Int> [T; N] as Cloneable #host;
+
+/** Zero-initialized default conformance for fixed-length arrays `[T; N]`. */
+pub impl<T: Type, N: Int> [T; N] as Defaultable #host;

@@ -1,5 +1,8 @@
 /* Built-in unsigned integer types (`UnsignedInt1`..`UnsignedInt64`, `UnsignedInt`, `Nibble`, `Byte`), bounds, and bit intrinsics. */
 
+{ Integer } := import "./ops";
+{ Formattable, Debug } := import "./formattable";
+
 /** Host-provided 1-bit unsigned integer primitive (`0..1`). */
 pub UnsignedInt1 := distinct #host;
 
@@ -31,7 +34,16 @@ pub Nibble := alias UnsignedInt4;
 pub Byte := alias UnsignedInt8;
 
 /** Unsigned integer scalar constraint covering `UnsignedInt1` through `UnsignedInt64`. */
-pub UnsignedInteger := alias UnsignedInt1 | UnsignedInt2 | UnsignedInt4 | UnsignedInt8 | UnsignedInt16 | UnsignedInt32 | UnsignedInt64;
+pub UnsignedInteger := interface {};
+
+pub impl UnsignedInt1 as UnsignedInteger {};
+pub impl UnsignedInt2 as UnsignedInteger {};
+pub impl UnsignedInt4 as UnsignedInteger {};
+pub impl UnsignedInt8 as UnsignedInteger {};
+pub impl UnsignedInt16 as UnsignedInteger {};
+pub impl UnsignedInt32 as UnsignedInteger {};
+pub impl UnsignedInt64 as UnsignedInteger {};
+pub impl UnsignedInteger as Integer {};
 
 /** Bit width of 1-bit unsigned integer (`1`). */
 pub UnsignedInt1.BIT_SIZE: Int := 1;
@@ -272,4 +284,12 @@ pub UnsignedInt64.subWithBorrow := fn(a: Self, b: Self, borrow: Bool): (diff: Se
     d2 := d1.wrappingSub(bIn);
     b2 := d1 < bIn;
     (diff = d2, borrow = b1 or b2)
+};
+
+pub impl UnsignedInteger as Formattable {
+    toText := fn(self: Self): String { self.toText() };
+};
+
+pub impl UnsignedInteger as Debug {
+    toDebug := fn(self: Self): String { self.toText() };
 };

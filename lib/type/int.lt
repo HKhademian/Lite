@@ -1,5 +1,8 @@
 /* Built-in signed integer types (`SignedInt1`..`SignedInt64`, `Int1`..`Int64`, `SignedInt`, `Int`), bounds, and operations. */
 
+{ Integer, SignedNumber } := import "./ops";
+{ Formattable, Debug } := import "./formattable";
+
 /** Host-provided 1-bit signed integer primitive (`-1..0`). */
 pub SignedInt1 := distinct #host;
 
@@ -49,7 +52,17 @@ pub SignedInt := alias SignedInt64;
 pub Int := alias SignedInt;
 
 /** Signed integer scalar constraint covering `SignedInt1` through `SignedInt64`. */
-pub SignedInteger := alias SignedInt1 | SignedInt2 | SignedInt4 | SignedInt8 | SignedInt16 | SignedInt32 | SignedInt64;
+pub SignedInteger := interface {};
+
+pub impl SignedInt1 as SignedInteger {};
+pub impl SignedInt2 as SignedInteger {};
+pub impl SignedInt4 as SignedInteger {};
+pub impl SignedInt8 as SignedInteger {};
+pub impl SignedInt16 as SignedInteger {};
+pub impl SignedInt32 as SignedInteger {};
+pub impl SignedInt64 as SignedInteger {};
+pub impl SignedInteger as Integer {};
+pub impl SignedInteger as SignedNumber {};
 
 /** Bit width of 1-bit signed integer (`1`). */
 pub SignedInt1.BIT_SIZE: Int := 1;
@@ -241,4 +254,12 @@ pub SignedInt64.max := fn(a: Self, b: Self): Self {
 /** Clamps signed 64-bit integer `value` to `[lo, hi]`. */
 pub SignedInt64.clamp := fn(value: Self, lo: Self, hi: Self): Self {
     if value < lo { lo } else if value > hi { hi } else { value }
+};
+
+pub impl SignedInteger as Formattable {
+    toText := fn(self: Self): String { self.toText() };
+};
+
+pub impl SignedInteger as Debug {
+    toDebug := fn(self: Self): String { self.toText() };
 };

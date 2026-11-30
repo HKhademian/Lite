@@ -1,6 +1,6 @@
 /* Core hash map type (`Map<K, V>`) and operations. */
 
-{ Index, IndexMut } := import "./indexable";
+{ Index, IndexMut, Cloneable, Defaultable } := import "./ops";
 
 /** Host-provided hash map container `Map<K, V>` preserving insertion order. */
 pub Map := distinct<K: Type, V: Type> #host;
@@ -44,11 +44,13 @@ pub Map<K, V>.isEmpty := fn(entries: Self): Bool {
 };
 
 /** Built-in keyed read conformance for `Map<K, V>`. */
-pub impl<K: Type, V: Type> Map<K, V> as Index<K, V> {
-    getIndex := fn(self: Self, key: K): V { self[key] };
-};
+pub impl<K: Type, V: Type> Map<K, V> as Index<K, V> #host;
 
 /** Built-in keyed write conformance for `Map<K, V>`. */
-pub impl<K: Type, V: Type> Map<K, V> as IndexMut<K, V> {
-    setIndex := fn(self: mut Self, key: K, value: V): Unit { self[key] = value; };
-};
+pub impl<K: Type, V: Type> Map<K, V> as IndexMut<K, V> #host;
+
+/** Value-duplication conformance for `Map<K, V>`. */
+pub impl<K: Type, V: Type> Map<K, V> as Cloneable #host;
+
+/** Default empty-map conformance for `Map<K, V>`. */
+pub impl<K: Type, V: Type> Map<K, V> as Defaultable #host;

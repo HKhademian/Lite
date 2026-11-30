@@ -1,5 +1,7 @@
 /* Core hash set type (`Set<T>`) and operations. */
 
+{ Cloneable, Defaultable } := import "./ops";
+
 /** Host-provided hash set container `Set<T>` preserving insertion order. */
 pub Set := distinct<T: Type> #host;
 
@@ -25,3 +27,6 @@ pub Set<T>.values := fn(s: Self): List<T> #host;
 pub Set<T>.isEmpty := fn(s: Self): Bool {
     s.size() == 0
 };
+
+pub impl<T: Type> Set<T> as Cloneable #host;
+pub impl<T: Type> Set<T> as Defaultable #host;

@@ -1,5 +1,7 @@
 /* Core parallel-column structure-of-arrays container (`SoA<R>`) with row operations and zero-copy disjoint column slice views. */
 
+{ Index, IndexMut } := import "./ops";
+
 /** Host-provided parallel-column structure-of-arrays container `SoA<R>`. */
 pub SoA := distinct<R: Type> #host;
 
@@ -47,3 +49,6 @@ pub SoA<R>.uncheckedGet := fn(values: Self, index: Int): R #host;
 
 /** Replaces row `index`, skipping bounds checks when `-fno-check-unchecked` is active. */
 pub SoA<R>.uncheckedSet := fn(values: mut Self, index: Int, row: R): Unit #host;
+
+pub impl<R: Type> SoA<R> as Index<Int, R> #host;
+pub impl<R: Type> SoA<R> as IndexMut<Int, R> #host;

@@ -4,6 +4,7 @@ sliceLib := import "./slice";
 uintLib := import "./uint";
 { Int, Int8, Int16, Int32 } := import "./int";
 { Float, Float32 } := import "./float";
+{ Index } := import "./ops";
 
 /** Host-provided fixed-width portable SIMD vector type `Simd<T, N>`. */
 pub Simd := distinct<T: Type, N: Int> #host;
@@ -134,3 +135,5 @@ pub Simd<T, N>.dot := fn(a: Self, b: Self): T #host;
 
 /** Lane-wise blend returning `whenTrue[i]` where `mask[i]` is `true`, otherwise `whenFalse[i]`. */
 pub Simd<T, N>.select := fn(whenTrue: Self, whenFalse: Self, mask: [Bool; N]): Self #host;
+
+pub impl<T: Type, N: Int> Simd<T, N> as Index<Int, T> #host;

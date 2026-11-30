@@ -122,6 +122,48 @@ pub IndexMut := interface<K: Type, V: Type> {
     setIndex: fn(self: mut Self, key: K, value: V): Unit;
 };
 
+/** Explicit value-duplication contract. */
+pub Cloneable := interface {
+    clone: fn(self: Self): Self;
+};
+
+/** Default value construction contract. */
+pub Defaultable := interface {
+    default: fn(): Self;
+};
+
+/** Any signed or unsigned integer scalar type. */
+pub Integer := interface {};
+
+/** Any signed integer or floating-point scalar type supporting unary negation (`Neg<Self>`). */
+pub SignedNumber := interface {};
+
+/** Any signed/unsigned integer or binary floating-point scalar type. */
+pub Number := interface {};
+
+/** Any scalar primitive type (`Bool`, `Number`, `String`, `Unit`). */
+pub Scalar := interface {};
+
+pub impl Integer as Number {};
+pub impl SignedNumber as Number {};
+pub impl Number as Scalar {};
+
+pub impl Number as Equatable #host;
+pub impl Number as Plus<Self, Self> #host;
+pub impl Number as Minus<Self, Self> #host;
+pub impl Number as Mul<Self, Self> #host;
+pub impl Number as Div<Self, Self> #host;
+pub impl Number as Pow<Self, Float> #host;
+pub impl Number as Cloneable #host;
+pub impl Number as Defaultable #host;
+
+pub impl Integer as Comparable #host;
+pub impl Integer as FloorDiv<Self, Self> #host;
+pub impl Integer as Rem<Self, Self> #host;
+pub impl Integer as FloorRem<Self, Self> #host;
+
+pub impl SignedNumber as Neg<Self> #host;
+
 pub impl Ordering as Equatable {
     eq := fn(self: Self, other: Self): Bool {
         match self {
