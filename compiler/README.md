@@ -64,6 +64,11 @@ on literals in projects with an empty preload. The
 [builtin inventory](lite://repo/compiler/reports/type-owned-declarations-baseline.md) records the
 dispatch paths that still need to move to explicit declaration selection.
 
+The [type-library cycle pilot](lite://repo/compiler/reports/type-library-cycle-pilot.md)
+records the Scalar dependency cut. The
+[associated-type usage audit](lite://repo/compiler/reports/associated-type-usage.md)
+compares conformance projections with explicit generic interfaces.
+
 ## Bootstrap source subset
 
 Follow the [compiler development guidelines](lite://repo/.agents/rules/compiler-development.md)
