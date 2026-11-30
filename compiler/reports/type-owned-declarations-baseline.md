@@ -1,0 +1,144 @@
+# Type-owned declarations implementation baseline
+
+Stage 1.1 of the plan at `d8d55f67:compiler/type-owned-declarations-plan.md`
+was measured against compiler and bootstrap revision `c787fb5e`. This
+revision includes the explicit imports and empty root preload work that
+landed on main after the plan branched.
+
+## Declarations and compiler paths
+
+- **Bodyless functions and operations.** The library has 204 public
+  bodyless `#host;` declarations: 107 in `type/`, 50 in `core/`, 34 in
+  `gfx/`, 7 in `ds/arena`, and 6 in `external/`. Their full signature
+  inventory is the marked declarations in those directories. The [ABI
+  matcher](../../lib/lite/compiler/builtins-abi.lt) matches verified
+  module identity, original qualified name, parameter labels and types,
+  and result. The [frontend](../../lib/lite/compiler/frontend.lt)
+  publishes the matching runtime key. The [expression
+  lowerer](../../lib/lite/compiler/frontend-expr.lt) handles container,
+  indexing, SIMD, and other type operations. The [TS
+  emitter](../../lib/lite/compiler/emit-ts.lt) and [C
+  emitter](../../lib/lite/compiler/emit-c.lt) lower registered runtime
+  keys and select the runtime helpers each artifact needs.
+- **Bodyless types.** There are 31 marked `distinct` declarations. These
+  comprise Unit, Never, Bool, String, four floating-point widths, seven
+  signed widths, seven unsigned widths, and Array, List, Map, Set, Rc,
+  Slice, Simd, SimdNative, and SoA. The [type
+  resolver](../../lib/lite/compiler/frontend-types.lt) maps each verified
+  module and declaration name to a scalar kind or generic family. Both
+  emitters consume these canonical kinds for representation and layout.
+  The [module visitor](../../lib/lite/compiler/modules.lt) also extracts
+  host types from in-progress type-library modules to resolve cycles.
+- **Bodyless conformances.** There are 39 marked `impl` declarations in
+  `type/`: 13 in ops, 4 each in array, list, map and string, 3 in bool,
+  2 each in set, slice and soa, and 1 in simd. The frontend validates
+  the interface and target, expands unions or grouping targets where
+  applicable, and binds methods to `$hostimpl:` keys. The expression
+  lowerer emits the operation for the target kind. The marker belongs
+  to the conformance. It does not mark the implementing type.
+- **Soft function overrides.** The ABI table recognizes 61 qualified
+  names with ordinary Lite definitions. It verifies the same signature
+  facts as hard bindings and records a `SoftBuiltin` item for a match.
+  Both emitters consult project, module, and function mode rules before
+  replacing the body. The frontend can skip an overridden body on the
+  selective TS path. The compile-time evaluator can interpret ordinary
+  function bodies and also has direct host operation paths.
+
+The 61 soft entries are:
+
+- `core/crypto` — sha256Bytes, sha512Bytes, sha256Text, sha512Text,
+  sha256File, hmacSha256Bytes, isValidBase64, isValidHex, base64Encode,
+  hexEncode, base64Decode, hexDecode.
+- `core/file` — readBytes, readText, writeBytes, appendBytes, writeText,
+  appendText.
+- `core/io` — Reader.fromText, Reader.readAll, Reader.readAllText,
+  Reader.readLine, Writer.writeText, Writer.writeLine.
+- `type/int` — SignedInt64.toText.
+- `type/uint` — UnsignedInt32 and UnsignedInt64 each provide clz, ctz,
+  popcnt, and bswap. UnsignedInt64 also provides mulWide, addWithCarry,
+  and subWithBorrow.
+- `type/list` — List.join, List.fillBytes, List.copyBytes, List.indexOfByte.
+- `type/string` — String.skipSpaces, String.skipName, String.indexOf,
+  String.startsWithAt, String.wordAt, String.toInt, String.trimStart,
+  String.trimEnd, String.trim, String.toLowerAscii, String.endsWith,
+  String.repeat, String.contains, String.isDigit, String.isAsciiLetter,
+  String.isNameStart, String.isNameContinue, String.isWhitespace,
+  String.utf8Encode, String.fromUtf8Strict, String.fromUtf8Lossy.
+
+## Recognition outside the ABI table
+
+- **Numeric operations without declarations.** The expression lowerer
+  checks canonical integer and float kinds and recognizes method names
+  directly in `isNumericHardBuiltin`. This covers bit operations,
+  shifts and rotates, wrapping and saturating arithmetic, unchecked
+  arithmetic and conversions, bit counts, byte swaps, widening multiply,
+  floating-point fused multiply-add, and float bit conversions. The
+  `targetNumericBuiltinCode` adapter in [frontend
+  IR](../../lib/lite/compiler/frontend-ir.lt) chooses the [TS
+  lowering](../../lib/lite/compiler/ts-literals.lt) or [C
+  lowering](../../lib/lite/compiler/c-literals.lt). Phase 1.3 needs
+  declaration sites for these operations before a marker can gate them.
+- **Type and interface contracts.** The type resolver canonicalizes the
+  ordinary `type/error.Error` record by name and module. The expression
+  lowerer recognizes the operator, comparison, and index interfaces in
+  `type/ops`, and uses `Ordering` for the host comparison result. It
+  also has direct literal and collection fast paths. Reader, Writer,
+  surface, and arena value shapes appear in host ABI signatures.
+- **Compile-time calls.** The [evaluator](../../lib/lite/compiler/comptime-eval.lt)
+  registers bodyless host functions with an intrinsic flag. It also
+  recognizes host effects in `isEffectfulHostBuiltin`, maps scalar
+  kinds back to owning modules in `builtinScalarOwnerInfo`, and uses
+  module and operation names in `evalHostBuiltinCall`. Its module-call
+  fast path can invoke file, I/O, process, time, and diagnostic handlers
+  before ordinary function lookup. Its scalar member fallback can
+  invoke a handler when declaration lookup yields no candidate. Audit
+  both paths when enforcing the marker.
+- **Syntax and access exceptions.** The frontend recognizes a verified
+  module and name for generic container headers and certain Slice
+  return declarations. The module visitor and [package
+  lookup](../../lib/lite/compiler/package-lookup.lt) also use host
+  provenance in scope and preload decisions. These affect which
+  declarations enter or survive checking. Preserve their behavior
+  until the corresponding import and borrow changes are verified.
+
+## Measured TS and C11 behavior
+
+The representative program imported `Int`, `String`, and
+`core/io.outputLine` explicitly, then called `s.trim()` and `x.toText()`
+before writing their results for `s = "  lite  "` and `x = 42`.
+Both targets printed `lite 42` in builtin and pure modes. The emitted
+TS builtin bodies call `lite$textTrim` and `String`. The emitted C11
+builtin bodies also use the trim and integer formatting helpers. Pure
+mode emits the corresponding Lite bodies on each target.
+
+| Input | Source files (TS/C11) | Import edges (TS/C11) | Public check elapsed |
+| --- | ---: | ---: | ---: |
+| `tools/src/checker.lts` with the repository empty preload | 30 / 30 | 190 / 190 | 2.27 s |
+| Representative project with local empty preload | 14 / 14 | 56 / 56 | 1.58 s |
+| Representative project with distribution fallback | 22 / 22 | 97 / 97 | 1.70 s |
+
+Counts come from the selected generated drivers' `--trace-json` output
+and include each distinct source path once. The local-empty probe traces
+its own preload and the bundled workspace root preload. In the fallback
+probe both drivers trace `lib/$preload.lt` for the probe entrypoint and
+the repository's empty root preload for some library modules. The Phase 2
+provenance audit can use these edges to check bundled library scope.
+
+Times are medians of five elapsed `./bin/lite check` invocations for the
+representative project and one invocation for the tooling entrypoint
+on the same machine. The public command includes TS emission and strict
+TypeScript checking. Runtime probes separately compiled the emitted C
+with `cc -std=c11 -Wall -Wextra -Werror` and checked the TS artifacts with
+`tsc --strict --noEmit --target ES2022`.
+
+Given an explicit `Int` import on line 1, both selected compilers reject
+the following user declarations with exit status 2:
+
+- `pub f := fn(): Int #host;` and `pub f := fn(): Int #host { 1 };`
+  report `#host declarations are only allowed in core/type/external/gfx
+  host modules` at line 2, column 20.
+- `pub f := fn(): Int;` reports that bodyless functions require
+  `#host;` at line 2, column 19.
+
+Stage 1.2 changes the marked body case. The bodyless diagnostics remain
+baseline coverage for the existing external binding boundary.
