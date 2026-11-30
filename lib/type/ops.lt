@@ -1,0 +1,143 @@
+/* Layer 0 unified operator, comparison, comparator, and indexing contracts. */
+
+/** Binary addition contract (`+`, `+=`). */
+pub Plus := interface<Rhs: Type, Out: Type> {
+    add: fn(self: Self, rhs: Rhs): Out;
+};
+
+/** Binary subtraction contract (`-`, `-=`). */
+pub Minus := interface<Rhs: Type, Out: Type> {
+    sub: fn(self: Self, rhs: Rhs): Out;
+};
+
+/** Binary multiplication contract (`*`, `*=`). */
+pub Mul := interface<Rhs: Type, Out: Type> {
+    mul: fn(self: Self, rhs: Rhs): Out;
+};
+
+/** Binary division contract (`/`, `/=`). */
+pub Div := interface<Rhs: Type, Out: Type> {
+    div: fn(self: Self, rhs: Rhs): Out;
+};
+
+/** Binary floor-division contract (`:/`, `:/=`). */
+pub FloorDiv := interface<Rhs: Type, Out: Type> {
+    floorDiv: fn(self: Self, rhs: Rhs): Out;
+};
+
+/** Binary remainder contract (`%`, `%=`). */
+pub Rem := interface<Rhs: Type, Out: Type> {
+    rem: fn(self: Self, rhs: Rhs): Out;
+};
+
+/** Binary floor-remainder contract (`:%`, `:%=`). */
+pub FloorRem := interface<Rhs: Type, Out: Type> {
+    floorRem: fn(self: Self, rhs: Rhs): Out;
+};
+
+/** Binary exponentiation contract (`**`). */
+pub Pow := interface<Rhs: Type, Out: Type> {
+    pow: fn(self: Self, rhs: Rhs): Out;
+};
+
+/** Prefix unary negation contract (`-x`). */
+pub Neg := interface<Out: Type> {
+    neg: fn(self: Self): Out;
+};
+
+/** Three-way total-ordering comparison result (`Less`, `Equal`, `Greater`). */
+pub Ordering := enum {
+    Less;
+    Equal;
+    Greater;
+};
+
+/** True when `self` is `Ordering.Less`. */
+pub Ordering.isLess := fn(self: Self): Bool {
+    match self {
+        Ordering.Less { true }
+        _ { false }
+    }
+};
+
+/** True when `self` is `Ordering.Equal`. */
+pub Ordering.isEqual := fn(self: Self): Bool {
+    match self {
+        Ordering.Equal { true }
+        _ { false }
+    }
+};
+
+/** True when `self` is `Ordering.Greater`. */
+pub Ordering.isGreater := fn(self: Self): Bool {
+    match self {
+        Ordering.Greater { true }
+        _ { false }
+    }
+};
+
+/** Returns the reversed ordering (`Less <-> Greater`, `Equal -> Equal`). */
+pub Ordering.reverse := fn(self: Self): Self {
+    match self {
+        Ordering.Less { Ordering.Greater }
+        Ordering.Equal { Ordering.Equal }
+        Ordering.Greater { Ordering.Less }
+    }
+};
+
+/** Structural value equality contract (`==`, `=!=`).
+ *
+ * Floating-point equality follows IEEE-754 (`-0.0.eq(0.0)` is `true`,
+ * `NaN.eq(NaN)` is `false`). Types implementing both `Equatable` and
+ * `Hashable` must preserve `a.eq(b) => hash(a) == hash(b)`.
+ */
+pub Equatable := interface {
+    eq: fn(self: Self, other: Self): Bool;
+};
+
+/** Total-ordering comparison contract (`<`, `<!`, `<=`, `<!=`, `>`, `>!`, `>=`, `>!=`).
+ *
+ * Floating-point `Comparable.cmp` defines a deterministic total order for sorting
+ * and ordered containers: finite values and infinities compare numerically
+ * (`-0.0` equals `+0.0`), `NaN` sorts after `+Infinity`, and two `NaN` values
+ * compare `Ordering.Equal`. Native float `<`, `<=`, `>`, `>=` retain IEEE-754
+ * semantics directly.
+ */
+pub Comparable := interface {
+    cmp: fn(self: Self, other: Self): Ordering;
+};
+
+/** Zero-cost compile-time comparator contract parameterized by element type `T`. */
+pub Comparator := interface<T: Type> {
+    compare: fn(a: T, b: T): Ordering;
+};
+
+/** Read-only key-to-value indexed lookup contract (`container[key]`). */
+pub Index := interface<K: Type, V: Type> {
+    getIndex: fn(self: Self, key: K): V;
+};
+
+/** Mutable key-to-value indexed update contract (`container[key] = value`). */
+pub IndexMut := interface<K: Type, V: Type> {
+    setIndex: fn(self: mut Self, key: K, value: V): Unit;
+};
+
+pub impl Ordering as Equatable {
+    eq := fn(self: Self, other: Self): Bool {
+        match self {
+            Ordering.Less { other.isLess() }
+            Ordering.Equal { other.isEqual() }
+            Ordering.Greater { other.isGreater() }
+        }
+    };
+};
+
+pub impl Ordering as Comparable {
+    cmp := fn(self: Self, other: Self): Ordering {
+        match self {
+            Ordering.Less { if other.isLess() { Ordering.Equal } else { Ordering.Less } }
+            Ordering.Equal { other.reverse() }
+            Ordering.Greater { if other.isGreater() { Ordering.Equal } else { Ordering.Greater } }
+        }
+    };
+};

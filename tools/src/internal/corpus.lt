@@ -172,6 +172,7 @@ selectedCompilerSha256: String, selectedBuilderSha256: String, totalDepBytes: In
 MODULE_IDENTITIES: Map<String, String> = [
 "lib/core/io.lt" = "lite.core.io.v1",
 "lib/type/unit.lt" = "lite.type.unit.v1",
+"lib/type/ops.lt" = "lite.type.ops.v1",
 "lib/type/int.lt" = "lite.type.int.v1",
 "lib/type/uint.lt" = "lite.type.uint.v1",
 "lib/type/float.lt" = "lite.type.float.v1",

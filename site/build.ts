@@ -61,6 +61,7 @@ function coreModuleIdentity(relPath: string): string {
   switch (relPath) {
     case 'lib/core/io.lt': return 'lite.core.io.v1';
     case 'lib/type/unit.lt': return 'lite.type.unit.v1';
+    case 'lib/type/ops.lt': return 'lite.type.ops.v1';
     case 'lib/type/int.lt': return 'lite.type.int.v1';
     case 'lib/type/uint.lt': return 'lite.type.uint.v1';
     case 'lib/type/float.lt': return 'lite.type.float.v1';
