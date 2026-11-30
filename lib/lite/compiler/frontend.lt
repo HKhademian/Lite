@@ -7212,7 +7212,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 failAt(source, gp.errPos, prefix, gp.errMsg);
             }
             markerAt := skipTrivia(source, gp.next, prefix);
-            targetStart := syntax.probeHostMarker(source, markerAt, prefix);
+            targetStart := syntax.probeDistinctHostMarker(source, markerAt, prefix);
             markedHost := targetStart =!= markerAt;
             if markedHost {
                 if syntax.probeHostMarker(source, targetStart, prefix) =!= targetStart {

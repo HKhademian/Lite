@@ -8728,7 +8728,7 @@ pub collectRecordTarget := fn(source: String, bracePos: Int, prefix: String, mod
 pub collectDistinctTarget := fn(source: String, afterDistinctKw: Int, prefix: String, moduleIdentity: String, declAt: Int, distName: String): (text: String, next: Int) {
     targetStart := syntax.skipTrivia(source, afterDistinctKw, prefix);
     size := source.length();
-    afterMarker := syntax.probeHostMarker(source, targetStart, prefix);
+    afterMarker := syntax.probeDistinctHostMarker(source, targetStart, prefix);
     if afterMarker =!= targetStart and (afterMarker == size or source.at(afterMarker) == ";") {
         return (text = "@hosttype:" + distName, next = afterMarker);
     }

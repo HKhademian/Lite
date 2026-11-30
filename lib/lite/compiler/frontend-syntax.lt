@@ -1738,15 +1738,32 @@ pub lineStartCodes := fn(source: String): String {
     parts.join(", ")
 };
 
-/** Finds the unvalidated end of an optional #host marker. */
-pub probeHostMarker := fn(source: String, position: Int, prefix: String): Int {
+/** Finds the raw end of an optional #host marker. */
+hostMarkerEnd := fn(source: String, position: Int, prefix: String): Int {
     size := source.length();
     if position >= size or source.at(position) =!= "#" { return position; }
     tagPos := skipTrivia(source, position + 1, prefix);
     if tagPos >= size or not source.at(tagPos).isNameStart() { return position; }
     tagEnd := source.skipName(tagPos);
     if source.slice(tagPos, tagEnd) =!= "host" { return position; }
-    skipTrivia(source, tagEnd, prefix)
+    tagEnd
+};
+
+/** Finds the next token after an optional #host marker. */
+pub probeHostMarker := fn(source: String, position: Int, prefix: String): Int {
+    end := hostMarkerEnd(source, position, prefix);
+    if end == position { return position; }
+    skipTrivia(source, end, prefix)
+};
+
+/** Distinguishes adjacent attribute arguments from a separated distinct representation. */
+pub probeDistinctHostMarker := fn(source: String, position: Int, prefix: String): Int {
+    end := hostMarkerEnd(source, position, prefix);
+    if end == position { return position; }
+    if end < source.length() and source.at(end) == "(" {
+        failAt(source, end, prefix, "#host does not take arguments");
+    }
+    skipTrivia(source, end, prefix)
 };
 
 /** Validates what immediately follows a recognized #host marker. */

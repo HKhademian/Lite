@@ -247,6 +247,13 @@ before adopting it in maintained sources.
 3. Verify and promote both seeds while maintained compiler sources still
    use syntax supported by the preceding seeds.
 
+Adjacent `#host(...)` is attribute-argument syntax and is rejected.
+A parenthesized distinct representation can follow `#host` after
+whitespace or comment trivia. Represented types use their Lite
+representation in pure mode. A provider for a represented type must
+preserve its public field and cast semantics. An opaque provider needs
+an explicit opaque contract.
+
 ### Stage 1.3. Mark maintained sources and gate builtin dispatch
 
 1. Mark the inventories for functions, types, interfaces, conformances,
