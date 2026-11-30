@@ -5,9 +5,9 @@ features, syntax support, semantic checks, bug fixes, edge cases and target
 lowering belong in the Lite compiler source. Every change needs multiple
 focused test cases and coverage of combined feature usage.
 
-This is the ongoing development policy. The [bootstrap plan](../../docs/bootstrap-plan.md)
-records the initial bootstrap constraints and gates; the
-[transition plan](../../compiler/transition-plan.md) tracks the remaining ports.
+This is the ongoing development policy. The [compiler overview](../../compiler/README.md)
+and [compiler gaps](../../compiler/gaps.md) track the active self-hosted TS and C11
+compiler architecture and remaining post-Phase-18 items.
 The [language evolution guide](../../docs/evolving-language.md) defines the
 verified feature and breaking-source migration sequence.
 This policy does not itself select new language syntax or mark pending support

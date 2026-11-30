@@ -81,7 +81,7 @@ An attached operation is an ordinary function in `TypeName`'s namespace:
 - **Type-qualified call:** `Vec2.add(p, q)` calls the same symbol explicitly.
 - **Unbound function value:** `Vec2.add` denotes an ordinary function value of type `fn(Vec2, Vec2): Vec2` with no hidden bound-method closure allocation.
 - **No field shadowing:** declaring a type-attached operation with the same name as a field of that type is a compile-time error.
-- **Explicit calls for computed reads (selected 2026-11-23):** computed operations such as `.length()`, `.size()`, and `.isEmpty()` are ordinary `fn` type operations called with `(...)`, keeping a sharp visual boundary where `value.field` denotes stored data and `value.op(...)` invokes code. Existing compiler-hardcoded `.length`, `.size`, and `.isEmpty` properties will migrate to explicit calls under [the migration plan](lite://doc/compiler/type-operations-migration-plan); `get`/`set` backing properties are deferred for future design once field privacy and ownership rules exist.
+- **Explicit calls for computed reads (selected 2026-11-23):** computed operations such as `.length()`, `.size()`, and `.isEmpty()` are ordinary `fn` type operations called with `(...)`, keeping a sharp visual boundary where `value.field` denotes stored data and `value.op(...)` invokes code. Existing compiler-hardcoded `.length`, `.size`, and `.isEmpty` properties will migrate to explicit calls under [the migration plan](lite://doc/type-operations); `get`/`set` backing properties are deferred for future design once field privacy and ownership rules exist.
 - **No overloading yet (one symbol per `TypeName.op`):** LiteLang has no function or operation overloading yet. Each `TypeName.op` is a single unique binding in `TypeName`'s namespace — declaring two operations with the same name on the same type family (such as `List.sum` for `Self<Int>` and `List.sum` for `Self<Float>`, or coexisting `T.createFrom(v: T, ...)` and `T.createFrom(v: Self, ...)`) is rejected. Once function/operation overloading is introduced in a future milestone, same-name overloads across distinct arities, parameter types, or static-versus-`Self` signatures can be supported. Future overloading, generic constraints, and [interfaces](lite://doc/composition-and-interfaces) remain separate later design decisions.
 
 ### Mutation grants for field receivers
@@ -211,12 +211,12 @@ Consulted selectively from the [project reference languages](lite://doc/referenc
 
 ## Compiler status
 
-Implemented across both self-hosted TypeScript and C11 compilers. Member dot access routes `module.symbol`, tuple/record fields, enum `.value`, and type-attached operations declared in user modules and `lib/core/*.lts`. See [the type-operations and builtin dot-access migration plan](lite://doc/compiler/type-operations-migration-plan).
+Implemented across both self-hosted TypeScript and C11 compilers. Member dot access routes `module.symbol`, tuple/record fields, enum `.value`, and type-attached operations declared in user modules and `lib/core/*.lts`. See [the type-operations and builtin dot-access migration plan](lite://doc/type-operations).
 
 ## Related concepts
 
 - [Documentation index](lite://doc/overview)
-- [Type-operations migration plan](lite://doc/compiler/type-operations-migration-plan)
+- [Type-operations migration plan](lite://doc/type-operations)
 - [Functions](lite://doc/functions)
 - [Generic notation](lite://doc/generic-notation)
 - [Records](lite://doc/records)

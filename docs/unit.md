@@ -143,7 +143,7 @@ The user selected [empty and singleton tuple layout](lite://doc/memory-and-perfo
 
 ## Loop interaction
 
-A body that normally completes with `Unit` contributes a valid `Unit` loop value. If no path contributes and nothing else constrains the body type, that type defaults to `Unit`; an expected type can override it. Plain `continue` and bare `break` remain noncontributing paths. A loop's body type and its `then` result type are separate, so a `Unit` body may still have a non-Unit whole-loop result. See [loop value](lite://doc/loop-value) and [loop inference](lite://doc/loop-type-inference).
+A body that normally completes with `Unit` contributes a valid `Unit` loop value. If no path contributes and nothing else constrains the body type, that type defaults to `Unit`; an expected type can override it. Plain `continue` and bare `break` remain noncontributing paths. A loop's body type and its `then` result type are separate, so a `Unit` body may still have a non-Unit whole-loop result. See [loop value](lite://doc/loop-completion#accumulated-loop-value) and [loop inference](lite://doc/loop-completion#loop-result-inference).
 
 ## Related concepts and references
 

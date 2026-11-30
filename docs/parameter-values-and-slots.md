@@ -277,6 +277,6 @@ The ordinary value default is settled: copy semantics and no implicit references
 
 No new ref keyword, pointer syntax, or general reference-value system is proposed for adoption in this review.
 
-The historical [caller-location keyword comparison](lite://doc/caller-location-keywords) evaluates ref, mut, slot, and mut ref. The later [var qualifier decision](lite://doc/var-access-qualifier) replaces slot without selecting a broader reference feature or a local-only header modifier.
+The historical caller-location keyword comparison evaluates ref, mut, slot, and mut ref. The later [var qualifier decision](lite://doc/var-access-qualifier) replaces slot without selecting a broader reference feature or a local-only header modifier.
 
 Related: [immutability by default](lite://doc/immutability-by-default), [functions](lite://doc/functions), [mutability](lite://doc/mutability), [var qualifier](lite://doc/slot-access-qualifier), and [memory and performance](lite://doc/memory-and-performance).

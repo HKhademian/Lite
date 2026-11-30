@@ -352,7 +352,7 @@ In short-lived CLI commands this behavior stays invisible, while long-running or
 - Avoiding unnecessary `toCodePoints()` and `List<Int>` byte-boxing round-trips via C11 soft-builtin fast paths for UTF-8 and stream I/O.
 - Bounding parallel worker memory and avoiding giant monolithic JSON stdout round-trips.
 
-Automatic C11 scope/ownership reclamation remains a tracked compiler gap. See [C11 heap reclamation](lite://doc/compiler/gaps#topic-queue) and the owner-confirmed [C11 memory and codegen architecture plan](lite://doc/c11-memory-and-codegen-plan).
+Automatic C11 scope/ownership reclamation details are tracked in [compiler gaps](lite://doc/compiler/gaps).
 
 ## Generic collection requirements
 
@@ -427,7 +427,7 @@ Execution time, startup, compilation latency, binary size, allocations, peak mem
 
 ## Related concepts and references
 
-- [Loops](lite://doc/loops), [Loop accumulator](lite://doc/loop-accumulator), and [Tags](lite://doc/tags-and-contexts).
+- [Loops](lite://doc/loops), Loop accumulator, and [Tags](lite://doc/tags-and-contexts).
 - [Rust ownership](https://doc.rust-lang.org/stable/book/ch04-01-what-is-ownership.html).
 - [Swift ARC](https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/AutomaticReferenceCounting.md).
 - [Swift value/reference semantics](https://www.swift.org/documentation/articles/value-and-reference-types.html).

@@ -22,8 +22,16 @@
           "helperModules": [],
           "stdin": "7\n5\n",
           "args": [],
-          "teaches": ["core/io", "inputInt", "var", "outputLine"],
-          "docs": ["language/learn/handbook/getting-started/overview-and-setup.md", "docs/start-here.md"]
+          "teaches": [
+            "core/io",
+            "inputInt",
+            "var",
+            "outputLine"
+          ],
+          "docs": [
+            "language/learn/handbook/getting-started/overview-and-setup.md",
+            "docs/start-here.md"
+          ]
         },
         {
           "id": "learn.getting-started.io.cli-and-inputs",
@@ -37,9 +45,19 @@
           "sourceFile": "language/examples/io/process/script-arguments.lts",
           "helperModules": [],
           "stdin": "",
-          "args": ["one", "two", "three"],
-          "teaches": ["io.inputArgs", "loop as", "core/io"],
-          "docs": ["language/learn/handbook/modules/imports-visibility-and-io.md"]
+          "args": [
+            "one",
+            "two",
+            "three"
+          ],
+          "teaches": [
+            "io.inputArgs",
+            "loop as",
+            "core/io"
+          ],
+          "docs": [
+            "language/learn/handbook/modules/imports-visibility-and-io.md"
+          ]
         }
       ]
     },
@@ -62,8 +80,17 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": [":=", "zero defaults", "= ?", "var", "+="],
-          "docs": ["language/learn/handbook/foundations/bindings-and-mutability.md", "docs/declarations-and-assignment.md"]
+          "teaches": [
+            ":=",
+            "zero defaults",
+            "= ?",
+            "var",
+            "+="
+          ],
+          "docs": [
+            "language/learn/handbook/foundations/bindings-and-mutability.md",
+            "docs/declarations-and-assignment.md"
+          ]
         },
         {
           "id": "learn.foundations.numeric.numbers-and-division",
@@ -78,8 +105,17 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["/", ":/", "**", "Int8..Int32", "Float32"],
-          "docs": ["language/learn/handbook/foundations/numbers-operators-and-strings.md", "docs/division.md"]
+          "teaches": [
+            "/",
+            ":/",
+            "**",
+            "Int8..Int32",
+            "Float32"
+          ],
+          "docs": [
+            "language/learn/handbook/foundations/numbers-operators-and-strings.md",
+            "docs/division.md"
+          ]
         },
         {
           "id": "learn.foundations.strings.strings-and-unicode",
@@ -94,8 +130,14 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["String", "type/string"],
-          "docs": ["language/learn/handbook/foundations/numbers-operators-and-strings.md", "docs/strings.md"]
+          "teaches": [
+            "String",
+            "type/string"
+          ],
+          "docs": [
+            "language/learn/handbook/foundations/numbers-operators-and-strings.md",
+            "docs/strings.md"
+          ]
         }
       ]
     },
@@ -118,8 +160,16 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["if/else", "a <= b < c", "match { ... }", "_"],
-          "docs": ["language/learn/handbook/control/conditionals-match-and-loops.md", "docs/match.md"]
+          "teaches": [
+            "if/else",
+            "a <= b < c",
+            "match { ... }",
+            "_"
+          ],
+          "docs": [
+            "language/learn/handbook/control/conditionals-match-and-loops.md",
+            "docs/match.md"
+          ]
         },
         {
           "id": "learn.control.loops.loops-and-completion",
@@ -134,8 +184,18 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["loop", ".index", ".value", ".count", "break value", "then"],
-          "docs": ["language/learn/handbook/control/conditionals-match-and-loops.md", "docs/loops.md"]
+          "teaches": [
+            "loop",
+            ".index",
+            ".value",
+            ".count",
+            "break value",
+            "then"
+          ],
+          "docs": [
+            "language/learn/handbook/control/conditionals-match-and-loops.md",
+            "docs/loops.md"
+          ]
         },
         {
           "id": "learn.control.unwinding.tagged-blocks-and-finally",
@@ -150,8 +210,16 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["@tag", "return @tag", "continue @tag", "finally"],
-          "docs": ["language/learn/handbook/control/conditionals-match-and-loops.md", "docs/finally.md"]
+          "teaches": [
+            "@tag",
+            "return @tag",
+            "continue @tag",
+            "finally"
+          ],
+          "docs": [
+            "language/learn/handbook/control/conditionals-match-and-loops.md",
+            "docs/finally.md"
+          ]
         },
         {
           "id": "learn.control.branching.subject-match-and-patterns",
@@ -166,8 +234,17 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["match x { ... }", ">= / == patterns", "or alternatives", "if guards"],
-          "docs": ["language/learn/handbook/control/conditionals-match-and-loops.md", "docs/match.md", "docs/comparison-patterns.md"]
+          "teaches": [
+            "match x { ... }",
+            ">= / == patterns",
+            "or alternatives",
+            "if guards"
+          ],
+          "docs": [
+            "language/learn/handbook/control/conditionals-match-and-loops.md",
+            "docs/match.md",
+            "docs/comparison-patterns.md"
+          ]
         }
       ]
     },
@@ -190,8 +267,16 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["tuples", "=name", "(:Int, label: Bool)", "destructuring"],
-          "docs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md", "docs/tuples-and-patterns.md"]
+          "teaches": [
+            "tuples",
+            "=name",
+            "(:Int, label: Bool)",
+            "destructuring"
+          ],
+          "docs": [
+            "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
+            "docs/tuples-and-patterns.md"
+          ]
         },
         {
           "id": "learn.types.collections.arrays-and-lists",
@@ -206,8 +291,16 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["[T; N]", "List<T>", "mut", "var mut"],
-          "docs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md", "docs/lists.md"]
+          "teaches": [
+            "[T; N]",
+            "List<T>",
+            "mut",
+            "var mut"
+          ],
+          "docs": [
+            "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
+            "docs/lists.md"
+          ]
         },
         {
           "id": "learn.types.collections.typed-maps",
@@ -222,8 +315,17 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["Map<K, V>", "type/map", "mut", "m[k] = v", "loop m as entry"],
-          "docs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md", "docs/maps.md"]
+          "teaches": [
+            "Map<K, V>",
+            "type/map",
+            "mut",
+            "m[k] = v",
+            "loop m as entry"
+          ],
+          "docs": [
+            "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
+            "docs/maps.md"
+          ]
         },
         {
           "id": "learn.types.collections.typed-sets",
@@ -238,8 +340,16 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["Set<T>", "type/set", "mut", "loop s as item"],
-          "docs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md", "docs/sets.md"]
+          "teaches": [
+            "Set<T>",
+            "type/set",
+            "mut",
+            "loop s as item"
+          ],
+          "docs": [
+            "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
+            "docs/sets.md"
+          ]
         },
         {
           "id": "learn.types.enums.value-enums",
@@ -254,8 +364,17 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["enum", "enum : Type", ".Case", ".value", "exhaustive match"],
-          "docs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md", "docs/enums-and-variants.md"]
+          "teaches": [
+            "enum",
+            "enum : Type",
+            ".Case",
+            ".value",
+            "exhaustive match"
+          ],
+          "docs": [
+            "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
+            "docs/enums-and-variants.md"
+          ]
         },
         {
           "id": "learn.types.aliases.type-aliases-and-scoping",
@@ -270,8 +389,15 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["type", "forward type aliases", "lexical shadowing"],
-          "docs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md", "docs/type-aliases.md"]
+          "teaches": [
+            "type",
+            "forward type aliases",
+            "lexical shadowing"
+          ],
+          "docs": [
+            "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
+            "docs/type-aliases.md"
+          ]
         },
         {
           "id": "learn.types.records.records-and-patterns",
@@ -286,8 +412,18 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["record", "=name", "{ = field } := rec", "(a = label, = b) := tup", "[a, b] := arr"],
-          "docs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md", "docs/records.md", "docs/aggregate-patterns.md"]
+          "teaches": [
+            "record",
+            "=name",
+            "{ = field } := rec",
+            "(a = label, = b) := tup",
+            "[a, b] := arr"
+          ],
+          "docs": [
+            "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
+            "docs/records.md",
+            "docs/aggregate-patterns.md"
+          ]
         }
       ]
     },
@@ -310,8 +446,15 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["{ ... }", "final-item rule", "DCE"],
-          "docs": ["language/learn/handbook/execution/blocks-wiring-and-closures.md", "docs/blocks-and-results.md"]
+          "teaches": [
+            "{ ... }",
+            "final-item rule",
+            "DCE"
+          ],
+          "docs": [
+            "language/learn/handbook/execution/blocks-wiring-and-closures.md",
+            "docs/blocks-and-results.md"
+          ]
         },
         {
           "id": "learn.blocks.wiring.parallel-symbol-wiring",
@@ -326,8 +469,15 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["parallel wiring", "mutual recursion", "shadowing"],
-          "docs": ["language/learn/handbook/execution/blocks-wiring-and-closures.md", "docs/functions.md"]
+          "teaches": [
+            "parallel wiring",
+            "mutual recursion",
+            "shadowing"
+          ],
+          "docs": [
+            "language/learn/handbook/execution/blocks-wiring-and-closures.md",
+            "docs/functions.md"
+          ]
         },
         {
           "id": "learn.blocks.trace.execution-trace-safety",
@@ -342,8 +492,15 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["execution trace", "= ?", "List<fn>"],
-          "docs": ["language/learn/handbook/execution/blocks-wiring-and-closures.md", "docs/first-initialization.md"]
+          "teaches": [
+            "execution trace",
+            "= ?",
+            "List<fn>"
+          ],
+          "docs": [
+            "language/learn/handbook/execution/blocks-wiring-and-closures.md",
+            "docs/first-initialization.md"
+          ]
         }
       ]
     },
@@ -365,9 +522,19 @@
           "sourceFile": "language/showcases/functions/calls/named-calls-and-recursion.lts",
           "helperModules": [],
           "stdin": "",
-          "args": ["3"],
-          "teaches": ["=arg", "self(...)", "io.inputArgs", "io.exit"],
-          "docs": ["language/learn/handbook/execution/blocks-wiring-and-closures.md", "docs/functions.md"]
+          "args": [
+            "3"
+          ],
+          "teaches": [
+            "=arg",
+            "self(...)",
+            "io.inputArgs",
+            "io.exit"
+          ],
+          "docs": [
+            "language/learn/handbook/execution/blocks-wiring-and-closures.md",
+            "docs/functions.md"
+          ]
         },
         {
           "id": "learn.functions.callables.first-class-functions",
@@ -382,8 +549,15 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["fn(...)", "contextual inference", "map/filter/fold"],
-          "docs": ["language/learn/handbook/execution/blocks-wiring-and-closures.md", "docs/closures.md"]
+          "teaches": [
+            "fn(...)",
+            "contextual inference",
+            "map/filter/fold"
+          ],
+          "docs": [
+            "language/learn/handbook/execution/blocks-wiring-and-closures.md",
+            "docs/closures.md"
+          ]
         },
         {
           "id": "learn.functions.closures.lexical-closures-and-state",
@@ -398,8 +572,15 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["closures", "escaping frames", "loop closures"],
-          "docs": ["language/learn/handbook/execution/blocks-wiring-and-closures.md", "docs/closures.md"]
+          "teaches": [
+            "closures",
+            "escaping frames",
+            "loop closures"
+          ],
+          "docs": [
+            "language/learn/handbook/execution/blocks-wiring-and-closures.md",
+            "docs/closures.md"
+          ]
         }
       ]
     },
@@ -427,8 +608,15 @@
           ],
           "stdin": "",
           "args": [],
-          "teaches": ["import", "pub", "namespaces"],
-          "docs": ["language/learn/handbook/modules/imports-visibility-and-io.md", "docs/visibility.md"]
+          "teaches": [
+            "import",
+            "pub",
+            "namespaces"
+          ],
+          "docs": [
+            "language/learn/handbook/modules/imports-visibility-and-io.md",
+            "docs/visibility.md"
+          ]
         },
         {
           "id": "learn.modules.filesystem.files-paths-and-cleanup",
@@ -443,8 +631,15 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["core/path", "core/file", "type/string", "finally"],
-          "docs": ["language/learn/handbook/modules/imports-visibility-and-io.md"]
+          "teaches": [
+            "core/path",
+            "core/file",
+            "type/string",
+            "finally"
+          ],
+          "docs": [
+            "language/learn/handbook/modules/imports-visibility-and-io.md"
+          ]
         },
         {
           "id": "learn.modules.system.crypto-time-and-env",
@@ -459,8 +654,14 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["core/crypto", "core/time", "core/process"],
-          "docs": ["language/learn/handbook/modules/imports-visibility-and-io.md"]
+          "teaches": [
+            "core/crypto",
+            "core/time",
+            "core/process"
+          ],
+          "docs": [
+            "language/learn/handbook/modules/imports-visibility-and-io.md"
+          ]
         }
       ]
     },
@@ -483,8 +684,16 @@
           "helperModules": [],
           "stdin": "1 + 2 * 3\n(4 + 5) * -2\n100 / 0\n",
           "args": [],
-          "teaches": ["mutual recursion", "type aliases", "match", "type/string"],
-          "docs": ["language/learn/handbook/execution/blocks-wiring-and-closures.md", "docs/functions.md"]
+          "teaches": [
+            "mutual recursion",
+            "type aliases",
+            "match",
+            "type/string"
+          ],
+          "docs": [
+            "language/learn/handbook/execution/blocks-wiring-and-closures.md",
+            "docs/functions.md"
+          ]
         },
         {
           "id": "learn.tutorials.cli.text-manifest-digest",
@@ -499,8 +708,14 @@
           "helperModules": [],
           "stdin": "hello lite\nAé🚀\n",
           "args": [],
-          "teaches": ["type/string", "type/list", ":%"],
-          "docs": ["language/learn/handbook/modules/imports-visibility-and-io.md"]
+          "teaches": [
+            "type/string",
+            "type/list",
+            ":%"
+          ],
+          "docs": [
+            "language/learn/handbook/modules/imports-visibility-and-io.md"
+          ]
         },
         {
           "id": "learn.tutorials.graphics.orb-catcher-game",
@@ -515,8 +730,15 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["gfx/canvas", "gfx/board", "media/audio", "onCanvasUpdate"],
-          "docs": ["language/learn/handbook/getting-started/overview-and-setup.md"]
+          "teaches": [
+            "gfx/canvas",
+            "gfx/board",
+            "media/audio",
+            "onCanvasUpdate"
+          ],
+          "docs": [
+            "language/learn/handbook/getting-started/overview-and-setup.md"
+          ]
         }
       ]
     },
@@ -539,8 +761,20 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["Slice<T>", "splitAt", "#packed", "Option<T>", "Simd<T, N>", "SoA<R>", "Rc<T>"],
-          "docs": ["language/learn/handbook/types/slices-simd-and-layout.md", "docs/slices.md", "docs/c11-memory-and-codegen-plan.md"]
+          "teaches": [
+            "Slice<T>",
+            "splitAt",
+            "#packed",
+            "Option<T>",
+            "Simd<T, N>",
+            "SoA<R>",
+            "Rc<T>"
+          ],
+          "docs": [
+            "language/learn/handbook/types/slices-simd-and-layout.md",
+            "docs/slices.md",
+            "docs/memory-and-performance.md"
+          ]
         },
         {
           "id": "learn.systems.interfaces.interfaces-contexts-and-overloading",
@@ -555,8 +789,18 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["interface", "impl", "dyn", "context(...)", "overloading"],
-          "docs": ["language/learn/handbook/types/interfaces-contexts-and-overloading.md", "docs/composition-and-interfaces.md", "docs/tags-and-contexts.md"]
+          "teaches": [
+            "interface",
+            "impl",
+            "dyn",
+            "context(...)",
+            "overloading"
+          ],
+          "docs": [
+            "language/learn/handbook/types/interfaces-contexts-and-overloading.md",
+            "docs/composition-and-interfaces.md",
+            "docs/tags-and-contexts.md"
+          ]
         },
         {
           "id": "learn.systems.unions.unions-fallibles-and-flow",
@@ -571,8 +815,20 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["A | B", "= ?", "T ! E", "T!", "ToError", "!", "else(err)"],
-          "docs": ["language/learn/handbook/types/unions-fallibles-and-errors.md", "docs/union-normalization.md", "docs/fallible-types-and-error-composition.md"]
+          "teaches": [
+            "A | B",
+            "= ?",
+            "T ! E",
+            "T!",
+            "ToError",
+            "!",
+            "else(err)"
+          ],
+          "docs": [
+            "language/learn/handbook/types/unions-fallibles-and-errors.md",
+            "docs/union-normalization.md",
+            "docs/fallible-types-and-error-composition.md"
+          ]
         },
         {
           "id": "learn.systems.comptime.comptime-records-and-defaults",
@@ -587,8 +843,19 @@
           "helperModules": [],
           "stdin": "",
           "args": [],
-          "teaches": ["comptime", "{ ... }", "alias", "defaults", "?:", "variance"],
-          "docs": ["language/learn/handbook/execution/comptime-defaults-and-variance.md", "docs/compile-time-evaluation.md", "docs/callable-value-variance.md"]
+          "teaches": [
+            "comptime",
+            "{ ... }",
+            "alias",
+            "defaults",
+            "?:",
+            "variance"
+          ],
+          "docs": [
+            "language/learn/handbook/execution/comptime-defaults-and-variance.md",
+            "docs/compile-time-evaluation.md",
+            "docs/callable-value-variance.md"
+          ]
         }
       ]
     }

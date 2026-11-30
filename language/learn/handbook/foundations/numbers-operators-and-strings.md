@@ -116,7 +116,7 @@ half: Float16 = 1.5;
 io.outputLine(nibble, masked, packed, half);
 ```
 
-See [Numbers and Ranges](lite://doc/numbers) and [C11 Memory & Codegen Plan](lite://doc/c11-memory-and-codegen-plan#1-tier-0--raw-inline-values--complete-numeric-ladder).
+See [Numbers and Ranges](lite://doc/numbers) and [Memory and Performance](lite://doc/memory-and-performance).
 
 ## Next Chapter
 

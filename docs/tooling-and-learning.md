@@ -376,7 +376,7 @@ rebuilds to a fixed point; source imports record the compiler dependency graph.
 The readable generated TS seed is shipped with exact source/builder hashes.
 Native C fixed points and remaining language parity remain future work. The staged
 implementation route, agent gates and definition of done are in the
-[bootstrap and self-hosting plan](lite://doc/bootstrap-plan); it records implementation
+[bootstrap and self-hosting plan](lite://doc/compiler/bootstrap-readme); it records implementation
 defaults without selecting new language, module or std rules.
 
 The selected [bootstrap version-control rule](lite://doc/versioning-and-naming#bootstrap-source-continuity)
@@ -827,7 +827,7 @@ Braces were chosen as a promising consistent rule, not as an empirically proven 
 ## Related concepts and references
 
 - [Lexical structure](lite://doc/lexical-structure)
-- [Loop receivers](lite://doc/loop-receivers)
+- Loop receivers
 - [2013 syntax experiments](https://www.vidarholen.net/~vidar/An_Empirical_Investigation_into_Programming_Language_Syntax.pdf)
 - [2023 syntax-intuitiveness replication](https://link.springer.com/article/10.1007/s11219-023-09631-7)
 

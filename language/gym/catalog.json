@@ -20,15 +20,39 @@
         "By default `:=` introduces a read-only binding that cannot appear on the left side of `=` or `+=`.",
         "Change `count := n;` to `var count := n;`."
       ],
-      "relatedDocs": ["language/learn/handbook/foundations/bindings-and-mutability.md"],
-      "relatedLessons": ["learn.foundations.bindings.bindings-and-mutability"],
+      "relatedDocs": [
+        "language/learn/handbook/foundations/bindings-and-mutability.md"
+      ],
+      "relatedLessons": [
+        "learn.foundations.bindings.bindings-and-mutability"
+      ],
       "visibleCases": [
-        { "name": "positive", "stdin": "5\n", "args": [], "expectedStdout": "15\n" },
-        { "name": "zero", "stdin": "0\n", "args": [], "expectedStdout": "10\n" }
+        {
+          "name": "positive",
+          "stdin": "5\n",
+          "args": [],
+          "expectedStdout": "15\n"
+        },
+        {
+          "name": "zero",
+          "stdin": "0\n",
+          "args": [],
+          "expectedStdout": "10\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "negative", "stdin": "-12\n", "args": [], "expectedStdout": "-2\n" },
-        { "name": "cancels-to-zero", "stdin": "-10\n", "args": [], "expectedStdout": "0\n" }
+        {
+          "name": "negative",
+          "stdin": "-12\n",
+          "args": [],
+          "expectedStdout": "-2\n"
+        },
+        {
+          "name": "cancels-to-zero",
+          "stdin": "-10\n",
+          "args": [],
+          "expectedStdout": "0\n"
+        }
       ]
     },
     {
@@ -48,15 +72,39 @@
         "`var label: String = ?;` is uninitialized until every possible control-flow branch assigns to it.",
         "Add `else { label = \"negative\"; }` right after the `if n >= 0 { ... }` block."
       ],
-      "relatedDocs": ["language/learn/handbook/foundations/bindings-and-mutability.md"],
-      "relatedLessons": ["learn.foundations.bindings.bindings-and-mutability"],
+      "relatedDocs": [
+        "language/learn/handbook/foundations/bindings-and-mutability.md"
+      ],
+      "relatedLessons": [
+        "learn.foundations.bindings.bindings-and-mutability"
+      ],
       "visibleCases": [
-        { "name": "positive", "stdin": "4\n", "args": [], "expectedStdout": "non-negative\n" },
-        { "name": "negative", "stdin": "-3\n", "args": [], "expectedStdout": "negative\n" }
+        {
+          "name": "positive",
+          "stdin": "4\n",
+          "args": [],
+          "expectedStdout": "non-negative\n"
+        },
+        {
+          "name": "negative",
+          "stdin": "-3\n",
+          "args": [],
+          "expectedStdout": "negative\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "zero-boundary", "stdin": "0\n", "args": [], "expectedStdout": "non-negative\n" },
-        { "name": "minus-one", "stdin": "-1\n", "args": [], "expectedStdout": "negative\n" }
+        {
+          "name": "zero-boundary",
+          "stdin": "0\n",
+          "args": [],
+          "expectedStdout": "non-negative\n"
+        },
+        {
+          "name": "minus-one",
+          "stdin": "-1\n",
+          "args": [],
+          "expectedStdout": "negative\n"
+        }
       ]
     },
     {
@@ -76,15 +124,39 @@
         "`/` and `%` truncate toward zero (`-7 / 2 == -3`, `-7 % 2 == -1`).",
         "Replace `/` with `:/` and `%` with `:%`."
       ],
-      "relatedDocs": ["language/learn/handbook/foundations/numbers-operators-and-strings.md"],
-      "relatedLessons": ["learn.foundations.numeric.numbers-and-division"],
+      "relatedDocs": [
+        "language/learn/handbook/foundations/numbers-operators-and-strings.md"
+      ],
+      "relatedLessons": [
+        "learn.foundations.numeric.numbers-and-division"
+      ],
       "visibleCases": [
-        { "name": "positive", "stdin": "7 2\n", "args": [], "expectedStdout": "3 1\n" },
-        { "name": "negative-dividend", "stdin": "-7 2\n", "args": [], "expectedStdout": "-4 1\n" }
+        {
+          "name": "positive",
+          "stdin": "7 2\n",
+          "args": [],
+          "expectedStdout": "3 1\n"
+        },
+        {
+          "name": "negative-dividend",
+          "stdin": "-7 2\n",
+          "args": [],
+          "expectedStdout": "-4 1\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "both-negative", "stdin": "-7 -2\n", "args": [], "expectedStdout": "3 -1\n" },
-        { "name": "exact-neg", "stdin": "-8 2\n", "args": [], "expectedStdout": "-4 0\n" }
+        {
+          "name": "both-negative",
+          "stdin": "-7 -2\n",
+          "args": [],
+          "expectedStdout": "3 -1\n"
+        },
+        {
+          "name": "exact-neg",
+          "stdin": "-8 2\n",
+          "args": [],
+          "expectedStdout": "-4 0\n"
+        }
       ]
     },
     {
@@ -104,15 +176,39 @@
         "In Lite, a partial `if cond { \"pass\" }` without `else` evaluates to `\"\"` when `score < 60`.",
         "Append `else { \"retry\" }` after `{ \"pass\" }`."
       ],
-      "relatedDocs": ["language/learn/handbook/control/conditionals-match-and-loops.md"],
-      "relatedLessons": ["learn.control.branching.conditionals-and-match"],
+      "relatedDocs": [
+        "language/learn/handbook/control/conditionals-match-and-loops.md"
+      ],
+      "relatedLessons": [
+        "learn.control.branching.conditionals-and-match"
+      ],
       "visibleCases": [
-        { "name": "pass", "stdin": "75\n", "args": [], "expectedStdout": "pass\n" },
-        { "name": "retry", "stdin": "42\n", "args": [], "expectedStdout": "retry\n" }
+        {
+          "name": "pass",
+          "stdin": "75\n",
+          "args": [],
+          "expectedStdout": "pass\n"
+        },
+        {
+          "name": "retry",
+          "stdin": "42\n",
+          "args": [],
+          "expectedStdout": "retry\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "threshold-60", "stdin": "60\n", "args": [], "expectedStdout": "pass\n" },
-        { "name": "threshold-59", "stdin": "59\n", "args": [], "expectedStdout": "retry\n" }
+        {
+          "name": "threshold-60",
+          "stdin": "60\n",
+          "args": [],
+          "expectedStdout": "pass\n"
+        },
+        {
+          "name": "threshold-59",
+          "stdin": "59\n",
+          "args": [],
+          "expectedStdout": "retry\n"
+        }
       ]
     },
     {
@@ -132,15 +228,39 @@
         "Subjectless `match { ... }` must terminate with a `_ { ... }` fallback arm.",
         "Add `_ { \"C\" }` before the closing `}` of `match`."
       ],
-      "relatedDocs": ["language/learn/handbook/control/conditionals-match-and-loops.md"],
-      "relatedLessons": ["learn.control.branching.conditionals-and-match"],
+      "relatedDocs": [
+        "language/learn/handbook/control/conditionals-match-and-loops.md"
+      ],
+      "relatedLessons": [
+        "learn.control.branching.conditionals-and-match"
+      ],
       "visibleCases": [
-        { "name": "grade-a", "stdin": "95\n", "args": [], "expectedStdout": "A\n" },
-        { "name": "grade-c", "stdin": "55\n", "args": [], "expectedStdout": "C\n" }
+        {
+          "name": "grade-a",
+          "stdin": "95\n",
+          "args": [],
+          "expectedStdout": "A\n"
+        },
+        {
+          "name": "grade-c",
+          "stdin": "55\n",
+          "args": [],
+          "expectedStdout": "C\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "grade-b-boundary", "stdin": "70\n", "args": [], "expectedStdout": "B\n" },
-        { "name": "grade-c-boundary", "stdin": "69\n", "args": [], "expectedStdout": "C\n" }
+        {
+          "name": "grade-b-boundary",
+          "stdin": "70\n",
+          "args": [],
+          "expectedStdout": "B\n"
+        },
+        {
+          "name": "grade-c-boundary",
+          "stdin": "69\n",
+          "args": [],
+          "expectedStdout": "C\n"
+        }
       ]
     },
     {
@@ -160,15 +280,40 @@
         "Comparison patterns cannot be chained (`>= 10 < 20` is rejected).",
         "Bind the value and use an `if` guard: `v if 10 <= v < 20 { \"teens\" }`."
       ],
-      "relatedDocs": ["language/learn/handbook/control/conditionals-match-and-loops.md", "docs/comparison-patterns.md"],
-      "relatedLessons": ["learn.control.branching.subject-match-and-patterns"],
+      "relatedDocs": [
+        "language/learn/handbook/control/conditionals-match-and-loops.md",
+        "docs/comparison-patterns.md"
+      ],
+      "relatedLessons": [
+        "learn.control.branching.subject-match-and-patterns"
+      ],
       "visibleCases": [
-        { "name": "teens", "stdin": "15\n", "args": [], "expectedStdout": "teens\n" },
-        { "name": "small", "stdin": "2\n", "args": [], "expectedStdout": "small\n" }
+        {
+          "name": "teens",
+          "stdin": "15\n",
+          "args": [],
+          "expectedStdout": "teens\n"
+        },
+        {
+          "name": "small",
+          "stdin": "2\n",
+          "args": [],
+          "expectedStdout": "small\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "boundary-10", "stdin": "10\n", "args": [], "expectedStdout": "teens\n" },
-        { "name": "boundary-20", "stdin": "20\n", "args": [], "expectedStdout": "high\n" }
+        {
+          "name": "boundary-10",
+          "stdin": "10\n",
+          "args": [],
+          "expectedStdout": "teens\n"
+        },
+        {
+          "name": "boundary-20",
+          "stdin": "20\n",
+          "args": [],
+          "expectedStdout": "high\n"
+        }
       ]
     },
     {
@@ -188,15 +333,39 @@
         "Tag the loop `@scan loop [a, b, c] as v` and use `break v;` to deliver the found element into `@scan.value`.",
         "Inside `then`, leading-dot `.value` is unavailable inside conditionals—write `if @scan.value >= 0 { @scan.value + @scan.count } else { -1 }`."
       ],
-      "relatedDocs": ["language/learn/handbook/control/conditionals-match-and-loops.md"],
-      "relatedLessons": ["learn.control.loops.loops-and-completion"],
+      "relatedDocs": [
+        "language/learn/handbook/control/conditionals-match-and-loops.md"
+      ],
+      "relatedLessons": [
+        "learn.control.loops.loops-and-completion"
+      ],
       "visibleCases": [
-        { "name": "second-element", "stdin": "50 10 60 80\n", "args": [], "expectedStdout": "62\n" },
-        { "name": "none-qualifies", "stdin": "90 10 20 30\n", "args": [], "expectedStdout": "-1\n" }
+        {
+          "name": "second-element",
+          "stdin": "50 10 60 80\n",
+          "args": [],
+          "expectedStdout": "62\n"
+        },
+        {
+          "name": "none-qualifies",
+          "stdin": "90 10 20 30\n",
+          "args": [],
+          "expectedStdout": "-1\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "first-element", "stdin": "5 5 1 2\n", "args": [], "expectedStdout": "6\n" },
-        { "name": "last-element", "stdin": "100 1 2 100\n", "args": [], "expectedStdout": "103\n" }
+        {
+          "name": "first-element",
+          "stdin": "5 5 1 2\n",
+          "args": [],
+          "expectedStdout": "6\n"
+        },
+        {
+          "name": "last-element",
+          "stdin": "100 1 2 100\n",
+          "args": [],
+          "expectedStdout": "103\n"
+        }
       ]
     },
     {
@@ -216,15 +385,39 @@
         "Tuple destructuring `(a, b) := tuple;` binds fields positionally in order.",
         "Change `(r, c) := relabelled;` to `(c, r) := relabelled;`."
       ],
-      "relatedDocs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md"],
-      "relatedLessons": ["learn.types.tuples.tuples-and-destructuring"],
+      "relatedDocs": [
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md"
+      ],
+      "relatedLessons": [
+        "learn.types.tuples.tuples-and-destructuring"
+      ],
       "visibleCases": [
-        { "name": "basic", "stdin": "3 7\n", "args": [], "expectedStdout": "37\n" },
-        { "name": "zeros", "stdin": "4 0\n", "args": [], "expectedStdout": "40\n" }
+        {
+          "name": "basic",
+          "stdin": "3 7\n",
+          "args": [],
+          "expectedStdout": "37\n"
+        },
+        {
+          "name": "zeros",
+          "stdin": "4 0\n",
+          "args": [],
+          "expectedStdout": "40\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "asymmetric", "stdin": "8 1\n", "args": [], "expectedStdout": "81\n" },
-        { "name": "negative", "stdin": "-2 5\n", "args": [], "expectedStdout": "-15\n" }
+        {
+          "name": "asymmetric",
+          "stdin": "8 1\n",
+          "args": [],
+          "expectedStdout": "81\n"
+        },
+        {
+          "name": "negative",
+          "stdin": "-2 5\n",
+          "args": [],
+          "expectedStdout": "-15\n"
+        }
       ]
     },
     {
@@ -244,15 +437,40 @@
         "In-place mutation (`mut items`) is rejected unless `items` was declared with `mut List<Int>`.",
         "Change `items: List<Int> = [a];` to `mut items: List<Int> = [a];`."
       ],
-      "relatedDocs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md", "lib/type/list.lt"],
-      "relatedLessons": ["learn.types.collections.arrays-and-lists"],
+      "relatedDocs": [
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
+        "lib/type/list.lt"
+      ],
+      "relatedLessons": [
+        "learn.types.collections.arrays-and-lists"
+      ],
       "visibleCases": [
-        { "name": "pair", "stdin": "4 9\n", "args": [], "expectedStdout": "4,9\n" },
-        { "name": "negatives", "stdin": "-1 2\n", "args": [], "expectedStdout": "-1,2\n" }
+        {
+          "name": "pair",
+          "stdin": "4 9\n",
+          "args": [],
+          "expectedStdout": "4,9\n"
+        },
+        {
+          "name": "negatives",
+          "stdin": "-1 2\n",
+          "args": [],
+          "expectedStdout": "-1,2\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "same-values", "stdin": "7 7\n", "args": [], "expectedStdout": "7,7\n" },
-        { "name": "zeros", "stdin": "0 0\n", "args": [], "expectedStdout": "0,0\n" }
+        {
+          "name": "same-values",
+          "stdin": "7 7\n",
+          "args": [],
+          "expectedStdout": "7,7\n"
+        },
+        {
+          "name": "zeros",
+          "stdin": "0 0\n",
+          "args": [],
+          "expectedStdout": "0,0\n"
+        }
       ]
     },
     {
@@ -272,15 +490,39 @@
         "Outer `NumOrText` is `String`, so `Pair` inside the block sees `String` fields unless shadowed.",
         "Add `NumOrText := alias Int;` inside `total := do { ... }` (before or after `Pair`, since inner aliases wire forward!)."
       ],
-      "relatedDocs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md"],
-      "relatedLessons": ["learn.types.aliases.type-aliases-and-scoping"],
+      "relatedDocs": [
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md"
+      ],
+      "relatedLessons": [
+        "learn.types.aliases.type-aliases-and-scoping"
+      ],
       "visibleCases": [
-        { "name": "positive", "stdin": "12 8\n", "args": [], "expectedStdout": "sum 20\n" },
-        { "name": "negative", "stdin": "-5 3\n", "args": [], "expectedStdout": "sum -2\n" }
+        {
+          "name": "positive",
+          "stdin": "12 8\n",
+          "args": [],
+          "expectedStdout": "sum 20\n"
+        },
+        {
+          "name": "negative",
+          "stdin": "-5 3\n",
+          "args": [],
+          "expectedStdout": "sum -2\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "zeros", "stdin": "0 0\n", "args": [], "expectedStdout": "sum 0\n" },
-        { "name": "large", "stdin": "100 250\n", "args": [], "expectedStdout": "sum 350\n" }
+        {
+          "name": "zeros",
+          "stdin": "0 0\n",
+          "args": [],
+          "expectedStdout": "sum 0\n"
+        },
+        {
+          "name": "large",
+          "stdin": "100 250\n",
+          "args": [],
+          "expectedStdout": "sum 350\n"
+        }
       ]
     },
     {
@@ -300,15 +542,40 @@
         "Record destructuring does not allow bare `{ base, bonus }` without `=`.",
         "Change `{ base, bonus } := entry;` to `{ = base, = bonus } := entry;`."
       ],
-      "relatedDocs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md", "docs/records.md"],
-      "relatedLessons": ["learn.types.records.records-and-patterns"],
+      "relatedDocs": [
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
+        "docs/records.md"
+      ],
+      "relatedLessons": [
+        "learn.types.records.records-and-patterns"
+      ],
       "visibleCases": [
-        { "name": "positive-bonus", "stdin": "5 3\n", "args": [], "expectedStdout": "18\n" },
-        { "name": "zero-inputs", "stdin": "0 0\n", "args": [], "expectedStdout": "10\n" }
+        {
+          "name": "positive-bonus",
+          "stdin": "5 3\n",
+          "args": [],
+          "expectedStdout": "18\n"
+        },
+        {
+          "name": "zero-inputs",
+          "stdin": "0 0\n",
+          "args": [],
+          "expectedStdout": "10\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "negative-delta", "stdin": "-4 9\n", "args": [], "expectedStdout": "15\n" },
-        { "name": "both-negative", "stdin": "-3 -2\n", "args": [], "expectedStdout": "5\n" }
+        {
+          "name": "negative-delta",
+          "stdin": "-4 9\n",
+          "args": [],
+          "expectedStdout": "15\n"
+        },
+        {
+          "name": "both-negative",
+          "stdin": "-3 -2\n",
+          "args": [],
+          "expectedStdout": "5\n"
+        }
       ]
     },
     {
@@ -328,15 +595,41 @@
         "`pair` stores `right` before `left`, so positional `(l, right)` swaps the values.",
         "Destructure by field name and shorthand: `(l = left, = right) := pair;`."
       ],
-      "relatedDocs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md", "docs/aggregate-patterns.md"],
-      "relatedLessons": ["learn.types.records.records-and-patterns", "learn.types.tuples.tuples-and-destructuring"],
+      "relatedDocs": [
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
+        "docs/aggregate-patterns.md"
+      ],
+      "relatedLessons": [
+        "learn.types.records.records-and-patterns",
+        "learn.types.tuples.tuples-and-destructuring"
+      ],
       "visibleCases": [
-        { "name": "asymmetric", "stdin": "3 7\n", "args": [], "expectedStdout": "3 7 37\n" },
-        { "name": "reversed", "stdin": "8 2\n", "args": [], "expectedStdout": "8 2 82\n" }
+        {
+          "name": "asymmetric",
+          "stdin": "3 7\n",
+          "args": [],
+          "expectedStdout": "3 7 37\n"
+        },
+        {
+          "name": "reversed",
+          "stdin": "8 2\n",
+          "args": [],
+          "expectedStdout": "8 2 82\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "zero-first", "stdin": "0 5\n", "args": [], "expectedStdout": "0 5 5\n" },
-        { "name": "negative", "stdin": "-2 4\n", "args": [], "expectedStdout": "-2 4 -16\n" }
+        {
+          "name": "zero-first",
+          "stdin": "0 5\n",
+          "args": [],
+          "expectedStdout": "0 5 5\n"
+        },
+        {
+          "name": "negative",
+          "stdin": "-2 4\n",
+          "args": [],
+          "expectedStdout": "-2 4 -16\n"
+        }
       ]
     },
     {
@@ -356,15 +649,39 @@
         "Ending `{ ... product := scaled * h; }` with a declaration makes the block yield `Unit` instead of `Int`.",
         "Replace `product := scaled * h;` with the value expression `scaled * h`."
       ],
-      "relatedDocs": ["language/learn/handbook/execution/blocks-wiring-and-closures.md"],
-      "relatedLessons": ["learn.blocks.evaluation.value-blocks-and-dce"],
+      "relatedDocs": [
+        "language/learn/handbook/execution/blocks-wiring-and-closures.md"
+      ],
+      "relatedLessons": [
+        "learn.blocks.evaluation.value-blocks-and-dce"
+      ],
       "visibleCases": [
-        { "name": "basic", "stdin": "3 4\n", "args": [], "expectedStdout": "24\n" },
-        { "name": "zero", "stdin": "5 0\n", "args": [], "expectedStdout": "0\n" }
+        {
+          "name": "basic",
+          "stdin": "3 4\n",
+          "args": [],
+          "expectedStdout": "24\n"
+        },
+        {
+          "name": "zero",
+          "stdin": "5 0\n",
+          "args": [],
+          "expectedStdout": "0\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "unit", "stdin": "1 1\n", "args": [], "expectedStdout": "2\n" },
-        { "name": "neg", "stdin": "-2 6\n", "args": [], "expectedStdout": "-24\n" }
+        {
+          "name": "unit",
+          "stdin": "1 1\n",
+          "args": [],
+          "expectedStdout": "2\n"
+        },
+        {
+          "name": "neg",
+          "stdin": "-2 6\n",
+          "args": [],
+          "expectedStdout": "-24\n"
+        }
       ]
     },
     {
@@ -384,15 +701,39 @@
         "`isEven(0)` should return `true` and `isOdd(0)` should return `false`.",
         "Also guard negative inputs with `if k < 0 { self(0 - k) }` so recursion terminates cleanly."
       ],
-      "relatedDocs": ["language/learn/handbook/execution/blocks-wiring-and-closures.md"],
-      "relatedLessons": ["learn.blocks.wiring.parallel-symbol-wiring"],
+      "relatedDocs": [
+        "language/learn/handbook/execution/blocks-wiring-and-closures.md"
+      ],
+      "relatedLessons": [
+        "learn.blocks.wiring.parallel-symbol-wiring"
+      ],
       "visibleCases": [
-        { "name": "zero", "stdin": "0\n", "args": [], "expectedStdout": "true false\n" },
-        { "name": "seven", "stdin": "7\n", "args": [], "expectedStdout": "false true\n" }
+        {
+          "name": "zero",
+          "stdin": "0\n",
+          "args": [],
+          "expectedStdout": "true false\n"
+        },
+        {
+          "name": "seven",
+          "stdin": "7\n",
+          "args": [],
+          "expectedStdout": "false true\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "even-large", "stdin": "18\n", "args": [], "expectedStdout": "true false\n" },
-        { "name": "negative-odd", "stdin": "-5\n", "args": [], "expectedStdout": "false true\n" }
+        {
+          "name": "even-large",
+          "stdin": "18\n",
+          "args": [],
+          "expectedStdout": "true false\n"
+        },
+        {
+          "name": "negative-odd",
+          "stdin": "-5\n",
+          "args": [],
+          "expectedStdout": "false true\n"
+        }
       ]
     },
     {
@@ -412,15 +753,39 @@
         "Executing `readBonus()` before `bonus = n * 2;` reads an uninitialized `= ?` variable.",
         "Swap `res := readBonus();` and `bonus = n * 2;` so initialization happens first."
       ],
-      "relatedDocs": ["language/learn/handbook/execution/blocks-wiring-and-closures.md"],
-      "relatedLessons": ["learn.blocks.trace.execution-trace-safety"],
+      "relatedDocs": [
+        "language/learn/handbook/execution/blocks-wiring-and-closures.md"
+      ],
+      "relatedLessons": [
+        "learn.blocks.trace.execution-trace-safety"
+      ],
       "visibleCases": [
-        { "name": "five", "stdin": "5\n", "args": [], "expectedStdout": "110\n" },
-        { "name": "zero", "stdin": "0\n", "args": [], "expectedStdout": "100\n" }
+        {
+          "name": "five",
+          "stdin": "5\n",
+          "args": [],
+          "expectedStdout": "110\n"
+        },
+        {
+          "name": "zero",
+          "stdin": "0\n",
+          "args": [],
+          "expectedStdout": "100\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "negative", "stdin": "-20\n", "args": [], "expectedStdout": "60\n" },
-        { "name": "large", "stdin": "250\n", "args": [], "expectedStdout": "600\n" }
+        {
+          "name": "negative",
+          "stdin": "-20\n",
+          "args": [],
+          "expectedStdout": "60\n"
+        },
+        {
+          "name": "large",
+          "stdin": "250\n",
+          "args": [],
+          "expectedStdout": "600\n"
+        }
       ]
     },
     {
@@ -440,15 +805,39 @@
         "In `self(n = n - 1, acc = acc)`, the accumulator never changes.",
         "Change `acc = acc` to `acc = acc + n`."
       ],
-      "relatedDocs": ["language/learn/handbook/execution/blocks-wiring-and-closures.md"],
-      "relatedLessons": ["learn.functions.calls.named-calls-and-recursion"],
+      "relatedDocs": [
+        "language/learn/handbook/execution/blocks-wiring-and-closures.md"
+      ],
+      "relatedLessons": [
+        "learn.functions.calls.named-calls-and-recursion"
+      ],
       "visibleCases": [
-        { "name": "five", "stdin": "5\n", "args": [], "expectedStdout": "15\n" },
-        { "name": "zero", "stdin": "0\n", "args": [], "expectedStdout": "0\n" }
+        {
+          "name": "five",
+          "stdin": "5\n",
+          "args": [],
+          "expectedStdout": "15\n"
+        },
+        {
+          "name": "zero",
+          "stdin": "0\n",
+          "args": [],
+          "expectedStdout": "0\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "ten", "stdin": "10\n", "args": [], "expectedStdout": "55\n" },
-        { "name": "negative", "stdin": "-3\n", "args": [], "expectedStdout": "0\n" }
+        {
+          "name": "ten",
+          "stdin": "10\n",
+          "args": [],
+          "expectedStdout": "55\n"
+        },
+        {
+          "name": "negative",
+          "stdin": "-3\n",
+          "args": [],
+          "expectedStdout": "0\n"
+        }
       ]
     },
     {
@@ -468,15 +857,39 @@
         "`steps` requires functions of type `IntOp` (`fn(Int): Int`), not `String`.",
         "Replace `fn(x) { \"triple\" }` with `fn(x) { x * 3 }`."
       ],
-      "relatedDocs": ["language/learn/handbook/execution/blocks-wiring-and-closures.md"],
-      "relatedLessons": ["learn.functions.callables.first-class-functions"],
+      "relatedDocs": [
+        "language/learn/handbook/execution/blocks-wiring-and-closures.md"
+      ],
+      "relatedLessons": [
+        "learn.functions.callables.first-class-functions"
+      ],
       "visibleCases": [
-        { "name": "four", "stdin": "4\n", "args": [], "expectedStdout": "17\n" },
-        { "name": "zero", "stdin": "0\n", "args": [], "expectedStdout": "5\n" }
+        {
+          "name": "four",
+          "stdin": "4\n",
+          "args": [],
+          "expectedStdout": "17\n"
+        },
+        {
+          "name": "zero",
+          "stdin": "0\n",
+          "args": [],
+          "expectedStdout": "5\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "negative", "stdin": "-2\n", "args": [], "expectedStdout": "-1\n" },
-        { "name": "ten", "stdin": "10\n", "args": [], "expectedStdout": "35\n" }
+        {
+          "name": "negative",
+          "stdin": "-2\n",
+          "args": [],
+          "expectedStdout": "-1\n"
+        },
+        {
+          "name": "ten",
+          "stdin": "10\n",
+          "args": [],
+          "expectedStdout": "35\n"
+        }
       ]
     },
     {
@@ -496,15 +909,39 @@
         "Calling `makeCounter(s2, 5)` overwrites `sharedCurrent`, breaking `c1`.",
         "Remove the outer `sharedCurrent` variable and declare `var current := start;` inside `makeCounter`."
       ],
-      "relatedDocs": ["language/learn/handbook/execution/blocks-wiring-and-closures.md"],
-      "relatedLessons": ["learn.functions.closures.lexical-closures-and-state"],
+      "relatedDocs": [
+        "language/learn/handbook/execution/blocks-wiring-and-closures.md"
+      ],
+      "relatedLessons": [
+        "learn.functions.closures.lexical-closures-and-state"
+      ],
       "visibleCases": [
-        { "name": "zero-ten", "stdin": "0 10\n", "args": [], "expectedStdout": "2 15 4 20\n" },
-        { "name": "neg-pos", "stdin": "-4 100\n", "args": [], "expectedStdout": "-2 105 0 110\n" }
+        {
+          "name": "zero-ten",
+          "stdin": "0 10\n",
+          "args": [],
+          "expectedStdout": "2 15 4 20\n"
+        },
+        {
+          "name": "neg-pos",
+          "stdin": "-4 100\n",
+          "args": [],
+          "expectedStdout": "-2 105 0 110\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "same-seed", "stdin": "50 50\n", "args": [], "expectedStdout": "52 55 54 60\n" },
-        { "name": "large", "stdin": "1000 1\n", "args": [], "expectedStdout": "1002 6 1004 11\n" }
+        {
+          "name": "same-seed",
+          "stdin": "50 50\n",
+          "args": [],
+          "expectedStdout": "52 55 54 60\n"
+        },
+        {
+          "name": "large",
+          "stdin": "1000 1\n",
+          "args": [],
+          "expectedStdout": "1002 6 1004 11\n"
+        }
       ]
     },
     {
@@ -524,15 +961,40 @@
         "Leading/trailing spaces or tabs count toward `line.length()` unless trimmed first.",
         "Call `cleaned := raw.trim();` before reading `cleaned.length()` and `cleaned.at(...)`."
       ],
-      "relatedDocs": ["lib/type/string.lt", "language/learn/handbook/foundations/numbers-operators-and-strings.md"],
-      "relatedLessons": ["learn.foundations.strings.strings-and-unicode"],
+      "relatedDocs": [
+        "lib/type/string.lt",
+        "language/learn/handbook/foundations/numbers-operators-and-strings.md"
+      ],
+      "relatedLessons": [
+        "learn.foundations.strings.strings-and-unicode"
+      ],
       "visibleCases": [
-        { "name": "padded-word", "stdin": "  LiteLang\t \n", "args": [], "expectedStdout": "8 L g\n" },
-        { "name": "whitespace-only", "stdin": "   \t  \n", "args": [], "expectedStdout": "EMPTY\n" }
+        {
+          "name": "padded-word",
+          "stdin": "  LiteLang\t \n",
+          "args": [],
+          "expectedStdout": "8 L g\n"
+        },
+        {
+          "name": "whitespace-only",
+          "stdin": "   \t  \n",
+          "args": [],
+          "expectedStdout": "EMPTY\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "single-unicode", "stdin": "  é \n", "args": [], "expectedStdout": "1 é é\n" },
-        { "name": "emoji", "stdin": " 🚀Lite🚀 \n", "args": [], "expectedStdout": "6 🚀 🚀\n" }
+        {
+          "name": "single-unicode",
+          "stdin": "  é \n",
+          "args": [],
+          "expectedStdout": "1 é é\n"
+        },
+        {
+          "name": "emoji",
+          "stdin": " 🚀Lite🚀 \n",
+          "args": [],
+          "expectedStdout": "6 🚀 🚀\n"
+        }
       ]
     },
     {
@@ -552,15 +1014,40 @@
         "Left-aligning text pads spaces on the right (`padRight`); right-aligning numbers pads spaces on the left (`padLeft`).",
         "Swap `padLeft` and `padRight` in `row`."
       ],
-      "relatedDocs": ["lib/type/string.lt", "language/learn/handbook/modules/imports-visibility-and-io.md"],
-      "relatedLessons": ["learn.tutorials.cli.text-manifest-digest"],
+      "relatedDocs": [
+        "lib/type/string.lt",
+        "language/learn/handbook/modules/imports-visibility-and-io.md"
+      ],
+      "relatedLessons": [
+        "learn.tutorials.cli.text-manifest-digest"
+      ],
       "visibleCases": [
-        { "name": "latency", "stdin": "latency\n42\n", "args": [], "expectedStdout": "latency    :     42\n" },
-        { "name": "ok-zero", "stdin": "ok\n0\n", "args": [], "expectedStdout": "ok         :      0\n" }
+        {
+          "name": "latency",
+          "stdin": "latency\n42\n",
+          "args": [],
+          "expectedStdout": "latency    :     42\n"
+        },
+        {
+          "name": "ok-zero",
+          "stdin": "ok\n0\n",
+          "args": [],
+          "expectedStdout": "ok         :      0\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "negative-val", "stdin": "delta\n-15\n", "args": [], "expectedStdout": "delta      :    -15\n" },
-        { "name": "wide-key", "stdin": "throughput12\n999999\n", "args": [], "expectedStdout": "throughput12 : 999999\n" }
+        {
+          "name": "negative-val",
+          "stdin": "delta\n-15\n",
+          "args": [],
+          "expectedStdout": "delta      :    -15\n"
+        },
+        {
+          "name": "wide-key",
+          "stdin": "throughput12\n999999\n",
+          "args": [],
+          "expectedStdout": "throughput12 : 999999\n"
+        }
       ]
     },
     {
@@ -580,15 +1067,40 @@
         "Non-ASCII code points take 2–4 UTF-8 bytes even though they have scalar length 1.",
         "Compute `s.utf8Encode().length()` directly on `String` (provided by `type/string`)."
       ],
-      "relatedDocs": ["lib/type/string.lt", "language/learn/handbook/foundations/numbers-operators-and-strings.md"],
-      "relatedLessons": ["learn.foundations.strings.strings-and-unicode"],
+      "relatedDocs": [
+        "lib/type/string.lt",
+        "language/learn/handbook/foundations/numbers-operators-and-strings.md"
+      ],
+      "relatedLessons": [
+        "learn.foundations.strings.strings-and-unicode"
+      ],
       "visibleCases": [
-        { "name": "ascii", "stdin": "Lite\n", "args": [], "expectedStdout": "scalars:4 utf8Bytes:4\n" },
-        { "name": "mixed-emoji", "stdin": "Aé🚀\n", "args": [], "expectedStdout": "scalars:3 utf8Bytes:7\n" }
+        {
+          "name": "ascii",
+          "stdin": "Lite\n",
+          "args": [],
+          "expectedStdout": "scalars:4 utf8Bytes:4\n"
+        },
+        {
+          "name": "mixed-emoji",
+          "stdin": "Aé🚀\n",
+          "args": [],
+          "expectedStdout": "scalars:3 utf8Bytes:7\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "empty", "stdin": "\n", "args": [], "expectedStdout": "scalars:0 utf8Bytes:0\n" },
-        { "name": "accented", "stdin": "café\n", "args": [], "expectedStdout": "scalars:4 utf8Bytes:5\n" }
+        {
+          "name": "empty",
+          "stdin": "\n",
+          "args": [],
+          "expectedStdout": "scalars:0 utf8Bytes:0\n"
+        },
+        {
+          "name": "accented",
+          "stdin": "café\n",
+          "args": [],
+          "expectedStdout": "scalars:4 utf8Bytes:5\n"
+        }
       ]
     },
     {
@@ -608,15 +1120,40 @@
         "Change `scores: Map<String, Int>;` to `mut scores: Map<String, Int>;` so the map allows writes.",
         "Pass an explicit `mut` grant to `map.set(mut scores, \"bonus\", bonus);`."
       ],
-      "relatedDocs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md", "docs/maps.md"],
-      "relatedLessons": ["learn.types.collections.typed-maps"],
+      "relatedDocs": [
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
+        "docs/maps.md"
+      ],
+      "relatedLessons": [
+        "learn.types.collections.typed-maps"
+      ],
       "visibleCases": [
-        { "name": "positive-bonus", "stdin": "7\n", "args": [], "expectedStdout": "17\n" },
-        { "name": "zero-bonus", "stdin": "0\n", "args": [], "expectedStdout": "10\n" }
+        {
+          "name": "positive-bonus",
+          "stdin": "7\n",
+          "args": [],
+          "expectedStdout": "17\n"
+        },
+        {
+          "name": "zero-bonus",
+          "stdin": "0\n",
+          "args": [],
+          "expectedStdout": "10\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "negative-bonus", "stdin": "-4\n", "args": [], "expectedStdout": "6\n" },
-        { "name": "large-bonus", "stdin": "90\n", "args": [], "expectedStdout": "100\n" }
+        {
+          "name": "negative-bonus",
+          "stdin": "-4\n",
+          "args": [],
+          "expectedStdout": "6\n"
+        },
+        {
+          "name": "large-bonus",
+          "stdin": "90\n",
+          "args": [],
+          "expectedStdout": "100\n"
+        }
       ]
     },
     {
@@ -636,15 +1173,40 @@
         "Every declared case of `State` (`Ready`, `Busy`, `Stopped`) must be covered in `match s { ... }`.",
         "Add `.Stopped { \"stopped\" }` inside the `match s` expression."
       ],
-      "relatedDocs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md", "docs/enums-and-variants.md"],
-      "relatedLessons": ["learn.types.enums.value-enums"],
+      "relatedDocs": [
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
+        "docs/enums-and-variants.md"
+      ],
+      "relatedLessons": [
+        "learn.types.enums.value-enums"
+      ],
       "visibleCases": [
-        { "name": "ready", "stdin": "0\n", "args": [], "expectedStdout": "ready\n" },
-        { "name": "stopped", "stdin": "2\n", "args": [], "expectedStdout": "stopped\n" }
+        {
+          "name": "ready",
+          "stdin": "0\n",
+          "args": [],
+          "expectedStdout": "ready\n"
+        },
+        {
+          "name": "stopped",
+          "stdin": "2\n",
+          "args": [],
+          "expectedStdout": "stopped\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "busy", "stdin": "1\n", "args": [], "expectedStdout": "busy\n" },
-        { "name": "fallback-stopped", "stdin": "9\n", "args": [], "expectedStdout": "stopped\n" }
+        {
+          "name": "busy",
+          "stdin": "1\n",
+          "args": [],
+          "expectedStdout": "busy\n"
+        },
+        {
+          "name": "fallback-stopped",
+          "stdin": "9\n",
+          "args": [],
+          "expectedStdout": "stopped\n"
+        }
       ]
     },
     {
@@ -664,18 +1226,42 @@
         "Change `seen: Set<Int>;` to `mut seen: Set<Int>;` so the set allows mutations.",
         "Pass an explicit `mut` grant to `set.add(mut seen, 10);` and `set.add(mut seen, x);`."
       ],
-      "relatedDocs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md", "docs/sets.md"],
-      "relatedLessons": ["learn.types.collections.typed-sets"],
+      "relatedDocs": [
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
+        "docs/sets.md"
+      ],
+      "relatedLessons": [
+        "learn.types.collections.typed-sets"
+      ],
       "visibleCases": [
-        { "name": "distinct", "stdin": "20\n", "args": [], "expectedStdout": "2\n" },
-        { "name": "duplicate", "stdin": "10\n", "args": [], "expectedStdout": "1\n" }
+        {
+          "name": "distinct",
+          "stdin": "20\n",
+          "args": [],
+          "expectedStdout": "2\n"
+        },
+        {
+          "name": "duplicate",
+          "stdin": "10\n",
+          "args": [],
+          "expectedStdout": "1\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "zero", "stdin": "0\n", "args": [], "expectedStdout": "2\n" },
-        { "name": "negative", "stdin": "-10\n", "args": [], "expectedStdout": "2\n" }
+        {
+          "name": "zero",
+          "stdin": "0\n",
+          "args": [],
+          "expectedStdout": "2\n"
+        },
+        {
+          "name": "negative",
+          "stdin": "-10\n",
+          "args": [],
+          "expectedStdout": "2\n"
+        }
       ]
     },
-
     {
       "id": "workouts.units.conversions.temperature-scales",
       "slug": "temperature-scales",
@@ -693,17 +1279,51 @@
         "Read `mode` first as a trimmed line, then `temp` as an integer.",
         "In `C2F`, add `32` (do not subtract `32`)."
       ],
-      "relatedDocs": ["language/learn/handbook/foundations/numbers-operators-and-strings.md"],
-      "relatedLessons": ["learn.foundations.numeric.numbers-and-division"],
+      "relatedDocs": [
+        "language/learn/handbook/foundations/numbers-operators-and-strings.md"
+      ],
+      "relatedLessons": [
+        "learn.foundations.numeric.numbers-and-division"
+      ],
       "visibleCases": [
-        { "name": "boiling-c2f", "stdin": "C2F\n100\n", "args": [], "expectedStdout": "212F\n" },
-        { "name": "freezing-f2c", "stdin": "F2C\n32\n", "args": [], "expectedStdout": "0C\n" },
-        { "name": "minus-40-c2f", "stdin": "C2F\n-40\n", "args": [], "expectedStdout": "-40F\n" }
+        {
+          "name": "boiling-c2f",
+          "stdin": "C2F\n100\n",
+          "args": [],
+          "expectedStdout": "212F\n"
+        },
+        {
+          "name": "freezing-f2c",
+          "stdin": "F2C\n32\n",
+          "args": [],
+          "expectedStdout": "0C\n"
+        },
+        {
+          "name": "minus-40-c2f",
+          "stdin": "C2F\n-40\n",
+          "args": [],
+          "expectedStdout": "-40F\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "minus-40-f2c", "stdin": "F2C\n-40\n", "args": [], "expectedStdout": "-40C\n" },
-        { "name": "negative-floor", "stdin": "C2F\n-1\n", "args": [], "expectedStdout": "30F\n" },
-        { "name": "unknown-mode", "stdin": "K2C\n300\n", "args": [], "expectedStdout": "INVALID\n" }
+        {
+          "name": "minus-40-f2c",
+          "stdin": "F2C\n-40\n",
+          "args": [],
+          "expectedStdout": "-40C\n"
+        },
+        {
+          "name": "negative-floor",
+          "stdin": "C2F\n-1\n",
+          "args": [],
+          "expectedStdout": "30F\n"
+        },
+        {
+          "name": "unknown-mode",
+          "stdin": "K2C\n300\n",
+          "args": [],
+          "expectedStdout": "INVALID\n"
+        }
       ]
     },
     {
@@ -723,16 +1343,45 @@
         "Take `remAfterHours := total % 3600;` before dividing by `60` for minutes.",
         "Reject `total < 0` with `\"INVALID\"`."
       ],
-      "relatedDocs": ["language/learn/handbook/foundations/numbers-operators-and-strings.md"],
-      "relatedLessons": ["learn.foundations.numeric.numbers-and-division"],
+      "relatedDocs": [
+        "language/learn/handbook/foundations/numbers-operators-and-strings.md"
+      ],
+      "relatedLessons": [
+        "learn.foundations.numeric.numbers-and-division"
+      ],
       "visibleCases": [
-        { "name": "one-each", "stdin": "3661\n", "args": [], "expectedStdout": "1h 1m 1s\n" },
-        { "name": "zero", "stdin": "0\n", "args": [], "expectedStdout": "0h 0m 0s\n" },
-        { "name": "negative", "stdin": "-5\n", "args": [], "expectedStdout": "INVALID\n" }
+        {
+          "name": "one-each",
+          "stdin": "3661\n",
+          "args": [],
+          "expectedStdout": "1h 1m 1s\n"
+        },
+        {
+          "name": "zero",
+          "stdin": "0\n",
+          "args": [],
+          "expectedStdout": "0h 0m 0s\n"
+        },
+        {
+          "name": "negative",
+          "stdin": "-5\n",
+          "args": [],
+          "expectedStdout": "INVALID\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "only-seconds", "stdin": "59\n", "args": [], "expectedStdout": "0h 0m 59s\n" },
-        { "name": "multi-hour", "stdin": "86399\n", "args": [], "expectedStdout": "23h 59m 59s\n" }
+        {
+          "name": "only-seconds",
+          "stdin": "59\n",
+          "args": [],
+          "expectedStdout": "0h 0m 59s\n"
+        },
+        {
+          "name": "multi-hour",
+          "stdin": "86399\n",
+          "args": [],
+          "expectedStdout": "23h 59m 59s\n"
+        }
       ]
     },
     {
@@ -752,16 +1401,45 @@
         "Check `cents < 0 or people <= 0` BEFORE dividing.",
         "Use integer `/` and `%` to print `each:<q> rem:<r>`."
       ],
-      "relatedDocs": ["language/learn/handbook/foundations/numbers-operators-and-strings.md"],
-      "relatedLessons": ["learn.foundations.numeric.numbers-and-division"],
+      "relatedDocs": [
+        "language/learn/handbook/foundations/numbers-operators-and-strings.md"
+      ],
+      "relatedLessons": [
+        "learn.foundations.numeric.numbers-and-division"
+      ],
       "visibleCases": [
-        { "name": "even-split", "stdin": "1000 4\n", "args": [], "expectedStdout": "each:250 rem:0\n" },
-        { "name": "leftover-cents", "stdin": "1000 3\n", "args": [], "expectedStdout": "each:333 rem:1\n" },
-        { "name": "zero-people", "stdin": "500 0\n", "args": [], "expectedStdout": "INVALID\n" }
+        {
+          "name": "even-split",
+          "stdin": "1000 4\n",
+          "args": [],
+          "expectedStdout": "each:250 rem:0\n"
+        },
+        {
+          "name": "leftover-cents",
+          "stdin": "1000 3\n",
+          "args": [],
+          "expectedStdout": "each:333 rem:1\n"
+        },
+        {
+          "name": "zero-people",
+          "stdin": "500 0\n",
+          "args": [],
+          "expectedStdout": "INVALID\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "negative-cents", "stdin": "-10 2\n", "args": [], "expectedStdout": "INVALID\n" },
-        { "name": "zero-cents", "stdin": "0 5\n", "args": [], "expectedStdout": "each:0 rem:0\n" }
+        {
+          "name": "negative-cents",
+          "stdin": "-10 2\n",
+          "args": [],
+          "expectedStdout": "INVALID\n"
+        },
+        {
+          "name": "zero-cents",
+          "stdin": "0 5\n",
+          "args": [],
+          "expectedStdout": "each:0 rem:0\n"
+        }
       ]
     },
     {
@@ -781,16 +1459,45 @@
         "Century years divisible by `100` are NOT leap years unless also divisible by `400`.",
         "Combine `(year % 400 == 0) or (year % 4 == 0 and year % 100 =!= 0)`."
       ],
-      "relatedDocs": ["language/learn/handbook/foundations/numbers-operators-and-strings.md"],
-      "relatedLessons": ["learn.control.branching.conditionals-and-match"],
+      "relatedDocs": [
+        "language/learn/handbook/foundations/numbers-operators-and-strings.md"
+      ],
+      "relatedLessons": [
+        "learn.control.branching.conditionals-and-match"
+      ],
       "visibleCases": [
-        { "name": "ordinary-leap", "stdin": "2024\n", "args": [], "expectedStdout": "true\n" },
-        { "name": "century-nonleap", "stdin": "1900\n", "args": [], "expectedStdout": "false\n" },
-        { "name": "four-century-leap", "stdin": "2000\n", "args": [], "expectedStdout": "true\n" }
+        {
+          "name": "ordinary-leap",
+          "stdin": "2024\n",
+          "args": [],
+          "expectedStdout": "true\n"
+        },
+        {
+          "name": "century-nonleap",
+          "stdin": "1900\n",
+          "args": [],
+          "expectedStdout": "false\n"
+        },
+        {
+          "name": "four-century-leap",
+          "stdin": "2000\n",
+          "args": [],
+          "expectedStdout": "true\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "ordinary-common", "stdin": "2025\n", "args": [], "expectedStdout": "false\n" },
-        { "name": "nonpositive", "stdin": "0\n", "args": [], "expectedStdout": "false\n" }
+        {
+          "name": "ordinary-common",
+          "stdin": "2025\n",
+          "args": [],
+          "expectedStdout": "false\n"
+        },
+        {
+          "name": "nonpositive",
+          "stdin": "0\n",
+          "args": [],
+          "expectedStdout": "false\n"
+        }
       ]
     },
     {
@@ -810,16 +1517,45 @@
         "Check both `x < lo` and `x > hi` inside `match { ... }`.",
         "Classify the clamped value (not original `x`) as `neg`, `zero`, or `pos`."
       ],
-      "relatedDocs": ["language/learn/handbook/control/conditionals-match-and-loops.md"],
-      "relatedLessons": ["learn.control.branching.conditionals-and-match"],
+      "relatedDocs": [
+        "language/learn/handbook/control/conditionals-match-and-loops.md"
+      ],
+      "relatedLessons": [
+        "learn.control.branching.conditionals-and-match"
+      ],
       "visibleCases": [
-        { "name": "above-hi", "stdin": "25 0 10\n", "args": [], "expectedStdout": "clamped:10 sign:pos\n" },
-        { "name": "below-lo-zero", "stdin": "-8 0 10\n", "args": [], "expectedStdout": "clamped:0 sign:zero\n" },
-        { "name": "negative-range", "stdin": "-12 -10 -2\n", "args": [], "expectedStdout": "clamped:-10 sign:neg\n" }
+        {
+          "name": "above-hi",
+          "stdin": "25 0 10\n",
+          "args": [],
+          "expectedStdout": "clamped:10 sign:pos\n"
+        },
+        {
+          "name": "below-lo-zero",
+          "stdin": "-8 0 10\n",
+          "args": [],
+          "expectedStdout": "clamped:0 sign:zero\n"
+        },
+        {
+          "name": "negative-range",
+          "stdin": "-12 -10 -2\n",
+          "args": [],
+          "expectedStdout": "clamped:-10 sign:neg\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "in-range", "stdin": "7 0 10\n", "args": [], "expectedStdout": "clamped:7 sign:pos\n" },
-        { "name": "exact-hi", "stdin": "10 -5 10\n", "args": [], "expectedStdout": "clamped:10 sign:pos\n" }
+        {
+          "name": "in-range",
+          "stdin": "7 0 10\n",
+          "args": [],
+          "expectedStdout": "clamped:7 sign:pos\n"
+        },
+        {
+          "name": "exact-hi",
+          "stdin": "10 -5 10\n",
+          "args": [],
+          "expectedStdout": "clamped:10 sign:pos\n"
+        }
       ]
     },
     {
@@ -839,19 +1575,47 @@
         "Dividing by `0` panics at runtime unless guarded first.",
         "Branch on `if b == 0 { io.outputLine(\"ERR:div-zero\"); } else { ... }`."
       ],
-      "relatedDocs": ["language/learn/handbook/foundations/numbers-operators-and-strings.md"],
-      "relatedLessons": ["learn.foundations.numeric.numbers-and-division"],
+      "relatedDocs": [
+        "language/learn/handbook/foundations/numbers-operators-and-strings.md"
+      ],
+      "relatedLessons": [
+        "learn.foundations.numeric.numbers-and-division"
+      ],
       "visibleCases": [
-        { "name": "negative-trunc-floor", "stdin": "-7 2\n", "args": [], "expectedStdout": "trunc:-3 floor:-4\n" },
-        { "name": "div-zero", "stdin": "10 0\n", "args": [], "expectedStdout": "ERR:div-zero\n" },
-        { "name": "exact", "stdin": "9 3\n", "args": [], "expectedStdout": "trunc:3 floor:3\n" }
+        {
+          "name": "negative-trunc-floor",
+          "stdin": "-7 2\n",
+          "args": [],
+          "expectedStdout": "trunc:-3 floor:-4\n"
+        },
+        {
+          "name": "div-zero",
+          "stdin": "10 0\n",
+          "args": [],
+          "expectedStdout": "ERR:div-zero\n"
+        },
+        {
+          "name": "exact",
+          "stdin": "9 3\n",
+          "args": [],
+          "expectedStdout": "trunc:3 floor:3\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "zero-numerator", "stdin": "0 -5\n", "args": [], "expectedStdout": "trunc:0 floor:0\n" },
-        { "name": "pos-neg", "stdin": "7 -2\n", "args": [], "expectedStdout": "trunc:-3 floor:-4\n" }
+        {
+          "name": "zero-numerator",
+          "stdin": "0 -5\n",
+          "args": [],
+          "expectedStdout": "trunc:0 floor:0\n"
+        },
+        {
+          "name": "pos-neg",
+          "stdin": "7 -2\n",
+          "args": [],
+          "expectedStdout": "trunc:-3 floor:-4\n"
+        }
       ]
     },
-
     {
       "id": "workouts.algorithms.sequences.collatz-steps",
       "slug": "collatz-steps",
@@ -869,16 +1633,45 @@
         "Initialize `var peak := n;` and update `if cur > peak { peak = cur; }` on every step.",
         "Loop while `cur > 1` (for `n == 1`, `steps` is `0` and `peak` is `1`)."
       ],
-      "relatedDocs": ["language/learn/handbook/control/conditionals-match-and-loops.md"],
-      "relatedLessons": ["learn.control.loops.loops-and-completion"],
+      "relatedDocs": [
+        "language/learn/handbook/control/conditionals-match-and-loops.md"
+      ],
+      "relatedLessons": [
+        "learn.control.loops.loops-and-completion"
+      ],
       "visibleCases": [
-        { "name": "six", "stdin": "6\n", "args": [], "expectedStdout": "steps:8 peak:16\n" },
-        { "name": "one", "stdin": "1\n", "args": [], "expectedStdout": "steps:0 peak:1\n" },
-        { "name": "invalid", "stdin": "0\n", "args": [], "expectedStdout": "INVALID\n" }
+        {
+          "name": "six",
+          "stdin": "6\n",
+          "args": [],
+          "expectedStdout": "steps:8 peak:16\n"
+        },
+        {
+          "name": "one",
+          "stdin": "1\n",
+          "args": [],
+          "expectedStdout": "steps:0 peak:1\n"
+        },
+        {
+          "name": "invalid",
+          "stdin": "0\n",
+          "args": [],
+          "expectedStdout": "INVALID\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "three", "stdin": "3\n", "args": [], "expectedStdout": "steps:7 peak:16\n" },
-        { "name": "negative", "stdin": "-4\n", "args": [], "expectedStdout": "INVALID\n" }
+        {
+          "name": "three",
+          "stdin": "3\n",
+          "args": [],
+          "expectedStdout": "steps:7 peak:16\n"
+        },
+        {
+          "name": "negative",
+          "stdin": "-4\n",
+          "args": [],
+          "expectedStdout": "INVALID\n"
+        }
       ]
     },
     {
@@ -898,16 +1691,45 @@
         "Take magnitudes first with `absVal` before running `loop b =!= 0`.",
         "When either input is `0`, `lcm` is `0` cleanly without dividing by zero."
       ],
-      "relatedDocs": ["language/learn/handbook/control/conditionals-match-and-loops.md"],
-      "relatedLessons": ["learn.functions.calls.named-calls-and-recursion"],
+      "relatedDocs": [
+        "language/learn/handbook/control/conditionals-match-and-loops.md"
+      ],
+      "relatedLessons": [
+        "learn.functions.calls.named-calls-and-recursion"
+      ],
       "visibleCases": [
-        { "name": "coprime", "stdin": "7 13\n", "args": [], "expectedStdout": "gcd:1 lcm:91\n" },
-        { "name": "composite", "stdin": "12 18\n", "args": [], "expectedStdout": "gcd:6 lcm:36\n" },
-        { "name": "zero-input", "stdin": "0 5\n", "args": [], "expectedStdout": "gcd:5 lcm:0\n" }
+        {
+          "name": "coprime",
+          "stdin": "7 13\n",
+          "args": [],
+          "expectedStdout": "gcd:1 lcm:91\n"
+        },
+        {
+          "name": "composite",
+          "stdin": "12 18\n",
+          "args": [],
+          "expectedStdout": "gcd:6 lcm:36\n"
+        },
+        {
+          "name": "zero-input",
+          "stdin": "0 5\n",
+          "args": [],
+          "expectedStdout": "gcd:5 lcm:0\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "both-zero", "stdin": "0 0\n", "args": [], "expectedStdout": "gcd:0 lcm:0\n" },
-        { "name": "negatives", "stdin": "-24 36\n", "args": [], "expectedStdout": "gcd:12 lcm:72\n" }
+        {
+          "name": "both-zero",
+          "stdin": "0 0\n",
+          "args": [],
+          "expectedStdout": "gcd:0 lcm:0\n"
+        },
+        {
+          "name": "negatives",
+          "stdin": "-24 36\n",
+          "args": [],
+          "expectedStdout": "gcd:12 lcm:72\n"
+        }
       ]
     },
     {
@@ -927,16 +1749,45 @@
         "Build `rev = rev * 10 + (cur % 10);` while summing digits.",
         "`isPal := n >= 0 and rev == mag;` ensures negative numbers are `false` while `0` is `true`."
       ],
-      "relatedDocs": ["language/learn/handbook/control/conditionals-match-and-loops.md"],
-      "relatedLessons": ["learn.control.loops.loops-and-completion"],
+      "relatedDocs": [
+        "language/learn/handbook/control/conditionals-match-and-loops.md"
+      ],
+      "relatedLessons": [
+        "learn.control.loops.loops-and-completion"
+      ],
       "visibleCases": [
-        { "name": "pal", "stdin": "12321\n", "args": [], "expectedStdout": "pal:true sum:9\n" },
-        { "name": "non-pal", "stdin": "123\n", "args": [], "expectedStdout": "pal:false sum:6\n" },
-        { "name": "negative", "stdin": "-121\n", "args": [], "expectedStdout": "pal:false sum:4\n" }
+        {
+          "name": "pal",
+          "stdin": "12321\n",
+          "args": [],
+          "expectedStdout": "pal:true sum:9\n"
+        },
+        {
+          "name": "non-pal",
+          "stdin": "123\n",
+          "args": [],
+          "expectedStdout": "pal:false sum:6\n"
+        },
+        {
+          "name": "negative",
+          "stdin": "-121\n",
+          "args": [],
+          "expectedStdout": "pal:false sum:4\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "zero", "stdin": "0\n", "args": [], "expectedStdout": "pal:true sum:0\n" },
-        { "name": "trailing-zero", "stdin": "10\n", "args": [], "expectedStdout": "pal:false sum:1\n" }
+        {
+          "name": "zero",
+          "stdin": "0\n",
+          "args": [],
+          "expectedStdout": "pal:true sum:0\n"
+        },
+        {
+          "name": "trailing-zero",
+          "stdin": "10\n",
+          "args": [],
+          "expectedStdout": "pal:false sum:1\n"
+        }
       ]
     },
     {
@@ -956,16 +1807,45 @@
         "Handle `n == 2` explicitly (it is the only even prime), and check odd divisors up to `d * d <= n`.",
         "Start iteration at `2` when `lo < 2`."
       ],
-      "relatedDocs": ["language/learn/handbook/control/conditionals-match-and-loops.md"],
-      "relatedLessons": ["learn.control.loops.loops-and-completion"],
+      "relatedDocs": [
+        "language/learn/handbook/control/conditionals-match-and-loops.md"
+      ],
+      "relatedLessons": [
+        "learn.control.loops.loops-and-completion"
+      ],
       "visibleCases": [
-        { "name": "up-to-10", "stdin": "1 10\n", "args": [], "expectedStdout": "count:4 sum:17\n" },
-        { "name": "single-2", "stdin": "2 2\n", "args": [], "expectedStdout": "count:1 sum:2\n" },
-        { "name": "empty-inverted", "stdin": "20 10\n", "args": [], "expectedStdout": "count:0 sum:0\n" }
+        {
+          "name": "up-to-10",
+          "stdin": "1 10\n",
+          "args": [],
+          "expectedStdout": "count:4 sum:17\n"
+        },
+        {
+          "name": "single-2",
+          "stdin": "2 2\n",
+          "args": [],
+          "expectedStdout": "count:1 sum:2\n"
+        },
+        {
+          "name": "empty-inverted",
+          "stdin": "20 10\n",
+          "args": [],
+          "expectedStdout": "count:0 sum:0\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "negative-to-five", "stdin": "-5 5\n", "args": [], "expectedStdout": "count:3 sum:10\n" },
-        { "name": "composite-window", "stdin": "24 28\n", "args": [], "expectedStdout": "count:0 sum:0\n" }
+        {
+          "name": "negative-to-five",
+          "stdin": "-5 5\n",
+          "args": [],
+          "expectedStdout": "count:3 sum:10\n"
+        },
+        {
+          "name": "composite-window",
+          "stdin": "24 28\n",
+          "args": [],
+          "expectedStdout": "count:0 sum:0\n"
+        }
       ]
     },
     {
@@ -985,16 +1865,46 @@
         "Convert text to scalar code points via `line.toCodePoints()`.",
         "Because `:% 26` always produces `0..25`, negative shifts like `-3` wrap cleanly: `65 + ((cp - 65 + (shift :% 26)) :% 26)`."
       ],
-      "relatedDocs": ["lib/type/string.lt", "language/learn/handbook/foundations/numbers-operators-and-strings.md"],
-      "relatedLessons": ["learn.foundations.strings.strings-and-unicode"],
+      "relatedDocs": [
+        "lib/type/string.lt",
+        "language/learn/handbook/foundations/numbers-operators-and-strings.md"
+      ],
+      "relatedLessons": [
+        "learn.foundations.strings.strings-and-unicode"
+      ],
       "visibleCases": [
-        { "name": "forward-3", "stdin": "Hello, Lite-2026!\n3\n", "args": [], "expectedStdout": "Khoor, Olwh-2026!\n" },
-        { "name": "wrap-around-z", "stdin": "xyz XYZ\n3\n", "args": [], "expectedStdout": "abc ABC\n" },
-        { "name": "negative-decrypt", "stdin": "Khoor!\n-3\n", "args": [], "expectedStdout": "Hello!\n" }
+        {
+          "name": "forward-3",
+          "stdin": "Hello, Lite-2026!\n3\n",
+          "args": [],
+          "expectedStdout": "Khoor, Olwh-2026!\n"
+        },
+        {
+          "name": "wrap-around-z",
+          "stdin": "xyz XYZ\n3\n",
+          "args": [],
+          "expectedStdout": "abc ABC\n"
+        },
+        {
+          "name": "negative-decrypt",
+          "stdin": "Khoor!\n-3\n",
+          "args": [],
+          "expectedStdout": "Hello!\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "large-shift", "stdin": "Alpha\n53\n", "args": [], "expectedStdout": "Bmqib\n" },
-        { "name": "zero-shift", "stdin": "Stay 123\n0\n", "args": [], "expectedStdout": "Stay 123\n" }
+        {
+          "name": "large-shift",
+          "stdin": "Alpha\n53\n",
+          "args": [],
+          "expectedStdout": "Bmqib\n"
+        },
+        {
+          "name": "zero-shift",
+          "stdin": "Stay 123\n0\n",
+          "args": [],
+          "expectedStdout": "Stay 123\n"
+        }
       ]
     },
     {
@@ -1014,19 +1924,47 @@
         "Handle empty strings early (`n == 0`).",
         "Track `var cur := line.at(0)` and `var run := 1;`, flushing `cur + run.toText()` whenever the character changes and once after the loop."
       ],
-      "relatedDocs": ["lib/type/string.lt"],
-      "relatedLessons": ["learn.foundations.strings.strings-and-unicode"],
+      "relatedDocs": [
+        "lib/type/string.lt"
+      ],
+      "relatedLessons": [
+        "learn.foundations.strings.strings-and-unicode"
+      ],
       "visibleCases": [
-        { "name": "runs", "stdin": "aaabbc\n", "args": [], "expectedStdout": "a3b2c1\n" },
-        { "name": "single", "stdin": "x\n", "args": [], "expectedStdout": "x1\n" },
-        { "name": "empty", "stdin": "\n", "args": [], "expectedStdout": "\n" }
+        {
+          "name": "runs",
+          "stdin": "aaabbc\n",
+          "args": [],
+          "expectedStdout": "a3b2c1\n"
+        },
+        {
+          "name": "single",
+          "stdin": "x\n",
+          "args": [],
+          "expectedStdout": "x1\n"
+        },
+        {
+          "name": "empty",
+          "stdin": "\n",
+          "args": [],
+          "expectedStdout": "\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "reappearing", "stdin": "aabaa\n", "args": [], "expectedStdout": "a2b1a2\n" },
-        { "name": "unicode", "stdin": "éé🚀\n", "args": [], "expectedStdout": "é2🚀1\n" }
+        {
+          "name": "reappearing",
+          "stdin": "aabaa\n",
+          "args": [],
+          "expectedStdout": "a2b1a2\n"
+        },
+        {
+          "name": "unicode",
+          "stdin": "éé🚀\n",
+          "args": [],
+          "expectedStdout": "é2🚀1\n"
+        }
       ]
     },
-
     {
       "id": "workouts.parsing.stacks.balanced-brackets",
       "slug": "balanced-brackets",
@@ -1044,16 +1982,46 @@
         "Counting depth alone fails on crossed pairs like `\"([)]\"`.",
         "Push opening brackets onto a `mut stack: List<String>` and verify `matchingClose(list.popBack(mut stack)) == ch` on every closing bracket."
       ],
-      "relatedDocs": ["lib/type/list.lt", "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md"],
-      "relatedLessons": ["learn.types.collections.arrays-and-lists"],
+      "relatedDocs": [
+        "lib/type/list.lt",
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md"
+      ],
+      "relatedLessons": [
+        "learn.types.collections.arrays-and-lists"
+      ],
       "visibleCases": [
-        { "name": "nested-valid", "stdin": "{a[0](1+2)}\n", "args": [], "expectedStdout": "balanced\n" },
-        { "name": "crossed-invalid", "stdin": "([)]\n", "args": [], "expectedStdout": "mismatch:2\n" },
-        { "name": "unclosed", "stdin": "{(x)\n", "args": [], "expectedStdout": "mismatch:4\n" }
+        {
+          "name": "nested-valid",
+          "stdin": "{a[0](1+2)}\n",
+          "args": [],
+          "expectedStdout": "balanced\n"
+        },
+        {
+          "name": "crossed-invalid",
+          "stdin": "([)]\n",
+          "args": [],
+          "expectedStdout": "mismatch:2\n"
+        },
+        {
+          "name": "unclosed",
+          "stdin": "{(x)\n",
+          "args": [],
+          "expectedStdout": "mismatch:4\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "extra-close", "stdin": "a)b\n", "args": [], "expectedStdout": "mismatch:1\n" },
-        { "name": "empty", "stdin": "\n", "args": [], "expectedStdout": "balanced\n" }
+        {
+          "name": "extra-close",
+          "stdin": "a)b\n",
+          "args": [],
+          "expectedStdout": "mismatch:1\n"
+        },
+        {
+          "name": "empty",
+          "stdin": "\n",
+          "args": [],
+          "expectedStdout": "balanced\n"
+        }
       ]
     },
     {
@@ -1073,16 +2041,46 @@
         "Notice pop order matters for `-` and `/`: the first popped item is `right`, the second is `left`!",
         "Validate stack depth `>= 2` before popping, `right =!= 0` before dividing, and final depth `== 1`."
       ],
-      "relatedDocs": ["lib/type/string.lt", "lib/type/list.lt"],
-      "relatedLessons": ["learn.tutorials.parsing.expression-evaluator"],
+      "relatedDocs": [
+        "lib/type/string.lt",
+        "lib/type/list.lt"
+      ],
+      "relatedLessons": [
+        "learn.tutorials.parsing.expression-evaluator"
+      ],
       "visibleCases": [
-        { "name": "basic", "stdin": "3 4 + 2 *\n", "args": [], "expectedStdout": "14\n" },
-        { "name": "sub-order", "stdin": "10 3 - 2 /\n", "args": [], "expectedStdout": "3\n" },
-        { "name": "div-zero", "stdin": "5 0 /\n", "args": [], "expectedStdout": "ERR\n" }
+        {
+          "name": "basic",
+          "stdin": "3 4 + 2 *\n",
+          "args": [],
+          "expectedStdout": "14\n"
+        },
+        {
+          "name": "sub-order",
+          "stdin": "10 3 - 2 /\n",
+          "args": [],
+          "expectedStdout": "3\n"
+        },
+        {
+          "name": "div-zero",
+          "stdin": "5 0 /\n",
+          "args": [],
+          "expectedStdout": "ERR\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "underflow", "stdin": "4 +\n", "args": [], "expectedStdout": "ERR\n" },
-        { "name": "trailing-operand", "stdin": "1 2 3 +\n", "args": [], "expectedStdout": "ERR\n" }
+        {
+          "name": "underflow",
+          "stdin": "4 +\n",
+          "args": [],
+          "expectedStdout": "ERR\n"
+        },
+        {
+          "name": "trailing-operand",
+          "stdin": "1 2 3 +\n",
+          "args": [],
+          "expectedStdout": "ERR\n"
+        }
       ]
     },
     {
@@ -1102,16 +2100,45 @@
         "Store the matrix flat in `mut grid: List<Int>` at index `r * cols + c`.",
         "Precompute `rowMin[r]` and `colMax[c]`, then scan row-major for the first cell with `val == rowMin[r] and val == colMax[c]`."
       ],
-      "relatedDocs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md"],
-      "relatedLessons": ["learn.types.collections.arrays-and-lists"],
+      "relatedDocs": [
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md"
+      ],
+      "relatedLessons": [
+        "learn.types.collections.arrays-and-lists"
+      ],
       "visibleCases": [
-        { "name": "found-3x3", "stdin": "3 3\n3 7 8\n9 11 13\n15 16 17\n", "args": [], "expectedStdout": "2,0:15\n" },
-        { "name": "none-2x2", "stdin": "2 2\n1 2\n3 0\n", "args": [], "expectedStdout": "NONE\n" },
-        { "name": "ties", "stdin": "2 2\n5 5\n5 1\n", "args": [], "expectedStdout": "0,0:5\n" }
+        {
+          "name": "found-3x3",
+          "stdin": "3 3\n3 7 8\n9 11 13\n15 16 17\n",
+          "args": [],
+          "expectedStdout": "2,0:15\n"
+        },
+        {
+          "name": "none-2x2",
+          "stdin": "2 2\n1 2\n3 0\n",
+          "args": [],
+          "expectedStdout": "NONE\n"
+        },
+        {
+          "name": "ties",
+          "stdin": "2 2\n5 5\n5 1\n",
+          "args": [],
+          "expectedStdout": "0,0:5\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "single-cell", "stdin": "1 1\n-9\n", "args": [], "expectedStdout": "0,0:-9\n" },
-        { "name": "zero-dim", "stdin": "0 3\n", "args": [], "expectedStdout": "NONE\n" }
+        {
+          "name": "single-cell",
+          "stdin": "1 1\n-9\n",
+          "args": [],
+          "expectedStdout": "0,0:-9\n"
+        },
+        {
+          "name": "zero-dim",
+          "stdin": "0 3\n",
+          "args": [],
+          "expectedStdout": "NONE\n"
+        }
       ]
     },
     {
@@ -1131,16 +2158,46 @@
         "Scan tokens made of `text.isNameContinue(ch)` and normalize each token with `text.toLowerAscii`.",
         "Track counts in parallel `words` / `counts` lists and insertion-sort by descending `count` then alphabetical tiebreak."
       ],
-      "relatedDocs": ["lib/type/string.lt", "lib/type/list.lt"],
-      "relatedLessons": ["learn.tutorials.cli.text-manifest-digest"],
+      "relatedDocs": [
+        "lib/type/string.lt",
+        "lib/type/list.lt"
+      ],
+      "relatedLessons": [
+        "learn.tutorials.cli.text-manifest-digest"
+      ],
       "visibleCases": [
-        { "name": "basic", "stdin": "Lite is light, lite and clear!\n", "args": [], "expectedStdout": "lite: 2\nand: 1\nclear: 1\nis: 1\nlight: 1\n" },
-        { "name": "punctuation-only", "stdin": "--- ... !!!\n", "args": [], "expectedStdout": "EMPTY\n" },
-        { "name": "tie-sort", "stdin": "zoo alpha zoo beta alpha beta\n", "args": [], "expectedStdout": "alpha: 2\nbeta: 2\nzoo: 2\n" }
+        {
+          "name": "basic",
+          "stdin": "Lite is light, lite and clear!\n",
+          "args": [],
+          "expectedStdout": "lite: 2\nand: 1\nclear: 1\nis: 1\nlight: 1\n"
+        },
+        {
+          "name": "punctuation-only",
+          "stdin": "--- ... !!!\n",
+          "args": [],
+          "expectedStdout": "EMPTY\n"
+        },
+        {
+          "name": "tie-sort",
+          "stdin": "zoo alpha zoo beta alpha beta\n",
+          "args": [],
+          "expectedStdout": "alpha: 2\nbeta: 2\nzoo: 2\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "digits", "stdin": "v2 V2 v1\n", "args": [], "expectedStdout": "v2: 2\nv1: 1\n" },
-        { "name": "empty", "stdin": "", "args": [], "expectedStdout": "EMPTY\n" }
+        {
+          "name": "digits",
+          "stdin": "v2 V2 v1\n",
+          "args": [],
+          "expectedStdout": "v2: 2\nv1: 1\n"
+        },
+        {
+          "name": "empty",
+          "stdin": "",
+          "args": [],
+          "expectedStdout": "EMPTY\n"
+        }
       ]
     },
     {
@@ -1160,16 +2217,45 @@
         "Sort `(starts[i], ends[i])` ascending by `start` then `end` before scanning.",
         "Merge whenever `starts[m] <= curE`, extending `curE = max(curE, ends[m])`."
       ],
-      "relatedDocs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md"],
-      "relatedLessons": ["learn.types.collections.arrays-and-lists"],
+      "relatedDocs": [
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md"
+      ],
+      "relatedLessons": [
+        "learn.types.collections.arrays-and-lists"
+      ],
       "visibleCases": [
-        { "name": "merge-three", "stdin": "4\n1 3\n2 6\n8 10\n15 18\n", "args": [], "expectedStdout": "1..6\n8..10\n15..18\n" },
-        { "name": "touching-unsorted", "stdin": "2\n4 5\n1 4\n", "args": [], "expectedStdout": "1..5\n" },
-        { "name": "empty", "stdin": "0\n", "args": [], "expectedStdout": "EMPTY\n" }
+        {
+          "name": "merge-three",
+          "stdin": "4\n1 3\n2 6\n8 10\n15 18\n",
+          "args": [],
+          "expectedStdout": "1..6\n8..10\n15..18\n"
+        },
+        {
+          "name": "touching-unsorted",
+          "stdin": "2\n4 5\n1 4\n",
+          "args": [],
+          "expectedStdout": "1..5\n"
+        },
+        {
+          "name": "empty",
+          "stdin": "0\n",
+          "args": [],
+          "expectedStdout": "EMPTY\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "contained", "stdin": "3\n1 10\n3 5\n2 8\n", "args": [], "expectedStdout": "1..10\n" },
-        { "name": "negative-reversed", "stdin": "2\n-2 -8\n-3 4\n", "args": [], "expectedStdout": "-8..4\n" }
+        {
+          "name": "contained",
+          "stdin": "3\n1 10\n3 5\n2 8\n",
+          "args": [],
+          "expectedStdout": "1..10\n"
+        },
+        {
+          "name": "negative-reversed",
+          "stdin": "2\n-2 -8\n-3 4\n",
+          "args": [],
+          "expectedStdout": "-8..4\n"
+        }
       ]
     },
     {
@@ -1189,19 +2275,47 @@
         "Store the 13 descending fixed arrays `values := [1000, 900, ...]` and `syms := [\"M\", \"CM\", ...]`.",
         "Reject `n < 1 or n > 3999` with `\"INVALID\"`."
       ],
-      "relatedDocs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md"],
-      "relatedLessons": ["learn.types.collections.arrays-and-lists"],
+      "relatedDocs": [
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md"
+      ],
+      "relatedLessons": [
+        "learn.types.collections.arrays-and-lists"
+      ],
       "visibleCases": [
-        { "name": "1994", "stdin": "1994\n", "args": [], "expectedStdout": "MCMXCIV\n" },
-        { "name": "58", "stdin": "58\n", "args": [], "expectedStdout": "LVIII\n" },
-        { "name": "zero-invalid", "stdin": "0\n", "args": [], "expectedStdout": "INVALID\n" }
+        {
+          "name": "1994",
+          "stdin": "1994\n",
+          "args": [],
+          "expectedStdout": "MCMXCIV\n"
+        },
+        {
+          "name": "58",
+          "stdin": "58\n",
+          "args": [],
+          "expectedStdout": "LVIII\n"
+        },
+        {
+          "name": "zero-invalid",
+          "stdin": "0\n",
+          "args": [],
+          "expectedStdout": "INVALID\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "max-3999", "stdin": "3999\n", "args": [], "expectedStdout": "MMMCMXCIX\n" },
-        { "name": "over-4000", "stdin": "4000\n", "args": [], "expectedStdout": "INVALID\n" }
+        {
+          "name": "max-3999",
+          "stdin": "3999\n",
+          "args": [],
+          "expectedStdout": "MMMCMXCIX\n"
+        },
+        {
+          "name": "over-4000",
+          "stdin": "4000\n",
+          "args": [],
+          "expectedStdout": "INVALID\n"
+        }
       ]
     },
-
     {
       "id": "workouts.parsing.config.mini-ini-query",
       "slug": "mini-ini-query",
@@ -1219,16 +2333,46 @@
         "Use `keys.indexOf(fullKey)` to overwrite an existing key cleanly instead of appending duplicates.",
         "Trim around `section` in `[section]` as well as around `=` in `key = value`."
       ],
-      "relatedDocs": ["lib/type/string.lt", "lib/type/list.lt"],
-      "relatedLessons": ["learn.tutorials.cli.text-manifest-digest"],
+      "relatedDocs": [
+        "lib/type/string.lt",
+        "lib/type/list.lt"
+      ],
+      "relatedLessons": [
+        "learn.tutorials.cli.text-manifest-digest"
+      ],
       "visibleCases": [
-        { "name": "sections-and-override", "stdin": "; comment\nport = 8080\n[db]\nhost = localhost\nhost = db.internal\nQUERY port\nQUERY db.host\nQUERY db.missing\n", "args": [], "expectedStdout": "8080\ndb.internal\nMISSING\n" },
-        { "name": "whitespace", "stdin": "# header\n  [ app ]  \n  mode   =  prod \nQUERY app.mode\n", "args": [], "expectedStdout": "prod\n" },
-        { "name": "all-missing", "stdin": "QUERY absent\n", "args": [], "expectedStdout": "MISSING\n" }
+        {
+          "name": "sections-and-override",
+          "stdin": "; comment\nport = 8080\n[db]\nhost = localhost\nhost = db.internal\nQUERY port\nQUERY db.host\nQUERY db.missing\n",
+          "args": [],
+          "expectedStdout": "8080\ndb.internal\nMISSING\n"
+        },
+        {
+          "name": "whitespace",
+          "stdin": "# header\n  [ app ]  \n  mode   =  prod \nQUERY app.mode\n",
+          "args": [],
+          "expectedStdout": "prod\n"
+        },
+        {
+          "name": "all-missing",
+          "stdin": "QUERY absent\n",
+          "args": [],
+          "expectedStdout": "MISSING\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "empty-value", "stdin": "[s]\nk =\nQUERY s.k\n", "args": [], "expectedStdout": "\n" },
-        { "name": "equals-in-value", "stdin": "[auth]\ntoken = a=b==\nQUERY auth.token\n", "args": [], "expectedStdout": "a=b==\n" }
+        {
+          "name": "empty-value",
+          "stdin": "[s]\nk =\nQUERY s.k\n",
+          "args": [],
+          "expectedStdout": "\n"
+        },
+        {
+          "name": "equals-in-value",
+          "stdin": "[auth]\ntoken = a=b==\nQUERY auth.token\n",
+          "args": [],
+          "expectedStdout": "a=b==\n"
+        }
       ]
     },
     {
@@ -1248,16 +2392,46 @@
         "Layer precedence cleanly: `parseExpr` (`+ -`) -> `parseTerm` (`* / % :/ :%`) -> `parseUnary` (`-`) -> `parsePow` (`**` calling `parseUnary` recursively).",
         "Check `rest < text.length(trimmed)` after parsing to catch trailing tokens like `1 + 2 )`."
       ],
-      "relatedDocs": ["language/learn/handbook/foundations/numbers-operators-and-strings.md", "language/learn/handbook/execution/blocks-wiring-and-closures.md"],
-      "relatedLessons": ["learn.tutorials.parsing.expression-evaluator"],
+      "relatedDocs": [
+        "language/learn/handbook/foundations/numbers-operators-and-strings.md",
+        "language/learn/handbook/execution/blocks-wiring-and-closures.md"
+      ],
+      "relatedLessons": [
+        "learn.tutorials.parsing.expression-evaluator"
+      ],
       "visibleCases": [
-        { "name": "precedence-power", "stdin": "2 ** 3 ** 2\n(-2) ** 3\n-2 ** 3\n", "args": [], "expectedStdout": "512\n-8\n-8\n" },
-        { "name": "floor-div-parens", "stdin": "-7 :/ 2 + (3 * 4)\n", "args": [], "expectedStdout": "8\n" },
-        { "name": "errors", "stdin": "10 / 0\n2 ** -1\n(1 + 2\n", "args": [], "expectedStdout": "ERR\nERR\nERR\n" }
+        {
+          "name": "precedence-power",
+          "stdin": "2 ** 3 ** 2\n(-2) ** 3\n-2 ** 3\n",
+          "args": [],
+          "expectedStdout": "512\n-8\n-8\n"
+        },
+        {
+          "name": "floor-div-parens",
+          "stdin": "-7 :/ 2 + (3 * 4)\n",
+          "args": [],
+          "expectedStdout": "8\n"
+        },
+        {
+          "name": "errors",
+          "stdin": "10 / 0\n2 ** -1\n(1 + 2\n",
+          "args": [],
+          "expectedStdout": "ERR\nERR\nERR\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "modulo-and-trailing", "stdin": "-7 :% 2\n1 + 2 3\n", "args": [], "expectedStdout": "1\nERR\n" },
-        { "name": "nested-unary", "stdin": "--5 * (10 % 4)\n", "args": [], "expectedStdout": "10\n" }
+        {
+          "name": "modulo-and-trailing",
+          "stdin": "-7 :% 2\n1 + 2 3\n",
+          "args": [],
+          "expectedStdout": "1\nERR\n"
+        },
+        {
+          "name": "nested-unary",
+          "stdin": "--5 * (10 % 4)\n",
+          "args": [],
+          "expectedStdout": "10\n"
+        }
       ]
     },
     {
@@ -1277,16 +2451,45 @@
         "Initialize cell `0`'s distance to `cost[0]` and all other cells to a large sentinel `INF`, updating distances via a `mut List<Int>` helper.",
         "Note paths can step up/left around high walls (all 4 cardinal directions), not only down/right."
       ],
-      "relatedDocs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md"],
-      "relatedLessons": ["learn.types.collections.arrays-and-lists"],
+      "relatedDocs": [
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md"
+      ],
+      "relatedLessons": [
+        "learn.types.collections.arrays-and-lists"
+      ],
       "visibleCases": [
-        { "name": "3x3-classic", "stdin": "3 3\n1 3 1\n1 5 1\n4 2 1\n", "args": [], "expectedStdout": "7\n" },
-        { "name": "detour-around-wall", "stdin": "3 3\n1 9 1\n1 9 1\n1 1 1\n", "args": [], "expectedStdout": "5\n" },
-        { "name": "1x1", "stdin": "1 1\n9\n", "args": [], "expectedStdout": "9\n" }
+        {
+          "name": "3x3-classic",
+          "stdin": "3 3\n1 3 1\n1 5 1\n4 2 1\n",
+          "args": [],
+          "expectedStdout": "7\n"
+        },
+        {
+          "name": "detour-around-wall",
+          "stdin": "3 3\n1 9 1\n1 9 1\n1 1 1\n",
+          "args": [],
+          "expectedStdout": "5\n"
+        },
+        {
+          "name": "1x1",
+          "stdin": "1 1\n9\n",
+          "args": [],
+          "expectedStdout": "9\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "must-go-up", "stdin": "3 4\n1 9 1 1\n1 9 1 9\n1 1 1 1\n", "args": [], "expectedStdout": "6\n" },
-        { "name": "invalid", "stdin": "0 2\n", "args": [], "expectedStdout": "INVALID\n" }
+        {
+          "name": "must-go-up",
+          "stdin": "3 4\n1 9 1 1\n1 9 1 9\n1 1 1 1\n",
+          "args": [],
+          "expectedStdout": "6\n"
+        },
+        {
+          "name": "invalid",
+          "stdin": "0 2\n",
+          "args": [],
+          "expectedStdout": "INVALID\n"
+        }
       ]
     },
     {
@@ -1306,16 +2509,46 @@
         "Maintain parallel `keys` and `vals` lists with index `0` as most-recently-used.",
         "Both `GET` (hit) and `SET` (update) must shift the accessed entry to index `0`; inserting when full pops from the back."
       ],
-      "relatedDocs": ["lib/type/list.lt", "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md"],
-      "relatedLessons": ["learn.types.collections.arrays-and-lists"],
+      "relatedDocs": [
+        "lib/type/list.lt",
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md"
+      ],
+      "relatedLessons": [
+        "learn.types.collections.arrays-and-lists"
+      ],
       "visibleCases": [
-        { "name": "evict-lru", "stdin": "2\nSET a 1\nSET b 2\nGET a\nSET c 3\nGET b\nGET c\n", "args": [], "expectedStdout": "1\nMISS\n3\nORDER:c,a\n" },
-        { "name": "update-promotes", "stdin": "2\nSET x 10\nSET y 20\nSET x 99\nSET z 30\nGET x\nGET y\n", "args": [], "expectedStdout": "99\nMISS\nORDER:x,z\n" },
-        { "name": "empty-ops", "stdin": "2\nGET k\n", "args": [], "expectedStdout": "MISS\nORDER:EMPTY\n" }
+        {
+          "name": "evict-lru",
+          "stdin": "2\nSET a 1\nSET b 2\nGET a\nSET c 3\nGET b\nGET c\n",
+          "args": [],
+          "expectedStdout": "1\nMISS\n3\nORDER:c,a\n"
+        },
+        {
+          "name": "update-promotes",
+          "stdin": "2\nSET x 10\nSET y 20\nSET x 99\nSET z 30\nGET x\nGET y\n",
+          "args": [],
+          "expectedStdout": "99\nMISS\nORDER:x,z\n"
+        },
+        {
+          "name": "empty-ops",
+          "stdin": "2\nGET k\n",
+          "args": [],
+          "expectedStdout": "MISS\nORDER:EMPTY\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "cap-one", "stdin": "1\nSET a 1\nSET b 2\nGET a\nGET b\n", "args": [], "expectedStdout": "MISS\n2\nORDER:b\n" },
-        { "name": "cap-three", "stdin": "3\nSET k1 v1\nSET k2 v2\nSET k3 v3\nGET k1\nSET k4 v4\n", "args": [], "expectedStdout": "v1\nORDER:k4,k1,k3\n" }
+        {
+          "name": "cap-one",
+          "stdin": "1\nSET a 1\nSET b 2\nGET a\nGET b\n",
+          "args": [],
+          "expectedStdout": "MISS\n2\nORDER:b\n"
+        },
+        {
+          "name": "cap-three",
+          "stdin": "3\nSET k1 v1\nSET k2 v2\nSET k3 v3\nGET k1\nSET k4 v4\n",
+          "args": [],
+          "expectedStdout": "v1\nORDER:k4,k1,k3\n"
+        }
       ]
     },
     {
@@ -1335,16 +2568,46 @@
         "Store the last `*` position (`starP`) and string position (`matchS`) so mismatches backtrack greedily without exponential blowup.",
         "After the candidate string ends, skip any trailing `*` characters in the pattern."
       ],
-      "relatedDocs": ["lib/type/string.lt", "language/learn/handbook/control/conditionals-match-and-loops.md"],
-      "relatedLessons": ["learn.control.loops.loops-and-completion"],
+      "relatedDocs": [
+        "lib/type/string.lt",
+        "language/learn/handbook/control/conditionals-match-and-loops.md"
+      ],
+      "relatedLessons": [
+        "learn.control.loops.loops-and-completion"
+      ],
       "visibleCases": [
-        { "name": "stars-and-q", "stdin": "a*b?c\nabxc\na123bZc\nabc\nab*c\n", "args": [], "expectedStdout": "MATCH\nMATCH\nNO\nMATCH\n" },
-        { "name": "leading-trailing-star", "stdin": "*lite*\nlite\nLiteScript_lite\nlit\n", "args": [], "expectedStdout": "MATCH\nMATCH\nNO\n" },
-        { "name": "star-runs", "stdin": "a**b\nab\na---b\na\n", "args": [], "expectedStdout": "MATCH\nMATCH\nNO\n" }
+        {
+          "name": "stars-and-q",
+          "stdin": "a*b?c\nabxc\na123bZc\nabc\nab*c\n",
+          "args": [],
+          "expectedStdout": "MATCH\nMATCH\nNO\nMATCH\n"
+        },
+        {
+          "name": "leading-trailing-star",
+          "stdin": "*lite*\nlite\nLiteScript_lite\nlit\n",
+          "args": [],
+          "expectedStdout": "MATCH\nMATCH\nNO\n"
+        },
+        {
+          "name": "star-runs",
+          "stdin": "a**b\nab\na---b\na\n",
+          "args": [],
+          "expectedStdout": "MATCH\nMATCH\nNO\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "only-q", "stdin": "???\nabc\nab\nabcd\n", "args": [], "expectedStdout": "MATCH\nNO\nNO\n" },
-        { "name": "backtrack-star", "stdin": "*a*b\naaab\naaba\nb\n", "args": [], "expectedStdout": "MATCH\nNO\nNO\n" }
+        {
+          "name": "only-q",
+          "stdin": "???\nabc\nab\nabcd\n",
+          "args": [],
+          "expectedStdout": "MATCH\nNO\nNO\n"
+        },
+        {
+          "name": "backtrack-star",
+          "stdin": "*a*b\naaab\naaba\nb\n",
+          "args": [],
+          "expectedStdout": "MATCH\nNO\nNO\n"
+        }
       ]
     },
     {
@@ -1364,17 +2627,52 @@
         "Pre-parse lines into parallel `mut ops: List<String>` and `mut args: List<Int>` so `JNZ <pc>` can jump to any instruction index `0..instrCount-1`.",
         "Track `steps` and return `ERR:LOOP` when exceeding 1000 steps."
       ],
-      "relatedDocs": ["language/learn/handbook/control/conditionals-match-and-loops.md", "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md"],
-      "relatedLessons": ["learn.control.loops.loops-and-completion"],
+      "relatedDocs": [
+        "language/learn/handbook/control/conditionals-match-and-loops.md",
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md"
+      ],
+      "relatedLessons": [
+        "learn.control.loops.loops-and-completion"
+      ],
       "visibleCases": [
-        { "name": "arith-swap", "stdin": "PUSH 10\nPUSH 3\nSWAP\nSUB\nPUSH 4\nMUL\nHALT\n", "args": [], "expectedStdout": "-28\n" },
-        { "name": "loop-sum-1-to-4", "stdin": "PUSH 0\nPUSH 4\nSWAP\nPUSH 0\nADD\nDUP\nJNZ 9\nSWAP\nHALT\n", "args": [], "expectedStdout": "ERR\n" },
-        { "name": "loop-countdown", "stdin": "PUSH 0\nPUSH 4\nDUP\nPUSH 1\nSUB\nDUP\nJNZ 2\nADD\nADD\nADD\nADD\nHALT\n", "args": [], "expectedStdout": "10\n" }
+        {
+          "name": "arith-swap",
+          "stdin": "PUSH 10\nPUSH 3\nSWAP\nSUB\nPUSH 4\nMUL\nHALT\n",
+          "args": [],
+          "expectedStdout": "-28\n"
+        },
+        {
+          "name": "loop-sum-1-to-4",
+          "stdin": "PUSH 0\nPUSH 4\nSWAP\nPUSH 0\nADD\nDUP\nJNZ 9\nSWAP\nHALT\n",
+          "args": [],
+          "expectedStdout": "ERR\n"
+        },
+        {
+          "name": "loop-countdown",
+          "stdin": "PUSH 0\nPUSH 4\nDUP\nPUSH 1\nSUB\nDUP\nJNZ 2\nADD\nADD\nADD\nADD\nHALT\n",
+          "args": [],
+          "expectedStdout": "10\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "infinite-loop", "stdin": "PUSH 1\nJNZ 0\n", "args": [], "expectedStdout": "ERR:LOOP\n" },
-        { "name": "empty-halt", "stdin": "HALT\n", "args": [], "expectedStdout": "EMPTY\n" },
-        { "name": "underflow", "stdin": "PUSH 5\nADD\n", "args": [], "expectedStdout": "ERR\n" }
+        {
+          "name": "infinite-loop",
+          "stdin": "PUSH 1\nJNZ 0\n",
+          "args": [],
+          "expectedStdout": "ERR:LOOP\n"
+        },
+        {
+          "name": "empty-halt",
+          "stdin": "HALT\n",
+          "args": [],
+          "expectedStdout": "EMPTY\n"
+        },
+        {
+          "name": "underflow",
+          "stdin": "PUSH 5\nADD\n",
+          "args": [],
+          "expectedStdout": "ERR\n"
+        }
       ]
     },
     {
@@ -1394,15 +2692,40 @@
         "Construct `LineItem { = qty, = unitPrice }` when `discountPct <= 0` so `discountPct` keeps its default `0`, and compute `gross - ((gross * disc) / 100)` inside a helper.",
         "Track bounds in a fixed `[Int; 2]` array unpacked with `[nextLo, nextHi] := ...` and return `(total = sum, minLine = lo, maxLine = hi)`."
       ],
-      "relatedDocs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md", "docs/records.md"],
-      "relatedLessons": ["learn.types.records.records-and-patterns"],
+      "relatedDocs": [
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
+        "docs/records.md"
+      ],
+      "relatedLessons": [
+        "learn.types.records.records-and-patterns"
+      ],
       "visibleCases": [
-        { "name": "two-lines", "stdin": "2\n4 100 10\n2 250 0\n", "args": [], "expectedStdout": "860 360 500\n" },
-        { "name": "single-discounted", "stdin": "1\n5 200 25\n", "args": [], "expectedStdout": "750 750 750\n" }
+        {
+          "name": "two-lines",
+          "stdin": "2\n4 100 10\n2 250 0\n",
+          "args": [],
+          "expectedStdout": "860 360 500\n"
+        },
+        {
+          "name": "single-discounted",
+          "stdin": "1\n5 200 25\n",
+          "args": [],
+          "expectedStdout": "750 750 750\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "empty-order", "stdin": "0\n", "args": [], "expectedStdout": "0 0 0\n" },
-        { "name": "three-lines-mixed", "stdin": "3\n1 120 0\n3 80 50\n2 300 20\n", "args": [], "expectedStdout": "720 120 480\n" }
+        {
+          "name": "empty-order",
+          "stdin": "0\n",
+          "args": [],
+          "expectedStdout": "0 0 0\n"
+        },
+        {
+          "name": "three-lines-mixed",
+          "stdin": "3\n1 120 0\n3 80 50\n2 300 20\n",
+          "args": [],
+          "expectedStdout": "720 120 480\n"
+        }
       ]
     },
     {
@@ -1422,15 +2745,40 @@
         "Match `Ticket` records in priority order: `{ < 12 = age }`, `{ vip == true, 1 or 2 = zone }`, `{ vip == true }`, `{ >= 65 = age }`, `{ = zone } if 1 <= zone <= 3`, and `_`.",
         "Count VIP tickets (`vipFlag == 1`) separately from the price calculation and print `total vipCount`."
       ],
-      "relatedDocs": ["language/learn/handbook/control/conditionals-match-and-loops.md", "docs/match.md"],
-      "relatedLessons": ["learn.control.branching.subject-match-and-patterns"],
+      "relatedDocs": [
+        "language/learn/handbook/control/conditionals-match-and-loops.md",
+        "docs/match.md"
+      ],
+      "relatedLessons": [
+        "learn.control.branching.subject-match-and-patterns"
+      ],
       "visibleCases": [
-        { "name": "mixed-group", "stdin": "3\n8 0 2\n30 1 2\n70 0 1\n", "args": [], "expectedStdout": "43 1\n" },
-        { "name": "zones-and-vip", "stdin": "3\n25 0 3\n40 1 5\n22 0 4\n", "args": [], "expectedStdout": "90 1\n" }
+        {
+          "name": "mixed-group",
+          "stdin": "3\n8 0 2\n30 1 2\n70 0 1\n",
+          "args": [],
+          "expectedStdout": "43 1\n"
+        },
+        {
+          "name": "zones-and-vip",
+          "stdin": "3\n25 0 3\n40 1 5\n22 0 4\n",
+          "args": [],
+          "expectedStdout": "90 1\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "empty", "stdin": "0\n", "args": [], "expectedStdout": "0 0\n" },
-        { "name": "child-vip-precedence", "stdin": "2\n10 1 1\n65 1 2\n", "args": [], "expectedStdout": "35 2\n" }
+        {
+          "name": "empty",
+          "stdin": "0\n",
+          "args": [],
+          "expectedStdout": "0 0\n"
+        },
+        {
+          "name": "child-vip-precedence",
+          "stdin": "2\n10 1 1\n65 1 2\n",
+          "args": [],
+          "expectedStdout": "35 2\n"
+        }
       ]
     },
     {
@@ -1450,15 +2798,40 @@
         "Use `map.getOr(counts, word, 0)` to read the current count for `word` without faulting on first sight.",
         "Update the tally with `counts[word] = map.getOr(counts, word, 0) + 1;`."
       ],
-      "relatedDocs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md", "docs/maps.md"],
-      "relatedLessons": ["learn.types.collections.typed-maps"],
+      "relatedDocs": [
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
+        "docs/maps.md"
+      ],
+      "relatedLessons": [
+        "learn.types.collections.typed-maps"
+      ],
       "visibleCases": [
-        { "name": "repeated-words", "stdin": "4\napple\npear\napple\napple\napple\n", "args": [], "expectedStdout": "2 3\n" },
-        { "name": "missing-query", "stdin": "3\nred\nblue\nred\ngreen\n", "args": [], "expectedStdout": "2 0\n" }
+        {
+          "name": "repeated-words",
+          "stdin": "4\napple\npear\napple\napple\napple\n",
+          "args": [],
+          "expectedStdout": "2 3\n"
+        },
+        {
+          "name": "missing-query",
+          "stdin": "3\nred\nblue\nred\ngreen\n",
+          "args": [],
+          "expectedStdout": "2 0\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "empty-input", "stdin": "0\nnone\n", "args": [], "expectedStdout": "0 0\n" },
-        { "name": "all-unique", "stdin": "3\na\nb\nc\nb\n", "args": [], "expectedStdout": "3 1\n" }
+        {
+          "name": "empty-input",
+          "stdin": "0\nnone\n",
+          "args": [],
+          "expectedStdout": "0 0\n"
+        },
+        {
+          "name": "all-unique",
+          "stdin": "3\na\nb\nc\nb\n",
+          "args": [],
+          "expectedStdout": "3 1\n"
+        }
       ]
     },
     {
@@ -1478,15 +2851,40 @@
         "Write an exhaustive helper `nextSignal(s: Signal): Signal` mapping `.Red -> .Green -> .Yellow -> .Red`.",
         "In a loop of `steps` iterations, add `cur.value` to `elapsed` and set `cur = nextSignal(cur)`."
       ],
-      "relatedDocs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md", "docs/enums-and-variants.md"],
-      "relatedLessons": ["learn.types.enums.value-enums"],
+      "relatedDocs": [
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
+        "docs/enums-and-variants.md"
+      ],
+      "relatedLessons": [
+        "learn.types.enums.value-enums"
+      ],
       "visibleCases": [
-        { "name": "one-step", "stdin": "1\n", "args": [], "expectedStdout": "Signal.Green 30\n" },
-        { "name": "four-steps", "stdin": "4\n", "args": [], "expectedStdout": "Signal.Green 90\n" }
+        {
+          "name": "one-step",
+          "stdin": "1\n",
+          "args": [],
+          "expectedStdout": "Signal.Green 30\n"
+        },
+        {
+          "name": "four-steps",
+          "stdin": "4\n",
+          "args": [],
+          "expectedStdout": "Signal.Green 90\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "zero-steps", "stdin": "0\n", "args": [], "expectedStdout": "Signal.Red 0\n" },
-        { "name": "full-cycle", "stdin": "3\n", "args": [], "expectedStdout": "Signal.Red 60\n" }
+        {
+          "name": "zero-steps",
+          "stdin": "0\n",
+          "args": [],
+          "expectedStdout": "Signal.Red 0\n"
+        },
+        {
+          "name": "full-cycle",
+          "stdin": "3\n",
+          "args": [],
+          "expectedStdout": "Signal.Red 60\n"
+        }
       ]
     },
     {
@@ -1506,15 +2904,40 @@
         "Insert each visitor name with `set.add(mut visitors, name);`.",
         "Duplicates are ignored automatically in O(1), so `set.size(visitors)` gives the unique count."
       ],
-      "relatedDocs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md", "docs/sets.md"],
-      "relatedLessons": ["learn.types.collections.typed-sets"],
+      "relatedDocs": [
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
+        "docs/sets.md"
+      ],
+      "relatedLessons": [
+        "learn.types.collections.typed-sets"
+      ],
       "visibleCases": [
-        { "name": "repeated-visitors", "stdin": "4\nada\nlin\nada\nsam\nlin\n", "args": [], "expectedStdout": "3 true\n" },
-        { "name": "missing-query", "stdin": "3\nava\nben\nava\ncora\n", "args": [], "expectedStdout": "2 false\n" }
+        {
+          "name": "repeated-visitors",
+          "stdin": "4\nada\nlin\nada\nsam\nlin\n",
+          "args": [],
+          "expectedStdout": "3 true\n"
+        },
+        {
+          "name": "missing-query",
+          "stdin": "3\nava\nben\nava\ncora\n",
+          "args": [],
+          "expectedStdout": "2 false\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "empty", "stdin": "0\nguest\n", "args": [], "expectedStdout": "0 false\n" },
-        { "name": "single-match", "stdin": "2\nsolo\nsolo\nsolo\n", "args": [], "expectedStdout": "1 true\n" }
+        {
+          "name": "empty",
+          "stdin": "0\nguest\n",
+          "args": [],
+          "expectedStdout": "0 false\n"
+        },
+        {
+          "name": "single-match",
+          "stdin": "2\nsolo\nsolo\nsolo\n",
+          "args": [],
+          "expectedStdout": "1 true\n"
+        }
       ]
     },
     {
@@ -1534,15 +2957,40 @@
         "Use `loop raw { if .item > 0 { .item * 2 } }.collected` so non-positive items are skipped without appending.",
         "Read `doubled.length()` and `doubled.isEmpty()` directly on the collected `List<Int>`."
       ],
-      "relatedDocs": ["language/learn/handbook/control/conditionals-match-and-loops.md", "docs/loops.md"],
-      "relatedLessons": ["learn.control.loops.loops-and-completion"],
+      "relatedDocs": [
+        "language/learn/handbook/control/conditionals-match-and-loops.md",
+        "docs/loops.md"
+      ],
+      "relatedLessons": [
+        "learn.control.loops.loops-and-completion"
+      ],
       "visibleCases": [
-        { "name": "mixed", "stdin": "5\n-2 3 0 5 -1\n", "args": [], "expectedStdout": "2 6 10\n" },
-        { "name": "all-positive", "stdin": "3\n1 4 7\n", "args": [], "expectedStdout": "3 2 14\n" }
+        {
+          "name": "mixed",
+          "stdin": "5\n-2 3 0 5 -1\n",
+          "args": [],
+          "expectedStdout": "2 6 10\n"
+        },
+        {
+          "name": "all-positive",
+          "stdin": "3\n1 4 7\n",
+          "args": [],
+          "expectedStdout": "3 2 14\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "all-skipped", "stdin": "3\n-5 0 -1\n", "args": [], "expectedStdout": "0 empty\n" },
-        { "name": "single-positive", "stdin": "1\n9\n", "args": [], "expectedStdout": "1 18 18\n" }
+        {
+          "name": "all-skipped",
+          "stdin": "3\n-5 0 -1\n",
+          "args": [],
+          "expectedStdout": "0 empty\n"
+        },
+        {
+          "name": "single-positive",
+          "stdin": "1\n9\n",
+          "args": [],
+          "expectedStdout": "1 18 18\n"
+        }
       ]
     },
     {
@@ -1562,15 +3010,42 @@
         "`String` and `List<T>` expose `.length()` and `.isEmpty()`.",
         "`Set<T>` and `Map<K, V>` expose `.size()` and `.isEmpty()`."
       ],
-      "relatedDocs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md", "docs/strings.md", "docs/sets.md"],
-      "relatedLessons": ["learn.types.collections.arrays-and-lists", "learn.types.collections.typed-sets"],
+      "relatedDocs": [
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
+        "docs/strings.md",
+        "docs/sets.md"
+      ],
+      "relatedLessons": [
+        "learn.types.collections.arrays-and-lists",
+        "learn.types.collections.typed-sets"
+      ],
       "visibleCases": [
-        { "name": "basic", "stdin": "lite\n3\na\nb\na\n", "args": [], "expectedStdout": "4 false 3 2 false\n" },
-        { "name": "unicode", "stdin": "a🚀b\n2\nx\nx\n", "args": [], "expectedStdout": "3 false 2 1 false\n" }
+        {
+          "name": "basic",
+          "stdin": "lite\n3\na\nb\na\n",
+          "args": [],
+          "expectedStdout": "4 false 3 2 false\n"
+        },
+        {
+          "name": "unicode",
+          "stdin": "a🚀b\n2\nx\nx\n",
+          "args": [],
+          "expectedStdout": "3 false 2 1 false\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "empty-all", "stdin": "\n0\n", "args": [], "expectedStdout": "0 true 0 0 true\n" },
-        { "name": "distinct", "stdin": "hi\n3\nred\ngreen\nblue\n", "args": [], "expectedStdout": "2 false 3 3 false\n" }
+        {
+          "name": "empty-all",
+          "stdin": "\n0\n",
+          "args": [],
+          "expectedStdout": "0 true 0 0 true\n"
+        },
+        {
+          "name": "distinct",
+          "stdin": "hi\n3\nred\ngreen\nblue\n",
+          "args": [],
+          "expectedStdout": "2 false 3 3 false\n"
+        }
       ]
     },
     {
@@ -1590,15 +3065,40 @@
         "Update nested fields directly on `var player`: `player.pos.x += dx;` and `player.pos.y += dy;`.",
         "Update `player.hp -= dmg;`; copy-on-write keeps `snapshot` untouched."
       ],
-      "relatedDocs": ["language/learn/handbook/types/tuples-arrays-lists-and-aliases.md", "docs/records.md"],
-      "relatedLessons": ["learn.types.records.records-and-patterns"],
+      "relatedDocs": [
+        "language/learn/handbook/types/tuples-arrays-lists-and-aliases.md",
+        "docs/records.md"
+      ],
+      "relatedLessons": [
+        "learn.types.records.records-and-patterns"
+      ],
       "visibleCases": [
-        { "name": "move-and-hit", "stdin": "5 -3 15\n", "args": [], "expectedStdout": "10 20 100 | 15 17 85\n" },
-        { "name": "zero-dmg", "stdin": "-4 6 0\n", "args": [], "expectedStdout": "10 20 100 | 6 26 100\n" }
+        {
+          "name": "move-and-hit",
+          "stdin": "5 -3 15\n",
+          "args": [],
+          "expectedStdout": "10 20 100 | 15 17 85\n"
+        },
+        {
+          "name": "zero-dmg",
+          "stdin": "-4 6 0\n",
+          "args": [],
+          "expectedStdout": "10 20 100 | 6 26 100\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "heal-negative-dmg", "stdin": "0 0 -10\n", "args": [], "expectedStdout": "10 20 100 | 10 20 110\n" },
-        { "name": "full-hit", "stdin": "2 8 100\n", "args": [], "expectedStdout": "10 20 100 | 12 28 0\n" }
+        {
+          "name": "heal-negative-dmg",
+          "stdin": "0 0 -10\n",
+          "args": [],
+          "expectedStdout": "10 20 100 | 10 20 110\n"
+        },
+        {
+          "name": "full-hit",
+          "stdin": "2 8 100\n",
+          "args": [],
+          "expectedStdout": "10 20 100 | 12 28 0\n"
+        }
       ]
     },
     {
@@ -1618,15 +3118,40 @@
         "Move `mut` before the variable name (`mut xs: List<Int> = [];`).",
         "Keep `loop mut xs { .item *= scale; }` to double/scale elements in place."
       ],
-      "relatedDocs": ["language/learn/handbook/control/conditionals-match-and-loops.md", "docs/mut-qualifier-placement.md"],
-      "relatedLessons": ["learn.systems.slices.slices-simd-and-layout"],
+      "relatedDocs": [
+        "language/learn/handbook/control/conditionals-match-and-loops.md",
+        "docs/mut-qualifier-placement.md"
+      ],
+      "relatedLessons": [
+        "learn.systems.slices.slices-simd-and-layout"
+      ],
       "visibleCases": [
-        { "name": "scale-three", "stdin": "3\n4\n1\n2\n3\n4\n", "args": [], "expectedStdout": "[3, 6, 9, 12]\n" },
-        { "name": "scale-neg", "stdin": "-2\n3\n5\n-1\n0\n", "args": [], "expectedStdout": "[-10, 2, 0]\n" }
+        {
+          "name": "scale-three",
+          "stdin": "3\n4\n1\n2\n3\n4\n",
+          "args": [],
+          "expectedStdout": "[3, 6, 9, 12]\n"
+        },
+        {
+          "name": "scale-neg",
+          "stdin": "-2\n3\n5\n-1\n0\n",
+          "args": [],
+          "expectedStdout": "[-10, 2, 0]\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "zero-scale", "stdin": "0\n2\n9\n8\n", "args": [], "expectedStdout": "[0, 0]\n" },
-        { "name": "single", "stdin": "7\n1\n6\n", "args": [], "expectedStdout": "[42]\n" }
+        {
+          "name": "zero-scale",
+          "stdin": "0\n2\n9\n8\n",
+          "args": [],
+          "expectedStdout": "[0, 0]\n"
+        },
+        {
+          "name": "single",
+          "stdin": "7\n1\n6\n",
+          "args": [],
+          "expectedStdout": "[42]\n"
+        }
       ]
     },
     {
@@ -1646,15 +3171,40 @@
         "Split `mut view := mut xs[0..n];` at `n :/ 2` using `(left, right) := mut view.splitAt(mid);`.",
         "Update both slices in place inside a `do { ... }` block before reading `xs`."
       ],
-      "relatedDocs": ["language/learn/handbook/types/slices-simd-and-layout.md", "docs/slices.md"],
-      "relatedLessons": ["learn.systems.slices.slices-simd-and-layout"],
+      "relatedDocs": [
+        "language/learn/handbook/types/slices-simd-and-layout.md",
+        "docs/slices.md"
+      ],
+      "relatedLessons": [
+        "learn.systems.slices.slices-simd-and-layout"
+      ],
       "visibleCases": [
-        { "name": "even-len", "stdin": "4\n10\n20\n30\n40\n1\n100\n", "args": [], "expectedStdout": "[11, 21, 130, 140]\n" },
-        { "name": "odd-len", "stdin": "5\n1\n2\n3\n4\n5\n10\n-1\n", "args": [], "expectedStdout": "[11, 12, 2, 3, 4]\n" }
+        {
+          "name": "even-len",
+          "stdin": "4\n10\n20\n30\n40\n1\n100\n",
+          "args": [],
+          "expectedStdout": "[11, 21, 130, 140]\n"
+        },
+        {
+          "name": "odd-len",
+          "stdin": "5\n1\n2\n3\n4\n5\n10\n-1\n",
+          "args": [],
+          "expectedStdout": "[11, 12, 2, 3, 4]\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "two-elems", "stdin": "2\n5\n8\n2\n3\n", "args": [], "expectedStdout": "[7, 11]\n" },
-        { "name": "no-op-zero-left", "stdin": "3\n7\n8\n9\n5\n0\n", "args": [], "expectedStdout": "[12, 8, 9]\n" }
+        {
+          "name": "two-elems",
+          "stdin": "2\n5\n8\n2\n3\n",
+          "args": [],
+          "expectedStdout": "[7, 11]\n"
+        },
+        {
+          "name": "no-op-zero-left",
+          "stdin": "3\n7\n8\n9\n5\n0\n",
+          "args": [],
+          "expectedStdout": "[12, 8, 9]\n"
+        }
       ]
     },
     {
@@ -1674,15 +3224,40 @@
         "Nominal conformance in Lite is explicit: add `impl Show for MetricBox { ... }`.",
         "Define `label := fn(self: MetricBox): String { self.tag + \"=\" + self.val.toText() };`."
       ],
-      "relatedDocs": ["language/learn/handbook/types/interfaces-contexts-and-overloading.md", "docs/composition-and-interfaces.md"],
-      "relatedLessons": ["learn.systems.interfaces.interfaces-contexts-and-overloading"],
+      "relatedDocs": [
+        "language/learn/handbook/types/interfaces-contexts-and-overloading.md",
+        "docs/composition-and-interfaces.md"
+      ],
+      "relatedLessons": [
+        "learn.systems.interfaces.interfaces-contexts-and-overloading"
+      ],
       "visibleCases": [
-        { "name": "cpu", "stdin": "cpu\n85\n", "args": [], "expectedStdout": "[cpu=85]\n" },
-        { "name": "mem", "stdin": "mem\n1024\n", "args": [], "expectedStdout": "[mem=1024]\n" }
+        {
+          "name": "cpu",
+          "stdin": "cpu\n85\n",
+          "args": [],
+          "expectedStdout": "[cpu=85]\n"
+        },
+        {
+          "name": "mem",
+          "stdin": "mem\n1024\n",
+          "args": [],
+          "expectedStdout": "[mem=1024]\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "zero", "stdin": "idle\n0\n", "args": [], "expectedStdout": "[idle=0]\n" },
-        { "name": "neg", "stdin": "delta\n-7\n", "args": [], "expectedStdout": "[delta=-7]\n" }
+        {
+          "name": "zero",
+          "stdin": "idle\n0\n",
+          "args": [],
+          "expectedStdout": "[idle=0]\n"
+        },
+        {
+          "name": "neg",
+          "stdin": "delta\n-7\n",
+          "args": [],
+          "expectedStdout": "[delta=-7]\n"
+        }
       ]
     },
     {
@@ -1702,15 +3277,40 @@
         "Return `.err(errs.Error.new(\"Input\", \"non-positive\"))` for `v <= 0`.",
         "Recover locally with `checkScale(v) else(e) { \"err:\" + e.message }` and `match` on `Int | String`."
       ],
-      "relatedDocs": ["language/learn/handbook/types/unions-fallibles-and-errors.md", "docs/fallible-types-and-error-composition.md"],
-      "relatedLessons": ["learn.systems.unions.unions-fallibles-and-flow"],
+      "relatedDocs": [
+        "language/learn/handbook/types/unions-fallibles-and-errors.md",
+        "docs/fallible-types-and-error-composition.md"
+      ],
+      "relatedLessons": [
+        "learn.systems.unions.unions-fallibles-and-flow"
+      ],
       "visibleCases": [
-        { "name": "valid", "stdin": "6\n", "args": [], "expectedStdout": "ok:60\n" },
-        { "name": "zero", "stdin": "0\n", "args": [], "expectedStdout": "err:non-positive\n" }
+        {
+          "name": "valid",
+          "stdin": "6\n",
+          "args": [],
+          "expectedStdout": "ok:60\n"
+        },
+        {
+          "name": "zero",
+          "stdin": "0\n",
+          "args": [],
+          "expectedStdout": "err:non-positive\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "negative", "stdin": "-9\n", "args": [], "expectedStdout": "err:non-positive\n" },
-        { "name": "one", "stdin": "1\n", "args": [], "expectedStdout": "ok:10\n" }
+        {
+          "name": "negative",
+          "stdin": "-9\n",
+          "args": [],
+          "expectedStdout": "err:non-positive\n"
+        },
+        {
+          "name": "one",
+          "stdin": "1\n",
+          "args": [],
+          "expectedStdout": "ok:10\n"
+        }
       ]
     },
     {
@@ -1730,15 +3330,40 @@
         "Load `rows.val` via `simd.Int32x4.load(rows.val, 0)` and scale with `.mul(simd.Int32x4.splat(scale))`.",
         "Bind the `Option<Int>` with `if .Some(n) := maybePos { ... }`."
       ],
-      "relatedDocs": ["language/learn/handbook/types/slices-simd-and-layout.md", "docs/c11-memory-and-codegen-plan.md"],
-      "relatedLessons": ["learn.systems.slices.slices-simd-and-layout"],
+      "relatedDocs": [
+        "language/learn/handbook/types/slices-simd-and-layout.md",
+        "docs/memory-and-performance.md"
+      ],
+      "relatedLessons": [
+        "learn.systems.slices.slices-simd-and-layout"
+      ],
       "visibleCases": [
-        { "name": "positive-sum", "stdin": "1\n2\n3\n4\n10\n", "args": [], "expectedStdout": "100\n" },
-        { "name": "negative-sum", "stdin": "1\n-5\n2\n-1\n3\n", "args": [], "expectedStdout": "empty\n" }
+        {
+          "name": "positive-sum",
+          "stdin": "1\n2\n3\n4\n10\n",
+          "args": [],
+          "expectedStdout": "100\n"
+        },
+        {
+          "name": "negative-sum",
+          "stdin": "1\n-5\n2\n-1\n3\n",
+          "args": [],
+          "expectedStdout": "empty\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "zero-scale", "stdin": "5\n6\n7\n8\n0\n", "args": [], "expectedStdout": "empty\n" },
-        { "name": "double-negative", "stdin": "-1\n-2\n-3\n-4\n-2\n", "args": [], "expectedStdout": "20\n" }
+        {
+          "name": "zero-scale",
+          "stdin": "5\n6\n7\n8\n0\n",
+          "args": [],
+          "expectedStdout": "empty\n"
+        },
+        {
+          "name": "double-negative",
+          "stdin": "-1\n-2\n-3\n-4\n-2\n",
+          "args": [],
+          "expectedStdout": "20\n"
+        }
       ]
     },
     {
@@ -1758,15 +3383,40 @@
         "Declare module-level `context envTag := \"default\";` and `context mut hits: Int = 0;`.",
         "Use `context (envTag = env) { emitAudit(fmt(code)) }` for the first call and ambient `emitAudit(fmt(msg))` for the second."
       ],
-      "relatedDocs": ["language/learn/handbook/types/interfaces-contexts-and-overloading.md", "docs/tags-and-contexts.md"],
-      "relatedLessons": ["learn.systems.interfaces.interfaces-contexts-and-overloading"],
+      "relatedDocs": [
+        "language/learn/handbook/types/interfaces-contexts-and-overloading.md",
+        "docs/tags-and-contexts.md"
+      ],
+      "relatedLessons": [
+        "learn.systems.interfaces.interfaces-contexts-and-overloading"
+      ],
       "visibleCases": [
-        { "name": "prod-boot", "stdin": "prod\nready\n200\n", "args": [], "expectedStdout": "prod#1:n=200\ndefault#2:s=ready\n" },
-        { "name": "stage-err", "stdin": "stage\nretry\n503\n", "args": [], "expectedStdout": "stage#1:n=503\ndefault#2:s=retry\n" }
+        {
+          "name": "prod-boot",
+          "stdin": "prod\nready\n200\n",
+          "args": [],
+          "expectedStdout": "prod#1:n=200\ndefault#2:s=ready\n"
+        },
+        {
+          "name": "stage-err",
+          "stdin": "stage\nretry\n503\n",
+          "args": [],
+          "expectedStdout": "stage#1:n=503\ndefault#2:s=retry\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "zero-code", "stdin": "dev\nok\n0\n", "args": [], "expectedStdout": "dev#1:n=0\ndefault#2:s=ok\n" },
-        { "name": "neg-code", "stdin": "qa\nfail\n-4\n", "args": [], "expectedStdout": "qa#1:n=-4\ndefault#2:s=fail\n" }
+        {
+          "name": "zero-code",
+          "stdin": "dev\nok\n0\n",
+          "args": [],
+          "expectedStdout": "dev#1:n=0\ndefault#2:s=ok\n"
+        },
+        {
+          "name": "neg-code",
+          "stdin": "qa\nfail\n-4\n",
+          "args": [],
+          "expectedStdout": "qa#1:n=-4\ndefault#2:s=fail\n"
+        }
       ]
     },
     {
@@ -1786,15 +3436,40 @@
         "Implement `errs.ToError` on both `PortErr` and `TimeoutErr` so `!` converts errors into `errs.Error`.",
         "Use `checkPort(p)!` and `checkTimeout(t)!` inside `buildCfg(p: Int, t: Int): String!`."
       ],
-      "relatedDocs": ["language/learn/handbook/types/unions-fallibles-and-errors.md", "docs/fallible-types-and-error-composition.md"],
-      "relatedLessons": ["learn.systems.unions.unions-fallibles-and-flow"],
+      "relatedDocs": [
+        "language/learn/handbook/types/unions-fallibles-and-errors.md",
+        "docs/fallible-types-and-error-composition.md"
+      ],
+      "relatedLessons": [
+        "learn.systems.unions.unions-fallibles-and-flow"
+      ],
       "visibleCases": [
-        { "name": "valid", "stdin": "8080\n30\n", "args": [], "expectedStdout": "port=8080 timeout=30\n" },
-        { "name": "bad-port", "stdin": "80\n30\n", "args": [], "expectedStdout": "PortErr(400): invalid port 80\n" }
+        {
+          "name": "valid",
+          "stdin": "8080\n30\n",
+          "args": [],
+          "expectedStdout": "port=8080 timeout=30\n"
+        },
+        {
+          "name": "bad-port",
+          "stdin": "80\n30\n",
+          "args": [],
+          "expectedStdout": "PortErr(400): invalid port 80\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "bad-timeout", "stdin": "8443\n999\n", "args": [], "expectedStdout": "TimeoutErr(422): invalid timeout 999\n" },
-        { "name": "min-boundaries", "stdin": "1024\n1\n", "args": [], "expectedStdout": "port=1024 timeout=1\n" }
+        {
+          "name": "bad-timeout",
+          "stdin": "8443\n999\n",
+          "args": [],
+          "expectedStdout": "TimeoutErr(422): invalid timeout 999\n"
+        },
+        {
+          "name": "min-boundaries",
+          "stdin": "1024\n1\n",
+          "args": [],
+          "expectedStdout": "port=1024 timeout=1\n"
+        }
       ]
     },
     {
@@ -1814,15 +3489,41 @@
         "Compute `BIAS := comptime { 2 + 3 };` and use it in `makeWin`'s `end` default parameter.",
         "Assign `wideScore: fn(Int | String): Int` into `fn(Int): (Int | String)` to adapt parameter and return variance."
       ],
-      "relatedDocs": ["language/learn/handbook/execution/comptime-defaults-and-variance.md", "docs/compile-time-evaluation.md", "docs/callable-value-variance.md"],
-      "relatedLessons": ["learn.systems.comptime.comptime-records-and-defaults"],
+      "relatedDocs": [
+        "language/learn/handbook/execution/comptime-defaults-and-variance.md",
+        "docs/compile-time-evaluation.md",
+        "docs/callable-value-variance.md"
+      ],
+      "relatedLessons": [
+        "learn.systems.comptime.comptime-records-and-defaults"
+      ],
       "visibleCases": [
-        { "name": "explicit", "stdin": "10\n6\n", "args": [], "expectedStdout": "end=21 adapted=42\n" },
-        { "name": "defaults-on-neg", "stdin": "-1\n99\n", "args": [], "expectedStdout": "end=9 adapted=18\n" }
+        {
+          "name": "explicit",
+          "stdin": "10\n6\n",
+          "args": [],
+          "expectedStdout": "end=21 adapted=42\n"
+        },
+        {
+          "name": "defaults-on-neg",
+          "stdin": "-1\n99\n",
+          "args": [],
+          "expectedStdout": "end=9 adapted=18\n"
+        }
       ],
       "hiddenCases": [
-        { "name": "zero-inputs", "stdin": "0\n0\n", "args": [], "expectedStdout": "end=5 adapted=10\n" },
-        { "name": "large-width", "stdin": "3\n20\n", "args": [], "expectedStdout": "end=28 adapted=56\n" }
+        {
+          "name": "zero-inputs",
+          "stdin": "0\n0\n",
+          "args": [],
+          "expectedStdout": "end=5 adapted=10\n"
+        },
+        {
+          "name": "large-width",
+          "stdin": "3\n20\n",
+          "args": [],
+          "expectedStdout": "end=28 adapted=56\n"
+        }
       ]
     }
   ]

@@ -2,7 +2,7 @@
 
 Status: **complete `loop` surface implemented across TS and C11 (Phases 1–12): Boolean/unconditional/sequence traversal loops, writable `loop mut` in-place iteration (`.item`), `.index`/`.count`/`.value`/`.collected`, receiverless `then`, construct `finally`, and labeled `@tag` `break`/`continue`/`return`**. Full generic iterable trait refinement remains documented below.
 
-Normative page: loop forms, source modes, item naming, and the metadata surface. [Loop value](lite://doc/loop-value) owns `.value` type/initialization/commit rules; [loop completion](lite://doc/loop-completion) owns `then` and targeted exits; [loop type inference](lite://doc/loop-type-inference) owns body/result inference; [last item](lite://doc/loop-last-item) owns completion-time item state. See the [normative page map](lite://doc/normative-pages).
+Normative page: loop forms, source modes, item naming, and the metadata surface. [Loop value](lite://doc/loop-completion#accumulated-loop-value) owns `.value` type/initialization/commit rules; [loop completion](lite://doc/loop-completion) owns `then` and targeted exits; [loop type inference](lite://doc/loop-completion#loop-result-inference) owns body/result inference; [last item](lite://doc/loop-completion#last-entered-item) owns completion-time item state. See the [normative page map](lite://doc/normative-pages).
 
 Implementation coverage, 2026-10-30: the [experimental igniter](lite://repo/igniter/README.md#action-loops)
 now runs Boolean-condition and unconditional loops as actions, with bare nearest-
@@ -33,7 +33,7 @@ remain Unit and commit nothing. Tags, `@name.value`, payload exits, targeted
 return/break, `.item`/`.index` in `then`, `.count` in bodies, and noncontributing
 partial-conditional tails remain unimplemented. A construct-level `finally`
 now runs after `then` and on exits from the loop; see [finally](lite://doc/finally).
-See [loop value](lite://doc/loop-value) and [loop completion](lite://doc/loop-completion).
+See [loop value](lite://doc/loop-completion#accumulated-loop-value) and [loop completion](lite://doc/loop-completion).
 
 ## Template
 
@@ -43,7 +43,7 @@ See [loop value](lite://doc/loop-value) and [loop completion](lite://doc/loop-co
 } [then { completion_body }]
 ```
 
-Brackets are optional grammar notation, not literal characters. As is the selected spelling for one optional item identifier. There are no positional receiver lists or completion receivers. Destructure/select inside the body. See [item naming](lite://doc/loop-receivers).
+Brackets are optional grammar notation, not literal characters. As is the selected spelling for one optional item identifier. There are no positional receiver lists or completion receivers. Destructure/select inside the body. See item naming.
 
 ## Source modes
 
@@ -111,9 +111,9 @@ An omitted source means unconditional iteration. There is no while keyword, requ
 - .value: last committed body result of static type T, initialized to T's language-defined all-zero value. A completed tail expression, continue value, or break value commits; plain continue and bare break preserve it.
 - .collected: ordered `List<T>` of every committed body contribution (tail expressions, `continue v`, and `break v`), available in `then` (or as a direct loop suffix `.collected`). Bare `continue`, bare `break`, and noncontributing paths do not append; `Unit`-producing loops do not expose `.collected`. Storage is retained only when `.collected` is observably used.
 
-During an active iteration, `.item` and, for positional sources, `.index` describe that entry. In `then`, they describe the last entered iteration when one exists. If no body was entered, `then` exposes a type-directed zero placeholder for `.item`; for positional sources `.index` is `0`, while nonpositional sources have no `.index`. `.count == 0` distinguishes empty completion from an actual first entry. These fields are not available in source/condition evaluation before an entry. Count and value are available before the first condition, in the body, and in `then`. Retain last-item state only when completion observably uses it. See [empty-loop metadata](lite://doc/loop-last-item#zero-iteration-placeholders), [loop value](lite://doc/loop-value) for zero rules, and [continuity](lite://doc/continuity-and-analogy#similar-input-different-capabilities) for the capability boundary.
+During an active iteration, `.item` and, for positional sources, `.index` describe that entry. In `then`, they describe the last entered iteration when one exists. If no body was entered, `then` exposes a type-directed zero placeholder for `.item`; for positional sources `.index` is `0`, while nonpositional sources have no `.index`. `.count == 0` distinguishes empty completion from an actual first entry. These fields are not available in source/condition evaluation before an entry. Count and value are available before the first condition, in the body, and in `then`. Retain last-item state only when completion observably uses it. See [empty-loop metadata](lite://doc/loop-completion#last-entered-item), [loop value](lite://doc/loop-completion#accumulated-loop-value) for zero rules, and [continuity](lite://doc/continuity-and-analogy#similar-input-different-capabilities) for the capability boundary.
 
-See [last-item/index access](lite://doc/loop-last-item) for zero/empty behavior and field-sensitive retention.
+See [last-item/index access](lite://doc/loop-completion#last-entered-item) for zero/empty behavior and field-sensitive retention.
 
 For loops, leading-dot access uses the loop context without searching outward. Inside a conditional (`if` / `match`), unambiguous loop fields (`.item`, `.index`, `.count`) resolve to the enclosing loop, while `.value` still requires an explicit loop `@tag` (because conditionals also have a `.value` concept in `then`). Ambiguous leading-dot metadata reads (e.g. colliding with an expected enum case) are rejected. Named `@tag` access selects a lexical context explicitly. No implicit ordinary variables or dynamically allocated tag objects are required.
 
@@ -183,4 +183,4 @@ Index counts traversal position for positional sources; nonpositional sources do
 
 Operation-local recovery remains available inside bodies. Returned Results still require explicit handling/propagation. External whole-loop error handlers are retired; body-wide recovery/cleanup, defer, and resource-management syntax remain [deferred](lite://doc/deferred-cleanup-and-resources). `then` is normal result processing, not cleanup; an attached construct-level `finally` runs afterward and does not replace the loop result.
 
-Related: [full examples](lite://doc/loop-examples), [item naming](lite://doc/loop-receivers), [loop value](lite://doc/loop-value), [completion](lite://doc/loop-completion), [tags](lite://doc/tags-and-contexts), [exits](lite://doc/control-flow), and [historical accumulator](lite://doc/loop-accumulator).
+Related: [full examples](lite://doc/loop-examples), item naming, [loop value](lite://doc/loop-completion#accumulated-loop-value), [completion](lite://doc/loop-completion), [tags](lite://doc/tags-and-contexts), [exits](lite://doc/control-flow), and historical accumulator.

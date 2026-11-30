@@ -162,9 +162,9 @@ Language-managed typed panics run applicable `finally` blocks for exited scopes 
 
 ## Historical full loop counterpart
 
-The [loop recovery example](lite://doc/loop-recovery) is historical; its operation and construct cleanup spellings are not body-wide cleanup-section syntax.
+The loop recovery example is historical; its operation and construct cleanup spellings are not body-wide cleanup-section syntax.
 
-The [loop recovery example](lite://doc/loop-recovery) adds operation cleanup, per-entered-iteration cleanup, then completion processing, and whole-loop cleanup. Continue leaves the iteration region but does not finish the loop; loop-level cleanup runs when the whole region is left. Its grouping also separates normal no-contribution else from failure recovery, a collision that the conditional receiver distinction cannot solve by itself.
+The loop recovery example adds operation cleanup, per-entered-iteration cleanup, then completion processing, and whole-loop cleanup. Continue leaves the iteration region but does not finish the loop; loop-level cleanup runs when the whole region is left. Its grouping also separates normal no-contribution else from failure recovery, a collision that the conditional receiver distinction cannot solve by itself.
 
 ## A handler does not protect its own finally
 
@@ -231,4 +231,4 @@ finally_clause := "finally" block
 
 The cleanup clause has no receiver. This does not settle which other scopes can attach `finally`, the complete expression grammar, or body-wide cleanup-section syntax. A recovery clause belongs to its own supported recovery form; it is not part of `finally`.
 
-Related: [conditional recovery](lite://doc/conditional-recovery), [structured exits](lite://doc/control-flow#cleanup), [loop completion](lite://doc/loop-completion#exits-and-cleanup), [receiver clauses](lite://doc/receiver-clauses), [shared recovery](lite://doc/expression-recovery), and [panics](lite://doc/panics).
+Related: conditional recovery, [structured exits](lite://doc/control-flow#cleanup), [loop completion](lite://doc/loop-completion#exits-and-cleanup), receiver clauses, [shared recovery](lite://doc/expression-recovery), and [panics](lite://doc/panics).

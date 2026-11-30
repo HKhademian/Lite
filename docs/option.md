@@ -79,7 +79,7 @@ This is not an implicit optional-completion rule and does not insert an Option a
 
 ## Explicit optional loop values
 
-Loops no longer insert an Option accumulator automatically. Their .value has a statically determined body-result type and is zero-initialized. If that type is explicitly Option<T>, its absent state is part of that Option type; there is no additional wrapper. See [loop value](lite://doc/loop-value). The earlier .acc/previous receiver model is superseded.
+Loops no longer insert an Option accumulator automatically. Their .value has a statically determined body-result type and is zero-initialized. If that type is explicitly Option<T>, its absent state is part of that Option type; there is no additional wrapper. See [loop value](lite://doc/loop-completion#accumulated-loop-value). The earlier .acc/previous receiver model is superseded.
 
 ## Open decisions
 
@@ -88,6 +88,6 @@ Construction inference for an isolated `None`, extraction-helper names, ownershi
 ## Related concepts and references
 
 - [Unit](lite://doc/unit)
-- [Loop accumulator](lite://doc/loop-accumulator)
+- Loop accumulator
 - [Loop completion](lite://doc/loop-completion)
 - [Rust Option documentation](https://doc.rust-lang.org/std/option/index.html) provides an established comparison. Some optional representations can be optimized, but no universal zero-size-overhead layout guarantee has been selected for LiteScript.

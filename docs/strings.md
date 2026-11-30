@@ -18,7 +18,7 @@ message := "Hello, " "world";
 Implementation coverage, 2026-11-02: generated TS and C join admitted quoted
 literals across whitespace and nested/raw comments. Both parser paths retain
 the token boundary before checking expression and statement separators. The
-[compiler ledger](lite://doc/compiler/parity#adjacent-string-literals) records
+compiler ledger records
 generated execution, malformed-source checks and performance evidence.
 
 Adjacent string literal tokens concatenate without inserting whitespace:

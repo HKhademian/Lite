@@ -61,4 +61,4 @@ Kotlin maps a[i] to get(i) and indexed assignment to set operations through oper
 
 Contract resolution explains what an operation requires. Function inputs must express required behavior; outputs must describe guaranteed behavior and preserve necessary type relationships. A generic constraint is not automatically a boxed runtime interface value, and a contract does not by itself choose a stored representation. This requires a separate signature/return contract before the shorthand [T] or generic punctuation can be finalized.
 
-Related: [inferred collection syntax](lite://doc/collection-inference), [capabilities](lite://doc/collection-capabilities), [interfaces](lite://doc/composition-and-interfaces), [checked operations](lite://doc/checked-collection-operations), and [generic performance](lite://doc/generic-collection-performance).
+Related: [inferred collection syntax](lite://doc/collection-inference), [capabilities](lite://doc/collection-capabilities), [interfaces](lite://doc/composition-and-interfaces), checked operations, and [generic performance](lite://doc/generic-collection-performance).

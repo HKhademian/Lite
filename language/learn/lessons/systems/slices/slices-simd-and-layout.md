@@ -14,4 +14,4 @@ Use zero-copy `Slice<T>` views, disjoint `splitAt(mid)` borrows, `#packed` binar
 1. Increase `swarm` from 4 particles to 8 and loop `i += 4` to process two SIMD chunks.
 2. Add a bit-packed `[Bool; 4]` active mask slice and flip elements with `loop mut`.
 
-See [Handbook: Slices, SIMD, SoA & Layout](lite://handbook/slices-simd-and-layout), [Borrowed Slices](lite://doc/slices), and [C11 Memory & Codegen Plan](lite://doc/c11-memory-and-codegen-plan).
+See [Handbook: Slices, SIMD, SoA & Layout](lite://handbook/slices-simd-and-layout), [Borrowed Slices](lite://doc/slices), and [Memory and Performance](lite://doc/memory-and-performance).

@@ -117,7 +117,7 @@ The original receiver still has its original nominal union type. Reading fields 
 
 ## Boundaries
 
-- Reading a common field does not grant write access. [Writes must fit every possible target field](lite://doc/union-field-writes); membership in the projected read union alone is insufficient. [Value types and access contracts](lite://doc/union-values-and-access) explain the distinction and investigate making it visible.
+- Reading a common field does not grant write access. [Writes must fit every possible target field](lite://doc/union-field-writes); membership in the projected read union alone is insufficient. Value types and access contracts explain the distinction and investigate making it visible.
 - A function-valued field can be read under this rule, but invocation compatibility and method dispatch need their own contracts.
 - No shared base class or interface is required for this field read. This does not select structural assignment for whole records.
 - No particular offset, layout, allocation strategy, or zero-cost dispatch is guaranteed. A compiler may need to select the appropriate offset and result representation for the active alternative.

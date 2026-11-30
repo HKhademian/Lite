@@ -2588,8 +2588,6 @@ test('unified Markdown docs under brand, docs, compiler, language, and repo guid
     join(root, 'lib', 'README.md'),
     join(root, 'editors', 'vscode', 'README.md'),
     join(root, 'CONTRIBUTING.md'),
-    join(root, 'TASKS.md'),
-    join(root, 'ISSUES-BY-TOPIC.md'),
   ].sort();
 
   const leftovers: string[] = [];

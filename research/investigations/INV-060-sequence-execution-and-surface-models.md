@@ -75,7 +75,7 @@ Selected or established in the draft, and therefore constraints on any option:
   access. It is not a method-call form, and the hook-receiver exploration was
   retired. A user-extensible dot operator needs its own decision; see
   [INV-030](INV-030-method-declaration-syntax.md) and
-  [receiver clauses](../../docs/receiver-clauses.md).
+  receiver clauses.
 - Generators, subscription syntax, and asynchronous delivery are explicitly
   future work in the draft. Nothing here is implemented: the only running
   collection surface is the bounded `List<T>` slice (construction, indexing,

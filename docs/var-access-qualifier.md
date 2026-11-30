@@ -131,4 +131,4 @@ Canonical caller-replacement signatures, call grants, and access summaries use v
 
 Complete qualifier grammar, mixed contracts, combined mut/var access, inferred parameter value types, alias/lifetime checks, and public first-class access types remain open. No local-only var function-header mode is added.
 
-Related: [parameter permissions](lite://doc/parameter-permissions), [caller grants](lite://doc/caller-mutation-grants), [caller-location parameters](lite://doc/slot-parameters), [access summaries](lite://doc/slot-access-qualifier), [local shadowing and copies](lite://doc/local-shadowing-and-copies), and [union values versus access](lite://doc/union-values-and-access).
+Related: [parameter permissions](lite://doc/parameter-permissions), [caller grants](lite://doc/caller-mutation-grants), [caller-location parameters](lite://doc/slot-parameters), [access summaries](lite://doc/slot-access-qualifier), [local shadowing and copies](lite://doc/local-shadowing-and-copies), and union values versus access.

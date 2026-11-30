@@ -332,7 +332,7 @@ A body-opening brace must be distinguishable from any future record-pattern synt
 - [Enums and variants](lite://doc/enums-and-variants)
 - [Option](lite://doc/option)
 - [Result and errors](lite://doc/result-and-errors)
-- [Receiver clauses](lite://doc/receiver-clauses)
+- Receiver clauses
 - [Type tests and narrowing](lite://doc/type-tests-and-narrowing).
 - [V sum-type matching](https://docs.vlang.io/type-declarations.html#sum-types) supplies a brace-only arm precedent; LiteScript selects colon-prefixed type-only arms, with full refinement stability rules still open.
 - [Rust match expressions](https://doc.rust-lang.org/reference/expressions/match-expr.html) and [Dart patterns](https://dart.dev/language/patterns) provide comparisons for patterns and branch-local bindings.

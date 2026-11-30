@@ -36,7 +36,7 @@ student: Student = { name = "Ali", grade = 12, }
 other := Student { name = "Sam", grade = 10, }
 ```
 
-The complete record construction ends the declaration item without a semicolon. Omit the optional trailing semicolon at every nesting depth; this also applies to field declarations with block/record default initializers. Commas between supplied value fields remain required. The grammar still permits a trailing semicolon; see [record literal boundaries](lite://doc/record-literal-boundaries) and the [shared semicolon rule](lite://doc/lexical-structure#semicolon-style-after-closing-braces).
+The complete record construction ends the declaration item without a semicolon. Omit the optional trailing semicolon at every nesting depth; this also applies to field declarations with block/record default initializers. Commas between supplied value fields remain required. The grammar still permits a trailing semicolon; see [record literal boundaries](lite://doc/record-initialization) and the [shared semicolon rule](lite://doc/lexical-structure#semicolon-style-after-closing-braces).
 
 The same contextual rule applies to nested record fields. If Registration declares a Student-valued student field, `Registration { student = { ... }, ... }` need not repeat Student. Initialization does not require var merely because it uses =. No search through unrelated record types by field names is implied.
 

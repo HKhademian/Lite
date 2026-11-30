@@ -59,7 +59,7 @@ Ordinary slices expose initialized elements only. Spare capacity in a list and r
 
 Empty slices should be valid values with length zero rather than public null states. Indexing or slicing checks logical bounds through the selected direct positional operations and typed faults; only the precise fault type and scope remain open. A length-zero view must not permit element reads.
 
-The [checked-operation page](lite://doc/checked-collection-operations) keeps fallible Result indexing as history. The selected direction is direct positional access with typed faults and attached `else` recovery; postfix `!` propagates returned errors, not these faults. Static validity proofs and slicing-range fault rules need their own precise contracts.
+The checked-operation page keeps fallible Result indexing as history. The selected direction is direct positional access with typed faults and attached `else` recovery; postfix `!` propagates returned errors, not these faults. Static validity proofs and slicing-range fault rules need their own precise contracts.
 
 ## Keep the base view small
 

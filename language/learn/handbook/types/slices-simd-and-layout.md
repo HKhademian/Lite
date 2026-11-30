@@ -62,7 +62,7 @@ io.outputLine(sumVec.reduceAdd());
 
 For manual lifetime and shared-ownership building blocks alongside value types, combine `Rc<T>` ([type/rc](lite://module/type/rc)), `VmArena` ([ds/arena](lite://module/ds/arena)), and `SlotPool` ([ds/pool](lite://module/ds/pool)).
 
-See [Borrowed Slices](lite://doc/slices), [C11 Memory & Codegen Plan](lite://doc/c11-memory-and-codegen-plan), [type/simd](lite://module/type/simd), and [type/soa](lite://module/type/soa).
+See [Borrowed Slices](lite://doc/slices), [Memory and Performance](lite://doc/memory-and-performance), [type/simd](lite://module/type/simd), and [type/soa](lite://module/type/soa).
 
 Try the interactive [Slices & Split-Borrow example](lite://play/slice-split-and-pack), [Option, SIMD & SoA example](lite://play/option-simd-soa), and [verified Slices/SIMD/SoA showcase](lite://play/example/showcase-slices-simd-and-soa).
 

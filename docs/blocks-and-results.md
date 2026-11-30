@@ -192,7 +192,7 @@ evaluation and discard the result silently over each target's admitted forms.
 Empty separators are accepted; trailing separators preserve a function's final
 expression result and its type check. Generated C evaluates discarded scalar
 expressions explicitly; functions and aggregates remain in its transition queue.
-See the [expression-item evidence](lite://doc/compiler/parity#ordinary-expression-items).
+See the expression-item evidence.
 
 Because there is no enclosing function, loop, or tagged block at this boundary, a
 top-level `return`, `break`, or `continue` has no valid target. Exact diagnostics

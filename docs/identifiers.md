@@ -110,7 +110,7 @@ Selected (2026-11-24):
 - [Lexical structure](lite://doc/lexical-structure)
 - [Declarations and assignment](lite://doc/declarations-and-assignment)
 - [Tuples and patterns](lite://doc/tuples-and-patterns)
-- [Loop receivers](lite://doc/loop-receivers)
+- Loop receivers
 - [Tags and contexts](lite://doc/tags-and-contexts)
 - [Unicode Standard Annex #31: Unicode Identifiers and Syntax](https://www.unicode.org/reports/tr31/)
 - [Unicode Standard Annex #15: Unicode Normalization Forms](https://www.unicode.org/reports/tr15/)

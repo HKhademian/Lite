@@ -56,7 +56,7 @@ Prefer a view when the eventual ownership model permits it, but no borrowed Slic
 
 ## Context restrictions
 
-A known compatible fixed tuple can be destructured irrefutably in a declaration. In a loop, bind the whole item with the optional `as` name, then destructure it inside the body; a general runtime list may have another length, so `[first, second]` belongs in `if`/`match` unless an explicit checked-binding failure contract is provided. The later [checked-operation proposal](lite://doc/checked-collection-operations) explores a flat else handler for this purpose. List shape checks do not become filtering loop headers through that proposal. Type-level fixed lengths may prove a declaration pattern irrefutable; that proof depends on the input contract.
+A known compatible fixed tuple can be destructured irrefutably in a declaration. In a loop, bind the whole item with the optional `as` name, then destructure it inside the body; a general runtime list may have another length, so `[first, second]` belongs in `if`/`match` unless an explicit checked-binding failure contract is provided. The later checked-operation proposal explores a flat else handler for this purpose. List shape checks do not become filtering loop headers through that proposal. Type-level fixed lengths may prove a declaration pattern irrefutable; that proof depends on the input contract.
 
 Do not consume arbitrary iterators to discover a matching shape or require backtracking to restore a failed stream. Sets/maps need different semantics. Strings require an explicit byte/scalar/grapheme view rather than automatically matching as a sequence.
 
@@ -89,7 +89,7 @@ A rest capture permits additional elements; it does not supply missing prefix el
 [a, b, ...rest] := [1]; /* rejected: needs at least two elements */
 ```
 
-Rest retains the source's element typing under its eventual remainder representation; an empty rest is still a valid typed sequence. Its view/copy/ownership contract remains open. This recommendation does not select padding, optional-position patterns, or runtime assertions. The later [flat checked-binding proposal](lite://doc/checked-collection-operations#proposed-flat-checked-binding) separately explores explicit recovery for shape failures; its grammar and propagation form remain open.
+Rest retains the source's element typing under its eventual remainder representation; an empty rest is still a valid typed sequence. Its view/copy/ownership contract remains open. This recommendation does not select padding, optional-position patterns, or runtime assertions. The later flat checked-binding proposal separately explores explicit recovery for shape failures; its grammar and propagation form remain open.
 
 ## References and related concepts
 

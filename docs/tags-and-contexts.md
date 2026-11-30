@@ -101,7 +101,7 @@ Count and the typed zero-initialized loop value exist before the first condition
 
 At loop completion, the tag refers to the completed iteration state while the completion block computes the whole-loop result. Keeping the tag in scope does not by itself retain an item or iteration-local references, grant metadata writes, or allow a tag to escape its construct. Reading last-item metadata in then requires that used item to remain valid.
 
-Last-visited `.item` and, for positional sources, `.index` access in then uses [field-sensitive retention](lite://doc/loop-last-item): keep item state only when completion observes it. On empty input, then exposes a zero item and, for positional sources, index 0, with count 0; there is no last item to retain. The optional source item name is not reintroduced in then.
+Last-visited `.item` and, for positional sources, `.index` access in then uses [field-sensitive retention](lite://doc/loop-completion#last-entered-item): keep item state only when completion observes it. On empty input, then exposes a zero item and, for positional sources, index 0, with count 0; there is no last item to retain. The optional source item name is not reintroduced in then.
 
 Additional fields require documented source capabilities and phase availability. An arbitrary iterator cannot promise reverse traversal, an exact remaining length, or last-item detection without additional work.
 
@@ -110,6 +110,6 @@ The intended tag interface is checked statically and can lower to ordinary local
 ## Related concepts and references
 
 - [Control-flow exits](lite://doc/control-flow)
-- [Loop receivers](lite://doc/loop-receivers)
+- Loop receivers
 - [Conditionals](lite://doc/conditionals)
 - The tag and leading-dot interface is an original design direction. [Rust labeled expressions](https://doc.rust-lang.org/reference/expressions/loop-expr.html) are a comparison for lexical exit targets, not this metadata mechanism.

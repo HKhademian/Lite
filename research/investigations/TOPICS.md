@@ -319,7 +319,7 @@ questions; check their status and current owning pages before relying on them.
 
 **Starter question:** How are alternatives identified and normalized, and how do construction, storage, and replacement preserve the active member?
 
-**Start with:** [docs/enums-and-variants.md](../../docs/enums-and-variants.md); [docs/union-normalization.md](../../docs/union-normalization.md); [docs/union-values-and-access.md](../../docs/union-values-and-access.md).
+**Start with:** [docs/enums-and-variants.md](../../docs/enums-and-variants.md); [docs/union-normalization.md](../../docs/union-normalization.md); docs/union-values-and-access.md.
 
 **Starter subtopics:** [4 bounded questions](SUBTOPICS.md#inv-024).
 
@@ -453,7 +453,7 @@ questions; check their status and current owning pages before relying on them.
 
 **Starter question:** How do total and partial conditionals behave in declarations, assignments, loops, and value-required contexts?
 
-**Start with:** [docs/conditionals.md](../../docs/conditionals.md); [docs/branch-result-inference.md](../../docs/branch-result-inference.md); [docs/conditional-union-fallback.md](../../docs/conditional-union-fallback.md).
+**Start with:** [docs/conditionals.md](../../docs/conditionals.md); [docs/branch-result-inference.md](../../docs/branch-result-inference.md); docs/conditional-union-fallback.md.
 
 **Investigation:** not started; contributor: unassigned; note: none.
 
@@ -465,7 +465,7 @@ questions; check their status and current owning pages before relying on them.
 
 **Starter question:** How do loop modes establish items and metadata, accumulate results, and complete after zero or multiple iterations?
 
-**Start with:** [docs/loops.md](../../docs/loops.md); [docs/loop-value.md](../../docs/loop-value.md); [docs/loop-completion.md](../../docs/loop-completion.md).
+**Start with:** [docs/loops.md](../../docs/loops.md); docs/loop-value.md; [docs/loop-completion.md](../../docs/loop-completion.md).
 
 **Investigation:** recorded; contributor: project contributor (agent-assisted); note: [INV-035 — action-loop igniter increment](INV-035-igniter-action-loops.md) — Boolean/unconditional action loops, scoped bodies, bare nearest-loop break/continue implemented; strict checking and 30 test groups pass. Values/metadata, iterables, header/tagged/payload transfers, and completion/cleanup remain unsupported.
 
@@ -553,7 +553,7 @@ questions; check their status and current owning pages before relying on them.
 
 **Starter question:** What authority do var and mut grant, and how is that authority bounded through calls, fields, and returned values?
 
-**Start with:** [docs/mutability.md](../../docs/mutability.md); [docs/parameter-permissions.md](../../docs/parameter-permissions.md); [docs/access-union-qualifiers.md](../../docs/access-union-qualifiers.md).
+**Start with:** [docs/mutability.md](../../docs/mutability.md); [docs/parameter-permissions.md](../../docs/parameter-permissions.md); docs/access-union-qualifiers.md.
 
 **Starter subtopics:** [4 bounded questions](SUBTOPICS.md#inv-042).
 

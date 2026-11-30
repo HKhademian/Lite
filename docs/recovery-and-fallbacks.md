@@ -92,5 +92,5 @@ Optional error naming is common. Preserving exactly `T | D` for an ordinary reco
 - [Result and errors](lite://doc/result-and-errors)
 - [Propagation and call chaining](lite://doc/propagation-and-chaining)
 - [Types and inference](lite://doc/types-and-inference)
-- [Receiver clauses](lite://doc/receiver-clauses)
+- Receiver clauses
 - [Match and exhaustive selection](lite://doc/match)

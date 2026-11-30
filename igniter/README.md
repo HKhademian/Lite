@@ -9,7 +9,7 @@ run` compiles a script to a temporary artifact and executes it; programs also
 execute from directly compiled TS artifacts. Native C self-hosting remains
 later work; public C compilation is currently deferred.
 Verification runs generated TS artifacts. See the
-[transition plan](lite://doc/compiler/transition-plan).
+[transition plan](lite://doc/compiler/overview).
 
 Ongoing language work follows the
 [compiler development guidelines](lite://repo/.agents/rules/compiler-development.md): implement in
@@ -18,7 +18,7 @@ compiler support before using a new feature in compiler source. The generated
 compiler is the only maintained language implementation.
 
 The staged compiler-bootstrap path and agent gates are recorded in the
-[bootstrap and self-hosting plan](lite://doc/bootstrap-plan); it does not change
+[bootstrap and self-hosting plan](lite://doc/compiler/bootstrap-readme); it does not change
 this compiler's supported language. The selected Lite-written TS compiler
 rebuilds to a verified three-generation fixed point for the compiler-source
 subset; remaining recorded language contracts and native C self-hosting remain
@@ -28,7 +28,7 @@ code-point copies. The current test suite has 237 interpreter groups, 32
 compiler-host groups and 4 policy/tooling groups, with 9 separate editor grammar groups.
 
 Generated TS now preserves nested report effects and left-to-right report
-argument evaluation; see the [report-order refresh](lite://doc/compiler/parity#report-order-seed-refresh).
+argument evaluation; see the report-order refresh.
 
 The [current temporary helper contract](lite://doc/tooling-and-learning#temporary-input-and-output-helpers-selected-2026-11-02)
 uses output/outputLine and optional input prompts. The report builtin is removed;
@@ -37,47 +37,47 @@ generated TS implements the admitted forms and the four input helpers.
 
 Generated TS and portable C11 now check dynamic Int64 addition, subtraction,
 multiplication and negation with matching positioned overflow faults; see the
-[arithmetic refresh](lite://doc/compiler/parity#checked-int64-arithmetic). Wider
+arithmetic refresh. Wider
 existing-feature parity, run/check migration and native self-hosting remain pending.
 
 Dynamic integer division/remainder now match exact positioned faults in both
 generated targets, and MIN%-1 returns zero without undefined C arithmetic.
-The [division-family ledger](lite://doc/compiler/parity#positioned-integer-division-family) records
+The division-family ledger records
 the seed refresh, differential coverage and paired speed measurements.
 
 Single-pass target helper discovery now avoids repeated emitted-code scans.
 Paired compiler-phase measurements improve from 100.0 to 60.4 ms for 1,000 output
 statements and from 899.0 to 649.8 ms for identical compiler source, with exact
 emitted bytes. All 522 previous/current compiler comparisons match; see the
-[helper-scan ledger](lite://doc/compiler/parity#single-pass-helper-discovery).
+helper-scan ledger.
 
 C multi-value output now evaluates every argument before any write, preserving
 left-to-right faults and earlier output. Single-value emitted C is unchanged.
-All 256 full tests pass with zero skips (48.5 s); the [C output-order ledger](lite://doc/compiler/parity#c-output-argument-evaluation)
+All 256 full tests pass with zero skips (48.5 s); the C output-order ledger
 records coverage, unchanged TS seeds and steady paired C-emitter timings.
 
 Generated TS text/list bounds faults now carry exact source locations and keep
 earlier output, using shared fault metadata. All 257 full tests pass with zero
 skips (47.3 s); the measured inventory is 73/162 matching cases with 89 remaining.
 The supplementary-character column convention is separately pending; see the
-[bounds-fault ledger](lite://doc/compiler/parity#positioned-text-and-list-bounds-faults).
+bounds-fault ledger.
 
 Parenthesized inequality and bare String/Int/Bool function tails now stay
 comparisons, using a shared equals-token check. All 258 full tests pass with zero
 skips (47.3 s); the measured inventory is 75/163 matching cases, 88 remaining.
-Existing corpus artifacts are unchanged; see the [inequality ledger](lite://doc/compiler/parity#inequality-token-discrimination).
+Existing corpus artifacts are unchanged; see the inequality ledger.
 
 Constant integer arithmetic faults now execute only when reached. Dead branches,
 false loops, skipped Boolean operands and unused functions compile safely; invalid
 literals/types still reject before effects. Six fixtures now model runtime faults,
 so the compiler corpus is 61 programs/32 rejections (still 93 sources). All 259
-full tests pass with zero skips (53.4 s). See the [deferred-fault ledger](lite://doc/compiler/parity#deferred-constant-arithmetic-faults).
+full tests pass with zero skips (53.4 s). See the deferred-fault ledger.
 
 
 Comparison chains now retain middle operands once and skip later operands on both
 generated targets over their admitted scalar types. All 260 full tests pass with
 zero skips (49.4 s); inventory is 79/164 matching cases, 85 remaining. The new
-canonical chain feature executes on all three targets. See the [chain ledger](lite://doc/compiler/parity#comparison-chain-lowering)
+canonical chain feature executes on all three targets. See the chain ledger
 for fixed-point, sanitizer and paired speed evidence. Broader types, Never-valued
 exit typing, native C and run/check migration remain pending.
 
@@ -85,35 +85,35 @@ exit typing, native C and run/check migration remain pending.
 Empty and comment-only scripts now compile silently on generated TS/C, with
 malformed comments still rejected before effects. The corpus is 63 programs and
 30 rejections; existing 61 artifact pairs are unchanged. The parser skips alias
-scanning and remaining state allocation for empty scripts. See the [empty-script
-ledger](lite://doc/compiler/parity#empty-script-support) for generated bootstrap and paired timing evidence.
+scanning and remaining state allocation for empty scripts. See the empty-script
+ledger for generated bootstrap and paired timing evidence.
 
 
 Simple statement separators now follow EOF, closing scopes and directly closed
 block initializers on generated targets. Adjacent output calls still require a
 separator and reject before effects. The corpus is 64 programs/29 rejections;
-all 63 older artifact pairs stay identical. See the [statement-boundary ledger](lite://doc/compiler/parity#statement-boundaries)
+all 63 older artifact pairs stay identical. See the statement-boundary ledger
 for coverage, generated bootstrap and paired timing evidence.
 
 
 Adjacent admitted String literals now join across whitespace/comments on generated
 TS/C and both standalone parser drivers, with malformed later tokens still
 rejected before effects. Corpus: 65 programs/28 rejections; all 64 earlier
-artifact pairs stay identical. See the [adjacent-literal ledger](lite://doc/compiler/parity#adjacent-string-literals)
+artifact pairs stay identical. See the adjacent-literal ledger
 for focused coverage, generated bootstrap and paired timing evidence.
 
 
 Nonempty calls now admit one trailing comma on generated targets while empty
 comma-only lists, doubled commas and arity/type errors still reject before effects.
 Corpus: 66 programs/27 rejections; all 65 earlier artifact pairs stay identical.
-See the [trailing-comma ledger](lite://doc/compiler/parity#trailing-call-commas) for generated bootstrap,
+See the trailing-comma ledger for generated bootstrap,
 focused combinations and paired timing evidence.
 
 
 Generated TS/C now support statement scopes and preserve outer values while
 shadowed initializers run. The canonical scope feature executes on all three
 targets, yielding 100 verifier executions. All 66 earlier program artifact pairs
-remain identical. See the [scope ledger](lite://doc/compiler/parity#statement-scopes) for focused combinations,
+remain identical. See the scope ledger for focused combinations,
 generated fixed-point evidence, native sanitizer cases and paired timing data.
 
 ## Run
@@ -213,9 +213,9 @@ rejected with guidance. Focused fixtures live under
 [`../compiler/tests/lexer/`](lite://repo/compiler/tests/lexer). Phase drivers import the
 lexer, parser, and checker by module alias and compile through Lite's graph.
 Compiler host regressions cover imported file identities, source-hash
-invalidation and both output targets. See the [test-consumer
-migration](lite://doc/compiler/parity#generated-full-source-test-consumers) and
-[artifact-validation ledger](lite://doc/compiler/parity#batched-ts-artifact-validation).
+invalidation and both output targets. See the test-consumer
+migration and
+artifact-validation ledger.
 
 P4 adds the parser core, type grammar, declarations, expressions, statements and
 functions in [`../compiler/src/parser.lts`](lite://repo/lib/lite/compiler/parser.lt). It parses
@@ -927,10 +927,10 @@ Sequential ordinary value declarations now create fresh bindings on generated
 TS/C; initializers retain the previous value and later uses obey the new type
 and mutation permissions. Corpus: 67 programs/26 rejections; all 66 older
 artifact pairs remain identical. Inventory: 88/164 match, 76 remain, with no
-regressions. See the [shadowing evidence](lite://doc/compiler/parity#sequential-value-bindings).
+regressions. See the shadowing evidence.
 
 Generated expression items now evaluate silently, empty separators are accepted,
 and trailing separators retain checked function results. Unit tails preserve
 effects and reject incompatible results before artifact output. Inventory:
 89/164 match, 75 remain; all 67 program artifact pairs stay unchanged. See the
-[expression-item evidence](lite://doc/compiler/parity#ordinary-expression-items).
+expression-item evidence.

@@ -130,4 +130,4 @@ This mapping also applies where a declaration default or a loop's value context 
 - Empty executable bodies return Unit; established record-initializer positions give {} default-construction meaning.
 - Representation, FFI adaptation, layout, generic inference, ownership, and exact special-type zero behavior remain unimplemented design work.
 
-Related: [record initialization](lite://doc/record-initialization), [declarations](lite://doc/declarations-and-assignment), [loop value](lite://doc/loop-value), [types](lite://doc/types-and-inference), [Result](lite://doc/result-and-errors), and [memory/performance](lite://doc/memory-and-performance).
+Related: [record initialization](lite://doc/record-initialization), [declarations](lite://doc/declarations-and-assignment), [loop value](lite://doc/loop-completion#accumulated-loop-value), [types](lite://doc/types-and-inference), [Result](lite://doc/result-and-errors), and [memory/performance](lite://doc/memory-and-performance).

@@ -352,7 +352,7 @@ tagMessage: String
     mut lines.pushBack("cd lite-" + label + " && ./bin/lite doctor --docs");
     mut lines.pushBack("```");
     mut lines.pushBack("");
-    mut lines.pushBack("See `docs/start-here.md`, `docs/release-automation.md`, and `compiler/transition-plan.md` in the archive.");
+    mut lines.pushBack("See `docs/start-here.md`, `docs/release-automation.md`, and `compiler/README.md` in the archive.");
     mut lines.pushBack("");
     lines.join("\n")
 };

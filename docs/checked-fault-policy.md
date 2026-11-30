@@ -17,7 +17,7 @@ value := users[index] else { fallback_user() }
 value := users[index]!;
 ```
 
-Here ordinary checked indexing produces User ! BoundsError. Handling, propagation, or retaining the Result is explicit. This follows the existing [checked-indexing proposal](lite://doc/checked-collection-operations).
+Here ordinary checked indexing produces User ! BoundsError. Handling, propagation, or retaining the Result is explicit. This follows the existing checked-indexing proposal.
 
 The model is uniform and works well when a bad index is an expected input condition. It also adds source-level handling wherever the operation's error cannot be discharged under a language-defined proof rule. Applying the same default to all checked arithmetic creates a larger annotation/propagation burden. Compiler optimization can remove checks but does not independently erase source-level Result contracts or declared errors.
 

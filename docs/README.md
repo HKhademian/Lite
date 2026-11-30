@@ -110,7 +110,6 @@ See [generic notation](lite://doc/generic-notation) for current parameter forms 
 - [Collection signature ergonomics](lite://doc/collection-signature-ergonomics): the risk of overconstrained library APIs, complete shorthand versus partial element annotations, and explicit stable contracts.
 - [Collection and source contracts](lite://doc/collection-source-contracts): static/runtime/unknown size, hot/cold production, replay, stability, and future generator consumption.
 - [Collection order and shared traversal](lite://doc/collection-order-and-traversal): positional/insertion/sorted/unspecified order, iterable sets, noniterable membership stores, and reference examples.
-- [Checked collection operations](lite://doc/checked-collection-operations): policy comparison; selected direct positional operations with typed faults and attached `else` recovery; fallible-default indexing is historical.
 - [Provider-neutral algorithms](lite://doc/collection-algorithms): proposed fast customization hooks, generic fallbacks, lazy results, caller-selected output providers, and open extension rules.
 - [Generic collection performance](lite://doc/generic-collection-performance): unified scalar/record APIs, static specialization versus runtime erasure, element representation, and reference comparisons.
 
@@ -127,7 +126,6 @@ See [generic notation](lite://doc/generic-notation) for current parameter forms 
 - [Slices](lite://doc/slices): proposed borrowed contiguous views, read-only defaults, mutable access, lifetime/invalidation, and initialized bounds.
 
 - [Types and inference](lite://doc/types-and-inference): static contracts, general safe widening, component-wise tuple value widening, complete-contract proofs for generic widening, and the intended type-system scope.
-- [Record literal boundaries](lite://doc/record-literal-boundaries): compatibility links and earlier anonymous record sketches.
 - [Records](lite://doc/records): selected record declarations, contextual construction, and destination-first deconstruction; full inference and memory contracts remain open.
 - [Record type identity](lite://doc/record-type-identity): selected distinct identity per declaration, including inline types; explicit reconstruction, shared type reuse, and reference comparisons.
 - [Aliases and distinct type declarations](lite://doc/type-aliases) describes names for structural types and existing symbols, fresh type identity, and the compiler migration status.
@@ -136,14 +134,12 @@ See [generic notation](lite://doc/generic-notation) for current parameter forms 
 - [Union widening](lite://doc/union-widening): selected automatic widening when every normalized source alternative is an exact destination member, with checked narrowing in the reverse direction.
 - [Union field reads](lite://doc/union-field-reads): selected availability on every alternative, normalized union of field types, and rejection for missing or inaccessible fields.
 - [Union field writes](lite://doc/union-field-writes): selected compatibility with every possible target field, preserving each parent's storage type and mutation permissions.
-- [Union values and access contracts](lite://doc/union-values-and-access): a storage location containing a union versus a union of possible storage locations; historical access notation and proposed explicit read/write contracts.
 - [Unambiguous meaning](lite://doc/unambiguous-meaning): reject unresolved distinct meanings with a diagnostic instead of silently choosing.
 - [Union initialization policy](lite://doc/union-initialization-policy): bare typed declarations initialize all-zero storage; contextual zero is accepted when its possible meanings yield one distinct result. `= ?` requests uninitialized storage.
 - [Union zero](lite://doc/union-zero): selected universal zero requirement; active-member priority and mappings for unions, enums, references, and resources remain open.
 - [Empty union zero proposal](lite://doc/union-empty-zero-proposal): proposed empty state for unions; not selected; compared with Unit and member-priority alternatives.
 - [Branch result inference](lite://doc/branch-result-inference): normalized union inference for conditional, match, and local-lambda completion; explicit contracts constrain it, and `then` requires a final `else`.
 - [Union parameter defaults](lite://doc/union-parameter-defaults): argument omission is rejected without an applicable explicit default; call-time default ordering and the absence of an automatic zero fallback.
-- [Qualified access summaries](lite://doc/access-union-qualifiers): historical exploration of `A | mut B | C`, common write capabilities, source-contract boundaries, and payload mutation versus replacement.
 - [Call replacement flow](lite://doc/call-replacement-flow): current-read and declared-write compatibility at invocation, later-argument invalidation, single source write grants, nested forwarding and caller recovery, rejected cross-member calls, and deferred write-only access.
 - [Var access qualifier](lite://doc/var-access-qualifier): var unifies local replacement permission and received caller-storage access; no local-only header modifier; slot is retired as a source keyword.
 - [Replacement access summaries](lite://doc/slot-access-qualifier): canonical var marker, grouped distribution, and var-binding summaries; whole access-contract grammar remains open.
@@ -152,7 +148,6 @@ See [generic notation](lite://doc/generic-notation) for current parameter forms 
 - [Parameter permissions](lite://doc/parameter-permissions): local var declarations, payload mut, and caller-storage var; fixed location associations and open combined-access syntax.
 - [Caller mutation grants](lite://doc/caller-mutation-grants): explicit mut for caller-data updates and var for caller-location replacement; existing source authority is required.
 - [Ordinary parameters and caller locations](lite://doc/parameter-values-and-slots): general copy semantics including returns, no implicit references, explicit var/mut grants, physical copy elimination, and deferred reference/safety contracts.
-- [Caller-location keywords](lite://doc/caller-location-keywords): historical ref/mut/slot/mut ref comparison, superseded spelling recommendation, and preserved permission boundaries.
 - [Union membership across references](lite://doc/union-membership-comparison): entry, narrowing, named cases, hierarchy requirements, default states, and representation across the reference languages.
 - [Union storage and references](lite://doc/union-storage-reference-comparison): cross-language comparison of union storage, active-member representation, and reference behavior.
 - [Record creation and initialization](lite://doc/record-initialization): omitted typed initializers and = 0 select zero; = {} uses declared defaults; nested construction, inline forms, and remaining eligibility/grammar questions.
@@ -192,7 +187,6 @@ See [generic notation](lite://doc/generic-notation) for current parameter forms 
 - [Unit](lite://doc/unit): one zero-component value/type spelled Unit or (), zero mapping and storage, preserved Unit-valued positions, fixed Unit arrays, and runtime counts owned by enclosing containers.
 - [Option](lite://doc/option): explicit absence without universal nullability.
 - [Result and errors](lite://doc/result-and-errors): declared typed failures, implicit success construction, safe stored-outcome widening across matching layers, postfix `!` propagation, optional-receiver `else` recovery with union results, and stored outcomes.
-- [Throw as an error return](lite://doc/error-return-sugar): proposed throw error shorthand for return .err(error), declared error coverage, function/closure boundaries, and unchanged caller handling.
 - [Propagation and call chaining](lite://doc/propagation-and-chaining): selected postfix `!`, per-step extraction, stored Results, and reference-language comparisons.
 - [Recovery receivers and fallback types](lite://doc/recovery-and-fallbacks): optional error naming, lazy fallbacks, union results, narrowing, and reference-language comparisons.
 - [Fallible types and error composition](lite://doc/fallible-types-and-error-composition): selected `T ! E` spelling and `T!` shorthand for `T ! Error`, plus proposed named compositions and aliases.
@@ -230,7 +224,6 @@ See [generic notation](lite://doc/generic-notation) for current parameter forms 
 
 - [Body-owned recovery](lite://doc/body-recovery): selected internal recovery placement; body-wide section examples and delimiter candidates are explicitly deferred.
 - [Deferred cleanup and resources](lite://doc/deferred-cleanup-and-resources): future joint review of body-wide sections, defer, scoped resource management, cleanup ordering, and lifetimes.
-- [Conditional recovery](lite://doc/conditional-recovery): historical external-handler proposal, superseded by body-owned recovery; ordinary branch selection and explicit Result handling remain.
 - [Conditionals](lite://doc/conditionals): one conditional form; a no-`else` conditional is partial and noncontributing, with uninitialized declarations, assignment no-write, loop no-contribution, and explicit `?` reservation; `then` requires a final `else`; read-only `@tag.value` only in `then`; optional leading and/or; and irrefutable matching conditions allowed with a warning for proven complete-condition success.
 - [Conditional pattern chains](lite://doc/condition-chains): and chains, optional leading and/or without extra operands, binding-producing or alternatives with Unit for absent names, normalized union binding types, ordered shadowing, source-before-binding scope, short-circuiting, failure-path narrowing of stable existing bindings into later or operands and their successful-path joins, concise Boolean/type-test negation under not/and/or precedence, and grouped source-pattern negation with no exported bindings.
 - [Pattern syntax comparison](lite://doc/pattern-syntax-comparison): conditional bindings, narrowing, arm delimiters, and scope across reference languages.
@@ -243,12 +236,8 @@ See [generic notation](lite://doc/generic-notation) for current parameter forms 
 - [Loop examples](lite://doc/loop-examples): worked loops with one optional item name, metadata state, nested exits, adapters, and operation-local error handling, with provisional contracts marked.
 - [Unified loop completion](lite://doc/unified-loop-completion): selected receiverless then with .count/.value on tagged or untagged loops, final-expression results, and completion distinguished from deferred cleanup.
 - [Collections and iterators](lite://doc/collections-and-iterators): source adapters and capability requirements.
-- [Optional loop item name](lite://doc/loop-receivers): one item identifier, body-local destructuring, and metadata instead of receiver lists.
-- [Loop pattern alternatives](lite://doc/loop-pattern-alternatives): selected body-based selection and historical receiver-pattern/filtering alternatives, with adapter, termination, branch, and failure questions deferred.
 - [Finally](lite://doc/finally): selected cleanup-only behavior, `then` before cleanup on loop/conditional completion, inner-to-outer cleanup before an outer matching handler, primary/secondary cleanup-failure precedence, declaration-ordered member-wise handling, order-insensitive `&` co-occurrence patterns, and ordered failure tuples; the `&` form's public value, attachment scope, no-handler policy, and hard-abort behavior remain open.
-- [Loop recovery](lite://doc/loop-recovery): historical grouped-loop recovery example; external handler placement is superseded, with completion and cleanup questions retained.
 - [Loop completion](lite://doc/loop-completion): receiverless `then`, tagged returns, explicit targeted break/continue, result/metadata behavior, and its distinction from deferred cleanup.
-- [Receiver clauses](lite://doc/receiver-clauses): historical hook-receiver exploration; Result recovery receivers and typed `else` filters are selected, while hook receivers are retired.
 - [Tags and contexts](lite://doc/tags-and-contexts): prefix tags, typed metadata, shadowing, and leading-dot access.
 - [Control-flow exits](lite://doc/control-flow): plain/targeted `return`, `break`, and `continue`, the sparse target matrix, payloadless named-break value preservation, and explicit exit target/payload boundaries.
 
@@ -256,10 +245,7 @@ See [generic notation](lite://doc/generic-notation) for current parameter forms 
 
 - [Compiler development guidelines](lite://repo/.agents/rules/compiler-development.md): develop language support in Lite, require multiple focused and combined-feature cases, investigate behind opt-in flags, and accept generated-igniter support before using new features in compiler source.
 - [Release and tag history](lite://doc/releases): published igniter tags, current component versions, and test/verification counts.
-- [Bootstrap and self-hosting plan](lite://doc/bootstrap-plan): staged compiler-bootstrap defaults, igniter tooling, shared library layers, gates, agent workflow, and the self-host definition of done; an implementation plan, not a language, module or std decision.
 - [Serious usage, generics, and libraries roadmap](lite://doc/serious-usage-roadmap): owner-selected architecture for alias/distinct migration, uniform comptime generics (`T: Type`, `Type<Constraint>`, `Int`/`Bool`/`enum`/`String`), general-purpose `lib/` domains, portable `surface`/`canvas` layering, C11 memory hygiene, and multi-file `apps/`.
-- [C11 memory, raw values, and Phase 0–11 architecture plan](lite://doc/c11-memory-and-codegen-plan): Phases 0–5 completed (`[T; N]`, 16 B SSO strings, scalar ladder, `lt_vm_arena`, unique ownership + `Rc<T>`, packed arenas/pools), plus Phases 6–11 roadmap, syntax review / compile-time evaluation queue, and explicit open design items.
-- [Historical TS0/LT0 self-hosting strategy](lite://doc/self-hosting-kernel-strategy-2026-11-10): the minimal compiler-subset path, paired TS0/LT0 growth, and the LT1/LT2 fixed-point check as recorded on 2026-11-10.
 - [Naming and versioning](lite://doc/versioning-and-naming): Lite project, LiteLang language, LiteScript programs, layered `lite-compile` commands, `literun` runtime, independent version streams, `LP-NNNN` proposals and component tags.
 - [Lite Proposal register](lite://doc/proposals/README): accepted and unreleased LP-0001–LP-0004 and LP-0006–LP-0010 plus LP-0012–LP-0018, draft LP-0005 r7 for untyped binding and pending exits, draft LP-0011 r4 for unmatched-remainder/provenance transport, revision/status records, and unassigned release targets.
 - [Modules and packages](lite://doc/modules-and-packages): private defaults and intended packaging experience.
@@ -267,17 +253,8 @@ See [generic notation](lite://doc/generic-notation) for current parameter forms 
 - [Memory and performance](lite://doc/memory-and-performance): selected lightweight native execution priorities, small runtime/executable goals, measurement requirements, singleton/fixed-array layouts, zero-sized element cardinality, representation boundaries, and open memory semantics; the supporting [runtime-cost review](lite://doc/memory-and-performance#runtime-cost-review) separates compile-time proofs from generated work and unresolved support machinery.
 - [Tooling and learning](lite://doc/tooling-and-learning): official formatter, read-only lite fmt --check for CI using normal formatting/verification rules, compact/multiline and opaque-comment policies, idempotence, verified output before writing, unchanged malformed/unverified files with diagnostics and overall failure status, format-on-save preservation, and gradual teaching.
 - [Comments in modern formatters](lite://doc/comment-formatting-research): 2026-10-25 investigation of Deno, Bun, Rustfmt, Dart/Flutter, and Prettier; eight versioned local Deno/Rustfmt probes, primary sources, execution limits, the subsequent selected LiteLang formatter contract, and remaining open implementation details.
-- [Language design review handoff](lite://doc/language-design-review-handoff): historical review log and completed plan; current rules are in the ledger and concept pages.
-- [Documentation review backlog](lite://repo/TASKS.md): historical 2026-10-23 snapshot of documentation defects; current rules are in the ledger.
-- [Backlog by topic](lite://repo/ISSUES-BY-TOPIC.md): topic-grouped view of the same historical snapshot.
 - [References](lite://doc/references): primary language documentation and relevant research.
 
 ## Suggested reading order
 
 Read the principles, lexical rules, blocks, declarations, and functions first. Then read conditionals and the loop documents together. Loop result inference and completion hooks must be evaluated as one contract, rather than implemented independently from isolated examples.
-
-## Historical reading
-
-- [Conditional union fallback](lite://doc/conditional-union-fallback): historical zero-default rule. Current partial initializers follow the conditional pages.
-- [Historical accumulator](lite://doc/loop-accumulator): retired Option/previous-value receiver model.
-- [Compiler transition checkpoints](lite://doc/compiler/transition-plan) record historical bootstrap status.

@@ -30,7 +30,7 @@ behavior, without inventing a helper or selecting the wider collection design.
   positional reads are zero-based and invalid access faults safely rather
   than creating an implicit Result or wrapping to another position.
 - [Array traversal](../../docs/loops.md#iterable) and
-  [item naming](../../docs/loop-receivers.md): evaluate an iterable source once;
+  item naming: evaluate an iterable source once;
   an optional as name binds its current element. Destructure in the body.
 - [Value passing](../../docs/parameter-values-and-slots.md): preserve ordinary
   evaluated values under their valid component copy contracts.

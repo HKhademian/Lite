@@ -127,7 +127,7 @@ loop users as user {
 }
 ```
 
-The loop's optional item identifier uses the selected `as` separator; header destructuring and receiver lists are retired. See [loop receivers](lite://doc/loop-receivers).
+The loop's optional item identifier uses the selected `as` separator; header destructuring and receiver lists are retired. See loop receivers.
 
 ## Beginner-facing defaults
 

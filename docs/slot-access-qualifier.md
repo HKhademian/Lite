@@ -81,7 +81,7 @@ common access summary:
 access(A | var B | C)
 ```
 
-This summarizes operations available without narrowing; it is not unconditional equality with the full union of original access paths. The [earlier investigation](lite://doc/access-union-qualifiers) explains the read-union/write-intersection rule and preserved correlations.
+This summarizes operations available without narrowing; it is not unconditional equality with the full union of original access paths. The earlier investigation explains the read-union/write-intersection rule and preserved correlations.
 
 ## Selected scope and distribution
 
@@ -115,4 +115,4 @@ The [access-ergonomics goal](lite://doc/slot-ergonomics) hides derived mathemati
 
 The var marker replaces the former slot marker for replacement acceptance and composes with local var declarations. Mut retains its held-data role. The remaining grammar and access-model decisions stay open.
 
-Related: [value types and access contracts](lite://doc/union-values-and-access), [field writes](lite://doc/union-field-writes), [mutability](lite://doc/mutability), and [immutability by default](lite://doc/immutability-by-default).
+Related: value types and access contracts, [field writes](lite://doc/union-field-writes), [mutability](lite://doc/mutability), and [immutability by default](lite://doc/immutability-by-default).

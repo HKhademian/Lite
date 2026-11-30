@@ -24,8 +24,8 @@ until a verified LiteLang replacement is ready. Preserve the generated-only path
 
 Use focused checks during development, then `./bin/lite test --full`, strict TS
 checks, `./bin/lite verify --coverage`, applicable verification cases and editor
-grammar checks. Existing TS migration gaps are recorded in
-[the transition](lite://doc/compiler/transition-plan); report them without changing their status.
+grammar checks. Remaining post-Phase-18 compiler gaps are tracked in
+[compiler gaps](lite://doc/compiler/gaps); report them without changing their status.
 
 Keep each change atomic: implementation, cases and affected documentation together.
 Keep independent refactors and release preparation separate. Verified commits and

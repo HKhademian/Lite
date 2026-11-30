@@ -51,7 +51,7 @@ annotations, transparent aliases, aggregate/function contracts, contextual
 literal bounds, same-family and mixed promotion, lossless scalar widening,
 checked narrow integer overflow panics, and binary32 rounding (`Float32`).
 Established `Int64` values and `Int`-only binary results do not acquire storage
-widening. See the [numeric-synonym ledger](lite://doc/compiler/parity#numeric-type-synonyms).
+widening. See the numeric-synonym ledger.
 A literal constant may initialize a narrow annotated type only when it fits:
 integer literals must be inside that width's range (and exactly representable
 for a floating destination), while a fractional literal stored as `Float32`
@@ -81,7 +81,7 @@ fixed arrays, and minimal-width literal typing remain queued; fixed-width scalar
 promotion, lossless widening, checked narrow arithmetic, `Float32` rounding,
 mixed arithmetic/comparisons, width aliases, and power lowering are implemented.
 Permanent formatting and native ABI choices remain open. See the
-[literal/value ledger](lite://doc/compiler/parity#float-literals-and-display).
+literal/value ledger.
 
 ## Temporary FVP numeric profile
 

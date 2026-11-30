@@ -39,7 +39,7 @@ Conceptually, writing adds an ability to the readable baseline. It also adds pro
 
 This is capability addition, not automatic type widening or an ability to upgrade a borrowed read-only view. Restricting writable access to a read-only use must follow the eventual borrowing rules. Reversing that restriction cannot manufacture authority or exclusive access. An explicit mutable declaration from an existing copyable record instead creates a new shallow copy; it does not upgrade the original view. See [local shadowing and copies](lite://doc/local-shadowing-and-copies).
 
-For example, a projected union field may read C | D | E but permit writing only C. Adding mut does not widen that write contract to C | D | E. See [value types and access contracts](lite://doc/union-values-and-access).
+For example, a projected union field may read C | D | E but permit writing only C. Adding mut does not widen that write contract to C | D | E. See value types and access contracts.
 
 ## Meaning of the default
 

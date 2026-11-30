@@ -135,7 +135,7 @@ C uses the C math library's `pow`, linked with `-lm` where required. Both
 operands evaluate once, left to right. Non-finite results use the existing fault
 path; this does not select a universal cross-library rounding contract. The
 2026-11-02 positive-exponent checkpoint has been superseded by the rule above.
-The [power migration ledger](lite://doc/compiler/parity#power-checkpoint) records
+The power migration ledger records
 target validation and remaining limits.
 
 Lite also enforces the already selected rule against concealed ungrouped minus,

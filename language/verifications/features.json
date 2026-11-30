@@ -99,7 +99,6 @@
       "case": "features/control/loops/value-accumulation.json",
       "status": "verified",
       "docs": [
-        "docs/loop-value.md",
         "docs/loop-completion.md"
       ]
     },
@@ -109,7 +108,6 @@
       "case": "features/control/loops/loop-metadata.json",
       "status": "verified",
       "docs": [
-        "docs/loop-value.md",
         "docs/loop-completion.md",
         "docs/control-flow.md"
       ]
@@ -554,7 +552,7 @@
       "status": "verified",
       "docs": [
         "docs/numbers.md",
-        "docs/c11-memory-and-codegen-plan.md"
+        "docs/memory-and-performance.md"
       ]
     },
     {
@@ -572,7 +570,6 @@
       "case": "features/types/layout/option-simd-soa.json",
       "status": "verified",
       "docs": [
-        "docs/c11-memory-and-codegen-plan.md",
         "docs/memory-and-performance.md"
       ]
     },
@@ -592,7 +589,7 @@
       "status": "verified",
       "docs": [
         "docs/tags-and-contexts.md",
-        "docs/c11-memory-and-codegen-plan.md"
+        "docs/memory-and-performance.md"
       ]
     },
     {

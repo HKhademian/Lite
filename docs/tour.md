@@ -47,13 +47,13 @@ Loops collect committed values with `.collected` (partial `if`/`match` tails ski
 
 `Slice<T>` borrows a contiguous region of a `List<T>`, byte-aligned or bit-packed `[T; N]`, or nested slice without allocating or copying elements. `mut s.splitAt(mid)` splits a mutable slice into two disjoint mutable views, suspending access to `s` until both halves finish. `Option<T>` (`type/option`) packs `.Some(v)` and `.None` compactly — automatically exploiting niche values (including float qNaN niches unless disabled with `#no_niche`). Performance-sensitive records can also use `#packed` / `#align(N)` (`record #packed { ... }`), `Simd<T, N>` / `SimdNative<T>` (`type/simd`), and column-oriented `SoA<R>` (`type/soa`).
 
-See [Slices, SIMD, SoA & Layout](lite://handbook/slices-simd-and-layout), [Slices & splitAt example](lite://play/slice-split-and-pack), [Option, SIMD & SoA example](lite://play/option-simd-soa), [slices](lite://doc/slices), [optionals](lite://doc/memory-and-performance), and [SIMD/SoA architecture](lite://doc/c11-memory-and-codegen-plan).
+See [Slices, SIMD, SoA & Layout](lite://handbook/slices-simd-and-layout), [Slices & splitAt example](lite://play/slice-split-and-pack), [Option, SIMD & SoA example](lite://play/option-simd-soa), [slices](lite://doc/slices), [optionals](lite://doc/memory-and-performance), and [SIMD/SoA architecture](lite://doc/memory-and-performance).
 
 ## Interfaces, dynamic dispatch, and lexical contexts (Phases 9–11, 18)
 
 Nominal `interface` declarations define method contracts and optional associated types (`Item: Type`), and concrete types opt in via explicit target-first `impl Type as Interface { ... }` blocks (with optional default method bodies). Functions accept bounded generics (`fn<T: Type<Printable>>(x: T)`) or bare interface parameters (`fn(x: Printable)` / `fn(x: mut Printable)`) with adaptive dispatch, while `context(...)` passes ambient read/write dependencies lexically across calls (with package-private `$context.lt` defaults). Free functions and type operations also support specificity-ranked overloading.
 
-See [Interfaces, Contexts & Overloading](lite://handbook/interfaces-contexts-and-overloading), [Interfaces & dyn example](lite://play/interfaces-and-dyn), [Lexical contexts example](lite://play/lexical-context-and-overloads), [composition and interfaces](lite://doc/composition-and-interfaces), [tags and contexts](lite://doc/tags-and-contexts), and [the architecture plan](lite://doc/c11-memory-and-codegen-plan).
+See [Interfaces, Contexts & Overloading](lite://handbook/interfaces-contexts-and-overloading), [Interfaces & dyn example](lite://play/interfaces-and-dyn), [Lexical contexts example](lite://play/lexical-context-and-overloads), [composition and interfaces](lite://doc/composition-and-interfaces), [tags and contexts](lite://doc/tags-and-contexts), and [the architecture plan](lite://doc/memory-and-performance).
 
 ## Loop mut, standalone `do`, and `if` pattern bindings (Phases 12–13)
 

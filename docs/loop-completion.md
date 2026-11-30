@@ -76,7 +76,7 @@ Then is not an all-exit cleanup guarantee. When a loop has both `then` and const
 
 Separate loop empty-else and completion-receiver clauses, action-preservation modes, optional accumulators, and previous-value receiver slots are superseded. The selected `finally` is the cleanup-only hook described above; general Option/Result values and error receivers are unchanged.
 
-Related: [unified completion](lite://doc/unified-loop-completion), [loop value](lite://doc/loop-value), [item naming](lite://doc/loop-receivers), [examples](lite://doc/loop-examples), and [exits](lite://doc/control-flow).
+Related: [unified completion](lite://doc/unified-loop-completion), [loop value](lite://doc/loop-completion#accumulated-loop-value), item naming, [examples](lite://doc/loop-examples), and [exits](lite://doc/control-flow).
 
 Historical implementation checkpoint, 2026-11-21: the TypeScript backend implements a typed,
 zero-initialized `.value` for value-producing loops, `.collected` (`List<T>` of
@@ -122,7 +122,7 @@ sum := loop numbers as number {
 }
 ```
 
-For Int elements with no different expected type, addition constrains T to Int and its initial value is 0. A completed tail expression replaces .value; the next iteration sees that committed value. The selected normal-result rule without then is final .value, including its initialized zero when the loop produces nothing. Destination-side expected types also constrain T, as explicitly selected by the user; see [bidirectional loop inference](lite://doc/loop-type-inference).
+For Int elements with no different expected type, addition constrains T to Int and its initial value is 0. A completed tail expression replaces .value; the next iteration sees that committed value. The selected normal-result rule without then is final .value, including its initialized zero when the loop produces nothing. Destination-side expected types also constrain T, as explicitly selected by the user; see [bidirectional loop inference](lite://doc/loop-completion#loop-result-inference).
 
 ### Updates and exits
 
@@ -278,7 +278,7 @@ In the example above, T is `Unit` and R is `String`. The same default applies wh
 - Conditional/match branches retain their ordinary type/union rules; inference cannot erase incompatible operations.
 - Types and zero representations are determined at compile time, before runtime source checks or body execution.
 
-Full overload resolution, literal polymorphism, numeric promotion, unions, ownership, and the inference algorithm for targeted-result-only searches remain separate formalization work. See [numbers](lite://doc/numbers), [loop value](lite://doc/loop-value), [completion](lite://doc/loop-completion), and [general inference](lite://doc/types-and-inference).
+Full overload resolution, literal polymorphism, numeric promotion, unions, ownership, and the inference algorithm for targeted-result-only searches remain separate formalization work. See [numbers](lite://doc/numbers), [loop value](lite://doc/loop-completion#accumulated-loop-value), [completion](lite://doc/loop-completion), and [general inference](lite://doc/types-and-inference).
 
 ## Last entered item
 

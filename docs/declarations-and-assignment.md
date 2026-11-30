@@ -183,7 +183,7 @@ Neither is a value-producing assignment expression in this design.
 
 - [Operators](lite://doc/operators)
 - [Identifiers](lite://doc/identifiers)
-- [Loop receivers](lite://doc/loop-receivers)
+- Loop receivers
 - [Functions](lite://doc/functions)
 - [Types and inference](lite://doc/types-and-inference)
 - [Odin declarations](https://odin-lang.org/docs/overview/) informed the discussion; LiteScript's immutable default is its own choice.

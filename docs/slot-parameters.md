@@ -2,7 +2,7 @@
 
 Status: **temporary caller-location access selected, 2026-10-18; canonical var spelling selected, 2026-10-19**. Var replaces the former slot keyword in signatures, call grants, and access summaries. Assignment through such a parameter replaces the caller's supplied variable or field. Local-only var parameter headers are omitted in favor of body declarations/shadowing. Complete compatibility and general borrowing rules remain open. This selects no public pointer feature or general reference-value system.
 
-The [ref/mut/slot/mut ref comparison](lite://doc/caller-location-keywords) preserves earlier naming alternatives. The later [var qualifier decision](lite://doc/var-access-qualifier) unifies replacement permission across local declarations and received caller storage. Slot is no longer a source-keyword synonym. No general ref parameter mode is selected.
+The ref/mut/slot/mut ref comparison preserves earlier naming alternatives. The later [var qualifier decision](lite://doc/var-access-qualifier) unifies replacement permission across local declarations and received caller storage. Slot is no longer a source-keyword synonym. No general ref parameter mode is selected.
 
 ## Selected caller-location contract
 

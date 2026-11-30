@@ -299,7 +299,7 @@ pub discoverDocsPayloadJson := fn(rootDir: String, includeRendered: Bool): (ok: 
         mut metaVerified.pushBack(verifiedDocs.has(src));
     }
 
-    compOrder: List<String> = ["compiler/README.md", "compiler/transition-plan.md", "compiler/parity.md", "compiler/gaps.md"];
+    compOrder: List<String> = ["compiler/README.md", "compiler/gaps.md", "compiler/architecture-roadmap.md"];
     mut compAll: List<String> = [];
     loop compOrder as cp {
         if fs.kind(path.join(rootDir, cp)) == fs.FILE_KIND_FILE { mut compAll.pushBack(cp); }

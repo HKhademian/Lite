@@ -40,7 +40,7 @@ loop pairs as pair {
 }
 ```
 
-The optional item name always denotes the current source element. Current headers allow only that one identifier; destructuring belongs in the body. Count/index/value come from metadata and are not injected into the tuple item. Former header tuple patterns and item/count/accumulator receiver lists are retired. See [item naming](lite://doc/loop-receivers).
+The optional item name always denotes the current source element. Current headers allow only that one identifier; destructuring belongs in the body. Count/index/value come from metadata and are not injected into the tuple item. Former header tuple patterns and item/count/accumulator receiver lists are retired. See item naming.
 
 ## Refutable and irrefutable patterns
 
@@ -119,7 +119,7 @@ Related: [construction spread and tuple rest](lite://doc/tuple-spread-and-rest),
 
 The tuple must still have the required shape. The final `_` names the fourth component and may be read. `_: String` constrains and binds a component with type String. Nested tuple and constructor patterns use the same rule; Some(_) still requires Some and binds its payload. All names, not only underscores, use ordered shadowing. See [pattern binding and shadowing](lite://doc/pattern-shadowing).
 
-Loop headers now take only one optional item name; body-local tuple patterns retain the ordered shadowing rules above. See [item naming](lite://doc/loop-receivers).
+Loop headers now take only one optional item name; body-local tuple patterns retain the ordered shadowing rules above. See item naming.
 
 ## Named tuples under review
 
@@ -152,7 +152,7 @@ Complete recursive tuple type syntax, numeric-suffix scanning, record patterns, 
 
 ## Related concepts and references
 
-- [Loop receivers](lite://doc/loop-receivers)
+- Loop receivers
 - [Conditionals](lite://doc/conditionals)
-- [Receiver clauses](lite://doc/receiver-clauses)
+- Receiver clauses
 - [Rust tuple types](https://doc.rust-lang.org/reference/types/tuple.html) are a comparison for tuple values and `Unit`, not a complete LiteScript tuple contract.

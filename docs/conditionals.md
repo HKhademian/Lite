@@ -215,7 +215,7 @@ total: Int = @sum loop numbers as number {
 }
 ```
 
-The `if` now returns either the updated total or the previous total, and the loop commits that `Int`. A guard with `continue` is another way to skip an iteration. The explicit `@sum` access follows the selected rule for outer loop metadata inside conditionals. See [loop value inference](lite://doc/loop-type-inference).
+The `if` now returns either the updated total or the previous total, and the loop commits that `Int`. A guard with `continue` is another way to skip an iteration. The explicit `@sum` access follows the selected rule for outer loop metadata inside conditionals. See [loop value inference](lite://doc/loop-completion#loop-result-inference).
 
 A conditional declaration followed by a read of its binding requires proof of initialization. Put the conditional itself in tail position when no match should skip the contribution.
 
@@ -389,7 +389,7 @@ Braces establish which conditional owns `else`; indentation is irrelevant.
 
 The user rejects an external error-catching else(failure) attached to the whole conditional. Recovery belongs inside fn/if/loop/match bodies; ordinary else retains false-selection meaning. Operation-level handlers inside each branch remain valid with optional receivers. Body-wide handler syntax and coverage are deferred for the joint cleanup/resource review; see [body-owned recovery](lite://doc/body-recovery).
 
-The earlier [conditional recovery investigation](lite://doc/conditional-recovery) is retained as superseded placement history. This correction does not give ! a new return target or implicitly unwrap inner Results. When conditional `then` and construct-level `finally` are both attached, `then` precedes cleanup; exact attachment syntax/scope remains open. Cleanup-failure precedence is selected; the `&` form's public value/operations remain open.
+The earlier conditional recovery investigation is retained as superseded placement history. This correction does not give ! a new return target or implicitly unwrap inner Results. When conditional `then` and construct-level `finally` are both attached, `then` precedes cleanup; exact attachment syntax/scope remains open. Cleanup-failure precedence is selected; the `&` form's public value/operations remain open.
 
 ## Tags and completion
 
@@ -412,6 +412,6 @@ A conditional `then` follows a complete chain with a final `else`, not a separat
 - [Type tests and narrowing](lite://doc/type-tests-and-narrowing).
 - [Pattern syntax comparison](lite://doc/pattern-syntax-comparison): primary-reference review and the reasons for these surface choices.
 
-- [Blocks and results](lite://doc/blocks-and-results), [Receiver clauses](lite://doc/receiver-clauses), and [Tags](lite://doc/tags-and-contexts).
+- [Blocks and results](lite://doc/blocks-and-results), Receiver clauses, and [Tags](lite://doc/tags-and-contexts).
 - [Rust conditionals](https://doc.rust-lang.org/reference/expressions/if-expr.html), [Kotlin control flow](https://kotlinlang.org/docs/control-flow.html), and [V conditionals](https://docs.vlang.io/statements-&-expressions.html).
 - [Swift conditional expressions](https://docs.swift.org/swift-book/ReferenceManual/Expressions.html#Conditional-Expression) have restrictions that LiteScript has not chosen to copy.

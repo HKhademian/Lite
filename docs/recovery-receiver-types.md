@@ -165,7 +165,7 @@ A public receiver contract must remain stable across inlining and separate compi
 - The exact type relationships and coverage diagnostics for selected typed receiver patterns.
 - Operation fault attribution, complete block/chain attachment, transfer mechanism, cleanup-failure aggregate matching/access, and any explicit resume operation; cleanup-failure precedence is selected, and language-managed propagation already runs applicable exited-scope `finally` blocks before an outer matching handler.
 
-Related: [shared expression recovery](lite://doc/expression-recovery), [boundary comparison](lite://doc/recovery-boundaries), [typed panics](lite://doc/typed-panics), [Result errors](lite://doc/result-and-errors), [receiver clauses](lite://doc/receiver-clauses), and [union matching](lite://doc/union-patterns).
+Related: [shared expression recovery](lite://doc/expression-recovery), [boundary comparison](lite://doc/recovery-boundaries), [typed panics](lite://doc/typed-panics), [Result errors](lite://doc/result-and-errors), receiver clauses, and [union matching](lite://doc/union-patterns).
 
 
 ## Early-return follow-up

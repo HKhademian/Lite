@@ -67,7 +67,7 @@ An eventual writable-reference or access-view feature must preserve these restri
 
 ## Conceptual distinction
 
-See [union values and access contracts](lite://doc/union-values-and-access): a slot containing a union and a union of possible slots have different write permissions. There is one ordinary value-union operation; an access contract records which values can be read and which can be written.
+See union values and access contracts: a slot containing a union and a union of possible slots have different write permissions. There is one ordinary value-union operation; an access contract records which values can be read and which can be written.
 
 No intersection operator, public bottom type, implicit conversion, property setter, or runtime representation is selected here.
 

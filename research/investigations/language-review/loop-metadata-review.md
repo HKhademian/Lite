@@ -1,6 +1,6 @@
 # Loop result and metadata review
 
-Status: joint review notes. This working direction would revise the earlier implicit final `.value` contract. See [loop value](../../../docs/loop-value.md), [completion](../../../docs/loop-completion.md), and [branch contributions](06-control-flow.md#joint-review-noncontributing-paths).
+Status: joint review notes. This working direction would revise the earlier implicit final `.value` contract. See loop value, [completion](../../../docs/loop-completion.md), and [branch contributions](06-control-flow.md#joint-review-noncontributing-paths).
 
 ## Syntax and result access
 

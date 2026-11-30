@@ -14,7 +14,7 @@ the owning rule, inspect its cases and discover related topics.
 - Use [the site architecture guide](lite://doc/site-architecture) for the static site pipeline, browser worker protocol, and portable Learn/Gym schemas.
 - Use [the normative map](lite://doc/normative-pages) to locate the owner of each rule.
 - Use [the current compiler guide](lite://doc/compiler/overview) and
-  [transition](lite://doc/compiler/transition-plan) for implementation status.
+  [implementation status](lite://doc/implementation-status) for implementation status.
 - Use [proposals](lite://doc/proposals/README) and [investigations](lite://repo/research/investigations/README.md)
   for unfinished design. Keep historical alternatives clearly identified.
 

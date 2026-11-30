@@ -107,5 +107,5 @@ The intermediate design treated `_` as a nonbinding wildcard and forbade reading
 
 - [Pattern binding and shadowing](lite://doc/pattern-shadowing)
 - [Explicitly allowed unused names](lite://doc/unused-name-intent)
-- [Identifiers](lite://doc/identifiers), [tuples and patterns](lite://doc/tuples-and-patterns), and [loop receivers](lite://doc/loop-receivers)
+- [Identifiers](lite://doc/identifiers), [tuples and patterns](lite://doc/tuples-and-patterns), and loop receivers
 - [Match arm chains](lite://doc/match-guards) and [pattern context review](lite://doc/pattern-contexts)

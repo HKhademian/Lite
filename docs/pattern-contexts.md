@@ -58,7 +58,7 @@ The selected `match { condition { ... } _ { ... } }` form supplies no pattern su
 
 - `(left, right) := pair` explicitly supplies pair to a declaration pattern. Outside a conditional, a refutable pattern still needs a failure contract; writing `.Some(age) := possibleAge` cannot silently acquire if's mismatch behavior.
 - `age: Int = expression` and `if age: Int = expression` are the selected whole typed-binding forms. They are not assignment expressions. Both `age: Int := expression` and `if age: Int := expression` are rejected. This resolves the previously reported grammar overlap: the := source form excludes an outermost typed binding, while nested constraints such as `.Some(age: Int)` remain valid. Match arms and receiver patterns have no := source separator to restrict and retain their ordinary typed-binding capability, subject to their own grammar/mismatch contracts.
-- A loop currently accepts one optional item identifier, such as `loop pairs as pair { ... }`. Destructure that value explicitly inside the body, for example `(left, right) := pair;`. Tuple receiver lists and their separator are retired; use `if`/`match` inside the body for refutable selection. See [item naming](lite://doc/loop-receivers).
+- A loop currently accepts one optional item identifier, such as `loop pairs as pair { ... }`. Destructure that value explicitly inside the body, for example `(left, right) := pair;`. Tuple receiver lists and their separator are retired; use `if`/`match` inside the body for refutable selection. See item naming.
 - Function parameters receive arguments, and completion/recovery receivers receive phase-specific values. Their shared patterns do not need an explicit source separator. Full destructured parameter/receiver grammar and refutable dispatch remain open; ordinary binding examples do not promise that arbitrary selective patterns are accepted there.
 - Assignment `target = value` updates an existing permitted target. Neither := nor == replaces it, and destructuring assignment still needs its own contract.
 
@@ -78,7 +78,7 @@ This tag-only form introduces no binding, whereas .Some(_) introduces the ordina
 
 Current direction requires an irrefutable pattern for the known input type. A refutable declaration needs an explicitly defined failure contract; none is selected. Do not silently panic, skip initialization, or introduce an absent binding.
 
-The [checked collection-operation proposal](lite://doc/checked-collection-operations) explores an explicit else handler on a fallible sequence binding, keeping successful names at the surrounding scope. This would add a failure contract rather than make ordinary stored values implicitly become Results. The existing if/match selection forms remain valid; no general refutable-declaration grammar is selected yet.
+The checked collection-operation proposal explores an explicit else handler on a fallible sequence binding, keeping successful names at the surrounding scope. This would add a failure contract rather than make ordinary stored values implicitly become Results. The existing if/match selection forms remain valid; no general refutable-declaration grammar is selected yet.
 
 An annotation in ordinary destructuring constrains a statically valid declaration; it does not secretly turn the declaration into a runtime filter. Use conditional matching when failure is expected. The ordinary declaration's final result remains Unit.
 
@@ -126,7 +126,7 @@ loop pairs as pair {
 }
 ```
 
-Destructuring follows ordinary declaration rules in the body. Refutable selection uses if/match inside that body; it is not filtering, unchecked extraction, or a new error path in the header. The older [header-pattern alternatives](lite://doc/loop-pattern-alternatives) are historical/deferred. See [current item naming](lite://doc/loop-receivers).
+Destructuring follows ordinary declaration rules in the body. Refutable selection uses if/match inside that body; it is not filtering, unchecked extraction, or a new error path in the header. The older header-pattern alternatives are historical/deferred. See current item naming.
 
 ## 5. Function and closure parameters
 
@@ -191,5 +191,5 @@ The syntax is promising, but these are specification gaps. No parser or soundnes
 
 ## Related concepts
 
-- [Declarations](lite://doc/declarations-and-assignment), [functions](lite://doc/functions), and [loop receivers](lite://doc/loop-receivers).
-- [Receiver clauses](lite://doc/receiver-clauses), [recovery](lite://doc/recovery-and-fallbacks), and [type tests](lite://doc/type-tests-and-narrowing).
+- [Declarations](lite://doc/declarations-and-assignment), [functions](lite://doc/functions), and loop receivers.
+- Receiver clauses, [recovery](lite://doc/recovery-and-fallbacks), and [type tests](lite://doc/type-tests-and-narrowing).

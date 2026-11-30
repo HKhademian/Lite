@@ -15,7 +15,7 @@ their admitted scalar types, including Int ordering and String/Bool/Unit equalit
 All adjacent pairs are checked before execution. Generated TS also covers
 effectful operands and input; C still rejects unsupported input/function forms.
 Float ordering and mixed numeric types remain separate gaps. See the
-[lowering ledger](lite://doc/compiler/parity#comparison-chain-lowering).
+lowering ledger.
 
 Express mathematical bounds and adjacent comparisons without repeating the middle expression.
 

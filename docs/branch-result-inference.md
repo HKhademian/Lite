@@ -53,7 +53,7 @@ The declaration rule also applies when the inferred type is a multi-member union
 
 A conditional with `then` requires a final `else`; inference determines the pre-then value type `T` from the total chain. The then body still produces final type `R`. An expected `R` does not by itself force the branch type `T` to equal `R`.
 
-See [guarded updates](lite://doc/conditionals#no-final-else-guarded-update) for definite initialization and [the previous union-fallback rule](lite://doc/conditional-union-fallback) for the history.
+See [guarded updates](lite://doc/conditionals#no-final-else-guarded-update) for definite initialization and the previous union-fallback rule for the history.
 
 ## Alternatives and tradeoff
 
