@@ -12962,7 +12962,6 @@ operandKind: String, operandCode: String, outKind: String, errPos: Int): String 
 /** Lowers compound assignment (`+=`, `-=`, etc.), dispatching through `type/ops` when not handled natively. */
 pub compoundAssignCodeWithOps := fn(target: String, source: String, opPos: Int, prefix: String, entryKind: String, lhsCode: String, baseOp: String, rhs: Parsed, functions: List<FunctionInfo>): String {
     isNative := (numeric.isIntKind(entryKind) and numeric.isIntKind(rhs.kind) and numeric.numericWidens(entryKind, rhs.kind)) or
-    (entryKind == ir.VALUE_KIND_STRING and rhs.kind == ir.VALUE_KIND_STRING and baseOp == "+") or
     ((entryKind == ir.VALUE_KIND_FLOAT8 or entryKind == ir.VALUE_KIND_FLOAT16 or entryKind == ir.VALUE_KIND_FLOAT32 or entryKind == ir.VALUE_KIND_FLOAT) and
     numeric.isNumericKind(rhs.kind) and numeric.numericWidens(entryKind, rhs.kind) and (baseOp == "+" or baseOp == "-" or baseOp == "*" or baseOp == "/"));
     if isNative {

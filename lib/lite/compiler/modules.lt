@@ -793,7 +793,7 @@ resolveCoreModules := fn(target: String, initialGraph: frontend.Items, builtinSp
                 importedExports := appendTransitiveTypeOps(graph, coreModuleExports(graph, modPath), modPath);
                 beforeCount := compiledFns.size();
                 prevStrict := frontend.isStrictTypeScope();
-                frontend.setStrictTypeScope(false);
+                frontend.setStrictTypeScope(not metaIdentities[index].startsWithAt(0, "lite.type."));
                 reparsed := frontend.parseProgramWithModuleSelectiveSpecs(=target, source = metaSources[index],
                 prefix = metaDisplays[index], exports = importedExports, moduleKey = modKey,
                 moduleIdentity = metaIdentities[index], neededFns = reachable,
@@ -919,9 +919,9 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
         }
     }
 
-    /* Temporary bootstrap compatibility path for legacy unimported host/stdlib modules until Phase 2 migrates them to explicit imports. */
-    isLegacyIntrinsicScope := frontend.isHostModuleIdentity(identity) or normPath.endsWith("/$preload.lt") or normPath.contains("/lib/core/") or display.startsWithAt(0, "lib/core/") or normPath.contains("/lib/type/") or display.startsWithAt(0, "lib/type/");
-    skipPreload := isLegacyIntrinsicScope;
+    /* Built-in primitive owner modules under lib/type/ form a mutually-referential bootstrap layer; all other modules (including lib/core/ and $preload.lt) use strict explicit type scope. */
+    isTypeBootstrapScope := identity.startsWithAt(0, "lite.type.") or normPath.contains("/lib/type/") or display.startsWithAt(0, "lib/type/");
+    skipPreload := isTypeBootstrapScope or normPath.endsWith("/$preload.lt") or normPath.contains("/lib/core/") or display.startsWithAt(0, "lib/core/");
     pkgPreloadMod := if not skipPreload {
         hostFs.findPackagePreload(path, rootDir, projectRoot)
     } else {
@@ -1063,7 +1063,7 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
 
     isCoreMod := not isRoot and frontend.isHostModuleIdentity(identity);
     prevStrictScope := frontend.isStrictTypeScope();
-    frontend.setStrictTypeScope(not isLegacyIntrinsicScope);
+    frontend.setStrictTypeScope(not isTypeBootstrapScope);
     localItems := if isCoreMod {
         frontend.parseProgramWithModuleSelectiveSpecs(=target, =source, prefix = display, exports = importedExports,
         =moduleKey, moduleIdentity = identity, neededFns = "|", skipSoftBuiltins = target == frontend.TARGET_TS, =builtinSpecs)
