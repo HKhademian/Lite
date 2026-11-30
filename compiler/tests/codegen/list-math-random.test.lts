@@ -7,7 +7,8 @@ rand := import "math/random";
 compilerBuild := import "../../../tools/src/internal/compiler-build";
 compilerTest := import "../../../tools/src/internal/compiler-test";
 project := import "../../../tools/src/internal/project";
-{ Int } := import "type/int";
+{ Int, Int8 } := import "type/int";
+{ Byte } := import "type/uint";
 { Float } := import "type/float";
 { List } := import "type/list";
 
@@ -65,6 +66,12 @@ test.checkInt("math.sign", -1, math.sign(-42));
 test.checkInt("math.gcd", 6, math.gcd(48, 18));
 test.checkInt("math.lcm", 144, math.lcm(48, 18));
 test.checkInt("math.powInt", 1024, math.powInt(2, 10));
+p8: Int8 = -3;
+exp8: Int8 = 9;
+test.checkEq("math.powInt Int8", exp8, math.powInt(p8, 2));
+pb: Byte = 3;
+expB: Byte = 27;
+test.checkEq("math.powInt Byte", expB, math.powInt(pb, 3));
 test.check("math.sqrt(9.0)", math.abs(math.sqrt(9.0) - 3.0) < 0.0000001);
 test.check("math.lerp", math.abs(math.lerp(10.0, 20.0, 0.25) - 12.5) < 0.0000001);
 

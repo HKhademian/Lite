@@ -136,8 +136,8 @@ functionalSrc :=
 "    json.encodeField(\"name\", json.quoteString(\"Ada\\n\\\"Lovelace\\\"\")),\n" +
 "    json.encodeField(\"score\", json.encodeInt(-42)),\n" +
 "    json.encodeField(\"active\", json.encodeBool(true)),\n" +
-"    json.encodeField(\"tags\", json.encodeStringList([\"math\", \"logic\"])),\n" +
-"    json.encodeField(\"nums\", json.encodeIntList([1, 2, 3]))\n" +
+"    json.encodeField(\"tags\", json.encodeList([\"math\", \"logic\"], json.quoteString)),\n" +
+"    json.encodeField(\"nums\", json.encodeList([1, 2, 3], json.encodeInt))\n" +
 "]);\n" +
 "vOk := json.validate(encoded);\n" +
 "vBad := json.validate(\"{\\\"a\\\": 01}\");\n" +

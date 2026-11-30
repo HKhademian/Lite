@@ -118,15 +118,7 @@ lookupStringFieldOrNull := fn(objJson: String, objPos: Int, key: String, fallbac
 };
 
 quoteStringList := fn(items: List<String>): String {
-    mut quoted: List<String> = [];
-    loop items as it {
-        mut quoted.pushBack(json.quoteString(it));
-    }
-    "[" + quoted.join(",") + "]"
-};
-
-dedupTextsPreserveOrder := fn(items: List<String>): List<String> {
-    items.dedup()
+    json.encodeList(items, json.quoteString)
 };
 
 titleCaseTopic := fn(slug: String): String {
@@ -172,8 +164,8 @@ diffScale: String, diffRawJson: String, diffNormJson: String, diffNormScaled: In
 formats: List<String>, languages: List<String>, topicsSource: String,
 popJson: String, premium: Bool, status: String
 ): (jsonLine: String, id: String, source: String, setVal: String, hasNum: Bool, numVal: Int, cat: String, diffNormScaled: Int, primaryTopic: String, topicsJoined: String) {
-    uniqTopics := dedupTextsPreserveOrder(topics);
-    uniqTags := dedupTextsPreserveOrder(tags);
+    uniqTopics := topics.dedup();
+    uniqTags := tags.dedup();
     primJson := if uniqTopics.length() > 0 { json.quoteString(uniqTopics[0]) } else { "null" };
     fallbackLangs: List<String> = ["any"];
     langs := if languages.length() > 0 { languages } else { fallbackLangs };
@@ -345,7 +337,7 @@ tomlPath: String, listId: String, title: String, url: String, description: Strin
         bi = bi + 1;
     }
 
-    uniqFlat := dedupTextsPreserveOrder(flatIds);
+    uniqFlat := flatIds.dedup();
     cnt := uniqFlat.length();
     groupsField := if groupsJson.length() > 0 { ",\"groups\":[" + groupsJson.join(",") + "]" } else { "" };
     lJson := "{\"id\":" + json.quoteString(listId) + ",\"title\":" + json.quoteString(title)
@@ -1284,7 +1276,7 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
                 mut yIds.pushBack(recIds[idx]);
             }
         }
-        uniqY := dedupTextsPreserveOrder(yIds);
+        uniqY := yIds.dedup();
         if uniqY.length() > 0 {
             yTitle := "Advent of Code " + yStr;
             mut listsJsonEntries.pushBack("{\"id\":\"aoc-" + yStr + "\",\"title\":" + json.quoteString(yTitle) + ",\"kind\":\"event\",\"source\":\"advent-of-code\",\"url\":\"https://adventofcode.com/" + yStr + "\",\"description\":" + json.quoteString("All " + uniqY.length().toText() + " puzzles from Advent of Code " + yStr + ".") + ",\"count\":" + uniqY.length().toText() + ",\"challenge_ids\":" + quoteStringList(uniqY) + "}");
@@ -1306,7 +1298,7 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
                 mut secIds.pushBack(recIds[idx]);
             }
         }
-        uniqSec := dedupTextsPreserveOrder(secIds);
+        uniqSec := secIds.dedup();
         if uniqSec.length() > 0 {
             sTitle := "CSES · " + secName;
             sId := "cses-" + slugifyText(secName);
@@ -1327,7 +1319,7 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
                 mut cpIds.pushBack(recIds[idx]);
             }
         }
-        uniqCp := dedupTextsPreserveOrder(cpIds);
+        uniqCp := cpIds.dedup();
         if uniqCp.length() > 0 {
             cTitle := "Cryptopals · Set " + setNo + ": " + setName;
             cId := "cryptopals-set-" + setNo;
@@ -1343,7 +1335,7 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
             mut peFirst100.pushBack(recIds[idx]);
         }
     }
-    uniqPe := dedupTextsPreserveOrder(peFirst100);
+    uniqPe := peFirst100.dedup();
     mut listsJsonEntries.pushBack("{\"id\":\"project-euler-first-100\",\"title\":\"Project Euler · First 100\",\"kind\":\"collection\",\"source\":\"project-euler\",\"url\":\"https://projecteuler.net/archives\",\"description\":\"The classic first hundred Project Euler problems; a common starting target.\",\"count\":" + uniqPe.length().toText() + ",\"challenge_ids\":" + quoteStringList(uniqPe) + "}");
     mut listsMetaEntries.pushBack("{\"id\":\"project-euler-first-100\",\"title\":\"Project Euler · First 100\",\"count\":" + uniqPe.length().toText() + "}");
 
@@ -1363,7 +1355,7 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
                 mut cIds.pushBack(recIds[idx]);
             }
         }
-        uniqC := dedupTextsPreserveOrder(cIds);
+        uniqC := cIds.dedup();
         if uniqC.length() > 0 {
             lId := "leetcode-" + catId;
             mut listsJsonEntries.pushBack("{\"id\":" + json.quoteString(lId) + ",\"title\":" + json.quoteString(lcCatTitles[lci]) + ",\"kind\":\"collection\",\"source\":\"leetcode\",\"url\":\"https://leetcode.com/problemset/\",\"description\":" + json.quoteString(lcCatDescs[lci]) + ",\"count\":" + uniqC.length().toText() + ",\"challenge_ids\":" + quoteStringList(uniqC) + "}");
@@ -1394,7 +1386,7 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
         mut taxSrcEntries.pushBack("{\"id\":" + json.quoteString(sid) + ",\"name\":" + json.quoteString(sname) + ",\"homepage\":" + json.quoteString(shome) + ",\"description\":" + json.quoteString(sdesc) + "}");
     }
 
-    uniqueSortedTopics := dedupTextsPreserveOrder(recTopicsAll.sort());
+    uniqueSortedTopics := recTopicsAll.sort().dedup();
     mut taxTopicEntries: List<String> = [];
     loop uniqueSortedTopics as tid {
         lblR := json.readFieldString(catalogJsonText, tlField.valuePos, tid);
@@ -1443,7 +1435,7 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
         (mut sumLines).pushBack("  " + sid.padRight(16) + " " + sc.toText().padLeft(5));
     }
     (mut sumLines).pushBack("  " + "TOTAL".padRight(16) + " " + allN.toText().padLeft(5));
-    mut sumLines.pushBack("  topics: " + uniqueSortedTopics.length().toText() + "   categories: " + dedupTextsPreserveOrder(sortedCats).length().toText());
+    mut sumLines.pushBack("  topics: " + uniqueSortedTopics.length().toText() + "   categories: " + sortedCats.dedup().length().toText());
     (ok = true, summaryText = sumLines.join("\n"), error = "")
 };
 

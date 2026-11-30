@@ -712,20 +712,11 @@ pub encodeArray := fn(rawItems: List<String>): String {
     "[" + rawItems.join(",") + "]"
 };
 
-/** Encodes a `List<String>` as a JSON string array. */
-pub encodeStringList := fn(items: List<String>): String {
+/** Encodes a `List<T>` as a JSON array using `encodeItem` for each element. */
+pub encodeList := fn<T: Type>(items: List<T>, encodeItem: fn(T): String): String {
     mut encoded: List<String> = [];
     loop items as item {
-        mut encoded.pushBack(quoteString(item));
-    }
-    "[" + encoded.join(",") + "]"
-};
-
-/** Encodes a `List<Int>` as a JSON integer array. */
-pub encodeIntList := fn(items: List<Int>): String {
-    mut encoded: List<String> = [];
-    loop items as item {
-        mut encoded.pushBack(item.toText());
+        mut encoded.pushBack(encodeItem(item));
     }
     "[" + encoded.join(",") + "]"
 };

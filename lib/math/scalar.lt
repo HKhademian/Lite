@@ -1,5 +1,6 @@
-/** Universal mathematical constants and pure Int/Float numeric helpers. */
+/** Universal mathematical constants and generic/scalar numeric helpers. */
 
+{ Comparable, Integer } := import "type/ops";
 { Number } := import "type/number";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -36,18 +37,18 @@ pub abs := fn<T: Type<Number>>(x: T): T {
     if x < z { z - x } else { x }
 };
 
-/** Smaller of two values of any `Number` scalar type. */
-pub min := fn<T: Type<Number>>(a: T, b: T): T {
+/** Smaller of two values of any `Comparable` type. */
+pub min := fn<T: Type<Comparable>>(a: T, b: T): T {
     if a <= b { a } else { b }
 };
 
-/** Larger of two values of any `Number` scalar type. */
-pub max := fn<T: Type<Number>>(a: T, b: T): T {
+/** Larger of two values of any `Comparable` type. */
+pub max := fn<T: Type<Comparable>>(a: T, b: T): T {
     if a >= b { a } else { b }
 };
 
-/** Clamps `x` to the closed interval `[lo, hi]` for any `Number` scalar type. */
-pub clamp := fn<T: Type<Number>>(x: T, lo: T, hi: T): T {
+/** Clamps `x` to the closed interval `[lo, hi]` for any `Comparable` type. */
+pub clamp := fn<T: Type<Comparable>>(x: T, lo: T, hi: T): T {
     if x < lo { lo } else if x > hi { hi } else { x }
 };
 
@@ -75,10 +76,13 @@ pub lcm := fn(a: Int, b: Int): Int {
     abs(a / gcd(a, b) * b)
 };
 
-/** Integer exponentiation `base ^ exp` for non-negative `exp` (`0` for negative `exp`). */
-pub powInt := fn(base: Int, exp: Int): Int {
-    if exp < 0 { return 0; }
-    var res := 1;
+/** Integer exponentiation `base ^ exp` over any `Integer` scalar type (`0` for negative `exp`). */
+pub powInt := fn<T: Type<Integer>>(base: T, exp: Int): T {
+    if exp < 0 {
+        z: T;
+        return z;
+    }
+    var res: T = 1;
     var b := base;
     var e := exp;
     loop e > 0 {

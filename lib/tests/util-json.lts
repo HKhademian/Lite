@@ -85,5 +85,6 @@ sibA := json.readFieldString(siblingObj, 0, "a");
 sibB := json.readFieldString(siblingObj, 0, "b");
 test.checkText("sibling a", "x\\", sibA.value);
 test.checkText("sibling b", "y", sibB.value);
+test.checkText("encodeList bools", "[true,false]", json.encodeList([true, false], json.encodeBool));
 
 test.done("util-json");

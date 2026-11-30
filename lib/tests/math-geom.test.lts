@@ -77,7 +77,8 @@ functionalSrc :=
 "    and math.sign(i32a) == -1\n" +
 "    and math.abs(f32a) > 2.0\n" +
 "    and math.sign(f32a) == -1.0\n" +
-"    and math.clamp(f32c, f32a, f32b) == f32b;\n" +
+"    and math.clamp(f32c, f32a, f32b) == f32b\n" +
+"    and math.clamp(\"z\", \"a\", \"m\") == \"m\";\n" +
 "io.outputLine(\"scalar\", mathCheck, genericScalar);\n" +
 "\n" +
 "/* 2. Generic Vec<T, N> across Int, Int32, Float, Float32, Index/IndexMut, and mut setters */\n" +
@@ -248,12 +249,12 @@ if ccInfo.available {
     compilerTest.assertCompileErrorContains(root, cComp, "reject Vec<String, 2> c", rejectVecString, "does not satisfy constraint");
 }
 
-rejectClampString :=
+rejectAbsString :=
 "math := import \"math/scalar\";\n" +
-"_ := math.clamp(\"a\", \"b\", \"c\");\n";
-compilerTest.assertCompileErrorContains(root, tsComp, "reject clamp<String> ts", rejectClampString, "does not satisfy constraint");
+"_ := math.abs(\"a\");\n";
+compilerTest.assertCompileErrorContains(root, tsComp, "reject abs<String> ts", rejectAbsString, "does not satisfy constraint");
 if ccInfo.available {
-    compilerTest.assertCompileErrorContains(root, cComp, "reject clamp<String> c", rejectClampString, "does not satisfy constraint");
+    compilerTest.assertCompileErrorContains(root, cComp, "reject abs<String> c", rejectAbsString, "does not satisfy constraint");
 }
 
 rejectVec2Z :=
