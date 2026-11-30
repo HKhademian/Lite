@@ -107,6 +107,55 @@ assertMultiFileErr("private export rejected", "{ hidden } := import \"./base\";"
 assertMultiFileErr("duplicate across two imports", "{ SCALE } := import \"./base\";\n{ SCALE = LocalScale } := import \"./reexport\";", "duplicate imported public name SCALE");
 assertMultiFileErr("local shadows destructured import", "{ SCALE } := import \"./base\";\nSCALE := 99;", "duplicate top-level value SCALE");
 
+/* Selective imports can introduce scoped type extensions. */
+test.check("write selective fixture " + "owner.lt", fs.writeText(path.join(tmpDir.path, "owner.lt"), "{ Int } := import \"type/int\";\npub Counter := record { count: Int; };\npub Box := record<T: Type> { item: T; };\n").ok);
+test.check("write selective fixture " + "private.lt", fs.writeText(path.join(tmpDir.path, "private.lt"), "{ Int } := import \"type/int\";\n{ Counter, Box } := import \"./owner\";\npub Counter.BONUS: Int := 7;\npub Counter.addBonus := fn(value: Self): Int { value.count + 7 };\npub Box<T>.readItem := fn(value: Self): T { value.item };\npub Box<Int>.increment := fn(value: Self): Int { value.item + 1 };\n").ok);
+test.check("write selective fixture " + "renamed.lt", fs.writeText(path.join(tmpDir.path, "renamed.lt"), "{ Int } := import \"type/int\";\npub { Renamed = Counter } := import \"./owner\";\npub Renamed.EXTRA: Int := 5;\npub Renamed.addExtra := fn(value: Self): Int { value.count + 5 };\n").ok);
+test.check("write selective fixture " + "builtin.lt", fs.writeText(path.join(tmpDir.path, "builtin.lt"), "{ Word = Int } := import \"type/int\";\npub Word.double := fn(value: Self): Self { value + value };\n").ok);
+test.check("write selective fixture " + "list-ext.lt", fs.writeText(path.join(tmpDir.path, "list-ext.lt"), "{ Items = List } := import \"type/list\";\n{ Int } := import \"type/int\";\npub Items<T>.extensionCount := fn(value: Self): Int { value.length() };\n").ok);
+test.check("write selective fixture " + "direct.lts", fs.writeText(path.join(tmpDir.path, "direct.lts"), "{ Int } := import \"type/int\";\n{ List } := import \"type/list\";\nio := import \"core/io\";\n{ Counter, Box } := import \"./owner\";\nextra := import \"./private\";\n{ Renamed } := import \"./renamed\";\nnumber := import \"./builtin\";\nlists := import \"./list-ext\";\nvalue := Counter { count = 35 };\nbox := Box<Int> { item = 7 };\nio.outputLine(Counter.BONUS, value.addBonus(), box.readItem(), box.increment());\nio.outputLine(Renamed.EXTRA, value.addExtra(), 21.double());\nitems: List<Int> = [1, 2, 3];\nio.outputLine(items.extensionCount());\n").ok);
+selectedPath := path.join(tmpDir.path, "direct.lts");
+selectedTs := compilerTest.compileFile(tsComp, tmpDir.path, [selectedPath]);
+test.checkInt("selective extensions TS: " + selectedTs.stderr, 0, selectedTs.status);
+selectedC := compilerTest.compileFile(cComp, tmpDir.path, [selectedPath]);
+test.checkInt("selective extensions C11: " + selectedC.stderr, 0, selectedC.status);
+selectedExpected := "7 42 7 8\n5 40 42\n3\n";
+test.checkText("selective extensions TS output", selectedExpected, compilerTest.checkAndRunTs(root, selectedTs.stdout).stdout);
+test.checkText("selective extensions C11 output", selectedExpected, compilerTest.compileAndRunC(selectedC.stdout, ccInfo.cc, "").stdout);
+
+assertMultiFileErr("owner import alone has no extension", "io := import \"core/io\";\n{ Counter } := import \"./owner\";\nio.outputLine(Counter.BONUS);\n", "type Counter has no operation BONUS");
+
+probeselected := path.join(tmpDir.path, "simd-selected.lts");
+test.check("write selected SimdNative attachment", fs.writeText(probeselected, "{ Int, Int32 } := import \"type/int\";\n{ Native = SimdNative } := import \"type/simd\";\npub Native<T>.tag := fn(value: Self): Int { 42 };\n{ outputLine } := import \"core/io\";\nv := Native<Int32>.splat(cast<Int32>(3));\noutputLine(v.tag(), Native<Int32>.tag(v));\n").ok);
+simdTsselected := compilerTest.compileFile(tsComp, tmpDir.path, [probeselected]);
+test.checkInt("selected SimdNative TS: " + simdTsselected.stderr, 0, simdTsselected.status);
+test.checkText("selected SimdNative TS output", "42 42\n", compilerTest.checkAndRunTs(root, simdTsselected.stdout).stdout);
+simdCselected := compilerTest.compileFile(cComp, tmpDir.path, [probeselected]);
+test.checkInt("selected SimdNative C11: " + simdCselected.stderr, 0, simdCselected.status);
+test.checkText("selected SimdNative C11 output", "42 42\n", compilerTest.compileAndRunC(simdCselected.stdout, ccInfo.cc, "").stdout);
+
+probeexplicit := path.join(tmpDir.path, "simd-explicit.lts");
+test.check("write explicit SimdNative attachment", fs.writeText(probeexplicit, "{ Int, Int32 } := import \"type/int\";\nvectors := import \"type/simd\";\nNative := alias<T: Type> vectors.SimdNative<T>;\npub Native<T>.tag := fn(value: Self): Int { 42 };\n{ outputLine } := import \"core/io\";\nv := Native<Int32>.splat(cast<Int32>(3));\noutputLine(v.tag(), Native<Int32>.tag(v));\n").ok);
+simdTsexplicit := compilerTest.compileFile(tsComp, tmpDir.path, [probeexplicit]);
+test.checkInt("explicit SimdNative TS: " + simdTsexplicit.stderr, 0, simdTsexplicit.status);
+test.checkText("explicit SimdNative TS output", "42 42\n", compilerTest.checkAndRunTs(root, simdTsexplicit.stdout).stdout);
+simdCexplicit := compilerTest.compileFile(cComp, tmpDir.path, [probeexplicit]);
+test.checkInt("explicit SimdNative C11: " + simdCexplicit.stderr, 0, simdCexplicit.status);
+test.checkText("explicit SimdNative C11 output", "42 42\n", compilerTest.compileAndRunC(simdCexplicit.stdout, ccInfo.cc, "").stdout);
+
+preloadOnly := path.join(tmpDir.path, "preload-only");
+test.check("make preload-only package", fs.makeDir(preloadOnly).ok);
+test.check("write preload-only import", fs.writeText(path.join(preloadOnly, "$preload.lt"),
+"pub { Counter } := import \"../owner\";").ok);
+preloadApp := path.join(preloadOnly, "app.lts");
+test.check("write preload-only attachment", fs.writeText(preloadApp,
+"{ Int } := import \"type/int\";\npub Counter.BONUS: Int := 7;").ok);
+loop [tsComp, cComp] as driver {
+    result := compilerTest.compileFile(driver, tmpDir.path, [preloadApp]);
+    test.checkInt("preload-only attachment rejects", 2, result.status);
+    test.check("preload-only diagnostic: " + result.stderr, result.stderr.contains("cannot attach operation to unknown or foreign type Counter"));
+}
+
 _rm := fs.remove(tmpDir.path);
 
 badSingleSrc: List<String> = [

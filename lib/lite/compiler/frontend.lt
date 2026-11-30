@@ -165,6 +165,7 @@ pub ITEM_KIND_PUBLIC_TYPE_OP := ir.ITEM_KIND_PUBLIC_TYPE_OP;
 pub ITEM_KIND_MONO_OWNER := ir.ITEM_KIND_MONO_OWNER;
 pub ITEM_KIND_PUBLIC_VALUE := ir.ITEM_KIND_PUBLIC_VALUE;
 pub ITEM_KIND_PUBLIC_TYPE := ir.ITEM_KIND_PUBLIC_TYPE;
+pub ITEM_KIND_SELECTED_TYPE_BINDING := ir.ITEM_KIND_SELECTED_TYPE_BINDING;
 pub ITEM_KIND_PUBLIC_IMPL := ir.ITEM_KIND_PUBLIC_IMPL;
 pub ITEM_KIND_PUBLIC_CONTEXT := ir.ITEM_KIND_PUBLIC_CONTEXT;
 pub ITEM_KIND_PRELOAD_MARK := ir.ITEM_KIND_PRELOAD_MARK;
@@ -1187,23 +1188,27 @@ parseExpressionItem := fn(target: String, source: String, position: Int, prefix:
 };
 
 /** Collects aliases, `pub` declarations, inner-alias hints, root functions, root values, and root assignments in a single pass over module source. */
+/** Finds the last module-scope binding for an attached type name. */
+moduleTypeAliasIndex := fn(aliases: List<AliasDecl>, name: String): Int {
+    var found := -1;
+    var index := 0;
+    loop aliases as aliasEntry {
+        if aliasEntry.name == name and aliasEntry.depth == 0 { found = index; }
+        index = index + 1;
+    }
+    found
+};
+
 /** Resolves `typeName` as an owned nominal type, local transparent alias, or core built-in owner; rejects unknown or foreign types. */
-resolveOwnedTypeOpTarget := fn(source: String, nameStart: Int, prefix: String, aliases: List<AliasDecl>, moduleKey: String, moduleIdentity: String, typeName: String, allowUnresolved: Bool): (ok: Bool, ownerKind: String, ownerKey: String, selfTarget: String, isGenericOwner: Bool, isAliasTarget: Bool, aliasName: String, aliasTargetKind: String, error: String) {
+resolveOwnedTypeOpTarget := fn(source: String, nameStart: Int, prefix: String, aliases: List<AliasDecl>, selectedTypes: Set<String>, moduleKey: String, moduleIdentity: String, typeName: String, allowUnresolved: Bool): (ok: Bool, ownerKind: String, ownerKey: String, selfTarget: String, isGenericOwner: Bool, isAliasTarget: Bool, aliasName: String, aliasTargetKind: String, error: String) {
     coreOwner := types.coreBuiltinOwnerType(moduleIdentity, typeName);
     if coreOwner =!= "" {
         isGen := types.isGenericCoreOwner(coreOwner);
         selfT := if isGen { "$Family:" + coreOwner } else { coreOwner };
         return (ok = true, ownerKind = coreOwner, ownerKey = coreOwner, selfTarget = selfT, isGenericOwner = isGen, isAliasTarget = false, aliasName = "", aliasTargetKind = "", error = "");
     }
-    var foundIdx := -1;
-    var i := 0;
-    loop aliases as a {
-        if a.name == typeName and a.depth == 0 {
-            foundIdx = i;
-        }
-        i = i + 1;
-    }
-    if foundIdx < 0 or aliases[foundIdx].at < 0 {
+    foundIdx := moduleTypeAliasIndex(aliases, typeName);
+    if foundIdx < 0 or (aliases[foundIdx].at < 0 and not selectedTypes.has(typeName)) {
         return (ok = false, ownerKind = "", ownerKey = "", selfTarget = "", isGenericOwner = false, isAliasTarget = false, aliasName = "", aliasTargetKind = "",
         error = "cannot attach operation to unknown or foreign type " + typeName + "; operations may only be attached to a locally declared type, alias, or built-in type");
     }
@@ -1249,7 +1254,7 @@ resolveOwnedTypeOpTarget := fn(source: String, nameStart: Int, prefix: String, a
         }
         ownerKey := types.typeOpOwnerKey(tplBody);
         isNomT := types.isRecordKind(tplBody) or types.isEnumKind(tplBody) or types.isDistinctKind(tplBody);
-        if isNomT and ownerKey =!= "" {
+        if entry.at >= 0 and isNomT and ownerKey =!= "" {
             return (ok = true, ownerKind = tplBody, ownerKey = ownerKey, selfTarget = entry.target, isGenericOwner = true, isAliasTarget = false, aliasName = "", aliasTargetKind = "", error = "");
         }
         aliasScopeKey := "$alias:" + moduleKey + "#" + typeName;
@@ -1277,7 +1282,7 @@ resolveOwnedTypeOpTarget := fn(source: String, nameStart: Int, prefix: String, a
         return (ok = true, ownerKind = ownerKind, ownerKey = ownerKey, selfTarget = ownerKind, isGenericOwner = false, isAliasTarget = false, aliasName = "", aliasTargetKind = "", error = "");
     }
     aliasScopeKey := "$alias:" + moduleKey + "#" + typeName;
-    (ok = true, ownerKind = ownerKind, ownerKey = aliasScopeKey, selfTarget = ownerKind, isGenericOwner = false, isAliasTarget = true, aliasName = typeName, aliasTargetKind = ownerKind, error = "")
+    (ok = true, ownerKind = ownerKind, ownerKey = aliasScopeKey, selfTarget = "$Kind:" + ownerKind, isGenericOwner = false, isAliasTarget = true, aliasName = typeName, aliasTargetKind = ownerKind, error = "")
 };
 
 /** True when `raw` is a bare identifier suitable as an owner-pattern generic binder. */
@@ -1331,7 +1336,7 @@ the canonical `selfTarget`, `ownerPattern`, and target metadata.
 resolveOwnedTypeOpHead := fn(
 source: String, headStart: Int, isPattern: Bool, isParen: Bool, ownerName: String,
 argsStart: Int, argsEnd: Int, parenStart: Int, parenEnd: Int,
-prefix: String, aliases: List<AliasDecl>, moduleKey: String, moduleIdentity: String, allowUnresolved: Bool, isFnOp: Bool
+prefix: String, aliases: List<AliasDecl>, selectedTypes: Set<String>, moduleKey: String, moduleIdentity: String, allowUnresolved: Bool, isFnOp: Bool
 ): (ok: Bool, ownerKind: String, ownerKey: String, selfTarget: String, isGenericOwner: Bool, isAliasTarget: Bool, aliasName: String, aliasTargetKind: String, ownerGenericParams: String, ownerPattern: String, error: String) {
     mkErr := fn(msg: String): (ok: Bool, ownerKind: String, ownerKey: String, selfTarget: String, isGenericOwner: Bool, isAliasTarget: Bool, aliasName: String, aliasTargetKind: String, ownerGenericParams: String, ownerPattern: String, error: String) {
         (ok = false, ownerKind = "", ownerKey = "", selfTarget = "", isGenericOwner = false, isAliasTarget = false, aliasName = "", aliasTargetKind = "", ownerGenericParams = "", ownerPattern = "", error = msg)
@@ -1364,7 +1369,7 @@ prefix: String, aliases: List<AliasDecl>, moduleKey: String, moduleIdentity: Str
         return (ok = true, ownerKind = pKind, ownerKey = pScope, selfTarget = "$Kind:" + pKind, isGenericOwner = false, isAliasTarget = true, aliasName = "_paren_" + headStart.toText(), aliasTargetKind = pKind, ownerGenericParams = "", ownerPattern = "", error = "");
     }
     if not isPattern {
-        base := resolveOwnedTypeOpTarget(source, headStart, prefix, aliases, moduleKey, moduleIdentity, ownerName, allowUnresolved);
+        base := resolveOwnedTypeOpTarget(source, headStart, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, ownerName, allowUnresolved);
         if not base.ok {
             return mkErr(base.error);
         }
@@ -1383,34 +1388,36 @@ prefix: String, aliases: List<AliasDecl>, moduleKey: String, moduleIdentity: Str
     var isNomGen := false;
     var isIfaceGen := false;
     coreOwner := types.coreBuiltinOwnerType(moduleIdentity, ownerName);
-    if coreOwner =!= "" and types.isGenericCoreOwner(coreOwner) {
-        isNomGen = true;
-        if coreOwner == "List" or coreOwner == "Set" or coreOwner == "Rc" or coreOwner == "Slice" {
+    foundIdx := moduleTypeAliasIndex(aliases, ownerName);
+    family := if coreOwner =!= "" { coreOwner }
+    else if foundIdx >= 0 and aliases[foundIdx].at < 0 and selectedTypes.has(ownerName) {
+        types.builtinFamilyFromAlias(aliases, ownerName)
+    } else { "" };
+    if family == "SimdNative" {
+        baseParamsCsv = "T";
+        resolved := types.canResolveTypeAt(ownerName + "<T>", 0, prefix, aliases, baseParamsCsv, [], 32);
+        if not resolved.ok { return mkErr("unresolved generic owner " + ownerName); }
+        baseBody = resolved.kind;
+    } else if types.isGenericCoreOwner(family) {
+        isNomGen = coreOwner =!= "";
+        if family == "List" or family == "Set" or family == "Rc" or family == "Slice" {
             baseParamsCsv = "T";
-            baseBody = coreOwner + "<T>";
-        } else if coreOwner == "SoA" {
+            baseBody = family + "<T>";
+        } else if family == "SoA" {
             baseParamsCsv = "R";
-            baseBody = coreOwner + "<R>";
-        } else if coreOwner == "Map" {
+            baseBody = family + "<R>";
+        } else if family == "Map" {
             baseParamsCsv = "K,V";
-            baseBody = coreOwner + "<K,V>";
-        } else if coreOwner == "Array" {
+            baseBody = family + "<K,V>";
+        } else if family == "Array" {
             baseParamsCsv = "T,N=Int";
             baseBody = "[T;N]";
-        } else if coreOwner == "Simd" {
+        } else if family == "Simd" {
             baseParamsCsv = "T,N=Int";
-            baseBody = coreOwner + "<T,N>";
+            baseBody = family + "<T,N>";
         }
     } else {
-        var foundIdx := -1;
-        var i := 0;
-        loop aliases as a {
-            if a.name == ownerName and a.depth == 0 {
-                foundIdx = i;
-            }
-            i = i + 1;
-        }
-        if foundIdx < 0 or aliases[foundIdx].at < 0 {
+        if foundIdx < 0 or (aliases[foundIdx].at < 0 and not selectedTypes.has(ownerName)) {
             return mkErr("cannot attach operation to unknown or foreign type " + ownerName + "; operations may only be attached to a locally declared type, alias, or built-in type");
         }
         entry := aliases[foundIdx];
@@ -1441,7 +1448,7 @@ prefix: String, aliases: List<AliasDecl>, moduleKey: String, moduleIdentity: Str
             if baseBody.startsWithAt(0, "Iface<") {
                 isIfaceGen = true;
             } else {
-                isNomGen = (types.isRecordKind(baseBody) or types.isEnumKind(baseBody) or types.isDistinctKind(baseBody)) and types.typeOpOwnerKey(baseBody) =!= "";
+                isNomGen = entry.at >= 0 and (types.isRecordKind(baseBody) or types.isEnumKind(baseBody) or types.isDistinctKind(baseBody)) and types.typeOpOwnerKey(baseBody) =!= "";
             }
         } else {
             return mkErr("type " + ownerName + " is not generic and does not accept owner pattern arguments");
@@ -3622,6 +3629,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
     mut blocks: List<String> = [];
     mut functions: List<FunctionInfo> = [];
     mut functionParams: List<String> = [];
+    mut selectedTypes: Set<String>;
     mut declaredImportAliases: Set<String>;
     var parameterTotal := 0;
     var futureValues: List<FutureValue> = [];
@@ -3630,7 +3638,10 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
         loop exports as exported {
             if exported.kind == ITEM_KIND_PRELOAD_MARK {
                 inPreloadTypes = exported.name == "start";
-            } else if exported.kind == ITEM_KIND_PUBLIC_TYPE {
+            } else if exported.kind == ITEM_KIND_PUBLIC_TYPE or exported.kind == ITEM_KIND_SELECTED_TYPE_BINDING {
+                if not inPreloadTypes and exported.kind == ITEM_KIND_SELECTED_TYPE_BINDING {
+                    mut selectedTypes.add(exported.name);
+                }
                 expAt := if inPreloadTypes { -2 } else { -1 };
                 expDepth := if inPreloadTypes { -1 } else { 0 };
                 expTarget := if exported.code =!= "" and not exported.code.startsWithAt(0, "@") and not exported.code.startsWithAt(0, "$") and not exported.code.startsWithAt(0, "Iface<") {
@@ -3859,7 +3870,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 if not inPreloadDecls and exported.name.indexOf(".", 0) < 0 {
                     mut blockDecls.pushBack((name = exported.name, depth = 0));
                 }
-            } else if exported.kind == ITEM_KIND_PUBLIC_TYPE {
+            } else if exported.kind == ITEM_KIND_PUBLIC_TYPE or exported.kind == ITEM_KIND_SELECTED_TYPE_BINDING {
                 if findAlias(aliases, exported.name) < 0 {
                     diagLib.fail(prefix, "unknown imported public type " + exported.name);
                 }
@@ -3956,7 +3967,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     tName := if headPre.isParen { "_paren_" + opAt.toText() } else { headPre.ownerName };
                     oName := headPre.opName;
                     qualName := tName + "." + oName;
-                    owner := resolveOwnedTypeOpHead(source, opAt, headPre.isPattern, headPre.isParen, headPre.ownerName, headPre.argsStart, headPre.argsEnd, headPre.parenStart, headPre.parenEnd, prefix, aliases, moduleKey, moduleIdentity, true, true);
+                    owner := resolveOwnedTypeOpHead(source, opAt, headPre.isPattern, headPre.isParen, headPre.ownerName, headPre.argsStart, headPre.argsEnd, headPre.parenStart, headPre.parenEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, true, true);
                     if owner.ok {
                         headerPos := parseDigits(decl.textValue, 0, decl.textValue.length());
                         scopedSelf := types.withSelfAlias(aliases, owner.selfTarget, 0);
@@ -4136,7 +4147,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 infHPos = parseDigits(dInf.textValue, 0, dInf.textValue.length());
                                 headInf := syntax.scanAttachedOwnerHead(source, infFn.declAt, prefix);
                                 if headInf.ok {
-                                    oInf := resolveOwnedTypeOpHead(source, infFn.declAt, headInf.isPattern, headInf.isParen, headInf.ownerName, headInf.argsStart, headInf.argsEnd, headInf.parenStart, headInf.parenEnd, prefix, aliases, moduleKey, moduleIdentity, true, true);
+                                    oInf := resolveOwnedTypeOpHead(source, infFn.declAt, headInf.isPattern, headInf.isParen, headInf.ownerName, headInf.argsStart, headInf.argsEnd, headInf.parenStart, headInf.parenEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, true, true);
                                     if oInf.ok { infAliases = types.withSelfAlias(aliases, oInf.selfTarget, 0); }
                                 }
                                 break;
@@ -5231,7 +5242,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if pOpName.startsWithAt(0, "$") {
                         failAt(source, pOpStart, prefix, "compiler hook " + pOpName + " is not supported on union owner");
                     }
-                    pOwnerP := resolveOwnedTypeOpHead(source, pDeclStart, false, true, "", -1, -1, parenHead.parenStart, parenHead.parenEnd, prefix, aliases, moduleKey, moduleIdentity, false, false);
+                    pOwnerP := resolveOwnedTypeOpHead(source, pDeclStart, false, true, "", -1, -1, parenHead.parenStart, parenHead.parenEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, false, false);
                     if not pOwnerP.ok {
                         failAt(source, pDeclStart, prefix, pOwnerP.error);
                     }
@@ -5272,7 +5283,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 if pOpName.startsWithAt(0, "$") {
                     failAt(source, pOpStart, prefix, "compiler hook " + pOpName + " is not supported on union owner");
                 }
-                pOwner := resolveOwnedTypeOpHead(source, pDeclStart, false, true, "", -1, -1, parenHead.parenStart, parenHead.parenEnd, prefix, aliases, moduleKey, moduleIdentity, false, true);
+                pOwner := resolveOwnedTypeOpHead(source, pDeclStart, false, true, "", -1, -1, parenHead.parenStart, parenHead.parenEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, false, true);
                 if not pOwner.ok {
                     failAt(source, pDeclStart, prefix, pOwner.error);
                 }
@@ -7447,7 +7458,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         if opName.startsWithAt(0, "$") {
                             failAt(source, opStart, prefix, "compiler hook " + opName + " on " + name + " must be a fn");
                         }
-                        owner := resolveOwnedTypeOpHead(source, nameStart, ownerHead.isPattern, ownerHead.isParen, ownerHead.ownerName, ownerHead.argsStart, ownerHead.argsEnd, ownerHead.parenStart, ownerHead.parenEnd, prefix, aliases, moduleKey, moduleIdentity, false, false);
+                        owner := resolveOwnedTypeOpHead(source, nameStart, ownerHead.isPattern, ownerHead.isParen, ownerHead.ownerName, ownerHead.argsStart, ownerHead.argsEnd, ownerHead.parenStart, ownerHead.parenEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, false, false);
                         if not owner.ok {
                             failAt(source, nameStart, prefix, owner.error);
                         }
@@ -7627,7 +7638,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if opName.startsWithAt(0, "$") and opName =!= "$getIndex" and opName =!= "$setIndex" {
                         failAt(source, opStart, prefix, "unknown compiler hook " + opName + " on " + name);
                     }
-                    owner := resolveOwnedTypeOpHead(source, nameStart, ownerHead.isPattern, ownerHead.isParen, ownerHead.ownerName, ownerHead.argsStart, ownerHead.argsEnd, ownerHead.parenStart, ownerHead.parenEnd, prefix, aliases, moduleKey, moduleIdentity, false, true);
+                    owner := resolveOwnedTypeOpHead(source, nameStart, ownerHead.isPattern, ownerHead.isParen, ownerHead.ownerName, ownerHead.argsStart, ownerHead.argsEnd, ownerHead.parenStart, ownerHead.parenEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, false, true);
                     if not owner.ok {
                         failAt(source, nameStart, prefix, owner.error);
                     }

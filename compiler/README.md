@@ -69,6 +69,12 @@ records the Scalar dependency cut. The
 [associated-type usage audit](lite://repo/compiler/reports/associated-type-usage.md)
 compares conformance projections with explicit generic interfaces.
 
+Selective imports introduce local transparent type bindings. An operation
+or property attached through one of these bindings is scoped to the
+extension's module. The selected `SimdNative` binding currently supplies
+its one type parameter before resolving the canonical owner. The host-type
+metadata migration will supply the parameter list from the declaration.
+
 ## Bootstrap source subset
 
 Follow the [compiler development guidelines](lite://repo/.agents/rules/compiler-development.md)

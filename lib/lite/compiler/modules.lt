@@ -326,7 +326,7 @@ appendModuleExports := fn(existing: frontend.Items, incoming: frontend.Items, pr
         } else if previous.kind == frontend.ITEM_KIND_PUBLIC_FUNCTION {
             mut seenFnNames.add(previous.name);
             mut seenFnRuntimes.add(previous.name + "|" + previous.runtime);
-        } else if previous.kind == frontend.ITEM_KIND_PUBLIC_TYPE {
+        } else if previous.kind == frontend.ITEM_KIND_PUBLIC_TYPE or previous.kind == frontend.ITEM_KIND_SELECTED_TYPE_BINDING {
             mut seenTypes.add(previous.name);
         }
     }
@@ -347,7 +347,7 @@ appendModuleExports := fn(existing: frontend.Items, incoming: frontend.Items, pr
             }
             (mut seenFnNames).add(item.name);
             (mut seenFnRuntimes).add(item.name + "|" + item.runtime);
-        } else if item.kind == frontend.ITEM_KIND_PUBLIC_TYPE {
+        } else if item.kind == frontend.ITEM_KIND_PUBLIC_TYPE or item.kind == frontend.ITEM_KIND_SELECTED_TYPE_BINDING {
             if seenTypes.has(item.name) {
                 diagLib.fail(prefix, "duplicate imported public type " + item.name);
             }
@@ -428,9 +428,23 @@ selectDestructuredExports := fn(subDecls: frontend.Items, encodedBindings: Strin
     out
 };
 
+/** Preserves which type bindings are introduced by a local selective import. */
+selectedTypeBindings := fn(exports: frontend.Items): frontend.Items {
+    mut out: frontend.Items = [];
+    loop exports as item {
+        if item.kind == frontend.ITEM_KIND_PUBLIC_TYPE {
+            mut out.pushBack((kind = frontend.ITEM_KIND_SELECTED_TYPE_BINDING, name = item.name, runtime = item.runtime,
+            code = item.code, intValue = item.intValue, textValue = item.textValue));
+        } else {
+            mut out.pushBack(item);
+        }
+    }
+    out
+};
+
 /** Builds selectively imported declarations from `path` using encoded `(localName, exportedName)` bindings. */
 moduleDestructuredExports := fn(graph: frontend.Items, path: String, encodedBindings: String, importSpec: String, prefix: String): frontend.Items {
-    selectDestructuredExports(modulePublicDeclarations(graph, path), encodedBindings, importSpec, prefix)
+    selectedTypeBindings(selectDestructuredExports(modulePublicDeclarations(graph, path), encodedBindings, importSpec, prefix))
 };
 
 /** Builds one aliased module namespace from its source-declared public interface. */
@@ -1056,7 +1070,7 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
                     cyclicIncoming := if clause.code == "unpack" or clause.code == "pub_unpack" {
                         cyclicDecls
                     } else if clause.code == "destruct" or clause.code == "pub_destruct" {
-                        selectDestructuredExports(cyclicDecls, clause.name, clause.textValue, path)
+                        selectedTypeBindings(selectDestructuredExports(cyclicDecls, clause.name, clause.textValue, path))
                     } else {
                         mut aliased: frontend.Items = [(kind = frontend.ITEM_KIND_MODULE_ALIAS, name = clause.name, runtime = "",
                         code = depIdentities[depIdxMatch], intValue = 0, textValue = depPath)];
