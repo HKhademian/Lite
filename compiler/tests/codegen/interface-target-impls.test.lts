@@ -308,9 +308,6 @@ test.checkInt("copy cComp for host group test", 0, _cpCComp.status);
 hostScalarAdd := [
 "",
 "{ Equatable } := import \"./comparable\";",
-"pub GroupHostEq := interface {};",
-"pub impl GroupHostEq as Equatable #host;",
-"pub impl Int as GroupHostEq {};",
 "pub GroupNonHost := interface {};",
 "pub impl GroupNonHost as Equatable #host;"
 ].join("\n") + "\n";
@@ -322,13 +319,17 @@ hostPassMain := path.join(hostRoot, "pass.lts");
 _wrHostPass := fs.writeText(hostPassMain, [
 "io := import \"core/io\";",
 "{ Int } := import \"type/int\";",
+"{ Float } := import \"type/float\";",
+"{ Byte } := import \"type/uint\";",
 "{ Bool } := import \"type/bool\";",
 "{ String } := import \"type/string\";",
 "{ Equatable } := import \"type/comparable\";",
-"{ GroupHostEq } := import \"type/scalar\";",
+"{ Number } := import \"type/scalar\";",
 "checkEqViaGroup := fn<T: Type<Equatable>>(a: T, b: T): Bool { a.eq(b) };",
 "checkGroupMethod := fn(a: Int, b: Int): Bool { a.eq(b) };",
-"io.outputLine(\"hostgrp\", checkEqViaGroup(4, 4), checkEqViaGroup(4, 5), checkGroupMethod(9, 9));"
+"fb: Float = 1.5;",
+"bb: Byte = 7;",
+"io.outputLine(\"hostgrp\", checkEqViaGroup(4, 4), checkEqViaGroup(4, 5), checkGroupMethod(9, 9) and checkEqViaGroup(fb, 1.5) and checkEqViaGroup(bb, 7));"
 ].join("\n") + "\n");
 test.check("write hostPassMain", _wrHostPass.ok);
 
