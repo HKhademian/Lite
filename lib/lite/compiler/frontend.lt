@@ -2403,6 +2403,8 @@ isValidImplTargetKind := fn(kind: String, implGenericParams: String): Bool {
 
 /** Validates a built-in `#host;` `impl` declaration against the compiler's supported host conformances. */
 validateHostImplSpec := fn(ifaceName: String, ifaceArgsCsv: String, targetKind: String, implGenericParams: String): (ok: Bool, error: String) {
+    isBinaryOpIface := ifaceName == "Plus" or ifaceName == "Minus" or ifaceName == "Mul" or ifaceName == "Div" or
+    ifaceName == "FloorDiv" or ifaceName == "Rem" or ifaceName == "FloorRem" or ifaceName == "Pow";
     if types.isInterfaceKind(targetKind) {
         if ifaceName == "Equatable" or ifaceName == "Comparable" or ifaceName == "Cloneable" or ifaceName == "Defaultable" {
             if ifaceArgsCsv =!= "" {
@@ -2413,10 +2415,66 @@ validateHostImplSpec := fn(ifaceName: String, ifaceArgsCsv: String, targetKind: 
             }
             return (ok = true, error = "");
         }
+        if isBinaryOpIface {
+            if implGenericParams =!= "" or types.splitTopLevelKinds(ifaceArgsCsv).length() =!= 2 {
+                return (ok = false, error = "#host " + ifaceName + " impl expects <Rhs, Out> and no generic parameters");
+            }
+            return (ok = true, error = "");
+        }
+        if ifaceName == "Neg" {
+            if implGenericParams =!= "" or types.splitTopLevelKinds(ifaceArgsCsv).length() =!= 1 {
+                return (ok = false, error = "#host Neg impl expects <Out> and no generic parameters");
+            }
+            return (ok = true, error = "");
+        }
         return (ok = false, error = "unsupported #host impl for interface " + ifaceName);
     }
     mems := types.unionMembers(targetKind);
     if mems.length() == 0 { return (ok = false, error = "empty target in #host impl"); }
+    if isBinaryOpIface {
+        if implGenericParams =!= "" {
+            return (ok = false, error = "#host " + ifaceName + " impl cannot take generic parameters");
+        }
+        opArgs := types.splitTopLevelKinds(ifaceArgsCsv);
+        if opArgs.length() =!= 2 {
+            return (ok = false, error = "#host " + ifaceName + " impl expects <Rhs, Out>");
+        }
+        loop mems as m {
+            if ifaceName == "Plus" {
+                if not (numeric.isNumericKind(m) or m == VALUE_KIND_STRING) or opArgs[0] =!= m or opArgs[1] =!= m {
+                    return (ok = false, error = "unsupported #host Plus target " + displayKind(m));
+                }
+            } else if ifaceName == "Minus" or ifaceName == "Mul" or ifaceName == "Div" {
+                if not numeric.isNumericKind(m) or opArgs[0] =!= m or opArgs[1] =!= m {
+                    return (ok = false, error = "unsupported #host " + ifaceName + " target " + displayKind(m));
+                }
+            } else if ifaceName == "FloorDiv" or ifaceName == "Rem" or ifaceName == "FloorRem" {
+                if not numeric.isIntKind(m) or opArgs[0] =!= m or opArgs[1] =!= m {
+                    return (ok = false, error = "unsupported #host " + ifaceName + " target " + displayKind(m));
+                }
+            } else if ifaceName == "Pow" {
+                if not numeric.isNumericKind(m) or opArgs[0] =!= m or opArgs[1] =!= VALUE_KIND_FLOAT {
+                    return (ok = false, error = "unsupported #host Pow target " + displayKind(m));
+                }
+            }
+        }
+        return (ok = true, error = "");
+    }
+    if ifaceName == "Neg" {
+        if implGenericParams =!= "" {
+            return (ok = false, error = "#host Neg impl cannot take generic parameters");
+        }
+        negArgs := types.splitTopLevelKinds(ifaceArgsCsv);
+        if negArgs.length() =!= 1 {
+            return (ok = false, error = "#host Neg impl expects <Out>");
+        }
+        loop mems as m {
+            if not (numeric.isSignedIntKind(m) or numeric.isFloatKind(m)) or negArgs[0] =!= m {
+                return (ok = false, error = "unsupported #host Neg target " + displayKind(m));
+            }
+        }
+        return (ok = true, error = "");
+    }
     if ifaceName == "Equatable" {
         if ifaceArgsCsv =!= "" or implGenericParams =!= "" {
             return (ok = false, error = "#host Equatable impl cannot take generic parameters");
@@ -3005,7 +3063,15 @@ functions: List<FunctionInfo>, functionParams: List<String>): List<ParsedImplHea
         targetStart = firstStart;
         targetParsed = firstParsed;
         ifaceStart = skipTrivia(source, kwPos + 2, prefix);
-        ifaceParsed = parseTypeWithSeen(source, ifaceStart, false, source, ifaceStart, prefix, aliases, "impl", implGenericParams, []);
+        isIfaceTgt := types.isInterfaceKind(targetParsed.kind);
+        ifaceSelfTarget := if isIfaceTgt { "$Kind:__Self" } else if not types.isUnionKind(targetParsed.kind) { "$Kind:" + targetParsed.kind } else { "" };
+        ifaceAliases := if ifaceSelfTarget =!= "" { types.withSelfAlias(aliases, ifaceSelfTarget, 0) } else { aliases };
+        ifaceGP := if isIfaceTgt {
+            if implGenericParams =!= "" { implGenericParams + ",__Self=Type" } else { "__Self=Type" }
+        } else {
+            implGenericParams
+        };
+        ifaceParsed = parseTypeWithSeen(source, ifaceStart, false, source, ifaceStart, prefix, ifaceAliases, "impl", ifaceGP, []);
         headerEndPos = ifaceParsed.next;
     } else if source.wordAt(kwPos, "for") {
         failAt(source, kwPos, prefix, "legacy interface-first 'impl Interface for Target' has been retired; use target-first 'impl Target as Interface'");
@@ -8456,7 +8522,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     stmtCode := if chainLen == 1 {
                         lhsPath := if target == TARGET_C { "(" + entry.runtime + ")." + f0Prop } else { types.tsRecordFieldAccess(entry.runtime, f0) };
                         rhsCode := if recCompOp.width > 0 {
-                            compoundAssignCode(target, source, opPos, prefix, curKind, lhsPath, recCompOp.baseOp, rhsParsed)
+                            expr.compoundAssignCodeWithOps(target, source, opPos, prefix, curKind, lhsPath, recCompOp.baseOp, rhsParsed, functions)
                         } else {
                             assignValueCode(target, curKind, rhsParsed.kind, rhsParsed.code)
                         };
@@ -8484,7 +8550,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         subPath := if target == TARGET_C { "(" + entry.runtime + ")." + f0Prop } else { types.tsRecordFieldAccess(entry.runtime, f0) };
                         lhsPath := if target == TARGET_C { "(" + subPath + ")." + f1Prop } else { types.tsRecordFieldAccess(subPath, f1) };
                         rhsCode := if recCompOp.width > 0 {
-                            compoundAssignCode(target, source, opPos, prefix, curKind, lhsPath, recCompOp.baseOp, rhsParsed)
+                            expr.compoundAssignCodeWithOps(target, source, opPos, prefix, curKind, lhsPath, recCompOp.baseOp, rhsParsed, functions)
                         } else {
                             assignValueCode(target, curKind, rhsParsed.kind, rhsParsed.code)
                         };
@@ -8656,7 +8722,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             position = skipTrivia(source, position + compound.width, prefix);
             parsed := parseExpressionAsCtx(target, source, position, prefix, locals, functions, functionParams, currentName, entry.kind, stmtCtxs, aliases);
             locals = checkStatementTrace(target, source, nameStart, prefix, parsed.code, false, "", currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
-            assignedCode := compoundAssignCode(target, source, opPos, prefix, entry.kind, entry.runtime, compound.baseOp, parsed);
+            assignedCode := expr.compoundAssignCodeWithOps(target, source, opPos, prefix, entry.kind, entry.runtime, compound.baseOp, parsed, functions);
             statementNext := consumeStatementEnd(source, parsed.next, prefix);
             if statementNext < 0 { failAt(source, skipTrivia(source, parsed.next, prefix), prefix, "expected ; after assignment to " + name); }
             position = statementNext;
@@ -8665,7 +8731,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             intValue = 0, textValue = "", initState = INIT_STATE_INIT));
             if currentLive and not currentStopped {
                 mut items.pushBack((kind = ITEM_PREFIX_ASSIGN + storageKind(entry.kind), name = name, runtime = entry.runtime,
-                code = assignedCode, intValue = 0, textValue = ""));
+                code = assignedCode, intValue = 0, textValue = storageTextPayload(entry.kind, "")));
                 if codeHasRawTransfer(assignedCode) {
                     mut transferCodes.pushBack(assignedCode);
                     transferCount = transferCount + 1;

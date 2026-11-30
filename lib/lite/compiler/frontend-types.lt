@@ -964,14 +964,35 @@ pub isNativeMapKeyKind := fn(kind: String): Bool {
     kind == ir.VALUE_KIND_BOOL or (isEnumKind(kind) and not isPayloadEnumKind(kind))
 };
 
-/** True when `kind` is a non-native concrete type implementing both `type/comparable.Equatable` and `type/hashable.Hashable`. */
+/** Resolves canonical interface key for a Layer 0 `type/ops` contract (`ops` first, falling back to `legacyMod`). */
+pub resolveCoreContractKey := fn(target: String, ifaceName: String, legacyMod: String): String {
+    opsKey := (if target == ir.TARGET_TS { "lib$type$ops#" } else { "lib_s_type_s_ops#" }) + ifaceName;
+    if interfaces.findInterface(opsKey) >= 0 { return opsKey; }
+    (if target == ir.TARGET_TS { "lib$type$" } else { "lib_s_type_s_" }) + legacyMod + "#" + ifaceName
+};
+
+/** Returns candidate canonical interface keys for a Layer 0 contract (`type/ops` first, then legacy module when loaded). */
+pub coreContractCandidateKeys := fn(target: String, ifaceName: String, legacyMod: String): List<String> {
+    mut out: List<String> = [];
+    opsKey := (if target == ir.TARGET_TS { "lib$type$ops#" } else { "lib_s_type_s_ops#" }) + ifaceName;
+    if interfaces.findInterface(opsKey) >= 0 { mut out.pushBack(opsKey); }
+    legKey := (if target == ir.TARGET_TS { "lib$type$" } else { "lib_s_type_s_" }) + legacyMod + "#" + ifaceName;
+    if interfaces.findInterface(legKey) >= 0 { mut out.pushBack(legKey); }
+    out
+};
+
+/** True when `kind` is a non-native concrete type implementing both `Equatable` (`type/ops` or `type/comparable`) and `type/hashable.Hashable`. */
 pub isCustomHashMapKeyKind := fn(kind: String): Bool {
     if kind == "" or isNativeMapKeyKind(kind) or isDynKind(kind) or isFnKind(kind) or isSliceKind(kind) { return false; }
-    useTsKeys := interfaces.findInterface("lib$type$comparable#Equatable") >= 0;
-    eqKey := if useTsKeys { "Iface<lib$type$comparable#Equatable>" } else { "Iface<lib_s_type_s_comparable#Equatable>" };
-    hashKey := if useTsKeys { "Iface<lib$type$hashable#Hashable>" } else { "Iface<lib_s_type_s_hashable#Hashable>" };
-    if interfaces.findInterface(if useTsKeys { "lib$type$hashable#Hashable" } else { "lib_s_type_s_hashable#Hashable" }) < 0 { return false; }
-    findImplForConcrete(kind, eqKey).found and findImplForConcrete(kind, hashKey).found
+    useTsKeys := interfaces.findInterface("lib$type$ops#Equatable") >= 0 or interfaces.findInterface("lib$type$comparable#Equatable") >= 0;
+    tgt := if useTsKeys { ir.TARGET_TS } else { ir.TARGET_C };
+    hashKey := if useTsKeys { "lib$type$hashable#Hashable" } else { "lib_s_type_s_hashable#Hashable" };
+    if interfaces.findInterface(hashKey) < 0 { return false; }
+    if not findImplForConcrete(kind, "Iface<" + hashKey + ">").found { return false; }
+    loop coreContractCandidateKeys(tgt, "Equatable", "comparable") as eqK {
+        if findImplForConcrete(kind, "Iface<" + eqK + ">").found { return true; }
+    }
+    false
 };
 
 /** True when `kind` is admissible as a `Map<K, V>` key or `Set<K>` element (native scalar/enum or `Equatable + Hashable`). */
@@ -4785,12 +4806,20 @@ pub collectReachableImpls := fn(actualKind: String): List<(implIdx: Int, ifaceKe
             } else {
                 splitTopLevelKinds(imp.ifaceArgsCsv)
             };
+            isIfaceTgt := isInterfaceKind(imp.targetPattern);
+            mut ifaceSubBindings := bindings;
+            if isIfaceTgt { mut ifaceSubBindings.set("__Self", actualKind); }
+            effIfaceGP := if isIfaceTgt {
+                if imp.genericParams =!= "" { imp.genericParams + ",__Self=Type" } else { "__Self=Type" }
+            } else {
+                imp.genericParams
+            };
             mut subArgs: List<String> = [];
             loop impArgs as ia {
-                mut subArgs.pushBack(if imp.genericParams =!= "" { substCanonicalKind(imp.genericParams, ia, bindings) } else { ia });
+                mut subArgs.pushBack(if effIfaceGP =!= "" { substCanonicalKind(effIfaceGP, ia, ifaceSubBindings) } else { ia });
             }
             instIface := buildInterfaceKind(imp.ifaceKey, subArgs);
-            enc := if isInterfaceKind(imp.targetPattern) {
+            enc := if isIfaceTgt {
                 encodeImplBindingsWithSelf(imp.genericParams, bindings, actualKind)
             } else {
                 encodeImplBindings(imp.genericParams, bindings)
@@ -4940,6 +4969,27 @@ pub findMatchingImplsByKey := fn(actualKind: String, reqKey: String): List<(impl
             continue;
         }
         mut out.pushBack((implIdx = entry.implIdx, bindingsEncoded = entry.bindingsEncoded, arg0 = impArgs[0], arg1 = impArgs[1]));
+    }
+    out
+};
+
+/** Finds all visible 1-arg interface `impl`s (such as `Neg<Out>`) matching `actualKind` and `reqKey` (including transitive grouping impls). */
+pub findMatchingUnaryImplsByKey := fn(actualKind: String, reqKey: String): List<(implIdx: Int, bindingsEncoded: String, arg0: String)> {
+    mut out: List<(implIdx: Int, bindingsEncoded: String, arg0: String)> = [];
+    if actualKind == "" or reqKey == "" { return out; }
+    reachable := collectReachableImpls(actualKind);
+    mut directArgs: List<String> = [];
+    loop reachable as entry {
+        if entry.ifaceKey =!= reqKey { continue; }
+        impArgs := ifaceArgsOf(entry.ifaceKind);
+        if impArgs.length() =!= 1 { continue; }
+        argKey := impArgs[0];
+        if entry.isDirect {
+            if not directArgs.contains(argKey) { mut directArgs.pushBack(argKey); }
+        } else if directArgs.contains(argKey) {
+            continue;
+        }
+        mut out.pushBack((implIdx = entry.implIdx, bindingsEncoded = entry.bindingsEncoded, arg0 = argKey));
     }
     out
 };

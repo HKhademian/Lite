@@ -533,6 +533,18 @@ parseUnarySignExpr := fn(target: String, source: String, start: Int, ch: String,
         ctx.collectParsedMarkers("", operand));
     }
     if not numeric.isNumericKind(operand.kind) {
+        if ch == "-" {
+            negHook := resolveInterfaceUnaryNegImpl(target, source, start, prefix, operand.kind, expected, functions, inferMode);
+            if negHook.found {
+                negCode := if inferMode {
+                    ""
+                } else {
+                    emitInterfaceUnaryNegCall(target, negHook.isHost, negHook.hostFnKey, negHook.ifaceKey, negHook.runtime, operand.kind, operand.code, negHook.outKind, start)
+                };
+                return ctx.withMarkers((kind = negHook.outKind, code = negCode, intValue = 0, textValue = "", constant = false, next = operand.next),
+                if inferMode { ctx.collectParsedMarkers("", operand) } else { "" });
+            }
+        }
         syntax.failAt(source, start, prefix, "unary " + ch + " requires an Int or Float operand");
     }
     if ch == "-" and numeric.isUnsignedIntKind(operand.kind) {
@@ -7469,15 +7481,19 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                         stmtCode := if chainLen == 1 {
                             lhsPath := if target == ir.TARGET_C { "(" + recEntry.runtime + ")." + f0Prop } else { types.tsRecordFieldAccess(recEntry.runtime, f0) };
                             rhsCode := if recCompOp.width > 0 {
-                                ctx.compoundAssignCode(target, source, opPos, prefix, curKind, lhsPath, recCompOp.baseOp, rhsParsed)
+                                compoundAssignCodeWithOps(target, source, opPos, prefix, curKind, lhsPath, recCompOp.baseOp, rhsParsed, functions)
                             } else {
                                 ctx.assignValueCode(target, curKind, rhsParsed.kind, rhsParsed.code)
                             };
                             if target == ir.TARGET_C {
-                                dropFn0 := if recCompOp.width == 0 { types.cDropFnForKind(curKind) } else { "" };
+                                dropFn0 := types.cDropFnForKind(curKind);
                                 if dropFn0 =!= "" {
                                     tw0 := freshCOwnedTemp("lt_ow_");
-                                    "{ " + types.cValueType(curKind) + " " + tw0 + " = " + rhsCode + "; " + dropFn0 + "(&(" + recEntry.runtime + "." + f0Prop + ")); " + recEntry.runtime + "." + f0Prop + " = " + tw0 + "; }"
+                                    if rhsCode.startsWithAt(0, "/*@CBLK:") {
+                                        "{ " + types.cValueType(curKind) + " " + tw0 + "; " + ctx.cUnwrapIntoVar(tw0, curKind, rhsCode) + " " + dropFn0 + "(&(" + recEntry.runtime + "." + f0Prop + ")); " + recEntry.runtime + "." + f0Prop + " = " + tw0 + "; }"
+                                    } else {
+                                        "{ " + types.cValueType(curKind) + " " + tw0 + " = " + rhsCode + "; " + dropFn0 + "(&(" + recEntry.runtime + "." + f0Prop + ")); " + recEntry.runtime + "." + f0Prop + " = " + tw0 + "; }"
+                                    }
                                 } else {
                                     "(" + recEntry.runtime + "." + f0Prop + " = " + rhsCode + ")"
                                 }
@@ -7492,15 +7508,19 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                             subPath := if target == ir.TARGET_C { "(" + recEntry.runtime + ")." + f0Prop } else { types.tsRecordFieldAccess(recEntry.runtime, f0) };
                             lhsPath := if target == ir.TARGET_C { "(" + subPath + ")." + f1Prop } else { types.tsRecordFieldAccess(subPath, f1) };
                             rhsCode := if recCompOp.width > 0 {
-                                ctx.compoundAssignCode(target, source, opPos, prefix, curKind, lhsPath, recCompOp.baseOp, rhsParsed)
+                                compoundAssignCodeWithOps(target, source, opPos, prefix, curKind, lhsPath, recCompOp.baseOp, rhsParsed, functions)
                             } else {
                                 ctx.assignValueCode(target, curKind, rhsParsed.kind, rhsParsed.code)
                             };
                             if target == ir.TARGET_C {
-                                dropFn1 := if recCompOp.width == 0 { types.cDropFnForKind(curKind) } else { "" };
+                                dropFn1 := types.cDropFnForKind(curKind);
                                 if dropFn1 =!= "" {
                                     tw1 := freshCOwnedTemp("lt_ow_");
-                                    "{ " + types.cValueType(curKind) + " " + tw1 + " = " + rhsCode + "; " + dropFn1 + "(&(" + recEntry.runtime + "." + f0Prop + "." + f1Prop + ")); " + recEntry.runtime + "." + f0Prop + "." + f1Prop + " = " + tw1 + "; }"
+                                    if rhsCode.startsWithAt(0, "/*@CBLK:") {
+                                        "{ " + types.cValueType(curKind) + " " + tw1 + "; " + ctx.cUnwrapIntoVar(tw1, curKind, rhsCode) + " " + dropFn1 + "(&(" + recEntry.runtime + "." + f0Prop + "." + f1Prop + ")); " + recEntry.runtime + "." + f0Prop + "." + f1Prop + " = " + tw1 + "; }"
+                                    } else {
+                                        "{ " + types.cValueType(curKind) + " " + tw1 + " = " + rhsCode + "; " + dropFn1 + "(&(" + recEntry.runtime + "." + f0Prop + "." + f1Prop + ")); " + recEntry.runtime + "." + f0Prop + "." + f1Prop + " = " + tw1 + "; }"
+                                    }
                                 } else {
                                     "(" + recEntry.runtime + "." + f0Prop + "." + f1Prop + " = " + rhsCode + ")"
                                 }
@@ -7719,7 +7739,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                     if target == ir.TARGET_TS and not inferMode and not blockExits {
                         trace.checkTraceSafety(source, itemStart, prefix, rhs.code, currentName, -1, blockLocals, functions, emptyFuturesHere, emptyItemsHere);
                     }
-                    rhsCode := ctx.compoundAssignCode(target, source, afterItemName, prefix, entry.kind, entry.runtime, compound.baseOp, rhs);
+                    rhsCode := compoundAssignCodeWithOps(target, source, afterItemName, prefix, entry.kind, entry.runtime, compound.baseOp, rhs, functions);
                     statementNext := syntax.consumeStatementEnd(source, rhs.next, prefix);
                     if statementNext < 0 { syntax.failAt(source, syntax.skipTrivia(source, rhs.next, prefix), prefix, "expected ; after assignment to " + itemName); }
                     if target == ir.TARGET_TS and not inferMode and not blockExits {
@@ -7729,7 +7749,8 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                     mutable = entry.mutable, writable = entry.writable, depth = entry.depth, constant = false, code = entry.code,
                     intValue = 0, textValue = "", initState = ir.INIT_STATE_INIT));
                     if not blockExits {
-                        mut statements.pushBack(entry.runtime + " = " + rhsCode + ";");
+                        compInitFlag := findBlockOwnedInitFlag(blockOwned, entry.runtime);
+                        mut statements.pushBack(blockAssignStmtGuarded(target, entry.runtime, entry.kind, rhsCode, compInitFlag));
                         isCompoundLocalOwner := not ir.localsRangeUsesRuntime(blockLocals, outerLocalsLen, entry.runtime);
                         compoundOwner := if isCompoundLocalOwner and reach.isPrunableExprForTarget(target, entry.kind, rhsCode) { entry.runtime } else { "" };
                         compoundDeps := if compoundOwner =!= "" { rhsCode } else { entry.runtime + " " + rhsCode };
@@ -12579,26 +12600,34 @@ pub hasIndexHook := fn(kind: String, opName: String, functions: List<FunctionInf
     findAllTypeOpsForKind(functions, ownerKey, kind, "", opName).length() > 0
 };
 
-/** True when `kind` implements `type/indexable.Index` (or `IndexMut` when `isMut`). */
+/** True when `kind` implements `Index` (or `IndexMut` when `isMut`) via `type/ops` or `type/indexable`. */
 pub hasInterfaceIndexImpl := fn(target: String, kind: String, isMut: Bool): Bool {
-    modKey := if target == ir.TARGET_TS { "lib$type$indexable" } else { "lib_s_type_s_indexable" };
-    reqKey := modKey + (if isMut { "#IndexMut" } else { "#Index" });
-    types.findMatchingImplsByKey(kind, reqKey).length() > 0
+    if kind == "" or kind == ir.VALUE_KIND_NEVER or types.isDynKind(kind) { return false; }
+    ifName := if isMut { "IndexMut" } else { "Index" };
+    loop types.coreContractCandidateKeys(target, ifName, "indexable") as reqKey {
+        if types.findMatchingImplsByKey(kind, reqKey).length() > 0 { return true; }
+    }
+    false
 };
 
 /** Resolves an `Index<K, V>` or `IndexMut<K, V>` impl method on `receiverKind` matching `keyKind` (or `"$Range"` for `type/indexable.Range`). */
 pub resolveInterfaceIndexImpl := fn(target: String, source: String, errPos: Int, prefix: String,
 receiverKind: String, keyKind: String, isMut: Bool, functions: List<FunctionInfo>, inferMode: Bool): (found: Bool, runtime: String, keyKind: String, valKind: String, resultKind: String) {
     emptyRes := (found = false, runtime = "", keyKind = "", valKind = "", resultKind = "");
-    modKey := if target == ir.TARGET_TS { "lib$type$indexable" } else { "lib_s_type_s_indexable" };
-    reqKey := modKey + (if isMut { "#IndexMut" } else { "#Index" });
-    cands := types.findMatchingImplsByKey(receiverKind, reqKey);
+    ifName := if isMut { "IndexMut" } else { "Index" };
+    legMod := if target == ir.TARGET_TS { "lib$type$indexable" } else { "lib_s_type_s_indexable" };
+    mut cands: List<(implIdx: Int, bindingsEncoded: String, arg0: String, arg1: String)> = [];
+    loop types.coreContractCandidateKeys(target, ifName, "indexable") as reqKey {
+        loop types.findMatchingImplsByKey(receiverKind, reqKey) as c {
+            mut cands.pushBack(c);
+        }
+    }
     if cands.length() == 0 { return emptyRes; }
     mut exactMatches: List<(implIdx: Int, bindingsEncoded: String, arg0: String, arg1: String)> = [];
     mut compatMatches: List<(implIdx: Int, bindingsEncoded: String, arg0: String, arg1: String)> = [];
     loop cands as c {
         if keyKind == "$Range" {
-            if types.isRecordKind(c.arg0) and c.arg0.startsWithAt(0, "Record<" + modKey + "#") and types.recordDisplayName(c.arg0) == "Range" {
+            if types.isRecordKind(c.arg0) and c.arg0.startsWithAt(0, "Record<" + legMod + "#") and types.recordDisplayName(c.arg0) == "Range" {
                 mut exactMatches.pushBack(c);
             }
         } else if c.arg0 == keyKind {
@@ -12638,14 +12667,20 @@ operator: String, kind: String, functions: List<FunctionInfo>, inferMode: Bool):
     isEq := operator == "==" or operator == "=!=";
     emptyRes := (found = false, isEq = isEq, runtime = "");
     if kind == "" or kind == ir.VALUE_KIND_NEVER or types.isDynKind(kind) { return emptyRes; }
-    modKey := if target == ir.TARGET_TS { "lib$type$comparable" } else { "lib_s_type_s_comparable" };
-    ifaceKind := "Iface<" + modKey + (if isEq { "#Equatable" } else { "#Comparable" }) + ">";
-    foundImpl := types.findImplForConcreteDetailed(kind, ifaceKind);
-    if foundImpl.ambiguous {
-        if not inferMode {
-            syntax.failAt(source, errPos, prefix, "ambiguous conformance of " + types.displayKind(kind) + " to " + types.displayKind(ifaceKind) + ": conflicting paths via " + types.displayKind(foundImpl.conflictA) + " and " + types.displayKind(foundImpl.conflictB));
+    ifName := if isEq { "Equatable" } else { "Comparable" };
+    var foundImpl := (found = false, ambiguous = false, implIdx = -1, bindingsEncoded = "", conflictA = "", conflictB = "");
+    loop types.coreContractCandidateKeys(target, ifName, "comparable") as cmpKey {
+        det := types.findImplForConcreteDetailed(kind, "Iface<" + cmpKey + ">");
+        if det.ambiguous {
+            if not inferMode {
+                syntax.failAt(source, errPos, prefix, "ambiguous conformance of " + types.displayKind(kind) + " to Iface<" + cmpKey + ">: conflicting paths via " + types.displayKind(det.conflictA) + " and " + types.displayKind(det.conflictB));
+            }
+            return emptyRes;
         }
-        return emptyRes;
+        if det.found {
+            foundImpl = det;
+            break;
+        }
     }
     if not foundImpl.found { return emptyRes; }
     imp := interfaces.getImpl(foundImpl.implIdx);
@@ -12712,6 +12747,219 @@ evalComparisonPair := fn(target: String, source: String, at: Int, operator: Stri
     }
     nativeRes := ctx.compareParsed(target, source, at, operator, left, right, prefix);
     (code = nativeRes.code, intValue = nativeRes.intValue, constant = nativeRes.constant, hooked = false, isEq = false, runtime = "")
+};
+
+/** Maps a binary arithmetic/power operator symbol to its `type/ops` `(ifaceName, methodName)`, or empty strings. */
+binaryOpInterfaceInfo := fn(operator: String): (ifaceName: String, methodName: String) {
+    if operator == "+" { return (ifaceName = "Plus", methodName = "add"); }
+    if operator == "-" { return (ifaceName = "Minus", methodName = "sub"); }
+    if operator == "*" { return (ifaceName = "Mul", methodName = "mul"); }
+    if operator == "/" { return (ifaceName = "Div", methodName = "div"); }
+    if operator == ":/" { return (ifaceName = "FloorDiv", methodName = "floorDiv"); }
+    if operator == "%" { return (ifaceName = "Rem", methodName = "rem"); }
+    if operator == ":%" { return (ifaceName = "FloorRem", methodName = "floorRem"); }
+    if operator == "**" { return (ifaceName = "Pow", methodName = "pow"); }
+    (ifaceName = "", methodName = "")
+};
+
+/** Resolves a `type/ops` binary operator implementation (`Plus`, `Minus`, `Mul`, `Div`, `FloorDiv`, `Rem`, `FloorRem`, `Pow`) for `(leftKind, rightKind)`. */
+resolveInterfaceBinaryOpImpl := fn(target: String, source: String, errPos: Int, prefix: String,
+operator: String, leftKind: String, rightKind: String, expectedKind: String,
+functions: List<FunctionInfo>, inferMode: Bool): (found: Bool, isHost: Bool, hostFnKey: String, ifaceKey: String, runtime: String, rhsKind: String, outKind: String) {
+    emptyRes := (found = false, isHost = false, hostFnKey = "", ifaceKey = "", runtime = "", rhsKind = "", outKind = "");
+    if leftKind == "" or rightKind == "" or leftKind == ir.VALUE_KIND_NEVER or rightKind == ir.VALUE_KIND_NEVER or types.isDynKind(leftKind) or types.isDynKind(rightKind) {
+        return emptyRes;
+    }
+    info := binaryOpInterfaceInfo(operator);
+    if info.ifaceName == "" { return emptyRes; }
+    opsMod := if target == ir.TARGET_TS { "lib$type$ops" } else { "lib_s_type_s_ops" };
+    reqKey := opsMod + "#" + info.ifaceName;
+    if interfaces.findInterface(reqKey) < 0 { return emptyRes; }
+    cands := types.findMatchingImplsByKey(leftKind, reqKey);
+    if cands.length() == 0 { return emptyRes; }
+    mut exactMatches: List<(implIdx: Int, bindingsEncoded: String, arg0: String, arg1: String)> = [];
+    mut compatMatches: List<(implIdx: Int, bindingsEncoded: String, arg0: String, arg1: String)> = [];
+    loop cands as c {
+        if c.arg0 == rightKind {
+            mut exactMatches.pushBack(c);
+        } else if types.isCompatibleKind(c.arg0, rightKind) {
+            mut compatMatches.pushBack(c);
+        }
+    }
+    var matched := if exactMatches.length() > 0 { exactMatches } else { compatMatches };
+    if matched.length() == 0 { return emptyRes; }
+    if matched.length() > 1 and expectedKind =!= "" {
+        mut outExact: List<(implIdx: Int, bindingsEncoded: String, arg0: String, arg1: String)> = [];
+        mut outCompat: List<(implIdx: Int, bindingsEncoded: String, arg0: String, arg1: String)> = [];
+        loop matched as m {
+            if m.arg1 == expectedKind { mut outExact.pushBack(m); }
+            else if types.isCompatibleKind(expectedKind, m.arg1) { mut outCompat.pushBack(m); }
+        }
+        if outExact.length() > 0 { matched = outExact; }
+        else if outCompat.length() > 0 { matched = outCompat; }
+    }
+    if matched.length() > 1 {
+        if not inferMode {
+            syntax.failAt(source, errPos, prefix, "ambiguous " + info.ifaceName + " implementation for " + types.displayKind(leftKind) + " " + operator + " " + types.displayKind(rightKind));
+        }
+        return emptyRes;
+    }
+    best := matched[0];
+    imp := interfaces.getImpl(best.implIdx);
+    mb := interfaces.findBindingInImpl(imp, info.methodName);
+    if not mb.found { return emptyRes; }
+    if mb.binding.fnKey.startsWithAt(0, "$hostimpl:") {
+        hErr := hostImplConcreteSupportError(mb.binding.fnKey, leftKind);
+        if hErr =!= "" {
+            if not inferMode { syntax.failAt(source, errPos, prefix, hErr); }
+            return emptyRes;
+        }
+        return (found = true, isHost = true, hostFnKey = mb.binding.fnKey, ifaceKey = imp.ifaceKey, runtime = "", rhsKind = best.arg0, outKind = best.arg1);
+    }
+    fnRt := if inferMode { "$infer_binop" } else { resolveImplBindingRuntime(target, source, errPos, prefix, imp, best.bindingsEncoded, info.methodName, functions) };
+    (found = true, isHost = false, hostFnKey = "", ifaceKey = imp.ifaceKey, runtime = fnRt, rhsKind = best.arg0, outKind = best.arg1)
+};
+
+/** Emits a TS or C11 expression invoking a resolved `type/ops` binary operator implementation. */
+emitInterfaceBinaryOpCall := fn(target: String, isHost: Bool, hostFnKey: String, ifaceKey: String, fnRt: String,
+leftKind: String, leftCode: String, rhsKind: String, rightKind: String, rightCode: String, outKind: String, errPos: Int): String {
+    coercedRight := if rhsKind =!= "" and rhsKind =!= rightKind {
+        ctx.assignValueCode(target, rhsKind, rightKind, rightCode)
+    } else {
+        rightCode
+    };
+    if isHost {
+        emptyPtrs: List<Bool> = [false, false];
+        if target == ir.TARGET_TS {
+            return emitHostImplExpr(target, leftKind, hostFnKey, ifaceKey, leftCode, false, [coercedRight], emptyPtrs, false, errPos);
+        }
+        mut preHostStmts: List<String> = [];
+        mut postHostDrops: List<String> = [];
+        rPrep := prepCCallArg(false, "", leftKind, leftCode, mut preHostStmts, mut postHostDrops);
+        a0Prep := prepCCallArg(false, "", rhsKind, coercedRight, mut preHostStmts, mut postHostDrops);
+        cInT := types.cValueType(leftKind);
+        cArgT := types.cValueType(rhsKind);
+        la := freshCOwnedTemp("lt_ol_");
+        ra := freshCOwnedTemp("lt_or_");
+        mut preHostStmts.pushBack(cInT + " " + la + " = (" + rPrep + "); " + cArgT + " " + ra + " = (" + a0Prep + ");");
+        expr := emitHostImplExpr(ir.TARGET_C, leftKind, hostFnKey, ifaceKey, la, false, [ra], emptyPtrs, false, errPos);
+        rv := freshCOwnedTemp("lt_hop_");
+        cOutT := types.cValueType(outKind);
+        dropsStmt := if postHostDrops.length() > 0 { " " + postHostDrops.join("; ") + ";" } else { "" };
+        return "/*@CBLK:" + rv + "@*/" + cOutT + " " + rv + "; { " + preHostStmts.join(" ") + " " + rv + " = (" + expr + ");" + dropsStmt + " }";
+    }
+    if target == ir.TARGET_TS {
+        return fnRt + "(" + leftCode + ", " + coercedRight + ")";
+    }
+    mut preBlkStmts: List<String> = [];
+    mut postCallDrops: List<String> = [];
+    lArg := prepCCallArg(true, "", leftKind, leftCode, mut preBlkStmts, mut postCallDrops);
+    rArg := prepCCallArg(true, "", rhsKind, coercedRight, mut preBlkStmts, mut postCallDrops);
+    call := fnRt + "(" + lArg + ", " + rArg + ")";
+    if preBlkStmts.length() > 0 or postCallDrops.length() > 0 {
+        rv := freshCOwnedTemp("lt_iop_");
+        cOutT := types.cValueType(outKind);
+        dropsStmt := if postCallDrops.length() > 0 { " " + postCallDrops.join("; ") + ";" } else { "" };
+        return "/*@CBLK:" + rv + "@*/" + cOutT + " " + rv + "; { " + preBlkStmts.join(" ") + " " + rv + " = (" + call + ");" + dropsStmt + " }";
+    }
+    call
+};
+
+/** Resolves a `type/ops.Neg<Out>` unary negation implementation for `operandKind`. */
+resolveInterfaceUnaryNegImpl := fn(target: String, source: String, errPos: Int, prefix: String,
+operandKind: String, expectedKind: String, functions: List<FunctionInfo>, inferMode: Bool): (found: Bool, isHost: Bool, hostFnKey: String, ifaceKey: String, runtime: String, outKind: String) {
+    emptyRes := (found = false, isHost = false, hostFnKey = "", ifaceKey = "", runtime = "", outKind = "");
+    if operandKind == "" or operandKind == ir.VALUE_KIND_NEVER or types.isDynKind(operandKind) {
+        return emptyRes;
+    }
+    opsMod := if target == ir.TARGET_TS { "lib$type$ops" } else { "lib_s_type_s_ops" };
+    reqKey := opsMod + "#Neg";
+    if interfaces.findInterface(reqKey) < 0 { return emptyRes; }
+    var matched := types.findMatchingUnaryImplsByKey(operandKind, reqKey);
+    if matched.length() == 0 { return emptyRes; }
+    if matched.length() > 1 and expectedKind =!= "" {
+        mut outExact: List<(implIdx: Int, bindingsEncoded: String, arg0: String)> = [];
+        mut outCompat: List<(implIdx: Int, bindingsEncoded: String, arg0: String)> = [];
+        loop matched as m {
+            if m.arg0 == expectedKind { mut outExact.pushBack(m); }
+            else if types.isCompatibleKind(expectedKind, m.arg0) { mut outCompat.pushBack(m); }
+        }
+        if outExact.length() > 0 { matched = outExact; }
+        else if outCompat.length() > 0 { matched = outCompat; }
+    }
+    if matched.length() > 1 {
+        if not inferMode {
+            syntax.failAt(source, errPos, prefix, "ambiguous Neg implementation for -" + types.displayKind(operandKind));
+        }
+        return emptyRes;
+    }
+    best := matched[0];
+    imp := interfaces.getImpl(best.implIdx);
+    mb := interfaces.findBindingInImpl(imp, "neg");
+    if not mb.found { return emptyRes; }
+    if mb.binding.fnKey.startsWithAt(0, "$hostimpl:") {
+        hErr := hostImplConcreteSupportError(mb.binding.fnKey, operandKind);
+        if hErr =!= "" {
+            if not inferMode { syntax.failAt(source, errPos, prefix, hErr); }
+            return emptyRes;
+        }
+        return (found = true, isHost = true, hostFnKey = mb.binding.fnKey, ifaceKey = imp.ifaceKey, runtime = "", outKind = best.arg0);
+    }
+    fnRt := if inferMode { "$infer_neg" } else { resolveImplBindingRuntime(target, source, errPos, prefix, imp, best.bindingsEncoded, "neg", functions) };
+    (found = true, isHost = false, hostFnKey = "", ifaceKey = imp.ifaceKey, runtime = fnRt, outKind = best.arg0)
+};
+
+/** Emits a TS or C11 expression invoking a resolved `type/ops.Neg` implementation. */
+emitInterfaceUnaryNegCall := fn(target: String, isHost: Bool, hostFnKey: String, ifaceKey: String, fnRt: String,
+operandKind: String, operandCode: String, outKind: String, errPos: Int): String {
+    emptyCodes: List<String> = [];
+    emptyPtrs: List<Bool> = [];
+    if isHost {
+        if target == ir.TARGET_TS {
+            return emitHostImplExpr(target, operandKind, hostFnKey, ifaceKey, operandCode, false, emptyCodes, emptyPtrs, false, errPos);
+        }
+        mut preHostStmts: List<String> = [];
+        mut postHostDrops: List<String> = [];
+        rPrep := prepCCallArg(false, "", operandKind, operandCode, mut preHostStmts, mut postHostDrops);
+        la := freshCOwnedTemp("lt_ul_");
+        mut preHostStmts.pushBack(types.cValueType(operandKind) + " " + la + " = (" + rPrep + ");");
+        expr := emitHostImplExpr(ir.TARGET_C, operandKind, hostFnKey, ifaceKey, la, false, emptyCodes, emptyPtrs, false, errPos);
+        rv := freshCOwnedTemp("lt_unp_");
+        cOutT := types.cValueType(outKind);
+        dropsStmt := if postHostDrops.length() > 0 { " " + postHostDrops.join("; ") + ";" } else { "" };
+        return "/*@CBLK:" + rv + "@*/" + cOutT + " " + rv + "; { " + preHostStmts.join(" ") + " " + rv + " = (" + expr + ");" + dropsStmt + " }";
+    }
+    if target == ir.TARGET_TS {
+        return fnRt + "(" + operandCode + ")";
+    }
+    mut preBlkStmts: List<String> = [];
+    mut postCallDrops: List<String> = [];
+    rArg := prepCCallArg(true, "", operandKind, operandCode, mut preBlkStmts, mut postCallDrops);
+    call := fnRt + "(" + rArg + ")";
+    if preBlkStmts.length() > 0 or postCallDrops.length() > 0 {
+        rv := freshCOwnedTemp("lt_unp_");
+        cOutT := types.cValueType(outKind);
+        dropsStmt := if postCallDrops.length() > 0 { " " + postCallDrops.join("; ") + ";" } else { "" };
+        return "/*@CBLK:" + rv + "@*/" + cOutT + " " + rv + "; { " + preBlkStmts.join(" ") + " " + rv + " = (" + call + ");" + dropsStmt + " }";
+    }
+    call
+};
+
+/** Lowers compound assignment (`+=`, `-=`, etc.), dispatching through `type/ops` when not handled natively. */
+pub compoundAssignCodeWithOps := fn(target: String, source: String, opPos: Int, prefix: String, entryKind: String, lhsCode: String, baseOp: String, rhs: Parsed, functions: List<FunctionInfo>): String {
+    isNative := (numeric.isIntKind(entryKind) and numeric.isIntKind(rhs.kind) and numeric.numericWidens(entryKind, rhs.kind)) or
+    (entryKind == ir.VALUE_KIND_STRING and rhs.kind == ir.VALUE_KIND_STRING and baseOp == "+") or
+    ((entryKind == ir.VALUE_KIND_FLOAT8 or entryKind == ir.VALUE_KIND_FLOAT16 or entryKind == ir.VALUE_KIND_FLOAT32 or entryKind == ir.VALUE_KIND_FLOAT) and
+    numeric.isNumericKind(rhs.kind) and numeric.numericWidens(entryKind, rhs.kind) and (baseOp == "+" or baseOp == "-" or baseOp == "*" or baseOp == "/"));
+    if isNative {
+        return ctx.compoundAssignCode(target, source, opPos, prefix, entryKind, lhsCode, baseOp, rhs);
+    }
+    opHook := resolveInterfaceBinaryOpImpl(target, source, opPos, prefix, baseOp, entryKind, rhs.kind, entryKind, functions, false);
+    if opHook.found and types.isCompatibleKind(entryKind, opHook.outKind) {
+        opCode := emitInterfaceBinaryOpCall(target, opHook.isHost, opHook.hostFnKey, opHook.ifaceKey, opHook.runtime, entryKind, lhsCode, opHook.rhsKind, rhs.kind, rhs.code, opHook.outKind, opPos);
+        return ctx.assignValueCode(target, entryKind, opHook.outKind, opCode);
+    }
+    ctx.compoundAssignCode(target, source, opPos, prefix, entryKind, lhsCode, baseOp, rhs)
 };
 
 /** Resolves a `type/iterable.Iterable<T, I>` + `Iterator<T>` conformance for `loop xs as x` / `loop xs` on non-builtin iterables. */
@@ -13485,6 +13733,54 @@ errPos: Int
     if hostFnKey == "$hostimpl:Defaultable.default" {
         return ctx.zeroParsed(target, concreteKind, 0).code;
     }
+    a0 := if argCodes.length() > 0 { argCodes[0] } else { "" };
+    a0Val := if argIsPtrC.length() > 0 and argIsPtrC[0] { "(*(" + a0 + "))" } else { a0 };
+    if hostFnKey == "$hostimpl:Plus.add" and concreteKind == ir.VALUE_KIND_STRING {
+        return ir.targetConcatCode(target, rVal, a0Val);
+    }
+    if hostFnKey == "$hostimpl:Plus.add" or hostFnKey == "$hostimpl:Minus.sub" or hostFnKey == "$hostimpl:Mul.mul" or
+    hostFnKey == "$hostimpl:Div.div" or hostFnKey == "$hostimpl:FloorDiv.floorDiv" or
+    hostFnKey == "$hostimpl:Rem.rem" or hostFnKey == "$hostimpl:FloorRem.floorRem" {
+        opTok := if hostFnKey == "$hostimpl:Plus.add" { "+" }
+        else if hostFnKey == "$hostimpl:Minus.sub" { "-" }
+        else if hostFnKey == "$hostimpl:Mul.mul" { "*" }
+        else if hostFnKey == "$hostimpl:Div.div" { "/" }
+        else if hostFnKey == "$hostimpl:FloorDiv.floorDiv" { ":/" }
+        else if hostFnKey == "$hostimpl:Rem.rem" { "%" }
+        else { ":%" };
+        if numeric.isIntKind(concreteKind) {
+            return ctx.runtimeTypedIntegerCode(target, concreteKind, opTok, rVal, a0Val, errPos);
+        }
+        if concreteKind == ir.VALUE_KIND_FLOAT8 {
+            return ir.targetFloat8BinaryCode(target, opTok, ir.targetFloat8OperandCode(target, concreteKind, rVal), ir.targetFloat8OperandCode(target, concreteKind, a0Val), errPos);
+        }
+        if concreteKind == ir.VALUE_KIND_FLOAT16 {
+            return ir.targetFloat16BinaryCode(target, opTok, ir.targetFloat16OperandCode(target, concreteKind, rVal), ir.targetFloat16OperandCode(target, concreteKind, a0Val), errPos);
+        }
+        if concreteKind == ir.VALUE_KIND_FLOAT32 {
+            return ir.targetFloat32BinaryCode(target, opTok, ir.targetFloat32OperandCode(target, concreteKind, rVal), ir.targetFloat32OperandCode(target, concreteKind, a0Val), errPos);
+        }
+        return ir.targetFloatBinaryCode(target, opTok, ir.targetFloatOperandCode(target, concreteKind, rVal), ir.targetFloatOperandCode(target, concreteKind, a0Val), errPos);
+    }
+    if hostFnKey == "$hostimpl:Pow.pow" {
+        return ir.targetFloatPowerCode(target, ir.targetFloatOperandCode(target, concreteKind, rVal), ir.targetFloatOperandCode(target, concreteKind, a0Val), errPos);
+    }
+    if hostFnKey == "$hostimpl:Neg.neg" {
+        if target == ir.TARGET_C and concreteKind == ir.VALUE_KIND_FLOAT8 {
+            return "lt_f8_neg(" + rVal + ")";
+        }
+        if target == ir.TARGET_C and concreteKind == ir.VALUE_KIND_FLOAT16 {
+            return "lt_f16_neg(" + rVal + ")";
+        }
+        if numeric.isFloatKind(concreteKind) {
+            return "(-" + rVal + ")";
+        }
+        rawNeg := ir.targetIntNegateCode(target, rVal, errPos);
+        if numeric.isNarrowIntKind(concreteKind) {
+            return ir.targetCheckedNarrowIntCode(target, concreteKind, rawNeg, errPos);
+        }
+        return rawNeg;
+    }
     ""
 };
 
@@ -13499,6 +13795,32 @@ hostImplConcreteSupportError := fn(hostFnKey: String, concreteKind: String): Str
     if hostFnKey == "$hostimpl:Comparable.cmp" {
         if not (numeric.isNumericKind(concreteKind) or concreteKind == ir.VALUE_KIND_BOOL or concreteKind == ir.VALUE_KIND_STRING) {
             return "unsupported #host Comparable target " + types.displayKind(concreteKind);
+        }
+        return "";
+    }
+    if hostFnKey == "$hostimpl:Plus.add" {
+        if not (numeric.isNumericKind(concreteKind) or concreteKind == ir.VALUE_KIND_STRING) {
+            return "unsupported #host Plus target " + types.displayKind(concreteKind);
+        }
+        return "";
+    }
+    if hostFnKey == "$hostimpl:Minus.sub" or hostFnKey == "$hostimpl:Mul.mul" or hostFnKey == "$hostimpl:Div.div" or hostFnKey == "$hostimpl:Pow.pow" {
+        if not numeric.isNumericKind(concreteKind) {
+            ifaceN := if hostFnKey == "$hostimpl:Minus.sub" { "Minus" } else if hostFnKey == "$hostimpl:Mul.mul" { "Mul" } else if hostFnKey == "$hostimpl:Div.div" { "Div" } else { "Pow" };
+            return "unsupported #host " + ifaceN + " target " + types.displayKind(concreteKind);
+        }
+        return "";
+    }
+    if hostFnKey == "$hostimpl:FloorDiv.floorDiv" or hostFnKey == "$hostimpl:Rem.rem" or hostFnKey == "$hostimpl:FloorRem.floorRem" {
+        if not numeric.isIntKind(concreteKind) {
+            ifaceN := if hostFnKey == "$hostimpl:FloorDiv.floorDiv" { "FloorDiv" } else if hostFnKey == "$hostimpl:Rem.rem" { "Rem" } else { "FloorRem" };
+            return "unsupported #host " + ifaceN + " target " + types.displayKind(concreteKind);
+        }
+        return "";
+    }
+    if hostFnKey == "$hostimpl:Neg.neg" {
+        if not (numeric.isSignedIntKind(concreteKind) or numeric.isFloatKind(concreteKind)) {
+            return "unsupported #host Neg target " + types.displayKind(concreteKind);
         }
         return "";
     }
@@ -13557,6 +13879,16 @@ parseHostImplDotCall := fn(target: String, source: String, labelStart: Int, open
     } else if hostFnKey == "$hostimpl:Comparable.cmp" {
         mut expArgKinds.pushBack(receiver.kind);
         resKind = resolveHostImplOrderingKind(ifaceKey);
+    } else if hostFnKey == "$hostimpl:Plus.add" or hostFnKey == "$hostimpl:Minus.sub" or hostFnKey == "$hostimpl:Mul.mul" or
+    hostFnKey == "$hostimpl:Div.div" or hostFnKey == "$hostimpl:FloorDiv.floorDiv" or
+    hostFnKey == "$hostimpl:Rem.rem" or hostFnKey == "$hostimpl:FloorRem.floorRem" {
+        mut expArgKinds.pushBack(receiver.kind);
+        resKind = receiver.kind;
+    } else if hostFnKey == "$hostimpl:Pow.pow" {
+        mut expArgKinds.pushBack(receiver.kind);
+        resKind = ir.VALUE_KIND_FLOAT;
+    } else if hostFnKey == "$hostimpl:Neg.neg" {
+        resKind = receiver.kind;
     } else if hostFnKey == "$hostimpl:Index.getIndex" {
         mut expArgKinds.pushBack(ir.VALUE_KIND_INT);
         resKind = elKind;
@@ -20750,7 +21082,7 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
 };
 
 /** Parses binary operators (`**`, `*`, `+`, comparisons and chains, `and`/`or`), `: Type` tests, and `else` Result recovery. */
-parseBinaryOperatorChain := fn(target: String, source: String, exprStart: Int, initialLeft: Parsed, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, effectiveMinimum: Int, ctxs: List<ConstructCtx>, iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>): Parsed {
+parseBinaryOperatorChain := fn(target: String, source: String, exprStart: Int, initialLeft: Parsed, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, expected: String, effectiveMinimum: Int, ctxs: List<ConstructCtx>, iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>): Parsed {
     var left := initialLeft;
     loop true {
         sourceLen := source.length();
@@ -21168,11 +21500,21 @@ parseBinaryOperatorChain := fn(target: String, source: String, exprStart: Int, i
                     }
                     left = ctx.boolParsed("", false, false, chainEnd);
                 } else if operator.text == "**" {
-                    if not numeric.isNumericKind(peerKind) {
-                        syntax.failAt(source, operatorPosition, prefix, "power requires Int or Float operands");
+                    powPeerHook := if not numeric.isNumericKind(peerKind) {
+                        resolveInterfaceBinaryOpImpl(target, source, operatorPosition, prefix, "**", peerKind, peerKind, "", functions, true)
+                    } else {
+                        (found = false, isHost = false, hostFnKey = "", ifaceKey = "", runtime = "", rhsKind = "", outKind = "")
+                    };
+                    if powPeerHook.found {
+                        opMarkers = opMarkers + targetLoopId.toText() + "=" + peerKind + "\n";
+                        left = (kind = powPeerHook.outKind, code = "", intValue = 0, textValue = "", constant = false, next = right.next);
+                    } else {
+                        if not numeric.isNumericKind(peerKind) {
+                            syntax.failAt(source, operatorPosition, prefix, "power requires Int or Float operands");
+                        }
+                        opMarkers = opMarkers + targetLoopId.toText() + "=" + peerKind + "\n";
+                        left = (kind = ir.VALUE_KIND_FLOAT, code = "", intValue = 0, textValue = "", constant = false, next = right.next);
                     }
-                    opMarkers = opMarkers + targetLoopId.toText() + "=" + peerKind + "\n";
-                    left = (kind = ir.VALUE_KIND_FLOAT, code = "", intValue = 0, textValue = "", constant = false, next = right.next);
                 } else if operator.text == "+" and peerKind == ir.VALUE_KIND_STRING {
                     opMarkers = opMarkers + targetLoopId.toText() + "=String\n";
                     left = ctx.textParsed("", "", false, right.next);
@@ -21182,22 +21524,28 @@ parseBinaryOperatorChain := fn(target: String, source: String, exprStart: Int, i
                     }
                     opMarkers = opMarkers + targetLoopId.toText() + "=" + peerKind + "\n";
                     left = (kind = peerKind, code = "", intValue = 0, textValue = "", constant = false, next = right.next);
-                } else if types.isListKind(peerKind) {
-                    syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " is not supported for list values");
-                } else if types.isMapKind(peerKind) {
-                    syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " is not supported for map values");
-                } else if types.isSetKind(peerKind) {
-                    syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " is not supported for set values");
-                } else if types.isRcKind(peerKind) {
-                    syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " is not supported for Rc values");
-                } else if types.isSoaKind(peerKind) {
-                    syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " is not supported for SoA values");
-                } else if types.isSimdKind(peerKind) {
-                    syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " is not supported for Simd values");
-                } else if operator.text == "+" {
-                    syntax.failAt(source, operatorPosition, prefix, "cannot mix Int and String operands");
                 } else {
-                    syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " requires Int operands");
+                    binPeerHook := resolveInterfaceBinaryOpImpl(target, source, operatorPosition, prefix, operator.text, peerKind, peerKind, "", functions, true);
+                    if binPeerHook.found {
+                        opMarkers = opMarkers + targetLoopId.toText() + "=" + peerKind + "\n";
+                        left = (kind = binPeerHook.outKind, code = "", intValue = 0, textValue = "", constant = false, next = right.next);
+                    } else if types.isListKind(peerKind) {
+                        syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " is not supported for list values");
+                    } else if types.isMapKind(peerKind) {
+                        syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " is not supported for map values");
+                    } else if types.isSetKind(peerKind) {
+                        syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " is not supported for set values");
+                    } else if types.isRcKind(peerKind) {
+                        syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " is not supported for Rc values");
+                    } else if types.isSoaKind(peerKind) {
+                        syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " is not supported for SoA values");
+                    } else if types.isSimdKind(peerKind) {
+                        syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " is not supported for Simd values");
+                    } else if operator.text == "+" {
+                        syntax.failAt(source, operatorPosition, prefix, "cannot mix Int and String operands");
+                    } else {
+                        syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " requires Int operands");
+                    }
                 }
             }
         } else if operator.text == "and" or operator.text == "or" {
@@ -21404,16 +21752,27 @@ parseBinaryOperatorChain := fn(target: String, source: String, exprStart: Int, i
             }
         } else if operator.text == "**" {
             if not numeric.isNumericKind(left.kind) or not numeric.isNumericKind(right.kind) {
-                syntax.failAt(source, operatorPosition, prefix, "power requires Int or Float operands");
-            }
-            code := if target == ir.TARGET_C and (left.code.startsWithAt(0, "/*@CBLK:") or right.code.startsWithAt(0, "/*@CBLK:")) {
-                prep := cPrepareBinaryCblkOperands(left.kind, left.code, right.kind, right.code);
-                rawPow := ir.targetFloatPowerCode(target, ir.targetFloatOperandCode(target, left.kind, prep.lExpr), ir.targetFloatOperandCode(target, right.kind, prep.rExpr), operatorPosition);
-                cWrapBinaryCblkExpr(ir.VALUE_KIND_FLOAT, prep.stmts, rawPow, prep.drops)
+                powHook := resolveInterfaceBinaryOpImpl(target, source, operatorPosition, prefix, "**", left.kind, right.kind, expected, functions, inferMode);
+                if powHook.found {
+                    powCode := if inferMode {
+                        ""
+                    } else {
+                        emitInterfaceBinaryOpCall(target, powHook.isHost, powHook.hostFnKey, powHook.ifaceKey, powHook.runtime, left.kind, left.code, powHook.rhsKind, right.kind, right.code, powHook.outKind, operatorPosition)
+                    };
+                    left = (kind = powHook.outKind, code = powCode, intValue = 0, textValue = "", constant = false, next = right.next);
+                } else {
+                    syntax.failAt(source, operatorPosition, prefix, "power requires Int or Float operands");
+                }
             } else {
-                ir.targetFloatPowerCode(target, ir.targetFloatOperandCode(target, left.kind, left.code), ir.targetFloatOperandCode(target, right.kind, right.code), operatorPosition)
-            };
-            left = (kind = ir.VALUE_KIND_FLOAT, code = code, intValue = 0, textValue = "", constant = false, next = right.next);
+                code := if target == ir.TARGET_C and (left.code.startsWithAt(0, "/*@CBLK:") or right.code.startsWithAt(0, "/*@CBLK:")) {
+                    prep := cPrepareBinaryCblkOperands(left.kind, left.code, right.kind, right.code);
+                    rawPow := ir.targetFloatPowerCode(target, ir.targetFloatOperandCode(target, left.kind, prep.lExpr), ir.targetFloatOperandCode(target, right.kind, prep.rExpr), operatorPosition);
+                    cWrapBinaryCblkExpr(ir.VALUE_KIND_FLOAT, prep.stmts, rawPow, prep.drops)
+                } else {
+                    ir.targetFloatPowerCode(target, ir.targetFloatOperandCode(target, left.kind, left.code), ir.targetFloatOperandCode(target, right.kind, right.code), operatorPosition)
+                };
+                left = (kind = ir.VALUE_KIND_FLOAT, code = code, intValue = 0, textValue = "", constant = false, next = right.next);
+            }
         } else if (numeric.isSignedIntKind(left.kind) and numeric.isUnsignedIntKind(right.kind)) or (numeric.isUnsignedIntKind(left.kind) and numeric.isSignedIntKind(right.kind)) {
             syntax.failAt(source, operatorPosition, prefix, "cannot mix signed " + types.displayKind(left.kind) + " and unsigned " + types.displayKind(right.kind) + "; use explicit cast");
         } else if numeric.isIntKind(left.kind) and numeric.isIntKind(right.kind) {
@@ -21503,16 +21862,26 @@ parseBinaryOperatorChain := fn(target: String, source: String, exprStart: Int, i
                 ir.targetFloatBinaryCode(target, operator.text, ir.targetFloatOperandCode(target, left.kind, left.code), ir.targetFloatOperandCode(target, right.kind, right.code), operatorPosition)
             };
             left = (kind = floatKind, code = code, intValue = 0, textValue = "", constant = false, next = right.next);
-        } else if types.isListKind(left.kind) or types.isListKind(right.kind) {
-            syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " is not supported for list values");
-        } else if types.isMapKind(left.kind) or types.isMapKind(right.kind) {
-            syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " is not supported for map values");
-        } else if types.isSetKind(left.kind) or types.isSetKind(right.kind) {
-            syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " is not supported for set values");
-        } else if operator.text == "+" {
-            syntax.failAt(source, operatorPosition, prefix, "cannot mix Int and String operands");
         } else {
-            syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " requires Int operands");
+            binHook := resolveInterfaceBinaryOpImpl(target, source, operatorPosition, prefix, operator.text, left.kind, right.kind, expected, functions, inferMode);
+            if binHook.found {
+                binCode := if inferMode {
+                    ""
+                } else {
+                    emitInterfaceBinaryOpCall(target, binHook.isHost, binHook.hostFnKey, binHook.ifaceKey, binHook.runtime, left.kind, left.code, binHook.rhsKind, right.kind, right.code, binHook.outKind, operatorPosition)
+                };
+                left = (kind = binHook.outKind, code = binCode, intValue = 0, textValue = "", constant = false, next = right.next);
+            } else if types.isListKind(left.kind) or types.isListKind(right.kind) {
+                syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " is not supported for list values");
+            } else if types.isMapKind(left.kind) or types.isMapKind(right.kind) {
+                syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " is not supported for map values");
+            } else if types.isSetKind(left.kind) or types.isSetKind(right.kind) {
+                syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " is not supported for set values");
+            } else if operator.text == "+" {
+                syntax.failAt(source, operatorPosition, prefix, "cannot mix Int and String operands");
+            } else {
+                syntax.failAt(source, operatorPosition, prefix, "operator " + operator.text + " requires Int operands");
+            }
         }
         if inferMode and opMarkers =!= "" { left = ctx.withMarkers(left, opMarkers); }
     }
@@ -21584,7 +21953,7 @@ pub parseBinaryCtx := fn(target: String, source: String, position: Int, prefix: 
         syntax.failAt(source, start, prefix, "expected an Int, Float, String or Bool expression");
     }
     left = parsePostfixChain(target, source, start, left, expected, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, aliases);
-    left = parseBinaryOperatorChain(target, source, start, left, prefix, locals, functions, params, currentName, effectiveMinimum, ctxs, iifeDepth, inferMode, aliases);
+    left = parseBinaryOperatorChain(target, source, start, left, prefix, locals, functions, params, currentName, expected, effectiveMinimum, ctxs, iifeDepth, inferMode, aliases);
     if leaderStart >= 0 and left.kind =!= ir.VALUE_KIND_BOOL {
         syntax.failAt(source, leaderStart, prefix, "leading " + leaderText + " requires a Bool expression");
     }

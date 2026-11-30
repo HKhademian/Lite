@@ -214,9 +214,12 @@ pub ensureCustomHashKeyHooks := fn(target: String, kKind: String): (found: Bool,
     if cached.found { return cached; }
     fnvKind := interfaces.getFnvHasherKind();
     if fnvKind == "" { return emptyRes; }
-    eqMod := if target == ir.TARGET_TS { "lib$type$comparable" } else { "lib_s_type_s_comparable" };
     hMod := if target == ir.TARGET_TS { "lib$type$hashable" } else { "lib_s_type_s_hashable" };
-    eqImpl := types.findImplForConcrete(kKind, "Iface<" + eqMod + "#Equatable>");
+    var eqImpl := (found = false, implIdx = -1, bindingsEncoded = "");
+    loop types.coreContractCandidateKeys(target, "Equatable", "comparable") as eqK {
+        candEq := types.findImplForConcrete(kKind, "Iface<" + eqK + ">");
+        if candEq.found { eqImpl = candEq; break; }
+    }
     hImpl := types.findImplForConcrete(kKind, "Iface<" + hMod + "#Hashable>");
     if not eqImpl.found or not hImpl.found { return emptyRes; }
     resolveBinding := fn(implDef: interfaces.ImplDef, bindingsEnc: String, methodName: String, extraArg: String): String {
