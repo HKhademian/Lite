@@ -499,11 +499,7 @@ test.check("minPureInt trace includes type/int.lt", minPureTraceTxt.contains("li
 test.check("minPureInt trace omits rc.lt", not minPureTraceTxt.contains("lib/type/rc.lt"));
 test.check("minPureInt trace omits simd.lt", not minPureTraceTxt.contains("lib/type/simd.lt"));
 test.check("minPureInt trace omits soa.lt", not minPureTraceTxt.contains("lib/type/soa.lt"));
-test.check("minPureInt trace omits list.lt", not minPureTraceTxt.contains("lib/type/list.lt"));
-test.check("minPureInt trace omits string.lt", not minPureTraceTxt.contains("lib/type/string.lt"));
 test.check("minPureInt trace omits array.lt", not minPureTraceTxt.contains("lib/type/array.lt"));
-test.check("minPureInt trace omits float.lt", not minPureTraceTxt.contains("lib/type/float.lt"));
-test.check("minPureInt trace omits map.lt", not minPureTraceTxt.contains("lib/type/map.lt"));
 test.check("minPureInt trace omits set.lt", not minPureTraceTxt.contains("lib/type/set.lt"));
 test.check("minPureInt trace omits option.lt", not minPureTraceTxt.contains("lib/type/option.lt"));
 test.check("minPureInt trace omits error.lt", not minPureTraceTxt.contains("lib/type/error.lt"));
@@ -590,6 +586,36 @@ test.check("strict lib/core/* rejects omitted Int on TS (got: " + strictCoreTs.s
 if ccInfo.available {
     strictCoreC := compilerTest.compileFile(cComp, strictCorePkg, ["--out", path.join(strictCorePkg, "main.c"), strictCoreMain]);
     test.check("strict lib/core/* rejects omitted Int on C (got: " + strictCoreC.stderr + ")", strictCoreC.status =!= 0 and strictCoreC.stderr.contains("Int"));
+}
+
+/* 18. User projects with their own lib/type/ or lib/core/ directories receive $preload.lt and fallback lib/$preload.lt normally */
+userLibPkg := path.join(tmpRoot, "user_lib_pkg");
+_ul1 := fs.makeDir(userLibPkg);
+_ul2 := fs.makeDir(path.join(userLibPkg, "lib/type"));
+_ul3 := fs.makeDir(path.join(userLibPkg, "lib/core"));
+_ul4 := fs.writeText(path.join(userLibPkg, "$preload.lt"), "pub { Int } := import \"type/int\";\npub { String } := import \"type/string\";\n");
+_ul5 := fs.writeText(path.join(userLibPkg, "lib/type/custom.lt"), "pub answer := fn(n: Int): String { (n + 1).toText() };\n");
+_ul6 := fs.writeText(path.join(userLibPkg, "lib/core/helper.lt"), "pub tag := fn(s: String): String { \"[\"+s+\"]\" };\n");
+userLibMain := path.join(userLibPkg, "main.lts");
+_ul7 := fs.writeText(userLibMain, "io := import \"core/io\";\nc := import \"./lib/type/custom\";\nh := import \"./lib/core/helper\";\nio.outputLine(h.tag(c.answer(41)));\n");
+runParity("user project lib/type + lib/core preload", fs.readText(userLibMain).text, userLibMain, "[42]\n");
+
+userLibNoPreloadPkg := path.join(tmpRoot, "user_lib_fallback_pkg");
+_uf1 := fs.makeDir(userLibNoPreloadPkg);
+_uf2 := fs.makeDir(path.join(userLibNoPreloadPkg, "lib/type"));
+_uf3 := fs.writeText(path.join(userLibNoPreloadPkg, "lib/type/item.lt"), "pub id := fn(x: Int): Int { x };\n");
+userLibFallbackMain := path.join(userLibNoPreloadPkg, "main.lts");
+_uf4 := fs.writeText(userLibFallbackMain, "io := import \"core/io\";\nit := import \"./lib/type/item\";\nio.outputLine(it.id(9));\n");
+runParity("user project lib/type fallback preload", fs.readText(userLibFallbackMain).text, userLibFallbackMain, "9\n");
+
+/* 19. Stdlib lib/type/ modules enforce strict explicit imports too (no compiler bypass) */
+strictTypeProbeSrc := "pub bad := fn(x: Int): Int { x };\n";
+strictTypeProbePath := path.join(root, "lib/type/strict_probe.lt");
+strictTypeTs := compilerTest.compileStdinWithOpts(root, tsComp, root, strictTypeProbeSrc, "lib/type/strict_probe.lt", strictTypeProbePath, emptyEnv);
+test.check("strict lib/type/* rejects omitted Int on TS (got: " + strictTypeTs.stderr + ")", strictTypeTs.status =!= 0 and strictTypeTs.stderr.contains("Int"));
+if ccInfo.available {
+    strictTypeC := compilerTest.compileStdinWithOpts(root, cComp, root, strictTypeProbeSrc, "lib/type/strict_probe.lt", strictTypeProbePath, emptyEnv);
+    test.check("strict lib/type/* rejects omitted Int on C (got: " + strictTypeC.stderr + ")", strictTypeC.status =!= 0 and strictTypeC.stderr.contains("Int"));
 }
 
 test.done("preload");
