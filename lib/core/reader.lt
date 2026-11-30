@@ -8,6 +8,7 @@
 
 io := import "core/io";
 { Closer } := import "core/closer";
+{ Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { Byte } := import "type/uint";
