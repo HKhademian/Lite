@@ -1,6 +1,10 @@
 /* Provisional bootstrap test assertions. Not an official standard library. */
 
 io := import "core/io";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
 
 /** Reports `FAIL name` and exits 2 unless `condition` is true. */
 pub check := fn(name: String, condition: Bool): Unit {

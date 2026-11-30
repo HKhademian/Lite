@@ -1,5 +1,8 @@
 /* Provisional bootstrap source-position support. Not an official standard library. */
 
+{ Int } := import "type/int";
+{ String } := import "type/string";
+
 /** Clamps one offset into the inclusive range `0..text.length(source)`. */
 pub clampPosition := fn(source: String, position: Int): Int {
     size := source.length();

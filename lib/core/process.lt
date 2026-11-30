@@ -2,6 +2,10 @@
 
 file := import "core/file";
 io := import "core/io";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 /** Returns the current process working directory. */
 pub cwd := fn(): String #host;

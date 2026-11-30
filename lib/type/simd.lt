@@ -2,6 +2,8 @@
 
 sliceLib := import "./slice";
 uintLib := import "./uint";
+{ Int, Int8, Int16, Int32 } := import "./int";
+{ Float, Float32 } := import "./float";
 
 /** Host-provided fixed-width portable SIMD vector type `Simd<T, N>`. */
 pub Simd := distinct<T: Type, N: Int> #host;

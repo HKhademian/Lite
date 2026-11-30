@@ -2,6 +2,7 @@
 
 { Integer } := import "./number";
 { Floating } := import "./float";
+{ Bool } := import "./bool";
 
 /** Three-way total-ordering comparison result (`Less`, `Equal`, `Greater`). */
 pub Ordering := enum {
@@ -87,7 +88,7 @@ pub impl Ordering as Comparable {
 
 /* --- Built-in scalar conformances --- */
 
-pub impl Integer | Floating | Bool | String as Equatable #host;
+pub impl Integer | Floating | Bool as Equatable #host;
 pub impl Integer as Comparable #host;
 
 pub impl Floating as Comparable {
@@ -106,12 +107,5 @@ pub impl Floating as Comparable {
 pub impl Bool as Comparable {
     cmp := fn(self: Self, other: Self): Ordering {
         if self == other { Ordering.Equal } else if not self { Ordering.Less } else { Ordering.Greater }
-    };
-};
-
-pub impl String as Comparable {
-    cmp := fn(self: Self, other: Self): Ordering {
-        d := self.compare(other);
-        if d < 0 { Ordering.Less } else if d > 0 { Ordering.Greater } else { Ordering.Equal }
     };
 };

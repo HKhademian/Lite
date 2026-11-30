@@ -1,6 +1,11 @@
 /* Standard text-parsing contract (`Parsable`) with built-in primitive conformances. */
 
 { Option } := import "./option";
+{ Bool } := import "./bool";
+{ Int, SignedInt8, SignedInt16, SignedInt32, SignedInt64 } := import "./int";
+{ UnsignedInt8, UnsignedInt16, UnsignedInt32, UnsignedInt64 } := import "./uint";
+{ Float32, Float64 } := import "./float";
+{ String } := import "./string";
 
 /** Value parsing contract from textual input (`Option<Self>`). */
 pub Parsable := interface {

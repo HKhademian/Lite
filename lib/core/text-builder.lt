@@ -1,5 +1,10 @@
 /* List-backed O(n) nominal text builder utility. Zero-initialize with `mut b: tb.TextBuilder;`. */
 
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
 /** Buffered string builder backed by a list of chunks and a single final concatenation. */
 pub TextBuilder := record {
     chunks: List<String>;

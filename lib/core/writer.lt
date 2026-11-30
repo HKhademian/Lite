@@ -9,7 +9,12 @@
 io := import "core/io";
 tb := import "core/text-builder";
 { Closer } := import "core/closer";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
 { Byte } := import "type/uint";
+{ String } := import "type/string";
+{ List } := import "type/list";
 { Slice } := import "type/slice";
 { Error } := import "type/error";
 

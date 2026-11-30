@@ -1,6 +1,8 @@
 /* Standard display (`Formattable`) and diagnostic (`Debug`) text-formatting contracts. */
 
 { Number } := import "./number";
+{ Bool } := import "./bool";
+{ String } := import "./string";
 { Error } := import "./error";
 
 /** Human-readable display formatting contract. */

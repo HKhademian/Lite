@@ -1,6 +1,8 @@
 /* Standard duplication (`Cloneable`) and default-construction (`Defaultable`) contracts. */
 
 { Number } := import "./number";
+{ Bool } := import "./bool";
+{ String } := import "./string";
 { Option } := import "./option";
 { List } := import "./list";
 { Array } := import "./array";

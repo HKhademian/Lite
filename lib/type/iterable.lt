@@ -9,6 +9,7 @@
 
 { Option } := import "./option";
 { Range } := import "./indexable";
+{ Array } := import "./array";
 { List } := import "./list";
 { Map } := import "./map";
 { Set } := import "./set";

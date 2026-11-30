@@ -2,7 +2,8 @@
 
 integer := import "./int";
 { Byte } := import "./uint";
-_list := import "./list";
+{ List } := import "./list";
+{ Ordering, Equatable, Comparable } := import "./comparable";
 sliceLib := import "./slice";
 
 /** Host-provided immutable UTF-8 scalar string primitive. */
@@ -736,4 +737,15 @@ pub String.replaceAll := fn(source: Self, needle: Self, replacement: Self): Self
     }
     if pos < srcLen { mut parts.pushBack(source.slice(pos, srcLen)); }
     parts.join("")
+};
+
+/** Host-provided structural value equality conformance for `String`. */
+pub impl String as Equatable #host;
+
+/** Lexicographic total-ordering conformance for `String`. */
+pub impl String as Comparable {
+    cmp := fn(self: Self, other: Self): Ordering {
+        d := self.compare(other);
+        if d < 0 { Ordering.Less } else if d > 0 { Ordering.Greater } else { Ordering.Equal }
+    };
 };

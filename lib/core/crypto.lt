@@ -3,8 +3,13 @@
 diag := import "core/diag";
 file := import "core/file";
 io := import "core/io";
-text := import "type/string";
-{ Byte } := import "type/uint";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ Array } := import "type/array";
+{ List } := import "type/list";
+{ Byte, UnsignedInt32, UnsignedInt64 } := import "type/uint";
 
 BYTE_MAX := cast<Int>(Byte.MAX);
 BYTE_MASK_U64 := cast<UnsignedInt64>(Byte.MAX);

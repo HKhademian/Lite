@@ -1,6 +1,9 @@
 /* Explicit byte-buffer allocator contract (`Allocator`). */
 
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
 { Byte } := import "type/uint";
+{ List } := import "type/list";
 
 /** Explicit byte-buffer allocator interface with reset capability. */
 pub Allocator := interface {

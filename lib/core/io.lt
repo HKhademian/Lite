@@ -1,5 +1,12 @@
 /* Provisional core host signatures and target-independent synchronous streams. This module adds no host authority by itself. */
 
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
 /** Opaque nominal handle to a synchronous byte/text input source (`"stdin"`, `"buffer"`, `"file"`, or `"error"`). */
 pub Reader := distinct (kind: String, handle: Int);
 

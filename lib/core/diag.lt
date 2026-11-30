@@ -1,6 +1,9 @@
 /* Provisional bootstrap diagnostic support. Not an official standard library. */
 
 io := import "core/io";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ String } := import "type/string";
 
 /** Process status used for source, type and unsupported-feature diagnostics. */
 diagnosticExit := 2;

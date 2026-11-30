@@ -1,5 +1,8 @@
 /* Provisional core host time signatures and pure-Lite calendar derivations. This module adds no host authority by itself. */
 
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
 
 /** Returns monotonic elapsed time in nanoseconds suitable for duration measurements. */
 pub monotonicNs := fn(): Int #host;

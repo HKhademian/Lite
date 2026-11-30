@@ -1,8 +1,11 @@
 /* Standard hashing contracts (`Hasher`, `Hashable`) and FNV-1a 64-bit hasher (`FnvHasher`). */
 
-{ SignedInteger } := import "./int";
-{ UnsignedInteger, Byte } := import "./uint";
-{ Floating } := import "./float";
+{ Unit } := import "./unit";
+{ Bool } := import "./bool";
+{ Int, SignedInteger } := import "./int";
+{ UnsignedInteger, UnsignedInt64, Byte } := import "./uint";
+{ Floating, Float64 } := import "./float";
+{ String } := import "./string";
 { Slice } := import "./slice";
 
 /** Stateful byte-stream hasher contract. */

@@ -8,7 +8,12 @@
 
 io := import "core/io";
 { Closer } := import "core/closer";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
 { Byte } := import "type/uint";
+{ String } := import "type/string";
+{ Array } := import "type/array";
+{ List } := import "type/list";
 { Slice } := import "type/slice";
 { Option } := import "type/option";
 { Error } := import "type/error";
