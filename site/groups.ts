@@ -455,7 +455,7 @@ export const showcaseSamples: readonly ShowcaseSample[] = [
     id: 'word-frequency',
     group: 'programs',
     title: 'Word frequency',
-    note: 'Count space-delimited token occurrences using type/list searches.',
+    note: 'Count space-delimited token occurrences with a Map<String, Int> and type/map lookups.',
     file: 'samples/programs/text/word-frequency.lts',
     args: [],
     stdin: '',

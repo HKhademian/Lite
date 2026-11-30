@@ -10,7 +10,7 @@ For core language-specification examples (`001`–`024`), see [language/examples
 - [primes-sieve](lite://play/primes-sieve) — Prime generation up to 50 with `mut List<Int>`.
 - [binary-search](lite://play/binary-search) — Binary search returning an `Option<Int>` result.
 - [caesar-cipher](lite://play/caesar-cipher) — ASCII Caesar cipher round-trip over `type/string`.
-- [word-frequency](lite://play/word-frequency) — Word frequency counter via `type/list`.
+- [word-frequency](lite://play/word-frequency) — Word frequency counter scanning tokens into a `Map<String, Int>`.
 - [persian-bookshelf](lite://play/persian-bookshelf) — Native Persian identifiers, nominal records, helper functions, and loops.
 - [unicode-scripts](lite://play/unicode-scripts) — Real Unicode identifiers and UTF-8 lengths across eight approved scripts.
 - [utf8-char-inspector](lite://play/utf8-char-inspector) — Unicode scalar code points, UTF-8 byte lengths, and round-trips.
