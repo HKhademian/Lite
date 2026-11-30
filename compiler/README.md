@@ -41,6 +41,26 @@ For the compiler data-structure, C11 string runtime, and v2 tokenized/typed-IR
 pipeline roadmap, see
 [compiler architecture and performance roadmap](lite://repo/compiler/architecture-roadmap.md).
 
+## Builtin declaration markers
+
+Place `#host` after a top-level function or type operation's complete
+signature. A function with a Lite body follows ordinary checking and
+evaluation. The bodyless `#host;` form requires a matching binding in a
+verified host module.
+
+For a record, enum, or interface, place the marker after the type parameters
+and any enum backing type, before the body. A distinct type places it before
+its representation, as in `distinct<T: Type> #host T`. An inline conformance
+places it before the block, as in `impl T as I #host { … }`. That marker
+belongs to the conformance. Bodyless `distinct #host;` and `impl T as I #host;`
+retain their existing binding checks. The marker takes no arguments and can
+appear once per declaration.
+
+The compiler records marker status on the original declaration, which
+remains the same through a selective rename or re-export. The
+[builtin inventory](reports/type-owned-declarations-baseline.md) records the
+dispatch paths that still need to move to explicit declaration selection.
+
 ## Bootstrap source subset
 
 Follow the [compiler development guidelines](lite://repo/.agents/rules/compiler-development.md)

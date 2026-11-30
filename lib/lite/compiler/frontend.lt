@@ -944,56 +944,32 @@ rejectMisplacedTag := fn(source: String, position: Int, prefix: String, message:
 /** Rejects an unparenthesized `@tag { ... }` at the start of a header condition while preserving `@tag.field` metadata reads. */
 rejectHeaderBlockTag := fn(source: String, position: Int, prefix: String, constructName: String): Unit { syntax.rejectHeaderBlockTag(source, position, prefix, constructName); };
 
-/** Probes a top-level fn/type-op `#host;` terminator in prepass. */
-probeHostTerminator := fn(source: String, position: Int, prefix: String): (isHost: Bool, semiAt: Int) {
+/** Parses an optional #host marker and distinguishes a Lite body from a required host binding. */
+parseHostDirective := fn(source: String, position: Int, prefix: String, moduleIdentity: String): (marked: Bool, requiresBinding: Bool, next: Int) {
     size := source.length();
-    pos := skipTrivia(source, position, prefix);
-    if pos < size and source.at(pos) == "#" {
-        tagPos := skipTrivia(source, pos + 1, prefix);
-        if tagPos < size and source.at(tagPos).isNameStart() {
-            tagEnd := source.skipName(tagPos);
-            if source.slice(tagPos, tagEnd) == "host" {
-                afterTag := skipTrivia(source, tagEnd, prefix);
-                if afterTag < size and source.at(afterTag) == ";" {
-                    return (isHost = true, semiAt = afterTag);
-                }
-            }
-        }
+    if position < size and source.at(position) == ";" {
+        failAt(source, position, prefix, "bodyless function declarations require #host; and are only allowed in host modules or interface definitions");
     }
-    (isHost = false, semiAt = -1)
-};
-
-/** Parses an optional `#host;` terminator after a top-level function header, enforcing host-module scope and rejecting bare bodyless `;`. */
-parseHostDirective := fn(source: String, position: Int, prefix: String, moduleIdentity: String): (isHost: Bool, next: Int) {
-    size := source.length();
-    pos := skipTrivia(source, position, prefix);
-    if pos < size and source.at(pos) == ";" {
-        failAt(source, pos, prefix, "bodyless function declarations require #host; and are only allowed in host modules or interface definitions");
+    if position >= size or source.at(position) =!= "#" {
+        return (marked = false, requiresBinding = false, next = position);
     }
-    if pos < size and source.at(pos) == "#" {
-        tagPos := skipTrivia(source, pos + 1, prefix);
+    afterTag := syntax.probeHostMarker(source, position, prefix);
+    if afterTag == position {
+        tagPos := skipTrivia(source, position + 1, prefix);
         if tagPos >= size or not source.at(tagPos).isNameStart() {
-            failAt(source, pos, prefix, "expected attribute name after #");
+            failAt(source, position, prefix, "expected attribute name after #");
         }
-        tagEnd := source.skipName(tagPos);
-        tagName := source.slice(tagPos, tagEnd);
-        if tagName =!= "host" {
-            failAt(source, pos, prefix, "unknown function attribute #" + tagName);
-        }
-        if not isHostModuleIdentity(moduleIdentity) {
-            failAt(source, pos, prefix, "#host declarations are only allowed in core/type/external/gfx host modules");
-        }
-        afterTag := skipTrivia(source, tagEnd, prefix);
-        if afterTag < size and source.at(afterTag) == "(" {
-            failAt(source, afterTag, prefix, "#host does not take arguments");
-        }
-        if afterTag < size and source.at(afterTag) == "{" {
-            failAt(source, afterTag, prefix, "#host declaration cannot have a body; terminate with ;");
-        }
-        afterSemi := expectSymbol(source, afterTag, ";", prefix);
-        return (isHost = true, next = skipTrivia(source, afterSemi, prefix));
+        failAt(source, position, prefix, "unknown function attribute #" + source.slice(tagPos, source.skipName(tagPos)));
     }
-    (isHost = false, next = pos)
+    if afterTag < size and source.at(afterTag) == "{" {
+        return (marked = true, requiresBinding = false, next = afterTag);
+    }
+    syntax.validateHostMarker(source, afterTag, prefix);
+    if not isHostModuleIdentity(moduleIdentity) {
+        failAt(source, position, prefix, "#host declarations are only allowed in core/type/external/gfx host modules");
+    }
+    afterSemi := expectSymbol(source, afterTag, ";", prefix);
+    (marked = true, requiresBinding = true, next = skipTrivia(source, afterSemi, prefix))
 };
 
 /** True when `parsed` encodes Pass 1 exit markers in `textValue`. */
@@ -1715,8 +1691,11 @@ aliases: List<AliasDecl>, moduleKey: String, name: String): (def: interfaces.Int
     } else {
         "Iface<" + ifaceKey + ">"
     };
-    var cursor := skipTrivia(source, gp.next, prefix);
-    cursor = expectSymbol(source, cursor, "{", prefix);
+    markerAt := skipTrivia(source, gp.next, prefix);
+    afterMarker := syntax.probeHostMarker(source, markerAt, prefix);
+    markedHost := afterMarker =!= markerAt;
+    if markedHost { syntax.validateHostMarker(source, afterMarker, prefix); }
+    var cursor := expectSymbol(source, afterMarker, "{", prefix);
     mut scopedAliases: List<AliasDecl> = types.withSelfAlias(aliases, "$Kind:Self", 0);
     mut assocTypes: List<interfaces.InterfaceAssocType> = [];
     mut facts: List<interfaces.InterfaceFact> = [];
@@ -2017,6 +1996,7 @@ aliases: List<AliasDecl>, moduleKey: String, name: String): (def: interfaces.Int
         declAt = nameStart
     };
     interfaces.registerInterface(def);
+    if markedHost { types.markHostType(selfIfaceKind); }
     afterEnd := skipTrivia(source, cursor, prefix);
     (def = def, resolvedCode = resolvedCode, afterEnd = afterEnd)
 };
@@ -3094,14 +3074,15 @@ functions: List<FunctionInfo>, functionParams: List<String>): List<ParsedImplHea
     }
     ifaceDef := interfaces.getInterface(ifaceIdx);
     ifaceArgsCsv := types.ifaceArgsOf(ifaceParsed.kind).join(",");
-    delimPos := skipTrivia(source, headerEndPos, prefix);
-    isHostImpl := delimPos < size and source.startsWithAt(delimPos, "#host") and
-    (delimPos + 5 >= size or not source.at(delimPos + 5).isNameContinue());
-    if isHostImpl {
+    markerAt := skipTrivia(source, headerEndPos, prefix);
+    delimPos := syntax.probeHostMarker(source, markerAt, prefix);
+    markedHost := delimPos =!= markerAt;
+    if markedHost { syntax.validateHostMarker(source, delimPos, prefix); }
+    if markedHost and (delimPos >= size or source.at(delimPos) =!= "{") {
         if not isHostModuleIdentity(moduleIdentity) {
-            failAt(source, delimPos, prefix, "#host impl declarations are only allowed in host modules");
+            failAt(source, markerAt, prefix, "#host impl declarations are only allowed in host modules");
         }
-        afterHostSemi := expectSymbol(source, skipTrivia(source, delimPos + 5, prefix), ";", prefix);
+        afterHostSemi := expectSymbol(source, delimPos, ";", prefix);
         afterEnd := skipTrivia(source, afterHostSemi, prefix);
         targetKind := targetParsed.kind;
         if types.isGenericParamName(implGenericParams, targetKind) {
@@ -3173,6 +3154,7 @@ functions: List<FunctionInfo>, functionParams: List<String>): List<ParsedImplHea
             declModule = moduleKey,
             declAt = implStart
         };
+        interfaces.markHostImpl(implKey);
         return [ParsedImplHeader {
             isInline = false, afterEnd = afterEnd, bodyFirstPos = afterEnd, braceEndPos = -1,
             implDef = def, implKey = implKey, implGenericParams = implGenericParams, targetKind = targetKind, runtimeTag = "",
@@ -3193,13 +3175,16 @@ functions: List<FunctionInfo>, functionParams: List<String>): List<ParsedImplHea
         loop members as memKind {
             one := parseSingleImplTarget(source, implStart, targetStart, delimPos, prefix, aliases, moduleKey, moduleIdentity, isPub,
             functions, functionParams, implGenericParams, ifaceDef, ifaceParsed.kind, ifaceArgsCsv, memKind, true, "u" + mi.toText() + "$");
+            if markedHost { interfaces.markHostImpl(one.implKey); }
             mut expanded.pushBack(one);
             mi = mi + 1;
         }
         return expanded;
     }
-    out: List<ParsedImplHeader> = [parseSingleImplTarget(source, implStart, targetStart, delimPos, prefix, aliases, moduleKey, moduleIdentity, isPub,
-    functions, functionParams, implGenericParams, ifaceDef, ifaceParsed.kind, ifaceArgsCsv, targetParsed.kind, false, "")];
+    one := parseSingleImplTarget(source, implStart, targetStart, delimPos, prefix, aliases, moduleKey, moduleIdentity, isPub,
+    functions, functionParams, implGenericParams, ifaceDef, ifaceParsed.kind, ifaceArgsCsv, targetParsed.kind, false, "");
+    if markedHost { interfaces.markHostImpl(one.implKey); }
+    out: List<ParsedImplHeader> = [one];
     out
 };
 
@@ -3918,13 +3903,15 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             ovOrd := existingCands.length();
                             ovSuffix := if ovOrd > 0 { "$ov" + ovOrd.toText() } else { "" };
                             afterHdr := skipTrivia(source, header.next, prefix);
-                            preHost := probeHostTerminator(source, afterHdr, prefix);
-                            if not dupSig and preHost.isHost {
+                            bodyAt := syntax.probeHostMarker(source, afterHdr, prefix);
+                            markedHost := bodyAt =!= afterHdr;
+                            if not dupSig and markedHost and bodyAt < size and source.at(bodyAt) == ";" {
                                 hostRuntime := builtinsAbi.coreHostFunction(moduleIdentity, fnName, header.params, header.result);
                                 if publishedFunctions.has(fnName) and hostRuntime =!= "" {
-                                    comptimeEval.registerFnDef(hostRuntime, fnName, moduleKey, moduleIdentity, source, prefix, fnAt, preHost.semiAt, header.params, header.count, header.result, true, aliases);
+                                    comptimeEval.registerFnDef(hostRuntime, fnName, moduleKey, moduleIdentity, source, prefix, fnAt, bodyAt, header.params, header.count, header.result, true, aliases);
                                     contexts.registerFnContext(hostRuntime, contexts.extractCtxKindFromParams(header.params));
                                     overloads.registerFnSig(hostRuntime, sigKey, header.genericType, header.params);
+                                    overloads.markHostFunction(hostRuntime);
                                     mut functions.pushBack((name = fnName, runtime = hostRuntime, result = header.result,
                                     first = parameterTotal, count = header.count, declAt = fnAt));
                                     loop splitPipeEntries(header.params, header.count) as hp {
@@ -3932,9 +3919,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                         parameterTotal = parameterTotal + 1;
                                     }
                                 }
-                            } else if not dupSig and header.count >= 0 and afterHdr < size and source.at(afterHdr) == "{" {
+                            } else if not dupSig and header.count >= 0 and bodyAt < size and source.at(bodyAt) == "{" {
                                 var fnRuntime := moduleFunctionRuntime(target, moduleKey, fnName + ovSuffix);
-                                bodyEndFuture := skipBraceBlock(source, afterHdr + 1, prefix);
+                                bodyEndFuture := skipBraceBlock(source, bodyAt + 1, prefix);
                                 if header.genericType =!= "" {
                                     tplKey := moduleKey + "#" + fnName + ovSuffix;
                                     fnRuntime = "$gen:" + tplKey;
@@ -3942,15 +3929,16 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                     key = tplKey, qualName = fnName + ovSuffix, typeOpKey = "",
                                     moduleKey = moduleKey, moduleIdentity = moduleIdentity,
                                     prefix = prefix, source = source,
-                                    bodyStart = afterHdr + 1, bodyEnd = bodyEndFuture, declAt = fnAt,
+                                    bodyStart = bodyAt + 1, bodyEnd = bodyEndFuture, declAt = fnAt,
                                     genericParams = header.genericType, params = header.params,
                                     paramCount = header.count, result = header.result,
                                     selfTarget = "", isPub = publishedFnAts.has(fnAt)
                                     ));
                                 }
-                                comptimeEval.registerFnDef(fnRuntime, fnName, moduleKey, moduleIdentity, source, prefix, afterHdr + 1, bodyEndFuture - 1, header.params, header.count, header.result, false, aliases);
+                                comptimeEval.registerFnDef(fnRuntime, fnName, moduleKey, moduleIdentity, source, prefix, bodyAt + 1, bodyEndFuture - 1, header.params, header.count, header.result, false, aliases);
                                 contexts.registerFnContext(fnRuntime, contexts.extractCtxKindFromParams(header.params));
                                 overloads.registerFnSig(fnRuntime, sigKey, header.genericType, header.params);
+                                if markedHost { overloads.markHostFunction(fnRuntime); }
                                 (mut functions).pushBack((name = fnName, runtime = fnRuntime, result = header.result,
                                 first = parameterTotal, count = header.count, declAt = fnAt));
                                 loop splitPipeEntries(header.params, header.count) as hp {
@@ -3993,13 +3981,15 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             ovOrd := existingOpCands.length();
                             ovSuffix := if ovOrd > 0 { "$ov" + ovOrd.toText() } else { "" };
                             afterHdr := skipTrivia(source, header.next, prefix);
-                            preOpHost := probeHostTerminator(source, afterHdr, prefix);
-                            if not dupOpSig and preOpHost.isHost {
+                            bodyAt := syntax.probeHostMarker(source, afterHdr, prefix);
+                            markedHost := bodyAt =!= afterHdr;
+                            if not dupOpSig and markedHost and bodyAt < size and source.at(bodyAt) == ";" {
                                 hostRuntime := builtinsAbi.coreHostFunction(moduleIdentity, qualName, header.params, header.result);
                                 if publishedTypeOps.has(qualName) and hostRuntime =!= "" {
-                                    comptimeEval.registerFnDef(hostRuntime, qualName, moduleKey, moduleIdentity, source, prefix, opAt, preOpHost.semiAt, header.params, header.count, header.result, true, aliases);
+                                    comptimeEval.registerFnDef(hostRuntime, qualName, moduleKey, moduleIdentity, source, prefix, opAt, bodyAt, header.params, header.count, header.result, true, aliases);
                                     contexts.registerFnContext(hostRuntime, contexts.extractCtxKindFromParams(header.params));
                                     overloads.registerFnSig(hostRuntime, sigKey, header.genericType, header.params);
+                                    overloads.markHostFunction(hostRuntime);
                                     overloads.registerFnOwnerPattern(hostRuntime, owner.ownerPattern);
                                     mut functions.pushBack((name = typeOpKey, runtime = hostRuntime, result = header.result,
                                     first = parameterTotal, count = header.count, declAt = opAt));
@@ -4008,9 +3998,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                         parameterTotal = parameterTotal + 1;
                                     }
                                 }
-                            } else if not dupOpSig and afterHdr < size and source.at(afterHdr) == "{" {
+                            } else if not dupOpSig and bodyAt < size and source.at(bodyAt) == "{" {
                                 var fnRuntime := moduleFunctionRuntime(target, moduleKey, qualName + ovSuffix);
-                                opBodyEndFuture := skipBraceBlock(source, afterHdr + 1, prefix);
+                                opBodyEndFuture := skipBraceBlock(source, bodyAt + 1, prefix);
                                 if header.genericType =!= "" {
                                     tplKey := moduleKey + "#" + qualName + ovSuffix;
                                     fnRuntime = "$gen:" + tplKey;
@@ -4018,18 +4008,19 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                     key = tplKey, qualName = qualName + ovSuffix, typeOpKey = typeOpKey,
                                     moduleKey = moduleKey, moduleIdentity = moduleIdentity,
                                     prefix = prefix, source = source,
-                                    bodyStart = afterHdr + 1, bodyEnd = opBodyEndFuture, declAt = opAt,
+                                    bodyStart = bodyAt + 1, bodyEnd = opBodyEndFuture, declAt = opAt,
                                     genericParams = header.genericType, params = header.params,
                                     paramCount = header.count, result = header.result,
                                     selfTarget = owner.selfTarget, isPub = publishedTypeOpAts.has(opAt)
                                     ));
                                 }
-                                comptimeEval.registerFnDef(fnRuntime, qualName, moduleKey, moduleIdentity, source, prefix, afterHdr + 1, opBodyEndFuture - 1, header.params, header.count, header.result, false, aliases);
+                                comptimeEval.registerFnDef(fnRuntime, qualName, moduleKey, moduleIdentity, source, prefix, bodyAt + 1, opBodyEndFuture - 1, header.params, header.count, header.result, false, aliases);
                                 if owner.isAliasTarget {
                                     comptimeEval.registerAliasOpFn(moduleKey, owner.aliasTargetKind, oName, fnRuntime);
                                 }
                                 contexts.registerFnContext(fnRuntime, contexts.extractCtxKindFromParams(header.params));
                                 overloads.registerFnSig(fnRuntime, sigKey, header.genericType, header.params);
+                                if markedHost { overloads.markHostFunction(fnRuntime); }
                                 overloads.registerFnOwnerPattern(fnRuntime, owner.ownerPattern);
                                 (mut functions).pushBack((name = typeOpKey, runtime = fnRuntime, result = header.result,
                                 first = parameterTotal, count = header.count, declAt = opAt));
@@ -7209,19 +7200,23 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             if not gp.ok {
                 failAt(source, gp.errPos, prefix, gp.errMsg);
             }
-            targetStart := skipTrivia(source, gp.next, prefix);
-            isHostDecl := targetStart + 5 <= size and source.startsWithAt(targetStart, "#host") and
-            (targetStart + 5 >= size or not source.at(targetStart + 5).isNameContinue());
-            if isHostDecl {
-                if depth > 0 or blockCount > 0 or not moduleIdentity.startsWithAt(0, "lite.type.") {
-                    failAt(source, targetStart, prefix, "#host type declarations are only allowed at top level in lib/type/* host modules");
+            markerAt := skipTrivia(source, gp.next, prefix);
+            targetStart := syntax.probeHostMarker(source, markerAt, prefix);
+            markedHost := targetStart =!= markerAt;
+            if markedHost {
+                if syntax.probeHostMarker(source, targetStart, prefix) =!= targetStart {
+                    failAt(source, targetStart, prefix, "duplicate #host attribute");
                 }
-                afterHost := skipTrivia(source, targetStart + 5, prefix);
-                if afterHost < size and source.at(afterHost) == "(" {
-                    failAt(source, afterHost, prefix, "#host does not take arguments");
+                if depth > 0 or blockCount > 0 {
+                    failAt(source, markerAt, prefix, "#host type declarations are only allowed at top level");
                 }
-                afterHostStmt := consumeStatementEnd(source, afterHost, prefix);
-                if afterHostStmt < 0 { failAt(source, afterHost, prefix, "expected ; after #host distinct declaration " + name); }
+            }
+            if markedHost and (targetStart >= size or source.at(targetStart) == ";") {
+                if not moduleIdentity.startsWithAt(0, "lite.type.") {
+                    failAt(source, markerAt, prefix, "#host type declarations are only allowed at top level in lib/type/* host modules");
+                }
+                afterHostStmt := consumeStatementEnd(source, targetStart, prefix);
+                if afterHostStmt < 0 { failAt(source, targetStart, prefix, "expected ; after #host distinct declaration " + name); }
                 hostRes := types.resolveHostTypeTarget(moduleIdentity, name, gp.hasParams);
                 if not hostRes.ok {
                     failAt(source, nameStart, prefix, hostRes.error);
@@ -7230,12 +7225,13 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 if hostAliasIdx >= 0 {
                     aliases[hostAliasIdx] = (name = name, target = hostRes.target, at = aliases[hostAliasIdx].at, end = aliases[hostAliasIdx].end, depth = depth);
                 }
+                emitHostCode := if hostRes.target.startsWithAt(0, "$Kind:") {
+                    hostRes.target.slice(6, hostRes.target.length())
+                } else {
+                    hostRes.target
+                };
+                types.markHostType(emitHostCode);
                 if depth == 0 and blockCount == 0 and publishedTypes.has(name) {
-                    emitHostCode := if hostRes.target.startsWithAt(0, "$Kind:") {
-                        hostRes.target.slice(6, hostRes.target.length())
-                    } else {
-                        hostRes.target
-                    };
                     var hasExistingPub := false;
                     loop items as existingItem {
                         if existingItem.kind == ITEM_KIND_PUBLIC_TYPE and existingItem.name == name {
@@ -7280,6 +7276,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             } else {
                 resolveTypeText(source, targetStart, prefix, aliasesUpToDepth(aliases, depth), aliasEntry.target, seenDistinct)
             };
+            if markedHost { types.markHostType(resolvedDistinct); }
             if depth == 0 and blockCount == 0 and publishedTypes.has(name) {
                 mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = name, runtime = "", code = resolvedDistinct,
                 intValue = 0, textValue = ""));
@@ -7397,6 +7394,12 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             } else {
                 resolveTypeText(source, afterDefinition, prefix, aliasesUpToDepth(aliases, depth), aliasEntry.target, emptySeen)
             };
+            if enumAttr.markedHost {
+                if depth > 0 or blockCount > 0 {
+                    failAt(source, enumAttrPos, prefix, "#host type declarations are only allowed at top level");
+                }
+                types.markHostType(resolvedEnum);
+            }
             if depth == 0 and blockCount == 0 and publishedTypes.has(name) {
                 mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = name, runtime = "", code = resolvedEnum,
                 intValue = 0, textValue = ""));
@@ -7677,12 +7680,12 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     position = skipTrivia(source, header.next, prefix);
                     rejectMisplacedTag(source, position, prefix, "unexpected block tag in function header");
                     opHostDir := parseHostDirective(source, position, prefix, moduleIdentity);
-                    if opHostDir.isHost {
+                    position = opHostDir.next;
+                    if opHostDir.requiresBinding {
                         hostRuntime := builtinsAbi.coreHostFunction(moduleIdentity, qualName, header.params, header.result);
                         if not publishedTypeOps.has(qualName) or hostRuntime == "" {
                             failAt(source, nameStart, prefix, "bodyless type operation " + qualName + " has no matching core host binding");
                         }
-                        position = opHostDir.next;
                         if not wasPreRegisteredOp {
                             mut functions.pushBack((name = typeOpKey, runtime = hostRuntime, result = header.result,
                             first = parameterTotal, count = header.count, declAt = nameStart));
@@ -7693,6 +7696,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         }
                         contexts.registerFnContext(hostRuntime, contexts.extractCtxKindFromParams(header.params));
                         overloads.registerFnSig(hostRuntime, opSigKey, header.genericType, header.params);
+                        overloads.markHostFunction(hostRuntime);
                         overloads.registerFnOwnerPattern(hostRuntime, owner.ownerPattern);
                         comptimeEval.registerFnDef(hostRuntime, qualName, moduleKey, moduleIdentity, source, prefix, nameStart, position, header.params, header.count, header.result, true, aliases);
                         if currentLive {
@@ -7709,6 +7713,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         bodyStart := position;
                         bodyEnd := skipBraceBlock(source, bodyStart, prefix);
                         genRuntime := if wasPreRegisteredOp { functions[preOpIdx].runtime } else { "$gen:" + moduleKey + "#" + qualName + ovSuffixOp };
+                        if opHostDir.marked { overloads.markHostFunction(genRuntime); }
                         tplKey := genRuntime.slice(5, genRuntime.length());
                         generics.registerTemplate((
                         key = tplKey, qualName = tplKey.slice(moduleKey.length() + 1, tplKey.length()), typeOpKey = typeOpKey,
@@ -7775,6 +7780,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         comptimeEval.registerAliasOpFn(moduleKey, owner.aliasTargetKind, opName, functionRuntime);
                     }
                     overloads.registerFnSig(functionRuntime, finalOpSigKey, "", effOpParams);
+                    if opHostDir.marked { overloads.markHostFunction(functionRuntime); }
                     overloads.registerFnOwnerPattern(functionRuntime, owner.ownerPattern);
                     if isPubOp {
                         mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE_OP, name = typeOpKey, runtime = functionRuntime, code = header.result,
@@ -7936,12 +7942,12 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     mut blockDecls.pushBack((name = name, depth = 0));
                 }
                 fnHostDir := parseHostDirective(source, position, prefix, moduleIdentity);
-                if fnHostDir.isHost {
+                position = fnHostDir.next;
+                if fnHostDir.requiresBinding {
                     hostRuntime := builtinsAbi.coreHostFunction(moduleIdentity, name, header.params, header.result);
                     if not publishedFunctions.has(name) or hostRuntime == "" {
                         failAt(source, nameStart, prefix, "bodyless function declaration has no matching core host binding");
                     }
-                    position = fnHostDir.next;
                     if not wasPreRegistered {
                         mut functions.pushBack((name = name, runtime = hostRuntime, result = header.result,
                         first = parameterTotal, count = header.count, declAt = nameStart));
@@ -7952,6 +7958,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     }
                     contexts.registerFnContext(hostRuntime, contexts.extractCtxKindFromParams(header.params));
                     overloads.registerFnSig(hostRuntime, fnSigKey, header.genericType, header.params);
+                    overloads.markHostFunction(hostRuntime);
                     comptimeEval.registerFnDef(hostRuntime, name, moduleKey, moduleIdentity, source, prefix, nameStart, position, header.params, header.count, header.result, true, aliases);
                     if currentLive {
                         mut items.pushBack((kind = ITEM_KIND_PUBLIC_FUNCTION, name = name, runtime = hostRuntime, code = header.result,
@@ -7968,6 +7975,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     bodyStart := position;
                     bodyEnd := skipBraceBlock(source, bodyStart, prefix);
                     genRuntime := if wasPreRegistered { functions[preFnIdx].runtime } else { "$gen:" + moduleKey + "#" + name + ovSuffixFn };
+                    if fnHostDir.marked { overloads.markHostFunction(genRuntime); }
                     tplKey := genRuntime.slice(5, genRuntime.length());
                     generics.registerTemplate((
                     key = tplKey, qualName = tplKey.slice(moduleKey.length() + 1, tplKey.length()), typeOpKey = "",
@@ -8025,6 +8033,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 }
                 comptimeEval.registerFnDef(functionRuntime, name, moduleKey, moduleIdentity, source, prefix, position, fnBodyEnd - 1, effFnParams, header.count, header.result, false, aliases);
                 overloads.registerFnSig(functionRuntime, finalFnSigKey, "", effFnParams);
+                if fnHostDir.marked { overloads.markHostFunction(functionRuntime); }
                 if isPubFn {
                     mut items.pushBack((kind = ITEM_KIND_PUBLIC_FUNCTION, name = name, runtime = functionRuntime, code = header.result,
                     intValue = header.count, textValue = effFnParams));

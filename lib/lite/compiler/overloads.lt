@@ -10,11 +10,13 @@ generics := import "./generics";
 { String } := import "type/string";
 { List } := import "type/list";
 { Map } := import "type/map";
+{ Set } := import "type/set";
 
 mut fnSigByRuntime: Map<String, String>;
 mut fnGenByRuntime: Map<String, String>;
 mut fnParamsByRuntime: Map<String, String>;
 mut fnOwnerPatternByRuntime: Map<String, String>;
+mut hostFunctionsByRuntime: Set<String>;
 
 /** Clears all registered overload signature metadata before a fresh compilation graph. */
 pub resetAll := fn(): Unit {
@@ -22,6 +24,17 @@ pub resetAll := fn(): Unit {
     mut fnGenByRuntime.clear();
     mut fnParamsByRuntime.clear();
     mut fnOwnerPatternByRuntime.clear();
+    mut hostFunctionsByRuntime.clear();
+};
+
+/** Records #host on the resolved function, independent of its exposed names. */
+pub markHostFunction := fn(runtime: String): Unit {
+    mut hostFunctionsByRuntime.add(runtime);
+};
+
+/** Returns whether the original function declaration carries #host. */
+pub isMarkedHostFunction := fn(runtime: String): Bool {
+    hostFunctionsByRuntime.has(runtime)
 };
 
 /** Records canonical overload collision key, generic params, and encoded param list for `runtime`. */

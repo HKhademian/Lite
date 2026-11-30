@@ -371,7 +371,7 @@ test.check("unbound realPath", realUnbApp.ok);
 compilerTest.assertCompileErrorContainsNamed(root, tsComp, "unbound relative", appUnbSrc, realUnbApp.path, "require #host;");
 _rmUnbound := fs.remove(tmpUnbound.path);
 
-compilerTest.assertCompileErrorContainsNamed(root, tsComp, "bad file abi", "pub kind := fn(path: String): Int #host;", "lib/core/file.lt", "#host declarations are only allowed");
+compilerTest.assertCompileErrorContainsNamed(root, tsComp, "forged file host binding", "{ String } := import \"type/string\";\n{ Int } := import \"type/int\";\npub kind := fn(path: String): Int #host;", "lib/core/file.lt", "#host declarations are only allowed");
 compilerTest.assertCompileErrorContainsNamed(root, tsComp, "bad ext-ts abi", "{ String } := import \"type/string\";\npub stripTypes := fn(source: String): String #host;", "lib/external/ts.lt", "#host declarations are only allowed");
 compilerTest.assertCompileErrorContainsNamed(root, tsComp, "bad ext-pool abi", "{ String } := import \"type/string\";\npub cpuCount := fn(): String #host;", "lib/external/pool.lt", "#host declarations are only allowed");
 
@@ -550,11 +550,86 @@ if ccInfo.available {
     _rmEntry := fs.remove(entryTmp.path);
 }
 
-/* Reject #host and bare bodyless fn declarations in user code */
+/* Marked Lite bodies still support forward calls, generics, and renamed public imports. */
+markerDefs := [
+"{ Int } := import \"type/int\";",
+"pub Box := record { value: Int; };",
+"pub readBox := fn(box: Box): Int { box.valuePlus() };",
+"pub callLater := fn(value: Int): Int { later(value) };",
+"later := fn(value: Int): Int #host { value + 1 };",
+"pub Box.valuePlus := fn(box: Self): Int #host { later(box.value) };",
+"pub id := fn<T: Type>(value: T): T #host { value };",
+"pub increment := fn(value: Int): Int #host { value + 1 };"
+].join("\n");
+markerFacade := "pub { plusOne = increment, Box, readBox, callLater, id } := import \"./marker-defs\";";
+markerApp := [
+"{ Int } := import \"type/int\";",
+"{ outputLine } := import \"core/io\";",
+"{ plusOne, Box, readBox, callLater, id } := import \"./marker-facade\";",
+"b := Box { value = 40 };",
+"outputLine(plusOne(41), readBox(b), b.valuePlus(), callLater(1), id<Int>(5));"
+].join("\n");
+test.check("write marked declarations", fs.writeText(path.join(userFixtureDir, "marker-defs.lt"), markerDefs).ok);
+test.check("write marked facade", fs.writeText(path.join(userFixtureDir, "marker-facade.lt"), markerFacade).ok);
+markerTs := compilerTest.compileCheckRunTs(root, tsComp, markerApp, fixtureName);
+test.checkInt("TS marked body status: " + markerTs.stderr, 0, markerTs.status);
+test.checkText("TS marked body and imports", "42 41 41 2 5\n", markerTs.stdout);
+if ccInfo.available {
+    markerC := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, markerApp, fixtureName, "");
+    test.checkInt("C11 marked body status: " + markerC.stderr, 0, markerC.status);
+    test.checkText("C11 marked body and imports", "42 41 41 2 5\n", markerC.stdout);
+}
+
+markerTypes := [
+"{ Int } := import \"type/int\";",
+"pub Payload := record<T: Type> #host { value: T; };",
+"pub Code := enum : Int #host { Ok = 42; };",
+"pub Id := distinct<T: Type> #host T;",
+"pub Pair := distinct #host (first: Int, second: Int);",
+"pub Read := interface<T: Type> #host { read: fn(self: Self): T; };",
+"pub impl<T: Type> Payload<T> as Read<T> #host {",
+"    read := fn(self: Self): T { self.value };",
+"};"
+].join("\n");
+markerTypeFacade := "pub { Value = Payload, Code, Id, Pair, Read } := import \"./marker-types\";";
+markerTypeApp := [
+"{ Int } := import \"type/int\";",
+"{ outputLine } := import \"core/io\";",
+"{ Value, Code, Id, Pair, Read } := import \"./marker-type-facade\";",
+"read := fn<T: Type<Read<Int>>>(value: T): Int { value.read() };",
+"p := Value<Int> { value = 42 };",
+"id := cast<Id<Int>>(43);",
+"pair := cast<Pair>((first = 1, second = 2));",
+"raw := cast<(first: Int, second: Int)>(pair);",
+"outputLine(read(p), Code.Ok.value, cast<Int>(id), raw.first + raw.second);"
+].join("\n");
+test.check("write marked types and impl", fs.writeText(path.join(userFixtureDir, "marker-types.lt"), markerTypes).ok);
+test.check("write marked type facade", fs.writeText(path.join(userFixtureDir, "marker-type-facade.lt"), markerTypeFacade).ok);
+markerTypeTs := compilerTest.compileCheckRunTs(root, tsComp, markerTypeApp, fixtureName);
+test.checkInt("TS marked types status: " + markerTypeTs.stderr, 0, markerTypeTs.status);
+test.checkText("TS marked types and conformance", "42 42 43 3\n", markerTypeTs.stdout);
+if ccInfo.available {
+    markerTypeC := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, markerTypeApp, fixtureName, "");
+    test.checkInt("C11 marked types status: " + markerTypeC.stderr, 0, markerTypeC.status);
+    test.checkText("C11 marked types and conformance", "42 42 43 3\n", markerTypeC.stdout);
+}
+
+/* Required host bindings, misplaced markers, and marked body type errors. */
 hostRejectCases: List<(label: String, src: String, expectedErr: String)> = [
 (label = "user top-level #host fn", src = "pub f := fn(): Int #host;\n", expectedErr = "#host declarations are only allowed"),
 (label = "user #host type op", src = "Box := record { x: Int; };\npub Box.get := fn(b: Self): Int #host;\n", expectedErr = "#host declarations are only allowed"),
 (label = "local #host fn literal", src = "f := fn(): Int { g := fn(): Int #host;\n0 };\n", expectedErr = "#host declarations are only allowed"),
+(label = "local #host body", src = "f := fn(): Int { g := fn(): Int #host { 1 }; g() };", expectedErr = "#host declarations are only allowed"),
+(label = "duplicate #host", src = "f := fn(): Int #host #host { 1 };", expectedErr = "duplicate #host attribute"),
+(label = "arguments on #host", src = "f := fn(): Int #host(1) { 1 };", expectedErr = "#host does not take arguments"),
+(label = "marked body type error", src = "f := fn(): Int #host { \"wrong\" };", expectedErr = "cannot return String"),
+(label = "bodyless generic host type", src = "Foo := distinct<T: Type> #host;", expectedErr = "#host type declarations are only allowed"),
+(label = "duplicate record marker", src = "R := record #host #packed #host { x: Int; };", expectedErr = "duplicate #host attribute"),
+(label = "argument on enum marker", src = "E := enum : Int #host(1) { X; };", expectedErr = "#host does not take arguments"),
+(label = "duplicate interface marker", src = "I := interface #host #host {};", expectedErr = "duplicate #host attribute"),
+(label = "duplicate distinct marker", src = "D := distinct #host #host Int;", expectedErr = "duplicate #host attribute"),
+(label = "local represented host type", src = "f := fn(): Int { D := distinct #host Int; 1 };", expectedErr = "#host type declarations are only allowed at top level"),
+(label = "duplicate impl marker", src = "I := interface {}; R := record { x: Int; }; impl R as I #host #host {};", expectedErr = "duplicate #host attribute"),
 (label = "unknown fn attribute", src = "pub f := fn(): Int #bogus;\n", expectedErr = "unknown function attribute #bogus"),
 (label = "bare bodyless top fn", src = "pub f := fn(): Int;\n", expectedErr = "require #host;"),
 (label = "bare bodyless type op", src = "Box := record { x: Int; };\npub Box.get := fn(b: Self): Int;\n", expectedErr = "require #host;")

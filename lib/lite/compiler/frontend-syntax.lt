@@ -1737,3 +1737,24 @@ pub lineStartCodes := fn(source: String): String {
     }
     parts.join(", ")
 };
+
+/** Finds the unvalidated end of an optional #host marker. */
+pub probeHostMarker := fn(source: String, position: Int, prefix: String): Int {
+    size := source.length();
+    if position >= size or source.at(position) =!= "#" { return position; }
+    tagPos := skipTrivia(source, position + 1, prefix);
+    if tagPos >= size or not source.at(tagPos).isNameStart() { return position; }
+    tagEnd := source.skipName(tagPos);
+    if source.slice(tagPos, tagEnd) =!= "host" { return position; }
+    skipTrivia(source, tagEnd, prefix)
+};
+
+/** Validates what immediately follows a recognized #host marker. */
+pub validateHostMarker := fn(source: String, afterTag: Int, prefix: String): Unit {
+    if probeHostMarker(source, afterTag, prefix) =!= afterTag {
+        failAt(source, afterTag, prefix, "duplicate #host attribute");
+    }
+    if afterTag < source.length() and source.at(afterTag) == "(" {
+        failAt(source, afterTag, prefix, "#host does not take arguments");
+    }
+};

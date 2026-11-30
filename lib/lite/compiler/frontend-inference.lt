@@ -1652,7 +1652,8 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                         position = if gp.next > valueStart + 9 { gp.next } else { valueStart + 9 };
                         continue;
                     }
-                    bracePos := syntax.skipTrivia(source, gp.next, prefix);
+                    markerAt := syntax.skipTrivia(source, gp.next, prefix);
+                    bracePos := syntax.probeHostMarker(source, markerAt, prefix);
                     endBrace := if bracePos < size and source.at(bracePos) == "{" { syntax.scanBraceEnd(source, bracePos, prefix) } else { -1 };
                     if endBrace >= 0 {
                         ifaceKey := moduleKey + "#" + name;

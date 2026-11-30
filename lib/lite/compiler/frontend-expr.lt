@@ -6839,6 +6839,9 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                     gp := types.scanComptimeTypeParams(source, distPos + 8, prefix);
                     if not gp.ok { syntax.failAt(source, gp.errPos, prefix, gp.errMsg); }
                     targetStart := syntax.skipTrivia(source, gp.next, prefix);
+                    if syntax.probeHostMarker(source, targetStart, prefix) =!= targetStart {
+                        syntax.failAt(source, targetStart, prefix, "#host type declarations are only allowed at top level");
+                    }
                     aliasIdx := types.aliasIndexAt(blockAliases, itemStart);
                     if aliasIdx < 0 {
                         syntax.failAt(source, targetStart, prefix, "expected a type after distinct");
@@ -7123,6 +7126,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                     }
                     enumAttr := types.parseTypeLayoutAttrs(source, enumAttrPos, prefix);
                     if not enumAttr.ok { syntax.failAt(source, enumAttr.errPos, prefix, enumAttr.errMsg); }
+                    if enumAttr.markedHost { syntax.failAt(source, enumAttrPos, prefix, "#host type declarations are only allowed at top level"); }
                     if enumAttr.packed { syntax.failAt(source, enumAttrPos, prefix, "#packed is only allowed on record declarations"); }
                     if enumAttr.hasAttrs {
                         afterEnumAttr := syntax.skipTrivia(source, enumAttr.next, prefix);
@@ -22372,6 +22376,9 @@ pub parseRecordDecl := fn(target: String, source: String, recPos: Int, nameStart
     if not layoutAttr.ok {
         syntax.failAt(source, layoutAttr.errPos, prefix, layoutAttr.errMsg);
     }
+    if layoutAttr.markedHost and aliasDepth > 0 {
+        syntax.failAt(source, attrStart, prefix, "#host type declarations are only allowed at top level");
+    }
     bracePos := syntax.skipTrivia(source, layoutAttr.next, prefix);
     if layoutAttr.hasAttrs and bracePos < size and source.at(bracePos) == "<" {
         syntax.failAt(source, attrStart, prefix, "layout attributes must follow type parameters (e.g. 'record<T> #packed { ... }')");
@@ -22497,5 +22504,6 @@ pub parseRecordDecl := fn(target: String, source: String, recPos: Int, nameStart
             syntax.failAt(source, nameStart, prefix, vErr);
         }
     }
+    if layoutAttr.markedHost { types.markHostType(canonicalKind); }
     (kind = canonicalKind, encodedDefaults = types.encodeRecordPairs(defaultKeys, defaultCodes), genericParams = resolvedRecParams, markers = markers, next = afterDecl)
 };

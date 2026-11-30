@@ -786,56 +786,66 @@ pub enumLayoutAttrs := fn(kind: String): (packed: Bool, align: Int, noNiche: Boo
     parseLayoutAttrSuffix(hdr.text)
 };
 
-/** Parses zero or more inline type layout attributes (`#packed`, `#align(N)`, `#no_niche`) on a record or enum declaration. */
+/** Parses inline layout attributes and the #host marker on a record or enum declaration. */
 pub parseTypeLayoutAttrs := fn(source: String, startPos: Int, prefix: String): (
-ok: Bool, hasAttrs: Bool, packed: Bool, align: Int, noNiche: Bool, encoded: String, next: Int, errPos: Int, errMsg: String
+ok: Bool, hasAttrs: Bool, packed: Bool, align: Int, noNiche: Bool, markedHost: Bool, encoded: String, next: Int, errPos: Int, errMsg: String
 ) {
-    emptyRes := (ok = true, hasAttrs = false, packed = false, align = 0, noNiche = false, encoded = "", next = startPos, errPos = -1, errMsg = "");
+    emptyRes := (ok = true, hasAttrs = false, packed = false, align = 0, noNiche = false, markedHost = false, encoded = "", next = startPos, errPos = -1, errMsg = "");
     size := source.length();
     if startPos >= size or source.at(startPos) =!= "#" { return emptyRes; }
     var cur := startPos;
     var packed := false;
     var align := 0;
     var noNiche := false;
+    var markedHost := false;
     loop cur < size and source.at(cur) == "#" {
         attrStart := cur;
         tagPos := syntax.skipTrivia(source, cur + 1, prefix);
         if tagPos >= size or not source.at(tagPos).isNameStart() {
-            return (ok = false, hasAttrs = true, =packed, =align, =noNiche, encoded = "", next = cur, errPos = attrStart, errMsg = "expected layout attribute name after #");
+            return (ok = false, hasAttrs = true, =packed, =align, =noNiche, =markedHost, encoded = "", next = cur, errPos = attrStart, errMsg = "expected layout attribute name after #");
         }
         tagEnd := source.skipName(tagPos);
         attrName := source.slice(tagPos, tagEnd);
         afterName := syntax.skipTrivia(source, tagEnd, prefix);
         if attrName == "packed" {
             if afterName < size and source.at(afterName) == "(" {
-                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, encoded = "", next = cur, errPos = afterName, errMsg = "#packed does not take arguments");
+                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, =markedHost, encoded = "", next = cur, errPos = afterName, errMsg = "#packed does not take arguments");
             }
             if packed {
-                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, encoded = "", next = cur, errPos = attrStart, errMsg = "duplicate #packed attribute");
+                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, =markedHost, encoded = "", next = cur, errPos = attrStart, errMsg = "duplicate #packed attribute");
             }
             if align > 0 {
-                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, encoded = "", next = cur, errPos = attrStart, errMsg = "#packed cannot be combined with #align");
+                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, =markedHost, encoded = "", next = cur, errPos = attrStart, errMsg = "#packed cannot be combined with #align");
             }
             packed = true;
             cur = afterName;
         } else if attrName == "no_niche" {
             if afterName < size and source.at(afterName) == "(" {
-                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, encoded = "", next = cur, errPos = afterName, errMsg = "#no_niche does not take arguments");
+                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, =markedHost, encoded = "", next = cur, errPos = afterName, errMsg = "#no_niche does not take arguments");
             }
             if noNiche {
-                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, encoded = "", next = cur, errPos = attrStart, errMsg = "duplicate #no_niche attribute");
+                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, =markedHost, encoded = "", next = cur, errPos = attrStart, errMsg = "duplicate #no_niche attribute");
             }
             noNiche = true;
             cur = afterName;
+        } else if attrName == "host" {
+            if markedHost {
+                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, =markedHost, encoded = "", next = cur, errPos = attrStart, errMsg = "duplicate #host attribute");
+            }
+            if afterName < size and source.at(afterName) == "(" {
+                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, =markedHost, encoded = "", next = cur, errPos = afterName, errMsg = "#host does not take arguments");
+            }
+            markedHost = true;
+            cur = afterName;
         } else if attrName == "align" {
             if align > 0 {
-                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, encoded = "", next = cur, errPos = attrStart, errMsg = "duplicate #align attribute");
+                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, =markedHost, encoded = "", next = cur, errPos = attrStart, errMsg = "duplicate #align attribute");
             }
             if packed {
-                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, encoded = "", next = cur, errPos = attrStart, errMsg = "#align cannot be combined with #packed");
+                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, =markedHost, encoded = "", next = cur, errPos = attrStart, errMsg = "#align cannot be combined with #packed");
             }
             if afterName >= size or source.at(afterName) =!= "(" {
-                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, encoded = "", next = cur, errPos = afterName, errMsg = "#align requires a power-of-two byte alignment argument");
+                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, =markedHost, encoded = "", next = cur, errPos = afterName, errMsg = "#align requires a power-of-two byte alignment argument");
             }
             numPos := syntax.skipTrivia(source, afterName + 1, prefix);
             var numEnd := numPos;
@@ -843,24 +853,24 @@ ok: Bool, hasAttrs: Bool, packed: Bool, align: Int, noNiche: Bool, encoded: Stri
                 numEnd = numEnd + 1;
             }
             if numEnd == numPos {
-                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, encoded = "", next = cur, errPos = numPos, errMsg = "#align requires a positive integer power-of-two in 1..4096");
+                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, =markedHost, encoded = "", next = cur, errPos = numPos, errMsg = "#align requires a positive integer power-of-two in 1..4096");
             }
             parsedAlign := syntax.parseDigits(source, numPos, numEnd);
             closePos := syntax.skipTrivia(source, numEnd, prefix);
             if closePos >= size or source.at(closePos) =!= ")" {
-                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, encoded = "", next = cur, errPos = closePos, errMsg = "expected ) after #align argument");
+                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, =markedHost, encoded = "", next = cur, errPos = closePos, errMsg = "expected ) after #align argument");
             }
             if not isPowerOfTwoAlign(parsedAlign) {
-                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, encoded = "", next = cur, errPos = numPos, errMsg = "#align(" + parsedAlign.toText() + ") must be a power of two in 1..4096");
+                return (ok = false, hasAttrs = true, =packed, =align, =noNiche, =markedHost, encoded = "", next = cur, errPos = numPos, errMsg = "#align(" + parsedAlign.toText() + ") must be a power of two in 1..4096");
             }
             align = parsedAlign;
             cur = syntax.skipTrivia(source, closePos + 1, prefix);
         } else {
-            return (ok = false, hasAttrs = true, =packed, =align, =noNiche, encoded = "", next = cur, errPos = attrStart, errMsg = "unknown type layout attribute #" + attrName);
+            return (ok = false, hasAttrs = true, =packed, =align, =noNiche, =markedHost, encoded = "", next = cur, errPos = attrStart, errMsg = "unknown type layout attribute #" + attrName);
         }
     }
     encoded := (if packed { "~P" } else { "" }) + (if align > 0 { "~A" + align.toText() } else { "" }) + (if noNiche { "~N" } else { "" });
-    (ok = true, hasAttrs = true, =packed, =align, =noNiche, =encoded, next = cur, errPos = -1, errMsg = "")
+    (ok = true, hasAttrs = true, =packed, =align, =noNiche, =markedHost, =encoded, next = cur, errPos = -1, errMsg = "")
 };
 
 /** True when `kind` is this compiler's canonical nominal distinct kind `Distinct<lp(id#at#Name[<...>])Underlying>`. */
@@ -7729,10 +7739,33 @@ pub parseContextClause := fn(source: String, kwPos: Int, prefix: String, aliases
 /** Source span for one optional parameter's default expression. */
 pub FnDefaultSpan := record { idx: Int; start: Int; end: Int; };
 mut fnDefaultSpansByKey: Map<String, List<FnDefaultSpan>>;
+mut hostTypesByOwner: Set<String>;
 
-/** Clears cached parameter default spans across independent compiler invocations. */
+/** Clears type and parameter metadata across independent compiler invocations. */
 pub resetAll := fn(): Unit {
     mut fnDefaultSpansByKey.clear();
+    mut hostTypesByOwner.clear();
+};
+
+hostTypeKey := fn(kind: String): String {
+    if kind.startsWithAt(0, "@gentpl:") {
+        params := decodeLengthPrefixedAt(kind, 8);
+        if params.next >= 0 { return typeOpOwnerKey(kind.slice(params.next, kind.length())); }
+    }
+    if kind.startsWithAt(0, "$BuiltinFamily:") { return kind.slice(15, kind.length()); }
+    if kind == ir.VALUE_KIND_NEVER { return kind; }
+    typeOpOwnerKey(kind)
+};
+
+/** Records #host on a resolved type declaration, independently of its imported names. */
+pub markHostType := fn(kind: String): Unit {
+    key := hostTypeKey(kind);
+    if key =!= "" { mut hostTypesByOwner.add(key); }
+};
+
+/** Checks the marker on a resolved type or generic specialization. */
+pub isMarkedHostType := fn(kind: String): Bool {
+    hostTypesByOwner.has(hostTypeKey(kind))
 };
 
 /** Returns any scanned parameter default spans registered by `parseFunctionHeader` / `parseTypeOpHeader` for `(prefix, headerPos)`. */
@@ -8695,11 +8728,11 @@ pub collectRecordTarget := fn(source: String, bracePos: Int, prefix: String, mod
 pub collectDistinctTarget := fn(source: String, afterDistinctKw: Int, prefix: String, moduleIdentity: String, declAt: Int, distName: String): (text: String, next: Int) {
     targetStart := syntax.skipTrivia(source, afterDistinctKw, prefix);
     size := source.length();
-    if targetStart + 5 <= size and source.startsWithAt(targetStart, "#host") and
-    (targetStart + 5 >= size or not source.at(targetStart + 5).isNameContinue()) {
-        return (text = "@hosttype:" + distName, next = targetStart + 5);
+    afterMarker := syntax.probeHostMarker(source, targetStart, prefix);
+    if afterMarker =!= targetStart and (afterMarker == size or source.at(afterMarker) == ";") {
+        return (text = "@hosttype:" + distName, next = afterMarker);
     }
-    rawTarget := collectTypeTarget(source, targetStart, prefix);
+    rawTarget := collectTypeTarget(source, afterMarker, prefix);
     distHeader := moduleIdentity + "#" + declAt.toText() + "#" + distName;
     (text = "@distraw:" + encodeLengthPrefixedText(distHeader) + encodeLengthPrefixedText(rawTarget.text), next = rawTarget.next)
 };

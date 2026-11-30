@@ -119,6 +119,7 @@ pub CustomHashKeyHooks := record {
 mut implDefs: List<ImplDef> = [];
 mut implByKey: Map<String, Int>;
 mut implIdxsByOwner: Map<String, List<Int>>;
+mut hostImplsByKey: Set<String>;
 mut dynCoercedConcretes: Map<String, List<String>>;
 mut implMethodRuntimes: Map<String, String>;
 mut implMethodFns: List<ImplMethodFnEntry> = [];
@@ -133,12 +134,23 @@ pub resetAll := fn(): Unit {
     mut implDefs.clear();
     mut implByKey.clear();
     mut implIdxsByOwner.clear();
+    mut hostImplsByKey.clear();
     mut dynCoercedConcretes.clear();
     mut implMethodRuntimes.clear();
     mut implMethodFns.clear();
     mut implMethodFnSeen.clear();
     mut customHashKeyHooks.clear();
     fnvHasherRecordKind = "";
+};
+
+/** Records #host on one conformance declaration. */
+pub markHostImpl := fn(key: String): Unit {
+    mut hostImplsByKey.add(key);
+};
+
+/** Checks the marker on one resolved conformance, independently of its target type. */
+pub isMarkedHostImpl := fn(key: String): Bool {
+    hostImplsByKey.has(key)
 };
 
 /** Returns the canonical `Record<...#FnvHasher;...>` kind from `lib/type/hashable.lt`, or `""` when not loaded. */
