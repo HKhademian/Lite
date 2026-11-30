@@ -83,6 +83,10 @@ pub findPackagePreloadPath := fn(modulePath: String, projectRoot: String): Strin
     found := findUpwardFilePath(modulePath, "$preload.lt", "", projectRoot, true, defCanon);
     if found =!= "" { return found; }
     if defCanon =!= "" and defCanon =!= canonMod {
+        stdLibPrefix := path.parentDir(defCanon) + "/";
+        if canonMod.endsWith(".lt") and canonMod.startsWithAt(0, stdLibPrefix) {
+            return "";
+        }
         return defCanon;
     }
     ""

@@ -520,11 +520,6 @@ pub cZeroExprForFnCall := fn(kind: String): String { ctx.zeroParsed(TARGET_C, ki
 /** Resets transient compiler type tables between independent compilation runs. */
 pub resetTypeStates := fn(): Unit { types.resetAll(); };
 
-/** Enables or disables strict preload-only built-in type resolution for user modules. */
-pub setStrictTypeScope := fn(strict: Bool): Unit { types.setStrictTypeScope(strict); };
-
-/** Returns true when strict preload-only built-in type resolution is active. */
-pub isStrictTypeScope := fn(): Bool { types.isStrictTypeScope() };
 /** True when `kind` is a nominal `distinct` type kind. */
 pub isDistinctKind := fn(kind: String): Bool { types.isDistinctKind(kind) };
 /** Returns the user-facing display name for a nominal distinct `kind`. */
@@ -8786,20 +8781,69 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
     items
 }
 
-/** Scans top-level `pub Name := distinct[<Params>] #host;` declarations from an in-progress cyclic `lite.type.*` module. */
-pub collectCycleHostTypeExports := fn(source: String, moduleIdentity: String, modAlias: String, depPath: String, prefix: String): Items {
+/** True when `source` declares at least one top-level `#host` distinct type (`distinct #host` / `distinct<...> #host`). */
+pub hasHostTypeDecl := fn(target: String, source: String, prefix: String): Bool {
+    decls := collectModuleDecls(target, source, prefix, "");
+    loop decls as decl {
+        if decl.kind == DECL_KIND_ALIAS and
+        (decl.code.startsWithAt(0, "@hosttype:") or decl.code.startsWithAt(0, "@hosttypegen:")) {
+            return true;
+        }
+    }
+    false
+};
+
+/** Scans top-level `pub` `#host` types and primitive host aliases from an in-progress cyclic `lite.type.*` module as unprefixed `Item`s. */
+pub collectCycleHostTypeExports := fn(source: String, moduleIdentity: String, prefix: String): Items {
     if not moduleIdentity.startsWithAt(0, "lite.type.") {
         empty: Items = [];
         return empty;
     }
     decls := collectModuleDecls(TARGET_TS, source, prefix, "");
-    mut out: Items = [(kind = ITEM_KIND_MODULE_ALIAS, name = modAlias, runtime = "", code = moduleIdentity, intValue = 0, textValue = depPath)];
+    mut pubTypes: Set<String>;
+    mut resolvedMap: Map<String, String>;
+    mut pendingNames: List<String> = [];
+    mut pendingTargets: List<String> = [];
     loop decls as decl {
-        if decl.kind == DECL_KIND_ALIAS and
-        (decl.code.startsWithAt(0, "@hosttype:") or decl.code.startsWithAt(0, "@hosttypegen:")) {
-            resHost := types.resolveHostTypeTarget(moduleIdentity, decl.name, decl.code.startsWithAt(0, "@hosttypegen:"));
-            if resHost.ok {
-                mut out.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = modAlias + "." + decl.name, runtime = "", code = resHost.target, intValue = 0, textValue = ""));
+        if decl.kind == DECL_KIND_PUB_TYPE {
+            mut pubTypes.add(decl.name);
+        } else if decl.kind == DECL_KIND_ALIAS {
+            if decl.code.startsWithAt(0, "@hosttype:") or decl.code.startsWithAt(0, "@hosttypegen:") {
+                resHost := types.resolveHostTypeTarget(moduleIdentity, decl.name, decl.code.startsWithAt(0, "@hosttypegen:"));
+                if resHost.ok {
+                    mut resolvedMap.set(decl.name, resHost.target);
+                }
+            } else if decl.code =!= "" and not decl.code.startsWithAt(0, "@") {
+                mut pendingNames.pushBack(decl.name);
+                mut pendingTargets.pushBack(decl.code);
+            }
+        }
+    }
+    var pass := 0;
+    loop pass < 4 {
+        var progress := false;
+        var pi := 0;
+        loop pi < pendingNames.length() {
+            pn := pendingNames[pi];
+            pt := pendingTargets[pi];
+            if not resolvedMap.has(pn) {
+                hit := resolvedMap.get(pt);
+                if hit.found {
+                    mut resolvedMap.set(pn, hit.value);
+                    progress = true;
+                }
+            }
+            pi = pi + 1;
+        }
+        if not progress { break; }
+        pass = pass + 1;
+    }
+    mut out: Items = [];
+    loop decls as decl {
+        if decl.kind == DECL_KIND_ALIAS and pubTypes.has(decl.name) {
+            hit := resolvedMap.get(decl.name);
+            if hit.found {
+                mut out.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = decl.name, runtime = "", code = hit.value, intValue = 0, textValue = ""));
             }
         }
     }
@@ -8816,11 +8860,7 @@ moduleIdentity: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpecs:
 pub compileGenericInstance := fn(target: String, instIdx: Int): Items {
     emptyExports: Items = [];
     emptySpecs: List<String> = [];
-    prevStrict := types.isStrictTypeScope();
-    types.setStrictTypeScope(false);
-    out := parseProgramWithModuleInternal(target, "", "", emptyExports, "", "", "*", false, emptySpecs, instIdx);
-    types.setStrictTypeScope(prevStrict);
-    out
+    parseProgramWithModuleInternal(target, "", "", emptyExports, "", "", "*", false, emptySpecs, instIdx)
 }
 
 /** Drains all pending generic monomorphizations to fixed point, returning flat items grouped by `ITEM_KIND_MONO_OWNER` markers. */
