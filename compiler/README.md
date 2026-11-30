@@ -57,7 +57,10 @@ retain their existing binding checks. The marker takes no arguments and can
 appear once per declaration.
 
 The compiler records marker status on the original declaration, which
-remains the same through a selective rename or re-export. The
+remains the same through a selective rename or re-export. The legacy soft
+builtin adapter checks the marker before matching a public declaration's
+ABI. Direct numeric methods still use the resolved numeric kind, including
+on literals in projects with an empty preload. The
 [builtin inventory](lite://repo/compiler/reports/type-owned-declarations-baseline.md) records the
 dispatch paths that still need to move to explicit declaration selection.
 

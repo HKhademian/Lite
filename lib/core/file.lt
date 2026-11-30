@@ -87,7 +87,7 @@ validateBytes := fn(bytes: List<Int>): (ok: Bool, error: String) {
 }
 
 /** Reads raw `0..255` byte values from `path`, faulting when `path` cannot be read. */
-pub readBytes := fn(path: String): List<Int> {
+pub readBytes := fn(path: String): List<Int> #host {
     reader := openReader(path);
     if not reader.ok() {
         diag.fail("", reader.error());
@@ -108,7 +108,7 @@ pub readBytes := fn(path: String): List<Int> {
 }
 
 /** Reads strict UTF-8 text from `path`. */
-pub readText := fn(path: String): (ok: Bool, text: String, error: String) {
+pub readText := fn(path: String): (ok: Bool, text: String, error: String) #host {
     reader := openReader(path);
     if not reader.ok() {
         return (ok = false, text = "", error = reader.error());
@@ -126,25 +126,25 @@ pub readText := fn(path: String): (ok: Bool, text: String, error: String) {
 }
 
 /** Writes raw `0..255` byte values to `path`, creating or truncating the file. */
-pub writeBytes := fn(path: String, bytes: List<Int>): (ok: Bool, error: String) {
+pub writeBytes := fn(path: String, bytes: List<Int>): (ok: Bool, error: String) #host {
     checked := validateBytes(bytes);
     if not checked.ok { return checked; }
     openWriter(path).writeAndClose(bytes)
 }
 
 /** Writes UTF-8 `text` to `path`, creating or truncating the file. */
-pub writeText := fn(path: String, text: String): (ok: Bool, error: String) {
+pub writeText := fn(path: String, text: String): (ok: Bool, error: String) #host {
     writeBytes(path, text.utf8Encode())
 }
 
 /** Appends raw `0..255` byte values to `path`, creating the file when absent. */
-pub appendBytes := fn(path: String, bytes: List<Int>): (ok: Bool, error: String) {
+pub appendBytes := fn(path: String, bytes: List<Int>): (ok: Bool, error: String) #host {
     checked := validateBytes(bytes);
     if not checked.ok { return checked; }
     openAppender(path).writeAndClose(bytes)
 }
 
 /** Appends UTF-8 `text` to `path`, creating the file when absent. */
-pub appendText := fn(path: String, text: String): (ok: Bool, error: String) {
+pub appendText := fn(path: String, text: String): (ok: Bool, error: String) #host {
     appendBytes(path, text.utf8Encode())
 }

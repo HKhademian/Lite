@@ -525,6 +525,17 @@ if ccInfo.available {
     test.checkText("minIoInt empty preload C stdout", "42\n", compileAndRunCSan(ccInfo.cc, emptyPkgDir, minIoCOut, path.join(emptyPkgDir, "min_io_bin")).stdout);
 }
 
+/* Literal defaults are available before a lexical type name or ordinary member import. */
+runParity("empty preload numeric literals and intrinsic bitAnd",
+"{ outputLine } := import \"core/io\";\noutputLine(40 + 2, 42.bitAnd(15));",
+path.join(emptyPkgDir, "numeric_literals.lts"), "42 10\n");
+numericName := path.join(emptyPkgDir, "numeric_name.lts");
+numericMember := path.join(emptyPkgDir, "numeric_member.lts");
+loop [tsComp, cComp] as driver {
+    compilerTest.assertCompileErrorContainsNamed(root, driver, "unimported Int type", "value: Int = 42;", numericName, "unsupported local type Int");
+    compilerTest.assertCompileErrorContainsNamed(root, driver, "unimported Int member", "text := 42.toText();", numericMember, "type Int has no operation toText");
+}
+
 /* Negative isolation: methods/ops on Int, String, List must FAIL without explicit imports under empty $preload.lt */
 negIntRes := compilerTest.compileStdinWithOpts(root, tsComp, emptyPkgDir, "s := 42.toText();\n", "neg_int.lts", path.join(emptyPkgDir, "neg_int.lts"), emptyEnv);
 test.check("omitted type/int rejects 42.toText()", negIntRes.status =!= 0);

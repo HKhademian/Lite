@@ -174,13 +174,76 @@ test.check("soft-boundary has local:", boundTs.contains("\"local:\""));
 test.check("soft-boundary has digestText", boundTs.contains("function lite$cryptoDigestText("));
 _rmBound := fs.remove(boundDir);
 
-spoofSrc := "{ String } := import \"type/string\";\nio := import \"core/io\";\npub sha256Text := fn(text: String): String { \"spoofed:\" + text }\nio.outputLine(sha256Text(\"hello\"));";
+spoofSrc := "{ String } := import \"type/string\";\nio := import \"core/io\";\npub sha256Text := fn(value: String): String #host { \"spoofed:\" + value }\nio.outputLine(sha256Text(\"hello\"));";
 spoofComp := compilerTest.compileStdin(root, tsComp, spoofSrc, "lib/core/crypto.lts");
 test.checkInt("spoofed root compile", 0, spoofComp.status);
 test.check("spoofed root no digestText", not spoofComp.stdout.contains("function lite$cryptoDigestText("));
 spoofRun := compilerTest.checkAndRunTs(root, spoofComp.stdout);
 test.checkInt("spoofed root status", 0, spoofRun.status);
 test.checkText("spoofed root stdout", "spoofed:hello\n", spoofRun.stdout);
+
+/* Use a verified library path to isolate the marker from module identity and ABI matching. */
+markerTmp := fs.makeTempDir("lite-soft-marker-");
+test.check("make marker distribution", markerTmp.ok);
+markerRoot := fs.realPath(markerTmp.path).path;
+copyLib := proc.run("cp", ["-R", path.join(root, "lib"), markerRoot], markerRoot, emptyList(), true, "");
+test.checkInt("copy marker distribution: " + copyLib.stderr, 0, copyLib.status);
+test.check("write empty marker preload", fs.writeText(path.join(markerRoot, "$preload.lt"), "").ok);
+
+markerTs := path.join(markerRoot, "driver-ts.ts");
+markerC := path.join(markerRoot, "driver-c.ts");
+test.check("copy TS marker compiler", fs.copy(tsComp, markerTs).ok);
+test.check("copy C11 marker compiler", fs.copy(cComp, markerC).ok);
+markerEntry := path.join(markerRoot, "marker.lts");
+test.check("write marker source", fs.writeText(markerEntry, [
+"{ outputLine } := import \"core/io\";",
+"{ Text } := import \"./marker-facade\";",
+"value: Text = \"  hello  \";",
+"outputLine(value.trim());"
+].join("\n")).ok);
+test.check("write renamed marker facade", fs.writeText(path.join(markerRoot, "marker-facade.lt"),
+"pub { Text = String } := import \"type/string\";").ok);
+
+markerStrings := path.join(markerRoot, "lib/type/string.lt");
+markerOriginal := fs.readText(markerStrings);
+markerHeader := "pub String.trim := fn(source: Self): Self";
+markerStart := markerOriginal.text.indexOf(markerHeader, 0);
+markerEnd := markerOriginal.text.indexOf("\n};", markerStart);
+test.check("locate String.trim for marker fixture", markerOriginal.ok and markerStart >= 0 and markerEnd > markerStart);
+markerCc := compilerTest.probeCc();
+loop [false, true] as marked {
+    attribute := if marked { " #host" } else { "" };
+    markerSource := markerOriginal.text.slice(0, markerStart) + markerHeader + attribute +
+    " { \"ordinary:\" + source };" + markerOriginal.text.slice(markerEnd + 3, markerOriginal.text.length());
+    test.check("write String.trim marker fixture", fs.writeText(markerStrings, markerSource).ok);
+    loop ["builtin", "pure"] as mode {
+        label := (if marked { "marked " } else { "ordinary " }) + mode;
+        expected := if marked and mode == "builtin" { "hello\n" } else { "ordinary:  hello  \n" };
+        args: List<String> = ["--builtin-mode", mode, markerEntry];
+        compiledTs := compilerTest.compileFile(markerTs, markerRoot, args);
+        test.checkInt(label + " TS compile: " + compiledTs.stderr, 0, compiledTs.status);
+        ranTs := compilerTest.checkAndRunTs(root, compiledTs.stdout);
+        test.checkInt(label + " TS run: " + ranTs.stderr, 0, ranTs.status);
+        test.checkText(label + " TS marker output", expected, ranTs.stdout);
+        compiledC := compilerTest.compileFile(markerC, markerRoot, args);
+        test.checkInt(label + " C11 compile: " + compiledC.stderr, 0, compiledC.status);
+        if markerCc.available {
+            ranC := compilerTest.compileAndRunC(compiledC.stdout, markerCc.cc, "");
+            test.checkInt(label + " C11 run: " + ranC.stderr, 0, ranC.status);
+            test.checkText(label + " C11 marker output", expected, ranC.stdout);
+        }
+    }
+}
+markerBodyless := markerOriginal.text.slice(0, markerStart) + markerHeader + " #host;" +
+markerOriginal.text.slice(markerEnd + 3, markerOriginal.text.length());
+test.check("write unbound marker fixture", fs.writeText(markerStrings, markerBodyless).ok);
+loop [markerTs, markerC] as driver {
+    unbound := compilerTest.compileFile(driver, markerRoot, [markerEntry]);
+    test.checkInt("missing marked host binding exit", 2, unbound.status);
+    test.check("missing marked host binding diagnostic", unbound.stderr.contains("has no matching core host binding"));
+    test.checkText("missing marked host binding emits no artifact", "", unbound.stdout);
+}
+_rmMarker := fs.remove(markerRoot);
 
 /* 3. pure and soft-builtin modes match for type/string.indexOf and core/io stream helpers */
 tmpTextIo := fs.makeTempDir("lite-pure-text-io-");

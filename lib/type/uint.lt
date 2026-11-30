@@ -117,7 +117,7 @@ pub UnsignedInteger.toText := fn(value: Self): String {
 };
 
 /** Returns the count of leading zero bits in `value` (`32` when zero). */
-pub UnsignedInt32.clz := fn(value: Self): Int {
+pub UnsignedInt32.clz := fn(value: Self): Int #host {
     zero: UnsignedInt32 = 0;
     if value == zero { return 32; }
     var v := value;
@@ -131,7 +131,7 @@ pub UnsignedInt32.clz := fn(value: Self): Int {
 };
 
 /** Returns the count of trailing zero bits in `value` (`32` when zero). */
-pub UnsignedInt32.ctz := fn(value: Self): Int {
+pub UnsignedInt32.ctz := fn(value: Self): Int #host {
     zero: UnsignedInt32 = 0;
     if value == zero { return 32; }
     var v := value;
@@ -145,7 +145,7 @@ pub UnsignedInt32.ctz := fn(value: Self): Int {
 };
 
 /** Returns the count of set bits in `value`. */
-pub UnsignedInt32.popcnt := fn(value: Self): Int {
+pub UnsignedInt32.popcnt := fn(value: Self): Int #host {
     var v := value;
     var count := 0;
     zero: UnsignedInt32 = 0;
@@ -158,7 +158,7 @@ pub UnsignedInt32.popcnt := fn(value: Self): Int {
 };
 
 /** Returns `value` with its 4 bytes reversed. */
-pub UnsignedInt32.bswap := fn(value: Self): Self {
+pub UnsignedInt32.bswap := fn(value: Self): Self #host {
     m: UnsignedInt32 = 255;
     b0 := value.bitAnd(m).shiftLeft(24);
     b1 := value.shiftRight(8).bitAnd(m).shiftLeft(16);
@@ -168,7 +168,7 @@ pub UnsignedInt32.bswap := fn(value: Self): Self {
 };
 
 /** Returns the count of leading zero bits in `value` (`64` when zero). */
-pub UnsignedInt64.clz := fn(value: Self): Int {
+pub UnsignedInt64.clz := fn(value: Self): Int #host {
     zero: UnsignedInt64 = 0;
     if value == zero { return 64; }
     var v := value;
@@ -183,7 +183,7 @@ pub UnsignedInt64.clz := fn(value: Self): Int {
 };
 
 /** Returns the count of trailing zero bits in `value` (`64` when zero). */
-pub UnsignedInt64.ctz := fn(value: Self): Int {
+pub UnsignedInt64.ctz := fn(value: Self): Int #host {
     zero: UnsignedInt64 = 0;
     if value == zero { return 64; }
     var v := value;
@@ -197,7 +197,7 @@ pub UnsignedInt64.ctz := fn(value: Self): Int {
 };
 
 /** Returns the count of set bits in `value`. */
-pub UnsignedInt64.popcnt := fn(value: Self): Int {
+pub UnsignedInt64.popcnt := fn(value: Self): Int #host {
     var v := value;
     var count := 0;
     zero: UnsignedInt64 = 0;
@@ -210,7 +210,7 @@ pub UnsignedInt64.popcnt := fn(value: Self): Int {
 };
 
 /** Returns `value` with its 8 bytes reversed. */
-pub UnsignedInt64.bswap := fn(value: Self): Self {
+pub UnsignedInt64.bswap := fn(value: Self): Self #host {
     m: UnsignedInt64 = 255;
     b0 := value.bitAnd(m).shiftLeft(56);
     b1 := value.shiftRight(8).bitAnd(m).shiftLeft(48);
@@ -224,7 +224,7 @@ pub UnsignedInt64.bswap := fn(value: Self): Self {
 };
 
 /** Returns the exact 128-bit unsigned product of `a` and `b` as `(lo, hi)`. */
-pub UnsignedInt64.mulWide := fn(a: Self, b: Self): (lo: Self, hi: Self) {
+pub UnsignedInt64.mulWide := fn(a: Self, b: Self): (lo: Self, hi: Self) #host {
     mask32: UnsignedInt64 = 4294967295;
     al := a.bitAnd(mask32);
     ah := a.shiftRight(32);
@@ -241,7 +241,7 @@ pub UnsignedInt64.mulWide := fn(a: Self, b: Self): (lo: Self, hi: Self) {
 };
 
 /** Returns `(sum, carry)` for `a + b + carry` in 64-bit unsigned arithmetic. */
-pub UnsignedInt64.addWithCarry := fn(a: Self, b: Self, carry: Bool): (sum: Self, carry: Bool) {
+pub UnsignedInt64.addWithCarry := fn(a: Self, b: Self, carry: Bool): (sum: Self, carry: Bool) #host {
     s1 := a.wrappingAdd(b);
     c1 := s1 < a;
     one: UnsignedInt64 = 1;
@@ -253,7 +253,7 @@ pub UnsignedInt64.addWithCarry := fn(a: Self, b: Self, carry: Bool): (sum: Self,
 };
 
 /** Returns `(diff, borrow)` for `a - b - borrow` in 64-bit unsigned arithmetic. */
-pub UnsignedInt64.subWithBorrow := fn(a: Self, b: Self, borrow: Bool): (diff: Self, borrow: Bool) {
+pub UnsignedInt64.subWithBorrow := fn(a: Self, b: Self, borrow: Bool): (diff: Self, borrow: Bool) #host {
     d1 := a.wrappingSub(b);
     b1 := a < b;
     one: UnsignedInt64 = 1;

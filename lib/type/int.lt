@@ -194,7 +194,7 @@ digitChar := fn(digit: Int): String {
 };
 
 /** Formats one signed 64-bit `SignedInt64` as decimal text (soft builtin). */
-pub SignedInt64.toText := fn(value: Self): String {
+pub SignedInt64.toText := fn(value: Self): String #host {
     if value == 0 { return "0"; }
     if value == SignedInt64.MIN { return "-9223372036854775808"; }
     if value < 0 { return "-" + self(-value); }

@@ -4,9 +4,9 @@ export const seed = {
   "artifact": "igniter.ts",
   "recorded": "2026-11-30",
   "note": "Checked-in -O3 TS bootstrap igniter and -O1 native C11 bootstrap compiler; both reach 3-generation byte-identical fixed points.",
-  "igniterSha256": "b2bd964560ab5a0d828f78b239a3d294b9b288b948ce06337d88e7697b943c0d",
-  "sourceSha256": "8bbc7a1afa7cc4adc4769cb3ec25f1c26e50ce28a285008619c981b37db21572",
-  "artifactSha256": "9d977e907c555e90b72878674a238b7b4147cb782a19d515e9851cfbd0ffbbbf",
+  "igniterSha256": "6291573b7c4b2720e33f195abea2b5f76e81368997712f04ea3459ad80b4b96a",
+  "sourceSha256": "009519d045fd6f4b5327fbb2f414c74816deee237b6646bcee87752d11e735c5",
+  "artifactSha256": "1221e535c7b6e0cdac6932e6678c23a28a8a70dcd5fcacd84518cb930574d4e0",
   "cArtifact": "compiler.c",
-  "cArtifactSha256": "70f9c1d580a98d97b13c1629fefc72739a1ca820f4189828ad412a1342d69922",
+  "cArtifactSha256": "d767639b8097dca1669b81d6f7015435653fe437509d23bc795a67f5e9b42d34",
 } as const;

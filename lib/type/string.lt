@@ -139,7 +139,7 @@ pub String.fromUtf16Strict := fn(units: List<Int>): (ok: Bool, text: Self, error
 /** Returns a fresh list of UTF-8 bytes in 0..255. Its length is a byte count.
  * See the [UTF-8 round trip](lite://handbook/numbers-operators-and-strings#utf-8-round-trip).
  */
-pub String.utf8Encode := fn(text: Self): List<Int> {
+pub String.utf8Encode := fn(text: Self): List<Int> #host {
     var mut out: List<Int> = [];
     loop text.toCodePoints() as cp {
         if cp <= UTF8_ASCII_MAX {
@@ -246,12 +246,12 @@ utf8DecodeInternal := fn(bytes: List<Int>, strict: Bool): (ok: Bool, text: Strin
 /** Decodes UTF-8 bytes in 0..255. On invalid input, returns ok=false, empty text, and a diagnostic in error.
  * See the [UTF-8 round trip](lite://handbook/numbers-operators-and-strings#utf-8-round-trip).
  */
-pub String.fromUtf8Strict := fn(bytes: List<Int>): (ok: Bool, text: Self, error: String) {
+pub String.fromUtf8Strict := fn(bytes: List<Int>): (ok: Bool, text: Self, error: String) #host {
     utf8DecodeInternal(bytes, true)
 };
 
 /** Decodes raw `0..255` UTF-8 bytes to text, replacing malformed byte sequences with U+FFFD (soft builtin). */
-pub String.fromUtf8Lossy := fn(bytes: List<Int>): Self {
+pub String.fromUtf8Lossy := fn(bytes: List<Int>): Self #host {
     utf8DecodeInternal(bytes, false).text
 };
 
@@ -390,7 +390,7 @@ pub String.isEmpty := fn(source: Self): Bool {
 };
 
 /** Returns the first zero-based Unicode scalar index at or after `start` where `needle` occurs, or -1 when absent (soft builtin). */
-pub String.indexOf := fn(source: Self, needle: Self, start: Int): Int {
+pub String.indexOf := fn(source: Self, needle: Self, start: Int): Int #host {
     if start < 0 { return -1; }
     srcLen := source.length();
     if start > srcLen { return -1; }
@@ -431,7 +431,7 @@ pub String.indexOfAny := fn(source: Self, needles: List<Self>, start: Int): Int 
 };
 
 /** True when `text` is exactly one ASCII decimal digit (soft builtin). */
-pub String.isDigit := fn(text: Self): Bool {
+pub String.isDigit := fn(text: Self): Bool #host {
     or text == "0" or text == "1" or text == "2" or text == "3" or text == "4"
     or text == "5" or text == "6" or text == "7" or text == "8" or text == "9"
 };
@@ -451,7 +451,7 @@ pub String.digitValue := fn(text: Self): Int {
 };
 
 /** True for one ASCII letter, `a`-`z` or `A`-`Z` (soft builtin). */
-pub String.isAsciiLetter := fn(ch: Self): Bool {
+pub String.isAsciiLetter := fn(ch: Self): Bool #host {
     or ch == "a" or ch == "b" or ch == "c" or ch == "d" or ch == "e" or ch == "f" or ch == "g"
     or ch == "h" or ch == "i" or ch == "j" or ch == "k" or ch == "l" or ch == "m" or ch == "n"
     or ch == "o" or ch == "p" or ch == "q" or ch == "r" or ch == "s" or ch == "t" or ch == "u"
@@ -463,7 +463,7 @@ pub String.isAsciiLetter := fn(ch: Self): Bool {
 };
 
 /** True for a valid identifier start (`XID_Start` or `_`) under Unicode 16.0.0 (soft builtin). */
-pub String.isNameStart := fn(ch: Self): Bool {
+pub String.isNameStart := fn(ch: Self): Bool #host {
     if ch.isAsciiLetter() or ch == "_" { return true; }
     if ch.length() =!= 1 { return false; }
     cp := ch.codePointAt(0);
@@ -472,7 +472,7 @@ pub String.isNameStart := fn(ch: Self): Bool {
 };
 
 /** True for a valid identifier continuation character (`XID_Continue` without `Cf`) under Unicode 16.0.0 (soft builtin). */
-pub String.isNameContinue := fn(ch: Self): Bool {
+pub String.isNameContinue := fn(ch: Self): Bool #host {
     if ch.isAsciiLetter() or ch.isDigit() or ch == "_" { return true; }
     if ch.length() =!= 1 { return false; }
     cp := ch.codePointAt(0);
@@ -481,12 +481,12 @@ pub String.isNameContinue := fn(ch: Self): Bool {
 };
 
 /** True when `ch` is Lite ASCII whitespace (soft builtin). */
-pub String.isWhitespace := fn(ch: Self): Bool {
+pub String.isWhitespace := fn(ch: Self): Bool #host {
     ch == " " or ch == "\t" or ch == "\r" or ch == "\n"
 };
 
 /** Returns the first position at or after `start` that is not Lite whitespace (soft builtin). */
-pub String.skipSpaces := fn(source: Self, start: Int): Int {
+pub String.skipSpaces := fn(source: Self, start: Int): Int #host {
     size := source.length();
     var position := start;
     loop position < size {
@@ -500,7 +500,7 @@ pub String.skipSpaces := fn(source: Self, start: Int): Int {
 };
 
 /** Returns the position after the identifier run starting at `start` (soft builtin). */
-pub String.skipName := fn(source: Self, start: Int): Int {
+pub String.skipName := fn(source: Self, start: Int): Int #host {
     size := source.length();
     var position := start;
     loop position < size and source.at(position).isNameContinue() {
@@ -510,7 +510,7 @@ pub String.skipName := fn(source: Self, start: Int): Int {
 };
 
 /** True when `text` occurs at `position` and stays inside `source` (soft builtin). */
-pub String.startsWithAt := fn(source: Self, position: Int, text: Self): Bool {
+pub String.startsWithAt := fn(source: Self, position: Int, text: Self): Bool #host {
     width := text.length();
     size := source.length();
     if position < 0 or position + width > size { return false; }
@@ -521,14 +521,14 @@ pub String.startsWithAt := fn(source: Self, position: Int, text: Self): Bool {
 };
 
 /** True when the whole identifier `word` occurs at `position` (soft builtin). */
-pub String.wordAt := fn(source: Self, position: Int, word: Self): Bool {
+pub String.wordAt := fn(source: Self, position: Int, word: Self): Bool #host {
     if not source.startsWithAt(position, word) { return false; }
     after := position + word.length();
     after >= source.length() or not source.at(after).isNameContinue()
 };
 
 /** Parses optional-sign decimal Int64 text (soft builtin). */
-pub String.toInt := fn(text: Self): (value: Int, ok: Bool) {
+pub String.toInt := fn(text: Self): (value: Int, ok: Bool) #host {
     size := text.length();
     if size == 0 { return (value = 0, ok = false); }
     var position := 0;
@@ -558,7 +558,7 @@ pub String.toInt := fn(text: Self): (value: Int, ok: Bool) {
 };
 
 /** Returns `source` with leading Lite ASCII whitespace removed (soft builtin). */
-pub String.trimStart := fn(source: Self): Self {
+pub String.trimStart := fn(source: Self): Self #host {
     size := source.length();
     var start := 0;
     loop start < size and source.at(start).isWhitespace() {
@@ -568,7 +568,7 @@ pub String.trimStart := fn(source: Self): Self {
 };
 
 /** Returns `source` with trailing Lite ASCII whitespace removed (soft builtin). */
-pub String.trimEnd := fn(source: Self): Self {
+pub String.trimEnd := fn(source: Self): Self #host {
     var end := source.length();
     loop end > 0 and source.at(end - 1).isWhitespace() {
         end -= 1;
@@ -577,7 +577,7 @@ pub String.trimEnd := fn(source: Self): Self {
 };
 
 /** Returns `source` with both leading and trailing Lite ASCII whitespace removed (soft builtin). */
-pub String.trim := fn(source: Self): Self {
+pub String.trim := fn(source: Self): Self #host {
     source.trimStart().trimEnd()
 };
 
@@ -587,7 +587,7 @@ pub String.startsWith := fn(source: Self, prefix: Self): Bool {
 };
 
 /** True when `source` ends with `suffix` (soft builtin). */
-pub String.endsWith := fn(source: Self, suffix: Self): Bool {
+pub String.endsWith := fn(source: Self, suffix: Self): Bool #host {
     sourceLen := source.length();
     suffixLen := suffix.length();
     if suffixLen > sourceLen { return false; }
@@ -595,7 +595,7 @@ pub String.endsWith := fn(source: Self, suffix: Self): Bool {
 };
 
 /** Returns `value` repeated `count` times, or empty text when `count <= 0` (soft builtin). */
-pub String.repeat := fn(value: Self, count: Int): Self {
+pub String.repeat := fn(value: Self, count: Int): Self #host {
     if count <= 0 { return ""; }
     var out := "";
     loop 0..count as _i {
@@ -605,12 +605,12 @@ pub String.repeat := fn(value: Self, count: Int): Self {
 };
 
 /** True when `needle` occurs anywhere inside `source` (soft builtin). */
-pub String.contains := fn(source: Self, needle: Self): Bool {
+pub String.contains := fn(source: Self, needle: Self): Bool #host {
     source.indexOf(needle, 0) >= 0
 };
 
 /** Returns `source` with ASCII uppercase letters `A`-`Z` converted to lowercase `a`-`z` (soft builtin). */
-pub String.toLowerAscii := fn(source: Self): Self {
+pub String.toLowerAscii := fn(source: Self): Self #host {
     mapAsciiCodePointRange(source, 65, 90, 32)
 };
 

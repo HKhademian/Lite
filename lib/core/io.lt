@@ -65,7 +65,7 @@ pub Writer.stderr := fn(): Self #host;
 pub Reader.fromBytes := fn(bytes: List<Int>): Self #host;
 
 /** Creates an in-memory `Reader` backed by UTF-8 bytes of `text`. */
-pub Reader.fromText := fn(text: String): Self {
+pub Reader.fromText := fn(text: String): Self #host {
     Reader.fromBytes(text.utf8Encode())
 };
 
@@ -103,7 +103,7 @@ decodeLineBytes := fn(lineBytes: List<Int>): (ok: Bool, line: String, eof: Bool,
 };
 
 /** Reads all remaining bytes synchronously from `reader`. */
-pub Reader.readAll := fn(reader: Self): List<Int> {
+pub Reader.readAll := fn(reader: Self): List<Int> #host {
     if not reader.ok() { return []; }
     mut out: List<Int> = [];
     loop reader.ok() and not reader.atEof() {
@@ -118,7 +118,7 @@ pub Reader.readAll := fn(reader: Self): List<Int> {
 };
 
 /** Reads all remaining bytes synchronously from `reader` and decodes strict UTF-8 text. */
-pub Reader.readAllText := fn(reader: Self): (ok: Bool, text: String, error: String) {
+pub Reader.readAllText := fn(reader: Self): (ok: Bool, text: String, error: String) #host {
     if not reader.ok() {
         return (ok = false, text = "", error = reader.error());
     }
@@ -130,7 +130,7 @@ pub Reader.readAllText := fn(reader: Self): (ok: Bool, text: String, error: Stri
 };
 
 /** Reads one line synchronously from `reader`, stripping trailing `\n` or `\r\n`. */
-pub Reader.readLine := fn(reader: Self): (ok: Bool, line: String, eof: Bool, error: String) {
+pub Reader.readLine := fn(reader: Self): (ok: Bool, line: String, eof: Bool, error: String) #host {
     if not reader.ok() {
         return (ok = false, line = "", eof = false, error = reader.error());
     }
@@ -170,13 +170,13 @@ pub Writer.error := fn(writer: Self): String #host;
 pub Writer.write := fn(writer: Self, bytes: List<Int>): (ok: Bool, written: Int, error: String) #host;
 
 /** Writes UTF-8 `text` synchronously to `writer`. */
-pub Writer.writeText := fn(writer: Self, text: String): (ok: Bool, error: String) {
+pub Writer.writeText := fn(writer: Self, text: String): (ok: Bool, error: String) #host {
     res := writer.write(text.utf8Encode());
     (ok = res.ok, error = res.error)
 };
 
 /** Writes UTF-8 `text` followed by `\n` synchronously to `writer`. */
-pub Writer.writeLine := fn(writer: Self, text: String): (ok: Bool, error: String) {
+pub Writer.writeLine := fn(writer: Self, text: String): (ok: Bool, error: String) #host {
     writer.writeText(text + "\n")
 };
 

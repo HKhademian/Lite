@@ -7788,7 +7788,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         mut items.pushBack((kind = ITEM_KIND_PUBLIC_FUNCTION, name = qualName, runtime = functionRuntime, code = header.result,
                         intValue = header.count, textValue = effOpParams));
                     }
-                    softModule := if isPubOp {
+                    softModule := if isPubOp and overloads.isMarkedHostFunction(functionRuntime) {
                         builtinsAbi.coreSoftBuiltin(moduleIdentity, qualName, effOpParams, header.result)
                     } else {
                         ""
@@ -8038,7 +8038,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     mut items.pushBack((kind = ITEM_KIND_PUBLIC_FUNCTION, name = name, runtime = functionRuntime, code = header.result,
                     intValue = header.count, textValue = effFnParams));
                 }
-                softModule := if isPubFn {
+                softModule := if isPubFn and overloads.isMarkedHostFunction(functionRuntime) {
                     builtinsAbi.coreSoftBuiltin(moduleIdentity, name, effFnParams, header.result)
                 } else {
                     ""
