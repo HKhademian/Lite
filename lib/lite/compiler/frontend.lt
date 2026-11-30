@@ -2032,7 +2032,7 @@ isImplTargetOwned := fn(moduleKey: String, moduleIdentity: String, targetOwnerKe
     colonPos := targetOwnerKey.indexOf(":", 0);
     if colonPos <= 0 { return false; }
     tag := targetOwnerKey.slice(0, colonPos);
-    if tag =!= "Record" and tag =!= "Enum" and tag =!= "Distinct" { return false; }
+    if tag =!= "Record" and tag =!= "Enum" and tag =!= "Distinct" and tag =!= "Iface" { return false; }
     subHdr := targetOwnerKey.slice(colonPos + 1, targetOwnerKey.length());
     subHdr.startsWithAt(0, moduleKey + "#")
 };
@@ -2391,9 +2391,9 @@ ParsedImplHeader := record {
     methodIsDefault: List<Bool>;
 };
 
-/** True when `kind` is a valid concrete or generic nominal target for `impl`. */
+/** True when `kind` is a valid concrete, generic nominal, or grouping-interface target for `impl`. */
 isValidImplTargetKind := fn(kind: String, implGenericParams: String): Bool {
-    if types.isDynKind(kind) or types.isSliceKind(kind) or types.isInterfaceKind(kind) or
+    if types.isDynKind(kind) or types.isSliceKind(kind) or
     kind == VALUE_KIND_UNIT or kind == VALUE_KIND_NEVER {
         return false;
     }
@@ -2403,6 +2403,18 @@ isValidImplTargetKind := fn(kind: String, implGenericParams: String): Bool {
 
 /** Validates a built-in `#host;` `impl` declaration against the compiler's supported host conformances. */
 validateHostImplSpec := fn(ifaceName: String, ifaceArgsCsv: String, targetKind: String, implGenericParams: String): (ok: Bool, error: String) {
+    if types.isInterfaceKind(targetKind) {
+        if ifaceName == "Equatable" or ifaceName == "Comparable" or ifaceName == "Cloneable" or ifaceName == "Defaultable" {
+            if ifaceArgsCsv =!= "" {
+                return (ok = false, error = "#host " + ifaceName + " impl takes no interface type arguments");
+            }
+            if implGenericParams =!= "" and (ifaceName == "Equatable" or ifaceName == "Comparable") {
+                return (ok = false, error = "#host " + ifaceName + " impl cannot take generic parameters");
+            }
+            return (ok = true, error = "");
+        }
+        return (ok = false, error = "unsupported #host impl for interface " + ifaceName);
+    }
     mems := types.unionMembers(targetKind);
     if mems.length() == 0 { return (ok = false, error = "empty target in #host impl"); }
     if ifaceName == "Equatable" {
@@ -2484,14 +2496,14 @@ findBodylessImplOpCandidates := fn(functions: List<FunctionInfo>, targetOwnerKey
     aliasCands
 };
 
-/** Validates and parses one concrete/generic target for an `impl` declaration (`;` or `{ ... }`). */
+/** Validates and parses one concrete, generic, or interface target for an `impl` declaration (`;` or `{ ... }`). */
 parseSingleImplTarget := fn(source: String, implStart: Int, targetStart: Int, delimPos: Int, prefix: String,
 aliases: List<AliasDecl>, moduleKey: String, moduleIdentity: String, isPub: Bool,
 functions: List<FunctionInfo>, functionParams: List<String>,
 implGenericParams: String, ifaceDef: interfaces.InterfaceDef, ifaceKind: String, ifaceArgsCsv: String,
 targetKind: String, forceTemplateMethods: Bool, runtimeTag: String): ParsedImplHeader {
     size := source.length();
-    if types.isDynKind(targetKind) or types.isSliceKind(targetKind) or types.isInterfaceKind(targetKind) or
+    if types.isDynKind(targetKind) or types.isSliceKind(targetKind) or
     targetKind == VALUE_KIND_UNIT or targetKind == VALUE_KIND_NEVER {
         failAt(source, targetStart, prefix, "cannot implement interface for " + displayKind(targetKind));
     }
@@ -2506,6 +2518,24 @@ targetKind: String, forceTemplateMethods: Bool, runtimeTag: String): ParsedImplH
     if ifaceDef.moduleKey =!= moduleKey and not targetOwned {
         failAt(source, implStart, prefix, "orphan impl: neither interface " + ifaceDef.name + " nor target type " + displayKind(targetKind) + " is owned by this module");
     }
+    isIfaceTarget := types.isInterfaceKind(targetKind);
+    if isIfaceTarget {
+        targetIfaceKey := types.ifaceKeyOf(targetKind);
+        if targetIfaceKey == ifaceDef.key {
+            failAt(source, implStart, prefix, "cyclic interface impl: interface " + ifaceDef.name + " cannot implement itself");
+        }
+        if types.wouldCreateInterfaceImplCycle(targetIfaceKey, ifaceDef.key) {
+            failAt(source, implStart, prefix, "cyclic interface impl: " + displayKind(targetKind) + " as " + displayKind(ifaceKind) + " creates an interface conformance cycle");
+        }
+    }
+    effectiveSelfKind := if isIfaceTarget { "__Self" } else { targetKind };
+    effectiveSelfTarget := "$Kind:" + effectiveSelfKind;
+    methodImplGP := if isIfaceTarget {
+        if implGenericParams =!= "" { implGenericParams + ",__Self=Type<" + targetKind + ">" } else { "__Self=Type<" + targetKind + ">" }
+    } else {
+        implGenericParams
+    };
+    useTemplateMethods := forceTemplateMethods or isIfaceTarget;
     implKey := moduleKey + "#" + ifaceDef.key + "#" + targetKind + "#" + ifaceArgsCsv + "@" + implStart.toText();
     ovImpl := types.findOverlappingImpl(ifaceDef.key, ifaceArgsCsv, targetOwnerKey, targetKind, implGenericParams, implKey);
     if ovImpl.found {
@@ -2536,22 +2566,22 @@ targetKind: String, forceTemplateMethods: Bool, runtimeTag: String): ParsedImplH
             if at.defaultKind == "" {
                 failAt(source, implStart, prefix, "impl of " + ifaceDef.name + " for " + displayKind(targetKind) + " is missing required associated type " + at.name + "; use inline impl { ... }");
             }
-            defK := substAssocDefaultForTarget(ifaceDef, ifaceKind, targetKind, at.defaultKind, assocMap);
-            validateImplAssocBound(source, implStart, prefix, ifaceDef, ifaceKind, targetKind, implGenericParams, at, defK);
+            defK := substAssocDefaultForTarget(ifaceDef, ifaceKind, effectiveSelfKind, at.defaultKind, assocMap);
+            validateImplAssocBound(source, implStart, prefix, ifaceDef, ifaceKind, targetKind, methodImplGP, at, defK);
             mut assocMap.set(at.name, defK);
             mut assocBindings.pushBack(interfaces.ImplAssocBinding { name = at.name, kind = defK });
         }
         mut bodylessFactExprs: Map<String, String>;
         mut bodylessFactPos: Map<String, Int>;
-        bodylessScopedAliases := types.withSelfAlias(aliasesWithImplParams(aliases, implGenericParams, 99), "$Kind:" + targetKind, 0);
-        bodylessFacts := evalImplFactsAndChecks(source, implStart, prefix, moduleKey, ifaceDef, ifaceKind, targetKind, implGenericParams, bodylessScopedAliases, bodylessFactExprs, bodylessFactPos);
-        reqMethods := types.instantiatedInterfaceMethodsForTarget(ifaceKind, targetKind, assocMap);
+        bodylessScopedAliases := types.withSelfAlias(aliasesWithImplParams(aliases, methodImplGP, 99), effectiveSelfTarget, 0);
+        bodylessFacts := evalImplFactsAndChecks(source, implStart, prefix, moduleKey, ifaceDef, ifaceKind, targetKind, methodImplGP, bodylessScopedAliases, bodylessFactExprs, bodylessFactPos);
+        reqMethods := types.instantiatedInterfaceMethodsForTarget(ifaceKind, effectiveSelfKind, assocMap);
         loop reqMethods as req {
             opKey := (if req.isStatic { "$statictypeop:" } else { "$typeop:" }) + targetOwnerKey + "." + req.name;
             opCands := findBodylessImplOpCandidates(functions, targetOwnerKey, targetKind, opKey, req.name);
             if opCands.length() == 0 {
                 if req.hasDefault {
-                    appendSynthesizedDefaultMethod(req, implKey, targetKind, implGenericParams, implStart, mut bindings,
+                    appendSynthesizedDefaultMethod(req, implKey, effectiveSelfKind, methodImplGP, implStart, mut bindings,
                     mut mNames, mut mFnKeys, mut mRuntimes, mut mParams, mut mCounts, mut mResults, mut mGenerics,
                     mut mDeclAts, mut mBodyStarts, mut mBodyEnds, mut mSources, mut mPrefixes, mut mIsDefaults);
                     continue;
@@ -2578,7 +2608,7 @@ targetKind: String, forceTemplateMethods: Bool, runtimeTag: String): ParsedImplH
                     firstType := if firstRaw.startsWithAt(0, "mut ") { firstRaw.slice(4, firstRaw.length()) } else { firstRaw };
                     if firstType == "__Self" {
                         mut selfSubMap: Map<String, String>;
-                        mut selfSubMap.set("__Self", targetKind);
+                        mut selfSubMap.set("__Self", effectiveSelfKind);
                         mut selfNewParts: List<String> = [];
                         loop actParts as ap {
                             pN := paramNameOf(ap);
@@ -2589,7 +2619,7 @@ targetKind: String, forceTemplateMethods: Bool, runtimeTag: String): ParsedImplH
                         }
                         effActParams = selfNewParts.join("|");
                         effActResult = types.substCanonicalKind("__Self=Type", fInfo.result, selfSubMap);
-                    } else {
+                    } else if not isIfaceTarget {
                         ownerArgs := types.nominalTypeArgs(firstType);
                         tgtArgs := types.nominalTypeArgs(targetKind);
                         if ownerArgs.length() > 0 and ownerArgs.length() == tgtArgs.length() and firstType =!= targetKind {
@@ -2662,7 +2692,7 @@ targetKind: String, forceTemplateMethods: Bool, runtimeTag: String): ParsedImplH
                 cTplIdx := generics.findTemplate(chosenInfo.runtime.slice(5, chosenInfo.runtime.length()));
                 if cTplIdx >= 0 {
                     cFullSpecs := types.splitParamSpecs(generics.getTemplate(cTplIdx).genericParams);
-                    ownerArgCount := types.nominalTypeArgs(targetKind).length();
+                    ownerArgCount := if isIfaceTarget { types.ifaceArgsOf(targetKind).length() } else { types.nominalTypeArgs(targetKind).length() };
                     if cFullSpecs.length() > ownerArgCount {
                         mut trailGPs: List<String> = [];
                         var ti := ownerArgCount;
@@ -2677,7 +2707,7 @@ targetKind: String, forceTemplateMethods: Bool, runtimeTag: String): ParsedImplH
                     }
                 }
             }
-            verifyImplMethodSignature(source, implStart, prefix, ifaceDef.name, targetKind, req, chosenEffParams, chosenInfo.count, chosenEffResult, chosenMethodGP);
+            verifyImplMethodSignature(source, implStart, prefix, ifaceDef.name, effectiveSelfKind, req, chosenEffParams, chosenInfo.count, chosenEffResult, chosenMethodGP);
             boundFnKey := if chosenInfo.name =!= opKey or opCands.length() > 1 { "$rt:" + chosenInfo.runtime } else { opKey };
             interfaces.registerImplMethodFn(opKey, chosenInfo.runtime, chosenEffParams, chosenInfo.count, chosenEffResult, chosenInfo.declAt);
             mut bindings.pushBack(interfaces.ImplMethodBinding { name = req.name, fnKey = boundFnKey, recvMut = req.recvMut });
@@ -2712,7 +2742,7 @@ targetKind: String, forceTemplateMethods: Bool, runtimeTag: String): ParsedImplH
     }
     braceEndPos := scanBraceEnd(source, delimPos, prefix);
     firstInside := skipTrivia(source, delimPos + 1, prefix);
-    mut scopedAliases: List<AliasDecl> = types.withSelfAlias(aliasesWithImplParams(aliases, implGenericParams, 99), "$Kind:" + targetKind, 0);
+    mut scopedAliases: List<AliasDecl> = types.withSelfAlias(aliasesWithImplParams(aliases, methodImplGP, 99), effectiveSelfTarget, 0);
     /* Pass 1: collect associated type bindings and comptime facts so explicit method signatures see Self.Assoc */
     mut seenAssocNames: Set<String>;
     mut seenFactNames: Set<String>;
@@ -2744,7 +2774,7 @@ targetKind: String, forceTemplateMethods: Bool, runtimeTag: String): ParsedImplH
             if source.startsWithAt(afterMemName, ":=") {
                 rhsFactStart = skipTrivia(source, afterMemName + 2, prefix);
             } else if afterMemName < braceEndPos and source.at(afterMemName) == ":" {
-                annFactT := types.parseTypeWithSeen(source, afterMemName + 1, true, source, afterMemName + 1, prefix, scopedAliases, "alias", implGenericParams, []);
+                annFactT := types.parseTypeWithSeen(source, afterMemName + 1, true, source, afterMemName + 1, prefix, scopedAliases, "alias", methodImplGP, []);
                 afterAnnFact := skipTrivia(source, annFactT.next, prefix);
                 if not isSingleEquals(source, afterAnnFact) {
                     failAt(source, afterAnnFact, prefix, "expected = after type annotation for comptime fact " + memName);
@@ -2773,8 +2803,8 @@ targetKind: String, forceTemplateMethods: Bool, runtimeTag: String): ParsedImplH
             }
             mut seenAssocNames.add(memName);
             rhsPos := if source.wordAt(afterEq, "alias") { skipTrivia(source, afterEq + 5, prefix) } else { afterEq };
-            aParsed := types.parseTypeWithSeen(source, rhsPos, true, source, rhsPos, prefix, scopedAliases, "alias", implGenericParams, []);
-            validateImplAssocBound(source, rhsPos, prefix, ifaceDef, ifaceKind, targetKind, implGenericParams, assocHit.assoc, aParsed.kind);
+            aParsed := types.parseTypeWithSeen(source, rhsPos, true, source, rhsPos, prefix, scopedAliases, "alias", methodImplGP, []);
+            validateImplAssocBound(source, rhsPos, prefix, ifaceDef, ifaceKind, targetKind, methodImplGP, assocHit.assoc, aParsed.kind);
             mut assocMap.set(memName, aParsed.kind);
             mut assocBindings.pushBack(interfaces.ImplAssocBinding { name = memName, kind = aParsed.kind });
             mut scopedAliases.pushBack((name = "$self_assoc:" + memName, target = "$Kind:" + aParsed.kind, at = memStart, end = aParsed.next, depth = 0));
@@ -2809,15 +2839,15 @@ targetKind: String, forceTemplateMethods: Bool, runtimeTag: String): ParsedImplH
             if at.defaultKind == "" {
                 failAt(source, implStart, prefix, "impl of " + ifaceDef.name + " for " + displayKind(targetKind) + " is missing required associated type " + at.name);
             }
-            defK := substAssocDefaultForTarget(ifaceDef, ifaceKind, targetKind, at.defaultKind, assocMap);
-            validateImplAssocBound(source, implStart, prefix, ifaceDef, ifaceKind, targetKind, implGenericParams, at, defK);
+            defK := substAssocDefaultForTarget(ifaceDef, ifaceKind, effectiveSelfKind, at.defaultKind, assocMap);
+            validateImplAssocBound(source, implStart, prefix, ifaceDef, ifaceKind, targetKind, methodImplGP, at, defK);
             mut assocMap.set(at.name, defK);
             mut assocBindings.pushBack(interfaces.ImplAssocBinding { name = at.name, kind = defK });
             mut scopedAliases.pushBack((name = "$self_assoc:" + at.name, target = "$Kind:" + defK, at = -1, end = 0, depth = 0));
         }
     }
-    inlineFacts := evalImplFactsAndChecks(source, implStart, prefix, moduleKey, ifaceDef, ifaceKind, targetKind, implGenericParams, scopedAliases, suppliedFactExprs, suppliedFactPos);
-    reqMethods := types.instantiatedInterfaceMethodsForTarget(ifaceKind, targetKind, assocMap);
+    inlineFacts := evalImplFactsAndChecks(source, implStart, prefix, moduleKey, ifaceDef, ifaceKind, targetKind, methodImplGP, scopedAliases, suppliedFactExprs, suppliedFactPos);
+    reqMethods := types.instantiatedInterfaceMethodsForTarget(ifaceKind, effectiveSelfKind, assocMap);
     /* Pass 2: validate explicit methods against instantiated requirements */
     var scan := firstInside;
     loop scan < braceEndPos - 1 {
@@ -2843,7 +2873,7 @@ targetKind: String, forceTemplateMethods: Bool, runtimeTag: String): ParsedImplH
         afterColonEq := skipTrivia(source, afterMName + 2, prefix);
         if interfaces.findAssocInInterface(ifaceDef, mName).found {
             rhsPos := if source.wordAt(afterColonEq, "alias") { skipTrivia(source, afterColonEq + 5, prefix) } else { afterColonEq };
-            aSkip := types.parseTypeWithSeen(source, rhsPos, true, source, rhsPos, prefix, scopedAliases, "alias", implGenericParams, []);
+            aSkip := types.parseTypeWithSeen(source, rhsPos, true, source, rhsPos, prefix, scopedAliases, "alias", methodImplGP, []);
             afterT := skipTrivia(source, aSkip.next, prefix);
             scan = expectSymbol(source, afterT, ";", prefix);
             scan = skipTrivia(source, scan, prefix);
@@ -2865,15 +2895,15 @@ targetKind: String, forceTemplateMethods: Bool, runtimeTag: String): ParsedImplH
             failAt(source, mStart, prefix, "method " + mName + " is not declared in interface " + ifaceDef.name);
         }
         mHdr := types.parseTypeOpHeader(source, skipTrivia(source, afterColonEq + 2, prefix), prefix, scopedAliases,
-        ifaceDef.name, mName, "$Kind:" + targetKind, targetOwnerKey, false);
+        ifaceDef.name, mName, effectiveSelfTarget, targetOwnerKey, false);
         req := reqMethods[reqIdx];
-        verifyImplMethodSignature(source, mStart, prefix, ifaceDef.name, targetKind, req, mHdr.params, mHdr.count, mHdr.result, mHdr.genericType);
+        verifyImplMethodSignature(source, mStart, prefix, ifaceDef.name, effectiveSelfKind, req, mHdr.params, mHdr.count, mHdr.result, mHdr.genericType);
         afterHdr := skipTrivia(source, mHdr.next, prefix);
         mBodyEnd := skipBraceBlock(source, afterHdr + 1, prefix);
-        var effGeneric := implGenericParams;
+        var effGeneric := methodImplGP;
         if mHdr.genericType =!= "" {
             loop types.splitParamSpecs(mHdr.genericType) as mp {
-                if implGenericParams =!= "" and types.isAnyParamName(implGenericParams, mp.name) {
+                if effGeneric =!= "" and types.isAnyParamName(effGeneric, mp.name) {
                     failAt(source, mStart, prefix, "impl method " + mName + " cannot redeclare impl type parameter " + mp.name);
                 }
             }
@@ -2892,14 +2922,14 @@ targetKind: String, forceTemplateMethods: Bool, runtimeTag: String): ParsedImplH
         mut mBodyEnds.pushBack(mBodyEnd);
         mut mSources.pushBack(source);
         mut mPrefixes.pushBack(prefix);
-        mut mIsDefaults.pushBack(forceTemplateMethods and effGeneric == "");
+        mut mIsDefaults.pushBack(useTemplateMethods and effGeneric == "");
         mut bindings.pushBack(interfaces.ImplMethodBinding { name = mName, fnKey = fnKey, recvMut = req.recvMut });
         scan = skipTrivia(source, mBodyEnd, prefix);
     }
     loop reqMethods as req {
         if not mNames.contains(req.name) {
             if req.hasDefault {
-                appendSynthesizedDefaultMethod(req, implKey, targetKind, implGenericParams, implStart, mut bindings,
+                appendSynthesizedDefaultMethod(req, implKey, effectiveSelfKind, methodImplGP, implStart, mut bindings,
                 mut mNames, mut mFnKeys, mut mRuntimes, mut mParams, mut mCounts, mut mResults, mut mGenerics,
                 mut mDeclAts, mut mBodyStarts, mut mBodyEnds, mut mSources, mut mPrefixes, mut mIsDefaults);
             } else {
@@ -2924,7 +2954,7 @@ targetKind: String, forceTemplateMethods: Bool, runtimeTag: String): ParsedImplH
     afterBlock := skipTrivia(source, braceEndPos, prefix);
     afterEnd := if afterBlock < size and source.at(afterBlock) == ";" { skipTrivia(source, afterBlock + 1, prefix) } else { afterBlock };
     ParsedImplHeader {
-        isInline = not forceTemplateMethods,
+        isInline = not useTemplateMethods,
         afterEnd = afterEnd,
         bodyFirstPos = firstInside,
         braceEndPos = braceEndPos,
@@ -3013,6 +3043,15 @@ functions: List<FunctionInfo>, functionParams: List<String>): List<ParsedImplHea
         loop hostMems as hm {
             if not isValidImplTargetKind(hm, implGenericParams) {
                 failAt(source, targetStart, prefix, "cannot implement interface for " + displayKind(hm));
+            }
+            if types.isInterfaceKind(hm) {
+                hmKey := types.ifaceKeyOf(hm);
+                if hmKey == ifaceDef.key {
+                    failAt(source, implStart, prefix, "cyclic interface impl: interface " + ifaceDef.name + " cannot implement itself");
+                }
+                if types.wouldCreateInterfaceImplCycle(hmKey, ifaceDef.key) {
+                    failAt(source, implStart, prefix, "cyclic interface impl: " + displayKind(hm) + " as " + displayKind(ifaceParsed.kind) + " creates an interface conformance cycle");
+                }
             }
             mOwner := types.typeOpOwnerKey(hm);
             if ifaceDef.moduleKey =!= moduleKey and not isImplTargetOwned(moduleKey, moduleIdentity, mOwner) {
@@ -3125,6 +3164,7 @@ parameterTotalInit: Int, items: mut Items): Int {
             mIsDef := impParsed.methodIsDefault[mi];
             qualSuffix := "impl$" + mDeclAt.toText() + "$" + impParsed.runtimeTag + mName;
             var mRuntime := "";
+            tplSelfTarget := if types.isInterfaceKind(impParsed.targetKind) { "$Kind:__Self" } else { "$Kind:" + impParsed.targetKind };
             if mGen =!= "" {
                 tplKey := moduleKey + "#" + mFnKey;
                 mRuntime = "$gen:" + tplKey;
@@ -3135,7 +3175,7 @@ parameterTotalInit: Int, items: mut Items): Int {
                 bodyStart = impParsed.methodBodyStarts[mi], bodyEnd = impParsed.methodBodyEnds[mi], declAt = mDeclAt,
                 genericParams = mGen, params = mParams,
                 paramCount = mCount, result = mResult,
-                selfTarget = "$Kind:" + impParsed.targetKind, isPub = isPub
+                selfTarget = tplSelfTarget, isPub = isPub
                 ));
             } else {
                 mRuntime = moduleFunctionRuntime(target, moduleKey, qualSuffix);
@@ -3148,7 +3188,7 @@ parameterTotalInit: Int, items: mut Items): Int {
                     bodyStart = impParsed.methodBodyStarts[mi], bodyEnd = impParsed.methodBodyEnds[mi], declAt = mDeclAt,
                     genericParams = "", params = mParams,
                     paramCount = mCount, result = mResult,
-                    selfTarget = "$Kind:" + impParsed.targetKind, isPub = isPub
+                    selfTarget = tplSelfTarget, isPub = isPub
                     ));
                     generics.requestFixedInstance(tplKey, mRuntime, mParams, mResult);
                 }
@@ -4321,9 +4361,10 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     impFound := interfaces.findImplByKey(impKey);
                     if impFound.found and impFound.def.assocBindings.length() > 0 {
                         bMap := types.decodeImplBindings(inst.bindingsEncoded);
+                        effAssocGP := if impFound.def.genericParams =!= "" { impFound.def.genericParams + ",__Self=Type" } else { "__Self=Type" };
                         loop impFound.def.assocBindings as ab {
-                            effAbK := if impFound.def.genericParams =!= "" and inst.bindingsEncoded =!= "" {
-                                types.substCanonicalKind(impFound.def.genericParams, ab.kind, bMap)
+                            effAbK := if inst.bindingsEncoded =!= "" {
+                                types.substCanonicalKind(effAssocGP, ab.kind, bMap)
                             } else {
                                 ab.kind
                             };
@@ -6870,8 +6911,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         var coercedText := parsed.textValue;
                         var wasDynCoerced := false;
                         if isBareIfaceVar {
-                            if not types.kindSatisfiesBareInterface(parsed.kind, typed.kind) {
-                                failAt(source, localStart, prefix, "type " + displayKind(parsed.kind) + " does not implement interface " + displayKind(typed.kind));
+                            bareErrVar := types.bareInterfaceSatisfactionError(parsed.kind, typed.kind);
+                            if bareErrVar =!= "" {
+                                failAt(source, localStart, prefix, bareErrVar);
                             }
                             scannedVarEnd := consumeStatementEnd(source, parsed.next, prefix);
                             effVarStorageKind = if isMutIfaceVarBorrow {
@@ -8150,8 +8192,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     var coercedAnnText := parsed.textValue;
                     var wasDynAnn := false;
                     if isMutIfaceDeclBorrow {
-                        if not types.kindSatisfiesBareInterface(parsed.kind, typed.kind) {
-                            failAt(source, nameStart, prefix, "type " + displayKind(parsed.kind) + " does not implement interface " + displayKind(typed.kind));
+                        bareErrMutDecl := types.bareInterfaceSatisfactionError(parsed.kind, typed.kind);
+                        if bareErrMutDecl =!= "" {
+                            failAt(source, nameStart, prefix, bareErrMutDecl);
                         }
                         mut dummyMutDeclDrops: List<String> = [];
                         dynMutC := expr.coerceToDynIfNeeded(target, source, nameStart, prefix, expDeclInitKind, effWritable, parsed.kind, parsed.code, parsed.textValue, false, locals, functions, mut dummyMutDeclDrops);
@@ -8164,8 +8207,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         }
                         bareIfaceTagDecl = "$iface_bounds:" + typed.kind + "\n";
                     } else if isBareIfaceDecl {
-                        if not types.kindSatisfiesBareInterface(parsed.kind, typed.kind) {
-                            failAt(source, nameStart, prefix, "type " + displayKind(parsed.kind) + " does not implement interface " + displayKind(typed.kind));
+                        bareErrDecl := types.bareInterfaceSatisfactionError(parsed.kind, typed.kind);
+                        if bareErrDecl =!= "" {
+                            failAt(source, nameStart, prefix, bareErrDecl);
                         }
                         if effWritable and not types.isDynKind(parsed.kind) and not types.isMutContainerOrUnionKind(parsed.kind) {
                             failAt(source, nameStart, prefix, "mut requires a List, Map, Set, or record value, got " + displayKind(parsed.kind));

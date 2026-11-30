@@ -1195,9 +1195,15 @@ pub containsSliceKind := fn(kind: String): Bool {
 /** Active module key for interface conformance visibility checks (`""` allows global/all public lookup). */
 var activeImplModuleKey := "";
 
+/** Active `(targetKind=>implIdx)` stack guarding recursive conditional interface conformance checks. */
+mut activeImplLookupStack: List<String> = [];
+
 /** Sets the active module key used for private-vs-public `impl` conformance lookup. */
 pub setActiveImplModuleKey := fn(moduleKey: String): Unit {
     activeImplModuleKey = moduleKey;
+    if moduleKey == "" {
+        mut activeImplLookupStack.clear();
+    }
 };
 
 /** Returns the active module key used for private-vs-public `impl` conformance lookup. */
@@ -1775,6 +1781,7 @@ pub typeOpOwnerKey := fn(kind: String): String {
     if isSimdKind(kind) { return "Simd"; }
     if isSoaKind(kind) { return "SoA"; }
     if isArrayKind(kind) { return "Array"; }
+    if isInterfaceKind(kind) { return "Iface:" + ifaceKeyOf(kind); }
     if kind == ir.VALUE_KIND_STRING or kind == ir.VALUE_KIND_BOOL or numeric.isNumericKind(kind) {
         return kind;
     }
@@ -4192,6 +4199,13 @@ encodeImplBindings := fn(paramCsv: String, bindings: Map<String, String>): Strin
     parts.join("|")
 };
 
+/** Encodes `impl` generic bindings together with the resolved concrete `__Self` kind when targeting an interface. */
+encodeImplBindingsWithSelf := fn(paramCsv: String, bindings: Map<String, String>, concreteSelf: String): String {
+    base := encodeImplBindings(paramCsv, bindings);
+    if concreteSelf == "" { return base; }
+    if base == "" { "__Self=" + concreteSelf } else { base + "|__Self=" + concreteSelf }
+};
+
 /** Decodes `"name=kind|..."` into a lookup map. */
 pub decodeImplBindings := fn(encoded: String): Map<String, String> {
     mut out: Map<String, String>;
@@ -4347,6 +4361,18 @@ unifyImplPatternMut := fn(genericParams: String, pattern: String, actual: String
         }
         return false;
     }
+    if isInterfaceKind(pattern) {
+        if not isInterfaceKind(actual) or ifaceKeyOf(pattern) =!= ifaceKeyOf(actual) { return false; }
+        pIArgs := ifaceArgsOf(pattern);
+        aIArgs := ifaceArgsOf(actual);
+        if pIArgs.length() =!= aIArgs.length() { return false; }
+        var ii := 0;
+        loop ii < pIArgs.length() {
+            if not self(genericParams, pIArgs[ii], aIArgs[ii], mut bindings) { return false; }
+            ii = ii + 1;
+        }
+        return true;
+    }
     pArgs := nominalTypeArgs(pattern);
     if pArgs.length() > 0 {
         pOwner := typeOpOwnerKey(pattern);
@@ -4399,8 +4425,9 @@ pub resolveAssocKind := fn(ownerKind: String, ifaceKind: String, assocName: Stri
         imp := interfaces.getImpl(impHit.implIdx);
         ab := interfaces.findAssocInImpl(imp, assocName);
         if ab.found {
-            if imp.genericParams =!= "" and impHit.bindingsEncoded =!= "" {
-                return substCanonicalKind(imp.genericParams, ab.kind, decodeImplBindings(impHit.bindingsEncoded));
+            if impHit.bindingsEncoded =!= "" {
+                effGP := if imp.genericParams =!= "" { imp.genericParams + ",__Self=Type" } else { "__Self=Type" };
+                return substCanonicalKind(effGP, ab.kind, decodeImplBindings(impHit.bindingsEncoded));
             }
             return ab.kind;
         }
@@ -4426,50 +4453,27 @@ pub resolveAssocKind := fn(ownerKind: String, ifaceKind: String, assocName: Stri
     ""
 };
 
-/** Searches visible `impl`s of concrete `ownerKind` for an associated type `assocName`. */
+/** Searches visible `impl`s of concrete `ownerKind` (including transitive grouping chains) for an associated type `assocName`. */
 pub tryResolveConcreteAssoc := fn(ownerKind: String, assocName: String): (found: Bool, ambiguous: Bool, kind: String) {
     emptyRet := (found = false, ambiguous = false, kind = "");
     if ownerKind == "" or assocName == "" { return emptyRet; }
-    owner := typeOpOwnerKey(ownerKind);
-    if owner == "" { return emptyRet; }
-    candidates := interfaces.implIndicesForOwner(owner);
+    reachable := collectReachableImpls(ownerKind);
+    mut directIfaces: List<String> = [];
     mut distinctKinds: List<String> = [];
-    loop candidates as ci {
-        imp := interfaces.getImpl(ci);
-        if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey and imp.declModule =!= "" { continue; }
-        mut bindings: Map<String, String>;
-        if not unifyImplPatternMut(imp.genericParams, imp.targetPattern, ownerKind, mut bindings) { continue; }
-        var allBound := true;
-        loop splitParamSpecs(imp.genericParams) as sp {
-            if not bindings.has(sp.name) { allBound = false; break; }
+    loop reachable as entry {
+        if entry.isDirect {
+            if not directIfaces.contains(entry.ifaceKind) { mut directIfaces.pushBack(entry.ifaceKind); }
+        } else if directIfaces.contains(entry.ifaceKind) {
+            continue;
         }
-        if not allBound { continue; }
-        var boundsOk := true;
-        loop splitParamSpecs(imp.genericParams) as sp {
-            if isTypeConstraintKind(sp.kind) {
-                cKind := substCanonicalKind(imp.genericParams, typeConstraintUnion(sp.kind), bindings);
-                if not typeSatisfiesConstraint(bindings.getOr(sp.name, ""), cKind) {
-                    boundsOk = false;
-                    break;
-                }
-            }
-        }
-        if not boundsOk { continue; }
-        impArgs := if imp.ifaceArgsCsv == "" {
-            empty: List<String> = [];
-            empty
-        } else {
-            splitTopLevelKinds(imp.ifaceArgsCsv)
-        };
-        mut subArgs: List<String> = [];
-        loop impArgs as ia {
-            mut subArgs.pushBack(if imp.genericParams =!= "" { substCanonicalKind(imp.genericParams, ia, bindings) } else { ia });
-        }
-        instIface := buildInterfaceKind(imp.ifaceKey, subArgs);
+        imp := interfaces.getImpl(entry.implIdx);
+        bindings := decodeImplBindings(entry.bindingsEncoded);
+        effGP := if imp.genericParams =!= "" { imp.genericParams + ",__Self=Type" } else { "__Self=Type" };
+        subArgs := ifaceArgsOf(entry.ifaceKind);
         var resolved := "";
         ab := interfaces.findAssocInImpl(imp, assocName);
         if ab.found {
-            resolved = if imp.genericParams =!= "" { substCanonicalKind(imp.genericParams, ab.kind, bindings) } else { ab.kind };
+            resolved = if entry.bindingsEncoded =!= "" { substCanonicalKind(effGP, ab.kind, bindings) } else { ab.kind };
         } else {
             iIdx := interfaces.findInterface(imp.ifaceKey);
             if iIdx >= 0 {
@@ -4498,54 +4502,30 @@ pub tryResolveConcreteAssoc := fn(ownerKind: String, assocName: String): (found:
     (found = true, ambiguous = false, kind = distinctKinds[0])
 };
 
-/** Searches visible `impl`s of concrete `ownerKind` (optionally restricted to `allowedIfaces`) for a compile-time fact `factName`. */
+/** Searches visible `impl`s of concrete `ownerKind` (including transitive grouping chains, optionally filtered to `allowedIfaces`) for a compile-time fact `factName`. */
 pub findImplFactForConcrete := fn(ownerKind: String, factName: String, allowedIfaces: List<String>): (found: Bool, ambiguous: Bool, kind: String, valToken: String) {
     emptyRet := (found = false, ambiguous = false, kind = "", valToken = "");
     if ownerKind == "" or factName == "" { return emptyRet; }
-    owner := typeOpOwnerKey(ownerKind);
-    if owner == "" { return emptyRet; }
-    candidates := interfaces.implIndicesForOwner(owner);
+    reachable := collectReachableImpls(ownerKind);
+    mut directIfaces: List<String> = [];
     mut hitIfaces: List<String> = [];
     var hitKind := "";
     var hitVal := "";
-    loop candidates as ci {
-        imp := interfaces.getImpl(ci);
-        if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey and imp.declModule =!= "" { continue; }
-        mut bindings: Map<String, String>;
-        if not unifyImplPatternMut(imp.genericParams, imp.targetPattern, ownerKind, mut bindings) { continue; }
-        var allBound := true;
-        loop splitParamSpecs(imp.genericParams) as sp {
-            if not bindings.has(sp.name) { allBound = false; break; }
+    loop reachable as entry {
+        if entry.isDirect {
+            if not directIfaces.contains(entry.ifaceKind) { mut directIfaces.pushBack(entry.ifaceKind); }
+        } else if directIfaces.contains(entry.ifaceKind) {
+            continue;
         }
-        if not allBound { continue; }
-        var boundsOk := true;
-        loop splitParamSpecs(imp.genericParams) as sp {
-            if isTypeConstraintKind(sp.kind) {
-                cKind := substCanonicalKind(imp.genericParams, typeConstraintUnion(sp.kind), bindings);
-                if not typeSatisfiesConstraint(bindings.getOr(sp.name, ""), cKind) {
-                    boundsOk = false;
-                    break;
-                }
-            }
-        }
-        if not boundsOk { continue; }
-        impArgs := if imp.ifaceArgsCsv == "" {
-            emptyA: List<String> = [];
-            emptyA
-        } else {
-            splitTopLevelKinds(imp.ifaceArgsCsv)
-        };
-        mut subArgs: List<String> = [];
-        loop impArgs as ia {
-            mut subArgs.pushBack(if imp.genericParams =!= "" { substCanonicalKind(imp.genericParams, ia, bindings) } else { ia });
-        }
-        instIface := buildInterfaceKind(imp.ifaceKey, subArgs);
-        if allowedIfaces.length() > 0 and not allowedIfaces.contains(instIface) { continue; }
+        if allowedIfaces.length() > 0 and not allowedIfaces.contains(entry.ifaceKind) { continue; }
+        imp := interfaces.getImpl(entry.implIdx);
         fb := interfaces.findFactInImpl(imp, factName);
         if fb.found {
-            if not hitIfaces.contains(instIface) {
-                mut hitIfaces.pushBack(instIface);
-                hitKind = if imp.genericParams =!= "" { substCanonicalKind(imp.genericParams, fb.fact.kind, bindings) } else { fb.fact.kind };
+            if not hitIfaces.contains(entry.ifaceKind) {
+                mut hitIfaces.pushBack(entry.ifaceKind);
+                bindings := decodeImplBindings(entry.bindingsEncoded);
+                effGP := if imp.genericParams =!= "" { imp.genericParams + ",__Self=Type" } else { "__Self=Type" };
+                hitKind = if entry.bindingsEncoded =!= "" { substCanonicalKind(effGP, fb.fact.kind, bindings) } else { fb.fact.kind };
                 hitVal = fb.fact.valToken;
             }
         }
@@ -4726,10 +4706,121 @@ implTargetMatchesKind := fn(genericParams: String, targetPattern: String, actual
     unifyImplPatternMut(genericParams, targetPattern, actualKind, mut bindings)
 };
 
-/** Finds a visible `impl` binding `actualKind` to `ifaceKind`, returning bound generic arguments when matched. */
-pub findImplForConcrete := fn(actualKind: String, ifaceKind: String): (found: Bool, implIdx: Int, bindingsEncoded: String) {
+/** True when adding `impl targetIfaceKey as superIfaceKey` would introduce a cycle in interface-to-interface conformances. */
+pub wouldCreateInterfaceImplCycle := fn(targetIfaceKey: String, superIfaceKey: String): Bool {
+    if targetIfaceKey == "" or superIfaceKey == "" { return false; }
+    if targetIfaceKey == superIfaceKey { return true; }
+    mut queue: List<String> = [superIfaceKey];
+    mut visited: List<String> = [superIfaceKey];
+    var head := 0;
+    loop head < queue.length() {
+        curKey := queue[head];
+        head = head + 1;
+        loop interfaces.implIndicesForOwner("Iface:" + curKey) as ci {
+            imp := interfaces.getImpl(ci);
+            if imp.ifaceKey == targetIfaceKey { return true; }
+            if not visited.contains(imp.ifaceKey) {
+                mut visited.pushBack(imp.ifaceKey);
+                mut queue.pushBack(imp.ifaceKey);
+            }
+        }
+    }
+    false
+};
+
+/** Returns all direct and transitive interface conformances reachable from `actualKind` in BFS order, deduplicated by `(implIdx, ifaceKind)`. */
+pub collectReachableImpls := fn(actualKind: String): List<(implIdx: Int, ifaceKey: String, ifaceKind: String, bindingsEncoded: String, isDirect: Bool, viaIface: String)> {
+    mut out: List<(implIdx: Int, ifaceKey: String, ifaceKind: String, bindingsEncoded: String, isDirect: Bool, viaIface: String)> = [];
+    if actualKind == "" or typeOpOwnerKey(actualKind) == "" { return out; }
+    mut queue: List<String> = [actualKind];
+    mut visitedTargets: List<String> = [actualKind];
+    mut seenEntryKeys: List<String> = [];
+    var qHead := 0;
+    loop qHead < queue.length() {
+        curTarget := queue[qHead];
+        qHead = qHead + 1;
+        isDir := curTarget == actualKind;
+        curOwner := typeOpOwnerKey(curTarget);
+        if curOwner == "" { continue; }
+        loop interfaces.implIndicesForOwner(curOwner) as ci {
+            imp := interfaces.getImpl(ci);
+            if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey and imp.declModule =!= "" { continue; }
+            mut bindings: Map<String, String>;
+            if not implTargetMatchesKind(imp.genericParams, imp.targetPattern, curTarget, mut bindings) { continue; }
+            var allBound := true;
+            loop splitParamSpecs(imp.genericParams) as sp {
+                if not bindings.has(sp.name) {
+                    allBound = false;
+                    break;
+                }
+            }
+            if not allBound { continue; }
+            guardKey := curTarget + "=>" + ci.toText();
+            if activeImplLookupStack.contains(guardKey) { continue; }
+            mut activeImplLookupStack.pushBack(guardKey);
+            var constraintsOk := true;
+            loop splitParamSpecs(imp.genericParams) as sp {
+                if isTypeConstraintKind(sp.kind) {
+                    cKind := substCanonicalKind(imp.genericParams, typeConstraintUnion(sp.kind), bindings);
+                    boundK := bindings.getOr(sp.name, "");
+                    loop allConstraintMembers(cKind) as reqM {
+                        if isInterfaceKind(reqM) {
+                            if not findImplForConcrete(boundK, reqM).found {
+                                constraintsOk = false;
+                                break;
+                            }
+                        } else if not unionMembers(reqM).contains(boundK) {
+                            constraintsOk = false;
+                            break;
+                        }
+                    }
+                    if not constraintsOk { break; }
+                }
+            }
+            _poppedGuard := mut activeImplLookupStack.popBack();
+            if not constraintsOk { continue; }
+            impArgs := if imp.ifaceArgsCsv == "" {
+                emptyA: List<String> = [];
+                emptyA
+            } else {
+                splitTopLevelKinds(imp.ifaceArgsCsv)
+            };
+            mut subArgs: List<String> = [];
+            loop impArgs as ia {
+                mut subArgs.pushBack(if imp.genericParams =!= "" { substCanonicalKind(imp.genericParams, ia, bindings) } else { ia });
+            }
+            instIface := buildInterfaceKind(imp.ifaceKey, subArgs);
+            enc := if isInterfaceKind(imp.targetPattern) {
+                encodeImplBindingsWithSelf(imp.genericParams, bindings, actualKind)
+            } else {
+                encodeImplBindings(imp.genericParams, bindings)
+            };
+            entryKey := ci.toText() + "|" + instIface;
+            if not seenEntryKeys.contains(entryKey) {
+                mut seenEntryKeys.pushBack(entryKey);
+                mut out.pushBack((
+                    implIdx = ci,
+                    ifaceKey = imp.ifaceKey,
+                    ifaceKind = instIface,
+                    bindingsEncoded = enc,
+                    isDirect = isDir,
+                    viaIface = if isDir { "" } else { curTarget }
+                ));
+            }
+            if not visitedTargets.contains(instIface) {
+                mut visitedTargets.pushBack(instIface);
+                mut queue.pushBack(instIface);
+            }
+        }
+    }
+    out
+};
+
+/** Finds a visible `impl` (direct or transitive) binding `actualKind` to `ifaceKind`, also reporting conflicting transitive ambiguity. */
+pub findImplForConcreteDetailed := fn(actualKind: String, ifaceKind: String): (found: Bool, ambiguous: Bool, implIdx: Int, bindingsEncoded: String, conflictA: String, conflictB: String) {
+    emptyRet := (found = false, ambiguous = false, implIdx = -1, bindingsEncoded = "", conflictA = "", conflictB = "");
     if actualKind == "" or not isInterfaceKind(ifaceKind) {
-        return (found = false, implIdx = -1, bindingsEncoded = "");
+        return emptyRet;
     }
     reqKey := ifaceKeyOf(ifaceKind);
     reqArgs := ifaceArgsOf(ifaceKind);
@@ -4750,12 +4841,10 @@ pub findImplForConcrete := fn(actualKind: String, ifaceKind: String): (found: Bo
             }
         }
         if not allBound { continue; }
-        /* Validate any conditional conformance bounds on imp.genericParams (excluding recursion via simple union/interface check). */
         loop splitParamSpecs(imp.genericParams) as sp {
             if isTypeConstraintKind(sp.kind) {
                 cKind := substCanonicalKind(imp.genericParams, typeConstraintUnion(sp.kind), bindings);
                 boundK := bindings.getOr(sp.name, "");
-                /* Defer to constraint check after args check below via recursive self-safe helper if needed */
                 if not isAllConstraintKind(cKind) and not isInterfaceKind(cKind) {
                     if not unionMembers(cKind).contains(boundK) { constraintsOk = false; break; }
                 }
@@ -4780,7 +4869,9 @@ pub findImplForConcrete := fn(actualKind: String, ifaceKind: String): (found: Bo
             ai = ai + 1;
         }
         if not argsMatch { continue; }
-        /* Check interface bounds on imp.genericParams (if any conditional impl<T: Type<I>>). */
+        guardKey := actualKind + "=>" + ci.toText();
+        if activeImplLookupStack.contains(guardKey) { continue; }
+        mut activeImplLookupStack.pushBack(guardKey);
         var ifaceBoundsOk := true;
         loop splitParamSpecs(imp.genericParams) as sp {
             if isTypeConstraintKind(sp.kind) {
@@ -4797,56 +4888,58 @@ pub findImplForConcrete := fn(actualKind: String, ifaceKind: String): (found: Bo
                 if not ifaceBoundsOk { break; }
             }
         }
+        _poppedDirGuard := mut activeImplLookupStack.popBack();
         if not ifaceBoundsOk { continue; }
-        return (found = true, implIdx = ci, bindingsEncoded = encodeImplBindings(imp.genericParams, bindings));
+        encDir := if isInterfaceKind(imp.targetPattern) {
+            encodeImplBindingsWithSelf(imp.genericParams, bindings, actualKind)
+        } else {
+            encodeImplBindings(imp.genericParams, bindings)
+        };
+        return (found = true, ambiguous = false, implIdx = ci, bindingsEncoded = encDir, conflictA = "", conflictB = "");
     }
-    (found = false, implIdx = -1, bindingsEncoded = "")
+    reachable := collectReachableImpls(actualKind);
+    mut transMatches: List<(implIdx: Int, bindingsEncoded: String, viaIface: String)> = [];
+    loop reachable as entry {
+        if not entry.isDirect and entry.ifaceKind == ifaceKind {
+            mut transMatches.pushBack((implIdx = entry.implIdx, bindingsEncoded = entry.bindingsEncoded, viaIface = entry.viaIface));
+        }
+    }
+    if transMatches.length() == 0 { return emptyRet; }
+    if transMatches.length() > 1 {
+        reqIdx := interfaces.findInterface(reqKey);
+        isEmptyMarker := reqIdx >= 0 and interfaces.getInterface(reqIdx).methods.length() == 0 and
+            interfaces.getInterface(reqIdx).assocTypes.length() == 0 and interfaces.getInterface(reqIdx).facts.length() == 0;
+        if not isEmptyMarker {
+            return (found = false, ambiguous = true, implIdx = -1, bindingsEncoded = "", conflictA = transMatches[0].viaIface, conflictB = transMatches[1].viaIface);
+        }
+    }
+    bestT := transMatches[0];
+    (found = true, ambiguous = false, implIdx = bestT.implIdx, bindingsEncoded = bestT.bindingsEncoded, conflictA = "", conflictB = "")
 };
 
-/** Finds all visible 2-arg interface `impl`s (such as `Index<K, V>` / `IndexMut<K, V>`) matching `actualKind` and `reqKey`. */
+/** Finds a visible `impl` binding `actualKind` to `ifaceKind`, returning bound generic arguments when matched. */
+pub findImplForConcrete := fn(actualKind: String, ifaceKind: String): (found: Bool, implIdx: Int, bindingsEncoded: String) {
+    det := findImplForConcreteDetailed(actualKind, ifaceKind);
+    (found = det.found, implIdx = det.implIdx, bindingsEncoded = det.bindingsEncoded)
+};
+
+/** Finds all visible 2-arg interface `impl`s (such as `Index<K, V>` / `IndexMut<K, V>`) matching `actualKind` and `reqKey` (including transitive grouping impls). */
 pub findMatchingImplsByKey := fn(actualKind: String, reqKey: String): List<(implIdx: Int, bindingsEncoded: String, arg0: String, arg1: String)> {
     mut out: List<(implIdx: Int, bindingsEncoded: String, arg0: String, arg1: String)> = [];
     if actualKind == "" or reqKey == "" { return out; }
-    owner := typeOpOwnerKey(actualKind);
-    if owner == "" { return out; }
-    candidates := interfaces.implIndicesForOwner(owner);
-    loop candidates as ci {
-        imp := interfaces.getImpl(ci);
-        if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey and imp.declModule =!= "" { continue; }
-        if imp.ifaceKey =!= reqKey { continue; }
-        mut bindings: Map<String, String>;
-        if not implTargetMatchesKind(imp.genericParams, imp.targetPattern, actualKind, mut bindings) { continue; }
-        var allBound := true;
-        loop splitParamSpecs(imp.genericParams) as sp {
-            if not bindings.has(sp.name) { allBound = false; break; }
-        }
-        if not allBound { continue; }
-        var constraintsOk := true;
-        loop splitParamSpecs(imp.genericParams) as sp {
-            if isTypeConstraintKind(sp.kind) {
-                cKind := substCanonicalKind(imp.genericParams, typeConstraintUnion(sp.kind), bindings);
-                boundK := bindings.getOr(sp.name, "");
-                loop allConstraintMembers(cKind) as reqM {
-                    if isInterfaceKind(reqM) {
-                        if not findImplForConcrete(boundK, reqM).found { constraintsOk = false; break; }
-                    } else if not unionMembers(reqM).contains(boundK) {
-                        constraintsOk = false; break;
-                    }
-                }
-                if not constraintsOk { break; }
-            }
-        }
-        if not constraintsOk { continue; }
-        impArgs := if imp.ifaceArgsCsv == "" {
-            empty: List<String> = [];
-            empty
-        } else {
-            splitTopLevelKinds(imp.ifaceArgsCsv)
-        };
+    reachable := collectReachableImpls(actualKind);
+    mut directPairs: List<String> = [];
+    loop reachable as entry {
+        if entry.ifaceKey =!= reqKey { continue; }
+        impArgs := ifaceArgsOf(entry.ifaceKind);
         if impArgs.length() =!= 2 { continue; }
-        arg0 := if imp.genericParams =!= "" { substCanonicalKind(imp.genericParams, impArgs[0], bindings) } else { impArgs[0] };
-        arg1 := if imp.genericParams =!= "" { substCanonicalKind(imp.genericParams, impArgs[1], bindings) } else { impArgs[1] };
-        mut out.pushBack((implIdx = ci, bindingsEncoded = encodeImplBindings(imp.genericParams, bindings), arg0 = arg0, arg1 = arg1));
+        pairKey := impArgs[0] + "\t" + impArgs[1];
+        if entry.isDirect {
+            if not directPairs.contains(pairKey) { mut directPairs.pushBack(pairKey); }
+        } else if directPairs.contains(pairKey) {
+            continue;
+        }
+        mut out.pushBack((implIdx = entry.implIdx, bindingsEncoded = entry.bindingsEncoded, arg0 = impArgs[0], arg1 = impArgs[1]));
     }
     out
 };
@@ -5133,8 +5226,7 @@ pub findOverlappingImpl := fn(ifaceKey: String, ifaceArgsCsv: String, targetOwne
 pub findImplMethodForConcreteFiltered := fn(actualKind: String, methodName: String, allowedIfaceKinds: List<String>, wantStatic: Bool): (found: Bool, ambiguous: Bool, ifaceName: String, ifaceKind: String, fnKey: String, implIdx: Int, bindingsEncoded: String, recvMut: Bool, isStatic: Bool) {
     emptyRet := (found = false, ambiguous = false, ifaceName = "", ifaceKind = "", fnKey = "", implIdx = -1, bindingsEncoded = "", recvMut = false, isStatic = false);
     if actualKind == "" or methodName == "" { return emptyRet; }
-    owner := typeOpOwnerKey(actualKind);
-    candidates := interfaces.implIndicesForOwner(owner);
+    reachable := collectReachableImpls(actualKind);
     var matchCount := 0;
     var bestIface := "";
     var bestIfaceKind := "";
@@ -5143,39 +5235,11 @@ pub findImplMethodForConcreteFiltered := fn(actualKind: String, methodName: Stri
     var bestBindings := "";
     var bestRecvMut := false;
     var bestIsStatic := false;
-    loop candidates as ci {
-        imp := interfaces.getImpl(ci);
-        if not imp.isPub and activeImplModuleKey =!= "" and imp.declModule =!= activeImplModuleKey and imp.declModule =!= "" { continue; }
-        mut bindings: Map<String, String>;
-        if not implTargetMatchesKind(imp.genericParams, imp.targetPattern, actualKind, mut bindings) { continue; }
-        var allBound := true;
-        loop splitParamSpecs(imp.genericParams) as sp {
-            if not bindings.has(sp.name) { allBound = false; break; }
-        }
-        if not allBound { continue; }
-        impArgs := if imp.ifaceArgsCsv == "" {
-            empty: List<String> = [];
-            empty
-        } else {
-            splitTopLevelKinds(imp.ifaceArgsCsv)
-        };
-        mut subArgs: List<String> = [];
-        loop impArgs as ia {
-            mut subArgs.pushBack(if imp.genericParams =!= "" { substCanonicalKind(imp.genericParams, ia, bindings) } else { ia });
-        }
-        instIface := buildInterfaceKind(imp.ifaceKey, subArgs);
-        if allowedIfaceKinds.length() > 0 and not allowedIfaceKinds.contains(instIface) { continue; }
-        var boundsOk := true;
-        loop splitParamSpecs(imp.genericParams) as sp {
-            if isTypeConstraintKind(sp.kind) {
-                cKind := substCanonicalKind(imp.genericParams, typeConstraintUnion(sp.kind), bindings);
-                if not typeSatisfiesConstraint(bindings.getOr(sp.name, ""), cKind) {
-                    boundsOk = false;
-                    break;
-                }
-            }
-        }
-        if not boundsOk { continue; }
+    mut directMatchedIfaces: List<String> = [];
+    loop reachable as entry {
+        if allowedIfaceKinds.length() > 0 and not allowedIfaceKinds.contains(entry.ifaceKind) { continue; }
+        if not entry.isDirect and directMatchedIfaces.contains(entry.ifaceKind) { continue; }
+        imp := interfaces.getImpl(entry.implIdx);
         mb := interfaces.findBindingInImpl(imp, methodName);
         if not mb.found { continue; }
         iIdx := interfaces.findInterface(imp.ifaceKey);
@@ -5191,13 +5255,16 @@ pub findImplMethodForConcreteFiltered := fn(actualKind: String, methodName: Stri
             }
         }
         if mDeclared and mIsStatic =!= wantStatic { continue; }
+        if entry.isDirect and not directMatchedIfaces.contains(entry.ifaceKind) {
+            mut directMatchedIfaces.pushBack(entry.ifaceKind);
+        }
         if matchCount == 0 or mb.binding.fnKey =!= bestFnKey {
             matchCount = matchCount + 1;
             bestIface = if iIdx >= 0 { interfaces.getInterface(iIdx).name } else { imp.ifaceKey };
-            bestIfaceKind = instIface;
+            bestIfaceKind = entry.ifaceKind;
             bestFnKey = mb.binding.fnKey;
-            bestImplIdx = ci;
-            bestBindings = encodeImplBindings(imp.genericParams, bindings);
+            bestImplIdx = entry.implIdx;
+            bestBindings = entry.bindingsEncoded;
             bestRecvMut = mb.binding.recvMut;
             bestIsStatic = mIsStatic;
         }
@@ -9988,6 +10055,28 @@ pub kindSatisfiesBareInterface := fn(actualKind: String, ifaceKind: String): Boo
         return true;
     }
     findImplForConcrete(actualKind, ifaceKind).found
+};
+
+/** Checks whether `actualKind` satisfies bare interface `ifaceKind`, returning an empty string or detailed non-conformance / ambiguity error. */
+pub bareInterfaceSatisfactionError := fn(actualKind: String, ifaceKind: String): String {
+    if kindSatisfiesBareInterface(actualKind, ifaceKind) { return ""; }
+    if isUnionKind(actualKind) {
+        loop unionMembers(actualKind) as m {
+            detM := findImplForConcreteDetailed(m, ifaceKind);
+            if detM.ambiguous {
+                return "ambiguous conformance of " + displayKind(m) + " to " + displayKind(ifaceKind) + ": conflicting paths via " + displayKind(detM.conflictA) + " and " + displayKind(detM.conflictB);
+            }
+            if not detM.found {
+                return "type " + displayKind(actualKind) + " does not implement interface " + displayKind(ifaceKind);
+            }
+        }
+        return "";
+    }
+    det := findImplForConcreteDetailed(actualKind, ifaceKind);
+    if det.ambiguous {
+        return "ambiguous conformance of " + displayKind(actualKind) + " to " + displayKind(ifaceKind) + ": conflicting paths via " + displayKind(det.conflictA) + " and " + displayKind(det.conflictB);
+    }
+    "type " + displayKind(actualKind) + " does not implement interface " + displayKind(ifaceKind)
 };
 
 /** Joins two branch kinds allowing incompatible branches to widen into an expected `Union`, `Result`, or bare `Interface`. */

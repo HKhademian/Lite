@@ -2033,12 +2033,24 @@ findGenericConstraintError := fn(genericParams: String, bindings: Map<String, St
                     if types.kindSatisfiesBareInterface(boundKind, effConstraint) {
                         continue;
                     }
+                    det := types.findImplForConcreteDetailed(boundKind, effConstraint);
+                    if det.ambiguous {
+                        return "ambiguous conformance of " + types.displayKind(boundKind) + " to " + types.displayKind(effConstraint) + ": conflicting paths via " + types.displayKind(det.conflictA) + " and " + types.displayKind(det.conflictB) + calleeSuffix;
+                    }
                     return "type " + types.displayKind(boundKind) + " does not implement interface " + types.displayKind(effConstraint) + calleeSuffix;
                 }
                 if gp == "__Self" and (boundKind == effConstraint or (types.isInterfaceKind(effConstraint) and types.kindSatisfiesBareInterface(boundKind, effConstraint))) {
                     continue;
                 }
                 if not types.typeSatisfiesConstraint(boundKind, effConstraint) {
+                    loop types.allConstraintMembers(effConstraint) as reqC {
+                        if types.isInterfaceKind(reqC) {
+                            detC := types.findImplForConcreteDetailed(boundKind, reqC);
+                            if detC.ambiguous {
+                                return "ambiguous conformance of " + types.displayKind(boundKind) + " to " + types.displayKind(reqC) + ": conflicting paths via " + types.displayKind(detC.conflictA) + " and " + types.displayKind(detC.conflictB) + " for parameter " + gp + calleeSuffix;
+                            }
+                        }
+                    }
                     return "type " + types.displayKind(boundKind) + " does not satisfy constraint " + types.displayKind(effConstraint) + " for parameter " + gp + calleeSuffix;
                 }
             }
@@ -2092,47 +2104,32 @@ bindings: mut Map<String, String>
                         }
                     }
                 } else {
-                    owner := types.typeOpOwnerKey(actualKind);
-                    if owner =!= "" {
-                        loop interfaces.implIndicesForOwner(owner) as ci {
-                            imp := interfaces.getImpl(ci);
-                            if not imp.isPub and activeMod =!= "" and imp.declModule =!= activeMod { continue; }
-                            if imp.ifaceKey =!= reqKey { continue; }
-                            mut impB: Map<String, String>;
-                            if imp.genericParams =!= "" {
-                                if generics.unifyKindMut(imp.genericParams, imp.targetPattern, actualKind, mut impB) =!= "" { continue; }
-                                if findGenericConstraintError(imp.genericParams, impB, "") =!= "" { continue; }
-                            } else if imp.targetPattern =!= actualKind {
+                    reachable := types.collectReachableImpls(actualKind);
+                    mut directIfacesInf: List<String> = [];
+                    loop reachable as entry {
+                        if entry.ifaceKey =!= reqKey { continue; }
+                        if entry.isDirect {
+                            if not directIfacesInf.contains(entry.ifaceKind) { mut directIfacesInf.pushBack(entry.ifaceKind); }
+                        } else if directIfacesInf.contains(entry.ifaceKind) {
+                            continue;
+                        }
+                        concIface := entry.ifaceKind;
+                        mut candB: Map<String, String>;
+                        loop allGpNames as k0 {
+                            if bindings.has(k0) { mut candB.set(k0, bindings.get(k0).value); }
+                        }
+                        if generics.unifyKindMut(genParams, subReqIface, concIface, mut candB) =!= "" { continue; }
+                        if callExpectedRet =!= "" and callResult =!= "" {
+                            subRet := generics.substKind(genParams, callResult, candB);
+                            if not types.kindHasAnyGenericParam(genParams, subRet) and not types.isCompatibleKind(callExpectedRet, subRet) {
                                 continue;
                             }
-                            rawIA := if imp.ifaceArgsCsv == "" {
-                                emptyIA: List<String> = [];
-                                emptyIA
-                            } else {
-                                types.splitTopLevelKinds(imp.ifaceArgsCsv)
-                            };
-                            mut subIA: List<String> = [];
-                            loop rawIA as ia {
-                                mut subIA.pushBack(if imp.genericParams =!= "" { types.substCanonicalKind(imp.genericParams, ia, impB) } else { ia });
-                            }
-                            concIface := types.buildInterfaceKind(imp.ifaceKey, subIA);
-                            mut candB: Map<String, String>;
-                            loop allGpNames as k0 {
-                                if bindings.has(k0) { mut candB.set(k0, bindings.get(k0).value); }
-                            }
-                            if generics.unifyKindMut(genParams, subReqIface, concIface, mut candB) =!= "" { continue; }
-                            if callExpectedRet =!= "" and callResult =!= "" {
-                                subRet := generics.substKind(genParams, callResult, candB);
-                                if not types.kindHasAnyGenericParam(genParams, subRet) and not types.isCompatibleKind(callExpectedRet, subRet) {
-                                    continue;
-                                }
-                            }
-                            if findGenericConstraintError(genParams, candB, "") =!= "" { continue; }
-                            enc := generics.encodePartialBindings(genParams, candB);
-                            if not candEncs.contains(enc) {
-                                mut candEncs.pushBack(enc);
-                                mut candNames.pushBack(types.displayKind(concIface));
-                            }
+                        }
+                        if findGenericConstraintError(genParams, candB, "") =!= "" { continue; }
+                        enc := generics.encodePartialBindings(genParams, candB);
+                        if not candEncs.contains(enc) {
+                            mut candEncs.pushBack(enc);
+                            mut candNames.pushBack(types.displayKind(concIface));
                         }
                     }
                 }
@@ -6951,8 +6948,9 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                                 initParsed := parseBlockInitExpr(target, source, rhsStart, prefix, blockLocals, functions, params, currentName, typed.kind, ctxs, bodyDepth, inferMode, blockAliases);
                                 if inferMode { blockMarkers = ctx.collectParsedMarkers(blockMarkers, initParsed); }
                                 if isBareIfaceBlkVar {
-                                    if not types.kindSatisfiesBareInterface(initParsed.kind, typed.kind) {
-                                        syntax.failAt(source, localStart, prefix, "type " + types.displayKind(initParsed.kind) + " does not implement interface " + types.displayKind(typed.kind));
+                                    bareErrBlkVar := types.bareInterfaceSatisfactionError(initParsed.kind, typed.kind);
+                                    if bareErrBlkVar =!= "" {
+                                        syntax.failAt(source, localStart, prefix, bareErrBlkVar);
                                     }
                                     scannedEnd := syntax.consumeStatementEnd(source, initParsed.next, prefix);
                                     effBlkVarKind = if not inferMode and scannedEnd >= 0 {
@@ -7257,8 +7255,9 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                             declParsed = (kind = rawAnnParsed.kind, code = rawAnnParsed.code, intValue = rawAnnParsed.intValue, textValue = ctx.stripPartialInitTag(rawAnnParsed.textValue), constant = rawAnnParsed.constant, next = rawAnnParsed.next);
                             if inferMode { blockMarkers = ctx.collectParsedMarkers(blockMarkers, declParsed); }
                             if isBareIfaceBlk {
-                                if not types.kindSatisfiesBareInterface(declParsed.kind, typed.kind) {
-                                    syntax.failAt(source, annStart, prefix, "type " + types.displayKind(declParsed.kind) + " does not implement interface " + types.displayKind(typed.kind));
+                                bareErrBlk := types.bareInterfaceSatisfactionError(declParsed.kind, typed.kind);
+                                if bareErrBlk =!= "" {
+                                    syntax.failAt(source, annStart, prefix, bareErrBlk);
                                 }
                                 if effWritable and not types.isDynKind(declParsed.kind) and not types.isMutContainerOrUnionKind(declParsed.kind) {
                                     syntax.failAt(source, annStart, prefix, "mut requires a List, Map, Set, or record value, got " + types.displayKind(declParsed.kind));
@@ -12641,10 +12640,24 @@ operator: String, kind: String, functions: List<FunctionInfo>, inferMode: Bool):
     if kind == "" or kind == ir.VALUE_KIND_NEVER or types.isDynKind(kind) { return emptyRes; }
     modKey := if target == ir.TARGET_TS { "lib$type$comparable" } else { "lib_s_type_s_comparable" };
     ifaceKind := "Iface<" + modKey + (if isEq { "#Equatable" } else { "#Comparable" }) + ">";
-    foundImpl := types.findImplForConcrete(kind, ifaceKind);
+    foundImpl := types.findImplForConcreteDetailed(kind, ifaceKind);
+    if foundImpl.ambiguous {
+        if not inferMode {
+            syntax.failAt(source, errPos, prefix, "ambiguous conformance of " + types.displayKind(kind) + " to " + types.displayKind(ifaceKind) + ": conflicting paths via " + types.displayKind(foundImpl.conflictA) + " and " + types.displayKind(foundImpl.conflictB));
+        }
+        return emptyRes;
+    }
     if not foundImpl.found { return emptyRes; }
     imp := interfaces.getImpl(foundImpl.implIdx);
     mName := if isEq { "eq" } else { "cmp" };
+    mb := interfaces.findBindingInImpl(imp, mName);
+    if mb.found and mb.binding.fnKey.startsWithAt(0, "$hostimpl:") {
+        hErr := hostImplConcreteSupportError(mb.binding.fnKey, kind);
+        if hErr =!= "" {
+            if not inferMode { syntax.failAt(source, errPos, prefix, hErr); }
+            return emptyRes;
+        }
+    }
     fnRt := if inferMode { "$infer_cmp" } else { resolveImplBindingRuntime(target, source, errPos, prefix, imp, foundImpl.bindingsEncoded, mName, functions) };
     (found = true, isEq = isEq, runtime = fnRt)
 };
@@ -13351,7 +13364,7 @@ resolveImplBindingRuntimeWithMethodArgs := fn(target: String, source: String, er
     }
     tpl := generics.getTemplate(tplIdx);
     mut bMap := types.decodeImplBindings(bindingsEnc);
-    if tpl.selfTarget == "$Kind:__Self" and not bMap.has("__Self") and not types.isUnionKind(implDef.targetPattern) {
+    if tpl.selfTarget == "$Kind:__Self" and not bMap.has("__Self") and not types.isUnionKind(implDef.targetPattern) and not types.isInterfaceKind(implDef.targetPattern) {
         mut bMap.set("__Self", implDef.targetPattern);
     }
     if methodArgVals.length() > 0 {
@@ -13475,10 +13488,48 @@ errPos: Int
     ""
 };
 
+/** Checks whether `concreteKind` supports `#host` intrinsic method `hostFnKey`, returning an empty string or diagnostic. */
+hostImplConcreteSupportError := fn(hostFnKey: String, concreteKind: String): String {
+    if hostFnKey == "$hostimpl:Equatable.eq" {
+        if not (numeric.isNumericKind(concreteKind) or concreteKind == ir.VALUE_KIND_BOOL or concreteKind == ir.VALUE_KIND_STRING) {
+            return "unsupported #host Equatable target " + types.displayKind(concreteKind);
+        }
+        return "";
+    }
+    if hostFnKey == "$hostimpl:Comparable.cmp" {
+        if not (numeric.isNumericKind(concreteKind) or concreteKind == ir.VALUE_KIND_BOOL or concreteKind == ir.VALUE_KIND_STRING) {
+            return "unsupported #host Comparable target " + types.displayKind(concreteKind);
+        }
+        return "";
+    }
+    if hostFnKey == "$hostimpl:Index.getIndex" or hostFnKey == "$hostimpl:IndexMut.setIndex" {
+        if not types.isListKind(concreteKind) and not types.isArrayKind(concreteKind) {
+            ifaceN := if hostFnKey.startsWithAt(0, "$hostimpl:IndexMut") { "IndexMut" } else { "Index" };
+            return "unsupported #host " + ifaceN + " target " + types.displayKind(concreteKind);
+        }
+        return "";
+    }
+    if hostFnKey == "$hostimpl:Cloneable.clone" or hostFnKey == "$hostimpl:Defaultable.default" {
+        isOpt := types.isEnumKind(concreteKind) and types.enumDisplayName(concreteKind) == "Option";
+        isSup := numeric.isNumericKind(concreteKind) or concreteKind == ir.VALUE_KIND_BOOL or concreteKind == ir.VALUE_KIND_STRING or
+        isOpt or types.isListKind(concreteKind) or types.isMapKind(concreteKind) or types.isSetKind(concreteKind);
+        if not isSup {
+            ifaceN := if hostFnKey.startsWithAt(0, "$hostimpl:Cloneable") { "Cloneable" } else { "Defaultable" };
+            return "unsupported #host " + ifaceN + " target " + types.displayKind(concreteKind);
+        }
+        return "";
+    }
+    ""
+};
+
 /** Parses and emits a direct dot call to a `#host` interface implementation (`$hostimpl:...`). */
 parseHostImplDotCall := fn(target: String, source: String, labelStart: Int, openParen: Int, receiver: Parsed, recvLocalIdx: Int, hostFnKey: String, implIdx: Int, opLabel: String, explicitMut: Bool, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, ctxs: List<ConstructCtx>, iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>): Parsed {
     if hostFnKey == "$hostimpl:Defaultable.default" {
         syntax.failAt(source, labelStart, prefix, "operation " + opLabel + " is a type-level operation with no Self receiver; call it on the type instead");
+    }
+    hErr := hostImplConcreteSupportError(hostFnKey, receiver.kind);
+    if hErr =!= "" {
+        syntax.failAt(source, labelStart, prefix, hErr);
     }
     requiresMut := hostFnKey == "$hostimpl:IndexMut.setIndex";
     if requiresMut and explicitMut {
@@ -13602,6 +13653,10 @@ buildTsDynVtableObj := fn(target: String, source: String, errPos: Int, prefix: S
         if m.genericParams =!= "" { continue; }
         mb := interfaces.findBindingInImpl(implDef, m.name);
         isHostBinding := mb.found and mb.binding.fnKey.startsWithAt(0, "$hostimpl:");
+        if isHostBinding {
+            hErr := hostImplConcreteSupportError(mb.binding.fnKey, rhsKind);
+            if hErr =!= "" { syntax.failAt(source, errPos, prefix, hErr); }
+        }
         fnRt := if isHostBinding { "" } else { resolveImplBindingRuntime(target, source, errPos, prefix, implDef, bindingsEncoded, m.name, functions) };
         mut tParams: List<String> = ["lite$ds: { v: unknown }"];
         mut callArgs: List<String> = [];
@@ -13658,6 +13713,10 @@ buildCDynVtableDef := fn(target: String, source: String, errPos: Int, prefix: St
         if m.genericParams =!= "" { continue; }
         mb := interfaces.findBindingInImpl(implDef, m.name);
         isHostBinding := mb.found and mb.binding.fnKey.startsWithAt(0, "$hostimpl:");
+        if isHostBinding {
+            hErr := hostImplConcreteSupportError(mb.binding.fnKey, rhsKind);
+            if hErr =!= "" { syntax.failAt(source, errPos, prefix, hErr); }
+        }
         fnRt := if isHostBinding { "" } else { resolveImplBindingRuntime(target, source, errPos, prefix, implDef, bindingsEncoded, m.name, functions) };
         mCField := types.cFieldName(m.name);
         tName := vtblSym + "_" + mCField;
@@ -13778,7 +13837,11 @@ pub coerceToDynIfNeeded := fn(target: String, source: String, errPos: Int, prefi
             return (matched = false, code = rhsCode, textValue = rhsTextValue);
         }
         loop members as um {
-            if not types.findImplForConcrete(um, ifaceKind).found {
+            detUm := types.findImplForConcreteDetailed(um, ifaceKind);
+            if detUm.ambiguous {
+                syntax.failAt(source, errPos, prefix, "ambiguous conformance of " + types.displayKind(um) + " to " + types.displayKind(ifaceKind) + ": conflicting paths via " + types.displayKind(detUm.conflictA) + " and " + types.displayKind(detUm.conflictB));
+            }
+            if not detUm.found {
                 return (matched = false, code = rhsCode, textValue = rhsTextValue);
             }
             interfaces.recordDynCoercedConcrete(ifaceKind, um);
@@ -13859,7 +13922,10 @@ pub coerceToDynIfNeeded := fn(target: String, source: String, errPos: Int, prefi
         cExpr := "/*@T:" + expectedKind + "@*//*@T:" + rhsKind + "@*/" + allHoistedBuf.build() + u2dSym + "((" + cUnion + " *)(" + bu.expr + "))";
         return (matched = true, code = cExpr, textValue = uProv);
     }
-    imp := types.findImplForConcrete(rhsKind, ifaceKind);
+    imp := types.findImplForConcreteDetailed(rhsKind, ifaceKind);
+    if imp.ambiguous {
+        syntax.failAt(source, errPos, prefix, "ambiguous conformance of " + types.displayKind(rhsKind) + " to " + types.displayKind(ifaceKind) + ": conflicting paths via " + types.displayKind(imp.conflictA) + " and " + types.displayKind(imp.conflictB));
+    }
     if not imp.found {
         return (matched = false, code = rhsCode, textValue = rhsTextValue);
     }
@@ -18496,41 +18562,36 @@ findDynSharedMethodOp := fn(ifaceKind: String, methodName: String, functions: Li
     emptyRes
 };
 
+/** Extracts encoded template initial bindings for an `impl` operation `opIdx` from `bindingsEncoded`. */
+implInitBindingsForOp := fn(opIdx: Int, bindingsEncoded: String, functions: List<FunctionInfo>): String {
+    if opIdx < 0 or bindingsEncoded == "" { return ""; }
+    opInfo := functions[opIdx];
+    if not opInfo.runtime.startsWithAt(0, "$gen:") { return ""; }
+    tplIdx := generics.findTemplate(opInfo.runtime.slice(5, opInfo.runtime.length()));
+    if tplIdx < 0 { return ""; }
+    tpl := generics.getTemplate(tplIdx);
+    bMap := types.decodeImplBindings(bindingsEncoded);
+    generics.encodePartialBindings(tpl.genericParams, bMap)
+};
+
 /** Resolves a shared operation attached to an interface owner implemented by concrete `actualKind` (optionally restricted to `allowedIfaces`). */
 findInterfaceSharedMethodOp := fn(actualKind: String, methodName: String, allowedIfaces: List<String>, functions: List<FunctionInfo>): (found: Bool, ambiguous: Bool, opIdx: Int, initBindings: String) {
     emptyRes := (found = false, ambiguous = false, opIdx = -1, initBindings = "");
     if actualKind == "" { return emptyRes; }
-    owner := types.typeOpOwnerKey(actualKind);
-    if owner == "" { return emptyRes; }
-    cands := interfaces.implIndicesForOwner(owner);
+    reachable := types.collectReachableImpls(actualKind);
     var hitCount := 0;
     var bestIdx := -1;
     var bestInit := "";
+    mut directIfacesSh: List<String> = [];
     mut seenOpIdxs: List<Int> = [];
-    loop cands as ci {
-        imp := interfaces.getImpl(ci);
-        activeMod := types.getActiveImplModuleKey();
-        if not imp.isPub and activeMod =!= "" and imp.declModule =!= activeMod { continue; }
-        mut impB: Map<String, String>;
-        if imp.genericParams =!= "" {
-            if generics.unifyKindMut(imp.genericParams, imp.targetPattern, actualKind, mut impB) =!= "" { continue; }
-            if findGenericConstraintError(imp.genericParams, impB, "") =!= "" { continue; }
-        } else if imp.targetPattern =!= actualKind {
+    loop reachable as entry {
+        if entry.isDirect {
+            if not directIfacesSh.contains(entry.ifaceKind) { mut directIfacesSh.pushBack(entry.ifaceKind); }
+        } else if directIfacesSh.contains(entry.ifaceKind) {
             continue;
         }
-        rawIArgs := if imp.ifaceArgsCsv == "" {
-            emptyIA: List<String> = [];
-            emptyIA
-        } else {
-            types.splitTopLevelKinds(imp.ifaceArgsCsv)
-        };
-        mut subIArgs: List<String> = [];
-        loop rawIArgs as ia {
-            mut subIArgs.pushBack(if imp.genericParams =!= "" { types.substCanonicalKind(imp.genericParams, ia, impB) } else { ia });
-        }
-        concIfaceKind := types.buildInterfaceKind(imp.ifaceKey, subIArgs);
-        if allowedIfaces.length() > 0 and not allowedIfaces.contains(concIfaceKind) { continue; }
-        sh := findDynSharedMethodOp(concIfaceKind, methodName, functions);
+        if allowedIfaces.length() > 0 and not allowedIfaces.contains(entry.ifaceKind) { continue; }
+        sh := findDynSharedMethodOp(entry.ifaceKind, methodName, functions);
         if sh.found and not seenOpIdxs.contains(sh.opIdx) {
             mut seenOpIdxs.pushBack(sh.opIdx);
             hitCount = hitCount + 1;
@@ -18566,16 +18627,7 @@ allowedIfaces: List<String>, functions: List<FunctionInfo>): (found: Bool, opIdx
         sym.findFunction(functions, im.fnKey)
     };
     if opIdx < 0 { return emptyRes; }
-    var initB := "";
-    opInfo := functions[opIdx];
-    if opInfo.runtime.startsWithAt(0, "$gen:") and im.bindingsEncoded =!= "" {
-        tplIdx := generics.findTemplate(opInfo.runtime.slice(5, opInfo.runtime.length()));
-        if tplIdx >= 0 {
-            tpl := generics.getTemplate(tplIdx);
-            bMap := types.decodeImplBindings(im.bindingsEncoded);
-            initB = generics.encodePartialBindings(tpl.genericParams, bMap);
-        }
-    }
+    initB := implInitBindingsForOp(opIdx, im.bindingsEncoded, functions);
     (found = true, opIdx = opIdx, initBindings = initB, hostFnKey = "", implIdx = -1)
 };
 
@@ -18675,38 +18727,15 @@ iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>
                 if generics.unifyKindMut(pDec.text, patBody, resolvedType, mut bMap) == "" and findGenericConstraintError(pDec.text, bMap, "") == "" {
                     matched = true;
                 } else if types.isInterfaceKind(patBody) and not types.isInterfaceKind(resolvedType) {
-                    /* Match via concrete implementer's conformance to the interface owner (e.g. MemBlock.DIM via Block<64>). */
-                    cOwner := types.typeOpOwnerKey(resolvedType);
-                    if cOwner =!= "" {
-                        activeM := types.getActiveImplModuleKey();
-                        loop interfaces.implIndicesForOwner(cOwner) as ci {
-                            imp := interfaces.getImpl(ci);
-                            if not imp.isPub and activeM =!= "" and imp.declModule =!= activeM { continue; }
-                            if imp.ifaceKey =!= types.ifaceKeyOf(patBody) { continue; }
-                            mut impB: Map<String, String>;
-                            if imp.genericParams =!= "" {
-                                if generics.unifyKindMut(imp.genericParams, imp.targetPattern, resolvedType, mut impB) =!= "" { continue; }
-                                if findGenericConstraintError(imp.genericParams, impB, "") =!= "" { continue; }
-                            } else if imp.targetPattern =!= resolvedType {
-                                continue;
-                            }
-                            rawIA := if imp.ifaceArgsCsv == "" {
-                                emptyIA2: List<String> = [];
-                                emptyIA2
-                            } else {
-                                types.splitTopLevelKinds(imp.ifaceArgsCsv)
-                            };
-                            mut subIA: List<String> = [];
-                            loop rawIA as ia {
-                                mut subIA.pushBack(if imp.genericParams =!= "" { types.substCanonicalKind(imp.genericParams, ia, impB) } else { ia });
-                            }
-                            concIface := types.buildInterfaceKind(imp.ifaceKey, subIA);
-                            mut tmpBM: Map<String, String>;
-                            if generics.unifyKindMut(pDec.text, patBody, concIface, mut tmpBM) == "" and findGenericConstraintError(pDec.text, tmpBM, "") == "" {
-                                bMap = tmpBM;
-                                matched = true;
-                                break;
-                            }
+                    /* Match via concrete implementer's direct or transitive conformance to the interface owner. */
+                    patKey := types.ifaceKeyOf(patBody);
+                    loop types.collectReachableImpls(resolvedType) as entry {
+                        if entry.ifaceKey =!= patKey { continue; }
+                        mut tmpBM: Map<String, String>;
+                        if generics.unifyKindMut(pDec.text, patBody, entry.ifaceKind, mut tmpBM) == "" and findGenericConstraintError(pDec.text, tmpBM, "") == "" {
+                            bMap = tmpBM;
+                            matched = true;
+                            break;
                         }
                     }
                 }
@@ -18719,7 +18748,14 @@ iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>
         } else if tpl.ownerPattern == resolvedType {
             matched = true;
         } else if types.isInterfaceKind(tpl.ownerPattern) and not types.isInterfaceKind(resolvedType) {
-            if types.findImplForConcrete(resolvedType, tpl.ownerPattern).found {
+            detProp := types.findImplForConcreteDetailed(resolvedType, tpl.ownerPattern);
+            if detProp.ambiguous and not inferMode {
+                syntax.failAt(source, memberStart, prefix, "ambiguous conformance of " + types.displayKind(resolvedType) + " to " + types.displayKind(tpl.ownerPattern) + ": conflicting paths via " + types.displayKind(detProp.conflictA) + " and " + types.displayKind(detProp.conflictB));
+            }
+            if detProp.found {
+                if types.isGenericParamName(tpl.ownerGenericParams, "__Self") {
+                    mut bMap.set("__Self", resolvedType);
+                }
                 matched = true;
             }
         }
@@ -19335,6 +19371,7 @@ parseMutReceiverCallExpr := fn(target: String, source: String, mutStart: Int, mN
                     } else {
                         sym.findFunction(functions, imBound.fnKey)
                     };
+                    opExtraInit = implInitBindingsForOp(opIdx, imBound.bindingsEncoded, functions);
                 }
             } else {
                 shBound := findInterfaceSharedMethodOp(curKind, label, recvBoundIfaces, functions);
@@ -19367,6 +19404,7 @@ parseMutReceiverCallExpr := fn(target: String, source: String, mutStart: Int, mN
                     } else {
                         sym.findFunction(functions, im.fnKey)
                     };
+                    opExtraInit = implInitBindingsForOp(opIdx, im.bindingsEncoded, functions);
                 }
             } else {
                 shAny := findInterfaceSharedMethodOp(curKind, label, emptyIfaces, functions);
@@ -19850,6 +19888,7 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                                 } else {
                                     sym.findFunction(functions, imBound.fnKey)
                                 };
+                                opExtraInit2 = implInitBindingsForOp(opIdx, imBound.bindingsEncoded, functions);
                             }
                         } else {
                             shBound2 := findInterfaceSharedMethodOp(left.kind, label, recvBoundIfaces, functions);
@@ -19882,6 +19921,7 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                                 } else {
                                     sym.findFunction(functions, im.fnKey)
                                 };
+                                opExtraInit2 = implInitBindingsForOp(opIdx, im.bindingsEncoded, functions);
                             }
                         } else {
                             shAny2 := findInterfaceSharedMethodOp(left.kind, label, emptyIfaces, functions);
@@ -20099,6 +20139,10 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                     hsErrPos := syntax.parseDigits(hsParts[4], 0, hsParts[4].length());
                     if hsFnKey =!= "$hostimpl:Defaultable.default" {
                         syntax.failAt(source, hsErrPos, prefix, "internal error: unsupported #host static method " + hsFnKey);
+                    }
+                    hsSuppErr := hostImplConcreteSupportError(hsFnKey, hsType);
+                    if hsSuppErr =!= "" {
+                        syntax.failAt(source, hsErrPos, prefix, hsSuppErr);
                     }
                     if postPosition >= source.length() or source.at(postPosition) =!= "(" {
                         syntax.failAt(source, hsErrPos, prefix, "static interface method " + calleeDisplay + " must be called with (...)");
