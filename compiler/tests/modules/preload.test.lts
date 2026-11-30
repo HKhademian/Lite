@@ -565,4 +565,31 @@ optInOwnersSrc := [
 ].join("\n");
 runParity("opt-in Rc Simd SoA under empty preload", optInOwnersSrc, path.join(emptyPkgDir, "opt_in_owners.lts"), "10\n");
 
+/* 17. Strict explicit imports apply inside $preload.lt and lib/core modules (no legacy implicit scope bypass) */
+strictPreloadPkg := path.join(tmpRoot, "strict_preload_pkg");
+_sp1 := fs.makeDir(strictPreloadPkg);
+_sp2 := fs.writeText(path.join(strictPreloadPkg, "$preload.lt"), "pub bad := fn(x: Int): Int { x + 1 };\n");
+strictPreloadApp := path.join(strictPreloadPkg, "app.lts");
+_sp3 := fs.writeText(strictPreloadApp, "x := 1;\n");
+strictPreloadTs := compilerTest.compileFile(tsComp, strictPreloadPkg, ["--out", path.join(strictPreloadPkg, "app.ts"), strictPreloadApp]);
+test.check("strict $preload.lt rejects omitted Int on TS (got: " + strictPreloadTs.stderr + ")", strictPreloadTs.status =!= 0 and strictPreloadTs.stderr.contains("Int"));
+if ccInfo.available {
+    strictPreloadC := compilerTest.compileFile(cComp, strictPreloadPkg, ["--out", path.join(strictPreloadPkg, "app.c"), strictPreloadApp]);
+    test.check("strict $preload.lt rejects omitted Int on C (got: " + strictPreloadC.stderr + ")", strictPreloadC.status =!= 0 and strictPreloadC.stderr.contains("Int"));
+}
+
+strictCorePkg := path.join(tmpRoot, "strict_core_pkg");
+_sc1 := fs.makeDir(strictCorePkg);
+_sc2 := fs.makeDir(path.join(strictCorePkg, "lib/core"));
+_sc3 := fs.writeText(path.join(strictCorePkg, "$preload.lt"), "\n");
+_sc4 := fs.writeText(path.join(strictCorePkg, "lib/core/bad.lt"), "pub f := fn(x: Int): Int { x };\n");
+strictCoreMain := path.join(strictCorePkg, "main.lts");
+_sc5 := fs.writeText(strictCoreMain, "bad := import \"./lib/core/bad\";\nx := 1;\n");
+strictCoreTs := compilerTest.compileFile(tsComp, strictCorePkg, ["--out", path.join(strictCorePkg, "main.ts"), strictCoreMain]);
+test.check("strict lib/core/* rejects omitted Int on TS (got: " + strictCoreTs.stderr + ")", strictCoreTs.status =!= 0 and strictCoreTs.stderr.contains("Int"));
+if ccInfo.available {
+    strictCoreC := compilerTest.compileFile(cComp, strictCorePkg, ["--out", path.join(strictCorePkg, "main.c"), strictCoreMain]);
+    test.check("strict lib/core/* rejects omitted Int on C (got: " + strictCoreC.stderr + ")", strictCoreC.status =!= 0 and strictCoreC.stderr.contains("Int"));
+}
+
 test.done("preload");

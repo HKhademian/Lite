@@ -106,10 +106,12 @@ vec2Src := [
 "v -= b;",
 "v *= 2;",
 "v /= 3;",
-"io.outputLine(\"vec\", c.x, c.y, d.x, d.y, v.x, v.y);"
+"var s: String = \"hi\";",
+"s += \"!\";",
+"io.outputLine(\"vec\", c.x, c.y, d.x, d.y, v.x, v.y, s);"
 ].join("\n");
 
-runBothAsan("ops-vec2", vec2Src, "vec -12 -18 4 4 8 14\n");
+runBothAsan("ops-vec2", vec2Src, "vec -12 -18 4 4 8 14 hi!\n");
 
 /* 2. Multi-impl overloading on the same target type: Box as Plus<Int, Int> + Plus<String, String> */
 overloadSrc := [
