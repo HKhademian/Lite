@@ -487,4 +487,82 @@ userExtRes := compilerTest.compileStdinWithOpts(root, tsComp, userExtDirRes.path
 test.checkInt("external user package still receives lib/$preload.lt: " + userExtRes.stderr, 0, userExtRes.status);
 _rmExt := fs.remove(userExtDirRes.path);
 
+/* 16. Pure explicit-only builtin owner loading: minimal Int has only int.lt; omitted types fail; opt-in Rc/Simd/SoA work */
+minPureFile := path.join(emptyPkgDir, "min_pure_int.lts");
+_wmp := fs.writeText(minPureFile, "{ Int } := import \"type/int\";\nx: Int = 40 + 2;\n");
+minPureTraceTs := path.join(emptyPkgDir, "min_pure_ts.trace.json");
+minPureTsOut := path.join(emptyPkgDir, "min_pure.ts");
+minPureTsRes := compilerTest.compileFile(tsComp, emptyPkgDir, ["--trace-json", minPureTraceTs, "--out", minPureTsOut, minPureFile]);
+test.checkInt("minPureInt empty preload TS compile: " + minPureTsRes.stderr, 0, minPureTsRes.status);
+minPureTraceTxt := fs.readText(minPureTraceTs).text;
+test.check("minPureInt trace includes type/int.lt", minPureTraceTxt.contains("lib/type/int.lt"));
+test.check("minPureInt trace omits rc.lt", not minPureTraceTxt.contains("lib/type/rc.lt"));
+test.check("minPureInt trace omits simd.lt", not minPureTraceTxt.contains("lib/type/simd.lt"));
+test.check("minPureInt trace omits soa.lt", not minPureTraceTxt.contains("lib/type/soa.lt"));
+test.check("minPureInt trace omits list.lt", not minPureTraceTxt.contains("lib/type/list.lt"));
+test.check("minPureInt trace omits string.lt", not minPureTraceTxt.contains("lib/type/string.lt"));
+test.check("minPureInt trace omits array.lt", not minPureTraceTxt.contains("lib/type/array.lt"));
+test.check("minPureInt trace omits float.lt", not minPureTraceTxt.contains("lib/type/float.lt"));
+test.check("minPureInt trace omits map.lt", not minPureTraceTxt.contains("lib/type/map.lt"));
+test.check("minPureInt trace omits set.lt", not minPureTraceTxt.contains("lib/type/set.lt"));
+test.check("minPureInt trace omits option.lt", not minPureTraceTxt.contains("lib/type/option.lt"));
+test.check("minPureInt trace omits error.lt", not minPureTraceTxt.contains("lib/type/error.lt"));
+
+minIoFile := path.join(emptyPkgDir, "min_io_int.lts");
+_wmi := fs.writeText(minIoFile, "io := import \"core/io\";\n{ Int } := import \"type/int\";\nx: Int = 42;\nio.outputLine(x);\n");
+minIoTraceTs := path.join(emptyPkgDir, "min_io_ts.trace.json");
+minIoTsOut := path.join(emptyPkgDir, "min_io.ts");
+minIoTsRes := compilerTest.compileFile(tsComp, emptyPkgDir, ["--trace-json", minIoTraceTs, "--out", minIoTsOut, minIoFile]);
+test.checkInt("minIoInt empty preload TS compile: " + minIoTsRes.stderr, 0, minIoTsRes.status);
+test.checkText("minIoInt empty preload TS stdout", "42\n", runNodeTs(minIoTsOut, emptyPkgDir).stdout);
+minIoTraceTxt := fs.readText(minIoTraceTs).text;
+test.check("minIoInt trace omits rc.lt", not minIoTraceTxt.contains("lib/type/rc.lt"));
+test.check("minIoInt trace omits simd.lt", not minIoTraceTxt.contains("lib/type/simd.lt"));
+test.check("minIoInt trace omits soa.lt", not minIoTraceTxt.contains("lib/type/soa.lt"));
+test.check("minIoInt trace omits array.lt", not minIoTraceTxt.contains("lib/type/array.lt"));
+test.check("minIoInt trace omits option.lt", not minIoTraceTxt.contains("lib/type/option.lt"));
+test.check("minIoInt trace omits error.lt", not minIoTraceTxt.contains("lib/type/error.lt"));
+if ccInfo.available {
+    minIoCOut := path.join(emptyPkgDir, "min_io.c");
+    minIoCRes := compilerTest.compileFile(cComp, emptyPkgDir, ["--out", minIoCOut, minIoFile]);
+    test.checkInt("minIoInt empty preload C compile: " + minIoCRes.stderr, 0, minIoCRes.status);
+    test.checkText("minIoInt empty preload C stdout", "42\n", compileAndRunCSan(ccInfo.cc, emptyPkgDir, minIoCOut, path.join(emptyPkgDir, "min_io_bin")).stdout);
+}
+
+/* Negative isolation: methods/ops on Int, String, List must FAIL without explicit imports under empty $preload.lt */
+negIntRes := compilerTest.compileStdinWithOpts(root, tsComp, emptyPkgDir, "s := 42.toText();\n", "neg_int.lts", path.join(emptyPkgDir, "neg_int.lts"), emptyEnv);
+test.check("omitted type/int rejects 42.toText()", negIntRes.status =!= 0);
+negStrRes := compilerTest.compileStdinWithOpts(root, tsComp, emptyPkgDir, "n := \"hi\".length();\n", "neg_str.lts", path.join(emptyPkgDir, "neg_str.lts"), emptyEnv);
+test.check("omitted type/string rejects \"hi\".length()", negStrRes.status =!= 0);
+negListRes := compilerTest.compileStdinWithOpts(root, tsComp, emptyPkgDir, "xs := [1, 2];\nn := xs.length();\n", "neg_array.lts", path.join(emptyPkgDir, "neg_array.lts"), emptyEnv);
+test.check("omitted type/array rejects [1, 2].length()", negListRes.status =!= 0);
+
+explicitMethodSrc := [
+"io := import \"core/io\";",
+"{ Int } := import \"type/int\";",
+"{ String } := import \"type/string\";",
+"{ Array } := import \"type/array\";",
+"{ List } := import \"type/list\";",
+"{ Comparable } := import \"type/comparable\";",
+"arr := [10, 20];",
+"nums: List<Int> = [10, 20, 30];",
+"io.outputLine(42.toText(), arr.length(), nums.length(), \"hi\".length(), \"a\" < \"b\");"
+].join("\n");
+runParity("empty preload explicit literal methods", explicitMethodSrc, path.join(emptyPkgDir, "explicit_methods.lts"), "42 2 3 2 true\n");
+
+optInOwnersSrc := [
+"io := import \"core/io\";",
+"{ Int, Int32 } := import \"type/int\";",
+"{ Rc } := import \"type/rc\";",
+"{ Int32x4 } := import \"type/simd\";",
+"{ SoA } := import \"type/soa\";",
+"Pair := record { a: Int; b: Int; };",
+"r := Rc.create(7);",
+"v := Int32x4.splat(3);",
+"mut rows := SoA<Pair>.create();",
+"mut rows.pushBack(Pair { a = r.get(), b = cast<Int>(v[0]) });",
+"io.outputLine(rows[0].a + rows[0].b);"
+].join("\n");
+runParity("opt-in Rc Simd SoA under empty preload", optInOwnersSrc, path.join(emptyPkgDir, "opt_in_owners.lts"), "10\n");
+
 test.done("preload");

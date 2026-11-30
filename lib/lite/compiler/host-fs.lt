@@ -451,22 +451,6 @@ pub findPackagePreload := fn(modulePath: String, rootDir: String, projectRoot: S
     (found = true, path = canonPath, =display, =identity, text = readRes.text)
 }
 
-/** Reads one shipped built-in core owner module if present and identity-verified, without failing when absent. */
-pub tryReadCoreOwner := fn(projectRoot: String, relPath: String): (
-ok: Bool, path: String, display: String, identity: String, text: String
-) {
-    if projectRoot == "" { return (ok = false, path = "", display = "", identity = "", text = ""); }
-    full := path.join(projectRoot, relPath);
-    if fs.kind(full) =!= fs.FILE_KIND_FILE { return (ok = false, path = "", display = "", identity = "", text = ""); }
-    rp := fs.realPath(full);
-    if not rp.ok { return (ok = false, path = "", display = "", identity = "", text = ""); }
-    readRes := readTextCached(rp.path);
-    if not readRes.ok { return (ok = false, path = "", display = "", identity = "", text = ""); }
-    identity := sourceModuleIdentityForPath(projectRoot, rp.path, readRes.text, true);
-    if identity == "" { return (ok = false, path = "", display = "", identity = "", text = ""); }
-    (ok = true, path = rp.path, display = displaySourcePath(rp.path, projectRoot), =identity, text = readRes.text)
-}
-
 /** Loads the root compiler input file (or stdin) for `flags` and returns normalized compiler inputs. */
 pub loadRootInput := fn(
 isStdin: Bool, hasName: Bool, optName: String, hasRoot: Bool, optRoot: String, filePath: String,
