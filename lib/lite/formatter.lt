@@ -1,7 +1,6 @@
 /* Reusable Lite source formatter library with canonical 4-space indentation and idempotency checks. */
 
 fs := import "core/file";
-text := import "type/string";
 { TextBuilder } := import "core/text-builder";
 { Bool } := import "type/bool";
 { Int } := import "type/int";

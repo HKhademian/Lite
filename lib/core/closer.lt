@@ -1,5 +1,7 @@
 /* Standard resource-closing contract (`Closer`). */
 
+{ Unit } := import "type/unit";
+
 /** Deterministic resource-closing contract. */
 pub Closer := interface {
     close: fn(self: mut Self): Unit;

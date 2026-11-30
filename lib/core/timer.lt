@@ -2,6 +2,10 @@
 
 time := import "core/time";
 { Clock } := import "core/clock";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
 
 /** Fixed-timestep accumulator state for deterministic simulation updates (UPS). */
 pub StepClock := record {

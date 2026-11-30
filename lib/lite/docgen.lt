@@ -1,7 +1,6 @@
 /** Module API documentation extractor across `lib/core`, `lib/math`, `lib/ds`, `lib/data`, `lib/gfx`, `lib/media`, and `lib/lite`. */
 
 fs := import "core/file";
-text := import "type/string";
 path := import "core/path";
 json := import "data/json";
 { TextBuilder } := import "core/text-builder";

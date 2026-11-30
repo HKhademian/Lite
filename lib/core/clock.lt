@@ -1,5 +1,8 @@
 /* Standard monotonic clock contract (`Clock`) and deterministic `ManualClock` for tests and simulations. */
 
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+
 /** Read-only nanosecond clock contract. */
 pub Clock := interface {
     nowNs: fn(self: Self): Int;
