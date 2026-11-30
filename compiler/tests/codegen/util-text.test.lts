@@ -1,4 +1,4 @@
-/* Dual-target (TS + C11) tests for `type/string` (`startsWith`, `split`, `splitLines`, `replaceAll`, `padLeft`, `padRight`, `lessOrEqual`) and `List.join`. */
+/* Dual-target (TS + C11) tests for `type/string` (`startsWith`, `split`, `splitLines`, `replaceAll`, `padLeft`, `padRight`, `<=`) and `List.join`. */
 
 test := import "core/test";
 compilerBuild := import "../../../tools/src/internal/compiler-build";
@@ -30,7 +30,7 @@ src :=
 "io.outputLine(\"foo bar foo baz foo\".replaceAll(\"foo\", \"QUX\"));\n" +
 "io.outputLine(\"no match\".replaceAll(\"xyz\", \"123\"));\n" +
 "io.outputLine(\"abcXYZ\".toLowerAscii(), \"abcXYZ\".toUpperAscii());\n" +
-"io.outputLine(\"[\"+ \"hi\".padLeft(4) +\"]\", \"[\" + \"hi\".padRight(4) + \"]\", \"actual\".lessOrEqual(\"book\"), \"é\".lessOrEqual(\"ü\"));\n" +
+"io.outputLine(\"[\"+ \"hi\".padLeft(4) +\"]\", \"[\" + \"hi\".padRight(4) + \"]\", \"actual\" <= \"book\", \"é\" <= \"ü\");\n" +
 "io.outputLine(text.earliestIndex(-1, -2), text.earliestIndex(-1, -1), text.earliestIndex(-1, 5), text.earliestIndex(5, -1), text.earliestIndex(3, 5), text.earliestIndex(5, 3), text.earliestIndex(0, 4));\n" +
 "emptyNeedles: List<String> = [];\n" +
 "io.outputLine(\"hello<world>&!\".indexOfAny([\"&\", \"<\", \">\"], 0), \"hello<world>&!\".indexOfAny([\"&\", \"<\", \">\"], 6), \"hello\".indexOfAny([\"&\", \"<\"], 0), \"hello\".indexOfAny(emptyNeedles, 0));\n";

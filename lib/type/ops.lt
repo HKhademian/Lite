@@ -164,6 +164,27 @@ pub impl Integer as FloorRem<Self, Self> #host;
 
 pub impl SignedNumber as Neg<Self> #host;
 
+/** Returns the absolute value of signed numeric `value`, faulting on signed integer minimum overflow. */
+pub SignedNumber.abs := fn(value: Self): Self {
+    z: Self;
+    if value < z { -value } else { value }
+};
+
+/** Returns the smaller of two `Comparable` values `a` and `b`. */
+pub Comparable.min := fn(a: Self, b: Self): Self {
+    if a <= b { a } else { b }
+};
+
+/** Returns the larger of two `Comparable` values `a` and `b`. */
+pub Comparable.max := fn(a: Self, b: Self): Self {
+    if a >= b { a } else { b }
+};
+
+/** Clamps `Comparable` `value` to the closed interval `[lo, hi]`. */
+pub Comparable.clamp := fn(value: Self, lo: Self, hi: Self): Self {
+    if value < lo { lo } else if value > hi { hi } else { value }
+};
+
 pub impl Ordering as Equatable {
     eq := fn(self: Self, other: Self): Bool {
         match self {

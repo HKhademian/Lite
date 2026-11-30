@@ -206,54 +206,9 @@ pub SignedInt64.toText := fn(value: Self): String {
     digits
 };
 
-/** Formats one signed 8-bit `SignedInt8` as decimal text. */
-pub SignedInt8.toText := fn(value: Self): String {
-    SignedInt64.toText(value)
-};
-
-/** Formats one signed 16-bit `SignedInt16` as decimal text. */
-pub SignedInt16.toText := fn(value: Self): String {
-    SignedInt64.toText(value)
-};
-
-/** Formats one signed 32-bit `SignedInt32` as decimal text. */
-pub SignedInt32.toText := fn(value: Self): String {
-    SignedInt64.toText(value)
-};
-
-/** Formats one 1-bit signed `SignedInt1` as base-10 text. */
-pub SignedInt1.toText := fn(value: Self): String {
+/** Formats any narrow signed integer width (`SignedInt1`..`SignedInt32`) as base-10 text. */
+pub SignedInteger.toText := fn(value: Self): String {
     SignedInt64.toText(cast<SignedInt64>(value))
-};
-
-/** Formats one 2-bit signed `SignedInt2` as base-10 text. */
-pub SignedInt2.toText := fn(value: Self): String {
-    SignedInt64.toText(cast<SignedInt64>(value))
-};
-
-/** Formats one 4-bit signed `SignedInt4` as base-10 text. */
-pub SignedInt4.toText := fn(value: Self): String {
-    SignedInt64.toText(cast<SignedInt64>(value))
-};
-
-/** Returns the absolute value of signed 64-bit integer `value`, faulting on `SignedInt64.MIN`. */
-pub SignedInt64.abs := fn(value: Self): Self {
-    if value < 0 { -value } else { value }
-};
-
-/** Returns the smaller of signed 64-bit integers `a` and `b`. */
-pub SignedInt64.min := fn(a: Self, b: Self): Self {
-    if a < b { a } else { b }
-};
-
-/** Returns the larger of signed 64-bit integers `a` and `b`. */
-pub SignedInt64.max := fn(a: Self, b: Self): Self {
-    if a > b { a } else { b }
-};
-
-/** Clamps signed 64-bit integer `value` to `[lo, hi]`. */
-pub SignedInt64.clamp := fn(value: Self, lo: Self, hi: Self): Self {
-    if value < lo { lo } else if value > hi { hi } else { value }
 };
 
 pub impl SignedInteger as Formattable {

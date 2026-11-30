@@ -13,7 +13,7 @@ keys: List<String> = ["b", "a", "c", "a2"];
 scores: List<Int> = [20, 50, 20, 50];
 order := collections.sortIndicesBy(4, fn(i: Int, j: Int): Bool {
     if scores[i] =!= scores[j] { scores[i] > scores[j] }
-    else { keys[i].lessOrEqual(keys[j]) }
+    else { keys[i] <= keys[j] }
 });
 test.checkText("sortIndicesBy multi-key", "1,3,0,2", order.map(fn(x: Int): String { x.toText() }).join(","));
 
@@ -30,7 +30,7 @@ words: List<String> = ["pear", "fig", "apple", "kiwi", "ant"];
 byLen := words.sortBy(fn(a: String, b: String): Bool {
     la := a.length();
     lb := b.length();
-    if la =!= lb { la < lb } else { a.lessOrEqual(b) }
+    if la =!= lb { la < lb } else { a <= b }
 });
 test.checkText("sortTextsBy len+lex", "ant,fig,kiwi,pear,apple", byLen.join(","));
 
@@ -41,21 +41,25 @@ test.checkText("dedupTexts", "b,a,c,d", rawWords.dedup().join(","));
 rawInts: List<Int> = [5, 2, 5, 8, 2, 1];
 test.checkText("dedupInts", "5,2,8,1", rawInts.dedup().map(fn(x: Int): String { x.toText() }).join(","));
 
-/* countTexts */
-counts := collections.countTexts(["x", "y", "x", "z", "x", "y"]);
-test.checkInt("countTexts x", 3, counts.getOr("x", 0));
-test.checkInt("countTexts y", 2, counts.getOr("y", 0));
-test.checkInt("countTexts z", 1, counts.getOr("z", 0));
-test.checkInt("countTexts missing", 0, counts.getOr("w", 0));
+/* counts */
+countWords: List<String> = ["x", "y", "x", "z", "x", "y"];
+counts := countWords.counts();
+test.checkInt("counts text x", 3, counts.getOr("x", 0));
+test.checkInt("counts text y", 2, counts.getOr("y", 0));
+test.checkInt("counts text z", 1, counts.getOr("z", 0));
+test.checkInt("counts text missing", 0, counts.getOr("w", 0));
+intCounts := rawInts.counts();
+test.checkInt("counts int 5", 2, intCounts.getOr(5, 0));
+test.checkInt("counts int 8", 1, intCounts.getOr(8, 0));
 
-/* textLessOrEqual: differing lengths, prefixes, and non-ASCII fallback */
-test.check("book <= actual is false", not "book".lessOrEqual("actual"));
-test.check("actual <= book is true", "actual".lessOrEqual("book"));
-test.check("act <= actual is true", "act".lessOrEqual("actual"));
-test.check("actual <= act is false", not "actual".lessOrEqual("act"));
-test.check("a <= é is true", "a".lessOrEqual("é"));
-test.check("é <= a is false", not "é".lessOrEqual("a"));
-test.check("é <= ü is true", "é".lessOrEqual("ü"));
-test.check("ü <= é is false", not "ü".lessOrEqual("é"));
+/* String Comparable <=: differing lengths, prefixes, and non-ASCII fallback */
+test.check("book <= actual is false", not ("book" <= "actual"));
+test.check("actual <= book is true", "actual" <= "book");
+test.check("act <= actual is true", "act" <= "actual");
+test.check("actual <= act is false", not ("actual" <= "act"));
+test.check("a <= é is true", "a" <= "é");
+test.check("é <= a is false", not ("é" <= "a"));
+test.check("é <= ü is true", "é" <= "ü");
+test.check("ü <= é is false", not ("ü" <= "é"));
 
 test.done("util-collections");

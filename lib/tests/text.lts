@@ -88,7 +88,7 @@ test.checkText("replace all", "QUX bar QUX", "foo bar foo".replaceAll("foo", "QU
 test.checkText("pad left", "  7", "7".padLeft(3));
 test.checkText("pad right", "7  ", "7".padRight(3));
 test.checkText("pad left int", "  -42", (-42).toText().padLeft(5));
-test.checkBool("lessOrEqual ascii", true, "actual".lessOrEqual("book"));
-test.checkBool("lessOrEqual unicode", true, "é".lessOrEqual("ü"));
+test.checkBool("lessOrEqual ascii", true, "actual" <= "book");
+test.checkBool("lessOrEqual unicode", true, "é" <= "ü");
 
 test.done("text");

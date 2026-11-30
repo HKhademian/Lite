@@ -42,7 +42,7 @@ pub splitJsonLines := fn(raw: String): List<String> {
 
 /** Formats unique values sorted descending by frequency as compact JSON object (`{"a":2,"b":1}`). */
 pub formatSortedCountsJson := fn(values: List<String>): String {
-    freq := collections.countTexts(values);
+    freq := values.counts();
     mut keys: List<String> = [];
     mut counts: List<Int> = [];
     loop freq as entry {

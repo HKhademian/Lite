@@ -334,14 +334,14 @@ pub sortIndicesBy := fn(count: Int, lessOrEq: IntComparator): List<Int> {
     src
 };
 
-/** Counts occurrences of each string in `values` in O(n), preserving first-seen key order. */
-pub countTexts := fn(values: List<String>): Map<String, Int> {
-    mut counts: Map<String, Int>;
+/** Counts occurrences of each element in `values` in O(n), preserving first-seen key order. */
+pub List<T>.counts := fn(values: Self): Map<T, Int> {
+    mut out: Map<T, Int>;
     loop values as v {
-        prev := counts.getOr(v, 0);
-        mut counts.set(v, prev + 1);
+        prev := out.getOr(v, 0);
+        mut out.set(v, prev + 1);
     }
-    counts
+    out
 };
 
 /** List concatenation conformance (`xs + ys`). */

@@ -61,13 +61,8 @@ pub Float64.toText := fn(value: Self): String #host;
 /** Formats one 32-bit IEEE-754 `Float32` as shortest round-trip decimal text (`-0.0` formats as `"0"`). */
 pub Float32.toText := fn(value: Self): String #host;
 
-/** Formats one 8-bit OCP E4M3 `Float8` as decimal text (`-0.0` formats as `"0"`). */
-pub Float8.toText := fn(value: Self): String {
-    Float64.toText(cast<Float64>(value))
-};
-
-/** Formats one 16-bit IEEE binary16 `Float16` as decimal text (`-0.0` formats as `"0"`). */
-pub Float16.toText := fn(value: Self): String {
+/** Formats any narrow floating-point width (`Float8`, `Float16`) as decimal text (`-0.0` formats as `"0"`). */
+pub Floating.toText := fn(value: Self): String {
     Float64.toText(cast<Float64>(value))
 };
 
