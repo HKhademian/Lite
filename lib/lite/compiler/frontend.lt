@@ -1523,14 +1523,18 @@ prefix: String, aliases: List<AliasDecl>, moduleKey: String, moduleIdentity: Str
                     rawSpec := if cStart < argItem.end { source.slice(cStart, argItem.end).trim() } else { "" };
                     if types.isTypeParamKind(bp.kind) and (rawSpec == "Type" or types.isTypeConstraintKind(rawSpec)) {
                         rawCsv := if rawSpec == "Type" { bName } else { bName + "=" + rawSpec };
-                        var resolvedSpec := "";
+                        rawWithPrior := if binderNames.length() > 0 { binderNames.join(",") + "," + rawCsv } else { rawCsv };
+                        var resolvedAll := "";
                         if allowUnresolved {
-                            canS := types.canResolveComptimeParamSpecs(prefix, aliases, rawCsv);
+                            canS := types.canResolveComptimeParamSpecs(prefix, aliases, rawWithPrior);
                             if not canS.ok { return mkErr("unresolved owner pattern constraint " + argText); }
-                            resolvedSpec = canS.csv;
+                            resolvedAll = canS.csv;
                         } else {
-                            resolvedSpec = types.resolveComptimeParamSpecs(source, cStart, prefix, aliases, rawCsv);
+                            resolvedAll = types.resolveComptimeParamSpecs(source, cStart, prefix, aliases, rawWithPrior);
                         }
+                        allSp := types.splitParamSpecs(resolvedAll);
+                        lastSp := allSp[allSp.length() - 1];
+                        resolvedSpec := lastSp.name + (if lastSp.kind =!= "" { "=" + lastSp.kind } else { "" });
                         matchedBinder = bName;
                         mut binderNames.pushBack(bName);
                         mut binderSpecs.pushBack(resolvedSpec);

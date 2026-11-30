@@ -7238,17 +7238,30 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
             scopedTplAliases := aliasesUpToDepth(aliases, aliasItem.depth);
             var resolvedTplParamsCsv := tplParamsCsv;
             if isGenRaw and tplParamsCsv =!= "" {
+                tplSpecs := splitParamSpecs(tplParamsCsv);
+                mut rawShellParts: List<String> = [];
+                loop tplSpecs as sp0 {
+                    if sp0.kind == "" or isTypeConstraintKind(sp0.kind) {
+                        mut rawShellParts.pushBack(sp0.name);
+                    } else {
+                        dRes0 := resolveDiscreteType(scopedTplAliases, sp0.kind, prefix);
+                        if not dRes0.ok { syntax.failAt(errSource, aliasItem.at, prefix, dRes0.error); }
+                        mut rawShellParts.pushBack(sp0.name + "=" + dRes0.kind);
+                    }
+                }
                 mut resSpecs: List<String> = [];
                 emptySpecSeen: List<String> = [];
-                loop splitParamSpecs(tplParamsCsv) as sp {
+                var spIdx := 0;
+                loop tplSpecs as sp {
                     if sp.kind == "" {
                         mut resSpecs.pushBack(sp.name);
                     } else if isTypeConstraintKind(sp.kind) {
+                        curShellCsv := rawShellParts.join(",");
                         rawBounds := typeConstraintUnion(sp.kind);
                         mut boundList: List<String> = [];
                         loop splitTopLevelCommaRaw(rawBounds, prefix) as rb {
                             var bCur := syntax.skipTrivia(rb, 0, prefix);
-                            bAtom0 := self(errSource, aliasItem.at, false, rb, bCur, prefix, scopedTplAliases, "constraint", "", emptySpecSeen);
+                            bAtom0 := self(errSource, aliasItem.at, false, rb, bCur, prefix, scopedTplAliases, "constraint", curShellCsv, emptySpecSeen);
                             if bAtom0.kind == ir.VALUE_KIND_UNIT or bAtom0.kind == ir.VALUE_KIND_NEVER {
                                 syntax.failAt(errSource, aliasItem.at, prefix, "unsupported type constraint member " + displayKind(bAtom0.kind));
                             }
@@ -7256,7 +7269,7 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
                             bCur = syntax.skipTrivia(rb, bAtom0.next, prefix);
                             loop bCur < rb.length() and rb.at(bCur) == "|" and not rb.startsWithAt(bCur, "||") {
                                 bNext := syntax.skipTrivia(rb, bCur + 1, prefix);
-                                bAtom := self(errSource, aliasItem.at, false, rb, bNext, prefix, scopedTplAliases, "constraint", "", emptySpecSeen);
+                                bAtom := self(errSource, aliasItem.at, false, rb, bNext, prefix, scopedTplAliases, "constraint", curShellCsv, emptySpecSeen);
                                 if bAtom.kind == ir.VALUE_KIND_UNIT or bAtom.kind == ir.VALUE_KIND_NEVER {
                                     syntax.failAt(errSource, aliasItem.at, prefix, "unsupported type constraint member " + displayKind(bAtom.kind));
                                 }
@@ -7272,12 +7285,15 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
                         if not inter.ok {
                             syntax.failAt(errSource, aliasItem.at, prefix, "unsatisfiable empty type constraint on parameter " + sp.name);
                         }
-                        mut resSpecs.pushBack(sp.name + "=Type<" + inter.kind + ">");
+                        resolvedSpec := sp.name + "=Type<" + inter.kind + ">";
+                        mut resSpecs.pushBack(resolvedSpec);
+                        mut rawShellParts.setAt(spIdx, resolvedSpec);
                     } else {
                         dRes := resolveDiscreteType(scopedTplAliases, sp.kind, prefix);
                         if not dRes.ok { syntax.failAt(errSource, aliasItem.at, prefix, dRes.error); }
                         mut resSpecs.pushBack(sp.name + "=" + dRes.kind);
                     }
+                    spIdx = spIdx + 1;
                 }
                 resolvedTplParamsCsv = resSpecs.join(",");
             }
@@ -9563,9 +9579,21 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
         scopedTplAliases := aliasesUpToDepth(aliases, aliasItem.depth);
         var resolvedTplParamsCsv := tplParamsCsv;
         if isGenRaw {
+            tplSpecs := splitParamSpecs(tplParamsCsv);
+            mut rawShellParts: List<String> = [];
+            loop tplSpecs as sp0 {
+                if sp0.kind == "" or isTypeConstraintKind(sp0.kind) {
+                    mut rawShellParts.pushBack(sp0.name);
+                } else {
+                    dRes0 := resolveDiscreteType(scopedTplAliases, sp0.kind, prefix);
+                    if not dRes0.ok { return (ok = false, kind = "", next = afterArgsOpen); }
+                    mut rawShellParts.pushBack(sp0.name + "=" + dRes0.kind);
+                }
+            }
+            allShellCsv := rawShellParts.join(",");
             mut resSpecs: List<String> = [];
             emptySpecSeen: List<String> = [];
-            loop splitParamSpecs(tplParamsCsv) as sp {
+            loop tplSpecs as sp {
                 if sp.kind == "" {
                     mut resSpecs.pushBack(sp.name);
                 } else if isTypeConstraintKind(sp.kind) {
@@ -9573,7 +9601,7 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
                     mut boundList: List<String> = [];
                     loop splitTopLevelCommaRaw(rawBounds, prefix) as rb {
                         var bCur := syntax.skipTrivia(rb, 0, prefix);
-                        bAtom0 := self(rb, bCur, prefix, scopedTplAliases, "", emptySpecSeen, depthLeft - 1, true);
+                        bAtom0 := self(rb, bCur, prefix, scopedTplAliases, allShellCsv, emptySpecSeen, depthLeft - 1, true);
                         if not bAtom0.ok or bAtom0.kind == ir.VALUE_KIND_UNIT or bAtom0.kind == ir.VALUE_KIND_NEVER {
                             return (ok = false, kind = "", next = afterArgsOpen);
                         }
@@ -9581,7 +9609,7 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
                         bCur = syntax.skipTrivia(rb, bAtom0.next, prefix);
                         loop bCur < rb.length() and rb.at(bCur) == "|" and not rb.startsWithAt(bCur, "||") {
                             bNext := syntax.skipTrivia(rb, bCur + 1, prefix);
-                            bAtom := self(rb, bNext, prefix, scopedTplAliases, "", emptySpecSeen, depthLeft - 1, true);
+                            bAtom := self(rb, bNext, prefix, scopedTplAliases, allShellCsv, emptySpecSeen, depthLeft - 1, true);
                             if not bAtom.ok or bAtom.kind == ir.VALUE_KIND_UNIT or bAtom.kind == ir.VALUE_KIND_NEVER {
                                 return (ok = false, kind = "", next = afterArgsOpen);
                             }
