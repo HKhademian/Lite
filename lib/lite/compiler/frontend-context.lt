@@ -106,11 +106,6 @@ pub compareIntegers := fn(operator: String, left: Int, right: Int): Bool {
     else { left < right }
 };
 
-/** Folds String equality or inequality. */
-pub compareTexts := fn(operator: String, left: String, right: String): Bool {
-    if operator == "==" { left == right } else { left =!= right }
-};
-
 /** Folds Bool equality or inequality. */
 pub compareBools := fn(operator: String, left: Bool, right: Bool): Bool {
     if operator == "==" { left == right } else { left =!= right }
@@ -413,7 +408,7 @@ pub compareParsed := fn(target: String, source: String, at: Int, operator: Strin
         }
         if left.constant and right.constant {
             value := if baseKind == ir.VALUE_KIND_STRING {
-                compareTexts(operator, left.textValue, right.textValue)
+                if operator == "==" { left.textValue == right.textValue } else { left.textValue =!= right.textValue }
             } else if numeric.isIntKind(baseKind) or types.isEnumKind(baseKind) {
                 compareIntegers(operator, left.intValue, right.intValue)
             } else {
@@ -482,7 +477,7 @@ pub compareParsed := fn(target: String, source: String, at: Int, operator: Strin
     }
     if left.constant and right.constant {
         value := if left.kind == ir.VALUE_KIND_STRING {
-            compareTexts(operator, left.textValue, right.textValue)
+            if operator == "==" { left.textValue == right.textValue } else { left.textValue =!= right.textValue }
         } else if types.isEnumKind(left.kind) {
             compareIntegers(operator, left.intValue, right.intValue)
         } else {

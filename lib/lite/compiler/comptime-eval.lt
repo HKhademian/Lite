@@ -1417,7 +1417,12 @@ evalComparisonOp := fn(op: String, aId: Int, bId: Int): Bool {
         return if op == "==" { eq } else { not eq };
     }
     if a.tag == CellTag.Str and b.tag == CellTag.Str {
-        return ctx.compareTexts(op, a.strVal, b.strVal);
+        if op == "==" { return a.strVal == b.strVal; }
+        if op == "=!=" { return a.strVal =!= b.strVal; }
+        if op == "<" or op == ">!" { return a.strVal < b.strVal; }
+        if op == "<=" or op == ">!=" { return a.strVal <= b.strVal; }
+        if op == ">" or op == "<!" { return a.strVal > b.strVal; }
+        return a.strVal >= b.strVal;
     }
     if a.tag == CellTag.Bool and b.tag == CellTag.Bool {
         return ctx.compareBools(op, a.intVal =!= 0, b.intVal =!= 0);

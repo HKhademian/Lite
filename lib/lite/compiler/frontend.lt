@@ -742,9 +742,6 @@ comparisonOperatorAt := fn(source: String, position: Int): Operator { syntax.com
 /** Folds one of the ten Int comparisons to a Bool. */
 compareIntegers := fn(operator: String, left: Int, right: Int): Bool { ctx.compareIntegers(operator, left, right) };
 
-/** Folds String equality or inequality. */
-compareTexts := fn(operator: String, left: String, right: String): Bool { ctx.compareTexts(operator, left, right) };
-
 /** Folds Bool equality or inequality. */
 compareBools := fn(operator: String, left: Bool, right: Bool): Bool { ctx.compareBools(operator, left, right) };
 
