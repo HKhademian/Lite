@@ -45,7 +45,7 @@ io.outputLine(idA == idB, ev.evicted, ev.key);
 | --- | --- | --- |
 | [ds/ring](lite://module/ds/ring) | `Ring<T>`, `IntRing`, `FloatRing` | Fixed-capacity circular buffers with `Index` subscripting for rolling telemetry, FPS windows, and audio samples (`push`, `tryPush`, `pop`, `sum`, `avg`) |
 | [ds/deque](lite://module/ds/deque) | `Deque<T>`, `IntDeque`, `StringDeque` | O(1) double-ended queues and FIFO worklists with `Index` subscripting (`pushFront`, `pushBack`, `popFront`, `popBack`) |
-| [ds/heap](lite://module/ds/heap) | `MinHeap`, `MaxHeap`, `PriorityQueue<T>` | Binary heaps and generic keyed priority queues for Dijkstra/A* pathfinding, event timers, and schedulers |
+| [ds/heap](lite://module/ds/heap) | `Heap<T, C>`, `MinHeap<T>`, `MaxHeap<T>`, `IntMinHeap`, `PriorityQueue<P, T>` | Comparator-parameterized binary heaps and generic keyed priority queues for Dijkstra/A* pathfinding, event timers, and schedulers |
 | [ds/grid](lite://module/ds/grid) | `Grid<T>`, `IntGrid`, `FloatGrid` | Flat-backed 2D tilemaps and boards returning `Option<T>` (`get`) with `(x, y)` `Index` subscripting (`set`, `fillRect`, `copyFrom`, `countValue`) |
 | [ds/spatial](lite://module/ds/spatial) | `SpatialGrid2D` | Uniform 2D spatial hash grid for fast broad-phase `queryRect`, `queryCircle`, and `queryPoint` lookups |
 
@@ -58,7 +58,7 @@ io.outputLine(idA == idB, ev.evicted, ev.key);
 io := import "core/io";
 heap := import "ds/heap";
 
-mut h := heap.MinHeap.create(8);
+mut h := heap.MinHeap<Int>.create(8);
 _a := mut h.push(30);
 _b := mut h.push(10);
 _c := mut h.push(20);
