@@ -1,6 +1,6 @@
 # Packages and preload
 
-Status: **package-local `$preload.lt` implemented (with `lib/$preload.lt` default fallback exporting `type/scalar`, `type/collection`, `type/option`, and `type/error`, while strict preload-only built-in resolution removes hidden compiler injection)**. See [modules and imports](lite://doc/modules-and-packages) for source syntax and visibility.
+Status: **package-local `$preload.lt` isolation and explicit-only owner loading implemented (checkout-root empty [$preload.lt](lite://repo/$preload.lt) governs Lite's own sources with explicit imports, while [lib/$preload.lt](lite://repo/lib/$preload.lt) remains the user/playground default fallback exporting `type/scalar`, `type/collection`, `type/option`, and `type/error`)**. See [modules and imports](lite://doc/modules-and-packages) for source syntax and visibility.
 
 ## Package contents
 
@@ -20,18 +20,19 @@ The reserved source file `$preload.lt` configures preloaded module names for a p
 Resolve it independently for each package:
 
 1. If the package supplies a `$preload.lt` in its sources (walking up to the package/project root), use that file.
-   An empty override selects an empty preload.
-2. Otherwise use Lite's own `lib/$preload.lt`, if present in Lite's source tree.
-3. If neither file exists (or inside `lib/core/` and `lib/type/`), preload zero modules.
+   An empty `$preload.lt` completely suppresses fallback (for example, Lite's own checkout-root [$preload.lt](lite://repo/$preload.lt), so compiler, `lib/`, `tools/`, and `site/` sources compile with explicit imports only).
+2. Otherwise, when outside a package root overriding it, use Lite's shipped [lib/$preload.lt](lite://repo/lib/$preload.lt) fallback (which stays active for user projects and playground buffers).
+3. Inside `lib/type/` primitive owner modules, preload zero modules (`lib/core/` and `$preload.lt` themselves skip preload injection and still require explicit type imports).
+
+Built-in owner modules load strictly on demand through explicit imports (`coreOwnerRels` and eager implicit owner loading are removed, so specialized owners such as `type/rc`, `type/simd`, and `type/soa` remain unopened unless imported).
 
 The package file's sole role is to replace the default preload. The selected
 file's public symbols enter the package's source-file root scopes as private
 imports. For example, `pub import "type/list";` in the preload exposes the
-module's public names, such as `List` once it is exported, directly to those
-root scopes. A bare `import "type/list";` in the preload makes the names
-available to the preload itself. The application and each dependency compile
-under their own chosen file. Public signatures preserve the types resolved
-in the declaring package.
+module's public names, such as `List`, directly to those root scopes. A bare
+`import "type/list";` in the preload makes the names available to the preload
+itself. The application and each dependency compile under their own chosen
+file. Public signatures preserve the types resolved in the declaring package.
 
 Keep the default preload's directly visible surface small. Every public
 name from a module expanded with `pub import` enters each default receiving
@@ -48,41 +49,19 @@ Receiving modules and scripts then use `text.UNICODE_REPLACEMENT_CHAR`.
 The alias occupies one name in each scope, and the module's public API stays
 under it.
 
-Keep `String` available as a bare type name while qualifying the text module's
-constants and helpers. Today `String` is intrinsic. If its type declaration
-moves to the module, the preload can expose that type explicitly. One possible
-spelling, once `type/string` exports its type:
-
-```text
-pub text := import "type/string";
-pub String := alias text.String;
-```
-
-Both type spellings would resolve to the same type and its attached operations.
-The Unicode constant would be available as `text.UNICODE_REPLACEMENT_CHAR`.
+`String` is declared via `pub String := distinct #host;` in [lib/type/string.lt](lite://repo/lib/type/string.lt) and re-exported through [lib/type/scalar.lt](lite://repo/lib/type/scalar.lt) and [lib/$preload.lt](lite://repo/lib/$preload.lt). Callers that want string constants or helpers without polluting bare names can import `text := import "type/string";` alongside destructured `{ String } := import "type/string";`.
 
 A public operation follows its owning type where that type is visible.
-For instance, public operations of intrinsic `Int` are available through
-`Int`, and an alternative `List` brings its own operations. Resolution should
-follow the type owner and actual dependency edges instead of preloading a
-hard-coded list. The inventory of intrinsic names and default prelude exports
-will be reviewed as their type contracts are settled. See
+For instance, public operations of `Int` follow `type/int`, and every type, operation, and conformance compiles cleanly without compiler magic when explicitly imported. See
 [fresh literals and defaults](lite://doc/types-and-inference#fresh-literals-and-default-types)
 for how literals acquire a type.
 
-Pending contract cases for TS and C11:
+Implemented preload isolation contracts (verified across TS and C11):
 
-- Without a package override, an export of Lite's `$preload.lt` is available.
-  An empty package preload removes that name. With both files absent, the
-  implicit module graph has no preload edges.
-- A preload export is visible inside a receiving module. Importing that
-  module exposes only what it explicitly publishes.
-- A package using an alternative list loads that list's owner and operations.
-  A dependency using the default list retains its original type and operations.
-  Compiling the alternative package alone has no implicit `type/list` edge.
-- An unaliased import scoped to a block introduces the module's public names
-  inside that block. The two public import forms expose names directly or
-  through the exported alias, respectively.
+- Without a package override, exports of Lite's `lib/$preload.lt` are available; an empty package `$preload.lt` removes them completely (including for nested modules).
+- Without `$preload.lt` fallback (inside an empty-preload package, `$preload.lt` itself, or `lib/core/`), omitted type imports fail cleanly while `type/rc`, `type/simd`, and `type/soa` stay unopened unless imported.
+- A preload export is visible inside a receiving module without leaking across unrelated package boundaries; importing that module exposes only what it explicitly publishes, while signatures preserve the declaring package's resolved types.
+- Adding, editing, removing, or shadowing a package `$preload.lt` invalidates warm TS and C11 caches cleanly.
 
 ## Separately compiled libraries and runtime agreement
 

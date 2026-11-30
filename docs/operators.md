@@ -200,6 +200,15 @@ items[next_index()] += delta;
 enabled = not enabled;
 ```
 
+## Operator contracts (`type/ops`)
+
+All arithmetic, comparison, and indexing operators dispatch through Layer 0 contracts declared in [lib/type/ops.lt](lite://repo/lib/type/ops.lt):
+
+- **Binary operators `<Rhs: Type, Out: Type>`:** `Plus` (`+`, `+=`), `Minus` (`-`, `-=`), `Mul` (`*`, `*=`), `Div` (`/`), `FloorDiv` (`:/`, `:/=`), `Rem` (`%`, `%=`), `FloorRem` (`:%`, `:%=`), and `Pow` (`**`).
+- **Prefix unary negation `<Out: Type>`:** `Neg` (`-x`). Implemented via `SignedNumber` (`SignedInteger` and `Floating`); `UnsignedInteger` omits `Neg`, so unary `-` on unsigned integers is rejected at compile time.
+- **Comparison and indexing:** `Ordering`, `Equatable`, `Comparable`, `Comparator<T>`, `Index<K, V>`, and `IndexMut<K, V>`.
+- **Built-in and polymorphic `impl`s:** Grouping interfaces (`Number`, `Integer`, `SignedNumber`) provide `#host;` bindings; [type/string](lite://module/type/string) implements `Plus<String, String> #host;` (for both `+` and `+=`); and [type/list](lite://module/type/list) implements `Plus<List<T>, List<T>>`. User records can implement any of these contracts with multiple non-overlapping `<Rhs, Out>` instantiations on the same type.
+
 ## Notes and open decisions
 
 The user selects /, :/, %, and :% and requests named methods in addition, including a.plus(b), a.div(b), and a.floorDiv(b). Working div/rem/floorDiv/mod names follow the matching operations. Complete signatures/dispatch remain open; `a:/b` has exactly one reading, `a :/ b`, while the retired `a_/b` could be read as `a_ / b` or `a _/ b`. See [the selected family](lite://doc/arithmetic-methods-and-division-revision); future infix methods remain deferred.
