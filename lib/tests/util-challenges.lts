@@ -4,6 +4,7 @@ path := import "core/path";
 project := import "../../tools/src/internal/project";
 test := import "core/test";
 { Int } := import "type/int";
+{ Array } := import "type/array";
 { String } := import "type/string";
 
 test.checkText("sorted counts json", "{\"a\":3,\"b\":2,\"c\":1}", challenges.formatSortedCountsJson(["b", "a", "c", "a", "b", "a"]));
@@ -18,7 +19,7 @@ test.checkBool("scaled decimal not int", false, pDec.isIntLiteral);
 test.checkText("format csv float", "4.0", challenges.formatDifficultyCsv("leetcode", 4000, "4", true));
 test.checkText("format csv cryptopals int", "4", challenges.formatDifficultyCsv("cryptopals", 4000, "4", true));
 
-sorted := ["zeta", "alpha", "mu", "alpha"].sortTexts();
+sorted := ["zeta", "alpha", "mu", "alpha"].sort();
 test.checkText("sort first", "alpha", sorted[0]);
 test.checkText("sort last", "zeta", sorted[3]);
 test.checkBool("binary search hit", true, challenges.sortedContainsText(sorted, "mu"));

@@ -221,7 +221,7 @@ renderGymIndexBody := fn(src: String, itemOffs: List<Int>): String {
         bIdx = bIdx + 1;
     }
 
-    sortedDomains := rawDomains.sortTexts();
+    sortedDomains := rawDomains.sort();
     mut domBtnParts: List<String> = [];
     loop sortedDomains as dom {
         mut domBtnParts.pushBack("<button class=\"gym-filter-btn\" type=\"button\" data-filter-domain=\"" + escapeHtml(dom) + "\" aria-pressed=\"false\">" + escapeHtml(dom) + "</button>");

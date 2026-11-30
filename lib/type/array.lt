@@ -2,6 +2,7 @@
 
 { Index, IndexMut } := import "./indexable";
 { Equatable, Comparable } := import "./comparable";
+{ List } := import "./list";
 
 /** Host-provided inline fixed-length value array `[T; N]` / `Array<T, N>`. */
 pub Array := distinct<T: Type, N: Int> #host;
@@ -144,11 +145,6 @@ pub Array<T, N>.sortBy := fn(values: Self, lessOrEqual: fn(T, T): Bool): List<T>
 
 /** Returns a new sorted ascending `List<T>` copy of `Comparable` `values`. */
 pub Array<T: Type<Comparable>, N>.sort := fn(values: Self): List<T> {
-    values.toList().sort()
-};
-
-/** Returns a new lexicographically sorted ascending `List<String>` copy of `values`. */
-pub Array<String, N>.sortTexts := fn(values: Self): List<String> {
     values.toList().sort()
 };
 

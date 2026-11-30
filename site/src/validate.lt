@@ -289,7 +289,7 @@ collectAllSiteFiles := fn(absSiteDir: String): List<String> {
             }
         }
     }
-    out.sortTexts()
+    out.sort()
 };
 
 readOptStr := fn(src: String, objPos: Int, key: String): String {

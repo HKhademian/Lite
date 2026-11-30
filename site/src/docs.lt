@@ -63,7 +63,7 @@ pub relativeHref := fn(fromOutPath: String, toOutPath: String): String {
 listSortedMdInDir := fn(dirPath: String): List<String> {
     mut out: List<String> = [];
     if fs.kind(dirPath) =!= fs.FILE_KIND_DIR { return out; }
-    loop fs.listDir(dirPath).sortTexts() as name {
+    loop fs.listDir(dirPath).sort() as name {
         full := path.join(dirPath, name);
         if fs.kind(full) == fs.FILE_KIND_FILE and name.endsWith(".md") {
             mut out.pushBack(name);

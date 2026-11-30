@@ -7,6 +7,10 @@ challenges := import "../../tools/src/internal/challenges";
 json := import "data/json";
 project := import "../../tools/src/internal/project";
 rel := import "../../tools/src/internal/release";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
 
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
@@ -205,7 +209,7 @@ loop wfLines as rawLine {
         }
     }
 }
-triggers := rawTriggers.sortTexts();
+triggers := rawTriggers.sort();
 
 allNames: List<String> = [
 "project", "language", "scripting", "compiler", "igniter", "cli",
@@ -216,7 +220,7 @@ mut rawExpectedPrefixes: List<String> = [];
 loop allNames as name {
     mut rawExpectedPrefixes.pushBack(rel.componentTagPrefix(name));
 }
-expectedPrefixes := rawExpectedPrefixes.sortTexts();
+expectedPrefixes := rawExpectedPrefixes.sort();
 
 test.checkInt("workflow trigger count", expectedPrefixes.length(), triggers.length());
 var idx5 := 0;

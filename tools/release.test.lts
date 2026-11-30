@@ -265,7 +265,7 @@ loop outEntries as name {
         mut rawExpected.pushBack(name);
     }
 }
-expectedFiles := rawExpected.sortTexts();
+expectedFiles := rawExpected.sort();
 
 sumLines := splitLines(sumsText.trimEnd());
 test.checkInt("SHA256SUMS line count", expectedFiles.length(), sumLines.length());

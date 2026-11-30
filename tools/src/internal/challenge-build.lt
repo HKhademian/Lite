@@ -217,7 +217,7 @@ collectHtmlPagesSorted := fn(cacheDir: String, subDir: String, prefix: String): 
             mut matched.pushBack(path.join(dir, name));
         }
     }
-    matched.sortTexts()
+    matched.sort()
 };
 
 findClosingDoubleDiv := fn(html: String, startPos: Int): Int {
@@ -1200,7 +1200,7 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
         }
     }
 
-    sortedIdsForCheck := recIds.sortTexts();
+    sortedIdsForCheck := recIds.sort();
     var di := 1;
     loop di < sortedIdsForCheck.length() {
         if sortedIdsForCheck[di] == sortedIdsForCheck[di - 1] {
@@ -1394,7 +1394,7 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
         mut taxSrcEntries.pushBack("{\"id\":" + json.quoteString(sid) + ",\"name\":" + json.quoteString(sname) + ",\"homepage\":" + json.quoteString(shome) + ",\"description\":" + json.quoteString(sdesc) + "}");
     }
 
-    uniqueSortedTopics := dedupTextsPreserveOrder(recTopicsAll.sortTexts());
+    uniqueSortedTopics := dedupTextsPreserveOrder(recTopicsAll.sort());
     mut taxTopicEntries: List<String> = [];
     loop uniqueSortedTopics as tid {
         lblR := json.readFieldString(catalogJsonText, tlField.valuePos, tid);

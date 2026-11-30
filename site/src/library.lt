@@ -56,7 +56,7 @@ pub detectSourceEnvironment := fn(source: String): String {
 walkFilesWithSuffix := fn(absDir: String, relBase: String, suffix: String): List<String> {
     mut out: List<String> = [];
     if fs.kind(absDir) =!= fs.FILE_KIND_DIR { return out; }
-    names := fs.listDir(absDir).sortTexts();
+    names := fs.listDir(absDir).sort();
     loop names as name {
         full := path.join(absDir, name);
         rel := relBase + "/" + name;

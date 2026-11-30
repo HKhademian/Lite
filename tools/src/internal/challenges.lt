@@ -324,7 +324,7 @@ pub sortedContainsText := fn(sortedItems: List<String>, target: String): Bool {
 };
 
 formatFrequencyLines := fn(values: List<String>, indent: String, nameWidth: Int): String {
-    sortedVals := values.sortTexts();
+    sortedVals := values.sort();
     n := sortedVals.length();
     mut keys: List<String> = [];
     mut counts: List<Int> = [];
@@ -489,7 +489,7 @@ pub validateChallengeCorpus := fn(benchRootDir: String): (ok: Bool, summaryText:
         tid := json.readFieldString(taxRead.text, tPos, "id");
         if tid.found and tid.ok { mut rawTopicIds.pushBack(tid.value); }
     }
-    sortedTopics := rawTopicIds.sortTexts();
+    sortedTopics := rawTopicIds.sort();
 
     allowedSources: List<String> = ["advent-of-code", "project-euler", "leetcode", "codeforces", "cses", "atcoder", "rosalind", "cryptopals", "jane-street"];
     allowedCats: List<String> = ["algorithms", "data-structures", "mathematics", "databases", "shell", "concurrency", "javascript", "data-analysis", "security", "bioinformatics", "puzzles", "frontend", "system-design"];
@@ -597,7 +597,7 @@ pub validateChallengeCorpus := fn(benchRootDir: String): (ok: Bool, summaryText:
         }
     }
 
-    sortedIds := rawIds.sortTexts();
+    sortedIds := rawIds.sort();
     var di := 1;
     loop di < recCount {
         if sortedIds[di] == sortedIds[di - 1] {
@@ -691,7 +691,7 @@ pub validateChallengeCorpus := fn(benchRootDir: String): (ok: Bool, summaryText:
                 }
             }
         }
-        sortedTestIds := rawTestIds.sortTexts();
+        sortedTestIds := rawTestIds.sort();
         if testsCount =!= recCount {
             return (ok = false, summaryText = "", error = "test records do not match challenges");
         }
@@ -720,7 +720,7 @@ pub validateChallengeCorpus := fn(benchRootDir: String): (ok: Bool, summaryText:
         return (ok = false, summaryText = "", error = "index source counts do not sum to total");
     }
 
-    sortedUsed := usedTopics.sortTexts();
+    sortedUsed := usedTopics.sort();
     var usedUnique := 0;
     var ui := 0;
     loop ui < sortedUsed.length() {
@@ -2607,7 +2607,7 @@ pub buildChallengeTests := fn(challengesRootDir: String, entitiesJsonText: Strin
         mut csvLines.pushBack(csvRow);
     }
 
-    sortedRecIds := writtenIds.sortTexts();
+    sortedRecIds := writtenIds.sort();
     nRec := recLines.length();
     if nRec =!= chLines.length() {
         return (ok = false, summaryText = "", error = "test/challenge id mismatch");

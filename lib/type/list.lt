@@ -1,7 +1,6 @@
 /* Core dynamic list type (`List<T>`) and operations. */
 
-_map := import "./map";
-_set := import "./set";
+{ Map } := import "./map";
 { Byte } := import "./uint";
 { Index, IndexMut } := import "./indexable";
 { Equatable, Comparable } := import "./comparable";
@@ -179,11 +178,6 @@ pub List<T: Type<Comparable>>.sort := fn(values: Self): Self {
         width = width * 2;
     }
     src
-};
-
-/** Returns a new lexicographically sorted ascending copy of `values` using stable O(n log n) merge sort. */
-pub List<String>.sortTexts := fn(values: Self): Self {
-    values.sort()
 };
 
 /** Returns the index of `target` in `values`, or -1 when absent. */
