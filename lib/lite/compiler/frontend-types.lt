@@ -1593,9 +1593,35 @@ pub constraintIsSubset := fn(subConstraint: String, superConstraint: String): Bo
             supUnion = si;
         }
     }
-    /* Every required interface in superConstraint must appear in subConstraint. */
+    /* Every required interface in superConstraint must be directly listed or transitively satisfied by subConstraint. */
     loop supIfaces as reqI {
-        if not subItems.contains(reqI) { return false; }
+        var sat := subItems.contains(reqI);
+        if not sat {
+            loop subItems as subI {
+                if isInterfaceKind(subI) {
+                    if findImplForConcrete(subI, reqI).found {
+                        sat = true;
+                        break;
+                    }
+                } else {
+                    subMems := unionMembers(subI);
+                    if subMems.length() > 0 {
+                        var allMemsOk := true;
+                        loop subMems as m {
+                            if not findImplForConcrete(m, reqI).found {
+                                allMemsOk = false;
+                                break;
+                            }
+                        }
+                        if allMemsOk {
+                            sat = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if not sat { return false; }
     }
     /* If superConstraint also restricts closed union members, subConstraint's closed union must be a subset. */
     if supUnion =!= "" {
@@ -1803,7 +1829,7 @@ pub typeOpOwnerKey := fn(kind: String): String {
     if isSoaKind(kind) { return "SoA"; }
     if isArrayKind(kind) { return "Array"; }
     if isInterfaceKind(kind) { return "Iface:" + ifaceKeyOf(kind); }
-    if kind == ir.VALUE_KIND_STRING or kind == ir.VALUE_KIND_BOOL or numeric.isNumericKind(kind) {
+    if kind == ir.VALUE_KIND_UNIT or kind == ir.VALUE_KIND_STRING or kind == ir.VALUE_KIND_BOOL or numeric.isNumericKind(kind) {
         return kind;
     }
     ""
@@ -4887,10 +4913,18 @@ pub findImplForConcreteDetailed := fn(actualKind: String, ifaceKind: String): (f
             splitTopLevelKinds(imp.ifaceArgsCsv)
         };
         if impArgs.length() =!= reqArgs.length() { continue; }
+        isIfaceDirTgt := isInterfaceKind(imp.targetPattern);
+        mut dirBindings := bindings;
+        if isIfaceDirTgt { mut dirBindings.set("__Self", actualKind); }
+        effDirGP := if isIfaceDirTgt {
+            if imp.genericParams =!= "" { imp.genericParams + ",__Self=Type" } else { "__Self=Type" }
+        } else {
+            imp.genericParams
+        };
         var argsMatch := true;
         var ai := 0;
         loop ai < impArgs.length() {
-            subArg := if imp.genericParams =!= "" { substCanonicalKind(imp.genericParams, impArgs[ai], bindings) } else { impArgs[ai] };
+            subArg := if effDirGP =!= "" { substCanonicalKind(effDirGP, impArgs[ai], dirBindings) } else { impArgs[ai] };
             if subArg =!= reqArgs[ai] {
                 argsMatch = false;
                 break;

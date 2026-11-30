@@ -13696,6 +13696,34 @@ errPos: Int
         return tagPrefix + "((" + rVal + ") < (" + a0Val + ") ? (" + ordC + ")0 : ((" + rVal + ") > (" + a0Val + ") ? (" + ordC + ")2 : (" + ordC + ")1))";
     }
     if hostFnKey == "$hostimpl:Index.getIndex" {
+        if types.isSliceKind(concreteKind) {
+            if target == ir.TARGET_TS {
+                return "lite$sliceAt(" + recvCode + ", " + argCodes[0] + ", " + errPos.toText() + ")";
+            }
+            a0Val := if argIsPtrC.length() > 0 and argIsPtrC[0] { "(*(" + argCodes[0] + "))" } else { argCodes[0] };
+            return types.cSliceTag(concreteKind) + "_at(" + rVal + ", " + a0Val + ", " + errPos.toText() + ")";
+        }
+        if types.isMapKind(concreteKind) {
+            if target == ir.TARGET_TS {
+                return "lite$mapAt((" + recvCode + "), " + argCodes[0] + ", " + errPos.toText() + ")";
+            }
+            a0Val := if argIsPtrC.length() > 0 and argIsPtrC[0] { "(*(" + argCodes[0] + "))" } else { argCodes[0] };
+            return types.cMapTag(concreteKind) + "_at(" + rVal + ", " + a0Val + ", " + errPos.toText() + ")";
+        }
+        if types.isSimdKind(concreteKind) {
+            if target == ir.TARGET_TS {
+                return "lite$simdAt(" + recvCode + ", " + argCodes[0] + ", " + errPos.toText() + ")";
+            }
+            a0Val := if argIsPtrC.length() > 0 and argIsPtrC[0] { "(*(" + argCodes[0] + "))" } else { argCodes[0] };
+            return types.cSimdTag(concreteKind) + "_at(" + rVal + ", " + a0Val + ", " + errPos.toText() + ")";
+        }
+        if types.isSoaKind(concreteKind) {
+            if target == ir.TARGET_TS {
+                return emitTsSoaGetCode(types.soaRecordKind(concreteKind), recvCode, argCodes[0], errPos, false);
+            }
+            a0Val := if argIsPtrC.length() > 0 and argIsPtrC[0] { "(*(" + argCodes[0] + "))" } else { argCodes[0] };
+            return "/*@T:" + concreteKind + "@*/" + types.cSoaTag(concreteKind) + "_get(" + rVal + ", " + a0Val + ", " + errPos.toText() + ")";
+        }
         elKind := if types.isListKind(concreteKind) { types.listElementKind(concreteKind) } else { types.arrayElementKind(concreteKind) };
         if target == ir.TARGET_TS {
             return "lite$listAt(" + recvCode + ", " + argCodes[0] + ", " + errPos.toText() + ")";
@@ -13707,6 +13735,42 @@ errPos: Int
         return "lt_list_" + types.cListTag(elKind) + "_at(" + rVal + ", " + a0Val + ", " + errPos.toText() + ")";
     }
     if hostFnKey == "$hostimpl:IndexMut.setIndex" {
+        if types.isSliceKind(concreteKind) {
+            elKind := types.sliceElementKind(concreteKind);
+            if target == ir.TARGET_TS {
+                return "(lite$sliceSet(" + recvCode + ", " + argCodes[0] + ", " + argCodes[1] + ", " + errPos.toText() + "), undefined)";
+            }
+            a0Val := if argIsPtrC.length() > 0 and argIsPtrC[0] { "(*(" + argCodes[0] + "))" } else { argCodes[0] };
+            rawA1 := if argIsPtrC.length() > 1 and argIsPtrC[1] { "(*(" + argCodes[1] + "))" } else { argCodes[1] };
+            copyFn := if copyValArgC { types.cCopyFnForKind(elKind) } else { "" };
+            vOwned := if copyFn =!= "" { copyFn + "(" + rawA1 + ")" } else { rawA1 };
+            return types.cSliceTag(concreteKind) + "_set(" + rVal + ", " + a0Val + ", " + vOwned + ", " + errPos.toText() + ")";
+        }
+        if types.isMapKind(concreteKind) {
+            keyKind := types.mapKeyKind(concreteKind);
+            valKind := types.mapValueKind(concreteKind);
+            if target == ir.TARGET_TS {
+                return "((" + recvCode + ").set(" + argCodes[0] + ", " + argCodes[1] + "), undefined)";
+            }
+            a0Val := if argIsPtrC.length() > 0 and argIsPtrC[0] { "(*(" + argCodes[0] + "))" } else { argCodes[0] };
+            rawA1 := if argIsPtrC.length() > 1 and argIsPtrC[1] { "(*(" + argCodes[1] + "))" } else { argCodes[1] };
+            kCopyFn := if copyValArgC { types.cCopyFnForKind(keyKind) } else { "" };
+            kOwned := if kCopyFn =!= "" { kCopyFn + "(" + a0Val + ")" } else { a0Val };
+            vCopyFn := if copyValArgC { types.cCopyFnForKind(valKind) } else { "" };
+            vOwned := if vCopyFn =!= "" { vCopyFn + "(" + rawA1 + ")" } else { rawA1 };
+            return types.cMapTag(concreteKind) + "_set(" + rPtr + ", " + kOwned + ", " + vOwned + ")";
+        }
+        if types.isSoaKind(concreteKind) {
+            recK := types.soaRecordKind(concreteKind);
+            if target == ir.TARGET_TS {
+                return "(" + emitTsSoaSetCode(recK, recvCode, argCodes[0], argCodes[1], errPos, false) + ", undefined)";
+            }
+            a0Val := if argIsPtrC.length() > 0 and argIsPtrC[0] { "(*(" + argCodes[0] + "))" } else { argCodes[0] };
+            rawA1 := if argIsPtrC.length() > 1 and argIsPtrC[1] { "(*(" + argCodes[1] + "))" } else { argCodes[1] };
+            copyFn := if copyValArgC { types.cCopyFnForKind(recK) } else { "" };
+            vOwned := if copyFn =!= "" { copyFn + "(" + rawA1 + ")" } else { rawA1 };
+            return "/*@T:" + concreteKind + "@*/" + types.cSoaTag(concreteKind) + "_set(" + rPtr + ", " + a0Val + ", " + vOwned + ", " + errPos.toText() + ")";
+        }
         elKind := if types.isListKind(concreteKind) { types.listElementKind(concreteKind) } else { types.arrayElementKind(concreteKind) };
         if target == ir.TARGET_TS {
             return "(lite$listSet(" + recvCode + ", " + argCodes[0] + ", " + argCodes[1] + ", " + errPos.toText() + "), undefined)";
@@ -13824,17 +13888,26 @@ hostImplConcreteSupportError := fn(hostFnKey: String, concreteKind: String): Str
         }
         return "";
     }
-    if hostFnKey == "$hostimpl:Index.getIndex" or hostFnKey == "$hostimpl:IndexMut.setIndex" {
-        if not types.isListKind(concreteKind) and not types.isArrayKind(concreteKind) {
-            ifaceN := if hostFnKey.startsWithAt(0, "$hostimpl:IndexMut") { "IndexMut" } else { "Index" };
-            return "unsupported #host " + ifaceN + " target " + types.displayKind(concreteKind);
+    if hostFnKey == "$hostimpl:Index.getIndex" {
+        if not types.isListKind(concreteKind) and not types.isArrayKind(concreteKind) and
+        not types.isSliceKind(concreteKind) and not types.isMapKind(concreteKind) and
+        not types.isSimdKind(concreteKind) and not types.isSoaKind(concreteKind) {
+            return "unsupported #host Index target " + types.displayKind(concreteKind);
+        }
+        return "";
+    }
+    if hostFnKey == "$hostimpl:IndexMut.setIndex" {
+        if not types.isListKind(concreteKind) and not types.isArrayKind(concreteKind) and
+        not types.isSliceKind(concreteKind) and not types.isMapKind(concreteKind) and
+        not types.isSoaKind(concreteKind) {
+            return "unsupported #host IndexMut target " + types.displayKind(concreteKind);
         }
         return "";
     }
     if hostFnKey == "$hostimpl:Cloneable.clone" or hostFnKey == "$hostimpl:Defaultable.default" {
         isOpt := types.isEnumKind(concreteKind) and types.enumDisplayName(concreteKind) == "Option";
         isSup := numeric.isNumericKind(concreteKind) or concreteKind == ir.VALUE_KIND_BOOL or concreteKind == ir.VALUE_KIND_STRING or
-        isOpt or types.isListKind(concreteKind) or types.isMapKind(concreteKind) or types.isSetKind(concreteKind);
+        isOpt or types.isListKind(concreteKind) or types.isArrayKind(concreteKind) or types.isMapKind(concreteKind) or types.isSetKind(concreteKind);
         if not isSup {
             ifaceN := if hostFnKey.startsWithAt(0, "$hostimpl:Cloneable") { "Cloneable" } else { "Defaultable" };
             return "unsupported #host " + ifaceN + " target " + types.displayKind(concreteKind);
@@ -13868,7 +13941,14 @@ parseHostImplDotCall := fn(target: String, source: String, labelStart: Int, open
     if not requiresMut and explicitMut {
         syntax.failAt(source, labelStart, prefix, "operation " + types.displayKind(receiver.kind) + "." + opLabel + " does not mutate its receiver; remove mut");
     }
-    elKind := if types.isListKind(receiver.kind) { types.listElementKind(receiver.kind) } else if types.isArrayKind(receiver.kind) { types.arrayElementKind(receiver.kind) } else { "" };
+    idxKeyKind := if types.isMapKind(receiver.kind) { types.mapKeyKind(receiver.kind) } else { ir.VALUE_KIND_INT };
+    idxValKind := if types.isListKind(receiver.kind) { types.listElementKind(receiver.kind) }
+    else if types.isArrayKind(receiver.kind) { types.arrayElementKind(receiver.kind) }
+    else if types.isSliceKind(receiver.kind) { types.sliceElementKind(receiver.kind) }
+    else if types.isMapKind(receiver.kind) { types.mapValueKind(receiver.kind) }
+    else if types.isSimdKind(receiver.kind) { types.simdElementKind(receiver.kind) }
+    else if types.isSoaKind(receiver.kind) { types.soaRecordKind(receiver.kind) }
+    else { "" };
     imp := interfaces.getImpl(implIdx);
     ifaceKey := imp.ifaceKey;
     mut expArgKinds: List<String> = [];
@@ -13890,11 +13970,11 @@ parseHostImplDotCall := fn(target: String, source: String, labelStart: Int, open
     } else if hostFnKey == "$hostimpl:Neg.neg" {
         resKind = receiver.kind;
     } else if hostFnKey == "$hostimpl:Index.getIndex" {
-        mut expArgKinds.pushBack(ir.VALUE_KIND_INT);
-        resKind = elKind;
+        mut expArgKinds.pushBack(idxKeyKind);
+        resKind = idxValKind;
     } else if hostFnKey == "$hostimpl:IndexMut.setIndex" {
-        mut expArgKinds.pushBack(ir.VALUE_KIND_INT);
-        mut expArgKinds.pushBack(elKind);
+        mut expArgKinds.pushBack(idxKeyKind);
+        mut expArgKinds.pushBack(idxValKind);
         resKind = ir.VALUE_KIND_UNIT;
     } else if hostFnKey == "$hostimpl:Cloneable.clone" {
         resKind = receiver.kind;

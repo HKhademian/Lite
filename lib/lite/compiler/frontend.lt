@@ -2393,8 +2393,7 @@ ParsedImplHeader := record {
 
 /** True when `kind` is a valid concrete, generic nominal, or grouping-interface target for `impl`. */
 isValidImplTargetKind := fn(kind: String, implGenericParams: String): Bool {
-    if types.isDynKind(kind) or types.isSliceKind(kind) or
-    kind == VALUE_KIND_UNIT or kind == VALUE_KIND_NEVER {
+    if types.isDynKind(kind) or kind == VALUE_KIND_NEVER {
         return false;
     }
     if types.isGenericParamName(implGenericParams, kind) { return false; }
@@ -2501,10 +2500,22 @@ validateHostImplSpec := fn(ifaceName: String, ifaceArgsCsv: String, targetKind: 
         if types.isUnionKind(targetKind) {
             return (ok = false, error = "#host " + ifaceName + " does not support union targets");
         }
-        elemK := if types.isListKind(targetKind) { types.listElementKind(targetKind) }
-        else if types.isArrayKind(targetKind) { types.arrayElementKind(targetKind) }
-        else { "" };
-        if elemK == "" or ifaceArgsCsv =!= VALUE_KIND_INT + "," + elemK {
+        expectedArgs := if types.isListKind(targetKind) {
+            VALUE_KIND_INT + "," + types.listElementKind(targetKind)
+        } else if types.isArrayKind(targetKind) {
+            VALUE_KIND_INT + "," + types.arrayElementKind(targetKind)
+        } else if types.isSliceKind(targetKind) {
+            VALUE_KIND_INT + "," + types.sliceElementKind(targetKind)
+        } else if types.isMapKind(targetKind) {
+            types.mapKeyKind(targetKind) + "," + types.mapValueKind(targetKind)
+        } else if types.isSimdKind(targetKind) and ifaceName == "Index" {
+            VALUE_KIND_INT + "," + types.simdElementKind(targetKind)
+        } else if types.isSoaKind(targetKind) {
+            VALUE_KIND_INT + "," + types.soaRecordKind(targetKind)
+        } else {
+            ""
+        };
+        if expectedArgs == "" or ifaceArgsCsv =!= expectedArgs {
             return (ok = false, error = "unsupported #host " + ifaceName + " target " + displayKind(targetKind));
         }
         return (ok = true, error = "");
@@ -2516,7 +2527,7 @@ validateHostImplSpec := fn(ifaceName: String, ifaceArgsCsv: String, targetKind: 
         loop mems as m {
             isOpt := types.isEnumKind(m) and types.enumDisplayName(m) == "Option";
             isSupported := numeric.isNumericKind(m) or m == VALUE_KIND_BOOL or m == VALUE_KIND_STRING or
-            isOpt or types.isListKind(m) or types.isMapKind(m) or types.isSetKind(m);
+            isOpt or types.isListKind(m) or types.isArrayKind(m) or types.isMapKind(m) or types.isSetKind(m);
             if not isSupported {
                 return (ok = false, error = "unsupported #host " + ifaceName + " target " + displayKind(m));
             }
@@ -2561,8 +2572,7 @@ functions: List<FunctionInfo>, functionParams: List<String>,
 implGenericParams: String, ifaceDef: interfaces.InterfaceDef, ifaceKind: String, ifaceArgsCsv: String,
 targetKind: String, forceTemplateMethods: Bool, runtimeTag: String): ParsedImplHeader {
     size := source.length();
-    if types.isDynKind(targetKind) or types.isSliceKind(targetKind) or
-    targetKind == VALUE_KIND_UNIT or targetKind == VALUE_KIND_NEVER {
+    if types.isDynKind(targetKind) or targetKind == VALUE_KIND_NEVER {
         failAt(source, targetStart, prefix, "cannot implement interface for " + displayKind(targetKind));
     }
     if types.isGenericParamName(implGenericParams, targetKind) {
@@ -7462,19 +7472,20 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                     }
                                 }
                             }
-                            tplOwnerPat := if types.isUnionKind(owner.ownerKind) and owner.ownerGenericParams == "" {
+                            isUnionOrIfaceOwnerProp := (types.isUnionKind(owner.ownerKind) or types.isInterfaceKind(owner.ownerKind)) and owner.ownerGenericParams == "";
+                            tplOwnerPat := if isUnionOrIfaceOwnerProp {
                                 owner.ownerKind
                             } else if owner.ownerGenericParams =!= "" {
                                 "@gentpl:" + types.encodeLengthPrefixedText(owner.ownerGenericParams) + owner.ownerKind
                             } else {
                                 owner.ownerKind
                             };
-                            tplOwnerGen := if types.isUnionKind(owner.ownerKind) and owner.ownerGenericParams == "" {
+                            tplOwnerGen := if isUnionOrIfaceOwnerProp {
                                 "__Self=Type<" + owner.ownerKind + ">"
                             } else {
                                 owner.ownerGenericParams
                             };
-                            tplSelfPat := if types.isUnionKind(owner.ownerKind) and owner.ownerGenericParams == "" {
+                            tplSelfPat := if isUnionOrIfaceOwnerProp {
                                 "__Self"
                             } else {
                                 owner.ownerKind
