@@ -11,23 +11,23 @@ landed on main after the plan branched.
   bodyless `#host;` declarations: 107 in `type/`, 50 in `core/`, 34 in
   `gfx/`, 7 in `ds/arena`, and 6 in `external/`. Their full signature
   inventory is the marked declarations in those directories. The [ABI
-  matcher](../../lib/lite/compiler/builtins-abi.lt) matches verified
+  matcher](lite://repo/lib/lite/compiler/builtins-abi.lt) matches verified
   module identity, original qualified name, parameter labels and types,
-  and result. The [frontend](../../lib/lite/compiler/frontend.lt)
+  and result. The [frontend](lite://repo/lib/lite/compiler/frontend.lt)
   publishes the matching runtime key. The [expression
-  lowerer](../../lib/lite/compiler/frontend-expr.lt) handles container,
+  lowerer](lite://repo/lib/lite/compiler/frontend-expr.lt) handles container,
   indexing, SIMD, and other type operations. The [TS
-  emitter](../../lib/lite/compiler/emit-ts.lt) and [C
-  emitter](../../lib/lite/compiler/emit-c.lt) lower registered runtime
+  emitter](lite://repo/lib/lite/compiler/emit-ts.lt) and [C
+  emitter](lite://repo/lib/lite/compiler/emit-c.lt) lower registered runtime
   keys and select the runtime helpers each artifact needs.
 - **Bodyless types.** There are 31 marked `distinct` declarations. These
   comprise Unit, Never, Bool, String, four floating-point widths, seven
   signed widths, seven unsigned widths, and Array, List, Map, Set, Rc,
   Slice, Simd, SimdNative, and SoA. The [type
-  resolver](../../lib/lite/compiler/frontend-types.lt) maps each verified
+  resolver](lite://repo/lib/lite/compiler/frontend-types.lt) maps each verified
   module and declaration name to a scalar kind or generic family. Both
   emitters consume these canonical kinds for representation and layout.
-  The [module visitor](../../lib/lite/compiler/modules.lt) also extracts
+  The [module visitor](lite://repo/lib/lite/compiler/modules.lt) also extracts
   host types from in-progress type-library modules to resolve cycles.
 - **Bodyless conformances.** There are 39 marked `impl` declarations in
   `type/`: 13 in ops, 4 each in array, list, map and string, 3 in bool,
@@ -74,9 +74,9 @@ The 61 soft entries are:
   arithmetic and conversions, bit counts, byte swaps, widening multiply,
   floating-point fused multiply-add, and float bit conversions. The
   `targetNumericBuiltinCode` adapter in [frontend
-  IR](../../lib/lite/compiler/frontend-ir.lt) chooses the [TS
-  lowering](../../lib/lite/compiler/ts-literals.lt) or [C
-  lowering](../../lib/lite/compiler/c-literals.lt). Phase 1.3 needs
+  IR](lite://repo/lib/lite/compiler/frontend-ir.lt) chooses the [TS
+  lowering](lite://repo/lib/lite/compiler/ts-literals.lt) or [C
+  lowering](lite://repo/lib/lite/compiler/c-literals.lt). Phase 1.3 needs
   declaration sites for these operations before a marker can gate them.
 - **Type and interface contracts.** The type resolver canonicalizes the
   ordinary `type/error.Error` record by name and module. The expression
@@ -84,7 +84,7 @@ The 61 soft entries are:
   `type/ops`, and uses `Ordering` for the host comparison result. It
   also has direct literal and collection fast paths. Reader, Writer,
   surface, and arena value shapes appear in host ABI signatures.
-- **Compile-time calls.** The [evaluator](../../lib/lite/compiler/comptime-eval.lt)
+- **Compile-time calls.** The [evaluator](lite://repo/lib/lite/compiler/comptime-eval.lt)
   registers bodyless host functions with an intrinsic flag. It also
   recognizes host effects in `isEffectfulHostBuiltin`, maps scalar
   kinds back to owning modules in `builtinScalarOwnerInfo`, and uses
@@ -96,7 +96,7 @@ The 61 soft entries are:
 - **Syntax and access exceptions.** The frontend recognizes a verified
   module and name for generic container headers and certain Slice
   return declarations. The module visitor and [package
-  lookup](../../lib/lite/compiler/package-lookup.lt) also use host
+  lookup](lite://repo/lib/lite/compiler/package-lookup.lt) also use host
   provenance in scope and preload decisions. These affect which
   declarations enter or survive checking. Preserve their behavior
   until the corresponding import and borrow changes are verified.

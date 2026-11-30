@@ -58,7 +58,7 @@ appear once per declaration.
 
 The compiler records marker status on the original declaration, which
 remains the same through a selective rename or re-export. The
-[builtin inventory](reports/type-owned-declarations-baseline.md) records the
+[builtin inventory](lite://repo/compiler/reports/type-owned-declarations-baseline.md) records the
 dispatch paths that still need to move to explicit declaration selection.
 
 ## Bootstrap source subset
