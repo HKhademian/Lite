@@ -75,7 +75,7 @@ functionalSrc :=
 "io.outputLine(\"dequeText\", tf.unwrapOr(\"\"), tb.unwrapOr(\"\"), td.length());\n" +
 "\n" +
 "/* 3. ds/heap */\n" +
-"mut mn := heap.MinHeap.create(8);\n" +
+"mut mn := heap.IntMinHeap.create(8);\n" +
 "_m1 := mut mn.push(50);\n" +
 "_m2 := mut mn.push(10);\n" +
 "_m3 := mut mn.push(30);\n" +
@@ -87,7 +87,7 @@ functionalSrc :=
 "mp5 := mut mn.pop();\n" +
 "io.outputLine(\"minHeap\", mp1.unwrapOr(-1), mp2.unwrapOr(-1), mp3.unwrapOr(-1), mp4.unwrapOr(-1), mp5.isSome());\n" +
 "\n" +
-"mut mx := heap.MaxHeap.create(8);\n" +
+"mut mx := heap.IntMaxHeap.create(8);\n" +
 "_x1 := mut mx.push(10);\n" +
 "_x2 := mut mx.push(50);\n" +
 "_x3 := mut mx.push(30);\n" +
@@ -107,6 +107,12 @@ functionalSrc :=
 "pbPrio := match pqb { .None { -1 } .Some(e) { e.priority } };\n" +
 "pbItem := match pqb { .None { -1 } .Some(e) { e.item } };\n" +
 "io.outputLine(\"pq\", paPrio, paItem, pbPrio, pbItem, pq.count());\n" +
+"\n" +
+"mut fpq := heap.PriorityQueue<Float, String>.create(8);\n" +
+"_fq1 := mut fpq.push(2.5, \"slow\");\n" +
+"_fq2 := mut fpq.push(0.5, \"fast\");\n" +
+"fqa := mut fpq.pop();\n" +
+"io.outputLine(\"fpq\", match fqa { .None { \"\" } .Some(e) { e.item } }, fpq.count());\n" +
 "\n" +
 "/* 4. ds/bitset */\n" +
 "mut b1 := bitset.Bitset.create(65);\n" +
@@ -156,6 +162,7 @@ expectedOut :=
 "minHeap 10 20 30 50 false\n" +
 "maxHeap 50 30 10\n" +
 "pq 10 101 20 102 1\n" +
+"fpq fast 1\n" +
 "bitset1 true true true false true 3 0 1\n" +
 "bitsetOps 4 2 true 0 -1\n" +
 "bitsetAll 65 -1\n" +
@@ -200,7 +207,7 @@ if ccInfo.available {
     "\n" +
     "mut r := ring.Ring<Int>.create(32);\n" +
     "mut dq := deque.Deque<Int>.create(32);\n" +
-    "mut hp := heap.MinHeap.create(64);\n" +
+    "mut hp := heap.IntMinHeap.create(64);\n" +
     "mut bs := bitset.Bitset.create(128);\n" +
     "mut ss := sparse.SparseSet.create(128);\n" +
     "loop 0..5000 as i {\n" +

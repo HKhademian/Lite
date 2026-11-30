@@ -1,9 +1,9 @@
 /* Standalone tests for `type/comparable` (`Ordering`, `Equatable`, `Comparable`). */
 
 test := import "core/test";
-{ Ordering, Equatable, Comparable } := import "type/comparable";
+{ Ordering, Equatable, Comparable, Comparator } := import "type/comparable";
 { Grid } := import "ds/grid";
-{ Heap } := import "ds/heap";
+{ MinHeap, MaxHeap, Heap } := import "ds/heap";
 { Bool } := import "type/bool";
 { Int, Int8 } := import "type/int";
 { Byte } := import "type/uint";
@@ -117,20 +117,37 @@ test.check("Grid<Version>.set", mut g.set(1, 0, v2));
 test.checkInt("Grid<Version>.countValue", 3, g.countValue(v1));
 test.checkInt("Grid<Version>.countValue v2", 1, g.countValue(v2));
 
-mut minH := Heap<Version>.min(8);
-test.check("Heap<Version>.min push 1", mut minH.push(v3));
-test.check("Heap<Version>.min push 2", mut minH.push(v1));
-test.check("Heap<Version>.min push 3", mut minH.push(v2));
-test.check("Heap<Version>.min pop 1", mut minH.pop().unwrapOr(v3) == v1);
-test.check("Heap<Version>.min pop 2", mut minH.pop().unwrapOr(v3) == v2);
-test.check("Heap<Version>.min pop 3", mut minH.pop().unwrapOr(v1) == v3);
+mut minH := MinHeap<Version>.create(8);
+test.check("MinHeap<Version> push 1", mut minH.push(v3));
+test.check("MinHeap<Version> push 2", mut minH.push(v1));
+test.check("MinHeap<Version> push 3", mut minH.push(v2));
+test.check("MinHeap<Version> pop 1", mut minH.pop().unwrapOr(v3) == v1);
+test.check("MinHeap<Version> pop 2", mut minH.pop().unwrapOr(v3) == v2);
+test.check("MinHeap<Version> pop 3", mut minH.pop().unwrapOr(v1) == v3);
 
-mut maxH := Heap<Version>.max(8);
-test.check("Heap<Version>.max push 1", mut maxH.push(v1));
-test.check("Heap<Version>.max push 2", mut maxH.push(v3));
-test.check("Heap<Version>.max push 3", mut maxH.push(v2));
-test.check("Heap<Version>.max pop 1", mut maxH.pop().unwrapOr(v1) == v3);
-test.check("Heap<Version>.max pop 2", mut maxH.pop().unwrapOr(v1) == v2);
-test.check("Heap<Version>.max pop 3", mut maxH.pop().unwrapOr(v3) == v1);
+mut maxH := MaxHeap<Version>.create(8);
+test.check("MaxHeap<Version> push 1", mut maxH.push(v1));
+test.check("MaxHeap<Version> push 2", mut maxH.push(v3));
+test.check("MaxHeap<Version> push 3", mut maxH.push(v2));
+test.check("MaxHeap<Version> pop 1", mut maxH.pop().unwrapOr(v1) == v3);
+test.check("MaxHeap<Version> pop 2", mut maxH.pop().unwrapOr(v1) == v2);
+test.check("MaxHeap<Version> pop 3", mut maxH.pop().unwrapOr(v3) == v1);
+
+MinorFirstOrder := record {};
+impl MinorFirstOrder as Comparator<Version> {
+    compare := fn(a: Version, b: Version): Ordering {
+        if a.minor < b.minor { Ordering.Less }
+        else if a.minor > b.minor { Ordering.Greater }
+        else { a.major.cmp(b.major) }
+    };
+};
+
+mut customH := Heap<Version, MinorFirstOrder>.create(8);
+test.check("Heap<Version, MinorFirstOrder> push 1", mut customH.push(v2));
+test.check("Heap<Version, MinorFirstOrder> push 2", mut customH.push(v1));
+test.check("Heap<Version, MinorFirstOrder> push 3", mut customH.push(v3));
+test.check("Heap<Version, MinorFirstOrder> pop 1", mut customH.pop().unwrapOr(v2) == v3);
+test.check("Heap<Version, MinorFirstOrder> pop 2", mut customH.pop().unwrapOr(v3) == v1);
+test.check("Heap<Version, MinorFirstOrder> pop 3", mut customH.pop().unwrapOr(v1) == v2);
 
 test.done("type-comparable");
