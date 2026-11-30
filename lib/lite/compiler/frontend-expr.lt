@@ -4046,6 +4046,13 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
                 return (kind = ir.VALUE_KIND_MODULE_FUNCTION, code = opCode, intValue = tIm.opIdx,
                 textValue = dispType + "." + memberName, constant = false, next = memberEnd);
             }
+            tSh := resolveStaticInterfaceSharedMethodOp(source, memberStart, prefix, resolvedType, memberName, tparamIfaces, functions, params);
+            if tSh.found {
+                dispType := if resolvedType =!= "" { types.displayKind(resolvedType) } else { name };
+                opCode := nameStart.toText() + (if tSh.initBindings =!= "" { "|" + tSh.initBindings } else { "" });
+                return (kind = ir.VALUE_KIND_MODULE_FUNCTION, code = opCode, intValue = tSh.opIdx,
+                textValue = dispType + "." + memberName, constant = false, next = memberEnd);
+            }
         }
         opCands := findAllTypeOpsForKind(functions, typeOwnerKey, resolvedType, aliasTplKind, memberName);
         if opCands.length() > 1 {
@@ -4079,6 +4086,13 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
                 }
                 opCode := nameStart.toText() + (if staticIm.initBindings =!= "" { "|" + staticIm.initBindings } else { "" });
                 return (kind = ir.VALUE_KIND_MODULE_FUNCTION, code = opCode, intValue = staticIm.opIdx,
+                textValue = dispType + "." + memberName, constant = false, next = memberEnd);
+            }
+            staticSh := resolveStaticInterfaceSharedMethodOp(source, memberStart, prefix, resolvedType, memberName, emptyStaticIfaces, functions, params);
+            if staticSh.found {
+                dispType := types.displayKind(resolvedType);
+                opCode := nameStart.toText() + (if staticSh.initBindings =!= "" { "|" + staticSh.initBindings } else { "" });
+                return (kind = ir.VALUE_KIND_MODULE_FUNCTION, code = opCode, intValue = staticSh.opIdx,
                 textValue = dispType + "." + memberName, constant = false, next = memberEnd);
             }
         }
@@ -19020,6 +19034,39 @@ findInterfaceSharedMethodOp := fn(actualKind: String, methodName: String, allowe
     emptyRes
 };
 
+/** Resolves an interface-attached shared operation via `TypeName.method(...)`, pre-binding the receiver's `Self` type parameter to `resolvedType`. */
+resolveStaticInterfaceSharedMethodOp := fn(source: String, errPos: Int, prefix: String, resolvedType: String, memberName: String,
+allowedIfaces: List<String>, functions: List<FunctionInfo>, params: List<String>): (found: Bool, opIdx: Int, initBindings: String) {
+    emptyRes := (found = false, opIdx = -1, initBindings = "");
+    if resolvedType == "" { return emptyRes; }
+    sh := findInterfaceSharedMethodOp(resolvedType, memberName, allowedIfaces, functions);
+    if sh.ambiguous {
+        syntax.failAt(source, errPos, prefix, "ambiguous shared interface operation " + memberName + " on " + types.displayKind(resolvedType));
+    }
+    if not sh.found { return emptyRes; }
+    opInfo := functions[sh.opIdx];
+    var initB := sh.initBindings;
+    if opInfo.runtime.startsWithAt(0, "$gen:") {
+        tplIdx := generics.findTemplate(opInfo.runtime.slice(5, opInfo.runtime.length()));
+        if tplIdx >= 0 {
+            tpl := generics.getTemplate(tplIdx);
+            mut bMap: Map<String, String>;
+            if initB =!= "" {
+                loop generics.decodeBindings(initB) as eb {
+                    if eb.kind =!= "" { mut bMap.set(eb.name, eb.kind); }
+                }
+            }
+            if opInfo.count > 0 {
+                rawRecv := types.paramKindOf(params[opInfo.first]);
+                baseRecv := if rawRecv.startsWithAt(0, "mut ") { rawRecv.slice(4, rawRecv.length()) } else { rawRecv };
+                _uErr := generics.unifyKindMut(tpl.genericParams, baseRecv, resolvedType, mut bMap);
+            }
+            initB = generics.encodePartialBindings(tpl.genericParams, bMap);
+        }
+    }
+    (found = true, opIdx = sh.opIdx, initBindings = initB)
+};
+
 /** Resolves a static type-side interface requirement (`Concrete.op` or `T.op`) to a callable function index + partial generic bindings. */
 resolveStaticInterfaceMethodOp := fn(source: String, errPos: Int, prefix: String, resolvedType: String, memberName: String,
 allowedIfaces: List<String>, functions: List<FunctionInfo>): (found: Bool, opIdx: Int, initBindings: String, hostFnKey: String, implIdx: Int) {
@@ -20128,6 +20175,14 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                                                 textValue = types.displayKind(modTypeKind) + "." + caseName, constant = false, next = caseEnd);
                                             }
                                             handledModMember = true;
+                                        } else {
+                                            modStaticSh := resolveStaticInterfaceSharedMethodOp(source, caseStart, prefix, modTypeKind, caseName, emptyModStaticIfaces, functions, params);
+                                            if modStaticSh.found {
+                                                modOpCode := exprStart.toText() + (if modStaticSh.initBindings =!= "" { "|" + modStaticSh.initBindings } else { "" });
+                                                left = (kind = ir.VALUE_KIND_MODULE_FUNCTION, code = modOpCode, intValue = modStaticSh.opIdx,
+                                                textValue = types.displayKind(modTypeKind) + "." + caseName, constant = false, next = caseEnd);
+                                                handledModMember = true;
+                                            }
                                         }
                                     }
                                 }
