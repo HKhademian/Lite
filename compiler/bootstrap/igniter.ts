@@ -1435,140 +1435,6 @@ export function main(lite$write?: (text: string) => void): string {
         if (lite$write === undefined) lite$out.push(text);
         else lite$write(text);
     }
-    const lite$m$lib$core$io$READ_CHUNK_BYTES = 65536n;
-    void lite$m$lib$core$io$READ_CHUNK_BYTES;
-    function liteFn$lib$core$io$tp_Reader_op_fromText(lite_text: string): { kind: string; handle: bigint } {
-        void lite_text;
-        return lite$ioTextReader(lite_text);
-    }
-    void liteFn$lib$core$io$tp_Reader_op_fromText;
-    function liteFn$lib$core$io$tp_Reader_op_readAll(lite_reader: { kind: string; handle: bigint }): bigint[] {
-        void lite_reader;
-        return lite$ioReadAll(lite_reader);
-    }
-    void liteFn$lib$core$io$tp_Reader_op_readAll;
-    function liteFn$lib$core$io$tp_Reader_op_readAllText(lite_reader: { kind: string; handle: bigint }): { ok: boolean; text: string; error: string } {
-        void lite_reader;
-        return lite$ioReadAllText(lite_reader);
-    }
-    void liteFn$lib$core$io$tp_Reader_op_readAllText;
-    function liteFn$lib$core$io$tp_Reader_op_readLine(lite_reader: { kind: string; handle: bigint }): { ok: boolean; line: string; eof: boolean; error: string } {
-        void lite_reader;
-        return lite$ioReadLine(lite_reader);
-    }
-    void liteFn$lib$core$io$tp_Reader_op_readLine;
-    function liteFn$lib$core$io$tp_Writer_op_writeText(lite_writer: { kind: string; handle: bigint }, lite_text: string): { ok: boolean; error: string } {
-        void lite_writer;
-        void lite_text;
-        return lite$ioWriteText(lite_writer, lite_text);
-    }
-    void liteFn$lib$core$io$tp_Writer_op_writeText;
-    function liteFn$lib$core$io$tp_Writer_op_writeLine(lite_writer: { kind: string; handle: bigint }, lite_text: string): { ok: boolean; error: string } {
-        void lite_writer;
-        void lite_text;
-        return lite$ioWriteLine(lite_writer, lite_text);
-    }
-    void liteFn$lib$core$io$tp_Writer_op_writeLine;
-    function liteFn$lib$core$io$tp_Writer_op_writeAndClose(lite_writer: { kind: string; handle: bigint }, lite_bytes: bigint[]): { ok: boolean; error: string } {
-        void lite_writer;
-        void lite_bytes;
-        if ((!(lite$ioWriterOk(lite_writer)))) {
-            return { ok: false, error: lite$ioWriterError(lite_writer) };
-        }
-        const lite_wrote = lite$ioWrite(lite_writer, lite_bytes);
-        void lite_wrote;
-        const lite_closed = lite$ioCloseWriter(lite_writer);
-        void lite_closed;
-        if ((!((lite_wrote).ok))) {
-            return { ok: false, error: (lite_wrote).error };
-        }
-        if ((!((lite_closed).ok))) {
-            return { ok: false, error: (lite_closed).error };
-        }
-        return { ok: true, error: "" };
-    }
-    void liteFn$lib$core$io$tp_Writer_op_writeAndClose;
-    function liteFn$lib$core$io$tp_Reader_op_copyTo(lite_reader: { kind: string; handle: bigint }, lite_writer: { kind: string; handle: bigint }): { ok: boolean; copied: bigint; error: string } {
-        void lite_reader;
-        void lite_writer;
-        if ((!(lite$ioReaderOk(lite_reader)))) {
-            return { ok: false, copied: 0n, error: lite$ioReaderError(lite_reader) };
-        }
-        if ((!(lite$ioWriterOk(lite_writer)))) {
-            return { ok: false, copied: 0n, error: lite$ioWriterError(lite_writer) };
-        }
-        let lite_total = 0n;
-        void lite_total;
-        while (((lite$ioReaderOk(lite_reader)) && ((!(lite$ioReaderAtEof(lite_reader)))))) {
-            const lite_chunk: bigint[] = [...(lite$ioRead(lite_reader, lite$m$lib$core$io$READ_CHUNK_BYTES))];
-            void lite_chunk;
-            const lite_err = lite$ioReaderError(lite_reader);
-            void lite_err;
-            if (((lite_err) !== (""))) {
-                return { ok: false, copied: lite_total, error: lite_err };
-            }
-            if (((BigInt((lite_chunk).length)) === (0n))) {
-                break;
-            }
-            const lite_wrote = lite$ioWrite(lite_writer, lite_chunk);
-            void lite_wrote;
-            if ((!((lite_wrote).ok))) {
-                return { ok: false, copied: lite_total, error: (lite_wrote).error };
-            }
-            lite_total = lite$addInt(lite_total, (lite_wrote).written, 8593);
-        }
-        return { ok: true, copied: lite_total, error: "" };
-    }
-    void liteFn$lib$core$io$tp_Reader_op_copyTo;
-    function liteFn$lib$core$source$clampPosition(lite_source: string, lite_position: bigint): bigint {
-        void lite_source;
-        void lite_position;
-        const lite_size = lite$textLength(lite_source);
-        void lite_size;
-        if (((lite_position) < (0n))) {
-            return 0n;
-        }
-        if (((lite_position) > (lite_size))) {
-            return lite_size;
-        }
-        return lite_position;
-    }
-    void liteFn$lib$core$source$clampPosition;
-    function liteFn$lib$core$source$lineColumn(lite_source: string, lite_position: bigint): { line: bigint; column: bigint } {
-        void lite_source;
-        void lite_position;
-        const lite_cursor = liteFn$lib$core$source$clampPosition(lite_source, lite_position);
-        void lite_cursor;
-        let lite_line = 1n;
-        void lite_line;
-        let lite_lineStart = 0n;
-        void lite_lineStart;
-        for (let index: bigint = 0n, _end: bigint = lite_cursor; index < _end; index += 1n) {
-            if (((lite$textAt(lite_source, index, 639)) === ("\n"))) {
-                lite_line = lite$addInt(lite_line, 1n, 676);
-                lite_lineStart = lite$addInt(index, 1n, 712);
-            }
-        }
-        return { line: lite_line, column: lite$addInt(lite$subtractInt(lite_cursor, lite_lineStart, 761), 1n, 773) };
-    }
-    void liteFn$lib$core$source$lineColumn;
-    function liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite_b: { v: { chunks: string[] } }, lite_chunk: string): void {
-        void lite_b;
-        void lite_chunk;
-        if (((lite_chunk) !== (""))) {
-            void (lite_b.v.chunks.push(lite_chunk));
-        }
-    }
-    void liteFn$lib$core$text__builder$tp_TextBuilder_op_append;
-    function liteFn$lib$core$text__builder$tp_TextBuilder_op_appendLine(lite_b: { v: { chunks: string[] } }, lite_line: string): void {
-        void lite_b;
-        void lite_line;
-        if (((lite_line) !== (""))) {
-            void (lite_b.v.chunks.push(lite_line));
-        }
-        return (void (lite_b.v.chunks.push("\n")));
-    }
-    void liteFn$lib$core$text__builder$tp_TextBuilder_op_appendLine;
     function liteFn$lib$type$int$tp_SignedInt64_op_checkedAdd(lite_left: bigint, lite_right: bigint): { value: bigint; ok: boolean } {
         void lite_left;
         void lite_right;
@@ -1718,50 +1584,6 @@ export function main(lite$write?: (text: string) => void): string {
         return lite_out;
     }
     void liteFn$lib$type$uint$tp_UnsignedInt64_op_toText;
-    const lite$m$lib$core$diag$diagnosticExit = 2n;
-    void lite$m$lib$core$diag$diagnosticExit;
-    function liteFn$lib$core$diag$fail(lite_prefix: string, lite_message: string): void {
-        void lite_prefix;
-        void lite_message;
-        if (((lite_prefix) === (""))) {
-            lite$reportError(lite_message);
-        } else {
-            lite$reportError(((((lite_prefix) + (":"))) + (lite_message)));
-        }
-        lite$exit(lite$m$lib$core$diag$diagnosticExit);
-    }
-    void liteFn$lib$core$diag$fail;
-    const lite$m$lib$core$file$FILE_KIND_FILE = "file";
-    void lite$m$lib$core$file$FILE_KIND_FILE;
-    const lite$m$lib$core$file$FILE_KIND_DIR = "dir";
-    void lite$m$lib$core$file$FILE_KIND_DIR;
-    function liteFn$lib$core$file$readText(lite_path: string): { ok: boolean; text: string; error: string } {
-        void lite_path;
-        return lite$fileReadText(lite_path);
-    }
-    void liteFn$lib$core$file$readText;
-    function liteFn$lib$core$file$writeText(lite_path: string, lite_text: string): { ok: boolean; error: string } {
-        void lite_path;
-        void lite_text;
-        return lite$fileWriteText(lite_path, lite_text);
-    }
-    void liteFn$lib$core$file$writeText;
-    function liteFn$lib$type$array$tp_Array_op_join__G_VI_8(lite_values: string[], lite_separator: string): string {
-        void lite_values;
-        void lite_separator;
-        return liteFn$lib$type$list$tp_List_op_join([...(liteFn$lib$type$array$tp_Array_op_toList__G_String__VI_8(lite_values))], lite_separator);
-    }
-    void liteFn$lib$type$array$tp_Array_op_join__G_VI_8;
-    function liteFn$lib$type$array$tp_Array_op_toList__G_String__VI_8(lite_values: string[]): string[] {
-        void lite_values;
-        const lite_out: string[] = [];
-        void lite_out;
-        for (let i: bigint = 0n; i < 8n; i += 1n) {
-            void (lite_out.push(lite$listAt(lite_values, i, 2131)));
-        }
-        return [...(lite_out)];
-    }
-    void liteFn$lib$type$array$tp_Array_op_toList__G_String__VI_8;
     function liteFn$lib$type$list$tp_List_op_join(lite_values: string[], lite_separator: string): string {
         void lite_values;
         void lite_separator;
@@ -1787,35 +1609,35 @@ export function main(lite$write?: (text: string) => void): string {
             let lite_left = 0n;
             void lite_left;
             while (((lite_left) < (lite_count))) {
-                const lite_mid = (Boolean(((lite$addInt(lite_left, lite_width, 10517)) < (lite_count))) ? lite$addInt(lite_left, lite_width, 10540) : lite_count);
+                const lite_mid = (Boolean(((lite$addInt(lite_left, lite_width, 10310)) < (lite_count))) ? lite$addInt(lite_left, lite_width, 10333) : lite_count);
                 void lite_mid;
-                const lite_right = (Boolean(((lite$addInt(lite_left, lite$multiplyInt(lite_width, 2n, 10603), 10595)) < (lite_count))) ? lite$addInt(lite_left, lite$multiplyInt(lite_width, 2n, 10630), 10622) : lite_count);
+                const lite_right = (Boolean(((lite$addInt(lite_left, lite$multiplyInt(lite_width, 2n, 10396), 10388)) < (lite_count))) ? lite$addInt(lite_left, lite$multiplyInt(lite_width, 2n, 10423), 10415) : lite_count);
                 void lite_right;
                 let lite_i = lite_left;
                 void lite_i;
                 let lite_j = lite_mid;
                 void lite_j;
                 while (((((lite_i) < (lite_mid))) && (((lite_j) < (lite_right))))) {
-                    if ((lite_lessOrEq)(lite$listAt(lite_src, lite_i, 10778), lite$listAt(lite_src, lite_j, 10786))) {
-                        void (lite_dst.push(lite$listAt(lite_src, lite_i, 10833)));
-                        lite_i = lite$addInt(lite_i, 1n, 10860);
+                    if ((lite_lessOrEq)(lite$listAt(lite_src, lite_i, 10571), lite$listAt(lite_src, lite_j, 10579))) {
+                        void (lite_dst.push(lite$listAt(lite_src, lite_i, 10626)));
+                        lite_i = lite$addInt(lite_i, 1n, 10653);
                     } else {
-                        void (lite_dst.push(lite$listAt(lite_src, lite_j, 10932)));
-                        lite_j = lite$addInt(lite_j, 1n, 10959);
+                        void (lite_dst.push(lite$listAt(lite_src, lite_j, 10725)));
+                        lite_j = lite$addInt(lite_j, 1n, 10752);
                     }
                 }
                 while (((lite_i) < (lite_mid))) {
-                    void (lite_dst.push(lite$listAt(lite_src, lite_i, 11061)));
-                    lite_i = lite$addInt(lite_i, 1n, 11084);
+                    void (lite_dst.push(lite$listAt(lite_src, lite_i, 10854)));
+                    lite_i = lite$addInt(lite_i, 1n, 10877);
                 }
                 while (((lite_j) < (lite_right))) {
-                    void (lite_dst.push(lite$listAt(lite_src, lite_j, 11170)));
-                    lite_j = lite$addInt(lite_j, 1n, 11193);
+                    void (lite_dst.push(lite$listAt(lite_src, lite_j, 10963)));
+                    lite_j = lite$addInt(lite_j, 1n, 10986);
                 }
-                lite_left = lite$addInt(lite_left, lite$multiplyInt(lite_width, 2n, 11239), 11230);
+                lite_left = lite$addInt(lite_left, lite$multiplyInt(lite_width, 2n, 11032), 11023);
             }
             lite_src = [...(lite_dst)];
-            lite_width = lite$multiplyInt(lite_width, 2n, 11295);
+            lite_width = lite$multiplyInt(lite_width, 2n, 11088);
         }
         return [...(lite_src)];
     }
@@ -1842,7 +1664,7 @@ export function main(lite$write?: (text: string) => void): string {
             if (((lite_value) === (lite_target))) {
                 return lite_index;
             }
-            lite_index = lite$addInt(lite_index, 1n, 6617);
+            lite_index = lite$addInt(lite_index, 1n, 6410);
         }
         return (-1n);
     }
@@ -1857,11 +1679,27 @@ export function main(lite$write?: (text: string) => void): string {
             if (((lite_value) === (lite_target))) {
                 return lite_index;
             }
-            lite_index = lite$addInt(lite_index, 1n, 6617);
+            lite_index = lite$addInt(lite_index, 1n, 6410);
         }
         return (-1n);
     }
     void liteFn$lib$type$list$tp_List_op_indexOf__G_Int;
+    function liteFn$lib$type$array$tp_Array_op_join__G_VI_8(lite_values: string[], lite_separator: string): string {
+        void lite_values;
+        void lite_separator;
+        return liteFn$lib$type$list$tp_List_op_join([...(liteFn$lib$type$array$tp_Array_op_toList__G_String__VI_8(lite_values))], lite_separator);
+    }
+    void liteFn$lib$type$array$tp_Array_op_join__G_VI_8;
+    function liteFn$lib$type$array$tp_Array_op_toList__G_String__VI_8(lite_values: string[]): string[] {
+        void lite_values;
+        const lite_out: string[] = [];
+        void lite_out;
+        for (let i: bigint = 0n; i < 8n; i += 1n) {
+            void (lite_out.push(lite$listAt(lite_values, i, 2160)));
+        }
+        return [...(lite_out)];
+    }
+    void liteFn$lib$type$array$tp_Array_op_toList__G_String__VI_8;
     const lite$m$lib$type$string$UTF16_BMP_MAX = 65535n;
     void lite$m$lib$type$string$UTF16_BMP_MAX;
     const lite$m$lib$type$string$UTF16_SUPPLEMENTARY_BASE = 65536n;
@@ -1886,11 +1724,11 @@ export function main(lite$write?: (text: string) => void): string {
     function liteFn$lib$type$string$tp_String_op_codePointAt(lite_text: string, lite_position: bigint): bigint {
         void lite_text;
         void lite_position;
-        const lite_ch = lite$textAt(lite_text, lite_position, 2922);
+        const lite_ch = lite$textAt(lite_text, lite_position, 2987);
         void lite_ch;
         const lite_points: bigint[] = [...(lite$unicodeToCodePoints(lite_ch))];
         void lite_points;
-        return lite$listAt(lite_points, 0n, 2980);
+        return lite$listAt(lite_points, 0n, 3045);
     }
     void liteFn$lib$type$string$tp_String_op_codePointAt;
     function liteFn$lib$type$string$tp_String_op_fromUtf16Strict(lite_units: bigint[]): { ok: boolean; text: string; error: string } {
@@ -1902,27 +1740,27 @@ export function main(lite$write?: (text: string) => void): string {
         let lite_index = 0n;
         void lite_index;
         while (((lite_index) < (lite_count))) {
-            const lite_code = lite$listAt(lite_units, lite_index, 4100);
+            const lite_code = lite$listAt(lite_units, lite_index, 4165);
             void lite_code;
             if (((((lite_code) < (0n))) || (((lite_code) > (lite$m$lib$type$string$UTF16_BMP_MAX))))) {
                 return { ok: false, text: "", error: (("UTF-16 code unit outside 0..65535: ") + ((String(lite_code)))) };
             }
             if (((((lite_code) >= (lite$m$lib$type$string$UTF16_HIGH_SURROGATE_START))) && (((lite_code) <= (lite$m$lib$type$string$UTF16_HIGH_SURROGATE_END))))) {
-                if (((lite$addInt(lite_index, 1n, 4377)) >= (lite_count))) {
+                if (((lite$addInt(lite_index, 1n, 4442)) >= (lite_count))) {
                     return { ok: false, text: "", error: "unpaired UTF-16 high surrogate" };
                 }
-                const lite_next = lite$listAt(lite_units, lite$addInt(lite_index, 1n, 4528), 4522);
+                const lite_next = lite$listAt(lite_units, lite$addInt(lite_index, 1n, 4593), 4587);
                 void lite_next;
                 if (((((lite_next) < (lite$m$lib$type$string$UTF16_LOW_SURROGATE_START))) || (((lite_next) > (lite$m$lib$type$string$UTF16_LOW_SURROGATE_END))))) {
                     return { ok: false, text: "", error: "unpaired UTF-16 high surrogate" };
                 }
-                void (lite_points.push(lite$addInt(lite$addInt(lite$m$lib$type$string$UTF16_SUPPLEMENTARY_BASE, lite$multiplyInt((lite$subtractInt(lite_code, lite$m$lib$type$string$UTF16_HIGH_SURROGATE_START, 4789)), lite$m$lib$type$string$UTF16_SURROGATE_SHIFT, 4819), 4781), (lite$subtractInt(lite_next, lite$m$lib$type$string$UTF16_LOW_SURROGATE_START, 4851)), 4843)));
-                lite_index = lite$addInt(lite_index, 2n, 4900);
+                void (lite_points.push(lite$addInt(lite$addInt(lite$m$lib$type$string$UTF16_SUPPLEMENTARY_BASE, lite$multiplyInt((lite$subtractInt(lite_code, lite$m$lib$type$string$UTF16_HIGH_SURROGATE_START, 4854)), lite$m$lib$type$string$UTF16_SURROGATE_SHIFT, 4884), 4846), (lite$subtractInt(lite_next, lite$m$lib$type$string$UTF16_LOW_SURROGATE_START, 4916)), 4908)));
+                lite_index = lite$addInt(lite_index, 2n, 4965);
             } else if (((((lite_code) >= (lite$m$lib$type$string$UTF16_LOW_SURROGATE_START))) && (((lite_code) <= (lite$m$lib$type$string$UTF16_LOW_SURROGATE_END))))) {
                 return { ok: false, text: "", error: "unpaired UTF-16 low surrogate" };
             } else {
                 void (lite_points.push(lite_code));
-                lite_index = lite$addInt(lite_index, 1n, 5155);
+                lite_index = lite$addInt(lite_index, 1n, 5220);
             }
         }
         return lite$unicodeFromCodePoints(lite_points);
@@ -2060,9 +1898,9 @@ export function main(lite$write?: (text: string) => void): string {
             const lite_limit = (Boolean(((lite_la) < (lite_lb))) ? lite_la : lite_lb);
             void lite_limit;
             for (let i: bigint = 0n, _end: bigint = lite_limit; i < _end; i += 1n) {
-                const lite_ca = lite$textAt(lite_a, i, 32741);
+                const lite_ca = lite$textAt(lite_a, i, 32806);
                 void lite_ca;
-                const lite_cb = lite$textAt(lite_b, i, 32764);
+                const lite_cb = lite$textAt(lite_b, i, 32829);
                 void lite_cb;
                 if (((lite_ca) !== (lite_cb))) {
                     const lite_oa = liteFn$lib$type$string$tp_String_op_indexOf(lite$m$lib$type$string$ASCII_CMP_ORDER, lite_ca, 0n);
@@ -2100,7 +1938,7 @@ export function main(lite$write?: (text: string) => void): string {
         void lite_divLen;
         if (((lite_divLen) === (0n))) {
             for (let i: bigint = 0n, _end: bigint = lite_srcLen; i < _end; i += 1n) {
-                void (lite_out.push(lite$textAt(lite_source, i, 35170)));
+                void (lite_out.push(lite$textAt(lite_source, i, 35235)));
             }
             return [...(lite_out)];
         }
@@ -2110,1087 +1948,809 @@ export function main(lite$write?: (text: string) => void): string {
             const lite_hit = liteFn$lib$type$string$tp_String_op_indexOf(lite_source, lite_divider, lite_pos);
             void lite_hit;
             if (((lite_hit) < (0n))) {
-                void (lite_out.push(lite$textSlice(lite_source, lite_pos, lite_srcLen, 35350)));
+                void (lite_out.push(lite$textSlice(lite_source, lite_pos, lite_srcLen, 35415)));
                 break;
             }
-            void (lite_out.push(lite$textSlice(lite_source, lite_pos, lite_hit, 35434)));
-            lite_pos = lite$addInt(lite_hit, lite_divLen, 35470);
+            void (lite_out.push(lite$textSlice(lite_source, lite_pos, lite_hit, 35499)));
+            lite_pos = lite$addInt(lite_hit, lite_divLen, 35535);
         }
         return [...(lite_out)];
     }
     void liteFn$lib$type$string$tp_String_op_split;
-    function liteFn$lib$core$crypto$sha256Text(lite_value: string): string {
-        void lite_value;
-        return lite$cryptoDigestText("sha256", lite_value);
+    const lite$m$lib$core$io$READ_CHUNK_BYTES = 65536n;
+    void lite$m$lib$core$io$READ_CHUNK_BYTES;
+    function liteFn$lib$core$io$tp_Reader_op_fromText(lite_text: string): { kind: string; handle: bigint } {
+        void lite_text;
+        return lite$ioTextReader(lite_text);
     }
-    void liteFn$lib$core$crypto$sha256Text;
-    function liteFn$lib$core$crypto$sha256File(lite_path: string): { ok: boolean; hex: string; error: string } {
-        void lite_path;
-        return lite$cryptoDigestFile("sha256", lite_path);
+    void liteFn$lib$core$io$tp_Reader_op_fromText;
+    function liteFn$lib$core$io$tp_Reader_op_readAll(lite_reader: { kind: string; handle: bigint }): bigint[] {
+        void lite_reader;
+        return lite$ioReadAll(lite_reader);
     }
-    void liteFn$lib$core$crypto$sha256File;
-    function liteFn$lib$core$path$isSepWith(lite_ch: string, lite_win: boolean): boolean {
-        void lite_ch;
-        void lite_win;
-        return ((((lite_ch) === ("/"))) || ((((lite_win) && (((lite_ch) === ("\\")))))));
+    void liteFn$lib$core$io$tp_Reader_op_readAll;
+    function liteFn$lib$core$io$tp_Reader_op_readAllText(lite_reader: { kind: string; handle: bigint }): { ok: boolean; text: string; error: string } {
+        void lite_reader;
+        return lite$ioReadAllText(lite_reader);
     }
-    void liteFn$lib$core$path$isSepWith;
-    function liteFn$lib$core$path$sep(): string {
-        if ((((lite$processPlatform()) === ("win32")))) {
-            return "\\";
-        }
-        return "/";
+    void liteFn$lib$core$io$tp_Reader_op_readAllText;
+    function liteFn$lib$core$io$tp_Reader_op_readLine(lite_reader: { kind: string; handle: bigint }): { ok: boolean; line: string; eof: boolean; error: string } {
+        void lite_reader;
+        return lite$ioReadLine(lite_reader);
     }
-    void liteFn$lib$core$path$sep;
-    function liteFn$lib$core$path$isSep(lite_ch: string): boolean {
-        void lite_ch;
-        return liteFn$lib$core$path$isSepWith(lite_ch, (((lite$processPlatform()) === ("win32"))));
+    void liteFn$lib$core$io$tp_Reader_op_readLine;
+    function liteFn$lib$core$io$tp_Writer_op_writeText(lite_writer: { kind: string; handle: bigint }, lite_text: string): { ok: boolean; error: string } {
+        void lite_writer;
+        void lite_text;
+        return lite$ioWriteText(lite_writer, lite_text);
     }
-    void liteFn$lib$core$path$isSep;
-    function liteFn$lib$core$path$isAbsolute(lite_target: string): boolean {
-        void lite_target;
-        const lite_size = lite$textLength(lite_target);
-        void lite_size;
-        if (((lite_size) === (0n))) {
-            return false;
-        }
-        const lite_win = (((lite$processPlatform()) === ("win32")));
-        void lite_win;
-        if (liteFn$lib$core$path$isSepWith(lite$textAt(lite_target, 0n, 1008), lite_win)) {
-            return true;
-        }
-        return ((((((lite_win) && (((lite_size) >= (2n))))) && (liteFn$lib$type$string$tp_String_op_isAsciiLetter(lite$textAt(lite_target, 0n, 1070))))) && (((lite$textAt(lite_target, 1n, 1103)) === (":"))));
+    void liteFn$lib$core$io$tp_Writer_op_writeText;
+    function liteFn$lib$core$io$tp_Writer_op_writeLine(lite_writer: { kind: string; handle: bigint }, lite_text: string): { ok: boolean; error: string } {
+        void lite_writer;
+        void lite_text;
+        return lite$ioWriteLine(lite_writer, lite_text);
     }
-    void liteFn$lib$core$path$isAbsolute;
-    function liteFn$lib$core$path$normalize(lite_raw: string): string {
-        void lite_raw;
-        const lite_size = lite$textLength(lite_raw);
-        void lite_size;
-        if (((lite_size) === (0n))) {
-            return ".";
+    void liteFn$lib$core$io$tp_Writer_op_writeLine;
+    function liteFn$lib$core$io$tp_Writer_op_writeAndClose(lite_writer: { kind: string; handle: bigint }, lite_bytes: bigint[]): { ok: boolean; error: string } {
+        void lite_writer;
+        void lite_bytes;
+        if ((!(lite$ioWriterOk(lite_writer)))) {
+            return { ok: false, error: lite$ioWriterError(lite_writer) };
         }
-        const lite_win = (((lite$processPlatform()) === ("win32")));
-        void lite_win;
-        const lite_separator = (Boolean(lite_win) ? "\\" : "/");
-        void lite_separator;
-        let lite_rootPrefix = "";
-        void lite_rootPrefix;
-        let lite_start = 0n;
-        void lite_start;
-        if (((((((lite_win) && (((lite_size) >= (2n))))) && (liteFn$lib$type$string$tp_String_op_isAsciiLetter(lite$textAt(lite_raw, 0n, 1443))))) && (((lite$textAt(lite_raw, 1n, 1473)) === (":"))))) {
-            const lite_drive = lite$textSlice(lite_raw, 0n, 2n, 1509);
-            void lite_drive;
-            if (((((lite_size) >= (3n))) && (liteFn$lib$core$path$isSepWith(lite$textAt(lite_raw, 2n, 1561), true)))) {
-                lite_rootPrefix = ((lite_drive) + (lite_separator));
-                lite_start = 3n;
-            } else {
-                lite_rootPrefix = lite_drive;
-                lite_start = 2n;
-            }
-        } else if (liteFn$lib$core$path$isSepWith(lite$textAt(lite_raw, 0n, 1753), lite_win)) {
-            lite_rootPrefix = lite_separator;
-            lite_start = 1n;
+        const lite_wrote = lite$ioWrite(lite_writer, lite_bytes);
+        void lite_wrote;
+        const lite_closed = lite$ioCloseWriter(lite_writer);
+        void lite_closed;
+        if ((!((lite_wrote).ok))) {
+            return { ok: false, error: (lite_wrote).error };
         }
-        const lite_parts: string[] = [];
-        void lite_parts;
-        let lite_partsCount = 0n;
-        void lite_partsCount;
-        let lite_segStart = lite_start;
-        void lite_segStart;
-        while (((lite_segStart) <= (lite_size))) {
-            let lite_sepPos = liteFn$lib$type$string$tp_String_op_indexOf(lite_raw, "/", lite_segStart);
-            void lite_sepPos;
-            if (lite_win) {
-                const lite_bsPos = liteFn$lib$type$string$tp_String_op_indexOf(lite_raw, "\\", lite_segStart);
-                void lite_bsPos;
-                if (((((lite_bsPos) >= (0n))) && ((((((lite_sepPos) < (0n))) || (((lite_bsPos) < (lite_sepPos)))))))) {
-                    lite_sepPos = lite_bsPos;
-                }
-            }
-            const lite_i = (Boolean(((lite_sepPos) < (0n))) ? lite_size : lite_sepPos);
-            void lite_i;
-            if (((lite_i) > (lite_segStart))) {
-                const lite_seg = lite$textSlice(lite_raw, lite_segStart, lite_i, 2249);
-                void lite_seg;
-                if (((lite_seg) === (".."))) {
-                    if (((((lite_partsCount) > (0n))) && ((((((lite_rootPrefix) !== (""))) || (((lite$listAt(lite_parts, lite$subtractInt(lite_partsCount, 1n, 2375), 2364)) !== ("..")))))))) {
-                        void (lite$listPopBack(lite_parts, 2422));
-                        lite_partsCount = lite$subtractInt(lite_partsCount, 1n, 2477);
-                    } else if (((lite_rootPrefix) === (""))) {
-                        void (lite_parts.push(".."));
-                        lite_partsCount = lite$addInt(lite_partsCount, 1n, 2617);
-                    }
-                } else if (((lite_seg) !== ("."))) {
-                    void (lite_parts.push(lite_seg));
-                    lite_partsCount = lite$addInt(lite_partsCount, 1n, 2757);
-                }
-            }
-            if (((lite_sepPos) < (0n))) {
-                break;
-            }
-            lite_segStart = lite$addInt(lite_i, 1n, 2840);
-        }
-        if (((lite_partsCount) === (0n))) {
-            if (((lite_rootPrefix) !== (""))) {
-                return lite_rootPrefix;
-            }
-            return ".";
-        }
-        return ((lite_rootPrefix) + ((lite_parts.join(lite_separator))));
-    }
-    void liteFn$lib$core$path$normalize;
-    function liteFn$lib$core$path$join(lite_baseDir: string, lite_target: string): string {
-        void lite_baseDir;
-        void lite_target;
-        if (((lite_baseDir) === (""))) {
-            return liteFn$lib$core$path$normalize(lite_target);
-        }
-        if (((lite_target) === (""))) {
-            return liteFn$lib$core$path$normalize(lite_baseDir);
-        }
-        return liteFn$lib$core$path$normalize(((((lite_baseDir) + (liteFn$lib$core$path$sep()))) + (lite_target)));
-    }
-    void liteFn$lib$core$path$join;
-    function liteFn$lib$core$path$resolve(lite_baseDir: string, lite_target: string): string {
-        void lite_baseDir;
-        void lite_target;
-        if (liteFn$lib$core$path$isAbsolute(lite_target)) {
-            return liteFn$lib$core$path$normalize(lite_target);
-        }
-        return liteFn$lib$core$path$join(lite_baseDir, lite_target);
-    }
-    void liteFn$lib$core$path$resolve;
-    function liteFn$lib$core$path$parentDir(lite_target: string): string {
-        void lite_target;
-        return liteFn$lib$core$path$resolve(lite_target, "..");
-    }
-    void liteFn$lib$core$path$parentDir;
-    function liteFn$lib$core$path$baseName(lite_target: string): string {
-        void lite_target;
-        let lite_end = lite$textLength(lite_target);
-        void lite_end;
-        while (((((lite_end) > (0n))) && (liteFn$lib$core$path$isSep(lite$textAt(lite_target, lite$subtractInt(lite_end, 1n, 4289), 4282))))) {
-            lite_end = lite$subtractInt(lite_end, 1n, 4315);
-        }
-        if (((lite_end) === (0n))) {
-            return "";
-        }
-        let lite_pos = lite_end;
-        void lite_pos;
-        while (((((lite_pos) > (0n))) && ((!(liteFn$lib$core$path$isSep(lite$textAt(lite_target, lite$subtractInt(lite_pos, 1n, 4422), 4415))))))) {
-            lite_pos = lite$subtractInt(lite_pos, 1n, 4448);
-        }
-        return lite$textSlice(lite_target, lite_pos, lite_end, 4470);
-    }
-    void liteFn$lib$core$path$baseName;
-    function liteFn$lib$core$path$splitSegments(lite_normalized: string): string[] {
-        void lite_normalized;
-        const lite_parts: string[] = [];
-        void lite_parts;
-        const lite_size = lite$textLength(lite_normalized);
-        void lite_size;
-        let lite_start = 0n;
-        void lite_start;
-        if ((((((((((lite$processPlatform()) === ("win32")))) && (((lite_size) >= (2n))))) && (liteFn$lib$type$string$tp_String_op_isAsciiLetter(lite$textAt(lite_normalized, 0n, 6118))))) && (((lite$textAt(lite_normalized, 1n, 6155)) === (":"))))) {
-            if (((((lite_size) >= (3n))) && (liteFn$lib$core$path$isSep(lite$textAt(lite_normalized, 2n, 6212))))) {
-                lite_start = 3n;
-            } else {
-                lite_start = 2n;
-            }
-        } else if (((((lite_size) > (0n))) && (liteFn$lib$core$path$isSep(lite$textAt(lite_normalized, 0n, 6298))))) {
-            lite_start = 1n;
-        }
-        let lite_segStart = lite_start;
-        void lite_segStart;
-        for (let i: bigint = lite_start, _end: bigint = lite_size; i <= _end; i += 1n) {
-            const lite_atEnd = ((i) === (lite_size));
-            void lite_atEnd;
-            if (((lite_atEnd) || (liteFn$lib$core$path$isSep(lite$textAt(lite_normalized, i, 6453))))) {
-                if (((i) > (lite_segStart))) {
-                    void (lite_parts.push(lite$textSlice(lite_normalized, lite_segStart, i, 6538)));
-                }
-                lite_segStart = lite$addInt(i, 1n, 6598);
-            }
-        }
-        return [...(lite_parts)];
-    }
-    void liteFn$lib$core$path$splitSegments;
-    function liteFn$lib$core$path$relative(lite_fromDir: string, lite_toPath: string): string {
-        void lite_fromDir;
-        void lite_toPath;
-        const lite_cwd = lite$processCwd();
-        void lite_cwd;
-        const lite_fromAbs = liteFn$lib$core$path$resolve(lite_cwd, lite_fromDir);
-        void lite_fromAbs;
-        const lite_toAbs = liteFn$lib$core$path$resolve(lite_cwd, lite_toPath);
-        void lite_toAbs;
-        if (((lite_fromAbs) === (lite_toAbs))) {
-            return "";
-        }
-        const lite_fromSegs: string[] = [...(liteFn$lib$core$path$splitSegments(lite_fromAbs))];
-        void lite_fromSegs;
-        const lite_toSegs: string[] = [...(liteFn$lib$core$path$splitSegments(lite_toAbs))];
-        void lite_toSegs;
-        const lite_fromLen = BigInt((lite_fromSegs).length);
-        void lite_fromLen;
-        const lite_toLen = BigInt((lite_toSegs).length);
-        void lite_toLen;
-        let lite_common = 0n;
-        void lite_common;
-        while (((((((lite_common) < (lite_fromLen))) && (((lite_common) < (lite_toLen))))) && (((lite$listAt(lite_fromSegs, lite_common, 7158)) === (lite$listAt(lite_toSegs, lite_common, 7176)))))) {
-            lite_common = lite$addInt(lite_common, 1n, 7210);
-        }
-        const lite_out: string[] = [];
-        void lite_out;
-        for (let _i: bigint = lite_common, _end: bigint = lite_fromLen; _i < _end; _i += 1n) {
-            void (lite_out.push(".."));
-        }
-        for (let down: bigint = lite_common, _end: bigint = lite_toLen; down < _end; down += 1n) {
-            void (lite_out.push(lite$listAt(lite_toSegs, down, 7383)));
-        }
-        if (((BigInt((lite_out).length)) === (0n))) {
-            return "";
-        }
-        return liteFn$lib$type$list$tp_List_op_join(lite_out, liteFn$lib$core$path$sep());
-    }
-    void liteFn$lib$core$path$relative;
-    function liteFn$lib$data$json$skipSpaces(lite_source: string, lite_start: bigint): bigint {
-        void lite_source;
-        void lite_start;
-        return liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_start) < (0n))) ? 0n : lite_start));
-    }
-    void liteFn$lib$data$json$skipSpaces;
-    function liteFn$lib$data$json$isHexDigit(lite_ch: string): boolean {
-        void lite_ch;
-        return ((((((((((((((((((((((((((lite_ch.length === 1 && lite_ch >= "0" && lite_ch <= "9"))) || (((lite_ch) === ("a"))))) || (((lite_ch) === ("b"))))) || (((lite_ch) === ("c"))))) || (((lite_ch) === ("d"))))) || (((lite_ch) === ("e"))))) || (((lite_ch) === ("f"))))) || (((lite_ch) === ("A"))))) || (((lite_ch) === ("B"))))) || (((lite_ch) === ("C"))))) || (((lite_ch) === ("D"))))) || (((lite_ch) === ("E"))))) || (((lite_ch) === ("F"))));
-    }
-    void liteFn$lib$data$json$isHexDigit;
-    function liteFn$lib$data$json$hexDigitVal(lite_ch: string): bigint {
-        void lite_ch;
-        if (((lite_ch.length === 1 && lite_ch >= "0" && lite_ch <= "9"))) {
-            return liteFn$lib$type$string$tp_String_op_digitValue(lite_ch);
-        }
-        const lite_lower = (lite$textToLowerAscii(lite_ch));
-        void lite_lower;
-        if (((lite_lower) === ("a"))) {
-            return 10n;
-        }
-        if (((lite_lower) === ("b"))) {
-            return 11n;
-        }
-        if (((lite_lower) === ("c"))) {
-            return 12n;
-        }
-        if (((lite_lower) === ("d"))) {
-            return 13n;
-        }
-        if (((lite_lower) === ("e"))) {
-            return 14n;
-        }
-        return 15n;
-    }
-    void liteFn$lib$data$json$hexDigitVal;
-    function liteFn$lib$data$json$hexCharLower(lite_nibble: bigint): string {
-        void lite_nibble;
-        return lite$textAt("0123456789abcdef", lite_nibble, 2069);
-    }
-    void liteFn$lib$data$json$hexCharLower;
-    function liteFn$lib$data$json$parseHex4(lite_source: string, lite_start: bigint): { ok: boolean; value: bigint } {
-        void lite_source;
-        void lite_start;
-        if (((lite$addInt(lite_start, 3n, 2167)) >= (lite$textLength(lite_source)))) {
-            return { ok: false, value: 0n };
-        }
-        const lite_h0 = lite$textAt(lite_source, lite_start, 2243);
-        void lite_h0;
-        const lite_h1 = lite$textAt(lite_source, lite$addInt(lite_start, 1n, 2280), 2271);
-        void lite_h1;
-        const lite_h2 = lite$textAt(lite_source, lite$addInt(lite_start, 2n, 2312), 2303);
-        void lite_h2;
-        const lite_h3 = lite$textAt(lite_source, lite$addInt(lite_start, 3n, 2344), 2335);
-        void lite_h3;
-        if ((((((((!(liteFn$lib$data$json$isHexDigit(lite_h0)))) || ((!(liteFn$lib$data$json$isHexDigit(lite_h1)))))) || ((!(liteFn$lib$data$json$isHexDigit(lite_h2)))))) || ((!(liteFn$lib$data$json$isHexDigit(lite_h3)))))) {
-            return { ok: false, value: 0n };
-        }
-        const lite_value = lite$addInt(lite$multiplyInt((lite$addInt(lite$multiplyInt((lite$addInt(lite$multiplyInt(liteFn$lib$data$json$hexDigitVal(lite_h0), 16n, 2521), liteFn$lib$data$json$hexDigitVal(lite_h1), 2526)), 16n, 2545), liteFn$lib$data$json$hexDigitVal(lite_h2), 2550)), 16n, 2569), liteFn$lib$data$json$hexDigitVal(lite_h3), 2574);
-        void lite_value;
-        return { ok: true, value: lite_value };
-    }
-    void liteFn$lib$data$json$parseHex4;
-    function liteFn$lib$data$json$scanStringToken(lite_source: string, lite_start: bigint, lite_decode: boolean): { ok: boolean; value: string; next: bigint; error: string } {
-        void lite_source;
-        void lite_start;
-        void lite_decode;
-        const lite_size = lite$textLength(lite_source);
-        void lite_size;
-        if (((((((lite_start) < (0n))) || (((lite_start) >= (lite_size))))) || (((lite$textAt(lite_source, lite_start, 2779)) !== ("\""))))) {
-            return { ok: false, value: "", next: lite_start, error: "expected JSON string" };
-        }
-        let lite_pos = lite$addInt(lite_start, 1n, 2927);
-        void lite_pos;
-        let lite_out: { chunks: string[] } = { chunks: [] };
-        void lite_out;
-        let lite_hasEscapes = false;
-        void lite_hasEscapes;
-        while (Boolean(true)) {
-            const lite_nextQuote = liteFn$lib$type$string$tp_String_op_indexOf(lite_source, "\"", lite_pos);
-            void lite_nextQuote;
-            const lite_segEnd = (Boolean(((lite_nextQuote) < (0n))) ? lite_size : lite_nextQuote);
-            void lite_segEnd;
-            const lite_seg = lite$textSlice(lite_source, lite_pos, lite_segEnd, 3137);
-            void lite_seg;
-            const lite_segLen = lite$textLength(lite_seg);
-            void lite_segLen;
-            let lite_segSlash = liteFn$lib$type$string$tp_String_op_indexOf(lite_seg, "\\", 0n);
-            void lite_segSlash;
-            let lite_segLf = liteFn$lib$type$string$tp_String_op_indexOf(lite_seg, "\n", 0n);
-            void lite_segLf;
-            let lite_segCr = liteFn$lib$type$string$tp_String_op_indexOf(lite_seg, "\r", 0n);
-            void lite_segCr;
-            let lite_segTab = liteFn$lib$type$string$tp_String_op_indexOf(lite_seg, "\t", 0n);
-            void lite_segTab;
-            if (((((((((lite_segSlash) < (0n))) && (((lite_segLf) < (0n))))) && (((lite_segCr) < (0n))))) && (((lite_segTab) < (0n))))) {
-                if (((lite_nextQuote) < (0n))) {
-                    return { ok: false, value: "", next: lite_size, error: "unterminated string literal" };
-                }
-                if ((!(lite_decode))) {
-                    return { ok: true, value: "", next: lite$addInt(lite_nextQuote, 1n, 3697), error: "" };
-                }
-                if ((!(lite_hasEscapes))) {
-                    return { ok: true, value: lite_seg, next: lite$addInt(lite_nextQuote, 1n, 3839), error: "" };
-                }
-                if (((lite_segLen) > (0n))) {
-                    void ((() => {
-                        const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                        void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite_seg));
-                        return undefined;
-                    })());
-                }
-                return { ok: true, value: (liteFn$lib$type$list$tp_List_op_join(lite_out.chunks, "")), next: lite$addInt(lite_nextQuote, 1n, 4032), error: "" };
-            }
-            let lite_segPos = 0n;
-            void lite_segPos;
-            let lite_segRunStart = 0n;
-            void lite_segRunStart;
-            let lite_escapedQuote = false;
-            void lite_escapedQuote;
-            while (((lite_segPos) < (lite_segLen))) {
-                const lite_hit = liteFn$lib$type$string$earliestIndex(lite_segSlash, liteFn$lib$type$string$earliestIndex(lite_segLf, ((Boolean(((((lite_segCr) >= (0n))) && ((((((lite_segTab) < (0n))) || (((lite_segCr) <= (lite_segTab)))))))) ? lite_segCr : (Boolean(((lite_segTab) >= (0n))) ? lite_segTab : (-1n))))));
-                void lite_hit;
-                if (((lite_hit) < (0n))) {
-                    break;
-                }
-                if (((lite_hit) !== (lite_segSlash))) {
-                    return { ok: false, value: "", next: lite$addInt(lite_pos, lite_hit, 4432), error: "unescaped control character in string" };
-                }
-                lite_hasEscapes = true;
-                if (((lite_decode) && (((lite_hit) > (lite_segRunStart))))) {
-                    void ((() => {
-                        const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                        void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_seg, lite_segRunStart, lite_hit, 4616)));
-                        return undefined;
-                    })());
-                }
-                const lite_absSlash = lite$addInt(lite_pos, lite_hit, 4684);
-                void lite_absSlash;
-                if (((lite$addInt(lite_hit, 1n, 4710)) === (lite_segLen))) {
-                    if (((lite_nextQuote) < (0n))) {
-                        return { ok: false, value: "", next: lite_absSlash, error: "unterminated string escape" };
-                    }
-                    if (lite_decode) {
-                        void ((() => {
-                            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\""));
-                            return undefined;
-                        })());
-                    }
-                    lite_escapedQuote = true;
-                    lite_pos = lite$addInt(lite_nextQuote, 1n, 5021);
-                    break;
-                }
-                const lite_esc = lite$textAt(lite_seg, lite$addInt(lite_hit, 1n, 5093), 5086);
-                void lite_esc;
-                let lite_consumed = 2n;
-                void lite_consumed;
-                if (((((lite_esc) === ("\\"))) || (((lite_esc) === ("/"))))) {
-                    if (lite_decode) {
-                        void ((() => {
-                            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite_esc));
-                            return undefined;
-                        })());
-                    }
-                } else if (((lite_esc) === ("n"))) {
-                    if (lite_decode) {
-                        void ((() => {
-                            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\n"));
-                            return undefined;
-                        })());
-                    }
-                } else if (((lite_esc) === ("r"))) {
-                    if (lite_decode) {
-                        void ((() => {
-                            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\r"));
-                            return undefined;
-                        })());
-                    }
-                } else if (((lite_esc) === ("t"))) {
-                    if (lite_decode) {
-                        void ((() => {
-                            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\t"));
-                            return undefined;
-                        })());
-                    }
-                } else if (((lite_esc) === ("b"))) {
-                    if (lite_decode) {
-                        void ((() => {
-                            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, (liteFn$lib$type$string$tp_String_op_fromCodePoint(8n)).text));
-                            return undefined;
-                        })());
-                    }
-                } else if (((lite_esc) === ("f"))) {
-                    if (lite_decode) {
-                        void ((() => {
-                            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, (liteFn$lib$type$string$tp_String_op_fromCodePoint(12n)).text));
-                            return undefined;
-                        })());
-                    }
-                } else if (((lite_esc) === ("u"))) {
-                    if (((lite$addInt(lite_absSlash, 5n, 5771)) >= (lite_size))) {
-                        return { ok: false, value: "", next: lite_absSlash, error: "incomplete unicode escape" };
-                    }
-                    const lite_firstHex = liteFn$lib$data$json$parseHex4(lite_source, lite$addInt(lite_absSlash, 2n, 5978));
-                    void lite_firstHex;
-                    if ((!((lite_firstHex).ok))) {
-                        return { ok: false, value: "", next: lite_absSlash, error: "invalid unicode escape" };
-                    }
-                    const lite_code = (lite_firstHex).value;
-                    void lite_code;
-                    lite_consumed = 6n;
-                    if (lite_decode) {
-                        if (((((((((((lite_code) >= (55296n))) && (((lite_code) <= (56319n))))) && (((lite$addInt(lite_absSlash, 11n, 6322)) < (lite_size))))) && (((lite$textAt(lite_source, lite$addInt(lite_absSlash, 6n, 6357), 6345)) === ("\\"))))) && (((lite$textAt(lite_source, lite$addInt(lite_absSlash, 7n, 6393), 6381)) === ("u"))))) {
-                            const lite_secondHex = liteFn$lib$data$json$parseHex4(lite_source, lite$addInt(lite_absSlash, 8n, 6471));
-                            void lite_secondHex;
-                            if ((((((lite_secondHex).ok) && ((((lite_secondHex).value) >= (56320n))))) && ((((lite_secondHex).value) <= (57343n))))) {
-                                const lite_pair: bigint[] = [lite_code, (lite_secondHex).value];
-                                void lite_pair;
-                                const lite_pairRes = liteFn$lib$type$string$tp_String_op_fromUtf16Strict(lite_pair);
-                                void lite_pairRes;
-                                if ((lite_pairRes).ok) {
-                                    void ((() => {
-                                        const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                                        void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, (lite_pairRes).text));
-                                        return undefined;
-                                    })());
-                                    lite_consumed = 12n;
-                                } else {
-                                    void ((() => {
-                                        const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                                        void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_source, lite_absSlash, lite$addInt(lite_absSlash, 6n, 6986), 6961)));
-                                        return undefined;
-                                    })());
-                                }
-                            } else {
-                                void ((() => {
-                                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_source, lite_absSlash, lite$addInt(lite_absSlash, 6n, 7131), 7106)));
-                                    return undefined;
-                                })());
-                            }
-                        } else if (((((lite_code) >= (55296n))) && (((lite_code) <= (57343n))))) {
-                            void ((() => {
-                                const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                                void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_source, lite_absSlash, lite$addInt(lite_absSlash, 6n, 7299), 7274)));
-                                return undefined;
-                            })());
-                        } else {
-                            const lite_cpRes = liteFn$lib$type$string$tp_String_op_fromCodePoint(lite_code);
-                            void lite_cpRes;
-                            if ((lite_cpRes).ok) {
-                                void ((() => {
-                                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, (lite_cpRes).text));
-                                    return undefined;
-                                })());
-                            } else {
-                                void ((() => {
-                                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_source, lite_absSlash, lite$addInt(lite_absSlash, 6n, 7598), 7573)));
-                                    return undefined;
-                                })());
-                            }
-                        }
-                    }
-                } else {
-                    return { ok: false, value: "", next: lite_absSlash, error: "invalid string escape" };
-                }
-                lite_segPos = lite$addInt(lite_hit, lite_consumed, 7843);
-                lite_segRunStart = lite_segPos;
-                if (((((lite_segSlash) >= (0n))) && (((lite_segSlash) < (lite_segPos))))) {
-                    lite_segSlash = liteFn$lib$type$string$tp_String_op_indexOf(lite_seg, "\\", lite_segPos);
-                }
-                if (((((lite_segLf) >= (0n))) && (((lite_segLf) < (lite_segPos))))) {
-                    lite_segLf = liteFn$lib$type$string$tp_String_op_indexOf(lite_seg, "\n", lite_segPos);
-                }
-                if (((((lite_segCr) >= (0n))) && (((lite_segCr) < (lite_segPos))))) {
-                    lite_segCr = liteFn$lib$type$string$tp_String_op_indexOf(lite_seg, "\r", lite_segPos);
-                }
-                if (((((lite_segTab) >= (0n))) && (((lite_segTab) < (lite_segPos))))) {
-                    lite_segTab = liteFn$lib$type$string$tp_String_op_indexOf(lite_seg, "\t", lite_segPos);
-                }
-            }
-            if (lite_escapedQuote) {
-                continue;
-            }
-            if (((lite_nextQuote) < (0n))) {
-                return { ok: false, value: "", next: lite_size, error: "unterminated string literal" };
-            }
-            if ((!(lite_decode))) {
-                return { ok: true, value: "", next: lite$addInt(lite_nextQuote, 1n, 8528), error: "" };
-            }
-            if (((lite_segLen) > (lite_segRunStart))) {
-                void ((() => {
-                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_seg, lite_segRunStart, lite_segLen, 8622)));
-                    return undefined;
-                })());
-            }
-            return { ok: true, value: (liteFn$lib$type$list$tp_List_op_join(lite_out.chunks, "")), next: lite$addInt(lite_nextQuote, 1n, 8738), error: "" };
-        }
-        throw new Error("unreachable loop completion");
-    }
-    void liteFn$lib$data$json$scanStringToken;
-    function liteFn$lib$data$json$scanNumberToken(lite_source: string, lite_start: bigint): { ok: boolean; next: bigint; error: string } {
-        void lite_source;
-        void lite_start;
-        const lite_size = lite$textLength(lite_source);
-        void lite_size;
-        let lite_pos = lite_start;
-        void lite_pos;
-        if (((((lite_pos) < (lite_size))) && (((lite$textAt(lite_source, lite_pos, 9003)) === ("-"))))) {
-            lite_pos = lite$addInt(lite_pos, 1n, 9032);
-        }
-        if (((((lite_pos) >= (lite_size))) || ((!(liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_pos, 9077))))))) {
-            return { ok: false, next: lite_pos, error: "expected JSON number digit" };
-        }
-        if (((lite$textAt(lite_source, lite_pos, 9207)) === ("0"))) {
-            lite_pos = lite$addInt(lite_pos, 1n, 9236);
-            if (((((lite_pos) < (lite_size))) && (liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_pos, 9275))))) {
-                return { ok: false, next: lite_pos, error: "leading zero in JSON number" };
-            }
-        } else {
-            while (((((lite_pos) < (lite_size))) && (liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_pos, 9448))))) {
-                lite_pos = lite$addInt(lite_pos, 1n, 9484);
-            }
-        }
-        if (((((lite_pos) < (lite_size))) && (((lite$textAt(lite_source, lite_pos, 9535)) === ("."))))) {
-            lite_pos = lite$addInt(lite_pos, 1n, 9564);
-            if (((((lite_pos) >= (lite_size))) || ((!(liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_pos, 9607))))))) {
-                return { ok: false, next: lite_pos, error: "expected fraction digit in JSON number" };
-            }
-            while (((((lite_pos) < (lite_size))) && (liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_pos, 9778))))) {
-                lite_pos = lite$addInt(lite_pos, 1n, 9814);
-            }
-        }
-        if (((((lite_pos) < (lite_size))) && ((((((lite$textAt(lite_source, lite_pos, 9866)) === ("e"))) || (((lite$textAt(lite_source, lite_pos, 9891)) === ("E")))))))) {
-            lite_pos = lite$addInt(lite_pos, 1n, 9921);
-            if (((((lite_pos) < (lite_size))) && ((((((lite$textAt(lite_source, lite_pos, 9961)) === ("+"))) || (((lite$textAt(lite_source, lite_pos, 9986)) === ("-")))))))) {
-                lite_pos = lite$addInt(lite_pos, 1n, 10020);
-            }
-            if (((((lite_pos) >= (lite_size))) || ((!(liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_pos, 10073))))))) {
-                return { ok: false, next: lite_pos, error: "expected exponent digit in JSON number" };
-            }
-            while (((((lite_pos) < (lite_size))) && (liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_pos, 10244))))) {
-                lite_pos = lite$addInt(lite_pos, 1n, 10280);
-            }
-        }
-        return { ok: true, next: lite_pos, error: "" };
-    }
-    void liteFn$lib$data$json$scanNumberToken;
-    function liteFn$lib$data$json$skipValue(lite_source: string, lite_start: bigint): { ok: boolean; next: bigint; error: string } {
-        void lite_source;
-        void lite_start;
-        const lite_size = lite$textLength(lite_source);
-        void lite_size;
-        const lite_stack: string[] = [];
-        void lite_stack;
-        let lite_stackCount = 0n;
-        void lite_stackCount;
-        let lite_pos = lite_start;
-        void lite_pos;
-        let lite_expectKey = false;
-        void lite_expectKey;
-        while (Boolean(true)) {
-            lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_pos) < (0n))) ? 0n : lite_pos)));
-            if (lite_expectKey) {
-                const lite_keyRes: { ok: boolean; value: string; next: bigint; error: string } = liteFn$lib$data$json$scanStringToken(lite_source, lite_pos, false);
-                void lite_keyRes;
-                if ((!(lite_keyRes.ok))) {
-                    return { ok: false, next: lite_pos, error: "expected JSON object key" };
-                }
-                lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_keyRes.next) < (0n))) ? 0n : lite_keyRes.next)));
-                if (((((lite_pos) >= (lite_size))) || (((lite$textAt(lite_source, lite_pos, 11601)) !== (":"))))) {
-                    return { ok: false, next: lite_pos, error: "expected ':' after JSON object key" };
-                }
-                lite_pos = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 11780));
-                lite_expectKey = false;
-            }
-            if (((lite_pos) >= (lite_size))) {
-                return { ok: false, next: lite_pos, error: "unexpected end of JSON input" };
-            }
-            const lite_ch = lite$textAt(lite_source, lite_pos, 11981);
-            void lite_ch;
-            let lite_valueCompleted = false;
-            void lite_valueCompleted;
-            if (((lite_ch) === ("{"))) {
-                const lite_afterOpen = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 12098));
-                void lite_afterOpen;
-                if (((((lite_afterOpen) < (lite_size))) && (((lite$textAt(lite_source, lite_afterOpen, 12147)) === ("}"))))) {
-                    lite_pos = lite$addInt(lite_afterOpen, 1n, 12202);
-                    lite_valueCompleted = true;
-                } else {
-                    void (lite_stack.push("obj"));
-                    lite_stackCount = lite$addInt(lite_stackCount, 1n, 12337);
-                    lite_pos = lite_afterOpen;
-                    lite_expectKey = true;
-                }
-            } else if (((lite_ch) === ("["))) {
-                const lite_afterOpen = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 12502));
-                void lite_afterOpen;
-                if (((((lite_afterOpen) < (lite_size))) && (((lite$textAt(lite_source, lite_afterOpen, 12551)) === ("]"))))) {
-                    lite_pos = lite$addInt(lite_afterOpen, 1n, 12606);
-                    lite_valueCompleted = true;
-                } else {
-                    void (lite_stack.push("arr"));
-                    lite_stackCount = lite$addInt(lite_stackCount, 1n, 12741);
-                    lite_pos = lite_afterOpen;
-                }
-            } else if (((lite_ch) === ("\""))) {
-                const lite_strRes: { ok: boolean; value: string; next: bigint; error: string } = liteFn$lib$data$json$scanStringToken(lite_source, lite_pos, false);
-                void lite_strRes;
-                if ((!(lite_strRes.ok))) {
-                    return { ok: false, next: lite_strRes.next, error: lite_strRes.error };
-                }
-                lite_pos = lite_strRes.next;
-                lite_valueCompleted = true;
-            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_source, lite_pos, "true")) {
-                lite_pos = lite$addInt(lite_pos, 4n, 13154);
-                lite_valueCompleted = true;
-            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_source, lite_pos, "false")) {
-                lite_pos = lite$addInt(lite_pos, 5n, 13265);
-                lite_valueCompleted = true;
-            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_source, lite_pos, "null")) {
-                lite_pos = lite$addInt(lite_pos, 4n, 13375);
-                lite_valueCompleted = true;
-            } else if (((((lite_ch) === ("-"))) || (((lite_ch.length === 1 && lite_ch >= "0" && lite_ch <= "9"))))) {
-                const lite_numRes: { ok: boolean; next: bigint; error: string } = liteFn$lib$data$json$scanNumberToken(lite_source, lite_pos);
-                void lite_numRes;
-                if ((!(lite_numRes.ok))) {
-                    return lite_numRes;
-                }
-                lite_pos = lite_numRes.next;
-                lite_valueCompleted = true;
-            } else {
-                return { ok: false, next: lite_pos, error: "unexpected token in JSON value" };
-            }
-            if (lite_valueCompleted) {
-                if (((lite_stackCount) === (0n))) {
-                    return { ok: true, next: lite_pos, error: "" };
-                }
-                while (((lite_stackCount) > (0n))) {
-                    lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_pos) < (0n))) ? 0n : lite_pos)));
-                    if (((lite_pos) >= (lite_size))) {
-                        return { ok: false, next: lite_pos, error: "unterminated JSON container" };
-                    }
-                    const lite_sep = lite$textAt(lite_source, lite_pos, 14165);
-                    void lite_sep;
-                    const lite_top = lite$listAt(lite_stack, lite$subtractInt(lite_stackCount, 1n, 14214), 14203);
-                    void lite_top;
-                    if (((lite_top) === ("arr"))) {
-                        if (((lite_sep) === ("]"))) {
-                            const lite__p = lite$listPopBack(lite_stack, 14330);
-                            void lite__p;
-                            lite_stackCount = lite$subtractInt(lite_stackCount, 1n, 14376);
-                            lite_pos = lite$addInt(lite_pos, 1n, 14410);
-                        } else if (((lite_sep) === (","))) {
-                            lite_pos = lite$addInt(lite_pos, 1n, 14487);
-                            break;
-                        } else {
-                            return { ok: false, next: lite_pos, error: "expected ',' or ']' in JSON array" };
-                        }
-                    } else {
-                        if (((lite_sep) === ("}"))) {
-                            const lite__p = lite$listPopBack(lite_stack, 14789);
-                            void lite__p;
-                            lite_stackCount = lite$subtractInt(lite_stackCount, 1n, 14835);
-                            lite_pos = lite$addInt(lite_pos, 1n, 14869);
-                        } else if (((lite_sep) === (","))) {
-                            lite_pos = lite$addInt(lite_pos, 1n, 14946);
-                            lite_expectKey = true;
-                            break;
-                        } else {
-                            return { ok: false, next: lite_pos, error: "expected ',' or '}' in JSON object" };
-                        }
-                    }
-                }
-                if (((lite_stackCount) === (0n))) {
-                    return { ok: true, next: lite_pos, error: "" };
-                }
-            }
-        }
-        return { ok: false, next: lite_pos, error: "unexpected end of JSON input" };
-    }
-    void liteFn$lib$data$json$skipValue;
-    function liteFn$lib$data$json$validate(lite_source: string): { ok: boolean; error: string } {
-        void lite_source;
-        const lite_skipped: { ok: boolean; next: bigint; error: string } = liteFn$lib$data$json$skipValue(lite_source, 0n);
-        void lite_skipped;
-        if ((!(lite_skipped.ok))) {
-            return { ok: false, error: lite_skipped.error };
-        }
-        const lite_rest = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_skipped.next) < (0n))) ? 0n : lite_skipped.next)));
-        void lite_rest;
-        if (((lite_rest) < (lite$textLength(lite_source)))) {
-            return { ok: false, error: "unexpected trailing JSON content" };
+        if ((!((lite_closed).ok))) {
+            return { ok: false, error: (lite_closed).error };
         }
         return { ok: true, error: "" };
     }
-    void liteFn$lib$data$json$validate;
-    function liteFn$lib$data$json$valueSpan(lite_source: string, lite_start: bigint): { ok: boolean; start: bigint; end: bigint; error: string } {
-        void lite_source;
-        void lite_start;
-        const lite_valStart = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_start) < (0n))) ? 0n : lite_start)));
-        void lite_valStart;
-        const lite_skipped: { ok: boolean; next: bigint; error: string } = liteFn$lib$data$json$skipValue(lite_source, lite_valStart);
-        void lite_skipped;
-        return { ok: lite_skipped.ok, start: lite_valStart, end: lite_skipped.next, error: lite_skipped.error };
+    void liteFn$lib$core$io$tp_Writer_op_writeAndClose;
+    function liteFn$lib$core$io$tp_Reader_op_copyTo(lite_reader: { kind: string; handle: bigint }, lite_writer: { kind: string; handle: bigint }): { ok: boolean; copied: bigint; error: string } {
+        void lite_reader;
+        void lite_writer;
+        if ((!(lite$ioReaderOk(lite_reader)))) {
+            return { ok: false, copied: 0n, error: lite$ioReaderError(lite_reader) };
+        }
+        if ((!(lite$ioWriterOk(lite_writer)))) {
+            return { ok: false, copied: 0n, error: lite$ioWriterError(lite_writer) };
+        }
+        let lite_total = 0n;
+        void lite_total;
+        while (((lite$ioReaderOk(lite_reader)) && ((!(lite$ioReaderAtEof(lite_reader)))))) {
+            const lite_chunk: bigint[] = [...(lite$ioRead(lite_reader, lite$m$lib$core$io$READ_CHUNK_BYTES))];
+            void lite_chunk;
+            const lite_err = lite$ioReaderError(lite_reader);
+            void lite_err;
+            if (((lite_err) !== (""))) {
+                return { ok: false, copied: lite_total, error: lite_err };
+            }
+            if (((BigInt((lite_chunk).length)) === (0n))) {
+                break;
+            }
+            const lite_wrote = lite$ioWrite(lite_writer, lite_chunk);
+            void lite_wrote;
+            if ((!((lite_wrote).ok))) {
+                return { ok: false, copied: lite_total, error: (lite_wrote).error };
+            }
+            lite_total = lite$addInt(lite_total, (lite_wrote).written, 8790);
+        }
+        return { ok: true, copied: lite_total, error: "" };
     }
-    void liteFn$lib$data$json$valueSpan;
-    function liteFn$lib$data$json$readStringAt(lite_source: string, lite_start: bigint): { ok: boolean; value: string; next: bigint; error: string } {
+    void liteFn$lib$core$io$tp_Reader_op_copyTo;
+    function liteFn$lib$core$source$clampPosition(lite_source: string, lite_position: bigint): bigint {
         void lite_source;
-        void lite_start;
-        const lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_start) < (0n))) ? 0n : lite_start)));
-        void lite_pos;
-        return liteFn$lib$data$json$scanStringToken(lite_source, lite_pos, true);
-    }
-    void liteFn$lib$data$json$readStringAt;
-    function liteFn$lib$data$json$readIntAt(lite_source: string, lite_start: bigint): { ok: boolean; value: bigint; next: bigint; error: string } {
-        void lite_source;
-        void lite_start;
+        void lite_position;
         const lite_size = lite$textLength(lite_source);
         void lite_size;
-        const lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_start) < (0n))) ? 0n : lite_start)));
-        void lite_pos;
-        let lite_end = lite_pos;
-        void lite_end;
-        if (((((lite_end) < (lite_size))) && ((((((lite$textAt(lite_source, lite_end, 16720)) === ("-"))) || (((lite$textAt(lite_source, lite_end, 16745)) === ("+")))))))) {
-            lite_end = lite$addInt(lite_end, 1n, 16775);
+        if (((lite_position) < (0n))) {
+            return 0n;
         }
-        while (((((lite_end) < (lite_size))) && (liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_end, 16818))))) {
-            lite_end = lite$addInt(lite_end, 1n, 16850);
+        if (((lite_position) > (lite_size))) {
+            return lite_size;
         }
-        if (((lite_end) === (lite_pos))) {
-            return { ok: false, value: 0n, next: lite_pos, error: "expected integer value" };
-        }
-        if (((((lite_end) < (lite_size))) && ((((((((lite$textAt(lite_source, lite_end, 17014)) === ("."))) || (((lite$textAt(lite_source, lite_end, 17039)) === ("e"))))) || (((lite$textAt(lite_source, lite_end, 17064)) === ("E")))))))) {
-            return { ok: false, value: 0n, next: lite_pos, error: "expected integer value, got float" };
-        }
-        const lite_parsed = liteFn$lib$type$string$tp_String_op_toInt(lite$textSlice(lite_source, lite_pos, lite_end, 17216));
-        void lite_parsed;
-        if ((!((lite_parsed).ok))) {
-            return { ok: false, value: 0n, next: lite_pos, error: "invalid integer value" };
-        }
-        return { ok: true, value: (lite_parsed).value, next: lite_end, error: "" };
+        return lite_position;
     }
-    void liteFn$lib$data$json$readIntAt;
-    function liteFn$lib$data$json$readBoolAt(lite_source: string, lite_start: bigint): { ok: boolean; value: boolean; next: bigint; error: string } {
+    void liteFn$lib$core$source$clampPosition;
+    function liteFn$lib$core$source$lineColumn(lite_source: string, lite_position: bigint): { line: bigint; column: bigint } {
         void lite_source;
-        void lite_start;
-        const lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_start) < (0n))) ? 0n : lite_start)));
-        void lite_pos;
-        if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_source, lite_pos, "true")) {
-            return { ok: true, value: true, next: lite$addInt(lite_pos, 4n, 17721), error: "" };
-        }
-        if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_source, lite_pos, "false")) {
-            return { ok: true, value: false, next: lite$addInt(lite_pos, 5n, 17852), error: "" };
-        }
-        return { ok: false, value: false, next: lite_pos, error: "expected boolean value" };
-    }
-    void liteFn$lib$data$json$readBoolAt;
-    function liteFn$lib$data$json$findField(lite_source: string, lite_objectStart: bigint, lite_key: string): { found: boolean; valuePos: bigint } {
-        void lite_source;
-        void lite_objectStart;
-        void lite_key;
-        const lite_size = lite$textLength(lite_source);
-        void lite_size;
-        let lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_objectStart) < (0n))) ? 0n : lite_objectStart)));
-        void lite_pos;
-        if (((((lite_pos) >= (lite_size))) || (((lite$textAt(lite_source, lite_pos, 18241)) !== ("{"))))) {
-            return { found: false, valuePos: (-1n) };
-        }
-        lite_pos = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 18357));
-        if (((((lite_pos) < (lite_size))) && (((lite$textAt(lite_source, lite_pos, 18392)) === ("}"))))) {
-            return { found: false, valuePos: (-1n) };
-        }
-        while (((lite_pos) < (lite_size))) {
-            const lite_keyRes: { ok: boolean; value: string; next: bigint; error: string } = liteFn$lib$data$json$scanStringToken(lite_source, lite_pos, true);
-            void lite_keyRes;
-            if ((!(lite_keyRes.ok))) {
-                return { found: false, valuePos: (-1n) };
-            }
-            lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_keyRes.next) < (0n))) ? 0n : lite_keyRes.next)));
-            if (((((lite_pos) >= (lite_size))) || (((lite$textAt(lite_source, lite_pos, 18710)) !== (":"))))) {
-                return { found: false, valuePos: (-1n) };
-            }
-            const lite_valStart = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 18824));
-            void lite_valStart;
-            if (((lite_keyRes.value) === (lite_key))) {
-                return { found: true, valuePos: lite_valStart };
-            }
-            const lite_valEnd: { ok: boolean; next: bigint; error: string } = liteFn$lib$data$json$skipValue(lite_source, lite_valStart);
-            void lite_valEnd;
-            if ((!(lite_valEnd.ok))) {
-                return { found: false, valuePos: (-1n) };
-            }
-            lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_valEnd.next) < (0n))) ? 0n : lite_valEnd.next)));
-            if (((((lite_pos) < (lite_size))) && (((lite$textAt(lite_source, lite_pos, 19148)) === (","))))) {
-                lite_pos = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 19206));
-            } else {
-                return { found: false, valuePos: (-1n) };
+        void lite_position;
+        const lite_cursor = liteFn$lib$core$source$clampPosition(lite_source, lite_position);
+        void lite_cursor;
+        let lite_line = 1n;
+        void lite_line;
+        let lite_lineStart = 0n;
+        void lite_lineStart;
+        for (let index: bigint = 0n, _end: bigint = lite_cursor; index < _end; index += 1n) {
+            if (((lite$textAt(lite_source, index, 706)) === ("\n"))) {
+                lite_line = lite$addInt(lite_line, 1n, 743);
+                lite_lineStart = lite$addInt(index, 1n, 779);
             }
         }
-        return { found: false, valuePos: (-1n) };
+        return { line: lite_line, column: lite$addInt(lite$subtractInt(lite_cursor, lite_lineStart, 828), 1n, 840) };
     }
-    void liteFn$lib$data$json$findField;
-    function liteFn$lib$data$json$readFieldString(lite_source: string, lite_objectStart: bigint, lite_key: string): { found: boolean; ok: boolean; value: string } {
-        void lite_source;
-        void lite_objectStart;
-        void lite_key;
-        const lite_field: { found: boolean; valuePos: bigint } = liteFn$lib$data$json$findField(lite_source, lite_objectStart, lite_key);
-        void lite_field;
-        if ((!(lite_field.found))) {
-            return { found: false, ok: false, value: "" };
-        }
-        const lite_str: { ok: boolean; value: string; next: bigint; error: string } = liteFn$lib$data$json$readStringAt(lite_source, lite_field.valuePos);
-        void lite_str;
-        return { found: true, ok: lite_str.ok, value: lite_str.value };
-    }
-    void liteFn$lib$data$json$readFieldString;
-    function liteFn$lib$data$json$readFieldInt(lite_source: string, lite_objectStart: bigint, lite_key: string): { found: boolean; ok: boolean; value: bigint } {
-        void lite_source;
-        void lite_objectStart;
-        void lite_key;
-        const lite_field: { found: boolean; valuePos: bigint } = liteFn$lib$data$json$findField(lite_source, lite_objectStart, lite_key);
-        void lite_field;
-        if ((!(lite_field.found))) {
-            return { found: false, ok: false, value: 0n };
-        }
-        const lite_num: { ok: boolean; value: bigint; next: bigint; error: string } = liteFn$lib$data$json$readIntAt(lite_source, lite_field.valuePos);
-        void lite_num;
-        return { found: true, ok: lite_num.ok, value: lite_num.value };
-    }
-    void liteFn$lib$data$json$readFieldInt;
-    function liteFn$lib$data$json$readFieldBool(lite_source: string, lite_objectStart: bigint, lite_key: string): { found: boolean; ok: boolean; value: boolean } {
-        void lite_source;
-        void lite_objectStart;
-        void lite_key;
-        const lite_field: { found: boolean; valuePos: bigint } = liteFn$lib$data$json$findField(lite_source, lite_objectStart, lite_key);
-        void lite_field;
-        if ((!(lite_field.found))) {
-            return { found: false, ok: false, value: false };
-        }
-        const lite_b: { ok: boolean; value: boolean; next: bigint; error: string } = liteFn$lib$data$json$readBoolAt(lite_source, lite_field.valuePos);
+    void liteFn$lib$core$source$lineColumn;
+    function liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite_b: { v: { chunks: string[] } }, lite_chunk: string): void {
         void lite_b;
-        return { found: true, ok: lite_b.ok, value: lite_b.value };
+        void lite_chunk;
+        if (((lite_chunk) !== (""))) {
+            void (lite_b.v.chunks.push(lite_chunk));
+        }
     }
-    void liteFn$lib$data$json$readFieldBool;
-    function liteFn$lib$data$json$arrayOffsets(lite_source: string, lite_arrayStart: bigint): bigint[] {
+    void liteFn$lib$core$text__builder$tp_TextBuilder_op_append;
+    function liteFn$lib$core$text__builder$tp_TextBuilder_op_appendLine(lite_b: { v: { chunks: string[] } }, lite_line: string): void {
+        void lite_b;
+        void lite_line;
+        if (((lite_line) !== (""))) {
+            void (lite_b.v.chunks.push(lite_line));
+        }
+        return (void (lite_b.v.chunks.push("\n")));
+    }
+    void liteFn$lib$core$text__builder$tp_TextBuilder_op_appendLine;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_INT1 = "Int1";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_INT1;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_INT2 = "Int2";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_INT2;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_INT4 = "Int4";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_INT4;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_INT8 = "Int8";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_INT8;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_INT16 = "Int16";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_INT16;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_INT32 = "Int32";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_INT32;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_INT = "Int";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_INT;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1 = "UnsignedInt1";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2 = "UnsignedInt2";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4 = "UnsignedInt4";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_UINT8 = "UnsignedInt8";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_UINT8;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_UINT16 = "UnsignedInt16";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_UINT16;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_UINT32 = "UnsignedInt32";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_UINT32;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64 = "UnsignedInt64";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8 = "Float8";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16 = "Float16";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32 = "Float32";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT = "Float";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_STRING = "String";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_STRING;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_BOOL = "Bool";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_BOOL;
+    const lite$m$lib$lite$compiler$numeric__literals$KIND_UNIT = "Unit";
+    void lite$m$lib$lite$compiler$numeric__literals$KIND_UNIT;
+    function liteFn$lib$lite$compiler$numeric__literals$numericAliasKind(lite_name: string): string {
+        void lite_name;
+        return (Boolean(((lite_name) === ("SignedInt64"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_INT : (Boolean(((lite_name) === ("SignedInt1"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_INT1 : (Boolean(((lite_name) === ("SignedInt2"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_INT2 : (Boolean(((lite_name) === ("SignedInt4"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_INT4 : (Boolean(((lite_name) === ("SignedInt8"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_INT8 : (Boolean(((lite_name) === ("SignedInt16"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_INT16 : (Boolean(((lite_name) === ("SignedInt32"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_INT32 : (Boolean(((lite_name) === ("UnsignedInt1"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1 : (Boolean(((lite_name) === ("UnsignedInt2"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2 : (Boolean(((lite_name) === ("UnsignedInt4"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4 : (Boolean(((lite_name) === ("UnsignedInt8"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_UINT8 : (Boolean(((lite_name) === ("UnsignedInt16"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_UINT16 : (Boolean(((lite_name) === ("UnsignedInt32"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_UINT32 : (Boolean(((lite_name) === ("UnsignedInt64"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64 : (Boolean(((lite_name) === ("Float64"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT : "")))))))))))))));
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$numericAliasKind;
+    function liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_kind: string): boolean {
+        void lite_kind;
+        return ((((((((((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT1))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT2))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT4))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT8))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT16))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT32))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))));
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind;
+    function liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind: string): boolean {
+        void lite_kind;
+        return ((((((((((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT8))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT16))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT32))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))));
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind;
+    function liteFn$lib$lite$compiler$numeric__literals$isIntKind(lite_kind: string): boolean {
+        void lite_kind;
+        return ((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_kind)) || (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind)));
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$isIntKind;
+    function liteFn$lib$lite$compiler$numeric__literals$isSubByteIntKind(lite_kind: string): boolean {
+        void lite_kind;
+        return ((((((((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT1))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT2))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT4))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4))));
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$isSubByteIntKind;
+    function liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_kind: string): boolean {
+        void lite_kind;
+        return ((((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT))));
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$isFloatKind;
+    function liteFn$lib$lite$compiler$numeric__literals$isNumericKind(lite_kind: string): boolean {
+        void lite_kind;
+        return (((((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_kind)) || (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind))))) || (liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_kind)));
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$isNumericKind;
+    function liteFn$lib$lite$compiler$numeric__literals$isNarrowSignedIntKind(lite_kind: string): boolean {
+        void lite_kind;
+        return ((((((((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT1))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT2))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT4))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT8))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT16))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT32))));
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$isNarrowSignedIntKind;
+    function liteFn$lib$lite$compiler$numeric__literals$isNarrowUnsignedIntKind(lite_kind: string): boolean {
+        void lite_kind;
+        return ((((((((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT8))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT16))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT32))));
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$isNarrowUnsignedIntKind;
+    function liteFn$lib$lite$compiler$numeric__literals$isNarrowIntKind(lite_kind: string): boolean {
+        void lite_kind;
+        return ((liteFn$lib$lite$compiler$numeric__literals$isNarrowSignedIntKind(lite_kind)) || (liteFn$lib$lite$compiler$numeric__literals$isNarrowUnsignedIntKind(lite_kind)));
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$isNarrowIntKind;
+    function liteFn$lib$lite$compiler$numeric__literals$isNarrowNumericKind(lite_kind: string): boolean {
+        void lite_kind;
+        return (((((((((((liteFn$lib$lite$compiler$numeric__literals$isNarrowSignedIntKind(lite_kind)) || (liteFn$lib$lite$compiler$numeric__literals$isNarrowUnsignedIntKind(lite_kind))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32))));
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$isNarrowNumericKind;
+    function liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_kind: string): bigint {
+        void lite_kind;
+        return (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT1))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1))))) ? 1n : (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT2))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2))))) ? 2n : (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT4))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4))))) ? 4n : (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT8))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT8))))) ? 8n : (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT16))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT16))))) ? 16n : (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT32))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT32))))) ? 32n : 64n))))));
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$narrowIntBits;
+    function liteFn$lib$lite$compiler$numeric__literals$intKindFits(lite_kind: string, lite_value: bigint): boolean {
+        void lite_kind;
+        void lite_value;
+        return (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT1))) ? ((((lite_value) >= ((-1n)))) && (((lite_value) <= (0n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT2))) ? ((((lite_value) >= ((-2n)))) && (((lite_value) <= (1n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT4))) ? ((((lite_value) >= ((-8n)))) && (((lite_value) <= (7n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT8))) ? ((((lite_value) >= ((-128n)))) && (((lite_value) <= (127n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT16))) ? ((((lite_value) >= ((-32768n)))) && (((lite_value) <= (32767n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT32))) ? ((((lite_value) >= ((-2147483648n)))) && (((lite_value) <= (2147483647n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))) ? true : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1))) ? ((((lite_value) >= (0n))) && (((lite_value) <= (1n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2))) ? ((((lite_value) >= (0n))) && (((lite_value) <= (3n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4))) ? ((((lite_value) >= (0n))) && (((lite_value) <= (15n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT8))) ? ((((lite_value) >= (0n))) && (((lite_value) <= (255n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT16))) ? ((((lite_value) >= (0n))) && (((lite_value) <= (65535n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT32))) ? ((((lite_value) >= (0n))) && (((lite_value) <= (4294967295n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))) ? ((lite_value) >= (0n)) : false))))))))))))));
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$intKindFits;
+    function liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_kind: string): bigint {
+        void lite_kind;
+        return (Boolean(((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT1))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8))))) ? 1n : (Boolean(((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT2))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16))))) ? 2n : (Boolean(((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT4))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32))))) ? 3n : (Boolean(((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT8))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT8))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT))))) ? 4n : (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT16))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT16))))) ? 5n : (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT32))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT32))))) ? 6n : (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))))) ? 7n : 0n)))))));
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$numericRank;
+    function liteFn$lib$lite$compiler$numeric__literals$promoteNumericKind(lite_leftKind: string, lite_rightKind: string): string {
+        void lite_leftKind;
+        void lite_rightKind;
+        return (Boolean(((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_leftKind)) && (liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_rightKind)))) ? (Boolean(((liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_leftKind)) >= (liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_rightKind)))) ? lite_leftKind : lite_rightKind) : (Boolean(((liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_leftKind)) && (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_rightKind)))) ? (Boolean(((liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_leftKind)) >= (liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_rightKind)))) ? lite_leftKind : lite_rightKind) : (Boolean(((liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_leftKind)) && (liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_rightKind)))) ? (Boolean(((liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_leftKind)) >= (liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_rightKind)))) ? lite_leftKind : lite_rightKind) : "")));
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$promoteNumericKind;
+    function liteFn$lib$lite$compiler$numeric__literals$numericWidens(lite_expected: string, lite_actual: string): boolean {
+        void lite_expected;
+        void lite_actual;
+        if (((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_expected)) && (liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_actual)))) {
+            return ((liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_actual)) <= (liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_expected)));
+        } else if (((liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_expected)) && (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_actual)))) {
+            return ((liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_actual)) <= (liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_expected)));
+        } else if (((liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_expected)) && (liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_actual)))) {
+            return ((liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_actual)) <= (liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_expected)));
+        } else if (((liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_expected)) && ((((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_actual)) || (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_actual))))))) {
+            const lite_bits = liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_actual);
+            void lite_bits;
+            return (Boolean(((lite_expected) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8))) ? ((lite_bits) <= (4n)) : (Boolean(((lite_expected) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16))) ? ((lite_bits) <= (8n)) : (Boolean(((lite_expected) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32))) ? ((lite_bits) <= (16n)) : ((lite_bits) <= (32n)))));
+        } else {
+            return false;
+        }
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$numericWidens;
+    function liteFn$lib$lite$compiler$numeric__literals$intWithinFloatLimit(lite_input: bigint, lite_limit: bigint): boolean {
+        void lite_input;
+        void lite_limit;
+        let lite_value = lite_input;
+        void lite_value;
+        while (((((lite_value) > (lite_limit))) || (((lite_value) < (lite$negateInt(lite_limit, 8716)))))) {
+            if (((lite$remainderInt(lite_value, 2n, 8742)) !== (0n))) {
+                return false;
+            }
+            lite_value = lite$divideInt(lite_value, 2n, 8784);
+        }
+        return true;
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$intWithinFloatLimit;
+    function liteFn$lib$lite$compiler$numeric__literals$finiteDigitsAtMost(lite_digits: string, lite_fractionCount: bigint, lite_exponent: bigint, lite_maxPower: bigint, lite_limitDigits: string): boolean {
+        void lite_digits;
+        void lite_fractionCount;
+        void lite_exponent;
+        void lite_maxPower;
+        void lite_limitDigits;
+        let lite_first = 0n;
+        void lite_first;
+        while (((((lite_first) < (lite$textLength(lite_digits)))) && (((lite$textAt(lite_digits, lite_first, 9927)) === ("0"))))) {
+            lite_first = lite$addInt(lite_first, 1n, 9952);
+        }
+        if (((lite_first) === (lite$textLength(lite_digits)))) {
+            return true;
+        }
+        const lite_significant = lite$textSlice(lite_digits, lite_first, lite$textLength(lite_digits), 10035);
+        void lite_significant;
+        const lite_power = lite$addInt(lite$subtractInt(lite$textLength(lite_significant), lite_fractionCount, 10100), lite_exponent, 10116);
+        void lite_power;
+        if (((lite_power) < (lite_maxPower))) {
+            return true;
+        }
+        if (((lite_power) > (lite_maxPower))) {
+            return false;
+        }
+        let lite_count = lite$textLength(lite_significant);
+        void lite_count;
+        if (((lite_count) < (lite$textLength(lite_limitDigits)))) {
+            lite_count = lite$textLength(lite_limitDigits);
+        }
+        let lite_index = 0n;
+        void lite_index;
+        while (((lite_index) < (lite_count))) {
+            const lite_left = (Boolean(((lite_index) < (lite$textLength(lite_significant)))) ? liteFn$lib$type$string$tp_String_op_digitValue(lite$textAt(lite_significant, lite_index, 10427)) : 0n);
+            void lite_left;
+            const lite_right = (Boolean(((lite_index) < (lite$textLength(lite_limitDigits)))) ? liteFn$lib$type$string$tp_String_op_digitValue(lite$textAt(lite_limitDigits, lite_index, 10527)) : 0n);
+            void lite_right;
+            if (((lite_left) < (lite_right))) {
+                return true;
+            }
+            if (((lite_left) > (lite_right))) {
+                return false;
+            }
+            lite_index = lite$addInt(lite_index, 1n, 10661);
+        }
+        return true;
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$finiteDigitsAtMost;
+    function liteFn$lib$lite$compiler$numeric__literals$finiteDigitsWithin(lite_digits: string, lite_fractionCount: bigint, lite_exponent: bigint, lite_maxPower: bigint, lite_midpoint: string): boolean {
+        void lite_digits;
+        void lite_fractionCount;
+        void lite_exponent;
+        void lite_maxPower;
+        void lite_midpoint;
+        let lite_first = 0n;
+        void lite_first;
+        while (((((lite_first) < (lite$textLength(lite_digits)))) && (((lite$textAt(lite_digits, lite_first, 10999)) === ("0"))))) {
+            lite_first = lite$addInt(lite_first, 1n, 11024);
+        }
+        if (((lite_first) === (lite$textLength(lite_digits)))) {
+            return true;
+        }
+        const lite_significant = lite$textSlice(lite_digits, lite_first, lite$textLength(lite_digits), 11107);
+        void lite_significant;
+        const lite_power = lite$addInt(lite$subtractInt(lite$textLength(lite_significant), lite_fractionCount, 11172), lite_exponent, 11188);
+        void lite_power;
+        if (((lite_power) < (lite_maxPower))) {
+            return true;
+        }
+        if (((lite_power) > (lite_maxPower))) {
+            return false;
+        }
+        let lite_count = lite$textLength(lite_significant);
+        void lite_count;
+        if (((lite_count) < (lite$textLength(lite_midpoint)))) {
+            lite_count = lite$textLength(lite_midpoint);
+        }
+        let lite_index = 0n;
+        void lite_index;
+        while (((lite_index) < (lite_count))) {
+            const lite_left = (Boolean(((lite_index) < (lite$textLength(lite_significant)))) ? liteFn$lib$type$string$tp_String_op_digitValue(lite$textAt(lite_significant, lite_index, 11493)) : 0n);
+            void lite_left;
+            const lite_right = (Boolean(((lite_index) < (lite$textLength(lite_midpoint)))) ? liteFn$lib$type$string$tp_String_op_digitValue(lite$textAt(lite_midpoint, lite_index, 11587)) : 0n);
+            void lite_right;
+            if (((lite_left) < (lite_right))) {
+                return true;
+            }
+            if (((lite_left) > (lite_right))) {
+                return false;
+            }
+            lite_index = lite$addInt(lite_index, 1n, 11721);
+        }
+        return false;
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$finiteDigitsWithin;
+    function liteFn$lib$lite$compiler$numeric__literals$finiteFloatDigits(lite_digits: string, lite_fractionCount: bigint, lite_exponent: bigint): boolean {
+        void lite_digits;
+        void lite_fractionCount;
+        void lite_exponent;
+        return liteFn$lib$lite$compiler$numeric__literals$finiteDigitsWithin(lite_digits, lite_fractionCount, lite_exponent, 309n, "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792");
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$finiteFloatDigits;
+    function liteFn$lib$lite$compiler$numeric__literals$finiteFloat32Digits(lite_digits: string, lite_fractionCount: bigint, lite_exponent: bigint): boolean {
+        void lite_digits;
+        void lite_fractionCount;
+        void lite_exponent;
+        return liteFn$lib$lite$compiler$numeric__literals$finiteDigitsWithin(lite_digits, lite_fractionCount, lite_exponent, 39n, "340282356779733642748073463979561713664");
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$finiteFloat32Digits;
+    function liteFn$lib$lite$compiler$numeric__literals$finiteFloat16Digits(lite_digits: string, lite_fractionCount: bigint, lite_exponent: bigint): boolean {
+        void lite_digits;
+        void lite_fractionCount;
+        void lite_exponent;
+        return liteFn$lib$lite$compiler$numeric__literals$finiteDigitsWithin(lite_digits, lite_fractionCount, lite_exponent, 5n, "6552");
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$finiteFloat16Digits;
+    function liteFn$lib$lite$compiler$numeric__literals$finiteFloat8Digits(lite_digits: string, lite_fractionCount: bigint, lite_exponent: bigint): boolean {
+        void lite_digits;
+        void lite_fractionCount;
+        void lite_exponent;
+        return liteFn$lib$lite$compiler$numeric__literals$finiteDigitsWithin(lite_digits, lite_fractionCount, lite_exponent, 3n, "464");
+    }
+    void liteFn$lib$lite$compiler$numeric__literals$finiteFloat8Digits;
+    function liteFn$lib$lite$compiler$numeric__literals$scanNumericLiteral(lite_source: string, lite_position: bigint): { next: bigint; integerEnd: bigint; fractionStart: bigint; fractionEnd: bigint; exponent: bigint; floating: boolean; exponentMissingAt: bigint; magnitude: bigint; outsideInt: boolean } {
         void lite_source;
-        void lite_arrayStart;
-        const lite_offsets: bigint[] = [];
-        void lite_offsets;
+        void lite_position;
         const lite_size = lite$textLength(lite_source);
         void lite_size;
-        let lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_arrayStart) < (0n))) ? 0n : lite_arrayStart)));
-        void lite_pos;
-        if (((((lite_pos) >= (lite_size))) || (((lite$textAt(lite_source, lite_pos, 22074)) !== ("["))))) {
-            return [...(lite_offsets)];
-        }
-        lite_pos = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 22143));
-        if (((((lite_pos) < (lite_size))) && (((lite$textAt(lite_source, lite_pos, 22178)) === ("]"))))) {
-            return [...(lite_offsets)];
-        }
-        while (((lite_pos) < (lite_size))) {
-            void (lite_offsets.push(lite_pos));
-            const lite_skipped: { ok: boolean; next: bigint; error: string } = liteFn$lib$data$json$skipValue(lite_source, lite_pos);
-            void lite_skipped;
-            if ((!(lite_skipped.ok))) {
-                return [...(lite_offsets)];
+        let lite_cursor = lite_position;
+        void lite_cursor;
+        let lite_magnitude = 0n;
+        void lite_magnitude;
+        let lite_outsideInt = false;
+        void lite_outsideInt;
+        while (((((lite_cursor) < (lite_size))) && (liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_cursor, 13800))))) {
+            const lite_digit = liteFn$lib$type$string$tp_String_op_digitValue(lite$textAt(lite_source, lite_cursor, 13847));
+            void lite_digit;
+            if ((!(lite_outsideInt))) {
+                if (((lite_magnitude) < (lite$divideInt((lite$addInt((-9223372036854775808n), lite_digit, 13949)), 10n, 13958)))) {
+                    lite_outsideInt = true;
+                } else {
+                    lite_magnitude = lite$subtractInt(lite$multiplyInt(lite_magnitude, 10n, 14027), lite_digit, 14032);
+                }
             }
-            lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_skipped.next) < (0n))) ? 0n : lite_skipped.next)));
-            if (((((lite_pos) < (lite_size))) && (((lite$textAt(lite_source, lite_pos, 22440)) === (","))))) {
-                lite_pos = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 22498));
-            } else {
-                return [...(lite_offsets)];
+            lite_cursor = lite$addInt(lite_cursor, 1n, 14068);
+        }
+        const lite_integerEnd = lite_cursor;
+        void lite_integerEnd;
+        let lite_fractionStart = lite_cursor;
+        void lite_fractionStart;
+        let lite_fractionEnd = lite_cursor;
+        void lite_fractionEnd;
+        let lite_floating = false;
+        void lite_floating;
+        if (((((((lite$addInt(lite_cursor, 1n, 14211)) < (lite_size))) && (((lite$textAt(lite_source, lite_cursor, 14233)) === ("."))))) && (liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite$addInt(lite_cursor, 1n, 14272), 14262))))) {
+            lite_floating = true;
+            lite_cursor = lite$addInt(lite_cursor, 1n, 14329);
+            lite_fractionStart = lite_cursor;
+            while (((((lite_cursor) < (lite_size))) && (liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_cursor, 14405))))) {
+                lite_cursor = lite$addInt(lite_cursor, 1n, 14435);
+            }
+            lite_fractionEnd = lite_cursor;
+        }
+        let lite_exponent = 0n;
+        void lite_exponent;
+        let lite_exponentMissingAt = (-1n);
+        void lite_exponentMissingAt;
+        if (((((lite_cursor) < (lite_size))) && ((((((lite$textAt(lite_source, lite_cursor, 14568)) === ("e"))) || (((lite$textAt(lite_source, lite_cursor, 14596)) === ("E")))))))) {
+            lite_floating = true;
+            const lite_exponentAt = lite_cursor;
+            void lite_exponentAt;
+            lite_cursor = lite$addInt(lite_cursor, 1n, 14687);
+            let lite_negativeExponent = false;
+            void lite_negativeExponent;
+            if (((((lite_cursor) < (lite_size))) && ((((((lite$textAt(lite_source, lite_cursor, 14769)) === ("+"))) || (((lite$textAt(lite_source, lite_cursor, 14797)) === ("-")))))))) {
+                lite_negativeExponent = ((lite$textAt(lite_source, lite_cursor, 14856)) === ("-"));
+                lite_cursor = lite$addInt(lite_cursor, 1n, 14894);
+            }
+            const lite_exponentStart = lite_cursor;
+            void lite_exponentStart;
+            const lite_limit = lite$addInt(lite_size, 310n, 14965);
+            void lite_limit;
+            while (((((lite_cursor) < (lite_size))) && (liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_cursor, 15010))))) {
+                const lite_digit = liteFn$lib$type$string$tp_String_op_digitValue(lite$textAt(lite_source, lite_cursor, 15061));
+                void lite_digit;
+                if (((lite_exponent) > (lite$divideInt((lite$subtractInt(lite_limit, lite_digit, 15119)), 10n, 15128)))) {
+                    lite_exponent = lite_limit;
+                } else {
+                    lite_exponent = lite$addInt(lite$multiplyInt(lite_exponent, 10n, 15194), lite_digit, 15199);
+                }
+                lite_cursor = lite$addInt(lite_cursor, 1n, 15229);
+            }
+            if (((lite_cursor) === (lite_exponentStart))) {
+                lite_exponentMissingAt = lite_exponentAt;
+            }
+            if (lite_negativeExponent) {
+                lite_exponent = lite$negateInt(lite_exponent, 15357);
             }
         }
-        return [...(lite_offsets)];
+        return { next: lite_cursor, integerEnd: lite_integerEnd, fractionStart: lite_fractionStart, fractionEnd: lite_fractionEnd, exponent: lite_exponent, floating: lite_floating, exponentMissingAt: lite_exponentMissingAt, magnitude: lite_magnitude, outsideInt: lite_outsideInt };
     }
-    void liteFn$lib$data$json$arrayOffsets;
-    function liteFn$lib$data$json$objectKeys(lite_source: string, lite_objectStart: bigint): string[] {
-        void lite_source;
-        void lite_objectStart;
-        const lite_keys: string[] = [];
-        void lite_keys;
-        const lite_size = lite$textLength(lite_source);
-        void lite_size;
-        let lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_objectStart) < (0n))) ? 0n : lite_objectStart)));
-        void lite_pos;
-        if (((((lite_pos) >= (lite_size))) || (((lite$textAt(lite_source, lite_pos, 22873)) !== ("{"))))) {
-            return [...(lite_keys)];
-        }
-        lite_pos = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 22939));
-        if (((((lite_pos) < (lite_size))) && (((lite$textAt(lite_source, lite_pos, 22974)) === ("}"))))) {
-            return [...(lite_keys)];
-        }
-        while (((lite_pos) < (lite_size))) {
-            const lite_keyRes: { ok: boolean; value: string; next: bigint; error: string } = liteFn$lib$data$json$scanStringToken(lite_source, lite_pos, true);
-            void lite_keyRes;
-            if ((!(lite_keyRes.ok))) {
-                return [...(lite_keys)];
-            }
-            void (lite_keys.push(lite_keyRes.value));
-            lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_keyRes.next) < (0n))) ? 0n : lite_keyRes.next)));
-            if (((((lite_pos) >= (lite_size))) || (((lite$textAt(lite_source, lite_pos, 23247)) !== (":"))))) {
-                return [...(lite_keys)];
-            }
-            const lite_skipped: { ok: boolean; next: bigint; error: string } = liteFn$lib$data$json$skipValue(lite_source, lite$addInt(lite_pos, 1n, 23321));
-            void lite_skipped;
-            if ((!(lite_skipped.ok))) {
-                return [...(lite_keys)];
-            }
-            lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_skipped.next) < (0n))) ? 0n : lite_skipped.next)));
-            if (((((lite_pos) < (lite_size))) && (((lite$textAt(lite_source, lite_pos, 23451)) === (","))))) {
-                lite_pos = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 23509));
-            } else {
-                return [...(lite_keys)];
-            }
-        }
-        return [...(lite_keys)];
+    void liteFn$lib$lite$compiler$numeric__literals$scanNumericLiteral;
+    function liteFn$lib$lite$compiler$opt__config$parseOptClass(lite_raw: string): { ok: boolean; value: number } {
+        void lite_raw;
+        return (Boolean(((lite_raw) === ("0"))) ? { ok: true, value: 0 } : (Boolean(((lite_raw) === ("1"))) ? { ok: true, value: 1 } : (Boolean(((lite_raw) === ("2"))) ? { ok: true, value: 2 } : (Boolean(((lite_raw) === ("3"))) ? { ok: true, value: 3 } : (Boolean(((((lite_raw) === ("s"))) || (((lite_raw) === ("S"))))) ? { ok: true, value: 4 } : (Boolean(((((lite_raw) === ("c"))) || (((lite_raw) === ("C"))))) ? { ok: true, value: 5 } : { ok: false, value: 1 }))))));
     }
-    void liteFn$lib$data$json$objectKeys;
-    const lite$m$lib$data$json$rareCtrlChars: string[] = [];
-    void lite$m$lib$data$json$rareCtrlChars;
-    function liteFn$lib$data$json$ensureRareCtrlChars(): string[] {
-        if (((BigInt((lite$m$lib$data$json$rareCtrlChars).length)) === (0n))) {
-            for (let cp: bigint = 0n; cp < 32n; cp += 1n) {
-                if (((((((cp) !== (9n))) && (((cp) !== (10n))))) && (((cp) !== (13n))))) {
-                    void (lite$m$lib$data$json$rareCtrlChars.push((liteFn$lib$type$string$tp_String_op_fromCodePoint(cp)).text));
+    void liteFn$lib$lite$compiler$opt__config$parseOptClass;
+    function liteFn$lib$lite$compiler$opt__config$failConfig(lite_base: { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean }, lite_message: string): { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean } {
+        void lite_base;
+        void lite_message;
+        return { ok: false, error: lite_message, preset: (lite_base).preset, constFold: (lite_base).constFold, branchSimplify: (lite_base).branchSimplify, deadStore: (lite_base).deadStore, blockPrune: (lite_base).blockPrune, dce: (lite_base).dce, inlineLeaves: (lite_base).inlineLeaves, inlineMaxSize: (lite_base).inlineMaxSize, optRounds: (lite_base).optRounds, emitFormat: (lite_base).emitFormat, sourceMap: (lite_base).sourceMap, preserveComments: (lite_base).preserveComments, preserveDocs: (lite_base).preserveDocs, nicheOpt: (lite_base).nicheOpt, checkArithmetic: (lite_base).checkArithmetic, checkBounds: (lite_base).checkBounds, checkFloatFinite: (lite_base).checkFloatFinite, checkUnchecked: (lite_base).checkUnchecked, debugInfo: (lite_base).debugInfo };
+    }
+    void liteFn$lib$lite$compiler$opt__config$failConfig;
+    function liteFn$lib$lite$compiler$opt__config$withSafetyFlags(lite_base: { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean }, lite_checkArithmetic: boolean, lite_checkBounds: boolean, lite_checkFloatFinite: boolean, lite_checkUnchecked: boolean, lite_debugInfo: boolean): { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean } {
+        void lite_base;
+        void lite_checkArithmetic;
+        void lite_checkBounds;
+        void lite_checkFloatFinite;
+        void lite_checkUnchecked;
+        void lite_debugInfo;
+        return { ok: (lite_base).ok, error: (lite_base).error, preset: (lite_base).preset, constFold: (lite_base).constFold, branchSimplify: (lite_base).branchSimplify, deadStore: (lite_base).deadStore, blockPrune: (lite_base).blockPrune, dce: (lite_base).dce, inlineLeaves: (lite_base).inlineLeaves, inlineMaxSize: (lite_base).inlineMaxSize, optRounds: (lite_base).optRounds, emitFormat: (lite_base).emitFormat, sourceMap: (lite_base).sourceMap, preserveComments: (lite_base).preserveComments, preserveDocs: (lite_base).preserveDocs, nicheOpt: (lite_base).nicheOpt, checkArithmetic: lite_checkArithmetic, checkBounds: lite_checkBounds, checkFloatFinite: lite_checkFloatFinite, checkUnchecked: lite_checkUnchecked, debugInfo: lite_debugInfo };
+    }
+    void liteFn$lib$lite$compiler$opt__config$withSafetyFlags;
+    function liteFn$lib$lite$compiler$opt__config$presetConfig(lite_preset: number, lite_target: string): { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean } {
+        void lite_preset;
+        void lite_target;
+        if (((lite_preset) === (5))) {
+            return { ok: true, error: "", preset: 5, constFold: false, branchSimplify: false, deadStore: false, blockPrune: false, dce: false, inlineLeaves: false, inlineMaxSize: 0n, optRounds: (-1n), emitFormat: 0, sourceMap: 0, preserveComments: false, preserveDocs: false, nicheOpt: false, checkArithmetic: true, checkBounds: true, checkFloatFinite: true, checkUnchecked: false, debugInfo: false };
+        }
+        if (((lite_preset) === (0))) {
+            const lite_defaultSm: number = (Boolean(((lite_target) === ("c"))) ? 2 : 1);
+            void lite_defaultSm;
+            return { ok: true, error: "", preset: 0, constFold: false, branchSimplify: false, deadStore: false, blockPrune: false, dce: false, inlineLeaves: false, inlineMaxSize: 0n, optRounds: 0n, emitFormat: 0, sourceMap: lite_defaultSm, preserveComments: true, preserveDocs: true, nicheOpt: false, checkArithmetic: true, checkBounds: true, checkFloatFinite: true, checkUnchecked: true, debugInfo: true };
+        }
+        if (((lite_preset) === (2))) {
+            return { ok: true, error: "", preset: 2, constFold: true, branchSimplify: true, deadStore: true, blockPrune: true, dce: true, inlineLeaves: false, inlineMaxSize: 0n, optRounds: 2n, emitFormat: 0, sourceMap: 0, preserveComments: false, preserveDocs: false, nicheOpt: true, checkArithmetic: true, checkBounds: true, checkFloatFinite: true, checkUnchecked: false, debugInfo: false };
+        }
+        if (((lite_preset) === (3))) {
+            return { ok: true, error: "", preset: 3, constFold: true, branchSimplify: true, deadStore: true, blockPrune: true, dce: true, inlineLeaves: true, inlineMaxSize: 256n, optRounds: 3n, emitFormat: 0, sourceMap: 0, preserveComments: false, preserveDocs: false, nicheOpt: true, checkArithmetic: true, checkBounds: true, checkFloatFinite: true, checkUnchecked: false, debugInfo: false };
+        }
+        if (((lite_preset) === (4))) {
+            return { ok: true, error: "", preset: 4, constFold: true, branchSimplify: true, deadStore: true, blockPrune: true, dce: true, inlineLeaves: false, inlineMaxSize: 0n, optRounds: 2n, emitFormat: 1, sourceMap: 0, preserveComments: false, preserveDocs: false, nicheOpt: true, checkArithmetic: true, checkBounds: true, checkFloatFinite: true, checkUnchecked: false, debugInfo: false };
+        }
+        return { ok: true, error: "", preset: 1, constFold: false, branchSimplify: true, deadStore: true, blockPrune: true, dce: true, inlineLeaves: false, inlineMaxSize: 0n, optRounds: 1n, emitFormat: 0, sourceMap: 0, preserveComments: false, preserveDocs: false, nicheOpt: true, checkArithmetic: true, checkBounds: true, checkFloatFinite: true, checkUnchecked: false, debugInfo: false };
+    }
+    void liteFn$lib$lite$compiler$opt__config$presetConfig;
+    function liteFn$lib$lite$compiler$opt__config$parseNonNegInt(lite_raw: string): bigint {
+        void lite_raw;
+        const lite_n = lite$textLength(lite_raw);
+        void lite_n;
+        if (((((lite_n) === (0n))) || (((lite_n) > (9n))))) {
+            return (-1n);
+        }
+        let lite_acc = 0n;
+        void lite_acc;
+        let lite_i = 0n;
+        void lite_i;
+        while (((lite_i) < (lite_n))) {
+            const lite_ch = lite$textAt(lite_raw, lite_i, 9600);
+            void lite_ch;
+            const lite_d = (Boolean(((lite_ch) === ("0"))) ? 0n : (Boolean(((lite_ch) === ("1"))) ? 1n : (Boolean(((lite_ch) === ("2"))) ? 2n : (Boolean(((lite_ch) === ("3"))) ? 3n : (Boolean(((lite_ch) === ("4"))) ? 4n : (Boolean(((lite_ch) === ("5"))) ? 5n : (Boolean(((lite_ch) === ("6"))) ? 6n : (Boolean(((lite_ch) === ("7"))) ? 7n : (Boolean(((lite_ch) === ("8"))) ? 8n : (Boolean(((lite_ch) === ("9"))) ? 9n : (-1n)))))))))));
+            void lite_d;
+            if (((lite_d) < (0n))) {
+                return (-1n);
+            }
+            lite_acc = lite$addInt(lite$multiplyInt(lite_acc, 10n, 9998), lite_d, 10003);
+            lite_i = lite$addInt(lite_i, 1n, 10022);
+        }
+        return lite_acc;
+    }
+    void liteFn$lib$lite$compiler$opt__config$parseNonNegInt;
+    function liteFn$lib$lite$compiler$opt__config$isPassFlag(lite_arg: string): boolean {
+        void lite_arg;
+        return ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((lite_arg) === ("-fconst-fold"))) || (((lite_arg) === ("-fno-const-fold"))))) || (((lite_arg) === ("-fbranch-simplify"))))) || (((lite_arg) === ("-fno-branch-simplify"))))) || (((lite_arg) === ("-fdead-store"))))) || (((lite_arg) === ("-fno-dead-store"))))) || (((lite_arg) === ("-fblock-prune"))))) || (((lite_arg) === ("-fno-block-prune"))))) || (((lite_arg) === ("-fdce"))))) || (((lite_arg) === ("-fno-dce"))))) || (((lite_arg) === ("-finline"))))) || (((lite_arg) === ("-fno-inline"))))) || (((lite_arg) === ("-fpreserve-comments"))))) || (((lite_arg) === ("-fno-preserve-comments"))))) || (((lite_arg) === ("-fpreserve-docs"))))) || (((lite_arg) === ("-fno-preserve-docs"))))) || (((lite_arg) === ("-fniche-opt"))))) || (((lite_arg) === ("-fno-niche-opt"))))) || (((lite_arg) === ("-fcheck-arithmetic"))))) || (((lite_arg) === ("-fno-check-arithmetic"))))) || (((lite_arg) === ("-fcheck-bounds"))))) || (((lite_arg) === ("-fno-check-bounds"))))) || (((lite_arg) === ("-fcheck-float-finite"))))) || (((lite_arg) === ("-fno-check-float-finite"))))) || (((lite_arg) === ("-fcheck-unchecked"))))) || (((lite_arg) === ("-fno-check-unchecked"))))) || (((lite_arg) === ("-fdebug-info"))))) || (((lite_arg) === ("-fno-debug-info"))))) || (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "-finline-limit=")))) || (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "-fopt-rounds=")));
+    }
+    void liteFn$lib$lite$compiler$opt__config$isPassFlag;
+    function liteFn$lib$lite$compiler$opt__config$effectiveOptRounds(lite_cfg: { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean }): bigint {
+        void lite_cfg;
+        const lite_hasRoundPass = (((((lite_cfg).branchSimplify) || ((lite_cfg).deadStore))) || ((lite_cfg).blockPrune));
+        void lite_hasRoundPass;
+        if ((!(lite_hasRoundPass))) {
+            return 0n;
+        }
+        return (Boolean((((lite_cfg).optRounds) < (0n))) ? 1n : (lite_cfg).optRounds);
+    }
+    void liteFn$lib$lite$compiler$opt__config$effectiveOptRounds;
+    function liteFn$lib$lite$compiler$opt__config$effectiveInlineMaxSize(lite_cfg: { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean }): bigint {
+        void lite_cfg;
+        if ((!((lite_cfg).inlineLeaves))) {
+            return 0n;
+        }
+        return (Boolean((((lite_cfg).inlineMaxSize) > (0n))) ? (lite_cfg).inlineMaxSize : 256n);
+    }
+    void liteFn$lib$lite$compiler$opt__config$effectiveInlineMaxSize;
+    function liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg: { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean }, lite_constFold: boolean, lite_branchSimplify: boolean, lite_deadStore: boolean, lite_blockPrune: boolean, lite_dce: boolean, lite_inlineLeaves: boolean, lite_inlineMaxSize: bigint, lite_optRounds: bigint, lite_emitFormat: number, lite_sourceMap: number, lite_preserveComments: boolean, lite_preserveDocs: boolean, lite_nicheOpt: boolean): { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean } {
+        void lite_cfg;
+        void lite_constFold;
+        void lite_branchSimplify;
+        void lite_deadStore;
+        void lite_blockPrune;
+        void lite_dce;
+        void lite_inlineLeaves;
+        void lite_inlineMaxSize;
+        void lite_optRounds;
+        void lite_emitFormat;
+        void lite_sourceMap;
+        void lite_preserveComments;
+        void lite_preserveDocs;
+        void lite_nicheOpt;
+        return { ok: true, error: "", preset: (lite_cfg).preset, constFold: lite_constFold, branchSimplify: lite_branchSimplify, deadStore: lite_deadStore, blockPrune: lite_blockPrune, dce: lite_dce, inlineLeaves: lite_inlineLeaves, inlineMaxSize: lite_inlineMaxSize, optRounds: lite_optRounds, emitFormat: lite_emitFormat, sourceMap: lite_sourceMap, preserveComments: lite_preserveComments, preserveDocs: lite_preserveDocs, nicheOpt: lite_nicheOpt, checkArithmetic: (lite_cfg).checkArithmetic, checkBounds: (lite_cfg).checkBounds, checkFloatFinite: (lite_cfg).checkFloatFinite, checkUnchecked: (lite_cfg).checkUnchecked, debugInfo: (lite_cfg).debugInfo };
+    }
+    void liteFn$lib$lite$compiler$opt__config$withOptFields;
+    function liteFn$lib$lite$compiler$opt__config$parseOptConfig(lite_rawArgs: string[], lite_target: string): { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean } {
+        void lite_rawArgs;
+        void lite_target;
+        let lite_cfg = liteFn$lib$lite$compiler$opt__config$presetConfig(1, lite_target);
+        void lite_cfg;
+        let lite_hasSanitize = false;
+        void lite_hasSanitize;
+        let lite_ovArith = (-1n);
+        void lite_ovArith;
+        let lite_ovBounds = (-1n);
+        void lite_ovBounds;
+        let lite_ovFinite = (-1n);
+        void lite_ovFinite;
+        let lite_ovUnchecked = (-1n);
+        void lite_ovUnchecked;
+        let lite_ovDebug = (-1n);
+        void lite_ovDebug;
+        const lite_args: string[] = [...(lite_rawArgs)];
+        void lite_args;
+        while (((BigInt((lite_args).length)) > (0n))) {
+            const lite_arg = lite$listPopFront(lite_args, 13170);
+            void lite_arg;
+            if (((lite_arg) === ("--sanitize"))) {
+                lite_hasSanitize = true;
+            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "-O")) {
+                const lite_parsed = liteFn$lib$lite$compiler$opt__config$parseOptClass(lite$textSlice(lite_arg, 2n, lite$textLength(lite_arg), 13333));
+                void lite_parsed;
+                if ((!((lite_parsed).ok))) {
+                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (((("unsupported optimization flag ") + (lite_arg))) + (" (expected -O0, -O1, -O2, -O3, -Os, or -Oc)")));
+                }
+                lite_cfg = liteFn$lib$lite$compiler$opt__config$presetConfig((lite_parsed).value, lite_target);
+            } else if (((lite_arg) === ("--opt"))) {
+                if (((BigInt((lite_args).length)) === (0n))) {
+                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, "missing value for --opt");
+                }
+                const lite_rawOpt = lite$listPopFront(lite_args, 13768);
+                void lite_rawOpt;
+                const lite_parsed = liteFn$lib$lite$compiler$opt__config$parseOptClass(lite_rawOpt);
+                void lite_parsed;
+                if ((!((lite_parsed).ok))) {
+                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (((("unsupported optimization level ") + (lite_rawOpt))) + (" (expected 0, 1, 2, 3, s, or c)")));
+                }
+                lite_cfg = liteFn$lib$lite$compiler$opt__config$presetConfig((lite_parsed).value, lite_target);
+            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "--opt=")) {
+                const lite_rawOpt = lite$textSlice(lite_arg, 6n, lite$textLength(lite_arg), 14120);
+                void lite_rawOpt;
+                const lite_parsed = liteFn$lib$lite$compiler$opt__config$parseOptClass(lite_rawOpt);
+                void lite_parsed;
+                if ((!((lite_parsed).ok))) {
+                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (((("unsupported optimization level ") + (lite_rawOpt))) + (" (expected 0, 1, 2, 3, s, or c)")));
+                }
+                lite_cfg = liteFn$lib$lite$compiler$opt__config$presetConfig((lite_parsed).value, lite_target);
+            } else if (((lite_arg) === ("--emit-format"))) {
+                if (((BigInt((lite_args).length)) === (0n))) {
+                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, "missing value for --emit-format (expected pretty or compact)");
+                }
+                const lite_rawFmt = lite$listPopFront(lite_args, 14636);
+                void lite_rawFmt;
+                const lite_parsedFmt = ((Boolean(((lite_rawFmt) === ("pretty"))) ? { ok: true, value: 0 } : (Boolean(((lite_rawFmt) === ("compact"))) ? { ok: true, value: 1 } : { ok: false, value: 0 })));
+                void lite_parsedFmt;
+                if ((!((lite_parsedFmt).ok))) {
+                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (((("unsupported --emit-format ") + (lite_rawFmt))) + (" (expected pretty or compact)")));
+                }
+                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_parsedFmt).value, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
+            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "--emit-format=")) {
+                const lite_rawFmt = lite$textSlice(lite_arg, 14n, lite$textLength(lite_arg), 15194);
+                void lite_rawFmt;
+                const lite_parsedFmt = ((Boolean(((lite_rawFmt) === ("pretty"))) ? { ok: true, value: 0 } : (Boolean(((lite_rawFmt) === ("compact"))) ? { ok: true, value: 1 } : { ok: false, value: 0 })));
+                void lite_parsedFmt;
+                if ((!((lite_parsedFmt).ok))) {
+                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (((("unsupported --emit-format ") + (lite_rawFmt))) + (" (expected pretty or compact)")));
+                }
+                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_parsedFmt).value, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
+            } else if (((lite_arg) === ("--source-map"))) {
+                if (((BigInt((lite_args).length)) === (0n))) {
+                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, "missing value for --source-map (expected none, comments, or lines)");
+                }
+                const lite_rawSm = lite$listPopFront(lite_args, 15913);
+                void lite_rawSm;
+                const lite_parsedSm = ((Boolean(((lite_rawSm) === ("none"))) ? { ok: true, value: 0 } : (Boolean(((lite_rawSm) === ("comments"))) ? { ok: true, value: 1 } : (Boolean(((lite_rawSm) === ("lines"))) ? { ok: true, value: 2 } : { ok: false, value: 0 }))));
+                void lite_parsedSm;
+                if ((!((lite_parsedSm).ok))) {
+                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (((("unsupported --source-map ") + (lite_rawSm))) + (" (expected none, comments, or lines)")));
+                }
+                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_parsedSm).value, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
+            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "--source-map=")) {
+                const lite_rawSm = lite$textSlice(lite_arg, 13n, lite$textLength(lite_arg), 16474);
+                void lite_rawSm;
+                const lite_parsedSm = ((Boolean(((lite_rawSm) === ("none"))) ? { ok: true, value: 0 } : (Boolean(((lite_rawSm) === ("comments"))) ? { ok: true, value: 1 } : (Boolean(((lite_rawSm) === ("lines"))) ? { ok: true, value: 2 } : { ok: false, value: 0 }))));
+                void lite_parsedSm;
+                if ((!((lite_parsedSm).ok))) {
+                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (((("unsupported --source-map ") + (lite_rawSm))) + (" (expected none, comments, or lines)")));
+                }
+                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_parsedSm).value, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
+            } else if (((((lite_arg) === ("-fconst-fold"))) || (((lite_arg) === ("-fno-const-fold"))))) {
+                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, ((lite_arg) === ("-fconst-fold")), (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
+            } else if (((((lite_arg) === ("-fbranch-simplify"))) || (((lite_arg) === ("-fno-branch-simplify"))))) {
+                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, ((lite_arg) === ("-fbranch-simplify")), (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
+            } else if (((((lite_arg) === ("-fdead-store"))) || (((lite_arg) === ("-fno-dead-store"))))) {
+                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, ((lite_arg) === ("-fdead-store")), (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
+            } else if (((((lite_arg) === ("-fblock-prune"))) || (((lite_arg) === ("-fno-block-prune"))))) {
+                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, ((lite_arg) === ("-fblock-prune")), (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
+            } else if (((((lite_arg) === ("-fdce"))) || (((lite_arg) === ("-fno-dce"))))) {
+                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, ((lite_arg) === ("-fdce")), (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
+            } else if (((lite_arg) === ("-finline"))) {
+                const lite_lim = (Boolean((((lite_cfg).inlineMaxSize) > (0n))) ? (lite_cfg).inlineMaxSize : 256n);
+                void lite_lim;
+                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, true, lite_lim, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
+            } else if (((lite_arg) === ("-fno-inline"))) {
+                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, false, 0n, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
+            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "-finline-limit=")) {
+                const lite_rawN = lite$textSlice(lite_arg, 15n, lite$textLength(lite_arg), 19292);
+                void lite_rawN;
+                const lite_n = liteFn$lib$lite$compiler$opt__config$parseNonNegInt(lite_rawN);
+                void lite_n;
+                if (((lite_n) < (0n))) {
+                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (((("invalid -finline-limit value ") + (lite_rawN))) + (" (expected non-negative integer)")));
+                }
+                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, ((lite_n) > (0n)), lite_n, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
+            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "-fopt-rounds=")) {
+                const lite_rawN = lite$textSlice(lite_arg, 13n, lite$textLength(lite_arg), 19814);
+                void lite_rawN;
+                const lite_n = liteFn$lib$lite$compiler$opt__config$parseNonNegInt(lite_rawN);
+                void lite_n;
+                if (((((lite_n) < (0n))) || (((lite_n) > (8n))))) {
+                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (((("invalid -fopt-rounds value ") + (lite_rawN))) + (" (expected 0..8)")));
+                }
+                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, lite_n, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
+            } else if (((((lite_arg) === ("-fpreserve-comments"))) || (((lite_arg) === ("-fno-preserve-comments"))))) {
+                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, ((lite_arg) === ("-fpreserve-comments")), (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
+            } else if (((((lite_arg) === ("-fpreserve-docs"))) || (((lite_arg) === ("-fno-preserve-docs"))))) {
+                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, ((lite_arg) === ("-fpreserve-docs")), (lite_cfg).nicheOpt);
+            } else if (((((lite_arg) === ("-fniche-opt"))) || (((lite_arg) === ("-fno-niche-opt"))))) {
+                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, ((lite_arg) === ("-fniche-opt")));
+            } else if (((lite_arg) === ("-fcheck-arithmetic"))) {
+                lite_ovArith = 1n;
+            } else if (((lite_arg) === ("-fno-check-arithmetic"))) {
+                lite_ovArith = 0n;
+            } else if (((lite_arg) === ("-fcheck-bounds"))) {
+                lite_ovBounds = 1n;
+            } else if (((lite_arg) === ("-fno-check-bounds"))) {
+                lite_ovBounds = 0n;
+            } else if (((lite_arg) === ("-fcheck-float-finite"))) {
+                lite_ovFinite = 1n;
+            } else if (((lite_arg) === ("-fno-check-float-finite"))) {
+                lite_ovFinite = 0n;
+            } else if (((lite_arg) === ("-fcheck-unchecked"))) {
+                lite_ovUnchecked = 1n;
+            } else if (((lite_arg) === ("-fno-check-unchecked"))) {
+                lite_ovUnchecked = 0n;
+            } else if (((lite_arg) === ("-fdebug-info"))) {
+                lite_ovDebug = 1n;
+            } else if (((lite_arg) === ("-fno-debug-info"))) {
+                lite_ovDebug = 0n;
+            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "-f")) {
+                return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (("unsupported optimization pass flag ") + (lite_arg)));
+            } else if (((((((((((lite_arg) === ("--builtin-mode"))) || (((lite_arg) === ("--name"))))) || (((lite_arg) === ("--root"))))) || (((lite_arg) === ("--out"))))) || (((lite_arg) === ("--trace-json"))))) {
+                if (((BigInt((lite_args).length)) > (0n))) {
+                    const lite__skip = lite$listPopFront(lite_args, 22203);
+                    void lite__skip;
                 }
             }
         }
-        return [...(lite$m$lib$data$json$rareCtrlChars)];
+        const lite_resArith = (Boolean(((lite_ovArith) >= (0n))) ? ((lite_ovArith) === (1n)) : (Boolean(lite_hasSanitize) ? true : (lite_cfg).checkArithmetic));
+        void lite_resArith;
+        const lite_resBounds = (Boolean(((lite_ovBounds) >= (0n))) ? ((lite_ovBounds) === (1n)) : (Boolean(lite_hasSanitize) ? true : (lite_cfg).checkBounds));
+        void lite_resBounds;
+        const lite_resFinite = (Boolean(((lite_ovFinite) >= (0n))) ? ((lite_ovFinite) === (1n)) : (Boolean(lite_hasSanitize) ? true : (lite_cfg).checkFloatFinite));
+        void lite_resFinite;
+        const lite_resUnchecked = (Boolean(((lite_ovUnchecked) >= (0n))) ? ((lite_ovUnchecked) === (1n)) : (Boolean(lite_hasSanitize) ? true : (lite_cfg).checkUnchecked));
+        void lite_resUnchecked;
+        const lite_resDebug = (Boolean(((lite_ovDebug) >= (0n))) ? ((lite_ovDebug) === (1n)) : (Boolean(lite_hasSanitize) ? true : (lite_cfg).debugInfo));
+        void lite_resDebug;
+        return liteFn$lib$lite$compiler$opt__config$withSafetyFlags(lite_cfg, lite_resArith, lite_resBounds, lite_resFinite, lite_resUnchecked, lite_resDebug);
     }
-    void liteFn$lib$data$json$ensureRareCtrlChars;
-    function liteFn$lib$data$json$quoteStringWithCodePoints(lite_value: string): string {
+    void liteFn$lib$lite$compiler$opt__config$parseOptConfig;
+    const lite$m$lib$core$diag$diagnosticExit = 2n;
+    void lite$m$lib$core$diag$diagnosticExit;
+    function liteFn$lib$core$diag$fail(lite_prefix: string, lite_message: string): void {
+        void lite_prefix;
+        void lite_message;
+        if (((lite_prefix) === (""))) {
+            lite$reportError(lite_message);
+        } else {
+            lite$reportError(((((lite_prefix) + (":"))) + (lite_message)));
+        }
+        lite$exit(lite$m$lib$core$diag$diagnosticExit);
+    }
+    void liteFn$lib$core$diag$fail;
+    function liteFn$lib$lite$compiler$c__literals$intLiteralCode(lite_value: bigint, lite_negative: boolean, lite_digits: string): string {
         void lite_value;
-        const lite_cps: bigint[] = [...(lite$unicodeToCodePoints(lite_value))];
-        void lite_cps;
-        const lite_size = BigInt((lite_cps).length);
-        void lite_size;
-        let lite_out: { chunks: string[] } = { chunks: [] };
-        void lite_out;
-        void ((() => {
-            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\""));
-            return undefined;
-        })());
-        let lite_runStart = 0n;
-        void lite_runStart;
-        void ((() => {
-            for (let i: bigint = 0n, _end: bigint = lite_size; i < _end; i += 1n) {
-                const lite_cp = lite$listAt(lite_cps, i, 24147);
-                void lite_cp;
-                let lite_esc = "";
-                void lite_esc;
-                if (((lite_cp) === (34n))) {
-                    lite_esc = "\\\"";
-                } else if (((lite_cp) === (92n))) {
-                    lite_esc = "\\\\";
-                } else if (((lite_cp) === (8n))) {
-                    lite_esc = "\\b";
-                } else if (((lite_cp) === (9n))) {
-                    lite_esc = "\\t";
-                } else if (((lite_cp) === (10n))) {
-                    lite_esc = "\\n";
-                } else if (((lite_cp) === (12n))) {
-                    lite_esc = "\\f";
-                } else if (((lite_cp) === (13n))) {
-                    lite_esc = "\\r";
-                } else if (((lite_cp) < (32n))) {
-                    lite_esc = (((("\\u00") + (liteFn$lib$data$json$hexCharLower(lite$divideInt(lite_cp, 16n, 24533))))) + (liteFn$lib$data$json$hexCharLower(lite$remainderInt(lite_cp, 16n, 24557))));
-                }
-                if (((lite_esc) !== (""))) {
-                    if (((i) > (lite_runStart))) {
-                        void ((() => {
-                            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_value, lite_runStart, i, 24649)));
-                            return undefined;
-                        })());
-                    }
-                    void ((() => {
-                        const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                        void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite_esc));
-                        return undefined;
-                    })());
-                    lite_runStart = lite$addInt(i, 1n, 24730);
-                }
-            }
-            return undefined;
-        })());
-        if (((lite_runStart) < (lite_size))) {
-            void ((() => {
-                const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_value, lite_runStart, lite_size, 24797)));
-                return undefined;
-            })());
-        }
-        void ((() => {
-            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\""));
-            return undefined;
-        })());
-        return (liteFn$lib$type$list$tp_List_op_join(lite_out.chunks, ""));
+        void lite_negative;
+        void lite_digits;
+        return (Boolean(((lite_value) === ((-9223372036854775808n)))) ? "INT64_MIN" : (Boolean(((lite_value) === (0n))) ? "INT64_C(0)" : (Boolean(lite_negative) ? (((("(-INT64_C(") + (lite_digits))) + ("))")) : (((("INT64_C(") + (lite_digits))) + (")")))));
     }
-    void liteFn$lib$data$json$quoteStringWithCodePoints;
-    function liteFn$lib$data$json$quoteString(lite_value: string): string {
+    void liteFn$lib$lite$compiler$c__literals$intLiteralCode;
+    function liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_value: string): string {
         void lite_value;
-        const lite_ctrls: string[] = [...(liteFn$lib$data$json$ensureRareCtrlChars())];
-        void lite_ctrls;
-        for (const lite_ctrl of (lite_ctrls)) {
-            void lite_ctrl;
-            if (((liteFn$lib$type$string$tp_String_op_indexOf(lite_value, lite_ctrl, 0n)) >= (0n))) {
-                return liteFn$lib$data$json$quoteStringWithCodePoints(lite_value);
-            }
-        }
-        let lite_nextQuote = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\"", 0n);
-        void lite_nextQuote;
-        let lite_nextSlash = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\\", 0n);
-        void lite_nextSlash;
-        let lite_nextLf = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\n", 0n);
-        void lite_nextLf;
-        let lite_nextCr = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\r", 0n);
-        void lite_nextCr;
-        let lite_nextTab = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\t", 0n);
-        void lite_nextTab;
-        if (((((((((((lite_nextQuote) < (0n))) && (((lite_nextSlash) < (0n))))) && (((lite_nextLf) < (0n))))) && (((lite_nextCr) < (0n))))) && (((lite_nextTab) < (0n))))) {
-            return (((("\"") + (lite_value))) + ("\""));
-        }
         const lite_size = lite$textLength(lite_value);
         void lite_size;
         let lite_out: { chunks: string[] } = { chunks: [] };
@@ -3202,61 +2762,50 @@ export function main(lite$write?: (text: string) => void): string {
         })());
         let lite_runStart = 0n;
         void lite_runStart;
-        while (Boolean(true)) {
-            const lite_hit = liteFn$lib$type$string$earliestIndex(lite_nextQuote, liteFn$lib$type$string$earliestIndex(lite_nextSlash, liteFn$lib$type$string$earliestIndex(lite_nextLf, ((Boolean(((((lite_nextCr) >= (0n))) && ((((((lite_nextTab) < (0n))) || (((lite_nextCr) <= (lite_nextTab)))))))) ? lite_nextCr : (Boolean(((lite_nextTab) >= (0n))) ? lite_nextTab : (-1n)))))));
-            void lite_hit;
-            if (((lite_hit) < (0n))) {
-                break;
+        let lite_position = 0n;
+        void lite_position;
+        while (((lite_position) < (lite_size))) {
+            const lite_ch = lite$textAt(lite_value, lite_position, 918);
+            void lite_ch;
+            let lite_esc = "";
+            void lite_esc;
+            if (((lite_ch) === ("\\"))) {
+                lite_esc = "\\\\";
+            } else if (((lite_ch) === ("\""))) {
+                lite_esc = "\\\"";
+            } else if (((lite_ch) === ("?"))) {
+                lite_esc = "\\?";
+            } else if (((lite_ch) === ("\n"))) {
+                lite_esc = "\\n";
+            } else if (((lite_ch) === ("\r"))) {
+                lite_esc = "\\r";
+            } else if (((lite_ch) === ("\t"))) {
+                lite_esc = "\\t";
             }
-            if (((lite_hit) > (lite_runStart))) {
+            if (((lite_esc) !== (""))) {
+                if (((lite_position) > (lite_runStart))) {
+                    void ((() => {
+                        const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                        void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_value, lite_runStart, lite_position, 1297)));
+                        return undefined;
+                    })());
+                }
                 void ((() => {
                     const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_value, lite_runStart, lite_hit, 25851)));
+                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite_esc));
                     return undefined;
                 })());
+                lite_runStart = lite$addInt(lite_position, 1n, 1392);
             }
-            if (((lite_hit) === (lite_nextQuote))) {
-                void ((() => {
-                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\\\""));
-                    return undefined;
-                })());
-                lite_nextQuote = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\"", lite$addInt(lite_hit, 1n, 25990));
-            } else if (((lite_hit) === (lite_nextSlash))) {
-                void ((() => {
-                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\\\\"));
-                    return undefined;
-                })());
-                lite_nextSlash = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\\", lite$addInt(lite_hit, 1n, 26117));
-            } else if (((lite_hit) === (lite_nextLf))) {
-                void ((() => {
-                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\\n"));
-                    return undefined;
-                })());
-                lite_nextLf = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\n", lite$addInt(lite_hit, 1n, 26237));
-            } else if (((lite_hit) === (lite_nextCr))) {
-                void ((() => {
-                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\\r"));
-                    return undefined;
-                })());
-                lite_nextCr = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\r", lite$addInt(lite_hit, 1n, 26357));
-            } else {
-                void ((() => {
-                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\\t"));
-                    return undefined;
-                })());
-                lite_nextTab = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\t", lite$addInt(lite_hit, 1n, 26461));
-            }
-            lite_runStart = lite$addInt(lite_hit, 1n, 26500);
+            lite_position = lite$addInt(lite_position, 1n, 1424);
+        }
+        if (((lite_runStart) === (0n))) {
+            return (((("\"") + (lite_value))) + ("\""));
         }
         if (((lite_runStart) < (lite_size))) {
             void ((() => {
                 const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_value, lite_runStart, lite_size, 26557)));
+                void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_value, lite_runStart, lite_size, 1535)));
                 return undefined;
             })());
         }
@@ -3267,7 +2816,577 @@ export function main(lite$write?: (text: string) => void): string {
         })());
         return (liteFn$lib$type$list$tp_List_op_join(lite_out.chunks, ""));
     }
-    void liteFn$lib$data$json$quoteString;
+    void liteFn$lib$lite$compiler$c__literals$textLiteralCode;
+    function liteFn$lib$lite$compiler$c__literals$strLiteralCode(lite_value: string): string {
+        void lite_value;
+        if (((lite$textLength(lite_value)) <= (14n))) {
+            const lite_utf8Len = BigInt(((lite$unicodeUtf8Encode(lite_value))).length);
+            void lite_utf8Len;
+            if (((lite_utf8Len) <= (14n))) {
+                return (((((((("LT_STR_SSO(") + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_value)))) + (", "))) + ((String(lite_utf8Len))))) + (")"));
+            }
+        }
+        return (((((((("LT_STR_LIT(") + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_value)))) + (", "))) + (liteFn$lib$type$int$tp_SignedInt64_op_toText(lite$textLength(lite_value))))) + (")"));
+    }
+    void liteFn$lib$lite$compiler$c__literals$strLiteralCode;
+    function liteFn$lib$lite$compiler$c__literals$uintLiteralCode(lite_digits: string): string {
+        void lite_digits;
+        return (Boolean(((((lite_digits) === ("0"))) || (((lite_digits) === (""))))) ? "UINT64_C(0)" : (((("UINT64_C(") + (lite_digits))) + (")")));
+    }
+    void liteFn$lib$lite$compiler$c__literals$uintLiteralCode;
+    function liteFn$lib$lite$compiler$c__literals$floatLiteralCode(lite_digits: string, lite_negative: boolean): string {
+        void lite_digits;
+        void lite_negative;
+        const lite_parsed = (((("lt_float_literal(") + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_digits)))) + (")"));
+        void lite_parsed;
+        return (Boolean(lite_negative) ? (((("(-") + (lite_parsed))) + (")")) : lite_parsed);
+    }
+    void liteFn$lib$lite$compiler$c__literals$floatLiteralCode;
+    function liteFn$lib$lite$compiler$c__literals$float32LiteralCode(lite_digits: string, lite_negative: boolean): string {
+        void lite_digits;
+        void lite_negative;
+        const lite_parsed = (((("lt_float32_literal(") + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_digits)))) + (")"));
+        void lite_parsed;
+        return (Boolean(lite_negative) ? (((("(-") + (lite_parsed))) + (")")) : lite_parsed);
+    }
+    void liteFn$lib$lite$compiler$c__literals$float32LiteralCode;
+    function liteFn$lib$lite$compiler$c__literals$unitEvaluationCode(lite_code: string): string {
+        void lite_code;
+        return (((("((void)(") + (lite_code))) + ("), 0)"));
+    }
+    void liteFn$lib$lite$compiler$c__literals$unitEvaluationCode;
+    const lite$m$lib$lite$compiler$c__literals$unitLiteralCode = "0";
+    void lite$m$lib$lite$compiler$c__literals$unitLiteralCode;
+    function liteFn$lib$lite$compiler$c__literals$boolLiteralCode(lite_value: boolean): string {
+        void lite_value;
+        return (Boolean(lite_value) ? "true" : "false");
+    }
+    void liteFn$lib$lite$compiler$c__literals$boolLiteralCode;
+    function liteFn$lib$lite$compiler$c__literals$listCopyCode(lite_code: string): string {
+        void lite_code;
+        return (((("lt_list_copy(") + (lite_code))) + (")"));
+    }
+    void liteFn$lib$lite$compiler$c__literals$listCopyCode;
+    function liteFn$lib$lite$compiler$c__literals$logicCode(lite_op: string, lite_left: string, lite_right: string): string {
+        void lite_op;
+        void lite_left;
+        void lite_right;
+        return (Boolean(((lite_op) === ("and"))) ? (((((((("((") + (lite_left))) + (") && ("))) + (lite_right))) + ("))")) : (((((((("((") + (lite_left))) + (") || ("))) + (lite_right))) + ("))")));
+    }
+    void liteFn$lib$lite$compiler$c__literals$logicCode;
+    function liteFn$lib$lite$compiler$c__literals$comparisonCode(lite_op: string, lite_kind: string, lite_left: string, lite_right: string): string {
+        void lite_op;
+        void lite_kind;
+        void lite_left;
+        void lite_right;
+        if (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_STRING))) {
+            return (Boolean(((lite_op) === ("=="))) ? (((((((("lt_text_eq(") + (lite_left))) + (", "))) + (lite_right))) + (")")) : (((((((("!lt_text_eq(") + (lite_left))) + (", "))) + (lite_right))) + (")")));
+        } else {
+            const lite_operator = (Boolean(((lite_op) === ("=="))) ? "==" : (Boolean(((lite_op) === ("=!="))) ? "!=" : (Boolean(((lite_op) === ("<"))) ? "<" : (Boolean(((lite_op) === ("<!"))) ? ">=" : (Boolean(((lite_op) === ("<="))) ? "<=" : (Boolean(((lite_op) === ("<!="))) ? ">" : (Boolean(((lite_op) === (">"))) ? ">" : (Boolean(((lite_op) === (">!"))) ? "<=" : (Boolean(((lite_op) === (">="))) ? ">=" : "<")))))))));
+            void lite_operator;
+            return (((((((((((("(") + (lite_left))) + (") "))) + (lite_operator))) + (" ("))) + (lite_right))) + (")"));
+        }
+    }
+    void liteFn$lib$lite$compiler$c__literals$comparisonCode;
+    function liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite_kind: string, lite_code: string): string {
+        void lite_kind;
+        void lite_code;
+        return (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8))) ? (((("lt_f8_to_f64(") + (lite_code))) + (")")) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16))) ? (((("lt_f16_to_f64(") + (lite_code))) + (")")) : (Boolean((((((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_kind)) || (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32))))) ? (((("((double)(") + (lite_code))) + ("))")) : lite_code)));
+    }
+    void liteFn$lib$lite$compiler$c__literals$floatOperandCode;
+    function liteFn$lib$lite$compiler$c__literals$float32OperandCode(lite_kind: string, lite_code: string): string {
+        void lite_kind;
+        void lite_code;
+        return (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32))) ? lite_code : (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16))))) ? (((("((float)") + (liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite_kind, lite_code)))) + (")")) : (Boolean((((((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_kind)) || (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT))))) ? (((("((float)(") + (lite_code))) + ("))")) : lite_code)));
+    }
+    void liteFn$lib$lite$compiler$c__literals$float32OperandCode;
+    function liteFn$lib$lite$compiler$c__literals$comparisonPairCode(lite_op: string, lite_leftKind: string, lite_rightKind: string, lite_left: string, lite_right: string): string {
+        void lite_op;
+        void lite_leftKind;
+        void lite_rightKind;
+        void lite_left;
+        void lite_right;
+        return (Boolean(((liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_leftKind)) || (liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_rightKind)))) ? liteFn$lib$lite$compiler$c__literals$comparisonCode(lite_op, lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT, liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite_leftKind, lite_left), liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite_rightKind, lite_right)) : (Boolean(((liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_leftKind)) || (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_rightKind)))) ? liteFn$lib$lite$compiler$c__literals$comparisonCode(lite_op, lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64, (((("((uint64_t)(") + (lite_left))) + ("))")), (((("((uint64_t)(") + (lite_right))) + ("))"))) : liteFn$lib$lite$compiler$c__literals$comparisonCode(lite_op, lite_leftKind, lite_left, lite_right)));
+    }
+    void liteFn$lib$lite$compiler$c__literals$comparisonPairCode;
+    function liteFn$lib$lite$compiler$c__literals$floatBinaryCall(lite_helper: string, lite_op: string, lite_left: string, lite_right: string, lite_position: bigint): string {
+        void lite_helper;
+        void lite_op;
+        void lite_left;
+        void lite_right;
+        void lite_position;
+        const lite_id = (String(lite_position));
+        void lite_id;
+        return (((((((((((((((((((((((((((((((((((("(lt_arg_f_left_") + (lite_id))) + (" = "))) + (lite_left))) + (", lt_arg_f_right_"))) + (lite_id))) + (" = "))) + (lite_right))) + (", "))) + (lite_helper))) + ("(lt_arg_f_left_"))) + (lite_id))) + (", lt_arg_f_right_"))) + (lite_id))) + (", "))) + (((Boolean(((lite_op) === ("+"))) ? "0" : (Boolean(((lite_op) === ("-"))) ? "1" : (Boolean(((lite_op) === ("*"))) ? "2" : "3"))))))) + (", "))) + (lite_id))) + ("))"));
+    }
+    void liteFn$lib$lite$compiler$c__literals$floatBinaryCall;
+    function liteFn$lib$lite$compiler$c__literals$floatBinaryCode(lite_op: string, lite_left: string, lite_right: string, lite_position: bigint): string {
+        void lite_op;
+        void lite_left;
+        void lite_right;
+        void lite_position;
+        return liteFn$lib$lite$compiler$c__literals$floatBinaryCall("lt_float_op", lite_op, lite_left, lite_right, lite_position);
+    }
+    void liteFn$lib$lite$compiler$c__literals$floatBinaryCode;
+    function liteFn$lib$lite$compiler$c__literals$float8BinaryCode(lite_op: string, lite_left: string, lite_right: string, lite_position: bigint): string {
+        void lite_op;
+        void lite_left;
+        void lite_right;
+        void lite_position;
+        return liteFn$lib$lite$compiler$c__literals$floatBinaryCall("lt_float8_op", lite_op, liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8, lite_left), liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8, lite_right), lite_position);
+    }
+    void liteFn$lib$lite$compiler$c__literals$float8BinaryCode;
+    function liteFn$lib$lite$compiler$c__literals$float16BinaryCode(lite_op: string, lite_left: string, lite_right: string, lite_position: bigint): string {
+        void lite_op;
+        void lite_left;
+        void lite_right;
+        void lite_position;
+        return liteFn$lib$lite$compiler$c__literals$floatBinaryCall("lt_float16_op", lite_op, liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16, lite_left), liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16, lite_right), lite_position);
+    }
+    void liteFn$lib$lite$compiler$c__literals$float16BinaryCode;
+    function liteFn$lib$lite$compiler$c__literals$float32BinaryCode(lite_op: string, lite_left: string, lite_right: string, lite_position: bigint): string {
+        void lite_op;
+        void lite_left;
+        void lite_right;
+        void lite_position;
+        return liteFn$lib$lite$compiler$c__literals$floatBinaryCall("lt_float32_op", lite_op, liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32, lite_left), liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32, lite_right), lite_position);
+    }
+    void liteFn$lib$lite$compiler$c__literals$float32BinaryCode;
+    function liteFn$lib$lite$compiler$c__literals$floatPowerCode(lite_left: string, lite_right: string, lite_position: bigint): string {
+        void lite_left;
+        void lite_right;
+        void lite_position;
+        const lite_id = (String(lite_position));
+        void lite_id;
+        return (((((((((((((((((((((((((((("(lt_arg_f_left_") + (lite_id))) + (" = "))) + (lite_left))) + (", lt_arg_f_right_"))) + (lite_id))) + (" = "))) + (lite_right))) + (", lt_float_power(lt_arg_f_left_"))) + (lite_id))) + (", lt_arg_f_right_"))) + (lite_id))) + (", "))) + (lite_id))) + ("))"));
+    }
+    void liteFn$lib$lite$compiler$c__literals$floatPowerCode;
+    function liteFn$lib$lite$compiler$c__literals$floorDivCode(lite_left: string, lite_right: string): string {
+        void lite_left;
+        void lite_right;
+        return (((((((((((((((((((((((((((("(") + (lite_left))) + (" / "))) + (lite_right))) + (" - (((("))) + (lite_left))) + (" % "))) + (lite_right))) + (") != 0) && ((("))) + (lite_left))) + (" % "))) + (lite_right))) + (") < 0) != ("))) + (lite_right))) + (" < 0))) ? 1 : 0))"));
+    }
+    void liteFn$lib$lite$compiler$c__literals$floorDivCode;
+    function liteFn$lib$lite$compiler$c__literals$floorModCode(lite_left: string, lite_right: string): string {
+        void lite_left;
+        void lite_right;
+        return (((((((((((((((((((((((((((((((("(") + (lite_left))) + (" % "))) + (lite_right))) + (" + (((("))) + (lite_left))) + (" % "))) + (lite_right))) + (") != 0) && ((("))) + (lite_left))) + (" % "))) + (lite_right))) + (") < 0) != ("))) + (lite_right))) + (" < 0))) ? "))) + (lite_right))) + (" : 0))"));
+    }
+    void liteFn$lib$lite$compiler$c__literals$floorModCode;
+    function liteFn$lib$lite$compiler$c__literals$intBinaryCallCode(lite_name: string, lite_left: string, lite_right: string, lite_position: bigint): string {
+        void lite_name;
+        void lite_left;
+        void lite_right;
+        void lite_position;
+        const lite_id = (String(lite_position));
+        void lite_id;
+        return (((((((((((((((((((((((((((((((("(lt_arg_left_") + (lite_id))) + (" = "))) + (lite_left))) + (", lt_arg_right_"))) + (lite_id))) + (" = "))) + (lite_right))) + (", "))) + (lite_name))) + ("(lt_arg_left_"))) + (lite_id))) + (", lt_arg_right_"))) + (lite_id))) + (", "))) + (lite_id))) + ("))"));
+    }
+    void liteFn$lib$lite$compiler$c__literals$intBinaryCallCode;
+    function liteFn$lib$lite$compiler$c__literals$intDivideCode(lite_left: string, lite_right: string, lite_position: bigint): string {
+        void lite_left;
+        void lite_right;
+        void lite_position;
+        return liteFn$lib$lite$compiler$c__literals$intBinaryCallCode("lite_divide_int", lite_left, lite_right, lite_position);
+    }
+    void liteFn$lib$lite$compiler$c__literals$intDivideCode;
+    function liteFn$lib$lite$compiler$c__literals$intRemainderCode(lite_left: string, lite_right: string, lite_position: bigint): string {
+        void lite_left;
+        void lite_right;
+        void lite_position;
+        return liteFn$lib$lite$compiler$c__literals$intBinaryCallCode("lite_remainder_int", lite_left, lite_right, lite_position);
+    }
+    void liteFn$lib$lite$compiler$c__literals$intRemainderCode;
+    function liteFn$lib$lite$compiler$c__literals$intFloorDivideCode(lite_left: string, lite_right: string, lite_position: bigint): string {
+        void lite_left;
+        void lite_right;
+        void lite_position;
+        return liteFn$lib$lite$compiler$c__literals$intBinaryCallCode("lite_floor_divide_int", lite_left, lite_right, lite_position);
+    }
+    void liteFn$lib$lite$compiler$c__literals$intFloorDivideCode;
+    function liteFn$lib$lite$compiler$c__literals$intFloorModuloCode(lite_left: string, lite_right: string, lite_position: bigint): string {
+        void lite_left;
+        void lite_right;
+        void lite_position;
+        return liteFn$lib$lite$compiler$c__literals$intBinaryCallCode("lite_floor_modulo_int", lite_left, lite_right, lite_position);
+    }
+    void liteFn$lib$lite$compiler$c__literals$intFloorModuloCode;
+    function liteFn$lib$lite$compiler$c__literals$intAddCode(lite_left: string, lite_right: string, lite_position: bigint): string {
+        void lite_left;
+        void lite_right;
+        void lite_position;
+        return liteFn$lib$lite$compiler$c__literals$intBinaryCallCode("lt_checked_add", lite_left, lite_right, lite_position);
+    }
+    void liteFn$lib$lite$compiler$c__literals$intAddCode;
+    function liteFn$lib$lite$compiler$c__literals$intSubtractCode(lite_left: string, lite_right: string, lite_position: bigint): string {
+        void lite_left;
+        void lite_right;
+        void lite_position;
+        return liteFn$lib$lite$compiler$c__literals$intBinaryCallCode("lt_checked_subtract", lite_left, lite_right, lite_position);
+    }
+    void liteFn$lib$lite$compiler$c__literals$intSubtractCode;
+    function liteFn$lib$lite$compiler$c__literals$intMultiplyCode(lite_left: string, lite_right: string, lite_position: bigint): string {
+        void lite_left;
+        void lite_right;
+        void lite_position;
+        return liteFn$lib$lite$compiler$c__literals$intBinaryCallCode("lt_checked_multiply", lite_left, lite_right, lite_position);
+    }
+    void liteFn$lib$lite$compiler$c__literals$intMultiplyCode;
+    function liteFn$lib$lite$compiler$c__literals$uintBinaryCallCode(lite_name: string, lite_left: string, lite_right: string, lite_position: bigint): string {
+        void lite_name;
+        void lite_left;
+        void lite_right;
+        void lite_position;
+        const lite_id = (String(lite_position));
+        void lite_id;
+        return (((((((((((((((((((((((((((((((("(lt_arg_u_left_") + (lite_id))) + (" = (uint64_t)("))) + (lite_left))) + ("), lt_arg_u_right_"))) + (lite_id))) + (" = (uint64_t)("))) + (lite_right))) + ("), "))) + (lite_name))) + ("(lt_arg_u_left_"))) + (lite_id))) + (", lt_arg_u_right_"))) + (lite_id))) + (", "))) + (lite_id))) + ("))"));
+    }
+    void liteFn$lib$lite$compiler$c__literals$uintBinaryCallCode;
+    function liteFn$lib$lite$compiler$c__literals$uintBinaryCode(lite_operator: string, lite_left: string, lite_right: string, lite_position: bigint): string {
+        void lite_operator;
+        void lite_left;
+        void lite_right;
+        void lite_position;
+        return (Boolean(((lite_operator) === ("+"))) ? liteFn$lib$lite$compiler$c__literals$uintBinaryCallCode("lt_checked_uadd", lite_left, lite_right, lite_position) : (Boolean(((lite_operator) === ("-"))) ? liteFn$lib$lite$compiler$c__literals$uintBinaryCallCode("lt_checked_usub", lite_left, lite_right, lite_position) : (Boolean(((lite_operator) === ("*"))) ? liteFn$lib$lite$compiler$c__literals$uintBinaryCallCode("lt_checked_umul", lite_left, lite_right, lite_position) : (Boolean(((((lite_operator) === ("/"))) || (((lite_operator) === (":/"))))) ? liteFn$lib$lite$compiler$c__literals$uintBinaryCallCode("lt_checked_udiv", lite_left, lite_right, lite_position) : liteFn$lib$lite$compiler$c__literals$uintBinaryCallCode("lt_checked_urem", lite_left, lite_right, lite_position)))));
+    }
+    void liteFn$lib$lite$compiler$c__literals$uintBinaryCode;
+    function liteFn$lib$lite$compiler$c__literals$checkedNarrowIntCode(lite_kind: string, lite_value: string, lite_position: bigint): string {
+        void lite_kind;
+        void lite_value;
+        void lite_position;
+        const lite_bits = liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_kind);
+        void lite_bits;
+        return (((((((((((((((("lt_checked_narrow_int(") + (lite_value))) + (", "))) + ((String(lite_bits))))) + (", "))) + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_kind)))) + (", "))) + ((String(lite_position))))) + (")"));
+    }
+    void liteFn$lib$lite$compiler$c__literals$checkedNarrowIntCode;
+    function liteFn$lib$lite$compiler$c__literals$checkedNarrowUIntCode(lite_kind: string, lite_value: string, lite_position: bigint): string {
+        void lite_kind;
+        void lite_value;
+        void lite_position;
+        const lite_bits = liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_kind);
+        void lite_bits;
+        return (((((((((((((((("lt_checked_narrow_uint(") + (lite_value))) + (", "))) + ((String(lite_bits))))) + (", "))) + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_kind)))) + (", "))) + ((String(lite_position))))) + (")"));
+    }
+    void liteFn$lib$lite$compiler$c__literals$checkedNarrowUIntCode;
+    function liteFn$lib$lite$compiler$c__literals$comparisonTemp(lite_kind: string, lite_position: bigint, lite_index: bigint): string {
+        void lite_kind;
+        void lite_position;
+        void lite_index;
+        const lite_tag = (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_STRING))) ? "s" : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_BOOL))) ? "b" : (Boolean(liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_kind)) ? "f" : (Boolean(liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind)) ? "u" : "i"))));
+        void lite_tag;
+        return (((((((((("lt_cmp_") + (lite_tag))) + ("_"))) + ((String(lite_position))))) + ("_"))) + ((String(lite_index))));
+    }
+    void liteFn$lib$lite$compiler$c__literals$comparisonTemp;
+    function liteFn$lib$lite$compiler$c__literals$comparisonValueCode(lite_kind: string, lite_code: string): string {
+        void lite_kind;
+        void lite_code;
+        if (((lite_kind) !== (lite$m$lib$lite$compiler$numeric__literals$KIND_UNIT))) {
+            return lite_code;
+        }
+        let lite_inner = lite_code;
+        void lite_inner;
+        while (((((((lite$textLength(lite_inner)) >= (2n))) && (((lite$textAt(lite_inner, 0n, 14887)) === ("("))))) && (((lite$textAt(lite_inner, lite$subtractInt(lite$textLength(lite_inner), 1n, 14928), 14910)) === (")"))))) {
+            lite_inner = lite$textSlice(lite_inner, 1n, lite$subtractInt(lite$textLength(lite_inner), 1n, 14988), 14964);
+        }
+        return (Boolean(((lite_inner) === ("undefined"))) ? "0" : (((("(") + (lite_code))) + (", 0)")));
+    }
+    void liteFn$lib$lite$compiler$c__literals$comparisonValueCode;
+    function liteFn$lib$lite$compiler$c__literals$comparisonChainCode(lite_codes: string[], lite_kinds: string[], lite_operators: string[], lite_count: bigint, lite_position: bigint): string {
+        void lite_codes;
+        void lite_kinds;
+        void lite_operators;
+        void lite_count;
+        void lite_position;
+        const lite_first = liteFn$lib$lite$compiler$c__literals$comparisonTemp(lite$listAt(lite_kinds, 0n, 15357), lite_position, 0n);
+        void lite_first;
+        const lite_second = liteFn$lib$lite$compiler$c__literals$comparisonTemp(lite$listAt(lite_kinds, 1n, 15410), lite_position, 1n);
+        void lite_second;
+        let lite_result = (((((((((((((((((("(") + (lite_first))) + (" = "))) + (liteFn$lib$lite$compiler$c__literals$comparisonValueCode(lite$listAt(lite_kinds, 0n, 15494), lite$listAt(lite_codes, 0n, 15504))))) + (", "))) + (lite_second))) + (" = "))) + (liteFn$lib$lite$compiler$c__literals$comparisonValueCode(lite$listAt(lite_kinds, 1n, 15560), lite$listAt(lite_codes, 1n, 15570))))) + (", "))) + (liteFn$lib$lite$compiler$c__literals$comparisonPairCode(lite$listAt(lite_operators, 0n, 15612), lite$listAt(lite_kinds, 0n, 15622), lite$listAt(lite_kinds, 1n, 15632), lite_first, lite_second)));
+        void lite_result;
+        let lite_index = 2n;
+        void lite_index;
+        while (((lite_index) <= (lite_count))) {
+            const lite_name = liteFn$lib$lite$compiler$c__literals$comparisonTemp(lite$listAt(lite_kinds, lite_index, 15735), lite_position, lite_index);
+            void lite_name;
+            const lite_pair = liteFn$lib$lite$compiler$c__literals$comparisonPairCode(lite$listAt(lite_operators, lite$subtractInt(lite_index, 1n, 15812), 15806), lite$listAt(lite_kinds, lite$subtractInt(lite_index, 1n, 15830), 15824), lite$listAt(lite_kinds, lite_index, 15842), liteFn$lib$lite$compiler$c__literals$comparisonTemp(lite$listAt(lite_kinds, lite$subtractInt(lite_index, 1n, 15877), 15871), lite_position, lite$subtractInt(lite_index, 1n, 15899)), lite_name);
+            void lite_pair;
+            lite_result = ((lite_result) + (((((((((((((" && (") + (lite_name))) + (" = "))) + (liteFn$lib$lite$compiler$c__literals$comparisonValueCode(lite$listAt(lite_kinds, lite_index, 15981), lite$listAt(lite_codes, lite_index, 15995))))) + (", "))) + (lite_pair))) + (")"))));
+            lite_index = lite$addInt(lite_index, 1n, 16038);
+        }
+        return ((lite_result) + (")"));
+    }
+    void liteFn$lib$lite$compiler$c__literals$comparisonChainCode;
+    function liteFn$lib$lite$compiler$c__literals$cIntCastWrap(lite_kind: string, lite_expr: string): string {
+        void lite_kind;
+        void lite_expr;
+        return (Boolean(((((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT1))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT2))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT4))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT8))))) ? (((("((int8_t)(") + (lite_expr))) + ("))")) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT16))) ? (((("((int16_t)(") + (lite_expr))) + ("))")) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT32))) ? (((("((int32_t)(") + (lite_expr))) + ("))")) : (Boolean(((((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT8))))) ? (((("((uint8_t)(") + (lite_expr))) + ("))")) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT16))) ? (((("((uint16_t)(") + (lite_expr))) + ("))")) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT32))) ? (((("((uint32_t)(") + (lite_expr))) + ("))")) : (Boolean(liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind)) ? (((("((uint64_t)(") + (lite_expr))) + ("))")) : (((("((int64_t)(") + (lite_expr))) + ("))")))))))));
+    }
+    void liteFn$lib$lite$compiler$c__literals$cIntCastWrap;
+    function liteFn$lib$lite$compiler$c__literals$numericCastCode(lite_dstKind: string, lite_srcKind: string, lite_code: string, lite_position: bigint): string {
+        void lite_dstKind;
+        void lite_srcKind;
+        void lite_code;
+        void lite_position;
+        if (((lite_dstKind) === (lite_srcKind))) {
+            return lite_code;
+        }
+        const lite_posText = (String(lite_position));
+        void lite_posText;
+        if ((((((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_dstKind)) || (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_dstKind))))) && ((((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_srcKind)) || (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_srcKind))))))) {
+            const lite_dstUnsigned = liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_dstKind);
+            void lite_dstUnsigned;
+            const lite_srcUnsigned = liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_srcKind);
+            void lite_srcUnsigned;
+            const lite_dstBits = ((Boolean(((((lite_dstKind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))) || (((lite_dstKind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))))) ? 64n : liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_dstKind)));
+            void lite_dstBits;
+            if (((lite_srcUnsigned) && ((!(lite_dstUnsigned))))) {
+                return liteFn$lib$lite$compiler$c__literals$cIntCastWrap(lite_dstKind, (((((((((((((((("lt_cast_u2i((uint64_t)(") + (lite_code))) + ("), "))) + ((String(lite_dstBits))))) + (", "))) + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_dstKind)))) + (", "))) + (lite_posText))) + (")")));
+            }
+            if ((((!(lite_srcUnsigned))) && (lite_dstUnsigned))) {
+                return liteFn$lib$lite$compiler$c__literals$cIntCastWrap(lite_dstKind, (((((((((((((((("lt_cast_i2u((int64_t)(") + (lite_code))) + ("), "))) + ((String(lite_dstBits))))) + (", "))) + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_dstKind)))) + (", "))) + (lite_posText))) + (")")));
+            }
+            if (liteFn$lib$lite$compiler$numeric__literals$numericWidens(lite_dstKind, lite_srcKind)) {
+                return liteFn$lib$lite$compiler$c__literals$cIntCastWrap(lite_dstKind, lite_code);
+            }
+            if (lite_dstUnsigned) {
+                return liteFn$lib$lite$compiler$c__literals$cIntCastWrap(lite_dstKind, liteFn$lib$lite$compiler$c__literals$checkedNarrowUIntCode(lite_dstKind, (((("((uint64_t)(") + (lite_code))) + ("))")), lite_position));
+            }
+            return liteFn$lib$lite$compiler$c__literals$cIntCastWrap(lite_dstKind, liteFn$lib$lite$compiler$c__literals$checkedNarrowIntCode(lite_dstKind, (((("((int64_t)(") + (lite_code))) + ("))")), lite_position));
+        }
+        const lite_asDouble = liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite_srcKind, lite_code);
+        void lite_asDouble;
+        if (((lite_dstKind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8))) {
+            return (((((((("((uint8_t)lt_f64_to_f8(") + (lite_asDouble))) + (", "))) + (lite_posText))) + ("))"));
+        }
+        if (((lite_dstKind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16))) {
+            return (((((((("lt_f64_to_f16_checked(") + (lite_asDouble))) + (", "))) + (lite_posText))) + (")"));
+        }
+        if (((lite_dstKind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32))) {
+            return (((((((("lt_f64_to_f32_checked(") + (lite_asDouble))) + (", "))) + (lite_posText))) + (")"));
+        }
+        return lite_asDouble;
+    }
+    void liteFn$lib$lite$compiler$c__literals$numericCastCode;
+    function liteFn$lib$lite$compiler$c__literals$floatTruncCode(lite_dstIntKind: string, lite_srcFloatKind: string, lite_code: string, lite_position: bigint): string {
+        void lite_dstIntKind;
+        void lite_srcFloatKind;
+        void lite_code;
+        void lite_position;
+        const lite_asDouble = liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite_srcFloatKind, lite_code);
+        void lite_asDouble;
+        const lite_bitsText = liteFn$lib$type$int$tp_SignedInt64_op_toText(((Boolean(((((lite_dstIntKind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))) || (((lite_dstIntKind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))))) ? 64n : liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_dstIntKind))));
+        void lite_bitsText;
+        const lite_posText = (String(lite_position));
+        void lite_posText;
+        return (Boolean(liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_dstIntKind)) ? liteFn$lib$lite$compiler$c__literals$cIntCastWrap(lite_dstIntKind, (((((((((((((((("lt_trunc_f64_to_uint(") + (lite_asDouble))) + (", "))) + (lite_bitsText))) + (", "))) + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_dstIntKind)))) + (", "))) + (lite_posText))) + (")"))) : liteFn$lib$lite$compiler$c__literals$cIntCastWrap(lite_dstIntKind, (((((((((((((((("lt_trunc_f64_to_int(") + (lite_asDouble))) + (", "))) + (lite_bitsText))) + (", "))) + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_dstIntKind)))) + (", "))) + (lite_posText))) + (")"))));
+    }
+    void liteFn$lib$lite$compiler$c__literals$floatTruncCode;
+    function liteFn$lib$lite$compiler$c__literals$cUIntTypeForInt(lite_kind: string): string {
+        void lite_kind;
+        const lite_bits = ((Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))))) ? 64n : liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_kind)));
+        void lite_bits;
+        return (Boolean(((lite_bits) <= (8n))) ? "uint8_t" : (Boolean(((lite_bits) === (16n))) ? "uint16_t" : (Boolean(((lite_bits) === (32n))) ? "uint32_t" : "uint64_t")));
+    }
+    void liteFn$lib$lite$compiler$c__literals$cUIntTypeForInt;
+    function liteFn$lib$lite$compiler$c__literals$cExactIntType(lite_kind: string): string {
+        void lite_kind;
+        const lite_isU = liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind);
+        void lite_isU;
+        const lite_bits = ((Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))))) ? 64n : liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_kind)));
+        void lite_bits;
+        return (Boolean(((lite_bits) <= (8n))) ? (Boolean(lite_isU) ? "uint8_t" : "int8_t") : (Boolean(((lite_bits) === (16n))) ? (Boolean(lite_isU) ? "uint16_t" : "int16_t") : (Boolean(((lite_bits) === (32n))) ? (Boolean(lite_isU) ? "uint32_t" : "int32_t") : (Boolean(lite_isU) ? "uint64_t" : "int64_t"))));
+    }
+    void liteFn$lib$lite$compiler$c__literals$cExactIntType;
+    function liteFn$lib$lite$compiler$c__literals$cMaskSubByte(lite_kind: string, lite_expr: string): string {
+        void lite_kind;
+        void lite_expr;
+        const lite_bits = ((Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))))) ? 64n : liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_kind)));
+        void lite_bits;
+        return (Boolean(((lite_bits) === (1n))) ? (((("((") + (lite_expr))) + (") & UINT8_C(1))")) : (Boolean(((lite_bits) === (2n))) ? (((("((") + (lite_expr))) + (") & UINT8_C(3))")) : (Boolean(((lite_bits) === (4n))) ? (((("((") + (lite_expr))) + (") & UINT8_C(15))")) : lite_expr)));
+    }
+    void liteFn$lib$lite$compiler$c__literals$cMaskSubByte;
+    function liteFn$lib$lite$compiler$c__literals$cIntTag(lite_kind: string): string {
+        void lite_kind;
+        const lite_prefix = (Boolean(liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind)) ? "u" : "i");
+        void lite_prefix;
+        return ((lite_prefix) + (liteFn$lib$type$int$tp_SignedInt64_op_toText(((Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))))) ? 64n : liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_kind))))));
+    }
+    void liteFn$lib$lite$compiler$c__literals$cIntTag;
+    function liteFn$lib$lite$compiler$c__literals$numericBuiltinCode(lite_kind: string, lite_opName: string, lite_a0: string, lite_a1: string, lite_a2: string, lite_srcKind: string, lite_position: bigint, lite_tupleStructTag: string): string {
+        void lite_kind;
+        void lite_opName;
+        void lite_a0;
+        void lite_a1;
+        void lite_a2;
+        void lite_srcKind;
+        void lite_position;
+        void lite_tupleStructTag;
+        const lite_posText = (String(lite_position));
+        void lite_posText;
+        if (liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_kind)) {
+            const lite_fTag = (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8))) ? "f8" : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16))) ? "f16" : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32))) ? "f32" : "f64")));
+            void lite_fTag;
+            if (((lite_opName) === ("uncheckedAdd"))) {
+                return (((((((((((((((("lt_ufadd_") + (lite_fTag))) + ("("))) + (lite_a0))) + (", "))) + (lite_a1))) + (", "))) + (lite_posText))) + (")"));
+            }
+            if (((lite_opName) === ("uncheckedSub"))) {
+                return (((((((((((((((("lt_ufsub_") + (lite_fTag))) + ("("))) + (lite_a0))) + (", "))) + (lite_a1))) + (", "))) + (lite_posText))) + (")"));
+            }
+            if (((lite_opName) === ("uncheckedMul"))) {
+                return (((((((((((((((("lt_ufmul_") + (lite_fTag))) + ("("))) + (lite_a0))) + (", "))) + (lite_a1))) + (", "))) + (lite_posText))) + (")"));
+            }
+            if (((lite_opName) === ("uncheckedDiv"))) {
+                return (((((((((((((((("lt_ufdiv_") + (lite_fTag))) + ("("))) + (lite_a0))) + (", "))) + (lite_a1))) + (", "))) + (lite_posText))) + (")"));
+            }
+            if (((lite_opName) === ("fma"))) {
+                return (((((((((((((((((((("lt_fma_") + (lite_fTag))) + ("("))) + (lite_a0))) + (", "))) + (lite_a1))) + (", "))) + (lite_a2))) + (", "))) + (lite_posText))) + (")"));
+            }
+            if (((lite_opName) === ("uncheckedFma"))) {
+                return (((((((((((((((((((("lt_ufma_") + (lite_fTag))) + ("("))) + (lite_a0))) + (", "))) + (lite_a1))) + (", "))) + (lite_a2))) + (", "))) + (lite_posText))) + (")"));
+            }
+            if (((lite_opName) === ("toBits"))) {
+                return (((((((("lt_") + (lite_fTag))) + ("_to_bits("))) + (lite_a0))) + (")"));
+            }
+            if (((lite_opName) === ("fromBits"))) {
+                return (((((((((((("lt_") + (lite_fTag))) + ("_from_bits("))) + (lite_a0))) + (", "))) + (lite_posText))) + (")"));
+            }
+            if (((lite_opName) === ("uncheckedFromBits"))) {
+                return (((((((((((("lt_") + (lite_fTag))) + ("_ufrom_bits("))) + (lite_a0))) + (", "))) + (lite_posText))) + (")"));
+            }
+        }
+        const lite_bits = ((Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))))) ? 64n : liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_kind)));
+        void lite_bits;
+        const lite_bitsText = (String(lite_bits));
+        void lite_bitsText;
+        const lite_isU = liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind);
+        void lite_isU;
+        const lite_cT = liteFn$lib$lite$compiler$c__literals$cExactIntType(lite_kind);
+        void lite_cT;
+        const lite_uT = liteFn$lib$lite$compiler$c__literals$cUIntTypeForInt(lite_kind);
+        void lite_uT;
+        const lite_isSub = liteFn$lib$lite$compiler$numeric__literals$isSubByteIntKind(lite_kind);
+        void lite_isSub;
+        if (((((((lite_opName) === ("bitAnd"))) || (((lite_opName) === ("bitOr"))))) || (((lite_opName) === ("bitXor"))))) {
+            const lite_bSym = (Boolean(((lite_opName) === ("bitAnd"))) ? "&" : (Boolean(((lite_opName) === ("bitOr"))) ? "|" : "^"));
+            void lite_bSym;
+            return (((((((((((((((((((((((("((") + (lite_cT))) + (")((("))) + (lite_uT))) + (")("))) + (lite_a0))) + (")) "))) + (lite_bSym))) + (" (("))) + (lite_uT))) + (")("))) + (lite_a1))) + ("))))"));
+        }
+        if (((lite_opName) === ("bitNot"))) {
+            const lite_rawNot = (((((((("(~((") + (lite_uT))) + (")("))) + (lite_a0))) + (")))"));
+            void lite_rawNot;
+            return (((((((("((") + (lite_cT))) + (")("))) + (((Boolean(((lite_isU) && (lite_isSub))) ? liteFn$lib$lite$compiler$c__literals$cMaskSubByte(lite_kind, lite_rawNot) : lite_rawNot))))) + ("))"));
+        }
+        if (((((lite_opName) === ("shiftLeft"))) || (((lite_opName) === ("shiftRight"))))) {
+            const lite_dir = (Boolean(((lite_opName) === ("shiftLeft"))) ? "shl" : "shr");
+            void lite_dir;
+            const lite_fam = (Boolean(lite_isU) ? "u" : "s");
+            void lite_fam;
+            const lite_castArg = (Boolean(lite_isU) ? (((("(uint64_t)(") + (lite_a0))) + (")")) : (((("(int64_t)(") + (lite_a0))) + (")")));
+            void lite_castArg;
+            return (((((((((((((((((((((((((((("((") + (lite_cT))) + (")lt_"))) + (lite_dir))) + ("_"))) + (lite_fam))) + ("("))) + (lite_castArg))) + (", (int64_t)("))) + (lite_a1))) + ("), "))) + (lite_bitsText))) + (", "))) + (lite_posText))) + ("))"));
+        }
+        if (((((lite_opName) === ("rotateLeft"))) || (((lite_opName) === ("rotateRight"))))) {
+            const lite_dir = (Boolean(((lite_opName) === ("rotateLeft"))) ? "rotl" : "rotr");
+            void lite_dir;
+            if (((lite_isU) && (((lite_bits) === (32n))))) {
+                return (((((((((((("lt_") + (lite_dir))) + ("_u32((uint32_t)("))) + (lite_a0))) + ("), (int64_t)("))) + (lite_a1))) + ("))"));
+            }
+            if (((lite_isU) && (((lite_bits) === (64n))))) {
+                return (((((((((((("lt_") + (lite_dir))) + ("_u64((uint64_t)("))) + (lite_a0))) + ("), (int64_t)("))) + (lite_a1))) + ("))"));
+            }
+            const lite_fam = (Boolean(lite_isU) ? "u" : "s");
+            void lite_fam;
+            return (((((((((((((((((((((((("((") + (lite_cT))) + (")lt_"))) + (lite_dir))) + ("_"))) + (lite_fam))) + ("((uint64_t)("))) + (lite_a0))) + ("), (int64_t)("))) + (lite_a1))) + ("), "))) + (lite_bitsText))) + ("))"));
+        }
+        if (((((((lite_opName) === ("wrappingAdd"))) || (((lite_opName) === ("wrappingSub"))))) || (((lite_opName) === ("wrappingMul"))))) {
+            const lite_wSym = (Boolean(((lite_opName) === ("wrappingAdd"))) ? "+" : (Boolean(((lite_opName) === ("wrappingSub"))) ? "-" : "*"));
+            void lite_wSym;
+            const lite_expr = (((((((((((((((((((("(((") + (lite_uT))) + (")("))) + (lite_a0))) + (")) "))) + (lite_wSym))) + (" (("))) + (lite_uT))) + (")("))) + (lite_a1))) + (")))"));
+            void lite_expr;
+            if (((lite_isSub) && ((!(lite_isU))))) {
+                return (((((((("lt_wrap_s(") + (lite_expr))) + (", "))) + (lite_bitsText))) + (")"));
+            }
+            if (((lite_isSub) && (lite_isU))) {
+                return (((("((uint8_t)") + (liteFn$lib$lite$compiler$c__literals$cMaskSubByte(lite_kind, lite_expr)))) + (")"));
+            }
+            return (((((((("((") + (lite_cT))) + (")"))) + (lite_expr))) + (")"));
+        }
+        if (((lite_opName) === ("wrappingNeg"))) {
+            const lite_expr = (((((((((((("((") + (lite_uT))) + (")0u - (("))) + (lite_uT))) + (")("))) + (lite_a0))) + (")))"));
+            void lite_expr;
+            if (((lite_isSub) && ((!(lite_isU))))) {
+                return (((((((("lt_wrap_s(") + (lite_expr))) + (", "))) + (lite_bitsText))) + (")"));
+            }
+            if (((lite_isSub) && (lite_isU))) {
+                return (((("((uint8_t)") + (liteFn$lib$lite$compiler$c__literals$cMaskSubByte(lite_kind, lite_expr)))) + (")"));
+            }
+            return (((((((("((") + (lite_cT))) + (")"))) + (lite_expr))) + (")"));
+        }
+        if (((((((lite_opName) === ("saturatingAdd"))) || (((lite_opName) === ("saturatingSub"))))) || (((lite_opName) === ("saturatingMul"))))) {
+            const lite_sOp = (Boolean(((lite_opName) === ("saturatingAdd"))) ? "sadd" : (Boolean(((lite_opName) === ("saturatingSub"))) ? "ssub" : "smul"));
+            void lite_sOp;
+            const lite_fam = (Boolean(lite_isU) ? "u" : "s");
+            void lite_fam;
+            const lite_castT = (Boolean(lite_isU) ? "uint64_t" : "int64_t");
+            void lite_castT;
+            return (((((((((((((((((((((((((((((((("((") + (lite_cT))) + (")lt_"))) + (lite_sOp))) + ("_"))) + (lite_fam))) + ("(("))) + (lite_castT))) + (")("))) + (lite_a0))) + ("), ("))) + (lite_castT))) + (")("))) + (lite_a1))) + ("), "))) + (lite_bitsText))) + ("))"));
+        }
+        const lite_iTag = liteFn$lib$lite$compiler$c__literals$cIntTag(lite_kind);
+        void lite_iTag;
+        if (((lite_opName) === ("uncheckedAdd"))) {
+            return (((((((((((((((((((((((("lt_uadd_") + (lite_iTag))) + ("(("))) + (lite_cT))) + (")("))) + (lite_a0))) + ("), ("))) + (lite_cT))) + (")("))) + (lite_a1))) + ("), "))) + (lite_posText))) + (")"));
+        }
+        if (((lite_opName) === ("uncheckedSub"))) {
+            return (((((((((((((((((((((((("lt_usub_") + (lite_iTag))) + ("(("))) + (lite_cT))) + (")("))) + (lite_a0))) + ("), ("))) + (lite_cT))) + (")("))) + (lite_a1))) + ("), "))) + (lite_posText))) + (")"));
+        }
+        if (((lite_opName) === ("uncheckedMul"))) {
+            return (((((((((((((((((((((((("lt_umul_") + (lite_iTag))) + ("(("))) + (lite_cT))) + (")("))) + (lite_a0))) + ("), ("))) + (lite_cT))) + (")("))) + (lite_a1))) + ("), "))) + (lite_posText))) + (")"));
+        }
+        if (((lite_opName) === ("uncheckedDiv"))) {
+            return (((((((((((((((((((((((("lt_udiv_") + (lite_iTag))) + ("(("))) + (lite_cT))) + (")("))) + (lite_a0))) + ("), ("))) + (lite_cT))) + (")("))) + (lite_a1))) + ("), "))) + (lite_posText))) + (")"));
+        }
+        if (((lite_opName) === ("uncheckedRem"))) {
+            return (((((((((((((((((((((((("lt_urem_") + (lite_iTag))) + ("(("))) + (lite_cT))) + (")("))) + (lite_a0))) + ("), ("))) + (lite_cT))) + (")("))) + (lite_a1))) + ("), "))) + (lite_posText))) + (")"));
+        }
+        if (((lite_opName) === ("uncheckedNeg"))) {
+            return (((((((((((((((("lt_uneg_") + (lite_iTag))) + ("(("))) + (lite_cT))) + (")("))) + (lite_a0))) + ("), "))) + (lite_posText))) + (")"));
+        }
+        if (((lite_opName) === ("uncheckedShiftLeft"))) {
+            return (((((((((((((((((((("lt_ushl_") + (lite_iTag))) + ("(("))) + (lite_cT))) + (")("))) + (lite_a0))) + ("), (int64_t)("))) + (lite_a1))) + ("), "))) + (lite_posText))) + (")"));
+        }
+        if (((lite_opName) === ("uncheckedShiftRight"))) {
+            return (((((((((((((((((((("lt_ushr_") + (lite_iTag))) + ("(("))) + (lite_cT))) + (")("))) + (lite_a0))) + ("), (int64_t)("))) + (lite_a1))) + ("), "))) + (lite_posText))) + (")"));
+        }
+        if (((lite_opName) === ("uncheckedTruncate"))) {
+            return (((((((((((("lt_utrunc_") + (lite_iTag))) + ("("))) + (liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite_srcKind, lite_a0)))) + (", "))) + (lite_posText))) + (")"));
+        }
+        const lite_widthMask = (Boolean(((lite_bits) === (64n))) ? "UINT64_MAX" : (((("((UINT64_C(1) << ") + (lite_bitsText))) + (") - UINT64_C(1))")));
+        void lite_widthMask;
+        const lite_masked = (((((((("(((uint64_t)(") + (lite_a0))) + (")) & "))) + (lite_widthMask))) + (")"));
+        void lite_masked;
+        if (((lite_opName) === ("countOnes"))) {
+            return (((("lt_popcnt(") + (lite_masked))) + (")"));
+        }
+        if (((lite_opName) === ("leadingZeros"))) {
+            return (((((((("lt_clz(") + (lite_masked))) + (", "))) + (lite_bitsText))) + (")"));
+        }
+        if (((lite_opName) === ("trailingZeros"))) {
+            return (((((((("lt_ctz(") + (lite_masked))) + (", "))) + (lite_bitsText))) + (")"));
+        }
+        if (((lite_opName) === ("byteSwap"))) {
+            if (((lite_bits) === (8n))) {
+                return lite_a0;
+            }
+            return (((((((((((((((("((") + (lite_cT))) + (")lt_bswap"))) + (lite_bitsText))) + ("(("))) + (lite_uT))) + (")("))) + (lite_a0))) + (")))"));
+        }
+        if (((lite_opName) === ("wideningMul"))) {
+            const lite_tupleKind = (((((((("(lo:") + (lite_kind))) + (",hi:"))) + (lite_kind))) + (")"));
+            void lite_tupleKind;
+            return (((((((((((((((((((((((((((("/*@T:") + (lite_tupleKind))) + ("@*/lt_wmul_"))) + (liteFn$lib$lite$compiler$c__literals$cIntTag(lite_kind)))) + ("__"))) + (lite_tupleStructTag))) + ("(("))) + (lite_cT))) + (")("))) + (lite_a0))) + ("), ("))) + (lite_cT))) + (")("))) + (lite_a1))) + ("))"));
+        }
+        return lite_a0;
+    }
+    void liteFn$lib$lite$compiler$c__literals$numericBuiltinCode;
     const lite$m$lib$lite$compiler$contexts$fnCtxByRuntime: Map<string, string> = new Map<string, string>();
     void lite$m$lib$lite$compiler$contexts$fnCtxByRuntime;
     const lite$m$lib$lite$compiler$contexts$fnCtxDefaultInitByRuntime: Map<string, string> = new Map<string, string>();
@@ -5018,1722 +5137,6 @@ export function main(lite$write?: (text: string) => void): string {
         return { ok: true, def: { key: lite$listAt(lite_top, 0n, 21676), ifaceKey: lite$listAt(lite_top, 1n, 21703), ifaceArgsCsv: lite$listAt(lite_top, 2n, 21734), targetOwnerKey: lite$listAt(lite_top, 3n, 21767), targetPattern: lite$listAt(lite_top, 4n, 21799), genericParams: lite$listAt(lite_top, 5n, 21831), assocBindings: [...(lite_assocBindings)], facts: [...(lite_factBindings)], methods: [...(lite_methods)], isPub: ((lite$listAt(lite_top, 6n, 21951)) === ("1")), declModule: lite$listAt(lite_top, 7n, 21987), declAt: (Boolean(((BigInt((lite_top).length)) >= (11n))) ? liteFn$lib$lite$compiler$interfaces$parseDec(lite$listAt(lite_top, 10n, 22045), 0n, lite$textLength(lite$listAt(lite_top, 10n, 22057))) : (-1n)) } };
     }
     void liteFn$lib$lite$compiler$interfaces$decodeImplMeta;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_INT1 = "Int1";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_INT1;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_INT2 = "Int2";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_INT2;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_INT4 = "Int4";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_INT4;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_INT8 = "Int8";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_INT8;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_INT16 = "Int16";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_INT16;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_INT32 = "Int32";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_INT32;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_INT = "Int";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_INT;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1 = "UnsignedInt1";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2 = "UnsignedInt2";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4 = "UnsignedInt4";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_UINT8 = "UnsignedInt8";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_UINT8;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_UINT16 = "UnsignedInt16";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_UINT16;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_UINT32 = "UnsignedInt32";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_UINT32;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64 = "UnsignedInt64";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8 = "Float8";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16 = "Float16";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32 = "Float32";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT = "Float";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_STRING = "String";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_STRING;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_BOOL = "Bool";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_BOOL;
-    const lite$m$lib$lite$compiler$numeric__literals$KIND_UNIT = "Unit";
-    void lite$m$lib$lite$compiler$numeric__literals$KIND_UNIT;
-    function liteFn$lib$lite$compiler$numeric__literals$numericAliasKind(lite_name: string): string {
-        void lite_name;
-        return (Boolean(((lite_name) === ("SignedInt64"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_INT : (Boolean(((lite_name) === ("SignedInt1"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_INT1 : (Boolean(((lite_name) === ("SignedInt2"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_INT2 : (Boolean(((lite_name) === ("SignedInt4"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_INT4 : (Boolean(((lite_name) === ("SignedInt8"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_INT8 : (Boolean(((lite_name) === ("SignedInt16"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_INT16 : (Boolean(((lite_name) === ("SignedInt32"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_INT32 : (Boolean(((lite_name) === ("UnsignedInt1"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1 : (Boolean(((lite_name) === ("UnsignedInt2"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2 : (Boolean(((lite_name) === ("UnsignedInt4"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4 : (Boolean(((lite_name) === ("UnsignedInt8"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_UINT8 : (Boolean(((lite_name) === ("UnsignedInt16"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_UINT16 : (Boolean(((lite_name) === ("UnsignedInt32"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_UINT32 : (Boolean(((lite_name) === ("UnsignedInt64"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64 : (Boolean(((lite_name) === ("Float64"))) ? lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT : "")))))))))))))));
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$numericAliasKind;
-    function liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_kind: string): boolean {
-        void lite_kind;
-        return ((((((((((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT1))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT2))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT4))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT8))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT16))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT32))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))));
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind;
-    function liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind: string): boolean {
-        void lite_kind;
-        return ((((((((((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT8))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT16))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT32))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))));
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind;
-    function liteFn$lib$lite$compiler$numeric__literals$isIntKind(lite_kind: string): boolean {
-        void lite_kind;
-        return ((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_kind)) || (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind)));
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$isIntKind;
-    function liteFn$lib$lite$compiler$numeric__literals$isSubByteIntKind(lite_kind: string): boolean {
-        void lite_kind;
-        return ((((((((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT1))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT2))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT4))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4))));
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$isSubByteIntKind;
-    function liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_kind: string): boolean {
-        void lite_kind;
-        return ((((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT))));
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$isFloatKind;
-    function liteFn$lib$lite$compiler$numeric__literals$isNumericKind(lite_kind: string): boolean {
-        void lite_kind;
-        return (((((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_kind)) || (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind))))) || (liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_kind)));
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$isNumericKind;
-    function liteFn$lib$lite$compiler$numeric__literals$isNarrowSignedIntKind(lite_kind: string): boolean {
-        void lite_kind;
-        return ((((((((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT1))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT2))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT4))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT8))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT16))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT32))));
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$isNarrowSignedIntKind;
-    function liteFn$lib$lite$compiler$numeric__literals$isNarrowUnsignedIntKind(lite_kind: string): boolean {
-        void lite_kind;
-        return ((((((((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT8))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT16))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT32))));
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$isNarrowUnsignedIntKind;
-    function liteFn$lib$lite$compiler$numeric__literals$isNarrowIntKind(lite_kind: string): boolean {
-        void lite_kind;
-        return ((liteFn$lib$lite$compiler$numeric__literals$isNarrowSignedIntKind(lite_kind)) || (liteFn$lib$lite$compiler$numeric__literals$isNarrowUnsignedIntKind(lite_kind)));
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$isNarrowIntKind;
-    function liteFn$lib$lite$compiler$numeric__literals$isNarrowNumericKind(lite_kind: string): boolean {
-        void lite_kind;
-        return (((((((((((liteFn$lib$lite$compiler$numeric__literals$isNarrowSignedIntKind(lite_kind)) || (liteFn$lib$lite$compiler$numeric__literals$isNarrowUnsignedIntKind(lite_kind))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32))));
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$isNarrowNumericKind;
-    function liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_kind: string): bigint {
-        void lite_kind;
-        return (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT1))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1))))) ? 1n : (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT2))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2))))) ? 2n : (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT4))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4))))) ? 4n : (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT8))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT8))))) ? 8n : (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT16))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT16))))) ? 16n : (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT32))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT32))))) ? 32n : 64n))))));
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$narrowIntBits;
-    function liteFn$lib$lite$compiler$numeric__literals$intKindFits(lite_kind: string, lite_value: bigint): boolean {
-        void lite_kind;
-        void lite_value;
-        return (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT1))) ? ((((lite_value) >= ((-1n)))) && (((lite_value) <= (0n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT2))) ? ((((lite_value) >= ((-2n)))) && (((lite_value) <= (1n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT4))) ? ((((lite_value) >= ((-8n)))) && (((lite_value) <= (7n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT8))) ? ((((lite_value) >= ((-128n)))) && (((lite_value) <= (127n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT16))) ? ((((lite_value) >= ((-32768n)))) && (((lite_value) <= (32767n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT32))) ? ((((lite_value) >= ((-2147483648n)))) && (((lite_value) <= (2147483647n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))) ? true : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1))) ? ((((lite_value) >= (0n))) && (((lite_value) <= (1n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2))) ? ((((lite_value) >= (0n))) && (((lite_value) <= (3n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4))) ? ((((lite_value) >= (0n))) && (((lite_value) <= (15n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT8))) ? ((((lite_value) >= (0n))) && (((lite_value) <= (255n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT16))) ? ((((lite_value) >= (0n))) && (((lite_value) <= (65535n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT32))) ? ((((lite_value) >= (0n))) && (((lite_value) <= (4294967295n)))) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))) ? ((lite_value) >= (0n)) : false))))))))))))));
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$intKindFits;
-    function liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_kind: string): bigint {
-        void lite_kind;
-        return (Boolean(((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT1))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8))))) ? 1n : (Boolean(((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT2))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16))))) ? 2n : (Boolean(((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT4))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32))))) ? 3n : (Boolean(((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT8))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT8))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT))))) ? 4n : (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT16))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT16))))) ? 5n : (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT32))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT32))))) ? 6n : (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))))) ? 7n : 0n)))))));
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$numericRank;
-    function liteFn$lib$lite$compiler$numeric__literals$promoteNumericKind(lite_leftKind: string, lite_rightKind: string): string {
-        void lite_leftKind;
-        void lite_rightKind;
-        return (Boolean(((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_leftKind)) && (liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_rightKind)))) ? (Boolean(((liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_leftKind)) >= (liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_rightKind)))) ? lite_leftKind : lite_rightKind) : (Boolean(((liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_leftKind)) && (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_rightKind)))) ? (Boolean(((liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_leftKind)) >= (liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_rightKind)))) ? lite_leftKind : lite_rightKind) : (Boolean(((liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_leftKind)) && (liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_rightKind)))) ? (Boolean(((liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_leftKind)) >= (liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_rightKind)))) ? lite_leftKind : lite_rightKind) : "")));
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$promoteNumericKind;
-    function liteFn$lib$lite$compiler$numeric__literals$numericWidens(lite_expected: string, lite_actual: string): boolean {
-        void lite_expected;
-        void lite_actual;
-        if (((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_expected)) && (liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_actual)))) {
-            return ((liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_actual)) <= (liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_expected)));
-        } else if (((liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_expected)) && (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_actual)))) {
-            return ((liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_actual)) <= (liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_expected)));
-        } else if (((liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_expected)) && (liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_actual)))) {
-            return ((liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_actual)) <= (liteFn$lib$lite$compiler$numeric__literals$numericRank(lite_expected)));
-        } else if (((liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_expected)) && ((((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_actual)) || (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_actual))))))) {
-            const lite_bits = liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_actual);
-            void lite_bits;
-            return (Boolean(((lite_expected) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8))) ? ((lite_bits) <= (4n)) : (Boolean(((lite_expected) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16))) ? ((lite_bits) <= (8n)) : (Boolean(((lite_expected) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32))) ? ((lite_bits) <= (16n)) : ((lite_bits) <= (32n)))));
-        } else {
-            return false;
-        }
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$numericWidens;
-    function liteFn$lib$lite$compiler$numeric__literals$intWithinFloatLimit(lite_input: bigint, lite_limit: bigint): boolean {
-        void lite_input;
-        void lite_limit;
-        let lite_value = lite_input;
-        void lite_value;
-        while (((((lite_value) > (lite_limit))) || (((lite_value) < (lite$negateInt(lite_limit, 8716)))))) {
-            if (((lite$remainderInt(lite_value, 2n, 8742)) !== (0n))) {
-                return false;
-            }
-            lite_value = lite$divideInt(lite_value, 2n, 8784);
-        }
-        return true;
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$intWithinFloatLimit;
-    function liteFn$lib$lite$compiler$numeric__literals$finiteDigitsAtMost(lite_digits: string, lite_fractionCount: bigint, lite_exponent: bigint, lite_maxPower: bigint, lite_limitDigits: string): boolean {
-        void lite_digits;
-        void lite_fractionCount;
-        void lite_exponent;
-        void lite_maxPower;
-        void lite_limitDigits;
-        let lite_first = 0n;
-        void lite_first;
-        while (((((lite_first) < (lite$textLength(lite_digits)))) && (((lite$textAt(lite_digits, lite_first, 9927)) === ("0"))))) {
-            lite_first = lite$addInt(lite_first, 1n, 9952);
-        }
-        if (((lite_first) === (lite$textLength(lite_digits)))) {
-            return true;
-        }
-        const lite_significant = lite$textSlice(lite_digits, lite_first, lite$textLength(lite_digits), 10035);
-        void lite_significant;
-        const lite_power = lite$addInt(lite$subtractInt(lite$textLength(lite_significant), lite_fractionCount, 10100), lite_exponent, 10116);
-        void lite_power;
-        if (((lite_power) < (lite_maxPower))) {
-            return true;
-        }
-        if (((lite_power) > (lite_maxPower))) {
-            return false;
-        }
-        let lite_count = lite$textLength(lite_significant);
-        void lite_count;
-        if (((lite_count) < (lite$textLength(lite_limitDigits)))) {
-            lite_count = lite$textLength(lite_limitDigits);
-        }
-        let lite_index = 0n;
-        void lite_index;
-        while (((lite_index) < (lite_count))) {
-            const lite_left = (Boolean(((lite_index) < (lite$textLength(lite_significant)))) ? liteFn$lib$type$string$tp_String_op_digitValue(lite$textAt(lite_significant, lite_index, 10427)) : 0n);
-            void lite_left;
-            const lite_right = (Boolean(((lite_index) < (lite$textLength(lite_limitDigits)))) ? liteFn$lib$type$string$tp_String_op_digitValue(lite$textAt(lite_limitDigits, lite_index, 10527)) : 0n);
-            void lite_right;
-            if (((lite_left) < (lite_right))) {
-                return true;
-            }
-            if (((lite_left) > (lite_right))) {
-                return false;
-            }
-            lite_index = lite$addInt(lite_index, 1n, 10661);
-        }
-        return true;
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$finiteDigitsAtMost;
-    function liteFn$lib$lite$compiler$numeric__literals$finiteDigitsWithin(lite_digits: string, lite_fractionCount: bigint, lite_exponent: bigint, lite_maxPower: bigint, lite_midpoint: string): boolean {
-        void lite_digits;
-        void lite_fractionCount;
-        void lite_exponent;
-        void lite_maxPower;
-        void lite_midpoint;
-        let lite_first = 0n;
-        void lite_first;
-        while (((((lite_first) < (lite$textLength(lite_digits)))) && (((lite$textAt(lite_digits, lite_first, 10999)) === ("0"))))) {
-            lite_first = lite$addInt(lite_first, 1n, 11024);
-        }
-        if (((lite_first) === (lite$textLength(lite_digits)))) {
-            return true;
-        }
-        const lite_significant = lite$textSlice(lite_digits, lite_first, lite$textLength(lite_digits), 11107);
-        void lite_significant;
-        const lite_power = lite$addInt(lite$subtractInt(lite$textLength(lite_significant), lite_fractionCount, 11172), lite_exponent, 11188);
-        void lite_power;
-        if (((lite_power) < (lite_maxPower))) {
-            return true;
-        }
-        if (((lite_power) > (lite_maxPower))) {
-            return false;
-        }
-        let lite_count = lite$textLength(lite_significant);
-        void lite_count;
-        if (((lite_count) < (lite$textLength(lite_midpoint)))) {
-            lite_count = lite$textLength(lite_midpoint);
-        }
-        let lite_index = 0n;
-        void lite_index;
-        while (((lite_index) < (lite_count))) {
-            const lite_left = (Boolean(((lite_index) < (lite$textLength(lite_significant)))) ? liteFn$lib$type$string$tp_String_op_digitValue(lite$textAt(lite_significant, lite_index, 11493)) : 0n);
-            void lite_left;
-            const lite_right = (Boolean(((lite_index) < (lite$textLength(lite_midpoint)))) ? liteFn$lib$type$string$tp_String_op_digitValue(lite$textAt(lite_midpoint, lite_index, 11587)) : 0n);
-            void lite_right;
-            if (((lite_left) < (lite_right))) {
-                return true;
-            }
-            if (((lite_left) > (lite_right))) {
-                return false;
-            }
-            lite_index = lite$addInt(lite_index, 1n, 11721);
-        }
-        return false;
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$finiteDigitsWithin;
-    function liteFn$lib$lite$compiler$numeric__literals$finiteFloatDigits(lite_digits: string, lite_fractionCount: bigint, lite_exponent: bigint): boolean {
-        void lite_digits;
-        void lite_fractionCount;
-        void lite_exponent;
-        return liteFn$lib$lite$compiler$numeric__literals$finiteDigitsWithin(lite_digits, lite_fractionCount, lite_exponent, 309n, "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792");
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$finiteFloatDigits;
-    function liteFn$lib$lite$compiler$numeric__literals$finiteFloat32Digits(lite_digits: string, lite_fractionCount: bigint, lite_exponent: bigint): boolean {
-        void lite_digits;
-        void lite_fractionCount;
-        void lite_exponent;
-        return liteFn$lib$lite$compiler$numeric__literals$finiteDigitsWithin(lite_digits, lite_fractionCount, lite_exponent, 39n, "340282356779733642748073463979561713664");
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$finiteFloat32Digits;
-    function liteFn$lib$lite$compiler$numeric__literals$finiteFloat16Digits(lite_digits: string, lite_fractionCount: bigint, lite_exponent: bigint): boolean {
-        void lite_digits;
-        void lite_fractionCount;
-        void lite_exponent;
-        return liteFn$lib$lite$compiler$numeric__literals$finiteDigitsWithin(lite_digits, lite_fractionCount, lite_exponent, 5n, "6552");
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$finiteFloat16Digits;
-    function liteFn$lib$lite$compiler$numeric__literals$finiteFloat8Digits(lite_digits: string, lite_fractionCount: bigint, lite_exponent: bigint): boolean {
-        void lite_digits;
-        void lite_fractionCount;
-        void lite_exponent;
-        return liteFn$lib$lite$compiler$numeric__literals$finiteDigitsWithin(lite_digits, lite_fractionCount, lite_exponent, 3n, "464");
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$finiteFloat8Digits;
-    function liteFn$lib$lite$compiler$numeric__literals$scanNumericLiteral(lite_source: string, lite_position: bigint): { next: bigint; integerEnd: bigint; fractionStart: bigint; fractionEnd: bigint; exponent: bigint; floating: boolean; exponentMissingAt: bigint; magnitude: bigint; outsideInt: boolean } {
-        void lite_source;
-        void lite_position;
-        const lite_size = lite$textLength(lite_source);
-        void lite_size;
-        let lite_cursor = lite_position;
-        void lite_cursor;
-        let lite_magnitude = 0n;
-        void lite_magnitude;
-        let lite_outsideInt = false;
-        void lite_outsideInt;
-        while (((((lite_cursor) < (lite_size))) && (liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_cursor, 13800))))) {
-            const lite_digit = liteFn$lib$type$string$tp_String_op_digitValue(lite$textAt(lite_source, lite_cursor, 13847));
-            void lite_digit;
-            if ((!(lite_outsideInt))) {
-                if (((lite_magnitude) < (lite$divideInt((lite$addInt((-9223372036854775808n), lite_digit, 13949)), 10n, 13958)))) {
-                    lite_outsideInt = true;
-                } else {
-                    lite_magnitude = lite$subtractInt(lite$multiplyInt(lite_magnitude, 10n, 14027), lite_digit, 14032);
-                }
-            }
-            lite_cursor = lite$addInt(lite_cursor, 1n, 14068);
-        }
-        const lite_integerEnd = lite_cursor;
-        void lite_integerEnd;
-        let lite_fractionStart = lite_cursor;
-        void lite_fractionStart;
-        let lite_fractionEnd = lite_cursor;
-        void lite_fractionEnd;
-        let lite_floating = false;
-        void lite_floating;
-        if (((((((lite$addInt(lite_cursor, 1n, 14211)) < (lite_size))) && (((lite$textAt(lite_source, lite_cursor, 14233)) === ("."))))) && (liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite$addInt(lite_cursor, 1n, 14272), 14262))))) {
-            lite_floating = true;
-            lite_cursor = lite$addInt(lite_cursor, 1n, 14329);
-            lite_fractionStart = lite_cursor;
-            while (((((lite_cursor) < (lite_size))) && (liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_cursor, 14405))))) {
-                lite_cursor = lite$addInt(lite_cursor, 1n, 14435);
-            }
-            lite_fractionEnd = lite_cursor;
-        }
-        let lite_exponent = 0n;
-        void lite_exponent;
-        let lite_exponentMissingAt = (-1n);
-        void lite_exponentMissingAt;
-        if (((((lite_cursor) < (lite_size))) && ((((((lite$textAt(lite_source, lite_cursor, 14568)) === ("e"))) || (((lite$textAt(lite_source, lite_cursor, 14596)) === ("E")))))))) {
-            lite_floating = true;
-            const lite_exponentAt = lite_cursor;
-            void lite_exponentAt;
-            lite_cursor = lite$addInt(lite_cursor, 1n, 14687);
-            let lite_negativeExponent = false;
-            void lite_negativeExponent;
-            if (((((lite_cursor) < (lite_size))) && ((((((lite$textAt(lite_source, lite_cursor, 14769)) === ("+"))) || (((lite$textAt(lite_source, lite_cursor, 14797)) === ("-")))))))) {
-                lite_negativeExponent = ((lite$textAt(lite_source, lite_cursor, 14856)) === ("-"));
-                lite_cursor = lite$addInt(lite_cursor, 1n, 14894);
-            }
-            const lite_exponentStart = lite_cursor;
-            void lite_exponentStart;
-            const lite_limit = lite$addInt(lite_size, 310n, 14965);
-            void lite_limit;
-            while (((((lite_cursor) < (lite_size))) && (liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_cursor, 15010))))) {
-                const lite_digit = liteFn$lib$type$string$tp_String_op_digitValue(lite$textAt(lite_source, lite_cursor, 15061));
-                void lite_digit;
-                if (((lite_exponent) > (lite$divideInt((lite$subtractInt(lite_limit, lite_digit, 15119)), 10n, 15128)))) {
-                    lite_exponent = lite_limit;
-                } else {
-                    lite_exponent = lite$addInt(lite$multiplyInt(lite_exponent, 10n, 15194), lite_digit, 15199);
-                }
-                lite_cursor = lite$addInt(lite_cursor, 1n, 15229);
-            }
-            if (((lite_cursor) === (lite_exponentStart))) {
-                lite_exponentMissingAt = lite_exponentAt;
-            }
-            if (lite_negativeExponent) {
-                lite_exponent = lite$negateInt(lite_exponent, 15357);
-            }
-        }
-        return { next: lite_cursor, integerEnd: lite_integerEnd, fractionStart: lite_fractionStart, fractionEnd: lite_fractionEnd, exponent: lite_exponent, floating: lite_floating, exponentMissingAt: lite_exponentMissingAt, magnitude: lite_magnitude, outsideInt: lite_outsideInt };
-    }
-    void liteFn$lib$lite$compiler$numeric__literals$scanNumericLiteral;
-    function liteFn$lib$lite$compiler$opt__config$parseOptClass(lite_raw: string): { ok: boolean; value: number } {
-        void lite_raw;
-        return (Boolean(((lite_raw) === ("0"))) ? { ok: true, value: 0 } : (Boolean(((lite_raw) === ("1"))) ? { ok: true, value: 1 } : (Boolean(((lite_raw) === ("2"))) ? { ok: true, value: 2 } : (Boolean(((lite_raw) === ("3"))) ? { ok: true, value: 3 } : (Boolean(((((lite_raw) === ("s"))) || (((lite_raw) === ("S"))))) ? { ok: true, value: 4 } : (Boolean(((((lite_raw) === ("c"))) || (((lite_raw) === ("C"))))) ? { ok: true, value: 5 } : { ok: false, value: 1 }))))));
-    }
-    void liteFn$lib$lite$compiler$opt__config$parseOptClass;
-    function liteFn$lib$lite$compiler$opt__config$failConfig(lite_base: { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean }, lite_message: string): { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean } {
-        void lite_base;
-        void lite_message;
-        return { ok: false, error: lite_message, preset: (lite_base).preset, constFold: (lite_base).constFold, branchSimplify: (lite_base).branchSimplify, deadStore: (lite_base).deadStore, blockPrune: (lite_base).blockPrune, dce: (lite_base).dce, inlineLeaves: (lite_base).inlineLeaves, inlineMaxSize: (lite_base).inlineMaxSize, optRounds: (lite_base).optRounds, emitFormat: (lite_base).emitFormat, sourceMap: (lite_base).sourceMap, preserveComments: (lite_base).preserveComments, preserveDocs: (lite_base).preserveDocs, nicheOpt: (lite_base).nicheOpt, checkArithmetic: (lite_base).checkArithmetic, checkBounds: (lite_base).checkBounds, checkFloatFinite: (lite_base).checkFloatFinite, checkUnchecked: (lite_base).checkUnchecked, debugInfo: (lite_base).debugInfo };
-    }
-    void liteFn$lib$lite$compiler$opt__config$failConfig;
-    function liteFn$lib$lite$compiler$opt__config$withSafetyFlags(lite_base: { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean }, lite_checkArithmetic: boolean, lite_checkBounds: boolean, lite_checkFloatFinite: boolean, lite_checkUnchecked: boolean, lite_debugInfo: boolean): { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean } {
-        void lite_base;
-        void lite_checkArithmetic;
-        void lite_checkBounds;
-        void lite_checkFloatFinite;
-        void lite_checkUnchecked;
-        void lite_debugInfo;
-        return { ok: (lite_base).ok, error: (lite_base).error, preset: (lite_base).preset, constFold: (lite_base).constFold, branchSimplify: (lite_base).branchSimplify, deadStore: (lite_base).deadStore, blockPrune: (lite_base).blockPrune, dce: (lite_base).dce, inlineLeaves: (lite_base).inlineLeaves, inlineMaxSize: (lite_base).inlineMaxSize, optRounds: (lite_base).optRounds, emitFormat: (lite_base).emitFormat, sourceMap: (lite_base).sourceMap, preserveComments: (lite_base).preserveComments, preserveDocs: (lite_base).preserveDocs, nicheOpt: (lite_base).nicheOpt, checkArithmetic: lite_checkArithmetic, checkBounds: lite_checkBounds, checkFloatFinite: lite_checkFloatFinite, checkUnchecked: lite_checkUnchecked, debugInfo: lite_debugInfo };
-    }
-    void liteFn$lib$lite$compiler$opt__config$withSafetyFlags;
-    function liteFn$lib$lite$compiler$opt__config$presetConfig(lite_preset: number, lite_target: string): { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean } {
-        void lite_preset;
-        void lite_target;
-        if (((lite_preset) === (5))) {
-            return { ok: true, error: "", preset: 5, constFold: false, branchSimplify: false, deadStore: false, blockPrune: false, dce: false, inlineLeaves: false, inlineMaxSize: 0n, optRounds: (-1n), emitFormat: 0, sourceMap: 0, preserveComments: false, preserveDocs: false, nicheOpt: false, checkArithmetic: true, checkBounds: true, checkFloatFinite: true, checkUnchecked: false, debugInfo: false };
-        }
-        if (((lite_preset) === (0))) {
-            const lite_defaultSm: number = (Boolean(((lite_target) === ("c"))) ? 2 : 1);
-            void lite_defaultSm;
-            return { ok: true, error: "", preset: 0, constFold: false, branchSimplify: false, deadStore: false, blockPrune: false, dce: false, inlineLeaves: false, inlineMaxSize: 0n, optRounds: 0n, emitFormat: 0, sourceMap: lite_defaultSm, preserveComments: true, preserveDocs: true, nicheOpt: false, checkArithmetic: true, checkBounds: true, checkFloatFinite: true, checkUnchecked: true, debugInfo: true };
-        }
-        if (((lite_preset) === (2))) {
-            return { ok: true, error: "", preset: 2, constFold: true, branchSimplify: true, deadStore: true, blockPrune: true, dce: true, inlineLeaves: false, inlineMaxSize: 0n, optRounds: 2n, emitFormat: 0, sourceMap: 0, preserveComments: false, preserveDocs: false, nicheOpt: true, checkArithmetic: true, checkBounds: true, checkFloatFinite: true, checkUnchecked: false, debugInfo: false };
-        }
-        if (((lite_preset) === (3))) {
-            return { ok: true, error: "", preset: 3, constFold: true, branchSimplify: true, deadStore: true, blockPrune: true, dce: true, inlineLeaves: true, inlineMaxSize: 256n, optRounds: 3n, emitFormat: 0, sourceMap: 0, preserveComments: false, preserveDocs: false, nicheOpt: true, checkArithmetic: true, checkBounds: true, checkFloatFinite: true, checkUnchecked: false, debugInfo: false };
-        }
-        if (((lite_preset) === (4))) {
-            return { ok: true, error: "", preset: 4, constFold: true, branchSimplify: true, deadStore: true, blockPrune: true, dce: true, inlineLeaves: false, inlineMaxSize: 0n, optRounds: 2n, emitFormat: 1, sourceMap: 0, preserveComments: false, preserveDocs: false, nicheOpt: true, checkArithmetic: true, checkBounds: true, checkFloatFinite: true, checkUnchecked: false, debugInfo: false };
-        }
-        return { ok: true, error: "", preset: 1, constFold: false, branchSimplify: true, deadStore: true, blockPrune: true, dce: true, inlineLeaves: false, inlineMaxSize: 0n, optRounds: 1n, emitFormat: 0, sourceMap: 0, preserveComments: false, preserveDocs: false, nicheOpt: true, checkArithmetic: true, checkBounds: true, checkFloatFinite: true, checkUnchecked: false, debugInfo: false };
-    }
-    void liteFn$lib$lite$compiler$opt__config$presetConfig;
-    function liteFn$lib$lite$compiler$opt__config$parseNonNegInt(lite_raw: string): bigint {
-        void lite_raw;
-        const lite_n = lite$textLength(lite_raw);
-        void lite_n;
-        if (((((lite_n) === (0n))) || (((lite_n) > (9n))))) {
-            return (-1n);
-        }
-        let lite_acc = 0n;
-        void lite_acc;
-        let lite_i = 0n;
-        void lite_i;
-        while (((lite_i) < (lite_n))) {
-            const lite_ch = lite$textAt(lite_raw, lite_i, 9600);
-            void lite_ch;
-            const lite_d = (Boolean(((lite_ch) === ("0"))) ? 0n : (Boolean(((lite_ch) === ("1"))) ? 1n : (Boolean(((lite_ch) === ("2"))) ? 2n : (Boolean(((lite_ch) === ("3"))) ? 3n : (Boolean(((lite_ch) === ("4"))) ? 4n : (Boolean(((lite_ch) === ("5"))) ? 5n : (Boolean(((lite_ch) === ("6"))) ? 6n : (Boolean(((lite_ch) === ("7"))) ? 7n : (Boolean(((lite_ch) === ("8"))) ? 8n : (Boolean(((lite_ch) === ("9"))) ? 9n : (-1n)))))))))));
-            void lite_d;
-            if (((lite_d) < (0n))) {
-                return (-1n);
-            }
-            lite_acc = lite$addInt(lite$multiplyInt(lite_acc, 10n, 9998), lite_d, 10003);
-            lite_i = lite$addInt(lite_i, 1n, 10022);
-        }
-        return lite_acc;
-    }
-    void liteFn$lib$lite$compiler$opt__config$parseNonNegInt;
-    function liteFn$lib$lite$compiler$opt__config$isPassFlag(lite_arg: string): boolean {
-        void lite_arg;
-        return ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((lite_arg) === ("-fconst-fold"))) || (((lite_arg) === ("-fno-const-fold"))))) || (((lite_arg) === ("-fbranch-simplify"))))) || (((lite_arg) === ("-fno-branch-simplify"))))) || (((lite_arg) === ("-fdead-store"))))) || (((lite_arg) === ("-fno-dead-store"))))) || (((lite_arg) === ("-fblock-prune"))))) || (((lite_arg) === ("-fno-block-prune"))))) || (((lite_arg) === ("-fdce"))))) || (((lite_arg) === ("-fno-dce"))))) || (((lite_arg) === ("-finline"))))) || (((lite_arg) === ("-fno-inline"))))) || (((lite_arg) === ("-fpreserve-comments"))))) || (((lite_arg) === ("-fno-preserve-comments"))))) || (((lite_arg) === ("-fpreserve-docs"))))) || (((lite_arg) === ("-fno-preserve-docs"))))) || (((lite_arg) === ("-fniche-opt"))))) || (((lite_arg) === ("-fno-niche-opt"))))) || (((lite_arg) === ("-fcheck-arithmetic"))))) || (((lite_arg) === ("-fno-check-arithmetic"))))) || (((lite_arg) === ("-fcheck-bounds"))))) || (((lite_arg) === ("-fno-check-bounds"))))) || (((lite_arg) === ("-fcheck-float-finite"))))) || (((lite_arg) === ("-fno-check-float-finite"))))) || (((lite_arg) === ("-fcheck-unchecked"))))) || (((lite_arg) === ("-fno-check-unchecked"))))) || (((lite_arg) === ("-fdebug-info"))))) || (((lite_arg) === ("-fno-debug-info"))))) || (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "-finline-limit=")))) || (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "-fopt-rounds=")));
-    }
-    void liteFn$lib$lite$compiler$opt__config$isPassFlag;
-    function liteFn$lib$lite$compiler$opt__config$effectiveOptRounds(lite_cfg: { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean }): bigint {
-        void lite_cfg;
-        const lite_hasRoundPass = (((((lite_cfg).branchSimplify) || ((lite_cfg).deadStore))) || ((lite_cfg).blockPrune));
-        void lite_hasRoundPass;
-        if ((!(lite_hasRoundPass))) {
-            return 0n;
-        }
-        return (Boolean((((lite_cfg).optRounds) < (0n))) ? 1n : (lite_cfg).optRounds);
-    }
-    void liteFn$lib$lite$compiler$opt__config$effectiveOptRounds;
-    function liteFn$lib$lite$compiler$opt__config$effectiveInlineMaxSize(lite_cfg: { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean }): bigint {
-        void lite_cfg;
-        if ((!((lite_cfg).inlineLeaves))) {
-            return 0n;
-        }
-        return (Boolean((((lite_cfg).inlineMaxSize) > (0n))) ? (lite_cfg).inlineMaxSize : 256n);
-    }
-    void liteFn$lib$lite$compiler$opt__config$effectiveInlineMaxSize;
-    function liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg: { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean }, lite_constFold: boolean, lite_branchSimplify: boolean, lite_deadStore: boolean, lite_blockPrune: boolean, lite_dce: boolean, lite_inlineLeaves: boolean, lite_inlineMaxSize: bigint, lite_optRounds: bigint, lite_emitFormat: number, lite_sourceMap: number, lite_preserveComments: boolean, lite_preserveDocs: boolean, lite_nicheOpt: boolean): { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean } {
-        void lite_cfg;
-        void lite_constFold;
-        void lite_branchSimplify;
-        void lite_deadStore;
-        void lite_blockPrune;
-        void lite_dce;
-        void lite_inlineLeaves;
-        void lite_inlineMaxSize;
-        void lite_optRounds;
-        void lite_emitFormat;
-        void lite_sourceMap;
-        void lite_preserveComments;
-        void lite_preserveDocs;
-        void lite_nicheOpt;
-        return { ok: true, error: "", preset: (lite_cfg).preset, constFold: lite_constFold, branchSimplify: lite_branchSimplify, deadStore: lite_deadStore, blockPrune: lite_blockPrune, dce: lite_dce, inlineLeaves: lite_inlineLeaves, inlineMaxSize: lite_inlineMaxSize, optRounds: lite_optRounds, emitFormat: lite_emitFormat, sourceMap: lite_sourceMap, preserveComments: lite_preserveComments, preserveDocs: lite_preserveDocs, nicheOpt: lite_nicheOpt, checkArithmetic: (lite_cfg).checkArithmetic, checkBounds: (lite_cfg).checkBounds, checkFloatFinite: (lite_cfg).checkFloatFinite, checkUnchecked: (lite_cfg).checkUnchecked, debugInfo: (lite_cfg).debugInfo };
-    }
-    void liteFn$lib$lite$compiler$opt__config$withOptFields;
-    function liteFn$lib$lite$compiler$opt__config$parseOptConfig(lite_rawArgs: string[], lite_target: string): { ok: boolean; error: string; preset: number; constFold: boolean; branchSimplify: boolean; deadStore: boolean; blockPrune: boolean; dce: boolean; inlineLeaves: boolean; inlineMaxSize: bigint; optRounds: bigint; emitFormat: number; sourceMap: number; preserveComments: boolean; preserveDocs: boolean; nicheOpt: boolean; checkArithmetic: boolean; checkBounds: boolean; checkFloatFinite: boolean; checkUnchecked: boolean; debugInfo: boolean } {
-        void lite_rawArgs;
-        void lite_target;
-        let lite_cfg = liteFn$lib$lite$compiler$opt__config$presetConfig(1, lite_target);
-        void lite_cfg;
-        let lite_hasSanitize = false;
-        void lite_hasSanitize;
-        let lite_ovArith = (-1n);
-        void lite_ovArith;
-        let lite_ovBounds = (-1n);
-        void lite_ovBounds;
-        let lite_ovFinite = (-1n);
-        void lite_ovFinite;
-        let lite_ovUnchecked = (-1n);
-        void lite_ovUnchecked;
-        let lite_ovDebug = (-1n);
-        void lite_ovDebug;
-        const lite_args: string[] = [...(lite_rawArgs)];
-        void lite_args;
-        while (((BigInt((lite_args).length)) > (0n))) {
-            const lite_arg = lite$listPopFront(lite_args, 13170);
-            void lite_arg;
-            if (((lite_arg) === ("--sanitize"))) {
-                lite_hasSanitize = true;
-            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "-O")) {
-                const lite_parsed = liteFn$lib$lite$compiler$opt__config$parseOptClass(lite$textSlice(lite_arg, 2n, lite$textLength(lite_arg), 13333));
-                void lite_parsed;
-                if ((!((lite_parsed).ok))) {
-                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (((("unsupported optimization flag ") + (lite_arg))) + (" (expected -O0, -O1, -O2, -O3, -Os, or -Oc)")));
-                }
-                lite_cfg = liteFn$lib$lite$compiler$opt__config$presetConfig((lite_parsed).value, lite_target);
-            } else if (((lite_arg) === ("--opt"))) {
-                if (((BigInt((lite_args).length)) === (0n))) {
-                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, "missing value for --opt");
-                }
-                const lite_rawOpt = lite$listPopFront(lite_args, 13768);
-                void lite_rawOpt;
-                const lite_parsed = liteFn$lib$lite$compiler$opt__config$parseOptClass(lite_rawOpt);
-                void lite_parsed;
-                if ((!((lite_parsed).ok))) {
-                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (((("unsupported optimization level ") + (lite_rawOpt))) + (" (expected 0, 1, 2, 3, s, or c)")));
-                }
-                lite_cfg = liteFn$lib$lite$compiler$opt__config$presetConfig((lite_parsed).value, lite_target);
-            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "--opt=")) {
-                const lite_rawOpt = lite$textSlice(lite_arg, 6n, lite$textLength(lite_arg), 14120);
-                void lite_rawOpt;
-                const lite_parsed = liteFn$lib$lite$compiler$opt__config$parseOptClass(lite_rawOpt);
-                void lite_parsed;
-                if ((!((lite_parsed).ok))) {
-                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (((("unsupported optimization level ") + (lite_rawOpt))) + (" (expected 0, 1, 2, 3, s, or c)")));
-                }
-                lite_cfg = liteFn$lib$lite$compiler$opt__config$presetConfig((lite_parsed).value, lite_target);
-            } else if (((lite_arg) === ("--emit-format"))) {
-                if (((BigInt((lite_args).length)) === (0n))) {
-                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, "missing value for --emit-format (expected pretty or compact)");
-                }
-                const lite_rawFmt = lite$listPopFront(lite_args, 14636);
-                void lite_rawFmt;
-                const lite_parsedFmt = ((Boolean(((lite_rawFmt) === ("pretty"))) ? { ok: true, value: 0 } : (Boolean(((lite_rawFmt) === ("compact"))) ? { ok: true, value: 1 } : { ok: false, value: 0 })));
-                void lite_parsedFmt;
-                if ((!((lite_parsedFmt).ok))) {
-                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (((("unsupported --emit-format ") + (lite_rawFmt))) + (" (expected pretty or compact)")));
-                }
-                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_parsedFmt).value, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
-            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "--emit-format=")) {
-                const lite_rawFmt = lite$textSlice(lite_arg, 14n, lite$textLength(lite_arg), 15194);
-                void lite_rawFmt;
-                const lite_parsedFmt = ((Boolean(((lite_rawFmt) === ("pretty"))) ? { ok: true, value: 0 } : (Boolean(((lite_rawFmt) === ("compact"))) ? { ok: true, value: 1 } : { ok: false, value: 0 })));
-                void lite_parsedFmt;
-                if ((!((lite_parsedFmt).ok))) {
-                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (((("unsupported --emit-format ") + (lite_rawFmt))) + (" (expected pretty or compact)")));
-                }
-                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_parsedFmt).value, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
-            } else if (((lite_arg) === ("--source-map"))) {
-                if (((BigInt((lite_args).length)) === (0n))) {
-                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, "missing value for --source-map (expected none, comments, or lines)");
-                }
-                const lite_rawSm = lite$listPopFront(lite_args, 15913);
-                void lite_rawSm;
-                const lite_parsedSm = ((Boolean(((lite_rawSm) === ("none"))) ? { ok: true, value: 0 } : (Boolean(((lite_rawSm) === ("comments"))) ? { ok: true, value: 1 } : (Boolean(((lite_rawSm) === ("lines"))) ? { ok: true, value: 2 } : { ok: false, value: 0 }))));
-                void lite_parsedSm;
-                if ((!((lite_parsedSm).ok))) {
-                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (((("unsupported --source-map ") + (lite_rawSm))) + (" (expected none, comments, or lines)")));
-                }
-                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_parsedSm).value, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
-            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "--source-map=")) {
-                const lite_rawSm = lite$textSlice(lite_arg, 13n, lite$textLength(lite_arg), 16474);
-                void lite_rawSm;
-                const lite_parsedSm = ((Boolean(((lite_rawSm) === ("none"))) ? { ok: true, value: 0 } : (Boolean(((lite_rawSm) === ("comments"))) ? { ok: true, value: 1 } : (Boolean(((lite_rawSm) === ("lines"))) ? { ok: true, value: 2 } : { ok: false, value: 0 }))));
-                void lite_parsedSm;
-                if ((!((lite_parsedSm).ok))) {
-                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (((("unsupported --source-map ") + (lite_rawSm))) + (" (expected none, comments, or lines)")));
-                }
-                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_parsedSm).value, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
-            } else if (((((lite_arg) === ("-fconst-fold"))) || (((lite_arg) === ("-fno-const-fold"))))) {
-                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, ((lite_arg) === ("-fconst-fold")), (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
-            } else if (((((lite_arg) === ("-fbranch-simplify"))) || (((lite_arg) === ("-fno-branch-simplify"))))) {
-                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, ((lite_arg) === ("-fbranch-simplify")), (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
-            } else if (((((lite_arg) === ("-fdead-store"))) || (((lite_arg) === ("-fno-dead-store"))))) {
-                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, ((lite_arg) === ("-fdead-store")), (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
-            } else if (((((lite_arg) === ("-fblock-prune"))) || (((lite_arg) === ("-fno-block-prune"))))) {
-                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, ((lite_arg) === ("-fblock-prune")), (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
-            } else if (((((lite_arg) === ("-fdce"))) || (((lite_arg) === ("-fno-dce"))))) {
-                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, ((lite_arg) === ("-fdce")), (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
-            } else if (((lite_arg) === ("-finline"))) {
-                const lite_lim = (Boolean((((lite_cfg).inlineMaxSize) > (0n))) ? (lite_cfg).inlineMaxSize : 256n);
-                void lite_lim;
-                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, true, lite_lim, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
-            } else if (((lite_arg) === ("-fno-inline"))) {
-                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, false, 0n, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
-            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "-finline-limit=")) {
-                const lite_rawN = lite$textSlice(lite_arg, 15n, lite$textLength(lite_arg), 19292);
-                void lite_rawN;
-                const lite_n = liteFn$lib$lite$compiler$opt__config$parseNonNegInt(lite_rawN);
-                void lite_n;
-                if (((lite_n) < (0n))) {
-                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (((("invalid -finline-limit value ") + (lite_rawN))) + (" (expected non-negative integer)")));
-                }
-                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, ((lite_n) > (0n)), lite_n, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
-            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "-fopt-rounds=")) {
-                const lite_rawN = lite$textSlice(lite_arg, 13n, lite$textLength(lite_arg), 19814);
-                void lite_rawN;
-                const lite_n = liteFn$lib$lite$compiler$opt__config$parseNonNegInt(lite_rawN);
-                void lite_n;
-                if (((((lite_n) < (0n))) || (((lite_n) > (8n))))) {
-                    return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (((("invalid -fopt-rounds value ") + (lite_rawN))) + (" (expected 0..8)")));
-                }
-                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, lite_n, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
-            } else if (((((lite_arg) === ("-fpreserve-comments"))) || (((lite_arg) === ("-fno-preserve-comments"))))) {
-                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, ((lite_arg) === ("-fpreserve-comments")), (lite_cfg).preserveDocs, (lite_cfg).nicheOpt);
-            } else if (((((lite_arg) === ("-fpreserve-docs"))) || (((lite_arg) === ("-fno-preserve-docs"))))) {
-                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, ((lite_arg) === ("-fpreserve-docs")), (lite_cfg).nicheOpt);
-            } else if (((((lite_arg) === ("-fniche-opt"))) || (((lite_arg) === ("-fno-niche-opt"))))) {
-                lite_cfg = liteFn$lib$lite$compiler$opt__config$withOptFields(lite_cfg, (lite_cfg).constFold, (lite_cfg).branchSimplify, (lite_cfg).deadStore, (lite_cfg).blockPrune, (lite_cfg).dce, (lite_cfg).inlineLeaves, (lite_cfg).inlineMaxSize, (lite_cfg).optRounds, (lite_cfg).emitFormat, (lite_cfg).sourceMap, (lite_cfg).preserveComments, (lite_cfg).preserveDocs, ((lite_arg) === ("-fniche-opt")));
-            } else if (((lite_arg) === ("-fcheck-arithmetic"))) {
-                lite_ovArith = 1n;
-            } else if (((lite_arg) === ("-fno-check-arithmetic"))) {
-                lite_ovArith = 0n;
-            } else if (((lite_arg) === ("-fcheck-bounds"))) {
-                lite_ovBounds = 1n;
-            } else if (((lite_arg) === ("-fno-check-bounds"))) {
-                lite_ovBounds = 0n;
-            } else if (((lite_arg) === ("-fcheck-float-finite"))) {
-                lite_ovFinite = 1n;
-            } else if (((lite_arg) === ("-fno-check-float-finite"))) {
-                lite_ovFinite = 0n;
-            } else if (((lite_arg) === ("-fcheck-unchecked"))) {
-                lite_ovUnchecked = 1n;
-            } else if (((lite_arg) === ("-fno-check-unchecked"))) {
-                lite_ovUnchecked = 0n;
-            } else if (((lite_arg) === ("-fdebug-info"))) {
-                lite_ovDebug = 1n;
-            } else if (((lite_arg) === ("-fno-debug-info"))) {
-                lite_ovDebug = 0n;
-            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "-f")) {
-                return liteFn$lib$lite$compiler$opt__config$failConfig(lite_cfg, (("unsupported optimization pass flag ") + (lite_arg)));
-            } else if (((((((((((lite_arg) === ("--builtin-mode"))) || (((lite_arg) === ("--name"))))) || (((lite_arg) === ("--root"))))) || (((lite_arg) === ("--out"))))) || (((lite_arg) === ("--trace-json"))))) {
-                if (((BigInt((lite_args).length)) > (0n))) {
-                    const lite__skip = lite$listPopFront(lite_args, 22203);
-                    void lite__skip;
-                }
-            }
-        }
-        const lite_resArith = (Boolean(((lite_ovArith) >= (0n))) ? ((lite_ovArith) === (1n)) : (Boolean(lite_hasSanitize) ? true : (lite_cfg).checkArithmetic));
-        void lite_resArith;
-        const lite_resBounds = (Boolean(((lite_ovBounds) >= (0n))) ? ((lite_ovBounds) === (1n)) : (Boolean(lite_hasSanitize) ? true : (lite_cfg).checkBounds));
-        void lite_resBounds;
-        const lite_resFinite = (Boolean(((lite_ovFinite) >= (0n))) ? ((lite_ovFinite) === (1n)) : (Boolean(lite_hasSanitize) ? true : (lite_cfg).checkFloatFinite));
-        void lite_resFinite;
-        const lite_resUnchecked = (Boolean(((lite_ovUnchecked) >= (0n))) ? ((lite_ovUnchecked) === (1n)) : (Boolean(lite_hasSanitize) ? true : (lite_cfg).checkUnchecked));
-        void lite_resUnchecked;
-        const lite_resDebug = (Boolean(((lite_ovDebug) >= (0n))) ? ((lite_ovDebug) === (1n)) : (Boolean(lite_hasSanitize) ? true : (lite_cfg).debugInfo));
-        void lite_resDebug;
-        return liteFn$lib$lite$compiler$opt__config$withSafetyFlags(lite_cfg, lite_resArith, lite_resBounds, lite_resFinite, lite_resUnchecked, lite_resDebug);
-    }
-    void liteFn$lib$lite$compiler$opt__config$parseOptConfig;
-    function liteFn$internal$project$findRepoRootFrom(lite_startPath: string): string {
-        void lite_startPath;
-        if (((lite_startPath) === (""))) {
-            return "";
-        }
-        let lite_dir = liteFn$lib$core$path$normalize(lite_startPath);
-        void lite_dir;
-        if (((lite$fileKind(lite_dir)) !== (lite$m$lib$core$file$FILE_KIND_DIR))) {
-            lite_dir = (liteFn$lib$core$path$resolve(lite_dir, ".."));
-        }
-        let lite_steps = 0n;
-        void lite_steps;
-        while (((lite_steps) < (16n))) {
-            const lite_versionsPath = liteFn$lib$core$path$resolve(lite_dir, "config/versions.json");
-            void lite_versionsPath;
-            if (((lite$fileKind(lite_versionsPath)) === (lite$m$lib$core$file$FILE_KIND_FILE))) {
-                return lite_dir;
-            }
-            const lite_next = (liteFn$lib$core$path$resolve(lite_dir, ".."));
-            void lite_next;
-            if (((lite_next) === (lite_dir))) {
-                break;
-            }
-            lite_dir = lite_next;
-            lite_steps = lite$addInt(lite_steps, 1n, 944);
-        }
-        return "";
-    }
-    void liteFn$internal$project$findRepoRootFrom;
-    function liteFn$internal$project$findRepoRoot(): string {
-        const lite_root = liteFn$internal$project$findRepoRootFrom(lite$processEntryPath());
-        void lite_root;
-        if (((lite_root) !== (""))) {
-            return lite_root;
-        }
-        return liteFn$internal$project$findRepoRootFrom(lite$processCwd());
-    }
-    void liteFn$internal$project$findRepoRoot;
-    function liteFn$internal$project$readComponentVersionAt(lite_root: string, lite_component: string): string {
-        void lite_root;
-        void lite_component;
-        if (((lite_root) === (""))) {
-            return "unassigned";
-        }
-        const lite_versionsPath = liteFn$lib$core$path$resolve(lite_root, "config/versions.json");
-        void lite_versionsPath;
-        const lite_readRes = (lite$fileReadText(lite_versionsPath));
-        void lite_readRes;
-        if ((!((lite_readRes).ok))) {
-            return "unassigned";
-        }
-        const lite_found = liteFn$lib$data$json$readFieldString((lite_readRes).text, 0n, lite_component);
-        void lite_found;
-        if ((((!((lite_found).found))) || ((!((lite_found).ok))))) {
-            return "unassigned";
-        }
-        return (lite_found).value;
-    }
-    void liteFn$internal$project$readComponentVersionAt;
-    function liteFn$internal$project$relativeToRoot(lite_root: string, lite_targetPath: string): string {
-        void lite_root;
-        void lite_targetPath;
-        if (((lite_targetPath) === (""))) {
-            return "";
-        }
-        const lite_rpTarget = lite$fileRealPath(lite_targetPath);
-        void lite_rpTarget;
-        const lite_canonTarget = (Boolean((lite_rpTarget).ok) ? (lite_rpTarget).path : liteFn$lib$core$path$normalize(lite_targetPath));
-        void lite_canonTarget;
-        if (((lite_root) === (""))) {
-            return lite_canonTarget;
-        }
-        const lite_rpRoot = lite$fileRealPath(lite_root);
-        void lite_rpRoot;
-        const lite_canonRoot = (Boolean((lite_rpRoot).ok) ? (lite_rpRoot).path : liteFn$lib$core$path$normalize(lite_root));
-        void lite_canonRoot;
-        const lite_prefix = (Boolean(liteFn$lib$type$string$tp_String_op_endsWith(lite_canonRoot, "/")) ? lite_canonRoot : ((lite_canonRoot) + ("/")));
-        void lite_prefix;
-        if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_canonTarget, 0n, lite_prefix)) {
-            return lite$textSlice(lite_canonTarget, lite$textLength(lite_prefix), lite$textLength(lite_canonTarget), 2668);
-        }
-        return lite_canonTarget;
-    }
-    void liteFn$internal$project$relativeToRoot;
-    function liteFn$internal$project$classifyArtifactKind(lite_relEntry: string): string {
-        void lite_relEntry;
-        if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_relEntry, 0n, "dist/tools/")) {
-            return (Boolean(liteFn$lib$type$string$tp_String_op_endsWith(lite_relEntry, ".ts")) ? "ignited-ts" : "ignited-c");
-        }
-        if (((lite_relEntry) === ("compiler/bootstrap/igniter.ts"))) {
-            return "bootstrap-igniter-ts";
-        }
-        if (((((lite_relEntry) === ("dist/bootstrap/igniter-c"))) || (((lite_relEntry) === ("compiler/bootstrap/igniter-c"))))) {
-            return "bootstrap-igniter-c";
-        }
-        if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_relEntry, 0n, "dist/bootstrap/")) {
-            return (Boolean(liteFn$lib$type$string$tp_String_op_endsWith(lite_relEntry, ".ts")) ? "bootstrap-compiler-ts" : "bootstrap-compiler-c");
-        }
-        if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_relEntry, 0n, "dist/compiler-cache/")) {
-            return "cached-compiler-ts";
-        }
-        if (((liteFn$lib$type$string$tp_String_op_endsWith(lite_relEntry, ".ts")) || (liteFn$lib$type$string$tp_String_op_endsWith(lite_relEntry, ".js")))) {
-            return "ts-script";
-        }
-        if (((lite_relEntry) === (""))) {
-            return "unknown";
-        }
-        return "native";
-    }
-    void liteFn$internal$project$classifyArtifactKind;
-    function liteFn$internal$project$shortHash(lite_hex: string): string {
-        void lite_hex;
-        if (((lite_hex) === (""))) {
-            return "unknown";
-        }
-        if (((lite$textLength(lite_hex)) <= (12n))) {
-            return lite_hex;
-        }
-        return lite$textSlice(lite_hex, 0n, 12n, 3824);
-    }
-    void liteFn$internal$project$shortHash;
-    function liteFn$internal$project$readSeedMeta(lite_root: string): { target: string; recorded: string; igniterSha256: string; sourceSha256: string; artifactSha256: string } {
-        void lite_root;
-        if (((lite_root) === (""))) {
-            return { target: "", recorded: "", igniterSha256: "", sourceSha256: "", artifactSha256: "" };
-        }
-        const lite_seedRead = liteFn$lib$core$file$readText(liteFn$lib$core$path$resolve(lite_root, "compiler/bootstrap/seed.ts"));
-        void lite_seedRead;
-        if ((!((lite_seedRead).ok))) {
-            return { target: "", recorded: "", igniterSha256: "", sourceSha256: "", artifactSha256: "" };
-        }
-        const lite_brace = liteFn$lib$type$string$tp_String_op_indexOf((lite_seedRead).text, "{", 0n);
-        void lite_brace;
-        if (((lite_brace) < (0n))) {
-            return { target: "", recorded: "", igniterSha256: "", sourceSha256: "", artifactSha256: "" };
-        }
-        const lite_tgt = liteFn$lib$data$json$readFieldString((lite_seedRead).text, lite_brace, "target");
-        void lite_tgt;
-        const lite_rec = liteFn$lib$data$json$readFieldString((lite_seedRead).text, lite_brace, "recorded");
-        void lite_rec;
-        const lite_ign = liteFn$lib$data$json$readFieldString((lite_seedRead).text, lite_brace, "igniterSha256");
-        void lite_ign;
-        const lite_src = liteFn$lib$data$json$readFieldString((lite_seedRead).text, lite_brace, "sourceSha256");
-        void lite_src;
-        const lite_art = liteFn$lib$data$json$readFieldString((lite_seedRead).text, lite_brace, "artifactSha256");
-        void lite_art;
-        return { target: (Boolean((((lite_tgt).found) && ((lite_tgt).ok))) ? (lite_tgt).value : ""), recorded: (Boolean((((lite_rec).found) && ((lite_rec).ok))) ? (lite_rec).value : ""), igniterSha256: (Boolean((((lite_ign).found) && ((lite_ign).ok))) ? (lite_ign).value : ""), sourceSha256: (Boolean((((lite_src).found) && ((lite_src).ok))) ? (lite_src).value : ""), artifactSha256: (Boolean((((lite_art).found) && ((lite_art).ok))) ? (lite_art).value : "") };
-    }
-    void liteFn$internal$project$readSeedMeta;
-    function liteFn$internal$project$readToolProvenance(lite_root: string, lite_relEntry: string, lite_kind: string): { target: string; artifactSha256: string; compilerArtifactSha256: string; compilerSourceSha256: string; source: string; moduleCount: bigint } {
-        void lite_root;
-        void lite_relEntry;
-        void lite_kind;
-        if (((((lite_root) === (""))) || ((((((lite_kind) !== ("ignited-ts"))) && (((lite_kind) !== ("ignited-c")))))))) {
-            return { target: "", artifactSha256: "", compilerArtifactSha256: "", compilerSourceSha256: "", source: "", moduleCount: 0n };
-        }
-        const lite_prefixLen = 11n;
-        void lite_prefixLen;
-        const lite_toolName = (Boolean(liteFn$lib$type$string$tp_String_op_endsWith(lite_relEntry, ".ts")) ? lite$textSlice(lite_relEntry, lite_prefixLen, lite$subtractInt(lite$textLength(lite_relEntry), 3n, 5931), 5896) : lite$textSlice(lite_relEntry, lite_prefixLen, lite$textLength(lite_relEntry), 5966));
-        void lite_toolName;
-        const lite_provRead = liteFn$lib$core$file$readText(liteFn$lib$core$path$resolve(lite_root, (((("dist/tools/") + (lite_toolName))) + (".provenance.json"))));
-        void lite_provRead;
-        if ((((!((lite_provRead).ok))) || ((!((liteFn$lib$data$json$validate((lite_provRead).text)).ok))))) {
-            return { target: "", artifactSha256: "", compilerArtifactSha256: "", compilerSourceSha256: "", source: "", moduleCount: 0n };
-        }
-        const lite_provText = (lite_provRead).text;
-        void lite_provText;
-        const lite_tgt = liteFn$lib$data$json$readFieldString(lite_provText, 0n, "target");
-        void lite_tgt;
-        const lite_art = liteFn$lib$data$json$readFieldString(lite_provText, 0n, "artifactSha256");
-        void lite_art;
-        const lite_cArt = liteFn$lib$data$json$readFieldString(lite_provText, 0n, "compilerArtifactSha256");
-        void lite_cArt;
-        const lite_cSrc = liteFn$lib$data$json$readFieldString(lite_provText, 0n, "compilerSourceSha256");
-        void lite_cSrc;
-        let lite_srcPath = "";
-        void lite_srcPath;
-        let lite_depCount = 0n;
-        void lite_depCount;
-        const lite_depsField: { found: boolean; valuePos: bigint } = liteFn$lib$data$json$findField(lite_provText, 0n, "dependencies");
-        void lite_depsField;
-        if (lite_depsField.found) {
-            const lite_offsets: bigint[] = [...(liteFn$lib$data$json$arrayOffsets(lite_provText, lite_depsField.valuePos))];
-            void lite_offsets;
-            lite_depCount = BigInt((lite_offsets).length);
-            if (((lite_depCount) > (0n))) {
-                const lite_firstPath = liteFn$lib$data$json$readFieldString(lite_provText, lite$listAt(lite_offsets, 0n, 6935), "path");
-                void lite_firstPath;
-                if ((((lite_firstPath).found) && ((lite_firstPath).ok))) {
-                    lite_srcPath = (lite_firstPath).value;
-                }
-            }
-        }
-        return { target: (Boolean((((lite_tgt).found) && ((lite_tgt).ok))) ? (lite_tgt).value : ""), artifactSha256: (Boolean((((lite_art).found) && ((lite_art).ok))) ? (lite_art).value : ""), compilerArtifactSha256: (Boolean((((lite_cArt).found) && ((lite_cArt).ok))) ? (lite_cArt).value : ""), compilerSourceSha256: (Boolean((((lite_cSrc).found) && ((lite_cSrc).ok))) ? (lite_cSrc).value : ""), source: lite_srcPath, moduleCount: lite_depCount };
-    }
-    void liteFn$internal$project$readToolProvenance;
-    function liteFn$internal$project$printVersionMeta(lite_label: string, lite_component: string, lite_asJson: boolean): void {
-        void lite_label;
-        void lite_component;
-        void lite_asJson;
-        const lite_root = liteFn$internal$project$findRepoRoot();
-        void lite_root;
-        const lite_version = liteFn$internal$project$readComponentVersionAt(lite_root, lite_component);
-        void lite_version;
-        const lite_compilerVersion = liteFn$internal$project$readComponentVersionAt(lite_root, "compiler");
-        void lite_compilerVersion;
-        const lite_runtimeVersion = liteFn$internal$project$readComponentVersionAt(lite_root, "runtime");
-        void lite_runtimeVersion;
-        const lite_rawEntryPath = lite$processEntryPath();
-        void lite_rawEntryPath;
-        const lite_entryPath = (Boolean(((((lite_rawEntryPath) !== (""))) && ((lite$fileRealPath(lite_rawEntryPath)).ok))) ? lite_rawEntryPath : lite$processExecPath());
-        void lite_entryPath;
-        const lite_relEntry = liteFn$internal$project$relativeToRoot(lite_root, lite_entryPath);
-        void lite_relEntry;
-        const lite_kind = liteFn$internal$project$classifyArtifactKind(lite_relEntry);
-        void lite_kind;
-        const lite_seed = liteFn$internal$project$readSeedMeta(lite_root);
-        void lite_seed;
-        const lite_prov = liteFn$internal$project$readToolProvenance(lite_root, lite_relEntry, lite_kind);
-        void lite_prov;
-        const lite_target = (Boolean((((lite_prov).target) !== (""))) ? (lite_prov).target : (Boolean(((lite_kind) === ("bootstrap-igniter-c"))) ? "c" : (Boolean((((lite_seed).target) !== (""))) ? (lite_seed).target : "ts")));
-        void lite_target;
-        let lite_artSha = (lite_prov).artifactSha256;
-        void lite_artSha;
-        if (((((lite_artSha) === (""))) && (((lite_entryPath) !== (""))))) {
-            const lite_hashed = (lite$cryptoDigestFile("sha256", lite_entryPath));
-            void lite_hashed;
-            if ((lite_hashed).ok) {
-                lite_artSha = (lite_hashed).hex;
-            }
-        }
-        const lite_source = (Boolean((((lite_prov).source) !== (""))) ? (lite_prov).source : (Boolean(((((lite_kind) === ("bootstrap-igniter-ts"))) || (((lite_kind) === ("bootstrap-igniter-c"))))) ? "tools/src/ignite.lts" : ""));
-        void lite_source;
-        const lite_rtVer = lite$processRuntimeVersion();
-        void lite_rtVer;
-        const lite_hostRuntime = (Boolean(((lite_rtVer) === ("c11"))) ? "c11" : (("node ") + (lite_rtVer)));
-        void lite_hostRuntime;
-        if (lite_asJson) {
-            const lite_out = (((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((("{\n  \"command\": ") + (liteFn$lib$data$json$quoteString(lite_label)))) + (",\n"))) + ("  \"component\": "))) + (liteFn$lib$data$json$quoteString(lite_component)))) + (",\n"))) + ("  \"version\": "))) + (liteFn$lib$data$json$quoteString(lite_version)))) + (",\n"))) + ("  \"kind\": "))) + (liteFn$lib$data$json$quoteString(lite_kind)))) + (",\n"))) + ("  \"target\": "))) + (liteFn$lib$data$json$quoteString(lite_target)))) + (",\n"))) + ("  \"compilerVersion\": "))) + (liteFn$lib$data$json$quoteString(lite_compilerVersion)))) + (",\n"))) + ("  \"runtimeVersion\": "))) + (liteFn$lib$data$json$quoteString(lite_runtimeVersion)))) + (",\n"))) + ("  \"artifact\": "))) + (liteFn$lib$data$json$quoteString(lite_relEntry)))) + (",\n"))) + ("  \"artifactSha256\": "))) + (liteFn$lib$data$json$quoteString(lite_artSha)))) + (",\n"))) + ("  \"source\": "))) + (liteFn$lib$data$json$quoteString(lite_source)))) + (",\n"))) + ("  \"modules\": "))) + (liteFn$lib$type$int$tp_SignedInt64_op_toText((lite_prov).moduleCount)))) + (",\n"))) + ("  \"compilerArtifactSha256\": "))) + (liteFn$lib$data$json$quoteString((lite_prov).compilerArtifactSha256)))) + (",\n"))) + ("  \"compilerSourceSha256\": "))) + (liteFn$lib$data$json$quoteString((lite_prov).compilerSourceSha256)))) + (",\n"))) + ("  \"seedArtifactSha256\": "))) + (liteFn$lib$data$json$quoteString((lite_seed).artifactSha256)))) + (",\n"))) + ("  \"seedSourceSha256\": "))) + (liteFn$lib$data$json$quoteString((lite_seed).sourceSha256)))) + (",\n"))) + ("  \"seedIgniterSha256\": "))) + (liteFn$lib$data$json$quoteString((lite_seed).igniterSha256)))) + (",\n"))) + ("  \"seedRecorded\": "))) + (liteFn$lib$data$json$quoteString((lite_seed).recorded)))) + (",\n"))) + ("  \"hostRuntime\": "))) + (liteFn$lib$data$json$quoteString(lite_hostRuntime)))) + (",\n"))) + ("  \"platform\": "))) + (liteFn$lib$data$json$quoteString(lite$processPlatform())))) + (",\n"))) + ("  \"arch\": "))) + (liteFn$lib$data$json$quoteString(lite$processArch())))) + ("\n"))) + ("}"));
-            void lite_out;
-            lite$emit(lite_out + "\n");
-            return;
-        }
-        lite$emit(((((lite_label) + (" "))) + (lite_version)) + "\n");
-        lite$emit((((((((("kind: ") + (lite_kind))) + (" (target: "))) + (lite_target))) + (")")) + "\n");
-        lite$emit((((((("component: ") + (lite_component))) + (" "))) + (lite_version)) + "\n");
-        const lite_compilerDetail = (Boolean((((lite_seed).artifactSha256) !== (""))) ? ((((((((" (seed: ") + (liteFn$internal$project$shortHash((lite_seed).artifactSha256)))) + (((Boolean((((lite_seed).igniterSha256) !== (""))) ? ((", igniter: ") + (liteFn$internal$project$shortHash((lite_seed).igniterSha256))) : ""))))) + (((Boolean((((lite_seed).recorded) !== (""))) ? ((", recorded: ") + ((lite_seed).recorded)) : ""))))) + (")")) : "");
-        void lite_compilerDetail;
-        lite$emit((((("compiler: ") + (lite_compilerVersion))) + (lite_compilerDetail)) + "\n");
-        lite$emit((("runtime: ") + (lite_runtimeVersion)) + "\n");
-        if (((lite_relEntry) !== (""))) {
-            const lite_artDetail = (Boolean(((lite_artSha) !== (""))) ? ((((" (sha256: ") + (liteFn$internal$project$shortHash(lite_artSha)))) + (")")) : "");
-            void lite_artDetail;
-            lite$emit((((("artifact: ") + (lite_relEntry))) + (lite_artDetail)) + "\n");
-        }
-        if (((lite_source) !== (""))) {
-            const lite_srcMeta: string[] = [];
-            void lite_srcMeta;
-            if ((((lite_prov).moduleCount) > (0n))) {
-                void (lite_srcMeta.push(((liteFn$lib$type$int$tp_SignedInt64_op_toText((lite_prov).moduleCount)) + (" modules"))));
-            }
-            if ((((lite_prov).compilerArtifactSha256) !== (""))) {
-                void (lite_srcMeta.push((("built-by: ") + (liteFn$internal$project$shortHash((lite_prov).compilerArtifactSha256)))));
-            }
-            const lite_srcSuffix = (Boolean(((BigInt((lite_srcMeta).length)) > (0n))) ? ((((" (") + (liteFn$lib$type$list$tp_List_op_join(lite_srcMeta, ", ")))) + (")")) : "");
-            void lite_srcSuffix;
-            lite$emit((((("source: ") + (lite_source))) + (lite_srcSuffix)) + "\n");
-        }
-        lite$emit((((((((((((("host: ") + (lite_hostRuntime))) + (" ("))) + (lite$processPlatform()))) + ("/"))) + (lite$processArch()))) + (")")) + "\n");
-    }
-    void liteFn$internal$project$printVersionMeta;
-    function liteFn$internal$project$handleNamedVersionFlag(lite_args: string[], lite_component: string, lite_label: string): void {
-        void lite_args;
-        void lite_component;
-        void lite_label;
-        const lite_argCount = BigInt((lite_args).length);
-        void lite_argCount;
-        if (((((lite_argCount) > (0n))) && (((lite$listAt(lite_args, 0n, 11932)) === ("--version"))))) {
-            if (((lite_argCount) === (1n))) {
-                liteFn$internal$project$printVersionMeta(lite_label, lite_component, false);
-                lite$exit(0n);
-            }
-            if (((((lite_argCount) === (2n))) && (((lite$listAt(lite_args, 1n, 12102)) === ("--json"))))) {
-                liteFn$internal$project$printVersionMeta(lite_label, lite_component, true);
-                lite$exit(0n);
-            }
-            lite$reportError((((("Usage: ") + (lite_label))) + (" --version [--json]")));
-            lite$exit(2n);
-        }
-    }
-    void liteFn$internal$project$handleNamedVersionFlag;
-    function liteFn$internal$project$nodeExecPath(): string {
-        const lite_envNode = lite$processEnvGet("LITE_NODE");
-        void lite_envNode;
-        if ((((lite_envNode).found) && ((((lite_envNode).value) !== (""))))) {
-            return (lite_envNode).value;
-        }
-        const lite_exec = lite$processExecPath();
-        void lite_exec;
-        const lite_base = liteFn$lib$core$path$baseName(lite_exec);
-        void lite_base;
-        if (((((lite_base) === ("node"))) || (((lite_base) === ("node.exe"))))) {
-            return lite_exec;
-        }
-        return "node";
-    }
-    void liteFn$internal$project$nodeExecPath;
-    function liteFn$lib$lite$compiler$c__literals$intLiteralCode(lite_value: bigint, lite_negative: boolean, lite_digits: string): string {
-        void lite_value;
-        void lite_negative;
-        void lite_digits;
-        return (Boolean(((lite_value) === ((-9223372036854775808n)))) ? "INT64_MIN" : (Boolean(((lite_value) === (0n))) ? "INT64_C(0)" : (Boolean(lite_negative) ? (((("(-INT64_C(") + (lite_digits))) + ("))")) : (((("INT64_C(") + (lite_digits))) + (")")))));
-    }
-    void liteFn$lib$lite$compiler$c__literals$intLiteralCode;
-    function liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_value: string): string {
-        void lite_value;
-        const lite_size = lite$textLength(lite_value);
-        void lite_size;
-        let lite_out: { chunks: string[] } = { chunks: [] };
-        void lite_out;
-        void ((() => {
-            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\""));
-            return undefined;
-        })());
-        let lite_runStart = 0n;
-        void lite_runStart;
-        let lite_position = 0n;
-        void lite_position;
-        while (((lite_position) < (lite_size))) {
-            const lite_ch = lite$textAt(lite_value, lite_position, 918);
-            void lite_ch;
-            let lite_esc = "";
-            void lite_esc;
-            if (((lite_ch) === ("\\"))) {
-                lite_esc = "\\\\";
-            } else if (((lite_ch) === ("\""))) {
-                lite_esc = "\\\"";
-            } else if (((lite_ch) === ("?"))) {
-                lite_esc = "\\?";
-            } else if (((lite_ch) === ("\n"))) {
-                lite_esc = "\\n";
-            } else if (((lite_ch) === ("\r"))) {
-                lite_esc = "\\r";
-            } else if (((lite_ch) === ("\t"))) {
-                lite_esc = "\\t";
-            }
-            if (((lite_esc) !== (""))) {
-                if (((lite_position) > (lite_runStart))) {
-                    void ((() => {
-                        const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                        void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_value, lite_runStart, lite_position, 1297)));
-                        return undefined;
-                    })());
-                }
-                void ((() => {
-                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite_esc));
-                    return undefined;
-                })());
-                lite_runStart = lite$addInt(lite_position, 1n, 1392);
-            }
-            lite_position = lite$addInt(lite_position, 1n, 1424);
-        }
-        if (((lite_runStart) === (0n))) {
-            return (((("\"") + (lite_value))) + ("\""));
-        }
-        if (((lite_runStart) < (lite_size))) {
-            void ((() => {
-                const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_value, lite_runStart, lite_size, 1535)));
-                return undefined;
-            })());
-        }
-        void ((() => {
-            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\""));
-            return undefined;
-        })());
-        return (liteFn$lib$type$list$tp_List_op_join(lite_out.chunks, ""));
-    }
-    void liteFn$lib$lite$compiler$c__literals$textLiteralCode;
-    function liteFn$lib$lite$compiler$c__literals$strLiteralCode(lite_value: string): string {
-        void lite_value;
-        if (((lite$textLength(lite_value)) <= (14n))) {
-            const lite_utf8Len = BigInt(((lite$unicodeUtf8Encode(lite_value))).length);
-            void lite_utf8Len;
-            if (((lite_utf8Len) <= (14n))) {
-                return (((((((("LT_STR_SSO(") + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_value)))) + (", "))) + ((String(lite_utf8Len))))) + (")"));
-            }
-        }
-        return (((((((("LT_STR_LIT(") + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_value)))) + (", "))) + (liteFn$lib$type$int$tp_SignedInt64_op_toText(lite$textLength(lite_value))))) + (")"));
-    }
-    void liteFn$lib$lite$compiler$c__literals$strLiteralCode;
-    function liteFn$lib$lite$compiler$c__literals$uintLiteralCode(lite_digits: string): string {
-        void lite_digits;
-        return (Boolean(((((lite_digits) === ("0"))) || (((lite_digits) === (""))))) ? "UINT64_C(0)" : (((("UINT64_C(") + (lite_digits))) + (")")));
-    }
-    void liteFn$lib$lite$compiler$c__literals$uintLiteralCode;
-    function liteFn$lib$lite$compiler$c__literals$floatLiteralCode(lite_digits: string, lite_negative: boolean): string {
-        void lite_digits;
-        void lite_negative;
-        const lite_parsed = (((("lt_float_literal(") + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_digits)))) + (")"));
-        void lite_parsed;
-        return (Boolean(lite_negative) ? (((("(-") + (lite_parsed))) + (")")) : lite_parsed);
-    }
-    void liteFn$lib$lite$compiler$c__literals$floatLiteralCode;
-    function liteFn$lib$lite$compiler$c__literals$float32LiteralCode(lite_digits: string, lite_negative: boolean): string {
-        void lite_digits;
-        void lite_negative;
-        const lite_parsed = (((("lt_float32_literal(") + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_digits)))) + (")"));
-        void lite_parsed;
-        return (Boolean(lite_negative) ? (((("(-") + (lite_parsed))) + (")")) : lite_parsed);
-    }
-    void liteFn$lib$lite$compiler$c__literals$float32LiteralCode;
-    function liteFn$lib$lite$compiler$c__literals$unitEvaluationCode(lite_code: string): string {
-        void lite_code;
-        return (((("((void)(") + (lite_code))) + ("), 0)"));
-    }
-    void liteFn$lib$lite$compiler$c__literals$unitEvaluationCode;
-    const lite$m$lib$lite$compiler$c__literals$unitLiteralCode = "0";
-    void lite$m$lib$lite$compiler$c__literals$unitLiteralCode;
-    function liteFn$lib$lite$compiler$c__literals$boolLiteralCode(lite_value: boolean): string {
-        void lite_value;
-        return (Boolean(lite_value) ? "true" : "false");
-    }
-    void liteFn$lib$lite$compiler$c__literals$boolLiteralCode;
-    function liteFn$lib$lite$compiler$c__literals$listCopyCode(lite_code: string): string {
-        void lite_code;
-        return (((("lt_list_copy(") + (lite_code))) + (")"));
-    }
-    void liteFn$lib$lite$compiler$c__literals$listCopyCode;
-    function liteFn$lib$lite$compiler$c__literals$logicCode(lite_op: string, lite_left: string, lite_right: string): string {
-        void lite_op;
-        void lite_left;
-        void lite_right;
-        return (Boolean(((lite_op) === ("and"))) ? (((((((("((") + (lite_left))) + (") && ("))) + (lite_right))) + ("))")) : (((((((("((") + (lite_left))) + (") || ("))) + (lite_right))) + ("))")));
-    }
-    void liteFn$lib$lite$compiler$c__literals$logicCode;
-    function liteFn$lib$lite$compiler$c__literals$comparisonCode(lite_op: string, lite_kind: string, lite_left: string, lite_right: string): string {
-        void lite_op;
-        void lite_kind;
-        void lite_left;
-        void lite_right;
-        if (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_STRING))) {
-            return (Boolean(((lite_op) === ("=="))) ? (((((((("lt_text_eq(") + (lite_left))) + (", "))) + (lite_right))) + (")")) : (((((((("!lt_text_eq(") + (lite_left))) + (", "))) + (lite_right))) + (")")));
-        } else {
-            const lite_operator = (Boolean(((lite_op) === ("=="))) ? "==" : (Boolean(((lite_op) === ("=!="))) ? "!=" : (Boolean(((lite_op) === ("<"))) ? "<" : (Boolean(((lite_op) === ("<!"))) ? ">=" : (Boolean(((lite_op) === ("<="))) ? "<=" : (Boolean(((lite_op) === ("<!="))) ? ">" : (Boolean(((lite_op) === (">"))) ? ">" : (Boolean(((lite_op) === (">!"))) ? "<=" : (Boolean(((lite_op) === (">="))) ? ">=" : "<")))))))));
-            void lite_operator;
-            return (((((((((((("(") + (lite_left))) + (") "))) + (lite_operator))) + (" ("))) + (lite_right))) + (")"));
-        }
-    }
-    void liteFn$lib$lite$compiler$c__literals$comparisonCode;
-    function liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite_kind: string, lite_code: string): string {
-        void lite_kind;
-        void lite_code;
-        return (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8))) ? (((("lt_f8_to_f64(") + (lite_code))) + (")")) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16))) ? (((("lt_f16_to_f64(") + (lite_code))) + (")")) : (Boolean((((((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_kind)) || (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32))))) ? (((("((double)(") + (lite_code))) + ("))")) : lite_code)));
-    }
-    void liteFn$lib$lite$compiler$c__literals$floatOperandCode;
-    function liteFn$lib$lite$compiler$c__literals$float32OperandCode(lite_kind: string, lite_code: string): string {
-        void lite_kind;
-        void lite_code;
-        return (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32))) ? lite_code : (Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16))))) ? (((("((float)") + (liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite_kind, lite_code)))) + (")")) : (Boolean((((((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_kind)) || (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT))))) ? (((("((float)(") + (lite_code))) + ("))")) : lite_code)));
-    }
-    void liteFn$lib$lite$compiler$c__literals$float32OperandCode;
-    function liteFn$lib$lite$compiler$c__literals$comparisonPairCode(lite_op: string, lite_leftKind: string, lite_rightKind: string, lite_left: string, lite_right: string): string {
-        void lite_op;
-        void lite_leftKind;
-        void lite_rightKind;
-        void lite_left;
-        void lite_right;
-        return (Boolean(((liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_leftKind)) || (liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_rightKind)))) ? liteFn$lib$lite$compiler$c__literals$comparisonCode(lite_op, lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT, liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite_leftKind, lite_left), liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite_rightKind, lite_right)) : (Boolean(((liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_leftKind)) || (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_rightKind)))) ? liteFn$lib$lite$compiler$c__literals$comparisonCode(lite_op, lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64, (((("((uint64_t)(") + (lite_left))) + ("))")), (((("((uint64_t)(") + (lite_right))) + ("))"))) : liteFn$lib$lite$compiler$c__literals$comparisonCode(lite_op, lite_leftKind, lite_left, lite_right)));
-    }
-    void liteFn$lib$lite$compiler$c__literals$comparisonPairCode;
-    function liteFn$lib$lite$compiler$c__literals$floatBinaryCall(lite_helper: string, lite_op: string, lite_left: string, lite_right: string, lite_position: bigint): string {
-        void lite_helper;
-        void lite_op;
-        void lite_left;
-        void lite_right;
-        void lite_position;
-        const lite_id = (String(lite_position));
-        void lite_id;
-        return (((((((((((((((((((((((((((((((((((("(lt_arg_f_left_") + (lite_id))) + (" = "))) + (lite_left))) + (", lt_arg_f_right_"))) + (lite_id))) + (" = "))) + (lite_right))) + (", "))) + (lite_helper))) + ("(lt_arg_f_left_"))) + (lite_id))) + (", lt_arg_f_right_"))) + (lite_id))) + (", "))) + (((Boolean(((lite_op) === ("+"))) ? "0" : (Boolean(((lite_op) === ("-"))) ? "1" : (Boolean(((lite_op) === ("*"))) ? "2" : "3"))))))) + (", "))) + (lite_id))) + ("))"));
-    }
-    void liteFn$lib$lite$compiler$c__literals$floatBinaryCall;
-    function liteFn$lib$lite$compiler$c__literals$floatBinaryCode(lite_op: string, lite_left: string, lite_right: string, lite_position: bigint): string {
-        void lite_op;
-        void lite_left;
-        void lite_right;
-        void lite_position;
-        return liteFn$lib$lite$compiler$c__literals$floatBinaryCall("lt_float_op", lite_op, lite_left, lite_right, lite_position);
-    }
-    void liteFn$lib$lite$compiler$c__literals$floatBinaryCode;
-    function liteFn$lib$lite$compiler$c__literals$float8BinaryCode(lite_op: string, lite_left: string, lite_right: string, lite_position: bigint): string {
-        void lite_op;
-        void lite_left;
-        void lite_right;
-        void lite_position;
-        return liteFn$lib$lite$compiler$c__literals$floatBinaryCall("lt_float8_op", lite_op, liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8, lite_left), liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8, lite_right), lite_position);
-    }
-    void liteFn$lib$lite$compiler$c__literals$float8BinaryCode;
-    function liteFn$lib$lite$compiler$c__literals$float16BinaryCode(lite_op: string, lite_left: string, lite_right: string, lite_position: bigint): string {
-        void lite_op;
-        void lite_left;
-        void lite_right;
-        void lite_position;
-        return liteFn$lib$lite$compiler$c__literals$floatBinaryCall("lt_float16_op", lite_op, liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16, lite_left), liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16, lite_right), lite_position);
-    }
-    void liteFn$lib$lite$compiler$c__literals$float16BinaryCode;
-    function liteFn$lib$lite$compiler$c__literals$float32BinaryCode(lite_op: string, lite_left: string, lite_right: string, lite_position: bigint): string {
-        void lite_op;
-        void lite_left;
-        void lite_right;
-        void lite_position;
-        return liteFn$lib$lite$compiler$c__literals$floatBinaryCall("lt_float32_op", lite_op, liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32, lite_left), liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32, lite_right), lite_position);
-    }
-    void liteFn$lib$lite$compiler$c__literals$float32BinaryCode;
-    function liteFn$lib$lite$compiler$c__literals$floatPowerCode(lite_left: string, lite_right: string, lite_position: bigint): string {
-        void lite_left;
-        void lite_right;
-        void lite_position;
-        const lite_id = (String(lite_position));
-        void lite_id;
-        return (((((((((((((((((((((((((((("(lt_arg_f_left_") + (lite_id))) + (" = "))) + (lite_left))) + (", lt_arg_f_right_"))) + (lite_id))) + (" = "))) + (lite_right))) + (", lt_float_power(lt_arg_f_left_"))) + (lite_id))) + (", lt_arg_f_right_"))) + (lite_id))) + (", "))) + (lite_id))) + ("))"));
-    }
-    void liteFn$lib$lite$compiler$c__literals$floatPowerCode;
-    function liteFn$lib$lite$compiler$c__literals$floorDivCode(lite_left: string, lite_right: string): string {
-        void lite_left;
-        void lite_right;
-        return (((((((((((((((((((((((((((("(") + (lite_left))) + (" / "))) + (lite_right))) + (" - (((("))) + (lite_left))) + (" % "))) + (lite_right))) + (") != 0) && ((("))) + (lite_left))) + (" % "))) + (lite_right))) + (") < 0) != ("))) + (lite_right))) + (" < 0))) ? 1 : 0))"));
-    }
-    void liteFn$lib$lite$compiler$c__literals$floorDivCode;
-    function liteFn$lib$lite$compiler$c__literals$floorModCode(lite_left: string, lite_right: string): string {
-        void lite_left;
-        void lite_right;
-        return (((((((((((((((((((((((((((((((("(") + (lite_left))) + (" % "))) + (lite_right))) + (" + (((("))) + (lite_left))) + (" % "))) + (lite_right))) + (") != 0) && ((("))) + (lite_left))) + (" % "))) + (lite_right))) + (") < 0) != ("))) + (lite_right))) + (" < 0))) ? "))) + (lite_right))) + (" : 0))"));
-    }
-    void liteFn$lib$lite$compiler$c__literals$floorModCode;
-    function liteFn$lib$lite$compiler$c__literals$intBinaryCallCode(lite_name: string, lite_left: string, lite_right: string, lite_position: bigint): string {
-        void lite_name;
-        void lite_left;
-        void lite_right;
-        void lite_position;
-        const lite_id = (String(lite_position));
-        void lite_id;
-        return (((((((((((((((((((((((((((((((("(lt_arg_left_") + (lite_id))) + (" = "))) + (lite_left))) + (", lt_arg_right_"))) + (lite_id))) + (" = "))) + (lite_right))) + (", "))) + (lite_name))) + ("(lt_arg_left_"))) + (lite_id))) + (", lt_arg_right_"))) + (lite_id))) + (", "))) + (lite_id))) + ("))"));
-    }
-    void liteFn$lib$lite$compiler$c__literals$intBinaryCallCode;
-    function liteFn$lib$lite$compiler$c__literals$intDivideCode(lite_left: string, lite_right: string, lite_position: bigint): string {
-        void lite_left;
-        void lite_right;
-        void lite_position;
-        return liteFn$lib$lite$compiler$c__literals$intBinaryCallCode("lite_divide_int", lite_left, lite_right, lite_position);
-    }
-    void liteFn$lib$lite$compiler$c__literals$intDivideCode;
-    function liteFn$lib$lite$compiler$c__literals$intRemainderCode(lite_left: string, lite_right: string, lite_position: bigint): string {
-        void lite_left;
-        void lite_right;
-        void lite_position;
-        return liteFn$lib$lite$compiler$c__literals$intBinaryCallCode("lite_remainder_int", lite_left, lite_right, lite_position);
-    }
-    void liteFn$lib$lite$compiler$c__literals$intRemainderCode;
-    function liteFn$lib$lite$compiler$c__literals$intFloorDivideCode(lite_left: string, lite_right: string, lite_position: bigint): string {
-        void lite_left;
-        void lite_right;
-        void lite_position;
-        return liteFn$lib$lite$compiler$c__literals$intBinaryCallCode("lite_floor_divide_int", lite_left, lite_right, lite_position);
-    }
-    void liteFn$lib$lite$compiler$c__literals$intFloorDivideCode;
-    function liteFn$lib$lite$compiler$c__literals$intFloorModuloCode(lite_left: string, lite_right: string, lite_position: bigint): string {
-        void lite_left;
-        void lite_right;
-        void lite_position;
-        return liteFn$lib$lite$compiler$c__literals$intBinaryCallCode("lite_floor_modulo_int", lite_left, lite_right, lite_position);
-    }
-    void liteFn$lib$lite$compiler$c__literals$intFloorModuloCode;
-    function liteFn$lib$lite$compiler$c__literals$intAddCode(lite_left: string, lite_right: string, lite_position: bigint): string {
-        void lite_left;
-        void lite_right;
-        void lite_position;
-        return liteFn$lib$lite$compiler$c__literals$intBinaryCallCode("lt_checked_add", lite_left, lite_right, lite_position);
-    }
-    void liteFn$lib$lite$compiler$c__literals$intAddCode;
-    function liteFn$lib$lite$compiler$c__literals$intSubtractCode(lite_left: string, lite_right: string, lite_position: bigint): string {
-        void lite_left;
-        void lite_right;
-        void lite_position;
-        return liteFn$lib$lite$compiler$c__literals$intBinaryCallCode("lt_checked_subtract", lite_left, lite_right, lite_position);
-    }
-    void liteFn$lib$lite$compiler$c__literals$intSubtractCode;
-    function liteFn$lib$lite$compiler$c__literals$intMultiplyCode(lite_left: string, lite_right: string, lite_position: bigint): string {
-        void lite_left;
-        void lite_right;
-        void lite_position;
-        return liteFn$lib$lite$compiler$c__literals$intBinaryCallCode("lt_checked_multiply", lite_left, lite_right, lite_position);
-    }
-    void liteFn$lib$lite$compiler$c__literals$intMultiplyCode;
-    function liteFn$lib$lite$compiler$c__literals$uintBinaryCallCode(lite_name: string, lite_left: string, lite_right: string, lite_position: bigint): string {
-        void lite_name;
-        void lite_left;
-        void lite_right;
-        void lite_position;
-        const lite_id = (String(lite_position));
-        void lite_id;
-        return (((((((((((((((((((((((((((((((("(lt_arg_u_left_") + (lite_id))) + (" = (uint64_t)("))) + (lite_left))) + ("), lt_arg_u_right_"))) + (lite_id))) + (" = (uint64_t)("))) + (lite_right))) + ("), "))) + (lite_name))) + ("(lt_arg_u_left_"))) + (lite_id))) + (", lt_arg_u_right_"))) + (lite_id))) + (", "))) + (lite_id))) + ("))"));
-    }
-    void liteFn$lib$lite$compiler$c__literals$uintBinaryCallCode;
-    function liteFn$lib$lite$compiler$c__literals$uintBinaryCode(lite_operator: string, lite_left: string, lite_right: string, lite_position: bigint): string {
-        void lite_operator;
-        void lite_left;
-        void lite_right;
-        void lite_position;
-        return (Boolean(((lite_operator) === ("+"))) ? liteFn$lib$lite$compiler$c__literals$uintBinaryCallCode("lt_checked_uadd", lite_left, lite_right, lite_position) : (Boolean(((lite_operator) === ("-"))) ? liteFn$lib$lite$compiler$c__literals$uintBinaryCallCode("lt_checked_usub", lite_left, lite_right, lite_position) : (Boolean(((lite_operator) === ("*"))) ? liteFn$lib$lite$compiler$c__literals$uintBinaryCallCode("lt_checked_umul", lite_left, lite_right, lite_position) : (Boolean(((((lite_operator) === ("/"))) || (((lite_operator) === (":/"))))) ? liteFn$lib$lite$compiler$c__literals$uintBinaryCallCode("lt_checked_udiv", lite_left, lite_right, lite_position) : liteFn$lib$lite$compiler$c__literals$uintBinaryCallCode("lt_checked_urem", lite_left, lite_right, lite_position)))));
-    }
-    void liteFn$lib$lite$compiler$c__literals$uintBinaryCode;
-    function liteFn$lib$lite$compiler$c__literals$checkedNarrowIntCode(lite_kind: string, lite_value: string, lite_position: bigint): string {
-        void lite_kind;
-        void lite_value;
-        void lite_position;
-        const lite_bits = liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_kind);
-        void lite_bits;
-        return (((((((((((((((("lt_checked_narrow_int(") + (lite_value))) + (", "))) + ((String(lite_bits))))) + (", "))) + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_kind)))) + (", "))) + ((String(lite_position))))) + (")"));
-    }
-    void liteFn$lib$lite$compiler$c__literals$checkedNarrowIntCode;
-    function liteFn$lib$lite$compiler$c__literals$checkedNarrowUIntCode(lite_kind: string, lite_value: string, lite_position: bigint): string {
-        void lite_kind;
-        void lite_value;
-        void lite_position;
-        const lite_bits = liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_kind);
-        void lite_bits;
-        return (((((((((((((((("lt_checked_narrow_uint(") + (lite_value))) + (", "))) + ((String(lite_bits))))) + (", "))) + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_kind)))) + (", "))) + ((String(lite_position))))) + (")"));
-    }
-    void liteFn$lib$lite$compiler$c__literals$checkedNarrowUIntCode;
-    function liteFn$lib$lite$compiler$c__literals$comparisonTemp(lite_kind: string, lite_position: bigint, lite_index: bigint): string {
-        void lite_kind;
-        void lite_position;
-        void lite_index;
-        const lite_tag = (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_STRING))) ? "s" : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_BOOL))) ? "b" : (Boolean(liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_kind)) ? "f" : (Boolean(liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind)) ? "u" : "i"))));
-        void lite_tag;
-        return (((((((((("lt_cmp_") + (lite_tag))) + ("_"))) + ((String(lite_position))))) + ("_"))) + ((String(lite_index))));
-    }
-    void liteFn$lib$lite$compiler$c__literals$comparisonTemp;
-    function liteFn$lib$lite$compiler$c__literals$comparisonValueCode(lite_kind: string, lite_code: string): string {
-        void lite_kind;
-        void lite_code;
-        if (((lite_kind) !== (lite$m$lib$lite$compiler$numeric__literals$KIND_UNIT))) {
-            return lite_code;
-        }
-        let lite_inner = lite_code;
-        void lite_inner;
-        while (((((((lite$textLength(lite_inner)) >= (2n))) && (((lite$textAt(lite_inner, 0n, 14887)) === ("("))))) && (((lite$textAt(lite_inner, lite$subtractInt(lite$textLength(lite_inner), 1n, 14928), 14910)) === (")"))))) {
-            lite_inner = lite$textSlice(lite_inner, 1n, lite$subtractInt(lite$textLength(lite_inner), 1n, 14988), 14964);
-        }
-        return (Boolean(((lite_inner) === ("undefined"))) ? "0" : (((("(") + (lite_code))) + (", 0)")));
-    }
-    void liteFn$lib$lite$compiler$c__literals$comparisonValueCode;
-    function liteFn$lib$lite$compiler$c__literals$comparisonChainCode(lite_codes: string[], lite_kinds: string[], lite_operators: string[], lite_count: bigint, lite_position: bigint): string {
-        void lite_codes;
-        void lite_kinds;
-        void lite_operators;
-        void lite_count;
-        void lite_position;
-        const lite_first = liteFn$lib$lite$compiler$c__literals$comparisonTemp(lite$listAt(lite_kinds, 0n, 15357), lite_position, 0n);
-        void lite_first;
-        const lite_second = liteFn$lib$lite$compiler$c__literals$comparisonTemp(lite$listAt(lite_kinds, 1n, 15410), lite_position, 1n);
-        void lite_second;
-        let lite_result = (((((((((((((((((("(") + (lite_first))) + (" = "))) + (liteFn$lib$lite$compiler$c__literals$comparisonValueCode(lite$listAt(lite_kinds, 0n, 15494), lite$listAt(lite_codes, 0n, 15504))))) + (", "))) + (lite_second))) + (" = "))) + (liteFn$lib$lite$compiler$c__literals$comparisonValueCode(lite$listAt(lite_kinds, 1n, 15560), lite$listAt(lite_codes, 1n, 15570))))) + (", "))) + (liteFn$lib$lite$compiler$c__literals$comparisonPairCode(lite$listAt(lite_operators, 0n, 15612), lite$listAt(lite_kinds, 0n, 15622), lite$listAt(lite_kinds, 1n, 15632), lite_first, lite_second)));
-        void lite_result;
-        let lite_index = 2n;
-        void lite_index;
-        while (((lite_index) <= (lite_count))) {
-            const lite_name = liteFn$lib$lite$compiler$c__literals$comparisonTemp(lite$listAt(lite_kinds, lite_index, 15735), lite_position, lite_index);
-            void lite_name;
-            const lite_pair = liteFn$lib$lite$compiler$c__literals$comparisonPairCode(lite$listAt(lite_operators, lite$subtractInt(lite_index, 1n, 15812), 15806), lite$listAt(lite_kinds, lite$subtractInt(lite_index, 1n, 15830), 15824), lite$listAt(lite_kinds, lite_index, 15842), liteFn$lib$lite$compiler$c__literals$comparisonTemp(lite$listAt(lite_kinds, lite$subtractInt(lite_index, 1n, 15877), 15871), lite_position, lite$subtractInt(lite_index, 1n, 15899)), lite_name);
-            void lite_pair;
-            lite_result = ((lite_result) + (((((((((((((" && (") + (lite_name))) + (" = "))) + (liteFn$lib$lite$compiler$c__literals$comparisonValueCode(lite$listAt(lite_kinds, lite_index, 15981), lite$listAt(lite_codes, lite_index, 15995))))) + (", "))) + (lite_pair))) + (")"))));
-            lite_index = lite$addInt(lite_index, 1n, 16038);
-        }
-        return ((lite_result) + (")"));
-    }
-    void liteFn$lib$lite$compiler$c__literals$comparisonChainCode;
-    function liteFn$lib$lite$compiler$c__literals$cIntCastWrap(lite_kind: string, lite_expr: string): string {
-        void lite_kind;
-        void lite_expr;
-        return (Boolean(((((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT1))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT2))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT4))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT8))))) ? (((("((int8_t)(") + (lite_expr))) + ("))")) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT16))) ? (((("((int16_t)(") + (lite_expr))) + ("))")) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT32))) ? (((("((int32_t)(") + (lite_expr))) + ("))")) : (Boolean(((((((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT1))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT2))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT4))))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT8))))) ? (((("((uint8_t)(") + (lite_expr))) + ("))")) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT16))) ? (((("((uint16_t)(") + (lite_expr))) + ("))")) : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT32))) ? (((("((uint32_t)(") + (lite_expr))) + ("))")) : (Boolean(liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind)) ? (((("((uint64_t)(") + (lite_expr))) + ("))")) : (((("((int64_t)(") + (lite_expr))) + ("))")))))))));
-    }
-    void liteFn$lib$lite$compiler$c__literals$cIntCastWrap;
-    function liteFn$lib$lite$compiler$c__literals$numericCastCode(lite_dstKind: string, lite_srcKind: string, lite_code: string, lite_position: bigint): string {
-        void lite_dstKind;
-        void lite_srcKind;
-        void lite_code;
-        void lite_position;
-        if (((lite_dstKind) === (lite_srcKind))) {
-            return lite_code;
-        }
-        const lite_posText = (String(lite_position));
-        void lite_posText;
-        if ((((((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_dstKind)) || (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_dstKind))))) && ((((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_srcKind)) || (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_srcKind))))))) {
-            const lite_dstUnsigned = liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_dstKind);
-            void lite_dstUnsigned;
-            const lite_srcUnsigned = liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_srcKind);
-            void lite_srcUnsigned;
-            const lite_dstBits = ((Boolean(((((lite_dstKind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))) || (((lite_dstKind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))))) ? 64n : liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_dstKind)));
-            void lite_dstBits;
-            if (((lite_srcUnsigned) && ((!(lite_dstUnsigned))))) {
-                return liteFn$lib$lite$compiler$c__literals$cIntCastWrap(lite_dstKind, (((((((((((((((("lt_cast_u2i((uint64_t)(") + (lite_code))) + ("), "))) + ((String(lite_dstBits))))) + (", "))) + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_dstKind)))) + (", "))) + (lite_posText))) + (")")));
-            }
-            if ((((!(lite_srcUnsigned))) && (lite_dstUnsigned))) {
-                return liteFn$lib$lite$compiler$c__literals$cIntCastWrap(lite_dstKind, (((((((((((((((("lt_cast_i2u((int64_t)(") + (lite_code))) + ("), "))) + ((String(lite_dstBits))))) + (", "))) + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_dstKind)))) + (", "))) + (lite_posText))) + (")")));
-            }
-            if (liteFn$lib$lite$compiler$numeric__literals$numericWidens(lite_dstKind, lite_srcKind)) {
-                return liteFn$lib$lite$compiler$c__literals$cIntCastWrap(lite_dstKind, lite_code);
-            }
-            if (lite_dstUnsigned) {
-                return liteFn$lib$lite$compiler$c__literals$cIntCastWrap(lite_dstKind, liteFn$lib$lite$compiler$c__literals$checkedNarrowUIntCode(lite_dstKind, (((("((uint64_t)(") + (lite_code))) + ("))")), lite_position));
-            }
-            return liteFn$lib$lite$compiler$c__literals$cIntCastWrap(lite_dstKind, liteFn$lib$lite$compiler$c__literals$checkedNarrowIntCode(lite_dstKind, (((("((int64_t)(") + (lite_code))) + ("))")), lite_position));
-        }
-        const lite_asDouble = liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite_srcKind, lite_code);
-        void lite_asDouble;
-        if (((lite_dstKind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8))) {
-            return (((((((("((uint8_t)lt_f64_to_f8(") + (lite_asDouble))) + (", "))) + (lite_posText))) + ("))"));
-        }
-        if (((lite_dstKind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16))) {
-            return (((((((("lt_f64_to_f16_checked(") + (lite_asDouble))) + (", "))) + (lite_posText))) + (")"));
-        }
-        if (((lite_dstKind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32))) {
-            return (((((((("lt_f64_to_f32_checked(") + (lite_asDouble))) + (", "))) + (lite_posText))) + (")"));
-        }
-        return lite_asDouble;
-    }
-    void liteFn$lib$lite$compiler$c__literals$numericCastCode;
-    function liteFn$lib$lite$compiler$c__literals$floatTruncCode(lite_dstIntKind: string, lite_srcFloatKind: string, lite_code: string, lite_position: bigint): string {
-        void lite_dstIntKind;
-        void lite_srcFloatKind;
-        void lite_code;
-        void lite_position;
-        const lite_asDouble = liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite_srcFloatKind, lite_code);
-        void lite_asDouble;
-        const lite_bitsText = liteFn$lib$type$int$tp_SignedInt64_op_toText(((Boolean(((((lite_dstIntKind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))) || (((lite_dstIntKind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))))) ? 64n : liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_dstIntKind))));
-        void lite_bitsText;
-        const lite_posText = (String(lite_position));
-        void lite_posText;
-        return (Boolean(liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_dstIntKind)) ? liteFn$lib$lite$compiler$c__literals$cIntCastWrap(lite_dstIntKind, (((((((((((((((("lt_trunc_f64_to_uint(") + (lite_asDouble))) + (", "))) + (lite_bitsText))) + (", "))) + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_dstIntKind)))) + (", "))) + (lite_posText))) + (")"))) : liteFn$lib$lite$compiler$c__literals$cIntCastWrap(lite_dstIntKind, (((((((((((((((("lt_trunc_f64_to_int(") + (lite_asDouble))) + (", "))) + (lite_bitsText))) + (", "))) + (liteFn$lib$lite$compiler$c__literals$textLiteralCode(lite_dstIntKind)))) + (", "))) + (lite_posText))) + (")"))));
-    }
-    void liteFn$lib$lite$compiler$c__literals$floatTruncCode;
-    function liteFn$lib$lite$compiler$c__literals$cUIntTypeForInt(lite_kind: string): string {
-        void lite_kind;
-        const lite_bits = ((Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))))) ? 64n : liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_kind)));
-        void lite_bits;
-        return (Boolean(((lite_bits) <= (8n))) ? "uint8_t" : (Boolean(((lite_bits) === (16n))) ? "uint16_t" : (Boolean(((lite_bits) === (32n))) ? "uint32_t" : "uint64_t")));
-    }
-    void liteFn$lib$lite$compiler$c__literals$cUIntTypeForInt;
-    function liteFn$lib$lite$compiler$c__literals$cExactIntType(lite_kind: string): string {
-        void lite_kind;
-        const lite_isU = liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind);
-        void lite_isU;
-        const lite_bits = ((Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))))) ? 64n : liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_kind)));
-        void lite_bits;
-        return (Boolean(((lite_bits) <= (8n))) ? (Boolean(lite_isU) ? "uint8_t" : "int8_t") : (Boolean(((lite_bits) === (16n))) ? (Boolean(lite_isU) ? "uint16_t" : "int16_t") : (Boolean(((lite_bits) === (32n))) ? (Boolean(lite_isU) ? "uint32_t" : "int32_t") : (Boolean(lite_isU) ? "uint64_t" : "int64_t"))));
-    }
-    void liteFn$lib$lite$compiler$c__literals$cExactIntType;
-    function liteFn$lib$lite$compiler$c__literals$cMaskSubByte(lite_kind: string, lite_expr: string): string {
-        void lite_kind;
-        void lite_expr;
-        const lite_bits = ((Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))))) ? 64n : liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_kind)));
-        void lite_bits;
-        return (Boolean(((lite_bits) === (1n))) ? (((("((") + (lite_expr))) + (") & UINT8_C(1))")) : (Boolean(((lite_bits) === (2n))) ? (((("((") + (lite_expr))) + (") & UINT8_C(3))")) : (Boolean(((lite_bits) === (4n))) ? (((("((") + (lite_expr))) + (") & UINT8_C(15))")) : lite_expr)));
-    }
-    void liteFn$lib$lite$compiler$c__literals$cMaskSubByte;
-    function liteFn$lib$lite$compiler$c__literals$cIntTag(lite_kind: string): string {
-        void lite_kind;
-        const lite_prefix = (Boolean(liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind)) ? "u" : "i");
-        void lite_prefix;
-        return ((lite_prefix) + (liteFn$lib$type$int$tp_SignedInt64_op_toText(((Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))))) ? 64n : liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_kind))))));
-    }
-    void liteFn$lib$lite$compiler$c__literals$cIntTag;
-    function liteFn$lib$lite$compiler$c__literals$numericBuiltinCode(lite_kind: string, lite_opName: string, lite_a0: string, lite_a1: string, lite_a2: string, lite_srcKind: string, lite_position: bigint, lite_tupleStructTag: string): string {
-        void lite_kind;
-        void lite_opName;
-        void lite_a0;
-        void lite_a1;
-        void lite_a2;
-        void lite_srcKind;
-        void lite_position;
-        void lite_tupleStructTag;
-        const lite_posText = (String(lite_position));
-        void lite_posText;
-        if (liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_kind)) {
-            const lite_fTag = (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT8))) ? "f8" : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT16))) ? "f16" : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_FLOAT32))) ? "f32" : "f64")));
-            void lite_fTag;
-            if (((lite_opName) === ("uncheckedAdd"))) {
-                return (((((((((((((((("lt_ufadd_") + (lite_fTag))) + ("("))) + (lite_a0))) + (", "))) + (lite_a1))) + (", "))) + (lite_posText))) + (")"));
-            }
-            if (((lite_opName) === ("uncheckedSub"))) {
-                return (((((((((((((((("lt_ufsub_") + (lite_fTag))) + ("("))) + (lite_a0))) + (", "))) + (lite_a1))) + (", "))) + (lite_posText))) + (")"));
-            }
-            if (((lite_opName) === ("uncheckedMul"))) {
-                return (((((((((((((((("lt_ufmul_") + (lite_fTag))) + ("("))) + (lite_a0))) + (", "))) + (lite_a1))) + (", "))) + (lite_posText))) + (")"));
-            }
-            if (((lite_opName) === ("uncheckedDiv"))) {
-                return (((((((((((((((("lt_ufdiv_") + (lite_fTag))) + ("("))) + (lite_a0))) + (", "))) + (lite_a1))) + (", "))) + (lite_posText))) + (")"));
-            }
-            if (((lite_opName) === ("fma"))) {
-                return (((((((((((((((((((("lt_fma_") + (lite_fTag))) + ("("))) + (lite_a0))) + (", "))) + (lite_a1))) + (", "))) + (lite_a2))) + (", "))) + (lite_posText))) + (")"));
-            }
-            if (((lite_opName) === ("uncheckedFma"))) {
-                return (((((((((((((((((((("lt_ufma_") + (lite_fTag))) + ("("))) + (lite_a0))) + (", "))) + (lite_a1))) + (", "))) + (lite_a2))) + (", "))) + (lite_posText))) + (")"));
-            }
-            if (((lite_opName) === ("toBits"))) {
-                return (((((((("lt_") + (lite_fTag))) + ("_to_bits("))) + (lite_a0))) + (")"));
-            }
-            if (((lite_opName) === ("fromBits"))) {
-                return (((((((((((("lt_") + (lite_fTag))) + ("_from_bits("))) + (lite_a0))) + (", "))) + (lite_posText))) + (")"));
-            }
-            if (((lite_opName) === ("uncheckedFromBits"))) {
-                return (((((((((((("lt_") + (lite_fTag))) + ("_ufrom_bits("))) + (lite_a0))) + (", "))) + (lite_posText))) + (")"));
-            }
-        }
-        const lite_bits = ((Boolean(((((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_INT))) || (((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_UINT64))))) ? 64n : liteFn$lib$lite$compiler$numeric__literals$narrowIntBits(lite_kind)));
-        void lite_bits;
-        const lite_bitsText = (String(lite_bits));
-        void lite_bitsText;
-        const lite_isU = liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind);
-        void lite_isU;
-        const lite_cT = liteFn$lib$lite$compiler$c__literals$cExactIntType(lite_kind);
-        void lite_cT;
-        const lite_uT = liteFn$lib$lite$compiler$c__literals$cUIntTypeForInt(lite_kind);
-        void lite_uT;
-        const lite_isSub = liteFn$lib$lite$compiler$numeric__literals$isSubByteIntKind(lite_kind);
-        void lite_isSub;
-        if (((((((lite_opName) === ("bitAnd"))) || (((lite_opName) === ("bitOr"))))) || (((lite_opName) === ("bitXor"))))) {
-            const lite_bSym = (Boolean(((lite_opName) === ("bitAnd"))) ? "&" : (Boolean(((lite_opName) === ("bitOr"))) ? "|" : "^"));
-            void lite_bSym;
-            return (((((((((((((((((((((((("((") + (lite_cT))) + (")((("))) + (lite_uT))) + (")("))) + (lite_a0))) + (")) "))) + (lite_bSym))) + (" (("))) + (lite_uT))) + (")("))) + (lite_a1))) + ("))))"));
-        }
-        if (((lite_opName) === ("bitNot"))) {
-            const lite_rawNot = (((((((("(~((") + (lite_uT))) + (")("))) + (lite_a0))) + (")))"));
-            void lite_rawNot;
-            return (((((((("((") + (lite_cT))) + (")("))) + (((Boolean(((lite_isU) && (lite_isSub))) ? liteFn$lib$lite$compiler$c__literals$cMaskSubByte(lite_kind, lite_rawNot) : lite_rawNot))))) + ("))"));
-        }
-        if (((((lite_opName) === ("shiftLeft"))) || (((lite_opName) === ("shiftRight"))))) {
-            const lite_dir = (Boolean(((lite_opName) === ("shiftLeft"))) ? "shl" : "shr");
-            void lite_dir;
-            const lite_fam = (Boolean(lite_isU) ? "u" : "s");
-            void lite_fam;
-            const lite_castArg = (Boolean(lite_isU) ? (((("(uint64_t)(") + (lite_a0))) + (")")) : (((("(int64_t)(") + (lite_a0))) + (")")));
-            void lite_castArg;
-            return (((((((((((((((((((((((((((("((") + (lite_cT))) + (")lt_"))) + (lite_dir))) + ("_"))) + (lite_fam))) + ("("))) + (lite_castArg))) + (", (int64_t)("))) + (lite_a1))) + ("), "))) + (lite_bitsText))) + (", "))) + (lite_posText))) + ("))"));
-        }
-        if (((((lite_opName) === ("rotateLeft"))) || (((lite_opName) === ("rotateRight"))))) {
-            const lite_dir = (Boolean(((lite_opName) === ("rotateLeft"))) ? "rotl" : "rotr");
-            void lite_dir;
-            if (((lite_isU) && (((lite_bits) === (32n))))) {
-                return (((((((((((("lt_") + (lite_dir))) + ("_u32((uint32_t)("))) + (lite_a0))) + ("), (int64_t)("))) + (lite_a1))) + ("))"));
-            }
-            if (((lite_isU) && (((lite_bits) === (64n))))) {
-                return (((((((((((("lt_") + (lite_dir))) + ("_u64((uint64_t)("))) + (lite_a0))) + ("), (int64_t)("))) + (lite_a1))) + ("))"));
-            }
-            const lite_fam = (Boolean(lite_isU) ? "u" : "s");
-            void lite_fam;
-            return (((((((((((((((((((((((("((") + (lite_cT))) + (")lt_"))) + (lite_dir))) + ("_"))) + (lite_fam))) + ("((uint64_t)("))) + (lite_a0))) + ("), (int64_t)("))) + (lite_a1))) + ("), "))) + (lite_bitsText))) + ("))"));
-        }
-        if (((((((lite_opName) === ("wrappingAdd"))) || (((lite_opName) === ("wrappingSub"))))) || (((lite_opName) === ("wrappingMul"))))) {
-            const lite_wSym = (Boolean(((lite_opName) === ("wrappingAdd"))) ? "+" : (Boolean(((lite_opName) === ("wrappingSub"))) ? "-" : "*"));
-            void lite_wSym;
-            const lite_expr = (((((((((((((((((((("(((") + (lite_uT))) + (")("))) + (lite_a0))) + (")) "))) + (lite_wSym))) + (" (("))) + (lite_uT))) + (")("))) + (lite_a1))) + (")))"));
-            void lite_expr;
-            if (((lite_isSub) && ((!(lite_isU))))) {
-                return (((((((("lt_wrap_s(") + (lite_expr))) + (", "))) + (lite_bitsText))) + (")"));
-            }
-            if (((lite_isSub) && (lite_isU))) {
-                return (((("((uint8_t)") + (liteFn$lib$lite$compiler$c__literals$cMaskSubByte(lite_kind, lite_expr)))) + (")"));
-            }
-            return (((((((("((") + (lite_cT))) + (")"))) + (lite_expr))) + (")"));
-        }
-        if (((lite_opName) === ("wrappingNeg"))) {
-            const lite_expr = (((((((((((("((") + (lite_uT))) + (")0u - (("))) + (lite_uT))) + (")("))) + (lite_a0))) + (")))"));
-            void lite_expr;
-            if (((lite_isSub) && ((!(lite_isU))))) {
-                return (((((((("lt_wrap_s(") + (lite_expr))) + (", "))) + (lite_bitsText))) + (")"));
-            }
-            if (((lite_isSub) && (lite_isU))) {
-                return (((("((uint8_t)") + (liteFn$lib$lite$compiler$c__literals$cMaskSubByte(lite_kind, lite_expr)))) + (")"));
-            }
-            return (((((((("((") + (lite_cT))) + (")"))) + (lite_expr))) + (")"));
-        }
-        if (((((((lite_opName) === ("saturatingAdd"))) || (((lite_opName) === ("saturatingSub"))))) || (((lite_opName) === ("saturatingMul"))))) {
-            const lite_sOp = (Boolean(((lite_opName) === ("saturatingAdd"))) ? "sadd" : (Boolean(((lite_opName) === ("saturatingSub"))) ? "ssub" : "smul"));
-            void lite_sOp;
-            const lite_fam = (Boolean(lite_isU) ? "u" : "s");
-            void lite_fam;
-            const lite_castT = (Boolean(lite_isU) ? "uint64_t" : "int64_t");
-            void lite_castT;
-            return (((((((((((((((((((((((((((((((("((") + (lite_cT))) + (")lt_"))) + (lite_sOp))) + ("_"))) + (lite_fam))) + ("(("))) + (lite_castT))) + (")("))) + (lite_a0))) + ("), ("))) + (lite_castT))) + (")("))) + (lite_a1))) + ("), "))) + (lite_bitsText))) + ("))"));
-        }
-        const lite_iTag = liteFn$lib$lite$compiler$c__literals$cIntTag(lite_kind);
-        void lite_iTag;
-        if (((lite_opName) === ("uncheckedAdd"))) {
-            return (((((((((((((((((((((((("lt_uadd_") + (lite_iTag))) + ("(("))) + (lite_cT))) + (")("))) + (lite_a0))) + ("), ("))) + (lite_cT))) + (")("))) + (lite_a1))) + ("), "))) + (lite_posText))) + (")"));
-        }
-        if (((lite_opName) === ("uncheckedSub"))) {
-            return (((((((((((((((((((((((("lt_usub_") + (lite_iTag))) + ("(("))) + (lite_cT))) + (")("))) + (lite_a0))) + ("), ("))) + (lite_cT))) + (")("))) + (lite_a1))) + ("), "))) + (lite_posText))) + (")"));
-        }
-        if (((lite_opName) === ("uncheckedMul"))) {
-            return (((((((((((((((((((((((("lt_umul_") + (lite_iTag))) + ("(("))) + (lite_cT))) + (")("))) + (lite_a0))) + ("), ("))) + (lite_cT))) + (")("))) + (lite_a1))) + ("), "))) + (lite_posText))) + (")"));
-        }
-        if (((lite_opName) === ("uncheckedDiv"))) {
-            return (((((((((((((((((((((((("lt_udiv_") + (lite_iTag))) + ("(("))) + (lite_cT))) + (")("))) + (lite_a0))) + ("), ("))) + (lite_cT))) + (")("))) + (lite_a1))) + ("), "))) + (lite_posText))) + (")"));
-        }
-        if (((lite_opName) === ("uncheckedRem"))) {
-            return (((((((((((((((((((((((("lt_urem_") + (lite_iTag))) + ("(("))) + (lite_cT))) + (")("))) + (lite_a0))) + ("), ("))) + (lite_cT))) + (")("))) + (lite_a1))) + ("), "))) + (lite_posText))) + (")"));
-        }
-        if (((lite_opName) === ("uncheckedNeg"))) {
-            return (((((((((((((((("lt_uneg_") + (lite_iTag))) + ("(("))) + (lite_cT))) + (")("))) + (lite_a0))) + ("), "))) + (lite_posText))) + (")"));
-        }
-        if (((lite_opName) === ("uncheckedShiftLeft"))) {
-            return (((((((((((((((((((("lt_ushl_") + (lite_iTag))) + ("(("))) + (lite_cT))) + (")("))) + (lite_a0))) + ("), (int64_t)("))) + (lite_a1))) + ("), "))) + (lite_posText))) + (")"));
-        }
-        if (((lite_opName) === ("uncheckedShiftRight"))) {
-            return (((((((((((((((((((("lt_ushr_") + (lite_iTag))) + ("(("))) + (lite_cT))) + (")("))) + (lite_a0))) + ("), (int64_t)("))) + (lite_a1))) + ("), "))) + (lite_posText))) + (")"));
-        }
-        if (((lite_opName) === ("uncheckedTruncate"))) {
-            return (((((((((((("lt_utrunc_") + (lite_iTag))) + ("("))) + (liteFn$lib$lite$compiler$c__literals$floatOperandCode(lite_srcKind, lite_a0)))) + (", "))) + (lite_posText))) + (")"));
-        }
-        const lite_widthMask = (Boolean(((lite_bits) === (64n))) ? "UINT64_MAX" : (((("((UINT64_C(1) << ") + (lite_bitsText))) + (") - UINT64_C(1))")));
-        void lite_widthMask;
-        const lite_masked = (((((((("(((uint64_t)(") + (lite_a0))) + (")) & "))) + (lite_widthMask))) + (")"));
-        void lite_masked;
-        if (((lite_opName) === ("countOnes"))) {
-            return (((("lt_popcnt(") + (lite_masked))) + (")"));
-        }
-        if (((lite_opName) === ("leadingZeros"))) {
-            return (((((((("lt_clz(") + (lite_masked))) + (", "))) + (lite_bitsText))) + (")"));
-        }
-        if (((lite_opName) === ("trailingZeros"))) {
-            return (((((((("lt_ctz(") + (lite_masked))) + (", "))) + (lite_bitsText))) + (")"));
-        }
-        if (((lite_opName) === ("byteSwap"))) {
-            if (((lite_bits) === (8n))) {
-                return lite_a0;
-            }
-            return (((((((((((((((("((") + (lite_cT))) + (")lt_bswap"))) + (lite_bitsText))) + ("(("))) + (lite_uT))) + (")("))) + (lite_a0))) + (")))"));
-        }
-        if (((lite_opName) === ("wideningMul"))) {
-            const lite_tupleKind = (((((((("(lo:") + (lite_kind))) + (",hi:"))) + (lite_kind))) + (")"));
-            void lite_tupleKind;
-            return (((((((((((((((((((((((((((("/*@T:") + (lite_tupleKind))) + ("@*/lt_wmul_"))) + (liteFn$lib$lite$compiler$c__literals$cIntTag(lite_kind)))) + ("__"))) + (lite_tupleStructTag))) + ("(("))) + (lite_cT))) + (")("))) + (lite_a0))) + ("), ("))) + (lite_cT))) + (")("))) + (lite_a1))) + ("))"));
-        }
-        return lite_a0;
-    }
-    void liteFn$lib$lite$compiler$c__literals$numericBuiltinCode;
-    function liteFn$lib$lite$compiler$package__lookup$isStopBoundary(lite_normDir: string): boolean {
-        void lite_normDir;
-        return ((((((((((((((((lite_normDir) === (""))) || (((lite_normDir) === ("/"))))) || (((lite_normDir) === ("/tmp"))))) || (((lite_normDir) === ("/private/tmp"))))) || (((lite_normDir) === ("/var"))))) || (((lite_normDir) === ("/private/var"))))) || (((lite_normDir) === ("/var/folders"))))) || (((lite_normDir) === ("/private/var/folders"))));
-    }
-    void liteFn$lib$lite$compiler$package__lookup$isStopBoundary;
-    function liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_p: string): string {
-        void lite_p;
-        if (((lite_p) === (""))) {
-            return "";
-        }
-        const lite_rp = lite$fileRealPath(lite_p);
-        void lite_rp;
-        if ((lite_rp).ok) {
-            return liteFn$lib$core$path$normalize((lite_rp).path);
-        }
-        const lite_parentRp = lite$fileRealPath((liteFn$lib$core$path$resolve(lite_p, "..")));
-        void lite_parentRp;
-        if ((lite_parentRp).ok) {
-            return liteFn$lib$core$path$normalize(liteFn$lib$core$path$join((lite_parentRp).path, liteFn$lib$core$path$baseName(lite_p)));
-        }
-        return liteFn$lib$core$path$normalize(lite_p);
-    }
-    void liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget;
-    function liteFn$lib$lite$compiler$package__lookup$normalizeStartDir(lite_modulePath: string): string {
-        void lite_modulePath;
-        if (((lite_modulePath) === (""))) {
-            return "";
-        }
-        if (((lite$fileKind(lite_modulePath)) === (lite$m$lib$core$file$FILE_KIND_DIR))) {
-            return liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_modulePath);
-        }
-        return liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget((liteFn$lib$core$path$resolve(lite_modulePath, "..")));
-    }
-    void liteFn$lib$lite$compiler$package__lookup$normalizeStartDir;
-    function liteFn$lib$lite$compiler$package__lookup$findUpwardFilePath(lite_modulePath: string, lite_fileName: string, lite_stopAtDir: string, lite_projectRoot: string, lite_includeProjRoot: boolean, lite_skipCanonPath: string): string {
-        void lite_modulePath;
-        void lite_fileName;
-        void lite_stopAtDir;
-        void lite_projectRoot;
-        void lite_includeProjRoot;
-        void lite_skipCanonPath;
-        if (((lite_modulePath) === (""))) {
-            return "";
-        }
-        const lite_canonMod = liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_modulePath);
-        void lite_canonMod;
-        let lite_dir = liteFn$lib$lite$compiler$package__lookup$normalizeStartDir(lite_modulePath);
-        void lite_dir;
-        const lite_normStopDir = (Boolean(((lite_stopAtDir) !== (""))) ? liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_stopAtDir) : "");
-        void lite_normStopDir;
-        const lite_normProjRoot = (Boolean(((lite_projectRoot) !== (""))) ? liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_projectRoot) : "");
-        void lite_normProjRoot;
-        while (Boolean(true)) {
-            const lite_normDir = liteFn$lib$core$path$normalize(lite_dir);
-            void lite_normDir;
-            if (liteFn$lib$lite$compiler$package__lookup$isStopBoundary(lite_normDir)) {
-                return "";
-            }
-            if (((((((lite_normProjRoot) !== (""))) && (((lite_normDir) === (lite_normProjRoot))))) && ((!(lite_includeProjRoot))))) {
-                return "";
-            }
-            const lite_cand = liteFn$lib$core$path$join(lite_normDir, lite_fileName);
-            void lite_cand;
-            if (((lite$fileKind(lite_cand)) === (lite$m$lib$core$file$FILE_KIND_FILE))) {
-                const lite_canonPath = liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_cand);
-                void lite_canonPath;
-                if (((lite_canonPath) === (lite_canonMod))) {
-                    return "";
-                }
-                if (((((lite_skipCanonPath) === (""))) || (((lite_canonPath) !== (lite_skipCanonPath))))) {
-                    return lite_canonPath;
-                }
-            }
-            if (((((lite_normProjRoot) !== (""))) && (((lite_normDir) === (lite_normProjRoot))))) {
-                return "";
-            }
-            if (((((lite_normStopDir) !== (""))) && (((lite_normDir) === (lite_normStopDir))))) {
-                return "";
-            }
-            const lite_parent = (liteFn$lib$core$path$resolve(lite_normDir, ".."));
-            void lite_parent;
-            if (((lite_parent) === (lite_normDir))) {
-                return "";
-            }
-            lite_dir = lite_parent;
-        }
-        return "";
-    }
-    void liteFn$lib$lite$compiler$package__lookup$findUpwardFilePath;
-    function liteFn$lib$lite$compiler$package__lookup$findPackagePreloadPath(lite_modulePath: string, lite_projectRoot: string): string {
-        void lite_modulePath;
-        void lite_projectRoot;
-        if (((((lite_modulePath) === (""))) || (((liteFn$lib$core$path$baseName(lite_modulePath)) === ("$preload.lt"))))) {
-            return "";
-        }
-        const lite_canonMod = liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_modulePath);
-        void lite_canonMod;
-        const lite_defCanon = (Boolean(((lite_projectRoot) !== (""))) ? (() => {
-            const lite_defCand = liteFn$lib$core$path$join(lite_projectRoot, "lib/$preload.lt");
-            void lite_defCand;
-            return (Boolean(((lite$fileKind(lite_defCand)) === (lite$m$lib$core$file$FILE_KIND_FILE))) ? liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_defCand) : "");
-        })() : "");
-        void lite_defCanon;
-        const lite_found = liteFn$lib$lite$compiler$package__lookup$findUpwardFilePath(lite_modulePath, "$preload.lt", "", lite_projectRoot, true, lite_defCanon);
-        void lite_found;
-        if (((lite_found) !== (""))) {
-            return lite_found;
-        }
-        if (((((lite_defCanon) !== (""))) && (((lite_defCanon) !== (lite_canonMod))))) {
-            return lite_defCanon;
-        }
-        return "";
-    }
-    void liteFn$lib$lite$compiler$package__lookup$findPackagePreloadPath;
-    function liteFn$lib$lite$compiler$package__lookup$findPackageContextPath(lite_modulePath: string, lite_rootDir: string, lite_projectRoot: string): string {
-        void lite_modulePath;
-        void lite_rootDir;
-        void lite_projectRoot;
-        const lite_base = liteFn$lib$core$path$baseName(lite_modulePath);
-        void lite_base;
-        if (((((((lite_modulePath) === (""))) || (((lite_base) === ("$context.lt"))))) || (((lite_base) === ("$preload.lt"))))) {
-            return "";
-        }
-        return liteFn$lib$lite$compiler$package__lookup$findUpwardFilePath(lite_modulePath, "$context.lt", lite_rootDir, lite_projectRoot, false, "");
-    }
-    void liteFn$lib$lite$compiler$package__lookup$findPackageContextPath;
     function liteFn$lib$lite$compiler$ts__literals$tsScalarType(lite_kind: string): string {
         void lite_kind;
         return (Boolean((((liteFn$lib$lite$compiler$numeric__literals$isSignedIntKind(lite_kind)) || (liteFn$lib$lite$compiler$numeric__literals$isUnsignedIntKind(lite_kind))))) ? "bigint" : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_STRING))) ? "string" : (Boolean(liteFn$lib$lite$compiler$numeric__literals$isFloatKind(lite_kind)) ? "number" : (Boolean(((lite_kind) === (lite$m$lib$lite$compiler$numeric__literals$KIND_BOOL))) ? "boolean" : "void"))));
@@ -7253,150 +5656,21 @@ export function main(lite$write?: (text: string) => void): string {
         return lite_a0;
     }
     void liteFn$lib$lite$compiler$ts__literals$numericBuiltinCode;
-    function liteFn$internal$cases$readFileDiagnostic(lite_filePath: string, lite_byteCount: bigint): string {
-        void lite_filePath;
-        void lite_byteCount;
-        const lite_res = (lite$fileReadText(lite_filePath));
-        void lite_res;
-        if ((lite_res).ok) {
-            return (lite_res).text;
-        }
-        return (((("(binary output, ") + ((String(lite_byteCount))))) + (" bytes)"));
+    const lite$m$lib$core$file$FILE_KIND_FILE = "file";
+    void lite$m$lib$core$file$FILE_KIND_FILE;
+    const lite$m$lib$core$file$FILE_KIND_DIR = "dir";
+    void lite$m$lib$core$file$FILE_KIND_DIR;
+    function liteFn$lib$core$file$readText(lite_path: string): { ok: boolean; text: string; error: string } {
+        void lite_path;
+        return lite$fileReadText(lite_path);
     }
-    void liteFn$internal$cases$readFileDiagnostic;
-    function liteFn$internal$cases$buildTsConfigFilesText(lite_rootDir: string, lite_files: string[]): { ok: boolean; text: string; error: string } {
-        void lite_rootDir;
-        void lite_files;
-        const lite_cfgPath = liteFn$lib$core$path$join(lite_rootDir, "igniter/tsconfig.json");
-        void lite_cfgPath;
-        const lite_cfgRes = (lite$fileReadText(lite_cfgPath));
-        void lite_cfgRes;
-        if ((!((lite_cfgRes).ok))) {
-            return { ok: false, text: "", error: ((((lite_cfgPath) + (": "))) + ((lite_cfgRes).error)) };
-        }
-        const lite_optsField: { found: boolean; valuePos: bigint } = liteFn$lib$data$json$findField((lite_cfgRes).text, 0n, "compilerOptions");
-        void lite_optsField;
-        if ((!(lite_optsField.found))) {
-            return { ok: false, text: "", error: ((lite_cfgPath) + (": missing compilerOptions")) };
-        }
-        const lite_parts: string[] = [];
-        void lite_parts;
-        for (const lite_key of [...(liteFn$lib$data$json$objectKeys((lite_cfgRes).text, lite_optsField.valuePos))]) {
-            void lite_key;
-            if (((((((lite_key) !== ("types"))) && (((lite_key) !== ("typeRoots"))))) && (((lite_key) !== ("lib"))))) {
-                const lite_valField: { found: boolean; valuePos: bigint } = liteFn$lib$data$json$findField((lite_cfgRes).text, lite_optsField.valuePos, lite_key);
-                void lite_valField;
-                const lite_span = liteFn$lib$data$json$valueSpan((lite_cfgRes).text, lite_valField.valuePos);
-                void lite_span;
-                if ((!((lite_span).ok))) {
-                    return { ok: false, text: "", error: ((((lite_cfgPath) + (": invalid compilerOptions."))) + (lite_key)) };
-                }
-                void (lite_parts.push(((((liteFn$lib$data$json$quoteString(lite_key)) + (":"))) + (lite$textSlice((lite_cfgRes).text, (lite_span).start, (lite_span).end, 20075)))));
-            }
-        }
-        void (lite_parts.push("\"types\":[]"));
-        void (lite_parts.push("\"typeRoots\":[]"));
-        void (lite_parts.push("\"lib\":[\"ESNext\"]"));
-        const lite_quotedFiles: string[] = [];
-        void lite_quotedFiles;
-        for (const lite_f of (lite_files)) {
-            void lite_f;
-            void (lite_quotedFiles.push(liteFn$lib$data$json$quoteString(lite_f)));
-        }
-        const lite_body = (((((((("{\"compilerOptions\":{") + (liteFn$lib$type$list$tp_List_op_join(lite_parts, ",")))) + ("},\"files\":["))) + (liteFn$lib$type$list$tp_List_op_join(lite_quotedFiles, ",")))) + ("]}\n"));
-        void lite_body;
-        return { ok: true, text: lite_body, error: "" };
+    void liteFn$lib$core$file$readText;
+    function liteFn$lib$core$file$writeText(lite_path: string, lite_text: string): { ok: boolean; error: string } {
+        void lite_path;
+        void lite_text;
+        return lite$fileWriteText(lite_path, lite_text);
     }
-    void liteFn$internal$cases$buildTsConfigFilesText;
-    function liteFn$internal$cases$checkTsArtifactFilesWithStatus(lite_rootDir: string, lite_files: string[], lite_workDir: string, lite_timeoutMs: bigint): { ok: boolean; status: bigint; error: string } {
-        void lite_rootDir;
-        void lite_files;
-        void lite_workDir;
-        void lite_timeoutMs;
-        const lite_mkRes = lite$fileMakeDir(lite_workDir);
-        void lite_mkRes;
-        if ((!((lite_mkRes).ok))) {
-            return { ok: false, status: (-1n), error: (lite_mkRes).error };
-        }
-        const lite_pkgRes = liteFn$lib$core$file$writeText(liteFn$lib$core$path$join(lite_workDir, "package.json"), "{\"type\":\"module\"}\n");
-        void lite_pkgRes;
-        if ((!((lite_pkgRes).ok))) {
-            return { ok: false, status: (-1n), error: (lite_pkgRes).error };
-        }
-        const lite_localFiles: string[] = [];
-        void lite_localFiles;
-        let lite_idx = 0n;
-        void lite_idx;
-        for (const lite_srcFile of (lite_files)) {
-            void lite_srcFile;
-            const lite_localFile = liteFn$lib$core$path$join(lite_workDir, (((("artifact-") + ((String(lite_idx))))) + (".ts")));
-            void lite_localFile;
-            const lite_copyArt = lite$fileCopy(lite_srcFile, lite_localFile);
-            void lite_copyArt;
-            if ((!((lite_copyArt).ok))) {
-                return { ok: false, status: (-1n), error: (lite_copyArt).error };
-            }
-            void (lite_localFiles.push(lite_localFile));
-            lite_idx = lite$addInt(lite_idx, 1n, 21454);
-        }
-        const lite_cfgRes = liteFn$internal$cases$buildTsConfigFilesText(lite_rootDir, lite_localFiles);
-        void lite_cfgRes;
-        if ((!((lite_cfgRes).ok))) {
-            return { ok: false, status: (-1n), error: (lite_cfgRes).error };
-        }
-        const lite_tsconfigPath = liteFn$lib$core$path$join(lite_workDir, "tsconfig.json");
-        void lite_tsconfigPath;
-        const lite_wCfg = liteFn$lib$core$file$writeText(lite_tsconfigPath, (lite_cfgRes).text);
-        void lite_wCfg;
-        if ((!((lite_wCfg).ok))) {
-            return { ok: false, status: (-1n), error: (lite_wCfg).error };
-        }
-        const lite_exeName = (Boolean(((lite$processPlatform()) === ("win32"))) ? "tsc.exe" : "tsc");
-        void lite_exeName;
-        const lite_nativeTsc = liteFn$lib$core$path$join(lite_rootDir, (((((((((("igniter/node_modules/@typescript/typescript-") + (lite$processPlatform()))) + ("-"))) + (lite$processArch()))) + ("/lib/"))) + (lite_exeName)));
-        void lite_nativeTsc;
-        const lite_outPath = liteFn$lib$core$path$join(lite_workDir, "tsc.stdout");
-        void lite_outPath;
-        const lite_errPath = liteFn$lib$core$path$join(lite_workDir, "tsc.stderr");
-        void lite_errPath;
-        const lite_emptyBytes: bigint[] = [];
-        void lite_emptyBytes;
-        const lite_emptyEnv: string[] = [];
-        void lite_emptyEnv;
-        let lite_status = (-1n);
-        void lite_status;
-        let lite_procErr = "";
-        void lite_procErr;
-        if (((lite$fileKind(lite_nativeTsc)) === (lite$m$lib$core$file$FILE_KIND_FILE))) {
-            const lite_args: string[] = ["-p", lite_tsconfigPath];
-            void lite_args;
-            const lite_res = lite$processRunBytes(lite_nativeTsc, lite_args, lite_workDir, lite_emptyEnv, lite_timeoutMs, lite_emptyBytes, lite_outPath, lite_errPath);
-            void lite_res;
-            lite_status = (lite_res).status;
-            lite_procErr = (lite_res).error;
-        } else {
-            const lite_args: string[] = [liteFn$lib$core$path$join(lite_rootDir, "igniter/node_modules/typescript/bin/tsc"), "-p", lite_tsconfigPath];
-            void lite_args;
-            const lite_res = lite$processRunBytes(liteFn$internal$project$nodeExecPath(), lite_args, lite_workDir, lite_emptyEnv, lite_timeoutMs, lite_emptyBytes, lite_outPath, lite_errPath);
-            void lite_res;
-            lite_status = (lite_res).status;
-            lite_procErr = (lite_res).error;
-        }
-        if (((lite_procErr) !== (""))) {
-            return { ok: false, status: lite_status, error: lite_procErr };
-        }
-        if (((lite_status) !== (0n))) {
-            const lite_errBytes: bigint[] = [...((lite$fileReadBytes(lite_errPath)))];
-            void lite_errBytes;
-            const lite_outBytes: bigint[] = [...((lite$fileReadBytes(lite_outPath)))];
-            void lite_outBytes;
-            const lite_msg = (Boolean(((BigInt((lite_errBytes).length)) > (0n))) ? liteFn$internal$cases$readFileDiagnostic(lite_errPath, BigInt((lite_errBytes).length)) : liteFn$internal$cases$readFileDiagnostic(lite_outPath, BigInt((lite_outBytes).length)));
-            void lite_msg;
-            return { ok: false, status: lite_status, error: lite_msg };
-        }
-        return { ok: true, status: 0n, error: "" };
-    }
-    void liteFn$internal$cases$checkTsArtifactFilesWithStatus;
+    void liteFn$lib$core$file$writeText;
     const lite$m$lib$lite$compiler$frontend__ir$INIT_STATE_INIT = "init";
     void lite$m$lib$lite$compiler$frontend__ir$INIT_STATE_INIT;
     const lite$m$lib$lite$compiler$frontend__ir$INIT_STATE_UNINIT = "uninit";
@@ -8335,6 +6609,930 @@ export function main(lite$write?: (text: string) => void): string {
         return ((liteFn$lib$type$string$tp_String_op_startsWithAt(lite_tag, 0n, "$typeprop:")) || (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_tag, 0n, "$aliasprop:")));
     }
     void liteFn$lib$lite$compiler$frontend__ir$isTypeOrAliasPropTag;
+    function liteFn$lib$core$crypto$sha256Text(lite_value: string): string {
+        void lite_value;
+        return lite$cryptoDigestText("sha256", lite_value);
+    }
+    void liteFn$lib$core$crypto$sha256Text;
+    function liteFn$lib$core$crypto$sha256File(lite_path: string): { ok: boolean; hex: string; error: string } {
+        void lite_path;
+        return lite$cryptoDigestFile("sha256", lite_path);
+    }
+    void liteFn$lib$core$crypto$sha256File;
+    function liteFn$lib$data$json$skipSpaces(lite_source: string, lite_start: bigint): bigint {
+        void lite_source;
+        void lite_start;
+        return liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_start) < (0n))) ? 0n : lite_start));
+    }
+    void liteFn$lib$data$json$skipSpaces;
+    function liteFn$lib$data$json$isHexDigit(lite_ch: string): boolean {
+        void lite_ch;
+        return ((((((((((((((((((((((((((lite_ch.length === 1 && lite_ch >= "0" && lite_ch <= "9"))) || (((lite_ch) === ("a"))))) || (((lite_ch) === ("b"))))) || (((lite_ch) === ("c"))))) || (((lite_ch) === ("d"))))) || (((lite_ch) === ("e"))))) || (((lite_ch) === ("f"))))) || (((lite_ch) === ("A"))))) || (((lite_ch) === ("B"))))) || (((lite_ch) === ("C"))))) || (((lite_ch) === ("D"))))) || (((lite_ch) === ("E"))))) || (((lite_ch) === ("F"))));
+    }
+    void liteFn$lib$data$json$isHexDigit;
+    function liteFn$lib$data$json$hexDigitVal(lite_ch: string): bigint {
+        void lite_ch;
+        if (((lite_ch.length === 1 && lite_ch >= "0" && lite_ch <= "9"))) {
+            return liteFn$lib$type$string$tp_String_op_digitValue(lite_ch);
+        }
+        const lite_lower = (lite$textToLowerAscii(lite_ch));
+        void lite_lower;
+        if (((lite_lower) === ("a"))) {
+            return 10n;
+        }
+        if (((lite_lower) === ("b"))) {
+            return 11n;
+        }
+        if (((lite_lower) === ("c"))) {
+            return 12n;
+        }
+        if (((lite_lower) === ("d"))) {
+            return 13n;
+        }
+        if (((lite_lower) === ("e"))) {
+            return 14n;
+        }
+        return 15n;
+    }
+    void liteFn$lib$data$json$hexDigitVal;
+    function liteFn$lib$data$json$hexCharLower(lite_nibble: bigint): string {
+        void lite_nibble;
+        return lite$textAt("0123456789abcdef", lite_nibble, 2069);
+    }
+    void liteFn$lib$data$json$hexCharLower;
+    function liteFn$lib$data$json$parseHex4(lite_source: string, lite_start: bigint): { ok: boolean; value: bigint } {
+        void lite_source;
+        void lite_start;
+        if (((lite$addInt(lite_start, 3n, 2167)) >= (lite$textLength(lite_source)))) {
+            return { ok: false, value: 0n };
+        }
+        const lite_h0 = lite$textAt(lite_source, lite_start, 2243);
+        void lite_h0;
+        const lite_h1 = lite$textAt(lite_source, lite$addInt(lite_start, 1n, 2280), 2271);
+        void lite_h1;
+        const lite_h2 = lite$textAt(lite_source, lite$addInt(lite_start, 2n, 2312), 2303);
+        void lite_h2;
+        const lite_h3 = lite$textAt(lite_source, lite$addInt(lite_start, 3n, 2344), 2335);
+        void lite_h3;
+        if ((((((((!(liteFn$lib$data$json$isHexDigit(lite_h0)))) || ((!(liteFn$lib$data$json$isHexDigit(lite_h1)))))) || ((!(liteFn$lib$data$json$isHexDigit(lite_h2)))))) || ((!(liteFn$lib$data$json$isHexDigit(lite_h3)))))) {
+            return { ok: false, value: 0n };
+        }
+        const lite_value = lite$addInt(lite$multiplyInt((lite$addInt(lite$multiplyInt((lite$addInt(lite$multiplyInt(liteFn$lib$data$json$hexDigitVal(lite_h0), 16n, 2521), liteFn$lib$data$json$hexDigitVal(lite_h1), 2526)), 16n, 2545), liteFn$lib$data$json$hexDigitVal(lite_h2), 2550)), 16n, 2569), liteFn$lib$data$json$hexDigitVal(lite_h3), 2574);
+        void lite_value;
+        return { ok: true, value: lite_value };
+    }
+    void liteFn$lib$data$json$parseHex4;
+    function liteFn$lib$data$json$scanStringToken(lite_source: string, lite_start: bigint, lite_decode: boolean): { ok: boolean; value: string; next: bigint; error: string } {
+        void lite_source;
+        void lite_start;
+        void lite_decode;
+        const lite_size = lite$textLength(lite_source);
+        void lite_size;
+        if (((((((lite_start) < (0n))) || (((lite_start) >= (lite_size))))) || (((lite$textAt(lite_source, lite_start, 2779)) !== ("\""))))) {
+            return { ok: false, value: "", next: lite_start, error: "expected JSON string" };
+        }
+        let lite_pos = lite$addInt(lite_start, 1n, 2927);
+        void lite_pos;
+        let lite_out: { chunks: string[] } = { chunks: [] };
+        void lite_out;
+        let lite_hasEscapes = false;
+        void lite_hasEscapes;
+        while (Boolean(true)) {
+            const lite_nextQuote = liteFn$lib$type$string$tp_String_op_indexOf(lite_source, "\"", lite_pos);
+            void lite_nextQuote;
+            const lite_segEnd = (Boolean(((lite_nextQuote) < (0n))) ? lite_size : lite_nextQuote);
+            void lite_segEnd;
+            const lite_seg = lite$textSlice(lite_source, lite_pos, lite_segEnd, 3137);
+            void lite_seg;
+            const lite_segLen = lite$textLength(lite_seg);
+            void lite_segLen;
+            let lite_segSlash = liteFn$lib$type$string$tp_String_op_indexOf(lite_seg, "\\", 0n);
+            void lite_segSlash;
+            let lite_segLf = liteFn$lib$type$string$tp_String_op_indexOf(lite_seg, "\n", 0n);
+            void lite_segLf;
+            let lite_segCr = liteFn$lib$type$string$tp_String_op_indexOf(lite_seg, "\r", 0n);
+            void lite_segCr;
+            let lite_segTab = liteFn$lib$type$string$tp_String_op_indexOf(lite_seg, "\t", 0n);
+            void lite_segTab;
+            if (((((((((lite_segSlash) < (0n))) && (((lite_segLf) < (0n))))) && (((lite_segCr) < (0n))))) && (((lite_segTab) < (0n))))) {
+                if (((lite_nextQuote) < (0n))) {
+                    return { ok: false, value: "", next: lite_size, error: "unterminated string literal" };
+                }
+                if ((!(lite_decode))) {
+                    return { ok: true, value: "", next: lite$addInt(lite_nextQuote, 1n, 3697), error: "" };
+                }
+                if ((!(lite_hasEscapes))) {
+                    return { ok: true, value: lite_seg, next: lite$addInt(lite_nextQuote, 1n, 3839), error: "" };
+                }
+                if (((lite_segLen) > (0n))) {
+                    void ((() => {
+                        const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                        void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite_seg));
+                        return undefined;
+                    })());
+                }
+                return { ok: true, value: (liteFn$lib$type$list$tp_List_op_join(lite_out.chunks, "")), next: lite$addInt(lite_nextQuote, 1n, 4032), error: "" };
+            }
+            let lite_segPos = 0n;
+            void lite_segPos;
+            let lite_segRunStart = 0n;
+            void lite_segRunStart;
+            let lite_escapedQuote = false;
+            void lite_escapedQuote;
+            while (((lite_segPos) < (lite_segLen))) {
+                const lite_hit = liteFn$lib$type$string$earliestIndex(lite_segSlash, liteFn$lib$type$string$earliestIndex(lite_segLf, ((Boolean(((((lite_segCr) >= (0n))) && ((((((lite_segTab) < (0n))) || (((lite_segCr) <= (lite_segTab)))))))) ? lite_segCr : (Boolean(((lite_segTab) >= (0n))) ? lite_segTab : (-1n))))));
+                void lite_hit;
+                if (((lite_hit) < (0n))) {
+                    break;
+                }
+                if (((lite_hit) !== (lite_segSlash))) {
+                    return { ok: false, value: "", next: lite$addInt(lite_pos, lite_hit, 4432), error: "unescaped control character in string" };
+                }
+                lite_hasEscapes = true;
+                if (((lite_decode) && (((lite_hit) > (lite_segRunStart))))) {
+                    void ((() => {
+                        const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                        void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_seg, lite_segRunStart, lite_hit, 4616)));
+                        return undefined;
+                    })());
+                }
+                const lite_absSlash = lite$addInt(lite_pos, lite_hit, 4684);
+                void lite_absSlash;
+                if (((lite$addInt(lite_hit, 1n, 4710)) === (lite_segLen))) {
+                    if (((lite_nextQuote) < (0n))) {
+                        return { ok: false, value: "", next: lite_absSlash, error: "unterminated string escape" };
+                    }
+                    if (lite_decode) {
+                        void ((() => {
+                            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\""));
+                            return undefined;
+                        })());
+                    }
+                    lite_escapedQuote = true;
+                    lite_pos = lite$addInt(lite_nextQuote, 1n, 5021);
+                    break;
+                }
+                const lite_esc = lite$textAt(lite_seg, lite$addInt(lite_hit, 1n, 5093), 5086);
+                void lite_esc;
+                let lite_consumed = 2n;
+                void lite_consumed;
+                if (((((lite_esc) === ("\\"))) || (((lite_esc) === ("/"))))) {
+                    if (lite_decode) {
+                        void ((() => {
+                            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite_esc));
+                            return undefined;
+                        })());
+                    }
+                } else if (((lite_esc) === ("n"))) {
+                    if (lite_decode) {
+                        void ((() => {
+                            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\n"));
+                            return undefined;
+                        })());
+                    }
+                } else if (((lite_esc) === ("r"))) {
+                    if (lite_decode) {
+                        void ((() => {
+                            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\r"));
+                            return undefined;
+                        })());
+                    }
+                } else if (((lite_esc) === ("t"))) {
+                    if (lite_decode) {
+                        void ((() => {
+                            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\t"));
+                            return undefined;
+                        })());
+                    }
+                } else if (((lite_esc) === ("b"))) {
+                    if (lite_decode) {
+                        void ((() => {
+                            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, (liteFn$lib$type$string$tp_String_op_fromCodePoint(8n)).text));
+                            return undefined;
+                        })());
+                    }
+                } else if (((lite_esc) === ("f"))) {
+                    if (lite_decode) {
+                        void ((() => {
+                            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, (liteFn$lib$type$string$tp_String_op_fromCodePoint(12n)).text));
+                            return undefined;
+                        })());
+                    }
+                } else if (((lite_esc) === ("u"))) {
+                    if (((lite$addInt(lite_absSlash, 5n, 5771)) >= (lite_size))) {
+                        return { ok: false, value: "", next: lite_absSlash, error: "incomplete unicode escape" };
+                    }
+                    const lite_firstHex = liteFn$lib$data$json$parseHex4(lite_source, lite$addInt(lite_absSlash, 2n, 5978));
+                    void lite_firstHex;
+                    if ((!((lite_firstHex).ok))) {
+                        return { ok: false, value: "", next: lite_absSlash, error: "invalid unicode escape" };
+                    }
+                    const lite_code = (lite_firstHex).value;
+                    void lite_code;
+                    lite_consumed = 6n;
+                    if (lite_decode) {
+                        if (((((((((((lite_code) >= (55296n))) && (((lite_code) <= (56319n))))) && (((lite$addInt(lite_absSlash, 11n, 6322)) < (lite_size))))) && (((lite$textAt(lite_source, lite$addInt(lite_absSlash, 6n, 6357), 6345)) === ("\\"))))) && (((lite$textAt(lite_source, lite$addInt(lite_absSlash, 7n, 6393), 6381)) === ("u"))))) {
+                            const lite_secondHex = liteFn$lib$data$json$parseHex4(lite_source, lite$addInt(lite_absSlash, 8n, 6471));
+                            void lite_secondHex;
+                            if ((((((lite_secondHex).ok) && ((((lite_secondHex).value) >= (56320n))))) && ((((lite_secondHex).value) <= (57343n))))) {
+                                const lite_pair: bigint[] = [lite_code, (lite_secondHex).value];
+                                void lite_pair;
+                                const lite_pairRes = liteFn$lib$type$string$tp_String_op_fromUtf16Strict(lite_pair);
+                                void lite_pairRes;
+                                if ((lite_pairRes).ok) {
+                                    void ((() => {
+                                        const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                                        void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, (lite_pairRes).text));
+                                        return undefined;
+                                    })());
+                                    lite_consumed = 12n;
+                                } else {
+                                    void ((() => {
+                                        const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                                        void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_source, lite_absSlash, lite$addInt(lite_absSlash, 6n, 6986), 6961)));
+                                        return undefined;
+                                    })());
+                                }
+                            } else {
+                                void ((() => {
+                                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_source, lite_absSlash, lite$addInt(lite_absSlash, 6n, 7131), 7106)));
+                                    return undefined;
+                                })());
+                            }
+                        } else if (((((lite_code) >= (55296n))) && (((lite_code) <= (57343n))))) {
+                            void ((() => {
+                                const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                                void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_source, lite_absSlash, lite$addInt(lite_absSlash, 6n, 7299), 7274)));
+                                return undefined;
+                            })());
+                        } else {
+                            const lite_cpRes = liteFn$lib$type$string$tp_String_op_fromCodePoint(lite_code);
+                            void lite_cpRes;
+                            if ((lite_cpRes).ok) {
+                                void ((() => {
+                                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, (lite_cpRes).text));
+                                    return undefined;
+                                })());
+                            } else {
+                                void ((() => {
+                                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_source, lite_absSlash, lite$addInt(lite_absSlash, 6n, 7598), 7573)));
+                                    return undefined;
+                                })());
+                            }
+                        }
+                    }
+                } else {
+                    return { ok: false, value: "", next: lite_absSlash, error: "invalid string escape" };
+                }
+                lite_segPos = lite$addInt(lite_hit, lite_consumed, 7843);
+                lite_segRunStart = lite_segPos;
+                if (((((lite_segSlash) >= (0n))) && (((lite_segSlash) < (lite_segPos))))) {
+                    lite_segSlash = liteFn$lib$type$string$tp_String_op_indexOf(lite_seg, "\\", lite_segPos);
+                }
+                if (((((lite_segLf) >= (0n))) && (((lite_segLf) < (lite_segPos))))) {
+                    lite_segLf = liteFn$lib$type$string$tp_String_op_indexOf(lite_seg, "\n", lite_segPos);
+                }
+                if (((((lite_segCr) >= (0n))) && (((lite_segCr) < (lite_segPos))))) {
+                    lite_segCr = liteFn$lib$type$string$tp_String_op_indexOf(lite_seg, "\r", lite_segPos);
+                }
+                if (((((lite_segTab) >= (0n))) && (((lite_segTab) < (lite_segPos))))) {
+                    lite_segTab = liteFn$lib$type$string$tp_String_op_indexOf(lite_seg, "\t", lite_segPos);
+                }
+            }
+            if (lite_escapedQuote) {
+                continue;
+            }
+            if (((lite_nextQuote) < (0n))) {
+                return { ok: false, value: "", next: lite_size, error: "unterminated string literal" };
+            }
+            if ((!(lite_decode))) {
+                return { ok: true, value: "", next: lite$addInt(lite_nextQuote, 1n, 8528), error: "" };
+            }
+            if (((lite_segLen) > (lite_segRunStart))) {
+                void ((() => {
+                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_seg, lite_segRunStart, lite_segLen, 8622)));
+                    return undefined;
+                })());
+            }
+            return { ok: true, value: (liteFn$lib$type$list$tp_List_op_join(lite_out.chunks, "")), next: lite$addInt(lite_nextQuote, 1n, 8738), error: "" };
+        }
+        throw new Error("unreachable loop completion");
+    }
+    void liteFn$lib$data$json$scanStringToken;
+    function liteFn$lib$data$json$scanNumberToken(lite_source: string, lite_start: bigint): { ok: boolean; next: bigint; error: string } {
+        void lite_source;
+        void lite_start;
+        const lite_size = lite$textLength(lite_source);
+        void lite_size;
+        let lite_pos = lite_start;
+        void lite_pos;
+        if (((((lite_pos) < (lite_size))) && (((lite$textAt(lite_source, lite_pos, 9003)) === ("-"))))) {
+            lite_pos = lite$addInt(lite_pos, 1n, 9032);
+        }
+        if (((((lite_pos) >= (lite_size))) || ((!(liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_pos, 9077))))))) {
+            return { ok: false, next: lite_pos, error: "expected JSON number digit" };
+        }
+        if (((lite$textAt(lite_source, lite_pos, 9207)) === ("0"))) {
+            lite_pos = lite$addInt(lite_pos, 1n, 9236);
+            if (((((lite_pos) < (lite_size))) && (liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_pos, 9275))))) {
+                return { ok: false, next: lite_pos, error: "leading zero in JSON number" };
+            }
+        } else {
+            while (((((lite_pos) < (lite_size))) && (liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_pos, 9448))))) {
+                lite_pos = lite$addInt(lite_pos, 1n, 9484);
+            }
+        }
+        if (((((lite_pos) < (lite_size))) && (((lite$textAt(lite_source, lite_pos, 9535)) === ("."))))) {
+            lite_pos = lite$addInt(lite_pos, 1n, 9564);
+            if (((((lite_pos) >= (lite_size))) || ((!(liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_pos, 9607))))))) {
+                return { ok: false, next: lite_pos, error: "expected fraction digit in JSON number" };
+            }
+            while (((((lite_pos) < (lite_size))) && (liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_pos, 9778))))) {
+                lite_pos = lite$addInt(lite_pos, 1n, 9814);
+            }
+        }
+        if (((((lite_pos) < (lite_size))) && ((((((lite$textAt(lite_source, lite_pos, 9866)) === ("e"))) || (((lite$textAt(lite_source, lite_pos, 9891)) === ("E")))))))) {
+            lite_pos = lite$addInt(lite_pos, 1n, 9921);
+            if (((((lite_pos) < (lite_size))) && ((((((lite$textAt(lite_source, lite_pos, 9961)) === ("+"))) || (((lite$textAt(lite_source, lite_pos, 9986)) === ("-")))))))) {
+                lite_pos = lite$addInt(lite_pos, 1n, 10020);
+            }
+            if (((((lite_pos) >= (lite_size))) || ((!(liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_pos, 10073))))))) {
+                return { ok: false, next: lite_pos, error: "expected exponent digit in JSON number" };
+            }
+            while (((((lite_pos) < (lite_size))) && (liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_pos, 10244))))) {
+                lite_pos = lite$addInt(lite_pos, 1n, 10280);
+            }
+        }
+        return { ok: true, next: lite_pos, error: "" };
+    }
+    void liteFn$lib$data$json$scanNumberToken;
+    function liteFn$lib$data$json$skipValue(lite_source: string, lite_start: bigint): { ok: boolean; next: bigint; error: string } {
+        void lite_source;
+        void lite_start;
+        const lite_size = lite$textLength(lite_source);
+        void lite_size;
+        const lite_stack: string[] = [];
+        void lite_stack;
+        let lite_stackCount = 0n;
+        void lite_stackCount;
+        let lite_pos = lite_start;
+        void lite_pos;
+        let lite_expectKey = false;
+        void lite_expectKey;
+        while (Boolean(true)) {
+            lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_pos) < (0n))) ? 0n : lite_pos)));
+            if (lite_expectKey) {
+                const lite_keyRes: { ok: boolean; value: string; next: bigint; error: string } = liteFn$lib$data$json$scanStringToken(lite_source, lite_pos, false);
+                void lite_keyRes;
+                if ((!(lite_keyRes.ok))) {
+                    return { ok: false, next: lite_pos, error: "expected JSON object key" };
+                }
+                lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_keyRes.next) < (0n))) ? 0n : lite_keyRes.next)));
+                if (((((lite_pos) >= (lite_size))) || (((lite$textAt(lite_source, lite_pos, 11601)) !== (":"))))) {
+                    return { ok: false, next: lite_pos, error: "expected ':' after JSON object key" };
+                }
+                lite_pos = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 11780));
+                lite_expectKey = false;
+            }
+            if (((lite_pos) >= (lite_size))) {
+                return { ok: false, next: lite_pos, error: "unexpected end of JSON input" };
+            }
+            const lite_ch = lite$textAt(lite_source, lite_pos, 11981);
+            void lite_ch;
+            let lite_valueCompleted = false;
+            void lite_valueCompleted;
+            if (((lite_ch) === ("{"))) {
+                const lite_afterOpen = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 12098));
+                void lite_afterOpen;
+                if (((((lite_afterOpen) < (lite_size))) && (((lite$textAt(lite_source, lite_afterOpen, 12147)) === ("}"))))) {
+                    lite_pos = lite$addInt(lite_afterOpen, 1n, 12202);
+                    lite_valueCompleted = true;
+                } else {
+                    void (lite_stack.push("obj"));
+                    lite_stackCount = lite$addInt(lite_stackCount, 1n, 12337);
+                    lite_pos = lite_afterOpen;
+                    lite_expectKey = true;
+                }
+            } else if (((lite_ch) === ("["))) {
+                const lite_afterOpen = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 12502));
+                void lite_afterOpen;
+                if (((((lite_afterOpen) < (lite_size))) && (((lite$textAt(lite_source, lite_afterOpen, 12551)) === ("]"))))) {
+                    lite_pos = lite$addInt(lite_afterOpen, 1n, 12606);
+                    lite_valueCompleted = true;
+                } else {
+                    void (lite_stack.push("arr"));
+                    lite_stackCount = lite$addInt(lite_stackCount, 1n, 12741);
+                    lite_pos = lite_afterOpen;
+                }
+            } else if (((lite_ch) === ("\""))) {
+                const lite_strRes: { ok: boolean; value: string; next: bigint; error: string } = liteFn$lib$data$json$scanStringToken(lite_source, lite_pos, false);
+                void lite_strRes;
+                if ((!(lite_strRes.ok))) {
+                    return { ok: false, next: lite_strRes.next, error: lite_strRes.error };
+                }
+                lite_pos = lite_strRes.next;
+                lite_valueCompleted = true;
+            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_source, lite_pos, "true")) {
+                lite_pos = lite$addInt(lite_pos, 4n, 13154);
+                lite_valueCompleted = true;
+            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_source, lite_pos, "false")) {
+                lite_pos = lite$addInt(lite_pos, 5n, 13265);
+                lite_valueCompleted = true;
+            } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_source, lite_pos, "null")) {
+                lite_pos = lite$addInt(lite_pos, 4n, 13375);
+                lite_valueCompleted = true;
+            } else if (((((lite_ch) === ("-"))) || (((lite_ch.length === 1 && lite_ch >= "0" && lite_ch <= "9"))))) {
+                const lite_numRes: { ok: boolean; next: bigint; error: string } = liteFn$lib$data$json$scanNumberToken(lite_source, lite_pos);
+                void lite_numRes;
+                if ((!(lite_numRes.ok))) {
+                    return lite_numRes;
+                }
+                lite_pos = lite_numRes.next;
+                lite_valueCompleted = true;
+            } else {
+                return { ok: false, next: lite_pos, error: "unexpected token in JSON value" };
+            }
+            if (lite_valueCompleted) {
+                if (((lite_stackCount) === (0n))) {
+                    return { ok: true, next: lite_pos, error: "" };
+                }
+                while (((lite_stackCount) > (0n))) {
+                    lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_pos) < (0n))) ? 0n : lite_pos)));
+                    if (((lite_pos) >= (lite_size))) {
+                        return { ok: false, next: lite_pos, error: "unterminated JSON container" };
+                    }
+                    const lite_sep = lite$textAt(lite_source, lite_pos, 14165);
+                    void lite_sep;
+                    const lite_top = lite$listAt(lite_stack, lite$subtractInt(lite_stackCount, 1n, 14214), 14203);
+                    void lite_top;
+                    if (((lite_top) === ("arr"))) {
+                        if (((lite_sep) === ("]"))) {
+                            const lite__p = lite$listPopBack(lite_stack, 14330);
+                            void lite__p;
+                            lite_stackCount = lite$subtractInt(lite_stackCount, 1n, 14376);
+                            lite_pos = lite$addInt(lite_pos, 1n, 14410);
+                        } else if (((lite_sep) === (","))) {
+                            lite_pos = lite$addInt(lite_pos, 1n, 14487);
+                            break;
+                        } else {
+                            return { ok: false, next: lite_pos, error: "expected ',' or ']' in JSON array" };
+                        }
+                    } else {
+                        if (((lite_sep) === ("}"))) {
+                            const lite__p = lite$listPopBack(lite_stack, 14789);
+                            void lite__p;
+                            lite_stackCount = lite$subtractInt(lite_stackCount, 1n, 14835);
+                            lite_pos = lite$addInt(lite_pos, 1n, 14869);
+                        } else if (((lite_sep) === (","))) {
+                            lite_pos = lite$addInt(lite_pos, 1n, 14946);
+                            lite_expectKey = true;
+                            break;
+                        } else {
+                            return { ok: false, next: lite_pos, error: "expected ',' or '}' in JSON object" };
+                        }
+                    }
+                }
+                if (((lite_stackCount) === (0n))) {
+                    return { ok: true, next: lite_pos, error: "" };
+                }
+            }
+        }
+        return { ok: false, next: lite_pos, error: "unexpected end of JSON input" };
+    }
+    void liteFn$lib$data$json$skipValue;
+    function liteFn$lib$data$json$validate(lite_source: string): { ok: boolean; error: string } {
+        void lite_source;
+        const lite_skipped: { ok: boolean; next: bigint; error: string } = liteFn$lib$data$json$skipValue(lite_source, 0n);
+        void lite_skipped;
+        if ((!(lite_skipped.ok))) {
+            return { ok: false, error: lite_skipped.error };
+        }
+        const lite_rest = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_skipped.next) < (0n))) ? 0n : lite_skipped.next)));
+        void lite_rest;
+        if (((lite_rest) < (lite$textLength(lite_source)))) {
+            return { ok: false, error: "unexpected trailing JSON content" };
+        }
+        return { ok: true, error: "" };
+    }
+    void liteFn$lib$data$json$validate;
+    function liteFn$lib$data$json$valueSpan(lite_source: string, lite_start: bigint): { ok: boolean; start: bigint; end: bigint; error: string } {
+        void lite_source;
+        void lite_start;
+        const lite_valStart = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_start) < (0n))) ? 0n : lite_start)));
+        void lite_valStart;
+        const lite_skipped: { ok: boolean; next: bigint; error: string } = liteFn$lib$data$json$skipValue(lite_source, lite_valStart);
+        void lite_skipped;
+        return { ok: lite_skipped.ok, start: lite_valStart, end: lite_skipped.next, error: lite_skipped.error };
+    }
+    void liteFn$lib$data$json$valueSpan;
+    function liteFn$lib$data$json$readStringAt(lite_source: string, lite_start: bigint): { ok: boolean; value: string; next: bigint; error: string } {
+        void lite_source;
+        void lite_start;
+        const lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_start) < (0n))) ? 0n : lite_start)));
+        void lite_pos;
+        return liteFn$lib$data$json$scanStringToken(lite_source, lite_pos, true);
+    }
+    void liteFn$lib$data$json$readStringAt;
+    function liteFn$lib$data$json$readIntAt(lite_source: string, lite_start: bigint): { ok: boolean; value: bigint; next: bigint; error: string } {
+        void lite_source;
+        void lite_start;
+        const lite_size = lite$textLength(lite_source);
+        void lite_size;
+        const lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_start) < (0n))) ? 0n : lite_start)));
+        void lite_pos;
+        let lite_end = lite_pos;
+        void lite_end;
+        if (((((lite_end) < (lite_size))) && ((((((lite$textAt(lite_source, lite_end, 16720)) === ("-"))) || (((lite$textAt(lite_source, lite_end, 16745)) === ("+")))))))) {
+            lite_end = lite$addInt(lite_end, 1n, 16775);
+        }
+        while (((((lite_end) < (lite_size))) && (liteFn$lib$type$string$tp_String_op_isDigit(lite$textAt(lite_source, lite_end, 16818))))) {
+            lite_end = lite$addInt(lite_end, 1n, 16850);
+        }
+        if (((lite_end) === (lite_pos))) {
+            return { ok: false, value: 0n, next: lite_pos, error: "expected integer value" };
+        }
+        if (((((lite_end) < (lite_size))) && ((((((((lite$textAt(lite_source, lite_end, 17014)) === ("."))) || (((lite$textAt(lite_source, lite_end, 17039)) === ("e"))))) || (((lite$textAt(lite_source, lite_end, 17064)) === ("E")))))))) {
+            return { ok: false, value: 0n, next: lite_pos, error: "expected integer value, got float" };
+        }
+        const lite_parsed = liteFn$lib$type$string$tp_String_op_toInt(lite$textSlice(lite_source, lite_pos, lite_end, 17216));
+        void lite_parsed;
+        if ((!((lite_parsed).ok))) {
+            return { ok: false, value: 0n, next: lite_pos, error: "invalid integer value" };
+        }
+        return { ok: true, value: (lite_parsed).value, next: lite_end, error: "" };
+    }
+    void liteFn$lib$data$json$readIntAt;
+    function liteFn$lib$data$json$readBoolAt(lite_source: string, lite_start: bigint): { ok: boolean; value: boolean; next: bigint; error: string } {
+        void lite_source;
+        void lite_start;
+        const lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_start) < (0n))) ? 0n : lite_start)));
+        void lite_pos;
+        if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_source, lite_pos, "true")) {
+            return { ok: true, value: true, next: lite$addInt(lite_pos, 4n, 17721), error: "" };
+        }
+        if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_source, lite_pos, "false")) {
+            return { ok: true, value: false, next: lite$addInt(lite_pos, 5n, 17852), error: "" };
+        }
+        return { ok: false, value: false, next: lite_pos, error: "expected boolean value" };
+    }
+    void liteFn$lib$data$json$readBoolAt;
+    function liteFn$lib$data$json$findField(lite_source: string, lite_objectStart: bigint, lite_key: string): { found: boolean; valuePos: bigint } {
+        void lite_source;
+        void lite_objectStart;
+        void lite_key;
+        const lite_size = lite$textLength(lite_source);
+        void lite_size;
+        let lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_objectStart) < (0n))) ? 0n : lite_objectStart)));
+        void lite_pos;
+        if (((((lite_pos) >= (lite_size))) || (((lite$textAt(lite_source, lite_pos, 18241)) !== ("{"))))) {
+            return { found: false, valuePos: (-1n) };
+        }
+        lite_pos = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 18357));
+        if (((((lite_pos) < (lite_size))) && (((lite$textAt(lite_source, lite_pos, 18392)) === ("}"))))) {
+            return { found: false, valuePos: (-1n) };
+        }
+        while (((lite_pos) < (lite_size))) {
+            const lite_keyRes: { ok: boolean; value: string; next: bigint; error: string } = liteFn$lib$data$json$scanStringToken(lite_source, lite_pos, true);
+            void lite_keyRes;
+            if ((!(lite_keyRes.ok))) {
+                return { found: false, valuePos: (-1n) };
+            }
+            lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_keyRes.next) < (0n))) ? 0n : lite_keyRes.next)));
+            if (((((lite_pos) >= (lite_size))) || (((lite$textAt(lite_source, lite_pos, 18710)) !== (":"))))) {
+                return { found: false, valuePos: (-1n) };
+            }
+            const lite_valStart = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 18824));
+            void lite_valStart;
+            if (((lite_keyRes.value) === (lite_key))) {
+                return { found: true, valuePos: lite_valStart };
+            }
+            const lite_valEnd: { ok: boolean; next: bigint; error: string } = liteFn$lib$data$json$skipValue(lite_source, lite_valStart);
+            void lite_valEnd;
+            if ((!(lite_valEnd.ok))) {
+                return { found: false, valuePos: (-1n) };
+            }
+            lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_valEnd.next) < (0n))) ? 0n : lite_valEnd.next)));
+            if (((((lite_pos) < (lite_size))) && (((lite$textAt(lite_source, lite_pos, 19148)) === (","))))) {
+                lite_pos = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 19206));
+            } else {
+                return { found: false, valuePos: (-1n) };
+            }
+        }
+        return { found: false, valuePos: (-1n) };
+    }
+    void liteFn$lib$data$json$findField;
+    function liteFn$lib$data$json$readFieldString(lite_source: string, lite_objectStart: bigint, lite_key: string): { found: boolean; ok: boolean; value: string } {
+        void lite_source;
+        void lite_objectStart;
+        void lite_key;
+        const lite_field: { found: boolean; valuePos: bigint } = liteFn$lib$data$json$findField(lite_source, lite_objectStart, lite_key);
+        void lite_field;
+        if ((!(lite_field.found))) {
+            return { found: false, ok: false, value: "" };
+        }
+        const lite_str: { ok: boolean; value: string; next: bigint; error: string } = liteFn$lib$data$json$readStringAt(lite_source, lite_field.valuePos);
+        void lite_str;
+        return { found: true, ok: lite_str.ok, value: lite_str.value };
+    }
+    void liteFn$lib$data$json$readFieldString;
+    function liteFn$lib$data$json$readFieldInt(lite_source: string, lite_objectStart: bigint, lite_key: string): { found: boolean; ok: boolean; value: bigint } {
+        void lite_source;
+        void lite_objectStart;
+        void lite_key;
+        const lite_field: { found: boolean; valuePos: bigint } = liteFn$lib$data$json$findField(lite_source, lite_objectStart, lite_key);
+        void lite_field;
+        if ((!(lite_field.found))) {
+            return { found: false, ok: false, value: 0n };
+        }
+        const lite_num: { ok: boolean; value: bigint; next: bigint; error: string } = liteFn$lib$data$json$readIntAt(lite_source, lite_field.valuePos);
+        void lite_num;
+        return { found: true, ok: lite_num.ok, value: lite_num.value };
+    }
+    void liteFn$lib$data$json$readFieldInt;
+    function liteFn$lib$data$json$readFieldBool(lite_source: string, lite_objectStart: bigint, lite_key: string): { found: boolean; ok: boolean; value: boolean } {
+        void lite_source;
+        void lite_objectStart;
+        void lite_key;
+        const lite_field: { found: boolean; valuePos: bigint } = liteFn$lib$data$json$findField(lite_source, lite_objectStart, lite_key);
+        void lite_field;
+        if ((!(lite_field.found))) {
+            return { found: false, ok: false, value: false };
+        }
+        const lite_b: { ok: boolean; value: boolean; next: bigint; error: string } = liteFn$lib$data$json$readBoolAt(lite_source, lite_field.valuePos);
+        void lite_b;
+        return { found: true, ok: lite_b.ok, value: lite_b.value };
+    }
+    void liteFn$lib$data$json$readFieldBool;
+    function liteFn$lib$data$json$arrayOffsets(lite_source: string, lite_arrayStart: bigint): bigint[] {
+        void lite_source;
+        void lite_arrayStart;
+        const lite_offsets: bigint[] = [];
+        void lite_offsets;
+        const lite_size = lite$textLength(lite_source);
+        void lite_size;
+        let lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_arrayStart) < (0n))) ? 0n : lite_arrayStart)));
+        void lite_pos;
+        if (((((lite_pos) >= (lite_size))) || (((lite$textAt(lite_source, lite_pos, 22074)) !== ("["))))) {
+            return [...(lite_offsets)];
+        }
+        lite_pos = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 22143));
+        if (((((lite_pos) < (lite_size))) && (((lite$textAt(lite_source, lite_pos, 22178)) === ("]"))))) {
+            return [...(lite_offsets)];
+        }
+        while (((lite_pos) < (lite_size))) {
+            void (lite_offsets.push(lite_pos));
+            const lite_skipped: { ok: boolean; next: bigint; error: string } = liteFn$lib$data$json$skipValue(lite_source, lite_pos);
+            void lite_skipped;
+            if ((!(lite_skipped.ok))) {
+                return [...(lite_offsets)];
+            }
+            lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_skipped.next) < (0n))) ? 0n : lite_skipped.next)));
+            if (((((lite_pos) < (lite_size))) && (((lite$textAt(lite_source, lite_pos, 22440)) === (","))))) {
+                lite_pos = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 22498));
+            } else {
+                return [...(lite_offsets)];
+            }
+        }
+        return [...(lite_offsets)];
+    }
+    void liteFn$lib$data$json$arrayOffsets;
+    function liteFn$lib$data$json$objectKeys(lite_source: string, lite_objectStart: bigint): string[] {
+        void lite_source;
+        void lite_objectStart;
+        const lite_keys: string[] = [];
+        void lite_keys;
+        const lite_size = lite$textLength(lite_source);
+        void lite_size;
+        let lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_objectStart) < (0n))) ? 0n : lite_objectStart)));
+        void lite_pos;
+        if (((((lite_pos) >= (lite_size))) || (((lite$textAt(lite_source, lite_pos, 22873)) !== ("{"))))) {
+            return [...(lite_keys)];
+        }
+        lite_pos = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 22939));
+        if (((((lite_pos) < (lite_size))) && (((lite$textAt(lite_source, lite_pos, 22974)) === ("}"))))) {
+            return [...(lite_keys)];
+        }
+        while (((lite_pos) < (lite_size))) {
+            const lite_keyRes: { ok: boolean; value: string; next: bigint; error: string } = liteFn$lib$data$json$scanStringToken(lite_source, lite_pos, true);
+            void lite_keyRes;
+            if ((!(lite_keyRes.ok))) {
+                return [...(lite_keys)];
+            }
+            void (lite_keys.push(lite_keyRes.value));
+            lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_keyRes.next) < (0n))) ? 0n : lite_keyRes.next)));
+            if (((((lite_pos) >= (lite_size))) || (((lite$textAt(lite_source, lite_pos, 23247)) !== (":"))))) {
+                return [...(lite_keys)];
+            }
+            const lite_skipped: { ok: boolean; next: bigint; error: string } = liteFn$lib$data$json$skipValue(lite_source, lite$addInt(lite_pos, 1n, 23321));
+            void lite_skipped;
+            if ((!(lite_skipped.ok))) {
+                return [...(lite_keys)];
+            }
+            lite_pos = (liteFn$lib$type$string$tp_String_op_skipSpaces(lite_source, (Boolean(((lite_skipped.next) < (0n))) ? 0n : lite_skipped.next)));
+            if (((((lite_pos) < (lite_size))) && (((lite$textAt(lite_source, lite_pos, 23451)) === (","))))) {
+                lite_pos = liteFn$lib$data$json$skipSpaces(lite_source, lite$addInt(lite_pos, 1n, 23509));
+            } else {
+                return [...(lite_keys)];
+            }
+        }
+        return [...(lite_keys)];
+    }
+    void liteFn$lib$data$json$objectKeys;
+    const lite$m$lib$data$json$rareCtrlChars: string[] = [];
+    void lite$m$lib$data$json$rareCtrlChars;
+    function liteFn$lib$data$json$ensureRareCtrlChars(): string[] {
+        if (((BigInt((lite$m$lib$data$json$rareCtrlChars).length)) === (0n))) {
+            for (let cp: bigint = 0n; cp < 32n; cp += 1n) {
+                if (((((((cp) !== (9n))) && (((cp) !== (10n))))) && (((cp) !== (13n))))) {
+                    void (lite$m$lib$data$json$rareCtrlChars.push((liteFn$lib$type$string$tp_String_op_fromCodePoint(cp)).text));
+                }
+            }
+        }
+        return [...(lite$m$lib$data$json$rareCtrlChars)];
+    }
+    void liteFn$lib$data$json$ensureRareCtrlChars;
+    function liteFn$lib$data$json$quoteStringWithCodePoints(lite_value: string): string {
+        void lite_value;
+        const lite_cps: bigint[] = [...(lite$unicodeToCodePoints(lite_value))];
+        void lite_cps;
+        const lite_size = BigInt((lite_cps).length);
+        void lite_size;
+        let lite_out: { chunks: string[] } = { chunks: [] };
+        void lite_out;
+        void ((() => {
+            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\""));
+            return undefined;
+        })());
+        let lite_runStart = 0n;
+        void lite_runStart;
+        void ((() => {
+            for (let i: bigint = 0n, _end: bigint = lite_size; i < _end; i += 1n) {
+                const lite_cp = lite$listAt(lite_cps, i, 24147);
+                void lite_cp;
+                let lite_esc = "";
+                void lite_esc;
+                if (((lite_cp) === (34n))) {
+                    lite_esc = "\\\"";
+                } else if (((lite_cp) === (92n))) {
+                    lite_esc = "\\\\";
+                } else if (((lite_cp) === (8n))) {
+                    lite_esc = "\\b";
+                } else if (((lite_cp) === (9n))) {
+                    lite_esc = "\\t";
+                } else if (((lite_cp) === (10n))) {
+                    lite_esc = "\\n";
+                } else if (((lite_cp) === (12n))) {
+                    lite_esc = "\\f";
+                } else if (((lite_cp) === (13n))) {
+                    lite_esc = "\\r";
+                } else if (((lite_cp) < (32n))) {
+                    lite_esc = (((("\\u00") + (liteFn$lib$data$json$hexCharLower(lite$divideInt(lite_cp, 16n, 24533))))) + (liteFn$lib$data$json$hexCharLower(lite$remainderInt(lite_cp, 16n, 24557))));
+                }
+                if (((lite_esc) !== (""))) {
+                    if (((i) > (lite_runStart))) {
+                        void ((() => {
+                            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_value, lite_runStart, i, 24649)));
+                            return undefined;
+                        })());
+                    }
+                    void ((() => {
+                        const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                        void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite_esc));
+                        return undefined;
+                    })());
+                    lite_runStart = lite$addInt(i, 1n, 24730);
+                }
+            }
+            return undefined;
+        })());
+        if (((lite_runStart) < (lite_size))) {
+            void ((() => {
+                const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_value, lite_runStart, lite_size, 24797)));
+                return undefined;
+            })());
+        }
+        void ((() => {
+            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\""));
+            return undefined;
+        })());
+        return (liteFn$lib$type$list$tp_List_op_join(lite_out.chunks, ""));
+    }
+    void liteFn$lib$data$json$quoteStringWithCodePoints;
+    function liteFn$lib$data$json$quoteString(lite_value: string): string {
+        void lite_value;
+        const lite_ctrls: string[] = [...(liteFn$lib$data$json$ensureRareCtrlChars())];
+        void lite_ctrls;
+        for (const lite_ctrl of (lite_ctrls)) {
+            void lite_ctrl;
+            if (((liteFn$lib$type$string$tp_String_op_indexOf(lite_value, lite_ctrl, 0n)) >= (0n))) {
+                return liteFn$lib$data$json$quoteStringWithCodePoints(lite_value);
+            }
+        }
+        let lite_nextQuote = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\"", 0n);
+        void lite_nextQuote;
+        let lite_nextSlash = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\\", 0n);
+        void lite_nextSlash;
+        let lite_nextLf = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\n", 0n);
+        void lite_nextLf;
+        let lite_nextCr = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\r", 0n);
+        void lite_nextCr;
+        let lite_nextTab = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\t", 0n);
+        void lite_nextTab;
+        if (((((((((((lite_nextQuote) < (0n))) && (((lite_nextSlash) < (0n))))) && (((lite_nextLf) < (0n))))) && (((lite_nextCr) < (0n))))) && (((lite_nextTab) < (0n))))) {
+            return (((("\"") + (lite_value))) + ("\""));
+        }
+        const lite_size = lite$textLength(lite_value);
+        void lite_size;
+        let lite_out: { chunks: string[] } = { chunks: [] };
+        void lite_out;
+        void ((() => {
+            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\""));
+            return undefined;
+        })());
+        let lite_runStart = 0n;
+        void lite_runStart;
+        while (Boolean(true)) {
+            const lite_hit = liteFn$lib$type$string$earliestIndex(lite_nextQuote, liteFn$lib$type$string$earliestIndex(lite_nextSlash, liteFn$lib$type$string$earliestIndex(lite_nextLf, ((Boolean(((((lite_nextCr) >= (0n))) && ((((((lite_nextTab) < (0n))) || (((lite_nextCr) <= (lite_nextTab)))))))) ? lite_nextCr : (Boolean(((lite_nextTab) >= (0n))) ? lite_nextTab : (-1n)))))));
+            void lite_hit;
+            if (((lite_hit) < (0n))) {
+                break;
+            }
+            if (((lite_hit) > (lite_runStart))) {
+                void ((() => {
+                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_value, lite_runStart, lite_hit, 25851)));
+                    return undefined;
+                })());
+            }
+            if (((lite_hit) === (lite_nextQuote))) {
+                void ((() => {
+                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\\\""));
+                    return undefined;
+                })());
+                lite_nextQuote = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\"", lite$addInt(lite_hit, 1n, 25990));
+            } else if (((lite_hit) === (lite_nextSlash))) {
+                void ((() => {
+                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\\\\"));
+                    return undefined;
+                })());
+                lite_nextSlash = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\\", lite$addInt(lite_hit, 1n, 26117));
+            } else if (((lite_hit) === (lite_nextLf))) {
+                void ((() => {
+                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\\n"));
+                    return undefined;
+                })());
+                lite_nextLf = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\n", lite$addInt(lite_hit, 1n, 26237));
+            } else if (((lite_hit) === (lite_nextCr))) {
+                void ((() => {
+                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\\r"));
+                    return undefined;
+                })());
+                lite_nextCr = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\r", lite$addInt(lite_hit, 1n, 26357));
+            } else {
+                void ((() => {
+                    const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\\t"));
+                    return undefined;
+                })());
+                lite_nextTab = liteFn$lib$type$string$tp_String_op_indexOf(lite_value, "\t", lite$addInt(lite_hit, 1n, 26461));
+            }
+            lite_runStart = lite$addInt(lite_hit, 1n, 26500);
+        }
+        if (((lite_runStart) < (lite_size))) {
+            void ((() => {
+                const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+                void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, lite$textSlice(lite_value, lite_runStart, lite_size, 26557)));
+                return undefined;
+            })());
+        }
+        void ((() => {
+            const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
+            void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, "\""));
+            return undefined;
+        })());
+        return (liteFn$lib$type$list$tp_List_op_join(lite_out.chunks, ""));
+    }
+    void liteFn$lib$data$json$quoteString;
     function liteFn$lib$lite$compiler$frontend__syntax$failAt(lite_source: string, lite_position: bigint, lite_prefix: string, lite_message: string): void {
         void lite_source;
         void lite_position;
@@ -11356,6 +10554,231 @@ export function main(lite$write?: (text: string) => void): string {
         return (void (liteFn$lib$lite$compiler$symbol__table$invalidateFunctions()));
     }
     void liteFn$lib$lite$compiler$symbol__table$resetModule;
+    function liteFn$lib$core$path$isSepWith(lite_ch: string, lite_win: boolean): boolean {
+        void lite_ch;
+        void lite_win;
+        return ((((lite_ch) === ("/"))) || ((((lite_win) && (((lite_ch) === ("\\")))))));
+    }
+    void liteFn$lib$core$path$isSepWith;
+    function liteFn$lib$core$path$sep(): string {
+        if ((((lite$processPlatform()) === ("win32")))) {
+            return "\\";
+        }
+        return "/";
+    }
+    void liteFn$lib$core$path$sep;
+    function liteFn$lib$core$path$isSep(lite_ch: string): boolean {
+        void lite_ch;
+        return liteFn$lib$core$path$isSepWith(lite_ch, (((lite$processPlatform()) === ("win32"))));
+    }
+    void liteFn$lib$core$path$isSep;
+    function liteFn$lib$core$path$isAbsolute(lite_target: string): boolean {
+        void lite_target;
+        const lite_size = lite$textLength(lite_target);
+        void lite_size;
+        if (((lite_size) === (0n))) {
+            return false;
+        }
+        const lite_win = (((lite$processPlatform()) === ("win32")));
+        void lite_win;
+        if (liteFn$lib$core$path$isSepWith(lite$textAt(lite_target, 0n, 1008), lite_win)) {
+            return true;
+        }
+        return ((((((lite_win) && (((lite_size) >= (2n))))) && (liteFn$lib$type$string$tp_String_op_isAsciiLetter(lite$textAt(lite_target, 0n, 1070))))) && (((lite$textAt(lite_target, 1n, 1103)) === (":"))));
+    }
+    void liteFn$lib$core$path$isAbsolute;
+    function liteFn$lib$core$path$normalize(lite_raw: string): string {
+        void lite_raw;
+        const lite_size = lite$textLength(lite_raw);
+        void lite_size;
+        if (((lite_size) === (0n))) {
+            return ".";
+        }
+        const lite_win = (((lite$processPlatform()) === ("win32")));
+        void lite_win;
+        const lite_separator = (Boolean(lite_win) ? "\\" : "/");
+        void lite_separator;
+        let lite_rootPrefix = "";
+        void lite_rootPrefix;
+        let lite_start = 0n;
+        void lite_start;
+        if (((((((lite_win) && (((lite_size) >= (2n))))) && (liteFn$lib$type$string$tp_String_op_isAsciiLetter(lite$textAt(lite_raw, 0n, 1443))))) && (((lite$textAt(lite_raw, 1n, 1473)) === (":"))))) {
+            const lite_drive = lite$textSlice(lite_raw, 0n, 2n, 1509);
+            void lite_drive;
+            if (((((lite_size) >= (3n))) && (liteFn$lib$core$path$isSepWith(lite$textAt(lite_raw, 2n, 1561), true)))) {
+                lite_rootPrefix = ((lite_drive) + (lite_separator));
+                lite_start = 3n;
+            } else {
+                lite_rootPrefix = lite_drive;
+                lite_start = 2n;
+            }
+        } else if (liteFn$lib$core$path$isSepWith(lite$textAt(lite_raw, 0n, 1753), lite_win)) {
+            lite_rootPrefix = lite_separator;
+            lite_start = 1n;
+        }
+        const lite_parts: string[] = [];
+        void lite_parts;
+        let lite_partsCount = 0n;
+        void lite_partsCount;
+        let lite_segStart = lite_start;
+        void lite_segStart;
+        while (((lite_segStart) <= (lite_size))) {
+            let lite_sepPos = liteFn$lib$type$string$tp_String_op_indexOf(lite_raw, "/", lite_segStart);
+            void lite_sepPos;
+            if (lite_win) {
+                const lite_bsPos = liteFn$lib$type$string$tp_String_op_indexOf(lite_raw, "\\", lite_segStart);
+                void lite_bsPos;
+                if (((((lite_bsPos) >= (0n))) && ((((((lite_sepPos) < (0n))) || (((lite_bsPos) < (lite_sepPos)))))))) {
+                    lite_sepPos = lite_bsPos;
+                }
+            }
+            const lite_i = (Boolean(((lite_sepPos) < (0n))) ? lite_size : lite_sepPos);
+            void lite_i;
+            if (((lite_i) > (lite_segStart))) {
+                const lite_seg = lite$textSlice(lite_raw, lite_segStart, lite_i, 2249);
+                void lite_seg;
+                if (((lite_seg) === (".."))) {
+                    if (((((lite_partsCount) > (0n))) && ((((((lite_rootPrefix) !== (""))) || (((lite$listAt(lite_parts, lite$subtractInt(lite_partsCount, 1n, 2375), 2364)) !== ("..")))))))) {
+                        void (lite$listPopBack(lite_parts, 2422));
+                        lite_partsCount = lite$subtractInt(lite_partsCount, 1n, 2477);
+                    } else if (((lite_rootPrefix) === (""))) {
+                        void (lite_parts.push(".."));
+                        lite_partsCount = lite$addInt(lite_partsCount, 1n, 2617);
+                    }
+                } else if (((lite_seg) !== ("."))) {
+                    void (lite_parts.push(lite_seg));
+                    lite_partsCount = lite$addInt(lite_partsCount, 1n, 2757);
+                }
+            }
+            if (((lite_sepPos) < (0n))) {
+                break;
+            }
+            lite_segStart = lite$addInt(lite_i, 1n, 2840);
+        }
+        if (((lite_partsCount) === (0n))) {
+            if (((lite_rootPrefix) !== (""))) {
+                return lite_rootPrefix;
+            }
+            return ".";
+        }
+        return ((lite_rootPrefix) + ((lite_parts.join(lite_separator))));
+    }
+    void liteFn$lib$core$path$normalize;
+    function liteFn$lib$core$path$join(lite_baseDir: string, lite_target: string): string {
+        void lite_baseDir;
+        void lite_target;
+        if (((lite_baseDir) === (""))) {
+            return liteFn$lib$core$path$normalize(lite_target);
+        }
+        if (((lite_target) === (""))) {
+            return liteFn$lib$core$path$normalize(lite_baseDir);
+        }
+        return liteFn$lib$core$path$normalize(((((lite_baseDir) + (liteFn$lib$core$path$sep()))) + (lite_target)));
+    }
+    void liteFn$lib$core$path$join;
+    function liteFn$lib$core$path$resolve(lite_baseDir: string, lite_target: string): string {
+        void lite_baseDir;
+        void lite_target;
+        if (liteFn$lib$core$path$isAbsolute(lite_target)) {
+            return liteFn$lib$core$path$normalize(lite_target);
+        }
+        return liteFn$lib$core$path$join(lite_baseDir, lite_target);
+    }
+    void liteFn$lib$core$path$resolve;
+    function liteFn$lib$core$path$parentDir(lite_target: string): string {
+        void lite_target;
+        return liteFn$lib$core$path$resolve(lite_target, "..");
+    }
+    void liteFn$lib$core$path$parentDir;
+    function liteFn$lib$core$path$baseName(lite_target: string): string {
+        void lite_target;
+        let lite_end = lite$textLength(lite_target);
+        void lite_end;
+        while (((((lite_end) > (0n))) && (liteFn$lib$core$path$isSep(lite$textAt(lite_target, lite$subtractInt(lite_end, 1n, 4289), 4282))))) {
+            lite_end = lite$subtractInt(lite_end, 1n, 4315);
+        }
+        if (((lite_end) === (0n))) {
+            return "";
+        }
+        let lite_pos = lite_end;
+        void lite_pos;
+        while (((((lite_pos) > (0n))) && ((!(liteFn$lib$core$path$isSep(lite$textAt(lite_target, lite$subtractInt(lite_pos, 1n, 4422), 4415))))))) {
+            lite_pos = lite$subtractInt(lite_pos, 1n, 4448);
+        }
+        return lite$textSlice(lite_target, lite_pos, lite_end, 4470);
+    }
+    void liteFn$lib$core$path$baseName;
+    function liteFn$lib$core$path$splitSegments(lite_normalized: string): string[] {
+        void lite_normalized;
+        const lite_parts: string[] = [];
+        void lite_parts;
+        const lite_size = lite$textLength(lite_normalized);
+        void lite_size;
+        let lite_start = 0n;
+        void lite_start;
+        if ((((((((((lite$processPlatform()) === ("win32")))) && (((lite_size) >= (2n))))) && (liteFn$lib$type$string$tp_String_op_isAsciiLetter(lite$textAt(lite_normalized, 0n, 6118))))) && (((lite$textAt(lite_normalized, 1n, 6155)) === (":"))))) {
+            if (((((lite_size) >= (3n))) && (liteFn$lib$core$path$isSep(lite$textAt(lite_normalized, 2n, 6212))))) {
+                lite_start = 3n;
+            } else {
+                lite_start = 2n;
+            }
+        } else if (((((lite_size) > (0n))) && (liteFn$lib$core$path$isSep(lite$textAt(lite_normalized, 0n, 6298))))) {
+            lite_start = 1n;
+        }
+        let lite_segStart = lite_start;
+        void lite_segStart;
+        for (let i: bigint = lite_start, _end: bigint = lite_size; i <= _end; i += 1n) {
+            const lite_atEnd = ((i) === (lite_size));
+            void lite_atEnd;
+            if (((lite_atEnd) || (liteFn$lib$core$path$isSep(lite$textAt(lite_normalized, i, 6453))))) {
+                if (((i) > (lite_segStart))) {
+                    void (lite_parts.push(lite$textSlice(lite_normalized, lite_segStart, i, 6538)));
+                }
+                lite_segStart = lite$addInt(i, 1n, 6598);
+            }
+        }
+        return [...(lite_parts)];
+    }
+    void liteFn$lib$core$path$splitSegments;
+    function liteFn$lib$core$path$relative(lite_fromDir: string, lite_toPath: string): string {
+        void lite_fromDir;
+        void lite_toPath;
+        const lite_cwd = lite$processCwd();
+        void lite_cwd;
+        const lite_fromAbs = liteFn$lib$core$path$resolve(lite_cwd, lite_fromDir);
+        void lite_fromAbs;
+        const lite_toAbs = liteFn$lib$core$path$resolve(lite_cwd, lite_toPath);
+        void lite_toAbs;
+        if (((lite_fromAbs) === (lite_toAbs))) {
+            return "";
+        }
+        const lite_fromSegs: string[] = [...(liteFn$lib$core$path$splitSegments(lite_fromAbs))];
+        void lite_fromSegs;
+        const lite_toSegs: string[] = [...(liteFn$lib$core$path$splitSegments(lite_toAbs))];
+        void lite_toSegs;
+        const lite_fromLen = BigInt((lite_fromSegs).length);
+        void lite_fromLen;
+        const lite_toLen = BigInt((lite_toSegs).length);
+        void lite_toLen;
+        let lite_common = 0n;
+        void lite_common;
+        while (((((((lite_common) < (lite_fromLen))) && (((lite_common) < (lite_toLen))))) && (((lite$listAt(lite_fromSegs, lite_common, 7158)) === (lite$listAt(lite_toSegs, lite_common, 7176)))))) {
+            lite_common = lite$addInt(lite_common, 1n, 7210);
+        }
+        const lite_out: string[] = [];
+        void lite_out;
+        for (let _i: bigint = lite_common, _end: bigint = lite_fromLen; _i < _end; _i += 1n) {
+            void (lite_out.push(".."));
+        }
+        for (let down: bigint = lite_common, _end: bigint = lite_toLen; down < _end; down += 1n) {
+            void (lite_out.push(lite$listAt(lite_toSegs, down, 7383)));
+        }
+        if (((BigInt((lite_out).length)) === (0n))) {
+            return "";
+        }
+        return liteFn$lib$type$list$tp_List_op_join(lite_out, liteFn$lib$core$path$sep());
+    }
+    void liteFn$lib$core$path$relative;
     const lite$m$lib$lite$compiler$frontend__types$CORE_ERROR_KIND = "Record<type/error#0#Error;kind:String,message:String,code:Int>";
     void lite$m$lib$lite$compiler$frontend__types$CORE_ERROR_KIND;
     let lite$m$lib$lite$compiler$frontend__types$strictTypeScope = false;
@@ -25961,6 +25384,313 @@ export function main(lite$write?: (text: string) => void): string {
         return "";
     }
     void liteFn$lib$lite$compiler$frontend__types$joinBranchKindWithExpected;
+    function liteFn$internal$project$findRepoRootFrom(lite_startPath: string): string {
+        void lite_startPath;
+        if (((lite_startPath) === (""))) {
+            return "";
+        }
+        let lite_dir = liteFn$lib$core$path$normalize(lite_startPath);
+        void lite_dir;
+        if (((lite$fileKind(lite_dir)) !== (lite$m$lib$core$file$FILE_KIND_DIR))) {
+            lite_dir = (liteFn$lib$core$path$resolve(lite_dir, ".."));
+        }
+        let lite_steps = 0n;
+        void lite_steps;
+        while (((lite_steps) < (16n))) {
+            const lite_versionsPath = liteFn$lib$core$path$resolve(lite_dir, "config/versions.json");
+            void lite_versionsPath;
+            if (((lite$fileKind(lite_versionsPath)) === (lite$m$lib$core$file$FILE_KIND_FILE))) {
+                return lite_dir;
+            }
+            const lite_next = (liteFn$lib$core$path$resolve(lite_dir, ".."));
+            void lite_next;
+            if (((lite_next) === (lite_dir))) {
+                break;
+            }
+            lite_dir = lite_next;
+            lite_steps = lite$addInt(lite_steps, 1n, 944);
+        }
+        return "";
+    }
+    void liteFn$internal$project$findRepoRootFrom;
+    function liteFn$internal$project$findRepoRoot(): string {
+        const lite_root = liteFn$internal$project$findRepoRootFrom(lite$processEntryPath());
+        void lite_root;
+        if (((lite_root) !== (""))) {
+            return lite_root;
+        }
+        return liteFn$internal$project$findRepoRootFrom(lite$processCwd());
+    }
+    void liteFn$internal$project$findRepoRoot;
+    function liteFn$internal$project$readComponentVersionAt(lite_root: string, lite_component: string): string {
+        void lite_root;
+        void lite_component;
+        if (((lite_root) === (""))) {
+            return "unassigned";
+        }
+        const lite_versionsPath = liteFn$lib$core$path$resolve(lite_root, "config/versions.json");
+        void lite_versionsPath;
+        const lite_readRes = (lite$fileReadText(lite_versionsPath));
+        void lite_readRes;
+        if ((!((lite_readRes).ok))) {
+            return "unassigned";
+        }
+        const lite_found = liteFn$lib$data$json$readFieldString((lite_readRes).text, 0n, lite_component);
+        void lite_found;
+        if ((((!((lite_found).found))) || ((!((lite_found).ok))))) {
+            return "unassigned";
+        }
+        return (lite_found).value;
+    }
+    void liteFn$internal$project$readComponentVersionAt;
+    function liteFn$internal$project$relativeToRoot(lite_root: string, lite_targetPath: string): string {
+        void lite_root;
+        void lite_targetPath;
+        if (((lite_targetPath) === (""))) {
+            return "";
+        }
+        const lite_rpTarget = lite$fileRealPath(lite_targetPath);
+        void lite_rpTarget;
+        const lite_canonTarget = (Boolean((lite_rpTarget).ok) ? (lite_rpTarget).path : liteFn$lib$core$path$normalize(lite_targetPath));
+        void lite_canonTarget;
+        if (((lite_root) === (""))) {
+            return lite_canonTarget;
+        }
+        const lite_rpRoot = lite$fileRealPath(lite_root);
+        void lite_rpRoot;
+        const lite_canonRoot = (Boolean((lite_rpRoot).ok) ? (lite_rpRoot).path : liteFn$lib$core$path$normalize(lite_root));
+        void lite_canonRoot;
+        const lite_prefix = (Boolean(liteFn$lib$type$string$tp_String_op_endsWith(lite_canonRoot, "/")) ? lite_canonRoot : ((lite_canonRoot) + ("/")));
+        void lite_prefix;
+        if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_canonTarget, 0n, lite_prefix)) {
+            return lite$textSlice(lite_canonTarget, lite$textLength(lite_prefix), lite$textLength(lite_canonTarget), 2668);
+        }
+        return lite_canonTarget;
+    }
+    void liteFn$internal$project$relativeToRoot;
+    function liteFn$internal$project$classifyArtifactKind(lite_relEntry: string): string {
+        void lite_relEntry;
+        if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_relEntry, 0n, "dist/tools/")) {
+            return (Boolean(liteFn$lib$type$string$tp_String_op_endsWith(lite_relEntry, ".ts")) ? "ignited-ts" : "ignited-c");
+        }
+        if (((lite_relEntry) === ("compiler/bootstrap/igniter.ts"))) {
+            return "bootstrap-igniter-ts";
+        }
+        if (((((lite_relEntry) === ("dist/bootstrap/igniter-c"))) || (((lite_relEntry) === ("compiler/bootstrap/igniter-c"))))) {
+            return "bootstrap-igniter-c";
+        }
+        if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_relEntry, 0n, "dist/bootstrap/")) {
+            return (Boolean(liteFn$lib$type$string$tp_String_op_endsWith(lite_relEntry, ".ts")) ? "bootstrap-compiler-ts" : "bootstrap-compiler-c");
+        }
+        if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_relEntry, 0n, "dist/compiler-cache/")) {
+            return "cached-compiler-ts";
+        }
+        if (((liteFn$lib$type$string$tp_String_op_endsWith(lite_relEntry, ".ts")) || (liteFn$lib$type$string$tp_String_op_endsWith(lite_relEntry, ".js")))) {
+            return "ts-script";
+        }
+        if (((lite_relEntry) === (""))) {
+            return "unknown";
+        }
+        return "native";
+    }
+    void liteFn$internal$project$classifyArtifactKind;
+    function liteFn$internal$project$shortHash(lite_hex: string): string {
+        void lite_hex;
+        if (((lite_hex) === (""))) {
+            return "unknown";
+        }
+        if (((lite$textLength(lite_hex)) <= (12n))) {
+            return lite_hex;
+        }
+        return lite$textSlice(lite_hex, 0n, 12n, 3824);
+    }
+    void liteFn$internal$project$shortHash;
+    function liteFn$internal$project$readSeedMeta(lite_root: string): { target: string; recorded: string; igniterSha256: string; sourceSha256: string; artifactSha256: string } {
+        void lite_root;
+        if (((lite_root) === (""))) {
+            return { target: "", recorded: "", igniterSha256: "", sourceSha256: "", artifactSha256: "" };
+        }
+        const lite_seedRead = liteFn$lib$core$file$readText(liteFn$lib$core$path$resolve(lite_root, "compiler/bootstrap/seed.ts"));
+        void lite_seedRead;
+        if ((!((lite_seedRead).ok))) {
+            return { target: "", recorded: "", igniterSha256: "", sourceSha256: "", artifactSha256: "" };
+        }
+        const lite_brace = liteFn$lib$type$string$tp_String_op_indexOf((lite_seedRead).text, "{", 0n);
+        void lite_brace;
+        if (((lite_brace) < (0n))) {
+            return { target: "", recorded: "", igniterSha256: "", sourceSha256: "", artifactSha256: "" };
+        }
+        const lite_tgt = liteFn$lib$data$json$readFieldString((lite_seedRead).text, lite_brace, "target");
+        void lite_tgt;
+        const lite_rec = liteFn$lib$data$json$readFieldString((lite_seedRead).text, lite_brace, "recorded");
+        void lite_rec;
+        const lite_ign = liteFn$lib$data$json$readFieldString((lite_seedRead).text, lite_brace, "igniterSha256");
+        void lite_ign;
+        const lite_src = liteFn$lib$data$json$readFieldString((lite_seedRead).text, lite_brace, "sourceSha256");
+        void lite_src;
+        const lite_art = liteFn$lib$data$json$readFieldString((lite_seedRead).text, lite_brace, "artifactSha256");
+        void lite_art;
+        return { target: (Boolean((((lite_tgt).found) && ((lite_tgt).ok))) ? (lite_tgt).value : ""), recorded: (Boolean((((lite_rec).found) && ((lite_rec).ok))) ? (lite_rec).value : ""), igniterSha256: (Boolean((((lite_ign).found) && ((lite_ign).ok))) ? (lite_ign).value : ""), sourceSha256: (Boolean((((lite_src).found) && ((lite_src).ok))) ? (lite_src).value : ""), artifactSha256: (Boolean((((lite_art).found) && ((lite_art).ok))) ? (lite_art).value : "") };
+    }
+    void liteFn$internal$project$readSeedMeta;
+    function liteFn$internal$project$readToolProvenance(lite_root: string, lite_relEntry: string, lite_kind: string): { target: string; artifactSha256: string; compilerArtifactSha256: string; compilerSourceSha256: string; source: string; moduleCount: bigint } {
+        void lite_root;
+        void lite_relEntry;
+        void lite_kind;
+        if (((((lite_root) === (""))) || ((((((lite_kind) !== ("ignited-ts"))) && (((lite_kind) !== ("ignited-c")))))))) {
+            return { target: "", artifactSha256: "", compilerArtifactSha256: "", compilerSourceSha256: "", source: "", moduleCount: 0n };
+        }
+        const lite_prefixLen = 11n;
+        void lite_prefixLen;
+        const lite_toolName = (Boolean(liteFn$lib$type$string$tp_String_op_endsWith(lite_relEntry, ".ts")) ? lite$textSlice(lite_relEntry, lite_prefixLen, lite$subtractInt(lite$textLength(lite_relEntry), 3n, 5931), 5896) : lite$textSlice(lite_relEntry, lite_prefixLen, lite$textLength(lite_relEntry), 5966));
+        void lite_toolName;
+        const lite_provRead = liteFn$lib$core$file$readText(liteFn$lib$core$path$resolve(lite_root, (((("dist/tools/") + (lite_toolName))) + (".provenance.json"))));
+        void lite_provRead;
+        if ((((!((lite_provRead).ok))) || ((!((liteFn$lib$data$json$validate((lite_provRead).text)).ok))))) {
+            return { target: "", artifactSha256: "", compilerArtifactSha256: "", compilerSourceSha256: "", source: "", moduleCount: 0n };
+        }
+        const lite_provText = (lite_provRead).text;
+        void lite_provText;
+        const lite_tgt = liteFn$lib$data$json$readFieldString(lite_provText, 0n, "target");
+        void lite_tgt;
+        const lite_art = liteFn$lib$data$json$readFieldString(lite_provText, 0n, "artifactSha256");
+        void lite_art;
+        const lite_cArt = liteFn$lib$data$json$readFieldString(lite_provText, 0n, "compilerArtifactSha256");
+        void lite_cArt;
+        const lite_cSrc = liteFn$lib$data$json$readFieldString(lite_provText, 0n, "compilerSourceSha256");
+        void lite_cSrc;
+        let lite_srcPath = "";
+        void lite_srcPath;
+        let lite_depCount = 0n;
+        void lite_depCount;
+        const lite_depsField: { found: boolean; valuePos: bigint } = liteFn$lib$data$json$findField(lite_provText, 0n, "dependencies");
+        void lite_depsField;
+        if (lite_depsField.found) {
+            const lite_offsets: bigint[] = [...(liteFn$lib$data$json$arrayOffsets(lite_provText, lite_depsField.valuePos))];
+            void lite_offsets;
+            lite_depCount = BigInt((lite_offsets).length);
+            if (((lite_depCount) > (0n))) {
+                const lite_firstPath = liteFn$lib$data$json$readFieldString(lite_provText, lite$listAt(lite_offsets, 0n, 6935), "path");
+                void lite_firstPath;
+                if ((((lite_firstPath).found) && ((lite_firstPath).ok))) {
+                    lite_srcPath = (lite_firstPath).value;
+                }
+            }
+        }
+        return { target: (Boolean((((lite_tgt).found) && ((lite_tgt).ok))) ? (lite_tgt).value : ""), artifactSha256: (Boolean((((lite_art).found) && ((lite_art).ok))) ? (lite_art).value : ""), compilerArtifactSha256: (Boolean((((lite_cArt).found) && ((lite_cArt).ok))) ? (lite_cArt).value : ""), compilerSourceSha256: (Boolean((((lite_cSrc).found) && ((lite_cSrc).ok))) ? (lite_cSrc).value : ""), source: lite_srcPath, moduleCount: lite_depCount };
+    }
+    void liteFn$internal$project$readToolProvenance;
+    function liteFn$internal$project$printVersionMeta(lite_label: string, lite_component: string, lite_asJson: boolean): void {
+        void lite_label;
+        void lite_component;
+        void lite_asJson;
+        const lite_root = liteFn$internal$project$findRepoRoot();
+        void lite_root;
+        const lite_version = liteFn$internal$project$readComponentVersionAt(lite_root, lite_component);
+        void lite_version;
+        const lite_compilerVersion = liteFn$internal$project$readComponentVersionAt(lite_root, "compiler");
+        void lite_compilerVersion;
+        const lite_runtimeVersion = liteFn$internal$project$readComponentVersionAt(lite_root, "runtime");
+        void lite_runtimeVersion;
+        const lite_rawEntryPath = lite$processEntryPath();
+        void lite_rawEntryPath;
+        const lite_entryPath = (Boolean(((((lite_rawEntryPath) !== (""))) && ((lite$fileRealPath(lite_rawEntryPath)).ok))) ? lite_rawEntryPath : lite$processExecPath());
+        void lite_entryPath;
+        const lite_relEntry = liteFn$internal$project$relativeToRoot(lite_root, lite_entryPath);
+        void lite_relEntry;
+        const lite_kind = liteFn$internal$project$classifyArtifactKind(lite_relEntry);
+        void lite_kind;
+        const lite_seed = liteFn$internal$project$readSeedMeta(lite_root);
+        void lite_seed;
+        const lite_prov = liteFn$internal$project$readToolProvenance(lite_root, lite_relEntry, lite_kind);
+        void lite_prov;
+        const lite_target = (Boolean((((lite_prov).target) !== (""))) ? (lite_prov).target : (Boolean(((lite_kind) === ("bootstrap-igniter-c"))) ? "c" : (Boolean((((lite_seed).target) !== (""))) ? (lite_seed).target : "ts")));
+        void lite_target;
+        let lite_artSha = (lite_prov).artifactSha256;
+        void lite_artSha;
+        if (((((lite_artSha) === (""))) && (((lite_entryPath) !== (""))))) {
+            const lite_hashed = (lite$cryptoDigestFile("sha256", lite_entryPath));
+            void lite_hashed;
+            if ((lite_hashed).ok) {
+                lite_artSha = (lite_hashed).hex;
+            }
+        }
+        const lite_source = (Boolean((((lite_prov).source) !== (""))) ? (lite_prov).source : (Boolean(((((lite_kind) === ("bootstrap-igniter-ts"))) || (((lite_kind) === ("bootstrap-igniter-c"))))) ? "tools/src/ignite.lts" : ""));
+        void lite_source;
+        const lite_rtVer = lite$processRuntimeVersion();
+        void lite_rtVer;
+        const lite_hostRuntime = (Boolean(((lite_rtVer) === ("c11"))) ? "c11" : (("node ") + (lite_rtVer)));
+        void lite_hostRuntime;
+        if (lite_asJson) {
+            const lite_out = (((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((("{\n  \"command\": ") + (liteFn$lib$data$json$quoteString(lite_label)))) + (",\n"))) + ("  \"component\": "))) + (liteFn$lib$data$json$quoteString(lite_component)))) + (",\n"))) + ("  \"version\": "))) + (liteFn$lib$data$json$quoteString(lite_version)))) + (",\n"))) + ("  \"kind\": "))) + (liteFn$lib$data$json$quoteString(lite_kind)))) + (",\n"))) + ("  \"target\": "))) + (liteFn$lib$data$json$quoteString(lite_target)))) + (",\n"))) + ("  \"compilerVersion\": "))) + (liteFn$lib$data$json$quoteString(lite_compilerVersion)))) + (",\n"))) + ("  \"runtimeVersion\": "))) + (liteFn$lib$data$json$quoteString(lite_runtimeVersion)))) + (",\n"))) + ("  \"artifact\": "))) + (liteFn$lib$data$json$quoteString(lite_relEntry)))) + (",\n"))) + ("  \"artifactSha256\": "))) + (liteFn$lib$data$json$quoteString(lite_artSha)))) + (",\n"))) + ("  \"source\": "))) + (liteFn$lib$data$json$quoteString(lite_source)))) + (",\n"))) + ("  \"modules\": "))) + (liteFn$lib$type$int$tp_SignedInt64_op_toText((lite_prov).moduleCount)))) + (",\n"))) + ("  \"compilerArtifactSha256\": "))) + (liteFn$lib$data$json$quoteString((lite_prov).compilerArtifactSha256)))) + (",\n"))) + ("  \"compilerSourceSha256\": "))) + (liteFn$lib$data$json$quoteString((lite_prov).compilerSourceSha256)))) + (",\n"))) + ("  \"seedArtifactSha256\": "))) + (liteFn$lib$data$json$quoteString((lite_seed).artifactSha256)))) + (",\n"))) + ("  \"seedSourceSha256\": "))) + (liteFn$lib$data$json$quoteString((lite_seed).sourceSha256)))) + (",\n"))) + ("  \"seedIgniterSha256\": "))) + (liteFn$lib$data$json$quoteString((lite_seed).igniterSha256)))) + (",\n"))) + ("  \"seedRecorded\": "))) + (liteFn$lib$data$json$quoteString((lite_seed).recorded)))) + (",\n"))) + ("  \"hostRuntime\": "))) + (liteFn$lib$data$json$quoteString(lite_hostRuntime)))) + (",\n"))) + ("  \"platform\": "))) + (liteFn$lib$data$json$quoteString(lite$processPlatform())))) + (",\n"))) + ("  \"arch\": "))) + (liteFn$lib$data$json$quoteString(lite$processArch())))) + ("\n"))) + ("}"));
+            void lite_out;
+            lite$emit(lite_out + "\n");
+            return;
+        }
+        lite$emit(((((lite_label) + (" "))) + (lite_version)) + "\n");
+        lite$emit((((((((("kind: ") + (lite_kind))) + (" (target: "))) + (lite_target))) + (")")) + "\n");
+        lite$emit((((((("component: ") + (lite_component))) + (" "))) + (lite_version)) + "\n");
+        const lite_compilerDetail = (Boolean((((lite_seed).artifactSha256) !== (""))) ? ((((((((" (seed: ") + (liteFn$internal$project$shortHash((lite_seed).artifactSha256)))) + (((Boolean((((lite_seed).igniterSha256) !== (""))) ? ((", igniter: ") + (liteFn$internal$project$shortHash((lite_seed).igniterSha256))) : ""))))) + (((Boolean((((lite_seed).recorded) !== (""))) ? ((", recorded: ") + ((lite_seed).recorded)) : ""))))) + (")")) : "");
+        void lite_compilerDetail;
+        lite$emit((((("compiler: ") + (lite_compilerVersion))) + (lite_compilerDetail)) + "\n");
+        lite$emit((("runtime: ") + (lite_runtimeVersion)) + "\n");
+        if (((lite_relEntry) !== (""))) {
+            const lite_artDetail = (Boolean(((lite_artSha) !== (""))) ? ((((" (sha256: ") + (liteFn$internal$project$shortHash(lite_artSha)))) + (")")) : "");
+            void lite_artDetail;
+            lite$emit((((("artifact: ") + (lite_relEntry))) + (lite_artDetail)) + "\n");
+        }
+        if (((lite_source) !== (""))) {
+            const lite_srcMeta: string[] = [];
+            void lite_srcMeta;
+            if ((((lite_prov).moduleCount) > (0n))) {
+                void (lite_srcMeta.push(((liteFn$lib$type$int$tp_SignedInt64_op_toText((lite_prov).moduleCount)) + (" modules"))));
+            }
+            if ((((lite_prov).compilerArtifactSha256) !== (""))) {
+                void (lite_srcMeta.push((("built-by: ") + (liteFn$internal$project$shortHash((lite_prov).compilerArtifactSha256)))));
+            }
+            const lite_srcSuffix = (Boolean(((BigInt((lite_srcMeta).length)) > (0n))) ? ((((" (") + (liteFn$lib$type$list$tp_List_op_join(lite_srcMeta, ", ")))) + (")")) : "");
+            void lite_srcSuffix;
+            lite$emit((((("source: ") + (lite_source))) + (lite_srcSuffix)) + "\n");
+        }
+        lite$emit((((((((((((("host: ") + (lite_hostRuntime))) + (" ("))) + (lite$processPlatform()))) + ("/"))) + (lite$processArch()))) + (")")) + "\n");
+    }
+    void liteFn$internal$project$printVersionMeta;
+    function liteFn$internal$project$handleNamedVersionFlag(lite_args: string[], lite_component: string, lite_label: string): void {
+        void lite_args;
+        void lite_component;
+        void lite_label;
+        const lite_argCount = BigInt((lite_args).length);
+        void lite_argCount;
+        if (((((lite_argCount) > (0n))) && (((lite$listAt(lite_args, 0n, 11932)) === ("--version"))))) {
+            if (((lite_argCount) === (1n))) {
+                liteFn$internal$project$printVersionMeta(lite_label, lite_component, false);
+                lite$exit(0n);
+            }
+            if (((((lite_argCount) === (2n))) && (((lite$listAt(lite_args, 1n, 12102)) === ("--json"))))) {
+                liteFn$internal$project$printVersionMeta(lite_label, lite_component, true);
+                lite$exit(0n);
+            }
+            lite$reportError((((("Usage: ") + (lite_label))) + (" --version [--json]")));
+            lite$exit(2n);
+        }
+    }
+    void liteFn$internal$project$handleNamedVersionFlag;
+    function liteFn$internal$project$nodeExecPath(): string {
+        const lite_envNode = lite$processEnvGet("LITE_NODE");
+        void lite_envNode;
+        if ((((lite_envNode).found) && ((((lite_envNode).value) !== (""))))) {
+            return (lite_envNode).value;
+        }
+        const lite_exec = lite$processExecPath();
+        void lite_exec;
+        const lite_base = liteFn$lib$core$path$baseName(lite_exec);
+        void lite_base;
+        if (((((lite_base) === ("node"))) || (((lite_base) === ("node.exe"))))) {
+            return lite_exec;
+        }
+        return "node";
+    }
+    void liteFn$internal$project$nodeExecPath;
     function liteFn$lib$lite$compiler$builtins__abi$isHostModuleIdentity(lite_moduleIdentity: string): boolean {
         void lite_moduleIdentity;
         return ((((((((liteFn$lib$type$string$tp_String_op_startsWithAt(lite_moduleIdentity, 0n, "lite.core.")) || (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_moduleIdentity, 0n, "lite.type.")))) || (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_moduleIdentity, 0n, "lite.external.")))) || (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_moduleIdentity, 0n, "lite.gfx.")))) || (((lite_moduleIdentity) === ("lite.ds.arena.v1"))));
@@ -27506,6 +27236,132 @@ export function main(lite$write?: (text: string) => void): string {
         return "";
     }
     void liteFn$lib$lite$compiler$generics$unifyKindMut;
+    function liteFn$lib$lite$compiler$package__lookup$isStopBoundary(lite_normDir: string): boolean {
+        void lite_normDir;
+        return ((((((((((((((((lite_normDir) === (""))) || (((lite_normDir) === ("/"))))) || (((lite_normDir) === ("/tmp"))))) || (((lite_normDir) === ("/private/tmp"))))) || (((lite_normDir) === ("/var"))))) || (((lite_normDir) === ("/private/var"))))) || (((lite_normDir) === ("/var/folders"))))) || (((lite_normDir) === ("/private/var/folders"))));
+    }
+    void liteFn$lib$lite$compiler$package__lookup$isStopBoundary;
+    function liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_p: string): string {
+        void lite_p;
+        if (((lite_p) === (""))) {
+            return "";
+        }
+        const lite_rp = lite$fileRealPath(lite_p);
+        void lite_rp;
+        if ((lite_rp).ok) {
+            return liteFn$lib$core$path$normalize((lite_rp).path);
+        }
+        const lite_parentRp = lite$fileRealPath((liteFn$lib$core$path$resolve(lite_p, "..")));
+        void lite_parentRp;
+        if ((lite_parentRp).ok) {
+            return liteFn$lib$core$path$normalize(liteFn$lib$core$path$join((lite_parentRp).path, liteFn$lib$core$path$baseName(lite_p)));
+        }
+        return liteFn$lib$core$path$normalize(lite_p);
+    }
+    void liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget;
+    function liteFn$lib$lite$compiler$package__lookup$normalizeStartDir(lite_modulePath: string): string {
+        void lite_modulePath;
+        if (((lite_modulePath) === (""))) {
+            return "";
+        }
+        if (((lite$fileKind(lite_modulePath)) === (lite$m$lib$core$file$FILE_KIND_DIR))) {
+            return liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_modulePath);
+        }
+        return liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget((liteFn$lib$core$path$resolve(lite_modulePath, "..")));
+    }
+    void liteFn$lib$lite$compiler$package__lookup$normalizeStartDir;
+    function liteFn$lib$lite$compiler$package__lookup$findUpwardFilePath(lite_modulePath: string, lite_fileName: string, lite_stopAtDir: string, lite_projectRoot: string, lite_includeProjRoot: boolean, lite_skipCanonPath: string): string {
+        void lite_modulePath;
+        void lite_fileName;
+        void lite_stopAtDir;
+        void lite_projectRoot;
+        void lite_includeProjRoot;
+        void lite_skipCanonPath;
+        if (((lite_modulePath) === (""))) {
+            return "";
+        }
+        const lite_canonMod = liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_modulePath);
+        void lite_canonMod;
+        let lite_dir = liteFn$lib$lite$compiler$package__lookup$normalizeStartDir(lite_modulePath);
+        void lite_dir;
+        const lite_normStopDir = (Boolean(((lite_stopAtDir) !== (""))) ? liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_stopAtDir) : "");
+        void lite_normStopDir;
+        const lite_normProjRoot = (Boolean(((lite_projectRoot) !== (""))) ? liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_projectRoot) : "");
+        void lite_normProjRoot;
+        while (Boolean(true)) {
+            const lite_normDir = liteFn$lib$core$path$normalize(lite_dir);
+            void lite_normDir;
+            if (liteFn$lib$lite$compiler$package__lookup$isStopBoundary(lite_normDir)) {
+                return "";
+            }
+            if (((((((lite_normProjRoot) !== (""))) && (((lite_normDir) === (lite_normProjRoot))))) && ((!(lite_includeProjRoot))))) {
+                return "";
+            }
+            const lite_cand = liteFn$lib$core$path$join(lite_normDir, lite_fileName);
+            void lite_cand;
+            if (((lite$fileKind(lite_cand)) === (lite$m$lib$core$file$FILE_KIND_FILE))) {
+                const lite_canonPath = liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_cand);
+                void lite_canonPath;
+                if (((lite_canonPath) === (lite_canonMod))) {
+                    return "";
+                }
+                if (((((lite_skipCanonPath) === (""))) || (((lite_canonPath) !== (lite_skipCanonPath))))) {
+                    return lite_canonPath;
+                }
+            }
+            if (((((lite_normProjRoot) !== (""))) && (((lite_normDir) === (lite_normProjRoot))))) {
+                return "";
+            }
+            if (((((lite_normStopDir) !== (""))) && (((lite_normDir) === (lite_normStopDir))))) {
+                return "";
+            }
+            const lite_parent = (liteFn$lib$core$path$resolve(lite_normDir, ".."));
+            void lite_parent;
+            if (((lite_parent) === (lite_normDir))) {
+                return "";
+            }
+            lite_dir = lite_parent;
+        }
+        return "";
+    }
+    void liteFn$lib$lite$compiler$package__lookup$findUpwardFilePath;
+    function liteFn$lib$lite$compiler$package__lookup$findPackagePreloadPath(lite_modulePath: string, lite_projectRoot: string): string {
+        void lite_modulePath;
+        void lite_projectRoot;
+        if (((((lite_modulePath) === (""))) || (((liteFn$lib$core$path$baseName(lite_modulePath)) === ("$preload.lt"))))) {
+            return "";
+        }
+        const lite_canonMod = liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_modulePath);
+        void lite_canonMod;
+        const lite_defCanon = (Boolean(((lite_projectRoot) !== (""))) ? (() => {
+            const lite_defCand = liteFn$lib$core$path$join(lite_projectRoot, "lib/$preload.lt");
+            void lite_defCand;
+            return (Boolean(((lite$fileKind(lite_defCand)) === (lite$m$lib$core$file$FILE_KIND_FILE))) ? liteFn$lib$lite$compiler$package__lookup$canonicalizeTarget(lite_defCand) : "");
+        })() : "");
+        void lite_defCanon;
+        const lite_found = liteFn$lib$lite$compiler$package__lookup$findUpwardFilePath(lite_modulePath, "$preload.lt", "", lite_projectRoot, true, lite_defCanon);
+        void lite_found;
+        if (((lite_found) !== (""))) {
+            return lite_found;
+        }
+        if (((((lite_defCanon) !== (""))) && (((lite_defCanon) !== (lite_canonMod))))) {
+            return lite_defCanon;
+        }
+        return "";
+    }
+    void liteFn$lib$lite$compiler$package__lookup$findPackagePreloadPath;
+    function liteFn$lib$lite$compiler$package__lookup$findPackageContextPath(lite_modulePath: string, lite_rootDir: string, lite_projectRoot: string): string {
+        void lite_modulePath;
+        void lite_rootDir;
+        void lite_projectRoot;
+        const lite_base = liteFn$lib$core$path$baseName(lite_modulePath);
+        void lite_base;
+        if (((((((lite_modulePath) === (""))) || (((lite_base) === ("$context.lt"))))) || (((lite_base) === ("$preload.lt"))))) {
+            return "";
+        }
+        return liteFn$lib$lite$compiler$package__lookup$findUpwardFilePath(lite_modulePath, "$context.lt", lite_rootDir, lite_projectRoot, false, "");
+    }
+    void liteFn$lib$lite$compiler$package__lookup$findPackageContextPath;
     function liteFn$lib$lite$compiler$slice__borrows$isLatestActiveSliceLocal(lite_locals: { name: string; runtime: string; kind: string; mutable: boolean; writable: boolean; depth: bigint; constant: boolean; code: string; intValue: bigint; textValue: string; initState: string }[], lite_idx: bigint): boolean {
         void lite_locals;
         void lite_idx;
@@ -30385,6 +30241,150 @@ export function main(lite$write?: (text: string) => void): string {
         return liteFn$lib$lite$compiler$frontend__ir$localRuntimeName(lite_target, lite_locals, lite_name, lite_moduleKey, lite_lexDepth);
     }
     void liteFn$lib$lite$compiler$trace__safety$claimOrMakeLocalRuntime;
+    function liteFn$internal$cases$readFileDiagnostic(lite_filePath: string, lite_byteCount: bigint): string {
+        void lite_filePath;
+        void lite_byteCount;
+        const lite_res = (lite$fileReadText(lite_filePath));
+        void lite_res;
+        if ((lite_res).ok) {
+            return (lite_res).text;
+        }
+        return (((("(binary output, ") + ((String(lite_byteCount))))) + (" bytes)"));
+    }
+    void liteFn$internal$cases$readFileDiagnostic;
+    function liteFn$internal$cases$buildTsConfigFilesText(lite_rootDir: string, lite_files: string[]): { ok: boolean; text: string; error: string } {
+        void lite_rootDir;
+        void lite_files;
+        const lite_cfgPath = liteFn$lib$core$path$join(lite_rootDir, "igniter/tsconfig.json");
+        void lite_cfgPath;
+        const lite_cfgRes = (lite$fileReadText(lite_cfgPath));
+        void lite_cfgRes;
+        if ((!((lite_cfgRes).ok))) {
+            return { ok: false, text: "", error: ((((lite_cfgPath) + (": "))) + ((lite_cfgRes).error)) };
+        }
+        const lite_optsField: { found: boolean; valuePos: bigint } = liteFn$lib$data$json$findField((lite_cfgRes).text, 0n, "compilerOptions");
+        void lite_optsField;
+        if ((!(lite_optsField.found))) {
+            return { ok: false, text: "", error: ((lite_cfgPath) + (": missing compilerOptions")) };
+        }
+        const lite_parts: string[] = [];
+        void lite_parts;
+        for (const lite_key of [...(liteFn$lib$data$json$objectKeys((lite_cfgRes).text, lite_optsField.valuePos))]) {
+            void lite_key;
+            if (((((((lite_key) !== ("types"))) && (((lite_key) !== ("typeRoots"))))) && (((lite_key) !== ("lib"))))) {
+                const lite_valField: { found: boolean; valuePos: bigint } = liteFn$lib$data$json$findField((lite_cfgRes).text, lite_optsField.valuePos, lite_key);
+                void lite_valField;
+                const lite_span = liteFn$lib$data$json$valueSpan((lite_cfgRes).text, lite_valField.valuePos);
+                void lite_span;
+                if ((!((lite_span).ok))) {
+                    return { ok: false, text: "", error: ((((lite_cfgPath) + (": invalid compilerOptions."))) + (lite_key)) };
+                }
+                void (lite_parts.push(((((liteFn$lib$data$json$quoteString(lite_key)) + (":"))) + (lite$textSlice((lite_cfgRes).text, (lite_span).start, (lite_span).end, 20075)))));
+            }
+        }
+        void (lite_parts.push("\"types\":[]"));
+        void (lite_parts.push("\"typeRoots\":[]"));
+        void (lite_parts.push("\"lib\":[\"ESNext\"]"));
+        const lite_quotedFiles: string[] = [];
+        void lite_quotedFiles;
+        for (const lite_f of (lite_files)) {
+            void lite_f;
+            void (lite_quotedFiles.push(liteFn$lib$data$json$quoteString(lite_f)));
+        }
+        const lite_body = (((((((("{\"compilerOptions\":{") + (liteFn$lib$type$list$tp_List_op_join(lite_parts, ",")))) + ("},\"files\":["))) + (liteFn$lib$type$list$tp_List_op_join(lite_quotedFiles, ",")))) + ("]}\n"));
+        void lite_body;
+        return { ok: true, text: lite_body, error: "" };
+    }
+    void liteFn$internal$cases$buildTsConfigFilesText;
+    function liteFn$internal$cases$checkTsArtifactFilesWithStatus(lite_rootDir: string, lite_files: string[], lite_workDir: string, lite_timeoutMs: bigint): { ok: boolean; status: bigint; error: string } {
+        void lite_rootDir;
+        void lite_files;
+        void lite_workDir;
+        void lite_timeoutMs;
+        const lite_mkRes = lite$fileMakeDir(lite_workDir);
+        void lite_mkRes;
+        if ((!((lite_mkRes).ok))) {
+            return { ok: false, status: (-1n), error: (lite_mkRes).error };
+        }
+        const lite_pkgRes = liteFn$lib$core$file$writeText(liteFn$lib$core$path$join(lite_workDir, "package.json"), "{\"type\":\"module\"}\n");
+        void lite_pkgRes;
+        if ((!((lite_pkgRes).ok))) {
+            return { ok: false, status: (-1n), error: (lite_pkgRes).error };
+        }
+        const lite_localFiles: string[] = [];
+        void lite_localFiles;
+        let lite_idx = 0n;
+        void lite_idx;
+        for (const lite_srcFile of (lite_files)) {
+            void lite_srcFile;
+            const lite_localFile = liteFn$lib$core$path$join(lite_workDir, (((("artifact-") + ((String(lite_idx))))) + (".ts")));
+            void lite_localFile;
+            const lite_copyArt = lite$fileCopy(lite_srcFile, lite_localFile);
+            void lite_copyArt;
+            if ((!((lite_copyArt).ok))) {
+                return { ok: false, status: (-1n), error: (lite_copyArt).error };
+            }
+            void (lite_localFiles.push(lite_localFile));
+            lite_idx = lite$addInt(lite_idx, 1n, 21454);
+        }
+        const lite_cfgRes = liteFn$internal$cases$buildTsConfigFilesText(lite_rootDir, lite_localFiles);
+        void lite_cfgRes;
+        if ((!((lite_cfgRes).ok))) {
+            return { ok: false, status: (-1n), error: (lite_cfgRes).error };
+        }
+        const lite_tsconfigPath = liteFn$lib$core$path$join(lite_workDir, "tsconfig.json");
+        void lite_tsconfigPath;
+        const lite_wCfg = liteFn$lib$core$file$writeText(lite_tsconfigPath, (lite_cfgRes).text);
+        void lite_wCfg;
+        if ((!((lite_wCfg).ok))) {
+            return { ok: false, status: (-1n), error: (lite_wCfg).error };
+        }
+        const lite_exeName = (Boolean(((lite$processPlatform()) === ("win32"))) ? "tsc.exe" : "tsc");
+        void lite_exeName;
+        const lite_nativeTsc = liteFn$lib$core$path$join(lite_rootDir, (((((((((("igniter/node_modules/@typescript/typescript-") + (lite$processPlatform()))) + ("-"))) + (lite$processArch()))) + ("/lib/"))) + (lite_exeName)));
+        void lite_nativeTsc;
+        const lite_outPath = liteFn$lib$core$path$join(lite_workDir, "tsc.stdout");
+        void lite_outPath;
+        const lite_errPath = liteFn$lib$core$path$join(lite_workDir, "tsc.stderr");
+        void lite_errPath;
+        const lite_emptyBytes: bigint[] = [];
+        void lite_emptyBytes;
+        const lite_emptyEnv: string[] = [];
+        void lite_emptyEnv;
+        let lite_status = (-1n);
+        void lite_status;
+        let lite_procErr = "";
+        void lite_procErr;
+        if (((lite$fileKind(lite_nativeTsc)) === (lite$m$lib$core$file$FILE_KIND_FILE))) {
+            const lite_args: string[] = ["-p", lite_tsconfigPath];
+            void lite_args;
+            const lite_res = lite$processRunBytes(lite_nativeTsc, lite_args, lite_workDir, lite_emptyEnv, lite_timeoutMs, lite_emptyBytes, lite_outPath, lite_errPath);
+            void lite_res;
+            lite_status = (lite_res).status;
+            lite_procErr = (lite_res).error;
+        } else {
+            const lite_args: string[] = [liteFn$lib$core$path$join(lite_rootDir, "igniter/node_modules/typescript/bin/tsc"), "-p", lite_tsconfigPath];
+            void lite_args;
+            const lite_res = lite$processRunBytes(liteFn$internal$project$nodeExecPath(), lite_args, lite_workDir, lite_emptyEnv, lite_timeoutMs, lite_emptyBytes, lite_outPath, lite_errPath);
+            void lite_res;
+            lite_status = (lite_res).status;
+            lite_procErr = (lite_res).error;
+        }
+        if (((lite_procErr) !== (""))) {
+            return { ok: false, status: lite_status, error: lite_procErr };
+        }
+        if (((lite_status) !== (0n))) {
+            const lite_errBytes: bigint[] = [...((lite$fileReadBytes(lite_errPath)))];
+            void lite_errBytes;
+            const lite_outBytes: bigint[] = [...((lite$fileReadBytes(lite_outPath)))];
+            void lite_outBytes;
+            const lite_msg = (Boolean(((BigInt((lite_errBytes).length)) > (0n))) ? liteFn$internal$cases$readFileDiagnostic(lite_errPath, BigInt((lite_errBytes).length)) : liteFn$internal$cases$readFileDiagnostic(lite_outPath, BigInt((lite_outBytes).length)));
+            void lite_msg;
+            return { ok: false, status: lite_status, error: lite_msg };
+        }
+        return { ok: true, status: 0n, error: "" };
+    }
+    void liteFn$internal$cases$checkTsArtifactFilesWithStatus;
     function liteFn$lib$lite$compiler$frontend__context$typedIntParsed(lite_kind: string, lite_code: string, lite_value: bigint, lite_constant: boolean, lite_next: bigint): { kind: string; code: string; intValue: bigint; textValue: string; constant: boolean; next: bigint } {
         void lite_kind;
         void lite_code;
@@ -94445,27 +94445,27 @@ export function main(lite$write?: (text: string) => void): string {
         const lite_args: string[] = [...(lite_rawArgs)];
         void lite_args;
         while (((BigInt((lite_args).length)) > (0n))) {
-            const lite_arg = lite$listPopFront(lite_args, 1333);
+            const lite_arg = lite$listPopFront(lite_args, 1363);
             void lite_arg;
             if (((((lite_arg) === ("--stdin"))) || (((lite_arg) === ("--sanitize"))))) {
                 if (((lite_arg) === ("--stdin"))) {
                     lite_isStdin = true;
                 }
             } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "-O")) {
-                if ((!((liteFn$lib$lite$compiler$opt__config$parseOptClass(lite$textSlice(lite_arg, 2n, lite$textLength(lite_arg), 1540))).ok))) {
+                if ((!((liteFn$lib$lite$compiler$opt__config$parseOptClass(lite$textSlice(lite_arg, 2n, lite$textLength(lite_arg), 1570))).ok))) {
                     return { ok: false, isStdin: lite_isStdin, hasName: lite_hasName, name: lite_name, hasRoot: lite_hasRoot, rootPath: lite_rootPath, hasOut: lite_hasOut, outPath: lite_outPath, hasTrace: lite_hasTrace, tracePath: lite_tracePath, filePath: lite_filePath, error: (((("unsupported optimization flag ") + (lite_arg))) + (" (expected -O0, -O1, -O2, -O3, -Os, or -Oc)")) };
                 }
             } else if (((lite_arg) === ("--opt"))) {
                 if (((BigInt((lite_args).length)) === (0n))) {
                     return { ok: false, isStdin: lite_isStdin, hasName: lite_hasName, name: lite_name, hasRoot: lite_hasRoot, rootPath: lite_rootPath, hasOut: lite_hasOut, outPath: lite_outPath, hasTrace: lite_hasTrace, tracePath: lite_tracePath, filePath: lite_filePath, error: "missing value for --opt" };
                 }
-                const lite_rawOpt = lite$listPopFront(lite_args, 2106);
+                const lite_rawOpt = lite$listPopFront(lite_args, 2136);
                 void lite_rawOpt;
                 if ((!((liteFn$lib$lite$compiler$opt__config$parseOptClass(lite_rawOpt)).ok))) {
                     return { ok: false, isStdin: lite_isStdin, hasName: lite_hasName, name: lite_name, hasRoot: lite_hasRoot, rootPath: lite_rootPath, hasOut: lite_hasOut, outPath: lite_outPath, hasTrace: lite_hasTrace, tracePath: lite_tracePath, filePath: lite_filePath, error: (((("unsupported optimization level ") + (lite_rawOpt))) + (" (expected 0, 1, 2, 3, s, or c)")) };
                 }
             } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "--opt=")) {
-                const lite_rawOpt = lite$textSlice(lite_arg, 6n, lite$textLength(lite_arg), 2487);
+                const lite_rawOpt = lite$textSlice(lite_arg, 6n, lite$textLength(lite_arg), 2517);
                 void lite_rawOpt;
                 if ((!((liteFn$lib$lite$compiler$opt__config$parseOptClass(lite_rawOpt)).ok))) {
                     return { ok: false, isStdin: lite_isStdin, hasName: lite_hasName, name: lite_name, hasRoot: lite_hasRoot, rootPath: lite_rootPath, hasOut: lite_hasOut, outPath: lite_outPath, hasTrace: lite_hasTrace, tracePath: lite_tracePath, filePath: lite_filePath, error: (((("unsupported optimization level ") + (lite_rawOpt))) + (" (expected 0, 1, 2, 3, s, or c)")) };
@@ -94478,21 +94478,21 @@ export function main(lite$write?: (text: string) => void): string {
                 if (((BigInt((lite_args).length)) === (0n))) {
                     return { ok: false, isStdin: lite_isStdin, hasName: lite_hasName, name: lite_name, hasRoot: lite_hasRoot, rootPath: lite_rootPath, hasOut: lite_hasOut, outPath: lite_outPath, hasTrace: lite_hasTrace, tracePath: lite_tracePath, filePath: lite_filePath, error: "missing value for --emit-format (expected pretty or compact)" };
                 }
-                const lite__ignoredFmt = lite$listPopFront(lite_args, 3438);
+                const lite__ignoredFmt = lite$listPopFront(lite_args, 3468);
                 void lite__ignoredFmt;
             } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "--emit-format=")) {
             } else if (((lite_arg) === ("--source-map"))) {
                 if (((BigInt((lite_args).length)) === (0n))) {
                     return { ok: false, isStdin: lite_isStdin, hasName: lite_hasName, name: lite_name, hasRoot: lite_hasRoot, rootPath: lite_rootPath, hasOut: lite_hasOut, outPath: lite_outPath, hasTrace: lite_hasTrace, tracePath: lite_tracePath, filePath: lite_filePath, error: "missing value for --source-map (expected none, comments, or lines)" };
                 }
-                const lite__ignoredSm = lite$listPopFront(lite_args, 3890);
+                const lite__ignoredSm = lite$listPopFront(lite_args, 3920);
                 void lite__ignoredSm;
             } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "--source-map=")) {
             } else if (((lite_arg) === ("--builtin-mode"))) {
                 if (((BigInt((lite_args).length)) === (0n))) {
                     return { ok: false, isStdin: lite_isStdin, hasName: lite_hasName, name: lite_name, hasRoot: lite_hasRoot, rootPath: lite_rootPath, hasOut: lite_hasOut, outPath: lite_outPath, hasTrace: lite_hasTrace, tracePath: lite_tracePath, filePath: lite_filePath, error: "missing value for --builtin-mode" };
                 }
-                const lite__ignoredSpec = lite$listPopFront(lite_args, 4310);
+                const lite__ignoredSpec = lite$listPopFront(lite_args, 4340);
                 void lite__ignoredSpec;
             } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "--builtin-mode=")) {
             } else if (((lite_arg) === ("--name"))) {
@@ -94500,37 +94500,37 @@ export function main(lite$write?: (text: string) => void): string {
                     return { ok: false, isStdin: lite_isStdin, hasName: lite_hasName, name: lite_name, hasRoot: lite_hasRoot, rootPath: lite_rootPath, hasOut: lite_hasOut, outPath: lite_outPath, hasTrace: lite_hasTrace, tracePath: lite_tracePath, filePath: lite_filePath, error: "missing value for --name" };
                 }
                 lite_hasName = true;
-                lite_name = lite$listPopFront(lite_args, 4737);
+                lite_name = lite$listPopFront(lite_args, 4767);
             } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "--name=")) {
                 lite_hasName = true;
-                lite_name = lite$textSlice(lite_arg, 7n, lite$textLength(lite_arg), 4851);
+                lite_name = lite$textSlice(lite_arg, 7n, lite$textLength(lite_arg), 4881);
             } else if (((lite_arg) === ("--root"))) {
                 if (((BigInt((lite_args).length)) === (0n))) {
                     return { ok: false, isStdin: lite_isStdin, hasName: lite_hasName, name: lite_name, hasRoot: lite_hasRoot, rootPath: lite_rootPath, hasOut: lite_hasOut, outPath: lite_outPath, hasTrace: lite_hasTrace, tracePath: lite_tracePath, filePath: lite_filePath, error: "missing value for --root" };
                 }
                 lite_hasRoot = true;
-                lite_rootPath = lite$listPopFront(lite_args, 5195);
+                lite_rootPath = lite$listPopFront(lite_args, 5225);
             } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "--root=")) {
                 lite_hasRoot = true;
-                lite_rootPath = lite$textSlice(lite_arg, 7n, lite$textLength(lite_arg), 5313);
+                lite_rootPath = lite$textSlice(lite_arg, 7n, lite$textLength(lite_arg), 5343);
             } else if (((lite_arg) === ("--out"))) {
                 if (((BigInt((lite_args).length)) === (0n))) {
                     return { ok: false, isStdin: lite_isStdin, hasName: lite_hasName, name: lite_name, hasRoot: lite_hasRoot, rootPath: lite_rootPath, hasOut: lite_hasOut, outPath: lite_outPath, hasTrace: lite_hasTrace, tracePath: lite_tracePath, filePath: lite_filePath, error: "missing value for --out" };
                 }
                 lite_hasOut = true;
-                lite_outPath = lite$listPopFront(lite_args, 5653);
+                lite_outPath = lite$listPopFront(lite_args, 5683);
             } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "--out=")) {
                 lite_hasOut = true;
-                lite_outPath = lite$textSlice(lite_arg, 6n, lite$textLength(lite_arg), 5768);
+                lite_outPath = lite$textSlice(lite_arg, 6n, lite$textLength(lite_arg), 5798);
             } else if (((lite_arg) === ("--trace-json"))) {
                 if (((BigInt((lite_args).length)) === (0n))) {
                     return { ok: false, isStdin: lite_isStdin, hasName: lite_hasName, name: lite_name, hasRoot: lite_hasRoot, rootPath: lite_rootPath, hasOut: lite_hasOut, outPath: lite_outPath, hasTrace: lite_hasTrace, tracePath: lite_tracePath, filePath: lite_filePath, error: "missing value for --trace-json" };
                 }
                 lite_hasTrace = true;
-                lite_tracePath = lite$listPopFront(lite_args, 6126);
+                lite_tracePath = lite$listPopFront(lite_args, 6156);
             } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "--trace-json=")) {
                 lite_hasTrace = true;
-                lite_tracePath = lite$textSlice(lite_arg, 13n, lite$textLength(lite_arg), 6252);
+                lite_tracePath = lite$textSlice(lite_arg, 13n, lite$textLength(lite_arg), 6282);
             } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "-")) {
                 return { ok: false, isStdin: lite_isStdin, hasName: lite_hasName, name: lite_name, hasRoot: lite_hasRoot, rootPath: lite_rootPath, hasOut: lite_hasOut, outPath: lite_outPath, hasTrace: lite_hasTrace, tracePath: lite_tracePath, filePath: lite_filePath, error: (("unknown compiler option ") + (lite_arg)) };
             } else if (((lite_filePath) !== (""))) {
@@ -94555,12 +94555,12 @@ export function main(lite$write?: (text: string) => void): string {
         const lite_args: string[] = [...(lite_rawArgs)];
         void lite_args;
         while (((BigInt((lite_args).length)) > (0n))) {
-            const lite_arg = lite$listPopFront(lite_args, 7620);
+            const lite_arg = lite$listPopFront(lite_args, 7650);
             void lite_arg;
             if (((((lite_arg) === ("--builtin-mode"))) && (((BigInt((lite_args).length)) > (0n))))) {
-                void (lite_out.push(lite$listPopFront(lite_args, 7729)));
+                void (lite_out.push(lite$listPopFront(lite_args, 7759)));
             } else if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_arg, 0n, "--builtin-mode=")) {
-                void (lite_out.push(lite$textSlice(lite_arg, 15n, lite$textLength(lite_arg), 7834)));
+                void (lite_out.push(lite$textSlice(lite_arg, 15n, lite$textLength(lite_arg), 7864)));
             }
         }
         return [...(lite_out)];
@@ -94648,7 +94648,7 @@ export function main(lite$write?: (text: string) => void): string {
         if (((lite$textLength(lite_spec)) < (2n))) {
             return false;
         }
-        return ((liteFn$lib$type$string$tp_String_op_isAsciiLetter(lite$textAt(lite_spec, 0n, 10178))) && (((lite$textAt(lite_spec, 1n, 10209)) === (":"))));
+        return ((liteFn$lib$type$string$tp_String_op_isAsciiLetter(lite$textAt(lite_spec, 0n, 10208))) && (((lite$textAt(lite_spec, 1n, 10239)) === (":"))));
     }
     void liteFn$lib$lite$compiler$host__fs$hasDrivePrefix;
     function liteFn$lib$lite$compiler$host__fs$resolveImportPath(lite_importerPath: string, lite_spec: string, lite_projectRoot: string, lite_cwd: string): { ok: boolean; path: string; error: string } {
@@ -94706,53 +94706,146 @@ export function main(lite$write?: (text: string) => void): string {
     void lite$m$lib$lite$compiler$host__fs$cachedIdentityLoaded;
     let lite$m$lib$lite$compiler$host__fs$cachedIdentityTexts: string[] = [];
     void lite$m$lib$lite$compiler$host__fs$cachedIdentityTexts;
-    function liteFn$lib$lite$compiler$host__fs$sourceModuleIdentity(lite_projectRoot: string, lite_sourceText: string): string {
+    let lite$m$lib$lite$compiler$host__fs$cachedSourceTexts: Map<string, string> = new Map<string, string>();
+    void lite$m$lib$lite$compiler$host__fs$cachedSourceTexts;
+    function liteFn$lib$lite$compiler$host__fs$resetFileCaches(): void {
+        const lite_emptySources: Map<string, string> = new Map<string, string>();
+        void lite_emptySources;
+        lite$m$lib$lite$compiler$host__fs$cachedSourceTexts = new Map(lite_emptySources);
+        lite$m$lib$lite$compiler$host__fs$cachedIdentityRoot = "";
+        lite$m$lib$lite$compiler$host__fs$cachedIdentityLoaded = [];
+        lite$m$lib$lite$compiler$host__fs$cachedIdentityTexts = [];
+    }
+    void liteFn$lib$lite$compiler$host__fs$resetFileCaches;
+    function liteFn$lib$lite$compiler$host__fs$readTextCached(lite_canonPath: string): { ok: boolean; text: string; error: string } {
+        void lite_canonPath;
+        if (((lite$m$lib$lite$compiler$host__fs$cachedSourceTexts).has(lite_canonPath))) {
+            return { ok: true, text: lite$mapAt((lite$m$lib$lite$compiler$host__fs$cachedSourceTexts), lite_canonPath, 13033), error: "" };
+        }
+        const lite_res = (lite$fileReadText(lite_canonPath));
+        void lite_res;
+        if ((lite_res).ok) {
+            void (((lite$m$lib$lite$compiler$host__fs$cachedSourceTexts).set(lite_canonPath, (lite_res).text), undefined));
+        }
+        return lite_res;
+    }
+    void liteFn$lib$lite$compiler$host__fs$readTextCached;
+    function liteFn$lib$lite$compiler$host__fs$hostModulePaths(): string[] {
+        const lite_out: string[] = ["lib/core/io.lt", "lib/core/file.lt", "lib/core/process.lt", "lib/core/crypto.lt", "lib/core/time.lt", "lib/type/unit.lt", "lib/type/int.lt", "lib/type/uint.lt", "lib/type/float.lt", "lib/type/number.lt", "lib/type/scalar.lt", "lib/type/bool.lt", "lib/type/string.lt", "lib/type/indexable.lt", "lib/type/comparable.lt", "lib/type/list.lt", "lib/type/array.lt", "lib/type/map.lt", "lib/type/set.lt", "lib/type/collection.lt", "lib/type/rc.lt", "lib/type/slice.lt", "lib/type/hashable.lt", "lib/type/iterable.lt", "lib/type/simd.lt", "lib/type/soa.lt", "lib/type/option.lt", "lib/type/error.lt", "lib/ds/arena.lt", "lib/external/ts.lt", "lib/external/http.lt", "lib/external/bench.lt", "lib/external/pool.lt", "lib/gfx/surface.lt", "lib/lite/compiler/modules.lt"];
+        void lite_out;
+        return [...(lite_out)];
+    }
+    void liteFn$lib$lite$compiler$host__fs$hostModulePaths;
+    function liteFn$lib$lite$compiler$host__fs$hostModuleIdentities(): string[] {
+        const lite_out: string[] = ["lite.core.io.v1", "lite.core.file.v1", "lite.core.process.v1", "lite.core.crypto.v1", "lite.core.time.v1", "lite.type.unit.v1", "lite.type.int.v1", "lite.type.uint.v1", "lite.type.float.v1", "lite.type.number.v1", "lite.type.scalar.v1", "lite.type.bool.v1", "lite.type.string.v1", "lite.type.indexable.v1", "lite.type.comparable.v1", "lite.type.list.v1", "lite.type.array.v1", "lite.type.map.v1", "lite.type.set.v1", "lite.type.collection.v1", "lite.type.rc.v1", "lite.type.slice.v1", "lite.type.hashable.v1", "lite.type.iterable.v1", "lite.type.simd.v1", "lite.type.soa.v1", "lite.type.option.v1", "lite.type.error.v1", "lite.ds.arena.v1", "lite.external.ts.v1", "lite.external.http.v1", "lite.external.bench.v1", "lite.external.pool.v1", "lite.gfx.surface.v1", "lite.compiler.modules.v1"];
+        void lite_out;
+        return [...(lite_out)];
+    }
+    void liteFn$lib$lite$compiler$host__fs$hostModuleIdentities;
+    function liteFn$lib$lite$compiler$host__fs$ensureIdentityCache(lite_projectRoot: string, lite_count: bigint): void {
         void lite_projectRoot;
-        void lite_sourceText;
-        if (((lite_projectRoot) === (""))) {
-            return "";
+        void lite_count;
+        if (((((lite$m$lib$lite$compiler$host__fs$cachedIdentityRoot) === (lite_projectRoot))) && (((BigInt((lite$m$lib$lite$compiler$host__fs$cachedIdentityLoaded).length)) === (lite_count))))) {
+            return;
         }
-        const lite_paths: string[] = ["lib/core/io.lt", "lib/core/file.lt", "lib/core/process.lt", "lib/core/crypto.lt", "lib/core/time.lt", "lib/type/unit.lt", "lib/type/int.lt", "lib/type/uint.lt", "lib/type/float.lt", "lib/type/number.lt", "lib/type/scalar.lt", "lib/type/bool.lt", "lib/type/string.lt", "lib/type/indexable.lt", "lib/type/comparable.lt", "lib/type/list.lt", "lib/type/array.lt", "lib/type/map.lt", "lib/type/set.lt", "lib/type/collection.lt", "lib/type/rc.lt", "lib/type/slice.lt", "lib/type/hashable.lt", "lib/type/iterable.lt", "lib/type/simd.lt", "lib/type/soa.lt", "lib/type/option.lt", "lib/type/error.lt", "lib/ds/arena.lt", "lib/external/ts.lt", "lib/external/http.lt", "lib/external/bench.lt", "lib/external/pool.lt", "lib/gfx/surface.lt", "lib/lite/compiler/modules.lt"];
+        lite$m$lib$lite$compiler$host__fs$cachedIdentityRoot = lite_projectRoot;
+        lite$m$lib$lite$compiler$host__fs$cachedIdentityLoaded = [];
+        lite$m$lib$lite$compiler$host__fs$cachedIdentityTexts = [];
+        let lite_idx = 0n;
+        void lite_idx;
+        while (((lite_idx) < (lite_count))) {
+            void (lite$m$lib$lite$compiler$host__fs$cachedIdentityLoaded.push(false));
+            void (lite$m$lib$lite$compiler$host__fs$cachedIdentityTexts.push(""));
+            lite_idx = lite$addInt(lite_idx, 1n, 15624);
+        }
+    }
+    void liteFn$lib$lite$compiler$host__fs$ensureIdentityCache;
+    function liteFn$lib$lite$compiler$host__fs$loadIdentitySlot(lite_projectRoot: string, lite_relPath: string, lite_index: bigint): boolean {
+        void lite_projectRoot;
+        void lite_relPath;
+        void lite_index;
+        if (lite$listAt(lite$m$lib$lite$compiler$host__fs$cachedIdentityLoaded, lite_index, 15829)) {
+            return true;
+        }
+        const lite_full = liteFn$lib$core$path$join(lite_projectRoot, lite_relPath);
+        void lite_full;
+        if (((lite$fileKind(lite_full)) !== (lite$m$lib$core$file$FILE_KIND_FILE))) {
+            return false;
+        }
+        const lite_rp = lite$fileRealPath(lite_full);
+        void lite_rp;
+        const lite_readPath = (Boolean((lite_rp).ok) ? (lite_rp).path : lite_full);
+        void lite_readPath;
+        const lite_loaded = liteFn$lib$lite$compiler$host__fs$readTextCached(lite_readPath);
+        void lite_loaded;
+        if ((!((lite_loaded).ok))) {
+            return false;
+        }
+        void (lite$listSet(lite$m$lib$lite$compiler$host__fs$cachedIdentityLoaded, lite_index, true, 16148));
+        void (lite$listSet(lite$m$lib$lite$compiler$host__fs$cachedIdentityTexts, lite_index, (lite_loaded).text, 16196));
+        return true;
+    }
+    void liteFn$lib$lite$compiler$host__fs$loadIdentitySlot;
+    function liteFn$lib$lite$compiler$host__fs$hostModuleIndexForRel(lite_paths: string[], lite_rel: string): bigint {
         void lite_paths;
-        const lite_identities: string[] = ["lite.core.io.v1", "lite.core.file.v1", "lite.core.process.v1", "lite.core.crypto.v1", "lite.core.time.v1", "lite.type.unit.v1", "lite.type.int.v1", "lite.type.uint.v1", "lite.type.float.v1", "lite.type.number.v1", "lite.type.scalar.v1", "lite.type.bool.v1", "lite.type.string.v1", "lite.type.indexable.v1", "lite.type.comparable.v1", "lite.type.list.v1", "lite.type.array.v1", "lite.type.map.v1", "lite.type.set.v1", "lite.type.collection.v1", "lite.type.rc.v1", "lite.type.slice.v1", "lite.type.hashable.v1", "lite.type.iterable.v1", "lite.type.simd.v1", "lite.type.soa.v1", "lite.type.option.v1", "lite.type.error.v1", "lite.ds.arena.v1", "lite.external.ts.v1", "lite.external.http.v1", "lite.external.bench.v1", "lite.external.pool.v1", "lite.gfx.surface.v1", "lite.compiler.modules.v1"];
-        void lite_identities;
-        if (((lite$m$lib$lite$compiler$host__fs$cachedIdentityRoot) !== (lite_projectRoot))) {
-            lite$m$lib$lite$compiler$host__fs$cachedIdentityRoot = lite_projectRoot;
-            lite$m$lib$lite$compiler$host__fs$cachedIdentityLoaded = [];
-            lite$m$lib$lite$compiler$host__fs$cachedIdentityTexts = [];
-            let lite_loadIdx = 0n;
-            void lite_loadIdx;
-            while (((lite_loadIdx) < (BigInt((lite_paths).length)))) {
-                const lite_full = liteFn$lib$core$path$join(lite_projectRoot, lite$listAt(lite_paths, lite_loadIdx, 14520));
-                void lite_full;
-                if (((lite$fileKind(lite_full)) === (lite$m$lib$core$file$FILE_KIND_FILE))) {
-                    const lite_loaded = (lite$fileReadText(lite_full));
-                    void lite_loaded;
-                    if ((lite_loaded).ok) {
-                        void (lite$m$lib$lite$compiler$host__fs$cachedIdentityLoaded.push(true));
-                        void (lite$m$lib$lite$compiler$host__fs$cachedIdentityTexts.push((lite_loaded).text));
-                    } else {
-                        void (lite$m$lib$lite$compiler$host__fs$cachedIdentityLoaded.push(false));
-                        void (lite$m$lib$lite$compiler$host__fs$cachedIdentityTexts.push(""));
-                    }
-                } else {
-                    void (lite$m$lib$lite$compiler$host__fs$cachedIdentityLoaded.push(false));
-                    void (lite$m$lib$lite$compiler$host__fs$cachedIdentityTexts.push(""));
-                }
-                lite_loadIdx = lite$addInt(lite_loadIdx, 1n, 15127);
-            }
-        }
+        void lite_rel;
         let lite_i = 0n;
         void lite_i;
         while (((lite_i) < (BigInt((lite_paths).length)))) {
-            if (((lite$listAt(lite$m$lib$lite$compiler$host__fs$cachedIdentityLoaded, lite_i, 15226)) && (((lite$listAt(lite$m$lib$lite$compiler$host__fs$cachedIdentityTexts, lite_i, 15253)) === (lite_sourceText))))) {
-                return lite$listAt(lite_identities, lite_i, 15302);
+            if (((lite$listAt(lite_paths, lite_i, 16428)) === (lite_rel))) {
+                return lite_i;
             }
-            lite_i = lite$addInt(lite_i, 1n, 15330);
+            lite_i = lite$addInt(lite_i, 1n, 16466);
+        }
+        return (-1n);
+    }
+    void liteFn$lib$lite$compiler$host__fs$hostModuleIndexForRel;
+    function liteFn$lib$lite$compiler$host__fs$sourceModuleIdentityForPath(lite_projectRoot: string, lite_canonPath: string, lite_sourceText: string, lite_verifiedFromDisk: boolean): string {
+        void lite_projectRoot;
+        void lite_canonPath;
+        void lite_sourceText;
+        void lite_verifiedFromDisk;
+        if (((((lite_projectRoot) === (""))) || (((lite_canonPath) === (""))))) {
+            return "";
+        }
+        const lite_rel = liteFn$lib$lite$compiler$host__fs$displaySourcePath(lite_canonPath, lite_projectRoot);
+        void lite_rel;
+        const lite_paths: string[] = [...(liteFn$lib$lite$compiler$host__fs$hostModulePaths())];
+        void lite_paths;
+        const lite_idx = liteFn$lib$lite$compiler$host__fs$hostModuleIndexForRel(lite_paths, lite_rel);
+        void lite_idx;
+        if (((lite_idx) < (0n))) {
+            return "";
+        }
+        const lite_identities: string[] = [...(liteFn$lib$lite$compiler$host__fs$hostModuleIdentities())];
+        void lite_identities;
+        liteFn$lib$lite$compiler$host__fs$ensureIdentityCache(lite_projectRoot, BigInt((lite_paths).length));
+        const lite_expectedFull = liteFn$lib$core$path$join(lite_projectRoot, lite$listAt(lite_paths, lite_idx, 17122));
+        void lite_expectedFull;
+        if (lite_verifiedFromDisk) {
+            let lite_pathMatches = ((lite_canonPath) === (lite_expectedFull));
+            void lite_pathMatches;
+            if ((!(lite_pathMatches))) {
+                const lite_rpExpected = lite$fileRealPath(lite_expectedFull);
+                void lite_rpExpected;
+                lite_pathMatches = (((lite_rpExpected).ok) && ((((lite_rpExpected).path) === (lite_canonPath))));
+            }
+            if ((!(lite_pathMatches))) {
+                return "";
+            }
+            void (lite$listSet(lite$m$lib$lite$compiler$host__fs$cachedIdentityLoaded, lite_idx, true, 17450));
+            void (lite$listSet(lite$m$lib$lite$compiler$host__fs$cachedIdentityTexts, lite_idx, lite_sourceText, 17500));
+            return lite$listAt(lite_identities, lite_idx, 17550);
+        }
+        if ((!(liteFn$lib$lite$compiler$host__fs$loadIdentitySlot(lite_projectRoot, lite$listAt(lite_paths, lite_idx, 17609), lite_idx)))) {
+            return "";
+        }
+        if (((lite$listAt(lite$m$lib$lite$compiler$host__fs$cachedIdentityTexts, lite_idx, 17662)) === (lite_sourceText))) {
+            return lite$listAt(lite_identities, lite_idx, 17709);
         }
         return "";
     }
-    void liteFn$lib$lite$compiler$host__fs$sourceModuleIdentity;
+    void liteFn$lib$lite$compiler$host__fs$sourceModuleIdentityForPath;
     function liteFn$lib$lite$compiler$host__fs$isUtf8DecodeError(lite_msg: string): boolean {
         void lite_msg;
         return ((((liteFn$lib$type$string$tp_String_op_contains(lite_msg, "not valid for encoding utf-8")) || (liteFn$lib$type$string$tp_String_op_contains(lite_msg, "invalid utf-8")))) || (liteFn$lib$type$string$tp_String_op_contains(lite_msg, "invalid UTF-8")));
@@ -94764,7 +94857,7 @@ export function main(lite$write?: (text: string) => void): string {
         const lite_colon = liteFn$lib$type$string$tp_String_op_indexOf(lite_errMsg, ":", 0n);
         void lite_colon;
         if (((((lite_colon) > (0n))) && (((lite_colon) <= (16n))))) {
-            const lite_code = lite$textSlice(lite_errMsg, 0n, lite_colon, 15885);
+            const lite_code = lite$textSlice(lite_errMsg, 0n, lite_colon, 18853);
             void lite_code;
             if (liteFn$lib$type$string$tp_String_op_startsWithAt(lite_code, 0n, "E")) {
                 return lite_code;
@@ -94793,7 +94886,7 @@ export function main(lite$write?: (text: string) => void): string {
         }
         const lite_canonPath = (lite_rp).path;
         void lite_canonPath;
-        const lite_readRes = (lite$fileReadText(lite_canonPath));
+        const lite_readRes = liteFn$lib$lite$compiler$host__fs$readTextCached(lite_canonPath);
         void lite_readRes;
         if ((!((lite_readRes).ok))) {
             if (liteFn$lib$lite$compiler$host__fs$isUtf8DecodeError((lite_readRes).error)) {
@@ -94805,7 +94898,7 @@ export function main(lite$write?: (text: string) => void): string {
         }
         const lite_display = liteFn$lib$lite$compiler$host__fs$displaySourcePath(lite_canonPath, lite_projectRoot);
         void lite_display;
-        const lite_identity = liteFn$lib$lite$compiler$host__fs$sourceModuleIdentity(lite_projectRoot, (lite_readRes).text);
+        const lite_identity = liteFn$lib$lite$compiler$host__fs$sourceModuleIdentityForPath(lite_projectRoot, lite_canonPath, (lite_readRes).text, true);
         void lite_identity;
         return { path: lite_canonPath, display: lite_display, identity: lite_identity, text: (lite_readRes).text };
     }
@@ -94821,14 +94914,14 @@ export function main(lite$write?: (text: string) => void): string {
         if (((lite_canonPath) === (""))) {
             return lite_empty;
         }
-        const lite_readRes = (lite$fileReadText(lite_canonPath));
+        const lite_readRes = liteFn$lib$lite$compiler$host__fs$readTextCached(lite_canonPath);
         void lite_readRes;
         if ((!((lite_readRes).ok))) {
             return lite_empty;
         }
         const lite_display = liteFn$lib$lite$compiler$host__fs$displaySourcePath(lite_canonPath, lite_projectRoot);
         void lite_display;
-        const lite_identity = liteFn$lib$lite$compiler$host__fs$sourceModuleIdentity(lite_projectRoot, (lite_readRes).text);
+        const lite_identity = liteFn$lib$lite$compiler$host__fs$sourceModuleIdentityForPath(lite_projectRoot, lite_canonPath, (lite_readRes).text, true);
         void lite_identity;
         return { found: true, path: lite_canonPath, display: lite_display, identity: lite_identity, text: (lite_readRes).text };
     }
@@ -94844,47 +94937,18 @@ export function main(lite$write?: (text: string) => void): string {
         if (((lite_canonPath) === (""))) {
             return lite_empty;
         }
-        const lite_readRes = (lite$fileReadText(lite_canonPath));
+        const lite_readRes = liteFn$lib$lite$compiler$host__fs$readTextCached(lite_canonPath);
         void lite_readRes;
         if ((!((lite_readRes).ok))) {
             return lite_empty;
         }
         const lite_display = liteFn$lib$lite$compiler$host__fs$displaySourcePath(lite_canonPath, lite_projectRoot);
         void lite_display;
-        const lite_identity = liteFn$lib$lite$compiler$host__fs$sourceModuleIdentity(lite_projectRoot, (lite_readRes).text);
+        const lite_identity = liteFn$lib$lite$compiler$host__fs$sourceModuleIdentityForPath(lite_projectRoot, lite_canonPath, (lite_readRes).text, true);
         void lite_identity;
         return { found: true, path: lite_canonPath, display: lite_display, identity: lite_identity, text: (lite_readRes).text };
     }
     void liteFn$lib$lite$compiler$host__fs$findPackagePreload;
-    function liteFn$lib$lite$compiler$host__fs$tryReadCoreOwner(lite_projectRoot: string, lite_relPath: string): { ok: boolean; path: string; display: string; identity: string; text: string } {
-        void lite_projectRoot;
-        void lite_relPath;
-        if (((lite_projectRoot) === (""))) {
-            return { ok: false, path: "", display: "", identity: "", text: "" };
-        }
-        const lite_full = liteFn$lib$core$path$join(lite_projectRoot, lite_relPath);
-        void lite_full;
-        if (((lite$fileKind(lite_full)) !== (lite$m$lib$core$file$FILE_KIND_FILE))) {
-            return { ok: false, path: "", display: "", identity: "", text: "" };
-        }
-        const lite_rp = lite$fileRealPath(lite_full);
-        void lite_rp;
-        if ((!((lite_rp).ok))) {
-            return { ok: false, path: "", display: "", identity: "", text: "" };
-        }
-        const lite_readRes = liteFn$lib$core$file$readText((lite_rp).path);
-        void lite_readRes;
-        if ((!((lite_readRes).ok))) {
-            return { ok: false, path: "", display: "", identity: "", text: "" };
-        }
-        const lite_identity = liteFn$lib$lite$compiler$host__fs$sourceModuleIdentity(lite_projectRoot, (lite_readRes).text);
-        void lite_identity;
-        if (((lite_identity) === (""))) {
-            return { ok: false, path: "", display: "", identity: "", text: "" };
-        }
-        return { ok: true, path: (lite_rp).path, display: liteFn$lib$lite$compiler$host__fs$displaySourcePath((lite_rp).path, lite_projectRoot), identity: lite_identity, text: (lite_readRes).text };
-    }
-    void liteFn$lib$lite$compiler$host__fs$tryReadCoreOwner;
     function liteFn$lib$lite$compiler$host__fs$loadRootInput(lite_isStdin: boolean, lite_hasName: boolean, lite_optName: string, lite_hasRoot: boolean, lite_optRoot: string, lite_filePath: string, lite_cwd: string, lite_entryPathHint: string, lite_stdinText: string): { path: string; display: string; identity: string; text: string; projectRoot: string } {
         void lite_isStdin;
         void lite_hasName;
@@ -94910,7 +94974,7 @@ export function main(lite$write?: (text: string) => void): string {
             void lite_projectRoot;
             const lite_display = (Boolean(lite_hasName) ? lite_optName : "");
             void lite_display;
-            const lite_identity = liteFn$lib$lite$compiler$host__fs$sourceModuleIdentity(lite_projectRoot, lite_stdinText);
+            const lite_identity = liteFn$lib$lite$compiler$host__fs$sourceModuleIdentityForPath(lite_projectRoot, lite_canonRoot, lite_stdinText, false);
             void lite_identity;
             return { path: lite_canonRoot, display: lite_display, identity: lite_identity, text: lite_stdinText, projectRoot: lite_projectRoot };
         }
@@ -94926,7 +94990,7 @@ export function main(lite$write?: (text: string) => void): string {
         }
         const lite_canonPath = (lite_rp).path;
         void lite_canonPath;
-        const lite_readRes = (lite$fileReadText(lite_canonPath));
+        const lite_readRes = liteFn$lib$lite$compiler$host__fs$readTextCached(lite_canonPath);
         void lite_readRes;
         if ((!((lite_readRes).ok))) {
             if (liteFn$lib$lite$compiler$host__fs$isUtf8DecodeError((lite_readRes).error)) {
@@ -94940,7 +95004,7 @@ export function main(lite$write?: (text: string) => void): string {
         void lite_canonDisplay;
         const lite_display = (Boolean(lite_hasName) ? lite_optName : (Boolean(((lite_canonDisplay) !== (lite_canonPath))) ? lite_canonDisplay : lite_rawAbs));
         void lite_display;
-        const lite_identity = liteFn$lib$lite$compiler$host__fs$sourceModuleIdentity(lite_projectRoot, (lite_readRes).text);
+        const lite_identity = liteFn$lib$lite$compiler$host__fs$sourceModuleIdentityForPath(lite_projectRoot, lite_canonPath, (lite_readRes).text, true);
         void lite_identity;
         return { path: lite_canonPath, display: lite_display, identity: lite_identity, text: (lite_readRes).text, projectRoot: lite_projectRoot };
     }
@@ -95013,12 +95077,12 @@ export function main(lite$write?: (text: string) => void): string {
                 })());
                 void ((() => {
                     const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, liteFn$lib$lite$compiler$host__fs$hexDigit(lite$divideInt(lite_cp, 16n, 23069))));
+                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, liteFn$lib$lite$compiler$host__fs$hexDigit(lite$divideInt(lite_cp, 16n, 25108))));
                     return undefined;
                 })());
                 void ((() => {
                     const lite$mb_recv: { v: { chunks: string[] } } = { get v(): { chunks: string[] } { return lite_out; }, set v(lite$nv: { chunks: string[] }) { lite_out = lite$nv; } };
-                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, liteFn$lib$lite$compiler$host__fs$hexDigit(lite$remainderInt(lite_cp, 16n, 23116))));
+                    void (liteFn$lib$core$text__builder$tp_TextBuilder_op_append(lite$mb_recv, liteFn$lib$lite$compiler$host__fs$hexDigit(lite$remainderInt(lite_cp, 16n, 25155))));
                     return undefined;
                 })());
             } else {
@@ -95056,12 +95120,19 @@ export function main(lite$write?: (text: string) => void): string {
             void lite_item;
             if ((((lite_item).kind) === (lite$m$lib$lite$compiler$frontend$ITEM_KIND_MODULE_LOADED))) {
                 void (((lite_loadedPaths).add((lite_item).name), undefined));
-                const lite_hRes = liteFn$lib$core$crypto$sha256File((lite_item).name);
-                void lite_hRes;
-                if ((!((lite_hRes).ok))) {
-                    liteFn$lib$core$diag$fail("", (((((("cannot hash traced source ") + ((lite_item).name))) + (": "))) + ((lite_hRes).error)));
+                let lite_hex = "";
+                void lite_hex;
+                if (((lite$m$lib$lite$compiler$host__fs$cachedSourceTexts).has((lite_item).name))) {
+                    lite_hex = liteFn$lib$core$crypto$sha256Text(lite$mapAt((lite$m$lib$lite$compiler$host__fs$cachedSourceTexts), (lite_item).name, 25904));
+                } else {
+                    const lite_hRes = liteFn$lib$core$crypto$sha256File((lite_item).name);
+                    void lite_hRes;
+                    if ((!((lite_hRes).ok))) {
+                        liteFn$lib$core$diag$fail("", (((((("cannot hash traced source ") + ((lite_item).name))) + (": "))) + ((lite_hRes).error)));
+                    }
+                    lite_hex = (lite_hRes).hex;
                 }
-                void (lite_fileEntries.push((((((((("{\"path\":") + (liteFn$lib$lite$compiler$host__fs$quoteJson((lite_item).name)))) + (",\"sha256\":"))) + (liteFn$lib$lite$compiler$host__fs$quoteJson((lite_hRes).hex)))) + ("}"))));
+                void (lite_fileEntries.push((((((((("{\"path\":") + (liteFn$lib$lite$compiler$host__fs$quoteJson((lite_item).name)))) + (",\"sha256\":"))) + (liteFn$lib$lite$compiler$host__fs$quoteJson(lite_hex)))) + ("}"))));
             } else if ((((lite_item).kind) === (lite$m$lib$lite$compiler$frontend$ITEM_KIND_IMPORT_EDGE))) {
                 void (lite_edgeEntries.push((((((((((((("{\"importer\":") + (liteFn$lib$lite$compiler$host__fs$quoteJson((lite_item).name)))) + (",\"spec\":"))) + (liteFn$lib$lite$compiler$host__fs$quoteJson((lite_item).code)))) + (",\"path\":"))) + (liteFn$lib$lite$compiler$host__fs$quoteJson((lite_item).runtime)))) + ("}"))));
             }
@@ -96349,6 +96420,7 @@ export function main(lite$write?: (text: string) => void): string {
         const lite_isRoot = (!(lite_hasVisited));
         void lite_isRoot;
         if (lite_isRoot) {
+            liteFn$lib$lite$compiler$host__fs$resetFileCaches();
             ((void (liteFn$lib$lite$compiler$frontend__types$resetAll())));
             liteFn$lib$lite$compiler$generics$resetAll();
             liteFn$lib$lite$compiler$interfaces$resetAll();
@@ -96367,23 +96439,6 @@ export function main(lite$write?: (text: string) => void): string {
         let lite_graph: { kind: string; name: string; runtime: string; code: string; intValue: bigint; textValue: string }[] = [...(lite_initialGraph)];
         void lite_graph;
         void (lite_graph.push({ kind: lite$m$lib$lite$compiler$frontend$ITEM_KIND_MODULE_VISITED, name: lite_path, runtime: lite_rootDir, code: lite_logical, intValue: (Boolean(lite_isRoot) ? 1n : 0n), textValue: lite_moduleKey }));
-        if (((lite_isRoot) && (((lite_projectRoot) !== (""))))) {
-            const lite_coreOwnerRels: string[] = ["lib/type/unit.lt", "lib/type/int.lt", "lib/type/indexable.lt", "lib/type/uint.lt", "lib/type/float.lt", "lib/type/bool.lt", "lib/type/string.lt", "lib/type/comparable.lt", "lib/type/list.lt", "lib/type/array.lt", "lib/type/map.lt", "lib/type/set.lt", "lib/type/rc.lt", "lib/type/slice.lt", "lib/type/simd.lt", "lib/type/soa.lt"];
-            void lite_coreOwnerRels;
-            for (const lite_ownerRel of (lite_coreOwnerRels)) {
-                void lite_ownerRel;
-                const lite_loadedOwner = liteFn$lib$lite$compiler$host__fs$tryReadCoreOwner(lite_projectRoot, lite_ownerRel);
-                void lite_loadedOwner;
-                if ((lite_loadedOwner).ok) {
-                    if ((((lite_loadedOwner).path) === (lite_path))) {
-                        break;
-                    }
-                    if ((!(liteFn$lib$lite$compiler$modules$moduleVisited(lite_graph, (lite_loadedOwner).path)))) {
-                        lite_graph = [...(liteFn$lib$lite$compiler$modules$visitSourceModule(lite_target, (lite_loadedOwner).path, (lite_loadedOwner).display, (lite_loadedOwner).identity, (lite_loadedOwner).text, lite_graph, lite_projectRoot, lite_cwd, lite_builtinSpecs))];
-                    }
-                }
-            }
-        }
         const lite_pkgCtxMod = (Boolean((((!((liteFn$lib$lite$compiler$builtins__abi$isHostModuleIdentity(lite_identity))))) && ((!(liteFn$lib$type$string$tp_String_op_endsWith(lite_normPath, "/$preload.lt")))))) ? liteFn$lib$lite$compiler$host__fs$findPackageContext(lite_path, lite_rootDir, lite_projectRoot) : { found: false, path: "", display: "", identity: "", text: "" });
         void lite_pkgCtxMod;
         if ((((lite_pkgCtxMod).found) && ((((lite_pkgCtxMod).path) !== (lite_path))))) {
@@ -96459,24 +96514,24 @@ export function main(lite$write?: (text: string) => void): string {
                 void (lite_depIdentities.push((lite_loaded).identity));
                 void (lite_depTexts.push((lite_loaded).text));
                 void (lite_depLogicals.push(liteFn$lib$lite$compiler$modules$logicalModuleName(lite_rootDir, (lite_loaded).path, (lite_loaded).display)));
-                lite_depCount = lite$addInt(lite_depCount, 1n, 46621);
+                lite_depCount = lite$addInt(lite_depCount, 1n, 45666);
             }
         }
         const lite_sortedOrder: bigint[] = [...(liteFn$lib$lite$compiler$modules$sortedDepIndices(lite_depLogicals, lite_depPaths, lite_depCount))];
         void lite_sortedOrder;
         for (const lite_depIdx of (lite_sortedOrder)) {
             void lite_depIdx;
-            const lite_depPath = lite$listAt(lite_depPaths, lite_depIdx, 46774);
+            const lite_depPath = lite$listAt(lite_depPaths, lite_depIdx, 45819);
             void lite_depPath;
             if ((!(liteFn$lib$lite$compiler$modules$moduleVisited(lite_graph, lite_depPath)))) {
-                lite_graph = [...(liteFn$lib$lite$compiler$modules$visitSourceModule(lite_target, lite_depPath, lite$listAt(lite_depDisplays, lite_depIdx, 46902), lite$listAt(lite_depIdentities, lite_depIdx, 46936), lite$listAt(lite_depTexts, lite_depIdx, 46975), lite_graph, lite_projectRoot, lite_cwd, lite_builtinSpecs))];
+                lite_graph = [...(liteFn$lib$lite$compiler$modules$visitSourceModule(lite_target, lite_depPath, lite$listAt(lite_depDisplays, lite_depIdx, 45947), lite$listAt(lite_depIdentities, lite_depIdx, 45981), lite$listAt(lite_depTexts, lite_depIdx, 46020), lite_graph, lite_projectRoot, lite_cwd, lite_builtinSpecs))];
             }
         }
         let lite_maxChildLevel = (-1n);
         void lite_maxChildLevel;
         for (const lite_depIdx of (lite_sortedOrder)) {
             void lite_depIdx;
-            const lite_depPath = lite$listAt(lite_depPaths, lite_depIdx, 47149);
+            const lite_depPath = lite$listAt(lite_depPaths, lite_depIdx, 46194);
             void lite_depPath;
             if (liteFn$lib$lite$compiler$modules$moduleProcessed(lite_graph, lite_depPath)) {
                 const lite_childLevel = liteFn$lib$lite$compiler$modules$moduleLevelForPath(lite_graph, lite_depPath);
@@ -96508,7 +96563,7 @@ export function main(lite$write?: (text: string) => void): string {
                 }
             }
         }
-        const lite_level = lite$addInt(lite_maxChildLevel, 1n, 48116);
+        const lite_level = lite$addInt(lite_maxChildLevel, 1n, 47161);
         void lite_level;
         let lite_importedExports: { kind: string; name: string; runtime: string; code: string; intValue: bigint; textValue: string }[] = [];
         void lite_importedExports;
@@ -96516,7 +96571,7 @@ export function main(lite$write?: (text: string) => void): string {
         void lite_clauseIndex;
         for (const lite_clause of (lite_clauses)) {
             void lite_clause;
-            const lite_depPath = lite$listAt(lite_clausePaths, lite_clauseIndex, 48258);
+            const lite_depPath = lite$listAt(lite_clausePaths, lite_clauseIndex, 47303);
             void lite_depPath;
             if (liteFn$lib$lite$compiler$modules$moduleProcessed(lite_graph, lite_depPath)) {
                 const lite_incomingClauseExports: { kind: string; name: string; runtime: string; code: string; intValue: bigint; textValue: string }[] = [...((Boolean((((((lite_clause).code) === ("unpack"))) || ((((lite_clause).code) === ("pub_unpack"))))) ? [...(liteFn$lib$lite$compiler$modules$modulePublicDeclarations(lite_graph, lite_depPath))] : (Boolean((((((lite_clause).code) === ("destruct"))) || ((((lite_clause).code) === ("pub_destruct"))))) ? [...(liteFn$lib$lite$compiler$modules$moduleDestructuredExports(lite_graph, lite_depPath, (lite_clause).name, (lite_clause).textValue, lite_path))] : [...(liteFn$lib$lite$compiler$modules$moduleAliasExports(lite_graph, lite_depPath, (lite_clause).name))])))];
@@ -96528,21 +96583,21 @@ export function main(lite$write?: (text: string) => void): string {
                 let lite_diScan = 0n;
                 void lite_diScan;
                 while (((lite_diScan) < (lite_depCount))) {
-                    if (((lite$listAt(lite_depPaths, lite_diScan, 49119)) === (lite_depPath))) {
+                    if (((lite$listAt(lite_depPaths, lite_diScan, 48164)) === (lite_depPath))) {
                         lite_depIdxMatch = lite_diScan;
                         break;
                     }
-                    lite_diScan = lite$addInt(lite_diScan, 1n, 49203);
+                    lite_diScan = lite$addInt(lite_diScan, 1n, 48248);
                 }
-                if (((((lite_depIdxMatch) >= (0n))) && (liteFn$lib$type$string$tp_String_op_startsWithAt(lite$listAt(lite_depIdentities, lite_depIdxMatch, 49272), 0n, "lite.type.")))) {
-                    const lite_cyclicFamily: { kind: string; name: string; runtime: string; code: string; intValue: bigint; textValue: string }[] = [...(liteFn$lib$lite$compiler$frontend$collectCycleHostTypeExports(lite$listAt(lite_depTexts, lite_depIdxMatch, 49395), lite$listAt(lite_depIdentities, lite_depIdxMatch, 49423), (lite_clause).name, lite_depPath, lite$listAt(lite_depDisplays, lite_depIdxMatch, 49471)))];
+                if (((((lite_depIdxMatch) >= (0n))) && (liteFn$lib$type$string$tp_String_op_startsWithAt(lite$listAt(lite_depIdentities, lite_depIdxMatch, 48317), 0n, "lite.type.")))) {
+                    const lite_cyclicFamily: { kind: string; name: string; runtime: string; code: string; intValue: bigint; textValue: string }[] = [...(liteFn$lib$lite$compiler$frontend$collectCycleHostTypeExports(lite$listAt(lite_depTexts, lite_depIdxMatch, 48440), lite$listAt(lite_depIdentities, lite_depIdxMatch, 48468), (lite_clause).name, lite_depPath, lite$listAt(lite_depDisplays, lite_depIdxMatch, 48516)))];
                     void lite_cyclicFamily;
                     if (((BigInt((lite_cyclicFamily).length)) > (0n))) {
                         lite_importedExports = [...(liteFn$lib$lite$compiler$modules$appendModuleExports(lite_importedExports, lite_cyclicFamily, lite_path))];
                     }
                 }
             }
-            lite_clauseIndex = lite$addInt(lite_clauseIndex, 1n, 49705);
+            lite_clauseIndex = lite$addInt(lite_clauseIndex, 1n, 48750);
         }
         if ((((lite_pkgPreloadMod).found) && ((((lite_pkgPreloadMod).path) !== (lite_path))))) {
             lite_importedExports = [...(liteFn$lib$lite$compiler$modules$appendPreloadExports(lite_graph, (lite_pkgPreloadMod).path, lite_importedExports, lite_path))];
@@ -96583,8 +96638,8 @@ export function main(lite$write?: (text: string) => void): string {
             void lite_importIndex;
             for (const lite_clause of (lite_clauses)) {
                 void lite_clause;
-                void (lite_graph.push({ kind: lite$m$lib$lite$compiler$frontend$ITEM_KIND_CORE_MODULE_IMPORT, name: lite_path, runtime: (lite_clause).name, code: lite$listAt(lite_clausePaths, lite_importIndex, 52115), intValue: 0n, textValue: (lite_clause).code }));
-                lite_importIndex = lite$addInt(lite_importIndex, 1n, 52208);
+                void (lite_graph.push({ kind: lite$m$lib$lite$compiler$frontend$ITEM_KIND_CORE_MODULE_IMPORT, name: lite_path, runtime: (lite_clause).name, code: lite$listAt(lite_clausePaths, lite_importIndex, 51160), intValue: 0n, textValue: (lite_clause).code }));
+                lite_importIndex = lite$addInt(lite_importIndex, 1n, 51253);
             }
             if ((((lite_pkgPreloadMod).found) && ((((lite_pkgPreloadMod).path) !== (lite_path))))) {
                 void (lite_graph.push({ kind: lite$m$lib$lite$compiler$frontend$ITEM_KIND_CORE_MODULE_IMPORT, name: lite_path, runtime: "", code: (lite_pkgPreloadMod).path, intValue: 0n, textValue: "$preload" }));
@@ -96620,34 +96675,34 @@ export function main(lite$write?: (text: string) => void): string {
         for (const lite_item of (lite_graph)) {
             void lite_item;
             if ((((lite_item).kind) === (lite$m$lib$lite$compiler$frontend$ITEM_KIND_MODULE_START))) {
-                void (lite_startIndices.push(lite$addInt(lite_index, 1n, 53496)));
+                void (lite_startIndices.push(lite$addInt(lite_index, 1n, 52541)));
                 void (lite_startLevels.push((lite_item).intValue));
                 void (lite_startLogicals.push((lite_item).code));
                 void (lite_startPaths.push((lite_item).name));
-                lite_moduleCount = lite$addInt(lite_moduleCount, 1n, 53692);
+                lite_moduleCount = lite$addInt(lite_moduleCount, 1n, 52737);
             }
-            lite_index = lite$addInt(lite_index, 1n, 53729);
+            lite_index = lite$addInt(lite_index, 1n, 52774);
         }
-        const lite_order: bigint[] = [...(liteFn$lib$type$list$sortIndicesBy(lite_moduleCount, (function (lite_a: bigint, lite_b: bigint): boolean { void lite_a; void lite_b; return (Boolean(((lite$listAt(lite_startLevels, lite_a, 53842)) !== (lite$listAt(lite_startLevels, lite_b, 53861)))) ? ((lite$listAt(lite_startLevels, lite_a, 53890)) < (lite$listAt(lite_startLevels, lite_b, 53907))) : (() => {
-            const lite_cmpLogical = liteFn$lib$lite$compiler$modules$compareText(lite$listAt(lite_startLogicals, lite_a, 53979), lite$listAt(lite_startLogicals, lite_b, 53997));
+        const lite_order: bigint[] = [...(liteFn$lib$type$list$sortIndicesBy(lite_moduleCount, (function (lite_a: bigint, lite_b: bigint): boolean { void lite_a; void lite_b; return (Boolean(((lite$listAt(lite_startLevels, lite_a, 52887)) !== (lite$listAt(lite_startLevels, lite_b, 52906)))) ? ((lite$listAt(lite_startLevels, lite_a, 52935)) < (lite$listAt(lite_startLevels, lite_b, 52952))) : (() => {
+            const lite_cmpLogical = liteFn$lib$lite$compiler$modules$compareText(lite$listAt(lite_startLogicals, lite_a, 53024), lite$listAt(lite_startLogicals, lite_b, 53042));
             void lite_cmpLogical;
-            return (Boolean(((lite_cmpLogical) !== (0n))) ? ((lite_cmpLogical) < (0n)) : ((liteFn$lib$lite$compiler$modules$compareText(lite$listAt(lite_startPaths, lite_a, 54083), lite$listAt(lite_startPaths, lite_b, 54098))) <= (0n)));
+            return (Boolean(((lite_cmpLogical) !== (0n))) ? ((lite_cmpLogical) < (0n)) : ((liteFn$lib$lite$compiler$modules$compareText(lite$listAt(lite_startPaths, lite_a, 53128), lite$listAt(lite_startPaths, lite_b, 53143))) <= (0n)));
         })()); })))];
         void lite_order;
         const lite_result: { kind: string; name: string; runtime: string; code: string; intValue: bigint; textValue: string }[] = [];
         void lite_result;
         for (const lite_best of (lite_order)) {
             void lite_best;
-            let lite_itemIndex = lite$listAt(lite_startIndices, lite_best, 54227);
+            let lite_itemIndex = lite$listAt(lite_startIndices, lite_best, 53272);
             void lite_itemIndex;
             while (Boolean(true)) {
-                const lite_entry = lite$listAt(lite_graph, lite_itemIndex, 54281);
+                const lite_entry = lite$listAt(lite_graph, lite_itemIndex, 53326);
                 void lite_entry;
                 if ((((lite_entry).kind) === (lite$m$lib$lite$compiler$frontend$ITEM_KIND_MODULE_END))) {
                     break;
                 }
                 void (lite_result.push(lite_entry));
-                lite_itemIndex = lite$addInt(lite_itemIndex, 1n, 54439);
+                lite_itemIndex = lite$addInt(lite_itemIndex, 1n, 53484);
             }
         }
         return [...(lite_result)];
