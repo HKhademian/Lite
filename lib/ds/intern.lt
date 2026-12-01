@@ -19,14 +19,6 @@ pub SymbolId.isValid := fn(id: Self): Bool {
     cast<Int>(id) >= 0
 };
 
-/** Deduplication statistics snapshot for an `Interner`. */
-pub InternStats := record {
-    uniqueCount: Int;
-    totalChars: Int;
-    internCalls: Int;
-    hitCalls: Int;
-}
-
 /** Self-contained string interner mapping unique strings to dense `SymbolId`s. */
 pub Interner := record {
     entries: List<String>;
@@ -35,6 +27,17 @@ pub Interner := record {
     internCalls: Int;
     hitCalls: Int;
 }
+
+/** Deduplication statistics snapshot for an `Interner`. */
+pub Interner.Stats := record {
+    uniqueCount: Int;
+    totalChars: Int;
+    internCalls: Int;
+    hitCalls: Int;
+};
+
+/** Compatibility alias for `Interner.Stats`. */
+pub InternStats := alias Interner.Stats;
 
 /** Creates a new empty `Interner`. */
 pub Interner.create := fn(): Self {
@@ -96,8 +99,8 @@ pub Interner.charCount := fn(table: Self): Int {
 };
 
 /** Returns deduplication statistics for `table`. */
-pub Interner.stats := fn(table: Self): InternStats {
-    InternStats {
+pub Interner.stats := fn(table: Self): Self.Stats {
+    Self.Stats {
         uniqueCount = table.entries.length(),
         totalChars = table.totalChars,
         internCalls = table.internCalls,

@@ -1,0 +1,126 @@
+/* Dual-target (TS + C11) Stage 7 tests for library adoption in ds/intern, ds/heap, and gfx/surface. */
+
+test := import "core/test";
+compilerBuild := import "../../../tools/src/internal/compiler-build";
+compilerTest := import "../../../tools/src/internal/compiler-test";
+project := import "../../../tools/src/internal/project";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+selTs := compilerBuild.selectCompilerPath(root, "ts");
+test.check("select TS compiler: " + selTs.error, selTs.ok);
+selC := compilerBuild.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+tsComp := selTs.path;
+cComp := selC.path;
+ccInfo := compilerTest.probeCc();
+
+runBoth := fn(label: String, src: String, expected: String): Unit {
+    tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, "");
+    test.checkInt(label + " ts status: " + tsRes.stderr, 0, tsRes.status);
+    test.checkText(label + " ts stderr", "", tsRes.stderr);
+    test.checkText(label + " ts stdout", expected, tsRes.stdout);
+    if ccInfo.available {
+        cRes := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
+        test.checkInt(label + " c status: " + cRes.stderr, 0, cRes.status);
+        test.checkText(label + " c stderr", "", cRes.stderr);
+        test.checkText(label + " c stdout parity", tsRes.stdout, cRes.stdout);
+    }
+};
+
+/* 1. ds/intern: Interner.Stats and InternStats compatibility + owner-only import */
+runBoth("ds/intern Interner.Stats nominal + InternStats compatibility alias",
+"{ Interner, InternStats } := import \"ds/intern\";\n" +
+"{ Int } := import \"type/int\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"\n" +
+"readMem := fn(s: Interner.Stats): Int { s.uniqueCount + s.internCalls + s.hitCalls };\n" +
+"readCompat := fn(s: InternStats): Int { s.totalChars };\n" +
+"\n" +
+"mut interner := Interner.create();\n" +
+"_a := mut interner.intern(\"alpha\");\n" +
+"_b := mut interner.intern(\"beta\");\n" +
+"_a2 := mut interner.intern(\"alpha\");\n" +
+"st := interner.stats();\n" +
+"manual := Interner.Stats { uniqueCount = 1, totalChars = 2, internCalls = 3, hitCalls = 4 };\n" +
+"outputLine(readMem(st), readCompat(st), readMem(manual), readCompat(manual));\n",
+"6 9 8 2\n");
+
+runBoth("ds/intern importing only Interner allows Interner.Stats construction and stats()",
+"{ Interner } := import \"ds/intern\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"mut t := Interner.create();\n" +
+"_x := mut t.intern(\"hi\");\n" +
+"st: Interner.Stats = t.stats();\n" +
+"c := Interner.Stats { uniqueCount = 7, totalChars = 8, internCalls = 9, hitCalls = 1 };\n" +
+"outputLine(st.uniqueCount, st.totalChars, c.uniqueCount);\n",
+"1 2 7\n");
+
+/* 2. ds/heap: PriorityQueue<P, T>.Entry, PQEntry<P, T>, IntPriorityQueue.Entry, and caller-local StringEntry */
+runBoth("ds/heap PriorityQueue.Entry identity across qualified, PQEntry, IntPriorityQueue, and local alias",
+"{ PriorityQueue, IntPriorityQueue, PQEntry } := import \"ds/heap\";\n" +
+"{ Int } := import \"type/int\";\n" +
+"{ String } := import \"type/string\";\n" +
+"{ Option } := import \"type/option\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"\n" +
+"StringEntry := alias PriorityQueue<Int, String>.Entry;\n" +
+"\n" +
+"readStrQ := fn(e: PriorityQueue<Int, String>.Entry): String { e.priority.toText() + \":\" + e.item };\n" +
+"readStrPQ := fn(e: PQEntry<Int, String>): String { e.item };\n" +
+"readStrLoc := fn(e: StringEntry): Int { e.priority };\n" +
+"readIntNar := fn(e: IntPriorityQueue.Entry): Int { e.priority * 10 + e.item };\n" +
+"readIntQ := fn(e: PriorityQueue<Int, Int>.Entry): Int { e.item };\n" +
+"readIntPQ := fn(e: PQEntry<Int, Int>): Int { e.priority };\n" +
+"\n" +
+"mut pq := PriorityQueue<Int, String>.create(4);\n" +
+"_p1 := mut pq.push(2, \"two\");\n" +
+"_p2 := mut pq.push(1, \"one\");\n" +
+"pk: Option<StringEntry> = pq.peek();\n" +
+"pp: Option<PQEntry<Int, String>> = mut pq.pop();\n" +
+"s1 := match pk {\n" +
+"    .Some(e) { readStrQ(e) + \",\" + readStrPQ(e) + \",\" + readStrLoc(e).toText() }\n" +
+"    .None { \"none\" }\n" +
+"};\n" +
+"s2 := match pp {\n" +
+"    .Some(e) { readStrQ(e) }\n" +
+"    .None { \"none\" }\n" +
+"};\n" +
+"mut iq := IntPriorityQueue.create(4);\n" +
+"_ip := mut iq.push(3, 7);\n" +
+"ipk: Option<IntPriorityQueue.Entry> = iq.peek();\n" +
+"ipp: Option<PriorityQueue<Int, Int>.Entry> = mut iq.pop();\n" +
+"n1 := match ipk {\n" +
+"    .Some(e) { readIntNar(e) + readIntQ(e) }\n" +
+"    .None { 0 }\n" +
+"};\n" +
+"n2 := match ipp {\n" +
+"    .Some(e) { readIntPQ(e) }\n" +
+"    .None { 0 }\n" +
+"};\n" +
+"outputLine(s1, s2, n1, n2);\n",
+"1:one,one,1 1:one 44 3\n");
+
+/* 3. gfx/surface: Surface.FrameInput and Surface.Vitals aliases agree with FrameInput, Vitals, and FrameCallback */
+runBoth("gfx/surface Surface.FrameInput and Surface.Vitals aliases preserve FrameCallback and field compatibility",
+"{ Surface, FrameInput, Vitals, FrameCallback } := import \"gfx/surface\";\n" +
+"{ Int } := import \"type/int\";\n" +
+"{ Bool } := import \"type/bool\";\n" +
+"\n" +
+"checkInp := fn(a: FrameInput): Surface.FrameInput { a };\n" +
+"checkVit := fn(v: Vitals): Surface.Vitals { v };\n" +
+"cb: FrameCallback = fn(inp: Surface.FrameInput): Bool { inp.open };\n" +
+"\n" +
+"f0 := Surface.FrameInput { open = true, width = 800, height = 600, pointerX = 1.0, pointerY = 2.0, pointerDown = false, key = \"\", deltaMs = 16 };\n" +
+"v0 := Surface.Vitals { frameCount = 1, frameTimeMs = 1.0, avgFrameTimeMs = 1.0, fps = 60.0, targetFps = 60.0, cpuTimeMs = 0.5, memoryBytes = 1024, heapAllocs = 0, liveBytes = 0, tempPeakBytes = 0 };\n" +
+"f1 := checkInp(f0);\n" +
+"v1 := checkVit(v0);\n" +
+"keepOpen := cb(f1);\n" +
+"io := import \"core/io\";\n" +
+"io.outputLine(f1.width, v1.frameCount, if keepOpen { 1 } else { 0 });\n",
+"800 1 1\n");
+
+test.done("type-owned-stage7-lib");

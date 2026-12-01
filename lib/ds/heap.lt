@@ -39,18 +39,21 @@ pub IntMinHeap := alias MinHeap<Int>;
 /** Fixed-capacity binary max-heap of `Int` values. */
 pub IntMaxHeap := alias MaxHeap<Int>;
 
-/** Entry stored in a keyed `PriorityQueue<P, T>`. */
-pub PQEntry := record<P: Type<Comparable>, T: Type> {
-    priority: P;
-    item: T;
-};
-
 /** Fixed-capacity min-priority queue storing `(priority, item)` pairs with lowest priority popped first. */
 pub PriorityQueue := record<P: Type<Comparable>, T: Type> {
     prios: List<P>;
     items: List<T>;
     cap: Int;
 };
+
+/** Entry stored in a keyed `PriorityQueue<P, T>`. */
+pub PriorityQueue<P: Type<Comparable>, T: Type>.Entry := record {
+    priority: P;
+    item: T;
+};
+
+/** Compatibility alias for `PriorityQueue<P, T>.Entry`. */
+pub PQEntry := alias<P: Type<Comparable>, T: Type> PriorityQueue<P, T>.Entry;
 
 /** Priority queue storing `(Int, Int)` priority/payload pairs. */
 pub IntPriorityQueue := alias PriorityQueue<Int, Int>;
@@ -182,8 +185,8 @@ pub PriorityQueue<P: Type<Comparable>, T: Type>.push := fn(pq: mut Self, priorit
     true
 };
 
-/** Removes and returns the lowest-priority `PQEntry<P, T>` in O(log n). */
-pub PriorityQueue<P: Type<Comparable>, T: Type>.pop := fn(pq: mut Self): Option<PQEntry<P, T>> {
+/** Removes and returns the lowest-priority `Self.Entry` in O(log n). */
+pub PriorityQueue<P: Type<Comparable>, T: Type>.pop := fn(pq: mut Self): Option<Self.Entry> {
     cnt := pq.prios.length();
     if cnt <= 0 { return .None; }
     topP := pq.prios[0];
@@ -215,15 +218,15 @@ pub PriorityQueue<P: Type<Comparable>, T: Type>.pop := fn(pq: mut Self): Option<
     }
     pq.prios = ps;
     pq.items = vs;
-    .Some(PQEntry<P, T> { priority = topP, item = topI })
+    .Some(Self.Entry { priority = topP, item = topI })
 };
 
-/** Returns the lowest-priority `PQEntry<P, T>` without removing it in O(1). */
-pub PriorityQueue<P: Type<Comparable>, T: Type>.peek := fn(pq: Self): Option<PQEntry<P, T>> {
+/** Returns the lowest-priority `Self.Entry` without removing it in O(1). */
+pub PriorityQueue<P: Type<Comparable>, T: Type>.peek := fn(pq: Self): Option<Self.Entry> {
     if pq.prios.length() == 0 {
         .None
     } else {
-        .Some(PQEntry<P, T> { priority = pq.prios[0], item = pq.items[0] })
+        .Some(Self.Entry { priority = pq.prios[0], item = pq.items[0] })
     }
 };
 

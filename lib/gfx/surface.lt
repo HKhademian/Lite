@@ -31,6 +31,9 @@ pub FrameInput := record {
     deltaMs: Int;
 }
 
+/** Owner-qualified alias for `FrameInput`. */
+pub Surface.FrameInput := alias FrameInput;
+
 /** Runtime performance and resource vitals for an active surface. */
 pub Vitals := record {
     frameCount: Int;
@@ -44,6 +47,9 @@ pub Vitals := record {
     liveBytes: Int;
     tempPeakBytes: Int;
 }
+
+/** Owner-qualified alias for `Vitals`. */
+pub Surface.Vitals := alias Vitals;
 
 /** Window geometry and fullscreen state snapshot for an active surface. */
 pub Bounds := record {
