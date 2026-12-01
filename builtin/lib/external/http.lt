@@ -1,0 +1,29 @@
+/* Mirrored builtin provider module for `lib/external/http.lt`. */
+
+host := import "lite/host";
+
+/** Returns the typed host provider descriptors for `lib/external/http.lt`. */
+pub provider := fn(): host.ModuleProvider {
+    host.ModuleProvider {
+        meta = host.ModuleMeta {
+            targets = ["ts", "c"],
+            capabilities = ["ext_http"],
+        },
+        types = [],
+        fns = [
+            "fetchToFile" = host.linked([
+                host.param("url", "String"),
+                host.param("outPath", "String"),
+                host.param("timeoutMs", "Int"),
+                host.param("headers", "List<String>"),
+            ], "(ok: Bool, status: Int, byteCount: Int, retryAfter: String, error: String)", "lite$extHttpFetchToFile"),
+            "serveStatic" = host.linked([
+                host.param("siteDir", "String"),
+                host.param("brandDir", "String"),
+                host.param("host", "String"),
+                host.param("port", "Int"),
+            ], "Int", "lite$extHttpServeStatic"),
+        ],
+        impls = [],
+    }
+};

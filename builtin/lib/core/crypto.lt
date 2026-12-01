@@ -1,0 +1,30 @@
+/* Mirrored builtin provider module for `lib/core/crypto.lt`. */
+
+host := import "lite/host";
+
+/** Returns the typed host provider descriptors for `lib/core/crypto.lt`. */
+pub provider := fn(): host.ModuleProvider {
+    host.ModuleProvider {
+        meta = host.ModuleMeta {
+            targets = ["ts", "c"],
+            capabilities = ["crypto"],
+        },
+        types = [],
+        fns = [
+            "randomBytes" = host.linked([host.param("count", "Int")], "List<Int>", "lite$cryptoRandomBytes"),
+            "sha256Bytes" = host.soft([host.param("bytes", "List<Int>")], "String", "lib/core/crypto.sha256Bytes"),
+            "sha256Text" = host.soft([host.param("value", "String")], "String", "lib/core/crypto.sha256Text"),
+            "sha256File" = host.soft([host.param("path", "String")], "(ok: Bool, hex: String, error: String)", "lib/core/crypto.sha256File"),
+            "sha512Bytes" = host.soft([host.param("bytes", "List<Int>")], "String", "lib/core/crypto.sha512Bytes"),
+            "sha512Text" = host.soft([host.param("value", "String")], "String", "lib/core/crypto.sha512Text"),
+            "isValidBase64" = host.soft([host.param("encoded", "String")], "Bool", "lib/core/crypto.isValidBase64"),
+            "isValidHex" = host.soft([host.param("encoded", "String")], "Bool", "lib/core/crypto.isValidHex"),
+            "base64Encode" = host.soft([host.param("bytes", "List<Int>")], "String", "lib/core/crypto.base64Encode"),
+            "base64Decode" = host.soft([host.param("encoded", "String")], "List<Int>", "lib/core/crypto.base64Decode"),
+            "hexEncode" = host.soft([host.param("bytes", "List<Int>")], "String", "lib/core/crypto.hexEncode"),
+            "hexDecode" = host.soft([host.param("encoded", "String")], "List<Int>", "lib/core/crypto.hexDecode"),
+            "hmacSha256Bytes" = host.soft([host.param("key", "List<Int>"), host.param("data", "List<Int>")], "String", "lib/core/crypto.hmacSha256Bytes"),
+        ],
+        impls = [],
+    }
+};

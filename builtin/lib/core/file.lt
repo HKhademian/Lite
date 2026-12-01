@@ -1,0 +1,34 @@
+/* Mirrored builtin provider module for `lib/core/file.lt`. */
+
+host := import "lite/host";
+
+/** Returns the typed host provider descriptors for `lib/core/file.lt`. */
+pub provider := fn(): host.ModuleProvider {
+    host.ModuleProvider {
+        meta = host.ModuleMeta {
+            targets = ["ts", "c"],
+            capabilities = ["fs"],
+        },
+        types = [],
+        fns = [
+            "kind" = host.linked([host.param("path", "String")], "String", "lite$fileKind"),
+            "openReader" = host.linked([host.param("path", "String")], "io.Reader", "lite$fileOpenReader"),
+            "openWriter" = host.linked([host.param("path", "String")], "io.Writer", "lite$fileOpenWriter"),
+            "openAppender" = host.linked([host.param("path", "String")], "io.Writer", "lite$fileOpenAppender"),
+            "listDir" = host.linked([host.param("path", "String")], "List<String>", "lite$fileListDir"),
+            "makeDir" = host.linked([host.param("path", "String")], "(ok: Bool, error: String)", "lite$fileMakeDir"),
+            "remove" = host.linked([host.param("path", "String")], "(ok: Bool, error: String)", "lite$fileRemove"),
+            "copy" = host.linked([host.param("fromPath", "String"), host.param("toPath", "String")], "(ok: Bool, error: String)", "lite$fileCopy"),
+            "symlink" = host.linked([host.param("targetPath", "String"), host.param("linkPath", "String")], "(ok: Bool, error: String)", "lite$fileSymlink"),
+            "realPath" = host.linked([host.param("path", "String")], "(ok: Bool, path: String, error: String)", "lite$fileRealPath"),
+            "makeTempDir" = host.linked([host.param("prefix", "String")], "(ok: Bool, path: String, error: String)", "lite$fileMakeTempDir"),
+            "readBytes" = host.soft([host.param("path", "String")], "List<Int>", "lib/core/file.readBytes"),
+            "readText" = host.soft([host.param("path", "String")], "(ok: Bool, text: String, error: String)", "lib/core/file.readText"),
+            "writeBytes" = host.soft([host.param("path", "String"), host.param("bytes", "List<Int>")], "(ok: Bool, error: String)", "lib/core/file.writeBytes"),
+            "writeText" = host.soft([host.param("path", "String"), host.param("text", "String")], "(ok: Bool, error: String)", "lib/core/file.writeText"),
+            "appendBytes" = host.soft([host.param("path", "String"), host.param("bytes", "List<Int>")], "(ok: Bool, error: String)", "lib/core/file.appendBytes"),
+            "appendText" = host.soft([host.param("path", "String"), host.param("text", "String")], "(ok: Bool, error: String)", "lib/core/file.appendText"),
+        ],
+        impls = [],
+    }
+};

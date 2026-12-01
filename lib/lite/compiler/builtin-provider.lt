@@ -282,7 +282,16 @@ pub isMigratedProviderIdentity := fn(moduleIdentity: String): Bool {
     moduleIdentity == "lite.type.rc.v1" or
     moduleIdentity == "lite.type.simd.v1" or
     moduleIdentity == "lite.type.soa.v1" or
-    moduleIdentity == "lite.ds.arena.v1"
+    moduleIdentity == "lite.ds.arena.v1" or
+    moduleIdentity == "lite.core.io.v1" or
+    moduleIdentity == "lite.core.file.v1" or
+    moduleIdentity == "lite.core.process.v1" or
+    moduleIdentity == "lite.core.crypto.v1" or
+    moduleIdentity == "lite.external.ts.v1" or
+    moduleIdentity == "lite.external.http.v1" or
+    moduleIdentity == "lite.external.bench.v1" or
+    moduleIdentity == "lite.external.pool.v1" or
+    moduleIdentity == "lite.gfx.surface.v1"
 };
 
 stripLiteExt := fn(p: String): String {
@@ -395,7 +404,15 @@ isCustomBuiltinPackageContext := fn(ctx: ModuleContext): Bool {
     ctx.pkgRoot =!= canonProj
 };
 
+isUnverifiedStdlibShadow := fn(ctx: ModuleContext): Bool {
+    if ctx.moduleIdentity =!= "" or ctx.projectRoot == "" or ctx.pkgRoot == "" {
+        return false;
+    }
+    ctx.relPath.startsWithAt(0, "lib/") and ctx.pkgRoot == pkgLookup.canonicalizeTarget(ctx.projectRoot)
+};
+
 isProviderAuthoritativeContext := fn(ctx: ModuleContext): Bool {
+    if isUnverifiedStdlibShadow(ctx) { return false; }
     if isMigratedProviderIdentity(ctx.moduleIdentity) { return true; }
     if isCustomBuiltinPackageContext(ctx) { return true; }
     if ctx.providerPath =!= "" and fs.kind(ctx.providerPath) == fs.FILE_KIND_FILE { return true; }
@@ -409,6 +426,7 @@ pub isCurrentModuleAuthoritative := fn(): Bool {
 
 /** True when the active module is allowed to declare `#host` bindings (shipped host module, package with `builtin/`, or `--builtin-replace` target). */
 pub currentModuleAllowsHostProviders := fn(): Bool {
+    if isUnverifiedStdlibShadow(curCtx) { return false; }
     if builtinsAbi.isHostModuleIdentity(curCtx.moduleIdentity) { return true; }
     if isCustomBuiltinPackageContext(curCtx) or (curCtx.providerPath =!= "" and fs.kind(curCtx.providerPath) == fs.FILE_KIND_FILE) {
         return true;

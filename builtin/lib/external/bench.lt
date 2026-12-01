@@ -1,0 +1,24 @@
+/* Mirrored builtin provider module for `lib/external/bench.lt`. */
+
+host := import "lite/host";
+
+/** Returns the typed host provider descriptors for `lib/external/bench.lt`. */
+pub provider := fn(): host.ModuleProvider {
+    host.ModuleProvider {
+        meta = host.ModuleMeta {
+            targets = ["ts", "c"],
+            capabilities = ["ext_bench"],
+        },
+        types = [],
+        fns = [
+            "measureCompilerArtifact" = host.linked([
+                host.param("engine", "String"),
+                host.param("artifactPath", "String"),
+                host.param("sourceName", "String"),
+                host.param("rootPath", "String"),
+                host.param("metricsFile", "String"),
+            ], "Int", "lite$extBenchMeasureCompiler"),
+        ],
+        impls = [],
+    }
+};

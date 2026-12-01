@@ -1,0 +1,26 @@
+/* Mirrored builtin provider module for `lib/external/pool.lt`. */
+
+host := import "lite/host";
+{ List } := import "type/list";
+
+/** Returns the typed host provider descriptors for `lib/external/pool.lt`. */
+pub provider := fn(): host.ModuleProvider {
+    emptyParams: List<host.ParamSpec> = [];
+    host.ModuleProvider {
+        meta = host.ModuleMeta {
+            targets = ["ts", "c"],
+            capabilities = ["ext_pool"],
+        },
+        types = [],
+        fns = [
+            "cpuCount" = host.linked(emptyParams, "Int", "lite$extPoolCpuCount"),
+            "runPoolJson" = host.linked([
+                host.param("commands", "List<String>"),
+                host.param("argListsJson", "List<String>"),
+                host.param("cwd", "String"),
+                host.param("maxJobs", "Int"),
+            ], "String", "lite$extPoolRunJson"),
+        ],
+        impls = [],
+    }
+};
