@@ -586,11 +586,7 @@ anchorCache: mut Map<String, String>
             return relPath + ": missing lite://module target " + rawTarget;
         }
         if fragment =!= "" {
-            modRead := fs.readText(modFile);
-            if not modRead.ok {
-                return relPath + ": cannot read module for " + rawTarget;
-            }
-            modJson := docgen.extractModuleJson(modRead.text, "", cleanMod, "");
+            modJson := docgen.extractModuleFileJson(modFile, "", cleanMod, "");
             if not modJson.contains("\"name\":" + json.quoteString(fragment)) {
                 return relPath + ": missing module symbol #" + fragment + " in " + rawTarget;
             }

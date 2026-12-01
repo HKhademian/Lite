@@ -4,10 +4,12 @@ fs := import "core/file";
 path := import "core/path";
 json := import "data/json";
 { TextBuilder } := import "core/text-builder";
+{ Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+{ Set } := import "type/set";
 
 /** Strips leading block-comment delimiters, trailing close markers, and per-line `*` prefixes from a block comment body. */
 cleanDocComment := fn(rawComment: String): String {
@@ -252,8 +254,8 @@ classifyEnvironment := fn(namespace: String, name: String): String {
     "universal"
 };
 
-/** Extracts module summary and public `type`/`fn`/`const` symbol records from one `.lts` source string as JSON. */
-pub extractModuleJson := fn(source: String, namespace: String, name: String, fileRel: String): String {
+/** Populates `namesOut` and `jsonsOut` with top-level `pub` symbol names and JSON entries from `source`, returning the module summary. */
+extractModuleSymbols := fn(source: String, namesOut: mut List<String>, jsonsOut: mut List<String>): String {
     size := source.length();
     var pos := 0;
     var line := 1;
@@ -262,7 +264,6 @@ pub extractModuleJson := fn(source: String, namespace: String, name: String, fil
     var sawCode := false;
     var moduleSummary := "";
     var pendingDoc := "";
-    mut symbolsJson: List<String> = [];
 
     loop pos < size {
         ch := source.at(pos);
@@ -431,7 +432,8 @@ pub extractModuleJson := fn(source: String, namespace: String, name: String, fil
                 ",\"line\":" + declLine.toText() +
                 (if aliasTarget == "" { "" } else { ",\"aliasTarget\":" + json.quoteString(aliasTarget) }) +
                 (if functionKind == "" { "" } else { ",\"functionKind\":" + json.quoteString(functionKind) }) + "}";
-                mut symbolsJson.pushBack(symJson);
+                mut namesOut.pushBack(declName);
+                mut jsonsOut.pushBack(symJson);
                 pendingDoc = "";
                 pos = scanPos;
                 line = scanLine;
@@ -460,7 +462,98 @@ pub extractModuleJson := fn(source: String, namespace: String, name: String, fil
             pos += 1;
         }
     }
+    moduleSummary
+};
 
+/** Parses original exported symbol names from a comma-separated destructuring body (`A, Local = Orig`). */
+extractDestructuredOriginCsv := fn(rawBody: String): String {
+    mut out: List<String> = [];
+    var cur := 0;
+    len := rawBody.length();
+    loop cur <= len {
+        comma := rawBody.indexOf(",", cur);
+        endPos := if comma < 0 { len } else { comma };
+        item := rawBody.slice(cur, endPos).trim();
+        if item =!= "" {
+            eqAt := item.indexOf("=", 0);
+            orig := if eqAt >= 0 { item.slice(eqAt + 1, item.length()).trim() } else { item };
+            if orig =!= "" {
+                mut out.pushBack(orig);
+            }
+        }
+        if comma < 0 { break; }
+        cur = comma + 1;
+    }
+    if out.length() == 0 { "" } else { "," + out.join(",") + "," }
+};
+
+/** Collects top-level relative `pub { ... } := import "./..."` re-export specs and `,Name,` CSV filters. */
+scanRelativePubReexports := fn(source: String, specsOut: mut List<String>, origCsvOut: mut List<String>): Unit {
+    size := source.length();
+    var pos := 0;
+    var braceDepth := 0;
+    var parenDepth := 0;
+    loop pos < size {
+        ch := source.at(pos);
+        if ch.isWhitespace() {
+            pos += 1;
+        } else if ch == "\"" {
+            lit := skipStringLiteral(source, pos, 1);
+            pos = lit.next;
+        } else if pos + 1 < size and ch == "/" and source.at(pos + 1) == "/" {
+            pos = skipLineComment(source, pos);
+        } else if pos + 1 < size and ch == "/" and source.at(pos + 1) == "*" {
+            blk := skipBlockComment(source, pos, 1);
+            pos = blk.next;
+        } else if braceDepth == 0 and parenDepth == 0 and source.wordAt(pos, "pub") {
+            afterPub := skipInlineTrivia(source, pos + 3, 1);
+            if afterPub.next < size and source.at(afterPub.next) == "{" {
+                closeBrace := source.indexOf("}", afterPub.next + 1);
+                if closeBrace > afterPub.next {
+                    afterBrace := skipInlineTrivia(source, closeBrace + 1, 1);
+                    if source.startsWithAt(afterBrace.next, ":=") {
+                        afterEq := skipInlineTrivia(source, afterBrace.next + 2, 1);
+                        if source.wordAt(afterEq.next, "import") {
+                            afterImp := skipInlineTrivia(source, afterEq.next + 6, 1);
+                            if afterImp.next < size and source.at(afterImp.next) == "\"" {
+                                endQuote := source.indexOf("\"", afterImp.next + 1);
+                                if endQuote > afterImp.next {
+                                    spec := source.slice(afterImp.next + 1, endQuote);
+                                    if spec.startsWithAt(0, "./") or spec.startsWithAt(0, "../") {
+                                        origCsv := extractDestructuredOriginCsv(source.slice(afterPub.next + 1, closeBrace));
+                                        if origCsv =!= "" {
+                                            mut specsOut.pushBack(spec);
+                                            mut origCsvOut.pushBack(origCsv);
+                                        }
+                                    }
+                                    pos = endQuote + 1;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            pos += 3;
+        } else {
+            if ch == "{" { braceDepth += 1; }
+            else if ch == "}" and braceDepth > 0 { braceDepth -= 1; }
+            else if ch == "(" { parenDepth += 1; }
+            else if ch == ")" and parenDepth > 0 { parenDepth -= 1; }
+            pos += 1;
+        }
+    }
+};
+
+/** True when `symName` matches a symbol name in `,Name1,Name2,` or is an operation owned by one of those types. */
+reexportMatchesSymbol := fn(origCsv: String, symName: String): Bool {
+    dotAt := symName.indexOf(".", 0);
+    rootName := if dotAt >= 0 { symName.slice(0, dotAt) } else { symName };
+    origCsv.contains("," + rootName + ",")
+};
+
+/** Formats one module documentation JSON object from summary and serialized symbol entries. */
+formatModuleDocJson := fn(namespace: String, name: String, fileRel: String, moduleSummary: String, symbolsJson: List<String>): String {
     modId := namespace + "/" + name;
     env := classifyEnvironment(namespace, name);
     "{\"id\":" + json.quoteString(modId) +
@@ -470,6 +563,59 @@ pub extractModuleJson := fn(source: String, namespace: String, name: String, fil
     ",\"environment\":" + json.quoteString(env) +
     ",\"summary\":" + json.quoteString(moduleSummary) +
     ",\"symbols\":[" + symbolsJson.join(",") + "]}"
+};
+
+/** Extracts module summary and public `type`/`fn`/`const` symbol records from one `.lt`/`.lts` source string as JSON. */
+pub extractModuleJson := fn(source: String, namespace: String, name: String, fileRel: String): String {
+    mut names: List<String> = [];
+    mut symbolsJson: List<String> = [];
+    moduleSummary := extractModuleSymbols(source, mut names, mut symbolsJson);
+    formatModuleDocJson(namespace, name, fileRel, moduleSummary, symbolsJson)
+};
+
+/** Extracts module documentation JSON from disk at `modFile`, including symbols re-exported from relative sub-modules. */
+pub extractModuleFileJson := fn(modFile: String, namespace: String, name: String, fileRel: String): String {
+    readRes := fs.readText(modFile);
+    if not readRes.ok {
+        emptySyms: List<String> = [];
+        return formatModuleDocJson(namespace, name, fileRel, "", emptySyms);
+    }
+    mut names: List<String> = [];
+    mut symbolsJson: List<String> = [];
+    moduleSummary := extractModuleSymbols(readRes.text, mut names, mut symbolsJson);
+    mut seenNames: Set<String>;
+    loop names as nm { mut seenNames.add(nm); }
+
+    mut reSpecs: List<String> = [];
+    mut reOrigCsvs: List<String> = [];
+    scanRelativePubReexports(readRes.text, mut reSpecs, mut reOrigCsvs);
+    modDir := path.parentDir(modFile);
+    var ri := 0;
+    loop ri < reSpecs.length() {
+        spec := reSpecs[ri];
+        origCsv := reOrigCsvs[ri];
+        subRel := if spec.endsWith(".lt") or spec.endsWith(".lts") { spec } else { spec + ".lt" };
+        subPath := path.resolve(modDir, subRel);
+        if fs.kind(subPath) == fs.FILE_KIND_FILE {
+            subRead := fs.readText(subPath);
+            if subRead.ok {
+                mut subNames: List<String> = [];
+                mut subJsons: List<String> = [];
+                _subSum := extractModuleSymbols(subRead.text, mut subNames, mut subJsons);
+                var si := 0;
+                loop si < subNames.length() {
+                    sn := subNames[si];
+                    if reexportMatchesSymbol(origCsv, sn) and not seenNames.has(sn) {
+                        mut seenNames.add(sn);
+                        mut symbolsJson.pushBack(subJsons[si]);
+                    }
+                    si = si + 1;
+                }
+            }
+        }
+        ri = ri + 1;
+    }
+    formatModuleDocJson(namespace, name, fileRel, moduleSummary, symbolsJson)
 };
 
 /** Extracts sorted module API documentation records across `lib/{type,core,math,ds,data,gfx,media,ui,lite}` `.lt` files under `rootDir`. */
@@ -484,12 +630,9 @@ pub extractAllModulesJson := fn(rootDir: String): String {
                 if entryName.endsWith(".lt") {
                     fullPath := path.join(nsDir, entryName);
                     if fs.kind(fullPath) == fs.FILE_KIND_FILE {
-                        readRes := fs.readText(fullPath);
-                        if readRes.ok {
-                            modName := path.stem(entryName);
-                            relFile := "lib/" + ns + "/" + entryName;
-                            mut modJsonEntries.pushBack(extractModuleJson(readRes.text, ns, modName, relFile));
-                        }
+                        modName := path.stem(entryName);
+                        relFile := "lib/" + ns + "/" + entryName;
+                        mut modJsonEntries.pushBack(extractModuleFileJson(fullPath, ns, modName, relFile));
                     }
                 }
             }

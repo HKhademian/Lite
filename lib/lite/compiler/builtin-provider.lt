@@ -443,12 +443,12 @@ moduleSource: String, prefix: String
     };
 };
 
-/** Returns true when the active module is a shipped stdlib module under `rootDir/lib/` or `rootDir/builtin/`. */
+/** Returns true when the active module is a shipped stdlib module under `projectRoot/lib/` or `projectRoot/builtin/`. */
 pub isActiveModuleStdlib := fn(): Bool {
-    if curCtx.rootDir == "" or curCtx.modulePath == "" { return false; }
+    if curCtx.projectRoot == "" or curCtx.modulePath == "" { return false; }
     normPath := path.normalize(curCtx.modulePath);
-    normRoot := path.normalize(curCtx.rootDir);
-    normPath.startsWithAt(0, normRoot + "/lib/") or normPath.startsWithAt(0, normRoot + "/builtin/")
+    normProj := path.normalize(pkgLookup.canonicalizeTarget(curCtx.projectRoot));
+    normPath.startsWithAt(0, normProj + "/lib/") or normPath.startsWithAt(0, normProj + "/builtin/")
 };
 
 /** Records a compile-time constant value visible to provider files in `moduleKey`. */

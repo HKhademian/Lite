@@ -9159,6 +9159,13 @@ pub isMarkedHostType := fn(kind: String): Bool {
     hostTypesByOwner.has(hostTypeKey(kind))
 };
 
+/** Returns the declaring `moduleKey` registered for `#host` type owner `kind`, or `""` if none. */
+pub hostTypeOwnerModuleKey := fn(kind: String): String {
+    ownerKey := hostTypeKey(kind);
+    if ownerKey == "" { return ""; }
+    hostTypeOwnerModByKind.getOr(ownerKey, "")
+};
+
 /** Returns any scanned parameter default spans registered by `parseFunctionHeader` / `parseTypeOpHeader` for `(prefix, headerPos)`. */
 pub getFnDefaultSpans := fn(prefix: String, headerPos: Int): List<FnDefaultSpan> {
     fnDefaultSpansByKey.getOr(prefix + ":" + headerPos.toText(), [])

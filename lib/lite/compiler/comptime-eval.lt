@@ -1063,6 +1063,11 @@ findBuiltinScalarFnIndices := fn(kind: String, opName: String): List<Int> {
     info := builtinScalarOwnerInfo(kind);
     if info.canonicalName == "" { return []; }
     fnKey := info.canonicalName + "." + opName;
+    ownerMod := types.hostTypeOwnerModuleKey(kind);
+    if ownerMod =!= "" {
+        ownerHits := findFnIndicesInModule(ownerMod, fnKey);
+        if ownerHits.length() > 0 { return ownerHits; }
+    }
     tsHits := findFnIndicesInModule("lib$type$" + info.modBase, fnKey);
     if tsHits.length() > 0 { return tsHits; }
     findFnIndicesInModule("lib_s_type_s_" + info.modBase, fnKey)
@@ -4095,7 +4100,7 @@ evalPrimaryAt := fn(source: String, startPos: Int, limitPos: Int, prefix: String
                         tCount := generics.propTemplateCount();
                         loop ti < tCount {
                             tpl := generics.getPropTemplate(ti);
-                            if tpl.propName == opName and (tpl.ownerPattern == nomK or (types.isUnionKind(tpl.ownerPattern) and types.unionMembers(tpl.ownerPattern).contains(nomK))) {
+                            if tpl.propName == opName and (tpl.ownerPattern == nomK or (types.isUnionKind(tpl.ownerPattern) and types.unionMembers(tpl.ownerPattern).contains(nomK)) or (types.isInterfaceKind(tpl.ownerPattern) and types.findImplForConcrete(nomK, tpl.ownerPattern).found)) {
                                 tplAliases := types.withSelfAlias(frame.aliases, "$Kind:" + nomK, 1);
                                 var mut tplFrame := CtFrame {
                                     bindings = [], fnResultKind = "", moduleKey = tpl.moduleKey,
