@@ -118,8 +118,8 @@ pub Array<T, N>.find := fn(values: Self, pred: fn(T): Bool): (found: Bool, value
 };
 
 /** Returns a new fixed-length array `Array<U, N>` obtained by applying `transform` to every element of `values`. */
-pub Array<T, N>.map := fn<U: Type>(values: Self, transform: fn(T): U): [U; N] {
-    mut out: [U; N];
+pub Array<T, N>.map := fn<U: Type>(values: Self, transform: fn(T): U): Self<U, N> {
+    mut out: Self<U, N>;
     loop 0..values.length() as i {
         out[i] = transform(values[i]);
     }

@@ -222,10 +222,21 @@ type-qualified calls and recheck the hook diagnostic. The scan covers
 direct owner spellings and leaves equivalent transparent aliases for
 semantic testing.
 
-### First library spelling update
+### Stage 3 library spelling audit
 
-`String.toText` now returns `Self` in its declaration. TS and C11 both
-produced the same text through receiver and type-qualified calls in default
-and pure mode. `List<T>.map`, `Mat.mul`, and `Mat.transpose` keep their
-explicit result types because those results can change the owner
-specialization.
+An audit across `lib/`, `tools/src/`, `samples/`, `site/`, and `language/`
+confirmed that `lib/type/string.lt` (`String.toText`), `lib/type/list.lt`
+(`List<T>.map`, `List<T>.filter`), `lib/type/array.lt` (`Array<T, N>.map`),
+and `lib/math/matrix.lt` (`Mat<T, R, K>.mul`, `Mat<T, R, C>.transpose`) were
+the remaining attached definitions repeating their owning type spelling.
+`String.toText` now returns `Self`; `List<T>.filter` uses `Self` locally;
+and `List<T>.map`, `Array<T, N>.map`, `Mat<T, R, K>.mul`, and
+`Mat<T, R, C>.transpose` now use `Self<...>` in their signatures (and
+local container annotations where applicable). Static constructors like
+`Mat<T, R, C> { rows = out }` inside `Mat.mul` and `Mat.transpose` retain
+explicit record construction spellings until Stage 6 extends `Self<...>`
+construction; `error: String` fields on `String` fallible results and
+cross-family conversions (`Array<T, N>.toList` returning `List<T>`) keep
+explicit names because they denote different types. TS and C11 match in
+default and pure mode across the generic type-operation, core
+type-operation, and matrix suites.

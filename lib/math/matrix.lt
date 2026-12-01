@@ -144,7 +144,7 @@ pub Mat<T, R, C>.scale := fn(m: Self, s: T): Self {
 };
 
 /** Matrix product `(R×K) * (K×C) -> (R×C)`. */
-pub Mat<T, R, K>.mul := fn<C: Int>(a: Self, b: Mat<T, K, C>): Mat<T, R, C> {
+pub Mat<T, R, K>.mul := fn<C: Int>(a: Self, b: Self<T, K, C>): Self<T, R, C> {
     var out: [Vec<T, C>; R];
     loop 0..R as r {
         var row: [T; C];
@@ -170,7 +170,7 @@ pub Mat<T, R, C>.mulVec := fn(m: Self, v: Vec<T, C>): Vec<T, R> {
 };
 
 /** Transpose of `(R×C)` matrix `m` into `(C×R)`. */
-pub Mat<T, R, C>.transpose := fn(m: Self): Mat<T, C, R> {
+pub Mat<T, R, C>.transpose := fn(m: Self): Self<T, C, R> {
     var out: [Vec<T, R>; C];
     loop 0..C as c {
         var row: [T; R];
