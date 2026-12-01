@@ -268,7 +268,13 @@ pub currentModuleIdentity := fn(): String { curCtx.moduleIdentity };
 pub isMigratedProviderIdentity := fn(moduleIdentity: String): Bool {
     moduleIdentity == "lite.core.time.v1" or
     moduleIdentity == "lite.type.list.v1" or
-    moduleIdentity == "lite.type.int.v1"
+    moduleIdentity == "lite.type.int.v1" or
+    moduleIdentity == "lite.type.unit.v1" or
+    moduleIdentity == "lite.type.bool.v1" or
+    moduleIdentity == "lite.type.uint.v1" or
+    moduleIdentity == "lite.type.float.v1" or
+    moduleIdentity == "lite.type.string.v1" or
+    moduleIdentity == "lite.type.ops.v1"
 };
 
 stripLiteExt := fn(p: String): String {
@@ -2246,16 +2252,20 @@ providerPath: String
     /* Match owner pattern (e.g. List<T> vs List<String> vs List<Byte> -> List<UnsignedInt8>). */
     var resolvedOwnerSelf := selfTarget;
     if fp.owner =!= "" {
-        oRes := types.canResolveTypeAt(fp.owner, 0, providerPath, aliases, ownerGenRes.csv, emptySeen, 32);
-        if not oRes.ok {
-            return (matched = false, renameMap = "", mismatchError = "unresolved owner type '" + fp.owner + "' for " + declName);
+        if selfTarget == "$BuiltinFamily:" + fp.owner {
+            resolvedOwnerSelf = selfTarget;
+        } else {
+            oRes := types.canResolveTypeAt(fp.owner, 0, providerPath, aliases, ownerGenRes.csv, emptySeen, 32);
+            if not oRes.ok {
+                return (matched = false, renameMap = "", mismatchError = "unresolved owner type '" + fp.owner + "' for " + declName);
+            }
+            normExpOwner := normalizeKindsWithGenParams(unwrapTargetSelfKind(selfTarget), ownerGenericParams, "");
+            normGotOwner := normalizeKindsWithGenParams(oRes.kind, ownerGenRes.csv, "");
+            if normExpOwner =!= "" and normExpOwner =!= normGotOwner {
+                return (matched = false, renameMap = "", mismatchError = "owner specialization mismatch: expected " + normExpOwner + ", got " + normGotOwner);
+            }
+            resolvedOwnerSelf = "$Kind:" + oRes.kind;
         }
-        normExpOwner := normalizeKindsWithGenParams(unwrapTargetSelfKind(selfTarget), ownerGenericParams, "");
-        normGotOwner := normalizeKindsWithGenParams(oRes.kind, ownerGenRes.csv, "");
-        if normExpOwner =!= "" and normExpOwner =!= normGotOwner {
-            return (matched = false, renameMap = "", mismatchError = "owner specialization mismatch: expected " + normExpOwner + ", got " + normGotOwner);
-        }
-        resolvedOwnerSelf = "$Kind:" + oRes.kind;
     }
 
     fnGenRes := resolveGenericParamList(fp.fnParams, aliases, providerPath);
@@ -2808,15 +2818,25 @@ aliases: List<AliasDecl>
         eGen := resolveGenericParamList(entry.genericParams, aliases, parsed.path);
         if eGen.ok {
             eTarget := types.canResolveConstraintTypeAt(entry.target, 0, parsed.path, aliases, eGen.csv, emptySeen, 32);
-            eIface := types.canResolveConstraintTypeAt(entry.iface, 0, parsed.path, aliases, eGen.csv, emptySeen, 32);
-            if eTarget.ok and eIface.ok {
-                normExpT := normalizeKindsWithGenParams(targetKind, "", implGenericParams);
-                normGotT := normalizeKindsWithGenParams(eTarget.kind, "", eGen.csv);
-                normExpI := normalizeKindsWithGenParams(ifaceKind, "", implGenericParams);
-                normGotI := normalizeKindsWithGenParams(eIface.kind, "", eGen.csv);
-                if normExpT == normGotT and normExpI == normGotI {
-                    matchCount = matchCount + 1;
-                    matchedIdx = ii;
+            if eTarget.ok {
+                isIfaceTgt := types.isInterfaceKind(eTarget.kind);
+                ifaceSelfTgt := if isIfaceTgt { "$Kind:__Self" } else if not types.isUnionKind(eTarget.kind) { "$Kind:" + eTarget.kind } else { "" };
+                ifaceAliases := if ifaceSelfTgt =!= "" { types.withSelfAlias(aliases, ifaceSelfTgt, 0) } else { aliases };
+                ifaceGenCsv := if isIfaceTgt {
+                    if eGen.csv =!= "" { eGen.csv + ",__Self=Type" } else { "__Self=Type" }
+                } else {
+                    eGen.csv
+                };
+                eIface := types.canResolveConstraintTypeAt(entry.iface, 0, parsed.path, ifaceAliases, ifaceGenCsv, emptySeen, 32);
+                if eIface.ok {
+                    normExpT := normalizeKindsWithGenParams(targetKind, "", implGenericParams);
+                    normGotT := normalizeKindsWithGenParams(eTarget.kind, "", eGen.csv);
+                    normExpI := normalizeKindsWithGenParams(ifaceKind, "", implGenericParams);
+                    normGotI := normalizeKindsWithGenParams(eIface.kind, "", eGen.csv);
+                    if normExpT == normGotT and normExpI == normGotI {
+                        matchCount = matchCount + 1;
+                        matchedIdx = ii;
+                    }
                 }
             }
         }

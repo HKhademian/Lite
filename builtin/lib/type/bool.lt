@@ -1,0 +1,22 @@
+/* Mirrored builtin provider module for `lib/type/bool.lt`. */
+
+host := import "lite/host";
+
+/** Returns the typed host provider descriptors for `lib/type/bool.lt`. */
+pub provider := fn(): host.ModuleProvider {
+    host.ModuleProvider {
+        meta = host.ModuleMeta {
+            targets = ["ts", "c"],
+            capabilities = [],
+        },
+        types = [
+            "Bool" = host.scalarType("Bool"),
+        ],
+        fns = [],
+        impls = [
+            host.hostImpl([], "Bool", "Equatable", "$hostimpl:Equatable"),
+            host.hostImpl([], "Bool", "Cloneable", "$hostimpl:Cloneable"),
+            host.hostImpl([], "Bool", "Defaultable", "$hostimpl:Defaultable"),
+        ],
+    }
+};

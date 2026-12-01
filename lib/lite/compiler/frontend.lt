@@ -4460,7 +4460,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 emptyDeclsPreFn: Items = [];
                                 emptyStmtCtxsPreFn: List<ConstructCtx> = [];
                                 provPreFn := resolveHostFnWithProvider(target, source, prefix, moduleKey, moduleIdentity, fnName, "", "", "", header.genericType, header.params, header.count, header.result, sigKey, emptyDeclsPreFn, aliases, locals, functions, functionParams, "", emptyStmtCtxsPreFn, false);
-                                if provPreFn.ok and (publishedFunctions.has(fnName) or provPreFn.authoritative) {
+                                if provPreFn.ok and (publishedFunctions.has(fnName) or provPreFn.authoritative) and not provPreFn.handler.startsWithAt(0, "soft:") {
                                     preRtFn := if provPreFn.handler =!= "" { provPreFn.handler } else { moduleFunctionRuntime(target, moduleKey, fnName + ovSuffix) };
                                     if provPreFn.hasLiteBody {
                                         comptimeEval.registerFnDefWithProvider(preRtFn, fnName, moduleKey, moduleIdentity, provPreFn.liteSource, provPreFn.providerPath, provPreFn.liteBodyStart, provPreFn.liteBodyEnd, header.params, header.count, header.result, false, aliases, provPreFn.paramRenameMap, false);
@@ -4547,7 +4547,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 emptyDeclsPreOp: Items = [];
                                 emptyStmtCtxsPreOp: List<ConstructCtx> = [];
                                 provPreOp := resolveHostFnWithProvider(target, source, prefix, moduleKey, moduleIdentity, qualName, owner.ownerGenericParams, owner.selfTarget, ownerFamilyPreOp, header.genericType, header.params, header.count, header.result, sigKey, emptyDeclsPreOp, aliases, locals, functions, functionParams, "", emptyStmtCtxsPreOp, false);
-                                if provPreOp.ok and (publishedTypeOps.has(qualName) or provPreOp.authoritative) {
+                                if provPreOp.ok and (publishedTypeOps.has(qualName) or provPreOp.authoritative) and not provPreOp.handler.startsWithAt(0, "soft:") {
                                     preRtOp := if provPreOp.handler =!= "" { provPreOp.handler } else { moduleFunctionRuntime(target, moduleKey, qualName + ovSuffix) };
                                     if provPreOp.hasLiteBody {
                                         comptimeEval.registerFnDefWithProvider(preRtOp, qualName, moduleKey, moduleIdentity, provPreOp.liteSource, provPreOp.providerPath, provPreOp.liteBodyStart, provPreOp.liteBodyEnd, header.params, header.count, header.result, false, aliases, provPreOp.paramRenameMap, false);
@@ -8492,7 +8492,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         }
                         ownerFamilyMain := if ownerHead.isPattern and ownerHead.chainStart < 0 { ownerHead.ownerName } else { "" };
                         provOp := resolveHostFnWithProvider(target, source, prefix, moduleKey, moduleIdentity, qualName, owner.ownerGenericParams, owner.selfTarget, ownerFamilyMain, header.genericType, header.params, header.count, header.result, opSigKey, decls, aliases, locals, functions, functionParams, currentName, stmtCtxs, true);
-                        if not provOp.ok or (not provOp.authoritative and not publishedTypeOps.has(qualName)) {
+                        if not provOp.ok or (not provOp.authoritative and not publishedTypeOps.has(qualName)) or provOp.handler.startsWithAt(0, "soft:") {
                             errOp := if provOp.error =!= "" { provOp.error } else { "bodyless type operation " + qualName + " has no matching core host binding" };
                             failAt(source, nameStart, prefix, errOp);
                         }
@@ -8959,7 +8959,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         failAt(source, nameStart, prefix, "cannot replace fixed builtin " + name);
                     }
                     provFn := resolveHostFnWithProvider(target, source, prefix, moduleKey, moduleIdentity, name, "", "", "", header.genericType, header.params, header.count, header.result, fnSigKey, decls, aliases, locals, functions, functionParams, currentName, stmtCtxs, true);
-                    if not provFn.ok or (not provFn.authoritative and not publishedFunctions.has(name)) {
+                    if not provFn.ok or (not provFn.authoritative and not publishedFunctions.has(name)) or provFn.handler.startsWithAt(0, "soft:") {
                         errFn := if provFn.error =!= "" { provFn.error } else { "bodyless function declaration has no matching core host binding" };
                         failAt(source, nameStart, prefix, errFn);
                     }

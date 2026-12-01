@@ -1,0 +1,51 @@
+/* Mirrored builtin provider module for `lib/type/string.lt`. */
+
+host := import "lite/host";
+
+/** Returns the typed host provider descriptors for `lib/type/string.lt`. */
+pub provider := fn(): host.ModuleProvider {
+    host.ModuleProvider {
+        meta = host.ModuleMeta {
+            targets = ["ts", "c"],
+            capabilities = [],
+        },
+        types = [
+            "String" = host.scalarType("String"),
+        ],
+        fns = [
+            "String.length" = host.opLinked([], "String", [host.param("text", "Self")], "Int", "lite$textLength"),
+            "String.at" = host.opLinked([], "String", [host.param("text", "Self"), host.param("position", "Int")], "Self", "lite$textAt"),
+            "String.slice" = host.opLinked([], "String", [host.param("text", "Self"), host.param("start", "Int"), host.param("end", "Int")], "Self", "lite$textSlice"),
+            "String.toCodePoints" = host.opLinked([], "String", [host.param("text", "Self")], "List<Int>", "lite$unicodeToCodePoints"),
+            "String.fromCodePoints" = host.opLinked([], "String", [host.param("points", "List<Int>")], "(ok: Bool, text: Self, error: String)", "lite$unicodeFromCodePoints"),
+            "String.bytes" = host.opLinked([], "String", [host.param("text", "Self")], "sliceLib.Slice<Byte>", "lite$core$text$bytes:v1"),
+            "String.utf8Encode" = host.opSoft([], "String", [host.param("text", "Self")], "List<Int>", "lib/type/string.String.utf8Encode"),
+            "String.fromUtf8Strict" = host.opSoft([], "String", [host.param("bytes", "List<Int>")], "(ok: Bool, text: Self, error: String)", "lib/type/string.String.fromUtf8Strict"),
+            "String.fromUtf8Lossy" = host.opSoft([], "String", [host.param("bytes", "List<Int>")], "Self", "lib/type/string.String.fromUtf8Lossy"),
+            "String.indexOf" = host.opSoft([], "String", [host.param("source", "Self"), host.param("needle", "Self"), host.param("start", "Int")], "Int", "lib/type/string.String.indexOf"),
+            "String.isDigit" = host.opSoft([], "String", [host.param("text", "Self")], "Bool", "lib/type/string.String.isDigit"),
+            "String.isAsciiLetter" = host.opSoft([], "String", [host.param("ch", "Self")], "Bool", "lib/type/string.String.isAsciiLetter"),
+            "String.isNameStart" = host.opSoft([], "String", [host.param("ch", "Self")], "Bool", "lib/type/string.String.isNameStart"),
+            "String.isNameContinue" = host.opSoft([], "String", [host.param("ch", "Self")], "Bool", "lib/type/string.String.isNameContinue"),
+            "String.isWhitespace" = host.opSoft([], "String", [host.param("ch", "Self")], "Bool", "lib/type/string.String.isWhitespace"),
+            "String.skipSpaces" = host.opSoft([], "String", [host.param("source", "Self"), host.param("start", "Int")], "Int", "lib/type/string.String.skipSpaces"),
+            "String.skipName" = host.opSoft([], "String", [host.param("source", "Self"), host.param("start", "Int")], "Int", "lib/type/string.String.skipName"),
+            "String.startsWithAt" = host.opSoft([], "String", [host.param("source", "Self"), host.param("position", "Int"), host.param("text", "Self")], "Bool", "lib/type/string.String.startsWithAt"),
+            "String.wordAt" = host.opSoft([], "String", [host.param("source", "Self"), host.param("position", "Int"), host.param("word", "Self")], "Bool", "lib/type/string.String.wordAt"),
+            "String.toInt" = host.opSoft([], "String", [host.param("text", "Self")], "(value: Int, ok: Bool)", "lib/type/string.String.toInt"),
+            "String.trimStart" = host.opSoft([], "String", [host.param("source", "Self")], "Self", "lib/type/string.String.trimStart"),
+            "String.trimEnd" = host.opSoft([], "String", [host.param("source", "Self")], "Self", "lib/type/string.String.trimEnd"),
+            "String.trim" = host.opSoft([], "String", [host.param("source", "Self")], "Self", "lib/type/string.String.trim"),
+            "String.endsWith" = host.opSoft([], "String", [host.param("source", "Self"), host.param("suffix", "Self")], "Bool", "lib/type/string.String.endsWith"),
+            "String.repeat" = host.opSoft([], "String", [host.param("value", "Self"), host.param("count", "Int")], "Self", "lib/type/string.String.repeat"),
+            "String.contains" = host.opSoft([], "String", [host.param("source", "Self"), host.param("needle", "Self")], "Bool", "lib/type/string.String.contains"),
+            "String.toLowerAscii" = host.opSoft([], "String", [host.param("source", "Self")], "Self", "lib/type/string.String.toLowerAscii"),
+        ],
+        impls = [
+            host.hostImpl([], "String", "Plus<String, String>", "$hostimpl:Plus"),
+            host.hostImpl([], "String", "Equatable", "$hostimpl:Equatable"),
+            host.hostImpl([], "String", "Cloneable", "$hostimpl:Cloneable"),
+            host.hostImpl([], "String", "Defaultable", "$hostimpl:Defaultable"),
+        ],
+    }
+};
