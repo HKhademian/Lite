@@ -405,7 +405,9 @@ publicFunctionSignature := fn(item: frontend.Item): String {
         idx := generics.findTemplate(item.runtime.slice(5, item.runtime.length()));
         if idx >= 0 { params = generics.getTemplate(idx).genericParams; }
     }
-    item.name + "|" + overloads.overloadSigKey(item.name.indexOf(".", 0) < 0 or item.intValue == 0, params, item.textValue, item.intValue)
+    ownerPattern := overloads.fnOwnerPatternFor(item.runtime);
+    types.encodeLengthPrefixedText(item.name) + types.encodeLengthPrefixedText(ownerPattern) +
+    overloads.overloadSigKey(true, params, item.textValue, item.intValue)
 };
 
 /** Appends an import interface, preserving distinct overloads and diagnosing name collisions. */

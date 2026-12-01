@@ -241,6 +241,17 @@ checkCanonicalReexport("SIMD family re-export carries concrete extension",
 checkCanonicalReexport("SIMD narrowed re-export carries generic extension",
 "{ Int32 } := import \"type/int\";\n{ Word = NativeWord } := import \"./simd-ext\";\n{ outputLine } := import \"core/io\";\nvalue := Word.splat(cast<Int32>(3));\noutputLine(value.genericTag(), value.wordTag());\n", "42 7\n");
 
+test.check("write disjoint static owner overloads", fs.writeText(path.join(tmpDir.path, "narrowed-static.lt"),
+"pub Counter := record<N: Int> { count: Int; };\n" +
+"pub Counter<2>.make := fn(value: Int): Self { Self { count = value + 2 } };\n" +
+"pub Counter<3>.make := fn(value: Int): Self { Self { count = value + 3 } };\n").ok);
+test.check("write narrowed static barrel", fs.writeText(path.join(tmpDir.path, "narrowed-barrel.lt"),
+"pub import \"./narrowed-static\";\n").ok);
+checkCanonicalReexport("static overload signatures preserve owner specialization",
+"{ outputLine } := import \"core/io\";\n" +
+"{ Counter } := import \"./narrowed-barrel\";\n" +
+"outputLine(Counter<2>.make(40).count, Counter<3>.make(40).count);\n", "42 43\n");
+
 probeselected := path.join(tmpDir.path, "simd-selected.lts");
 test.check("write selected SimdNative attachment", fs.writeText(probeselected, "{ Int, Int32 } := import \"type/int\";\n{ Native = SimdNative } := import \"type/simd\";\npub Native<T>.tag := fn(value: Self): Int { 42 };\n{ outputLine } := import \"core/io\";\nv := Native<Int32>.splat(cast<Int32>(3));\noutputLine(v.tag(), Native<Int32>.tag(v));\n").ok);
 simdTsselected := compilerTest.compileFile(tsComp, tmpDir.path, [probeselected]);
