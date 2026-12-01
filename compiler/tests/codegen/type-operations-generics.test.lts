@@ -291,4 +291,37 @@ expectRejectBoth("Self arguments require an owner pattern",
 "Box.flag := fn<T: Type>(value: Self<T, 1>): Int { 42 };\n",
 "declare generic arguments on the owner pattern");
 
+runBoth("static owner uses declared specialization with Self result",
+"{ Int } := import \"type/int\";\n" +
+"{ Bool } := import \"type/bool\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"Box := record<T: Type, N: Int> { value: T; };\n" +
+"Box<T, N>.flag := fn(): Self<Bool, 2> {\n" +
+"    Self<Bool, 2> { value = true }\n" +
+"};\n" +
+"outputLine(Box<Int, 1>.flag().value);\n",
+"true\n");
+
+runBoth("static owner uses declared specialization with explicit result",
+"{ Int } := import \"type/int\";\n" +
+"{ Bool } := import \"type/bool\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"Box := record<T: Type, N: Int> { value: T; };\n" +
+"Box<T, N>.flag := fn(): Box<Bool, 2> {\n" +
+"    Box<Bool, 2> { value = true }\n" +
+"};\n" +
+"outputLine(Box<Int, 1>.flag().value);\n",
+"true\n");
+
+runBoth("narrowed static owner returns another specialization",
+"{ Int } := import \"type/int\";\n" +
+"{ Bool } := import \"type/bool\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"Box := record<T: Type, N: Int> { value: T; };\n" +
+"Box<Int, 1>.flag := fn(): Self<Bool, 2> {\n" +
+"    Self<Bool, 2> { value = true }\n" +
+"};\n" +
+"outputLine(Box<Int, 1>.flag().value);\n",
+"true\n");
+
 test.done("type-operations-generics");

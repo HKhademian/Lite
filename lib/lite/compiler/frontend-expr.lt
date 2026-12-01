@@ -19372,7 +19372,7 @@ iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>
     (kind = effKind, code = mat.code, intValue = mat.intValue, textValue = mat.textValue, constant = mat.constant, next = memberEnd)
 };
 
-/** True when a type-attached operation is static/type-level (declared without an explicit `Self` receiver first parameter). */
+/** True when a type-attached operation is static/type-level (without a receiver for the attached specialization). */
 isStaticTypeOp := fn(opInfo: FunctionInfo): Bool {
     opInfo.name.startsWithAt(0, "$statictypeop:") or opInfo.name.startsWithAt(0, "$staticaliasop:")
 };
@@ -19407,19 +19407,19 @@ functions: List<FunctionInfo>, params: List<String>, inferMode: Bool
                     syntax.failAt(source, memberStart, prefix, "operation " + memberName + " requires " + types.displayKind(baseRecv) + ", got " + types.displayKind(targetKind));
                 }
             }
-        } else if types.typeOpOwnerKey(opInfo.result) == typeOwnerKey {
-            if generics.unifyKindMut(tpl.genericParams, opInfo.result, targetKind, mut rawB) =!= "" {
-                if targetParamsCsv == "" {
-                    if inferMode { return (ok = false, initBindings = ""); }
-                    syntax.failAt(source, memberStart, prefix, "operation " + memberName + " requires " + types.displayKind(opInfo.result) + ", got " + types.displayKind(targetKind));
-                }
-            }
         } else if tpl.selfTarget.startsWithAt(0, "$Kind:") {
             ownerPatKind := tpl.selfTarget.slice(6, tpl.selfTarget.length());
             if generics.unifyKindMut(tpl.genericParams, ownerPatKind, targetKind, mut rawB) =!= "" {
                 if targetParamsCsv == "" {
                     if inferMode { return (ok = false, initBindings = ""); }
                     syntax.failAt(source, memberStart, prefix, "operation " + memberName + " requires " + types.displayKind(ownerPatKind) + ", got " + types.displayKind(targetKind));
+                }
+            }
+        } else if types.typeOpOwnerKey(opInfo.result) == typeOwnerKey {
+            if generics.unifyKindMut(tpl.genericParams, opInfo.result, targetKind, mut rawB) =!= "" {
+                if targetParamsCsv == "" {
+                    if inferMode { return (ok = false, initBindings = ""); }
+                    syntax.failAt(source, memberStart, prefix, "operation " + memberName + " requires " + types.displayKind(opInfo.result) + ", got " + types.displayKind(targetKind));
                 }
             }
         } else if tpl.selfTarget.startsWithAt(0, "@gentpl:") {
@@ -19457,7 +19457,8 @@ functions: List<FunctionInfo>, params: List<String>, inferMode: Bool
             if not types.isCompatibleKind(baseRecv, resolvedType) {
                 syntax.failAt(source, memberStart, prefix, "operation " + memberName + " requires " + types.displayKind(baseRecv) + ", got " + types.displayKind(resolvedType));
             }
-        } else if types.typeOpOwnerKey(opInfo.result) == typeOwnerKey and not types.isCompatibleKind(opInfo.result, resolvedType) {
+        } else if overloads.fnOwnerPatternFor(opInfo.runtime) == "" and not ir.isAliasOpKey(opInfo.name) and
+        types.typeOpOwnerKey(opInfo.result) == typeOwnerKey and not types.isCompatibleKind(opInfo.result, resolvedType) {
             syntax.failAt(source, memberStart, prefix, "operation " + memberName + " requires " + types.displayKind(opInfo.result) + ", got " + types.displayKind(resolvedType));
         }
     }
