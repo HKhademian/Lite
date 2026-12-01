@@ -142,3 +142,50 @@ the following user declarations with exit status 2:
 
 Stage 1.2 changes the marked body case. The bodyless diagnostics remain
 baseline coverage for the existing external binding boundary.
+
+## Stage 2.2 preload provenance audit
+
+The TS and C11 compilers at `4aa74dc4` compiled the same external project
+with source under both `lib/core/` and `lib/type/`. Without a project
+preload, both user modules received the distribution fallback and the
+program printed `[42]`. A local preload that explicitly exported
+`Int` and `String` produced the same output. An empty local preload
+overrode the fallback and both targets rejected the omitted `Int`
+import in the user module. The traces contained no preload self-edge.
+The [preload suite](lite://repo/compiler/tests/modules/preload.test.lts)
+covers these lookup rules on both targets.
+
+The compiler's dependency trace lists imported source files without the
+entrypoint. Temporary instrumentation counted first checks and selective
+core rechecks and timed graph loading and checking before emission.
+Times are medians of three local compilations and exclude process startup.
+
+- The fallback project traced 25 dependency files and 101 edges. Both
+  targets checked 26 modules once. TS took 348 ms with no core rechecks.
+  C11 took 140 ms with two core rechecks.
+- The empty-preload tooling entrypoint `tools/src/check.lts` traced 32
+  dependency files and 204 edges. Both targets checked 33 modules once.
+  TS took 1,088 ms with one core recheck. C11 took 559 ms with 13 core
+  rechecks.
+- The same external project with its explicit two-type preload traced
+  17 dependency files and 62 edges on both targets.
+
+Verified distribution host modules still bypass automatic preload and
+context injection in the [module loader](lite://repo/lib/lite/compiler/modules.lt).
+The [preload finder](lite://repo/lib/lite/compiler/package-lookup.lt) also
+suppresses the distribution fallback for sources beneath the bundled
+`lib/` when there is no enclosing package preload. Ordinary user modules
+with similarly named directories use the regular search. Replacing the
+host-identity bypass requires preserving the bundled library's explicit
+import environment and handling cycles when the fallback itself loads
+library modules. This audit leaves those loader changes open.
+
+The lexical default helpers are
+[`defaultIntKind` and `defaultFloatKind`](lite://repo/lib/lite/compiler/frontend-types.lt).
+Each consults the visible aliases and otherwise uses the builtin literal
+kind. Expression checking and compile-time evaluation each have two call
+sites. In [the integer module](lite://repo/lib/type/int.lt), `Int` aliases
+`SignedInt`, which aliases `SignedInt64`. `Int64` independently aliases
+`SignedInt64`. In [the float module](lite://repo/lib/type/float.lt),
+`Float` aliases `Float64`. Moving default selection away from lexical
+aliases remains part of Phase 5.

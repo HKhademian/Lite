@@ -291,6 +291,8 @@ in the bundled library.
 
 ### Stage 2.2. Verify path independence and measure loading
 
+[Preload provenance audit and measurements](lite://repo/compiler/reports/type-owned-declarations-baseline.md#stage-22-preload-provenance-audit).
+
 1. Verify ordinary preload behavior for user modules in `lib/core/`,
    `lib/type/`, and other directories. Audit the remaining host-identity
    exceptions separately. Retire them where explicit package provenance,
