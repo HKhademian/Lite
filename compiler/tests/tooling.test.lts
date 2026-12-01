@@ -70,7 +70,7 @@ shouldSkipArchivePath := fn(candidate: String): Bool {
 
 /** Copies tool inputs with relative links intact and all T00 adapters absent. */
 copyToolArchive := fn(dstRoot: String): Unit {
-    topDirs: List<String> = ["compiler", "igniter", "lib", "benchmark", "tools", "config", "bin"];
+    topDirs: List<String> = ["builtin", "compiler", "igniter", "lib", "benchmark", "tools", "config", "bin"];
     loop topDirs as topDir {
         mut stack: List<String> = [topDir];
         loop stack.length() > 0 {

@@ -299,6 +299,11 @@ _cpType := proc.runBytes("cp", ["-R", path.join(root, "lib/type"), path.join(hos
 test.checkInt("copy lib/type for host group test", 0, _cpType.status);
 _cpCore := proc.runBytes("cp", ["-R", path.join(root, "lib/core"), path.join(hostRoot, "lib")], hostRoot, cpEmptyStrs, 10000, cpEmptyBytes, path.join(hostRoot, "cp2.out"), path.join(hostRoot, "cp2.err"));
 test.checkInt("copy lib/core for host group test", 0, _cpCore.status);
+_mkLiteDir := fs.makeDir(path.join(hostRoot, "lib/lite"));
+_cpHostLt := proc.runBytes("cp", [path.join(root, "lib/lite/host.lt"), path.join(hostRoot, "lib/lite/host.lt")], hostRoot, cpEmptyStrs, 10000, cpEmptyBytes, path.join(hostRoot, "cp5.out"), path.join(hostRoot, "cp5.err"));
+test.checkInt("copy lib/lite/host.lt for host group test", 0, _cpHostLt.status);
+_cpBuiltin := proc.runBytes("cp", ["-R", path.join(root, "builtin"), hostRoot], hostRoot, cpEmptyStrs, 10000, cpEmptyBytes, path.join(hostRoot, "cp6.out"), path.join(hostRoot, "cp6.err"));
+test.checkInt("copy builtin for host group test", 0, _cpBuiltin.status);
 hostTsComp := path.join(hostRoot, "host-ts-" + path.baseName(tsComp));
 _cpTsComp := proc.runBytes("cp", [tsComp, hostTsComp], hostRoot, cpEmptyStrs, 10000, cpEmptyBytes, path.join(hostRoot, "cp3.out"), path.join(hostRoot, "cp3.err"));
 test.checkInt("copy tsComp for host group test", 0, _cpTsComp.status);
@@ -306,15 +311,17 @@ hostCComp := path.join(hostRoot, "host-c-" + path.baseName(cComp));
 _cpCComp := proc.runBytes("cp", [cComp, hostCComp], hostRoot, cpEmptyStrs, 10000, cpEmptyBytes, path.join(hostRoot, "cp4.out"), path.join(hostRoot, "cp4.err"));
 test.checkInt("copy cComp for host group test", 0, _cpCComp.status);
 
-hostScalarAdd := [
+hostOpsAdd := [
 "",
-"{ Equatable } := import \"./comparable\";",
 "pub GroupNonHost := interface {};",
 "pub impl GroupNonHost as Equatable #host;"
 ].join("\n") + "\n";
-origScalar := fs.readText(path.join(hostRoot, "lib/type/scalar.lt")).text;
-_wrHostScalar := fs.writeText(path.join(hostRoot, "lib/type/scalar.lt"), origScalar + hostScalarAdd);
-test.check("write temp scalar.lt", _wrHostScalar.ok);
+origOps := fs.readText(path.join(hostRoot, "lib/type/ops.lt")).text;
+_wrHostOps := fs.writeText(path.join(hostRoot, "lib/type/ops.lt"), origOps + hostOpsAdd);
+test.check("write temp ops.lt", _wrHostOps.ok);
+origProvOps := fs.readText(path.join(hostRoot, "builtin/lib/type/ops.lt")).text;
+_wrProvOps := fs.writeText(path.join(hostRoot, "builtin/lib/type/ops.lt"), origProvOps.replaceAll("        ],", "            host.hostImpl([], \"GroupNonHost\", \"Equatable\", \"$hostimpl:Equatable\"),\n        ],"));
+test.check("write temp builtin ops.lt", _wrProvOps.ok);
 
 hostPassMain := path.join(hostRoot, "pass.lts");
 _wrHostPass := fs.writeText(hostPassMain, [
@@ -324,8 +331,7 @@ _wrHostPass := fs.writeText(hostPassMain, [
 "{ Byte } := import \"type/uint\";",
 "{ Bool } := import \"type/bool\";",
 "{ String } := import \"type/string\";",
-"{ Equatable } := import \"type/comparable\";",
-"{ Number } := import \"type/scalar\";",
+"{ Equatable } := import \"type/ops\";",
 "checkEqViaGroup := fn<T: Type<Equatable>>(a: T, b: T): Bool { a.eq(b) };",
 "checkGroupMethod := fn(a: Int, b: Int): Bool { a.eq(b) };",
 "fb: Float = 1.5;",
@@ -351,7 +357,7 @@ hostRejectMain := path.join(hostRoot, "reject.lts");
 _wrHostRej := fs.writeText(hostRejectMain, [
 "{ Int } := import \"type/int\";",
 "{ Bool } := import \"type/bool\";",
-"{ GroupNonHost } := import \"type/scalar\";",
+"{ GroupNonHost } := import \"type/ops\";",
 "UserRec := record { x: Int; };",
 "impl UserRec as GroupNonHost {};",
 "a := UserRec { x = 1 };",

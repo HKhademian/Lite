@@ -220,6 +220,11 @@ _cpType := proc.runBytes("cp", ["-R", path.join(root, "lib/type"), path.join(hos
 test.checkInt("copy lib/type for host ops test", 0, _cpType.status);
 _cpCore := proc.runBytes("cp", ["-R", path.join(root, "lib/core"), path.join(hostRoot, "lib")], hostRoot, cpEmptyStrs, 10000, cpEmptyBytes, path.join(hostRoot, "cp2.out"), path.join(hostRoot, "cp2.err"));
 test.checkInt("copy lib/core for host ops test", 0, _cpCore.status);
+_mkLiteDir := fs.makeDir(path.join(hostRoot, "lib/lite"));
+_cpHostLt := proc.runBytes("cp", [path.join(root, "lib/lite/host.lt"), path.join(hostRoot, "lib/lite/host.lt")], hostRoot, cpEmptyStrs, 10000, cpEmptyBytes, path.join(hostRoot, "cp5.out"), path.join(hostRoot, "cp5.err"));
+test.checkInt("copy lib/lite/host.lt for host ops test", 0, _cpHostLt.status);
+_cpBuiltin := proc.runBytes("cp", ["-R", path.join(root, "builtin"), hostRoot], hostRoot, cpEmptyStrs, 10000, cpEmptyBytes, path.join(hostRoot, "cp6.out"), path.join(hostRoot, "cp6.err"));
+test.checkInt("copy builtin for host ops test", 0, _cpBuiltin.status);
 hostTsComp := path.join(hostRoot, "host-ts-" + path.baseName(tsComp));
 _cpTsComp := proc.runBytes("cp", [tsComp, hostTsComp], hostRoot, cpEmptyStrs, 10000, cpEmptyBytes, path.join(hostRoot, "cp3.out"), path.join(hostRoot, "cp3.err"));
 test.checkInt("copy tsComp", 0, _cpTsComp.status);
@@ -227,16 +232,19 @@ hostCComp := path.join(hostRoot, "host-c-" + path.baseName(cComp));
 _cpCComp := proc.runBytes("cp", [cComp, hostCComp], hostRoot, cpEmptyStrs, 10000, cpEmptyBytes, path.join(hostRoot, "cp4.out"), path.join(hostRoot, "cp4.err"));
 test.checkInt("copy cComp", 0, _cpCComp.status);
 
-hostScalarAdd := [
+hostUintAdd := [
 "",
 "{ Neg } := import \"./ops\";",
 "pub HostNegOnly := interface {};",
 "pub impl HostNegOnly as Neg<Self> #host;",
 "pub impl UnsignedInt32 as HostNegOnly {};"
 ].join("\n") + "\n";
-origScalar := fs.readText(path.join(hostRoot, "lib/type/scalar.lt")).text;
-_wrHostScalar := fs.writeText(path.join(hostRoot, "lib/type/scalar.lt"), origScalar + hostScalarAdd);
-test.check("write temp scalar.lt", _wrHostScalar.ok);
+origUint := fs.readText(path.join(hostRoot, "lib/type/uint.lt")).text;
+_wrHostUint := fs.writeText(path.join(hostRoot, "lib/type/uint.lt"), origUint + hostUintAdd);
+test.check("write temp uint.lt", _wrHostUint.ok);
+origProvUint := fs.readText(path.join(hostRoot, "builtin/lib/type/uint.lt")).text;
+_wrProvUint := fs.writeText(path.join(hostRoot, "builtin/lib/type/uint.lt"), origProvUint.replaceAll("impls = [],", "impls = [\n            host.hostImpl([], \"HostNegOnly\", \"Neg<Self>\", \"$hostimpl:Neg\"),\n        ],"));
+test.check("write temp builtin uint.lt", _wrProvUint.ok);
 
 hostOpsPassMain := path.join(hostRoot, "pass.lts");
 _wrHostOpsPass := fs.writeText(hostOpsPassMain, [
@@ -264,9 +272,8 @@ if ccProbe.available {
 
 hostOpsRejectUnsigned := path.join(hostRoot, "rej_u.lts");
 _wrRejU := fs.writeText(hostOpsRejectUnsigned, [
-"{ UnsignedInt32 } := import \"type/uint\";",
+"{ UnsignedInt32, HostNegOnly } := import \"type/uint\";",
 "{ Neg } := import \"type/ops\";",
-"{ HostNegOnly } := import \"type/scalar\";",
 "genNeg := fn<T: Type<Neg<T>>>(a: T): T { a.neg() };",
 "u: UnsignedInt32 = 3;",
 "_ := genNeg(u);"

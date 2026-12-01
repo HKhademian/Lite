@@ -250,8 +250,8 @@ badTravSrc: List<String> = [
 "io := import \"core/io\"; values: List<Int> = [1];\nloop values as item {\n    io.outputLine(item);\n}\nio.outputLine(item);\n",
 ];
 badTravErr: List<String> = [
-"1:30: loop sequence must be a List, Array, Map, Set, or Slice, got Int\n",
-"1:30: loop sequence must be a List, Array, Map, Set, or Slice, got Bool\n",
+"1:30: loop sequence must be a List, Array, Map, Set, Slice, or Iterable, got Int\n",
+"1:30: loop sequence must be a List, Array, Map, Set, Slice, or Iterable, got Bool\n",
 "2:16: expected an item name after as\n",
 "3:5: cannot assign to immutable local item\n",
 "5:15: unknown value item\n",

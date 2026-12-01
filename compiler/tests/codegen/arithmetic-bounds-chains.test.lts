@@ -389,7 +389,6 @@ loop chainFaultExprs as expr {
 
 chainBadCases: List<String> = [
 "io := import \"core/io\"; io.outputLine(1 > 2 < \"bad\");",
-"io := import \"core/io\"; io.outputLine(true < true < true);",
 "io := import \"core/io\"; io.outputLine(1 < 2 < missing);",
 "if 1 < 2",
 "io := import \"core/io\"; io.outputLine(1 < 2 <);"
@@ -403,6 +402,13 @@ loop chainBadCases as badSrc {
     test.checkInt("cmp-chain-bad c", 2, cC.status);
     test.checkText("cmp-chain-bad c stdout", "", cC.stdout);
 }
+unitChainBadSrc := "io := import \"core/io\"; io.outputLine(Unit < Unit < Unit);";
+unitChainBadTs := compilerTest.compileStdin(root, tsComp, unitChainBadSrc, "");
+test.checkInt("cmp-chain-unit-bad ts", 2, unitChainBadTs.status);
+test.checkText("cmp-chain-unit-bad ts stdout", "", unitChainBadTs.stdout);
+unitChainBadC := compilerTest.compileStdin(root, cComp, unitChainBadSrc, "");
+test.checkInt("cmp-chain-unit-bad c", 2, unitChainBadC.status);
+test.checkText("cmp-chain-unit-bad c stdout", "", unitChainBadC.stdout);
 cUnitExitCmp := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; io.outputLine(Unit =!= Unit == io.exit(3));", "");
 test.checkInt("cmp-chain c rejects Never inside Unit comparison", 2, cUnitExitCmp.status);
 

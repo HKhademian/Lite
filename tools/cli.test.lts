@@ -285,7 +285,7 @@ test.check("probeDir makeTempDir", probeDirRes.ok);
 probeDir := probeDirRes.path;
 probePaths: List<String> = [
 "package.json", "config/versions.json", "bin/lite", "bin/lite-fmt", "bin/lite-ignite",
-"compiler/package.json", "lib/lite", "compiler/manifests",
+"builtin", "compiler/package.json", "lib/lite", "compiler/manifests",
 "compiler/bootstrap/igniter", "compiler/bootstrap/igniter.ts", "compiler/bootstrap/seed.ts",
 "igniter/artifacts.ts", "igniter/package.json", "igniter/tsconfig.json",
 "tools/src/cli.lts", "tools/src/fmt.lts", "tools/src/internal", "lib/$preload.lt", "lib/type", "lib/core", "lib/data"

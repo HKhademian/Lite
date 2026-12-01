@@ -47,23 +47,30 @@ test.checkInt("comments TS compile", 0, commentTs.status);
 test.checkText("comments TS identical", commentTsBase.stdout, commentTs.stdout);
 compilerTest.assertCompileRunTs(root, tsComp, "comments TS run", commentSrc, "12 36 37\n");
 
-stdinDiag := path.join(root, "__lite_stdin__.lts");
 commentBadSrc: List<String> = [
 "io := import \"core/io\"; io.outputLine(1/*x*/2);",
 "io := import \"core/io\"; io.outputLine(1);\n/* outer /* inner */\n",
 "io := import \"core/io\"; io.outputLine(1);\n/*# raw */\n",
 "/*## raw #*/",
 ];
-commentBadErr: List<String> = [
-"1:45: expected )\n",
-stdinDiag + ":2:1: unterminated comment\n",
-stdinDiag + ":2:1: unterminated raw comment\n",
-stdinDiag + ":1:1: unterminated raw comment\n",
+compilerTest.assertCompileError(root, tsComp, "comments bad TS", commentBadSrc[0], "1:45: expected )\n");
+compilerTest.assertCompileError(root, cComp, "comments bad C", commentBadSrc[0], "1:45: expected )\n");
+commentBadSuffix: List<String> = [
+"",
+"/__lite_stdin__.lts:2:1: unterminated comment\n",
+"/__lite_stdin__.lts:2:1: unterminated raw comment\n",
+"/__lite_stdin__.lts:1:1: unterminated raw comment\n",
 ];
-var cbi := 0;
+var cbi := 1;
 loop cbi < 4 {
-    compilerTest.assertCompileError(root, tsComp, "comments bad TS", commentBadSrc[cbi], commentBadErr[cbi]);
-    compilerTest.assertCompileError(root, cComp, "comments bad C", commentBadSrc[cbi], commentBadErr[cbi]);
+    cBadTs := compilerTest.compileStdin(root, tsComp, commentBadSrc[cbi], "");
+    test.checkInt("comments bad TS status " + cbi.toText(), 2, cBadTs.status);
+    test.checkText("comments bad TS stdout " + cbi.toText(), "", cBadTs.stdout);
+    test.check("comments bad TS stderr " + cbi.toText() + ": " + cBadTs.stderr, cBadTs.stderr.endsWith(commentBadSuffix[cbi]));
+    cBadC := compilerTest.compileStdin(root, cComp, commentBadSrc[cbi], "");
+    test.checkInt("comments bad C status " + cbi.toText(), 2, cBadC.status);
+    test.checkText("comments bad C stdout " + cbi.toText(), "", cBadC.stdout);
+    test.check("comments bad C stderr " + cbi.toText() + ": " + cBadC.stderr, cBadC.stderr.endsWith(commentBadSuffix[cbi]));
     cbi = cbi + 1;
 }
 if ccInfo.available {
