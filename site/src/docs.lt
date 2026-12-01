@@ -16,6 +16,7 @@ tb := import "core/text-builder";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
+_fmt := import "type/formattable";
 
 escapeHtml := siteTools.escapeSiteHtml;
 

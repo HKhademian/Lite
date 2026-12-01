@@ -8,6 +8,7 @@ siteTools := import "./tools";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+_fmt := import "type/formattable";
 
 escapeHtml := siteTools.escapeSiteHtml;
 mut learnMetaCache := lru.LruString.create(1024);

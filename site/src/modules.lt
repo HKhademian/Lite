@@ -13,6 +13,7 @@ siteTools := import "./tools";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
+_fmt := import "type/formattable";
 
 escapeHtml := siteTools.escapeSiteHtml;
 
