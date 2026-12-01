@@ -324,4 +324,38 @@ runBoth("narrowed static owner returns another specialization",
 "outputLine(Box<Int, 1>.flag().value);\n",
 "true\n");
 
+runBoth("generic aliases filter narrowed static owner overloads",
+"{ Int } := import \"type/int\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"Pair := record<T: Type, N: Int> { val: T; };\n" +
+"Pair2 := alias<T: Type> Pair<T, 2>;\n" +
+"Pair3 := alias<T: Type> Pair<T, 3>;\n" +
+"Pair<Int, 2>.make := fn(x: Int): Self { Self { val = x + 2 } };\n" +
+"Pair<Int, 3>.make := fn(x: Int): Self { Self { val = x + 3 } };\n" +
+"Pair<Int, 3>.only3 := fn(): Self { Self { val = 30 } };\n" +
+"outputLine(Pair2.make(10).val, Pair3.make(10).val, Pair3.only3().val);\n",
+"12 13 30\n");
+
+expectRejectBoth("generic alias rejects non-matching narrowed static op",
+"{ Int } := import \"type/int\";\n" +
+"Pair := record<T: Type, N: Int> { val: T; };\n" +
+"Pair2 := alias<T: Type> Pair<T, 2>;\n" +
+"Pair<Int, 3>.only3 := fn(): Self { Self { val = 30 } };\n" +
+"bad := Pair2.only3();\n",
+"has no operation only3");
+
+runBoth("narrowed owner comptime static call binds owner pattern",
+"{ Int } := import \"type/int\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"Box := record<T: Type, N: Int> { items: [T; N]; };\n" +
+"Box<Int, N>.unit := fn(): Self {\n" +
+"    var items: [Int; N];\n" +
+"    loop 0..N as i { items[i] = i + 1; }\n" +
+"    Self { items = items }\n" +
+"};\n" +
+"Box<Int, N>.UNIT: Self := comptime { Self.unit() };\n" +
+"u := Box<Int, 3>.UNIT;\n" +
+"outputLine(u.items[0], u.items[1], u.items[2]);\n",
+"1 2 3\n");
+
 test.done("type-operations-generics");

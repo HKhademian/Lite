@@ -2317,7 +2317,7 @@ evalBracedBlock := fn(source: String, openBrace: Int, prefix: String, expectedKi
 };
 
 /** Evaluates one call to a resolved `CtFnDef` or generic template with explicit/inferred type arguments. */
-invokeCtFnDefWithTypeArgs := fn(defIdx: Int, explicitTypeArgs: List<String>, args: List<Int>, namedLabels: List<String>, budget: mut EvalBudget): CtOutcome {
+invokeCtFnDefWithTypeArgs := fn(defIdx: Int, explicitTypeArgs: List<String>, args: List<Int>, namedLabels: List<String>, ownerKind: String, budget: mut EvalBudget): CtOutcome {
     if defIdx < 0 or defIdx >= ctFnDefs.length() {
         return CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "unknown compile-time function" };
     }
@@ -2339,11 +2339,20 @@ invokeCtFnDefWithTypeArgs := fn(defIdx: Int, explicitTypeArgs: List<String>, arg
             tpl := generics.getTemplate(tIdx);
             pSpecs := types.splitParamSpecs(tpl.genericParams);
             mut bindMap: Map<String, String>;
-            var ti := 0;
-            loop ti < pSpecs.length() and ti < explicitTypeArgs.length() {
-                gpName := pSpecs[ti].name;
-                mut bindMap.set(gpName, explicitTypeArgs[ti]);
-                ti = ti + 1;
+            var unifiedOwner := false;
+            if ownerKind =!= "" and tpl.selfTarget.startsWithAt(0, "$Kind:") {
+                ownerPatKind := tpl.selfTarget.slice(6, tpl.selfTarget.length());
+                if generics.unifyKindMut(tpl.genericParams, ownerPatKind, ownerKind, mut bindMap) == "" {
+                    unifiedOwner = true;
+                }
+            }
+            if not unifiedOwner {
+                var ti := 0;
+                loop ti < pSpecs.length() and ti < explicitTypeArgs.length() {
+                    gpName := pSpecs[ti].name;
+                    mut bindMap.set(gpName, explicitTypeArgs[ti]);
+                    ti = ti + 1;
+                }
             }
             if bindMap.size() < pSpecs.length() {
                 pEntries := splitPipeEntriesLocal(def.paramsEncoded, def.paramCount);
@@ -2452,7 +2461,7 @@ invokeCtFnDefWithTypeArgs := fn(defIdx: Int, explicitTypeArgs: List<String>, arg
 
 /** Evaluates one call to a resolved `CtFnDef` or runtime name, passing prepared argument value ids. */
 invokeCtFnDef := fn(defIdx: Int, args: List<Int>, namedLabels: List<String>, budget: mut EvalBudget): CtOutcome {
-    invokeCtFnDefWithTypeArgs(defIdx, [], args, namedLabels, mut budget)
+    invokeCtFnDefWithTypeArgs(defIdx, [], args, namedLabels, "", mut budget)
 };
 
 /** Evaluates parenthesized call argument list `(arg1, label = arg2, =shorthand)` starting at `openParen`. */
@@ -3209,7 +3218,7 @@ evalMethodCall := fn(source: String, methodName: String, recvId: Int, recvName: 
             mut allArgs: List<Int> = [recvId];
             loop args as a { mut allArgs.pushBack(a); }
             chosen := selectOverloadFnDef(candIndices, allArgs.length() - labels.length(), labels);
-            return invokeCtFnDefWithTypeArgs(chosen, splitCanonicalNominalArgs(recv.kind), allArgs, labels, mut budget);
+            return invokeCtFnDefWithTypeArgs(chosen, splitCanonicalNominalArgs(recv.kind), allArgs, labels, recv.kind, mut budget);
         }
     }
     /* Also check canonical built-in scalar type operations (`lib/type/{string,float,int,uint,bool}`) */
@@ -3225,7 +3234,7 @@ evalMethodCall := fn(source: String, methodName: String, recvId: Int, recvName: 
         mut allAliasArgs: List<Int> = [recvId];
         loop args as a { mut allAliasArgs.pushBack(a); }
         chosenA := selectOverloadFnDef(aliasOpCands, allAliasArgs.length() - labels.length(), labels);
-        return invokeCtFnDefWithTypeArgs(chosenA, [], allAliasArgs, labels, mut budget);
+        return invokeCtFnDefWithTypeArgs(chosenA, [], allAliasArgs, labels, recv.kind, mut budget);
     }
     CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "unsupported compile-time method call ." + methodName }
 };
@@ -3903,7 +3912,7 @@ evalPrimaryAt := fn(source: String, startPos: Int, limitPos: Int, prefix: String
                             candsT := if rawModCands.length() > 0 { rawModCands } else { findBuiltinScalarFnIndices(nomK, opName) };
                             if candsT.length() > 0 {
                                 chosen := selectOverloadFnDef(candsT, callA.args.length() - callA.labels.length(), callA.labels);
-                                inv := invokeCtFnDefWithTypeArgs(chosen, splitCanonicalNominalArgs(nomK), callA.args, callA.labels, mut budget);
+                                inv := invokeCtFnDefWithTypeArgs(chosen, splitCanonicalNominalArgs(nomK), callA.args, callA.labels, nomK, mut budget);
                                 if inv.flow =!= FlowKind.None { return (outcome = inv, next = callA.next); }
                                 return evalPostfixChain(source, callA.next, limitPos, prefix, inv.valId, "", mut frame, mut budget);
                             }
@@ -3921,7 +3930,7 @@ evalPrimaryAt := fn(source: String, startPos: Int, limitPos: Int, prefix: String
                             if dispN =!= "" { findFnIndicesInModule(tModKey, dispN + "." + opName) } else { rawCandsT }
                         };
                         chosen := selectOverloadFnDef(candsT, callA.args.length() - callA.labels.length(), callA.labels);
-                        inv := invokeCtFnDefWithTypeArgs(chosen, splitCanonicalNominalArgs(nomK), callA.args, callA.labels, mut budget);
+                        inv := invokeCtFnDefWithTypeArgs(chosen, splitCanonicalNominalArgs(nomK), callA.args, callA.labels, nomK, mut budget);
                         if inv.flow =!= FlowKind.None { return (outcome = inv, next = callA.next); }
                         return evalPostfixChain(source, callA.next, limitPos, prefix, inv.valId, "", mut frame, mut budget);
                     } else {
@@ -4027,7 +4036,7 @@ evalPrimaryAt := fn(source: String, startPos: Int, limitPos: Int, prefix: String
                         candsAlias := if candsOwner.length() > 0 { candsOwner } else { findAliasOpIndicesInModule(frame.moduleKey, nomK, opName) };
                         cands3 := if candsAlias.length() > 0 { candsAlias } else { findBuiltinScalarFnIndices(nomK, opName) };
                         chosen := selectOverloadFnDef(cands3, callA.args.length() - callA.labels.length(), callA.labels);
-                        res = invokeCtFnDefWithTypeArgs(chosen, splitCanonicalNominalArgs(nomK), callA.args, callA.labels, mut budget);
+                        res = invokeCtFnDefWithTypeArgs(chosen, splitCanonicalNominalArgs(nomK), callA.args, callA.labels, nomK, mut budget);
                     }
                 } else if types.isEnumKind(nomK) {
                     ci := types.enumCaseIndex(nomK, opName);
@@ -4142,10 +4151,10 @@ evalPrimaryAt := fn(source: String, startPos: Int, limitPos: Int, prefix: String
                     resNext = callA.next;
                     if bIdx >= 0 and ctPool[frame.bindings[bIdx].valId].tag == CellTag.Fn {
                         rtIdx := ctFnIdxByRt.get(ctPool[frame.bindings[bIdx].valId].strVal);
-                        res = invokeCtFnDefWithTypeArgs(if rtIdx.found { rtIdx.value } else { -1 }, explicitCallTypeArgs, callA.args, callA.labels, mut budget);
+                        res = invokeCtFnDefWithTypeArgs(if rtIdx.found { rtIdx.value } else { -1 }, explicitCallTypeArgs, callA.args, callA.labels, "", mut budget);
                     } else if cands.length() > 0 {
                         chosen := selectOverloadFnDef(cands, callA.args.length() - callA.labels.length(), callA.labels);
-                        res = invokeCtFnDefWithTypeArgs(chosen, explicitCallTypeArgs, callA.args, callA.labels, mut budget);
+                        res = invokeCtFnDefWithTypeArgs(chosen, explicitCallTypeArgs, callA.args, callA.labels, "", mut budget);
                     }
                 } else if bIdx >= 0 {
                     resNext = nEnd;

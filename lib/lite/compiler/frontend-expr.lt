@@ -4048,7 +4048,7 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
                 textValue = dispType + "." + memberName, constant = false, next = memberEnd);
             }
         }
-        opCands := findAllTypeOpsForKind(functions, typeOwnerKey, resolvedType, aliasTplKind, memberName);
+        opCands := findAllTypeOpsForKind(functions, typeOwnerKey, resolvedType, aliasTplKind, memberName, aliasParamsCsv);
         if opCands.length() > 1 {
             dispType := if resolvedType =!= "" { types.displayKind(resolvedType) } else { name };
             ovTopCode := ["$ovtop:", typeOwnerKey, memberName, resolvedType, aliasParamsCsv, aliasTplKind, nameStart.toText(), memberStart.toText()].join("\n");
@@ -4509,7 +4509,7 @@ resolveLeadingDotExpr := fn(target: String, source: String, start: Int, prefix: 
         hasStaticProp := propIdx >= 0;
         mut staticCands: List<Int> = [];
         var hasInstOp := false;
-        loop findAllTypeOpsForKind(functions, ownerKey, normExp, "", fieldName) as ci {
+        loop findAllTypeOpsForKind(functions, ownerKey, normExp, "", fieldName, "") as ci {
             if isStaticTypeOp(functions[ci]) {
                 mut staticCands.pushBack(ci);
             } else {
@@ -12607,7 +12607,7 @@ pub hasIndexHook := fn(kind: String, opName: String, functions: List<FunctionInf
         return true;
     }
     ownerKey := types.typeOpOwnerKey(kind);
-    findAllTypeOpsForKind(functions, ownerKey, kind, "", opName).length() > 0
+    findAllTypeOpsForKind(functions, ownerKey, kind, "", opName, "").length() > 0
 };
 
 /** True when `kind` implements `Index` (or `IndexMut` when `isMut`) via `type/ops` or `type/indexable`. */
@@ -13016,7 +13016,7 @@ pub resolveIndexHookOp := fn(target: String, source: String, errPos: Int, prefix
         return (found = true, runtime = rt, keyKind = ir.VALUE_KIND_INT, valKind = elK, resultKind = resK);
     }
     ownerKey := types.typeOpOwnerKey(receiverKind);
-    idxCands := findAllTypeOpsForKind(functions, ownerKey, receiverKind, "", opName);
+    idxCands := findAllTypeOpsForKind(functions, ownerKey, receiverKind, "", opName, "");
     if idxCands.length() == 0 {
         return (found = false, runtime = "", keyKind = "", valKind = "", resultKind = "");
     }
@@ -18840,10 +18840,19 @@ findAllTypeOps := fn(functions: List<FunctionInfo>, ownerKey: String, opName: St
 };
 
 /** Returns nominal type ops for `ownerKey` plus visible scoped alias ops matching concrete `targetKind` or generic `aliasTplKind`. */
-findAllTypeOpsForKind := fn(functions: List<FunctionInfo>, ownerKey: String, targetKind: String, aliasTplKind: String, opName: String): List<Int> {
+findAllTypeOpsForKind := fn(functions: List<FunctionInfo>, ownerKey: String, targetKind: String, aliasTplKind: String, opName: String, aliasParamsCsv: String): List<Int> {
     rawNom := if ownerKey =!= "" { findAllTypeOps(functions, ownerKey, opName) } else {
         emptyNom: List<Int> = [];
         emptyNom
+    };
+    aliasOwnerEncoded := if targetKind == "" and aliasTplKind =!= "" {
+        if aliasParamsCsv =!= "" {
+            "@gentpl:" + types.encodeLengthPrefixedText(aliasParamsCsv) + aliasTplKind
+        } else {
+            aliasTplKind
+        }
+    } else {
+        ""
     };
     mut out: List<Int> = [];
     loop rawNom as oi {
@@ -18862,6 +18871,10 @@ findAllTypeOpsForKind := fn(functions: List<FunctionInfo>, ownerKey: String, tar
                         }
                     }
                 }
+            }
+        } else if ownPat =!= "" and aliasOwnerEncoded =!= "" {
+            if types.extensionOwnerOverlaps(aliasOwnerEncoded, ownPat) {
+                mut out.pushBack(oi);
             }
         } else {
             mut out.pushBack(oi);
@@ -19842,7 +19855,7 @@ parseMutReceiverCallExpr := fn(target: String, source: String, mutStart: Int, mN
             }
         }
         if hostFnKey == "" and opIdx < 0 {
-            opCands = findAllTypeOpsForKind(functions, ownerKey, curKind, "", label);
+            opCands = findAllTypeOpsForKind(functions, ownerKey, curKind, "", label, "");
             opIdx = if opCands.length() > 0 { opCands[0] } else { -1 };
         }
         if hostFnKey == "" and opIdx < 0 {
@@ -20140,7 +20153,7 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                                     if types.isInterfaceKind(modTypeKind) {
                                         syntax.failAt(source, caseStart, prefix, "cannot call interface requirement " + types.displayKind(modTypeKind) + "." + caseName + " without selecting an implementing type");
                                     }
-                                    modOpCands := findAllTypeOpsForKind(functions, modTypeOwnerKey, modTypeKind, modAliasTplKind, caseName);
+                                    modOpCands := findAllTypeOpsForKind(functions, modTypeOwnerKey, modTypeKind, modAliasTplKind, caseName, modAliasParamsCsv);
                                     if modOpCands.length() > 1 {
                                         ovModTopCode := ["$ovtop:", modTypeOwnerKey, caseName, modTypeKind, modAliasParamsCsv, modAliasTplKind, exprStart.toText(), caseStart.toText()].join("\n");
                                         left = (kind = ir.VALUE_KIND_MODULE_FUNCTION, code = ovModTopCode, intValue = modOpCands[0],
@@ -20367,7 +20380,7 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                         }
                     }
                     if hostFnKey2 == "" and opIdx < 0 {
-                        opCands = findAllTypeOpsForKind(functions, ownerKey, left.kind, "", label);
+                        opCands = findAllTypeOpsForKind(functions, ownerKey, left.kind, "", label, "");
                         opIdx = if opCands.length() > 0 { opCands[0] } else { -1 };
                     }
                     if hostFnKey2 == "" and opIdx < 0 and not (types.isSoaKind(left.kind) and (afterOpLabel >= sourceLen or source.at(afterOpLabel) =!= "(")) {
@@ -20647,7 +20660,7 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                         ovAliasTpl = ovParts[5];
                         errPos = syntax.parseDigits(ovParts[6], 0, ovParts[6].length());
                         ovMemberErrPos = syntax.parseDigits(ovParts[7], 0, ovParts[7].length());
-                        rawOvCands := findAllTypeOpsForKind(functions, ovOwner, ovResType, ovAliasTpl, ovMember);
+                        rawOvCands := findAllTypeOpsForKind(functions, ovOwner, ovResType, ovAliasTpl, ovMember, ovAliasCsv);
                         if isOvStaticTop {
                             mut filteredOv: List<Int> = [];
                             loop rawOvCands as rci {
