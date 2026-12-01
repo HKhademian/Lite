@@ -7013,20 +7013,22 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
         }
     }
     afterName := syntax.skipTrivia(source, after, prefix);
-    var resolvedName := name;
-    var resolvedBuiltinFamily := "";
+    var selfFamilyIdx := -1;
     if name == "Self" {
         if afterName < size and source.at(afterName) == "<" {
-            syntax.failAt(errSource, nameStart, prefix, "legacy Self<...> receiver generics have been retired; declare generic arguments on the owner pattern (e.g. Type<T>.op := fn(x: Self))");
+            selfFamilyIdx = findAlias(aliases, "$self_family");
+            if selfFamilyIdx < 0 {
+                syntax.failAt(errSource, nameStart, prefix, "legacy Self<...> receiver generics have been retired; declare generic arguments on the owner pattern (e.g. Type<T>.op := fn(x: Self))");
+            }
+        } else {
+            selfIdx := findAlias(aliases, "Self");
+            if selfIdx >= 0 and aliases[selfIdx].target.startsWithAt(0, "$Family:") {
+                fam := aliases[selfIdx].target.slice(8, aliases[selfIdx].target.length());
+                syntax.failAt(errSource, nameStart, prefix, "generic owner " + fam + " requires an owner pattern (e.g. " + fam + "<T>.op := fn(x: Self))");
+            }
         }
-        selfIdx := findAlias(aliases, "Self");
-        if selfIdx >= 0 and aliases[selfIdx].target.startsWithAt(0, "$Family:") {
-            fam := aliases[selfIdx].target.slice(8, aliases[selfIdx].target.length());
-            syntax.failAt(errSource, nameStart, prefix, "generic owner " + fam + " requires an owner pattern (e.g. " + fam + "<T>.op := fn(x: Self))");
-        }
-    } else {
-        resolvedBuiltinFamily = builtinFamilyFromAlias(aliases, resolvedName);
     }
+    resolvedBuiltinFamily := builtinFamilyFromAlias(aliases, if selfFamilyIdx >= 0 { "$self_family" } else { name });
     if resolvedBuiltinFamily == "List" and afterName < size and source.at(afterName) == "<" {
         innerStart := syntax.skipTrivia(source, afterName + 1, prefix);
         if innerStart >= size or source.at(innerStart) == ">" {
@@ -7241,8 +7243,8 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
         }
         return (kind = "SoA<" + recParsed.kind + ">", next = close + 1);
     }
-    if isGenericParamName(genericType, name) { return (kind = name, next = after); }
-    index := findAlias(aliases, name);
+    if selfFamilyIdx < 0 and isGenericParamName(genericType, name) { return (kind = name, next = after); }
+    index := if selfFamilyIdx >= 0 { selfFamilyIdx } else { findAlias(aliases, name) };
     if index >= 0 {
         aliasItem := aliases[index];
         if aliasItem.target == "$symalias" {
@@ -8019,20 +8021,27 @@ pub parseLocalType := fn(source: String, position: Int, prefix: String, aliases:
     (kind = typed.kind, writable = false, next = typed.next)
 };
 
-/** Returns a copy of `aliases` with `Self` bound at `depth` to `selfTarget` (`ownerKind` or `"$Family:<Name>"`). */
-pub withSelfAlias := fn(aliases: List<AliasDecl>, selfTarget: String, depth: Int): List<AliasDecl> {
+/** Binds the current specialization and, for an owner pattern, its generic family. */
+pub withSelfAlias := fn(aliases: List<AliasDecl>, selfTarget: String, depth: Int, family: String = ""): List<AliasDecl> {
     mut out: List<AliasDecl> = [];
     loop aliases as existing {
-        if existing.name =!= "Self" {
+        if existing.name =!= "Self" and existing.name =!= "$self_family" {
             mut out.pushBack(existing);
         }
     }
-    (mut out).pushBack((name = "Self", target = selfTarget, at = -1, end = 0, depth = depth));
+    mut out.pushBack((name = "Self", target = selfTarget, at = -1, end = 0, depth = depth));
+    if family =!= "" {
+        familyIdx := findAlias(aliases, family);
+        if familyIdx >= 0 {
+            binding := aliases[familyIdx];
+            mut out.pushBack((name = "$self_family", target = binding.target, at = binding.at, end = binding.end, depth = binding.depth));
+        }
+    }
     out
 };
 
 /** Parses a `TypeName.op := fn[<TypeParams>](...): Ret` header with optional pre-bound `ownerGenericParams` from an owner pattern. */
-pub parseTypeOpHeaderWithOwner := fn(source: String, position: Int, prefix: String, aliases: List<AliasDecl>, typeName: String, opName: String, selfTarget: String, ownerKey: String, isGenericOwner: Bool, ownerGenericParams: String): (next: Int, result: String, params: String, count: Int, genericType: String, hasSelfRecv: Bool) {
+pub parseTypeOpHeaderWithOwner := fn(source: String, position: Int, prefix: String, aliases: List<AliasDecl>, typeName: String, opName: String, selfTarget: String, ownerKey: String, isGenericOwner: Bool, ownerGenericParams: String, family: String = ""): (next: Int, result: String, params: String, count: Int, genericType: String, hasSelfRecv: Bool) {
     size := source.length();
     var cursor := syntax.skipTrivia(source, position, prefix);
     var genericType := ownerGenericParams;
@@ -8055,7 +8064,7 @@ pub parseTypeOpHeaderWithOwner := fn(source: String, position: Int, prefix: Stri
         }
         cursor = syntax.skipTrivia(source, gp.next, prefix);
     }
-    scopedAliases := withSelfAlias(aliases, selfTarget, 0);
+    scopedAliases := withSelfAlias(aliases, selfTarget, 0, family);
     cursor = syntax.expectSymbol(source, cursor, "(", prefix);
     cursor = syntax.skipTrivia(source, cursor, prefix);
     mut names: List<String> = [];
@@ -8105,8 +8114,13 @@ pub parseTypeOpHeaderWithOwner := fn(source: String, position: Int, prefix: Stri
                 }
                 typeStart := cursor;
                 typed := parseParamType(source, typeStart, prefix, scopedAliases, genericType);
-                if count == 0 and source.wordAt(typeStart, "Self") and (typeOpOwnerKey(typed.kind) == ownerKey or ownerKey.startsWithAt(0, "$alias:") or ownerKey.startsWithAt(0, "Iface:")) {
-                    hasSelfRecv = true;
+                if count == 0 and source.wordAt(typeStart, "Self") {
+                    afterSelf := syntax.skipTrivia(source, typeStart + 4, prefix);
+                    if afterSelf < size and source.at(afterSelf) == "<" {
+                        hasSelfRecv = selfTarget == "$Kind:" + typed.kind;
+                    } else {
+                        hasSelfRecv = typeOpOwnerKey(typed.kind) == ownerKey or ownerKey.startsWithAt(0, "$alias:") or ownerKey.startsWithAt(0, "Iface:");
+                    }
                 }
                 if isInterfaceKind(typed.kind) and not (count == 0 and hasSelfRecv) {
                     ifaceParamName := "__Iface" + count.toText();
@@ -9383,19 +9397,20 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
             }
         }
     }
-    var resolvedName := name;
-    var resolvedBuiltinFamily := "";
+    var selfFamilyIdx := -1;
     if name == "Self" {
-        if afterName < size and source.at(afterName) == "<" {
-            return (ok = false, kind = "", next = start);
+        argsAt := syntax.skipTrivia(source, afterName, prefix);
+        if argsAt < size and source.at(argsAt) == "<" {
+            selfFamilyIdx = findAlias(aliases, "$self_family");
+            if selfFamilyIdx < 0 { return (ok = false, kind = "", next = start); }
+        } else {
+            selfIdx := findAlias(aliases, "Self");
+            if selfIdx >= 0 and aliases[selfIdx].target.startsWithAt(0, "$Family:") {
+                return (ok = false, kind = "", next = start);
+            }
         }
-        selfIdx := findAlias(aliases, "Self");
-        if selfIdx >= 0 and aliases[selfIdx].target.startsWithAt(0, "$Family:") {
-            return (ok = false, kind = "", next = start);
-        }
-    } else {
-        resolvedBuiltinFamily = builtinFamilyFromAlias(aliases, resolvedName);
     }
+    resolvedBuiltinFamily := builtinFamilyFromAlias(aliases, if selfFamilyIdx >= 0 { "$self_family" } else { name });
     if resolvedBuiltinFamily == "List" {
         afterList := syntax.skipTrivia(source, afterName, prefix);
         if afterList >= size or source.at(afterList) =!= "<" {
@@ -9596,10 +9611,10 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
         }
         return (ok = true, kind = "SoA<" + recRes.kind + ">", next = close + 1);
     }
-    if isGenericParamName(genericType, name) {
+    if selfFamilyIdx < 0 and isGenericParamName(genericType, name) {
         return (ok = true, kind = name, next = afterName);
     }
-    aliasIdx := findAlias(aliases, name);
+    aliasIdx := if selfFamilyIdx >= 0 { selfFamilyIdx } else { findAlias(aliases, name) };
     if aliasIdx < 0 {
         return (ok = false, kind = "", next = afterName);
     }

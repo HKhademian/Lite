@@ -1,6 +1,6 @@
 # Type-attached operations
 
-Status: **shipped across TS and C11, 2026-11-23; static receiverless operations + alias propagation added 2026-11-25**. Uniform `TypeName.op := fn[<...>](...)` declarations, `self` versus `Self`, `Self`/`Self<...>` instance operations as well as receiverless static (type-level) operations automatically inherited through transparent concrete and generic `alias`es, owned nominal types (`record`, `enum`, `distinct`, and verified core built-ins `List`, `Array`, `Map`, `Set`, `String`, `Int`), monomorphized generic function bodies (`fn<T>`, `fn<K, V>`, `fn<T, U>`), explicit call-site `mut` lease dot calls (`mut xs.pushBack(42)`, `x := mut xs.popBack()`, `mut player.takeDamage(10)`, or optional `(mut xs).popBack()`, with COW snapshot isolation), explicit calls for computed reads (`xs.length()`, `m.size()`, `s.isEmpty()`), provisional `$getIndex`/`$setIndex` operator hooks, and rejection of attaching new operations to aliases or foreign targets are implemented and verified across both TS and C11 self-hosting targets. Explicit imported extensions and `get`/`set` backing properties remain recorded future directions.
+Status: **shipped across TS and C11, 2026-11-23; static receiverless operations + alias propagation added 2026-11-25**. Uniform `TypeName.op := fn[<...>](...)` declarations, `self` versus `Self`, `Self`/`Self<...>` instance operations as well as receiverless static (type-level) operations automatically inherited through transparent concrete and generic `alias`es, owned nominal types (`record`, `enum`, `distinct`, and verified core built-ins `List`, `Array`, `Map`, `Set`, `String`, `Int`), monomorphized generic function bodies (`fn<T>`, `fn<K, V>`, `fn<T, U>`), explicit call-site `mut` lease dot calls (`mut xs.pushBack(42)`, `x := mut xs.popBack()`, `mut player.takeDamage(10)`, or optional `(mut xs).popBack()`, with COW snapshot isolation), explicit calls for computed reads (`xs.length()`, `m.size()`, `s.isEmpty()`), provisional `$getIndex`/`$setIndex` operator hooks, and scoped extensions through local aliases and selective imports are implemented across both TS and C11 self-hosting targets. The `get`/`set` backing properties remain recorded future directions.
 
 ## Purpose
 
@@ -17,7 +17,16 @@ Type-attached operations reuse LiteLang's uniform binding syntax (`:= fn`) and s
 [pub] TypeName.ctor := fn[<TypeParams>](...): ResultType { ... }                          // static (no Self receiver)
 ```
 
-**Receiver differentiation rule:** if the first parameter is explicitly written with `Self` (`Self`, `mut Self`, `Self<...>`, or `mut Self<...>`), the operation is an **instance operation** callable via `value.op(...)` or `TypeName.op(value, ...)`. Otherwise — including zero parameters `fn()` OR any non-`Self` first parameter type, even if it names the owning concrete type explicitly such as `UserProperties.createFrom := fn(v: UserProperties, options: Options): Self` — the operation is a **static (type-level) operation**: it is callable on the type (`UserProperties.createFrom(v, opts)`, `TypeName<Args>.ctor(...)`, or through any transparent concrete/generic `alias` such as `IVec2.zeroed()`, `Vec2.splat(3.5)`, or `Vec2.zeroed<Int>()`), and is rejected on value dot calls (`v.createFrom(opts)` or `v.zeroed()`). `Self` refers directly to the attached `TypeName`, obeying the same explicit parameterization and `name: mut Type` placement rules as ordinary type names ([mut qualifier placement](lite://doc/mut-qualifier-placement)).
+An operation is an **instance operation** when its first parameter uses
+`Self` for the attached specialization. This includes `mut Self` and an
+explicit `Self<...>` with the same arguments. Call it as
+`value.op(...)` or `TypeName.op(value, ...)`. An operation with
+no parameters, a first parameter of another type, or a differently
+specialized `Self<...>` is **static**. Call static operations on the
+type or a transparent alias, for example `Vec2.splat(3.5)`.
+Writing the owner name directly in the first parameter also
+keeps the operation static in this compiler revision.
+See [mut qualifier placement](lite://doc/mut-qualifier-placement).
 
 ### Non-generic nominal types
 
@@ -61,16 +70,24 @@ pub List<Int>.sum := fn(items: Self): Int { ... }
 pub List<String>.join := fn(items: Self, sep: String): String { ... }
 ```
 
-The owner pattern avoids repeating owner parameter lists on every operation and keeps `Self` uniform across non-generic, generic, and specialized owners.
+Bare `Self` denotes the specialization on the left of the declaration.
+On that same declaration, `Self<...>` applies new arguments to the named
+owner family using its ordinary arity, argument types, and constraints.
+For example, in `Box<T, N>.flag`, `Self<T, N>` denotes the same type as
+bare `Self`. A return type of `Self<Bool, 2>` denotes `Box<Bool, 2>`.
+The attachment itself still requires the owner pattern.
 
 ## `self` versus `Self`
 
 LiteLang keeps two distinct roles so receiver typing and direct recursion never collide:
 
 - **`self`** — value reference to the current function itself, preserving selected direct self-recursion `self(...)` ([functions](lite://doc/functions)).
-- **`Self`** — type reference to the attached receiver type itself (required for the receiver parameter: `v: Self`, `v: mut Self`, or `items: Self<T>` / `items: mut Self<T>` / `items: Self<Int>`, and usable elsewhere in the signature and body such as `: Self` or `: Self<U>`).
+- **`Self`** — type reference to the attached specialization. It is
+  available in signatures and bodies. An explicit `Self<...>` on a
+  generic owner pattern can refer to a different specialization.
 
-Because the receiver binding is an ordinary named first parameter (`v`, `a`, `items`, `entries`), a recursive type-attached operation can reference both its receiver value and `self(...)` unambiguously. Requiring the receiver to be `Self` (or `mut Self`, parameterized as `Self<...>` for generic families) also ensures every attached operation visibly binds to its owning type rather than an unrelated first parameter.
+The receiver is an ordinary named first parameter. A recursive operation
+can use both its receiver value and the `self(...)` call.
 
 ## Unified call and value semantics
 
@@ -163,7 +180,7 @@ pub Scores.average := fn(s: Self): Float { ... }
 In addition to nominal `Type.op` declarations, LiteLang supports:
 
 1. **Static properties** (`[pub] Type.PROP := expr;`, `[pub] Alias.PROP := expr;` with optional `: Type` annotation) on concrete owned types and local aliases, supporting `Type.PROP`, `mod.Type.PROP`, contextual `.PROP`, and compile-time evaluation.
-2. **Scoped alias operations** (`[pub] Alias.op := fn(...) ...`) on locally declared transparent aliases, including narrowed generic instantiations (such as `FVec2 := alias Vec<Float, 2>; FVec2.x := fn(v: Self): Float { ... }`).
+2. **Scoped alias operations** (`[pub] Alias.op := fn(...) ...`) on local transparent aliases and selectively imported type bindings, including narrowed generic instantiations (such as `FVec2 := alias Vec<Float, 2>; FVec2.x := fn(v: Self): Float { ... }`).
 
 ```text
 pub Scores := alias List<Int>;
@@ -174,24 +191,20 @@ myLib := import "./someLib";
 pub myLib.TheirRec.extra := fn(v: Self): Unit { ... }
 ```
 
-Scoped `Alias.op` operations are **lexically scoped (non-transitive)**:
+Scoped extension operations belong to the extension module and follow its public exports.
 
-- Importing only the underlying type's module does **not** expose an alias extension defined elsewhere.
-- Importing the extension module (via `ext := import "..."`, `{ Scores } := import "..."`, or `$preload.lt`) activates `Scores.op` on both `Scores` and matching underlying `List<Int>` values in that module.
-- Declaring or importing two visible operations on the same target type with colliding names and signatures is rejected at compile time.
+- Importing the underlying type alone exposes the owning module's operations.
+- Importing the extension module activates its public extensions. A selective
+  type import brings the extensions that match the resolved type from that
+  module's public export set. A public barrel can forward those extensions.
+- Declaring or importing visible operations that collide on the same target
+  type, name, and signature is a compile-time error.
 
-Directly patching a foreign nominal type *without* declaring a local alias remains disallowed; wrap foreign types in either a local `alias` (for scoped operations) or `distinct` (for an independent nominal identity).
+A local alias declaration or selective type binding grants scoped attachment.
+A `distinct` declaration creates an independent nominal identity.
 
-## Future direction: explicit imported extensions (deferred)
-
-Status: **recorded future direction, not yet selected or enabled**.
-
-LiteLang intends to revisit **explicitly imported extension operations** on foreign and aliased types in a later design stage — inspired by the extendability of Kotlin and Swift, **without** implicit or ambient activation:
-
-- An extension operation declared in module `B` for a type owned by module `A` would belong to **module `B`'s namespace**, never silently patching `A`'s type globally.
-- A consumer `C` that does not import `B` would never see `B`'s extensions.
-- In `C`, calling via module qualification (`ext.myType.itsFn(x, ...)`) would remain explicit; enabling dot-call syntax (`x.itsFn(...)`) would require an **explicit lexical opt-in** in `C` (to be designed alongside LiteLang's explicit member-introduction / `using` syntax in [modules and packages](lite://doc/modules-and-packages#distinct-script-and-module-files)).
-- Extensions would remain statically resolved, could never override real fields or inherent operations of the owning type, and would report a compile-time ambiguity error if two opted-in extensions collide.
+A separate extension-activation syntax remains open. See
+[modules and packages](lite://doc/modules-and-packages#distinct-script-and-module-files).
 
 ## Reference-language influences
 

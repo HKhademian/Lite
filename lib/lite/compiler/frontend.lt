@@ -3981,9 +3981,10 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     owner := resolveOwnedTypeOpHead(source, opAt, headPre.isPattern, headPre.isParen, headPre.ownerName, headPre.argsStart, headPre.argsEnd, headPre.parenStart, headPre.parenEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, true, true);
                     if owner.ok {
                         headerPos := parseDigits(decl.textValue, 0, decl.textValue.length());
-                        scopedSelf := types.withSelfAlias(aliases, owner.selfTarget, 0);
+                        ownerFamily := if headPre.isPattern { headPre.ownerName } else { "" };
+                        scopedSelf := types.withSelfAlias(aliases, owner.selfTarget, 0, ownerFamily);
                         if types.canPreParseFunctionHeaderWithOwner(source, headerPos, prefix, scopedSelf, false, owner.ownerGenericParams) {
-                            header := types.parseTypeOpHeaderWithOwner(source, headerPos, prefix, aliases, tName, oName, owner.selfTarget, owner.ownerKey, owner.isGenericOwner, owner.ownerGenericParams);
+                            header := types.parseTypeOpHeaderWithOwner(source, headerPos, prefix, aliases, tName, oName, owner.selfTarget, owner.ownerKey, owner.isGenericOwner, owner.ownerGenericParams, ownerFamily);
                             if types.containsSliceKind(header.result) and not isCoreSliceHostModule(moduleIdentity) {
                                 failAt(source, opAt, prefix, "borrowed Slice<T> cannot escape via function return type");
                             }
@@ -4159,7 +4160,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 headInf := syntax.scanAttachedOwnerHead(source, infFn.declAt, prefix);
                                 if headInf.ok {
                                     oInf := resolveOwnedTypeOpHead(source, infFn.declAt, headInf.isPattern, headInf.isParen, headInf.ownerName, headInf.argsStart, headInf.argsEnd, headInf.parenStart, headInf.parenEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, true, true);
-                                    if oInf.ok { infAliases = types.withSelfAlias(aliases, oInf.selfTarget, 0); }
+                                    if oInf.ok { infAliases = types.withSelfAlias(aliases, oInf.selfTarget, 0, if headInf.isPattern { headInf.ownerName } else { "" }); }
                                 }
                                 break;
                             }
@@ -4431,7 +4432,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             } else {
                 tpl.selfTarget
             };
-            aliases = types.withSelfAlias(aliases, effSelfTarget, 1);
+            tplOwnerHead := syntax.scanAttachedOwnerHead(source, tpl.declAt, prefix);
+            tplFamily := if tplOwnerHead.ok and tplOwnerHead.isPattern { tplOwnerHead.ownerName } else { "" };
+            aliases = types.withSelfAlias(aliases, effSelfTarget, 1, tplFamily);
             if tpl.typeOpKey.startsWithAt(0, "$implop:") {
                 var dotPos := -1;
                 var scanDot := 8;
@@ -7675,7 +7678,8 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     }
                     position = skipTrivia(source, afterOpDecl + 2, prefix);
                     opHeaderPos := position;
-                    header := types.parseTypeOpHeaderWithOwner(source, opHeaderPos, prefix, aliases, name, opName, owner.selfTarget, owner.ownerKey, owner.isGenericOwner, owner.ownerGenericParams);
+                    ownerFamily := if ownerHead.isPattern { ownerHead.ownerName } else { "" };
+                    header := types.parseTypeOpHeaderWithOwner(source, opHeaderPos, prefix, aliases, name, opName, owner.selfTarget, owner.ownerKey, owner.isGenericOwner, owner.ownerGenericParams, ownerFamily);
                     if types.containsSliceKind(header.result) and not isCoreSliceHostModule(moduleIdentity) {
                         failAt(source, nameStart, prefix, "borrowed Slice<T> cannot escape via function return type");
                     }
@@ -7777,7 +7781,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     fnOpenBrace := position - 1;
                     functionRuntime := if wasPreRegisteredOp { functions[preOpIdx].runtime } else { moduleFunctionRuntime(target, moduleKey, qualName + ovSuffixOp) };
                     opBodyEnd := skipBraceBlock(source, position, prefix);
-                    scopedOpDefAliases := types.withSelfAlias(aliases, owner.selfTarget, 0);
+                    scopedOpDefAliases := types.withSelfAlias(aliases, owner.selfTarget, 0, ownerFamily);
                     opPreLocals := upgradeRootUninitLocalsForFn(locals, rootAssignedNames, futureValues, functions, nameStart);
                     opDefRes := expr.resolveFnParamDefaults(target, source, prefix, opHeaderPos, -1, header.params, header.count, opPreLocals, functions, functionParams, typeOpKey, scopedOpDefAliases, stmtCtxs, 0, false);
                     effOpParams := opDefRes.resolvedParams;
@@ -7918,7 +7922,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     mut blocks.pushBack(BLOCK_KIND_FUNCTION);
                     blockCount = blockCount + 1;
                     depth = depth + 1;
-                    aliases = types.withSelfAlias(aliases, owner.selfTarget, depth);
+                    aliases = types.withSelfAlias(aliases, owner.selfTarget, depth, ownerFamily);
                     if hasInnerAlias {
                         aliases = collectBlockTypeAliases(source, fnOpenBrace, prefix, depth, aliases);
                     }

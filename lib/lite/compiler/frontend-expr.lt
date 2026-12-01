@@ -19288,7 +19288,9 @@ iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>
     if types.isInterfaceKind(substSelf) and not types.isInterfaceKind(resolvedType) {
         substSelf = resolvedType;
     }
-    evalAliases = types.withSelfAlias(evalAliases, "$Kind:" + substSelf, 1);
+    tplOwnerHead := syntax.scanAttachedOwnerHead(tpl.source, tpl.declAt, tpl.prefix);
+    tplFamily := if tplOwnerHead.ok and tplOwnerHead.isPattern { tplOwnerHead.ownerName } else { "" };
+    evalAliases = types.withSelfAlias(evalAliases, "$Kind:" + substSelf, 1, tplFamily);
     mut visBindings: List<(name: String, runtime: String, kind: String, constant: Bool, intValue: Int, textValue: String)> = [];
     loop evalLocals as vb {
         if vb.initState == ir.INIT_STATE_INIT and vb.name =!= "$inComptimeBlock" and vb.name =!= "$self_fn_rt" and

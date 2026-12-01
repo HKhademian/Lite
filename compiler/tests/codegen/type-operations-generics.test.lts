@@ -202,4 +202,93 @@ expectRejectBoth("invalid-set-elem-type",
 "s := asSet([1, 2]);\n",
 "unsupported set element type");
 
+/* Specialized Self uses the same arguments and constraints as the attached owner. */
+runBoth("equivalent specialized Self receiver",
+"{ Int } := import \"type/int\";\n" +
+"{ Bool } := import \"type/bool\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"Box := record<T: Type, N: Int> { value: T; };\n" +
+"Box<T, N>.flag := fn(value: Self<T, N>): Self<Bool, 2> {\n" +
+"    copy: Self<T, N> = value;\n" +
+"    _ := copy;\n" +
+"    result: Self<Bool, 2> = { value = true };\n" +
+"    result\n" +
+"};\n" +
+"v := Box<Int, 1> { value = 42 };\n" +
+"outputLine(v.flag().value);\n",
+"true\n");
+
+runBoth("specialized Self in a static property",
+"{ Int } := import \"type/int\";\n" +
+"{ Bool } := import \"type/bool\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"Box := record<T: Type, N: Int> { value: T; };\n" +
+"Box<T, N>.VALUE: Int := comptime {\n" +
+"    item: Self<Int, 2> = { value = 42 };\n" +
+"    item.value\n" +
+"};\n" +
+"outputLine(Box<Bool, 1>.VALUE);\n",
+"42\n");
+
+runBoth("specialized Self through a generic alias",
+"{ Int } := import \"type/int\";\n" +
+"{ Bool } := import \"type/bool\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"Box := record<T: Type, N: Int> { value: T; };\n" +
+"Pair := alias<T: Type> Box<T, 2>;\n" +
+"Pair<T>.flag := fn(value: Self<T>): Self<Bool> {\n" +
+"    _ := value;\n" +
+"    result: Self<Bool> = { value = true };\n" +
+"    result\n" +
+"};\n" +
+"v := Pair<Int> { value = 42 };\n" +
+"outputLine(v.flag().value);\n",
+"true\n");
+
+runBoth("specialized Self on a narrowed owner",
+"{ Int } := import \"type/int\";\n" +
+"{ Bool } := import \"type/bool\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"Box := record<T: Type, N: Int> { value: T; };\n" +
+"Box<T, 1>.flag := fn(value: Self): Self<Bool, 2> {\n" +
+"    _ := value;\n" +
+"    result: Self<Bool, 2> = { value = true };\n" +
+"    result\n" +
+"};\n" +
+"v := Box<Int, 1> { value = 42 };\n" +
+"outputLine(v.flag().value);\n",
+"true\n");
+
+runBoth("different Self specialization stays a static argument",
+"{ Int } := import \"type/int\";\n" +
+"{ Bool } := import \"type/bool\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"Box := record<T: Type, N: Int> { value: T; };\n" +
+"Box<T, N>.flag := fn(value: Self<Bool, 2>): Bool { value.value };\n" +
+"v := Box<Bool, 2> { value = true };\n" +
+"outputLine(Box<Int, 1>.flag(v));\n",
+"true\n");
+
+expectRejectBoth("Self type argument must satisfy the owner constraint",
+"{ Int } := import \"type/int\";\n" +
+"{ Bool } := import \"type/bool\";\n" +
+"Box := record<T: Type<Int>> { value: T; };\n" +
+"Box<T>.flag := fn(value: Self): Self<Bool> { _ := value; loop true { } };\n",
+"type Bool does not satisfy constraint Int for parameter T");
+
+expectRejectBoth("Self rejects missing arguments",
+"Box := record<T: Type, N: Int> { value: T; };\n" +
+"Box<T, N>.flag := fn(value: Self): Self<Int> { value };\n",
+"expects 2 comptime argument(s)");
+
+expectRejectBoth("Self rejects extra arguments",
+"Box := record<T: Type, N: Int> { value: T; };\n" +
+"Box<T, N>.flag := fn(value: Self): Self<Int, 1, 2> { value };\n",
+"expects 2 comptime argument(s)");
+
+expectRejectBoth("Self arguments require an owner pattern",
+"Box := record<T: Type, N: Int> { value: T; };\n" +
+"Box.flag := fn<T: Type>(value: Self<T, 1>): Int { 42 };\n",
+"declare generic arguments on the owner pattern");
+
 test.done("type-operations-generics");
