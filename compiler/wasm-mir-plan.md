@@ -168,10 +168,10 @@ Step 2 builds out **Phase #5** (`lexer.lt`) and **Phase #6b** (`Tokens -> Arena 
   - **External / stdlib modules (`lib/*` and third-party dependencies):** typechecked and lowered **on demand** (only reachable declarations) so importing large libraries costs near-zero compile time.
   - **Active project modules:** `lite check`, `lite test`, and `lite verify` typecheck **all** declarations in the active project by default so unused project functions never silently accumulate type errors (while fast `lite run` / LSP can resolve lazily).
   - Contextual dot expressions (e.g., `match myEnum { .Case1 { ... } .Case2 { ... } }`, `.static(...)`) resolve cleanly from the expected type during TypeCheck.
-- **3-layer incremental build caching:**
+- **3-layer incremental build caching (core `litec` v2 pipeline mechanism):**
   1. **Per-file AST + Decl Index cache:** `source_hash -> Arena AST + Decl Index` (unchanged files skip lexing and parsing completely).
   2. **Public interface hash ("early cutoff"):** hash each module's public `pub` signatures and type layouts separately from function bodies so body-only edits avoid re-checking or re-compiling downstream importers.
-  3. **Per-module LMIR & object cache:** `module_hash + dep_iface_hashes -> .lmir + .o / .wasm` for fast incremental linking.
+  3. **Per-module LMIR & object cache:** `module_hash + dep_iface_hashes -> .lmir + .o / .wasm` for fast incremental linking across local builds and package boundaries.
 
 ### 5.2 Design of Typed Structured LMIR [Step 2.2]
 
@@ -264,10 +264,12 @@ Once LMIR is complete, adding backends becomes a bounded, one-time cost because 
 - Structurally eliminates legacy string-emitter edge cases (such as narrowed-union missing `lt_s_*` typedefs tracked in [compiler gaps](lite://doc/compiler/gaps)).
 - Because LMIR is self-contained and target-agnostic, optional future native backends (LLVM IR `.ll`, QBE `.ssa`, or Cranelift `.clif`) can plug directly into LMIR later with zero frontend changes.
 
-### 6.3 Precompiled Distributable Libraries
+### 6.3 Precompiled Distributable Libraries (Both Modes Required in `litec` v2)
 
-- **Concrete `pub` / `#export` libraries:** Compile directly to native shared/static libraries (`.so`, `.dylib`, `.dll`, `.a`) or `.wasm` components alongside tiny generated interface files (`.lti` / `.h` / `.wit`), letting Lite and C/Rust/JS consumers link prebuilt binaries without source recompilation.
-- **Generic libraries (`fn<T>`):** Distribute cleanly via either concrete `dyn Interface` dynamic-dispatch boundaries inside `.so`/`.wasm` or pre-checked serialized `.lmir` archives so downstream callers monomorphize straight from LMIR without original source or frontend re-parsing.
+Both distribution modes are first-class deliverables of the `litec` v2 pipeline, each shipping generated `.lti` / `.h` / `.wit` interface headers:
+
+- **1. Local & open-source distribution (`.lmir` + `.lti` / `.h` / `.wit` headers):** Ship pre-lexed, pre-typechecked serialized `.lmir` packages for fast local incremental builds and open-source distribution, allowing downstream callers to monomorphize generic templates (`fn<T>`) directly from LMIR without original source or re-running the frontend.
+- **2. Optimized binary library distribution (`.so` / `.a` / `.dylib` / `.dll` / `.wasm` + `.lti` / `.h` / `.wit` headers):** Emit optimized consumable binary libraries covering concrete `pub` / `#export` APIs and `dyn Interface` dynamic-dispatch boundaries so Lite, C, Rust, and JS/WASM consumers link prebuilt binaries directly with zero caller-side monomorphization.
 
 ### 6.4 Browser Playground Cutover [Step 3.3]
 
