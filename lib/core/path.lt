@@ -7,6 +7,7 @@ proc := import "core/process";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+_fmt := import "type/formattable";
 
 /** True when the active host platform uses Windows path rules. */
 isWin32 := fn(): Bool {

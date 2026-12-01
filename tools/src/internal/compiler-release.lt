@@ -17,6 +17,7 @@ corpus := import "./corpus";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+_fmt := import "type/formattable";
 
 usageLine := fn(): String {
     "Usage: node compiler/scripts/release.ts prepare|finalize OUT | native OUT SOURCES"

@@ -8,6 +8,7 @@ tb := import "core/text-builder";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
+_fmt := import "type/formattable";
 
 /** One associated type declaration in an interface (`Name: Type[<Bound>] [= Default]`). */
 pub InterfaceAssocType := record {

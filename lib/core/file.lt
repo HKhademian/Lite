@@ -7,6 +7,7 @@ io := import "core/io";
 { String } := import "type/string";
 { List } := import "type/list";
 { Byte } := import "type/uint";
+_fmt := import "type/formattable";
 
 /** File kind enum returned by `kindOf`. */
 pub FileKind := enum {

@@ -15,10 +15,7 @@ pub provider := fn(): host.ModuleProvider {
             "Float32" = host.scalarType("Float32"),
             "Float64" = host.scalarType("Float"),
         ],
-        fns = [
-            "Float64.toText" = host.opLinked([], "Float64", [host.param("value", "Self")], "String", "lite$floatToText"),
-            "Float32.toText" = host.opLinked([], "Float32", [host.param("value", "Self")], "String", "lite$float32ToText"),
-        ],
+        fns = [],
         impls = [],
     }
 };

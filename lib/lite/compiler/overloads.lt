@@ -11,6 +11,7 @@ generics := import "./generics";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
+_fmt := import "type/formattable";
 
 mut fnSigByRuntime: Map<String, String>;
 mut fnGenByRuntime: Map<String, String>;

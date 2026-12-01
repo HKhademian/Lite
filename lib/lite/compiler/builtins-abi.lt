@@ -6,6 +6,7 @@ ir := import "./frontend-ir";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+_fmt := import "type/formattable";
 
 /** One parsed item entry matching `frontend-ir.Item`. */
 Item := alias (kind: String, name: String, runtime: String, code: String, intValue: Int, textValue: String);
@@ -31,6 +32,7 @@ pub softBuiltinModuleForIdentity := fn(moduleIdentity: String): String {
         moduleIdentity == "lite.type.uint.v1" { "lib/type/uint" }
         moduleIdentity == "lite.type.list.v1" { "lib/type/list" }
         moduleIdentity == "lite.type.string.v1" { "lib/type/string" }
+        moduleIdentity == "lite.type.formattable.v1" { "lib/type/formattable" }
         moduleIdentity == "lite.core.io.v1" { "lib/core/io" }
         _ { "" }
     }
@@ -39,7 +41,8 @@ pub softBuiltinModuleForIdentity := fn(moduleIdentity: String): String {
 /** True when `moduleName` is a canonical core/type stdlib path with soft-builtin support. */
 isSoftBuiltinModule := fn(moduleName: String): Bool {
     moduleName == "lib/core/crypto" or moduleName == "lib/core/file" or moduleName == "lib/type/int" or
-    moduleName == "lib/type/uint" or moduleName == "lib/type/list" or moduleName == "lib/type/string" or moduleName == "lib/core/io"
+    moduleName == "lib/type/uint" or moduleName == "lib/type/list" or moduleName == "lib/type/string" or
+    moduleName == "lib/type/formattable" or moduleName == "lib/core/io"
 };
 
 /** Returns the expected `(params, result)` ABI for a registered soft-builtin function, or empty fields when absent. */
@@ -120,6 +123,13 @@ softBuiltinAbi := fn(moduleName: String, name: String): (params: String, result:
         }
         if name == "List.indexOfByte" {
             return (params = "values=List<" + u8K + ">|needle=" + u8K + "|start=Int", result = ir.VALUE_KIND_INT);
+        }
+    } else if moduleName == "lib/type/formattable" {
+        if name == "SignedInt64.toText" {
+            return (params = "value=" + ir.VALUE_KIND_INT, result = ir.VALUE_KIND_STRING);
+        }
+        if name == "List.join" {
+            return (params = "values=List<String>|separator=String", result = ir.VALUE_KIND_STRING);
         }
     } else if moduleName == "lib/type/string" {
         if name == "String.skipSpaces" or name == "String.skipName" {

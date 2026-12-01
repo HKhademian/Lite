@@ -15,6 +15,7 @@ tb := import "core/text-builder";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+_fmt := import "type/formattable";
 
 failRelease := fn(workToClean: String, message: String): Unit {
     if workToClean =!= "" {

@@ -1,0 +1,214 @@
+/* Stage 5.4: Zero-cycle verification for `lib/type/` and host-type + provider relocation behind a public facade across TS and C11. */
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+compilerBuild := import "../../../tools/src/internal/compiler-build";
+compilerTest := import "../../../tools/src/internal/compiler-test";
+project := import "../../../tools/src/internal/project";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+_fmt := import "type/formattable";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+
+selTs := compilerBuild.selectCompilerPath(root, "ts");
+test.check("select TS compiler: " + selTs.error, selTs.ok);
+selC := compilerBuild.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+tsComp := selTs.path;
+cComp := selC.path;
+
+ccProbe := compilerTest.probeCc();
+test.check("cc available", ccProbe.available);
+cc := ccProbe.cc;
+
+/* 1. Verify every module under lib/type/ forms a strict DAG with zero cycles. */
+typeDir := path.join(root, "lib/type");
+typeFiles := path.collectFiles(root, [typeDir], ".lt", [], false);
+test.check("collected lib/type modules", typeFiles.length() >= 25);
+
+extractTypeDeps := fn(filePath: String): List<String> {
+    src := fs.readText(filePath).text;
+    dir := path.parentDir(filePath);
+    mut deps: List<String> = [];
+    loop src.split("\n") as rawLine {
+        line := rawLine.trim();
+        if line.startsWithAt(0, "//") or line.startsWithAt(0, "/*") or line.startsWithAt(0, "*") { continue; }
+        impAt := line.indexOf("import ", 0);
+        if impAt < 0 { continue; }
+        q1 := line.indexOf("\"", impAt);
+        if q1 < 0 { continue; }
+        q2 := line.indexOf("\"", q1 + 1);
+        if q2 <= q1 { continue; }
+        spec := line.slice(q1 + 1, q2);
+        var resolved := "";
+        if spec.startsWithAt(0, "./") {
+            cand := path.normalize(path.join(dir, spec + ".lt"));
+            if path.isFile(cand) { resolved = cand; }
+        } else if spec.startsWithAt(0, "type/") {
+            cand := path.normalize(path.join(typeDir, spec.slice(5, spec.length()) + ".lt"));
+            if path.isFile(cand) { resolved = cand; }
+        }
+        if resolved =!= "" and not deps.contains(resolved) {
+            mut deps.pushBack(resolved);
+        }
+    }
+    deps
+};
+
+mut depGraph: Map<String, List<String>>;
+loop typeFiles as tf {
+    normTf := path.normalize(tf);
+    mut depGraph.set(normTf, extractTypeDeps(normTf));
+}
+
+/* White = 0, Gray = 1 (active recursion stack), Black = 2 (completed). */
+mut visitState: Map<String, Int>;
+var cycleDesc := "";
+
+dfsVisit := fn(node: String, stack: List<String>): Unit {
+    st := visitState.getOr(node, 0);
+    if st == 2 or cycleDesc =!= "" { return; }
+    if st == 1 {
+        mut cyc: List<String> = [];
+        var started := false;
+        loop stack as item {
+            if item == node { started = true; }
+            if started { mut cyc.pushBack(path.baseName(item)); }
+        }
+        mut cyc.pushBack(path.baseName(node));
+        cycleDesc = cyc.join(" -> ");
+        return;
+    }
+    mut visitState.set(node, 1);
+    mut nextStack: List<String> = stack;
+    mut nextStack.pushBack(node);
+    edges := depGraph.getOr(node, []);
+    loop edges as dep {
+        self(dep, nextStack);
+        if cycleDesc =!= "" { return; }
+    }
+    mut visitState.set(node, 2);
+};
+
+loop typeFiles as tf {
+    emptyStack: List<String> = [];
+    dfsVisit(path.normalize(tf), emptyStack);
+}
+test.checkText("lib/type has zero import cycles", "", cycleDesc);
+
+/* Compile a unified entrypoint importing every lib/type module on both TS and C11. */
+tmpRes := fs.makeTempDir("lite-host-reloc-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+tmpRoot := fs.realPath(tmpRes.path).path;
+
+allApp := path.join(tmpRoot, "all_types.lts");
+mut allLines: List<String> = ["io := import \"core/io\";"];
+var idx := 0;
+loop typeFiles as tf {
+    rel := path.relative(path.join(root, "lib"), tf);
+    spec := rel.slice(0, rel.length() - 3);
+    mut allLines.pushBack("m" + idx.toText() + " := import \"" + spec + "\";");
+    idx = idx + 1;
+}
+mut allLines.pushBack("xs: List<Int> = [1, 1, 2];");
+mut allLines.pushBack("io.outputLine(true.toText(), (42).toText(), [\"a\", \"b\"].join(\",\"), xs.counts().size());");
+test.check("write all_types.lts", fs.writeText(allApp, allLines.join("\n")).ok);
+
+allTraceTs := path.join(tmpRoot, "all_ts.trace.json");
+allTraceC := path.join(tmpRoot, "all_c.trace.json");
+allCompTs := compilerTest.compileFile(tsComp, root, ["--trace-json", allTraceTs, allApp]);
+test.checkInt("all_types TS compile: " + allCompTs.stderr, 0, allCompTs.status);
+allRunTs := compilerTest.checkAndRunTs(root, allCompTs.stdout);
+test.checkInt("all_types TS run: " + allRunTs.stderr, 0, allRunTs.status);
+test.checkText("all_types TS stdout", "true 42 a,b 2\n", allRunTs.stdout);
+
+allCompC := compilerTest.compileFile(cComp, root, ["--trace-json", allTraceC, allApp]);
+test.checkInt("all_types C compile: " + allCompC.stderr, 0, allCompC.status);
+allRunC := compilerTest.compileAndRunC(allCompC.stdout, cc, "");
+test.checkInt("all_types C run: " + allRunC.stderr, 0, allRunC.status);
+test.checkText("all_types C stdout", "true 42 a,b 2\n", allRunC.stdout);
+test.check("all_types TS trace includes formattable", fs.readText(allTraceTs).text.contains("lib/type/formattable.lt"));
+test.check("all_types C trace includes formattable", fs.readText(allTraceC).text.contains("lib/type/formattable.lt"));
+
+/* 2. Relocate a #host type + mirrored builtin provider into a nested module behind a public facade on TS and C11. */
+pkgDir := path.join(tmpRoot, "reloc_pkg");
+test.check("mkdir reloc_pkg", fs.makeDir(pkgDir).ok);
+test.check("mkdir reloc_pkg/detail", fs.makeDir(path.join(pkgDir, "detail")).ok);
+test.check("mkdir reloc_pkg/builtin/detail", fs.makeDir(path.join(pkgDir, "builtin/detail")).ok);
+test.check("mkdir reloc_pkg/pub", fs.makeDir(path.join(pkgDir, "pub")).ok);
+
+test.check("write nested host module", fs.writeText(path.join(pkgDir, "detail/flag.lt"), [
+"{ Bool } := import \"type/bool\";",
+"{ String } := import \"type/string\";",
+"_fmt := import \"type/formattable\";",
+"pub Toggleable := interface {",
+"    label: fn(self: Self): String;",
+"};",
+"pub Flag := distinct #host;",
+"pub Flag.fromBool := fn(v: Bool): Self { v };",
+"pub Flag.invert := fn(me: Self): Self #host { not me };",
+"pub impl Flag as Toggleable {",
+"    label := fn(self: Self): String {",
+"        if self { \"FLAG:on\" } else { \"FLAG:off\" }",
+"    };",
+"};",
+].join("\n")).ok);
+
+test.check("write mirrored nested provider", fs.writeText(path.join(pkgDir, "builtin/detail/flag.lt"), [
+"host := import \"lite/host\";",
+"invertFast := fn(me: Flag): Flag {",
+"    if me == Flag.fromBool(true) { Flag.fromBool(false) } else { Flag.fromBool(true) }",
+"};",
+"pub provider := fn(): host.ModuleProvider {",
+"    host.ModuleProvider {",
+"        meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] },",
+"        types = [",
+"            \"Flag\" = host.scalarType(\"Bool\"),",
+"        ],",
+"        fns = [",
+"            \"Flag.invert\" = host.opLite([], \"Flag\", [host.param(\"me\", \"Self\")], \"Self\", \"invertFast\"),",
+"        ],",
+"        impls = [],",
+"    }",
+"};",
+].join("\n")).ok);
+
+test.check("write public facade", fs.writeText(path.join(pkgDir, "pub/flag.lt"), [
+"pub { Flag, Toggleable } := import \"../detail/flag\";",
+"pub import \"../detail/flag\";",
+].join("\n")).ok);
+
+relocApp := path.join(pkgDir, "main.lts");
+test.check("write reloc main.lts", fs.writeText(relocApp, [
+"io := import \"core/io\";",
+"ns := import \"./pub/flag\";",
+"{ Flag, Toggleable } := import \"./pub/flag\";",
+"_fmt := import \"type/formattable\";",
+"a := Flag.fromBool(true);",
+"b := ns.Flag.fromBool(false);",
+"c := a.invert();",
+"showTog := fn(v: Toggleable): String { v.label() };",
+"io.outputLine(a.label(), b.label(), a == b, c == b, showTog(a), showTog(c));",
+].join("\n")).ok);
+
+relocCompTs := compilerTest.compileFile(tsComp, root, [relocApp]);
+test.checkInt("reloc TS compile: " + relocCompTs.stderr, 0, relocCompTs.status);
+relocRunTs := compilerTest.checkAndRunTs(root, relocCompTs.stdout);
+test.checkInt("reloc TS run: " + relocRunTs.stderr, 0, relocRunTs.status);
+test.checkText("reloc TS stdout", "FLAG:on FLAG:off false true FLAG:on FLAG:off\n", relocRunTs.stdout);
+
+relocCompC := compilerTest.compileFile(cComp, root, [relocApp]);
+test.checkInt("reloc C compile: " + relocCompC.stderr, 0, relocCompC.status);
+relocRunC := compilerTest.compileAndRunC(relocCompC.stdout, cc, "");
+test.checkInt("reloc C run: " + relocRunC.stderr, 0, relocRunC.status);
+test.checkText("reloc C stdout", "FLAG:on FLAG:off false true FLAG:on FLAG:off\n", relocRunC.stdout);
+
+_rmTmp := fs.remove(tmpRoot);
+test.done("host-relocation");

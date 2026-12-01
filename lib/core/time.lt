@@ -3,6 +3,7 @@
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
+_fmt := import "type/formattable";
 
 /** Returns monotonic elapsed time in nanoseconds suitable for duration measurements. */
 pub monotonicNs := fn(): Int #host;

@@ -3,8 +3,6 @@
 { Unit } := import "./unit";
 { Bool } := import "./bool";
 { Int } := import "./int";
-{ String } := import "./string";
-{ Map } := import "./map";
 { Byte } := import "./uint";
 { Plus, Index, IndexMut, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
 
@@ -81,28 +79,6 @@ pub List<T>.filter := fn(values: Self, pred: fn(T): Bool): Self {
         if pred(item) { mut out.pushBack(item); }
     }
     out
-};
-
-/** Joins string list elements in order with `separator` between adjacent items (soft builtin). */
-pub List<String>.join := fn(values: Self, separator: String): String #host {
-    n := values.length();
-    if n == 0 { return ""; }
-    if n == 1 { return values[0]; }
-    var mut cur: List<String> = values;
-    loop cur.length() > 1 {
-        mut next: List<String> = [];
-        var i := 0;
-        m := cur.length();
-        loop i + 1 < m {
-            mut next.pushBack(cur[i] + separator + cur[i + 1]);
-            i += 2;
-        }
-        if i < m {
-            mut next.pushBack(cur[i]);
-        }
-        cur = next;
-    }
-    cur[0]
 };
 
 /** Returns a stable O(n log n) copy of `values` ordered by `lessOrEqual(a, b)`. */
@@ -336,16 +312,6 @@ pub sortIndicesBy := fn(count: Int, lessOrEq: IntComparator): List<Int> {
         width = width * 2;
     }
     src
-};
-
-/** Counts occurrences of each element in `values` in O(n), preserving first-seen key order. */
-pub List<T>.counts := fn(values: Self): Map<T, Int> {
-    mut out: Map<T, Int>;
-    loop values as v {
-        prev := out.getOr(v, 0);
-        mut out.set(v, prev + 1);
-    }
-    out
 };
 
 /** List concatenation conformance (`xs + ys`). */

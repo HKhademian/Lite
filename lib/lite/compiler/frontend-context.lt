@@ -18,6 +18,7 @@ trace := import "./trace-safety";
 { String } := import "type/string";
 { List } := import "type/list";
 { Map } := import "type/map";
+_fmt := import "type/formattable";
 
 /** One parsed expression matching `frontend-ir.Parsed`. */
 Parsed := alias (kind: String, code: String, intValue: Int, textValue: String, constant: Bool, next: Int);

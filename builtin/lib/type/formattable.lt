@@ -1,0 +1,21 @@
+/* Mirrored builtin provider module for `lib/type/formattable.lt`. */
+
+host := import "lite/host";
+
+/** Returns the typed host provider descriptors for `lib/type/formattable.lt`. */
+pub provider := fn(): host.ModuleProvider {
+    host.ModuleProvider {
+        meta = host.ModuleMeta {
+            targets = ["ts", "c"],
+            capabilities = [],
+        },
+        types = [],
+        fns = [
+        "Float64.toText" = host.opLinked([], "Float64", [host.param("value", "Self")], "String", "lite$floatToText"),
+        "Float32.toText" = host.opLinked([], "Float32", [host.param("value", "Self")], "String", "lite$float32ToText"),
+        "SignedInt64.toText" = host.opSoft([], "SignedInt64", [host.param("value", "Self")], "String", "lib/type/int.SignedInt64.toText"),
+        "List.join" = host.opSoft([], "List<String>", [host.param("values", "Self"), host.param("separator", "String")], "String", "lib/type/list.List.join"),
+        ],
+        impls = [],
+    }
+};

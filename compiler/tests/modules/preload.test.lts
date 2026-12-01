@@ -12,6 +12,7 @@ project := import "../../../tools/src/internal/project";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+_fmt := import "type/formattable";
 
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
@@ -607,7 +608,7 @@ userLibPkg := path.join(tmpRoot, "user_lib_pkg");
 _ul1 := fs.makeDir(userLibPkg);
 _ul2 := fs.makeDir(path.join(userLibPkg, "lib/type"));
 _ul3 := fs.makeDir(path.join(userLibPkg, "lib/core"));
-_ul4 := fs.writeText(path.join(userLibPkg, "$preload.lt"), "pub { Int } := import \"type/int\";\npub { String } := import \"type/string\";\n");
+_ul4 := fs.writeText(path.join(userLibPkg, "$preload.lt"), "pub { Int } := import \"type/int\";\npub { String } := import \"type/string\";\npub import \"type/formattable\";\n");
 _ul5 := fs.writeText(path.join(userLibPkg, "lib/type/custom.lt"), "pub answer := fn(n: Int): String { (n + 1).toText() };\n");
 _ul6 := fs.writeText(path.join(userLibPkg, "lib/core/helper.lt"), "pub tag := fn(s: String): String { \"[\"+s+\"]\" };\n");
 userLibMain := path.join(userLibPkg, "main.lts");

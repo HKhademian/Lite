@@ -26,7 +26,6 @@ pub provider := fn(): host.ModuleProvider {
             "List.$setIndex" = host.opLinked(["T"], "List<T>", [host.mutParam("values", "Self"), host.param("index", "Int"), host.param("value", "T")], "Unit", "lite$core$list$setAt:v1"),
             "List.uncheckedGet" = host.opLinked(["T"], "List<T>", [host.param("values", "Self"), host.param("index", "Int")], "T", "lite$core$list$uncheckedGet:v1"),
             "List.uncheckedSet" = host.opLinked(["T"], "List<T>", [host.mutParam("values", "Self"), host.param("index", "Int"), host.param("value", "T")], "Unit", "lite$core$list$uncheckedSet:v1"),
-            "List.join" = host.opSoft([], "List<String>", [host.param("values", "Self"), host.param("separator", "String")], "String", "lib/type/list.List.join"),
             "List.fillBytes" = host.opSoft([], "List<Byte>", [host.mutParam("dst", "Self"), host.param("offset", "Int"), host.param("length", "Int"), host.param("value", "Byte")], "Unit", "lib/type/list.List.fillBytes"),
             "List.copyBytes" = host.opSoft([], "List<Byte>", [host.mutParam("dst", "Self"), host.param("dstOffset", "Int"), host.param("src", "Self"), host.param("srcOffset", "Int"), host.param("length", "Int")], "Unit", "lib/type/list.List.copyBytes"),
             "List.indexOfByte" = host.opSoft([], "List<Byte>", [host.param("values", "Self"), host.param("needle", "Byte"), host.param("start", "Int")], "Int", "lib/type/list.List.indexOfByte"),

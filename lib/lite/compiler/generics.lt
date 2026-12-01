@@ -11,6 +11,7 @@ contexts := import "./contexts";
 { String } := import "type/string";
 { List } := import "type/list";
 { Map } := import "type/map";
+_fmt := import "type/formattable";
 
 /** Local alias for `ir.Item`. */
 Item := alias ir.Item;

@@ -10,6 +10,7 @@ io := import "core/io";
 { Array } := import "type/array";
 { List } := import "type/list";
 { Byte, UnsignedInt32, UnsignedInt64 } := import "type/uint";
+_fmt := import "type/formattable";
 
 BYTE_MAX := cast<Int>(Byte.MAX);
 BYTE_MASK_U64 := cast<UnsignedInt64>(Byte.MAX);

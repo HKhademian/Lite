@@ -12,6 +12,7 @@ project := import "../../../tools/src/internal/project";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+_fmt := import "type/formattable";
 
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
@@ -42,8 +43,10 @@ checkAsRoot := fn(relFile: String): Unit {
 checkAsRoot("lib/lite/host.lt");
 checkAsRoot("builtin/lib/core/time.lt");
 checkAsRoot("builtin/lib/type/list.lt");
+checkAsRoot("builtin/lib/type/formattable.lt");
 checkAsRoot("lib/core/time.lt");
 checkAsRoot("lib/type/list.lt");
+checkAsRoot("lib/type/formattable.lt");
 
 /* 2. Pilot stdlib bindings: core/time + List.pushBack/setAt/$setIndex/join/fillBytes + nested generic List<Row> + single open in --trace. */
 pilotApp := path.join(tmpRoot, "pilot_app.lts");
@@ -90,6 +93,7 @@ test.checkText("pilot C stdout", "10 20 a-b-c 7 true true true\n", pilotRunC.std
 pilotTraceText := fs.readText(pilotTraceTs).text;
 test.check("trace loads builtin/lib/core/time.lt once", pilotTraceText.contains("builtin/lib/core/time.lt\",\"sha256\"") and pilotTraceText.contains("\"reads\":1"));
 test.check("trace loads builtin/lib/type/list.lt once", pilotTraceText.contains("builtin/lib/type/list.lt\",\"sha256\"") and pilotTraceText.contains("\"reads\":1"));
+test.check("trace loads builtin/lib/type/formattable.lt once", pilotTraceText.contains("builtin/lib/type/formattable.lt\",\"sha256\"") and pilotTraceText.contains("\"reads\":1"));
 test.check("trace marks provider:true", pilotTraceText.contains("\"provider\":true"));
 
 /* 3. Custom package without $preload.lt: mirrored lib/x/y.lt vs x/y.lt, formal parameter rename, comptime, and overloads. */

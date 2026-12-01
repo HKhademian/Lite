@@ -1,44 +1,34 @@
-# Type-library cycle pilot
+# Type-library cycle pilot and Stage 5.4 DAG completion
 
-The `Scalar` contract now lives in the dependency-free
-[`type/ops/scalar`](lite://repo/lib/type/ops/scalar.lt) module.
-[`type/ops`](lite://repo/lib/type/ops.lt) re-exports it through a public
-selective import. [`type/unit`](lite://repo/lib/type/unit.lt) imports the
-contract directly.
+`lib/type/` now forms a strict directed acyclic graph with zero import cycles
+and no split `*/decl.lt` files. Pure type operations stay in their declaring
+module alongside the type, while cross-type operations and conformances live in
+higher-order modules (`type/ops`, `type/formattable`, and `type/collection`).
 
-## Evidence
+## Layer stack
 
-A temporary entrypoint used one namespace import per `.lt` file under
-`lib/type/`. Both generated drivers compiled it with `--trace-json`.
-Filtering the traces to edges with both endpoints under `lib/type/`,
-deduplicating resolved paths, and computing strongly connected components
-gave the same results on TS and C11.
+- **Layer 0**
+  - [`type/ops/scalar`](lite://repo/lib/type/ops/scalar.lt) — `Scalar` interface.
+  - [`type/unit`](lite://repo/lib/type/unit.lt) — `Unit`, `Never`, `impl Unit as Scalar`.
+  - [`type/bool`](lite://repo/lib/type/bool.lt) — `Bool` + `impl Bool as Scalar` (with [`builtin/lib/type/bool`](lite://repo/builtin/lib/type/bool.lt)).
+  - [`type/float`](lite://repo/lib/type/float.lt) — `Float8`..`Float64`, `Float`, `Floating`, bounds (`MIN`/`MAX`/`EPSILON`) (with [`builtin/lib/type/float`](lite://repo/builtin/lib/type/float.lt)).
+- **Layer 1**
+  - [`type/ops`](lite://repo/lib/type/ops.lt) — operator/comparison/container/number interfaces plus `Bool` and `Floating` `ops` conformances (with [`builtin/lib/type/ops`](lite://repo/builtin/lib/type/ops.lt)).
+- **Layer 2**
+  - [`type/int`](lite://repo/lib/type/int.lt) — `SignedInt1`..`SignedInt64`, `Int*`, bounds, checked/bitwise ops (no `String` or `Formattable` imports).
+  - [`type/uint`](lite://repo/lib/type/uint.lt) — `UnsignedInt1`..`UnsignedInt64`, `Nibble`, `Byte`, bounds, bit/wide arithmetic ops (no `String` or `Formattable` imports).
+- **Layer 3**
+  - [`type/list`](lite://repo/lib/type/list.lt) — `List<T>` core operations and `ops` conformances (no `String` or `Map` imports).
+- **Layer 4**
+  - [`type/map`](lite://repo/lib/type/map.lt) — `Map<K, V>`.
+  - [`type/slice`](lite://repo/lib/type/slice.lt) — `Slice<T>`.
+  - [`type/string`](lite://repo/lib/type/string.lt) — `String` core/UTF/parsing operations, `String.toText`, and `ops` conformances (no `Formattable` import).
+- **Layer 5**
+  - [`type/formattable`](lite://repo/lib/type/formattable.lt) — `Formattable`, `Debug`, `format`, `debug`, `.toText()` for `Bool`/`Float*`/`SignedInt64`/`UnsignedInt64`, `List<String>.join`, and scalar/`String` `Formattable`/`Debug` conformances (with [`builtin/lib/type/formattable`](lite://repo/builtin/lib/type/formattable.lt)).
+  - [`type/collection`](lite://repo/lib/type/collection.lt) — collection barrel plus `List<T>.counts` (`Map<T, Int>`).
+  - [`$preload`](lite://repo/lib/$preload.lt) — exports `type/formattable` alongside `type/scalar`, `type/collection`, `type/option`, and `type/error` for default-preload projects.
 
-- Before the move, 28 type files had 124 resolved edges. The one cyclic
-  component included `bool`, `float`, `formattable`, `int`, `list`, `map`,
-  `ops`, `slice`, `string`, `uint`, and `unit`. Unit's only edge to another
-  type module was `unit → ops`.
-- After the move, 29 type files had 125 resolved edges. `unit → ops/scalar`
-  and `ops → ops/scalar` replace `unit → ops`. The cyclic component drops
-  to ten modules.
+## Verification
 
-The [grouping interface tests](lite://repo/compiler/tests/codegen/grouping-interfaces-stdlib.test.lts)
-exercise `Unit as Scalar` through the `type/ops` and `type/scalar` exports
-and the original contract. They also reject an unrelated record. The pilot
-uses type-only generic arguments for the `Unit` conformance check. Both
-the baseline and the pilot emit a named `void` parameter in C11 when the
-test passes `()` as a generic function argument.
-
-## Remaining edges
-
-- `list → map` includes `List.counts`, which returns a `Map`.
-- `map → list` includes `Map.keys` and `Map.values`, which return lists.
-- `string`, `int`, `uint`, and `float` have text and numeric dependencies.
-  `string → list` also supports text encoding and decoding. The `slice`
-  and `formattable` modules connect these declarations to container and
-  formatting contracts.
-
-The remaining component still uses the compiler's cycle handling. Moving
-method APIs across public facades requires preserving scoped extensions and
-transitive conformances. Moving bodyless host types requires a verified
-binding that follows the declaration to its new module.
+- [Host relocation and DAG tests](lite://repo/compiler/tests/codegen/host-relocation.test.lts) verify zero cycles across all `.lt` files under `lib/type/` on both TS and C11, and verify relocating a `#host` type and its mirrored `builtin/` provider into a nested module behind a public facade.
+- [Builtin provider tests](lite://repo/compiler/tests/codegen/builtin-providers.test.lts) and [builtin selection tests](lite://repo/compiler/tests/codegen/builtin-selection.test.lts) verify mode selection, `--builtin-replace`, comptime evaluation, and trace provenance across the refactored modules.

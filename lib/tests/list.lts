@@ -5,6 +5,7 @@ test := import "core/test";
 { String } := import "type/string";
 { Array } := import "type/array";
 { List } := import "type/list";
+_fmt := import "type/formattable";
 
 texts: List<String> = ["a", "b", "c"];
 test.checkInt("list index text", 1, texts.indexOf("b"));

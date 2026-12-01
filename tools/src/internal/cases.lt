@@ -15,6 +15,7 @@ streams := import "./streams";
 { String } := import "type/string";
 { List } := import "type/list";
 { Set } := import "type/set";
+_fmt := import "type/formattable";
 
 CASE_KIND_TOOL := "tool";
 CASE_KIND_FEATURE := "feature";

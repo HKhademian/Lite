@@ -13,6 +13,7 @@ types := import "./frontend-types";
 { String } := import "type/string";
 { List } := import "type/list";
 { Set } := import "type/set";
+_fmt := import "type/formattable";
 
 /** One local visible to later statements matching `frontend-ir.Local`. */
 Local := alias (name: String, runtime: String, kind: String, mutable: Bool, writable: Bool, depth: Int, constant: Bool, code: String, intValue: Int, textValue: String, initState: String);

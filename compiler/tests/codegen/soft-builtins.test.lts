@@ -13,6 +13,7 @@ project := import "../../../tools/src/internal/project";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+_fmt := import "type/formattable";
 
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
@@ -483,7 +484,7 @@ test.check("itPure omits wordAt", not itPure.code.contains("function lite$textWo
 test.check("itPure omits trim", not itPure.code.contains("function lite$textTrim("));
 test.check("itPure omits skipWhile", not itPure.code.contains("function lite$textSkipWhile("));
 
-itIntPure := compileCheckVariant(intTextSrc, "main.lts", ["--builtin-mode", "type/int=pure"], "type/int=pure");
+itIntPure := compileCheckVariant(intTextSrc, "main.lts", ["--builtin-mode", "type/formattable=pure"], "type/formattable=pure");
 test.checkText("itIntPure matches", itPure.stdout, itIntPure.stdout);
 test.check("itIntPure omits String(lite_value)", not itIntPure.code.contains("String(lite_value)"));
 test.check("itIntPure keeps wordAt", itIntPure.code.contains("function lite$textWordAt("));
@@ -496,7 +497,7 @@ test.check("itWordPure keeps startsWithAt", itWordPure.code.contains("function l
 itIdxPure := compileCheckVariant(intTextSrc, "main.lts", ["--builtin-mode", "type/string:String.indexOf=pure"], "type/string:String.indexOf=pure");
 test.checkText("itIdxPure matches", itPure.stdout, itIdxPure.stdout);
 
-itJoinPure := compileCheckVariant(intTextSrc, "main.lts", ["--builtin-mode", "type/list:List.join=pure"], "type/list:List.join=pure");
+itJoinPure := compileCheckVariant(intTextSrc, "main.lts", ["--builtin-mode", "type/formattable:List.join=pure"], "type/formattable:List.join=pure");
 test.checkText("itJoinPure matches", itPure.stdout, itJoinPure.stdout);
 
 cryptoParitySrc := [

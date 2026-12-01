@@ -29,6 +29,7 @@ builtinProvider := import "./builtin-provider";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
+_fmt := import "type/formattable";
 
 /** Transparent type alias matching `frontend-ir.AliasDecl`. */
 AliasDecl := alias (name: String, target: String, at: Int, end: Int, depth: Int);
@@ -3119,7 +3120,7 @@ evalMethodCall := fn(source: String, methodName: String, recvId: Int, recvName: 
             var di := 0;
             loop di < ctFnDefs.length() {
                 d := ctFnDefs[di];
-                if d.isReplaced and d.name == "SignedInt64.toText" and d.moduleIdentity == "lite.type.int.v1" {
+                if d.isReplaced and d.name == "SignedInt64.toText" and (d.moduleIdentity == "lite.type.formattable.v1" or d.moduleIdentity == "lite.type.int.v1") {
                     repIdx = di;
                     break;
                 }

@@ -15,6 +15,7 @@ rand := import "math/random";
 { Int } := import "type/int";
 { String } := import "type/string";
 { Error } := import "type/error";
+_fmt := import "type/formattable";
 
 /* 1. Reader, BufferedReader, Seeker, Closer on ByteReader & io.Reader */
 mut br := ByteReader.fromText("alpha\r\nbeta\ngamma");

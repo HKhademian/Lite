@@ -13,6 +13,7 @@ project := import "./internal/project";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+_fmt := import "type/formattable";
 
 splitNonEmptyLines := fn(raw: String): List<String> {
     mut lines: List<String> = [];

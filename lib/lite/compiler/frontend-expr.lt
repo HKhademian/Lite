@@ -31,6 +31,7 @@ tb := import "core/text-builder";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
+_fmt := import "type/formattable";
 
 /** One parsed expression matching `frontend-ir.Parsed`. */
 Parsed := alias (kind: String, code: String, intValue: Int, textValue: String, constant: Bool, next: Int);

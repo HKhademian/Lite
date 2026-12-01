@@ -1,5 +1,10 @@
-/* Standard display (`Formattable`) and diagnostic (`Debug`) text-formatting contracts. */
+/* Standard display (`Formattable`), diagnostic (`Debug`), scalar formatting, and text joining operations. */
 
+{ Bool } := import "./bool";
+{ Int, SignedInt64, SignedInteger } := import "./int";
+{ UnsignedInt64, UnsignedInteger } := import "./uint";
+{ Float32, Float64, Floating } := import "./float";
+{ List } := import "./list";
 { String } := import "./string";
 
 /** Human-readable display formatting contract. */
@@ -20,4 +25,143 @@ pub format := fn(value: Formattable): String {
 /** Formats any `Debug` value into a diagnostic representation. */
 pub debug := fn(value: Debug): String {
     value.toDebug()
+};
+
+/** Converts one `0..9` digit value into its ASCII numeral string. */
+decimalDigitChar := fn(digit: Int): String {
+    match {
+        digit == 0 { "0" }
+        digit == 1 { "1" }
+        digit == 2 { "2" }
+        digit == 3 { "3" }
+        digit == 4 { "4" }
+        digit == 5 { "5" }
+        digit == 6 { "6" }
+        digit == 7 { "7" }
+        digit == 8 { "8" }
+        _ { "9" }
+    }
+};
+
+/** Formats one `Bool` as `"true"` or `"false"`. */
+pub Bool.toText := fn(value: Self): String {
+    if value { "true" } else { "false" }
+};
+
+pub impl Bool as Formattable;
+
+pub impl Bool as Debug {
+    toDebug := fn(self: Self): String { self.toText() };
+};
+
+/** Formats one 64-bit IEEE-754 `Float64` (`Float`) as shortest round-trip decimal text (`-0.0` formats as `"0"`). */
+pub Float64.toText := fn(value: Self): String #host;
+
+/** Formats one 32-bit IEEE-754 `Float32` as shortest round-trip decimal text (`-0.0` formats as `"0"`). */
+pub Float32.toText := fn(value: Self): String #host;
+
+pub impl Floating as Formattable {
+    toText := fn(self: Self): String { Float64.toText(cast<Float64>(self)) };
+};
+
+pub impl Floating as Debug {
+    toDebug := fn(self: Self): String { Float64.toText(cast<Float64>(self)) };
+};
+
+/** Formats one signed 64-bit `SignedInt64` as decimal text (soft builtin). */
+pub SignedInt64.toText := fn(value: Self): String #host {
+    if value == 0 { return "0"; }
+    if value == SignedInt64.MIN { return "-9223372036854775808"; }
+    if value < 0 { return "-" + self(-value); }
+    var remaining := value;
+    var digits := "";
+    loop remaining > 0 {
+        digit := remaining % 10;
+        digits = decimalDigitChar(digit) + digits;
+        remaining = remaining / 10;
+    }
+    digits
+};
+
+pub impl SignedInteger as Formattable {
+    toText := fn(self: Self): String { SignedInt64.toText(cast<SignedInt64>(self)) };
+};
+
+pub impl SignedInteger as Debug {
+    toDebug := fn(self: Self): String { SignedInt64.toText(cast<SignedInt64>(self)) };
+};
+
+/** Formats one 64-bit unsigned `UnsignedInt64` as base-10 text. */
+pub UnsignedInt64.toText := fn(value: Self): String {
+    if value == 0 { return "0"; }
+    ten: UnsignedInt64 = 10;
+    var current := value;
+    var out := "";
+    loop current > 0 {
+        rem := current % ten;
+        idx := cast<Int>(rem);
+        out = decimalDigitChar(idx) + out;
+        current = current / ten;
+    }
+    out
+};
+
+pub impl UnsignedInteger as Formattable {
+    toText := fn(self: Self): String { UnsignedInt64.toText(cast<UnsignedInt64>(self)) };
+};
+
+pub impl UnsignedInteger as Debug {
+    toDebug := fn(self: Self): String { UnsignedInt64.toText(cast<UnsignedInt64>(self)) };
+};
+
+quoteDebugString := fn(s: String): String {
+    var out := "\"";
+    n := s.length();
+    loop 0..n as i {
+        ch := s.at(i);
+        if ch == "\\" {
+            out = out + "\\\\";
+        } else if ch == "\"" {
+            out = out + "\\\"";
+        } else if ch == "\n" {
+            out = out + "\\n";
+        } else if ch == "\r" {
+            out = out + "\\r";
+        } else if ch == "\t" {
+            out = out + "\\t";
+        } else {
+            out = out + ch;
+        }
+    }
+    out + "\""
+};
+
+pub impl String as Formattable {
+    toText := fn(self: Self): String { self };
+};
+
+pub impl String as Debug {
+    toDebug := fn(self: Self): String { quoteDebugString(self) };
+};
+
+/** Joins string list elements in order with `separator` between adjacent items (soft builtin). */
+pub List<String>.join := fn(values: Self, separator: String): String #host {
+    n := values.length();
+    if n == 0 { return ""; }
+    if n == 1 { return values[0]; }
+    var mut cur: List<String> = values;
+    loop cur.length() > 1 {
+        mut next: List<String> = [];
+        var i := 0;
+        m := cur.length();
+        loop i + 1 < m {
+            mut next.pushBack(cur[i] + separator + cur[i + 1]);
+            i += 2;
+        }
+        if i < m {
+            mut next.pushBack(cur[i]);
+        }
+        cur = next;
+    }
+    cur[0]
 };

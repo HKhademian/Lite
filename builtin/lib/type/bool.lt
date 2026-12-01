@@ -13,10 +13,6 @@ pub provider := fn(): host.ModuleProvider {
             "Bool" = host.scalarType("Bool"),
         ],
         fns = [],
-        impls = [
-            host.hostImpl([], "Bool", "Equatable", "$hostimpl:Equatable"),
-            host.hostImpl([], "Bool", "Cloneable", "$hostimpl:Cloneable"),
-            host.hostImpl([], "Bool", "Defaultable", "$hostimpl:Defaultable"),
-        ],
+        impls = [],
     }
 };

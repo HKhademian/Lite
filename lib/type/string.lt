@@ -6,7 +6,6 @@
 { Byte } := import "./uint";
 { List } := import "./list";
 { Plus, Ordering, Equatable, Comparable, Cloneable, Defaultable, Scalar } := import "./ops";
-{ Formattable, Debug } := import "./formattable";
 sliceLib := import "./slice";
 
 /** Host-provided immutable UTF-8 scalar string primitive. */
@@ -106,6 +105,32 @@ pub String.utf16Encode := fn(text: Self): List<Int> {
     out
 };
 
+formatIntText := fn(value: Int): String {
+    if value == 0 { return "0"; }
+    if value == -9223372036854775808 { return "-9223372036854775808"; }
+    if value < 0 { return "-" + self(-value); }
+    var remaining := value;
+    var digits := "";
+    loop remaining > 0 {
+        digit := remaining % 10;
+        ch := match {
+            digit == 0 { "0" }
+            digit == 1 { "1" }
+            digit == 2 { "2" }
+            digit == 3 { "3" }
+            digit == 4 { "4" }
+            digit == 5 { "5" }
+            digit == 6 { "6" }
+            digit == 7 { "7" }
+            digit == 8 { "8" }
+            _ { "9" }
+        };
+        digits = ch + digits;
+        remaining = remaining / 10;
+    }
+    digits
+};
+
 /** Decodes UTF-16 `0..65535` code units to text, rejecting out-of-range values or unpaired surrogates. */
 pub String.fromUtf16Strict := fn(units: List<Int>): (ok: Bool, text: Self, error: String) {
     count := units.length();
@@ -114,7 +139,7 @@ pub String.fromUtf16Strict := fn(units: List<Int>): (ok: Bool, text: Self, error
     loop index < count {
         code := units[index];
         if code < 0 or code > UTF16_BMP_MAX {
-            return (ok = false, text = "", error = "UTF-16 code unit outside 0..65535: " + code.toText());
+            return (ok = false, text = "", error = "UTF-16 code unit outside 0..65535: " + formatIntText(code));
         }
         if code >= UTF16_HIGH_SURROGATE_START and code <= UTF16_HIGH_SURROGATE_END {
             if index + 1 >= count {
@@ -175,7 +200,7 @@ utf8DecodeInternal := fn(bytes: List<Int>, strict: Bool): (ok: Bool, text: Strin
         b := bytes[index];
         if b < 0 or b > BYTE_MAX {
             if strict {
-                return (ok = false, text = "", error = "byte value outside 0..255: " + b.toText());
+                return (ok = false, text = "", error = "byte value outside 0..255: " + formatIntText(b));
             }
             if needed > 0 {
                 mut points.pushBack(UNICODE_REPLACEMENT_CHAR);
@@ -734,29 +759,21 @@ pub String.replaceAll := fn(source: Self, needle: Self, replacement: Self): Self
         hit = source.indexOf(needle, pos);
     }
     if pos < srcLen { mut parts.pushBack(source.slice(pos, srcLen)); }
-    parts.join("")
-};
-
-quoteDebugString := fn(s: String): String {
-    var out := "\"";
-    n := s.length();
-    loop 0..n as i {
-        ch := s.at(i);
-        if ch == "\\" {
-            out = out + "\\\\";
-        } else if ch == "\"" {
-            out = out + "\\\"";
-        } else if ch == "\n" {
-            out = out + "\\n";
-        } else if ch == "\r" {
-            out = out + "\\r";
-        } else if ch == "\t" {
-            out = out + "\\t";
-        } else {
-            out = out + ch;
+    var mut cur: List<String> = parts;
+    loop cur.length() > 1 {
+        mut next: List<String> = [];
+        var i := 0;
+        m := cur.length();
+        loop i + 1 < m {
+            mut next.pushBack(cur[i] + cur[i + 1]);
+            i += 2;
         }
+        if i < m {
+            mut next.pushBack(cur[i]);
+        }
+        cur = next;
     }
-    out + "\""
+    cur[0]
 };
 
 pub impl String as Scalar {};
@@ -777,11 +794,3 @@ pub impl String as Comparable {
 
 pub impl String as Cloneable #host;
 pub impl String as Defaultable #host;
-
-pub impl String as Formattable {
-    toText := fn(self: Self): String { self };
-};
-
-pub impl String as Debug {
-    toDebug := fn(self: Self): String { quoteDebugString(self) };
-};

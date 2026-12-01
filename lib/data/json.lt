@@ -10,6 +10,7 @@ text := import "type/string";
 { List } := import "type/list";
 { Option } := import "type/option";
 { Error } := import "type/error";
+_fmt := import "type/formattable";
 
 /** Top-level value classification at a JSON token offset. */
 pub JsonKind := enum {

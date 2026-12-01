@@ -6,6 +6,7 @@ fs := import "core/file";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+_fmt := import "type/formattable";
 
 /** Structured result of checking or formatting a file on disk. */
 pub FormatFileResult := record {

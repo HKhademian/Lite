@@ -19,6 +19,7 @@ modules := import "./modules";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
+_fmt := import "type/formattable";
 
 Local := alias ir.Local;
 FunctionInfo := alias ir.FunctionInfo;

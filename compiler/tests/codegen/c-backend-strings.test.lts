@@ -10,6 +10,7 @@ diag := import "core/diag";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
+_fmt := import "type/formattable";
 
 assert := fn(cond: Bool, msg: String): Unit {
     if not cond { diag.fail("", "c-backend-strings failed: " + msg); }

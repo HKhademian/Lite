@@ -9,6 +9,7 @@ json := import "data/json";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+_fmt := import "type/formattable";
 
 isIdentChar := fn(ch: String): Bool {
     ch.isDigit() or ch.isAsciiLetter() or ch == "-"

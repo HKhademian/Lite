@@ -16,6 +16,7 @@ release := import "./internal/release";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+_fmt := import "type/formattable";
 
 formatNsAsMsJson := fn(nsRaw: Int): String {
     ns := if nsRaw < 0 { 0 } else { nsRaw };

@@ -13,6 +13,7 @@ project := import "../../../tools/src/internal/project";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+_fmt := import "type/formattable";
 
 emptyBytes := fn(): List<Int> {
     xs: List<Int> = [];

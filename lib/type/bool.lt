@@ -1,30 +1,8 @@
-/* Built-in `Bool` type, operations, and standard conformances. */
+/* Built-in `Bool` type declaration. */
 
-{ Ordering, Equatable, Comparable, Cloneable, Defaultable, Scalar } := import "./ops";
-{ String } := import "./string";
-{ Formattable, Debug } := import "./formattable";
+{ Scalar } := import "./ops/scalar";
 
 /** Host-provided boolean primitive (`true` or `false`). */
 pub Bool := distinct #host;
 
-/** Formats one `Bool` as `"true"` or `"false"`. */
-pub Bool.toText := fn(value: Self): String {
-    if value { "true" } else { "false" }
-};
-
 pub impl Bool as Scalar {};
-pub impl Bool as Equatable #host;
-
-pub impl Bool as Comparable {
-    cmp := fn(self: Self, other: Self): Ordering {
-        if self == other { Ordering.Equal } else if not self { Ordering.Less } else { Ordering.Greater }
-    };
-};
-
-pub impl Bool as Cloneable #host;
-pub impl Bool as Defaultable #host;
-pub impl Bool as Formattable;
-
-pub impl Bool as Debug {
-    toDebug := fn(self: Self): String { self.toText() };
-};

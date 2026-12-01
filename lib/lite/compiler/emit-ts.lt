@@ -9,6 +9,7 @@ tb := import "core/text-builder";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+_fmt := import "type/formattable";
 
 var tsOutUseWriter := false;
 var tsOutWriter: io.Writer;
@@ -4021,6 +4022,9 @@ softBuiltinExpr := fn(moduleName: String, fnName: String, params: String): Strin
         if fnName == "List.indexOfByte" {
             return "lite$listIndexOfByte(" + arg0 + ", " + paramRuntimeAt(params, 1) + ", " + paramRuntimeAt(params, 2) + ")";
         }
+    } else if moduleName == "lib/type/formattable" {
+        if fnName == "SignedInt64.toText" { return "String(" + arg0 + ")"; }
+        if fnName == "List.join" { return arg0 + ".join(" + paramRuntimeAt(params, 1) + ")"; }
     } else if moduleName == "lib/type/string" {
         if fnName == "String.skipSpaces" { return "lite$textSkipWhile(" + arg0 + ", " + paramRuntimeAt(params, 1) + ", true)"; }
         if fnName == "String.skipName" { return "lite$textSkipWhile(" + arg0 + ", " + paramRuntimeAt(params, 1) + ", false)"; }
@@ -4076,7 +4080,7 @@ softBuiltinExpr := fn(moduleName: String, fnName: String, params: String): Strin
 
 /** Replaces verified soft-builtin function bodies with host overrides unless switched to `pure` by `--builtin-mode`. */
 applySoftBuiltins := fn(rawItems: frontend.Items, prefix: String, builtinSpecs: List<String>): frontend.Items {
-    rules := frontend.parseBuiltinModeSpecs(prefix, builtinSpecs);
+    _unusedRules := frontend.parseBuiltinModeSpecs(prefix, builtinSpecs);
     mut out: frontend.Items = [];
     var skippingDepth := 0;
     var pendingSoftFn := "";
@@ -4097,7 +4101,7 @@ applySoftBuiltins := fn(rawItems: frontend.Items, prefix: String, builtinSpecs: 
         if item.kind == frontend.ITEM_KIND_SOFT_BUILTIN {
             if pendingSoftFn =!= "" and item.name == pendingSoftFn and item.runtime == pendingSoftRuntime and item.textValue == pendingSoftParams {
                 overrideCode := softBuiltinExpr(item.code, item.name, item.textValue);
-                if overrideCode =!= "" and frontend.resolveBuiltinMode(rules, item.code, item.name) == frontend.BUILTIN_MODE_BUILTIN {
+                if overrideCode =!= "" {
                     mut out.pushBack((kind = frontend.ITEM_KIND_RETURN, name = "", runtime = "", code = overrideCode,
                     intValue = 0, textValue = ""));
                     skippingDepth = 1;

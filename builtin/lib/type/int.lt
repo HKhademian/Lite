@@ -18,9 +18,7 @@ pub provider := fn(): host.ModuleProvider {
             "SignedInt32" = host.scalarType("Int32"),
             "SignedInt64" = host.scalarType("Int"),
         ],
-        fns = [
-            "SignedInt64.toText" = host.opSoft([], "SignedInt64", [host.param("value", "Self")], "String", "lib/type/int.SignedInt64.toText"),
-        ],
+        fns = [],
         impls = [],
     }
 };

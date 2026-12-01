@@ -14,6 +14,7 @@ pkgLookup := import "lite/compiler/package-lookup";
 { String } := import "type/string";
 { List } := import "type/list";
 { Map } := import "type/map";
+_fmt := import "type/formattable";
 
 /** Result returned by `buildCompiler`. */
 pub CompilerBuildResult := record {

@@ -2,9 +2,7 @@
 
 { Bool } := import "./bool";
 { Int } := import "./int";
-{ String } := import "./string";
 { Integer } := import "./ops";
-{ Formattable, Debug } := import "./formattable";
 
 /** Host-provided 1-bit unsigned integer primitive (`0..1`). */
 pub UnsignedInt1 := distinct #host;
@@ -78,42 +76,6 @@ pub UnsignedInteger.MAX: Self := comptime {
         i = i + 1;
     }
     cast<Self>(acc)
-};
-
-/** Converts one `0..9` digit value into its ASCII numeral string. */
-digitChar := fn(digit: Int): String {
-    match {
-        digit == 0 { "0" }
-        digit == 1 { "1" }
-        digit == 2 { "2" }
-        digit == 3 { "3" }
-        digit == 4 { "4" }
-        digit == 5 { "5" }
-        digit == 6 { "6" }
-        digit == 7 { "7" }
-        digit == 8 { "8" }
-        _ { "9" }
-    }
-};
-
-/** Formats one 64-bit unsigned `UnsignedInt64` as base-10 text. */
-pub UnsignedInt64.toText := fn(value: Self): String {
-    if value == 0 { return "0"; }
-    ten: UnsignedInt64 = 10;
-    var current := value;
-    var out := "";
-    loop current > 0 {
-        rem := current % ten;
-        idx := cast<Int>(rem);
-        out = digitChar(idx) + out;
-        current = current / ten;
-    }
-    out
-};
-
-/** Formats any narrow unsigned integer width (`UnsignedInt1`..`UnsignedInt32`) as base-10 text. */
-pub UnsignedInteger.toText := fn(value: Self): String {
-    UnsignedInt64.toText(cast<UnsignedInt64>(value))
 };
 
 /** Returns the count of leading zero bits in `value` (`32` when zero). */
@@ -262,12 +224,4 @@ pub UnsignedInt64.subWithBorrow := fn(a: Self, b: Self, borrow: Bool): (diff: Se
     d2 := d1.wrappingSub(bIn);
     b2 := d1 < bIn;
     (diff = d2, borrow = b1 or b2)
-};
-
-pub impl UnsignedInteger as Formattable {
-    toText := fn(self: Self): String { self.toText() };
-};
-
-pub impl UnsignedInteger as Debug {
-    toDebug := fn(self: Self): String { self.toText() };
 };

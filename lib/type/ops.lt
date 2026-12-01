@@ -2,7 +2,7 @@
 
 { Unit } := import "./unit";
 { Bool } := import "./bool";
-{ Float } := import "./float";
+{ Float, Floating } := import "./float";
 pub { Scalar } := import "./ops/scalar";
 
 /** Binary addition contract (`+`, `+=`). */
@@ -204,5 +204,31 @@ pub impl Ordering as Comparable {
             Ordering.Equal { other.reverse() }
             Ordering.Greater { if other.isGreater() { Ordering.Equal } else { Ordering.Greater } }
         }
+    };
+};
+
+pub impl Bool as Equatable #host;
+
+pub impl Bool as Comparable {
+    cmp := fn(self: Self, other: Self): Ordering {
+        if self == other { Ordering.Equal } else if not self { Ordering.Less } else { Ordering.Greater }
+    };
+};
+
+pub impl Bool as Cloneable #host;
+pub impl Bool as Defaultable #host;
+
+pub impl Floating as SignedNumber {};
+
+pub impl Floating as Comparable {
+    cmp := fn(self: Self, other: Self): Ordering {
+        aNaN := self =!= self;
+        bNaN := other =!= other;
+        if aNaN and bNaN { Ordering.Equal }
+        else if aNaN { Ordering.Greater }
+        else if bNaN { Ordering.Less }
+        else if self < other { Ordering.Less }
+        else if self > other { Ordering.Greater }
+        else { Ordering.Equal }
     };
 };

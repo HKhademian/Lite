@@ -29,6 +29,7 @@ io := import "core/io";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
+_fmt := import "type/formattable";
 
 /** Shared restricted front-end. */
 

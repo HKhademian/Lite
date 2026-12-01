@@ -1,9 +1,7 @@
 /* Built-in signed integer types (`SignedInt1`..`SignedInt64`, `Int1`..`Int64`, `SignedInt`, `Int`), bounds, and operations. */
 
 { Bool } := import "./bool";
-{ String } := import "./string";
 { Integer, SignedNumber } := import "./ops";
-{ Formattable, Debug } := import "./formattable";
 
 /** Host-provided 1-bit signed integer primitive (`-1..0`). */
 pub SignedInt1 := distinct #host;
@@ -175,48 +173,4 @@ pub SignedInt64.floorMod := fn(left: Self, right: Self): (value: Self, ok: Bool)
 pub SignedInt64.checkedNeg := fn(value: Self): (value: Self, ok: Bool) {
     if value == SignedInt64.MIN { return (value = 0, ok = false); }
     (value = -value, ok = true)
-};
-
-/** Converts one `0..9` digit value into its ASCII numeral string. */
-digitChar := fn(digit: Int): String {
-    match {
-        digit == 0 { "0" }
-        digit == 1 { "1" }
-        digit == 2 { "2" }
-        digit == 3 { "3" }
-        digit == 4 { "4" }
-        digit == 5 { "5" }
-        digit == 6 { "6" }
-        digit == 7 { "7" }
-        digit == 8 { "8" }
-        _ { "9" }
-    }
-};
-
-/** Formats one signed 64-bit `SignedInt64` as decimal text (soft builtin). */
-pub SignedInt64.toText := fn(value: Self): String #host {
-    if value == 0 { return "0"; }
-    if value == SignedInt64.MIN { return "-9223372036854775808"; }
-    if value < 0 { return "-" + self(-value); }
-    var remaining := value;
-    var digits := "";
-    loop remaining > 0 {
-        digit := remaining % 10;
-        digits = digitChar(digit) + digits;
-        remaining = remaining / 10;
-    }
-    digits
-};
-
-/** Formats any narrow signed integer width (`SignedInt1`..`SignedInt32`) as base-10 text. */
-pub SignedInteger.toText := fn(value: Self): String {
-    SignedInt64.toText(cast<SignedInt64>(value))
-};
-
-pub impl SignedInteger as Formattable {
-    toText := fn(self: Self): String { self.toText() };
-};
-
-pub impl SignedInteger as Debug {
-    toDebug := fn(self: Self): String { self.toText() };
 };

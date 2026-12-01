@@ -13,6 +13,7 @@ query := import "lite/compiler/query";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+_fmt := import "type/formattable";
 
 parseQueryLineCol := fn(raw: String): (ok: Bool, line: Int, column: Int) {
     colon := raw.indexOf(":", 0);

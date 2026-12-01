@@ -17,6 +17,7 @@ corpus := import "./corpus";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+_fmt := import "type/formattable";
 
 /** Parses non-negative JSON decimal ms text (e.g. `12.345`) into rounded integer microseconds. */
 pub parseMsToMicros := fn(source: String, objPos: Int, key: String): (ok: Bool, micros: Int) {

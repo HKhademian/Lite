@@ -17,6 +17,7 @@ builtinProvider := import "./builtin-provider";
 { List } := import "type/list";
 { Set } := import "type/set";
 { Map } := import "type/map";
+_fmt := import "type/formattable";
 /* Initial source graph traversal for the generated TypeScript compiler. */
 
 /** True when the graph has entered one canonical source path. */

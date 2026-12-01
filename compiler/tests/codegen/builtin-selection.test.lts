@@ -11,6 +11,7 @@ project := import "../../../tools/src/internal/project";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+_fmt := import "type/formattable";
 
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
@@ -68,12 +69,15 @@ checkAsRoot := fn(relFile: String): Unit {
 };
 checkAsRoot("builtin/lib/type/int.lt");
 checkAsRoot("lib/type/int.lt");
+checkAsRoot("builtin/lib/type/formattable.lt");
+checkAsRoot("lib/type/formattable.lt");
 
 /* 2. SignedInt64.toText modes + --trace-json selections across default, pure, module, dotted/colon decl, and override. */
 intApp := path.join(tmpRoot, "int_modes.lts");
 test.check("write int_modes.lts", fs.writeText(intApp, [
     "io := import \"core/io\";",
     "{ Int, SignedInt64 } := import \"type/int\";",
+    "_fmt := import \"type/formattable\";",
     "io.outputLine(SignedInt64.toText(42), (-7).toText(), Int.toText(0));",
 ].join("\n")).ok);
 
@@ -100,10 +104,10 @@ checkModeSelection := fn(label: String, modeOpts: List<String>, expDeclMode: Str
 emptyOpts: List<String> = [];
 checkModeSelection("int_default", emptyOpts, "builtin", "builtin:");
 checkModeSelection("int_proj_pure", ["--builtin-mode", "pure"], "pure", "pure\"");
-checkModeSelection("int_mod_pure", ["--builtin-mode", "type/int=pure"], "pure", "pure\"");
-checkModeSelection("int_decl_colon_pure", ["--builtin-mode", "type/int:SignedInt64.toText=pure"], "pure", "pure\"");
-checkModeSelection("int_decl_dot_pure", ["--builtin-mode", "type/int.SignedInt64.toText=pure"], "pure", "pure\"");
-checkModeSelection("int_override_builtin", ["--builtin-mode", "pure", "--builtin-mode", "type/int:SignedInt64.toText=builtin"], "builtin", "builtin:");
+checkModeSelection("int_mod_pure", ["--builtin-mode", "type/formattable=pure"], "pure", "pure\"");
+checkModeSelection("int_decl_colon_pure", ["--builtin-mode", "type/formattable:SignedInt64.toText=pure"], "pure", "pure\"");
+checkModeSelection("int_decl_dot_pure", ["--builtin-mode", "type/formattable.SignedInt64.toText=pure"], "pure", "pure\"");
+checkModeSelection("int_override_builtin", ["--builtin-mode", "pure", "--builtin-mode", "type/formattable:SignedInt64.toText=builtin"], "builtin", "builtin:");
 
 /* 3. Permitted --builtin-replace on SignedInt64.toText: direct, method, aliases, renamed import, barrel re-export, and comptime. */
 repDir := path.join(tmpRoot, "replace_int");
@@ -132,12 +136,14 @@ test.check("write rep_to_text.lt", fs.writeText(repProvider, [
 barrelMod := path.join(repDir, "barrel.lt");
 test.check("write barrel.lt", fs.writeText(barrelMod, [
     "pub { SignedInt64, Int, Int64 } := import \"type/int\";",
+    "pub import \"type/formattable\";",
 ].join("\n")).ok);
 
 repApp := path.join(repDir, "rep_app.lts");
 test.check("write rep_app.lts", fs.writeText(repApp, [
     "io := import \"core/io\";",
     "{ Int, Int64, SignedInt64, S64 = SignedInt64 } := import \"type/int\";",
+    "_fmt := import \"type/formattable\";",
     "bar := import \"./barrel\";",
     "ctDirect := comptime { SignedInt64.toText(42) };",
     "ctMethod := comptime { (42).toText() };",
@@ -159,8 +165,8 @@ repTraceTs := path.join(tmpRoot, "rep_ts.trace.json");
 repTraceC := path.join(tmpRoot, "rep_c.trace.json");
 runDualWithArgs(
     "int_replace",
-    ["--trace-json", repTraceTs, "--builtin-replace", "type/int:SignedInt64.toText=" + repProvider, repApp],
-    ["--trace-json", repTraceC, "--builtin-replace", "type/int.SignedInt64.toText=" + repProvider, repApp],
+    ["--trace-json", repTraceTs, "--builtin-replace", "type/formattable:SignedInt64.toText=" + repProvider, repApp],
+    ["--trace-json", repTraceC, "--builtin-replace", "type/formattable.SignedInt64.toText=" + repProvider, repApp],
     "R42 R42 R42 R42 R42 R42 R42 R42 R42\n"
 );
 
@@ -182,8 +188,8 @@ test.check("write pure_skip.lts", fs.writeText(pureSkipApp, [
 ].join("\n")).ok);
 runDualWithArgs(
     "pure_skips_replace",
-    ["--builtin-mode", "pure", "--builtin-replace", "type/int:SignedInt64.toText=" + nonexistentRep, pureSkipApp],
-    ["--builtin-mode=pure", "--builtin-replace=type/int:SignedInt64.toText=" + nonexistentRep, pureSkipApp],
+    ["--builtin-mode", "pure", "--builtin-replace", "type/formattable:SignedInt64.toText=" + nonexistentRep, pureSkipApp],
+    ["--builtin-mode=pure", "--builtin-replace=type/formattable:SignedInt64.toText=" + nonexistentRep, pureSkipApp],
     "42 42 42\n"
 );
 
@@ -279,7 +285,7 @@ test.check("cust rep C does not open mirrored provider", not fs.readText(custRep
 /* 5. Rejections on BOTH TS and C11. */
 assertRejDualWithOpts(
     "conflicting replace",
-    ["--builtin-replace", "type/int:SignedInt64.toText=" + repProvider, "--builtin-replace", "type/int.SignedInt64.toText=" + repProvider],
+    ["--builtin-replace", "type/formattable:SignedInt64.toText=" + repProvider, "--builtin-replace", "type/formattable.SignedInt64.toText=" + repProvider],
     intApp,
     "conflicting --builtin-replace"
 );
@@ -295,7 +301,7 @@ assertRejDualWithOpts("replace fixed type/list:List.setAt", ["--builtin-replace"
 assertRejDualWithOpts("replace fixed type/list:List.setAt under pure", ["--builtin-mode", "pure", "--builtin-replace", "type/list:List.setAt=" + repProvider], fixedListApp, "cannot replace fixed builtin List.setAt");
 
 assertRejDualWithOpts("fixed monotonicNs pure mode rejected", ["--builtin-mode", "core/time.monotonicNs=pure"], fixedTimeApp, "invalid --builtin-mode");
-assertRejDualWithOpts("missing replacement file", ["--builtin-replace", "type/int:SignedInt64.toText=" + nonexistentRep], intApp, "missing builtin provider file");
+assertRejDualWithOpts("missing replacement file", ["--builtin-replace", "type/formattable:SignedInt64.toText=" + nonexistentRep], intApp, "missing builtin provider file");
 
 repEmpty := path.join(repDir, "rep_missing_binding.lt");
 test.check("write rep_missing_binding.lt", fs.writeText(repEmpty, [
@@ -304,7 +310,7 @@ test.check("write rep_missing_binding.lt", fs.writeText(repEmpty, [
     "    host.ModuleProvider { meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] }, types = [], fns = [], impls = [] }",
     "};",
 ].join("\n")).ok);
-assertRejDualWithOpts("missing binding in replacement", ["--builtin-replace", "type/int:SignedInt64.toText=" + repEmpty], intApp, "missing builtin binding for SignedInt64.toText");
+assertRejDualWithOpts("missing binding in replacement", ["--builtin-replace", "type/formattable:SignedInt64.toText=" + repEmpty], intApp, "missing builtin binding for SignedInt64.toText");
 
 repBadSig := path.join(repDir, "rep_bad_sig.lt");
 test.check("write rep_bad_sig.lt", fs.writeText(repBadSig, [
@@ -319,7 +325,7 @@ test.check("write rep_bad_sig.lt", fs.writeText(repBadSig, [
     "    }",
     "};",
 ].join("\n")).ok);
-assertRejDualWithOpts("incompatible replacement contract", ["--builtin-replace", "type/int:SignedInt64.toText=" + repBadSig], intApp, "incompatible builtin binding contract");
+assertRejDualWithOpts("incompatible replacement contract", ["--builtin-replace", "type/formattable:SignedInt64.toText=" + repBadSig], intApp, "incompatible builtin binding contract");
 
 repTsOnly := path.join(repDir, "rep_ts_only.lt");
 test.check("write rep_ts_only.lt", fs.writeText(repTsOnly, [
@@ -341,7 +347,7 @@ test.check("write rep_ts_only.lt", fs.writeText(repTsOnly, [
     "    }",
     "};",
 ].join("\n")).ok);
-tsOnlyFailC := compilerTest.compileFile(cComp, root, ["--builtin-replace", "type/int:SignedInt64.toText=" + repTsOnly, intApp]);
+tsOnlyFailC := compilerTest.compileFile(cComp, root, ["--builtin-replace", "type/formattable:SignedInt64.toText=" + repTsOnly, intApp]);
 test.checkInt("ts-only replacement C fails", 2, tsOnlyFailC.status);
 test.check("ts-only replacement C err", tsOnlyFailC.stderr.contains("is not available for target 'c'"));
 
@@ -365,7 +371,7 @@ test.check("write rep_c_only.lt", fs.writeText(repCOnly, [
     "    }",
     "};",
 ].join("\n")).ok);
-cOnlyFailTs := compilerTest.compileFile(tsComp, root, ["--builtin-replace", "type/int:SignedInt64.toText=" + repCOnly, intApp]);
+cOnlyFailTs := compilerTest.compileFile(tsComp, root, ["--builtin-replace", "type/formattable:SignedInt64.toText=" + repCOnly, intApp]);
 test.checkInt("c-only replacement TS fails", 2, cOnlyFailTs.status);
 test.check("c-only replacement TS err", cOnlyFailTs.stderr.contains("is not available for target 'ts'"));
 

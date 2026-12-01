@@ -7,6 +7,8 @@ text := import "type/string";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+_fmt := import "type/formattable";
+_coll := import "type/collection";
 
 /* sortIndicesBy with capturing multi-key closure */
 keys: List<String> = ["b", "a", "c", "a2"];

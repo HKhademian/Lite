@@ -25,6 +25,9 @@ pub provider := fn(): host.ModuleProvider {
             host.hostImpl([], "Integer", "Rem<Self, Self>", "$hostimpl:Rem"),
             host.hostImpl([], "Integer", "FloorRem<Self, Self>", "$hostimpl:FloorRem"),
             host.hostImpl([], "SignedNumber", "Neg<Self>", "$hostimpl:Neg"),
+            host.hostImpl([], "Bool", "Equatable", "$hostimpl:Equatable"),
+            host.hostImpl([], "Bool", "Cloneable", "$hostimpl:Cloneable"),
+            host.hostImpl([], "Bool", "Defaultable", "$hostimpl:Defaultable"),
         ],
     }
 };

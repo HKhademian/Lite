@@ -9,6 +9,7 @@ toolHost := import "./internal/tool-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+_fmt := import "type/formattable";
 
 /** Execution target backend for `runScript` (`Ts` or `C`). */
 pub RunTarget := enum { Ts; C; };
