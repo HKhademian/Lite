@@ -36,6 +36,7 @@ pub run := fn(args: List<String>): Unit {
     );
     emptyGraph: frontend.Items = [];
     builtinProvider.setReplaceSpecs(loaded.display, hostFs.extractBuiltinReplaceSpecs(args), cwd);
+    frontend.setConfiguredLiteralDefaults(loaded.display, hostFs.extractDefaultIntSpec(args), hostFs.extractDefaultFloatSpec(args));
     graph := modules.visitSourceModule(
     target = frontend.TARGET_C, path = loaded.path, display = loaded.display,
     identity = loaded.identity, source = loaded.text, initialGraph = emptyGraph,

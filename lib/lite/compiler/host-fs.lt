@@ -88,6 +88,22 @@ hasOut: Bool, outPath: String, hasTrace: Bool, tracePath: String, filePath: Stri
             _ignoredReplaceSpec := mut args.popFront();
         } else if arg.startsWithAt(0, "--builtin-replace=") {
             _ignoredInlineReplaceSpec := true;
+        } else if arg == "--default-int" or arg == "--default-float" {
+            if args.length() == 0 {
+                return (ok = false, =isStdin, =hasName, =name, =hasRoot, =rootPath, =hasOut, =outPath, =hasTrace, =tracePath, =filePath, error = "missing value for " + arg);
+            }
+            litVal := mut args.popFront();
+            if litVal == "" {
+                return (ok = false, =isStdin, =hasName, =name, =hasRoot, =rootPath, =hasOut, =outPath, =hasTrace, =tracePath, =filePath, error = "missing value for " + arg);
+            }
+        } else if arg.startsWithAt(0, "--default-int=") {
+            if arg.slice(14, arg.length()) == "" {
+                return (ok = false, =isStdin, =hasName, =name, =hasRoot, =rootPath, =hasOut, =outPath, =hasTrace, =tracePath, =filePath, error = "missing value for --default-int");
+            }
+        } else if arg.startsWithAt(0, "--default-float=") {
+            if arg.slice(16, arg.length()) == "" {
+                return (ok = false, =isStdin, =hasName, =name, =hasRoot, =rootPath, =hasOut, =outPath, =hasTrace, =tracePath, =filePath, error = "missing value for --default-float");
+            }
         } else if arg == "--name" {
             if args.length() == 0 {
                 return (ok = false, =isStdin, =hasName, =name, =hasRoot, =rootPath, =hasOut, =outPath, =hasTrace, =tracePath, =filePath, error = "missing value for --name");
@@ -171,6 +187,31 @@ pub extractBuiltinReplaceSpecs := fn(rawArgs: List<String>): List<String> {
     }
     out
 }
+
+extractLastStringFlag := fn(rawArgs: List<String>, flag: String, eqPrefix: String): String {
+    var out := "";
+    mut args: List<String> = rawArgs;
+    eqLen := eqPrefix.length();
+    loop args.length() > 0 {
+        arg := mut args.popFront();
+        if arg == flag and args.length() > 0 {
+            out = mut args.popFront();
+        } else if arg.startsWithAt(0, eqPrefix) {
+            out = arg.slice(eqLen, arg.length());
+        }
+    }
+    out
+};
+
+/** Extracts configured `--default-int` specification value from `rawArgs`, or `""` when unset. */
+pub extractDefaultIntSpec := fn(rawArgs: List<String>): String {
+    extractLastStringFlag(rawArgs, "--default-int", "--default-int=")
+};
+
+/** Extracts configured `--default-float` specification value from `rawArgs`, or `""` when unset. */
+pub extractDefaultFloatSpec := fn(rawArgs: List<String>): String {
+    extractLastStringFlag(rawArgs, "--default-float", "--default-float=")
+};
 
 /** Walks up parent directories from `startDir` looking for a Lite distribution containing `lib/core/io.lt`. */
 walkRootUp := fn(startDir: String): String {

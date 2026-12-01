@@ -4395,6 +4395,17 @@ evalInferredRecordLiteralAt := fn(source: String, openBrace: Int, limitPos: Int,
     (outcome = CtOutcome { ok = true, valId = makeRecordVal(recKind, fieldVals, fieldNames, mut budget), flow = FlowKind.None, error = "" }, next = endPos)
 };
 
+/** Computes contextual expected type for RHS of binary `opText` when LHS has `leftKind`, preserving narrow literals when defaults are absent. */
+ctBinaryRightExpected := fn(opText: String, leftKind: String, aliases: List<AliasDecl>, prefix: String): String {
+    if (opText == "==" or opText == "=!=") and (types.isEnumKind(leftKind) or types.isDistinctKind(leftKind) or types.isResultKind(leftKind)) { leftKind }
+    else if opText =!= "**" and numeric.isUnsignedIntKind(leftKind) { leftKind }
+    else if opText =!= "**" and (leftKind == ir.VALUE_KIND_FLOAT8 or leftKind == ir.VALUE_KIND_FLOAT16 or leftKind == ir.VALUE_KIND_INT) { leftKind }
+    else if opText =!= "**" and leftKind == ir.VALUE_KIND_FLOAT { "$FloatBin" }
+    else if opText =!= "**" and numeric.isSignedIntKind(leftKind) and types.defaultIntKind(aliases, prefix) == "$none" { leftKind }
+    else if opText =!= "**" and leftKind == ir.VALUE_KIND_FLOAT32 and types.defaultFloatKind(aliases, prefix) == "$none" { leftKind }
+    else { "" }
+};
+
 /** Precedence-climbing expression evaluator (`minimum` precedence), handling `: Type`, `else`, comparisons, `and`/`or`, and arithmetic. */
 evalExprWithMin := fn(source: String, startPos: Int, limitPos: Int, prefix: String, expectedKind: String, minimum: Int, frame: mut CtFrame, budget: mut EvalBudget): (outcome: CtOutcome, next: Int) {
     effMin := if minimum < 0 { 0 } else { minimum };
@@ -4490,8 +4501,10 @@ evalExprWithMin := fn(source: String, startPos: Int, limitPos: Int, prefix: Stri
             continue;
         }
 
+        leftKind := if left.valId >= 0 { ctPool[left.valId].kind } else { "" };
+        ctRightExp := ctBinaryRightExpected(op.text, leftKind, frame.aliases, prefix);
         if syntax.isComparison(op.text) {
-            rightR := self(source, opPos + op.width, limitPos, prefix, "", rightMin, mut frame, mut budget);
+            rightR := self(source, opPos + op.width, limitPos, prefix, ctRightExp, rightMin, mut frame, mut budget);
             if rightR.outcome.flow =!= FlowKind.None { return rightR; }
             var chainOk := evalComparisonOp(op.text, left.valId, rightR.outcome.valId);
             var prevVal := rightR.outcome.valId;
@@ -4502,7 +4515,9 @@ evalExprWithMin := fn(source: String, startPos: Int, limitPos: Int, prefix: Stri
                 nop := syntax.comparisonOperatorAt(source, np);
                 if not syntax.isComparison(nop.text) { break; }
                 if chainOk {
-                    nextR := self(source, np + nop.width, limitPos, prefix, "", lvl + 1, mut frame, mut budget);
+                    prevKind := if prevVal >= 0 { ctPool[prevVal].kind } else { "" };
+                    nextExp := ctBinaryRightExpected(nop.text, prevKind, frame.aliases, prefix);
+                    nextR := self(source, np + nop.width, limitPos, prefix, nextExp, lvl + 1, mut frame, mut budget);
                     if nextR.outcome.flow =!= FlowKind.None { return nextR; }
                     chainOk = evalComparisonOp(nop.text, prevVal, nextR.outcome.valId);
                     prevVal = nextR.outcome.valId;
@@ -4516,7 +4531,7 @@ evalExprWithMin := fn(source: String, startPos: Int, limitPos: Int, prefix: Stri
             continue;
         }
 
-        rightR := self(source, opPos + op.width, limitPos, prefix, "", rightMin, mut frame, mut budget);
+        rightR := self(source, opPos + op.width, limitPos, prefix, ctRightExp, rightMin, mut frame, mut budget);
         if rightR.outcome.flow =!= FlowKind.None { return rightR; }
         ap := applyBinaryVal(op.text, left.valId, rightR.outcome.valId, mut budget);
         if ap.flow =!= FlowKind.None { return (outcome = ap, next = rightR.next); }

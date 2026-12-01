@@ -6074,12 +6074,12 @@ pub collectReachableImpls := fn(actualKind: String): List<(implIdx: Int, ifaceKe
             if not seenEntryKeys.contains(entryKey) {
                 mut seenEntryKeys.pushBack(entryKey);
                 mut out.pushBack((
-                    implIdx = ci,
-                    ifaceKey = imp.ifaceKey,
-                    ifaceKind = instIface,
-                    bindingsEncoded = enc,
-                    isDirect = isDir,
-                    viaIface = if isDir { "" } else { curTarget }
+                implIdx = ci,
+                ifaceKey = imp.ifaceKey,
+                ifaceKind = instIface,
+                bindingsEncoded = enc,
+                isDirect = isDir,
+                viaIface = if isDir { "" } else { curTarget }
                 ));
             }
             if not visitedTargets.contains(instIface) {
@@ -6191,7 +6191,7 @@ pub findImplForConcreteDetailed := fn(actualKind: String, ifaceKind: String): (f
     if transMatches.length() > 1 {
         reqIdx := interfaces.findInterface(reqKey);
         isEmptyMarker := reqIdx >= 0 and interfaces.getInterface(reqIdx).methods.length() == 0 and
-            interfaces.getInterface(reqIdx).assocTypes.length() == 0 and interfaces.getInterface(reqIdx).facts.length() == 0;
+        interfaces.getInterface(reqIdx).assocTypes.length() == 0 and interfaces.getInterface(reqIdx).facts.length() == 0;
         if not isEmptyMarker {
             return (found = false, ambiguous = true, implIdx = -1, bindingsEncoded = "", conflictA = transMatches[0].viaIface, conflictB = transMatches[1].viaIface);
         }
@@ -7353,16 +7353,92 @@ resolveScalarAliasKind := fn(aliases: List<AliasDecl>, rawName: String, prefix: 
     ""
 };
 
-/** Resolves the lexical `Int` alias in scope to its underlying integer kind, defaulting to `"Int"`. */
-pub defaultIntKind := fn(aliases: List<AliasDecl>, prefix: String): String {
-    resolved := resolveScalarAliasKind(aliases, ir.VALUE_KIND_INT, prefix);
-    if resolved =!= "" and numeric.isIntKind(resolved) { resolved } else { ir.VALUE_KIND_INT }
+var configuredDefaultIntKind := ir.VALUE_KIND_INT;
+var configuredDefaultFloatKind := ir.VALUE_KIND_FLOAT;
+var activeDefaultIntKind := ir.VALUE_KIND_INT;
+var activeDefaultFloatKind := ir.VALUE_KIND_FLOAT;
+
+normalizeLiteralSpecToken := fn(raw: String): String {
+    var tok := raw.trim();
+    colon := tok.indexOf(":", 0);
+    if colon > 0 and colon + 1 < tok.length() {
+        tok = tok.slice(colon + 1, tok.length()).trim();
+    }
+    tok
 };
 
-/** Resolves the lexical `Float` alias in scope to its underlying float kind, defaulting to `"Float"`. */
+resolveConfiguredIntSpec := fn(raw: String): String {
+    if raw == "" { return ir.VALUE_KIND_INT; }
+    tok := normalizeLiteralSpecToken(raw);
+    if tok == "none" { return "$none"; }
+    match {
+        tok == "SignedInt1" or tok == "Int1" { "Int1" }
+        tok == "SignedInt2" or tok == "Int2" { "Int2" }
+        tok == "SignedInt4" or tok == "Int4" { "Int4" }
+        tok == "SignedInt8" or tok == "Int8" { "Int8" }
+        tok == "SignedInt16" or tok == "Int16" { "Int16" }
+        tok == "SignedInt32" or tok == "Int32" { "Int32" }
+        tok == "SignedInt64" or tok == "Int64" or tok == "SignedInt" or tok == "Int" { ir.VALUE_KIND_INT }
+        tok == "UnsignedInt1" { ir.VALUE_KIND_UINT1 }
+        tok == "UnsignedInt2" { ir.VALUE_KIND_UINT2 }
+        tok == "UnsignedInt4" { ir.VALUE_KIND_UINT4 }
+        tok == "UnsignedInt8" or tok == "Byte" { ir.VALUE_KIND_UINT8 }
+        tok == "UnsignedInt16" { ir.VALUE_KIND_UINT16 }
+        tok == "UnsignedInt32" { ir.VALUE_KIND_UINT32 }
+        tok == "UnsignedInt64" or tok == "Natural" { ir.VALUE_KIND_UINT64 }
+        _ { "" }
+    }
+};
+
+resolveConfiguredFloatSpec := fn(raw: String): String {
+    if raw == "" { return ir.VALUE_KIND_FLOAT; }
+    tok := normalizeLiteralSpecToken(raw);
+    if tok == "none" { return "$none"; }
+    match {
+        tok == "Float8" { ir.VALUE_KIND_FLOAT8 }
+        tok == "Float16" { ir.VALUE_KIND_FLOAT16 }
+        tok == "Float32" { ir.VALUE_KIND_FLOAT32 }
+        tok == "Float64" or tok == "Float" { ir.VALUE_KIND_FLOAT }
+        _ { "" }
+    }
+};
+
+/** Configures explicit default integer and float literal kinds for non-stdlib user compilation units. */
+pub setConfiguredLiteralDefaults := fn(intSpec: String, floatSpec: String): String {
+    resInt := resolveConfiguredIntSpec(intSpec);
+    if resInt == "" {
+        return "invalid --default-int type: " + intSpec;
+    }
+    resFloat := resolveConfiguredFloatSpec(floatSpec);
+    if resFloat == "" {
+        return "invalid --default-float type: " + floatSpec;
+    }
+    configuredDefaultIntKind = resInt;
+    configuredDefaultFloatKind = resFloat;
+    activeDefaultIntKind = resInt;
+    activeDefaultFloatKind = resFloat;
+    ""
+};
+
+/** Selects whether configured `--default-int`/`--default-float` apply to the active module (`false` keeps 64-bit stdlib defaults inside host modules). */
+pub setActiveLiteralDefaultScope := fn(useConfigured: Bool): Unit {
+    if useConfigured {
+        activeDefaultIntKind = configuredDefaultIntKind;
+        activeDefaultFloatKind = configuredDefaultFloatKind;
+    } else {
+        activeDefaultIntKind = ir.VALUE_KIND_INT;
+        activeDefaultFloatKind = ir.VALUE_KIND_FLOAT;
+    }
+};
+
+/** Returns the active default integer literal kind (independent of any lexical `Int` symbol in scope). */
+pub defaultIntKind := fn(aliases: List<AliasDecl>, prefix: String): String {
+    activeDefaultIntKind
+};
+
+/** Returns the active default float literal kind (independent of any lexical `Float` symbol in scope). */
 pub defaultFloatKind := fn(aliases: List<AliasDecl>, prefix: String): String {
-    resolved := resolveScalarAliasKind(aliases, ir.VALUE_KIND_FLOAT, prefix);
-    if resolved =!= "" and numeric.isFloatKind(resolved) { resolved } else { ir.VALUE_KIND_FLOAT }
+    activeDefaultFloatKind
 };
 
 /** Resolves a raw discrete comptime parameter type (`Int`, `Bool`, `String`, or payload-free `Enum`) non-destructively. */

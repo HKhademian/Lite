@@ -298,14 +298,14 @@ _n2 := fs.writeText(narrowApp, [
 "io.outputLine(takes32(x, y), sum, fsum, big > 4000000000, dbl, Int.MAX == 2147483647, fmax64 > 3.0e38 and fmax64 < 1.0e39);"
 ].join("\n") + "\n");
 tsNarrowOut := path.join(narrowPkgDir, "app.ts");
-tsNarrowComp := compilerTest.compileFile(tsComp, narrowPkgDir, ["--out", tsNarrowOut, narrowApp]);
+tsNarrowComp := compilerTest.compileFile(tsComp, narrowPkgDir, ["--default-int", "Int32", "--default-float", "Float32", "--out", tsNarrowOut, narrowApp]);
 test.checkInt("narrow $preload.lt TS compile: " + tsNarrowComp.stderr, 0, tsNarrowComp.status);
 tsNarrowRun := runNodeTs(tsNarrowOut, narrowPkgDir);
 test.checkInt("narrow $preload.lt TS run: " + tsNarrowRun.stderr, 0, tsNarrowRun.status);
 test.checkText("narrow $preload.lt TS output", "41.5 3 4 true 2.25 true true\n", tsNarrowRun.stdout);
 if ccInfo.available {
     cNarrowOut := path.join(narrowPkgDir, "app.c");
-    cNarrowComp := compilerTest.compileFile(cComp, narrowPkgDir, ["--out", cNarrowOut, narrowApp]);
+    cNarrowComp := compilerTest.compileFile(cComp, narrowPkgDir, ["--default-int", "Int32", "--default-float", "Float32", "--out", cNarrowOut, narrowApp]);
     test.checkInt("narrow $preload.lt C compile: " + cNarrowComp.stderr, 0, cNarrowComp.status);
     cNarrowBin := path.join(narrowPkgDir, "app_bin");
     cNarrowRun := compileAndRunCSan(ccInfo.cc, narrowPkgDir, cNarrowOut, cNarrowBin);
@@ -315,7 +315,7 @@ if ccInfo.available {
 
 narrowOverflowApp := path.join(narrowPkgDir, "overflow.lts");
 _n3 := fs.writeText(narrowOverflowApp, "x := 5000000000;\n");
-narrowOverflowFail := compilerTest.compileFile(tsComp, narrowPkgDir, ["--out", path.join(narrowPkgDir, "ov.ts"), narrowOverflowApp]);
+narrowOverflowFail := compilerTest.compileFile(tsComp, narrowPkgDir, ["--default-int", "Int32", "--default-float", "Float32", "--out", path.join(narrowPkgDir, "ov.ts"), narrowOverflowApp]);
 test.check("narrow Int32 default rejects >Int32 literal (got: " + narrowOverflowFail.stderr + ")", narrowOverflowFail.status =!= 0 and narrowOverflowFail.stderr.contains("outside Int32 range"));
 
 /* 10. Reject user distinct #host declarations and removed UInt and Double type names */

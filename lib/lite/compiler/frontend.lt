@@ -1050,7 +1050,7 @@ resolveHostTypeWithProvider := fn(moduleIdentity: String, typeName: String, hasG
             return (ok = true, target = provType.typeTarget, error = "");
         }
     }
-    types.resolveHostTypeTarget(moduleIdentity, typeName, hasGenericParams)
+    (ok = false, target = "", error = "missing builtin provider for #host type " + typeName)
 };
 
 resolveHostImplWithProvider := fn(
@@ -1064,8 +1064,7 @@ moduleIdentity: String, ifaceName: String, ifaceKind: String, targetKind: String
         builtinProvider.recordSelection("impl " + displayKind(targetKind) + " as " + displayKind(ifaceKind), "builtin", "builtin", provImpl.providerPath);
         return (ok = true, handler = provImpl.handler, error = "");
     }
-    chk := validateHostImplSpec(ifaceName, types.ifaceArgsOf(ifaceKind).join(","), targetKind, implGenericParams);
-    (ok = chk.ok, handler = if chk.ok { "$hostimpl:" + ifaceName } else { "" }, error = chk.error)
+    (ok = false, handler = "", error = "missing builtin provider for #host impl " + ifaceName)
 };
 
 /** True when `parsed` encodes Pass 1 exit markers in `textValue`. */
@@ -1251,6 +1250,14 @@ pub parseBuiltinModeSpecs := fn(prefix: String, specs: List<String>): Items { bu
 
 /** Resolves effective builtin mode (`builtin` or `pure`) by precedence: function > module > project > default builtin. */
 pub resolveBuiltinMode := fn(rules: Items, moduleName: String, fnName: String): String { builtinsAbi.resolveBuiltinMode(rules, moduleName, fnName) };
+
+/** Configures explicit default integer and float literal kinds for non-host user compilation units. */
+pub setConfiguredLiteralDefaults := fn(prefix: String, intSpec: String, floatSpec: String): Unit {
+    err := types.setConfiguredLiteralDefaults(intSpec, floatSpec);
+    if err =!= "" {
+        diagLib.fail(prefix, err);
+    }
+};
 
 /** Collapses a numeric scalar, tuple or list kind to its canonical item suffix (`Int`, `Float`, `Tuple`, `List`) while leaving other scalar kinds unchanged. */
 storageKind := fn(kind: String): String { ctx.storageKind(kind) };
@@ -2569,143 +2576,6 @@ isValidImplTargetKind := fn(kind: String, implGenericParams: String): Bool {
     types.typeOpOwnerKey(kind) =!= ""
 };
 
-/** Validates a built-in `#host;` `impl` declaration against the compiler's supported host conformances. */
-validateHostImplSpec := fn(ifaceName: String, ifaceArgsCsv: String, targetKind: String, implGenericParams: String): (ok: Bool, error: String) {
-    isBinaryOpIface := ifaceName == "Plus" or ifaceName == "Minus" or ifaceName == "Mul" or ifaceName == "Div" or
-    ifaceName == "FloorDiv" or ifaceName == "Rem" or ifaceName == "FloorRem" or ifaceName == "Pow";
-    if types.isInterfaceKind(targetKind) {
-        if ifaceName == "Equatable" or ifaceName == "Comparable" or ifaceName == "Cloneable" or ifaceName == "Defaultable" {
-            if ifaceArgsCsv =!= "" {
-                return (ok = false, error = "#host " + ifaceName + " impl takes no interface type arguments");
-            }
-            if implGenericParams =!= "" and (ifaceName == "Equatable" or ifaceName == "Comparable") {
-                return (ok = false, error = "#host " + ifaceName + " impl cannot take generic parameters");
-            }
-            return (ok = true, error = "");
-        }
-        if isBinaryOpIface {
-            if implGenericParams =!= "" or types.splitTopLevelKinds(ifaceArgsCsv).length() =!= 2 {
-                return (ok = false, error = "#host " + ifaceName + " impl expects <Rhs, Out> and no generic parameters");
-            }
-            return (ok = true, error = "");
-        }
-        if ifaceName == "Neg" {
-            if implGenericParams =!= "" or types.splitTopLevelKinds(ifaceArgsCsv).length() =!= 1 {
-                return (ok = false, error = "#host Neg impl expects <Out> and no generic parameters");
-            }
-            return (ok = true, error = "");
-        }
-        return (ok = false, error = "unsupported #host impl for interface " + ifaceName);
-    }
-    mems := types.unionMembers(targetKind);
-    if mems.length() == 0 { return (ok = false, error = "empty target in #host impl"); }
-    if isBinaryOpIface {
-        if implGenericParams =!= "" {
-            return (ok = false, error = "#host " + ifaceName + " impl cannot take generic parameters");
-        }
-        opArgs := types.splitTopLevelKinds(ifaceArgsCsv);
-        if opArgs.length() =!= 2 {
-            return (ok = false, error = "#host " + ifaceName + " impl expects <Rhs, Out>");
-        }
-        loop mems as m {
-            if ifaceName == "Plus" {
-                if not (numeric.isNumericKind(m) or m == VALUE_KIND_STRING) or opArgs[0] =!= m or opArgs[1] =!= m {
-                    return (ok = false, error = "unsupported #host Plus target " + displayKind(m));
-                }
-            } else if ifaceName == "Minus" or ifaceName == "Mul" or ifaceName == "Div" {
-                if not numeric.isNumericKind(m) or opArgs[0] =!= m or opArgs[1] =!= m {
-                    return (ok = false, error = "unsupported #host " + ifaceName + " target " + displayKind(m));
-                }
-            } else if ifaceName == "FloorDiv" or ifaceName == "Rem" or ifaceName == "FloorRem" {
-                if not numeric.isIntKind(m) or opArgs[0] =!= m or opArgs[1] =!= m {
-                    return (ok = false, error = "unsupported #host " + ifaceName + " target " + displayKind(m));
-                }
-            } else if ifaceName == "Pow" {
-                if not numeric.isNumericKind(m) or opArgs[0] =!= m or opArgs[1] =!= VALUE_KIND_FLOAT {
-                    return (ok = false, error = "unsupported #host Pow target " + displayKind(m));
-                }
-            }
-        }
-        return (ok = true, error = "");
-    }
-    if ifaceName == "Neg" {
-        if implGenericParams =!= "" {
-            return (ok = false, error = "#host Neg impl cannot take generic parameters");
-        }
-        negArgs := types.splitTopLevelKinds(ifaceArgsCsv);
-        if negArgs.length() =!= 1 {
-            return (ok = false, error = "#host Neg impl expects <Out>");
-        }
-        loop mems as m {
-            if not (numeric.isSignedIntKind(m) or numeric.isFloatKind(m)) or negArgs[0] =!= m {
-                return (ok = false, error = "unsupported #host Neg target " + displayKind(m));
-            }
-        }
-        return (ok = true, error = "");
-    }
-    if ifaceName == "Equatable" {
-        if ifaceArgsCsv =!= "" or implGenericParams =!= "" {
-            return (ok = false, error = "#host Equatable impl cannot take generic parameters");
-        }
-        loop mems as m {
-            if not (numeric.isNumericKind(m) or m == VALUE_KIND_BOOL or m == VALUE_KIND_STRING) {
-                return (ok = false, error = "unsupported #host Equatable target " + displayKind(m));
-            }
-        }
-        return (ok = true, error = "");
-    }
-    if ifaceName == "Comparable" {
-        if ifaceArgsCsv =!= "" or implGenericParams =!= "" {
-            return (ok = false, error = "#host Comparable impl cannot take generic parameters");
-        }
-        loop mems as m {
-            if not numeric.isIntKind(m) {
-                return (ok = false, error = "unsupported #host Comparable target " + displayKind(m));
-            }
-        }
-        return (ok = true, error = "");
-    }
-    if ifaceName == "Index" or ifaceName == "IndexMut" {
-        if types.isUnionKind(targetKind) {
-            return (ok = false, error = "#host " + ifaceName + " does not support union targets");
-        }
-        expectedArgs := if types.isListKind(targetKind) {
-            VALUE_KIND_INT + "," + types.listElementKind(targetKind)
-        } else if types.isArrayKind(targetKind) {
-            VALUE_KIND_INT + "," + types.arrayElementKind(targetKind)
-        } else if types.isSliceKind(targetKind) {
-            VALUE_KIND_INT + "," + types.sliceElementKind(targetKind)
-        } else if types.isMapKind(targetKind) {
-            types.mapKeyKind(targetKind) + "," + types.mapValueKind(targetKind)
-        } else if types.isSimdKind(targetKind) and ifaceName == "Index" {
-            VALUE_KIND_INT + "," + types.simdElementKind(targetKind)
-        } else if types.isSoaKind(targetKind) {
-            VALUE_KIND_INT + "," + types.soaRecordKind(targetKind)
-        } else {
-            ""
-        };
-        if expectedArgs == "" or ifaceArgsCsv =!= expectedArgs {
-            return (ok = false, error = "unsupported #host " + ifaceName + " target " + displayKind(targetKind));
-        }
-        return (ok = true, error = "");
-    }
-    if ifaceName == "Cloneable" or ifaceName == "Defaultable" {
-        if ifaceArgsCsv =!= "" {
-            return (ok = false, error = "#host " + ifaceName + " impl takes no interface type arguments");
-        }
-        loop mems as m {
-            isOpt := types.isEnumKind(m) and types.enumDisplayName(m) == "Option";
-            isSupported := numeric.isNumericKind(m) or m == VALUE_KIND_BOOL or m == VALUE_KIND_STRING or
-            isOpt or types.isListKind(m) or types.isArrayKind(m) or types.isMapKind(m) or types.isSetKind(m);
-            if not isSupported {
-                return (ok = false, error = "unsupported #host " + ifaceName + " target " + displayKind(m));
-            }
-        }
-        return (ok = true, error = "");
-    }
-    (ok = false, error = "unsupported #host impl for interface " + ifaceName)
-};
-
 /** Finds type-operation candidate indices for `targetKind` in `functions`, falling back to matching union-owner ops. */
 findBodylessImplOpCandidates := fn(functions: List<FunctionInfo>, targetOwnerKey: String, targetKind: String, opKey: String, opName: String): List<Int> {
     direct := sym.findFunctions(functions, opKey);
@@ -3832,23 +3702,12 @@ stmtCtxs: List<ConstructCtx>, allowEvalConsts: Bool
     paramsEncoded, paramCount, resultKind, sigKey, aliases
     );
     if not res.authoritative {
-        legacyRt := builtinsAbi.coreHostFunction(moduleIdentity, declName, paramsEncoded, resultKind);
-        if legacyRt == "" {
-            return builtinProvider.ResolvedBinding {
-                found = false, ok = false, authoritative = false, error = "",
-                providerPath = "", declName = declName, handler = "",
-                hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
-                paramRenameMap = "", hasReplaceable = false, replaceable = false,
-                typeKind = "", typeTarget = "", mode = "", sourceKind = "",
-                pendingConstsCsv = "", activeReqKey = ""
-            };
-        }
         return builtinProvider.ResolvedBinding {
-            found = true, ok = true, authoritative = false, error = "",
-            providerPath = "", declName = declName, handler = legacyRt,
+            found = false, ok = false, authoritative = false, error = "",
+            providerPath = "", declName = declName, handler = "",
             hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
             paramRenameMap = "", hasReplaceable = false, replaceable = false,
-            typeKind = "", typeTarget = "", mode = "builtin", sourceKind = "legacy",
+            typeKind = "", typeTarget = "", mode = "", sourceKind = "",
             pendingConstsCsv = "", activeReqKey = ""
         };
     }
@@ -4020,6 +3879,8 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
     var position := 0;
     var mut items: Items = [];
     isLtModule := prefix.endsWith(".lt");
+    isStdlibMod := isHostModuleIdentity(moduleIdentity) or (if monoInstIdx < 0 { builtinProvider.isActiveModuleStdlib() } else { prefix.startsWithAt(0, "lib/") or prefix.startsWithAt(0, "builtin/") });
+    types.setActiveLiteralDefaultScope(not isStdlibMod);
     if monoInstIdx < 0 {
         contexts.clearAmbient();
         types.setActiveImplModuleKey(moduleKey);
@@ -8770,8 +8631,6 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 } else {
                                     softModule = extractSoftModuleFromHandler(provOpBind.handler);
                                 }
-                            } else if isPubOp {
-                                softModule = builtinsAbi.coreSoftBuiltin(moduleIdentity, qualName, effOpParams, header.result);
                             }
                         }
                     }
@@ -9220,8 +9079,6 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             } else {
                                 softModule = extractSoftModuleFromHandler(provFnBind.handler);
                             }
-                        } else if isPubFn {
-                            softModule = builtinsAbi.coreSoftBuiltin(moduleIdentity, name, effFnParams, header.result);
                         }
                     }
                 }

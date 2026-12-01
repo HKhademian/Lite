@@ -386,11 +386,15 @@ syntaxTypedIntParsed := fn(kind: String, code: String, value: Int, constant: Boo
 
 /** Validates standalone or default-widened integer literals against expected or lexical-default scalar widths. */
 contextualIntegerParsedWithDefault := fn(target: String, source: String, position: Int, prefix: String, expected: String, minimum: Int, value: Int, code: String, next: Int, defaultInt: String): Parsed {
-    effDefInt := if defaultInt =!= "" { defaultInt } else { ir.VALUE_KIND_INT };
+    hasMissingDefault := defaultInt == "$none";
+    effDefInt := if defaultInt =!= "" and not hasMissingDefault { defaultInt } else { ir.VALUE_KIND_INT };
     hasBin := binaryFollows(source, next, prefix, minimum);
     cleanExpected := if expected == "$FloatBin" { "" } else { expected };
+    if cleanExpected == "" and hasMissingDefault {
+        failAt(source, position, prefix, "untyped integer literal requires a configured default integer type");
+    }
     effectiveTarget := if cleanExpected =!= "" {
-        if not hasBin { cleanExpected }
+        if not hasBin or hasMissingDefault { cleanExpected }
         else if cleanExpected == effDefInt { effDefInt }
         else { ir.VALUE_KIND_INT }
     } else {
@@ -470,8 +474,10 @@ pub parseNumberWithDefaults := fn(target: String, source: String, position: Int,
     if scanned.exponentMissingAt >= 0 { failAt(source, scanned.exponentMissingAt, prefix, "expected exponent digits"); }
     var digitStart := start;
     loop digitStart + 1 < integerEnd and source.at(digitStart) == "0" { digitStart = digitStart + 1; }
-    effDefInt := if defaultInt =!= "" { defaultInt } else { ir.VALUE_KIND_INT };
-    effDefFloat := if defaultFloat =!= "" { defaultFloat } else { ir.VALUE_KIND_FLOAT };
+    hasMissingDefInt := defaultInt == "$none";
+    hasMissingDefFloat := defaultFloat == "$none";
+    effDefInt := if defaultInt =!= "" and not hasMissingDefInt { defaultInt } else { ir.VALUE_KIND_INT };
+    effDefFloat := if defaultFloat =!= "" and not hasMissingDefFloat { defaultFloat } else { ir.VALUE_KIND_FLOAT };
     if scanned.floating {
         digits := source.slice(start, integerEnd) + source.slice(scanned.fractionStart, scanned.fractionEnd);
         fractionCount := scanned.fractionEnd - scanned.fractionStart;
@@ -481,7 +487,12 @@ pub parseNumberWithDefaults := fn(target: String, source: String, position: Int,
             expected
         } else if expected == "$FloatBin" or (hasBin and expected == ir.VALUE_KIND_FLOAT) {
             ir.VALUE_KIND_FLOAT
+        } else if hasBin and numeric.isFloatKind(expected) and hasMissingDefFloat {
+            expected
         } else {
+            if hasMissingDefFloat {
+                failAt(source, position, prefix, "untyped float literal requires a configured default float type");
+            }
             effDefFloat
         };
         if floatTarget == ir.VALUE_KIND_FLOAT8 {
@@ -510,9 +521,13 @@ pub parseNumberWithDefaults := fn(target: String, source: String, position: Int,
     }
     if scanned.outsideInt or (not negative and scanned.magnitude == -9223372036854775808) {
         hasBin := binaryFollows(source, cursor, prefix, minimum);
-        intTarget := if expected =!= "" and expected =!= "$FloatBin" {
-            if not hasBin { expected }
-            else if expected == effDefInt { effDefInt }
+        cleanExpBig := if expected == "$FloatBin" { "" } else { expected };
+        if cleanExpBig == "" and hasMissingDefInt {
+            failAt(source, position, prefix, "untyped integer literal requires a configured default integer type");
+        }
+        intTarget := if cleanExpBig =!= "" {
+            if not hasBin or hasMissingDefInt { cleanExpBig }
+            else if cleanExpBig == effDefInt { effDefInt }
             else { ir.VALUE_KIND_INT }
         } else {
             effDefInt

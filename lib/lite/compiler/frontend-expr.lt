@@ -2394,9 +2394,9 @@ locals: mut List<Local>, functions: mut List<FunctionInfo>, functionParams: mut 
             }
         }
         return tryResolveOwnedMemberAlias(
-            target, source, nameStart, name, typePos, targetStart, aliasEntry, aliasIdx,
-            stmtNext, locDepth, moduleKey, prefix, isPrepass, scopedAliasEnv, aliasParams, true,
-            mut locals, mut functions, mut functionParams, mut aliases
+        target, source, nameStart, name, typePos, targetStart, aliasEntry, aliasIdx,
+        stmtNext, locDepth, moduleKey, prefix, isPrepass, scopedAliasEnv, aliasParams, true,
+        mut locals, mut functions, mut functionParams, mut aliases
         );
     }
 
@@ -2588,9 +2588,9 @@ locals: mut List<Local>, functions: mut List<FunctionInfo>, functionParams: mut 
     }
     scopedNoGenEnv := types.aliasesUpToDepth(aliases, aliasDepth);
     tryResolveOwnedMemberAlias(
-        target, source, nameStart, name, typePos, targetStart, aliasEntry, aliasIdx,
-        stmtNext, locDepth, moduleKey, prefix, isPrepass, scopedNoGenEnv, "", false,
-        mut locals, mut functions, mut functionParams, mut aliases
+    target, source, nameStart, name, typePos, targetStart, aliasEntry, aliasIdx,
+    stmtNext, locDepth, moduleKey, prefix, isPrepass, scopedNoGenEnv, "", false,
+    mut locals, mut functions, mut functionParams, mut aliases
     )
 };
 
@@ -2714,12 +2714,12 @@ locals: mut List<Local>, functions: mut List<FunctionInfo>, functionParams: mut 
     }
 
     opCands := findAllTypeOpsForKind(
-        functions,
-        ownerKey,
-        if hasGenericAliasParams { "" } else { ownerKind },
-        if hasGenericAliasParams { ownerKind } else { "" },
-        memName,
-        aliasParams
+    functions,
+    ownerKey,
+    if hasGenericAliasParams { "" } else { ownerKind },
+    if hasGenericAliasParams { ownerKind } else { "" },
+    memName,
+    aliasParams
     );
     if opCands.length() == 0 { return emptyTypeResult; }
 
@@ -21970,6 +21970,8 @@ parseBinaryOperatorChain := fn(target: String, source: String, exprStart: Int, i
         else if operator.text =!= "**" and numeric.isUnsignedIntKind(left.kind) { left.kind }
         else if operator.text =!= "**" and (left.kind == ir.VALUE_KIND_FLOAT8 or left.kind == ir.VALUE_KIND_FLOAT16 or left.kind == ir.VALUE_KIND_INT) { left.kind }
         else if operator.text =!= "**" and left.kind == ir.VALUE_KIND_FLOAT { "$FloatBin" }
+        else if operator.text =!= "**" and numeric.isSignedIntKind(left.kind) and types.defaultIntKind(aliases, prefix) == "$none" { left.kind }
+        else if operator.text =!= "**" and left.kind == ir.VALUE_KIND_FLOAT32 and types.defaultFloatKind(aliases, prefix) == "$none" { left.kind }
         else { "" };
         leftNf := if not inferMode { extractNarrowMeta(left.textValue) } else { (trueFacts = "", falseFacts = "") };
         rightLocals := if operator.text == "and" and leftNf.trueFacts =!= "" {
