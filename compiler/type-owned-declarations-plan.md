@@ -406,9 +406,14 @@ as the reference.
    branches forwarding the same `Token` type fail with a duplicate-type
    diagnostic. Giving `Token` a distinct local name from each branch
    succeeds. Unify repeated routes by original export identity and exposed
-   name. Preserve intentional renames. Check a shared type, value, function,
-   scoped method, property, and public conformance. Check a true collision
-   with both source locations and a valid overload with two candidates.
+   name, including a shared module-namespace alias (`pub core := import "./core"`)
+   forwarded through two branches and deduplicated by `(exposedName, canonical depPath)`
+   in `publicExportKey` while keeping direct duplicate local `alias := import`
+   rejections. Preserve intentional renames. Check a shared type, value,
+   function, namespace alias, scoped method, property, and public conformance.
+   Check a true collision (including two different modules under the same
+   namespace alias) with both source locations and a valid overload with two
+   candidates.
 4. Verify facade visibility before splitting public library modules. Pin
    the current visibility of public `impl`s, which the loader collects
    through its transitive operation path. Require existing callers of the
@@ -498,10 +503,15 @@ maintained source to the new forms.
 ### Stage 3. Remove redundant spellings from existing source
 
 1. Migrate one module family at a time. Use bare `Self` for the current
-   owner specialization in attached signatures and type expressions.
-   Replace `Self<T, U, V>` or `TypeX<T, U, V>` with `Self` only where
-   resolved identity is the same. Keep explicit replacement arguments
-   for a genuinely different specialization.
+   owner specialization everywhere on the RHS (with or without a receiver
+   parameter, including static constructors and attached type or alias RHS).
+   Prefer `Self<...>` for re-specializations of the same generic owner family
+   (e.g., `List<T>.map` returning `Self<U>`, `Array<T, N>.map` returning
+   `Self<U, N>`, `Mat<T, R, K>.mul` taking `Self<T, K, C>` and returning
+   `Self<T, R, C>`, and `Mat<T, R, C>.transpose` returning `Self<T, C, R>`).
+   Replace `Self<T, U, V>` or `TypeX<T, U, V>` with `Self` where resolved
+   identity is the same, and keep explicit type names where a different type
+   family is returned (e.g., `Array<T, N>.toList` returning `List<T>`).
 2. Use receiver calls where they remove a repeated owner and preserve
    the selected overload, evaluation order, and mutation grant.
    Keep type-qualified calls where they select a particular operation
@@ -518,29 +528,55 @@ that remain carry meaning.
 
 ### Stage 4. Collect and resolve attached aliases
 
-1. Reuse the attached owner-pattern reader for a type-declaration header.
-   Classify the right-hand declaration before building the member.
-   Collect type members during declaration discovery, using the existing
-   forward reference and alias-cycle rules. Use one canonical member
-   entry from both precheck and full checking.
-2. Store the owner match, member name, visibility, declaration location,
-   and generic parameter information. Carry public type members through
-   module exports and preserve their original declaration identity through
-   imports and re-exports. An imported module qualifier and a type member
-   access each retain their ordinary visibility rules.
-3. Resolve qualified paths one segment at a time, applying each segment's
-   visibility, type arguments, and owner context. Use the same semantic
-   resolver from type expressions, the expression checker, and tooling.
-   Supply conformance-selected projections as a distinct candidate source
-   for paths such as `T.Item`. Preserve their current semantics and diagnose
-   ambiguity at the relevant segment. Use the same resolver for non-failing
-   queries.
-4. Run a nongeneric alias pilot and a generic alias pilot. Check direct use,
-   a module-qualified owner, a selective import of only the owner, and a
-   narrowed alias. Verify that the selective import gives qualified access
-   to public members and keeps private members inaccessible.
-   Include the alias RHS forms for tuples, unions, callable types, and a
-   reference to the outer `Self`.
+1. Anchor every declaration (module-level, type-owned, and block-scoped
+   inside `do { ... }`) to a canonical `DeclId` keyed by
+   `(moduleKey, ownerOrScopeId, declAt)` rather than flat module-level
+   `$alias:<mod>#<name>` or moduleless `"b" + blockDepth` keys. Store lexical
+   bindings in one scoped symbol-binding table
+   `(scopeId, localName, bindingOrigin, symbolKind, target, genericParams)`
+   shared across direct declarations, selective imports, barrel re-exports,
+   `do { ... }` locals, and aliases (types here, structured so non-type
+   symbol aliases plug into the same table without kind-specific side-sets).
+   Key scoped extensions by `(bindingScopeId, bindingDeclId, resolvedTargetPattern)`.
+2. Reuse and extend the attached owner-pattern reader for type-declaration
+   headers: owner pattern on the LHS (`TestType1<T>.SubType1 := ...`), member
+   generic parameters on the RHS (`enum<U: Type> ...`, `record<U: Type> ...`,
+   `distinct<U: Type> ...`, `alias<U: Type> ...`, consistent with `fn<U>` and
+   top-level `alias<V>`), and multi-segment owner headers
+   (`TestType1<T>.SubType1<U>.op := ...`) when attaching operations to nested
+   types. Classify the right-hand declaration before building the member, and
+   collect type members during declaration discovery (both at module scope
+   and inside `do { ... }` blocks) using one canonical `TypeMemberDecl` entry
+   from both precheck and full checking.
+3. Store the `DeclId`, `scopeId`, owner match, owner parameters, member name,
+   member generic parameters, visibility, declaration location, and RHS
+   target. Carry public type members through module exports and preserve
+   their original `DeclId` through imports and re-exports (including diamond
+   deduplication). An imported module qualifier and a type member access each
+   retain their ordinary visibility rules.
+4. Resolve qualified paths one segment at a time in a shared semantic
+   resolver used by type expressions (`parseTypeAtomWithSeen` /
+   `canResolveTypeAt`), the expression checker, and tooling. When a member
+   declares its own generic parameters (`<U>`), parse `<MemberArgs>` after
+   `.Member`, validate arity and constraints on the member parameter list,
+   and apply two-stage substitution (owner parameters `<T>` first, then member
+   parameters `<U>`), preserving cycle detection across chained parameterized
+   aliases. Supply conformance-selected projections as a distinct candidate
+   source for paths such as `T.Item`, preserve their current semantics, and
+   diagnose ambiguity at the relevant segment. Use the same resolver for
+   non-failing queries.
+5. Run a nongeneric alias pilot, a generic alias pilot, and block-scoped
+   attached alias checks. Check direct use, a module-qualified owner, a
+   selective import of only the owner, and a narrowed alias. Verify that the
+   selective import gives qualified access to public members and keeps
+   private members inaccessible. Include alias RHS forms for tuples, unions,
+   callable types, and references to the outer `Self`, plus both:
+   - Top-level `TestType1<T>.SubType1 := enum<U: Type> ...` with
+     `TTST1 := alias<V: Type> TestType1<V>.SubType1<List<V>>` normalizing
+     identically to `TestType1<Int>.SubType1<List<Int>>`.
+   - Block-scoped `do { TestType2<T>.SubType2 := enum<U: Type> ...; TTST2 := alias<V: Type> TestType2<V>.SubType2<List<V>>; ... "hi" }`,
+     plus two sibling `do` blocks reusing the same local names to verify no
+     cross-block collision and no leak outside `do`.
 
 **Exit criteria.** An attached alias denotes exactly its backing type on both
 targets. Existing associated types, enum cases, static constants, instance
@@ -554,11 +590,15 @@ unknown members, alias cycles, and ambiguous projections.
 ### Stage 5. Declare nominal types and interfaces under owners
 
 1. Route attached `record`, `enum`, `distinct`, and `interface` declarations
-   through the ordinary checking and layout logic. Bind the attachment
-   owner first, then use the declaration's ordinary lexical binding rules
-   for its body and representation expressions. Preserve the full source
-   path for diagnostics and use canonical owner and member identities in
-   emitted type and operation names.
+   (both at module top level and inside `do { ... }` blocks) through the
+   ordinary checking and layout logic. Bind the attachment owner first, then
+   use the declaration's ordinary lexical binding rules for its body and
+   representation expressions. Preserve the full source path for diagnostics
+   and assign each declaration a two-stage canonical nominal identity
+   `(moduleKey, scopeId, ownerCanonicalId, declAt, memberName)` carrying both
+   owner and member specializations (so `TestType1<Int>.SubType1<String>` is
+   distinct from `TestType1<Float>.SubType1<String>`) in emitted type and
+   operation names.
 2. Resolve a member's own generic arguments after resolving its owner.
    Exercise captured owner type arguments, unused owner parameters,
    independently declared member parameters, and supported owner
@@ -568,9 +608,12 @@ unknown members, alias cycles, and ambiguous projections.
    outer parameters available in its signatures. Verify that a concrete
    type can implement the resolved nested interface using ordinary
    conformance rules.
-4. Exercise nominal identity across module and alias paths and across
-   distinct owner and member instantiations. Keep recursive construction
-   and storage checking on the existing type-layout path.
+4. Exercise nominal identity across module, block (`do { ... }`), and alias
+   paths (`TestType1<Int>.SubType1<List<Int>> == TTST1<Int>`) and across
+   distinct owner and member instantiations. Prevent block-scoped attached
+   types from colliding across sibling `do` blocks or leaking/escaping out of
+   their enclosing `do` block. Keep recursive construction and storage
+   checking on the existing type-layout path.
 
 **Exit criteria.** Example declarations for each supported form compile on
 both targets and follow the existing layout, compatibility, and conformance
@@ -608,6 +651,10 @@ aliases, and illegal recursive layouts produce the appropriate diagnostics.
    member declaration through a narrowed alias or a barrel. Prototype the
    query on an unfinished dot expression and measure editor latency before
    choosing how to cache or refresh compiler state.
+5. Support general non-type symbol `alias` declarations (functions,
+   values/constants, modules, and owned members) on the Stage 4 unified
+   scoped symbol-binding table once type members are verified on both targets,
+   without re-introducing kind-specific alias side-sets.
 
 **Exit criteria.** The supported type path produces the same resolution
 in annotations, construction, and subsequent dot operations. Failed
