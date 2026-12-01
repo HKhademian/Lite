@@ -1687,25 +1687,28 @@ checkTypeOpCollision := fn(source: String, prefix: String, functions: List<Funct
 };
 
 /** Parses and registers one `<Name> := interface[<TypeParams>] { ... }` definition. */
-parseInterfaceDefAt := fn(source: String, nameStart: Int, afterInterfaceKw: Int, prefix: String,
-aliases: List<AliasDecl>, moduleKey: String, name: String): (def: interfaces.InterfaceDef, resolvedCode: String, afterEnd: Int) {
+/** Parses an interface declaration body and registers its canonical `InterfaceDef` under `ifaceKey`. */
+parseInterfaceDefWithOwnerAt := fn(source: String, nameStart: Int, afterInterfaceKw: Int, prefix: String,
+aliases: List<AliasDecl>, moduleKey: String, name: String, ownerGenericParams: String, ifaceKeyArg: String): (def: interfaces.InterfaceDef, resolvedCode: String, memberParams: String, rhsKind: String, markedHost: Bool, afterEnd: Int) {
     size := source.length();
     gp := types.scanComptimeTypeParams(source, afterInterfaceKw, prefix);
     if not gp.ok {
         failAt(source, gp.errPos, prefix, gp.errMsg);
     }
-    genericParams := if gp.hasParams {
-        types.resolveComptimeParamSpecs(source, afterInterfaceKw, prefix, aliases, gp.paramsCsv)
+    effMemberParams := if gp.hasParams {
+        types.resolveMemberParamSpecs(source, afterInterfaceKw, prefix, aliases, ownerGenericParams, gp.paramsCsv)
     } else {
         ""
     };
-    ifaceKey := moduleKey + "#" + name;
-    resolvedCode := if gp.hasParams {
+    combIface := types.combineOwnerAndMemberParams(ownerGenericParams, effMemberParams, source, afterInterfaceKw, prefix, true);
+    genericParams := combIface.combined;
+    ifaceKey := if ifaceKeyArg =!= "" { ifaceKeyArg } else { moduleKey + "#" + name };
+    resolvedCode := if genericParams =!= "" {
         "@gentpl:" + types.encodeLengthPrefixedText(genericParams) + "Iface<" + ifaceKey + ";" + types.splitCommaNames(genericParams).join(",") + ">"
     } else {
         "Iface<" + ifaceKey + ">"
     };
-    selfIfaceKind := if gp.hasParams {
+    selfIfaceKind := if genericParams =!= "" {
         "Iface<" + ifaceKey + ";" + types.splitCommaNames(genericParams).join(",") + ">"
     } else {
         "Iface<" + ifaceKey + ">"
@@ -2017,7 +2020,14 @@ aliases: List<AliasDecl>, moduleKey: String, name: String): (def: interfaces.Int
     interfaces.registerInterface(def);
     if markedHost { types.markHostType(selfIfaceKind); }
     afterEnd := skipTrivia(source, cursor, prefix);
-    (def = def, resolvedCode = resolvedCode, afterEnd = afterEnd)
+    (def = def, resolvedCode = resolvedCode, memberParams = effMemberParams, rhsKind = selfIfaceKind, markedHost = markedHost, afterEnd = afterEnd)
+};
+
+/** Parses a top-level interface declaration and registers its canonical `InterfaceDef`. */
+parseInterfaceDefAt := fn(source: String, nameStart: Int, afterInterfaceKw: Int, prefix: String,
+aliases: List<AliasDecl>, moduleKey: String, name: String): (def: interfaces.InterfaceDef, resolvedCode: String, afterEnd: Int) {
+    res := parseInterfaceDefWithOwnerAt(source, nameStart, afterInterfaceKw, prefix, aliases, moduleKey, name, "", "");
+    (def = res.def, resolvedCode = res.resolvedCode, afterEnd = res.afterEnd)
 };
 
 /** True when `targetOwnerKey` is owned by `(moduleKey, moduleIdentity)`. */
@@ -3690,6 +3700,21 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if tmDecl.isScopedAlias {
                         mut aliases.pushBack((name = "$typemember:" + tmDecl.declId, target = tmDecl.declId, at = -1, end = 0, depth = if inPreloadTypes { -1 } else { 0 }));
                     }
+                    if tmDecl.extraMeta =!= "" {
+                        if tmDecl.extraMeta.startsWithAt(0, "@ifacedef:") {
+                            decI := interfaces.decodeInterfaceMeta(tmDecl.extraMeta);
+                            if decI.ok { interfaces.registerInterface(decI.def); }
+                        } else if tmDecl.rhsKind =!= "" {
+                            defTargetTm := if tmDecl.ownerParams =!= "" or tmDecl.memberParams =!= "" {
+                                ownerK := types.typeOpOwnerKey(tmDecl.rhsKind);
+                                if ownerK =!= "" { ownerK } else { tmDecl.rhsKind }
+                            } else {
+                                tmDecl.rhsKind
+                            };
+                            expDepthTm := if inPreloadTypes { -1 } else { 0 };
+                            aliases = types.appendEncodedRecordDefaults(aliases, defTargetTm, tmDecl.extraMeta, expDepthTm);
+                        }
+                    }
                 }
             } else if exported.kind == ITEM_KIND_PUBLIC_CONTEXT {
                 cMeta := contexts.decodeAmbientTextMeta(exported.textValue);
@@ -3775,15 +3800,34 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         };
                         tmOwnerFamily := if headPre.isPattern { headPre.ownerName } else { "" };
                         declId := moduleKey + "#" + decl.name + "@" + decl.intValue.toText();
-                        _regPreTm := types.registerTypeMember(types.TypeMemberDecl {
-                            declId = declId, moduleKey = moduleKey, scopeId = "",
-                            ownerKey = ownerPre.ownerKey, ownerPattern = tmOwnerPattern,
-                            ownerParams = ownerPre.ownerGenericParams, selfTarget = ownerPre.selfTarget,
-                            ownerFamily = tmOwnerFamily, memberName = headPre.opName,
-                            memberParams = rawMemberParams, rhsRaw = rawMemberRhs, rhsKind = "",
-                            isPub = publishedTypeMemberAts.has(decl.intValue),
-                            isScopedAlias = ownerPre.isAliasTarget, declAt = decl.intValue
-                        }, aliases);
+                        isPubPre := publishedTypeMemberAts.has(decl.intValue);
+                        if decl.runtime == "interface" and rawMemberRhs.startsWithAt(0, "@ifaceraw:") {
+                            ifaceKwPos := syntax.parseDigits(rawMemberRhs, 10, rawMemberRhs.length());
+                            ifaceResPre := parseInterfaceDefWithOwnerAt(source, decl.intValue, ifaceKwPos + 9, prefix, aliases, moduleKey, decl.name, ownerPre.ownerGenericParams, declId);
+                            if ifaceResPre.markedHost and not isHostModuleIdentity(moduleIdentity) {
+                                failAt(source, decl.intValue, prefix, "#host interface declarations are only allowed in host modules");
+                            }
+                            _regPreTmI := types.registerTypeMember(types.TypeMemberDecl {
+                                declId = declId, moduleKey = moduleKey, scopeId = "",
+                                ownerKey = ownerPre.ownerKey, ownerPattern = tmOwnerPattern,
+                                ownerParams = ownerPre.ownerGenericParams, selfTarget = ownerPre.selfTarget,
+                                ownerFamily = tmOwnerFamily, memberName = headPre.opName,
+                                memberParams = ifaceResPre.memberParams, rhsRaw = rawMemberRhs, rhsKind = ifaceResPre.rhsKind,
+                                extraMeta = interfaces.encodeInterfaceMeta(ifaceResPre.def),
+                                isPub = isPubPre,
+                                isScopedAlias = ownerPre.isAliasTarget, declAt = decl.intValue
+                            }, aliases);
+                        } else {
+                            _regPreTm := types.registerTypeMember(types.TypeMemberDecl {
+                                declId = declId, moduleKey = moduleKey, scopeId = "",
+                                ownerKey = ownerPre.ownerKey, ownerPattern = tmOwnerPattern,
+                                ownerParams = ownerPre.ownerGenericParams, selfTarget = ownerPre.selfTarget,
+                                ownerFamily = tmOwnerFamily, memberName = headPre.opName,
+                                memberParams = rawMemberParams, rhsRaw = rawMemberRhs, rhsKind = "", extraMeta = "",
+                                isPub = isPubPre,
+                                isScopedAlias = ownerPre.isAliasTarget, declAt = decl.intValue
+                            }, aliases);
+                        }
                     }
                 }
             }
@@ -7499,13 +7543,20 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             continue;
         }
         if (blockCount > 0 or depth > 0) and position < size and (source.at(position) == "." or source.at(position) == "<") and
-        types.startsBlockAttachedAlias(source, nameStart, prefix) {
+        types.startsBlockAttachedTypeDecl(source, nameStart, prefix).matched {
             var curScopeOpen := -1;
             loop aliases as sa {
                 if sa.name == "$cur_scope" { curScopeOpen = sa.at; }
             }
             if curScopeOpen < 0 {
-                failAt(source, nameStart, prefix, "internal error: missing block scope for attached type alias");
+                failAt(source, nameStart, prefix, "internal error: missing block scope for attached type declaration");
+            }
+            blkTypeChk := types.startsBlockAttachedTypeDecl(source, nameStart, prefix);
+            if blkTypeChk.kindWord == "record" {
+                recRes := expr.resolveBlockAttachedRecordStmt(target, source, nameStart, curScopeOpen, depth, prefix, locals, functions, functionParams, currentName, stmtCtxs, 0, false, aliases);
+                aliases = recRes.aliases;
+                position = recRes.next;
+                continue;
             }
             blkMem := types.resolveBlockAttachedAliasStmt(source, nameStart, curScopeOpen, prefix, aliases);
             afterBlkMem := consumeStatementEnd(source, blkMem.next, prefix);
@@ -7540,16 +7591,16 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         if not owner.ok {
                             failAt(source, nameStart, prefix, owner.error);
                         }
-                        if source.wordAt(afterOpDecl, "alias") {
+                        if source.wordAt(afterOpDecl, "alias") or source.wordAt(afterOpDecl, "record") or
+                        source.wordAt(afterOpDecl, "enum") or source.wordAt(afterOpDecl, "distinct") or source.wordAt(afterOpDecl, "interface") {
                             if hasPropAnn {
-                                failAt(source, propAnnPos, prefix, "type member alias cannot have a value type annotation");
+                                annErrMsg := if source.wordAt(afterOpDecl, "alias") {
+                                    "type member alias cannot have a value type annotation"
+                                } else {
+                                    "attached type declaration cannot have a value type annotation"
+                                };
+                                failAt(source, propAnnPos, prefix, annErrMsg);
                             }
-                            gp := types.scanComptimeTypeParams(source, afterOpDecl + 5, prefix);
-                            if not gp.ok {
-                                failAt(source, gp.errPos, prefix, gp.errMsg);
-                            }
-                            targetStart := skipTrivia(source, gp.next, prefix);
-                            rhsTarget := types.collectTypeTarget(source, targetStart, prefix);
                             tmOwnerPattern := if owner.ownerGenericParams =!= "" {
                                 "@gentpl:" + types.encodeLengthPrefixedText(owner.ownerGenericParams) + owner.ownerKind
                             } else {
@@ -7564,17 +7615,147 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 }
                             }
                             scopedSelf := types.withSelfAlias(aliases, owner.selfTarget, 0, tmOwnerFamily);
+                            isPubTm := publishedTypeMemberAts.has(nameStart);
+                            if source.wordAt(afterOpDecl, "record") {
+                                parsedRecTm := expr.parseAttachedRecordDecl(target, source, afterOpDecl, nameStart, qualName, moduleKey, declId, owner.ownerGenericParams, isHostModuleIdentity(moduleIdentity), prefix, locals, functions, functionParams, currentName, stmtCtxs, 0, false, scopedSelf);
+                                if parsedRecTm.markedHost { types.markHostType(parsedRecTm.kind); }
+                                if target == TARGET_TS and currentLive and not currentStopped and parsedRecTm.encodedDefaults =!= "" {
+                                    enc := parsedRecTm.encodedDefaults;
+                                    encLen := enc.length();
+                                    var encSemi := 0;
+                                    loop encSemi < encLen and enc.at(encSemi).isDigit() {
+                                        encSemi = encSemi + 1;
+                                    }
+                                    if encSemi > 0 and encSemi < encLen and enc.at(encSemi) == ";" {
+                                        defCount := parseDigits(enc, 0, encSemi);
+                                        var defCur := encSemi + 1;
+                                        var defIdx := 0;
+                                        loop defIdx < defCount {
+                                            fNamePart := types.decodeLengthPrefixedAt(enc, defCur);
+                                            fCodePart := types.decodeLengthPrefixedAt(enc, fNamePart.next);
+                                            if fNamePart.next < 0 or fCodePart.next < 0 { break; }
+                                            locals = checkStatementTrace(target, source, nameStart, prefix, fCodePart.text, false, "", currentName, maxFutureAt, locals, functions, futureValues, items, true);
+                                            defCur = fCodePart.next;
+                                            defIdx = defIdx + 1;
+                                        }
+                                    }
+                                }
+                                defKeyTm := if parsedRecTm.combinedParams =!= "" {
+                                    ownerK := types.typeOpOwnerKey(parsedRecTm.kind);
+                                    if ownerK =!= "" { ownerK } else { parsedRecTm.kind }
+                                } else {
+                                    parsedRecTm.kind
+                                };
+                                aliases = types.appendEncodedRecordDefaults(aliases, defKeyTm, parsedRecTm.encodedDefaults, depth);
+                                tmDeclRec := types.TypeMemberDecl {
+                                    declId = declId, moduleKey = moduleKey, scopeId = "",
+                                    ownerKey = owner.ownerKey, ownerPattern = tmOwnerPattern,
+                                    ownerParams = owner.ownerGenericParams, selfTarget = owner.selfTarget,
+                                    ownerFamily = tmOwnerFamily, memberName = opName,
+                                    memberParams = parsedRecTm.memberParams, rhsRaw = "", rhsKind = parsedRecTm.kind,
+                                    extraMeta = parsedRecTm.encodedDefaults,
+                                    isPub = isPubTm, isScopedAlias = owner.isAliasTarget, declAt = nameStart
+                                };
+                                _regTmRec := types.registerTypeMember(tmDeclRec, aliases);
+                                if monoInstIdx < 0 and isPubTm {
+                                    mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE_MEMBER, name = qualName, runtime = declId,
+                                    code = tmOwnerPattern, intValue = if owner.isAliasTarget { 1 } else { 0 },
+                                    textValue = types.encodeTypeMemberMeta(tmDeclRec)));
+                                }
+                                position = parsedRecTm.next;
+                                continue;
+                            }
+                            if source.wordAt(afterOpDecl, "interface") {
+                                ifaceParsedTm := parseInterfaceDefWithOwnerAt(source, nameStart, afterOpDecl + 9, prefix, aliases, moduleKey, qualName, owner.ownerGenericParams, declId);
+                                if ifaceParsedTm.markedHost and not isHostModuleIdentity(moduleIdentity) {
+                                    failAt(source, nameStart, prefix, "#host interface declarations are only allowed in host modules");
+                                }
+                                ifaceMeta := interfaces.encodeInterfaceMeta(ifaceParsedTm.def);
+                                tmDeclIface := types.TypeMemberDecl {
+                                    declId = declId, moduleKey = moduleKey, scopeId = "",
+                                    ownerKey = owner.ownerKey, ownerPattern = tmOwnerPattern,
+                                    ownerParams = owner.ownerGenericParams, selfTarget = owner.selfTarget,
+                                    ownerFamily = tmOwnerFamily, memberName = opName,
+                                    memberParams = ifaceParsedTm.memberParams, rhsRaw = "", rhsKind = ifaceParsedTm.rhsKind,
+                                    extraMeta = ifaceMeta,
+                                    isPub = isPubTm, isScopedAlias = owner.isAliasTarget, declAt = nameStart
+                                };
+                                _regTmIface := types.registerTypeMember(tmDeclIface, aliases);
+                                if monoInstIdx < 0 and isPubTm {
+                                    mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE_MEMBER, name = qualName, runtime = declId,
+                                    code = tmOwnerPattern, intValue = if owner.isAliasTarget { 1 } else { 0 },
+                                    textValue = types.encodeTypeMemberMeta(tmDeclIface)));
+                                }
+                                afterTmIfaceEnd := consumeStatementEnd(source, ifaceParsedTm.afterEnd, prefix);
+                                position = if afterTmIfaceEnd >= 0 { afterTmIfaceEnd } else { ifaceParsedTm.afterEnd };
+                                continue;
+                            }
+                            isEnumTm := source.wordAt(afterOpDecl, "enum");
+                            isDistinctTm := source.wordAt(afterOpDecl, "distinct");
+                            kwLenTm := if isEnumTm { 4 } else if isDistinctTm { 8 } else { 5 };
+                            gp := types.scanComptimeTypeParams(source, afterOpDecl + kwLenTm, prefix);
+                            if not gp.ok {
+                                failAt(source, gp.errPos, prefix, gp.errMsg);
+                            }
+                            var rhsRawTm := "";
+                            var rhsNextTm := gp.next;
+                            var markedHostTm := false;
+                            if isEnumTm {
+                                var enumAttrPos := skipTrivia(source, gp.next, prefix);
+                                if enumAttrPos < size and source.at(enumAttrPos) == ":" {
+                                    bkRes := types.collectTypeTarget(source, skipTrivia(source, enumAttrPos + 1, prefix), prefix);
+                                    enumAttrPos = skipTrivia(source, bkRes.next, prefix);
+                                }
+                                enumAttr := types.parseTypeLayoutAttrs(source, enumAttrPos, prefix);
+                                if not enumAttr.ok { failAt(source, enumAttr.errPos, prefix, enumAttr.errMsg); }
+                                if enumAttr.markedHost and not isHostModuleIdentity(moduleIdentity) {
+                                    failAt(source, enumAttrPos, prefix, "#host type declarations are only allowed in host modules");
+                                }
+                                if enumAttr.packed {
+                                    failAt(source, enumAttrPos, prefix, "#packed is only allowed on record declarations");
+                                }
+                                if enumAttr.hasAttrs {
+                                    afterEnumAttr := skipTrivia(source, enumAttr.next, prefix);
+                                    if afterEnumAttr < size and (source.at(afterEnumAttr) == "<" or source.at(afterEnumAttr) == ":") {
+                                        failAt(source, enumAttrPos, prefix, "layout attributes must follow type parameters and backing type (e.g. 'enum<T> #no_niche { ... }')");
+                                    }
+                                }
+                                markedHostTm = enumAttr.markedHost;
+                                enumTarget := types.collectEnumTargetWithAttrs(source, gp.next, prefix, moduleKey, nameStart, qualName, enumAttr.encoded);
+                                if enumTarget.text == "" {
+                                    failAt(source, skipTrivia(source, gp.next, prefix), prefix, "malformed enum declaration " + qualName);
+                                }
+                                rhsRawTm = enumTarget.text;
+                                rhsNextTm = enumTarget.next;
+                            } else if isDistinctTm {
+                                distStart := skipTrivia(source, gp.next, prefix);
+                                afterHostMarker := syntax.probeDistinctHostMarker(source, distStart, prefix);
+                                if afterHostMarker =!= distStart {
+                                    if not isHostModuleIdentity(moduleIdentity) {
+                                        failAt(source, distStart, prefix, "#host distinct declarations are only allowed in host modules");
+                                    }
+                                    markedHostTm = true;
+                                }
+                                distTarget := types.collectDistinctTarget(source, gp.next, prefix, moduleKey, nameStart, qualName);
+                                rhsRawTm = distTarget.text;
+                                rhsNextTm = distTarget.next;
+                            } else {
+                                rhsTarget := types.collectTypeTarget(source, skipTrivia(source, gp.next, prefix), prefix);
+                                rhsRawTm = rhsTarget.text;
+                                rhsNextTm = rhsTarget.next;
+                            }
                             effMemberParams := types.resolveMemberParamSpecs(source, nameStart, prefix, scopedSelf, owner.ownerGenericParams, gp.paramsCsv);
                             combRes := types.combineOwnerAndMemberParams(owner.ownerGenericParams, effMemberParams, source, nameStart, prefix, true);
                             initSeen: List<String> = [declId];
-                            rhsKind := types.resolveGenericTypeText(source, afterOpDecl, prefix, scopedSelf, rhsTarget.text, combRes.combined, initSeen);
-                            isPubTm := publishedTypeMemberAts.has(nameStart);
+                            rhsKind := types.resolveGenericTypeText(source, afterOpDecl, prefix, scopedSelf, rhsRawTm, combRes.combined, initSeen);
+                            if markedHostTm { types.markHostType(rhsKind); }
                             tmDecl := types.TypeMemberDecl {
                                 declId = declId, moduleKey = moduleKey, scopeId = "",
                                 ownerKey = owner.ownerKey, ownerPattern = tmOwnerPattern,
                                 ownerParams = owner.ownerGenericParams, selfTarget = owner.selfTarget,
                                 ownerFamily = tmOwnerFamily, memberName = opName,
-                                memberParams = effMemberParams, rhsRaw = rhsTarget.text, rhsKind = rhsKind,
+                                memberParams = effMemberParams, rhsRaw = rhsRawTm, rhsKind = rhsKind,
+                                extraMeta = "",
                                 isPub = isPubTm, isScopedAlias = owner.isAliasTarget, declAt = nameStart
                             };
                             _regTm := types.registerTypeMember(tmDecl, aliases);
@@ -7583,8 +7764,8 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 code = tmOwnerPattern, intValue = if owner.isAliasTarget { 1 } else { 0 },
                                 textValue = types.encodeTypeMemberMeta(tmDecl)));
                             }
-                            afterTmEnd := consumeStatementEnd(source, rhsTarget.next, prefix);
-                            position = if afterTmEnd >= 0 { afterTmEnd } else { rhsTarget.next };
+                            afterTmEnd := consumeStatementEnd(source, rhsNextTm, prefix);
+                            position = if afterTmEnd >= 0 { afterTmEnd } else { rhsNextTm };
                             continue;
                         }
                         isOwnerDepProp := (ownerHead.isPattern and owner.isGenericOwner) or types.isUnionKind(owner.ownerKind) or types.isInterfaceKind(owner.ownerKind);

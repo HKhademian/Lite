@@ -3903,50 +3903,46 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
                 typeOwnerKey = types.typeOpOwnerKey(resolvedType);
                 dotPos = syntax.skipTrivia(source, parsedType.next, prefix);
             }
-            if dotPos < source.length() and source.at(dotPos) == "{" {
-                if not types.isRecordKind(resolvedType) {
-                    if inferMode {
-                        return (kind = "", code = "", intValue = 0, textValue = "", constant = false, next = start);
-                    }
-                    syntax.failAt(source, nameStart, prefix, "record construction requires a record type, got " + types.displayKind(resolvedType));
-                }
-                return parseRecordLiteral(target, source, dotPos, prefix, locals, functions, params, currentName, resolvedType, ctxs, iifeDepth, inferMode, aliases);
-            }
-            if dotPos >= source.length() or source.at(dotPos) =!= "." {
-                if inferMode {
-                    return (kind = "", code = "", intValue = 0, textValue = "", constant = false, next = start);
-                }
-                syntax.failAt(source, dotPos, prefix, "expected { or . after type " + types.displayKind(resolvedType));
-            }
         } else if types.builtinFamilyFromAlias(aliases, name) =!= "" {
             bfFam := types.builtinFamilyFromAlias(aliases, name);
             typeOwnerKey = if bfFam == "SimdNative" { "Simd" } else { bfFam };
-        } else if inferMode {
-            genInfo := types.genericAliasTemplateInfo(source, nameStart, prefix, aliases, name);
-            if genInfo.ownerKey =!= "" {
-                typeOwnerKey = genInfo.ownerKey;
-                aliasParamsCsv = genInfo.paramsCsv;
-                aliasTplKind = genInfo.tplKind;
-            } else {
-                emptySeen: List<String> = [];
-                canRes := types.canResolveTypeAt(name, 0, prefix, aliases, "", emptySeen, 32);
-                if not canRes.ok {
-                    return (kind = "", code = "", intValue = 0, textValue = "", constant = false, next = start);
-                }
-                resolvedType = canRes.kind;
-                typeOwnerKey = types.typeOpOwnerKey(resolvedType);
-            }
         } else {
             genInfo := types.genericAliasTemplateInfo(source, nameStart, prefix, aliases, name);
             if genInfo.ownerKey =!= "" {
                 typeOwnerKey = genInfo.ownerKey;
                 aliasParamsCsv = genInfo.paramsCsv;
                 aliasTplKind = genInfo.tplKind;
-            } else {
+            } else if inferMode {
                 emptySeen: List<String> = [];
-                resolvedType = types.resolveAliasKind(source, nameStart, prefix, aliases, name, emptySeen);
+                canRes := types.canResolveTypeAt(source, nameStart, prefix, aliases, "", emptySeen, 32);
+                if not canRes.ok {
+                    return (kind = "", code = "", intValue = 0, textValue = "", constant = false, next = start);
+                }
+                resolvedType = canRes.kind;
                 typeOwnerKey = types.typeOpOwnerKey(resolvedType);
+                dotPos = syntax.skipTrivia(source, canRes.next, prefix);
+            } else {
+                emptySeenT: List<String> = [];
+                parsedType := types.parseTypeWithSeen(source, nameStart, true, source, nameStart, prefix, aliases, "type expression", "", emptySeenT);
+                resolvedType = parsedType.kind;
+                typeOwnerKey = types.typeOpOwnerKey(resolvedType);
+                dotPos = syntax.skipTrivia(source, parsedType.next, prefix);
             }
+        }
+        if dotPos < source.length() and source.at(dotPos) == "{" and resolvedType =!= "" {
+            if not types.isRecordKind(resolvedType) {
+                if inferMode {
+                    return (kind = "", code = "", intValue = 0, textValue = "", constant = false, next = start);
+                }
+                syntax.failAt(source, nameStart, prefix, "record construction requires a record type, got " + types.displayKind(resolvedType));
+            }
+            return parseRecordLiteral(target, source, dotPos, prefix, locals, functions, params, currentName, resolvedType, ctxs, iifeDepth, inferMode, aliases);
+        }
+        if dotPos >= source.length() or source.at(dotPos) =!= "." {
+            if inferMode {
+                return (kind = "", code = "", intValue = 0, textValue = "", constant = false, next = start);
+            }
+            syntax.failAt(source, dotPos, prefix, "expected { or . after type " + (if resolvedType =!= "" { types.displayKind(resolvedType) } else { name }));
         }
         memberStart := syntax.skipTrivia(source, dotPos + 1, prefix);
         if memberStart < source.length() and source.at(memberStart) == "$" {
@@ -7155,15 +7151,23 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                     afterEnumEnd := syntax.consumeStatementEnd(source, aliasEntry.end, prefix);
                     cursor = if afterEnumEnd >= 0 { afterEnumEnd } else { aliasEntry.end };
                 } else if afterItemName < blockSourceSize and (source.at(afterItemName) == "." or source.at(afterItemName) == "<") and
-                types.startsBlockAttachedAlias(source, itemStart, prefix) {
+                types.startsBlockAttachedTypeDecl(source, itemStart, prefix).matched {
                     isStatement = true;
                     blockConstant = false;
-                    blkMem := types.resolveBlockAttachedAliasStmt(source, itemStart, start, prefix, blockAliases);
-                    afterBlkMem := syntax.consumeStatementEnd(source, blkMem.next, prefix);
-                    if afterBlkMem < 0 {
-                        syntax.failAt(source, syntax.skipTrivia(source, blkMem.next, prefix), prefix, "expected ; after attached type alias");
+                    blkTypeChk := types.startsBlockAttachedTypeDecl(source, itemStart, prefix);
+                    if blkTypeChk.kindWord == "record" {
+                        recRes := resolveBlockAttachedRecordStmt(target, source, itemStart, start, nextAliasDepth, prefix, blockLocals, functions, params, currentName, ctxs, bodyDepth, inferMode, blockAliases);
+                        if inferMode { blockMarkers = ctx.collectParsedMarkers(blockMarkers, (kind = "", code = "", intValue = 0, textValue = recRes.markers, constant = false, next = recRes.next)); }
+                        blockAliases = recRes.aliases;
+                        cursor = recRes.next;
+                    } else {
+                        blkMem := types.resolveBlockAttachedAliasStmt(source, itemStart, start, prefix, blockAliases);
+                        afterBlkMem := syntax.consumeStatementEnd(source, blkMem.next, prefix);
+                        if afterBlkMem < 0 {
+                            syntax.failAt(source, syntax.skipTrivia(source, blkMem.next, prefix), prefix, "expected ; after attached type declaration");
+                        }
+                        cursor = afterBlkMem;
                     }
-                    cursor = afterBlkMem;
                 } else if source.startsWithAt(afterItemName, ":=") and
                 not source.wordAt(syntax.skipTrivia(source, afterItemName + 2, prefix), "type") and
                 not source.wordAt(syntax.skipTrivia(source, afterItemName + 2, prefix), "alias") and
@@ -10153,14 +10157,9 @@ parseMatchPatternAtom := fn(target: String, source: String, start: Int, prefix: 
             var resolvedEnum := "";
             var caseDotPos := afterWord;
             if types.findAlias(aliases, word) >= 0 {
-                if source.at(afterWord) == "<" {
-                    parsedPatType := types.parseTypeAt(source, pos, prefix, aliases, "enum pattern", "");
-                    resolvedEnum = parsedPatType.kind;
-                    caseDotPos = syntax.skipTrivia(source, parsedPatType.next, prefix);
-                } else {
-                    emptySeen: List<String> = [];
-                    resolvedEnum = types.resolveAliasKind(source, pos, prefix, aliases, word, emptySeen);
-                }
+                parsedPatType := types.parseTypeAt(source, pos, prefix, aliases, "enum pattern", "");
+                resolvedEnum = parsedPatType.kind;
+                caseDotPos = syntax.skipTrivia(source, parsedPatType.next, prefix);
             } else if source.at(afterWord) == "." {
                 modIdx := sym.localIndex(locals, word);
                 if modIdx >= 0 and locals[modIdx].kind == ir.VALUE_KIND_MODULE {
@@ -10169,16 +10168,9 @@ parseMatchPatternAtom := fn(target: String, source: String, start: Int, prefix: 
                         tEnd := source.skipName(tStart);
                         qual := locals[modIdx].textValue + "." + source.slice(tStart, tEnd);
                         if types.findAlias(aliases, qual) >= 0 {
-                            afterQual := syntax.skipTrivia(source, tEnd, prefix);
-                            if afterQual < size and source.at(afterQual) == "<" {
-                                parsedPatType := types.parseTypeAt(source, pos, prefix, aliases, "enum pattern", "");
-                                resolvedEnum = parsedPatType.kind;
-                                caseDotPos = syntax.skipTrivia(source, parsedPatType.next, prefix);
-                            } else {
-                                emptySeen: List<String> = [];
-                                resolvedEnum = types.resolveAliasKind(source, tStart, prefix, aliases, qual, emptySeen);
-                                caseDotPos = afterQual;
-                            }
+                            parsedPatType := types.parseTypeAt(source, pos, prefix, aliases, "enum pattern", "");
+                            resolvedEnum = parsedPatType.kind;
+                            caseDotPos = syntax.skipTrivia(source, parsedPatType.next, prefix);
                         }
                     }
                 }
@@ -20069,16 +20061,19 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                                         modAliasTplKind = genInfo.tplKind;
                                     } else if inferMode {
                                         emptySeen: List<String> = [];
-                                        canRes := types.canResolveTypeAt(qualified, 0, prefix, aliases, "", emptySeen, 32);
+                                        canRes := types.canResolveTypeAt(source, exprStart, prefix, aliases, "", emptySeen, 32);
                                         if not canRes.ok {
                                             return (kind = "", code = "", intValue = 0, textValue = "", constant = false, next = exprStart);
                                         }
                                         modTypeKind = canRes.kind;
                                         modTypeOwnerKey = types.typeOpOwnerKey(modTypeKind);
+                                        modDotOrBracePos = syntax.skipTrivia(source, canRes.next, prefix);
                                     } else {
-                                        emptySeen: List<String> = [];
-                                        modTypeKind = types.resolveAliasKind(source, labelStart, prefix, aliases, qualified, emptySeen);
+                                        emptySeenMT: List<String> = [];
+                                        parsedModType := types.parseTypeWithSeen(source, exprStart, true, source, exprStart, prefix, aliases, "type expression", "", emptySeenMT);
+                                        modTypeKind = parsedModType.kind;
                                         modTypeOwnerKey = types.typeOpOwnerKey(modTypeKind);
+                                        modDotOrBracePos = syntax.skipTrivia(source, parsedModType.next, prefix);
                                     }
                                 }
                             } else {
@@ -22532,4 +22527,222 @@ pub parseRecordDecl := fn(target: String, source: String, recPos: Int, nameStart
     }
     if layoutAttr.markedHost { types.markHostType(canonicalKind); }
     (kind = canonicalKind, encodedDefaults = types.encodeRecordPairs(defaultKeys, defaultCodes), genericParams = resolvedRecParams, markers = markers, next = afterDecl)
+};
+
+/** Parses and validates one attached `record` declaration under an owner pattern, returning its canonical `Record<...>` kind. */
+pub parseAttachedRecordDecl := fn(
+target: String,
+source: String,
+recPos: Int,
+headStart: Int,
+qualName: String,
+scopeKey: String,
+declId: String,
+ownerParams: String,
+allowHost: Bool,
+prefix: String,
+locals: List<Local>,
+functions: List<FunctionInfo>,
+params: List<String>,
+currentName: String,
+ctxs: List<ConstructCtx>,
+iifeDepth: Int,
+inferMode: Bool,
+scopedAliases: List<AliasDecl>
+): (kind: String, encodedDefaults: String, memberParams: String, combinedParams: String, markedHost: Bool, markers: String, next: Int) {
+    size := source.length();
+    gp := types.scanComptimeTypeParams(source, recPos + 6, prefix);
+    if not gp.ok {
+        syntax.failAt(source, gp.errPos, prefix, gp.errMsg);
+    }
+    attrStart := syntax.skipTrivia(source, gp.next, prefix);
+    layoutAttr := types.parseTypeLayoutAttrs(source, attrStart, prefix);
+    if not layoutAttr.ok {
+        syntax.failAt(source, layoutAttr.errPos, prefix, layoutAttr.errMsg);
+    }
+    if layoutAttr.markedHost and not allowHost {
+        syntax.failAt(source, attrStart, prefix, "#host type declarations are only allowed at top level");
+    }
+    bracePos := syntax.skipTrivia(source, layoutAttr.next, prefix);
+    if layoutAttr.hasAttrs and bracePos < size and source.at(bracePos) == "<" {
+        syntax.failAt(source, attrStart, prefix, "layout attributes must follow type parameters (e.g. 'record<T> #packed { ... }')");
+    }
+    if bracePos >= size or source.at(bracePos) =!= "{" {
+        syntax.failAt(source, bracePos, prefix, "expected { after record");
+    }
+    effMemberParams := if gp.hasParams {
+        types.resolveMemberParamSpecs(source, recPos + 6, prefix, scopedAliases, ownerParams, gp.paramsCsv)
+    } else {
+        ""
+    };
+    combRes := types.combineOwnerAndMemberParams(ownerParams, effMemberParams, source, recPos + 6, prefix, true);
+    allFieldNames := scanRecordDeclFieldNames(source, bracePos, prefix);
+    mut defLocals: List<Local> = locals;
+    fldDepth := ir.maxLocalLexDepth(locals) + 1;
+    var fieldIdx := 0;
+    mut seenRec: List<String> = [declId];
+    mut fieldNames: List<String> = [];
+    mut fieldParts: List<String> = [];
+    mut defaultKeys: List<String> = [];
+    mut defaultCodes: List<String> = [];
+    var markers := "";
+    var cursor := bracePos + 1;
+    loop true {
+        cursor = syntax.skipItemSeparators(source, cursor, prefix);
+        if cursor >= size {
+            syntax.failAt(source, bracePos, prefix, "expected } after record fields");
+        }
+        if source.at(cursor) == "}" {
+            cursor = cursor + 1;
+            break;
+        }
+        if not source.at(cursor).isNameStart() {
+            syntax.failAt(source, cursor, prefix, "expected a record field name");
+        }
+        fStart := cursor;
+        fEnd := source.skipName(fStart);
+        fName := source.slice(fStart, fEnd);
+        if syntax.isReservedWord(fName) {
+            syntax.unsupportedFeature(source, fStart, fName, prefix);
+        }
+        if fieldNames.contains(fName) {
+            syntax.failAt(source, fStart, prefix, "duplicate record field " + fName);
+        }
+        (mut fieldNames).pushBack(fName);
+        afterField := syntax.skipTrivia(source, fEnd, prefix);
+        if afterField >= size or source.at(afterField) =!= ":" {
+            syntax.failAt(source, afterField, prefix, "expected : after record field " + fName);
+        }
+        typeStart := syntax.skipTrivia(source, afterField + 1, prefix);
+        fieldType := types.parseTypeWithSeen(source, fStart, true, source, typeStart, prefix, scopedAliases, "record field", combRes.combined, seenRec);
+        if fieldType.kind == ir.VALUE_KIND_UNIT {
+            syntax.failAt(source, fStart, prefix, "unsupported record field type Unit");
+        }
+        bErr := types.borrowedStorageError(fieldType.kind);
+        if bErr =!= "" {
+            syntax.failAt(source, fStart, prefix, bErr);
+        }
+        (mut fieldParts).pushBack(fName + ":" + fieldType.kind);
+        afterType := syntax.skipTrivia(source, fieldType.next, prefix);
+        var nextCursor := afterType;
+        var lastTokenPos := fieldType.next;
+        if syntax.isSingleEquals(source, afterType) {
+            if combRes.combined =!= "" and types.kindHasAnyGenericParam(combRes.combined, fieldType.kind) {
+                syntax.failAt(source, afterType, prefix, "default initializer on generic-typed field " + fName + " is not supported yet");
+            }
+            defStart := syntax.skipTrivia(source, afterType + 1, prefix);
+            mut curDefLocals: List<Local> = defLocals;
+            var laterIdx := fieldIdx;
+            loop laterIdx < allFieldNames.length() {
+                laterName := allFieldNames[laterIdx];
+                mut curDefLocals.pushBack((name = laterName, runtime = "", kind = ir.VALUE_KIND_INT,
+                mutable = false, writable = false, depth = fldDepth, constant = false, code = "",
+                intValue = 0, textValue = "$recfld_fwd:" + fName + ":" + laterName, initState = ir.INIT_STATE_INIT));
+                laterIdx = laterIdx + 1;
+            }
+            defParsed := parseBinaryCtx(target, source, defStart, prefix, curDefLocals, functions, params, currentName, fieldType.kind, 0, ctxs, iifeDepth, inferMode, "", scopedAliases);
+            if inferMode { markers = ctx.collectParsedMarkers(markers, defParsed); }
+            if not types.isCompatibleKind(fieldType.kind, defParsed.kind) {
+                syntax.failAt(source, defStart, prefix, "cannot initialize " + types.displayKind(fieldType.kind) + " field " + fName + " with " + types.displayKind(defParsed.kind));
+            }
+            if defParsed.kind == ir.VALUE_KIND_NEVER {
+                syntax.failAt(source, defStart, prefix, "record field default " + fName + " cannot diverge");
+            }
+            converted := ctx.assignValueCode(target, fieldType.kind, defParsed.kind, defParsed.code);
+            mut defaultKeys.pushBack(fName);
+            mut defaultCodes.pushBack(converted);
+            lastTokenPos = defParsed.next;
+            nextCursor = syntax.skipTrivia(source, defParsed.next, prefix);
+        }
+        recFldToken := "__LT_RECFLD_" + fieldIdx.toText() + "__";
+        mut defLocals.pushBack((name = fName, runtime = recFldToken, kind = fieldType.kind,
+        mutable = false, writable = false, depth = fldDepth, constant = false, code = recFldToken,
+        intValue = 0, textValue = "", initState = ir.INIT_STATE_INIT));
+        fieldIdx = fieldIdx + 1;
+        if nextCursor < size and source.at(nextCursor) == ";" {
+            cursor = nextCursor + 1;
+        } else if nextCursor < size and source.at(nextCursor) == "}" {
+            cursor = nextCursor;
+        } else if lastTokenPos > 0 and source.at(lastTokenPos - 1) == "}" {
+            cursor = nextCursor;
+        } else {
+            syntax.failAt(source, nextCursor, prefix, "expected ; or } after record field " + fName);
+        }
+    }
+    afterDecl := syntax.consumeStatementEnd(source, cursor, prefix);
+    if afterDecl < 0 {
+        syntax.failAt(source, syntax.skipTrivia(source, cursor, prefix), prefix, "expected ; after record declaration " + qualName);
+    }
+    effHdr := scopeKey + "#" + headStart.toText() + "#" + qualName + layoutAttr.encoded + (if combRes.combined =!= "" { "<" + types.splitCommaNames(combRes.combined).join(",") + ">" } else { "" });
+    canonicalKind := "Record<" + effHdr + ";" + fieldParts.join(",") + ">";
+    if combRes.combined == "" and types.recordLayoutAttrs(canonicalKind).packed {
+        vErr := types.validateCanonicalKind(canonicalKind, "");
+        if vErr =!= "" {
+            syntax.failAt(source, headStart, prefix, vErr);
+        }
+    }
+    (kind = canonicalKind, encodedDefaults = types.encodeRecordPairs(defaultKeys, defaultCodes), memberParams = effMemberParams, combinedParams = combRes.combined, markedHost = layoutAttr.markedHost, markers = markers, next = afterDecl)
+};
+
+/** Result of resolving a block-scoped attached `record` declaration. */
+pub BlockAttachedRecordResult := record {
+    aliases: List<AliasDecl>;
+    markers: String;
+    next: Int;
+};
+
+/** Validates and resolves one block-scoped `Owner[<...>].Member := record[<...>] { ... };` statement. */
+pub resolveBlockAttachedRecordStmt := fn(
+target: String,
+source: String,
+headStart: Int,
+openBracePos: Int,
+aliasDepth: Int,
+prefix: String,
+locals: List<Local>,
+functions: List<FunctionInfo>,
+params: List<String>,
+currentName: String,
+ctxs: List<ConstructCtx>,
+iifeDepth: Int,
+inferMode: Bool,
+blockAliases: List<AliasDecl>
+): BlockAttachedRecordResult {
+    ownerHead := syntax.scanAttachedOwnerHead(source, headStart, prefix);
+    if ownerHead.opName.startsWithAt(0, "$") {
+        syntax.failAt(source, ownerHead.opStart, prefix, "compiler hook " + ownerHead.opName + " on " + ownerHead.ownerName + " must be a fn");
+    }
+    if ownerHead.afterOp < ownerHead.colonEqPos and source.at(ownerHead.afterOp) == ":" {
+        syntax.failAt(source, ownerHead.afterOp, prefix, "attached type declaration cannot have a value type annotation");
+    }
+    recPos := syntax.skipTrivia(source, ownerHead.colonEqPos + 2, prefix);
+    ownRes := types.resolveBlockAttachedOwner(source, headStart, ownerHead.isPattern, ownerHead.ownerName, ownerHead.argsStart, ownerHead.argsEnd, prefix, blockAliases, true);
+    curMod := types.activeModuleFromAliases(blockAliases);
+    blockScopeId := (if curMod =!= "" { curMod } else { prefix }) + "@b" + openBracePos.toText();
+    qualName := ownerHead.ownerName + "." + ownerHead.opName;
+    declId := blockScopeId + "#" + qualName + "@" + headStart.toText();
+    loop types.findTypeMembersByName(ownerHead.opName) as exIdx {
+        ex := types.getTypeMember(exIdx);
+        if ex.scopeId == blockScopeId and ex.declId =!= declId and ex.ownerPattern == ownRes.ownerPattern {
+            syntax.failAt(source, ownerHead.opStart, prefix, "duplicate type member " + qualName);
+        }
+    }
+    scopedSelf := types.withSelfAlias(blockAliases, ownRes.selfTarget, 0, ownRes.ownerFamily);
+    parsed := parseAttachedRecordDecl(target, source, recPos, headStart, qualName, blockScopeId, declId, ownRes.ownerParams, false, prefix, locals, functions, params, currentName, ctxs, iifeDepth, inferMode, scopedSelf);
+    _reg := types.registerTypeMember(types.TypeMemberDecl {
+        declId = declId, moduleKey = curMod, scopeId = blockScopeId,
+        ownerKey = ownRes.ownerKey, ownerPattern = ownRes.ownerPattern, ownerParams = ownRes.ownerParams,
+        selfTarget = ownRes.selfTarget, ownerFamily = ownRes.ownerFamily,
+        memberName = ownerHead.opName, memberParams = parsed.memberParams,
+        rhsRaw = "", rhsKind = parsed.kind, extraMeta = parsed.encodedDefaults, isPub = false, isScopedAlias = ownRes.isScopedAlias,
+        declAt = headStart
+    }, blockAliases);
+    defKey := if parsed.combinedParams =!= "" {
+        ownerK := types.typeOpOwnerKey(parsed.kind);
+        if ownerK =!= "" { ownerK } else { parsed.kind }
+    } else {
+        parsed.kind
+    };
+    outAliases := types.appendEncodedRecordDefaults(blockAliases, defKey, parsed.encodedDefaults, aliasDepth);
+    BlockAttachedRecordResult { aliases = outAliases, markers = parsed.markers, next = parsed.next }
 };

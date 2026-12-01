@@ -1422,7 +1422,8 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                     qualName := (if pubHead.isParen { "_paren_" + declStart.toText() } else { pubHead.ownerName }) + "." + pubHead.opName;
                     if source.wordAt(valStart, "fn") {
                         mut decls.pushBack((kind = ir.DECL_KIND_PUB_TYPE_OP, name = qualName, runtime = "", code = "", intValue = declStart, textValue = ""));
-                    } else if source.wordAt(valStart, "alias") {
+                    } else if source.wordAt(valStart, "alias") or source.wordAt(valStart, "record") or
+                    source.wordAt(valStart, "enum") or source.wordAt(valStart, "distinct") or source.wordAt(valStart, "interface") {
                         mut decls.pushBack((kind = ir.DECL_KIND_PUB_TYPE_MEMBER, name = qualName, runtime = "", code = "", intValue = declStart, textValue = ""));
                     } else {
                         mut decls.pushBack((kind = ir.DECL_KIND_PUB_VAL, name = qualName, runtime = "", code = "", intValue = declStart, textValue = ""));
@@ -1593,9 +1594,78 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                         rhsTarget := types.collectTypeTarget(source, targetStart, prefix);
                         qualName := ownerHead.ownerName + "." + ownerHead.opName;
                         rawMemberTxt := if gp.hasParams { "@genraw:" + types.encodeLengthPrefixedText(gp.paramsCsv) + rhsTarget.text } else { rhsTarget.text };
-                        mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_TYPE_MEMBER, name = qualName, runtime = "", code = rawMemberTxt,
+                        mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_TYPE_MEMBER, name = qualName, runtime = "alias", code = rawMemberTxt,
                         intValue = nameStart, textValue = rhsTarget.next.toText()));
                         position = rhsTarget.next;
+                        continue;
+                    } else if source.wordAt(valStart, "record") {
+                        gp := types.scanComptimeTypeParams(source, valStart + 6, prefix);
+                        if not gp.ok {
+                            position = if gp.next > valStart + 6 { gp.next } else { valStart + 6 };
+                            continue;
+                        }
+                        bracePos := syntax.skipTrivia(source, gp.next, prefix);
+                        qualName := ownerHead.ownerName + "." + ownerHead.opName;
+                        recTarget := types.collectRecordTarget(source, bracePos, prefix, moduleKey, nameStart, qualName);
+                        rawMemberTxt := if gp.hasParams { "@genraw:" + types.encodeLengthPrefixedText(gp.paramsCsv) + recTarget.text } else { recTarget.text };
+                        mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_TYPE_MEMBER, name = qualName, runtime = "record", code = rawMemberTxt,
+                        intValue = nameStart, textValue = recTarget.next.toText()));
+                        position = recTarget.next;
+                        continue;
+                    } else if source.wordAt(valStart, "enum") {
+                        gp := types.scanComptimeTypeParams(source, valStart + 4, prefix);
+                        if not gp.ok {
+                            position = if gp.next > valStart + 4 { gp.next } else { valStart + 4 };
+                            continue;
+                        }
+                        qualName := ownerHead.ownerName + "." + ownerHead.opName;
+                        enumTarget := types.collectEnumTarget(source, gp.next, prefix, moduleKey, nameStart, qualName);
+                        rawMemberTxt := if gp.hasParams { "@genraw:" + types.encodeLengthPrefixedText(gp.paramsCsv) + enumTarget.text } else { enumTarget.text };
+                        mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_TYPE_MEMBER, name = qualName, runtime = "enum", code = rawMemberTxt,
+                        intValue = nameStart, textValue = enumTarget.next.toText()));
+                        position = enumTarget.next;
+                        continue;
+                    } else if source.wordAt(valStart, "distinct") {
+                        gp := types.scanComptimeTypeParams(source, valStart + 8, prefix);
+                        if not gp.ok {
+                            position = if gp.next > valStart + 8 { gp.next } else { valStart + 8 };
+                            continue;
+                        }
+                        qualName := ownerHead.ownerName + "." + ownerHead.opName;
+                        distTarget := types.collectDistinctTarget(source, gp.next, prefix, moduleKey, nameStart, qualName);
+                        rawMemberTxt := if distTarget.text.startsWithAt(0, "@hosttype:") {
+                            if gp.hasParams { "@hosttypegen:" + qualName } else { distTarget.text }
+                        } else if gp.hasParams {
+                            "@genraw:" + types.encodeLengthPrefixedText(gp.paramsCsv) + distTarget.text
+                        } else {
+                            distTarget.text
+                        };
+                        mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_TYPE_MEMBER, name = qualName, runtime = "distinct", code = rawMemberTxt,
+                        intValue = nameStart, textValue = distTarget.next.toText()));
+                        position = distTarget.next;
+                        continue;
+                    } else if source.wordAt(valStart, "interface") {
+                        gp := types.scanComptimeTypeParams(source, valStart + 9, prefix);
+                        if not gp.ok {
+                            position = if gp.next > valStart + 9 { gp.next } else { valStart + 9 };
+                            continue;
+                        }
+                        markerAt := syntax.skipTrivia(source, gp.next, prefix);
+                        bracePos := syntax.probeHostMarker(source, markerAt, prefix);
+                        endBrace := if bracePos < size and source.at(bracePos) == "{" { syntax.scanBraceEnd(source, bracePos, prefix) } else { -1 };
+                        if endBrace >= 0 {
+                            qualName := ownerHead.ownerName + "." + ownerHead.opName;
+                            rawMemberTxt := if gp.hasParams {
+                                "@genraw:" + types.encodeLengthPrefixedText(gp.paramsCsv) + "@ifaceraw:" + valStart.toText()
+                            } else {
+                                "@ifaceraw:" + valStart.toText()
+                            };
+                            mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_TYPE_MEMBER, name = qualName, runtime = "interface", code = rawMemberTxt,
+                            intValue = nameStart, textValue = endBrace.toText()));
+                            position = endBrace;
+                            continue;
+                        }
+                        position = bracePos;
                         continue;
                     }
                 }
