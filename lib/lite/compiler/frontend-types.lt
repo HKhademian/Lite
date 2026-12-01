@@ -1857,8 +1857,10 @@ pub nominalTypeArgs := fn(kind: String): List<String> {
     empty
 };
 
-/** Returns the built-in nominal type family owned by core/type `moduleIdentity` when it matches `typeName`, else `""`. */
-pub coreBuiltinOwnerType := fn(moduleIdentity: String, typeName: String): String {
+/** Returns the built-in nominal type family owned by core/type `(moduleKey, moduleIdentity)` when it matches `typeName`, else `""`. */
+pub coreBuiltinOwnerType := fn(moduleKey: String, moduleIdentity: String, typeName: String): String {
+    hit := hostTypeOwnerKindByModType.get(moduleKey + "|" + typeName);
+    if hit.found { return hit.value; }
     if moduleIdentity == "lite.type.list.v1" and typeName == "List" { return "List"; }
     if moduleIdentity == "lite.type.map.v1" and typeName == "Map" { return "Map"; }
     if moduleIdentity == "lite.type.set.v1" and typeName == "Set" { return "Set"; }
@@ -1886,8 +1888,10 @@ pub coreBuiltinOwnerType := fn(moduleIdentity: String, typeName: String): String
     ""
 };
 
-/** True when canonical internal owner kind `ownerKey` is owned by built-in `moduleIdentity`. */
-pub isCoreBuiltinOwnerKind := fn(moduleIdentity: String, ownerKey: String): Bool {
+/** True when canonical internal owner kind `ownerKey` is owned by built-in `(moduleKey, moduleIdentity)`. */
+pub isCoreBuiltinOwnerKind := fn(moduleKey: String, moduleIdentity: String, ownerKey: String): Bool {
+    hit := hostTypeOwnerModByKind.get(ownerKey);
+    if hit.found { return hit.value == moduleKey; }
     if moduleIdentity == "lite.type.list.v1" { return ownerKey == "List"; }
     if moduleIdentity == "lite.type.map.v1" { return ownerKey == "Map"; }
     if moduleIdentity == "lite.type.set.v1" { return ownerKey == "Set"; }
@@ -9108,12 +9112,30 @@ pub parseContextClause := fn(source: String, kwPos: Int, prefix: String, aliases
 pub FnDefaultSpan := record { idx: Int; start: Int; end: Int; };
 mut fnDefaultSpansByKey: Map<String, List<FnDefaultSpan>>;
 mut hostTypesByOwner: Set<String>;
+mut hostTypeOwnerModByKind: Map<String, String>;
+mut hostTypeOwnerKindByModType: Map<String, String>;
 
 /** Clears type and parameter metadata across independent compiler invocations. */
 pub resetAll := fn(): Unit {
     mut fnDefaultSpansByKey.clear();
     mut hostTypesByOwner.clear();
+    mut hostTypeOwnerModByKind.clear();
+    mut hostTypeOwnerKindByModType.clear();
     resetTypeMemberRegistry();
+};
+
+/** Registers `moduleKey` as the declaring owner of `#host` type `typeName` resolved to `resolvedTarget`. */
+pub registerHostTypeOwner := fn(moduleKey: String, typeName: String, resolvedTarget: String): Unit {
+    ownerKey := if resolvedTarget.startsWithAt(0, "$BuiltinFamily:") {
+        resolvedTarget.slice(15, resolvedTarget.length())
+    } else if resolvedTarget.startsWithAt(0, "$Kind:") {
+        resolvedTarget.slice(6, resolvedTarget.length())
+    } else {
+        resolvedTarget
+    };
+    if ownerKey == "" { return; }
+    mut hostTypeOwnerModByKind.set(ownerKey, moduleKey);
+    mut hostTypeOwnerKindByModType.set(moduleKey + "|" + typeName, ownerKey);
 };
 
 hostTypeKey := fn(kind: String): String {

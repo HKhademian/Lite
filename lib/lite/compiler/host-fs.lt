@@ -399,23 +399,48 @@ hostModuleIndexForRel := fn(paths: List<String>, rel: String): Int {
     -1
 };
 
+verifyModuleSourceAtPath := fn(canonPath: String, expectedFull: String, sourceText: String, verifiedFromDisk: Bool): Bool {
+    if verifiedFromDisk {
+        if canonPath == expectedFull { return true; }
+        rpExpected := fs.realPath(expectedFull);
+        return rpExpected.ok and rpExpected.path == canonPath;
+    }
+    loaded := readTextCached(expectedFull);
+    loaded.ok and loaded.text == sourceText
+};
+
+/** Derives canonical `lite.type.<dotted>.v1` identity for a shipped `lib/type/...` module with a mirrored `builtin/` provider. */
+derivedTypeModuleIdentity := fn(projectRoot: String, rel: String, canonPath: String, sourceText: String, verifiedFromDisk: Bool): String {
+    if not rel.startsWithAt(0, "lib/type/") or not rel.endsWith(".lt") { return ""; }
+    provFull := path.join(projectRoot, "builtin/" + rel);
+    if fs.kind(provFull) =!= fs.FILE_KIND_FILE { return ""; }
+    expectedFull := path.join(projectRoot, rel);
+    if not verifyModuleSourceAtPath(canonPath, expectedFull, sourceText, verifiedFromDisk) { return ""; }
+    relStem := rel.slice(4, rel.length() - 3);
+    var dotted := "";
+    var i := 0;
+    loop i < relStem.length() {
+        ch := relStem.at(i);
+        dotted = dotted + (if ch == "/" { "." } else { ch });
+        i = i + 1;
+    }
+    "lite." + dotted + ".v1"
+};
+
 /** Identifies a module at `canonPath` matching a shipped core/compiler host module in `projectRoot`, avoiding unrelated disk reads. */
 pub sourceModuleIdentityForPath := fn(projectRoot: String, canonPath: String, sourceText: String, verifiedFromDisk: Bool): String {
     if projectRoot == "" or canonPath == "" { return ""; }
     rel := displaySourcePath(canonPath, projectRoot);
     paths := hostModulePaths();
     idx := hostModuleIndexForRel(paths, rel);
-    if idx < 0 { return ""; }
+    if idx < 0 {
+        return derivedTypeModuleIdentity(projectRoot, rel, canonPath, sourceText, verifiedFromDisk);
+    }
     identities := hostModuleIdentities();
     ensureIdentityCache(projectRoot, paths.length());
     expectedFull := path.join(projectRoot, paths[idx]);
     if verifiedFromDisk {
-        var pathMatches := canonPath == expectedFull;
-        if not pathMatches {
-            rpExpected := fs.realPath(expectedFull);
-            pathMatches = rpExpected.ok and rpExpected.path == canonPath;
-        }
-        if not pathMatches { return ""; }
+        if not verifyModuleSourceAtPath(canonPath, expectedFull, sourceText, true) { return ""; }
         mut cachedIdentityLoaded.setAt(idx, true);
         mut cachedIdentityTexts.setAt(idx, sourceText);
         return identities[idx];

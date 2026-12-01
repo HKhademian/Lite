@@ -1303,7 +1303,7 @@ moduleTypeAliasIndex := fn(aliases: List<AliasDecl>, name: String): Int {
 
 /** Resolves `typeName` as an owned nominal type, local transparent alias, or core built-in owner; rejects unknown or foreign types. */
 resolveOwnedTypeOpTarget := fn(source: String, nameStart: Int, prefix: String, aliases: List<AliasDecl>, selectedTypes: Set<String>, moduleKey: String, moduleIdentity: String, typeName: String, allowUnresolved: Bool): (ok: Bool, ownerKind: String, ownerKey: String, selfTarget: String, isGenericOwner: Bool, isAliasTarget: Bool, aliasName: String, aliasTargetKind: String, error: String) {
-    coreOwner := types.coreBuiltinOwnerType(moduleIdentity, typeName);
+    coreOwner := types.coreBuiltinOwnerType(moduleKey, moduleIdentity, typeName);
     if coreOwner =!= "" {
         isGen := types.isGenericCoreOwner(coreOwner);
         selfT := if isGen { "$Family:" + coreOwner } else { coreOwner };
@@ -1560,7 +1560,7 @@ prefix: String, aliases: List<AliasDecl>, selectedTypes: Set<String>, moduleKey:
     var baseBody := "";
     var isNomGen := false;
     var isIfaceGen := false;
-    coreOwner := types.coreBuiltinOwnerType(moduleIdentity, ownerName);
+    coreOwner := types.coreBuiltinOwnerType(moduleKey, moduleIdentity, ownerName);
     foundIdx := moduleTypeAliasIndex(aliases, ownerName);
     family := if coreOwner =!= "" { coreOwner }
     else if foundIdx >= 0 and aliases[foundIdx].at < 0 and selectedTypes.has(ownerName) {
@@ -2204,7 +2204,7 @@ aliases: List<AliasDecl>, moduleKey: String, name: String): (def: interfaces.Int
 /** True when `targetOwnerKey` is owned by `(moduleKey, moduleIdentity)`. */
 isImplTargetOwned := fn(moduleKey: String, moduleIdentity: String, targetOwnerKey: String): Bool {
     if targetOwnerKey == "" { return false; }
-    if types.isCoreBuiltinOwnerKind(moduleIdentity, targetOwnerKey) { return true; }
+    if types.isCoreBuiltinOwnerKind(moduleKey, moduleIdentity, targetOwnerKey) { return true; }
     colonPos := targetOwnerKey.indexOf(":", 0);
     if colonPos <= 0 { return false; }
     tag := targetOwnerKey.slice(0, colonPos);
@@ -4055,6 +4055,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     resHost := resolveHostTypeWithProvider(moduleIdentity, aEntry.name, isGenPre, preHostGen, aliases);
                     if resHost.ok {
                         aliases[aiIdx] = (name = aEntry.name, target = resHost.target, at = aEntry.at, end = aEntry.end, depth = 0);
+                        types.registerHostTypeOwner(moduleKey, aEntry.name, resHost.target);
                     }
                 }
             } else if aEntry.depth == 0 and aEntry.at >= 0 and
@@ -7693,6 +7694,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     hostRes.target
                 };
                 types.markHostType(emitHostCode);
+                types.registerHostTypeOwner(moduleKey, name, hostRes.target);
                 if depth == 0 and blockCount == 0 and publishedTypes.has(name) {
                     var hasExistingPub := false;
                     loop items as existingItem {
@@ -8369,6 +8371,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 }
                             }
                             comptimeEval.registerFnDefWithProvider(provOpRt, qualName, moduleKey, moduleIdentity, provOp.liteSource, provOp.providerPath, provOp.liteBodyStart, provOp.liteBodyEnd, header.params, header.count, header.result, false, aliases, provOp.paramRenameMap, false);
+                            if owner.isAliasTarget {
+                                comptimeEval.registerAliasOpFn(moduleKey, owner.aliasTargetKind, opName, provOpRt);
+                            }
                             contexts.registerFnContext(provOpRt, contexts.extractCtxKindFromParams(header.params));
                             overloads.registerFnSig(provOpRt, opSigKey, header.genericType, header.params);
                             overloads.registerFnOwnerPattern(provOpRt, owner.ownerPattern);
@@ -8494,6 +8499,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         overloads.markHostFunction(hostRuntime);
                         overloads.registerFnOwnerPattern(hostRuntime, owner.ownerPattern);
                         comptimeEval.registerFnDef(hostRuntime, qualName, moduleKey, moduleIdentity, source, prefix, nameStart, position, header.params, header.count, header.result, true, aliases);
+                        if owner.isAliasTarget {
+                            comptimeEval.registerAliasOpFn(moduleKey, owner.aliasTargetKind, opName, hostRuntime);
+                        }
                         if currentLive and publishedTypeOps.has(qualName) {
                             mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE_OP, name = typeOpKey, runtime = hostRuntime, code = header.result,
                             intValue = header.count, textValue = header.params));

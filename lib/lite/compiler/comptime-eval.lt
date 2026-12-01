@@ -1881,7 +1881,7 @@ evalHostBuiltinCall := fn(modIdentity: String, opName: String, args: List<Int>, 
         loop bs as b { mut ids.pushBack(makeIntVal(b, "", mut budget)); }
         return CtOutcome { ok = true, valId = makeListVal("List<Int>", ids, mut budget), flow = FlowKind.None, error = "" };
     }
-    if modIdentity == "lite.type.string.v1" or modIdentity == "lite.type.float.v1" {
+    if modIdentity.startsWithAt(0, "lite.type.") {
         if opName == "String.length" and args.length() > 0 {
             return CtOutcome { ok = true, valId = makeIntVal(ctPool[args[0]].strVal.length(), "", mut budget), flow = FlowKind.None, error = "" };
         }
@@ -1922,7 +1922,7 @@ evalHostBuiltinCall := fn(modIdentity: String, opName: String, args: List<Int>, 
             return CtOutcome { ok = true, valId = makeStrVal(ctPool[args[0]].floatVal.toText(), "", mut budget), flow = FlowKind.None, error = "" };
         }
     }
-    if modIdentity == "lite.type.int.v1" or modIdentity == "lite.type.uint.v1" or modIdentity == "lite.type.unit.v1" {
+    if modIdentity.startsWithAt(0, "lite.type.") {
         return CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "unsupported host type builtin " + opName + " in comptime" };
     }
     if modIdentity == "lite.core.diag.v1" {
