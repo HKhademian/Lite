@@ -221,3 +221,11 @@ signature. The receiver-classification change must preserve the
 type-qualified calls and recheck the hook diagnostic. The scan covers
 direct owner spellings and leaves equivalent transparent aliases for
 semantic testing.
+
+### First library spelling update
+
+`String.toText` now returns `Self` in its declaration. TS and C11 both
+produced the same text through receiver and type-qualified calls in default
+and pure mode. `List<T>.map`, `Mat.mul`, and `Mat.transpose` keep their
+explicit result types because those results can change the owner
+specialization.

@@ -380,7 +380,7 @@ mapAsciiCodePointRange := fn(source: String, lo: Int, hi: Int, delta: Int): Stri
 /* --- Public String text & lexical operations --- */
 
 /** Returns `value` unchanged as a `String`. */
-pub String.toText := fn(value: Self): String {
+pub String.toText := fn(value: Self): Self {
     value
 };
 
