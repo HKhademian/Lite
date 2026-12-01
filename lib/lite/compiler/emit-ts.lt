@@ -4243,6 +4243,97 @@ tryUnwrapDirectTsLoopBinding := fn(targetName: String, isVar: Bool, explicitType
     )
 };
 
+/** Emits explicit playground runtime capability registration when Play bridge exports are present. */
+emitPlayContractRegistration := fn(effectiveItems: frontend.Items, indent: String): Unit {
+    var fnDepth := 0;
+    var audioDrainRt := "";
+    var canvasSnapRt := "";
+    var canvasPixelsRt := "";
+    var canvasOpsRt := "";
+    var cbInitRt := "";
+    var cbUpdateRt := "";
+    var cbKeyDownRt := "";
+    var cbKeyUpRt := "";
+    var cbPointerMoveRt := "";
+    var cbPointerDownRt := "";
+    var cbPointerUpRt := "";
+    loop effectiveItems as item {
+        if item.kind == frontend.ITEM_KIND_FUNCTION_START {
+            if fnDepth == 0 and item.runtime =!= "" {
+                if item.name == "litePlayAudioDrain" {
+                    audioDrainRt = item.runtime;
+                } else if item.name == "litePlayCanvasSnapshot" {
+                    canvasSnapRt = item.runtime;
+                } else if item.name == "litePlayCanvasPixels" {
+                    canvasPixelsRt = item.runtime;
+                } else if item.name == "litePlayCanvasTakeOps" {
+                    canvasOpsRt = item.runtime;
+                } else if item.runtime.indexOf("$", 0) < 0 {
+                    if item.name == "onCanvasInit" {
+                        cbInitRt = item.runtime;
+                    } else if item.name == "canvas_onInit" and cbInitRt == "" {
+                        cbInitRt = item.runtime;
+                    } else if item.name == "onCanvasUpdate" {
+                        cbUpdateRt = item.runtime;
+                    } else if item.name == "canvas_onUpdate" and cbUpdateRt == "" {
+                        cbUpdateRt = item.runtime;
+                    } else if item.name == "onCanvasKeyDown" {
+                        cbKeyDownRt = item.runtime;
+                    } else if item.name == "canvas_onKeyDown" and cbKeyDownRt == "" {
+                        cbKeyDownRt = item.runtime;
+                    } else if item.name == "onCanvasKeyUp" {
+                        cbKeyUpRt = item.runtime;
+                    } else if item.name == "canvas_onKeyUp" and cbKeyUpRt == "" {
+                        cbKeyUpRt = item.runtime;
+                    } else if item.name == "onCanvasPointerMove" {
+                        cbPointerMoveRt = item.runtime;
+                    } else if item.name == "canvas_onPointerMove" and cbPointerMoveRt == "" {
+                        cbPointerMoveRt = item.runtime;
+                    } else if item.name == "onCanvasPointerDown" {
+                        cbPointerDownRt = item.runtime;
+                    } else if item.name == "canvas_onPointerDown" and cbPointerDownRt == "" {
+                        cbPointerDownRt = item.runtime;
+                    } else if item.name == "onCanvasPointerUp" {
+                        cbPointerUpRt = item.runtime;
+                    } else if item.name == "canvas_onPointerUp" and cbPointerUpRt == "" {
+                        cbPointerUpRt = item.runtime;
+                    }
+                }
+            }
+            fnDepth = fnDepth + 1;
+        } else if item.kind == frontend.ITEM_KIND_FUNCTION_END {
+            if fnDepth > 0 { fnDepth = fnDepth - 1; }
+        }
+    }
+    hasAudio := audioDrainRt =!= "";
+    hasCanvas := canvasSnapRt =!= "" and canvasPixelsRt =!= "" and canvasOpsRt =!= "";
+    if not hasAudio and not hasCanvas { return; }
+    outLine(indent + "const lite$playContract = (globalThis as { __litePlayContract?: { register: (caps: unknown) => void } }).__litePlayContract;");
+    outLine(indent + "if (lite$playContract !== undefined) {");
+    outLine(indent + "    lite$playContract.register({");
+    outLine(indent + "        audioDrain: " + (if hasAudio { audioDrainRt } else { "null" }) + ",");
+    if hasCanvas {
+        outLine(indent + "        canvas: {");
+        outLine(indent + "            snapshot: " + canvasSnapRt + ",");
+        outLine(indent + "            pixels: " + canvasPixelsRt + ",");
+        outLine(indent + "            takeOps: " + canvasOpsRt + ",");
+        outLine(indent + "            callbacks: {");
+        outLine(indent + "                init: " + (if cbInitRt =!= "" { cbInitRt } else { "null" }) + ",");
+        outLine(indent + "                update: " + (if cbUpdateRt =!= "" { cbUpdateRt } else { "null" }) + ",");
+        outLine(indent + "                keyDown: " + (if cbKeyDownRt =!= "" { cbKeyDownRt } else { "null" }) + ",");
+        outLine(indent + "                keyUp: " + (if cbKeyUpRt =!= "" { cbKeyUpRt } else { "null" }) + ",");
+        outLine(indent + "                pointerMove: " + (if cbPointerMoveRt =!= "" { cbPointerMoveRt } else { "null" }) + ",");
+        outLine(indent + "                pointerDown: " + (if cbPointerDownRt =!= "" { cbPointerDownRt } else { "null" }) + ",");
+        outLine(indent + "                pointerUp: " + (if cbPointerUpRt =!= "" { cbPointerUpRt } else { "null" }) + ",");
+        outLine(indent + "            },");
+        outLine(indent + "        },");
+    } else {
+        outLine(indent + "        canvas: null,");
+    }
+    outLine(indent + "    });");
+    outLine(indent + "}");
+};
+
 /** Emits the TS module driven by composable `OptConfig`. */
 pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: String, builtinSpecs: List<String>, config: optCfg.OptConfig): Unit {
     prevCompact := tsCompactEmit;
@@ -4590,6 +4681,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
             count = count + 1;
         }
     }
+    emitPlayContractRegistration(effectiveItems, indent);
     if not mainStopped {
         if usesEmit {
             outLine(indent + "return lite$out.join(\"\");");

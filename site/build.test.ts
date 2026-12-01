@@ -25,6 +25,7 @@ import { heroSample, sampleGroups, showcaseSamples } from './groups.ts';
 import { escapeHtml, highlightC, highlightLite, highlightTs } from './highlight.ts';
 import { extractLiteUrisFromMarkdown, LiteAcademyGraph, parseLiteUri, relativeWebHref, rewriteLiteUriHtml, validateBuiltSiteReferences } from './lite-uri.ts';
 import { appendPlayKeepalive, stripPlayKeepaliveC, stripPlayKeepaliveTs } from './play-keepalive.ts';
+import { createPlayContractHost, createRunnableMain } from './play-runtime.ts';
 import { createCanvasSurfaceHost, createPlayStage, createWorkerClient, mapPointerToCell, renderFrameToImageData } from './play-stage.ts';
 import { playGroups, playSamples } from './play-samples.ts';
 import { renderPlaygroundClientScript } from './playground-client.ts';
@@ -96,6 +97,8 @@ test('buildSite generates static pages and metadata in dist/site', () => {
     'runtime/strip-ts.js',
     'runtime/play-keepalive.js',
     'playground/play-keepalive.js',
+    'runtime/play-runtime.js',
+    'playground/play-runtime.js',
     'learn/index.html',
     'gym/index.html',
     'docs/index.html',
@@ -2600,7 +2603,7 @@ test('unified Markdown docs under brand, docs, compiler, language, and repo guid
   assert.deepEqual(leftovers, [], `Found non-lite:// relative links:\n${leftovers.join('\n')}`);
 });
 
-test('play keepalive preserves Play bridge exports and callbacks across -O0..-O3 without leaking', () => {
+test('play contract registers Play bridge exports and callbacks across -O0..-O3 without leaking or relying on mangled names', () => {
   const snake = playSamples.find(s => s.id === 'play-grid-snake');
   assert(snake !== undefined, 'missing play-grid-snake sample');
   const src = readFileSync(resolve(root, snake.file), 'utf8');
@@ -2611,23 +2614,65 @@ test('play keepalive preserves Play bridge exports and callbacks across -O0..-O3
     const res = compileBuiltCompiler(compiler, { text: ka, name: snake.file, cwd: root, options: [`-O${lv}`] });
     assert.equal(res.status, 0, `-O${lv} compile failed: ${res.stderr.toString('utf8')}`);
     const stripped = stripPlayKeepaliveTs(res.stdout.toString('utf8'));
-    assert.match(stripped, /\bfunction liteFn\$[a-zA-Z0-9_$]+\$litePlayCanvasSnapshot\b/, `-O${lv} missing litePlayCanvasSnapshot`);
-    assert.match(stripped, /\bfunction liteFn\$[a-zA-Z0-9_$]+\$litePlayCanvasPixels\b/, `-O${lv} missing litePlayCanvasPixels`);
-    assert.match(stripped, /\bfunction liteFn\$[a-zA-Z0-9_$]+\$litePlayCanvasTakeOps\b/, `-O${lv} missing litePlayCanvasTakeOps`);
-    assert.match(stripped, /\bfunction liteFn\$[a-zA-Z0-9_$]+\$litePlayAudioDrain\b/, `-O${lv} missing litePlayAudioDrain`);
-    assert.match(stripped, /\bfunction liteFn_onCanvasInit\b/, `-O${lv} missing onCanvasInit`);
+    assert(stripped.includes('lite$playContract.register('), `-O${lv} missing __litePlayContract registration`);
+    assert.match(stripped, /\baudioDrain:\s*\w+/, `-O${lv} missing audioDrain capability`);
+    assert.match(stripped, /\bsnapshot:\s*\w+/, `-O${lv} missing canvas snapshot capability`);
+    assert.match(stripped, /\bpixels:\s*\w+/, `-O${lv} missing canvas pixels capability`);
+    assert.match(stripped, /\btakeOps:\s*\w+/, `-O${lv} missing canvas takeOps capability`);
+    assert.match(stripped, /\binit:\s*\w+/, `-O${lv} missing canvas init callback`);
     assert(!stripped.includes('litePlayKeepalive99'), `-O${lv} leaked litePlayKeepalive99`);
     assert(!stripped.includes('if (false)'), `-O${lv} leaked if (false) keepalive block`);
   }
+
+  // Verify the runtime contract does not depend on specific internal symbol names in generated code.
+  const o1 = compileBuiltCompiler(compiler, { text: ka, name: snake.file, cwd: root, options: ['-O1'] });
+  assert.equal(o1.status, 0);
+  let renamedTs = stripPlayKeepaliveTs(o1.stdout.toString('utf8'));
+  const drainSym = /\bfunction (liteFn\$[a-zA-Z0-9_$]+\$litePlayAudioDrain)\b/.exec(renamedTs)?.[1];
+  const snapSym = /\bfunction (liteFn\$[a-zA-Z0-9_$]+\$litePlayCanvasSnapshot)\b/.exec(renamedTs)?.[1];
+  assert(drainSym && snapSym, 'expected Play bridge functions in -O1 output');
+  renamedTs = renamedTs
+    .replaceAll(drainSym, 'internalAudioDrainRenamed')
+    .replaceAll(snapSym, 'internalCanvasSnapRenamed')
+    .replaceAll('liteFn_onCanvasInit', 'internalInitCallbackRenamed');
+
+  const g = globalThis as Record<string, unknown>;
+  const prevPlay = g.__litePlay;
+  const prevDrain = g.__liteAudioDrain;
+  const prevContract = g.__litePlayContract;
+  const host = createPlayContractHost();
+  try {
+    g.__litePlay = null;
+    g.__liteAudioDrain = null;
+    const runner = createRunnableMain(renamedTs);
+    runner({ argv: ['node', 'snake.js'], exit: () => {}, getBuiltinModule: () => ({ readSync: () => 0, writeSync: () => 0 }) }, () => {});
+    const session = g.__litePlay as { frame: () => { width: number; height: number } } | null;
+    const drainFn = g.__liteAudioDrain as (() => number[]) | null;
+    assert(session !== null, 'expected session registered even after internal symbol rename');
+    assert(typeof drainFn === 'function', 'expected audio drain registered even after internal symbol rename');
+    const frame = session.frame();
+    assert(frame.width > 0 && frame.height > 0);
+  } finally {
+    host.cleanup();
+    g.__litePlay = prevPlay;
+    g.__liteAudioDrain = prevDrain;
+    g.__litePlayContract = prevContract;
+  }
 });
 
-test('play audio keepalive drains the same tones for namespace and selective imports', () => {
+test('play audio contract drains the same tones across import styles and leaves non-audio samples inert', () => {
   const variants = [
     ['audio := import "media/audio";', 'audio.Note'],
+    ['chime := import "media/audio";', 'chime.Note'],
     ['{ Note } := import "media/audio";', 'Note'],
+    ['{ ChimeNote = Note } := import "media/audio";', 'ChimeNote'],
     ['{\n  Note,\n} := import /* chime */ "media/audio";', 'Note'],
   ] as const;
   const compiler = sharedTsCompiler();
+  const g = globalThis as Record<string, unknown>;
+  const prevPlay = g.__litePlay;
+  const prevDrain = g.__liteAudioDrain;
+  const prevContract = g.__litePlayContract;
   for (const [importLine, noteType] of variants) {
     const source = `${importLine}\nnote := ${noteType}.of(392, 160, 28);\nnote.play();`;
     const wrapped = appendPlayKeepalive(source);
@@ -2635,16 +2680,49 @@ test('play audio keepalive drains the same tones for namespace and selective imp
     const compiled = compileBuiltCompiler(compiler, { text: wrapped, name: 'audio-chime.lts', cwd: root, options: ['-O1'] });
     assert.equal(compiled.status, 0, `${importLine}: ${compiled.stderr.toString('utf8')}`);
     const stripped = stripPlayKeepaliveTs(compiled.stdout.toString('utf8'));
-    const drain = /\bfunction (liteFn\$[a-zA-Z0-9_$]+\$litePlayAudioDrain)\b/.exec(stripped)?.[1];
-    assert(drain, importLine);
+    assert(stripped.includes('lite$playContract.register('), importLine);
     assert(!stripped.includes('litePlayKeepalive99'), importLine);
-    const js = stripLiteTs(stripped).replace(/\bexport function main\b/, 'function main');
-    const withDrain = js.replace(
-      /(return (?:lite\$out\.join\(""\)|"");)(\s*\}\s*)$/,
-      `globalThis.tones = ${drain}().map(Number);\n$1$2`,
-    );
-    const tones = runInNewContext(`${withDrain}\nmain(() => {});\nglobalThis.tones;`);
-    assert.deepEqual(Array.from(tones), [392, 160, 28], importLine);
+    const host = createPlayContractHost();
+    try {
+      g.__litePlay = null;
+      g.__liteAudioDrain = null;
+      const runner = createRunnableMain(stripped);
+      runner({ argv: ['node', 'audio.js'], exit: () => {}, getBuiltinModule: () => ({ readSync: () => 0, writeSync: () => 0 }) }, () => {});
+      const drainFn = g.__liteAudioDrain as (() => number[]) | null;
+      assert(typeof drainFn === 'function', importLine);
+      assert.deepEqual(drainFn(), [392, 160, 28], importLine);
+    } finally {
+      host.cleanup();
+      g.__litePlay = prevPlay;
+      g.__liteAudioDrain = prevDrain;
+      g.__litePlayContract = prevContract;
+    }
+  }
+
+  const plainCompiled = compileBuiltCompiler(compiler, {
+    text: 'io := import "core/io";\nio.outputLine(21 * 2);',
+    name: 'plain-no-audio.lts',
+    cwd: root,
+    options: ['-O1'],
+  });
+  assert.equal(plainCompiled.status, 0);
+  const plainTs = plainCompiled.stdout.toString('utf8');
+  assert(!plainTs.includes('lite$playContract'), 'plain sample should not emit __litePlayContract');
+  const host = createPlayContractHost();
+  try {
+    g.__litePlay = null;
+    g.__liteAudioDrain = null;
+    const chunks: string[] = [];
+    const runner = createRunnableMain(plainTs);
+    runner({ argv: ['node', 'plain.js'], exit: () => {}, getBuiltinModule: () => ({ readSync: () => 0, writeSync: () => 0 }) }, (t: string) => chunks.push(t));
+    assert.equal(chunks.join(''), '42\n');
+    assert.equal(g.__liteAudioDrain, null);
+    assert.equal(g.__litePlay, null);
+  } finally {
+    host.cleanup();
+    g.__litePlay = prevPlay;
+    g.__liteAudioDrain = prevDrain;
+    g.__litePlayContract = prevContract;
   }
 });
 

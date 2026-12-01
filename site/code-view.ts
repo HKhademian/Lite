@@ -115,6 +115,14 @@ function extractTsProgram(source: string): string {
       i += 1;
       continue;
     }
+    if (trimmed.startsWith('const lite$playContract = ')) {
+      i += 1;
+      continue;
+    }
+    if (trimmed === 'if (lite$playContract !== undefined) {') {
+      i = skipBraceBlock(body, i);
+      continue;
+    }
     if (trimmed === 'try {') {
       const fullEnd = skipBraceBlock(body, i);
       let catchIdx = -1;

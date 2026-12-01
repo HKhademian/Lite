@@ -1,7 +1,7 @@
 /** Renders initial Play Canvas or Surface frames from compiled Lite TypeScript into inline preview SVGs. */
 import { deflateSync } from 'node:zlib';
 import { escapeHtml } from './highlight.ts';
-import { stripLiteTs } from './strip-ts.ts';
+import { createRunnableMain, type PlayCapabilities } from './play-runtime.ts';
 
 function decodeArgb(packed: bigint): Readonly<{ fill: string; alphaAttr: string }> {
   const value = Number(packed & 0xffffffffn);
@@ -93,8 +93,7 @@ function encodeRgbaPngBase64(width: number, height: number, pixels: Uint8Array):
 }
 
 function captureSurfacePreview(generatedTs: string, title: string): string | undefined {
-  let runnable = stripLiteTs(generatedTs).replace(/\bexport function main\b/, 'function main');
-  runnable += '\nreturn main(() => {});';
+  const runMain = createRunnableMain(generatedTs);
   let captured: { width: number; height: number; pixels: Uint8Array } | null = null;
   const g = globalThis as unknown as { process: unknown; __liteSurfaceHost?: unknown };
   const prevProcess = g.process;
@@ -140,7 +139,7 @@ function captureSurfacePreview(generatedTs: string, title: string): string | und
     },
   };
   try {
-    (new Function('process', runnable) as (proc: unknown) => unknown)(stubProcess);
+    runMain(stubProcess, () => {});
     if (!captured) return undefined;
     const cap = captured as { width: number; height: number; pixels: Uint8Array };
     const b64 = encodeRgbaPngBase64(cap.width, cap.height, cap.pixels);
@@ -153,42 +152,41 @@ function captureSurfacePreview(generatedTs: string, title: string): string | und
 
 /** Executes the static/init canvas setup of a compiled Lite program and returns an SVG preview if `gfx/canvas` or `gfx/surface` is present. */
 export function captureCanvasPreview(generatedTs: string, title: string): string | undefined {
-  const snapFn = generatedTs.match(/\bfunction (liteFn\$[a-zA-Z0-9_$]+\$litePlayCanvasSnapshot)\b/)?.[1];
-  const opsFn = generatedTs.match(/\bfunction (liteFn\$[a-zA-Z0-9_$]+\$litePlayCanvasTakeOps)\b/)?.[1];
-  if (snapFn === undefined || opsFn === undefined) {
+  if (!generatedTs.includes('lite$playContract')) {
     if (generatedTs.includes('lite$extraCanvasOpen') && generatedTs.includes('lite$extraCanvasRun')) {
       return captureSurfacePreview(generatedTs, title);
     }
     return undefined;
   }
 
-  let runnable = stripLiteTs(generatedTs);
-  const tailReturn = /return (?:lite\$out\.join\(""\)|"");\s*\}\s*$/;
-  if (!tailReturn.test(runnable)) return undefined;
-  runnable = runnable.replace(tailReturn, [
-    'const __pick = (a, b) => (typeof a === "function" ? a : typeof b === "function" ? b : null);',
-    'const __init = __pick(typeof liteFn_onCanvasInit !== "undefined" ? liteFn_onCanvasInit : undefined, typeof liteFn_canvas_onInit !== "undefined" ? liteFn_canvas_onInit : undefined);',
-    'if (__init) __init();',
-    `const __snap = ${snapFn}();`,
-    `const __ops = ${opsFn}();`,
-    'return { width: Number(__snap.width), height: Number(__snap.height), ops: __ops };',
-    '}',
-  ].join('\n'));
-  runnable = runnable.replace(/\bexport function main\b/, 'function main') + '\nreturn main(() => {});';
-
-  const prevProcess = (globalThis as unknown as { process: unknown }).process;
+  const runMain = createRunnableMain(generatedTs);
+  const g = globalThis as unknown as { process: unknown; __litePlayContract?: unknown };
+  const prevProcess = g.process;
+  const prevContract = g.__litePlayContract;
+  let canvasCap: PlayCapabilities['canvas'] = null;
   const stubProcess = {
     argv: ['node', 'preview.js'],
     exit: () => { throw new Error('unexpected exit'); },
     getBuiltinModule: () => ({ readSync: () => 0, writeSync: (_fd: number, text: string) => text.length }),
   };
   try {
-    (globalThis as unknown as { process: unknown }).process = stubProcess;
-    const frame = (new Function('process', runnable) as (proc: unknown) => { width: number; height: number; ops: bigint[] })(stubProcess);
-    const svg = renderOpsSvg(frame.width, frame.height, frame.ops, title);
+    g.process = stubProcess;
+    g.__litePlayContract = {
+      register(rawCaps: unknown): void {
+        const caps = (rawCaps ?? {}) as PlayCapabilities;
+        canvasCap = caps.canvas ?? null;
+      },
+    };
+    runMain(stubProcess, () => {});
+    if (!canvasCap) return undefined;
+    canvasCap.callbacks?.init?.();
+    const snap = canvasCap.snapshot();
+    const ops = canvasCap.takeOps() as readonly bigint[];
+    const svg = renderOpsSvg(Number(snap.width), Number(snap.height), ops, title);
     if (!svg) return undefined;
     return `<div class="play-preview">${svg}</div>`;
   } finally {
-    (globalThis as unknown as { process: unknown }).process = prevProcess;
+    g.__litePlayContract = prevContract;
+    g.process = prevProcess;
   }
 }

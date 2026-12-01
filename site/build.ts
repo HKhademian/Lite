@@ -93,7 +93,7 @@ function computeSampleCacheSalt(tsCompiler: CompilerBuild): string {
   const h = createHash('sha256');
   h.update('v1\0');
   h.update(readFileSync(tsCompiler.path));
-  for (const rel of ['site/play-keepalive.ts', 'site/canvas-preview.ts', 'lib/gfx/canvas.lt', 'lib/gfx/board.lt', 'lib/gfx/surface.lt', 'lib/gfx/color.lt', 'lib/gfx/camera.lt', 'lib/gfx/scene.lt', 'lib/media/audio.lt', 'lib/ui/im.lt', 'lib/core/timer.lt', 'lib/math/scalar.lt', 'lib/math/random.lt', 'lib/math/matrix.lt', 'lib/math/transform.lt', 'lib/ds/pool.lt', 'lib/ds/arena.lt', 'lib/ds/sparse.lt']) {
+  for (const rel of ['site/play-keepalive.ts', 'site/play-runtime.ts', 'site/canvas-preview.ts', 'lib/gfx/canvas.lt', 'lib/gfx/board.lt', 'lib/gfx/surface.lt', 'lib/gfx/color.lt', 'lib/gfx/camera.lt', 'lib/gfx/scene.lt', 'lib/media/audio.lt', 'lib/ui/im.lt', 'lib/core/timer.lt', 'lib/math/scalar.lt', 'lib/math/random.lt', 'lib/math/matrix.lt', 'lib/math/transform.lt', 'lib/ds/pool.lt', 'lib/ds/arena.lt', 'lib/ds/sparse.lt']) {
     const p = resolve(root, rel);
     if (existsSync(p)) { h.update('\0' + rel + '\0'); h.update(readFileSync(p)); }
   }
@@ -383,6 +383,8 @@ export function buildSite(options?: BuildSiteOptions): void {
   const compilerCJs = timePhase('compiler-c', () => stripTypeScriptTypes(readFileSync(buildCCompiler().path, 'utf8'), { mode: 'strip' }));
   const stripTsJs = stripTypeScriptTypes(readFileSync(join(root, 'site', 'strip-ts.ts'), 'utf8'), { mode: 'strip' });
   const playKeepaliveJs = stripTypeScriptTypes(readFileSync(join(root, 'site', 'play-keepalive.ts'), 'utf8'), { mode: 'strip' });
+  const playRuntimeJs = stripTypeScriptTypes(readFileSync(join(root, 'site', 'play-runtime.ts'), 'utf8'), { mode: 'strip' })
+    .replaceAll("from './strip-ts.ts'", "from './strip-ts.js'");
   const codeViewJs = stripTypeScriptTypes(readFileSync(join(root, 'site', 'code-view.ts'), 'utf8'), { mode: 'strip' });
   const editorClientJs = stripTypeScriptTypes(readFileSync(join(root, 'site', 'editor-client.ts'), 'utf8'), { mode: 'strip' });
   const highlightJs = stripTypeScriptTypes(readFileSync(join(root, 'site', 'highlight.ts'), 'utf8'), { mode: 'strip' });
@@ -412,6 +414,16 @@ export function buildSite(options?: BuildSiteOptions): void {
     identity: coreModuleIdentity(preloadRelPath),
     text: readFileSync(join(root, preloadRelPath), 'utf8')
   };
+  const hostRelPath = 'lib/lite/host.lt';
+  if (existsSync(join(root, hostRelPath))) {
+    stdlib['lite/host'] = {
+      path: hostRelPath,
+      display: hostRelPath,
+      identity: '',
+      text: readFileSync(join(root, hostRelPath), 'utf8'),
+    };
+  }
+  collectStdlibDir('builtin', join(root, 'builtin', 'lib'), '$builtin/lib', 'builtin/lib');
   const stdlibJson = JSON.stringify(stdlib);
 
   for (const targetDir of [join(outputDir, 'runtime'), join(outputDir, 'playground')]) {
@@ -419,6 +431,7 @@ export function buildSite(options?: BuildSiteOptions): void {
     writeFileSync(join(targetDir, 'compiler-c.js'), compilerCJs);
     writeFileSync(join(targetDir, 'strip-ts.js'), stripTsJs);
     writeFileSync(join(targetDir, 'play-keepalive.js'), playKeepaliveJs);
+    writeFileSync(join(targetDir, 'play-runtime.js'), playRuntimeJs);
     writeFileSync(join(targetDir, 'code-view.js'), codeViewJs);
     writeFileSync(join(targetDir, 'editor-client.js'), editorClientJs);
     writeFileSync(join(targetDir, 'highlight.js'), highlightJs);

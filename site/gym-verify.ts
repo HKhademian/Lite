@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { buildTsCompiler, compileBuiltCompiler, type CompilerBuild } from '../igniter/artifacts.ts';
 import { rootDir } from './chrome.ts';
-import { stripLiteTs } from './strip-ts.ts';
+import { createRunnableMain } from './play-runtime.ts';
 
 export type GymBelt = 'white' | 'amber' | 'emerald' | 'obsidian';
 export type GymMode = 'drill' | 'kata';
@@ -104,8 +104,8 @@ export function runStrippedGymJs(
 }
 
 function buildRunnerFromTs(tsSource: string): (proc: unknown) => string | undefined {
-  const js = stripLiteTs(tsSource).replace(/\bexport function main\b/, 'function main');
-  return new Function('process', `${js}\nreturn main();`) as (proc: unknown) => string | undefined;
+  const runner = createRunnableMain(tsSource);
+  return (proc: unknown) => runner(proc);
 }
 
 export function verifyGymCorpus(tsCompiler?: CompilerBuild): Readonly<{

@@ -1,6 +1,6 @@
 /** Browser Web Worker script for compiling (TS & C) and running Lite programs in Playground. */
 
-export const playgroundWorkerJs = `import { stripLiteTs } from './strip-ts.js';
+export const playgroundWorkerJs = `import { createRunnableMain, createCompilerRunner, createPlayContractHost } from './play-runtime.js';
 import { appendPlayKeepalive, stripPlayKeepaliveTs, stripPlayKeepaliveC } from './play-keepalive.js';
 
 class ExitSignal {
@@ -32,7 +32,7 @@ function loadCompilerSource(file) {
           if (!res.ok) throw new Error('Failed to load ' + file + ' (' + res.status + ')');
           return res.text();
         })
-        .then((src) => src.replace(/\\nif\\s*\\(\\s*\\(?\\s*import\\.meta\\b[\\s\\S]*$/, '').replace(/export function main\\b/, 'function main') + '\\nreturn (w) => main(w);'),
+        .then((src) => createCompilerRunner(src)),
     );
   }
   return compilerSourcePromises.get(file);
@@ -442,7 +442,7 @@ function sanitizeCompilerFlags(rawFlags) {
   return out;
 }
 
-function compileWith(compilerSource, vfs, source, optLevel = 1, compilerFlags = []) {
+function compileWith(compilerRunner, vfs, source, optLevel = 1, compilerFlags = []) {
   const level = normalizeOptLevel(optLevel);
   const optFlag = level === 4 ? '-Os' : level === 5 ? '-Oc' : '-O' + String(level);
   const extraFlags = sanitizeCompilerFlags(compilerFlags);
@@ -450,7 +450,7 @@ function compileWith(compilerSource, vfs, source, optLevel = 1, compilerFlags = 
     ['node', '/project/compiler.js', '--stdin', '--name', 'playground.lts', '--root', '/project/playground.lts', optFlag, ...extraFlags],
     source ?? '',
     (proc, write) => {
-      const compileMain = new Function('process', compilerSource)(proc);
+      const compileMain = compilerRunner(proc);
       return compileMain(write);
     },
     vfs,
@@ -479,72 +479,6 @@ function compileTsForPlayground(compilerSource, stdlib, extraModules, source, op
 
 function compileCForPlayground(cCompilerSource, stdlib, extraModules, source, optLevel = 1, compilerFlags = []) {
   return compileWithPlayKeepalive(cCompilerSource, stdlib, extraModules, source, optLevel, compilerFlags, stripPlayKeepaliveC);
-}
-
-function attachPlayBridge(js) {
-  const snapFn = js.match(/\\bfunction (liteFn\\$[a-zA-Z0-9_$]+\\$litePlayCanvasSnapshot)\\b/)?.[1] ?? '';
-  const pixelsFn = js.match(/\\bfunction (liteFn\\$[a-zA-Z0-9_$]+\\$litePlayCanvasPixels)\\b/)?.[1] ?? '';
-  const opsFn = js.match(/\\bfunction (liteFn\\$[a-zA-Z0-9_$]+\\$litePlayCanvasTakeOps)\\b/)?.[1] ?? '';
-  const audioFn = js.match(/\\bfunction (liteFn\\$[a-zA-Z0-9_$]+\\$litePlayAudioDrain)\\b/)?.[1] ?? '';
-  if (!snapFn && !audioFn) return js;
-
-  const hooks = [
-    audioFn
-      ? 'globalThis.__liteAudioDrain = () => ' + audioFn + '().map(Number);'
-      : 'globalThis.__liteAudioDrain = null;',
-  ];
-
-  if (snapFn && pixelsFn && opsFn) {
-    hooks.push(
-      'let __liteLastDrawCount = -1n;',
-      'const __litePick = (a, b) => (typeof a === "function" ? a : typeof b === "function" ? b : null);',
-      'const __liteInit = __litePick(typeof liteFn_onCanvasInit !== "undefined" ? liteFn_onCanvasInit : undefined, typeof liteFn_canvas_onInit !== "undefined" ? liteFn_canvas_onInit : undefined);',
-      'const __liteUpdate = __litePick(typeof liteFn_onCanvasUpdate !== "undefined" ? liteFn_onCanvasUpdate : undefined, typeof liteFn_canvas_onUpdate !== "undefined" ? liteFn_canvas_onUpdate : undefined);',
-      'const __liteKeyDown = __litePick(typeof liteFn_onCanvasKeyDown !== "undefined" ? liteFn_onCanvasKeyDown : undefined, typeof liteFn_canvas_onKeyDown !== "undefined" ? liteFn_canvas_onKeyDown : undefined);',
-      'const __liteKeyUp = __litePick(typeof liteFn_onCanvasKeyUp !== "undefined" ? liteFn_onCanvasKeyUp : undefined, typeof liteFn_canvas_onKeyUp !== "undefined" ? liteFn_canvas_onKeyUp : undefined);',
-      'const __litePointerMove = __litePick(typeof liteFn_onCanvasPointerMove !== "undefined" ? liteFn_onCanvasPointerMove : undefined, typeof liteFn_canvas_onPointerMove !== "undefined" ? liteFn_canvas_onPointerMove : undefined);',
-      'const __litePointerDown = __litePick(typeof liteFn_onCanvasPointerDown !== "undefined" ? liteFn_onCanvasPointerDown : undefined, typeof liteFn_canvas_onPointerDown !== "undefined" ? liteFn_canvas_onPointerDown : undefined);',
-      'const __litePointerUp = __litePick(typeof liteFn_onCanvasPointerUp !== "undefined" ? liteFn_onCanvasPointerUp : undefined, typeof liteFn_canvas_onPointerUp !== "undefined" ? liteFn_canvas_onPointerUp : undefined);',
-      'const __liteNormStatus = (v) => (v === undefined ? 0 : typeof v === "boolean" ? (v ? 0 : 1) : Number(v));',
-      'if (!globalThis.__litePlay && !globalThis.__liteSurfaceActive) {',
-      '  globalThis.__litePlay = {',
-      '    hasUpdate: Boolean(__liteUpdate),',
-      '    initialStatus: 0,',
-      '    init: __liteInit,',
-      '    update: __liteUpdate ? (dt) => __liteNormStatus(__liteUpdate(dt)) : null,',
-      '    keyDown: __liteKeyDown ? (k) => { __liteKeyDown(String(k)); } : null,',
-      '    keyUp: __liteKeyUp ? (k) => { __liteKeyUp(String(k)); } : null,',
-      '    pointerMove: __litePointerMove ? (x, y) => { __litePointerMove(BigInt(Math.trunc(x)), BigInt(Math.trunc(y))); } : null,',
-      '    pointerDown: __litePointerDown ? (x, y, b) => { __litePointerDown(BigInt(Math.trunc(x)), BigInt(Math.trunc(y)), BigInt(Math.trunc(b ?? 0))); } : null,',
-      '    pointerUp: __litePointerUp ? (x, y, b) => { __litePointerUp(BigInt(Math.trunc(x)), BigInt(Math.trunc(y)), BigInt(Math.trunc(b ?? 0))); } : null,',
-      '    frame() {',
-      '      const snap = ' + snapFn + '();',
-      '      const pixelsChanged = snap.drawCount !== __liteLastDrawCount;',
-      '      __liteLastDrawCount = snap.drawCount;',
-      '      return {',
-      '        width: Number(snap.width),',
-      '        height: Number(snap.height),',
-      '        title: snap.title,',
-      '        playing: Boolean(snap.playing),',
-      '        pixels: pixelsChanged ? ' + pixelsFn + '().map(Number) : null,',
-      '        ops: ' + opsFn + '().map(Number),',
-      '      };',
-      '    },',
-      '  };',
-      '}',
-      'if (__liteInit && !globalThis.__liteSurfaceActive) __liteInit();',
-      'if (!globalThis.__liteSurfaceActive && globalThis.__litePlay && globalThis.__litePlay.update && Boolean(' + snapFn + '().playing)) {',
-      '  globalThis.__litePlay.initialStatus = globalThis.__litePlay.update(0);',
-      '}',
-    );
-  }
-
-  const snippet = hooks.map((line) => '    ' + line).join('\\n');
-  const tailRetRe = /(return (?:lite\\$out\\.join\\(""\\)|"");)(\\s*\\}\\s*)$/;
-  if (tailRetRe.test(js)) {
-    return js.replace(tailRetRe, snippet + '\\n    $1$2');
-  }
-  return js.replace(/\\}\\s*$/, snippet + '\\n}');
 }
 
 function drainTones() {
@@ -870,8 +804,7 @@ self.onmessage = async (event) => {
     }
 
     if (action === 'grade') {
-      const stripped = stripLiteTs(ts).replace(/export function main\\b/, 'function main');
-      const runner = new Function('process', stripped + '\\nreturn main();');
+      const runner = createRunnableMain(ts);
       const rawCases = Array.isArray(payload.cases) ? payload.cases : [];
       const results = [];
       let allPassed = true;
@@ -880,12 +813,13 @@ self.onmessage = async (event) => {
         globalThis.__liteSurfaceHost = null;
         globalThis.__liteSurfaceDrain = null;
         globalThis.__liteAudioDrain = null;
+        globalThis.__litePlayContract = null;
         const caseArgs = Array.isArray(tc.args) ? tc.args : [];
         const expectedStdout = typeof tc.expectedStdout === 'string' ? tc.expectedStdout : '';
         const runResult = runWithProcessStub(
           ['node', 'gym.js', ...caseArgs],
           typeof tc.stdin === 'string' ? tc.stdin : '',
-          (proc) => runner(proc),
+          (proc, write) => runner(proc, write),
         );
         const passed = Boolean(runResult.ok && runResult.exitCode === 0 && runResult.stdout === expectedStdout);
         if (!passed) allPassed = false;
@@ -934,28 +868,32 @@ self.onmessage = async (event) => {
     globalThis.__liteAudioDrain = null;
     const surfaceHost = createWorkerSurfaceHost();
     globalThis.__liteSurfaceHost = surfaceHost.host;
-    const stripped = stripLiteTs(ts).replace(/export function main\\b/, 'function main');
-    const js = attachPlayBridge(stripped);
-    const runner = new Function('process', js + '\\nreturn main();');
+    const runner = createRunnableMain(ts);
+    const playContract = createPlayContractHost();
     const userArgs = Array.isArray(args) ? args : [];
     const runVfs = buildPlaygroundVfs(stdlib, extraModules ?? null, source);
     const streamEnabled = Boolean(payload.streamOutput);
     const runStart = performance.now();
-    const runResult = runWithProcessStub(
-      ['node', 'playground.js', ...userArgs],
-      stdin ?? '',
-      (proc) => runner(proc),
-      runVfs,
-      {
-        interactive: Boolean(payload.interactive),
-        stdinClosed: Boolean(payload.stdinClosed),
-        sharedCtrl: payload.sharedCtrl ?? null,
-        sharedData: payload.sharedData ?? null,
-        onStdout: streamEnabled ? (text) => { self.postMessage({ id, ok: true, stream: true, event: 'stdout', text }); } : null,
-        onStderr: streamEnabled ? (text) => { self.postMessage({ id, ok: true, stream: true, event: 'stderr', text }); } : null,
-        onStdinWait: streamEnabled ? () => { self.postMessage({ id, ok: true, stream: true, event: 'stdin-wait' }); } : null,
-      },
-    );
+    let runResult;
+    try {
+      runResult = runWithProcessStub(
+        ['node', 'playground.js', ...userArgs],
+        stdin ?? '',
+        (proc, write) => runner(proc, write),
+        runVfs,
+        {
+          interactive: Boolean(payload.interactive),
+          stdinClosed: Boolean(payload.stdinClosed),
+          sharedCtrl: payload.sharedCtrl ?? null,
+          sharedData: payload.sharedData ?? null,
+          onStdout: streamEnabled ? (text) => { self.postMessage({ id, ok: true, stream: true, event: 'stdout', text }); } : null,
+          onStderr: streamEnabled ? (text) => { self.postMessage({ id, ok: true, stream: true, event: 'stderr', text }); } : null,
+          onStdinWait: streamEnabled ? () => { self.postMessage({ id, ok: true, stream: true, event: 'stdin-wait' }); } : null,
+        },
+      );
+    } finally {
+      playContract.cleanup();
+    }
     const runMs = Math.round((performance.now() - runStart) * 10) / 10;
     const session = globalThis.__litePlay;
     const frame = session ? session.frame() : surfaceHost.staticFrame();
