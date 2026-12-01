@@ -1630,8 +1630,18 @@ prefix: String, aliases: List<AliasDecl>, selectedTypes: Set<String>, moduleKey:
     (ok = true, ownerKind = patternKind, ownerKey = aliasScopeKey, selfTarget = selfT, isGenericOwner = ownerGenParams =!= "", isAliasTarget = true, aliasName = ownerName, aliasTargetKind = patternTpl, ownerGenericParams = ownerGenParams, ownerPattern = "", error = "")
 };
 
+/** Describes the previous declaration in a type-operation collision. */
+previousTypeOpLocation := fn(source: String, prefix: String, operation: FunctionInfo): String {
+    if operation.declAt >= 0 {
+        place := sourceLib.lineColumn(source, operation.declAt);
+        return " at " + prefix + ":" + place.line.toText() + ":" + place.column.toText();
+    }
+    location := overloads.fnLocationFor(operation.runtime);
+    if location == "" { "" } else { " at " + location }
+};
+
 /** Returns empty string if `(opKey, opSigKey)` does not collide with visible nominal/alias ops on `targetKind`, else error text. */
-checkTypeOpCollision := fn(functions: List<FunctionInfo>, typeOpKey: String, isStatic: Bool, nominalOwnerKey: String, targetKind: String, opName: String, opSigKey: String, qualName: String, declAt: Int, checkRuntime: String, ownerPattern: String): String {
+checkTypeOpCollision := fn(source: String, prefix: String, functions: List<FunctionInfo>, typeOpKey: String, isStatic: Bool, nominalOwnerKey: String, targetKind: String, opName: String, opSigKey: String, qualName: String, declAt: Int, checkRuntime: String, ownerPattern: String): String {
     if nominalOwnerKey =!= "" {
         nomKey := (if isStatic { "$statictypeop:" } else { "$typeop:" }) + nominalOwnerKey + "." + opName;
         loop sym.findFunctions(functions, nomKey) as eoi {
@@ -1644,9 +1654,9 @@ checkTypeOpCollision := fn(functions: List<FunctionInfo>, typeOpKey: String, isS
                     continue;
                 }
                 if f.name == typeOpKey {
-                    return "duplicate type operation " + qualName;
+                    return "duplicate type operation " + qualName + previousTypeOpLocation(source, prefix, f);
                 }
-                return "operation " + qualName + " collides with existing operation on " + types.displayKind(targetKind);
+                return "operation " + qualName + " collides with existing operation on " + types.displayKind(targetKind) + previousTypeOpLocation(source, prefix, f);
             }
         }
     }
@@ -1661,9 +1671,9 @@ checkTypeOpCollision := fn(functions: List<FunctionInfo>, typeOpKey: String, isS
                     ak := ir.parseAliasOpKey(f.name);
                     if ak.ok and ak.opName == opName and ak.targetKind == targetKind and overloads.fnSigKeyFor(f.runtime) == opSigKey {
                         if f.name == typeOpKey {
-                            return "duplicate type operation " + qualName;
+                            return "duplicate type operation " + qualName + previousTypeOpLocation(source, prefix, f);
                         }
-                        return "operation " + qualName + " collides with existing alias operation on " + types.displayKind(targetKind);
+                        return "operation " + qualName + " collides with existing alias operation on " + types.displayKind(targetKind) + previousTypeOpLocation(source, prefix, f);
                     }
                 }
             }
@@ -3800,9 +3810,11 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if ir.isAliasOpKey(exported.name) {
                         ak := ir.parseAliasOpKey(exported.name);
                         if ak.ok {
-                            impColErr := checkTypeOpCollision(functions, exported.name, ak.isStatic, types.typeOpOwnerKey(ak.targetKind), ak.targetKind, ak.opName, opSig, ak.aliasName + "." + ak.opName, -1, exported.runtime, "");
+                            impColErr := checkTypeOpCollision(source, prefix, functions, exported.name, ak.isStatic, types.typeOpOwnerKey(ak.targetKind), ak.targetKind, ak.opName, opSig, ak.aliasName + "." + ak.opName, -1, exported.runtime, "");
                             if impColErr =!= "" {
-                                diagLib.fail(prefix, impColErr);
+                                location := overloads.fnLocationFor(exported.runtime);
+                                if location == "" { diagLib.fail(prefix, impColErr); }
+                                diagLib.fail(location, impColErr);
                             }
                             comptimeEval.registerAliasOpFn(moduleKey, ak.targetKind, ak.opName, exported.runtime);
                         }
@@ -3987,7 +3999,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             existingOpCands := sym.findFunctions(functions, typeOpKey);
                             nomOwnerForCol := if owner.isAliasTarget { types.typeOpOwnerKey(owner.ownerKind) } else { owner.ownerKey };
                             targetForCol := if owner.isAliasTarget { owner.aliasTargetKind } else { owner.ownerKind };
-                            dupOpSig := checkTypeOpCollision(functions, typeOpKey, not header.hasSelfRecv, nomOwnerForCol, targetForCol, oName, sigKey, qualName, opAt, "", owner.ownerPattern) =!= "";
+                            dupOpSig := checkTypeOpCollision(source, prefix, functions, typeOpKey, not header.hasSelfRecv, nomOwnerForCol, targetForCol, oName, sigKey, qualName, opAt, "", owner.ownerPattern) =!= "";
                             ovOrd := existingOpCands.length();
                             ovSuffix := if ovOrd > 0 { "$ov" + ovOrd.toText() } else { "" };
                             afterHdr := skipTrivia(source, header.next, prefix);
@@ -5297,7 +5309,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 pTypeOpKey := ir.makeAliasOpKey(not pHeader.hasSelfRecv, moduleKey, pName, pOwner.aliasTargetKind, pOpName);
                 pSigKey := overloads.overloadSigKey(not pHeader.hasSelfRecv, pHeader.genericType, pHeader.params, pHeader.count);
                 pExistingCands := sym.findFunctions(functions, pTypeOpKey);
-                pColErr := checkTypeOpCollision(functions, pTypeOpKey, not pHeader.hasSelfRecv, "", pOwner.aliasTargetKind, pOpName, pSigKey, "(" + types.displayKind(pOwner.ownerKind) + ")." + pOpName, pDeclStart, "", "");
+                pColErr := checkTypeOpCollision(source, prefix, functions, pTypeOpKey, not pHeader.hasSelfRecv, "", pOwner.aliasTargetKind, pOpName, pSigKey, "(" + types.displayKind(pOwner.ownerKind) + ")." + pOpName, pDeclStart, "", "");
                 if pColErr =!= "" {
                     failAt(source, pDeclStart, prefix, pColErr);
                 }
@@ -7679,7 +7691,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     existingOpCands := sym.findFunctions(functions, typeOpKey);
                     nomOwnerForCol := if owner.isAliasTarget { types.typeOpOwnerKey(owner.ownerKind) } else { owner.ownerKey };
                     targetForCol := if owner.isAliasTarget { owner.aliasTargetKind } else { owner.ownerKind };
-                    colErr := checkTypeOpCollision(functions, typeOpKey, not header.hasSelfRecv, nomOwnerForCol, targetForCol, opName, opSigKey, qualName, nameStart, "", owner.ownerPattern);
+                    colErr := checkTypeOpCollision(source, prefix, functions, typeOpKey, not header.hasSelfRecv, nomOwnerForCol, targetForCol, opName, opSigKey, qualName, nameStart, "", owner.ownerPattern);
                     if colErr =!= "" {
                         failAt(source, nameStart, prefix, colErr);
                     }
@@ -7770,7 +7782,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     opDefRes := expr.resolveFnParamDefaults(target, source, prefix, opHeaderPos, -1, header.params, header.count, opPreLocals, functions, functionParams, typeOpKey, scopedOpDefAliases, stmtCtxs, 0, false);
                     effOpParams := opDefRes.resolvedParams;
                     finalOpSigKey := overloads.overloadSigKey(not header.hasSelfRecv, "", effOpParams, header.count);
-                    finalColErr := checkTypeOpCollision(functions, typeOpKey, not header.hasSelfRecv, nomOwnerForCol, targetForCol, opName, finalOpSigKey, qualName, nameStart, "", owner.ownerPattern);
+                    finalColErr := checkTypeOpCollision(source, prefix, functions, typeOpKey, not header.hasSelfRecv, nomOwnerForCol, targetForCol, opName, finalOpSigKey, qualName, nameStart, "", owner.ownerPattern);
                     if finalColErr =!= "" {
                         failAt(source, nameStart, prefix, finalColErr);
                     }

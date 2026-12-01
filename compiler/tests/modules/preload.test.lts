@@ -100,9 +100,8 @@ shadowPreloadSrc := [
 ].join("\n");
 runParity("local enum Option shadows preload", shadowPreloadSrc, "preload-shadow.lts", "7\n");
 
-/* 5. Unaliased import / pub import outside $preload.lt are rejected */
+/* 5. A plain unaliased import requires a preload. */
 compilerTest.assertCompileErrorContains(root, tsComp, "unaliased import outside preload", "import \"type/option\";", "import requires a module alias");
-compilerTest.assertCompileErrorContains(root, tsComp, "unaliased pub import outside preload", "pub import \"type/option\";", "only allowed in $preload.lt");
 
 /* 6. Package-local empty $preload.lt removes Int, String, List, Option, Slice, Error until explicitly imported */
 tmpRes := fs.makeTempDir("lite-preload-test-");

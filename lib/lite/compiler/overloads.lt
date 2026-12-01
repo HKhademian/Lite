@@ -16,6 +16,7 @@ mut fnSigByRuntime: Map<String, String>;
 mut fnGenByRuntime: Map<String, String>;
 mut fnParamsByRuntime: Map<String, String>;
 mut fnOwnerPatternByRuntime: Map<String, String>;
+mut fnLocationByRuntime: Map<String, String>;
 mut hostFunctionsByRuntime: Set<String>;
 
 /** Clears all registered overload signature metadata before a fresh compilation graph. */
@@ -24,6 +25,7 @@ pub resetAll := fn(): Unit {
     mut fnGenByRuntime.clear();
     mut fnParamsByRuntime.clear();
     mut fnOwnerPatternByRuntime.clear();
+    mut fnLocationByRuntime.clear();
     mut hostFunctionsByRuntime.clear();
 };
 
@@ -49,6 +51,16 @@ pub registerFnSig := fn(runtime: String, sigKey: String, genericParams: String, 
 pub registerFnOwnerPattern := fn(runtime: String, ownerPattern: String): Unit {
     if runtime == "" or ownerPattern == "" { return; }
     mut fnOwnerPatternByRuntime.set(runtime, ownerPattern);
+};
+
+/** Records the declaration location of an exported type operation. */
+pub registerFnLocation := fn(runtime: String, location: String): Unit {
+    if runtime =!= "" { mut fnLocationByRuntime.set(runtime, location); }
+};
+
+/** Returns the declaration location of an exported type operation, when available. */
+pub fnLocationFor := fn(runtime: String): String {
+    fnLocationByRuntime.getOr(runtime, "")
 };
 
 /** Returns registered narrowed/concrete owner-pattern key for `runtime`, or `""` if unrestricted. */

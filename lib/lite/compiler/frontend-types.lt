@@ -5059,6 +5059,16 @@ resolveOverlapVar := fn(bindings: Map<String, String>, k: String): String {
     cur
 };
 
+/** Tests whether a fixed or generic SIMD shape can have the native lane count. */
+simdShapeOverlapsNative := fn(kind: String): Bool {
+    if not isSimdKind(kind) { return false; }
+    lanes := simdLaneCount(kind);
+    if lanes == -2 { return true; }
+    nativeLanes := simdNativeLaneCount(simdElementKind(kind));
+    if nativeLanes > 0 { return lanes == nativeLanes; }
+    lanes == 2 or lanes == 4 or lanes == 8 or lanes == 16
+};
+
 /** Symmetric two-sided pattern unification used to detect overlapping `impl` conformances regardless of declaration order. */
 unifyPatternsSymmetricMut := fn(combGP: String, rawA: String, rawB: String, bindings: mut Map<String, String>): Bool {
     a := resolveOverlapVar(bindings, rawA);
@@ -5089,7 +5099,11 @@ unifyPatternsSymmetricMut := fn(combGP: String, rawA: String, rawB: String, bind
         (mut bindings).set(b, a);
         return true;
     }
-    if isSimdNativeKind(a) { return isSimdNativeKind(b) and self(combGP, simdNativeElementKind(a), simdNativeElementKind(b), mut bindings); }
+    if isSimdNativeKind(a) {
+        if isSimdNativeKind(b) { return self(combGP, simdNativeElementKind(a), simdNativeElementKind(b), mut bindings); }
+        return simdShapeOverlapsNative(b) and self(combGP, simdNativeElementKind(a), simdElementKind(b), mut bindings);
+    }
+    if isSimdNativeKind(b) { return self(combGP, b, a, mut bindings); }
     if isListKind(a) { return isListKind(b) and self(combGP, listElementKind(a), listElementKind(b), mut bindings); }
     if isSetKind(a) { return isSetKind(b) and self(combGP, setElementKind(a), setElementKind(b), mut bindings); }
     if isRcKind(a) { return isRcKind(b) and self(combGP, rcElementKind(a), rcElementKind(b), mut bindings); }
@@ -5212,7 +5226,9 @@ pub extensionOwnerOverlaps := fn(selected: String, owner: String): Bool {
     b := extensionOwnerPattern(owner);
     if a.kind.startsWithAt(0, "$BuiltinFamily:") {
         family := a.kind.slice(15, a.kind.length());
-        return family == typeOpOwnerKey(b.kind) or (family == "SimdNative" and isSimdNativeKind(b.kind));
+        if family == "SimdNative" { return isSimdNativeKind(b.kind) or simdShapeOverlapsNative(b.kind); }
+        if family == "Simd" and isSimdNativeKind(b.kind) { return true; }
+        return family == typeOpOwnerKey(b.kind);
     }
     if a.params == "" and isUnionKind(a.kind) {
         loop unionMembers(a.kind) as member {

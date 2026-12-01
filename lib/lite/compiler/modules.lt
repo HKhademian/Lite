@@ -15,6 +15,7 @@ comptimeEval := import "./comptime-eval";
 { String } := import "type/string";
 { List } := import "type/list";
 { Set } := import "type/set";
+{ Map } := import "type/map";
 /* Initial source graph traversal for the generated TypeScript compiler. */
 
 /** True when the graph has entered one canonical source path. */
@@ -266,6 +267,28 @@ topLevelHeadName := fn(name: String): String {
     if dotIdx >= 0 { name.slice(0, dotIdx) } else { name }
 };
 
+/** Keeps a route's exposed name separate from the original declaration's identity. */
+publicExportKey := fn(item: frontend.Item): String {
+    origin := if item.runtime == "" { item.textValue } else { item.runtime };
+    kind := if item.kind == frontend.ITEM_KIND_SELECTED_TYPE_BINDING { frontend.ITEM_KIND_PUBLIC_TYPE } else { item.kind };
+    if origin == "" or kind == frontend.ITEM_KIND_MODULE_ALIAS { return ""; }
+    types.encodeLengthPrefixedText(kind) + types.encodeLengthPrefixedText(item.name) + origin
+};
+
+/** Retains each original declaration once per public spelling, in source order. */
+uniquePublicDeclarations := fn(items: frontend.Items): frontend.Items {
+    mut result: frontend.Items = [];
+    mut seen: Set<String>;
+    loop items as item {
+        key := publicExportKey(item);
+        if key == "" or not seen.has(key) {
+            if key =!= "" { mut seen.add(key); }
+            mut result.pushBack(item);
+        }
+    }
+    result
+};
+
 /** Collects public declarations for one module, expanding `pub import` and `pub alias := import` recursively without cycles. */
 collectPublicDeclsWithVisited := fn(graph: frontend.Items, path: String, seenPaths: Set<String>): frontend.Items {
     mut result: frontend.Items = [];
@@ -273,12 +296,21 @@ collectPublicDeclsWithVisited := fn(graph: frontend.Items, path: String, seenPat
     var mut nextSeen := seenPaths;
     mut nextSeen.add(path);
     var inside := false;
-    var mut reexportImports: frontend.Items = [];
+    var declarationLine := 0;
+    var declarationColumn := "";
+    mut reexportImports: frontend.Items = [];
     loop graph as item {
         if item.kind == frontend.ITEM_KIND_MODULE_START { inside = item.name == path; }
         else if item.kind == frontend.ITEM_KIND_MODULE_END and inside { break; }
         else if inside {
-            if item.kind == frontend.ITEM_KIND_PUBLIC_FUNCTION or item.kind == frontend.ITEM_KIND_PUBLIC_VALUE or item.kind == frontend.ITEM_KIND_PUBLIC_TYPE or
+            if item.kind == frontend.ITEM_KIND_SOURCE_LOC {
+                declarationLine = item.intValue;
+                declarationColumn = item.code;
+            } else if item.kind == frontend.ITEM_KIND_PUBLIC_TYPE {
+                location := path + ":" + declarationLine.toText() + ":" + declarationColumn;
+                mut result.pushBack((kind = item.kind, name = item.name, runtime = location + " (" + item.name + ")",
+                code = item.code, intValue = item.intValue, textValue = item.textValue));
+            } else if item.kind == frontend.ITEM_KIND_PUBLIC_FUNCTION or item.kind == frontend.ITEM_KIND_PUBLIC_VALUE or
             (item.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP and frontend.isAliasOpKey(item.name)) {
                 mut result.pushBack(item);
             } else if item.kind == frontend.ITEM_KIND_IMPORT and (item.code == "pub_unpack" or item.code == "pub_alias" or item.code == "pub_destruct") {
@@ -309,7 +341,7 @@ collectPublicDeclsWithVisited := fn(graph: frontend.Items, path: String, seenPat
             }
         }
     }
-    result
+    uniquePublicDeclarations(result)
 };
 
 /** Returns public declaration records for one completed source module. */
@@ -317,47 +349,121 @@ modulePublicDeclarations := fn(graph: frontend.Items, path: String): frontend.It
     emptySeen: Set<String>;
     collectPublicDeclsWithVisited(graph, path, emptySeen)
 }
-/** Appends an import interface, rejecting alias, value, and duplicate-runtime collisions while allowing overloaded functions. */
-appendModuleExports := fn(existing: frontend.Items, incoming: frontend.Items, prefix: String): frontend.Items {
-    var mut result: frontend.Items = existing;
-    mut seenValueOrAlias: Set<String>;
-    mut seenFnNames: Set<String>;
-    mut seenFnRuntimes: Set<String>;
-    mut seenTypes: Set<String>;
-    loop existing as previous {
-        if previous.kind == frontend.ITEM_KIND_MODULE_ALIAS or previous.kind == frontend.ITEM_KIND_PUBLIC_VALUE {
-            mut seenValueOrAlias.add(previous.name);
-        } else if previous.kind == frontend.ITEM_KIND_PUBLIC_FUNCTION {
-            mut seenFnNames.add(previous.name);
-            mut seenFnRuntimes.add(previous.name + "|" + previous.runtime);
-        } else if previous.kind == frontend.ITEM_KIND_PUBLIC_TYPE or previous.kind == frontend.ITEM_KIND_SELECTED_TYPE_BINDING {
-            mut seenTypes.add(previous.name);
+/** Retains source locations for type operations that participate in later module checks. */
+registerTypeOpLocations := fn(items: frontend.Items, path: String): Unit {
+    var line := 0;
+    var column := "";
+    loop items as item {
+        if item.kind == frontend.ITEM_KIND_SOURCE_LOC {
+            line = item.intValue;
+            column = item.code;
+        } else if item.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP and line > 0 {
+            overloads.registerFnLocation(item.runtime, path + ":" + line.toText() + ":" + column);
         }
     }
-    loop incoming as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_ALIAS {
-            if seenValueOrAlias.has(item.name) or seenFnNames.has(item.name) {
-                diagLib.fail(prefix, "duplicate module alias " + item.name);
-            }
-            (mut seenValueOrAlias).add(item.name);
-        } else if item.kind == frontend.ITEM_KIND_PUBLIC_VALUE {
-            if seenValueOrAlias.has(item.name) or seenFnNames.has(item.name) {
-                diagLib.fail(prefix, "duplicate imported public name " + item.name);
-            }
-            (mut seenValueOrAlias).add(item.name);
-        } else if item.kind == frontend.ITEM_KIND_PUBLIC_FUNCTION {
-            if seenValueOrAlias.has(item.name) or seenFnRuntimes.has(item.name + "|" + item.runtime) {
-                diagLib.fail(prefix, "duplicate imported public name " + item.name);
-            }
-            (mut seenFnNames).add(item.name);
-            (mut seenFnRuntimes).add(item.name + "|" + item.runtime);
-        } else if item.kind == frontend.ITEM_KIND_PUBLIC_TYPE or item.kind == frontend.ITEM_KIND_SELECTED_TYPE_BINDING {
-            if seenTypes.has(item.name) {
-                diagLib.fail(prefix, "duplicate imported public type " + item.name);
-            }
-            (mut seenTypes).add(item.name);
+};
+
+/** Locates an imported declaration by its stable runtime or property key. */
+publicDeclLocation := fn(graph: frontend.Items, exported: frontend.Item): String {
+    if exported.kind == frontend.ITEM_KIND_PUBLIC_TYPE or exported.kind == frontend.ITEM_KIND_SELECTED_TYPE_BINDING {
+        return exported.runtime;
+    }
+    if exported.kind == frontend.ITEM_KIND_MODULE_ALIAS { return exported.textValue; }
+    var path := "";
+    var line := 0;
+    var column := "";
+    loop graph as item {
+        if item.kind == frontend.ITEM_KIND_MODULE_START {
+            path = item.name;
+            line = 0;
+            column = "";
+        } else if item.kind == frontend.ITEM_KIND_MODULE_END {
+            path = "";
+        } else if item.kind == frontend.ITEM_KIND_SOURCE_LOC {
+            line = item.intValue;
+            column = item.code;
+        } else if path =!= "" and item.kind == exported.kind and item.runtime == exported.runtime and
+        (item.runtime =!= "" or item.textValue == exported.textValue) {
+            return path + ":" + line.toText() + ":" + column + " (" + item.name + ")";
         }
-        (mut result).pushBack(item);
+    }
+    ""
+};
+
+/** Reports a name collision with the source locations of both declarations when available. */
+failImportCollision := fn(graph: frontend.Items, prefix: String, message: String, previous: frontend.Item, item: frontend.Item): Unit {
+    previousLocation := publicDeclLocation(graph, previous);
+    itemLocation := publicDeclLocation(graph, item);
+    locations := if previousLocation == "" or itemLocation == "" { "" } else { " from " + previousLocation + " and " + itemLocation };
+    diagLib.fail(prefix, message + locations);
+};
+
+/** Returns the normalized signature of an imported overload. */
+publicFunctionSignature := fn(item: frontend.Item): String {
+    var params := "";
+    if item.runtime.startsWithAt(0, "$gen:") {
+        idx := generics.findTemplate(item.runtime.slice(5, item.runtime.length()));
+        if idx >= 0 { params = generics.getTemplate(idx).genericParams; }
+    }
+    item.name + "|" + overloads.overloadSigKey(item.name.indexOf(".", 0) < 0 or item.intValue == 0, params, item.textValue, item.intValue)
+};
+
+/** Appends an import interface, preserving distinct overloads and diagnosing name collisions. */
+appendModuleExports := fn(graph: frontend.Items, existing: frontend.Items, incoming: frontend.Items, prefix: String): frontend.Items {
+    var mut result: frontend.Items = existing;
+    mut seenValueOrAlias: Map<String, Int>;
+    mut seenFnNames: Map<String, Int>;
+    mut seenFnSignatures: Map<String, Int>;
+    mut seenTypes: Map<String, Int>;
+    mut seenExports: Map<String, Int>;
+    var previousIndex := 0;
+    loop existing as previous {
+        key := publicExportKey(previous);
+        if key =!= "" { mut seenExports.set(key, previousIndex); }
+        if previous.kind == frontend.ITEM_KIND_MODULE_ALIAS or previous.kind == frontend.ITEM_KIND_PUBLIC_VALUE {
+            mut seenValueOrAlias.set(previous.name, previousIndex);
+        } else if previous.kind == frontend.ITEM_KIND_PUBLIC_FUNCTION {
+            mut seenFnNames.set(previous.name, previousIndex);
+            mut seenFnSignatures.set(publicFunctionSignature(previous), previousIndex);
+        } else if previous.kind == frontend.ITEM_KIND_PUBLIC_TYPE or previous.kind == frontend.ITEM_KIND_SELECTED_TYPE_BINDING {
+            mut seenTypes.set(previous.name, previousIndex);
+        }
+        previousIndex = previousIndex + 1;
+    }
+    loop incoming as item {
+        resultIndex := result.length();
+        key := publicExportKey(item);
+        if key =!= "" {
+            duplicate := seenExports.getOr(key, -1);
+            if duplicate >= 0 {
+                if item.kind == frontend.ITEM_KIND_SELECTED_TYPE_BINDING { result[duplicate] = item; }
+                continue;
+            }
+            mut seenExports.set(key, resultIndex);
+        }
+        if item.kind == frontend.ITEM_KIND_MODULE_ALIAS or item.kind == frontend.ITEM_KIND_PUBLIC_VALUE {
+            valCollision := seenValueOrAlias.getOr(item.name, seenFnNames.getOr(item.name, -1));
+            if valCollision >= 0 {
+                what := if item.kind == frontend.ITEM_KIND_MODULE_ALIAS { "duplicate module alias " } else { "duplicate imported public name " };
+                failImportCollision(graph, prefix, what + item.name, result[valCollision], item);
+            }
+            mut seenValueOrAlias.set(item.name, resultIndex);
+        } else if item.kind == frontend.ITEM_KIND_PUBLIC_FUNCTION {
+            signature := publicFunctionSignature(item);
+            fnCollision := seenValueOrAlias.getOr(item.name, seenFnSignatures.getOr(signature, -1));
+            if fnCollision >= 0 {
+                failImportCollision(graph, prefix, "duplicate imported public name " + item.name, result[fnCollision], item);
+            }
+            mut seenFnNames.set(item.name, resultIndex);
+            mut seenFnSignatures.set(signature, resultIndex);
+        } else if item.kind == frontend.ITEM_KIND_PUBLIC_TYPE or item.kind == frontend.ITEM_KIND_SELECTED_TYPE_BINDING {
+            typeCollision := seenTypes.getOr(item.name, -1);
+            if typeCollision >= 0 {
+                failImportCollision(graph, prefix, "duplicate imported public type " + item.name, result[typeCollision], item);
+            }
+            mut seenTypes.set(item.name, resultIndex);
+        }
+        mut result.pushBack(item);
     }
     result
 }
@@ -368,7 +474,7 @@ appendTransitiveTypeOps := fn(graph: frontend.Items, existing: frontend.Items, s
     mut seenOps: Set<String>;
     loop existing as prev {
         if prev.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP or prev.kind == frontend.ITEM_KIND_PUBLIC_IMPL or
-        (prev.kind == frontend.ITEM_KIND_PUBLIC_VALUE and (prev.textValue.startsWithAt(0, "$typeprop:") or prev.textValue.startsWithAt(0, "$typeproptpl:") or prev.textValue.startsWithAt(0, "$proptpl:"))) {
+        (prev.kind == frontend.ITEM_KIND_PUBLIC_VALUE and (prev.textValue.startsWithAt(0, "$typeprop:") or prev.textValue.startsWithAt(0, "$typeproptpl:"))) {
             mut seenOps.add(prev.kind + "|" + prev.name + "|" + prev.runtime + "|" + prev.textValue);
         }
     }
@@ -381,7 +487,7 @@ appendTransitiveTypeOps := fn(graph: frontend.Items, existing: frontend.Items, s
         } else if not insideSkip and (
         (item.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP and not frontend.isAliasOpKey(item.name)) or
         item.kind == frontend.ITEM_KIND_PUBLIC_IMPL or
-        (item.kind == frontend.ITEM_KIND_PUBLIC_VALUE and (item.textValue.startsWithAt(0, "$typeprop:") or item.textValue.startsWithAt(0, "$typeproptpl:") or item.textValue.startsWithAt(0, "$proptpl:")))) {
+        (item.kind == frontend.ITEM_KIND_PUBLIC_VALUE and (item.textValue.startsWithAt(0, "$typeprop:") or item.textValue.startsWithAt(0, "$typeproptpl:")))) {
             opDedupKey := item.kind + "|" + item.name + "|" + item.runtime + "|" + item.textValue;
             if not seenOps.has(opDedupKey) {
                 mut seenOps.add(opDedupKey);
@@ -733,7 +839,7 @@ appendPreloadExports := fn(graph: frontend.Items, preloadPath: String, explicitE
     if filteredPreload.length() == 0 {
         return explicitExports;
     }
-    combinedWithPreload := appendModuleExports(explicitExports, filteredPreload, prefix);
+    combinedWithPreload := appendModuleExports(graph, explicitExports, filteredPreload, prefix);
     expCount := explicitExports.length();
     var mut rebuiltExports: frontend.Items = [];
     mut rebuiltExports.pushBack((kind = frontend.ITEM_KIND_PRELOAD_MARK, name = "start", runtime = "", code = "", intValue = 0, textValue = ""));
@@ -767,7 +873,7 @@ coreModuleExports := fn(graph: frontend.Items, modPath: String): frontend.Items 
                 } else {
                     moduleAliasExports(graph, item.code, item.runtime)
                 };
-                importedExports = appendModuleExports(importedExports, incoming, modPath);
+                importedExports = appendModuleExports(graph, importedExports, incoming, modPath);
             }
         }
     }
@@ -858,6 +964,7 @@ resolveCoreModules := fn(target: String, initialGraph: frontend.Items, builtinSp
                 prefix = metaDisplays[index], exports = importedExports, moduleKey = modKey,
                 moduleIdentity = metaIdentities[index], neededFns = reachable,
                 skipSoftBuiltins = target == frontend.TARGET_TS, =builtinSpecs);
+                registerTypeOpLocations(reparsed, modPath);
                 graph = replaceModuleItems(graph, modPath, reparsed);
                 coreGraph = replaceModuleItems(coreGraph, modPath, reparsed);
                 addCompiledFnsSet(reparsed, mut compiledFns);
@@ -1104,7 +1211,7 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
             } else {
                 moduleAliasExports(graph, depPath, clause.name)
             };
-            importedExports = appendModuleExports(importedExports, incomingClauseExports, path);
+            importedExports = appendModuleExports(graph, importedExports, incomingClauseExports, path);
         } else {
             var depIdxMatch := -1;
             var diScan := 0;
@@ -1128,7 +1235,7 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
                         }
                         aliased
                     };
-                    importedExports = appendModuleExports(importedExports, cyclicIncoming, path);
+                    importedExports = appendModuleExports(graph, importedExports, cyclicIncoming, path);
                 }
             }
         }
@@ -1159,6 +1266,7 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
         frontend.parseProgramWithModule(=target, =source, prefix = display, exports = importedExports,
         =moduleKey, moduleIdentity = identity)
     };
+    registerTypeOpLocations(localItems, path);
     mut graph.pushBack((kind = frontend.ITEM_KIND_MODULE_START, name = path, runtime = moduleKey, code = logical,
     intValue = level, textValue = display));
     loop localItems as item { mut graph.pushBack(item); }

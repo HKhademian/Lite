@@ -1762,10 +1762,7 @@ pub isPreloadSourcePath := fn(prefix: String): Bool {
 /** Parses one top-level aliased or preload-unpacked import and returns its next source position. */
 pub parseImportClauseWithMode := fn(target: String, source: String, position: Int, modAlias: String, modeCode: String, prefix: String): Item {
     isUnpack := modeCode == "unpack" or modeCode == "pub_unpack";
-    if isUnpack and not isPreloadSourcePath(prefix) {
-        if modeCode == "pub_unpack" {
-            syntax.failAt(source, position, prefix, "unaliased pub import is only allowed in $preload.lt");
-        }
+    if modeCode == "unpack" and not isPreloadSourcePath(prefix) {
         syntax.failAt(source, position, prefix, "import requires a module alias");
     }
     if not isUnpack and modAlias == "" {

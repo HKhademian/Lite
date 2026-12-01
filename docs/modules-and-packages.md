@@ -217,20 +217,20 @@ scope exports to its consumers.
 import "./shapes";                              /* only allowed in $preload.lt: expand public names */
 shapes := import "./shapes";                    /* bind namespace alias privately */
 { Point, =Rect, Line = Segment } := import "./shapes"; /* selectively import named exports */
-pub import "./shapes";                          /* $preload.lt only: re-export all public names */
+pub import "./shapes";                          /* re-export all public names */
 pub shapes := import "./shapes";                /* re-export namespace alias */
 pub { Point, =Rect, Line = Segment } := import "./shapes"; /* selectively re-export named exports */
 ```
 
-A destructured `[pub] { Name, =Name, Local = Exported } := import "...";` clause is valid at top level in any module and imports (or re-exports under `pub`) only the listed public declarations (functions including overloads, constants, types/aliases with their scoped alias operations/properties, interfaces, and module aliases), rejecting missing exports or duplicate local names. Unaliased `pub import "./shapes";` remains restricted to package `$preload.lt` files.
+A destructured `[pub] { Name, =Name, Local = Exported } := import "...";` clause is valid at top level in any module and imports (or re-exports under `pub`) only the listed public declarations (functions including overloads, constants, types/aliases with their scoped alias operations/properties, interfaces, and module aliases), rejecting missing exports or collisions between distinct declarations with the same local name. An unaliased `pub import "./shapes";` brings the public names into the receiving module and forwards them to its consumers.
 
 An aliased import collects the public
 names under the explicit alias. For example, if `./shapes` exports `Point`,
 `pub shapes := import "./shapes";` and `pub { Point } := import "./shapes";` expose `shapes.Point` or `Point` to consumers of this file.
-A re-export preserves the original declaration's identity and access rules.
+A re-export preserves the original declaration's identity and access rules. Multiple re-export paths to the same declaration under the same name contribute one export. Renames expose additional names.
 The imported file's private declarations remain private to that file.
 
-The namespace and destructured import forms are implemented across both TS and C11 backends, while unaliased wildcard `import` outside `$preload.lt` continues to require an explicit alias or `{ ... }` selection. See also
+The namespace and destructured import forms are implemented across both TS and C11 backends, while plain unaliased `import` outside `$preload.lt` continues to require an explicit alias or `{ ... }` selection. See also
 [visibility](lite://doc/modules-and-packages#visibility).
 
 ### Namespace import history
