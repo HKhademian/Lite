@@ -1,7 +1,7 @@
 {
   "note": "Post-Phase 18 compiler source reorganization into lib/lite/compiler/. All 69 TS and C corpus artifact hashes and Phases 5–18 verified.",
-  "recorded": "2026-11-30",
-  "sourceSha256": "48e1f2baa17d4dcab072f4b8d5cb38180563e034b754ce45402b427f3a543d40",
+  "recorded": "2026-12-01",
+  "sourceSha256": "216d2175829ae5df6bdcec78ff6c9a683991c557d1e34e52d708ee8a1f453275",
   "programCases": 69,
   "rejectedCases": 25,
   "artifacts": [
