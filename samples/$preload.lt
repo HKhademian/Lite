@@ -3,3 +3,4 @@ pub import "type/scalar";
 pub import "type/collection";
 pub import "type/option";
 pub import "type/error";
+pub import "type/formattable";
