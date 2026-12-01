@@ -2393,7 +2393,11 @@ locals: mut List<Local>, functions: mut List<FunctionInfo>, functionParams: mut 
                 syntax.failAt(source, targetStart, prefix, "no overload of generic function " + rawCalleeName + " matches alias arguments in " + name);
             }
         }
-        return (kind = "type", next = stmtNext, done = false);
+        return tryResolveOwnedMemberAlias(
+            target, source, nameStart, name, typePos, targetStart, aliasEntry, aliasIdx,
+            stmtNext, locDepth, moduleKey, prefix, isPrepass, scopedAliasEnv, aliasParams, true,
+            mut locals, mut functions, mut functionParams, mut aliases
+        );
     }
 
     if targetStart < size and source.at(targetStart).isNameStart() {
@@ -2582,7 +2586,396 @@ locals: mut List<Local>, functions: mut List<FunctionInfo>, functionParams: mut 
             }
         }
     }
-    (kind = "type", next = stmtNext, done = false)
+    scopedNoGenEnv := types.aliasesUpToDepth(aliases, aliasDepth);
+    tryResolveOwnedMemberAlias(
+        target, source, nameStart, name, typePos, targetStart, aliasEntry, aliasIdx,
+        stmtNext, locDepth, moduleKey, prefix, isPrepass, scopedNoGenEnv, "", false,
+        mut locals, mut functions, mut functionParams, mut aliases
+    )
+};
+
+/** Resolves an alias targeting an owned static/comptime property or owned operation (`Owner<T>.op[<Args>]`). */
+tryResolveOwnedMemberAlias := fn(
+target: String, source: String, nameStart: Int, name: String, typePos: Int, targetStart: Int,
+aliasEntry: AliasDecl, aliasIdx: Int, stmtNext: Int, locDepth: Int, moduleKey: String, prefix: String,
+isPrepass: Bool, scopedAliasEnv: List<AliasDecl>, aliasParams: String, hasGenericAliasParams: Bool,
+locals: mut List<Local>, functions: mut List<FunctionInfo>, functionParams: mut List<String>, aliases: mut List<AliasDecl>
+): (kind: String, next: Int, done: Bool) {
+    emptyTypeResult := (kind = "type", next = stmtNext, done = false);
+    aliasEnd := aliasEntry.end;
+    emptyTypeSeen: List<String> = [];
+    fullCanType := types.canResolveTypeAt(source.slice(0, aliasEnd), targetStart, prefix, scopedAliasEnv, aliasParams, emptyTypeSeen, 32);
+    if fullCanType.ok and syntax.skipTrivia(source, fullCanType.next, prefix) >= aliasEnd {
+        return emptyTypeResult;
+    }
+
+    var scanP := targetStart;
+    var pDepth := 0;
+    var bDepth := 0;
+    var aDepth := 0;
+    var lastDot := -1;
+    loop scanP < aliasEnd {
+        sc := source.at(scanP);
+        if sc == "\"" {
+            scanP = syntax.skipAliasString(source, scanP);
+        } else if scanP + 1 < aliasEnd and sc == "/" and (source.at(scanP + 1) == "/" or source.at(scanP + 1) == "*") {
+            scanP = syntax.skipTrivia(source, scanP, prefix);
+        } else if sc == "(" {
+            pDepth = pDepth + 1;
+            scanP = scanP + 1;
+        } else if sc == ")" {
+            if pDepth > 0 { pDepth = pDepth - 1; }
+            scanP = scanP + 1;
+        } else if sc == "[" {
+            bDepth = bDepth + 1;
+            scanP = scanP + 1;
+        } else if sc == "]" {
+            if bDepth > 0 { bDepth = bDepth - 1; }
+            scanP = scanP + 1;
+        } else if sc == "<" {
+            aDepth = aDepth + 1;
+            scanP = scanP + 1;
+        } else if sc == ">" {
+            if aDepth > 0 { aDepth = aDepth - 1; }
+            scanP = scanP + 1;
+        } else if sc == "." and pDepth == 0 and bDepth == 0 and aDepth == 0 and not source.startsWithAt(scanP, "..") {
+            lastDot = scanP;
+            scanP = scanP + 1;
+        } else {
+            scanP = scanP + 1;
+        }
+    }
+    if lastDot < 0 { return emptyTypeResult; }
+
+    memStart := syntax.skipTrivia(source, lastDot + 1, prefix);
+    isDollar := memStart < aliasEnd and source.at(memStart) == "$";
+    nmStart := if isDollar { memStart + 1 } else { memStart };
+    if nmStart >= aliasEnd or not source.at(nmStart).isNameStart() { return emptyTypeResult; }
+    memEnd := source.skipName(nmStart);
+    memName := (if isDollar { "$" } else { "" }) + source.slice(nmStart, memEnd);
+    afterMem := syntax.skipTrivia(source, memEnd, prefix);
+    var hasExplicitArgs := false;
+    var argsOpenPos := -1;
+    if afterMem < aliasEnd {
+        if source.at(afterMem) =!= "<" { return emptyTypeResult; }
+        var gScan := afterMem;
+        var gDepth := 0;
+        var gClose := -1;
+        loop gScan < aliasEnd {
+            gc := source.at(gScan);
+            if gc == "\"" {
+                gScan = syntax.skipAliasString(source, gScan);
+            } else if gc == "<" {
+                gDepth = gDepth + 1;
+                gScan = gScan + 1;
+            } else if gc == ">" {
+                gDepth = gDepth - 1;
+                gScan = gScan + 1;
+                if gDepth == 0 { gClose = gScan; break; }
+            } else {
+                gScan = gScan + 1;
+            }
+        }
+        if gClose < 0 or syntax.skipTrivia(source, gClose, prefix) < aliasEnd {
+            return emptyTypeResult;
+        }
+        hasExplicitArgs = true;
+        argsOpenPos = afterMem;
+    }
+
+    canOwn := types.canResolveTypeAt(source.slice(0, lastDot), targetStart, prefix, scopedAliasEnv, aliasParams, emptyTypeSeen, 32);
+    if not canOwn.ok or syntax.skipTrivia(source, canOwn.next, prefix) < lastDot {
+        return emptyTypeResult;
+    }
+    ownerKind := canOwn.kind;
+    ownerKey := types.typeOpOwnerKey(ownerKind);
+
+    if not hasGenericAliasParams and not hasExplicitArgs {
+        propIdx := findStaticTypeProperty(source, targetStart, prefix, locals, "", ownerKey, ownerKind, memName, true);
+        if propIdx >= 0 {
+            if isPrepass { return (kind = "", next = typePos, done = false); }
+            tgtProp := locals[propIdx];
+            if tgtProp.initState =!= ir.INIT_STATE_INIT {
+                syntax.failAt(source, targetStart, prefix, "cannot alias uninitialized property " + memName);
+            }
+            aliases[aliasIdx] = (name = aliasEntry.name, target = "$symalias", at = aliasEntry.at, end = aliasEntry.end, depth = aliasEntry.depth);
+            mut locals.pushBack((name = name, runtime = tgtProp.runtime, kind = tgtProp.kind, mutable = tgtProp.mutable, writable = tgtProp.writable,
+            depth = locDepth, constant = tgtProp.constant, code = tgtProp.code, intValue = tgtProp.intValue, textValue = tgtProp.textValue, initState = ir.INIT_STATE_INIT));
+            return (kind = "val", next = stmtNext, done = true);
+        }
+        ctProp := evalOwnerPropTemplate(target, source, memStart, memEnd, prefix, ownerKind, memName, locals, functions, functionParams, 0, isPrepass, scopedAliasEnv);
+        if ctProp.kind =!= "" {
+            if isPrepass { return (kind = "", next = typePos, done = false); }
+            aliases[aliasIdx] = (name = aliasEntry.name, target = "$symalias", at = aliasEntry.at, end = aliasEntry.end, depth = aliasEntry.depth);
+            mut locals.pushBack((name = name, runtime = "", kind = ctProp.kind, mutable = false, writable = false,
+            depth = locDepth, constant = ctProp.constant, code = ctProp.code, intValue = ctProp.intValue, textValue = ctProp.textValue, initState = ir.INIT_STATE_INIT));
+            return (kind = "val", next = stmtNext, done = true);
+        }
+    }
+
+    opCands := findAllTypeOpsForKind(
+        functions,
+        ownerKey,
+        if hasGenericAliasParams { "" } else { ownerKind },
+        if hasGenericAliasParams { ownerKind } else { "" },
+        memName,
+        aliasParams
+    );
+    if opCands.length() == 0 { return emptyTypeResult; }
+
+    var matchedFnCount := 0;
+    var sawAnyGen := false;
+    var firstFailPos := targetStart;
+    var firstFailMsg := "";
+    loop opCands as oi {
+        fInfo := functions[oi];
+        if not fInfo.runtime.startsWithAt(0, "$gen:") {
+            if not hasGenericAliasParams and not hasExplicitArgs {
+                mut functions.pushBack((name = name, runtime = fInfo.runtime, result = fInfo.result,
+                first = fInfo.first, count = fInfo.count, declAt = nameStart));
+                matchedFnCount = matchedFnCount + 1;
+            }
+            continue;
+        }
+        sawAnyGen = true;
+        tKey := fInfo.runtime.slice(5, fInfo.runtime.length());
+        tIdx := generics.findTemplate(tKey);
+        if tIdx < 0 { continue; }
+        tpl := generics.getTemplate(tIdx);
+        ownPatRaw := overloads.fnOwnerPatternFor(fInfo.runtime);
+        var patBody := "";
+        if ownPatRaw.startsWithAt(0, "@gentpl:") {
+            pDecO := types.decodeLengthPrefixedAt(ownPatRaw, 8);
+            if pDecO.next >= 0 { patBody = ownPatRaw.slice(pDecO.next, ownPatRaw.length()); }
+        } else if ownPatRaw =!= "" {
+            patBody = ownPatRaw;
+        } else if tpl.selfTarget =!= "" {
+            patBody = if tpl.selfTarget.startsWithAt(0, "$Kind:") { tpl.selfTarget.slice(6, tpl.selfTarget.length()) } else { tpl.selfTarget };
+        }
+        if patBody == "" { continue; }
+
+        var mut bMap: Map<String, String>;
+        if generics.unifyKindMut(tpl.genericParams, patBody, ownerKind, mut bMap) =!= "" {
+            continue;
+        }
+        tSpecs := types.splitParamSpecs(tpl.genericParams);
+        mut fnSpecs: List<(name: String, kind: String)> = [];
+        loop tSpecs as tsp {
+            if not bMap.has(tsp.name) {
+                mut fnSpecs.pushBack(tsp);
+            }
+        }
+        if hasExplicitArgs {
+            if fnSpecs.length() == 0 {
+                if firstFailMsg == "" {
+                    firstFailPos = targetStart;
+                    firstFailMsg = memName + " has no remaining generic parameters for explicit arguments";
+                }
+                continue;
+            }
+            var tpCursor := syntax.skipTrivia(source, argsOpenPos + 1, prefix);
+            mut parsedVals: List<String> = [];
+            var tpIdx := 0;
+            var parseOk := true;
+            var failPos := tpCursor;
+            var failMsg := "";
+            loop tpCursor < aliasEnd and source.at(tpCursor) =!= ">" {
+                if tpIdx >= fnSpecs.length() {
+                    parseOk = false; failPos = tpCursor; failMsg = "too many compile-time arguments for " + memName; break;
+                }
+                pSpec := fnSpecs[tpIdx];
+                if types.isTypeParamKind(pSpec.kind) {
+                    canT := types.canResolveTypeAt(source, tpCursor, prefix, scopedAliasEnv, aliasParams, emptyTypeSeen, 32);
+                    if not canT.ok {
+                        parseOk = false; failPos = tpCursor; failMsg = "cannot resolve type argument in alias " + name; break;
+                    }
+                    mut parsedVals.pushBack(canT.kind);
+                    tpCursor = syntax.skipTrivia(source, canT.next, prefix);
+                } else {
+                    var boundValTok := "";
+                    if tpCursor < aliasEnd and source.at(tpCursor).isNameStart() and aliasParams =!= "" {
+                        vpEnd := source.skipName(tpCursor);
+                        vpName := source.slice(tpCursor, vpEnd);
+                        vpKind := types.valueParamKind(aliasParams, vpName);
+                        if vpKind =!= "" {
+                            if not types.isCompatibleKind(pSpec.kind, vpKind) {
+                                parseOk = false; failPos = tpCursor;
+                                failMsg = "compile-time argument " + vpName + " of type " + types.displayKind(vpKind) + " does not match parameter " + pSpec.name + ": " + types.displayKind(pSpec.kind);
+                                break;
+                            }
+                            boundValTok = vpName;
+                            tpCursor = syntax.skipTrivia(source, vpEnd, prefix);
+                        }
+                    }
+                    if boundValTok == "" {
+                        vArg := types.parseComptimeValueArg(source, tpCursor, prefix, scopedAliasEnv, "", pSpec.kind);
+                        if not vArg.ok {
+                            parseOk = false; failPos = vArg.errPos; failMsg = vArg.errMsg; break;
+                        }
+                        boundValTok = vArg.token;
+                        tpCursor = syntax.skipTrivia(source, vArg.next, prefix);
+                    }
+                    mut parsedVals.pushBack(boundValTok);
+                }
+                tpIdx = tpIdx + 1;
+                if tpCursor < aliasEnd and source.at(tpCursor) == "," {
+                    tpCursor = syntax.skipTrivia(source, tpCursor + 1, prefix);
+                    if tpCursor < aliasEnd and source.at(tpCursor) == ">" { break; }
+                } else { break; }
+            }
+            if not parseOk or tpCursor >= aliasEnd or source.at(tpCursor) =!= ">" or parsedVals.length() =!= fnSpecs.length() {
+                if firstFailMsg == "" {
+                    firstFailPos = if not parseOk { failPos } else { targetStart };
+                    firstFailMsg = if not parseOk { failMsg } else { "wrong generic argument count for " + memName + " in alias " + name };
+                }
+                continue;
+            }
+            var pi := 0;
+            loop pi < fnSpecs.length() {
+                mut bMap.set(fnSpecs[pi].name, parsedVals[pi]);
+                pi = pi + 1;
+            }
+        }
+
+        mut concreteMap: Map<String, String>;
+        loop tSpecs as tsp {
+            if bMap.has(tsp.name) {
+                bv := bMap.getOr(tsp.name, "");
+                if not generics.kindHasUnboundGeneric(aliasParams, bv, emptyStringMap()) and
+                types.valueParamKind(aliasParams, bv) == "" {
+                    mut concreteMap.set(tsp.name, bv);
+                }
+            }
+        }
+        cErr := findGenericConstraintError(tpl.genericParams, concreteMap, " in alias " + name);
+        if cErr =!= "" {
+            if firstFailMsg == "" { firstFailPos = targetStart; firstFailMsg = cErr; }
+            continue;
+        }
+
+        mut remSpecs: List<(name: String, kind: String)> = [];
+        loop tSpecs as tsp {
+            if not bMap.has(tsp.name) {
+                mut remSpecs.pushBack(tsp);
+            }
+        }
+
+        if not hasGenericAliasParams and remSpecs.length() == 0 {
+            subResult := generics.substKind(tpl.genericParams, tpl.result, bMap);
+            rErr := generics.validateSubstitutedKind(subResult);
+            if rErr =!= "" { syntax.failAt(source, targetStart, prefix, rErr); }
+            mut sParams: List<String> = [];
+            loop generics.splitPipeEntries(tpl.params, tpl.paramCount) as pEnt {
+                pNm := types.paramNameOf(pEnt);
+                rawPK := types.paramKindOf(pEnt);
+                pOpt := types.paramIsOptional(pEnt);
+                isMut := rawPK.startsWithAt(0, "mut ");
+                basePK := if isMut { rawPK.slice(4, rawPK.length()) } else { rawPK };
+                subPK := generics.substKind(tpl.genericParams, basePK, bMap);
+                pValErr := generics.validateSubstitutedKind(subPK);
+                if pValErr =!= "" { syntax.failAt(source, targetStart, prefix, pValErr); }
+                qPref := if pOpt { "?" } else { "" };
+                mut sParams.pushBack(pNm + qPref + "=" + (if isMut { "mut " } else { "" }) + subPK);
+            }
+            tplCtx := contexts.extractCtxKindFromParams(tpl.params);
+            subCtx := if tplCtx =!= "" { generics.substKind(tpl.genericParams, tplCtx, bMap) } else { "" };
+            subParamsPipe := if subCtx =!= "" { contexts.appendCtxToParams(sParams.join("|"), subCtx) } else { sParams.join("|") };
+            bindingsEnc := generics.encodeBindings(tpl.genericParams, bMap);
+            instRuntime := generics.requestInstance(target, tpl.key, bindingsEnc, subParamsPipe, subResult);
+            contexts.registerFnContext(instRuntime, subCtx);
+            overloads.registerFnSig(instRuntime, overloads.overloadSigKey(true, "", subParamsPipe, tpl.paramCount), "", subParamsPipe);
+            firstParam := functionParams.length();
+            loop generics.splitPipeEntries(subParamsPipe, tpl.paramCount) as sp {
+                mut functionParams.pushBack(sp);
+            }
+            mut functions.pushBack((name = name, runtime = instRuntime, result = subResult,
+            first = firstParam, count = tpl.paramCount, declAt = nameStart));
+            matchedFnCount = matchedFnCount + 1;
+        } else {
+            mut remParamParts: List<String> = [];
+            if aliasParams =!= "" {
+                loop types.splitParamSpecs(aliasParams) as ap {
+                    mut remParamParts.pushBack(if ap.kind =!= "" { ap.name + "=" + ap.kind } else { ap.name });
+                }
+            }
+            var mut fixedMap := bMap;
+            var mut substMap := bMap;
+            loop remSpecs as rsp {
+                var effRemName := rsp.name;
+                if aliasParams =!= "" {
+                    aliasSpecList := types.splitParamSpecs(aliasParams);
+                    loop true {
+                        var clash := false;
+                        loop aliasSpecList as ap {
+                            if ap.name == effRemName { clash = true; break; }
+                        }
+                        if not clash { break; }
+                        effRemName = "_" + effRemName;
+                    }
+                }
+                mut fixedMap.set(rsp.name, effRemName);
+                if effRemName =!= rsp.name {
+                    mut substMap.set(rsp.name, effRemName);
+                }
+                subRK := if rsp.kind =!= "" { generics.substKind(tpl.genericParams, rsp.kind, substMap) } else { "" };
+                mut remParamParts.pushBack(if subRK =!= "" { effRemName + "=" + subRK } else { effRemName });
+            }
+            remParams := remParamParts.join(",");
+            ovCount := sym.findFunctions(functions, name).length();
+            ovSuffix := if ovCount > 0 { "$ov" + ovCount.toText() } else { "" };
+            aliasTplKey := moduleKey + "#" + name + ovSuffix;
+            mut sParams: List<String> = [];
+            loop generics.splitPipeEntries(tpl.params, tpl.paramCount) as pEnt {
+                pNm := types.paramNameOf(pEnt);
+                rawPK := types.paramKindOf(pEnt);
+                pOpt := types.paramIsOptional(pEnt);
+                isMut := rawPK.startsWithAt(0, "mut ");
+                basePK := if isMut { rawPK.slice(4, rawPK.length()) } else { rawPK };
+                subPK := generics.substKind(tpl.genericParams, basePK, substMap);
+                qPref := if pOpt { "?" } else { "" };
+                mut sParams.pushBack(pNm + qPref + "=" + (if isMut { "mut " } else { "" }) + subPK);
+            }
+            tplCtx := contexts.extractCtxKindFromParams(tpl.params);
+            subParamsPipe := if tplCtx =!= "" {
+                contexts.appendCtxToParams(sParams.join("|"), generics.substKind(tpl.genericParams, tplCtx, substMap))
+            } else {
+                sParams.join("|")
+            };
+            subResult := generics.substKind(tpl.genericParams, tpl.result, substMap);
+            generics.registerTemplate((
+            key = aliasTplKey, qualName = name + ovSuffix, typeOpKey = "",
+            moduleKey = tpl.moduleKey, moduleIdentity = tpl.moduleIdentity,
+            prefix = tpl.prefix, source = tpl.source,
+            bodyStart = tpl.bodyStart, bodyEnd = tpl.bodyEnd, declAt = nameStart,
+            genericParams = remParams, params = subParamsPipe,
+            paramCount = tpl.paramCount, result = subResult,
+            selfTarget = tpl.selfTarget, isPub = tpl.isPub
+            ));
+            fixedEnc := generics.encodeBindings(tpl.genericParams, fixedMap);
+            generics.registerFnAliasTarget(aliasTplKey, tpl.key, fixedEnc, remParams);
+            genRuntime := "$gen:" + aliasTplKey;
+            firstParam := functionParams.length();
+            loop generics.splitPipeEntries(subParamsPipe, tpl.paramCount) as sp {
+                mut functionParams.pushBack(sp);
+            }
+            mut functions.pushBack((name = name, runtime = genRuntime, result = subResult,
+            first = firstParam, count = tpl.paramCount, declAt = nameStart));
+            contexts.registerFnContext(genRuntime, contexts.extractCtxKindFromParams(subParamsPipe));
+            overloads.registerFnSig(genRuntime, overloads.overloadSigKey(true, remParams, subParamsPipe, tpl.paramCount), remParams, subParamsPipe);
+            matchedFnCount = matchedFnCount + 1;
+        }
+    }
+    if matchedFnCount > 0 {
+        aliases[aliasIdx] = (name = aliasEntry.name, target = "$symalias", at = aliasEntry.at, end = aliasEntry.end, depth = aliasEntry.depth);
+        return (kind = "fn", next = stmtNext, done = true);
+    }
+    if hasExplicitArgs and not sawAnyGen {
+        syntax.failAt(source, targetStart, prefix, memName + " is not a generic function");
+    }
+    if firstFailMsg =!= "" {
+        syntax.failAt(source, firstFailPos, prefix, firstFailMsg);
+    }
+    emptyTypeResult
 };
 
 /** Helper returning an empty `Map<String, String>`. */
@@ -4928,6 +5321,9 @@ narrowedLocalReadCode := fn(target: String, source: String, errPos: Int, prefix:
             }
             return ctx.assignValueCode(target, entry.kind, orig.kind, orig.rt);
         }
+    }
+    if entry.runtime == "" and entry.code =!= "" {
+        return entry.code;
     }
     entry.runtime
 };

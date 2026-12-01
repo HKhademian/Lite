@@ -1,0 +1,260 @@
+/* Dual-target (TS + C11) tests for Stage 6: owned-member symbol aliases, barrel interface re-exports, and cast lookups. */
+
+test := import "core/test";
+fs := import "core/file";
+path := import "core/path";
+compilerBuild := import "../../../tools/src/internal/compiler-build";
+compilerTest := import "../../../tools/src/internal/compiler-test";
+project := import "../../../tools/src/internal/project";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+emptyStrs := fn(): List<String> {
+    xs: List<String> = [];
+    xs
+};
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+selTs := compilerBuild.selectCompilerPath(root, "ts");
+test.check("select TS compiler: " + selTs.error, selTs.ok);
+selC := compilerBuild.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+tsComp := selTs.path;
+cComp := selC.path;
+ccInfo := compilerTest.probeCc();
+
+runBoth := fn(label: String, src: String, expected: String): Unit {
+    tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, "");
+    test.checkInt(label + " ts status: " + tsRes.stderr, 0, tsRes.status);
+    test.checkText(label + " ts stderr", "", tsRes.stderr);
+    test.checkText(label + " ts stdout", expected, tsRes.stdout);
+    if ccInfo.available {
+        cRes := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
+        test.checkInt(label + " c status: " + cRes.stderr, 0, cRes.status);
+        test.checkText(label + " c stderr", "", cRes.stderr);
+        test.checkText(label + " c stdout parity", tsRes.stdout, cRes.stdout);
+    }
+};
+
+expectRejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
+    compilerTest.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
+    if ccInfo.available {
+        compilerTest.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
+    }
+};
+
+runMultiBoth := fn(label: String, workDir: String, entryPath: String, mainSrc: String, expected: String): Unit {
+    tsCompiled := compilerTest.compileStdinWithOpts(root, tsComp, workDir, mainSrc, entryPath, entryPath, emptyStrs());
+    test.check(label + " ts compile: " + tsCompiled.stderr, tsCompiled.status == 0 and tsCompiled.stderr == "");
+    tsRun := compilerTest.checkAndRunTs(root, tsCompiled.stdout);
+    test.checkInt(label + " ts run status: " + tsRun.stderr, 0, tsRun.status);
+    test.checkText(label + " ts run stderr", "", tsRun.stderr);
+    test.checkText(label + " ts stdout", expected, tsRun.stdout);
+    if ccInfo.available {
+        cCompiled := compilerTest.compileStdinWithOpts(root, cComp, workDir, mainSrc, entryPath, entryPath, emptyStrs());
+        test.check(label + " c compile: " + cCompiled.stderr, cCompiled.status == 0 and cCompiled.stderr == "");
+        cRun := compilerTest.compileAndRunC(cCompiled.stdout, ccInfo.cc, "");
+        test.checkInt(label + " c run status: " + cRun.stderr, 0, cRun.status);
+        test.checkText(label + " c run stderr", "", cRun.stderr);
+        test.checkText(label + " c stdout parity", tsRun.stdout, cRun.stdout);
+    }
+};
+
+expectRejectMultiBoth := fn(label: String, workDir: String, entryPath: String, mainSrc: String, expectedMsg: String): Unit {
+    tsRes := compilerTest.compileStdinWithOpts(root, tsComp, workDir, mainSrc, entryPath, entryPath, emptyStrs());
+    test.checkInt(label + " ts expected reject", 2, tsRes.status);
+    test.check(label + " ts stderr contains [" + expectedMsg + "] got: " + tsRes.stderr, tsRes.stderr.contains(expectedMsg));
+    if ccInfo.available {
+        cRes := compilerTest.compileStdinWithOpts(root, cComp, workDir, mainSrc, entryPath, entryPath, emptyStrs());
+        test.checkInt(label + " c expected reject", 2, cRes.status);
+        test.check(label + " c stderr contains [" + expectedMsg + "] got: " + cRes.stderr, cRes.stderr.contains(expectedMsg));
+    }
+};
+
+/* 1. Owned-member aliases: nongeneric ops, generic specialized & partial ops, multi-segment nested ops, static/comptime properties */
+runBoth("owned-member symbol aliases for ops, partial generics, and static/comptime properties",
+"{ Int } := import \"type/int\";\n" +
+"{ String } := import \"type/string\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"\n" +
+"Config := record { v: Int; };\n" +
+"Config.DEFAULT := 42;\n" +
+"Config.CT_NUM := comptime { 100 };\n" +
+"Config.make := fn(v: Int): Self { Self { v = v } };\n" +
+"Config.readV := fn(self: Self): Int { self.v };\n" +
+"Config.SubRec := record { count: Int; };\n" +
+"Config.SubRec.make := fn(c: Int): Self { Self { count = c } };\n" +
+"Config.SubRec.bump := fn(self: mut Self, d: Int): Unit { self.count = self.count + d; };\n" +
+"\n" +
+"Box := record<T: Type> { item: T; };\n" +
+"Box<T>.KIND := comptime { 7 };\n" +
+"Box<Int>.KIND := comptime { 77 };\n" +
+"Box<T>.make := fn(item: T): Self { Self { item = item } };\n" +
+"Box<Int>.bump := fn(self: mut Self, delta: Int): Unit { self.item = self.item + delta; };\n" +
+"Box<Int>.bump := fn(self: mut Self): Unit { self.item = self.item + 1; };\n" +
+"Box<T>.pairWith := fn<U: Type>(self: Self, u: U): (first: T, second: U) { (first = self.item, second = u) };\n" +
+"\n" +
+"defCfg := alias Config.DEFAULT;\n" +
+"ctCfg := alias Config.CT_NUM;\n" +
+"mkCfg := alias Config.make;\n" +
+"rdCfg := alias Config.readV;\n" +
+"mkSub := alias Config.SubRec.make;\n" +
+"bumpSub := alias Config.SubRec.bump;\n" +
+"intKind := alias Box<Int>.KIND;\n" +
+"strKind := alias Box<String>.KIND;\n" +
+"mkIntBox := alias Box<Int>.make;\n" +
+"mkBoxV := alias<V: Type> Box<V>.make;\n" +
+"bumpIntBox := alias Box<Int>.bump;\n" +
+"intPair := alias Box<Int>.pairWith;\n" +
+"intStrPair := alias Box<Int>.pairWith<String>;\n" +
+"pairV := alias<V: Type> Box<V>.pairWith;\n" +
+"\n" +
+"c0 := mkCfg(defCfg);\n" +
+"mut sr := mkSub(10);\n" +
+"bumpSub(mut sr, 5);\n" +
+"mut bInt := mkIntBox(11);\n" +
+"bumpIntBox(mut bInt, 4);\n" +
+"bumpIntBox(mut bInt);\n" +
+"bStr := mkBoxV<String>(\"hi\");\n" +
+"p1 := intPair<String>(bInt, \"ok\");\n" +
+"p2 := intStrPair(bInt, \"yes\");\n" +
+"p3 := pairV<Int, String>(bInt, \"pv\");\n" +
+"outputLine(rdCfg(c0), ctCfg, sr.count, intKind, strKind, bInt.item, bStr.item, p1.second, p2.second, p3.second);\n",
+"42 100 15 77 7 16 hi ok yes pv\n");
+
+/* 2. Block-scoped owned-member aliases inside do { ... } with sibling isolation and non-type free/val aliases */
+runBoth("block-scoped owned-member aliases inside do blocks without leakage or sibling collision",
+"{ Int } := import \"type/int\";\n" +
+"{ String } := import \"type/string\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"\n" +
+"baseVal := 5;\n" +
+"baseAlias := alias baseVal;\n" +
+"doubleFn := fn(x: Int): Int { x * 2 };\n" +
+"dupAlias := alias doubleFn;\n" +
+"Outer := record { tag: Int; };\n" +
+"Outer.TAG := 3;\n" +
+"Outer.make := fn(n: Int): Self { Self { tag = n + Self.TAG } };\n" +
+"\n" +
+"r1 := do {\n" +
+"    Local := record { n: Int; };\n" +
+"    Local.Sub := alias<W: Type> (l: Self, w: W);\n" +
+"    mk := alias Outer.make;\n" +
+"    tg := alias Outer.TAG;\n" +
+"    s := mk(10);\n" +
+"    x: Local.Sub<Int> = (l = Local { n = 1 }, w = s.tag + tg);\n" +
+"    x.l.n + x.w\n" +
+"};\n" +
+"r2 := do {\n" +
+"    Local := record { m: Int; };\n" +
+"    Local.Sub := alias<W: Type> (l: Self, w: W);\n" +
+"    localVal := 9;\n" +
+"    lv := alias localVal;\n" +
+"    mk := alias Outer.make;\n" +
+"    s := mk(10);\n" +
+"    x: Local.Sub<Int> = (l = Local { m = 2 }, w = s.tag + lv);\n" +
+"    x.l.m + x.w\n" +
+"};\n" +
+"outputLine(baseAlias, dupAlias(4), r1, r2);\n",
+"5 8 17 24\n");
+
+/* 3. Cross-module barrel re-exports, aliased interfaces, casts, enum match, and pub owned-member aliases */
+tmpDir := fs.makeTempDir("lite-type-owned-stage6-");
+test.check("makeTempDir: " + tmpDir.error, tmpDir.ok);
+
+_wOrig := fs.writeText(path.join(tmpDir.path, "orig.lt"),
+"{ String } := import \"type/string\";\n" +
+"pub OrigIface := interface { label: fn(self: Self): String; };\n"
+);
+
+_wOwner := fs.writeText(path.join(tmpDir.path, "owner.lt"),
+"orig := import \"./orig\";\n" +
+"{ Int } := import \"type/int\";\n" +
+"pub Box := record<T: Type> { val: T; };\n" +
+"pub Box<T>.Iface := alias orig.OrigIface;\n" +
+"pub Box<T>.Code := distinct Int;\n" +
+"pub Box<T>.SubEnum := enum<U: Type> { Empty, Pair(T, U) };\n" +
+"pub Box<T>.KIND := comptime { 11 };\n" +
+"pub Box<Int>.KIND := comptime { 88 };\n" +
+"pub Box<T>.make := fn(v: T): Self { Self { val = v } };\n" +
+"pub IntBox := alias Box<Int>;\n" +
+"pub mkIntBox := alias Box<Int>.make;\n" +
+"pub mkBoxV := alias<V: Type> Box<V>.make;\n" +
+"pub intKind := alias Box<Int>.KIND;\n" +
+"Box<T>.privOp := fn(self: Self): T { self.val };\n"
+);
+
+_wBarrel := fs.writeText(path.join(tmpDir.path, "barrel.lt"),
+"pub { Box, IntBox, mkIntBox, mkBoxV, intKind } := import \"./owner\";\n"
+);
+
+_wImpler := fs.writeText(path.join(tmpDir.path, "impler.lt"),
+"{ Box } := import \"./barrel\";\n" +
+"{ Int } := import \"type/int\";\n" +
+"{ String } := import \"type/string\";\n" +
+"pub Imp := record { code: Int; };\n" +
+"impl Imp as Box<Int>.Iface {\n" +
+"    label := fn(self: Self): String { \"imp:\" + self.code.toText() };\n" +
+"};\n"
+);
+
+mainPath := path.join(tmpDir.path, "main.lts");
+
+runMultiBoth("barrel re-export of Box/IntBox, aliased interface conformance, cast, enum match, and pub owned-member aliases",
+tmpDir.path,
+mainPath,
+"{ OrigIface } := import \"./orig\";\n" +
+"{ Imp } := import \"./impler\";\n" +
+"{ Box, IntBox, mkIntBox, mkBoxV, intKind } := import \"./barrel\";\n" +
+"{ Int } := import \"type/int\";\n" +
+"{ String } := import \"type/string\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"\n" +
+"useOrig := fn(x: OrigIface): String { x.label() };\n" +
+"useMem := fn(x: Box<Int>.Iface): String { x.label() };\n" +
+"useNar := fn(x: IntBox.Iface): String { x.label() };\n" +
+"\n" +
+"imp := Imp { code = 5 };\n" +
+"c1 := cast<Box<Int>.Code>(42);\n" +
+"c2 := cast<IntBox.Code>(42);\n" +
+"e1 := Box<Int>.SubEnum<String>.Pair(10, \"a\");\n" +
+"e2: IntBox.SubEnum<String> = .Pair(20, \"b\");\n" +
+"m1 := match e1 {\n" +
+"    .Empty { \"none\" }\n" +
+"    .Pair(f, s) { f.toText() + \":\" + s }\n" +
+"};\n" +
+"m2 := match e2 {\n" +
+"    IntBox.SubEnum<String>.Empty { \"none\" }\n" +
+"    IntBox.SubEnum<String>.Pair(f, s) { f.toText() + \":\" + s }\n" +
+"};\n" +
+"b1 := mkIntBox(7);\n" +
+"b2 := mkBoxV<String>(\"hi\");\n" +
+"outputLine(useOrig(imp), useMem(imp), useNar(imp), cast<Int>(c1), cast<Int>(c2), m1, m2, b1.val, b2.val, intKind);\n",
+"imp:5 imp:5 imp:5 42 42 10:a 20:b 7 hi 88\n");
+
+/* 4. Rejections */
+expectRejectBoth("reject unknown owned member in alias",
+"{ Int } := import \"type/int\";\n" +
+"Box := record<T: Type> { v: T; };\n" +
+"bad := alias Box<Int>.missing;\n",
+"has no associated type missing");
+
+expectRejectBoth("reject computed expression target in alias",
+"{ Int } := import \"type/int\";\n" +
+"a := 1;\n" +
+"bad := alias (a + 2);\n",
+"alias");
+
+expectRejectMultiBoth("reject aliasing private attached op across modules",
+tmpDir.path,
+mainPath,
+"{ Box } := import \"./owner\";\n" +
+"{ Int } := import \"type/int\";\n" +
+"bad := alias Box<Int>.privOp;\n",
+"has no associated type privOp");
+
+_rm := fs.remove(tmpDir.path);
+test.done("type-owned-stage6");

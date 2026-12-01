@@ -417,6 +417,19 @@ publicFunctionSignature := fn(item: frontend.Item): String {
     overloads.overloadSigKey(true, params, item.textValue, item.intValue)
 };
 
+/** Returns collision-tracking key for an exported value/module alias, preserving per-specialization type/alias property tags. */
+publicValueIdentityKey := fn(item: frontend.Item): String {
+    if item.kind == frontend.ITEM_KIND_PUBLIC_VALUE and (
+        item.textValue.startsWithAt(0, "$proptpl:") or
+        item.textValue.startsWithAt(0, "$typeproptpl:") or
+        item.textValue.startsWithAt(0, "$typeprop:") or
+        item.textValue.startsWithAt(0, "$aliasprop:")
+    ) {
+        return item.name + "\t" + item.textValue;
+    }
+    item.name
+};
+
 /** Appends an import interface, preserving distinct overloads and diagnosing name collisions. */
 appendModuleExports := fn(graph: frontend.Items, existing: frontend.Items, incoming: frontend.Items, prefix: String): frontend.Items {
     var mut result: frontend.Items = existing;
@@ -430,7 +443,7 @@ appendModuleExports := fn(graph: frontend.Items, existing: frontend.Items, incom
         key := publicExportKey(previous);
         if key =!= "" { mut seenExports.set(key, previousIndex); }
         if previous.kind == frontend.ITEM_KIND_MODULE_ALIAS or previous.kind == frontend.ITEM_KIND_PUBLIC_VALUE {
-            mut seenValueOrAlias.set(previous.name, previousIndex);
+            mut seenValueOrAlias.set(publicValueIdentityKey(previous), previousIndex);
         } else if previous.kind == frontend.ITEM_KIND_PUBLIC_FUNCTION {
             mut seenFnNames.set(previous.name, previousIndex);
             mut seenFnSignatures.set(publicFunctionSignature(previous), previousIndex);
@@ -451,12 +464,13 @@ appendModuleExports := fn(graph: frontend.Items, existing: frontend.Items, incom
             mut seenExports.set(key, resultIndex);
         }
         if item.kind == frontend.ITEM_KIND_MODULE_ALIAS or item.kind == frontend.ITEM_KIND_PUBLIC_VALUE {
-            valCollision := seenValueOrAlias.getOr(item.name, seenFnNames.getOr(item.name, -1));
+            valKey := publicValueIdentityKey(item);
+            valCollision := seenValueOrAlias.getOr(valKey, seenFnNames.getOr(item.name, -1));
             if valCollision >= 0 {
                 what := if item.kind == frontend.ITEM_KIND_MODULE_ALIAS { "duplicate module alias " } else { "duplicate imported public name " };
                 failImportCollision(graph, prefix, what + item.name, result[valCollision], item);
             }
-            mut seenValueOrAlias.set(item.name, resultIndex);
+            mut seenValueOrAlias.set(valKey, resultIndex);
         } else if item.kind == frontend.ITEM_KIND_PUBLIC_FUNCTION {
             signature := publicFunctionSignature(item);
             fnCollision := seenValueOrAlias.getOr(item.name, seenFnSignatures.getOr(signature, -1));

@@ -4005,7 +4005,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     }
                     continue;
                 }
-                if findFunction(functions, exported.name) >= 0 or localIndex(locals, exported.name) >= 0 {
+                isPropTagImp := ir.isTypeOrAliasPropTag(exported.textValue);
+                if (isPropTagImp and localIndex(locals, exported.name) >= 0 and localIndex(locals, exported.textValue) >= 0) or
+                (not isPropTagImp and (findFunction(functions, exported.name) >= 0 or localIndex(locals, exported.name) >= 0)) {
                     if inPreloadDecls { continue; }
                     diagLib.fail(prefix, "duplicate imported public name " + exported.name);
                 }
@@ -7306,8 +7308,20 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         vIdx := localIndex(locals, name);
                         if vIdx >= 0 {
                             vEnt := locals[vIdx];
-                            mut items.pushBack((kind = ITEM_KIND_PUBLIC_VALUE, name = name, runtime = vEnt.runtime,
-                            code = vEnt.kind, intValue = 0, textValue = ""));
+                            if vEnt.runtime == "" {
+                                pubRt := ir.moduleValueRuntime(target, moduleKey, name);
+                                locals[vIdx] = (name = vEnt.name, runtime = pubRt, kind = vEnt.kind,
+                                mutable = vEnt.mutable, writable = vEnt.writable, depth = vEnt.depth,
+                                constant = vEnt.constant, code = vEnt.code, intValue = vEnt.intValue,
+                                textValue = vEnt.textValue, initState = vEnt.initState);
+                                mut items.pushBack((kind = ITEM_PREFIX_LOCAL + storageKind(vEnt.kind), name = name, runtime = pubRt,
+                                code = copiedValueCode(target, vEnt.kind, vEnt.code), intValue = vEnt.intValue, textValue = ""));
+                                mut items.pushBack((kind = ITEM_KIND_PUBLIC_VALUE, name = name, runtime = pubRt,
+                                code = vEnt.kind, intValue = 0, textValue = ""));
+                            } else {
+                                mut items.pushBack((kind = ITEM_KIND_PUBLIC_VALUE, name = name, runtime = vEnt.runtime,
+                                code = vEnt.kind, intValue = 0, textValue = ""));
+                            }
                         }
                     }
                 }
