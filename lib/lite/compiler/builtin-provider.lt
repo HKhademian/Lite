@@ -1,0 +1,2761 @@
+/** On-demand discovery, loading, caching, cycle detection, and typed contract validation for ordinary LiteScript `builtin/` provider modules (`lib/lite/host.lt`). */
+
+diagLib := import "core/diag";
+fs := import "core/file";
+path := import "core/path";
+tb := import "core/text-builder";
+host := import "../host";
+pkgLookup := import "./package-lookup";
+syntax := import "./frontend-syntax";
+types := import "./frontend-types";
+builtinsAbi := import "./builtins-abi";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+
+/** Transparent type alias matching `frontend-ir.AliasDecl`. */
+AliasDecl := alias (name: String, target: String, at: Int, end: Int, depth: Int);
+
+ParsedTopDecl := record {
+    name: String;
+    isPub: Bool;
+    declPos: Int;
+    isFn: Bool;
+    paramsRaw: String;
+    resultRaw: String;
+    bodyStart: Int;
+    bodyEnd: Int;
+    rhsStart: Int;
+    rhsEnd: Int;
+};
+
+ParsedProviderFile := record {
+    ok: Bool;
+    path: String;
+    source: String;
+    moduleProvider: host.ModuleProvider;
+    topDecls: List<ParsedTopDecl>;
+    constRefsCsv: String;
+    error: String;
+};
+
+/** Validated binding outcome returned to frontend/comptime/emitters. */
+pub ResolvedBinding := record {
+    found: Bool;
+    ok: Bool;
+    authoritative: Bool;
+    error: String;
+    providerPath: String;
+    declName: String;
+    handler: String;
+    hasLiteBody: Bool;
+    liteSource: String;
+    liteBodyStart: Int;
+    liteBodyEnd: Int;
+    paramRenameMap: String;
+    hasReplaceable: Bool;
+    replaceable: Bool;
+    typeKind: String;
+    typeTarget: String;
+    mode: String;
+    sourceKind: String;
+    pendingConstsCsv: String;
+    activeReqKey: String;
+};
+
+/** Provenance record of a selected implementation for a declaration. */
+pub SelectionRecord := record {
+    modulePath: String;
+    declName: String;
+    mode: String;
+    sourceKind: String;
+    providerPath: String;
+};
+
+ModuleContext := record {
+    target: String;
+    modulePath: String;
+    rootDir: String;
+    projectRoot: String;
+    moduleKey: String;
+    moduleIdentity: String;
+    verifiedFromDisk: Bool;
+    moduleSource: String;
+    prefix: String;
+    pkgRoot: String;
+    relPath: String;
+    providerPath: String;
+    hasBuiltinDir: Bool;
+};
+
+EvalVal := record {
+    ok: Bool;
+    error: String;
+    tag: String;
+    strVal: String;
+    extraStr: String;
+    boolVal: Bool;
+    intVal: Int;
+    spanStart: Int;
+    spanLen: Int;
+    next: Int;
+};
+
+LocalValEntry := record {
+    name: String;
+    val: EvalVal;
+};
+
+ParsedParamSlot := record {
+    publicLabel: String;
+    formalName: String;
+    isMut: Bool;
+    isVariadic: Bool;
+    typeText: String;
+    canonicalKind: String;
+};
+
+ParsedParamSlotsResult := record {
+    ok: Bool;
+    slots: List<ParsedParamSlot>;
+    error: String;
+};
+
+StrListFieldResult := record {
+    ok: Bool;
+    list: List<String>;
+    error: String;
+};
+
+CallArgsParseResult := record {
+    ok: Bool;
+    error: String;
+    labels: List<String>;
+    vals: List<EvalVal>;
+    next: Int;
+};
+
+emptyModuleProvider := fn(): host.ModuleProvider {
+    emptyStrs: List<String> = [];
+    emptyImpls: List<host.ImplProvider> = [];
+    mut emptyTypes: Map<String, host.TypeProvider>;
+    mut emptyFns: Map<String, host.FnEntry>;
+    host.ModuleProvider {
+        meta = host.ModuleMeta { targets = emptyStrs, capabilities = emptyStrs },
+        types = emptyTypes,
+        fns = emptyFns,
+        impls = emptyImpls
+    }
+};
+
+emptyContext := fn(): ModuleContext {
+    ModuleContext {
+        target = "", modulePath = "", rootDir = "", projectRoot = "",
+        moduleKey = "", moduleIdentity = "", verifiedFromDisk = false,
+        moduleSource = "", prefix = "", pkgRoot = "", relPath = "",
+        providerPath = "", hasBuiltinDir = false
+    }
+};
+
+emptyBinding := fn(): ResolvedBinding {
+    ResolvedBinding {
+        found = false, ok = false, authoritative = false, error = "",
+        providerPath = "", declName = "", handler = "",
+        hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+        paramRenameMap = "", hasReplaceable = false, replaceable = false,
+        typeKind = "", typeTarget = "", mode = "", sourceKind = "",
+        pendingConstsCsv = "", activeReqKey = ""
+    }
+};
+
+emptyEvalVal := fn(err: String, nextPos: Int): EvalVal {
+    EvalVal {
+        ok = err == "", error = err, tag = "", strVal = "", extraStr = "",
+        boolVal = false, intVal = 0, spanStart = 0, spanLen = 0, next = nextPos
+    }
+};
+
+var curCtx := emptyContext();
+mut parsedProviderCache: Map<String, ParsedProviderFile>;
+mut providerReadCounts: Map<String, Int>;
+var mut openedProviderOrder: List<String> = [];
+var mut activeRequests: List<String> = [];
+mut completedBindings: Map<String, ResolvedBinding>;
+mut moduleConstValues: Map<String, String>;
+var mut selections: List<SelectionRecord> = [];
+mut recordedSelections: Set<String>;
+var mut replaceRuleTargets: List<String> = [];
+var mut replaceRulePaths: List<String> = [];
+var replaceRuleEnvKey := "";
+
+/* Ephemeral evaluation pools cleared per provider file evaluation (never nested). */
+var mut evalStrPool: List<String> = [];
+var mut evalParamPool: List<host.ParamSpec> = [];
+var mut evalTypePool: List<host.TypeProvider> = [];
+var mut evalFnPool: List<host.FnProvider> = [];
+var mut evalFnEntryPool: List<host.FnEntry> = [];
+var mut evalImplPool: List<host.ImplProvider> = [];
+var mut evalMetaPool: List<host.ModuleMeta> = [];
+var mut evalProviderPool: List<host.ModuleProvider> = [];
+var mut evalMapKeysPool: List<String> = [];
+var mut evalMapIdxPool: List<Int> = [];
+var mut evalTopDecls: List<ParsedTopDecl> = [];
+mut evalTopMemo: Map<String, EvalVal>;
+mut evalActiveTopNames: Set<String>;
+mut evalHostAliases: Set<String>;
+mut evalHostDestructured: Map<String, String>;
+mut evalSourceAliases: Set<String>;
+var mut evalSeenConstRefs: List<String> = [];
+var evalFileSource := "";
+var evalFilePath := "";
+
+resetEvalPools := fn(source: String, filePath: String): Unit {
+    evalStrPool = [];
+    evalParamPool = [];
+    evalTypePool = [];
+    evalFnPool = [];
+    evalFnEntryPool = [];
+    evalImplPool = [];
+    evalMetaPool = [];
+    evalProviderPool = [];
+    evalMapKeysPool = [];
+    evalMapIdxPool = [];
+    evalTopDecls = [];
+    mut evalTopMemo.clear();
+    mut evalActiveTopNames.clear();
+    mut evalHostAliases.clear();
+    mut evalHostDestructured.clear();
+    mut evalSourceAliases.clear();
+    evalSeenConstRefs = [];
+    evalFileSource = source;
+    evalFilePath = filePath;
+};
+
+/** Clears per-compilation provider caches, cycle stack, constant table, and provenance records. */
+pub resetAll := fn(): Unit {
+    curCtx = emptyContext();
+    mut parsedProviderCache.clear();
+    mut providerReadCounts.clear();
+    openedProviderOrder = [];
+    activeRequests = [];
+    mut completedBindings.clear();
+    mut moduleConstValues.clear();
+    selections = [];
+    mut recordedSelections.clear();
+};
+
+/** Resets configured `--builtin-replace` rules. */
+pub clearReplaceRules := fn(): Unit {
+    replaceRuleTargets = [];
+    replaceRulePaths = [];
+    replaceRuleEnvKey = "";
+};
+
+/** Returns the active module context's mirrored provider path, if any. */
+pub currentProviderPath := fn(): String { curCtx.providerPath };
+
+/** Returns the active module's package-relative path. */
+pub currentRelPath := fn(): String { curCtx.relPath };
+
+/** Returns the active module's identity string. */
+pub currentModuleIdentity := fn(): String { curCtx.moduleIdentity };
+
+/** True when `moduleIdentity` belongs to a stdlib module migrated to mirrored `builtin/` providers. */
+pub isMigratedProviderIdentity := fn(moduleIdentity: String): Bool {
+    moduleIdentity == "lite.core.time.v1" or
+    moduleIdentity == "lite.type.list.v1"
+};
+
+isCustomBuiltinPackageContext := fn(ctx: ModuleContext): Bool {
+    if not ctx.hasBuiltinDir or ctx.pkgRoot == "" { return false; }
+    if ctx.projectRoot == "" { return true; }
+    canonProj := pkgLookup.canonicalizeTarget(ctx.projectRoot);
+    ctx.pkgRoot =!= canonProj
+};
+
+isProviderAuthoritativeContext := fn(ctx: ModuleContext): Bool {
+    if isMigratedProviderIdentity(ctx.moduleIdentity) { return true; }
+    if isCustomBuiltinPackageContext(ctx) { return true; }
+    if ctx.providerPath =!= "" and fs.kind(ctx.providerPath) == fs.FILE_KIND_FILE { return true; }
+    false
+};
+
+/** True when the active module has an authoritative `builtin/` provider context. */
+pub isCurrentModuleAuthoritative := fn(): Bool {
+    isProviderAuthoritativeContext(curCtx)
+};
+
+/** True when the active module is allowed to declare `#host` bindings (shipped host module or package with `builtin/`). */
+pub currentModuleAllowsHostProviders := fn(): Bool {
+    if builtinsAbi.isHostModuleIdentity(curCtx.moduleIdentity) { return true; }
+    isCustomBuiltinPackageContext(curCtx) or (curCtx.providerPath =!= "" and fs.kind(curCtx.providerPath) == fs.FILE_KIND_FILE)
+};
+
+/** Sets the currently active source module context before frontend checking. */
+pub setActiveModuleContext := fn(
+target: String, modulePath: String, rootDir: String, projectRoot: String,
+moduleKey: String, moduleIdentity: String, verifiedFromDisk: Bool,
+moduleSource: String, prefix: String
+): Unit {
+    derived := if modulePath =!= "" {
+        pkgLookup.deriveProviderPath(modulePath, rootDir, projectRoot)
+    } else {
+        (packageRoot = "", relPath = "", providerPath = "", hasBuiltinDir = false)
+    };
+    curCtx = ModuleContext {
+        target = target,
+        modulePath = if modulePath =!= "" { pkgLookup.canonicalizeTarget(modulePath) } else { "" },
+        rootDir = rootDir,
+        projectRoot = projectRoot,
+        moduleKey = moduleKey,
+        moduleIdentity = moduleIdentity,
+        verifiedFromDisk = verifiedFromDisk,
+        moduleSource = moduleSource,
+        prefix = prefix,
+        pkgRoot = derived.packageRoot,
+        relPath = derived.relPath,
+        providerPath = derived.providerPath,
+        hasBuiltinDir = derived.hasBuiltinDir
+    };
+};
+
+/** Records a compile-time constant value visible to provider files in `moduleKey`. */
+pub registerModuleConst := fn(moduleKey: String, name: String, valueText: String): Unit {
+    if moduleKey == "" or name == "" { return; }
+    mut moduleConstValues.set(moduleKey + "|" + name, valueText);
+};
+
+/** Looks up a registered compile-time constant value in `moduleKey`. */
+pub lookupModuleConst := fn(moduleKey: String, name: String): (found: Bool, value: String) {
+    key := moduleKey + "|" + name;
+    hit := moduleConstValues.get(key);
+    if hit.found { return (found = true, value = hit.value); }
+    (found = false, value = "")
+};
+
+/** Pushes an active binding request key onto the cycle stack for constant-initializer evaluation. */
+pub pushActiveRequest := fn(reqKey: String): Unit {
+    if reqKey =!= "" {
+        mut activeRequests.pushBack(reqKey);
+    }
+};
+
+/** Pops the matching active binding request key from the cycle stack. */
+pub popActiveRequest := fn(reqKey: String): Unit {
+    if reqKey == "" or activeRequests.length() == 0 { return; }
+    if activeRequests[activeRequests.length() - 1] == reqKey {
+        _ := mut activeRequests.popBack();
+    }
+};
+
+formatActiveChain := fn(closingNode: String): String {
+    mut names: List<String> = [];
+    loop activeRequests as rk {
+        b1 := rk.indexOf("|", 0);
+        b2 := if b1 >= 0 { rk.indexOf("|", b1 + 1) } else { -1 };
+        b3 := if b2 >= 0 { rk.indexOf("|", b2 + 1) } else { -1 };
+        if b2 >= 0 and b3 > b2 {
+            mut names.pushBack(rk.slice(b2 + 1, b3));
+        } else {
+            mut names.pushBack(rk);
+        }
+    }
+    if closingNode =!= "" {
+        mut names.pushBack(closingNode);
+    }
+    names.join(" -> ")
+};
+
+/** Returns a cycle diagnostic if `comptime` tries to invoke a function whose binding is currently active. */
+pub checkActiveCycleForComptime := fn(moduleKey: String, fnName: String): String {
+    if activeRequests.length() == 0 or fnName == "" { return ""; }
+    var i := 0;
+    loop i < activeRequests.length() {
+        rk := activeRequests[i];
+        b1 := rk.indexOf("|", 0);
+        b2 := if b1 >= 0 { rk.indexOf("|", b1 + 1) } else { -1 };
+        b3 := if b2 >= 0 { rk.indexOf("|", b2 + 1) } else { -1 };
+        if b2 >= 0 and b3 > b2 {
+            reqMod := rk.slice(b1 + 1, b2);
+            reqDecl := rk.slice(b2 + 1, b3);
+            if (reqDecl == fnName or reqDecl.endsWith("." + fnName)) and (moduleKey == "" or reqMod == curCtx.modulePath or curCtx.moduleKey == moduleKey) {
+                return "compile-time builtin binding dependency cycle: " + formatActiveChain(reqDecl);
+            }
+        }
+        i = i + 1;
+    }
+    ""
+};
+
+/** Records a declaration's effective implementation mode and source for trace provenance. */
+pub recordSelection := fn(declName: String, mode: String, sourceKind: String, providerPath: String): Unit {
+    key := curCtx.modulePath + "|" + declName + "|" + mode + "|" + sourceKind + "|" + providerPath;
+    if recordedSelections.has(key) { return; }
+    mut recordedSelections.add(key);
+    mut selections.pushBack(SelectionRecord {
+        modulePath = curCtx.modulePath,
+        declName = declName,
+        mode = mode,
+        sourceKind = sourceKind,
+        providerPath = providerPath
+    });
+};
+
+/** Returns all unique provider file paths opened during this compilation in open order. */
+pub getOpenedProviders := fn(): List<String> {
+    mut out: List<String> = [];
+    loop openedProviderOrder as p { mut out.pushBack(p); }
+    out
+};
+
+/** Returns read count of `providerPath` during this compilation (0 when skipped). */
+pub getProviderReadCount := fn(providerPath: String): Int {
+    canon := if providerPath =!= "" { pkgLookup.canonicalizeTarget(providerPath) } else { "" };
+    providerReadCounts.getOr(canon, 0)
+};
+
+/** Returns all selection provenance records emitted during this compilation. */
+pub getSelections := fn(): List<SelectionRecord> {
+    mut out: List<SelectionRecord> = [];
+    loop selections as s { mut out.pushBack(s); }
+    out
+};
+
+/* ---------- Top-Level Provider Source Scanner & Ordinary Lite Evaluator ---------- */
+
+findMatchingClose := fn(source: String, openPos: Int, openCh: String, closeCh: String, prefix: String): Int {
+    size := source.length();
+    var depth := 0;
+    var pos := openPos;
+    loop pos < size {
+        ch := source.at(pos);
+        if ch == "\"" {
+            pos = syntax.skipAliasString(source, pos);
+            continue;
+        }
+        if ch == "/" and pos + 1 < size and (source.at(pos + 1) == "/" or source.at(pos + 1) == "*") {
+            pos = syntax.skipComment(source, pos, prefix);
+            continue;
+        }
+        if ch == openCh { depth = depth + 1; }
+        else if ch == closeCh {
+            depth = depth - 1;
+            if depth == 0 { return pos; }
+        }
+        pos = pos + 1;
+    }
+    -1
+};
+
+scanQuotedStringValue := fn(source: String, quotePos: Int): (ok: Bool, value: String, next: Int) {
+    size := source.length();
+    if quotePos >= size or source.at(quotePos) =!= "\"" {
+        return (ok = false, value = "", next = quotePos);
+    }
+    mut out: tb.TextBuilder;
+    var pos := quotePos + 1;
+    loop pos < size {
+        ch := source.at(pos);
+        if ch == "\"" {
+            return (ok = true, value = out.build(), next = pos + 1);
+        }
+        if ch == "\\" and pos + 1 < size {
+            esc := source.at(pos + 1);
+            if esc == "n" { mut out.append("\n"); }
+            else if esc == "t" { mut out.append("\t"); }
+            else if esc == "r" { mut out.append("\r"); }
+            else { mut out.append(esc); }
+            pos = pos + 2;
+            continue;
+        }
+        mut out.append(ch);
+        pos = pos + 1;
+    }
+    (ok = false, value = "", next = quotePos)
+};
+
+findStmtTerminator := fn(source: String, startPos: Int, limit: Int, prefix: String): Int {
+    var pos := startPos;
+    var parD := 0;
+    var brkD := 0;
+    var brcD := 0;
+    loop pos < limit {
+        ch := source.at(pos);
+        if ch == "\"" {
+            pos = syntax.skipAliasString(source, pos);
+            continue;
+        }
+        if ch == "/" and pos + 1 < limit and (source.at(pos + 1) == "/" or source.at(pos + 1) == "*") {
+            pos = syntax.skipComment(source, pos, prefix);
+            continue;
+        }
+        if ch == "(" { parD = parD + 1; }
+        else if ch == ")" and parD > 0 { parD = parD - 1; }
+        else if ch == "[" { brkD = brkD + 1; }
+        else if ch == "]" and brkD > 0 { brkD = brkD - 1; }
+        else if ch == "{" { brcD = brcD + 1; }
+        else if ch == "}" {
+            if brcD == 0 { return pos; }
+            brcD = brcD - 1;
+        } else if ch == ";" and parD == 0 and brkD == 0 and brcD == 0 {
+            return pos;
+        }
+        pos = pos + 1;
+    }
+    limit
+};
+
+sliceStrPool := fn(start: Int, count: Int): List<String> {
+    mut out: List<String> = [];
+    var i := 0;
+    loop i < count {
+        mut out.pushBack(evalStrPool[start + i]);
+        i = i + 1;
+    }
+    out
+};
+
+sliceParamPool := fn(start: Int, count: Int): List<host.ParamSpec> {
+    mut out: List<host.ParamSpec> = [];
+    var i := 0;
+    loop i < count {
+        mut out.pushBack(evalParamPool[start + i]);
+        i = i + 1;
+    }
+    out
+};
+
+sliceFnPool := fn(start: Int, count: Int): List<host.FnProvider> {
+    mut out: List<host.FnProvider> = [];
+    var i := 0;
+    loop i < count {
+        mut out.pushBack(evalFnPool[start + i]);
+        i = i + 1;
+    }
+    out
+};
+
+sliceImplPool := fn(start: Int, count: Int): List<host.ImplProvider> {
+    mut out: List<host.ImplProvider> = [];
+    var i := 0;
+    loop i < count {
+        mut out.pushBack(evalImplPool[start + i]);
+        i = i + 1;
+    }
+    out
+};
+
+valToEffects := fn(v: EvalVal): host.Effects {
+    if v.strVal == "Pure" { host.Effects.Pure }
+    else if v.strVal == "MutatesArgs" { host.Effects.MutatesArgs }
+    else { host.Effects.HostEffect }
+};
+
+pushStrSlice := fn(xs: List<String>): (start: Int, count: Int) {
+    start := evalStrPool.length();
+    loop xs as x { mut evalStrPool.pushBack(x); }
+    (start = start, count = xs.length())
+};
+
+valFromStrList := fn(xs: List<String>, nextPos: Int): EvalVal {
+    sp := pushStrSlice(xs);
+    EvalVal {
+        ok = true, error = "", tag = "str_list", strVal = "", extraStr = "",
+        boolVal = false, intVal = 0, spanStart = sp.start, spanLen = sp.count, next = nextPos
+    }
+};
+
+listContainsStr := fn(xs: List<String>, val: String): Bool {
+    loop xs as x { if x == val { return true; } }
+    false
+};
+
+recordSeenConstRef := fn(name: String): Unit {
+    if name =!= "" and not listContainsStr(evalSeenConstRefs, name) {
+        mut evalSeenConstRefs.pushBack(name);
+    }
+};
+
+/** Parses and evaluates a top-level `fn(...)[: Ret] { ... }` declaration header into `ParsedTopDecl`. */
+parseFnDeclHeaderSpan := fn(source: String, fnKwPos: Int, limit: Int, name: String, isPub: Bool, declPos: Int, prefix: String): (ok: Bool, decl: ParsedTopDecl, endPos: Int, error: String) {
+    var pos := syntax.skipTrivia(source, fnKwPos + 2, prefix);
+    if pos < limit and source.at(pos) == "<" {
+        closeAng := findMatchingClose(source, pos, "<", ">", prefix);
+        if closeAng < 0 {
+            return (ok = false, decl = ParsedTopDecl { name = "", isPub = false, declPos = 0, isFn = false, paramsRaw = "", resultRaw = "", bodyStart = 0, bodyEnd = 0, rhsStart = 0, rhsEnd = 0 }, endPos = limit, error = "unclosed '<' in function " + name);
+        }
+        pos = syntax.skipTrivia(source, closeAng + 1, prefix);
+    }
+    if pos >= limit or source.at(pos) =!= "(" {
+        return (ok = false, decl = ParsedTopDecl { name = "", isPub = false, declPos = 0, isFn = false, paramsRaw = "", resultRaw = "", bodyStart = 0, bodyEnd = 0, rhsStart = 0, rhsEnd = 0 }, endPos = limit, error = "expected '(' in fn declaration " + name);
+    }
+    closePar := findMatchingClose(source, pos, "(", ")", prefix);
+    if closePar < 0 {
+        return (ok = false, decl = ParsedTopDecl { name = "", isPub = false, declPos = 0, isFn = false, paramsRaw = "", resultRaw = "", bodyStart = 0, bodyEnd = 0, rhsStart = 0, rhsEnd = 0 }, endPos = limit, error = "unclosed '(' in fn declaration " + name);
+    }
+    paramsRaw := source.slice(pos + 1, closePar).trim();
+    pos = syntax.skipTrivia(source, closePar + 1, prefix);
+    var resultRaw := "";
+    if pos < limit and source.at(pos) == ":" {
+        retStart := syntax.skipTrivia(source, pos + 1, prefix);
+        var scan := retStart;
+        var parD := 0;
+        var brkD := 0;
+        var angD := 0;
+        loop scan < limit {
+            ch := source.at(scan);
+            if ch == "\"" { scan = syntax.skipAliasString(source, scan); continue; }
+            if ch == "/" and scan + 1 < limit and (source.at(scan + 1) == "/" or source.at(scan + 1) == "*") { scan = syntax.skipComment(source, scan, prefix); continue; }
+            if ch == "(" { parD = parD + 1; }
+            else if ch == ")" and parD > 0 { parD = parD - 1; }
+            else if ch == "[" { brkD = brkD + 1; }
+            else if ch == "]" and brkD > 0 { brkD = brkD - 1; }
+            else if ch == "<" { angD = angD + 1; }
+            else if ch == ">" and angD > 0 { angD = angD - 1; }
+            else if ch == "{" and parD == 0 and brkD == 0 and angD == 0 { break; }
+            scan = scan + 1;
+        }
+        resultRaw = source.slice(retStart, scan).trim();
+        pos = scan;
+    }
+    if pos >= limit or source.at(pos) =!= "{" {
+        return (ok = false, decl = ParsedTopDecl { name = "", isPub = false, declPos = 0, isFn = false, paramsRaw = "", resultRaw = "", bodyStart = 0, bodyEnd = 0, rhsStart = 0, rhsEnd = 0 }, endPos = limit, error = "expected '{' for function body of " + name);
+    }
+    closeBrace := findMatchingClose(source, pos, "{", "}", prefix);
+    if closeBrace < 0 {
+        return (ok = false, decl = ParsedTopDecl { name = "", isPub = false, declPos = 0, isFn = false, paramsRaw = "", resultRaw = "", bodyStart = 0, bodyEnd = 0, rhsStart = 0, rhsEnd = 0 }, endPos = limit, error = "unclosed '{' for function body of " + name);
+    }
+    (ok = true, decl = ParsedTopDecl {
+        name = name, isPub = isPub, declPos = declPos, isFn = true,
+        paramsRaw = paramsRaw, resultRaw = resultRaw,
+        bodyStart = pos + 1, bodyEnd = closeBrace, rhsStart = fnKwPos, rhsEnd = closeBrace + 1
+    }, endPos = closeBrace + 1, error = "")
+};
+
+scanProviderTopDecls := fn(source: String, prefix: String): (ok: Bool, error: String) {
+    size := source.length();
+    var pos := syntax.skipTrivia(source, 0, prefix);
+    loop pos < size {
+        if source.at(pos) == ";" {
+            pos = syntax.skipTrivia(source, pos + 1, prefix);
+            continue;
+        }
+        declPos := pos;
+        var isPub := false;
+        if source.wordAt(pos, "pub") {
+            isPub = true;
+            pos = syntax.skipTrivia(source, pos + 3, prefix);
+        }
+        /* Handle `{ A, B } := import "...";` destructured imports */
+        if pos < size and source.at(pos) == "{" {
+            closeB := findMatchingClose(source, pos, "{", "}", prefix);
+            if closeB < 0 {
+                return (ok = false, error = "unclosed '{' in provider file " + prefix);
+            }
+            afterB := syntax.skipTrivia(source, closeB + 1, prefix);
+            if not source.startsWithAt(afterB, ":=") {
+                return (ok = false, error = "unexpected block in provider file " + prefix);
+            }
+            rhsPos := syntax.skipTrivia(source, afterB + 2, prefix);
+            if not source.wordAt(rhsPos, "import") {
+                return (ok = false, error = "expected import after destructuring in provider file " + prefix);
+            }
+            qPos := syntax.skipTrivia(source, rhsPos + 6, prefix);
+            spec := scanQuotedStringValue(source, qPos);
+            if not spec.ok {
+                return (ok = false, error = "malformed import path in " + prefix);
+            }
+            namesInner := source.slice(pos + 1, closeB);
+            if spec.value == "lite/host" or spec.value.endsWith("/host") {
+                loop namesInner.split(",") as rawNm {
+                    nm := rawNm.trim();
+                    if nm =!= "" {
+                        eqI := nm.indexOf("=", 0);
+                        if eqI > 0 {
+                            localNm := nm.slice(0, eqI).trim();
+                            origNm := nm.slice(eqI + 1, nm.length()).trim();
+                            mut evalHostDestructured.set(localNm, origNm);
+                        } else {
+                            mut evalHostDestructured.set(nm, nm);
+                        }
+                    }
+                }
+            }
+            pos = syntax.skipTrivia(source, spec.next, prefix);
+            if pos < size and source.at(pos) == ";" { pos = syntax.skipTrivia(source, pos + 1, prefix); }
+            continue;
+        }
+        if not source.at(pos).isNameStart() {
+            return (ok = false, error = "unexpected token in provider file " + prefix);
+        }
+        nmEnd := source.skipName(pos);
+        name := source.slice(pos, nmEnd);
+        pos = syntax.skipTrivia(source, nmEnd, prefix);
+        /* Skip optional type annotation `: Type` before `=` / `:=` */
+        if pos < size and source.at(pos) == ":" and not source.startsWithAt(pos, ":=") {
+            pos = pos + 1;
+            var annPar := 0;
+            var annAng := 0;
+            var annBrk := 0;
+            loop pos < size {
+                ch := source.at(pos);
+                if ch == "\"" { pos = syntax.skipAliasString(source, pos); continue; }
+                if ch == "/" and pos + 1 < size and (source.at(pos + 1) == "/" or source.at(pos + 1) == "*") { pos = syntax.skipComment(source, pos, prefix); continue; }
+                if ch == "(" { annPar = annPar + 1; }
+                else if ch == ")" and annPar > 0 { annPar = annPar - 1; }
+                else if ch == "<" { annAng = annAng + 1; }
+                else if ch == ">" and annAng > 0 { annAng = annAng - 1; }
+                else if ch == "[" { annBrk = annBrk + 1; }
+                else if ch == "]" and annBrk > 0 { annBrk = annBrk - 1; }
+                else if (ch == "=" or source.startsWithAt(pos, ":=")) and annPar == 0 and annAng == 0 and annBrk == 0 { break; }
+                pos = pos + 1;
+            }
+        }
+        if source.startsWithAt(pos, ":=") {
+            pos = syntax.skipTrivia(source, pos + 2, prefix);
+        } else if pos < size and source.at(pos) == "=" {
+            pos = syntax.skipTrivia(source, pos + 1, prefix);
+        } else {
+            return (ok = false, error = "expected ':=' or '=' for " + name + " in " + prefix);
+        }
+        if source.wordAt(pos, "import") {
+            qPos := syntax.skipTrivia(source, pos + 6, prefix);
+            spec := scanQuotedStringValue(source, qPos);
+            if not spec.ok {
+                return (ok = false, error = "malformed import path for " + name + " in " + prefix);
+            }
+            if spec.value == "lite/host" or spec.value.endsWith("/host") {
+                mut evalHostAliases.add(name);
+            } else {
+                mut evalSourceAliases.add(name);
+            }
+            pos = syntax.skipTrivia(source, spec.next, prefix);
+            if pos < size and source.at(pos) == ";" { pos = syntax.skipTrivia(source, pos + 1, prefix); }
+            continue;
+        }
+        if source.wordAt(pos, "fn") {
+            afterFn := syntax.skipTrivia(source, pos + 2, prefix);
+            if afterFn < size and (source.at(afterFn) == "(" or source.at(afterFn) == "<") {
+                fnRes := parseFnDeclHeaderSpan(source, pos, size, name, isPub, declPos, prefix);
+                if not fnRes.ok {
+                    return (ok = false, error = fnRes.error);
+                }
+                mut evalTopDecls.pushBack(fnRes.decl);
+                pos = syntax.skipTrivia(source, fnRes.endPos, prefix);
+                if pos < size and source.at(pos) == ";" { pos = syntax.skipTrivia(source, pos + 1, prefix); }
+                continue;
+            }
+        }
+        rhsEnd := findStmtTerminator(source, pos, size, prefix);
+        mut evalTopDecls.pushBack(ParsedTopDecl {
+            name = name, isPub = isPub, declPos = declPos, isFn = false,
+            paramsRaw = "", resultRaw = "", bodyStart = 0, bodyEnd = 0,
+            rhsStart = pos, rhsEnd = rhsEnd
+        });
+        pos = syntax.skipTrivia(source, rhsEnd, prefix);
+        if pos < size and source.at(pos) == ";" { pos = syntax.skipTrivia(source, pos + 1, prefix); }
+    }
+    (ok = true, error = "")
+};
+
+lookupTopDecl := fn(name: String): (found: Bool, decl: ParsedTopDecl) {
+    loop evalTopDecls as td {
+        if td.name == name { return (found = true, decl = td); }
+    }
+    (found = false, decl = ParsedTopDecl { name = "", isPub = false, declPos = 0, isFn = false, paramsRaw = "", resultRaw = "", bodyStart = 0, bodyEnd = 0, rhsStart = 0, rhsEnd = 0 })
+};
+
+lookupLocalVal := fn(locals: List<LocalValEntry>, name: String): (found: Bool, val: EvalVal) {
+    var i := locals.length() - 1;
+    loop i >= 0 {
+        if locals[i].name == name {
+            return (found = true, val = locals[i].val);
+        }
+        i = i - 1;
+    }
+    (found = false, val = emptyEvalVal("", 0))
+};
+
+lookupFieldValue := fn(fieldNames: List<String>, fieldVals: List<EvalVal>, targetName: String): (found: Bool, val: EvalVal) {
+    var i := 0;
+    loop i < fieldNames.length() {
+        if fieldNames[i] == targetName { return (found = true, val = fieldVals[i]); }
+        i = i + 1;
+    }
+    (found = false, val = emptyEvalVal("", 0))
+};
+
+evalHostCallByName := fn(
+fnName: String,
+argLabels: List<String>,
+argVals: List<EvalVal>,
+nextPos: Int
+): EvalVal {
+    getArg := fn(idx: Int, label: String): (found: Bool, val: EvalVal) {
+        var i := 0;
+        loop i < argLabels.length() {
+            if argLabels[i] == label { return (found = true, val = argVals[i]); }
+            i = i + 1;
+        }
+        if idx >= 0 and idx < argVals.length() and argLabels[idx] == "" {
+            return (found = true, val = argVals[idx]);
+        }
+        (found = false, val = emptyEvalVal("", nextPos))
+    };
+    if fnName == "param" or fnName == "mutParam" {
+        lRes := getArg(0, "label");
+        tRes := getArg(1, "typeExpr");
+        if not lRes.found or not tRes.found {
+            return emptyEvalVal("host." + fnName + " expects (label, typeExpr)", nextPos);
+        }
+        if lRes.val.tag =!= "str" or tRes.val.tag =!= "str" {
+            return emptyEvalVal("host." + fnName + " arguments must be String", nextPos);
+        }
+        idx := evalParamPool.length();
+        mut evalParamPool.pushBack(host.ParamSpec {
+            label = lRes.val.strVal,
+            formal = lRes.val.strVal,
+            isMut = fnName == "mutParam",
+            isVariadic = false,
+            typeExpr = tRes.val.strVal
+        });
+        return EvalVal {
+            ok = true, error = "", tag = "param", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = idx, spanLen = 1, next = nextPos
+        };
+    }
+    if fnName == "renamedParam" or fnName == "renamedMutParam" {
+        lRes := getArg(0, "label");
+        fRes := getArg(1, "formal");
+        tRes := getArg(2, "typeExpr");
+        if not lRes.found or not fRes.found or not tRes.found {
+            return emptyEvalVal("host." + fnName + " expects (label, formal, typeExpr)", nextPos);
+        }
+        idx := evalParamPool.length();
+        mut evalParamPool.pushBack(host.ParamSpec {
+            label = lRes.val.strVal,
+            formal = fRes.val.strVal,
+            isMut = fnName == "renamedMutParam",
+            isVariadic = false,
+            typeExpr = tRes.val.strVal
+        });
+        return EvalVal {
+            ok = true, error = "", tag = "param", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = idx, spanLen = 1, next = nextPos
+        };
+    }
+    if fnName == "variadicParam" {
+        lRes := getArg(0, "label");
+        if not lRes.found { return emptyEvalVal("host.variadicParam expects (label)", nextPos); }
+        idx := evalParamPool.length();
+        mut evalParamPool.pushBack(host.variadicParam(lRes.val.strVal));
+        return EvalVal {
+            ok = true, error = "", tag = "param", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = idx, spanLen = 1, next = nextPos
+        };
+    }
+    if fnName == "TypeKind.Scalar" or fnName == "TypeKind.Family" or fnName == "Scalar" or fnName == "Family" {
+        kRes := getArg(0, "");
+        if not kRes.found or kRes.val.tag =!= "str" {
+            return emptyEvalVal("TypeKind expects String argument", nextPos);
+        }
+        kindTag := if fnName.endsWith("Scalar") { "Scalar" } else { "Family" };
+        return EvalVal {
+            ok = true, error = "", tag = "type_kind", strVal = kindTag, extraStr = kRes.val.strVal,
+            boolVal = false, intVal = 0, spanStart = 0, spanLen = 0, next = nextPos
+        };
+    }
+    if fnName == "ImplKind.Linked" or fnName == "ImplKind.Soft" or fnName == "ImplKind.Lite" or fnName == "Linked" or fnName == "Soft" or fnName == "Lite" {
+        kRes := getArg(0, "");
+        if not kRes.found or kRes.val.tag =!= "str" {
+            return emptyEvalVal("ImplKind expects String argument", nextPos);
+        }
+        iTag := if fnName.endsWith("Linked") { "Linked" } else if fnName.endsWith("Soft") { "Soft" } else { "Lite" };
+        return EvalVal {
+            ok = true, error = "", tag = "impl_kind", strVal = iTag, extraStr = kRes.val.strVal,
+            boolVal = false, intVal = 0, spanStart = 0, spanLen = 0, next = nextPos
+        };
+    }
+    if fnName == "scalarType" {
+        tRes := getArg(0, "targetKind");
+        if not tRes.found or tRes.val.tag =!= "str" {
+            return emptyEvalVal("host.scalarType expects (targetKind)", nextPos);
+        }
+        idx := evalTypePool.length();
+        mut evalTypePool.pushBack(host.scalarType(tRes.val.strVal));
+        return EvalVal {
+            ok = true, error = "", tag = "type_prov", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = idx, spanLen = 1, next = nextPos
+        };
+    }
+    if fnName == "familyType" {
+        gRes := getArg(0, "genericParams");
+        fRes := getArg(1, "familyName");
+        if not gRes.found or not fRes.found {
+            return emptyEvalVal("host.familyType expects (genericParams, familyName)", nextPos);
+        }
+        gpList := if gRes.val.tag == "empty_list" {
+            eS: List<String> = [];
+            eS
+        } else {
+            sliceStrPool(gRes.val.spanStart, gRes.val.spanLen)
+        };
+        idx := evalTypePool.length();
+        mut evalTypePool.pushBack(host.familyType(gpList, fRes.val.strVal));
+        return EvalVal {
+            ok = true, error = "", tag = "type_prov", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = idx, spanLen = 1, next = nextPos
+        };
+    }
+    if fnName == "fnOf" or fnName == "FnEntry.One" or fnName == "One" {
+        pRes := getArg(0, "p");
+        if not pRes.found or pRes.val.tag =!= "fn_prov" {
+            return emptyEvalVal("host.fnOf expects FnProvider", nextPos);
+        }
+        idx := evalFnEntryPool.length();
+        mut evalFnEntryPool.pushBack(host.fnOf(evalFnPool[pRes.val.spanStart]));
+        return EvalVal {
+            ok = true, error = "", tag = "fn_entry", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = idx, spanLen = 1, next = nextPos
+        };
+    }
+    if fnName == "overloads" or fnName == "FnEntry.Overloads" or fnName == "Overloads" {
+        xRes := getArg(0, "xs");
+        if not xRes.found { return emptyEvalVal("host.overloads expects List<FnProvider>", nextPos); }
+        fnList := if xRes.val.tag == "empty_list" {
+            eF: List<host.FnProvider> = [];
+            eF
+        } else if xRes.val.tag == "fn_list" {
+            sliceFnPool(xRes.val.spanStart, xRes.val.spanLen)
+        } else {
+            return emptyEvalVal("host.overloads expects List<FnProvider>", nextPos);
+        };
+        idx := evalFnEntryPool.length();
+        mut evalFnEntryPool.pushBack(host.overloads(fnList));
+        return EvalVal {
+            ok = true, error = "", tag = "fn_entry", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = idx, spanLen = 1, next = nextPos
+        };
+    }
+    if fnName == "linked" or fnName == "soft" or fnName == "liteFn" {
+        pRes := getArg(0, "params");
+        rRes := getArg(1, "result");
+        hRes := getArg(2, if fnName == "linked" { "handler" } else if fnName == "soft" { "softId" } else { "implFn" });
+        if not pRes.found or not rRes.found or not hRes.found {
+            return emptyEvalVal("host." + fnName + " expects (params, result, target)", nextPos);
+        }
+        pList := if pRes.val.tag == "empty_list" {
+            eP: List<host.ParamSpec> = [];
+            eP
+        } else {
+            sliceParamPool(pRes.val.spanStart, pRes.val.spanLen)
+        };
+        entry := if fnName == "linked" {
+            host.linked(pList, rRes.val.strVal, hRes.val.strVal)
+        } else if fnName == "soft" {
+            host.soft(pList, rRes.val.strVal, hRes.val.strVal)
+        } else {
+            host.liteFn(pList, rRes.val.strVal, hRes.val.strVal)
+        };
+        idx := evalFnEntryPool.length();
+        mut evalFnEntryPool.pushBack(entry);
+        return EvalVal {
+            ok = true, error = "", tag = "fn_entry", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = idx, spanLen = 1, next = nextPos
+        };
+    }
+    if fnName == "opLinked" or fnName == "opSoft" or fnName == "opLite" {
+        ogRes := getArg(0, "ownerParams");
+        owRes := getArg(1, "owner");
+        pRes := getArg(2, "params");
+        rRes := getArg(3, "result");
+        hRes := getArg(4, if fnName == "opLinked" { "handler" } else if fnName == "opSoft" { "softId" } else { "implFn" });
+        if not ogRes.found or not owRes.found or not pRes.found or not rRes.found or not hRes.found {
+            return emptyEvalVal("host." + fnName + " expects (ownerParams, owner, params, result, target)", nextPos);
+        }
+        ogList := if ogRes.val.tag == "empty_list" {
+            eO: List<String> = [];
+            eO
+        } else {
+            sliceStrPool(ogRes.val.spanStart, ogRes.val.spanLen)
+        };
+        pList := if pRes.val.tag == "empty_list" {
+            eP: List<host.ParamSpec> = [];
+            eP
+        } else {
+            sliceParamPool(pRes.val.spanStart, pRes.val.spanLen)
+        };
+        entry := if fnName == "opLinked" {
+            host.opLinked(ogList, owRes.val.strVal, pList, rRes.val.strVal, hRes.val.strVal)
+        } else if fnName == "opSoft" {
+            host.opSoft(ogList, owRes.val.strVal, pList, rRes.val.strVal, hRes.val.strVal)
+        } else {
+            host.opLite(ogList, owRes.val.strVal, pList, rRes.val.strVal, hRes.val.strVal)
+        };
+        idx := evalFnEntryPool.length();
+        mut evalFnEntryPool.pushBack(entry);
+        return EvalVal {
+            ok = true, error = "", tag = "fn_entry", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = idx, spanLen = 1, next = nextPos
+        };
+    }
+    if fnName == "hostImpl" {
+        gRes := getArg(0, "genericParams");
+        tRes := getArg(1, "target");
+        iRes := getArg(2, "iface");
+        hRes := getArg(3, "handler");
+        if not gRes.found or not tRes.found or not iRes.found or not hRes.found {
+            return emptyEvalVal("host.hostImpl expects (genericParams, target, iface, handler)", nextPos);
+        }
+        gList := if gRes.val.tag == "empty_list" {
+            eG: List<String> = [];
+            eG
+        } else {
+            sliceStrPool(gRes.val.spanStart, gRes.val.spanLen)
+        };
+        idx := evalImplPool.length();
+        mut evalImplPool.pushBack(host.hostImpl(gList, tRes.val.strVal, iRes.val.strVal, hRes.val.strVal));
+        return EvalVal {
+            ok = true, error = "", tag = "impl_prov", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = idx, spanLen = 1, next = nextPos
+        };
+    }
+    emptyEvalVal("unsupported call in builtin provider: " + fnName, nextPos)
+};
+
+constructHostRecord := fn(
+recName: String,
+fieldNames: List<String>,
+fieldVals: List<EvalVal>,
+nextPos: Int
+): EvalVal {
+    readStrListField := fn(name: String): StrListFieldResult {
+        hit := lookupFieldValue(fieldNames, fieldVals, name);
+        if not hit.found {
+            eS: List<String> = [];
+            return StrListFieldResult { ok = false, list = eS, error = "missing field '" + name + "' in " + recName };
+        }
+        if hit.val.tag == "empty_list" {
+            eS: List<String> = [];
+            return StrListFieldResult { ok = true, list = eS, error = "" };
+        }
+        if hit.val.tag =!= "str_list" {
+            eS: List<String> = [];
+            return StrListFieldResult { ok = false, list = eS, error = "field '" + name + "' in " + recName + " must be List<String>" };
+        }
+        StrListFieldResult { ok = true, list = sliceStrPool(hit.val.spanStart, hit.val.spanLen), error = "" }
+    };
+    readOptionalStrList := fn(name: String): List<String> {
+        hit := lookupFieldValue(fieldNames, fieldVals, name);
+        if not hit.found or hit.val.tag == "empty_list" or hit.val.tag =!= "str_list" {
+            eS: List<String> = [];
+            return eS;
+        }
+        sliceStrPool(hit.val.spanStart, hit.val.spanLen)
+    };
+    if recName == "ModuleMeta" {
+        tg := readStrListField("targets");
+        if not tg.ok { return emptyEvalVal(tg.error, nextPos); }
+        caps := readOptionalStrList("capabilities");
+        idx := evalMetaPool.length();
+        mut evalMetaPool.pushBack(host.ModuleMeta { targets = tg.list, capabilities = caps });
+        return EvalVal {
+            ok = true, error = "", tag = "meta", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = idx, spanLen = 1, next = nextPos
+        };
+    }
+    if recName == "ParamSpec" {
+        lHit := lookupFieldValue(fieldNames, fieldVals, "label");
+        fHit := lookupFieldValue(fieldNames, fieldVals, "formal");
+        mHit := lookupFieldValue(fieldNames, fieldVals, "isMut");
+        vHit := lookupFieldValue(fieldNames, fieldVals, "isVariadic");
+        tHit := lookupFieldValue(fieldNames, fieldVals, "typeExpr");
+        if not lHit.found or not tHit.found { return emptyEvalVal("ParamSpec requires label and typeExpr", nextPos); }
+        lbl := lHit.val.strVal;
+        frm := if fHit.found { fHit.val.strVal } else { lbl };
+        idx := evalParamPool.length();
+        mut evalParamPool.pushBack(host.ParamSpec {
+            label = lbl, formal = frm,
+            isMut = if mHit.found { mHit.val.boolVal } else { false },
+            isVariadic = if vHit.found { vHit.val.boolVal } else { false },
+            typeExpr = tHit.val.strVal
+        });
+        return EvalVal {
+            ok = true, error = "", tag = "param", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = idx, spanLen = 1, next = nextPos
+        };
+    }
+    if recName == "TypeProvider" {
+        gp := readOptionalStrList("genericParams");
+        kHit := lookupFieldValue(fieldNames, fieldVals, "kind");
+        if not kHit.found or kHit.val.tag =!= "type_kind" {
+            return emptyEvalVal("TypeProvider requires kind: TypeKind", nextPos);
+        }
+        tk := if kHit.val.strVal == "Scalar" { host.TypeKind.Scalar(kHit.val.extraStr) } else { host.TypeKind.Family(kHit.val.extraStr) };
+        tgHit := lookupFieldValue(fieldNames, fieldVals, "targets");
+        defTg1: List<String> = ["ts", "c"];
+        tgList := if tgHit.found { readOptionalStrList("targets") } else { defTg1 };
+        rHit := lookupFieldValue(fieldNames, fieldVals, "replaceable");
+        cRefs := readOptionalStrList("constRefs");
+        reqs := readOptionalStrList("requires");
+        idx := evalTypePool.length();
+        mut evalTypePool.pushBack(host.TypeProvider {
+            genericParams = gp, kind = tk, targets = tgList,
+            replaceable = if rHit.found { rHit.val.boolVal } else { false },
+            constRefs = cRefs, requires = reqs
+        });
+        return EvalVal {
+            ok = true, error = "", tag = "type_prov", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = idx, spanLen = 1, next = nextPos
+        };
+    }
+    if recName == "FnProvider" {
+        og := readOptionalStrList("ownerParams");
+        owHit := lookupFieldValue(fieldNames, fieldVals, "owner");
+        fg := readOptionalStrList("fnParams");
+        pHit := lookupFieldValue(fieldNames, fieldVals, "params");
+        if not pHit.found { return emptyEvalVal("FnProvider requires params", nextPos); }
+        pList := if pHit.val.tag == "empty_list" {
+            eP: List<host.ParamSpec> = [];
+            eP
+        } else if pHit.val.tag == "param_list" {
+            sliceParamPool(pHit.val.spanStart, pHit.val.spanLen)
+        } else {
+            return emptyEvalVal("FnProvider field params must be List<ParamSpec>", nextPos);
+        };
+        resHit := lookupFieldValue(fieldNames, fieldVals, "result");
+        if not resHit.found or resHit.val.tag =!= "str" { return emptyEvalVal("FnProvider requires result: String", nextPos); }
+        ikHit := lookupFieldValue(fieldNames, fieldVals, "implKind");
+        if not ikHit.found or ikHit.val.tag =!= "impl_kind" { return emptyEvalVal("FnProvider requires implKind: ImplKind", nextPos); }
+        ik := if ikHit.val.strVal == "Linked" { host.ImplKind.Linked(ikHit.val.extraStr) }
+        else if ikHit.val.strVal == "Soft" { host.ImplKind.Soft(ikHit.val.extraStr) }
+        else { host.ImplKind.Lite(ikHit.val.extraStr) };
+        tgHit := lookupFieldValue(fieldNames, fieldVals, "targets");
+        defTg1: List<String> = ["ts", "c"];
+        tgList := if tgHit.found { readOptionalStrList("targets") } else { defTg1 };
+        repHit := lookupFieldValue(fieldNames, fieldVals, "replaceable");
+        effHit := lookupFieldValue(fieldNames, fieldVals, "effects");
+        eff := if effHit.found { valToEffects(effHit.val) } else { host.Effects.HostEffect };
+        cRefs := readOptionalStrList("constRefs");
+        reqs := readOptionalStrList("requires");
+        idx := evalFnPool.length();
+        mut evalFnPool.pushBack(host.FnProvider {
+            ownerParams = og,
+            owner = if owHit.found { owHit.val.strVal } else { "" },
+            fnParams = fg,
+            params = pList,
+            result = resHit.val.strVal,
+            implKind = ik,
+            targets = tgList,
+            replaceable = if repHit.found { repHit.val.boolVal } else { false },
+            effects = eff,
+            constRefs = cRefs,
+            requires = reqs
+        });
+        return EvalVal {
+            ok = true, error = "", tag = "fn_prov", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = idx, spanLen = 1, next = nextPos
+        };
+    }
+    if recName == "ImplProvider" {
+        gp := readOptionalStrList("genericParams");
+        tHit := lookupFieldValue(fieldNames, fieldVals, "target");
+        iHit := lookupFieldValue(fieldNames, fieldVals, "iface");
+        hHit := lookupFieldValue(fieldNames, fieldVals, "handler");
+        if not tHit.found or not iHit.found or not hHit.found {
+            return emptyEvalVal("ImplProvider requires target, iface, and handler", nextPos);
+        }
+        tgHit := lookupFieldValue(fieldNames, fieldVals, "targets");
+        defTg1: List<String> = ["ts", "c"];
+        tgList := if tgHit.found { readOptionalStrList("targets") } else { defTg1 };
+        repHit := lookupFieldValue(fieldNames, fieldVals, "replaceable");
+        reqs := readOptionalStrList("requires");
+        idx := evalImplPool.length();
+        mut evalImplPool.pushBack(host.ImplProvider {
+            genericParams = gp, target = tHit.val.strVal, iface = iHit.val.strVal,
+            handler = hHit.val.strVal, targets = tgList,
+            replaceable = if repHit.found { repHit.val.boolVal } else { false },
+            requires = reqs
+        });
+        return EvalVal {
+            ok = true, error = "", tag = "impl_prov", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = idx, spanLen = 1, next = nextPos
+        };
+    }
+    if recName == "ModuleProvider" {
+        mHit := lookupFieldValue(fieldNames, fieldVals, "meta");
+        defMetaTg: List<String> = ["ts", "c"];
+        defMetaCaps: List<String> = [];
+        m := if mHit.found and mHit.val.tag == "meta" {
+            evalMetaPool[mHit.val.spanStart]
+        } else {
+            host.ModuleMeta { targets = defMetaTg, capabilities = defMetaCaps }
+        };
+        mut tMap: Map<String, host.TypeProvider>;
+        tHit := lookupFieldValue(fieldNames, fieldVals, "types");
+        if tHit.found and tHit.val.tag == "types_map" {
+            var ti := 0;
+            loop ti < tHit.val.spanLen {
+                mk := evalMapKeysPool[tHit.val.spanStart + ti];
+                mv := evalMapIdxPool[tHit.val.spanStart + ti];
+                if tMap.has(mk) {
+                    return emptyEvalVal("duplicate builtin binding for " + mk + " in " + evalFilePath, nextPos);
+                }
+                mut tMap.set(mk, evalTypePool[mv]);
+                ti = ti + 1;
+            }
+        }
+        mut fMap: Map<String, host.FnEntry>;
+        fHit := lookupFieldValue(fieldNames, fieldVals, "fns");
+        if fHit.found and fHit.val.tag == "fns_map" {
+            var fi := 0;
+            loop fi < fHit.val.spanLen {
+                fk := evalMapKeysPool[fHit.val.spanStart + fi];
+                fv := evalMapIdxPool[fHit.val.spanStart + fi];
+                if fMap.has(fk) {
+                    return emptyEvalVal("duplicate builtin binding for " + fk + " in " + evalFilePath, nextPos);
+                }
+                mut fMap.set(fk, evalFnEntryPool[fv]);
+                fi = fi + 1;
+            }
+        }
+        impHit := lookupFieldValue(fieldNames, fieldVals, "impls");
+        impList := if impHit.found and impHit.val.tag == "impl_list" {
+            sliceImplPool(impHit.val.spanStart, impHit.val.spanLen)
+        } else {
+            eImp: List<host.ImplProvider> = [];
+            eImp
+        };
+        idx := evalProviderPool.length();
+        mut evalProviderPool.pushBack(host.ModuleProvider {
+            meta = m, types = tMap, fns = fMap, impls = impList
+        });
+        return EvalVal {
+            ok = true, error = "", tag = "provider", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = idx, spanLen = 1, next = nextPos
+        };
+    }
+    emptyEvalVal("unknown record type in builtin provider: " + recName, nextPos)
+};
+
+resolveHostSymbolAlias := fn(raw: String): String {
+    if evalHostDestructured.has(raw) {
+        return evalHostDestructured[raw];
+    }
+    raw
+};
+
+/* Mutually recursive Lite expression / block evaluator over `evalFileSource`. */
+evalProviderExpr := fn(posInit: Int, limit: Int, locals: List<LocalValEntry>): EvalVal {
+    source := evalFileSource;
+    prefix := evalFilePath;
+    var pos := syntax.skipTrivia(source, posInit, prefix);
+    if pos >= limit {
+        return emptyEvalVal("unexpected end of expression in " + prefix, pos);
+    }
+    lhs := evalUnaryOrPrimary(pos, limit, locals);
+    if not lhs.ok { return lhs; }
+    var cur := lhs;
+    loop true {
+        curPos := syntax.skipTrivia(source, cur.next, prefix);
+        if curPos >= limit { break; }
+        if source.at(curPos) == "+" {
+            rhs := evalUnaryOrPrimary(curPos + 1, limit, locals);
+            if not rhs.ok { return rhs; }
+            if cur.tag == "str" and rhs.tag == "str" {
+                cur = EvalVal {
+                    ok = true, error = "", tag = "str", strVal = cur.strVal + rhs.strVal, extraStr = "",
+                    boolVal = false, intVal = 0, spanStart = 0, spanLen = 0, next = rhs.next
+                };
+            } else {
+                return emptyEvalVal("invalid '+' operands in provider expression", curPos);
+            }
+        } else if source.startsWithAt(curPos, "==") or source.startsWithAt(curPos, "=!=") {
+            isNeq := source.startsWithAt(curPos, "=!=");
+            rhs := evalUnaryOrPrimary(curPos + (if isNeq { 3 } else { 2 }), limit, locals);
+            if not rhs.ok { return rhs; }
+            eq := if cur.tag == "str" and rhs.tag == "str" { cur.strVal == rhs.strVal }
+            else if cur.tag == "bool" and rhs.tag == "bool" { cur.boolVal == rhs.boolVal }
+            else if cur.tag == "int" and rhs.tag == "int" { cur.intVal == rhs.intVal }
+            else { false };
+            cur = EvalVal {
+                ok = true, error = "", tag = "bool", strVal = "", extraStr = "",
+                boolVal = if isNeq { not eq } else { eq }, intVal = 0, spanStart = 0, spanLen = 0, next = rhs.next
+            };
+        } else {
+            break;
+        }
+    }
+    cur
+};
+
+evalUnaryOrPrimary := fn(posInit: Int, limit: Int, locals: List<LocalValEntry>): EvalVal {
+    source := evalFileSource;
+    prefix := evalFilePath;
+    var pos := syntax.skipTrivia(source, posInit, prefix);
+    if pos >= limit { return emptyEvalVal("unexpected end of expression", pos); }
+    if source.wordAt(pos, "not") {
+        inner := evalUnaryOrPrimary(pos + 3, limit, locals);
+        if not inner.ok { return inner; }
+        return EvalVal {
+            ok = true, error = "", tag = "bool", strVal = "", extraStr = "",
+            boolVal = not inner.boolVal, intVal = 0, spanStart = 0, spanLen = 0, next = inner.next
+        };
+    }
+    base := evalPrimary(pos, limit, locals);
+    if not base.ok { return base; }
+    var cur := base;
+    loop true {
+        p := syntax.skipTrivia(source, cur.next, prefix);
+        if p < limit and source.at(p) == "." {
+            fldPos := syntax.skipTrivia(source, p + 1, prefix);
+            if fldPos >= limit or not source.at(fldPos).isNameStart() {
+                return emptyEvalVal("expected member name after '.'", fldPos);
+            }
+            fldEnd := source.skipName(fldPos);
+            fld := source.slice(fldPos, fldEnd);
+            afterFld := syntax.skipTrivia(source, fldEnd, prefix);
+            if cur.tag == "host_ns" {
+                if fld == "Effects" or fld == "TypeKind" or fld == "ImplKind" or fld == "FnEntry" {
+                    cur = EvalVal {
+                        ok = true, error = "", tag = "host_type_ns", strVal = fld, extraStr = "",
+                        boolVal = false, intVal = 0, spanStart = 0, spanLen = 0, next = fldEnd
+                    };
+                    continue;
+                }
+                if afterFld < limit and source.at(afterFld) == "{" {
+                    cur = evalRecordLit(fld, afterFld, limit, locals);
+                    if not cur.ok { return cur; }
+                    continue;
+                }
+                if afterFld < limit and source.at(afterFld) == "(" {
+                    cur = evalHostFnCall(fld, afterFld, limit, locals);
+                    if not cur.ok { return cur; }
+                    continue;
+                }
+                return emptyEvalVal("unknown host member host." + fld, fldPos);
+            }
+            if cur.tag == "host_type_ns" {
+                if cur.strVal == "Effects" {
+                    cur = EvalVal {
+                        ok = true, error = "", tag = "effects", strVal = fld, extraStr = "",
+                        boolVal = false, intVal = 0, spanStart = 0, spanLen = 0, next = fldEnd
+                    };
+                    continue;
+                }
+                if afterFld < limit and source.at(afterFld) == "(" {
+                    cur = evalHostFnCall(cur.strVal + "." + fld, afterFld, limit, locals);
+                    if not cur.ok { return cur; }
+                    continue;
+                }
+                return emptyEvalVal("expected constructor argument for " + cur.strVal + "." + fld, fldPos);
+            }
+            if cur.tag == "src_ns" {
+                recordSeenConstRef(fld);
+                cHit := lookupModuleConst(curCtx.moduleKey, fld);
+                valStr := if cHit.found { cHit.value } else { "" };
+                cur = EvalVal {
+                    ok = true, error = "", tag = "str", strVal = valStr, extraStr = fld,
+                    boolVal = false, intVal = 0, spanStart = 0, spanLen = 0, next = fldEnd
+                };
+                continue;
+            }
+            return emptyEvalVal("unsupported member access ." + fld, fldPos);
+        }
+        break;
+    }
+    cur
+};
+
+evalPrimary := fn(pos: Int, limit: Int, locals: List<LocalValEntry>): EvalVal {
+    source := evalFileSource;
+    prefix := evalFilePath;
+    ch := source.at(pos);
+    if ch == "\"" {
+        qs := scanQuotedStringValue(source, pos);
+        if not qs.ok { return emptyEvalVal("unterminated string literal in " + prefix, pos); }
+        return EvalVal {
+            ok = true, error = "", tag = "str", strVal = qs.value, extraStr = "",
+            boolVal = false, intVal = 0, spanStart = 0, spanLen = 0, next = qs.next
+        };
+    }
+    if ch >= "0" and ch <= "9" {
+        var endI := pos;
+        var val := 0;
+        loop endI < limit and source.at(endI) >= "0" and source.at(endI) <= "9" {
+            d := source.slice(endI, endI + 1).toInt();
+            val = val * 10 + (if d.ok { d.value } else { 0 });
+            endI = endI + 1;
+        }
+        return EvalVal {
+            ok = true, error = "", tag = "int", strVal = source.slice(pos, endI), extraStr = "",
+            boolVal = false, intVal = val, spanStart = 0, spanLen = 0, next = endI
+        };
+    }
+    if source.wordAt(pos, "true") or source.wordAt(pos, "false") {
+        isT := source.wordAt(pos, "true");
+        nxt := pos + (if isT { 4 } else { 5 });
+        return EvalVal {
+            ok = true, error = "", tag = "bool", strVal = "", extraStr = "",
+            boolVal = isT, intVal = 0, spanStart = 0, spanLen = 0, next = nxt
+        };
+    }
+    if source.wordAt(pos, "if") {
+        condStart := syntax.skipTrivia(source, pos + 2, prefix);
+        condRes := evalProviderExpr(condStart, limit, locals);
+        if not condRes.ok { return condRes; }
+        thenBrace := syntax.skipTrivia(source, condRes.next, prefix);
+        if thenBrace >= limit or source.at(thenBrace) =!= "{" {
+            return emptyEvalVal("expected '{' after if condition in provider", thenBrace);
+        }
+        thenEnd := findMatchingClose(source, thenBrace, "{", "}", prefix);
+        if thenEnd < 0 { return emptyEvalVal("unclosed '{' in if branch", thenBrace); }
+        var afterElse := syntax.skipTrivia(source, thenEnd + 1, prefix);
+        var elseStart := -1;
+        var elseEnd := -1;
+        var totalNext := thenEnd + 1;
+        if afterElse < limit and source.wordAt(afterElse, "else") {
+            eb := syntax.skipTrivia(source, afterElse + 4, prefix);
+            if eb < limit and source.at(eb) == "{" {
+                ec := findMatchingClose(source, eb, "{", "}", prefix);
+                if ec < 0 { return emptyEvalVal("unclosed '{' in else branch", eb); }
+                elseStart = eb;
+                elseEnd = ec;
+                totalNext = ec + 1;
+            }
+        }
+        branchVal := if condRes.boolVal {
+            evalBlockExpr(thenBrace, thenEnd, locals)
+        } else if elseStart >= 0 {
+            evalBlockExpr(elseStart, elseEnd, locals)
+        } else {
+            emptyEvalVal("", totalNext)
+        };
+        if not branchVal.ok { return branchVal; }
+        return EvalVal {
+            ok = true, error = "", tag = branchVal.tag, strVal = branchVal.strVal, extraStr = branchVal.extraStr,
+            boolVal = branchVal.boolVal, intVal = branchVal.intVal, spanStart = branchVal.spanStart, spanLen = branchVal.spanLen, next = totalNext
+        };
+    }
+    if ch == "(" {
+        inner := evalProviderExpr(pos + 1, limit, locals);
+        if not inner.ok { return inner; }
+        cPos := syntax.skipTrivia(source, inner.next, prefix);
+        if cPos >= limit or source.at(cPos) =!= ")" {
+            return emptyEvalVal("expected ')' in provider expression", cPos);
+        }
+        return EvalVal {
+            ok = true, error = "", tag = inner.tag, strVal = inner.strVal, extraStr = inner.extraStr,
+            boolVal = inner.boolVal, intVal = inner.intVal, spanStart = inner.spanStart, spanLen = inner.spanLen, next = cPos + 1
+        };
+    }
+    if ch == "[" {
+        return evalBracketLit(pos, limit, locals);
+    }
+    if ch == "{" {
+        cb := findMatchingClose(source, pos, "{", "}", prefix);
+        if cb < 0 { return emptyEvalVal("unclosed '{' block in provider", pos); }
+        return evalBlockExpr(pos, cb, locals);
+    }
+    if ch.isNameStart() {
+        nmEnd := source.skipName(pos);
+        rawName := source.slice(pos, nmEnd);
+        afterNm := syntax.skipTrivia(source, nmEnd, prefix);
+        if evalHostAliases.has(rawName) {
+            return EvalVal {
+                ok = true, error = "", tag = "host_ns", strVal = rawName, extraStr = "",
+                boolVal = false, intVal = 0, spanStart = 0, spanLen = 0, next = nmEnd
+            };
+        }
+        if evalSourceAliases.has(rawName) {
+            return EvalVal {
+                ok = true, error = "", tag = "src_ns", strVal = rawName, extraStr = "",
+                boolVal = false, intVal = 0, spanStart = 0, spanLen = 0, next = nmEnd
+            };
+        }
+        resolvedNm := resolveHostSymbolAlias(rawName);
+        if resolvedNm == "Effects" or resolvedNm == "TypeKind" or resolvedNm == "ImplKind" or resolvedNm == "FnEntry" {
+            return EvalVal {
+                ok = true, error = "", tag = "host_type_ns", strVal = resolvedNm, extraStr = "",
+                boolVal = false, intVal = 0, spanStart = 0, spanLen = 0, next = nmEnd
+            };
+        }
+        if resolvedNm == "ModuleMeta" or resolvedNm == "ParamSpec" or resolvedNm == "TypeProvider" or resolvedNm == "FnProvider" or resolvedNm == "ImplProvider" or resolvedNm == "ModuleProvider" {
+            if afterNm < limit and source.at(afterNm) == "{" {
+                return evalRecordLit(resolvedNm, afterNm, limit, locals);
+            }
+        }
+        if afterNm < limit and source.at(afterNm) == "(" {
+            /* Either a destructured host function or a local helper function in the provider file */
+            if evalHostDestructured.has(rawName) or resolvedNm =!= rawName {
+                return evalHostFnCall(resolvedNm, afterNm, limit, locals);
+            }
+            td := lookupTopDecl(rawName);
+            if td.found and td.decl.isFn {
+                return evalLocalFnCall(td.decl, afterNm, limit, locals);
+            }
+            return evalHostFnCall(rawName, afterNm, limit, locals);
+        }
+        lHit := lookupLocalVal(locals, rawName);
+        if lHit.found {
+            v := lHit.val;
+            return EvalVal {
+                ok = true, error = "", tag = v.tag, strVal = v.strVal, extraStr = v.extraStr,
+                boolVal = v.boolVal, intVal = v.intVal, spanStart = v.spanStart, spanLen = v.spanLen, next = nmEnd
+            };
+        }
+        td := lookupTopDecl(rawName);
+        if td.found and not td.decl.isFn {
+            memo := evalTopMemo.get(rawName);
+            if memo.found {
+                mv := memo.value;
+                return EvalVal {
+                    ok = true, error = "", tag = mv.tag, strVal = mv.strVal, extraStr = mv.extraStr,
+                    boolVal = mv.boolVal, intVal = mv.intVal, spanStart = mv.spanStart, spanLen = mv.spanLen, next = nmEnd
+                };
+            }
+            if evalActiveTopNames.has(rawName) {
+                return emptyEvalVal("cyclic top-level provider binding '" + rawName + "' in " + prefix, pos);
+            }
+            mut evalActiveTopNames.add(rawName);
+            emptyLocals: List<LocalValEntry> = [];
+            ev := evalProviderExpr(td.decl.rhsStart, td.decl.rhsEnd, emptyLocals);
+            mut evalActiveTopNames.remove(rawName);
+            if not ev.ok { return ev; }
+            mut evalTopMemo.set(rawName, ev);
+            return EvalVal {
+                ok = true, error = "", tag = ev.tag, strVal = ev.strVal, extraStr = ev.extraStr,
+                boolVal = ev.boolVal, intVal = ev.intVal, spanStart = ev.spanStart, spanLen = ev.spanLen, next = nmEnd
+            };
+        }
+        /* Constant reference into declaring source module (e.g. OFFSET) */
+        recordSeenConstRef(rawName);
+        cHit := lookupModuleConst(curCtx.moduleKey, rawName);
+        cVal := if cHit.found { cHit.value } else { "" };
+        return EvalVal {
+            ok = true, error = "", tag = "str", strVal = cVal, extraStr = rawName,
+            boolVal = false, intVal = 0, spanStart = 0, spanLen = 0, next = nmEnd
+        };
+    }
+    emptyEvalVal("unexpected expression syntax in provider " + prefix, pos)
+};
+
+evalBracketLit := fn(openPos: Int, limit: Int, locals: List<LocalValEntry>): EvalVal {
+    source := evalFileSource;
+    prefix := evalFilePath;
+    closeBrk := findMatchingClose(source, openPos, "[", "]", prefix);
+    if closeBrk < 0 {
+        return emptyEvalVal("unclosed '[' in provider " + prefix, openPos);
+    }
+    var cur := syntax.skipTrivia(source, openPos + 1, prefix);
+    if cur >= closeBrk {
+        return EvalVal {
+            ok = true, error = "", tag = "empty_list", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = 0, spanLen = 0, next = closeBrk + 1
+        };
+    }
+    mut items: List<EvalVal> = [];
+    mut mapKeys: List<String> = [];
+    var isMap := false;
+    var firstItem := true;
+    loop cur < closeBrk {
+        itemRes := evalProviderExpr(cur, closeBrk, locals);
+        if not itemRes.ok { return itemRes; }
+        afterItem := syntax.skipTrivia(source, itemRes.next, prefix);
+        if firstItem {
+            firstItem = false;
+            isMap = afterItem < closeBrk and source.at(afterItem) == "=" and not source.startsWithAt(afterItem, "==");
+        }
+        if isMap {
+            if afterItem >= closeBrk or source.at(afterItem) =!= "=" {
+                return emptyEvalVal("expected '=' in Map literal entry in " + prefix, afterItem);
+            }
+            if itemRes.tag =!= "str" {
+                return emptyEvalVal("Map key in provider must be String", cur);
+            }
+            if listContainsStr(mapKeys, itemRes.strVal) {
+                return emptyEvalVal("duplicate builtin binding for " + itemRes.strVal + " in " + prefix, cur);
+            }
+            valRes := evalProviderExpr(afterItem + 1, closeBrk, locals);
+            if not valRes.ok { return valRes; }
+            mut mapKeys.pushBack(itemRes.strVal);
+            mut items.pushBack(valRes);
+            cur = syntax.skipTrivia(source, valRes.next, prefix);
+        } else {
+            mut items.pushBack(itemRes);
+            cur = afterItem;
+        }
+        if cur < closeBrk and source.at(cur) == "," {
+            cur = syntax.skipTrivia(source, cur + 1, prefix);
+        } else {
+            break;
+        }
+    }
+    if isMap {
+        firstTag := items[0].tag;
+        mStart := evalMapKeysPool.length();
+        var i := 0;
+        loop i < items.length() {
+            mut evalMapKeysPool.pushBack(mapKeys[i]);
+            mut evalMapIdxPool.pushBack(items[i].spanStart);
+            i = i + 1;
+        }
+        outTag := if firstTag == "type_prov" { "types_map" } else if firstTag == "fn_entry" { "fns_map" } else { "unknown_map" };
+        return EvalVal {
+            ok = true, error = "", tag = outTag, strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = mStart, spanLen = items.length(), next = closeBrk + 1
+        };
+    }
+    elTag := items[0].tag;
+    if elTag == "str" {
+        lStart := evalStrPool.length();
+        loop items as it { mut evalStrPool.pushBack(it.strVal); }
+        return EvalVal {
+            ok = true, error = "", tag = "str_list", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = lStart, spanLen = items.length(), next = closeBrk + 1
+        };
+    }
+    if elTag == "param" {
+        lStart := evalParamPool.length();
+        loop items as it { mut evalParamPool.pushBack(evalParamPool[it.spanStart]); }
+        return EvalVal {
+            ok = true, error = "", tag = "param_list", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = lStart, spanLen = items.length(), next = closeBrk + 1
+        };
+    }
+    if elTag == "fn_prov" {
+        lStart := evalFnPool.length();
+        loop items as it { mut evalFnPool.pushBack(evalFnPool[it.spanStart]); }
+        return EvalVal {
+            ok = true, error = "", tag = "fn_list", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = lStart, spanLen = items.length(), next = closeBrk + 1
+        };
+    }
+    if elTag == "impl_prov" {
+        lStart := evalImplPool.length();
+        loop items as it { mut evalImplPool.pushBack(evalImplPool[it.spanStart]); }
+        return EvalVal {
+            ok = true, error = "", tag = "impl_list", strVal = "", extraStr = "",
+            boolVal = false, intVal = 0, spanStart = lStart, spanLen = items.length(), next = closeBrk + 1
+        };
+    }
+    emptyEvalVal("unsupported list element type '" + elTag + "' in provider", openPos)
+};
+
+evalRecordLit := fn(recName: String, openBrace: Int, limit: Int, locals: List<LocalValEntry>): EvalVal {
+    source := evalFileSource;
+    prefix := evalFilePath;
+    closeBrace := findMatchingClose(source, openBrace, "{", "}", prefix);
+    if closeBrace < 0 { return emptyEvalVal("unclosed '{' in " + recName, openBrace); }
+    mut fNames: List<String> = [];
+    mut fVals: List<EvalVal> = [];
+    var cur := syntax.skipTrivia(source, openBrace + 1, prefix);
+    loop cur < closeBrace {
+        if source.at(cur) == "=" {
+            shPos := syntax.skipTrivia(source, cur + 1, prefix);
+            if shPos >= closeBrace or not source.at(shPos).isNameStart() {
+                return emptyEvalVal("expected identifier after '=' shorthand in " + recName, cur);
+            }
+            shEnd := source.skipName(shPos);
+            shName := source.slice(shPos, shEnd);
+            shVal := evalPrimary(shPos, closeBrace, locals);
+            if not shVal.ok { return shVal; }
+            mut fNames.pushBack(shName);
+            mut fVals.pushBack(shVal);
+            cur = syntax.skipTrivia(source, shVal.next, prefix);
+        } else {
+            if not source.at(cur).isNameStart() {
+                return emptyEvalVal("expected field name in " + recName, cur);
+            }
+            fEnd := source.skipName(cur);
+            fNm := source.slice(cur, fEnd);
+            eqPos := syntax.skipTrivia(source, fEnd, prefix);
+            if eqPos >= closeBrace or source.at(eqPos) =!= "=" {
+                return emptyEvalVal("expected '=' after field " + fNm + " in " + recName, eqPos);
+            }
+            vRes := evalProviderExpr(eqPos + 1, closeBrace, locals);
+            if not vRes.ok { return vRes; }
+            mut fNames.pushBack(fNm);
+            mut fVals.pushBack(vRes);
+            cur = syntax.skipTrivia(source, vRes.next, prefix);
+        }
+        if cur < closeBrace and (source.at(cur) == "," or source.at(cur) == ";") {
+            cur = syntax.skipTrivia(source, cur + 1, prefix);
+        } else {
+            break;
+        }
+    }
+    constructHostRecord(recName, fNames, fVals, closeBrace + 1)
+};
+
+parseCallArgList := fn(openParen: Int, limit: Int, locals: List<LocalValEntry>): CallArgsParseResult {
+    source := evalFileSource;
+    prefix := evalFilePath;
+    eL: List<String> = [];
+    eV: List<EvalVal> = [];
+    closePar := findMatchingClose(source, openParen, "(", ")", prefix);
+    if closePar < 0 {
+        return CallArgsParseResult { ok = false, error = "unclosed '(' in call", labels = eL, vals = eV, next = openParen };
+    }
+    mut labels: List<String> = [];
+    mut vals: List<EvalVal> = [];
+    var cur := syntax.skipTrivia(source, openParen + 1, prefix);
+    loop cur < closePar {
+        if source.at(cur) == "=" {
+            shPos := syntax.skipTrivia(source, cur + 1, prefix);
+            shEnd := source.skipName(shPos);
+            shNm := source.slice(shPos, shEnd);
+            shVal := evalPrimary(shPos, closePar, locals);
+            if not shVal.ok {
+                return CallArgsParseResult { ok = false, error = shVal.error, labels = eL, vals = eV, next = shPos };
+            }
+            mut labels.pushBack(shNm);
+            mut vals.pushBack(shVal);
+            cur = syntax.skipTrivia(source, shVal.next, prefix);
+        } else if source.at(cur).isNameStart() {
+            nmEnd := source.skipName(cur);
+            maybeEq := syntax.skipTrivia(source, nmEnd, prefix);
+            if maybeEq < closePar and source.at(maybeEq) == "=" and not source.startsWithAt(maybeEq, "==") {
+                lbl := source.slice(cur, nmEnd);
+                aVal := evalProviderExpr(maybeEq + 1, closePar, locals);
+                if not aVal.ok {
+                    return CallArgsParseResult { ok = false, error = aVal.error, labels = eL, vals = eV, next = maybeEq };
+                }
+                mut labels.pushBack(lbl);
+                mut vals.pushBack(aVal);
+                cur = syntax.skipTrivia(source, aVal.next, prefix);
+            } else {
+                aVal := evalProviderExpr(cur, closePar, locals);
+                if not aVal.ok {
+                    return CallArgsParseResult { ok = false, error = aVal.error, labels = eL, vals = eV, next = cur };
+                }
+                mut labels.pushBack("");
+                mut vals.pushBack(aVal);
+                cur = syntax.skipTrivia(source, aVal.next, prefix);
+            }
+        } else {
+            aVal := evalProviderExpr(cur, closePar, locals);
+            if not aVal.ok {
+                return CallArgsParseResult { ok = false, error = aVal.error, labels = eL, vals = eV, next = cur };
+            }
+            mut labels.pushBack("");
+            mut vals.pushBack(aVal);
+            cur = syntax.skipTrivia(source, aVal.next, prefix);
+        }
+        if cur < closePar and source.at(cur) == "," {
+            cur = syntax.skipTrivia(source, cur + 1, prefix);
+        } else {
+            break;
+        }
+    }
+    CallArgsParseResult { ok = true, error = "", labels = labels, vals = vals, next = closePar + 1 }
+};
+
+evalHostFnCall := fn(fnName: String, openParen: Int, limit: Int, locals: List<LocalValEntry>): EvalVal {
+    argsRes := parseCallArgList(openParen, limit, locals);
+    if not argsRes.ok { return emptyEvalVal(argsRes.error, argsRes.next); }
+    evalHostCallByName(fnName, argsRes.labels, argsRes.vals, argsRes.next)
+};
+
+evalLocalFnCall := fn(decl: ParsedTopDecl, openParen: Int, limit: Int, callerLocals: List<LocalValEntry>): EvalVal {
+    argsRes := parseCallArgList(openParen, limit, callerLocals);
+    if not argsRes.ok { return emptyEvalVal(argsRes.error, argsRes.next); }
+    mut fnLocals: List<LocalValEntry> = [];
+    if decl.paramsRaw =!= "" {
+        pParts := decl.paramsRaw.split(",");
+        var pi := 0;
+        loop pParts as rawP {
+            pt := rawP.trim();
+            col := pt.indexOf(":", 0);
+            pName := if col > 0 { pt.slice(0, col).trim() } else { pt };
+            var bound := false;
+            var ai := 0;
+            loop ai < argsRes.labels.length() {
+                if argsRes.labels[ai] == pName or (argsRes.labels[ai] == "" and ai == pi) {
+                    mut fnLocals.pushBack(LocalValEntry { name = pName, val = argsRes.vals[ai] });
+                    bound = true;
+                    break;
+                }
+                ai = ai + 1;
+            }
+            _ignoredBound := bound;
+            pi = pi + 1;
+        }
+    }
+    bodyVal := evalBlockExpr(decl.bodyStart - 1, decl.bodyEnd, fnLocals);
+    if not bodyVal.ok { return bodyVal; }
+    EvalVal {
+        ok = true, error = "", tag = bodyVal.tag, strVal = bodyVal.strVal, extraStr = bodyVal.extraStr,
+        boolVal = bodyVal.boolVal, intVal = bodyVal.intVal, spanStart = bodyVal.spanStart, spanLen = bodyVal.spanLen, next = argsRes.next
+    }
+};
+
+evalBlockExpr := fn(openBrace: Int, closeBrace: Int, outerLocals: List<LocalValEntry>): EvalVal {
+    source := evalFileSource;
+    prefix := evalFilePath;
+    mut locals: List<LocalValEntry> = outerLocals;
+    var pos := syntax.skipTrivia(source, openBrace + 1, prefix);
+    var lastVal := emptyEvalVal("empty block in provider " + prefix, closeBrace + 1);
+    lastVal = EvalVal {
+        ok = false, error = "empty block in provider " + prefix, tag = "", strVal = "", extraStr = "",
+        boolVal = false, intVal = 0, spanStart = 0, spanLen = 0, next = closeBrace + 1
+    };
+    loop pos < closeBrace {
+        if source.at(pos) == ";" {
+            pos = syntax.skipTrivia(source, pos + 1, prefix);
+            continue;
+        }
+        if source.wordAt(pos, "return") {
+            retVal := evalProviderExpr(pos + 6, closeBrace, locals);
+            if not retVal.ok { return retVal; }
+            return EvalVal {
+                ok = true, error = "", tag = retVal.tag, strVal = retVal.strVal, extraStr = retVal.extraStr,
+                boolVal = retVal.boolVal, intVal = retVal.intVal, spanStart = retVal.spanStart, spanLen = retVal.spanLen, next = closeBrace + 1
+            };
+        }
+        /* Detect local binding `name[: Type] := expr;` */
+        var isBinding := false;
+        var bindName := "";
+        var bindRhsStart := -1;
+        if source.at(pos).isNameStart() {
+            nmEnd := source.skipName(pos);
+            afterNm := syntax.skipTrivia(source, nmEnd, prefix);
+            if source.startsWithAt(afterNm, ":=") {
+                isBinding = true;
+                bindName = source.slice(pos, nmEnd);
+                bindRhsStart = syntax.skipTrivia(source, afterNm + 2, prefix);
+            } else if afterNm < closeBrace and source.at(afterNm) == ":" and not source.startsWithAt(afterNm, ":=") {
+                /* Skip annotation */
+                var scanA := afterNm + 1;
+                var aP := 0;
+                var aA := 0;
+                var aB := 0;
+                loop scanA < closeBrace {
+                    cA := source.at(scanA);
+                    if cA == "\"" { scanA = syntax.skipAliasString(source, scanA); continue; }
+                    if cA == "(" { aP = aP + 1; }
+                    else if cA == ")" and aP > 0 { aP = aP - 1; }
+                    else if cA == "<" { aA = aA + 1; }
+                    else if cA == ">" and aA > 0 { aA = aA - 1; }
+                    else if cA == "[" { aB = aB + 1; }
+                    else if cA == "]" and aB > 0 { aB = aB - 1; }
+                    else if (cA == "=" or source.startsWithAt(scanA, ":=")) and aP == 0 and aA == 0 and aB == 0 { break; }
+                    scanA = scanA + 1;
+                }
+                if scanA < closeBrace {
+                    isBinding = true;
+                    bindName = source.slice(pos, nmEnd);
+                    bindRhsStart = syntax.skipTrivia(source, scanA + (if source.startsWithAt(scanA, ":=") { 2 } else { 1 }), prefix);
+                }
+            }
+        }
+        if isBinding {
+            bVal := evalProviderExpr(bindRhsStart, closeBrace, locals);
+            if not bVal.ok { return bVal; }
+            mut locals.pushBack(LocalValEntry { name = bindName, val = bVal });
+            pos = syntax.skipTrivia(source, bVal.next, prefix);
+            if pos < closeBrace and source.at(pos) == ";" { pos = syntax.skipTrivia(source, pos + 1, prefix); }
+            continue;
+        }
+        exprVal := evalProviderExpr(pos, closeBrace, locals);
+        if not exprVal.ok { return exprVal; }
+        lastVal = exprVal;
+        pos = syntax.skipTrivia(source, exprVal.next, prefix);
+        if pos < closeBrace and source.at(pos) == ";" {
+            pos = syntax.skipTrivia(source, pos + 1, prefix);
+        } else {
+            break;
+        }
+    }
+    if not lastVal.ok { return lastVal; }
+    EvalVal {
+        ok = true, error = "", tag = lastVal.tag, strVal = lastVal.strVal, extraStr = lastVal.extraStr,
+        boolVal = lastVal.boolVal, intVal = lastVal.intVal, spanStart = lastVal.spanStart, spanLen = lastVal.spanLen, next = closeBrace + 1
+    }
+};
+
+evaluateProviderSource := fn(providerPath: String, source: String): ParsedProviderFile {
+    resetEvalPools(source, providerPath);
+    scanRes := scanProviderTopDecls(source, providerPath);
+    if not scanRes.ok {
+        return ParsedProviderFile {
+            ok = false, path = providerPath, source = source,
+            moduleProvider = emptyModuleProvider(), topDecls = [], constRefsCsv = "",
+            error = scanRes.error
+        };
+    }
+    provDecl := lookupTopDecl("provider");
+    if not provDecl.found or not provDecl.decl.isPub or not provDecl.decl.isFn {
+        return ParsedProviderFile {
+            ok = false, path = providerPath, source = source,
+            moduleProvider = emptyModuleProvider(), topDecls = evalTopDecls, constRefsCsv = "",
+            error = "builtin provider " + providerPath + " must export pub provider := fn(): host.ModuleProvider"
+        };
+    }
+    emptyLocals: List<LocalValEntry> = [];
+    val := evalBlockExpr(provDecl.decl.bodyStart - 1, provDecl.decl.bodyEnd, emptyLocals);
+    if not val.ok or val.tag =!= "provider" {
+        errMsg := if not val.ok { val.error } else { "pub provider in " + providerPath + " must return host.ModuleProvider" };
+        return ParsedProviderFile {
+            ok = false, path = providerPath, source = source,
+            moduleProvider = emptyModuleProvider(), topDecls = evalTopDecls, constRefsCsv = "",
+            error = errMsg
+        };
+    }
+    mp := evalProviderPool[val.spanStart];
+    ParsedProviderFile {
+        ok = true, path = providerPath, source = source,
+        moduleProvider = mp, topDecls = evalTopDecls,
+        constRefsCsv = evalSeenConstRefs.join(","),
+        error = ""
+    }
+};
+
+/** Reads and evaluates one ordinary Lite provider file at most once per canonical path per compilation. */
+loadAndParseProviderFile := fn(rawProviderPath: String, missingLabelDecl: String): ParsedProviderFile {
+    if rawProviderPath == "" {
+        return ParsedProviderFile {
+            ok = false, path = "", source = "", moduleProvider = emptyModuleProvider(),
+            topDecls = [], constRefsCsv = "",
+            error = "missing builtin provider path for " + missingLabelDecl
+        };
+    }
+    canonPath := pkgLookup.canonicalizeTarget(rawProviderPath);
+    cached := parsedProviderCache.get(canonPath);
+    if cached.found {
+        return cached.value;
+    }
+    if fs.kind(canonPath) =!= fs.FILE_KIND_FILE {
+        errRes := ParsedProviderFile {
+            ok = false, path = canonPath, source = "", moduleProvider = emptyModuleProvider(),
+            topDecls = [], constRefsCsv = "",
+            error = "missing builtin provider file " + canonPath + " for " + missingLabelDecl
+        };
+        mut parsedProviderCache.set(canonPath, errRes);
+        return errRes;
+    }
+    readCount := providerReadCounts.getOr(canonPath, 0);
+    mut providerReadCounts.set(canonPath, readCount + 1);
+    if readCount == 0 {
+        mut openedProviderOrder.pushBack(canonPath);
+    }
+    rd := fs.readText(canonPath);
+    if not rd.ok {
+        errRes := ParsedProviderFile {
+            ok = false, path = canonPath, source = "", moduleProvider = emptyModuleProvider(),
+            topDecls = [], constRefsCsv = "",
+            error = "cannot read builtin provider file " + canonPath + ": " + rd.error
+        };
+        mut parsedProviderCache.set(canonPath, errRes);
+        return errRes;
+    }
+    parsed := evaluateProviderSource(canonPath, rd.text);
+    mut parsedProviderCache.set(canonPath, parsed);
+    parsed
+};
+
+/* ---------- Canonical Generic / Narrowing / Signature Contract Validation ---------- */
+
+resolveGenericParamList := fn(gParams: List<String>, aliases: List<AliasDecl>, prefix: String): (ok: Bool, csv: String, error: String) {
+    if gParams.length() == 0 {
+        return (ok = true, csv = "", error = "");
+    }
+    mut items: List<String> = [];
+    emptySeen: List<String> = [];
+    loop gParams as rawPart {
+        trimmed := rawPart.trim();
+        if trimmed == "" { continue; }
+        colon := trimmed.indexOf(":", 0);
+        if colon < 0 {
+            mut items.pushBack(trimmed);
+            continue;
+        }
+        gName := trimmed.slice(0, colon).trim();
+        boundRaw := trimmed.slice(colon + 1, trimmed.length()).trim();
+        if boundRaw == "Type" or boundRaw == "" {
+            mut items.pushBack(gName);
+        } else if boundRaw.startsWithAt(0, "Type") and boundRaw.indexOf("<", 0) > 0 and boundRaw.endsWith(">") {
+            openAng := boundRaw.indexOf("<", 0);
+            innerBound := boundRaw.slice(openAng + 1, boundRaw.length() - 1).trim();
+            resB := types.canResolveConstraintTypeAt(innerBound, 0, prefix, aliases, "", emptySeen, 32);
+            if not resB.ok {
+                return (ok = false, csv = "", error = "unresolved generic constraint '" + boundRaw + "' for " + gName);
+            }
+            mut items.pushBack(gName + "=Type<" + resB.kind + ">");
+        } else {
+            resB := types.canResolveConstraintTypeAt(boundRaw, 0, prefix, aliases, "", emptySeen, 32);
+            if not resB.ok {
+                return (ok = false, csv = "", error = "unresolved generic constraint '" + boundRaw + "' for " + gName);
+            }
+            mut items.pushBack(gName + "=" + resB.kind);
+        }
+    }
+    (ok = true, csv = items.join(","), error = "")
+};
+
+joinCsvUnique := fn(a: String, b: String): String {
+    if a == "" { return b; }
+    if b == "" { return a; }
+    a + "," + b
+};
+
+replaceGenericIdentToken := fn(text: String, fromName: String, toName: String): String {
+    if fromName == "" or fromName == toName { return text; }
+    mut out: tb.TextBuilder;
+    size := text.length();
+    var pos := 0;
+    loop pos < size {
+        if text.at(pos).isNameStart() {
+            endPos := text.skipName(pos);
+            tok := text.slice(pos, endPos);
+            prevOk := pos == 0 or not text.at(pos - 1).isNameContinue();
+            nextOk := endPos == size or not text.at(endPos).isNameContinue();
+            if tok == fromName and prevOk and nextOk {
+                mut out.append(toName);
+            } else {
+                mut out.append(tok);
+            }
+            pos = endPos;
+        } else {
+            mut out.append(text.at(pos));
+            pos = pos + 1;
+        }
+    }
+    out.build()
+};
+
+normalizeKindsWithGenParams := fn(rawKind: String, ownerGenCsv: String, fnGenCsv: String): String {
+    var cur := rawKind;
+    oSpecs := if ownerGenCsv =!= "" { types.splitParamSpecs(ownerGenCsv) } else {
+        eO: List<(name: String, kind: String)> = [];
+        eO
+    };
+    fSpecs := if fnGenCsv =!= "" { types.splitParamSpecs(fnGenCsv) } else {
+        eF: List<(name: String, kind: String)> = [];
+        eF
+    };
+    var oi := 0;
+    loop oi < oSpecs.length() {
+        cur = replaceGenericIdentToken(cur, oSpecs[oi].name, "$OG" + oi.toText());
+        oi = oi + 1;
+    }
+    var fi := 0;
+    loop fi < fSpecs.length() {
+        cur = replaceGenericIdentToken(cur, fSpecs[fi].name, "$FG" + fi.toText());
+        fi = fi + 1;
+    }
+    cur
+};
+
+splitDeclTargetSlots := fn(paramsEncoded: String, paramCount: Int): List<(label: String, isMut: Bool, isVariadic: Bool, kind: String)> {
+    mut out: List<(label: String, isMut: Bool, isVariadic: Bool, kind: String)> = [];
+    if paramCount < 0 {
+        mut out.pushBack((label = "...values", isMut = false, isVariadic = true, kind = "...values"));
+        return out;
+    }
+    if paramsEncoded == "" { return out; }
+    var start := 0;
+    var count := 0;
+    size := paramsEncoded.length();
+    loop start <= size and count < paramCount {
+        bar := paramsEncoded.indexOf("|", start);
+        end := if bar < 0 { size } else { bar };
+        ent := paramsEncoded.slice(start, end);
+        eq := ent.indexOf("=", 0);
+        if eq > 0 {
+            lbl := ent.slice(0, eq);
+            rawK := ent.slice(eq + 1, ent.length());
+            if lbl =!= "$ctx" {
+                isMut := rawK.startsWithAt(0, "mut ");
+                k := if isMut { rawK.slice(4, rawK.length()) } else { rawK };
+                mut out.pushBack((label = lbl, isMut = isMut, isVariadic = false, kind = k));
+                count = count + 1;
+            }
+        }
+        if bar < 0 { break; }
+        start = bar + 1;
+    }
+    out
+};
+
+unwrapTargetSelfKind := fn(selfTarget: String): String {
+    var k := selfTarget;
+    if k.startsWithAt(0, "$Kind:") {
+        k = k.slice(6, k.length());
+    } else if k.startsWithAt(0, "@gentpl:") {
+        lp := types.decodeLengthPrefixedAt(k, 8);
+        if lp.next >= 0 { k = k.slice(lp.next, k.length()); }
+    }
+    k
+};
+
+matchFnProviderContract := fn(
+fp: host.FnProvider,
+declName: String,
+ownerGenericParams: String,
+selfTarget: String,
+ownerFamily: String,
+fnGenericParams: String,
+paramsEncoded: String,
+paramCount: Int,
+resultKind: String,
+aliases: List<AliasDecl>,
+providerPath: String
+): (matched: Bool, renameMap: String, mismatchError: String) {
+    emptySeen: List<String> = [];
+    ownerGenRes := resolveGenericParamList(fp.ownerParams, aliases, providerPath);
+    if not ownerGenRes.ok {
+        return (matched = false, renameMap = "", mismatchError = ownerGenRes.error);
+    }
+    expOwnerSpecs := if ownerGenericParams =!= "" { types.splitParamSpecs(ownerGenericParams) } else {
+        eO: List<(name: String, kind: String)> = [];
+        eO
+    };
+    gotOwnerSpecs := if ownerGenRes.csv =!= "" { types.splitParamSpecs(ownerGenRes.csv) } else {
+        gO: List<(name: String, kind: String)> = [];
+        gO
+    };
+    if expOwnerSpecs.length() =!= gotOwnerSpecs.length() {
+        return (matched = false, renameMap = "", mismatchError = "owner generic parameter count mismatch for " + declName);
+    }
+    var oi := 0;
+    loop oi < expOwnerSpecs.length() {
+        if normalizeKindsWithGenParams(expOwnerSpecs[oi].kind, ownerGenericParams, "") =!=
+        normalizeKindsWithGenParams(gotOwnerSpecs[oi].kind, ownerGenRes.csv, "") {
+            return (matched = false, renameMap = "", mismatchError = "owner generic constraint mismatch for " + declName);
+        }
+        oi = oi + 1;
+    }
+    /* Match owner pattern (e.g. List<T> vs List<String> vs List<Byte> -> List<UnsignedInt8>). */
+    var resolvedOwnerSelf := selfTarget;
+    if fp.owner =!= "" {
+        oRes := types.canResolveTypeAt(fp.owner, 0, providerPath, aliases, ownerGenRes.csv, emptySeen, 32);
+        if not oRes.ok {
+            return (matched = false, renameMap = "", mismatchError = "unresolved owner type '" + fp.owner + "' for " + declName);
+        }
+        normExpOwner := normalizeKindsWithGenParams(unwrapTargetSelfKind(selfTarget), ownerGenericParams, "");
+        normGotOwner := normalizeKindsWithGenParams(oRes.kind, ownerGenRes.csv, "");
+        if normExpOwner =!= "" and normExpOwner =!= normGotOwner {
+            return (matched = false, renameMap = "", mismatchError = "owner specialization mismatch: expected " + normExpOwner + ", got " + normGotOwner);
+        }
+        resolvedOwnerSelf = "$Kind:" + oRes.kind;
+    }
+
+    fnGenRes := resolveGenericParamList(fp.fnParams, aliases, providerPath);
+    if not fnGenRes.ok {
+        return (matched = false, renameMap = "", mismatchError = fnGenRes.error);
+    }
+    combinedEntryGen := joinCsvUnique(ownerGenRes.csv, fnGenRes.csv);
+    /* parseTypeOpHeaderWithOwner combines ownerGenericParams + fnGen, so only compare when fnGenericParams is non-empty */
+    expFnSpecs := if fnGenericParams =!= "" { types.splitParamSpecs(fnGenericParams) } else {
+        eF: List<(name: String, kind: String)> = [];
+        eF
+    };
+    gotFnSpecs := if fp.ownerParams.length() > 0 or fnGenRes.csv =!= "" {
+        effCsv := if declName.indexOf(".", 0) >= 0 { combinedEntryGen } else { fnGenRes.csv };
+        if effCsv =!= "" { types.splitParamSpecs(effCsv) } else {
+            gF: List<(name: String, kind: String)> = [];
+            gF
+        }
+    } else {
+        gF2: List<(name: String, kind: String)> = [];
+        gF2
+    };
+    if expFnSpecs.length() =!= gotFnSpecs.length() {
+        return (matched = false, renameMap = "", mismatchError = "generic parameter count mismatch for " + declName);
+    }
+
+    selfAliases := if resolvedOwnerSelf =!= "" {
+        types.withSelfAlias(aliases, resolvedOwnerSelf, 0, ownerFamily)
+    } else {
+        aliases
+    };
+    effCombinedExpGen := if declName.indexOf(".", 0) >= 0 and ownerGenericParams =!= "" { fnGenericParams } else { joinCsvUnique(ownerGenericParams, fnGenericParams) };
+
+    targetSlots := splitDeclTargetSlots(paramsEncoded, paramCount);
+    if fp.params.length() =!= targetSlots.length() {
+        return (matched = false, renameMap = "", mismatchError = "parameter count mismatch for " + declName);
+    }
+    mut renamePairs: List<String> = [];
+    var pi := 0;
+    loop pi < fp.params.length() {
+        ps := fp.params[pi];
+        ts := targetSlots[pi];
+        if ps.isVariadic or ts.isVariadic {
+            if ps.isVariadic =!= ts.isVariadic {
+                return (matched = false, renameMap = "", mismatchError = "variadic parameter mismatch for " + declName);
+            }
+            pi = pi + 1;
+            continue;
+        }
+        if ps.label =!= ts.label {
+            return (matched = false, renameMap = "", mismatchError = "parameter label mismatch at position " + pi.toText() + ": expected '" + ts.label + "', got '" + ps.label + "'");
+        }
+        if ps.isMut =!= ts.isMut {
+            return (matched = false, renameMap = "", mismatchError = "mutability mismatch for parameter '" + ts.label + "'");
+        }
+        resT := types.canResolveTypeAt(ps.typeExpr, 0, providerPath, selfAliases, combinedEntryGen, emptySeen, 32);
+        if not resT.ok {
+            return (matched = false, renameMap = "", mismatchError = "unresolved parameter type '" + ps.typeExpr + "' for parameter " + ps.label);
+        }
+        normGotT := normalizeKindsWithGenParams(resT.kind, ownerGenRes.csv, fnGenRes.csv);
+        normExpT := normalizeKindsWithGenParams(ts.kind, ownerGenericParams, effCombinedExpGen);
+        if normGotT =!= normExpT {
+            return (matched = false, renameMap = "", mismatchError = "parameter type mismatch for '" + ts.label + "'");
+        }
+        if ps.formal =!= "" and ps.formal =!= ps.label {
+            mut renamePairs.pushBack(ps.formal + "=" + ps.label);
+        }
+        pi = pi + 1;
+    }
+    retRes := types.canResolveTypeAt(fp.result, 0, providerPath, selfAliases, combinedEntryGen, emptySeen, 32);
+    if not retRes.ok {
+        return (matched = false, renameMap = "", mismatchError = "unresolved return type '" + fp.result + "' for " + declName);
+    }
+    normGotR := normalizeKindsWithGenParams(retRes.kind, ownerGenRes.csv, fnGenRes.csv);
+    normExpR := normalizeKindsWithGenParams(resultKind, ownerGenericParams, effCombinedExpGen);
+    if normGotR =!= normExpR {
+        return (matched = false, renameMap = "", mismatchError = "return type mismatch for " + declName);
+    }
+    (matched = true, renameMap = renamePairs.join("|"), mismatchError = "")
+};
+
+validateEntryDeps := fn(
+parsed: ParsedProviderFile,
+declName: String,
+targets: List<String>,
+constRefs: List<String>,
+requires: List<String>,
+reqKey: String,
+envKey: String,
+ctx: ModuleContext
+): (ok: Bool, missingConstsCsv: String, error: String) {
+    if targets.length() > 0 and not listContainsStr(targets, ctx.target) {
+        return (ok = false, missingConstsCsv = "", error = "builtin binding for " + declName + " in " + parsed.path + " is not available for target '" + ctx.target + "'");
+    }
+    if reqKey =!= "" {
+        mut activeRequests.pushBack(reqKey);
+    }
+    mut missingConsts: List<String> = [];
+    mut allConstNames: List<String> = [];
+    loop constRefs as cr {
+        if cr =!= "" and not listContainsStr(allConstNames, cr) { mut allConstNames.pushBack(cr); }
+    }
+    if parsed.constRefsCsv =!= "" {
+        loop parsed.constRefsCsv.split(",") as pc {
+            if pc =!= "" and not listContainsStr(allConstNames, pc) { mut allConstNames.pushBack(pc); }
+        }
+    }
+    loop allConstNames as cName {
+        cHit := lookupModuleConst(ctx.moduleKey, cName);
+        if not cHit.found and not listContainsStr(missingConsts, cName) {
+            mut missingConsts.pushBack(cName);
+        }
+    }
+    mp := parsed.moduleProvider;
+    loop requires as reqDecl {
+        if reqDecl =!= "" {
+            fHit := mp.fns.get(reqDecl);
+            if fHit.found {
+                var fErr := "";
+                match fHit.value {
+                    host.FnEntry.One(fp) {
+                        depRk := ctx.target + "|" + ctx.modulePath + "|" + reqDecl + "|" + fp.result + "|";
+                        if listContainsStr(activeRequests, depRk) {
+                            fErr = "compile-time builtin binding dependency cycle: " + formatActiveChain(reqDecl);
+                        } else {
+                            sub := self(parsed, reqDecl, fp.targets, fp.constRefs, fp.requires, depRk, envKey, ctx);
+                            if not sub.ok {
+                                if sub.error =!= "" { fErr = sub.error; }
+                                if sub.missingConstsCsv =!= "" {
+                                    loop sub.missingConstsCsv.split(",") as dc {
+                                        if dc =!= "" and not listContainsStr(missingConsts, dc) { mut missingConsts.pushBack(dc); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    host.FnEntry.Overloads(fps) {
+                        if fps.length() > 0 {
+                            fp := fps[0];
+                            depRk := ctx.target + "|" + ctx.modulePath + "|" + reqDecl + "|" + fp.result + "|";
+                            if listContainsStr(activeRequests, depRk) {
+                                fErr = "compile-time builtin binding dependency cycle: " + formatActiveChain(reqDecl);
+                            } else {
+                                sub := self(parsed, reqDecl, fp.targets, fp.constRefs, fp.requires, depRk, envKey, ctx);
+                                if not sub.ok {
+                                    if sub.error =!= "" { fErr = sub.error; }
+                                    if sub.missingConstsCsv =!= "" {
+                                        loop sub.missingConstsCsv.split(",") as dc {
+                                            if dc =!= "" and not listContainsStr(missingConsts, dc) { mut missingConsts.pushBack(dc); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if fErr =!= "" {
+                    if reqKey =!= "" { _ := mut activeRequests.popBack(); }
+                    return (ok = false, missingConstsCsv = "", error = fErr);
+                }
+            } else {
+                tHit := mp.types.get(reqDecl);
+                if tHit.found {
+                    tp := tHit.value;
+                    depRk := ctx.target + "|" + ctx.modulePath + "|" + reqDecl + "|type|";
+                    if listContainsStr(activeRequests, depRk) {
+                        if reqKey =!= "" { _ := mut activeRequests.popBack(); }
+                        return (ok = false, missingConstsCsv = "", error = "compile-time builtin binding dependency cycle: " + formatActiveChain(reqDecl));
+                    }
+                    sub := self(parsed, reqDecl, tp.targets, tp.constRefs, tp.requires, depRk, envKey, ctx);
+                    if not sub.ok {
+                        if sub.error =!= "" {
+                            if reqKey =!= "" { _ := mut activeRequests.popBack(); }
+                            return (ok = false, missingConstsCsv = "", error = sub.error);
+                        }
+                        if sub.missingConstsCsv =!= "" {
+                            loop sub.missingConstsCsv.split(",") as dc {
+                                if dc =!= "" and not listContainsStr(missingConsts, dc) { mut missingConsts.pushBack(dc); }
+                            }
+                        }
+                    }
+                } else {
+                    cHit := lookupModuleConst(ctx.moduleKey, reqDecl);
+                    if not cHit.found and not listContainsStr(missingConsts, reqDecl) {
+                        mut missingConsts.pushBack(reqDecl);
+                    }
+                }
+            }
+        }
+    }
+    if reqKey =!= "" { _ := mut activeRequests.popBack(); }
+    if missingConsts.length() > 0 {
+        return (ok = false, missingConstsCsv = missingConsts.join(","), error = "");
+    }
+    (ok = true, missingConstsCsv = "", error = "")
+};
+
+resolveFnBindingFromPath := fn(
+providerPath: String,
+authoritative: Bool,
+declName: String,
+ownerGenericParams: String,
+selfTarget: String,
+ownerFamily: String,
+fnGenericParams: String,
+paramsEncoded: String,
+paramCount: Int,
+resultKind: String,
+sigKey: String,
+specKey: String,
+aliases: List<AliasDecl>,
+isReplacement: Bool
+): ResolvedBinding {
+    envKey := curCtx.target + "|" + curCtx.moduleIdentity + "|" + replaceRuleEnvKey + "|" + (if isReplacement { "rep:" + providerPath } else { "def" });
+    cacheKey := envKey + "|" + curCtx.modulePath + "|" + declName + "|" + sigKey + "|" + specKey;
+    reqKey := curCtx.target + "|" + curCtx.modulePath + "|" + declName + "|" + sigKey + "|" + specKey;
+    if listContainsStr(activeRequests, reqKey) {
+        return ResolvedBinding {
+            found = true, ok = false, authoritative = authoritative,
+            error = "compile-time builtin binding dependency cycle: " + formatActiveChain(declName),
+            providerPath = providerPath, declName = declName, handler = "",
+            hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+            paramRenameMap = "", hasReplaceable = false, replaceable = false,
+            typeKind = "", typeTarget = "", mode = "", sourceKind = "",
+            pendingConstsCsv = "", activeReqKey = ""
+        };
+    }
+    cachedRes := completedBindings.get(cacheKey);
+    if cachedRes.found {
+        return cachedRes.value;
+    }
+    parsed := loadAndParseProviderFile(providerPath, declName);
+    if not parsed.ok {
+        outErr := ResolvedBinding {
+            found = false, ok = false, authoritative = authoritative,
+            error = parsed.error, providerPath = parsed.path, declName = declName, handler = "",
+            hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+            paramRenameMap = "", hasReplaceable = false, replaceable = false,
+            typeKind = "", typeTarget = "", mode = "", sourceKind = "",
+            pendingConstsCsv = "", activeReqKey = ""
+        };
+        if authoritative { mut completedBindings.set(cacheKey, outErr); }
+        return outErr;
+    }
+
+    entryOpt := parsed.moduleProvider.fns.get(declName);
+    if not entryOpt.found {
+        return ResolvedBinding {
+            found = false, ok = false, authoritative = authoritative,
+            error = "missing builtin binding for " + declName + " in " + parsed.path,
+            providerPath = parsed.path, declName = declName, handler = "",
+            hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+            paramRenameMap = "", hasReplaceable = false, replaceable = false,
+            typeKind = "", typeTarget = "", mode = "", sourceKind = "",
+            pendingConstsCsv = "", activeReqKey = ""
+        };
+    }
+    var mut cands: List<host.FnProvider> = [];
+    match entryOpt.value {
+        host.FnEntry.One(single) { mut cands.pushBack(single); }
+        host.FnEntry.Overloads(ov) { cands = ov; }
+    }
+    var matchCount := 0;
+    var lastMismatch := "";
+    var matchedRenameMap := "";
+    var matchedIdx := -1;
+    var ci := 0;
+    loop ci < cands.length() {
+        chk := matchFnProviderContract(cands[ci], declName, ownerGenericParams, selfTarget, ownerFamily, fnGenericParams, paramsEncoded, paramCount, resultKind, aliases, parsed.path);
+        if chk.matched {
+            matchCount = matchCount + 1;
+            matchedIdx = ci;
+            matchedRenameMap = chk.renameMap;
+        } else if chk.mismatchError =!= "" {
+            lastMismatch = chk.mismatchError;
+        }
+        ci = ci + 1;
+    }
+    if matchCount == 0 {
+        return ResolvedBinding {
+            found = true, ok = false, authoritative = authoritative,
+            error = "incompatible builtin binding contract for " + declName + " in " + parsed.path + ": " + lastMismatch,
+            providerPath = parsed.path, declName = declName, handler = "",
+            hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+            paramRenameMap = "", hasReplaceable = false, replaceable = false,
+            typeKind = "", typeTarget = "", mode = "", sourceKind = "",
+            pendingConstsCsv = "", activeReqKey = ""
+        };
+    }
+    if matchCount > 1 {
+        outDup := ResolvedBinding {
+            found = true, ok = false, authoritative = authoritative,
+            error = "duplicate builtin binding for " + declName + " in " + parsed.path,
+            providerPath = parsed.path, declName = declName, handler = "",
+            hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+            paramRenameMap = "", hasReplaceable = false, replaceable = false,
+            typeKind = "", typeTarget = "", mode = "", sourceKind = "",
+            pendingConstsCsv = "", activeReqKey = ""
+        };
+        mut completedBindings.set(cacheKey, outDup);
+        return outDup;
+    }
+    fp := cands[matchedIdx];
+    var handlerStr := "";
+    var hasLite := false;
+    var lStart := 0;
+    var lEnd := 0;
+    match fp.implKind {
+        host.ImplKind.Linked(h) { handlerStr = h; }
+        host.ImplKind.Soft(s) { handlerStr = "soft:" + s; }
+        host.ImplKind.Lite(fnNm) {
+            var foundImpl := false;
+            loop parsed.topDecls as td {
+                if td.name == fnNm and td.isFn {
+                    foundImpl = true;
+                    hasLite = true;
+                    lStart = td.bodyStart;
+                    lEnd = td.bodyEnd;
+                    break;
+                }
+            }
+            if not foundImpl {
+                return ResolvedBinding {
+                    found = true, ok = false, authoritative = authoritative,
+                    error = "missing Lite implementation function '" + fnNm + "' referenced by " + declName + " in " + parsed.path,
+                    providerPath = parsed.path, declName = declName, handler = "",
+                    hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+                    paramRenameMap = "", hasReplaceable = true, replaceable = fp.replaceable,
+                    typeKind = "", typeTarget = "", mode = "", sourceKind = "",
+                    pendingConstsCsv = "", activeReqKey = ""
+                };
+            }
+        }
+    }
+    depChk := validateEntryDeps(parsed, declName, fp.targets, fp.constRefs, fp.requires, reqKey, envKey, curCtx);
+    if not depChk.ok {
+        if depChk.missingConstsCsv =!= "" {
+            return ResolvedBinding {
+                found = true, ok = false, authoritative = authoritative,
+                error = "", providerPath = parsed.path, declName = declName, handler = handlerStr,
+                hasLiteBody = hasLite, liteSource = if hasLite { parsed.source } else { "" },
+                liteBodyStart = lStart, liteBodyEnd = lEnd,
+                paramRenameMap = matchedRenameMap, hasReplaceable = true, replaceable = fp.replaceable,
+                typeKind = "", typeTarget = "", mode = "", sourceKind = "",
+                pendingConstsCsv = depChk.missingConstsCsv, activeReqKey = reqKey
+            };
+        }
+        return ResolvedBinding {
+            found = true, ok = false, authoritative = authoritative,
+            error = depChk.error, providerPath = parsed.path, declName = declName, handler = "",
+            hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+            paramRenameMap = "", hasReplaceable = true, replaceable = fp.replaceable,
+            typeKind = "", typeTarget = "", mode = "", sourceKind = "",
+            pendingConstsCsv = "", activeReqKey = ""
+        };
+    }
+    outOk := ResolvedBinding {
+        found = true, ok = true, authoritative = authoritative, error = "",
+        providerPath = parsed.path, declName = declName, handler = handlerStr,
+        hasLiteBody = hasLite, liteSource = if hasLite { parsed.source } else { "" },
+        liteBodyStart = lStart, liteBodyEnd = lEnd,
+        paramRenameMap = matchedRenameMap,
+        hasReplaceable = true, replaceable = fp.replaceable,
+        typeKind = "", typeTarget = "",
+        mode = "builtin",
+        sourceKind = if isReplacement { "replace" } else { "builtin" },
+        pendingConstsCsv = "", activeReqKey = ""
+    };
+    mut completedBindings.set(cacheKey, outOk);
+    outOk
+};
+
+/** Resolves a function or type-operation declaration's mirrored `builtin/` binding for the active module context. */
+pub resolveFnBinding := fn(
+declName: String,
+ownerGenericParams: String,
+selfTarget: String,
+ownerFamily: String,
+fnGenericParams: String,
+paramsEncoded: String,
+paramCount: Int,
+resultKind: String,
+sigKey: String,
+aliases: List<AliasDecl>
+): ResolvedBinding {
+    authoritative := isProviderAuthoritativeContext(curCtx);
+    if not authoritative {
+        return emptyBinding();
+    }
+    resolveFnBindingFromPath(curCtx.providerPath, true, declName, ownerGenericParams, selfTarget, ownerFamily, fnGenericParams, paramsEncoded, paramCount, resultKind, sigKey, selfTarget, aliases, false)
+};
+
+/** Resolves and validates a `distinct[<Params>] #host;` type binding via the module's mirrored provider. */
+pub resolveTypeBinding := fn(typeName: String, hasGenericParams: Bool, genericParamsCsv: String, aliases: List<AliasDecl>): ResolvedBinding {
+    authoritative := isProviderAuthoritativeContext(curCtx);
+    if not authoritative {
+        return emptyBinding();
+    }
+    parsed := loadAndParseProviderFile(curCtx.providerPath, typeName);
+    if not parsed.ok {
+        return ResolvedBinding {
+            found = false, ok = false, authoritative = true,
+            error = parsed.error, providerPath = parsed.path, declName = typeName, handler = "",
+            hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+            paramRenameMap = "", hasReplaceable = false, replaceable = false,
+            typeKind = "", typeTarget = "", mode = "builtin", sourceKind = "builtin",
+            pendingConstsCsv = "", activeReqKey = ""
+        };
+    }
+    tpOpt := parsed.moduleProvider.types.get(typeName);
+    if not tpOpt.found {
+        return ResolvedBinding {
+            found = false, ok = false, authoritative = true,
+            error = "missing builtin type binding for " + typeName + " in " + parsed.path,
+            providerPath = parsed.path, declName = typeName, handler = "",
+            hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+            paramRenameMap = "", hasReplaceable = false, replaceable = false,
+            typeKind = "", typeTarget = "", mode = "builtin", sourceKind = "builtin",
+            pendingConstsCsv = "", activeReqKey = ""
+        };
+    }
+    tp := tpOpt.value;
+    genRes := resolveGenericParamList(tp.genericParams, aliases, parsed.path);
+    if not genRes.ok {
+        return ResolvedBinding {
+            found = true, ok = false, authoritative = true,
+            error = "incompatible type binding for " + typeName + " in " + parsed.path + ": " + genRes.error,
+            providerPath = parsed.path, declName = typeName, handler = "",
+            hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+            paramRenameMap = "", hasReplaceable = false, replaceable = false,
+            typeKind = "", typeTarget = "", mode = "builtin", sourceKind = "builtin",
+            pendingConstsCsv = "", activeReqKey = ""
+        };
+    }
+    hasEntryGen := tp.genericParams.length() > 0;
+    if hasEntryGen =!= hasGenericParams {
+        return ResolvedBinding {
+            found = true, ok = false, authoritative = true,
+            error = "incompatible type binding contract for " + typeName + " in " + parsed.path + ": generic parameter mismatch",
+            providerPath = parsed.path, declName = typeName, handler = "",
+            hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+            paramRenameMap = "", hasReplaceable = false, replaceable = false,
+            typeKind = "", typeTarget = "", mode = "builtin", sourceKind = "builtin",
+            pendingConstsCsv = "", activeReqKey = ""
+        };
+    }
+    if hasGenericParams {
+        expS := if genericParamsCsv =!= "" { types.splitParamSpecs(genericParamsCsv) } else {
+            eS: List<(name: String, kind: String)> = [];
+            eS
+        };
+        gotS := if genRes.csv =!= "" { types.splitParamSpecs(genRes.csv) } else {
+            gS: List<(name: String, kind: String)> = [];
+            gS
+        };
+        if expS.length() =!= gotS.length() {
+            return ResolvedBinding {
+                found = true, ok = false, authoritative = true,
+                error = "incompatible type binding contract for " + typeName + " in " + parsed.path + ": generic arity mismatch",
+                providerPath = parsed.path, declName = typeName, handler = "",
+                hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+                paramRenameMap = "", hasReplaceable = false, replaceable = false,
+                typeKind = "", typeTarget = "", mode = "builtin", sourceKind = "builtin",
+                pendingConstsCsv = "", activeReqKey = ""
+            };
+        }
+    }
+    reqKey := curCtx.target + "|" + curCtx.modulePath + "|" + typeName + "|type|";
+    depChk := validateEntryDeps(parsed, typeName, tp.targets, tp.constRefs, tp.requires, reqKey, curCtx.target, curCtx);
+    var tKind := "";
+    var effTarget := "";
+    match tp.kind {
+        host.TypeKind.Family(fam) {
+            tKind = "family";
+            effTarget = "$BuiltinFamily:" + fam;
+        }
+        host.TypeKind.Scalar(sk) {
+            tKind = "scalar";
+            effTarget = "$Kind:" + sk;
+        }
+    }
+    if not depChk.ok {
+        return ResolvedBinding {
+            found = true, ok = false, authoritative = true,
+            error = depChk.error, providerPath = parsed.path, declName = typeName, handler = "",
+            hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+            paramRenameMap = "", hasReplaceable = true, replaceable = tp.replaceable,
+            typeKind = tKind, typeTarget = "", mode = "builtin", sourceKind = "builtin",
+            pendingConstsCsv = depChk.missingConstsCsv, activeReqKey = if depChk.missingConstsCsv =!= "" { reqKey } else { "" }
+        };
+    }
+    ResolvedBinding {
+        found = true, ok = true, authoritative = true, error = "",
+        providerPath = parsed.path, declName = typeName, handler = "",
+        hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+        paramRenameMap = "", hasReplaceable = true, replaceable = tp.replaceable,
+        typeKind = tKind, typeTarget = effTarget,
+        mode = "builtin", sourceKind = "builtin",
+        pendingConstsCsv = "", activeReqKey = ""
+    }
+};
+
+/** Resolves and validates a `#host;` `impl` binding via the module's mirrored provider. */
+pub resolveImplBinding := fn(
+ifaceName: String,
+ifaceKind: String,
+targetKind: String,
+implGenericParams: String,
+aliases: List<AliasDecl>
+): ResolvedBinding {
+    authoritative := isProviderAuthoritativeContext(curCtx);
+    if not authoritative {
+        return emptyBinding();
+    }
+    declLabel := "impl " + targetKind + " as " + ifaceKind;
+    parsed := loadAndParseProviderFile(curCtx.providerPath, declLabel);
+    if not parsed.ok {
+        return ResolvedBinding {
+            found = false, ok = false, authoritative = true,
+            error = parsed.error, providerPath = parsed.path, declName = declLabel, handler = "",
+            hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+            paramRenameMap = "", hasReplaceable = false, replaceable = false,
+            typeKind = "", typeTarget = "", mode = "builtin", sourceKind = "builtin",
+            pendingConstsCsv = "", activeReqKey = ""
+        };
+    }
+    var matchCount := 0;
+    var matchedIdx := -1;
+    emptySeen: List<String> = [];
+    var ii := 0;
+    loop ii < parsed.moduleProvider.impls.length() {
+        entry := parsed.moduleProvider.impls[ii];
+        eGen := resolveGenericParamList(entry.genericParams, aliases, parsed.path);
+        if eGen.ok {
+            eTarget := types.canResolveConstraintTypeAt(entry.target, 0, parsed.path, aliases, eGen.csv, emptySeen, 32);
+            eIface := types.canResolveConstraintTypeAt(entry.iface, 0, parsed.path, aliases, eGen.csv, emptySeen, 32);
+            if eTarget.ok and eIface.ok {
+                normExpT := normalizeKindsWithGenParams(targetKind, "", implGenericParams);
+                normGotT := normalizeKindsWithGenParams(eTarget.kind, "", eGen.csv);
+                normExpI := normalizeKindsWithGenParams(ifaceKind, "", implGenericParams);
+                normGotI := normalizeKindsWithGenParams(eIface.kind, "", eGen.csv);
+                if normExpT == normGotT and normExpI == normGotI {
+                    matchCount = matchCount + 1;
+                    matchedIdx = ii;
+                }
+            }
+        }
+        ii = ii + 1;
+    }
+    if matchCount == 0 {
+        return ResolvedBinding {
+            found = false, ok = false, authoritative = true,
+            error = "missing builtin impl binding for " + ifaceName + " conformance in " + parsed.path,
+            providerPath = parsed.path, declName = declLabel, handler = "",
+            hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+            paramRenameMap = "", hasReplaceable = false, replaceable = false,
+            typeKind = "", typeTarget = "", mode = "builtin", sourceKind = "builtin",
+            pendingConstsCsv = "", activeReqKey = ""
+        };
+    }
+    if matchCount > 1 {
+        return ResolvedBinding {
+            found = true, ok = false, authoritative = true,
+            error = "duplicate builtin impl binding for " + ifaceName + " conformance in " + parsed.path,
+            providerPath = parsed.path, declName = declLabel, handler = "",
+            hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+            paramRenameMap = "", hasReplaceable = false, replaceable = false,
+            typeKind = "", typeTarget = "", mode = "builtin", sourceKind = "builtin",
+            pendingConstsCsv = "", activeReqKey = ""
+        };
+    }
+    matched := parsed.moduleProvider.impls[matchedIdx];
+    emptyConsts: List<String> = [];
+    reqKey := curCtx.target + "|" + curCtx.modulePath + "|" + declLabel + "|impl|";
+    depChk := validateEntryDeps(parsed, declLabel, matched.targets, emptyConsts, matched.requires, reqKey, curCtx.target, curCtx);
+    if not depChk.ok {
+        return ResolvedBinding {
+            found = true, ok = false, authoritative = true,
+            error = depChk.error, providerPath = parsed.path, declName = declLabel, handler = "",
+            hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+            paramRenameMap = "", hasReplaceable = true, replaceable = matched.replaceable,
+            typeKind = "", typeTarget = "", mode = "builtin", sourceKind = "builtin",
+            pendingConstsCsv = depChk.missingConstsCsv, activeReqKey = if depChk.missingConstsCsv =!= "" { reqKey } else { "" }
+        };
+    }
+    ResolvedBinding {
+        found = true, ok = true, authoritative = true, error = "",
+        providerPath = parsed.path, declName = declLabel, handler = matched.handler,
+        hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+        paramRenameMap = "", hasReplaceable = true, replaceable = matched.replaceable,
+        typeKind = "", typeTarget = "", mode = "builtin", sourceKind = "builtin",
+        pendingConstsCsv = "", activeReqKey = ""
+    }
+};
+
+/** Verifies zero orphan provider entries exist when directly checking a declaring `#host` module (never runs on normal transitive compiles). */
+pub checkProviderOrphans := fn(declaredTypes: Set<String>, declaredFns: Set<String>): String {
+    if curCtx.providerPath == "" or fs.kind(curCtx.providerPath) =!= fs.FILE_KIND_FILE {
+        return "";
+    }
+    parsed := loadAndParseProviderFile(curCtx.providerPath, "<orphan-check>");
+    if not parsed.ok {
+        return parsed.error;
+    }
+    loop parsed.moduleProvider.types.keys() as tk {
+        if not declaredTypes.has(tk) {
+            return "orphan builtin provider binding '" + tk + "' in " + parsed.path + " has no matching #host declaration";
+        }
+    }
+    loop parsed.moduleProvider.fns.keys() as fk {
+        if not declaredFns.has(fk) {
+            return "orphan builtin provider binding '" + fk + "' in " + parsed.path + " has no matching #host declaration";
+        }
+    }
+    ""
+};

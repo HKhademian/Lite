@@ -188,6 +188,10 @@ test.check("make marker distribution", markerTmp.ok);
 markerRoot := fs.realPath(markerTmp.path).path;
 copyLib := proc.run("cp", ["-R", path.join(root, "lib"), markerRoot], markerRoot, emptyList(), true, "");
 test.checkInt("copy marker distribution: " + copyLib.stderr, 0, copyLib.status);
+if fs.kind(path.join(root, "builtin")) == fs.FILE_KIND_DIR {
+    copyBuiltin := proc.run("cp", ["-R", path.join(root, "builtin"), markerRoot], markerRoot, emptyList(), true, "");
+    test.checkInt("copy marker builtin: " + copyBuiltin.stderr, 0, copyBuiltin.status);
+}
 test.check("write empty marker preload", fs.writeText(path.join(markerRoot, "$preload.lt"), "").ok);
 
 markerTs := path.join(markerRoot, "driver-ts.ts");

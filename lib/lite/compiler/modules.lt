@@ -9,6 +9,7 @@ overloads := import "./overloads";
 generics := import "./generics";
 hostFs := import "./host-fs";
 comptimeEval := import "./comptime-eval";
+builtinProvider := import "./builtin-provider";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -952,7 +953,7 @@ spliceGenericItems := fn(graph: frontend.Items, monoItems: frontend.Items): fron
 }
 
 /** Re-parses verified core modules incrementally until every needed callee function body is present, and drains generic monomorphizations. */
-resolveCoreModules := fn(target: String, initialGraph: frontend.Items, builtinSpecs: List<String>): frontend.Items {
+resolveCoreModules := fn(target: String, initialGraph: frontend.Items, projectRoot: String, builtinSpecs: List<String>): frontend.Items {
     var graph := initialGraph;
     mut allMonoItems: frontend.Items = [];
     initMono := frontend.drainGenericInstances(target);
@@ -1002,6 +1003,7 @@ resolveCoreModules := fn(target: String, initialGraph: frontend.Items, builtinSp
             if coreModuleNeedsReparse(target, modKey, reachable, compiledFns) {
                 importedExports := appendTransitiveTypeOps(graph, coreModuleExports(graph, modPath), modPath);
                 beforeCount := compiledFns.size();
+                builtinProvider.setActiveModuleContext(target, modPath, rootDirForGraph(graph), projectRoot, modKey, metaIdentities[index], true, metaSources[index], metaDisplays[index]);
                 reparsed := frontend.parseProgramWithModuleSelectiveSpecs(=target, source = metaSources[index],
                 prefix = metaDisplays[index], exports = importedExports, moduleKey = modKey,
                 moduleIdentity = metaIdentities[index], neededFns = reachable,
@@ -1116,7 +1118,7 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
         }
     }
     isRoot := not hasVisited;
-    if isRoot { hostFs.resetFileCaches(); frontend.resetTypeStates(); generics.resetAll(); interfaces.resetAll(); contexts.resetAll(); overloads.resetAll(); comptimeEval.resetComptimeState(); }
+    if isRoot { hostFs.resetFileCaches(); frontend.resetTypeStates(); generics.resetAll(); interfaces.resetAll(); contexts.resetAll(); overloads.resetAll(); comptimeEval.resetComptimeState(); builtinProvider.resetAll(); }
     normPath := normalizeSlashes(path);
     rootDir := if isRoot { dirnameOfPath(normPath) } else { rootDirForGraph(initialGraph) };
     logical := logicalModuleName(rootDir, path, display);
@@ -1301,6 +1303,7 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
     }
 
     isCoreMod := not isRoot and frontend.isHostModuleIdentity(identity);
+    builtinProvider.setActiveModuleContext(target, path, rootDir, projectRoot, moduleKey, identity, true, source, display);
     localItems := if isCoreMod {
         frontend.parseProgramWithModuleSelectiveSpecs(=target, =source, prefix = display, exports = importedExports,
         =moduleKey, moduleIdentity = identity, neededFns = "|", skipSoftBuiltins = target == frontend.TARGET_TS, =builtinSpecs)
@@ -1340,9 +1343,17 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
         }
     }
     if isRoot {
-        mut outGraph := resolveCoreModules(target, graph, builtinSpecs);
+        mut outGraph := resolveCoreModules(target, graph, projectRoot, builtinSpecs);
         loop comptimeEval.getTracedFiles() as ctFile {
             mut outGraph.pushBack((kind = frontend.ITEM_KIND_COMPTIME_DEP, name = ctFile, runtime = "", code = "", intValue = 0, textValue = ""));
+        }
+        loop builtinProvider.getOpenedProviders() as provPath {
+            reads := builtinProvider.getProviderReadCount(provPath);
+            mut outGraph.pushBack((kind = frontend.ITEM_KIND_PROVIDER_LOADED, name = provPath, runtime = "", code = "", intValue = reads, textValue = ""));
+        }
+        loop builtinProvider.getSelections() as selRec {
+            srcInfo := if selRec.providerPath =!= "" { selRec.sourceKind + ":" + selRec.providerPath } else { selRec.sourceKind };
+            mut outGraph.pushBack((kind = frontend.ITEM_KIND_BUILTIN_SELECTION, name = selRec.modulePath, runtime = selRec.declName, code = selRec.mode, intValue = 0, textValue = srcInfo));
         }
         return outGraph;
     }

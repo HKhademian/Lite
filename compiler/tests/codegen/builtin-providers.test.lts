@@ -1,0 +1,357 @@
+/* Stage 5.1: On-demand builtin provider discovery, ordinary Lite provider modules (`lite/host`), typed contracts, cycles, and rejections across TS and C11. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+compilerBuild := import "../../../tools/src/internal/compiler-build";
+compilerTest := import "../../../tools/src/internal/compiler-test";
+project := import "../../../tools/src/internal/project";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+
+selTs := compilerBuild.selectCompilerPath(root, "ts");
+test.check("select TS compiler: " + selTs.error, selTs.ok);
+selC := compilerBuild.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+tsComp := selTs.path;
+cComp := selC.path;
+
+ccProbe := compilerTest.probeCc();
+test.check("cc available", ccProbe.available);
+cc := ccProbe.cc;
+
+tmpRes := fs.makeTempDir("lite-builtin-providers-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+tmpRoot := fs.realPath(tmpRes.path).path;
+
+/* 1. Standard provider modules are ordinary valid LiteScript files and check cleanly on both TS and C11. */
+checkAsRoot := fn(relFile: String): Unit {
+    full := path.join(root, relFile);
+    rTs := compilerTest.compileFile(tsComp, root, [full]);
+    test.checkInt("compile TS " + relFile + ": " + rTs.stderr, 0, rTs.status);
+    rC := compilerTest.compileFile(cComp, root, [full]);
+    test.checkInt("compile C " + relFile + ": " + rC.stderr, 0, rC.status);
+};
+checkAsRoot("lib/lite/host.lt");
+checkAsRoot("builtin/lib/core/time.lt");
+checkAsRoot("builtin/lib/type/list.lt");
+checkAsRoot("lib/core/time.lt");
+checkAsRoot("lib/type/list.lt");
+
+/* 2. Pilot stdlib bindings: core/time + List.pushBack/setAt/$setIndex/join/fillBytes + nested generic List<Row> + single open in --trace. */
+pilotApp := path.join(tmpRoot, "pilot_app.lts");
+pilotSrc := [
+    "io := import \"core/io\";",
+    "time := import \"core/time\";",
+    "{ List } := import \"type/list\";",
+    "{ Byte } := import \"type/uint\";",
+    "Row := record { items: List<Int>; };",
+    "mut rows: List<Row> = [];",
+    "mut inner: List<Int> = [1, 2];",
+    "mut inner.setAt(1, 20);",
+    "inner[0] = 10;",
+    "mut rows.pushBack(Row { items = inner });",
+    "var r0 := 0;",
+    "var r1 := 0;",
+    "loop rows as r {",
+    "    r0 = r.items[0];",
+    "    r1 = r.items[1];",
+    "}",
+    "t0 := time.monotonicNs();",
+    "t1 := time.epochNs();",
+    "d := time.localDate();",
+    "joined := [\"a\", \"b\", \"c\"].join(\"-\");",
+    "mut bs: List<Byte> = [0, 0, 0];",
+    "mut bs.fillBytes(1, 2, 7);",
+    "io.outputLine(r0, r1, joined, bs[1], t0 > 0, t1 > 0, d.length() >= 8);",
+].join("\n");
+test.check("write pilot_app.lts", fs.writeText(pilotApp, pilotSrc).ok);
+
+pilotTraceTs := path.join(tmpRoot, "pilot_ts.trace.json");
+pilotCompTs := compilerTest.compileFile(tsComp, root, ["--trace-json", pilotTraceTs, pilotApp]);
+test.checkInt("pilot TS compile: " + pilotCompTs.stderr, 0, pilotCompTs.status);
+pilotRunTs := compilerTest.checkAndRunTs(root, pilotCompTs.stdout);
+test.checkInt("pilot TS run: " + pilotRunTs.stderr, 0, pilotRunTs.status);
+test.checkText("pilot TS stdout", "10 20 a-b-c 7 true true true\n", pilotRunTs.stdout);
+
+pilotCompC := compilerTest.compileFile(cComp, root, [pilotApp]);
+test.checkInt("pilot C compile: " + pilotCompC.stderr, 0, pilotCompC.status);
+pilotRunC := compilerTest.compileAndRunC(pilotCompC.stdout, cc, "");
+test.checkInt("pilot C run: " + pilotRunC.stderr, 0, pilotRunC.status);
+test.checkText("pilot C stdout", "10 20 a-b-c 7 true true true\n", pilotRunC.stdout);
+
+pilotTraceText := fs.readText(pilotTraceTs).text;
+test.check("trace loads builtin/lib/core/time.lt once", pilotTraceText.contains("builtin/lib/core/time.lt\",\"sha256\"") and pilotTraceText.contains("\"reads\":1"));
+test.check("trace loads builtin/lib/type/list.lt once", pilotTraceText.contains("builtin/lib/type/list.lt\",\"sha256\"") and pilotTraceText.contains("\"reads\":1"));
+test.check("trace marks provider:true", pilotTraceText.contains("\"provider\":true"));
+
+/* 3. Custom package without $preload.lt: mirrored lib/x/y.lt vs x/y.lt, formal parameter rename, comptime, and overloads. */
+pkgDir := path.join(tmpRoot, "custom_pkg");
+test.check("mkdir pkg", fs.makeDir(pkgDir).ok);
+test.check("mkdir pkg/lib/x", fs.makeDir(path.join(pkgDir, "lib/x")).ok);
+test.check("mkdir pkg/x", fs.makeDir(path.join(pkgDir, "x")).ok);
+test.check("mkdir pkg/builtin/lib/x", fs.makeDir(path.join(pkgDir, "builtin/lib/x")).ok);
+test.check("mkdir pkg/builtin/x", fs.makeDir(path.join(pkgDir, "builtin/x")).ok);
+
+test.check("write pkg lib/x/y.lt", fs.writeText(path.join(pkgDir, "lib/x/y.lt"), [
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "pub add := fn(x: Int): Int #host;",
+    "pub combine := fn(a: Int, b: Int): Int #host;",
+    "pub combine := fn(a: String, b: String): String #host;",
+    "pub OFFSET := 100;",
+].join("\n")).ok);
+
+test.check("write pkg builtin/lib/x/y.lt", fs.writeText(path.join(pkgDir, "builtin/lib/x/y.lt"), [
+    "host := import \"lite/host\";",
+    "addImpl := fn(n: Int): Int {",
+    "    n + OFFSET",
+    "};",
+    "combineIntImpl := fn(a: Int, b: Int): Int {",
+    "    a * 10 + b",
+    "};",
+    "combineStrImpl := fn(a: String, b: String): String {",
+    "    a + \":\" + b",
+    "};",
+    "pub provider := fn(): host.ModuleProvider {",
+    "    host.ModuleProvider {",
+    "        meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] },",
+    "        types = [],",
+    "        fns = [",
+    "            \"add\" = host.fnOf(host.FnProvider {",
+    "                ownerParams = [],",
+    "                owner = \"\",",
+    "                fnParams = [],",
+    "                params = [host.renamedParam(\"x\", \"n\", \"Int\")],",
+    "                result = \"Int\",",
+    "                implKind = host.ImplKind.Lite(\"addImpl\"),",
+    "                targets = [\"ts\", \"c\"],",
+    "                replaceable = true,",
+    "                effects = host.Effects.Pure,",
+    "                constRefs = [\"OFFSET\"],",
+    "                requires = [],",
+    "            }),",
+    "            \"combine\" = host.overloads([",
+    "                host.FnProvider {",
+    "                    ownerParams = [], owner = \"\", fnParams = [],",
+    "                    params = [host.param(\"a\", \"Int\"), host.param(\"b\", \"Int\")],",
+    "                    result = \"Int\",",
+    "                    implKind = host.ImplKind.Lite(\"combineIntImpl\"),",
+    "                    targets = [\"ts\", \"c\"], replaceable = true, effects = host.Effects.Pure,",
+    "                    constRefs = [], requires = [],",
+    "                },",
+    "                host.FnProvider {",
+    "                    ownerParams = [], owner = \"\", fnParams = [],",
+    "                    params = [host.param(\"a\", \"String\"), host.param(\"b\", \"String\")],",
+    "                    result = \"String\",",
+    "                    implKind = host.ImplKind.Lite(\"combineStrImpl\"),",
+    "                    targets = [\"ts\", \"c\"], replaceable = true, effects = host.Effects.Pure,",
+    "                    constRefs = [], requires = [],",
+    "                },",
+    "            ]),",
+    "        ],",
+    "        impls = [],",
+    "    }",
+    "};",
+].join("\n")).ok);
+
+test.check("write pkg x/y.lt", fs.writeText(path.join(pkgDir, "x/y.lt"), [
+    "{ Int } := import \"type/int\";",
+    "pub mul := fn(x: Int): Int #host;",
+    "pub twice := fn(x: Int): Int #host;",
+].join("\n")).ok);
+
+test.check("write pkg builtin/x/y.lt", fs.writeText(path.join(pkgDir, "builtin/x/y.lt"), [
+    "host := import \"lite/host\";",
+    "mulImpl := fn(x: Int): Int { x * 3 };",
+    "twiceImpl := fn(x: Int): Int { x + x };",
+    "pub provider := fn(): host.ModuleProvider {",
+    "    host.ModuleProvider {",
+    "        meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] },",
+    "        types = [],",
+    "        fns = [",
+    "            \"mul\" = host.liteFn([host.param(\"x\", \"Int\")], \"Int\", \"mulImpl\"),",
+    "            \"twice\" = host.fnOf(host.FnProvider {",
+    "                ownerParams = [], owner = \"\", fnParams = [],",
+    "                params = [host.param(\"x\", \"Int\")],",
+    "                result = \"Int\",",
+    "                implKind = host.ImplKind.Lite(\"twiceImpl\"),",
+    "                targets = [\"ts\", \"c\"], replaceable = true, effects = host.Effects.Pure,",
+    "                constRefs = [], requires = [\"mul\"],",
+    "            }),",
+    "        ],",
+    "        impls = [],",
+    "    }",
+    "};",
+].join("\n")).ok);
+
+pkgMain := path.join(pkgDir, "main.lts");
+test.check("write pkg main.lts", fs.writeText(pkgMain, [
+    "io := import \"core/io\";",
+    "a := import \"./lib/x/y\";",
+    "b := import \"./x/y\";",
+    "ctAdd := comptime { a.add(7) };",
+    "io.outputLine(a.add(5), ctAdd, a.combine(2, 3), a.combine(\"hi\", \"there\"), b.mul(4), b.twice(6));",
+].join("\n")).ok);
+
+pkgTrace := path.join(tmpRoot, "pkg_ts.trace.json");
+pkgCompTs := compilerTest.compileFile(tsComp, root, ["--trace-json", pkgTrace, pkgMain]);
+test.checkInt("pkg TS compile: " + pkgCompTs.stderr, 0, pkgCompTs.status);
+pkgRunTs := compilerTest.checkAndRunTs(root, pkgCompTs.stdout);
+test.checkInt("pkg TS run", 0, pkgRunTs.status);
+test.checkText("pkg TS stdout", "105 107 23 hi:there 12 12\n", pkgRunTs.stdout);
+
+pkgCompC := compilerTest.compileFile(cComp, root, [pkgMain]);
+test.checkInt("pkg C compile: " + pkgCompC.stderr, 0, pkgCompC.status);
+pkgRunC := compilerTest.compileAndRunC(pkgCompC.stdout, cc, "");
+test.checkInt("pkg C run", 0, pkgRunC.status);
+test.checkText("pkg C stdout", "105 107 23 hi:there 12 12\n", pkgRunC.stdout);
+
+pkgTraceText := fs.readText(pkgTrace).text;
+test.check("pkg lib/x/y opened once", pkgTraceText.contains("builtin/lib/x/y.lt\",\"sha256\"") and pkgTraceText.contains("\"reads\":1"));
+test.check("pkg x/y opened once", pkgTraceText.contains("builtin/x/y.lt\",\"sha256\"") and pkgTraceText.contains("\"reads\":1"));
+
+/* 4. Cross-package isolation: identical relative paths resolve to separate package providers. */
+isoDir := path.join(tmpRoot, "iso_pkgs");
+test.check("mkdir isoDir", fs.makeDir(isoDir).ok);
+test.check("mkdir pkgA/m", fs.makeDir(path.join(isoDir, "pkgA/m")).ok);
+test.check("mkdir pkgA/builtin/m", fs.makeDir(path.join(isoDir, "pkgA/builtin/m")).ok);
+test.check("mkdir pkgB/m", fs.makeDir(path.join(isoDir, "pkgB/m")).ok);
+test.check("mkdir pkgB/builtin/m", fs.makeDir(path.join(isoDir, "pkgB/builtin/m")).ok);
+test.check("pkgA mod", fs.writeText(path.join(isoDir, "pkgA/m/p.lt"), "{ String } := import \"type/string\";\npub id := fn(): String #host;\n").ok);
+test.check("pkgB mod", fs.writeText(path.join(isoDir, "pkgB/m/p.lt"), "{ String } := import \"type/string\";\npub id := fn(): String #host;\n").ok);
+test.check("pkgA prov", fs.writeText(path.join(isoDir, "pkgA/builtin/m/p.lt"), "host := import \"lite/host\";\npImpl := fn(): String { \"A\" };\npub provider := fn(): host.ModuleProvider { host.ModuleProvider { meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] }, types = [], fns = [\"id\" = host.liteFn([], \"String\", \"pImpl\")], impls = [] } };\n").ok);
+test.check("pkgB prov", fs.writeText(path.join(isoDir, "pkgB/builtin/m/p.lt"), "host := import \"lite/host\";\npImpl := fn(): String { \"B\" };\npub provider := fn(): host.ModuleProvider { host.ModuleProvider { meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] }, types = [], fns = [\"id\" = host.liteFn([], \"String\", \"pImpl\")], impls = [] } };\n").ok);
+
+isoApp := path.join(isoDir, "app.lts");
+test.check("write iso app", fs.writeText(isoApp, "io := import \"core/io\";\na := import \"./pkgA/m/p\";\nb := import \"./pkgB/m/p\";\nio.outputLine(a.id(), b.id());\n").ok);
+isoTs := compilerTest.compileFile(tsComp, root, [isoApp]);
+test.checkInt("iso TS compile: " + isoTs.stderr, 0, isoTs.status);
+test.checkText("iso TS stdout", "A B\n", compilerTest.checkAndRunTs(root, isoTs.stdout).stdout);
+isoC := compilerTest.compileFile(cComp, root, [isoApp]);
+test.checkInt("iso C compile: " + isoC.stderr, 0, isoC.status);
+test.checkText("iso C stdout", "A B\n", compilerTest.compileAndRunC(isoC.stdout, cc, "").stdout);
+
+/* 5. Rejections across TS and C11. */
+rejDir := path.join(tmpRoot, "rejections");
+test.check("mkdir rej", fs.makeDir(rejDir).ok);
+test.check("mkdir rej/builtin", fs.makeDir(path.join(rejDir, "builtin")).ok);
+
+assertRejDual := fn(label: String, entryPath: String, expectedSub: String): Unit {
+    rTs := compilerTest.compileFile(tsComp, root, [entryPath]);
+    test.checkInt(label + " TS fails", 2, rTs.status);
+    test.check(label + " TS stderr contains '" + expectedSub + "' (got: " + rTs.stderr + ")", rTs.stderr.contains(expectedSub));
+    rC := compilerTest.compileFile(cComp, root, [entryPath]);
+    test.checkInt(label + " C fails", 2, rC.status);
+    test.check(label + " C stderr contains '" + expectedSub + "' (got: " + rC.stderr + ")", rC.stderr.contains(expectedSub));
+};
+
+/* 5a. Direct import of provider file */
+test.check("write direct prov", fs.writeText(path.join(rejDir, "builtin/direct.lt"), "host := import \"lite/host\";\npub provider := fn(): host.ModuleProvider { host.ModuleProvider { meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] }, types = [], fns = [], impls = [] } };\n").ok);
+dirApp := path.join(rejDir, "direct_app.lts");
+test.check("write direct app", fs.writeText(dirApp, "d := import \"./builtin/direct\";\n").ok);
+assertRejDual("direct provider import", dirApp, "cannot import builtin provider file directly");
+
+/* 5b. Missing provider file */
+test.check("write miss mod", fs.writeText(path.join(rejDir, "miss_file.lt"), "{ Int } := import \"type/int\";\npub f := fn(): Int #host;\n").ok);
+missApp := path.join(rejDir, "miss_app.lts");
+test.check("write miss app", fs.writeText(missApp, "m := import \"./miss_file\";\n").ok);
+assertRejDual("missing provider file", missApp, "missing builtin provider file");
+
+/* 5c. Missing pub provider export */
+test.check("write no_prov mod", fs.writeText(path.join(rejDir, "no_prov.lt"), "{ Int } := import \"type/int\";\npub f := fn(): Int #host;\n").ok);
+test.check("write no_prov prov", fs.writeText(path.join(rejDir, "builtin/no_prov.lt"), "x := 1;\n").ok);
+noProvApp := path.join(rejDir, "no_prov_app.lts");
+test.check("write no_prov app", fs.writeText(noProvApp, "m := import \"./no_prov\";\n").ok);
+assertRejDual("missing pub provider", noProvApp, "must export pub provider");
+
+/* 5d. Missing binding */
+test.check("write miss_bind mod", fs.writeText(path.join(rejDir, "miss_bind.lt"), "{ Int } := import \"type/int\";\npub f := fn(): Int #host;\npub g := fn(): Int #host;\n").ok);
+test.check("write miss_bind prov", fs.writeText(path.join(rejDir, "builtin/miss_bind.lt"), "host := import \"lite/host\";\nfImpl := fn(): Int { 1 };\npub provider := fn(): host.ModuleProvider { host.ModuleProvider { meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] }, types = [], fns = [\"f\" = host.liteFn([], \"Int\", \"fImpl\")], impls = [] } };\n").ok);
+missBindApp := path.join(rejDir, "miss_bind_app.lts");
+test.check("write miss_bind app", fs.writeText(missBindApp, "m := import \"./miss_bind\";\n").ok);
+assertRejDual("missing binding", missBindApp, "missing builtin binding for g");
+
+/* 5e. Duplicate map key */
+test.check("write dup mod", fs.writeText(path.join(rejDir, "dup.lt"), "{ Int } := import \"type/int\";\npub f := fn(): Int #host;\n").ok);
+test.check("write dup prov", fs.writeText(path.join(rejDir, "builtin/dup.lt"), "host := import \"lite/host\";\nf1 := fn(): Int { 1 };\nf2 := fn(): Int { 2 };\npub provider := fn(): host.ModuleProvider { host.ModuleProvider { meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] }, types = [], fns = [\"f\" = host.liteFn([], \"Int\", \"f1\"), \"f\" = host.liteFn([], \"Int\", \"f2\")], impls = [] } };\n").ok);
+dupApp := path.join(rejDir, "dup_app.lts");
+test.check("write dup app", fs.writeText(dupApp, "m := import \"./dup\";\n").ok);
+assertRejDual("duplicate binding", dupApp, "duplicate builtin binding for f");
+
+/* 5f. Incompatible contracts: param type, return type, mutability, label */
+test.check("write bad_type mod", fs.writeText(path.join(rejDir, "bad_type.lt"), "{ Int } := import \"type/int\";\npub f := fn(x: Int): Int #host;\n").ok);
+test.check("write bad_type prov", fs.writeText(path.join(rejDir, "builtin/bad_type.lt"), "host := import \"lite/host\";\nfImpl := fn(x: Int): Int { x };\npub provider := fn(): host.ModuleProvider { host.ModuleProvider { meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] }, types = [], fns = [\"f\" = host.liteFn([host.param(\"x\", \"Bool\")], \"Int\", \"fImpl\")], impls = [] } };\n").ok);
+badTypeApp := path.join(rejDir, "bad_type_app.lts");
+test.check("write bad_type app", fs.writeText(badTypeApp, "m := import \"./bad_type\";\n").ok);
+assertRejDual("incompatible param type", badTypeApp, "parameter type mismatch for 'x'");
+
+test.check("write bad_ret mod", fs.writeText(path.join(rejDir, "bad_ret.lt"), "{ Int } := import \"type/int\";\npub f := fn(x: Int): String #host;\n").ok);
+test.check("write bad_ret prov", fs.writeText(path.join(rejDir, "builtin/bad_ret.lt"), "host := import \"lite/host\";\nfImpl := fn(x: Int): String { \"\" };\npub provider := fn(): host.ModuleProvider { host.ModuleProvider { meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] }, types = [], fns = [\"f\" = host.liteFn([host.param(\"x\", \"Int\")], \"Int\", \"fImpl\")], impls = [] } };\n").ok);
+badRetApp := path.join(rejDir, "bad_ret_app.lts");
+test.check("write bad_ret app", fs.writeText(badRetApp, "m := import \"./bad_ret\";\n").ok);
+assertRejDual("incompatible return type", badRetApp, "return type mismatch for f");
+
+test.check("write bad_mut mod", fs.writeText(path.join(rejDir, "bad_mut.lt"), "{ Int } := import \"type/int\";\n{ List } := import \"type/list\";\npub pushZero := fn(xs: mut List<Int>): Int #host;\n").ok);
+test.check("write bad_mut prov", fs.writeText(path.join(rejDir, "builtin/bad_mut.lt"), "host := import \"lite/host\";\npImpl := fn(xs: List<Int>): Int { 0 };\npub provider := fn(): host.ModuleProvider { host.ModuleProvider { meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] }, types = [], fns = [\"pushZero\" = host.liteFn([host.param(\"xs\", \"List<Int>\")], \"Int\", \"pImpl\")], impls = [] } };\n").ok);
+badMutApp := path.join(rejDir, "bad_mut_app.lts");
+test.check("write bad_mut app", fs.writeText(badMutApp, "m := import \"./bad_mut\";\n").ok);
+assertRejDual("incompatible mutability", badMutApp, "mutability mismatch for parameter 'xs'");
+
+test.check("write bad_lbl mod", fs.writeText(path.join(rejDir, "bad_lbl.lt"), "{ Int } := import \"type/int\";\npub f := fn(alpha: Int): Int #host;\n").ok);
+test.check("write bad_lbl prov", fs.writeText(path.join(rejDir, "builtin/bad_lbl.lt"), "host := import \"lite/host\";\nfImpl := fn(beta: Int): Int { beta };\npub provider := fn(): host.ModuleProvider { host.ModuleProvider { meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] }, types = [], fns = [\"f\" = host.liteFn([host.param(\"beta\", \"Int\")], \"Int\", \"fImpl\")], impls = [] } };\n").ok);
+badLblApp := path.join(rejDir, "bad_lbl_app.lts");
+test.check("write bad_lbl app", fs.writeText(badLblApp, "m := import \"./bad_lbl\";\n").ok);
+assertRejDual("incompatible label", badLblApp, "parameter label mismatch");
+
+/* 5g. Unavailable target */
+test.check("write ts_only mod", fs.writeText(path.join(rejDir, "ts_only.lt"), "{ Int } := import \"type/int\";\npub f := fn(): Int #host;\n").ok);
+test.check("write ts_only prov", fs.writeText(path.join(rejDir, "builtin/ts_only.lt"), "host := import \"lite/host\";\nfImpl := fn(): Int { 1 };\npub provider := fn(): host.ModuleProvider { host.ModuleProvider { meta = host.ModuleMeta { targets = [\"ts\"], capabilities = [] }, types = [], fns = [\"f\" = host.fnOf(host.FnProvider { ownerParams = [], owner = \"\", fnParams = [], params = [], result = \"Int\", implKind = host.ImplKind.Lite(\"fImpl\"), targets = [\"ts\"], replaceable = true, effects = host.Effects.Pure, constRefs = [], requires = [] })], impls = [] } };\n").ok);
+tsOnlyApp := path.join(rejDir, "ts_only_app.lts");
+test.check("write ts_only app", fs.writeText(tsOnlyApp, "m := import \"./ts_only\";\n").ok);
+tsOnlyC := compilerTest.compileFile(cComp, root, [tsOnlyApp]);
+test.checkInt("ts_only C fails", 2, tsOnlyC.status);
+test.check("ts_only C err", tsOnlyC.stderr.contains("is not available for target 'c'"));
+
+test.check("write c_only mod", fs.writeText(path.join(rejDir, "c_only.lt"), "{ Int } := import \"type/int\";\npub f := fn(): Int #host;\n").ok);
+test.check("write c_only prov", fs.writeText(path.join(rejDir, "builtin/c_only.lt"), "host := import \"lite/host\";\nfImpl := fn(): Int { 1 };\npub provider := fn(): host.ModuleProvider { host.ModuleProvider { meta = host.ModuleMeta { targets = [\"c\"], capabilities = [] }, types = [], fns = [\"f\" = host.fnOf(host.FnProvider { ownerParams = [], owner = \"\", fnParams = [], params = [], result = \"Int\", implKind = host.ImplKind.Lite(\"fImpl\"), targets = [\"c\"], replaceable = true, effects = host.Effects.Pure, constRefs = [], requires = [] })], impls = [] } };\n").ok);
+cOnlyApp := path.join(rejDir, "c_only_app.lts");
+test.check("write c_only app", fs.writeText(cOnlyApp, "m := import \"./c_only\";\n").ok);
+cOnlyTs := compilerTest.compileFile(tsComp, root, [cOnlyApp]);
+test.checkInt("c_only TS fails", 2, cOnlyTs.status);
+test.check("c_only TS err", cOnlyTs.stderr.contains("is not available for target 'ts'"));
+
+/* 5h. Dependency cycles: self-demand, 2-binding cycle, const-initializer cycle */
+test.check("write self_cyc mod", fs.writeText(path.join(rejDir, "self_cyc.lt"), "{ Int } := import \"type/int\";\npub a := fn(): Int #host;\n").ok);
+test.check("write self_cyc prov", fs.writeText(path.join(rejDir, "builtin/self_cyc.lt"), "host := import \"lite/host\";\naImpl := fn(): Int { 1 };\npub provider := fn(): host.ModuleProvider { host.ModuleProvider { meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] }, types = [], fns = [\"a\" = host.fnOf(host.FnProvider { ownerParams = [], owner = \"\", fnParams = [], params = [], result = \"Int\", implKind = host.ImplKind.Lite(\"aImpl\"), targets = [\"ts\", \"c\"], replaceable = true, effects = host.Effects.Pure, constRefs = [], requires = [\"a\"] })], impls = [] } };\n").ok);
+selfCycApp := path.join(rejDir, "self_cyc_app.lts");
+test.check("write self_cyc app", fs.writeText(selfCycApp, "m := import \"./self_cyc\";\n").ok);
+assertRejDual("self-demand cycle", selfCycApp, "compile-time builtin binding dependency cycle");
+
+test.check("write two_cyc mod", fs.writeText(path.join(rejDir, "two_cyc.lt"), "{ Int } := import \"type/int\";\npub a := fn(): Int #host;\npub b := fn(): Int #host;\n").ok);
+test.check("write two_cyc prov", fs.writeText(path.join(rejDir, "builtin/two_cyc.lt"), "host := import \"lite/host\";\naImpl := fn(): Int { 1 };\nbImpl := fn(): Int { 2 };\npub provider := fn(): host.ModuleProvider { host.ModuleProvider { meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] }, types = [], fns = [\"a\" = host.fnOf(host.FnProvider { ownerParams = [], owner = \"\", fnParams = [], params = [], result = \"Int\", implKind = host.ImplKind.Lite(\"aImpl\"), targets = [\"ts\", \"c\"], replaceable = true, effects = host.Effects.Pure, constRefs = [], requires = [\"b\"] }), \"b\" = host.fnOf(host.FnProvider { ownerParams = [], owner = \"\", fnParams = [], params = [], result = \"Int\", implKind = host.ImplKind.Lite(\"bImpl\"), targets = [\"ts\", \"c\"], replaceable = true, effects = host.Effects.Pure, constRefs = [], requires = [\"a\"] })], impls = [] } };\n").ok);
+twoCycApp := path.join(rejDir, "two_cyc_app.lts");
+test.check("write two_cyc app", fs.writeText(twoCycApp, "m := import \"./two_cyc\";\n").ok);
+assertRejDual("two-binding cycle", twoCycApp, "compile-time builtin binding dependency cycle");
+
+test.check("write const_cyc mod", fs.writeText(path.join(rejDir, "const_cyc.lt"), "{ Int } := import \"type/int\";\npub c := fn(): Int #host;\npub C_INIT := c();\n").ok);
+test.check("write const_cyc prov", fs.writeText(path.join(rejDir, "builtin/const_cyc.lt"), "host := import \"lite/host\";\ncImpl := fn(): Int { 3 };\npub provider := fn(): host.ModuleProvider { host.ModuleProvider { meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] }, types = [], fns = [\"c\" = host.fnOf(host.FnProvider { ownerParams = [], owner = \"\", fnParams = [], params = [], result = \"Int\", implKind = host.ImplKind.Lite(\"cImpl\"), targets = [\"ts\", \"c\"], replaceable = true, effects = host.Effects.Pure, constRefs = [\"C_INIT\"], requires = [] })], impls = [] } };\n").ok);
+constCycApp := path.join(rejDir, "const_cyc_app.lts");
+test.check("write const_cyc app", fs.writeText(constCycApp, "m := import \"./const_cyc\";\n").ok);
+assertRejDual("const initializer cycle", constCycApp, "compile-time builtin binding dependency cycle");
+
+/* 5i. Orphan provider entry rejected when checking declaring module directly as root. */
+orphanMod := path.join(rejDir, "orphan_mod.lt");
+test.check("write orphan mod", fs.writeText(orphanMod, "{ Int } := import \"type/int\";\npub live := fn(): Int #host;\n").ok);
+test.check("write orphan prov", fs.writeText(path.join(rejDir, "builtin/orphan_mod.lt"), "host := import \"lite/host\";\nfImpl := fn(): Int { 1 };\npub provider := fn(): host.ModuleProvider { host.ModuleProvider { meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] }, types = [], fns = [\"live\" = host.liteFn([], \"Int\", \"fImpl\"), \"staleExtra\" = host.liteFn([], \"Int\", \"fImpl\")], impls = [] } };\n").ok);
+assertRejDual("orphan provider binding on direct root check", orphanMod, "orphan builtin provider binding 'staleExtra'");
+
+_rmTmp := fs.remove(tmpRoot);
+test.done("builtin-providers");

@@ -1,0 +1,21 @@
+/* Mirrored builtin provider module for `lib/core/time.lt`. */
+
+host := import "lite/host";
+
+/** Returns the typed host provider descriptors for `lib/core/time.lt`. */
+pub provider := fn(): host.ModuleProvider {
+    host.ModuleProvider {
+        meta = host.ModuleMeta {
+            targets = ["ts", "c"],
+            capabilities = ["clock"],
+        },
+        types = [],
+        fns = [
+            "monotonicNs" = host.linked([], "Int", "lite$timeMonotonicNs"),
+            "epochNs" = host.linked([], "Int", "lite$timeEpochNs"),
+            "sleepMs" = host.linked([host.param("ms", "Int")], "Unit", "lite$timeSleepMs"),
+            "localDate" = host.linked([], "String", "lite$timeLocalDate"),
+        ],
+        impls = [],
+    }
+};

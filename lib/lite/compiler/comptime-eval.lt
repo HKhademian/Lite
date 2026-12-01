@@ -18,6 +18,7 @@ ctx := import "./frontend-context";
 interfaces := import "./interfaces";
 sym := import "./symbol-table";
 generics := import "./generics";
+builtinProvider := import "./builtin-provider";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -125,6 +126,7 @@ CtFnDef := record {
     resultKind: String;
     isHostBuiltin: Bool;
     aliases: List<AliasDecl>;
+    paramRenameMap: String;
 };
 
 /** Registered module source/identity metadata. */
@@ -377,14 +379,14 @@ pub isMutableGlobalRuntime := fn(runtime: String): Bool {
     ctModMutableGlobals.has("$rt:" + runtime)
 };
 
-/** Registers a callable function or type-operation body with the compile-time evaluator. */
-pub registerFnDef := fn(runtime: String, name: String, moduleKey: String, moduleIdentity: String,
+/** Registers a callable function or type-operation body with the compile-time evaluator, including optional formal-parameter rename map. */
+pub registerFnDefWithProvider := fn(runtime: String, name: String, moduleKey: String, moduleIdentity: String,
 source: String, prefix: String, bodyStart: Int, bodyEnd: Int, paramsEncoded: String, paramCount: Int,
-resultKind: String, isHostBuiltin: Bool, aliases: List<AliasDecl>): Unit {
+resultKind: String, isHostBuiltin: Bool, aliases: List<AliasDecl>, paramRenameMap: String): Unit {
     idx := ctFnDefs.length();
     def := CtFnDef {
         =runtime, =name, =moduleKey, =moduleIdentity, =source, =prefix,
-        =bodyStart, =bodyEnd, =paramsEncoded, =paramCount, =resultKind, =isHostBuiltin, =aliases
+        =bodyStart, =bodyEnd, =paramsEncoded, =paramCount, =resultKind, =isHostBuiltin, =aliases, =paramRenameMap
     };
     if ctFnIdxByRt.has(runtime) {
         prev := ctFnIdxByRt.get(runtime);
@@ -400,6 +402,13 @@ resultKind: String, isHostBuiltin: Bool, aliases: List<AliasDecl>): Unit {
     mut indices: List<Int> = if prevList.found { prevList.value } else { [] };
     mut indices.pushBack(idx);
     mut ctFnIdxByModName.set(key, indices);
+};
+
+/** Registers a callable function or type-operation body with the compile-time evaluator. */
+pub registerFnDef := fn(runtime: String, name: String, moduleKey: String, moduleIdentity: String,
+source: String, prefix: String, bodyStart: Int, bodyEnd: Int, paramsEncoded: String, paramCount: Int,
+resultKind: String, isHostBuiltin: Bool, aliases: List<AliasDecl>): Unit {
+    registerFnDefWithProvider(runtime, name, moduleKey, moduleIdentity, source, prefix, bodyStart, bodyEnd, paramsEncoded, paramCount, resultKind, isHostBuiltin, aliases, "");
 };
 
 /** Aliases an already-registered function runtime under `name` inside `moduleKey` for comptime calls on imported functions. */
@@ -1064,6 +1073,10 @@ checkFnDefEffects := fn(defIdx: Int, visited: mut Set<String>): EffectCheckResul
         return EffectCheckResult { pure = false, reason = "unknown function", pos = 0 };
     }
     def := ctFnDefs[defIdx];
+    cycErr := builtinProvider.checkActiveCycleForComptime(def.moduleKey, def.name);
+    if cycErr =!= "" {
+        return EffectCheckResult { pure = false, reason = cycErr, pos = def.bodyStart };
+    }
     if def.isHostBuiltin {
         if isEffectfulHostBuiltin(def.moduleIdentity, def.name) {
             return EffectCheckResult { pure = false, reason = "call to effectful host operation " + def.name, pos = def.bodyStart };
@@ -2322,6 +2335,10 @@ invokeCtFnDefWithTypeArgs := fn(defIdx: Int, explicitTypeArgs: List<String>, arg
         return CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = "unknown compile-time function" };
     }
     def := ctFnDefs[defIdx];
+    cycErr := builtinProvider.checkActiveCycleForComptime(def.moduleKey, def.name);
+    if cycErr =!= "" {
+        return CtOutcome { ok = false, valId = -1, flow = FlowKind.Panic, error = cycErr };
+    }
     if def.isHostBuiltin {
         return evalHostBuiltinCall(def.moduleIdentity, def.name, args, mut budget);
     }
@@ -2438,6 +2455,15 @@ invokeCtFnDefWithTypeArgs := fn(defIdx: Int, explicitTypeArgs: List<String>, arg
         if argId >= 0 {
             boundVal := coerceCtValue(pe.kind, ctPool[argId].kind, cloneValIfContainer(argId, "", mut budget), mut budget);
             mut fnFrame.bindings.pushBack(CtBinding { name = pe.name, valId = boundVal, mutable = pe.isMut, kind = ctPool[boundVal].kind });
+            if def.paramRenameMap =!= "" {
+                loop def.paramRenameMap.split("|") as rpPair {
+                    eqR := rpPair.indexOf("=", 0);
+                    if eqR > 0 and rpPair.slice(eqR + 1, rpPair.length()) == pe.name {
+                        formalNm := rpPair.slice(0, eqR);
+                        mut fnFrame.bindings.pushBack(CtBinding { name = formalNm, valId = boundVal, mutable = pe.isMut, kind = ctPool[boundVal].kind });
+                    }
+                }
+            }
         }
         pi = pi + 1;
     }

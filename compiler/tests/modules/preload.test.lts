@@ -454,6 +454,10 @@ _cpC := proc.run("cp", ["-R", path.join(root, "compiler"), path.join(isoDir, "co
 test.checkInt("cp compiler", 0, _cpC.status);
 _cpL := proc.run("cp", ["-R", path.join(root, "lib"), path.join(isoDir, "lib")], isoDir, emptyEnv, true, "");
 test.checkInt("cp lib", 0, _cpL.status);
+if fs.kind(path.join(root, "builtin")) == fs.FILE_KIND_DIR {
+    _cpB := proc.run("cp", ["-R", path.join(root, "builtin"), path.join(isoDir, "builtin")], isoDir, emptyEnv, true, "");
+    test.checkInt("cp builtin", 0, _cpB.status);
+}
 _lnN := proc.run("ln", ["-s", path.join(root, "igniter"), path.join(isoDir, "igniter")], isoDir, emptyEnv, true, "");
 test.checkInt("ln igniter", 0, _lnN.status);
 _lnCfg := proc.run("ln", ["-s", path.join(root, "config"), path.join(isoDir, "config")], isoDir, emptyEnv, true, "");

@@ -413,6 +413,9 @@ path: String, display: String, identity: String, text: String
         diagLib.fail(importerDisplay, "cannot read imported source " + spec + " (" + code + ")");
     }
     canonPath := rp.path;
+    if pkgLookup.isProviderFilePath(canonPath) {
+        diagLib.fail(importerDisplay, "cannot import builtin provider file directly: " + spec);
+    }
     readRes := readTextCached(canonPath);
     if not readRes.ok {
         if isUtf8DecodeError(readRes.error) {
@@ -532,10 +535,12 @@ quoteJson := fn(s: String): String {
     out.build()
 }
 
-/** Serializes `{ files, edges }` trace JSON from `graph` to `tracePath`. */
+/** Serializes `{ files, edges, providers, selections }` trace JSON from `graph` to `tracePath`. */
 pub writeTraceJson := fn(tracePath: String, graph: frontend.Items): Unit {
     mut fileEntries: List<String> = [];
     mut edgeEntries: List<String> = [];
+    mut providerEntries: List<String> = [];
+    mut selectionEntries: List<String> = [];
     mut loadedPaths: Set<String>;
     loop graph as item {
         if item.kind == frontend.ITEM_KIND_MODULE_LOADED {
@@ -564,9 +569,22 @@ pub writeTraceJson := fn(tracePath: String, graph: frontend.Items): Unit {
                 if hCt.ok { ctHash = hCt.hex; }
             }
             (mut fileEntries).pushBack("{\"path\":" + quoteJson(item.name) + ",\"sha256\":" + quoteJson(ctHash) + ",\"comptime\":true}");
+        } else if item.kind == frontend.ITEM_KIND_PROVIDER_LOADED {
+            var pHash := "missing";
+            if fs.kind(item.name) == fs.FILE_KIND_FILE {
+                hProv := crypto.sha256File(item.name);
+                if hProv.ok { pHash = hProv.hex; }
+            }
+            if not loadedPaths.has(item.name) {
+                mut loadedPaths.add(item.name);
+                (mut fileEntries).pushBack("{\"path\":" + quoteJson(item.name) + ",\"sha256\":" + quoteJson(pHash) + ",\"provider\":true}");
+            }
+            mut providerEntries.pushBack("{\"path\":" + quoteJson(item.name) + ",\"sha256\":" + quoteJson(pHash) + ",\"reads\":" + item.intValue.toText() + "}");
+        } else if item.kind == frontend.ITEM_KIND_BUILTIN_SELECTION {
+            mut selectionEntries.pushBack("{\"module\":" + quoteJson(item.name) + ",\"decl\":" + quoteJson(item.runtime) + ",\"mode\":" + quoteJson(item.code) + ",\"source\":" + quoteJson(item.textValue) + "}");
         }
     }
-    body := "{\"files\":[" + fileEntries.join(",") + "],\"edges\":[" + edgeEntries.join(",") + "]}\n";
+    body := "{\"files\":[" + fileEntries.join(",") + "],\"edges\":[" + edgeEntries.join(",") + "],\"providers\":[" + providerEntries.join(",") + "],\"selections\":[" + selectionEntries.join(",") + "]}\n";
     w := fs.writeText(tracePath, body);
     if not w.ok {
         diagLib.fail("", "cannot write trace file " + tracePath + ": " + w.error);

@@ -16,7 +16,8 @@ isStopBoundary := fn(normDir: String): Bool {
     or normDir == "/private/var/folders"
 };
 
-canonicalizeTarget := fn(p: String): String {
+/** Canonicalizes `p` via `realPath` when available, else normalizes parent `realPath` joined with basename. */
+pub canonicalizeTarget := fn(p: String): String {
     if p == "" { return ""; }
     rp := fs.realPath(p);
     if rp.ok { return path.normalize(rp.path); }
@@ -97,4 +98,103 @@ pub findPackageContextPath := fn(modulePath: String, rootDir: String, projectRoo
     base := path.baseName(modulePath);
     if modulePath == "" or base == "$context.lt" or base == "$preload.lt" { return ""; }
     findUpwardFilePath(modulePath, "$context.lt", rootDir, projectRoot, false, "")
+};
+
+/** True when `filePath` resides inside a package `builtin/` provider directory. */
+pub isProviderFilePath := fn(filePath: String): Bool {
+    if filePath == "" { return false; }
+    canon := canonicalizeTarget(filePath);
+    canon.startsWithAt(0, "builtin/") or canon.indexOf("/builtin/", 0) >= 0
+};
+
+/** Determines the owning package root directory for `modulePath` (even without `$preload.lt`) by checking enclosing `$preload.lt`, `builtin/` directories, `$context.lt`, or `projectRoot`/`rootDir`. */
+pub findOwningPackageRoot := fn(modulePath: String, rootDir: String, projectRoot: String): (packageRoot: String, hasBuiltinDir: Bool) {
+    if modulePath == "" {
+        return (packageRoot = "", hasBuiltinDir = false);
+    }
+    canonMod := canonicalizeTarget(modulePath);
+    normProjRoot := if projectRoot =!= "" { canonicalizeTarget(projectRoot) } else { "" };
+    defCanon := if projectRoot =!= "" {
+        defCand := path.join(projectRoot, "lib/$preload.lt");
+        if fs.kind(defCand) == fs.FILE_KIND_FILE { canonicalizeTarget(defCand) } else { "" }
+    } else {
+        ""
+    };
+    var dir := normalizeStartDir(canonMod);
+    var preloadDir := "";
+    var builtinDir := "";
+    var ctxDir := "";
+    loop true {
+        normDir := path.normalize(dir);
+        if isStopBoundary(normDir) { break; }
+        preCand := path.join(normDir, "$preload.lt");
+        if preloadDir == "" and fs.kind(preCand) == fs.FILE_KIND_FILE {
+            cPre := canonicalizeTarget(preCand);
+            if defCanon == "" or cPre =!= defCanon {
+                preloadDir = normDir;
+            }
+        }
+        bCand := path.join(normDir, "builtin");
+        if builtinDir == "" and fs.kind(bCand) == fs.FILE_KIND_DIR {
+            builtinDir = normDir;
+        }
+        cCand := path.join(normDir, "$context.lt");
+        if ctxDir == "" and fs.kind(cCand) == fs.FILE_KIND_FILE {
+            ctxDir = normDir;
+        }
+        if normProjRoot =!= "" and normDir == normProjRoot {
+            break;
+        }
+        parent := path.parentDir(normDir);
+        if parent == normDir { break; }
+        dir = parent;
+    }
+    if normProjRoot =!= "" and (canonMod == normProjRoot or canonMod.startsWithAt(0, normProjRoot + "/")) {
+        /* Inside distribution projectRoot: prefer a closer non-stdlib package root if found. */
+        stdPrefix := normProjRoot + "/lib/";
+        if canonMod.startsWithAt(0, stdPrefix) {
+            return (packageRoot = normProjRoot, hasBuiltinDir = fs.kind(path.join(normProjRoot, "builtin")) == fs.FILE_KIND_DIR);
+        }
+    }
+    var owner := "";
+    if builtinDir =!= "" and preloadDir =!= "" {
+        owner = if builtinDir.length() >= preloadDir.length() { builtinDir } else { preloadDir };
+    } else if builtinDir =!= "" {
+        owner = builtinDir;
+    } else if preloadDir =!= "" {
+        owner = preloadDir;
+    } else if ctxDir =!= "" {
+        owner = ctxDir;
+    } else if normProjRoot =!= "" and canonMod.startsWithAt(0, normProjRoot + "/") {
+        owner = normProjRoot;
+    } else if rootDir =!= "" {
+        canonRoot := canonicalizeTarget(if fs.kind(rootDir) == fs.FILE_KIND_DIR { rootDir } else { path.parentDir(rootDir) });
+        if canonRoot =!= "" and canonMod.startsWithAt(0, canonRoot + "/") {
+            owner = canonRoot;
+        } else {
+            owner = normalizeStartDir(canonMod);
+        }
+    } else {
+        owner = normalizeStartDir(canonMod);
+    }
+    hasB := owner =!= "" and fs.kind(path.join(owner, "builtin")) == fs.FILE_KIND_DIR;
+    (packageRoot = owner, hasBuiltinDir = hasB)
+};
+
+/** Derives the mirrored `<packageRoot>/builtin/<relPath>` provider path for `modulePath`, distinguishing `lib/x/y.lt` from `x/y.lt`. */
+pub deriveProviderPath := fn(modulePath: String, rootDir: String, projectRoot: String): (packageRoot: String, relPath: String, providerPath: String, hasBuiltinDir: Bool) {
+    if modulePath == "" or isProviderFilePath(modulePath) {
+        return (packageRoot = "", relPath = "", providerPath = "", hasBuiltinDir = false);
+    }
+    canonMod := canonicalizeTarget(modulePath);
+    own := findOwningPackageRoot(canonMod, rootDir, projectRoot);
+    if own.packageRoot == "" {
+        return (packageRoot = "", relPath = "", providerPath = "", hasBuiltinDir = false);
+    }
+    rel := path.relative(own.packageRoot, canonMod);
+    if rel == "" or rel == ".." or rel.startsWithAt(0, "../") or path.isAbsolute(rel) {
+        return (packageRoot = own.packageRoot, relPath = "", providerPath = "", hasBuiltinDir = own.hasBuiltinDir);
+    }
+    prov := path.normalize(path.join(path.join(own.packageRoot, "builtin"), rel));
+    (packageRoot = own.packageRoot, relPath = rel, providerPath = prov, hasBuiltinDir = own.hasBuiltinDir)
 };
