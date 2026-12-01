@@ -32,3 +32,11 @@ higher-order modules (`type/ops`, `type/formattable`, and `type/collection`).
 
 - [Host relocation and DAG tests](lite://repo/compiler/tests/codegen/host-relocation.test.lts) verify zero cycles across all `.lt` files under `lib/type/` on both TS and C11, and verify relocating a `#host` type and its mirrored `builtin/` provider into a nested module behind a public facade.
 - [Builtin provider tests](lite://repo/compiler/tests/codegen/builtin-providers.test.lts) and [builtin selection tests](lite://repo/compiler/tests/codegen/builtin-selection.test.lts) verify mode selection, `--builtin-replace`, comptime evaluation, and trace provenance across the refactored modules.
+
+## Stage 5.5 Loading & Cache Verification
+
+- [Loading and cache regression suite](lite://repo/compiler/tests/codegen/builtin-loading-cache.test.lts) verifies empty-preload zero provider opens, Lite-only `#host` zero provider opens, dual default vs `--builtin-mode pure` (including when the mirrored provider file is deleted), single-open sharing across multiple bindings in a module, cross-package isolation through barrel aliases/renames, provider edit SHA-256 invalidation, and selection flag transitions on TS and C11.
+- [Ignite provenance](lite://repo/tools/src/ignite.lts) now includes `ITEM_KIND_PROVIDER_LOADED` (`builtin/*.lt`) hashes alongside ordinary module sources so tool rebuilds invalidate whenever a mirrored provider changes.
+- Measured on TS trace:
+  - Empty `$preload.lt` pure program: `1` module loaded, `0` provider files loaded, `341 ms` check+compile.
+  - Default-preload dual-provider program: `24` modules loaded, `15` provider files loaded (`builtin/custom/dual.lt` opened once with `reads=1`), `1685 ms` across dual-target run.

@@ -1,0 +1,276 @@
+/* Stage 5.5: On-demand provider loading, cache invalidation, barrel isolation, and loading measurements across TS and C11. */
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+test := import "core/test";
+time := import "core/time";
+json := import "data/json";
+compilerBuild := import "../../../tools/src/internal/compiler-build";
+compilerTest := import "../../../tools/src/internal/compiler-test";
+project := import "../../../tools/src/internal/project";
+{ Bool } := import "type/bool";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+_fmt := import "type/formattable";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+
+selTs := compilerBuild.selectCompilerPath(root, "ts");
+test.check("select TS compiler: " + selTs.error, selTs.ok);
+selC := compilerBuild.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+tsComp := selTs.path;
+cComp := selC.path;
+
+ccProbe := compilerTest.probeCc();
+test.check("cc available", ccProbe.available);
+cc := ccProbe.cc;
+
+tmpRes := fs.makeTempDir("lite-stage55-loading-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+tmpRoot := fs.realPath(tmpRes.path).path;
+
+runDualWithArgs := fn(label: String, argsTs: List<String>, argsC: List<String>, expectedOut: String): Unit {
+    rTs := compilerTest.compileFile(tsComp, root, argsTs);
+    test.checkInt(label + " TS compile: " + rTs.stderr, 0, rTs.status);
+    runTs := compilerTest.checkAndRunTs(root, rTs.stdout);
+    test.checkInt(label + " TS run: " + runTs.stderr, 0, runTs.status);
+    test.checkText(label + " TS stdout", expectedOut, runTs.stdout);
+
+    rC := compilerTest.compileFile(cComp, root, argsC);
+    test.checkInt(label + " C compile: " + rC.stderr, 0, rC.status);
+    runC := compilerTest.compileAndRunC(rC.stdout, cc, "");
+    test.checkInt(label + " C run: " + runC.stderr, 0, runC.status);
+    test.checkText(label + " C stdout", expectedOut, runC.stdout);
+};
+
+countTraceFiles := fn(tracePath: String): (modules: Int, providers: Int) {
+    txt := fs.readText(tracePath).text;
+    fField := json.findField(txt, 0, "files");
+    test.check("trace has files field", fField.found);
+    var mods := 0;
+    var provs := 0;
+    loop json.arrayOffsets(txt, fField.valuePos) as pos {
+        isProv := json.readFieldBool(txt, pos, "provider");
+        if isProv.found and isProv.ok and isProv.value {
+            provs = provs + 1;
+        } else {
+            mods = mods + 1;
+        }
+    }
+    (modules = mods, providers = provs)
+};
+
+findTraceSha := fn(tracePath: String, needlePath: String): String {
+    txt := fs.readText(tracePath).text;
+    fField := json.findField(txt, 0, "files");
+    loop json.arrayOffsets(txt, fField.valuePos) as pos {
+        p := json.readFieldString(txt, pos, "path");
+        s := json.readFieldString(txt, pos, "sha256");
+        if p.found and s.found and p.value.contains(needlePath) {
+            return s.value;
+        }
+    }
+    ""
+};
+
+/* 1. Empty-preload pure program opens zero provider files. */
+emptyDir := path.join(tmpRoot, "empty_pure");
+test.check("mkdir empty_pure", fs.makeDir(emptyDir).ok);
+test.check("write empty $preload.lt", fs.writeText(path.join(emptyDir, "$preload.lt"), "").ok);
+emptyApp := path.join(emptyDir, "pure.lts");
+test.check("write pure.lts", fs.writeText(emptyApp, "x := 1 + 2;\ny := x * 3;\n").ok);
+
+emptyTraceTs := path.join(tmpRoot, "empty_ts.trace.json");
+emptyTraceC := path.join(tmpRoot, "empty_c.trace.json");
+tEmpty0 := time.monotonicNs();
+rEmptyTs := compilerTest.compileFile(tsComp, root, ["--default-int", "Int", "--trace-json", emptyTraceTs, emptyApp]);
+test.checkInt("empty TS compile: " + rEmptyTs.stderr, 0, rEmptyTs.status);
+emptyMs := (time.monotonicNs() - tEmpty0) / 1000000;
+rEmptyC := compilerTest.compileFile(cComp, root, ["--default-int", "Int", "--trace-json", emptyTraceC, emptyApp]);
+test.checkInt("empty C compile: " + rEmptyC.stderr, 0, rEmptyC.status);
+
+emptyCountsTs := countTraceFiles(emptyTraceTs);
+emptyCountsC := countTraceFiles(emptyTraceC);
+test.checkInt("empty TS zero provider opens", 0, emptyCountsTs.providers);
+test.checkInt("empty C zero provider opens", 0, emptyCountsC.providers);
+
+/* 2. Lite-only #host declaration with no builtin dir opens zero provider files. */
+liteOnlyDir := path.join(tmpRoot, "lite_only_host");
+test.check("mkdir lite_only_host", fs.makeDir(liteOnlyDir).ok);
+test.check("mkdir lite_only_host/mod", fs.makeDir(path.join(liteOnlyDir, "mod")).ok);
+test.check("write mod/pure_host.lt", fs.writeText(path.join(liteOnlyDir, "mod/pure_host.lt"), [
+"pub f := fn(x: Int): Int #host { x + 1 };",
+].join("\n")).ok);
+liteOnlyApp := path.join(liteOnlyDir, "main.lts");
+test.check("write lite_only main.lts", fs.writeText(liteOnlyApp, [
+"io := import \"core/io\";",
+"m := import \"./mod/pure_host\";",
+"io.outputLine(m.f(41));",
+].join("\n")).ok);
+liteOnlyTraceTs := path.join(tmpRoot, "lite_only_ts.trace.json");
+liteOnlyTraceC := path.join(tmpRoot, "lite_only_c.trace.json");
+runDualWithArgs("lite_only_host", ["--trace-json", liteOnlyTraceTs, liteOnlyApp], ["--trace-json", liteOnlyTraceC, liteOnlyApp], "42\n");
+test.check("lite-only host has no builtin/mod TS", not fs.readText(liteOnlyTraceTs).text.contains("builtin/mod/pure_host.lt"));
+test.check("lite-only host has no builtin/mod C", not fs.readText(liteOnlyTraceC).text.contains("builtin/mod/pure_host.lt"));
+
+/* 3. Dual declaration default vs pure (including absent provider) + shared provider single open. */
+dualDir := path.join(tmpRoot, "dual_pkg");
+test.check("mkdir dual_pkg", fs.makeDir(dualDir).ok);
+test.check("mkdir dual_pkg/custom", fs.makeDir(path.join(dualDir, "custom")).ok);
+test.check("mkdir dual_pkg/builtin/custom", fs.makeDir(path.join(dualDir, "builtin/custom")).ok);
+test.check("write custom/dual.lt", fs.writeText(path.join(dualDir, "custom/dual.lt"), [
+"pub calcA := fn(x: Int): Int #host { x + 10 };",
+"pub calcB := fn(x: Int): Int #host { x + 20 };",
+].join("\n")).ok);
+dualProvPath := path.join(dualDir, "builtin/custom/dual.lt");
+test.check("write builtin/custom/dual.lt", fs.writeText(dualProvPath, [
+"host := import \"lite/host\";",
+"calcAImpl := fn(x: Int): Int { x + 100 };",
+"calcBImpl := fn(x: Int): Int { x + 200 };",
+"pub provider := fn(): host.ModuleProvider {",
+"    host.ModuleProvider {",
+"        meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] },",
+"        types = [],",
+"        fns = [",
+"            \"calcA\" = host.liteFn([host.param(\"x\", \"Int\")], \"Int\", \"calcAImpl\"),",
+"            \"calcB\" = host.liteFn([host.param(\"x\", \"Int\")], \"Int\", \"calcBImpl\"),",
+"        ],",
+"        impls = [],",
+"    }",
+"};",
+].join("\n")).ok);
+dualApp := path.join(dualDir, "app.lts");
+test.check("write dual app.lts", fs.writeText(dualApp, [
+"io := import \"core/io\";",
+"d := import \"./custom/dual\";",
+"io.outputLine(d.calcA(1), d.calcB(2));",
+].join("\n")).ok);
+
+dualDefTraceTs := path.join(tmpRoot, "dual_def_ts.trace.json");
+dualDefTraceC := path.join(tmpRoot, "dual_def_c.trace.json");
+tDef0 := time.monotonicNs();
+runDualWithArgs("dual_default_shared", ["--trace-json", dualDefTraceTs, dualApp], ["--trace-json", dualDefTraceC, dualApp], "101 202\n");
+defMs := (time.monotonicNs() - tDef0) / 1000000;
+defCountsTs := countTraceFiles(dualDefTraceTs);
+defTxtTs := fs.readText(dualDefTraceTs).text;
+test.check("dual default opens builtin/custom/dual.lt once", defTxtTs.contains("builtin/custom/dual.lt\",\"sha256\"") and defTxtTs.contains("\"reads\":1"));
+
+dualPureTraceTs := path.join(tmpRoot, "dual_pure_ts.trace.json");
+dualPureTraceC := path.join(tmpRoot, "dual_pure_c.trace.json");
+runDualWithArgs("dual_pure_mode", ["--builtin-mode", "pure", "--trace-json", dualPureTraceTs, dualApp], ["--builtin-mode", "pure", "--trace-json", dualPureTraceC, dualApp], "11 22\n");
+test.check("dual pure skips builtin/custom/dual.lt TS", not fs.readText(dualPureTraceTs).text.contains("builtin/custom/dual.lt"));
+test.check("dual pure skips builtin/custom/dual.lt C", not fs.readText(dualPureTraceC).text.contains("builtin/custom/dual.lt"));
+
+/* Delete provider on disk and verify pure mode still compiles and runs. */
+test.check("remove dual provider", fs.remove(dualProvPath).ok);
+dualAbsTraceTs := path.join(tmpRoot, "dual_absent_ts.trace.json");
+dualAbsTraceC := path.join(tmpRoot, "dual_absent_c.trace.json");
+runDualWithArgs("dual_pure_absent_provider", ["--builtin-mode", "pure", "--trace-json", dualAbsTraceTs, dualApp], ["--builtin-mode", "pure", "--trace-json", dualAbsTraceC, dualApp], "11 22\n");
+test.check("dual pure absent has zero builtin/custom/dual.lt", not fs.readText(dualAbsTraceTs).text.contains("builtin/custom/dual.lt"));
+
+/* 4. Cross-package isolation through barrels & renamed imports + provider edit invalidation. */
+isoDir := path.join(tmpRoot, "iso_pkgs");
+test.check("mkdir iso_pkgs", fs.makeDir(isoDir).ok);
+test.check("mkdir pkgA/m", fs.makeDir(path.join(isoDir, "pkgA/m")).ok);
+test.check("mkdir pkgA/builtin/m", fs.makeDir(path.join(isoDir, "pkgA/builtin/m")).ok);
+test.check("mkdir pkgB/m", fs.makeDir(path.join(isoDir, "pkgB/m")).ok);
+test.check("mkdir pkgB/builtin/m", fs.makeDir(path.join(isoDir, "pkgB/builtin/m")).ok);
+test.check("mkdir consumer", fs.makeDir(path.join(isoDir, "consumer")).ok);
+
+test.check("write pkgA/m/p.lt", fs.writeText(path.join(isoDir, "pkgA/m/p.lt"), "pub id := fn(): String #host;\n").ok);
+test.check("write pkgB/m/p.lt", fs.writeText(path.join(isoDir, "pkgB/m/p.lt"), "pub id := fn(): String #host;\n").ok);
+pkgAProv := path.join(isoDir, "pkgA/builtin/m/p.lt");
+pkgBProv := path.join(isoDir, "pkgB/builtin/m/p.lt");
+makeIdProv := fn(tag: String): String {
+    [
+    "host := import \"lite/host\";",
+    "idImpl := fn(): String { \"" + tag + "\" };",
+    "pub provider := fn(): host.ModuleProvider {",
+    "    host.ModuleProvider {",
+    "        meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] },",
+    "        types = [],",
+    "        fns = [\"id\" = host.liteFn([], \"String\", \"idImpl\")],",
+    "        impls = [],",
+    "    }",
+    "};",
+    ].join("\n")
+};
+test.check("write pkgA prov", fs.writeText(pkgAProv, makeIdProv("A")).ok);
+test.check("write pkgB prov", fs.writeText(pkgBProv, makeIdProv("B")).ok);
+
+barrelPath := path.join(isoDir, "consumer/barrel.lt");
+test.check("write consumer/barrel.lt", fs.writeText(barrelPath, [
+"pub { idA = id } := import \"../pkgA/m/p\";",
+"pub { idB = id } := import \"../pkgB/m/p\";",
+].join("\n")).ok);
+isoApp := path.join(isoDir, "consumer/main.lts");
+test.check("write consumer/main.lts", fs.writeText(isoApp, [
+"io := import \"core/io\";",
+"b := import \"./barrel\";",
+"io.outputLine(b.idA(), b.idB());",
+].join("\n")).ok);
+
+isoTrace1 := path.join(tmpRoot, "iso1_ts.trace.json");
+runDualWithArgs("iso_barrel_v1", ["--trace-json", isoTrace1, isoApp], [isoApp], "A B\n");
+shaA1 := findTraceSha(isoTrace1, "pkgA/builtin/m/p.lt");
+test.check("shaA1 non-empty", shaA1 =!= "");
+
+/* Edit pkgA provider and confirm trace SHA-256 and both target outputs update cleanly. */
+test.check("edit pkgA prov", fs.writeText(pkgAProv, makeIdProv("A2")).ok);
+isoTrace2 := path.join(tmpRoot, "iso2_ts.trace.json");
+runDualWithArgs("iso_barrel_v2", ["--trace-json", isoTrace2, isoApp], [isoApp], "A2 B\n");
+shaA2 := findTraceSha(isoTrace2, "pkgA/builtin/m/p.lt");
+test.check("shaA2 changed", shaA2 =!= "" and shaA2 =!= shaA1);
+
+/* 5. Selection change (default -> pure -> replace -> default) updates trace selections and outputs on TS and C11. */
+selDir := path.join(tmpRoot, "sel_pkg");
+test.check("mkdir sel_pkg", fs.makeDir(selDir).ok);
+test.check("mkdir sel_pkg/mod", fs.makeDir(path.join(selDir, "mod")).ok);
+test.check("mkdir sel_pkg/builtin/mod", fs.makeDir(path.join(selDir, "builtin/mod")).ok);
+test.check("write sel mod/s.lt", fs.writeText(path.join(selDir, "mod/s.lt"), "pub val := fn(): Int #host { 1 };\n").ok);
+test.check("write sel builtin/mod/s.lt", fs.writeText(path.join(selDir, "builtin/mod/s.lt"), [
+"host := import \"lite/host\";",
+"vImpl := fn(): Int { 2 };",
+"pub provider := fn(): host.ModuleProvider {",
+"    host.ModuleProvider { meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] }, types = [], fns = [\"val\" = host.liteFn([], \"Int\", \"vImpl\")], impls = [] }",
+"};",
+].join("\n")).ok);
+repProv := path.join(selDir, "rep_s.lt");
+test.check("write sel rep_s.lt", fs.writeText(repProv, [
+"host := import \"lite/host\";",
+"vImpl := fn(): Int { 3 };",
+"pub provider := fn(): host.ModuleProvider {",
+"    host.ModuleProvider { meta = host.ModuleMeta { targets = [\"ts\", \"c\"], capabilities = [] }, types = [], fns = [\"val\" = host.liteFn([], \"Int\", \"vImpl\")], impls = [] }",
+"};",
+].join("\n")).ok);
+selApp := path.join(selDir, "main.lts");
+test.check("write sel main.lts", fs.writeText(selApp, "io := import \"core/io\";\ns := import \"./mod/s\";\nio.outputLine(s.val());\n").ok);
+
+sTr1 := path.join(tmpRoot, "sel1.trace.json");
+sTr2 := path.join(tmpRoot, "sel2.trace.json");
+sTr3 := path.join(tmpRoot, "sel3.trace.json");
+sTr4 := path.join(tmpRoot, "sel4.trace.json");
+runDualWithArgs("sel_default_1", ["--trace-json", sTr1, selApp], [selApp], "2\n");
+runDualWithArgs("sel_pure_2", ["--trace-json", sTr2, "--builtin-mode", "pure", selApp], ["--builtin-mode", "pure", selApp], "1\n");
+runDualWithArgs("sel_replace_3", ["--trace-json", sTr3, "--builtin-replace", "mod/s:val=" + repProv, selApp], ["--builtin-replace", "mod/s:val=" + repProv, selApp], "3\n");
+runDualWithArgs("sel_default_4", ["--trace-json", sTr4, selApp], [selApp], "2\n");
+
+test.check("sel1 trace builtin", fs.readText(sTr1).text.contains("\"decl\":\"val\",\"mode\":\"builtin\",\"source\":\"builtin:"));
+test.check("sel2 trace pure", fs.readText(sTr2).text.contains("\"decl\":\"val\",\"mode\":\"pure\",\"source\":\"pure\""));
+test.check("sel3 trace replace", fs.readText(sTr3).text.contains("\"decl\":\"val\",\"mode\":\"builtin\",\"source\":\"replace:"));
+test.check("sel4 trace back to builtin", fs.readText(sTr4).text.contains("\"decl\":\"val\",\"mode\":\"builtin\",\"source\":\"builtin:"));
+
+io.outputLine("stage55-measurements: empty_mods=" + emptyCountsTs.modules.toText() +
+" empty_provs=" + emptyCountsTs.providers.toText() +
+" empty_ms=" + emptyMs.toText() +
+" default_mods=" + defCountsTs.modules.toText() +
+" default_provs=" + defCountsTs.providers.toText() +
+" default_dual_ms=" + defMs.toText());
+
+_rmTmp := fs.remove(tmpRoot);
+test.done("builtin-loading-cache");

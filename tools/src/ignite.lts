@@ -372,7 +372,7 @@ artSha: String, canonSource: String, graph: frontend.Items, fallbackFromC: Bool
     (mut depJson).pushBack("    {\n      \"path\": " + json.quoteString(hostFs.displaySourcePath(canonSource, rootDir)) + ",\n      \"sha256\": " + json.quoteString(rootSha.hex) + "\n    }");
 
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_LOADED {
+        if item.kind == frontend.ITEM_KIND_MODULE_LOADED or item.kind == frontend.ITEM_KIND_PROVIDER_LOADED {
             rpDep := fs.realPath(item.name);
             cDep := if rpDep.ok { rpDep.path } else { item.name };
             if not seenPaths.has(cDep) {
