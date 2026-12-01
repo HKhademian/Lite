@@ -189,3 +189,35 @@ sites. In [the integer module](lite://repo/lib/type/int.lt), `Int` aliases
 `SignedInt64`. In [the float module](lite://repo/lib/type/float.lt),
 `Float` aliases `Float64`. Moving default selection away from lexical
 aliases remains part of Phase 5.
+
+## Phase 4 type-member baseline
+
+The TS and C11 compilers at `0d91f0de` passed the
+[type-operation](lite://repo/compiler/tests/codegen/type-operations.test.lts),
+[generic type-operation](lite://repo/compiler/tests/codegen/type-operations-generics.test.lts),
+[core type-operation](lite://repo/compiler/tests/codegen/core-type-operations.test.lts),
+[owner-dependent property](lite://repo/compiler/tests/codegen/phase21-owner-comptime-props.test.lts),
+and [associated-type](lite://repo/compiler/tests/codegen/phase18-hardening.test.lts)
+suites.
+
+One additional probe defined a `Read` conformance with `Item := Int`.
+A bounded generic function returned `T.Item` and its result was assigned
+to `Owner.Item`. Both targets emitted a program that printed `42`.
+Directly declaring `Owner.Item := alias Int` or
+`Owner.Item := record { value: Int; }` and using that type failed at
+the member reference with `type Owner has no associated type Item`.
+A namespace-qualified `owner.Owner.Item` produced the same diagnostic
+when the imported record had no such member. A generic operation on
+`Box<T, N>` using `Self<T, N>` in its receiver failed with the historical
+receiver-generic diagnostic, even though its owner pattern already
+declared both binders.
+
+A lexical scan for a first parameter repeating the attached owner
+found no matches in `lib/`, `tools/`, `samples/`, or `language/`.
+The maintained [type-operation fixtures](lite://repo/compiler/tests/codegen/type-operations.test.lts)
+contain five matches. They cover `P.createFrom` and `Box<T>.createFrom`
+as type-qualified functions and `P.$getIndex` as a rejected hook
+signature. The receiver-classification change must preserve the
+type-qualified calls and recheck the hook diagnostic. The scan covers
+direct owner spellings and leaves equivalent transparent aliases for
+semantic testing.

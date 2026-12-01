@@ -429,6 +429,8 @@ associated types can follow the inventory.
 
 ### Stage 0. Establish the current dot-access baseline
 
+[TS and C11 type-member baseline](lite://repo/compiler/reports/type-owned-declarations-baseline.md#phase-4-type-member-baseline).
+
 1. Verify the existing attached operation and static property tests and the
    associated-type projection cases. Include both a concrete associated
    type and a constrained generic projection.
