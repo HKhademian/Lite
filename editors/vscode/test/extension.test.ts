@@ -4,7 +4,12 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { parseLiteDiagnostics, resolveLiteExecutable } from '../src/helpers.ts';
+import {
+  parseLiteCompletions,
+  parseLiteDefinition,
+  parseLiteDiagnostics,
+  resolveLiteExecutable,
+} from '../src/helpers.ts';
 
 const extRoot = dirname(import.meta.dirname);
 const repoRoot = dirname(dirname(extRoot));
@@ -15,6 +20,46 @@ test('parseLiteDiagnostics extracts 0-based line, column, and message', () => {
     { line: 4, column: 9, message: 'unknown value io' },
     { line: 0, column: 1, message: 'unexpected token' },
   ]);
+});
+
+test('parseLiteCompletions and parseLiteDefinition parse semantic query JSON payloads', () => {
+  const items = parseLiteCompletions(
+    JSON.stringify({
+      ok: true,
+      context: 'type',
+      owner: 'PriorityQueue<Int, Int>',
+      elapsedMs: 4,
+      items: [{ label: 'Entry', kind: 'type', detail: 'PriorityQueue<Int, Int>.Entry', file: 'lib/ds/heap.lt', line: 57, column: 22 }],
+    }),
+  );
+  assert.deepEqual(items, [
+    { label: 'Entry', kind: 'type', detail: 'PriorityQueue<Int, Int>.Entry', file: 'lib/ds/heap.lt', line: 57, column: 22 },
+  ]);
+  assert.deepEqual(parseLiteCompletions('invalid'), []);
+
+  const def = parseLiteDefinition(
+    JSON.stringify({
+      ok: true,
+      found: true,
+      name: 'Entry',
+      kind: 'type',
+      detail: 'PriorityQueue<Int, Int>.Entry',
+      file: '/repo/lib/ds/heap.lt',
+      line: 57,
+      column: 22,
+      elapsedMs: 5,
+    }),
+  );
+  assert.deepEqual(def, {
+    found: true,
+    name: 'Entry',
+    kind: 'type',
+    detail: 'PriorityQueue<Int, Int>.Entry',
+    file: '/repo/lib/ds/heap.lt',
+    line: 57,
+    column: 22,
+  });
+  assert.equal(parseLiteDefinition('{"ok":true,"found":false}'), undefined);
 });
 
 test('resolveLiteExecutable prefers explicit config, then workspace ./bin/lite, then PATH', () => {
@@ -30,5 +75,7 @@ test('built dist/vscode/extension.js exists and has valid JavaScript syntax', ()
   execFileSync(process.execPath, ['--check', builtPath]);
   const src = readFileSync(builtPath, 'utf8');
   assert(src.includes('registerDocumentFormattingEditProvider'));
+  assert(src.includes('registerCompletionItemProvider'));
+  assert(src.includes('registerDefinitionProvider'));
   assert(src.includes('createDiagnosticCollection'));
 });

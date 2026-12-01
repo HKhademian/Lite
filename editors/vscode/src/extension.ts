@@ -2,7 +2,12 @@
 import { execFile, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
-import { parseLiteDiagnostics, resolveLiteExecutable } from './helpers.ts';
+import {
+  parseLiteCompletions,
+  parseLiteDefinition,
+  parseLiteDiagnostics,
+  resolveLiteExecutable,
+} from './helpers.ts';
 
 type VscodeTextDocument = Readonly<{
   languageId: string;
@@ -81,6 +86,74 @@ function formatDocument(document: VscodeTextDocument): Promise<unknown[]> {
   });
 }
 
+type VscodePosition = Readonly<{
+  line: number;
+  character: number;
+}>;
+
+function runQueryCommand(document: VscodeTextDocument, args: readonly string[]): Promise<string> {
+  return new Promise((resolve) => {
+    if (document.languageId !== 'lite' || document.uri.scheme !== 'file') {
+      resolve('');
+      return;
+    }
+    const { command, cwd } = getLiteCommand(document);
+    const child = spawn(command, [...args], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+    const stdout: Buffer[] = [];
+    child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
+    child.on('error', () => resolve(''));
+    child.on('close', (code) => {
+      if (code !== 0) {
+        resolve('');
+        return;
+      }
+      resolve(Buffer.concat(stdout).toString('utf8'));
+    });
+    child.stdin.end(document.getText());
+  });
+}
+
+function completionKindToVscode(kind: string): number {
+  switch (kind) {
+    case 'type': return vscode.CompletionItemKind.Struct;
+    case 'method': return vscode.CompletionItemKind.Method;
+    case 'function': return vscode.CompletionItemKind.Function;
+    case 'field': return vscode.CompletionItemKind.Field;
+    case 'const': return vscode.CompletionItemKind.Constant;
+    default: return vscode.CompletionItemKind.Text;
+  }
+}
+
+async function provideCompletions(document: VscodeTextDocument, position: VscodePosition): Promise<unknown[]> {
+  const raw = await runQueryCommand(document, [
+    'check',
+    '--complete',
+    `${position.line + 1}:${position.character + 1}`,
+    '--stdin',
+    document.uri.fsPath,
+  ]);
+  return parseLiteCompletions(raw).map((item) => {
+    const entry = new vscode.CompletionItem(item.label, completionKindToVscode(item.kind));
+    if (item.detail !== '') entry.detail = item.detail;
+    return entry;
+  });
+}
+
+async function provideDefinition(document: VscodeTextDocument, position: VscodePosition): Promise<unknown | undefined> {
+  const raw = await runQueryCommand(document, [
+    'check',
+    '--definition',
+    `${position.line + 1}:${position.character + 1}`,
+    '--stdin',
+    document.uri.fsPath,
+  ]);
+  const def = parseLiteDefinition(raw);
+  if (def === undefined) return undefined;
+  const line = Math.max(0, def.line - 1);
+  const col = Math.max(0, def.column - 1);
+  return new vscode.Location(vscode.Uri.file(def.file), new vscode.Position(line, col));
+}
+
 export function activate(context: VscodeContext): void {
   const diagnostics = vscode.languages.createDiagnosticCollection('lite');
   context.subscriptions.push(diagnostics);
@@ -103,6 +176,16 @@ export function activate(context: VscodeContext): void {
     vscode.languages.registerDocumentFormattingEditProvider('lite', {
       provideDocumentFormattingEdits(doc: VscodeTextDocument) {
         return formatDocument(doc);
+      },
+    }),
+    vscode.languages.registerCompletionItemProvider('lite', {
+      provideCompletionItems(doc: VscodeTextDocument, pos: VscodePosition) {
+        return provideCompletions(doc, pos);
+      },
+    }, '.'),
+    vscode.languages.registerDefinitionProvider('lite', {
+      provideDefinition(doc: VscodeTextDocument, pos: VscodePosition) {
+        return provideDefinition(doc, pos);
       },
     }),
     vscode.commands.registerCommand('lite.checkFile', () => {

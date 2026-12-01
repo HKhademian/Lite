@@ -4611,9 +4611,36 @@ pub findTypeMemberByDeclId := fn(declId: String): Int {
     if found.found { found.value } else { -1 }
 };
 
+/** Returns the number of registered `TypeMemberDecl` entries. */
+pub typeMemberCount := fn(): Int {
+    typeMembers.length()
+};
+
 /** Returns the registered `TypeMemberDecl` at `idx`. */
 pub getTypeMember := fn(idx: Int): TypeMemberDecl {
     typeMembers[idx]
+};
+
+/** Returns true when registered type member `idx` is visible under `aliases` and matches `ownerKind`. */
+pub matchTypeMemberForQuery := fn(idx: Int, ownerKind: String, aliases: List<AliasDecl>): (matched: Bool, displayOwner: String) {
+    if idx < 0 or idx >= typeMembers.length() {
+        return (matched = false, displayOwner = "");
+    }
+    m := typeMembers[idx];
+    if m.scopeId =!= "" {
+        return (matched = false, displayOwner = "");
+    }
+    if not m.isPub and m.moduleKey =!= "" {
+        return (matched = false, displayOwner = "");
+    }
+    if m.isScopedAlias and findAlias(aliases, "$typemember:" + m.declId) < 0 {
+        return (matched = false, displayOwner = "");
+    }
+    var mut binds: Map<String, String>;
+    if not matchTypeMemberOwner(m, ownerKind, "", mut binds) {
+        return (matched = false, displayOwner = "");
+    }
+    (matched = true, displayOwner = displayKind(ownerKind))
 };
 
 /** Returns all registered indices for attached member name `memberName`. */

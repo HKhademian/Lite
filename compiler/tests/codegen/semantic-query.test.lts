@@ -1,0 +1,173 @@
+/* Tests for compiler-backed semantic queries (`lite/compiler/query`: member completion & Go to Definition). */
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+test := import "core/test";
+json := import "data/json";
+query := import "lite/compiler/query";
+project := import "../../../tools/src/internal/project";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+
+findItemPos := fn(payload: String, label: String, kind: String): Int {
+    itemsF := json.findField(payload, 0, "items");
+    if not itemsF.found { return -1; }
+    loop json.arrayOffsets(payload, itemsF.valuePos) as pos {
+        if json.readFieldString(payload, pos, "label").value == label and
+        json.readFieldString(payload, pos, "kind").value == kind {
+            return pos;
+        }
+    }
+    -1
+};
+
+hasLabel := fn(payload: String, label: String): Bool {
+    itemsF := json.findField(payload, 0, "items");
+    if not itemsF.found { return false; }
+    loop json.arrayOffsets(payload, itemsF.valuePos) as pos {
+        if json.readFieldString(payload, pos, "label").value == label {
+            return true;
+        }
+    }
+    false
+};
+
+/* Helper finding the 1-based line containing `needle` in `filePath`. */
+lineOfNeedle := fn(filePath: String, needle: String): Int {
+    r := fs.readText(filePath);
+    if not r.ok { return 0; }
+    idx := r.text.indexOf(needle, 0);
+    if idx < 0 { return 0; }
+    var ln := 1;
+    var i := 0;
+    loop i < idx {
+        if r.text.at(i) == "\n" { ln = ln + 1; }
+        i = i + 1;
+    }
+    ln
+};
+
+tmpDirRes := fs.makeTempDir("lite-semantic-query-");
+test.check("makeTempDir: " + tmpDirRes.error, tmpDirRes.ok);
+tmpDir := tmpDirRes.path;
+
+mainVirtual := path.join(root, "compiler/tests/codegen/__query_probe__.lts");
+
+/* 1. Unfinished IntPriorityQueue. in expression context */
+src1 := "{ IntPriorityQueue } := import \"ds/heap\";\nIntPriorityQueue.";
+q1 := query.completeAt(mainVirtual, src1, 2, 18, root, root);
+test.check("q1 valid json: " + q1, json.validate(q1).ok);
+e1Pos := findItemPos(q1, "Entry", "type");
+test.check("q1 offers Entry type", e1Pos >= 0);
+test.checkText("q1 Entry detail", "PriorityQueue<Int, Int>.Entry", json.readFieldString(q1, e1Pos, "detail").value);
+test.check("q1 offers create static fn in expr context", findItemPos(q1, "create", "function") >= 0);
+el1 := json.readFieldInt(q1, 0, "elapsedMs");
+test.check("q1 measures elapsedMs >= 0", el1.found and el1.ok and el1.value >= 0);
+
+/* 2. Unfinished x: IntPriorityQueue. in type annotation context omits non-type ops */
+src2 := "{ IntPriorityQueue } := import \"ds/heap\";\nx: IntPriorityQueue.";
+q2 := query.completeAt(mainVirtual, src2, 2, 21, root, root);
+test.check("q2 valid json", json.validate(q2).ok);
+test.checkText("q2 classifies type context", "type", json.readFieldString(q2, 0, "context").value);
+e2Pos := findItemPos(q2, "Entry", "type");
+test.check("q2 offers Entry type", e2Pos >= 0);
+test.checkText("q2 Entry detail", "PriorityQueue<Int, Int>.Entry", json.readFieldString(q2, e2Pos, "detail").value);
+test.check("q2 omits non-type op create", not hasLabel(q2, "create"));
+
+/* 3. Unfinished pq. instance completion lists fields and instance operations */
+src3 := "{ IntPriorityQueue } := import \"ds/heap\";\nmut pq := IntPriorityQueue.create(4);\npq.";
+q3 := query.completeAt(mainVirtual, src3, 3, 4, root, root);
+test.check("q3 valid json", json.validate(q3).ok);
+test.checkText("q3 classifies instance context", "instance", json.readFieldString(q3, 0, "context").value);
+test.check("q3 offers field prios", findItemPos(q3, "prios", "field") >= 0);
+test.check("q3 offers field items", findItemPos(q3, "items", "field") >= 0);
+test.check("q3 offers field cap", findItemPos(q3, "cap", "field") >= 0);
+test.check("q3 offers method push", findItemPos(q3, "push", "method") >= 0);
+test.check("q3 offers method pop", findItemPos(q3, "pop", "method") >= 0);
+test.check("q3 offers method peek", findItemPos(q3, "peek", "method") >= 0);
+test.check("q3 offers method count", findItemPos(q3, "count", "method") >= 0);
+test.check("q3 offers method isEmpty", findItemPos(q3, "isEmpty", "method") >= 0);
+test.check("q3 offers method isFull", findItemPos(q3, "isFull", "method") >= 0);
+test.check("q3 offers method clear", findItemPos(q3, "clear", "method") >= 0);
+
+/* 4. Unfinished Interner. */
+src4 := "{ Interner } := import \"ds/intern\";\nInterner.";
+q4 := query.completeAt(mainVirtual, src4, 2, 10, root, root);
+test.check("q4 valid json", json.validate(q4).ok);
+s4Pos := findItemPos(q4, "Stats", "type");
+test.check("q4 offers Stats", s4Pos >= 0);
+test.checkText("q4 Stats detail", "Interner.Stats", json.readFieldString(q4, s4Pos, "detail").value);
+test.check("q4 offers create", findItemPos(q4, "create", "function") >= 0);
+test.check("q4 offers stats", findItemPos(q4, "stats", "method") >= 0);
+
+/* 5. Multi-file barrel re-export completion & privacy filtering */
+_wOrig := fs.writeText(path.join(tmpDir, "orig.lt"),
+"{ String } := import \"type/string\";\n" +
+"pub OrigIface := interface { label: fn(self: Self): String; };\n"
+);
+ownerPath := path.join(tmpDir, "owner.lt");
+_wOwner := fs.writeText(ownerPath,
+"orig := import \"./orig\";\n" +
+"{ Int } := import \"type/int\";\n" +
+"pub Box := record<T: Type> { val: T; };\n" +
+"pub Box<T>.Iface := alias orig.OrigIface;\n" +
+"pub Box<T>.Code := distinct Int;\n" +
+"pub Box<T>.SubEnum := enum<U: Type> { Empty, Pair(T, U) };\n" +
+"Box<T>.PrivType := alias Int;\n" +
+"Box<T>.privOp := fn(self: Self): T { self.val };\n"
+);
+_wBarrel := fs.writeText(path.join(tmpDir, "barrel.lt"),
+"pub { Box } := import \"./owner\";\n"
+);
+barrelClient := path.join(tmpDir, "client.lts");
+
+src5 := "{ Box } := import \"./barrel\";\n{ Int } := import \"type/int\";\nBox<Int>.";
+q5 := query.completeAt(barrelClient, src5, 3, 10, root, tmpDir);
+test.check("q5 valid json", json.validate(q5).ok);
+test.check("q5 lists public Iface", findItemPos(q5, "Iface", "type") >= 0);
+test.check("q5 lists public Code", findItemPos(q5, "Code", "type") >= 0);
+test.check("q5 lists public SubEnum", findItemPos(q5, "SubEnum", "type") >= 0);
+test.check("q5 omits private PrivType", not hasLabel(q5, "PrivType"));
+test.check("q5 omits private privOp", not hasLabel(q5, "privOp"));
+
+/* 6-9. Go to Definition across IntPriorityQueue.Entry, Interner.Stats, barrel Box<Int>.Iface, and pq.pop */
+heapFile := path.join(root, "lib/ds/heap.lt");
+internFile := path.join(root, "lib/ds/intern.lt");
+
+def6Src := "{ IntPriorityQueue } := import \"ds/heap\";\nx: IntPriorityQueue.Entry = IntPriorityQueue.Entry { priority = 1, item = 2 };\n";
+d6 := query.definitionAt(mainVirtual, def6Src, 2, 22, root, root);
+test.check("d6 found: " + d6, json.readFieldBool(d6, 0, "found").value);
+test.check("d6 points to lib/ds/heap.lt", json.readFieldString(d6, 0, "file").value.endsWith("lib/ds/heap.lt"));
+test.checkInt("d6 exact line", lineOfNeedle(heapFile, "pub PriorityQueue<P: Type<Comparable>, T: Type>.Entry"), json.readFieldInt(d6, 0, "line").value);
+
+def7Src := "{ Interner } := import \"ds/intern\";\ns: Interner.Stats = Interner.Stats { uniqueCount = 0, totalChars = 0, internCalls = 0, hitCalls = 0 };\n";
+d7 := query.definitionAt(mainVirtual, def7Src, 2, 14, root, root);
+test.check("d7 found: " + d7, json.readFieldBool(d7, 0, "found").value);
+test.check("d7 points to lib/ds/intern.lt", json.readFieldString(d7, 0, "file").value.endsWith("lib/ds/intern.lt"));
+test.checkInt("d7 exact line", lineOfNeedle(internFile, "pub Interner.Stats := record"), json.readFieldInt(d7, 0, "line").value);
+
+def8Src := "{ Box } := import \"./barrel\";\n{ Int } := import \"type/int\";\nu := fn(x: Box<Int>.Iface): Int { 0 };\n";
+d8 := query.definitionAt(barrelClient, def8Src, 3, 21, root, tmpDir);
+test.check("d8 found: " + d8, json.readFieldBool(d8, 0, "found").value);
+test.check("d8 points to owner.lt", json.readFieldString(d8, 0, "file").value.endsWith("owner.lt"));
+test.checkInt("d8 exact line", lineOfNeedle(ownerPath, "pub Box<T>.Iface := alias"), json.readFieldInt(d8, 0, "line").value);
+
+def9Src := "{ IntPriorityQueue } := import \"ds/heap\";\nmut pq := IntPriorityQueue.create(4);\nres := mut pq.pop();\n";
+d9 := query.definitionAt(mainVirtual, def9Src, 3, 16, root, root);
+test.check("d9 found: " + d9, json.readFieldBool(d9, 0, "found").value);
+test.check("d9 points to lib/ds/heap.lt", json.readFieldString(d9, 0, "file").value.endsWith("lib/ds/heap.lt"));
+test.checkInt("d9 exact line", lineOfNeedle(heapFile, "pub PriorityQueue<P: Type<Comparable>, T: Type>.pop"), json.readFieldInt(d9, 0, "line").value);
+
+io.outputLine("semantic-query latency ms: q1=" + el1.value.toText()
++ " q3=" + json.readFieldInt(q3, 0, "elapsedMs").value.toText()
++ " q5=" + json.readFieldInt(q5, 0, "elapsedMs").value.toText()
++ " d8=" + json.readFieldInt(d8, 0, "elapsedMs").value.toText());
+
+_rm := fs.remove(tmpDir);
+test.done("semantic-query");

@@ -221,7 +221,7 @@ rootDirForGraph := fn(graph: frontend.Items): String {
 }
 
 /** Returns the unique encoded module key assigned to `path`. */
-moduleKeyForPath := fn(graph: frontend.Items, path: String): String {
+pub moduleKeyForPath := fn(graph: frontend.Items, path: String): String {
     loop graph as item {
         if item.kind == frontend.ITEM_KIND_MODULE_VISITED and item.name == path { return item.textValue; }
     }
