@@ -1,0 +1,39 @@
+/* Mirrored builtin provider module for `lib/type/soa.lt`. */
+
+host := import "lite/host";
+{ List } := import "type/list";
+
+/** Returns the typed host provider descriptors for `lib/type/soa.lt`. */
+pub provider := fn(): host.ModuleProvider {
+    emptyParams: List<host.ParamSpec> = [];
+    host.ModuleProvider {
+        meta = host.ModuleMeta {
+            targets = ["ts", "c"],
+            capabilities = ["heap_alloc"],
+        },
+        types = [
+            "SoA" = host.familyType(["R: Type"], "SoA"),
+        ],
+        fns = [
+            "SoA.create" = host.opLinked(["R: Type"], "SoA<R>", emptyParams, "Self", "lite$core$soa$create:v1"),
+            "SoA.withCapacity" = host.opLinked(["R: Type"], "SoA<R>", [host.param("cap", "Int")], "Self", "lite$core$soa$withCapacity:v1"),
+            "SoA.length" = host.opLinked(["R: Type"], "SoA<R>", [host.param("values", "Self")], "Int", "lite$core$soa$length:v1"),
+            "SoA.isEmpty" = host.opLinked(["R: Type"], "SoA<R>", [host.param("values", "Self")], "Bool", "lite$core$soa$isEmpty:v1"),
+            "SoA.reserve" = host.opLinked(["R: Type"], "SoA<R>", [host.mutParam("values", "Self"), host.param("minCap", "Int")], "Unit", "lite$core$soa$reserve:v1"),
+            "SoA.clear" = host.opLinked(["R: Type"], "SoA<R>", [host.mutParam("values", "Self")], "Unit", "lite$core$soa$clear:v1"),
+            "SoA.pushBack" = host.opLinked(["R: Type"], "SoA<R>", [host.mutParam("values", "Self"), host.param("row", "R")], "Unit", "lite$core$soa$pushBack:v1"),
+            "SoA.popBack" = host.opLinked(["R: Type"], "SoA<R>", [host.mutParam("values", "Self")], "R", "lite$core$soa$popBack:v1"),
+            "SoA.swapRemove" = host.opLinked(["R: Type"], "SoA<R>", [host.mutParam("values", "Self"), host.param("index", "Int")], "R", "lite$core$soa$swapRemove:v1"),
+            "SoA.get" = host.opLinked(["R: Type"], "SoA<R>", [host.param("values", "Self"), host.param("index", "Int")], "R", "lite$core$soa$get:v1"),
+            "SoA.set" = host.opLinked(["R: Type"], "SoA<R>", [host.mutParam("values", "Self"), host.param("index", "Int"), host.param("row", "R")], "Unit", "lite$core$soa$set:v1"),
+            "SoA.$getIndex" = host.opLinked(["R: Type"], "SoA<R>", [host.param("values", "Self"), host.param("index", "Int")], "R", "lite$core$soa$get:v1"),
+            "SoA.$setIndex" = host.opLinked(["R: Type"], "SoA<R>", [host.mutParam("values", "Self"), host.param("index", "Int"), host.param("row", "R")], "Unit", "lite$core$soa$set:v1"),
+            "SoA.uncheckedGet" = host.opLinked(["R: Type"], "SoA<R>", [host.param("values", "Self"), host.param("index", "Int")], "R", "lite$core$soa$uncheckedGet:v1"),
+            "SoA.uncheckedSet" = host.opLinked(["R: Type"], "SoA<R>", [host.mutParam("values", "Self"), host.param("index", "Int"), host.param("row", "R")], "Unit", "lite$core$soa$uncheckedSet:v1"),
+        ],
+        impls = [
+            host.hostImpl(["R: Type"], "SoA<R>", "Index<Int, R>", "$hostimpl:Index"),
+            host.hostImpl(["R: Type"], "SoA<R>", "IndexMut<Int, R>", "$hostimpl:IndexMut"),
+        ],
+    }
+};

@@ -1,0 +1,28 @@
+/* Mirrored builtin provider module for `lib/type/rc.lt`. */
+
+host := import "lite/host";
+
+/** Returns the typed host provider descriptors for `lib/type/rc.lt`. */
+pub provider := fn(): host.ModuleProvider {
+    host.ModuleProvider {
+        meta = host.ModuleMeta {
+            targets = ["ts", "c"],
+            capabilities = ["heap_alloc"],
+        },
+        types = [
+            "Rc" = host.familyType(["T: Type"], "Rc"),
+        ],
+        fns = [
+            "Rc.create" = host.opLinked(["T: Type"], "Rc<T>", [host.param("value", "T")], "Self", "lite$core$rc$create:v1"),
+            "Rc.get" = host.opLinked(["T: Type"], "Rc<T>", [host.param("r", "Self")], "T", "lite$core$rc$get:v1"),
+            "Rc.share" = host.opLinked(["T: Type"], "Rc<T>", [host.param("r", "Self")], "Self", "lite$core$rc$share:v1"),
+            "Rc.isEmpty" = host.opLinked(["T: Type"], "Rc<T>", [host.param("r", "Self")], "Bool", "lite$core$rc$isEmpty:v1"),
+            "Rc.strongCount" = host.opLinked(["T: Type"], "Rc<T>", [host.param("r", "Self")], "Int", "lite$core$rc$strongCount:v1"),
+            "Rc.ptrEqual" = host.opLinked(["T: Type"], "Rc<T>", [host.param("a", "Self"), host.param("b", "Self")], "Bool", "lite$core$rc$ptrEqual:v1"),
+            "Rc.makeUnique" = host.opLinked(["T: Type"], "Rc<T>", [host.mutParam("r", "Self")], "Unit", "lite$core$rc$makeUnique:v1"),
+            "Rc.replace" = host.opLinked(["T: Type"], "Rc<T>", [host.mutParam("r", "Self"), host.param("value", "T")], "Unit", "lite$core$rc$replace:v1"),
+            "Rc.reset" = host.opLinked(["T: Type"], "Rc<T>", [host.mutParam("r", "Self")], "Unit", "lite$core$rc$reset:v1"),
+        ],
+        impls = [],
+    }
+};

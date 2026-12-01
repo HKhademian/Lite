@@ -4190,7 +4190,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             (aEntry.target.startsWithAt(0, "@hosttype:") or aEntry.target.startsWithAt(0, "@hosttypegen:")) {
                 if moduleIdentity.startsWithAt(0, "lite.type.") or builtinProvider.currentModuleAllowsHostProviders() {
                     isGenPre := aEntry.target.startsWithAt(0, "@hosttypegen:");
-                    preHostGen := if isGenPre { aEntry.target.slice(13, aEntry.target.length()) } else { "" };
+                    preHostGen := "";
                     resHost := resolveHostTypeWithProvider(moduleIdentity, aEntry.name, isGenPre, preHostGen, aliases);
                     if resHost.ok {
                         aliases[aiIdx] = (name = aEntry.name, target = resHost.target, at = aEntry.at, end = aEntry.end, depth = 0);

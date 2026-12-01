@@ -1,0 +1,71 @@
+/* Mirrored builtin provider module for `lib/type/simd.lt`. */
+
+host := import "lite/host";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+/** Returns the typed host provider descriptors for `lib/type/simd.lt`. */
+pub provider := fn(): host.ModuleProvider {
+    emptyStrs: List<String> = [];
+    emptyParams: List<host.ParamSpec> = [];
+    host.ModuleProvider {
+        meta = host.ModuleMeta {
+            targets = ["ts", "c"],
+            capabilities = ["simd"],
+        },
+        types = [
+            "Simd" = host.familyType(["T: Type", "N: Int"], "Simd"),
+            "SimdNative" = host.familyType(["T: Type"], "SimdNative"),
+        ],
+        fns = [
+            "Simd.splat" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("value", "T")], "Self", "lite$core$simd$splat:v1"),
+            "Simd.fromArray" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("values", "[T; N]")], "Self", "lite$core$simd$fromArray:v1"),
+            "Simd.load" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("slice", "sliceLib.Slice<T>"), host.param("offset", "Int")], "Self", "lite$core$simd$load:v1"),
+            "Simd.nativeLanes" = host.fnOf(host.FnProvider {
+                ownerParams = emptyStrs,
+                owner = "Simd",
+                fnParams = ["T: Type"],
+                params = emptyParams,
+                result = "Int",
+                implKind = host.ImplKind.Linked("lite$core$simd$nativeLanes:v1"),
+                targets = ["ts", "c"],
+                replaceable = false,
+                effects = host.Effects.HostEffect,
+                constRefs = emptyStrs,
+                requires = emptyStrs,
+            }),
+            "Simd.lanes" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("v", "Self")], "Int", "lite$core$simd$lanes:v1"),
+            "Simd.toArray" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("v", "Self")], "[T; N]", "lite$core$simd$toArray:v1"),
+            "Simd.get" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("v", "Self"), host.param("index", "Int")], "T", "lite$core$simd$get:v1"),
+            "Simd.$getIndex" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("v", "Self"), host.param("index", "Int")], "T", "lite$core$simd$get:v1"),
+            "Simd.withLane" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("v", "Self"), host.param("index", "Int"), host.param("value", "T")], "Self", "lite$core$simd$withLane:v1"),
+            "Simd.store" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("v", "Self"), host.mutParam("dst", "sliceLib.Slice<T>"), host.param("offset", "Int")], "Unit", "lite$core$simd$store:v1"),
+            "Simd.add" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("a", "Self"), host.param("b", "Self")], "Self", "lite$core$simd$add:v1"),
+            "Simd.sub" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("a", "Self"), host.param("b", "Self")], "Self", "lite$core$simd$sub:v1"),
+            "Simd.mul" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("a", "Self"), host.param("b", "Self")], "Self", "lite$core$simd$mul:v1"),
+            "Simd.div" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("a", "Self"), host.param("b", "Self")], "Self", "lite$core$simd$div:v1"),
+            "Simd.neg" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("v", "Self")], "Self", "lite$core$simd$neg:v1"),
+            "Simd.abs" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("v", "Self")], "Self", "lite$core$simd$abs:v1"),
+            "Simd.min" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("a", "Self"), host.param("b", "Self")], "Self", "lite$core$simd$min:v1"),
+            "Simd.max" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("a", "Self"), host.param("b", "Self")], "Self", "lite$core$simd$max:v1"),
+            "Simd.wrappingAdd" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("a", "Self"), host.param("b", "Self")], "Self", "lite$core$simd$wrappingAdd:v1"),
+            "Simd.wrappingSub" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("a", "Self"), host.param("b", "Self")], "Self", "lite$core$simd$wrappingSub:v1"),
+            "Simd.wrappingMul" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("a", "Self"), host.param("b", "Self")], "Self", "lite$core$simd$wrappingMul:v1"),
+            "Simd.bitAnd" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("a", "Self"), host.param("b", "Self")], "Self", "lite$core$simd$bitAnd:v1"),
+            "Simd.bitOr" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("a", "Self"), host.param("b", "Self")], "Self", "lite$core$simd$bitOr:v1"),
+            "Simd.bitXor" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("a", "Self"), host.param("b", "Self")], "Self", "lite$core$simd$bitXor:v1"),
+            "Simd.bitNot" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("v", "Self")], "Self", "lite$core$simd$bitNot:v1"),
+            "Simd.fma" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("a", "Self"), host.param("b", "Self"), host.param("c", "Self")], "Self", "lite$core$simd$fma:v1"),
+            "Simd.sqrt" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("v", "Self")], "Self", "lite$core$simd$sqrt:v1"),
+            "Simd.reduceAdd" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("v", "Self")], "T", "lite$core$simd$reduceAdd:v1"),
+            "Simd.wrappingReduceAdd" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("v", "Self")], "T", "lite$core$simd$wrappingReduceAdd:v1"),
+            "Simd.reduceMin" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("v", "Self")], "T", "lite$core$simd$reduceMin:v1"),
+            "Simd.reduceMax" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("v", "Self")], "T", "lite$core$simd$reduceMax:v1"),
+            "Simd.dot" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("a", "Self"), host.param("b", "Self")], "T", "lite$core$simd$dot:v1"),
+            "Simd.select" = host.opLinked(["T: Type", "N: Int"], "Simd<T, N>", [host.param("whenTrue", "Self"), host.param("whenFalse", "Self"), host.param("mask", "[Bool; N]")], "Self", "lite$core$simd$select:v1"),
+        ],
+        impls = [
+            host.hostImpl(["T: Type", "N: Int"], "Simd<T, N>", "Index<Int, T>", "$hostimpl:Index"),
+        ],
+    }
+};

@@ -1,0 +1,29 @@
+/* Mirrored builtin provider module for `lib/type/slice.lt`. */
+
+host := import "lite/host";
+
+/** Returns the typed host provider descriptors for `lib/type/slice.lt`. */
+pub provider := fn(): host.ModuleProvider {
+    host.ModuleProvider {
+        meta = host.ModuleMeta {
+            targets = ["ts", "c"],
+            capabilities = [],
+        },
+        types = [
+            "Slice" = host.familyType(["T: Type"], "Slice"),
+        ],
+        fns = [
+            "Slice.length" = host.opLinked(["T: Type"], "Slice<T>", [host.param("values", "Self")], "Int", "lite$core$slice$length:v1"),
+            "Slice.$getIndex" = host.opLinked(["T: Type"], "Slice<T>", [host.param("values", "Self"), host.param("index", "Int")], "T", "lite$core$slice$getIndex:v1"),
+            "Slice.$setIndex" = host.opLinked(["T: Type"], "Slice<T>", [host.mutParam("values", "Self"), host.param("index", "Int"), host.param("value", "T")], "Unit", "lite$core$slice$setIndex:v1"),
+            "Slice.uncheckedGet" = host.opLinked(["T: Type"], "Slice<T>", [host.param("values", "Self"), host.param("index", "Int")], "T", "lite$core$slice$uncheckedGet:v1"),
+            "Slice.uncheckedSet" = host.opLinked(["T: Type"], "Slice<T>", [host.mutParam("values", "Self"), host.param("index", "Int"), host.param("value", "T")], "Unit", "lite$core$slice$uncheckedSet:v1"),
+            "Slice.splitAt" = host.opLinked(["T: Type"], "Slice<T>", [host.param("values", "Self"), host.param("mid", "Int")], "(left: Self, right: Self)", "lite$core$slice$splitAt:v1"),
+            "Slice.toList" = host.opLinked(["T: Type"], "Slice<T>", [host.param("values", "Self")], "List<T>", "lite$core$slice$toList:v1"),
+        ],
+        impls = [
+            host.hostImpl(["T: Type"], "Slice<T>", "Index<Int, T>", "$hostimpl:Index"),
+            host.hostImpl(["T: Type"], "Slice<T>", "IndexMut<Int, T>", "$hostimpl:IndexMut"),
+        ],
+    }
+};

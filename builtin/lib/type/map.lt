@@ -1,0 +1,35 @@
+/* Mirrored builtin provider module for `lib/type/map.lt`. */
+
+host := import "lite/host";
+
+/** Returns the typed host provider descriptors for `lib/type/map.lt`. */
+pub provider := fn(): host.ModuleProvider {
+    host.ModuleProvider {
+        meta = host.ModuleMeta {
+            targets = ["ts", "c"],
+            capabilities = ["heap_alloc"],
+        },
+        types = [
+            "Map" = host.familyType(["K: Type", "V: Type"], "Map"),
+        ],
+        fns = [
+            "Map.set" = host.opLinked(["K: Type", "V: Type"], "Map<K, V>", [host.mutParam("entries", "Self"), host.param("key", "K"), host.param("value", "V")], "Unit", "lite$core$map$set:v1"),
+            "Map.get" = host.opLinked(["K: Type", "V: Type"], "Map<K, V>", [host.param("entries", "Self"), host.param("key", "K")], "(found: Bool, value: V)", "lite$core$map$get:v1"),
+            "Map.getOr" = host.opLinked(["K: Type", "V: Type"], "Map<K, V>", [host.param("entries", "Self"), host.param("key", "K"), host.param("fallback", "V")], "V", "lite$core$map$getOr:v1"),
+            "Map.has" = host.opLinked(["K: Type", "V: Type"], "Map<K, V>", [host.param("entries", "Self"), host.param("key", "K")], "Bool", "lite$core$map$has:v1"),
+            "Map.remove" = host.opLinked(["K: Type", "V: Type"], "Map<K, V>", [host.mutParam("entries", "Self"), host.param("key", "K")], "Bool", "lite$core$map$remove:v1"),
+            "Map.size" = host.opLinked(["K: Type", "V: Type"], "Map<K, V>", [host.param("entries", "Self")], "Int", "lite$core$map$size:v1"),
+            "Map.clear" = host.opLinked(["K: Type", "V: Type"], "Map<K, V>", [host.mutParam("entries", "Self")], "Unit", "lite$core$map$clear:v1"),
+            "Map.keys" = host.opLinked(["K: Type", "V: Type"], "Map<K, V>", [host.param("entries", "Self")], "List<K>", "lite$core$map$keys:v1"),
+            "Map.values" = host.opLinked(["K: Type", "V: Type"], "Map<K, V>", [host.param("entries", "Self")], "List<V>", "lite$core$map$values:v1"),
+            "Map.$getIndex" = host.opLinked(["K: Type", "V: Type"], "Map<K, V>", [host.param("entries", "Self"), host.param("key", "K")], "V", "lite$core$map$getIndex:v1"),
+            "Map.$setIndex" = host.opLinked(["K: Type", "V: Type"], "Map<K, V>", [host.mutParam("entries", "Self"), host.param("key", "K"), host.param("value", "V")], "Unit", "lite$core$map$set:v1"),
+        ],
+        impls = [
+            host.hostImpl(["K: Type", "V: Type"], "Map<K, V>", "Index<K, V>", "$hostimpl:Index"),
+            host.hostImpl(["K: Type", "V: Type"], "Map<K, V>", "IndexMut<K, V>", "$hostimpl:IndexMut"),
+            host.hostImpl(["K: Type", "V: Type"], "Map<K, V>", "Cloneable", "$hostimpl:Cloneable"),
+            host.hostImpl(["K: Type", "V: Type"], "Map<K, V>", "Defaultable", "$hostimpl:Defaultable"),
+        ],
+    }
+};

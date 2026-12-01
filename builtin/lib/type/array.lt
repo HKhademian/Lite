@@ -1,0 +1,29 @@
+/* Mirrored builtin provider module for `lib/type/array.lt`. */
+
+host := import "lite/host";
+
+/** Returns the typed host provider descriptors for `lib/type/array.lt`. */
+pub provider := fn(): host.ModuleProvider {
+    host.ModuleProvider {
+        meta = host.ModuleMeta {
+            targets = ["ts", "c"],
+            capabilities = [],
+        },
+        types = [
+            "Array" = host.familyType(["T: Type", "N: Int"], "Array"),
+        ],
+        fns = [
+            "Array.length" = host.opLinked(["T: Type", "N: Int"], "Array<T, N>", [host.param("values", "Self")], "Int", "lite$core$array$length:v1"),
+            "Array.$getIndex" = host.opLinked(["T: Type", "N: Int"], "Array<T, N>", [host.param("values", "Self"), host.param("index", "Int")], "T", "lite$core$array$getIndex:v1"),
+            "Array.$setIndex" = host.opLinked(["T: Type", "N: Int"], "Array<T, N>", [host.mutParam("values", "Self"), host.param("index", "Int"), host.param("value", "T")], "Unit", "lite$core$array$setIndex:v1"),
+            "Array.uncheckedGet" = host.opLinked(["T: Type", "N: Int"], "Array<T, N>", [host.param("values", "Self"), host.param("index", "Int")], "T", "lite$core$array$uncheckedGet:v1"),
+            "Array.uncheckedSet" = host.opLinked(["T: Type", "N: Int"], "Array<T, N>", [host.mutParam("values", "Self"), host.param("index", "Int"), host.param("value", "T")], "Unit", "lite$core$array$uncheckedSet:v1"),
+        ],
+        impls = [
+            host.hostImpl(["T: Type", "N: Int"], "[T; N]", "Index<Int, T>", "$hostimpl:Index"),
+            host.hostImpl(["T: Type", "N: Int"], "[T; N]", "IndexMut<Int, T>", "$hostimpl:IndexMut"),
+            host.hostImpl(["T: Type", "N: Int"], "[T; N]", "Cloneable", "$hostimpl:Cloneable"),
+            host.hostImpl(["T: Type", "N: Int"], "[T; N]", "Defaultable", "$hostimpl:Defaultable"),
+        ],
+    }
+};

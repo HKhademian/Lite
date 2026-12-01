@@ -274,7 +274,15 @@ pub isMigratedProviderIdentity := fn(moduleIdentity: String): Bool {
     moduleIdentity == "lite.type.uint.v1" or
     moduleIdentity == "lite.type.float.v1" or
     moduleIdentity == "lite.type.string.v1" or
-    moduleIdentity == "lite.type.ops.v1"
+    moduleIdentity == "lite.type.ops.v1" or
+    moduleIdentity == "lite.type.array.v1" or
+    moduleIdentity == "lite.type.map.v1" or
+    moduleIdentity == "lite.type.set.v1" or
+    moduleIdentity == "lite.type.slice.v1" or
+    moduleIdentity == "lite.type.rc.v1" or
+    moduleIdentity == "lite.type.simd.v1" or
+    moduleIdentity == "lite.type.soa.v1" or
+    moduleIdentity == "lite.ds.arena.v1"
 };
 
 stripLiteExt := fn(p: String): String {
@@ -2252,7 +2260,7 @@ providerPath: String
     /* Match owner pattern (e.g. List<T> vs List<String> vs List<Byte> -> List<UnsignedInt8>). */
     var resolvedOwnerSelf := selfTarget;
     if fp.owner =!= "" {
-        if selfTarget == "$BuiltinFamily:" + fp.owner {
+        if selfTarget == "$Family:" + fp.owner or selfTarget == "$BuiltinFamily:" + fp.owner {
             resolvedOwnerSelf = selfTarget;
         } else {
             oRes := types.canResolveTypeAt(fp.owner, 0, providerPath, aliases, ownerGenRes.csv, emptySeen, 32);
@@ -2729,7 +2737,7 @@ pub resolveTypeBinding := fn(typeName: String, hasGenericParams: Bool, genericPa
             pendingConstsCsv = "", activeReqKey = ""
         };
     }
-    if hasGenericParams {
+    if hasGenericParams and genericParamsCsv =!= "" {
         expS := if genericParamsCsv =!= "" { types.splitParamSpecs(genericParamsCsv) } else {
             eS: List<(name: String, kind: String)> = [];
             eS
