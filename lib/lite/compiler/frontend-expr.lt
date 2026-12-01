@@ -7757,10 +7757,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                     syntax.scanBracketEnd(source, afterItemName, prefix) >= 0 and
                     (syntax.isSingleEquals(source, syntax.skipTrivia(source, syntax.scanBracketEnd(source, afterItemName, prefix), prefix)) or
                     syntax.compoundAssignOp(source, syntax.skipTrivia(source, syntax.scanBracketEnd(source, afterItemName, prefix), prefix)).width > 0) and
-                    (hasIndexHook(blockLocals[sym.localIndex(blockLocals, itemName)].kind, "$setIndex", functions) or
-                    hasIndexHook(blockLocals[sym.localIndex(blockLocals, itemName)].kind, "$getIndex", functions) or
-                    hasInterfaceIndexImpl(target, blockLocals[sym.localIndex(blockLocals, itemName)].kind, true) or
-                    hasInterfaceIndexImpl(target, blockLocals[sym.localIndex(blockLocals, itemName)].kind, false))
+                    hasAnyIndexContract(target, blockLocals[sym.localIndex(blockLocals, itemName)].kind, functions)
                 }) {
                     isStatement = true;
                     entry := if isDotItemStmt {
@@ -7774,52 +7771,37 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                     idxCompOp := syntax.compoundAssignOp(source, afterBrk);
                     opWidth := if idxCompOp.width > 0 { idxCompOp.width } else { 1 };
                     kStart := syntax.skipTrivia(source, afterItemName + 1, prefix);
-                    var setHook := resolveIndexHookOp(target, source, itemStart, prefix, entry.kind, "$setIndex", functions, params, inferMode);
-                    var keyParsed := if setHook.found {
-                        parseBinaryCtx(target, source, kStart, prefix, blockLocals, functions, params, currentName, setHook.keyKind, 0, ctxs, bodyDepth, inferMode, "", blockAliases)
+                    var setOp := resolveIndexOp(target, source, itemStart, prefix, entry.kind, "", true, functions, params, inferMode);
+                    keyParsed := if setOp.found {
+                        parseBinaryCtx(target, source, kStart, prefix, blockLocals, functions, params, currentName, setOp.keyKind, 0, ctxs, bodyDepth, inferMode, "", blockAliases)
                     } else {
                         kp := parseBinaryCtx(target, source, kStart, prefix, blockLocals, functions, params, currentName, "", 0, ctxs, bodyDepth, inferMode, "", blockAliases);
-                        if not setHook.found and kp.kind =!= "" {
-                            setHook = resolveInterfaceIndexImpl(target, source, itemStart, prefix, entry.kind, kp.kind, true, functions, inferMode);
+                        if kp.kind =!= "" {
+                            setOp = resolveIndexOp(target, source, itemStart, prefix, entry.kind, kp.kind, true, functions, params, inferMode);
                         }
                         kp
                     };
                     if inferMode { blockMarkers = ctx.collectParsedMarkers(blockMarkers, keyParsed); }
-                    if not setHook.found {
+                    if not setOp.found {
                         syntax.failAt(source, itemStart, prefix, "type " + types.displayKind(entry.kind) + " does not define $setIndex or IndexMut for index assignment");
                     }
-                    canMutateHook := if types.isArrayKind(entry.kind) { entry.mutable or entry.writable } else { entry.writable };
-                    if not canMutateHook {
-                        syntax.failAt(source, itemStart, prefix, "cannot mutate read-only value " + itemName + " via index assignment");
-                    }
-                    sliceBorrows.checkCanMutateBinding(blockLocals, entry.runtime, itemName, source, itemStart, prefix);
-                    var getHookRuntime := "";
-                    if idxCompOp.width > 0 {
-                        var getHook := resolveIndexHookOp(target, source, itemStart, prefix, entry.kind, "$getIndex", functions, params, inferMode);
-                        if not getHook.found {
-                            getHook = resolveInterfaceIndexImpl(target, source, itemStart, prefix, entry.kind, keyParsed.kind, false, functions, inferMode);
-                        }
-                        if not getHook.found {
-                            syntax.failAt(source, itemStart, prefix, "compound index assignment requires both Index and IndexMut on " + types.displayKind(entry.kind));
-                        }
-                        if not types.isCompatibleKind(getHook.keyKind, setHook.keyKind) or not types.isCompatibleKind(setHook.valKind, getHook.valKind) {
-                            syntax.failAt(source, itemStart, prefix, "incompatible Index and IndexMut types for compound index assignment on " + types.displayKind(entry.kind));
-                        }
-                        getHookRuntime = getHook.runtime;
-                    }
-                    if not types.isCompatibleKind(setHook.keyKind, keyParsed.kind) {
-                        syntax.failAt(source, kStart, prefix, "index must be " + types.displayKind(setHook.keyKind) + ", got " + types.displayKind(keyParsed.kind));
+                    checkIndexMutationGrant(source, itemStart, prefix, blockLocals, entry, itemName);
+                    getHookRuntime := if idxCompOp.width > 0 {
+                        resolveCompoundIndexRead(target, source, itemStart, prefix, entry.kind, setOp.keyKind, setOp.valKind, keyParsed.kind, functions, params, inferMode)
+                    } else { "" };
+                    if not types.isCompatibleKind(setOp.keyKind, keyParsed.kind) {
+                        syntax.failAt(source, kStart, prefix, "index must be " + types.displayKind(setOp.keyKind) + ", got " + types.displayKind(keyParsed.kind));
                     }
                     closePos := syntax.expectSymbol(source, syntax.skipTrivia(source, keyParsed.next, prefix), "]", prefix);
                     opPos := syntax.skipTrivia(source, closePos, prefix);
                     vStart := syntax.skipTrivia(source, opPos + opWidth, prefix);
-                    valParsed := parseBinaryCtx(target, source, vStart, prefix, blockLocals, functions, params, currentName, setHook.valKind, 0, ctxs, bodyDepth, inferMode, "", blockAliases);
+                    valParsed := parseBinaryCtx(target, source, vStart, prefix, blockLocals, functions, params, currentName, setOp.valKind, 0, ctxs, bodyDepth, inferMode, "", blockAliases);
                     if inferMode { blockMarkers = ctx.collectParsedMarkers(blockMarkers, valParsed); }
-                    if not types.isCompatibleKind(setHook.valKind, valParsed.kind) {
-                        syntax.failAt(source, vStart, prefix, "assigned value must be " + types.displayKind(setHook.valKind) + ", got " + types.displayKind(valParsed.kind));
+                    if not types.isCompatibleKind(setOp.valKind, valParsed.kind) {
+                        syntax.failAt(source, vStart, prefix, "assigned value must be " + types.displayKind(setOp.valKind) + ", got " + types.displayKind(valParsed.kind));
                     }
-                    kCode := ctx.assignValueCode(target, setHook.keyKind, keyParsed.kind, keyParsed.code);
-                    stmtCode := emitHookIndexAssignCode(target, source, opPos, prefix, entry, setHook.runtime, getHookRuntime, setHook.keyKind, setHook.valKind, kCode, idxCompOp.baseOp, valParsed);
+                    kCode := ctx.assignValueCode(target, setOp.keyKind, keyParsed.kind, keyParsed.code);
+                    stmtCode := emitHookIndexAssignCode(target, source, opPos, prefix, entry, setOp.runtime, getHookRuntime, setOp.keyKind, setOp.valKind, kCode, idxCompOp.baseOp, valParsed);
                     if target == ir.TARGET_TS and not inferMode and not blockExits {
                         trace.checkTraceSafety(source, itemStart, prefix, stmtCode, currentName, -1, blockLocals, functions, emptyFuturesHere, emptyItemsHere);
                     }
@@ -12998,6 +12980,57 @@ parseSetIntrinsicCall := fn(target: String, source: String, argOpen: Int, opName
     hasCode := if sTag =!= "" { sTag + "_has(" + s.code + ", " + valCode + ")" } else { "((" + s.code + ").has(" + valCode + "))" };
     ctx.withMarkers((kind = ir.VALUE_KIND_BOOL, code = hasCode,
     intValue = 0, textValue = "", constant = false, next = close), markers)
+};
+
+/** True when `kind` supports indexing via either `$getIndex`/`$setIndex` hooks or `Index`/`IndexMut` interfaces. */
+pub hasAnyIndexContract := fn(target: String, kind: String, functions: List<FunctionInfo>): Bool {
+    hasIndexHook(kind, "$setIndex", functions) or
+    hasIndexHook(kind, "$getIndex", functions) or
+    hasInterfaceIndexImpl(target, kind, true) or
+    hasInterfaceIndexImpl(target, kind, false)
+};
+
+/** Resolves a read (`isMut = false`) or write (`isMut = true`) indexing operation uniformly across `$getIndex`/`$setIndex` hooks and `Index`/`IndexMut` conformances. */
+pub resolveIndexOp := fn(target: String, source: String, errPos: Int, prefix: String,
+receiverKind: String, keyKind: String, isMut: Bool, functions: List<FunctionInfo>, params: List<String>, inferMode: Bool): (found: Bool, runtime: String, keyKind: String, valKind: String, resultKind: String, requiresMut: Bool, isInterface: Bool) {
+    opName := if isMut { "$setIndex" } else { "$getIndex" };
+    if keyKind =!= "$Range" {
+        hookRes := resolveIndexHookOp(target, source, errPos, prefix, receiverKind, opName, functions, params, inferMode);
+        if hookRes.found {
+            return (found = true, runtime = hookRes.runtime, keyKind = hookRes.keyKind, valKind = hookRes.valKind,
+            resultKind = hookRes.resultKind, requiresMut = isMut and not types.isArrayKind(receiverKind), isInterface = false);
+        }
+    }
+    if keyKind =!= "" {
+        ifaceRes := resolveInterfaceIndexImpl(target, source, errPos, prefix, receiverKind, keyKind, isMut, functions, inferMode);
+        if ifaceRes.found {
+            return (found = true, runtime = ifaceRes.runtime, keyKind = ifaceRes.keyKind, valKind = ifaceRes.valKind,
+            resultKind = ifaceRes.resultKind, requiresMut = isMut, isInterface = true);
+        }
+    }
+    (found = false, runtime = "", keyKind = "", valKind = "", resultKind = "", requiresMut = false, isInterface = false)
+};
+
+/** Validates mutability and borrowed-slice lease grants for an indexed write on local `entry`. */
+pub checkIndexMutationGrant := fn(source: String, errPos: Int, prefix: String, locals: List<Local>, entry: Local, name: String): Unit {
+    canMutateHook := if types.isArrayKind(entry.kind) { entry.mutable or entry.writable } else { entry.writable };
+    if not canMutateHook {
+        syntax.failAt(source, errPos, prefix, "cannot mutate read-only value " + name + " via index assignment");
+    }
+    sliceBorrows.checkCanMutateBinding(locals, entry.runtime, name, source, errPos, prefix);
+};
+
+/** Resolves and validates the read half of a compound index assignment (`recv[key] op= val`) via the shared index resolver. */
+pub resolveCompoundIndexRead := fn(target: String, source: String, errPos: Int, prefix: String,
+receiverKind: String, setKeyKind: String, setValKind: String, actualKeyKind: String, functions: List<FunctionInfo>, params: List<String>, inferMode: Bool): String {
+    getOp := resolveIndexOp(target, source, errPos, prefix, receiverKind, actualKeyKind, false, functions, params, inferMode);
+    if not getOp.found {
+        syntax.failAt(source, errPos, prefix, "compound index assignment requires both Index and IndexMut on " + types.displayKind(receiverKind));
+    }
+    if not types.isCompatibleKind(getOp.keyKind, setKeyKind) or not types.isCompatibleKind(setValKind, getOp.valKind) {
+        syntax.failAt(source, errPos, prefix, "incompatible Index and IndexMut types for compound index assignment on " + types.displayKind(receiverKind));
+    }
+    getOp.runtime
 };
 
 /** True when `kind` has a `$getIndex` or `$setIndex` operator hook registered in `functions`. */
@@ -20869,9 +20902,9 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
         } else if postPosition < source.length() and source.at(postPosition) == "[" {
             isSliceBrk := isBracketRangeSlice(source, postPosition, prefix);
             var getHook := if not isSliceBrk {
-                resolveIndexHookOp(target, source, postPosition, prefix, left.kind, "$getIndex", functions, params, inferMode)
+                resolveIndexOp(target, source, postPosition, prefix, left.kind, "", false, functions, params, inferMode)
             } else {
-                (found = false, runtime = "", keyKind = "", valKind = "", resultKind = "")
+                (found = false, runtime = "", keyKind = "", valKind = "", resultKind = "", requiresMut = false, isInterface = false)
             };
             var preParsedKey := (kind = "", code = "", intValue = 0, textValue = "", constant = false, next = postPosition + 1);
             var hasPreParsedKey := false;
@@ -20879,7 +20912,7 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                 idxSt := syntax.skipTrivia(source, postPosition + 1, prefix);
                 preParsedKey = parseBinaryCtx(target, source, idxSt, prefix, locals, functions, params, currentName, "", 0, ctxs, iifeDepth, inferMode, "", aliases);
                 hasPreParsedKey = true;
-                getHook = resolveInterfaceIndexImpl(target, source, postPosition, prefix, left.kind, preParsedKey.kind, false, functions, inferMode);
+                getHook = resolveIndexOp(target, source, postPosition, prefix, left.kind, preParsedKey.kind, false, functions, params, inferMode);
                 if not getHook.found {
                     syntax.failAt(source, idxSt, prefix, "type " + types.displayKind(left.kind) + " does not implement Index for key type " + types.displayKind(preParsedKey.kind));
                 }
@@ -20951,7 +20984,7 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
                     if not bounds.hasEnd {
                         syntax.failAt(source, postPosition, prefix, "range indexing on " + types.displayKind(left.kind) + " requires an end bound ([start..end])");
                     }
-                    rangeIdx := resolveInterfaceIndexImpl(target, source, postPosition, prefix, left.kind, "$Range", false, functions, inferMode);
+                    rangeIdx := resolveIndexOp(target, source, postPosition, prefix, left.kind, "$Range", false, functions, params, inferMode);
                     if not rangeIdx.found {
                         syntax.failAt(source, postPosition, prefix, "type " + types.displayKind(left.kind) + " does not implement Index<Range, ...> for range indexing");
                     }
