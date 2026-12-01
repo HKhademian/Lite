@@ -329,11 +329,14 @@ pub containsSliceKind := fn(kind: String): Bool { types.containsSliceKind(kind) 
 pub isBitPackedArrayKind := fn(kind: String): Bool { types.isBitPackedArrayKind(kind) };
 /** Returns the C11 slice helper tag (`lt_slice_<elem>`), or `""`. */
 pub cSliceTag := fn(kind: String): String { types.cSliceTag(kind) };
-/** True when `moduleIdentity` is a registered core/type module allowed to declare `Slice<T>` constructors. */
-isCoreSliceHostModule := fn(moduleIdentity: String): Bool {
-    moduleIdentity == "lite.type.list.v1" or
-    moduleIdentity == "lite.type.array.v1" or moduleIdentity == "lite.type.string.v1" or
-    moduleIdentity == "lite.type.slice.v1" or moduleIdentity == "lite.type.simd.v1"
+/** True when the declaration header ending at `headerEnd` is a bodyless `#host;` binding whose provider grants `"borrow_slice_return"`. */
+canDeclareBorrowedSliceReturn := fn(source: String, headerEnd: Int, prefix: String): Bool {
+    afterHdr := skipTrivia(source, headerEnd, prefix);
+    bodyAt := syntax.probeHostMarker(source, afterHdr, prefix);
+    if bodyAt == afterHdr or bodyAt >= source.length() or source.at(bodyAt) =!= ";" {
+        return false;
+    }
+    builtinProvider.currentModuleHasCapability("borrow_slice_return")
 };
 /** True when `(moduleIdentity, fnName)` is a built-in container intrinsic whose generic `<T>`/`<K, V>` header uses special family binding. */
 isContainerIntrinsicFn := fn(moduleIdentity: String, fnName: String): Bool {
@@ -4302,7 +4305,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         fnListIntrinsic := isContainerIntrinsicFn(moduleIdentity, fnName);
                         if canPreParseFunctionHeader(source, headerPos, prefix, aliases, fnListIntrinsic) {
                             header := parseFunctionHeader(source, headerPos, prefix, aliases, fnListIntrinsic);
-                            if types.containsSliceKind(header.result) and not isCoreSliceHostModule(moduleIdentity) {
+                            if types.containsSliceKind(header.result) and not canDeclareBorrowedSliceReturn(source, header.next, prefix) {
                                 failAt(source, fnAt, prefix, "borrowed Slice<T> cannot escape via function return type");
                             }
                             if types.containsDynKind(header.result) {
@@ -4384,7 +4387,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         scopedSelf := types.withSelfAlias(aliases, owner.selfTarget, 0, ownerFamily);
                         if types.canPreParseFunctionHeaderWithOwner(source, headerPos, prefix, scopedSelf, false, owner.ownerGenericParams) {
                             header := types.parseTypeOpHeaderWithOwner(source, headerPos, prefix, aliases, tName, oName, owner.selfTarget, owner.isGenericOwner, owner.ownerGenericParams, ownerFamily);
-                            if types.containsSliceKind(header.result) and not isCoreSliceHostModule(moduleIdentity) {
+                            if types.containsSliceKind(header.result) and not canDeclareBorrowedSliceReturn(source, header.next, prefix) {
                                 failAt(source, opAt, prefix, "borrowed Slice<T> cannot escape via function return type");
                             }
                             if types.containsDynKind(header.result) {
@@ -5725,7 +5728,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 }
                 pHeaderPos := skipTrivia(source, pAfterOpDecl + 2, prefix);
                 pHeader := types.parseTypeOpHeaderWithOwner(source, pHeaderPos, prefix, aliases, pName, pOpName, pOwner.selfTarget, true, pOwner.ownerGenericParams);
-                if types.containsSliceKind(pHeader.result) and not isCoreSliceHostModule(moduleIdentity) {
+                if types.containsSliceKind(pHeader.result) and not canDeclareBorrowedSliceReturn(source, pHeader.next, prefix) {
                     failAt(source, pDeclStart, prefix, "borrowed Slice<T> cannot escape via function return type");
                 }
                 if types.containsDynKind(pHeader.result) {
@@ -8319,7 +8322,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     opHeaderPos := position;
                     ownerFamily := if ownerHead.isPattern and ownerHead.chainStart < 0 { ownerHead.ownerName } else { "" };
                     header := types.parseTypeOpHeaderWithOwner(source, opHeaderPos, prefix, aliases, ownerHead.ownerName, opName, owner.selfTarget, owner.isGenericOwner, owner.ownerGenericParams, ownerFamily);
-                    if types.containsSliceKind(header.result) and not isCoreSliceHostModule(moduleIdentity) {
+                    if types.containsSliceKind(header.result) and not canDeclareBorrowedSliceReturn(source, header.next, prefix) {
                         failAt(source, nameStart, prefix, "borrowed Slice<T> cannot escape via function return type");
                     }
                     if types.containsDynKind(header.result) {
@@ -8793,7 +8796,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 listIntrinsic := isContainerIntrinsicFn(moduleIdentity, name);
                 fnHeaderPos := position;
                 header := parseFunctionHeader(source, fnHeaderPos, prefix, aliases, listIntrinsic);
-                if types.containsSliceKind(header.result) and not isCoreSliceHostModule(moduleIdentity) {
+                if types.containsSliceKind(header.result) and not canDeclareBorrowedSliceReturn(source, header.next, prefix) {
                     failAt(source, nameStart, prefix, "borrowed Slice<T> cannot escape via function return type");
                 }
                 if types.containsDynKind(header.result) {

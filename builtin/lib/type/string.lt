@@ -7,7 +7,7 @@ pub provider := fn(): host.ModuleProvider {
     host.ModuleProvider {
         meta = host.ModuleMeta {
             targets = ["ts", "c"],
-            capabilities = [],
+            capabilities = ["borrow_slice_return"],
         },
         types = [
             "String" = host.scalarType("String"),

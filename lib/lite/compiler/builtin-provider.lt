@@ -2919,3 +2919,12 @@ pub checkProviderOrphans := fn(declaredTypes: Set<String>, declaredFns: Set<Stri
     }
     ""
 };
+
+/** True when the active module has an authoritative mirrored provider declaring capability `cap`. */
+pub currentModuleHasCapability := fn(cap: String): Bool {
+    if cap == "" or not isProviderAuthoritativeContext(curCtx) or curCtx.providerPath == "" {
+        return false;
+    }
+    parsed := loadAndParseProviderFile(curCtx.providerPath, cap);
+    parsed.ok and parsed.moduleProvider.meta.capabilities.contains(cap)
+};
