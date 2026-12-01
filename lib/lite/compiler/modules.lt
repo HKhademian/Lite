@@ -1089,24 +1089,6 @@ importEdgeRecorded := fn(graph: frontend.Items, importer: String, spec: String, 
     false
 }
 
-/** True when a contract module (without `#host` types) directly cycles with a `lite.type.*` host-type module that imports it back, so the contract module should publish its interfaces/enums first. */
-shouldDeferTypeCycleDep := fn(target: String, parentHasHostTypes: Bool, parentCanonPath: String, depSource: String, depPath: String, depDisplay: String, depIdentity: String, projectRoot: String, cwd: String): Bool {
-    if parentHasHostTypes or not depIdentity.startsWithAt(0, "lite.type.") {
-        return false;
-    }
-    if not frontend.hasHostTypeDecl(target, depSource, depDisplay) {
-        return false;
-    }
-    depClauses := frontend.collectImportClauses(target, depSource, depPath);
-    loop depClauses as dc {
-        res := hostFs.resolveImportPath(depPath, dc.textValue, projectRoot, cwd);
-        if res.ok and normalizeSlashes(res.path) == parentCanonPath {
-            return true;
-        }
-    }
-    false
-}
-
 /** Reads and parses each canonical source once, recursing into dependencies in canonical `(logical, path)` order and recording topological levels. */
 pub visitSourceModule := fn(target: String, path: String, display: String, identity: String, source: String,
 initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: List<String>): frontend.Items {
@@ -1209,11 +1191,10 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
         }
     }
 
-    parentHasHostTypes := frontend.hasHostTypeDecl(target, source, display);
     sortedOrder := sortedDepIndices(depLogicals, depPaths, depCount);
     loop sortedOrder as depIdx {
         depPath := depPaths[depIdx];
-        if not moduleVisited(graph, depPath) and not shouldDeferTypeCycleDep(target, parentHasHostTypes, normPath, depTexts[depIdx], depPath, depDisplays[depIdx], depIdentities[depIdx], projectRoot, cwd) {
+        if not moduleVisited(graph, depPath) {
             graph = self(=target, path = depPath, display = depDisplays[depIdx], identity = depIdentities[depIdx],
             source = depTexts[depIdx], initialGraph = graph, =projectRoot, =cwd, =builtinSpecs);
         }
@@ -1257,32 +1238,6 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
                 moduleAliasExports(graph, depPath, clause.name)
             };
             importedExports = appendModuleExports(graph, importedExports, incomingClauseExports, path);
-        } else {
-            var depIdxMatch := -1;
-            var diScan := 0;
-            loop diScan < depCount {
-                if depPaths[diScan] == depPath { depIdxMatch = diScan; break; }
-                diScan = diScan + 1;
-            }
-            if depIdxMatch >= 0 and depIdentities[depIdxMatch].startsWithAt(0, "lite.type.") {
-                cyclicDecls := frontend.collectCycleHostTypeExports(depTexts[depIdxMatch], depIdentities[depIdxMatch], depDisplays[depIdxMatch]);
-                if cyclicDecls.length() > 0 {
-                    cyclicIncoming := if clause.code == "unpack" or clause.code == "pub_unpack" {
-                        cyclicDecls
-                    } else if clause.code == "destruct" or clause.code == "pub_destruct" {
-                        selectedTypeBindings(selectDestructuredExports(cyclicDecls, clause.name, clause.textValue, path))
-                    } else {
-                        mut aliased: frontend.Items = [(kind = frontend.ITEM_KIND_MODULE_ALIAS, name = clause.name, runtime = "",
-                        code = depIdentities[depIdxMatch], intValue = 0, textValue = depPath)];
-                        loop cyclicDecls as cItem {
-                            mut aliased.pushBack((kind = cItem.kind, name = clause.name + "." + cItem.name, runtime = cItem.runtime,
-                            code = cItem.code, intValue = cItem.intValue, textValue = cItem.textValue));
-                        }
-                        aliased
-                    };
-                    importedExports = appendModuleExports(graph, importedExports, cyclicIncoming, path);
-                }
-            }
         }
         clauseIndex = clauseIndex + 1;
     }

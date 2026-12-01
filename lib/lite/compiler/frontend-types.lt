@@ -1858,34 +1858,11 @@ pub nominalTypeArgs := fn(kind: String): List<String> {
     empty
 };
 
-/** Returns the built-in nominal type family owned by core/type `(moduleKey, moduleIdentity)` when it matches `typeName`, else `""`. */
+/** Returns the built-in nominal type family owned by core/type `moduleKey` when declared on `typeName`, else `""`. */
 pub coreBuiltinOwnerType := fn(moduleKey: String, moduleIdentity: String, typeName: String): String {
+    _unusedIdentity := moduleIdentity;
     hit := hostTypeOwnerKindByModType.get(moduleKey + "|" + typeName);
     if hit.found { return hit.value; }
-    if moduleIdentity == "lite.type.list.v1" and typeName == "List" { return "List"; }
-    if moduleIdentity == "lite.type.map.v1" and typeName == "Map" { return "Map"; }
-    if moduleIdentity == "lite.type.set.v1" and typeName == "Set" { return "Set"; }
-    if moduleIdentity == "lite.type.rc.v1" and typeName == "Rc" { return "Rc"; }
-    if moduleIdentity == "lite.type.slice.v1" and typeName == "Slice" { return "Slice"; }
-    if moduleIdentity == "lite.type.simd.v1" and typeName == "Simd" { return "Simd"; }
-    if moduleIdentity == "lite.type.soa.v1" and typeName == "SoA" { return "SoA"; }
-    if moduleIdentity == "lite.type.string.v1" and typeName == "String" { return "String"; }
-    if moduleIdentity == "lite.type.bool.v1" and typeName == "Bool" { return "Bool"; }
-    if moduleIdentity == "lite.type.unit.v1" and (typeName == "Unit" or typeName == "Never") { return typeName; }
-    if moduleIdentity == "lite.type.float.v1" {
-        if typeName == "Float64" { return numeric.KIND_FLOAT; }
-        if typeName == "Float8" or typeName == "Float16" or typeName == "Float32" { return typeName; }
-    }
-    if moduleIdentity == "lite.type.int.v1" {
-        if typeName == "SignedInt64" { return numeric.KIND_INT; }
-        if typeName == "SignedInt1" or typeName == "SignedInt2" or typeName == "SignedInt4" or typeName == "SignedInt8" or typeName == "SignedInt16" or typeName == "SignedInt32" {
-            return typeName.slice(6, typeName.length());
-        }
-    }
-    if moduleIdentity == "lite.type.uint.v1" {
-        if numeric.isUnsignedIntKind(typeName) { return typeName; }
-    }
-    if moduleIdentity == "lite.type.array.v1" and typeName == "Array" { return "Array"; }
     ""
 };
 
@@ -1893,70 +1870,8 @@ pub coreBuiltinOwnerType := fn(moduleKey: String, moduleIdentity: String, typeNa
 pub isCoreBuiltinOwnerKind := fn(moduleKey: String, moduleIdentity: String, ownerKey: String): Bool {
     hit := hostTypeOwnerModByKind.get(ownerKey);
     if hit.found { return hit.value == moduleKey; }
-    if moduleIdentity == "lite.type.list.v1" { return ownerKey == "List"; }
-    if moduleIdentity == "lite.type.map.v1" { return ownerKey == "Map"; }
-    if moduleIdentity == "lite.type.set.v1" { return ownerKey == "Set"; }
-    if moduleIdentity == "lite.type.rc.v1" { return ownerKey == "Rc"; }
-    if moduleIdentity == "lite.type.slice.v1" { return ownerKey == "Slice"; }
-    if moduleIdentity == "lite.type.simd.v1" { return ownerKey == "Simd"; }
-    if moduleIdentity == "lite.type.soa.v1" { return ownerKey == "SoA"; }
-    if moduleIdentity == "lite.type.string.v1" { return ownerKey == "String"; }
-    if moduleIdentity == "lite.type.bool.v1" { return ownerKey == "Bool"; }
-    if moduleIdentity == "lite.type.unit.v1" { return ownerKey == "Unit" or ownerKey == "Never"; }
-    if moduleIdentity == "lite.type.float.v1" { return numeric.isFloatKind(ownerKey); }
-    if moduleIdentity == "lite.type.int.v1" { return numeric.isSignedIntKind(ownerKey); }
-    if moduleIdentity == "lite.type.uint.v1" { return numeric.isUnsignedIntKind(ownerKey); }
-    if moduleIdentity == "lite.type.array.v1" { return ownerKey == "Array"; }
     if moduleIdentity == "lite.type.error.v1" { return ownerKey == "Record:type/error#0#Error"; }
     false
-};
-
-/** Resolves a `distinct[<Params>] #host;` declaration in a verified `lite.type.*` module to its canonical host target or family. */
-pub resolveHostTypeTarget := fn(moduleIdentity: String, typeName: String, hasGenericParams: Bool): (ok: Bool, target: String, error: String) {
-    if not moduleIdentity.startsWithAt(0, "lite.type.") {
-        return (ok = false, target = "", error = "#host type declaration " + typeName + " is only allowed in lib/type/* host modules");
-    }
-    isGenFamily := typeName == "Array" or typeName == "List" or typeName == "Map" or typeName == "Set" or
-    typeName == "Slice" or typeName == "Rc" or typeName == "Simd" or typeName == "SimdNative" or typeName == "SoA";
-    if isGenFamily {
-        if not hasGenericParams {
-            return (ok = false, target = "", error = "generic host type " + typeName + " must declare type parameters");
-        }
-        validFamily := (moduleIdentity == "lite.type.array.v1" and typeName == "Array") or
-        (moduleIdentity == "lite.type.list.v1" and typeName == "List") or
-        (moduleIdentity == "lite.type.map.v1" and typeName == "Map") or
-        (moduleIdentity == "lite.type.set.v1" and typeName == "Set") or
-        (moduleIdentity == "lite.type.slice.v1" and typeName == "Slice") or
-        (moduleIdentity == "lite.type.rc.v1" and typeName == "Rc") or
-        (moduleIdentity == "lite.type.simd.v1" and (typeName == "Simd" or typeName == "SimdNative")) or
-        (moduleIdentity == "lite.type.soa.v1" and typeName == "SoA");
-        if not validFamily {
-            return (ok = false, target = "", error = "host type " + typeName + " does not belong to module " + moduleIdentity);
-        }
-        return (ok = true, target = "$BuiltinFamily:" + typeName, error = "");
-    }
-    if hasGenericParams {
-        return (ok = false, target = "", error = "scalar host type " + typeName + " cannot declare type parameters");
-    }
-    kind := if moduleIdentity == "lite.type.unit.v1" and (typeName == "Unit" or typeName == "Never") {
-        typeName
-    } else if moduleIdentity == "lite.type.bool.v1" and typeName == "Bool" {
-        "Bool"
-    } else if moduleIdentity == "lite.type.string.v1" and typeName == "String" {
-        "String"
-    } else if moduleIdentity == "lite.type.float.v1" and (typeName == "Float8" or typeName == "Float16" or typeName == "Float32" or typeName == "Float64") {
-        if typeName == "Float64" { numeric.KIND_FLOAT } else { typeName }
-    } else if moduleIdentity == "lite.type.int.v1" and (typeName == "SignedInt1" or typeName == "SignedInt2" or typeName == "SignedInt4" or typeName == "SignedInt8" or typeName == "SignedInt16" or typeName == "SignedInt32" or typeName == "SignedInt64") {
-        if typeName == "SignedInt64" { numeric.KIND_INT } else { typeName.slice(6, typeName.length()) }
-    } else if moduleIdentity == "lite.type.uint.v1" and (typeName == "UnsignedInt1" or typeName == "UnsignedInt2" or typeName == "UnsignedInt4" or typeName == "UnsignedInt8" or typeName == "UnsignedInt16" or typeName == "UnsignedInt32" or typeName == "UnsignedInt64") {
-        typeName
-    } else {
-        ""
-    };
-    if kind == "" {
-        return (ok = false, target = "", error = "unknown or mismatched #host type " + typeName + " in module " + moduleIdentity);
-    }
-    (ok = true, target = "$Kind:" + kind, error = "")
 };
 
 /** True when `typeName` is a generic built-in type family requiring explicit `Self<...>` arguments. */
