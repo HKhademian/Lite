@@ -886,13 +886,37 @@ pub startsArrayTargetImpl := fn(source: String, start: Int, prefix: String): Boo
 
 /**
 Scans a top-level attached operation or static property declaration head starting at `start`:
-`Name.op [ : Type ] := ...`, `Name<Args>.op [ : Type ] := ...`, or `(TypeExpr).op [ : Type ] := ...`.
+`Name.op [ : Type ] := ...`, `Name<Args>.op [ : Type ] := ...`, multi-segment `A[<...>].B[<...>].op [ : Type ] := ...`, or `(TypeExpr).op [ : Type ] := ...`.
 Returns `ok = false` if `start` does not begin an attached declaration head ending in `:=`.
 */
-pub scanAttachedOwnerHead := fn(source: String, start: Int, prefix: String): (ok: Bool, isPattern: Bool, isParen: Bool, ownerName: String, argsStart: Int, argsEnd: Int, parenStart: Int, parenEnd: Int, opStart: Int, opEnd: Int, opName: String, afterOp: Int, colonEqPos: Int) {
-    emptyHead := (ok = false, isPattern = false, isParen = false, ownerName = "", argsStart = -1, argsEnd = -1, parenStart = -1, parenEnd = -1, opStart = -1, opEnd = -1, opName = "", afterOp = -1, colonEqPos = -1);
+pub scanAttachedOwnerHead := fn(source: String, start: Int, prefix: String): (ok: Bool, isPattern: Bool, isParen: Bool, ownerName: String, argsStart: Int, argsEnd: Int, parenStart: Int, parenEnd: Int, opStart: Int, opEnd: Int, opName: String, afterOp: Int, colonEqPos: Int, chainStart: Int, chainEnd: Int) {
+    emptyHead := (ok = false, isPattern = false, isParen = false, ownerName = "", argsStart = -1, argsEnd = -1, parenStart = -1, parenEnd = -1, opStart = -1, opEnd = -1, opName = "", afterOp = -1, colonEqPos = -1, chainStart = -1, chainEnd = -1);
     size := source.length();
     if start < 0 or start >= size { return emptyHead; }
+    scanBalancedAngles := fn(angleOpen: Int): (ok: Bool, closePast: Int) {
+        var cursor := angleOpen + 1;
+        var angleDepth := 1;
+        var otherDepth := 0;
+        loop cursor < size and angleDepth > 0 {
+            ch := source.at(cursor);
+            if ch == "\"" { cursor = skipAliasString(source, cursor); }
+            else if ch == "/" and source.startsWithAt(cursor, "/*") { cursor = skipComment(source, cursor, prefix); }
+            else if ch == "<" { angleDepth = angleDepth + 1; cursor = cursor + 1; }
+            else if ch == ">" { angleDepth = angleDepth - 1; cursor = cursor + 1; }
+            else if ch == "(" or ch == "[" { otherDepth = otherDepth + 1; cursor = cursor + 1; }
+            else if ch == ")" or ch == "]" {
+                if otherDepth == 0 { return (ok = false, closePast = -1); }
+                otherDepth = otherDepth - 1;
+                cursor = cursor + 1;
+            } else if (ch == ";" and otherDepth == 0) or ch == "{" or ch == "}" {
+                return (ok = false, closePast = -1);
+            } else {
+                cursor = cursor + 1;
+            }
+        }
+        if angleDepth =!= 0 or otherDepth =!= 0 { return (ok = false, closePast = -1); }
+        (ok = true, closePast = cursor)
+    };
     var isPattern := false;
     var isParen := false;
     var ownerName := "";
@@ -901,6 +925,8 @@ pub scanAttachedOwnerHead := fn(source: String, start: Int, prefix: String): (ok
     var parenStart := -1;
     var parenEnd := -1;
     var dotPos := -1;
+    var chainSegCount := 0;
+    var lastDotPos := -1;
     ch0 := source.at(start);
     if ch0 == "(" {
         closeParen := scanParenEnd(source, start, prefix);
@@ -920,46 +946,69 @@ pub scanAttachedOwnerHead := fn(source: String, start: Int, prefix: String): (ok
         if source.at(afterName) == "." {
             dotPos = afterName;
         } else if source.at(afterName) == "<" {
-            var cursor := afterName + 1;
-            var angleDepth := 1;
-            var otherDepth := 0;
-            loop cursor < size and angleDepth > 0 {
-                ch := source.at(cursor);
-                if ch == "\"" { cursor = skipAliasString(source, cursor); }
-                else if ch == "/" and source.startsWithAt(cursor, "/*") { cursor = skipComment(source, cursor, prefix); }
-                else if ch == "<" { angleDepth = angleDepth + 1; cursor = cursor + 1; }
-                else if ch == ">" { angleDepth = angleDepth - 1; cursor = cursor + 1; }
-                else if ch == "(" or ch == "[" { otherDepth = otherDepth + 1; cursor = cursor + 1; }
-                else if ch == ")" or ch == "]" {
-                    if otherDepth == 0 { return emptyHead; }
-                    otherDepth = otherDepth - 1;
-                    cursor = cursor + 1;
-                } else if (ch == ";" and otherDepth == 0) or ch == "{" or ch == "}" {
-                    return emptyHead;
-                } else {
-                    cursor = cursor + 1;
-                }
-            }
-            if angleDepth =!= 0 or otherDepth =!= 0 { return emptyHead; }
-            afterAngles := skipTrivia(source, cursor, prefix);
+            angRes := scanBalancedAngles(afterName);
+            if not angRes.ok { return emptyHead; }
+            afterAngles := skipTrivia(source, angRes.closePast, prefix);
             if afterAngles >= size or source.at(afterAngles) =!= "." { return emptyHead; }
             isPattern = true;
             argsStart = afterName + 1;
-            argsEnd = cursor - 1;
+            argsEnd = angRes.closePast - 1;
             dotPos = afterAngles;
         } else {
             return emptyHead;
         }
+        lastDotPos = dotPos;
     } else {
         return emptyHead;
     }
-    opStart := skipTrivia(source, dotPos + 1, prefix);
-    var opScan := opStart;
-    if opScan < size and source.at(opScan) == "$" { opScan = opScan + 1; }
-    if opScan >= size or not source.at(opScan).isNameStart() { return emptyHead; }
-    opEnd := source.skipName(opScan);
-    opName := source.slice(opStart, opEnd);
-    afterOp := skipTrivia(source, opEnd, prefix);
+    mut segNames: List<String> = [ownerName];
+    var opStart := -1;
+    var opEnd := -1;
+    var opName := "";
+    var afterOp := -1;
+    if isParen {
+        opStart = skipTrivia(source, dotPos + 1, prefix);
+        var opScanP := opStart;
+        if opScanP < size and source.at(opScanP) == "$" { opScanP = opScanP + 1; }
+        if opScanP >= size or not source.at(opScanP).isNameStart() { return emptyHead; }
+        opEnd = source.skipName(opScanP);
+        opName = source.slice(opStart, opEnd);
+        afterOp = skipTrivia(source, opEnd, prefix);
+    } else {
+        var curDot := dotPos;
+        loop true {
+            segStart := skipTrivia(source, curDot + 1, prefix);
+            var segScan := segStart;
+            segStartsDollar := segScan < size and source.at(segScan) == "$";
+            if segStartsDollar { segScan = segScan + 1; }
+            if segScan >= size or not source.at(segScan).isNameStart() { return emptyHead; }
+            segEnd := source.skipName(segScan);
+            segWord := source.slice(segStart, segEnd);
+            afterSeg := skipTrivia(source, segEnd, prefix);
+            if not segStartsDollar and afterSeg < size and (source.at(afterSeg) == "." or source.at(afterSeg) == "<") {
+                if isReservedWord(segWord) { return emptyHead; }
+                var nextDotPos := afterSeg;
+                if source.at(afterSeg) == "<" {
+                    angSeg := scanBalancedAngles(afterSeg);
+                    if not angSeg.ok { return emptyHead; }
+                    afterSegAngles := skipTrivia(source, angSeg.closePast, prefix);
+                    if afterSegAngles >= size or source.at(afterSegAngles) =!= "." { return emptyHead; }
+                    isPattern = true;
+                    nextDotPos = afterSegAngles;
+                }
+                mut segNames.pushBack(segWord);
+                chainSegCount = chainSegCount + 1;
+                curDot = nextDotPos;
+                lastDotPos = nextDotPos;
+            } else {
+                opStart = segStart;
+                opEnd = segEnd;
+                opName = segWord;
+                afterOp = afterSeg;
+                break;
+            }
+        }
+    }
     var colonEqPos := afterOp;
     if colonEqPos < size and source.at(colonEqPos) == ":" and not source.startsWithAt(colonEqPos, ":=") {
         var tc := colonEqPos + 1;
@@ -983,7 +1032,10 @@ pub scanAttachedOwnerHead := fn(source: String, start: Int, prefix: String): (ok
         colonEqPos = tc;
     }
     if not source.startsWithAt(colonEqPos, ":=") { return emptyHead; }
-    (ok = true, isPattern = isPattern, isParen = isParen, ownerName = ownerName, argsStart = argsStart, argsEnd = argsEnd, parenStart = parenStart, parenEnd = parenEnd, opStart = opStart, opEnd = opEnd, opName = opName, afterOp = afterOp, colonEqPos = colonEqPos)
+    if chainSegCount > 0 {
+        return (ok = true, isPattern = isPattern, isParen = false, ownerName = segNames.join("."), argsStart = -1, argsEnd = -1, parenStart = -1, parenEnd = -1, opStart = opStart, opEnd = opEnd, opName = opName, afterOp = afterOp, colonEqPos = colonEqPos, chainStart = start, chainEnd = lastDotPos);
+    }
+    (ok = true, isPattern = isPattern, isParen = isParen, ownerName = ownerName, argsStart = argsStart, argsEnd = argsEnd, parenStart = parenStart, parenEnd = parenEnd, opStart = opStart, opEnd = opEnd, opName = opName, afterOp = afterOp, colonEqPos = colonEqPos, chainStart = -1, chainEnd = -1)
 };
 
 /** Returns the position of the `{` that opens the branch after the condition starting at `start`, or -1 when absent. */

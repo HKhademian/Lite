@@ -19304,7 +19304,7 @@ iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>
         substSelf = resolvedType;
     }
     tplOwnerHead := syntax.scanAttachedOwnerHead(tpl.source, tpl.declAt, tpl.prefix);
-    tplFamily := if tplOwnerHead.ok and tplOwnerHead.isPattern { tplOwnerHead.ownerName } else { "" };
+    tplFamily := if tplOwnerHead.ok and tplOwnerHead.isPattern and tplOwnerHead.chainStart < 0 { tplOwnerHead.ownerName } else { "" };
     evalAliases = types.withSelfAlias(evalAliases, "$Kind:" + substSelf, 1, tplFamily);
     mut visBindings: List<(name: String, runtime: String, kind: String, constant: Bool, intValue: Int, textValue: String)> = [];
     loop evalLocals as vb {
@@ -22716,7 +22716,7 @@ blockAliases: List<AliasDecl>
         syntax.failAt(source, ownerHead.afterOp, prefix, "attached type declaration cannot have a value type annotation");
     }
     recPos := syntax.skipTrivia(source, ownerHead.colonEqPos + 2, prefix);
-    ownRes := types.resolveBlockAttachedOwner(source, headStart, ownerHead.isPattern, ownerHead.ownerName, ownerHead.argsStart, ownerHead.argsEnd, prefix, blockAliases, true);
+    ownRes := types.resolveBlockAttachedOwner(source, headStart, ownerHead.isPattern, ownerHead.ownerName, ownerHead.argsStart, ownerHead.argsEnd, ownerHead.chainStart, ownerHead.chainEnd, prefix, blockAliases, true);
     curMod := types.activeModuleFromAliases(blockAliases);
     blockScopeId := (if curMod =!= "" { curMod } else { prefix }) + "@b" + openBracePos.toText();
     qualName := ownerHead.ownerName + "." + ownerHead.opName;

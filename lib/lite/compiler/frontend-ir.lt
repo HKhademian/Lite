@@ -490,9 +490,22 @@ pub cSafeIdent := fn(name: String): String {
     out
 };
 
-/** Returns a target-safe identifier segment (`cSafeIdent` for C11, unchanged for TypeScript). */
+/** Returns a target-safe identifier segment (`cSafeIdent` for C11, `.`-escaped for TypeScript). */
 pub safeTargetIdent := fn(target: String, name: String): String {
-    if target == TARGET_C { cSafeIdent(name) } else { name }
+    if target == TARGET_C { return cSafeIdent(name); }
+    if name.indexOf(".", 0) < 0 { return name; }
+    var out := "";
+    var cur := 0;
+    loop cur < name.length() {
+        dot := name.indexOf(".", cur);
+        if dot < 0 {
+            out = out + name.slice(cur, name.length());
+            break;
+        }
+        out = out + name.slice(cur, dot) + "$d$";
+        cur = dot + 1;
+    }
+    out
 };
 
 /** Target runtime identifier for an imported module's top-level value, or a root value. */
@@ -505,7 +518,14 @@ pub moduleValueRuntime := fn(target: String, moduleKey: String, name: String): S
 
 /** Encodes a `TypeName.op` (or `$`-hook) name into a TS/C11-safe identifier suffix. */
 encodeFunctionRuntimeSuffix := fn(target: String, name: String): String {
-    dot := name.indexOf(".", 0);
+    var dot := -1;
+    var scan := 0;
+    loop scan < name.length() {
+        nxt := name.indexOf(".", scan);
+        if nxt < 0 { break; }
+        dot = nxt;
+        scan = nxt + 1;
+    }
     if dot < 0 { return safeTargetIdent(target, name); }
     typePart := safeTargetIdent(target, name.slice(0, dot));
     opRaw := name.slice(dot + 1, name.length());

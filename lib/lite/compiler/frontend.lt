@@ -1337,7 +1337,7 @@ the canonical `selfTarget`, `ownerPattern`, and target metadata.
 */
 resolveOwnedTypeOpHead := fn(
 source: String, headStart: Int, isPattern: Bool, isParen: Bool, ownerName: String,
-argsStart: Int, argsEnd: Int, parenStart: Int, parenEnd: Int,
+argsStart: Int, argsEnd: Int, parenStart: Int, parenEnd: Int, chainStart: Int, chainEnd: Int,
 prefix: String, aliases: List<AliasDecl>, selectedTypes: Set<String>, moduleKey: String, moduleIdentity: String, allowUnresolved: Bool, isFnOp: Bool
 ): (ok: Bool, ownerKind: String, ownerKey: String, selfTarget: String, isGenericOwner: Bool, isAliasTarget: Bool, aliasName: String, aliasTargetKind: String, ownerGenericParams: String, ownerPattern: String, error: String) {
     mkErr := fn(msg: String): (ok: Bool, ownerKind: String, ownerKey: String, selfTarget: String, isGenericOwner: Bool, isAliasTarget: Bool, aliasName: String, aliasTargetKind: String, ownerGenericParams: String, ownerPattern: String, error: String) {
@@ -1369,6 +1369,77 @@ prefix: String, aliases: List<AliasDecl>, selectedTypes: Set<String>, moduleKey:
             return (ok = true, ownerKind = pKind, ownerKey = pScope, selfTarget = "$Kind:__Self", isGenericOwner = true, isAliasTarget = true, aliasName = "_paren_" + headStart.toText(), aliasTargetKind = pKind, ownerGenericParams = uGen, ownerPattern = "", error = "");
         }
         return (ok = true, ownerKind = pKind, ownerKey = pScope, selfTarget = "$Kind:" + pKind, isGenericOwner = false, isAliasTarget = true, aliasName = "_paren_" + headStart.toText(), aliasTargetKind = pKind, ownerGenericParams = "", ownerPattern = "", error = "");
+    }
+    if chainStart >= 0 {
+        segs := types.scanOwnerChainSegments(source, chainStart, chainEnd, prefix);
+        if segs.length() < 2 {
+            return mkErr("malformed attached owner chain " + ownerName);
+        }
+        seg0 := segs[0];
+        seg0Res := self(source, headStart, seg0.hasArgs, false, seg0.segName, seg0.argsStart, seg0.argsEnd, -1, -1, -1, -1, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, allowUnresolved, false);
+        if not seg0Res.ok {
+            return mkErr(seg0Res.error);
+        }
+        var curKind := seg0Res.ownerKind;
+        var curParams := seg0Res.ownerGenericParams;
+        var curAllDistinct := seg0Res.ownerPattern == "" and not seg0Res.isAliasTarget;
+        var curIsNom := not seg0Res.isAliasTarget and not types.isInterfaceKind(curKind);
+        var curIsIface := types.isInterfaceKind(curKind);
+        var curDeclMod := moduleKey;
+        var si := 1;
+        loop si < segs.length() {
+            seg := segs[si];
+            step := types.resolveTypeMemberPatternStep(source, seg.segStart, seg.segName, seg.hasArgs, seg.argsStart, seg.argsEnd, curKind, curParams, prefix, aliases, allowUnresolved);
+            if not step.ok {
+                return mkErr(step.error);
+            }
+            curKind = step.nextKind;
+            curParams = step.nextParams;
+            curAllDistinct = curAllDistinct and step.allDistinctArgs;
+            curIsNom = step.isNom;
+            curIsIface = step.isIface;
+            curDeclMod = step.memberDeclModuleKey;
+            si = si + 1;
+        }
+        patternTplC := if curParams =!= "" {
+            "@gentpl:" + types.encodeLengthPrefixedText(curParams) + curKind
+        } else {
+            curKind
+        };
+        selfTC := "$Kind:" + curKind;
+        if curIsIface {
+            iKeyC := types.ifaceKeyOf(curKind);
+            iIdxC := interfaces.findInterface(iKeyC);
+            if iIdxC < 0 or interfaces.getInterface(iIdxC).moduleKey =!= moduleKey {
+                return mkErr("cannot attach operation to foreign interface " + ownerName);
+            }
+            if isFnOp {
+                iGenC := if curParams =!= "" { curParams + ",__Self=Type<" + curKind + ">" } else { "__Self=Type<" + curKind + ">" };
+                return (ok = true, ownerKind = curKind, ownerKey = "Iface:" + iKeyC, selfTarget = "$Kind:__Self", isGenericOwner = true, isAliasTarget = false, aliasName = "", aliasTargetKind = "", ownerGenericParams = iGenC, ownerPattern = patternTplC, error = "");
+            }
+            return (ok = true, ownerKind = curKind, ownerKey = "Iface:" + iKeyC, selfTarget = selfTC, isGenericOwner = curParams =!= "", isAliasTarget = false, aliasName = "", aliasTargetKind = "", ownerGenericParams = curParams, ownerPattern = patternTplC, error = "");
+        }
+        if curIsNom {
+            ownerKeyC := types.typeOpOwnerKey(curKind);
+            if ownerKeyC == "" {
+                return mkErr("cannot attach operation to non-nominal type " + ownerName);
+            }
+            if not isImplTargetOwned(moduleKey, moduleIdentity, ownerKeyC) {
+                return mkErr("cannot attach operation to foreign type " + ownerName);
+            }
+            isFullNomC := curAllDistinct and types.nominalTypeArgs(curKind).length() == types.splitCommaNames(curParams).length();
+            ownPatC := if isFullNomC { "" } else { patternTplC };
+            return (ok = true, ownerKind = curKind, ownerKey = ownerKeyC, selfTarget = selfTC, isGenericOwner = curParams =!= "", isAliasTarget = false, aliasName = "", aliasTargetKind = "", ownerGenericParams = curParams, ownerPattern = ownPatC, error = "");
+        }
+        if curDeclMod =!= moduleKey {
+            return mkErr("cannot attach operation to foreign type " + ownerName);
+        }
+        aliasScopeKeyC := "$alias:" + moduleKey + "#" + ownerName;
+        if isFnOp and types.isUnionKind(curKind) and curParams == "" {
+            uGenC := "__Self=Type<" + curKind + ">";
+            return (ok = true, ownerKind = curKind, ownerKey = aliasScopeKeyC, selfTarget = "$Kind:__Self", isGenericOwner = true, isAliasTarget = true, aliasName = ownerName, aliasTargetKind = curKind, ownerGenericParams = uGenC, ownerPattern = "", error = "");
+        }
+        return (ok = true, ownerKind = curKind, ownerKey = aliasScopeKeyC, selfTarget = selfTC, isGenericOwner = curParams =!= "", isAliasTarget = true, aliasName = ownerName, aliasTargetKind = patternTplC, ownerGenericParams = curParams, ownerPattern = "", error = "");
     }
     if not isPattern {
         base := resolveOwnedTypeOpTarget(source, headStart, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, ownerName, allowUnresolved);
@@ -3778,55 +3849,57 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             }
             aiIdx = aiIdx + 1;
         }
-        loop decls as decl {
-            if decl.kind == DECL_KIND_FUTURE_TYPE_MEMBER {
-                headPre := syntax.scanAttachedOwnerHead(source, decl.intValue, prefix);
-                if headPre.ok and not headPre.isParen {
-                    ownerPre := resolveOwnedTypeOpHead(source, decl.intValue, headPre.isPattern, headPre.isParen, headPre.ownerName, headPre.argsStart, headPre.argsEnd, headPre.parenStart, headPre.parenEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, true, false);
-                    if ownerPre.ok {
-                        var rawMemberParams := "";
-                        var rawMemberRhs := decl.code;
-                        if decl.code.startsWithAt(0, "@genraw:") {
-                            mpDec := types.decodeLengthPrefixedAt(decl.code, 8);
-                            if mpDec.next >= 0 {
-                                rawMemberParams = mpDec.text;
-                                rawMemberRhs = decl.code.slice(mpDec.next, decl.code.length());
+        loop [false, true] as wantChain {
+            loop decls as decl {
+                if decl.kind == DECL_KIND_FUTURE_TYPE_MEMBER {
+                    headPre := syntax.scanAttachedOwnerHead(source, decl.intValue, prefix);
+                    if headPre.ok and not headPre.isParen and (headPre.chainStart >= 0) == wantChain {
+                        ownerPre := resolveOwnedTypeOpHead(source, decl.intValue, headPre.isPattern, headPre.isParen, headPre.ownerName, headPre.argsStart, headPre.argsEnd, headPre.parenStart, headPre.parenEnd, headPre.chainStart, headPre.chainEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, true, false);
+                        if ownerPre.ok {
+                            var rawMemberParams := "";
+                            var rawMemberRhs := decl.code;
+                            if decl.code.startsWithAt(0, "@genraw:") {
+                                mpDec := types.decodeLengthPrefixedAt(decl.code, 8);
+                                if mpDec.next >= 0 {
+                                    rawMemberParams = mpDec.text;
+                                    rawMemberRhs = decl.code.slice(mpDec.next, decl.code.length());
+                                }
                             }
-                        }
-                        tmOwnerPattern := if ownerPre.ownerGenericParams =!= "" {
-                            "@gentpl:" + types.encodeLengthPrefixedText(ownerPre.ownerGenericParams) + ownerPre.ownerKind
-                        } else {
-                            ownerPre.ownerKind
-                        };
-                        tmOwnerFamily := if headPre.isPattern { headPre.ownerName } else { "" };
-                        declId := moduleKey + "#" + decl.name + "@" + decl.intValue.toText();
-                        isPubPre := publishedTypeMemberAts.has(decl.intValue);
-                        if decl.runtime == "interface" and rawMemberRhs.startsWithAt(0, "@ifaceraw:") {
-                            ifaceKwPos := syntax.parseDigits(rawMemberRhs, 10, rawMemberRhs.length());
-                            ifaceResPre := parseInterfaceDefWithOwnerAt(source, decl.intValue, ifaceKwPos + 9, prefix, aliases, moduleKey, decl.name, ownerPre.ownerGenericParams, declId);
-                            if ifaceResPre.markedHost and not isHostModuleIdentity(moduleIdentity) {
-                                failAt(source, decl.intValue, prefix, "#host interface declarations are only allowed in host modules");
+                            tmOwnerPattern := if ownerPre.ownerGenericParams =!= "" {
+                                "@gentpl:" + types.encodeLengthPrefixedText(ownerPre.ownerGenericParams) + ownerPre.ownerKind
+                            } else {
+                                ownerPre.ownerKind
+                            };
+                            tmOwnerFamily := if headPre.isPattern and headPre.chainStart < 0 { headPre.ownerName } else { "" };
+                            declId := moduleKey + "#" + decl.name + "@" + decl.intValue.toText();
+                            isPubPre := publishedTypeMemberAts.has(decl.intValue);
+                            if decl.runtime == "interface" and rawMemberRhs.startsWithAt(0, "@ifaceraw:") {
+                                ifaceKwPos := syntax.parseDigits(rawMemberRhs, 10, rawMemberRhs.length());
+                                ifaceResPre := parseInterfaceDefWithOwnerAt(source, decl.intValue, ifaceKwPos + 9, prefix, aliases, moduleKey, decl.name, ownerPre.ownerGenericParams, declId);
+                                if ifaceResPre.markedHost and not isHostModuleIdentity(moduleIdentity) {
+                                    failAt(source, decl.intValue, prefix, "#host interface declarations are only allowed in host modules");
+                                }
+                                _regPreTmI := types.registerTypeMember(types.TypeMemberDecl {
+                                    declId = declId, moduleKey = moduleKey, scopeId = "",
+                                    ownerKey = ownerPre.ownerKey, ownerPattern = tmOwnerPattern,
+                                    ownerParams = ownerPre.ownerGenericParams, selfTarget = ownerPre.selfTarget,
+                                    ownerFamily = tmOwnerFamily, memberName = headPre.opName,
+                                    memberParams = ifaceResPre.memberParams, rhsRaw = rawMemberRhs, rhsKind = ifaceResPre.rhsKind,
+                                    extraMeta = interfaces.encodeInterfaceMeta(ifaceResPre.def),
+                                    isPub = isPubPre,
+                                    isScopedAlias = ownerPre.isAliasTarget, declAt = decl.intValue
+                                }, aliases);
+                            } else {
+                                _regPreTm := types.registerTypeMember(types.TypeMemberDecl {
+                                    declId = declId, moduleKey = moduleKey, scopeId = "",
+                                    ownerKey = ownerPre.ownerKey, ownerPattern = tmOwnerPattern,
+                                    ownerParams = ownerPre.ownerGenericParams, selfTarget = ownerPre.selfTarget,
+                                    ownerFamily = tmOwnerFamily, memberName = headPre.opName,
+                                    memberParams = rawMemberParams, rhsRaw = rawMemberRhs, rhsKind = "", extraMeta = "",
+                                    isPub = isPubPre,
+                                    isScopedAlias = ownerPre.isAliasTarget, declAt = decl.intValue
+                                }, aliases);
                             }
-                            _regPreTmI := types.registerTypeMember(types.TypeMemberDecl {
-                                declId = declId, moduleKey = moduleKey, scopeId = "",
-                                ownerKey = ownerPre.ownerKey, ownerPattern = tmOwnerPattern,
-                                ownerParams = ownerPre.ownerGenericParams, selfTarget = ownerPre.selfTarget,
-                                ownerFamily = tmOwnerFamily, memberName = headPre.opName,
-                                memberParams = ifaceResPre.memberParams, rhsRaw = rawMemberRhs, rhsKind = ifaceResPre.rhsKind,
-                                extraMeta = interfaces.encodeInterfaceMeta(ifaceResPre.def),
-                                isPub = isPubPre,
-                                isScopedAlias = ownerPre.isAliasTarget, declAt = decl.intValue
-                            }, aliases);
-                        } else {
-                            _regPreTm := types.registerTypeMember(types.TypeMemberDecl {
-                                declId = declId, moduleKey = moduleKey, scopeId = "",
-                                ownerKey = ownerPre.ownerKey, ownerPattern = tmOwnerPattern,
-                                ownerParams = ownerPre.ownerGenericParams, selfTarget = ownerPre.selfTarget,
-                                ownerFamily = tmOwnerFamily, memberName = headPre.opName,
-                                memberParams = rawMemberParams, rhsRaw = rawMemberRhs, rhsKind = "", extraMeta = "",
-                                isPub = isPubPre,
-                                isScopedAlias = ownerPre.isAliasTarget, declAt = decl.intValue
-                            }, aliases);
                         }
                     }
                 }
@@ -4072,10 +4145,10 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     tName := if headPre.isParen { "_paren_" + opAt.toText() } else { headPre.ownerName };
                     oName := headPre.opName;
                     qualName := tName + "." + oName;
-                    owner := resolveOwnedTypeOpHead(source, opAt, headPre.isPattern, headPre.isParen, headPre.ownerName, headPre.argsStart, headPre.argsEnd, headPre.parenStart, headPre.parenEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, true, true);
+                    owner := resolveOwnedTypeOpHead(source, opAt, headPre.isPattern, headPre.isParen, headPre.ownerName, headPre.argsStart, headPre.argsEnd, headPre.parenStart, headPre.parenEnd, headPre.chainStart, headPre.chainEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, true, true);
                     if owner.ok {
                         headerPos := parseDigits(decl.textValue, 0, decl.textValue.length());
-                        ownerFamily := if headPre.isPattern { headPre.ownerName } else { "" };
+                        ownerFamily := if headPre.isPattern and headPre.chainStart < 0 { headPre.ownerName } else { "" };
                         scopedSelf := types.withSelfAlias(aliases, owner.selfTarget, 0, ownerFamily);
                         if types.canPreParseFunctionHeaderWithOwner(source, headerPos, prefix, scopedSelf, false, owner.ownerGenericParams) {
                             header := types.parseTypeOpHeaderWithOwner(source, headerPos, prefix, aliases, tName, oName, owner.selfTarget, owner.isGenericOwner, owner.ownerGenericParams, ownerFamily);
@@ -4253,8 +4326,8 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 infHPos = parseDigits(dInf.textValue, 0, dInf.textValue.length());
                                 headInf := syntax.scanAttachedOwnerHead(source, infFn.declAt, prefix);
                                 if headInf.ok {
-                                    oInf := resolveOwnedTypeOpHead(source, infFn.declAt, headInf.isPattern, headInf.isParen, headInf.ownerName, headInf.argsStart, headInf.argsEnd, headInf.parenStart, headInf.parenEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, true, true);
-                                    if oInf.ok { infAliases = types.withSelfAlias(aliases, oInf.selfTarget, 0, if headInf.isPattern { headInf.ownerName } else { "" }); }
+                                    oInf := resolveOwnedTypeOpHead(source, infFn.declAt, headInf.isPattern, headInf.isParen, headInf.ownerName, headInf.argsStart, headInf.argsEnd, headInf.parenStart, headInf.parenEnd, headInf.chainStart, headInf.chainEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, true, true);
+                                    if oInf.ok { infAliases = types.withSelfAlias(aliases, oInf.selfTarget, 0, if headInf.isPattern and headInf.chainStart < 0 { headInf.ownerName } else { "" }); }
                                 }
                                 break;
                             }
@@ -4527,7 +4600,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 tpl.selfTarget
             };
             tplOwnerHead := syntax.scanAttachedOwnerHead(source, tpl.declAt, prefix);
-            tplFamily := if tplOwnerHead.ok and tplOwnerHead.isPattern { tplOwnerHead.ownerName } else { "" };
+            tplFamily := if tplOwnerHead.ok and tplOwnerHead.isPattern and tplOwnerHead.chainStart < 0 { tplOwnerHead.ownerName } else { "" };
             aliases = types.withSelfAlias(aliases, effSelfTarget, 1, tplFamily);
             if tpl.typeOpKey.startsWithAt(0, "$implop:") {
                 var dotPos := -1;
@@ -5350,7 +5423,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if pOpName.startsWithAt(0, "$") {
                         failAt(source, pOpStart, prefix, "compiler hook " + pOpName + " is not supported on union owner");
                     }
-                    pOwnerP := resolveOwnedTypeOpHead(source, pDeclStart, false, true, "", -1, -1, parenHead.parenStart, parenHead.parenEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, false, false);
+                    pOwnerP := resolveOwnedTypeOpHead(source, pDeclStart, false, true, "", -1, -1, parenHead.parenStart, parenHead.parenEnd, -1, -1, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, false, false);
                     if not pOwnerP.ok {
                         failAt(source, pDeclStart, prefix, pOwnerP.error);
                     }
@@ -5391,7 +5464,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 if pOpName.startsWithAt(0, "$") {
                     failAt(source, pOpStart, prefix, "compiler hook " + pOpName + " is not supported on union owner");
                 }
-                pOwner := resolveOwnedTypeOpHead(source, pDeclStart, false, true, "", -1, -1, parenHead.parenStart, parenHead.parenEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, false, true);
+                pOwner := resolveOwnedTypeOpHead(source, pDeclStart, false, true, "", -1, -1, parenHead.parenStart, parenHead.parenEnd, -1, -1, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, false, true);
                 if not pOwner.ok {
                     failAt(source, pDeclStart, prefix, pOwner.error);
                 }
@@ -7582,12 +7655,12 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 }
                 if source.startsWithAt(afterOp, ":=") {
                     afterOpDecl := skipTrivia(source, afterOp + 2, prefix);
-                    qualName := name + "." + opName;
+                    qualName := ownerHead.ownerName + "." + opName;
                     if not source.wordAt(afterOpDecl, "fn") {
                         if opName.startsWithAt(0, "$") {
-                            failAt(source, opStart, prefix, "compiler hook " + opName + " on " + name + " must be a fn");
+                            failAt(source, opStart, prefix, "compiler hook " + opName + " on " + ownerHead.ownerName + " must be a fn");
                         }
-                        owner := resolveOwnedTypeOpHead(source, nameStart, ownerHead.isPattern, ownerHead.isParen, ownerHead.ownerName, ownerHead.argsStart, ownerHead.argsEnd, ownerHead.parenStart, ownerHead.parenEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, false, false);
+                        owner := resolveOwnedTypeOpHead(source, nameStart, ownerHead.isPattern, ownerHead.isParen, ownerHead.ownerName, ownerHead.argsStart, ownerHead.argsEnd, ownerHead.parenStart, ownerHead.parenEnd, ownerHead.chainStart, ownerHead.chainEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, false, false);
                         if not owner.ok {
                             failAt(source, nameStart, prefix, owner.error);
                         }
@@ -7606,7 +7679,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             } else {
                                 owner.ownerKind
                             };
-                            tmOwnerFamily := if ownerHead.isPattern { ownerHead.ownerName } else { "" };
+                            tmOwnerFamily := if ownerHead.isPattern and ownerHead.chainStart < 0 { ownerHead.ownerName } else { "" };
                             declId := moduleKey + "#" + qualName + "@" + nameStart.toText();
                             loop types.findTypeMembersByName(opName) as exIdx {
                                 ex := types.getTypeMember(exIdx);
@@ -7855,15 +7928,16 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             failAt(source, opStart, prefix, "duplicate static member " + qualName);
                         }
                         propTag := if owner.isAliasTarget {
-                            "$aliasprop:" + moduleKey + "#" + name + "\t" + owner.aliasTargetKind + "\t" + opName
+                            "$aliasprop:" + moduleKey + "#" + ownerHead.ownerName + "\t" + owner.aliasTargetKind + "\t" + opName
                         } else if owner.ownerPattern =!= "" {
-                            "$aliasprop:" + moduleKey + "#" + name + "\t" + owner.ownerPattern + "\t" + opName
+                            "$aliasprop:" + moduleKey + "#" + ownerHead.ownerName + "\t" + owner.ownerPattern + "\t" + opName
                         } else {
                             "$typeprop:" + owner.ownerKey + "." + opName
                         };
                         if localIndex(locals, propTag) >= 0 {
                             failAt(source, opStart, prefix, "duplicate static property " + qualName);
                         }
+                        propAliases := types.withSelfAlias(aliases, owner.selfTarget, 0, if ownerHead.isPattern and ownerHead.chainStart < 0 { ownerHead.ownerName } else { "" });
                         propExp := if hasPropAnn {
                             propAnnKind
                         } else if afterOpDecl < size and (source.at(afterOpDecl) == "{" or source.at(afterOpDecl) == ".") {
@@ -7871,7 +7945,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         } else {
                             ""
                         };
-                        rawPropParsed := parseInitializerExpression(target, source, afterOpDecl, prefix, locals, functions, functionParams, currentName, propExp, stmtCtxs, aliases);
+                        rawPropParsed := parseInitializerExpression(target, source, afterOpDecl, prefix, locals, functions, functionParams, currentName, propExp, stmtCtxs, propAliases);
                         propInitState := ctx.extractPartialInitState(rawPropParsed.textValue);
                         var parsedProp := (kind = rawPropParsed.kind, code = rawPropParsed.code, intValue = rawPropParsed.intValue, textValue = ctx.stripPartialInitTag(rawPropParsed.textValue), constant = rawPropParsed.constant, next = rawPropParsed.next);
                         if hasPropAnn and not isCompatibleKind(propAnnKind, parsedProp.kind) {
@@ -7883,7 +7957,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         }
                         var stage1PropCtId := -1;
                         if isLtModule and propInitState == INIT_STATE_INIT {
-                            parsedProp = stage1EvalTopLevelInit(target, source, afterOpDecl, prefix, moduleKey, "", parsedProp, aliases, locals);
+                            parsedProp = stage1EvalTopLevelInit(target, source, afterOpDecl, prefix, moduleKey, "", parsedProp, propAliases, locals);
                             stage1PropCtId = comptimeEval.lookupMaterializedCode(parsedProp.code);
                         }
                         locals = checkStatementTrace(target, source, nameStart, prefix, parsedProp.code, false, "", currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
@@ -7893,12 +7967,12 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         if not propBorrow.ok { failAt(source, nameStart, prefix, propBorrow.error); }
                         propStmtNext := consumeStatementEnd(source, parsedProp.next, prefix);
                         if propStmtNext < 0 { failAt(source, skipTrivia(source, parsedProp.next, prefix), prefix, "expected ; after static property " + qualName); }
-                        propRuntime := moduleValueRuntime(target, moduleKey, name + "$" + opName);
+                        propRuntime := moduleValueRuntime(target, moduleKey, ownerHead.ownerName + "$" + opName);
                         var propCtId := if stage1PropCtId >= 0 { comptimeEval.registerLocalCtVal(propRuntime, stage1PropCtId); stage1PropCtId }
                         else if propInitState == INIT_STATE_INIT { comptimeEval.registerScalarOrMatLocal(propRuntime, parsedProp.kind, parsedProp.constant, parsedProp.intValue, parsedProp.textValue, parsedProp.code) }
                         else { -1 };
                         if propCtId < 0 and propInitState == INIT_STATE_INIT and not isLtModule and not parsedProp.constant and parsedProp.kind =!= VALUE_KIND_NEVER {
-                            specProp := comptimeEval.tryEvalPureSpeculative(source, afterOpDecl, parsedProp.next, prefix, moduleKey, parsedProp.kind, aliases, collectVisibleCtBindings(locals));
+                            specProp := comptimeEval.tryEvalPureSpeculative(source, afterOpDecl, parsedProp.next, prefix, moduleKey, parsedProp.kind, propAliases, collectVisibleCtBindings(locals));
                             if specProp.ok {
                                 comptimeEval.registerLocalCtVal(propRuntime, specProp.valId);
                                 propCtId = specProp.valId;
@@ -7942,9 +8016,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         failAt(source, afterOp, prefix, "unexpected type annotation before := fn on " + qualName);
                     }
                     if opName.startsWithAt(0, "$") and opName =!= "$getIndex" and opName =!= "$setIndex" {
-                        failAt(source, opStart, prefix, "unknown compiler hook " + opName + " on " + name);
+                        failAt(source, opStart, prefix, "unknown compiler hook " + opName + " on " + ownerHead.ownerName);
                     }
-                    owner := resolveOwnedTypeOpHead(source, nameStart, ownerHead.isPattern, ownerHead.isParen, ownerHead.ownerName, ownerHead.argsStart, ownerHead.argsEnd, ownerHead.parenStart, ownerHead.parenEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, false, true);
+                    owner := resolveOwnedTypeOpHead(source, nameStart, ownerHead.isPattern, ownerHead.isParen, ownerHead.ownerName, ownerHead.argsStart, ownerHead.argsEnd, ownerHead.parenStart, ownerHead.parenEnd, ownerHead.chainStart, ownerHead.chainEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, false, true);
                     if not owner.ok {
                         failAt(source, nameStart, prefix, owner.error);
                     }
@@ -7970,8 +8044,8 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     }
                     position = skipTrivia(source, afterOpDecl + 2, prefix);
                     opHeaderPos := position;
-                    ownerFamily := if ownerHead.isPattern { ownerHead.ownerName } else { "" };
-                    header := types.parseTypeOpHeaderWithOwner(source, opHeaderPos, prefix, aliases, name, opName, owner.selfTarget, owner.isGenericOwner, owner.ownerGenericParams, ownerFamily);
+                    ownerFamily := if ownerHead.isPattern and ownerHead.chainStart < 0 { ownerHead.ownerName } else { "" };
+                    header := types.parseTypeOpHeaderWithOwner(source, opHeaderPos, prefix, aliases, ownerHead.ownerName, opName, owner.selfTarget, owner.isGenericOwner, owner.ownerGenericParams, ownerFamily);
                     if types.containsSliceKind(header.result) and not isCoreSliceHostModule(moduleIdentity) {
                         failAt(source, nameStart, prefix, "borrowed Slice<T> cannot escape via function return type");
                     }
@@ -7979,7 +8053,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         failAt(source, nameStart, prefix, "borrowed dyn Interface cannot escape via function return type");
                     }
                     typeOpKey := if owner.isAliasTarget {
-                        ir.makeAliasOpKey(not header.hasSelfRecv, moduleKey, name, owner.aliasTargetKind, opName)
+                        ir.makeAliasOpKey(not header.hasSelfRecv, moduleKey, ownerHead.ownerName, owner.aliasTargetKind, opName)
                     } else {
                         (if header.hasSelfRecv { "$typeop:" } else { "$statictypeop:" }) + owner.ownerKey + "." + opName
                     };
