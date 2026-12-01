@@ -8,7 +8,7 @@ The active Lite compiler ([`compiler/src/frontend.lts`](lite://repo/lib/lite/com
 
 Every phase below eliminates a structural bottleneck rather than adding heuristic flags, while preserving strict dual-target TS/C11 parity, all 94 corpus contracts, and 3-generation self-hosting fixed points.
 
-For the next-milestone phased plan covering **freestanding C11 (`-nostdlib`), lean `wasm32` / Public WASM ABI, Typed Structured MIR, legacy compiler retirement, and LVM**, see the [WASM, Freestanding Runtime, MIR, and LVM Implementation Plan](lite://repo/compiler/wasm-mir-plan.md).
+For the next-milestone phased plan covering **freestanding C11 (`-nostdlib`), lean `wasm32` / Public WASM ABI, Typed Structured LMIR, incremental caching, LSP/tooling, precompiled libraries, legacy compiler retirement, and LVM**, see the [WASM, Freestanding Runtime, LMIR, and LVM Implementation Plan](lite://repo/compiler/wasm-mir-plan.md).
 
 ## Execution order & measured results
 
