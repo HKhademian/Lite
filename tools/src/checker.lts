@@ -89,14 +89,14 @@ run := fn(rawArgs: List<String>): Unit {
             queryMode = if isComp { "complete" } else { "definition" };
             queryLine = parsedLc.line;
             queryCol = parsedLc.column;
-        } else if arg == "--builtin-mode" {
+        } else if arg == "--builtin-mode" or arg == "--builtin-replace" {
             if args.length() == 0 or args[0] == "--" {
-                io.errorLine("Usage: ./bin/lite check [--builtin-mode SPEC]... file.lts");
+                io.errorLine("Usage: ./bin/lite check [--builtin-mode SPEC] [--builtin-replace SPEC]... file.lts");
                 io.exit(2);
             }
             (mut builtinOpts).pushBack(arg);
             mut builtinOpts.pushBack(mut args.popFront());
-        } else if arg.startsWithAt(0, "--builtin-mode=") {
+        } else if arg.startsWithAt(0, "--builtin-mode=") or arg.startsWithAt(0, "--builtin-replace=") {
             mut builtinOpts.pushBack(arg);
         } else {
             mut positional.pushBack(arg);

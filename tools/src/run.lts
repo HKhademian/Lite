@@ -88,11 +88,11 @@ run := fn(rawArgs: List<String>): Unit {
         } else if arg.startsWithAt(0, "--target=") {
             targetRaw = arg.slice(9, arg.length());
             targetSet = true;
-        } else if arg == "--builtin-mode" {
+        } else if arg == "--builtin-mode" or arg == "--builtin-replace" {
             if args.length() == 0 or args[0] == "--" { usageExit(); }
             (mut compileOpts).pushBack(arg);
             mut compileOpts.pushBack(mut args.popFront());
-        } else if arg.startsWithAt(0, "--builtin-mode=") {
+        } else if arg.startsWithAt(0, "--builtin-mode=") or arg.startsWithAt(0, "--builtin-replace=") {
             mut compileOpts.pushBack(arg);
         } else if arg == "--emit-format" or arg == "--source-map" {
             if args.length() == 0 or args[0] == "--" { usageExit(); }

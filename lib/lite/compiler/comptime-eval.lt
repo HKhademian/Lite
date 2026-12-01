@@ -127,6 +127,7 @@ CtFnDef := record {
     isHostBuiltin: Bool;
     aliases: List<AliasDecl>;
     paramRenameMap: String;
+    isReplaced: Bool;
 };
 
 /** Registered module source/identity metadata. */
@@ -379,14 +380,14 @@ pub isMutableGlobalRuntime := fn(runtime: String): Bool {
     ctModMutableGlobals.has("$rt:" + runtime)
 };
 
-/** Registers a callable function or type-operation body with the compile-time evaluator, including optional formal-parameter rename map. */
+/** Registers a callable function or type-operation body with the compile-time evaluator, including optional formal-parameter rename map and replacement flag. */
 pub registerFnDefWithProvider := fn(runtime: String, name: String, moduleKey: String, moduleIdentity: String,
 source: String, prefix: String, bodyStart: Int, bodyEnd: Int, paramsEncoded: String, paramCount: Int,
-resultKind: String, isHostBuiltin: Bool, aliases: List<AliasDecl>, paramRenameMap: String): Unit {
+resultKind: String, isHostBuiltin: Bool, aliases: List<AliasDecl>, paramRenameMap: String, isReplaced: Bool): Unit {
     idx := ctFnDefs.length();
     def := CtFnDef {
         =runtime, =name, =moduleKey, =moduleIdentity, =source, =prefix,
-        =bodyStart, =bodyEnd, =paramsEncoded, =paramCount, =resultKind, =isHostBuiltin, =aliases, =paramRenameMap
+        =bodyStart, =bodyEnd, =paramsEncoded, =paramCount, =resultKind, =isHostBuiltin, =aliases, =paramRenameMap, =isReplaced
     };
     if ctFnIdxByRt.has(runtime) {
         prev := ctFnIdxByRt.get(runtime);
@@ -408,7 +409,7 @@ resultKind: String, isHostBuiltin: Bool, aliases: List<AliasDecl>, paramRenameMa
 pub registerFnDef := fn(runtime: String, name: String, moduleKey: String, moduleIdentity: String,
 source: String, prefix: String, bodyStart: Int, bodyEnd: Int, paramsEncoded: String, paramCount: Int,
 resultKind: String, isHostBuiltin: Bool, aliases: List<AliasDecl>): Unit {
-    registerFnDefWithProvider(runtime, name, moduleKey, moduleIdentity, source, prefix, bodyStart, bodyEnd, paramsEncoded, paramCount, resultKind, isHostBuiltin, aliases, "");
+    registerFnDefWithProvider(runtime, name, moduleKey, moduleIdentity, source, prefix, bodyStart, bodyEnd, paramsEncoded, paramCount, resultKind, isHostBuiltin, aliases, "", false);
 };
 
 /** Aliases an already-registered function runtime under `name` inside `moduleKey` for comptime calls on imported functions. */
@@ -3108,7 +3109,22 @@ evalMethodCall := fn(source: String, methodName: String, recvId: Int, recvName: 
         if methodName == "toText" { return CtOutcome { ok = true, valId = recvId, flow = FlowKind.None, error = "" }; }
     }
     if recv.tag == CellTag.Int {
-        if methodName == "toText" { return CtOutcome { ok = true, valId = makeStrVal(recv.intVal.toText(), "", mut budget), flow = FlowKind.None, error = "" }; }
+        if methodName == "toText" {
+            var repIdx := -1;
+            var di := 0;
+            loop di < ctFnDefs.length() {
+                d := ctFnDefs[di];
+                if d.isReplaced and d.name == "SignedInt64.toText" and d.moduleIdentity == "lite.type.int.v1" {
+                    repIdx = di;
+                    break;
+                }
+                di = di + 1;
+            }
+            if repIdx >= 0 {
+                return invokeCtFnDef(repIdx, [recvId], [], mut budget);
+            }
+            return CtOutcome { ok = true, valId = makeStrVal(recv.intVal.toText(), "", mut budget), flow = FlowKind.None, error = "" };
+        }
         if methodName == "abs" { return CtOutcome { ok = true, valId = makeIntVal(recv.intVal.abs(), "", mut budget), flow = FlowKind.None, error = "" }; }
         if methodName == "min" and args.length() >= 1 { return CtOutcome { ok = true, valId = makeIntVal(recv.intVal.min(ctPool[args[0]].intVal), "", mut budget), flow = FlowKind.None, error = "" }; }
         if methodName == "max" and args.length() >= 1 { return CtOutcome { ok = true, valId = makeIntVal(recv.intVal.max(ctPool[args[0]].intVal), "", mut budget), flow = FlowKind.None, error = "" }; }

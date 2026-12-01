@@ -1,0 +1,26 @@
+/* Mirrored builtin provider module for `lib/type/int.lt`. */
+
+host := import "lite/host";
+
+/** Returns the typed host provider descriptors for `lib/type/int.lt`. */
+pub provider := fn(): host.ModuleProvider {
+    host.ModuleProvider {
+        meta = host.ModuleMeta {
+            targets = ["ts", "c"],
+            capabilities = [],
+        },
+        types = [
+            "SignedInt1" = host.scalarType("Int1"),
+            "SignedInt2" = host.scalarType("Int2"),
+            "SignedInt4" = host.scalarType("Int4"),
+            "SignedInt8" = host.scalarType("Int8"),
+            "SignedInt16" = host.scalarType("Int16"),
+            "SignedInt32" = host.scalarType("Int32"),
+            "SignedInt64" = host.scalarType("Int"),
+        ],
+        fns = [
+            "SignedInt64.toText" = host.opSoft([], "SignedInt64", [host.param("value", "Self")], "String", "lib/type/int.SignedInt64.toText"),
+        ],
+        impls = [],
+    }
+};

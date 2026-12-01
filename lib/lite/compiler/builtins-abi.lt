@@ -373,7 +373,7 @@ pub coreHostFunction := fn(moduleIdentity: String, name: String, rawParams: Stri
 };
 
 /** Maps a verified host core/type module identity to its soft-builtin logical path, or `""` outside soft-builtin stdlib modules. */
-softBuiltinModuleForIdentity := fn(moduleIdentity: String): String {
+pub softBuiltinModuleForIdentity := fn(moduleIdentity: String): String {
     match {
         moduleIdentity == "lite.core.crypto.v1" { "lib/core/crypto" }
         moduleIdentity == "lite.core.file.v1" { "lib/core/file" }
@@ -609,17 +609,18 @@ parseBuiltinModeSpec := fn(prefix: String, spec: String): Item {
         diagLib.fail(prefix, "invalid --builtin-mode function target: " + target);
     }
     isLtsFile := (tLen > 4 and target.startsWithAt(tLen - 4, ".lts")) or (tLen > 3 and target.startsWithAt(tLen - 3, ".lt"));
-    var lastDot := -1;
-    var scan := 0;
+    var lastSlash := -1;
+    var sScan := 0;
     loop true {
-        found := target.indexOf(".", scan);
-        if found < 0 { break; }
-        lastDot = found;
-        scan = found + 1;
+        fsFound := target.indexOf("/", sScan);
+        if fsFound < 0 { break; }
+        lastSlash = fsFound;
+        sScan = fsFound + 1;
     }
-    if not isLtsFile and lastDot > 0 and target.indexOf("/", lastDot + 1) < 0 {
-        modPart := target.slice(0, lastDot);
-        fnPart := target.slice(lastDot + 1, tLen);
+    firstDot := target.indexOf(".", if lastSlash >= 0 { lastSlash + 1 } else { 0 });
+    if not isLtsFile and firstDot > 0 and target.indexOf("/", firstDot + 1) < 0 {
+        modPart := target.slice(0, firstDot);
+        fnPart := target.slice(firstDot + 1, tLen);
         if modPart.indexOf(".", 0) < 0 and fnPart =!= "" {
             normMod := normalizeBuiltinModule(modPart);
             if normMod =!= "" and softBuiltinAbi(normMod, fnPart).result =!= "" {

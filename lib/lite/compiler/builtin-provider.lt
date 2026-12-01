@@ -267,7 +267,111 @@ pub currentModuleIdentity := fn(): String { curCtx.moduleIdentity };
 /** True when `moduleIdentity` belongs to a stdlib module migrated to mirrored `builtin/` providers. */
 pub isMigratedProviderIdentity := fn(moduleIdentity: String): Bool {
     moduleIdentity == "lite.core.time.v1" or
-    moduleIdentity == "lite.type.list.v1"
+    moduleIdentity == "lite.type.list.v1" or
+    moduleIdentity == "lite.type.int.v1"
+};
+
+stripLiteExt := fn(p: String): String {
+    plen := p.length();
+    if plen > 4 and p.startsWithAt(plen - 4, ".lts") {
+        return p.slice(0, plen - 4);
+    }
+    if plen > 3 and p.startsWithAt(plen - 3, ".lt") {
+        return p.slice(0, plen - 3);
+    }
+    p
+};
+
+normalizeReplaceTarget := fn(prefix: String, raw: String): String {
+    if raw == "" or raw.indexOf("\\", 0) >= 0 or raw.startsWithAt(0, "/") or raw.indexOf("//", 0) >= 0 {
+        diagLib.fail(prefix, "invalid --builtin-replace target: " + raw);
+    }
+    rlen := raw.length();
+    if raw.at(rlen - 1) == "/" {
+        diagLib.fail(prefix, "invalid --builtin-replace target: " + raw);
+    }
+    colon := raw.indexOf(":", 0);
+    var modPart := "";
+    var declPart := "";
+    if colon >= 0 {
+        if colon == 0 or colon + 1 >= rlen {
+            diagLib.fail(prefix, "invalid --builtin-replace target: " + raw);
+        }
+        modPart = raw.slice(0, colon);
+        declPart = raw.slice(colon + 1, rlen);
+    } else {
+        isExtFile := (rlen > 4 and raw.startsWithAt(rlen - 4, ".lts")) or (rlen > 3 and raw.startsWithAt(rlen - 3, ".lt"));
+        var lastSlash := -1;
+        var sPos := 0;
+        loop true {
+            sl := raw.indexOf("/", sPos);
+            if sl < 0 { break; }
+            lastSlash = sl;
+            sPos = sl + 1;
+        }
+        firstDot := raw.indexOf(".", if lastSlash >= 0 { lastSlash + 1 } else { 0 });
+        if isExtFile or firstDot <= 0 or firstDot + 1 >= rlen or raw.indexOf("/", firstDot + 1) >= 0 {
+            diagLib.fail(prefix, "invalid --builtin-replace target: " + raw);
+        }
+        modPart = raw.slice(0, firstDot);
+        declPart = raw.slice(firstDot + 1, rlen);
+    }
+    modPart = stripLiteExt(modPart);
+    if modPart == "" or declPart == "" or modPart.indexOf(".", 0) >= 0 {
+        diagLib.fail(prefix, "invalid --builtin-replace target: " + raw);
+    }
+    if modPart.startsWithAt(0, "core/") or modPart.startsWithAt(0, "type/") {
+        modPart = "lib/" + modPart;
+    }
+    modPart + ":" + declPart
+};
+
+/** Validates and stores `--builtin-replace <target>=<path>` rules without reading provider files eagerly. */
+pub setReplaceSpecs := fn(prefix: String, specs: List<String>, cwd: String): Unit {
+    clearReplaceRules();
+    mut seenEnvParts: List<String> = [];
+    loop specs as spec {
+        eq := spec.indexOf("=", 0);
+        if eq <= 0 or eq + 1 >= spec.length() {
+            diagLib.fail(prefix, "invalid --builtin-replace specification: " + spec);
+        }
+        rawTarget := spec.slice(0, eq).trim();
+        rawPath := spec.slice(eq + 1, spec.length()).trim();
+        if rawTarget == "" or rawPath == "" {
+            diagLib.fail(prefix, "invalid --builtin-replace specification: " + spec);
+        }
+        canonTarget := normalizeReplaceTarget(prefix, rawTarget);
+        loop replaceRuleTargets as existing {
+            if existing == canonTarget {
+                diagLib.fail(prefix, "conflicting --builtin-replace for " + canonTarget);
+            }
+        }
+        resolved := if cwd =!= "" { path.resolve(cwd, rawPath) } else { path.normalize(rawPath) };
+        absPath := pkgLookup.canonicalizeTarget(resolved);
+        mut replaceRuleTargets.pushBack(canonTarget);
+        mut replaceRulePaths.pushBack(absPath);
+        mut seenEnvParts.pushBack(canonTarget + "=" + absPath);
+    }
+    replaceRuleEnvKey = seenEnvParts.join(";");
+};
+
+/** Looks up any configured `--builtin-replace` file path matching `declName` in the active module context. */
+pub lookupReplacePathForActive := fn(declName: String): String {
+    if replaceRuleTargets.length() == 0 or declName == "" { return ""; }
+    var curMod := stripLiteExt(curCtx.relPath);
+    if curMod == "" and curCtx.moduleIdentity =!= "" {
+        curMod = builtinsAbi.softBuiltinModuleForIdentity(curCtx.moduleIdentity);
+    }
+    if curMod == "" { return ""; }
+    targetKey := curMod + ":" + declName;
+    var i := 0;
+    loop i < replaceRuleTargets.length() {
+        if replaceRuleTargets[i] == targetKey {
+            return replaceRulePaths[i];
+        }
+        i = i + 1;
+    }
+    ""
 };
 
 isCustomBuiltinPackageContext := fn(ctx: ModuleContext): Bool {
@@ -289,10 +393,19 @@ pub isCurrentModuleAuthoritative := fn(): Bool {
     isProviderAuthoritativeContext(curCtx)
 };
 
-/** True when the active module is allowed to declare `#host` bindings (shipped host module or package with `builtin/`). */
+/** True when the active module is allowed to declare `#host` bindings (shipped host module, package with `builtin/`, or `--builtin-replace` target). */
 pub currentModuleAllowsHostProviders := fn(): Bool {
     if builtinsAbi.isHostModuleIdentity(curCtx.moduleIdentity) { return true; }
-    isCustomBuiltinPackageContext(curCtx) or (curCtx.providerPath =!= "" and fs.kind(curCtx.providerPath) == fs.FILE_KIND_FILE)
+    if isCustomBuiltinPackageContext(curCtx) or (curCtx.providerPath =!= "" and fs.kind(curCtx.providerPath) == fs.FILE_KIND_FILE) {
+        return true;
+    }
+    if replaceRuleTargets.length() > 0 and curCtx.relPath =!= "" {
+        modPrefix := stripLiteExt(curCtx.relPath) + ":";
+        loop replaceRuleTargets as rt {
+            if rt.startsWithAt(0, modPrefix) { return true; }
+        }
+    }
+    false
 };
 
 /** Sets the currently active source module context before frontend checking. */
@@ -2533,6 +2646,23 @@ aliases: List<AliasDecl>
         return emptyBinding();
     }
     resolveFnBindingFromPath(curCtx.providerPath, true, declName, ownerGenericParams, selfTarget, ownerFamily, fnGenericParams, paramsEncoded, paramCount, resultKind, sigKey, selfTarget, aliases, false)
+};
+
+/** Resolves a dual function or type-operation binding from an explicit `--builtin-replace` provider file path. */
+pub resolveReplacementFnBinding := fn(
+replacementPath: String,
+declName: String,
+ownerGenericParams: String,
+selfTarget: String,
+ownerFamily: String,
+fnGenericParams: String,
+paramsEncoded: String,
+paramCount: Int,
+resultKind: String,
+sigKey: String,
+aliases: List<AliasDecl>
+): ResolvedBinding {
+    resolveFnBindingFromPath(replacementPath, true, declName, ownerGenericParams, selfTarget, ownerFamily, fnGenericParams, paramsEncoded, paramCount, resultKind, sigKey, selfTarget, aliases, true)
 };
 
 /** Resolves and validates a `distinct[<Params>] #host;` type binding via the module's mirrored provider. */

@@ -81,6 +81,13 @@ hasOut: Bool, outPath: String, hasTrace: Bool, tracePath: String, filePath: Stri
             _ignoredSpec := mut args.popFront();
         } else if arg.startsWithAt(0, "--builtin-mode=") {
             _ignoredInlineSpec := true;
+        } else if arg == "--builtin-replace" {
+            if args.length() == 0 {
+                return (ok = false, =isStdin, =hasName, =name, =hasRoot, =rootPath, =hasOut, =outPath, =hasTrace, =tracePath, =filePath, error = "missing value for --builtin-replace");
+            }
+            _ignoredReplaceSpec := mut args.popFront();
+        } else if arg.startsWithAt(0, "--builtin-replace=") {
+            _ignoredInlineReplaceSpec := true;
         } else if arg == "--name" {
             if args.length() == 0 {
                 return (ok = false, =isStdin, =hasName, =name, =hasRoot, =rootPath, =hasOut, =outPath, =hasTrace, =tracePath, =filePath, error = "missing value for --name");
@@ -145,6 +152,21 @@ pub extractBuiltinSpecs := fn(rawArgs: List<String>): List<String> {
             mut out.pushBack(mut args.popFront());
         } else if arg.startsWithAt(0, "--builtin-mode=") {
             mut out.pushBack(arg.slice(15, arg.length()));
+        }
+    }
+    out
+}
+
+/** Extracts repeatable `--builtin-replace` specification values from `rawArgs`. */
+pub extractBuiltinReplaceSpecs := fn(rawArgs: List<String>): List<String> {
+    mut out: List<String> = [];
+    mut args: List<String> = rawArgs;
+    loop args.length() > 0 {
+        arg := mut args.popFront();
+        if arg == "--builtin-replace" and args.length() > 0 {
+            mut out.pushBack(mut args.popFront());
+        } else if arg.startsWithAt(0, "--builtin-replace=") {
+            mut out.pushBack(arg.slice(18, arg.length()));
         }
     }
     out

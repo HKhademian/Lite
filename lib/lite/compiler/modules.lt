@@ -1308,8 +1308,8 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
         frontend.parseProgramWithModuleSelectiveSpecs(=target, =source, prefix = display, exports = importedExports,
         =moduleKey, moduleIdentity = identity, neededFns = "|", skipSoftBuiltins = target == frontend.TARGET_TS, =builtinSpecs)
     } else {
-        frontend.parseProgramWithModule(=target, =source, prefix = display, exports = importedExports,
-        =moduleKey, moduleIdentity = identity)
+        frontend.parseProgramWithModuleSelectiveSpecs(=target, =source, prefix = display, exports = importedExports,
+        =moduleKey, moduleIdentity = identity, neededFns = "*", skipSoftBuiltins = false, =builtinSpecs)
     };
     registerTypeOpLocations(localItems, path);
     mut graph.pushBack((kind = frontend.ITEM_KIND_MODULE_START, name = path, runtime = moduleKey, code = logical,

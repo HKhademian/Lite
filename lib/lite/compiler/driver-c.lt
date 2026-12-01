@@ -4,6 +4,7 @@ comptimeEval := import "./comptime-eval";
 emitter := import "./emit-c";
 hostFs := import "./host-fs";
 optCfg := import "./opt-config";
+builtinProvider := import "./builtin-provider";
 diagLib := import "core/diag";
 fs := import "core/file";
 io := import "core/io";
@@ -34,6 +35,7 @@ pub run := fn(args: List<String>): Unit {
     filePath = flags.filePath, =cwd, entryPathHint = proc.entryPath(), =stdinText
     );
     emptyGraph: frontend.Items = [];
+    builtinProvider.setReplaceSpecs(loaded.display, hostFs.extractBuiltinReplaceSpecs(args), cwd);
     graph := modules.visitSourceModule(
     target = frontend.TARGET_C, path = loaded.path, display = loaded.display,
     identity = loaded.identity, source = loaded.text, initialGraph = emptyGraph,

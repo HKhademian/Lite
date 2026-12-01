@@ -3892,6 +3892,122 @@ stmtCtxs: List<ConstructCtx>, allowEvalConsts: Bool
     res
 };
 
+resolveDualHostFnWithProvider := fn(
+target: String, source: String, prefix: String, moduleKey: String, moduleIdentity: String,
+overrideProviderPath: String, declName: String, ownerGenericParams: String, selfTarget: String, ownerFamily: String,
+fnGenericParams: String, paramsEncoded: String, paramCount: Int, resultKind: String,
+sigKey: String, decls: Items, aliases: List<AliasDecl>, locals: List<Local>,
+functions: List<FunctionInfo>, functionParams: List<String>, currentName: String,
+stmtCtxs: List<ConstructCtx>, allowEvalConsts: Bool
+): builtinProvider.ResolvedBinding {
+    var res := if overrideProviderPath =!= "" {
+        builtinProvider.resolveReplacementFnBinding(
+        overrideProviderPath, declName, ownerGenericParams, selfTarget, ownerFamily, fnGenericParams,
+        paramsEncoded, paramCount, resultKind, sigKey, aliases
+        )
+    } else {
+        builtinProvider.resolveFnBinding(
+        declName, ownerGenericParams, selfTarget, ownerFamily, fnGenericParams,
+        paramsEncoded, paramCount, resultKind, sigKey, aliases
+        )
+    };
+    if not res.authoritative {
+        return res;
+    }
+    if allowEvalConsts and res.pendingConstsCsv =!= "" {
+        var hops := 0;
+        loop hops < 8 and res.pendingConstsCsv =!= "" {
+            builtinProvider.pushActiveRequest(res.activeReqKey);
+            var evalErr := "";
+            loop res.pendingConstsCsv.split(",") as rawC {
+                cName := rawC.trim();
+                if cName =!= "" {
+                    pendRt := if res.handler =!= "" { res.handler } else { moduleFunctionRuntime(target, moduleKey, declName) };
+                    ev := evalNamedModuleConstForProvider(target, source, prefix, moduleKey, moduleIdentity, cName, decls, aliases, locals, functions, functionParams, currentName, stmtCtxs, res.providerPath, declName, pendRt, paramsEncoded, paramCount, resultKind);
+                    if not ev.ok {
+                        evalErr = ev.error;
+                        break;
+                    }
+                }
+            }
+            builtinProvider.popActiveRequest(res.activeReqKey);
+            if evalErr =!= "" {
+                return builtinProvider.ResolvedBinding {
+                    found = true, ok = false, authoritative = true, error = evalErr,
+                    providerPath = res.providerPath, declName = declName, handler = "",
+                    hasLiteBody = false, liteSource = "", liteBodyStart = 0, liteBodyEnd = 0,
+                    paramRenameMap = "", hasReplaceable = res.hasReplaceable, replaceable = res.replaceable,
+                    typeKind = "", typeTarget = "", mode = "builtin", sourceKind = if overrideProviderPath =!= "" { "replace" } else { "builtin" },
+                    pendingConstsCsv = "", activeReqKey = ""
+                };
+            }
+            res = if overrideProviderPath =!= "" {
+                builtinProvider.resolveReplacementFnBinding(
+                overrideProviderPath, declName, ownerGenericParams, selfTarget, ownerFamily, fnGenericParams,
+                paramsEncoded, paramCount, resultKind, sigKey, aliases
+                )
+            } else {
+                builtinProvider.resolveFnBinding(
+                declName, ownerGenericParams, selfTarget, ownerFamily, fnGenericParams,
+                paramsEncoded, paramCount, resultKind, sigKey, aliases
+                )
+            };
+            hops = hops + 1;
+        }
+    }
+    if res.ok {
+        builtinProvider.recordSelection(declName, res.mode, res.sourceKind, res.providerPath);
+    }
+    res
+};
+
+activeBuiltinModuleName := fn(moduleIdentity: String): String {
+    idMod := if moduleIdentity =!= "" { builtinsAbi.softBuiltinModuleForIdentity(moduleIdentity) } else { "" };
+    if idMod =!= "" { return idMod; }
+    rp := builtinProvider.currentRelPath();
+    rLen := rp.length();
+    if rLen > 4 and rp.startsWithAt(rLen - 4, ".lts") { return rp.slice(0, rLen - 4); }
+    if rLen > 3 and rp.startsWithAt(rLen - 3, ".lt") { return rp.slice(0, rLen - 3); }
+    rp
+};
+
+extractSoftModuleFromHandler := fn(handler: String): String {
+    if not handler.startsWithAt(0, "soft:") { return ""; }
+    raw := handler.slice(5, handler.length());
+    var lastSlash := -1;
+    var sPos := 0;
+    loop true {
+        sl := raw.indexOf("/", sPos);
+        if sl < 0 { break; }
+        lastSlash = sl;
+        sPos = sl + 1;
+    }
+    dotPos := raw.indexOf(".", if lastSlash >= 0 { lastSlash + 1 } else { 0 });
+    if dotPos > 0 { raw.slice(0, dotPos) } else { raw }
+};
+
+bindProvParamRenameAliases := fn(paramRenameMap: String, seedBag: String, locals: mut List<Local>, blockDecls: mut List<BlockDecl>): String {
+    var outBag := seedBag;
+    if paramRenameMap == "" { return outBag; }
+    loop paramRenameMap.split("|") as rpPair {
+        eqR := rpPair.indexOf("=", 0);
+        if eqR > 0 {
+            formalNm := rpPair.slice(0, eqR);
+            pubNm := rpPair.slice(eqR + 1, rpPair.length());
+            pubIdx := localIndex(locals, pubNm);
+            if pubIdx >= 0 {
+                pl := locals[pubIdx];
+                outBag = appendPipeBag(outBag, formalNm);
+                mut blockDecls.pushBack((name = formalNm, depth = 1));
+                mut locals.pushBack((name = formalNm, runtime = pl.runtime, kind = pl.kind,
+                mutable = pl.mutable, writable = pl.writable, depth = 1, constant = false, code = pl.code,
+                intValue = pl.intValue, textValue = pl.textValue, initState = pl.initState));
+            }
+        }
+    }
+    outBag
+};
+
 /** Internal driver parsing either a complete module (`monoInstIdx < 0`) or one monomorphized generic instance body (`monoInstIdx >= 0`). */
 parseProgramWithModuleInternal := fn(target: String, sourceIn: String, prefixIn: String, exports: Items, moduleKeyIn: String,
 moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpecs: List<String>, monoInstIdx: Int): Items {
@@ -3932,7 +4048,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
         }
     }
     var builtinRules: Items = [];
-    if monoInstIdx < 0 and skipSoftBuiltins and target == TARGET_TS and (moduleIdentity.startsWithAt(0, "lite.core.") or moduleIdentity.startsWithAt(0, "lite.type.")) {
+    if monoInstIdx < 0 and builtinSpecs.length() > 0 {
         builtinRules = parseBuiltinModeSpecs(prefix, builtinSpecs);
     }
     var mut aliases: List<AliasDecl> = [];
@@ -4347,7 +4463,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 if provPreFn.ok and (publishedFunctions.has(fnName) or provPreFn.authoritative) {
                                     preRtFn := if provPreFn.handler =!= "" { provPreFn.handler } else { moduleFunctionRuntime(target, moduleKey, fnName + ovSuffix) };
                                     if provPreFn.hasLiteBody {
-                                        comptimeEval.registerFnDefWithProvider(preRtFn, fnName, moduleKey, moduleIdentity, provPreFn.liteSource, provPreFn.providerPath, provPreFn.liteBodyStart, provPreFn.liteBodyEnd, header.params, header.count, header.result, false, aliases, provPreFn.paramRenameMap);
+                                        comptimeEval.registerFnDefWithProvider(preRtFn, fnName, moduleKey, moduleIdentity, provPreFn.liteSource, provPreFn.providerPath, provPreFn.liteBodyStart, provPreFn.liteBodyEnd, header.params, header.count, header.result, false, aliases, provPreFn.paramRenameMap, false);
                                     } else {
                                         comptimeEval.registerFnDef(preRtFn, fnName, moduleKey, moduleIdentity, source, prefix, fnAt, bodyAt, header.params, header.count, header.result, true, aliases);
                                         overloads.markHostFunction(preRtFn);
@@ -4434,7 +4550,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 if provPreOp.ok and (publishedTypeOps.has(qualName) or provPreOp.authoritative) {
                                     preRtOp := if provPreOp.handler =!= "" { provPreOp.handler } else { moduleFunctionRuntime(target, moduleKey, qualName + ovSuffix) };
                                     if provPreOp.hasLiteBody {
-                                        comptimeEval.registerFnDefWithProvider(preRtOp, qualName, moduleKey, moduleIdentity, provPreOp.liteSource, provPreOp.providerPath, provPreOp.liteBodyStart, provPreOp.liteBodyEnd, header.params, header.count, header.result, false, aliases, provPreOp.paramRenameMap);
+                                        comptimeEval.registerFnDefWithProvider(preRtOp, qualName, moduleKey, moduleIdentity, provPreOp.liteSource, provPreOp.providerPath, provPreOp.liteBodyStart, provPreOp.liteBodyEnd, header.params, header.count, header.result, false, aliases, provPreOp.paramRenameMap, false);
                                     } else {
                                         comptimeEval.registerFnDef(preRtOp, qualName, moduleKey, moduleIdentity, source, prefix, opAt, bodyAt, header.params, header.count, header.result, true, aliases);
                                         overloads.markHostFunction(preRtOp);
@@ -7698,6 +7814,10 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 mut declaredHostTypes.add(name);
                 afterHostStmt := consumeStatementEnd(source, targetStart, prefix);
                 if afterHostStmt < 0 { failAt(source, targetStart, prefix, "expected ; after #host distinct declaration " + name); }
+                fixedRepType := builtinProvider.lookupReplacePathForActive(name);
+                if fixedRepType =!= "" {
+                    failAt(source, nameStart, prefix, "cannot replace fixed builtin " + name);
+                }
                 hostRes := resolveHostTypeWithProvider(moduleIdentity, name, gp.hasParams, gp.paramsCsv, aliases);
                 if not hostRes.ok {
                     failAt(source, nameStart, prefix, hostRes.error);
@@ -8366,6 +8486,10 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         mut declaredHostFns.add(qualName);
                     }
                     if opHostDir.requiresBinding {
+                        fixedRepOp := builtinProvider.lookupReplacePathForActive(qualName);
+                        if fixedRepOp =!= "" {
+                            failAt(source, nameStart, prefix, "cannot replace fixed builtin " + qualName);
+                        }
                         ownerFamilyMain := if ownerHead.isPattern and ownerHead.chainStart < 0 { ownerHead.ownerName } else { "" };
                         provOp := resolveHostFnWithProvider(target, source, prefix, moduleKey, moduleIdentity, qualName, owner.ownerGenericParams, owner.selfTarget, ownerFamilyMain, header.genericType, header.params, header.count, header.result, opSigKey, decls, aliases, locals, functions, functionParams, currentName, stmtCtxs, true);
                         if not provOp.ok or (not provOp.authoritative and not publishedTypeOps.has(qualName)) {
@@ -8383,7 +8507,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                     parameterTotal = parameterTotal + 1;
                                 }
                             }
-                            comptimeEval.registerFnDefWithProvider(provOpRt, qualName, moduleKey, moduleIdentity, provOp.liteSource, provOp.providerPath, provOp.liteBodyStart, provOp.liteBodyEnd, header.params, header.count, header.result, false, aliases, provOp.paramRenameMap);
+                            comptimeEval.registerFnDefWithProvider(provOpRt, qualName, moduleKey, moduleIdentity, provOp.liteSource, provOp.providerPath, provOp.liteBodyStart, provOp.liteBodyEnd, header.params, header.count, header.result, false, aliases, provOp.paramRenameMap, false);
                             contexts.registerFnContext(provOpRt, contexts.extractCtxKindFromParams(header.params));
                             overloads.registerFnSig(provOpRt, opSigKey, header.genericType, header.params);
                             overloads.registerFnOwnerPattern(provOpRt, owner.ownerPattern);
@@ -8598,13 +8722,60 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         mut items.pushBack((kind = ITEM_KIND_PUBLIC_FUNCTION, name = qualName, runtime = functionRuntime, code = header.result,
                         intValue = header.count, textValue = effOpParams));
                     }
-                    softModule := if isPubOp and overloads.isMarkedHostFunction(functionRuntime) {
-                        builtinsAbi.coreSoftBuiltin(moduleIdentity, qualName, effOpParams, header.result)
-                    } else {
-                        ""
-                    };
-                    skipAsSoft := target == TARGET_TS and neededFns =!= "*" and softModule =!= "" and skipSoftBuiltins and
-                    resolveBuiltinMode(builtinRules, softModule, qualName) == BUILTIN_MODE_BUILTIN;
+                    isDualOp := opHostDir.marked;
+                    curRelModOp := activeBuiltinModuleName(moduleIdentity);
+                    effDualModeOp := if isDualOp { resolveBuiltinMode(builtinRules, curRelModOp, qualName) } else { BUILTIN_MODE_BUILTIN };
+                    var softModule := "";
+                    var useProvLiteOp := false;
+                    var provLiteSourceOp := "";
+                    var provProviderPathOp := "";
+                    var provLiteStartOp := 0;
+                    var provLiteEndOp := 0;
+                    var provParamRenameMapOp := "";
+                    if isDualOp {
+                        if effDualModeOp == BUILTIN_MODE_PURE {
+                            builtinProvider.recordSelection(qualName, "pure", "pure", "");
+                        } else {
+                            ownerFamilyDualOp := if ownerHead.isPattern and ownerHead.chainStart < 0 { ownerHead.ownerName } else { "" };
+                            repPathOp := builtinProvider.lookupReplacePathForActive(qualName);
+                            if repPathOp =!= "" {
+                                repOpBind := resolveDualHostFnWithProvider(target, source, prefix, moduleKey, moduleIdentity, repPathOp, qualName, owner.ownerGenericParams, owner.selfTarget, ownerFamilyDualOp, "", effOpParams, header.count, header.result, finalOpSigKey, decls, aliases, locals, functions, functionParams, currentName, stmtCtxs, true);
+                                if not repOpBind.ok {
+                                    failAt(source, nameStart, prefix, if repOpBind.error =!= "" { repOpBind.error } else { "invalid builtin replacement for " + qualName });
+                                }
+                                if repOpBind.hasLiteBody {
+                                    useProvLiteOp = true;
+                                    provLiteSourceOp = repOpBind.liteSource;
+                                    provProviderPathOp = repOpBind.providerPath;
+                                    provLiteStartOp = repOpBind.liteBodyStart;
+                                    provLiteEndOp = repOpBind.liteBodyEnd;
+                                    provParamRenameMapOp = repOpBind.paramRenameMap;
+                                    comptimeEval.registerFnDefWithProvider(functionRuntime, qualName, moduleKey, moduleIdentity, provLiteSourceOp, provProviderPathOp, provLiteStartOp, provLiteEndOp, effOpParams, header.count, header.result, false, aliases, provParamRenameMapOp, true);
+                                } else {
+                                    softModule = extractSoftModuleFromHandler(repOpBind.handler);
+                                }
+                            } else if builtinProvider.isCurrentModuleAuthoritative() {
+                                provOpBind := resolveDualHostFnWithProvider(target, source, prefix, moduleKey, moduleIdentity, "", qualName, owner.ownerGenericParams, owner.selfTarget, ownerFamilyDualOp, "", effOpParams, header.count, header.result, finalOpSigKey, decls, aliases, locals, functions, functionParams, currentName, stmtCtxs, true);
+                                if not provOpBind.ok {
+                                    failAt(source, nameStart, prefix, if provOpBind.error =!= "" { provOpBind.error } else { "missing builtin binding for " + qualName });
+                                }
+                                if provOpBind.hasLiteBody {
+                                    useProvLiteOp = true;
+                                    provLiteSourceOp = provOpBind.liteSource;
+                                    provProviderPathOp = provOpBind.providerPath;
+                                    provLiteStartOp = provOpBind.liteBodyStart;
+                                    provLiteEndOp = provOpBind.liteBodyEnd;
+                                    provParamRenameMapOp = provOpBind.paramRenameMap;
+                                    comptimeEval.registerFnDefWithProvider(functionRuntime, qualName, moduleKey, moduleIdentity, provLiteSourceOp, provProviderPathOp, provLiteStartOp, provLiteEndOp, effOpParams, header.count, header.result, false, aliases, provParamRenameMapOp, false);
+                                } else {
+                                    softModule = extractSoftModuleFromHandler(provOpBind.handler);
+                                }
+                            } else if isPubOp {
+                                softModule = builtinsAbi.coreSoftBuiltin(moduleIdentity, qualName, effOpParams, header.result);
+                            }
+                        }
+                    }
+                    skipAsSoft := not useProvLiteOp and target == TARGET_TS and neededFns =!= "*" and softModule =!= "" and skipSoftBuiltins and effDualModeOp == BUILTIN_MODE_BUILTIN;
                     skipAsUnneeded := neededFns =!= "*" and not skipAsSoft and not neededFnSet.has(functionRuntime + "(");
                     if skipAsSoft or skipAsUnneeded {
                         if not wasPreRegisteredOp {
@@ -8707,6 +8878,32 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     blockCount = blockCount + 1;
                     depth = depth + 1;
                     aliases = types.withSelfAlias(aliases, owner.selfTarget, depth, ownerFamily);
+                    if useProvLiteOp {
+                        provSeedOp := bindProvParamRenameAliases(provParamRenameMapOp, fnParamSeedBag, mut locals, mut blockDecls);
+                        provOpenBraceOp := provLiteStartOp - 1;
+                        aliases = collectBlockTypeAliases(provLiteSourceOp, provOpenBraceOp, provProviderPathOp, depth, aliases);
+                        provAssignedBagOp := scanInnerBlockAssignedBag(target, provLiteSourceOp, provOpenBraceOp, provProviderPathOp, provSeedOp);
+                        blockAssignedDecls = appendAssignedBagDecls(provAssignedBagOp, blockAssignedDecls, depth);
+                        locals = appendBlockFutureLocals(target, provLiteSourceOp, provOpenBraceOp, provProviderPathOp, depth, provSeedOp, provAssignedBagOp, aliases, functions, functionParams, locals);
+                        savedFnResumeActive = true;
+                        savedFnSource = source;
+                        savedFnSize = size;
+                        savedFnPrefix = prefix;
+                        savedFnPosition = opBodyEnd;
+                        savedLocCursor = locCursor;
+                        savedLocLine = locLine;
+                        savedLocLineStart = locLineStart;
+                        savedLastEmittedLocLine = lastEmittedLocLine;
+                        source = provLiteSourceOp;
+                        prefix = provProviderPathOp;
+                        size = provLiteEndOp + 1;
+                        position = skipTrivia(source, provLiteStartOp, prefix);
+                        locCursor = 0;
+                        locLine = 1;
+                        locLineStart = 0;
+                        lastEmittedLocLine = 0;
+                        continue;
+                    }
                     if hasInnerAlias {
                         aliases = collectBlockTypeAliases(source, fnOpenBrace, prefix, depth, aliases);
                     }
@@ -8757,6 +8954,10 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     mut declaredHostFns.add(name);
                 }
                 if fnHostDir.requiresBinding {
+                    fixedRepFn := builtinProvider.lookupReplacePathForActive(name);
+                    if fixedRepFn =!= "" {
+                        failAt(source, nameStart, prefix, "cannot replace fixed builtin " + name);
+                    }
                     provFn := resolveHostFnWithProvider(target, source, prefix, moduleKey, moduleIdentity, name, "", "", "", header.genericType, header.params, header.count, header.result, fnSigKey, decls, aliases, locals, functions, functionParams, currentName, stmtCtxs, true);
                     if not provFn.ok or (not provFn.authoritative and not publishedFunctions.has(name)) {
                         errFn := if provFn.error =!= "" { provFn.error } else { "bodyless function declaration has no matching core host binding" };
@@ -8773,7 +8974,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 parameterTotal = parameterTotal + 1;
                             }
                         }
-                        comptimeEval.registerFnDefWithProvider(provFnRt, name, moduleKey, moduleIdentity, provFn.liteSource, provFn.providerPath, provFn.liteBodyStart, provFn.liteBodyEnd, header.params, header.count, header.result, false, aliases, provFn.paramRenameMap);
+                        comptimeEval.registerFnDefWithProvider(provFnRt, name, moduleKey, moduleIdentity, provFn.liteSource, provFn.providerPath, provFn.liteBodyStart, provFn.liteBodyEnd, header.params, header.count, header.result, false, aliases, provFn.paramRenameMap, false);
                         contexts.registerFnContext(provFnRt, contexts.extractCtxKindFromParams(header.params));
                         overloads.registerFnSig(provFnRt, fnSigKey, header.genericType, header.params);
                         if isPubProvFn {
@@ -8972,13 +9173,59 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     mut items.pushBack((kind = ITEM_KIND_PUBLIC_FUNCTION, name = name, runtime = functionRuntime, code = header.result,
                     intValue = header.count, textValue = effFnParams));
                 }
-                softModule := if isPubFn and overloads.isMarkedHostFunction(functionRuntime) {
-                    builtinsAbi.coreSoftBuiltin(moduleIdentity, name, effFnParams, header.result)
-                } else {
-                    ""
-                };
-                skipAsSoft := target == TARGET_TS and neededFns =!= "*" and softModule =!= "" and skipSoftBuiltins and
-                resolveBuiltinMode(builtinRules, softModule, name) == BUILTIN_MODE_BUILTIN;
+                isDualFn := fnHostDir.marked;
+                curRelModFn := activeBuiltinModuleName(moduleIdentity);
+                effDualModeFn := if isDualFn { resolveBuiltinMode(builtinRules, curRelModFn, name) } else { BUILTIN_MODE_BUILTIN };
+                var softModule := "";
+                var useProvLiteFn := false;
+                var provLiteSourceFn := "";
+                var provProviderPathFn := "";
+                var provLiteStartFn := 0;
+                var provLiteEndFn := 0;
+                var provParamRenameMapFn := "";
+                if isDualFn {
+                    if effDualModeFn == BUILTIN_MODE_PURE {
+                        builtinProvider.recordSelection(name, "pure", "pure", "");
+                    } else {
+                        repPathFn := builtinProvider.lookupReplacePathForActive(name);
+                        if repPathFn =!= "" {
+                            repFnBind := resolveDualHostFnWithProvider(target, source, prefix, moduleKey, moduleIdentity, repPathFn, name, "", "", "", "", effFnParams, header.count, header.result, finalFnSigKey, decls, aliases, locals, functions, functionParams, currentName, stmtCtxs, true);
+                            if not repFnBind.ok {
+                                failAt(source, nameStart, prefix, if repFnBind.error =!= "" { repFnBind.error } else { "invalid builtin replacement for " + name });
+                            }
+                            if repFnBind.hasLiteBody {
+                                useProvLiteFn = true;
+                                provLiteSourceFn = repFnBind.liteSource;
+                                provProviderPathFn = repFnBind.providerPath;
+                                provLiteStartFn = repFnBind.liteBodyStart;
+                                provLiteEndFn = repFnBind.liteBodyEnd;
+                                provParamRenameMapFn = repFnBind.paramRenameMap;
+                                comptimeEval.registerFnDefWithProvider(functionRuntime, name, moduleKey, moduleIdentity, provLiteSourceFn, provProviderPathFn, provLiteStartFn, provLiteEndFn, effFnParams, header.count, header.result, false, aliases, provParamRenameMapFn, true);
+                            } else {
+                                softModule = extractSoftModuleFromHandler(repFnBind.handler);
+                            }
+                        } else if builtinProvider.isCurrentModuleAuthoritative() {
+                            provFnBind := resolveDualHostFnWithProvider(target, source, prefix, moduleKey, moduleIdentity, "", name, "", "", "", "", effFnParams, header.count, header.result, finalFnSigKey, decls, aliases, locals, functions, functionParams, currentName, stmtCtxs, true);
+                            if not provFnBind.ok {
+                                failAt(source, nameStart, prefix, if provFnBind.error =!= "" { provFnBind.error } else { "missing builtin binding for " + name });
+                            }
+                            if provFnBind.hasLiteBody {
+                                useProvLiteFn = true;
+                                provLiteSourceFn = provFnBind.liteSource;
+                                provProviderPathFn = provFnBind.providerPath;
+                                provLiteStartFn = provFnBind.liteBodyStart;
+                                provLiteEndFn = provFnBind.liteBodyEnd;
+                                provParamRenameMapFn = provFnBind.paramRenameMap;
+                                comptimeEval.registerFnDefWithProvider(functionRuntime, name, moduleKey, moduleIdentity, provLiteSourceFn, provProviderPathFn, provLiteStartFn, provLiteEndFn, effFnParams, header.count, header.result, false, aliases, provParamRenameMapFn, false);
+                            } else {
+                                softModule = extractSoftModuleFromHandler(provFnBind.handler);
+                            }
+                        } else if isPubFn {
+                            softModule = builtinsAbi.coreSoftBuiltin(moduleIdentity, name, effFnParams, header.result);
+                        }
+                    }
+                }
+                skipAsSoft := not useProvLiteFn and target == TARGET_TS and neededFns =!= "*" and softModule =!= "" and skipSoftBuiltins and effDualModeFn == BUILTIN_MODE_BUILTIN;
                 skipAsUnneeded := neededFns =!= "*" and not skipAsSoft and not neededFnSet.has(functionRuntime + "(");
                 if skipAsSoft or skipAsUnneeded {
                     if not wasPreRegistered {
@@ -9080,6 +9327,32 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 mut blocks.pushBack(BLOCK_KIND_FUNCTION);
                 blockCount = blockCount + 1;
                 depth = depth + 1;
+                if useProvLiteFn {
+                    provSeedFn := bindProvParamRenameAliases(provParamRenameMapFn, fnParamSeedBag, mut locals, mut blockDecls);
+                    provOpenBraceFn := provLiteStartFn - 1;
+                    aliases = collectBlockTypeAliases(provLiteSourceFn, provOpenBraceFn, provProviderPathFn, depth, aliases);
+                    provAssignedBagFn := scanInnerBlockAssignedBag(target, provLiteSourceFn, provOpenBraceFn, provProviderPathFn, provSeedFn);
+                    blockAssignedDecls = appendAssignedBagDecls(provAssignedBagFn, blockAssignedDecls, depth);
+                    locals = appendBlockFutureLocals(target, provLiteSourceFn, provOpenBraceFn, provProviderPathFn, depth, provSeedFn, provAssignedBagFn, aliases, functions, functionParams, locals);
+                    savedFnResumeActive = true;
+                    savedFnSource = source;
+                    savedFnSize = size;
+                    savedFnPrefix = prefix;
+                    savedFnPosition = fnBodyEnd;
+                    savedLocCursor = locCursor;
+                    savedLocLine = locLine;
+                    savedLocLineStart = locLineStart;
+                    savedLastEmittedLocLine = lastEmittedLocLine;
+                    source = provLiteSourceFn;
+                    prefix = provProviderPathFn;
+                    size = provLiteEndFn + 1;
+                    position = skipTrivia(source, provLiteStartFn, prefix);
+                    locCursor = 0;
+                    locLine = 1;
+                    locLineStart = 0;
+                    lastEmittedLocLine = 0;
+                    continue;
+                }
                 if hasInnerAlias {
                     aliases = collectBlockTypeAliases(source, fnOpenBrace, prefix, depth, aliases);
                 }

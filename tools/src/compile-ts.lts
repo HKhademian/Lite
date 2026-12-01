@@ -36,13 +36,13 @@ run := fn(rawArgs: List<String>): Unit {
             mut forwardArgs.pushBack(mut args.popFront());
         } else if arg.startsWithAt(0, "--emit-format=") or arg.startsWithAt(0, "--source-map=") {
             mut forwardArgs.pushBack(arg);
-        } else if arg == "--builtin-mode" {
+        } else if arg == "--builtin-mode" or arg == "--builtin-replace" {
             if args.length() == 0 or args[0] == "--" {
                 usageExit();
             }
             (mut forwardArgs).pushBack(arg);
             mut forwardArgs.pushBack(mut args.popFront());
-        } else if arg.startsWithAt(0, "--builtin-mode=") {
+        } else if arg.startsWithAt(0, "--builtin-mode=") or arg.startsWithAt(0, "--builtin-replace=") {
             mut forwardArgs.pushBack(arg);
         } else if arg == "-O0" or arg == "-O1" or arg == "-O2" or arg == "-O3" or arg == "-Os" or arg == "-Oc" or arg.startsWithAt(0, "--opt=") or arg.startsWithAt(0, "-f") {
             mut forwardArgs.pushBack(arg);
