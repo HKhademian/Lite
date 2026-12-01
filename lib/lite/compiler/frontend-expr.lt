@@ -4280,6 +4280,17 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
         var aliasTplKind := "";
         var dotPos := afterName;
         isTypeApp := source.at(afterName) == "<";
+        if not isTypeApp {
+            peekHook := syntax.skipTrivia(source, afterName + 1, prefix);
+            if peekHook < source.length() and source.at(peekHook) == "$" {
+                hookEnd := if peekHook + 1 < source.length() and source.at(peekHook + 1).isNameStart() {
+                    source.skipName(peekHook + 1)
+                } else {
+                    peekHook + 1
+                };
+                syntax.failAt(source, peekHook, prefix, "compiler hook " + source.slice(peekHook, hookEnd) + " cannot be referenced directly; use [...] indexing");
+            }
+        }
         if isTypeApp {
             if inferMode {
                 emptySeen: List<String> = [];
