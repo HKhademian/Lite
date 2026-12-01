@@ -125,6 +125,52 @@ test.checkText("selective extensions C11 output", selectedExpected, compilerTest
 
 assertMultiFileErr("owner import alone has no extension", "io := import \"core/io\";\n{ Counter } := import \"./owner\";\nio.outputLine(Counter.BONUS);\n", "type Counter has no operation BONUS");
 
+/* A barrel selects extensions through the exported type's resolved owner. */
+canonicalSource := "{ Int } := import \"type/int\";\n" +
+"pub { Counter, Box } := import \"./owner\";\n" +
+"owner := import \"./owner\";\n" +
+"Local := alias owner.Counter;\n" +
+"pub Local.BONUS: Int := 7;\n" +
+"pub Local.addBonus := fn(value: Self): Int { value.count + Local.BONUS };\n" +
+"pub IntBox := alias owner.Box<Int>;\n" +
+"PrivateBox := alias<T: Type> owner.Box<T>;\n" +
+"pub PrivateBox<T>.readItem := fn(value: Self): T { value.item };\n" +
+"pub PrivateBox<Int>.increment := fn(value: Self): Int { value.item + 1 };\n";
+test.check("write canonical owner fixture", fs.writeText(path.join(tmpDir.path, "canonical.lt"), canonicalSource).ok);
+test.check("write public extension namespace fixture", fs.writeText(path.join(tmpDir.path, "namespace.lt"),
+"pub additions := import \"./canonical\";\n").ok);
+
+checkCanonicalReexport := fn(label: String, src: String, expected: String): Unit {
+    app := path.join(tmpDir.path, "canonical.lts");
+    test.check("write " + label, fs.writeText(app, src).ok);
+    ts := compilerTest.compileFile(tsComp, tmpDir.path, [app]);
+    test.checkInt(label + " TS compile: " + ts.stderr, 0, ts.status);
+    test.checkText(label + " TS output", expected, compilerTest.checkAndRunTs(root, ts.stdout).stdout);
+    c := compilerTest.compileFile(cComp, tmpDir.path, [app]);
+    test.checkInt(label + " C11 compile: " + c.stderr, 0, c.status);
+    test.checkText(label + " C11 output", expected, compilerTest.compileAndRunC(c.stdout, ccInfo.cc, "").stdout);
+};
+
+checkCanonicalReexport("renamed canonical owner", "{ Int } := import \"type/int\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"{ Renamed = Counter, Crate = Box } := import \"./canonical\";\n" +
+"v := Renamed { count = 35 };\n" +
+"box := Crate<Int> { item = 7 };\n" +
+"outputLine(Renamed.BONUS, v.addBonus(), box.readItem(), box.increment());\n", "7 42 7 8\n");
+
+checkCanonicalReexport("narrowed canonical owner", "{ outputLine } := import \"core/io\";\n" +
+"{ Crate = IntBox } := import \"./canonical\";\n" +
+"box := Crate { item = 7 };\n" +
+"outputLine(box.readItem(), box.increment());\n", "7 8\n");
+
+checkCanonicalReexport("public extension namespace", "{ outputLine } := import \"core/io\";\n" +
+"{ Counter } := import \"./owner\";\n" +
+"facade := import \"./namespace\";\n" +
+"v := Counter { count = 35 };\n" +
+"outputLine(Counter.BONUS, v.addBonus());\n", "7 42\n");
+
+assertMultiFileErr("private spelling is not exported", "{ Local } := import \"./canonical\";", "has no public export Local");
+
 probeselected := path.join(tmpDir.path, "simd-selected.lts");
 test.check("write selected SimdNative attachment", fs.writeText(probeselected, "{ Int, Int32 } := import \"type/int\";\n{ Native = SimdNative } := import \"type/simd\";\npub Native<T>.tag := fn(value: Self): Int { 42 };\n{ outputLine } := import \"core/io\";\nv := Native<Int32>.splat(cast<Int32>(3));\noutputLine(v.tag(), Native<Int32>.tag(v));\n").ok);
 simdTsselected := compilerTest.compileFile(tsComp, tmpDir.path, [probeselected]);

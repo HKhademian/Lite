@@ -346,16 +346,16 @@ assertModErrBoth("alias-op-not-visible-from-base",
 assertModErrBoth("alias-op-not-leaked-through-mid",
 "{ makeRaw2 } := import \"./vec_mid\";\nv := makeRaw2();\n_x := v.x();\n",
 "has no field or operation x");
-/* Destructuring only FVec3 does NOT import FVec2.x or allow FVec2.x on Vec<Float, 3> */
+/* Selecting the narrowed FVec3 excludes FVec2.x. */
 assertModErrBoth("alias-op-destructured-selective",
-"{ Vec, FVec3 } := import \"./vec_ext\";\nv2 := Vec<Float, 2> { data = [1.0, 2.0] };\n_x := v2.x();\n",
+"{ Vec } := import \"./vec_base\";\n{ FVec3 } := import \"./vec_ext\";\nv2 := Vec<Float, 2> { data = [1.0, 2.0] };\n_x := v2.x();\n",
 "has no field or operation x");
 assertModErrBoth("narrowed-generic-alias-op-dim-mismatch",
 "{ Vec, FVec2 } := import \"./vec_ext\";\nv3 := Vec<Float, 3> { data = [1.0, 2.0, 3.0] };\n_x := v3.x();\n",
 "has no field or operation x");
-/* Direct attachment to foreign imported nominal type without local alias is still rejected */
+/* A namespace import does not introduce an unqualified local owner binding. */
 assertModErrBoth("foreign-type-op-still-rejected",
-"{ Vec } := import \"./vec_base\";\nVec<T, N>.extra := fn(v: Self): Int { N };\n",
+"vecs := import \"./vec_base\";\nVec<T, N>.extra := fn(v: Self): Int { N };\n",
 "cannot attach operation to unknown or foreign type Vec");
 /* Cross-module overload collision between two alias extensions on the same type */
 _wExtA := file.writeText(pathMod.join(modDir.path, "ext_a.lt"),

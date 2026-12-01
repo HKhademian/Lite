@@ -227,7 +227,6 @@ pub ITEM_KIND_ASSIGN_BOOL := ir.ITEM_KIND_ASSIGN_BOOL;
 pub ITEM_KIND_ASSIGN_FLOAT := ir.ITEM_KIND_ASSIGN_FLOAT;
 pub isAliasOpKey := ir.isAliasOpKey;
 pub parseAliasOpKey := ir.parseAliasOpKey;
-pub renameAliasOpKey := ir.renameAliasOpKey;
 ITEM_KIND_LOCAL_UNIT := ir.ITEM_KIND_LOCAL_UNIT;
 ITEM_KIND_VAR_UNIT := ir.ITEM_KIND_VAR_UNIT;
 

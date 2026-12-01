@@ -613,13 +613,6 @@ pub parseAliasOpKey := fn(name: String): (ok: Bool, isStatic: Bool, modKey: Stri
     (ok = true, isStatic = isStatic, modKey = modKey, aliasName = aliasName, targetKind = targetKind, opName = opName)
 };
 
-/** Rewrites the alias name inside a scoped alias operation key. */
-pub renameAliasOpKey := fn(name: String, newAliasName: String): String {
-    p := parseAliasOpKey(name);
-    if not p.ok { return name; }
-    makeAliasOpKey(p.isStatic, p.modKey, newAliasName, p.targetKind, p.opName)
-};
-
 /** True when `tag` encodes a static property lookup tag (`$typeprop:` or `$aliasprop:`). */
 pub isTypeOrAliasPropTag := fn(tag: String): Bool {
     tag.startsWithAt(0, "$typeprop:") or tag.startsWithAt(0, "$aliasprop:")

@@ -5089,6 +5089,7 @@ unifyPatternsSymmetricMut := fn(combGP: String, rawA: String, rawB: String, bind
         (mut bindings).set(b, a);
         return true;
     }
+    if isSimdNativeKind(a) { return isSimdNativeKind(b) and self(combGP, simdNativeElementKind(a), simdNativeElementKind(b), mut bindings); }
     if isListKind(a) { return isListKind(b) and self(combGP, listElementKind(a), listElementKind(b), mut bindings); }
     if isSetKind(a) { return isSetKind(b) and self(combGP, setElementKind(a), setElementKind(b), mut bindings); }
     if isRcKind(a) { return isRcKind(b) and self(combGP, rcElementKind(a), rcElementKind(b), mut bindings); }
@@ -5189,6 +5190,50 @@ closedUnionMembersOnly := fn(cKind: String): List<String> {
         if isInterfaceKind(m) { return []; }
     }
     mems
+};
+
+/** Returns the parameter list and canonical body of a type export or owner pattern. */
+extensionOwnerPattern := fn(encoded: String): (params: String, kind: String) {
+    if encoded.startsWithAt(0, "@gentpl:") {
+        dec := decodeLengthPrefixedAt(encoded, 8);
+        if dec.next >= 0 {
+            return (params = dec.text, kind = encoded.slice(dec.next, encoded.length()));
+        }
+    }
+    kind := if encoded.startsWithAt(0, "$Kind:") { encoded.slice(6, encoded.length()) } else { encoded };
+    (params = "", kind = kind)
+};
+
+/** Tests whether a selected type can use a scoped extension's canonical owner pattern. */
+pub extensionOwnerOverlaps := fn(selected: String, owner: String): Bool {
+    if selected == "" or owner == "" { return false; }
+    if selected == owner { return true; }
+    a := extensionOwnerPattern(selected);
+    b := extensionOwnerPattern(owner);
+    if a.kind.startsWithAt(0, "$BuiltinFamily:") {
+        family := a.kind.slice(15, a.kind.length());
+        return family == typeOpOwnerKey(b.kind) or (family == "SimdNative" and isSimdNativeKind(b.kind));
+    }
+    if a.params == "" and isUnionKind(a.kind) {
+        loop unionMembers(a.kind) as member {
+            if self(member, owner) { return true; }
+        }
+        return false;
+    }
+    if b.params == "" and isUnionKind(b.kind) {
+        loop unionMembers(b.kind) as member {
+            if self(selected, member) { return true; }
+        }
+        return false;
+    }
+    if a.params == "" and b.params == "" { return a.kind == b.kind; }
+    renA := renameOverlapParams(a.params, "A");
+    renB := renameOverlapParams(b.params, "B");
+    kindA := substCanonicalKind(a.params, a.kind, renA.subMap);
+    kindB := substCanonicalKind(b.params, b.kind, renB.subMap);
+    params := if renA.renamedGP == "" { renB.renamedGP } else if renB.renamedGP == "" { renA.renamedGP } else { renA.renamedGP + "," + renB.renamedGP };
+    mut bindings: Map<String, String>;
+    unifyPatternsSymmetricMut(params, kindA, kindB, mut bindings)
 };
 
 /** Detects any existing `ImplDef` overlapping `(ifaceKey, ifaceArgsCsv, targetOwnerKey, targetPattern, genericParams)` independent of declaration order. */

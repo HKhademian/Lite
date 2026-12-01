@@ -299,8 +299,12 @@ collectPublicDeclsWithVisited := fn(graph: frontend.Items, path: String, seenPat
                 mut result.pushBack((kind = frontend.ITEM_KIND_MODULE_ALIAS, name = imp.name, runtime = moduleKeyForPath(graph, depPath),
                 code = moduleIdentityForPath(graph, depPath), intValue = 0, textValue = depPath));
                 loop subDecls as sd {
-                    mut result.pushBack((kind = sd.kind, name = imp.name + "." + sd.name, runtime = sd.runtime,
-                    code = sd.code, intValue = sd.intValue, textValue = sd.textValue));
+                    if sd.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP and frontend.isAliasOpKey(sd.name) {
+                        mut result.pushBack(sd);
+                    } else {
+                        mut result.pushBack((kind = sd.kind, name = imp.name + "." + sd.name, runtime = sd.runtime,
+                        code = sd.code, intValue = sd.intValue, textValue = sd.textValue));
+                    }
                 }
             }
         }
@@ -388,9 +392,33 @@ appendTransitiveTypeOps := fn(graph: frontend.Items, existing: frontend.Items, s
     result
 }
 
+/** Reads the canonical owner of a scoped property export. */
+scopedPropertyOwner := fn(item: frontend.Item): String {
+    if item.kind == frontend.ITEM_KIND_PUBLIC_VALUE {
+        tag := item.textValue;
+        if tag.startsWithAt(0, "$aliasprop:") {
+            first := tag.indexOf("\t", 11);
+            if first >= 0 {
+                second := tag.indexOf("\t", first + 1);
+                if second >= 0 {
+                    return tag.slice(first + 1, second);
+                }
+            }
+        } else if tag.startsWithAt(0, "$proptpl:") {
+            idx := generics.findPropTemplate(tag.slice(9, tag.length()));
+            if idx >= 0 {
+                tpl := generics.getPropTemplate(idx);
+                if tpl.isAliasTarget { return tpl.ownerPattern; }
+            }
+        }
+    }
+    ""
+};
+
 /** Selects and renames requested `(localName, exportedName)` declarations from `subDecls`, failing if any export is missing. */
 selectDestructuredExports := fn(subDecls: frontend.Items, encodedBindings: String, importSpec: String, prefix: String): frontend.Items {
     mut out: frontend.Items = [];
+    mut seenOps: Set<String>;
     var pos := 0;
     loop pos < encodedBindings.length() {
         locDec := types.decodeLengthPrefixedAt(encodedBindings, pos);
@@ -400,22 +428,42 @@ selectDestructuredExports := fn(subDecls: frontend.Items, encodedBindings: Strin
         pos = expDec.next;
         localName := locDec.text;
         exportedName := expDec.text;
+        var selectedType := "";
+        var selectedNamespace := false;
+        loop subDecls as sd {
+            if sd.name == exportedName {
+                if sd.kind == frontend.ITEM_KIND_PUBLIC_TYPE { selectedType = sd.code; }
+                if sd.kind == frontend.ITEM_KIND_MODULE_ALIAS { selectedNamespace = true; }
+            }
+        }
         var matched := false;
         loop subDecls as sd {
+            propOwner := scopedPropertyOwner(sd);
             if sd.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP and frontend.isAliasOpKey(sd.name) {
                 ak := frontend.parseAliasOpKey(sd.name);
-                if ak.ok and ak.aliasName == exportedName {
-                    matched = true;
-                    nextOpName := if localName =!= exportedName { frontend.renameAliasOpKey(sd.name, localName) } else { sd.name };
-                    mut out.pushBack((kind = sd.kind, name = nextOpName, runtime = sd.runtime,
+                if ak.ok and types.extensionOwnerOverlaps(selectedType, ak.targetKind) {
+                    key := sd.name + "|" + sd.runtime;
+                    if not seenOps.has(key) {
+                        mut seenOps.add(key);
+                        mut out.pushBack(sd);
+                    }
+                }
+            } else if propOwner =!= "" {
+                if types.extensionOwnerOverlaps(selectedType, propOwner) {
+                    if not seenOps.has(sd.textValue) {
+                        mut seenOps.add(sd.textValue);
+                        mut out.pushBack(sd);
+                    }
+                } else if selectedNamespace and sd.name.startsWithAt(0, exportedName + ".") {
+                    suffix := sd.name.slice(exportedName.length(), sd.name.length());
+                    mut out.pushBack((kind = sd.kind, name = localName + suffix, runtime = sd.runtime,
                     code = sd.code, intValue = sd.intValue, textValue = sd.textValue));
                 }
             } else if sd.name == exportedName {
                 matched = true;
                 mut out.pushBack((kind = sd.kind, name = localName, runtime = sd.runtime,
                 code = sd.code, intValue = sd.intValue, textValue = sd.textValue));
-            } else if sd.name.startsWithAt(0, exportedName + ".") {
-                matched = true;
+            } else if (selectedNamespace or selectedType =!= "") and sd.name.startsWithAt(0, exportedName + ".") {
                 suffix := sd.name.slice(exportedName.length(), sd.name.length());
                 mut out.pushBack((kind = sd.kind, name = localName + suffix, runtime = sd.runtime,
                 code = sd.code, intValue = sd.intValue, textValue = sd.textValue));
