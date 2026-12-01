@@ -7154,6 +7154,16 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                     }
                     afterEnumEnd := syntax.consumeStatementEnd(source, aliasEntry.end, prefix);
                     cursor = if afterEnumEnd >= 0 { afterEnumEnd } else { aliasEntry.end };
+                } else if afterItemName < blockSourceSize and (source.at(afterItemName) == "." or source.at(afterItemName) == "<") and
+                types.startsBlockAttachedAlias(source, itemStart, prefix) {
+                    isStatement = true;
+                    blockConstant = false;
+                    blkMem := types.resolveBlockAttachedAliasStmt(source, itemStart, start, prefix, blockAliases);
+                    afterBlkMem := syntax.consumeStatementEnd(source, blkMem.next, prefix);
+                    if afterBlkMem < 0 {
+                        syntax.failAt(source, syntax.skipTrivia(source, blkMem.next, prefix), prefix, "expected ; after attached type alias");
+                    }
+                    cursor = afterBlkMem;
                 } else if source.startsWithAt(afterItemName, ":=") and
                 not source.wordAt(syntax.skipTrivia(source, afterItemName + 2, prefix), "type") and
                 not source.wordAt(syntax.skipTrivia(source, afterItemName + 2, prefix), "alias") and

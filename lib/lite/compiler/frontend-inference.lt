@@ -1422,6 +1422,8 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                     qualName := (if pubHead.isParen { "_paren_" + declStart.toText() } else { pubHead.ownerName }) + "." + pubHead.opName;
                     if source.wordAt(valStart, "fn") {
                         mut decls.pushBack((kind = ir.DECL_KIND_PUB_TYPE_OP, name = qualName, runtime = "", code = "", intValue = declStart, textValue = ""));
+                    } else if source.wordAt(valStart, "alias") {
+                        mut decls.pushBack((kind = ir.DECL_KIND_PUB_TYPE_MEMBER, name = qualName, runtime = "", code = "", intValue = declStart, textValue = ""));
                     } else {
                         mut decls.pushBack((kind = ir.DECL_KIND_PUB_VAL, name = qualName, runtime = "", code = "", intValue = declStart, textValue = ""));
                     }
@@ -1580,6 +1582,20 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                             mut decls.pushBack((kind = ir.DECL_KIND_HAS_INNER_FN, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
                         }
                         position = skippedFn.next;
+                        continue;
+                    } else if source.wordAt(valStart, "alias") {
+                        gp := types.scanComptimeTypeParams(source, valStart + 5, prefix);
+                        if not gp.ok {
+                            position = if gp.next > valStart + 5 { gp.next } else { valStart + 5 };
+                            continue;
+                        }
+                        targetStart := syntax.skipTrivia(source, gp.next, prefix);
+                        rhsTarget := types.collectTypeTarget(source, targetStart, prefix);
+                        qualName := ownerHead.ownerName + "." + ownerHead.opName;
+                        rawMemberTxt := if gp.hasParams { "@genraw:" + types.encodeLengthPrefixedText(gp.paramsCsv) + rhsTarget.text } else { rhsTarget.text };
+                        mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_TYPE_MEMBER, name = qualName, runtime = "", code = rawMemberTxt,
+                        intValue = nameStart, textValue = rhsTarget.next.toText()));
+                        position = rhsTarget.next;
                         continue;
                     }
                 }

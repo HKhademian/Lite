@@ -317,6 +317,7 @@ collectPublicDeclsWithVisited := fn(graph: frontend.Items, path: String, seenPat
                 mut result.pushBack((kind = item.kind, name = item.name, runtime = location + " (" + item.name + ")",
                 code = item.code, intValue = item.intValue, textValue = item.textValue));
             } else if item.kind == frontend.ITEM_KIND_PUBLIC_FUNCTION or item.kind == frontend.ITEM_KIND_PUBLIC_VALUE or
+            item.kind == frontend.ITEM_KIND_PUBLIC_TYPE_MEMBER or
             (item.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP and frontend.isAliasOpKey(item.name)) {
                 mut result.pushBack(item);
             } else if item.kind == frontend.ITEM_KIND_IMPORT and (item.code == "pub_unpack" or item.code == "pub_alias" or item.code == "pub_destruct") {
@@ -482,6 +483,7 @@ appendTransitiveTypeOps := fn(graph: frontend.Items, existing: frontend.Items, s
     mut seenOps: Set<String>;
     loop existing as prev {
         if prev.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP or prev.kind == frontend.ITEM_KIND_PUBLIC_IMPL or
+        prev.kind == frontend.ITEM_KIND_PUBLIC_TYPE_MEMBER or
         (prev.kind == frontend.ITEM_KIND_PUBLIC_VALUE and (prev.textValue.startsWithAt(0, "$typeprop:") or prev.textValue.startsWithAt(0, "$typeproptpl:"))) {
             mut seenOps.add(prev.kind + "|" + prev.name + "|" + prev.runtime + "|" + prev.textValue);
         }
@@ -495,6 +497,7 @@ appendTransitiveTypeOps := fn(graph: frontend.Items, existing: frontend.Items, s
         } else if not insideSkip and (
         (item.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP and not frontend.isAliasOpKey(item.name)) or
         item.kind == frontend.ITEM_KIND_PUBLIC_IMPL or
+        (item.kind == frontend.ITEM_KIND_PUBLIC_TYPE_MEMBER and item.intValue == 0) or
         (item.kind == frontend.ITEM_KIND_PUBLIC_VALUE and (item.textValue.startsWithAt(0, "$typeprop:") or item.textValue.startsWithAt(0, "$typeproptpl:")))) {
             opDedupKey := item.kind + "|" + item.name + "|" + item.runtime + "|" + item.textValue;
             if not seenOps.has(opDedupKey) {
@@ -572,6 +575,23 @@ selectDestructuredExports := fn(subDecls: frontend.Items, encodedBindings: Strin
                     suffix := sd.name.slice(exportedName.length(), sd.name.length());
                     mut out.pushBack((kind = sd.kind, name = localName + suffix, runtime = sd.runtime,
                     code = sd.code, intValue = sd.intValue, textValue = sd.textValue));
+                }
+            } else if sd.kind == frontend.ITEM_KIND_PUBLIC_TYPE_MEMBER {
+                if selectedType =!= "" and types.extensionOwnerOverlaps(selectedType, sd.code) {
+                    key := "tm:" + sd.runtime;
+                    if not seenOps.has(key) {
+                        mut seenOps.add(key);
+                        mut out.pushBack(sd);
+                    }
+                } else if selectedNamespace and sd.name.startsWithAt(0, exportedName + ".") {
+                    suffix := sd.name.slice(exportedName.length(), sd.name.length());
+                    renamedName := localName + suffix;
+                    key := "tm:" + sd.runtime + "|" + renamedName;
+                    if not seenOps.has(key) {
+                        mut seenOps.add(key);
+                        mut out.pushBack((kind = sd.kind, name = renamedName, runtime = sd.runtime,
+                        code = sd.code, intValue = sd.intValue, textValue = sd.textValue));
+                    }
                 }
             } else if sd.name == exportedName {
                 matched = true;
@@ -725,7 +745,7 @@ scanTopLevelTokens := fn(items: frontend.Items, seed: mut frontend.TokenBuckets)
             if blockDepth > 0 { blockDepth = blockDepth - 1; }
         } else if not isPureDecl and item.kind =!= frontend.ITEM_KIND_IMPORT and item.kind =!= frontend.ITEM_KIND_PUBLIC_FUNCTION and
         item.kind =!= frontend.ITEM_KIND_PUBLIC_TYPE_OP and
-        item.kind =!= frontend.ITEM_KIND_PUBLIC_VALUE and item.kind =!= frontend.ITEM_KIND_PUBLIC_TYPE and item.kind =!= frontend.ITEM_KIND_PUBLIC_IMPL and item.kind =!= frontend.ITEM_KIND_PUBLIC_CONTEXT and item.kind =!= frontend.ITEM_KIND_NOOP and item.kind =!= frontend.ITEM_KIND_SOURCE_LOC and item.kind =!= frontend.ITEM_KIND_COMMENT {
+        item.kind =!= frontend.ITEM_KIND_PUBLIC_VALUE and item.kind =!= frontend.ITEM_KIND_PUBLIC_TYPE and item.kind =!= frontend.ITEM_KIND_PUBLIC_IMPL and item.kind =!= frontend.ITEM_KIND_PUBLIC_TYPE_MEMBER and item.kind =!= frontend.ITEM_KIND_PUBLIC_CONTEXT and item.kind =!= frontend.ITEM_KIND_NOOP and item.kind =!= frontend.ITEM_KIND_SOURCE_LOC and item.kind =!= frontend.ITEM_KIND_COMMENT {
             scanItemTokens(item, mut seed);
         }
     }

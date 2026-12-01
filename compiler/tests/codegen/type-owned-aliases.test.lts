@@ -1,0 +1,311 @@
+/* Dual-target (TS + C11) tests for type-owned attached aliases (`Owner[<...>].Member := alias[<...>] Target`). */
+
+test := import "core/test";
+fs := import "core/file";
+path := import "core/path";
+compilerBuild := import "../../../tools/src/internal/compiler-build";
+compilerTest := import "../../../tools/src/internal/compiler-test";
+project := import "../../../tools/src/internal/project";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+emptyStrs := fn(): List<String> {
+    xs: List<String> = [];
+    xs
+};
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+selTs := compilerBuild.selectCompilerPath(root, "ts");
+test.check("select TS compiler: " + selTs.error, selTs.ok);
+selC := compilerBuild.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+tsComp := selTs.path;
+cComp := selC.path;
+ccInfo := compilerTest.probeCc();
+
+runBoth := fn(label: String, src: String, expected: String): Unit {
+    tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, "");
+    test.checkInt(label + " ts status: " + tsRes.stderr, 0, tsRes.status);
+    test.checkText(label + " ts stderr", "", tsRes.stderr);
+    test.checkText(label + " ts stdout", expected, tsRes.stdout);
+    if ccInfo.available {
+        cRes := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
+        test.checkInt(label + " c status: " + cRes.stderr, 0, cRes.status);
+        test.checkText(label + " c stderr", "", cRes.stderr);
+        test.checkText(label + " c stdout parity", tsRes.stdout, cRes.stdout);
+    }
+};
+
+expectRejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
+    compilerTest.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
+    if ccInfo.available {
+        compilerTest.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
+    }
+};
+
+runMultiBoth := fn(label: String, workDir: String, entryPath: String, mainSrc: String, expected: String): Unit {
+    tsCompiled := compilerTest.compileStdinWithOpts(root, tsComp, workDir, mainSrc, entryPath, entryPath, emptyStrs());
+    test.check(label + " ts compile: " + tsCompiled.stderr, tsCompiled.status == 0 and tsCompiled.stderr == "");
+    tsRun := compilerTest.checkAndRunTs(root, tsCompiled.stdout);
+    test.checkInt(label + " ts run status: " + tsRun.stderr, 0, tsRun.status);
+    test.checkText(label + " ts run stderr", "", tsRun.stderr);
+    test.checkText(label + " ts stdout", expected, tsRun.stdout);
+    if ccInfo.available {
+        cCompiled := compilerTest.compileStdinWithOpts(root, cComp, workDir, mainSrc, entryPath, entryPath, emptyStrs());
+        test.check(label + " c compile: " + cCompiled.stderr, cCompiled.status == 0 and cCompiled.stderr == "");
+        cRun := compilerTest.compileAndRunC(cCompiled.stdout, ccInfo.cc, "");
+        test.checkInt(label + " c run status: " + cRun.stderr, 0, cRun.status);
+        test.checkText(label + " c run stderr", "", cRun.stderr);
+        test.checkText(label + " c stdout parity", tsRun.stdout, cRun.stdout);
+    }
+};
+
+expectRejectMultiBoth := fn(label: String, workDir: String, entryPath: String, mainSrc: String, expectedMsg: String): Unit {
+    tsRes := compilerTest.compileStdinWithOpts(root, tsComp, workDir, mainSrc, entryPath, entryPath, emptyStrs());
+    test.checkInt(label + " ts expected reject", 2, tsRes.status);
+    test.check(label + " ts stderr contains [" + expectedMsg + "] got: " + tsRes.stderr, tsRes.stderr.contains(expectedMsg));
+    if ccInfo.available {
+        cRes := compilerTest.compileStdinWithOpts(root, cComp, workDir, mainSrc, entryPath, entryPath, emptyStrs());
+        test.checkInt(label + " c expected reject", 2, cRes.status);
+        test.check(label + " c stderr contains [" + expectedMsg + "] got: " + cRes.stderr, cRes.stderr.contains(expectedMsg));
+    }
+};
+
+/* 1. Nongeneric, Self/Self.Member, generic owner + generic member, narrowed owner, capture-free substitution, forward reference */
+runBoth("top-level attached aliases with Self, narrowing, capture-free substitution, and forward refs",
+"{ Int } := import \"type/int\";\n" +
+"{ String } := import \"type/string\";\n" +
+"{ Bool } := import \"type/bool\";\n" +
+"{ List } := import \"type/list\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"\n" +
+"Config := record { id: Int; };\n" +
+"Config.Key := alias String;\n" +
+"Config.Pair := alias (key: Self.Key, val: Int);\n" +
+"Config.makePair := fn(self: Self, key: Self.Key): Self.Pair {\n" +
+"    (key = key, val = self.id)\n" +
+"};\n" +
+"\n" +
+"TTST1 := alias<V: Type> TestType1<V>.SubType1<List<V>>;\n" +
+"buildFwd := fn(x: TTST1<Int>): Int { x.first + x.rest.length() };\n" +
+"\n" +
+"Boxed := record<A: Type, B: Type> { first: A; rest: B; };\n" +
+"TestType1 := record<T: Type> { item: T; };\n" +
+"TestType1<T>.SubType1 := alias<U: Type> Boxed<T, U>;\n" +
+"TestType1<Int>.Special := alias (flag: Bool, owner: Self);\n" +
+"TestType1<U>.Flip := alias Boxed<U, Self.SubType1<Int>>;\n" +
+"\n" +
+"cfg := Config { id = 7 };\n" +
+"p := cfg.makePair(\"k\");\n" +
+"fwd: TTST1<Int> = Boxed<Int, List<Int>> { first = 10, rest = [1, 2, 3] };\n" +
+"sp: TestType1<Int>.Special = (flag = true, owner = TestType1<Int> { item = 99 });\n" +
+"swapped: TestType1<Int>.SubType1<String> = Boxed<Int, String> { first = 42, rest = \"ok\" };\n" +
+"flipped: TestType1<String>.Flip = Boxed<String, TestType1<String>.SubType1<Int>> { first = \"z\", rest = Boxed<String, Int> { first = \"z\", rest = 5 } };\n" +
+"outputLine(p.key, p.val, buildFwd(fwd), sp.flag, sp.owner.item, swapped.rest, flipped.rest.rest);\n",
+"k 7 13 true 99 ok 5\n");
+
+/* 2. Concrete attached alias shadows generic pattern on matching specialization */
+runBoth("concrete attached alias takes precedence over generic owner pattern",
+"{ Int } := import \"type/int\";\n" +
+"{ String } := import \"type/string\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"Box := record<T: Type> { v: T; };\n" +
+"Box<T>.Tag := alias (kind: String, val: T);\n" +
+"Box<Int>.Tag := alias (num: Int, exact: Int);\n" +
+"a: Box<String>.Tag = (kind = \"str\", val = \"hi\");\n" +
+"b: Box<Int>.Tag = (num = 10, exact = 20);\n" +
+"outputLine(a.kind, a.val, b.num, b.exact);\n",
+"str hi 10 20\n");
+
+/* 3. Block-scoped attached aliases inside do { ... }, sibling do blocks, and function bodies */
+runBoth("block-scoped and fn-body attached aliases without cross-block collision",
+"{ Int } := import \"type/int\";\n" +
+"{ String } := import \"type/string\";\n" +
+"{ List } := import \"type/list\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"helper := fn(): String {\n" +
+"    Wrap := record<A: Type, B: Type> { left: A; right: B; };\n" +
+"    LocalRec := record<T: Type> { x: T; };\n" +
+"    LocalRec<T>.Entry := alias<U: Type> Wrap<T, U>;\n" +
+"    LR := alias<V: Type> LocalRec<V>.Entry<List<V>>;\n" +
+"    e: LR<String> = Wrap<String, List<String>> { left = \"fn\", right = [\"a\", \"b\"] };\n" +
+"    e.left + \":\" + e.right.length().toText()\n" +
+"};\n" +
+"x := do {\n" +
+"    Wrap2 := record<A: Type, B: Type> { head: A; tail: B; };\n" +
+"    TestType2 := record<T: Type> { v: T; };\n" +
+"    TestType2<T>.SubType2 := alias<U: Type> Wrap2<T, U>;\n" +
+"    TTST2 := alias<V: Type> TestType2<V>.SubType2<List<V>>;\n" +
+"    item: TTST2<Int> = Wrap2<Int, List<Int>> { head = 5, tail = [1, 2] };\n" +
+"    if item.head + item.tail.length() == 7 { \"hi\" } else { \"bad\" }\n" +
+"};\n" +
+"y := do {\n" +
+"    TestType2 := record<T: Type> { w: T; };\n" +
+"    TestType2<T>.SubType2 := alias<U: Type> (only: U, tag: T);\n" +
+"    TTST2 := alias<V: Type> TestType2<V>.SubType2<String>;\n" +
+"    item: TTST2<Int> = (only = \"two\", tag = 8);\n" +
+"    item.only + \":\" + item.tag.toText()\n" +
+"};\n" +
+"outputLine(x, y, helper());\n",
+"hi two:8 fn:2\n");
+
+/* 4. Reject escaping block-scoped attached alias in sibling or outer scope */
+expectRejectBoth("block-scoped attached alias does not leak out of do block",
+"{ Int } := import \"type/int\";\n" +
+"Box := record<T: Type> { v: T; };\n" +
+"x := do {\n" +
+"    Box<T>.LocalOnly := alias (val: T);\n" +
+"    1\n" +
+"};\n" +
+"bad: Box<Int>.LocalOnly = (val = x);\n",
+"has no associated type LocalOnly");
+
+/* 5. Cross-module exports: namespace, selective, barrel, diamond, non-leakage of scoped aliases & private members */
+tmpDir := fs.makeTempDir("lite-type-owned-aliases-");
+test.check("makeTempDir: " + tmpDir.error, tmpDir.ok);
+
+_wCore := fs.writeText(path.join(tmpDir.path, "defs.lt"),
+"{ Int } := import \"type/int\";\n" +
+"{ String } := import \"type/string\";\n" +
+"{ List } := import \"type/list\";\n" +
+"pub SubWrap := record<A: Type, B: Type> { first: A; rest: B; };\n" +
+"pub TestType1 := record<T: Type> { v: T; };\n" +
+"pub TestType1<T>.SubType1 := alias<U: Type> SubWrap<T, U>;\n" +
+"pub TTST1 := alias<V: Type> TestType1<V>.SubType1<List<V>>;\n" +
+"pub ScopedInt := alias Int;\n" +
+"pub ScopedInt.Tag := alias (code: Int, name: String);\n" +
+"pub Unrelated := record { z: Int; };\n" +
+"TestType1<T>.Hidden := alias (secret: T);\n" +
+"pub PairBox := record<A: Type> { a: A; b: A; };\n" +
+"pub ScopedPair := alias<A: Type> PairBox<A>;\n" +
+"pub ScopedPair<A>.Nested := alias<B: Type> (pair: Self, extra: B);\n"
+);
+
+_wMidA := fs.writeText(path.join(tmpDir.path, "mida.lt"),
+"pub import \"./defs\";\n"
+);
+
+_wMidB := fs.writeText(path.join(tmpDir.path, "midb.lt"),
+"pub { TestType1, SubWrap, TTST1, ScopedInt, Unrelated, ScopedPair, PairBox } := import \"./defs\";\n"
+);
+
+_wDiamond := fs.writeText(path.join(tmpDir.path, "diamond.lt"),
+"pub import \"./mida\";\n" +
+"pub import \"./midb\";\n"
+);
+
+_wBarrelNs := fs.writeText(path.join(tmpDir.path, "barrelns.lt"),
+"pub d := import \"./defs\";\n"
+);
+
+mainPath := path.join(tmpDir.path, "main.lts");
+
+runMultiBoth("cross-module namespace, selective, barrel, and diamond attached aliases",
+tmpDir.path,
+mainPath,
+"defsNs := import \"./defs\";\n" +
+"midANs := import \"./mida\";\n" +
+"{ TestType1, ScopedPair, PairBox, SubWrap, ScopedInt } := import \"./diamond\";\n" +
+"{ d } := import \"./barrelns\";\n" +
+"{ Int } := import \"type/int\";\n" +
+"{ String } := import \"type/string\";\n" +
+"{ List } := import \"type/list\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"a: defsNs.TTST1<Int> = SubWrap<Int, List<Int>> { first = 3, rest = [4, 5] };\n" +
+"a2: midANs.TTST1<Int> = SubWrap<Int, List<Int>> { first = 1, rest = [2] };\n" +
+"b: TestType1<String>.SubType1<Int> = SubWrap<String, Int> { first = \"s\", rest = 9 };\n" +
+"c: ScopedInt.Tag = (code = 11, name = \"tag\");\n" +
+"e: d.ScopedPair<Int>.Nested<String> = (pair = PairBox<Int> { a = 1, b = 2 }, extra = \"ex\");\n" +
+"f: ScopedPair<Int>.Nested<String> = (pair = PairBox<Int> { a = 6, b = 7 }, extra = \"ok\");\n" +
+"outputLine(a.first + a2.first, a.rest.length(), b.first, c.name, e.pair.b, f.extra);\n",
+"4 2 s tag 2 ok\n");
+
+expectRejectMultiBoth("private attached alias rejected across modules",
+tmpDir.path,
+mainPath,
+"{ TestType1 } := import \"./defs\";\n" +
+"{ Int } := import \"type/int\";\n" +
+"bad: TestType1<Int>.Hidden = (secret = 1);\n",
+"is private");
+
+expectRejectMultiBoth("scoped alias attached member does not leak via unrelated import",
+tmpDir.path,
+mainPath,
+"{ Unrelated } := import \"./defs\";\n" +
+"{ Int } := import \"type/int\";\n" +
+"_u := Unrelated { z = 1 };\n" +
+"bad: Int.Tag = (code = 1, name = \"nope\");\n",
+"has no associated type Tag");
+
+/* 6. Negative diagnostics */
+expectRejectBoth("recursive attached alias cycle direct",
+"Box := record<T: Type> { v: T; };\n" +
+"Box<T>.Loop := alias Box<T>.Loop;\n",
+"recursive type alias Loop");
+
+expectRejectBoth("recursive attached alias cycle mutual",
+"{ Int } := import \"type/int\";\n" +
+"Box := record<T: Type> { v: T; };\n" +
+"Box<T>.A := alias Box<T>.B;\n" +
+"Box<T>.B := alias Box<T>.A;\n" +
+"bad: Box<Int>.A = 1;\n",
+"recursive type alias");
+
+expectRejectBoth("ambiguity between attached alias member and impl assoc type",
+"{ Int } := import \"type/int\";\n" +
+"Read := interface { Item: Type; get: fn(self: Self): Self.Item; };\n" +
+"Box := record { v: Int; };\n" +
+"impl Box as Read {\n" +
+"    Item := Int;\n" +
+"    get := fn(self: Self): Self.Item { self.v };\n" +
+"};\n" +
+"Box.Item := alias Int;\n" +
+"bad: Box.Item = 1;\n",
+"ambiguous type member");
+
+expectRejectBoth("duplicate attached alias in same owner scope",
+"{ Int } := import \"type/int\";\n" +
+"Box := record<T: Type> { v: T; };\n" +
+"Box<T>.Dup := alias T;\n" +
+"Box<T>.Dup := alias (x: T);\n",
+"duplicate type member Box.Dup");
+
+expectRejectBoth("wrong type arg count on nongeneric attached alias",
+"{ Int } := import \"type/int\";\n" +
+"Box := record<T: Type> { v: T; };\n" +
+"Box<T>.Plain := alias T;\n" +
+"bad: Box<Int>.Plain<Int> = 1;\n",
+"does not accept type arguments");
+
+expectRejectBoth("missing type args on generic attached alias",
+"{ Int } := import \"type/int\";\n" +
+"Box := record<T: Type> { v: T; };\n" +
+"Box<T>.Pair := alias<U: Type> (a: T, b: U);\n" +
+"bad: Box<Int>.Pair = (a = 1, b = 2);\n",
+"requires explicit type arguments");
+
+expectRejectBoth("constraint violation on attached member generic parameter",
+"{ Int } := import \"type/int\";\n" +
+"{ String } := import \"type/string\";\n" +
+"{ Bool } := import \"type/bool\";\n" +
+"Box := record<T: Type> { v: T; };\n" +
+"Box<T>.OnlyNum := alias<U: Type<Int | String>> (a: T, b: U);\n" +
+"bad: Box<Int>.OnlyNum<Bool> = (a = 1, b = true);\n",
+"does not satisfy constraint");
+
+expectRejectBoth("member generic param cannot shadow owner pattern binder",
+"{ Int } := import \"type/int\";\n" +
+"Box := record<T: Type> { v: T; };\n" +
+"Box<T>.Bad := alias<T: Type> T;\n",
+"already bound by owner pattern");
+
+expectRejectBoth("value type annotation on attached type alias rejected",
+"{ Int } := import \"type/int\";\n" +
+"Box := record { v: Int; };\n" +
+"Box.Bad: Type := alias Int;\n",
+"type member alias cannot have a value type annotation");
+
+_rm := fs.remove(tmpDir.path);

@@ -99,11 +99,13 @@ BUILTIN_RULE_FN := ir.BUILTIN_RULE_FN;
 DECL_KIND_FUTURE_DECL := ir.DECL_KIND_FUTURE_DECL;
 DECL_KIND_FUTURE_FN := ir.DECL_KIND_FUTURE_FN;
 DECL_KIND_FUTURE_TYPE_OP := ir.DECL_KIND_FUTURE_TYPE_OP;
+DECL_KIND_FUTURE_TYPE_MEMBER := ir.DECL_KIND_FUTURE_TYPE_MEMBER;
 DECL_KIND_FUTURE_IMPL := ir.DECL_KIND_FUTURE_IMPL;
 DECL_KIND_FUTURE_DESTR := ir.DECL_KIND_FUTURE_DESTR;
 DECL_KIND_ALIAS := ir.DECL_KIND_ALIAS;
 DECL_KIND_PUB_FN := ir.DECL_KIND_PUB_FN;
 DECL_KIND_PUB_TYPE_OP := ir.DECL_KIND_PUB_TYPE_OP;
+DECL_KIND_PUB_TYPE_MEMBER := ir.DECL_KIND_PUB_TYPE_MEMBER;
 DECL_KIND_PUB_TYPE := ir.DECL_KIND_PUB_TYPE;
 DECL_KIND_PUB_VAL := ir.DECL_KIND_PUB_VAL;
 DECL_KIND_HAS_INNER_ALIAS := ir.DECL_KIND_HAS_INNER_ALIAS;
@@ -167,6 +169,7 @@ pub ITEM_KIND_PUBLIC_VALUE := ir.ITEM_KIND_PUBLIC_VALUE;
 pub ITEM_KIND_PUBLIC_TYPE := ir.ITEM_KIND_PUBLIC_TYPE;
 pub ITEM_KIND_SELECTED_TYPE_BINDING := ir.ITEM_KIND_SELECTED_TYPE_BINDING;
 pub ITEM_KIND_PUBLIC_IMPL := ir.ITEM_KIND_PUBLIC_IMPL;
+pub ITEM_KIND_PUBLIC_TYPE_MEMBER := ir.ITEM_KIND_PUBLIC_TYPE_MEMBER;
 pub ITEM_KIND_PUBLIC_CONTEXT := ir.ITEM_KIND_PUBLIC_CONTEXT;
 pub ITEM_KIND_PRELOAD_MARK := ir.ITEM_KIND_PRELOAD_MARK;
 pub ITEM_KIND_PURE_GLOBAL := ir.ITEM_KIND_PURE_GLOBAL;
@@ -3626,6 +3629,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
     mut publishedFnAts: Set<Int>;
     mut publishedTypeOps: Set<String>;
     mut publishedTypeOpAts: Set<Int>;
+    mut publishedTypeMemberAts: Set<Int>;
     mut publishedValues: Set<String>;
     mut publishedTypes: Set<String>;
     mut declaredFnBlockNames: Set<String>;
@@ -3643,6 +3647,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
     var parameterTotal := 0;
     var futureValues: List<FutureValue> = [];
     if monoInstIdx < 0 {
+        mut aliases.pushBack((name = "$cur_module", target = moduleKey, at = -1, end = 0, depth = 0));
         var inPreloadTypes := false;
         loop exports as exported {
             if exported.kind == ITEM_KIND_PRELOAD_MARK {
@@ -3678,6 +3683,14 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             } else if exported.kind == ITEM_KIND_PUBLIC_IMPL {
                 decImp := interfaces.decodeImplMeta(exported.textValue);
                 if decImp.ok { interfaces.registerImpl(decImp.def); }
+            } else if exported.kind == ITEM_KIND_PUBLIC_TYPE_MEMBER {
+                tmDecl := types.decodeTypeMemberMeta(exported.textValue);
+                if tmDecl.declId =!= "" {
+                    _regImpTm := types.registerTypeMember(tmDecl, []);
+                    if tmDecl.isScopedAlias {
+                        mut aliases.pushBack((name = "$typemember:" + tmDecl.declId, target = tmDecl.declId, at = -1, end = 0, depth = if inPreloadTypes { -1 } else { 0 }));
+                    }
+                }
             } else if exported.kind == ITEM_KIND_PUBLIC_CONTEXT {
                 cMeta := contexts.decodeAmbientTextMeta(exported.textValue);
                 contexts.registerAmbient(contexts.AmbientContext {
@@ -3702,6 +3715,8 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             } else if decl.kind == DECL_KIND_PUB_TYPE_OP {
                 mut publishedTypeOps.add(decl.name);
                 if decl.intValue > 0 { mut publishedTypeOpAts.add(decl.intValue); }
+            } else if decl.kind == DECL_KIND_PUB_TYPE_MEMBER {
+                if decl.intValue > 0 { mut publishedTypeMemberAts.add(decl.intValue); }
             } else if decl.kind == DECL_KIND_PUB_VAL {
                 mut publishedValues.add(decl.name);
             } else if decl.kind == DECL_KIND_PUB_TYPE {
@@ -3737,6 +3752,41 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 }
             }
             aiIdx = aiIdx + 1;
+        }
+        loop decls as decl {
+            if decl.kind == DECL_KIND_FUTURE_TYPE_MEMBER {
+                headPre := syntax.scanAttachedOwnerHead(source, decl.intValue, prefix);
+                if headPre.ok and not headPre.isParen {
+                    ownerPre := resolveOwnedTypeOpHead(source, decl.intValue, headPre.isPattern, headPre.isParen, headPre.ownerName, headPre.argsStart, headPre.argsEnd, headPre.parenStart, headPre.parenEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, true, false);
+                    if ownerPre.ok {
+                        var rawMemberParams := "";
+                        var rawMemberRhs := decl.code;
+                        if decl.code.startsWithAt(0, "@genraw:") {
+                            mpDec := types.decodeLengthPrefixedAt(decl.code, 8);
+                            if mpDec.next >= 0 {
+                                rawMemberParams = mpDec.text;
+                                rawMemberRhs = decl.code.slice(mpDec.next, decl.code.length());
+                            }
+                        }
+                        tmOwnerPattern := if ownerPre.ownerGenericParams =!= "" {
+                            "@gentpl:" + types.encodeLengthPrefixedText(ownerPre.ownerGenericParams) + ownerPre.ownerKind
+                        } else {
+                            ownerPre.ownerKind
+                        };
+                        tmOwnerFamily := if headPre.isPattern { headPre.ownerName } else { "" };
+                        declId := moduleKey + "#" + decl.name + "@" + decl.intValue.toText();
+                        _regPreTm := types.registerTypeMember(types.TypeMemberDecl {
+                            declId = declId, moduleKey = moduleKey, scopeId = "",
+                            ownerKey = ownerPre.ownerKey, ownerPattern = tmOwnerPattern,
+                            ownerParams = ownerPre.ownerGenericParams, selfTarget = ownerPre.selfTarget,
+                            ownerFamily = tmOwnerFamily, memberName = headPre.opName,
+                            memberParams = rawMemberParams, rhsRaw = rawMemberRhs, rhsKind = "",
+                            isPub = publishedTypeMemberAts.has(decl.intValue),
+                            isScopedAlias = ownerPre.isAliasTarget, declAt = decl.intValue
+                        }, aliases);
+                    }
+                }
+            }
         }
         loop rootAssignedNames as rootAssigned {
             mut blockAssignedDecls.pushBack((name = rootAssigned, depth = 0));
@@ -7448,6 +7498,20 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             position = if afterIfaceEnd >= 0 { afterIfaceEnd } else { ifaceParsed.afterEnd };
             continue;
         }
+        if (blockCount > 0 or depth > 0) and position < size and (source.at(position) == "." or source.at(position) == "<") and
+        types.startsBlockAttachedAlias(source, nameStart, prefix) {
+            var curScopeOpen := -1;
+            loop aliases as sa {
+                if sa.name == "$cur_scope" { curScopeOpen = sa.at; }
+            }
+            if curScopeOpen < 0 {
+                failAt(source, nameStart, prefix, "internal error: missing block scope for attached type alias");
+            }
+            blkMem := types.resolveBlockAttachedAliasStmt(source, nameStart, curScopeOpen, prefix, aliases);
+            afterBlkMem := consumeStatementEnd(source, blkMem.next, prefix);
+            position = if afterBlkMem >= 0 { afterBlkMem } else { blkMem.next };
+            continue;
+        }
         if blockCount == 0 and depth == 0 and position < size and (source.at(position) == "." or source.at(position) == "<") {
             ownerHead := syntax.scanAttachedOwnerHead(source, nameStart, prefix);
             if ownerHead.ok {
@@ -7475,6 +7539,53 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         owner := resolveOwnedTypeOpHead(source, nameStart, ownerHead.isPattern, ownerHead.isParen, ownerHead.ownerName, ownerHead.argsStart, ownerHead.argsEnd, ownerHead.parenStart, ownerHead.parenEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, false, false);
                         if not owner.ok {
                             failAt(source, nameStart, prefix, owner.error);
+                        }
+                        if source.wordAt(afterOpDecl, "alias") {
+                            if hasPropAnn {
+                                failAt(source, propAnnPos, prefix, "type member alias cannot have a value type annotation");
+                            }
+                            gp := types.scanComptimeTypeParams(source, afterOpDecl + 5, prefix);
+                            if not gp.ok {
+                                failAt(source, gp.errPos, prefix, gp.errMsg);
+                            }
+                            targetStart := skipTrivia(source, gp.next, prefix);
+                            rhsTarget := types.collectTypeTarget(source, targetStart, prefix);
+                            tmOwnerPattern := if owner.ownerGenericParams =!= "" {
+                                "@gentpl:" + types.encodeLengthPrefixedText(owner.ownerGenericParams) + owner.ownerKind
+                            } else {
+                                owner.ownerKind
+                            };
+                            tmOwnerFamily := if ownerHead.isPattern { ownerHead.ownerName } else { "" };
+                            declId := moduleKey + "#" + qualName + "@" + nameStart.toText();
+                            loop types.findTypeMembersByName(opName) as exIdx {
+                                ex := types.getTypeMember(exIdx);
+                                if ex.moduleKey == moduleKey and ex.scopeId == "" and ex.declId =!= declId and ex.ownerPattern == tmOwnerPattern {
+                                    failAt(source, opStart, prefix, "duplicate type member " + qualName);
+                                }
+                            }
+                            scopedSelf := types.withSelfAlias(aliases, owner.selfTarget, 0, tmOwnerFamily);
+                            effMemberParams := types.resolveMemberParamSpecs(source, nameStart, prefix, scopedSelf, owner.ownerGenericParams, gp.paramsCsv);
+                            combRes := types.combineOwnerAndMemberParams(owner.ownerGenericParams, effMemberParams, source, nameStart, prefix, true);
+                            initSeen: List<String> = [declId];
+                            rhsKind := types.resolveGenericTypeText(source, afterOpDecl, prefix, scopedSelf, rhsTarget.text, combRes.combined, initSeen);
+                            isPubTm := publishedTypeMemberAts.has(nameStart);
+                            tmDecl := types.TypeMemberDecl {
+                                declId = declId, moduleKey = moduleKey, scopeId = "",
+                                ownerKey = owner.ownerKey, ownerPattern = tmOwnerPattern,
+                                ownerParams = owner.ownerGenericParams, selfTarget = owner.selfTarget,
+                                ownerFamily = tmOwnerFamily, memberName = opName,
+                                memberParams = effMemberParams, rhsRaw = rhsTarget.text, rhsKind = rhsKind,
+                                isPub = isPubTm, isScopedAlias = owner.isAliasTarget, declAt = nameStart
+                            };
+                            _regTm := types.registerTypeMember(tmDecl, aliases);
+                            if monoInstIdx < 0 and isPubTm {
+                                mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE_MEMBER, name = qualName, runtime = declId,
+                                code = tmOwnerPattern, intValue = if owner.isAliasTarget { 1 } else { 0 },
+                                textValue = types.encodeTypeMemberMeta(tmDecl)));
+                            }
+                            afterTmEnd := consumeStatementEnd(source, rhsTarget.next, prefix);
+                            position = if afterTmEnd >= 0 { afterTmEnd } else { rhsTarget.next };
+                            continue;
                         }
                         isOwnerDepProp := (ownerHead.isPattern and owner.isGenericOwner) or types.isUnionKind(owner.ownerKind) or types.isInterfaceKind(owner.ownerKind);
                         if isOwnerDepProp {

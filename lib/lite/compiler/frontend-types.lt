@@ -4498,6 +4498,871 @@ pub resolveAssocKind := fn(ownerKind: String, ifaceKind: String, assocName: Stri
     ""
 };
 
+/** Canonical type-owned or block-scoped attached type alias / member declaration metadata. */
+pub TypeMemberDecl := record {
+    declId: String;
+    moduleKey: String;
+    scopeId: String;
+    ownerKey: String;
+    ownerPattern: String;
+    ownerParams: String;
+    selfTarget: String;
+    ownerFamily: String;
+    memberName: String;
+    memberParams: String;
+    rhsRaw: String;
+    rhsKind: String;
+    isPub: Bool;
+    isScopedAlias: Bool;
+    declAt: Int;
+};
+
+TypeMemberAliasSpan := record {
+    start: Int;
+    count: Int;
+};
+
+mut typeMembers: List<TypeMemberDecl> = [];
+mut typeMemberByDeclId: Map<String, Int>;
+mut typeMembersByName: Map<String, List<Int>>;
+mut typeMemberAliasFlat: List<AliasDecl> = [];
+mut typeMemberAliasSpans: List<TypeMemberAliasSpan> = [];
+
+resetTypeMemberRegistry := fn(): Unit {
+    mut typeMembers.clear();
+    mut typeMemberByDeclId.clear();
+    mut typeMembersByName.clear();
+    mut typeMemberAliasFlat.clear();
+    mut typeMemberAliasSpans.clear();
+};
+
+appendTypeMemberAliasSpan := fn(declAliases: List<AliasDecl>): TypeMemberAliasSpan {
+    startIdx := typeMemberAliasFlat.length();
+    loop declAliases as entry {
+        mut typeMemberAliasFlat.pushBack(entry);
+    }
+    TypeMemberAliasSpan { start = startIdx, count = declAliases.length() }
+};
+
+getTypeMemberDeclAliases := fn(idx: Int, fallback: List<AliasDecl>): List<AliasDecl> {
+    if idx < 0 or idx >= typeMemberAliasSpans.length() { return fallback; }
+    span := typeMemberAliasSpans[idx];
+    if span.count <= 0 { return fallback; }
+    mut out: List<AliasDecl> = [];
+    var i := 0;
+    loop i < span.count {
+        mut out.pushBack(typeMemberAliasFlat[span.start + i]);
+        i = i + 1;
+    }
+    out
+};
+
+/** Registers or updates a `TypeMemberDecl` keyed by canonical `declId` along with its declaration-scope aliases. */
+pub registerTypeMember := fn(decl: TypeMemberDecl, declAliases: List<AliasDecl>): Int {
+    existing := typeMemberByDeclId.get(decl.declId);
+    if existing.found {
+        idx := existing.value;
+        typeMembers[idx] = decl;
+        if declAliases.length() > 0 {
+            typeMemberAliasSpans[idx] = appendTypeMemberAliasSpan(declAliases);
+        }
+        return idx;
+    }
+    idx := typeMembers.length();
+    mut typeMembers.pushBack(decl);
+    mut typeMemberAliasSpans.pushBack(appendTypeMemberAliasSpan(declAliases));
+    mut typeMemberByDeclId.set(decl.declId, idx);
+    mut nameList := typeMembersByName.getOr(decl.memberName, []);
+    mut nameList.pushBack(idx);
+    mut typeMembersByName.set(decl.memberName, nameList);
+    idx
+};
+
+/** Updates resolved `memberParams` and `rhsKind` on an existing `TypeMemberDecl`. */
+pub updateTypeMemberResolved := fn(declId: String, memberParams: String, rhsKind: String): Unit {
+    found := typeMemberByDeclId.get(declId);
+    if not found.found { return; }
+    idx := found.value;
+    cur := typeMembers[idx];
+    typeMembers[idx] = TypeMemberDecl {
+        declId = cur.declId,
+        moduleKey = cur.moduleKey,
+        scopeId = cur.scopeId,
+        ownerKey = cur.ownerKey,
+        ownerPattern = cur.ownerPattern,
+        ownerParams = cur.ownerParams,
+        selfTarget = cur.selfTarget,
+        ownerFamily = cur.ownerFamily,
+        memberName = cur.memberName,
+        memberParams = memberParams,
+        rhsRaw = cur.rhsRaw,
+        rhsKind = rhsKind,
+        isPub = cur.isPub,
+        isScopedAlias = cur.isScopedAlias,
+        declAt = cur.declAt
+    };
+};
+
+/** Returns the index of `declId` in `typeMembers`, or `-1` when absent. */
+pub findTypeMemberByDeclId := fn(declId: String): Int {
+    found := typeMemberByDeclId.get(declId);
+    if found.found { found.value } else { -1 }
+};
+
+/** Returns the registered `TypeMemberDecl` at `idx`. */
+pub getTypeMember := fn(idx: Int): TypeMemberDecl {
+    typeMembers[idx]
+};
+
+/** Returns all registered indices for attached member name `memberName`. */
+pub findTypeMembersByName := fn(memberName: String): List<Int> {
+    typeMembersByName.getOr(memberName, [])
+};
+
+/** Encodes a public `TypeMemberDecl` for module export transport without `declAliases`. */
+pub encodeTypeMemberMeta := fn(decl: TypeMemberDecl): String {
+    "@typemember:" +
+    encodeLengthPrefixedText(decl.declId) +
+    encodeLengthPrefixedText(decl.moduleKey) +
+    encodeLengthPrefixedText(decl.scopeId) +
+    encodeLengthPrefixedText(decl.ownerKey) +
+    encodeLengthPrefixedText(decl.ownerPattern) +
+    encodeLengthPrefixedText(decl.ownerParams) +
+    encodeLengthPrefixedText(decl.selfTarget) +
+    encodeLengthPrefixedText(decl.ownerFamily) +
+    encodeLengthPrefixedText(decl.memberName) +
+    encodeLengthPrefixedText(decl.memberParams) +
+    encodeLengthPrefixedText(decl.rhsRaw) +
+    encodeLengthPrefixedText(decl.rhsKind) +
+    (if decl.isPub { "1" } else { "0" }) +
+    (if decl.isScopedAlias { "1" } else { "0" }) +
+    encodeLengthPrefixedText(decl.declAt.toText())
+};
+
+/** Decodes a transported `TypeMemberDecl` record (with empty `declId` on malformed input). */
+pub decodeTypeMemberMeta := fn(encoded: String): TypeMemberDecl {
+    emptyDecl := TypeMemberDecl {
+        declId = "", moduleKey = "", scopeId = "", ownerKey = "", ownerPattern = "",
+        ownerParams = "", selfTarget = "", ownerFamily = "", memberName = "",
+        memberParams = "", rhsRaw = "", rhsKind = "", isPub = false, isScopedAlias = false, declAt = -1
+    };
+    if not encoded.startsWithAt(0, "@typemember:") { return emptyDecl; }
+    var pos := 12;
+    dDeclId := decodeLengthPrefixedAt(encoded, pos); if dDeclId.next < 0 { return emptyDecl; } pos = dDeclId.next;
+    dMod := decodeLengthPrefixedAt(encoded, pos); if dMod.next < 0 { return emptyDecl; } pos = dMod.next;
+    dScope := decodeLengthPrefixedAt(encoded, pos); if dScope.next < 0 { return emptyDecl; } pos = dScope.next;
+    dOwnerKey := decodeLengthPrefixedAt(encoded, pos); if dOwnerKey.next < 0 { return emptyDecl; } pos = dOwnerKey.next;
+    dOwnerPat := decodeLengthPrefixedAt(encoded, pos); if dOwnerPat.next < 0 { return emptyDecl; } pos = dOwnerPat.next;
+    dOwnerParams := decodeLengthPrefixedAt(encoded, pos); if dOwnerParams.next < 0 { return emptyDecl; } pos = dOwnerParams.next;
+    dSelf := decodeLengthPrefixedAt(encoded, pos); if dSelf.next < 0 { return emptyDecl; } pos = dSelf.next;
+    dFam := decodeLengthPrefixedAt(encoded, pos); if dFam.next < 0 { return emptyDecl; } pos = dFam.next;
+    dMem := decodeLengthPrefixedAt(encoded, pos); if dMem.next < 0 { return emptyDecl; } pos = dMem.next;
+    dMemParams := decodeLengthPrefixedAt(encoded, pos); if dMemParams.next < 0 { return emptyDecl; } pos = dMemParams.next;
+    dRhsRaw := decodeLengthPrefixedAt(encoded, pos); if dRhsRaw.next < 0 { return emptyDecl; } pos = dRhsRaw.next;
+    dRhsKind := decodeLengthPrefixedAt(encoded, pos); if dRhsKind.next < 0 { return emptyDecl; } pos = dRhsKind.next;
+    if pos + 2 > encoded.length() { return emptyDecl; }
+    isPub := encoded.at(pos) == "1";
+    isScoped := encoded.at(pos + 1) == "1";
+    dAt := decodeLengthPrefixedAt(encoded, pos + 2); if dAt.next < 0 { return emptyDecl; }
+    atVal := syntax.parseDigits(dAt.text, 0, dAt.text.length());
+    TypeMemberDecl {
+        declId = dDeclId.text, moduleKey = dMod.text, scopeId = dScope.text,
+        ownerKey = dOwnerKey.text, ownerPattern = dOwnerPat.text, ownerParams = dOwnerParams.text,
+        selfTarget = dSelf.text, ownerFamily = dFam.text, memberName = dMem.text,
+        memberParams = dMemParams.text, rhsRaw = dRhsRaw.text, rhsKind = dRhsKind.text,
+        isPub = isPub, isScopedAlias = isScoped, declAt = atVal
+    }
+};
+
+/** Unifies an owner pattern against `actual` (including symbolic generic parameters from `outerGenericParams`). */
+unifyOwnerMemberPatternMut := fn(genericParams: String, pattern: String, actual: String, outerGenericParams: String, bindings: mut Map<String, String>): Bool {
+    if actual == ir.VALUE_KIND_NEVER { return false; }
+    if isGenericParamName(genericParams, pattern) or valueParamKind(genericParams, pattern) =!= "" {
+        if valueParamKind(genericParams, pattern) =!= "" {
+            isSymOuter := outerGenericParams =!= "" and valueParamKind(outerGenericParams, actual) =!= "";
+            if not isComptimeValueToken(actual) and not isSymOuter { return false; }
+            if bindings.has(pattern) { return bindings.getOr(pattern, "") == actual; }
+            (mut bindings).set(pattern, actual);
+            return true;
+        }
+        if bindings.has(pattern) {
+            return isCompatibleKind(bindings.getOr(pattern, ""), actual);
+        }
+        (mut bindings).set(pattern, actual);
+        return true;
+    }
+    if isListKind(pattern) {
+        return isListKind(actual) and self(genericParams, listElementKind(pattern), listElementKind(actual), outerGenericParams, mut bindings);
+    }
+    if isSetKind(pattern) {
+        return isSetKind(actual) and self(genericParams, setElementKind(pattern), setElementKind(actual), outerGenericParams, mut bindings);
+    }
+    if isRcKind(pattern) {
+        return isRcKind(actual) and self(genericParams, rcElementKind(pattern), rcElementKind(actual), outerGenericParams, mut bindings);
+    }
+    if isSliceKind(pattern) {
+        return isSliceKind(actual) and self(genericParams, sliceElementKind(pattern), sliceElementKind(actual), outerGenericParams, mut bindings);
+    }
+    if isSimdKind(pattern) {
+        if not isSimdKind(actual) { return false; }
+        pLanesText := simdLaneCountText(pattern);
+        aLanesText := simdLaneCountText(actual);
+        aLanes := simdLaneCount(actual);
+        if valueParamKind(genericParams, pLanesText) == ir.VALUE_KIND_INT {
+            laneTok := if outerGenericParams =!= "" and valueParamKind(outerGenericParams, aLanesText) == ir.VALUE_KIND_INT {
+                aLanesText
+            } else if aLanes > 0 {
+                comptimeIntToken(aLanes)
+            } else {
+                ""
+            };
+            if laneTok == "" { return false; }
+            if bindings.has(pLanesText) {
+                if bindings.getOr(pLanesText, "") =!= laneTok { return false; }
+            } else {
+                (mut bindings).set(pLanesText, laneTok);
+            }
+        } else if simdLaneCount(pattern) =!= aLanes {
+            return false;
+        }
+        return self(genericParams, simdElementKind(pattern), simdElementKind(actual), outerGenericParams, mut bindings);
+    }
+    if isSimdNativeKind(pattern) {
+        return isSimdNativeKind(actual) and self(genericParams, simdNativeElementKind(pattern), simdNativeElementKind(actual), outerGenericParams, mut bindings);
+    }
+    if isSoaKind(pattern) {
+        return isSoaKind(actual) and self(genericParams, soaRecordKind(pattern), soaRecordKind(actual), outerGenericParams, mut bindings);
+    }
+    if isMapKind(pattern) {
+        return isMapKind(actual) and self(genericParams, mapKeyKind(pattern), mapKeyKind(actual), outerGenericParams, mut bindings) and self(genericParams, mapValueKind(pattern), mapValueKind(actual), outerGenericParams, mut bindings);
+    }
+    if isArrayKind(pattern) {
+        if not isArrayKind(actual) { return false; }
+        pExtText := arrayExtentText(pattern);
+        aExtText := arrayExtentText(actual);
+        if pExtText == "*" {
+            /* wildcard extent */
+        } else if valueParamKind(genericParams, pExtText) == ir.VALUE_KIND_INT {
+            aExt := arrayExtent(actual);
+            extTok := if outerGenericParams =!= "" and valueParamKind(outerGenericParams, aExtText) == ir.VALUE_KIND_INT {
+                aExtText
+            } else if aExt > 0 {
+                comptimeIntToken(aExt)
+            } else {
+                ""
+            };
+            if extTok == "" { return false; }
+            if bindings.has(pExtText) {
+                if bindings.getOr(pExtText, "") =!= extTok { return false; }
+            } else {
+                (mut bindings).set(pExtText, extTok);
+            }
+        } else if arrayExtent(pattern) =!= arrayExtent(actual) {
+            return false;
+        }
+        return self(genericParams, arrayElementKind(pattern), arrayElementKind(actual), outerGenericParams, mut bindings);
+    }
+    if isTupleKind(pattern) {
+        if not isTupleKind(actual) or tupleComponentCount(pattern) =!= tupleComponentCount(actual) { return false; }
+        n := tupleComponentCount(pattern);
+        var i := 0;
+        loop i < n {
+            pc := tupleComponent(pattern, i);
+            ac := tupleComponent(actual, i);
+            if pc.label =!= ac.label { return false; }
+            if not self(genericParams, pc.kind, ac.kind, outerGenericParams, mut bindings) { return false; }
+            i = i + 1;
+        }
+        return true;
+    }
+    if isFnKind(pattern) {
+        if not isFnKind(actual) or fnParamCount(pattern) =!= fnParamCount(actual) { return false; }
+        n := fnParamCount(pattern);
+        var i := 0;
+        loop i < n {
+            if fnParamIsOptional(pattern, i) =!= fnParamIsOptional(actual, i) { return false; }
+            if not self(genericParams, fnParamComponent(pattern, i).kind, fnParamComponent(actual, i).kind, outerGenericParams, mut bindings) { return false; }
+            i = i + 1;
+        }
+        return self(genericParams, fnResultKind(pattern), fnResultKind(actual), outerGenericParams, mut bindings);
+    }
+    if isAnonRecordKind(pattern) {
+        if not isAnonRecordKind(actual) or recordComponentCount(pattern) =!= recordComponentCount(actual) { return false; }
+        fc := recordComponentCount(pattern);
+        var fi := 0;
+        loop fi < fc {
+            pc := recordComponent(pattern, fi);
+            ac := recordComponent(actual, fi);
+            if pc.label =!= ac.label { return false; }
+            if not self(genericParams, pc.kind, ac.kind, outerGenericParams, mut bindings) { return false; }
+            fi = fi + 1;
+        }
+        return true;
+    }
+    if isUnionKind(pattern) {
+        if not isUnionKind(actual) { return false; }
+        pMems := unionMembers(pattern);
+        aMems := unionMembers(actual);
+        if pMems.length() =!= aMems.length() { return false; }
+        var ui := 0;
+        loop ui < pMems.length() {
+            if not self(genericParams, pMems[ui], aMems[ui], outerGenericParams, mut bindings) { return false; }
+            ui = ui + 1;
+        }
+        return true;
+    }
+    if isResultKind(pattern) {
+        return isResultKind(actual) and
+        self(genericParams, resultOkKind(pattern), resultOkKind(actual), outerGenericParams, mut bindings) and
+        self(genericParams, resultErrKind(pattern), resultErrKind(actual), outerGenericParams, mut bindings);
+    }
+    if isInterfaceKind(pattern) {
+        if not isInterfaceKind(actual) or ifaceKeyOf(pattern) =!= ifaceKeyOf(actual) { return false; }
+        pIArgs := ifaceArgsOf(pattern);
+        aIArgs := ifaceArgsOf(actual);
+        if pIArgs.length() =!= aIArgs.length() { return false; }
+        var ii := 0;
+        loop ii < pIArgs.length() {
+            if not self(genericParams, pIArgs[ii], aIArgs[ii], outerGenericParams, mut bindings) { return false; }
+            ii = ii + 1;
+        }
+        return true;
+    }
+    pArgs := nominalTypeArgs(pattern);
+    if pArgs.length() > 0 {
+        pOwner := typeOpOwnerKey(pattern);
+        aOwner := typeOpOwnerKey(actual);
+        aArgs := nominalTypeArgs(actual);
+        if pOwner =!= aOwner or pArgs.length() =!= aArgs.length() { return false; }
+        var ai := 0;
+        loop ai < pArgs.length() {
+            if not self(genericParams, pArgs[ai], aArgs[ai], outerGenericParams, mut bindings) { return false; }
+            ai = ai + 1;
+        }
+        return true;
+    }
+    pattern == actual
+};
+
+/** Returns current active module key recorded in `$cur_module`, or `""` when absent. */
+activeModuleFromAliases := fn(aliases: List<AliasDecl>): String {
+    var out := "";
+    loop aliases as a {
+        if a.name == "$cur_module" { out = a.target; }
+    }
+    out
+};
+
+/** Returns true when `scopeId` is among active `$cur_scope` entries in `aliases`. */
+aliasesHaveScope := fn(aliases: List<AliasDecl>, scopeId: String): Bool {
+    if scopeId == "" { return true; }
+    loop aliases as a {
+        if a.name == "$cur_scope" and a.target == scopeId { return true; }
+    }
+    false
+};
+
+/** Returns true when `aliases` contains a concrete or template `Self` binding whose `.Member` should flow through type-member resolution. */
+hasAttachedOwnerSelfBinding := fn(aliases: List<AliasDecl>): Bool {
+    idx := findAlias(aliases, "Self");
+    if idx < 0 { return false; }
+    t := aliases[idx].target;
+    t =!= "" and t =!= "$Kind:Self" and not t.startsWithAt(0, "$Family:")
+};
+
+/** Checks constraints on substituted generic pattern parameters against `outerGenericType` and returns error message or `""`. */
+checkPatternConstraintError := fn(paramsCsv: String, binds: Map<String, String>, outerGenericType: String): String {
+    if paramsCsv == "" { return ""; }
+    loop splitParamSpecs(paramsCsv) as sp {
+        if isTypeConstraintKind(sp.kind) and binds.has(sp.name) {
+            constraint := substCanonicalKind(paramsCsv, typeConstraintUnion(sp.kind), binds);
+            argK := binds.getOr(sp.name, "");
+            if isGenericParamName(outerGenericType, argK) {
+                outerC := typeParamConstraintKind(outerGenericType, argK);
+                if outerC == "" or not constraintIsSubset(outerC, constraint) {
+                    return "type " + argK + " does not satisfy constraint " + displayKind(constraint) + " for parameter " + sp.name;
+                }
+            } else if not kindHasAnyGenericParam(outerGenericType, argK) and not kindHasAnyGenericParam(outerGenericType, constraint) {
+                if not typeSatisfiesConstraint(argK, constraint) {
+                    return "type " + displayKind(argK) + " does not satisfy constraint " + displayKind(constraint) + " for parameter " + sp.name;
+                }
+            }
+        }
+    }
+    ""
+};
+
+/** Decodes `(ownerParams, ownerBody)` from a stored `TypeMemberDecl`. */
+typeMemberOwnerPatternParts := fn(decl: TypeMemberDecl): (params: String, body: String) {
+    if decl.ownerPattern.startsWithAt(0, "@gentpl:") {
+        pDec := decodeLengthPrefixedAt(decl.ownerPattern, 8);
+        if pDec.next >= 0 {
+            return (params = pDec.text, body = decl.ownerPattern.slice(pDec.next, decl.ownerPattern.length()));
+        }
+    }
+    (params = decl.ownerParams, body = decl.ownerPattern)
+};
+
+/** Tests whether `decl`'s owner pattern matches `ownerKind` (populating `bindsOut` for parameterized owners). */
+matchTypeMemberOwner := fn(decl: TypeMemberDecl, ownerKind: String, outerGenericType: String, bindsOut: mut Map<String, String>): Bool {
+    pat := typeMemberOwnerPatternParts(decl);
+    if pat.params == "" {
+        if pat.body == ownerKind { return true; }
+        if isUnionKind(pat.body) {
+            return unionMembers(pat.body).contains(ownerKind);
+        }
+        return false;
+    }
+    if not unifyOwnerMemberPatternMut(pat.params, pat.body, ownerKind, outerGenericType, mut bindsOut) {
+        return false;
+    }
+    checkPatternConstraintError(pat.params, bindsOut, outerGenericType) == ""
+};
+
+/** Merges `ownerParams` and `memberParams`, validating no member parameter shadows an owner parameter. */
+pub combineOwnerAndMemberParams := fn(ownerParams: String, memberParams: String, errSource: String, errPos: Int, prefix: String, allowFail: Bool): (ok: Bool, combined: String) {
+    if ownerParams == "" { return (ok = true, combined = memberParams); }
+    if memberParams == "" { return (ok = true, combined = ownerParams); }
+    ownerNames := splitCommaNames(ownerParams);
+    loop splitParamSpecs(memberParams) as msp {
+        if ownerNames.contains(msp.name) {
+            if allowFail {
+                syntax.failAt(errSource, errPos, prefix, "duplicate generic parameter " + msp.name + " already bound by owner pattern");
+            }
+            return (ok = false, combined = "");
+        }
+    }
+    (ok = true, combined = ownerParams + "," + memberParams)
+};
+
+/** Resolves member parameter specs when combined with `ownerParams` so constraints can see outer owner parameters. */
+pub resolveMemberParamSpecs := fn(source: String, position: Int, prefix: String, declAliases: List<AliasDecl>, ownerParams: String, rawMemberParams: String): String {
+    if rawMemberParams == "" { return ""; }
+    if ownerParams == "" {
+        return resolveComptimeParamSpecs(source, position, prefix, declAliases, rawMemberParams);
+    }
+    ownerNames := splitCommaNames(ownerParams);
+    loop splitParamSpecs(rawMemberParams) as msp {
+        if ownerNames.contains(msp.name) {
+            syntax.failAt(source, position, prefix, "duplicate generic parameter " + msp.name + " already bound by owner pattern");
+        }
+    }
+    specs := splitParamSpecs(rawMemberParams);
+    mut shellParts: List<String> = [];
+    if ownerParams =!= "" { mut shellParts.pushBack(ownerParams); }
+    loop specs as spec0 {
+        if spec0.kind == "" or isTypeConstraintKind(spec0.kind) {
+            mut shellParts.pushBack(spec0.name);
+        } else {
+            res0 := resolveDiscreteType(declAliases, spec0.kind, prefix);
+            if not res0.ok { syntax.failAt(source, position, prefix, res0.error); }
+            mut shellParts.pushBack(spec0.name + "=" + res0.kind);
+        }
+    }
+    curShellCsv := shellParts.join(",");
+    mut out: List<String> = [];
+    emptySeen: List<String> = [];
+    loop specs as spec {
+        if spec.kind == "" {
+            mut out.pushBack(spec.name);
+        } else if isTypeConstraintKind(spec.kind) {
+            rawBounds := typeConstraintUnion(spec.kind);
+            mut boundKinds: List<String> = [];
+            loop splitTopLevelCommaRaw(rawBounds, prefix) as rb {
+                bParsed := parseTypeWithSeen(source, position, false, rb, 0, prefix, declAliases, "constraint", curShellCsv, emptySeen);
+                if syntax.skipTrivia(rb, bParsed.next, prefix) < rb.length() {
+                    syntax.failAt(source, position, prefix, "unexpected text after type constraint");
+                }
+                if bParsed.kind == ir.VALUE_KIND_UNIT or bParsed.kind == ir.VALUE_KIND_NEVER {
+                    syntax.failAt(source, position, prefix, "unsupported type constraint member " + displayKind(bParsed.kind));
+                }
+                mut boundKinds.pushBack(bParsed.kind);
+            }
+            inter := intersectConstraintBounds(boundKinds);
+            if not inter.ok {
+                syntax.failAt(source, position, prefix, "unsatisfiable empty type constraint on parameter " + spec.name);
+            }
+            mut out.pushBack(spec.name + "=Type<" + inter.kind + ">");
+        } else {
+            res := resolveDiscreteType(declAliases, spec.kind, prefix);
+            if not res.ok { syntax.failAt(source, position, prefix, res.error); }
+            mut out.pushBack(spec.name + "=" + res.kind);
+        }
+    }
+    out.join(",")
+};
+
+/** Non-failing member parameter spec resolver supporting owner parameters in constraints. */
+canResolveMemberParamSpecs := fn(prefix: String, declAliases: List<AliasDecl>, ownerParams: String, rawMemberParams: String): (ok: Bool, csv: String) {
+    if rawMemberParams == "" { return (ok = true, csv = ""); }
+    if ownerParams == "" {
+        return canResolveComptimeParamSpecs(prefix, declAliases, rawMemberParams);
+    }
+    ownerNames := splitCommaNames(ownerParams);
+    loop splitParamSpecs(rawMemberParams) as msp {
+        if ownerNames.contains(msp.name) {
+            return (ok = false, csv = "");
+        }
+    }
+    specs := splitParamSpecs(rawMemberParams);
+    mut shellParts: List<String> = [ownerParams];
+    loop specs as spec0 {
+        if spec0.kind == "" or isTypeConstraintKind(spec0.kind) {
+            mut shellParts.pushBack(spec0.name);
+        } else {
+            res0 := resolveDiscreteType(declAliases, spec0.kind, prefix);
+            if not res0.ok { return (ok = false, csv = ""); }
+            mut shellParts.pushBack(spec0.name + "=" + res0.kind);
+        }
+    }
+    curShellCsv := shellParts.join(",");
+    mut out: List<String> = [];
+    emptySeen: List<String> = [];
+    loop specs as spec {
+        if spec.kind == "" {
+            mut out.pushBack(spec.name);
+        } else if isTypeConstraintKind(spec.kind) {
+            rawBounds := typeConstraintUnion(spec.kind);
+            mut boundKinds: List<String> = [];
+            loop splitTopLevelCommaRaw(rawBounds, prefix) as rb {
+                bParsed := canResolveConstraintTypeAt(rb, 0, prefix, declAliases, curShellCsv, emptySeen, 32);
+                if not bParsed.ok or syntax.skipTrivia(rb, bParsed.next, prefix) < rb.length() {
+                    return (ok = false, csv = "");
+                }
+                if bParsed.kind == ir.VALUE_KIND_UNIT or bParsed.kind == ir.VALUE_KIND_NEVER {
+                    return (ok = false, csv = "");
+                }
+                mut boundKinds.pushBack(bParsed.kind);
+            }
+            inter := intersectConstraintBounds(boundKinds);
+            if not inter.ok { return (ok = false, csv = ""); }
+            mut out.pushBack(spec.name + "=Type<" + inter.kind + ">");
+        } else {
+            res := resolveDiscreteType(declAliases, spec.kind, prefix);
+            if not res.ok { return (ok = false, csv = ""); }
+            mut out.pushBack(spec.name + "=" + res.kind);
+        }
+    }
+    (ok = true, csv = out.join(","))
+};
+
+/** Resolves Source A (owned/scoped `TypeMemberDecl`) and Source B (`tryResolveConcreteAssoc`) for `ownerKind.memberName`, including `<MemberArgs>`. */
+resolveTypeMemberSegment := fn(errSource: String, errPos: Int, useLocalErr: Bool, source: String, ownerKind: String, memberStart: Int, memberEnd: Int, memberName: String, isExprOrPatCtx: Bool, prefix: String, aliases: List<AliasDecl>, genericType: String, seen: List<String>): (found: Bool, kind: String, next: Int) {
+    emptyRet := (found = false, kind = "", next = memberEnd);
+    if ownerKind == "" or memberName == "" { return emptyRet; }
+    size := source.length();
+    activeMod := activeModuleFromAliases(aliases);
+    cands := findTypeMembersByName(memberName);
+    mut hitIdxs: List<Int> = [];
+    mut hitConcrete: List<Bool> = [];
+    var sawPrivate := false;
+    loop cands as mIdx {
+        m := typeMembers[mIdx];
+        if m.scopeId =!= "" {
+            if not aliasesHaveScope(aliases, m.scopeId) { continue; }
+        } else if m.moduleKey =!= activeMod {
+            if not m.isPub {
+                sawPrivate = true;
+                continue;
+            }
+            if m.isScopedAlias and findAlias(aliases, "$typemember:" + m.declId) < 0 { continue; }
+        }
+        mut mBinds: Map<String, String>;
+        if matchTypeMemberOwner(m, ownerKind, genericType, mut mBinds) {
+            mut hitIdxs.pushBack(mIdx);
+            patParts := typeMemberOwnerPatternParts(m);
+            mut hitConcrete.pushBack(patParts.params == "");
+        }
+    }
+    var hasConcreteHit := false;
+    loop hitConcrete as hc {
+        if hc { hasConcreteHit = true; break; }
+    }
+    mut filteredIdxs: List<Int> = [];
+    var fi := 0;
+    loop fi < hitIdxs.length() {
+        if not hasConcreteHit or hitConcrete[fi] {
+            mut filteredIdxs.pushBack(hitIdxs[fi]);
+        }
+        fi = fi + 1;
+    }
+    assocHit := tryResolveConcreteAssoc(ownerKind, memberName);
+    if assocHit.ambiguous {
+        syntax.failAt(errSource, memberStart, prefix, "ambiguous associated type " + displayKind(ownerKind) + "." + memberName);
+    }
+    if filteredIdxs.length() > 1 or (filteredIdxs.length() > 0 and assocHit.found) {
+        syntax.failAt(errSource, memberStart, prefix, "ambiguous type member " + displayKind(ownerKind) + "." + memberName);
+    }
+    if filteredIdxs.length() == 0 {
+        if assocHit.found {
+            return (found = true, kind = assocHit.kind, next = memberEnd);
+        }
+        if isExprOrPatCtx { return emptyRet; }
+        if sawPrivate {
+            syntax.failAt(errSource, memberStart, prefix, "type member " + displayKind(ownerKind) + "." + memberName + " is private");
+        }
+        syntax.failAt(errSource, memberStart, prefix, "type " + displayKind(ownerKind) + " has no associated type " + memberName);
+    }
+    hitIdx := filteredIdxs[0];
+    m := typeMembers[hitIdx];
+    if seen.contains(m.declId) {
+        syntax.failAt(errSource, if useLocalErr { memberStart } else { errPos }, prefix, "recursive type alias " + m.memberName);
+        return emptyRet;
+    }
+    patParts := typeMemberOwnerPatternParts(m);
+    mut ownerBinds: Map<String, String>;
+    _matched := matchTypeMemberOwner(m, ownerKind, genericType, mut ownerBinds);
+    var effMemberParams := m.memberParams;
+    var effRhsKind := m.rhsKind;
+    if effRhsKind == "" {
+        declAliases := getTypeMemberDeclAliases(hitIdx, aliases);
+        scopedSelf := withSelfAlias(declAliases, m.selfTarget, 0, m.ownerFamily);
+        effMemberParams = resolveMemberParamSpecs(errSource, errPos, prefix, scopedSelf, patParts.params, m.memberParams);
+        combRes := combineOwnerAndMemberParams(patParts.params, effMemberParams, errSource, errPos, prefix, true);
+        mut nextSeen: List<String> = [];
+        loop seen as sEntry { mut nextSeen.pushBack(sEntry); }
+        mut nextSeen.pushBack(m.declId);
+        rhsParsed := parseTypeWithSeen(errSource, errPos, false, m.rhsRaw, 0, prefix, scopedSelf, "alias", combRes.combined, nextSeen);
+        trailing := syntax.skipTrivia(m.rhsRaw, rhsParsed.next, prefix);
+        if trailing < m.rhsRaw.length() {
+            syntax.failAt(errSource, errPos, prefix, "unexpected text after type");
+        }
+        effRhsKind = rhsParsed.kind;
+        updateTypeMemberResolved(m.declId, effMemberParams, effRhsKind);
+    }
+    afterMember := syntax.skipTrivia(source, memberEnd, prefix);
+    var resNext := memberEnd;
+    mut combinedBinds: Map<String, String> = ownerBinds;
+    if effMemberParams == "" {
+        if afterMember < size and source.at(afterMember) == "<" {
+            syntax.failAt(errSource, memberStart, prefix, "type member " + m.memberName + " is not generic and does not accept type arguments");
+        }
+    } else {
+        if afterMember >= size or source.at(afterMember) =!= "<" {
+            syntax.failAt(errSource, memberStart, prefix, "generic type member " + m.memberName + " requires explicit type arguments");
+        }
+        mParamSpecs := splitParamSpecs(effMemberParams);
+        var argCursor := syntax.skipTrivia(source, afterMember + 1, prefix);
+        if argCursor >= size or source.at(argCursor) == ">" {
+            syntax.failAt(errSource, if useLocalErr { argCursor } else { errPos }, prefix, "expected at least one type argument in " + m.memberName + "<...>");
+        }
+        mut argKinds: List<String> = [];
+        var argIdx := 0;
+        loop true {
+            if argIdx >= mParamSpecs.length() {
+                syntax.failAt(errSource, if useLocalErr { argCursor } else { errPos }, prefix,
+                "generic type " + m.memberName + " expects " + mParamSpecs.length().toText() + " comptime argument(s)");
+            }
+            pSpec := mParamSpecs[argIdx];
+            if isTypeParamKind(pSpec.kind) {
+                argParsed := parseTypeWithSeen(errSource, errPos, useLocalErr, source, argCursor, prefix, aliases, "type argument", genericType, seen);
+                mut argKinds.pushBack(argParsed.kind);
+                argCursor = syntax.skipTrivia(source, argParsed.next, prefix);
+            } else {
+                valArg := parseComptimeValueArg(source, argCursor, prefix, aliases, genericType, pSpec.kind);
+                if not valArg.ok {
+                    syntax.failAt(errSource, if useLocalErr { valArg.errPos } else { errPos }, prefix, valArg.errMsg);
+                }
+                mut argKinds.pushBack(valArg.token);
+                argCursor = syntax.skipTrivia(source, valArg.next, prefix);
+            }
+            argIdx = argIdx + 1;
+            if argCursor < size and source.at(argCursor) == "," {
+                argCursor = syntax.skipTrivia(source, argCursor + 1, prefix);
+                if argCursor < size and source.at(argCursor) == ">" { break; }
+            } else {
+                break;
+            }
+        }
+        if argCursor >= size or source.at(argCursor) =!= ">" {
+            syntax.failAt(errSource, if useLocalErr { argCursor } else { errPos }, prefix, if useLocalErr { "expected >" } else { "expected > in generic type " + m.memberName });
+        }
+        resNext = argCursor + 1;
+        if argKinds.length() =!= mParamSpecs.length() {
+            syntax.failAt(errSource, memberStart, prefix, "generic type " + m.memberName + " expects " + mParamSpecs.length().toText() + " comptime argument(s), got " + argKinds.length().toText());
+        }
+        var mbi := 0;
+        loop mbi < mParamSpecs.length() {
+            mut combinedBinds.set(mParamSpecs[mbi].name, argKinds[mbi]);
+            mbi = mbi + 1;
+        }
+        combForChk := combineOwnerAndMemberParams(patParts.params, effMemberParams, errSource, errPos, prefix, true);
+        var chkIdx := 0;
+        loop chkIdx < mParamSpecs.length() {
+            cSpec := mParamSpecs[chkIdx];
+            if isTypeConstraintKind(cSpec.kind) {
+                constraint := substCanonicalKind(combForChk.combined, typeConstraintUnion(cSpec.kind), combinedBinds);
+                argK := argKinds[chkIdx];
+                if isGenericParamName(genericType, argK) {
+                    outerC := typeParamConstraintKind(genericType, argK);
+                    if outerC == "" or not constraintIsSubset(outerC, constraint) {
+                        syntax.failAt(errSource, memberStart, prefix, "type " + argK + " does not satisfy constraint " + displayKind(constraint) + " for parameter " + cSpec.name);
+                    }
+                } else if not kindHasAnyGenericParam(genericType, argK) and not kindHasAnyGenericParam(genericType, constraint) {
+                    if not typeSatisfiesConstraint(argK, constraint) {
+                        syntax.failAt(errSource, memberStart, prefix, "type " + displayKind(argK) + " does not satisfy constraint " + displayKind(constraint) + " for parameter " + cSpec.name);
+                    }
+                }
+            }
+            chkIdx = chkIdx + 1;
+        }
+    }
+    combAll := combineOwnerAndMemberParams(patParts.params, effMemberParams, errSource, errPos, prefix, true);
+    instKind := if combAll.combined =!= "" {
+        substCanonicalKind(combAll.combined, effRhsKind, combinedBinds)
+    } else {
+        effRhsKind
+    };
+    if not isInterfaceKind(instKind) {
+        valErr := validateCanonicalKind(instKind, genericType);
+        if valErr =!= "" {
+            syntax.failAt(errSource, memberStart, prefix, valErr);
+        }
+    }
+    (found = true, kind = instKind, next = resNext)
+};
+
+/** Non-failing counterpart to `resolveTypeMemberSegment` for header prechecks. */
+tryResolveTypeMemberSegment := fn(source: String, ownerKind: String, memberEnd: Int, memberName: String, prefix: String, aliases: List<AliasDecl>, genericType: String, seen: List<String>, depthLeft: Int): (found: Bool, kind: String, next: Int) {
+    emptyRet := (found = false, kind = "", next = memberEnd);
+    if depthLeft <= 0 or ownerKind == "" or memberName == "" { return emptyRet; }
+    size := source.length();
+    activeMod := activeModuleFromAliases(aliases);
+    cands := findTypeMembersByName(memberName);
+    mut hitIdxs: List<Int> = [];
+    mut hitConcrete: List<Bool> = [];
+    loop cands as mIdx {
+        m := typeMembers[mIdx];
+        if m.scopeId =!= "" {
+            if not aliasesHaveScope(aliases, m.scopeId) { continue; }
+        } else if m.moduleKey =!= activeMod {
+            if not m.isPub { continue; }
+            if m.isScopedAlias and findAlias(aliases, "$typemember:" + m.declId) < 0 { continue; }
+        }
+        mut mBinds: Map<String, String>;
+        if matchTypeMemberOwner(m, ownerKind, genericType, mut mBinds) {
+            mut hitIdxs.pushBack(mIdx);
+            patParts := typeMemberOwnerPatternParts(m);
+            mut hitConcrete.pushBack(patParts.params == "");
+        }
+    }
+    var hasConcreteHit := false;
+    loop hitConcrete as hc {
+        if hc { hasConcreteHit = true; break; }
+    }
+    mut filteredIdxs: List<Int> = [];
+    var fi := 0;
+    loop fi < hitIdxs.length() {
+        if not hasConcreteHit or hitConcrete[fi] {
+            mut filteredIdxs.pushBack(hitIdxs[fi]);
+        }
+        fi = fi + 1;
+    }
+    assocHit := tryResolveConcreteAssoc(ownerKind, memberName);
+    if assocHit.ambiguous { return emptyRet; }
+    if filteredIdxs.length() > 1 or (filteredIdxs.length() > 0 and assocHit.found) {
+        return emptyRet;
+    }
+    if filteredIdxs.length() == 0 {
+        if assocHit.found { return (found = true, kind = assocHit.kind, next = memberEnd); }
+        return emptyRet;
+    }
+    hitIdx := filteredIdxs[0];
+    m := typeMembers[hitIdx];
+    if seen.contains(m.declId) { return emptyRet; }
+    patParts := typeMemberOwnerPatternParts(m);
+    mut ownerBinds: Map<String, String>;
+    _matched := matchTypeMemberOwner(m, ownerKind, genericType, mut ownerBinds);
+    var effMemberParams := m.memberParams;
+    var effRhsKind := m.rhsKind;
+    if effRhsKind == "" {
+        declAliases := getTypeMemberDeclAliases(hitIdx, aliases);
+        scopedSelf := withSelfAlias(declAliases, m.selfTarget, 0, m.ownerFamily);
+        mpRes := canResolveMemberParamSpecs(prefix, scopedSelf, patParts.params, m.memberParams);
+        if not mpRes.ok { return emptyRet; }
+        effMemberParams = mpRes.csv;
+        combRes := combineOwnerAndMemberParams(patParts.params, effMemberParams, source, memberEnd, prefix, false);
+        if not combRes.ok { return emptyRet; }
+        mut nextSeen: List<String> = [];
+        loop seen as sEntry { mut nextSeen.pushBack(sEntry); }
+        mut nextSeen.pushBack(m.declId);
+        rhsParsed := canResolveConstraintTypeAt(m.rhsRaw, 0, prefix, scopedSelf, combRes.combined, nextSeen, depthLeft - 1);
+        if not rhsParsed.ok or syntax.skipTrivia(m.rhsRaw, rhsParsed.next, prefix) < m.rhsRaw.length() {
+            return emptyRet;
+        }
+        effRhsKind = rhsParsed.kind;
+    }
+    afterMember := syntax.skipTrivia(source, memberEnd, prefix);
+    var resNext := memberEnd;
+    mut combinedBinds: Map<String, String> = ownerBinds;
+    if effMemberParams == "" {
+        if afterMember < size and source.at(afterMember) == "<" { return emptyRet; }
+    } else {
+        if afterMember >= size or source.at(afterMember) =!= "<" { return emptyRet; }
+        mParamSpecs := splitParamSpecs(effMemberParams);
+        var argCursor := syntax.skipTrivia(source, afterMember + 1, prefix);
+        if argCursor >= size or source.at(argCursor) == ">" { return emptyRet; }
+        mut argKinds: List<String> = [];
+        var argIdx := 0;
+        loop true {
+            if argIdx >= mParamSpecs.length() { return emptyRet; }
+            pSpec := mParamSpecs[argIdx];
+            if isTypeParamKind(pSpec.kind) {
+                argParsed := canResolveTypeAt(source, argCursor, prefix, aliases, genericType, seen, depthLeft - 1);
+                if not argParsed.ok { return emptyRet; }
+                mut argKinds.pushBack(argParsed.kind);
+                argCursor = syntax.skipTrivia(source, argParsed.next, prefix);
+            } else {
+                valArg := parseComptimeValueArg(source, argCursor, prefix, aliases, genericType, pSpec.kind);
+                if not valArg.ok { return emptyRet; }
+                mut argKinds.pushBack(valArg.token);
+                argCursor = syntax.skipTrivia(source, valArg.next, prefix);
+            }
+            argIdx = argIdx + 1;
+            if argCursor < size and source.at(argCursor) == "," {
+                argCursor = syntax.skipTrivia(source, argCursor + 1, prefix);
+                if argCursor < size and source.at(argCursor) == ">" { break; }
+            } else {
+                break;
+            }
+        }
+        if argCursor >= size or source.at(argCursor) =!= ">" { return emptyRet; }
+        resNext = argCursor + 1;
+        if argKinds.length() =!= mParamSpecs.length() { return emptyRet; }
+        var mbi := 0;
+        loop mbi < mParamSpecs.length() {
+            mut combinedBinds.set(mParamSpecs[mbi].name, argKinds[mbi]);
+            mbi = mbi + 1;
+        }
+        combForChk := combineOwnerAndMemberParams(patParts.params, effMemberParams, source, memberEnd, prefix, false);
+        if not combForChk.ok { return emptyRet; }
+        var chkIdx := 0;
+        loop chkIdx < mParamSpecs.length() {
+            cSpec := mParamSpecs[chkIdx];
+            if isTypeConstraintKind(cSpec.kind) {
+                constraint := substCanonicalKind(combForChk.combined, typeConstraintUnion(cSpec.kind), combinedBinds);
+                argK := argKinds[chkIdx];
+                if isGenericParamName(genericType, argK) {
+                    outerC := typeParamConstraintKind(genericType, argK);
+                    if outerC == "" or not constraintIsSubset(outerC, constraint) { return emptyRet; }
+                } else if not kindHasAnyGenericParam(genericType, argK) and not kindHasAnyGenericParam(genericType, constraint) {
+                    if not typeSatisfiesConstraint(argK, constraint) { return emptyRet; }
+                }
+            }
+            chkIdx = chkIdx + 1;
+        }
+    }
+    combAll := combineOwnerAndMemberParams(patParts.params, effMemberParams, source, memberEnd, prefix, false);
+    if not combAll.ok { return emptyRet; }
+    instKind := if combAll.combined =!= "" {
+        substCanonicalKind(combAll.combined, effRhsKind, combinedBinds)
+    } else {
+        effRhsKind
+    };
+    if not isInterfaceKind(instKind) and validateCanonicalKind(instKind, genericType) =!= "" { return emptyRet; }
+    (found = true, kind = instKind, next = resNext)
+};
+
 /** Searches visible `impl`s of concrete `ownerKind` (including transitive grouping chains) for an associated type `assocName`. */
 pub tryResolveConcreteAssoc := fn(ownerKind: String, assocName: String): (found: Bool, ambiguous: Bool, kind: String) {
     emptyRet := (found = false, ambiguous = false, kind = "");
@@ -6995,10 +7860,14 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
                 if selfAssocIdx >= 0 and aliases[selfAssocIdx].target.startsWithAt(0, "$Kind:") {
                     return (kind = aliases[selfAssocIdx].target.slice(6, aliases[selfAssocIdx].target.length()), next = after);
                 }
-                syntax.failAt(errSource, nameStart, prefix, "unknown associated type Self." + memName);
-                return (kind = "", next = after);
-            }
-            if isGenericParamName(genericType, headName) {
+                if hasAttachedOwnerSelfBinding(aliases) {
+                    name = "Self";
+                    after = source.skipName(start);
+                } else {
+                    syntax.failAt(errSource, nameStart, prefix, "unknown associated type Self." + memName);
+                    return (kind = "", next = after);
+                }
+            } else if isGenericParamName(genericType, headName) {
                 gHit := findGenericParamAssocIface(genericType, headName, memName);
                 if not gHit.ok {
                     syntax.failAt(errSource, nameStart, prefix, gHit.errMsg);
@@ -7500,16 +8369,13 @@ parseTypeAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Bool, s
         }
         assocEnd := source.skipName(assocStart);
         assocName := source.slice(assocStart, assocEnd);
-        resolved := tryResolveConcreteAssoc(resKind, assocName);
-        if resolved.ambiguous {
-            syntax.failAt(errSource, assocStart, prefix, "ambiguous associated type " + displayKind(resKind) + "." + assocName);
-        }
+        resolved := resolveTypeMemberSegment(errSource, errPos, useLocalErr, source, resKind, assocStart, assocEnd, assocName, isExprOrPatCtx, prefix, aliases, genericType, seen);
         if not resolved.found {
             if isExprOrPatCtx { break; }
             syntax.failAt(errSource, assocStart, prefix, "type " + displayKind(resKind) + " has no associated type " + assocName);
         }
         resKind = resolved.kind;
-        resNext = assocEnd;
+        resNext = resolved.next;
         cursor = syntax.skipTrivia(source, resNext, prefix);
     }
     (kind = resKind, next = resNext)
@@ -7808,6 +8674,7 @@ mut hostTypesByOwner: Set<String>;
 pub resetAll := fn(): Unit {
     mut fnDefaultSpansByKey.clear();
     mut hostTypesByOwner.clear();
+    resetTypeMemberRegistry();
 };
 
 hostTypeKey := fn(kind: String): String {
@@ -8310,6 +9177,54 @@ pub fnCanonicalKind := fn(params: List<String>, first: Int, count: Int, resultKi
 };
 
 /** Reads one single raw alias target atom from `position`, capturing tuples, arrays, fns, or `Name<...>`. */
+/** Advances `position` past any trailing `.Member[<...>]` type segments. */
+scanTrailingTypeMemberSegments := fn(source: String, position: Int, prefix: String): Int {
+    size := source.length();
+    var endPos := position;
+    loop true {
+        dotPos := syntax.skipTrivia(source, endPos, prefix);
+        if dotPos >= size or source.at(dotPos) =!= "." or source.startsWithAt(dotPos, "..") {
+            break;
+        }
+        memStart := syntax.skipTrivia(source, dotPos + 1, prefix);
+        if memStart >= size or not source.at(memStart).isNameStart() {
+            break;
+        }
+        var segEnd := source.skipName(memStart);
+        afterMem := syntax.skipTrivia(source, segEnd, prefix);
+        if afterMem < size and source.at(afterMem) == "<" {
+            var cursor := afterMem;
+            var depth := 0;
+            var closed := false;
+            loop cursor < size {
+                ch := source.at(cursor);
+                if ch == "\"" {
+                    cursor = syntax.skipAliasString(source, cursor);
+                } else if ch == "/" and source.startsWithAt(cursor, "/*") {
+                    cursor = syntax.skipComment(source, cursor, prefix);
+                } else if ch == "<" {
+                    depth = depth + 1;
+                    cursor = cursor + 1;
+                } else if ch == ">" {
+                    depth = depth - 1;
+                    cursor = cursor + 1;
+                    if depth == 0 {
+                        segEnd = cursor;
+                        closed = true;
+                        break;
+                    }
+                } else {
+                    cursor = cursor + 1;
+                }
+            }
+            if not closed { segEnd = size; }
+        }
+        endPos = segEnd;
+    }
+    endPos
+};
+
+/** Collects one single non-union type target, returning its source slice and end offset. */
 collectSingleTypeTarget := fn(source: String, position: Int, prefix: String): (text: String, next: Int) {
     size := source.length();
     start := syntax.skipTrivia(source, position, prefix);
@@ -8329,7 +9244,8 @@ collectSingleTypeTarget := fn(source: String, position: Int, prefix: String): (t
                 depth = depth - 1;
                 cursor = cursor + 1;
                 if depth == 0 {
-                    return (text = source.slice(start, cursor), next = cursor);
+                    finalEnd := scanTrailingTypeMemberSegments(source, cursor, prefix);
+                    return (text = source.slice(start, finalEnd), next = finalEnd);
                 }
             } else {
                 cursor = cursor + 1;
@@ -8352,7 +9268,8 @@ collectSingleTypeTarget := fn(source: String, position: Int, prefix: String): (t
                 depth = depth - 1;
                 cursor = cursor + 1;
                 if depth == 0 {
-                    return (text = source.slice(start, cursor), next = cursor);
+                    finalEnd := scanTrailingTypeMemberSegments(source, cursor, prefix);
+                    return (text = source.slice(start, finalEnd), next = finalEnd);
                 }
             } else {
                 cursor = cursor + 1;
@@ -8375,7 +9292,8 @@ collectSingleTypeTarget := fn(source: String, position: Int, prefix: String): (t
                 depth = depth - 1;
                 cursor = cursor + 1;
                 if depth == 0 {
-                    return (text = source.slice(start, cursor), next = cursor);
+                    finalEnd := scanTrailingTypeMemberSegments(source, cursor, prefix);
+                    return (text = source.slice(start, finalEnd), next = finalEnd);
                 }
             } else {
                 cursor = cursor + 1;
@@ -8453,9 +9371,11 @@ collectSingleTypeTarget := fn(source: String, position: Int, prefix: String): (t
         parsedName := typeNameAt(source, start, prefix);
         after := parsedName.next;
         afterName := syntax.skipTrivia(source, after, prefix);
+        var baseEnd := after;
         if afterName < size and source.at(afterName) == "<" {
             var cursor := afterName;
             var depth := 0;
+            var closed := false;
             loop cursor < size {
                 ch := source.at(cursor);
                 if ch == "\"" {
@@ -8469,16 +9389,18 @@ collectSingleTypeTarget := fn(source: String, position: Int, prefix: String): (t
                     depth = depth - 1;
                     cursor = cursor + 1;
                     if depth == 0 {
-                        return (text = source.slice(start, cursor), next = cursor);
+                        baseEnd = cursor;
+                        closed = true;
+                        break;
                     }
                 } else {
                     cursor = cursor + 1;
                 }
             }
-            (text = source.slice(start, size), next = size)
-        } else {
-            (text = source.slice(start, after), next = after)
+            if not closed { baseEnd = size; }
         }
+        finalEnd := scanTrailingTypeMemberSegments(source, baseEnd, prefix);
+        (text = source.slice(start, finalEnd), next = finalEnd)
     }
 };
 
@@ -8821,12 +9743,210 @@ pub nextAliasOrRecordHit := fn(source: String, cursor: Int): Int {
     best
 };
 
-/** Pre-collects shallow `Name := alias Target` and `Name := record { ... }` declarations inside the `{ ... }` block opening at `openBracePos`. */
+isSimpleBlockBinderIdent := fn(raw: String): Bool {
+    if raw == "" or not raw.at(0).isNameStart() { return false; }
+    if raw.skipName(0) =!= raw.length() { return false; }
+    not syntax.isReservedWord(raw)
+};
+
+isKnownBlockTypeOrBuiltinName := fn(aliases: List<AliasDecl>, name: String): Bool {
+    if findAlias(aliases, name) >= 0 { return true; }
+    if numeric.isNumericKind(name) or numeric.numericAliasKind(name) =!= "" { return true; }
+    name == "Bool" or name == "String" or name == "Byte" or name == "Unit" or name == "Never" or
+    name == "List" or name == "Map" or name == "Set" or name == "Array" or name == "Slice" or
+    name == "Rc" or name == "Simd" or name == "SimdNative" or name == "SoA" or name == "Error"
+};
+
+/** Resolves the owner pattern of a block-scoped attached alias declaration (`TestType2<T>.SubType2 := alias...`). */
+resolveBlockAttachedOwner := fn(source: String, headStart: Int, isPattern: Bool, ownerName: String, argsStart: Int, argsEnd: Int, prefix: String, aliases: List<AliasDecl>, allowFail: Bool): (ok: Bool, ownerKey: String, ownerPattern: String, ownerParams: String, selfTarget: String, ownerFamily: String, isScopedAlias: Bool, error: String) {
+    mkErr := fn(msg: String): (ok: Bool, ownerKey: String, ownerPattern: String, ownerParams: String, selfTarget: String, ownerFamily: String, isScopedAlias: Bool, error: String) {
+        if allowFail { syntax.failAt(source, headStart, prefix, msg); }
+        (ok = false, ownerKey = "", ownerPattern = "", ownerParams = "", selfTarget = "", ownerFamily = "", isScopedAlias = false, error = msg)
+    };
+    idx := findAlias(aliases, ownerName);
+    if idx < 0 or aliases[idx].at < 0 {
+        return mkErr("cannot attach operation to unknown or foreign type " + ownerName + "; block-scoped members require a locally declared type or alias");
+    }
+    entry := aliases[idx];
+    if not isPattern {
+        if entry.target.startsWithAt(0, "@genraw:") or entry.target.startsWithAt(0, "@gentpl:") {
+            return mkErr("generic owner " + ownerName + " requires an owner pattern (e.g. " + ownerName + "<T>.Member := alias ...)");
+        }
+        if entry.target.startsWithAt(0, "Iface<") {
+            return mkErr("cannot attach alias member to interface " + ownerName);
+        }
+        emptyS: List<String> = [];
+        resK := canResolveTypeAt(ownerName, 0, prefix, aliases, "", emptyS, 32);
+        if not resK.ok {
+            return mkErr("unresolved owner type " + ownerName);
+        }
+        isNom := entry.target.startsWithAt(0, "@recraw:") or entry.target.startsWithAt(0, "@enumraw:") or entry.target.startsWithAt(0, "@distraw:");
+        ownKey := typeOpOwnerKey(resK.kind);
+        return (ok = true, ownerKey = if isNom and ownKey =!= "" { ownKey } else { aliasesHaveScope(aliases, entry.depth.toText()).toText() + "#" + ownerName },
+        ownerPattern = resK.kind, ownerParams = "", selfTarget = "$Kind:" + resK.kind, ownerFamily = "", isScopedAlias = not isNom, error = "");
+    }
+    var baseParamsCsv := "";
+    var baseBody := "";
+    var isNomGen := false;
+    if entry.target.startsWithAt(0, "@genraw:") {
+        pDec := decodeLengthPrefixedAt(entry.target, 8);
+        innerRaw := if pDec.next >= 0 { entry.target.slice(pDec.next, entry.target.length()) } else { "" };
+        if innerRaw.startsWithAt(0, "@gentpl:") or innerRaw.startsWithAt(0, "Iface<") {
+            return mkErr("cannot attach alias member to interface " + ownerName);
+        }
+        canP := canResolveComptimeParamSpecs(prefix, aliases, pDec.text);
+        if not canP.ok { return mkErr("unresolved generic owner parameters on " + ownerName); }
+        baseParamsCsv = canP.csv;
+        emptySG: List<String> = [];
+        canB := canResolveTypeAt(innerRaw, 0, prefix, aliases, baseParamsCsv, emptySG, 32);
+        if not canB.ok { return mkErr("unresolved generic owner " + ownerName); }
+        baseBody = canB.kind;
+        isNomGen = innerRaw.startsWithAt(0, "@recraw:") or innerRaw.startsWithAt(0, "@enumraw:") or innerRaw.startsWithAt(0, "@distraw:");
+    } else if entry.target.startsWithAt(0, "@gentpl:") {
+        pDec := decodeLengthPrefixedAt(entry.target, 8);
+        baseParamsCsv = pDec.text;
+        baseBody = if pDec.next >= 0 { entry.target.slice(pDec.next, entry.target.length()) } else { "" };
+        if baseBody.startsWithAt(0, "Iface<") {
+            return mkErr("cannot attach alias member to interface " + ownerName);
+        }
+        isNomGen = (isRecordKind(baseBody) or isEnumKind(baseBody) or isDistinctKind(baseBody)) and typeOpOwnerKey(baseBody) =!= "";
+    } else {
+        return mkErr("type " + ownerName + " is not generic and does not accept owner pattern arguments");
+    }
+    baseSpecs := splitParamSpecs(baseParamsCsv);
+    rawArgs := splitOwnerPatternArgs(source, argsStart, argsEnd, prefix);
+    if rawArgs.length() =!= baseSpecs.length() {
+        return mkErr("owner pattern " + ownerName + "<...> expects " + baseSpecs.length().toText() + " argument(s), got " + rawArgs.length().toText());
+    }
+    mut binderNames: List<String> = [];
+    mut binderSpecs: List<String> = [];
+    mut argBinderNames: List<String> = [];
+    var ai := 0;
+    loop ai < baseSpecs.length() {
+        bp := baseSpecs[ai];
+        argItem := rawArgs[ai];
+        argText := argItem.text;
+        var matchedBinder := "";
+        if isSimpleBlockBinderIdent(argText) {
+            isTypeP := isTypeParamKind(bp.kind);
+            isConcreteName := if isTypeP { isKnownBlockTypeOrBuiltinName(aliases, argText) } else { argText == "true" or argText == "false" };
+            if not isConcreteName {
+                matchedBinder = argText;
+                if not binderNames.contains(argText) {
+                    mut binderNames.pushBack(argText);
+                    mut binderSpecs.pushBack(argText + "=" + bp.kind);
+                }
+            }
+        } else {
+            bStart := syntax.skipTrivia(source, argItem.start, prefix);
+            bEnd := source.skipName(bStart);
+            afterB := syntax.skipTrivia(source, bEnd, prefix);
+            if bEnd > bStart and afterB < argItem.end and source.at(afterB) == ":" {
+                bName := source.slice(bStart, bEnd);
+                if isSimpleBlockBinderIdent(bName) and not isKnownBlockTypeOrBuiltinName(aliases, bName) and not binderNames.contains(bName) {
+                    cStart := syntax.skipTrivia(source, afterB + 1, prefix);
+                    rawSpec := if cStart < argItem.end { source.slice(cStart, argItem.end).trim() } else { "" };
+                    if isTypeParamKind(bp.kind) and (rawSpec == "Type" or isTypeConstraintKind(rawSpec)) {
+                        rawCsv := if rawSpec == "Type" { bName } else { bName + "=" + rawSpec };
+                        rawWithPrior := if binderNames.length() > 0 { binderNames.join(",") + "," + rawCsv } else { rawCsv };
+                        canS := canResolveComptimeParamSpecs(prefix, aliases, rawWithPrior);
+                        if not canS.ok { return mkErr("unresolved owner pattern constraint " + argText); }
+                        allSp := splitParamSpecs(canS.csv);
+                        lastSp := allSp[allSp.length() - 1];
+                        resolvedSpec := lastSp.name + (if lastSp.kind =!= "" { "=" + lastSp.kind } else { "" });
+                        matchedBinder = bName;
+                        mut binderNames.pushBack(bName);
+                        mut binderSpecs.pushBack(resolvedSpec);
+                    } else if not isTypeParamKind(bp.kind) and rawSpec == bp.kind {
+                        matchedBinder = bName;
+                        mut binderNames.pushBack(bName);
+                        mut binderSpecs.pushBack(bName + "=" + bp.kind);
+                    }
+                }
+            }
+        }
+        mut argBinderNames.pushBack(matchedBinder);
+        ai = ai + 1;
+    }
+    ownerGenParams := binderSpecs.join(",");
+    mut subMap: Map<String, String>;
+    var bi := 0;
+    loop bi < baseSpecs.length() {
+        bp := baseSpecs[bi];
+        argItem := rawArgs[bi];
+        argText := argItem.text;
+        argBName := argBinderNames[bi];
+        if isTypeParamKind(bp.kind) {
+            var resolvedArg := "";
+            if argBName =!= "" {
+                resolvedArg = argBName;
+            } else {
+                emptySA: List<String> = [];
+                canA := canResolveTypeAt(source, argItem.start, prefix, aliases, ownerGenParams, emptySA, 32);
+                if not canA.ok { return mkErr("unresolved owner pattern argument " + argText); }
+                resolvedArg = canA.kind;
+            }
+            if not kindHasAnyGenericParam(ownerGenParams, resolvedArg) {
+                bpConstraint := typeParamConstraintKind(baseParamsCsv, bp.name);
+                if bpConstraint =!= "" {
+                    effC := substCanonicalKind(baseParamsCsv, bpConstraint, subMap);
+                    if not typeSatisfiesConstraint(resolvedArg, effC) {
+                        return mkErr("type " + displayKind(resolvedArg) + " does not satisfy constraint " + displayKind(effC) + " for owner parameter " + bp.name);
+                    }
+                }
+            }
+            mut subMap.set(bp.name, resolvedArg);
+        } else {
+            var resolvedVal := "";
+            if argBName =!= "" {
+                resolvedVal = argBName;
+            } else if bp.kind == "Bool" and (argText == "true" or argText == "false") {
+                resolvedVal = comptimeBoolToken(argText == "true");
+            } else {
+                vStart := syntax.skipTrivia(source, argItem.start, prefix);
+                var vNeg := false;
+                var vCur := vStart;
+                if vCur < argItem.end and source.at(vCur) == "-" {
+                    vNeg = true;
+                    vCur = syntax.skipTrivia(source, vCur + 1, prefix);
+                }
+                if vCur < argItem.end and source.at(vCur).isDigit() {
+                    var vEnd := vCur;
+                    loop vEnd < argItem.end and source.at(vEnd).isDigit() { vEnd = vEnd + 1; }
+                    digits := source.slice(vCur, vEnd);
+                    resolvedVal = "ValI<" + (if vNeg { "-" + digits } else { digits }) + ">";
+                } else {
+                    return mkErr("expected compile-time " + bp.kind + " argument or binder for owner parameter " + bp.name + ", got " + argText);
+                }
+            }
+            mut subMap.set(bp.name, resolvedVal);
+        }
+        bi = bi + 1;
+    }
+    patternKind := substCanonicalKind(baseParamsCsv, baseBody, subMap);
+    patternTpl := if ownerGenParams =!= "" {
+        "@gentpl:" + encodeLengthPrefixedText(ownerGenParams) + patternKind
+    } else {
+        patternKind
+    };
+    ownKey := if isNomGen { typeOpOwnerKey(patternKind) } else { "" };
+    if isNomGen and ownKey == "" {
+        return mkErr("cannot attach operation to non-nominal type " + ownerName);
+    }
+    (ok = true, ownerKey = if isNomGen { ownKey } else { "$alias:" + ownerName },
+    ownerPattern = patternTpl, ownerParams = ownerGenParams, selfTarget = "$Kind:" + patternKind,
+    ownerFamily = ownerName, isScopedAlias = not isNomGen, error = "")
+};
+
+/** Pre-collects shallow `Name := alias Target`, `Name := record/enum/distinct`, and block-scoped `Owner.Member := alias ...` declarations inside `{ ... }`. */
 pub collectBlockTypeAliases := fn(source: String, openBracePos: Int, prefix: String, blockDepth: Int, baseAliases: List<AliasDecl>): List<AliasDecl> {
     flags := syntax.scanBlockFastFlags(source, openBracePos, prefix);
     if not flags.hasAliasKw { return baseAliases; }
+    curMod := activeModuleFromAliases(baseAliases);
+    blockScopeId := (if curMod =!= "" { curMod } else { prefix }) + "@b" + openBracePos.toText();
     limit := if flags.end >= 0 { flags.end } else { source.length() };
     mut found: List<AliasDecl> = [];
+    mut pendingMembers: List<(declAt: Int, opName: String, qualName: String, isPattern: Bool, ownerName: String, argsStart: Int, argsEnd: Int, memberParamsRaw: String, rhsRaw: String)> = [];
     var hasFound := false;
     var cursor := openBracePos + 1;
     var parenDepth := 0;
@@ -8870,7 +9990,7 @@ pub collectBlockTypeAliases := fn(source: String, openBracePos: Int, prefix: Str
                     continue;
                 } else if source.wordAt(typePos, "distinct") {
                     gp := scanComptimeTypeParams(source, typePos + 8, prefix);
-                    distTarget := collectDistinctTarget(source, gp.next, prefix, "b" + blockDepth.toText(), nameStart, name);
+                    distTarget := collectDistinctTarget(source, gp.next, prefix, blockScopeId, nameStart, name);
                     if gp.ok {
                         rawTxt := if gp.hasParams { "@genraw:" + encodeLengthPrefixedText(gp.paramsCsv) + distTarget.text } else { distTarget.text };
                         mut found.pushBack((name = name, target = rawTxt, at = nameStart, end = distTarget.next, depth = blockDepth));
@@ -8881,7 +10001,7 @@ pub collectBlockTypeAliases := fn(source: String, openBracePos: Int, prefix: Str
                 } else if source.wordAt(typePos, "record") {
                     gp := scanComptimeTypeParams(source, typePos + 6, prefix);
                     braceStart := syntax.skipTrivia(source, gp.next, prefix);
-                    recTarget := collectRecordTarget(source, braceStart, prefix, "b" + blockDepth.toText(), nameStart, name);
+                    recTarget := collectRecordTarget(source, braceStart, prefix, blockScopeId, nameStart, name);
                     if gp.ok {
                         rawTxt := if gp.hasParams { "@genraw:" + encodeLengthPrefixedText(gp.paramsCsv) + recTarget.text } else { recTarget.text };
                         mut found.pushBack((name = name, target = rawTxt, at = nameStart, end = recTarget.next, depth = blockDepth));
@@ -8891,7 +10011,7 @@ pub collectBlockTypeAliases := fn(source: String, openBracePos: Int, prefix: Str
                     continue;
                 } else if source.wordAt(typePos, "enum") {
                     gp := scanComptimeTypeParams(source, typePos + 4, prefix);
-                    enumTarget := collectEnumTarget(source, gp.next, prefix, "b" + blockDepth.toText(), nameStart, name);
+                    enumTarget := collectEnumTarget(source, gp.next, prefix, blockScopeId, nameStart, name);
                     if gp.ok {
                         rawTxt := if gp.hasParams { "@genraw:" + encodeLengthPrefixedText(gp.paramsCsv) + enumTarget.text } else { enumTarget.text };
                         mut found.pushBack((name = name, target = rawTxt, at = nameStart, end = enumTarget.next, depth = blockDepth));
@@ -8900,16 +10020,100 @@ pub collectBlockTypeAliases := fn(source: String, openBracePos: Int, prefix: Str
                     cursor = if enumTarget.next > typePos + 4 { enumTarget.next } else { typePos + 4 };
                     continue;
                 }
+            } else if name =!= "pub" and not syntax.isReservedWord(name) and opPos < limit and (source.at(opPos) == "." or source.at(opPos) == "<") {
+                ownerHead := syntax.scanAttachedOwnerHead(source, nameStart, prefix);
+                if ownerHead.ok and ownerHead.colonEqPos < limit {
+                    valPos := syntax.skipTrivia(source, ownerHead.colonEqPos + 2, prefix);
+                    if source.wordAt(valPos, "alias") {
+                        gpM := scanComptimeTypeParams(source, valPos + 5, prefix);
+                        targetMStart := syntax.skipTrivia(source, gpM.next, prefix);
+                        rhsM := collectTypeTarget(source, targetMStart, prefix);
+                        if gpM.ok {
+                            qualN := ownerHead.ownerName + "." + ownerHead.opName;
+                            mut pendingMembers.pushBack((declAt = nameStart, opName = ownerHead.opName, qualName = qualN,
+                            isPattern = ownerHead.isPattern, ownerName = ownerHead.ownerName,
+                            argsStart = ownerHead.argsStart, argsEnd = ownerHead.argsEnd,
+                            memberParamsRaw = gpM.paramsCsv, rhsRaw = rhsM.text));
+                            hasFound = true;
+                        }
+                        cursor = if rhsM.next > valPos + 5 { rhsM.next } else { valPos + 5 };
+                        continue;
+                    }
+                }
             }
             cursor = opPos;
         } else {
             cursor = cursor + 1;
         }
     }
-    if not hasFound { return baseAliases; }
+    if not hasFound and pendingMembers.length() == 0 { return baseAliases; }
     mut out: List<AliasDecl> = baseAliases;
+    mut out.pushBack((name = "$cur_scope", target = blockScopeId, at = openBracePos, end = 0, depth = blockDepth));
     loop found as entry { mut out.pushBack(entry); }
+    loop pendingMembers as pm {
+        ownRes := resolveBlockAttachedOwner(source, pm.declAt, pm.isPattern, pm.ownerName, pm.argsStart, pm.argsEnd, prefix, out, false);
+        if ownRes.ok {
+            declId := blockScopeId + "#" + pm.qualName + "@" + pm.declAt.toText();
+            _reg := registerTypeMember(TypeMemberDecl {
+                declId = declId, moduleKey = curMod, scopeId = blockScopeId,
+                ownerKey = ownRes.ownerKey, ownerPattern = ownRes.ownerPattern, ownerParams = ownRes.ownerParams,
+                selfTarget = ownRes.selfTarget, ownerFamily = ownRes.ownerFamily,
+                memberName = pm.opName, memberParams = pm.memberParamsRaw,
+                rhsRaw = pm.rhsRaw, rhsKind = "", isPub = false, isScopedAlias = ownRes.isScopedAlias,
+                declAt = pm.declAt
+            }, out);
+        }
+    }
     out
+};
+
+/** Returns true when `headStart` begins an `Owner[<...>].Member := alias ...` statement. */
+pub startsBlockAttachedAlias := fn(source: String, headStart: Int, prefix: String): Bool {
+    ownerHead := syntax.scanAttachedOwnerHead(source, headStart, prefix);
+    ownerHead.ok and not ownerHead.isParen and
+    source.wordAt(syntax.skipTrivia(source, ownerHead.colonEqPos + 2, prefix), "alias")
+};
+
+/** Validates and eagerly resolves one block-scoped `Owner[<...>].Member := alias[<...>] Target` statement in `parseBlockExpr`. */
+pub resolveBlockAttachedAliasStmt := fn(source: String, headStart: Int, openBracePos: Int, prefix: String, blockAliases: List<AliasDecl>): (matched: Bool, next: Int) {
+    ownerHead := syntax.scanAttachedOwnerHead(source, headStart, prefix);
+    if not ownerHead.ok { return (matched = false, next = headStart); }
+    valPos := syntax.skipTrivia(source, ownerHead.colonEqPos + 2, prefix);
+    if not source.wordAt(valPos, "alias") { return (matched = false, next = headStart); }
+    if ownerHead.opName.startsWithAt(0, "$") {
+        syntax.failAt(source, ownerHead.opStart, prefix, "compiler hook " + ownerHead.opName + " on " + ownerHead.ownerName + " must be a fn");
+    }
+    if ownerHead.afterOp < ownerHead.colonEqPos and source.at(ownerHead.afterOp) == ":" {
+        syntax.failAt(source, ownerHead.afterOp, prefix, "type member alias cannot have a value type annotation");
+    }
+    ownRes := resolveBlockAttachedOwner(source, headStart, ownerHead.isPattern, ownerHead.ownerName, ownerHead.argsStart, ownerHead.argsEnd, prefix, blockAliases, true);
+    gp := scanComptimeTypeParams(source, valPos + 5, prefix);
+    if not gp.ok { syntax.failAt(source, gp.errPos, prefix, gp.errMsg); }
+    rhsTarget := collectTypeTarget(source, syntax.skipTrivia(source, gp.next, prefix), prefix);
+    curMod := activeModuleFromAliases(blockAliases);
+    blockScopeId := (if curMod =!= "" { curMod } else { prefix }) + "@b" + openBracePos.toText();
+    qualName := ownerHead.ownerName + "." + ownerHead.opName;
+    declId := blockScopeId + "#" + qualName + "@" + headStart.toText();
+    loop findTypeMembersByName(ownerHead.opName) as exIdx {
+        ex := typeMembers[exIdx];
+        if ex.scopeId == blockScopeId and ex.declId =!= declId and ex.ownerPattern == ownRes.ownerPattern {
+            syntax.failAt(source, ownerHead.opStart, prefix, "duplicate type member " + qualName);
+        }
+    }
+    scopedSelf := withSelfAlias(blockAliases, ownRes.selfTarget, 0, ownRes.ownerFamily);
+    effMemberParams := resolveMemberParamSpecs(source, headStart, prefix, scopedSelf, ownRes.ownerParams, gp.paramsCsv);
+    combRes := combineOwnerAndMemberParams(ownRes.ownerParams, effMemberParams, source, headStart, prefix, true);
+    initSeen: List<String> = [declId];
+    rhsKind := resolveGenericTypeText(source, valPos, prefix, scopedSelf, rhsTarget.text, combRes.combined, initSeen);
+    _reg := registerTypeMember(TypeMemberDecl {
+        declId = declId, moduleKey = curMod, scopeId = blockScopeId,
+        ownerKey = ownRes.ownerKey, ownerPattern = ownRes.ownerPattern, ownerParams = ownRes.ownerParams,
+        selfTarget = ownRes.selfTarget, ownerFamily = ownRes.ownerFamily,
+        memberName = ownerHead.opName, memberParams = effMemberParams,
+        rhsRaw = rhsTarget.text, rhsKind = rhsKind, isPub = false, isScopedAlias = ownRes.isScopedAlias,
+        declAt = headStart
+    }, blockAliases);
+    (matched = true, next = rhsTarget.next)
 };
 
 /** Non-failing parser for a fixed-array extent token followed by `closeSym`. */
@@ -9383,7 +10587,12 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
                 if selfAssocIdx >= 0 and aliases[selfAssocIdx].target.startsWithAt(0, "$Kind:") {
                     return (ok = true, kind = aliases[selfAssocIdx].target.slice(6, aliases[selfAssocIdx].target.length()), next = memCheckEnd);
                 }
-                return (ok = false, kind = "", next = memCheckStart);
+                if hasAttachedOwnerSelfBinding(aliases) {
+                    name = "Self";
+                    afterName = source.skipName(start);
+                } else {
+                    return (ok = false, kind = "", next = memCheckStart);
+                }
             } else if isGenericParamName(genericType, name) {
                 gHit := findGenericParamAssocIface(genericType, name, memWord);
                 if gHit.ok {
@@ -9831,10 +11040,10 @@ canResolveTypeAtomAt := fn(source: String, position: Int, prefix: String, aliase
         if assocStart >= size or not source.at(assocStart).isNameStart() { break; }
         assocEnd := source.skipName(assocStart);
         assocName := source.slice(assocStart, assocEnd);
-        resolved := tryResolveConcreteAssoc(resKind, assocName);
-        if not resolved.found or resolved.ambiguous { break; }
+        resolved := tryResolveTypeMemberSegment(source, resKind, assocEnd, assocName, prefix, aliases, genericType, seen, depthLeft);
+        if not resolved.found { break; }
         resKind = resolved.kind;
-        resNext = assocEnd;
+        resNext = resolved.next;
         cursor = syntax.skipTrivia(source, resNext, prefix);
     }
     (ok = true, kind = resKind, next = resNext)
