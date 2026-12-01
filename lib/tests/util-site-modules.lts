@@ -18,7 +18,11 @@ inputJson := "{"
     + ",\"modules\":[{"
     + "\"id\":\"core/io\",\"namespace\":\"core\",\"name\":\"io\",\"file\":\"lib/core/io.lt\",\"environment\":\"universal\",\"summary\":\"Input `and` output.\","
     + "\"importHtml\":\"<span>import</span>\","
-    + "\"symbols\":[{\"kind\":\"fn\",\"name\":\"outputLine\",\"signature\":\"pub outputLine := fn(x: String): Unit\",\"signatureHtml\":\"<code>outputLine</code>\",\"isHostDeclaration\":true,\"doc\":\"Print `line`.\",\"line\":42}]"
+    + "\"symbols\":["
+    + "{\"kind\":\"fn\",\"name\":\"outputLine\",\"signature\":\"pub outputLine := fn(x: String): Unit\",\"signatureHtml\":\"<code>outputLine</code>\",\"isHostDeclaration\":true,\"doc\":\"Print `line`.\",\"line\":42},"
+    + "{\"kind\":\"type\",\"name\":\"Box.Entry\",\"signature\":\"pub Box<T>.Entry := record { v: T; }\",\"signatureHtml\":\"<code>Box.Entry</code>\",\"isHostDeclaration\":false,\"doc\":\"Box entry.\",\"line\":50},"
+    + "{\"kind\":\"type\",\"name\":\"Box.Stats\",\"aliasTarget\":\"Box.Entry\",\"signature\":\"pub Box<T>.Stats := alias Box<T>.Entry\",\"signatureHtml\":\"<code>Box.Stats</code>\",\"isHostDeclaration\":false,\"doc\":\"Entry alias.\",\"line\":55}"
+    + "]"
     + "}]"
     + "}";
 
@@ -27,12 +31,13 @@ test.checkText("modules build err", "", res.error);
 test.checkBool("modules build ok", true, res.ok);
 test.checkBool("valid json", true, json.validate(res.jsonText).ok);
 test.checkInt("moduleCount", 1, json.readFieldInt(res.jsonText, 0, "moduleCount").value);
-test.checkInt("symbolCount", 1, json.readFieldInt(res.jsonText, 0, "symbolCount").value);
+test.checkInt("symbolCount", 3, json.readFieldInt(res.jsonText, 0, "symbolCount").value);
 test.checkBool("has index page", true, res.jsonText.indexOf("\"relPath\":\"modules/index.html\"", 0) >= 0);
 test.checkBool("has detail page", true, res.jsonText.indexOf("\"relPath\":\"modules/core/io.html\"", 0) >= 0);
 test.checkBool("tracks sample usage", true, res.jsonText.indexOf("1 sample", 0) >= 0);
 test.checkBool("renders inline doc code", true, res.jsonText.indexOf("<code>and</code>", 0) >= 0);
 test.checkBool("renders host badge", true, res.jsonText.indexOf("Host-backed", 0) >= 0);
+test.checkBool("renders alias target link", true, res.jsonText.indexOf("Alias of <a href=\\\"#Box.Entry\\\"><code>Box.Entry</code></a>", 0) >= 0);
 
 _rm := fs.remove(tmpRes.path);
 test.done("util-site-modules");

@@ -190,3 +190,23 @@ test('Phases 5-18 keywords, layout attributes, numeric types, and operators high
   has(rows, 4, 'shiftLeft', 'entity.name.function.call.lite');
   has(rows, 6, '..=', 'keyword.operator.lite');
 });
+test('type-owned nominals, aliases, multi-segment ops, and Self member references highlight cleanly', async () => {
+  const rows = await tokenize(
+    'pub Box<T>.Entry := record<U: Type> { owner: T; item: U; };\n' +
+    'pub Box<T>.Mode := enum { Fast, Safe };\n' +
+    'pub Box<T>.Stats := alias<U: Type> Box<T>.Entry<U>;\n' +
+    'pub Box<T>.Visitor := interface { visit: fn(self: Self): Self.Mode; };\n' +
+    'pub Box<T>.Entry<U>.make := fn(o: T, x: U): Self.Entry<U> { Self.Entry<U> { owner = o, item = x } };',
+  );
+  has(rows, 0, 'Entry', 'entity.name.type.lite');
+  has(rows, 0, 'record', 'storage.type.lite');
+  has(rows, 1, 'Mode', 'entity.name.type.lite');
+  has(rows, 1, 'enum', 'storage.type.lite');
+  has(rows, 2, 'Stats', 'entity.name.type.lite');
+  has(rows, 2, 'alias', 'storage.type.lite');
+  has(rows, 3, 'Visitor', 'entity.name.type.lite');
+  has(rows, 3, 'interface', 'storage.type.lite');
+  has(rows, 3, 'Self', 'support.type.lite');
+  has(rows, 4, 'make', 'entity.name.function.lite');
+  has(rows, 4, 'Self', 'support.type.lite');
+});

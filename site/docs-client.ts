@@ -21,6 +21,7 @@ export type RenderedDocument = Readonly<{
 export type ModuleSymbolDoc = Readonly<{
   kind: 'type' | 'fn' | 'const';
   functionKind?: 'module' | 'static' | 'instance';
+  aliasTarget?: string;
   name: string;
   signature: string;
   isHostDeclaration: boolean;

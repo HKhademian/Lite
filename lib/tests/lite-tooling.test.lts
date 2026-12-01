@@ -29,6 +29,19 @@ test.check("parser returns program nodes", nodes.length() > 0 and nodes[nodes.le
 syms := checker.checkText(snippet, "sample.lts");
 test.check("checker returns top-level symbols", syms.length() > 0 and syms[0].kind == checker.SymbolKind.Value);
 
+attachedCheckSrc := "pub Box := record<T: Type> { val: T; };\n"
++ "pub Box<T>.Entry := record<U: Type> { owner: T; item: U; };\n"
++ "pub Box<T>.Mode := enum { Fast; Safe; };\n"
++ "pub Box<T>.Alias := alias<U: Type> Box<T>.Entry<U>;\n"
++ "pub Box<T>.Entry<U>.make := fn(o: T, x: U): Self { Self { owner = o, item = x } };\n"
++ "pub Box<T>.Entry<U>.make := fn(x: U): Self.Entry<U> { Self.Entry<U> { item = x } };\n"
++ "sampleEntry: Box<Int>.Entry<String> = ?;\n";
+attachedSyms := checker.checkText(attachedCheckSrc, "attached.lts");
+test.checkInt("checker collects attached declarations", 7, attachedSyms.length());
+test.checkText("checker records Box.Entry name", "Box.Entry", attachedSyms[1].name);
+test.checkText("checker records Box.Alias name", "Box.Alias", attachedSyms[3].name);
+test.checkText("checker records Box.Entry.make name", "Box.Entry.make", attachedSyms[4].name);
+
 /* 2. Compile-time evaluator helpers */
 test.check("eval io.outputLine is effectful", eval.isEffectfulHostBuiltin("lite.core.io.v1", "outputLine"));
 test.check("eval Int is materializable", eval.isMaterializableKind("Int"));

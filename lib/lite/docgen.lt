@@ -140,6 +140,75 @@ skipInlineTrivia := fn(source: String, start: Int, startLine: Int): (next: Int, 
     (next = pos, nextLine = line)
 };
 
+/** Scans one balanced `<...>` type-parameter or argument list starting at `start`, returning `(ok, next, nextLine)`. */
+scanBalancedAnglePart := fn(source: String, start: Int, startLine: Int): (ok: Bool, next: Int, nextLine: Int) {
+    size := source.length();
+    if start >= size or source.at(start) =!= "<" {
+        return (ok = false, next = start, nextLine = startLine);
+    }
+    var pDepth := 0;
+    var pPos := start;
+    var pLine := startLine;
+    loop pPos < size {
+        pc := source.at(pPos);
+        if pc == "<" {
+            pDepth += 1;
+            pPos += 1;
+        } else if pc == ">" {
+            pDepth -= 1;
+            pPos += 1;
+            if pDepth == 0 {
+                return (ok = true, next = pPos, nextLine = pLine);
+            }
+        } else {
+            if pc == "\n" { pLine += 1; }
+            pPos += 1;
+        }
+    }
+    (ok = false, next = start, nextLine = startLine)
+};
+
+/** Extracts an unparameterized dotted target name when `normRhs` is a named `alias` target, or `""`. */
+extractAliasTargetName := fn(normRhs: String): String {
+    if not normRhs.wordAt(0, "alias") { return ""; }
+    size := normRhs.length();
+    var pos := 5;
+    loop pos < size and normRhs.at(pos).isWhitespace() { pos += 1; }
+    if pos < size and normRhs.at(pos) == "<" {
+        ang := scanBalancedAnglePart(normRhs, pos, 1);
+        if not ang.ok { return ""; }
+        pos = ang.next;
+        loop pos < size and normRhs.at(pos).isWhitespace() { pos += 1; }
+    }
+    if pos >= size or not normRhs.at(pos).isNameStart() { return ""; }
+    mut segs: List<String> = [];
+    loop pos < size {
+        segStart := pos;
+        segEnd := normRhs.skipName(segStart);
+        if segEnd <= segStart { return ""; }
+        mut segs.pushBack(normRhs.slice(segStart, segEnd));
+        pos = segEnd;
+        loop pos < size and normRhs.at(pos).isWhitespace() { pos += 1; }
+        if pos < size and normRhs.at(pos) == "<" {
+            ang2 := scanBalancedAnglePart(normRhs, pos, 1);
+            if not ang2.ok { return ""; }
+            pos = ang2.next;
+            loop pos < size and normRhs.at(pos).isWhitespace() { pos += 1; }
+        }
+        if pos < size and normRhs.at(pos) == "." {
+            pos += 1;
+            loop pos < size and normRhs.at(pos).isWhitespace() { pos += 1; }
+            if pos >= size or not normRhs.at(pos).isNameStart() { return ""; }
+        } else {
+            break;
+        }
+    }
+    if pos < size or segs.length() == 0 { return ""; }
+    first := segs[0];
+    if first == "fn" { return ""; }
+    segs.join(".")
+};
+
 /** A named first parameter with explicit Self or mut Self is a value receiver. */
 firstParameterIsReceiver := fn(source: String, paramsAt: Int, line: Int): Bool {
     if paramsAt < 0 { return false; }
@@ -238,30 +307,14 @@ pub extractModuleJson := fn(source: String, namespace: String, name: String, fil
             var afterName := skipInlineTrivia(source, nameEnd, afterPub.nextLine);
             var ownerPatternPart := "";
             if declName =!= "" and afterName.next < size and source.at(afterName.next) == "<" {
-                var pDepth := 0;
-                var pPos := afterName.next;
-                var pLine := afterName.nextLine;
-                loop pPos < size {
-                    pc := source.at(pPos);
-                    if pc == "<" {
-                        pDepth += 1;
-                        pPos += 1;
-                    } else if pc == ">" {
-                        pDepth -= 1;
-                        pPos += 1;
-                        if pDepth == 0 { break; }
-                    } else {
-                        if pc == "\n" { pLine += 1; }
-                        pPos += 1;
-                    }
-                }
-                if pDepth == 0 {
-                    ownerPatternPart = normalizeSignature(source.slice(afterName.next, pPos));
-                    afterName = skipInlineTrivia(source, pPos, pLine);
+                ang0 := scanBalancedAnglePart(source, afterName.next, afterName.nextLine);
+                if ang0.ok {
+                    ownerPatternPart = normalizeSignature(source.slice(afterName.next, ang0.next));
+                    afterName = skipInlineTrivia(source, ang0.next, ang0.nextLine);
                 }
             }
             var sigName := declName + ownerPatternPart;
-            if declName =!= "" and afterName.next < size and source.at(afterName.next) == "." {
+            loop declName =!= "" and afterName.next < size and source.at(afterName.next) == "." {
                 afterDot := skipInlineTrivia(source, afterName.next + 1, afterName.nextLine);
                 var opStart := afterDot.next;
                 var hasDollar := false;
@@ -270,12 +323,21 @@ pub extractModuleJson := fn(source: String, namespace: String, name: String, fil
                     opStart += 1;
                 }
                 opEnd := source.skipName(opStart);
-                if opEnd > opStart {
-                    opPart := (if hasDollar { "$" } else { "" }) + source.slice(opStart, opEnd);
-                    declName = declName + "." + opPart;
-                    sigName = sigName + "." + opPart;
-                    afterName = skipInlineTrivia(source, opEnd, afterDot.nextLine);
+                if opEnd <= opStart { break; }
+                opPart := (if hasDollar { "$" } else { "" }) + source.slice(opStart, opEnd);
+                declName = declName + "." + opPart;
+                var segGenPart := "";
+                var afterSeg := skipInlineTrivia(source, opEnd, afterDot.nextLine);
+                if not hasDollar and afterSeg.next < size and source.at(afterSeg.next) == "<" {
+                    angSeg := scanBalancedAnglePart(source, afterSeg.next, afterSeg.nextLine);
+                    if angSeg.ok {
+                        segGenPart = normalizeSignature(source.slice(afterSeg.next, angSeg.next));
+                        afterSeg = skipInlineTrivia(source, angSeg.next, angSeg.nextLine);
+                    }
                 }
+                sigName = sigName + "." + opPart + segGenPart;
+                afterName = afterSeg;
+                if hasDollar { break; }
             }
             var typeAnnPart := "";
             if declName =!= "" and afterName.next < size and source.at(afterName.next) == ":" and not source.startsWithAt(afterName.next, ":=") {
@@ -359,6 +421,7 @@ pub extractModuleJson := fn(source: String, namespace: String, name: String, fil
                 else if not typeFunction { "module" }
                 else if firstParameterIsReceiver(source, paramsAt, rhsProbe.nextLine) { "instance" }
                 else { "static" };
+                aliasTarget := if kind == "type" { extractAliasTargetName(normRhs) } else { "" };
                 sig := "pub " + sigName + typeAnnPart + " := " + normRhs + (if stoppedAt == ";" { ";" } else { "" });
                 symJson := "{\"kind\":" + json.quoteString(kind) +
                 ",\"name\":" + json.quoteString(declName) +
@@ -366,6 +429,7 @@ pub extractModuleJson := fn(source: String, namespace: String, name: String, fil
                 ",\"isHostDeclaration\":" + (if isHost { "true" } else { "false" }) +
                 ",\"doc\":" + json.quoteString(pendingDoc) +
                 ",\"line\":" + declLine.toText() +
+                (if aliasTarget == "" { "" } else { ",\"aliasTarget\":" + json.quoteString(aliasTarget) }) +
                 (if functionKind == "" { "" } else { ",\"functionKind\":" + json.quoteString(functionKind) }) + "}";
                 mut symbolsJson.pushBack(symJson);
                 pendingDoc = "";

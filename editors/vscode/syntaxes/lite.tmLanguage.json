@@ -54,6 +54,10 @@
       "match": "\\$?[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*(?=\\s*:=\\s*fn(?:<|\\s*\\())"
     },
     {
+      "name": "entity.name.type.lite",
+      "match": "[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*(?=\\s*:=\\s*(?:alias|distinct|record|enum|interface)(?![\\p{L}\\p{M}\\p{N}_]))"
+    },
+    {
       "name": "entity.name.function.call.lite",
       "match": "[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*(?=\\s*\\()"
     },

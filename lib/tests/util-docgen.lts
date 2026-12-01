@@ -38,6 +38,23 @@ loop 0..opsOffsets.length() as i {
     test.checkText(opName + " function kind", expectedKinds[i], json.readFieldString(opsJson, op, "functionKind").value);
 }
 
+nestedDocSource := "/** Base record. */\n"
++ "pub Base := record<T: Type> { v: T; };\n"
++ "/** Attached entry. */\n"
++ "pub Base<T>.Entry := record<U: Type> { owner: T; item: U; };\n"
++ "/** Attached compatibility alias. */\n"
++ "pub Base<T>.Stats := alias<U: Type> Base<T>.Entry<U>;\n"
++ "/** Multi-segment constructor. */\n"
++ "pub Base<T>.Entry<U>.make := fn(o: T, x: U): Self { Self { owner = o, item = x } }\n"
++ "/** Multi-segment instance reader. */\n"
++ "pub Base<T>.Entry<U>.get := fn(self: Self): U { self.item }\n";
+nestedDocJson := docgen.extractModuleJson(nestedDocSource, "ds", "nested", "lib/ds/nested.lt");
+test.checkBool("nested docgen valid json", true, json.validate(nestedDocJson).ok);
+test.checkBool("nested attached record name", true, nestedDocJson.contains("\"kind\":\"type\",\"name\":\"Base.Entry\""));
+test.checkBool("nested attached alias name and target", true, nestedDocJson.contains("\"kind\":\"type\",\"name\":\"Base.Stats\"") and nestedDocJson.contains("\"aliasTarget\":\"Base.Entry\""));
+test.checkBool("nested multi-segment static op", true, nestedDocJson.contains("\"name\":\"Base.Entry.make\"") and nestedDocJson.contains("\"signature\":\"pub Base<T>.Entry<U>.make := fn(o: T, x: U): Self\"") and nestedDocJson.contains("\"functionKind\":\"static\""));
+test.checkBool("nested multi-segment instance op", true, nestedDocJson.contains("\"name\":\"Base.Entry.get\"") and nestedDocJson.contains("\"functionKind\":\"instance\""));
+
 rootDir := project.findRepoRoot();
 test.checkBool("repo root found", true, rootDir =!= "");
 allJson := docgen.extractAllModulesJson(rootDir);

@@ -261,3 +261,33 @@ fmt9b := runNode([liteBin, "fmt", sample9], "");
 test.checkInt("sample9 second fmt: " + fmt9b.stderr, 0, fmt9b.status);
 test.checkText("sample9 idempotent content", expected9, fs.readText(sample9).text);
 _rm9 := fs.remove(t9Res.path);
+
+t10Res := fs.makeTempDir("lite-fmt-test-10-");
+test.check("t10 dir: " + t10Res.error, t10Res.ok);
+sample10 := path.join(t10Res.path, "sample10.lts");
+sample10Raw := "pub TestType1<T: Type>.SubRec := record<U: Type>{\na: T;\nb: U;\n}\npub TestType1<T: Type>.SubType := alias<V: Type> TestType1<T>.SubRec<List<V>>;\npub TestType1<T>.SubRec<U>.make := fn(a: T, b: U): Self{\nSelf { a = a, b = b }\n}\npub Box<T>.Visitor := interface{\nvisit: fn(self: Self): Int;\n}\n";
+test.check("write sample10", fs.writeText(sample10, sample10Raw).ok);
+fmt10 := runNode([liteBin, "fmt", sample10], "");
+test.checkInt("sample10 fmt: " + fmt10.stderr, 0, fmt10.status);
+expected10Lines: List<String> = [
+"pub TestType1<T: Type>.SubRec := record<U: Type> {",
+"    a: T;",
+"    b: U;",
+"}",
+"pub TestType1<T: Type>.SubType := alias<V: Type> TestType1<T>.SubRec<List<V>>;",
+"pub TestType1<T>.SubRec<U>.make := fn(a: T, b: U): Self {",
+"    Self { a = a, b = b }",
+"}",
+"pub Box<T>.Visitor := interface {",
+"    visit: fn(self: Self): Int;",
+"}",
+""
+];
+expected10 := expected10Lines.join("\n");
+test.checkText("sample10 content", expected10, fs.readText(sample10).text);
+chk10 := runNode([liteBin, "fmt", "--check", sample10], "");
+test.checkInt("sample10 check: " + chk10.stderr, 0, chk10.status);
+fmt10b := runNode([liteBin, "fmt", sample10], "");
+test.checkInt("sample10 second fmt: " + fmt10b.stderr, 0, fmt10b.status);
+test.checkText("sample10 idempotent content", expected10, fs.readText(sample10).text);
+_rm10 := fs.remove(t10Res.path);

@@ -126,7 +126,7 @@ functionResultType := fn(symbol: Symbol): String {
         cursor = cursor + 1;
     }
     if not parser.isSymbol(parser.tokenAt(tokens, cursor), ":") { return ""; }
-    parsed := parser.parseType(tokens, cursor + 1, "");
+    parsed := parseCheckType(tokens, cursor + 1, "");
     parsed.text
 }
 
@@ -144,7 +144,7 @@ functionParamTypes := fn(symbol: Symbol): List<String> {
     loop cursor < count {
         if parser.isSymbol(parser.tokenAt(tokens, cursor), ")") { break; }
         colon := parser.expectSymbol(tokens, cursor + 1, ":", "");
-        parameterType := parser.parseType(tokens, colon, "");
+        parameterType := parseCheckType(tokens, colon, "");
         mut types.pushBack(parameterType.text);
         cursor = parameterType.next;
         if parser.isSymbol(parser.tokenAt(tokens, cursor), ",") {
@@ -233,7 +233,7 @@ tupleComponentType := fn(typeText: String, member: String): String {
             label = parser.tokenTextAt(tokens, cursor);
             cursor = cursor + 2;
         }
-        component := parser.parseType(tokens, cursor, "");
+        component := parseCheckType(tokens, cursor, "");
         namedMatch := label =!= "" and member == label;
         if namedMatch or member == index.toText() {
             return component.text;
@@ -603,10 +603,14 @@ skipBraces := fn(tokens: lexer.Tokens, index: Int, prefix: String): Int {
     cursor
 }
 
-/** Retains sequential value bindings in source order; other duplicate symbol kinds remain unsupported. */
+/** Retains sequential value bindings and dotted overloads; duplicate non-dotted symbols remain unsupported. */
 addSymbol := fn(symbols: Symbols, symbol: Symbol, prefix: String): Symbols {
     previous := findSymbol(symbols, symbol.name);
-    if previous >= 0 and (symbol.kind =!= SymbolKind.Value or symbols[previous].kind =!= SymbolKind.Value) {
+    allowSameName := previous >= 0 and (
+        (symbol.kind == SymbolKind.Value and symbols[previous].kind == SymbolKind.Value) or
+        (symbol.kind == SymbolKind.Function and symbol.name.contains("."))
+    );
+    if previous >= 0 and not allowSameName {
         checkFail(symbolToken(symbol), prefix, "duplicate top-level name " + symbol.name);
     }
     mut result: List<Symbol> = [];
@@ -614,6 +618,244 @@ addSymbol := fn(symbols: Symbols, symbol: Symbol, prefix: String): Symbols {
     (mut result).pushBack(symbol);
     result
 }
+
+/** Skips one balanced delimited group (`<>`, `()`, or `{}`) starting at `index`. */
+skipBalancedGroup := fn(tokens: lexer.Tokens, index: Int, openSym: String, closeSym: String, prefix: String): Int {
+    var cursor := parser.expectSymbol(tokens, index, openSym, prefix);
+    var depth := 1;
+    count := parser.tokenCount(tokens);
+    loop cursor < count {
+        token := parser.tokenAt(tokens, cursor);
+        if token.kind == lexer.TokenKind.EOF {
+            checkFail(token, prefix, "unterminated " + openSym);
+        }
+        if parser.isSymbol(token, openSym) {
+            depth = depth + 1;
+        } else if parser.isSymbol(token, closeSym) {
+            depth = depth - 1;
+            if depth == 0 { return cursor + 1; }
+        }
+        cursor = cursor + 1;
+    }
+    cursor
+};
+
+/** Parses a type expression for the standalone checker, supporting generic owners and dotted member paths. */
+parseCheckType := fn(tokens: lexer.Tokens, index: Int, prefix: String): (next: Int, text: String) {
+    token := parser.tokenAt(tokens, index);
+    if token.kind == lexer.TokenKind.Name {
+        after0 := parser.tokenAt(tokens, index + 1);
+        if not parser.isSymbol(after0, "<") and not parser.isSymbol(after0, ".") {
+            numericKind := numeric.numericAliasKind(token.text);
+            return (next = index + 1, text = if numericKind == "" { token.text } else { numericKind });
+        }
+        mut outBuf: tb.TextBuilder;
+        mut outBuf.append(token.text);
+        var cursor := index + 1;
+        loop true {
+            if parser.isSymbol(parser.tokenAt(tokens, cursor), "<") {
+                cursor = cursor + 1;
+                mut outBuf.append("<");
+                var firstArg := true;
+                loop true {
+                    if parser.isSymbol(parser.tokenAt(tokens, cursor), ">") { break; }
+                    argParsed := self(tokens, cursor, prefix);
+                    if not firstArg { mut outBuf.append(", "); }
+                    mut outBuf.append(argParsed.text);
+                    firstArg = false;
+                    cursor = argParsed.next;
+                    if parser.isSymbol(parser.tokenAt(tokens, cursor), ",") {
+                        cursor = cursor + 1;
+                    } else {
+                        break;
+                    }
+                }
+                cursor = parser.expectSymbol(tokens, cursor, ">", prefix);
+                mut outBuf.append(">");
+            }
+            if parser.isSymbol(parser.tokenAt(tokens, cursor), ".") and parser.tokenKindAt(tokens, cursor + 1) == lexer.TokenKind.Name {
+                mut outBuf.append(".");
+                mut outBuf.append(parser.tokenTextAt(tokens, cursor + 1));
+                cursor = cursor + 2;
+            } else {
+                break;
+            }
+        }
+        return (next = cursor, text = outBuf.build());
+    }
+    if parser.isSymbol(token, "(") {
+        var cursor := index + 1;
+        mut textBuf: tb.TextBuilder;
+        mut textBuf.append("(");
+        var first := true;
+        loop true {
+            if parser.isSymbol(parser.tokenAt(tokens, cursor), ")") { break; }
+            var label := "";
+            if parser.tokenKindAt(tokens, cursor) == lexer.TokenKind.Name and parser.isSymbol(parser.tokenAt(tokens, cursor + 1), ":") {
+                label = parser.tokenTextAt(tokens, cursor) + ": ";
+                cursor = cursor + 2;
+            }
+            component := self(tokens, cursor, prefix);
+            if not first { mut textBuf.append(", "); }
+            mut textBuf.append(label);
+            mut textBuf.append(component.text);
+            first = false;
+            cursor = component.next;
+            if parser.isSymbol(parser.tokenAt(tokens, cursor), ",") {
+                cursor = cursor + 1;
+            } else {
+                break;
+            }
+        }
+        closed := parser.expectSymbol(tokens, cursor, ")", prefix);
+        mut textBuf.append(")");
+        return (next = closed, text = textBuf.build());
+    }
+    checkFail(token, prefix, "expected a type");
+    (next = index, text = "")
+};
+
+/** Parses one variable/constant declaration using `parseCheckType` for annotations. */
+parseCheckDeclaration := fn(tokens: lexer.Tokens, index: Int, prefix: String): (next: Int, name: String, detail: String, offset: Int, line: Int, column: Int) {
+    var cursor := index;
+    var isVar := false;
+    var isMut := false;
+    if parser.tokenKindAt(tokens, cursor) == lexer.TokenKind.Keyword and parser.tokenTextAt(tokens, cursor) == "var" {
+        isVar = true;
+        cursor = cursor + 1;
+        if parser.tokenKindAt(tokens, cursor) == lexer.TokenKind.Keyword and parser.tokenTextAt(tokens, cursor) == "var" {
+            checkFail(parser.tokenAt(tokens, cursor), prefix, "duplicate var qualifier");
+        }
+    }
+    if parser.tokenKindAt(tokens, cursor) == lexer.TokenKind.Keyword and parser.tokenTextAt(tokens, cursor) == "mut" {
+        isMut = true;
+        cursor = cursor + 1;
+        if parser.tokenKindAt(tokens, cursor) == lexer.TokenKind.Keyword and parser.tokenTextAt(tokens, cursor) == "mut" {
+            checkFail(parser.tokenAt(tokens, cursor), prefix, "duplicate mut qualifier");
+        }
+        if parser.tokenKindAt(tokens, cursor) == lexer.TokenKind.Keyword and parser.tokenTextAt(tokens, cursor) == "var" {
+            checkFail(parser.tokenAt(tokens, cursor), prefix, if isVar { "duplicate var qualifier" } else { "write var mut, not mut var" });
+        }
+    }
+    token := parser.tokenAt(tokens, cursor);
+    if token.kind =!= lexer.TokenKind.Name {
+        checkFail(token, prefix, "expected a declaration name");
+    }
+    name := token.text;
+    cursor = cursor + 1;
+    declPrefix := if isVar and isMut { "var mut " } else if isVar { "var " } else if isMut { "mut " } else { "" };
+    var detail := "";
+    if parser.isSymbol(parser.tokenAt(tokens, cursor), ":=") {
+        expression := parser.parseExpression(tokens, cursor + 1, prefix, 0);
+        detail = declPrefix + ":= " + expression.text;
+        cursor = expression.next;
+    } else if parser.isSymbol(parser.tokenAt(tokens, cursor), ":") {
+        cursor = cursor + 1;
+        if parser.tokenKindAt(tokens, cursor) == lexer.TokenKind.Keyword and parser.tokenTextAt(tokens, cursor) == "mut" {
+            if isMut {
+                checkFail(parser.tokenAt(tokens, cursor), prefix, "duplicate mut qualifier");
+            }
+            checkFail(parser.tokenAt(tokens, cursor), prefix, "place mut before the variable name (e.g. mut " + name + ": ...)");
+        }
+        parsedType := parseCheckType(tokens, cursor, prefix);
+        detail = (if isVar { "var " } else { "" }) +
+        (if isMut { "mut " } else { "" }) + parsedType.text;
+        cursor = parsedType.next;
+        if parser.isSymbol(parser.tokenAt(tokens, cursor), "=") {
+            if parser.isSymbol(parser.tokenAt(tokens, cursor + 1), "?") {
+                detail = detail + " = ?";
+                cursor = cursor + 2;
+            } else {
+                expression := parser.parseExpression(tokens, cursor + 1, prefix, 0);
+                detail = detail + " = " + expression.text;
+                cursor = expression.next;
+            }
+        } else if parser.isSymbol(parser.tokenAt(tokens, cursor), "?") {
+            detail = detail + " = ?";
+            cursor = cursor + 1;
+        }
+    } else {
+        checkFail(parser.tokenAt(tokens, cursor), prefix, "expected := or : after declaration name");
+    }
+    ended := parser.consumeStatementEnd(tokens, cursor, prefix);
+    (next = ended, name = name, detail = detail, offset = token.offset, line = token.line, column = token.column)
+};
+
+/** Probes for `Name[<...>](.$?Name[<...>])* :=` starting after optional `pub`. */
+probeQualifiedDeclHeader := fn(tokens: lexer.Tokens, start: Int, prefix: String): (ok: Bool, qualName: String, hasDot: Bool, hasOwnerArgs: Bool, firstToken: lexer.Token, afterColonEq: Int) {
+    emptyTok := parser.tokenAt(tokens, start);
+    noHit := (ok = false, qualName = "", hasDot = false, hasOwnerArgs = false, firstToken = emptyTok, afterColonEq = start);
+    if emptyTok.kind =!= lexer.TokenKind.Name { return noHit; }
+    mut parts: List<String> = [emptyTok.text];
+    var cursor := start + 1;
+    var hasDot := false;
+    var hasOwnerArgs := false;
+    if parser.isSymbol(parser.tokenAt(tokens, cursor), "<") {
+        hasOwnerArgs = true;
+        cursor = skipBalancedGroup(tokens, cursor, "<", ">", prefix);
+    }
+    loop parser.isSymbol(parser.tokenAt(tokens, cursor), ".") {
+        hasDot = true;
+        cursor = cursor + 1;
+        var prefixDollar := "";
+        if parser.isSymbol(parser.tokenAt(tokens, cursor), "$") {
+            prefixDollar = "$";
+            cursor = cursor + 1;
+        }
+        segTok := parser.tokenAt(tokens, cursor);
+        if segTok.kind =!= lexer.TokenKind.Name { return noHit; }
+        mut parts.pushBack(prefixDollar + segTok.text);
+        cursor = cursor + 1;
+        if parser.isSymbol(parser.tokenAt(tokens, cursor), "<") {
+            hasOwnerArgs = true;
+            cursor = skipBalancedGroup(tokens, cursor, "<", ">", prefix);
+        }
+    }
+    if not parser.isSymbol(parser.tokenAt(tokens, cursor), ":=") {
+        return noHit;
+    }
+    (ok = true, qualName = parts.join("."), hasDot = hasDot, hasOwnerArgs = hasOwnerArgs, firstToken = emptyTok, afterColonEq = cursor + 1)
+};
+
+/** Skips a top-level nominal (`record`/`enum`/`interface`), generic alias, or attached declaration body cleanly. */
+skipStructuredDeclRhs := fn(tokens: lexer.Tokens, rhsStart: Int, prefix: String): Int {
+    count := parser.tokenCount(tokens);
+    var cursor := rhsStart;
+    var parens := 0;
+    var angles := 0;
+    var brackets := 0;
+    loop cursor < count {
+        token := parser.tokenAt(tokens, cursor);
+        if token.kind == lexer.TokenKind.EOF { break; }
+        if parser.isSymbol(token, "(") { parens = parens + 1; }
+        else if parser.isSymbol(token, ")") and parens > 0 { parens = parens - 1; }
+        else if parser.isSymbol(token, "<") { angles = angles + 1; }
+        else if parser.isSymbol(token, ">") and angles > 0 { angles = angles - 1; }
+        else if parser.isSymbol(token, "[") { brackets = brackets + 1; }
+        else if parser.isSymbol(token, "]") and brackets > 0 { brackets = brackets - 1; }
+        else if parens == 0 and angles == 0 and brackets == 0 {
+            if parser.isSymbol(token, "{") {
+                afterBlk := skipBraces(tokens, cursor, prefix);
+                if parser.isSymbol(parser.tokenAt(tokens, afterBlk), ";") { return afterBlk + 1; }
+                return afterBlk;
+            }
+            if parser.isSymbol(token, ";") {
+                return cursor + 1;
+            }
+        }
+        cursor = cursor + 1;
+    }
+    cursor
+};
+
+/** Returns true when a top-level `Name := ...` uses extended forms (leading `pub`, attached dot path, generic params, or `record`/`enum`/`interface`). */
+isExtendedDecl := fn(leadingPub: Bool, hasDot: Bool, hasOwnerArgs: Bool, tokens: lexer.Tokens, rhsStart: Int): Bool {
+    if leadingPub or hasDot or hasOwnerArgs { return true; }
+    rhsTok := parser.tokenAt(tokens, rhsStart);
+    if rhsTok.kind =!= lexer.TokenKind.Keyword { return false; }
+    if rhsTok.text == "record" or rhsTok.text == "enum" or rhsTok.text == "interface" { return true; }
+    parser.isSymbol(parser.tokenAt(tokens, rhsStart + 1), "<")
+};
 
 /** Parses one function signature and skips its body into scalar symbol fields. */
 parseFunctionSymbol := fn(tokens: lexer.Tokens, index: Int, prefix: String): (next: Int, name: String, detail: String, offset: Int, line: Int, column: Int) {
@@ -639,7 +881,7 @@ parseFunctionSymbol := fn(tokens: lexer.Tokens, index: Int, prefix: String): (ne
         }
         (mut parameterNames).pushBack(parameter.text);
         colon := parser.expectSymbol(tokens, cursor + 1, ":", prefix);
-        parameterType := parser.parseType(tokens, colon, prefix);
+        parameterType := parseCheckType(tokens, colon, prefix);
         if parameterCount > 0 { mut detailBuf.append(", "); }
         mut detailBuf.append(parameter.text);
         mut detailBuf.append(": ");
@@ -654,7 +896,7 @@ parseFunctionSymbol := fn(tokens: lexer.Tokens, index: Int, prefix: String): (ne
     }
     cursor = parser.expectSymbol(tokens, cursor, ")", prefix);
     resultColon := parser.expectSymbol(tokens, cursor, ":", prefix);
-    resultType := parser.parseType(tokens, resultColon, prefix);
+    resultType := parseCheckType(tokens, resultColon, prefix);
     mut detailBuf.append("): ");
     mut detailBuf.append(resultType.text);
     detail := detailBuf.build();
@@ -673,23 +915,52 @@ collectSymbols := fn(tokens: lexer.Tokens, prefix: String): Symbols {
         token := parser.tokenAt(tokens, cursor);
         if parser.isSymbol(token, ";") { cursor = cursor + 1; continue; }
         if token.kind == lexer.TokenKind.EOF { break; }
-        if token.kind == lexer.TokenKind.Name and parser.isSymbol(parser.tokenAt(tokens, cursor + 1), ":=") and
-        parser.tokenKindAt(tokens, cursor + 2) == lexer.TokenKind.Keyword and
-        (parser.tokenTextAt(tokens, cursor + 2) == "alias" or parser.tokenTextAt(tokens, cursor + 2) == "distinct") {
-            afterName := parser.expectSymbol(tokens, cursor + 1, ":=", prefix);
-            parsedType := parser.parseType(tokens, afterName + 1, prefix);
+        leadingPub := token.kind == lexer.TokenKind.Keyword and token.text == "pub";
+        declPos := if leadingPub { cursor + 1 } else { cursor };
+        extHdr := probeQualifiedDeclHeader(tokens, declPos, prefix);
+        if extHdr.ok and isExtendedDecl(leadingPub, extHdr.hasDot, extHdr.hasOwnerArgs, tokens, extHdr.afterColonEq) {
+            rhsTok := parser.tokenAt(tokens, extHdr.afterColonEq);
+            isTypeKw := rhsTok.kind == lexer.TokenKind.Keyword and
+            (rhsTok.text == "alias" or rhsTok.text == "distinct" or rhsTok.text == "record" or rhsTok.text == "enum" or rhsTok.text == "interface");
+            isFnKw := rhsTok.kind == lexer.TokenKind.Keyword and rhsTok.text == "fn";
+            if isTypeKw {
+                nextPos := skipStructuredDeclRhs(tokens, extHdr.afterColonEq + 1, prefix);
+                symbols = addSymbol(symbols, Symbol { kind = SymbolKind.Type, name = extHdr.qualName, detail = "",
+                    offset = extHdr.firstToken.offset, line = extHdr.firstToken.line, column = extHdr.firstToken.column }, prefix);
+                cursor = nextPos;
+                continue;
+            }
+            if isFnKw {
+                nextPos := skipStructuredDeclRhs(tokens, extHdr.afterColonEq + 1, prefix);
+                symbols = addSymbol(symbols, Symbol { kind = SymbolKind.Function, name = extHdr.qualName, detail = "",
+                    offset = extHdr.firstToken.offset, line = extHdr.firstToken.line, column = extHdr.firstToken.column }, prefix);
+                cursor = nextPos;
+                continue;
+            }
+            nextPos := skipStructuredDeclRhs(tokens, extHdr.afterColonEq, prefix);
+            symbols = addSymbol(symbols, Symbol { kind = SymbolKind.Value, name = extHdr.qualName, detail = "",
+                offset = extHdr.firstToken.offset, line = extHdr.firstToken.line, column = extHdr.firstToken.column }, prefix);
+            cursor = nextPos;
+            continue;
+        }
+        declTok := parser.tokenAt(tokens, declPos);
+        if declTok.kind == lexer.TokenKind.Name and parser.isSymbol(parser.tokenAt(tokens, declPos + 1), ":=") and
+        parser.tokenKindAt(tokens, declPos + 2) == lexer.TokenKind.Keyword and
+        (parser.tokenTextAt(tokens, declPos + 2) == "alias" or parser.tokenTextAt(tokens, declPos + 2) == "distinct") {
+            afterName := parser.expectSymbol(tokens, declPos + 1, ":=", prefix);
+            parsedType := parseCheckType(tokens, afterName + 1, prefix);
             ended := parser.expectSymbol(tokens, parsedType.next, ";", prefix);
-            symbols = addSymbol(symbols, Symbol { kind = SymbolKind.Type, name = token.text, detail = parsedType.text,
-                offset = token.offset, line = token.line, column = token.column }, prefix);
+            symbols = addSymbol(symbols, Symbol { kind = SymbolKind.Type, name = declTok.text, detail = parsedType.text,
+                offset = declTok.offset, line = declTok.line, column = declTok.column }, prefix);
             cursor = ended;
-        } else if token.kind == lexer.TokenKind.Name and parser.isSymbol(parser.tokenAt(tokens, cursor + 1), ":=") and
-        parser.tokenKindAt(tokens, cursor + 2) == lexer.TokenKind.Keyword and parser.tokenTextAt(tokens, cursor + 2) == "fn" {
-            parsed := parseFunctionSymbol(tokens, cursor, prefix);
+        } else if declTok.kind == lexer.TokenKind.Name and parser.isSymbol(parser.tokenAt(tokens, declPos + 1), ":=") and
+        parser.tokenKindAt(tokens, declPos + 2) == lexer.TokenKind.Keyword and parser.tokenTextAt(tokens, declPos + 2) == "fn" {
+            parsed := parseFunctionSymbol(tokens, declPos, prefix);
             symbols = addSymbol(symbols, Symbol { kind = SymbolKind.Function, name = parsed.name, detail = parsed.detail,
                 offset = parsed.offset, line = parsed.line, column = parsed.column }, prefix);
             cursor = parsed.next;
-        } else if parser.isDeclarationStart(tokens, cursor) {
-            declaration := parser.parseDeclaration(tokens, cursor, prefix);
+        } else if parser.isDeclarationStart(tokens, declPos) {
+            declaration := parseCheckDeclaration(tokens, declPos, prefix);
             symbols = addSymbol(symbols, Symbol { kind = SymbolKind.Value, name = declaration.name, detail = declaration.detail,
                 offset = declaration.offset, line = declaration.line, column = declaration.column }, prefix);
             cursor = declaration.next;
@@ -899,11 +1170,20 @@ checkLocals := fn(tokens: lexer.Tokens, prefix: String, symbols: Symbols): Unit 
         if parser.isSymbol(token, ")") { parens = parens - 1; cursor = cursor + 1; continue; }
         if parser.isSymbol(token, "[") { brackets = brackets + 1; cursor = cursor + 1; continue; }
         if parser.isSymbol(token, "]") { brackets = brackets - 1; cursor = cursor + 1; continue; }
+        if depth == 0 {
+            leadingPubL := token.kind == lexer.TokenKind.Keyword and token.text == "pub";
+            declPosL := if leadingPubL { cursor + 1 } else { cursor };
+            extHdrL := probeQualifiedDeclHeader(tokens, declPosL, prefix);
+            if extHdrL.ok and isExtendedDecl(leadingPubL, extHdrL.hasDot, extHdrL.hasOwnerArgs, tokens, extHdrL.afterColonEq) {
+                cursor = skipStructuredDeclRhs(tokens, extHdrL.afterColonEq, prefix);
+                continue;
+            }
+        }
         if token.kind == lexer.TokenKind.Name and parser.isSymbol(parser.tokenAt(tokens, cursor + 1), ":=") and
         parser.tokenKindAt(tokens, cursor + 2) == lexer.TokenKind.Keyword and
         (parser.tokenTextAt(tokens, cursor + 2) == "alias" or parser.tokenTextAt(tokens, cursor + 2) == "distinct") {
             afterName := parser.expectSymbol(tokens, cursor + 1, ":=", prefix);
-            aliasType := parser.parseType(tokens, afterName + 1, prefix);
+            aliasType := parseCheckType(tokens, afterName + 1, prefix);
             cursor = parser.expectSymbol(tokens, aliasType.next, ";", prefix);
             continue;
         }
@@ -920,7 +1200,7 @@ checkLocals := fn(tokens: lexer.Tokens, prefix: String, symbols: Symbols): Unit 
                     checkFail(parameter, prefix, "duplicate parameter " + parameter.text);
                 }
                 colon := parser.expectSymbol(tokens, parameterCursor + 1, ":", prefix);
-                parameterType := parser.parseType(tokens, colon, prefix);
+                parameterType := parseCheckType(tokens, colon, prefix);
                 mut locals.pushBack((name = parameter.text, typeText = parameterType.text,
                 mutable = false, writable = false, depth = depth + 1, kind = "parameter"));
                 localCount = localCount + 1;
@@ -933,7 +1213,7 @@ checkLocals := fn(tokens: lexer.Tokens, prefix: String, symbols: Symbols): Unit 
             }
             parameterCursor = parser.expectSymbol(tokens, parameterCursor, ")", prefix);
             resultColon := parser.expectSymbol(tokens, parameterCursor, ":", prefix);
-            resultType := parser.parseType(tokens, resultColon, prefix);
+            resultType := parseCheckType(tokens, resultColon, prefix);
             functionResult = resultType.text;
             functionBodyDepth = depth + 1;
             cursor = resultType.next;
@@ -1020,7 +1300,7 @@ checkLocals := fn(tokens: lexer.Tokens, prefix: String, symbols: Symbols): Unit 
             continue;
         }
         if parser.isDeclarationStart(tokens, cursor) {
-            declaration := parser.parseDeclaration(tokens, cursor, prefix);
+            declaration := parseCheckDeclaration(tokens, cursor, prefix);
             nameSkip := if token.kind == lexer.TokenKind.Keyword {
                 if parser.tokenAt(tokens, cursor + 1).kind == lexer.TokenKind.Keyword { 2 } else { 1 }
             } else { 0 };
@@ -1104,16 +1384,48 @@ validateTypeText := fn(symbols: Symbols, text: String, depth: Int, symbol: Symbo
             next := parser.tokenAt(tokens, cursor + 1);
             if parser.isSymbol(next, ":") {
                 cursor = cursor + 1;
+            } else if token.text == "Self" {
+                if parser.isSymbol(next, ".") and parser.tokenKindAt(tokens, cursor + 2) == lexer.TokenKind.Name {
+                    cursor = cursor + 2;
+                }
             } else if not isBuiltinType(token.text) {
-                index := findSymbol(symbols, token.text);
-                if index < 0 {
-                    checkFail(symbolToken(symbol), prefix, "unknown type " + token.text);
+                var qualPos := cursor + 1;
+                mut qParts: List<String> = [token.text];
+                var qMatched := false;
+                if parser.isSymbol(parser.tokenAt(tokens, qualPos), "<") {
+                    qualPos = skipBalancedGroup(tokens, qualPos, "<", ">", prefix);
                 }
-                aliasEntry := symbols[index];
-                if aliasEntry.kind =!= SymbolKind.Type {
-                    checkFail(symbolToken(symbol), prefix, "name " + token.text + " is not a type");
+                if parser.isSymbol(parser.tokenAt(tokens, qualPos), ".") {
+                    loop parser.isSymbol(parser.tokenAt(tokens, qualPos), ".") {
+                        qualPos = qualPos + 1;
+                        segTokV := parser.tokenAt(tokens, qualPos);
+                        if segTokV.kind =!= lexer.TokenKind.Name { break; }
+                        mut qParts.pushBack(segTokV.text);
+                        qualPos = qualPos + 1;
+                        if parser.isSymbol(parser.tokenAt(tokens, qualPos), "<") {
+                            qualPos = skipBalancedGroup(tokens, qualPos, "<", ">", prefix);
+                        }
+                    }
+                    qName := qParts.join(".");
+                    qIdx := findSymbol(symbols, qName);
+                    if qIdx >= 0 and symbols[qIdx].kind == SymbolKind.Type {
+                        qMatched = true;
+                        cursor = qualPos - 1;
+                    }
                 }
-                validateTypeText(symbols, aliasEntry.detail, depth + 1, aliasEntry, prefix);
+                if not qMatched {
+                    index := findSymbol(symbols, token.text);
+                    if index < 0 {
+                        checkFail(symbolToken(symbol), prefix, "unknown type " + token.text);
+                    }
+                    aliasEntry := symbols[index];
+                    if aliasEntry.kind =!= SymbolKind.Type {
+                        checkFail(symbolToken(symbol), prefix, "name " + token.text + " is not a type");
+                    }
+                    if aliasEntry.detail =!= "" {
+                        validateTypeText(symbols, aliasEntry.detail, depth + 1, aliasEntry, prefix);
+                    }
+                }
             }
         }
         cursor = cursor + 1;
