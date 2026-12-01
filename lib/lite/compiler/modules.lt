@@ -269,9 +269,15 @@ topLevelHeadName := fn(name: String): String {
 
 /** Keeps a route's exposed name separate from the original declaration's identity. */
 publicExportKey := fn(item: frontend.Item): String {
-    origin := if item.runtime == "" { item.textValue } else { item.runtime };
     kind := if item.kind == frontend.ITEM_KIND_SELECTED_TYPE_BINDING { frontend.ITEM_KIND_PUBLIC_TYPE } else { item.kind };
-    if origin == "" or kind == frontend.ITEM_KIND_MODULE_ALIAS { return ""; }
+    origin := if kind == frontend.ITEM_KIND_MODULE_ALIAS {
+        item.textValue
+    } else if item.runtime == "" {
+        item.textValue
+    } else {
+        item.runtime
+    };
+    if origin == "" { return ""; }
     types.encodeLengthPrefixedText(kind) + types.encodeLengthPrefixedText(item.name) + origin
 };
 

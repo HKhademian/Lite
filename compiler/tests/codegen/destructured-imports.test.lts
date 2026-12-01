@@ -252,6 +252,29 @@ checkCanonicalReexport("static overload signatures preserve owner specialization
 "{ Counter } := import \"./narrowed-barrel\";\n" +
 "outputLine(Counter<2>.make(40).count, Counter<3>.make(40).count);\n", "42 43\n");
 
+/* Diamond module-namespace re-exports deduplicate identical targets and diagnose colliding ones. */
+test.check("write ns-leaf.lt", fs.writeText(path.join(tmpDir.path, "ns-leaf.lt"),
+"pub ANSWER := 42;\n").ok);
+test.check("write ns-other.lt", fs.writeText(path.join(tmpDir.path, "ns-other.lt"),
+"pub ANSWER := 99;\n").ok);
+test.check("write ns-left.lt", fs.writeText(path.join(tmpDir.path, "ns-left.lt"),
+"pub leaf := import \"./ns-leaf\";\n").ok);
+test.check("write ns-right.lt", fs.writeText(path.join(tmpDir.path, "ns-right.lt"),
+"pub leaf := import \"./ns-leaf\";\n").ok);
+test.check("write ns-barrel.lt", fs.writeText(path.join(tmpDir.path, "ns-barrel.lt"),
+"pub import \"./ns-left\";\npub import \"./ns-right\";\n").ok);
+test.check("write ns-clash.lt", fs.writeText(path.join(tmpDir.path, "ns-clash.lt"),
+"pub leaf := import \"./ns-other\";\n").ok);
+test.check("write ns-bad-barrel.lt", fs.writeText(path.join(tmpDir.path, "ns-bad-barrel.lt"),
+"pub import \"./ns-left\";\npub import \"./ns-clash\";\n").ok);
+checkCanonicalReexport("diamond module namespace re-export",
+"{ outputLine } := import \"core/io\";\n" +
+"{ leaf } := import \"./ns-barrel\";\n" +
+"ns := import \"./ns-barrel\";\n" +
+"outputLine(leaf.ANSWER, ns.leaf.ANSWER);\n", "42 42\n");
+assertMultiFileErr("colliding module namespace re-export",
+"bad := import \"./ns-bad-barrel\";\n", "ns-leaf.lt", "ns-other.lt");
+
 probeselected := path.join(tmpDir.path, "simd-selected.lts");
 test.check("write selected SimdNative attachment", fs.writeText(probeselected, "{ Int, Int32 } := import \"type/int\";\n{ Native = SimdNative } := import \"type/simd\";\npub Native<T>.tag := fn(value: Self): Int { 42 };\n{ outputLine } := import \"core/io\";\nv := Native<Int32>.splat(cast<Int32>(3));\noutputLine(v.tag(), Native<Int32>.tag(v));\n").ok);
 simdTsselected := compilerTest.compileFile(tsComp, tmpDir.path, [probeselected]);
