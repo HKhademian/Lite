@@ -2955,7 +2955,7 @@ targetKind: String, forceTemplateMethods: Bool, runtimeTag: String): ParsedImplH
             failAt(source, mStart, prefix, "method " + mName + " is not declared in interface " + ifaceDef.name);
         }
         mHdr := types.parseTypeOpHeader(source, skipTrivia(source, afterColonEq + 2, prefix), prefix, scopedAliases,
-        ifaceDef.name, mName, effectiveSelfTarget, targetOwnerKey, false);
+        ifaceDef.name, mName, effectiveSelfTarget, false);
         req := reqMethods[reqIdx];
         verifyImplMethodSignature(source, mStart, prefix, ifaceDef.name, effectiveSelfKind, req, mHdr.params, mHdr.count, mHdr.result, mHdr.genericType);
         afterHdr := skipTrivia(source, mHdr.next, prefix);
@@ -3984,7 +3984,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         ownerFamily := if headPre.isPattern { headPre.ownerName } else { "" };
                         scopedSelf := types.withSelfAlias(aliases, owner.selfTarget, 0, ownerFamily);
                         if types.canPreParseFunctionHeaderWithOwner(source, headerPos, prefix, scopedSelf, false, owner.ownerGenericParams) {
-                            header := types.parseTypeOpHeaderWithOwner(source, headerPos, prefix, aliases, tName, oName, owner.selfTarget, owner.ownerKey, owner.isGenericOwner, owner.ownerGenericParams, ownerFamily);
+                            header := types.parseTypeOpHeaderWithOwner(source, headerPos, prefix, aliases, tName, oName, owner.selfTarget, owner.isGenericOwner, owner.ownerGenericParams, ownerFamily);
                             if types.containsSliceKind(header.result) and not isCoreSliceHostModule(moduleIdentity) {
                                 failAt(source, opAt, prefix, "borrowed Slice<T> cannot escape via function return type");
                             }
@@ -5302,7 +5302,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     failAt(source, pDeclStart, prefix, pOwner.error);
                 }
                 pHeaderPos := skipTrivia(source, pAfterOpDecl + 2, prefix);
-                pHeader := types.parseTypeOpHeaderWithOwner(source, pHeaderPos, prefix, aliases, pName, pOpName, pOwner.selfTarget, pOwner.ownerKey, true, pOwner.ownerGenericParams);
+                pHeader := types.parseTypeOpHeaderWithOwner(source, pHeaderPos, prefix, aliases, pName, pOpName, pOwner.selfTarget, true, pOwner.ownerGenericParams);
                 if types.containsSliceKind(pHeader.result) and not isCoreSliceHostModule(moduleIdentity) {
                     failAt(source, pDeclStart, prefix, "borrowed Slice<T> cannot escape via function return type");
                 }
@@ -7679,7 +7679,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     position = skipTrivia(source, afterOpDecl + 2, prefix);
                     opHeaderPos := position;
                     ownerFamily := if ownerHead.isPattern { ownerHead.ownerName } else { "" };
-                    header := types.parseTypeOpHeaderWithOwner(source, opHeaderPos, prefix, aliases, name, opName, owner.selfTarget, owner.ownerKey, owner.isGenericOwner, owner.ownerGenericParams, ownerFamily);
+                    header := types.parseTypeOpHeaderWithOwner(source, opHeaderPos, prefix, aliases, name, opName, owner.selfTarget, owner.isGenericOwner, owner.ownerGenericParams, ownerFamily);
                     if types.containsSliceKind(header.result) and not isCoreSliceHostModule(moduleIdentity) {
                         failAt(source, nameStart, prefix, "borrowed Slice<T> cannot escape via function return type");
                     }

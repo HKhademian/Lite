@@ -17,15 +17,13 @@ Type-attached operations reuse LiteLang's uniform binding syntax (`:= fn`) and s
 [pub] TypeName.ctor := fn[<TypeParams>](...): ResultType { ... }                          // static (no Self receiver)
 ```
 
-An operation is an **instance operation** when its first parameter uses
-`Self` for the attached specialization. This includes `mut Self` and an
-explicit `Self<...>` with the same arguments. Call it as
-`value.op(...)` or `TypeName.op(value, ...)`. An operation with
-no parameters, a first parameter of another type, or a differently
-specialized `Self<...>` is **static**. Call static operations on the
-type or a transparent alias, for example `Vec2.splat(3.5)`.
-Writing the owner name directly in the first parameter also
-keeps the operation static in this compiler revision.
+An operation is an **instance operation** when its first parameter
+resolves to the attached specialization. The parameter can use `Self`,
+the owner type name, or a transparent alias. A matching `Self<...>`
+also supplies a receiver. Call an instance operation as `value.op(...)`
+or `TypeName.op(value, ...)`. An operation with no parameters or a
+different first parameter type is **static**. Call static operations on
+the type or a transparent alias, for example `Vec2.splat(3.5)`.
 See [mut qualifier placement](lite://doc/mut-qualifier-placement).
 
 ### Non-generic nominal types

@@ -8041,7 +8041,7 @@ pub withSelfAlias := fn(aliases: List<AliasDecl>, selfTarget: String, depth: Int
 };
 
 /** Parses a `TypeName.op := fn[<TypeParams>](...): Ret` header with optional pre-bound `ownerGenericParams` from an owner pattern. */
-pub parseTypeOpHeaderWithOwner := fn(source: String, position: Int, prefix: String, aliases: List<AliasDecl>, typeName: String, opName: String, selfTarget: String, ownerKey: String, isGenericOwner: Bool, ownerGenericParams: String, family: String = ""): (next: Int, result: String, params: String, count: Int, genericType: String, hasSelfRecv: Bool) {
+pub parseTypeOpHeaderWithOwner := fn(source: String, position: Int, prefix: String, aliases: List<AliasDecl>, typeName: String, opName: String, selfTarget: String, isGenericOwner: Bool, ownerGenericParams: String, family: String = ""): (next: Int, result: String, params: String, count: Int, genericType: String, hasSelfRecv: Bool) {
     size := source.length();
     var cursor := syntax.skipTrivia(source, position, prefix);
     var genericType := ownerGenericParams;
@@ -8065,6 +8065,7 @@ pub parseTypeOpHeaderWithOwner := fn(source: String, position: Int, prefix: Stri
         cursor = syntax.skipTrivia(source, gp.next, prefix);
     }
     scopedAliases := withSelfAlias(aliases, selfTarget, 0, family);
+    selfKind := if selfTarget.startsWithAt(0, "$Kind:") { selfTarget.slice(6, selfTarget.length()) } else { selfTarget };
     cursor = syntax.expectSymbol(source, cursor, "(", prefix);
     cursor = syntax.skipTrivia(source, cursor, prefix);
     mut names: List<String> = [];
@@ -8114,13 +8115,8 @@ pub parseTypeOpHeaderWithOwner := fn(source: String, position: Int, prefix: Stri
                 }
                 typeStart := cursor;
                 typed := parseParamType(source, typeStart, prefix, scopedAliases, genericType);
-                if count == 0 and source.wordAt(typeStart, "Self") {
-                    afterSelf := syntax.skipTrivia(source, typeStart + 4, prefix);
-                    if afterSelf < size and source.at(afterSelf) == "<" {
-                        hasSelfRecv = selfTarget == "$Kind:" + typed.kind;
-                    } else {
-                        hasSelfRecv = typeOpOwnerKey(typed.kind) == ownerKey or ownerKey.startsWithAt(0, "$alias:") or ownerKey.startsWithAt(0, "Iface:");
-                    }
+                if count == 0 and typed.kind == selfKind {
+                    hasSelfRecv = true;
                 }
                 if isInterfaceKind(typed.kind) and not (count == 0 and hasSelfRecv) {
                     ifaceParamName := "__Iface" + count.toText();
@@ -8247,8 +8243,8 @@ pub parseTypeOpHeaderWithOwner := fn(source: String, position: Int, prefix: Stri
 };
 
 /** Parses a `TypeName.op := fn[<TypeParams>](...): Ret` header without owner-pattern generic binders. */
-pub parseTypeOpHeader := fn(source: String, position: Int, prefix: String, aliases: List<AliasDecl>, typeName: String, opName: String, selfTarget: String, ownerKey: String, isGenericOwner: Bool): (next: Int, result: String, params: String, count: Int, genericType: String, hasSelfRecv: Bool) {
-    parseTypeOpHeaderWithOwner(source, position, prefix, aliases, typeName, opName, selfTarget, ownerKey, isGenericOwner, "")
+pub parseTypeOpHeader := fn(source: String, position: Int, prefix: String, aliases: List<AliasDecl>, typeName: String, opName: String, selfTarget: String, isGenericOwner: Bool): (next: Int, result: String, params: String, count: Int, genericType: String, hasSelfRecv: Bool) {
+    parseTypeOpHeaderWithOwner(source, position, prefix, aliases, typeName, opName, selfTarget, isGenericOwner, "")
 };
 
 /** Returns the source name from one encoded `name[?]=kind` function parameter entry. */

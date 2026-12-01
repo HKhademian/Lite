@@ -259,24 +259,69 @@ expectRejectBoth("static-dollar-hook-rejected",
 "P.$getIndex := fn(a: Int, idx: Int): Int { a + idx };\n",
 "$getIndex receiver on P must have Self type");
 
-expectRejectBoth("concrete-owner-dollar-hook-rejected",
-"P := record { hp: Int; }\n" +
-"P.$getIndex := fn(p: P, idx: Int): Int { p.hp + idx };\n",
-"$getIndex receiver on P must have Self type");
+runBoth("concrete owner type is an index receiver",
+"{ outputLine } := import \"core/io\";\n" +
+"P := record { hp: Int; };\n" +
+"P.$getIndex := fn(p: P, idx: Int): Int { p.hp + idx };\n" +
+"p := P { hp = 40 };\n" +
+"outputLine(p[2]);\n",
+"42\n");
 
-expectRejectBoth("non-self-concrete-first-param-is-static",
-"P := record { hp: Int; }\n" +
-"P.createFrom := fn(v: P, bonus: Int): Self { Self { hp = v.hp + bonus } };\n" +
-"p := P { hp = 10 };\n" +
-"q := p.createFrom(5);\n",
-"is a type-level operation with no Self receiver");
+runBoth("resolved receiver spellings preserve calls, order and mutation",
+"{ Int } := import \"type/int\";\n" +
+"{ Unit } := import \"type/unit\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"Point := record { value: Int; };\n" +
+"PointAlias := alias Point;\n" +
+"Point.readSelf := fn(point: Self, increment: Int): Int { point.value + increment };\n" +
+"Point.readNamed := fn(point: Point, increment: Int): Int { point.value + increment };\n" +
+"Point.readAlias := fn(point: PointAlias, increment: Int): Int { point.value + increment };\n" +
+"Point.replace := fn(point: mut PointAlias, next: Int): Unit { point.value = next; };\n" +
+"newPoint := fn(): Point { outputLine(\"owner\"); Point { value = 40 } };\n" +
+"getArg := fn(): Int { outputLine(\"arg\"); 2 };\n" +
+"outputLine(newPoint().readNamed(getArg()), Point.readNamed(newPoint(), getArg()));\n" +
+"point := Point { value = 40 };\n" +
+"reader := Point.readNamed;\n" +
+"outputLine(point.readSelf(2), point.readAlias(2), reader(point, 2));\n" +
+"mut edited := point;\n" +
+"mut edited.replace(42);\n" +
+"outputLine(edited.value, point.value);\n",
+"owner\narg\nowner\narg\n42 42\n42 42 42\n42 40\n");
 
-expectRejectBoth("generic-concrete-first-param-is-static",
-"Box := record<T: Type> { val: T; }\n" +
-"Box<T>.createFrom := fn(v: Box<T>, extra: Int): Self { _e := extra; v };\n" +
+expectRejectBoth("receiver aliases share overload identity",
+"{ Int } := import \"type/int\";\n" +
+"Point := record { value: Int; };\n" +
+"Alias := alias Point;\n" +
+"Point.read := fn(a: Self): Int { a.value };\n" +
+"Point.read := fn(b: Alias): Int { b.value };\n",
+"duplicate type operation Point.read");
+
+runBoth("generic named receiver is available through both call forms",
+"{ outputLine } := import \"core/io\";\n" +
+"Box := record<T: Type> { val: T; };\n" +
+"Box<T>.createFrom := fn(v: Box<T>, extra: T): Self { _ := v; Self { val = extra } };\n" +
 "b := Box<Int> { val = 7 };\n" +
-"q := b.createFrom(1);\n",
-"is a type-level operation with no Self receiver");
+"outputLine(b.createFrom(41).val, Box<Int>.createFrom(b, 42).val);\n",
+"41 42\n");
+
+runBoth("distinct first parameter remains static",
+"{ Int } := import \"type/int\";\n" +
+"{ outputLine } := import \"core/io\";\n" +
+"Point := record { value: Int; };\n" +
+"Placed := distinct Point;\n" +
+"Point.read := fn(v: Placed): Int { cast<Point>(v).value };\n" +
+"p := Point { value = 42 };\n" +
+"v := cast<Placed>(p);\n" +
+"outputLine(Point.read(v));\n",
+"42\n");
+
+expectRejectBoth("resolved mutable receiver still requires a write grant",
+"P := record { value: Int; };\n" +
+"A := alias P;\n" +
+"P.set := fn(p: mut A): Unit { p.value = 42; };\n" +
+"p := P { value = 0 };\n" +
+"p.set();\n",
+"cannot call mutating operation set on read-only value");
 
 runBoth("alias-attachment",
 "io := import \"core/io\";\n" +
@@ -332,9 +377,10 @@ modPrivPath := tmpDir.path + "/app_priv.lts";
 
 modASrc :=
 "pub Vec2 := record { x: Int; y: Int; }\n" +
+"LocalVec2 := alias Vec2;\n" +
 "Vec2.secret := fn(v: Self): Int { v.x * 10 + v.y };\n" +
-"pub Vec2.add := fn(a: Self, b: Self): Self { Self { x = a.x + b.x, y = a.y + b.y } };\n" +
-"pub Vec2.score := fn(v: Self): Int { v.secret() + 1 };\n" +
+"pub Vec2.add := fn(a: Vec2, b: Self): Self { Self { x = a.x + b.x, y = a.y + b.y } };\n" +
+"pub Vec2.score := fn(v: LocalVec2): Int { v.secret() + 1 };\n" +
 "pub Vec := record<T: Type, N: Int> { data: [T; N]; }\n" +
 "pub IVec2 := alias Vec<Int, 2>;\n" +
 "pub PairVec := alias<E: Type> Vec<E, 2>;\n" +
