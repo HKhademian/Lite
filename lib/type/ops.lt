@@ -3,7 +3,7 @@
 { Unit } := import "./unit";
 { Bool } := import "./bool";
 { Float, Floating } := import "./float";
-pub { Scalar } := import "./ops/scalar";
+pub import "./ops/scalar";
 
 /** Binary addition contract (`+`, `+=`). */
 pub Plus := interface<Rhs: Type, Out: Type> {

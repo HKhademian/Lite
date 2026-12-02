@@ -1,11 +1,12 @@
 /* Standard built-in collection and slice prelude (`Array`, `List`, `Map`, `Set`, `Slice`) plus cross-collection helpers. */
 
 { Int } := import "./int";
-pub { Array } := import "./array";
-pub { List } := import "./list";
-pub { Map } := import "./map";
-pub { Set } := import "./set";
-pub { Slice } := import "./slice";
+{ List } := import "./list";
+pub import "./array";
+pub import "./list";
+pub import "./map";
+pub import "./set";
+pub import "./slice";
 
 /** Counts occurrences of each element in `values` in O(n), preserving first-seen key order. */
 pub List<T>.counts := fn(values: Self): Map<T, Int> {

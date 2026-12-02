@@ -1,36 +1,6 @@
 /* Numeric grouping contracts and scalar alias barrel (`SignedInteger`, `UnsignedInteger`, `Integer`, `Floating`, `SignedNumber`, `Number`). */
 
-pub {
-    SignedInt1,
-    SignedInt2,
-    SignedInt4,
-    SignedInt8,
-    SignedInt16,
-    SignedInt32,
-    SignedInt64,
-    Int1,
-    Int2,
-    Int4,
-    Int8,
-    Int16,
-    Int32,
-    Int64,
-    SignedInt,
-    Int,
-    SignedInteger
-} := import "./int";
-pub {
-    UnsignedInt1,
-    UnsignedInt2,
-    UnsignedInt4,
-    UnsignedInt8,
-    UnsignedInt16,
-    UnsignedInt32,
-    UnsignedInt64,
-    UnsignedInt,
-    Nibble,
-    Byte,
-    UnsignedInteger
-} := import "./uint";
-pub { Float8, Float16, Float32, Float64, Float, Floating } := import "./float";
+pub import "./int";
+pub import "./uint";
+pub import "./float";
 pub { Integer, SignedNumber, Number } := import "./ops";

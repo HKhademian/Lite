@@ -488,7 +488,7 @@ extractDestructuredOriginCsv := fn(rawBody: String): String {
     if out.length() == 0 { "" } else { "," + out.join(",") + "," }
 };
 
-/** Collects top-level relative `pub { ... } := import "./..."` re-export specs and `,Name,` CSV filters. */
+/** Collects top-level relative `pub { ... } := import "./..."` and `pub import "./..."` re-export specs and `,Name,` or `"*"` filters. */
 scanRelativePubReexports := fn(source: String, specsOut: mut List<String>, origCsvOut: mut List<String>): Unit {
     size := source.length();
     var pos := 0;
@@ -534,6 +534,20 @@ scanRelativePubReexports := fn(source: String, specsOut: mut List<String>, origC
                         }
                     }
                 }
+            } else if source.wordAt(afterPub.next, "import") {
+                afterImp := skipInlineTrivia(source, afterPub.next + 6, 1);
+                if afterImp.next < size and source.at(afterImp.next) == "\"" {
+                    endQuote := source.indexOf("\"", afterImp.next + 1);
+                    if endQuote > afterImp.next {
+                        spec := source.slice(afterImp.next + 1, endQuote);
+                        if spec.startsWithAt(0, "./") or spec.startsWithAt(0, "../") {
+                            mut specsOut.pushBack(spec);
+                            mut origCsvOut.pushBack("*");
+                        }
+                        pos = endQuote + 1;
+                        continue;
+                    }
+                }
             }
             pos += 3;
         } else {
@@ -546,8 +560,9 @@ scanRelativePubReexports := fn(source: String, specsOut: mut List<String>, origC
     }
 };
 
-/** True when `symName` matches a symbol name in `,Name1,Name2,` or is an operation owned by one of those types. */
+/** True when `origCsv` is `"*"` or `symName` matches a symbol name in `,Name1,Name2,` (or an operation owned by one). */
 reexportMatchesSymbol := fn(origCsv: String, symName: String): Bool {
+    if origCsv == "*" { return true; }
     dotAt := symName.indexOf(".", 0);
     rootName := if dotAt >= 0 { symName.slice(0, dotAt) } else { symName };
     origCsv.contains("," + rootName + ",")
@@ -574,18 +589,30 @@ pub extractModuleJson := fn(source: String, namespace: String, name: String, fil
     formatModuleDocJson(namespace, name, fileRel, moduleSummary, symbolsJson)
 };
 
-/** Extracts module documentation JSON from disk at `modFile`, including symbols re-exported from relative sub-modules. */
-pub extractModuleFileJson := fn(modFile: String, namespace: String, name: String, fileRel: String): String {
+/** Recursively collects exported symbols and returns the module summary for `modFile`, expanding relative `pub import` and `pub { ... } := import` edges without cycles. */
+collectModuleExportedSymbols := fn(modFile: String, ancestors: Set<String>, namesOut: mut List<String>, jsonsOut: mut List<String>): String {
+    if ancestors.has(modFile) { return ""; }
     readRes := fs.readText(modFile);
-    if not readRes.ok {
-        emptySyms: List<String> = [];
-        return formatModuleDocJson(namespace, name, fileRel, "", emptySyms);
-    }
-    mut names: List<String> = [];
-    mut symbolsJson: List<String> = [];
-    moduleSummary := extractModuleSymbols(readRes.text, mut names, mut symbolsJson);
+    if not readRes.ok { return ""; }
+
+    var mut nextAncestors := ancestors;
+    mut nextAncestors.add(modFile);
+
+    mut directNames: List<String> = [];
+    mut directJsons: List<String> = [];
+    moduleSummary := extractModuleSymbols(readRes.text, mut directNames, mut directJsons);
+
     mut seenNames: Set<String>;
-    loop names as nm { mut seenNames.add(nm); }
+    var di := 0;
+    loop di < directNames.length() {
+        dn := directNames[di];
+        if not seenNames.has(dn) {
+            mut seenNames.add(dn);
+            mut namesOut.pushBack(dn);
+            mut jsonsOut.pushBack(directJsons[di]);
+        }
+        di += 1;
+    }
 
     mut reSpecs: List<String> = [];
     mut reOrigCsvs: List<String> = [];
@@ -597,25 +624,32 @@ pub extractModuleFileJson := fn(modFile: String, namespace: String, name: String
         origCsv := reOrigCsvs[ri];
         subRel := if spec.endsWith(".lt") or spec.endsWith(".lts") { spec } else { spec + ".lt" };
         subPath := path.resolve(modDir, subRel);
-        if fs.kind(subPath) == fs.FILE_KIND_FILE {
-            subRead := fs.readText(subPath);
-            if subRead.ok {
-                mut subNames: List<String> = [];
-                mut subJsons: List<String> = [];
-                _subSum := extractModuleSymbols(subRead.text, mut subNames, mut subJsons);
-                var si := 0;
-                loop si < subNames.length() {
-                    sn := subNames[si];
-                    if reexportMatchesSymbol(origCsv, sn) and not seenNames.has(sn) {
-                        mut seenNames.add(sn);
-                        mut symbolsJson.pushBack(subJsons[si]);
-                    }
-                    si = si + 1;
+        if fs.kind(subPath) == fs.FILE_KIND_FILE and not nextAncestors.has(subPath) {
+            mut subNames: List<String> = [];
+            mut subJsons: List<String> = [];
+            _subSum := self(subPath, nextAncestors, mut subNames, mut subJsons);
+            var si := 0;
+            loop si < subNames.length() {
+                sn := subNames[si];
+                if reexportMatchesSymbol(origCsv, sn) and not seenNames.has(sn) {
+                    mut seenNames.add(sn);
+                    mut namesOut.pushBack(sn);
+                    mut jsonsOut.pushBack(subJsons[si]);
                 }
+                si += 1;
             }
         }
-        ri = ri + 1;
+        ri += 1;
     }
+    moduleSummary
+};
+
+/** Extracts module documentation JSON from disk at `modFile`, including symbols re-exported recursively from relative sub-modules. */
+pub extractModuleFileJson := fn(modFile: String, namespace: String, name: String, fileRel: String): String {
+    mut names: List<String> = [];
+    mut symbolsJson: List<String> = [];
+    emptyAncestors: Set<String>;
+    moduleSummary := collectModuleExportedSymbols(modFile, emptyAncestors, mut names, mut symbolsJson);
     formatModuleDocJson(namespace, name, fileRel, moduleSummary, symbolsJson)
 };
 
