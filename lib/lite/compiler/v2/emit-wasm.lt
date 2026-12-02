@@ -911,6 +911,29 @@ emitExpr := fn(ctx: WasmModuleCtx, st: mut WasmEmitFnState, code: mut List<Int>,
                 pushU32Leb(mut code, 17); /* i32x4.splat */
                 return;
             }
+            if nm == "simdMakeI32x4" and e.argCount >= 4 {
+                a0 := m.childIds[e.argStart];
+                self(ctx, mut st, mut code, a0);
+                if primaryValType(m, a0) == WT_I64 { mut code.pushBack(167); }
+                mut code.pushBack(253); pushU32Leb(mut code, 17); /* i32x4.splat */
+                var lmi := 1;
+                loop lmi < 4 {
+                    al := m.childIds[e.argStart + lmi];
+                    self(ctx, mut st, mut code, al);
+                    if primaryValType(m, al) == WT_I64 { mut code.pushBack(167); }
+                    mut code.pushBack(253); pushU32Leb(mut code, 28); /* i32x4.replace_lane */
+                    mut code.pushBack(lmi);
+                    lmi += 1;
+                }
+                return;
+            }
+            if nm == "simdMulI32" and e.argCount >= 2 {
+                self(ctx, mut st, mut code, m.childIds[e.argStart]);
+                self(ctx, mut st, mut code, m.childIds[e.argStart + 1]);
+                mut code.pushBack(253); /* 0xFD simd128 */
+                pushU32Leb(mut code, 181); /* i32x4.mul */
+                return;
+            }
             if (nm == "simdAddI32" or nm == "simdLaneAdd") and e.argCount >= 2 {
                 self(ctx, mut st, mut code, m.childIds[e.argStart]);
                 self(ctx, mut st, mut code, m.childIds[e.argStart + 1]);
@@ -1024,7 +1047,15 @@ emitExpr := fn(ctx: WasmModuleCtx, st: mut WasmEmitFnState, code: mut List<Int>,
                 return;
             }
             td := m.types[e.typeId];
-            allocBytes := if td.byteSize > 0 { td.byteSize } else { 8 };
+            var maxFieldEnd := td.byteSize;
+            var fei := 0;
+            loop fei < td.fieldCount {
+                ff := m.fields[td.fieldStart + fei];
+                ffSz := if ff.typeId >= 0 and ff.typeId < m.types.length() and m.types[ff.typeId].byteSize > 0 { m.types[ff.typeId].byteSize } else { 8 };
+                if ff.byteOffset + ffSz > maxFieldEnd { maxFieldEnd = ff.byteOffset + ffSz; }
+                fei += 1;
+            }
+            allocBytes := if maxFieldEnd > 0 { maxFieldEnd } else { 8 };
             nArgs := if e.argCount < td.fieldCount { e.argCount } else { td.fieldCount };
             if nArgs > 0 and st.slotIdxByName.has("$__ptr_tmp") {
                 /* Evaluate all field values onto the WASM stack BEFORE allocating/storing into $__ptr_tmp so nested RecordInit never clobbers $__ptr_tmp */
@@ -1131,6 +1162,11 @@ emitExpr := fn(ctx: WasmModuleCtx, st: mut WasmEmitFnState, code: mut List<Int>,
         }
         .Cast or .BitCast {
             self(ctx, mut st, mut code, e.lhsId);
+            fromWt := primaryValType(m, e.lhsId);
+            toVts := valTypesForLmirType(m, e.typeId);
+            toWt := if toVts.length() > 0 { toVts[0] } else { WT_I64 };
+            if fromWt == WT_I64 and toWt == WT_I32 { mut code.pushBack(167); }
+            else if fromWt == WT_I32 and toWt == WT_I64 { mut code.pushBack(172); }
             return;
         }
         _ { }

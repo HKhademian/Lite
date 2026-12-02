@@ -842,7 +842,7 @@ typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
         if not self(sess, eTd.retTy, aTd.retTy) { return false; }
         var i := 0;
         loop i < eTd.childCount {
-            if not self(sess, sess.tyChildren[eTd.childStart + i], sess.tyChildren[aTd.childStart + i]) {
+            if not self(sess, sess.tyChildren[aTd.childStart + i], sess.tyChildren[eTd.childStart + i]) {
                 return false;
             }
             i = i + 1;
@@ -1348,6 +1348,9 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
             });
         }
         .Tuple {
+            if tn.fieldCount == 1 and m.fields[tn.fieldStart].name == "" {
+                return self(mut sess, m, modPath, m.fields[tn.fieldStart].typeId, selfTyId, typeParams);
+            }
             mut fNames: List<String> = [];
             mut fTys: List<Int> = [];
             var i := 0;
@@ -2604,6 +2607,96 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             return lastTy;
         }
         .If {
+            condAst := m.exprs[e.lhsId];
+            if condAst.kind == .Assign and condAst.op == ":=" {
+                valTy := self(mut sess, m, modPath, condAst.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+                if sess.hasError { return TY_ERROR; }
+                thenSaved := locals.length();
+                if condAst.lhsId >= 0 {
+                    pat := m.exprs[condAst.lhsId];
+                    if pat.kind == .Call and pat.lhsId >= 0 and m.exprs[pat.lhsId].kind == ast.ExprKind.DotName and pat.childCount >= 1 {
+                        argE := m.exprs[m.childIds[pat.childStart]];
+                        if argE.kind == ast.ExprKind.Name and argE.text =!= "_" {
+                            bTy := if valTy >= 0 and valTy < sess.types.length() and (sess.types[valTy].kind == .Option or sess.types[valTy].name == "Option") and sess.types[valTy].elemTy >= 0 { sess.types[valTy].elemTy } else { TY_ANY };
+                            mut locals.pushBack(LocalBinding {
+                                name = argE.text, tyId = bTy, isMut = false, isVar = false,
+                                isModule = false, modulePath = "", isType = false, representedTyId = TY_UNKNOWN,
+                                depth = depth + 1, line = loc.line, column = loc.column
+                            });
+                        }
+                    }
+                }
+                tTy := self(mut sess, m, modPath, e.rhsId, expectedTy, selfTyId, tParams, mut locals, depth + 1);
+                restoreLocals(mut locals, thenSaved);
+                if sess.hasError { return TY_ERROR; }
+                if e.extraId >= 0 {
+                    eTy := self(mut sess, m, modPath, e.extraId, tTy, selfTyId, tParams, mut locals, depth);
+                    if sess.hasError { return TY_ERROR; }
+                    if tTy =!= TY_UNKNOWN and eTy =!= TY_UNKNOWN and tTy =!= TY_UNIT and eTy =!= TY_UNIT and not typesCompatible(sess, tTy, eTy) {
+                        return TY_ANY;
+                    }
+                }
+                return tTy;
+            }
+            if condAst.kind == .IsCheck {
+                origTy := self(mut sess, m, modPath, condAst.lhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+                if sess.hasError { return TY_ERROR; }
+                narrowTy := if condAst.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, condAst.typeId, selfTyId, tParams) } else { TY_ANY };
+                isNamed := condAst.lhsId >= 0 and m.exprs[condAst.lhsId].kind == ast.ExprKind.Name;
+                vName := if isNamed { m.exprs[condAst.lhsId].text } else { "" };
+                thenSaved := locals.length();
+                if isNamed and vName =!= "" {
+                    mut locals.pushBack(LocalBinding {
+                        name = vName, tyId = narrowTy, isMut = false, isVar = false,
+                        isModule = false, modulePath = "", isType = false, representedTyId = TY_UNKNOWN,
+                        depth = depth + 1, line = loc.line, column = loc.column
+                    });
+                }
+                tTy := self(mut sess, m, modPath, e.rhsId, expectedTy, selfTyId, tParams, mut locals, depth + 1);
+                restoreLocals(mut locals, thenSaved);
+                if sess.hasError { return TY_ERROR; }
+                if e.extraId >= 0 {
+                    var elseTy := TY_UNKNOWN;
+                    if origTy >= 0 and origTy < sess.types.length() and sess.types[origTy].kind == .Union {
+                        uTd := sess.types[origTy];
+                        mut rem: List<Int> = [];
+                        var ui := 0;
+                        loop ui < uTd.childCount {
+                            cand := sess.tyChildren[uTd.childStart + ui];
+                            if not typesCompatible(sess, narrowTy, cand) {
+                                mut rem.pushBack(cand);
+                            }
+                            ui = ui + 1;
+                        }
+                        if rem.length() == 1 {
+                            elseTy = rem[0];
+                        } else if rem.length() > 1 {
+                            rSp := pushTyChildren(mut sess, rem);
+                            elseTy = pushTy(mut sess, TyDesc {
+                                kind = .Union, name = "Union", modulePath = "", declId = -1,
+                                elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
+                                childStart = rSp.start, childCount = rSp.count,
+                                fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+                            });
+                        }
+                    }
+                    elseSaved := locals.length();
+                    if isNamed and vName =!= "" and elseTy =!= TY_UNKNOWN {
+                        mut locals.pushBack(LocalBinding {
+                            name = vName, tyId = elseTy, isMut = false, isVar = false,
+                            isModule = false, modulePath = "", isType = false, representedTyId = TY_UNKNOWN,
+                            depth = depth + 1, line = loc.line, column = loc.column
+                        });
+                    }
+                    eTy := self(mut sess, m, modPath, e.extraId, tTy, selfTyId, tParams, mut locals, depth + 1);
+                    restoreLocals(mut locals, elseSaved);
+                    if sess.hasError { return TY_ERROR; }
+                    if tTy =!= TY_UNKNOWN and eTy =!= TY_UNKNOWN and tTy =!= TY_UNIT and eTy =!= TY_UNIT and not typesCompatible(sess, tTy, eTy) {
+                        return TY_ANY;
+                    }
+                }
+                return tTy;
+            }
             cTy := self(mut sess, m, modPath, e.lhsId, TY_BOOL, selfTyId, tParams, mut locals, depth);
             if sess.hasError { return TY_ERROR; }
             if cTy =!= TY_BOOL and cTy =!= TY_UNKNOWN and cTy =!= TY_ANY {

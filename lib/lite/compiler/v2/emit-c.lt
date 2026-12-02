@@ -94,7 +94,7 @@ cTypeName := fn(m: lmir.LmirModule, typeId: Int): String {
         .RawPtr or .Any { res = "void *"; }
         .Fn { res = "int32_t"; }
         .Enum { res = "lt_t_" + typeId.toText(); }
-        .Record or .Tuple or .Array or .Union or .Option or .Fallible { res = "lt_t_" + typeId.toText(); }
+        .Record or .Tuple or .Array or .Union or .Option or .Fallible or .Simd or .SimdBus { res = "lt_t_" + typeId.toText(); }
         _ { res = "int64_t"; }
     };
     res
@@ -126,7 +126,7 @@ cZeroInitForType := fn(m: lmir.LmirModule, typeId: Int): String {
         .Bool { res = "false"; }
         .FloatBits { res = "0.0"; }
         .Record { res = if td.name.startsWith("$Env_") { "NULL" } else { "{0}" }; }
-        .String or .Tuple or .Array or .Union or .Option or .Fallible { res = "{0}"; }
+        .String or .Tuple or .Array or .Union or .Option or .Fallible or .Simd or .SimdBus { res = "{0}"; }
         .RawPtr or .Any { res = "NULL"; }
         .Fn { res = "0"; }
         _ { res = "0"; }
@@ -187,7 +187,13 @@ emitCTypeDefs := fn(m: lmir.LmirModule, b: mut tb.TextBuilder): Unit {
             mut b.append("; /* ");
             mut b.append(td.name);
             mut b.append(" */\n");
-        } else if td.kind == .Record or td.kind == .Tuple or td.kind == .Array {
+        } else if td.kind == .Simd or td.kind == .SimdBus {
+            mut b.append("typedef struct { int32_t v[4]; } lt_t_");
+            mut b.append(ti.toText());
+            mut b.append("; /* ");
+            mut b.append(td.name);
+            mut b.append(" */\n");
+        } else if td.kind == .Record or td.kind == .Tuple or td.kind == .Array or (td.kind == .Option and td.fieldCount > 0) {
             mut b.append("typedef struct ");
             if td.isPacked { mut b.append("LT_PACKED "); }
             mut b.append("{\n");
@@ -331,6 +337,27 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, exprId:
                 res = "((void)(lt_panicking = 1))";
             } else if nm == "ptrNull" {
                 res = "NULL";
+            } else if (nm == "simdSplatI32" or nm == "simdSplat") and e.argCount >= 1 {
+                a0 := self(m, fnSymByName, m.childIds[e.argStart], true);
+                tyS := cTypeName(m, e.typeId);
+                res = "((" + tyS + "){.v = {(int32_t)(" + a0 + "), (int32_t)(" + a0 + "), (int32_t)(" + a0 + "), (int32_t)(" + a0 + ")}})";
+            } else if nm == "simdMakeI32x4" and e.argCount >= 4 {
+                a0 := self(m, fnSymByName, m.childIds[e.argStart], true);
+                a1 := self(m, fnSymByName, m.childIds[e.argStart + 1], true);
+                a2 := self(m, fnSymByName, m.childIds[e.argStart + 2], true);
+                a3 := self(m, fnSymByName, m.childIds[e.argStart + 3], true);
+                tyS := cTypeName(m, e.typeId);
+                res = "((" + tyS + "){.v = {(int32_t)(" + a0 + "), (int32_t)(" + a1 + "), (int32_t)(" + a2 + "), (int32_t)(" + a3 + ")}})";
+            } else if nm == "simdMulI32" and e.argCount >= 2 {
+                a0 := self(m, fnSymByName, m.childIds[e.argStart], true);
+                a1 := self(m, fnSymByName, m.childIds[e.argStart + 1], true);
+                tyS := cTypeName(m, e.typeId);
+                res = "((" + tyS + "){.v = {(" + a0 + ").v[0] * (" + a1 + ").v[0], (" + a0 + ").v[1] * (" + a1 + ").v[1], (" + a0 + ").v[2] * (" + a1 + ").v[2], (" + a0 + ").v[3] * (" + a1 + ").v[3]}})";
+            } else if (nm == "simdExtractI32" or nm == "simdExtractLane") and e.argCount >= 2 {
+                a0 := self(m, fnSymByName, m.childIds[e.argStart], true);
+                lId := m.childIds[e.argStart + 1];
+                lIdx := if lId >= 0 and m.exprs[lId].kind == .IntConst { m.exprs[lId].intVal % 4 } else { 0 };
+                res = "((int64_t)((" + a0 + ").v[" + lIdx.toText() + "]))";
             } else if nm == "intCast" and e.argCount >= 1 {
                 res = "((" + cTypeName(m, e.typeId) + ")(" + self(m, fnSymByName, m.childIds[e.argStart], true) + "))";
             } else if nm == "intToFloat" and e.argCount >= 1 {
