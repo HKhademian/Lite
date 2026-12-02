@@ -10071,6 +10071,21 @@ hasCallPrefix := fn(calls: Set<String>, prefix: String): Bool {
     false
 };
 
+/** True when any token in `rBody` or its default context initializer touches a mutable hoisted global or function pointer. */
+fnBodyTouchesMutGlobal := fn(rBody: frontend.Items, fnRuntime: String, hoistedGlobals: Set<String>, constHoistedGlobals: Set<String>): Bool {
+    mut toks := collectFnBodyTokens(rBody);
+    defInitToks := contexts.fnCtxDefaultInitFor(fnRuntime);
+    if defInitToks =!= "" {
+        frontend.codeReachableTokensSet(defInitToks, mut toks);
+    }
+    loop toks as t {
+        if (hoistedGlobals.has(t) and not constHoistedGlobals.has(t)) or t.startsWithAt(0, "lt_fnp_") {
+            return true;
+        }
+    }
+    false
+};
+
 /** Emits a complete C11 program driven by composable `OptConfig`. */
 pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: String, builtinSpecs: List<String>, config: optCfg.OptConfig): Unit {
     prevCompact := cCompactEmit;
@@ -10307,20 +10322,8 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
                     mut rBody.pushBack(bIt);
                     bIdx = bIdx + 1;
                 }
-                if hasAnyMutGlobal {
-                    mut toks := collectFnBodyTokens(rBody);
-                    defInitToks := contexts.fnCtxDefaultInitFor(rItem.runtime);
-                    if defInitToks =!= "" {
-                        frontend.codeReachableTokensSet(defInitToks, mut toks);
-                    }
-                    var directTouch := false;
-                    loop toks as t {
-                        if (hoistedGlobals.has(t) and not constHoistedGlobals.has(t)) or t.startsWithAt(0, "lt_fnp_") {
-                            directTouch = true;
-                            break;
-                        }
-                    }
-                    if directTouch { mut fnsTouchingMutGlobals.add(rItem.runtime); }
+                if hasAnyMutGlobal and fnBodyTouchesMutGlobal(rBody, rItem.runtime, hoistedGlobals, constHoistedGlobals) {
+                    mut fnsTouchingMutGlobals.add(rItem.runtime);
                 }
                 mut fnStarts.pushBack(rIdx);
                 mut fnEnds.pushBack(bIdx);

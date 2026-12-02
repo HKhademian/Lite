@@ -1765,7 +1765,17 @@ pub loopNeedsExprLowering := fn(source: String, position: Int, prefix: String): 
             cursor = cursor + 1;
             prevExpr = true;
         } else if ch == "." {
-            if not prevExpr or source.startsWithAt(cursor, "..") { return true; }
+            if source.startsWithAt(cursor, "..") { return true; }
+            if not prevExpr {
+                afterDot := skipTrivia(source, cursor + 1, prefix);
+                if afterDot < rawEnd and source.at(afterDot).isNameStart() {
+                    dotEnd := source.skipName(afterDot);
+                    dotWord := source.slice(afterDot, dotEnd);
+                    if dotWord == "count" or dotWord == "value" or dotWord == "item" or dotWord == "index" {
+                        return true;
+                    }
+                }
+            }
             cursor = cursor + 1;
             prevExpr = false;
         } else if ch.isDigit() {
