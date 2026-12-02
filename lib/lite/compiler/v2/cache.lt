@@ -1,0 +1,295 @@
+/* 3-layer incremental build cache for the LiteScript v2 pipeline:
+   - Layer 1: source_hash -> Arena AST + Decl Index (`astList` + `astIdxByHash`, skipping lex+parse on unchanged sources)
+   - Layer 2: public interface hash (`computeInterfaceHash`) for early cutoff on body-only edits
+   - Layer 3: per-module artifact cache key (`sourceHash + sorted(dep_iface_hashes) -> artifactKey`). */
+
+crypto := import "core/crypto";
+tb := import "core/text-builder";
+ast := import "./ast";
+parser := import "./parser";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+_fmt := import "type/formattable";
+
+/** Cached typecheck status for one module path + its dependency interface hashes. */
+pub CachedCheckEntry := record {
+    path: String;
+    sourceHash: String;
+    ifaceHash: String;
+    artifactKey: String;
+    depPaths: List<String>;
+    depIfaceHashes: List<String>;
+    ok: Bool;
+    error: String;
+    errorLine: Int;
+    errorColumn: Int;
+    checkedDeclCount: Int;
+};
+
+/** Persistent 3-layer incremental cache state across checks/builds (C11-compatible flat arenas + `Map<String, Int>`/`Map<String, String>`). */
+pub CacheSession := record {
+    astList: List<ast.ModuleAst>;
+    astIdxByHash: Map<String, Int>;
+    ifaceByHash: Map<String, String>;
+    checkedList: List<CachedCheckEntry>;
+    checkedIdxByPath: Map<String, Int>;
+    astHits: Int;
+    astMisses: Int;
+    checkHits: Int;
+    checkMisses: Int;
+    earlyCutoffHits: Int;
+};
+
+/** Creates a fresh empty 3-layer incremental cache session. */
+pub newCacheSession := fn(): CacheSession {
+    emptyAsts: List<ast.ModuleAst> = [];
+    emptyAstIdx: Map<String, Int> = [];
+    emptyIfaces: Map<String, String> = [];
+    emptyChecked: List<CachedCheckEntry> = [];
+    emptyCheckedIdx: Map<String, Int> = [];
+    CacheSession {
+        astList = emptyAsts,
+        astIdxByHash = emptyAstIdx,
+        ifaceByHash = emptyIfaces,
+        checkedList = emptyChecked,
+        checkedIdxByPath = emptyCheckedIdx,
+        astHits = 0,
+        astMisses = 0,
+        checkHits = 0,
+        checkMisses = 0,
+        earlyCutoffHits = 0
+    }
+};
+
+/** Serializes a `TypeNode` tree canonically for interface hashing. */
+appendCanonicalType := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, typeId: Int): Unit {
+    if typeId < 0 or typeId >= m.types.length() {
+        mut b.append("<inferred>");
+        return;
+    }
+    tn := m.types[typeId];
+    mut b.append(tn.kind.name());
+    mut b.append("(");
+    if tn.name =!= "" { mut b.append(tn.name); }
+    if tn.targetId >= 0 {
+        mut b.append(":");
+        appendCanonicalType(mut b, m, tn.targetId);
+    }
+    if tn.secondaryId >= 0 {
+        mut b.append(",");
+        appendCanonicalType(mut b, m, tn.secondaryId);
+    }
+    var i := 0;
+    loop i < tn.childCount {
+        mut b.append(",");
+        appendCanonicalType(mut b, m, m.childIds[tn.childStart + i]);
+        i = i + 1;
+    }
+    var j := 0;
+    loop j < tn.fieldCount {
+        fld := m.fields[tn.fieldStart + j];
+        mut b.append(";");
+        mut b.append(fld.name);
+        mut b.append(":");
+        appendCanonicalType(mut b, m, fld.typeId);
+        j = j + 1;
+    }
+    var p := 0;
+    loop p < tn.paramCount {
+        prm := m.params[tn.paramStart + p];
+        mut b.append("|");
+        if prm.isRest { mut b.append("..."); }
+        if prm.isMut { mut b.append("mut "); }
+        if prm.isVar { mut b.append("var "); }
+        if prm.isOptional { mut b.append("?"); }
+        appendCanonicalType(mut b, m, prm.typeId);
+        p = p + 1;
+    }
+    mut b.append(")");
+};
+
+/** Serializes shallow expression text (for small untyped constants) without recursing into callable bodies. */
+appendCanonicalExprTokens := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, startTok: Int, endTok: Int): Unit {
+    if startTok < 0 or endTok < startTok or endTok >= m.tokens.length() { return; }
+    var i := startTok;
+    loop i <= endTok {
+        mut b.append(" ");
+        mut b.append(m.tokens[i].rawText);
+        i = i + 1;
+    }
+};
+
+/** Layer 2: Computes canonical SHA-256 hash over ONLY `pub` signatures, type layouts, attributes, and `pub import` barrels.
+    Non-`pub` declarations and function/method/property bodies are excluded for early-cutoff incremental compilation. */
+pub computeInterfaceHash := fn(m: ast.ModuleAst): String {
+    if not m.ok {
+        return crypto.sha256Text("PARSE_ERROR:" + m.error);
+    }
+    mut b: tb.TextBuilder;
+    mut b.append("IFACE_V2\n");
+
+    loop m.topDecls as dId {
+        d := m.decls[dId];
+        if not d.isPub { continue; }
+        mut b.append(d.kind.name());
+        mut b.append("|");
+        mut b.append(d.ownerType);
+        mut b.append(".");
+        mut b.append(d.name);
+        if d.isVar { mut b.append("|var"); }
+        if d.isMut { mut b.append("|mut"); }
+        if d.isReexport { mut b.append("|reexport"); }
+        if d.specifier =!= "" {
+            mut b.append("|from=");
+            mut b.append(d.specifier);
+        }
+
+        /* Attributes */
+        var ai := 0;
+        loop ai < d.attrCount {
+            attr := m.attrs[d.attrStart + ai];
+            mut b.append("|#");
+            mut b.append(attr.name);
+            ai = ai + 1;
+        }
+
+        /* Type params + fn params */
+        var pi := 0;
+        loop pi < d.paramCount {
+            prm := m.params[d.paramStart + pi];
+            mut b.append("|P(");
+            if prm.isTypeParam { mut b.append("T:"); }
+            if prm.isRest { mut b.append("..."); }
+            if prm.isOptional { mut b.append("?:"); }
+            if prm.isMut { mut b.append("mut "); }
+            if prm.isVar { mut b.append("var "); }
+            mut b.append(prm.name);
+            mut b.append(":");
+            appendCanonicalType(mut b, m, prm.typeId);
+            if prm.defaultExprId >= 0 { mut b.append("=?"); }
+            mut b.append(")");
+            pi = pi + 1;
+        }
+
+        /* Return / alias / distinct / impl target type */
+        if d.typeId >= 0 {
+            mut b.append("|T=");
+            appendCanonicalType(mut b, m, d.typeId);
+        }
+        if d.kind == ast.DeclKind.Impl and d.initExprId >= 0 {
+            mut b.append("|AS=");
+            if d.initExprId >= 0 and d.initExprId < m.types.length() {
+                appendCanonicalType(mut b, m, d.initExprId);
+            }
+        }
+
+        /* Destructured re-export names */
+        var ni := 0;
+        loop ni < d.nameCount {
+            mut b.append("|N=");
+            mut b.append(m.namePool[d.nameStart + ni]);
+            ni = ni + 1;
+        }
+
+        /* Record fields / Enum variants / Interface members / Property contract */
+        var fi := 0;
+        loop fi < d.fieldCount {
+            fld := m.fields[d.fieldStart + fi];
+            mut b.append("|F(");
+            mut b.append(fld.name);
+            if fld.isPub { mut b.append(",pub"); }
+            if fld.isProperty {
+                mut b.append(",prop");
+                if fld.hasGet { mut b.append(",get"); }
+                if fld.hasSet { mut b.append(",set"); }
+            }
+            if fld.defaultExprId >= 0 { mut b.append(",def"); }
+            mut b.append(":");
+            appendCanonicalType(mut b, m, fld.typeId);
+            mut b.append(")");
+            fi = fi + 1;
+        }
+
+        /* For non-callable untyped `pub val := expr`, include initializer expression if it is not a callable/property body. */
+        if d.kind == ast.DeclKind.Value and d.typeId < 0 and d.initExprId >= 0 and d.initExprId < m.exprs.length() {
+            initE := m.exprs[d.initExprId];
+            if initE.kind =!= ast.ExprKind.FnLit and initE.kind =!= ast.ExprKind.Lambda and initE.kind =!= ast.ExprKind.PropertyExpr {
+                mut b.append("|V=");
+                appendCanonicalExprTokens(mut b, m, initE.tokIdx, initE.endTokIdx);
+            }
+        }
+        mut b.append("\n");
+    }
+
+    crypto.sha256Text(b.build())
+};
+
+/** Layer 1: Looks up `sourceHash` in `astIdxByHash`, parsing only on cache miss. */
+pub parseCached := fn(session: mut CacheSession, filePath: String, source: String): (ast: ast.ModuleAst, ifaceHash: String, hit: Bool) {
+    srcHash := crypto.sha256Text(source);
+    if session.astIdxByHash.has(srcHash) {
+        session.astHits += 1;
+        idx := session.astIdxByHash[srcHash];
+        var cached := session.astList[idx];
+        cached.path = filePath;
+        iface := session.ifaceByHash.getOr(srcHash, "");
+        return (ast = cached, ifaceHash = iface, hit = true);
+    }
+    session.astMisses += 1;
+    parsed := parser.parseSource(filePath, source);
+    iface := computeInterfaceHash(parsed);
+    idx := session.astList.length();
+    mut session.astList.pushBack(parsed);
+    mut session.astIdxByHash.set(srcHash, idx);
+    mut session.ifaceByHash.set(srcHash, iface);
+    (ast = parsed, ifaceHash = iface, hit = false)
+};
+
+/** Layer 3: Computes deterministic module artifact key from `sourceHash` + sorted `(depPath = depIfaceHash)` pairs. */
+pub computeModuleArtifactKey := fn(sourceHash: String, depIfaceHashes: Map<String, String>): String {
+    mut b: tb.TextBuilder;
+    mut b.append("SRC:");
+    mut b.append(sourceHash);
+    mut b.append("\n");
+    sortedKeys := depIfaceHashes.keys().sortBy(fn(a: String, k: String): Bool { a <= k });
+    loop sortedKeys as depPath {
+        mut b.append("DEP:");
+        mut b.append(depPath);
+        mut b.append("=");
+        mut b.append(depIfaceHashes.getOr(depPath, ""));
+        mut b.append("\n");
+    }
+    crypto.sha256Text(b.build())
+};
+
+/** Stores or updates a Layer 3 checked entry in `session`. */
+pub storeCheckedEntry := fn(session: mut CacheSession, entry: CachedCheckEntry): Unit {
+    if session.checkedIdxByPath.has(entry.path) {
+        idx := session.checkedIdxByPath[entry.path];
+        mut session.checkedList.setAt(idx, entry);
+    } else {
+        idx := session.checkedList.length();
+        mut session.checkedList.pushBack(entry);
+        mut session.checkedIdxByPath.set(entry.path, idx);
+    }
+};
+
+/** Returns true when cached check entry matches `sourceHash` and every dependency interface hash cleanly. */
+pub canReuseCheckedModule := fn(session: CacheSession, modulePath: String, sourceHash: String, currentDepHashes: Map<String, String>): Bool {
+    if not session.checkedIdxByPath.has(modulePath) { return false; }
+    entry := session.checkedList[session.checkedIdxByPath[modulePath]];
+    if entry.sourceHash =!= sourceHash { return false; }
+    if entry.depPaths.length() =!= currentDepHashes.size() { return false; }
+    var i := 0;
+    loop i < entry.depPaths.length() {
+        dp := entry.depPaths[i];
+        if not currentDepHashes.has(dp) { return false; }
+        if currentDepHashes.getOr(dp, "") =!= entry.depIfaceHashes[i] { return false; }
+        i = i + 1;
+    }
+    true
+};

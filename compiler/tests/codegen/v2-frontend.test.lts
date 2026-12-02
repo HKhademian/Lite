@@ -1,0 +1,397 @@
+/* Step 2.1 Verification Suite:
+   - Full-language single-pass `v2/lexer` (//, nested /* */, /** */, /*# #*/, comments, bracket spans, escapes)
+   - Full-repo parse sweep (~709 valid .lt/.lts files with 0 parse failures)
+   - All 25 rejection corpus fixtures (002-*)
+   - Cyclic imports (mutual fns pass; unboxed value record cycle & constant cycle fail) + strict `pub import` barrels
+   - Controlled demand-driven stdlib checking vs ActiveAll active-project checking
+   - Contextual dot expressions (.Case, .static) & type-attached computed `property` desugaring + rejections
+   - 3-layer incremental cache (Layer 1 AST cache hit, Layer 2 early cutoff, Layer 3 artifact key)
+   - `--frontend=v2` CLI (`--dump-tokens`, `--dump-ast`, typecheck). */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+v2Lex := import "lite/compiler/v2/lexer";
+v2Ast := import "lite/compiler/v2/ast";
+v2Parse := import "lite/compiler/v2/parser";
+v2Cache := import "lite/compiler/v2/cache";
+v2Check := import "lite/compiler/v2/check";
+project := import "../../../tools/src/internal/project";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+_fmt := import "type/formattable";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+
+/* 1. Single-pass Lexer: comments, attachment, bracket pre-matching, numbers, escapes, $names. */
+{
+    lexSrc :=
+    "// line comment\n" +
+    "/* nested /* inner /*# raw /* */ #*/ */ comment */\n" +
+    "/** doc comment */\n" +
+    "/**/\n" +
+    "pub fn $drop(a: [Int; 2]): Int {\n" +
+    "    n := 0xDEAD_BEEF;\n" +
+    "    f := 1_250.5e-2;\n" +
+    "    t := (10, 20);\n" +
+    "    rng := 0..10;\n" +
+    "    s := \"hi\\x21\\n\";\n" +
+    "    t.0 + rng.start + a[0]\n" +
+    "}\n";
+    lr := v2Lex.tokenize(lexSrc);
+    test.check("lex ok: " + lr.error, lr.ok);
+    /* Comments: line, nested block, doc, empty block (/**/ is Block, not Doc!) */
+    test.checkInt("comment count", 4, lr.comments.length());
+    test.check("comment 0 is Line", lr.comments[0].kind == v2Lex.CommentKind.Line);
+    test.check("comment 1 is Block (nested+raw)", lr.comments[1].kind == v2Lex.CommentKind.Block);
+    test.check("comment 2 is Doc", lr.comments[2].kind == v2Lex.CommentKind.Doc);
+    test.check("comment 3 /**/ is Block not Doc", lr.comments[3].kind == v2Lex.CommentKind.Block);
+    /* Comments attach to token 0 (`pub`) */
+    test.checkInt("token 0 has 4 attached comments", 4, lr.tokens[0].commentCount);
+    test.checkInt("comment 0 attaches to token 0", 0, lr.comments[0].attachedToken);
+
+    /* Raw fenced comment directly */
+    rawRes := v2Lex.tokenize("/*# unmatched /* comment #*/ x := 1;");
+    test.check("raw comment ok", rawRes.ok);
+    test.check("raw comment kind", rawRes.comments[0].kind == v2Lex.CommentKind.Raw);
+    test.check("raw comment followed by x", rawRes.tokens[0].text == "x");
+
+    /* Pre-matched brackets */
+    var openParenIdx := -1;
+    var openBraceIdx := -1;
+    var openBrackIdx := -1;
+    var sawDrop := false;
+    var sawHex := false;
+    var sawFloat := false;
+    var sawDotZero := false;
+    var sawRange := false;
+    var sawStr := false;
+    var ti := 0;
+    loop ti < lr.tokens.length() {
+        t := lr.tokens[ti];
+        if openParenIdx < 0 and t.text == "(" { openParenIdx = ti; }
+        if openBraceIdx < 0 and t.text == "{" { openBraceIdx = ti; }
+        if openBrackIdx < 0 and t.text == "[" { openBrackIdx = ti; }
+        if t.kind == v2Lex.TokenKind.Name and t.text == "$drop" { sawDrop = true; }
+        if t.kind == v2Lex.TokenKind.Int and t.text == "0xDEADBEEF" { sawHex = true; }
+        if t.kind == v2Lex.TokenKind.Float and t.text == "1250.5e-2" { sawFloat = true; }
+        if t.text == "." and ti + 1 < lr.tokens.length() and lr.tokens[ti + 1].kind == v2Lex.TokenKind.Int and lr.tokens[ti + 1].text == "0" { sawDotZero = true; }
+        if t.text == ".." { sawRange = true; }
+        if t.kind == v2Lex.TokenKind.String and t.text == "hi!\n" { sawStr = true; }
+        ti += 1;
+    }
+    test.check("open paren matched", openParenIdx >= 0 and lr.tokens[openParenIdx].matchIdx > openParenIdx);
+    test.check("close paren matches open", lr.tokens[lr.tokens[openParenIdx].matchIdx].matchIdx == openParenIdx);
+    test.check("open brace matched", openBraceIdx >= 0 and lr.tokens[openBraceIdx].matchIdx > openBraceIdx);
+    test.check("open bracket matched", openBrackIdx >= 0 and lr.tokens[openBrackIdx].matchIdx > openBrackIdx);
+    test.check("$drop scanned as Name", sawDrop);
+    test.check("hex underscores stripped", sawHex);
+    test.check("float exponent scanned", sawFloat);
+    test.check("tuple.0 kept as dot + Int", sawDotZero);
+    test.check("0..10 kept as range ..", sawRange);
+    test.check("string escapes decoded", sawStr);
+
+    badStr := v2Lex.tokenize("x := \"unterminated");
+    test.check("unterminated string fails", not badStr.ok);
+    badEsc := v2Lex.tokenize("x := \"\\q\";");
+    test.check("unsupported escape fails", not badEsc.ok);
+}
+
+/* 2. Full-repo parse sweep across lib/, compiler/, tools/, site/, language/. */
+{
+    dirs: List<String> = ["lib", "compiler", "tools", "site", "language"];
+    filesLt := path.collectFiles(root, dirs, ".lt", [], false);
+    filesLts := path.collectFiles(root, dirs, ".lts", [], false);
+    mut allFiles: List<String> = filesLt;
+    loop filesLts as f { mut allFiles.pushBack(f); }
+
+    var swept := 0;
+    var parsedOk := 0;
+    mut failures: List<String> = [];
+    loop allFiles as f {
+        if f.contains("/002-") or f.contains("reject") or f.contains("invalid") or
+        f.contains("/compiler/tests/lexer/") or f.contains("/subject-match-guard/starter.lts") {
+            continue;
+        }
+        r := fs.readText(f);
+        if not r.ok { continue; }
+        swept += 1;
+        m := v2Parse.parseSource(f, r.text);
+        if m.ok {
+            parsedOk += 1;
+        } else if failures.length() < 10 {
+            mut failures.pushBack(f + ":" + m.errorLine.toText() + ":" + m.errorColumn.toText() + ": " + m.error);
+        }
+    }
+    test.check("repo sweep checked > 650 files", swept > 650);
+    test.check("repo parse sweep 0 failures (" + parsedOk.toText() + "/" + swept.toText() + "): " + failures.join("; "), parsedOk == swept);
+}
+
+/* 3. Rejection corpus parity: all 25 002-*.lts fixtures fail with exitCode 2. */
+{
+    fixFiles := path.collectFiles(root, ["igniter/tests/compiler"], ".lts", [], false);
+    var rejCount := 0;
+    var rejPassed := 0;
+    loop fixFiles as f {
+        base := path.baseName(f);
+        if not base.startsWith("002-") { continue; }
+        rejCount += 1;
+        src := fs.readText(f).text;
+        res := v2Check.checkSingleSource(root, f, src);
+        if not res.ok and res.exitCode == 2 {
+            rejPassed += 1;
+        }
+    }
+    test.checkInt("25 rejection fixtures found", 25, rejCount);
+    test.checkInt("all 25 rejection fixtures rejected by v2", 25, rejPassed);
+}
+
+/* 4. Cyclic imports & strict `pub import` barrels. */
+{
+    /* 4a. Valid mutual function cycle parses each file once and typechecks cleanly */
+    var mut s := v2Check.newCheckSession(root);
+    v2Check.setVirtualFile(mut s, "proj/a.lt",
+    "b := import \"./b\";\n" +
+    "{ Bool } := import \"type/bool\";\n" +
+    "{ Int } := import \"type/int\";\n" +
+    "pub even := fn(n: Int): Bool { if n == 0 { true } else { b.odd(n - 1) } };\n" +
+    "main := fn(): Bool { even(4) };\n");
+    v2Check.setVirtualFile(mut s, "proj/b.lt",
+    "a := import \"./a\";\n" +
+    "{ Bool } := import \"type/bool\";\n" +
+    "{ Int } := import \"type/int\";\n" +
+    "pub odd := fn(n: Int): Bool { if n == 0 { false } else { a.even(n - 1) } };\n");
+    rValid := v2Check.checkProject(mut s, "proj/a.lt", v2Check.CheckMode.ActiveAll);
+    test.check("mutual cyclic fn import passes: " + rValid.error, rValid.ok);
+
+    /* 4b. Infinite unboxed value record cycle across modules MUST be rejected */
+    var mut sRec := v2Check.newCheckSession(root);
+    v2Check.setVirtualFile(mut sRec, "cyc/a.lt",
+    "b := import \"./b\";\n" +
+    "pub RecA := record { inner: b.RecB; };\n");
+    v2Check.setVirtualFile(mut sRec, "cyc/b.lt",
+    "a := import \"./a\";\n" +
+    "pub RecB := record { back: a.RecA; };\n");
+    rRec := v2Check.checkProject(mut sRec, "cyc/a.lt", v2Check.CheckMode.ActiveAll);
+    test.check("cyclic unboxed record rejected", not rRec.ok and rRec.error.contains("cyclic"));
+
+    /* 4c. Cyclic constant initializer across modules MUST be rejected */
+    var mut sConst := v2Check.newCheckSession(root);
+    v2Check.setVirtualFile(mut sConst, "cc/a.lt",
+    "b := import \"./b\";\n" +
+    "pub X := b.Y + 1;\n");
+    v2Check.setVirtualFile(mut sConst, "cc/b.lt",
+    "a := import \"./a\";\n" +
+    "pub Y := a.X + 1;\n");
+    rConst := v2Check.checkProject(mut sConst, "cc/a.lt", v2Check.CheckMode.ActiveAll);
+    test.check("cyclic constant rejected", not rConst.ok and rConst.error.contains("cyclic"));
+
+    /* 4d. Strict `pub import` barrel: re-exports to importers, NO local scope injection inside barrel */
+    var mut sBarrel := v2Check.newCheckSession(root);
+    v2Check.setVirtualFile(mut sBarrel, "pkg/leaf.lt",
+    "{ Int } := import \"type/int\";\n" +
+    "pub answer := 42;\n" +
+    "pub addOne := fn(x: Int): Int { x + 1 };\n");
+    v2Check.setVirtualFile(mut sBarrel, "pkg/barrel.lt",
+    "pub import \"./leaf\";\n");
+    v2Check.setVirtualFile(mut sBarrel, "pkg/app.lt",
+    "{ answer, addOne } := import \"./barrel\";\n" +
+    "res := addOne(answer);\n");
+    rBarrel := v2Check.checkProject(mut sBarrel, "pkg/app.lt", v2Check.CheckMode.ActiveAll);
+    test.check("pub import barrel re-exports cleanly: " + rBarrel.error, rBarrel.ok);
+
+    var mut sBadBarrel := v2Check.newCheckSession(root);
+    v2Check.setVirtualFile(mut sBadBarrel, "pkg/leaf.lt", "pub answer := 42;\n");
+    v2Check.setVirtualFile(mut sBadBarrel, "pkg/barrel.lt",
+    "pub import \"./leaf\";\n" +
+    "localUse := answer;\n");
+    rBadBarrel := v2Check.checkProject(mut sBadBarrel, "pkg/barrel.lt", v2Check.CheckMode.ActiveAll);
+    test.check("pub import does NOT inject into barrel local scope", not rBadBarrel.ok and rBadBarrel.error.contains("unknown value answer"));
+}
+
+/* 5. Controlled demand-driven stdlib checking vs ActiveAll checking. */
+{
+    srcWithDeadErr :=
+    "io := import \"core/io\";\n" +
+    "{ Int } := import \"type/int\";\n" +
+    "unusedBad := fn(): Int { \"not an int\" };\n" +
+    "io.outputLine(1);\n";
+    var mut sActive := v2Check.newCheckSession(root);
+    v2Check.setVirtualFile(mut sActive, "dd/main.lts", srcWithDeadErr);
+    rAct := v2Check.checkProject(mut sActive, "dd/main.lts", v2Check.CheckMode.ActiveAll);
+    test.check("ActiveAll catches type error in unused project fn", not rAct.ok);
+
+    var mut sLazy := v2Check.newCheckSession(root);
+    v2Check.setVirtualFile(mut sLazy, "dd/main.lts", srcWithDeadErr);
+    rLazy := v2Check.checkProject(mut sLazy, "dd/main.lts", v2Check.CheckMode.DemandOnly);
+    test.check("DemandOnly skips unused fn & stdlib decls: " + rLazy.error, rLazy.ok and rLazy.demandOnlyDeclsSkipped > 0);
+}
+
+/* 6. Contextual dot expressions & type-attached computed `property` desugaring. */
+{
+    propSrc :=
+    "io := import \"core/io\";\n" +
+    "{ Unit } := import \"type/unit\";\n" +
+    "{ Bool } := import \"type/bool\";\n" +
+    "{ Int } := import \"type/int\";\n" +
+    "{ Float } := import \"type/float\";\n" +
+    "Color := enum { Red; Green; Blue; };\n" +
+    "Temperature := record { kelvin: Float; };\n" +
+    "Temperature.zero := fn(): Self { Temperature { kelvin = 273.15 } };\n" +
+    "Temperature.celsius := property: Float {\n" +
+    "    get := fn(t: Self): Float { t.kelvin - 273.15 };\n" +
+    "    set := fn(t: mut Self, c: Float): Unit { t.kelvin = c + 273.15 };\n" +
+    "};\n" +
+    "Temperature.ro := property: Float {\n" +
+    "    get := fn(t: Self): Float { t.kelvin };\n" +
+    "};\n" +
+    "HasCelsius := interface {\n" +
+    "    celsius: property: Float { get; set; };\n" +
+    "};\n" +
+    "Pair := alias (a: Int, b: Int);\n" +
+    "Pair.total := property: Int { get := fn(p: Self): Int { p.a + p.b }; };\n" +
+    "describe := fn(c: Color): Int {\n" +
+    "    match c { .Red { 1 } .Green { 2 } .Blue { 3 } }\n" +
+    "};\n" +
+    "var mut t: Temperature = .zero();\n" +
+    "c1 := t.celsius;\n" +
+    "t.celsius = 25.0;\n" +
+    "t.celsius += 5.0;\n" +
+    "getter := Temperature.celsius.get;\n" +
+    "setter := Temperature.celsius.set;\n" +
+    "c2 := getter(t);\n" +
+    "io.outputLine(c1, c2, describe(.Red));\n";
+    rProp := v2Check.checkSingleSource(root, "prop/ok.lts", propSrc);
+    test.check("contextual dot + property program passes: " + rProp.error, rProp.ok);
+
+    var sawGet := false;
+    var sawSet := false;
+    var sawCompound := false;
+    var sawFirstGet := false;
+    var sawFirstSet := false;
+    loop rProp.desugaredProperties as dp {
+        if dp.accessKind == "get" and dp.targetCall == "Temperature.celsius.get" { sawGet = true; }
+        if dp.accessKind == "set" and dp.targetCall == "Temperature.celsius.set" { sawSet = true; }
+        if dp.accessKind == "compound" and dp.targetCall == "Temperature.celsius.set" { sawCompound = true; }
+        if dp.accessKind == "first_class_get" { sawFirstGet = true; }
+        if dp.accessKind == "first_class_set" { sawFirstSet = true; }
+    }
+    test.check("property read desugared to Temperature.celsius.get", sawGet);
+    test.check("property write desugared to Temperature.celsius.set", sawSet);
+    test.check("property compound += desugared", sawCompound);
+    test.check("first-class Temperature.celsius.get resolved", sawFirstGet);
+    test.check("first-class Temperature.celsius.set resolved", sawFirstSet);
+
+    /* Reject write to read-only property */
+    roErr := v2Check.checkSingleSource(root, "prop/ro.lts",
+    "{ Float } := import \"type/float\";\n" +
+    "T := record { k: Float; };\n" +
+    "T.ro := property: Float { get := fn(x: Self): Float { x.k }; };\n" +
+    "var mut t := T { k = 1.0 };\n" +
+    "t.ro = 2.0;\n");
+    test.check("writing read-only property rejected", not roErr.ok and roErr.error.contains("read-only"));
+
+    /* Reject mut location grant to property */
+    grantErr := v2Check.checkSingleSource(root, "prop/grant.lts",
+    "{ Unit } := import \"type/unit\";\n" +
+    "{ Float } := import \"type/float\";\n" +
+    "T := record { k: Float; };\n" +
+    "T.c := property: Float { get := fn(x: Self): Float { x.k }; };\n" +
+    "bump := fn(x: mut Float): Unit { x += 1.0 };\n" +
+    "var mut t := T { k = 1.0 };\n" +
+    "bump(mut t.c);\n");
+    test.check("mut location grant to property rejected", not grantErr.ok and grantErr.error.contains("location"));
+
+    /* Reject match pattern targeting computed property */
+    matchErr := v2Check.checkSingleSource(root, "prop/match.lts",
+    "{ Float } := import \"type/float\";\n" +
+    "T := record { k: Float; };\n" +
+    "T.c := property: Float { get := fn(x: Self): Float { x.k }; };\n" +
+    "t := T { k = 1.0 };\n" +
+    "x := match t { { c = v } { v } };\n");
+    test.check("matching on computed property rejected", not matchErr.ok and matchErr.error.contains("computed property"));
+}
+
+/* 7. 3-layer incremental cache & early cutoff on body-only edit. */
+{
+    var mut s := v2Check.newCheckSession(root);
+    depV1 :=
+    "{ Int } := import \"type/int\";\n" +
+    "pub calc := fn(a: Int, b: Int): Int { a + b };\n";
+    appSrc :=
+    "dep := import \"./dep\";\n" +
+    "{ Int } := import \"type/int\";\n" +
+    "x: Int = 3;\n" +
+    "y: Int = 4;\n" +
+    "mainVal := dep.calc(x, y);\n";
+    v2Check.setVirtualFile(mut s, "inc/dep.lt", depV1);
+    v2Check.setVirtualFile(mut s, "inc/app.lt", appSrc);
+
+    r1 := v2Check.checkProject(mut s, "inc/app.lt", v2Check.CheckMode.ActiveAll);
+    test.check("inc run 1 ok: " + r1.error, r1.ok);
+    test.checkInt("inc run 1 checkMisses=1", 1, r1.checkMisses);
+    missesAfter1 := r1.astMisses;
+
+    /* Run 2: identical sources -> Layer 1 AST cache hit + Layer 3 check hit */
+    r2 := v2Check.checkProject(mut s, "inc/app.lt", v2Check.CheckMode.ActiveAll);
+    test.check("inc run 2 ok", r2.ok);
+    test.checkInt("inc run 2 zero new AST parses", missesAfter1, r2.astMisses);
+    test.check("inc run 2 Layer 1 AST cache hits increased", r2.astHits > r1.astHits);
+    test.checkInt("inc run 2 checkHits=1", 1, r2.checkHits);
+
+    /* Run 3: body-only edit + private helper added in dep.lt -> interfaceHash unchanged -> Layer 2 early cutoff! */
+    depV2BodyOnly :=
+    "{ Int } := import \"type/int\";\n" +
+    "helper := fn(z: Int): Int { z * 2 };\n" +
+    "pub calc := fn(a: Int, b: Int): Int { helper(a) + b - a };\n";
+    v2Check.setVirtualFile(mut s, "inc/dep.lt", depV2BodyOnly);
+    r3 := v2Check.checkProject(mut s, "inc/app.lt", v2Check.CheckMode.ActiveAll);
+    test.check("inc run 3 ok", r3.ok);
+    test.checkInt("inc run 3 early cutoff hit", 1, r3.earlyCutoffHits);
+    test.checkInt("inc run 3 downstream checkedDecls skipped", 0, r3.checkedDecls);
+    test.checkText("inc run 3 Layer 3 artifactKey unchanged across body-only edit", r1.artifactKey, r3.artifactKey);
+
+    /* Run 4: public signature edit in dep.lt -> ifaceHash & artifactKey change -> downstream re-checked! */
+    depV3SigChange :=
+    "{ Float } := import \"type/float\";\n" +
+    "pub calc := fn(a: Float, b: Float): Float { a + b };\n";
+    v2Check.setVirtualFile(mut s, "inc/dep.lt", depV3SigChange);
+    r4 := v2Check.checkProject(mut s, "inc/app.lt", v2Check.CheckMode.ActiveAll);
+    test.check("inc run 4 artifactKey changed on signature edit", r4.artifactKey =!= r1.artifactKey);
+    test.checkInt("inc run 4 downstream re-check triggered (checkMisses=2)", 2, r4.checkMisses);
+    test.check("inc run 4 catches mismatched call after signature change", not r4.ok);
+}
+
+/* 8. CLI smoke test via `./bin/lite check --frontend=v2` (and `--dump-tokens` / `--dump-ast`). */
+{
+    tmpRes := fs.makeTempDir("lite-v2-cli-");
+    test.check("cli tmp dir", tmpRes.ok);
+    tmpDir := tmpRes.path;
+    okFile := path.join(tmpDir, "ok.lts");
+    badFile := path.join(tmpDir, "bad.lts");
+    test.check("write ok.lts", fs.writeText(okFile, "io := import \"core/io\"; x := 40 + 2; io.outputLine(x);\n").ok);
+    test.check("write bad.lts", fs.writeText(badFile, "x := 1 + \"oops\";\n").ok);
+
+    emptyEnv: List<String> = [];
+    rTok := proc.run(path.join(root, "bin/lite"), ["check", "--frontend=v2", "--dump-tokens", okFile], root, emptyEnv, true, "");
+    test.checkInt("cli --dump-tokens exit 0: " + rTok.stderr, 0, rTok.status);
+    test.check("cli --dump-tokens prints tokens", rTok.stdout.contains("Keyword 1:7 import"));
+
+    rAst := proc.run(path.join(root, "bin/lite"), ["check", "--frontend=v2", "--dump-ast", okFile], root, emptyEnv, true, "");
+    test.checkInt("cli --dump-ast exit 0: " + rAst.stderr, 0, rAst.status);
+    test.check("cli --dump-ast prints Decl", rAst.stdout.contains("Decl#1 Value x"));
+
+    rOk := proc.run(path.join(root, "bin/lite"), ["check", "--frontend=v2", okFile], root, emptyEnv, true, "");
+    test.checkInt("cli --frontend=v2 valid file exit 0: " + rOk.stderr, 0, rOk.status);
+
+    rBad := proc.run(path.join(root, "bin/lite"), ["check", "--frontend=v2", badFile], root, emptyEnv, true, "");
+    test.checkInt("cli --frontend=v2 invalid file exit 2", 2, rBad.status);
+    test.check("cli --frontend=v2 invalid stderr reports error", rBad.stderr.contains("cannot mix"));
+
+    _rm := fs.remove(tmpDir);
+}

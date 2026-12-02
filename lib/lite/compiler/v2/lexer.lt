@@ -1,0 +1,725 @@
+/* Full-language single-pass lexer for the LiteScript v2 frontend:
+   - Line comments (`// ...`), nested block comments (`/* ... */`), doc comments (`/** ... */`), and raw fenced comments (`/*# ... #*/`)
+   - Comment attachment to following tokens
+   - Pre-matched bracket spans (`()`, `{}`, `[]`) in a single O(N) pass
+   - Full numeric, string, escape, identifier, keyword, and multi-char symbol coverage. */
+
+tb := import "core/text-builder";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+_fmt := import "type/formattable";
+
+/** Lexical token classification. */
+pub TokenKind := enum {
+    Name;
+    Keyword;
+    Int;
+    Float;
+    String;
+    Bool;
+    Symbol;
+    EOF;
+};
+
+/** Canonical display name for `k`. */
+pub TokenKind.name := fn(k: Self): String {
+    match k {
+        .Name { "Name" }
+        .Keyword { "Keyword" }
+        .Int { "Int" }
+        .Float { "Float" }
+        .String { "String" }
+        .Bool { "Bool" }
+        .Symbol { "Symbol" }
+        .EOF { "EOF" }
+    }
+};
+
+/** Comment classification preserved for formatting and docgen. */
+pub CommentKind := enum {
+    Line;
+    Block;
+    Doc;
+    Raw;
+};
+
+/** Canonical display name for `c`. */
+pub CommentKind.name := fn(c: Self): String {
+    match c {
+        .Line { "Line" }
+        .Block { "Block" }
+        .Doc { "Doc" }
+        .Raw { "Raw" }
+    }
+};
+
+/** One lexical comment record with attachment index to the following token. */
+pub Comment := record {
+    kind: CommentKind;
+    text: String;
+    offset: Int;
+    endOffset: Int;
+    line: Int;
+    column: Int;
+    attachedToken: Int;
+};
+
+/** One lexical token with matched bracket partner index (`matchIdx`) and attached leading comments. */
+pub Token := record {
+    kind: TokenKind;
+    text: String;
+    rawText: String;
+    offset: Int;
+    endOffset: Int;
+    line: Int;
+    column: Int;
+    matchIdx: Int;
+    firstComment: Int;
+    commentCount: Int;
+};
+
+/** Complete single-pass tokenization result. */
+pub LexResult := record {
+    ok: Bool;
+    error: String;
+    errorOffset: Int;
+    errorLine: Int;
+    errorColumn: Int;
+    tokens: List<Token>;
+    comments: List<Comment>;
+};
+
+makeLexError := fn(msg: String, off: Int, ln: Int, col: Int, tokens: List<Token>, comments: List<Comment>): LexResult {
+    LexResult { ok = false, error = msg, errorOffset = off, errorLine = ln, errorColumn = col, tokens = tokens, comments = comments }
+};
+
+isWhitespaceChar := fn(ch: String): Bool {
+    ch == " " or ch == "\t" or ch == "\r" or ch == "\n"
+};
+
+isHexDigit := fn(ch: String): Bool {
+    (ch >= "0" and ch <= "9") or (ch >= "a" and ch <= "f") or (ch >= "A" and ch <= "F")
+};
+
+hexVal := fn(ch: String): Int {
+    if ch >= "0" and ch <= "9" { return ch.digitValue(); }
+    if ch == "a" or ch == "A" { return 10; }
+    if ch == "b" or ch == "B" { return 11; }
+    if ch == "c" or ch == "C" { return 12; }
+    if ch == "d" or ch == "D" { return 13; }
+    if ch == "e" or ch == "E" { return 14; }
+    15
+};
+
+isOctDigit := fn(ch: String): Bool {
+    ch >= "0" and ch <= "7"
+};
+
+isBinDigit := fn(ch: String): Bool {
+    ch == "0" or ch == "1"
+};
+
+/** True for reserved keywords in the v2 grammar. Contextual keywords stay `Name`. */
+pub isKeyword := fn(word: String): Bool {
+    word == "pub" or word == "var" or word == "mut" or word == "fn" or word == "loop" or
+    word == "break" or word == "continue" or word == "return" or word == "if" or
+    word == "else" or word == "then" or word == "finally" or word == "match" or
+    word == "do" or word == "comptime" or word == "import" or word == "using" or
+    word == "record" or word == "enum" or
+    word == "and" or word == "or" or word == "not"
+};
+
+isSingleSymbol := fn(ch: String): Bool {
+    ch == "(" or ch == ")" or ch == "{" or ch == "}" or ch == "[" or ch == "]" or
+    ch == "," or ch == ";" or ch == ":" or ch == "." or ch == "?" or ch == "!" or
+    ch == "=" or ch == "+" or ch == "-" or ch == "*" or ch == "/" or ch == "%" or
+    ch == "<" or ch == ">" or ch == "|" or ch == "&" or ch == "^" or ch == "~" or
+    ch == "@" or ch == "#"
+};
+
+readSymbol := fn(source: String, pos: Int): String {
+    /* 3-char symbols */
+    if source.startsWithAt(pos, "=!=") { return "=!="; }
+    if source.startsWithAt(pos, "<!=") { return "<!="; }
+    if source.startsWithAt(pos, ">!=") { return ">!="; }
+    if source.startsWithAt(pos, ":/=") { return ":/="; }
+    if source.startsWithAt(pos, ":%=") { return ":%="; }
+    if source.startsWithAt(pos, "**=") { return "**="; }
+    if source.startsWithAt(pos, "...") { return "..."; }
+    if source.startsWithAt(pos, "..=") { return "..="; }
+    /* 2-char symbols */
+    if source.startsWithAt(pos, "..") { return ".."; }
+    if source.startsWithAt(pos, ":=") { return ":="; }
+    if source.startsWithAt(pos, "==") { return "=="; }
+    if source.startsWithAt(pos, "<=") { return "<="; }
+    if source.startsWithAt(pos, ">=") { return ">="; }
+    if source.startsWithAt(pos, "<!") { return "<!"; }
+    if source.startsWithAt(pos, ">!") { return ">!"; }
+    if source.startsWithAt(pos, ":/") { return ":/"; }
+    if source.startsWithAt(pos, ":%") { return ":%"; }
+    if source.startsWithAt(pos, "+=") { return "+="; }
+    if source.startsWithAt(pos, "-=") { return "-="; }
+    if source.startsWithAt(pos, "*=") { return "*="; }
+    if source.startsWithAt(pos, "/=") { return "/="; }
+    if source.startsWithAt(pos, "%=") { return "%="; }
+    if source.startsWithAt(pos, "**") { return "**"; }
+    if source.startsWithAt(pos, "->") { return "->"; }
+    if source.startsWithAt(pos, "=>") { return "=>"; }
+    if source.startsWithAt(pos, "::") { return "::"; }
+    if source.startsWithAt(pos, "&&") { return "&&"; }
+    if source.startsWithAt(pos, "||") { return "||"; }
+    ch := source.at(pos);
+    if isSingleSymbol(ch) { return ch; }
+    ""
+};
+
+rawFenceLength := fn(source: String, pos: Int): Int {
+    if not source.startsWithAt(pos, "/*") { return 0; }
+    size := source.length();
+    var idx := pos + 2;
+    var count := 0;
+    loop idx < size and source.at(idx) == "#" {
+        count = count + 1;
+        idx = idx + 1;
+    }
+    count
+};
+
+skipRawCommentBody := fn(source: String, pos: Int, fence: Int): (ok: Bool, endPos: Int) {
+    size := source.length();
+    var cursor := pos + 2 + fence;
+    loop cursor < size {
+        if source.at(cursor) == "#" {
+            runStart := cursor;
+            var runEnd := cursor;
+            loop runEnd < size and source.at(runEnd) == "#" {
+                runEnd = runEnd + 1;
+            }
+            if runEnd - runStart == fence and source.startsWithAt(runEnd, "*/") {
+                return (ok = true, endPos = runEnd + 2);
+            }
+            cursor = runEnd;
+        } else {
+            cursor = cursor + 1;
+        }
+    }
+    (ok = false, endPos = size)
+};
+
+skipBlockCommentBody := fn(source: String, pos: Int): (ok: Bool, isRaw: Bool, endPos: Int, errorMsg: String) {
+    size := source.length();
+    fence := rawFenceLength(source, pos);
+    if fence > 0 {
+        rawRes := skipRawCommentBody(source, pos, fence);
+        if not rawRes.ok {
+            return (ok = false, isRaw = true, endPos = pos, errorMsg = "unterminated raw comment");
+        }
+        return (ok = true, isRaw = true, endPos = rawRes.endPos, errorMsg = "");
+    }
+    var cursor := pos + 2;
+    var depth := 1;
+    loop depth > 0 {
+        if cursor >= size {
+            return (ok = false, isRaw = false, endPos = pos, errorMsg = "unterminated comment");
+        }
+        if source.startsWithAt(cursor, "/*") {
+            innerFence := rawFenceLength(source, cursor);
+            if innerFence > 0 {
+                innerRes := skipRawCommentBody(source, cursor, innerFence);
+                if not innerRes.ok {
+                    return (ok = false, isRaw = false, endPos = cursor, errorMsg = "unterminated raw comment");
+                }
+                cursor = innerRes.endPos;
+            } else {
+                depth = depth + 1;
+                cursor = cursor + 2;
+            }
+        } else if source.startsWithAt(cursor, "*/") {
+            depth = depth - 1;
+            cursor = cursor + 2;
+        } else {
+            cursor = cursor + 1;
+        }
+    }
+    (ok = true, isRaw = false, endPos = cursor, errorMsg = "")
+};
+
+scanStringToken := fn(source: String, pos: Int, ln: Int, col: Int): (ok: Bool, text: String, endPos: Int, errMsg: String, errOff: Int, errLn: Int, errCol: Int) {
+    size := source.length();
+    var cursor := pos + 1;
+    var curLn := ln;
+    var curCol := col + 1;
+    mut out: tb.TextBuilder;
+    loop true {
+        if cursor >= size {
+            return (ok = false, text = "", endPos = pos, errMsg = "unterminated string literal", errOff = pos, errLn = ln, errCol = col);
+        }
+        ch := source.at(cursor);
+        if ch == "\"" {
+            return (ok = true, text = out.build(), endPos = cursor + 1, errMsg = "", errOff = 0, errLn = 0, errCol = 0);
+        }
+        if ch == "\\" {
+            escOff := cursor;
+            escLn := curLn;
+            escCol := curCol;
+            cursor = cursor + 1;
+            curCol = curCol + 1;
+            if cursor >= size {
+                return (ok = false, text = "", endPos = escOff, errMsg = "unterminated string escape", errOff = escOff, errLn = escLn, errCol = escCol);
+            }
+            esc := source.at(cursor);
+            if esc == "n" {
+                mut out.append("\n");
+                cursor = cursor + 1;
+                curCol = curCol + 1;
+            } else if esc == "t" {
+                mut out.append("\t");
+                cursor = cursor + 1;
+                curCol = curCol + 1;
+            } else if esc == "r" {
+                mut out.append("\r");
+                cursor = cursor + 1;
+                curCol = curCol + 1;
+            } else if esc == "\"" {
+                mut out.append("\"");
+                cursor = cursor + 1;
+                curCol = curCol + 1;
+            } else if esc == "\\" {
+                mut out.append("\\");
+                cursor = cursor + 1;
+                curCol = curCol + 1;
+            } else if esc == "0" {
+                zRes := String.fromCodePoint(0);
+                if zRes.ok { mut out.append(zRes.text); }
+                cursor = cursor + 1;
+                curCol = curCol + 1;
+            } else if esc == "x" {
+                if cursor + 2 >= size or not isHexDigit(source.at(cursor + 1)) or not isHexDigit(source.at(cursor + 2)) {
+                    return (ok = false, text = "", endPos = escOff, errMsg = "invalid hex escape \\x", errOff = escOff, errLn = escLn, errCol = escCol);
+                }
+                cp := hexVal(source.at(cursor + 1)) * 16 + hexVal(source.at(cursor + 2));
+                cpRes := String.fromCodePoint(cp);
+                if not cpRes.ok {
+                    return (ok = false, text = "", endPos = escOff, errMsg = "invalid unicode code point in \\x escape", errOff = escOff, errLn = escLn, errCol = escCol);
+                }
+                mut out.append(cpRes.text);
+                cursor = cursor + 3;
+                curCol = curCol + 3;
+            } else if esc == "u" {
+                if cursor + 1 >= size or source.at(cursor + 1) =!= "{" {
+                    return (ok = false, text = "", endPos = escOff, errMsg = "expected '{' after \\u", errOff = escOff, errLn = escLn, errCol = escCol);
+                }
+                var uCur := cursor + 2;
+                var code := 0;
+                var digits := 0;
+                loop uCur < size and isHexDigit(source.at(uCur)) and digits < 6 {
+                    code = code * 16 + hexVal(source.at(uCur));
+                    digits = digits + 1;
+                    uCur = uCur + 1;
+                }
+                if digits == 0 or uCur >= size or source.at(uCur) =!= "}" {
+                    return (ok = false, text = "", endPos = escOff, errMsg = "invalid unicode escape \\u{...}", errOff = escOff, errLn = escLn, errCol = escCol);
+                }
+                cpRes := String.fromCodePoint(code);
+                if not cpRes.ok {
+                    return (ok = false, text = "", endPos = escOff, errMsg = "invalid unicode code point in \\u{...}", errOff = escOff, errLn = escLn, errCol = escCol);
+                }
+                mut out.append(cpRes.text);
+                step := (uCur + 1) - (cursor - 1);
+                cursor = uCur + 1;
+                curCol = escCol + step;
+            } else {
+                return (ok = false, text = "", endPos = escOff, errMsg = "unsupported string escape \\" + esc, errOff = escOff, errLn = escLn, errCol = escCol);
+            }
+        } else {
+            mut out.append(ch);
+            if ch == "\n" {
+                curLn = curLn + 1;
+                curCol = 1;
+            } else {
+                curCol = curCol + 1;
+            }
+            cursor = cursor + 1;
+        }
+    }
+    (ok = false, text = "", endPos = pos, errMsg = "unterminated string literal", errOff = pos, errLn = ln, errCol = col)
+};
+
+stripUnderscores := fn(raw: String): String {
+    if raw.indexOf("_", 0) < 0 { return raw; }
+    mut b: tb.TextBuilder;
+    var i := 0;
+    n := raw.length();
+    loop i < n {
+        ch := raw.at(i);
+        if ch =!= "_" { mut b.append(ch); }
+        i = i + 1;
+    }
+    b.build()
+};
+
+matchingCloser := fn(openSym: String): String {
+    if openSym == "(" { ")" }
+    else if openSym == "{" { "}" }
+    else { "]" }
+};
+
+/** Tokenizes `source` in a single pass with attached comments and pre-matched bracket indices. */
+pub tokenize := fn(source: String): LexResult {
+    size := source.length();
+    mut tokens: List<Token> = [];
+    mut comments: List<Comment> = [];
+    mut bracketStack: List<(tokIdx: Int, opener: String)> = [];
+
+    var pos := 0;
+    var line := 1;
+    var lineStart := 0;
+    var pendingFirstComment := -1;
+    var pendingCommentCount := 0;
+
+    loop pos < size {
+        ch := source.at(pos);
+        col := pos - lineStart + 1;
+
+        /* 1. Whitespace */
+        if isWhitespaceChar(ch) {
+            if ch == "\n" {
+                line = line + 1;
+                lineStart = pos + 1;
+            }
+            pos = pos + 1;
+        } else if ch == "/" and source.startsWithAt(pos, "//") {
+            /* 2. Line comment `// ...` */
+            startPos := pos;
+            startLine := line;
+            startCol := col;
+            var cur := pos + 2;
+            loop cur < size and source.at(cur) =!= "\n" and source.at(cur) =!= "\r" {
+                cur = cur + 1;
+            }
+            cIdx := comments.length();
+            if pendingCommentCount == 0 { pendingFirstComment = cIdx; }
+            pendingCommentCount = pendingCommentCount + 1;
+            mut comments.pushBack(Comment {
+                kind = CommentKind.Line,
+                text = source.slice(startPos, cur),
+                offset = startPos,
+                endOffset = cur,
+                line = startLine,
+                column = startCol,
+                attachedToken = tokens.length()
+            });
+            pos = cur;
+        } else if ch == "/" and source.startsWithAt(pos, "/*") {
+            /* 3. Nested / doc / raw block comments */
+            startPos := pos;
+            startLine := line;
+            startCol := col;
+            bRes := skipBlockCommentBody(source, pos);
+            if not bRes.ok {
+                return makeLexError(bRes.errorMsg, startPos, startLine, startCol, tokens, comments);
+            }
+            endPos := bRes.endPos;
+            cKind: CommentKind = if bRes.isRaw {
+                CommentKind.Raw
+            } else if endPos - startPos >= 5 and source.startsWithAt(startPos, "/**") and not source.startsWithAt(startPos, "/**/") {
+                CommentKind.Doc
+            } else {
+                CommentKind.Block
+            };
+            cIdx := comments.length();
+            if pendingCommentCount == 0 { pendingFirstComment = cIdx; }
+            pendingCommentCount = pendingCommentCount + 1;
+            mut comments.pushBack(Comment {
+                kind = cKind,
+                text = source.slice(startPos, endPos),
+                offset = startPos,
+                endOffset = endPos,
+                line = startLine,
+                column = startCol,
+                attachedToken = tokens.length()
+            });
+            var scan := startPos;
+            loop scan < endPos {
+                if source.at(scan) == "\n" {
+                    line = line + 1;
+                    lineStart = scan + 1;
+                }
+                scan = scan + 1;
+            }
+            pos = endPos;
+        } else if ch == "\"" {
+            /* 4. String literals */
+            startPos := pos;
+            startLine := line;
+            startCol := col;
+            sRes := scanStringToken(source, startPos, startLine, startCol);
+            if not sRes.ok {
+                return makeLexError(sRes.errMsg, sRes.errOff, sRes.errLn, sRes.errCol, tokens, comments);
+            }
+            endPos := sRes.endPos;
+            rawTxt := source.slice(startPos, endPos);
+            mut tokens.pushBack(Token {
+                kind = TokenKind.String,
+                text = sRes.text,
+                rawText = rawTxt,
+                offset = startPos,
+                endOffset = endPos,
+                line = startLine,
+                column = startCol,
+                matchIdx = -1,
+                firstComment = pendingFirstComment,
+                commentCount = pendingCommentCount
+            });
+            pendingFirstComment = -1;
+            pendingCommentCount = 0;
+            var scan := startPos;
+            loop scan < endPos {
+                if source.at(scan) == "\n" {
+                    line = line + 1;
+                    lineStart = scan + 1;
+                }
+                scan = scan + 1;
+            }
+            pos = endPos;
+        } else if ch.isDigit() {
+            /* 5. Numeric literals: 0x/0b/0o, decimal, floats, exponents, underscores */
+            startPos := pos;
+            startLine := line;
+            startCol := col;
+            var cursor := pos;
+            var isFloat := false;
+
+            if ch == "0" and cursor + 1 < size and (source.at(cursor + 1) == "x" or source.at(cursor + 1) == "X") {
+                cursor = cursor + 2;
+                var digits := 0;
+                loop cursor < size and (isHexDigit(source.at(cursor)) or source.at(cursor) == "_") {
+                    if source.at(cursor) =!= "_" { digits = digits + 1; }
+                    cursor = cursor + 1;
+                }
+                if digits == 0 {
+                    return makeLexError("expected hexadecimal digits after 0x", startPos, startLine, startCol, tokens, comments);
+                }
+            } else if ch == "0" and cursor + 1 < size and (source.at(cursor + 1) == "b" or source.at(cursor + 1) == "B") {
+                cursor = cursor + 2;
+                var digits := 0;
+                loop cursor < size and (isBinDigit(source.at(cursor)) or source.at(cursor) == "_") {
+                    if source.at(cursor) =!= "_" { digits = digits + 1; }
+                    cursor = cursor + 1;
+                }
+                if digits == 0 {
+                    return makeLexError("expected binary digits after 0b", startPos, startLine, startCol, tokens, comments);
+                }
+            } else if ch == "0" and cursor + 1 < size and (source.at(cursor + 1) == "o" or source.at(cursor + 1) == "O") {
+                cursor = cursor + 2;
+                var digits := 0;
+                loop cursor < size and (isOctDigit(source.at(cursor)) or source.at(cursor) == "_") {
+                    if source.at(cursor) =!= "_" { digits = digits + 1; }
+                    cursor = cursor + 1;
+                }
+                if digits == 0 {
+                    return makeLexError("expected octal digits after 0o", startPos, startLine, startCol, tokens, comments);
+                }
+            } else {
+                loop cursor < size and (source.at(cursor).isDigit() or source.at(cursor) == "_") {
+                    cursor = cursor + 1;
+                }
+                /* Consume decimal fraction only when '.' is followed by a digit (avoids 0..10 and tuple.0). */
+                if cursor + 1 < size and source.at(cursor) == "." and source.at(cursor + 1).isDigit() {
+                    isFloat = true;
+                    cursor = cursor + 1;
+                    loop cursor < size and (source.at(cursor).isDigit() or source.at(cursor) == "_") {
+                        cursor = cursor + 1;
+                    }
+                }
+                if cursor < size and (source.at(cursor) == "e" or source.at(cursor) == "E") {
+                    isFloat = true;
+                    expPos := cursor;
+                    cursor = cursor + 1;
+                    if cursor < size and (source.at(cursor) == "+" or source.at(cursor) == "-") {
+                        cursor = cursor + 1;
+                    }
+                    var expDigits := 0;
+                    loop cursor < size and (source.at(cursor).isDigit() or source.at(cursor) == "_") {
+                        if source.at(cursor) =!= "_" { expDigits = expDigits + 1; }
+                        cursor = cursor + 1;
+                    }
+                    if expDigits == 0 {
+                        return makeLexError("expected exponent digits", expPos, startLine, expPos - lineStart + 1, tokens, comments);
+                    }
+                }
+            }
+
+            rawNum := source.slice(startPos, cursor);
+            cleanNum := stripUnderscores(rawNum);
+            tokKind: TokenKind = if isFloat { TokenKind.Float } else { TokenKind.Int };
+            mut tokens.pushBack(Token {
+                kind = tokKind,
+                text = cleanNum,
+                rawText = rawNum,
+                offset = startPos,
+                endOffset = cursor,
+                line = startLine,
+                column = startCol,
+                matchIdx = -1,
+                firstComment = pendingFirstComment,
+                commentCount = pendingCommentCount
+            });
+            pendingFirstComment = -1;
+            pendingCommentCount = 0;
+            pos = cursor;
+        } else if ch.isNameStart() or (ch == "$" and pos + 1 < size and source.at(pos + 1).isNameStart()) {
+            /* 6. Identifiers, $intrinsic/$hook names, Bool literals, and Keywords */
+            startPos := pos;
+            startLine := line;
+            startCol := col;
+            nameCursor := if ch == "$" { pos + 1 } else { pos };
+            endPos := source.skipName(nameCursor);
+            word := source.slice(startPos, endPos);
+            tokKind: TokenKind = if word == "true" or word == "false" {
+                TokenKind.Bool
+            } else if isKeyword(word) {
+                TokenKind.Keyword
+            } else {
+                TokenKind.Name
+            };
+            mut tokens.pushBack(Token {
+                kind = tokKind,
+                text = word,
+                rawText = word,
+                offset = startPos,
+                endOffset = endPos,
+                line = startLine,
+                column = startCol,
+                matchIdx = -1,
+                firstComment = pendingFirstComment,
+                commentCount = pendingCommentCount
+            });
+            pendingFirstComment = -1;
+            pendingCommentCount = 0;
+            pos = endPos;
+        } else {
+            /* 7. Symbols & bracket pre-matching */
+            sym := readSymbol(source, pos);
+            if sym == "" {
+                return makeLexError("unexpected character '" + ch + "'", pos, line, col, tokens, comments);
+            }
+            tokIdx := tokens.length();
+            var matchPartner := -1;
+            if sym == "(" or sym == "{" or sym == "[" {
+                mut bracketStack.pushBack((tokIdx = tokIdx, opener = sym));
+            } else if sym == ")" or sym == "}" or sym == "]" {
+                if bracketStack.length() > 0 {
+                    top := bracketStack[bracketStack.length() - 1];
+                    if matchingCloser(top.opener) == sym {
+                        _pop := mut bracketStack.popBack();
+                        matchPartner = top.tokIdx;
+                        openTok := tokens[top.tokIdx];
+                        mut tokens.setAt(top.tokIdx, Token {
+                            kind = openTok.kind,
+                            text = openTok.text,
+                            rawText = openTok.rawText,
+                            offset = openTok.offset,
+                            endOffset = openTok.endOffset,
+                            line = openTok.line,
+                            column = openTok.column,
+                            matchIdx = tokIdx,
+                            firstComment = openTok.firstComment,
+                            commentCount = openTok.commentCount
+                        });
+                    }
+                }
+            }
+            endPos := pos + sym.length();
+            mut tokens.pushBack(Token {
+                kind = TokenKind.Symbol,
+                text = sym,
+                rawText = sym,
+                offset = pos,
+                endOffset = endPos,
+                line = line,
+                column = col,
+                matchIdx = matchPartner,
+                firstComment = pendingFirstComment,
+                commentCount = pendingCommentCount
+            });
+            pendingFirstComment = -1;
+            pendingCommentCount = 0;
+            pos = endPos;
+        }
+    }
+
+    eofCol := size - lineStart + 1;
+    mut tokens.pushBack(Token {
+        kind = TokenKind.EOF,
+        text = "",
+        rawText = "",
+        offset = size,
+        endOffset = size,
+        line = line,
+        column = eofCol,
+        matchIdx = -1,
+        firstComment = pendingFirstComment,
+        commentCount = pendingCommentCount
+    });
+    LexResult { ok = true, error = "", errorOffset = 0, errorLine = 0, errorColumn = 0, tokens = tokens, comments = comments }
+};
+
+/** Escapes decoded token text for deterministic dumps. */
+escapeDumpText := fn(value: String): String {
+    mut b: tb.TextBuilder;
+    var i := 0;
+    n := value.length();
+    loop i < n {
+        ch := value.at(i);
+        if ch == "\\" { mut b.append("\\\\"); }
+        else if ch == "\n" { mut b.append("\\n"); }
+        else if ch == "\r" { mut b.append("\\r"); }
+        else if ch == "\t" { mut b.append("\\t"); }
+        else { mut b.append(ch); }
+        i = i + 1;
+    }
+    b.build()
+};
+
+/** Formats tokens and attached comments as deterministic human-readable text (`--dump-tokens`). */
+pub dumpTokens := fn(res: LexResult): String {
+    mut b: tb.TextBuilder;
+    if not res.ok {
+        mut b.append("ERROR ");
+        mut b.append(res.errorLine.toText());
+        mut b.append(":");
+        mut b.append(res.errorColumn.toText());
+        mut b.append(": ");
+        mut b.append(res.error);
+        mut b.append("\n");
+        return b.build();
+    }
+    var i := 0;
+    n := res.tokens.length();
+    loop i < n {
+        tok := res.tokens[i];
+        mut b.append(i.toText());
+        mut b.append(" ");
+        mut b.append(tok.kind.name());
+        mut b.append(" ");
+        mut b.append(tok.line.toText());
+        mut b.append(":");
+        mut b.append(tok.column.toText());
+        mut b.append(" ");
+        mut b.append(escapeDumpText(tok.text));
+        if tok.matchIdx >= 0 {
+            mut b.append(" match=");
+            mut b.append(tok.matchIdx.toText());
+        }
+        if tok.commentCount > 0 {
+            mut b.append(" comments=");
+            mut b.append(tok.commentCount.toText());
+        }
+        mut b.append("\n");
+        i = i + 1;
+    }
+    b.build()
+};

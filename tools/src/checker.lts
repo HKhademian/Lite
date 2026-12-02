@@ -8,6 +8,9 @@ project := import "./internal/project";
 compilerBuild := import "./internal/compiler-build";
 cases := import "./internal/cases";
 query := import "lite/compiler/query";
+v2Lex := import "lite/compiler/v2/lexer";
+v2Parse := import "lite/compiler/v2/parser";
+v2Check := import "lite/compiler/v2/check";
 { Bool } := import "type/bool";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
@@ -57,6 +60,9 @@ run := fn(rawArgs: List<String>): Unit {
     var queryLine := 0;
     var queryCol := 0;
     var readStdin := false;
+    var frontendMode := "v1";
+    var dumpTokens := false;
+    var dumpAst := false;
     loop args.length() > 0 {
         arg := mut args.popFront();
         if arg == "--" {
@@ -66,6 +72,18 @@ run := fn(rawArgs: List<String>): Unit {
             break;
         } else if arg == "--stdin" {
             readStdin = true;
+        } else if arg == "--dump-tokens" {
+            dumpTokens = true;
+        } else if arg == "--dump-ast" {
+            dumpAst = true;
+        } else if arg == "--frontend" {
+            if args.length() == 0 or args[0] == "--" {
+                io.errorLine("Usage: ./bin/lite check [--frontend=v1|v2] [--dump-tokens|--dump-ast] file.lts");
+                io.exit(2);
+            }
+            frontendMode = mut args.popFront();
+        } else if arg.startsWithAt(0, "--frontend=") {
+            frontendMode = arg.slice(11, arg.length());
         } else if arg == "--complete" or arg == "--definition" {
             if args.length() == 0 or args[0] == "--" {
                 io.errorLine("Usage: ./bin/lite check [--complete LINE:COL|--definition LINE:COL] [--stdin] [--builtin-mode SPEC]... file.lts");
@@ -113,6 +131,61 @@ run := fn(rawArgs: List<String>): Unit {
     if root == "" {
         io.errorLine("lite check: could not locate LiteScript repository root");
         io.exit(1);
+    }
+
+    if frontendMode =!= "v1" and frontendMode =!= "v2" {
+        io.errorLine("lite check: unsupported frontend \"" + frontendMode + "\" (expected v1 or v2)");
+        io.exit(2);
+    }
+
+    if frontendMode == "v2" or dumpTokens or dumpAst {
+        if dumpTokens {
+            var srcText := "";
+            if readStdin {
+                srcText = io.inputAll();
+            } else {
+                srcRead := fs.readText(target);
+                if not srcRead.ok {
+                    io.errorLine("lite check: " + srcRead.error);
+                    io.exit(1);
+                }
+                srcText = srcRead.text;
+            }
+            lr := v2Lex.tokenize(srcText);
+            io.output(v2Lex.dumpTokens(lr));
+            io.exit(if lr.ok { 0 } else { 2 });
+        }
+        if dumpAst {
+            var srcText := "";
+            if readStdin {
+                srcText = io.inputAll();
+            } else {
+                srcRead := fs.readText(target);
+                if not srcRead.ok {
+                    io.errorLine("lite check: " + srcRead.error);
+                    io.exit(1);
+                }
+                srcText = srcRead.text;
+            }
+            m := v2Parse.parseSource(target, srcText);
+            io.output(v2Parse.dumpAst(m));
+            io.exit(if m.ok { 0 } else { 2 });
+        }
+        var mut sess := v2Check.newCheckSession(root);
+        if readStdin {
+            v2Check.setVirtualFile(mut sess, target, io.inputAll());
+        } else if not fs.readText(target).ok {
+            srcRead := fs.readText(target);
+            io.errorLine("lite check: " + srcRead.error);
+            io.exit(1);
+        }
+        res := v2Check.checkProject(mut sess, target, v2Check.CheckMode.ActiveAll);
+        if not res.ok {
+            errPrefix := if res.errorFile =!= "" { res.errorFile } else { target };
+            io.errorLine(errPrefix + ":" + res.errorLine.toText() + ":" + res.errorColumn.toText() + ": " + res.error);
+            io.exit(2);
+        }
+        io.exit(0);
     }
 
     if queryMode =!= "" {

@@ -1,0 +1,512 @@
+/* Flat Arena AST and lightweight top-level `pub` declaration index for the LiteScript v2 frontend. */
+
+lexer := import "./lexer";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+
+/** Type syntax node discriminator. */
+pub TypeKind := enum {
+    Name;
+    Qualified;
+    Generic;
+    Tuple;
+    Array;
+    Union;
+    Fallible;
+    Fn;
+    Mut;
+    Var;
+    Dyn;
+    Slice;
+    SelfType;
+    RecordInline;
+    EnumInline;
+    InterfaceInline;
+    LiteralInt;
+    LiteralStr;
+    Error;
+};
+
+/** Canonical display name for `k`. */
+pub TypeKind.name := fn(k: Self): String {
+    match k {
+        .Name { "Name" }
+        .Qualified { "Qualified" }
+        .Generic { "Generic" }
+        .Tuple { "Tuple" }
+        .Array { "Array" }
+        .Union { "Union" }
+        .Fallible { "Fallible" }
+        .Fn { "Fn" }
+        .Mut { "Mut" }
+        .Var { "Var" }
+        .Dyn { "Dyn" }
+        .Slice { "Slice" }
+        .SelfType { "SelfType" }
+        .RecordInline { "RecordInline" }
+        .EnumInline { "EnumInline" }
+        .InterfaceInline { "InterfaceInline" }
+        .LiteralInt { "LiteralInt" }
+        .LiteralStr { "LiteralStr" }
+        .Error { "Error" }
+    }
+};
+
+/** One arena-allocated type AST node. Child references use `-1` when absent or `(childStart, childCount)` into `childIds`. */
+pub TypeNode := record {
+    kind: TypeKind;
+    name: String;
+    targetId: Int;
+    secondaryId: Int;
+    childStart: Int;
+    childCount: Int;
+    paramStart: Int;
+    paramCount: Int;
+    fieldStart: Int;
+    fieldCount: Int;
+    tokIdx: Int;
+};
+
+/** Expression syntax node discriminator. */
+pub ExprKind := enum {
+    IntLit;
+    FloatLit;
+    StringLit;
+    BoolLit;
+    Name;
+    DotName;
+    Unary;
+    Binary;
+    Call;
+    Index;
+    Field;
+    TupleLit;
+    ListLit;
+    ArrayRepeatLit;
+    RecordLit;
+    Block;
+    If;
+    Match;
+    Loop;
+    FnLit;
+    Lambda;
+    Assign;
+    CompoundAssign;
+    Import;
+    Comptime;
+    Try;
+    ElseFallback;
+    IsCheck;
+    Range;
+    Spread;
+    Uninit;
+    Cast;
+    PropertyExpr;
+    MacroTag;
+    Error;
+};
+
+/** Canonical display name for `k`. */
+pub ExprKind.name := fn(k: Self): String {
+    match k {
+        .IntLit { "IntLit" }
+        .FloatLit { "FloatLit" }
+        .StringLit { "StringLit" }
+        .BoolLit { "BoolLit" }
+        .Name { "Name" }
+        .DotName { "DotName" }
+        .Unary { "Unary" }
+        .Binary { "Binary" }
+        .Call { "Call" }
+        .Index { "Index" }
+        .Field { "Field" }
+        .TupleLit { "TupleLit" }
+        .ListLit { "ListLit" }
+        .ArrayRepeatLit { "ArrayRepeatLit" }
+        .RecordLit { "RecordLit" }
+        .Block { "Block" }
+        .If { "If" }
+        .Match { "Match" }
+        .Loop { "Loop" }
+        .FnLit { "FnLit" }
+        .Lambda { "Lambda" }
+        .Assign { "Assign" }
+        .CompoundAssign { "CompoundAssign" }
+        .Import { "Import" }
+        .Comptime { "Comptime" }
+        .Try { "Try" }
+        .ElseFallback { "ElseFallback" }
+        .IsCheck { "IsCheck" }
+        .Range { "Range" }
+        .Spread { "Spread" }
+        .Uninit { "Uninit" }
+        .Cast { "Cast" }
+        .PropertyExpr { "PropertyExpr" }
+        .MacroTag { "MacroTag" }
+        .Error { "Error" }
+    }
+};
+
+/** One arena-allocated expression node. */
+pub ExprNode := record {
+    kind: ExprKind;
+    op: String;
+    text: String;
+    flag: Bool;
+    lhsId: Int;
+    rhsId: Int;
+    extraId: Int;
+    typeId: Int;
+    childStart: Int;
+    childCount: Int;
+    paramStart: Int;
+    paramCount: Int;
+    armStart: Int;
+    armCount: Int;
+    tokIdx: Int;
+    endTokIdx: Int;
+};
+
+/** Statement syntax node discriminator. */
+pub StmtKind := enum {
+    Expr;
+    Decl;
+    Assign;
+    CompoundAssign;
+    Return;
+    Break;
+    Continue;
+    Defer;
+    If;
+    Loop;
+    Match;
+    Block;
+    Empty;
+    Error;
+};
+
+/** Canonical display name for `k`. */
+pub StmtKind.name := fn(k: Self): String {
+    match k {
+        .Expr { "Expr" }
+        .Decl { "Decl" }
+        .Assign { "Assign" }
+        .CompoundAssign { "CompoundAssign" }
+        .Return { "Return" }
+        .Break { "Break" }
+        .Continue { "Continue" }
+        .Defer { "Defer" }
+        .If { "If" }
+        .Loop { "Loop" }
+        .Match { "Match" }
+        .Block { "Block" }
+        .Empty { "Empty" }
+        .Error { "Error" }
+    }
+};
+
+/** One arena-allocated statement node. */
+pub StmtNode := record {
+    kind: StmtKind;
+    op: String;
+    label: String;
+    lhsId: Int;
+    rhsId: Int;
+    declId: Int;
+    tokIdx: Int;
+};
+
+/** Top-level and local declaration discriminator. */
+pub DeclKind := enum {
+    Value;
+    Var;
+    Fn;
+    Record;
+    Enum;
+    Interface;
+    Alias;
+    Distinct;
+    Impl;
+    Context;
+    Import;
+    DestructureImport;
+    PubImport;
+    TypeMember;
+    Property;
+    Destructure;
+    ComptimeBlock;
+    TopStmt;
+    Error;
+};
+
+/** Canonical display name for `k`. */
+pub DeclKind.name := fn(k: Self): String {
+    match k {
+        .Value { "Value" }
+        .Var { "Var" }
+        .Fn { "Fn" }
+        .Record { "Record" }
+        .Enum { "Enum" }
+        .Interface { "Interface" }
+        .Alias { "Alias" }
+        .Distinct { "Distinct" }
+        .Impl { "Impl" }
+        .Context { "Context" }
+        .Import { "Import" }
+        .DestructureImport { "DestructureImport" }
+        .PubImport { "PubImport" }
+        .TypeMember { "TypeMember" }
+        .Property { "Property" }
+        .Destructure { "Destructure" }
+        .ComptimeBlock { "ComptimeBlock" }
+        .TopStmt { "TopStmt" }
+        .Error { "Error" }
+    }
+};
+
+/** One arena-allocated declaration node. */
+pub DeclNode := record {
+    kind: DeclKind;
+    name: String;
+    ownerType: String;
+    isPub: Bool;
+    isVar: Bool;
+    isMut: Bool;
+    isUninit: Bool;
+    isReexport: Bool;
+    specifier: String;
+    typeId: Int;
+    initExprId: Int;
+    paramStart: Int;
+    paramCount: Int;
+    fieldStart: Int;
+    fieldCount: Int;
+    attrStart: Int;
+    attrCount: Int;
+    childStart: Int;
+    childCount: Int;
+    nameStart: Int;
+    nameCount: Int;
+    tokIdx: Int;
+    endTokIdx: Int;
+};
+
+/** Compile-time attribute metadata (`#export[...]`, `#extern[...]`, `#packed`, `#intrinsic`, `#host`, etc.). */
+pub AttrNode := record {
+    name: String;
+    argStart: Int;
+    argCount: Int;
+    tokIdx: Int;
+};
+
+/** Parameter or generic type-parameter node. */
+pub ParamNode := record {
+    name: String;
+    isRest: Bool;
+    isOptional: Bool;
+    isMut: Bool;
+    isVar: Bool;
+    isTypeParam: Bool;
+    typeId: Int;
+    defaultExprId: Int;
+    tokIdx: Int;
+};
+
+/** Record field, enum variant, interface member/property, or named call/record argument entry. */
+pub FieldNode := record {
+    name: String;
+    isPub: Bool;
+    isMut: Bool;
+    isVar: Bool;
+    isProperty: Bool;
+    hasGet: Bool;
+    hasSet: Bool;
+    typeId: Int;
+    defaultExprId: Int;
+    getExprId: Int;
+    setExprId: Int;
+    tokIdx: Int;
+};
+
+/** One match arm `(pattern(s), guard, bodyExprId)`. */
+pub MatchArmNode := record {
+    patStart: Int;
+    patCount: Int;
+    guardExprId: Int;
+    bodyExprId: Int;
+    tokIdx: Int;
+};
+
+/** Lightweight top-level `pub` export entry indexed before typechecking. */
+pub PubExport := record {
+    name: String;
+    declId: Int;
+    ownerType: String;
+    kind: DeclKind;
+    isReexport: Bool;
+    sourceModule: String;
+};
+
+/** Static import edge (`import "..."`) discovered syntactically during single-pass parsing. */
+pub ImportEdge := record {
+    specifier: String;
+    bindingName: String;
+    isPubBarrel: Bool;
+    nameStart: Int;
+    nameCount: Int;
+    declId: Int;
+    tokIdx: Int;
+};
+
+/** Complete parsed Arena AST for one LiteScript source file. */
+pub ModuleAst := record {
+    ok: Bool;
+    error: String;
+    errorLine: Int;
+    errorColumn: Int;
+    path: String;
+    sourceHash: String;
+    tokens: List<lexer.Token>;
+    comments: List<lexer.Comment>;
+    types: List<TypeNode>;
+    exprs: List<ExprNode>;
+    stmts: List<StmtNode>;
+    decls: List<DeclNode>;
+    attrs: List<AttrNode>;
+    params: List<ParamNode>;
+    fields: List<FieldNode>;
+    arms: List<MatchArmNode>;
+    childIds: List<Int>;
+    namePool: List<String>;
+    topDecls: List<Int>;
+    pubIndex: Map<String, Int>;
+    pubExports: List<PubExport>;
+    imports: List<ImportEdge>;
+};
+
+/** Creates an empty `ModuleAst` ready for single-pass arena appends. */
+pub newModuleAst := fn(filePath: String, srcHash: String, lex: lexer.LexResult): ModuleAst {
+    emptyTypes: List<TypeNode> = [];
+    emptyExprs: List<ExprNode> = [];
+    emptyStmts: List<StmtNode> = [];
+    emptyDecls: List<DeclNode> = [];
+    emptyAttrs: List<AttrNode> = [];
+    emptyParams: List<ParamNode> = [];
+    emptyFields: List<FieldNode> = [];
+    emptyArms: List<MatchArmNode> = [];
+    emptyChildren: List<Int> = [];
+    emptyNames: List<String> = [];
+    emptyTop: List<Int> = [];
+    emptyPubIdx: Map<String, Int> = [];
+    emptyPubExp: List<PubExport> = [];
+    emptyImports: List<ImportEdge> = [];
+    ModuleAst {
+        ok = true,
+        error = "",
+        errorLine = 0,
+        errorColumn = 0,
+        path = filePath,
+        sourceHash = srcHash,
+        tokens = lex.tokens,
+        comments = lex.comments,
+        types = emptyTypes,
+        exprs = emptyExprs,
+        stmts = emptyStmts,
+        decls = emptyDecls,
+        attrs = emptyAttrs,
+        params = emptyParams,
+        fields = emptyFields,
+        arms = emptyArms,
+        childIds = emptyChildren,
+        namePool = emptyNames,
+        topDecls = emptyTop,
+        pubIndex = emptyPubIdx,
+        pubExports = emptyPubExp,
+        imports = emptyImports
+    }
+};
+
+/** Appends a `TypeNode` to `m` and returns its arena index. */
+pub pushType := fn(m: mut ModuleAst, node: TypeNode): Int {
+    id := m.types.length();
+    mut m.types.pushBack(node);
+    id
+};
+
+/** Appends an `ExprNode` to `m` and returns its arena index. */
+pub pushExpr := fn(m: mut ModuleAst, node: ExprNode): Int {
+    id := m.exprs.length();
+    mut m.exprs.pushBack(node);
+    id
+};
+
+/** Appends a `StmtNode` to `m` and returns its arena index. */
+pub pushStmt := fn(m: mut ModuleAst, node: StmtNode): Int {
+    id := m.stmts.length();
+    mut m.stmts.pushBack(node);
+    id
+};
+
+/** Appends a `DeclNode` to `m` and returns its arena index. */
+pub pushDecl := fn(m: mut ModuleAst, node: DeclNode): Int {
+    id := m.decls.length();
+    mut m.decls.pushBack(node);
+    id
+};
+
+/** Appends an integer span into `m.childIds` and returns `(start, count)`. */
+pub pushChildren := fn(m: mut ModuleAst, ids: List<Int>): (start: Int, count: Int) {
+    start := m.childIds.length();
+    loop ids as id {
+        mut m.childIds.pushBack(id);
+    }
+    (start = start, count = ids.length())
+};
+
+/** Appends a string span into `m.namePool` and returns `(start, count)`. */
+pub pushNames := fn(m: mut ModuleAst, names: List<String>): (start: Int, count: Int) {
+    start := m.namePool.length();
+    loop names as nm {
+        mut m.namePool.pushBack(nm);
+    }
+    (start = start, count = names.length())
+};
+
+/** Appends an `AttrNode` span into `m.attrs` and returns `(start, count)`. */
+pub pushAttrs := fn(m: mut ModuleAst, items: List<AttrNode>): (start: Int, count: Int) {
+    start := m.attrs.length();
+    loop items as item {
+        mut m.attrs.pushBack(item);
+    }
+    (start = start, count = items.length())
+};
+
+/** Appends a `ParamNode` span into `m.params` and returns `(start, count)`. */
+pub pushParams := fn(m: mut ModuleAst, items: List<ParamNode>): (start: Int, count: Int) {
+    start := m.params.length();
+    loop items as item {
+        mut m.params.pushBack(item);
+    }
+    (start = start, count = items.length())
+};
+
+/** Appends a `FieldNode` span into `m.fields` and returns `(start, count)`. */
+pub pushFields := fn(m: mut ModuleAst, items: List<FieldNode>): (start: Int, count: Int) {
+    start := m.fields.length();
+    loop items as item {
+        mut m.fields.pushBack(item);
+    }
+    (start = start, count = items.length())
+};
+
+/** Appends a `MatchArmNode` span into `m.arms` and returns `(start, count)`. */
+pub pushArms := fn(m: mut ModuleAst, items: List<MatchArmNode>): (start: Int, count: Int) {
+    start := m.arms.length();
+    loop items as item {
+        mut m.arms.pushBack(item);
+    }
+    (start = start, count = items.length())
+};
