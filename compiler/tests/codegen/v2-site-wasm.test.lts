@@ -88,7 +88,14 @@ gymCases: List<(sol: String, stdin: String, want: String)> = [
     (sol = "language/gym/drills/blocks/evaluation/value-block-semicolon/solution.lts", stdin = "3 4\n", want = "24\n"),
     (sol = "language/gym/drills/control/branching/expression-if-else/solution.lts", stdin = "75\n", want = "pass\n"),
     (sol = "language/gym/drills/types/enums/enum-exhaustive-match/solution.lts", stdin = "0\n", want = "ready\n"),
-    (sol = "language/gym/workouts/calendar/dates/leap-year-check/solution.lts", stdin = "2024\n", want = "true\n")
+    (sol = "language/gym/workouts/calendar/dates/leap-year-check/solution.lts", stdin = "2024\n", want = "true\n"),
+    (sol = "language/gym/drills/foundations/numeric/floor-vs-trunc-div/solution.lts", stdin = "7 2\n", want = "3 1\n"),
+    (sol = "language/gym/drills/control/branching/match-wildcard-arm/solution.lts", stdin = "95\n", want = "A\n"),
+    (sol = "language/gym/workouts/units/time/duration-hms/solution.lts", stdin = "3661\n", want = "1h 1m 1s\n"),
+    (sol = "language/gym/workouts/arithmetic/division/safe-quotient/solution.lts", stdin = "-7 2\n", want = "trunc:-3 floor:-4\n"),
+    (sol = "language/gym/workouts/algorithms/sequences/collatz-steps/solution.lts", stdin = "6\n", want = "steps:8 peak:16\n"),
+    (sol = "language/gym/workouts/arithmetic/number-theory/gcd-and-lcm/solution.lts", stdin = "7 13\n", want = "gcd:1 lcm:91\n"),
+    (sol = "language/gym/workouts/algorithms/primes/prime-range-sum/solution.lts", stdin = "1 10\n", want = "count:4 sum:17\n")
 ];
 gymRunnerPath := path.join(wsDir, "run-gym-wasm.mjs");
 gymRunnerJs := [

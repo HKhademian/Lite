@@ -90,6 +90,32 @@ export async function runDirectWasm(bytes, opts = {}) {
       stdinOff = stdinStr.length;
       return allocString(rest);
     },
+    str_concat(p1, l1, p2, l2) {
+      return allocString(decodeWasmString(memory, p1, l1) + decodeWasmString(memory, p2, l2));
+    },
+    str_eq(p1, l1, p2, l2) {
+      return decodeWasmString(memory, p1, l1) === decodeWasmString(memory, p2, l2) ? 1 : 0;
+    },
+    int_to_text(v) { return allocString(String(v)); },
+    float_to_text(v) { return allocString(Number.isInteger(v) ? String(v) : String(v)); },
+    bool_to_text(v) { return allocString(v ? 'true' : 'false'); },
+    floor_div(a, b) {
+      const ba = BigInt(a);
+      const bb = BigInt(b);
+      if (bb === 0n) return 0n;
+      let q = ba / bb;
+      const r = ba % bb;
+      if (r !== 0n && ((ba < 0n) !== (bb < 0n))) q -= 1n;
+      return q;
+    },
+    floor_rem(a, b) {
+      const ba = BigInt(a);
+      const bb = BigInt(b);
+      if (bb === 0n) return 0n;
+      let r = ba % bb;
+      if (r !== 0n && ((ba < 0n) !== (bb < 0n))) r += bb;
+      return r;
+    },
   };
 
   const imports = {

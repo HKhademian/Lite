@@ -587,7 +587,14 @@ pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
         mut b.append("static void LT_UNUSED write_line_bool(bool v) { printf(\"%s\\n\", v ? \"true\" : \"false\"); }\n");
         mut b.append("static void LT_UNUSED write_bool(bool v) { printf(\"%s\", v ? \"true\" : \"false\"); }\n");
         mut b.append("static void LT_UNUSED write_line_str(lt_str s) { printf(\"%.*s\\n\", (int)s.len, s.ptr ? s.ptr : \"\"); }\n");
-        mut b.append("static void LT_UNUSED write_str(lt_str s) { printf(\"%.*s\", (int)s.len, s.ptr ? s.ptr : \"\"); }\n\n");
+        mut b.append("static void LT_UNUSED write_str(lt_str s) { printf(\"%.*s\", (int)s.len, s.ptr ? s.ptr : \"\"); }\n");
+        mut b.append("static lt_str LT_UNUSED str_concat(lt_str a, lt_str b) { size_t la = (size_t)a.len, lb = (size_t)b.len; char *p = (char *)lt_alloc(la + lb + 1); if (!p) { return (lt_str){ \"\", 0 }; } if (la > 0 && a.ptr) { lt_mem_copy(p, a.ptr, la); } if (lb > 0 && b.ptr) { lt_mem_copy(p + la, b.ptr, lb); } p[la + lb] = '\\0'; return (lt_str){ p, (int64_t)(la + lb) }; }\n");
+        mut b.append("static bool LT_UNUSED str_eq(lt_str a, lt_str b) { if (a.len != b.len) { return false; } if (a.len == 0) { return true; } return memcmp(a.ptr, b.ptr, (size_t)a.len) == 0; }\n");
+        mut b.append("static lt_str LT_UNUSED int_to_text(int64_t v) { char *p = (char *)lt_alloc(32); if (!p) { return (lt_str){ \"0\", 1 }; } int n = snprintf(p, 32, \"%lld\", (long long)v); return (lt_str){ p, (int64_t)(n > 0 ? n : 0) }; }\n");
+        mut b.append("static lt_str LT_UNUSED float_to_text(double v) { char *p = (char *)lt_alloc(48); if (!p) { return (lt_str){ \"0\", 1 }; } int n = snprintf(p, 48, \"%g\", v); return (lt_str){ p, (int64_t)(n > 0 ? n : 0) }; }\n");
+        mut b.append("static lt_str LT_UNUSED bool_to_text(bool v) { return v ? (lt_str){ \"true\", 4 } : (lt_str){ \"false\", 5 }; }\n");
+        mut b.append("static int64_t LT_UNUSED floor_div(int64_t a, int64_t b) { if (b == 0) { return 0; } int64_t q = a / b; int64_t r = a % b; if (r != 0 && ((a < 0) != (b < 0))) { q -= 1; } return q; }\n");
+        mut b.append("static int64_t LT_UNUSED floor_rem(int64_t a, int64_t b) { if (b == 0) { return 0; } int64_t r = a % b; if (r != 0 && ((a < 0) != (b < 0))) { r += b; } return r; }\n\n");
     }
 
     /* Function definitions */
