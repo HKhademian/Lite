@@ -486,6 +486,13 @@ prepareModuleCtx := fn(m: lmir.LmirModule): WasmModuleCtx {
         gi += 1;
     }
 
+    /* Place stackTop / heapBase safely past the entire static data segment (page-aligned) */
+    dataEnd := ctx.staticBase + ctx.dataBytes.length();
+    heapPages := (dataEnd + 65535) / 65536;
+    minHeapPages := if heapPages < 1 { 1 } else { heapPages };
+    heapBase := minHeapPages * 65536;
+    ctx.stackTop = heapBase;
+
     /* 1. Imported functions come first in WASM function index space! */
     var nextWasmIdx := 0;
     var fi := 0;
@@ -687,6 +694,48 @@ emitLoadAtOffset := fn(code: mut List<Int>, wt: Int, byteOffset: Int): Unit {
     }
 };
 
+emitStoreAtOffsetSized := fn(m: lmir.LmirModule, code: mut List<Int>, wt: Int, typeId: Int, byteOffset: Int): Unit {
+    if wt == WT_I32 and typeId >= 0 and typeId < m.types.length() {
+        td := m.types[typeId];
+        if td.kind == .Bool or td.kind == .UnsignedBits or td.kind == .SignedBits or td.kind == .Enum {
+            if td.byteSize == 1 {
+                mut code.pushBack(58); /* 0x3A i32.store8 */
+                pushU32Leb(mut code, 0);
+                pushU32Leb(mut code, byteOffset);
+                return;
+            }
+            if td.byteSize == 2 {
+                mut code.pushBack(59); /* 0x3B i32.store16 */
+                pushU32Leb(mut code, 1);
+                pushU32Leb(mut code, byteOffset);
+                return;
+            }
+        }
+    }
+    emitStoreAtOffset(mut code, wt, byteOffset);
+};
+
+emitLoadAtOffsetSized := fn(m: lmir.LmirModule, code: mut List<Int>, wt: Int, typeId: Int, byteOffset: Int): Unit {
+    if wt == WT_I32 and typeId >= 0 and typeId < m.types.length() {
+        td := m.types[typeId];
+        if td.kind == .Bool or td.kind == .UnsignedBits or td.kind == .SignedBits or td.kind == .Enum {
+            if td.byteSize == 1 {
+                if td.kind == .SignedBits { mut code.pushBack(44); } else { mut code.pushBack(45); } /* i32.load8_s / _u */
+                pushU32Leb(mut code, 0);
+                pushU32Leb(mut code, byteOffset);
+                return;
+            }
+            if td.byteSize == 2 {
+                if td.kind == .SignedBits { mut code.pushBack(46); } else { mut code.pushBack(47); } /* i32.load16_s / _u */
+                pushU32Leb(mut code, 1);
+                pushU32Leb(mut code, byteOffset);
+                return;
+            }
+        }
+    }
+    emitLoadAtOffset(mut code, wt, byteOffset);
+};
+
 primaryValType := fn(m: lmir.LmirModule, exprId: Int): Int {
     if exprId < 0 or exprId >= m.exprs.length() { return WT_I32; }
     vts := valTypesForLmirType(m, m.exprs[exprId].typeId);
@@ -871,7 +920,7 @@ emitExpr := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, st: mut WasmEmitFnState, 
             if nm == "ptrLoad" and e.argCount >= 1 {
                 self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
                 vts := valTypesForLmirType(m, e.typeId);
-                emitLoadAtOffset(mut code, if vts.length() > 0 { vts[0] } else { WT_I64 }, 0);
+                emitLoadAtOffsetSized(m, mut code, if vts.length() > 0 { vts[0] } else { WT_I64 }, e.typeId, 0);
                 return;
             }
             if nm == "ptrStore" and e.argCount >= 2 {
@@ -879,7 +928,7 @@ emitExpr := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, st: mut WasmEmitFnState, 
                 a1 := m.childIds[e.argStart + 1];
                 self(ctx, m, mut st, mut code, a0);
                 self(ctx, m, mut st, mut code, a1);
-                emitStoreAtOffset(mut code, primaryValType(m, a1), 0);
+                emitStoreAtOffsetSized(m, mut code, primaryValType(m, a1), m.exprs[a1].typeId, 0);
                 return;
             }
             if nm == "memCopy" and e.argCount >= 3 {
@@ -1111,7 +1160,7 @@ emitExpr := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, st: mut WasmEmitFnState, 
                             mut code.pushBack(33); pushU32Leb(mut code, tmp2.baseWasmIdx);
                             mut code.pushBack(32); pushU32Leb(mut code, tmpSlot.baseWasmIdx);
                             mut code.pushBack(32); pushU32Leb(mut code, tmp2.baseWasmIdx);
-                            emitStoreAtOffset(mut code, wt, fld.byteOffset);
+                            emitStoreAtOffsetSized(m, mut code, wt, fld.typeId, fld.byteOffset);
                         }
                     }
                     rfi = rfi - 1;
@@ -1130,6 +1179,7 @@ emitExpr := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, st: mut WasmEmitFnState, 
             recvTy := m.exprs[e.lhsId].typeId;
             var offset := 0;
             var fldWt := WT_I64;
+            var fldTyId := -1;
             var isStr := false;
             if recvTy >= 0 and recvTy < m.types.length() {
                 rTd := m.types[recvTy];
@@ -1138,6 +1188,7 @@ emitExpr := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, st: mut WasmEmitFnState, 
                     f := m.fields[rTd.fieldStart + fi];
                     if f.name == e.strVal {
                         offset = f.byteOffset;
+                        fldTyId = f.typeId;
                         vts := valTypesForLmirType(m, f.typeId);
                         if vts.length() >= 2 { isStr = true; }
                         else if vts.length() == 1 { fldWt = vts[0]; }
@@ -1161,7 +1212,7 @@ emitExpr := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, st: mut WasmEmitFnState, 
                     emitI32Const(mut code, 0);
                 }
             } else {
-                emitLoadAtOffset(mut code, fldWt, offset);
+                emitLoadAtOffsetSized(m, mut code, fldWt, fldTyId, offset);
             }
             return;
         }
@@ -1172,6 +1223,19 @@ emitExpr := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, st: mut WasmEmitFnState, 
             toWt := if toVts.length() > 0 { toVts[0] } else { WT_I64 };
             if fromWt == WT_I64 and toWt == WT_I32 { mut code.pushBack(167); }
             else if fromWt == WT_I32 and toWt == WT_I64 { mut code.pushBack(172); }
+            return;
+        }
+        .ArrayInit {
+            vts := valTypesForLmirType(m, e.typeId);
+            var vi := 0;
+            loop vi < vts.length() {
+                wt := vts[vi];
+                if wt == WT_I64 { emitI64Const(mut code, 0); }
+                else if wt == WT_F32 { mut code.pushBack(67); mut code.pushBack(0); mut code.pushBack(0); mut code.pushBack(0); mut code.pushBack(0); }
+                else if wt == WT_F64 { mut code.pushBack(68); var zi := 0; loop zi < 8 { mut code.pushBack(0); zi += 1; } }
+                else { emitI32Const(mut code, 0); }
+                vi += 1;
+            }
             return;
         }
         _ { }
@@ -1216,26 +1280,49 @@ emitBlockStmts := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, st: mut WasmEmitFnS
                     emitExpr(ctx, m, mut st, mut code, s.targetId);
                     recvTy := m.exprs[s.targetId].typeId;
                     var offset := 0;
+                    var fldTyId := m.exprs[s.exprId].typeId;
                     if recvTy >= 0 and recvTy < m.types.length() {
                         rTd := m.types[recvTy];
                         var fi := 0;
                         loop fi < rTd.fieldCount {
                             if m.fields[rTd.fieldStart + fi].name == s.strVal {
                                 offset = m.fields[rTd.fieldStart + fi].byteOffset;
+                                fldTyId = m.fields[rTd.fieldStart + fi].typeId;
                                 break;
                             }
                             fi += 1;
                         }
                     }
                     emitExpr(ctx, m, mut st, mut code, s.exprId);
-                    emitStoreAtOffset(mut code, primaryValType(m, s.exprId), offset);
+                    vts := valTypesForLmirType(m, m.exprs[s.exprId].typeId);
+                    if vts.length() >= 2 {
+                        if st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__ptr_tmp2") {
+                            tmpPtr := st.slots[st.slotIdxByName["$__ptr_tmp"]];
+                            tmpPair := st.slots[st.slotIdxByName["$__ptr_tmp2"]];
+                            mut code.pushBack(33); pushU32Leb(mut code, tmpPair.baseWasmIdx); /* len */
+                            mut code.pushBack(33); pushU32Leb(mut code, tmpPair.baseWasmIdx + 1); /* ptr */
+                            mut code.pushBack(33); pushU32Leb(mut code, tmpPtr.baseWasmIdx); /* basePtr */
+                            mut code.pushBack(32); pushU32Leb(mut code, tmpPtr.baseWasmIdx);
+                            mut code.pushBack(32); pushU32Leb(mut code, tmpPair.baseWasmIdx + 1);
+                            emitStoreAtOffset(mut code, WT_I32, offset);
+                            mut code.pushBack(32); pushU32Leb(mut code, tmpPtr.baseWasmIdx);
+                            mut code.pushBack(32); pushU32Leb(mut code, tmpPair.baseWasmIdx);
+                            emitStoreAtOffset(mut code, WT_I32, offset + 4);
+                        } else {
+                            mut code.pushBack(26); mut code.pushBack(26); mut code.pushBack(26);
+                        }
+                    } else if vts.length() == 1 {
+                        emitStoreAtOffsetSized(m, mut code, vts[0], fldTyId, offset);
+                    } else {
+                        mut code.pushBack(26);
+                    }
                 }
             }
             .PtrStore {
                 if s.targetId >= 0 and s.exprId >= 0 {
                     emitExpr(ctx, m, mut st, mut code, s.targetId);
                     emitExpr(ctx, m, mut st, mut code, s.exprId);
-                    emitStoreAtOffset(mut code, primaryValType(m, s.exprId), 0);
+                    emitStoreAtOffsetSized(m, mut code, primaryValType(m, s.exprId), m.exprs[s.exprId].typeId, 0);
                 }
             }
             .ExprEval or .DeferCleanup {
@@ -1536,9 +1623,17 @@ formatWatFromCtx := fn(ctx: WasmModuleCtx, m: lmir.LmirModule): String {
     mut b.append("  (table ");
     mut b.append(ctx.defs.length().toText());
     mut b.append(" funcref)\n");
-    mut b.append("  (memory (export \"memory\") 2)\n");
-    mut b.append("  (global $__stack_pointer (mut i32) (i32.const 65536))\n");
-    mut b.append("  (global $__heap_ptr (mut i32) (i32.const 65536))\n");
+    minPages := ctx.stackTop / 65536;
+    initPages := if minPages < 2 { 2 } else { minPages + 1 };
+    mut b.append("  (memory (export \"memory\") ");
+    mut b.append(initPages.toText());
+    mut b.append(")\n");
+    mut b.append("  (global $__stack_pointer (mut i32) (i32.const ");
+    mut b.append(ctx.stackTop.toText());
+    mut b.append("))\n");
+    mut b.append("  (global $__heap_ptr (mut i32) (i32.const ");
+    mut b.append(ctx.stackTop.toText());
+    mut b.append("))\n");
     mut b.append("  (global $lt_panicking (mut i32) (i32.const 0))\n");
     loop ctx.defs as def {
         mut b.append("  (func $");
@@ -1641,11 +1736,13 @@ pub emitWasm := fn(m: lmir.LmirModule): WasmEmitResult {
     pushU32Leb(mut secTbl, ctx.imports.length() + ctx.defs.length());
     pushSection(mut out, 4, secTbl);
 
-    /* Section 5: Memory (2 pages = 128 KB min) */
+    /* Section 5: Memory (at least 2 pages = 128 KB, strictly above static data + heapBase) */
+    minPages := ctx.stackTop / 65536;
+    initPages := if minPages < 2 { 2 } else { minPages + 1 };
     mut secMem: List<Int> = [];
     pushU32Leb(mut secMem, 1);
     mut secMem.pushBack(0);
-    pushU32Leb(mut secMem, 2);
+    pushU32Leb(mut secMem, initPages);
     pushSection(mut out, 5, secMem);
 
     /* Section 6: Global */
@@ -1654,7 +1751,7 @@ pub emitWasm := fn(m: lmir.LmirModule): WasmEmitResult {
     var gi := 0;
     loop gi < ctx.globalTypes.length() {
         wt := ctx.globalTypes[gi];
-        initV := ctx.globalInitConsts[gi];
+        initV := if gi == GLB_STACK_PTR or gi == GLB_HEAP_PTR { ctx.stackTop } else { ctx.globalInitConsts[gi] };
         mut secGlb.pushBack(wt);
         mut secGlb.pushBack(1); /* mutable */
         if wt == WT_I64 {

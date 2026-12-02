@@ -1532,6 +1532,12 @@ coerceArrayExprToList := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, expTy: 
     if exprId < 0 or expTy < 0 or expTy >= mod.types.length() { return exprId; }
     gotTy := mod.exprs[exprId].typeId;
     if gotTy == expTy or gotTy < 0 or gotTy >= mod.types.length() { return exprId; }
+    if mod.exprs[exprId].kind == .ArrayInit {
+        if isListType(mod, expTy) or isMapType(mod, expTy) or isSetType(mod, expTy) {
+            return newCollectionHandleExpr(mut mod, expTy);
+        }
+        return exprId;
+    }
     if mod.types[gotTy].kind =!= .Array { return exprId; }
     if (isMapType(mod, expTy) or isSetType(mod, expTy)) and mod.types[gotTy].arrayLen == 0 {
         return newCollectionHandleExpr(mut mod, expTy);
