@@ -332,3 +332,15 @@ With LMIR cleanly established, a lightweight **direct LMIR arena interpreter** (
 | **Step 3** | Direct `LMIR -> .wasm` (+ `--emit wat`) + Lean `LMIR -> C11` + Precompiled libs + Playground cutover | **Direct `.wasm`** (zero `emit-ts`) | 3-gen fixed point (`C11` + `.wasm`), all web/canvas/gym tests green |
 | **Step 4** | Delete `emit-ts.lt`, legacy `emit-c.lt`, legacy frontend; `compiler.wasm` bootstrap | **Direct `.wasm`** | Clean bootstrap + `--full` with zero legacy compiler code |
 | **Step 5** | Direct LMIR -> Flattened `LVM` bytecode (`comptime`, runtime `eval`, REPL, debugger, embedded scripting) | **Direct `.wasm`** + **LVM Debugger** | Differential parity across `C11`, `.wasm`, and `LVM` |
+
+---
+
+## 10. Post-Plan Remaining Investigations
+
+Items explicitly tracked for investigation after Steps 0–5 land cleanly:
+
+- **Union support gaps & remaining union semantics:**
+  - Remaining tagged union (`A | B`) design and lowering gaps: zero-initialization rules for plain unions (noted in [white paper](lite://repo/docs/white-paper.md)), flow-narrowed residual sub-union matching (tracked in [compiler gaps](lite://doc/compiler/gaps)), union field read/write ergonomics, and canonical C/WASM/WIT ABI layout for complex nested unions.
+  - Evaluating whether untagged/overlapping raw storage unions (for C-FFI or `lib/internal/*` low-level layouts) are needed alongside tagged `A | B` unions and `bitCast`.
+- **Record field privacy & backed-property sugar:** Finalizing `pub` vs. default-private record fields and layering backed-field property sugar onto the computed `property` model.
+- **Compile-time & backend follow-ups:** Evaluating `#comptime` shorthand syntax (alongside `comptime { if ... }`) and optional downstream LMIR backends (`.ll`, `.ssa`, `.clif`).
