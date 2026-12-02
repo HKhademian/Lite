@@ -327,12 +327,12 @@ pub appendCtxToParams := fn(encodedParams: String, ctxKind: String): String {
     encodedParams + "|$ctx=" + ctxKind
 };
 
-/** Length-prefixed encoding of `backingKind` and `implKey` for `ITEM_KIND_PUBLIC_CONTEXT.textValue`. */
+/** Length-prefixed encoding of `backingKind` and `implKey` for `ItemKind.PublicContext.textValue`. */
 pub encodeAmbientTextMeta := fn(backingKind: String, implKey: String): String {
     backingKind.length().toText() + ":" + backingKind + implKey.length().toText() + ":" + implKey
 };
 
-/** Decodes `(backingKind, implKey)` from `ITEM_KIND_PUBLIC_CONTEXT.textValue`. */
+/** Decodes `(backingKind, implKey)` from `ItemKind.PublicContext.textValue`. */
 pub decodeAmbientTextMeta := fn(raw: String): (backingKind: String, implKey: String) {
     c1 := raw.indexOf(":", 0);
     if c1 <= 0 { return (backingKind = raw, implKey = ""); }

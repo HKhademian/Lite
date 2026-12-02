@@ -19,11 +19,12 @@ _fmt := import "type/formattable";
 Local := alias (name: String, runtime: String, kind: String, mutable: Bool, writable: Bool, depth: Int, constant: Bool, code: String, intValue: Int, textValue: String, initState: String);
 
 /** One parsed item entry matching `frontend-ir.Item`. */
-Item := alias (kind: String, name: String, runtime: String, code: String, intValue: Int, textValue: String);
+ItemKind := alias ir.ItemKind;
+Item := alias ir.Item;
 Target := alias ir.Target;
 
 /** Collection of items matching `frontend-ir.Items`. */
-Items := alias List<Item>;
+Items := alias ir.Items;
 
 /** Symbol declaration name owned directly by one block matching `frontend-ir.BlockDecl`. */
 BlockDecl := alias (name: String, depth: Int);
@@ -1875,7 +1876,7 @@ pub parseImportClauseWithMode := fn(target: Target, source: String, position: In
     if statementNext < 0 {
         syntax.failAt(source, syntax.skipTrivia(source, path.next, prefix), prefix, "expected ; after import");
     }
-    (kind = ir.ITEM_KIND_IMPORT, name = modAlias, runtime = "", code = modeCode, intValue = statementNext, textValue = path.textValue)
+    (kind = .Import, name = modAlias, runtime = "", code = modeCode, intValue = statementNext, textValue = path.textValue)
 };
 
 /** Parses one top-level aliased import and returns its next source position. */

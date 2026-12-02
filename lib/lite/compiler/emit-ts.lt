@@ -125,7 +125,7 @@ displayValueCode := fn(kind: String, code: String): String {
 
 /** Formats one output argument without duplicating its evaluation. */
 reportArgumentCode := fn(item: frontend.Item): String {
-    displayValueCode(item.kind, item.code)
+    displayValueCode(item.name, item.code)
 }
 
 /** True when any emitted item calls the named `lite$` helper outside quoted String literal text. */
@@ -4088,9 +4088,9 @@ applySoftBuiltins := fn(rawItems: frontend.Items, prefix: String, builtinSpecs: 
     var pendingSoftParams := "";
     loop rawItems as item {
         if skippingDepth > 0 {
-            if item.kind == frontend.ITEM_KIND_FUNCTION_START {
+            if item.kind == .FunctionStart {
                 skippingDepth = skippingDepth + 1;
-            } else if item.kind == frontend.ITEM_KIND_FUNCTION_END {
+            } else if item.kind == .FunctionEnd {
                 skippingDepth = skippingDepth - 1;
                 if skippingDepth == 0 {
                     mut out.pushBack(item);
@@ -4098,11 +4098,11 @@ applySoftBuiltins := fn(rawItems: frontend.Items, prefix: String, builtinSpecs: 
             }
             continue;
         }
-        if item.kind == frontend.ITEM_KIND_SOFT_BUILTIN {
+        if item.kind == .SoftBuiltin {
             if pendingSoftFn =!= "" and item.name == pendingSoftFn and item.runtime == pendingSoftRuntime and item.textValue == pendingSoftParams {
                 overrideCode := softBuiltinExpr(item.code, item.name, item.textValue);
                 if overrideCode =!= "" {
-                    mut out.pushBack((kind = frontend.ITEM_KIND_RETURN, name = "", runtime = "", code = overrideCode,
+                    mut out.pushBack((kind = .Return, name = "", runtime = "", code = overrideCode,
                     intValue = 0, textValue = ""));
                     skippingDepth = 1;
                 }
@@ -4116,7 +4116,7 @@ applySoftBuiltins := fn(rawItems: frontend.Items, prefix: String, builtinSpecs: 
         pendingSoftRuntime = "";
         pendingSoftParams = "";
         mut out.pushBack(item);
-        if item.kind == frontend.ITEM_KIND_FUNCTION_START {
+        if item.kind == .FunctionStart {
             pendingSoftFn = item.name;
             pendingSoftRuntime = item.runtime;
             pendingSoftParams = item.textValue;
@@ -4258,7 +4258,7 @@ emitPlayContractRegistration := fn(effectiveItems: frontend.Items, indent: Strin
     var cbPointerDownRt := "";
     var cbPointerUpRt := "";
     loop effectiveItems as item {
-        if item.kind == frontend.ITEM_KIND_FUNCTION_START {
+        if item.kind == .FunctionStart {
             if fnDepth == 0 and item.runtime =!= "" {
                 if item.name == "litePlayAudioDrain" {
                     audioDrainRt = item.runtime;
@@ -4301,7 +4301,7 @@ emitPlayContractRegistration := fn(effectiveItems: frontend.Items, indent: Strin
                 }
             }
             fnDepth = fnDepth + 1;
-        } else if item.kind == frontend.ITEM_KIND_FUNCTION_END {
+        } else if item.kind == .FunctionEnd {
             if fnDepth > 0 { fnDepth = fnDepth - 1; }
         }
     }
@@ -4338,7 +4338,7 @@ emitPlayContractRegistration := fn(effectiveItems: frontend.Items, indent: Strin
 pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: String, builtinSpecs: List<String>, config: optCfg.OptConfig): Unit {
     prevCompact := tsCompactEmit;
     prevSourceMap := tsSourceMapMode;
-    tsCompactEmit = config.emitFormat == optCfg.EmitFormat.Compact;
+    tsCompactEmit = config.emitFormat == .Compact;
     tsSourceMapMode = config.sourceMap;
     effectiveItems := frontend.filterReachableItemsWithConfig(applySoftBuiltins(items, prefix, builtinSpecs), .Ts, config);
     calls := frontend.targetHelperCalls(effectiveItems);
@@ -4349,9 +4349,9 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     var hasEmitItem := false;
     var hasSliceLoopSeq := false;
     loop effectiveItems as emitScan {
-        if emitScan.kind == frontend.ITEM_KIND_END or emitScan.kind == frontend.ITEM_KIND_END_OUTPUT {
+        if emitScan.kind == .End or emitScan.kind == .EndOutput {
             hasEmitItem = true;
-        } else if emitScan.kind == frontend.ITEM_KIND_LOOP_SEQ and emitScan.intValue == 7 {
+        } else if emitScan.kind == .LoopSeq and emitScan.intValue == 7 {
             hasSliceLoopSeq = true;
         }
     }
@@ -4426,7 +4426,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     mut activeTriesBuf: tb.TextBuilder;
     mut activeTriesBuf.append("|");
     loop effectiveItems as tryItem {
-        if (tryItem.kind == frontend.ITEM_KIND_TRANSFER_CATCH or tryItem.kind == frontend.ITEM_KIND_LOOP_TRANSFER_CATCH) and tryItem.runtime =!= "" {
+        if (tryItem.kind == .TransferCatch or tryItem.kind == .LoopTransferCatch) and tryItem.runtime =!= "" {
             mut activeTriesBuf.append(tryItem.runtime);
             mut activeTriesBuf.append("|");
         }
@@ -4438,25 +4438,25 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     var lastEmittedLocFile := "";
     var lastEmittedLocLine := 0;
     loop effectiveItems as item {
-        if item.kind == frontend.ITEM_KIND_COMMENT {
+        if item.kind == .Comment {
             emitTsComment(indent, item.code);
             continue;
         }
-        if item.kind == frontend.ITEM_KIND_SOURCE_LOC {
+        if item.kind == .SourceLoc {
             pendingLocFile = item.name;
             pendingLocLine = item.intValue;
             pendingLocCol = item.code;
             continue;
         }
-        if tsSourceMapMode =!= optCfg.SourceMapMode.None and pendingLocLine > 0 and
-        item.kind =!= frontend.ITEM_KIND_IMPORT and item.kind =!= frontend.ITEM_KIND_PUBLIC_FUNCTION and
-        item.kind =!= frontend.ITEM_KIND_PUBLIC_TYPE_OP and
-        item.kind =!= frontend.ITEM_KIND_PUBLIC_VALUE and item.kind =!= frontend.ITEM_KIND_PUBLIC_TYPE and item.kind =!= frontend.ITEM_KIND_PUBLIC_IMPL and item.kind =!= frontend.ITEM_KIND_PUBLIC_TYPE_MEMBER and item.kind =!= frontend.ITEM_KIND_PUBLIC_CONTEXT and
-        item.kind =!= frontend.ITEM_KIND_NOOP and item.kind =!= frontend.ITEM_KIND_END_IF and
-        item.kind =!= frontend.ITEM_KIND_ELSE and item.kind =!= frontend.ITEM_KIND_ELSE_IF and
-        item.kind =!= frontend.ITEM_KIND_END_LOOP and item.kind =!= frontend.ITEM_KIND_END_SCOPE and
-        item.kind =!= frontend.ITEM_KIND_FUNCTION_END and item.kind =!= frontend.ITEM_KIND_TRANSFER_CATCH and
-        item.kind =!= frontend.ITEM_KIND_LOOP_TRANSFER_CATCH and item.kind =!= frontend.ITEM_KIND_MAIN_STOP {
+        if tsSourceMapMode =!= .None and pendingLocLine > 0 and
+        item.kind =!= .Import and item.kind =!= .PublicFunction and
+        item.kind =!= .PublicTypeOp and
+        item.kind =!= .PublicValue and item.kind =!= .PublicType and item.kind =!= .PublicImpl and item.kind =!= .PublicTypeMember and item.kind =!= .PublicContext and
+        item.kind =!= .Noop and item.kind =!= .EndIf and
+        item.kind =!= .Else and item.kind =!= .ElseIf and
+        item.kind =!= .EndLoop and item.kind =!= .EndScope and
+        item.kind =!= .FunctionEnd and item.kind =!= .TransferCatch and
+        item.kind =!= .LoopTransferCatch and item.kind =!= .MainStop {
             if pendingLocFile =!= lastEmittedLocFile or pendingLocLine =!= lastEmittedLocLine {
                 dispFile := if pendingLocFile =!= "" { pendingLocFile } else { "<stdin>" };
                 outLine(indent + "// " + dispFile + ":" + pendingLocLine.toText() + ":" + pendingLocCol);
@@ -4465,25 +4465,25 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
             }
             pendingLocLine = 0;
         }
-        if item.kind == frontend.ITEM_KIND_FUNCTION_START {
+        if item.kind == .FunctionStart {
             outLine(indent + "function " + item.runtime + "(" + tsParameterList(item.textValue) + "): " +
             tsFunctionType(item.code) + " {");
             indent = indent + "    ";
             reportParameterReads(item.textValue, indent);
-        } else if item.kind == frontend.ITEM_KIND_OPT_PARAM_INIT {
+        } else if item.kind == .OptParamInit {
             tsOptTy := tsFunctionType(item.textValue);
             outLine(indent + "const " + item.runtime + ": " + tsOptTy + " = lite__opt_" + item.name + " !== undefined ? lite__opt_" + item.name + " : (" + item.code + ");");
             outLine(indent + "void " + item.runtime + ";");
-        } else if item.kind == frontend.ITEM_KIND_FUNCTION_END {
+        } else if item.kind == .FunctionEnd {
             indent = dedent(indent);
             outLine(indent + "}");
             outLine(indent + "void " + item.runtime + ";");
-        } else if item.kind == frontend.ITEM_KIND_TRANSFER_TRY or item.kind == frontend.ITEM_KIND_LOOP_TRANSFER_TRY {
+        } else if item.kind == .TransferTry or item.kind == .LoopTransferTry {
             if item.runtime =!= "" and activeTries =!= "|" and activeTries.indexOf("|" + item.runtime + "|", 0) >= 0 {
                 outLine(indent + "try {");
                 indent = indent + "    ";
             }
-        } else if item.kind == frontend.ITEM_KIND_TRANSFER_CATCH {
+        } else if item.kind == .TransferCatch {
             indent = dedent(indent);
             outLine(indent + "} catch (lite$err) {");
             if item.name == "prop" or item.name == "both" {
@@ -4505,28 +4505,28 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
                 outLine(indent + "    if (lite$hasTransfer(lite$err, 0)) { return lite$transferVal; } else { throw lite$err; }");
             }
             outLine(indent + "}");
-        } else if item.kind == frontend.ITEM_KIND_LOOP_TRANSFER_CATCH {
+        } else if item.kind == .LoopTransferCatch {
             indent = dedent(indent);
             outLine(indent + "} catch (lite$err) {");
             outLine(indent + "    if (lite$hasTransfer(lite$err, " + item.code + ")) { break; }");
             outLine(indent + "    else if (lite$hasTransfer(lite$err, " + item.textValue + ")) { continue; }");
             outLine(indent + "    else { throw lite$err; }");
             outLine(indent + "}");
-        } else if item.kind == frontend.ITEM_KIND_RETURN {
+        } else if item.kind == .Return {
             if item.code == "" {
                 outLine(indent + "return;");
             } else {
                 outLine(indent + "return " + item.code + ";");
             }
-        } else if item.kind == frontend.ITEM_KIND_UNREACHABLE {
+        } else if item.kind == .Unreachable {
             outLine(indent + "throw new Error(\"unreachable loop completion\");");
-        } else if item.kind == frontend.ITEM_KIND_BREAK {
+        } else if item.kind == .Break {
             outLine(indent + "break;");
-        } else if item.kind == frontend.ITEM_KIND_CONTINUE {
+        } else if item.kind == .Continue {
             outLine(indent + "continue;");
-        } else if item.kind == frontend.ITEM_KIND_CALL {
+        } else if item.kind == .Call {
             outLine(indent + item.code + ";");
-        } else if item.kind == frontend.ITEM_KIND_DISCARD {
+        } else if item.kind == .Discard {
             trimmedDiscard := item.code.trim();
             unwrapped := if trimmedDiscard.startsWithAt(0, "(() => { ") and trimmedDiscard.endsWith(" return undefined; })()") {
                 innerBody := trimmedDiscard.slice(9, trimmedDiscard.length() - 23).trim();
@@ -4545,11 +4545,11 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
             } else {
                 outLine(indent + "void (" + item.code + ");");
             }
-        } else if item.kind == frontend.ITEM_KIND_LOCAL_INT or item.kind == frontend.ITEM_KIND_LOCAL_STRING or item.kind == frontend.ITEM_KIND_LOCAL_BOOL or item.kind == frontend.ITEM_KIND_LOCAL_FLOAT or item.kind == frontend.ITEM_KIND_LOCAL_TUPLE {
-            scalarTsType := if item.kind == frontend.ITEM_KIND_LOCAL_INT { "bigint" }
-            else if item.kind == frontend.ITEM_KIND_LOCAL_STRING { "string" }
-            else if item.kind == frontend.ITEM_KIND_LOCAL_BOOL { "boolean" }
-            else if item.kind == frontend.ITEM_KIND_LOCAL_FLOAT { "number" }
+        } else if item.kind == .LocalInt or item.kind == .LocalString or item.kind == .LocalBool or item.kind == .LocalFloat or item.kind == .LocalTuple {
+            scalarTsType := if item.kind == .LocalInt { "bigint" }
+            else if item.kind == .LocalString { "string" }
+            else if item.kind == .LocalBool { "boolean" }
+            else if item.kind == .LocalFloat { "number" }
             else { "" };
             unwrappedLoop := tryUnwrapDirectTsLoopBinding(item.runtime, false, scalarTsType, item.code);
             if unwrappedLoop.ok {
@@ -4560,7 +4560,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
                 outLine(indent + "const " + item.runtime + " = " + item.code + ";");
             }
             outLine(indent + "void " + item.runtime + ";");
-        } else if item.kind == frontend.ITEM_KIND_LOCAL_LIST or item.kind == frontend.ITEM_KIND_LOCAL_FN or item.kind == frontend.ITEM_KIND_LOCAL_RECORD {
+        } else if item.kind == .LocalList or item.kind == .LocalFn or item.kind == .LocalRecord {
             tsType := tsFunctionType(item.textValue);
             unwrappedLoop := tryUnwrapDirectTsLoopBinding(item.runtime, false, tsType, item.code);
             if unwrappedLoop.ok {
@@ -4571,11 +4571,11 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
                 outLine(indent + "const " + item.runtime + ": " + tsType + " = " + item.code + ";");
             }
             outLine(indent + "void " + item.runtime + ";");
-        } else if item.kind == frontend.ITEM_KIND_VAR_INT or item.kind == frontend.ITEM_KIND_VAR_STRING or item.kind == frontend.ITEM_KIND_VAR_BOOL or item.kind == frontend.ITEM_KIND_VAR_FLOAT or item.kind == frontend.ITEM_KIND_VAR_TUPLE {
-            scalarTsType := if item.kind == frontend.ITEM_KIND_VAR_INT { "bigint" }
-            else if item.kind == frontend.ITEM_KIND_VAR_STRING { "string" }
-            else if item.kind == frontend.ITEM_KIND_VAR_BOOL { "boolean" }
-            else if item.kind == frontend.ITEM_KIND_VAR_FLOAT { "number" }
+        } else if item.kind == .VarInt or item.kind == .VarString or item.kind == .VarBool or item.kind == .VarFloat or item.kind == .VarTuple {
+            scalarTsType := if item.kind == .VarInt { "bigint" }
+            else if item.kind == .VarString { "string" }
+            else if item.kind == .VarBool { "boolean" }
+            else if item.kind == .VarFloat { "number" }
             else { "" };
             unwrappedLoop := tryUnwrapDirectTsLoopBinding(item.runtime, true, scalarTsType, item.code);
             if unwrappedLoop.ok {
@@ -4586,7 +4586,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
                 outLine(indent + "let " + item.runtime + " = " + item.code + ";");
             }
             outLine(indent + "void " + item.runtime + ";");
-        } else if item.kind == frontend.ITEM_KIND_VAR_LIST or item.kind == frontend.ITEM_KIND_VAR_FN or item.kind == frontend.ITEM_KIND_VAR_RECORD {
+        } else if item.kind == .VarList or item.kind == .VarFn or item.kind == .VarRecord {
             tsType := tsFunctionType(item.textValue);
             unwrappedLoop := tryUnwrapDirectTsLoopBinding(item.runtime, true, tsType, item.code);
             if unwrappedLoop.ok {
@@ -4597,14 +4597,14 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
                 outLine(indent + "let " + item.runtime + ": " + tsType + " = " + item.code + ";");
             }
             outLine(indent + "void " + item.runtime + ";");
-        } else if item.kind == frontend.ITEM_KIND_ASSIGN_INT or item.kind == frontend.ITEM_KIND_ASSIGN_STRING or item.kind == frontend.ITEM_KIND_ASSIGN_BOOL or item.kind == frontend.ITEM_KIND_ASSIGN_FLOAT or item.kind == frontend.ITEM_KIND_ASSIGN_TUPLE {
+        } else if item.kind == .AssignInt or item.kind == .AssignString or item.kind == .AssignBool or item.kind == .AssignFloat or item.kind == .AssignTuple {
             outLine(indent + item.runtime + " = " + item.code + ";");
-        } else if item.kind == frontend.ITEM_KIND_ASSIGN_LIST or item.kind == frontend.ITEM_KIND_ASSIGN_FN or item.kind == frontend.ITEM_KIND_ASSIGN_RECORD {
+        } else if item.kind == .AssignList or item.kind == .AssignFn or item.kind == .AssignRecord {
             outLine(indent + item.runtime + " = " + item.code + ";");
-        } else if item.kind == frontend.ITEM_KIND_SCOPE {
+        } else if item.kind == .Scope {
             outLine(indent + "{");
             indent = indent + "    ";
-        } else if item.kind == frontend.ITEM_KIND_IF {
+        } else if item.kind == .If {
             condition := if item.code == "true" or item.code == "false" {
                 "Boolean(" + item.code + ")"
             } else {
@@ -4612,11 +4612,11 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
             };
             outLine(indent + "if (" + condition + ") {");
             indent = indent + "    ";
-        } else if item.kind == frontend.ITEM_KIND_ELSE {
+        } else if item.kind == .Else {
             indent = dedent(indent);
             outLine(indent + "} else {");
             indent = indent + "    ";
-        } else if item.kind == frontend.ITEM_KIND_ELSE_IF {
+        } else if item.kind == .ElseIf {
             indent = dedent(indent);
             condition := if item.code == "true" or item.code == "false" {
                 "Boolean(" + item.code + ")"
@@ -4625,10 +4625,10 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
             };
             outLine(indent + "} else if (" + condition + ") {");
             indent = indent + "    ";
-        } else if item.kind == frontend.ITEM_KIND_END_IF or item.kind == frontend.ITEM_KIND_END_SCOPE {
+        } else if item.kind == .EndIf or item.kind == .EndScope {
             indent = dedent(indent);
             outLine(indent + "}");
-        } else if item.kind == frontend.ITEM_KIND_LOOP_SEQ {
+        } else if item.kind == .LoopSeq {
             if item.intValue == 1 {
                 outLine(indent + "for (const " + item.runtime + " of (" + item.code + ")) {");
                 indent = indent + "    ";
@@ -4648,22 +4648,22 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
                 indent = indent + "    ";
                 outLine(indent + "void " + item.runtime + ";");
             }
-        } else if item.kind == frontend.ITEM_KIND_LOOP {
+        } else if item.kind == .Loop {
             condition := if item.code == "" { "Boolean(true)" }
             else if item.code == "false" { "Boolean(false)" }
             else { item.code };
             outLine(indent + "while (" + condition + ") {");
             indent = indent + "    ";
-        } else if item.kind == frontend.ITEM_KIND_END_LOOP {
+        } else if item.kind == .EndLoop {
             indent = dedent(indent);
             outLine(indent + "}");
-        } else if item.kind == frontend.ITEM_KIND_END or item.kind == frontend.ITEM_KIND_END_OUTPUT {
+        } else if item.kind == .End or item.kind == .EndOutput {
             if count == 0 {
-                outLine(indent + "lite$emit(" + tsLiteral.textLiteralCode(if item.kind == frontend.ITEM_KIND_END { "\n" } else { "" }) + ");");
+                outLine(indent + "lite$emit(" + tsLiteral.textLiteralCode(if item.kind == .End { "\n" } else { "" }) + ");");
             } else {
                 line := lineBuf.build();
-                ending := if item.kind == frontend.ITEM_KIND_END { " + \"\\n\"" } else { "" };
-                emitted := if count == 1 and item.kind == frontend.ITEM_KIND_END and not line.startsWithAt(0, "(") and line.indexOf("?", 0) >= 0 {
+                ending := if item.kind == .End { " + \"\\n\"" } else { "" };
+                emitted := if count == 1 and item.kind == .End and not line.startsWithAt(0, "(") and line.indexOf("?", 0) >= 0 {
                     "(" + line + ")"
                 } else {
                     line
@@ -4672,10 +4672,9 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
             }
             mut lineBuf.clear();
             count = 0;
-        } else if item.kind == frontend.ITEM_KIND_MAIN_STOP {
+        } else if item.kind == .MainStop {
             mainStopped = true;
-        } else if item.kind == frontend.ITEM_KIND_IMPORT or item.kind == frontend.ITEM_KIND_PUBLIC_FUNCTION or item.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP or item.kind == frontend.ITEM_KIND_PUBLIC_VALUE or item.kind == frontend.ITEM_KIND_PUBLIC_TYPE or item.kind == frontend.ITEM_KIND_PUBLIC_IMPL or item.kind == frontend.ITEM_KIND_PUBLIC_TYPE_MEMBER or item.kind == frontend.ITEM_KIND_PUBLIC_CONTEXT or item.kind == frontend.ITEM_KIND_NOOP {
-        } else {
+        } else if item.kind == .ReportArg {
             if count > 0 { mut lineBuf.append(" + \" \" + "); }
             mut lineBuf.append(reportArgumentCode(item));
             count = count + 1;

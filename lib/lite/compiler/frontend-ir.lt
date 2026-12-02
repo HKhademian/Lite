@@ -16,8 +16,165 @@ pub Parsed := alias (kind: String, code: String, intValue: Int, textValue: Strin
 /** One local visible to later statements: source name, hygienic runtime name, value kind, binding reassignment permission, held-data write grant, declaration block depth, constant value, target code, and definite-initialization state. */
 pub Local := alias (name: String, runtime: String, kind: String, mutable: Bool, writable: Bool, depth: Int, constant: Bool, code: String, intValue: Int, textValue: String, initState: String);
 
+/** Discriminator for one compiler IR / module-graph item. */
+pub ItemKind := enum : String {
+    ModuleStart = "ModuleStart";
+    ModuleEnd = "ModuleEnd";
+    ModuleVisited = "ModuleVisited";
+    ModuleLoaded = "ModuleLoaded";
+    ImportEdge = "ImportEdge";
+    ModuleProcessed = "ModuleProcessed";
+    ModuleAlias = "ModuleAlias";
+    CoreModuleMeta = "CoreModuleMeta";
+    CoreModuleSource = "CoreModuleSource";
+    CoreModuleImport = "CoreModuleImport";
+    PublicFunction = "PublicFunction";
+    PublicTypeOp = "PublicTypeOp";
+    MonoOwner = "MonoOwner";
+    PublicValue = "PublicValue";
+    PublicType = "PublicType";
+    SelectedTypeBinding = "SelectedTypeBinding";
+    PublicTypeMember = "PublicTypeMember";
+    PublicImpl = "PublicImpl";
+    PublicContext = "PublicContext";
+    PreloadMark = "PreloadMark";
+    PureGlobal = "PureGlobal";
+    ComptimeDep = "ComptimeDep";
+    ProviderLoaded = "ProviderLoaded";
+    BuiltinSelection = "BuiltinSelection";
+    FunctionStart = "FunctionStart";
+    FunctionEnd = "FunctionEnd";
+    OptParamInit = "OptParamInit";
+    SoftBuiltin = "SoftBuiltin";
+    TransferTry = "TransferTry";
+    TransferCatch = "TransferCatch";
+    LoopTransferTry = "LoopTransferTry";
+    LoopTransferCatch = "LoopTransferCatch";
+    Return = "Return";
+    Unreachable = "Unreachable";
+    Break = "Break";
+    Continue = "Continue";
+    Call = "Call";
+    Discard = "Discard";
+    Scope = "Scope";
+    EndScope = "EndScope";
+    If = "If";
+    ElseIf = "ElseIf";
+    Else = "Else";
+    EndIf = "EndIf";
+    Loop = "Loop";
+    LoopSeq = "LoopSeq";
+    EndLoop = "EndLoop";
+    End = "End";
+    EndOutput = "EndOutput";
+    ReportArg = "ReportArg";
+    MainStop = "MainStop";
+    Import = "Import";
+    Noop = "Noop";
+    SourceLoc = "SourceLoc";
+    Comment = "Comment";
+    LocalTuple = "LocalTuple";
+    LocalRecord = "LocalRecord";
+    LocalList = "LocalList";
+    LocalFn = "LocalFn";
+    LocalInt = "LocalInt";
+    LocalString = "LocalString";
+    LocalBool = "LocalBool";
+    LocalFloat = "LocalFloat";
+    VarTuple = "VarTuple";
+    VarRecord = "VarRecord";
+    VarList = "VarList";
+    VarFn = "VarFn";
+    VarInt = "VarInt";
+    VarString = "VarString";
+    VarBool = "VarBool";
+    VarFloat = "VarFloat";
+    AssignTuple = "AssignTuple";
+    AssignRecord = "AssignRecord";
+    AssignList = "AssignList";
+    AssignFn = "AssignFn";
+    AssignInt = "AssignInt";
+    AssignString = "AssignString";
+    AssignBool = "AssignBool";
+    AssignFloat = "AssignFloat";
+    LocalUnit = "LocalUnit";
+    VarUnit = "VarUnit";
+};
+
 /** One program or module-graph item: a report stream entry, declaration, control-flow marker, import edge, public function signature or module visit boundary. */
-pub Item := alias (kind: String, name: String, runtime: String, code: String, intValue: Int, textValue: String);
+pub Item := alias (kind: ItemKind, name: String, runtime: String, code: String, intValue: Int, textValue: String);
+
+/** Maps a canonical storage category (`storageKind` output) to its immutable `Local*` `ItemKind`. */
+pub localItemKindForStorage := fn(storage: String): ItemKind {
+    if storage == "Tuple" { .LocalTuple }
+    else if storage == "Record" { .LocalRecord }
+    else if storage == "List" { .LocalList }
+    else if storage == "Fn" { .LocalFn }
+    else if storage == "Int" { .LocalInt }
+    else if storage == "Bool" { .LocalBool }
+    else if storage == "Float" { .LocalFloat }
+    else if storage == "Unit" { .LocalUnit }
+    else { .LocalString }
+};
+
+/** Maps a canonical storage category (`storageKind` output) to its mutable `Var*` `ItemKind`. */
+pub varItemKindForStorage := fn(storage: String): ItemKind {
+    if storage == "Tuple" { .VarTuple }
+    else if storage == "Record" { .VarRecord }
+    else if storage == "List" { .VarList }
+    else if storage == "Fn" { .VarFn }
+    else if storage == "Int" { .VarInt }
+    else if storage == "Bool" { .VarBool }
+    else if storage == "Float" { .VarFloat }
+    else if storage == "Unit" { .VarUnit }
+    else { .VarString }
+};
+
+/** Maps a canonical storage category (`storageKind` output) to its `Var*` or `Local*` declaration `ItemKind`. */
+pub storageItemKind := fn(isVar: Bool, storage: String): ItemKind {
+    if isVar { varItemKindForStorage(storage) } else { localItemKindForStorage(storage) }
+};
+
+/** Maps a canonical storage category (`storageKind` output) to its `Assign*` `ItemKind`. */
+pub assignItemKindForStorage := fn(storage: String): ItemKind {
+    if storage == "Tuple" { .AssignTuple }
+    else if storage == "Record" { .AssignRecord }
+    else if storage == "List" { .AssignList }
+    else if storage == "Fn" { .AssignFn }
+    else if storage == "Int" { .AssignInt }
+    else if storage == "Bool" { .AssignBool }
+    else if storage == "Float" { .AssignFloat }
+    else { .AssignString }
+};
+
+/** True when `kind` is an `Assign*` reassignment item. */
+pub isAssignItemKind := fn(kind: ItemKind): Bool {
+    match kind {
+        .AssignTuple or .AssignRecord or .AssignList or .AssignFn or .AssignInt or .AssignString or .AssignBool or .AssignFloat { true }
+        _ { false }
+    }
+};
+
+/** True when `kind` is a `Local*` declaration item. */
+pub isLocalItemKind := fn(kind: ItemKind): Bool {
+    match kind {
+        .LocalTuple or .LocalRecord or .LocalList or .LocalFn or .LocalInt or .LocalString or .LocalBool or .LocalFloat or .LocalUnit { true }
+        _ { false }
+    }
+};
+
+/** True when `kind` is a `Var*` mutable declaration item. */
+pub isVarItemKind := fn(kind: ItemKind): Bool {
+    match kind {
+        .VarTuple or .VarRecord or .VarList or .VarFn or .VarInt or .VarString or .VarBool or .VarFloat or .VarUnit { true }
+        _ { false }
+    }
+};
+
+/** True when `kind` is either a `Local*` or `Var*` binding declaration item. */
+pub isLocalOrVarItemKind := fn(kind: ItemKind): Bool {
+    isLocalItemKind(kind) or isVarItemKind(kind)
+};
 
 /** Parsed module/compiler items returned by parseProgram and consumed by the module collector and backend emitters. */
 pub Items := alias List<Item>;
@@ -216,91 +373,6 @@ pub VALUE_KIND_UNIT := numeric.KIND_UNIT;
 pub VALUE_KIND_NEVER := numeric.KIND_NEVER;
 pub VALUE_KIND_MODULE := "Module";
 pub VALUE_KIND_MODULE_FUNCTION := "ModuleFunction";
-
-pub ITEM_PREFIX_LOCAL := "Local";
-pub ITEM_PREFIX_VAR := "Var";
-pub ITEM_PREFIX_ASSIGN := "Assign";
-
-pub ITEM_KIND_MODULE_START := "ModuleStart";
-pub ITEM_KIND_MODULE_END := "ModuleEnd";
-pub ITEM_KIND_MODULE_VISITED := "ModuleVisited";
-pub ITEM_KIND_MODULE_LOADED := "ModuleLoaded";
-pub ITEM_KIND_IMPORT_EDGE := "ImportEdge";
-pub ITEM_KIND_MODULE_PROCESSED := "ModuleProcessed";
-pub ITEM_KIND_MODULE_ALIAS := "ModuleAlias";
-pub ITEM_KIND_CORE_MODULE_META := "CoreModuleMeta";
-pub ITEM_KIND_CORE_MODULE_SOURCE := "CoreModuleSource";
-pub ITEM_KIND_CORE_MODULE_IMPORT := "CoreModuleImport";
-pub ITEM_KIND_PUBLIC_FUNCTION := "PublicFunction";
-pub ITEM_KIND_PUBLIC_TYPE_OP := "PublicTypeOp";
-pub ITEM_KIND_MONO_OWNER := "MonoOwner";
-pub ITEM_KIND_PUBLIC_VALUE := "PublicValue";
-pub ITEM_KIND_PUBLIC_TYPE := "PublicType";
-pub ITEM_KIND_SELECTED_TYPE_BINDING := "SelectedTypeBinding";
-pub ITEM_KIND_PUBLIC_TYPE_MEMBER := "PublicTypeMember";
-pub ITEM_KIND_PUBLIC_IMPL := "PublicImpl";
-pub ITEM_KIND_PUBLIC_CONTEXT := "PublicContext";
-pub ITEM_KIND_PRELOAD_MARK := "PreloadMark";
-pub ITEM_KIND_PURE_GLOBAL := "PureGlobal";
-pub ITEM_KIND_COMPTIME_DEP := "ComptimeDep";
-pub ITEM_KIND_PROVIDER_LOADED := "ProviderLoaded";
-pub ITEM_KIND_BUILTIN_SELECTION := "BuiltinSelection";
-pub ITEM_KIND_FUNCTION_START := "FunctionStart";
-pub ITEM_KIND_FUNCTION_END := "FunctionEnd";
-pub ITEM_KIND_OPT_PARAM_INIT := "OptParamInit";
-pub ITEM_KIND_SOFT_BUILTIN := "SoftBuiltin";
-pub ITEM_KIND_TRANSFER_TRY := "TransferTry";
-pub ITEM_KIND_TRANSFER_CATCH := "TransferCatch";
-pub ITEM_KIND_LOOP_TRANSFER_TRY := "LoopTransferTry";
-pub ITEM_KIND_LOOP_TRANSFER_CATCH := "LoopTransferCatch";
-pub ITEM_KIND_RETURN := "Return";
-pub ITEM_KIND_UNREACHABLE := "Unreachable";
-pub ITEM_KIND_BREAK := "Break";
-pub ITEM_KIND_CONTINUE := "Continue";
-pub ITEM_KIND_CALL := "Call";
-pub ITEM_KIND_DISCARD := "Discard";
-pub ITEM_KIND_SCOPE := "Scope";
-pub ITEM_KIND_END_SCOPE := "EndScope";
-pub ITEM_KIND_IF := "If";
-pub ITEM_KIND_ELSE_IF := "ElseIf";
-pub ITEM_KIND_ELSE := "Else";
-pub ITEM_KIND_END_IF := "EndIf";
-pub ITEM_KIND_LOOP := "Loop";
-pub ITEM_KIND_LOOP_SEQ := "LoopSeq";
-pub ITEM_KIND_END_LOOP := "EndLoop";
-pub ITEM_KIND_END := "End";
-pub ITEM_KIND_END_OUTPUT := "EndOutput";
-pub ITEM_KIND_MAIN_STOP := "MainStop";
-pub ITEM_KIND_IMPORT := "Import";
-pub ITEM_KIND_NOOP := "Noop";
-pub ITEM_KIND_SOURCE_LOC := "SourceLoc";
-pub ITEM_KIND_COMMENT := "Comment";
-pub ITEM_KIND_LOCAL_TUPLE := "LocalTuple";
-pub ITEM_KIND_LOCAL_RECORD := "LocalRecord";
-pub ITEM_KIND_LOCAL_LIST := "LocalList";
-pub ITEM_KIND_LOCAL_FN := "LocalFn";
-pub ITEM_KIND_LOCAL_INT := "LocalInt";
-pub ITEM_KIND_LOCAL_STRING := "LocalString";
-pub ITEM_KIND_LOCAL_BOOL := "LocalBool";
-pub ITEM_KIND_LOCAL_FLOAT := "LocalFloat";
-pub ITEM_KIND_VAR_TUPLE := "VarTuple";
-pub ITEM_KIND_VAR_RECORD := "VarRecord";
-pub ITEM_KIND_VAR_LIST := "VarList";
-pub ITEM_KIND_VAR_FN := "VarFn";
-pub ITEM_KIND_VAR_INT := "VarInt";
-pub ITEM_KIND_VAR_STRING := "VarString";
-pub ITEM_KIND_VAR_BOOL := "VarBool";
-pub ITEM_KIND_VAR_FLOAT := "VarFloat";
-pub ITEM_KIND_ASSIGN_TUPLE := "AssignTuple";
-pub ITEM_KIND_ASSIGN_RECORD := "AssignRecord";
-pub ITEM_KIND_ASSIGN_LIST := "AssignList";
-pub ITEM_KIND_ASSIGN_FN := "AssignFn";
-pub ITEM_KIND_ASSIGN_INT := "AssignInt";
-pub ITEM_KIND_ASSIGN_STRING := "AssignString";
-pub ITEM_KIND_ASSIGN_BOOL := "AssignBool";
-pub ITEM_KIND_ASSIGN_FLOAT := "AssignFloat";
-pub ITEM_KIND_LOCAL_UNIT := "LocalUnit";
-pub ITEM_KIND_VAR_UNIT := "VarUnit";
 
 pub VAL_KIND_INFER := "__infer__";
 

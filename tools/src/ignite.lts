@@ -372,7 +372,7 @@ artSha: String, canonSource: String, graph: frontend.Items, fallbackFromC: Bool
     (mut depJson).pushBack("    {\n      \"path\": " + json.quoteString(hostFs.displaySourcePath(canonSource, rootDir)) + ",\n      \"sha256\": " + json.quoteString(rootSha.hex) + "\n    }");
 
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_LOADED or item.kind == frontend.ITEM_KIND_PROVIDER_LOADED {
+        if item.kind == .ModuleLoaded or item.kind == .ProviderLoaded {
             rpDep := fs.realPath(item.name);
             cDep := if rpDep.ok { rpDep.path } else { item.name };
             if not seenPaths.has(cDep) {
@@ -384,7 +384,7 @@ artSha: String, canonSource: String, graph: frontend.Items, fallbackFromC: Bool
                 relDep := hostFs.displaySourcePath(cDep, rootDir);
                 mut depJson.pushBack("    {\n      \"path\": " + json.quoteString(relDep) + ",\n      \"sha256\": " + json.quoteString(hDep.hex) + "\n    }");
             }
-        } else if item.kind == frontend.ITEM_KIND_IMPORT_EDGE {
+        } else if item.kind == .ImportEdge {
             rpImp := fs.realPath(item.name);
             rpTgt := fs.realPath(item.runtime);
             relImp := hostFs.displaySourcePath(if rpImp.ok { rpImp.path } else { item.name }, rootDir);

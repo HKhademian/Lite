@@ -632,7 +632,7 @@ pub writeTraceJson := fn(tracePath: String, graph: frontend.Items): Unit {
     mut selectionEntries: List<String> = [];
     mut loadedPaths: Set<String>;
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_LOADED {
+        if item.kind == .ModuleLoaded {
             mut loadedPaths.add(item.name);
             var hex := "";
             if cachedSourceTexts.has(item.name) {
@@ -645,12 +645,12 @@ pub writeTraceJson := fn(tracePath: String, graph: frontend.Items): Unit {
                 hex = hRes.hex;
             }
             (mut fileEntries).pushBack("{\"path\":" + quoteJson(item.name) + ",\"sha256\":" + quoteJson(hex) + "}");
-        } else if item.kind == frontend.ITEM_KIND_IMPORT_EDGE {
+        } else if item.kind == .ImportEdge {
             mut edgeEntries.pushBack("{\"importer\":" + quoteJson(item.name) + ",\"spec\":" + quoteJson(item.code) + ",\"path\":" + quoteJson(item.runtime) + "}");
         }
     }
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_COMPTIME_DEP and not loadedPaths.has(item.name) {
+        if item.kind == .ComptimeDep and not loadedPaths.has(item.name) {
             mut loadedPaths.add(item.name);
             var ctHash := "missing";
             if fs.kind(item.name) == fs.FILE_KIND_FILE {
@@ -658,7 +658,7 @@ pub writeTraceJson := fn(tracePath: String, graph: frontend.Items): Unit {
                 if hCt.ok { ctHash = hCt.hex; }
             }
             (mut fileEntries).pushBack("{\"path\":" + quoteJson(item.name) + ",\"sha256\":" + quoteJson(ctHash) + ",\"comptime\":true}");
-        } else if item.kind == frontend.ITEM_KIND_PROVIDER_LOADED {
+        } else if item.kind == .ProviderLoaded {
             var pHash := "missing";
             if fs.kind(item.name) == fs.FILE_KIND_FILE {
                 hProv := crypto.sha256File(item.name);
@@ -669,7 +669,7 @@ pub writeTraceJson := fn(tracePath: String, graph: frontend.Items): Unit {
                 (mut fileEntries).pushBack("{\"path\":" + quoteJson(item.name) + ",\"sha256\":" + quoteJson(pHash) + ",\"provider\":true}");
             }
             mut providerEntries.pushBack("{\"path\":" + quoteJson(item.name) + ",\"sha256\":" + quoteJson(pHash) + ",\"reads\":" + item.intValue.toText() + "}");
-        } else if item.kind == frontend.ITEM_KIND_BUILTIN_SELECTION {
+        } else if item.kind == .BuiltinSelection {
             mut selectionEntries.pushBack("{\"module\":" + quoteJson(item.name) + ",\"decl\":" + quoteJson(item.runtime) + ",\"mode\":" + quoteJson(item.code) + ",\"source\":" + quoteJson(item.textValue) + "}");
         }
     }

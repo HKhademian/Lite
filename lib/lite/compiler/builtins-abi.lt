@@ -9,10 +9,11 @@ ir := import "./frontend-ir";
 _fmt := import "type/formattable";
 
 /** One parsed item entry matching `frontend-ir.Item`. */
-Item := alias (kind: String, name: String, runtime: String, code: String, intValue: Int, textValue: String);
+ItemKind := alias ir.ItemKind;
+Item := alias ir.Item;
 
 /** Collection of items matching `frontend-ir.Items`. */
-Items := alias List<Item>;
+Items := alias ir.Items;
 
 /** True when `moduleIdentity` is a verified `lite.core.*`, `lite.type.*`, `lite.external.*`, `lite.gfx.*`, or `lite.ds.arena.v1` host module identity. */
 pub isHostModuleIdentity := fn(moduleIdentity: String): Bool {

@@ -1311,11 +1311,11 @@ pub rejectNonValueBinding := fn(source: String, at: Int, prefix: String, kind: S
 };
 
 /** Chooses the emitted statement item kind, ensuring diverging items terminate non-Unit functions/main for strict TS control flow. */
-pub expressionStatementKind := fn(valueKind: String, returned: Bool, defaultKind: String, currentResult: String): String {
+pub expressionStatementKind := fn(valueKind: String, returned: Bool, defaultKind: ir.ItemKind, currentResult: String): ir.ItemKind {
     if valueKind == ir.VALUE_KIND_NEVER {
-        if currentResult =!= ir.VALUE_KIND_UNIT { ir.ITEM_KIND_RETURN } else { ir.ITEM_KIND_CALL }
+        if currentResult =!= ir.VALUE_KIND_UNIT { .Return } else { .Call }
     } else if returned {
-        ir.ITEM_KIND_RETURN
+        .Return
     } else {
         defaultKind
     }

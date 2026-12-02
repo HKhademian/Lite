@@ -25,7 +25,7 @@ Target := alias frontend.Target;
 /** True when the graph has entered one canonical source path. */
 moduleVisited := fn(graph: frontend.Items, path: String): Bool {
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_VISITED and item.name == path { return true; }
+        if item.kind == .ModuleVisited and item.name == path { return true; }
     }
     false
 }
@@ -33,7 +33,7 @@ moduleVisited := fn(graph: frontend.Items, path: String): Bool {
 /** True when the graph completed parsing one canonical source path. */
 moduleProcessed := fn(graph: frontend.Items, path: String): Bool {
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_PROCESSED and item.name == path { return true; }
+        if item.kind == .ModuleProcessed and item.name == path { return true; }
     }
     false
 }
@@ -198,7 +198,7 @@ encodeModuleSlug := fn(target: Target, logical: String): String {
 /** Returns true if any visited module already reserves `moduleKey`. */
 graphUsesModuleKey := fn(graph: frontend.Items, moduleKey: String): Bool {
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_VISITED and item.textValue == moduleKey { return true; }
+        if item.kind == .ModuleVisited and item.textValue == moduleKey { return true; }
     }
     false
 }
@@ -219,7 +219,7 @@ uniqueModuleKey := fn(graph: frontend.Items, target: Target, baseSlug: String): 
 /** Returns the entry module's directory recorded on the root visit record. */
 rootDirForGraph := fn(graph: frontend.Items): String {
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_VISITED and item.intValue == 1 { return item.runtime; }
+        if item.kind == .ModuleVisited and item.intValue == 1 { return item.runtime; }
     }
     ""
 }
@@ -227,15 +227,15 @@ rootDirForGraph := fn(graph: frontend.Items): String {
 /** Returns the unique encoded module key assigned to `path`. */
 pub moduleKeyForPath := fn(graph: frontend.Items, path: String): String {
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_VISITED and item.name == path { return item.textValue; }
+        if item.kind == .ModuleVisited and item.name == path { return item.textValue; }
     }
     ""
 }
 
-/** Returns the module identity recorded on `ITEM_KIND_MODULE_PROCESSED` for `path`, or `""`. */
+/** Returns the module identity recorded on `.ModuleProcessed` for `path`, or `""`. */
 moduleIdentityForPath := fn(graph: frontend.Items, path: String): String {
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_PROCESSED and item.name == path { return item.textValue; }
+        if item.kind == .ModuleProcessed and item.name == path { return item.textValue; }
     }
     ""
 }
@@ -243,7 +243,7 @@ moduleIdentityForPath := fn(graph: frontend.Items, path: String): String {
 /** Returns the computed topological DAG level of a processed module `path`. */
 moduleLevelForPath := fn(graph: frontend.Items, path: String): Int {
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_PROCESSED and item.name == path { return item.intValue; }
+        if item.kind == .ModuleProcessed and item.name == path { return item.intValue; }
     }
     0
 }
@@ -258,7 +258,7 @@ sortedDepIndices := fn(logicals: List<String>, paths: List<String>, count: Int):
 /** Resolves the imported canonical module path recorded for `(importerPath, spec)` in `graph`, or `""`. */
 importEdgeTargetPath := fn(graph: frontend.Items, importerPath: String, spec: String): String {
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_IMPORT_EDGE and item.name == importerPath and item.code == spec {
+        if item.kind == .ImportEdge and item.name == importerPath and item.code == spec {
             return item.runtime;
         }
     }
@@ -273,8 +273,8 @@ topLevelHeadName := fn(name: String): String {
 
 /** Keeps a route's exposed name separate from the original declaration's identity. */
 publicExportKey := fn(item: frontend.Item): String {
-    kind := if item.kind == frontend.ITEM_KIND_SELECTED_TYPE_BINDING { frontend.ITEM_KIND_PUBLIC_TYPE } else { item.kind };
-    origin := if kind == frontend.ITEM_KIND_MODULE_ALIAS {
+    kind: frontend.ItemKind = if item.kind == .SelectedTypeBinding { .PublicType } else { item.kind };
+    origin := if kind == .ModuleAlias {
         item.textValue
     } else if item.runtime == "" {
         item.textValue
@@ -282,7 +282,7 @@ publicExportKey := fn(item: frontend.Item): String {
         item.runtime
     };
     if origin == "" { return ""; }
-    types.encodeLengthPrefixedText(kind) + types.encodeLengthPrefixedText(item.name) + origin
+    types.encodeLengthPrefixedText(kind.value) + types.encodeLengthPrefixedText(item.name) + origin
 };
 
 /** Retains each original declaration once per public spelling, in source order. */
@@ -310,21 +310,21 @@ collectPublicDeclsWithVisited := fn(graph: frontend.Items, path: String, seenPat
     var declarationColumn := "";
     mut reexportImports: frontend.Items = [];
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_START { inside = item.name == path; }
-        else if item.kind == frontend.ITEM_KIND_MODULE_END and inside { break; }
+        if item.kind == .ModuleStart { inside = item.name == path; }
+        else if item.kind == .ModuleEnd and inside { break; }
         else if inside {
-            if item.kind == frontend.ITEM_KIND_SOURCE_LOC {
+            if item.kind == .SourceLoc {
                 declarationLine = item.intValue;
                 declarationColumn = item.code;
-            } else if item.kind == frontend.ITEM_KIND_PUBLIC_TYPE {
+            } else if item.kind == .PublicType {
                 location := path + ":" + declarationLine.toText() + ":" + declarationColumn;
                 mut result.pushBack((kind = item.kind, name = item.name, runtime = location + " (" + item.name + ")",
                 code = item.code, intValue = item.intValue, textValue = item.textValue));
-            } else if item.kind == frontend.ITEM_KIND_PUBLIC_FUNCTION or item.kind == frontend.ITEM_KIND_PUBLIC_VALUE or
-            item.kind == frontend.ITEM_KIND_PUBLIC_TYPE_MEMBER or
-            (item.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP and frontend.isAliasOpKey(item.name)) {
+            } else if item.kind == .PublicFunction or item.kind == .PublicValue or
+            item.kind == .PublicTypeMember or
+            (item.kind == .PublicTypeOp and frontend.isAliasOpKey(item.name)) {
                 mut result.pushBack(item);
-            } else if item.kind == frontend.ITEM_KIND_IMPORT and (item.code == "pub_unpack" or item.code == "pub_alias" or item.code == "pub_destruct") {
+            } else if item.kind == .Import and (item.code == "pub_unpack" or item.code == "pub_alias" or item.code == "pub_destruct") {
                 mut reexportImports.pushBack(item);
             }
         }
@@ -339,10 +339,10 @@ collectPublicDeclsWithVisited := fn(graph: frontend.Items, path: String, seenPat
                 destrDecls := selectDestructuredExports(subDecls, imp.name, imp.textValue, path);
                 loop destrDecls as dd { mut result.pushBack(dd); }
             } else {
-                mut result.pushBack((kind = frontend.ITEM_KIND_MODULE_ALIAS, name = imp.name, runtime = moduleKeyForPath(graph, depPath),
+                mut result.pushBack((kind = .ModuleAlias, name = imp.name, runtime = moduleKeyForPath(graph, depPath),
                 code = moduleIdentityForPath(graph, depPath), intValue = 0, textValue = depPath));
                 loop subDecls as sd {
-                    if sd.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP and frontend.isAliasOpKey(sd.name) {
+                    if sd.kind == .PublicTypeOp and frontend.isAliasOpKey(sd.name) {
                         mut result.pushBack(sd);
                     } else {
                         mut result.pushBack((kind = sd.kind, name = imp.name + "." + sd.name, runtime = sd.runtime,
@@ -365,10 +365,10 @@ registerTypeOpLocations := fn(items: frontend.Items, path: String): Unit {
     var line := 0;
     var column := "";
     loop items as item {
-        if item.kind == frontend.ITEM_KIND_SOURCE_LOC {
+        if item.kind == .SourceLoc {
             line = item.intValue;
             column = item.code;
-        } else if item.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP and line > 0 {
+        } else if item.kind == .PublicTypeOp and line > 0 {
             overloads.registerFnLocation(item.runtime, path + ":" + line.toText() + ":" + column);
         }
     }
@@ -376,21 +376,21 @@ registerTypeOpLocations := fn(items: frontend.Items, path: String): Unit {
 
 /** Locates an imported declaration by its stable runtime or property key. */
 publicDeclLocation := fn(graph: frontend.Items, exported: frontend.Item): String {
-    if exported.kind == frontend.ITEM_KIND_PUBLIC_TYPE or exported.kind == frontend.ITEM_KIND_SELECTED_TYPE_BINDING {
+    if exported.kind == .PublicType or exported.kind == .SelectedTypeBinding {
         return exported.runtime;
     }
-    if exported.kind == frontend.ITEM_KIND_MODULE_ALIAS { return exported.textValue; }
+    if exported.kind == .ModuleAlias { return exported.textValue; }
     var path := "";
     var line := 0;
     var column := "";
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_START {
+        if item.kind == .ModuleStart {
             path = item.name;
             line = 0;
             column = "";
-        } else if item.kind == frontend.ITEM_KIND_MODULE_END {
+        } else if item.kind == .ModuleEnd {
             path = "";
-        } else if item.kind == frontend.ITEM_KIND_SOURCE_LOC {
+        } else if item.kind == .SourceLoc {
             line = item.intValue;
             column = item.code;
         } else if path =!= "" and item.kind == exported.kind and item.runtime == exported.runtime and
@@ -423,7 +423,7 @@ publicFunctionSignature := fn(item: frontend.Item): String {
 
 /** Returns collision-tracking key for an exported value/module alias, preserving per-specialization type/alias property tags. */
 publicValueIdentityKey := fn(item: frontend.Item): String {
-    if item.kind == frontend.ITEM_KIND_PUBLIC_VALUE and (
+    if item.kind == .PublicValue and (
         item.textValue.startsWithAt(0, "$proptpl:") or
         item.textValue.startsWithAt(0, "$typeproptpl:") or
         item.textValue.startsWithAt(0, "$typeprop:") or
@@ -446,12 +446,12 @@ appendModuleExports := fn(graph: frontend.Items, existing: frontend.Items, incom
     loop existing as previous {
         key := publicExportKey(previous);
         if key =!= "" { mut seenExports.set(key, previousIndex); }
-        if previous.kind == frontend.ITEM_KIND_MODULE_ALIAS or previous.kind == frontend.ITEM_KIND_PUBLIC_VALUE {
+        if previous.kind == .ModuleAlias or previous.kind == .PublicValue {
             mut seenValueOrAlias.set(publicValueIdentityKey(previous), previousIndex);
-        } else if previous.kind == frontend.ITEM_KIND_PUBLIC_FUNCTION {
+        } else if previous.kind == .PublicFunction {
             mut seenFnNames.set(previous.name, previousIndex);
             mut seenFnSignatures.set(publicFunctionSignature(previous), previousIndex);
-        } else if previous.kind == frontend.ITEM_KIND_PUBLIC_TYPE or previous.kind == frontend.ITEM_KIND_SELECTED_TYPE_BINDING {
+        } else if previous.kind == .PublicType or previous.kind == .SelectedTypeBinding {
             mut seenTypes.set(previous.name, previousIndex);
         }
         previousIndex = previousIndex + 1;
@@ -462,20 +462,20 @@ appendModuleExports := fn(graph: frontend.Items, existing: frontend.Items, incom
         if key =!= "" {
             duplicate := seenExports.getOr(key, -1);
             if duplicate >= 0 {
-                if item.kind == frontend.ITEM_KIND_SELECTED_TYPE_BINDING { result[duplicate] = item; }
+                if item.kind == .SelectedTypeBinding { result[duplicate] = item; }
                 continue;
             }
             mut seenExports.set(key, resultIndex);
         }
-        if item.kind == frontend.ITEM_KIND_MODULE_ALIAS or item.kind == frontend.ITEM_KIND_PUBLIC_VALUE {
+        if item.kind == .ModuleAlias or item.kind == .PublicValue {
             valKey := publicValueIdentityKey(item);
             valCollision := seenValueOrAlias.getOr(valKey, seenFnNames.getOr(item.name, -1));
             if valCollision >= 0 {
-                what := if item.kind == frontend.ITEM_KIND_MODULE_ALIAS { "duplicate module alias " } else { "duplicate imported public name " };
+                what := if item.kind == .ModuleAlias { "duplicate module alias " } else { "duplicate imported public name " };
                 failImportCollision(graph, prefix, what + item.name, result[valCollision], item);
             }
             mut seenValueOrAlias.set(valKey, resultIndex);
-        } else if item.kind == frontend.ITEM_KIND_PUBLIC_FUNCTION {
+        } else if item.kind == .PublicFunction {
             signature := publicFunctionSignature(item);
             fnCollision := seenValueOrAlias.getOr(item.name, seenFnSignatures.getOr(signature, -1));
             if fnCollision >= 0 {
@@ -483,7 +483,7 @@ appendModuleExports := fn(graph: frontend.Items, existing: frontend.Items, incom
             }
             mut seenFnNames.set(item.name, resultIndex);
             mut seenFnSignatures.set(signature, resultIndex);
-        } else if item.kind == frontend.ITEM_KIND_PUBLIC_TYPE or item.kind == frontend.ITEM_KIND_SELECTED_TYPE_BINDING {
+        } else if item.kind == .PublicType or item.kind == .SelectedTypeBinding {
             typeCollision := seenTypes.getOr(item.name, -1);
             if typeCollision >= 0 {
                 failImportCollision(graph, prefix, "duplicate imported public type " + item.name, result[typeCollision], item);
@@ -500,24 +500,24 @@ appendTransitiveTypeOps := fn(graph: frontend.Items, existing: frontend.Items, s
     var mut result: frontend.Items = existing;
     mut seenOps: Set<String>;
     loop existing as prev {
-        if prev.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP or prev.kind == frontend.ITEM_KIND_PUBLIC_IMPL or
-        prev.kind == frontend.ITEM_KIND_PUBLIC_TYPE_MEMBER or
-        (prev.kind == frontend.ITEM_KIND_PUBLIC_VALUE and (prev.textValue.startsWithAt(0, "$typeprop:") or prev.textValue.startsWithAt(0, "$typeproptpl:"))) {
-            mut seenOps.add(prev.kind + "|" + prev.name + "|" + prev.runtime + "|" + prev.textValue);
+        if prev.kind == .PublicTypeOp or prev.kind == .PublicImpl or
+        prev.kind == .PublicTypeMember or
+        (prev.kind == .PublicValue and (prev.textValue.startsWithAt(0, "$typeprop:") or prev.textValue.startsWithAt(0, "$typeproptpl:"))) {
+            mut seenOps.add(prev.kind.value + "|" + prev.name + "|" + prev.runtime + "|" + prev.textValue);
         }
     }
     var insideSkip := false;
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_START {
+        if item.kind == .ModuleStart {
             insideSkip = skipModPath =!= "" and item.name == skipModPath;
-        } else if item.kind == frontend.ITEM_KIND_MODULE_END {
+        } else if item.kind == .ModuleEnd {
             insideSkip = false;
         } else if not insideSkip and (
-        (item.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP and not frontend.isAliasOpKey(item.name)) or
-        item.kind == frontend.ITEM_KIND_PUBLIC_IMPL or
-        (item.kind == frontend.ITEM_KIND_PUBLIC_TYPE_MEMBER and item.intValue == 0) or
-        (item.kind == frontend.ITEM_KIND_PUBLIC_VALUE and (item.textValue.startsWithAt(0, "$typeprop:") or item.textValue.startsWithAt(0, "$typeproptpl:")))) {
-            opDedupKey := item.kind + "|" + item.name + "|" + item.runtime + "|" + item.textValue;
+        (item.kind == .PublicTypeOp and not frontend.isAliasOpKey(item.name)) or
+        item.kind == .PublicImpl or
+        (item.kind == .PublicTypeMember and item.intValue == 0) or
+        (item.kind == .PublicValue and (item.textValue.startsWithAt(0, "$typeprop:") or item.textValue.startsWithAt(0, "$typeproptpl:")))) {
+            opDedupKey := item.kind.value + "|" + item.name + "|" + item.runtime + "|" + item.textValue;
             if not seenOps.has(opDedupKey) {
                 mut seenOps.add(opDedupKey);
                 mut result.pushBack(item);
@@ -529,7 +529,7 @@ appendTransitiveTypeOps := fn(graph: frontend.Items, existing: frontend.Items, s
 
 /** Reads the canonical owner of a scoped property export. */
 scopedPropertyOwner := fn(item: frontend.Item): String {
-    if item.kind == frontend.ITEM_KIND_PUBLIC_VALUE {
+    if item.kind == .PublicValue {
         tag := item.textValue;
         if tag.startsWithAt(0, "$aliasprop:") {
             first := tag.indexOf("\t", 11);
@@ -567,14 +567,14 @@ selectDestructuredExports := fn(subDecls: frontend.Items, encodedBindings: Strin
         var selectedNamespace := false;
         loop subDecls as sd {
             if sd.name == exportedName {
-                if sd.kind == frontend.ITEM_KIND_PUBLIC_TYPE { selectedType = sd.code; }
-                if sd.kind == frontend.ITEM_KIND_MODULE_ALIAS { selectedNamespace = true; }
+                if sd.kind == .PublicType { selectedType = sd.code; }
+                if sd.kind == .ModuleAlias { selectedNamespace = true; }
             }
         }
         var matched := false;
         loop subDecls as sd {
             propOwner := scopedPropertyOwner(sd);
-            if sd.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP and frontend.isAliasOpKey(sd.name) {
+            if sd.kind == .PublicTypeOp and frontend.isAliasOpKey(sd.name) {
                 ak := frontend.parseAliasOpKey(sd.name);
                 if ak.ok and types.extensionOwnerOverlaps(selectedType, ak.targetKind) {
                     key := sd.name + "|" + sd.runtime;
@@ -594,7 +594,7 @@ selectDestructuredExports := fn(subDecls: frontend.Items, encodedBindings: Strin
                     mut out.pushBack((kind = sd.kind, name = localName + suffix, runtime = sd.runtime,
                     code = sd.code, intValue = sd.intValue, textValue = sd.textValue));
                 }
-            } else if sd.kind == frontend.ITEM_KIND_PUBLIC_TYPE_MEMBER {
+            } else if sd.kind == .PublicTypeMember {
                 if selectedType =!= "" and types.extensionOwnerOverlaps(selectedType, sd.code) {
                     key := "tm:" + sd.runtime;
                     if not seenOps.has(key) {
@@ -632,8 +632,8 @@ selectDestructuredExports := fn(subDecls: frontend.Items, encodedBindings: Strin
 selectedTypeBindings := fn(exports: frontend.Items): frontend.Items {
     mut out: frontend.Items = [];
     loop exports as item {
-        if item.kind == frontend.ITEM_KIND_PUBLIC_TYPE {
-            mut out.pushBack((kind = frontend.ITEM_KIND_SELECTED_TYPE_BINDING, name = item.name, runtime = item.runtime,
+        if item.kind == .PublicType {
+            mut out.pushBack((kind = .SelectedTypeBinding, name = item.name, runtime = item.runtime,
             code = item.code, intValue = item.intValue, textValue = item.textValue));
         } else {
             mut out.pushBack(item);
@@ -649,10 +649,10 @@ moduleDestructuredExports := fn(graph: frontend.Items, path: String, encodedBind
 
 /** Builds one aliased module namespace from its source-declared public interface. */
 moduleAliasExports := fn(graph: frontend.Items, path: String, modAlias: String): frontend.Items {
-    mut result: frontend.Items = [(kind = frontend.ITEM_KIND_MODULE_ALIAS, name = modAlias, runtime = moduleKeyForPath(graph, path), code = moduleIdentityForPath(graph, path),
+    mut result: frontend.Items = [(kind = .ModuleAlias, name = modAlias, runtime = moduleKeyForPath(graph, path), code = moduleIdentityForPath(graph, path),
     intValue = 0, textValue = path)];
     loop modulePublicDeclarations(graph, path) as item {
-        if item.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP and frontend.isAliasOpKey(item.name) {
+        if item.kind == .PublicTypeOp and frontend.isAliasOpKey(item.name) {
             mut result.pushBack(item);
         } else {
             mut result.pushBack((kind = item.kind, name = modAlias + "." + item.name, runtime = item.runtime,
@@ -705,7 +705,7 @@ coreModuleNeedsReparse := fn(target: Target, moduleKey: String, reachable: Strin
 /** Inserts `<fnRuntime>(` for every `FunctionStart` present in `items` into `compiled` in place. */
 addCompiledFnsSet := fn(items: frontend.Items, compiled: mut frontend.TokenBuckets): Unit {
     loop items as item {
-        if item.kind == frontend.ITEM_KIND_FUNCTION_START and item.runtime =!= "" {
+        if item.kind == .FunctionStart and item.runtime =!= "" {
             frontend.tokenBucketAdd(mut compiled, item.runtime + "(");
         }
     }
@@ -714,7 +714,7 @@ addCompiledFnsSet := fn(items: frontend.Items, compiled: mut frontend.TokenBucke
 /** Adds identifier/call tokens referenced by one emitted item into `tokens` in place. */
 scanItemTokens := fn(item: frontend.Item, tokens: mut frontend.TokenBuckets): Unit {
     frontend.codeReachableTokensSet(item.code, mut tokens);
-    if item.kind.startsWithAt(0, "Assign") and item.runtime =!= "" {
+    if frontend.isAssignItemKind(item.kind) and item.runtime =!= "" {
         frontend.tokenBucketAdd(mut tokens, item.runtime);
     }
 }
@@ -725,27 +725,27 @@ scanTopLevelTokens := fn(items: frontend.Items, seed: mut frontend.TokenBuckets)
     var blockDepth := 0;
     var nextIsPure := false;
     loop items as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_START {
+        if item.kind == .ModuleStart {
             fnDepth = 0;
             blockDepth = 0;
             nextIsPure = false;
             continue;
         }
-        if item.kind == frontend.ITEM_KIND_MODULE_END or item.kind == frontend.ITEM_KIND_MODULE_VISITED or item.kind == frontend.ITEM_KIND_MODULE_PROCESSED or
-        item.kind == frontend.ITEM_KIND_CORE_MODULE_META or item.kind == frontend.ITEM_KIND_CORE_MODULE_SOURCE or item.kind == frontend.ITEM_KIND_CORE_MODULE_IMPORT {
+        if item.kind == .ModuleEnd or item.kind == .ModuleVisited or item.kind == .ModuleProcessed or
+        item.kind == .CoreModuleMeta or item.kind == .CoreModuleSource or item.kind == .CoreModuleImport {
             nextIsPure = false;
             continue;
         }
-        if item.kind == frontend.ITEM_KIND_PURE_GLOBAL {
+        if item.kind == .PureGlobal {
             nextIsPure = true;
             continue;
         }
-        if item.kind == frontend.ITEM_KIND_FUNCTION_START {
+        if item.kind == .FunctionStart {
             fnDepth = fnDepth + 1;
             nextIsPure = false;
             continue;
         }
-        if item.kind == frontend.ITEM_KIND_FUNCTION_END {
+        if item.kind == .FunctionEnd {
             if fnDepth > 0 { fnDepth = fnDepth - 1; }
             nextIsPure = false;
             continue;
@@ -756,14 +756,14 @@ scanTopLevelTokens := fn(items: frontend.Items, seed: mut frontend.TokenBuckets)
         }
         isPureDecl := blockDepth == 0 and nextIsPure;
         nextIsPure = false;
-        if item.kind == frontend.ITEM_KIND_SCOPE or item.kind == frontend.ITEM_KIND_IF or item.kind == frontend.ITEM_KIND_LOOP or item.kind == frontend.ITEM_KIND_LOOP_SEQ {
+        if item.kind == .Scope or item.kind == .If or item.kind == .Loop or item.kind == .LoopSeq {
             blockDepth = blockDepth + 1;
             frontend.codeReachableTokensSet(item.code, mut seed);
-        } else if item.kind == frontend.ITEM_KIND_END_SCOPE or item.kind == frontend.ITEM_KIND_END_IF or item.kind == frontend.ITEM_KIND_END_LOOP {
+        } else if item.kind == .EndScope or item.kind == .EndIf or item.kind == .EndLoop {
             if blockDepth > 0 { blockDepth = blockDepth - 1; }
-        } else if not isPureDecl and item.kind =!= frontend.ITEM_KIND_IMPORT and item.kind =!= frontend.ITEM_KIND_PUBLIC_FUNCTION and
-        item.kind =!= frontend.ITEM_KIND_PUBLIC_TYPE_OP and
-        item.kind =!= frontend.ITEM_KIND_PUBLIC_VALUE and item.kind =!= frontend.ITEM_KIND_PUBLIC_TYPE and item.kind =!= frontend.ITEM_KIND_PUBLIC_IMPL and item.kind =!= frontend.ITEM_KIND_PUBLIC_TYPE_MEMBER and item.kind =!= frontend.ITEM_KIND_PUBLIC_CONTEXT and item.kind =!= frontend.ITEM_KIND_NOOP and item.kind =!= frontend.ITEM_KIND_SOURCE_LOC and item.kind =!= frontend.ITEM_KIND_COMMENT {
+        } else if not isPureDecl and item.kind =!= .Import and item.kind =!= .PublicFunction and
+        item.kind =!= .PublicTypeOp and
+        item.kind =!= .PublicValue and item.kind =!= .PublicType and item.kind =!= .PublicImpl and item.kind =!= .PublicTypeMember and item.kind =!= .PublicContext and item.kind =!= .Noop and item.kind =!= .SourceLoc and item.kind =!= .Comment {
             scanItemTokens(item, mut seed);
         }
     }
@@ -782,12 +782,12 @@ collectCoreGraphSlice := fn(graph: frontend.Items, metaPaths: List<String>): fro
     mut slice: frontend.Items = [];
     var keep := false;
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_START {
+        if item.kind == .ModuleStart {
             keep = metaSet.has(item.name);
         }
         if keep {
             mut slice.pushBack(item);
-            if item.kind == frontend.ITEM_KIND_MODULE_END { keep = false; }
+            if item.kind == .ModuleEnd { keep = false; }
         }
     }
     slice
@@ -801,14 +801,14 @@ collectUnscannedNonCoreFns := fn(graph: frontend.Items, metaPaths: List<String>,
     var inCore := false;
     var fnDepth := 0;
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_START {
+        if item.kind == .ModuleStart {
             inCore = metaSet.has(item.name);
             fnDepth = 0;
-        } else if item.kind == frontend.ITEM_KIND_MODULE_END {
+        } else if item.kind == .ModuleEnd {
             inCore = false;
             fnDepth = 0;
         } else if not inCore {
-            if item.kind == frontend.ITEM_KIND_FUNCTION_START {
+            if item.kind == .FunctionStart {
                 if fnDepth == 0 and item.runtime =!= "" {
                     tok := item.runtime + "(";
                     if not frontend.tokenBucketHas(scanned, tok) {
@@ -816,7 +816,7 @@ collectUnscannedNonCoreFns := fn(graph: frontend.Items, metaPaths: List<String>,
                     }
                 }
                 fnDepth = fnDepth + 1;
-            } else if item.kind == frontend.ITEM_KIND_FUNCTION_END and fnDepth > 0 {
+            } else if item.kind == .FunctionEnd and fnDepth > 0 {
                 fnDepth = fnDepth - 1;
             }
         }
@@ -839,12 +839,12 @@ replaceModuleItems := fn(graph: frontend.Items, path: String, replacement: front
     mut updated: frontend.Items = [];
     var skipping := false;
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_START and item.name == path {
+        if item.kind == .ModuleStart and item.name == path {
             mut updated.pushBack(item);
             loop replacement as rep { mut updated.pushBack(rep); }
             skipping = true;
         } else if skipping {
-            if item.kind == frontend.ITEM_KIND_MODULE_END {
+            if item.kind == .ModuleEnd {
                 mut updated.pushBack(item);
                 skipping = false;
             }
@@ -859,7 +859,7 @@ replaceModuleItems := fn(graph: frontend.Items, path: String, replacement: front
 stripCoreMeta := fn(graph: frontend.Items): frontend.Items {
     mut cleaned: frontend.Items = [];
     loop graph as item {
-        if item.kind =!= frontend.ITEM_KIND_CORE_MODULE_META and item.kind =!= frontend.ITEM_KIND_CORE_MODULE_SOURCE and item.kind =!= frontend.ITEM_KIND_CORE_MODULE_IMPORT {
+        if item.kind =!= .CoreModuleMeta and item.kind =!= .CoreModuleSource and item.kind =!= .CoreModuleImport {
             mut cleaned.pushBack(item);
         }
     }
@@ -888,13 +888,13 @@ appendPreloadExports := fn(graph: frontend.Items, preloadPath: String, explicitE
     combinedWithPreload := appendModuleExports(graph, explicitExports, filteredPreload, prefix);
     expCount := explicitExports.length();
     var mut rebuiltExports: frontend.Items = [];
-    mut rebuiltExports.pushBack((kind = frontend.ITEM_KIND_PRELOAD_MARK, name = "start", runtime = "", code = "", intValue = 0, textValue = ""));
+    mut rebuiltExports.pushBack((kind = .PreloadMark, name = "start", runtime = "", code = "", intValue = 0, textValue = ""));
     var ci := expCount;
     loop ci < combinedWithPreload.length() {
         mut rebuiltExports.pushBack(combinedWithPreload[ci]);
         ci = ci + 1;
     }
-    mut rebuiltExports.pushBack((kind = frontend.ITEM_KIND_PRELOAD_MARK, name = "end", runtime = "", code = "", intValue = 0, textValue = ""));
+    mut rebuiltExports.pushBack((kind = .PreloadMark, name = "end", runtime = "", code = "", intValue = 0, textValue = ""));
     var ei := 0;
     loop ei < expCount {
         mut rebuiltExports.pushBack(combinedWithPreload[ei]);
@@ -908,7 +908,7 @@ coreModuleExports := fn(graph: frontend.Items, modPath: String): frontend.Items 
     var mut importedExports: frontend.Items = [];
     var preloadPath := "";
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_CORE_MODULE_IMPORT and item.name == modPath {
+        if item.kind == .CoreModuleImport and item.name == modPath {
             if item.textValue == "$preload" {
                 preloadPath = item.code;
             } else if moduleProcessed(graph, item.code) {
@@ -926,21 +926,21 @@ coreModuleExports := fn(graph: frontend.Items, modPath: String): frontend.Items 
     appendPreloadExports(graph, preloadPath, importedExports, modPath)
 }
 
-/** Splices compiled generic monomorphization items (grouped by `ITEM_KIND_MONO_OWNER` markers) right before their owning module's `ModuleEnd`. */
+/** Splices compiled generic monomorphization items (grouped by `.MonoOwner` markers) right before their owning module's `ModuleEnd`. */
 spliceGenericItems := fn(graph: frontend.Items, monoItems: frontend.Items): frontend.Items {
     if monoItems.length() == 0 { return graph; }
     mut result: frontend.Items = [];
     var currentModKey := "";
     var insideMod := false;
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_START {
+        if item.kind == .ModuleStart {
             currentModKey = item.runtime;
             insideMod = true;
             mut result.pushBack(item);
-        } else if item.kind == frontend.ITEM_KIND_MODULE_END and insideMod {
+        } else if item.kind == .ModuleEnd and insideMod {
             var ownerMatches := false;
             loop monoItems as mi {
-                if mi.kind == frontend.ITEM_KIND_MONO_OWNER {
+                if mi.kind == .MonoOwner {
                     ownerMatches = mi.runtime == currentModKey;
                 } else if ownerMatches {
                     mut result.pushBack(mi);
@@ -969,13 +969,13 @@ resolveCoreModules := fn(target: Target, initialGraph: frontend.Items, projectRo
     mut metaSources: List<String> = [];
     var metaCount := 0;
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_CORE_MODULE_META {
+        if item.kind == .CoreModuleMeta {
             mut metaPaths.pushBack(item.name);
             mut metaKeys.pushBack(item.runtime);
             mut metaDisplays.pushBack(item.code);
             mut metaIdentities.pushBack(item.textValue);
             metaCount = metaCount + 1;
-        } else if item.kind == frontend.ITEM_KIND_CORE_MODULE_SOURCE {
+        } else if item.kind == .CoreModuleSource {
             mut metaSources.pushBack(item.code);
         }
     }
@@ -987,7 +987,7 @@ resolveCoreModules := fn(target: Target, initialGraph: frontend.Items, projectRo
     scanTopLevelTokens(graph, mut reachableTokens);
     addCompiledFnsSet(allMonoItems, mut compiledFns);
     loop allMonoItems as mi {
-        if mi.kind =!= frontend.ITEM_KIND_MONO_OWNER { scanItemTokens(mi, mut reachableTokens); }
+        if mi.kind =!= .MonoOwner { scanItemTokens(mi, mut reachableTokens); }
     }
     loop interfaces.allCustomHashKeyRuntimes() as hkRt {
         frontend.tokenBucketAdd(mut reachableTokens, hkRt + "(");
@@ -1025,7 +1025,7 @@ resolveCoreModules := fn(target: Target, initialGraph: frontend.Items, projectRo
             addCompiledFnsSet(moreMono, mut compiledFns);
             loop moreMono as mi {
                 mut allMonoItems.pushBack(mi);
-                if mi.kind =!= frontend.ITEM_KIND_MONO_OWNER { scanItemTokens(mi, mut reachableTokens); }
+                if mi.kind =!= .MonoOwner { scanItemTokens(mi, mut reachableTokens); }
             }
             anyReparsed = true;
         }
@@ -1048,7 +1048,7 @@ target: Target, initialGraph: frontend.Items, modPath: String, projectRoot: Stri
     var src := "";
     var foundSrc := false;
     loop initialGraph as item {
-        if item.kind == frontend.ITEM_KIND_CORE_MODULE_SOURCE and item.name == modPath {
+        if item.kind == .CoreModuleSource and item.name == modPath {
             src = item.code;
             foundSrc = true;
             break;
@@ -1061,11 +1061,11 @@ target: Target, initialGraph: frontend.Items, modPath: String, projectRoot: Stri
         loaded := hostFs.readImportedSource(importerPath = modPath, importerDisplay = modPath, spec = clause.textValue,
         =projectRoot, =cwd);
         if not importEdgeRecorded(graph, modPath, clause.textValue, loaded.path) {
-            mut graph.pushBack((kind = frontend.ITEM_KIND_IMPORT_EDGE, name = modPath, runtime = loaded.path,
+            mut graph.pushBack((kind = .ImportEdge, name = modPath, runtime = loaded.path,
             code = clause.textValue, intValue = 0, textValue = ""));
         }
         if not moduleLoadRecorded(graph, loaded.path) {
-            mut graph.pushBack((kind = frontend.ITEM_KIND_MODULE_LOADED, name = loaded.path, runtime = "",
+            mut graph.pushBack((kind = .ModuleLoaded, name = loaded.path, runtime = "",
             code = "", intValue = 0, textValue = ""));
         }
         graph = self(=target, initialGraph = graph, modPath = loaded.path, =projectRoot, =cwd, seen = mut seen);
@@ -1076,7 +1076,7 @@ target: Target, initialGraph: frontend.Items, modPath: String, projectRoot: Stri
 /** True if `path` already has a `ModuleLoaded` trace record in `graph`. */
 moduleLoadRecorded := fn(graph: frontend.Items, path: String): Bool {
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_LOADED and item.name == path { return true; }
+        if item.kind == .ModuleLoaded and item.name == path { return true; }
     }
     false
 }
@@ -1084,7 +1084,7 @@ moduleLoadRecorded := fn(graph: frontend.Items, path: String): Bool {
 /** True if `(importer, spec, targetPath)` already has an `ImportEdge` trace record in `graph`. */
 importEdgeRecorded := fn(graph: frontend.Items, importer: String, spec: String, targetPath: String): Bool {
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_IMPORT_EDGE and item.name == importer and item.code == spec and item.runtime == targetPath {
+        if item.kind == .ImportEdge and item.name == importer and item.code == spec and item.runtime == targetPath {
             return true;
         }
     }
@@ -1097,7 +1097,7 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
     if moduleVisited(initialGraph, path) { return initialGraph; }
     var hasVisited := false;
     loop initialGraph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_VISITED {
+        if item.kind == .ModuleVisited {
             hasVisited = true;
             break;
         }
@@ -1109,7 +1109,7 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
     logical := logicalModuleName(rootDir, path, display);
     moduleKey := if isRoot { "" } else { uniqueModuleKey(initialGraph, target, encodeModuleSlug(target, logical)) };
     var mut graph: frontend.Items = initialGraph;
-    mut graph.pushBack((kind = frontend.ITEM_KIND_MODULE_VISITED, name = path, runtime = rootDir, code = logical,
+    mut graph.pushBack((kind = .ModuleVisited, name = path, runtime = rootDir, code = logical,
     intValue = if isRoot { 1 } else { 0 }, textValue = moduleKey));
 
     pkgCtxMod := if not frontend.isHostModuleIdentity(identity) and not normPath.endsWith("/$preload.lt") {
@@ -1119,11 +1119,11 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
     };
     if pkgCtxMod.found and pkgCtxMod.path =!= path {
         if not importEdgeRecorded(graph, path, "$context", pkgCtxMod.path) {
-            mut graph.pushBack((kind = frontend.ITEM_KIND_IMPORT_EDGE, name = path, runtime = pkgCtxMod.path,
+            mut graph.pushBack((kind = .ImportEdge, name = path, runtime = pkgCtxMod.path,
             code = "$context", intValue = 0, textValue = ""));
         }
         if not moduleLoadRecorded(graph, pkgCtxMod.path) {
-            mut graph.pushBack((kind = frontend.ITEM_KIND_MODULE_LOADED, name = pkgCtxMod.path, runtime = "",
+            mut graph.pushBack((kind = .ModuleLoaded, name = pkgCtxMod.path, runtime = "",
             code = "", intValue = 0, textValue = ""));
         }
         if not moduleVisited(graph, pkgCtxMod.path) {
@@ -1141,11 +1141,11 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
     };
     if pkgPreloadMod.found and pkgPreloadMod.path =!= path {
         if not importEdgeRecorded(graph, path, "$preload", pkgPreloadMod.path) {
-            mut graph.pushBack((kind = frontend.ITEM_KIND_IMPORT_EDGE, name = path, runtime = pkgPreloadMod.path,
+            mut graph.pushBack((kind = .ImportEdge, name = path, runtime = pkgPreloadMod.path,
             code = "$preload", intValue = 0, textValue = ""));
         }
         if not moduleLoadRecorded(graph, pkgPreloadMod.path) {
-            mut graph.pushBack((kind = frontend.ITEM_KIND_MODULE_LOADED, name = pkgPreloadMod.path, runtime = "",
+            mut graph.pushBack((kind = .ModuleLoaded, name = pkgPreloadMod.path, runtime = "",
             code = "", intValue = 0, textValue = ""));
         }
         if not moduleVisited(graph, pkgPreloadMod.path) {
@@ -1169,11 +1169,11 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
         =projectRoot, =cwd);
         if traceActive {
             if not importEdgeRecorded(graph, path, clause.textValue, loaded.path) {
-                mut graph.pushBack((kind = frontend.ITEM_KIND_IMPORT_EDGE, name = path, runtime = loaded.path,
+                mut graph.pushBack((kind = .ImportEdge, name = path, runtime = loaded.path,
                 code = clause.textValue, intValue = 0, textValue = ""));
             }
             if not moduleLoadRecorded(graph, loaded.path) {
-                mut graph.pushBack((kind = frontend.ITEM_KIND_MODULE_LOADED, name = loaded.path, runtime = "",
+                mut graph.pushBack((kind = .ModuleLoaded, name = loaded.path, runtime = "",
                 code = "", intValue = 0, textValue = ""));
             }
             if moduleVisited(graph, loaded.path) {
@@ -1220,7 +1220,7 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
     }
     if isRoot {
         loop graph as pItem {
-            if pItem.kind == frontend.ITEM_KIND_MODULE_PROCESSED and pItem.intValue > maxChildLevel {
+            if pItem.kind == .ModuleProcessed and pItem.intValue > maxChildLevel {
                 maxChildLevel = pItem.intValue;
             }
         }
@@ -1250,11 +1250,11 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
     if pkgCtxMod.found and pkgCtxMod.path =!= path and moduleProcessed(graph, pkgCtxMod.path) {
         var inCtxMod := false;
         loop graph as gItem {
-            if gItem.kind == frontend.ITEM_KIND_MODULE_START {
+            if gItem.kind == .ModuleStart {
                 inCtxMod = gItem.name == pkgCtxMod.path;
-            } else if gItem.kind == frontend.ITEM_KIND_MODULE_END and inCtxMod {
+            } else if gItem.kind == .ModuleEnd and inCtxMod {
                 break;
-            } else if inCtxMod and gItem.kind == frontend.ITEM_KIND_PUBLIC_CONTEXT {
+            } else if inCtxMod and gItem.kind == .PublicContext {
                 mut importedExports.pushBack(gItem);
             }
         }
@@ -1270,28 +1270,28 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
         =moduleKey, moduleIdentity = identity, neededFns = "*", skipSoftBuiltins = false, =builtinSpecs)
     };
     registerTypeOpLocations(localItems, path);
-    mut graph.pushBack((kind = frontend.ITEM_KIND_MODULE_START, name = path, runtime = moduleKey, code = logical,
+    mut graph.pushBack((kind = .ModuleStart, name = path, runtime = moduleKey, code = logical,
     intValue = level, textValue = display));
     loop localItems as item { mut graph.pushBack(item); }
-    (mut graph).pushBack((kind = frontend.ITEM_KIND_MODULE_END, name = path, runtime = moduleKey, code = logical,
+    (mut graph).pushBack((kind = .ModuleEnd, name = path, runtime = moduleKey, code = logical,
     intValue = level, textValue = ""));
     if isCoreMod {
-        mut graph.pushBack((kind = frontend.ITEM_KIND_CORE_MODULE_META, name = path, runtime = moduleKey, code = display,
+        mut graph.pushBack((kind = .CoreModuleMeta, name = path, runtime = moduleKey, code = display,
         intValue = 0, textValue = identity));
-        mut graph.pushBack((kind = frontend.ITEM_KIND_CORE_MODULE_SOURCE, name = path, runtime = "", code = source,
+        mut graph.pushBack((kind = .CoreModuleSource, name = path, runtime = "", code = source,
         intValue = 0, textValue = ""));
         var importIndex := 0;
         loop clauses as clause {
-            mut graph.pushBack((kind = frontend.ITEM_KIND_CORE_MODULE_IMPORT, name = path, runtime = clause.name,
+            mut graph.pushBack((kind = .CoreModuleImport, name = path, runtime = clause.name,
             code = clausePaths[importIndex], intValue = 0, textValue = clause.code));
             importIndex = importIndex + 1;
         }
         if pkgPreloadMod.found and pkgPreloadMod.path =!= path {
-            mut graph.pushBack((kind = frontend.ITEM_KIND_CORE_MODULE_IMPORT, name = path, runtime = "",
+            mut graph.pushBack((kind = .CoreModuleImport, name = path, runtime = "",
             code = pkgPreloadMod.path, intValue = 0, textValue = "$preload"));
         }
     }
-    (mut graph).pushBack((kind = frontend.ITEM_KIND_MODULE_PROCESSED, name = path, runtime = moduleKey, code = logical,
+    (mut graph).pushBack((kind = .ModuleProcessed, name = path, runtime = moduleKey, code = logical,
     intValue = level, textValue = identity));
     loop sortedOrder as depIdx {
         depPath := depPaths[depIdx];
@@ -1303,15 +1303,15 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
     if isRoot {
         mut outGraph := resolveCoreModules(target, graph, projectRoot, builtinSpecs);
         loop comptimeEval.getTracedFiles() as ctFile {
-            mut outGraph.pushBack((kind = frontend.ITEM_KIND_COMPTIME_DEP, name = ctFile, runtime = "", code = "", intValue = 0, textValue = ""));
+            mut outGraph.pushBack((kind = .ComptimeDep, name = ctFile, runtime = "", code = "", intValue = 0, textValue = ""));
         }
         loop builtinProvider.getOpenedProviders() as provPath {
             reads := builtinProvider.getProviderReadCount(provPath);
-            mut outGraph.pushBack((kind = frontend.ITEM_KIND_PROVIDER_LOADED, name = provPath, runtime = "", code = "", intValue = reads, textValue = ""));
+            mut outGraph.pushBack((kind = .ProviderLoaded, name = provPath, runtime = "", code = "", intValue = reads, textValue = ""));
         }
         loop builtinProvider.getSelections() as selRec {
             srcInfo := if selRec.providerPath =!= "" { selRec.sourceKind + ":" + selRec.providerPath } else { selRec.sourceKind };
-            mut outGraph.pushBack((kind = frontend.ITEM_KIND_BUILTIN_SELECTION, name = selRec.modulePath, runtime = selRec.declName, code = selRec.mode, intValue = 0, textValue = srcInfo));
+            mut outGraph.pushBack((kind = .BuiltinSelection, name = selRec.modulePath, runtime = selRec.declName, code = selRec.mode, intValue = 0, textValue = srcInfo));
         }
         return outGraph;
     }
@@ -1327,7 +1327,7 @@ pub moduleItems := fn(graph: frontend.Items): frontend.Items {
     var moduleCount := 0;
     var index := 0;
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_START {
+        if item.kind == .ModuleStart {
             mut startIndices.pushBack(index + 1);
             mut startLevels.pushBack(item.intValue);
             mut startLogicals.pushBack(item.code);
@@ -1348,7 +1348,7 @@ pub moduleItems := fn(graph: frontend.Items): frontend.Items {
         var itemIndex := startIndices[best];
         loop true {
             entry := graph[itemIndex];
-            if entry.kind == frontend.ITEM_KIND_MODULE_END { break; }
+            if entry.kind == .ModuleEnd { break; }
             (mut result).pushBack(entry);
             itemIndex = itemIndex + 1;
         }

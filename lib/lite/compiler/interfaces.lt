@@ -553,7 +553,7 @@ pub decodeInterfaceMeta := fn(raw: String): (ok: Bool, def: InterfaceDef) {
     })
 };
 
-/** Encodes `ImplDef` into `"@impldef:..."` for `ITEM_KIND_PUBLIC_IMPL`. */
+/** Encodes `ImplDef` into `"@impldef:..."` for `ItemKind.PublicImpl`. */
 pub encodeImplMeta := fn(def: ImplDef): String {
     mut mParts: List<String> = [];
     loop def.methods as m {

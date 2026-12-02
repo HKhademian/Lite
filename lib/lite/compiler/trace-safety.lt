@@ -19,11 +19,12 @@ _fmt := import "type/formattable";
 Local := alias (name: String, runtime: String, kind: String, mutable: Bool, writable: Bool, depth: Int, constant: Bool, code: String, intValue: Int, textValue: String, initState: String);
 
 /** One parsed item entry matching `frontend-ir.Item`. */
-Item := alias (kind: String, name: String, runtime: String, code: String, intValue: Int, textValue: String);
+ItemKind := alias ir.ItemKind;
+Item := alias ir.Item;
 Target := alias ir.Target;
 
 /** Collection of items matching `frontend-ir.Items`. */
-Items := alias List<Item>;
+Items := alias ir.Items;
 
 /** One previously declared top-level function matching `frontend-ir.FunctionInfo`. */
 FunctionInfo := alias (name: String, runtime: String, result: String, first: Int, count: Int, declAt: Int);
@@ -1098,7 +1099,7 @@ parseParamRuntimesList := fn(target: Target, paramsPayload: String): String {
 findFunctionStartItem := fn(items: Items, runtime: String): Int {
     var i := 0;
     loop items as item {
-        if item.kind == ir.ITEM_KIND_FUNCTION_START and item.runtime == runtime { return i; }
+        if item.kind == .FunctionStart and item.runtime == runtime { return i; }
         i = i + 1;
     }
     -1
@@ -1195,11 +1196,11 @@ locals: List<Local>, functions: List<FunctionInfo>, futureValues: List<FutureVal
                     var itIdx := startItem + 1;
                     loop itIdx < totalItems {
                         it := items[itIdx];
-                        if it.kind == ir.ITEM_KIND_FUNCTION_END and it.runtime == curTok { break; }
-                        if it.kind == ir.ITEM_KIND_IF or it.kind == ir.ITEM_KIND_LOOP or it.kind == ir.ITEM_KIND_LOOP_SEQ or it.kind == ir.ITEM_KIND_SCOPE {
+                        if it.kind == .FunctionEnd and it.runtime == curTok { break; }
+                        if it.kind == .If or it.kind == .Loop or it.kind == .LoopSeq or it.kind == .Scope {
                             scopeDepth = scopeDepth + 1;
-                        } else if it.kind == ir.ITEM_KIND_ELSE or it.kind == ir.ITEM_KIND_ELSE_IF or
-                        it.kind == ir.ITEM_KIND_END_IF or it.kind == ir.ITEM_KIND_END_LOOP or it.kind == ir.ITEM_KIND_END_SCOPE {
+                        } else if it.kind == .Else or it.kind == .ElseIf or
+                        it.kind == .EndIf or it.kind == .EndLoop or it.kind == .EndScope {
                             var keepCnt := 0;
                             loop localShadowDepths as sd {
                                 if sd < scopeDepth { keepCnt = keepCnt + 1; } else { break; }
@@ -1211,7 +1212,7 @@ locals: List<Local>, functions: List<FunctionInfo>, futureValues: List<FutureVal
                                 _d2 := mut localShadowDepths.popBack();
                                 curCnt = curCnt - 1;
                             }
-                            if (it.kind == ir.ITEM_KIND_END_IF or it.kind == ir.ITEM_KIND_END_LOOP or it.kind == ir.ITEM_KIND_END_SCOPE) and scopeDepth > 0 {
+                            if (it.kind == .EndIf or it.kind == .EndLoop or it.kind == .EndScope) and scopeDepth > 0 {
                                 scopeDepth = scopeDepth - 1;
                             }
                         }
@@ -1239,12 +1240,12 @@ locals: List<Local>, functions: List<FunctionInfo>, futureValues: List<FutureVal
                                 ik = ik + 1;
                             }
                         }
-                        if (it.kind.startsWithAt(0, "Local") or it.kind.startsWithAt(0, "Var")) and it.runtime =!= "" {
+                        if ir.isLocalOrVarItemKind(it.kind) and it.runtime =!= "" {
                             if not localShadowRuntimes.contains(it.runtime) {
                                 mut localShadowRuntimes.pushBack(it.runtime);
                                 mut localShadowDepths.pushBack(scopeDepth);
                             }
-                        } else if it.kind.startsWithAt(0, "Assign") and it.runtime =!= "" {
+                        } else if ir.isAssignItemKind(it.kind) and it.runtime =!= "" {
                             if not tokenInPipeBag(paramBag, it.runtime) and not localShadowRuntimes.contains(it.runtime) {
                                 assignUnreached := unreachedFutureLocalName(locals, it.runtime);
                                 if assignUnreached =!= "" {
@@ -1351,13 +1352,13 @@ locals: List<Local>, functions: List<FunctionInfo>, futureValues: List<FutureVal
                     var itIdx := startItem + 1;
                     loop itIdx < totalItems {
                         it := items[itIdx];
-                        if it.kind == ir.ITEM_KIND_FUNCTION_END and it.runtime == curTok { break; }
-                        if it.kind == ir.ITEM_KIND_IF or it.kind == ir.ITEM_KIND_LOOP or it.kind == ir.ITEM_KIND_LOOP_SEQ {
+                        if it.kind == .FunctionEnd and it.runtime == curTok { break; }
+                        if it.kind == .If or it.kind == .Loop or it.kind == .LoopSeq {
                             bodyBranchDepth = bodyBranchDepth + 1;
                             scopeDepth = scopeDepth + 1;
-                        } else if it.kind == ir.ITEM_KIND_SCOPE {
+                        } else if it.kind == .Scope {
                             scopeDepth = scopeDepth + 1;
-                        } else if it.kind == ir.ITEM_KIND_ELSE or it.kind == ir.ITEM_KIND_ELSE_IF {
+                        } else if it.kind == .Else or it.kind == .ElseIf {
                             var keepCnt := 0;
                             loop localShadowDepths as sd {
                                 if sd < scopeDepth { keepCnt = keepCnt + 1; } else { break; }
@@ -1369,7 +1370,7 @@ locals: List<Local>, functions: List<FunctionInfo>, futureValues: List<FutureVal
                                 _d2 := mut localShadowDepths.popBack();
                                 curCnt = curCnt - 1;
                             }
-                        } else if it.kind == ir.ITEM_KIND_END_IF or it.kind == ir.ITEM_KIND_END_LOOP {
+                        } else if it.kind == .EndIf or it.kind == .EndLoop {
                             var keepCnt := 0;
                             loop localShadowDepths as sd {
                                 if sd < scopeDepth { keepCnt = keepCnt + 1; } else { break; }
@@ -1383,7 +1384,7 @@ locals: List<Local>, functions: List<FunctionInfo>, futureValues: List<FutureVal
                             }
                             if scopeDepth > 0 { scopeDepth = scopeDepth - 1; }
                             if bodyBranchDepth > 0 { bodyBranchDepth = bodyBranchDepth - 1; }
-                        } else if it.kind == ir.ITEM_KIND_END_SCOPE {
+                        } else if it.kind == .EndScope {
                             var keepCnt := 0;
                             loop localShadowDepths as sd {
                                 if sd < scopeDepth { keepCnt = keepCnt + 1; } else { break; }
@@ -1424,12 +1425,12 @@ locals: List<Local>, functions: List<FunctionInfo>, futureValues: List<FutureVal
                                 ik = ik + 1;
                             }
                         }
-                        if (it.kind.startsWithAt(0, "Local") or it.kind.startsWithAt(0, "Var")) and it.runtime =!= "" {
+                        if ir.isLocalOrVarItemKind(it.kind) and it.runtime =!= "" {
                             if not localShadowRuntimes.contains(it.runtime) {
                                 mut localShadowRuntimes.pushBack(it.runtime);
                                 mut localShadowDepths.pushBack(scopeDepth);
                             }
-                        } else if bodyBranchDepth == 0 and it.kind.startsWithAt(0, "Assign") and it.runtime =!= "" {
+                        } else if bodyBranchDepth == 0 and ir.isAssignItemKind(it.kind) and it.runtime =!= "" {
                             if not tokenInPipeBag(paramBag, it.runtime) and not localShadowRuntimes.contains(it.runtime) {
                                 defWrittenBag = appendPipeBag(defWrittenBag, it.runtime);
                             }

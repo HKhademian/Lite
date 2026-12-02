@@ -103,18 +103,18 @@ cKindOps := fn(kind: String): (cType: String, dropFn: String, copyFn: String, mo
 /** Maps a local or mutable variable item to its C11 declaration type prefix. */
 cDeclTypeItem := fn(item: frontend.Item): String {
     kind := item.kind;
-    if kind == frontend.ITEM_KIND_LOCAL_LIST or kind == frontend.ITEM_KIND_VAR_LIST {
+    if kind == .LocalList or kind == .VarList {
         cScalarType(item.textValue) + " "
-    } else if kind == frontend.ITEM_KIND_LOCAL_TUPLE or kind == frontend.ITEM_KIND_VAR_TUPLE {
+    } else if kind == .LocalTuple or kind == .VarTuple {
         frontend.cStructTag(item.textValue) + " "
-    } else if kind == frontend.ITEM_KIND_LOCAL_RECORD or kind == frontend.ITEM_KIND_VAR_RECORD or
-    kind == frontend.ITEM_KIND_LOCAL_FN or kind == frontend.ITEM_KIND_VAR_FN {
+    } else if kind == .LocalRecord or kind == .VarRecord or
+    kind == .LocalFn or kind == .VarFn {
         cScalarType(item.textValue) + " "
-    } else if kind == frontend.ITEM_KIND_LOCAL_INT or kind == frontend.ITEM_KIND_VAR_INT {
+    } else if kind == .LocalInt or kind == .VarInt {
         if item.textValue =!= "" { cScalarType(item.textValue) + " " } else { "int64_t " }
-    } else if kind == frontend.ITEM_KIND_LOCAL_FLOAT or kind == frontend.ITEM_KIND_VAR_FLOAT {
+    } else if kind == .LocalFloat or kind == .VarFloat {
         if item.textValue =!= "" { cScalarType(item.textValue) + " " } else { "double " }
-    } else if kind == frontend.ITEM_KIND_LOCAL_BOOL or kind == frontend.ITEM_KIND_VAR_BOOL { "bool " }
+    } else if kind == .LocalBool or kind == .VarBool { "bool " }
     else { "lt_str " }
 };
 
@@ -524,23 +524,23 @@ emitCParameterReads := fn(encoded: String): Unit {
 };
 
 /** True when `item.kind` starts a local/mutable variable declaration. */
-isCLocalDeclKind := fn(kind: String): Bool {
-    kind == frontend.ITEM_KIND_LOCAL_INT or kind == frontend.ITEM_KIND_VAR_INT or
-    kind == frontend.ITEM_KIND_LOCAL_STRING or kind == frontend.ITEM_KIND_VAR_STRING or
-    kind == frontend.ITEM_KIND_LOCAL_FLOAT or kind == frontend.ITEM_KIND_VAR_FLOAT or
-    kind == frontend.ITEM_KIND_LOCAL_BOOL or kind == frontend.ITEM_KIND_VAR_BOOL or
-    kind == frontend.ITEM_KIND_LOCAL_RECORD or kind == frontend.ITEM_KIND_VAR_RECORD or
-    kind == frontend.ITEM_KIND_LOCAL_TUPLE or kind == frontend.ITEM_KIND_VAR_TUPLE or
-    kind == frontend.ITEM_KIND_LOCAL_LIST or kind == frontend.ITEM_KIND_VAR_LIST or
-    kind == frontend.ITEM_KIND_LOCAL_FN or kind == frontend.ITEM_KIND_VAR_FN
+isCLocalDeclKind := fn(kind: frontend.ItemKind): Bool {
+    kind == .LocalInt or kind == .VarInt or
+    kind == .LocalString or kind == .VarString or
+    kind == .LocalFloat or kind == .VarFloat or
+    kind == .LocalBool or kind == .VarBool or
+    kind == .LocalRecord or kind == .VarRecord or
+    kind == .LocalTuple or kind == .VarTuple or
+    kind == .LocalList or kind == .VarList or
+    kind == .LocalFn or kind == .VarFn
 };
 
 /** True when `item.kind` assigns an existing local/mutable variable. */
-isCAssignKind := fn(kind: String): Bool {
-    kind == frontend.ITEM_KIND_ASSIGN_INT or kind == frontend.ITEM_KIND_ASSIGN_STRING or
-    kind == frontend.ITEM_KIND_ASSIGN_BOOL or kind == frontend.ITEM_KIND_ASSIGN_FLOAT or
-    kind == frontend.ITEM_KIND_ASSIGN_RECORD or kind == frontend.ITEM_KIND_ASSIGN_TUPLE or
-    kind == frontend.ITEM_KIND_ASSIGN_LIST or kind == frontend.ITEM_KIND_ASSIGN_FN
+isCAssignKind := fn(kind: frontend.ItemKind): Bool {
+    kind == .AssignInt or kind == .AssignString or
+    kind == .AssignBool or kind == .AssignFloat or
+    kind == .AssignRecord or kind == .AssignTuple or
+    kind == .AssignList or kind == .AssignFn
 };
 
 /** Skips a balanced CFN_START ... CFN_END hoisted-closure block starting at `start` in `code`. */
@@ -5411,14 +5411,14 @@ isCStaticConstStrCode := fn(code: String): Bool {
 };
 
 /** True when top-level immutable binding `(kind, code)` can be emitted as a file-scope `static const` C11 constant. */
-isCStaticConstScalarInit := fn(kind: String, code: String): Bool {
-    if kind == frontend.ITEM_KIND_LOCAL_BOOL {
+isCStaticConstScalarInit := fn(kind: frontend.ItemKind, code: String): Bool {
+    if kind == .LocalBool {
         return code == "true" or code == "false";
     }
-    if kind == frontend.ITEM_KIND_LOCAL_INT {
+    if kind == .LocalInt {
         return isCStaticConstIntCode(code);
     }
-    if kind == frontend.ITEM_KIND_LOCAL_STRING {
+    if kind == .LocalString {
         return isCStaticConstStrCode(code);
     }
     false
@@ -5427,10 +5427,10 @@ isCStaticConstScalarInit := fn(kind: String, code: String): Bool {
 /** Returns the LiteScript type kind of a local decl or assignment if it needs deterministic `_drop`, or `""`. */
 cItemOwnedKind := fn(item: frontend.Item): String {
     k := item.kind;
-    if k == frontend.ITEM_KIND_LOCAL_LIST or k == frontend.ITEM_KIND_VAR_LIST or k == frontend.ITEM_KIND_ASSIGN_LIST or
-    k == frontend.ITEM_KIND_LOCAL_TUPLE or k == frontend.ITEM_KIND_VAR_TUPLE or k == frontend.ITEM_KIND_ASSIGN_TUPLE or
-    k == frontend.ITEM_KIND_LOCAL_RECORD or k == frontend.ITEM_KIND_VAR_RECORD or k == frontend.ITEM_KIND_ASSIGN_RECORD or
-    k == frontend.ITEM_KIND_LOCAL_FN or k == frontend.ITEM_KIND_VAR_FN or k == frontend.ITEM_KIND_ASSIGN_FN {
+    if k == .LocalList or k == .VarList or k == .AssignList or
+    k == .LocalTuple or k == .VarTuple or k == .AssignTuple or
+    k == .LocalRecord or k == .VarRecord or k == .AssignRecord or
+    k == .LocalFn or k == .VarFn or k == .AssignFn {
         if frontend.cTypeNeedsDrop(item.textValue) { return item.textValue; }
     }
     ""
@@ -5584,16 +5584,16 @@ analyzeFnScopeLists := fn(stream: frontend.Items): Set<String> {
         it := stream[i];
         mut depths.pushBack(d);
         mut loopDepths.pushBack(ld);
-        if it.kind == frontend.ITEM_KIND_SCOPE or it.kind == frontend.ITEM_KIND_IF { d += 1; }
-        else if it.kind == frontend.ITEM_KIND_END_IF or it.kind == frontend.ITEM_KIND_END_SCOPE { if d > 0 { d -= 1; } }
-        else if it.kind == frontend.ITEM_KIND_LOOP or it.kind == frontend.ITEM_KIND_LOOP_SEQ { d += 1; ld += 1; }
-        else if it.kind == frontend.ITEM_KIND_END_LOOP { if d > 0 { d -= 1; } if ld > 0 { ld -= 1; } }
+        if it.kind == .Scope or it.kind == .If { d += 1; }
+        else if it.kind == .EndIf or it.kind == .EndScope { if d > 0 { d -= 1; } }
+        else if it.kind == .Loop or it.kind == .LoopSeq { d += 1; ld += 1; }
+        else if it.kind == .EndLoop { if d > 0 { d -= 1; } if ld > 0 { ld -= 1; } }
         i = i + 1;
     }
     i = 0;
     loop i < n {
         it := stream[i];
-        if (it.kind == frontend.ITEM_KIND_LOCAL_LIST or it.kind == frontend.ITEM_KIND_VAR_LIST) and
+        if (it.kind == .LocalList or it.kind == .VarList) and
         depths[i] == 0 and loopDepths[i] == 0 and frontend.isListKind(it.textValue) {
             elTag := frontend.cListTag(frontend.listElementKind(it.textValue));
             normInit := normalizeCBuiltinCalls(it.code);
@@ -5608,7 +5608,7 @@ analyzeFnScopeLists := fn(stream: frontend.Items): Set<String> {
                     if isCAssignKind(it2.kind) and it2.runtime == rt { safe = false; break; }
                     norm2 := normalizeCBuiltinCalls(it2.code);
                     if countCIdentOcc(norm2, rt) > 0 {
-                        if it2.kind == frontend.ITEM_KIND_LOOP_SEQ {
+                        if it2.kind == .LoopSeq {
                             if it2.intValue =!= 1 or norm2.trim() =!= rt { safe = false; break; }
                         } else if not isSafeScopeListUsage(norm2, rt, lType) {
                             safe = false; break;
@@ -5637,10 +5637,10 @@ analyzeMoveLastUses := fn(stream: frontend.Items, hoistedGlobals: frontend.Token
         it := stream[i];
         mut depths.pushBack(d);
         mut loopDepths.pushBack(ld);
-        if it.kind == frontend.ITEM_KIND_SCOPE or it.kind == frontend.ITEM_KIND_IF { d += 1; }
-        else if it.kind == frontend.ITEM_KIND_END_IF or it.kind == frontend.ITEM_KIND_END_SCOPE { if d > 0 { d -= 1; } }
-        else if it.kind == frontend.ITEM_KIND_LOOP or it.kind == frontend.ITEM_KIND_LOOP_SEQ { d += 1; ld += 1; }
-        else if it.kind == frontend.ITEM_KIND_END_LOOP { if d > 0 { d -= 1; } if ld > 0 { ld -= 1; } }
+        if it.kind == .Scope or it.kind == .If { d += 1; }
+        else if it.kind == .EndIf or it.kind == .EndScope { if d > 0 { d -= 1; } }
+        else if it.kind == .Loop or it.kind == .LoopSeq { d += 1; ld += 1; }
+        else if it.kind == .EndLoop { if d > 0 { d -= 1; } if ld > 0 { ld -= 1; } }
         i = i + 1;
     }
     i = 0;
@@ -5666,21 +5666,21 @@ analyzeMoveLastUses := fn(stream: frontend.Items, hoistedGlobals: frontend.Token
                     if depths[j] < declD { break; }
                     if isCLocalDeclKind(it2.kind) and it2.runtime == rt and depths[j] == declD { break; }
                     if isCAssignKind(it2.kind) and it2.runtime == rt { reassigned = true; break; }
-                    if it2.kind == frontend.ITEM_KIND_END or it2.kind == frontend.ITEM_KIND_END_OUTPUT {
+                    if it2.kind == .End or it2.kind == .EndOutput {
                         outCount = 0;
                         j = j + 1;
                         continue;
                     }
-                    isCtrl := it2.kind == frontend.ITEM_KIND_SCOPE or it2.kind == frontend.ITEM_KIND_END_SCOPE or
-                    it2.kind == frontend.ITEM_KIND_IF or it2.kind == frontend.ITEM_KIND_ELSE_IF or it2.kind == frontend.ITEM_KIND_ELSE or
-                    it2.kind == frontend.ITEM_KIND_END_IF or it2.kind == frontend.ITEM_KIND_LOOP or it2.kind == frontend.ITEM_KIND_END_LOOP or
-                    it2.kind == frontend.ITEM_KIND_COMMENT or it2.kind == frontend.ITEM_KIND_SOURCE_LOC or it2.kind == frontend.ITEM_KIND_IMPORT or
-                    it2.kind == frontend.ITEM_KIND_PUBLIC_FUNCTION or it2.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP or
-                    it2.kind == frontend.ITEM_KIND_PUBLIC_VALUE or it2.kind == frontend.ITEM_KIND_PUBLIC_TYPE or it2.kind == frontend.ITEM_KIND_PUBLIC_IMPL or it2.kind == frontend.ITEM_KIND_PUBLIC_TYPE_MEMBER or it2.kind == frontend.ITEM_KIND_PUBLIC_CONTEXT or it2.kind == frontend.ITEM_KIND_NOOP;
+                    isCtrl := it2.kind == .Scope or it2.kind == .EndScope or
+                    it2.kind == .If or it2.kind == .ElseIf or it2.kind == .Else or
+                    it2.kind == .EndIf or it2.kind == .Loop or it2.kind == .EndLoop or
+                    it2.kind == .Comment or it2.kind == .SourceLoc or it2.kind == .Import or
+                    it2.kind == .PublicFunction or it2.kind == .PublicTypeOp or
+                    it2.kind == .PublicValue or it2.kind == .PublicType or it2.kind == .PublicImpl or it2.kind == .PublicTypeMember or it2.kind == .PublicContext or it2.kind == .Noop;
                     isOutArg := not isCtrl and not isCLocalDeclKind(it2.kind) and not isCAssignKind(it2.kind) and
-                    it2.kind =!= frontend.ITEM_KIND_RETURN and it2.kind =!= frontend.ITEM_KIND_CALL and it2.kind =!= frontend.ITEM_KIND_DISCARD and
-                    it2.kind =!= frontend.ITEM_KIND_LOOP_SEQ and it2.kind =!= frontend.ITEM_KIND_BREAK and it2.kind =!= frontend.ITEM_KIND_CONTINUE and
-                    it2.kind =!= frontend.ITEM_KIND_UNREACHABLE;
+                    it2.kind =!= .Return and it2.kind =!= .Call and it2.kind =!= .Discard and
+                    it2.kind =!= .LoopSeq and it2.kind =!= .Break and it2.kind =!= .Continue and
+                    it2.kind =!= .Unreachable;
                     if isOutArg { outCount = outCount + 1; }
                     norm2 := normalizeCBuiltinCalls(it2.code);
                     occ := countCIdentOcc(norm2, rt);
@@ -5694,8 +5694,8 @@ analyzeMoveLastUses := fn(stream: frontend.Items, hoistedGlobals: frontend.Token
                 }
                 if not reassigned and lastIdx >= 0 and lastCount == 1 and lastLD == declLD and not out.has(lastIdx) {
                     lk := stream[lastIdx].kind;
-                    if (lastD == declD or lk == frontend.ITEM_KIND_RETURN) and
-                    (isCLocalDeclKind(lk) or isCAssignKind(lk) or lk == frontend.ITEM_KIND_RETURN or lk == frontend.ITEM_KIND_CALL) {
+                    if (lastD == declD or lk == .Return) and
+                    (isCLocalDeclKind(lk) or isCAssignKind(lk) or lk == .Return or lk == .Call) {
                         mut out.set(lastIdx, rt + "|" + ops.copyFn + "|" + ops.moveFn);
                     }
                 }
@@ -5733,28 +5733,28 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
     var streamIdx := -1;
     loop stream as item {
         streamIdx = streamIdx + 1;
-        if item.kind == frontend.ITEM_KIND_COMMENT {
+        if item.kind == .Comment {
             emitCComment(indent, item.code);
             continue;
         }
-        if item.kind == frontend.ITEM_KIND_SOURCE_LOC {
+        if item.kind == .SourceLoc {
             pendingLocFile = item.name;
             pendingLocLine = item.intValue;
             pendingLocCol = item.code;
             continue;
         }
-        if cSourceMapMode =!= optCfg.SourceMapMode.None and pendingLocLine > 0 and
-        item.kind =!= frontend.ITEM_KIND_IMPORT and item.kind =!= frontend.ITEM_KIND_PUBLIC_FUNCTION and
-        item.kind =!= frontend.ITEM_KIND_PUBLIC_TYPE_OP and
-        item.kind =!= frontend.ITEM_KIND_PUBLIC_VALUE and item.kind =!= frontend.ITEM_KIND_PUBLIC_TYPE and
-        item.kind =!= frontend.ITEM_KIND_PUBLIC_IMPL and item.kind =!= frontend.ITEM_KIND_PUBLIC_TYPE_MEMBER and item.kind =!= frontend.ITEM_KIND_PUBLIC_CONTEXT and
-        item.kind =!= frontend.ITEM_KIND_SOFT_BUILTIN and item.kind =!= frontend.ITEM_KIND_NOOP and
-        item.kind =!= frontend.ITEM_KIND_END_IF and item.kind =!= frontend.ITEM_KIND_ELSE and
-        item.kind =!= frontend.ITEM_KIND_ELSE_IF and item.kind =!= frontend.ITEM_KIND_END_LOOP and
-        item.kind =!= frontend.ITEM_KIND_END_SCOPE and item.kind =!= frontend.ITEM_KIND_MAIN_STOP {
+        if cSourceMapMode =!= .None and pendingLocLine > 0 and
+        item.kind =!= .Import and item.kind =!= .PublicFunction and
+        item.kind =!= .PublicTypeOp and
+        item.kind =!= .PublicValue and item.kind =!= .PublicType and
+        item.kind =!= .PublicImpl and item.kind =!= .PublicTypeMember and item.kind =!= .PublicContext and
+        item.kind =!= .SoftBuiltin and item.kind =!= .Noop and
+        item.kind =!= .EndIf and item.kind =!= .Else and
+        item.kind =!= .ElseIf and item.kind =!= .EndLoop and
+        item.kind =!= .EndScope and item.kind =!= .MainStop {
             if pendingLocFile =!= lastEmittedLocFile or pendingLocLine =!= lastEmittedLocLine {
                 dispFile := if pendingLocFile =!= "" { pendingLocFile } else { "<stdin>" };
-                if cSourceMapMode == optCfg.SourceMapMode.Lines {
+                if cSourceMapMode == .Lines {
                     outLine("#line " + pendingLocLine.toText() + " " + cLiteral.textLiteralCode(dispFile));
                 } else {
                     outLine(indent + "// " + dispFile + ":" + pendingLocLine.toText() + ":" + pendingLocCol);
@@ -5783,7 +5783,7 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
             moveRep := mvMove + "(&" + mvRt + ")";
             if code.indexOf(copyPat, 0) >= 0 {
                 code = frontend.cReplaceExactToken(code, copyPat, moveRep);
-            } else if item.kind == frontend.ITEM_KIND_RETURN and code.trim() == mvRt {
+            } else if item.kind == .Return and code.trim() == mvRt {
                 code = moveRep;
             }
         }
@@ -5804,7 +5804,7 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
                 code = frontend.cRewriteExitDrops(code, fullRetDrop, curLoopDrop, fnResult, streamIdx + 10000);
             }
         }
-        if item.kind == frontend.ITEM_KIND_OPT_PARAM_INIT {
+        if item.kind == .OptParamInit {
             pSafe := frontend.cSafeIdent(item.name);
             hasVar := "lt_has_" + pSafe;
             ownFlag := "lt_own_" + pSafe;
@@ -5899,7 +5899,7 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
             } else {
                 outLine(indent + item.runtime + " = " + code + ";");
             }
-        } else if item.kind == frontend.ITEM_KIND_RETURN {
+        } else if item.kind == .Return {
             mut retDropsBuf: tb.TextBuilder;
             allDrop := buildScopeDropStmt(scopeOwned, 0);
             if allDrop =!= "" { mut retDropsBuf.append(allDrop); mut retDropsBuf.append(" "); }
@@ -5937,8 +5937,8 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
             } else {
                 outLine(indent + "return " + code + ";");
             }
-        } else if item.kind == frontend.ITEM_KIND_CALL or item.kind == frontend.ITEM_KIND_DISCARD {
-            discardDropFn := if item.kind == frontend.ITEM_KIND_DISCARD and item.name =!= "" { frontend.cDropFnForKind(item.name) } else { "" };
+        } else if item.kind == .Call or item.kind == .Discard {
+            discardDropFn := if item.kind == .Discard and item.name =!= "" { frontend.cDropFnForKind(item.name) } else { "" };
             if code.startsWithAt(0, "/*@CBLK:") {
                 endHdr := code.indexOf("@*/", 8);
                 retVar := code.slice(8, endHdr);
@@ -5969,22 +5969,22 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
             } else {
                 outLine(indent + "(void)(" + code + ");");
             }
-        } else if item.kind == frontend.ITEM_KIND_UNREACHABLE {
+        } else if item.kind == .Unreachable {
             outLine(indent + "fprintf(stderr, \"unreachable loop completion\\n\");");
             outLine(indent + "exit(1);");
-        } else if item.kind == frontend.ITEM_KIND_BREAK or item.kind == frontend.ITEM_KIND_CONTINUE {
+        } else if item.kind == .Break or item.kind == .Continue {
             topLD := if loopOwnedDepths.length() > 0 { loopOwnedDepths[loopOwnedDepths.length() - 1] } else { blockDepth };
             bDrop := buildScopeDropStmt(scopeOwned, topLD);
             if bDrop =!= "" {
-                outLine(indent + "{ " + bDrop + " " + (if item.kind == frontend.ITEM_KIND_BREAK { "break;" } else { "continue;" }) + " }");
+                outLine(indent + "{ " + bDrop + " " + (if item.kind == .Break { "break;" } else { "continue;" }) + " }");
             } else {
-                outLine(indent + (if item.kind == frontend.ITEM_KIND_BREAK { "break;" } else { "continue;" }));
+                outLine(indent + (if item.kind == .Break { "break;" } else { "continue;" }));
             }
-        } else if item.kind == frontend.ITEM_KIND_SCOPE {
+        } else if item.kind == .Scope {
             outLine(indent + "{");
             indent = indent + "    ";
             blockDepth = blockDepth + 1;
-        } else if item.kind == frontend.ITEM_KIND_IF {
+        } else if item.kind == .If {
             cSplit := frontend.cSplitBlkExpr(code);
             if cSplit.ok {
                 outLine(indent + "{");
@@ -6000,7 +6000,7 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
                 blockDepth = blockDepth + 1;
                 mut ifExtraCloses.pushBack(0);
             }
-        } else if item.kind == frontend.ITEM_KIND_ELSE {
+        } else if item.kind == .Else {
             loop scopeOwned.length() > 0 and scopeOwned[scopeOwned.length() - 1].depth >= blockDepth {
                 popped := mut scopeOwned.popBack();
                 dFn := frontend.cDropFnForKind(popped.kind);
@@ -6012,7 +6012,7 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
             indent = dedent(indent);
             outLine(indent + "} else {");
             indent = indent + "    ";
-        } else if item.kind == frontend.ITEM_KIND_ELSE_IF {
+        } else if item.kind == .ElseIf {
             loop scopeOwned.length() > 0 and scopeOwned[scopeOwned.length() - 1].depth >= blockDepth {
                 popped := mut scopeOwned.popBack();
                 dFn := frontend.cDropFnForKind(popped.kind);
@@ -6035,7 +6035,7 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
                 outLine(indent + "} else if (" + code + ") {");
                 indent = indent + "    ";
             }
-        } else if item.kind == frontend.ITEM_KIND_END_IF or item.kind == frontend.ITEM_KIND_END_SCOPE {
+        } else if item.kind == .EndIf or item.kind == .EndScope {
             loop scopeOwned.length() > 0 and scopeOwned[scopeOwned.length() - 1].depth >= blockDepth {
                 popped := mut scopeOwned.popBack();
                 dFn := frontend.cDropFnForKind(popped.kind);
@@ -6046,7 +6046,7 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
             }
             indent = dedent(indent);
             outLine(indent + "}");
-            if item.kind == frontend.ITEM_KIND_END_IF {
+            if item.kind == .EndIf {
                 extraClose := if ifExtraCloses.length() > 0 { mut ifExtraCloses.popBack() } else { 0 };
                 var ec := 0;
                 loop ec < extraClose {
@@ -6056,7 +6056,7 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
                 }
             }
             if blockDepth > 0 { blockDepth = blockDepth - 1; }
-        } else if item.kind == frontend.ITEM_KIND_LOOP {
+        } else if item.kind == .Loop {
             cSplit := frontend.cSplitBlkExpr(code);
             if cSplit.ok {
                 outLine(indent + "while (true) {");
@@ -6071,7 +6071,7 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
             mut loopSeqFlags.pushBack(0);
             mut loopSeqReleases.pushBack("");
             mut loopOwnedDepths.pushBack(blockDepth);
-        } else if item.kind == frontend.ITEM_KIND_LOOP_SEQ {
+        } else if item.kind == .LoopSeq {
             seqId := seqLoopId.toText();
             seqLoopId = seqLoopId + 1;
             if item.intValue == 2 or item.intValue == 3 {
@@ -6255,7 +6255,7 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
                 mut loopSeqReleases.pushBack(if borrowImmutable { "" } else { "lt_list_" + tag + "_drop(&" + seqVar + ");" });
                 mut loopOwnedDepths.pushBack(blockDepth);
             }
-        } else if item.kind == frontend.ITEM_KIND_END_LOOP {
+        } else if item.kind == .EndLoop {
             loop scopeOwned.length() > 0 and scopeOwned[scopeOwned.length() - 1].depth >= blockDepth {
                 popped := mut scopeOwned.popBack();
                 dFn := frontend.cDropFnForKind(popped.kind);
@@ -6279,7 +6279,7 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
                 outLine(indent + "}");
             }
             if blockDepth > 0 { blockDepth = blockDepth - 1; }
-        } else if item.kind == frontend.ITEM_KIND_END or item.kind == frontend.ITEM_KIND_END_OUTPUT {
+        } else if item.kind == .End or item.kind == .EndOutput {
             if count == 1 {
                 oneDrop := if not isCBorrowableCLval(firstCode) { frontend.cDropFnForKind(firstKind) } else { "" };
                 if firstCode.startsWithAt(0, "/*@CBLK:") or oneDrop =!= "" {
@@ -6301,17 +6301,14 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
                     mdi = mdi - 1;
                 }
             }
-            if item.kind == frontend.ITEM_KIND_END { outLine(indent + "if (printf(\"\\n\") < 0) { " + failAction + " }"); }
+            if item.kind == .End { outLine(indent + "if (printf(\"\\n\") < 0) { " + failAction + " }"); }
             count = 0;
             mut writes.clear();
             mut multiOutputDrops.clear();
-        } else if item.kind == frontend.ITEM_KIND_MAIN_STOP or item.kind == frontend.ITEM_KIND_IMPORT or
-        item.kind == frontend.ITEM_KIND_PUBLIC_FUNCTION or item.kind == frontend.ITEM_KIND_PUBLIC_TYPE_OP or item.kind == frontend.ITEM_KIND_PUBLIC_VALUE or
-        item.kind == frontend.ITEM_KIND_PUBLIC_TYPE or item.kind == frontend.ITEM_KIND_PUBLIC_IMPL or item.kind == frontend.ITEM_KIND_PUBLIC_TYPE_MEMBER or item.kind == frontend.ITEM_KIND_PUBLIC_CONTEXT or item.kind == frontend.ITEM_KIND_PURE_GLOBAL or
-        item.kind == frontend.ITEM_KIND_SOFT_BUILTIN or item.kind == frontend.ITEM_KIND_NOOP or item.kind == frontend.ITEM_KIND_SOURCE_LOC or item.kind == frontend.ITEM_KIND_COMMENT {
-        } else {
+        } else if item.kind == .ReportArg {
+            argKind := item.name;
             if count == 0 {
-                firstKind = item.kind;
+                firstKind = argKind;
                 firstCode = code;
             } else {
                 if count == 1 {
@@ -6326,12 +6323,12 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
                 }
                 temp := "lt_output_" + tempIndex.toText();
                 tempIndex = tempIndex + 1;
-                emitOutputArgument(item.kind, code, temp, indent);
-                if not isCBorrowableCLval(code) and frontend.cDropFnForKind(item.kind) =!= "" {
-                    mut multiOutputDrops.pushBack((tmp = temp, kind = item.kind));
+                emitOutputArgument(argKind, code, temp, indent);
+                if not isCBorrowableCLval(code) and frontend.cDropFnForKind(argKind) =!= "" {
+                    mut multiOutputDrops.pushBack((tmp = temp, kind = argKind));
                 }
                 mut writes.append(indent + "if (printf(\" \") < 0) { " + failAction + " }\n");
-                mut writes.append(outputWriteCode(item.kind, if item.kind == frontend.VALUE_KIND_UNIT or item.kind == frontend.VALUE_KIND_NEVER { "0" } else { temp }, indent, failAction));
+                mut writes.append(outputWriteCode(argKind, if argKind == frontend.VALUE_KIND_UNIT or argKind == frontend.VALUE_KIND_NEVER { "0" } else { temp }, indent, failAction));
             }
             count = count + 1;
         }
@@ -6483,8 +6480,8 @@ emitOneCFunction := fn(reachable: frontend.Items, startIndex: Int, total: Int, h
     var depth := 1;
     loop idx < total {
         item := reachable[idx];
-        if item.kind == frontend.ITEM_KIND_FUNCTION_START { depth = depth + 1; }
-        else if item.kind == frontend.ITEM_KIND_FUNCTION_END {
+        if item.kind == .FunctionStart { depth = depth + 1; }
+        else if item.kind == .FunctionEnd {
             depth = depth - 1;
             if depth == 0 {
                 idx = idx + 1;
@@ -8365,19 +8362,19 @@ applyCSoftBuiltins := fn(rawItems: frontend.Items, prefix: String, builtinSpecs:
     var pendingSoftParams := "";
     loop rawItems as item {
         if skippingDepth > 0 {
-            if item.kind == frontend.ITEM_KIND_FUNCTION_START {
+            if item.kind == .FunctionStart {
                 skippingDepth = skippingDepth + 1;
-            } else if item.kind == frontend.ITEM_KIND_FUNCTION_END {
+            } else if item.kind == .FunctionEnd {
                 skippingDepth = skippingDepth - 1;
                 if skippingDepth == 0 { mut out.pushBack(item); }
             }
             continue;
         }
-        if item.kind == frontend.ITEM_KIND_SOFT_BUILTIN {
+        if item.kind == .SoftBuiltin {
             if pendingSoftFn =!= "" and item.name == pendingSoftFn and item.runtime == pendingSoftRuntime and item.textValue == pendingSoftParams {
                 overrideCode := cSoftBuiltinExpr(item.code, item.name, item.textValue);
                 if overrideCode =!= "" {
-                    mut out.pushBack((kind = frontend.ITEM_KIND_RETURN, name = "", runtime = "", code = overrideCode, intValue = 0, textValue = ""));
+                    mut out.pushBack((kind = .Return, name = "", runtime = "", code = overrideCode, intValue = 0, textValue = ""));
                     skippingDepth = 1;
                 }
             }
@@ -8386,7 +8383,7 @@ applyCSoftBuiltins := fn(rawItems: frontend.Items, prefix: String, builtinSpecs:
         }
         pendingSoftFn = ""; pendingSoftRuntime = ""; pendingSoftParams = "";
         mut out.pushBack(item);
-        if item.kind == frontend.ITEM_KIND_FUNCTION_START {
+        if item.kind == .FunctionStart {
             pendingSoftFn = item.name;
             pendingSoftRuntime = item.runtime;
             pendingSoftParams = item.textValue;
@@ -10078,7 +10075,7 @@ hasCallPrefix := fn(calls: Set<String>, prefix: String): Bool {
 pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: String, builtinSpecs: List<String>, config: optCfg.OptConfig): Unit {
     prevCompact := cCompactEmit;
     prevSourceMap := cSourceMapMode;
-    cCompactEmit = config.emitFormat == optCfg.EmitFormat.Compact;
+    cCompactEmit = config.emitFormat == .Compact;
     cSourceMapMode = config.sourceMap;
     softItems := applyCSoftBuiltins(items, prefix, builtinSpecs);
     reachable := frontend.filterReachableItemsWithConfig(softItems, .C, config);
@@ -10111,17 +10108,18 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     mut fnRefTokens: Set<String>;
     var fnDepth := 0;
     loop reachable as item {
-        baseItemKind := frontend.distinctBaseKind(item.kind);
-        baseDiscardKind := if item.kind == frontend.ITEM_KIND_DISCARD { frontend.distinctBaseKind(item.name) } else { "" };
+        reportArgKind := if item.kind == .ReportArg { item.name } else { "" };
+        baseItemKind := if reportArgKind =!= "" { frontend.distinctBaseKind(reportArgKind) } else { "" };
+        baseDiscardKind := if item.kind == .Discard { frontend.distinctBaseKind(item.name) } else { "" };
         if frontend.isFloatScalarKind(baseItemKind) { floatOutput = true; }
-        if frontend.isFloatScalarKind(baseItemKind) or item.kind == frontend.ITEM_KIND_LOCAL_FLOAT or item.kind == frontend.ITEM_KIND_VAR_FLOAT or item.kind == frontend.ITEM_KIND_ASSIGN_FLOAT or
+        if frontend.isFloatScalarKind(baseItemKind) or item.kind == .LocalFloat or item.kind == .VarFloat or item.kind == .AssignFloat or
         (frontend.isDistinctKind(item.textValue) and frontend.isFloatScalarKind(frontend.distinctBaseKind(item.textValue))) or
-        (item.kind == frontend.ITEM_KIND_DISCARD and frontend.isFloatScalarKind(baseDiscardKind)) { floatValues = true; }
-        if baseItemKind == frontend.VALUE_KIND_FLOAT8 or (item.kind == frontend.ITEM_KIND_DISCARD and baseDiscardKind == frontend.VALUE_KIND_FLOAT8) or ((item.kind == frontend.ITEM_KIND_LOCAL_FLOAT or item.kind == frontend.ITEM_KIND_VAR_FLOAT or item.kind == frontend.ITEM_KIND_ASSIGN_FLOAT) and frontend.distinctBaseKind(item.textValue) == frontend.VALUE_KIND_FLOAT8) { float8Values = true; floatValues = true; }
-        if baseItemKind == frontend.VALUE_KIND_FLOAT16 or (item.kind == frontend.ITEM_KIND_DISCARD and baseDiscardKind == frontend.VALUE_KIND_FLOAT16) or ((item.kind == frontend.ITEM_KIND_LOCAL_FLOAT or item.kind == frontend.ITEM_KIND_VAR_FLOAT or item.kind == frontend.ITEM_KIND_ASSIGN_FLOAT) and frontend.distinctBaseKind(item.textValue) == frontend.VALUE_KIND_FLOAT16) { float16Values = true; floatValues = true; }
-        if baseItemKind == frontend.VALUE_KIND_FLOAT32 or (item.kind == frontend.ITEM_KIND_DISCARD and baseDiscardKind == frontend.VALUE_KIND_FLOAT32) { float32Values = true; }
-        if item.kind == frontend.ITEM_KIND_UNREACHABLE { hasUnreachable = true; }
-        if item.kind == frontend.ITEM_KIND_FUNCTION_START {
+        (item.kind == .Discard and frontend.isFloatScalarKind(baseDiscardKind)) { floatValues = true; }
+        if baseItemKind == frontend.VALUE_KIND_FLOAT8 or (item.kind == .Discard and baseDiscardKind == frontend.VALUE_KIND_FLOAT8) or ((item.kind == .LocalFloat or item.kind == .VarFloat or item.kind == .AssignFloat) and frontend.distinctBaseKind(item.textValue) == frontend.VALUE_KIND_FLOAT8) { float8Values = true; floatValues = true; }
+        if baseItemKind == frontend.VALUE_KIND_FLOAT16 or (item.kind == .Discard and baseDiscardKind == frontend.VALUE_KIND_FLOAT16) or ((item.kind == .LocalFloat or item.kind == .VarFloat or item.kind == .AssignFloat) and frontend.distinctBaseKind(item.textValue) == frontend.VALUE_KIND_FLOAT16) { float16Values = true; floatValues = true; }
+        if baseItemKind == frontend.VALUE_KIND_FLOAT32 or (item.kind == .Discard and baseDiscardKind == frontend.VALUE_KIND_FLOAT32) { float32Values = true; }
+        if item.kind == .Unreachable { hasUnreachable = true; }
+        if item.kind == .FunctionStart {
             hasFunctions = true;
             if item.textValue.indexOf("$ctx=", 0) >= 0 { hasFnCtxParams = true; }
             defInit := contexts.fnCtxDefaultInitFor(item.runtime);
@@ -10139,86 +10137,74 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
             if item.textValue.indexOf("=Float8", 0) >= 0 { float8Values = true; }
             if item.textValue.indexOf("=Float16", 0) >= 0 { float16Values = true; }
             if item.textValue.indexOf("=Float32", 0) >= 0 { float32Values = true; }
-        } else if item.kind == frontend.ITEM_KIND_FUNCTION_END {
+        } else if item.kind == .FunctionEnd {
             if fnDepth > 0 { fnDepth = fnDepth - 1; }
         } else if fnDepth > 0 {
-            if item.kind == frontend.ITEM_KIND_END or item.kind == frontend.ITEM_KIND_END_OUTPUT { hasFnOutput = true; }
+            if item.kind == .End or item.kind == .EndOutput { hasFnOutput = true; }
             frontend.codeReachableTokensSet(item.code, mut fnRefTokens);
-            if item.kind.startsWithAt(0, "Assign") and item.runtime =!= "" {
+            if frontend.isAssignItemKind(item.kind) and item.runtime =!= "" {
                 frontend.tokenBucketAdd(mut fnRefTokens, item.runtime);
             }
         }
-        if (frontend.isTupleKind(item.kind) and frontend.cStructTag(item.kind) == "") or
-        (item.kind == frontend.ITEM_KIND_DISCARD and frontend.isTupleKind(item.name) and frontend.cStructTag(item.name) == "") or
-        ((item.kind == frontend.ITEM_KIND_LOCAL_TUPLE or item.kind == frontend.ITEM_KIND_VAR_TUPLE or item.kind == frontend.ITEM_KIND_ASSIGN_TUPLE) and frontend.cStructTag(item.textValue) == "") {
+        if ((item.kind == .ReportArg or item.kind == .Discard) and frontend.isTupleKind(item.name) and frontend.cStructTag(item.name) == "") or
+        ((item.kind == .LocalTuple or item.kind == .VarTuple or item.kind == .AssignTuple) and frontend.cStructTag(item.textValue) == "") {
             diagLib.fail("", "C backend does not support tuple values yet");
         }
-        if (frontend.isMapKind(item.kind) and frontend.cMapTag(item.kind) == "") or
-        (frontend.isMapKind(item.textValue) and frontend.cMapTag(item.textValue) == "") or
-        (item.kind == frontend.ITEM_KIND_DISCARD and frontend.isMapKind(item.name) and frontend.cMapTag(item.name) == "") {
+        if (frontend.isMapKind(item.textValue) and frontend.cMapTag(item.textValue) == "") or
+        ((item.kind == .ReportArg or item.kind == .Discard) and frontend.isMapKind(item.name) and frontend.cMapTag(item.name) == "") {
             diagLib.fail("", "C backend does not support map values yet");
         }
-        if (frontend.isSetKind(item.kind) and frontend.cSetTag(item.kind) == "") or
-        (frontend.isSetKind(item.textValue) and frontend.cSetTag(item.textValue) == "") or
-        (item.kind == frontend.ITEM_KIND_DISCARD and frontend.isSetKind(item.name) and frontend.cSetTag(item.name) == "") {
+        if (frontend.isSetKind(item.textValue) and frontend.cSetTag(item.textValue) == "") or
+        ((item.kind == .ReportArg or item.kind == .Discard) and frontend.isSetKind(item.name) and frontend.cSetTag(item.name) == "") {
             diagLib.fail("", "C backend does not support set values yet");
         }
-        if (frontend.isRcKind(item.kind) and frontend.cRcTag(item.kind) == "") or
-        (frontend.isRcKind(item.textValue) and frontend.cRcTag(item.textValue) == "") or
-        (item.kind == frontend.ITEM_KIND_DISCARD and frontend.isRcKind(item.name) and frontend.cRcTag(item.name) == "") {
+        if (frontend.isRcKind(item.textValue) and frontend.cRcTag(item.textValue) == "") or
+        ((item.kind == .ReportArg or item.kind == .Discard) and frontend.isRcKind(item.name) and frontend.cRcTag(item.name) == "") {
             diagLib.fail("", "C backend does not support Rc values yet");
         }
-        if (frontend.isSliceKind(item.kind) and frontend.cSliceTag(item.kind) == "") or
-        (frontend.isSliceKind(item.textValue) and frontend.cSliceTag(item.textValue) == "") or
-        (item.kind == frontend.ITEM_KIND_DISCARD and frontend.isSliceKind(item.name) and frontend.cSliceTag(item.name) == "") {
+        if (frontend.isSliceKind(item.textValue) and frontend.cSliceTag(item.textValue) == "") or
+        ((item.kind == .ReportArg or item.kind == .Discard) and frontend.isSliceKind(item.name) and frontend.cSliceTag(item.name) == "") {
             diagLib.fail("", "C backend does not support Slice values yet");
         }
-        if (frontend.isDynKind(item.kind) and frontend.cDynTag(item.kind) == "") or
-        (frontend.isDynKind(item.textValue) and frontend.cDynTag(item.textValue) == "") or
-        (item.kind == frontend.ITEM_KIND_DISCARD and frontend.isDynKind(item.name) and frontend.cDynTag(item.name) == "") {
+        if (frontend.isDynKind(item.textValue) and frontend.cDynTag(item.textValue) == "") or
+        ((item.kind == .ReportArg or item.kind == .Discard) and frontend.isDynKind(item.name) and frontend.cDynTag(item.name) == "") {
             diagLib.fail("", "C backend does not support dyn interface values yet");
         }
-        if (frontend.isSimdKind(item.kind) and frontend.cSimdTag(item.kind) == "") or
-        (frontend.isSimdKind(item.textValue) and frontend.cSimdTag(item.textValue) == "") or
-        (item.kind == frontend.ITEM_KIND_DISCARD and frontend.isSimdKind(item.name) and frontend.cSimdTag(item.name) == "") {
+        if (frontend.isSimdKind(item.textValue) and frontend.cSimdTag(item.textValue) == "") or
+        ((item.kind == .ReportArg or item.kind == .Discard) and frontend.isSimdKind(item.name) and frontend.cSimdTag(item.name) == "") {
             diagLib.fail("", "C backend does not support Simd values yet");
         }
-        if (frontend.isSoaKind(item.kind) and frontend.cSoaTag(item.kind) == "") or
-        (frontend.isSoaKind(item.textValue) and frontend.cSoaTag(item.textValue) == "") or
-        (item.kind == frontend.ITEM_KIND_DISCARD and frontend.isSoaKind(item.name) and frontend.cSoaTag(item.name) == "") {
+        if (frontend.isSoaKind(item.textValue) and frontend.cSoaTag(item.textValue) == "") or
+        ((item.kind == .ReportArg or item.kind == .Discard) and frontend.isSoaKind(item.name) and frontend.cSoaTag(item.name) == "") {
             diagLib.fail("", "C backend does not support SoA values yet");
         }
         isSupportedDistDecl := if frontend.isDistinctKind(item.textValue) {
             base := frontend.distinctBaseKind(item.textValue);
             frontend.isIntScalarKind(base) or frontend.isFloatScalarKind(base) or base == frontend.VALUE_KIND_BOOL or base == frontend.VALUE_KIND_STRING or frontend.isEnumKind(base) or frontend.cArrayTag(base) =!= "" or cListTagForKind(base) =!= "" or frontend.cStructTag(base) =!= "" or frontend.cMapTag(base) =!= "" or frontend.cSetTag(base) =!= "" or frontend.cRcTag(base) =!= "" or frontend.cSliceTag(base) =!= "" or frontend.cDynTag(base) =!= "" or frontend.cSimdTag(base) =!= "" or frontend.cSoaTag(base) =!= "" or frontend.cFnTag(base) =!= ""
         } else { false };
-        isUnsupportedRecordDecl := (item.kind == frontend.ITEM_KIND_LOCAL_RECORD or item.kind == frontend.ITEM_KIND_VAR_RECORD or item.kind == frontend.ITEM_KIND_ASSIGN_RECORD) and not frontend.isEnumKind(item.textValue) and not isSupportedDistDecl and frontend.cStructTag(item.textValue) == "" and frontend.cMapTag(item.textValue) == "" and frontend.cSetTag(item.textValue) == "" and frontend.cRcTag(item.textValue) == "" and frontend.cSliceTag(item.textValue) == "" and frontend.cDynTag(item.textValue) == "" and frontend.cSimdTag(item.textValue) == "" and frontend.cSoaTag(item.textValue) == "";
-        if (frontend.isRecordKind(item.kind) and frontend.cStructTag(item.kind) == "") or
-        (item.kind == frontend.ITEM_KIND_DISCARD and frontend.isRecordKind(item.name) and frontend.cStructTag(item.name) == "") or isUnsupportedRecordDecl {
+        isUnsupportedRecordDecl := (item.kind == .LocalRecord or item.kind == .VarRecord or item.kind == .AssignRecord) and not frontend.isEnumKind(item.textValue) and not isSupportedDistDecl and frontend.cStructTag(item.textValue) == "" and frontend.cMapTag(item.textValue) == "" and frontend.cSetTag(item.textValue) == "" and frontend.cRcTag(item.textValue) == "" and frontend.cSliceTag(item.textValue) == "" and frontend.cDynTag(item.textValue) == "" and frontend.cSimdTag(item.textValue) == "" and frontend.cSoaTag(item.textValue) == "";
+        if ((item.kind == .ReportArg or item.kind == .Discard) and frontend.isRecordKind(item.name) and frontend.cStructTag(item.name) == "") or isUnsupportedRecordDecl {
             diagLib.fail("", "C backend does not support record values yet");
         }
-        if (frontend.isListKind(item.kind) and cListTagForKind(item.kind) == "") or
-        (item.kind == frontend.ITEM_KIND_DISCARD and frontend.isListKind(item.name) and cListTagForKind(item.name) == "") or
-        ((item.kind == frontend.ITEM_KIND_LOCAL_LIST or item.kind == frontend.ITEM_KIND_VAR_LIST or item.kind == frontend.ITEM_KIND_ASSIGN_LIST) and frontend.cArrayTag(item.textValue) == "" and cListTagForKind(item.textValue) == "") {
+        if ((item.kind == .ReportArg or item.kind == .Discard) and frontend.isListKind(item.name) and cListTagForKind(item.name) == "") or
+        ((item.kind == .LocalList or item.kind == .VarList or item.kind == .AssignList) and frontend.cArrayTag(item.textValue) == "" and cListTagForKind(item.textValue) == "") {
             diagLib.fail("", "C backend does not support list values yet");
         }
-        if (frontend.isArrayKind(item.kind) and frontend.cArrayTag(item.kind) == "" and cListTagForKind(item.kind) == "") or
-        (item.kind == frontend.ITEM_KIND_DISCARD and frontend.isArrayKind(item.name) and frontend.cArrayTag(item.name) == "" and cListTagForKind(item.name) == "") {
+        if ((item.kind == .ReportArg or item.kind == .Discard) and frontend.isArrayKind(item.name) and frontend.cArrayTag(item.name) == "" and cListTagForKind(item.name) == "") {
             diagLib.fail("", "C backend does not support array values yet");
         }
-        if (frontend.isFnKind(item.kind) and frontend.cFnTag(item.kind) == "") or
-        (item.kind == frontend.ITEM_KIND_DISCARD and frontend.isFnKind(item.name) and frontend.cFnTag(item.name) == "") or
-        ((item.kind == frontend.ITEM_KIND_LOCAL_FN or item.kind == frontend.ITEM_KIND_VAR_FN or item.kind == frontend.ITEM_KIND_ASSIGN_FN) and frontend.cFnTag(item.textValue) == "") {
+        if ((item.kind == .ReportArg or item.kind == .Discard) and frontend.isFnKind(item.name) and frontend.cFnTag(item.name) == "") or
+        ((item.kind == .LocalFn or item.kind == .VarFn or item.kind == .AssignFn) and frontend.cFnTag(item.textValue) == "") {
             diagLib.fail("", "C backend does not support function values yet");
         }
-        if item.kind == frontend.ITEM_KIND_LOOP_SEQ and item.intValue =!= 6 and item.intValue =!= 7 and item.intValue =!= 8 and frontend.cListTag(item.textValue) == "" {
+        if item.kind == .LoopSeq and item.intValue =!= 6 and item.intValue =!= 7 and item.intValue =!= 8 and frontend.cListTag(item.textValue) == "" {
             diagLib.fail("", "C backend does not support list traversal yet");
         }
-        if item.kind =!= frontend.ITEM_KIND_FUNCTION_START and item.kind =!= frontend.ITEM_KIND_FUNCTION_END and
-        item.kind =!= frontend.ITEM_KIND_IMPORT and item.kind =!= frontend.ITEM_KIND_PUBLIC_FUNCTION and
-        item.kind =!= frontend.ITEM_KIND_PUBLIC_TYPE_OP and item.kind =!= frontend.ITEM_KIND_PUBLIC_VALUE and
-        item.kind =!= frontend.ITEM_KIND_PUBLIC_TYPE and item.kind =!= frontend.ITEM_KIND_PUBLIC_IMPL and item.kind =!= frontend.ITEM_KIND_PUBLIC_TYPE_MEMBER and item.kind =!= frontend.ITEM_KIND_PUBLIC_CONTEXT and item.kind =!= frontend.ITEM_KIND_TRANSFER_CATCH and
-        item.kind =!= frontend.ITEM_KIND_COMMENT and item.kind =!= frontend.ITEM_KIND_SOURCE_LOC {
+        if item.kind =!= .FunctionStart and item.kind =!= .FunctionEnd and
+        item.kind =!= .Import and item.kind =!= .PublicFunction and
+        item.kind =!= .PublicTypeOp and item.kind =!= .PublicValue and
+        item.kind =!= .PublicType and item.kind =!= .PublicImpl and item.kind =!= .PublicTypeMember and item.kind =!= .PublicContext and item.kind =!= .TransferCatch and
+        item.kind =!= .Comment and item.kind =!= .SourceLoc {
             aggErr := unsupportedAggregateCode(item.code);
             if aggErr =!= "" {
                 diagLib.fail("", aggErr);
@@ -10240,7 +10226,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
                 }
             }
         }
-        if item.kind == frontend.ITEM_KIND_FUNCTION_START {
+        if item.kind == .FunctionStart {
             defInit := contexts.fnCtxDefaultInitFor(item.runtime);
             if defInit =!= "" {
                 loop extractCHoistedFns(defInit) as entry {
@@ -10279,14 +10265,14 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         var scanDepth := 0;
         var scanBlocks := 0;
         loop reachable as item {
-            if item.kind == frontend.ITEM_KIND_FUNCTION_START {
+            if item.kind == .FunctionStart {
                 scanDepth = scanDepth + 1;
-            } else if item.kind == frontend.ITEM_KIND_FUNCTION_END {
+            } else if item.kind == .FunctionEnd {
                 if scanDepth > 0 { scanDepth = scanDepth - 1; }
             } else if scanDepth == 0 {
-                if item.kind == frontend.ITEM_KIND_SCOPE or item.kind == frontend.ITEM_KIND_IF or item.kind == frontend.ITEM_KIND_LOOP or item.kind == frontend.ITEM_KIND_LOOP_SEQ {
+                if item.kind == .Scope or item.kind == .If or item.kind == .Loop or item.kind == .LoopSeq {
                     scanBlocks = scanBlocks + 1;
-                } else if item.kind == frontend.ITEM_KIND_END_SCOPE or item.kind == frontend.ITEM_KIND_END_IF or item.kind == frontend.ITEM_KIND_END_LOOP {
+                } else if item.kind == .EndScope or item.kind == .EndIf or item.kind == .EndLoop {
                     if scanBlocks > 0 { scanBlocks = scanBlocks - 1; }
                 } else if scanBlocks == 0 and isCLocalDeclKind(item.kind) and frontend.tokenBucketHas(fnRefTokens, item.runtime) and
                 not hoistedGlobals.has(item.runtime) {
@@ -10307,14 +10293,14 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         var rIdx := 0;
         loop rIdx < rTotalScan {
             rItem := reachable[rIdx];
-            if rItem.kind == frontend.ITEM_KIND_FUNCTION_START {
+            if rItem.kind == .FunctionStart {
                 mut rBody: frontend.Items = [];
                 var bIdx := rIdx + 1;
                 var bDepth := 1;
                 loop bIdx < rTotalScan {
                     bIt := reachable[bIdx];
-                    if bIt.kind == frontend.ITEM_KIND_FUNCTION_START { bDepth = bDepth + 1; }
-                    else if bIt.kind == frontend.ITEM_KIND_FUNCTION_END {
+                    if bIt.kind == .FunctionStart { bDepth = bDepth + 1; }
+                    else if bIt.kind == .FunctionEnd {
                         bDepth = bDepth - 1;
                         if bDepth == 0 { bIdx = bIdx + 1; break; }
                     }
@@ -10474,35 +10460,35 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         mut seedKinds.pushBack("Slice<" + numeric.KIND_UINT8 + ">");
     }
     loop reachable as item {
-        if frontend.cArrayTag(item.kind) =!= "" or cListTagForKind(item.kind) =!= "" or frontend.cStructTag(item.kind) =!= "" or frontend.cMapTag(item.kind) =!= "" or frontend.cSetTag(item.kind) =!= "" or frontend.cRcTag(item.kind) =!= "" or frontend.cSliceTag(item.kind) =!= "" or frontend.cDynTag(item.kind) =!= "" or frontend.cSimdTag(item.kind) =!= "" or frontend.cSoaTag(item.kind) =!= "" or frontend.cCtxTag(item.kind) =!= "" or frontend.cFnTag(item.kind) =!= "" {
-            mut seedKinds.pushBack(item.kind);
-            pFlags := collectTypeFlags(item.kind);
+        if item.kind == .ReportArg and (frontend.cArrayTag(item.name) =!= "" or cListTagForKind(item.name) =!= "" or frontend.cStructTag(item.name) =!= "" or frontend.cMapTag(item.name) =!= "" or frontend.cSetTag(item.name) =!= "" or frontend.cRcTag(item.name) =!= "" or frontend.cSliceTag(item.name) =!= "" or frontend.cDynTag(item.name) =!= "" or frontend.cSimdTag(item.name) =!= "" or frontend.cSoaTag(item.name) =!= "" or frontend.cCtxTag(item.name) =!= "" or frontend.cFnTag(item.name) =!= "") {
+            mut seedKinds.pushBack(item.name);
+            pFlags := collectTypeFlags(item.name);
             loop pFlags as pf {
                 if pf == "FLOAT" { floatOutput = true; floatValues = true; }
                 else if pf == "FLOAT32" { float32Values = true; }
                 else { mut printTypeKeys.add(pf); }
             }
         }
-        if item.kind == frontend.ITEM_KIND_DISCARD and (frontend.cArrayTag(item.name) =!= "" or cListTagForKind(item.name) =!= "" or frontend.cStructTag(item.name) =!= "" or frontend.cMapTag(item.name) =!= "" or frontend.cSetTag(item.name) =!= "" or frontend.cRcTag(item.name) =!= "" or frontend.cSliceTag(item.name) =!= "" or frontend.cDynTag(item.name) =!= "" or frontend.cSimdTag(item.name) =!= "" or frontend.cSoaTag(item.name) =!= "" or frontend.cCtxTag(item.name) =!= "" or frontend.cFnTag(item.name) =!= "") {
+        if item.kind == .Discard and (frontend.cArrayTag(item.name) =!= "" or cListTagForKind(item.name) =!= "" or frontend.cStructTag(item.name) =!= "" or frontend.cMapTag(item.name) =!= "" or frontend.cSetTag(item.name) =!= "" or frontend.cRcTag(item.name) =!= "" or frontend.cSliceTag(item.name) =!= "" or frontend.cDynTag(item.name) =!= "" or frontend.cSimdTag(item.name) =!= "" or frontend.cSoaTag(item.name) =!= "" or frontend.cCtxTag(item.name) =!= "" or frontend.cFnTag(item.name) =!= "") {
             mut seedKinds.pushBack(item.name);
         }
-        if item.kind == frontend.ITEM_KIND_LOCAL_LIST or item.kind == frontend.ITEM_KIND_VAR_LIST or item.kind == frontend.ITEM_KIND_ASSIGN_LIST or
-        item.kind == frontend.ITEM_KIND_LOCAL_TUPLE or item.kind == frontend.ITEM_KIND_VAR_TUPLE or item.kind == frontend.ITEM_KIND_ASSIGN_TUPLE or
-        item.kind == frontend.ITEM_KIND_LOCAL_RECORD or item.kind == frontend.ITEM_KIND_VAR_RECORD or item.kind == frontend.ITEM_KIND_ASSIGN_RECORD or
-        item.kind == frontend.ITEM_KIND_LOCAL_FN or item.kind == frontend.ITEM_KIND_VAR_FN or item.kind == frontend.ITEM_KIND_ASSIGN_FN or
-        item.kind == frontend.ITEM_KIND_OPT_PARAM_INIT {
+        if item.kind == .LocalList or item.kind == .VarList or item.kind == .AssignList or
+        item.kind == .LocalTuple or item.kind == .VarTuple or item.kind == .AssignTuple or
+        item.kind == .LocalRecord or item.kind == .VarRecord or item.kind == .AssignRecord or
+        item.kind == .LocalFn or item.kind == .VarFn or item.kind == .AssignFn or
+        item.kind == .OptParamInit {
             if frontend.cArrayTag(item.textValue) =!= "" or cListTagForKind(item.textValue) =!= "" or frontend.cStructTag(item.textValue) =!= "" or frontend.cMapTag(item.textValue) =!= "" or frontend.cSetTag(item.textValue) =!= "" or frontend.cRcTag(item.textValue) =!= "" or frontend.cSliceTag(item.textValue) =!= "" or frontend.cDynTag(item.textValue) =!= "" or frontend.cSimdTag(item.textValue) =!= "" or frontend.cSoaTag(item.textValue) =!= "" or frontend.cCtxTag(item.textValue) =!= "" or frontend.cFnTag(item.textValue) =!= "" {
                 mut seedKinds.pushBack(item.textValue);
             }
         }
-        if item.kind == frontend.ITEM_KIND_LOOP_SEQ and (item.intValue == 6 or item.intValue == 7 or item.intValue == 8) {
+        if item.kind == .LoopSeq and (item.intValue == 6 or item.intValue == 7 or item.intValue == 8) {
             annotsA := extractCTypeAnnotations(item.code);
             loop annotsA as ann {
                 if ann.startsWithAt(0, "T:") {
                     mut seedKinds.pushBack(ann.slice(2, ann.length()));
                 }
             }
-        } else if item.kind == frontend.ITEM_KIND_LOOP_SEQ and item.intValue < 2 and frontend.cListTag(item.textValue) =!= "" {
+        } else if item.kind == .LoopSeq and item.intValue < 2 and frontend.cListTag(item.textValue) =!= "" {
             seqListKind := "List<" + item.textValue + ">";
             mut seedKinds.pushBack(seqListKind);
             if item.intValue =!= 1 {
@@ -10511,7 +10497,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
                     if cf =!= "FLOAT" and cf =!= "FLOAT32" { mut copyTypeKeys.add(cf); }
                 }
             }
-        } else if item.kind == frontend.ITEM_KIND_LOOP_SEQ and item.intValue == 4 {
+        } else if item.kind == .LoopSeq and item.intValue == 4 {
             annotsM := extractCTypeAnnotations(item.code);
             if annotsM.length() > 0 and annotsM[0].startsWithAt(0, "T:") {
                 mk := annotsM[0].slice(2, annotsM[0].length());
@@ -10520,7 +10506,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
                     if cf =!= "FLOAT" and cf =!= "FLOAT32" { mut copyTypeKeys.add(cf); }
                 }
             }
-        } else if item.kind == frontend.ITEM_KIND_LOOP_SEQ and item.intValue == 5 {
+        } else if item.kind == .LoopSeq and item.intValue == 5 {
             sk := "Set<" + item.textValue + ">";
             mut seedKinds.pushBack(sk);
             cFlags := collectTypeFlags(sk);
@@ -10528,7 +10514,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
                 if cf =!= "FLOAT" and cf =!= "FLOAT32" { mut copyTypeKeys.add(cf); }
             }
         }
-        if item.kind == frontend.ITEM_KIND_FUNCTION_START {
+        if item.kind == .FunctionStart {
             if frontend.cArrayTag(item.code) =!= "" or cListTagForKind(item.code) =!= "" or frontend.cStructTag(item.code) =!= "" or frontend.cMapTag(item.code) =!= "" or frontend.cSetTag(item.code) =!= "" or frontend.cRcTag(item.code) =!= "" or frontend.cSliceTag(item.code) =!= "" or frontend.cDynTag(item.code) =!= "" or frontend.cSimdTag(item.code) =!= "" or frontend.cSoaTag(item.code) =!= "" or frontend.cCtxTag(item.code) =!= "" or frontend.cFnTag(item.code) =!= "" {
                 mut seedKinds.pushBack(item.code);
             }
@@ -11689,14 +11675,14 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         var scanDepth := 0;
         var scanBlocks := 0;
         loop reachable as item {
-            if item.kind == frontend.ITEM_KIND_FUNCTION_START {
+            if item.kind == .FunctionStart {
                 scanDepth = scanDepth + 1;
-            } else if item.kind == frontend.ITEM_KIND_FUNCTION_END {
+            } else if item.kind == .FunctionEnd {
                 if scanDepth > 0 { scanDepth = scanDepth - 1; }
             } else if scanDepth == 0 {
-                if item.kind == frontend.ITEM_KIND_SCOPE or item.kind == frontend.ITEM_KIND_IF or item.kind == frontend.ITEM_KIND_LOOP or item.kind == frontend.ITEM_KIND_LOOP_SEQ {
+                if item.kind == .Scope or item.kind == .If or item.kind == .Loop or item.kind == .LoopSeq {
                     scanBlocks = scanBlocks + 1;
-                } else if item.kind == frontend.ITEM_KIND_END_SCOPE or item.kind == frontend.ITEM_KIND_END_IF or item.kind == frontend.ITEM_KIND_END_LOOP {
+                } else if item.kind == .EndScope or item.kind == .EndIf or item.kind == .EndLoop {
                     if scanBlocks > 0 { scanBlocks = scanBlocks - 1; }
                 } else if scanBlocks == 0 and isCLocalDeclKind(item.kind) and hoistedGlobals.has(item.runtime) and not emittedHoisted.has(item.runtime) {
                     mut emittedHoisted.add(item.runtime);
@@ -11713,7 +11699,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
             }
         }
         loop reachable as item {
-            if item.kind == frontend.ITEM_KIND_FUNCTION_START {
+            if item.kind == .FunctionStart {
                 outLine("static " + cScalarType(item.code) + " " + item.runtime + "(" + cParameterListWithRestrict(item.textValue, restrictFns.has(item.runtime)) + ");");
             }
         }
@@ -11725,15 +11711,15 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         loop reachable { totalItems = totalItems + 1; }
         var fnIdx := 0;
         loop fnIdx < totalItems {
-            if reachable[fnIdx].kind == frontend.ITEM_KIND_FUNCTION_START {
+            if reachable[fnIdx].kind == .FunctionStart {
                 /* Emit any immediately preceding top-level comments right above the C function definition. */
                 var cScan := fnIdx - 1;
-                loop cScan >= 0 and (reachable[cScan].kind == frontend.ITEM_KIND_COMMENT or reachable[cScan].kind == frontend.ITEM_KIND_SOURCE_LOC) {
+                loop cScan >= 0 and (reachable[cScan].kind == .Comment or reachable[cScan].kind == .SourceLoc) {
                     cScan = cScan - 1;
                 }
                 var cEmit := cScan + 1;
                 loop cEmit < fnIdx {
-                    if reachable[cEmit].kind == frontend.ITEM_KIND_COMMENT {
+                    if reachable[cEmit].kind == .Comment {
                         emitCComment("", reachable[cEmit].code);
                     }
                     cEmit = cEmit + 1;
@@ -11752,17 +11738,17 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         var ri := 0;
         loop ri < rTotal {
             item := reachable[ri];
-            if item.kind == frontend.ITEM_KIND_FUNCTION_START { mDepth = mDepth + 1; }
-            else if item.kind == frontend.ITEM_KIND_FUNCTION_END { if mDepth > 0 { mDepth = mDepth - 1; } }
+            if item.kind == .FunctionStart { mDepth = mDepth + 1; }
+            else if item.kind == .FunctionEnd { if mDepth > 0 { mDepth = mDepth - 1; } }
             else if mDepth == 0 {
                 /* Skip comments attached directly to a top-level function definition (already emitted above it). */
                 var attachedToFn := false;
-                if item.kind == frontend.ITEM_KIND_COMMENT {
+                if item.kind == .Comment {
                     var look := ri + 1;
-                    loop look < rTotal and (reachable[look].kind == frontend.ITEM_KIND_COMMENT or reachable[look].kind == frontend.ITEM_KIND_SOURCE_LOC) {
+                    loop look < rTotal and (reachable[look].kind == .Comment or reachable[look].kind == .SourceLoc) {
                         look = look + 1;
                     }
-                    if look < rTotal and reachable[look].kind == frontend.ITEM_KIND_FUNCTION_START {
+                    if look < rTotal and reachable[look].kind == .FunctionStart {
                         attachedToFn = true;
                     }
                 }
@@ -11775,7 +11761,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     }
     var hasMainOutput := false;
     loop mainItems as mOutScan {
-        if mOutScan.kind == frontend.ITEM_KIND_END or mOutScan.kind == frontend.ITEM_KIND_END_OUTPUT {
+        if mOutScan.kind == .End or mOutScan.kind == .EndOutput {
             hasMainOutput = true;
             break;
         }

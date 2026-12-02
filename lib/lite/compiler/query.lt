@@ -436,7 +436,7 @@ compileQuerySnapshot := fn(filePath: String, effectiveSource: String, projectRoo
     mut modKeyToPath: Map<String, String>;
     mut modKeyToPath.set("", canonPath);
     loop graph as item {
-        if item.kind == frontend.ITEM_KIND_MODULE_START {
+        if item.kind == .ModuleStart {
             mKey := modules.moduleKeyForPath(graph, item.name);
             if mKey =!= "" {
                 mut modKeyToPath.set(mKey, item.name);

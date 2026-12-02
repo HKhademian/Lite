@@ -41,10 +41,11 @@ Target := alias ir.Target;
 Local := alias (name: String, runtime: String, kind: String, mutable: Bool, writable: Bool, depth: Int, constant: Bool, code: String, intValue: Int, textValue: String, initState: String);
 
 /** One program or module-graph item matching `frontend-ir.Item`. */
-Item := alias (kind: String, name: String, runtime: String, code: String, intValue: Int, textValue: String);
+ItemKind := alias ir.ItemKind;
+Item := alias ir.Item;
 
 /** Collection of items matching `frontend-ir.Items`. */
-Items := alias List<Item>;
+Items := alias ir.Items;
 
 /** One previously declared top-level function matching `frontend-ir.FunctionInfo`. */
 FunctionInfo := alias (name: String, runtime: String, result: String, first: Int, count: Int, declAt: Int);
@@ -3080,7 +3081,7 @@ iifeDepth: Int, inferOnly: Bool
             defCode := if inferOnly { "" } else { ctx.assignValueCode(target, pKind, defParsed.kind, defParsed.code) };
             if not inferOnly {
                 optRt := "lite_" + pRuntimeSafe;
-                mut optItems.pushBack((kind = ir.ITEM_KIND_OPT_PARAM_INIT, name = pName, runtime = optRt,
+                mut optItems.pushBack((kind = .OptParamInit, name = pName, runtime = optRt,
                 code = defCode, intValue = idx, textValue = pKind));
             }
         }
@@ -7984,7 +7985,7 @@ parseBlockExpr := fn(target: Target, source: String, start: Int, prefix: String,
                         var blkPartialMeta := "";
                         var blkPartialEnd := assignRhsStart;
                         loop blkPartialItems as pi {
-                            if pi.kind == ir.ITEM_KIND_END { blkPartialEnd = pi.intValue; blkPartialMeta = pi.textValue; }
+                            if pi.kind == .End { blkPartialEnd = pi.intValue; blkPartialMeta = pi.textValue; }
                         }
                         if not ctx.partialAssignAllowedForImmutable(entry, blkPartialMeta) {
                             syntax.failAt(source, itemStart, prefix, "cannot assign to possibly initialized immutable local " + itemName);
@@ -7996,9 +7997,9 @@ parseBlockExpr := fn(target: Target, source: String, start: Int, prefix: String,
                         var bpExtraClose := 0;
                         var bpFnDeps := entry.code;
                         loop blkPartialItems as pi {
-                            if pi.kind == ir.ITEM_KIND_END {
+                            if pi.kind == .End {
                                 continue;
-                            } else if pi.kind == ir.ITEM_KIND_IF {
+                            } else if pi.kind == .If {
                                 if bpNeedsClose { mut bpBuf.append(" } "); }
                                 cBpSplit := if target == .C { ctx.cSplitBlkExpr(pi.code) } else { (ok = false, retVar = "", blkBody = "") };
                                 if cBpSplit.ok {
@@ -8014,7 +8015,7 @@ parseBlockExpr := fn(target: Target, source: String, start: Int, prefix: String,
                                     mut bpBuf.append(") { ");
                                 }
                                 bpNeedsClose = true;
-                            } else if pi.kind == ir.ITEM_KIND_ELSE_IF {
+                            } else if pi.kind == .ElseIf {
                                 if bpNeedsClose { mut bpBuf.append(" } "); }
                                 cBpSplit := if target == .C { ctx.cSplitBlkExpr(pi.code) } else { (ok = false, retVar = "", blkBody = "") };
                                 if cBpSplit.ok {
@@ -8030,11 +8031,11 @@ parseBlockExpr := fn(target: Target, source: String, start: Int, prefix: String,
                                     mut bpBuf.append(") { ");
                                 }
                                 bpNeedsClose = true;
-                            } else if pi.kind == ir.ITEM_KIND_ELSE {
+                            } else if pi.kind == .Else {
                                 if bpNeedsClose { mut bpBuf.append(" } "); }
                                 mut bpBuf.append("else { ");
                                 bpNeedsClose = true;
-                            } else if pi.kind == ir.ITEM_KIND_END_IF {
+                            } else if pi.kind == .EndIf {
                                 if bpNeedsClose { mut bpBuf.append(" }"); bpNeedsClose = false; }
                                 var bpEc := 0;
                                 loop bpEc < bpExtraClose {
@@ -22629,7 +22630,7 @@ pub parsePartialAssignIf := fn(target: Target, source: String, position: Int, pr
         syntax.rejectMisplacedTag(source, beforeOpen, prefix, "block tag cannot appear before { in if");
         open := syntax.expectSymbol(source, beforeOpen, "{", prefix);
         resEnd := syntax.isReservedBranchBlock(source, open - 1, prefix);
-        mut result.pushBack((kind = if isFirst { ir.ITEM_KIND_IF } else { ir.ITEM_KIND_ELSE_IF }, name = "", runtime = "", code = conditionCode,
+        mut result.pushBack((kind = if isFirst { .If } else { .ElseIf }, name = "", runtime = "", code = conditionCode,
         intValue = 0, textValue = ""));
         if resEnd >= 0 {
             if isFirst { arm0Res = true; }
@@ -22644,7 +22645,7 @@ pub parsePartialAssignIf := fn(target: Target, source: String, position: Int, pr
                 syntax.failAt(source, targetAt, prefix, "cannot assign " + types.displayKind(branch.kind) + " to " + types.displayKind(targetKind) + " local " + targetName);
             }
             cursor = syntax.expectSymbol(source, syntax.skipTrivia(source, branch.next, prefix), "}", prefix);
-            mut result.pushBack((kind = ir.ITEM_PREFIX_ASSIGN + ctx.storageKind(targetKind), name = targetName, runtime = targetRuntime,
+            mut result.pushBack((kind = ir.assignItemKindForStorage(ctx.storageKind(targetKind)), name = targetName, runtime = targetRuntime,
             code = ctx.assignValueCode(target, targetKind, branch.kind, branch.code), intValue = branch.intValue, textValue = ctx.storageTextPayload(targetKind, branch.textValue)));
         }
         isFirst = false;
@@ -22670,8 +22671,8 @@ pub parsePartialAssignIf := fn(target: Target, source: String, position: Int, pr
                 else if pred0Rt =!= "" { if pred0Neg { "$pred_f:" + pred0Rt } else { "$pred_t:" + pred0Rt } }
                 else { "" }
             } else { "" };
-            (mut result).pushBack((kind = ir.ITEM_KIND_END_IF, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
-            mut result.pushBack((kind = ir.ITEM_KIND_END, name = "", runtime = "", code = "", intValue = statementNext, textValue = meta));
+            (mut result).pushBack((kind = .EndIf, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
+            mut result.pushBack((kind = .End, name = "", runtime = "", code = "", intValue = statementNext, textValue = meta));
             return result;
         }
         afterElse := syntax.skipTrivia(source, afterBranch + 4, prefix);
@@ -22694,8 +22695,8 @@ pub parsePartialAssignIf := fn(target: Target, source: String, position: Int, pr
                     syntax.failAt(source, targetAt, prefix, "cannot assign " + types.displayKind(elseBr.kind) + " to " + types.displayKind(targetKind) + " local " + targetName);
                 }
                 endAfterElse = syntax.expectSymbol(source, syntax.skipTrivia(source, elseBr.next, prefix), "}", prefix);
-                mut result.pushBack((kind = ir.ITEM_KIND_ELSE, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
-                mut result.pushBack((kind = ir.ITEM_PREFIX_ASSIGN + ctx.storageKind(targetKind), name = targetName, runtime = targetRuntime,
+                mut result.pushBack((kind = .Else, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
+                mut result.pushBack((kind = ir.assignItemKindForStorage(ctx.storageKind(targetKind)), name = targetName, runtime = targetRuntime,
                 code = ctx.assignValueCode(target, targetKind, elseBr.kind, elseBr.code), intValue = elseBr.intValue, textValue = ctx.storageTextPayload(targetKind, elseBr.textValue)));
             }
             var endE := syntax.skipTrivia(source, endAfterElse, prefix);
@@ -22718,8 +22719,8 @@ pub parsePartialAssignIf := fn(target: Target, source: String, position: Int, pr
                     if pred0Rt =!= "" { if pred0Neg { "$pred_t:" + pred0Rt } else { "$pred_f:" + pred0Rt } } else { "" }
                 } else { "" }
             } else { "" };
-            (mut result).pushBack((kind = ir.ITEM_KIND_END_IF, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
-            mut result.pushBack((kind = ir.ITEM_KIND_END, name = "", runtime = "", code = "", intValue = stmtNextE, textValue = metaE));
+            (mut result).pushBack((kind = .EndIf, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
+            mut result.pushBack((kind = .End, name = "", runtime = "", code = "", intValue = stmtNextE, textValue = metaE));
             return result;
         }
         cursor = syntax.skipTrivia(source, afterElse + 2, prefix);

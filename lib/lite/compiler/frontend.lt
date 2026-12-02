@@ -44,9 +44,12 @@ Parsed := alias (kind: String, code: String, intValue: Int, textValue: String, c
 /** One local visible to later statements. */
 Local := alias (name: String, runtime: String, kind: String, mutable: Bool, writable: Bool, depth: Int, constant: Bool, code: String, intValue: Int, textValue: String, initState: String);
 /** One program or module-graph item. */
-pub Item := alias (kind: String, name: String, runtime: String, code: String, intValue: Int, textValue: String);
+pub ItemKind := alias ir.ItemKind;
+pub Item := alias ir.Item;
+pub isAssignItemKind := fn(kind: ItemKind): Bool { ir.isAssignItemKind(kind) };
+pub isLocalOrVarItemKind := fn(kind: ItemKind): Bool { ir.isLocalOrVarItemKind(kind) };
 /** Parsed module/compiler items returned by parseProgram and consumed by the module collector and backend emitters. */
-pub Items := alias List<Item>;
+pub Items := alias ir.Items;
 /** Completion facts saved while an inner block is parsed. */
 BlockState := alias (returned: Bool, stopped: Bool, branchesReturned: Bool, branchesStopped: Bool, hasElse: Bool, loopForever: Bool, live: Bool, preLocalsLen: Int, liveBranchCount: Int);
 /** Symbol declaration name owned directly by the block at `depth` for same-block uniqueness checks. */
@@ -109,93 +112,8 @@ pub VALUE_KIND_NEVER := ir.VALUE_KIND_NEVER;
 VALUE_KIND_MODULE := ir.VALUE_KIND_MODULE;
 VALUE_KIND_MODULE_FUNCTION := ir.VALUE_KIND_MODULE_FUNCTION;
 
-ITEM_PREFIX_LOCAL := ir.ITEM_PREFIX_LOCAL;
-ITEM_PREFIX_VAR := ir.ITEM_PREFIX_VAR;
-ITEM_PREFIX_ASSIGN := ir.ITEM_PREFIX_ASSIGN;
-
-
-pub ITEM_KIND_MODULE_START := ir.ITEM_KIND_MODULE_START;
-pub ITEM_KIND_MODULE_END := ir.ITEM_KIND_MODULE_END;
-pub ITEM_KIND_MODULE_VISITED := ir.ITEM_KIND_MODULE_VISITED;
-pub ITEM_KIND_MODULE_LOADED := ir.ITEM_KIND_MODULE_LOADED;
-pub ITEM_KIND_IMPORT_EDGE := ir.ITEM_KIND_IMPORT_EDGE;
-pub ITEM_KIND_MODULE_PROCESSED := ir.ITEM_KIND_MODULE_PROCESSED;
-pub ITEM_KIND_MODULE_ALIAS := ir.ITEM_KIND_MODULE_ALIAS;
-pub ITEM_KIND_CORE_MODULE_META := ir.ITEM_KIND_CORE_MODULE_META;
-pub ITEM_KIND_CORE_MODULE_SOURCE := ir.ITEM_KIND_CORE_MODULE_SOURCE;
-pub ITEM_KIND_CORE_MODULE_IMPORT := ir.ITEM_KIND_CORE_MODULE_IMPORT;
-pub ITEM_KIND_PUBLIC_FUNCTION := ir.ITEM_KIND_PUBLIC_FUNCTION;
-pub ITEM_KIND_PUBLIC_TYPE_OP := ir.ITEM_KIND_PUBLIC_TYPE_OP;
-pub ITEM_KIND_MONO_OWNER := ir.ITEM_KIND_MONO_OWNER;
-pub ITEM_KIND_PUBLIC_VALUE := ir.ITEM_KIND_PUBLIC_VALUE;
-pub ITEM_KIND_PUBLIC_TYPE := ir.ITEM_KIND_PUBLIC_TYPE;
-pub ITEM_KIND_SELECTED_TYPE_BINDING := ir.ITEM_KIND_SELECTED_TYPE_BINDING;
-pub ITEM_KIND_PUBLIC_IMPL := ir.ITEM_KIND_PUBLIC_IMPL;
-pub ITEM_KIND_PUBLIC_TYPE_MEMBER := ir.ITEM_KIND_PUBLIC_TYPE_MEMBER;
-pub ITEM_KIND_PUBLIC_CONTEXT := ir.ITEM_KIND_PUBLIC_CONTEXT;
-pub ITEM_KIND_PRELOAD_MARK := ir.ITEM_KIND_PRELOAD_MARK;
-pub ITEM_KIND_PURE_GLOBAL := ir.ITEM_KIND_PURE_GLOBAL;
-pub ITEM_KIND_COMPTIME_DEP := ir.ITEM_KIND_COMPTIME_DEP;
-pub ITEM_KIND_PROVIDER_LOADED := ir.ITEM_KIND_PROVIDER_LOADED;
-pub ITEM_KIND_BUILTIN_SELECTION := ir.ITEM_KIND_BUILTIN_SELECTION;
-pub ITEM_KIND_FUNCTION_START := ir.ITEM_KIND_FUNCTION_START;
-pub ITEM_KIND_FUNCTION_END := ir.ITEM_KIND_FUNCTION_END;
-pub ITEM_KIND_OPT_PARAM_INIT := ir.ITEM_KIND_OPT_PARAM_INIT;
-pub ITEM_KIND_SOFT_BUILTIN := ir.ITEM_KIND_SOFT_BUILTIN;
-pub ITEM_KIND_TRANSFER_TRY := ir.ITEM_KIND_TRANSFER_TRY;
-pub ITEM_KIND_TRANSFER_CATCH := ir.ITEM_KIND_TRANSFER_CATCH;
-pub ITEM_KIND_LOOP_TRANSFER_TRY := ir.ITEM_KIND_LOOP_TRANSFER_TRY;
-pub ITEM_KIND_LOOP_TRANSFER_CATCH := ir.ITEM_KIND_LOOP_TRANSFER_CATCH;
-pub ITEM_KIND_RETURN := ir.ITEM_KIND_RETURN;
-pub ITEM_KIND_UNREACHABLE := ir.ITEM_KIND_UNREACHABLE;
-pub ITEM_KIND_BREAK := ir.ITEM_KIND_BREAK;
-pub ITEM_KIND_CONTINUE := ir.ITEM_KIND_CONTINUE;
-pub ITEM_KIND_CALL := ir.ITEM_KIND_CALL;
-pub ITEM_KIND_DISCARD := ir.ITEM_KIND_DISCARD;
-pub ITEM_KIND_SCOPE := ir.ITEM_KIND_SCOPE;
-pub ITEM_KIND_END_SCOPE := ir.ITEM_KIND_END_SCOPE;
-pub ITEM_KIND_IF := ir.ITEM_KIND_IF;
-pub ITEM_KIND_ELSE_IF := ir.ITEM_KIND_ELSE_IF;
-pub ITEM_KIND_ELSE := ir.ITEM_KIND_ELSE;
-pub ITEM_KIND_END_IF := ir.ITEM_KIND_END_IF;
-pub ITEM_KIND_LOOP := ir.ITEM_KIND_LOOP;
-pub ITEM_KIND_LOOP_SEQ := ir.ITEM_KIND_LOOP_SEQ;
-pub ITEM_KIND_END_LOOP := ir.ITEM_KIND_END_LOOP;
-pub ITEM_KIND_END := ir.ITEM_KIND_END;
-pub ITEM_KIND_END_OUTPUT := ir.ITEM_KIND_END_OUTPUT;
-pub ITEM_KIND_MAIN_STOP := ir.ITEM_KIND_MAIN_STOP;
-pub ITEM_KIND_IMPORT := ir.ITEM_KIND_IMPORT;
-pub ITEM_KIND_NOOP := ir.ITEM_KIND_NOOP;
-pub ITEM_KIND_SOURCE_LOC := ir.ITEM_KIND_SOURCE_LOC;
-pub ITEM_KIND_COMMENT := ir.ITEM_KIND_COMMENT;
-pub ITEM_KIND_LOCAL_TUPLE := ir.ITEM_KIND_LOCAL_TUPLE;
-pub ITEM_KIND_LOCAL_RECORD := ir.ITEM_KIND_LOCAL_RECORD;
-pub ITEM_KIND_LOCAL_LIST := ir.ITEM_KIND_LOCAL_LIST;
-pub ITEM_KIND_LOCAL_FN := ir.ITEM_KIND_LOCAL_FN;
-pub ITEM_KIND_LOCAL_INT := ir.ITEM_KIND_LOCAL_INT;
-pub ITEM_KIND_LOCAL_STRING := ir.ITEM_KIND_LOCAL_STRING;
-pub ITEM_KIND_LOCAL_BOOL := ir.ITEM_KIND_LOCAL_BOOL;
-pub ITEM_KIND_LOCAL_FLOAT := ir.ITEM_KIND_LOCAL_FLOAT;
-pub ITEM_KIND_VAR_TUPLE := ir.ITEM_KIND_VAR_TUPLE;
-pub ITEM_KIND_VAR_RECORD := ir.ITEM_KIND_VAR_RECORD;
-pub ITEM_KIND_VAR_LIST := ir.ITEM_KIND_VAR_LIST;
-pub ITEM_KIND_VAR_FN := ir.ITEM_KIND_VAR_FN;
-pub ITEM_KIND_VAR_INT := ir.ITEM_KIND_VAR_INT;
-pub ITEM_KIND_VAR_STRING := ir.ITEM_KIND_VAR_STRING;
-pub ITEM_KIND_VAR_BOOL := ir.ITEM_KIND_VAR_BOOL;
-pub ITEM_KIND_VAR_FLOAT := ir.ITEM_KIND_VAR_FLOAT;
-pub ITEM_KIND_ASSIGN_TUPLE := ir.ITEM_KIND_ASSIGN_TUPLE;
-pub ITEM_KIND_ASSIGN_RECORD := ir.ITEM_KIND_ASSIGN_RECORD;
-pub ITEM_KIND_ASSIGN_LIST := ir.ITEM_KIND_ASSIGN_LIST;
-pub ITEM_KIND_ASSIGN_FN := ir.ITEM_KIND_ASSIGN_FN;
-pub ITEM_KIND_ASSIGN_INT := ir.ITEM_KIND_ASSIGN_INT;
-pub ITEM_KIND_ASSIGN_STRING := ir.ITEM_KIND_ASSIGN_STRING;
-pub ITEM_KIND_ASSIGN_BOOL := ir.ITEM_KIND_ASSIGN_BOOL;
-pub ITEM_KIND_ASSIGN_FLOAT := ir.ITEM_KIND_ASSIGN_FLOAT;
 pub isAliasOpKey := ir.isAliasOpKey;
 pub parseAliasOpKey := ir.parseAliasOpKey;
-ITEM_KIND_LOCAL_UNIT := ir.ITEM_KIND_LOCAL_UNIT;
-ITEM_KIND_VAR_UNIT := ir.ITEM_KIND_VAR_UNIT;
 
 CtxKind := alias ir.CtxKind;
 CtxPhase := alias ir.CtxPhase;
@@ -761,7 +679,7 @@ assignValueCode := fn(target: Target, expectedKind: String, actualKind: String, 
 rejectNonValueBinding := fn(source: String, at: Int, prefix: String, kind: String, name: String): Unit { ctx.rejectNonValueBinding(source, at, prefix, kind, name); };
 
 /** Chooses the emitted statement item kind, ensuring diverging items terminate non-Unit functions/main for strict TS control flow. */
-expressionStatementKind := fn(valueKind: String, returned: Bool, defaultKind: String, currentResult: String): String { ctx.expressionStatementKind(valueKind, returned, defaultKind, currentResult) };
+expressionStatementKind := fn(valueKind: String, returned: Bool, defaultKind: ItemKind, currentResult: String): ItemKind { ctx.expressionStatementKind(valueKind, returned, defaultKind, currentResult) };
 
 /** Closes a call after at least one parsed argument, consuming at most one trailing comma and its trivia. */
 expectNonemptyCallClose := fn(source: String, position: Int, prefix: String): Int { ctx.expectNonemptyCallClose(source, position, prefix) };
@@ -1210,6 +1128,10 @@ pub setConfiguredLiteralDefaults := fn(prefix: String, intSpec: String, floatSpe
 
 /** Collapses a numeric scalar, tuple or list kind to its canonical item suffix (`Int`, `Float`, `Tuple`, `List`) while leaving other scalar kinds unchanged. */
 storageKind := fn(kind: String): String { ctx.storageKind(kind) };
+localItemKind := fn(kind: String): ItemKind { ir.localItemKindForStorage(ctx.storageKind(kind)) };
+varItemKind := fn(kind: String): ItemKind { ir.varItemKindForStorage(ctx.storageKind(kind)) };
+storageItemKind := fn(isVar: Bool, kind: String): ItemKind { ir.storageItemKind(isVar, ctx.storageKind(kind)) };
+assignItemKind := fn(kind: String): ItemKind { ir.assignItemKindForStorage(ctx.storageKind(kind)) };
 
 /** Returns the text payload for a storage item with explicit declared kind `kind`, falling back to `fallback`. */
 storageTextPayload := fn(kind: String, fallback: String): String { ctx.storageTextPayload(kind, fallback) };
@@ -3273,14 +3195,14 @@ parameterTotalInit: Int, items: mut Items): Int {
                 }
             }
             if isPub {
-                mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE_OP, name = mFnKey, runtime = mRuntime, code = mResult,
+                mut items.pushBack((kind = .PublicTypeOp, name = mFnKey, runtime = mRuntime, code = mResult,
                 intValue = mCount, textValue = mParams));
             }
             mi = mi + 1;
         }
     }
     if isPub {
-        mut items.pushBack((kind = ITEM_KIND_PUBLIC_IMPL, name = impParsed.implKey, runtime = impParsed.implKey,
+        mut items.pushBack((kind = .PublicImpl, name = impParsed.implKey, runtime = impParsed.implKey,
         code = "", intValue = 0, textValue = interfaces.encodeImplMeta(impParsed.implDef)));
     }
     parameterTotal
@@ -3321,7 +3243,7 @@ live: Bool, ctxs: List<ConstructCtx>, aliases: List<AliasDecl>): Items {
         if containsFnKind(argument.kind) {
             failAt(source, argStart, prefix, "cannot output function value");
         }
-        (mut result).pushBack((kind = argument.kind, name = "", runtime = "", code = argument.code,
+        (mut result).pushBack((kind = .ReportArg, name = argument.kind, runtime = "", code = argument.code,
         intValue = argument.intValue, textValue = argument.textValue));
         position = skipTrivia(source, argument.next, prefix);
         if position < sourceLen and source.at(position) == "," {
@@ -3333,7 +3255,7 @@ live: Bool, ctxs: List<ConstructCtx>, aliases: List<AliasDecl>): Items {
     position = expectSymbol(source, position, ")", prefix);
     statementNext := consumeStatementEnd(source, position, prefix);
     if statementNext < 0 { failAt(source, skipTrivia(source, position, prefix), prefix, "expected ; after " + outputName); }
-    (mut result).pushBack((kind = if outputName == "outputLine" { ITEM_KIND_END } else { ITEM_KIND_END_OUTPUT },
+    (mut result).pushBack((kind = if outputName == "outputLine" { .End } else { .EndOutput },
     name = "", runtime = "", code = "", intValue = statementNext, textValue = ""));
     result
 }
@@ -3899,10 +3821,10 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
         mut aliases.pushBack((name = "$cur_module", target = moduleKey, at = -1, end = 0, depth = 0));
         var inPreloadTypes := false;
         loop exports as exported {
-            if exported.kind == ITEM_KIND_PRELOAD_MARK {
+            if exported.kind == .PreloadMark {
                 inPreloadTypes = exported.name == "start";
-            } else if exported.kind == ITEM_KIND_PUBLIC_TYPE or exported.kind == ITEM_KIND_SELECTED_TYPE_BINDING {
-                if not inPreloadTypes and exported.kind == ITEM_KIND_SELECTED_TYPE_BINDING {
+            } else if exported.kind == .PublicType or exported.kind == .SelectedTypeBinding {
+                if not inPreloadTypes and exported.kind == .SelectedTypeBinding {
                     mut selectedTypes.add(exported.name);
                 }
                 expAt := if inPreloadTypes { -2 } else { -1 };
@@ -3929,10 +3851,10 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         aliases = types.appendEncodedRecordDefaults(aliases, defTarget, exported.textValue, expDepth);
                     }
                 }
-            } else if exported.kind == ITEM_KIND_PUBLIC_IMPL {
+            } else if exported.kind == .PublicImpl {
                 decImp := interfaces.decodeImplMeta(exported.textValue);
                 if decImp.ok { interfaces.registerImpl(decImp.def); }
-            } else if exported.kind == ITEM_KIND_PUBLIC_TYPE_MEMBER {
+            } else if exported.kind == .PublicTypeMember {
                 tmDecl := types.decodeTypeMemberMeta(exported.textValue);
                 if tmDecl.declId =!= "" {
                     _regImpTm := types.registerTypeMember(tmDecl, []);
@@ -3955,7 +3877,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         }
                     }
                 }
-            } else if exported.kind == ITEM_KIND_PUBLIC_CONTEXT {
+            } else if exported.kind == .PublicContext {
                 cMeta := contexts.decodeAmbientTextMeta(exported.textValue);
                 contexts.registerAmbient(contexts.AmbientContext {
                     name = exported.name,
@@ -4081,9 +4003,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
         }
         var inPreloadDecls := false;
         loop exports as exported {
-            if exported.kind == ITEM_KIND_PRELOAD_MARK {
+            if exported.kind == .PreloadMark {
                 inPreloadDecls = exported.name == "start";
-            } else if exported.kind == ITEM_KIND_MODULE_ALIAS {
+            } else if exported.kind == .ModuleAlias {
                 if findFunction(functions, exported.name) >= 0 or localIndex(locals, exported.name) >= 0 {
                     if inPreloadDecls { continue; }
                     diagLib.fail(prefix, "duplicate imported module name " + exported.name);
@@ -4092,7 +4014,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 (mut locals).pushBack((name = exported.name, runtime = "", kind = VALUE_KIND_MODULE, mutable = false,
                 writable = false, depth = if inPreloadDecls { -1 } else { 0 }, constant = false, code = "", intValue = exported.intValue,
                 textValue = exported.name, initState = INIT_STATE_INIT));
-            } else if exported.kind == ITEM_KIND_PUBLIC_FUNCTION {
+            } else if exported.kind == .PublicFunction {
                 if localIndex(locals, exported.name) >= 0 {
                     if inPreloadDecls { continue; }
                     diagLib.fail(prefix, "duplicate imported public name " + exported.name);
@@ -4124,7 +4046,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         mut blockDecls.pushBack((name = exported.name, depth = 0));
                     }
                 }
-            } else if exported.kind == ITEM_KIND_PUBLIC_TYPE_OP {
+            } else if exported.kind == .PublicTypeOp {
                 existingImpOps := sym.findFunctions(functions, exported.name);
                 var alreadyImpOp := false;
                 loop existingImpOps as eoi {
@@ -4166,7 +4088,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     (mut functions).pushBack((name = exported.name, runtime = exported.runtime, result = exported.code,
                     first = first, count = exported.intValue, declAt = -1));
                 }
-            } else if exported.kind == ITEM_KIND_PUBLIC_VALUE {
+            } else if exported.kind == .PublicValue {
                 if exported.textValue.startsWithAt(0, "$proptpl:") or exported.textValue.startsWithAt(0, "$typeproptpl:") {
                     if localIndex(locals, exported.textValue) < 0 {
                         impTplDepth := if inPreloadDecls { -1 } else { 0 };
@@ -4221,14 +4143,14 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 if not inPreloadDecls and exported.name.indexOf(".", 0) < 0 {
                     mut blockDecls.pushBack((name = exported.name, depth = 0));
                 }
-            } else if exported.kind == ITEM_KIND_PUBLIC_TYPE or exported.kind == ITEM_KIND_SELECTED_TYPE_BINDING {
+            } else if exported.kind == .PublicType or exported.kind == .SelectedTypeBinding {
                 if findAlias(aliases, exported.name) < 0 {
                     diagLib.fail(prefix, "unknown imported public type " + exported.name);
                 }
                 if not inPreloadDecls and exported.name.indexOf(".", 0) < 0 {
                     mut blockDecls.pushBack((name = exported.name, depth = 0));
                 }
-            } else if exported.kind == ITEM_KIND_PUBLIC_IMPL {
+            } else if exported.kind == .PublicImpl {
                 /* Decoded before decl processing above. */
             }
         }
@@ -4468,7 +4390,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             }
         }
         loop exports as expMod {
-            if expMod.kind == ITEM_KIND_MODULE_ALIAS and contexts.moduleHasMutGlobals(expMod.runtime) {
+            if expMod.kind == .ModuleAlias and contexts.moduleHasMutGlobals(expMod.runtime) {
                 contexts.markModuleMutGlobals(moduleKey);
             }
         }
@@ -4661,14 +4583,14 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
         contexts.registerFnContext(inst.runtime, monoCtxKind);
         (mut functions).pushBack((name = monoSelfName, runtime = inst.runtime, result = inst.substResult,
         first = monoFirst, count = tpl.paramCount, declAt = tpl.declAt));
-        mut items.pushBack((kind = ITEM_KIND_FUNCTION_START, name = tpl.qualName, runtime = inst.runtime,
+        mut items.pushBack((kind = .FunctionStart, name = tpl.qualName, runtime = inst.runtime,
         code = inst.substResult, intValue = tpl.paramCount, textValue = inst.substParams));
         fnTryId := nextStmtCtxId;
         nextStmtCtxId = nextStmtCtxId + 1;
         if target == .Ts {
             fnTryKey = moduleKey + monoTryPrefix + "#mono#" + fnTryId.toText();
             fnTransferStart = transferCount;
-            mut items.pushBack((kind = ITEM_KIND_TRANSFER_TRY, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
+            mut items.pushBack((kind = .TransferTry, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
         }
         (mut stmtCtxs).pushBack((id = 0, tag = "", kind = .Fn, phase = .Body,
         iifeDepth = 0, valKind = inst.substResult, valVar = "", label = "",
@@ -4887,7 +4809,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             }
             var mStartIdx := items.length() - 1;
             loop mStartIdx >= 0 {
-                if items[mStartIdx].kind == ITEM_KIND_FUNCTION_START and items[mStartIdx].runtime == inst.runtime {
+                if items[mStartIdx].kind == .FunctionStart and items[mStartIdx].runtime == inst.runtime {
                     fsIt := items[mStartIdx];
                     items[mStartIdx] = (kind = fsIt.kind, name = fsIt.name, runtime = fsIt.runtime,
                     code = fsIt.code, intValue = fsIt.intValue, textValue = monoDefRes.resolvedParams);
@@ -5013,7 +4935,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             hasElse = true;
                             elseArmOpen = parsedCond.openPos - 1;
                             position = parsedCond.openPos;
-                            if currentLive { mut items.pushBack((kind = ITEM_KIND_ELSE, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
+                            if currentLive { mut items.pushBack((kind = .Else, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
                             (mut blocks).pushBack(if blockKind == .IfValue { .IfValue } else { .Else });
                             blockCount = blockCount + 1;
                             break;
@@ -5022,7 +4944,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         position = parsedCond.openPos;
                         elseArmOpen = position - 1;
                         if currentLive {
-                            mut items.pushBack((kind = ITEM_KIND_ELSE_IF, name = "", runtime = "", code = conditionCode,
+                            mut items.pushBack((kind = .ElseIf, name = "", runtime = "", code = conditionCode,
                             intValue = 0, textValue = ""));
                             if codeHasRawTransfer(conditionCode) {
                                 mut transferCodes.pushBack(conditionCode);
@@ -5034,7 +4956,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         break;
                     } else {
                         rejectMisplacedTag(source, afterElse, prefix, "block tag cannot appear after else");
-                        if currentLive { mut items.pushBack((kind = ITEM_KIND_ELSE, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
+                        if currentLive { mut items.pushBack((kind = .Else, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
                         (mut blocks).pushBack(if blockKind == .IfValue { .IfValue } else { .Else });
                         blockCount = blockCount + 1;
                         position = expectSymbol(source, afterElse, "{", prefix);
@@ -5045,7 +4967,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 if endedChainPos >= 0 {
                     depth = depth - 1;
                     droppedCondCtx := mut stmtCtxs.popBack();
-                    if currentLive { mut items.pushBack((kind = ITEM_KIND_END_IF, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
+                    if currentLive { mut items.pushBack((kind = .EndIf, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
                     parent := mut savedStates.popBack();
                     locals = joinBranchLocalsWithPred(truncateLocals(locals, parent.preLocalsLen), parent.preLocalsLen, blockCount + 1, false, liveBranchCount, branchUpdates, curPredRt, curPredNeg, curPredConds, curPredB1Live, false);
                     branchUpdates = popBranchUpdates(branchUpdates, blockCount + 1);
@@ -5120,7 +5042,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if isFallback {
                         armOpen = afterUnderscore;
                         hasElse = true;
-                        if currentLive { mut items.pushBack((kind = ITEM_KIND_ELSE, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
+                        if currentLive { mut items.pushBack((kind = .Else, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
                         (mut blocks).pushBack(if blockKind == .MatchValue { .MatchElseValue } else { .MatchElse });
                         blockCount = blockCount + 1;
                         break;
@@ -5152,7 +5074,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     }
                     if isComptimeMatchArm and condition.constant and condition.intValue =!= 0 {
                         hasElse = true;
-                        if currentLive { mut items.pushBack((kind = ITEM_KIND_ELSE, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
+                        if currentLive { mut items.pushBack((kind = .Else, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
                         (mut blocks).pushBack(if blockKind == .MatchValue { .MatchElseValue } else { .MatchElse });
                         blockCount = blockCount + 1;
                         break;
@@ -5163,7 +5085,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         condition.code
                     };
                     if currentLive {
-                        mut items.pushBack((kind = ITEM_KIND_ELSE_IF, name = "", runtime = "", code = conditionCode,
+                        mut items.pushBack((kind = .ElseIf, name = "", runtime = "", code = conditionCode,
                         intValue = 0, textValue = ""));
                         if codeHasRawTransfer(conditionCode) {
                             mut transferCodes.pushBack(conditionCode);
@@ -5219,7 +5141,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if types.isResultKind(currentResult) and types.resultOkKind(currentResult) == VALUE_KIND_UNIT {
                         okFallCode := zeroParsed(target, currentResult, position).code;
                         if currentLive and not currentStopped {
-                            mut items.pushBack((kind = ITEM_KIND_RETURN, name = "", runtime = "", code = okFallCode, intValue = 0, textValue = ""));
+                            mut items.pushBack((kind = .Return, name = "", runtime = "", code = okFallCode, intValue = 0, textValue = ""));
                         }
                     } else {
                         failAt(source, position, prefix, "function " + currentName + " must return " + displayKind(currentResult));
@@ -5243,7 +5165,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     }
                     if (hasFnTransfer or hasFnProp) and currentLive {
                         catchMode := if hasFnTransfer and hasFnProp { "both" } else if hasFnProp { "prop" } else { "" };
-                        mut items.pushBack((kind = ITEM_KIND_TRANSFER_CATCH, name = catchMode, runtime = fnTryKey, code = currentResult, intValue = 0, textValue = ""));
+                        mut items.pushBack((kind = .TransferCatch, name = catchMode, runtime = fnTryKey, code = currentResult, intValue = 0, textValue = ""));
                     }
                     fnTryKey = "";
                 }
@@ -5259,7 +5181,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     }
                 }
                 functionRuntime := if currentFnRuntime =!= "" { currentFnRuntime } else { moduleFunctionRuntime(target, moduleKey, currentName) };
-                if currentLive { mut items.pushBack((kind = ITEM_KIND_FUNCTION_END, name = "", runtime = functionRuntime,
+                if currentLive { mut items.pushBack((kind = .FunctionEnd, name = "", runtime = functionRuntime,
                     code = "", intValue = 0, textValue = "")); }
                 currentName = "";
                 currentFnRuntime = "";
@@ -5289,7 +5211,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         }
                     }
                     if (hasLoopBreak or hasLoopCont) and currentLive {
-                        mut items.pushBack((kind = ITEM_KIND_LOOP_TRANSFER_CATCH, name = "", runtime = loopTryKey, code = loopId.toText(),
+                        mut items.pushBack((kind = .LoopTransferCatch, name = "", runtime = loopTryKey, code = loopId.toText(),
                         intValue = loopId, textValue = (0 - loopId).toText()));
                     }
                     if hasLoopBreak {
@@ -5297,21 +5219,21 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         currentStopped = false;
                     }
                 }
-                if currentLive { mut items.pushBack((kind = ITEM_KIND_END_LOOP, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
+                if currentLive { mut items.pushBack((kind = .EndLoop, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
             } else if blockKind == .Scope {
-                if currentLive { mut items.pushBack((kind = ITEM_KIND_END_SCOPE, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
+                if currentLive { mut items.pushBack((kind = .EndScope, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
             } else if blockKind == .MatchSingle or blockKind == .MatchSingleValue or blockKind == .ComptimeIf or blockKind == .ComptimeIfValue or blockKind == .ComptimeMatch or blockKind == .ComptimeMatchValue {
                 droppedCondCtx := mut stmtCtxs.popBack();
-                if currentLive { mut items.pushBack((kind = ITEM_KIND_END_SCOPE, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
+                if currentLive { mut items.pushBack((kind = .EndScope, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
             } else {
                 droppedCondCtx := mut stmtCtxs.popBack();
-                if currentLive { mut items.pushBack((kind = ITEM_KIND_END_IF, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
+                if currentLive { mut items.pushBack((kind = .EndIf, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
             }
             completedReturn := blockCompletion(blockKind, currentReturned, branchesReturned, hasElse, loopForever);
             completedStop := blockCompletion(blockKind, if blockKind == .Loop { currentReturned } else { currentStopped },
             branchesStopped, hasElse, loopForever);
             if blockKind == .Loop and completedReturn and currentLive {
-                mut items.pushBack((kind = ITEM_KIND_UNREACHABLE, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
+                mut items.pushBack((kind = .Unreachable, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
             }
             parent := mut savedStates.popBack();
             if blockKind == .If or blockKind == .IfValue or blockKind == .Else or blockKind == .MatchElse or blockKind == .MatchElseValue {
@@ -5394,14 +5316,14 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
         if currentLive and rootCommentIdx < rootCommentCount {
             loop rootCommentIdx < rootCommentCount and rootComments[rootCommentIdx].endPos <= position {
                 rc := rootComments[rootCommentIdx];
-                mut items.pushBack((kind = ITEM_KIND_COMMENT, name = prefix, runtime = "", code = rc.text, intValue = if rc.isDoc { 1 } else { 0 }, textValue = ""));
+                mut items.pushBack((kind = .Comment, name = prefix, runtime = "", code = rc.text, intValue = if rc.isDoc { 1 } else { 0 }, textValue = ""));
                 rootCommentIdx = rootCommentIdx + 1;
             }
         }
         if currentLive and locLine =!= lastEmittedLocLine {
             lastEmittedLocLine = locLine;
             locCol := (position - locLineStart) + 1;
-            mut items.pushBack((kind = ITEM_KIND_SOURCE_LOC, name = prefix, runtime = "", code = locCol.toText(), intValue = locLine, textValue = ""));
+            mut items.pushBack((kind = .SourceLoc, name = prefix, runtime = "", code = locCol.toText(), intValue = locLine, textValue = ""));
         }
         if ch == "{" {
             rawBraceEnd := scanBraceEnd(source, position, prefix);
@@ -5421,7 +5343,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     locals = checkStatementTrace(target, source, position, prefix, expression.code, expression.returned, currentResult,
                     currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
                     if currentLive and not currentStopped {
-                        mut items.pushBack((kind = expressionStatementKind(expression.valueKind, expression.returned, ITEM_KIND_DISCARD, currentResult), name = expression.valueKind,
+                        mut items.pushBack((kind = expressionStatementKind(expression.valueKind, expression.returned, .Discard, currentResult), name = expression.valueKind,
                         runtime = "", code = expression.code, intValue = 0, textValue = ""));
                         if codeHasRawTransfer(expression.code) {
                             mut transferCodes.pushBack(expression.code);
@@ -5435,7 +5357,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     position = expression.next;
                     continue;
                 }
-                if currentLive and not currentStopped { mut items.pushBack((kind = ITEM_KIND_SCOPE, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
+                if currentLive and not currentStopped { mut items.pushBack((kind = .Scope, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
                 (mut savedStates).pushBack((returned = currentReturned, stopped = currentStopped,
                 branchesReturned = branchesReturned, branchesStopped = branchesStopped, hasElse = hasElse, loopForever = loopForever, live = currentLive,
                 preLocalsLen = localsCount(locals), liveBranchCount = liveBranchCount));
@@ -5501,7 +5423,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 if statementNext < 0 { failAt(source, skipTrivia(source, rhs.next, prefix), prefix, "expected ; after tuple destructuring"); }
                 position = statementNext;
                 if currentLive and not currentStopped {
-                    mut items.pushBack((kind = ITEM_KIND_DISCARD, name = VALUE_KIND_UNIT, runtime = "",
+                    mut items.pushBack((kind = .Discard, name = VALUE_KIND_UNIT, runtime = "",
                     code = rhs.code, intValue = 0, textValue = ""));
                     if codeHasRawTransfer(rhs.code) {
                         mut transferCodes.pushBack(rhs.code);
@@ -5539,9 +5461,8 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 mutable = destructureMutable, writable = if types.isSliceKind(groupedBindKind) { groupedSliceWritable } else { false }, depth = depth, constant = false, code = bindFnCode,
                 intValue = rhs.intValue, textValue = groupedBorrow.textValue, initState = INIT_STATE_INIT));
                 if currentLive and not currentStopped {
-                    itemPrefix := if destructureMutable { ITEM_PREFIX_VAR } else { ITEM_PREFIX_LOCAL };
                     destrCode := assignValueCode(target, groupedBindKind, rhs.kind, rhs.code);
-                    mut items.pushBack((kind = itemPrefix + storageKind(groupedBindKind), name = bindName, runtime = bindRuntime,
+                    mut items.pushBack((kind = storageItemKind(destructureMutable, groupedBindKind), name = bindName, runtime = bindRuntime,
                     code = destrCode, intValue = rhs.intValue, textValue = storageTextPayload(groupedBindKind, rhs.textValue)));
                     if codeHasRawTransfer(destrCode) {
                         mut transferCodes.pushBack(destrCode);
@@ -5552,7 +5473,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             }
             tempPrefix := if destructure.shape == "record" { "lite$rec" } else if destructure.shape == "array" { "lite$arr" } else { "lite$tuple" };
             tempSlot := if destructure.shape == "record" { "$rec" } else if destructure.shape == "array" { "$arr" } else { "$tuple" };
-            tempItemKind := if destructure.shape == "record" { ITEM_KIND_LOCAL_RECORD } else if destructure.shape == "array" { ITEM_KIND_LOCAL_LIST } else { ITEM_KIND_LOCAL_TUPLE };
+            tempItemKind: ItemKind = if destructure.shape == "record" { .LocalRecord } else if destructure.shape == "array" { .LocalList } else { .LocalTuple };
             tempRuntime := freshScopeTemp(locals, tempPrefix);
             resolvedBindings := expr.resolveAggregateBindings(target, destructure.shape, destructure.count, destructure.encodedClauses, rhs.kind, tempRuntime, source, destructureOpen, prefix);
             statementNext := consumeStatementEnd(source, rhs.next, prefix);
@@ -5601,8 +5522,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     mutable = destructureMutable, writable = fieldWritable, depth = depth, constant = false, code = fieldLocalCode,
                     intValue = 0, textValue = fieldText, initState = INIT_STATE_INIT));
                     if currentLive and not currentStopped {
-                        itemPrefix := if destructureMutable { ITEM_PREFIX_VAR } else { ITEM_PREFIX_LOCAL };
-                        mut items.pushBack((kind = itemPrefix + storageKind(bindKind), name = bindName, runtime = bindRuntime,
+                        mut items.pushBack((kind = storageItemKind(destructureMutable, bindKind), name = bindName, runtime = bindRuntime,
                         code = fieldCode, intValue = 0, textValue = storageTextPayload(bindKind, "")));
                     }
                 }
@@ -5657,7 +5577,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     mut locals.pushBack((name = pMarker, runtime = "", kind = "", mutable = false, writable = false,
                     depth = 0, constant = false, code = "", intValue = 0, textValue = pQualName, initState = INIT_STATE_INIT));
                     if pIsPubProp {
-                        mut items.pushBack((kind = ITEM_KIND_PUBLIC_VALUE, name = pQualName, runtime = "", code = "",
+                        mut items.pushBack((kind = .PublicValue, name = pQualName, runtime = "", code = "",
                         intValue = 0, textValue = pMarker));
                     }
                     pStmtNext := consumeStatementEnd(source, pCtEnd, prefix);
@@ -5715,7 +5635,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 overloads.registerFnSig(pGenRuntime, pSigKey, pHeader.genericType, pHeader.params);
                 comptimeEval.registerAliasOpFn(moduleKey, pOwner.aliasTargetKind, pOpName, pGenRuntime);
                 if pIsPub {
-                    mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE_OP, name = pTypeOpKey, runtime = pGenRuntime, code = pHeader.result,
+                    mut items.pushBack((kind = .PublicTypeOp, name = pTypeOpKey, runtime = pGenRuntime, code = pHeader.result,
                     intValue = pHeader.count, textValue = pHeader.params));
                 }
                 position = skipTrivia(source, pBodyEnd, prefix);
@@ -5736,7 +5656,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             currentResult, atValueTail(blocks, blockCount) and not currentStopped, stmtCtxs, aliases);
             locals = checkStatementTrace(target, source, position, prefix, expression.code, expression.returned, currentResult, currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
             if currentLive and not currentStopped {
-                mut items.pushBack((kind = expressionStatementKind(expression.valueKind, expression.returned, ITEM_KIND_DISCARD, currentResult), name = expression.valueKind,
+                mut items.pushBack((kind = expressionStatementKind(expression.valueKind, expression.returned, .Discard, currentResult), name = expression.valueKind,
                 runtime = "", code = expression.code, intValue = 0, textValue = ""));
                 if codeHasRawTransfer(expression.code) {
                     mut transferCodes.pushBack(expression.code);
@@ -5775,7 +5695,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             currentResult, atValueTail(blocks, blockCount) and not currentStopped, stmtCtxs, aliases);
             locals = checkStatementTrace(target, source, position, prefix, expression.code, expression.returned, currentResult, currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
             if currentLive and not currentStopped {
-                mut items.pushBack((kind = expressionStatementKind(expression.valueKind, expression.returned, ITEM_KIND_DISCARD, currentResult), name = expression.valueKind,
+                mut items.pushBack((kind = expressionStatementKind(expression.valueKind, expression.returned, .Discard, currentResult), name = expression.valueKind,
                 runtime = "", code = expression.code, intValue = 0, textValue = ""));
                 if codeHasRawTransfer(expression.code) {
                     mut transferCodes.pushBack(expression.code);
@@ -5869,7 +5789,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     pi = pi + 1;
                 }
                 fullImplParams := contexts.appendCtxToParams(paramParts.join("|"), mCtxKind);
-                mut items.pushBack((kind = ITEM_KIND_FUNCTION_START, name = mFnKey, runtime = fInfo.runtime,
+                mut items.pushBack((kind = .FunctionStart, name = mFnKey, runtime = fInfo.runtime,
                 code = fInfo.result, intValue = fInfo.count, textValue = fullImplParams));
             }
             fnTryId := nextStmtCtxId;
@@ -5878,7 +5798,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             if target == .Ts and currentLive and not currentStopped {
                 fnTryKey = moduleKey + monoTryPrefix + "#fn#" + fnTryId.toText();
                 fnTransferStart = transferCount;
-                mut items.pushBack((kind = ITEM_KIND_TRANSFER_TRY, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
+                mut items.pushBack((kind = .TransferTry, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
             }
             (mut stmtCtxs).pushBack((id = 0, tag = "", kind = .Fn, phase = .Body,
             iifeDepth = 0, valKind = fInfo.result, valVar = "", label = "",
@@ -6088,7 +6008,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 failAt(source, nameStart, prefix, "top-level runtime block is not allowed in .lt module");
             }
             ovPlan := expr.parseContextOverrideHeader(target, source, nameStart, prefix, locals, functions, functionParams, currentName, stmtCtxs, 0, false, aliases);
-            if currentLive and not currentStopped { mut items.pushBack((kind = ITEM_KIND_SCOPE, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
+            if currentLive and not currentStopped { mut items.pushBack((kind = .Scope, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
             (mut savedStates).pushBack((returned = currentReturned, stopped = currentStopped,
             branchesReturned = branchesReturned, branchesStopped = branchesStopped, hasElse = hasElse, loopForever = loopForever, live = currentLive,
             preLocalsLen = localsCount(locals), liveBranchCount = liveBranchCount));
@@ -6114,7 +6034,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 intValue = ovPlan.tempInts[tIdx], textValue = ovPlan.tempTexts[tIdx], initState = INIT_STATE_INIT));
                 if currentLive and not currentStopped {
                     itemCode := copiedValueCode(target, tKind, tCode);
-                    mut items.pushBack((kind = (if tMut { ITEM_PREFIX_VAR } else { ITEM_PREFIX_LOCAL }) + storageKind(tKind),
+                    mut items.pushBack((kind = storageItemKind(tMut, tKind),
                     name = ovPlan.tempNames[tIdx], runtime = tRt, code = itemCode, intValue = ovPlan.tempInts[tIdx], textValue = ovPlan.tempTexts[tIdx]));
                 }
                 tIdx = tIdx + 1;
@@ -6245,13 +6165,13 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 isLocalModule = true
             });
             if isPubContext {
-                mut items.pushBack((kind = ITEM_KIND_PUBLIC_CONTEXT, name = cSlotName, runtime = ambRuntime,
+                mut items.pushBack((kind = .PublicContext, name = cSlotName, runtime = ambRuntime,
                 code = slotKind, intValue = if ambMut { 1 } else { 0 },
                 textValue = contexts.encodeAmbientTextMeta(backingKind, ambImplKey)));
             }
             if currentLive and not currentStopped {
                 itemCode := copiedValueCode(target, backingKind, initCode);
-                mut items.pushBack((kind = (if ambMut { ITEM_PREFIX_VAR } else { ITEM_PREFIX_LOCAL }) + storageKind(backingKind),
+                mut items.pushBack((kind = storageItemKind(ambMut, backingKind),
                 name = "$ctxamb:" + cSlotName, runtime = ambRuntime, code = itemCode, intValue = initParsed.intValue,
                 textValue = itemTextPayload((kind = backingKind, code = itemCode, intValue = initParsed.intValue, textValue = initParsed.textValue, constant = initParsed.constant, next = position))));
             }
@@ -6317,7 +6237,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 }
                 retZeroStmtCode := if isUnitResStmtRet { zeroParsed(target, currentResult, valueStart).code } else { "" };
                 position = consumeStatementEnd(source, valueStart, prefix);
-                if currentLive and not currentStopped { mut items.pushBack((kind = ITEM_KIND_RETURN, name = "", runtime = "", code = retZeroStmtCode,
+                if currentLive and not currentStopped { mut items.pushBack((kind = .Return, name = "", runtime = "", code = retZeroStmtCode,
                     intValue = 0, textValue = "")); }
                 if not currentStopped { currentReturned = true; }
                 currentStopped = true;
@@ -6337,7 +6257,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             position = statementNext;
             retCode := assignValueCode(target, currentResult, parsed.kind, parsed.code);
             if currentLive and not currentStopped {
-                mut items.pushBack((kind = ITEM_KIND_RETURN, name = "", runtime = "", code = retCode,
+                mut items.pushBack((kind = .Return, name = "", runtime = "", code = retCode,
                 intValue = 0, textValue = ""));
                 if codeHasRawTransfer(retCode) {
                     mut transferCodes.pushBack(retCode);
@@ -6373,7 +6293,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             statementNext := consumeStatementEnd(source, afterExit, prefix);
             if statementNext < 0 { failAt(source, afterExit, prefix, "expected ; after " + name); }
             position = statementNext;
-            if currentLive and not currentStopped { mut items.pushBack((kind = if name == "break" { ITEM_KIND_BREAK } else { ITEM_KIND_CONTINUE }, name = "", runtime = "",
+            if currentLive and not currentStopped { mut items.pushBack((kind = if name == "break" { .Break } else { .Continue }, name = "", runtime = "",
                 code = "", intValue = 0, textValue = "")); }
             currentStopped = true;
             continue;
@@ -6414,9 +6334,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             locals, functions, functionParams, currentName, currentLive and not currentStopped, stmtCtxs, aliases);
             var outputDiverged := false;
             loop parsedOutput as outputItem {
-                if outputItem.kind == ITEM_KIND_END or outputItem.kind == ITEM_KIND_END_OUTPUT { position = outputItem.intValue; }
+                if outputItem.kind == .End or outputItem.kind == .EndOutput { position = outputItem.intValue; }
                 else { locals = checkStatementTrace(target, source, nameStart, prefix, outputItem.code, false, "", currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped); }
-                if outputItem.kind == VALUE_KIND_NEVER { outputDiverged = true; }
+                if outputItem.kind == .ReportArg and outputItem.name == VALUE_KIND_NEVER { outputDiverged = true; }
                 if currentLive and not currentStopped {
                     mut items.pushBack(outputItem);
                     if codeHasRawTransfer(outputItem.code) {
@@ -6427,7 +6347,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             }
             if outputDiverged {
                 if currentLive and not currentStopped and currentResult =!= VALUE_KIND_UNIT {
-                    mut items.pushBack((kind = ITEM_KIND_UNREACHABLE, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
+                    mut items.pushBack((kind = .Unreachable, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
                 }
                 if not currentStopped { currentReturned = true; }
                 currentStopped = true;
@@ -6439,7 +6359,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             currentResult, atValueTail(blocks, blockCount) and not currentStopped, stmtCtxs, aliases);
             locals = checkStatementTrace(target, source, nameStart, prefix, expression.code, expression.returned, currentResult, currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
             if currentLive and not currentStopped {
-                mut items.pushBack((kind = expressionStatementKind(expression.valueKind, expression.returned, ITEM_KIND_CALL, currentResult),
+                mut items.pushBack((kind = expressionStatementKind(expression.valueKind, expression.returned, .Call, currentResult),
                 name = "", runtime = "", code = expression.code, intValue = 0, textValue = ""));
                 if codeHasRawTransfer(expression.code) {
                     mut transferCodes.pushBack(expression.code);
@@ -6482,7 +6402,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 currentResult, atValueTail(blocks, blockCount) and not currentStopped, stmtCtxs, aliases);
                 locals = checkStatementTrace(target, source, nameStart, prefix, expression.code, expression.returned, currentResult, currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
                 if currentLive and not currentStopped {
-                    mut items.pushBack((kind = expressionStatementKind(expression.valueKind, expression.returned, ITEM_KIND_CALL, currentResult), name = callName, runtime = "",
+                    mut items.pushBack((kind = expressionStatementKind(expression.valueKind, expression.returned, .Call, currentResult), name = callName, runtime = "",
                     code = expression.code, intValue = 0, textValue = ""));
                     if codeHasRawTransfer(expression.code) {
                         mut transferCodes.pushBack(expression.code);
@@ -6508,7 +6428,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 currentResult, atValueTail(blocks, blockCount) and not currentStopped, stmtCtxs, aliases);
                 locals = checkStatementTrace(target, source, nameStart, prefix, expression.code, expression.returned, currentResult, currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
                 if currentLive and not currentStopped {
-                    mut items.pushBack((kind = expressionStatementKind(expression.valueKind, expression.returned, ITEM_KIND_DISCARD, currentResult), name = expression.valueKind,
+                    mut items.pushBack((kind = expressionStatementKind(expression.valueKind, expression.returned, .Discard, currentResult), name = expression.valueKind,
                     runtime = "", code = expression.code, intValue = 0, textValue = ""));
                     if codeHasRawTransfer(expression.code) {
                         mut transferCodes.pushBack(expression.code);
@@ -6532,7 +6452,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         currentResult, true, stmtCtxs, aliases);
                         locals = checkStatementTrace(target, source, nameStart, prefix, expression.code, true, currentResult, currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
                         if currentLive and not currentStopped {
-                            mut items.pushBack((kind = ITEM_KIND_RETURN, name = "", runtime = "", code = expression.code,
+                            mut items.pushBack((kind = .Return, name = "", runtime = "", code = expression.code,
                             intValue = 0, textValue = ""));
                             if codeHasRawTransfer(expression.code) {
                                 mut transferCodes.pushBack(expression.code);
@@ -6629,9 +6549,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             position = resolvedBranchOpen + 1;
             if currentLive and not currentStopped {
                 if useComptimeScope {
-                    mut items.pushBack((kind = ITEM_KIND_SCOPE, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
+                    mut items.pushBack((kind = .Scope, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
                 } else {
-                    mut items.pushBack((kind = ITEM_KIND_IF, name = "", runtime = "", code = resolvedCondCode,
+                    mut items.pushBack((kind = .If, name = "", runtime = "", code = resolvedCondCode,
                     intValue = 0, textValue = ""));
                     if codeHasRawTransfer(resolvedCondCode) {
                         mut transferCodes.pushBack(resolvedCondCode);
@@ -6682,7 +6602,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             currentResult, atValueTail(blocks, blockCount) and not currentStopped, stmtCtxs, aliases);
             locals = checkStatementTrace(target, source, nameStart, prefix, expression.code, expression.returned, currentResult, currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
             if currentLive and not currentStopped {
-                mut items.pushBack((kind = expressionStatementKind(expression.valueKind, expression.returned, ITEM_KIND_DISCARD, currentResult), name = expression.valueKind,
+                mut items.pushBack((kind = expressionStatementKind(expression.valueKind, expression.returned, .Discard, currentResult), name = expression.valueKind,
                 runtime = "", code = expression.code, intValue = 0, textValue = ""));
                 if codeHasRawTransfer(expression.code) {
                     mut transferCodes.pushBack(expression.code);
@@ -6709,7 +6629,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 currentResult, atValueTail(blocks, blockCount) and not currentStopped, stmtCtxs, aliases);
                 locals = checkStatementTrace(target, source, nameStart, prefix, expression.code, expression.returned, currentResult, currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
                 if currentLive and not currentStopped {
-                    mut items.pushBack((kind = expressionStatementKind(expression.valueKind, expression.returned, ITEM_KIND_DISCARD, currentResult), name = expression.valueKind,
+                    mut items.pushBack((kind = expressionStatementKind(expression.valueKind, expression.returned, .Discard, currentResult), name = expression.valueKind,
                     runtime = "", code = expression.code, intValue = 0, textValue = ""));
                     if codeHasRawTransfer(expression.code) {
                         mut transferCodes.pushBack(expression.code);
@@ -6734,7 +6654,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             currentResult, true, stmtCtxs, aliases);
                             locals = checkStatementTrace(target, source, nameStart, prefix, expression.code, true, currentResult, currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
                             if currentLive and not currentStopped {
-                                mut items.pushBack((kind = ITEM_KIND_RETURN, name = "", runtime = "", code = expression.code,
+                                mut items.pushBack((kind = .Return, name = "", runtime = "", code = expression.code,
                                 intValue = 0, textValue = ""));
                                 if codeHasRawTransfer(expression.code) {
                                     mut transferCodes.pushBack(expression.code);
@@ -6778,7 +6698,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 contexts.clearLastBranchInitRows();
                 locals = checkStatementTrace(target, source, nameStart, prefix, subStmt.code, subStmt.kind == VALUE_KIND_NEVER, currentResult, currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
                 if currentLive and not currentStopped {
-                    mut items.pushBack((kind = ITEM_KIND_CALL, name = "", runtime = "", code = subStmt.code,
+                    mut items.pushBack((kind = .Call, name = "", runtime = "", code = subStmt.code,
                     intValue = 0, textValue = ""));
                     if codeHasRawTransfer(subStmt.code) {
                         mut transferCodes.pushBack(subStmt.code);
@@ -6858,9 +6778,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             }
             if currentLive and not currentStopped {
                 if isFirstFallback or isComptimeTrueArm {
-                    mut items.pushBack((kind = ITEM_KIND_SCOPE, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
+                    mut items.pushBack((kind = .Scope, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
                 } else {
-                    mut items.pushBack((kind = ITEM_KIND_IF, name = "", runtime = "", code = matchCondCode, intValue = 0, textValue = ""));
+                    mut items.pushBack((kind = .If, name = "", runtime = "", code = matchCondCode, intValue = 0, textValue = ""));
                     if codeHasRawTransfer(matchCondCode) {
                         mut transferCodes.pushBack(matchCondCode);
                         transferCount = transferCount + 1;
@@ -6920,10 +6840,10 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 currentResult, atValueTail(blocks, blockCount) and not currentStopped, stmtCtxs, aliases);
                 locals = checkStatementTrace(target, source, nameStart, prefix, expression.code, expression.returned, currentResult, currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
                 if currentLive and not currentStopped {
-                    stmtItemKind := if target == .C and expression.code.startsWithAt(0, "{ /*c-stmt*/") {
-                        ITEM_KIND_CALL
+                    stmtItemKind: ItemKind = if target == .C and expression.code.startsWithAt(0, "{ /*c-stmt*/") {
+                        .Call
                     } else {
-                        expressionStatementKind(expression.valueKind, expression.returned, ITEM_KIND_DISCARD, currentResult)
+                        expressionStatementKind(expression.valueKind, expression.returned, .Discard, currentResult)
                     };
                     mut items.pushBack((kind = stmtItemKind, name = expression.valueKind,
                     runtime = "", code = expression.code, intValue = 0, textValue = ""));
@@ -7138,7 +7058,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 mutable = false, writable = false, depth = depth + 1, constant = false, code = itemLocalCode,
                 intValue = 0, textValue = "", initState = INIT_STATE_INIT));
                 if currentLive and not currentStopped {
-                    mut items.pushBack((kind = ITEM_KIND_LOOP_SEQ, name = itemName, runtime = runtime, code = sequenceCode,
+                    mut items.pushBack((kind = .LoopSeq, name = itemName, runtime = runtime, code = sequenceCode,
                     intValue = loopSeqMode, textValue = itemKind));
                     if codeHasRawTransfer(sequenceCode) {
                         mut transferCodes.pushBack(sequenceCode);
@@ -7151,7 +7071,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 mutable = false, writable = false, depth = depth + 1, constant = false, code = "",
                 intValue = 0, textValue = "", initState = INIT_STATE_INIT));
                 if currentLive and not currentStopped {
-                    mut items.pushBack((kind = ITEM_KIND_LOOP_SEQ, name = "", runtime = tempItemRuntime, code = sequenceCode,
+                    mut items.pushBack((kind = .LoopSeq, name = "", runtime = tempItemRuntime, code = sequenceCode,
                     intValue = loopSeqMode, textValue = itemKind));
                     if codeHasRawTransfer(sequenceCode) {
                         mut transferCodes.pushBack(sequenceCode);
@@ -7160,7 +7080,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 }
             } else {
                 if currentLive and not currentStopped {
-                    mut items.pushBack((kind = ITEM_KIND_LOOP, name = "", runtime = "", code = conditionCode,
+                    mut items.pushBack((kind = .Loop, name = "", runtime = "", code = conditionCode,
                     intValue = 0, textValue = ""));
                     if codeHasRawTransfer(conditionCode) {
                         mut transferCodes.pushBack(conditionCode);
@@ -7174,7 +7094,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             loopStartTransfers := transferCount;
             if target == .Ts and currentLive and not currentStopped {
                 loopTryKey = moduleKey + monoTryPrefix + "#lp#" + stmtLoopId.toText();
-                mut items.pushBack((kind = ITEM_KIND_LOOP_TRANSFER_TRY, name = "", runtime = loopTryKey, code = stmtLoopId.toText(),
+                mut items.pushBack((kind = .LoopTransferTry, name = "", runtime = loopTryKey, code = stmtLoopId.toText(),
                 intValue = stmtLoopId, textValue = (0 - stmtLoopId).toText()));
             }
             (mut loopIds).pushBack(stmtLoopId);
@@ -7272,9 +7192,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             intValue = parsed.intValue, textValue = mutBorrow.textValue, initState = mutInitState));
             if currentLive and not currentStopped {
                 itemCode := if mutInitState == INIT_STATE_INIT { copiedValueCode(target, parsed.kind, parsed.code) } else { parsed.code };
-                mutPrefix := if mutInitState =!= INIT_STATE_INIT or (target == .Ts and types.tsNeedsMutBox(parsed.kind)) { ITEM_PREFIX_VAR } else { ITEM_PREFIX_LOCAL };
+                isMutVar := mutInitState =!= INIT_STATE_INIT or (target == .Ts and types.tsNeedsMutBox(parsed.kind));
                 mutIntVal := if mutInitState =!= INIT_STATE_INIT and target == .C and types.cTypeNeedsDrop(parsed.kind) { 1 } else { parsed.intValue };
-                mut items.pushBack((kind = mutPrefix + storageKind(parsed.kind), name = localName, runtime = runtime,
+                mut items.pushBack((kind = storageItemKind(isMutVar, parsed.kind), name = localName, runtime = runtime,
                 code = itemCode, intValue = mutIntVal, textValue = itemTextPayload(parsed)));
                 if codeHasRawTransfer(itemCode) {
                     mut transferCodes.pushBack(itemCode);
@@ -7441,7 +7361,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             intValue = parsed.intValue, textValue = effVarTextVal, initState = declInitState));
             if currentLive and not currentStopped {
                 if rhsDiverged {
-                    mut items.pushBack((kind = expressionStatementKind(VALUE_KIND_NEVER, false, ITEM_KIND_CALL, currentResult), name = "", runtime = "",
+                    mut items.pushBack((kind = expressionStatementKind(VALUE_KIND_NEVER, false, .Call, currentResult), name = "", runtime = "",
                     code = parsed.code, intValue = 0, textValue = ""));
                     if codeHasRawTransfer(parsed.code) {
                         mut transferCodes.pushBack(parsed.code);
@@ -7456,7 +7376,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         parsed.code
                     };
                     varItemInt := if declInitState =!= INIT_STATE_INIT and target == .C and types.cTypeNeedsDrop(parsed.kind) { 1 } else { parsed.intValue };
-                    mut items.pushBack((kind = ITEM_PREFIX_VAR + storageKind(parsed.kind), name = localName, runtime = runtime,
+                    mut items.pushBack((kind = varItemKind(parsed.kind), name = localName, runtime = runtime,
                     code = itemCode, intValue = varItemInt, textValue = itemTextPayload(parsed)));
                     if codeHasRawTransfer(itemCode) {
                         mut transferCodes.pushBack(itemCode);
@@ -7502,7 +7422,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if uTopRes.kind == "fn" {
                         loop sym.findFunctions(functions, name) as pfi {
                             pfn := functions[pfi];
-                            mut items.pushBack((kind = ITEM_KIND_PUBLIC_FUNCTION, name = name, runtime = pfn.runtime,
+                            mut items.pushBack((kind = .PublicFunction, name = name, runtime = pfn.runtime,
                             code = pfn.result, intValue = pfn.count, textValue = types.slicePipeRange(functionParams, pfn.first, pfn.count)));
                         }
                     } else if uTopRes.kind == "val" {
@@ -7515,12 +7435,12 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 mutable = vEnt.mutable, writable = vEnt.writable, depth = vEnt.depth,
                                 constant = vEnt.constant, code = vEnt.code, intValue = vEnt.intValue,
                                 textValue = vEnt.textValue, initState = vEnt.initState);
-                                mut items.pushBack((kind = ITEM_PREFIX_LOCAL + storageKind(vEnt.kind), name = name, runtime = pubRt,
+                                mut items.pushBack((kind = localItemKind(vEnt.kind), name = name, runtime = pubRt,
                                 code = copiedValueCode(target, vEnt.kind, vEnt.code), intValue = vEnt.intValue, textValue = ""));
-                                mut items.pushBack((kind = ITEM_KIND_PUBLIC_VALUE, name = name, runtime = pubRt,
+                                mut items.pushBack((kind = .PublicValue, name = name, runtime = pubRt,
                                 code = vEnt.kind, intValue = 0, textValue = ""));
                             } else {
-                                mut items.pushBack((kind = ITEM_KIND_PUBLIC_VALUE, name = name, runtime = vEnt.runtime,
+                                mut items.pushBack((kind = .PublicValue, name = name, runtime = vEnt.runtime,
                                 code = vEnt.kind, intValue = 0, textValue = ""));
                             }
                         }
@@ -7584,7 +7504,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 exportedDefaults = types.encodeRecordDefaultsFromAliases(aliases, defRecKind);
             }
             if depth == 0 and blockCount == 0 and publishedTypes.has(name) {
-                mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = name, runtime = "", code = resolvedType,
+                mut items.pushBack((kind = .PublicType, name = name, runtime = "", code = resolvedType,
                 intValue = 0, textValue = exportedDefaults));
             }
             afterTarget := consumeStatementEnd(source, aliasEntry.end, prefix);
@@ -7647,13 +7567,13 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 if depth == 0 and blockCount == 0 and publishedTypes.has(name) {
                     var hasExistingPub := false;
                     loop items as existingItem {
-                        if existingItem.kind == ITEM_KIND_PUBLIC_TYPE and existingItem.name == name {
+                        if existingItem.kind == .PublicType and existingItem.name == name {
                             hasExistingPub = true;
                             break;
                         }
                     }
                     if not hasExistingPub {
-                        mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = name, runtime = "", code = emitHostCode,
+                        mut items.pushBack((kind = .PublicType, name = name, runtime = "", code = emitHostCode,
                         intValue = 0, textValue = ""));
                     }
                 }
@@ -7691,7 +7611,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             };
             if markedHost { types.markHostType(resolvedDistinct); }
             if depth == 0 and blockCount == 0 and publishedTypes.has(name) {
-                mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = name, runtime = "", code = resolvedDistinct,
+                mut items.pushBack((kind = .PublicType, name = name, runtime = "", code = resolvedDistinct,
                 intValue = 0, textValue = ""));
             }
             afterTarget := consumeStatementEnd(source, aliasEntry.end, prefix);
@@ -7745,7 +7665,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 parsedRec.kind
             };
             if depth == 0 and blockCount == 0 and publishedTypes.has(name) {
-                mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = name, runtime = "", code = exportRecCode,
+                mut items.pushBack((kind = .PublicType, name = name, runtime = "", code = exportRecCode,
                 intValue = 0, textValue = parsedRec.encodedDefaults));
             }
             position = parsedRec.next;
@@ -7814,7 +7734,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 types.markHostType(resolvedEnum);
             }
             if depth == 0 and blockCount == 0 and publishedTypes.has(name) {
-                mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = name, runtime = "", code = resolvedEnum,
+                mut items.pushBack((kind = .PublicType, name = name, runtime = "", code = resolvedEnum,
                 intValue = 0, textValue = ""));
             }
             afterEnumEnd := consumeStatementEnd(source, aliasEntry.end, prefix);
@@ -7829,7 +7749,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             mut blockDecls.pushBack((name = name, depth = depth));
             ifaceParsed := parseInterfaceDefAt(source, nameStart, afterDefinition + 9, prefix, aliases, moduleKey, name);
             if depth == 0 and blockCount == 0 and publishedTypes.has(name) {
-                mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE, name = name, runtime = "", code = ifaceParsed.resolvedCode,
+                mut items.pushBack((kind = .PublicType, name = name, runtime = "", code = ifaceParsed.resolvedCode,
                 intValue = 0, textValue = interfaces.encodeInterfaceMeta(ifaceParsed.def)));
             }
             afterIfaceEnd := consumeStatementEnd(source, ifaceParsed.afterEnd, prefix);
@@ -7952,7 +7872,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 };
                                 _regTmRec := types.registerTypeMember(tmDeclRec, aliases);
                                 if monoInstIdx < 0 and isPubTm {
-                                    mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE_MEMBER, name = qualName, runtime = declId,
+                                    mut items.pushBack((kind = .PublicTypeMember, name = qualName, runtime = declId,
                                     code = tmOwnerPattern, intValue = if owner.isAliasTarget { 1 } else { 0 },
                                     textValue = types.encodeTypeMemberMeta(tmDeclRec)));
                                 }
@@ -7976,7 +7896,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 };
                                 _regTmIface := types.registerTypeMember(tmDeclIface, aliases);
                                 if monoInstIdx < 0 and isPubTm {
-                                    mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE_MEMBER, name = qualName, runtime = declId,
+                                    mut items.pushBack((kind = .PublicTypeMember, name = qualName, runtime = declId,
                                     code = tmOwnerPattern, intValue = if owner.isAliasTarget { 1 } else { 0 },
                                     textValue = types.encodeTypeMemberMeta(tmDeclIface)));
                                 }
@@ -8054,7 +7974,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             };
                             _regTm := types.registerTypeMember(tmDecl, aliases);
                             if monoInstIdx < 0 and isPubTm {
-                                mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE_MEMBER, name = qualName, runtime = declId,
+                                mut items.pushBack((kind = .PublicTypeMember, name = qualName, runtime = declId,
                                 code = tmOwnerPattern, intValue = if owner.isAliasTarget { 1 } else { 0 },
                                 textValue = types.encodeTypeMemberMeta(tmDecl)));
                             }
@@ -8122,7 +8042,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             mut locals.pushBack((name = propTplTag, runtime = "", kind = "", mutable = false, writable = false,
                             depth = 0, constant = false, code = "", intValue = 0, textValue = qualName, initState = INIT_STATE_INIT));
                             if isPubPropTpl {
-                                mut items.pushBack((kind = ITEM_KIND_PUBLIC_VALUE, name = qualName, runtime = "", code = "",
+                                mut items.pushBack((kind = .PublicValue, name = qualName, runtime = "", code = "",
                                 intValue = 0, textValue = propTplTag));
                             }
                             propTplNext := consumeStatementEnd(source, ctBodyEnd, prefix);
@@ -8214,17 +8134,16 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         mutable = false, writable = propWritable, depth = 0, constant = if propInitState == INIT_STATE_INIT { parsedProp.constant } else { false }, code = propLocalCode,
                         intValue = parsedProp.intValue, textValue = propBorrow.textValue, initState = propInitState));
                         if publishedValues.has(qualName) {
-                            mut items.pushBack((kind = ITEM_KIND_PUBLIC_VALUE, name = qualName, runtime = propRuntime, code = parsedProp.kind,
+                            mut items.pushBack((kind = .PublicValue, name = qualName, runtime = propRuntime, code = parsedProp.kind,
                             intValue = if propCtId >= 0 { propCtId + 1 } else { 0 }, textValue = propTag));
                         }
                         if currentLive and not currentStopped {
                             itemPropCode := if propInitState == INIT_STATE_INIT { copiedValueCode(target, parsedProp.kind, parsedProp.code) } else { parsedProp.code };
-                            valDeclPrefix := if propInitState == INIT_STATE_INIT { ITEM_PREFIX_LOCAL } else { ITEM_PREFIX_VAR };
                             if propInitState == INIT_STATE_INIT and isHostModuleIdentity(moduleIdentity) {
-                                mut items.pushBack((kind = ITEM_KIND_PURE_GLOBAL, name = propRuntime, runtime = propRuntime, code = "", intValue = 0, textValue = ""));
+                                mut items.pushBack((kind = .PureGlobal, name = propRuntime, runtime = propRuntime, code = "", intValue = 0, textValue = ""));
                             }
                             propItemInt := if propInitState =!= INIT_STATE_INIT and target == .C and types.cTypeNeedsDrop(parsedProp.kind) { 1 } else { parsedProp.intValue };
-                            mut items.pushBack((kind = valDeclPrefix + storageKind(parsedProp.kind), name = qualName, runtime = propRuntime,
+                            mut items.pushBack((kind = storageItemKind(propInitState =!= INIT_STATE_INIT, parsedProp.kind), name = qualName, runtime = propRuntime,
                             code = itemPropCode, intValue = propItemInt, textValue = itemTextPayload(parsedProp)));
                             if codeHasRawTransfer(itemPropCode) {
                                 mut transferCodes.pushBack(itemPropCode);
@@ -8327,9 +8246,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             overloads.registerFnSig(provOpRt, opSigKey, header.genericType, header.params);
                             overloads.registerFnOwnerPattern(provOpRt, owner.ownerPattern);
                             if isPubProvOp {
-                                mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE_OP, name = typeOpKey, runtime = provOpRt, code = header.result,
+                                mut items.pushBack((kind = .PublicTypeOp, name = typeOpKey, runtime = provOpRt, code = header.result,
                                 intValue = header.count, textValue = header.params));
-                                mut items.pushBack((kind = ITEM_KIND_PUBLIC_FUNCTION, name = qualName, runtime = provOpRt, code = header.result,
+                                mut items.pushBack((kind = .PublicFunction, name = qualName, runtime = provOpRt, code = header.result,
                                 intValue = header.count, textValue = header.params));
                             }
                             skipUnneededProvOp := neededFns =!= "*" and not neededFnSet.has(provOpRt + "(");
@@ -8337,7 +8256,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 continue;
                             }
                             if currentLive and not currentStopped {
-                                mut items.pushBack((kind = ITEM_KIND_FUNCTION_START, name = qualName, runtime = provOpRt,
+                                mut items.pushBack((kind = .FunctionStart, name = qualName, runtime = provOpRt,
                                 code = header.result, intValue = header.count, textValue = header.params));
                             }
                             fnTryIdProvOp := nextStmtCtxId;
@@ -8346,7 +8265,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             if target == .Ts and currentLive and not currentStopped {
                                 fnTryKey = moduleKey + monoTryPrefix + "#fn#" + fnTryIdProvOp.toText();
                                 fnTransferStart = transferCount;
-                                mut items.pushBack((kind = ITEM_KIND_TRANSFER_TRY, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
+                                mut items.pushBack((kind = .TransferTry, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
                             }
                             (mut stmtCtxs).pushBack((id = 0, tag = "", kind = .Fn, phase = .Body,
                             iifeDepth = 0, valKind = header.result, valVar = "", label = "",
@@ -8452,9 +8371,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             comptimeEval.registerAliasOpFn(moduleKey, owner.aliasTargetKind, opName, hostRuntime);
                         }
                         if currentLive and publishedTypeOps.has(qualName) {
-                            mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE_OP, name = typeOpKey, runtime = hostRuntime, code = header.result,
+                            mut items.pushBack((kind = .PublicTypeOp, name = typeOpKey, runtime = hostRuntime, code = header.result,
                             intValue = header.count, textValue = header.params));
-                            mut items.pushBack((kind = ITEM_KIND_PUBLIC_FUNCTION, name = qualName, runtime = hostRuntime, code = header.result,
+                            mut items.pushBack((kind = .PublicFunction, name = qualName, runtime = hostRuntime, code = header.result,
                             intValue = header.count, textValue = header.params));
                         }
                         continue;
@@ -8492,9 +8411,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             comptimeEval.registerAliasOpFn(moduleKey, owner.aliasTargetKind, opName, genRuntime);
                         }
                         if isPubOp {
-                            mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE_OP, name = typeOpKey, runtime = genRuntime, code = header.result,
+                            mut items.pushBack((kind = .PublicTypeOp, name = typeOpKey, runtime = genRuntime, code = header.result,
                             intValue = header.count, textValue = header.params));
-                            mut items.pushBack((kind = ITEM_KIND_PUBLIC_FUNCTION, name = qualName, runtime = genRuntime, code = header.result,
+                            mut items.pushBack((kind = .PublicFunction, name = qualName, runtime = genRuntime, code = header.result,
                             intValue = header.count, textValue = header.params));
                         }
                         position = skipTrivia(source, bodyEnd, prefix);
@@ -8535,9 +8454,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if opHostDir.marked { overloads.markHostFunction(functionRuntime); }
                     overloads.registerFnOwnerPattern(functionRuntime, owner.ownerPattern);
                     if isPubOp {
-                        mut items.pushBack((kind = ITEM_KIND_PUBLIC_TYPE_OP, name = typeOpKey, runtime = functionRuntime, code = header.result,
+                        mut items.pushBack((kind = .PublicTypeOp, name = typeOpKey, runtime = functionRuntime, code = header.result,
                         intValue = header.count, textValue = effOpParams));
-                        mut items.pushBack((kind = ITEM_KIND_PUBLIC_FUNCTION, name = qualName, runtime = functionRuntime, code = header.result,
+                        mut items.pushBack((kind = .PublicFunction, name = qualName, runtime = functionRuntime, code = header.result,
                         intValue = header.count, textValue = effOpParams));
                     }
                     isDualOp := opHostDir.marked;
@@ -8602,21 +8521,21 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         }
                         position = skipBraceBlock(source, position, prefix);
                         if skipAsSoft and currentLive and not currentStopped {
-                            mut items.pushBack((kind = ITEM_KIND_FUNCTION_START, name = qualName, runtime = functionRuntime,
+                            mut items.pushBack((kind = .FunctionStart, name = qualName, runtime = functionRuntime,
                             code = header.result, intValue = header.count, textValue = effOpParams));
-                            mut items.pushBack((kind = ITEM_KIND_SOFT_BUILTIN, name = qualName, runtime = functionRuntime,
+                            mut items.pushBack((kind = .SoftBuiltin, name = qualName, runtime = functionRuntime,
                             code = softModule, intValue = header.count, textValue = effOpParams));
-                            mut items.pushBack((kind = ITEM_KIND_FUNCTION_END, name = "", runtime = functionRuntime,
+                            mut items.pushBack((kind = .FunctionEnd, name = "", runtime = functionRuntime,
                             code = "", intValue = 0, textValue = ""));
                         }
                         position = skipTrivia(source, position, prefix);
                         continue;
                     }
                     if currentLive and not currentStopped {
-                        mut items.pushBack((kind = ITEM_KIND_FUNCTION_START, name = qualName, runtime = functionRuntime,
+                        mut items.pushBack((kind = .FunctionStart, name = qualName, runtime = functionRuntime,
                         code = header.result, intValue = header.count, textValue = effOpParams));
                         if softModule =!= "" {
-                            mut items.pushBack((kind = ITEM_KIND_SOFT_BUILTIN, name = qualName, runtime = functionRuntime,
+                            mut items.pushBack((kind = .SoftBuiltin, name = qualName, runtime = functionRuntime,
                             code = softModule, intValue = header.count, textValue = effOpParams));
                         }
                     }
@@ -8626,7 +8545,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if target == .Ts and currentLive and not currentStopped {
                         fnTryKey = moduleKey + monoTryPrefix + "#fn#" + fnTryId.toText();
                         fnTransferStart = transferCount;
-                        mut items.pushBack((kind = ITEM_KIND_TRANSFER_TRY, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
+                        mut items.pushBack((kind = .TransferTry, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
                     }
                     if currentLive and not currentStopped {
                         loop opDefRes.optItems as oOpt { mut items.pushBack(oOpt); }
@@ -8794,7 +8713,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         contexts.registerFnContext(provFnRt, contexts.extractCtxKindFromParams(header.params));
                         overloads.registerFnSig(provFnRt, fnSigKey, header.genericType, header.params);
                         if isPubProvFn {
-                            mut items.pushBack((kind = ITEM_KIND_PUBLIC_FUNCTION, name = name, runtime = provFnRt, code = header.result,
+                            mut items.pushBack((kind = .PublicFunction, name = name, runtime = provFnRt, code = header.result,
                             intValue = header.count, textValue = header.params));
                         }
                         skipUnneededProvFn := neededFns =!= "*" and not neededFnSet.has(provFnRt + "(");
@@ -8802,7 +8721,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             continue;
                         }
                         if currentLive and not currentStopped {
-                            mut items.pushBack((kind = ITEM_KIND_FUNCTION_START, name = name, runtime = provFnRt,
+                            mut items.pushBack((kind = .FunctionStart, name = name, runtime = provFnRt,
                             code = header.result, intValue = header.count, textValue = header.params));
                         }
                         fnTryIdProv := nextStmtCtxId;
@@ -8811,7 +8730,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         if target == .Ts and currentLive and not currentStopped {
                             fnTryKey = moduleKey + monoTryPrefix + "#fn#" + fnTryIdProv.toText();
                             fnTransferStart = transferCount;
-                            mut items.pushBack((kind = ITEM_KIND_TRANSFER_TRY, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
+                            mut items.pushBack((kind = .TransferTry, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
                         }
                         (mut stmtCtxs).pushBack((id = 0, tag = "", kind = .Fn, phase = .Body,
                         iifeDepth = 0, valKind = header.result, valVar = "", label = "",
@@ -8912,7 +8831,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     overloads.markHostFunction(hostRuntime);
                     comptimeEval.registerFnDef(hostRuntime, name, moduleKey, moduleIdentity, source, prefix, nameStart, position, header.params, header.count, header.result, true, aliases);
                     if currentLive and publishedFunctions.has(name) {
-                        mut items.pushBack((kind = ITEM_KIND_PUBLIC_FUNCTION, name = name, runtime = hostRuntime, code = header.result,
+                        mut items.pushBack((kind = .PublicFunction, name = name, runtime = hostRuntime, code = header.result,
                         intValue = header.count, textValue = header.params));
                     }
                     continue;
@@ -8949,7 +8868,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     overloads.registerFnSig(genRuntime, fnSigKey, header.genericType, header.params);
                     comptimeEval.registerFnDef(genRuntime, name, moduleKey, moduleIdentity, source, prefix, bodyStart, bodyEnd - 1, header.params, header.count, header.result, false, aliases);
                     if isPubFn {
-                        mut items.pushBack((kind = ITEM_KIND_PUBLIC_FUNCTION, name = name, runtime = genRuntime, code = header.result,
+                        mut items.pushBack((kind = .PublicFunction, name = name, runtime = genRuntime, code = header.result,
                         intValue = header.count, textValue = header.params));
                     }
                     position = skipTrivia(source, bodyEnd, prefix);
@@ -8986,7 +8905,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 overloads.registerFnSig(functionRuntime, finalFnSigKey, "", effFnParams);
                 if fnHostDir.marked { overloads.markHostFunction(functionRuntime); }
                 if isPubFn {
-                    mut items.pushBack((kind = ITEM_KIND_PUBLIC_FUNCTION, name = name, runtime = functionRuntime, code = header.result,
+                    mut items.pushBack((kind = .PublicFunction, name = name, runtime = functionRuntime, code = header.result,
                     intValue = header.count, textValue = effFnParams));
                 }
                 isDualFn := fnHostDir.marked;
@@ -9050,21 +8969,21 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     }
                     position = skipBraceBlock(source, position, prefix);
                     if skipAsSoft and currentLive and not currentStopped {
-                        mut items.pushBack((kind = ITEM_KIND_FUNCTION_START, name = name, runtime = functionRuntime,
+                        mut items.pushBack((kind = .FunctionStart, name = name, runtime = functionRuntime,
                         code = header.result, intValue = header.count, textValue = effFnParams));
-                        mut items.pushBack((kind = ITEM_KIND_SOFT_BUILTIN, name = name, runtime = functionRuntime,
+                        mut items.pushBack((kind = .SoftBuiltin, name = name, runtime = functionRuntime,
                         code = softModule, intValue = header.count, textValue = effFnParams));
-                        mut items.pushBack((kind = ITEM_KIND_FUNCTION_END, name = "", runtime = functionRuntime,
+                        mut items.pushBack((kind = .FunctionEnd, name = "", runtime = functionRuntime,
                         code = "", intValue = 0, textValue = ""));
                     }
                     position = skipTrivia(source, position, prefix);
                     continue;
                 }
                 if currentLive and not currentStopped {
-                    mut items.pushBack((kind = ITEM_KIND_FUNCTION_START, name = name, runtime = functionRuntime,
+                    mut items.pushBack((kind = .FunctionStart, name = name, runtime = functionRuntime,
                     code = header.result, intValue = header.count, textValue = effFnParams));
                     if softModule =!= "" {
-                        mut items.pushBack((kind = ITEM_KIND_SOFT_BUILTIN, name = name, runtime = functionRuntime,
+                        mut items.pushBack((kind = .SoftBuiltin, name = name, runtime = functionRuntime,
                         code = softModule, intValue = header.count, textValue = effFnParams));
                     }
                 }
@@ -9074,7 +8993,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 if target == .Ts and currentLive and not currentStopped {
                     fnTryKey = moduleKey + monoTryPrefix + "#fn#" + fnTryId.toText();
                     fnTransferStart = transferCount;
-                    mut items.pushBack((kind = ITEM_KIND_TRANSFER_TRY, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
+                    mut items.pushBack((kind = .TransferTry, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
                 }
                 if currentLive and not currentStopped {
                     loop fnDefRes.optItems as fOpt { mut items.pushBack(fOpt); }
@@ -9224,17 +9143,16 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             mutable = false, writable = valWritable, depth = depth, constant = if valInitState == INIT_STATE_INIT { parsed.constant } else { false }, code = valLocalCode,
             intValue = parsed.intValue, textValue = valBorrow.textValue, initState = valInitState));
             if depth == 0 and blockCount == 0 and publishedValues.has(name) {
-                mut items.pushBack((kind = ITEM_KIND_PUBLIC_VALUE, name = name, runtime = runtime, code = parsed.kind,
+                mut items.pushBack((kind = .PublicValue, name = name, runtime = runtime, code = parsed.kind,
                 intValue = if topValCtId >= 0 { topValCtId + 1 } else { 0 }, textValue = ""));
             }
             if currentLive and not currentStopped {
                 itemCode := if valInitState == INIT_STATE_INIT { copiedValueCode(target, parsed.kind, parsed.code) } else { parsed.code };
-                valDeclPrefix := if valInitState == INIT_STATE_INIT { ITEM_PREFIX_LOCAL } else { ITEM_PREFIX_VAR };
                 if valInitState == INIT_STATE_INIT and depth == 0 and blockCount == 0 and isHostModuleIdentity(moduleIdentity) {
-                    mut items.pushBack((kind = ITEM_KIND_PURE_GLOBAL, name = runtime, runtime = runtime, code = "", intValue = 0, textValue = ""));
+                    mut items.pushBack((kind = .PureGlobal, name = runtime, runtime = runtime, code = "", intValue = 0, textValue = ""));
                 }
                 valItemInt := if valInitState =!= INIT_STATE_INIT and target == .C and types.cTypeNeedsDrop(parsed.kind) { 1 } else { parsed.intValue };
-                (mut items).pushBack((kind = valDeclPrefix + storageKind(parsed.kind), name = name, runtime = runtime,
+                (mut items).pushBack((kind = storageItemKind(valInitState =!= INIT_STATE_INIT, parsed.kind), name = name, runtime = runtime,
                 code = itemCode, intValue = valItemInt, textValue = itemTextPayload(parsed)));
                 if codeHasRawTransfer(itemCode) {
                     mut transferCodes.pushBack(itemCode);
@@ -9391,20 +9309,20 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             mutable = false, writable = effWritable, depth = depth, constant = if declInitState == INIT_STATE_INIT and not numeric.isFloatKind(effDeclKind) and not isBareIfaceDecl { parsed.constant } else { false },
             code = annLocalCode, intValue = parsed.intValue, textValue = effAnnTextVal, initState = declInitState));
             if depth == 0 and blockCount == 0 and publishedValues.has(name) {
-                mut items.pushBack((kind = ITEM_KIND_PUBLIC_VALUE, name = name, runtime = runtime, code = effDeclKind,
+                mut items.pushBack((kind = .PublicValue, name = name, runtime = runtime, code = effDeclKind,
                 intValue = if annCtId >= 0 { annCtId + 1 } else { 0 }, textValue = ""));
             }
-            declItemPrefix := if declInitState == INIT_STATE_INIT and not (target == .Ts and effWritable and types.tsNeedsMutBox(effDeclKind)) { ITEM_PREFIX_LOCAL } else { ITEM_PREFIX_VAR };
+            isAnnLocalDecl := declInitState == INIT_STATE_INIT and not (target == .Ts and effWritable and types.tsNeedsMutBox(effDeclKind));
             if currentLive and not currentStopped {
                 if rhsDiverged {
-                    mut items.pushBack((kind = expressionStatementKind(VALUE_KIND_NEVER, false, ITEM_KIND_CALL, currentResult), name = "", runtime = "",
+                    mut items.pushBack((kind = expressionStatementKind(VALUE_KIND_NEVER, false, .Call, currentResult), name = "", runtime = "",
                     code = assignedCode, intValue = 0, textValue = ""));
                 } else {
-                    if declItemPrefix == ITEM_PREFIX_LOCAL and declInitState == INIT_STATE_INIT and depth == 0 and blockCount == 0 and isHostModuleIdentity(moduleIdentity) {
-                        mut items.pushBack((kind = ITEM_KIND_PURE_GLOBAL, name = runtime, runtime = runtime, code = "", intValue = 0, textValue = ""));
+                    if isAnnLocalDecl and declInitState == INIT_STATE_INIT and depth == 0 and blockCount == 0 and isHostModuleIdentity(moduleIdentity) {
+                        mut items.pushBack((kind = .PureGlobal, name = runtime, runtime = runtime, code = "", intValue = 0, textValue = ""));
                     }
                     annItemInt := if declInitState =!= INIT_STATE_INIT and target == .C and types.cTypeNeedsDrop(effDeclKind) { 1 } else { parsed.intValue };
-                    (mut items).pushBack((kind = declItemPrefix + storageKind(effDeclKind), name = name, runtime = runtime,
+                    (mut items).pushBack((kind = storageItemKind(not isAnnLocalDecl, effDeclKind), name = name, runtime = runtime,
                     code = assignedCode, intValue = annItemInt, textValue = storageTextPayload(effDeclKind, effAnnTextVal)));
                 }
                 if codeHasRawTransfer(assignedCode) {
@@ -9468,7 +9386,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if statementNext < 0 { failAt(source, skipTrivia(source, valParsed.next, prefix), prefix, "expected ; after index assignment"); }
                     position = statementNext;
                     if currentLive and not currentStopped {
-                        mut items.pushBack((kind = ITEM_KIND_CALL, name = "", runtime = "", code = stmtCode, intValue = 0, textValue = ""));
+                        mut items.pushBack((kind = .Call, name = "", runtime = "", code = stmtCode, intValue = 0, textValue = ""));
                         if codeHasRawTransfer(stmtCode) {
                             mut transferCodes.pushBack(stmtCode);
                             transferCount = transferCount + 1;
@@ -9595,7 +9513,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if statementNext < 0 { failAt(source, skipTrivia(source, rhsParsed.next, prefix), prefix, "expected ; after field assignment"); }
                     position = statementNext;
                     if currentLive and not currentStopped {
-                        mut items.pushBack((kind = ITEM_KIND_CALL, name = "", runtime = "", code = stmtCode, intValue = 0, textValue = ""));
+                        mut items.pushBack((kind = .Call, name = "", runtime = "", code = stmtCode, intValue = 0, textValue = ""));
                         if codeHasRawTransfer(stmtCode) {
                             mut transferCodes.pushBack(stmtCode);
                             transferCount = transferCount + 1;
@@ -9627,7 +9545,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             var partialMeta := "";
             loop partialItems as piChk {
                 partialCount = partialCount + 1;
-                if piChk.kind == ITEM_KIND_END { partialMeta = piChk.textValue; }
+                if piChk.kind == .End { partialMeta = piChk.textValue; }
             }
             if partialCount > 0 {
                 if not ctx.partialAssignAllowedForImmutable(entry, partialMeta) {
@@ -9636,7 +9554,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 sliceBorrows.checkCanMutateBinding(locals, assignRtTop, name, source, nameStart, prefix);
                 var partialFnDeps := entry.code;
                 loop partialItems as partialItem {
-                    if partialItem.kind == ITEM_KIND_END {
+                    if partialItem.kind == .End {
                         position = partialItem.intValue;
                     } else {
                         locals = checkStatementTrace(target, source, nameStart, prefix, partialItem.code, false, "", currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
@@ -9703,10 +9621,10 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             intValue = parsed.intValue, textValue = nextTopAssignText, initState = INIT_STATE_INIT));
             if currentLive and not currentStopped {
                 if rhsDiverged {
-                    mut items.pushBack((kind = expressionStatementKind(VALUE_KIND_NEVER, false, ITEM_KIND_CALL, currentResult), name = "", runtime = "",
+                    mut items.pushBack((kind = expressionStatementKind(VALUE_KIND_NEVER, false, .Call, currentResult), name = "", runtime = "",
                     code = assignedCode, intValue = 0, textValue = ""));
                 } else {
-                    mut items.pushBack((kind = ITEM_PREFIX_ASSIGN + storageKind(assignKTop), name = name, runtime = assignRtTop,
+                    mut items.pushBack((kind = assignItemKind(assignKTop), name = name, runtime = assignRtTop,
                     code = assignedCode, intValue = parsed.intValue, textValue = storageTextPayload(assignKTop, parsed.textValue)));
                 }
                 if codeHasRawTransfer(assignedCode) {
@@ -9749,7 +9667,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             mutable = entry.mutable, writable = entry.writable, depth = entry.depth, constant = false, code = assignedCode,
             intValue = 0, textValue = "", initState = INIT_STATE_INIT));
             if currentLive and not currentStopped {
-                mut items.pushBack((kind = ITEM_PREFIX_ASSIGN + storageKind(entry.kind), name = name, runtime = entry.runtime,
+                mut items.pushBack((kind = assignItemKind(entry.kind), name = name, runtime = entry.runtime,
                 code = assignedCode, intValue = 0, textValue = storageTextPayload(entry.kind, "")));
                 if codeHasRawTransfer(assignedCode) {
                     mut transferCodes.pushBack(assignedCode);
@@ -9765,7 +9683,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
         currentResult, atValueTail(blocks, blockCount) and not currentStopped, stmtCtxs, aliases);
         locals = checkStatementTrace(target, source, nameStart, prefix, expression.code, expression.returned, currentResult, currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
         if currentLive and not currentStopped {
-            mut items.pushBack((kind = expressionStatementKind(expression.valueKind, expression.returned, ITEM_KIND_DISCARD, currentResult), name = expression.valueKind,
+            mut items.pushBack((kind = expressionStatementKind(expression.valueKind, expression.returned, .Discard, currentResult), name = expression.valueKind,
             runtime = "", code = expression.code, intValue = 0, textValue = ""));
             if codeHasRawTransfer(expression.code) {
                 mut transferCodes.pushBack(expression.code);
@@ -9789,7 +9707,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             }
         }
         if currentStopped {
-            mut items.pushBack((kind = ITEM_KIND_MAIN_STOP, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
+            mut items.pushBack((kind = .MainStop, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
         }
         mut rootAssignedList: List<String> = [];
         loop rootAssignedNames as ra { mut rootAssignedList.pushBack(ra); }
@@ -9812,7 +9730,7 @@ pub compileGenericInstance := fn(target: Target, instIdx: Int): Items {
     parseProgramWithModuleInternal(target, "", "", emptyExports, "", "", "*", false, emptySpecs, instIdx)
 }
 
-/** Drains all pending generic monomorphizations to fixed point, returning flat items grouped by `ITEM_KIND_MONO_OWNER` markers. */
+/** Drains all pending generic monomorphizations to fixed point, returning flat items grouped by `.MonoOwner` markers. */
 pub drainGenericInstances := fn(target: Target): Items {
     mut out: Items = [];
     loop true {
@@ -9821,7 +9739,7 @@ pub drainGenericInstances := fn(target: Target): Items {
         generics.markInstanceCompiled(nextIdx);
         inst := generics.getInstance(nextIdx);
         compiledItems := compileGenericInstance(target, nextIdx);
-        mut out.pushBack((kind = ITEM_KIND_MONO_OWNER, name = "", runtime = inst.moduleKey, code = "", intValue = 0, textValue = ""));
+        mut out.pushBack((kind = .MonoOwner, name = "", runtime = inst.moduleKey, code = "", intValue = 0, textValue = ""));
         loop compiledItems as ci { mut out.pushBack(ci); }
     }
     out
@@ -9865,7 +9783,7 @@ pub parseProgram := fn(target: Target, source: String, prefix: String): Items {
     mut out: Items = [];
     loop base as item { mut out.pushBack(item); }
     loop monoItems as mi {
-        if mi.kind =!= ITEM_KIND_MONO_OWNER { mut out.pushBack(mi); }
+        if mi.kind =!= .MonoOwner { mut out.pushBack(mi); }
     }
     out
 }
