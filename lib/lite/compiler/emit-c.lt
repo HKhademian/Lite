@@ -1443,10 +1443,10 @@ emitCStructHelpers := fn(kind: String, needCopy: Bool, needPrint: Bool, needEq: 
             }
             outLine("        default: break;");
             outLine("    }");
-            outLine("    memset(&v->u, 0, sizeof(v->u));");
+            outLine("    lt_memset(&v->u, 0, sizeof(v->u));");
             outLine("    v->tag = -1;");
             outLine("}");
-            outLine("LT_INLINE " + tag + " " + tag + "_move(" + tag + " *v) { " + tag + " r = *v; memset(&v->u, 0, sizeof(v->u)); v->tag = -1; return r; }");
+            outLine("LT_INLINE " + tag + " " + tag + "_move(" + tag + " *v) { " + tag + " r = *v; lt_memset(&v->u, 0, sizeof(v->u)); v->tag = -1; return r; }");
         }
         if needCopy and frontend.cTypeNeedsDrop(kind) {
             outLine("LT_INLINE " + tag + " " + tag + "_copy(" + tag + " src) {");
@@ -1538,10 +1538,10 @@ emitCStructHelpers := fn(kind: String, needCopy: Bool, needPrint: Bool, needEq: 
             outLine("LT_INLINE void " + tag + "_drop(" + tag + " *v) {");
             outLine("    if (v->tag == 0) { " + (if okDrop =!= "" { okDrop + "(&v->u.ok);" } else { "" }) + " }");
             outLine("    else if (v->tag == 1) { " + (if errDrop =!= "" { errDrop + "(&v->u.err);" } else { "" }) + " }");
-            outLine("    memset(&v->u, 0, sizeof(v->u));");
+            outLine("    lt_memset(&v->u, 0, sizeof(v->u));");
             outLine("    v->tag = -1;");
             outLine("}");
-            outLine("LT_INLINE " + tag + " " + tag + "_move(" + tag + " *v) { " + tag + " r = *v; memset(&v->u, 0, sizeof(v->u)); v->tag = -1; return r; }");
+            outLine("LT_INLINE " + tag + " " + tag + "_move(" + tag + " *v) { " + tag + " r = *v; lt_memset(&v->u, 0, sizeof(v->u)); v->tag = -1; return r; }");
         }
         if needCopy and frontend.cTypeNeedsDrop(kind) {
             okCopy := if okK =!= frontend.VALUE_KIND_UNIT { cKindOps(okK).copyFn } else { "" };
@@ -1618,15 +1618,15 @@ emitCStructHelpers := fn(kind: String, needCopy: Bool, needPrint: Bool, needEq: 
             outLine("typedef struct { " + alignPref + fieldCType + " " + fieldName + "; } " + tag + ";");
             outLine("LT_INLINE " + tag + " " + tag + "_mk_" + packEmptyIdx.toText() + "(void) {");
             outLine("    " + tag + " r;");
-            outLine("    memset(&r, 0, sizeof(r));");
+            outLine("    lt_memset(&r, 0, sizeof(r));");
             if isBoolNiche {
                 outLine("    r.raw = 2u;");
             } else if packNiche.mode == "f64" {
-                outLine("    uint64_t lt_n = UINT64_C(0x7FF8000000000000); memcpy(&r.val" + packNiche.fieldPath + ", &lt_n, 8u);");
+                outLine("    uint64_t lt_n = UINT64_C(0x7FF8000000000000); lt_memcpy(&r.val" + packNiche.fieldPath + ", &lt_n, 8u);");
             } else if packNiche.mode == "f32" {
-                outLine("    uint32_t lt_n = UINT32_C(0x7FC00000); memcpy(&r.val" + packNiche.fieldPath + ", &lt_n, 4u);");
+                outLine("    uint32_t lt_n = UINT32_C(0x7FC00000); lt_memcpy(&r.val" + packNiche.fieldPath + ", &lt_n, 4u);");
             } else if packNiche.mode == "f16" {
-                outLine("    uint16_t lt_n = (uint16_t)0x7E00u; memcpy(&r.val" + packNiche.fieldPath + ", &lt_n, 2u);");
+                outLine("    uint16_t lt_n = (uint16_t)0x7E00u; lt_memcpy(&r.val" + packNiche.fieldPath + ", &lt_n, 2u);");
             } else if packNiche.mode == "f8" {
                 outLine("    r.val" + packNiche.fieldPath + " = (uint8_t)0x7Fu;");
             } else if packNiche.mode == "str" {
@@ -1647,7 +1647,7 @@ emitCStructHelpers := fn(kind: String, needCopy: Bool, needPrint: Bool, needEq: 
                 if packNiche.mode == "f64" or packNiche.mode == "f32" {
                     outLine("    if (LT_UNLIKELY(!isfinite(f0" + packNiche.fieldPath + "))) { lt_int_fault(0, \"non-finite floating value\"); }");
                 } else if packNiche.mode == "f16" {
-                    outLine("    uint16_t lt_b16 = 0u; memcpy(&lt_b16, &f0" + packNiche.fieldPath + ", 2u);");
+                    outLine("    uint16_t lt_b16 = 0u; lt_memcpy(&lt_b16, &f0" + packNiche.fieldPath + ", 2u);");
                     outLine("    if (LT_UNLIKELY((lt_b16 & 0x7C00u) == 0x7C00u)) { lt_int_fault(0, \"non-finite floating value\"); }");
                 } else if packNiche.mode == "f8" {
                     outLine("    if (LT_UNLIKELY((f0" + packNiche.fieldPath + " & 0x7Fu) == 0x7Fu)) { lt_int_fault(0, \"non-finite floating value\"); }");
@@ -1656,11 +1656,11 @@ emitCStructHelpers := fn(kind: String, needCopy: Bool, needPrint: Bool, needEq: 
             }
             outLine("}");
             if packNiche.mode == "f64" {
-                outLine("LT_INLINE int64_t " + tag + "_tag(" + tag + " v) { uint64_t lt_b = 0u; memcpy(&lt_b, &v.val" + packNiche.fieldPath + ", 8u); return lt_b == UINT64_C(0x7FF8000000000000) ? INT64_C(" + packEmptyIdx.toText() + ") : INT64_C(" + packSomeIdx.toText() + "); }");
+                outLine("LT_INLINE int64_t " + tag + "_tag(" + tag + " v) { uint64_t lt_b = 0u; lt_memcpy(&lt_b, &v.val" + packNiche.fieldPath + ", 8u); return lt_b == UINT64_C(0x7FF8000000000000) ? INT64_C(" + packEmptyIdx.toText() + ") : INT64_C(" + packSomeIdx.toText() + "); }");
             } else if packNiche.mode == "f32" {
-                outLine("LT_INLINE int64_t " + tag + "_tag(" + tag + " v) { uint32_t lt_b = 0u; memcpy(&lt_b, &v.val" + packNiche.fieldPath + ", 4u); return lt_b == UINT32_C(0x7FC00000) ? INT64_C(" + packEmptyIdx.toText() + ") : INT64_C(" + packSomeIdx.toText() + "); }");
+                outLine("LT_INLINE int64_t " + tag + "_tag(" + tag + " v) { uint32_t lt_b = 0u; lt_memcpy(&lt_b, &v.val" + packNiche.fieldPath + ", 4u); return lt_b == UINT32_C(0x7FC00000) ? INT64_C(" + packEmptyIdx.toText() + ") : INT64_C(" + packSomeIdx.toText() + "); }");
             } else if packNiche.mode == "f16" {
-                outLine("LT_INLINE int64_t " + tag + "_tag(" + tag + " v) { uint16_t lt_b = 0u; memcpy(&lt_b, &v.val" + packNiche.fieldPath + ", 2u); return lt_b == (uint16_t)0x7E00u ? INT64_C(" + packEmptyIdx.toText() + ") : INT64_C(" + packSomeIdx.toText() + "); }");
+                outLine("LT_INLINE int64_t " + tag + "_tag(" + tag + " v) { uint16_t lt_b = 0u; lt_memcpy(&lt_b, &v.val" + packNiche.fieldPath + ", 2u); return lt_b == (uint16_t)0x7E00u ? INT64_C(" + packEmptyIdx.toText() + ") : INT64_C(" + packSomeIdx.toText() + "); }");
             } else {
                 isSentExpr := if isBoolNiche {
                     "(v.raw == 2u)"
@@ -1791,9 +1791,9 @@ emitCStructHelpers := fn(kind: String, needCopy: Bool, needPrint: Bool, needEq: 
             }
             outLine("        default: break;");
             outLine("    }");
-            outLine("    memset(v, 0, sizeof(*v));");
+            outLine("    lt_memset(v, 0, sizeof(*v));");
             outLine("}");
-            outLine("LT_INLINE " + tag + " " + tag + "_move(" + tag + " *v) { " + tag + " r = *v; memset(v, 0, sizeof(*v)); return r; }");
+            outLine("LT_INLINE " + tag + " " + tag + "_move(" + tag + " *v) { " + tag + " r = *v; lt_memset(v, 0, sizeof(*v)); return r; }");
         }
         if needCopy and frontend.cTypeNeedsDrop(kind) {
             outLine("LT_INLINE " + tag + " " + tag + "_copy(" + tag + " src) {");
@@ -1903,9 +1903,9 @@ emitCStructHelpers := fn(kind: String, needCopy: Bool, needPrint: Bool, needEq: 
             }
             di += 1;
         }
-        outLine("    memset(v, 0, sizeof(*v));");
+        outLine("    lt_memset(v, 0, sizeof(*v));");
         outLine("}");
-        outLine("LT_INLINE " + tag + " " + tag + "_move(" + tag + " *v) { " + tag + " r = *v; memset(v, 0, sizeof(*v)); return r; }");
+        outLine("LT_INLINE " + tag + " " + tag + "_move(" + tag + " *v) { " + tag + " r = *v; lt_memset(v, 0, sizeof(*v)); return r; }");
     }
     if needCopy and frontend.cTypeNeedsDrop(kind) {
         outLine("LT_INLINE " + tag + " " + tag + "_copy(" + tag + " src) {");
@@ -2090,9 +2090,9 @@ emitCMapHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
         } else {
             if kTag == "f64" or kTag == "f16" {
                 dExpr := if kTag == "f16" { "lt_f16_to_f64(k)" } else { "k" };
-                outLine("    double d = " + dExpr + "; double c = (d == 0.0) ? 0.0 : d; uint64_t x = 0; memcpy(&x, &c, sizeof(x));");
+                outLine("    double d = " + dExpr + "; double c = (d == 0.0) ? 0.0 : d; uint64_t x = 0; lt_memcpy(&x, &c, sizeof(x));");
             } else if kTag == "f32" {
-                outLine("    float c = (k == 0.0f) ? 0.0f : k; uint32_t b = 0; memcpy(&b, &c, sizeof(b)); uint64_t x = (uint64_t)b;");
+                outLine("    float c = (k == 0.0f) ? 0.0f : k; uint32_t b = 0; lt_memcpy(&b, &c, sizeof(b)); uint64_t x = (uint64_t)b;");
             } else if kTag == "f8" {
                 outLine("    uint64_t x = (k == 0x80u) ? UINT64_C(0) : (uint64_t)k;");
             } else {
@@ -2133,7 +2133,7 @@ emitCMapHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
         outLine("        if (!" + mTag + "_is_dead(*m, i)) { ndata[w] = odata[i]; w += 1u; }");
         outLine("    }");
         outLine("    int32_t *nidx = (int32_t *)((char *)nblk + " + mTag + "_idx_off(next_cap));");
-        outLine("    memset(nidx, 0, nb - " + mTag + "_idx_off(next_cap));");
+        outLine("    lt_memset(nidx, 0, nb - " + mTag + "_idx_off(next_cap));");
         outLine("    uint64_t mask = (uint64_t)(next_ic - 1u);");
         outLine("    for (uint32_t i = 0u; i < w; i += 1u) {");
         outLine("        uint64_t pos = " + mTag + "_hash(ndata[i].key) & mask;");
@@ -2205,7 +2205,7 @@ emitCMapHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
         }
         outLine("    }");
         outLine("    int32_t *nidx = (int32_t *)((char *)nblk + " + mTag + "_idx_off(ncap));");
-        outLine("    memset(nidx, 0, nb - " + mTag + "_idx_off(ncap));");
+        outLine("    lt_memset(nidx, 0, nb - " + mTag + "_idx_off(ncap));");
         outLine("    uint64_t mask = (uint64_t)(nic - 1u);");
         outLine("    for (uint32_t i = 0u; i < w; i += 1u) {");
         outLine("        uint64_t pos = " + mTag + "_hash(ndata[i].key) & mask;");
@@ -2285,7 +2285,7 @@ emitCMapHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
         outLine("    m->len -= 1u;");
         outLine("    if (m->len == 0u) {");
         outLine("        m->used = 0u;");
-        outLine("        memset(hidx, 0, " + mTag + "_blk_bytes(m->cap, m->idx_cap) - " + mTag + "_idx_off(m->cap));");
+        outLine("        lt_memset(hidx, 0, " + mTag + "_blk_bytes(m->cap, m->idx_cap) - " + mTag + "_idx_off(m->cap));");
         outLine("    } else if (m->used >= 16u && (m->used - m->len) * 2u >= m->used) {");
         outLine("        uint32_t ic = 16u; while (ic < m->cap * 2u) { ic *= 2u; }");
         outLine("        " + mTag + "_rehash(m, m->cap, ic);");
@@ -2302,7 +2302,7 @@ emitCMapHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
             vDropCall := if valNeedsDrop { vOps.dropFn + "(&d[i].val); " } else { "" };
             outLine("        for (uint32_t i = 0u; i < m->used; i += 1u) { if (!" + mTag + "_is_dead(*m, i)) { " + kDropCall + vDropCall + "} }");
         }
-        outLine("        memset(" + mTag + "_idx(*m), 0, " + mTag + "_blk_bytes(m->cap, m->idx_cap) - " + mTag + "_idx_off(m->cap));");
+        outLine("        lt_memset(" + mTag + "_idx(*m), 0, " + mTag + "_blk_bytes(m->cap, m->idx_cap) - " + mTag + "_idx_off(m->cap));");
         outLine("    }");
         outLine("    m->used = 0u; m->len = 0u;");
         outLine("}");
@@ -2427,9 +2427,9 @@ emitCSetHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
         } else {
             if kTag == "f64" or kTag == "f16" {
                 dExpr := if kTag == "f16" { "lt_f16_to_f64(k)" } else { "k" };
-                outLine("    double d = " + dExpr + "; double c = (d == 0.0) ? 0.0 : d; uint64_t x = 0; memcpy(&x, &c, sizeof(x));");
+                outLine("    double d = " + dExpr + "; double c = (d == 0.0) ? 0.0 : d; uint64_t x = 0; lt_memcpy(&x, &c, sizeof(x));");
             } else if kTag == "f32" {
-                outLine("    float c = (k == 0.0f) ? 0.0f : k; uint32_t b = 0; memcpy(&b, &c, sizeof(b)); uint64_t x = (uint64_t)b;");
+                outLine("    float c = (k == 0.0f) ? 0.0f : k; uint32_t b = 0; lt_memcpy(&b, &c, sizeof(b)); uint64_t x = (uint64_t)b;");
             } else if kTag == "f8" {
                 outLine("    uint64_t x = (k == 0x80u) ? UINT64_C(0) : (uint64_t)k;");
             } else {
@@ -2470,7 +2470,7 @@ emitCSetHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
         outLine("        if (!" + sTag + "_is_dead(*s, i)) { ndata[w] = odata[i]; w += 1u; }");
         outLine("    }");
         outLine("    int32_t *nidx = (int32_t *)((char *)nblk + " + sTag + "_idx_off(next_cap));");
-        outLine("    memset(nidx, 0, nb - " + sTag + "_idx_off(next_cap));");
+        outLine("    lt_memset(nidx, 0, nb - " + sTag + "_idx_off(next_cap));");
         outLine("    uint64_t mask = (uint64_t)(next_ic - 1u);");
         outLine("    for (uint32_t i = 0u; i < w; i += 1u) {");
         outLine("        uint64_t pos = " + sTag + "_hash(ndata[i]) & mask;");
@@ -2525,7 +2525,7 @@ emitCSetHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
         outLine("    uint32_t w = 0u;");
         outLine("    for (uint32_t i = 0u; i < src.used; i += 1u) { if (!" + sTag + "_is_dead(src, i)) { " + eType + " e = sdata[i]; ndata[w] = " + eCopy + "; w += 1u; } }");
         outLine("    int32_t *nidx = (int32_t *)((char *)nblk + " + sTag + "_idx_off(ncap));");
-        outLine("    memset(nidx, 0, nb - " + sTag + "_idx_off(ncap));");
+        outLine("    lt_memset(nidx, 0, nb - " + sTag + "_idx_off(ncap));");
         outLine("    uint64_t mask = (uint64_t)(nic - 1u);");
         outLine("    for (uint32_t i = 0u; i < w; i += 1u) {");
         outLine("        uint64_t pos = " + sTag + "_hash(ndata[i]) & mask;");
@@ -2565,7 +2565,7 @@ emitCSetHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
         outLine("    s->len -= 1u;");
         outLine("    if (s->len == 0u) {");
         outLine("        s->used = 0u;");
-        outLine("        memset(hidx, 0, " + sTag + "_blk_bytes(s->cap, s->idx_cap) - " + sTag + "_idx_off(s->cap));");
+        outLine("        lt_memset(hidx, 0, " + sTag + "_blk_bytes(s->cap, s->idx_cap) - " + sTag + "_idx_off(s->cap));");
         outLine("    } else if (s->used >= 16u && (s->used - s->len) * 2u >= s->used) {");
         outLine("        uint32_t ic = 16u; while (ic < s->cap * 2u) { ic *= 2u; }");
         outLine("        " + sTag + "_rehash(s, s->cap, ic);");
@@ -2580,7 +2580,7 @@ emitCSetHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
             outLine("        " + eType + " *d = " + sTag + "_data(*s);");
             outLine("        for (uint32_t i = 0u; i < s->used; i += 1u) { if (!" + sTag + "_is_dead(*s, i)) { " + eOps.dropFn + "(&d[i]); } }");
         }
-        outLine("        memset(" + sTag + "_idx(*s), 0, " + sTag + "_blk_bytes(s->cap, s->idx_cap) - " + sTag + "_idx_off(s->cap));");
+        outLine("        lt_memset(" + sTag + "_idx(*s), 0, " + sTag + "_blk_bytes(s->cap, s->idx_cap) - " + sTag + "_idx_off(s->cap));");
         outLine("    }");
         outLine("    s->used = 0u; s->len = 0u;");
         outLine("}");
@@ -3475,7 +3475,7 @@ emitCSoaHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
             fPtr := "s->f_" + gi.toText();
             nk := "nf_" + gi.toText();
             outLine("    " + cT + " *" + nk + " = (" + cT + " *)lt_heap_alloc((size_t)next_cap * sizeof(" + cT + "));");
-            outLine("    if (s->len > 0u && " + fPtr + " != NULL) { memcpy(" + nk + ", " + fPtr + ", (size_t)s->len * sizeof(" + cT + ")); }");
+            outLine("    if (s->len > 0u && " + fPtr + " != NULL) { lt_memcpy(" + nk + ", " + fPtr + ", (size_t)s->len * sizeof(" + cT + ")); }");
             outLine("    if (" + fPtr + " != NULL) { lt_heap_free(" + fPtr + "); }");
             outLine("    " + fPtr + " = " + nk + ";");
             gi = gi + 1;
@@ -3643,7 +3643,7 @@ emitCSoaHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
             if cFn =!= "" {
                 outLine("    for (uint32_t i = 0u; i < src.len; i += 1u) { out.f_" + xi.toText() + "[i] = " + cFn + "(src.f_" + xi.toText() + "[i]); }");
             } else {
-                outLine("    memcpy(out.f_" + xi.toText() + ", src.f_" + xi.toText() + ", (size_t)src.len * sizeof(" + cT + "));");
+                outLine("    lt_memcpy(out.f_" + xi.toText() + ", src.f_" + xi.toText() + ", (size_t)src.len * sizeof(" + cT + "));");
             }
             xi = xi + 1;
         }
@@ -3708,7 +3708,7 @@ emitCListTagHelpers := fn(tag: String, elemKind: String, calls: Set<String>, nee
     outLine("LT_INLINE " + lType + " " + lType + "_from_scope(int64_t count, " + cElemConstPtr + "elems) {");
     outLine("    if (count <= 0) { return (" + lType + "){ NULL, 0u, LT_LIST_SCOPE_BIT }; }");
     outLine("    " + cType + " *d = lt_vm_arena_alloc(&lt_tl_ctx.scope, _Alignof(" + cType + ") > 8u ? _Alignof(" + cType + ") : 8u, (size_t)count * sizeof(" + cType + "));");
-    outLine("    memcpy(d, elems, (size_t)count * sizeof(" + cType + "));");
+    outLine("    lt_memcpy(d, elems, (size_t)count * sizeof(" + cType + "));");
     outLine("    return (" + lType + "){ d, (uint32_t)count, LT_LIST_SCOPE_BIT | (uint32_t)count };");
     outLine("}");
     if hasFrom or hasCopy or hasSlice or hasReverse {
@@ -3719,11 +3719,11 @@ emitCListTagHelpers := fn(tag: String, elemKind: String, calls: Set<String>, nee
         outLine("        lt_list_jumbo_hdr *h = (lt_list_jumbo_hdr *)blk;");
         outLine("        h->len = (uint64_t)count; h->cap = (uint64_t)count;");
         outLine("        " + cType + " *d = (" + cType + " *)(blk + sizeof(lt_list_jumbo_hdr));");
-        outLine("        memcpy(d, elems, (size_t)count * sizeof(" + cType + "));");
+        outLine("        lt_memcpy(d, elems, (size_t)count * sizeof(" + cType + "));");
         outLine("        return (" + lType + "){ d, UINT32_MAX, UINT32_MAX };");
         outLine("    }");
         outLine("    " + cType + " *d = lt_heap_alloc((size_t)count * sizeof(" + cType + "));");
-        outLine("    memcpy(d, elems, (size_t)count * sizeof(" + cType + "));");
+        outLine("    lt_memcpy(d, elems, (size_t)count * sizeof(" + cType + "));");
         outLine("    return (" + lType + "){ d, (uint32_t)count, (uint32_t)count };");
         outLine("}");
     }
@@ -3835,7 +3835,7 @@ emitCListTagHelpers := fn(tag: String, elemKind: String, calls: Set<String>, nee
         outLine("    if (" + lType + "_is_scope(*xs) && next < (int64_t)0x7FFFFFFF) {");
         outLine("        " + cType + " *nb = lt_vm_arena_alloc(&lt_tl_ctx.scope, _Alignof(" + cType + ") > 8u ? _Alignof(" + cType + ") : 8u, (size_t)next * sizeof(" + cType + "));");
         outLine("        int64_t cur_len = " + lType + "_len(*xs);");
-        outLine("        if (cur_len > 0 && xs->data != NULL) { memcpy(nb, xs->data, (size_t)cur_len * sizeof(" + cType + ")); }");
+        outLine("        if (cur_len > 0 && xs->data != NULL) { lt_memcpy(nb, xs->data, (size_t)cur_len * sizeof(" + cType + ")); }");
         outLine("        xs->data = nb; xs->cap = LT_LIST_SCOPE_BIT | (uint32_t)next;");
         outLine("        return;");
         outLine("    }");
@@ -3844,7 +3844,7 @@ emitCListTagHelpers := fn(tag: String, elemKind: String, calls: Set<String>, nee
         outLine("        char *blk = lt_heap_alloc(sizeof(lt_list_jumbo_hdr) + (size_t)next * sizeof(" + cType + "));");
         outLine("        lt_list_jumbo_hdr *h = (lt_list_jumbo_hdr *)blk; h->len = (uint64_t)cur_len; h->cap = (uint64_t)next;");
         outLine("        " + cType + " *nb = (" + cType + " *)(blk + sizeof(lt_list_jumbo_hdr));");
-        outLine("        if (cur_len > 0 && xs->data != NULL) { memcpy(nb, xs->data, (size_t)cur_len * sizeof(" + cType + ")); }");
+        outLine("        if (cur_len > 0 && xs->data != NULL) { lt_memcpy(nb, xs->data, (size_t)cur_len * sizeof(" + cType + ")); }");
         outLine("        if (xs->data != NULL && !" + lType + "_is_scope(*xs)) {");
         outLine("            if (xs->cap == UINT32_MAX) { lt_heap_free((char *)xs->data - sizeof(lt_list_jumbo_hdr)); }");
         outLine("            else { lt_heap_free(xs->data); }");
@@ -3855,7 +3855,7 @@ emitCListTagHelpers := fn(tag: String, elemKind: String, calls: Set<String>, nee
         outLine("    if (" + lType + "_is_scope(*xs)) {");
         outLine("        " + cType + " *nb = lt_heap_alloc((size_t)next * sizeof(" + cType + "));");
         outLine("        int64_t cur_len = " + lType + "_len(*xs);");
-        outLine("        if (cur_len > 0 && xs->data != NULL) { memcpy(nb, xs->data, (size_t)cur_len * sizeof(" + cType + ")); }");
+        outLine("        if (cur_len > 0 && xs->data != NULL) { lt_memcpy(nb, xs->data, (size_t)cur_len * sizeof(" + cType + ")); }");
         outLine("        xs->data = nb; xs->cap = (uint32_t)next;");
         outLine("        return;");
         outLine("    }");
@@ -3875,7 +3875,7 @@ emitCListTagHelpers := fn(tag: String, elemKind: String, calls: Set<String>, nee
         outLine("static void " + lType + "_push_front(" + lType + " *xs, " + cType + " val) {");
         outLine("    int64_t n = " + lType + "_len(*xs);");
         outLine("    " + lType + "_grow(xs, n + 1);");
-        outLine("    if (n > 0) { memmove(xs->data + 1, xs->data, (size_t)n * sizeof(" + cType + ")); }");
+        outLine("    if (n > 0) { lt_memmove(xs->data + 1, xs->data, (size_t)n * sizeof(" + cType + ")); }");
         outLine("    xs->data[0] = val;");
         outLine("    if (LT_UNLIKELY(xs->len == UINT32_MAX)) { ((lt_list_jumbo_hdr *)xs->data)[-1].len = (uint64_t)(n + 1); } else { xs->len = (uint32_t)(n + 1); }");
         outLine("}");
@@ -3896,7 +3896,7 @@ emitCListTagHelpers := fn(tag: String, elemKind: String, calls: Set<String>, nee
         outLine("    " + cType + " head = xs->data[0];");
         outLine("    int64_t nl = n - 1;");
         outLine("    if (LT_UNLIKELY(xs->len == UINT32_MAX)) { ((lt_list_jumbo_hdr *)xs->data)[-1].len = (uint64_t)nl; } else { xs->len = (uint32_t)nl; }");
-        outLine("    if (nl > 0) { memmove(xs->data, xs->data + 1, (size_t)nl * sizeof(" + cType + ")); }");
+        outLine("    if (nl > 0) { lt_memmove(xs->data, xs->data + 1, (size_t)nl * sizeof(" + cType + ")); }");
         outLine("    return head;");
         outLine("}");
     }
@@ -3992,7 +3992,7 @@ emitCArrayHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPr
     }
     if elemNeedsDrop and ext > 0 {
         outLine("LT_INLINE void " + aTag + "_drop(" + aTag + " *xs) { for (int64_t i = 0; i < " + extStr + "; i += 1) { " + elOps.dropFn + "(&xs->data[i]); } }");
-        outLine("LT_INLINE " + aTag + " " + aTag + "_move(" + aTag + " *xs) { " + aTag + " r = *xs; memset(xs, 0, sizeof(*xs)); return r; }");
+        outLine("LT_INLINE " + aTag + " " + aTag + "_move(" + aTag + " *xs) { " + aTag + " r = *xs; lt_memset(xs, 0, sizeof(*xs)); return r; }");
     }
     if hasGetRaw {
         maskHex := if subBits == 1 { "1u" } else if subBits == 2 { "3u" } else { "0x0fu" };
@@ -4064,7 +4064,7 @@ emitCArrayHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPr
         if ext == 0 {
             outLine("    (void)xs; (void)idx;");
             if config.checkBounds { outLine("    lt_bound_fault(at, \"list index outside its extent\");"); }
-            else { outLine("    (void)at; " + cElemType + " z; memset(&z, 0, sizeof(z)); return z;"); }
+            else { outLine("    (void)at; " + cElemType + " z; lt_memset(&z, 0, sizeof(z)); return z;"); }
         } else if isSubByte {
             if config.checkBounds {
                 outLine("    if (LT_UNLIKELY(idx < 0 || idx >= " + extStr + ")) { lt_bound_fault(at, \"list index outside its extent\"); }");
@@ -4091,7 +4091,7 @@ emitCArrayHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPr
         if ext == 0 {
             outLine("    (void)xs; (void)idx;");
             if config.checkUnchecked { outLine("    lt_bound_fault(at, \"list index outside its extent\");"); }
-            else { outLine("    (void)at; " + cElemType + " z; memset(&z, 0, sizeof(z)); return z;"); }
+            else { outLine("    (void)at; " + cElemType + " z; lt_memset(&z, 0, sizeof(z)); return z;"); }
         } else if isSubByte {
             if config.checkUnchecked {
                 outLine("    if (LT_UNLIKELY(idx < 0 || idx >= " + extStr + ")) { lt_bound_fault(at, \"list index outside its extent\"); }");
@@ -4840,7 +4840,7 @@ emitFloatOutputHelpers := fn(needPrint: Bool): Unit {
     outLine("    int power = *at ? (int)strtol(at + 1, NULL, 10) : 0;");
     outLine("    int leading = 0;");
     outLine("    while (leading + 1 < size && digits[leading] == '0') leading++;");
-    outLine("    memmove(digits, digits + leading, (size_t)(size - leading));");
+    outLine("    lt_memmove(digits, digits + leading, (size_t)(size - leading));");
     outLine("    size -= leading;");
     outLine("    digits[size] = '\\0';");
     outLine("    *exponent = before - leading - 1 + power;");
@@ -4864,7 +4864,7 @@ emitFloatOutputHelpers := fn(needPrint: Bool): Unit {
     outLine("}");
     outLine("/* Find the least significant-digit count that round-trips, including asymmetric boundary candidates. */");
     outLine("static int lt_float_format(double value, char *out) {");
-    outLine("    if (value == 0.0) { strcpy(out, \"0\"); return 1; }");
+    outLine("    if (value == 0.0) { out[0] = '0'; out[1] = '\\0'; return 1; }");
     outLine("    int negative = value < 0.0;");
     outLine("    double positive = negative ? -value : value;");
     outLine("    char digits[32], nearest[64], adjacent[64];");
@@ -4876,12 +4876,12 @@ emitFloatOutputHelpers := fn(needPrint: Bool): Unit {
     outLine("        while (size < precision) digits[size++] = '0';");
     outLine("        digits[size] = '\\0';");
     outLine("        for (int direction = -1; direction <= 1 && !found; direction += 2) {");
-    outLine("            char candidate[32]; memcpy(candidate, digits, (size_t)size + 1);");
+    outLine("            char candidate[32]; lt_memcpy(candidate, digits, (size_t)size + 1);");
     outLine("            int power = exponent;");
     outLine("            lt_float_neighbor(candidate, precision, &power, direction);");
     outLine("            if (snprintf(adjacent, sizeof adjacent, \"%se%d\", candidate, power - precision + 1) < 0) return 0;");
     outLine("            if (strtod(adjacent, NULL) == positive) {");
-    outLine("                memcpy(digits, candidate, (size_t)size + 1); exponent = power; found = 1;");
+    outLine("                lt_memcpy(digits, candidate, (size_t)size + 1); exponent = power; found = 1;");
     outLine("            }");
     outLine("        }");
     outLine("    }");
@@ -4891,7 +4891,7 @@ emitFloatOutputHelpers := fn(needPrint: Bool): Unit {
     outLine("    if (negative) out[at++] = '-';");
     outLine("    if (exponent >= 21 || exponent < -6) {");
     outLine("        out[at++] = digits[0];");
-    outLine("        if (size > 1) { out[at++] = '.'; memcpy(out + at, digits + 1, (size_t)size - 1); at += size - 1; }");
+    outLine("        if (size > 1) { out[at++] = '.'; lt_memcpy(out + at, digits + 1, (size_t)size - 1); at += size - 1; }");
     outLine("        out[at++] = 'e';");
     outLine("        if (exponent >= 0) out[at++] = '+';");
     outLine("        int length = snprintf(out + at, 64u - (size_t)at, \"%d\", exponent);");
@@ -4900,7 +4900,7 @@ emitFloatOutputHelpers := fn(needPrint: Bool): Unit {
     outLine("    } else if (exponent < 0) {");
     outLine("        out[at++] = '0'; out[at++] = '.';");
     outLine("        for (int i = -1; i > exponent; i--) out[at++] = '0';");
-    outLine("        memcpy(out + at, digits, (size_t)size); at += size;");
+    outLine("        lt_memcpy(out + at, digits, (size_t)size); at += size;");
     outLine("    } else {");
     outLine("        for (int i = 0; i <= exponent || i < size; i++) {");
     outLine("            if (i == exponent + 1) out[at++] = '.';");
@@ -4985,14 +4985,14 @@ emitIntDivisionHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Unit
 /** Emits on-demand C11 helpers for Float bit casts and `unchecked*` operations (checked when `-fcheck-unchecked` is enabled). */
 emitUncheckedCHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Unit {
     if usesIntHelper(calls, "lt_f32_to_bits(") {
-        outLine("LT_INLINE uint32_t lt_f32_to_bits(float v) { uint32_t u = 0u; memcpy(&u, &v, 4u); return u; }");
+        outLine("LT_INLINE uint32_t lt_f32_to_bits(float v) { uint32_t u = 0u; lt_memcpy(&u, &v, 4u); return u; }");
     }
     if usesIntHelper(calls, "lt_f64_to_bits(") {
-        outLine("LT_INLINE uint64_t lt_f64_to_bits(double v) { uint64_t u = 0u; memcpy(&u, &v, 8u); return u; }");
+        outLine("LT_INLINE uint64_t lt_f64_to_bits(double v) { uint64_t u = 0u; lt_memcpy(&u, &v, 8u); return u; }");
     }
     if usesIntHelper(calls, "lt_f32_from_bits(") {
         outLine("LT_INLINE float lt_f32_from_bits(uint32_t u, size_t at) {");
-        outLine("    float v = 0.0f; memcpy(&v, &u, 4u);");
+        outLine("    float v = 0.0f; lt_memcpy(&v, &u, 4u);");
         if config.checkFloatFinite { outLine("    if (LT_UNLIKELY(!isfinite(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
         else { outLine("    (void)at;"); }
         outLine("    return v;");
@@ -5000,7 +5000,7 @@ emitUncheckedCHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Unit 
     }
     if usesIntHelper(calls, "lt_f32_ufrom_bits(") {
         outLine("LT_INLINE float lt_f32_ufrom_bits(uint32_t u, size_t at) {");
-        outLine("    float v = 0.0f; memcpy(&v, &u, 4u);");
+        outLine("    float v = 0.0f; lt_memcpy(&v, &u, 4u);");
         if config.checkUnchecked { outLine("    if (LT_UNLIKELY(!isfinite(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
         else { outLine("    (void)at;"); }
         outLine("    return v;");
@@ -5008,7 +5008,7 @@ emitUncheckedCHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Unit 
     }
     if usesIntHelper(calls, "lt_f64_from_bits(") {
         outLine("LT_INLINE double lt_f64_from_bits(uint64_t u, size_t at) {");
-        outLine("    double v = 0.0; memcpy(&v, &u, 8u);");
+        outLine("    double v = 0.0; lt_memcpy(&v, &u, 8u);");
         if config.checkFloatFinite { outLine("    if (LT_UNLIKELY(!isfinite(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
         else { outLine("    (void)at;"); }
         outLine("    return v;");
@@ -5016,7 +5016,7 @@ emitUncheckedCHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Unit 
     }
     if usesIntHelper(calls, "lt_f64_ufrom_bits(") {
         outLine("LT_INLINE double lt_f64_ufrom_bits(uint64_t u, size_t at) {");
-        outLine("    double v = 0.0; memcpy(&v, &u, 8u);");
+        outLine("    double v = 0.0; lt_memcpy(&v, &u, 8u);");
         if config.checkUnchecked { outLine("    if (LT_UNLIKELY(!isfinite(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
         else { outLine("    (void)at;"); }
         outLine("    return v;");
@@ -5251,8 +5251,8 @@ emitStringConcatHelper := fn(): Unit {
     outLine("    const char *rd = lt_str_data(&right);");
     outLine("    if (total <= 14u) {");
     outLine("        lt_str r = LT_EMPTY_STR;");
-    outLine("        memcpy(r.sso.buf, ld, ll);");
-    outLine("        memcpy(r.sso.buf + ll, rd, rl);");
+    outLine("        lt_memcpy(r.sso.buf, ld, ll);");
+    outLine("        lt_memcpy(r.sso.buf + ll, rd, rl);");
     outLine("        r.sso.tag = (uint8_t)total;");
     outLine("        return r;");
     outLine("    }");
@@ -5262,12 +5262,12 @@ emitStringConcatHelper := fn(): Unit {
     outLine("    if (total >= (size_t)UINT32_MAX) {");
     outLine("        lt_str r = lt_str_make_jumbo(NULL, total, cp);");
     outLine("        char *dst = (char *)(uintptr_t)r.ext.data;");
-    outLine("        memcpy(dst, ld, ll); memcpy(dst + ll, rd, rl);");
+    outLine("        lt_memcpy(dst, ld, ll); lt_memcpy(dst + ll, rd, rl);");
     outLine("        return r;");
     outLine("    }");
     outLine("    char *combined = lt_str_alloc(total + 1u);");
-    outLine("    memcpy(combined, ld, ll);");
-    outLine("    memcpy(combined + ll, rd, rl);");
+    outLine("    lt_memcpy(combined, ld, ll);");
+    outLine("    lt_memcpy(combined + ll, rd, rl);");
     outLine("    combined[total] = '\\0';");
     outLine("    return (lt_str){ .ext = { .data = combined, .byte_len = (uint32_t)total, .meta = lt_str_pack_meta(cp) } };");
     outLine("}");
@@ -5849,7 +5849,7 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
                         outLine(indent + cTypePrefix + item.runtime + ";");
                     }
                     if needsInitFlag {
-                        outLine(indent + "memset(&" + item.runtime + ", 0, sizeof(" + item.runtime + "));");
+                        outLine(indent + "lt_memset(&" + item.runtime + ", 0, sizeof(" + item.runtime + "));");
                     }
                     outLine(indent + "{ " + blkBody + " " + item.runtime + " = " + retVar + "; }");
                 }
@@ -5857,7 +5857,7 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
                 if not isHoisted {
                     outLine(indent + cDeclTypeItem(item) + item.runtime + ";");
                 }
-                outLine(indent + "memset(&" + item.runtime + ", 0, sizeof(" + item.runtime + "));");
+                outLine(indent + "lt_memset(&" + item.runtime + ", 0, sizeof(" + item.runtime + "));");
             } else if fnResult == "" and blockDepth == 0 and frontend.tokenBucketHas(hoistedGlobals, item.runtime) {
                 if not frontend.tokenBucketHas(constHoistedGlobals, item.runtime) {
                     outLine(indent + item.runtime + " = " + code + ";");
@@ -7270,7 +7270,7 @@ emitCStreamBuiltinHelpers := fn(calls: Set<String>): Unit {
     }
     if usesIntHelper(calls, "lite$ioReaderError(") {
         outLine("static lt_str lt_io_reader_error(" + shTag + " reader) {");
-        outLine("    if (strcmp(lt_text_cstr(reader." + fKind + "), \"stdin\") == 0 && reader." + fHandle + " == 0) { return lt_text_from_cstr(lt_stdin_err); }");
+        outLine("    if (lt_strcmp(lt_text_cstr(reader." + fKind + "), \"stdin\") == 0 && reader." + fHandle + " == 0) { return lt_text_from_cstr(lt_stdin_err); }");
         outLine("    lt_stream_entry *e = lt_lookup_stream(reader." + fHandle + ");");
         outLine("    if (e == NULL) { return LT_ASTR(\"invalid reader handle\"); }");
         outLine("    if (e->kind == 3) { return LT_ASTR(\"handle is a writer, not a reader\"); }");
@@ -7281,14 +7281,14 @@ emitCStreamBuiltinHelpers := fn(calls: Set<String>): Unit {
     }
     if usesIntHelper(calls, "lite$ioReaderOk(") {
         outLine("static bool lt_io_reader_ok(" + shTag + " reader) {");
-        outLine("    if (strcmp(lt_text_cstr(reader." + fKind + "), \"stdin\") == 0 && reader." + fHandle + " == 0) { return lt_stdin_err[0] == '\\0'; }");
+        outLine("    if (lt_strcmp(lt_text_cstr(reader." + fKind + "), \"stdin\") == 0 && reader." + fHandle + " == 0) { return lt_stdin_err[0] == '\\0'; }");
         outLine("    lt_stream_entry *e = lt_lookup_stream(reader." + fHandle + ");");
         outLine("    return e != NULL && (e->kind == 1 || e->kind == 2) && !e->closed && e->error[0] == '\\0';");
         outLine("}");
     }
     if usesIntHelper(calls, "lite$ioReaderAtEof(") {
         outLine("static bool lt_io_reader_at_eof(" + shTag + " reader) {");
-        outLine("    if (strcmp(lt_text_cstr(reader." + fKind + "), \"stdin\") == 0 && reader." + fHandle + " == 0) { return lt_stdin_eof; }");
+        outLine("    if (lt_strcmp(lt_text_cstr(reader." + fKind + "), \"stdin\") == 0 && reader." + fHandle + " == 0) { return lt_stdin_eof; }");
         outLine("    lt_stream_entry *e = lt_lookup_stream(reader." + fHandle + ");");
         outLine("    if (e != NULL && (e->kind == 1 || e->kind == 2)) { return e->eof; }");
         outLine("    return true;");
@@ -7298,7 +7298,7 @@ emitCStreamBuiltinHelpers := fn(calls: Set<String>): Unit {
         outLine("static lt_list_i64 lt_io_read(" + shTag + " reader, int64_t max_bytes) {");
         outLine("    lt_list_i64 empty = { NULL, 0u, 0u };");
         outLine("    if (max_bytes <= 0) { return empty; }");
-        outLine("    if (strcmp(lt_text_cstr(reader." + fKind + "), \"stdin\") == 0 && reader." + fHandle + " == 0) {");
+        outLine("    if (lt_strcmp(lt_text_cstr(reader." + fKind + "), \"stdin\") == 0 && reader." + fHandle + " == 0) {");
         outLine("        if (lt_stdin_err[0] != '\\0' || lt_stdin_eof) { return empty; }");
         outLine("        size_t cap = max_bytes > 16777216 ? 16777216 : (size_t)max_bytes;");
         outLine("        uint8_t *tmp = malloc(cap);");
@@ -7336,7 +7336,7 @@ emitCStreamBuiltinHelpers := fn(calls: Set<String>): Unit {
     }
     if usesIntHelper(calls, "lite$ioCloseReader(") {
         outLine("static " + okErrTag + " lt_io_close_reader(" + shTag + " reader) {");
-        outLine("    if (strcmp(lt_text_cstr(reader." + fKind + "), \"stdin\") == 0 && reader." + fHandle + " == 0) { return (" + okErrTag + "){ true, LT_ASTR(\"\") }; }");
+        outLine("    if (lt_strcmp(lt_text_cstr(reader." + fKind + "), \"stdin\") == 0 && reader." + fHandle + " == 0) { return (" + okErrTag + "){ true, LT_ASTR(\"\") }; }");
         outLine("    lt_stream_entry *e = lt_lookup_stream(reader." + fHandle + ");");
         outLine("    if (e == NULL) { return (" + okErrTag + "){ false, LT_ASTR(\"invalid reader handle\") }; }");
         outLine("    if (e->kind == 4) { return (" + okErrTag + "){ false, lt_text_from_cstr(e->error) }; }");
@@ -7352,7 +7352,7 @@ emitCStreamBuiltinHelpers := fn(calls: Set<String>): Unit {
     }
     if usesIntHelper(calls, "lite$ioWriterError(") {
         outLine("static lt_str lt_io_writer_error(" + shTag + " writer) {");
-        outLine("    if ((strcmp(lt_text_cstr(writer." + fKind + "), \"stdout\") == 0 && writer." + fHandle + " == 1) || (strcmp(lt_text_cstr(writer." + fKind + "), \"stderr\") == 0 && writer." + fHandle + " == 2)) { return LT_ASTR(\"\"); }");
+        outLine("    if ((lt_strcmp(lt_text_cstr(writer." + fKind + "), \"stdout\") == 0 && writer." + fHandle + " == 1) || (lt_strcmp(lt_text_cstr(writer." + fKind + "), \"stderr\") == 0 && writer." + fHandle + " == 2)) { return LT_ASTR(\"\"); }");
         outLine("    lt_stream_entry *e = lt_lookup_stream(writer." + fHandle + ");");
         outLine("    if (e == NULL) { return LT_ASTR(\"invalid writer handle\"); }");
         outLine("    if (e->kind == 2) { return LT_ASTR(\"handle is a reader, not a writer\"); }");
@@ -7363,7 +7363,7 @@ emitCStreamBuiltinHelpers := fn(calls: Set<String>): Unit {
     }
     if usesIntHelper(calls, "lite$ioWriterOk(") {
         outLine("static bool lt_io_writer_ok(" + shTag + " writer) {");
-        outLine("    if ((strcmp(lt_text_cstr(writer." + fKind + "), \"stdout\") == 0 && writer." + fHandle + " == 1) || (strcmp(lt_text_cstr(writer." + fKind + "), \"stderr\") == 0 && writer." + fHandle + " == 2)) { return true; }");
+        outLine("    if ((lt_strcmp(lt_text_cstr(writer." + fKind + "), \"stdout\") == 0 && writer." + fHandle + " == 1) || (lt_strcmp(lt_text_cstr(writer." + fKind + "), \"stderr\") == 0 && writer." + fHandle + " == 2)) { return true; }");
         outLine("    lt_stream_entry *e = lt_lookup_stream(writer." + fHandle + ");");
         outLine("    return e != NULL && (e->kind == 1 || e->kind == 3) && !e->closed && e->error[0] == '\\0';");
         outLine("}");
@@ -7378,8 +7378,8 @@ emitCStreamBuiltinHelpers := fn(calls: Set<String>): Unit {
         outLine("    }");
         outLine("    int target_fd = -1;");
         outLine("    lt_stream_entry *e = NULL;");
-        outLine("    if (strcmp(lt_text_cstr(writer." + fKind + "), \"stdout\") == 0 && writer." + fHandle + " == 1) { target_fd = 1; }");
-        outLine("    else if (strcmp(lt_text_cstr(writer." + fKind + "), \"stderr\") == 0 && writer." + fHandle + " == 2) { target_fd = 2; }");
+        outLine("    if (lt_strcmp(lt_text_cstr(writer." + fKind + "), \"stdout\") == 0 && writer." + fHandle + " == 1) { target_fd = 1; }");
+        outLine("    else if (lt_strcmp(lt_text_cstr(writer." + fKind + "), \"stderr\") == 0 && writer." + fHandle + " == 2) { target_fd = 2; }");
         outLine("    else {");
         outLine("        e = lt_lookup_stream(writer." + fHandle + ");");
         outLine("        if (e == NULL) { free(tmp); return (" + okWrittenTag + "){ false, 0, LT_ASTR(\"invalid writer handle\") }; }");
@@ -7396,7 +7396,7 @@ emitCStreamBuiltinHelpers := fn(calls: Set<String>): Unit {
         outLine("                    if (e->buf == NULL) { fprintf(stderr, \"MemoryFault: cannot grow buffer writer\\n\"); exit(1); }");
         outLine("                    e->cap = ncap;");
         outLine("                }");
-        outLine("                memcpy(e->buf + e->len, tmp, (size_t)bytes.len);");
+        outLine("                lt_memcpy(e->buf + e->len, tmp, (size_t)bytes.len);");
         outLine("                e->len += bytes.len;");
         outLine("            }");
         outLine("            free(tmp);");
@@ -7421,7 +7421,7 @@ emitCStreamBuiltinHelpers := fn(calls: Set<String>): Unit {
     }
     if usesIntHelper(calls, "lite$ioFlush(") {
         outLine("static " + okErrTag + " lt_io_flush(" + shTag + " writer) {");
-        outLine("    if ((strcmp(lt_text_cstr(writer." + fKind + "), \"stdout\") == 0 && writer." + fHandle + " == 1) || (strcmp(lt_text_cstr(writer." + fKind + "), \"stderr\") == 0 && writer." + fHandle + " == 2)) { return (" + okErrTag + "){ true, LT_ASTR(\"\") }; }");
+        outLine("    if ((lt_strcmp(lt_text_cstr(writer." + fKind + "), \"stdout\") == 0 && writer." + fHandle + " == 1) || (lt_strcmp(lt_text_cstr(writer." + fKind + "), \"stderr\") == 0 && writer." + fHandle + " == 2)) { return (" + okErrTag + "){ true, LT_ASTR(\"\") }; }");
         outLine("    lt_stream_entry *e = lt_lookup_stream(writer." + fHandle + ");");
         outLine("    if (e == NULL) { return (" + okErrTag + "){ false, LT_ASTR(\"invalid writer handle\") }; }");
         outLine("    if (e->kind == 4) { return (" + okErrTag + "){ false, lt_text_from_cstr(e->error) }; }");
@@ -7434,7 +7434,7 @@ emitCStreamBuiltinHelpers := fn(calls: Set<String>): Unit {
     }
     if usesIntHelper(calls, "lite$ioCloseWriter(") {
         outLine("static " + okErrTag + " lt_io_close_writer(" + shTag + " writer) {");
-        outLine("    if ((strcmp(lt_text_cstr(writer." + fKind + "), \"stdout\") == 0 && writer." + fHandle + " == 1) || (strcmp(lt_text_cstr(writer." + fKind + "), \"stderr\") == 0 && writer." + fHandle + " == 2)) { return (" + okErrTag + "){ true, LT_ASTR(\"\") }; }");
+        outLine("    if ((lt_strcmp(lt_text_cstr(writer." + fKind + "), \"stdout\") == 0 && writer." + fHandle + " == 1) || (lt_strcmp(lt_text_cstr(writer." + fKind + "), \"stderr\") == 0 && writer." + fHandle + " == 2)) { return (" + okErrTag + "){ true, LT_ASTR(\"\") }; }");
         outLine("    lt_stream_entry *e = lt_lookup_stream(writer." + fHandle + ");");
         outLine("    if (e == NULL) { return (" + okErrTag + "){ false, LT_ASTR(\"invalid writer handle\") }; }");
         outLine("    if (e->kind == 4) { return (" + okErrTag + "){ false, lt_text_from_cstr(e->error) }; }");
@@ -7475,7 +7475,7 @@ emitCStreamBuiltinHelpers := fn(calls: Set<String>): Unit {
         outLine("    }");
         outLine("    char *out = malloc((size_t)e->len + 1);");
         outLine("    if (out == NULL) { fprintf(stderr, \"MemoryFault: cannot allocate writer text\\n\"); exit(1); }");
-        outLine("    if (e->len > 0) { memcpy(out, e->buf, (size_t)e->len); }");
+        outLine("    if (e->len > 0) { lt_memcpy(out, e->buf, (size_t)e->len); }");
         outLine("    out[e->len] = '\\0';");
         outLine("    return (" + okTextTag + "){ true, lt_text_from_buf(out, (size_t)e->len, cp), LT_ASTR(\"\") };");
         outLine("}");
@@ -7506,7 +7506,7 @@ emitCFileBuiltinHelpers := fn(calls: Set<String>): Unit {
         outLine("static int lt_cmp_ltstr(const void *a, const void *b) {");
         outLine("    const lt_str *sa = (const lt_str *)a;");
         outLine("    const lt_str *sb = (const lt_str *)b;");
-        outLine("    return strcmp(lt_str_data(sa), lt_str_data(sb));");
+        outLine("    return lt_strcmp(lt_str_data(sa), lt_str_data(sb));");
         outLine("}");
         outLine("static lt_list_str lt_file_list_dir(lt_str path_s) {");
         outLine("    const char *path = lt_text_cstr(path_s);");
@@ -7516,7 +7516,7 @@ emitCFileBuiltinHelpers := fn(calls: Set<String>): Unit {
         outLine("    lt_str *data = (lt_str *)lt_heap_alloc((size_t)cap * sizeof(lt_str));");
         outLine("    struct dirent *ent;");
         outLine("    while ((ent = readdir(d)) != NULL) {");
-        outLine("        if (strcmp(ent->d_name, \".\") == 0 || strcmp(ent->d_name, \"..\") == 0) { continue; }");
+        outLine("        if (lt_strcmp(ent->d_name, \".\") == 0 || lt_strcmp(ent->d_name, \"..\") == 0) { continue; }");
         outLine("        if (len >= cap) { int64_t ncap = cap * 2; data = (lt_str *)lt_heap_realloc(data, (size_t)cap * sizeof(lt_str), (size_t)ncap * sizeof(lt_str)); cap = ncap; }");
         outLine("        data[len++] = lt_text_from_cstr(ent->d_name);");
         outLine("    }");
@@ -7565,8 +7565,8 @@ emitCFileBuiltinHelpers := fn(calls: Set<String>): Unit {
         outLine("        if (d == NULL) { return (" + okErrTag + "){ false, lt_text_from_cstr(lt_dup_str(strerror(errno))) }; }");
         outLine("        struct dirent *ent;");
         outLine("        while ((ent = readdir(d)) != NULL) {");
-        outLine("            if (strcmp(ent->d_name, \".\") == 0 || strcmp(ent->d_name, \"..\") == 0) { continue; }");
-        outLine("            size_t clen = path_len + 1u + strlen(ent->d_name) + 1u;");
+        outLine("            if (lt_strcmp(ent->d_name, \".\") == 0 || lt_strcmp(ent->d_name, \"..\") == 0) { continue; }");
+        outLine("            size_t clen = path_len + 1u + lt_strlen(ent->d_name) + 1u;");
         outLine("            char *child = malloc(clen);");
         outLine("            if (child == NULL) { closedir(d); return (" + okErrTag + "){ false, LT_ASTR(\"out of memory\") }; }");
         outLine("            snprintf(child, clen, \"%s/%s\", path, ent->d_name);");
@@ -7605,9 +7605,9 @@ emitCFileBuiltinHelpers := fn(calls: Set<String>): Unit {
         outLine("        if (d == NULL) { return (" + okErrTag + "){ false, lt_text_from_cstr(lt_dup_str(strerror(errno))) }; }");
         outLine("        struct dirent *ent;");
         outLine("        while ((ent = readdir(d)) != NULL) {");
-        outLine("            if (strcmp(ent->d_name, \".\") == 0 || strcmp(ent->d_name, \"..\") == 0) { continue; }");
-        outLine("            size_t slen = from_len + 1u + strlen(ent->d_name) + 1u;");
-        outLine("            size_t dlen = to_len + 1u + strlen(ent->d_name) + 1u;");
+        outLine("            if (lt_strcmp(ent->d_name, \".\") == 0 || lt_strcmp(ent->d_name, \"..\") == 0) { continue; }");
+        outLine("            size_t slen = from_len + 1u + lt_strlen(ent->d_name) + 1u;");
+        outLine("            size_t dlen = to_len + 1u + lt_strlen(ent->d_name) + 1u;");
         outLine("            char *sp = malloc(slen); char *dp = malloc(dlen);");
         outLine("            if (sp == NULL || dp == NULL) { free(sp); free(dp); closedir(d); return (" + okErrTag + "){ false, LT_ASTR(\"out of memory\") }; }");
         outLine("            snprintf(sp, slen, \"%s/%s\", from_path, ent->d_name);");
@@ -7659,7 +7659,7 @@ emitCFileBuiltinHelpers := fn(calls: Set<String>): Unit {
         outLine("    const char *prefix = lt_str_data(&prefix_s);");
         outLine("    const char *base = getenv(\"TMPDIR\");");
         outLine("    if (base == NULL || base[0] == '\\0') { base = \"/tmp\"; }");
-        outLine("    size_t blen = strlen(base);");
+        outLine("    size_t blen = lt_strlen(base);");
         outLine("    bool need_slash = blen > 0 && base[blen - 1] != '/';");
         outLine("    size_t plen = lt_str_byte_len(prefix_s);");
         outLine("    char *tmpl = malloc(blen + (need_slash ? 1 : 0) + plen + 7);");
@@ -7693,10 +7693,10 @@ emitCProcessBuiltinHelpers := fn(calls: Set<String>): Unit {
         outLine("    if (lt_argc <= 0 || lt_argv == NULL || lt_argv[0] == NULL) { return LT_ASTR(\"\"); }");
         outLine("    const char *a0 = lt_argv[0];");
         outLine("    if (a0[0] == '/') { return lt_text_from_cstr(a0); }");
-        outLine("    if (strchr(a0, '/') != NULL) {");
+        outLine("    if (lt_strchr(a0, '/') != NULL) {");
         outLine("        char *cwd = getcwd(NULL, 0);");
         outLine("        if (cwd != NULL) {");
-        outLine("            size_t clen = strlen(cwd); size_t alen = strlen(a0);");
+        outLine("            size_t clen = lt_strlen(cwd); size_t alen = lt_strlen(a0);");
         outLine("            char *joined = malloc(clen + 1u + alen + 1u);");
         outLine("            if (joined != NULL) { snprintf(joined, clen + 1u + alen + 1u, \"%s/%s\", cwd, a0); free(cwd); return lt_text_from_owned_cstr(joined); }");
         outLine("            free(cwd);");
@@ -7808,7 +7808,7 @@ emitCProcessSpawnAndTimeHelpers := fn(calls: Set<String>): Unit {
         outLine("        if (nb == NULL) { fprintf(stderr, \"MemoryFault: cannot grow capture buffer\\n\"); exit(1); }");
         outLine("        *buf = nb; *cap = ncap;");
         outLine("    }");
-        outLine("    memcpy(*buf + *len, src, n); *len += n;");
+        outLine("    lt_memcpy(*buf + *len, src, n); *len += n;");
         outLine("}");
     }
     if usesProcessSpawnBuiltins(calls) {
@@ -7822,7 +7822,7 @@ emitCProcessSpawnAndTimeHelpers := fn(calls: Set<String>): Unit {
         outLine("    int64_t args_len = lt_list_str_len(args);");
         outLine("    for (int64_t i = 0; i < env_len; i += 1) {");
         outLine("        const char *es = lt_str_data(&env_ov.data[i]);");
-        outLine("        if (strchr(es, '=') == NULL) {");
+        outLine("        if (lt_strchr(es, '=') == NULL) {");
         outLine("            size_t elen = lt_str_byte_len(env_ov.data[i]) + 40u;");
         outLine("            char *msg = malloc(elen);");
         outLine("            if (msg != NULL) { snprintf(msg, elen, \"invalid environment override: %s\", es); }");
@@ -7865,12 +7865,12 @@ emitCProcessSpawnAndTimeHelpers := fn(calls: Set<String>): Unit {
         outLine("        if (cwd[0] != '\\0' && chdir(cwd) != 0) { int e = errno; ssize_t _w = write(exec_p[1], &e, sizeof(e)); (void)_w; _exit(127); }");
         outLine("        for (int64_t i = 0; i < env_len; i += 1) {");
         outLine("            const char *es = lt_str_data(&env_ov.data[i]);");
-        outLine("            const char *eq = strchr(es, '=');");
+        outLine("            const char *eq = lt_strchr(es, '=');");
         outLine("            if (eq == es) { unsetenv(eq + 1); }");
         outLine("            else if (eq != NULL) {");
         outLine("                size_t klen = (size_t)(eq - es);");
         outLine("                char *key = malloc(klen + 1u);");
-        outLine("                if (key != NULL) { memcpy(key, es, klen); key[klen] = '\\0'; setenv(key, eq + 1, 1); free(key); }");
+        outLine("                if (key != NULL) { lt_memcpy(key, es, klen); key[klen] = '\\0'; setenv(key, eq + 1, 1); free(key); }");
         outLine("            }");
         outLine("        }");
         outLine("        execvp(command, argv);");
@@ -8206,7 +8206,7 @@ emitCProcessSpawnAndTimeHelpers := fn(calls: Set<String>): Unit {
         outLine("        lt_pool_json_append_str(&jbuf, &jlen, &jcap, results[i].err, results[i].err_len);");
         outLine("        lt_buf_append(&jbuf, &jlen, &jcap, (const uint8_t *)\",\\\"error\\\":\", 9u);");
         outLine("        const char *es = results[i].error != NULL ? results[i].error : \"\";");
-        outLine("        lt_pool_json_append_str(&jbuf, &jlen, &jcap, (const uint8_t *)es, strlen(es));");
+        outLine("        lt_pool_json_append_str(&jbuf, &jlen, &jcap, (const uint8_t *)es, lt_strlen(es));");
         outLine("        lt_buf_append(&jbuf, &jlen, &jcap, (const uint8_t *)\"}\", 1u);");
         outLine("        free(results[i].out); free(results[i].err); free(results[i].error);");
         outLine("    }");
@@ -8233,10 +8233,10 @@ emitCHostBuiltinHelpers := fn(calls: Set<String>): Unit {
     usesIntHelper(calls, "lt_c_io_write_line(");
     if needDupStr {
         outLine("static char *lt_dup_str(const char *s) {");
-        outLine("    size_t n = strlen(s);");
+        outLine("    size_t n = lt_strlen(s);");
         outLine("    char *out = malloc(n + 1);");
         outLine("    if (out == NULL) { fprintf(stderr, \"MemoryFault: cannot duplicate string\\n\"); exit(1); }");
-        outLine("    memcpy(out, s, n + 1);");
+        outLine("    lt_memcpy(out, s, n + 1);");
         outLine("    return out;");
         outLine("}");
     }
@@ -8688,23 +8688,23 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         outLine("    size_t sub_len = lt_str_byte_len(sub);");
         outLine("    const char *sd = lt_str_data(&s);");
         outLine("    const char *subd = lt_str_data(&sub);");
-        outLine("    if (pos == 0) { return sub_len <= sbl && (sub_len == 0u || memcmp(sd, subd, sub_len) == 0); }");
+        outLine("    if (pos == 0) { return sub_len <= sbl && (sub_len == 0u || lt_memcmp(sd, subd, sub_len) == 0); }");
         outLine("    if (lt_str_cp_len_known(s) == (int64_t)sbl) {");
         outLine("        if (pos > (int64_t)sbl) { return false; }");
         outLine("        if (sub_len == 0u) { return true; }");
-        outLine("        return (size_t)pos + sub_len <= sbl && memcmp(sd + pos, subd, sub_len) == 0;");
+        outLine("        return (size_t)pos + sub_len <= sbl && lt_memcmp(sd + pos, subd, sub_len) == 0;");
         outLine("    }");
         outLine("    if (!lt_str_is_ext(s)) {");
         outLine("        bool ok = false; size_t b = lt_utf8_byte_at(s, pos, true, &ok);");
-        outLine("        return ok && b + sub_len <= sbl && (sub_len == 0u || memcmp(sd + b, subd, sub_len) == 0);");
+        outLine("        return ok && b + sub_len <= sbl && (sub_len == 0u || lt_memcmp(sd + b, subd, sub_len) == 0);");
         outLine("    }");
         outLine("    lt_utf8_meta *m = lt_utf8_get_meta(s);");
         outLine("    if (pos > m->cp_len) { return false; }");
         outLine("    if (sub_len == 0u) { return true; }");
-        outLine("    if (m->ascii) { return (size_t)pos + sub_len <= m->byte_len && memcmp(m->s + pos, subd, sub_len) == 0; }");
+        outLine("    if (m->ascii) { return (size_t)pos + sub_len <= m->byte_len && lt_memcmp(m->s + pos, subd, sub_len) == 0; }");
         outLine("    bool ok = false;");
         outLine("    size_t b = lt_utf8_byte_at(s, pos, true, &ok);");
-        outLine("    return ok && b + sub_len <= m->byte_len && memcmp(m->s + b, subd, sub_len) == 0;");
+        outLine("    return ok && b + sub_len <= m->byte_len && lt_memcmp(m->s + b, subd, sub_len) == 0;");
         outLine("}");
     }
     if usesIntHelper(calls, "lt_c_text_word_at(") {
@@ -8716,14 +8716,14 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         outLine("    if (lt_str_cp_len_known(s) == (int64_t)sbl) {");
         outLine("        if (pos < 0 || pos > (int64_t)sbl) { return false; }");
         outLine("        size_t b = (size_t)pos;");
-        outLine("        if (b + wlen > sbl || (wlen > 0u && memcmp(sd + b, wd, wlen) != 0)) { return false; }");
+        outLine("        if (b + wlen > sbl || (wlen > 0u && lt_memcmp(sd + b, wd, wlen) != 0)) { return false; }");
         outLine("        if (b + wlen >= sbl) { return true; }");
         outLine("        unsigned char c = (unsigned char)sd[b + wlen];");
         outLine("        return !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_');");
         outLine("    }");
         outLine("    if (!lt_str_is_ext(s)) {");
         outLine("        bool ok = false; size_t b = lt_utf8_byte_at(s, pos, true, &ok); if (!ok) { return false; }");
-        outLine("        if (b + wlen > sbl || (wlen > 0u && memcmp(sd + b, wd, wlen) != 0)) { return false; }");
+        outLine("        if (b + wlen > sbl || (wlen > 0u && lt_memcmp(sd + b, wd, wlen) != 0)) { return false; }");
         outLine("        if (b + wlen >= sbl) { return true; }");
         outLine("        unsigned char c = (unsigned char)sd[b + wlen];");
         outLine("        if (c < 0x80u) { return !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'); }");
@@ -8735,7 +8735,7 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         outLine("    size_t b = 0u;");
         outLine("    if (m->ascii) { b = (size_t)pos; }");
         outLine("    else { bool ok = false; b = lt_utf8_byte_at(s, pos, true, &ok); if (!ok) { return false; } }");
-        outLine("    if (b + wlen > m->byte_len || (wlen > 0u && memcmp(m->s + b, wd, wlen) != 0)) { return false; }");
+        outLine("    if (b + wlen > m->byte_len || (wlen > 0u && lt_memcmp(m->s + b, wd, wlen) != 0)) { return false; }");
         outLine("    if (b + wlen >= m->byte_len) { return true; }");
         outLine("    unsigned char c = (unsigned char)m->s[b + wlen];");
         outLine("    if (c < 0x80u) {");
@@ -8758,16 +8758,16 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         outLine("        if (nbl == 0u) { return start; }");
         outLine("        if ((size_t)start + nbl > sbl) { return -1; }");
         outLine("        if (nbl == 1u) {");
-        outLine("            const char *f = memchr(sd + start, (unsigned char)nd[0], sbl - (size_t)start);");
+        outLine("            const char *f = lt_memchr(sd + start, (unsigned char)nd[0], sbl - (size_t)start);");
         outLine("            return f == NULL ? -1 : (int64_t)(f - sd);");
         outLine("        }");
-        outLine("        const char *found = strstr(sd + start, nd);");
+        outLine("        const char *found = lt_strstr(sd + start, nd);");
         outLine("        return found == NULL ? -1 : (int64_t)(found - sd);");
         outLine("    }");
         outLine("    if (!lt_str_is_ext(s)) {");
         outLine("        bool ok = false; size_t b = lt_utf8_byte_at(s, start, true, &ok); if (!ok) { return -1; }");
         outLine("        if (nbl == 0u) { return start; }");
-        outLine("        const char *found = (nbl == 1u) ? (const char *)memchr(sd + b, (unsigned char)nd[0], sbl - b) : strstr(sd + b, nd);");
+        outLine("        const char *found = (nbl == 1u) ? (const char *)lt_memchr(sd + b, (unsigned char)nd[0], sbl - b) : lt_strstr(sd + b, nd);");
         outLine("        if (found == NULL) { return -1; }");
         outLine("        size_t target_b = (size_t)(found - sd); int64_t cp = start;");
         outLine("        while (b < target_b) { b += lt_utf8_step(sd, b, sbl); cp += 1; }");
@@ -8779,16 +8779,16 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         outLine("    if (m->ascii) {");
         outLine("        if ((size_t)start + nbl > m->byte_len) { return -1; }");
         outLine("        if (nbl == 1u) {");
-        outLine("            const char *f = memchr(m->s + start, (unsigned char)nd[0], m->byte_len - (size_t)start);");
+        outLine("            const char *f = lt_memchr(m->s + start, (unsigned char)nd[0], m->byte_len - (size_t)start);");
         outLine("            return f == NULL ? -1 : (int64_t)(f - m->s);");
         outLine("        }");
-        outLine("        const char *found = strstr(m->s + start, nd);");
+        outLine("        const char *found = lt_strstr(m->s + start, nd);");
         outLine("        return found == NULL ? -1 : (int64_t)(found - m->s);");
         outLine("    }");
         outLine("    bool ok = false;");
         outLine("    size_t b = lt_utf8_byte_at(s, start, true, &ok);");
         outLine("    if (!ok) { return -1; }");
-        outLine("    const char *found = (nbl == 1u) ? (const char *)memchr(m->s + b, (unsigned char)nd[0], m->byte_len - b) : strstr(m->s + b, nd);");
+        outLine("    const char *found = (nbl == 1u) ? (const char *)lt_memchr(m->s + b, (unsigned char)nd[0], m->byte_len - b) : lt_strstr(m->s + b, nd);");
         outLine("    if (found == NULL) { return -1; }");
         outLine("    size_t target_b = (size_t)(found - m->s);");
         outLine("    int64_t cp = start;");
@@ -8815,18 +8815,18 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         outLine("    if (total <= 14u) {");
         outLine("        lt_str r = LT_EMPTY_STR; size_t pos = 0u;");
         outLine("        for (int64_t i = 0; i < vlen; i += 1) {");
-        outLine("            if (i > 0 && sep_len > 0u) { memcpy(r.sso.buf + pos, sep_d, sep_len); pos += sep_len; }");
+        outLine("            if (i > 0 && sep_len > 0u) { lt_memcpy(r.sso.buf + pos, sep_d, sep_len); pos += sep_len; }");
         outLine("            size_t n = lt_str_byte_len(values.data[i]);");
-        outLine("            if (n > 0u) { memcpy(r.sso.buf + pos, lt_str_data(&values.data[i]), n); pos += n; }");
+        outLine("            if (n > 0u) { lt_memcpy(r.sso.buf + pos, lt_str_data(&values.data[i]), n); pos += n; }");
         outLine("        }");
         outLine("        r.sso.tag = (uint8_t)total; return r;");
         outLine("    }");
         outLine("    char *out = lt_str_alloc(total + 1u);");
         outLine("    size_t pos = 0u;");
         outLine("    for (int64_t i = 0; i < vlen; i += 1) {");
-        outLine("        if (i > 0 && sep_len > 0u) { memcpy(out + pos, sep_d, sep_len); pos += sep_len; }");
+        outLine("        if (i > 0 && sep_len > 0u) { lt_memcpy(out + pos, sep_d, sep_len); pos += sep_len; }");
         outLine("        size_t n = lt_str_byte_len(values.data[i]);");
-        outLine("        if (n > 0u) { memcpy(out + pos, lt_str_data(&values.data[i]), n); pos += n; }");
+        outLine("        if (n > 0u) { lt_memcpy(out + pos, lt_str_data(&values.data[i]), n); pos += n; }");
         outLine("    }");
         outLine("    out[pos] = '\\0';");
         outLine("    return (lt_str){ .ext = { .data = out, .byte_len = (uint32_t)total, .meta = lt_str_pack_meta(cp_known ? total_cp : -1) } };");
@@ -8865,7 +8865,7 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
     if usesIntHelper(calls, "lt_c_text_ends_with(") {
         outLine("static bool lt_c_text_ends_with(lt_str s, lt_str suf) {");
         outLine("    size_t sl = lt_str_byte_len(s); size_t sufl = lt_str_byte_len(suf);");
-        outLine("    return sufl <= sl && (sufl == 0u || memcmp(lt_str_data(&s) + (sl - sufl), lt_str_data(&suf), sufl) == 0);");
+        outLine("    return sufl <= sl && (sufl == 0u || lt_memcmp(lt_str_data(&s) + (sl - sufl), lt_str_data(&suf), sufl) == 0);");
         outLine("}");
     }
     if usesIntHelper(calls, "lt_c_text_repeat(") {
@@ -8876,11 +8876,11 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         outLine("    const char *sd = lt_str_data(&s);");
         outLine("    if (total <= 14u) {");
         outLine("        lt_str r = LT_EMPTY_STR;");
-        outLine("        for (int64_t i = 0; i < count; i += 1) { memcpy(r.sso.buf + (size_t)i * sl, sd, sl); }");
+        outLine("        for (int64_t i = 0; i < count; i += 1) { lt_memcpy(r.sso.buf + (size_t)i * sl, sd, sl); }");
         outLine("        r.sso.tag = (uint8_t)total; return r;");
         outLine("    }");
         outLine("    char *out = lt_str_alloc(total + 1u);");
-        outLine("    for (int64_t i = 0; i < count; i += 1) { memcpy(out + (size_t)i * sl, sd, sl); }");
+        outLine("    for (int64_t i = 0; i < count; i += 1) { lt_memcpy(out + (size_t)i * sl, sd, sl); }");
         outLine("    out[total] = '\\0';");
         outLine("    int64_t known = lt_str_cp_len_known(s);");
         outLine("    int64_t cp = known >= 0 ? (known * count) : -1;");
@@ -8893,8 +8893,8 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         outLine("    if (nl == 0u) { return true; }");
         outLine("    if (nl > sl) { return false; }");
         outLine("    const char *sd = lt_str_data(&s); const char *nd = lt_str_data(&needle);");
-        outLine("    if (nl == 1u) { return memchr(sd, (unsigned char)nd[0], sl) != NULL; }");
-        outLine("    return strstr(sd, nd) != NULL;");
+        outLine("    if (nl == 1u) { return lt_memchr(sd, (unsigned char)nd[0], sl) != NULL; }");
+        outLine("    return lt_strstr(sd, nd) != NULL;");
         outLine("}");
     }
     if usesIntHelper(calls, "lt_c_text_to_lower(") {
@@ -9095,7 +9095,7 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         outLine("    uint8_t *buf = bl > 0u ? malloc(bl) : NULL;");
         outLine("    if (bl > 0u) {");
         outLine("        if (buf == NULL) { fprintf(stderr, \"MemoryFault: cannot allocate buffer reader\\n\"); exit(1); }");
-        outLine("        memcpy(buf, lt_str_data(&text), bl);");
+        outLine("        lt_memcpy(buf, lt_str_data(&text), bl);");
         outLine("    }");
         outLine("    lt_stream_entry e = { 2, -1, buf, (int64_t)bl, (int64_t)bl, 0, false, false, \"\" };");
         outLine("    return (" + shTag + "){ LT_ASTR(\"buffer\"), lt_alloc_stream(e) };");
@@ -9105,7 +9105,7 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         outLine("static bool lt_c_io_read_all_raw(" + shTag + " reader, uint8_t **out_buf, size_t *out_len, const char **out_err) {");
         outLine("    *out_buf = NULL; *out_len = 0u; *out_err = \"\";");
         outLine("    int fd = -1; lt_stream_entry *e = NULL;");
-        outLine("    if (strcmp(lt_text_cstr(reader." + fKind + "), \"stdin\") == 0 && reader." + fHandle + " == 0) {");
+        outLine("    if (lt_strcmp(lt_text_cstr(reader." + fKind + "), \"stdin\") == 0 && reader." + fHandle + " == 0) {");
         outLine("        if (lt_stdin_err[0] != '\\0') { *out_err = lt_stdin_err; return false; }");
         outLine("        if (lt_stdin_eof) { return true; }");
         outLine("        fd = 0;");
@@ -9121,7 +9121,7 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         outLine("            if (avail <= 0) { e->eof = true; return true; }");
         outLine("            uint8_t *buf = malloc((size_t)avail + 1u);");
         outLine("            if (buf == NULL) { fprintf(stderr, \"MemoryFault: cannot allocate read buffer\\n\"); exit(1); }");
-        outLine("            memcpy(buf, e->buf + e->pos, (size_t)avail);");
+        outLine("            lt_memcpy(buf, e->buf + e->pos, (size_t)avail);");
         outLine("            e->pos = e->len; e->eof = true;");
         outLine("            *out_buf = buf; *out_len = (size_t)avail;");
         outLine("            return true;");
@@ -9170,7 +9170,7 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         lineTag := frontend.cStructTag("(ok:Bool,line:String,eof:Bool,error:String)");
         outLine("static " + lineTag + " lt_c_io_read_line(" + shTag + " reader) {");
         outLine("    int fd = -1; lt_stream_entry *e = NULL;");
-        outLine("    if (strcmp(lt_text_cstr(reader." + fKind + "), \"stdin\") == 0 && reader." + fHandle + " == 0) {");
+        outLine("    if (lt_strcmp(lt_text_cstr(reader." + fKind + "), \"stdin\") == 0 && reader." + fHandle + " == 0) {");
         outLine("        if (lt_stdin_err[0] != '\\0') { return (" + lineTag + "){ false, LT_ASTR(\"\"), false, lt_text_from_cstr(lt_stdin_err) }; }");
         outLine("        if (lt_stdin_eof) { return (" + lineTag + "){ true, LT_ASTR(\"\"), true, LT_ASTR(\"\") }; }");
         outLine("        fd = 0;");
@@ -9184,7 +9184,7 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         outLine("        if (e->kind == 2) {");
         outLine("            if (e->pos >= e->len) { e->eof = true; return (" + lineTag + "){ true, LT_ASTR(\"\"), true, LT_ASTR(\"\") }; }");
         outLine("            const uint8_t *start = e->buf + e->pos; size_t rem = (size_t)(e->len - e->pos);");
-        outLine("            const uint8_t *nl = memchr(start, '\\n', rem);");
+        outLine("            const uint8_t *nl = lt_memchr(start, '\\n', rem);");
         outLine("            size_t line_len = nl != NULL ? (size_t)(nl - start) : rem;");
         outLine("            if (nl != NULL) { e->pos += (int64_t)line_len + 1; if (line_len > 0u && start[line_len - 1u] == '\\r') { line_len -= 1u; } }");
         outLine("            else { e->pos = e->len; e->eof = true; }");
@@ -9193,7 +9193,7 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         outLine("            if (!lt_c_utf8_validate_buf(start, line_len, &cp, &uerr)) { return (" + lineTag + "){ false, LT_ASTR(\"\"), false, lt_text_from_cstr(uerr) }; }");
         outLine("            char *out = malloc(line_len + 1u);");
         outLine("            if (out == NULL) { fprintf(stderr, \"MemoryFault: cannot allocate line\\n\"); exit(1); }");
-        outLine("            memcpy(out, start, line_len); out[line_len] = '\\0';");
+        outLine("            lt_memcpy(out, start, line_len); out[line_len] = '\\0';");
         outLine("            return (" + lineTag + "){ true, lt_text_from_buf(out, line_len, cp), false, LT_ASTR(\"\") };");
         outLine("        }");
         outLine("        fd = e->fd;");
@@ -9222,8 +9222,8 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         okErrTag := frontend.cStructTag("(ok:Bool,error:String)");
         outLine("static " + okErrTag + " lt_c_io_write_str_raw(" + shTag + " writer, lt_str text, bool add_nl) {");
         outLine("    int target_fd = -1; lt_stream_entry *e = NULL;");
-        outLine("    if (strcmp(lt_text_cstr(writer." + fKind + "), \"stdout\") == 0 && writer." + fHandle + " == 1) { target_fd = 1; }");
-        outLine("    else if (strcmp(lt_text_cstr(writer." + fKind + "), \"stderr\") == 0 && writer." + fHandle + " == 2) { target_fd = 2; }");
+        outLine("    if (lt_strcmp(lt_text_cstr(writer." + fKind + "), \"stdout\") == 0 && writer." + fHandle + " == 1) { target_fd = 1; }");
+        outLine("    else if (lt_strcmp(lt_text_cstr(writer." + fKind + "), \"stderr\") == 0 && writer." + fHandle + " == 2) { target_fd = 2; }");
         outLine("    else {");
         outLine("        e = lt_lookup_stream(writer." + fHandle + ");");
         outLine("        if (e == NULL) { return (" + okErrTag + "){ false, LT_ASTR(\"invalid writer handle\") }; }");
@@ -9242,7 +9242,7 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         outLine("                    if (e->buf == NULL) { fprintf(stderr, \"MemoryFault: cannot grow buffer writer\\n\"); exit(1); }");
         outLine("                    e->cap = ncap;");
         outLine("                }");
-        outLine("                if (tlen > 0u) { memcpy(e->buf + e->len, td, tlen); e->len += (int64_t)tlen; }");
+        outLine("                if (tlen > 0u) { lt_memcpy(e->buf + e->len, td, tlen); e->len += (int64_t)tlen; }");
         outLine("                if (add_nl) { e->buf[e->len++] = (uint8_t)'\\n'; }");
         outLine("            }");
         outLine("            return (" + okErrTag + "){ true, LT_ASTR(\"\") };");
@@ -9304,7 +9304,7 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
                 outLine("    int64_t n = " + u8ListType + "_len(*dst);");
                 outLine("    if (LT_UNLIKELY(offset < 0 || length < 0 || length > n || offset > n - length)) { lt_bound_fault(0u, \"fillBytes range out of bounds\"); }");
             }
-            outLine("    if (length > 0) { memset(dst->data + offset, (int)value, (size_t)length); }");
+            outLine("    if (length > 0) { lt_memset(dst->data + offset, (int)value, (size_t)length); }");
             outLine("}");
         }
         if usesIntHelper(calls, "lt_c_list_copy_bytes(") {
@@ -9314,7 +9314,7 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
                 outLine("    int64_t sn = " + u8ListType + "_len(src);");
                 outLine("    if (LT_UNLIKELY(dst_off < 0 || src_off < 0 || length < 0 || length > dn || dst_off > dn - length || length > sn || src_off > sn - length)) { lt_bound_fault(0u, \"copyBytes range out of bounds\"); }");
             }
-            outLine("    if (length > 0) { memmove(dst->data + dst_off, src.data + src_off, (size_t)length); }");
+            outLine("    if (length > 0) { lt_memmove(dst->data + dst_off, src.data + src_off, (size_t)length); }");
             outLine("}");
         }
         if usesIntHelper(calls, "lt_c_list_index_of_byte(") {
@@ -9322,7 +9322,7 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
             outLine("    int64_t n = " + u8ListType + "_len(values);");
             outLine("    int64_t s = start < 0 ? 0 : start;");
             outLine("    if (s >= n) { return -1; }");
-            outLine("    const void *p = memchr(values.data + s, (int)needle, (size_t)(n - s));");
+            outLine("    const void *p = lt_memchr(values.data + s, (int)needle, (size_t)(n - s));");
             outLine("    return p == NULL ? -1 : (int64_t)((const uint8_t *)p - values.data);");
             outLine("}");
         }
@@ -9352,11 +9352,11 @@ emitCVmArenaHelpers := fn(calls: Set<String>): Unit {
     outLine("    for (int i = 0; i < 256; i += 1) {");
     outLine("        if (!lt_vm_user_slots[i].active) {");
     outLine("            lt_vm_user_slot *s = &lt_vm_user_slots[i];");
-    outLine("            memset(&s->arena, 0, sizeof(s->arena));");
+    outLine("            lt_memset(&s->arena, 0, sizeof(s->arena));");
     outLine("            s->cap = (size_t)cap_bytes;");
     outLine("            s->base = (uint8_t *)lt_vm_arena_alloc(&s->arena, 8u, s->cap);");
     outLine("#if defined(LITE_ALLOC_SYSTEM)");
-    outLine("            memset(s->base, 0, s->cap);");
+    outLine("            lt_memset(s->base, 0, s->cap);");
     outLine("#endif");
     outLine("            s->active = true;");
     outLine("            return (int64_t)(i + 1);");
@@ -9514,7 +9514,7 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
     outLine("    lt_tl_ctx.heap_allocs += 1;");
     outLine("    if (s->pixels != NULL) {");
     outLine("        int cw = s->w < nw ? s->w : nw; int ch = s->h < nh ? s->h : nh;");
-    outLine("        for (int row = 0; row < ch; row += 1) memcpy(nb + (size_t)row * (size_t)nw * 4u, s->pixels + (size_t)row * (size_t)s->w * 4u, (size_t)cw * 4u);");
+    outLine("        for (int row = 0; row < ch; row += 1) lt_memcpy(nb + (size_t)row * (size_t)nw * 4u, s->pixels + (size_t)row * (size_t)s->w * 4u, (size_t)cw * 4u);");
     outLine("        free(s->pixels);");
     outLine("        lt_tl_ctx.live_bytes -= (int64_t)s->pixels_bytes;");
     outLine("    }");
@@ -9547,13 +9547,13 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
     outLine("    int w = width > 0 ? (int)width : 1; int h = height > 0 ? (int)height : 1;");
     outLine("    int slot = -1; for (int i = 0; i < 16; i += 1) { if (lt_canvas_slots[i].pixels == NULL) { slot = i; break; } }");
     outLine("    if (slot < 0) return (" + surfTag + "){ .f_handle = 0 };");
-    outLine("    lt_canvas_state *s = &lt_canvas_slots[slot]; memset(s, 0, sizeof(*s));");
+    outLine("    lt_canvas_state *s = &lt_canvas_slots[slot]; lt_memset(s, 0, sizeof(*s));");
     outLine("    s->w = w; s->h = h; s->x = 120; s->y = 120; s->fullscreen = false; s->open = true; s->last_ms = lt_canvas_now_ms(); s->frame_start_ns = lt_canvas_now_ns(); s->target_fps = 60.0;");
     outLine("    s->pixels_bytes = (size_t)w * (size_t)h * 4u;");
     outLine("    s->pixels = calloc(s->pixels_bytes, 1u);");
     outLine("    if (s->pixels != NULL) { lt_tl_ctx.heap_allocs += 1; lt_tl_ctx.live_bytes += (int64_t)s->pixels_bytes; }");
     outLine("    const char *hl = getenv(\"LITE_CANVAS_HEADLESS\");");
-    outLine("    s->headless = (hl != NULL && strcmp(hl, \"1\") == 0);");
+    outLine("    s->headless = (hl != NULL && lt_strcmp(hl, \"1\") == 0);");
     outLine("#if defined(__APPLE__) && !defined(LITE_CANVAS_NO_GUI)");
     outLine("    if (!s->headless) {");
     outLine("        lt_cocoa_init();");
@@ -9582,7 +9582,7 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
     outLine("}");
     outLine("LT_INLINE bool lt_keyset_has(const char list[32][16], int count, const char *k) {");
     outLine("    if (k == NULL || k[0] == '\\0') return false;");
-    outLine("    for (int i = 0; i < count; i += 1) { if (strcmp(list[i], k) == 0) return true; }");
+    outLine("    for (int i = 0; i < count; i += 1) { if (lt_strcmp(list[i], k) == 0) return true; }");
     outLine("    return false;");
     outLine("}");
     outLine("LT_INLINE void lt_keyset_add(char list[32][16], int *count, const char *k) {");
@@ -9592,7 +9592,7 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
     outLine("LT_INLINE void lt_keyset_remove(char list[32][16], int *count, const char *k) {");
     outLine("    if (k == NULL || k[0] == '\\0') return;");
     outLine("    for (int i = 0; i < *count; i += 1) {");
-    outLine("        if (strcmp(list[i], k) == 0) { if (i != *count - 1) memcpy(list[i], list[*count - 1], 16u); *count -= 1; return; }");
+    outLine("        if (lt_strcmp(list[i], k) == 0) { if (i != *count - 1) lt_memcpy(list[i], list[*count - 1], 16u); *count -= 1; return; }");
     outLine("    }");
     outLine("}");
     outLine("LT_INLINE void lt_map_cocoa_key(const char *u, char out[16]) {");
@@ -9649,12 +9649,12 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
     outLine("    for (int i = 0; i < s->keys_down_n; i += 1) { if (!lt_keyset_has(s->keys_prev, s->keys_prev_n, s->keys_down[i])) lt_keyset_add(s->keys_pressed, &s->keys_pressed_n, s->keys_down[i]); }");
     outLine("    if (s->key[0] != '\\0' && !lt_keyset_has(s->keys_prev, s->keys_prev_n, s->key)) lt_keyset_add(s->keys_pressed, &s->keys_pressed_n, s->key);");
     outLine("    for (int i = 0; i < s->keys_prev_n; i += 1) { if (!lt_keyset_has(s->keys_down, s->keys_down_n, s->keys_prev[i])) lt_keyset_add(s->keys_released, &s->keys_released_n, s->keys_prev[i]); }");
-    outLine("    memcpy(s->keys_prev, s->keys_down, sizeof(s->keys_prev)); s->keys_prev_n = s->keys_down_n;");
+    outLine("    lt_memcpy(s->keys_prev, s->keys_down, sizeof(s->keys_prev)); s->keys_prev_n = s->keys_down_n;");
     outLine("    s->ppressed = s->pdown && !s->prev_pdown; s->preleased = !s->pdown && s->prev_pdown; s->prev_pdown = s->pdown;");
     outLine("    s->wheel_y = s->pending_wheel_y; s->pending_wheel_y = 0.0;");
     outLine("    if (!lt_tl_ctx.in_frame && lt_tl_ctx.temp.mark_n == 0 && s->auto_frame_mark == 0) { s->auto_frame_mark = lt_str_slab_mark(); }");
-    outLine("    memcpy(s->key_out, s->key, 16);");
-    outLine("    size_t klen = s->key_out[0] ? strlen(s->key_out) : 0u;");
+    outLine("    lt_memcpy(s->key_out, s->key, 16);");
+    outLine("    size_t klen = s->key_out[0] ? lt_strlen(s->key_out) : 0u;");
     outLine("    lt_str ks = klen > 0u ? lt_str_make(s->key_out, klen, (int64_t)klen) : LT_EMPTY_STR;");
     outLine("    return (" + inpTag + "){ .f_open = s->open, .f_width = s->w, .f_height = s->h, .f_pointerX = s->px, .f_pointerY = s->py, .f_pointerDown = s->pdown, .f_key = ks, .f_deltaMs = dt };");
     outLine("}");
@@ -9700,7 +9700,7 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
     if usesIntHelper(calls, "lite$extraCanvasVitals(") {
         outLine("LT_INLINE " + vitTag + " lt_canvas_vitals(" + surfTag + " surf) {");
         outLine("    lt_canvas_state *s = lt_canvas_get(surf.f_handle);");
-        outLine("    struct rusage ru; memset(&ru, 0, sizeof(ru)); getrusage(RUSAGE_SELF, &ru);");
+        outLine("    struct rusage ru; lt_memset(&ru, 0, sizeof(ru)); getrusage(RUSAGE_SELF, &ru);");
         outLine("    double cpu_ms = (double)ru.ru_utime.tv_sec * 1000.0 + (double)ru.ru_utime.tv_usec / 1000.0 + (double)ru.ru_stime.tv_sec * 1000.0 + (double)ru.ru_stime.tv_usec / 1000.0;");
         outLine("    int64_t rss = 0;");
         outLine("#if defined(__APPLE__)");
@@ -9762,7 +9762,7 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
     outLine("    if (!s->headless && s->win != NULL) { ((void (*)(id, SEL))objc_msgSend)((id)s->win, sel_registerName(\"close\")); }");
     outLine("#endif");
     outLine("    if (s->pixels != NULL) { lt_tl_ctx.live_bytes -= (int64_t)s->pixels_bytes; free(s->pixels); }");
-    outLine("    memset(s, 0, sizeof(*s));");
+    outLine("    lt_memset(s, 0, sizeof(*s));");
     outLine("}");
     if usesIntHelper(calls, "lite$extraCanvasRun(") {
         runFnTag := frontend.cFnTag("fn(:" + inpKind + "):Bool");
@@ -9877,7 +9877,7 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
         outLine("LT_INLINE void lt_png_u32(uint8_t *p, uint32_t v) { p[0]=(uint8_t)(v>>24); p[1]=(uint8_t)(v>>16); p[2]=(uint8_t)(v>>8); p[3]=(uint8_t)v; }");
         outLine("LT_INLINE bool lt_png_chunk(FILE *f, const char *tag, const uint8_t *data, size_t len) {");
         outLine("    uint8_t *buf = malloc(4u + len); if (!buf) return false;");
-        outLine("    memcpy(buf, tag, 4u); if (len > 0) memcpy(buf + 4u, data, len);");
+        outLine("    lt_memcpy(buf, tag, 4u); if (len > 0) lt_memcpy(buf + 4u, data, len);");
         outLine("    uint8_t hdr[4], crc[4]; lt_png_u32(hdr, (uint32_t)len); lt_png_u32(crc, lt_png_crc(buf, 4u + len));");
         outLine("    bool ok = fwrite(hdr, 1, 4, f) == 4 && fwrite(buf, 1, 4u + len, f) == 4u + len && fwrite(crc, 1, 4, f) == 4;");
         outLine("    free(buf); return ok;");
@@ -9891,7 +9891,7 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
         outLine("    uint8_t ihdr[13] = {0}; lt_png_u32(ihdr, (uint32_t)s->w); lt_png_u32(ihdr + 4, (uint32_t)s->h); ihdr[8] = 8; ihdr[9] = 6;");
         outLine("    size_t stride = 1u + (size_t)s->w * 4u; size_t raw_len = (size_t)s->h * stride;");
         outLine("    uint8_t *raw = malloc(raw_len); if (!raw) { fclose(f); return (" + okErrTag + "){ .f_ok = false, .f_error = LT_ASTR(\"out of memory\") }; }");
-        outLine("    for (int y = 0; y < s->h; y += 1) { raw[(size_t)y * stride] = 0; memcpy(raw + (size_t)y * stride + 1u, s->pixels + (size_t)y * (size_t)s->w * 4u, (size_t)s->w * 4u); }");
+        outLine("    for (int y = 0; y < s->h; y += 1) { raw[(size_t)y * stride] = 0; lt_memcpy(raw + (size_t)y * stride + 1u, s->pixels + (size_t)y * (size_t)s->w * 4u, (size_t)s->w * 4u); }");
         outLine("    size_t blocks = (raw_len + 65534u) / 65535u; if (blocks == 0) blocks = 1;");
         outLine("    size_t zlen = 2u + raw_len + blocks * 5u + 4u;");
         outLine("    uint8_t *z = malloc(zlen); if (!z) { free(raw); fclose(f); return (" + okErrTag + "){ .f_ok = false, .f_error = LT_ASTR(\"out of memory\") }; }");
@@ -9903,7 +9903,7 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
         outLine("        bool last = (off + chunk >= raw_len);");
         outLine("        z[zp++] = last ? 1u : 0u; z[zp++] = (uint8_t)(chunk & 255u); z[zp++] = (uint8_t)((chunk >> 8) & 255u);");
         outLine("        uint16_t nlen = (uint16_t)(~chunk); z[zp++] = (uint8_t)(nlen & 255u); z[zp++] = (uint8_t)((nlen >> 8) & 255u);");
-        outLine("        if (chunk > 0) { memcpy(z + zp, raw + off, chunk); zp += chunk; }");
+        outLine("        if (chunk > 0) { lt_memcpy(z + zp, raw + off, chunk); zp += chunk; }");
         outLine("        off += chunk; if (raw_len == 0) break;");
         outLine("    }");
         outLine("    lt_png_u32(z + zp, (a2 << 16) | a1); zp += 4u;");
@@ -9930,10 +9930,10 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
         outLine("    uint32_t data_bytes = samples * 2u;");
         outLine("    uint8_t *wav = malloc(44u + data_bytes);");
         outLine("    if (!wav) return;");
-        outLine("    memcpy(wav, \"RIFF\", 4u); lt_wav_u32(wav + 4u, 36u + data_bytes); memcpy(wav + 8u, \"WAVEfmt \", 8u);");
+        outLine("    lt_memcpy(wav, \"RIFF\", 4u); lt_wav_u32(wav + 4u, 36u + data_bytes); lt_memcpy(wav + 8u, \"WAVEfmt \", 8u);");
         outLine("    lt_wav_u32(wav + 16u, 16u); lt_wav_u16(wav + 20u, 1u); lt_wav_u16(wav + 22u, 1u);");
         outLine("    lt_wav_u32(wav + 24u, sr); lt_wav_u32(wav + 28u, sr * 2u); lt_wav_u16(wav + 32u, 2u); lt_wav_u16(wav + 34u, 16u);");
-        outLine("    memcpy(wav + 36u, \"data\", 4u); lt_wav_u32(wav + 40u, data_bytes);");
+        outLine("    lt_memcpy(wav + 36u, \"data\", 4u); lt_wav_u32(wav + 40u, data_bytes);");
         outLine("    double amp = ((double)volume / 100.0) * 12000.0;");
         outLine("    double phase_inc = 6.28318530717958647692 * (double)freq / (double)sr;");
         outLine("    uint32_t fade = samples < 440u ? (samples / 2u) : 220u;");
@@ -10052,7 +10052,7 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
         outLine("}");
     }
     if usesIntHelper(calls, "lite$extraCanvasDestroyTexture(") {
-        outLine("LT_INLINE void lt_canvas_destroy_texture(" + texTag + " tex) { lt_texture_state *t = lt_texture_get(tex.f_handle); if (!t) return; if (t->pixels != NULL) { lt_tl_ctx.live_bytes -= (int64_t)t->pixels_bytes; free(t->pixels); } memset(t, 0, sizeof(*t)); }");
+        outLine("LT_INLINE void lt_canvas_destroy_texture(" + texTag + " tex) { lt_texture_state *t = lt_texture_get(tex.f_handle); if (!t) return; if (t->pixels != NULL) { lt_tl_ctx.live_bytes -= (int64_t)t->pixels_bytes; free(t->pixels); } lt_memset(t, 0, sizeof(*t)); }");
     }
     if usesIntHelper(calls, "lite$extraCanvasScratchMark(") {
         outLine("LT_INLINE int64_t lt_canvas_scratch_mark(void) { return lt_str_slab_mark(); }");
@@ -10787,8 +10787,13 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     if hasFnCtxParams or hasFloatNicheEnum or usesAnyListBounds(calls, config) or usesIntDivision(calls) or usesStringConcat(calls) or usesIntArithmetic(calls) or floatValues or hasUnreachable or hasExit or usesTextPrimitives(calls) or hasInput or hasAnyList or hasPosixHost or hasUnicodeHost or hasSoftBuiltins or hasHoistedFns or hasExtraCanvas or usesRuntimeCtx or usesIntHelper(calls, "calloc(") { outLine("#include <stdlib.h>"); }
     if hasInputInt or hasPosixHost or usesIntHelper(calls, "lt_c_text_to_int(") { outLine("#include <errno.h>"); }
     outLine("#include <inttypes.h>");
+    outLine("#include <stdint.h>");
     outLine("#include <stdbool.h>");
-    outLine("#include <string.h>");
+    outLine("#include <stddef.h>");
+    outLine("#include <stdalign.h>");
+    if hasPosixHost or usesCIoSoft(calls) {
+        outLine("#include <string.h>");
+    }
     var hasStrMapOrSet := false;
     var hasAnyPackedStruct := false;
     loop orderedEntries as oe {
@@ -10843,6 +10848,94 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     outLine("#else");
     outLine("#define LT_THREAD_LOCAL static _Thread_local");
     outLine("#endif");
+    outLine("LT_INLINE void *lt_memcpy(void *dst, const void *src, size_t n) {");
+    outLine("#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__)");
+    outLine("    return n > 0u ? __builtin_memcpy(dst, src, n) : dst;");
+    outLine("#else");
+    outLine("    unsigned char *d = (unsigned char *)dst;");
+    outLine("    const unsigned char *s = (const unsigned char *)src;");
+    outLine("    for (size_t i = 0u; i < n; i += 1u) { d[i] = s[i]; }");
+    outLine("    return dst;");
+    outLine("#endif");
+    outLine("}");
+    outLine("LT_INLINE void *lt_memmove(void *dst, const void *src, size_t n) {");
+    outLine("#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__)");
+    outLine("    return n > 0u ? __builtin_memmove(dst, src, n) : dst;");
+    outLine("#else");
+    outLine("    unsigned char *d = (unsigned char *)dst;");
+    outLine("    const unsigned char *s = (const unsigned char *)src;");
+    outLine("    if (d == s || n == 0u) { return dst; }");
+    outLine("    if ((uintptr_t)d < (uintptr_t)s) {");
+    outLine("        for (size_t i = 0u; i < n; i += 1u) { d[i] = s[i]; }");
+    outLine("    } else {");
+    outLine("        for (size_t i = n; i > 0u; i -= 1u) { d[i - 1u] = s[i - 1u]; }");
+    outLine("    }");
+    outLine("    return dst;");
+    outLine("#endif");
+    outLine("}");
+    outLine("LT_INLINE void *lt_memset(void *dst, int val, size_t n) {");
+    outLine("#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__)");
+    outLine("    return n > 0u ? __builtin_memset(dst, val, n) : dst;");
+    outLine("#else");
+    outLine("    unsigned char *d = (unsigned char *)dst;");
+    outLine("    unsigned char b = (unsigned char)val;");
+    outLine("    for (size_t i = 0u; i < n; i += 1u) { d[i] = b; }");
+    outLine("    return dst;");
+    outLine("#endif");
+    outLine("}");
+    outLine("LT_INLINE int lt_memcmp(const void *a, const void *b, size_t n) {");
+    outLine("#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__)");
+    outLine("    return n > 0u ? __builtin_memcmp(a, b, n) : 0;");
+    outLine("#else");
+    outLine("    const unsigned char *pa = (const unsigned char *)a;");
+    outLine("    const unsigned char *pb = (const unsigned char *)b;");
+    outLine("    for (size_t i = 0u; i < n; i += 1u) {");
+    outLine("        if (pa[i] != pb[i]) { return (int)pa[i] - (int)pb[i]; }");
+    outLine("    }");
+    outLine("    return 0;");
+    outLine("#endif");
+    outLine("}");
+    outLine("LT_INLINE void *lt_memchr(const void *s, int c, size_t n) {");
+    outLine("    const unsigned char *p = (const unsigned char *)s;");
+    outLine("    unsigned char uc = (unsigned char)c;");
+    outLine("    for (size_t i = 0u; i < n; i += 1u) {");
+    outLine("        if (p[i] == uc) { return (void *)(uintptr_t)(p + i); }");
+    outLine("    }");
+    outLine("    return NULL;");
+    outLine("}");
+    outLine("LT_INLINE size_t lt_strlen(const char *s) {");
+    outLine("#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__)");
+    outLine("    return __builtin_strlen(s);");
+    outLine("#else");
+    outLine("    size_t n = 0u;");
+    outLine("    while (s[n] != '\\0') { n += 1u; }");
+    outLine("    return n;");
+    outLine("#endif");
+    outLine("}");
+    outLine("LT_INLINE int lt_strcmp(const char *a, const char *b) {");
+    outLine("    const unsigned char *pa = (const unsigned char *)a;");
+    outLine("    const unsigned char *pb = (const unsigned char *)b;");
+    outLine("    while (*pa != '\\0' && *pa == *pb) { pa += 1; pb += 1; }");
+    outLine("    return (int)*pa - (int)*pb;");
+    outLine("}");
+    outLine("LT_INLINE char *lt_strchr(const char *s, int c) {");
+    outLine("    const unsigned char *p = (const unsigned char *)s;");
+    outLine("    unsigned char uc = (unsigned char)c;");
+    outLine("    for (;;) {");
+    outLine("        if (*p == uc) { return (char *)(uintptr_t)p; }");
+    outLine("        if (*p == '\\0') { return NULL; }");
+    outLine("        p += 1;");
+    outLine("    }");
+    outLine("}");
+    outLine("LT_INLINE char *lt_strstr(const char *haystack, const char *needle) {");
+    outLine("    if (needle[0] == '\\0') { return (char *)(uintptr_t)haystack; }");
+    outLine("    for (const char *h = haystack; *h != '\\0'; h += 1) {");
+    outLine("        size_t i = 0u;");
+    outLine("        while (needle[i] != '\\0' && h[i] == needle[i]) { i += 1u; }");
+    outLine("        if (needle[i] == '\\0') { return (char *)(uintptr_t)h; }");
+    outLine("    }");
+    outLine("    return NULL;");
+    outLine("}");
     outLine("LT_INLINE bool lt_str_is_ext(lt_str s) { return (s.sso.tag & 0x80u) != 0u; }");
     outLine("LT_INLINE size_t lt_str_byte_len(lt_str s) {");
     outLine("    if (!lt_str_is_ext(s)) { return (size_t)(s.sso.tag & 0x0Fu); }");
@@ -10867,7 +10960,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     outLine("#define lt_text_cstr(s) lt_str_data((const lt_str[1]){ (s) })");
     outLine("LT_INLINE lt_str lt_str_from_sso(const char *src, size_t len) {");
     outLine("    lt_str r = LT_EMPTY_STR;");
-    outLine("    if (len > 0u) { memcpy(r.sso.buf, src, len); }");
+    outLine("    if (len > 0u) { lt_memcpy(r.sso.buf, src, len); }");
     outLine("    r.sso.tag = (uint8_t)len;");
     outLine("    return r;");
     outLine("}");
@@ -10883,7 +10976,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("    size_t al = lt_str_byte_len(a); size_t bl = lt_str_byte_len(b);");
         outLine("    if (al != bl) { return false; }");
         outLine("    if (a.ext.data == b.ext.data || al == 0u) { return true; }");
-        outLine("    return memcmp(a.ext.data, b.ext.data, al) == 0;");
+        outLine("    return lt_memcmp(a.ext.data, b.ext.data, al) == 0;");
         outLine("}");
     }
     if needStrHash {
@@ -10892,7 +10985,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("    const unsigned char *p = (const unsigned char *)lt_str_data(&s);");
         outLine("    size_t bl = lt_str_byte_len(s);");
         outLine("    size_t i = 0u;");
-        outLine("    while (i + 8u <= bl) { uint64_t w; memcpy(&w, p + i, 8u); h ^= w; h *= UINT64_C(1099511628211); i += 8u; }");
+        outLine("    while (i + 8u <= bl) { uint64_t w; lt_memcpy(&w, p + i, 8u); h ^= w; h *= UINT64_C(1099511628211); i += 8u; }");
         outLine("    while (i < bl) { h ^= (uint64_t)p[i]; h *= UINT64_C(1099511628211); i += 1u; }");
         outLine("    return h ^ (h >> 33);");
         outLine("}");
@@ -11335,7 +11428,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("    }");
         outLine("    void *np = lt_heap_alloc(new_n);");
         outLine("    size_t cp = cur_n < new_n ? cur_n : new_n;");
-        outLine("    if (cp > 0u) { memcpy(np, p, cp); }");
+        outLine("    if (cp > 0u) { lt_memcpy(np, p, cp); }");
         outLine("    lt_heap_free(p);");
         outLine("    return np;");
         outLine("}");
@@ -11364,14 +11457,14 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("#endif");
         outLine("        sp = next;");
         outLine("    }");
-        outLine("    memset(h, 0, sizeof(*h));");
+        outLine("    lt_memset(h, 0, sizeof(*h));");
         outLine("}");
         outLine("#endif");
         outLine("typedef struct { int64_t rc; uint64_t payload_bytes; } lt_box_hdr;");
         outLine("_Static_assert(sizeof(lt_box_hdr) == 16, \"lt_box_hdr\");");
         outLine("LT_INLINE void *lt_box_alloc(size_t n) {");
         outLine("    char *raw = (char *)lt_heap_alloc(sizeof(lt_box_hdr) + n);");
-        outLine("    memset(raw, 0, sizeof(lt_box_hdr) + n);");
+        outLine("    lt_memset(raw, 0, sizeof(lt_box_hdr) + n);");
         outLine("    ((lt_box_hdr *)raw)->rc = 1;");
         outLine("    ((lt_box_hdr *)raw)->payload_bytes = (uint64_t)n;");
         outLine("    return (void *)(raw + sizeof(lt_box_hdr));");
@@ -11406,7 +11499,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("    lt_str_jumbo_hdr *hdr = (lt_str_jumbo_hdr *)blk;");
         outLine("    hdr->byte_len = (uint64_t)len; hdr->cp_len = cp_len;");
         outLine("    char *p = blk + sizeof(lt_str_jumbo_hdr);");
-        outLine("    if (len > 0u && src != NULL) { memcpy(p, src, len); }");
+        outLine("    if (len > 0u && src != NULL) { lt_memcpy(p, src, len); }");
         outLine("    p[len] = '\\0';");
         outLine("    return (lt_str){ .ext = { .data = p, .byte_len = UINT32_MAX, .meta = UINT32_C(0xFFFFFFFF) } };");
         outLine("}");
@@ -11415,7 +11508,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("    if (len <= 14u) { return lt_str_from_sso(src, len); }");
         outLine("    if (len >= (size_t)UINT32_MAX) { return lt_str_make_jumbo(src, len, cp_len); }");
         outLine("    char *buf = lt_str_alloc(len + 1u);");
-        outLine("    memcpy(buf, src, len); buf[len] = '\\0';");
+        outLine("    lt_memcpy(buf, src, len); buf[len] = '\\0';");
         outLine("    return (lt_str){ .ext = { .data = buf, .byte_len = (uint32_t)len, .meta = lt_str_pack_meta(cp_len) } };");
         outLine("}");
         outLine("LT_INLINE int64_t lt_str_slab_mark(void) { return lt_vm_arena_mark(&lt_tl_ctx.temp); }");
@@ -11426,7 +11519,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     if needStrFromCstr {
         outLine("LT_INLINE lt_str lt_text_from_cstr(const char *s) {");
         outLine("    if (s == NULL || s[0] == '\\0') { return LT_EMPTY_STR; }");
-        outLine("    size_t n = strlen(s);");
+        outLine("    size_t n = lt_strlen(s);");
         outLine("    if (n <= 14u) { return lt_str_from_sso(s, n); }");
         outLine("    const unsigned char *p = (const unsigned char *)s;");
         outLine("    int64_t cp = 0;");
@@ -11469,7 +11562,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("static lt_str lt_float_to_text(double value) {");
         outLine("    char tmp[64];");
         outLine("    if (!lt_float_format(value, tmp)) { return LT_ASTR(\"0\"); }");
-        outLine("    size_t n = strlen(tmp);");
+        outLine("    size_t n = lt_strlen(tmp);");
         outLine("    return lt_str_make(tmp, n, (int64_t)n);");
         outLine("}");
     }
@@ -11477,7 +11570,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("static lt_str lt_float32_to_text(float value) {");
         outLine("    char tmp[64];");
         outLine("    if (!lt_float_format((double)value, tmp)) { return LT_ASTR(\"0\"); }");
-        outLine("    size_t n = strlen(tmp);");
+        outLine("    size_t n = lt_strlen(tmp);");
         outLine("    return lt_str_make(tmp, n, (int64_t)n);");
         outLine("}");
     }

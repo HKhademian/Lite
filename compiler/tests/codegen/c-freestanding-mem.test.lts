@@ -1,0 +1,80 @@
+/* Step 0.1 verification: compiler-only freestanding headers and `lt_*` mem/string helpers eliminate `<string.h>` from non-POSIX C11 output. */
+
+compilerBuild := import "../../../tools/src/internal/compiler-build";
+compilerTest := import "../../../tools/src/internal/compiler-test";
+io := import "core/io";
+project := import "../../../tools/src/internal/project";
+test := import "core/test";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+_fmt := import "type/formattable";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+
+builtTs := compilerBuild.buildCompiler(root, "ts");
+test.check("build TS compiler: " + builtTs.error, builtTs.ok);
+builtC := compilerBuild.buildCompiler(root, "c");
+test.check("build C compiler: " + builtC.error, builtC.ok);
+tsComp := builtTs.path;
+cComp := builtC.path;
+
+ccInfo := compilerTest.probeCc();
+
+memProg := [
+"io := import \"core/io\";",
+"_fmt := import \"type/formattable\";",
+"Box := record { label: String; count: Int; };",
+"mut xs: List<Int> = [2, 3, 4];",
+"mut xs.pushFront(1);",
+"first := mut xs.popFront();",
+"mut xs.pushBack(5);",
+"s := \"hello-world-lite-string\";",
+"idx1 := s.indexOf(\"-\", 0);",
+"idxN := s.indexOf(\"lite\", 0);",
+"hasW := s.contains(\"world\");",
+"mut m: Map<String, Int> = [\"alpha-long-key-12345\" = 7];",
+"var b: Box;",
+"if xs.length() > 0 { b = Box { label = s + \"!\", count = first }; }",
+"z := 0.0;",
+"io.outputLine(first, xs.length(), xs[0], xs[3], idx1, idxN, hasW, m[\"alpha-long-key-12345\"], b.label, b.count, z.toText());"
+].join("\n");
+
+tsRun := compilerTest.compileCheckRunTs(root, tsComp, memProg, "");
+test.checkInt("ts freestanding mem status: " + tsRun.stderr, 0, tsRun.status);
+
+cCompRes := compilerTest.compileStdin(root, cComp, memProg, "");
+test.checkInt("c freestanding mem compile status: " + cCompRes.stderr, 0, cCompRes.status);
+cOut := cCompRes.stdout;
+
+test.check("non-POSIX omits <string.h>", not cOut.contains("#include <string.h>"));
+test.check("includes <stdint.h>", cOut.contains("#include <stdint.h>"));
+test.check("includes <stddef.h>", cOut.contains("#include <stddef.h>"));
+test.check("includes <stdalign.h>", cOut.contains("#include <stdalign.h>"));
+test.check("emits lt_memcpy", cOut.contains("lt_memcpy("));
+test.check("emits lt_memmove", cOut.contains("lt_memmove("));
+test.check("emits lt_memset", cOut.contains("lt_memset("));
+test.check("emits lt_memcmp", cOut.contains("lt_memcmp("));
+test.check("emits lt_memchr", cOut.contains("lt_memchr("));
+test.check("emits lt_strstr", cOut.contains("lt_strstr("));
+test.check("omits strcpy", not cOut.contains("strcpy("));
+
+if ccInfo.available {
+    cRun := compilerTest.compileAndRunC(cOut, ccInfo.cc, "");
+    test.checkInt("c freestanding mem run status: " + cRun.stderr, 0, cRun.status);
+    test.checkText("c freestanding mem parity", tsRun.stdout, cRun.stdout);
+}
+
+/* POSIX file-IO program retains `<string.h>` for `strerror` while still compiling strictly. */
+posixProg := "fs := import \"core/file\"; io := import \"core/io\"; io.outputLine(fs.readText(\"/nonexistent-lite-probe\").ok);";
+cPosixRes := compilerTest.compileStdin(root, cComp, posixProg, "");
+test.checkInt("c posix compile status: " + cPosixRes.stderr, 0, cPosixRes.status);
+test.check("POSIX keeps <string.h> for strerror", cPosixRes.stdout.contains("#include <string.h>"));
+if ccInfo.available {
+    cPosixRun := compilerTest.compileAndRunC(cPosixRes.stdout, ccInfo.cc, "");
+    test.checkInt("c posix run status: " + cPosixRun.stderr, 0, cPosixRun.status);
+    test.checkText("c posix stdout", "false\n", cPosixRun.stdout);
+}
+
+io.outputLine("c-freestanding-mem: ok");

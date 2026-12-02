@@ -272,7 +272,7 @@ finishFinallyC := fn(tryCode: String, finParsed: Parsed, normalKind: String, lef
     unwrapped := ctx.cUnwrapIntoVar(finVar, normalKind, tryCode);
     rewritten := ctx.cRewriteFinallyExits(unwrapped, finParsed.code, fnRetKind, finId);
     finDecl := if pinitText =!= "" and types.cTypeNeedsDrop(normalKind) {
-        types.cValueType(normalKind) + " " + finVar + "; memset(&" + finVar + ", 0, sizeof(" + finVar + "));"
+        types.cValueType(normalKind) + " " + finVar + "; lt_memset(&" + finVar + ", 0, sizeof(" + finVar + "));"
     } else {
         types.cValueType(normalKind) + " " + finVar + " = " + ctx.zeroParsed(.C, normalKind, 0).code + ";"
     };
@@ -5085,7 +5085,7 @@ preDecls: mut List<String>, stmts: mut List<String>, owned: mut List<(stmtIdx: I
         flagDecl := "uint8_t " + initFlag + " = 0; (void)" + initFlag + ";";
         if isTaggedBody {
             mut preDecls.pushBack(flagDecl);
-            mut preDecls.pushBack(tAnn + cType + " " + rt + "; memset(&" + rt + ", 0, sizeof(" + rt + ")); (void)" + rt + ";");
+            mut preDecls.pushBack(tAnn + cType + " " + rt + "; lt_memset(&" + rt + ", 0, sizeof(" + rt + ")); (void)" + rt + ";");
             if not isReserved {
                 if rewrittenInit.startsWithAt(0, "/*@CBLK:") {
                     endHdr := rewrittenInit.indexOf("@*/", 8);
@@ -5099,12 +5099,12 @@ preDecls: mut List<String>, stmts: mut List<String>, owned: mut List<(stmtIdx: I
             mut owned.pushBack((stmtIdx = -1, =rt, =kind, =initFlag));
         } else {
             if isReserved {
-                mut stmts.pushBack(flagDecl + " " + tAnn + cType + " " + rt + "; memset(&" + rt + ", 0, sizeof(" + rt + ")); (void)" + rt + ";");
+                mut stmts.pushBack(flagDecl + " " + tAnn + cType + " " + rt + "; lt_memset(&" + rt + ", 0, sizeof(" + rt + ")); (void)" + rt + ";");
             } else if rewrittenInit.startsWithAt(0, "/*@CBLK:") {
                 endHdr := rewrittenInit.indexOf("@*/", 8);
                 retVar := rewrittenInit.slice(8, endHdr);
                 blkBody := rewrittenInit.slice(endHdr + 3, rewrittenInit.length());
-                mut stmts.pushBack(flagDecl + " " + tAnn + cType + " " + rt + "; memset(&" + rt + ", 0, sizeof(" + rt + ")); { " + blkBody + " " + rt + " = " + retVar + "; } (void)" + rt + ";");
+                mut stmts.pushBack(flagDecl + " " + tAnn + cType + " " + rt + "; lt_memset(&" + rt + ", 0, sizeof(" + rt + ")); { " + blkBody + " " + rt + " = " + retVar + "; } (void)" + rt + ";");
             } else {
                 mut stmts.pushBack("uint8_t " + initFlag + " = 1; (void)" + initFlag + "; " + tAnn + cType + " " + rt + " = " + rewrittenInit + "; (void)" + rt + ";");
             }
@@ -5124,7 +5124,7 @@ preDecls: mut List<String>, stmts: mut List<String>, owned: mut List<(stmtIdx: I
         } else { initCode };
         if effInitCode == "memset_zero" and target == .C and not rt.startsWithAt(0, "(*lt_cell_") {
             cTypeZ := types.cValueType(kind);
-            mut stmts.pushBack(cDeclTypePrefix(kind, cTypeZ) + cTypeZ + " " + rt + "; memset(&" + rt + ", 0, sizeof(" + rt + ")); (void)" + rt + ";");
+            mut stmts.pushBack(cDeclTypePrefix(kind, cTypeZ) + cTypeZ + " " + rt + "; lt_memset(&" + rt + ", 0, sizeof(" + rt + ")); (void)" + rt + ";");
         } else {
             mut stmts.pushBack(blockDeclStmt(target, declKw, rt, kind, tsAnn, initCode));
         }
@@ -12612,7 +12612,7 @@ parseCondExpr := fn(target: Target, source: String, condParseKind: ir.CtxKind, c
             intValue = 0, textValue = "", constant = false, next = condEndCursor);
         } else if resolvedCondInitState =!= ir.INIT_STATE_INIT {
             cDeclInit := if types.cTypeNeedsDrop(resolvedPreThenKind) {
-                types.cValueType(resolvedPreThenKind) + " " + condValVar + "; memset(&" + condValVar + ", 0, sizeof(" + condValVar + "));"
+                types.cValueType(resolvedPreThenKind) + " " + condValVar + "; lt_memset(&" + condValVar + ", 0, sizeof(" + condValVar + "));"
             } else {
                 types.cValueType(resolvedPreThenKind) + " " + condValVar + " = " + ctx.zeroParsed(target, resolvedPreThenKind, 0).code + ";"
             };

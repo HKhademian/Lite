@@ -1148,7 +1148,7 @@ adaptFnValueCode := fn(target: Target, expectedKind: String, actualKind: String,
             mut preCallBuf.append(cAK);
             mut preCallBuf.append(" ");
             mut preCallBuf.append(caVar);
-            mut preCallBuf.append("; memset(&");
+            mut preCallBuf.append("; lt_memset(&");
             mut preCallBuf.append(caVar);
             mut preCallBuf.append(", 0, sizeof(");
             mut preCallBuf.append(caVar);

@@ -1,7 +1,9 @@
 #include <stdio.h>
 #include <inttypes.h>
+#include <stdint.h>
 #include <stdbool.h>
-#include <string.h>
+#include <stddef.h>
+#include <stdalign.h>
 typedef struct { uint64_t byte_len; int64_t cp_len; } lt_str_jumbo_hdr;
 typedef union {
     struct { char buf[15]; uint8_t tag; } sso;
@@ -31,6 +33,109 @@ _Static_assert(sizeof(lt_str) == 16, "lt_str must be 16 bytes");
 #else
 #define LT_THREAD_LOCAL static _Thread_local
 #endif
+LT_INLINE void *lt_memcpy(void *dst, const void *src, size_t n) {
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__)
+    return n > 0u ? __builtin_memcpy(dst, src, n) : dst;
+#else
+    unsigned char *d = (unsigned char *)dst;
+    const unsigned char *s = (const unsigned char *)src;
+    for (size_t i = 0u; i < n; i += 1u) {
+        d[i] = s[i];
+    }
+    return dst;
+#endif
+}
+LT_INLINE void *lt_memmove(void *dst, const void *src, size_t n) {
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__)
+    return n > 0u ? __builtin_memmove(dst, src, n) : dst;
+#else
+    unsigned char *d = (unsigned char *)dst;
+    const unsigned char *s = (const unsigned char *)src;
+    if (d == s || n == 0u) { return dst; }
+    if ((uintptr_t)d < (uintptr_t)s) {
+        for (size_t i = 0u; i < n; i += 1u) {
+            d[i] = s[i];
+        }
+    } else {
+        for (size_t i = n; i > 0u; i -= 1u) {
+            d[i - 1u] = s[i - 1u];
+        }
+    }
+    return dst;
+#endif
+}
+LT_INLINE void *lt_memset(void *dst, int val, size_t n) {
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__)
+    return n > 0u ? __builtin_memset(dst, val, n) : dst;
+#else
+    unsigned char *d = (unsigned char *)dst;
+    unsigned char b = (unsigned char)val;
+    for (size_t i = 0u; i < n; i += 1u) {
+        d[i] = b;
+    }
+    return dst;
+#endif
+}
+LT_INLINE int lt_memcmp(const void *a, const void *b, size_t n) {
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__)
+    return n > 0u ? __builtin_memcmp(a, b, n) : 0;
+#else
+    const unsigned char *pa = (const unsigned char *)a;
+    const unsigned char *pb = (const unsigned char *)b;
+    for (size_t i = 0u; i < n; i += 1u) {
+        if (pa[i] != pb[i]) { return (int)pa[i] - (int)pb[i]; }
+    }
+    return 0;
+#endif
+}
+LT_INLINE void *lt_memchr(const void *s, int c, size_t n) {
+    const unsigned char *p = (const unsigned char *)s;
+    unsigned char uc = (unsigned char)c;
+    for (size_t i = 0u; i < n; i += 1u) {
+        if (p[i] == uc) { return (void *)(uintptr_t)(p + i); }
+    }
+    return NULL;
+}
+LT_INLINE size_t lt_strlen(const char *s) {
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__)
+    return __builtin_strlen(s);
+#else
+    size_t n = 0u;
+    while (s[n] != '\0') {
+        n += 1u;
+    }
+    return n;
+#endif
+}
+LT_INLINE int lt_strcmp(const char *a, const char *b) {
+    const unsigned char *pa = (const unsigned char *)a;
+    const unsigned char *pb = (const unsigned char *)b;
+    while (*pa != '\0' && *pa == *pb) {
+        pa += 1;
+        pb += 1;
+    }
+    return (int)*pa - (int)*pb;
+}
+LT_INLINE char *lt_strchr(const char *s, int c) {
+    const unsigned char *p = (const unsigned char *)s;
+    unsigned char uc = (unsigned char)c;
+    for (;;) {
+        if (*p == uc) { return (char *)(uintptr_t)p; }
+        if (*p == '\0') { return NULL; }
+        p += 1;
+    }
+}
+LT_INLINE char *lt_strstr(const char *haystack, const char *needle) {
+    if (needle[0] == '\0') { return (char *)(uintptr_t)haystack; }
+    for (const char *h = haystack; *h != '\0'; h += 1) {
+        size_t i = 0u;
+        while (needle[i] != '\0' && h[i] == needle[i]) {
+            i += 1u;
+        }
+        if (needle[i] == '\0') { return (char *)(uintptr_t)h; }
+    }
+    return NULL;
+}
 LT_INLINE bool lt_str_is_ext(lt_str s) { return (s.sso.tag & 0x80u) != 0u; }
 LT_INLINE size_t lt_str_byte_len(lt_str s) {
     if (!lt_str_is_ext(s)) { return (size_t)(s.sso.tag & 0x0Fu); }
@@ -57,7 +162,7 @@ LT_INLINE const char *lt_str_data(const lt_str *s) {
 #define lt_text_cstr(s) lt_str_data((const lt_str[1]){ (s) })
 LT_INLINE lt_str lt_str_from_sso(const char *src, size_t len) {
     lt_str r = LT_EMPTY_STR;
-    if (len > 0u) { memcpy(r.sso.buf, src, len); }
+    if (len > 0u) { lt_memcpy(r.sso.buf, src, len); }
     r.sso.tag = (uint8_t)len;
     return r;
 }
