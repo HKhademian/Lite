@@ -369,7 +369,25 @@ emitCExpr := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, exprId: In
     emitCExprOpt(m, fnSymByName, exprId, true)
 };
 
-emitCBlockStmts := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, retTypeId: Int, b: mut tb.TextBuilder, blkId: Int, indent: String): Unit {
+cFnHasLocal := fn(m: lmir.LmirModule, fnIdx: Int, nm: String): Bool {
+    if fnIdx < 0 or fnIdx >= m.fns.length() { return false; }
+    f := m.fns[fnIdx];
+    var i := 0;
+    loop i < f.localCount {
+        if m.locals[f.localStart + i].name == nm { return true; }
+        i += 1;
+    }
+    false
+};
+
+cModHasGlobal := fn(m: lmir.LmirModule, nm: String): Bool {
+    loop m.globals as g {
+        if not g.isIntrinsic and g.name == nm { return true; }
+    }
+    false
+};
+
+emitCBlockStmts := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: Int, retTypeId: Int, b: mut tb.TextBuilder, blkId: Int, indent: String): Unit {
     if blkId < 0 or blkId >= m.blocks.length() { return; }
     blk := m.blocks[blkId];
     var i := 0;
@@ -380,7 +398,13 @@ emitCBlockStmts := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, retT
             .LocalDecl or .LocalSet {
                 if s.exprId >= 0 {
                     mut b.append(indent);
-                    mut b.append(cLocalIdent(s.strVal));
+                    isGlb := not cFnHasLocal(m, fnIdx, s.strVal) and cModHasGlobal(m, s.strVal);
+                    if isGlb {
+                        mut b.append("lt_g_");
+                        mut b.append(sanitizeIdent(s.strVal));
+                    } else {
+                        mut b.append(cLocalIdent(s.strVal));
+                    }
                     mut b.append(" = ");
                     mut b.append(emitCExpr(m, fnSymByName, s.exprId));
                     mut b.append(";\n");
@@ -408,7 +432,7 @@ emitCBlockStmts := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, retT
             .Block {
                 mut b.append(indent);
                 mut b.append("{\n");
-                self(m, fnSymByName, retTypeId, mut b, s.bodyBlockId, indent + "    ");
+                self(m, fnSymByName, fnIdx, retTypeId, mut b, s.bodyBlockId, indent + "    ");
                 mut b.append(indent);
                 mut b.append("}\n");
             }
@@ -417,11 +441,11 @@ emitCBlockStmts := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, retT
                 mut b.append("if (");
                 mut b.append(emitCExprOpt(m, fnSymByName, s.condId, false));
                 mut b.append(") {\n");
-                self(m, fnSymByName, retTypeId, mut b, s.thenBlockId, indent + "    ");
+                self(m, fnSymByName, fnIdx, retTypeId, mut b, s.thenBlockId, indent + "    ");
                 if s.elseBlockId >= 0 {
                     mut b.append(indent);
                     mut b.append("} else {\n");
-                    self(m, fnSymByName, retTypeId, mut b, s.elseBlockId, indent + "    ");
+                    self(m, fnSymByName, fnIdx, retTypeId, mut b, s.elseBlockId, indent + "    ");
                 }
                 mut b.append(indent);
                 mut b.append("}\n");
@@ -435,7 +459,7 @@ emitCBlockStmts := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, retT
                     mut b.append(emitCExpr(m, fnSymByName, s.condId));
                     mut b.append(")) { break; }\n");
                 }
-                self(m, fnSymByName, retTypeId, mut b, s.bodyBlockId, indent + "    ");
+                self(m, fnSymByName, fnIdx, retTypeId, mut b, s.bodyBlockId, indent + "    ");
                 mut b.append(indent);
                 mut b.append("}\n");
             }
@@ -484,13 +508,13 @@ emitCBlockStmts := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, retT
             .RecoverBlock {
                 mut b.append(indent);
                 mut b.append("lt_panicking = 0;\n");
-                self(m, fnSymByName, retTypeId, mut b, s.bodyBlockId, indent);
+                self(m, fnSymByName, fnIdx, retTypeId, mut b, s.bodyBlockId, indent);
                 if s.elseBlockId >= 0 {
                     mut b.append(indent);
                     mut b.append("if (lt_panicking) {\n");
                     mut b.append(indent);
                     mut b.append("    lt_panicking = 0;\n");
-                    self(m, fnSymByName, retTypeId, mut b, s.elseBlockId, indent + "    ");
+                    self(m, fnSymByName, fnIdx, retTypeId, mut b, s.elseBlockId, indent + "    ");
                     mut b.append(indent);
                     mut b.append("}\n");
                 }
@@ -683,8 +707,13 @@ pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
 
     /* Function definitions */
     var hasCMain := false;
-    loop m.fns as f {
-        if f.isIntrinsic or f.isExtern { continue; }
+    var fnIdx := 0;
+    loop fnIdx < m.fns.length() {
+        f := m.fns[fnIdx];
+        if f.isIntrinsic or f.isExtern {
+            fnIdx += 1;
+            continue;
+        }
         if cFnSymbol(f) == "main" { hasCMain = true; }
         emitFnSignature(m, f, mut b, false);
         mut b.append(" {\n");
@@ -713,9 +742,10 @@ pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
         }
 
         if f.bodyBlockId >= 0 {
-            emitCBlockStmts(m, fnSymByName, f.retTypeId, mut b, f.bodyBlockId, "    ");
+            emitCBlockStmts(m, fnSymByName, fnIdx, f.retTypeId, mut b, f.bodyBlockId, "    ");
         }
         mut b.append("}\n\n");
+        fnIdx += 1;
     }
 
     if not libraryMode and not hasCMain and fnSymByName.has("$main") {

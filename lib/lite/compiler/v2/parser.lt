@@ -1374,6 +1374,11 @@ parseLoopExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
     if isKw(peek(m, st), "finally") or isKw(peek(m, st), "else") or isKw(peek(m, st), "then") {
         _fKw := advance(m, mut st);
         finallyId = parseBlockExpr(mut m, mut st);
+    } else if bodyId >= 0 and m.exprs[bodyId].kind == .Block and m.exprs[bodyId].extraId >= 0 {
+        finallyId = m.exprs[bodyId].extraId;
+        var bMut := m.exprs[bodyId];
+        bMut.extraId = -1;
+        mut m.exprs.setAt(bodyId, bMut);
     }
     mut node := makeExpr(.Loop, tokIdx);
     node.lhsId = headId;
@@ -1620,6 +1625,7 @@ parseExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor, minPrec: Int, allowBr
         }
 
         /* Binary operators */
+        if isBraceEndedExpr(m, leftId) and not grouped and tok.line > lastConsumedTok(m, st).line { break; }
         prec := binaryPrec(tok);
         if prec == 0 or prec < minPrec { break; }
         _op := advance(m, mut st);
