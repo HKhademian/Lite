@@ -257,7 +257,7 @@ findOnPath := fn(exeName: String): String {
     ""
 };
 
-findWasmToolchain := fn(): (ok: Bool, cc: String, ldDir: String, error: String) {
+pub findWasmToolchain := fn(): (ok: Bool, cc: String, ldDir: String, error: String) {
     ext := if proc.platform() == "win32" { ".exe" } else { "" };
     clangName := "clang" + ext;
     wasmLdName := "wasm-ld" + ext;
@@ -484,7 +484,8 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
             "-B", tc.ldDir,
             "-Wl,--no-entry",
             "-Wl,--gc-sections",
-            "-Wl,--export-memory"
+            "-Wl,--export-memory",
+            "-Wl,-z,stack-size=1048576"
         ];
         if opts.platform == TargetPlatform.Wasi {
             mut wArgs.pushBack("-DLITE_WASI");
