@@ -184,10 +184,12 @@ export async function runDirectWasm(bytes, opts = {}) {
     list_i64_get(h, idx) { const a = getHandle(h, []); const i = Number(idx); return i >= 0 && i < a.length ? a[i] : 0n; },
     list_i64_set(h, idx, v) { const a = getHandle(h, []); const i = Number(idx); if (i >= 0 && i < a.length) a[i] = BigInt(v); },
     list_i64_clone(h) { return allocHandle([...getHandle(h, [])]); },
+    list_i64_push_front(h, v) { getHandle(h, []).unshift(BigInt(v)); },
     list_i64_index_of(h, v) { const a = getHandle(h, []); const bv = BigInt(v); return BigInt(a.indexOf(bv)); },
     list_i64_to_text(h) { return allocString('[' + getHandle(h, []).map(v => String(v)).join(', ') + ']'); },
     list_str_new() { return allocHandle([]); },
     list_str_push(h, p, l) { getHandle(h, []).push(decodeWasmString(memory, p, l)); },
+    list_str_push_front(h, p, l) { getHandle(h, []).unshift(decodeWasmString(memory, p, l)); },
     list_str_pop(h) { const a = getHandle(h, []); return allocString(a.length ? a.pop() : ''); },
     list_str_len(h) { return BigInt(getHandle(h, []).length); },
     list_str_get(h, idx) { const a = getHandle(h, []); const i = Number(idx); return allocString(i >= 0 && i < a.length ? a[i] : ''); },
@@ -195,6 +197,22 @@ export async function runDirectWasm(bytes, opts = {}) {
     list_str_clone(h) { return allocHandle([...getHandle(h, [])]); },
     list_str_index_of(h, p, l) { return BigInt(getHandle(h, []).indexOf(decodeWasmString(memory, p, l))); },
     list_str_join(h, p, l) { return allocString(getHandle(h, []).join(decodeWasmString(memory, p, l))); },
+    list_bool_new() { return allocHandle([]); },
+    list_bool_push(h, v) { getHandle(h, []).push(Boolean(v)); },
+    list_bool_push_front(h, v) { getHandle(h, []).unshift(Boolean(v)); },
+    list_bool_pop(h) { const a = getHandle(h, []); return a.length ? (a.pop() ? 1 : 0) : 0; },
+    list_bool_len(h) { return BigInt(getHandle(h, []).length); },
+    list_bool_get(h, idx) { const a = getHandle(h, []); const i = Number(idx); return i >= 0 && i < a.length && a[i] ? 1 : 0; },
+    list_bool_set(h, idx, v) { const a = getHandle(h, []); const i = Number(idx); if (i >= 0 && i < a.length) a[i] = Boolean(v); },
+    list_bool_clone(h) { return allocHandle([...getHandle(h, [])]); },
+    list_bool_index_of(h, v) { return BigInt(getHandle(h, []).indexOf(Boolean(v))); },
+    str_starts_with_at(p1, l1, idx, p2, l2) {
+      const cps = [...decodeWasmString(memory, p1, l1)];
+      const i = Number(idx);
+      const sub = decodeWasmString(memory, p2, l2);
+      if (i < 0 || i > cps.length) return 0;
+      return cps.slice(i).join('').startsWith(sub) ? 1 : 0;
+    },
     str_is_ws(ptr, len) {
       const s = decodeWasmString(memory, ptr, len);
       return s.length > 0 && /^[ \\t\\r\\n]+$/.test(s) ? 1 : 0;

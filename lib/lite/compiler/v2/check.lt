@@ -2641,6 +2641,49 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                                     }
                                 }
                             }
+                            if pFld.kind == .Name and pFld.text =!= "_" {
+                                var fTy := TY_UNKNOWN;
+                                if subjTy > 0 and subjTy < sess.types.length() {
+                                    sTd := sess.types[subjTy];
+                                    var sfi := 0;
+                                    loop sfi < sTd.fieldCount {
+                                        if sess.tyFieldNames[sTd.fieldNamesStart + sfi] == pFld.text {
+                                            fTy = sess.tyFieldTypes[sTd.fieldTypesStart + sfi];
+                                            break;
+                                        }
+                                        sfi = sfi + 1;
+                                    }
+                                }
+                                pLoc := tokLoc(m, pFld.tokIdx);
+                                mut locals.pushBack(LocalBinding {
+                                    name = pFld.text, tyId = fTy, isMut = false, isVar = false,
+                                    isModule = false, modulePath = "", isType = false, representedTyId = TY_UNKNOWN,
+                                    depth = depth + 1, line = pLoc.line, column = pLoc.column
+                                });
+                            } else if pFld.kind == .Assign and pFld.lhsId >= 0 and m.exprs[pFld.lhsId].kind == ast.ExprKind.Name and pFld.rhsId >= 0 and m.exprs[pFld.rhsId].kind == ast.ExprKind.Name {
+                                bindNm := m.exprs[pFld.lhsId].text;
+                                fldNm := m.exprs[pFld.rhsId].text;
+                                if bindNm =!= "_" and not lookupLocal(locals, bindNm).found {
+                                    var fTy := TY_UNKNOWN;
+                                    if subjTy > 0 and subjTy < sess.types.length() {
+                                        sTd := sess.types[subjTy];
+                                        var sfi := 0;
+                                        loop sfi < sTd.fieldCount {
+                                            if sess.tyFieldNames[sTd.fieldNamesStart + sfi] == fldNm {
+                                                fTy = sess.tyFieldTypes[sTd.fieldTypesStart + sfi];
+                                                break;
+                                            }
+                                            sfi = sfi + 1;
+                                        }
+                                    }
+                                    pLoc := tokLoc(m, pFld.tokIdx);
+                                    mut locals.pushBack(LocalBinding {
+                                        name = bindNm, tyId = fTy, isMut = false, isVar = false,
+                                        isModule = false, modulePath = "", isType = false, representedTyId = TY_UNKNOWN,
+                                        depth = depth + 1, line = pLoc.line, column = pLoc.column
+                                    });
+                                }
+                            }
                             fi = fi + 1;
                         }
                     } else if patE.kind == .DotName {

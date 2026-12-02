@@ -129,7 +129,12 @@ gymCases: List<(sol: String, stdin: String, want: String)> = [
     (sol = "language/gym/workouts/text/frequencies/word-tally/solution.lts", stdin = "Lite is light, lite and clear!\n", want = "lite: 2\nand: 1\nclear: 1\nis: 1\nlight: 1\n"),
     (sol = "language/gym/workouts/algorithms/intervals/interval-merger/solution.lts", stdin = "4\n1 3\n2 6\n8 10\n15 18\n", want = "1..6\n8..10\n15..18\n"),
     (sol = "language/gym/workouts/algorithms/vm/bytecode-vm/solution.lts", stdin = "PUSH 10\nPUSH 3\nSWAP\nSUB\nPUSH 4\nMUL\nHALT\n", want = "-28\n"),
-    (sol = "language/gym/workouts/records/inventory/order-invoice-summary/solution.lts", stdin = "2\n4 100 10\n2 250 0\n", want = "860 360 500\n")
+    (sol = "language/gym/workouts/records/inventory/order-invoice-summary/solution.lts", stdin = "2\n4 100 10\n2 250 0\n", want = "860 360 500\n"),
+    (sol = "language/gym/workouts/text/numerals/roman-numerals/solution.lts", stdin = "1994\n", want = "MCMXCIV\n"),
+    (sol = "language/gym/workouts/parsing/config/mini-ini-query/solution.lts", stdin = "; comment\nport = 8080\n[db]\nhost = localhost\nhost = db.internal\nQUERY port\nQUERY db.host\nQUERY db.missing\n", want = "8080\ndb.internal\nMISSING\n"),
+    (sol = "language/gym/workouts/algorithms/graphs/dijkstra-grid-cost/solution.lts", stdin = "3 3\n1 3 1\n1 5 1\n4 2 1\n", want = "7\n"),
+    (sol = "language/gym/workouts/algorithms/cache/lru-cache-trace/solution.lts", stdin = "2\nSET a 1\nSET b 2\nGET a\nSET c 3\nGET b\nGET c\n", want = "1\nMISS\n3\nORDER:c,a\n"),
+    (sol = "language/gym/workouts/control/routing/ticket-pricing-router/solution.lts", stdin = "3\n8 0 2\n30 1 2\n70 0 1\n", want = "43 1\n")
 ];
 gymRunnerPath := path.join(wsDir, "run-gym-wasm.mjs");
 gymRunnerJs := [
