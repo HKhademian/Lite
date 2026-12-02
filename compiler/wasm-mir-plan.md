@@ -224,6 +224,10 @@ With Step 0 freestanding runtime primitives + Step 2 LMIR, `#host` is retired co
 - **Pointer & memory (restricted to `lib/internal/*`):** `ptrNull`, `ptrAdd`, `ptrDiff`, `ptrCast`, `addrOf`, `ptrLoad`, `ptrStore`, `memCopy`, `memMove`, `memZero`, `memCmp`.
 - **Scalars & control:** parametric integer/float arithmetic, wrapping ops, bitwise, shifts, comparisons, `intCast`, `floatToInt`, `intToFloat`, `bitCast`, and `trap`/`unreachable`.
 - **Deterministic lifecycle hooks (`defer` / `$drop` / `$copy`):** standard `$drop`/`$copy` (and native `defer`/drop) hooks let pure-Lite containers (`String`, `List<T>`, `Map<K, V>`, `Set<T>`, `Rc<T>`, `VmArena`, `SlotPool`) release/retain their `RawPtr<T>` buffers automatically in LMIR without hardcoded container names in the compiler.
+- **Pure interface desugaring for operators & indexing (zero magic `$` hooks):**
+  - Desugar all operator syntax (`+`, `-`, `*`, `/`, `:/`, `%`, `:%`, `**`, unary `-`, comparisons, compound assignments) and indexing syntax (`x[i]`, `x[i] = v`, slice/range indexing) uniformly to the pure interfaces declared in [`ops.lt`](lite://repo/lib/type/ops.lt) (`Plus`, `Minus`, `Mul`, `Div`, `FloorDiv`, `Rem`, `FloorRem`, `Pow`, `Neg`, `Equatable`, `Comparable`, `Index`, and `IndexMut`).
+  - Retire magic `$getIndex`/`$setIndex` compiler hooks and hardcoded operator special-casing in `frontend-expr.lt`.
+  - Built-in primitives (`SignedBits`, `UnsignedBits`, `FloatBits`, `Bool`, `Simd`) implement these exact same interfaces (migrating `impl ... #host;` in [`ops.lt`](lite://repo/lib/type/ops.lt) to `#intrinsic`-backed pure Lite `impl`s); LMIR monomorphizes/inlines them directly to single hardware instructions with zero overhead.
 - **Stdlib compiled as ordinary Lite:** implement `String` (UTF-8, slicing, hashing, `itoa`/`dtoa`), `List<T>`, `Map<K, V>`, `Set<T>`, `Slice<T>`, `TextBuilder`, `Option<T>`, math, and the freestanding allocator in `lib/type/*` and `lib/core/*`, retiring [`builtin-provider.lt`](lite://repo/lib/lite/compiler/builtin-provider.lt) and `normalizeCBuiltinCalls`-style compiler rewrites.
 
 ### 5.4 Tooling, Inspection & Language Server (`lite lsp`) [Step 2.3]
