@@ -339,8 +339,7 @@ With LMIR cleanly established, a lightweight **direct LMIR arena interpreter** (
 
 Items explicitly tracked for investigation after Steps 0–5 land cleanly:
 
-- **Union support gaps & remaining union semantics:**
-  - Remaining tagged union (`A | B`) design and lowering gaps: zero-initialization rules for plain unions (noted in [white paper](lite://repo/docs/white-paper.md)), flow-narrowed residual sub-union matching (tracked in [compiler gaps](lite://doc/compiler/gaps)), union field read/write ergonomics, and canonical C/WASM/WIT ABI layout for complex nested unions.
-  - Evaluating whether untagged/overlapping raw storage unions (for C-FFI or `lib/internal/*` low-level layouts) are needed alongside tagged `A | B` unions and `bitCast`.
+- **`onion` support gap (overlapping memory slots):** Designing and evaluating `onion` declarations (fields overlapping the same memory slot — untagged raw storage layers for C-FFI, bit-level reinterpretation, and `lib/internal/*` layouts, distinct from type-safe `union`s).
+- **Remaining `union` (`A | B`) semantics:** Zero-initialization rules for plain unions (noted in [white paper](lite://repo/docs/white-paper.md)), flow-narrowed residual sub-union matching (tracked in [compiler gaps](lite://doc/compiler/gaps)), union field read/write ergonomics, and canonical C/WASM/WIT ABI layout for complex nested unions.
 - **Record field privacy & backed-property sugar:** Finalizing `pub` vs. default-private record fields and layering backed-field property sugar onto the computed `property` model.
 - **Compile-time & backend follow-ups:** Evaluating `#comptime` shorthand syntax (alongside `comptime { if ... }`) and optional downstream LMIR backends (`.ll`, `.ssa`, `.clif`).
