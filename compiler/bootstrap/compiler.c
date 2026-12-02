@@ -233,10 +233,31 @@ LT_INLINE size_t lt_i64_to_str(int64_t v, char *out) {
 }
 #if defined(__wasm32__) || defined(__wasm64__)
 #define LT_WASM_IMPORT(name) __attribute__((import_module("env"), import_name(name)))
+#define LT_WASI_IMPORT(name) __attribute__((import_module("wasi_snapshot_preview1"), import_name(name)))
+#define LT_WASM_EXPORT(name) __attribute__((export_name(name)))
 #else
 #define LT_WASM_IMPORT(name)
+#define LT_WASI_IMPORT(name)
+#define LT_WASM_EXPORT(name)
 #endif
-#if defined(__wasm__)
+#if defined(__wasm__) && defined(LITE_WASI)
+typedef struct { uint32_t buf; uint32_t buf_len; } lt_wasi_iovec;
+extern int32_t lt_wasi_fd_write(int32_t fd, const lt_wasi_iovec *iovs, uint32_t iovs_len, uint32_t *nwritten) LT_WASI_IMPORT("fd_write");
+extern void lt_wasi_proc_exit(uint32_t code) LT_WASI_IMPORT("proc_exit");
+LT_INLINE int lt_host_write(int fd, const void *ptr, size_t len) {
+    if (len == 0u) { return 0; }
+    const uint8_t *p = (const uint8_t *)ptr;
+    size_t rem = len;
+    while (rem > 0u) {
+        lt_wasi_iovec iov = { (uint32_t)(uintptr_t)p, (uint32_t)rem };
+        uint32_t nw = 0u;
+        if (lt_wasi_fd_write((int32_t)fd, &iov, 1u, &nw) != 0 || nw == 0u) { return -1; }
+        p += nw; rem -= (size_t)nw;
+    }
+    return 0;
+}
+LT_INLINE void lt_host_flush(int fd) { (void)fd; }
+#elif defined(__wasm__)
 extern int32_t lt_wasm_write(int32_t fd, const void *ptr, uint32_t len) LT_WASM_IMPORT("lt_wasm_write");
 LT_INLINE int lt_host_write(int fd, const void *ptr, size_t len) {
     if (len == 0u) { return 0; }
@@ -251,7 +272,16 @@ LT_INLINE int lt_host_write(int fd, const void *ptr, size_t len) {
 }
 LT_INLINE void lt_host_flush(int fd) { (void)fflush((fd == 2) ? stderr : stdout); }
 #endif
-#if defined(__wasm__)
+#if defined(__wasm__) && defined(LITE_WASI)
+extern int32_t lt_wasi_fd_read(int32_t fd, const lt_wasi_iovec *iovs, uint32_t iovs_len, uint32_t *nread) LT_WASI_IMPORT("fd_read");
+LT_INLINE int64_t lt_host_read(int fd, void *ptr, size_t cap) {
+    if (cap == 0u) { return 0; }
+    lt_wasi_iovec iov = { (uint32_t)(uintptr_t)ptr, (uint32_t)cap };
+    uint32_t nr = 0u;
+    int32_t err = lt_wasi_fd_read((int32_t)fd, &iov, 1u, &nr);
+    return err == 0 ? (int64_t)nr : -1;
+}
+#elif defined(__wasm__)
 extern int32_t lt_wasm_read(int32_t fd, void *ptr, uint32_t cap) LT_WASM_IMPORT("lt_wasm_read");
 LT_INLINE int64_t lt_host_read(int fd, void *ptr, size_t cap) {
     if (cap == 0u) { return 0; }
@@ -264,7 +294,13 @@ LT_INLINE int64_t lt_host_read(int fd, void *ptr, size_t cap) {
     return (int64_t)fread(ptr, 1u, cap, stdin);
 }
 #endif
-#if defined(__wasm__)
+#if defined(__wasm__) && defined(LITE_WASI)
+LT_INLINE _Noreturn void lt_host_exit(int code) { lt_wasi_proc_exit((uint32_t)code); __builtin_trap(); }
+LT_INLINE _Noreturn void lt_host_panic(const void *ptr, size_t len) {
+    if (len > 0u && ptr != NULL) { (void)lt_host_write(2, ptr, len); }
+    lt_wasi_proc_exit(1u); __builtin_trap();
+}
+#elif defined(__wasm__)
 extern void lt_wasm_exit(int32_t code) LT_WASM_IMPORT("lt_wasm_exit");
 extern void lt_wasm_panic(const void *ptr, uint32_t len) LT_WASM_IMPORT("lt_wasm_panic");
 LT_INLINE _Noreturn void lt_host_exit(int code) { lt_wasm_exit((int32_t)code); __builtin_trap(); }
@@ -306,7 +342,14 @@ LT_INLINE int lt_print_str(lt_str s) {
 #if !defined(__wasm__)
 #include <time.h>
 #endif
-#if defined(__wasm__)
+#if defined(__wasm__) && defined(LITE_WASI)
+extern int32_t lt_wasi_clock_time_get(uint32_t id, uint64_t precision, uint64_t *time) LT_WASI_IMPORT("clock_time_get");
+LT_INLINE int64_t lt_host_clock_ns(bool realtime) {
+    uint64_t t = 0u;
+    (void)lt_wasi_clock_time_get(realtime ? 0u : 1u, UINT64_C(1), &t);
+    return (int64_t)t;
+}
+#elif defined(__wasm__)
 extern int64_t lt_wasm_clock_ns(int32_t realtime) LT_WASM_IMPORT("lt_wasm_clock_ns");
 LT_INLINE int64_t lt_host_clock_ns(bool realtime) { return lt_wasm_clock_ns(realtime ? 1 : 0); }
 #else
@@ -1690,6 +1733,12 @@ LT_INLINE void *lt_calloc(size_t count, size_t elem_size) {
 }
 LT_INLINE void *lt_realloc(void *p, size_t new_n) { return lt_heap_realloc(p, 0u, new_n); }
 LT_INLINE void lt_free(void *p) { lt_heap_free(p); }
+#if defined(__wasm__)
+void *lt_wasm_alloc(uint32_t size, uint32_t align) LT_WASM_EXPORT("lt_wasm_alloc");
+void *lt_wasm_alloc(uint32_t size, uint32_t align) { (void)align; return lt_alloc((size_t)size); }
+void lt_wasm_free(void *ptr, uint32_t size, uint32_t align) LT_WASM_EXPORT("lt_wasm_free");
+void lt_wasm_free(void *ptr, uint32_t size, uint32_t align) { (void)size; (void)align; lt_free(ptr); }
+#endif
 typedef struct { int64_t rc; uint64_t payload_bytes; } lt_box_hdr;
 _Static_assert(sizeof(lt_box_hdr) == 16, "lt_box_hdr");
 LT_INLINE void *lt_box_alloc(size_t n) {
@@ -157947,44 +157996,44 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
     int64_t lt_arg_right_655888;
     int64_t lt_arg_left_656857;
     int64_t lt_arg_right_656857;
-    int64_t lt_arg_left_768249;
-    int64_t lt_arg_right_768249;
-    int64_t lt_arg_left_768520;
-    int64_t lt_arg_right_768520;
-    int64_t lt_arg_left_768542;
-    int64_t lt_arg_right_768542;
-    int64_t lt_arg_left_773947;
-    int64_t lt_arg_right_773947;
-    int64_t lt_arg_left_774059;
-    int64_t lt_arg_right_774059;
-    int64_t lt_arg_left_774257;
-    int64_t lt_arg_right_774257;
-    int64_t lt_arg_left_774425;
-    int64_t lt_arg_right_774425;
-    int64_t lt_arg_left_775735;
-    int64_t lt_arg_right_775735;
-    int64_t lt_arg_left_776003;
-    int64_t lt_arg_right_776003;
-    int64_t lt_arg_left_776155;
-    int64_t lt_arg_right_776155;
-    int64_t lt_arg_left_776213;
-    int64_t lt_arg_right_776213;
-    int64_t lt_arg_left_776435;
-    int64_t lt_arg_right_776435;
-    int64_t lt_arg_left_776652;
-    int64_t lt_arg_right_776652;
-    int64_t lt_arg_left_776815;
-    int64_t lt_arg_right_776815;
-    int64_t lt_arg_left_776991;
-    int64_t lt_arg_right_776991;
-    int64_t lt_arg_left_777078;
-    int64_t lt_arg_right_777078;
-    int64_t lt_arg_left_777359;
-    int64_t lt_arg_right_777359;
-    int64_t lt_arg_left_777518;
-    int64_t lt_arg_right_777518;
-    int64_t lt_arg_left_777816;
-    int64_t lt_arg_right_777816;
+    int64_t lt_arg_left_771750;
+    int64_t lt_arg_right_771750;
+    int64_t lt_arg_left_772021;
+    int64_t lt_arg_right_772021;
+    int64_t lt_arg_left_772043;
+    int64_t lt_arg_right_772043;
+    int64_t lt_arg_left_777448;
+    int64_t lt_arg_right_777448;
+    int64_t lt_arg_left_777560;
+    int64_t lt_arg_right_777560;
+    int64_t lt_arg_left_777758;
+    int64_t lt_arg_right_777758;
+    int64_t lt_arg_left_777926;
+    int64_t lt_arg_right_777926;
+    int64_t lt_arg_left_779236;
+    int64_t lt_arg_right_779236;
+    int64_t lt_arg_left_779504;
+    int64_t lt_arg_right_779504;
+    int64_t lt_arg_left_779656;
+    int64_t lt_arg_right_779656;
+    int64_t lt_arg_left_779714;
+    int64_t lt_arg_right_779714;
+    int64_t lt_arg_left_779936;
+    int64_t lt_arg_right_779936;
+    int64_t lt_arg_left_780153;
+    int64_t lt_arg_right_780153;
+    int64_t lt_arg_left_780316;
+    int64_t lt_arg_right_780316;
+    int64_t lt_arg_left_780492;
+    int64_t lt_arg_right_780492;
+    int64_t lt_arg_left_780579;
+    int64_t lt_arg_right_780579;
+    int64_t lt_arg_left_780860;
+    int64_t lt_arg_right_780860;
+    int64_t lt_arg_left_781019;
+    int64_t lt_arg_right_781019;
+    int64_t lt_arg_left_781317;
+    int64_t lt_arg_right_781317;
     int64_t lt_scope_mk = lt_vm_arena_mark(&lt_tl_ctx.scope); (void)lt_scope_mk;
     bool lite_prevCompact = lt_m_lib_s_lite_s_compiler_s_emit_d_c__cCompactEmit;
     (void)lite_prevCompact;
@@ -159457,10 +159506,31 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm32__) || defined(__wasm64__)", 46)));
     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#define LT_WASM_IMPORT(name) __attribute__((import_module(\"env\"), import_name(name)))", 85)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#define LT_WASI_IMPORT(name) __attribute__((import_module(\"wasi_snapshot_preview1\"), import_name(name)))", 104)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#define LT_WASM_EXPORT(name) __attribute__((export_name(name)))", 63)));
     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#else", 5)));
     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#define LT_WASM_IMPORT(name)", 28)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#define LT_WASI_IMPORT(name)", 28)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#define LT_WASM_EXPORT(name)", 28)));
     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#endif", 6)));
-    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__)", 21)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__) && defined(LITE_WASI)", 43)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("typedef struct { uint32_t buf; uint32_t buf_len; } lt_wasi_iovec;", 65)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("extern int32_t lt_wasi_fd_write(int32_t fd, const lt_wasi_iovec *iovs, uint32_t iovs_len, uint32_t *nwritten) LT_WASI_IMPORT(\"fd_write\");", 137)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("extern void lt_wasi_proc_exit(uint32_t code) LT_WASI_IMPORT(\"proc_exit\");", 73)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE int lt_host_write(int fd, const void *ptr, size_t len) {", 66)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (len == 0u) { return 0; }", 32)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    const uint8_t *p = (const uint8_t *)ptr;", 44)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    size_t rem = len;", 21)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    while (rem > 0u) {", 22)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        lt_wasi_iovec iov = { (uint32_t)(uintptr_t)p, (uint32_t)rem };", 70)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        uint32_t nw = 0u;", 25)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (lt_wasi_fd_write((int32_t)fd, &iov, 1u, &nw) != 0 || nw == 0u) { return -1; }", 89)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        p += nw; rem -= (size_t)nw;", 35)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    return 0;", 13)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE void lt_host_flush(int fd) { (void)fd; }", 50)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(__wasm__)", 23)));
     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("extern int32_t lt_wasm_write(int32_t fd, const void *ptr, uint32_t len) LT_WASM_IMPORT(\"lt_wasm_write\");", 104)));
     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE int lt_host_write(int fd, const void *ptr, size_t len) {", 66)));
     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (len == 0u) { return 0; }", 32)));
@@ -159476,7 +159546,16 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE void lt_host_flush(int fd) { (void)fflush((fd == 2) \? stderr : stdout); }", 83)));
     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#endif", 6)));
     if (lite_hasInput) {
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__)", 21)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__) && defined(LITE_WASI)", 43)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("extern int32_t lt_wasi_fd_read(int32_t fd, const lt_wasi_iovec *iovs, uint32_t iovs_len, uint32_t *nread) LT_WASI_IMPORT(\"fd_read\");", 132)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE int64_t lt_host_read(int fd, void *ptr, size_t cap) {", 63)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (cap == 0u) { return 0; }", 32)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_wasi_iovec iov = { (uint32_t)(uintptr_t)ptr, (uint32_t)cap };", 68)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    uint32_t nr = 0u;", 21)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    int32_t err = lt_wasi_fd_read((int32_t)fd, &iov, 1u, &nr);", 62)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    return err == 0 \? (int64_t)nr : -1;", 39)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(__wasm__)", 23)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("extern int32_t lt_wasm_read(int32_t fd, void *ptr, uint32_t cap) LT_WASM_IMPORT(\"lt_wasm_read\");", 96)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE int64_t lt_host_read(int fd, void *ptr, size_t cap) {", 63)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (cap == 0u) { return 0; }", 32)));
@@ -159491,7 +159570,13 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#endif", 6)));
     }
     if (lite_needHostExit) {
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__)", 21)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__) && defined(LITE_WASI)", 43)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE _Noreturn void lt_host_exit(int code) { lt_wasi_proc_exit((uint32_t)code); __builtin_trap(); }", 104)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE _Noreturn void lt_host_panic(const void *ptr, size_t len) {", 69)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (len > 0u && ptr != NULL) { (void)lt_host_write(2, ptr, len); }", 70)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_wasi_proc_exit(1u); __builtin_trap();", 44)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(__wasm__)", 23)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("extern void lt_wasm_exit(int32_t code) LT_WASM_IMPORT(\"lt_wasm_exit\");", 70)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("extern void lt_wasm_panic(const void *ptr, uint32_t len) LT_WASM_IMPORT(\"lt_wasm_panic\");", 89)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE _Noreturn void lt_host_exit(int code) { lt_wasm_exit((int32_t)code); __builtin_trap(); }", 98)));
@@ -159546,7 +159631,14 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#endif", 6)));
     }
     if (lite_needTimeClock) {
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__)", 21)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__) && defined(LITE_WASI)", 43)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("extern int32_t lt_wasi_clock_time_get(uint32_t id, uint64_t precision, uint64_t *time) LT_WASI_IMPORT(\"clock_time_get\");", 120)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE int64_t lt_host_clock_ns(bool realtime) {", 51)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    uint64_t t = 0u;", 20)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    (void)lt_wasi_clock_time_get(realtime \? 0u : 1u, UINT64_C(1), &t);", 70)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    return (int64_t)t;", 22)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(__wasm__)", 23)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("extern int64_t lt_wasm_clock_ns(int32_t realtime) LT_WASM_IMPORT(\"lt_wasm_clock_ns\");", 85)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE int64_t lt_host_clock_ns(bool realtime) { return lt_wasm_clock_ns(realtime \? 1 : 0); }", 96)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#else", 5)));
@@ -160475,6 +160567,12 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE void *lt_realloc(void *p, size_t new_n) { return lt_heap_realloc(p, 0u, new_n); }", 91)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE void lt_free(void *p) { lt_heap_free(p); }", 52)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__)", 21)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("void *lt_wasm_alloc(uint32_t size, uint32_t align) LT_WASM_EXPORT(\"lt_wasm_alloc\");", 83)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("void *lt_wasm_alloc(uint32_t size, uint32_t align) { (void)align; return lt_alloc((size_t)size); }", 98)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("void lt_wasm_free(void *ptr, uint32_t size, uint32_t align) LT_WASM_EXPORT(\"lt_wasm_free\");", 91)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("void lt_wasm_free(void *ptr, uint32_t size, uint32_t align) { (void)size; (void)align; lt_free(ptr); }", 102)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#endif", 6)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("typedef struct { int64_t rc; uint64_t payload_bytes; } lt_box_hdr;", 66)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("_Static_assert(sizeof(lt_box_hdr) == 16, \"lt_box_hdr\");", 55)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE void *lt_box_alloc(size_t n) {", 40)));
@@ -160624,7 +160722,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
             (void)lite_isX;
             bool lite_isF = lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_oe, INT64_C(0), LT_STR_SSO("F|", 2));
             (void)lite_isF;
-            lt_str lite_payload = lt_text_slice(lite_oe, INT64_C(2), lt_text_length(lite_oe), 762535);
+            lt_str lite_payload = lt_text_slice(lite_oe, INT64_C(2), lt_text_length(lite_oe), 766036);
             (void)lite_payload;
             if (lite_isL) {
                 lt_str lite_lTag = lt_fn_lib_s_lite_s_compiler_s_frontend__cListTag(lite_payload);
@@ -160760,8 +160858,8 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
     int64_t lite_convCount = lt_list_str_len(lite_convExpKinds);
     (void)lite_convCount;
     while ((lite_convIdx) < (lite_convCount)) {
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCTupleConvHelper(lt_list_str_at(lite_convExpKinds, lite_convIdx, 768189), lt_list_str_at(lite_convActKinds, lite_convIdx, 768212)));
-        lite_convIdx = (lt_arg_left_768249 = lite_convIdx, lt_arg_right_768249 = INT64_C(1), lt_checked_add(lt_arg_left_768249, lt_arg_right_768249, 768249));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCTupleConvHelper(lt_list_str_at(lite_convExpKinds, lite_convIdx, 771690), lt_list_str_at(lite_convActKinds, lite_convIdx, 771713)));
+        lite_convIdx = (lt_arg_left_771750 = lite_convIdx, lt_arg_right_771750 = INT64_C(1), lt_checked_add(lt_arg_left_771750, lt_arg_right_771750, 771750));
     }
     {
         lt_set_str lt_seq_35 = lt_set_str_copy(lite_calls);
@@ -160773,15 +160871,15 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                 int64_t lite_sep = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_callTok, LT_STR_SSO("__", 2), INT64_C(8));
                 (void)lite_sep;
                 if ((lite_sep) > (INT64_C(8))) {
-                    lt_str lite_it = lt_text_slice(lite_callTok, INT64_C(8), lite_sep, 768463);
+                    lt_str lite_it = lt_text_slice(lite_callTok, INT64_C(8), lite_sep, 771964);
                     (void)lite_it;
-                    lt_str lite_sTag = lt_text_slice(lite_callTok, (lt_arg_left_768520 = lite_sep, lt_arg_right_768520 = INT64_C(2), lt_checked_add(lt_arg_left_768520, lt_arg_right_768520, 768520)), (lt_arg_left_768542 = lt_text_length(lite_callTok), lt_arg_right_768542 = INT64_C(1), lt_checked_subtract(lt_arg_left_768542, lt_arg_right_768542, 768542)), 768510);
+                    lt_str lite_sTag = lt_text_slice(lite_callTok, (lt_arg_left_772021 = lite_sep, lt_arg_right_772021 = INT64_C(2), lt_checked_add(lt_arg_left_772021, lt_arg_right_772021, 772021)), (lt_arg_left_772043 = lt_text_length(lite_callTok), lt_arg_right_772043 = INT64_C(1), lt_checked_subtract(lt_arg_left_772043, lt_arg_right_772043, 772043)), 772011);
                     (void)lite_sTag;
                     lt_str lite_fnNm = lite_concat(lite_concat(lite_concat(LT_STR_SSO("lt_wmul_", 8), lite_it), LT_STR_SSO("__", 2)), lite_sTag);
                     (void)lite_fnNm;
-                    bool lite_isU = lt_text_eq(lt_text_at(lite_it, INT64_C(0), 768629), LT_STR_SSO("u", 1));
+                    bool lite_isU = lt_text_eq(lt_text_at(lite_it, INT64_C(0), 772130), LT_STR_SSO("u", 1));
                     (void)lite_isU;
-                    lt_str lite_bitsStr = lt_text_slice(lite_it, INT64_C(1), lt_text_length(lite_it), 768673);
+                    lt_str lite_bitsStr = lt_text_slice(lite_it, INT64_C(1), lt_text_length(lite_it), 772174);
                     (void)lite_bitsStr;
                     lt_str lite_cT = ((lt_text_eq(lite_bitsStr, LT_STR_SSO("64", 2))) ? ((lite_isU) ? LT_STR_SSO("uint64_t", 8) : LT_STR_SSO("int64_t", 7)) : ((lt_text_eq(lite_bitsStr, LT_STR_SSO("32", 2))) ? ((lite_isU) ? LT_STR_SSO("uint32_t", 8) : LT_STR_SSO("int32_t", 7)) : ((lt_text_eq(lite_bitsStr, LT_STR_SSO("16", 2))) ? ((lite_isU) ? LT_STR_SSO("uint16_t", 8) : LT_STR_SSO("int16_t", 7)) : ((lite_isU) ? LT_STR_SSO("uint8_t", 7) : LT_STR_SSO("int8_t", 6)))));
                     (void)lite_cT;
@@ -160873,17 +160971,17 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                 lt_s_537306547_455090274 lite_item = lt_seq_36.data[lt_sidx_36];
                 (void)lite_item;
                 if (((lite_item).f_kind) == (24)) {
-                    lite_scanDepth = (lt_arg_left_773947 = lite_scanDepth, lt_arg_right_773947 = INT64_C(1), lt_checked_add(lt_arg_left_773947, lt_arg_right_773947, 773947));
+                    lite_scanDepth = (lt_arg_left_777448 = lite_scanDepth, lt_arg_right_777448 = INT64_C(1), lt_checked_add(lt_arg_left_777448, lt_arg_right_777448, 777448));
                 } else if (((lite_item).f_kind) == (25)) {
                     if ((lite_scanDepth) > (INT64_C(0))) {
-                        lite_scanDepth = (lt_arg_left_774059 = lite_scanDepth, lt_arg_right_774059 = INT64_C(1), lt_checked_subtract(lt_arg_left_774059, lt_arg_right_774059, 774059));
+                        lite_scanDepth = (lt_arg_left_777560 = lite_scanDepth, lt_arg_right_777560 = INT64_C(1), lt_checked_subtract(lt_arg_left_777560, lt_arg_right_777560, 777560));
                     }
                 } else if ((lite_scanDepth) == (INT64_C(0))) {
                     if (((((((((lite_item).f_kind) == (38)) || (((lite_item).f_kind) == (40)))) || (((lite_item).f_kind) == (44)))) || (((lite_item).f_kind) == (45)))) {
-                        lite_scanBlocks = (lt_arg_left_774257 = lite_scanBlocks, lt_arg_right_774257 = INT64_C(1), lt_checked_add(lt_arg_left_774257, lt_arg_right_774257, 774257));
+                        lite_scanBlocks = (lt_arg_left_777758 = lite_scanBlocks, lt_arg_right_777758 = INT64_C(1), lt_checked_add(lt_arg_left_777758, lt_arg_right_777758, 777758));
                     } else if (((((((lite_item).f_kind) == (39)) || (((lite_item).f_kind) == (43)))) || (((lite_item).f_kind) == (46)))) {
                         if ((lite_scanBlocks) > (INT64_C(0))) {
-                            lite_scanBlocks = (lt_arg_left_774425 = lite_scanBlocks, lt_arg_right_774425 = INT64_C(1), lt_checked_subtract(lt_arg_left_774425, lt_arg_right_774425, 774425));
+                            lite_scanBlocks = (lt_arg_left_777926 = lite_scanBlocks, lt_arg_right_777926 = INT64_C(1), lt_checked_subtract(lt_arg_left_777926, lt_arg_right_777926, 777926));
                         }
                     } else if ((((((((lite_scanBlocks) == (INT64_C(0))) && (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCLocalDeclKind((lite_item).f_kind)))) && (lt_set_str_has(lite_hoistedGlobals, (lite_item).f_runtime)))) && ((!(lt_set_str_has(lite_emittedHoisted, (lite_item).f_runtime)))))) {
                         (void)(lt_set_str_add(&lite_emittedHoisted, (lite_item).f_runtime));
@@ -160931,29 +161029,29 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
             for (int64_t lt_sidx_39 = 0; lt_sidx_39 < lt_slen_39; lt_sidx_39 += 1) {
                 lt_s_537306547_455090274 lite$item = lt_seq_39.data[lt_sidx_39];
                 (void)lite$item;
-                lite_totalItems = (lt_arg_left_775735 = lite_totalItems, lt_arg_right_775735 = INT64_C(1), lt_checked_add(lt_arg_left_775735, lt_arg_right_775735, 775735));
+                lite_totalItems = (lt_arg_left_779236 = lite_totalItems, lt_arg_right_779236 = INT64_C(1), lt_checked_add(lt_arg_left_779236, lt_arg_right_779236, 779236));
             }
         }
         int64_t lite_fnIdx = INT64_C(0);
         (void)lite_fnIdx;
         while ((lite_fnIdx) < (lite_totalItems)) {
-            if (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_fnIdx, 775825)).f_kind) == (24)) {
-                int64_t lite_cScan = (lt_arg_left_776003 = lite_fnIdx, lt_arg_right_776003 = INT64_C(1), lt_checked_subtract(lt_arg_left_776003, lt_arg_right_776003, 776003));
+            if (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_fnIdx, 779326)).f_kind) == (24)) {
+                int64_t lite_cScan = (lt_arg_left_779504 = lite_fnIdx, lt_arg_right_779504 = INT64_C(1), lt_checked_subtract(lt_arg_left_779504, lt_arg_right_779504, 779504));
                 (void)lite_cScan;
-                while ((((lite_cScan) >= (INT64_C(0))) && ((((((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_cScan, 776055)).f_kind) == (54)) || (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_cScan, 776092)).f_kind) == (53))))))) {
-                    lite_cScan = (lt_arg_left_776155 = lite_cScan, lt_arg_right_776155 = INT64_C(1), lt_checked_subtract(lt_arg_left_776155, lt_arg_right_776155, 776155));
+                while ((((lite_cScan) >= (INT64_C(0))) && ((((((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_cScan, 779556)).f_kind) == (54)) || (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_cScan, 779593)).f_kind) == (53))))))) {
+                    lite_cScan = (lt_arg_left_779656 = lite_cScan, lt_arg_right_779656 = INT64_C(1), lt_checked_subtract(lt_arg_left_779656, lt_arg_right_779656, 779656));
                 }
-                int64_t lite_cEmit = (lt_arg_left_776213 = lite_cScan, lt_arg_right_776213 = INT64_C(1), lt_checked_add(lt_arg_left_776213, lt_arg_right_776213, 776213));
+                int64_t lite_cEmit = (lt_arg_left_779714 = lite_cScan, lt_arg_right_779714 = INT64_C(1), lt_checked_add(lt_arg_left_779714, lt_arg_right_779714, 779714));
                 (void)lite_cEmit;
                 while ((lite_cEmit) < (lite_fnIdx)) {
-                    if (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_cEmit, 776288)).f_kind) == (54)) {
-                        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCComment(LT_STR_SSO("", 0), (lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_cEmit, 776365)).f_code));
+                    if (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_cEmit, 779789)).f_kind) == (54)) {
+                        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCComment(LT_STR_SSO("", 0), (lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_cEmit, 779866)).f_code));
                     }
-                    lite_cEmit = (lt_arg_left_776435 = lite_cEmit, lt_arg_right_776435 = INT64_C(1), lt_checked_add(lt_arg_left_776435, lt_arg_right_776435, 776435));
+                    lite_cEmit = (lt_arg_left_779936 = lite_cEmit, lt_arg_right_779936 = INT64_C(1), lt_checked_add(lt_arg_left_779936, lt_arg_right_779936, 779936));
                 }
                 lite_fnIdx = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitOneCFunction(&(lite_reachable), lite_fnIdx, lite_totalItems, &(lite_hoistedGlobals), &(lite_constHoistedGlobals), &(lite_restrictFns), &(lite_restrictMutSliceFns));
             } else {
-                lite_fnIdx = (lt_arg_left_776652 = lite_fnIdx, lt_arg_right_776652 = INT64_C(1), lt_checked_add(lt_arg_left_776652, lt_arg_right_776652, 776652));
+                lite_fnIdx = (lt_arg_left_780153 = lite_fnIdx, lt_arg_right_780153 = INT64_C(1), lt_checked_add(lt_arg_left_780153, lt_arg_right_780153, 780153));
             }
         }
         lt_set_str_drop(&lite_emittedHoisted);
@@ -160969,7 +161067,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
             for (int64_t lt_sidx_40 = 0; lt_sidx_40 < lt_slen_40; lt_sidx_40 += 1) {
                 lt_s_537306547_455090274 lite$item = lt_seq_40.data[lt_sidx_40];
                 (void)lite$item;
-                lite_rTotal = (lt_arg_left_776815 = lite_rTotal, lt_arg_right_776815 = INT64_C(1), lt_checked_add(lt_arg_left_776815, lt_arg_right_776815, 776815));
+                lite_rTotal = (lt_arg_left_780316 = lite_rTotal, lt_arg_right_780316 = INT64_C(1), lt_checked_add(lt_arg_left_780316, lt_arg_right_780316, 780316));
             }
         }
         int64_t lite_mDepth = INT64_C(0);
@@ -160977,24 +161075,24 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         int64_t lite_ri = INT64_C(0);
         (void)lite_ri;
         while ((lite_ri) < (lite_rTotal)) {
-            lt_s_537306547_455090274 lite_item = lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_ri, 776925);
+            lt_s_537306547_455090274 lite_item = lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_ri, 780426);
             (void)lite_item;
             if (((lite_item).f_kind) == (24)) {
-                lite_mDepth = (lt_arg_left_776991 = lite_mDepth, lt_arg_right_776991 = INT64_C(1), lt_checked_add(lt_arg_left_776991, lt_arg_right_776991, 776991));
+                lite_mDepth = (lt_arg_left_780492 = lite_mDepth, lt_arg_right_780492 = INT64_C(1), lt_checked_add(lt_arg_left_780492, lt_arg_right_780492, 780492));
             } else if (((lite_item).f_kind) == (25)) {
                 if ((lite_mDepth) > (INT64_C(0))) {
-                    lite_mDepth = (lt_arg_left_777078 = lite_mDepth, lt_arg_right_777078 = INT64_C(1), lt_checked_subtract(lt_arg_left_777078, lt_arg_right_777078, 777078));
+                    lite_mDepth = (lt_arg_left_780579 = lite_mDepth, lt_arg_right_780579 = INT64_C(1), lt_checked_subtract(lt_arg_left_780579, lt_arg_right_780579, 780579));
                 }
             } else if ((lite_mDepth) == (INT64_C(0))) {
                 bool lite_attachedToFn = false;
                 (void)lite_attachedToFn;
                 if (((lite_item).f_kind) == (54)) {
-                    int64_t lite_look = (lt_arg_left_777359 = lite_ri, lt_arg_right_777359 = INT64_C(1), lt_checked_add(lt_arg_left_777359, lt_arg_right_777359, 777359));
+                    int64_t lite_look = (lt_arg_left_780860 = lite_ri, lt_arg_right_780860 = INT64_C(1), lt_checked_add(lt_arg_left_780860, lt_arg_right_780860, 780860));
                     (void)lite_look;
-                    while ((((lite_look) < (lite_rTotal)) && ((((((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_look, 777418)).f_kind) == (54)) || (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_look, 777454)).f_kind) == (53))))))) {
-                        lite_look = (lt_arg_left_777518 = lite_look, lt_arg_right_777518 = INT64_C(1), lt_checked_add(lt_arg_left_777518, lt_arg_right_777518, 777518));
+                    while ((((lite_look) < (lite_rTotal)) && ((((((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_look, 780919)).f_kind) == (54)) || (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_look, 780955)).f_kind) == (53))))))) {
+                        lite_look = (lt_arg_left_781019 = lite_look, lt_arg_right_781019 = INT64_C(1), lt_checked_add(lt_arg_left_781019, lt_arg_right_781019, 781019));
                     }
-                    if ((((lite_look) < (lite_rTotal)) && (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_look, 777596)).f_kind) == (24)))) {
+                    if ((((lite_look) < (lite_rTotal)) && (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_look, 781097)).f_kind) == (24)))) {
                         lite_attachedToFn = true;
                     }
                 }
@@ -161002,7 +161100,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                     (void)(lt_list_lt_s_537306547_455090274_push_back(&lite_mainItems, lite_item));
                 }
             }
-            lite_ri = (lt_arg_left_777816 = lite_ri, lt_arg_right_777816 = INT64_C(1), lt_checked_add(lt_arg_left_777816, lt_arg_right_777816, 777816));
+            lite_ri = (lt_arg_left_781317 = lite_ri, lt_arg_right_781317 = INT64_C(1), lt_checked_add(lt_arg_left_781317, lt_arg_right_781317, 781317));
         }
     } else {
         {
@@ -161058,6 +161156,33 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    return 0;", 13)));
     }
     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__) && defined(LITE_WASI)", 43)));
+    if (lite_hasMainArgs) {
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("extern int32_t lt_wasi_args_sizes_get(uint32_t *argc, uint32_t *buf_size) LT_WASI_IMPORT(\"args_sizes_get\");", 107)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("extern int32_t lt_wasi_args_get(char **argv, char *argv_buf) LT_WASI_IMPORT(\"args_get\");", 88)));
+    }
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("void _start(void) LT_WASM_EXPORT(\"_start\");", 43)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("void _start(void) {", 19)));
+    if (lite_hasMainArgs) {
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    uint32_t wargc = 0u, wbufsz = 0u;", 37)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    (void)lt_wasi_args_sizes_get(&wargc, &wbufsz);", 50)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char **wargv = wargc > 0u \? (char **)lt_alloc((size_t)(wargc + 1u) * sizeof(char *)) : NULL;", 96)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *wbuf = wbufsz > 0u \? (char *)lt_alloc((size_t)wbufsz) : NULL;", 71)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (wargc > 0u && wargv != NULL) { (void)lt_wasi_args_get(wargv, wbuf); wargv[wargc] = NULL; }", 98)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    int lt_rc = main((int)wargc, wargv);", 40)));
+    } else {
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    int lt_rc = main();", 23)));
+    }
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (lt_rc != 0) { lt_wasi_proc_exit((uint32_t)lt_rc); }", 59)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(__wasm__)", 23)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("int32_t lt_wasm_main(void) LT_WASM_EXPORT(\"lt_wasm_main\");", 58)));
+    if (lite_hasMainArgs) {
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("int32_t lt_wasm_main(void) { return (int32_t)main(0, NULL); }", 61)));
+    } else {
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("int32_t lt_wasm_main(void) { return (int32_t)main(); }", 54)));
+    }
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#endif", 6)));
     lt_m_lib_s_lite_s_compiler_s_emit_d_c__cCompactEmit = lite_prevCompact;
     lt_m_lib_s_lite_s_compiler_s_emit_d_c__cSourceMapMode = lite_prevSourceMap;
     lt_set_str_drop(&lite_emptyRestrictSliceParams);
@@ -165249,3 +165374,23 @@ int main(int argc, char **argv) {
     lt_ctx_shutdown();
     return lt_io_status;
 }
+#if defined(__wasm__) && defined(LITE_WASI)
+extern int32_t lt_wasi_args_sizes_get(uint32_t *argc, uint32_t *buf_size) LT_WASI_IMPORT("args_sizes_get");
+extern int32_t lt_wasi_args_get(char **argv, char *argv_buf) LT_WASI_IMPORT("args_get");
+void _start(void) LT_WASM_EXPORT("_start");
+void _start(void) {
+    uint32_t wargc = 0u, wbufsz = 0u;
+    (void)lt_wasi_args_sizes_get(&wargc, &wbufsz);
+    char **wargv = wargc > 0u ? (char **)lt_alloc((size_t)(wargc + 1u) * sizeof(char *)) : NULL;
+    char *wbuf = wbufsz > 0u ? (char *)lt_alloc((size_t)wbufsz) : NULL;
+    if (wargc > 0u && wargv != NULL) {
+        (void)lt_wasi_args_get(wargv, wbuf);
+        wargv[wargc] = NULL;
+    }
+    int lt_rc = main((int)wargc, wargv);
+    if (lt_rc != 0) { lt_wasi_proc_exit((uint32_t)lt_rc); }
+}
+#elif defined(__wasm__)
+int32_t lt_wasm_main(void) LT_WASM_EXPORT("lt_wasm_main");
+int32_t lt_wasm_main(void) { return (int32_t)main(0, NULL); }
+#endif

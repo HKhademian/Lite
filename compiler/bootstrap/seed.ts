@@ -8,5 +8,5 @@ export const seed = {
   "sourceSha256": "28dbc9df4393d7e81877da59f96790381a7ba5d6555a930fc7aea036a6fa990f",
   "artifactSha256": "123a9ea90ffb0a2baa28f2880701eb2d9565f5bb3279106bd10f0b4beb3aee8e",
   "cArtifact": "compiler.c",
-  "cArtifactSha256": "cdeade12a8afe126c50db63b8f99029a45e261758b88f1c5af930972a76706ce",
+  "cArtifactSha256": "75eed3d35ea498e575982af8050b1b226eddc7b64f0a3fa60f3ba21bfb1ea087",
 } as const;
