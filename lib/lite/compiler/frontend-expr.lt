@@ -55,7 +55,7 @@ FutureValue := alias (name: String, runtime: String, kind: String, at: Int, muta
 AliasDecl := alias (name: String, target: String, at: Int, end: Int, depth: Int);
 
 /** Lexical control-flow and metadata context matching `frontend-ir.ConstructCtx`. */
-ConstructCtx := alias (id: Int, tag: String, kind: String, phase: String, iifeDepth: Int, valKind: String, valVar: String, label: String, iterLabel: String, countVar: String, itemVar: String, itemKind: String, indexVar: String, hasIndex: Bool, colVar: String);
+ConstructCtx := alias ir.ConstructCtx;
 
 /** Monotonic sequence for C11 owned temporary cleanup (`lt_ot_*` / `lt_or_*`). */
 var cOwnedTempSeq := 0;
@@ -222,7 +222,7 @@ parseFinallyClause := fn(target: String, source: String, afterFinWordPos: Int, p
     afterFinKw := syntax.skipTrivia(source, afterFinWordPos + 7, prefix);
     syntax.rejectMisplacedTag(source, afterFinKw, prefix, "block tag cannot appear after finally");
     finOpen := syntax.expectSymbol(source, afterFinKw, "{", prefix);
-    finBarrierCtx := (id = 0, tag = "", kind = ir.CTX_KIND_FINALLY, phase = ir.CTX_PHASE_FINALLY,
+    finBarrierCtx: ConstructCtx = (id = 0, tag = "", kind = .Finally, phase = .Finally,
     iifeDepth = bodyDepth, valKind = ir.VALUE_KIND_UNIT, valVar = "", label = "",
     iterLabel = "", countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = "");
     finParsed := parseBinaryCtx(target, source, finOpen - 1, prefix, locals, functions, params, currentName,
@@ -258,7 +258,7 @@ finishFinallyC := fn(tryCode: String, finParsed: Parsed, normalKind: String, lef
         merged := ctx.collectParsedMarkers(ctx.collectParsedMarkers("", leftForMarkers), finParsed);
         return ctx.withMarkers((kind = finalKind, code = "", intValue = 0, textValue = pinitText, constant = false, next = finParsed.next), merged);
     }
-    fnIdx := ctx.findCtxByKindIndex(ctxs, "fn");
+    fnIdx := ctx.findCtxByKindIndex(ctxs, .Fn);
     fnRetKind := if fnIdx >= 0 { ctxs[fnIdx].valKind } else { "" };
     if normalKind == ir.VALUE_KIND_UNIT or normalKind == ir.VALUE_KIND_NEVER {
         unwrapped := ctx.cUnwrapIntoVar("", normalKind, tryCode);
@@ -336,10 +336,10 @@ resolveMutLeaseLocal := fn(locals: List<Local>, ctxs: List<ConstructCtx>, rawNam
             syntax.failAt(source, nameStart, prefix, ".item outside loop");
         }
         lCtx := ctxs[loopIdx];
-        if lCtx.phase == ir.CTX_PHASE_THEN {
+        if lCtx.phase == .Then {
             syntax.failAt(source, nameStart, prefix, "cannot mutate .item in loop then block");
         }
-        if lCtx.phase == ir.CTX_PHASE_HEADER {
+        if lCtx.phase == .Header {
             syntax.failAt(source, nameStart, prefix, ".item is not available in loop header");
         }
         itemLocIdx := sym.localIndex(locals, "$loop_item_" + lCtx.id.toText());
@@ -988,11 +988,11 @@ parseTagPrefixExpr := fn(target: String, source: String, start: Int, prefix: Str
             syntax.failAt(source, fieldStart, prefix, "metadata for @" + tagInfo.tag + " is not available in finally");
         }
         c := ctxs[ctxIdx];
-        if c.kind == ir.CTX_KIND_IF or c.kind == ir.CTX_KIND_MATCH {
+        if c.kind == .If or c.kind == .Match {
             if fieldName =!= "value" {
                 syntax.failAt(source, fieldStart, prefix, "conditional tag @" + tagInfo.tag + " only exposes .value, not ." + fieldName);
             }
-            if c.phase =!= ir.CTX_PHASE_THEN {
+            if c.phase =!= .Then {
                 syntax.failAt(source, fieldStart, prefix, "@" + tagInfo.tag + ".value is only available inside that conditional's then block");
             }
             if c.itemKind == ir.VALUE_KIND_UNIT or c.itemKind == ir.VALUE_KIND_NEVER or c.itemKind == "" {
@@ -1001,8 +1001,8 @@ parseTagPrefixExpr := fn(target: String, source: String, start: Int, prefix: Str
             }
             return (kind = c.itemKind, code = c.itemVar, intValue = 0, textValue = "", constant = false, next = fieldEnd);
         }
-        if c.kind == ir.CTX_KIND_LOOP {
-            if c.phase == ir.CTX_PHASE_FINALLY {
+        if c.kind == .Loop {
+            if c.phase == .Finally {
                 syntax.failAt(source, fieldStart, prefix, "metadata for @" + tagInfo.tag + " is not available in finally");
             }
             return ctx.resolveLoopField(target, c, fieldName, expected, source, fieldStart, fieldEnd, prefix);
@@ -1028,7 +1028,7 @@ parseTagPrefixExpr := fn(target: String, source: String, start: Int, prefix: Str
         tagDepth := if isCTagBlk { iifeDepth } else { iifeDepth + 1 };
         taggedLexDepthStr := (ir.maxLocalLexDepth(locals) + 1).toText();
         pass1ValKind := if hintExpected == "" { ir.VAL_KIND_INFER } else { (ir.VAL_KIND_INFER + ":") + hintExpected };
-        pass1Ctx := (id = blockId, tag = tagInfo.tag, kind = ir.CTX_KIND_BLOCK, phase = ir.CTX_PHASE_BODY,
+        pass1Ctx: ConstructCtx = (id = blockId, tag = tagInfo.tag, kind = .Block, phase = .Body,
         iifeDepth = tagDepth, valKind = pass1ValKind, valVar = blockValVar, label = blockLabel,
         iterLabel = taggedLexDepthStr, countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = "");
         pass1 := parseBinaryCtx(target, source, tagBlockBrace, prefix, locals, functions, params, currentName,
@@ -1037,7 +1037,7 @@ parseTagPrefixExpr := fn(target: String, source: String, start: Int, prefix: Str
         if not inferMode {
             inferredKind := pass1.kind;
             pass2Expected := if inferredKind == ir.VALUE_KIND_UNIT or inferredKind == ir.VALUE_KIND_NEVER { "" } else { inferredKind };
-            pass2Ctx := (id = blockId, tag = tagInfo.tag, kind = ir.CTX_KIND_BLOCK, phase = ir.CTX_PHASE_BODY,
+            pass2Ctx: ConstructCtx = (id = blockId, tag = tagInfo.tag, kind = .Block, phase = .Body,
             iifeDepth = tagDepth, valKind = inferredKind, valVar = blockValVar, label = blockLabel,
             iterLabel = taggedLexDepthStr, countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = "");
             result = parseBinaryCtx(target, source, tagBlockBrace, prefix, locals, functions, params, currentName,
@@ -1048,7 +1048,7 @@ parseTagPrefixExpr := fn(target: String, source: String, start: Int, prefix: Str
             syntax.failAt(source, afterTaggedClose, prefix, "then requires an if, match, or loop");
         }
         if afterTaggedClose < tagSourceSize and source.wordAt(afterTaggedClose, "finally") {
-            taggedFinCtx := (id = blockId, tag = tagInfo.tag, kind = ir.CTX_KIND_BLOCK, phase = ir.CTX_PHASE_FINALLY,
+            taggedFinCtx: ConstructCtx = (id = blockId, tag = tagInfo.tag, kind = .Block, phase = .Finally,
             iifeDepth = tagDepth, valKind = result.kind, valVar = blockValVar, label = blockLabel,
             iterLabel = "", countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = "");
             finParsed := parseFinallyClause(target, source, afterTaggedClose, prefix, locals, functions, params, currentName,
@@ -1069,7 +1069,7 @@ parseTagPrefixExpr := fn(target: String, source: String, start: Int, prefix: Str
         return result;
     }
     if afterTag < tagSourceSize and (source.wordAt(afterTag, "if") or source.wordAt(afterTag, "match")) {
-        condKind := if source.wordAt(afterTag, "if") { ir.CTX_KIND_IF } else { ir.CTX_KIND_MATCH };
+        condKind: ir.CtxKind = if source.wordAt(afterTag, "if") { .If } else { .Match };
         return parseCondExpr(target, source, condKind, afterTag, tagInfo.tag, start, prefix, locals, functions, params, currentName, expected, minimum, ctxs, iifeDepth, inferMode, aliases);
     }
     if afterTag < tagSourceSize and source.wordAt(afterTag, "loop") {
@@ -1346,7 +1346,7 @@ bodySink: String, aliases: List<AliasDecl>): Parsed {
         return blkRes;
     }
     if target == ir.TARGET_C {
-        fnCtxIdxOv := ctx.findCtxByKindIndex(ctxs, "fn");
+        fnCtxIdxOv := ctx.findCtxByKindIndex(ctxs, .Fn);
         fnRetKOv := if fnCtxIdxOv >= 0 { ctxs[fnCtxIdxOv].valKind } else { "" };
         dropsStr := postDrops.join(" ");
         if blkRes.kind == ir.VALUE_KIND_UNIT or blkRes.kind == ir.VALUE_KIND_NEVER {
@@ -1771,7 +1771,7 @@ parseFnLiteralExpr := fn(target: String, source: String, nameStart: Int, afterKw
     optDropsStmt := optDropsBuf.build().trim();
     fnBodyDepth := if isCFnLit { iifeDepth } else { iifeDepth + 1 };
     if retKind == "$InferRet" {
-        inferFnCtx := (id = 0, tag = "", kind = ir.CTX_KIND_FN, phase = ir.CTX_PHASE_BODY, iifeDepth = fnBodyDepth,
+        inferFnCtx: ConstructCtx = (id = 0, tag = "", kind = .Fn, phase = .Body, iifeDepth = fnBodyDepth,
         valKind = "", valVar = "", label = "", iterLabel = fnLexDepth.toText(), countVar = "", itemVar = "",
         itemKind = "", indexVar = "", hasIndex = false, colVar = "");
         emptyInferCtxs: List<ConstructCtx> = [];
@@ -1795,7 +1795,7 @@ parseFnLiteralExpr := fn(target: String, source: String, nameStart: Int, afterKw
         mutable = false, writable = false, depth = fnLexDepth, constant = false, code = "",
         intValue = 0, textValue = "", initState = ir.INIT_STATE_INIT);
     }
-    fnCtx := (id = 0, tag = "", kind = ir.CTX_KIND_FN, phase = ir.CTX_PHASE_BODY, iifeDepth = fnBodyDepth,
+    fnCtx: ConstructCtx = (id = 0, tag = "", kind = .Fn, phase = .Body, iifeDepth = fnBodyDepth,
     valKind = retKind, valVar = "", label = "", iterLabel = fnLexDepth.toText(), countVar = "", itemVar = "",
     itemKind = "", indexVar = "", hasIndex = false, colVar = "");
     emptyFnCtxs: List<ConstructCtx> = [];
@@ -3982,7 +3982,7 @@ parseNamedPrimaryExpr := fn(target: String, source: String, start: Int, prefix: 
         if inferMode { ctx.collectParsedMarkers("", operand) } else { "" });
     }
     if name == "if" or name == "match" {
-        return parseCondExpr(target, source, name, nameStart, "", nameStart, prefix, locals, functions, params, currentName, expected, minimum, ctxs, iifeDepth, inferMode, aliases);
+        return parseCondExpr(target, source, if name == "if" { .If } else { .Match }, nameStart, "", nameStart, prefix, locals, functions, params, currentName, expected, minimum, ctxs, iifeDepth, inferMode, aliases);
     }
     if name == "loop" {
         return parseLoopExpr(target, source, nameStart, "", nameStart, prefix, locals, functions, params, currentName, expected, ctxs, iifeDepth, inferMode, aliases);
@@ -5889,7 +5889,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                     if inferMode { blockMarkers = ctx.collectParsedMarkers(blockMarkers, stmtFin); }
                     if not blockExits {
                         if target == ir.TARGET_C {
-                            fnIdxSF := ctx.findCtxByKindIndex(ctxs, "fn");
+                            fnIdxSF := ctx.findCtxByKindIndex(ctxs, .Fn);
                             fnRetSF := if fnIdxSF >= 0 { ctxs[fnIdxSF].valKind } else { "" };
                             rewrittenSF := ctx.cRewriteFinallyExits(stmtBlock.code, stmtFin.code, fnRetSF, afterStmtBlock);
                             mut statements.pushBack("{ { " + rewrittenSF + " } { " + stmtFin.code + " } }");
@@ -6118,7 +6118,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                             syntax.failAt(source, targetTagPos, prefix, "unknown block tag @" + targetTagName);
                         }
                         targetCtx := ctxs[targetIdx];
-                        if targetCtx.phase == ir.CTX_PHASE_THEN {
+                        if targetCtx.phase == .Then {
                             syntax.failAt(source, itemStart, prefix, "cannot return to @" + targetCtx.tag + " from inside its own then block");
                         }
                         if ctx.hasFinallyAbove(ctxs, targetIdx) {
@@ -6204,7 +6204,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                             cursor = stmtNext;
                         }
                     } else {
-                        fnIdx := ctx.findCtxByKindIndex(ctxs, "fn");
+                        fnIdx := ctx.findCtxByKindIndex(ctxs, .Fn);
                         if fnIdx < 0 {
                             if ctx.hasFinallyAbove(ctxs, -1) {
                                 syntax.failAt(source, itemStart, prefix, "cannot return out of finally block");
@@ -6307,10 +6307,10 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                         if foundIdx < 0 {
                             syntax.failAt(source, afterItemName, prefix, "unknown block tag @" + exitTag.tag);
                         }
-                        if ctxs[foundIdx].kind =!= ir.CTX_KIND_LOOP {
+                        if ctxs[foundIdx].kind =!= .Loop {
                             syntax.failAt(source, afterItemName, prefix, itemName + " @" + exitTag.tag + " requires an enclosing loop");
                         }
-                        if ctxs[foundIdx].phase == ir.CTX_PHASE_THEN {
+                        if ctxs[foundIdx].phase == .Then {
                             syntax.failAt(source, itemStart, prefix, "cannot " + itemName + " @" + exitTag.tag + " from inside its own then block");
                         }
                         targetLoopIdx = foundIdx;
@@ -6328,7 +6328,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                         syntax.failAt(source, itemStart, prefix, "cannot " + itemName + " out of finally block");
                     }
                     loopCtx := ctxs[targetLoopIdx];
-                    if loopCtx.phase == ir.CTX_PHASE_HEADER {
+                    if loopCtx.phase == .Header {
                         syntax.failAt(source, itemStart, prefix, "cannot " + itemName + " from loop header");
                     }
                     hasPayload := afterExit < blockSourceSize and source.at(afterExit) =!= ";" and source.at(afterExit) =!= "}";
@@ -6476,7 +6476,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                         var ifLiveBranches := 0;
                         var mut ifStmtUpdates: List<ir.BranchUpdate> = [];
                         var stmtIfCurLocals := blockLocals;
-                        ifBarrierCtxs := ctx.appendCtx(ctxs, (id = 0, tag = "", kind = ir.CTX_KIND_IF, phase = ir.CTX_PHASE_BODY,
+                        ifBarrierCtxs := ctx.appendCtx(ctxs, (id = 0, tag = "", kind = .If, phase = .Body,
                         iifeDepth = bodyDepth, valKind = ir.VALUE_KIND_UNIT, valVar = "", label = "", iterLabel = "",
                         countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = ""));
                         var patChainFlagVar := "";
@@ -6490,7 +6490,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                         loop true {
                             syntax.rejectHeaderBlockTag(source, ifCursor, prefix, if isFirstIf { "if" } else { "else if" });
                             if isPatLoopChain {
-                                fnCtxIdxLP := if target == ir.TARGET_C { ctx.findCtxByKindIndex(ctxs, "fn") } else { -1 };
+                                fnCtxIdxLP := if target == ir.TARGET_C { ctx.findCtxByKindIndex(ctxs, .Fn) } else { -1 };
                                 fnRetKLP := if fnCtxIdxLP >= 0 { ctxs[fnCtxIdxLP].valKind } else { "" };
                                 patBr := parseIfPatternBranch(target, source, ifCursor, itemStart, brIdxLoop, prefix, blockLocals, functions, params, currentName, ifBranchExpected, ifBarrierCtxs, bodyDepth, inferMode, ifBranchSink, blockAliases);
                                 if inferMode { blockMarkers = ctx.collectParsedMarkers(blockMarkers, patBr.branch); blockMarkers = blockMarkers + patBr.markers; }
@@ -6748,7 +6748,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                         var sawFallback := false;
                         var armCount := 0;
                         var allArmsExit := true;
-                        matchBarrierCtxs := ctx.appendCtx(ctxs, (id = 0, tag = "", kind = ir.CTX_KIND_MATCH, phase = ir.CTX_PHASE_BODY,
+                        matchBarrierCtxs := ctx.appendCtx(ctxs, (id = 0, tag = "", kind = .Match, phase = .Body,
                         iifeDepth = bodyDepth, valKind = ir.VALUE_KIND_UNIT, valVar = "", label = "", iterLabel = "",
                         countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = ""));
                         var matchExtraClose := 0;
@@ -7072,7 +7072,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                             }
                         }
                         stmtLoopLexDepthStr := (ir.maxLocalLexDepth(loopLocals) + 1).toText();
-                        loopCtx := (id = loopId, tag = "", kind = ir.CTX_KIND_LOOP, phase = ir.CTX_PHASE_BODY,
+                        loopCtx: ConstructCtx = (id = loopId, tag = "", kind = .Loop, phase = .Body,
                         iifeDepth = bodyDepth, valKind = "", valVar = "", label = loopLabel,
                         iterLabel = stmtLoopLexDepthStr, countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = "");
                         loopStmtSink := if loopItemName =!= "" { "stmt:" + loopItemName } else { "stmt" };
@@ -7129,7 +7129,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                             if inferMode { blockMarkers = ctx.collectParsedMarkers(blockMarkers, stmtFin); }
                             if not blockExits {
                                 if target == ir.TARGET_C {
-                                    fnIdxSF := ctx.findCtxByKindIndex(ctxs, "fn");
+                                    fnIdxSF := ctx.findCtxByKindIndex(ctxs, .Fn);
                                     fnRetSF := if fnIdxSF >= 0 { ctxs[fnIdxSF].valKind } else { "" };
                                     rewrittenSF := ctx.cRewriteFinallyExits(stmtBlock.code, stmtFin.code, fnRetSF, afterStmtBlock);
                                     mut statements.pushBack("{ { " + rewrittenSF + " } { " + stmtFin.code + " } }");
@@ -8269,7 +8269,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
         if not blockExits {
             saveBlockExitBranchRows(blockLocals, outerLocalsLen, blockLexDepth - 1);
         }
-        fnCtxIdxS := if target == ir.TARGET_C { ctx.findCtxByKindIndex(ctxs, "fn") } else { -1 };
+        fnCtxIdxS := if target == ir.TARGET_C { ctx.findCtxByKindIndex(ctxs, .Fn) } else { -1 };
         fnRetKS := if fnCtxIdxS >= 0 { ctxs[fnCtxIdxS].valKind } else { "" };
         stmtCode := if target == ir.TARGET_C { finalizeCBlockStmts(statements, blockOwned, blockCells, fnRetKS, start, blockExits) } else { statements.join(" ") };
         stmtKind := if blockExits { ir.VALUE_KIND_NEVER } else { ir.VALUE_KIND_UNIT };
@@ -8293,7 +8293,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                 mut statements.pushBack(if target == ir.TARGET_C { ctx.cUnwrapIntoVar("", ir.VALUE_KIND_UNIT, blockCode) } else { "void (" + blockCode + ");" });
             }
         }
-        fnCtxIdxF := if target == ir.TARGET_C { ctx.findCtxByKindIndex(ctxs, "fn") } else { -1 };
+        fnCtxIdxF := if target == ir.TARGET_C { ctx.findCtxByKindIndex(ctxs, .Fn) } else { -1 };
         fnRetKF := if fnCtxIdxF >= 0 { ctxs[fnCtxIdxF].valKind } else { "" };
         finCode := if target == ir.TARGET_C { finalizeCBlockStmts(statements, blockOwned, blockCells, fnRetKF, start, blockExits) } else { statements.join(" ") };
         finKind := if blockExits { ir.VALUE_KIND_NEVER } else { ir.VALUE_KIND_UNIT };
@@ -8454,7 +8454,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                 syntax.failAt(source, start, prefix, "loop body must produce " + types.displayKind(topLoopValKind));
             }
         }
-        fnCtxIdxLp := if target == ir.TARGET_C { ctx.findCtxByKindIndex(ctxs, "fn") } else { -1 };
+        fnCtxIdxLp := if target == ir.TARGET_C { ctx.findCtxByKindIndex(ctxs, .Fn) } else { -1 };
         fnRetKLp := if fnCtxIdxLp >= 0 { ctxs[fnCtxIdxLp].valKind } else { "" };
         loopBodyJoined := if target == ir.TARGET_C { finalizeCBlockStmts(statements, blockOwned, blockCells, fnRetKLp, start, blockExits) } else { statements.join(" ") };
         unregisterBlockOwnedInitFlags(blockOwned);
@@ -8522,7 +8522,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
                 }
             }
         }
-        fnCtxIdx := ctx.findCtxByKindIndex(ctxs, "fn");
+        fnCtxIdx := ctx.findCtxByKindIndex(ctxs, .Fn);
         fnRetKForDrops := if fnCtxIdx >= 0 { ctxs[fnCtxIdx].valKind } else { "" };
         rawJoined := if target == ir.TARGET_C {
             mut parts: List<String> = [];
@@ -8596,7 +8596,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
             if inferMode { blockMarkers = ctx.collectParsedMarkers(blockMarkers, finParsed); }
             stmtsJoined := statements.join(" ");
             if target == ir.TARGET_C {
-                fnCtxIdxFin := ctx.findCtxByKindIndex(ctxs, "fn");
+                fnCtxIdxFin := ctx.findCtxByKindIndex(ctxs, .Fn);
                 fnRetKFin := if fnCtxIdxFin >= 0 { ctxs[fnCtxIdxFin].valKind } else { "" };
                 mut finStmtsParts: List<String> = [];
                 if blockOwned.length() > 0 or blockCells.length() > 0 {
@@ -8654,7 +8654,7 @@ parseBlockExpr := fn(target: String, source: String, start: Int, prefix: String,
             if inferMode { blockMarkers } else { "" });
         }
     }
-    fnCtxIdxBlk := if target == ir.TARGET_C { ctx.findCtxByKindIndex(ctxs, "fn") } else { -1 };
+    fnCtxIdxBlk := if target == ir.TARGET_C { ctx.findCtxByKindIndex(ctxs, .Fn) } else { -1 };
     fnRetKBlk := if fnCtxIdxBlk >= 0 { ctxs[fnCtxIdxBlk].valKind } else { "" };
     if blockExits {
         unregisterBlockOwnedInitFlags(blockOwned);
@@ -8825,7 +8825,7 @@ parseLoopExpr := fn(target: String, source: String, condParseStart: Int, condPar
         } else {
             resolvedPreThenKind
         };
-        headerCtx := (id = loopId, tag = condParseTag, kind = ir.CTX_KIND_LOOP, phase = ir.CTX_PHASE_HEADER,
+        headerCtx: ConstructCtx = (id = loopId, tag = condParseTag, kind = .Loop, phase = .Header,
         iifeDepth = loopDepth, valKind = passCtxValKind, valVar = loopValVar, label = loopLabel,
         iterLabel = loopLabel, countVar = loopCountVar, itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = passColVar);
         headerCtxs := ctx.appendCtx(ctxs, headerCtx);
@@ -9075,7 +9075,7 @@ parseLoopExpr := fn(target: String, source: String, condParseStart: Int, condPar
         }
         bodyItemVar := if isMutLoop and seqItemKind =!= "" and seqItemKind =!= ir.VALUE_KIND_UNIT { mutElemRuntime } else { loopItemMetaVar };
         loopBodyLexDepthStr := (ir.maxLocalLexDepth(loopLocals) + 1).toText();
-        bodyCtx := (id = loopId, tag = condParseTag, kind = ir.CTX_KIND_LOOP, phase = ir.CTX_PHASE_BODY,
+        bodyCtx: ConstructCtx = (id = loopId, tag = condParseTag, kind = .Loop, phase = .Body,
         iifeDepth = loopDepth, valKind = passCtxValKind, valVar = loopValVar, label = loopLabel,
         iterLabel = loopBodyLexDepthStr, countVar = loopCountVar, itemVar = bodyItemVar, itemKind = seqItemKind,
         indexVar = loopIdxVar, hasIndex = isSeqLoop, colVar = passColVar);
@@ -9100,7 +9100,7 @@ parseLoopExpr := fn(target: String, source: String, condParseStart: Int, condPar
                     probeAfterThen := syntax.skipTrivia(source, probeThenKw + 4, prefix);
                     syntax.rejectMisplacedTag(source, probeAfterThen, prefix, "block tag cannot appear after then");
                     probeThenOpen := syntax.expectSymbol(source, probeAfterThen, "{", prefix);
-                    thenProbeCtx := (id = loopId, tag = condParseTag, kind = ir.CTX_KIND_LOOP, phase = ir.CTX_PHASE_THEN,
+                    thenProbeCtx: ConstructCtx = (id = loopId, tag = condParseTag, kind = .Loop, phase = .Then,
                     iifeDepth = loopDepth, valKind = ir.VAL_KIND_INFER, valVar = loopValVar, label = loopLabel,
                     iterLabel = "", countVar = loopCountVar, itemVar = loopItemMetaVar, itemKind = seqItemKind,
                     indexVar = loopIdxVar, hasIndex = isSeqLoop, colVar = "");
@@ -9460,7 +9460,7 @@ parseLoopExpr := fn(target: String, source: String, condParseStart: Int, condPar
         afterThenKw := syntax.skipTrivia(source, thenKwPos + 4, prefix);
         syntax.rejectMisplacedTag(source, afterThenKw, prefix, "block tag cannot appear after then");
         thenOpen := syntax.expectSymbol(source, afterThenKw, "{", prefix);
-        loopThenCtx := (id = loopId, tag = condParseTag, kind = ir.CTX_KIND_LOOP, phase = ir.CTX_PHASE_THEN,
+        loopThenCtx: ConstructCtx = (id = loopId, tag = condParseTag, kind = .Loop, phase = .Then,
         iifeDepth = loopDepth, valKind = resolvedPreThenKind, valVar = loopValVar, label = loopLabel,
         iterLabel = "", countVar = loopCountVar, itemVar = loopItemMetaVar, itemKind = finalSeqItemKind,
         indexVar = loopIdxVar, hasIndex = finalIsSeqLoop, colVar = finalColVar);
@@ -9474,7 +9474,7 @@ parseLoopExpr := fn(target: String, source: String, condParseStart: Int, condPar
             thenItemDropC := if finalIsMutLoop and finalUsesThenItem and types.cDropFnForKind(finalSeqItemKind) =!= "" {
                 types.cDropFnForKind(finalSeqItemKind) + "(&(" + loopItemMetaVar + ")); "
             } else { "" };
-            fnIdxThen := ctx.findCtxByKindIndex(ctxs, ir.CTX_KIND_FN);
+            fnIdxThen := ctx.findCtxByKindIndex(ctxs, .Fn);
             fnRetThen := if fnIdxThen >= 0 { ctxs[fnIdxThen].valKind } else { "" };
             if resolvedPreThenKind == ir.VALUE_KIND_NEVER {
                 left = (kind = ir.VALUE_KIND_NEVER, code = "/*@CBLK:0@*/" + decls + loopStmtCode,
@@ -9566,7 +9566,7 @@ parseLoopExpr := fn(target: String, source: String, condParseStart: Int, condPar
         syntax.failAt(source, afterLoopConstruct, prefix, "duplicate then block");
     }
     if afterLoopConstruct < source.length() and source.wordAt(afterLoopConstruct, "finally") {
-        loopFinCtx := (id = loopId, tag = condParseTag, kind = ir.CTX_KIND_LOOP, phase = ir.CTX_PHASE_FINALLY,
+        loopFinCtx: ConstructCtx = (id = loopId, tag = condParseTag, kind = .Loop, phase = .Finally,
         iifeDepth = loopDepth, valKind = resolvedPreThenKind, valVar = loopValVar, label = loopLabel,
         iterLabel = "", countVar = loopCountVar, itemVar = loopItemMetaVar, itemKind = finalSeqItemKind,
         indexVar = loopIdxVar, hasIndex = finalIsSeqLoop, colVar = finalColVar);
@@ -11125,7 +11125,7 @@ parseSubjectMatchBody := fn(target: String, source: String, matchStart: Int, pre
             }
         }
         if isCTarget and armBindDrops =!= "" {
-            fnIdxMA := ctx.findCtxByKindIndex(ctxs, ir.CTX_KIND_FN);
+            fnIdxMA := ctx.findCtxByKindIndex(ctxs, .Fn);
             fnRetKMA := if fnIdxMA >= 0 { ctxs[fnIdxMA].valKind } else { "" };
             bodyEmit = ctx.cRewriteExitDrops(bodyEmit, armBindDrops, armBindDrops, fnRetKMA, armStart + 7000) + " " + armBindDrops;
         }
@@ -11310,7 +11310,7 @@ parseSubjectMatchBody := fn(target: String, source: String, matchStart: Int, pre
 
 /** Parses a loop-tail subject-based `match <subject> { ... }` where matching arms commit to the loop and non-matching iterations leave `.value`/`.collected` untouched. */
 parseSubjectMatchLoopTail := fn(target: String, source: String, matchStart: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, expected: String, ctxs: List<ConstructCtx>, iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>): Parsed {
-    matchBarrierCtxs := ctx.appendCtx(ctxs, (id = 0, tag = "", kind = ir.CTX_KIND_MATCH, phase = ir.CTX_PHASE_BODY,
+    matchBarrierCtxs := ctx.appendCtx(ctxs, (id = 0, tag = "", kind = .Match, phase = .Body,
     iifeDepth = iifeDepth, valKind = ir.VALUE_KIND_UNIT, valVar = "", label = "", iterLabel = "",
     countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = ""));
     res := parseSubjectMatchBody(target, source, matchStart, prefix, locals, functions, params, currentName, expected, matchBarrierCtxs, iifeDepth, inferMode, "loopTail", "", "", aliases);
@@ -11325,7 +11325,7 @@ parseSubjectMatchLoopTail := fn(target: String, source: String, matchStart: Int,
 
 /** Parses a statement-position subject-based `match <subject> { ... }` (used from `frontend.lts` and `parseBlockExpr`). */
 pub parseSubjectMatchStmt := fn(target: String, source: String, matchStart: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, ctxs: List<ConstructCtx>, iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>): Parsed {
-    matchBarrierCtxs := ctx.appendCtx(ctxs, (id = 0, tag = "", kind = ir.CTX_KIND_MATCH, phase = ir.CTX_PHASE_BODY,
+    matchBarrierCtxs := ctx.appendCtx(ctxs, (id = 0, tag = "", kind = .Match, phase = .Body,
     iifeDepth = iifeDepth, valKind = ir.VALUE_KIND_UNIT, valVar = "", label = "", iterLabel = "",
     countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = ""));
     res := parseSubjectMatchBody(target, source, matchStart, prefix, locals, functions, params, currentName, "", matchBarrierCtxs, iifeDepth, inferMode, "stmt", "", "", aliases);
@@ -11568,15 +11568,15 @@ parseIfPatternBranch := fn(target: String, source: String, condStart: Int, condI
 };
 
 /** Parses `[@tag] if ... [else ...]` and `[@tag] match [subject] { ... }` value expressions with optional `then` and `finally`. */
-parseCondExpr := fn(target: String, source: String, condParseKind: String, condParseStart: Int, condParseTag: String, condParseTagAt: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, expected: String, minimum: Int, ctxs: List<ConstructCtx>, iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>): Parsed {
-    isSubjectMatch := if condParseKind == ir.CTX_KIND_MATCH {
+parseCondExpr := fn(target: String, source: String, condParseKind: ir.CtxKind, condParseStart: Int, condParseTag: String, condParseTagAt: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, expected: String, minimum: Int, ctxs: List<ConstructCtx>, iifeDepth: Int, inferMode: Bool, aliases: List<AliasDecl>): Parsed {
+    isSubjectMatch := if condParseKind == .Match {
         openMatchCheck := syntax.skipTrivia(source, condParseStart + 5, prefix);
         syntax.rejectMisplacedTag(source, openMatchCheck, prefix, "block tag cannot appear before { in match");
         openMatchCheck < source.length() and source.at(openMatchCheck) =!= "{"
     } else {
         false
     };
-    rawCondEnd := if condParseKind == ir.CTX_KIND_IF {
+    rawCondEnd := if condParseKind == .If {
         syntax.scanRawIfChainEnd(source, condParseStart, prefix, true)
     } else {
         syntax.scanRawMatchEnd(source, condParseStart, prefix)
@@ -11586,15 +11586,15 @@ parseCondExpr := fn(target: String, source: String, condParseKind: String, condP
     afterOptThen := if hasActualThen { syntax.scanTrailingThenEnd(source, rawCondEnd, prefix, false) } else { rawCondEnd };
     afterOptThenTrivia := if afterOptThen >= 0 { syntax.skipTrivia(source, afterOptThen, prefix) } else { -1 };
     hasActualFinally := afterOptThenTrivia >= 0 and source.wordAt(afterOptThenTrivia, "finally");
-    hasPatternIf := condParseKind == ir.CTX_KIND_IF and syntax.ifChainHasPattern(source, condParseStart, prefix);
-    isPartialOrReservedIf := condParseKind == ir.CTX_KIND_IF and syntax.ifChainIsPartialOrReserved(source, condParseStart, prefix);
+    hasPatternIf := condParseKind == .If and syntax.ifChainHasPattern(source, condParseStart, prefix);
+    isPartialOrReservedIf := condParseKind == .If and syntax.ifChainIsPartialOrReserved(source, condParseStart, prefix);
     useIifeCond := condParseTag =!= "" or hasActualThen or hasActualFinally or hasPatternIf or isPartialOrReservedIf;
     if not useIifeCond {
         isComptimeExpr := sym.localIndex(locals, "$comptimeActive") >= 0;
-        condBarrierCtxs := ctx.appendCtx(ctxs, (id = 0, tag = "", kind = condParseKind, phase = ir.CTX_PHASE_BODY,
+        condBarrierCtxs := ctx.appendCtx(ctxs, (id = 0, tag = "", kind = condParseKind, phase = .Body,
         iifeDepth = iifeDepth, valKind = "", valVar = "", label = "", iterLabel = "",
         countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = ""));
-        if condParseKind == ir.CTX_KIND_IF {
+        if condParseKind == .If {
             var cursor := syntax.skipTrivia(source, condParseStart + 2, prefix);
             var ifMarkers := "";
             syntax.rejectHeaderBlockTag(source, cursor, prefix, "if");
@@ -11907,7 +11907,7 @@ parseCondExpr := fn(target: String, source: String, condParseKind: String, condP
     condDepth := if isCCond { iifeDepth } else { iifeDepth + 1 };
     normExpected := normalizeExpectedValueKind(expected);
     condHintExpected := if hasActualThen { "" } else { normExpected };
-    condTagDisplay := if condParseTag =!= "" { condParseTag } else { condParseKind };
+    condTagDisplay := if condParseTag =!= "" { condParseTag } else { condParseKind.value };
     passCount := if inferMode { 1 } else { 2 };
     var resolvedPreThenKind := "";
     var resolvedCondInitState := ir.INIT_STATE_INIT;
@@ -11923,7 +11923,7 @@ parseCondExpr := fn(target: String, source: String, condParseKind: String, condP
         } else {
             resolvedPreThenKind
         };
-        condCtx := (id = condId, tag = condParseTag, kind = condParseKind, phase = ir.CTX_PHASE_BODY,
+        condCtx: ConstructCtx = (id = condId, tag = condParseTag, kind = condParseKind, phase = .Body,
         iifeDepth = condDepth, valKind = passCtxValKind, valVar = condValVar, label = condLabel,
         iterLabel = (ir.maxLocalLexDepth(locals) + 1).toText(), countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = "");
         condPassCtxs := ctx.appendCtx(ctxs, condCtx);
@@ -11951,8 +11951,8 @@ parseCondExpr := fn(target: String, source: String, condParseKind: String, condP
         var cursor := 0;
         isComptimeIife := sym.localIndex(locals, "$comptimeActive") >= 0;
         isPartialDeclC := not isPass1 and resolvedCondInitState =!= ir.INIT_STATE_INIT and isCCond and types.cTypeNeedsDrop(resolvedPreThenKind);
-        if condParseKind == ir.CTX_KIND_IF and hasPatternIf {
-            fnCtxIdxPat := if isCCond { ctx.findCtxByKindIndex(ctxs, "fn") } else { -1 };
+        if condParseKind == .If and hasPatternIf {
+            fnCtxIdxPat := if isCCond { ctx.findCtxByKindIndex(ctxs, .Fn) } else { -1 };
             fnRetKPat := if fnCtxIdxPat >= 0 { ctxs[fnCtxIdxPat].valKind } else { "" };
             patFlagVar := if isCCond { "lt_ifm_" + condId.toText() } else { "lite$ifm" + condId.toText() };
             mut patChainBuf: tb.TextBuilder;
@@ -12050,7 +12050,7 @@ parseCondExpr := fn(target: String, source: String, condParseKind: String, condP
             if not isPass1 {
                 passPatStmt = patChainBuf.build();
             }
-        } else if condParseKind == ir.CTX_KIND_IF {
+        } else if condParseKind == .If {
             cursor = syntax.skipTrivia(source, condParseStart + 2, prefix);
             syntax.rejectHeaderBlockTag(source, cursor, prefix, "if");
             condStart0 := cursor;
@@ -12385,7 +12385,7 @@ parseCondExpr := fn(target: String, source: String, condParseKind: String, condP
                     } else {
                         resolvedPreThenKind = prePartial;
                     }
-                    if condParseKind == ir.CTX_KIND_IF and not hasPatternIf and passCondStates.length() == 1 and passBranchCount >= 1 {
+                    if condParseKind == .If and not hasPatternIf and passCondStates.length() == 1 and passBranchCount >= 1 {
                         cSt0 := passCondStates[0];
                         r0 := passBranchReserved.length() > 0 and passBranchReserved[0];
                         r1 := if passHasElse and passBranchReserved.length() >= 2 { passBranchReserved[1] } else { true };
@@ -12442,9 +12442,9 @@ parseCondExpr := fn(target: String, source: String, condParseKind: String, condP
             var rawIfStmt := "";
             if isSubjectMatch {
                 rawIfStmt = passSubjectStmt;
-            } else if condParseKind == ir.CTX_KIND_IF and hasPatternIf {
+            } else if condParseKind == .If and hasPatternIf {
                 rawIfStmt = passPatStmt;
-            } else if condParseKind == ir.CTX_KIND_MATCH and passBranchCount == 1 and passHasElse {
+            } else if condParseKind == .Match and passBranchCount == 1 and passHasElse {
                 rawIfStmt = ctx.condBranchStmtCode(target, resolvedPreThenKind, condValVar, passBranchKinds[0], passBranchCodes[0]);
             } else {
                 mut rawIfBuf: tb.TextBuilder;
@@ -12542,7 +12542,7 @@ parseCondExpr := fn(target: String, source: String, condParseKind: String, condP
         thenValVar := if isCCond { "lt_cthen_" + thenId.toText() } else { "lite$val" + thenId.toText() };
         thenLabel := if isCCond { "lt_cb_" + thenId.toText() } else { "lite$b" + thenId.toText() };
         thenPass1ValKind := if normExpected == "" { ir.VAL_KIND_INFER } else { (ir.VAL_KIND_INFER + ":") + normExpected };
-        thenPass1Ctx := (id = thenId, tag = condParseTag, kind = condParseKind, phase = ir.CTX_PHASE_THEN,
+        thenPass1Ctx: ConstructCtx = (id = thenId, tag = condParseTag, kind = condParseKind, phase = .Then,
         iifeDepth = condDepth, valKind = thenPass1ValKind, valVar = thenValVar, label = thenLabel,
         iterLabel = "", countVar = "", itemVar = condValVar, itemKind = resolvedPreThenKind, indexVar = "", hasIndex = false, colVar = "");
         thenPass1 := parseBinaryCtx(target, source, thenOpen - 1, prefix, locals, functions, params, currentName,
@@ -12554,7 +12554,7 @@ parseCondExpr := fn(target: String, source: String, condParseKind: String, condP
         } else {
             thenValKind := thenPass1.kind;
             thenPass2Expected := if thenValKind == ir.VALUE_KIND_UNIT or thenValKind == ir.VALUE_KIND_NEVER { "" } else { thenValKind };
-            thenPass2Ctx := (id = thenId, tag = condParseTag, kind = condParseKind, phase = ir.CTX_PHASE_THEN,
+            thenPass2Ctx: ConstructCtx = (id = thenId, tag = condParseTag, kind = condParseKind, phase = .Then,
             iifeDepth = condDepth, valKind = thenValKind, valVar = thenValVar, label = thenLabel,
             iterLabel = "", countVar = "", itemVar = condValVar, itemKind = resolvedPreThenKind, indexVar = "", hasIndex = false, colVar = "");
             thenPass2 := parseBinaryCtx(target, source, thenOpen - 1, prefix, locals, functions, params, currentName,
@@ -12646,7 +12646,7 @@ parseCondExpr := fn(target: String, source: String, condParseKind: String, condP
         syntax.failAt(source, afterCondConstruct, prefix, "duplicate then block");
     }
     if afterCondConstruct < source.length() and source.wordAt(afterCondConstruct, "finally") {
-        condFinCtx := (id = condId, tag = condParseTag, kind = condParseKind, phase = ir.CTX_PHASE_FINALLY,
+        condFinCtx: ConstructCtx = (id = condId, tag = condParseTag, kind = condParseKind, phase = .Finally,
         iifeDepth = condDepth, valKind = resolvedPreThenKind, valVar = condValVar, label = condLabel,
         iterLabel = "", countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = "");
         finParsed := parseFinallyClause(target, source, afterCondConstruct, prefix, locals, functions, params, currentName,
@@ -16266,7 +16266,7 @@ ctxs: List<ConstructCtx>, iifeDepth: Int, aliases: List<AliasDecl>
                 mName := source.slice(lease.nameStart, lease.nameEnd);
                 var mLoc := if mName.startsWithAt(0, ".") {
                     pLoopIdx := ctx.findLeadingDotLoopIdx(ctxs, true);
-                    if pLoopIdx >= 0 and ctxs[pLoopIdx].phase =!= ir.CTX_PHASE_THEN and ctxs[pLoopIdx].phase =!= ir.CTX_PHASE_HEADER {
+                    if pLoopIdx >= 0 and ctxs[pLoopIdx].phase =!= .Then and ctxs[pLoopIdx].phase =!= .Header {
                         sym.localIndex(locals, "$loop_item_" + ctxs[pLoopIdx].id.toText())
                     } else { -1 }
                 } else {
@@ -21577,7 +21577,7 @@ parsePostfixChain := fn(target: String, source: String, exprStart: Int, initialL
             }
             okK := types.resultOkKind(left.kind);
             errK := types.resultErrKind(left.kind);
-            fnIdxP := ctx.findCtxByKindIndex(ctxs, ir.CTX_KIND_FN);
+            fnIdxP := ctx.findCtxByKindIndex(ctxs, .Fn);
             if fnIdxP < 0 {
                 if ctx.hasFinallyAbove(ctxs, -1) {
                     syntax.failAt(source, postPosition, prefix, "cannot propagate error out of finally block");
@@ -21751,7 +21751,7 @@ parseBinaryOperatorChain := fn(target: String, source: String, exprStart: Int, i
                 srcInitC := if left.code.startsWithAt(0, "/*@CBLK:") { ctx.cUnwrapIntoVar(elVar, left.kind, left.code) } else { elVar + " = " + left.code + ";" };
                 actDropFn := types.cDropFnForKind(left.kind);
                 srcDropC := if isFreshSrc and actDropFn =!= "" { actDropFn + "(&" + elVar + "); " } else { "" };
-                fnIdxEl := ctx.findCtxByKindIndex(ctxs, ir.CTX_KIND_FN);
+                fnIdxEl := ctx.findCtxByKindIndex(ctxs, .Fn);
                 fnRetKEl := if fnIdxEl >= 0 { ctxs[fnIdxEl].valKind } else { "" };
                 if joinedKind == ir.VALUE_KIND_UNIT {
                     hdlRawC := ctx.cUnwrapIntoVar("", handler.kind, handler.code);

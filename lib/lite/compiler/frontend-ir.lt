@@ -43,8 +43,71 @@ pub FutureValue := alias (name: String, runtime: String, kind: String, at: Int, 
 /** One transparent type alias: source name, raw target type text, declaration position, end position and enclosing block depth. */
 pub AliasDecl := alias (name: String, target: String, at: Int, end: Int, depth: Int);
 
+/** Lexical control-flow construct category. */
+pub CtxKind := enum : String {
+    If = "if";
+    Match = "match";
+    Loop = "loop";
+    Fn = "fn";
+    Block = "block";
+    Finally = "finally";
+};
+
+/** Phase within an enclosing control-flow construct. */
+pub CtxPhase := enum : String {
+    Header = "header";
+    Body = "body";
+    Then = "then";
+    Finally = "finally";
+};
+
+/** Compiler block nesting stack category. */
+pub BlockKind := enum : String {
+    Function = "function";
+    Scope = "scope";
+    If = "if";
+    IfValue = "ifvalue";
+    Else = "else";
+    Loop = "loop";
+    Match = "match";
+    MatchValue = "matchvalue";
+    MatchElse = "matchelse";
+    MatchElseValue = "matchelseval";
+    MatchSingle = "matchsingle";
+    MatchSingleValue = "matchsingleval";
+    ComptimeIf = "comptimeif";
+    ComptimeIfValue = "comptimeifvalue";
+    ComptimeMatch = "comptimematch";
+    ComptimeMatchValue = "comptimematchvalue";
+};
+
+/** Effective builtin lowering mode (`builtin` or `pure`). */
+pub BuiltinMode := enum : String {
+    Builtin = "builtin";
+    Pure = "pure";
+};
+
+/** Scope precedence of a `--builtin-mode` rule. */
+pub BuiltinRuleScope := enum : String {
+    Project = "project";
+    Module = "module";
+    Fn = "fn";
+};
+
+/** Parsed `--builtin-mode` override rule. */
+pub BuiltinRule := alias (kind: BuiltinRuleScope, name: String, mode: BuiltinMode);
+
+/** Source trivia/delimiter scan hit category. */
+pub ScanHit := enum : Int {
+    None = 0;
+    Quote = 1;
+    Comment = 2;
+    Open = 3;
+    Close = 4;
+};
+
 /** Lexical control-flow and metadata context for an enclosing function, block, conditional, match, loop or finally scope. */
-pub ConstructCtx := alias (id: Int, tag: String, kind: String, phase: String, iifeDepth: Int, valKind: String, valVar: String, label: String, iterLabel: String, countVar: String, itemVar: String, itemKind: String, indexVar: String, hasIndex: Bool, colVar: String);
+pub ConstructCtx := alias (id: Int, tag: String, kind: CtxKind, phase: CtxPhase, iifeDepth: Int, valKind: String, valVar: String, label: String, iterLabel: String, countVar: String, itemVar: String, itemKind: String, indexVar: String, hasIndex: Bool, colVar: String);
 
 /** Hash-indexed string set for O(1) reachable-token membership checks across large module graphs. */
 pub TokenBuckets := alias Set<String>;
@@ -64,32 +127,8 @@ pub isInitStateUninit := fn(s: String): Bool {
     s == INIT_STATE_UNINIT or s == INIT_STATE_UNINIT_ASSIGNED
 };
 
-pub BLOCK_KIND_FUNCTION := "function";
-pub BLOCK_KIND_SCOPE := "scope";
-pub BLOCK_KIND_IF := "if";
-pub BLOCK_KIND_IF_VALUE := "ifvalue";
-pub BLOCK_KIND_ELSE := "else";
-pub BLOCK_KIND_LOOP := "loop";
-pub BLOCK_KIND_MATCH := "match";
-pub BLOCK_KIND_MATCH_VALUE := "matchvalue";
-pub BLOCK_KIND_MATCH_ELSE := "matchelse";
-pub BLOCK_KIND_MATCH_ELSE_VALUE := "matchelseval";
-pub BLOCK_KIND_MATCH_SINGLE := "matchsingle";
-pub BLOCK_KIND_MATCH_SINGLE_VALUE := "matchsingleval";
-pub BLOCK_KIND_COMPTIME_IF := "comptimeif";
-pub BLOCK_KIND_COMPTIME_IF_VALUE := "comptimeifvalue";
-pub BLOCK_KIND_COMPTIME_MATCH := "comptimematch";
-pub BLOCK_KIND_COMPTIME_MATCH_VALUE := "comptimematchvalue";
-
 pub TARGET_TS := "ts";
 pub TARGET_C := "c";
-
-pub BUILTIN_MODE_BUILTIN := "builtin";
-pub BUILTIN_MODE_PURE := "pure";
-
-pub BUILTIN_RULE_PROJECT := "project";
-pub BUILTIN_RULE_MODULE := "module";
-pub BUILTIN_RULE_FN := "fn";
 
 pub DECL_KIND_FUTURE_DECL := "FutureDecl";
 pub DECL_KIND_FUTURE_FN := "FutureFn";
@@ -231,25 +270,8 @@ pub ITEM_KIND_ASSIGN_FLOAT := "AssignFloat";
 pub ITEM_KIND_LOCAL_UNIT := "LocalUnit";
 pub ITEM_KIND_VAR_UNIT := "VarUnit";
 
-pub CTX_KIND_IF := "if";
-pub CTX_KIND_MATCH := "match";
-pub CTX_KIND_LOOP := "loop";
-pub CTX_KIND_FN := "fn";
-pub CTX_KIND_BLOCK := "block";
-pub CTX_KIND_FINALLY := "finally";
-
-pub CTX_PHASE_HEADER := "header";
-pub CTX_PHASE_BODY := "body";
-pub CTX_PHASE_THEN := "then";
-pub CTX_PHASE_FINALLY := "finally";
-
 pub VAL_KIND_INFER := "__infer__";
 
-pub SCAN_HIT_NONE := 0;
-pub SCAN_HIT_QUOTE := 1;
-pub SCAN_HIT_COMMENT := 2;
-pub SCAN_HIT_OPEN := 3;
-pub SCAN_HIT_CLOSE := 4;
 pub SCAN_NO_THEN := -2;
 
 pub DOT_LOOP_OUTSIDE := -1;

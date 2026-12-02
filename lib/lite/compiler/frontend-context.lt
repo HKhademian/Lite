@@ -33,7 +33,7 @@ BlockDecl := alias (name: String, depth: Int);
 BranchUpdate := alias (depth: Int, arm: Int, runtime: String, initState: String, code: String);
 
 /** Lexical control-flow and metadata context matching `frontend-ir.ConstructCtx`. */
-ConstructCtx := alias (id: Int, tag: String, kind: String, phase: String, iifeDepth: Int, valKind: String, valVar: String, label: String, iterLabel: String, countVar: String, itemVar: String, itemKind: String, indexVar: String, hasIndex: Bool, colVar: String);
+ConstructCtx := alias ir.ConstructCtx;
 
 /** Builds an integer parsed value with explicit scalar kind `kind`; `textValue` is empty. */
 pub typedIntParsed := fn(kind: String, code: String, value: Int, constant: Bool, next: Int): Parsed {
@@ -2683,7 +2683,7 @@ pub findTaggedCtxIndex := fn(ctxs: List<ConstructCtx>, tag: String): Int {
 };
 
 /** Finds the innermost context in `ctxs` matching `kind`, or -1 when absent. */
-pub findCtxByKindIndex := fn(ctxs: List<ConstructCtx>, kind: String): Int {
+pub findCtxByKindIndex := fn(ctxs: List<ConstructCtx>, kind: ir.CtxKind): Int {
     var index := ctxCount(ctxs) - 1;
     loop index >= 0 {
         if ctxs[index].kind == kind { return index; }
@@ -2792,10 +2792,12 @@ pub seedBlockDeclaredNames := fn(bodySink: String): List<String> {
 };
 
 /** Joins a block's definite completion: scopes preserve it, loops require a true header, and conditionals require every arm plus a final else. */
-pub blockCompletion := fn(kind: String, completed: Bool, branchesComplete: Bool, hasElse: Bool, loopForever: Bool): Bool {
-    if kind == ir.BLOCK_KIND_SCOPE or kind == ir.BLOCK_KIND_MATCH_SINGLE or kind == ir.BLOCK_KIND_MATCH_SINGLE_VALUE or kind == ir.BLOCK_KIND_COMPTIME_IF or kind == ir.BLOCK_KIND_COMPTIME_IF_VALUE or kind == ir.BLOCK_KIND_COMPTIME_MATCH or kind == ir.BLOCK_KIND_COMPTIME_MATCH_VALUE { completed }
-    else if kind == ir.BLOCK_KIND_LOOP { loopForever and completed }
-    else { hasElse and branchesComplete and completed }
+pub blockCompletion := fn(kind: ir.BlockKind, completed: Bool, branchesComplete: Bool, hasElse: Bool, loopForever: Bool): Bool {
+    match kind {
+        .Scope or .MatchSingle or .MatchSingleValue or .ComptimeIf or .ComptimeIfValue or .ComptimeMatch or .ComptimeMatchValue { completed }
+        .Loop { loopForever and completed }
+        _ { hasElse and branchesComplete and completed }
+    }
 };
 
 /** True when emitted target code contains a raw `lite$throwTransfer(` or `lite$throwProp(` substring worth quote-aware inspection. */
@@ -2943,10 +2945,10 @@ pub findLeadingDotLoopIdx := fn(ctxs: List<ConstructCtx>, allowThroughCond: Bool
     var index := ctxCount(ctxs) - 1;
     loop index >= 0 {
         kind := ctxs[index].kind;
-        if kind == ir.CTX_KIND_LOOP { return index; }
-        if (kind == ir.CTX_KIND_IF or kind == ir.CTX_KIND_MATCH) and not allowThroughCond { return ir.DOT_LOOP_IN_CONDITIONAL; }
-        if kind == ir.CTX_KIND_FINALLY { return ir.DOT_LOOP_IN_FINALLY; }
-        if kind == ir.CTX_KIND_FN { return ir.DOT_LOOP_OUTSIDE; }
+        if kind == .Loop { return index; }
+        if (kind == .If or kind == .Match) and not allowThroughCond { return ir.DOT_LOOP_IN_CONDITIONAL; }
+        if kind == .Finally { return ir.DOT_LOOP_IN_FINALLY; }
+        if kind == .Fn { return ir.DOT_LOOP_OUTSIDE; }
         index = index - 1;
     }
     ir.DOT_LOOP_OUTSIDE
@@ -2957,8 +2959,8 @@ pub findActiveLoopCtxIndex := fn(ctxs: List<ConstructCtx>): Int {
     var index := ctxCount(ctxs) - 1;
     loop index >= 0 {
         entry := ctxs[index];
-        if entry.kind == ir.CTX_KIND_FN { return -1; }
-        if entry.kind == ir.CTX_KIND_LOOP and entry.phase =!= ir.CTX_PHASE_THEN and entry.phase =!= ir.CTX_PHASE_FINALLY { return index; }
+        if entry.kind == .Fn { return -1; }
+        if entry.kind == .Loop and entry.phase =!= .Then and entry.phase =!= .Finally { return index; }
         index = index - 1;
     }
     -1
@@ -2968,7 +2970,7 @@ pub findActiveLoopCtxIndex := fn(ctxs: List<ConstructCtx>): Int {
 pub hasFinallyAbove := fn(ctxs: List<ConstructCtx>, targetIdx: Int): Bool {
     var index := ctxCount(ctxs) - 1;
     loop index > targetIdx {
-        if ctxs[index].kind == ir.CTX_KIND_FINALLY { return true; }
+        if ctxs[index].kind == .Finally { return true; }
         index = index - 1;
     }
     false
@@ -2987,7 +2989,7 @@ pub resolveLoopField := fn(target: String, ctx: ConstructCtx, fieldName: String,
                 ctx.id.toText() + "=" + expected + "\n");
             }
             return withMarkers((kind = "__loopVal:" + ctx.id.toText(), code = ctx.valVar, intValue = 0, textValue = "", constant = false, next = fieldEnd),
-            if ctx.phase =!= ir.CTX_PHASE_THEN { ctx.id.toText() + "=@read\n" } else { "" });
+            if ctx.phase =!= .Then { ctx.id.toText() + "=@read\n" } else { "" });
         }
         if ctx.valKind.startsWithAt(0, (ir.VAL_KIND_INFER + ":")) {
             hint := ctx.valKind.slice(10, ctx.valKind.length());
@@ -3000,7 +3002,7 @@ pub resolveLoopField := fn(target: String, ctx: ConstructCtx, fieldName: String,
         return (kind = ctx.valKind, code = ctx.valVar, intValue = 0, textValue = "", constant = false, next = fieldEnd);
     }
     if fieldName == "item" {
-        if ctx.phase == ir.CTX_PHASE_HEADER {
+        if ctx.phase == .Header {
             syntax.failAt(source, fieldStart, prefix, ".item is not available in loop header");
         }
         if ctx.itemKind == "" or ctx.itemKind == ir.VALUE_KIND_UNIT {
@@ -3009,7 +3011,7 @@ pub resolveLoopField := fn(target: String, ctx: ConstructCtx, fieldName: String,
         return (kind = ctx.itemKind, code = ctx.itemVar, intValue = 0, textValue = "", constant = false, next = fieldEnd);
     }
     if fieldName == "index" {
-        if ctx.phase == ir.CTX_PHASE_HEADER {
+        if ctx.phase == .Header {
             syntax.failAt(source, fieldStart, prefix, ".index is not available in loop header");
         }
         if not ctx.hasIndex {
@@ -3018,7 +3020,7 @@ pub resolveLoopField := fn(target: String, ctx: ConstructCtx, fieldName: String,
         return intParsed(ctx.indexVar, 0, false, fieldEnd);
     }
     if fieldName == "collected" {
-        if ctx.phase =!= ir.CTX_PHASE_THEN {
+        if ctx.phase =!= .Then {
             syntax.failAt(source, fieldStart, prefix, ".collected is only available in a loop's then block or as a loop suffix");
         }
         if ctx.valKind == ir.VAL_KIND_INFER {
@@ -3073,16 +3075,18 @@ pub itemTextPayload := fn(parsed: Parsed): String {
 };
 
 /** True when the innermost block expects a value tail: a function body or one of the value branches that complete one. */
-pub atValueTail := fn(blocks: List<String>, blockCount: Int): Bool {
+pub atValueTail := fn(blocks: List<ir.BlockKind>, blockCount: Int): Bool {
     if blockCount <= 0 { return false; }
-    kind := blocks[blockCount - 1];
-    kind == ir.BLOCK_KIND_FUNCTION or kind == ir.BLOCK_KIND_IF_VALUE or kind == ir.BLOCK_KIND_MATCH_VALUE or kind == ir.BLOCK_KIND_MATCH_ELSE_VALUE or kind == ir.BLOCK_KIND_MATCH_SINGLE_VALUE or kind == ir.BLOCK_KIND_COMPTIME_IF_VALUE or kind == ir.BLOCK_KIND_COMPTIME_MATCH_VALUE
+    match blocks[blockCount - 1] {
+        .Function or .IfValue or .MatchValue or .MatchElseValue or .MatchSingleValue or .ComptimeIfValue or .ComptimeMatchValue { true }
+        _ { false }
+    }
 };
 
 /** True when `blocks` contains an enclosing loop body, so a bare break or continue has a nearest loop to target. */
-pub insideLoop := fn(blocks: List<String>): Bool {
+pub insideLoop := fn(blocks: List<ir.BlockKind>): Bool {
     loop blocks as kind {
-        if kind == ir.BLOCK_KIND_LOOP { return true; }
+        if kind == .Loop { return true; }
     }
     false
 };

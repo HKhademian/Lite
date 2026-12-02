@@ -230,19 +230,27 @@ normalizeBuiltinModule := fn(raw: String): String {
 };
 
 /** Parses one `--builtin-mode` spec (`pure`, `builtin`, `module=mode`, `module.fn=mode`). */
-parseBuiltinModeSpec := fn(prefix: String, spec: String): Item {
-    if spec == ir.BUILTIN_MODE_BUILTIN or spec == ir.BUILTIN_MODE_PURE {
-        return (kind = ir.BUILTIN_RULE_PROJECT, name = "", runtime = spec, code = "", intValue = 0, textValue = "");
+parseBuiltinModeSpec := fn(prefix: String, spec: String): ir.BuiltinRule {
+    if spec == "builtin" {
+        return (kind = .Project, name = "", mode = .Builtin);
+    }
+    if spec == "pure" {
+        return (kind = .Project, name = "", mode = .Pure);
     }
     eq := spec.indexOf("=", 0);
     if eq <= 0 {
         diagLib.fail(prefix, "invalid --builtin-mode specification: " + spec);
     }
     target := spec.slice(0, eq);
-    mode := spec.slice(eq + 1, spec.length());
-    if mode =!= ir.BUILTIN_MODE_BUILTIN and mode =!= ir.BUILTIN_MODE_PURE {
-        diagLib.fail(prefix, "invalid --builtin-mode value: " + mode);
-    }
+    modeRaw := spec.slice(eq + 1, spec.length());
+    mode: ir.BuiltinMode = if modeRaw == "builtin" {
+        .Builtin
+    } else if modeRaw == "pure" {
+        .Pure
+    } else {
+        diagLib.fail(prefix, "invalid --builtin-mode value: " + modeRaw);
+        .Builtin
+    };
     tLen := target.length();
     colon := target.indexOf(":", 0);
     if colon > 0 and colon + 1 < tLen {
@@ -250,8 +258,7 @@ parseBuiltinModeSpec := fn(prefix: String, spec: String): Item {
         fnPart := target.slice(colon + 1, tLen);
         normMod := normalizeBuiltinModule(modPart);
         if normMod =!= "" and softBuiltinAbi(normMod, fnPart).result =!= "" {
-            return (kind = ir.BUILTIN_RULE_FN, name = normMod + "." + fnPart, runtime = mode,
-            code = "", intValue = 0, textValue = "");
+            return (kind = .Fn, name = normMod + "." + fnPart, mode = mode);
         }
         diagLib.fail(prefix, "invalid --builtin-mode function target: " + target);
     }
@@ -271,8 +278,7 @@ parseBuiltinModeSpec := fn(prefix: String, spec: String): Item {
         if modPart.indexOf(".", 0) < 0 and fnPart =!= "" {
             normMod := normalizeBuiltinModule(modPart);
             if normMod =!= "" and softBuiltinAbi(normMod, fnPart).result =!= "" {
-                return (kind = ir.BUILTIN_RULE_FN, name = normMod + "." + fnPart, runtime = mode,
-                code = "", intValue = 0, textValue = "");
+                return (kind = .Fn, name = normMod + "." + fnPart, mode = mode);
             }
         }
         diagLib.fail(prefix, "invalid --builtin-mode function target: " + target);
@@ -281,12 +287,12 @@ parseBuiltinModeSpec := fn(prefix: String, spec: String): Item {
     if normMod == "" {
         diagLib.fail(prefix, "invalid --builtin-mode module target: " + target);
     }
-    (kind = ir.BUILTIN_RULE_MODULE, name = normMod, runtime = mode, code = "", intValue = 0, textValue = "")
+    (kind = .Module, name = normMod, mode = mode)
 };
 
 /** Parses `--builtin-mode` specification strings passed down from the compiler entrypoint. */
-pub parseBuiltinModeSpecs := fn(prefix: String, specs: List<String>): Items {
-    mut rules: Items = [];
+pub parseBuiltinModeSpecs := fn(prefix: String, specs: List<String>): List<ir.BuiltinRule> {
+    mut rules: List<ir.BuiltinRule> = [];
     loop specs as spec {
         mut rules.pushBack(parseBuiltinModeSpec(prefix, spec));
     }
@@ -294,19 +300,19 @@ pub parseBuiltinModeSpecs := fn(prefix: String, specs: List<String>): Items {
 };
 
 /** Resolves effective builtin mode (`builtin` or `pure`) by precedence: function > module > project > default builtin. */
-pub resolveBuiltinMode := fn(rules: Items, moduleName: String, fnName: String): String {
-    var mode := ir.BUILTIN_MODE_BUILTIN;
+pub resolveBuiltinMode := fn(rules: List<ir.BuiltinRule>, moduleName: String, fnName: String): ir.BuiltinMode {
+    var mode: ir.BuiltinMode = .Builtin;
     var precedence := 0;
     fnTarget := if moduleName == "" { "" } else { moduleName + "." + fnName };
     loop rules as rule {
-        if rule.kind == ir.BUILTIN_RULE_PROJECT and precedence <= 1 {
-            mode = rule.runtime;
+        if rule.kind == .Project and precedence <= 1 {
+            mode = rule.mode;
             precedence = 1;
-        } else if rule.kind == ir.BUILTIN_RULE_MODULE and rule.name == moduleName and precedence <= 2 {
-            mode = rule.runtime;
+        } else if rule.kind == .Module and rule.name == moduleName and precedence <= 2 {
+            mode = rule.mode;
             precedence = 2;
-        } else if rule.kind == ir.BUILTIN_RULE_FN and fnTarget =!= "" and rule.name == fnTarget and precedence <= 3 {
-            mode = rule.runtime;
+        } else if rule.kind == .Fn and fnTarget =!= "" and rule.name == fnTarget and precedence <= 3 {
+            mode = rule.mode;
             precedence = 3;
         }
     }

@@ -1129,17 +1129,17 @@ pub scanBracedRange := fn(source: String, start: Int, depthStart: Int, prefix: S
         if nextQuote >= 0 and nextQuote < cursor { nextQuote = source.indexOf("\"", cursor); }
         if nextComment >= 0 and nextComment < cursor { nextComment = source.indexOf("/*", cursor); }
         var hit := size;
-        var kind := ir.SCAN_HIT_NONE;
-        if nextQuote >= 0 and nextQuote < hit { hit = nextQuote; kind = ir.SCAN_HIT_QUOTE; }
-        if nextComment >= 0 and nextComment < hit { hit = nextComment; kind = ir.SCAN_HIT_COMMENT; }
-        if nextOpen >= 0 and nextOpen < hit { hit = nextOpen; kind = ir.SCAN_HIT_OPEN; }
-        if nextClose >= 0 and nextClose < hit { hit = nextClose; kind = ir.SCAN_HIT_CLOSE; }
-        if kind == ir.SCAN_HIT_NONE { return -1; }
-        if kind == ir.SCAN_HIT_QUOTE {
+        var kind: ir.ScanHit = .None;
+        if nextQuote >= 0 and nextQuote < hit { hit = nextQuote; kind = .Quote; }
+        if nextComment >= 0 and nextComment < hit { hit = nextComment; kind = .Comment; }
+        if nextOpen >= 0 and nextOpen < hit { hit = nextOpen; kind = .Open; }
+        if nextClose >= 0 and nextClose < hit { hit = nextClose; kind = .Close; }
+        if kind == .None { return -1; }
+        if kind == .Quote {
             cursor = skipAliasString(source, hit);
-        } else if kind == ir.SCAN_HIT_COMMENT {
+        } else if kind == .Comment {
             cursor = skipComment(source, hit, prefix);
-        } else if kind == ir.SCAN_HIT_OPEN {
+        } else if kind == .Open {
             depth = depth + 1;
             cursor = hit + 1;
         } else {
@@ -1285,19 +1285,19 @@ ensureBraceIndex := fn(source: String): Unit {
         if nextQuote >= 0 and nextQuote < cursor { nextQuote = source.indexOf("\"", cursor); }
         if nextComment >= 0 and nextComment < cursor { nextComment = source.indexOf("/*", cursor); }
         var hit := size;
-        var kind := ir.SCAN_HIT_NONE;
-        if nextQuote >= 0 and nextQuote < hit { hit = nextQuote; kind = ir.SCAN_HIT_QUOTE; }
-        if nextComment >= 0 and nextComment < hit { hit = nextComment; kind = ir.SCAN_HIT_COMMENT; }
-        if nextOpen >= 0 and nextOpen < hit { hit = nextOpen; kind = ir.SCAN_HIT_OPEN; }
-        if nextClose >= 0 and nextClose < hit { hit = nextClose; kind = ir.SCAN_HIT_CLOSE; }
-        if kind == ir.SCAN_HIT_NONE { break; }
-        if kind == ir.SCAN_HIT_QUOTE {
+        var kind: ir.ScanHit = .None;
+        if nextQuote >= 0 and nextQuote < hit { hit = nextQuote; kind = .Quote; }
+        if nextComment >= 0 and nextComment < hit { hit = nextComment; kind = .Comment; }
+        if nextOpen >= 0 and nextOpen < hit { hit = nextOpen; kind = .Open; }
+        if nextClose >= 0 and nextClose < hit { hit = nextClose; kind = .Close; }
+        if kind == .None { break; }
+        if kind == .Quote {
             cursor = skipAliasString(source, hit);
-        } else if kind == ir.SCAN_HIT_COMMENT {
+        } else if kind == .Comment {
             afterC := skipCommentNoFail(source, hit);
             if afterC < 0 { return; }
             cursor = afterC;
-        } else if kind == ir.SCAN_HIT_OPEN {
+        } else if kind == .Open {
             mut openStack.pushBack(hit);
             cursor = hit + 1;
         } else {

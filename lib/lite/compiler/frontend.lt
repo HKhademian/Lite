@@ -62,7 +62,7 @@ FutureValue := alias (name: String, runtime: String, kind: String, at: Int, muta
 /** One transparent type alias. */
 AliasDecl := alias (name: String, target: String, at: Int, end: Int, depth: Int);
 /** Lexical control-flow and metadata context for an enclosing construct. */
-ConstructCtx := alias (id: Int, tag: String, kind: String, phase: String, iifeDepth: Int, valKind: String, valVar: String, label: String, iterLabel: String, countVar: String, itemVar: String, itemKind: String, indexVar: String, hasIndex: Bool, colVar: String);
+ConstructCtx := alias ir.ConstructCtx;
 /** Hash-indexed string set for O(1) reachable-token membership checks across large module graphs. */
 pub TokenBuckets := alias Set<String>;
 
@@ -71,32 +71,13 @@ INIT_STATE_UNINIT := ir.INIT_STATE_UNINIT;
 INIT_STATE_UNINIT_ASSIGNED := ir.INIT_STATE_UNINIT_ASSIGNED;
 INIT_STATE_MAYBE := ir.INIT_STATE_MAYBE;
 
-BLOCK_KIND_FUNCTION := ir.BLOCK_KIND_FUNCTION;
-BLOCK_KIND_SCOPE := ir.BLOCK_KIND_SCOPE;
-BLOCK_KIND_IF := ir.BLOCK_KIND_IF;
-BLOCK_KIND_IF_VALUE := ir.BLOCK_KIND_IF_VALUE;
-BLOCK_KIND_ELSE := ir.BLOCK_KIND_ELSE;
-BLOCK_KIND_LOOP := ir.BLOCK_KIND_LOOP;
-BLOCK_KIND_MATCH := ir.BLOCK_KIND_MATCH;
-BLOCK_KIND_MATCH_VALUE := ir.BLOCK_KIND_MATCH_VALUE;
-BLOCK_KIND_MATCH_ELSE := ir.BLOCK_KIND_MATCH_ELSE;
-BLOCK_KIND_MATCH_ELSE_VALUE := ir.BLOCK_KIND_MATCH_ELSE_VALUE;
-BLOCK_KIND_MATCH_SINGLE := ir.BLOCK_KIND_MATCH_SINGLE;
-BLOCK_KIND_MATCH_SINGLE_VALUE := ir.BLOCK_KIND_MATCH_SINGLE_VALUE;
-BLOCK_KIND_COMPTIME_IF := ir.BLOCK_KIND_COMPTIME_IF;
-BLOCK_KIND_COMPTIME_IF_VALUE := ir.BLOCK_KIND_COMPTIME_IF_VALUE;
-BLOCK_KIND_COMPTIME_MATCH := ir.BLOCK_KIND_COMPTIME_MATCH;
-BLOCK_KIND_COMPTIME_MATCH_VALUE := ir.BLOCK_KIND_COMPTIME_MATCH_VALUE;
+BlockKind := alias ir.BlockKind;
 
 pub TARGET_TS := ir.TARGET_TS;
 pub TARGET_C := ir.TARGET_C;
 
-pub BUILTIN_MODE_BUILTIN := ir.BUILTIN_MODE_BUILTIN;
-pub BUILTIN_MODE_PURE := ir.BUILTIN_MODE_PURE;
-
-BUILTIN_RULE_PROJECT := ir.BUILTIN_RULE_PROJECT;
-BUILTIN_RULE_MODULE := ir.BUILTIN_RULE_MODULE;
-BUILTIN_RULE_FN := ir.BUILTIN_RULE_FN;
+pub BuiltinMode := alias ir.BuiltinMode;
+BuiltinRule := alias ir.BuiltinRule;
 
 DECL_KIND_FUTURE_DECL := ir.DECL_KIND_FUTURE_DECL;
 DECL_KIND_FUTURE_FN := ir.DECL_KIND_FUTURE_FN;
@@ -237,25 +218,10 @@ pub parseAliasOpKey := ir.parseAliasOpKey;
 ITEM_KIND_LOCAL_UNIT := ir.ITEM_KIND_LOCAL_UNIT;
 ITEM_KIND_VAR_UNIT := ir.ITEM_KIND_VAR_UNIT;
 
-CTX_KIND_IF := ir.CTX_KIND_IF;
-CTX_KIND_MATCH := ir.CTX_KIND_MATCH;
-CTX_KIND_LOOP := ir.CTX_KIND_LOOP;
-CTX_KIND_FN := ir.CTX_KIND_FN;
-CTX_KIND_BLOCK := ir.CTX_KIND_BLOCK;
-CTX_KIND_FINALLY := ir.CTX_KIND_FINALLY;
-
-CTX_PHASE_HEADER := ir.CTX_PHASE_HEADER;
-CTX_PHASE_BODY := ir.CTX_PHASE_BODY;
-CTX_PHASE_THEN := ir.CTX_PHASE_THEN;
-CTX_PHASE_FINALLY := ir.CTX_PHASE_FINALLY;
+CtxKind := alias ir.CtxKind;
+CtxPhase := alias ir.CtxPhase;
 
 VAL_KIND_INFER := ir.VAL_KIND_INFER;
-
-SCAN_HIT_NONE := ir.SCAN_HIT_NONE;
-SCAN_HIT_QUOTE := ir.SCAN_HIT_QUOTE;
-SCAN_HIT_COMMENT := ir.SCAN_HIT_COMMENT;
-SCAN_HIT_OPEN := ir.SCAN_HIT_OPEN;
-SCAN_HIT_CLOSE := ir.SCAN_HIT_CLOSE;
 SCAN_NO_THEN := ir.SCAN_NO_THEN;
 
 DOT_LOOP_OUTSIDE := ir.DOT_LOOP_OUTSIDE;
@@ -919,7 +885,7 @@ nextCtxId := fn(ctxs: List<ConstructCtx>): Int { ctx.nextCtxId(ctxs) };
 findTaggedCtxIndex := fn(ctxs: List<ConstructCtx>, tag: String): Int { ctx.findTaggedCtxIndex(ctxs, tag) };
 
 /** Finds the innermost context in `ctxs` matching `kind`, or -1 when absent. */
-findCtxByKindIndex := fn(ctxs: List<ConstructCtx>, kind: String): Int { ctx.findCtxByKindIndex(ctxs, kind) };
+findCtxByKindIndex := fn(ctxs: List<ConstructCtx>, kind: CtxKind): Int { ctx.findCtxByKindIndex(ctxs, kind) };
 
 /** Returns the entries of `locals` declared below `depth` (including pre-scanned future placeholders below `depth`), preserving order. */
 visibleLocals := fn(locals: List<Local>, depth: Int): List<Local> { ctx.visibleLocals(locals, depth) };
@@ -940,7 +906,7 @@ rejectDuplicateInBlockNames := fn(source: String, at: Int, prefix: String, names
 seedBlockDeclaredNames := fn(bodySink: String): List<String> { ctx.seedBlockDeclaredNames(bodySink) };
 
 /** Joins a block's definite completion: scopes preserve it, loops require a true header, and conditionals require every arm plus a final else. */
-blockCompletion := fn(kind: String, completed: Bool, branchesComplete: Bool, hasElse: Bool, loopForever: Bool): Bool { ctx.blockCompletion(kind, completed, branchesComplete, hasElse, loopForever) };
+blockCompletion := fn(kind: BlockKind, completed: Bool, branchesComplete: Bool, hasElse: Bool, loopForever: Bool): Bool { ctx.blockCompletion(kind, completed, branchesComplete, hasElse, loopForever) };
 
 /** True when emitted target code contains a raw `lite$throwTransfer(` substring worth quote-aware inspection. */
 codeHasRawTransfer := fn(code: String): Bool { ctx.codeHasRawTransfer(code) };
@@ -1250,10 +1216,10 @@ parseExpression := fn(target: String, source: String, position: Int, prefix: Str
 };
 
 /** Parses `--builtin-mode` specification strings passed down from the compiler entrypoint. */
-pub parseBuiltinModeSpecs := fn(prefix: String, specs: List<String>): Items { builtinsAbi.parseBuiltinModeSpecs(prefix, specs) };
+pub parseBuiltinModeSpecs := fn(prefix: String, specs: List<String>): List<BuiltinRule> { builtinsAbi.parseBuiltinModeSpecs(prefix, specs) };
 
 /** Resolves effective builtin mode (`builtin` or `pure`) by precedence: function > module > project > default builtin. */
-pub resolveBuiltinMode := fn(rules: Items, moduleName: String, fnName: String): String { builtinsAbi.resolveBuiltinMode(rules, moduleName, fnName) };
+pub resolveBuiltinMode := fn(rules: List<BuiltinRule>, moduleName: String, fnName: String): BuiltinMode { builtinsAbi.resolveBuiltinMode(rules, moduleName, fnName) };
 
 /** Configures explicit default integer and float literal kinds for non-host user compilation units. */
 pub setConfiguredLiteralDefaults := fn(prefix: String, intSpec: String, floatSpec: String): Unit {
@@ -1283,10 +1249,10 @@ parseInitializerExpression := fn(target: String, source: String, position: Int, 
 };
 
 /** True when the innermost block expects a value tail: a function body or one of the value-if branches that complete one. */
-atValueTail := fn(blocks: List<String>, blockCount: Int): Bool { ctx.atValueTail(blocks, blockCount) };
+atValueTail := fn(blocks: List<BlockKind>, blockCount: Int): Bool { ctx.atValueTail(blocks, blockCount) };
 
 /** True when `blocks` contains an enclosing loop body, so a bare break or continue has a nearest loop to target. */
-insideLoop := fn(blocks: List<String>): Bool { ctx.insideLoop(blocks) };
+insideLoop := fn(blocks: List<BlockKind>): Bool { ctx.insideLoop(blocks) };
 
 /** Parses an expression item once, retaining its evaluation and checking a function's final result across trailing separators. */
 parseExpressionItem := fn(target: String, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, currentResult: String, valueTail: Bool, ctxs: List<ConstructCtx>, aliases: List<AliasDecl>): (next: Int, returned: Bool, code: String, valueKind: String) {
@@ -3912,7 +3878,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             nfPos = nfPos + 1;
         }
     }
-    var builtinRules: Items = [];
+    var builtinRules: List<BuiltinRule> = [];
     if monoInstIdx < 0 and builtinSpecs.length() > 0 {
         builtinRules = parseBuiltinModeSpecs(prefix, builtinSpecs);
     }
@@ -3931,7 +3897,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
     var mut locals: List<Local> = [];
     var mut blockDecls: List<BlockDecl> = [];
     var mut blockAssignedDecls: List<BlockDecl> = [];
-    mut blocks: List<String> = [];
+    mut blocks: List<BlockKind> = [];
     mut functions: List<FunctionInfo> = [];
     mut functionParams: List<String> = [];
     mut selectedTypes: Set<String>;
@@ -4725,7 +4691,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             fnTransferStart = transferCount;
             mut items.pushBack((kind = ITEM_KIND_TRANSFER_TRY, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
         }
-        (mut stmtCtxs).pushBack((id = 0, tag = "", kind = CTX_KIND_FN, phase = CTX_PHASE_BODY,
+        (mut stmtCtxs).pushBack((id = 0, tag = "", kind = .Fn, phase = .Body,
         iifeDepth = 0, valKind = inst.substResult, valVar = "", label = "",
         iterLabel = "1", countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = ""));
         fnPreLocalsLen := localsCount(locals);
@@ -4832,7 +4798,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
         mut savedStates.pushBack((returned = false, stopped = false,
         branchesReturned = true, branchesStopped = true, hasElse = false, loopForever = false, live = true,
         preLocalsLen = fnPreLocalsLen, liveBranchCount = 0));
-        mut blocks.pushBack(BLOCK_KIND_FUNCTION);
+        mut blocks.pushBack(.Function);
         blockCount = 1;
         depth = 1;
         if tpl.selfTarget =!= "" {
@@ -4994,12 +4960,12 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 failAt(source, position, prefix, "unexpected }");
             }
             blockKind := blocks[blockCount - 1];
-            if (blockKind == BLOCK_KIND_IF_VALUE or blockKind == BLOCK_KIND_MATCH_VALUE or blockKind == BLOCK_KIND_MATCH_ELSE_VALUE or blockKind == BLOCK_KIND_MATCH_SINGLE_VALUE or blockKind == BLOCK_KIND_COMPTIME_IF_VALUE or blockKind == BLOCK_KIND_COMPTIME_MATCH_VALUE) and
+            if (blockKind == .IfValue or blockKind == .MatchValue or blockKind == .MatchElseValue or blockKind == .MatchSingleValue or blockKind == .ComptimeIfValue or blockKind == .ComptimeMatchValue) and
             currentResult =!= VALUE_KIND_UNIT and not (types.isResultKind(currentResult) and types.resultOkKind(currentResult) == VALUE_KIND_UNIT) and not currentReturned {
                 failAt(source, position, prefix, "branch of function " + currentName + " must return " + displayKind(currentResult));
             }
             after := skipTrivia(source, position + 1, prefix);
-            if not hasElse and (blockKind == BLOCK_KIND_IF or blockKind == BLOCK_KIND_IF_VALUE) and after < size and source.wordAt(after, "else") {
+            if not hasElse and (blockKind == .If or blockKind == .IfValue) and after < size and source.wordAt(after, "else") {
                 locals = visibleLocals(locals, depth);
                 blockDecls = popBlockDecls(blockDecls, depth);
                 blockAssignedDecls = popBlockDecls(blockAssignedDecls, depth);
@@ -5069,7 +5035,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             elseArmOpen = parsedCond.openPos - 1;
                             position = parsedCond.openPos;
                             if currentLive { mut items.pushBack((kind = ITEM_KIND_ELSE, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
-                            (mut blocks).pushBack(if blockKind == BLOCK_KIND_IF_VALUE { BLOCK_KIND_IF_VALUE } else { BLOCK_KIND_ELSE });
+                            (mut blocks).pushBack(if blockKind == .IfValue { .IfValue } else { .Else });
                             blockCount = blockCount + 1;
                             break;
                         }
@@ -5090,7 +5056,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     } else {
                         rejectMisplacedTag(source, afterElse, prefix, "block tag cannot appear after else");
                         if currentLive { mut items.pushBack((kind = ITEM_KIND_ELSE, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
-                        (mut blocks).pushBack(if blockKind == BLOCK_KIND_IF_VALUE { BLOCK_KIND_IF_VALUE } else { BLOCK_KIND_ELSE });
+                        (mut blocks).pushBack(if blockKind == .IfValue { .IfValue } else { .Else });
                         blockCount = blockCount + 1;
                         position = expectSymbol(source, afterElse, "{", prefix);
                         elseArmOpen = position - 1;
@@ -5137,7 +5103,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 position = skipTrivia(source, position, prefix);
                 continue;
             }
-            if blockKind == BLOCK_KIND_MATCH or blockKind == BLOCK_KIND_MATCH_VALUE {
+            if blockKind == .Match or blockKind == .MatchValue {
                 locals = visibleLocals(locals, depth);
                 blockDecls = popBlockDecls(blockDecls, depth);
                 blockAssignedDecls = popBlockDecls(blockAssignedDecls, depth);
@@ -5176,7 +5142,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         armOpen = afterUnderscore;
                         hasElse = true;
                         if currentLive { mut items.pushBack((kind = ITEM_KIND_ELSE, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
-                        (mut blocks).pushBack(if blockKind == BLOCK_KIND_MATCH_VALUE { BLOCK_KIND_MATCH_ELSE_VALUE } else { BLOCK_KIND_MATCH_ELSE });
+                        (mut blocks).pushBack(if blockKind == .MatchValue { .MatchElseValue } else { .MatchElse });
                         blockCount = blockCount + 1;
                         break;
                     }
@@ -5208,7 +5174,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if isComptimeMatchArm and condition.constant and condition.intValue =!= 0 {
                         hasElse = true;
                         if currentLive { mut items.pushBack((kind = ITEM_KIND_ELSE, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
-                        (mut blocks).pushBack(if blockKind == BLOCK_KIND_MATCH_VALUE { BLOCK_KIND_MATCH_ELSE_VALUE } else { BLOCK_KIND_MATCH_ELSE });
+                        (mut blocks).pushBack(if blockKind == .MatchValue { .MatchElseValue } else { .MatchElse });
                         blockCount = blockCount + 1;
                         break;
                     }
@@ -5240,14 +5206,14 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             }
             var nextAfterBlock := position + 1;
             isComptimeClose := localIndex(locals, "$comptimeActive") >= 0;
-            if blockKind == BLOCK_KIND_COMPTIME_IF or blockKind == BLOCK_KIND_COMPTIME_IF_VALUE {
+            if blockKind == .ComptimeIf or blockKind == .ComptimeIfValue {
                 nextAfterBlock = skipTrailingElseChain(source, position + 1, prefix);
-            } else if blockKind == BLOCK_KIND_COMPTIME_MATCH or blockKind == BLOCK_KIND_COMPTIME_MATCH_VALUE {
+            } else if blockKind == .ComptimeMatch or blockKind == .ComptimeMatchValue {
                 nextAfterBlock = skipRemainingMatchArms(source, position + 1, prefix);
-            } else if isComptimeClose and hasElse and (blockKind == BLOCK_KIND_IF or blockKind == BLOCK_KIND_IF_VALUE or blockKind == BLOCK_KIND_ELSE) {
+            } else if isComptimeClose and hasElse and (blockKind == .If or blockKind == .IfValue or blockKind == .Else) {
                 nextAfterBlock = skipTrailingElseChain(source, position + 1, prefix);
-            } else if blockKind == BLOCK_KIND_MATCH_ELSE or blockKind == BLOCK_KIND_MATCH_ELSE_VALUE or blockKind == BLOCK_KIND_MATCH_SINGLE or blockKind == BLOCK_KIND_MATCH_SINGLE_VALUE {
-                if isComptimeClose and (blockKind == BLOCK_KIND_MATCH_ELSE or blockKind == BLOCK_KIND_MATCH_ELSE_VALUE) {
+            } else if blockKind == .MatchElse or blockKind == .MatchElseValue or blockKind == .MatchSingle or blockKind == .MatchSingleValue {
+                if isComptimeClose and (blockKind == .MatchElse or blockKind == .MatchElseValue) {
                     nextAfterBlock = skipRemainingMatchArms(source, position + 1, prefix);
                 } else {
                     afterFallback := skipItemSeparators(source, position + 1, prefix);
@@ -5269,7 +5235,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             loop keptAssigned as ad { mut blockAssignedDecls.pushBack(ad); }
             aliases = popBlockAliases(aliases, depth);
             depth = depth - 1;
-            if blockKind == BLOCK_KIND_FUNCTION {
+            if blockKind == .Function {
                 if currentResult =!= VALUE_KIND_UNIT and not currentReturned {
                     if types.isResultKind(currentResult) and types.resultOkKind(currentResult) == VALUE_KIND_UNIT {
                         okFallCode := zeroParsed(target, currentResult, position).code;
@@ -5323,7 +5289,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 currentFnItemStart = 0;
                 currentFnCtxKind = "";
                 currentReturned = false;
-            } else if blockKind == BLOCK_KIND_LOOP {
+            } else if blockKind == .Loop {
                 loopId := mut loopIds.popBack();
                 loopTryKey := mut loopTryKeys.popBack();
                 loopStartTransfers := mut loopTransferStarts.popBack();
@@ -5353,9 +5319,9 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     }
                 }
                 if currentLive { mut items.pushBack((kind = ITEM_KIND_END_LOOP, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
-            } else if blockKind == BLOCK_KIND_SCOPE {
+            } else if blockKind == .Scope {
                 if currentLive { mut items.pushBack((kind = ITEM_KIND_END_SCOPE, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
-            } else if blockKind == BLOCK_KIND_MATCH_SINGLE or blockKind == BLOCK_KIND_MATCH_SINGLE_VALUE or blockKind == BLOCK_KIND_COMPTIME_IF or blockKind == BLOCK_KIND_COMPTIME_IF_VALUE or blockKind == BLOCK_KIND_COMPTIME_MATCH or blockKind == BLOCK_KIND_COMPTIME_MATCH_VALUE {
+            } else if blockKind == .MatchSingle or blockKind == .MatchSingleValue or blockKind == .ComptimeIf or blockKind == .ComptimeIfValue or blockKind == .ComptimeMatch or blockKind == .ComptimeMatchValue {
                 droppedCondCtx := mut stmtCtxs.popBack();
                 if currentLive { mut items.pushBack((kind = ITEM_KIND_END_SCOPE, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
             } else {
@@ -5363,13 +5329,13 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 if currentLive { mut items.pushBack((kind = ITEM_KIND_END_IF, name = "", runtime = "", code = "", intValue = 0, textValue = "")); }
             }
             completedReturn := blockCompletion(blockKind, currentReturned, branchesReturned, hasElse, loopForever);
-            completedStop := blockCompletion(blockKind, if blockKind == BLOCK_KIND_LOOP { currentReturned } else { currentStopped },
+            completedStop := blockCompletion(blockKind, if blockKind == .Loop { currentReturned } else { currentStopped },
             branchesStopped, hasElse, loopForever);
-            if blockKind == BLOCK_KIND_LOOP and completedReturn and currentLive {
+            if blockKind == .Loop and completedReturn and currentLive {
                 mut items.pushBack((kind = ITEM_KIND_UNREACHABLE, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
             }
             parent := mut savedStates.popBack();
-            if blockKind == BLOCK_KIND_IF or blockKind == BLOCK_KIND_IF_VALUE or blockKind == BLOCK_KIND_ELSE or blockKind == BLOCK_KIND_MATCH_ELSE or blockKind == BLOCK_KIND_MATCH_ELSE_VALUE {
+            if blockKind == .If or blockKind == .IfValue or blockKind == .Else or blockKind == .MatchElse or blockKind == .MatchElseValue {
                 hasPredEnd := branchPredStack.length() > 0 and branchPredStack[branchPredStack.length() - 1].depth == blockCount - 1;
                 var endPredRt := "";
                 var endPredNeg := false;
@@ -5386,7 +5352,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     endFalseFacts = ep.falseFacts;
                 }
                 endArmNum := if hasPredEnd and endPredConds == 1 {
-                    if blockKind == BLOCK_KIND_ELSE { 2 } else { 1 }
+                    if blockKind == .Else { 2 } else { 1 }
                 } else { 0 };
                 if currentLive and not currentStopped {
                     branchUpdates = recordBranchUpdatesForArm(locals, parent.preLocalsLen, depth, blockCount, endArmNum, branchUpdates);
@@ -5395,19 +5361,19 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     else if endArmNum == 2 { endB2Live = true; }
                 }
                 truncated := truncateLocals(locals, parent.preLocalsLen);
-                locals = joinBranchLocalsWithPred(truncated, parent.preLocalsLen, blockCount, hasElse or blockKind == BLOCK_KIND_ELSE, liveBranchCount, branchUpdates, endPredRt, endPredNeg, endPredConds, endB1Live, endB2Live);
-                if (not hasElse) and blockKind == BLOCK_KIND_IF and currentStopped and endFalseFacts =!= "" {
+                locals = joinBranchLocalsWithPred(truncated, parent.preLocalsLen, blockCount, hasElse or blockKind == .Else, liveBranchCount, branchUpdates, endPredRt, endPredNeg, endPredConds, endB1Live, endB2Live);
+                if (not hasElse) and blockKind == .If and currentStopped and endFalseFacts =!= "" {
                     locals = expr.applyUnionNarrowing(target, locals, endFalseFacts);
                 }
                 branchUpdates = popBranchUpdates(branchUpdates, blockCount);
-            } else if blockKind == BLOCK_KIND_LOOP {
+            } else if blockKind == .Loop {
                 locals = joinLoopUpdates(locals, parent.preLocalsLen, depth);
-            } else if blockKind == BLOCK_KIND_FUNCTION {
+            } else if blockKind == .Function {
                 locals = truncateLocals(locals, parent.preLocalsLen);
             }
             liveBranchCount = parent.liveBranchCount;
-            currentReturned = parent.returned or (not parent.stopped and completedReturn and blockKind =!= BLOCK_KIND_FUNCTION);
-            currentStopped = parent.stopped or (completedStop and blockKind =!= BLOCK_KIND_FUNCTION);
+            currentReturned = parent.returned or (not parent.stopped and completedReturn and blockKind =!= .Function);
+            currentStopped = parent.stopped or (completedStop and blockKind =!= .Function);
             branchesReturned = parent.branchesReturned;
             branchesStopped = parent.branchesStopped;
             hasElse = parent.hasElse;
@@ -5502,7 +5468,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 branchesStopped = true;
                 hasElse = false;
                 loopForever = false;
-                mut blocks.pushBack(BLOCK_KIND_SCOPE);
+                mut blocks.pushBack(.Scope);
                 blockCount = blockCount + 1;
                 depth = depth + 1;
                 if hasInnerAlias { aliases = collectBlockTypeAliases(source, position, prefix, depth, aliases); }
@@ -5935,7 +5901,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 fnTransferStart = transferCount;
                 mut items.pushBack((kind = ITEM_KIND_TRANSFER_TRY, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
             }
-            (mut stmtCtxs).pushBack((id = 0, tag = "", kind = CTX_KIND_FN, phase = CTX_PHASE_BODY,
+            (mut stmtCtxs).pushBack((id = 0, tag = "", kind = .Fn, phase = .Body,
             iifeDepth = 0, valKind = fInfo.result, valVar = "", label = "",
             iterLabel = "1", countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = ""));
             fnPreLocalsLen := localsCount(locals);
@@ -5990,7 +5956,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             branchesStopped = true;
             hasElse = false;
             loopForever = false;
-            mut blocks.pushBack(BLOCK_KIND_FUNCTION);
+            mut blocks.pushBack(.Function);
             blockCount = 1;
             depth = depth + 1;
             aliases = types.withSelfAlias(aliases, implSelfTarget, depth);
@@ -6155,7 +6121,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             branchesStopped = true;
             hasElse = false;
             loopForever = false;
-            mut blocks.pushBack(BLOCK_KIND_SCOPE);
+            mut blocks.pushBack(.Scope);
             blockCount = blockCount + 1;
             depth = depth + 1;
             var tIdx := 0;
@@ -6415,7 +6381,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 if foundIdx < 0 {
                     failAt(source, position, prefix, "unknown block tag @" + exitTag.tag);
                 }
-                if stmtCtxs[foundIdx].kind =!= "loop" {
+                if stmtCtxs[foundIdx].kind =!= .Loop {
                     failAt(source, position, prefix, name + " @" + exitTag.tag + " requires an enclosing loop");
                 }
                 afterExit = afterDotCheck;
@@ -6611,7 +6577,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             isComptimeIfCtx := localIndex(locals, "$comptimeActive") >= 0;
             var curCondStart := position;
             rejectHeaderBlockTag(source, curCondStart, prefix, "if");
-            ifBarrierCtx := (id = 0, tag = "", kind = CTX_KIND_IF, phase = CTX_PHASE_BODY, iifeDepth = 0,
+            ifBarrierCtx: ConstructCtx = (id = 0, tag = "", kind = .If, phase = .Body, iifeDepth = 0,
             valKind = "", valVar = "", label = "", iterLabel = "", countVar = "",
             itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = "");
             var resolvedBranchOpen := -1;
@@ -6706,10 +6672,10 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             hasElse = useComptimeScope;
             loopForever = false;
             mut stmtCtxs.pushBack(ifBarrierCtx);
-            pushedIfKind := if useComptimeScope {
-                if valueTailBranch { BLOCK_KIND_COMPTIME_IF_VALUE } else { BLOCK_KIND_COMPTIME_IF }
+            pushedIfKind: BlockKind = if useComptimeScope {
+                if valueTailBranch { .ComptimeIfValue } else { .ComptimeIf }
             } else {
-                if valueTailBranch { BLOCK_KIND_IF_VALUE } else { BLOCK_KIND_IF }
+                if valueTailBranch { .IfValue } else { .If }
             };
             mut blocks.pushBack(pushedIfKind);
             if not useComptimeScope {
@@ -6848,7 +6814,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 continue;
             }
             isComptimeMatchCtx := localIndex(locals, "$comptimeActive") >= 0;
-            matchBarrierCtx := (id = 0, tag = "", kind = CTX_KIND_MATCH, phase = CTX_PHASE_BODY, iifeDepth = 0,
+            matchBarrierCtx: ConstructCtx = (id = 0, tag = "", kind = .Match, phase = .Body, iifeDepth = 0,
             valKind = "", valVar = "", label = "", iterLabel = "", countVar = "",
             itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = "");
             var armScan := skipItemSeparators(source, position + 1, prefix);
@@ -6933,12 +6899,12 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             branchesStopped = true;
             hasElse = isFirstFallback or isComptimeTrueArm;
             loopForever = false;
-            firstBlockKind := if isComptimeTrueArm {
-                if valueTailBranch { BLOCK_KIND_COMPTIME_MATCH_VALUE } else { BLOCK_KIND_COMPTIME_MATCH }
+            firstBlockKind: BlockKind = if isComptimeTrueArm {
+                if valueTailBranch { .ComptimeMatchValue } else { .ComptimeMatch }
             } else if isFirstFallback {
-                if valueTailBranch { BLOCK_KIND_MATCH_SINGLE_VALUE } else { BLOCK_KIND_MATCH_SINGLE }
+                if valueTailBranch { .MatchSingleValue } else { .MatchSingle }
             } else {
-                if valueTailBranch { BLOCK_KIND_MATCH_VALUE } else { BLOCK_KIND_MATCH }
+                if valueTailBranch { .MatchValue } else { .Match }
             };
             mut stmtCtxs.pushBack(matchBarrierCtx);
             mut blocks.pushBack(firstBlockKind);
@@ -7235,7 +7201,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             (mut loopIds).pushBack(stmtLoopId);
             mut loopTryKeys.pushBack(loopTryKey);
             mut loopTransferStarts.pushBack(loopStartTransfers);
-            mut stmtCtxs.pushBack((id = stmtLoopId, tag = "", kind = CTX_KIND_LOOP, phase = CTX_PHASE_BODY,
+            mut stmtCtxs.pushBack((id = stmtLoopId, tag = "", kind = .Loop, phase = .Body,
             iifeDepth = 0, valKind = "", valVar = "", label = "",
             iterLabel = (depth + 1).toText(), countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = ""));
             mut savedStates.pushBack((returned = currentReturned, stopped = currentStopped,
@@ -7249,7 +7215,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             branchesStopped = true;
             hasElse = false;
             loopForever = sequenceCode == "" and (conditionCode == "" or conditionCode == "true");
-            mut blocks.pushBack(BLOCK_KIND_LOOP);
+            mut blocks.pushBack(.Loop);
             blockCount = blockCount + 1;
             depth = depth + 1;
             if hasInnerAlias {
@@ -8403,7 +8369,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 fnTransferStart = transferCount;
                                 mut items.pushBack((kind = ITEM_KIND_TRANSFER_TRY, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
                             }
-                            (mut stmtCtxs).pushBack((id = 0, tag = "", kind = CTX_KIND_FN, phase = CTX_PHASE_BODY,
+                            (mut stmtCtxs).pushBack((id = 0, tag = "", kind = .Fn, phase = .Body,
                             iifeDepth = 0, valKind = header.result, valVar = "", label = "",
                             iterLabel = "1", countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = ""));
                             fnPreLocalsLen := localsCount(locals);
@@ -8466,7 +8432,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             branchesStopped = true;
                             hasElse = false;
                             loopForever = false;
-                            mut blocks.pushBack(BLOCK_KIND_FUNCTION);
+                            mut blocks.pushBack(.Function);
                             blockCount = blockCount + 1;
                             depth = depth + 1;
                             aliases = types.withSelfAlias(aliases, owner.selfTarget, depth, ownerFamily);
@@ -8597,7 +8563,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     }
                     isDualOp := opHostDir.marked;
                     curRelModOp := activeBuiltinModuleName(moduleIdentity);
-                    effDualModeOp := if isDualOp { resolveBuiltinMode(builtinRules, curRelModOp, qualName) } else { BUILTIN_MODE_BUILTIN };
+                    effDualModeOp: BuiltinMode = if isDualOp { resolveBuiltinMode(builtinRules, curRelModOp, qualName) } else { .Builtin };
                     var softModule := "";
                     var useProvLiteOp := false;
                     var provLiteSourceOp := "";
@@ -8606,7 +8572,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     var provLiteEndOp := 0;
                     var provParamRenameMapOp := "";
                     if isDualOp {
-                        if effDualModeOp == BUILTIN_MODE_PURE {
+                        if effDualModeOp == .Pure {
                             builtinProvider.recordSelection(qualName, "pure", "pure", "");
                         } else {
                             ownerFamilyDualOp := if ownerHead.isPattern and ownerHead.chainStart < 0 { ownerHead.ownerName } else { "" };
@@ -8646,7 +8612,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             }
                         }
                     }
-                    skipAsSoft := not useProvLiteOp and target == TARGET_TS and neededFns =!= "*" and softModule =!= "" and skipSoftBuiltins and effDualModeOp == BUILTIN_MODE_BUILTIN;
+                    skipAsSoft := not useProvLiteOp and target == TARGET_TS and neededFns =!= "*" and softModule =!= "" and skipSoftBuiltins and effDualModeOp == .Builtin;
                     skipAsUnneeded := neededFns =!= "*" and not skipAsSoft and not neededFnSet.has(functionRuntime + "(");
                     if skipAsSoft or skipAsUnneeded {
                         if not wasPreRegisteredOp {
@@ -8686,7 +8652,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if currentLive and not currentStopped {
                         loop opDefRes.optItems as oOpt { mut items.pushBack(oOpt); }
                     }
-                    (mut stmtCtxs).pushBack((id = 0, tag = "", kind = CTX_KIND_FN, phase = CTX_PHASE_BODY,
+                    (mut stmtCtxs).pushBack((id = 0, tag = "", kind = .Fn, phase = .Body,
                     iifeDepth = 0, valKind = header.result, valVar = "", label = "",
                     iterLabel = "1", countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = ""));
                     fnPreLocalsLen := localsCount(locals);
@@ -8745,7 +8711,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     branchesStopped = true;
                     hasElse = false;
                     loopForever = false;
-                    mut blocks.pushBack(BLOCK_KIND_FUNCTION);
+                    mut blocks.pushBack(.Function);
                     blockCount = blockCount + 1;
                     depth = depth + 1;
                     aliases = types.withSelfAlias(aliases, owner.selfTarget, depth, ownerFamily);
@@ -8868,7 +8834,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             fnTransferStart = transferCount;
                             mut items.pushBack((kind = ITEM_KIND_TRANSFER_TRY, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
                         }
-                        (mut stmtCtxs).pushBack((id = 0, tag = "", kind = CTX_KIND_FN, phase = CTX_PHASE_BODY,
+                        (mut stmtCtxs).pushBack((id = 0, tag = "", kind = .Fn, phase = .Body,
                         iifeDepth = 0, valKind = header.result, valVar = "", label = "",
                         iterLabel = "1", countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = ""));
                         fnPreLocalsLen := localsCount(locals);
@@ -8931,7 +8897,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         branchesStopped = true;
                         hasElse = false;
                         loopForever = false;
-                        mut blocks.pushBack(BLOCK_KIND_FUNCTION);
+                        mut blocks.pushBack(.Function);
                         blockCount = blockCount + 1;
                         depth = depth + 1;
                         savedFnResumeActive = true;
@@ -9046,7 +9012,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 }
                 isDualFn := fnHostDir.marked;
                 curRelModFn := activeBuiltinModuleName(moduleIdentity);
-                effDualModeFn := if isDualFn { resolveBuiltinMode(builtinRules, curRelModFn, name) } else { BUILTIN_MODE_BUILTIN };
+                effDualModeFn: BuiltinMode = if isDualFn { resolveBuiltinMode(builtinRules, curRelModFn, name) } else { .Builtin };
                 var softModule := "";
                 var useProvLiteFn := false;
                 var provLiteSourceFn := "";
@@ -9055,7 +9021,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 var provLiteEndFn := 0;
                 var provParamRenameMapFn := "";
                 if isDualFn {
-                    if effDualModeFn == BUILTIN_MODE_PURE {
+                    if effDualModeFn == .Pure {
                         builtinProvider.recordSelection(name, "pure", "pure", "");
                     } else {
                         repPathFn := builtinProvider.lookupReplacePathForActive(name);
@@ -9094,7 +9060,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         }
                     }
                 }
-                skipAsSoft := not useProvLiteFn and target == TARGET_TS and neededFns =!= "*" and softModule =!= "" and skipSoftBuiltins and effDualModeFn == BUILTIN_MODE_BUILTIN;
+                skipAsSoft := not useProvLiteFn and target == TARGET_TS and neededFns =!= "*" and softModule =!= "" and skipSoftBuiltins and effDualModeFn == .Builtin;
                 skipAsUnneeded := neededFns =!= "*" and not skipAsSoft and not neededFnSet.has(functionRuntime + "(");
                 if skipAsSoft or skipAsUnneeded {
                     if not wasPreRegistered {
@@ -9134,7 +9100,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 if currentLive and not currentStopped {
                     loop fnDefRes.optItems as fOpt { mut items.pushBack(fOpt); }
                 }
-                (mut stmtCtxs).pushBack((id = 0, tag = "", kind = CTX_KIND_FN, phase = CTX_PHASE_BODY,
+                (mut stmtCtxs).pushBack((id = 0, tag = "", kind = .Fn, phase = .Body,
                 iifeDepth = 0, valKind = header.result, valVar = "", label = "",
                 iterLabel = "1", countVar = "", itemVar = "", itemKind = "", indexVar = "", hasIndex = false, colVar = ""));
                 fnPreLocalsLen := localsCount(locals);
@@ -9193,7 +9159,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 branchesStopped = true;
                 hasElse = false;
                 loopForever = false;
-                mut blocks.pushBack(BLOCK_KIND_FUNCTION);
+                mut blocks.pushBack(.Function);
                 blockCount = blockCount + 1;
                 depth = depth + 1;
                 if useProvLiteFn {
