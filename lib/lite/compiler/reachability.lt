@@ -21,6 +21,7 @@ _fmt := import "type/formattable";
 
 /** One parsed item entry matching `frontend-ir.Item`. */
 Item := alias (kind: String, name: String, runtime: String, code: String, intValue: Int, textValue: String);
+Target := alias ir.Target;
 
 /** Collection of items matching `frontend-ir.Items`. */
 Items := alias List<Item>;
@@ -496,7 +497,7 @@ isInnerLocalAssignAt := fn(stripped: String, eqPos: Int): Bool {
 };
 
 /** True when `code` has no function calls, runtime panic helpers, loops, throws, or outer mutations after stripping uninvoked `fn` literals. */
-pub isSideEffectFreeCode := fn(target: String, code: String): Bool {
+pub isSideEffectFreeCode := fn(target: Target, code: String): Bool {
     if code == "" { return true; }
     stripped := trace.stripDeferredFnBodies(code).code;
     size := stripped.length();
@@ -511,7 +512,7 @@ pub isSideEffectFreeCode := fn(target: String, code: String): Bool {
             if stripped.startsWithAt(cursor, "(function ") { return false; }
             closeEnd := trace.scanBalancedParenEnd(stripped, cursor);
             if trace.isIndirectUserCallParens(stripped, cursor, closeEnd) { return false; }
-            if target == ir.TARGET_TS and closeEnd >= 0 {
+            if target == .Ts and closeEnd >= 0 {
                 afterClose := trace.skipCodeSpaces(stripped, closeEnd);
                 if afterClose < size and stripped.at(afterClose) == "(" and
                 not trace.isCompilerArrowIife(stripped, cursor, closeEnd) {
@@ -564,8 +565,8 @@ pub isSideEffectFreeCode := fn(target: String, code: String): Bool {
 };
 
 /** True when a declaration or discarded expression of `kind` and `code` can be omitted on `target` without altering observable behavior or diagnostics. */
-pub isPrunableExprForTarget := fn(target: String, kind: String, code: String): Bool {
-    if target =!= ir.TARGET_TS and not isCSupportedKindAndCode(kind, code) { return false; }
+pub isPrunableExprForTarget := fn(target: Target, kind: String, code: String): Bool {
+    if target =!= .Ts and not isCSupportedKindAndCode(kind, code) { return false; }
     isSideEffectFreeCode(target, code)
 };
 
@@ -711,7 +712,7 @@ collectLocalDeclDeps := fn(code: String, startBlockId: Int, declCount: Int, decl
 };
 
 /** Eliminates dead pure locals, pure discarded expressions, and resulting empty scopes per lexical block using O(n + e) Map/Set reachability. */
-pub pruneBlockScopedItems := fn(items: Items, target: String): Items {
+pub pruneBlockScopedItems := fn(items: Items, target: Target): Items {
     var total := 0;
     loop items { total = total + 1; }
     if total == 0 { return items; }
@@ -768,12 +769,12 @@ pub pruneBlockScopedItems := fn(items: Items, target: String): Items {
                 declCount = declCount + 1;
             }
         } else if item.kind == ir.ITEM_KIND_DISCARD {
-            if (target == ir.TARGET_TS or not isCUnsupportedItem(item)) and isSideEffectFreeCode(target, item.code) {
+            if (target == .Ts or not isCUnsupportedItem(item)) and isSideEffectFreeCode(target, item.code) {
                 owner = -2;
                 hasPrunable = true;
             }
         } else if evalBlockId > 0 and isTopDeclKind(item.kind) and item.runtime =!= "" {
-            canPruneDecl := (target == ir.TARGET_TS or not isCUnsupportedItem(item)) and isSideEffectFreeCode(target, item.code);
+            canPruneDecl := (target == .Ts or not isCUnsupportedItem(item)) and isSideEffectFreeCode(target, item.code);
             if canPruneDecl {
                 owner = idx;
                 hasPrunable = true;
@@ -810,7 +811,7 @@ pub pruneBlockScopedItems := fn(items: Items, target: String): Items {
             _skip := 0;
         } else if evalBlock > 0 and item.kind.startsWithAt(0, "Assign") and item.runtime =!= "" {
             matchedDecl := findLocalDecl(item.runtime, evalBlock, declHead, declBlockIds, parentBlockIds, declPrev);
-            if matchedDecl >= 0 and declPrunables[matchedDecl] and (target == ir.TARGET_TS or not isCUnsupportedItem(item)) and
+            if matchedDecl >= 0 and declPrunables[matchedDecl] and (target == .Ts or not isCUnsupportedItem(item)) and
             isSideEffectFreeCode(target, item.code) {
                 owner2 = declIdxs[matchedDecl];
                 depsA := collectLocalDeclDeps(item.code, evalBlock, declCount, declHead, declBlockIds, parentBlockIds, declPrev, declIdxs);
@@ -898,7 +899,7 @@ pub pruneBlockScopedItems := fn(items: Items, target: String): Items {
 };
 
 /** Simplifies statement-level `if` / `else if` / `else` chains and `loop false` blocks with compile-time constant Bool conditions in a single O(n) pass. */
-pub simplifyConstantBranches := fn(items: Items, target: String): Items {
+pub simplifyConstantBranches := fn(items: Items, target: Target): Items {
     trueLit := ir.targetBoolLiteralCode(target, true);
     falseLit := ir.targetBoolLiteralCode(target, false);
     var hasConstBranch := false;
@@ -920,7 +921,7 @@ pub simplifyConstantBranches := fn(items: Items, target: String): Items {
         (scanItem.kind == ir.ITEM_KIND_LOOP and scanItem.code == falseLit) {
             hasConstBranch = true;
         }
-        if target =!= ir.TARGET_TS and not scanImportedFn and not isImportedModuleRuntime(scanItem.runtime) and isCUnsupportedItem(scanItem) {
+        if target =!= .Ts and not scanImportedFn and not isImportedModuleRuntime(scanItem.runtime) and isCUnsupportedItem(scanItem) {
             hasCUnsupported = true;
         }
     }
@@ -1346,8 +1347,8 @@ codeMentionsIdent := fn(code: String, targetName: String): Bool {
 };
 
 /** Performs straight-line basic-block dead-store elimination and scalar literal propagation on `var` bindings in O(n + B) time. */
-pub optimizeStraightLineVars := fn(items: Items, target: String): Items {
-    if target =!= ir.TARGET_TS { return items; }
+pub optimizeStraightLineVars := fn(items: Items, target: Target): Items {
+    if target =!= .Ts { return items; }
     var total := 0;
     var hasVarOrAssign := false;
     loop items as scanItem {
@@ -1654,8 +1655,8 @@ replaceParamToken := fn(body: String, paramRt: String, argCode: String): String 
 };
 
 /** Widens TS literal arguments (`2`, `2n`, `true`/`false`) when inlining so strict `tsc` does not flag `TS2367` on comparisons. */
-widenInlineArgForTarget := fn(target: String, rawArg: String): String {
-    if target =!= ir.TARGET_TS { return rawArg; }
+widenInlineArgForTarget := fn(target: Target, rawArg: String): String {
+    if target =!= .Ts { return rawArg; }
     if rawArg == "true" or rawArg == "false" {
         return "(" + rawArg + " as boolean)";
     }
@@ -1691,7 +1692,7 @@ isHostPlayBridgeFn := fn(runtime: String): Bool {
 };
 
 /** Inlines small single-`RETURN` pure leaf functions (0, 1, or 2 parameters) at simple call sites up to `maxBodySize`. */
-inlineSingleExprLeafFunctions := fn(items: Items, target: String, maxBodySize: Int): Items {
+inlineSingleExprLeafFunctions := fn(items: Items, target: Target, maxBodySize: Int): Items {
     var total := 0;
     loop items { total = total + 1; }
     if total < 3 or maxBodySize <= 0 { return items; }
@@ -1769,7 +1770,7 @@ inlineSingleExprLeafFunctions := fn(items: Items, target: String, maxBodySize: I
     }
     if leafBodies.size() == 0 { return items; }
 
-    fnPrefix := if target == ir.TARGET_TS { "liteFn" } else { "lt_fn_" };
+    fnPrefix := if target == .Ts { "liteFn" } else { "lt_fn_" };
     mut rewritten: Items = [];
     loop items as it {
         newCode := if it.kind == ir.ITEM_KIND_FUNCTION_START or it.kind == ir.ITEM_KIND_FUNCTION_END or it.code == "" {
@@ -1783,7 +1784,7 @@ inlineSingleExprLeafFunctions := fn(items: Items, target: String, maxBodySize: I
 };
 
 /** Rewrites eligible leaf function calls inside `code` using `leafBodies`/`leafParams1`/`leafParams2`. */
-inlineLeafCallsInCode := fn(code: String, target: String, fnPrefix: String, leafBodies: Map<String, String>, leafParams1: Map<String, String>, leafParams2: Map<String, String>): String {
+inlineLeafCallsInCode := fn(code: String, target: Target, fnPrefix: String, leafBodies: Map<String, String>, leafParams1: Map<String, String>, leafParams2: Map<String, String>): String {
     firstHit := code.indexOf(fnPrefix, 0);
     if code == "" or firstHit < 0 { return code; }
     cLen := code.length();
@@ -1946,7 +1947,7 @@ isImportedModuleFnRuntime := fn(runtime: String): Bool {
 };
 
 /** Evaluates a pure constant emitted integer expression (`+`, `-`, `*`, parentheses) without overflow; returns `(ok = false, value = 0)` otherwise. */
-evalConstIntAtom := fn(src: String, start: Int, target: String): (ok: Bool, value: Int, next: Int) {
+evalConstIntAtom := fn(src: String, start: Int, target: Target): (ok: Bool, value: Int, next: Int) {
     n := src.length();
     var p := start;
     loop p < n and src.at(p) == " " { p = p + 1; }
@@ -1961,7 +1962,7 @@ evalConstIntAtom := fn(src: String, start: Int, target: String): (ok: Bool, valu
         }
         return (ok = false, value = 0, next = p);
     }
-    if target == ir.TARGET_C {
+    if target == .C {
         if src.startsWithAt(p, "INT64_C(") {
             var q := p + 8;
             var neg := false;
@@ -1988,7 +1989,7 @@ evalConstIntAtom := fn(src: String, start: Int, target: String): (ok: Bool, valu
 };
 
 /** Evaluates a multiplicative sequence of pure constant emitted integer atoms without overflow. */
-evalConstIntMul := fn(src: String, start: Int, target: String): (ok: Bool, value: Int, next: Int) {
+evalConstIntMul := fn(src: String, start: Int, target: Target): (ok: Bool, value: Int, next: Int) {
     n := src.length();
     var cur := evalConstIntAtom(src, start, target);
     if not cur.ok { return cur; }
@@ -2009,7 +2010,7 @@ evalConstIntMul := fn(src: String, start: Int, target: String): (ok: Bool, value
 };
 
 /** Evaluates an additive/subtractive sequence of pure constant emitted integer products without overflow. */
-evalConstIntAdd := fn(src: String, start: Int, target: String): (ok: Bool, value: Int, next: Int) {
+evalConstIntAdd := fn(src: String, start: Int, target: Target): (ok: Bool, value: Int, next: Int) {
     n := src.length();
     var cur := evalConstIntMul(src, start, target);
     if not cur.ok { return cur; }
@@ -2031,7 +2032,7 @@ evalConstIntAdd := fn(src: String, start: Int, target: String): (ok: Bool, value
 };
 
 /** Folds a pure constant integer expression string into a single target literal when overflow-free. */
-foldPureConstIntCode := fn(code: String, target: String): String {
+foldPureConstIntCode := fn(code: String, target: Target): String {
     trimmed := code.trim();
     if trimmed == "" { return code; }
     hasOp := trimmed.indexOf(" + ", 0) >= 0 or trimmed.indexOf(" - ", 0) >= 0 or trimmed.indexOf(" * ", 0) >= 0;
@@ -2041,7 +2042,7 @@ foldPureConstIntCode := fn(code: String, target: String): String {
     var tail := res.next;
     loop tail < trimmed.length() and trimmed.at(tail) == " " { tail = tail + 1; }
     if tail =!= trimmed.length() { return code; }
-    if target == ir.TARGET_C {
+    if target == .C {
         if res.value == integer.Int64.MIN { "INT64_MIN" } else { "INT64_C(" + res.value.toText() + ")" }
     } else {
         res.value.toText() + "n"
@@ -2049,7 +2050,7 @@ foldPureConstIntCode := fn(code: String, target: String): String {
 };
 
 /** Constant-folds pure integer scalar local, assignment, and return expressions across `items`. */
-foldConstantScalarItems := fn(items: Items, target: String): Items {
+foldConstantScalarItems := fn(items: Items, target: Target): Items {
     mut out: Items = [];
     loop items as item {
         if item.kind == ir.ITEM_KIND_LOCAL_INT or item.kind == ir.ITEM_KIND_VAR_INT or item.kind == ir.ITEM_KIND_ASSIGN_INT or item.kind == ir.ITEM_KIND_RETURN {
@@ -2090,7 +2091,7 @@ filterCommentItems := fn(items: Items, preserveComments: Bool, preserveDocs: Boo
 };
 
 /** Runs the composable per-pass optimization pipeline driven purely by `cfg` (`OptConfig`) and whole-program reachability DCE for `target`. */
-pub filterReachableItemsWithConfig := fn(items: Items, target: String, cfg: optCfg.OptConfig): Items {
+pub filterReachableItemsWithConfig := fn(items: Items, target: Target, cfg: optCfg.OptConfig): Items {
     var pruned := filterCommentItems(items, cfg.preserveComments, cfg.preserveDocs);
     if cfg.constFold {
         pruned = foldConstantScalarItems(pruned, target);
@@ -2183,7 +2184,7 @@ pub filterReachableItemsWithConfig := fn(items: Items, target: String, cfg: optC
         }
         isTopDecl := blockDepth == 0 and isTopDeclKind(item.kind);
         canPruneDecl := pruneUserDecls or isImportedModuleRuntime(item.runtime);
-        isPureDecl := isTopDecl and canPruneDecl and (nextIsPure or ((target == ir.TARGET_TS or not isCUnsupportedItem(item)) and isSideEffectFreeCode(target, item.code)));
+        isPureDecl := isTopDecl and canPruneDecl and (nextIsPure or ((target == .Ts or not isCUnsupportedItem(item)) and isSideEffectFreeCode(target, item.code)));
         nextIsPure = false;
         if item.kind == ir.ITEM_KIND_SCOPE or item.kind == ir.ITEM_KIND_IF or item.kind == ir.ITEM_KIND_LOOP or item.kind == ir.ITEM_KIND_LOOP_SEQ {
             blockDepth = blockDepth + 1;
@@ -2277,7 +2278,7 @@ pub filterReachableItemsWithConfig := fn(items: Items, target: String, cfg: optC
         } else {
             dropDecl := keepBlockDepth == 0 and isTopDeclKind(item.kind) and
             (pruneUserDecls or isImportedModuleRuntime(item.runtime)) and
-            (nextDeclPure or ((target == ir.TARGET_TS or not isCUnsupportedItem(item)) and isSideEffectFreeCode(target, item.code))) and
+            (nextDeclPure or ((target == .Ts or not isCUnsupportedItem(item)) and isSideEffectFreeCode(target, item.code))) and
             not reachable.has(item.runtime);
             nextDeclPure = false;
             if item.kind == ir.ITEM_KIND_SCOPE or item.kind == ir.ITEM_KIND_IF or item.kind == ir.ITEM_KIND_LOOP or item.kind == ir.ITEM_KIND_LOOP_SEQ {

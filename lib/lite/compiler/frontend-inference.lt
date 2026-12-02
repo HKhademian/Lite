@@ -20,6 +20,7 @@ Local := alias (name: String, runtime: String, kind: String, mutable: Bool, writ
 
 /** One parsed item entry matching `frontend-ir.Item`. */
 Item := alias (kind: String, name: String, runtime: String, code: String, intValue: Int, textValue: String);
+Target := alias ir.Target;
 
 /** Collection of items matching `frontend-ir.Items`. */
 Items := alias List<Item>;
@@ -324,7 +325,7 @@ pub tryInferRootExprKind := fn(source: String, position: Int, prefix: String, al
                     rLabel = source.slice(shS, shE);
                     rValStart = shS;
                 } else if source.at(rCur) == "\"" {
-                    qStr := syntax.parseText(ir.TARGET_TS, source, rCur, prefix);
+                    qStr := syntax.parseText(.Ts, source, rCur, prefix);
                     rLabel = qStr.textValue;
                     afterQ := syntax.skipTrivia(source, qStr.next, prefix);
                     if afterQ < blockClose and source.at(afterQ) == ":" and not source.startsWithAt(afterQ, ":=") {
@@ -827,8 +828,8 @@ pub blockHasInnerFn := fn(source: String, openBracePos: Int, prefix: String): In
 };
 
 /** Pre-scans direct top-level statements inside `{ ... }` (`openBracePos .. closeBracePos - 1`) for direct `name = ...` assignments (`"|a|b|"`). */
-pub scanInnerBlockAssignedBag := fn(target: String, source: String, openBracePos: Int, prefix: String, seedBag: String): String {
-    if target =!= ir.TARGET_TS and target =!= ir.TARGET_C { return ""; }
+pub scanInnerBlockAssignedBag := fn(target: Target, source: String, openBracePos: Int, prefix: String, seedBag: String): String {
+    if target =!= .Ts and target =!= .C { return ""; }
     closeBracePos := blockHasInnerFn(source, openBracePos, prefix);
     if closeBracePos < 0 { return ""; }
     limit := closeBracePos - 1;
@@ -885,7 +886,7 @@ pub scanInnerBlockAssignedBag := fn(target: String, source: String, openBracePos
 };
 
 /** Runs up to 4 fixed-point passes over `decls` to resolve forward scalar and destructured declarations into `FutureValue` records. */
-pub resolveFutureDecls := fn(target: String, source: String, prefix: String, moduleKey: String, useModuleRuntime: Bool, decls: ir.Decls, assignedBag: String, scopedAliases: List<AliasDecl>, functions: List<FunctionInfo>, functionParams: List<String>, locals: List<Local>): List<FutureValue> {
+pub resolveFutureDecls := fn(target: Target, source: String, prefix: String, moduleKey: String, useModuleRuntime: Bool, decls: ir.Decls, assignedBag: String, scopedAliases: List<AliasDecl>, functions: List<FunctionInfo>, functionParams: List<String>, locals: List<Local>): List<FutureValue> {
     mut futureValues: List<FutureValue> = [];
     var resolvedBag := "";
     var futurePass := 0;
@@ -1087,10 +1088,10 @@ pub resolveFutureDecls := fn(target: String, source: String, prefix: String, mod
 };
 
 /** Pre-scans declarations in `{ ... }` (`openBracePos .. closeBracePos - 1`) and appends unreached `depth = 0 - 2 - blockLexDepth` placeholders to `locals`. */
-pub appendBlockFutureLocals := fn(target: String, source: String, openBracePos: Int, prefix: String, blockLexDepth: Int,
+pub appendBlockFutureLocals := fn(target: Target, source: String, openBracePos: Int, prefix: String, blockLexDepth: Int,
 seedBag: String, assignedBag: String, aliases: List<AliasDecl>, functions: List<FunctionInfo>,
 functionParams: List<String>, locals: List<Local>): List<Local> {
-    if target =!= ir.TARGET_TS and target =!= ir.TARGET_C { return locals; }
+    if target =!= .Ts and target =!= .C { return locals; }
     closeBracePos := blockHasInnerFn(source, openBracePos, prefix);
     if closeBracePos < 0 { return locals; }
     limit := closeBracePos - 1;
@@ -1315,7 +1316,7 @@ functionParams: List<String>, locals: List<Local>): List<Local> {
 };
 
 /** Pre-collects shallow top-level type aliases, `pub` export declarations, future value/fn signatures, and root assignment markers. */
-pub collectModuleDecls := fn(target: String, source: String, prefix: String, moduleKey: String): ir.Decls {
+pub collectModuleDecls := fn(target: Target, source: String, prefix: String, moduleKey: String): ir.Decls {
     mut decls: ir.Decls = [];
     size := source.length();
     var position := 0;
@@ -1847,7 +1848,7 @@ pub isPreloadSourcePath := fn(prefix: String): Bool {
 };
 
 /** Parses one top-level aliased or preload-unpacked import and returns its next source position. */
-pub parseImportClauseWithMode := fn(target: String, source: String, position: Int, modAlias: String, modeCode: String, prefix: String): Item {
+pub parseImportClauseWithMode := fn(target: Target, source: String, position: Int, modAlias: String, modeCode: String, prefix: String): Item {
     isUnpack := modeCode == "unpack" or modeCode == "pub_unpack";
     if modeCode == "unpack" and not isPreloadSourcePath(prefix) {
         syntax.failAt(source, position, prefix, "import requires a module alias");
@@ -1878,7 +1879,7 @@ pub parseImportClauseWithMode := fn(target: String, source: String, position: In
 };
 
 /** Parses one top-level aliased import and returns its next source position. */
-pub parseImportClause := fn(target: String, source: String, position: Int, modAlias: String, prefix: String): Item {
+pub parseImportClause := fn(target: Target, source: String, position: Int, modAlias: String, prefix: String): Item {
     parseImportClauseWithMode(target, source, position, modAlias, "", prefix)
 };
 
@@ -1897,7 +1898,7 @@ pub isDestructuredImportAt := fn(source: String, openBracePos: Int, prefix: Stri
 };
 
 /** Parses one top-level `[pub] { Name, =Name, Local = Exported } := import "path";` clause. */
-pub parseDestructuredImportClause := fn(target: String, source: String, openBracePos: Int, isPub: Bool, prefix: String): Item {
+pub parseDestructuredImportClause := fn(target: Target, source: String, openBracePos: Int, isPub: Bool, prefix: String): Item {
     size := source.length();
     var cursor := syntax.skipTrivia(source, openBracePos + 1, prefix);
     if cursor < size and source.at(cursor) == "}" {
@@ -1983,7 +1984,7 @@ pub parseDestructuredImportClause := fn(target: String, source: String, openBrac
 };
 
 /** Collects top-level import clauses before parsing so imported declarations can seed the importing file's symbol table. */
-pub collectImportClauses := fn(target: String, source: String, prefix: String): Items {
+pub collectImportClauses := fn(target: Target, source: String, prefix: String): Items {
     mut imports: Items = [];
     size := source.length();
     var position := 0;

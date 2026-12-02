@@ -20,6 +20,7 @@ Local := alias (name: String, runtime: String, kind: String, mutable: Bool, writ
 
 /** One parsed item entry matching `frontend-ir.Item`. */
 Item := alias (kind: String, name: String, runtime: String, code: String, intValue: Int, textValue: String);
+Target := alias ir.Target;
 
 /** Collection of items matching `frontend-ir.Items`. */
 Items := alias List<Item>;
@@ -1075,7 +1076,7 @@ pub mergeOuterCallableUpdatesFromCode := fn(locals: List<Local>, code: String): 
 };
 
 /** Extracts `"|lite_p1|lite_p2|"` parameter runtimes from a `FunctionStart` `textValue` payload. */
-parseParamRuntimesList := fn(target: String, paramsPayload: String): String {
+parseParamRuntimesList := fn(target: Target, paramsPayload: String): String {
     var bag := "";
     if paramsPayload == "" { return bag; }
     len := paramsPayload.length();
@@ -1186,7 +1187,7 @@ locals: List<Local>, functions: List<FunctionInfo>, futureValues: List<FutureVal
                 }
                 startItem := findFunctionStartItem(items, curTok);
                 if startItem >= 0 {
-                    fnTarget := if curTok.startsWithAt(0, "lt_fn_") { ir.TARGET_C } else { ir.TARGET_TS };
+                    fnTarget: Target = if curTok.startsWithAt(0, "lt_fn_") { .C } else { .Ts };
                     paramBag := parseParamRuntimesList(fnTarget, items[startItem].textValue);
                     var scopeDepth := 0;
                     mut localShadowRuntimes: List<String> = [];
@@ -1340,7 +1341,7 @@ locals: List<Local>, functions: List<FunctionInfo>, futureValues: List<FutureVal
             if fnIdx >= 0 {
                 startItem := findFunctionStartItem(items, curTok);
                 if startItem >= 0 {
-                    fnTarget := if curTok.startsWithAt(0, "lt_fn_") { ir.TARGET_C } else { ir.TARGET_TS };
+                    fnTarget: Target = if curTok.startsWithAt(0, "lt_fn_") { .C } else { .Ts };
                     paramBag := parseParamRuntimesList(fnTarget, items[startItem].textValue);
                     var bodyBranchDepth := 0;
                     var scopeDepth := 0;
@@ -1635,7 +1636,7 @@ minExitedLexDepth: Int, locals: List<Local>): Unit {
 };
 
 /** Claims the pre-reserved runtime for `(lexDepth, name)` if pre-scanned, or allocates a collision-free runtime. */
-pub claimOrMakeLocalRuntime := fn(target: String, locals: List<Local>, name: String, moduleKey: String, lexDepth: Int): String {
+pub claimOrMakeLocalRuntime := fn(target: Target, locals: List<Local>, name: String, moduleKey: String, lexDepth: Int): String {
     if lexDepth == 0 and moduleKey =!= "" {
         return ir.moduleValueRuntime(target, moduleKey, name);
     }

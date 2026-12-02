@@ -481,13 +481,13 @@ rootDir: String, name: String, compilerArtifactSha: String, compilerSourceSha: S
     emptyGraph: frontend.Items = [];
     emptySpecs: List<String> = [];
     graph := modules.visitSourceModule(
-    target = frontend.TARGET_TS, path = canonSource, display = relRoot,
+    target = .Ts, path = canonSource, display = relRoot,
     identity = "", source = srcRead.text, initialGraph = emptyGraph,
     projectRoot = rootDir, cwd = rootDir, builtinSpecs = emptySpecs
     );
 
     writer := io.Writer.buffer();
-    emitter.emitProgramToWithConfig(=writer, items = modules.moduleItems(graph), source = srcRead.text, prefix = relRoot, builtinSpecs = emptySpecs, config = optCfg.presetConfig(optCfg.OptClass.O3, frontend.TARGET_TS));
+    emitter.emitProgramToWithConfig(=writer, items = modules.moduleItems(graph), source = srcRead.text, prefix = relRoot, builtinSpecs = emptySpecs, config = optCfg.presetConfig(optCfg.OptClass.O3, frontend.Target.Ts.value));
     outRes := writer.text();
     _cl := writer.close();
     if not outRes.ok {
@@ -604,7 +604,7 @@ tsCompilerSha: String, cCompilerSha: String, compilerSourceSha: String, force: B
     emptyGraph: frontend.Items = [];
     emptySpecs: List<String> = [];
     graph := modules.visitSourceModule(
-    target = frontend.TARGET_TS, path = canonSource, display = relRoot,
+    target = .Ts, path = canonSource, display = relRoot,
     identity = "", source = srcRead.text, initialGraph = emptyGraph,
     projectRoot = rootDir, cwd = rootDir, builtinSpecs = emptySpecs
     );
@@ -662,12 +662,12 @@ ensureDistCompiler := fn(rootDir: String, expectedArtSha: String, force: Bool): 
     emptyGraph: frontend.Items = [];
     emptySpecs: List<String> = [];
     graph := modules.visitSourceModule(
-    target = frontend.TARGET_TS, path = canonSrc, display = "lib/lite/compiler/ts-root.lts",
+    target = .Ts, path = canonSrc, display = "lib/lite/compiler/ts-root.lts",
     identity = "", source = srcRead.text, initialGraph = emptyGraph,
     projectRoot = rootDir, cwd = rootDir, builtinSpecs = emptySpecs
     );
     writer := io.Writer.buffer();
-    emitter.emitProgramToWithConfig(=writer, items = modules.moduleItems(graph), source = srcRead.text, prefix = "lib/lite/compiler/ts-root.lts", builtinSpecs = emptySpecs, config = optCfg.presetConfig(optCfg.OptClass.O3, frontend.TARGET_TS));
+    emitter.emitProgramToWithConfig(=writer, items = modules.moduleItems(graph), source = srcRead.text, prefix = "lib/lite/compiler/ts-root.lts", builtinSpecs = emptySpecs, config = optCfg.presetConfig(optCfg.OptClass.O3, frontend.Target.Ts.value));
     outRes := writer.text();
     _cl := writer.close();
     if not outRes.ok {

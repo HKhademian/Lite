@@ -33,6 +33,7 @@ _fmt := import "type/formattable";
 
 /** Transparent type alias matching `frontend-ir.AliasDecl`. */
 AliasDecl := alias (name: String, target: String, at: Int, end: Int, depth: Int);
+Target := alias ir.Target;
 
 /** Compile-time value heap cell discriminator. */
 CellTag := enum {
@@ -1369,7 +1370,7 @@ splitPipeEntriesLocal := fn(encoded: String, count: Int): List<String> {
 /* --- Forward declarations implemented by evalBlockRange / evalExprAt --- */
 
 decodeStringLiteral := fn(source: String, start: Int, prefix: String): (ok: Bool, text: String, next: Int) {
-    lit := syntax.parseText(ir.TARGET_TS, source, start, prefix);
+    lit := syntax.parseText(.Ts, source, start, prefix);
     (ok = true, text = lit.textValue, next = lit.next)
 };
 
@@ -3304,7 +3305,7 @@ evalPostfixChain := fn(source: String, exprStart: Int, limitPos: Int, prefix: St
             var fName := "";
             var fEnd := fStart;
             if fStart < limitPos and source.at(fStart) == "\"" and types.isRecordKind(ctPool[curId].kind) {
-                qF := syntax.parseText(ir.TARGET_TS, source, fStart, prefix);
+                qF := syntax.parseText(.Ts, source, fStart, prefix);
                 fName = qF.textValue;
                 fEnd = qF.next;
             } else if fStart < limitPos and source.at(fStart).isNameStart() {
@@ -3460,8 +3461,8 @@ evalPostfixChain := fn(source: String, exprStart: Int, limitPos: Int, prefix: St
                 if types.isCompatibleKind(outErrK, actErrK) {
                     convErrId = coerceCtValue(outErrK, actErrK, errPayloadId, mut budget);
                 } else if outErrK == types.CORE_ERROR_KIND {
-                    tsImp := types.findToErrorImpl(ir.TARGET_TS, actErrK);
-                    imp := if tsImp.found { tsImp } else { types.findToErrorImpl(ir.TARGET_C, actErrK) };
+                    tsImp := types.findToErrorImpl(.Ts, actErrK);
+                    imp := if tsImp.found { tsImp } else { types.findToErrorImpl(.C, actErrK) };
                     if imp.found {
                         impDef := interfaces.getImpl(imp.implIdx);
                         bind := interfaces.findBindingInImpl(impDef, "toError");
@@ -3565,7 +3566,7 @@ evalPrimaryAt := fn(source: String, startPos: Int, limitPos: Int, prefix: String
         afterSign := syntax.skipTrivia(source, start + 1, prefix);
         if afterSign < limitPos and source.at(afterSign).isDigit() {
             litExp := if ch == "-" { expectedKind } else { "" };
-            numP := syntax.parseNumberWithDefaults(ir.TARGET_TS, source, start, prefix, litExp, 0, types.defaultIntKind(frame.aliases, prefix), types.defaultFloatKind(frame.aliases, prefix));
+            numP := syntax.parseNumberWithDefaults(.Ts, source, start, prefix, litExp, 0, types.defaultIntKind(frame.aliases, prefix), types.defaultFloatKind(frame.aliases, prefix));
             resNext = numP.next;
             if numeric.isFloatKind(numP.kind) {
                 rawNum := source.slice(start, numP.next);
@@ -3597,7 +3598,7 @@ evalPrimaryAt := fn(source: String, startPos: Int, limitPos: Int, prefix: String
             }
         }
     } else if ch.isDigit() {
-        numP := syntax.parseNumberWithDefaults(ir.TARGET_TS, source, start, prefix, expectedKind, 0, types.defaultIntKind(frame.aliases, prefix), types.defaultFloatKind(frame.aliases, prefix));
+        numP := syntax.parseNumberWithDefaults(.Ts, source, start, prefix, expectedKind, 0, types.defaultIntKind(frame.aliases, prefix), types.defaultFloatKind(frame.aliases, prefix));
         resNext = numP.next;
         if numeric.isFloatKind(numP.kind) {
             rawNum := source.slice(start, numP.next);
@@ -4013,7 +4014,7 @@ evalPrimaryAt := fn(source: String, startPos: Int, limitPos: Int, prefix: String
                     return evalPostfixChain(source, callA.next, limitPos, prefix, hb.valId, "", mut frame, mut budget);
                 }
                 /* Imported compile-time constant `mod.VAL` */
-                modRt := ir.safeTargetIdent(ir.TARGET_TS, name + "." + mName);
+                modRt := ir.safeTargetIdent(.Ts, name + "." + mName);
                 ctImpId := lookupLocalCtVal(frame.moduleKey + "::" + tModKey + "." + mName);
                 ctTargetId := if ctImpId >= 0 { ctImpId } else { lookupLocalCtVal("$mod:" + tModKey + "." + mName) };
                 if ctTargetId >= 0 {
@@ -4339,7 +4340,7 @@ evalInferredRecordLiteralAt := fn(source: String, openBrace: Int, limitPos: Int,
             kName = source.slice(shS, shE);
             valPos = shS;
         } else if source.at(cursor) == "\"" {
-            qStr := syntax.parseText(ir.TARGET_TS, source, cursor, prefix);
+            qStr := syntax.parseText(.Ts, source, cursor, prefix);
             kName = qStr.textValue;
             afterQ := syntax.skipTrivia(source, qStr.next, prefix);
             if afterQ < limitPos and source.at(afterQ) == ":" and not source.startsWithAt(afterQ, ":=") {
@@ -4808,7 +4809,7 @@ pub isMaterializableKind := fn(kind: String): Bool {
 };
 
 /** Materializes one compile-time value `valId` of canonical `kind` into identical owned TS or C11 target expression code. */
-pub materializeValue := fn(target: String, kind: String, valId: Int): (code: String, constant: Bool, intValue: Int, textValue: String) {
+pub materializeValue := fn(target: Target, kind: String, valId: Int): (code: String, constant: Bool, intValue: Int, textValue: String) {
     c := ctPool[valId];
     if types.isDistinctKind(kind) {
         baseK := types.distinctUnderlyingKind(kind);
@@ -4826,14 +4827,14 @@ pub materializeValue := fn(target: String, kind: String, valId: Int): (code: Str
     }
     if numeric.isUnsignedIntKind(kind) {
         code := ir.targetUIntLiteralCode(target, c.strVal);
-        return (code = if numeric.isNarrowUnsignedIntKind(kind) and target == ir.TARGET_C { "((uint" + (if kind == ir.VALUE_KIND_UINT16 { "16" } else if kind == ir.VALUE_KIND_UINT32 { "32" } else { "8" }) + "_t)(" + code + "))" } else { code }, constant = false, intValue = 0, textValue = c.strVal);
+        return (code = if numeric.isNarrowUnsignedIntKind(kind) and target == .C { "((uint" + (if kind == ir.VALUE_KIND_UINT16 { "16" } else if kind == ir.VALUE_KIND_UINT32 { "32" } else { "8" }) + "_t)(" + code + "))" } else { code }, constant = false, intValue = 0, textValue = c.strVal);
     }
     if numeric.isIntKind(kind) {
         v := c.intVal;
         neg := v < 0;
         digits := if v == integer.Int64.MIN { "9223372036854775808" } else if neg { (-v).toText() } else { v.toText() };
         lit := ir.targetIntLiteralCode(target, v, neg, digits);
-        code := if target == ir.TARGET_C and numeric.isNarrowSignedIntKind(kind) {
+        code := if target == .C and numeric.isNarrowSignedIntKind(kind) {
             bits := numeric.narrowIntBits(kind);
             cTy := if bits <= 8 { "int8_t" } else if bits == 16 { "int16_t" } else { "int32_t" };
             "((" + cTy + ")(" + lit + "))"
@@ -4853,7 +4854,7 @@ pub materializeValue := fn(target: String, kind: String, valId: Int): (code: Str
     if types.isEnumKind(kind) {
         cIdx := c.intVal;
         if not types.isPayloadEnumKind(kind) {
-            ec := if target == ir.TARGET_TS {
+            ec := if target == .Ts {
                 types.enumCaseAt(kind, cIdx).valueCode
             } else {
                 p := types.plainEnumCStorage(kind);
@@ -4869,7 +4870,7 @@ pub materializeValue := fn(target: String, kind: String, valId: Int): (code: Str
             mut pCodes.pushBack(self(target, pk, c.children[pi]).code);
             pi = pi + 1;
         }
-        if target == ir.TARGET_C {
+        if target == .C {
             eTag := types.cStructTag(kind);
             return (code = "/*@T:" + kind + "@*/" + eTag + "_mk_" + cIdx.toText() + "(" + pCodes.join(", ") + ")", constant = false, intValue = 0, textValue = "");
         }
@@ -4885,7 +4886,7 @@ pub materializeValue := fn(target: String, kind: String, valId: Int): (code: Str
     if types.isTupleKind(kind) {
         cnt := types.tupleComponentCount(kind);
         if cnt == 0 {
-            code := if target == ir.TARGET_C { "/*@T:" + kind + "@*/((" + types.cStructTag(kind) + "){ ._empty = 0 })" } else { "{}" };
+            code := if target == .C { "/*@T:" + kind + "@*/((" + types.cStructTag(kind) + "){ ._empty = 0 })" } else { "{}" };
             return (code = code, constant = false, intValue = 0, textValue = "");
         }
         mut parts: List<String> = [];
@@ -4893,14 +4894,14 @@ pub materializeValue := fn(target: String, kind: String, valId: Int): (code: Str
         loop i < cnt {
             comp := types.tupleComponent(kind, i);
             mc := self(target, comp.kind, c.children[i]).code;
-            if target == ir.TARGET_C {
+            if target == .C {
                 mut parts.pushBack("." + types.cFieldName(comp.prop) + " = " + mc);
             } else {
                 mut parts.pushBack(comp.prop + ": " + mc);
             }
             i = i + 1;
         }
-        code := if target == ir.TARGET_C {
+        code := if target == .C {
             "/*@T:" + kind + "@*/((" + types.cStructTag(kind) + "){ " + parts.join(", ") + " })"
         } else {
             "{ " + parts.join(", ") + " }"
@@ -4910,7 +4911,7 @@ pub materializeValue := fn(target: String, kind: String, valId: Int): (code: Str
     if types.isRecordKind(kind) {
         cnt := types.recordComponentCount(kind);
         if cnt == 0 {
-            code := if target == ir.TARGET_C { "/*@T:" + kind + "@*/((" + types.cStructTag(kind) + "){ ._empty = 0 })" } else { "{}" };
+            code := if target == .C { "/*@T:" + kind + "@*/((" + types.cStructTag(kind) + "){ ._empty = 0 })" } else { "{}" };
             return (code = code, constant = false, intValue = 0, textValue = "");
         }
         mut parts: List<String> = [];
@@ -4918,14 +4919,14 @@ pub materializeValue := fn(target: String, kind: String, valId: Int): (code: Str
         loop i < cnt {
             comp := types.recordComponent(kind, i);
             mc := self(target, comp.kind, c.children[i]).code;
-            if target == ir.TARGET_C {
+            if target == .C {
                 mut parts.pushBack("." + types.cFieldName(comp.prop) + " = " + mc);
             } else {
                 mut parts.pushBack(types.tsRecordPropKey(comp.label) + ": " + mc);
             }
             i = i + 1;
         }
-        code := if target == ir.TARGET_C {
+        code := if target == .C {
             "/*@T:" + kind + "@*/((" + types.cStructTag(kind) + "){ " + parts.join(", ") + " })"
         } else {
             "{ " + parts.join(", ") + " }"
@@ -4936,7 +4937,7 @@ pub materializeValue := fn(target: String, kind: String, valId: Int): (code: Str
         elK := types.listElementKind(kind);
         mut elCodes: List<String> = [];
         loop c.children as eid { mut elCodes.pushBack(self(target, elK, eid).code); }
-        code := if target == ir.TARGET_C {
+        code := if target == .C {
             lTag := types.cListTag(elK);
             if elCodes.length() == 0 {
                 "lt_list_" + lTag + "_from(0, NULL)"
@@ -4952,7 +4953,7 @@ pub materializeValue := fn(target: String, kind: String, valId: Int): (code: Str
         elK := types.arrayElementKind(kind);
         mut elCodes: List<String> = [];
         loop c.children as eid { mut elCodes.pushBack(self(target, elK, eid).code); }
-        code := if target == ir.TARGET_C {
+        code := if target == .C {
             aTag := types.cArrayTag(kind);
             if elCodes.length() == 0 {
                 "((/*@T:" + kind + "@*/" + aTag + "){ 0 })"
@@ -4970,7 +4971,7 @@ pub materializeValue := fn(target: String, kind: String, valId: Int): (code: Str
         elK := types.setElementKind(kind);
         mut elCodes: List<String> = [];
         loop c.children as eid { mut elCodes.pushBack(self(target, elK, eid).code); }
-        code := if target == ir.TARGET_C {
+        code := if target == .C {
             sTag := types.cSetTag(kind);
             if elCodes.length() == 0 {
                 "/*@T:" + kind + "@*/" + sTag + "_from(0, NULL)"
@@ -4986,7 +4987,7 @@ pub materializeValue := fn(target: String, kind: String, valId: Int): (code: Str
     if types.isMapKind(kind) {
         kK := types.mapKeyKind(kind);
         vK := types.mapValueKind(kind);
-        if target == ir.TARGET_C {
+        if target == .C {
             mTag := types.cMapTag(kind);
             if c.children.length() == 0 {
                 return (code = "/*@T:" + kind + "@*/" + mTag + "_from(0, NULL)", constant = false, intValue = 0, textValue = "");
@@ -5014,7 +5015,7 @@ pub materializeValue := fn(target: String, kind: String, valId: Int): (code: Str
     if types.isUnionKind(kind) {
         mems := types.unionMembers(kind);
         if c.tag == CellTag.Union and (c.intVal < 0 or c.children.length() == 0) {
-            if target == ir.TARGET_C {
+            if target == .C {
                 uTag := types.cStructTag(kind);
                 return (code = "/*@T:" + kind + "@*/((" + uTag + "){ .tag = -1, .u = { ._empty = 0 } })", constant = false, intValue = 0, textValue = "");
             }
@@ -5025,7 +5026,7 @@ pub materializeValue := fn(target: String, kind: String, valId: Int): (code: Str
         innerK := if c.tag == CellTag.Union and c.intVal >= 0 and c.intVal < mems.length() { mems[c.intVal] } else { ctPool[innerId].kind };
         mIdx := if c.tag == CellTag.Union { c.intVal } else { types.unionMemberIndex(kind, innerK) };
         innerCode := self(target, innerK, innerId).code;
-        if target == ir.TARGET_C {
+        if target == .C {
             uTag := types.cStructTag(kind);
             return (code = "/*@T:" + kind + "@*/" + uTag + "_mk_" + mIdx.toText() + "(" + innerCode + ")", constant = false, intValue = 0, textValue = "");
         }
@@ -5038,7 +5039,7 @@ pub materializeValue := fn(target: String, kind: String, valId: Int): (code: Str
         errK := types.resultErrKind(kind);
         payK := if isErr { errK } else { okK };
         payId := if c.tag == CellTag.Result and c.children.length() > 0 { c.children[0] } else { valId };
-        if target == ir.TARGET_C {
+        if target == .C {
             rTag := types.cStructTag(kind);
             ctor := rTag + (if isErr { "_err" } else { "_ok" });
             if payK == ir.VALUE_KIND_UNIT {

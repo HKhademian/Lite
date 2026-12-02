@@ -4340,7 +4340,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     prevSourceMap := tsSourceMapMode;
     tsCompactEmit = config.emitFormat == optCfg.EmitFormat.Compact;
     tsSourceMapMode = config.sourceMap;
-    effectiveItems := frontend.filterReachableItemsWithConfig(applySoftBuiltins(items, prefix, builtinSpecs), frontend.TARGET_TS, config);
+    effectiveItems := frontend.filterReachableItemsWithConfig(applySoftBuiltins(items, prefix, builtinSpecs), .Ts, config);
     calls := frontend.targetHelperCalls(effectiveItems);
     abruptFault := usesAbruptFault(calls);
     abruptUnwind := usesAbruptUnwind(calls);

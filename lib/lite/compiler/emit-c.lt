@@ -10081,7 +10081,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     cCompactEmit = config.emitFormat == optCfg.EmitFormat.Compact;
     cSourceMapMode = config.sourceMap;
     softItems := applyCSoftBuiltins(items, prefix, builtinSpecs);
-    reachable := frontend.filterReachableItemsWithConfig(softItems, frontend.TARGET_C, config);
+    reachable := frontend.filterReachableItemsWithConfig(softItems, .C, config);
     baseCalls := frontend.targetHelperCallSet(reachable);
     mut calls: Set<String>;
     loop baseCalls as bc { mut calls.add(bc); }

@@ -21,7 +21,7 @@ pub run := fn(args: List<String>): Unit {
         io.errorLine(flags.error);
         io.exit(2);
     }
-    optConfig := optCfg.parseOptConfig(args, frontend.TARGET_TS);
+    optConfig := optCfg.parseOptConfig(args, frontend.Target.Ts.value);
     if not optConfig.ok {
         io.errorLine(optConfig.error);
         io.exit(2);
@@ -38,7 +38,7 @@ pub run := fn(args: List<String>): Unit {
     builtinProvider.setReplaceSpecs(loaded.display, hostFs.extractBuiltinReplaceSpecs(args), cwd);
     frontend.setConfiguredLiteralDefaults(loaded.display, hostFs.extractDefaultIntSpec(args), hostFs.extractDefaultFloatSpec(args));
     graph := modules.visitSourceModule(
-    target = frontend.TARGET_TS, path = loaded.path, display = loaded.display,
+    target = .Ts, path = loaded.path, display = loaded.display,
     identity = loaded.identity, source = loaded.text, initialGraph = emptyGraph,
     projectRoot = loaded.projectRoot, =cwd, =builtinSpecs
     );

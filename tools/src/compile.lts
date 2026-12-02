@@ -7,8 +7,10 @@ project := import "./internal/project";
 { String } := import "type/string";
 { List } := import "type/list";
 
-TARGET_TS := "ts";
-TARGET_C := "c";
+Target := enum : String {
+    Ts = "ts";
+    C = "c";
+};
 
 usageExit := fn(): Unit {
     io.errorLine("Usage: ./bin/lite-compile [--target ts|c] [-O0|-O1|-O2|-O3] [--builtin-mode SPEC]... file.lts");
@@ -18,28 +20,29 @@ usageExit := fn(): Unit {
 run := fn(rawArgs: List<String>): Unit {
     project.handleNamedVersionFlag(rawArgs, "compiler", "lite-compile");
 
-    var target := TARGET_TS;
+    var rawTarget := Target.Ts.value;
     mut args: List<String> = rawArgs;
     if args.length() > 0 {
         first := args[0];
-        if first == TARGET_TS or first == TARGET_C {
-            target = mut args.popFront();
+        if first == Target.Ts.value or first == Target.C.value {
+            rawTarget = mut args.popFront();
         } else if first == "--target" {
             _flag := mut args.popFront();
             if args.length() == 0 {
                 usageExit();
             }
-            target = mut args.popFront();
+            rawTarget = mut args.popFront();
         } else if first.startsWithAt(0, "--target=") {
             _flag := mut args.popFront();
-            target = first.slice(9, first.length());
+            rawTarget = first.slice(9, first.length());
         }
     }
 
-    if target =!= TARGET_TS and target =!= TARGET_C {
+    if rawTarget =!= Target.Ts.value and rawTarget =!= Target.C.value {
         usageExit();
     }
-    project.forwardNode("bin/lite-compile-" + target, args);
+    target: Target = if rawTarget == Target.Ts.value { .Ts } else { .C };
+    project.forwardNode("bin/lite-compile-" + target.value, args);
 };
 
 run(io.inputArgs());

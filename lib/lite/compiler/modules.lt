@@ -18,6 +18,8 @@ builtinProvider := import "./builtin-provider";
 { Set } := import "type/set";
 { Map } := import "type/map";
 _fmt := import "type/formattable";
+
+Target := alias frontend.Target;
 /* Initial source graph traversal for the generated TypeScript compiler. */
 
 /** True when the graph has entered one canonical source path. */
@@ -166,7 +168,7 @@ logicalModuleName := fn(rootDir: String, path: String, display: String): String 
 }
 
 /** Prefix-free, injective target identifier slug for one logical module path. */
-encodeModuleSlug := fn(target: String, logical: String): String {
+encodeModuleSlug := fn(target: Target, logical: String): String {
     mut result: tb.TextBuilder;
     var index := 0;
     size := logical.length();
@@ -175,9 +177,9 @@ encodeModuleSlug := fn(target: String, logical: String): String {
         if ch.isAsciiLetter() or ch.isDigit() {
             mut result.append(ch);
         } else if ch == "/" {
-            mut result.append(if target == frontend.TARGET_TS { "$" } else { "_s_" });
+            mut result.append(if target == .Ts { "$" } else { "_s_" });
         } else if ch == "-" {
-            mut result.append(if target == frontend.TARGET_TS { "__" } else { "_d_" });
+            mut result.append(if target == .Ts { "__" } else { "_d_" });
         } else if ch == "_" {
             mut result.append("_u_");
         } else if ch == "." {
@@ -202,11 +204,11 @@ graphUsesModuleKey := fn(graph: frontend.Items, moduleKey: String): Bool {
 }
 
 /** Assigns a unique module key, disambiguating rare non-ASCII `_z_` collisions cleanly. */
-uniqueModuleKey := fn(graph: frontend.Items, target: String, baseSlug: String): String {
+uniqueModuleKey := fn(graph: frontend.Items, target: Target, baseSlug: String): String {
     if not graphUsesModuleKey(graph, baseSlug) { return baseSlug; }
     var suffix := 2;
     loop true {
-        candidate := if target == frontend.TARGET_TS { baseSlug + "$" + suffix.toText() }
+        candidate := if target == .Ts { baseSlug + "$" + suffix.toText() }
         else { baseSlug + "_k" + suffix.toText() + "_" };
         if not graphUsesModuleKey(graph, candidate) { return candidate; }
         suffix = suffix + 1;
@@ -661,24 +663,24 @@ moduleAliasExports := fn(graph: frontend.Items, path: String, modAlias: String):
 }
 
 /** Function runtime prefix used for `moduleKey` in `target` output. */
-coreFnPrefix := fn(target: String, moduleKey: String): String {
-    if target == frontend.TARGET_TS { return "liteFn$" + moduleKey + "$"; }
+coreFnPrefix := fn(target: Target, moduleKey: String): String {
+    if target == .Ts { return "liteFn$" + moduleKey + "$"; }
     "lt_fn_" + moduleKey + "__"
 }
 
 /** True when `token` names a compiled function owned directly by `moduleKey` (not a nested submodule). */
-tokenBelongsToModuleFn := fn(target: String, moduleKey: String, prefix: String, token: String): Bool {
+tokenBelongsToModuleFn := fn(target: Target, moduleKey: String, prefix: String, token: String): Bool {
     tokLen := token.length();
     if tokLen == 0 or token.at(tokLen - 1) =!= "(" { return false; }
     if not token.startsWithAt(0, prefix) { return false; }
-    if target == frontend.TARGET_TS and token.startsWithAt(prefix.length(), "impl$") { return true; }
-    if target == frontend.TARGET_C and token.startsWithAt(prefix.length(), "u__impl_u24_") { return true; }
-    sep := if target == frontend.TARGET_TS { "$" } else { "__" };
+    if target == .Ts and token.startsWithAt(prefix.length(), "impl$") { return true; }
+    if target == .C and token.startsWithAt(prefix.length(), "u__impl_u24_") { return true; }
+    sep := if target == .Ts { "$" } else { "__" };
     token.indexOf(sep, prefix.length()) < 0
 }
 
 /** True when `reachable` references at least one function owned by `moduleKey` not yet in `compiledFns`. */
-coreModuleNeedsReparse := fn(target: String, moduleKey: String, reachable: String, compiledFns: frontend.TokenBuckets): Bool {
+coreModuleNeedsReparse := fn(target: Target, moduleKey: String, reachable: String, compiledFns: frontend.TokenBuckets): Bool {
     prefix := coreFnPrefix(target, moduleKey);
     needle := "|" + prefix;
     var pos := 0;
@@ -954,7 +956,7 @@ spliceGenericItems := fn(graph: frontend.Items, monoItems: frontend.Items): fron
 }
 
 /** Re-parses verified core modules incrementally until every needed callee function body is present, and drains generic monomorphizations. */
-resolveCoreModules := fn(target: String, initialGraph: frontend.Items, projectRoot: String, builtinSpecs: List<String>): frontend.Items {
+resolveCoreModules := fn(target: Target, initialGraph: frontend.Items, projectRoot: String, builtinSpecs: List<String>): frontend.Items {
     var graph := initialGraph;
     mut allMonoItems: frontend.Items = [];
     initMono := frontend.drainGenericInstances(target);
@@ -1004,11 +1006,11 @@ resolveCoreModules := fn(target: String, initialGraph: frontend.Items, projectRo
             if coreModuleNeedsReparse(target, modKey, reachable, compiledFns) {
                 importedExports := appendTransitiveTypeOps(graph, coreModuleExports(graph, modPath), modPath);
                 beforeCount := compiledFns.size();
-                builtinProvider.setActiveModuleContext(target, modPath, rootDirForGraph(graph), projectRoot, modKey, metaIdentities[index], true, metaSources[index], metaDisplays[index]);
+                builtinProvider.setActiveModuleContext(target.value, modPath, rootDirForGraph(graph), projectRoot, modKey, metaIdentities[index], true, metaSources[index], metaDisplays[index]);
                 reparsed := frontend.parseProgramWithModuleSelectiveSpecs(=target, source = metaSources[index],
                 prefix = metaDisplays[index], exports = importedExports, moduleKey = modKey,
                 moduleIdentity = metaIdentities[index], neededFns = reachable,
-                skipSoftBuiltins = target == frontend.TARGET_TS, =builtinSpecs);
+                skipSoftBuiltins = target == .Ts, =builtinSpecs);
                 registerTypeOpLocations(reparsed, modPath);
                 graph = replaceModuleItems(graph, modPath, reparsed);
                 coreGraph = replaceModuleItems(coreGraph, modPath, reparsed);
@@ -1039,7 +1041,7 @@ resolveCoreModules := fn(target: String, initialGraph: frontend.Items, projectRo
 
 /** Records missing `ImportEdge` and `ModuleLoaded` trace records for already-visited core owner modules when imported by a traced module. */
 recordTransitiveCoreTraces := fn(
-target: String, initialGraph: frontend.Items, modPath: String, projectRoot: String, cwd: String, seen: mut Set<String>
+target: Target, initialGraph: frontend.Items, modPath: String, projectRoot: String, cwd: String, seen: mut Set<String>
 ): frontend.Items {
     if seen.has(modPath) { return initialGraph; }
     mut seen.add(modPath);
@@ -1090,7 +1092,7 @@ importEdgeRecorded := fn(graph: frontend.Items, importer: String, spec: String, 
 }
 
 /** Reads and parses each canonical source once, recursing into dependencies in canonical `(logical, path)` order and recording topological levels. */
-pub visitSourceModule := fn(target: String, path: String, display: String, identity: String, source: String,
+pub visitSourceModule := fn(target: Target, path: String, display: String, identity: String, source: String,
 initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: List<String>): frontend.Items {
     if moduleVisited(initialGraph, path) { return initialGraph; }
     var hasVisited := false;
@@ -1259,10 +1261,10 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
     }
 
     isCoreMod := not isRoot and frontend.isHostModuleIdentity(identity);
-    builtinProvider.setActiveModuleContext(target, path, rootDir, projectRoot, moduleKey, identity, true, source, display);
+    builtinProvider.setActiveModuleContext(target.value, path, rootDir, projectRoot, moduleKey, identity, true, source, display);
     localItems := if isCoreMod {
         frontend.parseProgramWithModuleSelectiveSpecs(=target, =source, prefix = display, exports = importedExports,
-        =moduleKey, moduleIdentity = identity, neededFns = "|", skipSoftBuiltins = target == frontend.TARGET_TS, =builtinSpecs)
+        =moduleKey, moduleIdentity = identity, neededFns = "|", skipSoftBuiltins = target == .Ts, =builtinSpecs)
     } else {
         frontend.parseProgramWithModuleSelectiveSpecs(=target, =source, prefix = display, exports = importedExports,
         =moduleKey, moduleIdentity = identity, neededFns = "*", skipSoftBuiltins = false, =builtinSpecs)

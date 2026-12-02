@@ -73,8 +73,7 @@ INIT_STATE_MAYBE := ir.INIT_STATE_MAYBE;
 
 BlockKind := alias ir.BlockKind;
 
-pub TARGET_TS := ir.TARGET_TS;
-pub TARGET_C := ir.TARGET_C;
+pub Target := alias ir.Target;
 
 pub BuiltinMode := alias ir.BuiltinMode;
 BuiltinRule := alias ir.BuiltinRule;
@@ -471,7 +470,7 @@ pub tsRecordPropKey := fn(label: String): String { types.tsRecordPropKey(label) 
 /** Formats a TS record field access expression. */
 pub tsRecordFieldAccess := fn(objCode: String, label: String): String { types.tsRecordFieldAccess(objCode, label) };
 /** Returns the C11 zero-value initializer expression for a callable return type. */
-pub cZeroExprForFnCall := fn(kind: String): String { ctx.zeroParsed(TARGET_C, kind, 0).code };
+pub cZeroExprForFnCall := fn(kind: String): String { ctx.zeroParsed(.C, kind, 0).code };
 /** Clears transient frontend type caches/spans. */
 /** Resets transient compiler type tables between independent compilation runs. */
 pub resetTypeStates := fn(): Unit { types.resetAll(); };
@@ -634,10 +633,10 @@ boolParsed := fn(code: String, value: Bool, constant: Bool, next: Int): Parsed {
 tryFoldInteger := fn(operator: String, left: Int, right: Int): (value: Int, ok: Bool) { ctx.tryFoldInteger(operator, left, right) };
 
 /** Lowers a checked integer operation whose result is not a safe constant, preserving evaluation and fault timing. */
-runtimeIntegerCode := fn(target: String, operator: String, left: String, right: String, position: Int): String { ctx.runtimeIntegerCode(target, operator, left, right, position) };
+runtimeIntegerCode := fn(target: Target, operator: String, left: String, right: String, position: Int): String { ctx.runtimeIntegerCode(target, operator, left, right, position) };
 
 /** Lowers a checked integer operation at `kind`, adding a runtime range guard for narrow integer widths outside remainders. */
-runtimeTypedIntegerCode := fn(target: String, kind: String, operator: String, left: String, right: String, position: Int): String { ctx.runtimeTypedIntegerCode(target, kind, operator, left, right, position) };
+runtimeTypedIntegerCode := fn(target: Target, kind: String, operator: String, left: String, right: String, position: Int): String { ctx.runtimeTypedIntegerCode(target, kind, operator, left, right, position) };
 
 /** Returns the index of the newest visible `name` in `locals`, or -1 when it is not visible. */
 localIndex := fn(locals: List<Local>, name: String): Int { sym.localIndex(locals, name) };
@@ -661,19 +660,19 @@ unreachedFutureLocalName := fn(locals: List<Local>, runtime: String): String { t
 localsHasAnyUnready := fn(locals: List<Local>): Bool { trace.localsHasAnyUnready(locals) };
 
 /** Target runtime identifier for an imported module's top-level value, or a root value. */
-moduleValueRuntime := fn(target: String, moduleKey: String, name: String): String { ir.moduleValueRuntime(target, moduleKey, name) };
+moduleValueRuntime := fn(target: Target, moduleKey: String, name: String): String { ir.moduleValueRuntime(target, moduleKey, name) };
 
 /** Target runtime identifier for a user-defined top-level function. */
-moduleFunctionRuntime := fn(target: String, moduleKey: String, name: String): String { ir.moduleFunctionRuntime(target, moduleKey, name) };
+moduleFunctionRuntime := fn(target: Target, moduleKey: String, name: String): String { ir.moduleFunctionRuntime(target, moduleKey, name) };
 
 /** Allocates a collision-free compiler-internal temporary name scoped to `locals`. */
 freshScopeTemp := fn(locals: List<Local>, prefix: String): String { ir.freshScopeTemp(locals, prefix) };
 
 /** Selects a target-safe runtime name for a binding, using `lite_<name>` when unshadowed and a scope-local shadow suffix when shadowed. */
-localRuntimeName := fn(target: String, locals: List<Local>, name: String, moduleKey: String, depth: Int): String { ir.localRuntimeName(target, locals, name, moduleKey, depth) };
+localRuntimeName := fn(target: Target, locals: List<Local>, name: String, moduleKey: String, depth: Int): String { ir.localRuntimeName(target, locals, name, moduleKey, depth) };
 
 /** Claims the pre-reserved runtime for `(lexDepth, name)` if pre-scanned, or allocates a collision-free runtime. */
-claimOrMakeLocalRuntime := fn(target: String, locals: List<Local>, name: String, moduleKey: String, lexDepth: Int): String { trace.claimOrMakeLocalRuntime(target, locals, name, moduleKey, lexDepth) };
+claimOrMakeLocalRuntime := fn(target: Target, locals: List<Local>, name: String, moduleKey: String, lexDepth: Int): String { trace.claimOrMakeLocalRuntime(target, locals, name, moduleKey, lexDepth) };
 
 /** True for the ten comparison spellings accepted by this checkpoint. */
 isComparison := fn(operator: String): Bool { syntax.isComparison(operator) };
@@ -697,14 +696,14 @@ compareIntegers := fn(operator: String, left: Int, right: Int): Bool { ctx.compa
 compareBools := fn(operator: String, left: Bool, right: Bool): Bool { ctx.compareBools(operator, left, right) };
 
 /** Checks and folds or lowers one comparison expression at operator offset `at`, then returns its Bool parsed value. */
-compareParsed := fn(target: String, source: String, at: Int, operator: String, left: Parsed, right: Parsed, prefix: String): Parsed { ctx.compareParsed(target, source, at, operator, left, right, prefix) };
+compareParsed := fn(target: Target, source: String, at: Int, operator: String, left: Parsed, right: Parsed, prefix: String): Parsed { ctx.compareParsed(target, source, at, operator, left, right, prefix) };
 
 /** Admits an integer literal into a narrow Int or exact Float/Float32 storage context only when not followed by a binary operator at `minimum`. */
 /** Parses signed decimal numeric literals in one scan, applying contextual narrow/Float width checks when the atom completes the expression. */
-parseNumber := fn(target: String, source: String, position: Int, prefix: String, expected: String, minimum: Int): Parsed { syntax.parseNumber(target, source, position, prefix, expected, minimum) };
+parseNumber := fn(target: Target, source: String, position: Int, prefix: String, expected: String, minimum: Int): Parsed { syntax.parseNumber(target, source, position, prefix, expected, minimum) };
 
 /** Joins adjacent double-quoted literal tokens across trivia in one scan and encodes the complete value once. Escapes and malformed later tokens retain their own source positions. */
-parseText := fn(target: String, source: String, position: Int, prefix: String): Parsed { syntax.parseText(target, source, position, prefix) };
+parseText := fn(target: Target, source: String, position: Int, prefix: String): Parsed { syntax.parseText(target, source, position, prefix) };
 
 /** Returns the position after one string literal, or the source end when it does not close; alias collection leaves lexical diagnostics to the main pass. */
 pub skipAliasString := fn(source: String, position: Int): Int { syntax.skipAliasString(source, position) };
@@ -741,7 +740,7 @@ pub closeReachableGraph := fn(graph: Items, reachable: mut TokenBuckets, scanned
 /** Removes unreachable top-level function bodies and side-effect-free code across root and inner blocks for `target`. */
 pub OptClass := alias optCfg.OptClass;
 pub OptConfig := alias optCfg.OptConfig;
-pub filterReachableItemsWithConfig := fn(items: Items, target: String, cfg: optCfg.OptConfig): Items { reach.filterReachableItemsWithConfig(items, target, cfg) };
+pub filterReachableItemsWithConfig := fn(items: Items, target: Target, cfg: optCfg.OptConfig): Items { reach.filterReachableItemsWithConfig(items, target, cfg) };
 
 /** Reads one raw alias target type from `position`, capturing a parenthesized tuple type or a generic `List<...>` application through its matching close, or a single name. */
 collectTypeTarget := fn(source: String, position: Int, prefix: String): (text: String, next: Int) { types.collectTypeTarget(source, position, prefix) };
@@ -753,10 +752,10 @@ isSingleEquals := fn(source: String, position: Int): Bool { syntax.isSingleEqual
 looksLikeTupleEntry := fn(source: String, position: Int, prefix: String): Bool { syntax.looksLikeTupleEntry(source, position, prefix) };
 
 /** Wraps target code in the backend's list-copy hook when `kind` is a List; `Never` and other kinds are unchanged. */
-copiedValueCode := fn(target: String, kind: String, code: String): String { ctx.copiedValueCode(target, kind, code) };
+copiedValueCode := fn(target: Target, kind: String, code: String): String { ctx.copiedValueCode(target, kind, code) };
 
 /** Converts compatible tuples or widening integer-to-float values on assignment/call/return, or copies lists when needed; `Never` passes through unchanged. */
-assignValueCode := fn(target: String, expectedKind: String, actualKind: String, actualCode: String): String { ctx.assignValueCode(target, expectedKind, actualKind, actualCode) };
+assignValueCode := fn(target: Target, expectedKind: String, actualKind: String, actualCode: String): String { ctx.assignValueCode(target, expectedKind, actualKind, actualCode) };
 
 /** Rejects declarations inferred as non-storable `Unit` or `Never`. */
 rejectNonValueBinding := fn(source: String, at: Int, prefix: String, kind: String, name: String): Unit { ctx.rejectNonValueBinding(source, at, prefix, kind, name); };
@@ -783,7 +782,7 @@ isReservedInitMarker := fn(source: String, position: Int, prefix: String): Int {
 compoundAssignOp := fn(source: String, position: Int): (op: String, baseOp: String, width: Int) { syntax.compoundAssignOp(source, position) };
 
 /** Lowers a compound assignment RHS computation for Int*, Float*, or String (`+=`). */
-compoundAssignCode := fn(target: String, source: String, opPos: Int, prefix: String, entryKind: String, lhsCode: String, baseOp: String, rhs: Parsed): String { ctx.compoundAssignCode(target, source, opPos, prefix, entryKind, lhsCode, baseOp, rhs) };
+compoundAssignCode := fn(target: Target, source: String, opPos: Int, prefix: String, entryKind: String, lhsCode: String, baseOp: String, rhs: Parsed): String { ctx.compoundAssignCode(target, source, opPos, prefix, entryKind, lhsCode, baseOp, rhs) };
 
 /** Counts entries in `locals`. */
 localsCount := fn(locals: List<Local>): Int { ctx.localsCount(locals) };
@@ -808,7 +807,7 @@ popBranchUpdates := fn(updates: List<BranchUpdate>, blockDepth: Int): List<Branc
 joinLoopUpdates := fn(locals: List<Local>, preLen: Int, maxDepth: Int): List<Local> { ctx.joinLoopUpdates(locals, preLen, maxDepth) };
 
 /** Builds the zero value for one supported local type, including a fresh flat named-tuple object, fixed array, callable stub, and an empty list. */
-zeroParsed := fn(target: String, kind: String, next: Int): Parsed { ctx.zeroParsed(target, kind, next) };
+zeroParsed := fn(target: Target, kind: String, next: Int): Parsed { ctx.zeroParsed(target, kind, next) };
 
 /** Parses one local type annotation: an optional `mut` list grant, then a scalar, a transparent alias or a flat named tuple; Unit has no local zero value. */
 parseLocalType := fn(source: String, position: Int, prefix: String, aliases: List<AliasDecl>): (kind: String, writable: Bool, next: Int) { types.parseLocalType(source, position, prefix, aliases) };
@@ -847,10 +846,10 @@ joinBranchKind := fn(current: String, nextKind: String): String { types.joinBran
 pub cSplitBlkExpr := fn(code: String): (ok: Bool, retVar: String, blkBody: String) { ctx.cSplitBlkExpr(code) };
 
 /** Builds a nested conditional expression while converting any branch that widens to `resultKind`. */
-ternaryChainCode := fn(target: String, resultKind: String, conditionCodes: List<String>, branchCodes: List<String>, branchKinds: List<String>, branchCount: Int): String { ctx.ternaryChainCode(target, resultKind, conditionCodes, branchCodes, branchKinds, branchCount) };
+ternaryChainCode := fn(target: Target, resultKind: String, conditionCodes: List<String>, branchCodes: List<String>, branchKinds: List<String>, branchCount: Int): String { ctx.ternaryChainCode(target, resultKind, conditionCodes, branchCodes, branchKinds, branchCount) };
 
 /** Formats one conditional branch statement for a lowered IIFE conditional (`if`, `else if`, `else`, or `match` arm). */
-condBranchStmtCode := fn(target: String, valKind: String, valVar: String, branchKind: String, branchCode: String): String { ctx.condBranchStmtCode(target, valKind, valVar, branchKind, branchCode) };
+condBranchStmtCode := fn(target: Target, valKind: String, valVar: String, branchKind: String, branchCode: String): String { ctx.condBranchStmtCode(target, valKind, valVar, branchKind, branchCode) };
 
 /** Returns the number of entries in `ctxs`. */
 ctxCount := fn(ctxs: List<ConstructCtx>): Int { ctx.ctxCount(ctxs) };
@@ -1078,7 +1077,7 @@ scanRawLoopEnd := fn(source: String, position: Int, prefix: String): Int { synta
 loopNeedsExprLowering := fn(source: String, position: Int, prefix: String): Bool { syntax.loopNeedsExprLowering(source, position, prefix) };
 
 /** Resolves `.count`, `.value`, `.item`, or `.index` against one active loop context, handling Pass 1 inference markers cleanly. */
-resolveLoopField := fn(target: String, c: ConstructCtx, fieldName: String, expected: String, source: String, fieldStart: Int, fieldEnd: Int, prefix: String): Parsed { ctx.resolveLoopField(target, c, fieldName, expected, source, fieldStart, fieldEnd, prefix) };
+resolveLoopField := fn(target: Target, c: ConstructCtx, fieldName: String, expected: String, source: String, fieldStart: Int, fieldEnd: Int, prefix: String): Parsed { ctx.resolveLoopField(target, c, fieldName, expected, source, fieldStart, fieldEnd, prefix) };
 
 /** Scans Pass 1 marker lines for `loopId`, reporting whether any marker or concrete type marker exists. */
 scanLoopMarkers := fn(raw: String, loopId: Int): (hasAny: Bool, hasConcrete: Bool) { infer.scanLoopMarkers(raw, loopId) };
@@ -1122,7 +1121,7 @@ fnDepsRead := fn(encoded: String): String { trace.fnDepsRead(encoded) };
 mergeCallableLocalDeps := fn(existingCode: String, newDeps: String): String { trace.mergeCallableLocalDeps(existingCode, newDeps) };
 
 /** True when a declaration or discarded expression of `kind` and `code` can be omitted on `target` without altering observable behavior or diagnostics. */
-isPrunableExprForTarget := fn(target: String, kind: String, code: String): Bool { reach.isPrunableExprForTarget(target, kind, code) };
+isPrunableExprForTarget := fn(target: Target, kind: String, code: String): Bool { reach.isPrunableExprForTarget(target, kind, code) };
 
 /** True when `runtime` appears in `locals[0 .. limit)` (declared outside the current block). */
 localsRangeUsesRuntime := fn(locals: List<Local>, limit: Int, runtime: String): Bool { ir.localsRangeUsesRuntime(locals, limit, runtime) };
@@ -1151,47 +1150,47 @@ minExitedLexDepth: Int, locals: List<Local>): Unit { trace.checkEscapingFnSafety
 blockHasInnerFn := fn(source: String, openBracePos: Int, prefix: String): Int { infer.blockHasInnerFn(source, openBracePos, prefix) };
 
 /** Pre-scans direct top-level statements inside `{ ... }` (`openBracePos .. closeBracePos - 1`) for direct `name = ...` assignments (`"|a|b|"`). */
-scanInnerBlockAssignedBag := fn(target: String, source: String, openBracePos: Int, prefix: String, seedBag: String): String { infer.scanInnerBlockAssignedBag(target, source, openBracePos, prefix, seedBag) };
+scanInnerBlockAssignedBag := fn(target: Target, source: String, openBracePos: Int, prefix: String, seedBag: String): String { infer.scanInnerBlockAssignedBag(target, source, openBracePos, prefix, seedBag) };
 
 /** Pre-scans declarations in `{ ... }` (`openBracePos .. closeBracePos - 1`) and appends unreached `depth = 0 - 2 - blockLexDepth` placeholders to `locals`. */
-appendBlockFutureLocals := fn(target: String, source: String, openBracePos: Int, prefix: String, blockLexDepth: Int,
+appendBlockFutureLocals := fn(target: Target, source: String, openBracePos: Int, prefix: String, blockLexDepth: Int,
 seedBag: String, assignedBag: String, aliases: List<AliasDecl>, functions: List<FunctionInfo>,
 functionParams: List<String>, locals: List<Local>): List<Local> {
     infer.appendBlockFutureLocals(target, source, openBracePos, prefix, blockLexDepth, seedBag, assignedBag, aliases, functions, functionParams, locals)
 };
 
 /** Precedence-climbing parser for arithmetic, comparisons, `and`/`or`, parentheses, named tuple and list values, field access, indexing, calls, unary signs and `not`, with construct context tracking. */
-parseBinaryCtx := fn(target: String, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, expected: String, minimum: Int, ctxs: List<ConstructCtx>, iifeDepth: Int, inferMode: Bool, bodySink: String, aliases: List<AliasDecl>): Parsed {
+parseBinaryCtx := fn(target: Target, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, expected: String, minimum: Int, ctxs: List<ConstructCtx>, iifeDepth: Int, inferMode: Bool, bodySink: String, aliases: List<AliasDecl>): Parsed {
     expr.parseBinaryCtx(target, source, position, prefix, locals, functions, params, currentName, expected, minimum, ctxs, iifeDepth, inferMode, bodySink, aliases)
 };
 
 /** Parses one expression with an empty construct context stack. */
-parseBinary := fn(target: String, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, expected: String, minimum: Int): Parsed {
+parseBinary := fn(target: Target, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, expected: String, minimum: Int): Parsed {
     expr.parseBinary(target, source, position, prefix, locals, functions, params, currentName, expected, minimum)
 };
 
 /** Parses one complete expression at the lowest precedence with construct contexts and an optional contextual kind. */
-parseExpressionAsCtx := fn(target: String, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, expected: String, ctxs: List<ConstructCtx>, aliases: List<AliasDecl>): Parsed {
+parseExpressionAsCtx := fn(target: Target, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, expected: String, ctxs: List<ConstructCtx>, aliases: List<AliasDecl>): Parsed {
     expr.parseExpressionAsCtx(target, source, position, prefix, locals, functions, params, currentName, expected, ctxs, aliases)
 };
 
 /** Parses one statement-level expression with construct contexts, allowing unit-producing tagged conditionals without else. */
-parseStatementExpressionCtx := fn(target: String, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, expected: String, ctxs: List<ConstructCtx>, aliases: List<AliasDecl>): Parsed {
+parseStatementExpressionCtx := fn(target: Target, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, expected: String, ctxs: List<ConstructCtx>, aliases: List<AliasDecl>): Parsed {
     expr.parseStatementExpressionCtx(target, source, position, prefix, locals, functions, params, currentName, expected, ctxs, aliases)
 };
 
 /** Parses one complete expression at the lowest precedence with an optional contextual kind for empty list literals. */
-parseExpressionAs := fn(target: String, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, expected: String): Parsed {
+parseExpressionAs := fn(target: Target, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, expected: String): Parsed {
     expr.parseExpressionAs(target, source, position, prefix, locals, functions, params, currentName, expected)
 };
 
 /** Parses one complete expression at the lowest precedence with construct contexts and no contextual kind. */
-parseExpressionCtx := fn(target: String, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, ctxs: List<ConstructCtx>, aliases: List<AliasDecl>): Parsed {
+parseExpressionCtx := fn(target: Target, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, ctxs: List<ConstructCtx>, aliases: List<AliasDecl>): Parsed {
     expr.parseExpressionCtx(target, source, position, prefix, locals, functions, params, currentName, ctxs, aliases)
 };
 
 /** Parses one complete expression at the lowest precedence without a contextual kind. */
-parseExpression := fn(target: String, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String): Parsed {
+parseExpression := fn(target: Target, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String): Parsed {
     expr.parseExpression(target, source, position, prefix, locals, functions, params, currentName)
 };
 
@@ -1219,12 +1218,12 @@ storageTextPayload := fn(kind: String, fallback: String): String { ctx.storageTe
 itemTextPayload := fn(parsed: Parsed): String { ctx.itemTextPayload(parsed) };
 
 /** Parses a direct or parenthesized partial if assignment into guarded Assign items; returns empty when total or not an if. */
-parsePartialAssignIf := fn(target: String, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, targetAt: Int, targetKind: String, targetName: String, targetRuntime: String, ctxs: List<ConstructCtx>, aliases: List<AliasDecl>): Items {
+parsePartialAssignIf := fn(target: Target, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, targetAt: Int, targetKind: String, targetName: String, targetRuntime: String, ctxs: List<ConstructCtx>, aliases: List<AliasDecl>): Items {
     expr.parsePartialAssignIf(target, source, position, prefix, locals, functions, params, currentName, targetAt, targetKind, targetName, targetRuntime, ctxs, aliases)
 };
 
 /** Parses one declaration initializer, allowing a direct or parenthesized partial if to default to zero(T). */
-parseInitializerExpression := fn(target: String, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, expected: String, ctxs: List<ConstructCtx>, aliases: List<AliasDecl>): Parsed {
+parseInitializerExpression := fn(target: Target, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, expected: String, ctxs: List<ConstructCtx>, aliases: List<AliasDecl>): Parsed {
     expr.parseInitializerExpression(target, source, position, prefix, locals, functions, params, currentName, expected, ctxs, aliases)
 };
 
@@ -1235,7 +1234,7 @@ atValueTail := fn(blocks: List<BlockKind>, blockCount: Int): Bool { ctx.atValueT
 insideLoop := fn(blocks: List<BlockKind>): Bool { ctx.insideLoop(blocks) };
 
 /** Parses an expression item once, retaining its evaluation and checking a function's final result across trailing separators. */
-parseExpressionItem := fn(target: String, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, currentResult: String, valueTail: Bool, ctxs: List<ConstructCtx>, aliases: List<AliasDecl>): (next: Int, returned: Bool, code: String, valueKind: String) {
+parseExpressionItem := fn(target: Target, source: String, position: Int, prefix: String, locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String, currentResult: String, valueTail: Bool, ctxs: List<ConstructCtx>, aliases: List<AliasDecl>): (next: Int, returned: Bool, code: String, valueKind: String) {
     expr.parseExpressionItem(target, source, position, prefix, locals, functions, params, currentName, currentResult, valueTail, ctxs, aliases)
 };
 
@@ -3202,7 +3201,7 @@ functions: List<FunctionInfo>, functionParams: List<String>): List<ParsedImplHea
 };
 
 /** Registers one validated `ParsedImplHeader` (metadata, methods/templates, and exports). */
-registerParsedImplHeader := fn(target: String, moduleKey: String, moduleIdentity: String, isPub: Bool, skipIfRegistered: Bool,
+registerParsedImplHeader := fn(target: Target, moduleKey: String, moduleIdentity: String, isPub: Bool, skipIfRegistered: Bool,
 impParsed: ParsedImplHeader, functions: mut List<FunctionInfo>, functionParams: mut List<String>,
 parameterTotalInit: Int, items: mut Items): Int {
     var parameterTotal := parameterTotalInit;
@@ -3288,7 +3287,7 @@ parameterTotalInit: Int, items: mut Items): Int {
 };
 
 /** Collects top-level declarations for one module before full body parsing. */
-collectModuleDecls := fn(target: String, source: String, prefix: String, moduleKey: String): Decls { infer.collectModuleDecls(target, source, prefix, moduleKey) };
+collectModuleDecls := fn(target: Target, source: String, prefix: String, moduleKey: String): Decls { infer.collectModuleDecls(target, source, prefix, moduleKey) };
 
 /** Appends `(name, depth)` entries to `decls` for every `|name|` token in `assignedBag`. */
 appendAssignedBagDecls := fn(assignedBag: String, decls: List<BlockDecl>, depth: Int): List<BlockDecl> { infer.appendAssignedBagDecls(assignedBag, decls, depth) };
@@ -3297,16 +3296,16 @@ appendAssignedBagDecls := fn(assignedBag: String, decls: List<BlockDecl>, depth:
 withoutFutureValues := fn(locals: List<Local>): List<Local> { infer.withoutFutureValues(locals) };
 
 /** Parses one top-level aliased or preload-unpacked import and returns its next source position. */
-parseImportClauseWithMode := fn(target: String, source: String, position: Int, modAlias: String, modeCode: String, prefix: String): Item { infer.parseImportClauseWithMode(target, source, position, modAlias, modeCode, prefix) };
+parseImportClauseWithMode := fn(target: Target, source: String, position: Int, modAlias: String, modeCode: String, prefix: String): Item { infer.parseImportClauseWithMode(target, source, position, modAlias, modeCode, prefix) };
 
 /** Parses one top-level aliased import and returns its next source position. */
-parseImportClause := fn(target: String, source: String, position: Int, modAlias: String, prefix: String): Item { infer.parseImportClause(target, source, position, modAlias, prefix) };
+parseImportClause := fn(target: Target, source: String, position: Int, modAlias: String, prefix: String): Item { infer.parseImportClause(target, source, position, modAlias, prefix) };
 
 /** Collects top-level import clauses before parsing so imported declarations can seed the importing file's symbol table. */
-pub collectImportClauses := fn(target: String, source: String, prefix: String): Items { infer.collectImportClauses(target, source, prefix) };
+pub collectImportClauses := fn(target: Target, source: String, prefix: String): Items { infer.collectImportClauses(target, source, prefix) };
 
 /** Parses one imported `io.output` / `io.outputLine` statement into its ordered argument group and ending marker. */
-parseOutputStatement := fn(target: String, source: String, openPosition: Int, outputName: String, prefix: String,
+parseOutputStatement := fn(target: Target, source: String, openPosition: Int, outputName: String, prefix: String,
 locals: List<Local>, functions: List<FunctionInfo>, params: List<String>, currentName: String,
 live: Bool, ctxs: List<ConstructCtx>, aliases: List<AliasDecl>): Items {
     sourceLen := source.length();
@@ -3348,7 +3347,7 @@ splitPipeEntries := fn(encoded: String, count: Int): List<String> {
 };
 
 /** Binds declared `Ctx<...>` slots of a function, method, or monomorphization at lexical depth 1. */
-bindFunctionContextSlots := fn(target: String, source: String, errPos: Int, prefix: String, ctxKind: String,
+bindFunctionContextSlots := fn(target: Target, source: String, errPos: Int, prefix: String, ctxKind: String,
 ctxParamName: String, fnParamSeedBag: String, locals: mut List<Local>, blockDecls: mut List<BlockDecl>): Unit {
     if ctxKind == "" { return; }
     loop contexts.parseCtxKindSlots(ctxKind) as cs {
@@ -3358,9 +3357,9 @@ ctxParamName: String, fnParamSeedBag: String, locals: mut List<Local>, blockDecl
         isSlice := types.isSliceKind(cs.kind);
         isDyn := types.isDynKind(cs.kind);
         isBorrowView := isSlice or isDyn;
-        fieldName := if target == TARGET_C { "slot_" + ir.safeTargetIdent(TARGET_C, cs.name) } else { cs.name };
-        fieldAccess := ctxParamName + (if target == TARGET_C { "->" } else { "." }) + fieldName;
-        slotRuntime := if target == TARGET_C {
+        fieldName := if target == .C { "slot_" + ir.safeTargetIdent(.C, cs.name) } else { cs.name };
+        fieldAccess := ctxParamName + (if target == .C { "->" } else { "." }) + fieldName;
+        slotRuntime := if target == .C {
             if isBorrowView { fieldAccess }
             else if cs.isMut or types.cParamIsConstPtr(cs.kind) { "(*(" + fieldAccess + "))" }
             else { fieldAccess }
@@ -3380,8 +3379,8 @@ ctxParamName: String, fnParamSeedBag: String, locals: mut List<Local>, blockDecl
 };
 
 /** Registers a C11 `NULL`-context ambient fallback initializer for `fnRuntime` when every slot in `ctxKind` has a compatible ambient default. */
-registerFnAmbientDefaultInit := fn(target: String, source: String, errPos: Int, prefix: String, fnRuntime: String, ctxKind: String, locals: List<Local>, functions: List<FunctionInfo>): Unit {
-    if target =!= TARGET_C or ctxKind == "" { return; }
+registerFnAmbientDefaultInit := fn(target: Target, source: String, errPos: Int, prefix: String, fnRuntime: String, ctxKind: String, locals: List<Local>, functions: List<FunctionInfo>): Unit {
+    if target =!= .C or ctxKind == "" { return; }
     defInit := expr.tryBuildAmbientCtxDefaultInit(source, errPos, prefix, ctxKind, locals, functions);
     if defInit =!= "" {
         contexts.registerFnCtxDefaultInit(fnRuntime, defInit);
@@ -3419,7 +3418,7 @@ itemSpanUsesSlot := fn(items: Items, startIdx: Int, endIdx: Int, needle: String)
 };
 
 /** Checks trace initialization safety, escaping callable safety (when `checkEscape`), and propagates outer callable updates. */
-checkStatementTrace := fn(target: String, source: String, stmtAt: Int, prefix: String, exprCode: String,
+checkStatementTrace := fn(target: Target, source: String, stmtAt: Int, prefix: String, exprCode: String,
 checkEscape: Bool, escapeKind: String, currentName: String, maxFutureAt: Int,
 locals: List<Local>, functions: List<FunctionInfo>, futureValues: List<FutureValue>, items: Items, active: Bool): List<Local> {
     if not active { return locals; }
@@ -3474,7 +3473,7 @@ upgradeRootUninitLocalsForFn := fn(locals: List<Local>, rootAssignedNames: Set<S
 };
 
 /** Parses and validates a Bool branch condition followed by `{` for `if`, `else if`, or `match` arms. */
-parseBranchCondExpr := fn(target: String, source: String, condStart: Int, prefix: String, errMsg: String,
+parseBranchCondExpr := fn(target: Target, source: String, condStart: Int, prefix: String, errMsg: String,
 beforeOpenErr: String, ctxs: List<ConstructCtx>, locals: List<Local>, functions: List<FunctionInfo>,
 functionParams: List<String>, currentName: String, aliases: List<AliasDecl>): (code: String, rawCode: String, textValue: String, openPos: Int, constant: Bool, boolValue: Bool) {
     condition := parseExpressionCtx(target, source, condStart, prefix, locals, functions, functionParams, currentName, ctxs, aliases);
@@ -3549,7 +3548,7 @@ collectVisibleCtBindings := fn(locals: List<Local>): List<(name: String, runtime
 };
 
 /** Evaluates a Stage-1 `.lt` module initializer (rejecting bare effects/mutable globals before execution) and materializes its target value. */
-stage1EvalTopLevelInit := fn(target: String, source: String, rhsStart: Int, prefix: String, moduleKey: String, expectedKind: String, rawParsed: Parsed, aliases: List<AliasDecl>, locals: List<Local>): Parsed {
+stage1EvalTopLevelInit := fn(target: Target, source: String, rhsStart: Int, prefix: String, moduleKey: String, expectedKind: String, rawParsed: Parsed, aliases: List<AliasDecl>, locals: List<Local>): Parsed {
     trimmedStart := skipTrivia(source, rhsStart, prefix);
     if source.wordAt(trimmedStart, "comptime") or containsFnKind(rawParsed.kind) or rawParsed.kind == VALUE_KIND_NEVER {
         return rawParsed;
@@ -3576,7 +3575,7 @@ stage1EvalTopLevelInit := fn(target: String, source: String, rhsStart: Int, pref
 };
 
 evalNamedModuleConstForProvider := fn(
-target: String, source: String, prefix: String, moduleKey: String, moduleIdentity: String,
+target: Target, source: String, prefix: String, moduleKey: String, moduleIdentity: String,
 cName: String, decls: Decls, aliases: List<AliasDecl>, locals: List<Local>,
 functions: List<FunctionInfo>, functionParams: List<String>, currentName: String,
 stmtCtxs: List<ConstructCtx>, providerPath: String,
@@ -3640,7 +3639,7 @@ pendingDeclName: String, pendingRt: String, pendingParams: String, pendingCount:
 };
 
 resolveHostFnWithProvider := fn(
-target: String, source: String, prefix: String, moduleKey: String, moduleIdentity: String,
+target: Target, source: String, prefix: String, moduleKey: String, moduleIdentity: String,
 declName: String, ownerGenericParams: String, selfTarget: String, ownerFamily: String,
 fnGenericParams: String, paramsEncoded: String, paramCount: Int, resultKind: String,
 sigKey: String, decls: Decls, aliases: List<AliasDecl>, locals: List<Local>,
@@ -3702,7 +3701,7 @@ stmtCtxs: List<ConstructCtx>, allowEvalConsts: Bool
 };
 
 resolveDualHostFnWithProvider := fn(
-target: String, source: String, prefix: String, moduleKey: String, moduleIdentity: String,
+target: Target, source: String, prefix: String, moduleKey: String, moduleIdentity: String,
 overrideProviderPath: String, declName: String, ownerGenericParams: String, selfTarget: String, ownerFamily: String,
 fnGenericParams: String, paramsEncoded: String, paramCount: Int, resultKind: String,
 sigKey: String, decls: Decls, aliases: List<AliasDecl>, locals: List<Local>,
@@ -3818,7 +3817,7 @@ bindProvParamRenameAliases := fn(paramRenameMap: String, seedBag: String, locals
 };
 
 /** Internal driver parsing either a complete module (`monoInstIdx < 0`) or one monomorphized generic instance body (`monoInstIdx >= 0`). */
-parseProgramWithModuleInternal := fn(target: String, sourceIn: String, prefixIn: String, exports: Items, moduleKeyIn: String,
+parseProgramWithModuleInternal := fn(target: Target, sourceIn: String, prefixIn: String, exports: Items, moduleKeyIn: String,
 moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpecs: List<String>, monoInstIdx: Int): Items {
     sym.resetModule();
     var source := sourceIn;
@@ -4666,7 +4665,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
         code = inst.substResult, intValue = tpl.paramCount, textValue = inst.substParams));
         fnTryId := nextStmtCtxId;
         nextStmtCtxId = nextStmtCtxId + 1;
-        if target == TARGET_TS {
+        if target == .Ts {
             fnTryKey = moduleKey + monoTryPrefix + "#mono#" + fnTryId.toText();
             fnTransferStart = transferCount;
             mut items.pushBack((kind = ITEM_KIND_TRANSFER_TRY, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
@@ -4732,8 +4731,8 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             isDynParam := types.isDynKind(parameterKind);
             isBorrowView := isSliceParam or isDynParam;
             isOptParam := paramIsOptional(entry);
-            isConstPtrParam := not isOptParam and target == TARGET_C and not isMutParam and parameterKind =!= "$InferParam" and types.cParamIsConstPtr(parameterKind);
-            runtime := if (isMutParam and not isBorrowView and target == TARGET_C) or isConstPtrParam { "(*lite_" + pRuntime + ")" }
+            isConstPtrParam := not isOptParam and target == .C and not isMutParam and parameterKind =!= "$InferParam" and types.cParamIsConstPtr(parameterKind);
+            runtime := if (isMutParam and not isBorrowView and target == .C) or isConstPtrParam { "(*lite_" + pRuntime + ")" }
             else if isMutParam and types.tsNeedsMutBox(parameterKind) { "lite_" + pRuntime + ".v" }
             else { "lite_" + pRuntime };
             var paramTextVal := if isBorrowView { "borrow_param:" } else { "" };
@@ -4766,7 +4765,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             intValue = 0, textValue = paramTextVal, initState = INIT_STATE_INIT));
             mpIdx = mpIdx + 1;
         }
-        bindFunctionContextSlots(target, source, tpl.declAt, prefix, monoCtxKind, if target == TARGET_C { "lite_ctx" } else { "lite$ctx" }, fnParamSeedBag, mut locals, mut blockDecls);
+        bindFunctionContextSlots(target, source, tpl.declAt, prefix, monoCtxKind, if target == .C { "lite_ctx" } else { "lite$ctx" }, fnParamSeedBag, mut locals, mut blockDecls);
         registerFnAmbientDefaultInit(target, source, tpl.declAt, prefix, inst.runtime, monoCtxKind, locals, functions);
         mut locals.pushBack((name = "$self_fn_rt", runtime = inst.runtime, kind = "", mutable = false, writable = false, depth = 0, constant = false, code = "", intValue = 0, textValue = "", initState = INIT_STATE_INIT));
         currentName = monoSelfName;
@@ -5252,7 +5251,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     itemEnd := items.length();
                     loop contexts.parseCtxKindSlots(currentFnCtxKind) as ucs {
                         if not ucs.name.startsWithAt(0, "_") {
-                            slotNeedle := if target == TARGET_C { "lite_ctx->slot_" + ir.safeTargetIdent(TARGET_C, ucs.name) } else { "lite$ctx." + ucs.name };
+                            slotNeedle := if target == .C { "lite_ctx->slot_" + ir.safeTargetIdent(.C, ucs.name) } else { "lite$ctx." + ucs.name };
                             if not itemSpanUsesSlot(items, currentFnItemStart, itemEnd, slotNeedle) {
                                 failAt(source, if currentFnDeclAt >= 0 { currentFnDeclAt } else { position }, prefix, "unused context slot '" + ucs.name + "' in function " + currentName + " (prefix with '_' to ignore)");
                             }
@@ -5484,7 +5483,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 failAt(source, rhsCheck, prefix, if destructureMutable { "import cannot use var" } else { "import is only allowed at top level" });
             }
             rhs := parseInitializerExpression(target, source, rhsCheck, prefix, locals, functions, functionParams, currentName, "", stmtCtxs, aliases);
-            if target == TARGET_TS and currentLive and not currentStopped {
+            if target == .Ts and currentLive and not currentStopped {
                 checkTraceSafety(source, destructureOpen, prefix, rhs.code, currentName, maxFutureAt, locals, functions, futureValues, items);
                 locals = mergeOuterCallableUpdatesFromCode(locals, rhs.code);
             }
@@ -5535,7 +5534,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 rejectDuplicateBlockDecl(source, destructureOpen, prefix, blockDecls, depth, bindName);
                 mut blockDecls.pushBack((name = bindName, depth = depth));
                 bindRuntime := claimOrMakeLocalRuntime(target, locals, bindName, moduleKey, depth);
-                bindFnCode := if target == TARGET_TS and containsFnKind(groupedBindKind) { computeCallableRhsDeps(rhs.code) } else { rhs.code };
+                bindFnCode := if target == .Ts and containsFnKind(groupedBindKind) { computeCallableRhsDeps(rhs.code) } else { rhs.code };
                 mut locals.pushBack((name = bindName, runtime = bindRuntime, kind = groupedBindKind,
                 mutable = destructureMutable, writable = if types.isSliceKind(groupedBindKind) { groupedSliceWritable } else { false }, depth = depth, constant = false, code = bindFnCode,
                 intValue = rhs.intValue, textValue = groupedBorrow.textValue, initState = INIT_STATE_INIT));
@@ -5561,7 +5560,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             position = statementNext;
             rhsProvKind := sliceBorrows.provenanceKind(rhs.textValue);
             isSplitTuple := (rhsProvKind == "mut_split" or rhsProvKind == "ro_split") and destructure.shape == "tuple" and destructure.count == 2;
-            aggCode := if target == TARGET_TS and containsFnKind(rhs.kind) { computeCallableRhsDeps(rhs.code) } else { "" };
+            aggCode := if target == .Ts and containsFnKind(rhs.kind) { computeCallableRhsDeps(rhs.code) } else { "" };
             mut locals.pushBack((name = tempSlot, runtime = tempRuntime, kind = VALUE_KIND_UNIT,
             mutable = false, writable = false, depth = depth, constant = false, code = aggCode,
             intValue = 0, textValue = "", initState = INIT_STATE_INIT));
@@ -5595,7 +5594,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     }
                     bindRuntime := claimOrMakeLocalRuntime(target, locals, bindName, moduleKey, depth);
                     fieldCode := assignValueCode(target, bindKind, srcKind, propExpr);
-                    fieldLocalCode := if target == TARGET_TS and containsFnKind(bindKind) { computeCallableRhsDeps(fieldCode) } else { fieldCode };
+                    fieldLocalCode := if target == .Ts and containsFnKind(bindKind) { computeCallableRhsDeps(fieldCode) } else { fieldCode };
                     fieldWritable := if isSplitTuple { rhsProvKind == "mut_split" } else { false };
                     fieldText := if isSplitTuple { sliceBorrows.splitHalfProvenance(rhs.textValue, destructureOpen, bIndex == 0) } else { "" };
                     mut locals.pushBack((name = bindName, runtime = bindRuntime, kind = bindKind,
@@ -5876,7 +5875,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             fnTryId := nextStmtCtxId;
             nextStmtCtxId = nextStmtCtxId + 1;
             fnTryKey = "";
-            if target == TARGET_TS and currentLive and not currentStopped {
+            if target == .Ts and currentLive and not currentStopped {
                 fnTryKey = moduleKey + monoTryPrefix + "#fn#" + fnTryId.toText();
                 fnTransferStart = transferCount;
                 mut items.pushBack((kind = ITEM_KIND_TRANSFER_TRY, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
@@ -5905,8 +5904,8 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 isSliceParam := types.isSliceKind(parameterKind);
                 isDynParam := types.isDynKind(parameterKind);
                 isBorrowView := isSliceParam or isDynParam;
-                isConstPtrParam := target == TARGET_C and not isMutParam and types.cParamIsConstPtr(parameterKind);
-                runtime := if (isMutParam and not isBorrowView and target == TARGET_C) or isConstPtrParam { "(*lite_" + pRuntime + ")" }
+                isConstPtrParam := target == .C and not isMutParam and types.cParamIsConstPtr(parameterKind);
+                runtime := if (isMutParam and not isBorrowView and target == .C) or isConstPtrParam { "(*lite_" + pRuntime + ")" }
                 else if isMutParam and types.tsNeedsMutBox(parameterKind) { "lite_" + pRuntime + ".v" }
                 else { "lite_" + pRuntime };
                 fnParamSeedBag = appendPipeBag(fnParamSeedBag, parameterName);
@@ -5916,7 +5915,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 intValue = 0, textValue = if isBorrowView { "borrow_param:" } else { "" }, initState = INIT_STATE_INIT));
                 pi = pi + 1;
             }
-            bindFunctionContextSlots(target, source, fInfo.declAt, prefix, mCtxKind, if target == TARGET_C { "lite_ctx" } else { "lite$ctx" }, fnParamSeedBag, mut locals, mut blockDecls);
+            bindFunctionContextSlots(target, source, fInfo.declAt, prefix, mCtxKind, if target == .C { "lite_ctx" } else { "lite$ctx" }, fnParamSeedBag, mut locals, mut blockDecls);
             registerFnAmbientDefaultInit(target, source, fInfo.declAt, prefix, fInfo.runtime, mCtxKind, locals, functions);
             mut locals.pushBack((name = "$self_fn_rt", runtime = fInfo.runtime, kind = "", mutable = false, writable = false, depth = 0, constant = false, code = "", intValue = 0, textValue = "", initState = INIT_STATE_INIT));
             currentName = mFnKey;
@@ -6368,7 +6367,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             } else if not insideLoop(blocks) {
                 failAt(source, nameStart, prefix, name + " outside loop");
             }
-            if target =!= TARGET_TS and afterExit < size and source.at(afterExit) =!= ";" and source.at(afterExit) =!= "}" {
+            if target =!= .Ts and afterExit < size and source.at(afterExit) =!= ";" and source.at(afterExit) =!= "}" {
                 failAt(source, nameStart, prefix, "C backend does not support " + name + " payloads yet");
             }
             statementNext := consumeStatementEnd(source, afterExit, prefix);
@@ -6726,7 +6725,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             }
             var valueTailBranch := false;
             if currentName =!= "" and currentResult =!= VALUE_KIND_UNIT and atValueTail(blocks, blockCount) and not currentStopped {
-                if target == TARGET_TS or isSubjectRootMatch {
+                if target == .Ts or isSubjectRootMatch {
                     valueEnd := scanValueMatchEnd(source, nameStart, prefix, true);
                     if valueEnd >= 0 {
                         afterMatch := skipItemSeparators(source, valueEnd, prefix);
@@ -6921,7 +6920,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 currentResult, atValueTail(blocks, blockCount) and not currentStopped, stmtCtxs, aliases);
                 locals = checkStatementTrace(target, source, nameStart, prefix, expression.code, expression.returned, currentResult, currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
                 if currentLive and not currentStopped {
-                    stmtItemKind := if target == TARGET_C and expression.code.startsWithAt(0, "{ /*c-stmt*/") {
+                    stmtItemKind := if target == .C and expression.code.startsWithAt(0, "{ /*c-stmt*/") {
                         ITEM_KIND_CALL
                     } else {
                         expressionStatementKind(expression.valueKind, expression.returned, ITEM_KIND_DISCARD, currentResult)
@@ -7015,7 +7014,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         if isReservedWord(itemName) { unsupportedFeature(source, itemStart, itemName, prefix); }
                         if iterHookTop.found {
                             itemKind = iterHookTop.itemKind;
-                            if target == TARGET_C {
+                            if target == .C {
                                 sequenceCode = "/*@T:" + iterHookTop.iterKind + "@*//*@T:" + iterHookTop.optKind + "@*/" + iterHookTop.nextRt + "\n" + iterHookTop.cPreStmts + "\n" + iterHookTop.cIterInitCode + "\n" + iterHookTop.cPostDrops;
                                 loopSeqMode = 8;
                             } else {
@@ -7026,10 +7025,10 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             kKind := types.mapKeyKind(parsed.kind);
                             vKind := types.mapValueKind(parsed.kind);
                             itemKind = "(key:" + kKind + ",value:" + vKind + ")";
-                            if target == TARGET_C {
+                            if target == .C {
                                 sequenceCode = "/*@T:" + parsed.kind + "@*//*@T:" + itemKind + "@*/" + parsed.code;
                                 loopSeqMode = 4;
-                            } else if target == TARGET_TS and not seqIsWritableLocal {
+                            } else if target == .Ts and not seqIsWritableLocal {
                                 sequenceCode = parsed.code;
                                 loopSeqMode = 2;
                             } else {
@@ -7037,10 +7036,10 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             }
                         } else if types.isSetKind(parsed.kind) {
                             itemKind = types.setElementKind(parsed.kind);
-                            if target == TARGET_C {
+                            if target == .C {
                                 sequenceCode = "/*@T:" + parsed.kind + "@*/" + parsed.code;
                                 loopSeqMode = 5;
-                            } else if target == TARGET_TS and not seqIsWritableLocal {
+                            } else if target == .Ts and not seqIsWritableLocal {
                                 sequenceCode = parsed.code;
                                 loopSeqMode = 1;
                             } else {
@@ -7048,16 +7047,16 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             }
                         } else if types.isSliceKind(parsed.kind) {
                             itemKind = types.sliceElementKind(parsed.kind);
-                            sequenceCode = if target == TARGET_C { "/*@T:" + parsed.kind + "@*/" + parsed.code } else { parsed.code };
+                            sequenceCode = if target == .C { "/*@T:" + parsed.kind + "@*/" + parsed.code } else { parsed.code };
                             loopSeqMode = 7;
                         } else {
                             itemKind = if isListKind(parsed.kind) { listElementKind(parsed.kind) } else { arrayElementKind(parsed.kind) };
-                            if target == TARGET_C and isArrayKind(parsed.kind) and types.cArrayTag(parsed.kind) =!= "" {
+                            if target == .C and isArrayKind(parsed.kind) and types.cArrayTag(parsed.kind) =!= "" {
                                 sequenceCode = "/*@T:" + parsed.kind + "@*/" + parsed.code;
                                 loopSeqMode = 6;
                             } else {
                                 sequenceCode = parsed.code;
-                                if (target == TARGET_TS or target == TARGET_C) and seqIsImmutableLocal {
+                                if (target == .Ts or target == .C) and seqIsImmutableLocal {
                                     loopSeqMode = 1;
                                 }
                             }
@@ -7066,7 +7065,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     } else if isNativeSeqTop or iterHookTop.found {
                         if iterHookTop.found {
                             itemKind = iterHookTop.itemKind;
-                            if target == TARGET_C {
+                            if target == .C {
                                 sequenceCode = "/*@T:" + iterHookTop.iterKind + "@*//*@T:" + iterHookTop.optKind + "@*/" + iterHookTop.nextRt + "\n" + iterHookTop.cPreStmts + "\n" + iterHookTop.cIterInitCode + "\n" + iterHookTop.cPostDrops;
                                 loopSeqMode = 8;
                             } else {
@@ -7077,10 +7076,10 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             kKind := types.mapKeyKind(parsed.kind);
                             vKind := types.mapValueKind(parsed.kind);
                             itemKind = "(key:" + kKind + ",value:" + vKind + ")";
-                            if target == TARGET_C {
+                            if target == .C {
                                 sequenceCode = "/*@T:" + parsed.kind + "@*//*@T:" + itemKind + "@*/" + parsed.code;
                                 loopSeqMode = 4;
-                            } else if target == TARGET_TS and not seqIsWritableLocal {
+                            } else if target == .Ts and not seqIsWritableLocal {
                                 sequenceCode = parsed.code;
                                 loopSeqMode = 2;
                             } else {
@@ -7088,10 +7087,10 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             }
                         } else if types.isSetKind(parsed.kind) {
                             itemKind = types.setElementKind(parsed.kind);
-                            if target == TARGET_C {
+                            if target == .C {
                                 sequenceCode = "/*@T:" + parsed.kind + "@*/" + parsed.code;
                                 loopSeqMode = 5;
-                            } else if target == TARGET_TS and not seqIsWritableLocal {
+                            } else if target == .Ts and not seqIsWritableLocal {
                                 sequenceCode = parsed.code;
                                 loopSeqMode = 1;
                             } else {
@@ -7099,16 +7098,16 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             }
                         } else if types.isSliceKind(parsed.kind) {
                             itemKind = types.sliceElementKind(parsed.kind);
-                            sequenceCode = if target == TARGET_C { "/*@T:" + parsed.kind + "@*/" + parsed.code } else { parsed.code };
+                            sequenceCode = if target == .C { "/*@T:" + parsed.kind + "@*/" + parsed.code } else { parsed.code };
                             loopSeqMode = 7;
                         } else {
                             itemKind = if isListKind(parsed.kind) { listElementKind(parsed.kind) } else { arrayElementKind(parsed.kind) };
-                            if target == TARGET_C and isArrayKind(parsed.kind) and types.cArrayTag(parsed.kind) =!= "" {
+                            if target == .C and isArrayKind(parsed.kind) and types.cArrayTag(parsed.kind) =!= "" {
                                 sequenceCode = "/*@T:" + parsed.kind + "@*/" + parsed.code;
                                 loopSeqMode = 6;
                             } else {
                                 sequenceCode = parsed.code;
-                                if (target == TARGET_TS or target == TARGET_C) and seqIsImmutableLocal {
+                                if (target == .Ts or target == .C) and seqIsImmutableLocal {
                                     loopSeqMode = 1;
                                 }
                             }
@@ -7133,7 +7132,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             loopPreLocalsLen := localsCount(locals);
             if itemName =!= "" {
                 runtime := localRuntimeName(target, locals, itemName, moduleKey, depth + 1);
-                itemLocalCode := if target == TARGET_TS and containsFnKind(itemKind) { computeCallableRhsDeps(sequenceCode) } else { runtime };
+                itemLocalCode := if target == .Ts and containsFnKind(itemKind) { computeCallableRhsDeps(sequenceCode) } else { runtime };
                 mut blockDecls.pushBack((name = itemName, depth = depth + 1));
                 mut locals.pushBack((name = itemName, runtime = runtime, kind = itemKind,
                 mutable = false, writable = false, depth = depth + 1, constant = false, code = itemLocalCode,
@@ -7173,7 +7172,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             nextStmtCtxId = nextStmtCtxId + 1;
             var loopTryKey := "";
             loopStartTransfers := transferCount;
-            if target == TARGET_TS and currentLive and not currentStopped {
+            if target == .Ts and currentLive and not currentStopped {
                 loopTryKey = moduleKey + monoTryPrefix + "#lp#" + stmtLoopId.toText();
                 mut items.pushBack((kind = ITEM_KIND_LOOP_TRANSFER_TRY, name = "", runtime = loopTryKey, code = stmtLoopId.toText(),
                 intValue = stmtLoopId, textValue = (0 - stmtLoopId).toText()));
@@ -7264,7 +7263,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             if blockCount == 0 and depth == 0 {
                 comptimeEval.registerModuleMutableGlobal(moduleKey, localName, runtime);
             }
-            mutLocalCode := if target == TARGET_TS and containsFnKind(parsed.kind) {
+            mutLocalCode := if target == .Ts and containsFnKind(parsed.kind) {
                 if mutInitState == INIT_STATE_INIT { computeCallableRhsDeps(parsed.code) } else { "" }
             } else { parsed.code };
             mut blockDecls.pushBack((name = localName, depth = depth));
@@ -7273,8 +7272,8 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             intValue = parsed.intValue, textValue = mutBorrow.textValue, initState = mutInitState));
             if currentLive and not currentStopped {
                 itemCode := if mutInitState == INIT_STATE_INIT { copiedValueCode(target, parsed.kind, parsed.code) } else { parsed.code };
-                mutPrefix := if mutInitState =!= INIT_STATE_INIT or (target == TARGET_TS and types.tsNeedsMutBox(parsed.kind)) { ITEM_PREFIX_VAR } else { ITEM_PREFIX_LOCAL };
-                mutIntVal := if mutInitState =!= INIT_STATE_INIT and target == TARGET_C and types.cTypeNeedsDrop(parsed.kind) { 1 } else { parsed.intValue };
+                mutPrefix := if mutInitState =!= INIT_STATE_INIT or (target == .Ts and types.tsNeedsMutBox(parsed.kind)) { ITEM_PREFIX_VAR } else { ITEM_PREFIX_LOCAL };
+                mutIntVal := if mutInitState =!= INIT_STATE_INIT and target == .C and types.cTypeNeedsDrop(parsed.kind) { 1 } else { parsed.intValue };
                 mut items.pushBack((kind = mutPrefix + storageKind(parsed.kind), name = localName, runtime = runtime,
                 code = itemCode, intValue = mutIntVal, textValue = itemTextPayload(parsed)));
                 if codeHasRawTransfer(itemCode) {
@@ -7433,7 +7432,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             if blockCount == 0 and depth == 0 {
                 comptimeEval.registerModuleMutableGlobal(moduleKey, localName, runtime);
             }
-            varLocalCode := if target == TARGET_TS and containsFnKind(parsed.kind) {
+            varLocalCode := if target == .Ts and containsFnKind(parsed.kind) {
                 if declInitState == INIT_STATE_INIT { computeCallableRhsDeps(rawVarRhsCode) } else { "" }
             } else { parsed.code };
             mut blockDecls.pushBack((name = localName, depth = depth));
@@ -7449,14 +7448,14 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         transferCount = transferCount + 1;
                     }
                 } else {
-                    itemCode := if declIsReserved and target == TARGET_C and types.cTypeNeedsDrop(parsed.kind) {
+                    itemCode := if declIsReserved and target == .C and types.cTypeNeedsDrop(parsed.kind) {
                         "/*@CZEROMEMSET@*/"
                     } else if declInitState == INIT_STATE_INIT {
                         copiedValueCode(target, parsed.kind, parsed.code)
                     } else {
                         parsed.code
                     };
-                    varItemInt := if declInitState =!= INIT_STATE_INIT and target == TARGET_C and types.cTypeNeedsDrop(parsed.kind) { 1 } else { parsed.intValue };
+                    varItemInt := if declInitState =!= INIT_STATE_INIT and target == .C and types.cTypeNeedsDrop(parsed.kind) { 1 } else { parsed.intValue };
                     mut items.pushBack((kind = ITEM_PREFIX_VAR + storageKind(parsed.kind), name = localName, runtime = runtime,
                     code = itemCode, intValue = varItemInt, textValue = itemTextPayload(parsed)));
                     if codeHasRawTransfer(itemCode) {
@@ -7712,7 +7711,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             mut blockDecls.pushBack((name = name, depth = depth));
             recPos := skipTrivia(source, position + 2, prefix);
             parsedRec := expr.parseRecordDecl(target, source, recPos, nameStart, name, depth, prefix, locals, functions, functionParams, currentName, stmtCtxs, 0, false, aliases);
-            if target == TARGET_TS and currentLive and not currentStopped and parsedRec.encodedDefaults =!= "" {
+            if target == .Ts and currentLive and not currentStopped and parsedRec.encodedDefaults =!= "" {
                 enc := parsedRec.encodedDefaults;
                 encLen := enc.length();
                 var encSemi := 0;
@@ -7914,7 +7913,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             if source.wordAt(afterOpDecl, "record") {
                                 parsedRecTm := expr.parseAttachedRecordDecl(target, source, afterOpDecl, nameStart, qualName, moduleKey, declId, owner.ownerGenericParams, isHostModuleIdentity(moduleIdentity), prefix, locals, functions, functionParams, currentName, stmtCtxs, 0, false, scopedSelf);
                                 if parsedRecTm.markedHost { types.markHostType(parsedRecTm.kind); }
-                                if target == TARGET_TS and currentLive and not currentStopped and parsedRecTm.encodedDefaults =!= "" {
+                                if target == .Ts and currentLive and not currentStopped and parsedRecTm.encodedDefaults =!= "" {
                                     enc := parsedRecTm.encodedDefaults;
                                     encLen := enc.length();
                                     var encSemi := 0;
@@ -8205,7 +8204,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             comptimeEval.registerLocalCtVal("$mod:" + moduleKey + ".$prop:" + (if owner.isAliasTarget { owner.aliasTargetKind } else { owner.ownerKey }) + "." + opName, propCtId);
                         }
                         position = propStmtNext;
-                        propLocalCode := if target == TARGET_TS and containsFnKind(parsedProp.kind) {
+                        propLocalCode := if target == .Ts and containsFnKind(parsedProp.kind) {
                             if propInitState == INIT_STATE_INIT { computeCallableRhsDeps(parsedProp.code) } else { "" }
                         } else { parsedProp.code };
                         mut locals.pushBack((name = qualName, runtime = propRuntime, kind = parsedProp.kind,
@@ -8224,7 +8223,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             if propInitState == INIT_STATE_INIT and isHostModuleIdentity(moduleIdentity) {
                                 mut items.pushBack((kind = ITEM_KIND_PURE_GLOBAL, name = propRuntime, runtime = propRuntime, code = "", intValue = 0, textValue = ""));
                             }
-                            propItemInt := if propInitState =!= INIT_STATE_INIT and target == TARGET_C and types.cTypeNeedsDrop(parsedProp.kind) { 1 } else { parsedProp.intValue };
+                            propItemInt := if propInitState =!= INIT_STATE_INIT and target == .C and types.cTypeNeedsDrop(parsedProp.kind) { 1 } else { parsedProp.intValue };
                             mut items.pushBack((kind = valDeclPrefix + storageKind(parsedProp.kind), name = qualName, runtime = propRuntime,
                             code = itemPropCode, intValue = propItemInt, textValue = itemTextPayload(parsedProp)));
                             if codeHasRawTransfer(itemPropCode) {
@@ -8344,7 +8343,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             fnTryIdProvOp := nextStmtCtxId;
                             nextStmtCtxId = nextStmtCtxId + 1;
                             fnTryKey = "";
-                            if target == TARGET_TS and currentLive and not currentStopped {
+                            if target == .Ts and currentLive and not currentStopped {
                                 fnTryKey = moduleKey + monoTryPrefix + "#fn#" + fnTryIdProvOp.toText();
                                 fnTransferStart = transferCount;
                                 mut items.pushBack((kind = ITEM_KIND_TRANSFER_TRY, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
@@ -8369,8 +8368,8 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                                 pRuntime := ir.safeTargetIdent(target, parameterName);
                                 isBorrowView := types.isSliceKind(parameterKind) or types.isDynKind(parameterKind);
                                 isOptParam := paramIsOptional(entry);
-                                isConstPtrParam := not isOptParam and target == TARGET_C and not isMutParam and types.cParamIsConstPtr(parameterKind);
-                                runtime := if (isMutParam and not isBorrowView and target == TARGET_C) or isConstPtrParam { "(*lite_" + pRuntime + ")" }
+                                isConstPtrParam := not isOptParam and target == .C and not isMutParam and types.cParamIsConstPtr(parameterKind);
+                                runtime := if (isMutParam and not isBorrowView and target == .C) or isConstPtrParam { "(*lite_" + pRuntime + ")" }
                                 else if isMutParam and types.tsNeedsMutBox(parameterKind) { "lite_" + pRuntime + ".v" }
                                 else { "lite_" + pRuntime };
                                 mut blockDecls.pushBack((name = parameterName, depth = 1));
@@ -8592,7 +8591,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             }
                         }
                     }
-                    skipAsSoft := not useProvLiteOp and target == TARGET_TS and neededFns =!= "*" and softModule =!= "" and skipSoftBuiltins and effDualModeOp == .Builtin;
+                    skipAsSoft := not useProvLiteOp and target == .Ts and neededFns =!= "*" and softModule =!= "" and skipSoftBuiltins and effDualModeOp == .Builtin;
                     skipAsUnneeded := neededFns =!= "*" and not skipAsSoft and not neededFnSet.has(functionRuntime + "(");
                     if skipAsSoft or skipAsUnneeded {
                         if not wasPreRegisteredOp {
@@ -8624,7 +8623,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     fnTryId := nextStmtCtxId;
                     nextStmtCtxId = nextStmtCtxId + 1;
                     fnTryKey = "";
-                    if target == TARGET_TS and currentLive and not currentStopped {
+                    if target == .Ts and currentLive and not currentStopped {
                         fnTryKey = moduleKey + monoTryPrefix + "#fn#" + fnTryId.toText();
                         fnTransferStart = transferCount;
                         mut items.pushBack((kind = ITEM_KIND_TRANSFER_TRY, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
@@ -8655,8 +8654,8 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         isDynParam := types.isDynKind(parameterKind);
                         isBorrowView := isSliceParam or isDynParam;
                         isOptParam := paramIsOptional(entry);
-                        isConstPtrParam := not isOptParam and target == TARGET_C and not isMutParam and types.cParamIsConstPtr(parameterKind);
-                        runtime := if (isMutParam and not isBorrowView and target == TARGET_C) or isConstPtrParam { "(*lite_" + pRuntime + ")" }
+                        isConstPtrParam := not isOptParam and target == .C and not isMutParam and types.cParamIsConstPtr(parameterKind);
+                        runtime := if (isMutParam and not isBorrowView and target == .C) or isConstPtrParam { "(*lite_" + pRuntime + ")" }
                         else if isMutParam and types.tsNeedsMutBox(parameterKind) { "lite_" + pRuntime + ".v" }
                         else { "lite_" + pRuntime };
                         fnParamSeedBag = appendPipeBag(fnParamSeedBag, parameterName);
@@ -8671,7 +8670,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     }
                     opCtxKind := contexts.extractCtxKindFromParams(effOpParams);
                     contexts.registerFnContext(functionRuntime, opCtxKind);
-                    bindFunctionContextSlots(target, source, nameStart, prefix, opCtxKind, if target == TARGET_C { "lite_ctx" } else { "lite$ctx" }, fnParamSeedBag, mut locals, mut blockDecls);
+                    bindFunctionContextSlots(target, source, nameStart, prefix, opCtxKind, if target == .C { "lite_ctx" } else { "lite$ctx" }, fnParamSeedBag, mut locals, mut blockDecls);
                     registerFnAmbientDefaultInit(target, source, nameStart, prefix, functionRuntime, opCtxKind, locals, functions);
                     mut locals.pushBack((name = "$self_fn_rt", runtime = functionRuntime, kind = "", mutable = false, writable = false, depth = 0, constant = false, code = "", intValue = 0, textValue = "", initState = INIT_STATE_INIT));
                     currentName = typeOpKey;
@@ -8809,7 +8808,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         fnTryIdProv := nextStmtCtxId;
                         nextStmtCtxId = nextStmtCtxId + 1;
                         fnTryKey = "";
-                        if target == TARGET_TS and currentLive and not currentStopped {
+                        if target == .Ts and currentLive and not currentStopped {
                             fnTryKey = moduleKey + monoTryPrefix + "#fn#" + fnTryIdProv.toText();
                             fnTransferStart = transferCount;
                             mut items.pushBack((kind = ITEM_KIND_TRANSFER_TRY, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
@@ -8834,8 +8833,8 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             pRuntime := ir.safeTargetIdent(target, parameterName);
                             isBorrowView := types.isSliceKind(parameterKind) or types.isDynKind(parameterKind);
                             isOptParam := paramIsOptional(entry);
-                            isConstPtrParam := not isOptParam and target == TARGET_C and not isMutParam and types.cParamIsConstPtr(parameterKind);
-                            runtime := if (isMutParam and not isBorrowView and target == TARGET_C) or isConstPtrParam { "(*lite_" + pRuntime + ")" }
+                            isConstPtrParam := not isOptParam and target == .C and not isMutParam and types.cParamIsConstPtr(parameterKind);
+                            runtime := if (isMutParam and not isBorrowView and target == .C) or isConstPtrParam { "(*lite_" + pRuntime + ")" }
                             else if isMutParam and types.tsNeedsMutBox(parameterKind) { "lite_" + pRuntime + ".v" }
                             else { "lite_" + pRuntime };
                             mut blockDecls.pushBack((name = parameterName, depth = 1));
@@ -9040,7 +9039,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         }
                     }
                 }
-                skipAsSoft := not useProvLiteFn and target == TARGET_TS and neededFns =!= "*" and softModule =!= "" and skipSoftBuiltins and effDualModeFn == .Builtin;
+                skipAsSoft := not useProvLiteFn and target == .Ts and neededFns =!= "*" and softModule =!= "" and skipSoftBuiltins and effDualModeFn == .Builtin;
                 skipAsUnneeded := neededFns =!= "*" and not skipAsSoft and not neededFnSet.has(functionRuntime + "(");
                 if skipAsSoft or skipAsUnneeded {
                     if not wasPreRegistered {
@@ -9072,7 +9071,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 fnTryId := nextStmtCtxId;
                 nextStmtCtxId = nextStmtCtxId + 1;
                 fnTryKey = "";
-                if target == TARGET_TS and currentLive and not currentStopped {
+                if target == .Ts and currentLive and not currentStopped {
                     fnTryKey = moduleKey + monoTryPrefix + "#fn#" + fnTryId.toText();
                     fnTransferStart = transferCount;
                     mut items.pushBack((kind = ITEM_KIND_TRANSFER_TRY, name = "", runtime = fnTryKey, code = "", intValue = 0, textValue = ""));
@@ -9103,8 +9102,8 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     isDynParam := types.isDynKind(parameterKind);
                     isBorrowView := isSliceParam or isDynParam;
                     isOptParam := paramIsOptional(entry);
-                    isConstPtrParam := not isOptParam and target == TARGET_C and not isMutParam and types.cParamIsConstPtr(parameterKind);
-                    runtime := if (isMutParam and not isBorrowView and target == TARGET_C) or isConstPtrParam { "(*lite_" + pRuntime + ")" }
+                    isConstPtrParam := not isOptParam and target == .C and not isMutParam and types.cParamIsConstPtr(parameterKind);
+                    runtime := if (isMutParam and not isBorrowView and target == .C) or isConstPtrParam { "(*lite_" + pRuntime + ")" }
                     else if isMutParam and types.tsNeedsMutBox(parameterKind) { "lite_" + pRuntime + ".v" }
                     else { "lite_" + pRuntime };
                     fnParamSeedBag = appendPipeBag(fnParamSeedBag, parameterName);
@@ -9119,7 +9118,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 }
                 fnCtxKind := contexts.extractCtxKindFromParams(effFnParams);
                 contexts.registerFnContext(functionRuntime, fnCtxKind);
-                bindFunctionContextSlots(target, source, nameStart, prefix, fnCtxKind, if target == TARGET_C { "lite_ctx" } else { "lite$ctx" }, fnParamSeedBag, mut locals, mut blockDecls);
+                bindFunctionContextSlots(target, source, nameStart, prefix, fnCtxKind, if target == .C { "lite_ctx" } else { "lite$ctx" }, fnParamSeedBag, mut locals, mut blockDecls);
                 registerFnAmbientDefaultInit(target, source, nameStart, prefix, functionRuntime, fnCtxKind, locals, functions);
                 mut locals.pushBack((name = "$self_fn_rt", runtime = functionRuntime, kind = "", mutable = false, writable = false, depth = 0, constant = false, code = "", intValue = 0, textValue = "", initState = INIT_STATE_INIT));
                 currentName = name;
@@ -9217,7 +9216,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 }
             }
             position = statementNext;
-            valLocalCode := if target == TARGET_TS and containsFnKind(parsed.kind) {
+            valLocalCode := if target == .Ts and containsFnKind(parsed.kind) {
                 if valInitState == INIT_STATE_INIT { computeCallableRhsDeps(parsed.code) } else { "" }
             } else { parsed.code };
             mut blockDecls.pushBack((name = name, depth = depth));
@@ -9234,7 +9233,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 if valInitState == INIT_STATE_INIT and depth == 0 and blockCount == 0 and isHostModuleIdentity(moduleIdentity) {
                     mut items.pushBack((kind = ITEM_KIND_PURE_GLOBAL, name = runtime, runtime = runtime, code = "", intValue = 0, textValue = ""));
                 }
-                valItemInt := if valInitState =!= INIT_STATE_INIT and target == TARGET_C and types.cTypeNeedsDrop(parsed.kind) { 1 } else { parsed.intValue };
+                valItemInt := if valInitState =!= INIT_STATE_INIT and target == .C and types.cTypeNeedsDrop(parsed.kind) { 1 } else { parsed.intValue };
                 (mut items).pushBack((kind = valDeclPrefix + storageKind(parsed.kind), name = name, runtime = runtime,
                 code = itemCode, intValue = valItemInt, textValue = itemTextPayload(parsed)));
                 if codeHasRawTransfer(itemCode) {
@@ -9377,14 +9376,14 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 }
             }
             rhsDiverged := parsed.kind == VALUE_KIND_NEVER;
-            assignedCode := if declIsReserved and target == TARGET_C and types.cTypeNeedsDrop(effDeclKind) {
+            assignedCode := if declIsReserved and target == .C and types.cTypeNeedsDrop(effDeclKind) {
                 "/*@CZEROMEMSET@*/"
             } else if declInitState == INIT_STATE_INIT {
                 assignValueCode(target, effDeclKind, parsed.kind, parsed.code)
             } else {
                 parsed.code
             };
-            annLocalCode := if target == TARGET_TS and containsFnKind(effDeclKind) {
+            annLocalCode := if target == .Ts and containsFnKind(effDeclKind) {
                 if declInitState == INIT_STATE_INIT { computeCallableRhsDeps(parsed.code) } else { "" }
             } else { assignedCode };
             mut blockDecls.pushBack((name = name, depth = depth));
@@ -9395,7 +9394,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                 mut items.pushBack((kind = ITEM_KIND_PUBLIC_VALUE, name = name, runtime = runtime, code = effDeclKind,
                 intValue = if annCtId >= 0 { annCtId + 1 } else { 0 }, textValue = ""));
             }
-            declItemPrefix := if declInitState == INIT_STATE_INIT and not (target == TARGET_TS and effWritable and types.tsNeedsMutBox(effDeclKind)) { ITEM_PREFIX_LOCAL } else { ITEM_PREFIX_VAR };
+            declItemPrefix := if declInitState == INIT_STATE_INIT and not (target == .Ts and effWritable and types.tsNeedsMutBox(effDeclKind)) { ITEM_PREFIX_LOCAL } else { ITEM_PREFIX_VAR };
             if currentLive and not currentStopped {
                 if rhsDiverged {
                     mut items.pushBack((kind = expressionStatementKind(VALUE_KIND_NEVER, false, ITEM_KIND_CALL, currentResult), name = "", runtime = "",
@@ -9404,7 +9403,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     if declItemPrefix == ITEM_PREFIX_LOCAL and declInitState == INIT_STATE_INIT and depth == 0 and blockCount == 0 and isHostModuleIdentity(moduleIdentity) {
                         mut items.pushBack((kind = ITEM_KIND_PURE_GLOBAL, name = runtime, runtime = runtime, code = "", intValue = 0, textValue = ""));
                     }
-                    annItemInt := if declInitState =!= INIT_STATE_INIT and target == TARGET_C and types.cTypeNeedsDrop(effDeclKind) { 1 } else { parsed.intValue };
+                    annItemInt := if declInitState =!= INIT_STATE_INIT and target == .C and types.cTypeNeedsDrop(effDeclKind) { 1 } else { parsed.intValue };
                     (mut items).pushBack((kind = declItemPrefix + storageKind(effDeclKind), name = name, runtime = runtime,
                     code = assignedCode, intValue = annItemInt, textValue = storageTextPayload(effDeclKind, effAnnTextVal)));
                 }
@@ -9526,7 +9525,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         failAt(source, nameStart, prefix, "cannot mutate field of immutable local " + name);
                     }
                     sliceBorrows.checkCanMutateBinding(locals, entry.runtime, name, source, nameStart, prefix);
-                    if target =!= TARGET_TS and types.cStructTag(entry.kind) == "" {
+                    if target =!= .Ts and types.cStructTag(entry.kind) == "" {
                         failAt(source, nameStart, prefix, "C backend does not support record field assignment yet");
                     }
                     opPos := scanPos;
@@ -9538,15 +9537,15 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     }
                     f0 := fieldChain[0];
                     f0RawProp := if types.isRecordKind(entry.kind) { types.recordComponentProp(entry.kind, f0) } else { f0 };
-                    f0Prop := if target == TARGET_C { types.cFieldName(f0RawProp) } else { f0RawProp };
+                    f0Prop := if target == .C { types.cFieldName(f0RawProp) } else { f0RawProp };
                     stmtCode := if chainLen == 1 {
-                        lhsPath := if target == TARGET_C { "(" + entry.runtime + ")." + f0Prop } else { types.tsRecordFieldAccess(entry.runtime, f0) };
+                        lhsPath := if target == .C { "(" + entry.runtime + ")." + f0Prop } else { types.tsRecordFieldAccess(entry.runtime, f0) };
                         rhsCode := if recCompOp.width > 0 {
                             expr.compoundAssignCodeWithOps(target, source, opPos, prefix, curKind, lhsPath, recCompOp.baseOp, rhsParsed, functions)
                         } else {
                             assignValueCode(target, curKind, rhsParsed.kind, rhsParsed.code)
                         };
-                        if target == TARGET_C {
+                        if target == .C {
                             fieldDrop := types.cDropFnForKind(curKind);
                             if fieldDrop =!= "" {
                                 cFT := types.cValueType(curKind);
@@ -9566,15 +9565,15 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         f1 := fieldChain[1];
                         f0Kind := if types.isRecordKind(entry.kind) { types.recordFieldKind(entry.kind, f0) } else { types.tupleFieldKind(entry.kind, f0) };
                         f1RawProp := if types.isRecordKind(f0Kind) { types.recordComponentProp(f0Kind, f1) } else { f1 };
-                        f1Prop := if target == TARGET_C { types.cFieldName(f1RawProp) } else { f1RawProp };
-                        subPath := if target == TARGET_C { "(" + entry.runtime + ")." + f0Prop } else { types.tsRecordFieldAccess(entry.runtime, f0) };
-                        lhsPath := if target == TARGET_C { "(" + subPath + ")." + f1Prop } else { types.tsRecordFieldAccess(subPath, f1) };
+                        f1Prop := if target == .C { types.cFieldName(f1RawProp) } else { f1RawProp };
+                        subPath := if target == .C { "(" + entry.runtime + ")." + f0Prop } else { types.tsRecordFieldAccess(entry.runtime, f0) };
+                        lhsPath := if target == .C { "(" + subPath + ")." + f1Prop } else { types.tsRecordFieldAccess(subPath, f1) };
                         rhsCode := if recCompOp.width > 0 {
                             expr.compoundAssignCodeWithOps(target, source, opPos, prefix, curKind, lhsPath, recCompOp.baseOp, rhsParsed, functions)
                         } else {
                             assignValueCode(target, curKind, rhsParsed.kind, rhsParsed.code)
                         };
-                        if target == TARGET_C {
+                        if target == .C {
                             fieldDrop := types.cDropFnForKind(curKind);
                             if fieldDrop =!= "" {
                                 cFT := types.cValueType(curKind);
@@ -9641,7 +9640,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         position = partialItem.intValue;
                     } else {
                         locals = checkStatementTrace(target, source, nameStart, prefix, partialItem.code, false, "", currentName, maxFutureAt, locals, functions, futureValues, items, currentLive and not currentStopped);
-                        if target == TARGET_TS and containsFnKind(assignKTop) and partialItem.code =!= "" {
+                        if target == .Ts and containsFnKind(assignKTop) and partialItem.code =!= "" {
                             partialFnDeps = mergeCallableLocalDeps(partialFnDeps, computeCallableRhsDeps(partialItem.code));
                         }
                         if currentLive and not currentStopped {
@@ -9653,7 +9652,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         }
                     }
                 }
-                partialLocalCode := if target == TARGET_TS and containsFnKind(assignKTop) { partialFnDeps } else { assignRtTop };
+                partialLocalCode := if target == .Ts and containsFnKind(assignKTop) { partialFnDeps } else { assignRtTop };
                 nextPInit := ctx.computePartialAssignNextInitState(entry, partialMeta);
                 mut locals.pushBack((name = entry.name, runtime = assignRtTop, kind = assignKTop,
                 mutable = entry.mutable, writable = entry.writable, depth = entry.depth, constant = false, code = partialLocalCode,
@@ -9694,7 +9693,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             position = statementNext;
             rhsDiverged := parsed.kind == VALUE_KIND_NEVER;
             assignedCode := if wasDynAssign { assignCode } else { assignValueCode(target, assignKTop, parsed.kind, parsed.code) };
-            assignLocalCode := if target == TARGET_TS and containsFnKind(assignKTop) {
+            assignLocalCode := if target == .Ts and containsFnKind(assignKTop) {
                 newDeps := computeCallableRhsDeps(parsed.code);
                 if entry.depth == depth { newDeps } else { mergeCallableLocalDeps(entry.code, newDeps) }
             } else { assignedCode };
@@ -9801,20 +9800,20 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
 }
 
 /** Parses complete source with selective function-body compilation and explicit `--builtin-mode` specs. */
-pub parseProgramWithModuleSelectiveSpecs := fn(target: String, source: String, prefix: String, exports: Items, moduleKey: String,
+pub parseProgramWithModuleSelectiveSpecs := fn(target: Target, source: String, prefix: String, exports: Items, moduleKey: String,
 moduleIdentity: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpecs: List<String>): Items {
     parseProgramWithModuleInternal(target, source, prefix, exports, moduleKey, moduleIdentity, neededFns, skipSoftBuiltins, builtinSpecs, -1)
 }
 
 /** Compiles one queued generic monomorphization instance into ordinary function IR items. */
-pub compileGenericInstance := fn(target: String, instIdx: Int): Items {
+pub compileGenericInstance := fn(target: Target, instIdx: Int): Items {
     emptyExports: Items = [];
     emptySpecs: List<String> = [];
     parseProgramWithModuleInternal(target, "", "", emptyExports, "", "", "*", false, emptySpecs, instIdx)
 }
 
 /** Drains all pending generic monomorphizations to fixed point, returning flat items grouped by `ITEM_KIND_MONO_OWNER` markers. */
-pub drainGenericInstances := fn(target: String): Items {
+pub drainGenericInstances := fn(target: Target): Items {
     mut out: Items = [];
     loop true {
         nextIdx := generics.nextUncompiledInstanceIndex();
@@ -9829,32 +9828,32 @@ pub drainGenericInstances := fn(target: String): Items {
 }
 
 /** Parses complete source with selective function-body compilation (`neededFns = "*"` compiles every function). */
-pub parseProgramWithModuleSelective := fn(target: String, source: String, prefix: String, exports: Items, moduleKey: String,
+pub parseProgramWithModuleSelective := fn(target: Target, source: String, prefix: String, exports: Items, moduleKey: String,
 moduleIdentity: String, neededFns: String, skipSoftBuiltins: Bool): Items {
     emptySpecs: List<String> = [];
     parseProgramWithModuleSelectiveSpecs(target, source, prefix, exports, moduleKey, moduleIdentity, neededFns, skipSoftBuiltins, emptySpecs)
 }
 
 /** Parses complete source with imported public function signatures available in its root symbol table. Exits 2 on unsupported, malformed or faulting source. */
-pub parseProgramWithModule := fn(target: String, source: String, prefix: String, exports: Items, moduleKey: String,
+pub parseProgramWithModule := fn(target: Target, source: String, prefix: String, exports: Items, moduleKey: String,
 moduleIdentity: String): Items {
     parseProgramWithModuleSelective(target, source, prefix, exports, moduleKey, moduleIdentity, "*", false)
 }
 
 /** Transitional numeric-module-id adapter delegating to `parseProgramWithModule`. */
-pub parseProgramWithIdentity := fn(target: String, source: String, prefix: String, exports: Items, moduleId: Int,
+pub parseProgramWithIdentity := fn(target: Target, source: String, prefix: String, exports: Items, moduleId: Int,
 moduleIdentity: String): Items {
     moduleKey := if moduleId == 0 { "" } else { "m" + moduleId.toText() };
     parseProgramWithModule(target, source, prefix, exports, moduleKey, moduleIdentity)
 }
 
 /** Transitional five-argument graph adapter retained until source identities reach every compiler caller. */
-pub parseProgramWithExports := fn(target: String, source: String, prefix: String, exports: Items, moduleId: Int): Items {
+pub parseProgramWithExports := fn(target: Target, source: String, prefix: String, exports: Items, moduleId: Int): Items {
     parseProgramWithIdentity(target, source, prefix, exports, moduleId, "")
 }
 
 /** Parses one source without imported public symbols. */
-pub parseProgram := fn(target: String, source: String, prefix: String): Items {
+pub parseProgram := fn(target: Target, source: String, prefix: String): Items {
     types.resetAll();
     generics.resetAll();
     interfaces.resetAll();

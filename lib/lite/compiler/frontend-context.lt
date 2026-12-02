@@ -22,6 +22,7 @@ _fmt := import "type/formattable";
 
 /** One parsed expression matching `frontend-ir.Parsed`. */
 Parsed := alias (kind: String, code: String, intValue: Int, textValue: String, constant: Bool, next: Int);
+Target := alias ir.Target;
 
 /** One local visible to later statements matching `frontend-ir.Local`. */
 Local := alias (name: String, runtime: String, kind: String, mutable: Bool, writable: Bool, depth: Int, constant: Bool, code: String, intValue: Int, textValue: String, initState: String);
@@ -67,7 +68,7 @@ pub tryFoldInteger := fn(operator: String, left: Int, right: Int): (value: Int, 
 };
 
 /** Lowers a checked integer operation whose result is not a safe constant, preserving evaluation and fault timing. */
-pub runtimeIntegerCode := fn(target: String, operator: String, left: String, right: String, position: Int): String {
+pub runtimeIntegerCode := fn(target: Target, operator: String, left: String, right: String, position: Int): String {
     if operator == "+" { return ir.targetIntAddCode(target, left, right, position); }
     if operator == "-" { return ir.targetIntSubtractCode(target, left, right, position); }
     if operator == "*" { return ir.targetIntMultiplyCode(target, left, right, position); }
@@ -78,7 +79,7 @@ pub runtimeIntegerCode := fn(target: String, operator: String, left: String, rig
 };
 
 /** Lowers a checked integer operation at `kind` (signed or unsigned), adding a runtime range guard for narrow integer widths outside divisions/remainders. */
-pub runtimeTypedIntegerCode := fn(target: String, kind: String, operator: String, left: String, right: String, position: Int): String {
+pub runtimeTypedIntegerCode := fn(target: Target, kind: String, operator: String, left: String, right: String, position: Int): String {
     if numeric.isUnsignedIntKind(kind) {
         rawU := ir.targetUIntBinaryCode(target, operator, left, right, position);
         if numeric.isNarrowUnsignedIntKind(kind) and operator =!= "%" and operator =!= ":%" and operator =!= "/" and operator =!= ":/" {
@@ -136,8 +137,8 @@ isEqualityComparableKind := fn(kind: String): Bool {
 };
 
 /** Emits a TS or C11 `==` / `=!=` expression for two union or result expressions of identical canonical `kind`. */
-unionOrResultEqExpr := fn(target: String, kind: String, leftCode: String, rightCode: String, negate: Bool): String {
-    if target == ir.TARGET_C {
+unionOrResultEqExpr := fn(target: Target, kind: String, leftCode: String, rightCode: String, negate: Bool): String {
+    if target == .C {
         tag := types.cStructTag(kind);
         if tag == "" { return if negate { "true" } else { "false" }; }
         if leftCode.startsWithAt(0, "/*@CBLK:") or rightCode.startsWithAt(0, "/*@CBLK:") {
@@ -203,14 +204,14 @@ unionOrResultEqExpr := fn(target: String, kind: String, leftCode: String, rightC
 };
 
 /** Ensures `Equatable.eq` and `Hashable.hash<FnvHasher>` runtime hooks are instantiated and registered for custom `Map`/`Set` key `kKind`. */
-pub ensureCustomHashKeyHooks := fn(target: String, kKind: String): (found: Bool, eqRt: String, hashRt: String, fnvKind: String) {
+pub ensureCustomHashKeyHooks := fn(target: Target, kKind: String): (found: Bool, eqRt: String, hashRt: String, fnvKind: String) {
     emptyRes := (found = false, eqRt = "", hashRt = "", fnvKind = "");
     if not types.isCustomHashMapKeyKind(kKind) { return emptyRes; }
     cached := interfaces.lookupCustomHashKeyHooks(kKind);
     if cached.found { return cached; }
     fnvKind := interfaces.getFnvHasherKind();
     if fnvKind == "" { return emptyRes; }
-    hMod := if target == ir.TARGET_TS { "lib$type$hashable" } else { "lib_s_type_s_hashable" };
+    hMod := if target == .Ts { "lib$type$hashable" } else { "lib_s_type_s_hashable" };
     var eqImpl := (found = false, implIdx = -1, bindingsEncoded = "");
     loop types.coreContractCandidateKeys(target, "Equatable", "comparable") as eqK {
         candEq := types.findImplForConcrete(kKind, "Iface<" + eqK + ">");
@@ -271,7 +272,7 @@ pub tsNewMapExpr := fn(kKind: String, vKind: String, initEntriesCode: String): S
     kTs := types.tsFunctionType(kKind);
     vTs := types.tsFunctionType(vKind);
     if types.isCustomHashMapKeyKind(kKind) {
-        hooks := ensureCustomHashKeyHooks(ir.TARGET_TS, kKind);
+        hooks := ensureCustomHashKeyHooks(.Ts, kKind);
         if hooks.found {
             hFn := "(lite$hk: " + kTs + "): bigint => { const lite$hb = { v: { state: 14695981039346656037n } }; " + hooks.hashRt + "(lite$hk, lite$hb); return lite$hb.v.state; }";
             if initEntriesCode == "" {
@@ -291,7 +292,7 @@ pub tsNewMapExpr := fn(kKind: String, vKind: String, initEntriesCode: String): S
 pub tsNewSetExpr := fn(eKind: String, initElemsCode: String): String {
     eTs := types.tsFunctionType(eKind);
     if types.isCustomHashMapKeyKind(eKind) {
-        hooks := ensureCustomHashKeyHooks(ir.TARGET_TS, eKind);
+        hooks := ensureCustomHashKeyHooks(.Ts, eKind);
         if hooks.found {
             hFn := "(lite$hk: " + eTs + "): bigint => { const lite$hb = { v: { state: 14695981039346656037n } }; " + hooks.hashRt + "(lite$hk, lite$hb); return lite$hb.v.state; }";
             if initElemsCode == "" {
@@ -308,8 +309,8 @@ pub tsNewSetExpr := fn(eKind: String, initElemsCode: String): String {
 };
 
 /** Checks and folds or lowers one comparison expression at operator offset `at`, then returns its Bool parsed value. */
-pub compareParsed := fn(target: String, source: String, at: Int, operator: String, left: Parsed, right: Parsed, prefix: String): Parsed {
-    if target == ir.TARGET_C and not (types.isUnionKind(left.kind) or types.isResultKind(left.kind) or types.isUnionKind(right.kind) or types.isResultKind(right.kind)) and (left.code.startsWithAt(0, "/*@CBLK:") or right.code.startsWithAt(0, "/*@CBLK:")) {
+pub compareParsed := fn(target: Target, source: String, at: Int, operator: String, left: Parsed, right: Parsed, prefix: String): Parsed {
+    if target == .C and not (types.isUnionKind(left.kind) or types.isResultKind(left.kind) or types.isUnionKind(right.kind) or types.isResultKind(right.kind)) and (left.code.startsWithAt(0, "/*@CBLK:") or right.code.startsWithAt(0, "/*@CBLK:")) {
         cUnionTmpSeq = cUnionTmpSeq + 1;
         sid := cUnionTmpSeq.toText();
         lVar := "lt_cl_" + sid;
@@ -339,8 +340,8 @@ pub compareParsed := fn(target: String, source: String, at: Int, operator: Strin
             return boolParsed(ir.targetBoolLiteralCode(target, value), value, true, right.next);
         }
         return boolParsed(ir.targetComparisonCode(target, operator, ir.VALUE_KIND_UINT64,
-        if target == ir.TARGET_C { "((uint64_t)(" + left.code + "))" } else { left.code },
-        if target == ir.TARGET_C { "((uint64_t)(" + right.code + "))" } else { right.code }), false, false, right.next);
+        if target == .C { "((uint64_t)(" + left.code + "))" } else { left.code },
+        if target == .C { "((uint64_t)(" + right.code + "))" } else { right.code }), false, false, right.next);
     }
     if (numeric.isIntKind(left.kind) and numeric.isIntKind(right.kind)) {
         syntax.failAt(source, at, prefix, "cannot mix signed and unsigned integers; use explicit cast");
@@ -391,7 +392,7 @@ pub compareParsed := fn(target: String, source: String, at: Int, operator: Strin
         if types.isFnKind(baseKind) { syntax.failAt(source, at, prefix, "cannot compare function values"); }
         if types.isDynKind(baseKind) { syntax.failAt(source, at, prefix, "cannot compare dyn interface values"); }
         if types.isSimdKind(baseKind) {
-            cmpCode := if target == ir.TARGET_C {
+            cmpCode := if target == .C {
                 sTag := types.cSimdTag(baseKind);
                 eqExpr := sTag + "_eq(" + left.code + ", " + right.code + ")";
                 if operator == "=!=" { "(!" + eqExpr + ")" } else { eqExpr }
@@ -466,7 +467,7 @@ pub compareParsed := fn(target: String, source: String, at: Int, operator: Strin
         syntax.failAt(source, at, prefix, "operator " + operator + " requires Int operands");
     }
     if types.isSimdKind(left.kind) {
-        cmpCode := if target == ir.TARGET_C {
+        cmpCode := if target == .C {
             sTag := types.cSimdTag(left.kind);
             eqExpr := sTag + "_eq(" + left.code + ", " + right.code + ")";
             if operator == "=!=" { "(!" + eqExpr + ")" } else { eqExpr }
@@ -530,10 +531,10 @@ pub isCFreshOwnedExpr := fn(code: String): Bool {
 };
 
 /** Wraps target code in the backend's list-copy hook when `kind` is a List; `Never` and other kinds are unchanged. */
-pub copiedValueCode := fn(target: String, kind: String, code: String): String {
+pub copiedValueCode := fn(target: Target, kind: String, code: String): String {
     if types.isDistinctKind(kind) { return self(target, types.distinctBaseKind(kind), code); }
-    if kind == ir.VALUE_KIND_NEVER or (target == ir.TARGET_C and (isCFreshOwnedExpr(code) or code.startsWithAt(0, "/*@CBLK:"))) { code }
-    else if types.isArrayKind(kind) and target == ir.TARGET_C and types.cArrayTag(kind) =!= "" {
+    if kind == ir.VALUE_KIND_NEVER or (target == .C and (isCFreshOwnedExpr(code) or code.startsWithAt(0, "/*@CBLK:"))) { code }
+    else if types.isArrayKind(kind) and target == .C and types.cArrayTag(kind) =!= "" {
         if not types.cTypeNeedsDrop(kind) {
             code
         } else {
@@ -550,7 +551,7 @@ pub copiedValueCode := fn(target: String, kind: String, code: String): String {
             }
         }
     } else if types.isListKind(kind) or types.isArrayKind(kind) {
-        if target == ir.TARGET_C {
+        if target == .C {
             elKind := if types.isListKind(kind) { types.listElementKind(kind) } else { types.arrayElementKind(kind) };
             tag := types.cListTag(elKind);
             if tag =!= "" {
@@ -596,15 +597,15 @@ pub copiedValueCode := fn(target: String, kind: String, code: String): String {
         }
     }
     else if types.isMapKind(kind) {
-        if target == ir.TARGET_C {
-            if types.isCustomHashMapKeyKind(types.mapKeyKind(kind)) { _ := ensureCustomHashKeyHooks(ir.TARGET_C, types.mapKeyKind(kind)); }
+        if target == .C {
+            if types.isCustomHashMapKeyKind(types.mapKeyKind(kind)) { _ := ensureCustomHashKeyHooks(.C, types.mapKeyKind(kind)); }
             mTag := types.cMapTag(kind);
             if mTag =!= "" and not code.startsWithAt(0, "/*@T:") and not code.startsWithAt(0, mTag + "_from(") and not code.startsWithAt(0, mTag + "_copy(") and not code.startsWithAt(0, mTag + "_move(") {
                 mTag + "_copy(" + code + ")"
             } else {
                 code
             }
-        } else if target == ir.TARGET_TS and not code.startsWithAt(0, "new Map<") and not code.startsWithAt(0, "new Map(") and not code.startsWithAt(0, "(lite$hashMap(") and not code.startsWithAt(0, "lite$cloneHashMap(") {
+        } else if target == .Ts and not code.startsWithAt(0, "new Map<") and not code.startsWithAt(0, "new Map(") and not code.startsWithAt(0, "(lite$hashMap(") and not code.startsWithAt(0, "lite$cloneHashMap(") {
             if types.isCustomHashMapKeyKind(types.mapKeyKind(kind)) {
                 valKind := types.mapValueKind(kind);
                 if types.cTypeHasListField(valKind) {
@@ -623,15 +624,15 @@ pub copiedValueCode := fn(target: String, kind: String, code: String): String {
         }
     }
     else if types.isSetKind(kind) {
-        if target == ir.TARGET_C {
-            if types.isCustomHashMapKeyKind(types.setElementKind(kind)) { _ := ensureCustomHashKeyHooks(ir.TARGET_C, types.setElementKind(kind)); }
+        if target == .C {
+            if types.isCustomHashMapKeyKind(types.setElementKind(kind)) { _ := ensureCustomHashKeyHooks(.C, types.setElementKind(kind)); }
             sTag := types.cSetTag(kind);
             if sTag =!= "" and not code.startsWithAt(0, "/*@T:") and not code.startsWithAt(0, sTag + "_from(") and not code.startsWithAt(0, sTag + "_copy(") and not code.startsWithAt(0, sTag + "_move(") {
                 sTag + "_copy(" + code + ")"
             } else {
                 code
             }
-        } else if target == ir.TARGET_TS and not code.startsWithAt(0, "new Set<") and not code.startsWithAt(0, "new Set(") and not code.startsWithAt(0, "(lite$hashSet(") and not code.startsWithAt(0, "lite$cloneHashSet(") {
+        } else if target == .Ts and not code.startsWithAt(0, "new Set<") and not code.startsWithAt(0, "new Set(") and not code.startsWithAt(0, "(lite$hashSet(") and not code.startsWithAt(0, "lite$cloneHashSet(") {
             if types.isCustomHashMapKeyKind(types.setElementKind(kind)) {
                 "lite$cloneHashSet(" + code + ")"
             } else {
@@ -642,41 +643,41 @@ pub copiedValueCode := fn(target: String, kind: String, code: String): String {
         }
     }
     else if types.isRcKind(kind) {
-        if target == ir.TARGET_C {
+        if target == .C {
             rTag := types.cRcTag(kind);
             if rTag =!= "" and not code.startsWithAt(0, "/*@T:") and not code.startsWithAt(0, rTag + "_new(") and not code.startsWithAt(0, rTag + "_copy(") and not code.startsWithAt(0, rTag + "_move(") {
                 rTag + "_copy(" + code + ")"
             } else {
                 code
             }
-        } else if target == ir.TARGET_TS and not code.startsWithAt(0, "lite$rcCreate(") and not code.startsWithAt(0, "lite$rcShare(") and not code.startsWithAt(0, "({ box: null }") and not code.startsWithAt(0, "/*@R*/") {
+        } else if target == .Ts and not code.startsWithAt(0, "lite$rcCreate(") and not code.startsWithAt(0, "lite$rcShare(") and not code.startsWithAt(0, "({ box: null }") and not code.startsWithAt(0, "/*@R*/") {
             "lite$rcShare(" + code + ")"
         } else {
             code
         }
     }
     else if types.isSoaKind(kind) {
-        if target == ir.TARGET_C {
+        if target == .C {
             sTag := types.cSoaTag(kind);
             if sTag =!= "" and not code.startsWithAt(0, "/*@T:") and not code.startsWithAt(0, sTag + "_with_cap(") and not code.startsWithAt(0, sTag + "_copy(") and not code.startsWithAt(0, sTag + "_move(") {
                 sTag + "_copy(" + code + ")"
             } else {
                 code
             }
-        } else if target == ir.TARGET_TS and not code.startsWithAt(0, "/*@T:") and not code.startsWithAt(0, "{ ") {
+        } else if target == .Ts and not code.startsWithAt(0, "/*@T:") and not code.startsWithAt(0, "{ ") {
             tsDeepCloneValueCode(kind, code)
         } else {
             code
         }
     }
     else if types.isSimdKind(kind) {
-        if target == ir.TARGET_TS and not code.startsWithAt(0, "lite$simd") {
+        if target == .Ts and not code.startsWithAt(0, "lite$simd") {
             "[" + "...(" + code + ")]"
         } else {
             code
         }
     }
-    else if target == ir.TARGET_C and types.isFnKind(kind) {
+    else if target == .C and types.isFnKind(kind) {
         fTag := types.cFnTag(kind);
         if fTag =!= "" and not code.startsWithAt(0, "/*@T:") and not code.startsWithAt(0, "((/*@T:") and not code.startsWithAt(0, fTag + "_copy(") and not code.startsWithAt(0, fTag + "_move(") and not code.startsWithAt(0, "lt_mk_") and not code.startsWithAt(0, "lt_adp_mk_") {
             fTag + "_copy(" + code + ")"
@@ -684,7 +685,7 @@ pub copiedValueCode := fn(target: String, kind: String, code: String): String {
             code
         }
     }
-    else if target == ir.TARGET_C and (types.isTupleKind(kind) or types.isRecordKind(kind) or types.isPayloadEnumKind(kind) or types.isUnionKind(kind) or types.isResultKind(kind)) and types.cTypeNeedsDrop(kind) {
+    else if target == .C and (types.isTupleKind(kind) or types.isRecordKind(kind) or types.isPayloadEnumKind(kind) or types.isUnionKind(kind) or types.isResultKind(kind)) and types.cTypeNeedsDrop(kind) {
         tag := types.cStructTag(kind);
         if tag =!= "" and not code.startsWithAt(0, "/*@T:") and not code.startsWithAt(0, tag + "_copy(") and not code.startsWithAt(0, tag + "_move(") {
             tag + "_copy(" + code + ")"
@@ -692,7 +693,7 @@ pub copiedValueCode := fn(target: String, kind: String, code: String): String {
             code
         }
     }
-    else if target == ir.TARGET_TS and (types.isTupleKind(kind) or types.isRecordKind(kind) or types.isUnionKind(kind) or types.isResultKind(kind)) and types.cTypeHasListField(kind) {
+    else if target == .Ts and (types.isTupleKind(kind) or types.isRecordKind(kind) or types.isUnionKind(kind) or types.isResultKind(kind)) and types.cTypeHasListField(kind) {
         if not code.startsWithAt(0, "(((lite$rc:") and not code.startsWithAt(0, "{ ") and code =!= "{}" {
             tsDeepCloneValueCode(kind, code)
         } else {
@@ -814,7 +815,7 @@ pub tsDeepCloneValueCode := fn(kind: String, expr: String): String {
 };
 
 /** Converts single/narrower union or success/result values into `expectedKind`, preserving or copying ownership as requested by `copyOwned`. */
-convertUnionOrResultCode := fn(target: String, expectedKind: String, actualKind: String, actualCode: String, copyOwned: Bool): String {
+convertUnionOrResultCode := fn(target: Target, expectedKind: String, actualKind: String, actualCode: String, copyOwned: Bool): String {
     if expectedKind == actualKind {
         return if copyOwned { copiedValueCode(target, expectedKind, actualCode) } else { actualCode };
     }
@@ -834,7 +835,7 @@ convertUnionOrResultCode := fn(target: String, expectedKind: String, actualKind:
             }
             if idx < 0 { return actualCode; }
             targetMemKind := eMems[idx];
-            if target == ir.TARGET_C {
+            if target == .C {
                 expTag := types.cStructTag(expectedKind);
                 if actualKind == ir.VALUE_KIND_UNIT {
                     return if actualCode == "0" or actualCode == "/*@T:Unit@*/0" {
@@ -861,7 +862,7 @@ convertUnionOrResultCode := fn(target: String, expectedKind: String, actualKind:
             return "({ _u: " + idx.toText() + " as const, _v: " + vCode + " } as " + tsT + ")";
         }
         actMems := types.unionMembers(actualKind);
-        if target == ir.TARGET_C {
+        if target == .C {
             expTag := types.cStructTag(expectedKind);
             actTag := types.cStructTag(actualKind);
             cUnionTmpSeq = cUnionTmpSeq + 1;
@@ -929,7 +930,7 @@ convertUnionOrResultCode := fn(target: String, expectedKind: String, actualKind:
         okExp := types.resultOkKind(expectedKind);
         errExp := types.resultErrKind(expectedKind);
         if not types.isResultKind(actualKind) {
-            if target == ir.TARGET_C {
+            if target == .C {
                 expTag := types.cStructTag(expectedKind);
                 if okExp == ir.VALUE_KIND_UNIT {
                     return if actualCode == "0" or actualCode == "/*@T:Unit@*/0" {
@@ -957,7 +958,7 @@ convertUnionOrResultCode := fn(target: String, expectedKind: String, actualKind:
         }
         okAct := types.resultOkKind(actualKind);
         errAct := types.resultErrKind(actualKind);
-        if target == ir.TARGET_C {
+        if target == .C {
             expTag := types.cStructTag(expectedKind);
             actTag := types.cStructTag(actualKind);
             cUnionTmpSeq = cUnionTmpSeq + 1;
@@ -1006,18 +1007,18 @@ convertUnionOrResultCode := fn(target: String, expectedKind: String, actualKind:
 };
 
 /** Narrows a wider union value (`srcUnionKind`) to a narrower sub-union (`dstUnionKind`), copying owned payloads when needed. */
-pub convertUnionNarrowCode := fn(target: String, dstUnionKind: String, srcUnionKind: String, srcCode: String): String {
+pub convertUnionNarrowCode := fn(target: Target, dstUnionKind: String, srcUnionKind: String, srcCode: String): String {
     convertUnionOrResultCode(target, dstUnionKind, srcUnionKind, srcCode, true)
 };
 
 /** Adapts a callable value `actualCode` of kind `actualKind` to compatible destination view `expectedKind` (contravariant params, optional omission preservation, covariant returns/fallibles). */
-adaptFnValueCode := fn(target: String, expectedKind: String, actualKind: String, actualCode: String, copyOwned: Bool): String {
+adaptFnValueCode := fn(target: Target, expectedKind: String, actualKind: String, actualCode: String, copyOwned: Bool): String {
     srcExpr := if copyOwned { copiedValueCode(target, actualKind, actualCode) } else { actualCode };
     count := types.fnParamCount(expectedKind);
     eCtx := types.fnContextKind(expectedKind);
     eRet := types.fnResultKind(expectedKind);
     aRet := types.fnResultKind(actualKind);
-    if target == ir.TARGET_TS {
+    if target == .Ts {
         tsAct := types.tsFunctionType(actualKind);
         mut expParamsBuf: tb.TextBuilder;
         mut voidBuf: tb.TextBuilder;
@@ -1257,7 +1258,7 @@ adaptFnValueCode := fn(target: String, expectedKind: String, actualKind: String,
 };
 
 /** Shared scalar/tuple/union/result conversion helper parameterized by ownership copy (`copyOwned`). */
-convertValueWithCopy := fn(target: String, expectedKind: String, actualKind: String, actualCode: String, copyOwned: Bool): String {
+convertValueWithCopy := fn(target: Target, expectedKind: String, actualKind: String, actualCode: String, copyOwned: Bool): String {
     if actualKind == ir.VALUE_KIND_NEVER {
         actualCode
     } else if types.isFnKind(expectedKind) and types.isFnKind(actualKind) and not types.fnRuntimeSameShape(expectedKind, actualKind) {
@@ -1272,7 +1273,7 @@ convertValueWithCopy := fn(target: String, expectedKind: String, actualKind: Str
         ir.targetFloat32OperandCode(target, actualKind, actualCode)
     } else if expectedKind == ir.VALUE_KIND_FLOAT and (numeric.isIntKind(actualKind) or actualKind == ir.VALUE_KIND_FLOAT8 or actualKind == ir.VALUE_KIND_FLOAT16 or actualKind == ir.VALUE_KIND_FLOAT32) {
         ir.targetFloatOperandCode(target, actualKind, actualCode)
-    } else if expectedKind =!= actualKind and numeric.isIntKind(expectedKind) and numeric.isIntKind(actualKind) and target == ir.TARGET_C {
+    } else if expectedKind =!= actualKind and numeric.isIntKind(expectedKind) and numeric.isIntKind(actualKind) and target == .C {
         "((" + types.cValueType(expectedKind) + ")(" + actualCode + "))"
     } else if expectedKind =!= actualKind and types.tupleShapeMatches(expectedKind, actualKind) {
         types.convertTupleValueForTarget(target, expectedKind, actualKind, actualCode)
@@ -1284,17 +1285,17 @@ convertValueWithCopy := fn(target: String, expectedKind: String, actualKind: Str
 };
 
 /** Converts compatible tuples, unions, results, or widening numeric values on assignment/call/return, copying owned values when needed. */
-pub assignValueCode := fn(target: String, expectedKind: String, actualKind: String, actualCode: String): String {
+pub assignValueCode := fn(target: Target, expectedKind: String, actualKind: String, actualCode: String): String {
     convertValueWithCopy(target, expectedKind, actualKind, actualCode, true)
 };
 
 /** Converts read-only call arguments without cloning (zero-copy immutable reference on both TS and C11; performs only scalar widening, tuple layout, union/result wrapping). */
-pub assignReadOnlyArgCode := fn(target: String, expectedKind: String, actualKind: String, actualCode: String): String {
+pub assignReadOnlyArgCode := fn(target: Target, expectedKind: String, actualKind: String, actualCode: String): String {
     convertValueWithCopy(target, expectedKind, actualKind, actualCode, false)
 };
 
 /** Converts read-only call arguments, emitting a snapshot (C11 CoW refcount bump or TS copy) only when `needsSnapshot` is true. */
-pub readOnlyArgWithSnapshot := fn(target: String, expectedKind: String, actualKind: String, actualCode: String, needsSnapshot: Bool): String {
+pub readOnlyArgWithSnapshot := fn(target: Target, expectedKind: String, actualKind: String, actualCode: String, needsSnapshot: Bool): String {
     if needsSnapshot {
         assignValueCode(target, expectedKind, actualKind, actualCode)
     } else {
@@ -1413,7 +1414,7 @@ pub parseListGrant := fn(source: String, open: Int, prefix: String, locals: List
 };
 
 /** Lowers a compound assignment RHS computation for Int*, Float*, or String (`+=`). */
-pub compoundAssignCode := fn(target: String, source: String, opPos: Int, prefix: String, entryKind: String, lhsCode: String, baseOp: String, rhs: Parsed): String {
+pub compoundAssignCode := fn(target: Target, source: String, opPos: Int, prefix: String, entryKind: String, lhsCode: String, baseOp: String, rhs: Parsed): String {
     if numeric.isIntKind(entryKind) and numeric.isIntKind(rhs.kind) and numeric.numericWidens(entryKind, rhs.kind) {
         return runtimeTypedIntegerCode(target, entryKind, baseOp, lhsCode, rhs.code, opPos);
     }
@@ -1760,14 +1761,14 @@ pub joinLoopUpdates := fn(locals: List<Local>, preLen: Int, maxDepth: Int): List
 };
 
 /** Builds the zero value for one supported local type, including a fresh flat named-tuple object, fixed array, callable stub, and an empty list. */
-pub zeroParsed := fn(target: String, kind: String, next: Int): Parsed {
+pub zeroParsed := fn(target: Target, kind: String, next: Int): Parsed {
     if types.isDistinctKind(kind) {
         base := self(target, types.distinctBaseKind(kind), next);
         return (kind = kind, code = base.code, intValue = base.intValue, textValue = base.textValue, constant = base.constant, next = base.next);
     }
     if types.isTupleKind(kind) {
         count := types.tupleComponentCount(kind);
-        if target == ir.TARGET_C and types.cStructTag(kind) =!= "" {
+        if target == .C and types.cStructTag(kind) =!= "" {
             tag := types.cStructTag(kind);
             if count == 0 {
                 return (kind = kind, code = "/*@T:" + kind + "@*/((" + tag + "){ ._empty = 0 })", intValue = 0, textValue = "", constant = false, next = next);
@@ -1802,29 +1803,29 @@ pub zeroParsed := fn(target: String, kind: String, next: Int): Parsed {
     else if types.isMapKind(kind) {
         kK := types.mapKeyKind(kind);
         vK := types.mapValueKind(kind);
-        if target == ir.TARGET_C and types.cMapTag(kind) =!= "" {
-            if types.isCustomHashMapKeyKind(kK) { _ := ensureCustomHashKeyHooks(ir.TARGET_C, kK); }
+        if target == .C and types.cMapTag(kind) =!= "" {
+            if types.isCustomHashMapKeyKind(kK) { _ := ensureCustomHashKeyHooks(.C, kK); }
             return (kind = kind, code = "/*@T:" + kind + "@*/" + types.cMapTag(kind) + "_from(0, NULL)", intValue = 0, textValue = "", constant = false, next = next);
         }
         (kind = kind, code = tsNewMapExpr(kK, vK, ""), intValue = 0, textValue = "", constant = false, next = next)
     }
     else if types.isSetKind(kind) {
         eK := types.setElementKind(kind);
-        if target == ir.TARGET_C and types.cSetTag(kind) =!= "" {
-            if types.isCustomHashMapKeyKind(eK) { _ := ensureCustomHashKeyHooks(ir.TARGET_C, eK); }
+        if target == .C and types.cSetTag(kind) =!= "" {
+            if types.isCustomHashMapKeyKind(eK) { _ := ensureCustomHashKeyHooks(.C, eK); }
             return (kind = kind, code = "/*@T:" + kind + "@*/" + types.cSetTag(kind) + "_from(0, NULL)", intValue = 0, textValue = "", constant = false, next = next);
         }
         (kind = kind, code = tsNewSetExpr(eK, ""), intValue = 0, textValue = "", constant = false, next = next)
     }
     else if types.isRcKind(kind) {
-        if target == ir.TARGET_C and types.cRcTag(kind) =!= "" {
+        if target == .C and types.cRcTag(kind) =!= "" {
             return (kind = kind, code = "/*@T:" + kind + "@*/((" + types.cRcTag(kind) + "){ .box = NULL })", intValue = 0, textValue = "", constant = false, next = next);
         }
         elTs := types.tsFunctionType(types.rcElementKind(kind));
         (kind = kind, code = "({ box: null } as { box: { count: number; value: " + elTs + " } | null })", intValue = 0, textValue = "", constant = false, next = next)
     }
     else if types.isSliceKind(kind) {
-        if target == ir.TARGET_C and types.cSliceTag(kind) =!= "" {
+        if target == .C and types.cSliceTag(kind) =!= "" {
             return (kind = kind, code = "/*@T:" + kind + "@*/((" + types.cSliceTag(kind) + "){ .data = NULL, .len = 0 })", intValue = 0, textValue = "", constant = false, next = next);
         }
         elTs := types.tsFunctionType(types.sliceElementKind(kind));
@@ -1833,7 +1834,7 @@ pub zeroParsed := fn(target: String, kind: String, next: Int): Parsed {
     else if types.isSimdKind(kind) {
         elKind := types.simdElementKind(kind);
         n := types.simdLaneCount(kind);
-        if target == ir.TARGET_C and types.cSimdTag(kind) =!= "" {
+        if target == .C and types.cSimdTag(kind) =!= "" {
             zEl := self(target, elKind, next).code;
             return (kind = kind, code = "/*@T:" + kind + "@*/" + types.cSimdTag(kind) + "_splat(" + zEl + ")", intValue = 0, textValue = "", constant = false, next = next);
         }
@@ -1842,7 +1843,7 @@ pub zeroParsed := fn(target: String, kind: String, next: Int): Parsed {
     }
     else if types.isSoaKind(kind) {
         recK := types.soaRecordKind(kind);
-        if target == ir.TARGET_C and types.cSoaTag(kind) =!= "" {
+        if target == .C and types.cSoaTag(kind) =!= "" {
             return (kind = kind, code = "/*@T:" + kind + "@*/((" + types.cSoaTag(kind) + "){ .len = 0 })", intValue = 0, textValue = "", constant = false, next = next);
         }
         fc := types.recordComponentCount(recK);
@@ -1856,7 +1857,7 @@ pub zeroParsed := fn(target: String, kind: String, next: Int): Parsed {
         return (kind = kind, code = "({ " + cols.join(", ") + " } as " + types.tsFunctionType(kind) + ")", intValue = 0, textValue = "", constant = false, next = next);
     }
     else if types.isUnionKind(kind) {
-        if target == ir.TARGET_C {
+        if target == .C {
             tag := types.cStructTag(kind);
             return (kind = kind, code = "/*@T:" + kind + "@*/((" + tag + "){ .tag = -1, .u = { ._empty = 0 } })", intValue = 0, textValue = "", constant = false, next = next);
         }
@@ -1865,7 +1866,7 @@ pub zeroParsed := fn(target: String, kind: String, next: Int): Parsed {
     }
     else if types.isResultKind(kind) {
         okK := types.resultOkKind(kind);
-        if target == ir.TARGET_C {
+        if target == .C {
             tag := types.cStructTag(kind);
             if okK == ir.VALUE_KIND_UNIT {
                 return (kind = kind, code = "/*@T:" + kind + "@*/" + tag + "_ok()", intValue = 0, textValue = "", constant = false, next = next);
@@ -1882,7 +1883,7 @@ pub zeroParsed := fn(target: String, kind: String, next: Int): Parsed {
     }
     else if types.isPayloadEnumKind(kind) {
         ps := types.enumCasePayloads(kind, 0);
-        if target == ir.TARGET_C {
+        if target == .C {
             tag := types.cStructTag(kind);
             if ps.length() == 0 {
                 return (kind = kind, code = "/*@T:" + kind + "@*/" + tag + "_mk_0()", intValue = 0, textValue = "", constant = false, next = next);
@@ -1913,7 +1914,7 @@ pub zeroParsed := fn(target: String, kind: String, next: Int): Parsed {
     }
     else if types.isRecordKind(kind) {
         count := types.recordComponentCount(kind);
-        if target == ir.TARGET_C and types.cStructTag(kind) =!= "" {
+        if target == .C and types.cStructTag(kind) =!= "" {
             tag := types.cStructTag(kind);
             if count == 0 {
                 return (kind = kind, code = "/*@T:" + kind + "@*/((" + tag + "){ ._empty = 0 })", intValue = 0, textValue = "", constant = false, next = next);
@@ -1947,7 +1948,7 @@ pub zeroParsed := fn(target: String, kind: String, next: Int): Parsed {
         (kind = kind, code = codeBuf.build(), intValue = 0, textValue = "", constant = false, next = next)
     }
     else if types.isListKind(kind) {
-        if target == ir.TARGET_C and types.cListTag(types.listElementKind(kind)) =!= "" {
+        if target == .C and types.cListTag(types.listElementKind(kind)) =!= "" {
             cTag := types.cListTag(types.listElementKind(kind));
             return (kind = kind, code = "lt_list_" + cTag + "_from(0, NULL)", intValue = 0, textValue = "", constant = false, next = next);
         }
@@ -1956,7 +1957,7 @@ pub zeroParsed := fn(target: String, kind: String, next: Int): Parsed {
     else if types.isArrayKind(kind) {
         elemKind := types.arrayElementKind(kind);
         extent := types.arrayExtent(kind);
-        if target == ir.TARGET_C and types.cArrayTag(kind) =!= "" {
+        if target == .C and types.cArrayTag(kind) =!= "" {
             aTag := types.cArrayTag(kind);
             if extent == 0 {
                 return (kind = kind, code = "((/*@T:" + kind + "@*/" + aTag + "){ 0 })", intValue = 0, textValue = "", constant = false, next = next);
@@ -1983,7 +1984,7 @@ pub zeroParsed := fn(target: String, kind: String, next: Int): Parsed {
             mut items.pushBack(elemZero);
             i = i + 1;
         }
-        if target == ir.TARGET_C and types.cListTag(elemKind) =!= "" {
+        if target == .C and types.cListTag(elemKind) =!= "" {
             cTag := types.cListTag(elemKind);
             if extent == 0 {
                 return (kind = kind, code = "lt_list_" + cTag + "_from(0, NULL)", intValue = 0, textValue = "", constant = false, next = next);
@@ -1994,7 +1995,7 @@ pub zeroParsed := fn(target: String, kind: String, next: Int): Parsed {
         (kind = kind, code = "[" + items.join(", ") + "]", intValue = 0, textValue = "", constant = false, next = next)
     }
     else if types.isFnKind(kind) {
-        if target == ir.TARGET_C {
+        if target == .C {
             fTag := types.cFnTag(kind);
             return (kind = kind, code = "((/*@T:" + kind + "@*/" + fTag + "){ NULL, NULL })", intValue = 0, textValue = "", constant = false, next = next);
         }
@@ -2075,8 +2076,8 @@ pub findParamSlot := fn(params: List<String>, first: Int, count: Int, label: Str
 };
 
 /** Normalizes a conditional ternary branch for TS or C (promoting Unit/Never cleanly for C11 `?:`). */
-ternaryBranchCode := fn(target: String, resultKind: String, branchKind: String, branchCode: String): String {
-    if target == ir.TARGET_TS {
+ternaryBranchCode := fn(target: Target, resultKind: String, branchKind: String, branchCode: String): String {
+    if target == .Ts {
         return assignValueCode(target, resultKind, branchKind, branchCode);
     }
     if resultKind == ir.VALUE_KIND_UNIT {
@@ -2125,8 +2126,8 @@ pub cSplitBlkExpr := fn(code: String): (ok: Bool, retVar: String, blkBody: Strin
 };
 
 /** Builds a nested conditional expression while converting any branch that widens to `resultKind`. */
-pub ternaryChainCode := fn(target: String, resultKind: String, conditionCodes: List<String>, branchCodes: List<String>, branchKinds: List<String>, branchCount: Int): String {
-    if target == ir.TARGET_C {
+pub ternaryChainCode := fn(target: Target, resultKind: String, conditionCodes: List<String>, branchCodes: List<String>, branchKinds: List<String>, branchCount: Int): String {
+    if target == .C {
         var hasCBlk := false;
         var bi := 0;
         loop bi < branchCount {
@@ -2216,14 +2217,14 @@ pub ternaryChainCode := fn(target: String, resultKind: String, conditionCodes: L
     var index := branchCount - 2;
     loop index >= 0 {
         branchCode := ternaryBranchCode(target, resultKind, branchKinds[index], branchCodes[index]);
-        condExpr := if target == ir.TARGET_TS { "Boolean(" + conditionCodes[index] + ")" } else { "(" + conditionCodes[index] + ")" };
+        condExpr := if target == .Ts { "Boolean(" + conditionCodes[index] + ")" } else { "(" + conditionCodes[index] + ")" };
         code = "(" + condExpr + " ? " + branchCode + " : " + code + ")";
         index = index - 1;
     }
-    if target == ir.TARGET_C and branchCount >= 2 and types.cDropFnForKind(resultKind) =!= "" {
+    if target == .C and branchCount >= 2 and types.cDropFnForKind(resultKind) =!= "" {
         return "/*@T:" + resultKind + "@*/" + code;
     }
-    if target == ir.TARGET_TS and branchCount >= 2 and types.isRcKind(resultKind) {
+    if target == .Ts and branchCount >= 2 and types.isRcKind(resultKind) {
         return "/*@R*/" + code;
     }
     code
@@ -2231,7 +2232,7 @@ pub ternaryChainCode := fn(target: String, resultKind: String, conditionCodes: L
 
 /** Reduces a conditional expression chain in O(k) by dropping constant-false arms and stopping at the first constant-true arm, propagating the winning branch's constant value when statically selected. */
 pub reduceTernaryResult := fn(
-target: String,
+target: Target,
 resultKind: String,
 conditionCodes: List<String>,
 conditionStates: List<Int>,
@@ -2284,8 +2285,8 @@ next: Int
 };
 
 /** Formats one conditional branch statement for a lowered IIFE conditional (`if`, `else if`, `else`, or `match` arm). */
-pub condBranchStmtCode := fn(target: String, valKind: String, valVar: String, branchKind: String, branchCode: String): String {
-    if target == ir.TARGET_C {
+pub condBranchStmtCode := fn(target: Target, valKind: String, valVar: String, branchKind: String, branchCode: String): String {
+    if target == .C {
         if valKind == ir.VALUE_KIND_NEVER or branchKind == ir.VALUE_KIND_NEVER or valKind == ir.VALUE_KIND_UNIT {
             cUnwrapIntoVar("", branchKind, branchCode)
         } else {
@@ -2977,7 +2978,7 @@ pub hasFinallyAbove := fn(ctxs: List<ConstructCtx>, targetIdx: Int): Bool {
 };
 
 /** Resolves `.count`, `.value`, `.item`, or `.index` against one active loop context, handling Pass 1 inference markers cleanly. */
-pub resolveLoopField := fn(target: String, ctx: ConstructCtx, fieldName: String, expected: String, source: String, fieldStart: Int, fieldEnd: Int, prefix: String): Parsed {
+pub resolveLoopField := fn(target: Target, ctx: ConstructCtx, fieldName: String, expected: String, source: String, fieldStart: Int, fieldEnd: Int, prefix: String): Parsed {
     if fieldName == "count" {
         return intParsed(ctx.countVar, 0, false, fieldEnd);
     }

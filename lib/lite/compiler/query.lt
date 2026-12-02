@@ -429,7 +429,7 @@ compileQuerySnapshot := fn(filePath: String, effectiveSource: String, projectRoo
     emptyGraph: frontend.Items = [];
     emptySpecs: List<String> = [];
     graph := modules.visitSourceModule(
-    target = frontend.TARGET_TS, path = canonPath, display = filePath,
+    target = .Ts, path = canonPath, display = filePath,
     identity = identity, source = effectiveSource, initialGraph = emptyGraph,
     projectRoot = effRoot, cwd = cwd, builtinSpecs = emptySpecs
     );

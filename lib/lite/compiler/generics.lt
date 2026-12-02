@@ -15,6 +15,7 @@ _fmt := import "type/formattable";
 
 /** Local alias for `ir.Item`. */
 Item := alias ir.Item;
+Target := alias ir.Target;
 /** Local alias for `ir.Items`. */
 Items := alias ir.Items;
 /** Local alias for `ir.Local`. */
@@ -173,8 +174,8 @@ pub propTemplateCount := fn(): Int {
 };
 
 /** Looks up a memoized owner-property evaluation result for `(tplKey, target, resolvedType)`. */
-pub lookupPropEvalCache := fn(tplKey: String, target: String, resolvedType: String): PropEvalCacheEntry {
-    cacheKey := tplKey + "\t" + target + "\t" + resolvedType;
+pub lookupPropEvalCache := fn(tplKey: String, target: Target, resolvedType: String): PropEvalCacheEntry {
+    cacheKey := tplKey + "\t" + target.value + "\t" + resolvedType;
     if propEvalCache.has(cacheKey) {
         return propEvalCache.get(cacheKey).value;
     }
@@ -182,8 +183,8 @@ pub lookupPropEvalCache := fn(tplKey: String, target: String, resolvedType: Stri
 };
 
 /** Stores a memoized owner-property evaluation result for `(tplKey, target, resolvedType)`. */
-pub storePropEvalCache := fn(tplKey: String, target: String, resolvedType: String, entry: PropEvalCacheEntry): Unit {
-    cacheKey := tplKey + "\t" + target + "\t" + resolvedType;
+pub storePropEvalCache := fn(tplKey: String, target: Target, resolvedType: String, entry: PropEvalCacheEntry): Unit {
+    cacheKey := tplKey + "\t" + target.value + "\t" + resolvedType;
     mut propEvalCache.set(cacheKey, entry);
 };
 
@@ -450,7 +451,7 @@ mangleBindings := fn(bindingsEncoded: String): String {
 };
 
 /** Requests (or reuses cached) concrete monomorphization of `templateKey` for `bindingsEncoded`, returning its target runtime name. */
-pub requestInstance := fn(target: String, templateKey: String, bindingsEncoded: String, substParams: String, substResult: String): String {
+pub requestInstance := fn(target: Target, templateKey: String, bindingsEncoded: String, substParams: String, substResult: String): String {
     var curTplKey := templateKey;
     var curEnc := bindingsEncoded;
     var hops := 0;

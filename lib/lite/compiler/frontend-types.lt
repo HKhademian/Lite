@@ -22,6 +22,7 @@ _fmt := import "type/formattable";
 
 /** One transparent type alias matching `frontend-ir.AliasDecl`. */
 AliasDecl := alias (name: String, target: String, at: Int, end: Int, depth: Int);
+Target := alias ir.Target;
 
 /** Canonical built-in `type/error.Error` record kind used by `T!` and implicit error values. */
 pub CORE_ERROR_KIND := "Record<type/error#0#Error;kind:String,message:String,code:Int>";
@@ -963,18 +964,18 @@ pub isNativeMapKeyKind := fn(kind: String): Bool {
 };
 
 /** Resolves canonical interface key for a Layer 0 `type/ops` contract (`ops` first, falling back to `legacyMod`). */
-pub resolveCoreContractKey := fn(target: String, ifaceName: String, legacyMod: String): String {
-    opsKey := (if target == ir.TARGET_TS { "lib$type$ops#" } else { "lib_s_type_s_ops#" }) + ifaceName;
+pub resolveCoreContractKey := fn(target: Target, ifaceName: String, legacyMod: String): String {
+    opsKey := (if target == .Ts { "lib$type$ops#" } else { "lib_s_type_s_ops#" }) + ifaceName;
     if interfaces.findInterface(opsKey) >= 0 { return opsKey; }
-    (if target == ir.TARGET_TS { "lib$type$" } else { "lib_s_type_s_" }) + legacyMod + "#" + ifaceName
+    (if target == .Ts { "lib$type$" } else { "lib_s_type_s_" }) + legacyMod + "#" + ifaceName
 };
 
 /** Returns candidate canonical interface keys for a Layer 0 contract (`type/ops` first, then legacy module when loaded). */
-pub coreContractCandidateKeys := fn(target: String, ifaceName: String, legacyMod: String): List<String> {
+pub coreContractCandidateKeys := fn(target: Target, ifaceName: String, legacyMod: String): List<String> {
     mut out: List<String> = [];
-    opsKey := (if target == ir.TARGET_TS { "lib$type$ops#" } else { "lib_s_type_s_ops#" }) + ifaceName;
+    opsKey := (if target == .Ts { "lib$type$ops#" } else { "lib_s_type_s_ops#" }) + ifaceName;
     if interfaces.findInterface(opsKey) >= 0 { mut out.pushBack(opsKey); }
-    legKey := (if target == ir.TARGET_TS { "lib$type$" } else { "lib_s_type_s_" }) + legacyMod + "#" + ifaceName;
+    legKey := (if target == .Ts { "lib$type$" } else { "lib_s_type_s_" }) + legacyMod + "#" + ifaceName;
     if interfaces.findInterface(legKey) >= 0 { mut out.pushBack(legKey); }
     out
 };
@@ -983,7 +984,7 @@ pub coreContractCandidateKeys := fn(target: String, ifaceName: String, legacyMod
 pub isCustomHashMapKeyKind := fn(kind: String): Bool {
     if kind == "" or isNativeMapKeyKind(kind) or isDynKind(kind) or isFnKind(kind) or isSliceKind(kind) { return false; }
     useTsKeys := interfaces.findInterface("lib$type$ops#Equatable") >= 0 or interfaces.findInterface("lib$type$comparable#Equatable") >= 0;
-    tgt := if useTsKeys { ir.TARGET_TS } else { ir.TARGET_C };
+    tgt: Target = if useTsKeys { .Ts } else { .C };
     hashKey := if useTsKeys { "lib$type$hashable#Hashable" } else { "lib_s_type_s_hashable#Hashable" };
     if interfaces.findInterface(hashKey) < 0 { return false; }
     if not findImplForConcrete(kind, "Iface<" + hashKey + ">").found { return false; }
@@ -2889,8 +2890,8 @@ pub cTupleConvertName := fn(expectedKind: String, actualKind: String): String {
 };
 
 /** Converts one tuple expression to `expectedKind` for the given backend `target`. */
-pub convertTupleValueForTarget := fn(target: String, expectedKind: String, actualKind: String, actualCode: String): String {
-    if target == ir.TARGET_C and cStructTag(expectedKind) =!= "" and cStructTag(actualKind) =!= "" {
+pub convertTupleValueForTarget := fn(target: Target, expectedKind: String, actualKind: String, actualCode: String): String {
+    if target == .C and cStructTag(expectedKind) =!= "" and cStructTag(actualKind) =!= "" {
         "/*@C:" + expectedKind + "|" + actualKind + "@*/" + cTupleConvertName(expectedKind, actualKind) + "(" + actualCode + ")"
     } else {
         convertTupleValue(expectedKind, actualKind, actualCode)
@@ -6169,8 +6170,8 @@ pub findMatchingUnaryImplsByKey := fn(actualKind: String, reqKey: String): List<
 };
 
 /** Finds a visible conformance from `actualKind` to `type/error.ToError` on `target`. */
-pub findToErrorImpl := fn(target: String, actualKind: String): (found: Bool, implIdx: Int, bindingsEncoded: String) {
-    typeModKey := if target == ir.TARGET_TS { "lib$type$error" } else { "lib_s_type_s_error" };
+pub findToErrorImpl := fn(target: Target, actualKind: String): (found: Bool, implIdx: Int, bindingsEncoded: String) {
+    typeModKey := if target == .Ts { "lib$type$error" } else { "lib_s_type_s_error" };
     findImplForConcrete(actualKind, "Iface<" + typeModKey + "#ToError>")
 };
 
@@ -7104,7 +7105,7 @@ parseEnumCaseLiteral := fn(rawText: String, expectedBacking: String, prefix: Str
         return (ok = true, kind = ir.VALUE_KIND_BOOL, code = if isTrue { "true" } else { "false" }, intValue = if isTrue { 1 } else { 0 }, error = "");
     }
     if ch == "\"" {
-        lit := syntax.parseText(ir.TARGET_TS, rawText, pos, prefix);
+        lit := syntax.parseText(.Ts, rawText, pos, prefix);
         if syntax.skipTrivia(rawText, lit.next, prefix) < size {
             return (ok = false, kind = "", code = "", intValue = 0, error = "unexpected text after enum case value");
         }
@@ -7121,7 +7122,7 @@ parseEnumCaseLiteral := fn(rawText: String, expectedBacking: String, prefix: Str
         } else {
             ""
         };
-        lit := syntax.parseNumber(ir.TARGET_TS, rawText, numPos, prefix, hintKind, 10);
+        lit := syntax.parseNumber(.Ts, rawText, numPos, prefix, hintKind, 10);
         if syntax.skipTrivia(rawText, lit.next, prefix) < size {
             return (ok = false, kind = "", code = "", intValue = 0, error = "unexpected text after enum case value");
         }
@@ -7466,7 +7467,7 @@ pub parseComptimeValueArg := fn(source: String, position: Int, prefix: String, a
         if not canScanValidStringLiteral(source, start, prefix) {
             return (ok = false, token = "", next = start, errPos = start, errMsg = "invalid string literal in comptime argument");
         }
-        lit := syntax.parseText(ir.TARGET_TS, source, start, prefix);
+        lit := syntax.parseText(.Ts, source, start, prefix);
         if expectedKind =!= ir.VALUE_KIND_STRING {
             return (ok = false, token = "", next = start, errPos = start, errMsg = "expected comptime " + displayKind(expectedKind) + " value, got String");
         }
@@ -8026,7 +8027,7 @@ parseTypeBaseAtomWithSeen := fn(errSource: String, errPos: Int, useLocalErr: Boo
             var label := "";
             labelAt := cursor;
             if source.at(cursor) == "\"" {
-                qParsed := syntax.parseText(ir.TARGET_TS, source, cursor, prefix);
+                qParsed := syntax.parseText(.Ts, source, cursor, prefix);
                 label = qParsed.textValue;
                 cursor = syntax.skipTrivia(source, qParsed.next, prefix);
             } else if source.at(cursor).isNameStart() {
@@ -10911,7 +10912,7 @@ canResolveTypeBaseAtomAt := fn(source: String, position: Int, prefix: String, al
                 if not canScanValidStringLiteral(source, bCursor, prefix) {
                     return (ok = false, kind = "", next = bCursor);
                 }
-                qLit := syntax.parseText(ir.TARGET_TS, source, bCursor, prefix);
+                qLit := syntax.parseText(.Ts, source, bCursor, prefix);
                 label = qLit.textValue;
                 bCursor = syntax.skipTrivia(source, qLit.next, prefix);
             } else if source.at(bCursor).isNameStart() {

@@ -16,6 +16,7 @@ _fmt := import "type/formattable";
 
 /** One parsed expression matching `frontend-ir.Parsed`. */
 Parsed := alias (kind: String, code: String, intValue: Int, textValue: String, constant: Bool, next: Int);
+Target := alias ir.Target;
 
 /** One recognized binary operator spelling matching `frontend-ir.Operator`. */
 Operator := alias (text: String, width: Int);
@@ -386,7 +387,7 @@ syntaxTypedIntParsed := fn(kind: String, code: String, value: Int, constant: Boo
 };
 
 /** Validates standalone or default-widened integer literals against expected or lexical-default scalar widths. */
-contextualIntegerParsedWithDefault := fn(target: String, source: String, position: Int, prefix: String, expected: String, minimum: Int, value: Int, code: String, next: Int, defaultInt: String): Parsed {
+contextualIntegerParsedWithDefault := fn(target: Target, source: String, position: Int, prefix: String, expected: String, minimum: Int, value: Int, code: String, next: Int, defaultInt: String): Parsed {
     hasMissingDefault := defaultInt == "$none";
     effDefInt := if defaultInt =!= "" and not hasMissingDefault { defaultInt } else { ir.VALUE_KIND_INT };
     hasBin := binaryFollows(source, next, prefix, minimum);
@@ -445,12 +446,12 @@ contextualIntegerParsedWithDefault := fn(target: String, source: String, positio
 };
 
 /** Validates standalone integer literals against expected scalar width/float targets when no binary operator follows. */
-pub contextualIntegerParsed := fn(target: String, source: String, position: Int, prefix: String, expected: String, minimum: Int, value: Int, code: String, next: Int): Parsed {
+pub contextualIntegerParsed := fn(target: Target, source: String, position: Int, prefix: String, expected: String, minimum: Int, value: Int, code: String, next: Int): Parsed {
     contextualIntegerParsedWithDefault(target, source, position, prefix, expected, minimum, value, code, next, "")
 };
 
 /** Parses signed decimal numeric literals in one scan, applying lexical `defaultInt`/`defaultFloat` fallbacks and contextual width checks. */
-pub parseNumberWithDefaults := fn(target: String, source: String, position: Int, prefix: String, expected: String, minimum: Int, defaultInt: String, defaultFloat: String): Parsed {
+pub parseNumberWithDefaults := fn(target: Target, source: String, position: Int, prefix: String, expected: String, minimum: Int, defaultInt: String, defaultFloat: String): Parsed {
     var cursor := position;
     var negative := false;
     ch := source.at(cursor);
@@ -551,12 +552,12 @@ pub parseNumberWithDefaults := fn(target: String, source: String, position: Int,
 };
 
 /** Parses signed decimal numeric literals in one scan, applying contextual narrow/Float width checks when the atom completes the expression. */
-pub parseNumber := fn(target: String, source: String, position: Int, prefix: String, expected: String, minimum: Int): Parsed {
+pub parseNumber := fn(target: Target, source: String, position: Int, prefix: String, expected: String, minimum: Int): Parsed {
     parseNumberWithDefaults(target, source, position, prefix, expected, minimum, "", "")
 };
 
 /** Joins adjacent double-quoted literal tokens across trivia in one scan and encodes the complete value once. Escapes and malformed later tokens retain their own source positions. */
-pub parseText := fn(target: String, source: String, position: Int, prefix: String): Parsed {
+pub parseText := fn(target: Target, source: String, position: Int, prefix: String): Parsed {
     size := source.length();
     var literalStart := position;
     var cursor := position + 1;
