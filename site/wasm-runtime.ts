@@ -60,6 +60,12 @@ export async function runDirectWasm(bytes, opts = {}) {
     new Uint8Array(memory.buffer, ptr, raw.length).set(raw);
     return [ptr, raw.length | 0];
   };
+  const handles = [null];
+  const allocHandle = (v) => { handles.push(v); return (handles.length - 1) >>> 0; };
+  const getHandle = (h, fallback) => {
+    const idx = Number(h) >>> 0;
+    return idx > 0 && idx < handles.length ? handles[idx] : fallback;
+  };
 
   const defaultLiteHost = {
     write_line_int(v) { stdoutChunks.push(String(v) + '\\n'); },
@@ -119,6 +125,92 @@ export async function runDirectWasm(bytes, opts = {}) {
     str_trim(ptr, len) { return allocString(decodeWasmString(memory, ptr, len).trim()); },
     str_scalar_len(ptr, len) { return BigInt([...decodeWasmString(memory, ptr, len)].length); },
     str_utf8_len(ptr, len) { return BigInt(len >>> 0); },
+    str_at(ptr, len, idx) {
+      const cps = [...decodeWasmString(memory, ptr, len)];
+      const i = Number(idx);
+      return allocString(i >= 0 && i < cps.length ? cps[i] : '');
+    },
+    str_slice(ptr, len, start, end) {
+      const cps = [...decodeWasmString(memory, ptr, len)];
+      const s = Math.max(0, Number(start));
+      const e = Math.min(cps.length, Number(end));
+      return allocString(s < e ? cps.slice(s, e).join('') : '');
+    },
+    str_pad_left(ptr, len, width) {
+      const s = decodeWasmString(memory, ptr, len);
+      const w = Number(width);
+      const cur = [...s].length;
+      return allocString(cur >= w ? s : ' '.repeat(w - cur) + s);
+    },
+    str_pad_right(ptr, len, width) {
+      const s = decodeWasmString(memory, ptr, len);
+      const w = Number(width);
+      const cur = [...s].length;
+      return allocString(cur >= w ? s : s + ' '.repeat(w - cur));
+    },
+    str_contains(p1, l1, p2, l2) {
+      return decodeWasmString(memory, p1, l1).includes(decodeWasmString(memory, p2, l2)) ? 1 : 0;
+    },
+    str_starts_with(p1, l1, p2, l2) {
+      return decodeWasmString(memory, p1, l1).startsWith(decodeWasmString(memory, p2, l2)) ? 1 : 0;
+    },
+    str_ends_with(p1, l1, p2, l2) {
+      return decodeWasmString(memory, p1, l1).endsWith(decodeWasmString(memory, p2, l2)) ? 1 : 0;
+    },
+    str_index_of(p1, l1, p2, l2, from) {
+      const s = decodeWasmString(memory, p1, l1);
+      const sub = decodeWasmString(memory, p2, l2);
+      return BigInt(s.indexOf(sub, Number(from)));
+    },
+    str_split(p1, l1, p2, l2) {
+      const s = decodeWasmString(memory, p1, l1);
+      const sep = decodeWasmString(memory, p2, l2);
+      return allocHandle(sep === '' ? [...s] : s.split(sep));
+    },
+    str_to_codepoints(ptr, len) {
+      const s = decodeWasmString(memory, ptr, len);
+      return allocHandle([...s].map(ch => BigInt(ch.codePointAt(0) || 0)));
+    },
+    str_from_codepoints(h) {
+      const arr = getHandle(h, []);
+      let out = '';
+      for (const cp of arr) out += String.fromCodePoint(Number(cp));
+      return allocString(out);
+    },
+    list_i64_new() { return allocHandle([]); },
+    list_i64_push(h, v) { getHandle(h, []).push(BigInt(v)); },
+    list_i64_pop(h) { const a = getHandle(h, []); return a.length ? a.pop() : 0n; },
+    list_i64_len(h) { return BigInt(getHandle(h, []).length); },
+    list_i64_get(h, idx) { const a = getHandle(h, []); const i = Number(idx); return i >= 0 && i < a.length ? a[i] : 0n; },
+    list_i64_set(h, idx, v) { const a = getHandle(h, []); const i = Number(idx); if (i >= 0 && i < a.length) a[i] = BigInt(v); },
+    list_i64_to_text(h) { return allocString('[' + getHandle(h, []).map(v => String(v)).join(', ') + ']'); },
+    list_str_new() { return allocHandle([]); },
+    list_str_push(h, p, l) { getHandle(h, []).push(decodeWasmString(memory, p, l)); },
+    list_str_pop(h) { const a = getHandle(h, []); return allocString(a.length ? a.pop() : ''); },
+    list_str_len(h) { return BigInt(getHandle(h, []).length); },
+    list_str_get(h, idx) { const a = getHandle(h, []); const i = Number(idx); return allocString(i >= 0 && i < a.length ? a[i] : ''); },
+    list_str_set(h, idx, p, l) { const a = getHandle(h, []); const i = Number(idx); if (i >= 0 && i < a.length) a[i] = decodeWasmString(memory, p, l); },
+    list_str_join(h, p, l) { return allocString(getHandle(h, []).join(decodeWasmString(memory, p, l))); },
+    map_si_new() { return allocHandle(new Map()); },
+    map_si_set(h, p, l, v) { getHandle(h, new Map()).set(decodeWasmString(memory, p, l), BigInt(v)); },
+    map_si_get(h, p, l) { const m = getHandle(h, new Map()); const k = decodeWasmString(memory, p, l); return m.has(k) ? m.get(k) : 0n; },
+    map_si_get_or(h, p, l, def) { const m = getHandle(h, new Map()); const k = decodeWasmString(memory, p, l); return m.has(k) ? m.get(k) : BigInt(def); },
+    map_si_has(h, p, l) { return getHandle(h, new Map()).has(decodeWasmString(memory, p, l)) ? 1 : 0; },
+    map_si_size(h) { return BigInt(getHandle(h, new Map()).size); },
+    map_ii_new() { return allocHandle(new Map()); },
+    map_ii_set(h, k, v) { getHandle(h, new Map()).set(BigInt(k), BigInt(v)); },
+    map_ii_get(h, k) { const m = getHandle(h, new Map()); const bk = BigInt(k); return m.has(bk) ? m.get(bk) : 0n; },
+    map_ii_get_or(h, k, def) { const m = getHandle(h, new Map()); const bk = BigInt(k); return m.has(bk) ? m.get(bk) : BigInt(def); },
+    map_ii_has(h, k) { return getHandle(h, new Map()).has(BigInt(k)) ? 1 : 0; },
+    map_ii_size(h) { return BigInt(getHandle(h, new Map()).size); },
+    set_i64_new() { return allocHandle(new Set()); },
+    set_i64_add(h, v) { getHandle(h, new Set()).add(BigInt(v)); },
+    set_i64_has(h, v) { return getHandle(h, new Set()).has(BigInt(v)) ? 1 : 0; },
+    set_i64_size(h) { return BigInt(getHandle(h, new Set()).size); },
+    set_str_new() { return allocHandle(new Set()); },
+    set_str_add(h, p, l) { getHandle(h, new Set()).add(decodeWasmString(memory, p, l)); },
+    set_str_has(h, p, l) { return getHandle(h, new Set()).has(decodeWasmString(memory, p, l)) ? 1 : 0; },
+    set_str_size(h) { return BigInt(getHandle(h, new Set()).size); },
   };
 
   const imports = {
