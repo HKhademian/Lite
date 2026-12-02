@@ -141,7 +141,10 @@ gymCases: List<(sol: String, stdin: String, want: String)> = [
     (sol = "language/gym/drills/systems/slices/slice-split-disjoint/solution.lts", stdin = "4\n10\n20\n30\n40\n1\n100\n", want = "[11, 21, 130, 140]\n"),
     (sol = "language/gym/drills/functions/callables/callable-pipeline/solution.lts", stdin = "4\n", want = "17\n"),
     (sol = "language/gym/drills/functions/closures/loop-item-capture/solution.lts", stdin = "0 10\n", want = "2 15 4 20\n"),
-    (sol = "language/gym/workouts/systems/contexts/context-overload-audit/solution.lts", stdin = "prod\nready\n200\n", want = "prod#1:n=200\ndefault#2:s=ready\n")
+    (sol = "language/gym/workouts/systems/contexts/context-overload-audit/solution.lts", stdin = "prod\nready\n200\n", want = "prod#1:n=200\ndefault#2:s=ready\n"),
+    (sol = "language/gym/drills/systems/interfaces/interface-dyn-dispatch/solution.lts", stdin = "cpu\n85\n", want = "[cpu=85]\n"),
+    (sol = "language/gym/drills/systems/unions/union-fallible-recovery/solution.lts", stdin = "6\n", want = "ok:60\n"),
+    (sol = "language/gym/workouts/systems/unions/fallible-pipeline-bang/solution.lts", stdin = "8080\n30\n", want = "port=8080 timeout=30\n")
 ];
 gymRunnerPath := path.join(wsDir, "run-gym-wasm.mjs");
 gymRunnerJs := [
