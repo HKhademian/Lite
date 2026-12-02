@@ -586,7 +586,7 @@ storeModule := fn(sess: mut CheckSession, modPath: String, m: ast.ModuleAst): Un
         d := m.decls[dId];
         dkKey := modPath + "#" + dId.toText();
         mut sess.declKindByKey.set(dkKey, declKindTagOf(d.kind));
-        if d.isVar { mut sess.declIsVarKeys.add(dkKey); }
+        if d.isVar or (d.kind == ast.DeclKind.Context and d.isMut) { mut sess.declIsVarKeys.add(dkKey); }
         if d.kind == ast.DeclKind.PubImport { continue; }
         if d.ownerType =!= "" and d.name =!= "" {
             tmKey := modPath + "\n" + d.ownerType + "\n" + d.name;
@@ -2503,6 +2503,49 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 }
                 return calleeTy;
             }
+            if lhsE.kind == ast.ExprKind.Name and not lookupLocal(locals, lhsE.text).found {
+                mut overloadIds: List<Int> = [];
+                loop m.topDecls as odId {
+                    od := m.decls[odId];
+                    if (od.kind == ast.DeclKind.Fn or od.kind == ast.DeclKind.Value) and od.ownerType == "" and od.name == lhsE.text {
+                        mut overloadIds.pushBack(odId);
+                    }
+                }
+                if overloadIds.length() > 1 {
+                    mut argTys: List<Int> = [];
+                    var ai := 0;
+                    loop ai < e.childCount {
+                        argId := m.childIds[e.childStart + ai];
+                        var valId := argId;
+                        if m.exprs[argId].kind == ast.ExprKind.Assign { valId = m.exprs[argId].rhsId; }
+                        aTy := self(mut sess, m, modPath, valId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+                        if sess.hasError { return TY_ERROR; }
+                        mut argTys.pushBack(aTy);
+                        ai = ai + 1;
+                    }
+                    var oi := 0;
+                    loop oi < overloadIds.length() {
+                        candTy := ensureDeclResolved(mut sess, modPath, overloadIds[oi], true);
+                        if candTy >= 0 and candTy < sess.types.length() and sess.types[candTy].kind == .Fn {
+                            cTd := sess.types[candTy];
+                            if cTd.childCount >= e.childCount {
+                                var allOk := true;
+                                var pi := 0;
+                                loop pi < e.childCount {
+                                    pExp := sess.tyChildren[cTd.childStart + pi];
+                                    if not typesCompatible(sess, pExp, argTys[pi]) {
+                                        allOk = false;
+                                        break;
+                                    }
+                                    pi = pi + 1;
+                                }
+                                if allOk { return cTd.retTy; }
+                            }
+                        }
+                        oi = oi + 1;
+                    }
+                }
+            }
             calleeTy = self(mut sess, m, modPath, e.lhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
             if sess.hasError { return TY_ERROR; }
             var ai := 0;
@@ -2534,6 +2577,17 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             return expectedTy;
         }
         .Block {
+            if e.op == "context" and e.rhsId >= 0 {
+                var ci := 0;
+                loop ci < e.childCount {
+                    argId := m.childIds[e.childStart + ci];
+                    valId := if m.exprs[argId].kind == ast.ExprKind.Assign { m.exprs[argId].rhsId } else { argId };
+                    _cty := self(mut sess, m, modPath, valId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+                    if sess.hasError { return TY_ERROR; }
+                    ci = ci + 1;
+                }
+                return self(mut sess, m, modPath, e.rhsId, expectedTy, selfTyId, tParams, mut locals, depth);
+            }
             savedLen := locals.length();
             var lastTy := TY_UNIT;
             var i := 0;

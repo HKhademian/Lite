@@ -206,6 +206,15 @@ export async function runDirectWasm(bytes, opts = {}) {
     list_bool_set(h, idx, v) { const a = getHandle(h, []); const i = Number(idx); if (i >= 0 && i < a.length) a[i] = Boolean(v); },
     list_bool_clone(h) { return allocHandle([...getHandle(h, [])]); },
     list_bool_index_of(h, v) { return BigInt(getHandle(h, []).indexOf(Boolean(v))); },
+    list_i32_new() { return allocHandle([]); },
+    list_i32_push(h, v) { getHandle(h, []).push(Number(v) | 0); },
+    list_i32_push_front(h, v) { getHandle(h, []).unshift(Number(v) | 0); },
+    list_i32_pop(h) { const a = getHandle(h, []); return a.length ? (a.pop() | 0) : 0; },
+    list_i32_len(h) { return BigInt(getHandle(h, []).length); },
+    list_i32_get(h, idx) { const a = getHandle(h, []); const i = Number(idx); return i >= 0 && i < a.length ? (a[i] | 0) : 0; },
+    list_i32_set(h, idx, v) { const a = getHandle(h, []); const i = Number(idx); if (i >= 0 && i < a.length) a[i] = Number(v) | 0; },
+    list_i32_clone(h) { return allocHandle([...getHandle(h, [])]); },
+    list_i32_index_of(h, v) { return BigInt(getHandle(h, []).indexOf(Number(v) | 0)); },
     str_starts_with_at(p1, l1, idx, p2, l2) {
       const cps = [...decodeWasmString(memory, p1, l1)];
       const i = Number(idx);
