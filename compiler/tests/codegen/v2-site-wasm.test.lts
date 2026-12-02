@@ -81,4 +81,44 @@ runRt := runProc(nodeBin, [runnerJsPath, siteRuntimeTsPath, wasmPath, wsDir], ws
 test.checkInt("node site wasm-runtime (" + runRt.stderr + ")", 0, runRt.status);
 test.check("site wasm-runtime output: " + runRt.stdout, runRt.stdout.contains("SITE_WASM_RUNTIME_PASS"));
 
+/* Verify real Gym solutions compile via `--frontend=v2 --emit=wasm` and execute end-to-end via `lite_host`! */
+gymCases: List<(sol: String, stdin: String, want: String)> = [
+    (sol = "language/gym/drills/foundations/bindings/immutable-vs-var/solution.lts", stdin = "5\n", want = "15\n"),
+    (sol = "language/gym/drills/foundations/bindings/reserved-init-before-read/solution.lts", stdin = "4\n", want = "non-negative\n"),
+    (sol = "language/gym/drills/blocks/evaluation/value-block-semicolon/solution.lts", stdin = "3 4\n", want = "24\n"),
+    (sol = "language/gym/drills/control/branching/expression-if-else/solution.lts", stdin = "75\n", want = "pass\n"),
+    (sol = "language/gym/drills/types/enums/enum-exhaustive-match/solution.lts", stdin = "0\n", want = "ready\n"),
+    (sol = "language/gym/workouts/calendar/dates/leap-year-check/solution.lts", stdin = "2024\n", want = "true\n")
+];
+gymRunnerPath := path.join(wsDir, "run-gym-wasm.mjs");
+gymRunnerJs := [
+    "import fs from 'node:fs';",
+    "import assert from 'node:assert/strict';",
+    "import { pathToFileURL } from 'node:url';",
+    "const { wasmRuntimeJs } = await import(pathToFileURL(process.argv[2]).href);",
+    "const rtOut = process.argv[3];",
+    "fs.writeFileSync(rtOut, wasmRuntimeJs, 'utf8');",
+    "const rt = await import(pathToFileURL(rtOut).href);",
+    "const bytes = fs.readFileSync(process.argv[4]);",
+    "assert.equal(rt.validateWasm(bytes), true);",
+    "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: process.argv[5] });",
+    "assert.equal(res.ok, true);",
+    "assert.equal(res.stdout, process.argv[6]);",
+    ""
+].join("\n");
+test.check("write run-gym-wasm.mjs", fs.writeText(gymRunnerPath, gymRunnerJs).ok);
+rtCacheJs := path.join(wsDir, "wasm-runtime-gym.mjs");
+
+var gi := 0;
+loop gi < gymCases.length() {
+    gc := gymCases[gi];
+    gymWasm := path.join(wsDir, "gym-" + gi.toText() + ".wasm");
+    gymSrc := path.join(root, gc.sol);
+    gEm := runProc(proc.execPath(), [liteBin, "check", "--frontend=v2", "--emit=wasm", "-o", gymWasm, gymSrc], root);
+    test.checkInt("emit gym wasm (" + gc.sol + "): " + gEm.stderr, 0, gEm.status);
+    gRun := runProc(nodeBin, [gymRunnerPath, siteRuntimeTsPath, rtCacheJs, gymWasm, gc.stdin, gc.want], wsDir);
+    test.checkInt("run gym wasm (" + gc.sol + "): " + gRun.stderr, 0, gRun.status);
+    gi += 1;
+}
+
 _rm := fs.remove(wsDir);

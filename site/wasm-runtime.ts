@@ -18,19 +18,92 @@ export function decodeWasmString(memory, ptr, len) {
 export async function runDirectWasm(bytes, opts = {}) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (!WebAssembly.validate(u8)) {
-    return { ok: false, error: 'WebAssembly validation failed', value: undefined, exports: null, memory: null };
+    return { ok: false, error: 'WebAssembly validation failed', value: undefined, stdout: '', exports: null, memory: null };
   }
   const userImports = opts.imports || {};
+  const stdinStr = typeof opts.stdin === 'string' ? opts.stdin : '';
+  let stdinOff = 0;
+  const skipWs = () => {
+    while (stdinOff < stdinStr.length && (stdinStr[stdinOff] === ' ' || stdinStr[stdinOff] === '\\n' || stdinStr[stdinOff] === '\\r' || stdinStr[stdinOff] === '\\t')) {
+      stdinOff += 1;
+    }
+  };
+  const nextToken = () => {
+    skipWs();
+    if (stdinOff >= stdinStr.length) return '';
+    const start = stdinOff;
+    while (stdinOff < stdinStr.length && stdinStr[stdinOff] !== ' ' && stdinStr[stdinOff] !== '\\n' && stdinStr[stdinOff] !== '\\r' && stdinStr[stdinOff] !== '\\t') {
+      stdinOff += 1;
+    }
+    return stdinStr.slice(start, stdinOff);
+  };
+  const nextLine = () => {
+    if (stdinOff >= stdinStr.length) return '';
+    const nl = stdinStr.indexOf('\\n', stdinOff);
+    if (nl < 0) {
+      const rest = stdinStr.slice(stdinOff);
+      stdinOff = stdinStr.length;
+      return rest.endsWith('\\r') ? rest.slice(0, -1) : rest;
+    }
+    const line = stdinStr.slice(stdinOff, nl);
+    stdinOff = nl + 1;
+    return line.endsWith('\\r') ? line.slice(0, -1) : line;
+  };
+
+  let memory = null;
+  let allocFn = null;
+  const stdoutChunks = [];
+  const allocString = (str) => {
+    const raw = te.encode(str);
+    if (!memory || typeof allocFn !== 'function') return [0, 0];
+    const ptr = Number(allocFn(raw.length > 0 ? raw.length : 1)) >>> 0;
+    new Uint8Array(memory.buffer, ptr, raw.length).set(raw);
+    return [ptr, raw.length | 0];
+  };
+
+  const defaultLiteHost = {
+    write_line_int(v) { stdoutChunks.push(String(v) + '\\n'); },
+    write_int(v) { stdoutChunks.push(String(v)); },
+    write_line_float(v) { stdoutChunks.push(String(v) + '\\n'); },
+    write_float(v) { stdoutChunks.push(String(v)); },
+    write_line_bool(v) { stdoutChunks.push((v ? 'true' : 'false') + '\\n'); },
+    write_bool(v) { stdoutChunks.push(v ? 'true' : 'false'); },
+    write_line_str(ptr, len) { stdoutChunks.push(decodeWasmString(memory, ptr, len) + '\\n'); },
+    write_str(ptr, len) { stdoutChunks.push(decodeWasmString(memory, ptr, len)); },
+    read_int() {
+      const tok = nextToken();
+      if (!tok) return 0n;
+      try { return BigInt(tok); } catch { return 0n; }
+    },
+    read_float() {
+      const tok = nextToken();
+      const n = Number(tok);
+      return Number.isFinite(n) ? n : 0;
+    },
+    read_bool() {
+      const tok = nextToken();
+      return tok === 'true' || tok === '1' ? 1 : 0;
+    },
+    read_line() { return allocString(nextLine()); },
+    read_all() {
+      const rest = stdinStr.slice(stdinOff);
+      stdinOff = stdinStr.length;
+      return allocString(rest);
+    },
+  };
+
   const imports = {
     env: Object.assign({}, userImports.env || {}),
     host: Object.assign({}, userImports.host || {}),
+    lite_host: Object.assign({}, defaultLiteHost, userImports.lite_host || {}),
   };
   for (const k of Object.keys(userImports)) {
-    if (k !== 'env' && k !== 'host') imports[k] = userImports[k];
+    if (k !== 'env' && k !== 'host' && k !== 'lite_host') imports[k] = userImports[k];
   }
   const { instance } = await WebAssembly.instantiate(u8, imports);
   const exports = instance.exports;
-  const memory = exports.memory || null;
+  memory = exports.memory || null;
+  allocFn = exports.__lite_alloc || null;
   const entry = opts.entry || '';
   let value = undefined;
   if (entry && typeof exports[entry] === 'function') {
@@ -41,7 +114,7 @@ export async function runDirectWasm(bytes, opts = {}) {
       value = raw;
     }
   }
-  return { ok: true, error: '', value, exports, memory };
+  return { ok: true, error: '', value, stdout: stdoutChunks.join(''), exports, memory };
 }
 
 class WasmExitSignal {
