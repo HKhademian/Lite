@@ -43,10 +43,10 @@ cPreamble := ref42C.split("int main(void) {\n")[0];
 expCSeq :=
 cPreamble +
 "int main(void) {\n    int status = 0;\n" +
-"    if (printf(\"%\" PRId64, (int64_t)(INT64_C(42))) < 0) { status = 1; }\n" +
-"    if (printf(\"\\n\") < 0) { status = 1; }\n" +
-"    if (printf(\"%\" PRId64, (int64_t)(INT64_C(9))) < 0) { status = 1; }\n" +
-"    if (printf(\"\\n\") < 0) { status = 1; }\n" +
+"    if (lt_print_i64((int64_t)(INT64_C(42))) < 0) { status = 1; }\n" +
+"    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
+"    if (lt_print_i64((int64_t)(INT64_C(9))) < 0) { status = 1; }\n" +
+"    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
 "    return status;\n}\n";
 test.checkText("c seq out", expCSeq, cSeq.stdout);
 
@@ -77,12 +77,12 @@ test.checkText("seq c err", "", seqC.stderr);
 expSeqC :=
 cPreamble +
 "int main(void) {\n    int status = 0;\n" +
-"    if (printf(\"%\" PRId64, (int64_t)(INT64_C(10))) < 0) { status = 1; }\n" +
-"    if (printf(\"\\n\") < 0) { status = 1; }\n" +
-"    if (printf(\"%\" PRId64, (int64_t)(INT64_C(20))) < 0) { status = 1; }\n" +
-"    if (printf(\"\\n\") < 0) { status = 1; }\n" +
-"    if (printf(\"%\" PRId64, (int64_t)((-INT64_C(30)))) < 0) { status = 1; }\n" +
-"    if (printf(\"\\n\") < 0) { status = 1; }\n" +
+"    if (lt_print_i64((int64_t)(INT64_C(10))) < 0) { status = 1; }\n" +
+"    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
+"    if (lt_print_i64((int64_t)(INT64_C(20))) < 0) { status = 1; }\n" +
+"    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
+"    if (lt_print_i64((int64_t)((-INT64_C(30)))) < 0) { status = 1; }\n" +
+"    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
 "    return status;\n}\n";
 test.checkText("seq c out", expSeqC, seqC.stdout);
 
@@ -109,10 +109,10 @@ cPreamble +
 "    int status = 0;\n" +
 "    int64_t lite_x = (INT64_C(2) * ((INT64_C(3) - INT64_C(4))));\n" +
 "    (void)lite_x;\n" +
-"    if (printf(\"%\" PRId64, (int64_t)((lite_x + INT64_C(10)))) < 0) { status = 1; }\n" +
-"    if (printf(\"\\n\") < 0) { status = 1; }\n" +
-"    if (printf(\"%\" PRId64, (int64_t)((-lite_x))) < 0) { status = 1; }\n" +
-"    if (printf(\"\\n\") < 0) { status = 1; }\n" +
+"    if (lt_print_i64((int64_t)((lite_x + INT64_C(10)))) < 0) { status = 1; }\n" +
+"    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
+"    if (lt_print_i64((int64_t)((-lite_x))) < 0) { status = 1; }\n" +
+"    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
 "    return status;\n}\n";
 test.checkText("arith c out", expArithC, arithC.stdout);
 
@@ -245,16 +245,16 @@ cPreamble +
 "    lt_str lite_s = LT_STR_SSO(\"a\\\"b\", 3);\n" +
 "    (void)lite_s;\n" +
 "    if (lt_print_str(lite_s) < 0) { status = 1; }\n" +
-"    if (printf(\"\\n\") < 0) { status = 1; }\n" +
+"    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
 "    int64_t lt_output_0 = INT64_C(1);\n" +
 "    lt_str lt_output_1 = lite_s;\n" +
 "    int64_t lt_output_2 = INT64_C(2);\n" +
-"    if (printf(\"%\" PRId64, (int64_t)(lt_output_0)) < 0) { status = 1; }\n" +
-"    if (printf(\" \") < 0) { status = 1; }\n" +
+"    if (lt_print_i64((int64_t)(lt_output_0)) < 0) { status = 1; }\n" +
+"    if (lt_print_char(' ') < 0) { status = 1; }\n" +
 "    if (lt_print_str(lt_output_1) < 0) { status = 1; }\n" +
-"    if (printf(\" \") < 0) { status = 1; }\n" +
-"    if (printf(\"%\" PRId64, (int64_t)(lt_output_2)) < 0) { status = 1; }\n" +
-"    if (printf(\"\\n\") < 0) { status = 1; }\n" +
+"    if (lt_print_char(' ') < 0) { status = 1; }\n" +
+"    if (lt_print_i64((int64_t)(lt_output_2)) < 0) { status = 1; }\n" +
+"    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
 "    return status;\n}\n";
 test.checkText("strVal c out", expStrValC, strValC.stdout);
 

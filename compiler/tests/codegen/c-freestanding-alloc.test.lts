@@ -131,7 +131,7 @@ if ccInfo.available {
 
     /* 2. Compile and exercise the `#if defined(__wasm__)` allocator branch strictly under `-std=c11 -Wall -Wextra -Werror`. */
     rtStart := cOut.indexOf("typedef struct { uint64_t byte_len;", 0);
-    printStart := cOut.indexOf("LT_INLINE int lt_print_str(", 0);
+    printStart := cOut.indexOf("LT_INLINE int lt_print_cstr(", 0);
     allocStart := cOut.indexOf("#ifndef LT_UNLIKELY", 0);
     rtEnd := cOut.indexOf("LT_INLINE int64_t lt_str_slab_mark(", 0);
     test.check("located runtime block", rtStart >= 0 and printStart > rtStart and allocStart > printStart and rtEnd > allocStart);
@@ -142,14 +142,11 @@ if ccInfo.available {
     };
 
     wasmCompileTest := [
-    "#include <stdio.h>",
-    "#include <stdlib.h>",
-    "#include <inttypes.h>",
+    "#define __wasm__ 1",
     "#include <stdint.h>",
     "#include <stdbool.h>",
     "#include <stddef.h>",
     "#include <stdalign.h>",
-    "#define __wasm__ 1",
     "static int lt_stub_wasm_grow(int idx, size_t pages) { (void)idx; (void)pages; return 1; }",
     "#define __builtin_wasm_memory_grow(m, p) lt_stub_wasm_grow((m), (p))",
     wasmRtRaw,
@@ -176,7 +173,6 @@ if ccInfo.available {
     wasmExecTest := [
     "#include <stdio.h>",
     "#include <stdlib.h>",
-    "#include <inttypes.h>",
     "#include <stdint.h>",
     "#include <stdbool.h>",
     "#include <stddef.h>",
@@ -192,6 +188,9 @@ if ccInfo.available {
     "    return (int)prev;",
     "}",
     "#define __builtin_wasm_memory_grow(m, p) lt_mock_wasm_grow((m), (p))",
+    "int32_t lt_wasm_write(int32_t fd, const void *ptr, uint32_t len) { (void)fd; (void)ptr; return (int32_t)len; }",
+    "void lt_wasm_exit(int32_t code) { exit((int)code); }",
+    "void lt_wasm_panic(const void *ptr, uint32_t len) { (void)fwrite(ptr, 1u, (size_t)len, stderr); exit(1); }",
     wasmRtExec,
     "int main(void) {",
     "    char *a = (char *)lt_alloc(12u);",

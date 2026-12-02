@@ -239,7 +239,7 @@ test.checkInt("action if C status", 0, actionIfC.status);
 expectedActionIfC :=
 fs.readText(path.join(root, "compiler/tests/references/generated/report-42.c")).text.split("int main(void) {\n")[0] +
 "int main(void) {\n    int status = 0;\n" +
-"    if (printf(\"%\" PRId64, (int64_t)(INT64_C(1))) < 0) { status = 1; }\n" +
-"    if (printf(\"\\n\") < 0) { status = 1; }\n" +
+"    if (lt_print_i64((int64_t)(INT64_C(1))) < 0) { status = 1; }\n" +
+"    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
 "    return status;\n}\n";
 test.checkText("action if C exact", expectedActionIfC, actionIfC.stdout);

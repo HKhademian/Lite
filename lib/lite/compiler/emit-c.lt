@@ -349,27 +349,43 @@ emitInputHelpers := fn(calls: Set<String>): Unit {
     if not hasAll and not hasLine and not hasInt and not hasFloat { return; }
     outLine("static void lt_input_prompt(lt_str prompt) {");
     outLine("    size_t n = lt_str_byte_len(prompt);");
-    outLine("    if (n > 0u) { (void)fwrite(lt_str_data(&prompt), 1u, n, stdout); fflush(stdout); }");
+    outLine("    if (n > 0u) { (void)lt_host_write(1, lt_str_data(&prompt), n); lt_host_flush(1); }");
     outLine("}");
     if hasLine or hasInt or hasFloat {
         outLine("static _Noreturn void lt_input_fault(lt_str at, const char *message) {");
-        outLine("    fprintf(stderr, \"%s%s\\n\", lt_text_cstr(at), message);");
-        outLine("    exit(1);");
+        outLine("    char msg[512];");
+        outLine("    size_t pos = 0u;");
+        outLine("    size_t al = lt_str_byte_len(at);");
+        outLine("    if (al > 256u) { al = 256u; }");
+        outLine("    if (al > 0u) { lt_memcpy(msg, lt_str_data(&at), al); pos += al; }");
+        outLine("    size_t ml = message != NULL ? lt_strlen(message) : 0u;");
+        outLine("    if (ml > 511u - pos) { ml = 511u - pos; }");
+        outLine("    if (ml > 0u) { lt_memcpy(msg + pos, message, ml); pos += ml; }");
+        outLine("    msg[pos++] = '\\n';");
+        outLine("    lt_host_panic(msg, pos);");
         outLine("}");
     }
+    outLine("static int lt_stdin_peek = -2;");
+    outLine("static int lt_stdin_getc(void) {");
+    outLine("    if (lt_stdin_peek != -2) { int c = lt_stdin_peek; lt_stdin_peek = -2; return c; }");
+    outLine("    unsigned char b = 0u;");
+    outLine("    int64_t n = lt_host_read(0, &b, 1u);");
+    outLine("    return n == 1 ? (int)b : -1;");
+    outLine("}");
     if hasInt or hasFloat {
+        outLine("static void lt_stdin_ungetc(int ch) { if (ch >= 0) { lt_stdin_peek = ch; } }");
         outLine("static char *lt_input_word(void) {");
-        outLine("    int ch = fgetc(stdin);");
-        outLine("    while (ch != EOF && (ch == ' ' || ch == '\\t' || ch == '\\r' || ch == '\\n')) { ch = fgetc(stdin); }");
-        outLine("    if (ch == EOF) { return NULL; }");
+        outLine("    int ch = lt_stdin_getc();");
+        outLine("    while (ch >= 0 && (ch == ' ' || ch == '\\t' || ch == '\\r' || ch == '\\n')) { ch = lt_stdin_getc(); }");
+        outLine("    if (ch < 0) { return NULL; }");
         outLine("    size_t cap = 64u, len = 0u;");
         outLine("    char *buf = lt_alloc(cap);");
-        outLine("    while (ch != EOF && ch != ' ' && ch != '\\t' && ch != '\\r' && ch != '\\n') {");
+        outLine("    while (ch >= 0 && ch != ' ' && ch != '\\t' && ch != '\\r' && ch != '\\n') {");
         outLine("        if (len + 1u >= cap) { cap *= 2u; buf = lt_realloc(buf, cap); }");
         outLine("        buf[len++] = (char)ch;");
-        outLine("        ch = fgetc(stdin);");
+        outLine("        ch = lt_stdin_getc();");
         outLine("    }");
-        outLine("    if (ch != EOF) { ungetc(ch, stdin); }");
+        outLine("    if (ch >= 0) { lt_stdin_ungetc(ch); }");
         outLine("    buf[len] = '\\0';");
         outLine("    return buf;");
         outLine("}");
@@ -381,12 +397,12 @@ emitInputHelpers := fn(calls: Set<String>): Unit {
         outLine("    size_t cap = 128u, len = 0u;");
         outLine("    char *buf = lt_alloc(cap);");
         outLine("    int32_t cp = 0;");
-        outLine("    int ch = fgetc(stdin);");
-        outLine("    while (ch != EOF) {");
+        outLine("    int ch = lt_stdin_getc();");
+        outLine("    while (ch >= 0) {");
         outLine("        if (len + 1u >= cap) { cap *= 2u; buf = lt_realloc(buf, cap); }");
         outLine("        if (((unsigned char)ch & 0xC0u) != 0x80u) { cp += 1; }");
         outLine("        buf[len++] = (char)ch;");
-        outLine("        ch = fgetc(stdin);");
+        outLine("        ch = lt_stdin_getc();");
         outLine("    }");
         outLine("    buf[len] = '\\0';");
         outLine("    return lt_text_from_buf(buf, len, cp);");
@@ -395,16 +411,16 @@ emitInputHelpers := fn(calls: Set<String>): Unit {
     if hasLine {
         outLine("static lt_str lt_input_line(lt_str prompt, lt_str at) {");
         outLine("    lt_input_prompt(prompt);");
-        outLine("    int ch = fgetc(stdin);");
-        outLine("    if (ch == EOF) { lt_input_fault(at, \"EOF before inputLine value\"); }");
+        outLine("    int ch = lt_stdin_getc();");
+        outLine("    if (ch < 0) { lt_input_fault(at, \"EOF before inputLine value\"); }");
         outLine("    size_t cap = 128u, len = 0u;");
         outLine("    char *buf = lt_alloc(cap);");
         outLine("    int32_t cp = 0;");
-        outLine("    while (ch != EOF && ch != '\\n') {");
+        outLine("    while (ch >= 0 && ch != '\\n') {");
         outLine("        if (len + 1u >= cap) { cap *= 2u; buf = lt_realloc(buf, cap); }");
         outLine("        if (((unsigned char)ch & 0xC0u) != 0x80u) { cp += 1; }");
         outLine("        buf[len++] = (char)ch;");
-        outLine("        ch = fgetc(stdin);");
+        outLine("        ch = lt_stdin_getc();");
         outLine("    }");
         outLine("    if (ch == '\\n' && len > 0u && buf[len - 1u] == '\\r') { len -= 1u; cp -= 1; }");
         outLine("    buf[len] = '\\0';");
@@ -810,7 +826,7 @@ cCall := fn(kind: String, code: String): String {
     match {
         kind == frontend.VALUE_KIND_NEVER { "((void)(" + code + "), 0)" }
         kind == frontend.VALUE_KIND_UNIT {
-            if code == "0" { "printf(\"Unit\")" } else { "((void)(" + code + "), printf(\"Unit\"))" }
+            if code == "0" { "lt_print_cstr(\"Unit\")" } else { "((void)(" + code + "), lt_print_cstr(\"Unit\"))" }
         }
         frontend.isEnumKind(kind) and not frontend.isPayloadEnumKind(kind) {
             dName := frontend.enumDisplayName(kind);
@@ -821,12 +837,12 @@ cCall := fn(kind: String, code: String): String {
                 mut labels.pushBack(cLiteral.textLiteralCode(dName + "." + frontend.enumCaseNameAt(kind, ci)));
                 ci = ci + 1;
             }
-            "printf(\"%s\", ((const char *const[]){" + labels.join(", ") + "}[" + code + "]))"
+            "lt_print_cstr(((const char *const[]){" + labels.join(", ") + "}[" + code + "]))"
         }
         kind == frontend.VALUE_KIND_FLOAT8 { "lt_print_float(lt_f8_to_f64(" + code + "))" }
         kind == frontend.VALUE_KIND_FLOAT16 { "lt_print_float(lt_f16_to_f64(" + code + "))" }
         frontend.isFloatScalarKind(kind) { "lt_print_float((double)(" + code + "))" }
-        numeric.isUnsignedIntKind(kind) { "printf(\"%\" PRIu64, (uint64_t)(" + code + "))" }
+        numeric.isUnsignedIntKind(kind) { "lt_print_u64((uint64_t)(" + code + "))" }
         frontend.cArrayTag(kind) =!= "" { frontend.cArrayTag(kind) + "_print(" + code + ")" }
         cListTagForKind(kind) =!= "" { "lt_list_" + cListTagForKind(kind) + "_print(" + code + ")" }
         frontend.cMapTag(kind) =!= "" { frontend.cMapTag(kind) + "_print(" + code + ")" }
@@ -836,8 +852,8 @@ cCall := fn(kind: String, code: String): String {
         frontend.cSimdTag(kind) =!= "" { frontend.cSimdTag(kind) + "_print(" + code + ")" }
         frontend.cSoaTag(kind) =!= "" { frontend.cSoaTag(kind) + "_print(" + code + ")" }
         frontend.cStructTag(kind) =!= "" { frontend.cStructTag(kind) + "_print(" + code + ")" }
-        frontend.isIntScalarKind(kind) { "printf(\"%\" PRId64, (int64_t)(" + code + "))" }
-        kind == frontend.VALUE_KIND_BOOL { "printf(\"%s\", ((" + code + ") ? \"true\" : \"false\"))" }
+        frontend.isIntScalarKind(kind) { "lt_print_i64((int64_t)(" + code + "))" }
+        kind == frontend.VALUE_KIND_BOOL { "lt_print_cstr((" + code + ") ? \"true\" : \"false\")" }
         _ { "lt_print_str(" + code + ")" }
     }
 }
@@ -1468,7 +1484,7 @@ emitCStructHelpers := fn(kind: String, needCopy: Bool, needPrint: Bool, needEq: 
             loop pi < mems.length() {
                 m := mems[pi];
                 if m == frontend.VALUE_KIND_UNIT {
-                    outLine("        case " + pi.toText() + ": (void)v; return printf(\"Unit\");");
+                    outLine("        case " + pi.toText() + ": (void)v; return lt_print_cstr(\"Unit\");");
                 } else {
                     outLine("        case " + pi.toText() + ": return " + cCall(m, "v.u.m" + pi.toText()) + ";");
                 }
@@ -1554,14 +1570,14 @@ emitCStructHelpers := fn(kind: String, needCopy: Bool, needPrint: Bool, needEq: 
         if needPrint {
             outLine("static int " + tag + "_print(" + tag + " v) {");
             if okK == frontend.VALUE_KIND_UNIT {
-                outLine("    if (v.tag == 0) { (void)v; return printf(\".ok\"); }");
+                outLine("    if (v.tag == 0) { (void)v; return lt_print_cstr(\".ok\"); }");
             } else {
-                outLine("    if (v.tag == 0) { if (printf(\".ok(\") < 0) { return -1; } if (" + cCall(okK, "v.u.ok") + " < 0) { return -1; } return printf(\")\"); }");
+                outLine("    if (v.tag == 0) { if (lt_print_cstr(\".ok(\") < 0) { return -1; } if (" + cCall(okK, "v.u.ok") + " < 0) { return -1; } return lt_print_char(')'); }");
             }
             if errK == frontend.VALUE_KIND_UNIT {
-                outLine("    if (v.tag == 1) { (void)v; return printf(\".err\"); }");
+                outLine("    if (v.tag == 1) { (void)v; return lt_print_cstr(\".err\"); }");
             } else {
-                outLine("    if (v.tag == 1) { if (printf(\".err(\") < 0) { return -1; } if (" + cCall(errK, "v.u.err") + " < 0) { return -1; } return printf(\")\"); }");
+                outLine("    if (v.tag == 1) { if (lt_print_cstr(\".err(\") < 0) { return -1; } if (" + cCall(errK, "v.u.err") + " < 0) { return -1; } return lt_print_char(')'); }");
             }
             outLine("    (void)v; return 0;");
             outLine("}");
@@ -1700,10 +1716,10 @@ emitCStructHelpers := fn(kind: String, needCopy: Bool, needPrint: Bool, needEq: 
                 emptyName := frontend.enumCaseNameAt(kind, packEmptyIdx);
                 someName := frontend.enumCaseNameAt(kind, packSomeIdx);
                 outLine("static int " + tag + "_print(" + tag + " v) {");
-                outLine("    if (" + tag + "_tag(v) == INT64_C(" + packEmptyIdx.toText() + ")) { return printf(\"%s\", " + cLiteral.textLiteralCode(dName + "." + emptyName) + "); }");
-                outLine("    if (printf(\"%s\", " + cLiteral.textLiteralCode(dName + "." + someName + "(") + ") < 0) { return -1; }");
+                outLine("    if (" + tag + "_tag(v) == INT64_C(" + packEmptyIdx.toText() + ")) { return lt_print_cstr(" + cLiteral.textLiteralCode(dName + "." + emptyName) + "); }");
+                outLine("    if (lt_print_cstr(" + cLiteral.textLiteralCode(dName + "." + someName + "(") + ") < 0) { return -1; }");
                 outLine("    if (" + cCall(packPayloadKind, tag + "_p_" + packSomeIdx.toText() + "_0(v)") + " < 0) { return -1; }");
-                outLine("    return printf(\")\");");
+                outLine("    return lt_print_char(')');");
                 outLine("}");
             }
             outLine("");
@@ -1840,20 +1856,20 @@ emitCStructHelpers := fn(kind: String, needCopy: Bool, needPrint: Bool, needEq: 
                 cName := frontend.enumCaseNameAt(kind, pci);
                 pc := frontend.enumCasePayloadCount(kind, pci);
                 if pc == 0 {
-                    outLine("        case " + pci.toText() + ": (void)v; return printf(\"%s\", " + cLiteral.textLiteralCode(dName + "." + cName) + ");");
+                    outLine("        case " + pci.toText() + ": (void)v; return lt_print_cstr(" + cLiteral.textLiteralCode(dName + "." + cName) + ");");
                 } else {
                     outLine("        case " + pci.toText() + ": {");
-                    outLine("            if (printf(\"%s\", " + cLiteral.textLiteralCode(dName + "." + cName + "(") + ") < 0) { return -1; }");
+                    outLine("            if (lt_print_cstr(" + cLiteral.textLiteralCode(dName + "." + cName + "(") + ") < 0) { return -1; }");
                     var ppi := 0;
                     loop ppi < pc {
                         if ppi > 0 {
-                            outLine("            if (printf(\", \") < 0) { return -1; }");
+                            outLine("            if (lt_print_cstr(\", \") < 0) { return -1; }");
                         }
                         pk := frontend.enumCasePayloadKind(kind, pci, ppi);
                         outLine("            if (" + cCall(pk, "v.u.c" + pci.toText() + ".f" + ppi.toText()) + " < 0) { return -1; }");
                         ppi = ppi + 1;
                     }
-                    outLine("            return printf(\")\");");
+                    outLine("            return lt_print_char(')');");
                     outLine("        }");
                 }
                 pci = pci + 1;
@@ -1935,37 +1951,37 @@ emitCStructHelpers := fn(kind: String, needCopy: Bool, needPrint: Bool, needEq: 
             if count == 0 {
                 outLine("    (void)v;");
                 emptyTxt := if isAnon { "{}" } else { recName + " {}" };
-                outLine("    return printf(\"%s\", " + cLiteral.textLiteralCode(emptyTxt) + ");");
+                outLine("    return lt_print_cstr(" + cLiteral.textLiteralCode(emptyTxt) + ");");
             } else {
                 openTxt := if isAnon { "{ " } else { recName + " { " };
-                outLine("    if (printf(\"%s\", " + cLiteral.textLiteralCode(openTxt) + ") < 0) { return -1; }");
+                outLine("    if (lt_print_cstr(" + cLiteral.textLiteralCode(openTxt) + ") < 0) { return -1; }");
                 var pi := 0;
                 loop pi < count {
                     comp := frontend.recordComponent(kind, pi);
                     sep := if pi == 0 { "" } else { ", " };
                     keyDisp := if isAnon and not frontend.isSimpleRecordFieldIdent(comp.label) { "\"" + comp.label + "\"" } else { comp.label };
-                    outLine("    if (printf(\"%s\", " + cLiteral.textLiteralCode(sep + keyDisp + " = ") + ") < 0) { return -1; }");
+                    outLine("    if (lt_print_cstr(" + cLiteral.textLiteralCode(sep + keyDisp + " = ") + ") < 0) { return -1; }");
                     outLine("    if (" + cCall(comp.kind, "v." + frontend.cFieldName(comp.prop)) + " < 0) { return -1; }");
                     pi = pi + 1;
                 }
-                outLine("    return printf(\" }\");");
+                outLine("    return lt_print_cstr(\" }\");");
             }
         } else {
-            outLine("    if (printf(\"(\") < 0) { return -1; }");
+            outLine("    if (lt_print_char('(') < 0) { return -1; }");
             var pi := 0;
             loop pi < count {
                 comp := frontend.tupleComponent(kind, pi);
                 sep := if pi == 0 { "" } else { ", " };
                 prefixTxt := if comp.label == "" { sep } else { sep + comp.label + "=" };
                 if prefixTxt =!= "" {
-                    outLine("    if (printf(\"%s\", " + cLiteral.textLiteralCode(prefixTxt) + ") < 0) { return -1; }");
+                    outLine("    if (lt_print_cstr(" + cLiteral.textLiteralCode(prefixTxt) + ") < 0) { return -1; }");
                 }
                 outLine("    if (" + cCall(comp.kind, "v." + frontend.cFieldName(comp.prop)) + " < 0) { return -1; }");
                 pi = pi + 1;
             }
             if count == 0 { outLine("    (void)v;"); }
             ending := if count == 1 { ",)" } else { ")" };
-            outLine("    return printf(" + cLiteral.textLiteralCode(ending) + ");");
+            outLine("    return lt_print_cstr(" + cLiteral.textLiteralCode(ending) + ");");
         }
         outLine("}");
     }
@@ -2335,18 +2351,18 @@ emitCMapHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
     }
     if needPrint {
         outLine("static int " + mTag + "_print(" + mTag + " m) {");
-        outLine("    if (printf(\"{\") < 0) { return -1; }");
+        outLine("    if (lt_print_char('{') < 0) { return -1; }");
         outLine("    bool first = true;");
         outLine("    " + mTag + "_entry *d = " + mTag + "_data(m);");
         outLine("    for (uint32_t i = 0u; i < m.used; i += 1u) {");
         outLine("        if (" + mTag + "_is_dead(m, i)) { continue; }");
-        outLine("        if (!first && printf(\", \") < 0) { return -1; }");
+        outLine("        if (!first && lt_print_cstr(\", \") < 0) { return -1; }");
         outLine("        first = false;");
         outLine("        if (" + cCall(kKind, "d[i].key") + " < 0) { return -1; }");
-        outLine("        if (printf(\": \") < 0) { return -1; }");
+        outLine("        if (lt_print_cstr(\": \") < 0) { return -1; }");
         outLine("        if (" + cCall(vKind, "d[i].val") + " < 0) { return -1; }");
         outLine("    }");
-        outLine("    return printf(\"}\");");
+        outLine("    return lt_print_char('}');");
         outLine("}");
     }
     outLine("");
@@ -2597,16 +2613,16 @@ emitCSetHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
     }
     if needPrint {
         outLine("static int " + sTag + "_print(" + sTag + " s) {");
-        outLine("    if (printf(\"{\") < 0) { return -1; }");
+        outLine("    if (lt_print_char('{') < 0) { return -1; }");
         outLine("    bool first = true;");
         outLine("    " + eType + " *d = " + sTag + "_data(s);");
         outLine("    for (uint32_t i = 0u; i < s.used; i += 1u) {");
         outLine("        if (" + sTag + "_is_dead(s, i)) { continue; }");
-        outLine("        if (!first && printf(\", \") < 0) { return -1; }");
+        outLine("        if (!first && lt_print_cstr(\", \") < 0) { return -1; }");
         outLine("        first = false;");
         outLine("        if (" + cCall(eKind, "d[i]") + " < 0) { return -1; }");
         outLine("    }");
-        outLine("    return printf(\"}\");");
+        outLine("    return lt_print_char('}');");
         outLine("}");
     }
     outLine("");
@@ -2660,7 +2676,7 @@ emitCRcHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrint
     }
     if hasGet {
         outLine("LT_INLINE " + eType + " " + rTag + "_get(" + rTag + " r) {");
-        outLine("    if (r.box == NULL) { fprintf(stderr, \"NullPointerPanic: Rc.get on empty Rc\\n\"); exit(1); }");
+        outLine("    if (r.box == NULL) { lt_panic_cstr(\"NullPointerPanic: Rc.get on empty Rc\\n\"); }");
         if ops.copyFn =!= "" {
             outLine("    return " + ops.copyFn + "(*((const " + eType + " *)r.box));");
         } else {
@@ -2699,10 +2715,10 @@ emitCRcHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrint
     }
     if needPrint {
         outLine("static int " + rTag + "_print(" + rTag + " r) {");
-        outLine("    if (r.box == NULL) { return printf(\"Rc(empty)\"); }");
-        outLine("    if (printf(\"Rc(\") < 0) { return -1; }");
+        outLine("    if (r.box == NULL) { return lt_print_cstr(\"Rc(empty)\"); }");
+        outLine("    if (lt_print_cstr(\"Rc(\") < 0) { return -1; }");
         outLine("    if (" + cCall(eKind, "*((const " + eType + " *)r.box)") + " < 0) { return -1; }");
-        outLine("    return printf(\")\");");
+        outLine("    return lt_print_char(')');");
         outLine("}");
     }
 };
@@ -3016,13 +3032,13 @@ emitCSliceHelpers := fn(kind: String, calls: Set<String>, needPrint: Bool, confi
     }
     if needPrint {
         outLine("static int " + vTag + "_print(" + vTag + " s) {");
-        outLine("    if (putchar('[') == EOF) { return -1; }");
+        outLine("    if (lt_print_char('[') < 0) { return -1; }");
         outLine("    for (int64_t i = 0; i < s.len; i += 1) {");
-        outLine("        if (i > 0 && printf(\", \") < 0) { return -1; }");
+        outLine("        if (i > 0 && lt_print_cstr(\", \") < 0) { return -1; }");
         pElemExpr := if isSubByte { vTag + "_get_elem(s, i)" } else { "s.data[i]" };
         outLine("        if (" + cCall(eKind, pElemExpr) + " < 0) { return -1; }");
         outLine("    }");
-        outLine("    return putchar(']') == EOF ? -1 : 0;");
+        outLine("    return lt_print_char(']') < 0 ? -1 : 0;");
         outLine("}");
     }
     outLine("");
@@ -3402,12 +3418,12 @@ emitCSimdHelpers := fn(kind: String, calls: Set<String>, needPrint: Bool, config
     }
     if needPrint {
         outLine("static int " + tag + "_print(" + tag + " v) {");
-        outLine("    if (printf(\"Simd(\") < 0) { return -1; }");
+        outLine("    if (lt_print_cstr(\"Simd(\") < 0) { return -1; }");
         outLine("    for (int i = 0; i < " + nTxt + "; i += 1) {");
-        outLine("        if (i > 0 && printf(\", \") < 0) { return -1; }");
+        outLine("        if (i > 0 && lt_print_cstr(\", \") < 0) { return -1; }");
         outLine("        if (" + cCall(eKind, "v.lanes[i]") + " < 0) { return -1; }");
         outLine("    }");
-        outLine("    return printf(\")\") < 0 ? -1 : 0;");
+        outLine("    return lt_print_char(')') < 0 ? -1 : 0;");
         outLine("}");
     }
     outLine("");
@@ -3649,7 +3665,9 @@ emitCSoaHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPrin
     }
     if needPrint {
         outLine("static int " + tag + "_print(" + tag + " s) {");
-        outLine("    return printf(\"SoA(len=%\" PRIu32 \")\", s.len) < 0 ? -1 : 0;");
+        outLine("    if (lt_print_cstr(\"SoA(len=\") < 0) { return -1; }");
+        outLine("    if (lt_print_u64((uint64_t)s.len) < 0) { return -1; }");
+        outLine("    return lt_print_char(')') < 0 ? -1 : 0;");
         outLine("}");
     }
     outLine("");
@@ -3936,20 +3954,20 @@ emitCListTagHelpers := fn(tag: String, elemKind: String, calls: Set<String>, nee
     if needPrint {
         outLine("static int " + lType + "_print(" + lType + " xs) {");
         outLine("    int64_t n = " + lType + "_len(xs);");
-        outLine("    if (printf(\"[\") < 0) { return -1; }");
+        outLine("    if (lt_print_char('[') < 0) { return -1; }");
         outLine("    for (int64_t i = 0; i < n; i += 1) {");
-        outLine("        if (i > 0 && printf(\", \") < 0) { return -1; }");
-        elemPrint := if tag == "i64" or tag == "i32" or tag == "i16" or tag == "i8" or tag == "i4" or tag == "i2" or tag == "i1" { "printf(\"%\" PRId64, (int64_t)xs.data[i])" }
-        else if tag == "u64" or tag == "u32" or tag == "u16" or tag == "u8" or tag == "u4" or tag == "u2" or tag == "u1" { "printf(\"%\" PRIu64, (uint64_t)xs.data[i])" }
+        outLine("        if (i > 0 && lt_print_cstr(\", \") < 0) { return -1; }");
+        elemPrint := if tag == "i64" or tag == "i32" or tag == "i16" or tag == "i8" or tag == "i4" or tag == "i2" or tag == "i1" { "lt_print_i64((int64_t)xs.data[i])" }
+        else if tag == "u64" or tag == "u32" or tag == "u16" or tag == "u8" or tag == "u4" or tag == "u2" or tag == "u1" { "lt_print_u64((uint64_t)xs.data[i])" }
         else if tag == "f64" or tag == "f32" { "lt_print_float((double)xs.data[i])" }
         else if tag == "f8" { "lt_print_float(lt_f8_to_f64(xs.data[i]))" }
         else if tag == "f16" { "lt_print_float(lt_f16_to_f64(xs.data[i]))" }
-        else if tag == "bool" { "printf(\"%s\", xs.data[i] ? \"true\" : \"false\")" }
+        else if tag == "bool" { "lt_print_cstr(xs.data[i] ? \"true\" : \"false\")" }
         else if tag == "str" { "lt_print_str(xs.data[i])" }
         else { tag + "_print(xs.data[i])" };
         outLine("        if (" + elemPrint + " < 0) { return -1; }");
         outLine("    }");
-        outLine("    return printf(\"]\");");
+        outLine("    return lt_print_char(']');");
         outLine("}");
     }
     outLine("");
@@ -4199,15 +4217,15 @@ emitCArrayHelpers := fn(kind: String, calls: Set<String>, needCopy: Bool, needPr
         outLine("static int " + aTag + "_print(" + aTag + " xs) {");
         if ext == 0 {
             outLine("    (void)xs;");
-            outLine("    return printf(\"[]\");");
+            outLine("    return lt_print_cstr(\"[]\");");
         } else {
             elemExpr := if isSubByte { aTag + "_get_raw(xs, i)" } else { "xs.data[i]" };
-            outLine("    if (printf(\"[\") < 0) { return -1; }");
+            outLine("    if (lt_print_char('[') < 0) { return -1; }");
             outLine("    for (int64_t i = 0; i < " + extStr + "; i += 1) {");
-            outLine("        if (i > 0 && printf(\", \") < 0) { return -1; }");
+            outLine("        if (i > 0 && lt_print_cstr(\", \") < 0) { return -1; }");
             outLine("        if (" + cCall(elKind, elemExpr) + " < 0) { return -1; }");
             outLine("    }");
-            outLine("    return printf(\"]\");");
+            outLine("    return lt_print_char(']');");
         }
         outLine("}");
     }
@@ -4242,24 +4260,30 @@ emitIntArithmeticHelpers := fn(calls: Set<String>, source: String, prefix: Strin
         namePrefix := if prefix == "" { "" } else { prefix + ":" };
         outLine("static const size_t lt_int_lines[] = {" + frontend.lineStartCodes(source) + "};");
         outLine("static const char *lt_int_source = " + cLiteral.textLiteralCode(namePrefix) + ";");
+        outLine("static LT_COLD _Noreturn void lt_fault(const char *category, size_t at, const char *message) {");
+        outLine("    size_t line = 0;");
+        outLine("    while (line + 1 < sizeof(lt_int_lines) / sizeof(lt_int_lines[0]) && lt_int_lines[line + 1] <= at) { line += 1; }");
+        outLine("    char msg[512]; size_t pos = 0u; char nb[24]; size_t nl = 0u;");
+        outLine("    nl = lt_int_source != NULL ? lt_strlen(lt_int_source) : 0u;");
+        outLine("    if (nl > 192u) { nl = 192u; }");
+        outLine("    if (nl > 0u) { lt_memcpy(msg + pos, lt_int_source, nl); pos += nl; }");
+        outLine("    nl = lt_u64_to_str((uint64_t)(line + 1u), nb); lt_memcpy(msg + pos, nb, nl); pos += nl;");
+        outLine("    msg[pos++] = ':';");
+        outLine("    nl = lt_u64_to_str((uint64_t)(at - lt_int_lines[line] + 1u), nb); lt_memcpy(msg + pos, nb, nl); pos += nl;");
+        outLine("    msg[pos++] = ':'; msg[pos++] = ' ';");
+        outLine("    nl = category != NULL ? lt_strlen(category) : 0u; if (nl > 64u) { nl = 64u; }");
+        outLine("    if (nl > 0u) { lt_memcpy(msg + pos, category, nl); pos += nl; }");
+        outLine("    msg[pos++] = ':'; msg[pos++] = ' ';");
+        outLine("    nl = message != NULL ? lt_strlen(message) : 0u; if (nl > 511u - pos) { nl = 511u - pos; }");
+        outLine("    if (nl > 0u) { lt_memcpy(msg + pos, message, nl); pos += nl; }");
+        outLine("    msg[pos++] = '\\n';");
+        outLine("    lt_host_panic(msg, pos);");
+        outLine("}");
         if usesBounds {
-            outLine("static LT_COLD _Noreturn void lt_fault(const char *category, size_t at, const char *message) {");
-            outLine("    size_t line = 0;");
-            outLine("    while (line + 1 < sizeof(lt_int_lines) / sizeof(lt_int_lines[0]) && lt_int_lines[line + 1] <= at) { line += 1; }");
-            outLine("    fprintf(stderr, \"%s%zu:%zu: %s: %s\\n\", lt_int_source, line + 1, at - lt_int_lines[line] + 1, category, message);");
-            outLine("    exit(1);");
-            outLine("}");
             outLine("static LT_COLD _Noreturn void lt_bound_fault(size_t at, const char *message) { lt_fault(\"BoundPanic\", at, message); }");
-            if usesArith {
-                outLine("static LT_COLD _Noreturn void lt_int_fault(size_t at, const char *message) { lt_fault(\"ArithmeticPanic\", at, message); }");
-            }
-        } else {
-            outLine("static LT_COLD _Noreturn void lt_int_fault(size_t at, const char *message) {");
-            outLine("    size_t line = 0;");
-            outLine("    while (line + 1 < sizeof(lt_int_lines) / sizeof(lt_int_lines[0]) && lt_int_lines[line + 1] <= at) { line += 1; }");
-            outLine("    fprintf(stderr, \"%s%zu:%zu: ArithmeticPanic: %s\\n\", lt_int_source, line + 1, at - lt_int_lines[line] + 1, message);");
-            outLine("    exit(1);");
-            outLine("}");
+        }
+        if usesArith {
+            outLine("static LT_COLD _Noreturn void lt_int_fault(size_t at, const char *message) { lt_fault(\"ArithmeticPanic\", at, message); }");
         }
         if config.checkArithmetic and (usesIntHelper(calls, "lt_checked_narrow_int(") or usesIntHelper(calls, "lt_checked_narrow_uint(") or usesIntHelper(calls, "lt_cast_i2u(") or usesIntHelper(calls, "lt_cast_u2i(") or usesIntHelper(calls, "lt_trunc_f64_to_int(") or usesIntHelper(calls, "lt_trunc_f64_to_uint(")) {
             outLine("static LT_COLD _Noreturn void lt_int_range_fault(size_t at, const char *name) {");
@@ -4898,7 +4922,7 @@ emitFloatOutputHelpers := fn(needPrint: Bool): Unit {
         outLine("static int lt_print_float(double value) {");
         outLine("    char text[64];");
         outLine("    if (!lt_f64_to_str(value, text)) return -1;");
-        outLine("    return printf(\"%s\", text);");
+        outLine("    return lt_print_cstr(text);");
         outLine("}");
     }
 }
@@ -5954,8 +5978,7 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
                 outLine(indent + "(void)(" + code + ");");
             }
         } else if item.kind == .Unreachable {
-            outLine(indent + "fprintf(stderr, \"unreachable loop completion\\n\");");
-            outLine(indent + "exit(1);");
+            outLine(indent + "lt_panic_cstr(\"unreachable loop completion\\n\");");
         } else if item.kind == .Break or item.kind == .Continue {
             topLD := if loopOwnedDepths.length() > 0 { loopOwnedDepths[loopOwnedDepths.length() - 1] } else { blockDepth };
             bDrop := buildScopeDropStmt(scopeOwned, topLD);
@@ -6285,7 +6308,7 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
                     mdi = mdi - 1;
                 }
             }
-            if item.kind == .End { outLine(indent + "if (printf(\"\\n\") < 0) { " + failAction + " }"); }
+            if item.kind == .End { outLine(indent + "if (lt_print_char('\\n') < 0) { " + failAction + " }"); }
             count = 0;
             mut writes.clear();
             mut multiOutputDrops.clear();
@@ -6311,7 +6334,7 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
                 if not isCBorrowableCLval(code) and frontend.cDropFnForKind(argKind) =!= "" {
                     mut multiOutputDrops.pushBack((tmp = temp, kind = argKind));
                 }
-                mut writes.append(indent + "if (printf(\" \") < 0) { " + failAction + " }\n");
+                mut writes.append(indent + "if (lt_print_char(' ') < 0) { " + failAction + " }\n");
                 mut writes.append(outputWriteCode(argKind, if argKind == frontend.VALUE_KIND_UNIT or argKind == frontend.VALUE_KIND_NEVER { "0" } else { temp }, indent, failAction));
             }
             count = count + 1;
@@ -6488,7 +6511,7 @@ emitOneCFunction := fn(reachable: frontend.Items, startIndex: Int, total: Int, h
             outLine("    " + cCtxTag + " lt_ctx_default_buf;");
             outLine("    if (lite_ctx == NULL) { lt_ctx_default_buf = (" + cCtxTag + ")" + cleanDefInit + "; lite_ctx = &lt_ctx_default_buf; }");
         } else {
-            outLine("    if (lite_ctx == NULL) { fprintf(stderr, \"ContextPanic: null context pointer passed to function without ambient defaults\\n\"); exit(1); }");
+            outLine("    if (lite_ctx == NULL) { lt_panic_cstr(\"ContextPanic: null context pointer passed to function without ambient defaults\\n\"); }");
         }
     }
     mut restrictSliceParams: Set<String>;
@@ -7731,18 +7754,10 @@ emitCProcessBuiltinHelpers := fn(calls: Set<String>): Unit {
 /** Emits C11 `core/time`, `core/crypto.randomBytes`, and `core/process.run`/`runBytes` helpers. */
 emitCProcessSpawnAndTimeHelpers := fn(calls: Set<String>): Unit {
     if usesIntHelper(calls, "lite$timeMonotonicNs(") {
-        outLine("static int64_t lt_time_monotonic_ns(void) {");
-        outLine("    struct timespec ts;");
-        outLine("    clock_gettime(CLOCK_MONOTONIC, &ts);");
-        outLine("    return (int64_t)ts.tv_sec * INT64_C(1000000000) + (int64_t)ts.tv_nsec;");
-        outLine("}");
+        outLine("static int64_t lt_time_monotonic_ns(void) { return lt_host_clock_ns(false); }");
     }
     if usesIntHelper(calls, "lite$timeEpochNs(") {
-        outLine("static int64_t lt_time_epoch_ns(void) {");
-        outLine("    struct timespec ts;");
-        outLine("    clock_gettime(CLOCK_REALTIME, &ts);");
-        outLine("    return (int64_t)ts.tv_sec * INT64_C(1000000000) + (int64_t)ts.tv_nsec;");
-        outLine("}");
+        outLine("static int64_t lt_time_epoch_ns(void) { return lt_host_clock_ns(true); }");
     }
     if usesIntHelper(calls, "lite$timeSleepMs(") {
         outLine("static void lt_time_sleep_ms(int64_t ms) {");
@@ -8609,7 +8624,7 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
     }
     if usesIntHelper(calls, "lt_c_text_skip_while(") {
         outLine("static int64_t lt_c_text_skip_while(lt_str s, int64_t start, bool spaces) {");
-        outLine("    if (start < 0) { fprintf(stderr, \"BoundPanic: textAt index outside text\\n\"); exit(1); }");
+        outLine("    if (start < 0) { lt_panic_cstr(\"BoundPanic: textAt index outside text\\n\"); }");
         outLine("    size_t sbl = lt_str_byte_len(s);");
         outLine("    int64_t known = lt_str_cp_len_known(s);");
         outLine("    if (known == (int64_t)sbl) {");
@@ -10748,29 +10763,34 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     usesBoxAlloc := usesIntHelper(calls, "lt_box_alloc(") or hasAnyRc;
     usesHeap := hasAnyList or hasAnySoa or hasHoistedFns or hasFnTypes or hasInputArgs or usesBoxAlloc or usesIntHelper(calls, "calloc(");
     usesRuntimeCtx := usesArena or usesHeap or needStrFromCstr or needStrFromBuf;
+    hasFloatNicheEnum := orderedHasFloatNicheEnum(orderedEntries, config);
+    needHostExit := hasFnCtxParams or hasFloatNicheEnum or usesAnyListBounds(calls, config) or usesIntDivision(calls) or usesStringConcat(calls) or usesIntArithmetic(calls) or usesUncheckedInt(calls) or usesUncheckedFloat(calls) or usesSimdArith(calls) or floatValues or hasUnreachable or hasExit or usesTextPrimitives(calls) or hasInput or hasAnyList or hasPosixHost or hasUnicodeHost or hasSoftBuiltins or hasHoistedFns or hasExtraCanvas or usesRuntimeCtx or usesIntHelper(calls, "calloc(");
     if hasPosixHost or usesRuntimeCtx {
+        outLine("#if !defined(__wasm__)");
         outLine("#if defined(__APPLE__)");
         outLine("#define _DARWIN_C_SOURCE");
         outLine("#else");
         outLine("#define _DEFAULT_SOURCE");
         outLine("#define _XOPEN_SOURCE 700");
         outLine("#endif");
+        outLine("#endif");
     }
     if hasExtraCanvas {
         outLine("/* LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics */");
     }
-    hasFloatNicheEnum := orderedHasFloatNicheEnum(orderedEntries, config);
+    outLine("#if !defined(__wasm__)");
     outLine("#include <stdio.h>");
-    if hasFnCtxParams or hasFloatNicheEnum or usesAnyListBounds(calls, config) or usesIntDivision(calls) or usesStringConcat(calls) or usesIntArithmetic(calls) or floatValues or hasUnreachable or hasExit or usesTextPrimitives(calls) or hasInput or hasAnyList or hasPosixHost or hasUnicodeHost or hasSoftBuiltins or hasHoistedFns or hasExtraCanvas or usesRuntimeCtx or usesIntHelper(calls, "calloc(") { outLine("#include <stdlib.h>"); }
+    if needHostExit { outLine("#include <stdlib.h>"); }
     if hasPosixHost { outLine("#include <errno.h>"); }
-    outLine("#include <inttypes.h>");
+    if hasPosixHost or usesRuntimeCtx { outLine("#include <inttypes.h>"); }
+    if hasPosixHost or usesCIoSoft(calls) {
+        outLine("#include <string.h>");
+    }
+    outLine("#endif");
     outLine("#include <stdint.h>");
     outLine("#include <stdbool.h>");
     outLine("#include <stddef.h>");
     outLine("#include <stdalign.h>");
-    if hasPosixHost or usesCIoSoft(calls) {
-        outLine("#include <string.h>");
-    }
     var hasStrMapOrSet := false;
     var hasAnyPackedStruct := false;
     loop orderedEntries as oe {
@@ -10967,16 +10987,85 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("    return h ^ (h >> 33);");
         outLine("}");
     }
+    outLine("LT_INLINE size_t lt_u64_to_str(uint64_t v, char *out) {");
+    outLine("    char rev[24]; size_t n = 0u;");
+    outLine("    do { rev[n++] = (char)('0' + (v % UINT64_C(10))); v /= UINT64_C(10); } while (v > 0u);");
+    outLine("    for (size_t i = 0u; i < n; i += 1u) { out[i] = rev[n - 1u - i]; }");
+    outLine("    out[n] = '\\0'; return n;");
+    outLine("}");
+    outLine("LT_INLINE size_t lt_i64_to_str(int64_t v, char *out) {");
+    outLine("    size_t pos = 0u; uint64_t mag = (uint64_t)v;");
+    outLine("    if (v < 0) { out[pos++] = '-'; mag = UINT64_C(0) - mag; }");
+    outLine("    return pos + lt_u64_to_str(mag, out + pos);");
+    outLine("}");
+    outLine("#if defined(__wasm32__) || defined(__wasm64__)");
+    outLine("#define LT_WASM_IMPORT(name) __attribute__((import_module(\"env\"), import_name(name)))");
+    outLine("#else");
+    outLine("#define LT_WASM_IMPORT(name)");
+    outLine("#endif");
+    outLine("#if defined(__wasm__)");
+    outLine("extern int32_t lt_wasm_write(int32_t fd, const void *ptr, uint32_t len) LT_WASM_IMPORT(\"lt_wasm_write\");");
+    outLine("LT_INLINE int lt_host_write(int fd, const void *ptr, size_t len) {");
+    outLine("    if (len == 0u) { return 0; }");
+    outLine("    return lt_wasm_write((int32_t)fd, ptr, (uint32_t)len) < 0 ? -1 : 0;");
+    outLine("}");
+    outLine("LT_INLINE void lt_host_flush(int fd) { (void)fd; }");
+    outLine("#else");
+    outLine("LT_INLINE int lt_host_write(int fd, const void *ptr, size_t len) {");
+    outLine("    if (len == 0u) { return 0; }");
+    outLine("    FILE *f = (fd == 2) ? stderr : stdout;");
+    outLine("    return fwrite(ptr, 1u, len, f) == len ? 0 : -1;");
+    outLine("}");
+    outLine("LT_INLINE void lt_host_flush(int fd) { (void)fflush((fd == 2) ? stderr : stdout); }");
+    outLine("#endif");
+    if hasInput {
+        outLine("#if defined(__wasm__)");
+        outLine("extern int32_t lt_wasm_read(int32_t fd, void *ptr, uint32_t cap) LT_WASM_IMPORT(\"lt_wasm_read\");");
+        outLine("LT_INLINE int64_t lt_host_read(int fd, void *ptr, size_t cap) {");
+        outLine("    if (cap == 0u) { return 0; }");
+        outLine("    return (int64_t)lt_wasm_read((int32_t)fd, ptr, (uint32_t)cap);");
+        outLine("}");
+        outLine("#else");
+        outLine("LT_INLINE int64_t lt_host_read(int fd, void *ptr, size_t cap) {");
+        outLine("    (void)fd;");
+        outLine("    if (cap == 0u) { return 0; }");
+        outLine("    return (int64_t)fread(ptr, 1u, cap, stdin);");
+        outLine("}");
+        outLine("#endif");
+    }
+    if needHostExit {
+        outLine("#if defined(__wasm__)");
+        outLine("extern void lt_wasm_exit(int32_t code) LT_WASM_IMPORT(\"lt_wasm_exit\");");
+        outLine("extern void lt_wasm_panic(const void *ptr, uint32_t len) LT_WASM_IMPORT(\"lt_wasm_panic\");");
+        outLine("LT_INLINE _Noreturn void lt_host_exit(int code) { lt_wasm_exit((int32_t)code); __builtin_trap(); }");
+        outLine("LT_INLINE _Noreturn void lt_host_panic(const void *ptr, size_t len) { lt_wasm_panic(ptr, (uint32_t)len); __builtin_trap(); }");
+        outLine("#else");
+        outLine("LT_INLINE _Noreturn void lt_host_exit(int code) { fflush(stdout); fflush(stderr); exit(code); }");
+        outLine("LT_INLINE _Noreturn void lt_host_panic(const void *ptr, size_t len) {");
+        outLine("    fflush(stdout);");
+        outLine("    if (len > 0u && ptr != NULL) { (void)fwrite(ptr, 1u, len, stderr); }");
+        outLine("    fflush(stderr);");
+        outLine("    exit(1);");
+        outLine("}");
+        outLine("#endif");
+        outLine("LT_INLINE _Noreturn void lt_panic_cstr(const char *msg) { lt_host_panic(msg, msg != NULL ? lt_strlen(msg) : 0u); }");
+    }
+    outLine("LT_INLINE int lt_print_cstr(const char *s) { return (s != NULL) ? lt_host_write(1, s, lt_strlen(s)) : 0; }");
+    outLine("LT_INLINE int lt_print_char(char c) { return lt_host_write(1, &c, 1u); }");
+    outLine("LT_INLINE int lt_print_i64(int64_t v) { char b[32]; size_t n = lt_i64_to_str(v, b); return lt_host_write(1, b, n); }");
+    outLine("LT_INLINE int lt_print_u64(uint64_t v) { char b[32]; size_t n = lt_u64_to_str(v, b); return lt_host_write(1, b, n); }");
     outLine("LT_INLINE int lt_print_str(lt_str s) {");
     outLine("    size_t bl = lt_str_byte_len(s);");
     outLine("    if (bl == 0u) { return 0; }");
-    outLine("    return fwrite(lt_str_data(&s), 1u, bl, stdout) == bl ? 0 : -1;");
+    outLine("    return lt_host_write(1, lt_str_data(&s), bl);");
     outLine("}");
     if hasPosixHost {
+        outLine("#if !defined(__wasm__)");
         outLine("#include <fcntl.h>");
         outLine("#include <unistd.h>");
         outLine("#include <sys/stat.h>");
         outLine("#include <dirent.h>");
+        outLine("#endif");
     }
     if usesRuntimeCtx {
         outLine("#if !defined(LITE_ALLOC_SYSTEM)");
@@ -10992,13 +11081,33 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("#endif");
         outLine("#endif");
     }
-    if usesTimeBuiltins(calls) or usesProcessSpawnBuiltins(calls) or hasExtraCanvas { outLine("#include <time.h>"); }
+    needTimeClock := usesIntHelper(calls, "lite$timeMonotonicNs(") or usesIntHelper(calls, "lite$timeEpochNs(");
+    if usesTimeBuiltins(calls) or usesProcessSpawnBuiltins(calls) or hasExtraCanvas {
+        outLine("#if !defined(__wasm__)");
+        outLine("#include <time.h>");
+        outLine("#endif");
+    }
+    if needTimeClock {
+        outLine("#if defined(__wasm__)");
+        outLine("extern int64_t lt_wasm_clock_ns(int32_t realtime) LT_WASM_IMPORT(\"lt_wasm_clock_ns\");");
+        outLine("LT_INLINE int64_t lt_host_clock_ns(bool realtime) { return lt_wasm_clock_ns(realtime ? 1 : 0); }");
+        outLine("#else");
+        outLine("LT_INLINE int64_t lt_host_clock_ns(bool realtime) {");
+        outLine("    struct timespec ts;");
+        outLine("    clock_gettime(realtime ? CLOCK_REALTIME : CLOCK_MONOTONIC, &ts);");
+        outLine("    return (int64_t)ts.tv_sec * INT64_C(1000000000) + (int64_t)ts.tv_nsec;");
+        outLine("}");
+        outLine("#endif");
+    }
     if usesProcessSpawnBuiltins(calls) or usesIntHelper(calls, "lite$extPoolRunJson(") {
+        outLine("#if !defined(__wasm__)");
         outLine("#include <signal.h>");
         outLine("#include <poll.h>");
         outLine("#include <sys/wait.h>");
+        outLine("#endif");
     }
     if hasExtraCanvas {
+        outLine("#if !defined(__wasm__)");
         outLine("#include <sys/resource.h>");
         outLine("#if defined(__APPLE__)");
         outLine("#include <mach/mach.h>");
@@ -11007,6 +11116,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("#include <objc/runtime.h>");
         outLine("#include <objc/message.h>");
         outLine("#include <CoreGraphics/CoreGraphics.h>");
+        outLine("#endif");
         outLine("#endif");
     }
     if floatValues {
@@ -11024,7 +11134,6 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("#endif");
     }
     needFloatOut := floatOutput or hasFloatToText or hasFloat32ToText;
-    needIntFmt := usesIntHelper(calls, "lt_c_int_text(") or usesIntHelper(calls, "lite$unicodeFromCodePoints(") or usesIntHelper(calls, "lt_c_utf8_decode_strict(") or needFloatOut;
     needIntParse := hasInputInt or usesIntHelper(calls, "lt_c_text_to_int(");
     needQsort := usesIntHelper(calls, "lite$fileListDir(");
     needFloatParse := floatLiterals or float32Literals or float8Literals or float16Literals or hasInputFloat;
@@ -11034,19 +11143,6 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     needSqrt := floatValues and usesHelperPrefix(calls, "lt_simd_");
     needFma := usesIntHelper(calls, "lt_fma_f64(") or usesIntHelper(calls, "lt_ufma_f64(") or usesIntHelper(calls, "lt_fma_f32(") or usesIntHelper(calls, "lt_ufma_f32(") or usesIntHelper(calls, "lt_fma_f16(") or usesIntHelper(calls, "lt_ufma_f16(") or usesIntHelper(calls, "lt_fma_f8(") or usesIntHelper(calls, "lt_ufma_f8(") or needPow or needSqrt or (floatValues and usesHelperPrefix(calls, "lt_simd_"));
     needMathBasic := hasFloatNicheEnum or usesFloatArithmetic(calls) or float8Values or float16Values or hasInputFloat or hasExtraCanvas or floatValues or usesIntHelper(calls, "lt_trunc_f64_to_int(") or usesIntHelper(calls, "lt_trunc_f64_to_uint(") or usesHelperPrefix(calls, "lt_utrunc_") or usesHelperPrefix(calls, "lt_ufma_") or (floatValues and usesHelperPrefix(calls, "lt_simd_")) or usesIntHelper(calls, "lt_f32_from_bits(") or usesIntHelper(calls, "lt_f32_ufrom_bits(") or usesIntHelper(calls, "lt_f64_from_bits(") or usesIntHelper(calls, "lt_f64_ufrom_bits(") or usesIntHelper(calls, "lt_ffi_finite_f64(") or usesIntHelper(calls, "lt_ffi_finite_f32(") or usesIntHelper(calls, "lt_f64_to_f32_checked(") or needBigInt or needFma or needPow or needSin or needSqrt;
-    if needIntFmt {
-        outLine("LT_INLINE size_t lt_u64_to_str(uint64_t v, char *out) {");
-        outLine("    char rev[24]; size_t n = 0u;");
-        outLine("    do { rev[n++] = (char)('0' + (v % UINT64_C(10))); v /= UINT64_C(10); } while (v > 0u);");
-        outLine("    for (size_t i = 0u; i < n; i += 1u) { out[i] = rev[n - 1u - i]; }");
-        outLine("    out[n] = '\\0'; return n;");
-        outLine("}");
-        outLine("LT_INLINE size_t lt_i64_to_str(int64_t v, char *out) {");
-        outLine("    size_t pos = 0u; uint64_t mag = (uint64_t)v;");
-        outLine("    if (v < 0) { out[pos++] = '-'; mag = UINT64_C(0) - mag; }");
-        outLine("    return pos + lt_u64_to_str(mag, out + pos);");
-        outLine("}");
-    }
     if needIntParse {
         outLine("LT_INLINE bool lt_str_to_i64(const char *s, size_t len, int64_t *out) {");
         outLine("    if (s == NULL || len == 0u) { return false; }");
@@ -11416,7 +11512,14 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     if floatLiterals { outLine("static double lt_float_literal(const char *text) { return lt_str_to_f64(text, NULL); }"); }
     if float32Literals { outLine("static float lt_float32_literal(const char *text) { return lt_str_to_f32(text, NULL); }"); }
     if needFloatOut { emitFloatOutputHelpers(floatOutput); }
-    if hasReportError { outLine("static void lt_report_error(lt_str text) { fprintf(stderr, \"%s\\n\", lt_text_cstr(text)); }"); }
+    if hasReportError {
+        outLine("static void lt_report_error(lt_str text) {");
+        outLine("    size_t bl = lt_str_byte_len(text);");
+        outLine("    if (bl > 0u) { (void)lt_host_write(2, lt_str_data(&text), bl); }");
+        outLine("    (void)lt_host_write(2, \"\\n\", 1u);");
+        outLine("    lt_host_flush(2);");
+        outLine("}");
+    }
     if usesRuntimeCtx {
         outLine("#ifndef LT_UNLIKELY");
         outLine("#if defined(__GNUC__) || defined(__clang__)");
@@ -11439,7 +11542,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("LT_INLINE void *lt_vm_arena_alloc(lt_vm_arena *a, size_t align, size_t n) {");
         outLine("    size_t hdr = (sizeof(lt_vm_sys_node) + (align > 16u ? align : 16u) - 1u) & ~((align > 16u ? align : 16u) - 1u);");
         outLine("    char *raw = malloc(hdr + n);");
-        outLine("    if (raw == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("    if (raw == NULL) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("    lt_vm_sys_node *node = (lt_vm_sys_node *)raw;");
         outLine("    node->prev = a->head; node->size = n; a->head = node;");
         outLine("    a->live_bytes += n;");
@@ -11515,9 +11618,9 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("            if (new_com > seg->reserve) { new_com = seg->reserve; }");
         outLine("#if defined(__wasm__)");
         outLine("#elif defined(_WIN32)");
-        outLine("            if (VirtualAlloc((char *)seg + seg->committed, new_com - seg->committed, MEM_COMMIT, PAGE_READWRITE) == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("            if (VirtualAlloc((char *)seg + seg->committed, new_com - seg->committed, MEM_COMMIT, PAGE_READWRITE) == NULL) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("#elif defined(__unix__) || defined(__APPLE__)");
-        outLine("            if (mprotect((char *)seg + seg->committed, new_com - seg->committed, PROT_READ | PROT_WRITE) != 0) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("            if (mprotect((char *)seg + seg->committed, new_com - seg->committed, PROT_READ | PROT_WRITE) != 0) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("#endif");
         outLine("            seg->committed = new_com;");
         outLine("            seg->pos = need;");
@@ -11545,20 +11648,20 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("    }");
         outLine("    if (mem == NULL) {");
         outLine("        mem = (char *)lt_host_mem_grow(wasm_pages);");
-        outLine("        if (mem == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("        if (mem == NULL) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("    }");
         outLine("#elif defined(_WIN32)");
         outLine("    char *mem = (char *)VirtualAlloc(NULL, reserve, MEM_RESERVE, PAGE_NOACCESS);");
-        outLine("    if (mem == NULL || VirtualAlloc(mem, init_com, MEM_COMMIT, PAGE_READWRITE) == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("    if (mem == NULL || VirtualAlloc(mem, init_com, MEM_COMMIT, PAGE_READWRITE) == NULL) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("#elif defined(__unix__) || defined(__APPLE__)");
         outLine("    void *rmem = mmap(NULL, reserve, PROT_NONE, MAP_PRIVATE | LT_MAP_ANON, -1, 0);");
-        outLine("    if (rmem == MAP_FAILED) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("    if (rmem == MAP_FAILED) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("    char *mem = (char *)rmem;");
-        outLine("    if (mprotect(mem, init_com, PROT_READ | PROT_WRITE) != 0) { munmap(mem, reserve); fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("    if (mprotect(mem, init_com, PROT_READ | PROT_WRITE) != 0) { munmap(mem, reserve); lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("#else");
         outLine("    reserve = init_com;");
         outLine("    char *mem = malloc(init_com);");
-        outLine("    if (mem == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("    if (mem == NULL) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("#endif");
         outLine("    lt_vm_seg *ns = (lt_vm_seg *)mem;");
         outLine("    ns->prev = a->cur; ns->reserve = reserve; ns->committed = init_com; ns->pos = LT_VM_HDR_SZ; ns->prev_base_bytes = prev_base;");
@@ -11665,7 +11768,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("LT_INLINE void *lt_heap_alloc(size_t n) {");
         outLine("    size_t req = n > 0u ? n : 1u;");
         outLine("    char *raw = malloc(sizeof(lt_sys_blk_hdr) + req);");
-        outLine("    if (raw == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("    if (raw == NULL) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("    lt_sys_blk_hdr *hdr = (lt_sys_blk_hdr *)raw;");
         outLine("    hdr->size = req; hdr->pad = 0u;");
         outLine("    lt_tl_ctx.heap_allocs += 1;");
@@ -11685,7 +11788,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("    lt_sys_blk_hdr *hdr = ((lt_sys_blk_hdr *)p) - 1;");
         outLine("    size_t cur = hdr->size;");
         outLine("    char *nb = realloc(hdr, sizeof(lt_sys_blk_hdr) + new_n);");
-        outLine("    if (nb == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("    if (nb == NULL) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("    hdr = (lt_sys_blk_hdr *)nb; hdr->size = new_n;");
         outLine("    lt_tl_ctx.live_bytes += (int64_t)new_n - (int64_t)cur;");
         outLine("    return nb + sizeof(lt_sys_blk_hdr);");
@@ -11723,18 +11826,18 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("        }");
         outLine("        if (mem == NULL) {");
         outLine("            mem = (char *)lt_host_mem_grow(wasm_pages);");
-        outLine("            if (mem == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("            if (mem == NULL) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("        }");
         outLine("#elif defined(_WIN32)");
         outLine("        char *mem = (char *)VirtualAlloc(NULL, map_sz, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);");
-        outLine("        if (mem == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("        if (mem == NULL) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("#elif defined(__unix__) || defined(__APPLE__)");
         outLine("        void *rmem = mmap(NULL, map_sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | LT_MAP_ANON, -1, 0);");
-        outLine("        if (rmem == MAP_FAILED) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("        if (rmem == MAP_FAILED) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("        char *mem = (char *)rmem;");
         outLine("#else");
         outLine("        char *mem = malloc(map_sz);");
-        outLine("        if (mem == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("        if (mem == NULL) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("#endif");
         outLine("        lt_vm_span *sp = (lt_vm_span *)mem;");
         outLine("        sp->prev = NULL; sp->next = h->spans; sp->map_size = map_sz; sp->pad = 0u;");
@@ -11755,9 +11858,9 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("        if (new_com > sb->reserve) { new_com = sb->reserve; }");
         outLine("#if defined(__wasm__)");
         outLine("#elif defined(_WIN32)");
-        outLine("        if (VirtualAlloc((char *)sb + sb->committed, new_com - sb->committed, MEM_COMMIT, PAGE_READWRITE) == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("        if (VirtualAlloc((char *)sb + sb->committed, new_com - sb->committed, MEM_COMMIT, PAGE_READWRITE) == NULL) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("#elif defined(__unix__) || defined(__APPLE__)");
-        outLine("        if (mprotect((char *)sb + sb->committed, new_com - sb->committed, PROT_READ | PROT_WRITE) != 0) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("        if (mprotect((char *)sb + sb->committed, new_com - sb->committed, PROT_READ | PROT_WRITE) != 0) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("#endif");
         outLine("        sb->committed = new_com;");
         outLine("        char *slot = (char *)sb + sb->pos; sb->pos = need;");
@@ -11774,19 +11877,19 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("    reserve = wasm_pages * (size_t)65536u;");
         outLine("    init_com = reserve;");
         outLine("    char *mem = (char *)lt_host_mem_grow(wasm_pages);");
-        outLine("    if (mem == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("    if (mem == NULL) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("#elif defined(_WIN32)");
         outLine("    char *mem = (char *)VirtualAlloc(NULL, reserve, MEM_RESERVE, PAGE_NOACCESS);");
-        outLine("    if (mem == NULL || VirtualAlloc(mem, init_com, MEM_COMMIT, PAGE_READWRITE) == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("    if (mem == NULL || VirtualAlloc(mem, init_com, MEM_COMMIT, PAGE_READWRITE) == NULL) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("#elif defined(__unix__) || defined(__APPLE__)");
         outLine("    void *rmem = mmap(NULL, reserve, PROT_NONE, MAP_PRIVATE | LT_MAP_ANON, -1, 0);");
-        outLine("    if (rmem == MAP_FAILED) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("    if (rmem == MAP_FAILED) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("    char *mem = (char *)rmem;");
-        outLine("    if (mprotect(mem, init_com, PROT_READ | PROT_WRITE) != 0) { munmap(mem, reserve); fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("    if (mprotect(mem, init_com, PROT_READ | PROT_WRITE) != 0) { munmap(mem, reserve); lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("#else");
         outLine("    reserve = init_com;");
         outLine("    char *mem = malloc(init_com);");
-        outLine("    if (mem == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("    if (mem == NULL) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("#endif");
         outLine("    sb = (lt_heap_sb *)mem; sb->prev_all = h->all_sbs; h->all_sbs = sb; sb->reserve = reserve; sb->committed = init_com; sb->pos = LT_SB_HDR_SZ; h->cur_sb[cls] = sb;");
         outLine("    char *slot = (char *)sb + sb->pos; sb->pos += stride;");
@@ -11890,7 +11993,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("#endif");
         outLine("LT_INLINE void *lt_alloc(size_t n) { return lt_heap_alloc(n); }");
         outLine("LT_INLINE void *lt_calloc(size_t count, size_t elem_size) {");
-        outLine("    if (count > 0u && elem_size > SIZE_MAX / count) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }");
+        outLine("    if (count > 0u && elem_size > SIZE_MAX / count) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); }");
         outLine("    size_t total = count * elem_size;");
         outLine("    void *p = lt_heap_alloc(total);");
         outLine("    if (total > 0u) { lt_memset(p, 0, total); }");
@@ -11981,9 +12084,9 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     }
     if hasExit {
         if usesRuntimeCtx {
-            outLine("static _Noreturn void lt_exit(int64_t status) { fflush(stdout); lt_vm_arena_destroy(&lt_tl_ctx.temp); lt_vm_arena_destroy(&lt_tl_ctx.scope); lt_heap_destroy(&lt_tl_ctx.heap); exit((int)status); }");
+            outLine("static _Noreturn void lt_exit(int64_t status) { lt_host_flush(1); lt_vm_arena_destroy(&lt_tl_ctx.temp); lt_vm_arena_destroy(&lt_tl_ctx.scope); lt_heap_destroy(&lt_tl_ctx.heap); lt_host_exit((int)status); }");
         } else {
-            outLine("static _Noreturn void lt_exit(int64_t status) { fflush(stdout); exit((int)status); }");
+            outLine("static _Noreturn void lt_exit(int64_t status) { lt_host_flush(1); lt_host_exit((int)status); }");
         }
     }
     emitIntArithmeticHelpers(calls, source, prefix, config, hasFloatNicheEnum);

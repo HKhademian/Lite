@@ -1728,7 +1728,7 @@ parseFnLiteralExpr := fn(target: Target, source: String, nameStart: Int, afterKw
             mut cParamsBuf.append(clCtxName);
             mut paramVoidBuf.append("if (");
             mut paramVoidBuf.append(clCtxName);
-            mut paramVoidBuf.append(" == NULL) { fprintf(stderr, \"ContextPanic: null context pointer passed to closure without ambient defaults\\n\"); exit(1); } (void)");
+            mut paramVoidBuf.append(" == NULL) { lt_panic_cstr(\"ContextPanic: null context pointer passed to closure without ambient defaults\\n\"); } (void)");
             mut paramVoidBuf.append(clCtxName);
             mut paramVoidBuf.append("; ");
         } else {
@@ -6021,7 +6021,7 @@ parseBlockExpr := fn(target: Target, source: String, start: Int, prefix: String,
                             } else if target == .C {
                                 baseOutKind := types.distinctBaseKind(outArg.kind);
                                 cPr := if baseOutKind == ir.VALUE_KIND_UNIT {
-                                    if outArg.code == "0" { "printf(\"Unit\");" } else { "((void)(" + outArg.code + "), printf(\"Unit\"));" }
+                                    if outArg.code == "0" { "lt_print_cstr(\"Unit\");" } else { "((void)(" + outArg.code + "), lt_print_cstr(\"Unit\"));" }
                                 } else if types.isEnumKind(baseOutKind) and not types.isPayloadEnumKind(baseOutKind) {
                                     dName := types.enumDisplayName(baseOutKind);
                                     cCount := types.enumCaseCount(baseOutKind);
@@ -6031,15 +6031,15 @@ parseBlockExpr := fn(target: Target, source: String, start: Int, prefix: String,
                                         mut enumLabels.pushBack(cLiteral.textLiteralCode(dName + "." + types.enumCaseAt(baseOutKind, eci).name));
                                         eci = eci + 1;
                                     }
-                                    "printf(\"%s\", ((const char *const[]){" + enumLabels.join(", ") + "}[" + outArg.code + "]));"
+                                    "lt_print_cstr(((const char *const[]){" + enumLabels.join(", ") + "}[" + outArg.code + "]));"
                                 } else if baseOutKind == ir.VALUE_KIND_BOOL {
-                                    "printf(\"%s\", (" + outArg.code + ") ? \"true\" : \"false\");"
+                                    "lt_print_cstr((" + outArg.code + ") ? \"true\" : \"false\");"
                                 } else if baseOutKind == ir.VALUE_KIND_STRING {
                                     "lt_print_str(" + outArg.code + ");"
                                 } else if numeric.isUnsignedIntKind(baseOutKind) {
-                                    "printf(\"%\" PRIu64, (uint64_t)(" + outArg.code + "));"
+                                    "lt_print_u64((uint64_t)(" + outArg.code + "));"
                                 } else if numeric.isIntKind(baseOutKind) {
-                                    "printf(\"%\" PRId64, (int64_t)(" + outArg.code + "));"
+                                    "lt_print_i64((int64_t)(" + outArg.code + "));"
                                 } else if numeric.isFloatKind(baseOutKind) {
                                     "/*@P:" + baseOutKind + "@*/lt_print_float(" + ir.targetFloatOperandCode(target, baseOutKind, outArg.code) + ");"
                                 } else if types.isArrayKind(baseOutKind) and types.cArrayTag(baseOutKind) =!= "" {
@@ -6062,7 +6062,7 @@ parseBlockExpr := fn(target: Target, source: String, start: Int, prefix: String,
                                     pCall := "/*@P:" + baseOutKind + "@*/" + types.cStructTag(baseOutKind) + "_print(" + ob.expr + ");";
                                     if ob.drop =!= "" { pCall + " " + ob.drop + ";" } else { pCall }
                                 } else {
-                                    "printf(\"%\" PRId64, (int64_t)(" + outArg.code + "));"
+                                    "lt_print_i64((int64_t)(" + outArg.code + "));"
                                 };
                                 mut outParts.pushBack(cPr);
                             } else {
@@ -6082,8 +6082,8 @@ parseBlockExpr := fn(target: Target, source: String, start: Int, prefix: String,
                     if stmtNext < 0 { syntax.failAt(source, syntax.skipTrivia(source, outPos, prefix), prefix, "expected ; after " + blockOutputName); }
                     if not outDiverged and not blockExits {
                         if target == .C {
-                            cOutBody := outParts.join(" printf(\" \"); ");
-                            cNewline := if blockOutputName == "outputLine" { " printf(\"\\n\");" } else { "" };
+                            cOutBody := outParts.join(" lt_print_char(' '); ");
+                            cNewline := if blockOutputName == "outputLine" { " lt_print_char('\\n');" } else { "" };
                             mut statements.pushBack("{ " + cOutBody + cNewline + " }");
                         } else {
                             lineCode := if outArgCount == 0 {

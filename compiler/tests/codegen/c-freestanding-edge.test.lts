@@ -1,0 +1,160 @@
+/* Step 0.4 verification: thin platform edge adapter removes non-POSIX libc I/O, exit, panic, and clock calls from runtime body and compiles emitted C under -D__wasm__. */
+
+compilerBuild := import "../../../tools/src/internal/compiler-build";
+compilerTest := import "../../../tools/src/internal/compiler-test";
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+project := import "../../../tools/src/internal/project";
+test := import "core/test";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+emptyEnv := fn(): List<String> {
+    res: List<String> = [];
+    res
+};
+
+emptyBytes := fn(): List<Int> {
+    res: List<Int> = [];
+    res
+};
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+
+builtTs := compilerBuild.buildCompiler(root, "ts");
+test.check("build TS compiler: " + builtTs.error, builtTs.ok);
+builtC := compilerBuild.buildCompiler(root, "c");
+test.check("build C compiler: " + builtC.error, builtC.ok);
+tsComp := builtTs.path;
+cComp := builtC.path;
+
+ccInfo := compilerTest.probeCc();
+
+edgeProg := [
+"io := import \"core/io\";",
+"time := import \"core/time\";",
+"{ List } := import \"type/list\";",
+"{ Map } := import \"type/map\";",
+"{ Option } := import \"type/option\";",
+"{ Set } := import \"type/set\";",
+"_err := import \"type/error\";",
+"Color := enum { Red; Green; Payload(Int); };",
+"Pair := record { a: Int; b: String; };",
+"t0 := time.monotonicNs();",
+"u: UnsignedInt64 = 42;",
+"c1: Color = .Red;",
+"c2: Color = .Payload(7);",
+"rec := Pair { a = 3, b = \"hi\" };",
+"tup := (10, \"ok\");",
+"xs: List<Int> = [1, 2, 3];",
+"mp: Map<String, Int> = [ \"k\" = 9 ];",
+"st: Set<Int> = [ 4, 5 ];",
+"opt: Option<Int> = .Some(11);",
+"res: Int!String = .ok(12);",
+"nInt := io.inputInt(\"n? \");",
+"nFloat := io.inputFloat(\"f? \");",
+"lineTxt := io.inputLine(\"l? \");",
+"t1 := time.monotonicNs();",
+"checked := if nInt > 0 { xs[1] + 5 } else { 0 };",
+"vb := if true { io.output(1, u, true, ()); io.outputLine(); checked } else { 0 };",
+"io.outputLine((), true, -17, u, 2.5, \"lit\", c1, c2, rec, tup, xs, mp, st, opt, res, vb);",
+"io.outputLine(nInt, nFloat, lineTxt, checked, t0 >= 0, t1 >= t0);",
+"if lineTxt == \"quit\" { io.exit(0); }"
+].join("\n");
+
+stdinSample := "21 3.25 quit\n";
+
+tsRun := compilerTest.compileCheckRunTsWithInput(root, tsComp, edgeProg, "", stdinSample, emptyEnv());
+test.checkInt("ts edge prog status: " + tsRun.stderr, 0, tsRun.status);
+
+cCompRes := compilerTest.compileStdin(root, cComp, edgeProg, "");
+test.checkInt("c edge prog compile status: " + cCompRes.stderr, 0, cCompRes.status);
+cOut := cCompRes.stdout;
+
+/* Verify non-POSIX runtime contains zero direct printf/putchar/fgetc/ungetc/PRI* calls and guards hosted libc headers. */
+test.check("guards hosted headers with __wasm__", cOut.contains("#if !defined(__wasm__)\n#include <stdio.h>"));
+test.check("defines LT_WASM_IMPORT", cOut.contains("LT_WASM_IMPORT("));
+test.check("emits lt_host_write", cOut.contains("lt_host_write("));
+test.check("emits lt_host_read", cOut.contains("lt_host_read("));
+test.check("emits lt_host_exit", cOut.contains("lt_host_exit("));
+test.check("emits lt_host_panic", cOut.contains("lt_host_panic("));
+test.check("emits lt_host_clock_ns", cOut.contains("lt_host_clock_ns("));
+test.check("omits putchar(", not cOut.contains("putchar("));
+test.check("omits fgetc(", not cOut.contains("fgetc("));
+test.check("omits ungetc(", not cOut.contains(" ungetc(") and not cOut.contains("=ungetc("));
+test.check("omits PRIu64", not cOut.contains("PRIu64"));
+test.check("omits PRIu32", not cOut.contains("PRIu32"));
+
+/* Confirm no unguarded printf/fprintf/abort/clock_gettime outside #if !defined(__wasm__) or #else hosted branches. */
+lines := cOut.split("\n");
+var wasmDepth := 0;
+var inHostedIf := false;
+var inWasmElseHosted := false;
+var sawUnguardedLibc := false;
+var li := 0;
+loop li < lines.length() {
+    ln := lines[li];
+    if ln.startsWithAt(0, "#if !defined(__wasm__)") {
+        inHostedIf = true;
+    } else if ln.startsWithAt(0, "#if defined(__wasm__)") {
+        wasmDepth = wasmDepth + 1;
+    } else if ln.startsWithAt(0, "#elif ") and wasmDepth > 0 {
+        inWasmElseHosted = true;
+    } else if ln.startsWithAt(0, "#else") and wasmDepth > 0 {
+        inWasmElseHosted = true;
+    } else if ln.startsWithAt(0, "#endif") {
+        if inHostedIf and wasmDepth == 0 {
+            inHostedIf = false;
+        } else if wasmDepth > 0 {
+            wasmDepth = wasmDepth - 1;
+            if wasmDepth == 0 { inWasmElseHosted = false; }
+        }
+    } else if not inHostedIf and not inWasmElseHosted {
+        if ln.contains("printf(") or ln.contains("fprintf(") or ln.contains("fwrite(") or ln.contains("fflush(") or ln.contains("abort(") or ln.contains("PRId64") or ln.contains("clock_gettime(") {
+            sawUnguardedLibc = true;
+            io.outputLine("UNGUARDED LIBC LINE:", li + 1, ln);
+        }
+    }
+    li = li + 1;
+}
+test.check("zero unguarded hosted libc calls", not sawUnguardedLibc);
+
+if ccInfo.available {
+    tmpRes := fs.makeTempDir("lite-wasm-edge-");
+    test.check("create temp dir: " + tmpRes.error, tmpRes.ok);
+    workDir := tmpRes.path;
+
+    /* 1. Native hosted strict C11 compile (without -lm) + TS stdout parity. */
+    cFile := path.join(workDir, "prog.c");
+    exeFile := path.join(workDir, "prog");
+    outLog := path.join(workDir, "cc.out");
+    errLog := path.join(workDir, "cc.err");
+    runOut := path.join(workDir, "run.out");
+    runErr := path.join(workDir, "run.err");
+    test.check("write prog.c", fs.writeText(cFile, cOut).ok);
+    nCcRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", cFile, "-o", exeFile], workDir, emptyEnv(), 30000, emptyBytes(), outLog, errLog);
+    test.check("native cc ok: " + fs.readText(errLog).text, nCcRes.error == "" and nCcRes.status == 0);
+    cRun := proc.runBytes(exeFile, emptyEnv(), workDir, emptyEnv(), 10000, stdinSample.utf8Encode(), runOut, runErr);
+    test.checkInt("c edge prog native status: " + fs.readText(runErr).text, 0, cRun.status);
+    test.checkText("c vs ts edge prog stdout parity", tsRun.stdout, fs.readText(runOut).text);
+
+    /* 2. Full emitted C file compiles cleanly as a standalone -D__wasm__ object file with ZERO hosted libc headers. */
+    wasmFullC := [
+    "#define __wasm__ 1",
+    "static int lt_stub_wasm_grow(int idx, __SIZE_TYPE__ pages) { (void)idx; (void)pages; return 1; }",
+    "#define __builtin_wasm_memory_grow(m, p) lt_stub_wasm_grow((m), (p))",
+    cOut
+    ].join("\n");
+    wasmFile := path.join(workDir, "edge_wasm.c");
+    objFile := path.join(workDir, "edge_wasm.o");
+    test.check("write edge_wasm.c", fs.writeText(wasmFile, wasmFullC).ok);
+    wCcRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-c", wasmFile, "-o", objFile], workDir, emptyEnv(), 30000, emptyBytes(), outLog, errLog);
+    test.check("full emitted C compiles cleanly under -D__wasm__: " + fs.readText(errLog).text, wCcRes.error == "" and wCcRes.status == 0);
+    _rm := fs.remove(workDir);
+}
+
+io.outputLine("c-freestanding-edge: ok");

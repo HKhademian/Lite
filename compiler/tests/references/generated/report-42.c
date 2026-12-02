@@ -1,5 +1,6 @@
+#if !defined(__wasm__)
 #include <stdio.h>
-#include <inttypes.h>
+#endif
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -171,14 +172,58 @@ LT_INLINE lt_str lt_astr_make(const char *s, size_t n) {
     return (lt_str){ .ext = { .data = s, .byte_len = (uint32_t)n, .meta = lt_str_pack_meta((int64_t)n) } };
 }
 #define LT_ASTR(s) lt_astr_make((s), sizeof(s) - 1u)
+LT_INLINE size_t lt_u64_to_str(uint64_t v, char *out) {
+    char rev[24]; size_t n = 0u;
+    do {
+        rev[n++] = (char)('0' + (v % UINT64_C(10)));
+        v /= UINT64_C(10);
+    }
+    while (v > 0u);
+    for (size_t i = 0u; i < n; i += 1u) {
+        out[i] = rev[n - 1u - i];
+    }
+    out[n] = '\0'; return n;
+}
+LT_INLINE size_t lt_i64_to_str(int64_t v, char *out) {
+    size_t pos = 0u; uint64_t mag = (uint64_t)v;
+    if (v < 0) {
+        out[pos++] = '-';
+        mag = UINT64_C(0) - mag;
+    }
+    return pos + lt_u64_to_str(mag, out + pos);
+}
+#if defined(__wasm32__) || defined(__wasm64__)
+#define LT_WASM_IMPORT(name) __attribute__((import_module("env"), import_name(name)))
+#else
+#define LT_WASM_IMPORT(name)
+#endif
+#if defined(__wasm__)
+extern int32_t lt_wasm_write(int32_t fd, const void *ptr, uint32_t len) LT_WASM_IMPORT("lt_wasm_write");
+LT_INLINE int lt_host_write(int fd, const void *ptr, size_t len) {
+    if (len == 0u) { return 0; }
+    return lt_wasm_write((int32_t)fd, ptr, (uint32_t)len) < 0 ? -1 : 0;
+}
+LT_INLINE void lt_host_flush(int fd) { (void)fd; }
+#else
+LT_INLINE int lt_host_write(int fd, const void *ptr, size_t len) {
+    if (len == 0u) { return 0; }
+    FILE *f = (fd == 2) ? stderr : stdout;
+    return fwrite(ptr, 1u, len, f) == len ? 0 : -1;
+}
+LT_INLINE void lt_host_flush(int fd) { (void)fflush((fd == 2) ? stderr : stdout); }
+#endif
+LT_INLINE int lt_print_cstr(const char *s) { return (s != NULL) ? lt_host_write(1, s, lt_strlen(s)) : 0; }
+LT_INLINE int lt_print_char(char c) { return lt_host_write(1, &c, 1u); }
+LT_INLINE int lt_print_i64(int64_t v) { char b[32]; size_t n = lt_i64_to_str(v, b); return lt_host_write(1, b, n); }
+LT_INLINE int lt_print_u64(uint64_t v) { char b[32]; size_t n = lt_u64_to_str(v, b); return lt_host_write(1, b, n); }
 LT_INLINE int lt_print_str(lt_str s) {
     size_t bl = lt_str_byte_len(s);
     if (bl == 0u) { return 0; }
-    return fwrite(lt_str_data(&s), 1u, bl, stdout) == bl ? 0 : -1;
+    return lt_host_write(1, lt_str_data(&s), bl);
 }
 int main(void) {
     int status = 0;
-    if (printf("%" PRId64, (int64_t)(INT64_C(42))) < 0) { status = 1; }
-    if (printf("\n") < 0) { status = 1; }
+    if (lt_print_i64((int64_t)(INT64_C(42))) < 0) { status = 1; }
+    if (lt_print_char('\n') < 0) { status = 1; }
     return status;
 }
