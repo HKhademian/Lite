@@ -14,6 +14,7 @@ v2Check := import "lite/compiler/v2/check";
 v2Lmir := import "lite/compiler/v2/lmir";
 v2Lower := import "lite/compiler/v2/lower";
 v2Lsp := import "lite/compiler/v2/lsp";
+v2Wasm := import "lite/compiler/v2/emit-wasm";
 { Bool } := import "type/bool";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
@@ -81,6 +82,8 @@ run := fn(rawArgs: List<String>): Unit {
     var dumpTokens := false;
     var dumpAst := false;
     var dumpLmir := false;
+    var emitMode := "";
+    var outFile := "";
     var targetProfile := "wasm32";
     loop args.length() > 0 {
         arg := mut args.popFront();
@@ -99,6 +102,22 @@ run := fn(rawArgs: List<String>): Unit {
             dumpAst = true;
         } else if arg == "--dump-lmir" {
             dumpLmir = true;
+        } else if arg == "--emit" {
+            if args.length() == 0 or args[0] == "--" {
+                io.errorLine("Usage: ./bin/lite check [--frontend=v2] [--emit wat|wasm] [-o FILE] file.lts");
+                io.exit(2);
+            }
+            emitMode = mut args.popFront();
+        } else if arg.startsWithAt(0, "--emit=") {
+            emitMode = arg.slice(7, arg.length());
+        } else if arg == "-o" or arg == "--out" {
+            if args.length() == 0 or args[0] == "--" {
+                io.errorLine("Usage: ./bin/lite check [--frontend=v2] [--emit wat|wasm] [-o FILE] file.lts");
+                io.exit(2);
+            }
+            outFile = mut args.popFront();
+        } else if arg.startsWithAt(0, "--out=") {
+            outFile = arg.slice(6, arg.length());
         } else if arg.startsWithAt(0, "--target-profile=") {
             targetProfile = arg.slice(17, arg.length());
         } else if arg == "--frontend" {
@@ -197,7 +216,12 @@ run := fn(rawArgs: List<String>): Unit {
         io.exit(2);
     }
 
-    if frontendMode == "v2" or dumpTokens or dumpAst or dumpLmir {
+    if emitMode =!= "" and emitMode =!= "wat" and emitMode =!= "wasm" {
+        io.errorLine("lite check: unsupported --emit format \"" + emitMode + "\" (expected wat or wasm)");
+        io.exit(2);
+    }
+
+    if frontendMode == "v2" or dumpTokens or dumpAst or dumpLmir or emitMode =!= "" {
         if dumpTokens {
             var srcText := "";
             if readStdin {
@@ -261,6 +285,43 @@ run := fn(rawArgs: List<String>): Unit {
             lm := v2Lower.lowerProject(mut sess, target, prof, true);
             io.output(v2Lmir.dumpLmir(lm));
             io.exit(if lm.ok { 0 } else { 2 });
+        }
+        if emitMode == "wat" {
+            lm := v2Lower.lowerProject(mut sess, target, v2Lower.wasm32Profile(), true);
+            if not lm.ok {
+                io.errorLine(lm.error);
+                io.exit(2);
+            }
+            watText := v2Wasm.emitWat(lm);
+            if outFile =!= "" {
+                wr := fs.writeText(outFile, watText);
+                if not wr.ok {
+                    io.errorLine("lite check: " + wr.error);
+                    io.exit(1);
+                }
+            } else {
+                io.output(watText);
+            }
+            io.exit(0);
+        }
+        if emitMode == "wasm" {
+            lm := v2Lower.lowerProject(mut sess, target, v2Lower.wasm32Profile(), true);
+            if not lm.ok {
+                io.errorLine(lm.error);
+                io.exit(2);
+            }
+            wRes := v2Wasm.emitWasm(lm);
+            if not wRes.ok {
+                io.errorLine(wRes.error);
+                io.exit(2);
+            }
+            destPath := if outFile =!= "" { outFile } else { path.stem(target) + ".wasm" };
+            wr := fs.writeBytes(destPath, wRes.bytes);
+            if not wr.ok {
+                io.errorLine("lite check: " + wr.error);
+                io.exit(1);
+            }
+            io.exit(0);
         }
         res := v2Check.checkProject(mut sess, target, v2Check.CheckMode.ActiveAll);
         if not res.ok {
