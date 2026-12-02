@@ -37,7 +37,7 @@ _Static_assert(sizeof(lt_str) == 16, "lt_str must be 16 bytes");
 #else
 #define LT_INLINE static inline
 #endif
-#if defined(__STDC_NO_THREADS__)
+#if defined(__STDC_NO_THREADS__) || defined(__wasm__)
 #define LT_THREAD_LOCAL static
 #else
 #define LT_THREAD_LOCAL static _Thread_local
@@ -217,7 +217,9 @@ LT_INLINE int lt_print_str(lt_str s) {
 #include <sys/stat.h>
 #include <dirent.h>
 #if !defined(LITE_ALLOC_SYSTEM)
-#if defined(_WIN32)
+#if defined(__wasm__)
+/* Freestanding WASM linear memory via __builtin_wasm_memory_grow */
+#elif defined(_WIN32)
 #include <windows.h>
 #elif defined(__unix__) || defined(__APPLE__)
 #include <sys/mman.h>
@@ -397,7 +399,7 @@ typedef struct { size_t size; size_t pad; } lt_sys_blk_hdr;
 #else
 #define LT_VM_HDR_SZ ((size_t)64u)
 #define LT_VM_HOT_FLOOR ((size_t)(1024u * 1024u))
-#if !defined(_WIN32) && (defined(__unix__) || defined(__APPLE__))
+#if !defined(__wasm__) && !defined(_WIN32) && (defined(__unix__) || defined(__APPLE__))
 #if defined(MAP_ANONYMOUS)
 #define LT_MAP_ANON MAP_ANONYMOUS
 #else
@@ -405,12 +407,23 @@ typedef struct { size_t size; size_t pad; } lt_sys_blk_hdr;
 #endif
 #endif
 typedef struct lt_vm_seg { struct lt_vm_seg *prev; size_t reserve; size_t committed; size_t pos; size_t prev_base_bytes; } lt_vm_seg;
+#if defined(__wasm__)
+LT_INLINE void *lt_host_mem_grow(size_t pages) {
+    if (pages == 0u) { return NULL; }
+    uint32_t prev = (uint32_t)__builtin_wasm_memory_grow(0, pages);
+    if (prev == UINT32_C(0xFFFFFFFF)) { return NULL; }
+    return (void *)(uintptr_t)((size_t)prev * (size_t)65536u);
+}
+LT_THREAD_LOCAL lt_vm_seg *lt_wasm_seg_free = NULL;
+#endif
 typedef struct { int64_t id; lt_vm_seg *seg; size_t pos; size_t base_bytes; } lt_vm_mark;
 typedef struct { lt_vm_seg *root; lt_vm_seg *cur; size_t page_sz; size_t base_bytes; size_t peak_bytes; uint64_t generation; lt_vm_mark marks[64]; int mark_n; int64_t mark_seq; } lt_vm_arena;
 LT_INLINE void *lt_vm_arena_alloc_slow(lt_vm_arena *a, size_t align, size_t n) {
     if (align < 8u) { align = 8u; }
     if (a->page_sz == 0u) {
-#if defined(_WIN32)
+#if defined(__wasm__)
+        a->page_sz = (size_t)65536u;
+#elif defined(_WIN32)
         SYSTEM_INFO si; GetSystemInfo(&si); a->page_sz = (size_t)si.dwPageSize;
 #elif defined(__unix__) || defined(__APPLE__)
         long psz = sysconf(_SC_PAGESIZE); a->page_sz = psz > 0 ? (size_t)psz : (size_t)4096u;
@@ -426,7 +439,8 @@ LT_INLINE void *lt_vm_arena_alloc_slow(lt_vm_arena *a, size_t align, size_t n) {
             size_t step = (size_t)65536u; if (step < a->page_sz) { step = a->page_sz; }
             size_t new_com = ((need + step - 1u) / step) * step;
             if (new_com > seg->reserve) { new_com = seg->reserve; }
-#if defined(_WIN32)
+#if defined(__wasm__)
+#elif defined(_WIN32)
             if (VirtualAlloc((char *)seg + seg->committed, new_com - seg->committed, MEM_COMMIT, PAGE_READWRITE) == NULL) {
                 fprintf(stderr, "MemoryFault: out of memory\n");
                 exit(1);
@@ -451,7 +465,31 @@ LT_INLINE void *lt_vm_arena_alloc_slow(lt_vm_arena *a, size_t align, size_t n) {
     size_t init_com = (size_t)65536u; if (init_com < a->page_sz) { init_com = a->page_sz; }
     if (min_blk > init_com) { init_com = ((min_blk + a->page_sz - 1u) / a->page_sz) * a->page_sz; }
     if (init_com > reserve) { init_com = reserve; }
-#if defined(_WIN32)
+#if defined(__wasm__)
+    size_t wasm_pages = (init_com + (size_t)65535u) / (size_t)65536u;
+    reserve = wasm_pages * (size_t)65536u;
+    init_com = reserve;
+    char *mem = NULL;
+    lt_vm_seg **fp = &lt_wasm_seg_free;
+    while (*fp != NULL) {
+        if ((*fp)->reserve >= reserve) {
+            lt_vm_seg *cand = *fp;
+            *fp = cand->prev;
+            reserve = cand->reserve;
+            init_com = cand->committed;
+            mem = (char *)cand;
+            break;
+        }
+        fp = &(*fp)->prev;
+    }
+    if (mem == NULL) {
+        mem = (char *)lt_host_mem_grow(wasm_pages);
+        if (mem == NULL) {
+            fprintf(stderr, "MemoryFault: out of memory\n");
+            exit(1);
+        }
+    }
+#elif defined(_WIN32)
     char *mem = (char *)VirtualAlloc(NULL, reserve, MEM_RESERVE, PAGE_NOACCESS);
     if (mem == NULL || VirtualAlloc(mem, init_com, MEM_COMMIT, PAGE_READWRITE) == NULL) {
         fprintf(stderr, "MemoryFault: out of memory\n");
@@ -515,7 +553,9 @@ LT_INLINE void lt_vm_arena_rewind(lt_vm_arena *a, int64_t mark) {
             while (a->cur != NULL && a->cur != target) {
                 if (target == NULL && a->cur == a->root) { break; }
                 lt_vm_seg *prev = a->cur->prev;
-#if defined(_WIN32)
+#if defined(__wasm__)
+                a->cur->prev = lt_wasm_seg_free; lt_wasm_seg_free = a->cur;
+#elif defined(_WIN32)
                 VirtualFree(a->cur, 0, MEM_RELEASE);
 #elif defined(__unix__) || defined(__APPLE__)
                 munmap(a->cur, a->cur->reserve);
@@ -526,7 +566,7 @@ LT_INLINE void lt_vm_arena_rewind(lt_vm_arena *a, int64_t mark) {
             }
             if (a->cur != NULL) {
                 a->cur->pos = target != NULL ? a->marks[i].pos : LT_VM_HDR_SZ;
-#if defined(__unix__) || defined(__APPLE__)
+#if !defined(__wasm__) && (defined(__unix__) || defined(__APPLE__))
                 if (a->cur == a->root && a->cur->committed > LT_VM_HOT_FLOOR && a->cur->pos <= LT_VM_HOT_FLOOR) {
                     size_t rel = a->cur->committed - LT_VM_HOT_FLOOR;
                     madvise((char *)a->cur + LT_VM_HOT_FLOOR, rel, MADV_DONTNEED);
@@ -546,7 +586,9 @@ LT_INLINE void lt_vm_arena_destroy(lt_vm_arena *a) {
     lt_vm_seg *seg = a->cur;
     while (seg != NULL) {
         lt_vm_seg *prev = seg->prev;
-#if defined(_WIN32)
+#if defined(__wasm__)
+        seg->prev = lt_wasm_seg_free; lt_wasm_seg_free = seg;
+#elif defined(_WIN32)
         VirtualFree(seg, 0, MEM_RELEASE);
 #elif defined(__unix__) || defined(__APPLE__)
         munmap(seg, seg->reserve);
@@ -566,7 +608,11 @@ typedef struct lt_heap_sb { struct lt_heap_sb *prev_all; size_t reserve; size_t 
 typedef struct lt_vm_span { struct lt_vm_span *prev; struct lt_vm_span *next; size_t map_size; size_t pad; } lt_vm_span;
 _Static_assert(sizeof(lt_blk_hdr) == 16, "lt_blk_hdr");
 _Static_assert(sizeof(lt_vm_span) <= 32, "lt_vm_span");
+#if defined(__wasm__)
+typedef struct { lt_heap_sb *all_sbs; lt_heap_sb *cur_sb[LT_HEAP_CLASSES]; void *free_heads[LT_HEAP_CLASSES]; lt_vm_span *spans; lt_vm_span *free_spans; size_t page_sz; } lt_heap;
+#else
 typedef struct { lt_heap_sb *all_sbs; lt_heap_sb *cur_sb[LT_HEAP_CLASSES]; void *free_heads[LT_HEAP_CLASSES]; lt_vm_span *spans; size_t page_sz; } lt_heap;
+#endif
 #endif
 typedef struct { lt_vm_arena temp; lt_vm_arena scope; lt_heap heap; int64_t heap_allocs; int64_t live_bytes; bool in_frame; } lt_ctx;
 LT_THREAD_LOCAL lt_ctx lt_tl_ctx;
@@ -622,7 +668,9 @@ LT_INLINE uint32_t lt_heap_cls(size_t n) {
 }
 LT_INLINE void *lt_heap_alloc_slow(lt_heap *h, uint32_t cls, size_t n) {
     if (h->page_sz == 0u) {
-#if defined(_WIN32)
+#if defined(__wasm__)
+        h->page_sz = (size_t)65536u;
+#elif defined(_WIN32)
         SYSTEM_INFO si; GetSystemInfo(&si); h->page_sz = (size_t)si.dwPageSize;
 #elif defined(__unix__) || defined(__APPLE__)
         long psz = sysconf(_SC_PAGESIZE); h->page_sz = psz > 0 ? (size_t)psz : (size_t)4096u;
@@ -633,7 +681,29 @@ LT_INLINE void *lt_heap_alloc_slow(lt_heap *h, uint32_t cls, size_t n) {
     if (cls == UINT32_MAX) {
         size_t total = LT_SPAN_HDR_SZ + sizeof(lt_blk_hdr) + n;
         size_t map_sz = ((total + h->page_sz - 1u) / h->page_sz) * h->page_sz;
-#if defined(_WIN32)
+#if defined(__wasm__)
+        size_t wasm_pages = (map_sz + (size_t)65535u) / (size_t)65536u;
+        map_sz = wasm_pages * (size_t)65536u;
+        char *mem = NULL;
+        lt_vm_span **fsp = &h->free_spans;
+        while (*fsp != NULL) {
+            if ((*fsp)->map_size >= map_sz) {
+                lt_vm_span *cand = *fsp;
+                *fsp = cand->next;
+                map_sz = cand->map_size;
+                mem = (char *)cand;
+                break;
+            }
+            fsp = &(*fsp)->next;
+        }
+        if (mem == NULL) {
+            mem = (char *)lt_host_mem_grow(wasm_pages);
+            if (mem == NULL) {
+                fprintf(stderr, "MemoryFault: out of memory\n");
+                exit(1);
+            }
+        }
+#elif defined(_WIN32)
         char *mem = (char *)VirtualAlloc(NULL, map_sz, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
         if (mem == NULL) {
             fprintf(stderr, "MemoryFault: out of memory\n");
@@ -670,7 +740,8 @@ LT_INLINE void *lt_heap_alloc_slow(lt_heap *h, uint32_t cls, size_t n) {
         size_t step = (size_t)65536u; if (step < h->page_sz) { step = h->page_sz; }
         size_t new_com = ((need + step - 1u) / step) * step;
         if (new_com > sb->reserve) { new_com = sb->reserve; }
-#if defined(_WIN32)
+#if defined(__wasm__)
+#elif defined(_WIN32)
         if (VirtualAlloc((char *)sb + sb->committed, new_com - sb->committed, MEM_COMMIT, PAGE_READWRITE) == NULL) {
             fprintf(stderr, "MemoryFault: out of memory\n");
             exit(1);
@@ -693,7 +764,16 @@ LT_INLINE void *lt_heap_alloc_slow(lt_heap *h, uint32_t cls, size_t n) {
         init_com = ((LT_SB_HDR_SZ + stride + h->page_sz - 1u) / h->page_sz) * h->page_sz;
     }
     if (init_com > reserve) { init_com = reserve; }
-#if defined(_WIN32)
+#if defined(__wasm__)
+    size_t wasm_pages = (init_com + (size_t)65535u) / (size_t)65536u;
+    reserve = wasm_pages * (size_t)65536u;
+    init_com = reserve;
+    char *mem = (char *)lt_host_mem_grow(wasm_pages);
+    if (mem == NULL) {
+        fprintf(stderr, "MemoryFault: out of memory\n");
+        exit(1);
+    }
+#elif defined(_WIN32)
     char *mem = (char *)VirtualAlloc(NULL, reserve, MEM_RESERVE, PAGE_NOACCESS);
     if (mem == NULL || VirtualAlloc(mem, init_com, MEM_COMMIT, PAGE_READWRITE) == NULL) {
         fprintf(stderr, "MemoryFault: out of memory\n");
@@ -767,7 +847,9 @@ LT_INLINE void lt_heap_free(void *p) {
         h->spans = sp->next;
     }
     if (sp->next != NULL) { sp->next->prev = sp->prev; }
-#if defined(_WIN32)
+#if defined(__wasm__)
+    sp->prev = NULL; sp->next = h->free_spans; h->free_spans = sp;
+#elif defined(_WIN32)
     VirtualFree(sp, 0, MEM_RELEASE);
 #elif defined(__unix__) || defined(__APPLE__)
     munmap(sp, sp->map_size);
@@ -799,6 +881,7 @@ LT_INLINE void *lt_heap_realloc(void *p, size_t old_n, size_t new_n) {
     return np;
 }
 LT_INLINE void lt_heap_destroy(lt_heap *h) {
+#if !defined(__wasm__)
     lt_heap_sb *sb = h->all_sbs;
     while (sb != NULL) {
         lt_heap_sb *prev = sb->prev_all;
@@ -823,9 +906,23 @@ LT_INLINE void lt_heap_destroy(lt_heap *h) {
 #endif
         sp = next;
     }
+#endif
     lt_memset(h, 0, sizeof(*h));
 }
 #endif
+LT_INLINE void *lt_alloc(size_t n) { return lt_heap_alloc(n); }
+LT_INLINE void *lt_calloc(size_t count, size_t elem_size) {
+    if (count > 0u && elem_size > SIZE_MAX / count) {
+        fprintf(stderr, "MemoryFault: out of memory\n");
+        exit(1);
+    }
+    size_t total = count * elem_size;
+    void *p = lt_heap_alloc(total);
+    if (total > 0u) { lt_memset(p, 0, total); }
+    return p;
+}
+LT_INLINE void *lt_realloc(void *p, size_t new_n) { return lt_heap_realloc(p, 0u, new_n); }
+LT_INLINE void lt_free(void *p) { lt_heap_free(p); }
 typedef struct { int64_t rc; uint64_t payload_bytes; } lt_box_hdr;
 _Static_assert(sizeof(lt_box_hdr) == 16, "lt_box_hdr");
 LT_INLINE void *lt_box_alloc(size_t n) {
@@ -855,11 +952,13 @@ LT_INLINE void lt_box_release(void *p) { if (lt_box_dec(p)) {
 }
 }
 LT_INLINE void lt_ctx_shutdown(void) {
+#if !defined(__wasm__)
     const char *chk = getenv("LITE_CHECK_LEAKS");
     if (chk != NULL && chk[0] == '1' && lt_tl_ctx.live_bytes != 0) {
         fprintf(stderr, "MemoryLeak: live_bytes=%" PRId64 "\n", lt_tl_ctx.live_bytes);
         abort();
     }
+#endif
     lt_vm_arena_destroy(&lt_tl_ctx.temp);
     lt_vm_arena_destroy(&lt_tl_ctx.scope);
     lt_heap_destroy(&lt_tl_ctx.heap);
@@ -900,17 +999,17 @@ LT_INLINE lt_str lt_text_from_cstr(const char *s) {
 }
 LT_INLINE lt_str lt_text_from_owned_cstr(char *s) {
     if (s == NULL) { return LT_EMPTY_STR; }
-    lt_str r = lt_text_from_cstr(s); free(s); return r;
+    lt_str r = lt_text_from_cstr(s); lt_free(s); return r;
 }
 LT_INLINE lt_str lt_text_from_buf(const char *s, size_t len, int64_t cp_len) {
     if (len == 0u || s == NULL) {
         if (s != NULL) {
-            free((void *)(uintptr_t)s);
+            lt_free((void *)(uintptr_t)s);
         }
         return LT_EMPTY_STR;
     }
     lt_str r = lt_str_make(s, len, cp_len);
-    free((void *)(uintptr_t)s);
+    lt_free((void *)(uintptr_t)s);
     return r;
 }
 static _Noreturn void lt_exit(int64_t status) { fflush(stdout); lt_vm_arena_destroy(&lt_tl_ctx.temp); lt_vm_arena_destroy(&lt_tl_ctx.scope); lt_heap_destroy(&lt_tl_ctx.heap); exit((int)status); }
@@ -1386,19 +1485,11 @@ static char *lt_input_word(void) {
     }
     if (ch == EOF) { return NULL; }
     size_t cap = 64u, len = 0u;
-    char *buf = malloc(cap);
-    if (buf == NULL) {
-        fprintf(stderr, "MemoryFault: cannot allocate input buffer\n");
-        exit(1);
-    }
+    char *buf = lt_alloc(cap);
     while (ch != EOF && ch != ' ' && ch != '\t' && ch != '\r' && ch != '\n') {
         if (len + 1u >= cap) {
             cap *= 2u;
-            buf = realloc(buf, cap);
-            if (buf == NULL) {
-                fprintf(stderr, "MemoryFault: cannot grow input buffer\n");
-                exit(1);
-            }
+            buf = lt_realloc(buf, cap);
         }
         buf[len++] = (char)ch;
         ch = fgetc(stdin);
@@ -1411,21 +1502,13 @@ static lt_str lt_input_all(lt_str prompt, lt_str at) {
     (void)at;
     lt_input_prompt(prompt);
     size_t cap = 128u, len = 0u;
-    char *buf = malloc(cap);
-    if (buf == NULL) {
-        fprintf(stderr, "MemoryFault: cannot allocate input buffer\n");
-        exit(1);
-    }
+    char *buf = lt_alloc(cap);
     int32_t cp = 0;
     int ch = fgetc(stdin);
     while (ch != EOF) {
         if (len + 1u >= cap) {
             cap *= 2u;
-            buf = realloc(buf, cap);
-            if (buf == NULL) {
-                fprintf(stderr, "MemoryFault: cannot grow input buffer\n");
-                exit(1);
-            }
+            buf = lt_realloc(buf, cap);
         }
         if (((unsigned char)ch & 0xC0u) != 0x80u) { cp += 1; }
         buf[len++] = (char)ch;
@@ -1439,20 +1522,12 @@ static lt_str lt_input_line(lt_str prompt, lt_str at) {
     int ch = fgetc(stdin);
     if (ch == EOF) { lt_input_fault(at, "EOF before inputLine value"); }
     size_t cap = 128u, len = 0u;
-    char *buf = malloc(cap);
-    if (buf == NULL) {
-        fprintf(stderr, "MemoryFault: cannot allocate input buffer\n");
-        exit(1);
-    }
+    char *buf = lt_alloc(cap);
     int32_t cp = 0;
     while (ch != EOF && ch != '\n') {
         if (len + 1u >= cap) {
             cap *= 2u;
-            buf = realloc(buf, cap);
-            if (buf == NULL) {
-                fprintf(stderr, "MemoryFault: cannot grow input buffer\n");
-                exit(1);
-            }
+            buf = lt_realloc(buf, cap);
         }
         if (((unsigned char)ch & 0xC0u) != 0x80u) { cp += 1; }
         buf[len++] = (char)ch;
@@ -1471,12 +1546,12 @@ static int64_t lt_input_int(lt_str prompt, lt_str at) {
     if (tok == NULL) { lt_input_fault(at, "EOF before inputInt value"); }
     size_t i = (tok[0] == '+' || tok[0] == '-') ? 1u : 0u;
     if (tok[i] == '\0') {
-        free(tok);
+        lt_free(tok);
         lt_input_fault(at, "expected an integer token");
     }
     while (tok[i] != '\0') {
         if (tok[i] < '0' || tok[i] > '9') {
-            free(tok);
+            lt_free(tok);
             lt_input_fault(at, "expected an integer token");
         }
         i += 1u;
@@ -1485,7 +1560,7 @@ static int64_t lt_input_int(lt_str prompt, lt_str at) {
     char *endp = NULL;
     long long val = strtoll(tok, &endp, 10);
     int err = errno;
-    free(tok);
+    lt_free(tok);
     if (err == ERANGE || val < INT64_MIN || val > INT64_MAX) {
         lt_input_fault(at, "input outside signed 64-bit range");
     }
@@ -1498,7 +1573,7 @@ static double lt_input_float(lt_str prompt, lt_str at) {
     char *endp = NULL;
     double val = strtod(tok, &endp);
     bool ok = endp != tok && *endp == '\0' && isfinite(val);
-    free(tok);
+    lt_free(tok);
     if (!ok) { lt_input_fault(at, "expected a finite floating token"); }
     return val;
 }
@@ -15091,20 +15166,13 @@ static lt_list_i64 lt_unicode_to_code_points(lt_str text) {
 static lt_s_139206240_568911644 lt_unicode_from_code_points(lt_list_i64 points) {
     int64_t plen = lt_list_i64_len(points);
     size_t cap = (size_t)(plen > 0 ? plen * 4 : 1) + 1;
-    char *buf = malloc(cap);
-    if (buf == NULL) {
-        fprintf(stderr, "MemoryFault: cannot allocate text\n");
-        exit(1);
-    }
+    char *buf = lt_alloc(cap);
     size_t pos = 0;
     for (int64_t i = 0; i < plen; i += 1) {
         int64_t cp = points.data[i];
         if (cp < 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
-            free(buf);
-            char *msg = malloc(96);
-            if (msg == NULL) {
-                return (lt_s_139206240_568911644){ false, LT_ASTR(""), LT_ASTR("invalid Unicode scalar code point") };
-            }
+            lt_free(buf);
+            char *msg = lt_alloc(96);
             snprintf(msg, 96, "invalid Unicode scalar code point: %" PRId64, cp);
             return (lt_s_139206240_568911644){ false, LT_ASTR(""), lt_text_from_owned_cstr(msg) };
         }
@@ -15509,11 +15577,7 @@ static lt_s_139206240_568911644 lt_io_writer_text(lt_s_677744100_863061398 write
             return (lt_s_139206240_568911644){ false, LT_ASTR(""), LT_ASTR("invalid UTF-8 byte sequence") };
         }
     }
-    char *out = malloc((size_t)e->len + 1);
-    if (out == NULL) {
-        fprintf(stderr, "MemoryFault: cannot allocate writer text\n");
-        exit(1);
-    }
+    char *out = lt_alloc((size_t)e->len + 1);
     if (e->len > 0) { lt_memcpy(out, e->buf, (size_t)e->len); }
     out[e->len] = '\0';
     return (lt_s_139206240_568911644){ true, lt_text_from_buf(out, (size_t)e->len, cp), LT_ASTR("") };
@@ -15742,7 +15806,8 @@ static lt_s_637930548_34062079 lt_file_real_path(lt_str path) {
     if (resolved == NULL) {
         return (lt_s_637930548_34062079){ false, LT_ASTR(""), lt_text_from_cstr(lt_dup_str(strerror(errno))) };
     }
-    return (lt_s_637930548_34062079){ true, lt_text_from_owned_cstr(resolved), LT_ASTR("") };
+    lt_str out = lt_text_from_cstr(resolved); free(resolved);
+    return (lt_s_637930548_34062079){ true, out, LT_ASTR("") };
 }
 static lt_s_637930548_34062079 lt_file_make_temp_dir(lt_str prefix_s) {
     const char *prefix = lt_str_data(&prefix_s);
@@ -15762,16 +15827,19 @@ static lt_s_637930548_34062079 lt_file_make_temp_dir(lt_str prefix_s) {
         free(tmpl);
         return (lt_s_637930548_34062079){ false, LT_ASTR(""), lt_text_from_cstr(err) };
     }
-    return (lt_s_637930548_34062079){ true, lt_text_from_owned_cstr(created), LT_ASTR("") };
+    lt_str out = lt_text_from_cstr(created); free(created);
+    return (lt_s_637930548_34062079){ true, out, LT_ASTR("") };
 }
 static lt_str lt_process_cwd(void) {
     char *d = getcwd(NULL, 0);
-    return d != NULL ? lt_text_from_owned_cstr(d) : LT_ASTR("");
+    if (d == NULL) { return LT_ASTR(""); }
+    lt_str out = lt_text_from_cstr(d); free(d); return out;
 }
 static lt_str lt_process_exec_path(void) {
     if (lt_argc <= 0 || lt_argv == NULL || lt_argv[0] == NULL) { return LT_ASTR(""); }
     char *r = realpath(lt_argv[0], NULL);
-    return r != NULL ? lt_text_from_owned_cstr(r) : lt_text_from_cstr(lt_argv[0]);
+    if (r == NULL) { return lt_text_from_cstr(lt_argv[0]); }
+    lt_str out = lt_text_from_cstr(r); free(r); return out;
 }
 static lt_str lt_process_entry_path(void) {
     if (lt_argc <= 0 || lt_argv == NULL || lt_argv[0] == NULL) { return LT_ASTR(""); }
@@ -15785,7 +15853,9 @@ static lt_str lt_process_entry_path(void) {
             if (joined != NULL) {
                 snprintf(joined, clen + 1u + alen + 1u, "%s/%s", cwd, a0);
                 free(cwd);
-                return lt_text_from_owned_cstr(joined);
+                lt_str out = lt_text_from_cstr(joined);
+                free(joined);
+                return out;
             }
             free(cwd);
         }
@@ -16121,7 +16191,8 @@ static lt_s_252279792_483509156 lt_process_run(lt_str command, lt_list_str args,
             exit(1);
         }
         p[r.out_len] = '\0';
-        so = lt_text_from_owned_cstr(p);
+        so = lt_text_from_cstr(p);
+        free(p);
     }
     if (r.err != NULL) {
         char *p = realloc(r.err, r.err_len + 1u);
@@ -16130,7 +16201,8 @@ static lt_s_252279792_483509156 lt_process_run(lt_str command, lt_list_str args,
             exit(1);
         }
         p[r.err_len] = '\0';
-        se = lt_text_from_owned_cstr(p);
+        se = lt_text_from_cstr(p);
+        free(p);
     }
     return (lt_s_252279792_483509156){ r.status, so, se, lt_text_from_cstr(r.error) };
 }
@@ -16692,27 +16764,18 @@ static lt_s_139206240_568911644 lt_c_file_read_text(lt_str path_s) {
         return (lt_s_139206240_568911644){ false, LT_ASTR(""), LT_ASTR("EISDIR: illegal operation on a directory") };
     }
     size_t cap = st.st_size > 0 ? (size_t)st.st_size : 4096u;
-    uint8_t *buf = malloc(cap + 1u);
-    if (buf == NULL) {
-        close(fd);
-        return (lt_s_139206240_568911644){ false, LT_ASTR(""), LT_ASTR("out of memory") };
-    }
+    uint8_t *buf = lt_alloc(cap + 1u);
     size_t len = 0u;
     for (;;) {
         if (len >= cap) {
             cap = cap * 2u + 4096u;
-            uint8_t *nb = realloc(buf, cap + 1u);
-            if (nb == NULL) {
-                free(buf);
-                close(fd);
-                return (lt_s_139206240_568911644){ false, LT_ASTR(""), LT_ASTR("out of memory") };
-            }
+            uint8_t *nb = lt_realloc(buf, cap + 1u);
             buf = nb;
         }
         ssize_t n = read(fd, buf + len, cap - len);
         if (n < 0) {
             const char *err = lt_dup_str(strerror(errno));
-            free(buf);
+            lt_free(buf);
             close(fd);
             return (lt_s_139206240_568911644){ false, LT_ASTR(""), lt_text_from_cstr(err) };
         }
@@ -16740,7 +16803,7 @@ static lt_s_139206240_568911644 lt_c_file_read_text(lt_str path_s) {
             cp += 1;
         }
         else {
-            free(buf);
+            lt_free(buf);
             return (lt_s_139206240_568911644){ false, LT_ASTR(""), LT_ASTR("invalid UTF-8 byte sequence") };
         }
     }
@@ -16859,19 +16922,12 @@ static lt_s_139206240_568911644 lt_c_utf8_decode_strict(lt_list_i64 bytes) {
         return (lt_s_139206240_568911644){ true, LT_ASTR(""), LT_ASTR("") };
     }
     size_t n = (size_t)blen;
-    uint8_t *buf = malloc(n + 1u);
-    if (buf == NULL) {
-        fprintf(stderr, "MemoryFault: cannot allocate text\n");
-        exit(1);
-    }
+    uint8_t *buf = lt_alloc(n + 1u);
     for (int64_t i = 0; i < blen; i += 1) {
         int64_t b = bytes.data[i];
         if (b < 0 || b > 255) {
-            free(buf);
-            char *msg = malloc(96u);
-            if (msg == NULL) {
-                return (lt_s_139206240_568911644){ false, LT_ASTR(""), LT_ASTR("byte value outside 0..255") };
-            }
+            lt_free(buf);
+            char *msg = lt_alloc(96u);
             snprintf(msg, 96u, "byte value outside 0..255: %" PRId64, b);
             return (lt_s_139206240_568911644){ false, LT_ASTR(""), lt_text_from_owned_cstr(msg) };
         }
@@ -16879,7 +16935,7 @@ static lt_s_139206240_568911644 lt_c_utf8_decode_strict(lt_list_i64 bytes) {
     }
     int32_t cp = 0; const char *err = "";
     if (!lt_c_utf8_validate_buf(buf, n, &cp, &err)) {
-        free(buf);
+        lt_free(buf);
         return (lt_s_139206240_568911644){ false, LT_ASTR(""), lt_text_from_cstr(err) };
     }
     buf[n] = 0u;
@@ -16933,11 +16989,7 @@ static bool lt_c_io_read_all_raw(lt_s_677744100_863061398 reader, uint8_t **out_
                 e->eof = true;
                 return true;
             }
-            uint8_t *buf = malloc((size_t)avail + 1u);
-            if (buf == NULL) {
-                fprintf(stderr, "MemoryFault: cannot allocate read buffer\n");
-                exit(1);
-            }
+            uint8_t *buf = lt_alloc((size_t)avail + 1u);
             lt_memcpy(buf, e->buf + e->pos, (size_t)avail);
             e->pos = e->len; e->eof = true;
             *out_buf = buf; *out_len = (size_t)avail;
@@ -16946,20 +16998,11 @@ static bool lt_c_io_read_all_raw(lt_s_677744100_863061398 reader, uint8_t **out_
         fd = e->fd;
     }
     size_t cap = 65536u; size_t len = 0u;
-    uint8_t *buf = malloc(cap + 1u);
-    if (buf == NULL) {
-        fprintf(stderr, "MemoryFault: cannot allocate read buffer\n");
-        exit(1);
-    }
+    uint8_t *buf = lt_alloc(cap + 1u);
     for (;;) {
         if (len >= cap) {
             cap *= 2u;
-            uint8_t *nb = realloc(buf, cap + 1u);
-            if (nb == NULL) {
-                free(buf);
-                fprintf(stderr, "MemoryFault: cannot grow read buffer\n");
-                exit(1);
-            }
+            uint8_t *nb = lt_realloc(buf, cap + 1u);
             buf = nb;
         }
         ssize_t n = read(fd, buf + len, cap - len);
@@ -16970,7 +17013,7 @@ static bool lt_c_io_read_all_raw(lt_s_677744100_863061398 reader, uint8_t **out_
             } else {
                 lt_stdin_err = msg;
             }
-            free(buf);
+            lt_free(buf);
             *out_err = msg;
             return false;
         }
@@ -16985,7 +17028,7 @@ static bool lt_c_io_read_all_raw(lt_s_677744100_863061398 reader, uint8_t **out_
         len += (size_t)n;
     }
     if (len == 0u) {
-        free(buf);
+        lt_free(buf);
         return true;
     }
     *out_buf = buf; *out_len = len;
@@ -16995,14 +17038,14 @@ static lt_list_i64 lt_c_io_read_all(lt_s_677744100_863061398 reader) {
     lt_list_i64 empty = { NULL, 0u, 0u };
     uint8_t *buf = NULL; size_t len = 0u; const char *err = "";
     if (!lt_c_io_read_all_raw(reader, &buf, &len, &err) || len == 0u) {
-        free(buf);
+        lt_free(buf);
         return empty;
     }
     int64_t *data = (int64_t *)lt_heap_alloc(len * sizeof(int64_t));
     for (size_t i = 0u; i < len; i += 1u) {
         data[i] = (int64_t)buf[i];
     }
-    free(buf);
+    lt_free(buf);
     return (lt_list_i64){ data, (uint32_t)len, (uint32_t)len };
 }
 static lt_s_139206240_568911644 lt_c_io_read_all_text(lt_s_677744100_863061398 reader) {
@@ -17011,12 +17054,12 @@ static lt_s_139206240_568911644 lt_c_io_read_all_text(lt_s_677744100_863061398 r
         return (lt_s_139206240_568911644){ false, LT_ASTR(""), lt_text_from_cstr(err) };
     }
     if (len == 0u) {
-        free(buf);
+        lt_free(buf);
         return (lt_s_139206240_568911644){ true, LT_ASTR(""), LT_ASTR("") };
     }
     int32_t cp = 0; const char *uerr = "";
     if (!lt_c_utf8_validate_buf(buf, len, &cp, &uerr)) {
-        free(buf);
+        lt_free(buf);
         return (lt_s_139206240_568911644){ false, LT_ASTR(""), lt_text_from_cstr(uerr) };
     }
     buf[len] = 0u;
@@ -17074,22 +17117,14 @@ static lt_s_568414996_61292601 lt_c_io_read_line(lt_s_677744100_863061398 reader
             if (!lt_c_utf8_validate_buf(start, line_len, &cp, &uerr)) {
                 return (lt_s_568414996_61292601){ false, LT_ASTR(""), false, lt_text_from_cstr(uerr) };
             }
-            char *out = malloc(line_len + 1u);
-            if (out == NULL) {
-                fprintf(stderr, "MemoryFault: cannot allocate line\n");
-                exit(1);
-            }
+            char *out = lt_alloc(line_len + 1u);
             lt_memcpy(out, start, line_len); out[line_len] = '\0';
             return (lt_s_568414996_61292601){ true, lt_text_from_buf(out, line_len, cp), false, LT_ASTR("") };
         }
         fd = e->fd;
     }
     size_t cap = 128u; size_t len = 0u; bool got_nl = false;
-    uint8_t *buf = malloc(cap + 1u);
-    if (buf == NULL) {
-        fprintf(stderr, "MemoryFault: cannot allocate line\n");
-        exit(1);
-    }
+    uint8_t *buf = lt_alloc(cap + 1u);
     for (;;) {
         uint8_t ch = 0u;
         ssize_t n = read(fd, &ch, 1u);
@@ -17100,7 +17135,7 @@ static lt_s_568414996_61292601 lt_c_io_read_line(lt_s_677744100_863061398 reader
             } else {
                 lt_stdin_err = msg;
             }
-            free(buf);
+            lt_free(buf);
             return (lt_s_568414996_61292601){ false, LT_ASTR(""), false, lt_text_from_cstr(msg) };
         }
         if (n == 0) {
@@ -17120,27 +17155,22 @@ static lt_s_568414996_61292601 lt_c_io_read_line(lt_s_677744100_863061398 reader
         }
         if (len >= cap) {
             cap *= 2u;
-            uint8_t *nb = realloc(buf, cap + 1u);
-            if (nb == NULL) {
-                free(buf);
-                fprintf(stderr, "MemoryFault: cannot grow line\n");
-                exit(1);
-            }
+            uint8_t *nb = lt_realloc(buf, cap + 1u);
             buf = nb;
         }
         buf[len++] = ch;
     }
     if (!got_nl && len == 0u) {
-        free(buf);
+        lt_free(buf);
         return (lt_s_568414996_61292601){ true, LT_ASTR(""), true, LT_ASTR("") };
     }
     if (len == 0u) {
-        free(buf);
+        lt_free(buf);
         return (lt_s_568414996_61292601){ true, LT_ASTR(""), false, LT_ASTR("") };
     }
     int32_t cp = 0; const char *uerr = "";
     if (!lt_c_utf8_validate_buf(buf, len, &cp, &uerr)) {
-        free(buf);
+        lt_free(buf);
         return (lt_s_568414996_61292601){ false, LT_ASTR(""), false, lt_text_from_cstr(uerr) };
     }
     buf[len] = 0u;
@@ -144009,10 +144039,9 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitInputHelpers(const lt_se
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    while (ch != EOF && (ch == ' ' || ch == '\\t' || ch == '\\r' || ch == '\\n')) { ch = fgetc(stdin); }", 101)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (ch == EOF) { return NULL; }", 35)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    size_t cap = 64u, len = 0u;", 31)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *buf = malloc(cap);", 28)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (buf == NULL) { fprintf(stderr, \"MemoryFault: cannot allocate input buffer\\n\"); exit(1); }", 97)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *buf = lt_alloc(cap);", 30)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    while (ch != EOF && ch != ' ' && ch != '\\t' && ch != '\\r' && ch != '\\n') {", 78)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (len + 1u >= cap) { cap *= 2u; buf = realloc(buf, cap); if (buf == NULL) { fprintf(stderr, \"MemoryFault: cannot grow input buffer\\n\"); exit(1); } }", 158)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (len + 1u >= cap) { cap *= 2u; buf = lt_realloc(buf, cap); }", 71)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        buf[len++] = (char)ch;", 30)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        ch = fgetc(stdin);", 26)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
@@ -144026,12 +144055,11 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitInputHelpers(const lt_se
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    (void)at;", 13)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_input_prompt(prompt);", 28)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    size_t cap = 128u, len = 0u;", 32)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *buf = malloc(cap);", 28)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (buf == NULL) { fprintf(stderr, \"MemoryFault: cannot allocate input buffer\\n\"); exit(1); }", 97)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *buf = lt_alloc(cap);", 30)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    int32_t cp = 0;", 19)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    int ch = fgetc(stdin);", 26)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    while (ch != EOF) {", 23)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (len + 1u >= cap) { cap *= 2u; buf = realloc(buf, cap); if (buf == NULL) { fprintf(stderr, \"MemoryFault: cannot grow input buffer\\n\"); exit(1); } }", 158)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (len + 1u >= cap) { cap *= 2u; buf = lt_realloc(buf, cap); }", 71)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (((unsigned char)ch & 0xC0u) != 0x80u) { cp += 1; }", 62)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        buf[len++] = (char)ch;", 30)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        ch = fgetc(stdin);", 26)));
@@ -144046,11 +144074,10 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitInputHelpers(const lt_se
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    int ch = fgetc(stdin);", 26)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (ch == EOF) { lt_input_fault(at, \"EOF before inputLine value\"); }", 72)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    size_t cap = 128u, len = 0u;", 32)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *buf = malloc(cap);", 28)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (buf == NULL) { fprintf(stderr, \"MemoryFault: cannot allocate input buffer\\n\"); exit(1); }", 97)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *buf = lt_alloc(cap);", 30)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    int32_t cp = 0;", 19)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    while (ch != EOF && ch != '\\n') {", 37)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (len + 1u >= cap) { cap *= 2u; buf = realloc(buf, cap); if (buf == NULL) { fprintf(stderr, \"MemoryFault: cannot grow input buffer\\n\"); exit(1); } }", 158)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (len + 1u >= cap) { cap *= 2u; buf = lt_realloc(buf, cap); }", 71)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (((unsigned char)ch & 0xC0u) != 0x80u) { cp += 1; }", 62)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        buf[len++] = (char)ch;", 30)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        ch = fgetc(stdin);", 26)));
@@ -144066,13 +144093,13 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitInputHelpers(const lt_se
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *tok = lt_input_word();", 32)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (tok == NULL) { lt_input_fault(at, \"EOF before inputInt value\"); }", 73)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    size_t i = (tok[0] == '+' || tok[0] == '-') \? 1u : 0u;", 58)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (tok[i] == '\\0') { free(tok); lt_input_fault(at, \"expected an integer token\"); }", 87)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    while (tok[i] != '\\0') { if (tok[i] < '0' || tok[i] > '9') { free(tok); lt_input_fault(at, \"expected an integer token\"); } i += 1u; }", 137)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (tok[i] == '\\0') { lt_free(tok); lt_input_fault(at, \"expected an integer token\"); }", 90)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    while (tok[i] != '\\0') { if (tok[i] < '0' || tok[i] > '9') { lt_free(tok); lt_input_fault(at, \"expected an integer token\"); } i += 1u; }", 140)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    errno = 0;", 14)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *endp = NULL;", 22)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    long long val = strtoll(tok, &endp, 10);", 44)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    int err = errno;", 20)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    free(tok);", 14)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_free(tok);", 17)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (err == ERANGE || val < INT64_MIN || val > INT64_MAX) { lt_input_fault(at, \"input outside signed 64-bit range\"); }", 121)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    return (int64_t)val;", 24)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
@@ -144085,7 +144112,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitInputHelpers(const lt_se
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *endp = NULL;", 22)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    double val = strtod(tok, &endp);", 36)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    bool ok = endp != tok && *endp == '\\0' && isfinite(val);", 60)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    free(tok);", 14)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_free(tok);", 17)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (!ok) { lt_input_fault(at, \"expected a finite floating token\"); }", 72)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    return val;", 15)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
@@ -144097,10 +144124,10 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitInputHelpers(const lt_se
 static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cParameterListWithRestrict(lt_str lite_encoded, bool lite_useRestrict) {
     (void)lite_encoded;
     (void)lite_useRestrict;
-    int64_t lt_arg_left_27808;
-    int64_t lt_arg_right_27808;
-    int64_t lt_arg_left_29382;
-    int64_t lt_arg_right_29382;
+    int64_t lt_arg_left_27193;
+    int64_t lt_arg_right_27193;
+    int64_t lt_arg_left_28767;
+    int64_t lt_arg_right_28767;
     if (lt_text_eq(lite_encoded, LT_STR_SSO("", 0))) {
         return LT_STR_SSO("void", 4);
     }
@@ -144113,7 +144140,7 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cParameterListWithRestrict
         (void)lite_sep;
         int64_t lite_end = (((lite_sep) >= (INT64_C(0))) ? lite_sep : lt_text_length(lite_encoded));
         (void)lite_end;
-        lt_str lite_entry = lt_text_slice(lite_encoded, lite_start, lite_end, 27613);
+        lt_str lite_entry = lt_text_slice(lite_encoded, lite_start, lite_end, 26998);
         (void)lite_entry;
         int64_t lite_eq = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_entry, LT_STR_SSO("=", 1), INT64_C(0));
         (void)lite_eq;
@@ -144121,11 +144148,11 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cParameterListWithRestrict
         (void)lite_paramName;
         bool lite_isOpt = lt_fn_lib_s_lite_s_compiler_s_frontend__paramIsOptional(lite_entry);
         (void)lite_isOpt;
-        lt_str lite_rawParamKind = lt_text_slice(lite_entry, (lt_arg_left_27808 = lite_eq, lt_arg_right_27808 = INT64_C(1), lt_checked_add(lt_arg_left_27808, lt_arg_right_27808, 27808)), lt_text_length(lite_entry), 27799);
+        lt_str lite_rawParamKind = lt_text_slice(lite_entry, (lt_arg_left_27193 = lite_eq, lt_arg_right_27193 = INT64_C(1), lt_checked_add(lt_arg_left_27193, lt_arg_right_27193, 27193)), lt_text_length(lite_entry), 27184);
         (void)lite_rawParamKind;
         bool lite_isMutParam = lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_rawParamKind, INT64_C(0), LT_STR_SSO("mut ", 4));
         (void)lite_isMutParam;
-        lt_str lite_paramKind = ((lite_isMutParam) ? lt_text_slice(lite_rawParamKind, INT64_C(4), lt_text_length(lite_rawParamKind), 27940) : lite_rawParamKind);
+        lt_str lite_paramKind = ((lite_isMutParam) ? lt_text_slice(lite_rawParamKind, INT64_C(4), lt_text_length(lite_rawParamKind), 27325) : lite_rawParamKind);
         (void)lite_paramKind;
         if ((lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_count(&(lite_result))) > (INT64_C(0))) {
             (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_result, LT_STR_SSO(", ", 2)));
@@ -144161,7 +144188,7 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cParameterListWithRestrict
         if ((lite_sep) < (INT64_C(0))) {
             break;
         }
-        lite_start = (lt_arg_left_29382 = lite_sep, lt_arg_right_29382 = INT64_C(1), lt_checked_add(lt_arg_left_29382, lt_arg_right_29382, 29382));
+        lite_start = (lt_arg_left_28767 = lite_sep, lt_arg_right_28767 = INT64_C(1), lt_checked_add(lt_arg_left_28767, lt_arg_right_28767, 28767));
     }
     {
         lt_str lt_ret = lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_result));
@@ -144173,8 +144200,8 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cParameterListWithRestrict
 
 static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCParameterReads(lt_str lite_encoded) {
     (void)lite_encoded;
-    int64_t lt_arg_left_30401;
-    int64_t lt_arg_right_30401;
+    int64_t lt_arg_left_29786;
+    int64_t lt_arg_right_29786;
     if (lt_text_eq(lite_encoded, LT_STR_SSO("", 0))) {
         return;
     }
@@ -144185,7 +144212,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCParameterReads(lt_str l
         (void)lite_sep;
         int64_t lite_end = (((lite_sep) >= (INT64_C(0))) ? lite_sep : lt_text_length(lite_encoded));
         (void)lite_end;
-        lt_str lite_entry = lt_text_slice(lite_encoded, lite_start, lite_end, 29928);
+        lt_str lite_entry = lt_text_slice(lite_encoded, lite_start, lite_end, 29313);
         (void)lite_entry;
         lt_str lite_pName = lt_fn_lib_s_lite_s_compiler_s_frontend__paramNameOf(lite_entry);
         (void)lite_pName;
@@ -144201,7 +144228,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCParameterReads(lt_str l
         if ((lite_sep) < (INT64_C(0))) {
             break;
         }
-        lite_start = (lt_arg_left_30401 = lite_sep, lt_arg_right_30401 = INT64_C(1), lt_checked_add(lt_arg_left_30401, lt_arg_right_30401, 30401));
+        lite_start = (lt_arg_left_29786 = lite_sep, lt_arg_right_29786 = INT64_C(1), lt_checked_add(lt_arg_left_29786, lt_arg_right_29786, 29786));
     }
 }
 
@@ -144218,37 +144245,37 @@ static bool lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCAssignKind(int64_t lite_k
 static int64_t lt_fn_lib_s_lite_s_compiler_s_emit_d_c__skipCFnBlock(lt_str lite_code, int64_t lite_start) {
     (void)lite_code;
     (void)lite_start;
-    int64_t lt_arg_left_31453;
-    int64_t lt_arg_right_31453;
-    int64_t lt_arg_left_31737;
-    int64_t lt_arg_right_31737;
-    int64_t lt_arg_left_31770;
-    int64_t lt_arg_right_31770;
-    int64_t lt_arg_left_31879;
-    int64_t lt_arg_right_31879;
-    int64_t lt_arg_left_31912;
-    int64_t lt_arg_right_31912;
-    int64_t lt_arg_left_31963;
-    int64_t lt_arg_right_31963;
+    int64_t lt_arg_left_30838;
+    int64_t lt_arg_right_30838;
+    int64_t lt_arg_left_31122;
+    int64_t lt_arg_right_31122;
+    int64_t lt_arg_left_31155;
+    int64_t lt_arg_right_31155;
+    int64_t lt_arg_left_31264;
+    int64_t lt_arg_right_31264;
+    int64_t lt_arg_left_31297;
+    int64_t lt_arg_right_31297;
+    int64_t lt_arg_left_31348;
+    int64_t lt_arg_right_31348;
     int64_t lite_size = lt_text_length(lite_code);
     (void)lite_size;
-    int64_t lite_cursor = (lt_arg_left_31453 = lite_start, lt_arg_right_31453 = INT64_C(13), lt_checked_add(lt_arg_left_31453, lt_arg_right_31453, 31453));
+    int64_t lite_cursor = (lt_arg_left_30838 = lite_start, lt_arg_right_30838 = INT64_C(13), lt_checked_add(lt_arg_left_30838, lt_arg_right_30838, 30838));
     (void)lite_cursor;
     int64_t lite_depth = INT64_C(1);
     (void)lite_depth;
     while ((((lite_cursor) < (lite_size)) && ((lite_depth) > (INT64_C(0))))) {
-        lt_str lite_ch = lt_text_at(lite_code, lite_cursor, 31537);
+        lt_str lite_ch = lt_text_at(lite_code, lite_cursor, 30922);
         (void)lite_ch;
         if (lt_text_eq(lite_ch, LT_STR_SSO("\"", 1))) {
             lite_cursor = lt_fn_lib_s_lite_s_compiler_s_frontend__skipAliasString(lite_code, lite_cursor);
         } else if (((lt_text_eq(lite_ch, LT_STR_SSO("/", 1))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("/*@CFN_START:", 13))))) {
-            lite_depth = (lt_arg_left_31737 = lite_depth, lt_arg_right_31737 = INT64_C(1), lt_checked_add(lt_arg_left_31737, lt_arg_right_31737, 31737));
-            lite_cursor = (lt_arg_left_31770 = lite_cursor, lt_arg_right_31770 = INT64_C(13), lt_checked_add(lt_arg_left_31770, lt_arg_right_31770, 31770));
+            lite_depth = (lt_arg_left_31122 = lite_depth, lt_arg_right_31122 = INT64_C(1), lt_checked_add(lt_arg_left_31122, lt_arg_right_31122, 31122));
+            lite_cursor = (lt_arg_left_31155 = lite_cursor, lt_arg_right_31155 = INT64_C(13), lt_checked_add(lt_arg_left_31155, lt_arg_right_31155, 31155));
         } else if (((lt_text_eq(lite_ch, LT_STR_SSO("/", 1))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("/*@CFN_END@*/", 13))))) {
-            lite_depth = (lt_arg_left_31879 = lite_depth, lt_arg_right_31879 = INT64_C(1), lt_checked_subtract(lt_arg_left_31879, lt_arg_right_31879, 31879));
-            lite_cursor = (lt_arg_left_31912 = lite_cursor, lt_arg_right_31912 = INT64_C(13), lt_checked_add(lt_arg_left_31912, lt_arg_right_31912, 31912));
+            lite_depth = (lt_arg_left_31264 = lite_depth, lt_arg_right_31264 = INT64_C(1), lt_checked_subtract(lt_arg_left_31264, lt_arg_right_31264, 31264));
+            lite_cursor = (lt_arg_left_31297 = lite_cursor, lt_arg_right_31297 = INT64_C(13), lt_checked_add(lt_arg_left_31297, lt_arg_right_31297, 31297));
         } else {
-            lite_cursor = (lt_arg_left_31963 = lite_cursor, lt_arg_right_31963 = INT64_C(1), lt_checked_add(lt_arg_left_31963, lt_arg_right_31963, 31963));
+            lite_cursor = (lt_arg_left_31348 = lite_cursor, lt_arg_right_31348 = INT64_C(1), lt_checked_add(lt_arg_left_31348, lt_arg_right_31348, 31348));
         }
     }
     return lite_cursor;
@@ -144256,38 +144283,38 @@ static int64_t lt_fn_lib_s_lite_s_compiler_s_emit_d_c__skipCFnBlock(lt_str lite_
 
 static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__unsupportedAggregateCode(lt_str lite_code) {
     (void)lite_code;
-    int64_t lt_arg_left_32805;
-    int64_t lt_arg_right_32805;
-    int64_t lt_arg_left_32856;
-    int64_t lt_arg_right_32856;
-    int64_t lt_arg_left_34206;
-    int64_t lt_arg_right_34206;
-    int64_t lt_arg_left_34291;
-    int64_t lt_arg_right_34291;
-    int64_t lt_arg_left_34380;
-    int64_t lt_arg_right_34380;
-    int64_t lt_arg_left_34854;
-    int64_t lt_arg_right_34854;
-    int64_t lt_arg_left_34981;
-    int64_t lt_arg_right_34981;
-    int64_t lt_arg_left_35063;
-    int64_t lt_arg_right_35063;
-    int64_t lt_arg_left_35175;
-    int64_t lt_arg_right_35175;
-    int64_t lt_arg_left_35401;
-    int64_t lt_arg_right_35401;
-    int64_t lt_arg_left_35535;
-    int64_t lt_arg_right_35535;
-    int64_t lt_arg_left_35641;
-    int64_t lt_arg_right_35641;
-    int64_t lt_arg_left_35748;
-    int64_t lt_arg_right_35748;
-    int64_t lt_arg_left_35806;
-    int64_t lt_arg_right_35806;
-    int64_t lt_arg_left_35929;
-    int64_t lt_arg_right_35929;
-    int64_t lt_arg_left_36387;
-    int64_t lt_arg_right_36387;
+    int64_t lt_arg_left_32190;
+    int64_t lt_arg_right_32190;
+    int64_t lt_arg_left_32241;
+    int64_t lt_arg_right_32241;
+    int64_t lt_arg_left_33591;
+    int64_t lt_arg_right_33591;
+    int64_t lt_arg_left_33676;
+    int64_t lt_arg_right_33676;
+    int64_t lt_arg_left_33765;
+    int64_t lt_arg_right_33765;
+    int64_t lt_arg_left_34239;
+    int64_t lt_arg_right_34239;
+    int64_t lt_arg_left_34366;
+    int64_t lt_arg_right_34366;
+    int64_t lt_arg_left_34448;
+    int64_t lt_arg_right_34448;
+    int64_t lt_arg_left_34560;
+    int64_t lt_arg_right_34560;
+    int64_t lt_arg_left_34786;
+    int64_t lt_arg_right_34786;
+    int64_t lt_arg_left_34920;
+    int64_t lt_arg_right_34920;
+    int64_t lt_arg_left_35026;
+    int64_t lt_arg_right_35026;
+    int64_t lt_arg_left_35133;
+    int64_t lt_arg_right_35133;
+    int64_t lt_arg_left_35191;
+    int64_t lt_arg_right_35191;
+    int64_t lt_arg_left_35314;
+    int64_t lt_arg_right_35314;
+    int64_t lt_arg_left_35772;
+    int64_t lt_arg_right_35772;
     if ((((lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("{", 1), INT64_C(0))) < (INT64_C(0))) && ((lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("[", 1), INT64_C(0))) < (INT64_C(0))))) {
         return LT_STR_SSO("", 0);
     }
@@ -144296,76 +144323,76 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__unsupportedAggregateCode(l
     int64_t lite_cursor = INT64_C(0);
     (void)lite_cursor;
     while ((lite_cursor) < (lite_size)) {
-        lt_str lite_ch = lt_text_at(lite_code, lite_cursor, 32386);
+        lt_str lite_ch = lt_text_at(lite_code, lite_cursor, 31771);
         (void)lite_ch;
         if (lt_text_eq(lite_ch, LT_STR_SSO("\"", 1))) {
             lite_cursor = lt_fn_lib_s_lite_s_compiler_s_frontend__skipAliasString(lite_code, lite_cursor);
         } else if (((lt_text_eq(lite_ch, LT_STR_SSO("/", 1))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("/*@CFN_START:", 13))))) {
             lite_cursor = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__skipCFnBlock(lite_code, lite_cursor);
         } else if (((lt_text_eq(lite_ch, LT_STR_SSO("/", 1))) && ((((((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("/*@T:", 5))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("/*@C:", 5))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("/*@P:", 5)))))))) {
-            int64_t lite_endTag = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("@*/", 3), (lt_arg_left_32805 = lite_cursor, lt_arg_right_32805 = INT64_C(5), lt_checked_add(lt_arg_left_32805, lt_arg_right_32805, 32805)));
+            int64_t lite_endTag = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("@*/", 3), (lt_arg_left_32190 = lite_cursor, lt_arg_right_32190 = INT64_C(5), lt_checked_add(lt_arg_left_32190, lt_arg_right_32190, 32190)));
             (void)lite_endTag;
-            lite_cursor = (((lite_endTag) >= (INT64_C(0))) ? (lt_arg_left_32856 = lite_endTag, lt_arg_right_32856 = INT64_C(3), lt_checked_add(lt_arg_left_32856, lt_arg_right_32856, 32856)) : lite_size);
+            lite_cursor = (((lite_endTag) >= (INT64_C(0))) ? (lt_arg_left_32241 = lite_endTag, lt_arg_right_32241 = INT64_C(3), lt_checked_add(lt_arg_left_32241, lt_arg_right_32241, 32241)) : lite_size);
         } else if (((lt_text_eq(lite_ch, LT_STR_SSO("(", 1))) && ((((((((((((((((((((((((((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((const ", 8))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("(const ", 7))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((lt_s_", 7))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((lt_fnv_", 9))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((lt_arr_", 9))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((lt_rc_", 8))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((lt_slice_", 11))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((lt_dyn_", 9))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((lt_simd_", 10))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((lt_soa_", 9))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((lt_list_", 10))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((/*@T:", 7))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("(/*@T:", 6)))))))) {
             bool lite_isDouble = ((((((((((((((((((((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((const ", 8))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((lt_s_", 7))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((lt_fnv_", 9))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((lt_arr_", 9))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((lt_rc_", 8))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((lt_slice_", 11))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((lt_dyn_", 9))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((lt_simd_", 10))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((lt_soa_", 9))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((lt_list_", 10))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("((/*@T:", 7))));
             (void)lite_isDouble;
             int64_t lite_depth = INT64_C(0);
             (void)lite_depth;
             while ((lite_cursor) < (lite_size)) {
-                lt_str lite_c2 = lt_text_at(lite_code, lite_cursor, 34019);
+                lt_str lite_c2 = lt_text_at(lite_code, lite_cursor, 33404);
                 (void)lite_c2;
                 if (lt_text_eq(lite_c2, LT_STR_SSO("\"", 1))) {
                     lite_cursor = lt_fn_lib_s_lite_s_compiler_s_frontend__skipAliasString(lite_code, lite_cursor);
                 } else {
                     if (lt_text_eq(lite_c2, LT_STR_SSO("(", 1))) {
-                        lite_depth = (lt_arg_left_34206 = lite_depth, lt_arg_right_34206 = INT64_C(1), lt_checked_add(lt_arg_left_34206, lt_arg_right_34206, 34206));
+                        lite_depth = (lt_arg_left_33591 = lite_depth, lt_arg_right_33591 = INT64_C(1), lt_checked_add(lt_arg_left_33591, lt_arg_right_33591, 33591));
                     } else if (lt_text_eq(lite_c2, LT_STR_SSO(")", 1))) {
-                        lite_depth = (lt_arg_left_34291 = lite_depth, lt_arg_right_34291 = INT64_C(1), lt_checked_subtract(lt_arg_left_34291, lt_arg_right_34291, 34291));
+                        lite_depth = (lt_arg_left_33676 = lite_depth, lt_arg_right_33676 = INT64_C(1), lt_checked_subtract(lt_arg_left_33676, lt_arg_right_33676, 33676));
                         if ((lite_depth) == (INT64_C(0))) {
-                            lite_cursor = (lt_arg_left_34380 = lite_cursor, lt_arg_right_34380 = INT64_C(1), lt_checked_add(lt_arg_left_34380, lt_arg_right_34380, 34380));
-                            if ((((((!(lite_isDouble))) && ((lite_cursor) < (lite_size)))) && (lt_text_eq(lt_text_at(lite_code, lite_cursor, 34456), LT_STR_SSO("{", 1))))) {
+                            lite_cursor = (lt_arg_left_33765 = lite_cursor, lt_arg_right_33765 = INT64_C(1), lt_checked_add(lt_arg_left_33765, lt_arg_right_33765, 33765));
+                            if ((((((!(lite_isDouble))) && ((lite_cursor) < (lite_size)))) && (lt_text_eq(lt_text_at(lite_code, lite_cursor, 33841), LT_STR_SSO("{", 1))))) {
                                 int64_t lite_bDepth = INT64_C(0);
                                 (void)lite_bDepth;
                                 while ((lite_cursor) < (lite_size)) {
-                                    lt_str lite_c3 = lt_text_at(lite_code, lite_cursor, 34625);
+                                    lt_str lite_c3 = lt_text_at(lite_code, lite_cursor, 34010);
                                     (void)lite_c3;
                                     if (lt_text_eq(lite_c3, LT_STR_SSO("\"", 1))) {
                                         lite_cursor = lt_fn_lib_s_lite_s_compiler_s_frontend__skipAliasString(lite_code, lite_cursor);
                                     } else {
                                         if (lt_text_eq(lite_c3, LT_STR_SSO("{", 1))) {
-                                            lite_bDepth = (lt_arg_left_34854 = lite_bDepth, lt_arg_right_34854 = INT64_C(1), lt_checked_add(lt_arg_left_34854, lt_arg_right_34854, 34854));
+                                            lite_bDepth = (lt_arg_left_34239 = lite_bDepth, lt_arg_right_34239 = INT64_C(1), lt_checked_add(lt_arg_left_34239, lt_arg_right_34239, 34239));
                                         } else if (lt_text_eq(lite_c3, LT_STR_SSO("}", 1))) {
-                                            lite_bDepth = (lt_arg_left_34981 = lite_bDepth, lt_arg_right_34981 = INT64_C(1), lt_checked_subtract(lt_arg_left_34981, lt_arg_right_34981, 34981));
+                                            lite_bDepth = (lt_arg_left_34366 = lite_bDepth, lt_arg_right_34366 = INT64_C(1), lt_checked_subtract(lt_arg_left_34366, lt_arg_right_34366, 34366));
                                             if ((lite_bDepth) == (INT64_C(0))) {
-                                                lite_cursor = (lt_arg_left_35063 = lite_cursor, lt_arg_right_35063 = INT64_C(1), lt_checked_add(lt_arg_left_35063, lt_arg_right_35063, 35063));
+                                                lite_cursor = (lt_arg_left_34448 = lite_cursor, lt_arg_right_34448 = INT64_C(1), lt_checked_add(lt_arg_left_34448, lt_arg_right_34448, 34448));
                                                 break;
                                             }
                                         }
-                                        lite_cursor = (lt_arg_left_35175 = lite_cursor, lt_arg_right_35175 = INT64_C(1), lt_checked_add(lt_arg_left_35175, lt_arg_right_35175, 35175));
+                                        lite_cursor = (lt_arg_left_34560 = lite_cursor, lt_arg_right_34560 = INT64_C(1), lt_checked_add(lt_arg_left_34560, lt_arg_right_34560, 34560));
                                     }
                                 }
                             }
                             break;
                         }
                     }
-                    lite_cursor = (lt_arg_left_35401 = lite_cursor, lt_arg_right_35401 = INT64_C(1), lt_checked_add(lt_arg_left_35401, lt_arg_right_35401, 35401));
+                    lite_cursor = (lt_arg_left_34786 = lite_cursor, lt_arg_right_34786 = INT64_C(1), lt_checked_add(lt_arg_left_34786, lt_arg_right_34786, 34786));
                 }
             }
         } else if (((lt_text_eq(lite_ch, LT_STR_SSO(".", 1))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO(".data[", 6))))) {
-            int64_t lite_dEnd = (lt_arg_left_35535 = lite_cursor, lt_arg_right_35535 = INT64_C(6), lt_checked_add(lt_arg_left_35535, lt_arg_right_35535, 35535));
+            int64_t lite_dEnd = (lt_arg_left_34920 = lite_cursor, lt_arg_right_34920 = INT64_C(6), lt_checked_add(lt_arg_left_34920, lt_arg_right_34920, 34920));
             (void)lite_dEnd;
             int64_t lite_dCur = lite_dEnd;
             (void)lite_dCur;
-            while ((((lite_dCur) < (lite_size)) && (lt_fn_lib_s_type_s_string__tp_String_op_isDigit(lt_text_at(lite_code, lite_dCur, 35608))))) {
-                lite_dCur = (lt_arg_left_35641 = lite_dCur, lt_arg_right_35641 = INT64_C(1), lt_checked_add(lt_arg_left_35641, lt_arg_right_35641, 35641));
+            while ((((lite_dCur) < (lite_size)) && (lt_fn_lib_s_type_s_string__tp_String_op_isDigit(lt_text_at(lite_code, lite_dCur, 34993))))) {
+                lite_dCur = (lt_arg_left_35026 = lite_dCur, lt_arg_right_35026 = INT64_C(1), lt_checked_add(lt_arg_left_35026, lt_arg_right_35026, 35026));
             }
-            if ((((((lite_dCur) > (lite_dEnd)) && ((lite_dCur) < (lite_size)))) && (lt_text_eq(lt_text_at(lite_code, lite_dCur, 35700), LT_STR_SSO("]", 1))))) {
-                lite_cursor = (lt_arg_left_35748 = lite_dCur, lt_arg_right_35748 = INT64_C(1), lt_checked_add(lt_arg_left_35748, lt_arg_right_35748, 35748));
+            if ((((((lite_dCur) > (lite_dEnd)) && ((lite_dCur) < (lite_size)))) && (lt_text_eq(lt_text_at(lite_code, lite_dCur, 35085), LT_STR_SSO("]", 1))))) {
+                lite_cursor = (lt_arg_left_35133 = lite_dCur, lt_arg_right_35133 = INT64_C(1), lt_checked_add(lt_arg_left_35133, lt_arg_right_35133, 35133));
             } else {
-                lite_cursor = (lt_arg_left_35806 = lite_cursor, lt_arg_right_35806 = INT64_C(1), lt_checked_add(lt_arg_left_35806, lt_arg_right_35806, 35806));
+                lite_cursor = (lt_arg_left_35191 = lite_cursor, lt_arg_right_35191 = INT64_C(1), lt_checked_add(lt_arg_left_35191, lt_arg_right_35191, 35191));
             }
         } else if (((lt_text_eq(lite_ch, LT_STR_SSO("[", 1))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("[0] == '\\0'", 11))))) {
-            lite_cursor = (lt_arg_left_35929 = lite_cursor, lt_arg_right_35929 = INT64_C(11), lt_checked_add(lt_arg_left_35929, lt_arg_right_35929, 35929));
+            lite_cursor = (lt_arg_left_35314 = lite_cursor, lt_arg_right_35314 = INT64_C(11), lt_checked_add(lt_arg_left_35314, lt_arg_right_35314, 35314));
         } else if (((lt_text_eq(lite_ch, LT_STR_SSO("/", 1))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("/*@CBLK:", 8))))) {
             return LT_STR_SSO("", 0);
         } else if (((lt_text_eq(lite_ch, LT_STR_SSO("{", 1))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("{ /*c-stmt*/", 12))))) {
@@ -144375,7 +144402,7 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__unsupportedAggregateCode(l
         } else if (lt_text_eq(lite_ch, LT_STR_SSO("[", 1))) {
             return LT_STR_LIT("C backend does not support array values yet", 43);
         } else {
-            lite_cursor = (lt_arg_left_36387 = lite_cursor, lt_arg_right_36387 = INT64_C(1), lt_checked_add(lt_arg_left_36387, lt_arg_right_36387, 36387));
+            lite_cursor = (lt_arg_left_35772 = lite_cursor, lt_arg_right_35772 = INT64_C(1), lt_checked_add(lt_arg_left_35772, lt_arg_right_35772, 35772));
         }
     }
     return LT_STR_SSO("", 0);
@@ -144492,20 +144519,20 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__ensureCBuiltinMap(void) {
 
 static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__normalizeCBuiltinCalls(lt_str lite_code) {
     (void)lite_code;
-    int64_t lt_arg_left_45232;
-    int64_t lt_arg_right_45232;
-    int64_t lt_arg_left_45366;
-    int64_t lt_arg_right_45366;
-    int64_t lt_arg_left_45471;
-    int64_t lt_arg_right_45471;
-    int64_t lt_arg_left_45548;
-    int64_t lt_arg_right_45548;
-    int64_t lt_arg_left_45583;
-    int64_t lt_arg_right_45583;
-    int64_t lt_arg_left_45692;
-    int64_t lt_arg_right_45692;
-    int64_t lt_arg_left_45951;
-    int64_t lt_arg_right_45951;
+    int64_t lt_arg_left_44617;
+    int64_t lt_arg_right_44617;
+    int64_t lt_arg_left_44751;
+    int64_t lt_arg_right_44751;
+    int64_t lt_arg_left_44856;
+    int64_t lt_arg_right_44856;
+    int64_t lt_arg_left_44933;
+    int64_t lt_arg_right_44933;
+    int64_t lt_arg_left_44968;
+    int64_t lt_arg_right_44968;
+    int64_t lt_arg_left_45077;
+    int64_t lt_arg_right_45077;
+    int64_t lt_arg_left_45336;
+    int64_t lt_arg_right_45336;
     int64_t lite_nextLite = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("lite$", 5), INT64_C(0));
     (void)lite_nextLite;
     int64_t lite_nextAnnot = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("/*@", 3), INT64_C(0));
@@ -144554,34 +144581,34 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__normalizeCBuiltinCalls(lt_
         if ((lite_hit) == (lite_nextAnnot)) {
             if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_hit, LT_STR_SSO("/*@CFN_START:", 13))) {
                 if ((lite_hit) > (lite_flushed)) {
-                    (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_out, lt_text_slice(lite_code, lite_flushed, lite_hit, 44872)));
+                    (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_out, lt_text_slice(lite_code, lite_flushed, lite_hit, 44257)));
                 }
                 lite_cursor = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__skipCFnBlock(lite_code, lite_hit);
                 lite_flushed = lite_cursor;
             } else if (((((((((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_hit, LT_STR_SSO("/*@T:", 5))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_hit, LT_STR_SSO("/*@C:", 5))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_hit, LT_STR_SSO("/*@P:", 5))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_hit, LT_STR_SSO("/*@LTMP:", 8))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_hit, LT_STR_SSO("/*@CSTK:", 8))))) {
-                int64_t lite_endTag = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("@*/", 3), (lt_arg_left_45232 = lite_hit, lt_arg_right_45232 = INT64_C(5), lt_checked_add(lt_arg_left_45232, lt_arg_right_45232, 45232)));
+                int64_t lite_endTag = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("@*/", 3), (lt_arg_left_44617 = lite_hit, lt_arg_right_44617 = INT64_C(5), lt_checked_add(lt_arg_left_44617, lt_arg_right_44617, 44617)));
                 (void)lite_endTag;
                 if ((lite_hit) > (lite_flushed)) {
-                    (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_out, lt_text_slice(lite_code, lite_flushed, lite_hit, 45293)));
+                    (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_out, lt_text_slice(lite_code, lite_flushed, lite_hit, 44678)));
                 }
-                lite_cursor = (((lite_endTag) >= (INT64_C(0))) ? (lt_arg_left_45366 = lite_endTag, lt_arg_right_45366 = INT64_C(3), lt_checked_add(lt_arg_left_45366, lt_arg_right_45366, 45366)) : lite_size);
+                lite_cursor = (((lite_endTag) >= (INT64_C(0))) ? (lt_arg_left_44751 = lite_endTag, lt_arg_right_44751 = INT64_C(3), lt_checked_add(lt_arg_left_44751, lt_arg_right_44751, 44751)) : lite_size);
                 lite_flushed = lite_cursor;
             } else {
-                lite_cursor = (lt_arg_left_45471 = lite_hit, lt_arg_right_45471 = INT64_C(3), lt_checked_add(lt_arg_left_45471, lt_arg_right_45471, 45471));
+                lite_cursor = (lt_arg_left_44856 = lite_hit, lt_arg_right_44856 = INT64_C(3), lt_checked_add(lt_arg_left_44856, lt_arg_right_44856, 44856));
             }
         } else {
-            int64_t lite_endName = lt_fn_lib_s_type_s_string__tp_String_op_skipName(lite_code, (lt_arg_left_45548 = lite_hit, lt_arg_right_45548 = INT64_C(5), lt_checked_add(lt_arg_left_45548, lt_arg_right_45548, 45548)));
+            int64_t lite_endName = lt_fn_lib_s_type_s_string__tp_String_op_skipName(lite_code, (lt_arg_left_44933 = lite_hit, lt_arg_right_44933 = INT64_C(5), lt_checked_add(lt_arg_left_44933, lt_arg_right_44933, 44933)));
             (void)lite_endName;
-            if ((((((lite_endName) > ((lt_arg_left_45583 = lite_hit, lt_arg_right_45583 = INT64_C(5), lt_checked_add(lt_arg_left_45583, lt_arg_right_45583, 45583)))) && ((lite_endName) < (lite_size)))) && (lt_text_eq(lt_text_at(lite_code, lite_endName, 45615), LT_STR_SSO("(", 1))))) {
-                lt_s_585471593_784764293 lite_found = lt_map_str_str_get(lt_m_lib_s_lite_s_compiler_s_emit_d_c__cBuiltinMap, lt_text_slice(lite_code, (lt_arg_left_45692 = lite_hit, lt_arg_right_45692 = INT64_C(5), lt_checked_add(lt_arg_left_45692, lt_arg_right_45692, 45692)), lite_endName, 45682), LT_STR_SSO("", 0));
+            if ((((((lite_endName) > ((lt_arg_left_44968 = lite_hit, lt_arg_right_44968 = INT64_C(5), lt_checked_add(lt_arg_left_44968, lt_arg_right_44968, 44968)))) && ((lite_endName) < (lite_size)))) && (lt_text_eq(lt_text_at(lite_code, lite_endName, 45000), LT_STR_SSO("(", 1))))) {
+                lt_s_585471593_784764293 lite_found = lt_map_str_str_get(lt_m_lib_s_lite_s_compiler_s_emit_d_c__cBuiltinMap, lt_text_slice(lite_code, (lt_arg_left_45077 = lite_hit, lt_arg_right_45077 = INT64_C(5), lt_checked_add(lt_arg_left_45077, lt_arg_right_45077, 45077)), lite_endName, 45067), LT_STR_SSO("", 0));
                 (void)lite_found;
                 if ((lite_found).f_found) {
                     if ((lite_hit) > (lite_flushed)) {
-                        (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_out, lt_text_slice(lite_code, lite_flushed, lite_hit, 45800)));
+                        (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_out, lt_text_slice(lite_code, lite_flushed, lite_hit, 45185)));
                     }
                     (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_out, (lite_found).f_value));
                     (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_out, LT_STR_SSO("(", 1)));
-                    lite_cursor = (lt_arg_left_45951 = lite_endName, lt_arg_right_45951 = INT64_C(1), lt_checked_add(lt_arg_left_45951, lt_arg_right_45951, 45951));
+                    lite_cursor = (lt_arg_left_45336 = lite_endName, lt_arg_right_45336 = INT64_C(1), lt_checked_add(lt_arg_left_45336, lt_arg_right_45336, 45336));
                     lite_flushed = lite_cursor;
                     continue;
                 }
@@ -144597,7 +144624,7 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__normalizeCBuiltinCalls(lt_
         }
     }
     if ((lite_flushed) < (lite_size)) {
-        (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_out, lt_text_slice(lite_code, lite_flushed, lite_size, 46183)));
+        (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_out, lt_text_slice(lite_code, lite_flushed, lite_size, 45568)));
     }
     {
         lt_str lt_ret = lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_out));
@@ -144610,8 +144637,8 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__normalizeCBuiltinCalls(lt_
 static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cCall(lt_str lite_kind, lt_str lite_code) {
     (void)lite_kind;
     (void)lite_code;
-    int64_t lt_arg_left_47157;
-    int64_t lt_arg_right_47157;
+    int64_t lt_arg_left_46542;
+    int64_t lt_arg_right_46542;
     if (lt_fn_lib_s_lite_s_compiler_s_frontend__isDistinctKind(lite_kind)) {
         return lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cCall(lt_fn_lib_s_lite_s_compiler_s_frontend__distinctBaseKind(lite_kind), lite_code);
     }
@@ -144630,7 +144657,7 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cCall(lt_str lite_kind, lt
         (void)lite_ci;
         while ((lite_ci) < (lite_cCount)) {
             (void)(lt_list_str_push_back(&lite_labels, lt_fn_lib_s_lite_s_compiler_s_c_d_literals__textLiteralCode(lite_concat(lite_concat(lite_dName, LT_STR_SSO(".", 1)), lt_fn_lib_s_lite_s_compiler_s_frontend__enumCaseNameAt(lite_kind, lite_ci)))));
-            lite_ci = (lt_arg_left_47157 = lite_ci, lt_arg_right_47157 = INT64_C(1), lt_checked_add(lt_arg_left_47157, lt_arg_right_47157, 47157));
+            lite_ci = (lt_arg_left_46542 = lite_ci, lt_arg_right_46542 = INT64_C(1), lt_checked_add(lt_arg_left_46542, lt_arg_right_46542, 46542));
         }
         {
             lt_str lt_ret = lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_LIT("printf(\"%s\", ((const char *const[]){", 36), lt_fn_lib_s_type_s_formattable__tp_List_op_join(&(lite_labels), LT_STR_SSO(", ", 2))), LT_STR_SSO("}[", 2)), lite_code), LT_STR_SSO("]))", 3));
@@ -144807,20 +144834,20 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitFloatArithmeticHelpers(c
     (void)lite_float8Literals;
     (void)lite_float16Literals;
     (void)lite_config;
-    int64_t lt_arg_left_60373;
-    int64_t lt_arg_right_60373;
-    int64_t lt_arg_left_60400;
-    int64_t lt_arg_right_60400;
-    int64_t lt_arg_left_60427;
-    int64_t lt_arg_right_60427;
-    int64_t lt_arg_left_60452;
-    int64_t lt_arg_right_60452;
-    int64_t lt_arg_left_60754;
-    int64_t lt_arg_right_60754;
-    int64_t lt_arg_left_60809;
-    int64_t lt_arg_right_60809;
-    int64_t lt_arg_left_60951;
-    int64_t lt_arg_right_60951;
+    int64_t lt_arg_left_59758;
+    int64_t lt_arg_right_59758;
+    int64_t lt_arg_left_59785;
+    int64_t lt_arg_right_59785;
+    int64_t lt_arg_left_59812;
+    int64_t lt_arg_right_59812;
+    int64_t lt_arg_left_59837;
+    int64_t lt_arg_right_59837;
+    int64_t lt_arg_left_60139;
+    int64_t lt_arg_right_60139;
+    int64_t lt_arg_left_60194;
+    int64_t lt_arg_right_60194;
+    int64_t lt_arg_left_60336;
+    int64_t lt_arg_right_60336;
     bool lite_needF8 = ((((((((((((((((((((((lite_float8Values) || (lite_float8Literals))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_f8_to_f64(", 13))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_f8_neg(", 10))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_f64_to_f8(", 13))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_float8_op(", 13))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_fma_f8(", 10))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_ufma_f8(", 11))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_ufadd_f8(", 12))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_ufsub_f8(", 12))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_ufmul_f8(", 12))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_ufdiv_f8(", 12))));
     (void)lite_needF8;
     bool lite_needF16 = ((((((((((((((((((((((((lite_float16Values) || (lite_float16Literals))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_f16_to_f64(", 14))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_f16_neg(", 11))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesHelperPrefix(&((*lite_calls)), LT_STR_SSO("lt_f64_to_f16", 13))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_float16_op(", 14))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesHelperPrefix(&((*lite_calls)), LT_STR_SSO("lt_f16_", 7))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_fma_f16(", 11))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_ufma_f16(", 12))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_ufadd_f16(", 13))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_ufsub_f16(", 13))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_ufmul_f16(", 13))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_ufdiv_f16(", 13))));
@@ -144831,13 +144858,13 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitFloatArithmeticHelpers(c
         int64_t lite_b = INT64_C(0);
         (void)lite_b;
         while ((lite_b) < (INT64_C(256))) {
-            int64_t lite_s = (lt_arg_left_60373 = lite_b, lt_arg_right_60373 = INT64_C(128), lite_divide_int(lt_arg_left_60373, lt_arg_right_60373, 60373));
+            int64_t lite_s = (lt_arg_left_59758 = lite_b, lt_arg_right_59758 = INT64_C(128), lite_divide_int(lt_arg_left_59758, lt_arg_right_59758, 59758));
             (void)lite_s;
-            int64_t lite_em = (lt_arg_left_60400 = lite_b, lt_arg_right_60400 = INT64_C(128), lite_remainder_int(lt_arg_left_60400, lt_arg_right_60400, 60400));
+            int64_t lite_em = (lt_arg_left_59785 = lite_b, lt_arg_right_59785 = INT64_C(128), lite_remainder_int(lt_arg_left_59785, lt_arg_right_59785, 59785));
             (void)lite_em;
-            int64_t lite_e = (lt_arg_left_60427 = lite_em, lt_arg_right_60427 = INT64_C(8), lite_divide_int(lt_arg_left_60427, lt_arg_right_60427, 60427));
+            int64_t lite_e = (lt_arg_left_59812 = lite_em, lt_arg_right_59812 = INT64_C(8), lite_divide_int(lt_arg_left_59812, lt_arg_right_59812, 59812));
             (void)lite_e;
-            int64_t lite_m = (lt_arg_left_60452 = lite_em, lt_arg_right_60452 = INT64_C(8), lite_remainder_int(lt_arg_left_60452, lt_arg_right_60452, 60452));
+            int64_t lite_m = (lt_arg_left_59837 = lite_em, lt_arg_right_59837 = INT64_C(8), lite_remainder_int(lt_arg_left_59837, lt_arg_right_59837, 59837));
             (void)lite_m;
             lt_str lite_sign = (((lite_s) != (INT64_C(0))) ? LT_STR_SSO("-", 1) : LT_STR_SSO("", 0));
             (void)lite_sign;
@@ -144852,13 +144879,13 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitFloatArithmeticHelpers(c
                     lt_cval_25 = lite_concat(lite_concat(lite_concat(lite_sign, LT_STR_SSO("0x", 2)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_m)), LT_STR_SSO("p-9f", 4));
                 } else {
                     {
-                        lt_str lt_blk_60701;
+                        lt_str lt_blk_60086;
                         {
-                            lt_str lite_mantHex = lt_text_at(LT_STR_LIT("0123456789abcdef", 16), (lt_arg_left_60754 = INT64_C(8), lt_arg_right_60754 = lite_m, lt_checked_add(lt_arg_left_60754, lt_arg_right_60754, 60754)), 60749);
+                            lt_str lite_mantHex = lt_text_at(LT_STR_LIT("0123456789abcdef", 16), (lt_arg_left_60139 = INT64_C(8), lt_arg_right_60139 = lite_m, lt_checked_add(lt_arg_left_60139, lt_arg_right_60139, 60139)), 60134);
                             (void)lite_mantHex;
-                            lt_blk_60701 = lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_sign, LT_STR_SSO("0x", 2)), lite_mantHex), LT_STR_SSO("p", 1)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(((lt_arg_left_60809 = lite_e, lt_arg_right_60809 = INT64_C(10), lt_checked_subtract(lt_arg_left_60809, lt_arg_right_60809, 60809))))), LT_STR_SSO("f", 1));
+                            lt_blk_60086 = lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_sign, LT_STR_SSO("0x", 2)), lite_mantHex), LT_STR_SSO("p", 1)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(((lt_arg_left_60194 = lite_e, lt_arg_right_60194 = INT64_C(10), lt_checked_subtract(lt_arg_left_60194, lt_arg_right_60194, 60194))))), LT_STR_SSO("f", 1));
                         }
-                        lt_cval_25 = lt_blk_60701;
+                        lt_cval_25 = lt_blk_60086;
                     }
                 }
                 lite_entry = lt_cval_25;
@@ -144868,7 +144895,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitFloatArithmeticHelpers(c
                 (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_lutBuf, LT_STR_SSO(", ", 2)));
             }
             (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_lutBuf, lite_entry));
-            lite_b = (lt_arg_left_60951 = lite_b, lt_arg_right_60951 = INT64_C(1), lt_checked_add(lt_arg_left_60951, lt_arg_right_60951, 60951));
+            lite_b = (lt_arg_left_60336 = lite_b, lt_arg_right_60336 = INT64_C(1), lt_checked_add(lt_arg_left_60336, lt_arg_right_60336, 60336));
         }
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("static const float lt_f8_lut[256] = { ", 38), lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_lutBuf))), LT_STR_SSO(" };", 3))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE double lt_f8_to_f64(uint8_t b) { return (double)lt_f8_lut[b]; }", 73)));
@@ -145164,10 +145191,10 @@ static lt_s_638031049_232883679 lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cTypeNic
     (void)lite_kind;
     (void)lite_depth;
     (void)lite_allowFloat;
-    int64_t lt_arg_left_80122;
-    int64_t lt_arg_right_80122;
-    int64_t lt_arg_left_80385;
-    int64_t lt_arg_right_80385;
+    int64_t lt_arg_left_79507;
+    int64_t lt_arg_right_79507;
+    int64_t lt_arg_left_79770;
+    int64_t lt_arg_right_79770;
     lt_s_638031049_232883679 lite_emptyNiche = ((lt_s_638031049_232883679){ .f_hasNiche = false, .f_mode = LT_STR_SSO("", 0), .f_fieldPath = LT_STR_SSO("", 0), .f_cRawType = LT_STR_SSO("", 0), .f_sentinelVal = LT_STR_SSO("", 0) });
     (void)lite_emptyNiche;
     if ((lite_depth) > (INT64_C(4))) {
@@ -145242,12 +145269,12 @@ static lt_s_638031049_232883679 lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cTypeNic
         while ((lite_fi) < (lite_cnt)) {
             lt_s_392817676_634421561 lite_comp = ((lite_isR) ? lt_fn_lib_s_lite_s_compiler_s_frontend__recordComponent(lite_base, lite_fi) : lt_fn_lib_s_lite_s_compiler_s_frontend__tupleComponent(lite_base, lite_fi));
             (void)lite_comp;
-            lt_s_638031049_232883679 lite_sub = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cTypeNicheInfo((lite_comp).f_kind, (lt_arg_left_80122 = lite_depth, lt_arg_right_80122 = INT64_C(1), lt_checked_add(lt_arg_left_80122, lt_arg_right_80122, 80122)), lite_allowFloat);
+            lt_s_638031049_232883679 lite_sub = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cTypeNicheInfo((lite_comp).f_kind, (lt_arg_left_79507 = lite_depth, lt_arg_right_79507 = INT64_C(1), lt_checked_add(lt_arg_left_79507, lt_arg_right_79507, 79507)), lite_allowFloat);
             (void)lite_sub;
             if ((lite_sub).f_hasNiche) {
                 return ((lt_s_638031049_232883679){ .f_hasNiche = true, .f_mode = (lite_sub).f_mode, .f_fieldPath = lite_concat(lite_concat(LT_STR_SSO(".", 1), lt_fn_lib_s_lite_s_compiler_s_frontend__cFieldName((lite_comp).f_prop)), (lite_sub).f_fieldPath), .f_cRawType = (lite_sub).f_cRawType, .f_sentinelVal = (lite_sub).f_sentinelVal });
             }
-            lite_fi = (lt_arg_left_80385 = lite_fi, lt_arg_right_80385 = INT64_C(1), lt_checked_add(lt_arg_left_80385, lt_arg_right_80385, 80385));
+            lite_fi = (lt_arg_left_79770 = lite_fi, lt_arg_right_79770 = INT64_C(1), lt_checked_add(lt_arg_left_79770, lt_arg_right_79770, 79770));
         }
     }
     return lite_emptyNiche;
@@ -145266,7 +145293,7 @@ static bool lt_fn_lib_s_lite_s_compiler_s_emit_d_c__orderedHasFloatNicheEnum(con
             lt_str lite_oe = lt_seq_0.data[lt_sidx_0];
             (void)lite_oe;
             if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_oe, INT64_C(0), LT_STR_SSO("S|", 2))) {
-                lt_str lite_sK = lt_text_slice(lite_oe, INT64_C(2), lt_text_length(lite_oe), 80768);
+                lt_str lite_sK = lt_text_slice(lite_oe, INT64_C(2), lt_text_length(lite_oe), 80153);
                 (void)lite_sK;
                 if (((((lt_fn_lib_s_lite_s_compiler_s_frontend__isPayloadEnumKind(lite_sK)) && ((!((lt_fn_lib_s_lite_s_compiler_s_frontend__enumLayoutAttrs(lite_sK)).f_noNiche))))) && ((lt_fn_lib_s_lite_s_compiler_s_frontend__enumCaseCount(lite_sK)) == (INT64_C(2))))) {
                     int64_t lite_p0 = lt_fn_lib_s_lite_s_compiler_s_frontend__enumCasePayloadCount(lite_sK, INT64_C(0));
@@ -145326,50 +145353,50 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
     (void)lite_needPrint;
     (void)lite_needEq;
     (void)lite_config;
-    int64_t lt_arg_left_83892;
-    int64_t lt_arg_right_83892;
-    int64_t lt_arg_left_84812;
-    int64_t lt_arg_right_84812;
-    int64_t lt_arg_left_85401;
-    int64_t lt_arg_right_85401;
-    int64_t lt_arg_left_86431;
-    int64_t lt_arg_right_86431;
-    int64_t lt_arg_left_87133;
-    int64_t lt_arg_right_87133;
-    int64_t lt_arg_left_87924;
-    int64_t lt_arg_right_87924;
-    int64_t lt_arg_left_101859;
-    int64_t lt_arg_right_101859;
-    int64_t lt_arg_left_102185;
-    int64_t lt_arg_right_102185;
-    int64_t lt_arg_left_103782;
-    int64_t lt_arg_right_103782;
-    int64_t lt_arg_left_104074;
-    int64_t lt_arg_right_104074;
-    int64_t lt_arg_left_104808;
-    int64_t lt_arg_right_104808;
-    int64_t lt_arg_left_105016;
-    int64_t lt_arg_right_105016;
-    int64_t lt_arg_left_106002;
-    int64_t lt_arg_right_106002;
-    int64_t lt_arg_left_106796;
-    int64_t lt_arg_right_106796;
-    int64_t lt_arg_left_107051;
-    int64_t lt_arg_right_107051;
-    int64_t lt_arg_left_108450;
-    int64_t lt_arg_right_108450;
-    int64_t lt_arg_left_108629;
-    int64_t lt_arg_right_108629;
-    int64_t lt_arg_left_109915;
-    int64_t lt_arg_right_109915;
-    int64_t lt_arg_left_110490;
-    int64_t lt_arg_right_110490;
-    int64_t lt_arg_left_111598;
-    int64_t lt_arg_right_111598;
-    int64_t lt_arg_left_113039;
-    int64_t lt_arg_right_113039;
-    int64_t lt_arg_left_113794;
-    int64_t lt_arg_right_113794;
+    int64_t lt_arg_left_83277;
+    int64_t lt_arg_right_83277;
+    int64_t lt_arg_left_84197;
+    int64_t lt_arg_right_84197;
+    int64_t lt_arg_left_84786;
+    int64_t lt_arg_right_84786;
+    int64_t lt_arg_left_85816;
+    int64_t lt_arg_right_85816;
+    int64_t lt_arg_left_86518;
+    int64_t lt_arg_right_86518;
+    int64_t lt_arg_left_87309;
+    int64_t lt_arg_right_87309;
+    int64_t lt_arg_left_101244;
+    int64_t lt_arg_right_101244;
+    int64_t lt_arg_left_101570;
+    int64_t lt_arg_right_101570;
+    int64_t lt_arg_left_103167;
+    int64_t lt_arg_right_103167;
+    int64_t lt_arg_left_103459;
+    int64_t lt_arg_right_103459;
+    int64_t lt_arg_left_104193;
+    int64_t lt_arg_right_104193;
+    int64_t lt_arg_left_104401;
+    int64_t lt_arg_right_104401;
+    int64_t lt_arg_left_105387;
+    int64_t lt_arg_right_105387;
+    int64_t lt_arg_left_106181;
+    int64_t lt_arg_right_106181;
+    int64_t lt_arg_left_106436;
+    int64_t lt_arg_right_106436;
+    int64_t lt_arg_left_107835;
+    int64_t lt_arg_right_107835;
+    int64_t lt_arg_left_108014;
+    int64_t lt_arg_right_108014;
+    int64_t lt_arg_left_109300;
+    int64_t lt_arg_right_109300;
+    int64_t lt_arg_left_109875;
+    int64_t lt_arg_right_109875;
+    int64_t lt_arg_left_110983;
+    int64_t lt_arg_right_110983;
+    int64_t lt_arg_left_112424;
+    int64_t lt_arg_right_112424;
+    int64_t lt_arg_left_113179;
+    int64_t lt_arg_right_113179;
     lt_str lite_tag = lt_fn_lib_s_lite_s_compiler_s_frontend__cStructTag(lite_kind);
     (void)lite_tag;
     if (lt_fn_lib_s_lite_s_compiler_s_frontend__isUnionKind(lite_kind)) {
@@ -145381,7 +145408,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
         int64_t lite_mi = INT64_C(0);
         (void)lite_mi;
         while ((lite_mi) < (lt_list_str_len(lite_mems))) {
-            lt_str lite_m = lt_list_str_at(lite_mems, lite_mi, 83608);
+            lt_str lite_m = lt_list_str_at(lite_mems, lite_mi, 82993);
             (void)lite_m;
             if (!lt_text_eq(lite_m, lt_m_lib_s_lite_s_compiler_s_frontend__VALUE_KIND_UNIT)) {
                 (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_uFieldsBuf, lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cScalarType(lite_m)));
@@ -145389,13 +145416,13 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
                 (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_uFieldsBuf, lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_mi)));
                 (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_uFieldsBuf, LT_STR_SSO("; ", 2)));
             }
-            lite_mi = (lt_arg_left_83892 = lite_mi, lt_arg_right_83892 = INT64_C(1), lt_checked_add(lt_arg_left_83892, lt_arg_right_83892, 83892));
+            lite_mi = (lt_arg_left_83277 = lite_mi, lt_arg_right_83277 = INT64_C(1), lt_checked_add(lt_arg_left_83277, lt_arg_right_83277, 83277));
         }
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_LIT("typedef struct { int64_t tag; union { ", 38), lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_uFieldsBuf))), LT_STR_SSO("} u; } ", 7)), lite_tag), LT_STR_SSO(";", 1))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_LIT("LT_INLINE int64_t ", 18), lite_tag), LT_STR_SSO("_tag(", 5)), lite_tag), LT_STR_LIT(" v) { return v.tag; }", 21))));
         lite_mi = INT64_C(0);
         while ((lite_mi) < (lt_list_str_len(lite_mems))) {
-            lt_str lite_m = lt_list_str_at(lite_mems, lite_mi, 84170);
+            lt_str lite_m = lt_list_str_at(lite_mems, lite_mi, 83555);
             (void)lite_m;
             if (lt_text_eq(lite_m, lt_m_lib_s_lite_s_compiler_s_frontend__VALUE_KIND_UNIT)) {
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("LT_INLINE ", 10), lite_tag), LT_STR_SSO(" ", 1)), lite_tag), LT_STR_SSO("_mk_", 4)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_mi)), LT_STR_LIT("(void) { return (", 17)), lite_tag), LT_STR_SSO("){ .tag = ", 10)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_mi)), LT_STR_LIT(", .u = { ._empty = 0 } }; }", 27))));
@@ -145405,7 +145432,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("LT_INLINE ", 10), lite_mC), LT_STR_SSO(" ", 1)), lite_tag), LT_STR_SSO("_v_", 3)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_mi)), LT_STR_SSO("(", 1)), lite_tag), LT_STR_LIT(" v) { return v.u.m", 18)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_mi)), LT_STR_SSO("; }", 3))));
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("LT_INLINE ", 10), lite_tag), LT_STR_SSO(" ", 1)), lite_tag), LT_STR_SSO("_mk_", 4)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_mi)), LT_STR_SSO("(", 1)), lite_mC), LT_STR_LIT(" f0) { return (", 15)), lite_tag), LT_STR_SSO("){ .tag = ", 10)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_mi)), LT_STR_SSO(", .u = { .m", 11)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_mi)), LT_STR_SSO(" = f0 } }; }", 12))));
             }
-            lite_mi = (lt_arg_left_84812 = lite_mi, lt_arg_right_84812 = INT64_C(1), lt_checked_add(lt_arg_left_84812, lt_arg_right_84812, 84812));
+            lite_mi = (lt_arg_left_84197 = lite_mi, lt_arg_right_84197 = INT64_C(1), lt_checked_add(lt_arg_left_84197, lt_arg_right_84197, 84197));
         }
         if (lt_fn_lib_s_lite_s_compiler_s_frontend__cTypeNeedsDrop(lite_kind)) {
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_LIT("LT_INLINE void ", 15), lite_tag), LT_STR_SSO("_drop(", 6)), lite_tag), LT_STR_SSO(" *v) {", 6))));
@@ -145413,7 +145440,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
             int64_t lite_di = INT64_C(0);
             (void)lite_di;
             while ((lite_di) < (lt_list_str_len(lite_mems))) {
-                lt_str lite_m = lt_list_str_at(lite_mems, lite_di, 85079);
+                lt_str lite_m = lt_list_str_at(lite_mems, lite_di, 84464);
                 (void)lite_m;
                 if (!lt_text_eq(lite_m, lt_m_lib_s_lite_s_compiler_s_frontend__VALUE_KIND_UNIT)) {
                     lt_str lite_dFn = (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cKindOps(lite_m)).f_dropFn;
@@ -145422,7 +145449,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
                         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("        case ", 13), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_di)), LT_STR_SSO(": ", 2)), lite_dFn), LT_STR_SSO("(&v->u.m", 8)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_di)), LT_STR_SSO("); break;", 9))));
                     }
                 }
-                lite_di = (lt_arg_left_85401 = lite_di, lt_arg_right_85401 = INT64_C(1), lt_checked_add(lt_arg_left_85401, lt_arg_right_85401, 85401));
+                lite_di = (lt_arg_left_84786 = lite_di, lt_arg_right_84786 = INT64_C(1), lt_checked_add(lt_arg_left_84786, lt_arg_right_84786, 84786));
             }
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        default: break;", 23)));
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
@@ -145437,7 +145464,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
             int64_t lite_ci = INT64_C(0);
             (void)lite_ci;
             while ((lite_ci) < (lt_list_str_len(lite_mems))) {
-                lt_str lite_m = lt_list_str_at(lite_mems, lite_ci, 86073);
+                lt_str lite_m = lt_list_str_at(lite_mems, lite_ci, 85458);
                 (void)lite_m;
                 if (!lt_text_eq(lite_m, lt_m_lib_s_lite_s_compiler_s_frontend__VALUE_KIND_UNIT)) {
                     lt_str lite_cFn = (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cKindOps(lite_m)).f_copyFn;
@@ -145446,7 +145473,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
                         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("        case ", 13), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_ci)), LT_STR_SSO(": return ", 9)), lite_tag), LT_STR_SSO("_mk_", 4)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_ci)), LT_STR_SSO("(", 1)), lite_cFn), LT_STR_SSO("(src.u.m", 8)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_ci)), LT_STR_SSO("));", 3))));
                     }
                 }
-                lite_ci = (lt_arg_left_86431 = lite_ci, lt_arg_right_86431 = INT64_C(1), lt_checked_add(lt_arg_left_86431, lt_arg_right_86431, 86431));
+                lite_ci = (lt_arg_left_85816 = lite_ci, lt_arg_right_85816 = INT64_C(1), lt_checked_add(lt_arg_left_85816, lt_arg_right_85816, 85816));
             }
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        default: return src;", 28)));
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
@@ -145458,14 +145485,14 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
             int64_t lite_pi = INT64_C(0);
             (void)lite_pi;
             while ((lite_pi) < (lt_list_str_len(lite_mems))) {
-                lt_str lite_m = lt_list_str_at(lite_mems, lite_pi, 86796);
+                lt_str lite_m = lt_list_str_at(lite_mems, lite_pi, 86181);
                 (void)lite_m;
                 if (lt_text_eq(lite_m, lt_m_lib_s_lite_s_compiler_s_frontend__VALUE_KIND_UNIT)) {
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_SSO("        case ", 13), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_pi)), LT_STR_LIT(": (void)v; return printf(\"Unit\");", 33))));
                 } else {
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("        case ", 13), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_pi)), LT_STR_SSO(": return ", 9)), lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cCall(lite_m, lite_concat(LT_STR_SSO("v.u.m", 5), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_pi)))), LT_STR_SSO(";", 1))));
                 }
-                lite_pi = (lt_arg_left_87133 = lite_pi, lt_arg_right_87133 = INT64_C(1), lt_checked_add(lt_arg_left_87133, lt_arg_right_87133, 87133));
+                lite_pi = (lt_arg_left_86518 = lite_pi, lt_arg_right_86518 = INT64_C(1), lt_checked_add(lt_arg_left_86518, lt_arg_right_86518, 86518));
             }
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        default: (void)v; return 0;", 35)));
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
@@ -145478,12 +145505,12 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
             int64_t lite_ei = INT64_C(0);
             (void)lite_ei;
             while ((lite_ei) < (lt_list_str_len(lite_mems))) {
-                lt_str lite_m = lt_list_str_at(lite_mems, lite_ei, 87584);
+                lt_str lite_m = lt_list_str_at(lite_mems, lite_ei, 86969);
                 (void)lite_m;
                 lt_str lite_eqBody = ((lt_text_eq(lite_m, lt_m_lib_s_lite_s_compiler_s_frontend__VALUE_KIND_UNIT)) ? LT_STR_SSO("true", 4) : lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cScalarUnionMemberEqExpr(lite_m, lite_concat(LT_STR_SSO("a.u.m", 5), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_ei)), lite_concat(LT_STR_SSO("b.u.m", 5), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_ei))));
                 (void)lite_eqBody;
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("        case ", 13), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_ei)), LT_STR_SSO(": return ", 9)), lite_eqBody), LT_STR_SSO(";", 1))));
-                lite_ei = (lt_arg_left_87924 = lite_ei, lt_arg_right_87924 = INT64_C(1), lt_checked_add(lt_arg_left_87924, lt_arg_right_87924, 87924));
+                lite_ei = (lt_arg_left_87309 = lite_ei, lt_arg_right_87309 = INT64_C(1), lt_checked_add(lt_arg_left_87309, lt_arg_right_87309, 87309));
             }
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        default: (void)a; (void)b; return false;", 48)));
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
@@ -145742,7 +145769,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
                     (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_sfBuf, LT_STR_SSO(" f", 2)));
                     (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_sfBuf, lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_pi)));
                     (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_sfBuf, LT_STR_SSO("; ", 2)));
-                    lite_pi = (lt_arg_left_101859 = lite_pi, lt_arg_right_101859 = INT64_C(1), lt_checked_add(lt_arg_left_101859, lt_arg_right_101859, 101859));
+                    lite_pi = (lt_arg_left_101244 = lite_pi, lt_arg_right_101244 = INT64_C(1), lt_checked_add(lt_arg_left_101244, lt_arg_right_101244, 101244));
                 }
                 (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_unionFieldsBuf, LT_STR_SSO("struct { ", 9)));
                 (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_unionFieldsBuf, lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_sfBuf))));
@@ -145751,7 +145778,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
                 (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_unionFieldsBuf, LT_STR_SSO("; ", 2)));
                 lt_s_624835374_405062642_drop(&lite_sfBuf);
             }
-            lite_ci = (lt_arg_left_102185 = lite_ci, lt_arg_right_102185 = INT64_C(1), lt_checked_add(lt_arg_left_102185, lt_arg_right_102185, 102185));
+            lite_ci = (lt_arg_left_101570 = lite_ci, lt_arg_right_101570 = INT64_C(1), lt_checked_add(lt_arg_left_101570, lt_arg_right_101570, 101570));
         }
         lt_str lite_eTagAlign = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cAlignasPrefix((lite_eAttrs).f_align, LT_STR_SSO("int64_t", 7));
         (void)lite_eTagAlign;
@@ -145788,13 +145815,13 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
                     (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_pInitBuf, LT_STR_SSO(" = f", 4)));
                     (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_pInitBuf, lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_pi)));
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("LT_INLINE ", 10), lite_pCT), LT_STR_SSO(" ", 1)), lite_tag), LT_STR_SSO("_p_", 3)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_mci)), LT_STR_SSO("_", 1)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_pi)), LT_STR_SSO("(", 1)), lite_tag), LT_STR_LIT(" v) { return v.u.c", 18)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_mci)), LT_STR_SSO(".f", 2)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_pi)), LT_STR_SSO("; }", 3))));
-                    lite_pi = (lt_arg_left_103782 = lite_pi, lt_arg_right_103782 = INT64_C(1), lt_checked_add(lt_arg_left_103782, lt_arg_right_103782, 103782));
+                    lite_pi = (lt_arg_left_103167 = lite_pi, lt_arg_right_103167 = INT64_C(1), lt_checked_add(lt_arg_left_103167, lt_arg_right_103167, 103167));
                 }
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("LT_INLINE ", 10), lite_tag), LT_STR_SSO(" ", 1)), lite_tag), LT_STR_SSO("_mk_", 4)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_mci)), LT_STR_SSO("(", 1)), lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_pDeclBuf))), LT_STR_SSO(") { return (", 12)), lite_tag), LT_STR_SSO("){ .tag = ", 10)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_mci)), LT_STR_SSO(", .u = { .c", 11)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_mci)), LT_STR_SSO(" = { ", 5)), lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_pInitBuf))), LT_STR_SSO(" } } }; }", 9))));
                 lt_s_624835374_405062642_drop(&lite_pInitBuf);
                 lt_s_624835374_405062642_drop(&lite_pDeclBuf);
             }
-            lite_mci = (lt_arg_left_104074 = lite_mci, lt_arg_right_104074 = INT64_C(1), lt_checked_add(lt_arg_left_104074, lt_arg_right_104074, 104074));
+            lite_mci = (lt_arg_left_103459 = lite_mci, lt_arg_right_103459 = INT64_C(1), lt_checked_add(lt_arg_left_103459, lt_arg_right_103459, 103459));
         }
         if (lt_fn_lib_s_lite_s_compiler_s_frontend__cTypeNeedsDrop(lite_kind)) {
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_LIT("LT_INLINE void ", 15), lite_tag), LT_STR_SSO("_drop(", 6)), lite_tag), LT_STR_SSO(" *v) {", 6))));
@@ -145816,12 +145843,12 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
                     if (!lt_text_eq((lite_pOps).f_dropFn, LT_STR_SSO("", 0))) {
                         (void)(lt_list_str_push_back(&lite_caseDrops, lite_concat(lite_concat(lite_concat(lite_concat(lite_concat((lite_pOps).f_dropFn, LT_STR_SSO("(&v->u.c", 8)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_dci)), LT_STR_SSO(".f", 2)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_dpi)), LT_STR_SSO(");", 2))));
                     }
-                    lite_dpi = (lt_arg_left_104808 = lite_dpi, lt_arg_right_104808 = INT64_C(1), lt_checked_add(lt_arg_left_104808, lt_arg_right_104808, 104808));
+                    lite_dpi = (lt_arg_left_104193 = lite_dpi, lt_arg_right_104193 = INT64_C(1), lt_checked_add(lt_arg_left_104193, lt_arg_right_104193, 104193));
                 }
                 if ((lt_list_str_len(lite_caseDrops)) > (INT64_C(0))) {
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("        case ", 13), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_dci)), LT_STR_SSO(": ", 2)), lt_fn_lib_s_type_s_formattable__tp_List_op_join(&(lite_caseDrops), LT_STR_SSO(" ", 1))), LT_STR_SSO(" break;", 7))));
                 }
-                lite_dci = (lt_arg_left_105016 = lite_dci, lt_arg_right_105016 = INT64_C(1), lt_checked_add(lt_arg_left_105016, lt_arg_right_105016, 105016));
+                lite_dci = (lt_arg_left_104401 = lite_dci, lt_arg_right_104401 = INT64_C(1), lt_checked_add(lt_arg_left_104401, lt_arg_right_104401, 104401));
                 lt_list_str_drop(&lite_caseDrops);
             }
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        default: break;", 23)));
@@ -145849,7 +145876,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
                         lite_caseHasHeap = true;
                         break;
                     }
-                    lite_pi = (lt_arg_left_106002 = lite_pi, lt_arg_right_106002 = INT64_C(1), lt_checked_add(lt_arg_left_106002, lt_arg_right_106002, 106002));
+                    lite_pi = (lt_arg_left_105387 = lite_pi, lt_arg_right_105387 = INT64_C(1), lt_checked_add(lt_arg_left_105387, lt_arg_right_105387, 105387));
                 }
                 if (lite_caseHasHeap) {
                     lt_s_624835374_405062642 lite_initsBuf = ((lt_s_624835374_405062642){ .f_chunks = lt_list_str_from(0, NULL) });
@@ -145872,12 +145899,12 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
                         (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_initsBuf, lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_ppi)));
                         (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_initsBuf, LT_STR_SSO(" = ", 3)));
                         (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_initsBuf, lite_fVal));
-                        lite_ppi = (lt_arg_left_106796 = lite_ppi, lt_arg_right_106796 = INT64_C(1), lt_checked_add(lt_arg_left_106796, lt_arg_right_106796, 106796));
+                        lite_ppi = (lt_arg_left_106181 = lite_ppi, lt_arg_right_106181 = INT64_C(1), lt_checked_add(lt_arg_left_106181, lt_arg_right_106181, 106181));
                     }
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("        case ", 13), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_cci)), LT_STR_SSO(": return (", 10)), lite_tag), LT_STR_SSO("){ .tag = ", 10)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_cci)), LT_STR_SSO(", .u = { .c", 11)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_cci)), LT_STR_SSO(" = { ", 5)), lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_initsBuf))), LT_STR_SSO(" } } };", 7))));
                     lt_s_624835374_405062642_drop(&lite_initsBuf);
                 }
-                lite_cci = (lt_arg_left_107051 = lite_cci, lt_arg_right_107051 = INT64_C(1), lt_checked_add(lt_arg_left_107051, lt_arg_right_107051, 107051));
+                lite_cci = (lt_arg_left_106436 = lite_cci, lt_arg_right_106436 = INT64_C(1), lt_checked_add(lt_arg_left_106436, lt_arg_right_106436, 106436));
             }
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        default: return src;", 28)));
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
@@ -145909,12 +145936,12 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
                         lt_str lite_pk = lt_fn_lib_s_lite_s_compiler_s_frontend__enumCasePayloadKind(lite_kind, lite_pci, lite_ppi);
                         (void)lite_pk;
                         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("            if (", 16), lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cCall(lite_pk, lite_concat(lite_concat(lite_concat(LT_STR_SSO("v.u.c", 5), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_pci)), LT_STR_SSO(".f", 2)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_ppi)))), LT_STR_LIT(" < 0) { return -1; }", 20))));
-                        lite_ppi = (lt_arg_left_108450 = lite_ppi, lt_arg_right_108450 = INT64_C(1), lt_checked_add(lt_arg_left_108450, lt_arg_right_108450, 108450));
+                        lite_ppi = (lt_arg_left_107835 = lite_ppi, lt_arg_right_107835 = INT64_C(1), lt_checked_add(lt_arg_left_107835, lt_arg_right_107835, 107835));
                     }
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            return printf(\")\");", 31)));
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("        }", 9)));
                 }
-                lite_pci = (lt_arg_left_108629 = lite_pci, lt_arg_right_108629 = INT64_C(1), lt_checked_add(lt_arg_left_108629, lt_arg_right_108629, 108629));
+                lite_pci = (lt_arg_left_108014 = lite_pci, lt_arg_right_108014 = INT64_C(1), lt_checked_add(lt_arg_left_108014, lt_arg_right_108014, 108014));
             }
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        default: (void)v; return 0;", 35)));
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
@@ -145954,7 +145981,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
             (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_fieldsBuf, LT_STR_SSO(" ", 1)));
             (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_fieldsBuf, lt_fn_lib_s_lite_s_compiler_s_frontend__cFieldName((lite_comp).f_prop)));
             (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_fieldsBuf, LT_STR_SSO("; ", 2)));
-            lite_i = (lt_arg_left_109915 = lite_i, lt_arg_right_109915 = INT64_C(1), lt_checked_add(lt_arg_left_109915, lt_arg_right_109915, 109915));
+            lite_i = (lt_arg_left_109300 = lite_i, lt_arg_right_109300 = INT64_C(1), lt_checked_add(lt_arg_left_109300, lt_arg_right_109300, 109300));
         }
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_LIT("typedef struct ", 15), lite_packedKw), LT_STR_SSO("{ ", 2)), lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_fieldsBuf))), LT_STR_SSO("} ", 2)), lite_tag), LT_STR_SSO(";", 1))));
         lt_s_624835374_405062642_drop(&lite_fieldsBuf);
@@ -145971,7 +145998,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
             if (!lt_text_eq(lite_dFn, LT_STR_SSO("", 0))) {
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("    ", 4), lite_dFn), LT_STR_SSO("(&v->", 5)), lt_fn_lib_s_lite_s_compiler_s_frontend__cFieldName((lite_comp).f_prop)), LT_STR_SSO(");", 2))));
             }
-            lite_di = (lt_arg_left_110490 = lite_di, lt_arg_right_110490 = INT64_C(1), lt_checked_add(lt_arg_left_110490, lt_arg_right_110490, 110490));
+            lite_di = (lt_arg_left_109875 = lite_di, lt_arg_right_109875 = INT64_C(1), lt_checked_add(lt_arg_left_109875, lt_arg_right_109875, 109875));
         }
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_memset(v, 0, sizeof(*v));", 32)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
@@ -146002,7 +146029,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
                 (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_initsBuf, lite_fnm));
                 (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_initsBuf, LT_STR_SSO(" = ", 3)));
                 (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_initsBuf, lite_fVal));
-                lite_ci = (lt_arg_left_111598 = lite_ci, lt_arg_right_111598 = INT64_C(1), lt_checked_add(lt_arg_left_111598, lt_arg_right_111598, 111598));
+                lite_ci = (lt_arg_left_110983 = lite_ci, lt_arg_right_110983 = INT64_C(1), lt_checked_add(lt_arg_left_110983, lt_arg_right_110983, 110983));
             }
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("    return (", 12), lite_tag), LT_STR_SSO("){ ", 3)), lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_initsBuf))), LT_STR_SSO(" };", 3))));
             lt_s_624835374_405062642_drop(&lite_initsBuf);
@@ -146036,7 +146063,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
                     (void)lite_keyDisp;
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (printf(\"%s\", ", 21), lt_fn_lib_s_lite_s_compiler_s_c_d_literals__textLiteralCode(lite_concat(lite_concat(lite_sep, lite_keyDisp), LT_STR_SSO(" = ", 3)))), LT_STR_LIT(") < 0) { return -1; }", 21))));
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_SSO("    if (", 8), lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cCall((lite_comp).f_kind, lite_concat(LT_STR_SSO("v.", 2), lt_fn_lib_s_lite_s_compiler_s_frontend__cFieldName((lite_comp).f_prop)))), LT_STR_LIT(" < 0) { return -1; }", 20))));
-                    lite_pi = (lt_arg_left_113039 = lite_pi, lt_arg_right_113039 = INT64_C(1), lt_checked_add(lt_arg_left_113039, lt_arg_right_113039, 113039));
+                    lite_pi = (lt_arg_left_112424 = lite_pi, lt_arg_right_112424 = INT64_C(1), lt_checked_add(lt_arg_left_112424, lt_arg_right_112424, 112424));
                 }
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    return printf(\" }\");", 24)));
             }
@@ -146055,7 +146082,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (printf(\"%s\", ", 21), lt_fn_lib_s_lite_s_compiler_s_c_d_literals__textLiteralCode(lite_prefixTxt)), LT_STR_LIT(") < 0) { return -1; }", 21))));
                 }
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_SSO("    if (", 8), lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cCall((lite_comp).f_kind, lite_concat(LT_STR_SSO("v.", 2), lt_fn_lib_s_lite_s_compiler_s_frontend__cFieldName((lite_comp).f_prop)))), LT_STR_LIT(" < 0) { return -1; }", 20))));
-                lite_pi = (lt_arg_left_113794 = lite_pi, lt_arg_right_113794 = INT64_C(1), lt_checked_add(lt_arg_left_113794, lt_arg_right_113794, 113794));
+                lite_pi = (lt_arg_left_113179 = lite_pi, lt_arg_right_113179 = INT64_C(1), lt_checked_add(lt_arg_left_113179, lt_arg_right_113179, 113179));
             }
             if ((lite_count) == (INT64_C(0))) {
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    (void)v;", 12)));
@@ -146073,8 +146100,8 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStructHelpers(lt_str li
 static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCTupleConvHelper(lt_str lite_expectedKind, lt_str lite_actualKind) {
     (void)lite_expectedKind;
     (void)lite_actualKind;
-    int64_t lt_arg_left_115289;
-    int64_t lt_arg_right_115289;
+    int64_t lt_arg_left_114674;
+    int64_t lt_arg_right_114674;
     lt_str lite_expTag = lt_fn_lib_s_lite_s_compiler_s_frontend__cStructTag(lite_expectedKind);
     (void)lite_expTag;
     lt_str lite_actTag = lt_fn_lib_s_lite_s_compiler_s_frontend__cStructTag(lite_actualKind);
@@ -146109,7 +146136,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCTupleConvHelper(lt_str 
             (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_initsBuf, lt_fn_lib_s_lite_s_compiler_s_frontend__cFieldName((lite_eComp).f_prop)));
             (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_initsBuf, LT_STR_SSO(" = ", 3)));
             (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_initsBuf, lite_fVal));
-            lite_i = (lt_arg_left_115289 = lite_i, lt_arg_right_115289 = INT64_C(1), lt_checked_add(lt_arg_left_115289, lt_arg_right_115289, 115289));
+            lite_i = (lt_arg_left_114674 = lite_i, lt_arg_right_114674 = INT64_C(1), lt_checked_add(lt_arg_left_114674, lt_arg_right_114674, 114674));
         }
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("    return (", 12), lite_expTag), LT_STR_SSO("){ ", 3)), lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_initsBuf))), LT_STR_SSO(" };", 3))));
         lt_s_624835374_405062642_drop(&lite_initsBuf);
@@ -146155,15 +146182,15 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCMapHelpers(lt_str lite_
         lt_str lt_cval_438;
         if (((lite_isCustomKey) && ((lite_kHooks).f_found))) {
             {
-                lt_str lt_blk_116419;
+                lt_str lt_blk_115804;
                 {
                     lt_str lite_aArg = ((lite_kParamPtr) ? LT_STR_SSO("&a", 2) : LT_STR_SSO("a", 1));
                     (void)lite_aArg;
                     lt_str lite_bArg = ((lite_kParamPtr) ? LT_STR_SSO("&b", 2) : LT_STR_SSO("b", 1));
                     (void)lite_bArg;
-                    lt_blk_116419 = lite_concat(lite_concat(lite_concat(lite_concat(lite_concat((lite_kHooks).f_eqRt, LT_STR_SSO("(", 1)), lite_aArg), LT_STR_SSO(", ", 2)), lite_bArg), LT_STR_SSO(")", 1));
+                    lt_blk_115804 = lite_concat(lite_concat(lite_concat(lite_concat(lite_concat((lite_kHooks).f_eqRt, LT_STR_SSO("(", 1)), lite_aArg), LT_STR_SSO(", ", 2)), lite_bArg), LT_STR_SSO(")", 1));
                 }
-                lt_cval_438 = lt_blk_116419;
+                lt_cval_438 = lt_blk_115804;
             }
         } else if (lt_text_eq(lite_kTag, LT_STR_SSO("str", 3))) {
             lt_cval_438 = LT_STR_LIT("lt_text_eq(a, b)", 16);
@@ -146566,15 +146593,15 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSetHelpers(lt_str lite_
         lt_str lt_cval_438;
         if (((lite_isCustomElem) && ((lite_eHooks).f_found))) {
             {
-                lt_str lt_blk_136786;
+                lt_str lt_blk_136171;
                 {
                     lt_str lite_aArg = ((lite_eParamPtr) ? LT_STR_SSO("&a", 2) : LT_STR_SSO("a", 1));
                     (void)lite_aArg;
                     lt_str lite_bArg = ((lite_eParamPtr) ? LT_STR_SSO("&b", 2) : LT_STR_SSO("b", 1));
                     (void)lite_bArg;
-                    lt_blk_136786 = lite_concat(lite_concat(lite_concat(lite_concat(lite_concat((lite_eHooks).f_eqRt, LT_STR_SSO("(", 1)), lite_aArg), LT_STR_SSO(", ", 2)), lite_bArg), LT_STR_SSO(")", 1));
+                    lt_blk_136171 = lite_concat(lite_concat(lite_concat(lite_concat(lite_concat((lite_eHooks).f_eqRt, LT_STR_SSO("(", 1)), lite_aArg), LT_STR_SSO(", ", 2)), lite_bArg), LT_STR_SSO(")", 1));
                 }
-                lt_cval_438 = lt_blk_136786;
+                lt_cval_438 = lt_blk_136171;
             }
         } else if (lt_text_eq(lite_kTag, LT_STR_SSO("str", 3))) {
             lt_cval_438 = LT_STR_LIT("lt_text_eq(a, b)", 16);
@@ -146951,12 +146978,12 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCRcHelpers(lt_str lite_k
 
 static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCDynHelpers(lt_str lite_kind) {
     (void)lite_kind;
-    int64_t lt_arg_left_156583;
-    int64_t lt_arg_right_156583;
-    int64_t lt_arg_left_157389;
-    int64_t lt_arg_right_157389;
-    int64_t lt_arg_left_158016;
-    int64_t lt_arg_right_158016;
+    int64_t lt_arg_left_155968;
+    int64_t lt_arg_right_155968;
+    int64_t lt_arg_left_156774;
+    int64_t lt_arg_right_156774;
+    int64_t lt_arg_left_157401;
+    int64_t lt_arg_right_157401;
     lt_str lite_dTag = lt_fn_lib_s_lite_s_compiler_s_frontend__cDynTag(lite_kind);
     (void)lite_dTag;
     lt_str lite_vTag = lt_fn_lib_s_lite_s_compiler_s_frontend__cVtableTag(lite_kind);
@@ -146974,7 +147001,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCDynHelpers(lt_str lite_
             lt_s_364893221_459162002 lite_m0 = lt_seq_0.data[lt_sidx_0];
             (void)lite_m0;
             if (lt_text_eq((lite_m0).f_genericParams, LT_STR_SSO("", 0))) {
-                lite_vCount = (lt_arg_left_156583 = lite_vCount, lt_arg_right_156583 = INT64_C(1), lt_checked_add(lt_arg_left_156583, lt_arg_right_156583, 156583));
+                lite_vCount = (lt_arg_left_155968 = lite_vCount, lt_arg_right_155968 = INT64_C(1), lt_checked_add(lt_arg_left_155968, lt_arg_right_155968, 155968));
             }
         }
     }
@@ -147005,16 +147032,16 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCDynHelpers(lt_str lite_
                         (void)lite_bar;
                         int64_t lite_pEnd = (((lite_bar) < (INT64_C(0))) ? lite_pLen : lite_bar);
                         (void)lite_pEnd;
-                        lt_str lite_entry = lt_text_slice((lite_m).f_params, lite_pStart, lite_pEnd, 157239);
+                        lt_str lite_entry = lt_text_slice((lite_m).f_params, lite_pStart, lite_pEnd, 156624);
                         (void)lite_entry;
                         int64_t lite_eq = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_entry, LT_STR_SSO("=", 1), INT64_C(0));
                         (void)lite_eq;
                         if ((lite_eq) > (INT64_C(0))) {
-                            lt_str lite_rawPK = lt_text_slice(lite_entry, (lt_arg_left_157389 = lite_eq, lt_arg_right_157389 = INT64_C(1), lt_checked_add(lt_arg_left_157389, lt_arg_right_157389, 157389)), lt_text_length(lite_entry), 157380);
+                            lt_str lite_rawPK = lt_text_slice(lite_entry, (lt_arg_left_156774 = lite_eq, lt_arg_right_156774 = INT64_C(1), lt_checked_add(lt_arg_left_156774, lt_arg_right_156774, 156774)), lt_text_length(lite_entry), 156765);
                             (void)lite_rawPK;
                             bool lite_pMut = lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_rawPK, INT64_C(0), LT_STR_SSO("mut ", 4));
                             (void)lite_pMut;
-                            lt_str lite_pK = ((lite_pMut) ? lt_text_slice(lite_rawPK, INT64_C(4), lt_text_length(lite_rawPK), 157520) : lite_rawPK);
+                            lt_str lite_pK = ((lite_pMut) ? lt_text_slice(lite_rawPK, INT64_C(4), lt_text_length(lite_rawPK), 156905) : lite_rawPK);
                             (void)lite_pK;
                             lt_str lite_pC = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cScalarType(lite_pK);
                             (void)lite_pC;
@@ -147025,7 +147052,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCDynHelpers(lt_str lite_
                         if ((lite_bar) < (INT64_C(0))) {
                             break;
                         }
-                        lite_pStart = (lt_arg_left_158016 = lite_bar, lt_arg_right_158016 = INT64_C(1), lt_checked_add(lt_arg_left_158016, lt_arg_right_158016, 158016));
+                        lite_pStart = (lt_arg_left_157401 = lite_bar, lt_arg_right_157401 = INT64_C(1), lt_checked_add(lt_arg_left_157401, lt_arg_right_157401, 157401));
                     }
                 }
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("    ", 4), lite_retC), LT_STR_SSO(" (*", 3)), lt_fn_lib_s_lite_s_compiler_s_frontend__cFieldName((lite_m).f_name)), LT_STR_SSO(")(", 2)), lt_fn_lib_s_type_s_formattable__tp_List_op_join(&(lite_pTypes), LT_STR_SSO(", ", 2))), LT_STR_SSO(");", 2))));
@@ -147319,11 +147346,10 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSliceHelpers(lt_str lit
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (s.len <= 0 || s.data == NULL) { return (", 48), lite_lType), LT_STR_LIT("){ NULL, 0u, 0u }; }", 20))));
         if (lite_isSubByte) {
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (s.packed) {", 19)));
-            (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("        ", 8), lite_cType), LT_STR_SSO(" *buf = (", 9)), lite_cType), LT_STR_LIT(" *)malloc((size_t)s.len * sizeof(", 33)), lite_cType), LT_STR_SSO("));", 3))));
-            (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("        if (buf == NULL) { return (", 35), lite_lType), LT_STR_LIT("){ NULL, 0u, 0u }; }", 20))));
+            (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("        ", 8), lite_cType), LT_STR_SSO(" *buf = (", 9)), lite_cType), LT_STR_LIT(" *)lt_alloc((size_t)s.len * sizeof(", 35)), lite_cType), LT_STR_SSO("));", 3))));
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("        for (int64_t i = 0; i < s.len; i += 1) { buf[i] = ", 58), lite_vTag), LT_STR_LIT("_get_elem(s, i); }", 18))));
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("        ", 8), lite_lType), LT_STR_SSO(" out = ", 7)), lite_lType), LT_STR_LIT("_from(s.len, buf);", 18))));
-            (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        free(buf);", 18)));
+            (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        lt_free(buf);", 21)));
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        return out;", 19)));
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("    return ", 11), lite_lType), LT_STR_LIT("_from(s.len, (const ", 20)), lite_cType), LT_STR_SSO(" *)s.data);", 11))));
@@ -147357,12 +147383,12 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSimdHelpers(lt_str lite
     (void)lite_calls;
     (void)lite_needPrint;
     (void)lite_config;
-    int64_t lt_arg_left_173337;
-    int64_t lt_arg_right_173337;
-    int64_t lt_arg_left_182395;
-    int64_t lt_arg_right_182395;
-    int64_t lt_arg_left_186907;
-    int64_t lt_arg_right_186907;
+    int64_t lt_arg_left_172634;
+    int64_t lt_arg_right_172634;
+    int64_t lt_arg_left_181692;
+    int64_t lt_arg_right_181692;
+    int64_t lt_arg_left_186204;
+    int64_t lt_arg_right_186204;
     int64_t lt_scope_mk = lt_vm_arena_mark(&lt_tl_ctx.scope); (void)lt_scope_mk;
     lt_str lite_eKind = lt_fn_lib_s_lite_s_compiler_s_frontend__simdElementKind(lite_kind);
     (void)lite_eKind;
@@ -147378,7 +147404,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSimdHelpers(lt_str lite
     (void)lite_eTag;
     int64_t lite_bw = lt_fn_lib_s_lite_s_compiler_s_frontend__simdElemByteWidth(lite_eKind);
     (void)lite_bw;
-    int64_t lite_totalBytes = (lt_arg_left_173337 = lite_n, lt_arg_right_173337 = lite_bw, lt_checked_multiply(lt_arg_left_173337, lt_arg_right_173337, 173337));
+    int64_t lite_totalBytes = (lt_arg_left_172634 = lite_n, lt_arg_right_172634 = lite_bw, lt_checked_multiply(lt_arg_left_172634, lt_arg_right_172634, 172634));
     (void)lite_totalBytes;
     bool lite_isFloat = lt_fn_lib_s_lite_s_compiler_s_numeric_d_literals__isFloatKind(lite_eKind);
     (void)lite_isFloat;
@@ -147482,12 +147508,12 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSimdHelpers(lt_str lite
     int64_t lite_bi = INT64_C(0);
     (void)lite_bi;
     while ((lite_bi) < (INT64_C(4))) {
-        lt_str lite_bName = lt_list_str_at(lite_binCheckedOps, lite_bi, 178719);
+        lt_str lite_bName = lt_list_str_at(lite_binCheckedOps, lite_bi, 178016);
         (void)lite_bName;
         if (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), lite_concat(lite_concat(lite_concat(lite_tag, LT_STR_SSO("_", 1)), lite_bName), LT_STR_SSO("(", 1)))) {
-            lt_str lite_bSym = lt_list_str_at(lite_binOpsSym, lite_bi, 178813);
+            lt_str lite_bSym = lt_list_str_at(lite_binOpsSym, lite_bi, 178110);
             (void)lite_bSym;
-            lt_str lite_bOv = lt_list_str_at(lite_binBuiltinNames, lite_bi, 178853);
+            lt_str lite_bOv = lt_list_str_at(lite_binBuiltinNames, lite_bi, 178150);
             (void)lite_bOv;
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("LT_INLINE ", 10), lite_tag), LT_STR_SSO(" ", 1)), lite_tag), LT_STR_SSO("_", 1)), lite_bName), LT_STR_SSO("(", 1)), lite_tag), LT_STR_SSO(" a, ", 4)), lite_tag), LT_STR_LIT(" b, size_t at) {", 16))));
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_SSO("    ", 4), lite_tag), LT_STR_SSO(" out;", 5))));
@@ -147543,7 +147569,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSimdHelpers(lt_str lite
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    return out;", 15)));
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
         }
-        lite_bi = (lt_arg_left_182395 = lite_bi, lt_arg_right_182395 = INT64_C(1), lt_checked_add(lt_arg_left_182395, lt_arg_right_182395, 182395));
+        lite_bi = (lt_arg_left_181692 = lite_bi, lt_arg_right_181692 = INT64_C(1), lt_checked_add(lt_arg_left_181692, lt_arg_right_181692, 181692));
     }
     if (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), lite_concat(lite_tag, LT_STR_SSO("_neg(", 5)))) {
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("LT_INLINE ", 10), lite_tag), LT_STR_SSO(" ", 1)), lite_tag), LT_STR_SSO("_neg(", 5)), lite_tag), LT_STR_LIT(" v, size_t at) {", 16))));
@@ -147617,10 +147643,10 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSimdHelpers(lt_str lite
         int64_t lite_vi = INT64_C(0);
         (void)lite_vi;
         while ((lite_vi) < (INT64_C(6))) {
-            lt_str lite_vName = lt_list_str_at(lite_vecBinNames, lite_vi, 185864);
+            lt_str lite_vName = lt_list_str_at(lite_vecBinNames, lite_vi, 185161);
             (void)lite_vName;
             if (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), lite_concat(lite_concat(lite_concat(lite_tag, LT_STR_SSO("_", 1)), lite_vName), LT_STR_SSO("(", 1)))) {
-                lt_str lite_vSym = lt_list_str_at(lite_vecBinSyms, lite_vi, 185967);
+                lt_str lite_vSym = lt_list_str_at(lite_vecBinSyms, lite_vi, 185264);
                 (void)lite_vSym;
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("LT_INLINE ", 10), lite_tag), LT_STR_SSO(" ", 1)), lite_tag), LT_STR_SSO("_", 1)), lite_vName), LT_STR_SSO("(", 1)), lite_tag), LT_STR_SSO(" a, ", 4)), lite_tag), LT_STR_SSO(" b) {", 5))));
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_SSO("    ", 4), lite_tag), LT_STR_SSO(" out;", 5))));
@@ -147636,7 +147662,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSimdHelpers(lt_str lite
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    return out;", 15)));
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
             }
-            lite_vi = (lt_arg_left_186907 = lite_vi, lt_arg_right_186907 = INT64_C(1), lt_checked_add(lt_arg_left_186907, lt_arg_right_186907, 186907));
+            lite_vi = (lt_arg_left_186204 = lite_vi, lt_arg_right_186204 = INT64_C(1), lt_checked_add(lt_arg_left_186204, lt_arg_right_186204, 186204));
         }
         if (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), lite_concat(lite_tag, LT_STR_SSO("_bit_not(", 9)))) {
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("LT_INLINE ", 10), lite_tag), LT_STR_SSO(" ", 1)), lite_tag), LT_STR_SSO("_bit_not(", 9)), lite_tag), LT_STR_SSO(" v) {", 5))));
@@ -147804,36 +147830,36 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoaHelpers(lt_str lite_
     (void)lite_needCopy;
     (void)lite_needPrint;
     (void)lite_config;
-    int64_t lt_arg_left_195373;
-    int64_t lt_arg_right_195373;
-    int64_t lt_arg_left_195985;
-    int64_t lt_arg_right_195985;
-    int64_t lt_arg_left_196230;
-    int64_t lt_arg_right_196230;
-    int64_t lt_arg_left_197695;
-    int64_t lt_arg_right_197695;
-    int64_t lt_arg_left_199103;
-    int64_t lt_arg_right_199103;
-    int64_t lt_arg_left_199665;
-    int64_t lt_arg_right_199665;
-    int64_t lt_arg_left_200369;
-    int64_t lt_arg_right_200369;
-    int64_t lt_arg_left_201139;
-    int64_t lt_arg_right_201139;
-    int64_t lt_arg_left_201508;
-    int64_t lt_arg_right_201508;
-    int64_t lt_arg_left_202774;
-    int64_t lt_arg_right_202774;
-    int64_t lt_arg_left_202931;
-    int64_t lt_arg_right_202931;
-    int64_t lt_arg_left_203967;
-    int64_t lt_arg_right_203967;
-    int64_t lt_arg_left_204044;
-    int64_t lt_arg_right_204044;
-    int64_t lt_arg_left_204705;
-    int64_t lt_arg_right_204705;
-    int64_t lt_arg_left_205708;
-    int64_t lt_arg_right_205708;
+    int64_t lt_arg_left_194670;
+    int64_t lt_arg_right_194670;
+    int64_t lt_arg_left_195282;
+    int64_t lt_arg_right_195282;
+    int64_t lt_arg_left_195527;
+    int64_t lt_arg_right_195527;
+    int64_t lt_arg_left_196992;
+    int64_t lt_arg_right_196992;
+    int64_t lt_arg_left_198400;
+    int64_t lt_arg_right_198400;
+    int64_t lt_arg_left_198962;
+    int64_t lt_arg_right_198962;
+    int64_t lt_arg_left_199666;
+    int64_t lt_arg_right_199666;
+    int64_t lt_arg_left_200436;
+    int64_t lt_arg_right_200436;
+    int64_t lt_arg_left_200805;
+    int64_t lt_arg_right_200805;
+    int64_t lt_arg_left_202071;
+    int64_t lt_arg_right_202071;
+    int64_t lt_arg_left_202228;
+    int64_t lt_arg_right_202228;
+    int64_t lt_arg_left_203264;
+    int64_t lt_arg_right_203264;
+    int64_t lt_arg_left_203341;
+    int64_t lt_arg_right_203341;
+    int64_t lt_arg_left_204002;
+    int64_t lt_arg_right_204002;
+    int64_t lt_arg_left_205005;
+    int64_t lt_arg_right_205005;
     lt_str lite_recK = lt_fn_lib_s_lite_s_compiler_s_frontend__soaRecordKind(lite_kind);
     (void)lite_recK;
     lt_str lite_tag = lt_fn_lib_s_lite_s_compiler_s_frontend__cSoaTag(lite_kind);
@@ -147851,7 +147877,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoaHelpers(lt_str lite_
         lt_str lite_cT = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cScalarType((lite_comp).f_kind);
         (void)lite_cT;
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("    ", 4), lite_cT), LT_STR_SSO(" *f_", 4)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_fi)), LT_STR_SSO(";", 1))));
-        lite_fi = (lt_arg_left_195373 = lite_fi, lt_arg_right_195373 = INT64_C(1), lt_checked_add(lt_arg_left_195373, lt_arg_right_195373, 195373));
+        lite_fi = (lt_arg_left_194670 = lite_fi, lt_arg_right_194670 = INT64_C(1), lt_checked_add(lt_arg_left_194670, lt_arg_right_194670, 194670));
     }
     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    uint32_t len;", 17)));
     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    uint32_t cap;", 17)));
@@ -147871,7 +147897,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoaHelpers(lt_str lite_
             if (!lt_text_eq(lite_dFn, LT_STR_SSO("", 0))) {
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("        ", 8), lite_dFn), LT_STR_SSO("(&s->f_", 7)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_di)), LT_STR_SSO("[i]);", 5))));
             }
-            lite_di = (lt_arg_left_195985 = lite_di, lt_arg_right_195985 = INT64_C(1), lt_checked_add(lt_arg_left_195985, lt_arg_right_195985, 195985));
+            lite_di = (lt_arg_left_195282 = lite_di, lt_arg_right_195282 = INT64_C(1), lt_checked_add(lt_arg_left_195282, lt_arg_right_195282, 195282));
         }
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
     }
@@ -147879,7 +147905,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoaHelpers(lt_str lite_
     (void)lite_fi2;
     while ((lite_fi2) < (lite_fc)) {
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("    if (s->f_", 13), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_fi2)), LT_STR_LIT(" != NULL) { lt_heap_free(s->f_", 30)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_fi2)), LT_STR_SSO("); s->f_", 8)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_fi2)), LT_STR_SSO(" = NULL; }", 10))));
-        lite_fi2 = (lt_arg_left_196230 = lite_fi2, lt_arg_right_196230 = INT64_C(1), lt_checked_add(lt_arg_left_196230, lt_arg_right_196230, 196230));
+        lite_fi2 = (lt_arg_left_195527 = lite_fi2, lt_arg_right_195527 = INT64_C(1), lt_checked_add(lt_arg_left_195527, lt_arg_right_195527, 195527));
     }
     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    s->len = 0u; s->cap = 0u;", 29)));
     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
@@ -147914,7 +147940,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoaHelpers(lt_str lite_
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_LIT("    if (s->len > 0u && ", 23), lite_fPtr), LT_STR_LIT(" != NULL) { lt_memcpy(", 22)), lite_nk), LT_STR_SSO(", ", 2)), lite_fPtr), LT_STR_LIT(", (size_t)s->len * sizeof(", 26)), lite_cT), LT_STR_SSO(")); }", 5))));
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("    if (", 8), lite_fPtr), LT_STR_LIT(" != NULL) { lt_heap_free(", 25)), lite_fPtr), LT_STR_SSO("); }", 4))));
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("    ", 4), lite_fPtr), LT_STR_SSO(" = ", 3)), lite_nk), LT_STR_SSO(";", 1))));
-            lite_gi = (lt_arg_left_197695 = lite_gi, lt_arg_right_197695 = INT64_C(1), lt_checked_add(lt_arg_left_197695, lt_arg_right_197695, 197695));
+            lite_gi = (lt_arg_left_196992 = lite_gi, lt_arg_right_196992 = INT64_C(1), lt_checked_add(lt_arg_left_196992, lt_arg_right_196992, 196992));
         }
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    s->cap = next_cap;", 22)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
@@ -147947,7 +147973,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoaHelpers(lt_str lite_
                 if (!lt_text_eq(lite_dFn, LT_STR_SSO("", 0))) {
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("        ", 8), lite_dFn), LT_STR_SSO("(&s->f_", 7)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_ci)), LT_STR_SSO("[i]);", 5))));
                 }
-                lite_ci = (lt_arg_left_199103 = lite_ci, lt_arg_right_199103 = INT64_C(1), lt_checked_add(lt_arg_left_199103, lt_arg_right_199103, 199103));
+                lite_ci = (lt_arg_left_198400 = lite_ci, lt_arg_right_198400 = INT64_C(1), lt_checked_add(lt_arg_left_198400, lt_arg_right_198400, 198400));
             }
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
         }
@@ -147965,7 +147991,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoaHelpers(lt_str lite_
             lt_str lite_cf = lt_fn_lib_s_lite_s_compiler_s_frontend__cFieldName((lite_comp).f_prop);
             (void)lite_cf;
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("    s->f_", 9), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_pi)), LT_STR_LIT("[s->len] = row.", 15)), lite_cf), LT_STR_SSO(";", 1))));
-            lite_pi = (lt_arg_left_199665 = lite_pi, lt_arg_right_199665 = INT64_C(1), lt_checked_add(lt_arg_left_199665, lt_arg_right_199665, 199665));
+            lite_pi = (lt_arg_left_198962 = lite_pi, lt_arg_right_198962 = INT64_C(1), lt_checked_add(lt_arg_left_198962, lt_arg_right_198962, 198962));
         }
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    s->len += 1u;", 17)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
@@ -147987,7 +148013,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoaHelpers(lt_str lite_
                 (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_fieldsBuf, LT_STR_SSO(", ", 2)));
             }
             (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_fieldsBuf, lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO(".", 1), lite_cf), LT_STR_SSO(" = s->f_", 8)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_ri)), LT_STR_SSO("[s->len]", 8))));
-            lite_ri = (lt_arg_left_200369 = lite_ri, lt_arg_right_200369 = INT64_C(1), lt_checked_add(lt_arg_left_200369, lt_arg_right_200369, 200369));
+            lite_ri = (lt_arg_left_199666 = lite_ri, lt_arg_right_199666 = INT64_C(1), lt_checked_add(lt_arg_left_199666, lt_arg_right_199666, 199666));
         }
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("    return (", 12), lite_rTag), LT_STR_SSO("){ ", 3)), lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_fieldsBuf))), LT_STR_SSO(" };", 3))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
@@ -148009,7 +148035,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoaHelpers(lt_str lite_
                 (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_fieldsBuf, LT_STR_SSO(", ", 2)));
             }
             (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_fieldsBuf, lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO(".", 1), lite_cf), LT_STR_SSO(" = s->f_", 8)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_si)), LT_STR_SSO("[idx]", 5))));
-            lite_si = (lt_arg_left_201139 = lite_si, lt_arg_right_201139 = INT64_C(1), lt_checked_add(lt_arg_left_201139, lt_arg_right_201139, 201139));
+            lite_si = (lt_arg_left_200436 = lite_si, lt_arg_right_200436 = INT64_C(1), lt_checked_add(lt_arg_left_200436, lt_arg_right_200436, 200436));
         }
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("    ", 4), lite_rTag), LT_STR_SSO(" out = (", 8)), lite_rTag), LT_STR_SSO("){ ", 3)), lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_fieldsBuf))), LT_STR_SSO(" };", 3))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    uint32_t last = s->len - 1u;", 32)));
@@ -148018,7 +148044,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoaHelpers(lt_str lite_
         (void)lite_mi;
         while ((lite_mi) < (lite_fc)) {
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("        s->f_", 13), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_mi)), LT_STR_SSO("[idx] = s->f_", 13)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_mi)), LT_STR_SSO("[last];", 7))));
-            lite_mi = (lt_arg_left_201508 = lite_mi, lt_arg_right_201508 = INT64_C(1), lt_checked_add(lt_arg_left_201508, lt_arg_right_201508, 201508));
+            lite_mi = (lt_arg_left_200805 = lite_mi, lt_arg_right_200805 = INT64_C(1), lt_checked_add(lt_arg_left_200805, lt_arg_right_200805, 200805));
         }
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    s->len = last;", 18)));
@@ -148059,13 +148085,13 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoaHelpers(lt_str lite_
                     (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_fieldsBuf, LT_STR_SSO(", ", 2)));
                 }
                 (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_fieldsBuf, lite_concat(lite_concat(lite_concat(LT_STR_SSO(".", 1), lite_cf), LT_STR_SSO(" = ", 3)), lite_valExpr)));
-                lite_gi = (lt_arg_left_202774 = lite_gi, lt_arg_right_202774 = INT64_C(1), lt_checked_add(lt_arg_left_202774, lt_arg_right_202774, 202774));
+                lite_gi = (lt_arg_left_202071 = lite_gi, lt_arg_right_202071 = INT64_C(1), lt_checked_add(lt_arg_left_202071, lt_arg_right_202071, 202071));
             }
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("    return (", 12), lite_rTag), LT_STR_SSO("){ ", 3)), lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_fieldsBuf))), LT_STR_SSO(" };", 3))));
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
             lt_s_624835374_405062642_drop(&lite_fieldsBuf);
         }
-        lite_gMode = (lt_arg_left_202931 = lite_gMode, lt_arg_right_202931 = INT64_C(1), lt_checked_add(lt_arg_left_202931, lt_arg_right_202931, 202931));
+        lite_gMode = (lt_arg_left_202228 = lite_gMode, lt_arg_right_202228 = INT64_C(1), lt_checked_add(lt_arg_left_202228, lt_arg_right_202228, 202228));
     }
     int64_t lite_sMode = INT64_C(0);
     (void)lite_sMode;
@@ -148096,11 +148122,11 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoaHelpers(lt_str lite_
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("    ", 4), lite_dFn), LT_STR_SSO("(&s->f_", 7)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_si)), LT_STR_SSO("[idx]);", 7))));
                 }
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("    s->f_", 9), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_si)), LT_STR_SSO("[idx] = row.", 12)), lite_cf), LT_STR_SSO(";", 1))));
-                lite_si = (lt_arg_left_203967 = lite_si, lt_arg_right_203967 = INT64_C(1), lt_checked_add(lt_arg_left_203967, lt_arg_right_203967, 203967));
+                lite_si = (lt_arg_left_203264 = lite_si, lt_arg_right_203264 = INT64_C(1), lt_checked_add(lt_arg_left_203264, lt_arg_right_203264, 203264));
             }
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
         }
-        lite_sMode = (lt_arg_left_204044 = lite_sMode, lt_arg_right_204044 = INT64_C(1), lt_checked_add(lt_arg_left_204044, lt_arg_right_204044, 204044));
+        lite_sMode = (lt_arg_left_203341 = lite_sMode, lt_arg_right_203341 = INT64_C(1), lt_checked_add(lt_arg_left_203341, lt_arg_right_203341, 203341));
     }
     int64_t lite_ciCol = INT64_C(0);
     (void)lite_ciCol;
@@ -148118,7 +148144,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoaHelpers(lt_str lite_
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
             }
         }
-        lite_ciCol = (lt_arg_left_204705 = lite_ciCol, lt_arg_right_204705 = INT64_C(1), lt_checked_add(lt_arg_left_204705, lt_arg_right_204705, 204705));
+        lite_ciCol = (lt_arg_left_204002 = lite_ciCol, lt_arg_right_204002 = INT64_C(1), lt_checked_add(lt_arg_left_204002, lt_arg_right_204002, 204002));
     }
     if (((lite_needCopy) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), lite_concat(lite_tag, LT_STR_SSO("_copy(", 6)))))) {
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("LT_INLINE ", 10), lite_tag), LT_STR_SSO(" ", 1)), lite_tag), LT_STR_SSO("_copy(", 6)), lite_tag), LT_STR_SSO(" src) {", 7))));
@@ -148139,7 +148165,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoaHelpers(lt_str lite_
             } else {
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_LIT("    lt_memcpy(out.f_", 20), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_xi)), LT_STR_SSO(", src.f_", 8)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_xi)), LT_STR_LIT(", (size_t)src.len * sizeof(", 27)), lite_cT), LT_STR_SSO("));", 3))));
             }
-            lite_xi = (lt_arg_left_205708 = lite_xi, lt_arg_right_205708 = INT64_C(1), lt_checked_add(lt_arg_left_205708, lt_arg_right_205708, 205708));
+            lite_xi = (lt_arg_left_205005 = lite_xi, lt_arg_right_205005 = INT64_C(1), lt_checked_add(lt_arg_left_205005, lt_arg_right_205005, 205005));
         }
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    return out;", 15)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
@@ -148483,12 +148509,12 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCArrayHelpers(lt_str lit
     (void)lite_needCopy;
     (void)lite_needPrint;
     (void)lite_config;
-    int64_t lt_arg_left_226026;
-    int64_t lt_arg_left_226021;
-    int64_t lt_arg_left_226011;
-    int64_t lt_arg_right_226011;
-    int64_t lt_arg_right_226021;
-    int64_t lt_arg_right_226026;
+    int64_t lt_arg_left_225323;
+    int64_t lt_arg_left_225318;
+    int64_t lt_arg_left_225308;
+    int64_t lt_arg_right_225308;
+    int64_t lt_arg_right_225318;
+    int64_t lt_arg_right_225323;
     lt_str lite_aTag = lt_fn_lib_s_lite_s_compiler_s_frontend__cArrayTag(lite_kind);
     (void)lite_aTag;
     lt_str lite_elKind = lt_fn_lib_s_lite_s_compiler_s_frontend__arrayElementKind(lite_kind);
@@ -148536,7 +148562,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCArrayHelpers(lt_str lit
     if ((lite_ext) == (INT64_C(0))) {
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("typedef struct { uint8_t _empty; } ", 35), lite_aTag), LT_STR_SSO(";", 1))));
     } else if (lite_isSubByte) {
-        int64_t lite_byteCount = (lt_arg_left_226026 = ((lt_arg_left_226021 = (lt_arg_left_226011 = lite_ext, lt_arg_right_226011 = lite_subBits, lt_checked_multiply(lt_arg_left_226011, lt_arg_right_226011, 226011)), lt_arg_right_226021 = INT64_C(7), lt_checked_add(lt_arg_left_226021, lt_arg_right_226021, 226021))), lt_arg_right_226026 = INT64_C(8), lite_floor_divide_int(lt_arg_left_226026, lt_arg_right_226026, 226026));
+        int64_t lite_byteCount = (lt_arg_left_225323 = ((lt_arg_left_225318 = (lt_arg_left_225308 = lite_ext, lt_arg_right_225308 = lite_subBits, lt_checked_multiply(lt_arg_left_225308, lt_arg_right_225308, 225308)), lt_arg_right_225318 = INT64_C(7), lt_checked_add(lt_arg_left_225318, lt_arg_right_225318, 225318))), lt_arg_right_225323 = INT64_C(8), lite_floor_divide_int(lt_arg_left_225323, lt_arg_right_225323, 225323));
         (void)lite_byteCount;
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_LIT("typedef struct { uint8_t data[", 30), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_byteCount)), LT_STR_SSO("]; } ", 5)), lite_aTag), LT_STR_SSO(";", 1))));
     } else {
@@ -149302,8 +149328,8 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitIntBitwiseHelpers(const 
 static int64_t lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cLastIndexOfStr(lt_str lite_s, lt_str lite_needle) {
     (void)lite_s;
     (void)lite_needle;
-    int64_t lt_arg_left_266734;
-    int64_t lt_arg_right_266734;
+    int64_t lt_arg_left_266031;
+    int64_t lt_arg_right_266031;
     int64_t lite_pos = INT64_C(0);
     (void)lite_pos;
     int64_t lite_last = (-INT64_C(1));
@@ -149315,23 +149341,23 @@ static int64_t lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cLastIndexOfStr(lt_str li
             break;
         }
         lite_last = lite_hit;
-        lite_pos = (lt_arg_left_266734 = lite_hit, lt_arg_right_266734 = lt_text_length(lite_needle), lt_checked_add(lt_arg_left_266734, lt_arg_right_266734, 266734));
+        lite_pos = (lt_arg_left_266031 = lite_hit, lt_arg_right_266031 = lt_text_length(lite_needle), lt_checked_add(lt_arg_left_266031, lt_arg_right_266031, 266031));
     }
     return lite_last;
 }
 
 static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitArithmeticTemporaries(const lt_list_lt_s_537306547_455090274 *lite_items) {
     (void)lite_items;
-    int64_t lt_arg_left_268657;
-    int64_t lt_arg_right_268657;
-    int64_t lt_arg_left_268746;
-    int64_t lt_arg_right_268746;
-    int64_t lt_arg_left_268942;
-    int64_t lt_arg_right_268942;
-    int64_t lt_arg_left_269218;
-    int64_t lt_arg_right_269218;
-    int64_t lt_arg_left_269634;
-    int64_t lt_arg_right_269634;
+    int64_t lt_arg_left_267954;
+    int64_t lt_arg_right_267954;
+    int64_t lt_arg_left_268043;
+    int64_t lt_arg_right_268043;
+    int64_t lt_arg_left_268239;
+    int64_t lt_arg_right_268239;
+    int64_t lt_arg_left_268515;
+    int64_t lt_arg_right_268515;
+    int64_t lt_arg_left_268931;
+    int64_t lt_arg_right_268931;
     lt_set_str lite_seen = lt_set_str_from(0, NULL);
     (void)lite_seen;
     {
@@ -149398,36 +149424,36 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitArithmeticTemporaries(co
                     continue;
                 }
                 if ((lite_hit) == (lite_nextLtmp)) {
-                    int64_t lite_endTag = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("@*/", 3), (lt_arg_left_268657 = lite_hit, lt_arg_right_268657 = INT64_C(8), lt_checked_add(lt_arg_left_268657, lt_arg_right_268657, 268657)));
+                    int64_t lite_endTag = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("@*/", 3), (lt_arg_left_267954 = lite_hit, lt_arg_right_267954 = INT64_C(8), lt_checked_add(lt_arg_left_267954, lt_arg_right_267954, 267954)));
                     (void)lite_endTag;
                     if ((lite_endTag) < (INT64_C(0))) {
                         break;
                     }
-                    lt_str lite_payload = lt_text_slice(lite_code, (lt_arg_left_268746 = lite_hit, lt_arg_right_268746 = INT64_C(8), lt_checked_add(lt_arg_left_268746, lt_arg_right_268746, 268746)), lite_endTag, 268736);
+                    lt_str lite_payload = lt_text_slice(lite_code, (lt_arg_left_268043 = lite_hit, lt_arg_right_268043 = INT64_C(8), lt_checked_add(lt_arg_left_268043, lt_arg_right_268043, 268043)), lite_endTag, 268033);
                     (void)lite_payload;
                     int64_t lite_sep = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cLastIndexOfStr(lite_payload, LT_STR_SSO(":", 1));
                     (void)lite_sep;
                     if ((lite_sep) > (INT64_C(0))) {
-                        lt_str lite_cType = lt_text_slice(lite_payload, INT64_C(0), lite_sep, 268880);
+                        lt_str lite_cType = lt_text_slice(lite_payload, INT64_C(0), lite_sep, 268177);
                         (void)lite_cType;
-                        lt_str lite_vName = lt_text_slice(lite_payload, (lt_arg_left_268942 = lite_sep, lt_arg_right_268942 = INT64_C(1), lt_checked_add(lt_arg_left_268942, lt_arg_right_268942, 268942)), lt_text_length(lite_payload), 268932);
+                        lt_str lite_vName = lt_text_slice(lite_payload, (lt_arg_left_268239 = lite_sep, lt_arg_right_268239 = INT64_C(1), lt_checked_add(lt_arg_left_268239, lt_arg_right_268239, 268239)), lt_text_length(lite_payload), 268229);
                         (void)lite_vName;
                         if ((!(lt_set_str_has(lite_seen, lite_vName)))) {
                             (void)(lt_set_str_add(&lite_seen, lite_vName));
                             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("    ", 4), lite_cType), LT_STR_SSO(" ", 1)), lite_vName), LT_STR_SSO("; (void)", 8)), lite_vName), LT_STR_SSO(";", 1))));
                         }
                     }
-                    lite_cursor = (lt_arg_left_269218 = lite_endTag, lt_arg_right_269218 = INT64_C(3), lt_checked_add(lt_arg_left_269218, lt_arg_right_269218, 269218));
+                    lite_cursor = (lt_arg_left_268515 = lite_endTag, lt_arg_right_268515 = INT64_C(3), lt_checked_add(lt_arg_left_268515, lt_arg_right_268515, 268515));
                     continue;
                 }
                 int64_t lite_end = lt_fn_lib_s_type_s_string__tp_String_op_skipName(lite_code, lite_hit);
                 (void)lite_end;
                 if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_end, LT_STR_SSO(" = ", 3))) {
-                    lt_str lite_tName = lt_text_slice(lite_code, lite_hit, lite_end, 269379);
+                    lt_str lite_tName = lt_text_slice(lite_code, lite_hit, lite_end, 268676);
                     (void)lite_tName;
                     if ((!(lt_set_str_has(lite_seen, lite_tName)))) {
                         (void)(lt_set_str_add(&lite_seen, lite_tName));
-                        lt_str lite_tag = ((((((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_hit, LT_STR_SSO("lt_cmp_", 7))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_hit, LT_STR_SSO("lt_arg_f_", 9))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_hit, LT_STR_SSO("lt_arg_u_", 9))))) ? lt_text_at(lite_code, (lt_arg_left_269634 = lite_hit, lt_arg_right_269634 = INT64_C(7), lt_checked_add(lt_arg_left_269634, lt_arg_right_269634, 269634)), 269627) : LT_STR_SSO("i", 1));
+                        lt_str lite_tag = ((((((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_hit, LT_STR_SSO("lt_cmp_", 7))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_hit, LT_STR_SSO("lt_arg_f_", 9))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_hit, LT_STR_SSO("lt_arg_u_", 9))))) ? lt_text_at(lite_code, (lt_arg_left_268931 = lite_hit, lt_arg_right_268931 = INT64_C(7), lt_checked_add(lt_arg_left_268931, lt_arg_right_268931, 268931)), 268924) : LT_STR_SSO("i", 1));
                         (void)lite_tag;
                         lt_str lite_typeCode = ((lt_text_eq(lite_tag, LT_STR_SSO("s", 1))) ? LT_STR_SSO("lt_str ", 7) : ((lt_text_eq(lite_tag, LT_STR_SSO("b", 1))) ? LT_STR_SSO("bool ", 5) : ((lt_text_eq(lite_tag, LT_STR_SSO("f", 1))) ? LT_STR_SSO("double ", 7) : ((lt_text_eq(lite_tag, LT_STR_SSO("u", 1))) ? LT_STR_SSO("uint64_t ", 9) : LT_STR_SSO("int64_t ", 8)))));
                         (void)lite_typeCode;
@@ -149443,20 +149469,20 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitArithmeticTemporaries(co
 
 static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__injectCFnTemps(lt_str lite_code) {
     (void)lite_code;
-    int64_t lt_arg_left_270572;
-    int64_t lt_arg_right_270572;
-    int64_t lt_arg_left_271650;
-    int64_t lt_arg_right_271650;
-    int64_t lt_arg_left_271731;
-    int64_t lt_arg_right_271731;
-    int64_t lt_arg_left_271911;
-    int64_t lt_arg_right_271911;
-    int64_t lt_arg_left_272164;
-    int64_t lt_arg_right_272164;
-    int64_t lt_arg_left_272548;
-    int64_t lt_arg_right_272548;
-    int64_t lt_arg_left_272930;
-    int64_t lt_arg_right_272930;
+    int64_t lt_arg_left_269869;
+    int64_t lt_arg_right_269869;
+    int64_t lt_arg_left_270947;
+    int64_t lt_arg_right_270947;
+    int64_t lt_arg_left_271028;
+    int64_t lt_arg_right_271028;
+    int64_t lt_arg_left_271208;
+    int64_t lt_arg_right_271208;
+    int64_t lt_arg_left_271461;
+    int64_t lt_arg_right_271461;
+    int64_t lt_arg_left_271845;
+    int64_t lt_arg_right_271845;
+    int64_t lt_arg_left_272227;
+    int64_t lt_arg_right_272227;
     lt_str lite_marker = LT_STR_LIT("/*@CFN_TEMPS@*/", 15);
     (void)lite_marker;
     int64_t lite_mIdx = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, lite_marker, INT64_C(0));
@@ -149473,7 +149499,7 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__injectCFnTemps(lt_str lite
     int64_t lite_size = lt_text_length(lite_code);
     (void)lite_size;
     if ((((((lite_nextArg) < (INT64_C(0))) && ((lite_nextCmp) < (INT64_C(0))))) && ((lite_nextLtmp) < (INT64_C(0))))) {
-        return lite_concat(lt_text_slice(lite_code, INT64_C(0), lite_mIdx, 270539), lt_text_slice(lite_code, (lt_arg_left_270572 = lite_mIdx, lt_arg_right_270572 = INT64_C(15), lt_checked_add(lt_arg_left_270572, lt_arg_right_270572, 270572)), lite_size, 270561));
+        return lite_concat(lt_text_slice(lite_code, INT64_C(0), lite_mIdx, 269836), lt_text_slice(lite_code, (lt_arg_left_269869 = lite_mIdx, lt_arg_right_269869 = INT64_C(15), lt_checked_add(lt_arg_left_269869, lt_arg_right_269869, 269869)), lite_size, 269858));
     }
     lt_s_624835374_405062642 lite_decls = ((lt_s_624835374_405062642){ .f_chunks = lt_list_str_from(0, NULL) });
     (void)lite_decls;
@@ -149517,36 +149543,36 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__injectCFnTemps(lt_str lite
             }
         }
         if ((lite_hit) == (lite_nextLtmp)) {
-            int64_t lite_endTag = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("@*/", 3), (lt_arg_left_271650 = lite_hit, lt_arg_right_271650 = INT64_C(8), lt_checked_add(lt_arg_left_271650, lt_arg_right_271650, 271650)));
+            int64_t lite_endTag = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("@*/", 3), (lt_arg_left_270947 = lite_hit, lt_arg_right_270947 = INT64_C(8), lt_checked_add(lt_arg_left_270947, lt_arg_right_270947, 270947)));
             (void)lite_endTag;
             if ((lite_endTag) < (INT64_C(0))) {
                 break;
             }
-            lt_str lite_payload = lt_text_slice(lite_code, (lt_arg_left_271731 = lite_hit, lt_arg_right_271731 = INT64_C(8), lt_checked_add(lt_arg_left_271731, lt_arg_right_271731, 271731)), lite_endTag, 271721);
+            lt_str lite_payload = lt_text_slice(lite_code, (lt_arg_left_271028 = lite_hit, lt_arg_right_271028 = INT64_C(8), lt_checked_add(lt_arg_left_271028, lt_arg_right_271028, 271028)), lite_endTag, 271018);
             (void)lite_payload;
             int64_t lite_sep = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cLastIndexOfStr(lite_payload, LT_STR_SSO(":", 1));
             (void)lite_sep;
             if ((lite_sep) > (INT64_C(0))) {
-                lt_str lite_cType = lt_text_slice(lite_payload, INT64_C(0), lite_sep, 271853);
+                lt_str lite_cType = lt_text_slice(lite_payload, INT64_C(0), lite_sep, 271150);
                 (void)lite_cType;
-                lt_str lite_vName = lt_text_slice(lite_payload, (lt_arg_left_271911 = lite_sep, lt_arg_right_271911 = INT64_C(1), lt_checked_add(lt_arg_left_271911, lt_arg_right_271911, 271911)), lt_text_length(lite_payload), 271901);
+                lt_str lite_vName = lt_text_slice(lite_payload, (lt_arg_left_271208 = lite_sep, lt_arg_right_271208 = INT64_C(1), lt_checked_add(lt_arg_left_271208, lt_arg_right_271208, 271208)), lt_text_length(lite_payload), 271198);
                 (void)lite_vName;
                 if ((!(lt_set_str_has(lite_seen, lite_vName)))) {
                     (void)(lt_set_str_add(&lite_seen, lite_vName));
                     (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_decls, lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_cType, LT_STR_SSO(" ", 1)), lite_vName), LT_STR_SSO("; (void)", 8)), lite_vName), LT_STR_SSO("; ", 2))));
                 }
             }
-            lite_cursor = (lt_arg_left_272164 = lite_endTag, lt_arg_right_272164 = INT64_C(3), lt_checked_add(lt_arg_left_272164, lt_arg_right_272164, 272164));
+            lite_cursor = (lt_arg_left_271461 = lite_endTag, lt_arg_right_271461 = INT64_C(3), lt_checked_add(lt_arg_left_271461, lt_arg_right_271461, 271461));
             continue;
         }
         int64_t lite_end = lt_fn_lib_s_type_s_string__tp_String_op_skipName(lite_code, lite_hit);
         (void)lite_end;
         if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_end, LT_STR_SSO(" = ", 3))) {
-            lt_str lite_tName = lt_text_slice(lite_code, lite_hit, lite_end, 272305);
+            lt_str lite_tName = lt_text_slice(lite_code, lite_hit, lite_end, 271602);
             (void)lite_tName;
             if ((!(lt_set_str_has(lite_seen, lite_tName)))) {
                 (void)(lt_set_str_add(&lite_seen, lite_tName));
-                lt_str lite_tag = ((((((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_hit, LT_STR_SSO("lt_cmp_", 7))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_hit, LT_STR_SSO("lt_arg_f_", 9))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_hit, LT_STR_SSO("lt_arg_u_", 9))))) ? lt_text_at(lite_code, (lt_arg_left_272548 = lite_hit, lt_arg_right_272548 = INT64_C(7), lt_checked_add(lt_arg_left_272548, lt_arg_right_272548, 272548)), 272541) : LT_STR_SSO("i", 1));
+                lt_str lite_tag = ((((((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_hit, LT_STR_SSO("lt_cmp_", 7))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_hit, LT_STR_SSO("lt_arg_f_", 9))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_hit, LT_STR_SSO("lt_arg_u_", 9))))) ? lt_text_at(lite_code, (lt_arg_left_271845 = lite_hit, lt_arg_right_271845 = INT64_C(7), lt_checked_add(lt_arg_left_271845, lt_arg_right_271845, 271845)), 271838) : LT_STR_SSO("i", 1));
                 (void)lite_tag;
                 lt_str lite_typeCode = ((lt_text_eq(lite_tag, LT_STR_SSO("s", 1))) ? LT_STR_SSO("lt_str ", 7) : ((lt_text_eq(lite_tag, LT_STR_SSO("b", 1))) ? LT_STR_SSO("bool ", 5) : ((lt_text_eq(lite_tag, LT_STR_SSO("f", 1))) ? LT_STR_SSO("double ", 7) : ((lt_text_eq(lite_tag, LT_STR_SSO("u", 1))) ? LT_STR_SSO("uint64_t ", 9) : LT_STR_SSO("int64_t ", 8)))));
                 (void)lite_typeCode;
@@ -149556,7 +149582,7 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__injectCFnTemps(lt_str lite
         lite_cursor = lite_end;
     }
     {
-        lt_str lt_ret = lite_concat(lite_concat(lt_text_slice(lite_code, INT64_C(0), lite_mIdx, 272881), lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_decls))), lt_text_slice(lite_code, (lt_arg_left_272930 = lite_mIdx, lt_arg_right_272930 = INT64_C(15), lt_checked_add(lt_arg_left_272930, lt_arg_right_272930, 272930)), lite_size, 272919));
+        lt_str lt_ret = lite_concat(lite_concat(lt_text_slice(lite_code, INT64_C(0), lite_mIdx, 272178), lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_decls))), lt_text_slice(lite_code, (lt_arg_left_272227 = lite_mIdx, lt_arg_right_272227 = INT64_C(15), lt_checked_add(lt_arg_left_272227, lt_arg_right_272227, 272227)), lite_size, 272216));
         lt_set_str_drop(&lite_seen);
         lt_s_624835374_405062642_drop(&lite_decls);
         return lt_ret;
@@ -149740,22 +149766,22 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitIntDivisionHelpers(const
 static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitUncheckedCHelpers(const lt_set_str *lite_calls, const lt_s_207155256_187268764 *lite_config) {
     (void)lite_calls;
     (void)lite_config;
-    int64_t lt_arg_left_286675;
-    int64_t lt_arg_right_286675;
-    int64_t lt_arg_left_288641;
-    int64_t lt_arg_right_288641;
-    int64_t lt_arg_left_288775;
-    int64_t lt_arg_right_288775;
-    int64_t lt_arg_left_288879;
-    int64_t lt_arg_right_288879;
-    int64_t lt_arg_left_295466;
-    int64_t lt_arg_right_295466;
-    int64_t lt_arg_left_297628;
-    int64_t lt_arg_right_297628;
-    int64_t lt_arg_left_297690;
-    int64_t lt_arg_right_297690;
-    int64_t lt_arg_left_298436;
-    int64_t lt_arg_right_298436;
+    int64_t lt_arg_left_285972;
+    int64_t lt_arg_right_285972;
+    int64_t lt_arg_left_287938;
+    int64_t lt_arg_right_287938;
+    int64_t lt_arg_left_288072;
+    int64_t lt_arg_right_288072;
+    int64_t lt_arg_left_288176;
+    int64_t lt_arg_right_288176;
+    int64_t lt_arg_left_294763;
+    int64_t lt_arg_right_294763;
+    int64_t lt_arg_left_296925;
+    int64_t lt_arg_right_296925;
+    int64_t lt_arg_left_296987;
+    int64_t lt_arg_right_296987;
+    int64_t lt_arg_left_297733;
+    int64_t lt_arg_right_297733;
     int64_t lt_scope_mk = lt_vm_arena_mark(&lt_tl_ctx.scope); (void)lt_scope_mk;
     if (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_LIT("lt_f32_to_bits(", 15))) {
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE uint32_t lt_f32_to_bits(float v) { uint32_t u = 0u; lt_memcpy(&u, &v, 4u); return u; }", 96)));
@@ -149834,9 +149860,9 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitUncheckedCHelpers(const 
     int64_t lite_foi = INT64_C(0);
     (void)lite_foi;
     while ((lite_foi) < (INT64_C(4))) {
-        lt_str lite_opN = lt_list_str_at(lite_fOps, lite_foi, 284964);
+        lt_str lite_opN = lt_list_str_at(lite_fOps, lite_foi, 284261);
         (void)lite_opN;
-        lt_str lite_sym = lt_list_str_at(lite_fSyms, lite_foi, 284991);
+        lt_str lite_sym = lt_list_str_at(lite_fSyms, lite_foi, 284288);
         (void)lite_sym;
         if (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), lite_concat(lite_concat(LT_STR_SSO("lt_uf", 5), lite_opN), LT_STR_SSO("_f64(", 5)))) {
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("LT_INLINE double lt_uf", 22), lite_opN), LT_STR_LIT("_f64(double a, double b, size_t at) {", 37))));
@@ -149874,7 +149900,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitUncheckedCHelpers(const 
             }
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
         }
-        lite_foi = (lt_arg_left_286675 = lite_foi, lt_arg_right_286675 = INT64_C(1), lt_checked_add(lt_arg_left_286675, lt_arg_right_286675, 286675));
+        lite_foi = (lt_arg_left_285972 = lite_foi, lt_arg_right_285972 = INT64_C(1), lt_checked_add(lt_arg_left_285972, lt_arg_right_285972, 285972));
     }
     if (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_SSO("lt_ufma_f64(", 12))) {
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE double lt_ufma_f64(double a, double b, double c, size_t at) {", 71)));
@@ -149925,21 +149951,21 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitUncheckedCHelpers(const 
     int64_t lite_idx = INT64_C(0);
     (void)lite_idx;
     while ((lite_idx) < (INT64_C(14))) {
-        lt_str lite_t = lt_list_str_at(lite_iTags, lite_idx, 288510);
+        lt_str lite_t = lt_list_str_at(lite_iTags, lite_idx, 287807);
         (void)lite_t;
-        int64_t lite_bits = lt_list_i64_at(lite_iBits, lite_idx, 288538);
+        int64_t lite_bits = lt_list_i64_at(lite_iBits, lite_idx, 287835);
         (void)lite_bits;
-        lt_str lite_cT = lt_list_str_at(lite_iCTypes, lite_idx, 288566);
+        lt_str lite_cT = lt_list_str_at(lite_iCTypes, lite_idx, 287863);
         (void)lite_cT;
         bool lite_isSigned = (lite_idx) < (INT64_C(7));
         (void)lite_isSigned;
-        lt_str lite_uT = ((lite_isSigned) ? lt_list_str_at(lite_iCTypes, (lt_arg_left_288641 = lite_idx, lt_arg_right_288641 = INT64_C(7), lt_checked_add(lt_arg_left_288641, lt_arg_right_288641, 288641)), 288637) : lite_cT);
+        lt_str lite_uT = ((lite_isSigned) ? lt_list_str_at(lite_iCTypes, (lt_arg_left_287938 = lite_idx, lt_arg_right_287938 = INT64_C(7), lt_checked_add(lt_arg_left_287938, lt_arg_right_287938, 287938)), 287934) : lite_cT);
         (void)lite_uT;
         lt_str lite_bText = lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_bits);
         (void)lite_bText;
-        lt_str lite_loExpr = (((lite_bits) == (INT64_C(64))) ? LT_STR_SSO("INT64_MIN", 9) : lite_concat(lite_concat(LT_STR_LIT("-(INT64_C(1) << ", 16), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(((lt_arg_left_288775 = lite_bits, lt_arg_right_288775 = INT64_C(1), lt_checked_subtract(lt_arg_left_288775, lt_arg_right_288775, 288775))))), LT_STR_SSO(")", 1)));
+        lt_str lite_loExpr = (((lite_bits) == (INT64_C(64))) ? LT_STR_SSO("INT64_MIN", 9) : lite_concat(lite_concat(LT_STR_LIT("-(INT64_C(1) << ", 16), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(((lt_arg_left_288072 = lite_bits, lt_arg_right_288072 = INT64_C(1), lt_checked_subtract(lt_arg_left_288072, lt_arg_right_288072, 288072))))), LT_STR_SSO(")", 1)));
         (void)lite_loExpr;
-        lt_str lite_hiExpr = (((lite_bits) == (INT64_C(64))) ? LT_STR_SSO("INT64_MAX", 9) : lite_concat(lite_concat(LT_STR_LIT("(INT64_C(1) << ", 15), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(((lt_arg_left_288879 = lite_bits, lt_arg_right_288879 = INT64_C(1), lt_checked_subtract(lt_arg_left_288879, lt_arg_right_288879, 288879))))), LT_STR_SSO(") - INT64_C(1)", 14)));
+        lt_str lite_hiExpr = (((lite_bits) == (INT64_C(64))) ? LT_STR_SSO("INT64_MAX", 9) : lite_concat(lite_concat(LT_STR_LIT("(INT64_C(1) << ", 15), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(((lt_arg_left_288176 = lite_bits, lt_arg_right_288176 = INT64_C(1), lt_checked_subtract(lt_arg_left_288176, lt_arg_right_288176, 288176))))), LT_STR_SSO(") - INT64_C(1)", 14)));
         (void)lite_hiExpr;
         lt_str lite_uMaxExpr = (((lite_bits) == (INT64_C(64))) ? LT_STR_SSO("UINT64_MAX", 10) : lite_concat(lite_concat(LT_STR_LIT("(UINT64_C(1) << ", 16), lite_bText), LT_STR_LIT(") - UINT64_C(1)", 15)));
         (void)lite_uMaxExpr;
@@ -150031,7 +150057,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitUncheckedCHelpers(const 
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (LT_UNLIKELY(n < 0 || n >= 64)) { lt_int_fault(at, \"shift count out of range\"); } return (int64_t)(((uint64_t)a) << (unsigned)n);", 136)));
             } else if (lite_isSigned) {
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (LT_UNLIKELY(n < 0 || n >= ", 34), lite_bText), LT_STR_LIT(")) { lt_int_fault(at, \"shift count out of range\"); }", 52))));
-                (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_LIT("    uint64_t m = (UINT64_C(1) << ", 33), lite_bText), LT_STR_LIT(") - UINT64_C(1); uint64_t s = UINT64_C(1) << ", 45)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(((lt_arg_left_295466 = lite_bits, lt_arg_right_295466 = INT64_C(1), lt_checked_subtract(lt_arg_left_295466, lt_arg_right_295466, 295466))))), LT_STR_SSO(";", 1))));
+                (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_LIT("    uint64_t m = (UINT64_C(1) << ", 33), lite_bText), LT_STR_LIT(") - UINT64_C(1); uint64_t s = UINT64_C(1) << ", 45)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(((lt_arg_left_294763 = lite_bits, lt_arg_right_294763 = INT64_C(1), lt_checked_subtract(lt_arg_left_294763, lt_arg_right_294763, 294763))))), LT_STR_SSO(";", 1))));
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    uint64_t r = (((uint64_t)a) << (unsigned)n) & m; return (", 61), lite_cT), LT_STR_LIT(")((r & s) \? (int64_t)(r | ~m) : (int64_t)r);", 44))));
             } else {
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (LT_UNLIKELY(n < 0 || n >= ", 34), lite_bText), LT_STR_LIT(")) { lt_int_fault(at, \"shift count out of range\"); }", 52))));
@@ -150066,7 +150092,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitUncheckedCHelpers(const 
                 if ((lite_bits) == (INT64_C(64))) {
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (LT_UNLIKELY(tr < -9223372036854775808.0 || tr >= 9223372036854775808.0)) { lt_int_fault(at, \"integer overflow\"); }", 122)));
                 } else {
-                    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_LIT("    if (LT_UNLIKELY(tr < -(double)(UINT64_C(1) << ", 50), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(((lt_arg_left_297628 = lite_bits, lt_arg_right_297628 = INT64_C(1), lt_checked_subtract(lt_arg_left_297628, lt_arg_right_297628, 297628))))), LT_STR_LIT(") || tr >= (double)(UINT64_C(1) << ", 35)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(((lt_arg_left_297690 = lite_bits, lt_arg_right_297690 = INT64_C(1), lt_checked_subtract(lt_arg_left_297690, lt_arg_right_297690, 297690))))), LT_STR_LIT("))) { lt_int_fault(at, \"integer overflow\"); }", 45))));
+                    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_LIT("    if (LT_UNLIKELY(tr < -(double)(UINT64_C(1) << ", 50), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(((lt_arg_left_296925 = lite_bits, lt_arg_right_296925 = INT64_C(1), lt_checked_subtract(lt_arg_left_296925, lt_arg_right_296925, 296925))))), LT_STR_LIT(") || tr >= (double)(UINT64_C(1) << ", 35)), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(((lt_arg_left_296987 = lite_bits, lt_arg_right_296987 = INT64_C(1), lt_checked_subtract(lt_arg_left_296987, lt_arg_right_296987, 296987))))), LT_STR_LIT("))) { lt_int_fault(at, \"integer overflow\"); }", 45))));
                 }
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_SSO("    return (", 12), lite_cT), LT_STR_SSO(")tr;", 4))));
             } else {
@@ -150081,7 +150107,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitUncheckedCHelpers(const 
             }
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
         }
-        lite_idx = (lt_arg_left_298436 = lite_idx, lt_arg_right_298436 = INT64_C(1), lt_checked_add(lt_arg_left_298436, lt_arg_right_298436, 298436));
+        lite_idx = (lt_arg_left_297733 = lite_idx, lt_arg_right_297733 = INT64_C(1), lt_checked_add(lt_arg_left_297733, lt_arg_right_297733, 297733));
     }
     lt_list_str_drop(&lite_iCTypes);
     lt_list_i64_drop(&lite_iBits);
@@ -150131,14 +150157,14 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitOutputArgument(lt_str li
     (void)lite_code;
     (void)lite_name;
     (void)lite_indent;
-    int64_t lt_arg_left_300658;
-    int64_t lt_arg_right_300658;
+    int64_t lt_arg_left_299955;
+    int64_t lt_arg_right_299955;
     if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, INT64_C(0), LT_STR_SSO("/*@CBLK:", 8))) {
         int64_t lite_endHdr = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("@*/", 3), INT64_C(8));
         (void)lite_endHdr;
-        lt_str lite_retVar = lt_text_slice(lite_code, INT64_C(8), lite_endHdr, 300603);
+        lt_str lite_retVar = lt_text_slice(lite_code, INT64_C(8), lite_endHdr, 299900);
         (void)lite_retVar;
-        lt_str lite_blkBody = lt_text_slice(lite_code, (lt_arg_left_300658 = lite_endHdr, lt_arg_right_300658 = INT64_C(3), lt_checked_add(lt_arg_left_300658, lt_arg_right_300658, 300658)), lt_text_length(lite_code), 300645);
+        lt_str lite_blkBody = lt_text_slice(lite_code, (lt_arg_left_299955 = lite_endHdr, lt_arg_right_299955 = INT64_C(3), lt_checked_add(lt_arg_left_299955, lt_arg_right_299955, 299955)), lt_text_length(lite_code), 299942);
         (void)lite_blkBody;
         if (((lt_text_eq(lite_kind, lt_m_lib_s_lite_s_compiler_s_frontend__VALUE_KIND_NEVER)) || (lt_text_eq(lite_kind, lt_m_lib_s_lite_s_compiler_s_frontend__VALUE_KIND_UNIT)))) {
             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_indent, LT_STR_SSO("{ ", 2)), lite_blkBody), LT_STR_SSO(" }", 2))));
@@ -150167,8 +150193,8 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitOutputArgument(lt_str li
 static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCComment(lt_str lite_indent, lt_str lite_commentText) {
     (void)lite_indent;
     (void)lite_commentText;
-    int64_t lt_arg_left_301983;
-    int64_t lt_arg_right_301983;
+    int64_t lt_arg_left_301280;
+    int64_t lt_arg_right_301280;
     int64_t lite_n = lt_text_length(lite_commentText);
     (void)lite_n;
     int64_t lite_start = INT64_C(0);
@@ -150178,7 +150204,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCComment(lt_str lite_ind
         (void)lite_nl;
         int64_t lite_end = (((lite_nl) >= (INT64_C(0))) ? lite_nl : lite_n);
         (void)lite_end;
-        lt_str lite_rawLine = lt_text_slice(lite_commentText, lite_start, lite_end, 301702);
+        lt_str lite_rawLine = lt_text_slice(lite_commentText, lite_start, lite_end, 300999);
         (void)lite_rawLine;
         lt_str lite_cleanLine = (((lite_start) == (INT64_C(0))) ? lite_rawLine : lt_fn_lib_s_type_s_string__tp_String_op_trimStart(lite_rawLine));
         (void)lite_cleanLine;
@@ -150190,7 +150216,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCComment(lt_str lite_ind
         if ((lite_nl) < (INT64_C(0))) {
             break;
         }
-        lite_start = (lt_arg_left_301983 = lite_nl, lt_arg_right_301983 = INT64_C(1), lt_checked_add(lt_arg_left_301983, lt_arg_right_301983, 301983));
+        lite_start = (lt_arg_left_301280 = lite_nl, lt_arg_right_301280 = INT64_C(1), lt_checked_add(lt_arg_left_301280, lt_arg_right_301280, 301280));
     }
 }
 
@@ -150208,8 +150234,8 @@ static lt_s_627847744_915456468 lt_fn_lib_s_lite_s_compiler_s_emit_d_c__tryUnwra
     (void)lite_isHoistedGlobal;
     (void)lite_retVar;
     (void)lite_blkBody;
-    int64_t lt_arg_left_303306;
-    int64_t lt_arg_right_303306;
+    int64_t lt_arg_left_302603;
+    int64_t lt_arg_right_302603;
     if (((lt_text_eq(lite_retVar, LT_STR_SSO("", 0))) || (lt_text_eq(lite_retVar, LT_STR_SSO("0", 1))))) {
         return ((lt_s_627847744_915456468){ .f_ok = false, .f_declLine = LT_STR_SSO("", 0), .f_loopLine = LT_STR_SSO("", 0) });
     }
@@ -150231,9 +150257,9 @@ static lt_s_627847744_915456468 lt_fn_lib_s_lite_s_compiler_s_emit_d_c__tryUnwra
     if ((lite_semiPos) < (INT64_C(0))) {
         return ((lt_s_627847744_915456468){ .f_ok = false, .f_declLine = LT_STR_SSO("", 0), .f_loopLine = LT_STR_SSO("", 0) });
     }
-    lt_str lite_initExpr = lt_text_slice(lite_trimmed, lite_initStart, lite_semiPos, 303245);
+    lt_str lite_initExpr = lt_text_slice(lite_trimmed, lite_initStart, lite_semiPos, 302542);
     (void)lite_initExpr;
-    lt_str lite_rest = lt_fn_lib_s_type_s_string__tp_String_op_trim(lt_text_slice(lite_trimmed, (lt_arg_left_303306 = lite_semiPos, lt_arg_right_303306 = INT64_C(1), lt_checked_add(lt_arg_left_303306, lt_arg_right_303306, 303306)), lt_text_length(lite_trimmed), 303292));
+    lt_str lite_rest = lt_fn_lib_s_type_s_string__tp_String_op_trim(lt_text_slice(lite_trimmed, (lt_arg_left_302603 = lite_semiPos, lt_arg_right_302603 = INT64_C(1), lt_checked_add(lt_arg_left_302603, lt_arg_right_302603, 302603)), lt_text_length(lite_trimmed), 302589));
     (void)lite_rest;
     if ((!(lt_fn_lib_s_lite_s_compiler_s_emit_d_format__isSingleScopedLoopStmt(lite_rest)))) {
         return ((lt_s_627847744_915456468){ .f_ok = false, .f_declLine = LT_STR_SSO("", 0), .f_loopLine = LT_STR_SSO("", 0) });
@@ -150252,43 +150278,43 @@ static bool lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCAsciiDigits(lt_str lite_s
     (void)lite_s;
     (void)lite_start;
     (void)lite_end;
-    int64_t lt_arg_left_304175;
-    int64_t lt_arg_right_304175;
+    int64_t lt_arg_left_303472;
+    int64_t lt_arg_right_303472;
     if ((lite_end) <= (lite_start)) {
         return false;
     }
     int64_t lite_i = lite_start;
     (void)lite_i;
     while ((lite_i) < (lite_end)) {
-        if ((!(lt_fn_lib_s_type_s_string__tp_String_op_isDigit(lt_text_at(lite_s, lite_i, 304131))))) {
+        if ((!(lt_fn_lib_s_type_s_string__tp_String_op_isDigit(lt_text_at(lite_s, lite_i, 303428))))) {
             return false;
         }
-        lite_i = (lt_arg_left_304175 = lite_i, lt_arg_right_304175 = INT64_C(1), lt_checked_add(lt_arg_left_304175, lt_arg_right_304175, 304175));
+        lite_i = (lt_arg_left_303472 = lite_i, lt_arg_right_303472 = INT64_C(1), lt_checked_add(lt_arg_left_303472, lt_arg_right_303472, 303472));
     }
     return true;
 }
 
 static bool lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCStaticConstIntCode(lt_str lite_code) {
     (void)lite_code;
-    int64_t lt_arg_left_304582;
-    int64_t lt_arg_right_304582;
-    int64_t lt_arg_left_304701;
-    int64_t lt_arg_right_304701;
-    int64_t lt_arg_left_304823;
-    int64_t lt_arg_right_304823;
+    int64_t lt_arg_left_303879;
+    int64_t lt_arg_right_303879;
+    int64_t lt_arg_left_303998;
+    int64_t lt_arg_right_303998;
+    int64_t lt_arg_left_304120;
+    int64_t lt_arg_right_304120;
     int64_t lite_n = lt_text_length(lite_code);
     (void)lite_n;
     if (((lt_text_eq(lite_code, LT_STR_SSO("INT64_MIN", 9))) || (lt_text_eq(lite_code, LT_STR_SSO("INT64_MAX", 9))))) {
         return true;
     }
     if (((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, INT64_C(0), LT_STR_SSO("INT64_C(", 8))) && (lt_fn_lib_s_type_s_string__tp_String_op_endsWith(lite_code, LT_STR_SSO(")", 1))))) {
-        return lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCAsciiDigits(lite_code, INT64_C(8), (lt_arg_left_304582 = lite_n, lt_arg_right_304582 = INT64_C(1), lt_checked_subtract(lt_arg_left_304582, lt_arg_right_304582, 304582)));
+        return lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCAsciiDigits(lite_code, INT64_C(8), (lt_arg_left_303879 = lite_n, lt_arg_right_303879 = INT64_C(1), lt_checked_subtract(lt_arg_left_303879, lt_arg_right_303879, 303879)));
     }
     if (((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, INT64_C(0), LT_STR_SSO("UINT64_C(", 9))) && (lt_fn_lib_s_type_s_string__tp_String_op_endsWith(lite_code, LT_STR_SSO(")", 1))))) {
-        return lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCAsciiDigits(lite_code, INT64_C(9), (lt_arg_left_304701 = lite_n, lt_arg_right_304701 = INT64_C(1), lt_checked_subtract(lt_arg_left_304701, lt_arg_right_304701, 304701)));
+        return lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCAsciiDigits(lite_code, INT64_C(9), (lt_arg_left_303998 = lite_n, lt_arg_right_303998 = INT64_C(1), lt_checked_subtract(lt_arg_left_303998, lt_arg_right_303998, 303998)));
     }
     if (((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, INT64_C(0), LT_STR_SSO("(-INT64_C(", 10))) && (lt_fn_lib_s_type_s_string__tp_String_op_endsWith(lite_code, LT_STR_SSO("))", 2))))) {
-        return lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCAsciiDigits(lite_code, INT64_C(10), (lt_arg_left_304823 = lite_n, lt_arg_right_304823 = INT64_C(2), lt_checked_subtract(lt_arg_left_304823, lt_arg_right_304823, 304823)));
+        return lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCAsciiDigits(lite_code, INT64_C(10), (lt_arg_left_304120 = lite_n, lt_arg_right_304120 = INT64_C(2), lt_checked_subtract(lt_arg_left_304120, lt_arg_right_304120, 304120)));
     }
     if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, INT64_C(0), LT_STR_SSO("-", 1))) {
         return lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCAsciiDigits(lite_code, INT64_C(1), lite_n);
@@ -150298,16 +150324,16 @@ static bool lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCStaticConstIntCode(lt_str
 
 static bool lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCStaticConstStrCode(lt_str lite_code) {
     (void)lite_code;
-    int64_t lt_arg_left_305402;
-    int64_t lt_arg_right_305402;
-    int64_t lt_arg_left_305409;
-    int64_t lt_arg_right_305409;
-    int64_t lt_arg_left_305668;
-    int64_t lt_arg_right_305668;
-    int64_t lt_arg_left_305675;
-    int64_t lt_arg_right_305675;
-    int64_t lt_arg_left_305834;
-    int64_t lt_arg_right_305834;
+    int64_t lt_arg_left_304699;
+    int64_t lt_arg_right_304699;
+    int64_t lt_arg_left_304706;
+    int64_t lt_arg_right_304706;
+    int64_t lt_arg_left_304965;
+    int64_t lt_arg_right_304965;
+    int64_t lt_arg_left_304972;
+    int64_t lt_arg_right_304972;
+    int64_t lt_arg_left_305131;
+    int64_t lt_arg_right_305131;
     int64_t lite_n = lt_text_length(lite_code);
     (void)lite_n;
     if (((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, INT64_C(0), LT_STR_SSO("LT_STR_SSO(\"", 12))) && (lt_fn_lib_s_type_s_string__tp_String_op_endsWith(lite_code, LT_STR_SSO(")", 1))))) {
@@ -150316,7 +150342,7 @@ static bool lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCStaticConstStrCode(lt_str
         if ((((lite_strEnd) >= (lite_n)) || ((!(lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_strEnd, LT_STR_SSO(", ", 2))))))) {
             return false;
         }
-        return lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCAsciiDigits(lite_code, (lt_arg_left_305402 = lite_strEnd, lt_arg_right_305402 = INT64_C(2), lt_checked_add(lt_arg_left_305402, lt_arg_right_305402, 305402)), (lt_arg_left_305409 = lite_n, lt_arg_right_305409 = INT64_C(1), lt_checked_subtract(lt_arg_left_305409, lt_arg_right_305409, 305409)));
+        return lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCAsciiDigits(lite_code, (lt_arg_left_304699 = lite_strEnd, lt_arg_right_304699 = INT64_C(2), lt_checked_add(lt_arg_left_304699, lt_arg_right_304699, 304699)), (lt_arg_left_304706 = lite_n, lt_arg_right_304706 = INT64_C(1), lt_checked_subtract(lt_arg_left_304706, lt_arg_right_304706, 304706)));
     }
     if (((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, INT64_C(0), LT_STR_SSO("LT_STR_LIT(\"", 12))) && (lt_fn_lib_s_type_s_string__tp_String_op_endsWith(lite_code, LT_STR_SSO(")", 1))))) {
         int64_t lite_strEnd = lt_fn_lib_s_lite_s_compiler_s_frontend__skipAliasString(lite_code, INT64_C(11));
@@ -150324,12 +150350,12 @@ static bool lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCStaticConstStrCode(lt_str
         if ((((lite_strEnd) >= (lite_n)) || ((!(lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_strEnd, LT_STR_SSO(", ", 2))))))) {
             return false;
         }
-        return lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCAsciiDigits(lite_code, (lt_arg_left_305668 = lite_strEnd, lt_arg_right_305668 = INT64_C(2), lt_checked_add(lt_arg_left_305668, lt_arg_right_305668, 305668)), (lt_arg_left_305675 = lite_n, lt_arg_right_305675 = INT64_C(1), lt_checked_subtract(lt_arg_left_305675, lt_arg_right_305675, 305675)));
+        return lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCAsciiDigits(lite_code, (lt_arg_left_304965 = lite_strEnd, lt_arg_right_304965 = INT64_C(2), lt_checked_add(lt_arg_left_304965, lt_arg_right_304965, 304965)), (lt_arg_left_304972 = lite_n, lt_arg_right_304972 = INT64_C(1), lt_checked_subtract(lt_arg_left_304972, lt_arg_right_304972, 304972)));
     }
     if (((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, INT64_C(0), LT_STR_SSO("LT_ASTR(\"", 9))) && (lt_fn_lib_s_type_s_string__tp_String_op_endsWith(lite_code, LT_STR_SSO(")", 1))))) {
         int64_t lite_strEnd = lt_fn_lib_s_lite_s_compiler_s_frontend__skipAliasString(lite_code, INT64_C(8));
         (void)lite_strEnd;
-        return (lite_strEnd) == ((lt_arg_left_305834 = lite_n, lt_arg_right_305834 = INT64_C(1), lt_checked_subtract(lt_arg_left_305834, lt_arg_right_305834, 305834)));
+        return (lite_strEnd) == ((lt_arg_left_305131 = lite_n, lt_arg_right_305131 = INT64_C(1), lt_checked_subtract(lt_arg_left_305131, lt_arg_right_305131, 305131)));
     }
     return false;
 }
@@ -150363,12 +150389,12 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cItemOwnedKind(const lt_s_
 
 static bool lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCBorrowableCLval(lt_str lite_code) {
     (void)lite_code;
-    int64_t lt_arg_left_307230;
-    int64_t lt_arg_right_307230;
-    int64_t lt_arg_left_307554;
-    int64_t lt_arg_right_307554;
-    int64_t lt_arg_left_307773;
-    int64_t lt_arg_right_307773;
+    int64_t lt_arg_left_306527;
+    int64_t lt_arg_right_306527;
+    int64_t lt_arg_left_306851;
+    int64_t lt_arg_right_306851;
+    int64_t lt_arg_left_307070;
+    int64_t lt_arg_right_307070;
     lt_str lite_c = lt_fn_lib_s_type_s_string__tp_String_op_trim(lite_code);
     (void)lite_c;
     if (((((lt_text_eq(lite_c, LT_STR_SSO("", 0))) || ((lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_c, LT_STR_SSO("/*@CBLK:", 8), INT64_C(0))) >= (INT64_C(0))))) || ((lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_c, LT_STR_SSO("{", 1), INT64_C(0))) >= (INT64_C(0))))) {
@@ -150376,7 +150402,7 @@ static bool lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCBorrowableCLval(lt_str li
     }
     while ((lt_text_length(lite_c)) > (INT64_C(0))) {
         if (((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_c, INT64_C(0), LT_STR_SSO("(*", 2))) && (lt_fn_lib_s_type_s_string__tp_String_op_endsWith(lite_c, LT_STR_SSO(")", 1))))) {
-            lt_str lite_inner = lt_fn_lib_s_type_s_string__tp_String_op_trim(lt_text_slice(lite_c, INT64_C(2), (lt_arg_left_307230 = lt_text_length(lite_c), lt_arg_right_307230 = INT64_C(1), lt_checked_subtract(lt_arg_left_307230, lt_arg_right_307230, 307230)), 307210));
+            lt_str lite_inner = lt_fn_lib_s_type_s_string__tp_String_op_trim(lt_text_slice(lite_c, INT64_C(2), (lt_arg_left_306527 = lt_text_length(lite_c), lt_arg_right_306527 = INT64_C(1), lt_checked_subtract(lt_arg_left_306527, lt_arg_right_306527, 306527)), 306507));
             (void)lite_inner;
             if ((((((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_inner, INT64_C(0), LT_STR_SSO("lite_", 5))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_inner, INT64_C(0), LT_STR_SSO("lt_cell_", 8)))))) && ((lt_fn_lib_s_type_s_string__tp_String_op_skipName(lite_inner, INT64_C(0))) == (lt_text_length(lite_inner))))) {
                 return true;
@@ -150386,13 +150412,13 @@ static bool lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCBorrowableCLval(lt_str li
         int64_t lite_dotPos = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cLastIndexOfStr(lite_c, LT_STR_SSO(".f_", 3));
         (void)lite_dotPos;
         if ((lite_dotPos) > (INT64_C(0))) {
-            lt_str lite_fPart = lt_text_slice(lite_c, (lt_arg_left_307554 = lite_dotPos, lt_arg_right_307554 = INT64_C(1), lt_checked_add(lt_arg_left_307554, lt_arg_right_307554, 307554)), lt_text_length(lite_c), 307541);
+            lt_str lite_fPart = lt_text_slice(lite_c, (lt_arg_left_306851 = lite_dotPos, lt_arg_right_306851 = INT64_C(1), lt_checked_add(lt_arg_left_306851, lt_arg_right_306851, 306851)), lt_text_length(lite_c), 306838);
             (void)lite_fPart;
             if ((lt_fn_lib_s_type_s_string__tp_String_op_skipName(lite_fPart, INT64_C(0))) == (lt_text_length(lite_fPart))) {
-                lt_str lite_lhs = lt_fn_lib_s_type_s_string__tp_String_op_trim(lt_text_slice(lite_c, INT64_C(0), lite_dotPos, 307650));
+                lt_str lite_lhs = lt_fn_lib_s_type_s_string__tp_String_op_trim(lt_text_slice(lite_c, INT64_C(0), lite_dotPos, 306947));
                 (void)lite_lhs;
                 if (((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_lhs, INT64_C(0), LT_STR_SSO("(", 1))) && (lt_fn_lib_s_type_s_string__tp_String_op_endsWith(lite_lhs, LT_STR_SSO(")", 1))))) {
-                    lite_c = lt_fn_lib_s_type_s_string__tp_String_op_trim(lt_text_slice(lite_lhs, INT64_C(1), (lt_arg_left_307773 = lt_text_length(lite_lhs), lt_arg_right_307773 = INT64_C(1), lt_checked_subtract(lt_arg_left_307773, lt_arg_right_307773, 307773)), 307751));
+                    lite_c = lt_fn_lib_s_type_s_string__tp_String_op_trim(lt_text_slice(lite_lhs, INT64_C(1), (lt_arg_left_307070 = lt_text_length(lite_lhs), lt_arg_right_307070 = INT64_C(1), lt_checked_subtract(lt_arg_left_307070, lt_arg_right_307070, 307070)), 307048));
                 } else {
                     lite_c = lite_lhs;
                 }
@@ -150407,26 +150433,26 @@ static bool lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCBorrowableCLval(lt_str li
 static int64_t lt_fn_lib_s_lite_s_compiler_s_emit_d_c__countCIdentOcc(lt_str lite_code, lt_str lite_ident) {
     (void)lite_code;
     (void)lite_ident;
-    int64_t lt_arg_left_308495;
-    int64_t lt_arg_right_308495;
-    int64_t lt_arg_left_308620;
-    int64_t lt_arg_right_308620;
-    int64_t lt_arg_left_308678;
-    int64_t lt_arg_right_308678;
-    int64_t lt_arg_left_308731;
-    int64_t lt_arg_right_308731;
-    int64_t lt_arg_left_308994;
-    int64_t lt_arg_right_308994;
-    int64_t lt_arg_left_309037;
-    int64_t lt_arg_right_309037;
-    int64_t lt_arg_left_309075;
-    int64_t lt_arg_right_309075;
-    int64_t lt_arg_left_309130;
-    int64_t lt_arg_right_309130;
-    int64_t lt_arg_left_309163;
-    int64_t lt_arg_right_309163;
-    int64_t lt_arg_left_309217;
-    int64_t lt_arg_right_309217;
+    int64_t lt_arg_left_307792;
+    int64_t lt_arg_right_307792;
+    int64_t lt_arg_left_307917;
+    int64_t lt_arg_right_307917;
+    int64_t lt_arg_left_307975;
+    int64_t lt_arg_right_307975;
+    int64_t lt_arg_left_308028;
+    int64_t lt_arg_right_308028;
+    int64_t lt_arg_left_308291;
+    int64_t lt_arg_right_308291;
+    int64_t lt_arg_left_308334;
+    int64_t lt_arg_right_308334;
+    int64_t lt_arg_left_308372;
+    int64_t lt_arg_right_308372;
+    int64_t lt_arg_left_308427;
+    int64_t lt_arg_right_308427;
+    int64_t lt_arg_left_308460;
+    int64_t lt_arg_right_308460;
+    int64_t lt_arg_left_308514;
+    int64_t lt_arg_right_308514;
     if (((lt_text_eq(lite_ident, LT_STR_SSO("", 0))) || ((lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, lite_ident, INT64_C(0))) < (INT64_C(0))))) {
         return INT64_C(0);
     }
@@ -150434,36 +150460,36 @@ static int64_t lt_fn_lib_s_lite_s_compiler_s_emit_d_c__countCIdentOcc(lt_str lit
     (void)lite_size;
     int64_t lite_idLen = lt_text_length(lite_ident);
     (void)lite_idLen;
-    lt_str lite_firstCh = lt_text_at(lite_ident, INT64_C(0), 308326);
+    lt_str lite_firstCh = lt_text_at(lite_ident, INT64_C(0), 307623);
     (void)lite_firstCh;
     int64_t lite_count = INT64_C(0);
     (void)lite_count;
     int64_t lite_cursor = INT64_C(0);
     (void)lite_cursor;
     while ((lite_cursor) < (lite_size)) {
-        lt_str lite_ch = lt_text_at(lite_code, lite_cursor, 308418);
+        lt_str lite_ch = lt_text_at(lite_code, lite_cursor, 307715);
         (void)lite_ch;
         if (((lt_text_eq(lite_ch, LT_STR_SSO("\"", 1))) || (lt_text_eq(lite_ch, LT_STR_SSO("'", 1))))) {
-            lite_cursor = (lt_arg_left_308495 = lite_cursor, lt_arg_right_308495 = INT64_C(1), lt_checked_add(lt_arg_left_308495, lt_arg_right_308495, 308495));
+            lite_cursor = (lt_arg_left_307792 = lite_cursor, lt_arg_right_307792 = INT64_C(1), lt_checked_add(lt_arg_left_307792, lt_arg_right_307792, 307792));
             while ((lite_cursor) < (lite_size)) {
-                lt_str lite_c2 = lt_text_at(lite_code, lite_cursor, 308560);
+                lt_str lite_c2 = lt_text_at(lite_code, lite_cursor, 307857);
                 (void)lite_c2;
                 if (lt_text_eq(lite_c2, LT_STR_SSO("\\", 1))) {
-                    lite_cursor = (lt_arg_left_308620 = lite_cursor, lt_arg_right_308620 = INT64_C(2), lt_checked_add(lt_arg_left_308620, lt_arg_right_308620, 308620));
+                    lite_cursor = (lt_arg_left_307917 = lite_cursor, lt_arg_right_307917 = INT64_C(2), lt_checked_add(lt_arg_left_307917, lt_arg_right_307917, 307917));
                 } else if (lt_text_eq(lite_c2, lite_ch)) {
-                    lite_cursor = (lt_arg_left_308678 = lite_cursor, lt_arg_right_308678 = INT64_C(1), lt_checked_add(lt_arg_left_308678, lt_arg_right_308678, 308678));
+                    lite_cursor = (lt_arg_left_307975 = lite_cursor, lt_arg_right_307975 = INT64_C(1), lt_checked_add(lt_arg_left_307975, lt_arg_right_307975, 307975));
                     break;
                 } else {
-                    lite_cursor = (lt_arg_left_308731 = lite_cursor, lt_arg_right_308731 = INT64_C(1), lt_checked_add(lt_arg_left_308731, lt_arg_right_308731, 308731));
+                    lite_cursor = (lt_arg_left_308028 = lite_cursor, lt_arg_right_308028 = INT64_C(1), lt_checked_add(lt_arg_left_308028, lt_arg_right_308028, 308028));
                 }
             }
         } else if (((lt_text_eq(lite_ch, LT_STR_SSO("/", 1))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, LT_STR_SSO("/*@CFN_START:", 13))))) {
             lite_cursor = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__skipCFnBlock(lite_code, lite_cursor);
-        } else if (((((((lt_text_eq(lite_ch, lite_firstCh)) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, lite_ident)))) && (((((lite_cursor) == (INT64_C(0))) || ((!(lt_fn_lib_s_type_s_string__tp_String_op_isNameContinue(lt_text_at(lite_code, (lt_arg_left_308994 = lite_cursor, lt_arg_right_308994 = INT64_C(1), lt_checked_subtract(lt_arg_left_308994, lt_arg_right_308994, 308994)), 308984)))))))))) && ((((((lt_arg_left_309037 = lite_cursor, lt_arg_right_309037 = lite_idLen, lt_checked_add(lt_arg_left_309037, lt_arg_right_309037, 309037))) >= (lite_size)) || ((!(lt_fn_lib_s_type_s_string__tp_String_op_isNameContinue(lt_text_at(lite_code, (lt_arg_left_309075 = lite_cursor, lt_arg_right_309075 = lite_idLen, lt_checked_add(lt_arg_left_309075, lt_arg_right_309075, 309075)), 309065)))))))))) {
-            lite_count = (lt_arg_left_309130 = lite_count, lt_arg_right_309130 = INT64_C(1), lt_checked_add(lt_arg_left_309130, lt_arg_right_309130, 309130));
-            lite_cursor = (lt_arg_left_309163 = lite_cursor, lt_arg_right_309163 = lite_idLen, lt_checked_add(lt_arg_left_309163, lt_arg_right_309163, 309163));
+        } else if (((((((lt_text_eq(lite_ch, lite_firstCh)) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, lite_ident)))) && (((((lite_cursor) == (INT64_C(0))) || ((!(lt_fn_lib_s_type_s_string__tp_String_op_isNameContinue(lt_text_at(lite_code, (lt_arg_left_308291 = lite_cursor, lt_arg_right_308291 = INT64_C(1), lt_checked_subtract(lt_arg_left_308291, lt_arg_right_308291, 308291)), 308281)))))))))) && ((((((lt_arg_left_308334 = lite_cursor, lt_arg_right_308334 = lite_idLen, lt_checked_add(lt_arg_left_308334, lt_arg_right_308334, 308334))) >= (lite_size)) || ((!(lt_fn_lib_s_type_s_string__tp_String_op_isNameContinue(lt_text_at(lite_code, (lt_arg_left_308372 = lite_cursor, lt_arg_right_308372 = lite_idLen, lt_checked_add(lt_arg_left_308372, lt_arg_right_308372, 308372)), 308362)))))))))) {
+            lite_count = (lt_arg_left_308427 = lite_count, lt_arg_right_308427 = INT64_C(1), lt_checked_add(lt_arg_left_308427, lt_arg_right_308427, 308427));
+            lite_cursor = (lt_arg_left_308460 = lite_cursor, lt_arg_right_308460 = lite_idLen, lt_checked_add(lt_arg_left_308460, lt_arg_right_308460, 308460));
         } else {
-            lite_cursor = (lt_arg_left_309217 = lite_cursor, lt_arg_right_309217 = INT64_C(1), lt_checked_add(lt_arg_left_309217, lt_arg_right_309217, 309217));
+            lite_cursor = (lt_arg_left_308514 = lite_cursor, lt_arg_right_308514 = INT64_C(1), lt_checked_add(lt_arg_left_308514, lt_arg_right_308514, 308514));
         }
     }
     return lite_count;
@@ -150472,16 +150498,16 @@ static int64_t lt_fn_lib_s_lite_s_compiler_s_emit_d_c__countCIdentOcc(lt_str lit
 static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__buildScopeDropStmt(const lt_list_lt_s_648908744_23229336 *lite_owned, int64_t lite_minDepth) {
     (void)lite_owned;
     (void)lite_minDepth;
-    int64_t lt_arg_left_309540;
-    int64_t lt_arg_right_309540;
-    int64_t lt_arg_left_310387;
-    int64_t lt_arg_right_310387;
+    int64_t lt_arg_left_308837;
+    int64_t lt_arg_right_308837;
+    int64_t lt_arg_left_309684;
+    int64_t lt_arg_right_309684;
     lt_s_624835374_405062642 lite_buf = ((lt_s_624835374_405062642){ .f_chunks = lt_list_str_from(0, NULL) });
     (void)lite_buf;
-    int64_t lite_i = (lt_arg_left_309540 = lt_list_lt_s_648908744_23229336_len((*lite_owned)), lt_arg_right_309540 = INT64_C(1), lt_checked_subtract(lt_arg_left_309540, lt_arg_right_309540, 309540));
+    int64_t lite_i = (lt_arg_left_308837 = lt_list_lt_s_648908744_23229336_len((*lite_owned)), lt_arg_right_308837 = INT64_C(1), lt_checked_subtract(lt_arg_left_308837, lt_arg_right_308837, 308837));
     (void)lite_i;
     while ((lite_i) >= (INT64_C(0))) {
-        lt_s_648908744_23229336 lite_o = lt_list_lt_s_648908744_23229336_at((*lite_owned), lite_i, 309582);
+        lt_s_648908744_23229336 lite_o = lt_list_lt_s_648908744_23229336_at((*lite_owned), lite_i, 308879);
         (void)lite_o;
         if (((lite_o).f_depth) >= (lite_minDepth)) {
             lt_str lite_dFn = lt_fn_lib_s_lite_s_compiler_s_frontend__cDropFnForKind((lite_o).f_kind);
@@ -150505,7 +150531,7 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__buildScopeDropStmt(const l
                 }
             }
         }
-        lite_i = (lt_arg_left_310387 = lite_i, lt_arg_right_310387 = INT64_C(1), lt_checked_subtract(lt_arg_left_310387, lt_arg_right_310387, 310387));
+        lite_i = (lt_arg_left_309684 = lite_i, lt_arg_right_309684 = INT64_C(1), lt_checked_subtract(lt_arg_left_309684, lt_arg_right_309684, 309684));
     }
     {
         lt_str lt_ret = lt_fn_lib_s_type_s_string__tp_String_op_trim(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_buf)));
@@ -150519,70 +150545,70 @@ static bool lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isSafeScopeListUsage(lt_str 
     (void)lite_normCode;
     (void)lite_rt;
     (void)lite_lType;
-    int64_t lt_arg_left_311151;
-    int64_t lt_arg_right_311151;
-    int64_t lt_arg_left_311280;
-    int64_t lt_arg_right_311280;
-    int64_t lt_arg_left_311338;
-    int64_t lt_arg_right_311338;
-    int64_t lt_arg_left_311391;
-    int64_t lt_arg_right_311391;
-    int64_t lt_arg_left_311533;
-    int64_t lt_arg_right_311533;
-    int64_t lt_arg_left_311576;
-    int64_t lt_arg_right_311576;
-    int64_t lt_arg_left_311618;
-    int64_t lt_arg_right_311618;
-    int64_t lt_arg_left_311704;
-    int64_t lt_arg_right_311704;
-    int64_t lt_arg_left_311778;
-    int64_t lt_arg_right_311778;
-    int64_t lt_arg_left_311845;
-    int64_t lt_arg_right_311845;
-    int64_t lt_arg_left_311882;
-    int64_t lt_arg_right_311882;
-    int64_t lt_arg_left_311900;
-    int64_t lt_arg_right_311900;
-    int64_t lt_arg_left_311965;
-    int64_t lt_arg_right_311965;
-    int64_t lt_arg_left_312002;
-    int64_t lt_arg_right_312002;
-    int64_t lt_arg_left_312020;
-    int64_t lt_arg_right_312020;
-    int64_t lt_arg_left_312084;
-    int64_t lt_arg_right_312084;
-    int64_t lt_arg_left_312121;
-    int64_t lt_arg_right_312121;
-    int64_t lt_arg_left_312139;
-    int64_t lt_arg_right_312139;
-    int64_t lt_arg_left_312204;
-    int64_t lt_arg_right_312204;
-    int64_t lt_arg_left_312241;
-    int64_t lt_arg_right_312241;
-    int64_t lt_arg_left_312259;
-    int64_t lt_arg_right_312259;
-    int64_t lt_arg_left_312326;
-    int64_t lt_arg_right_312326;
-    int64_t lt_arg_left_312363;
-    int64_t lt_arg_right_312363;
-    int64_t lt_arg_left_312381;
-    int64_t lt_arg_right_312381;
-    int64_t lt_arg_left_312450;
-    int64_t lt_arg_right_312450;
-    int64_t lt_arg_left_312487;
-    int64_t lt_arg_right_312487;
-    int64_t lt_arg_left_312505;
-    int64_t lt_arg_right_312505;
-    int64_t lt_arg_left_312572;
-    int64_t lt_arg_right_312572;
-    int64_t lt_arg_left_312610;
-    int64_t lt_arg_right_312610;
-    int64_t lt_arg_left_312628;
-    int64_t lt_arg_right_312628;
-    int64_t lt_arg_left_312781;
-    int64_t lt_arg_right_312781;
-    int64_t lt_arg_left_312835;
-    int64_t lt_arg_right_312835;
+    int64_t lt_arg_left_310448;
+    int64_t lt_arg_right_310448;
+    int64_t lt_arg_left_310577;
+    int64_t lt_arg_right_310577;
+    int64_t lt_arg_left_310635;
+    int64_t lt_arg_right_310635;
+    int64_t lt_arg_left_310688;
+    int64_t lt_arg_right_310688;
+    int64_t lt_arg_left_310830;
+    int64_t lt_arg_right_310830;
+    int64_t lt_arg_left_310873;
+    int64_t lt_arg_right_310873;
+    int64_t lt_arg_left_310915;
+    int64_t lt_arg_right_310915;
+    int64_t lt_arg_left_311001;
+    int64_t lt_arg_right_311001;
+    int64_t lt_arg_left_311075;
+    int64_t lt_arg_right_311075;
+    int64_t lt_arg_left_311142;
+    int64_t lt_arg_right_311142;
+    int64_t lt_arg_left_311179;
+    int64_t lt_arg_right_311179;
+    int64_t lt_arg_left_311197;
+    int64_t lt_arg_right_311197;
+    int64_t lt_arg_left_311262;
+    int64_t lt_arg_right_311262;
+    int64_t lt_arg_left_311299;
+    int64_t lt_arg_right_311299;
+    int64_t lt_arg_left_311317;
+    int64_t lt_arg_right_311317;
+    int64_t lt_arg_left_311381;
+    int64_t lt_arg_right_311381;
+    int64_t lt_arg_left_311418;
+    int64_t lt_arg_right_311418;
+    int64_t lt_arg_left_311436;
+    int64_t lt_arg_right_311436;
+    int64_t lt_arg_left_311501;
+    int64_t lt_arg_right_311501;
+    int64_t lt_arg_left_311538;
+    int64_t lt_arg_right_311538;
+    int64_t lt_arg_left_311556;
+    int64_t lt_arg_right_311556;
+    int64_t lt_arg_left_311623;
+    int64_t lt_arg_right_311623;
+    int64_t lt_arg_left_311660;
+    int64_t lt_arg_right_311660;
+    int64_t lt_arg_left_311678;
+    int64_t lt_arg_right_311678;
+    int64_t lt_arg_left_311747;
+    int64_t lt_arg_right_311747;
+    int64_t lt_arg_left_311784;
+    int64_t lt_arg_right_311784;
+    int64_t lt_arg_left_311802;
+    int64_t lt_arg_right_311802;
+    int64_t lt_arg_left_311869;
+    int64_t lt_arg_right_311869;
+    int64_t lt_arg_left_311907;
+    int64_t lt_arg_right_311907;
+    int64_t lt_arg_left_311925;
+    int64_t lt_arg_right_311925;
+    int64_t lt_arg_left_312078;
+    int64_t lt_arg_right_312078;
+    int64_t lt_arg_left_312132;
+    int64_t lt_arg_right_312132;
     if ((((((((((((lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_normCode, LT_STR_SSO("/*@CFN_START:", 13), INT64_C(0))) >= (INT64_C(0))) || ((lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_normCode, LT_STR_SSO("/*@CBLK:", 8), INT64_C(0))) >= (INT64_C(0))))) || ((lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_normCode, LT_STR_SSO("lt_mk_", 6), INT64_C(0))) >= (INT64_C(0))))) || ((lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_normCode, LT_STR_SSO("_call(", 6), INT64_C(0))) >= (INT64_C(0))))) || ((lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_normCode, lite_concat(lite_lType, LT_STR_SSO("_copy(", 6)), INT64_C(0))) >= (INT64_C(0))))) || ((lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_normCode, lite_concat(lite_lType, LT_STR_SSO("_move(", 6)), INT64_C(0))) >= (INT64_C(0))))) {
         return false;
     }
@@ -150590,38 +150616,38 @@ static bool lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isSafeScopeListUsage(lt_str 
     (void)lite_size;
     int64_t lite_idLen = lt_text_length(lite_rt);
     (void)lite_idLen;
-    lt_str lite_firstCh = lt_text_at(lite_rt, INT64_C(0), 310998);
+    lt_str lite_firstCh = lt_text_at(lite_rt, INT64_C(0), 310295);
     (void)lite_firstCh;
     int64_t lite_cursor = INT64_C(0);
     (void)lite_cursor;
     while ((lite_cursor) < (lite_size)) {
-        lt_str lite_ch = lt_text_at(lite_normCode, lite_cursor, 311074);
+        lt_str lite_ch = lt_text_at(lite_normCode, lite_cursor, 310371);
         (void)lite_ch;
         if (((lt_text_eq(lite_ch, LT_STR_SSO("\"", 1))) || (lt_text_eq(lite_ch, LT_STR_SSO("'", 1))))) {
-            lite_cursor = (lt_arg_left_311151 = lite_cursor, lt_arg_right_311151 = INT64_C(1), lt_checked_add(lt_arg_left_311151, lt_arg_right_311151, 311151));
+            lite_cursor = (lt_arg_left_310448 = lite_cursor, lt_arg_right_310448 = INT64_C(1), lt_checked_add(lt_arg_left_310448, lt_arg_right_310448, 310448));
             while ((lite_cursor) < (lite_size)) {
-                lt_str lite_c2 = lt_text_at(lite_normCode, lite_cursor, 311220);
+                lt_str lite_c2 = lt_text_at(lite_normCode, lite_cursor, 310517);
                 (void)lite_c2;
                 if (lt_text_eq(lite_c2, LT_STR_SSO("\\", 1))) {
-                    lite_cursor = (lt_arg_left_311280 = lite_cursor, lt_arg_right_311280 = INT64_C(2), lt_checked_add(lt_arg_left_311280, lt_arg_right_311280, 311280));
+                    lite_cursor = (lt_arg_left_310577 = lite_cursor, lt_arg_right_310577 = INT64_C(2), lt_checked_add(lt_arg_left_310577, lt_arg_right_310577, 310577));
                 } else if (lt_text_eq(lite_c2, lite_ch)) {
-                    lite_cursor = (lt_arg_left_311338 = lite_cursor, lt_arg_right_311338 = INT64_C(1), lt_checked_add(lt_arg_left_311338, lt_arg_right_311338, 311338));
+                    lite_cursor = (lt_arg_left_310635 = lite_cursor, lt_arg_right_310635 = INT64_C(1), lt_checked_add(lt_arg_left_310635, lt_arg_right_310635, 310635));
                     break;
                 } else {
-                    lite_cursor = (lt_arg_left_311391 = lite_cursor, lt_arg_right_311391 = INT64_C(1), lt_checked_add(lt_arg_left_311391, lt_arg_right_311391, 311391));
+                    lite_cursor = (lt_arg_left_310688 = lite_cursor, lt_arg_right_310688 = INT64_C(1), lt_checked_add(lt_arg_left_310688, lt_arg_right_310688, 310688));
                 }
             }
-        } else if (((((((lt_text_eq(lite_ch, lite_firstCh)) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_normCode, lite_cursor, lite_rt)))) && (((((lite_cursor) == (INT64_C(0))) || ((!(lt_fn_lib_s_type_s_string__tp_String_op_isNameContinue(lt_text_at(lite_normCode, (lt_arg_left_311533 = lite_cursor, lt_arg_right_311533 = INT64_C(1), lt_checked_subtract(lt_arg_left_311533, lt_arg_right_311533, 311533)), 311523)))))))))) && ((((((lt_arg_left_311576 = lite_cursor, lt_arg_right_311576 = lite_idLen, lt_checked_add(lt_arg_left_311576, lt_arg_right_311576, 311576))) >= (lite_size)) || ((!(lt_fn_lib_s_type_s_string__tp_String_op_isNameContinue(lt_text_at(lite_normCode, (lt_arg_left_311618 = lite_cursor, lt_arg_right_311618 = lite_idLen, lt_checked_add(lt_arg_left_311618, lt_arg_right_311618, 311618)), 311608)))))))))) {
-            bool lite_byAmp = ((((((lite_cursor) >= (INT64_C(1))) && (lt_text_eq(lt_text_at(lite_normCode, (lt_arg_left_311704 = lite_cursor, lt_arg_right_311704 = INT64_C(1), lt_checked_subtract(lt_arg_left_311704, lt_arg_right_311704, 311704)), 311694), LT_STR_SSO("&", 1)))))) || (((((lite_cursor) >= (INT64_C(2))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_normCode, (lt_arg_left_311778 = lite_cursor, lt_arg_right_311778 = INT64_C(2), lt_checked_subtract(lt_arg_left_311778, lt_arg_right_311778, 311778)), LT_STR_SSO("&(", 2)))))));
+        } else if (((((((lt_text_eq(lite_ch, lite_firstCh)) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_normCode, lite_cursor, lite_rt)))) && (((((lite_cursor) == (INT64_C(0))) || ((!(lt_fn_lib_s_type_s_string__tp_String_op_isNameContinue(lt_text_at(lite_normCode, (lt_arg_left_310830 = lite_cursor, lt_arg_right_310830 = INT64_C(1), lt_checked_subtract(lt_arg_left_310830, lt_arg_right_310830, 310830)), 310820)))))))))) && ((((((lt_arg_left_310873 = lite_cursor, lt_arg_right_310873 = lite_idLen, lt_checked_add(lt_arg_left_310873, lt_arg_right_310873, 310873))) >= (lite_size)) || ((!(lt_fn_lib_s_type_s_string__tp_String_op_isNameContinue(lt_text_at(lite_normCode, (lt_arg_left_310915 = lite_cursor, lt_arg_right_310915 = lite_idLen, lt_checked_add(lt_arg_left_310915, lt_arg_right_310915, 310915)), 310905)))))))))) {
+            bool lite_byAmp = ((((((lite_cursor) >= (INT64_C(1))) && (lt_text_eq(lt_text_at(lite_normCode, (lt_arg_left_311001 = lite_cursor, lt_arg_right_311001 = INT64_C(1), lt_checked_subtract(lt_arg_left_311001, lt_arg_right_311001, 311001)), 310991), LT_STR_SSO("&", 1)))))) || (((((lite_cursor) >= (INT64_C(2))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_normCode, (lt_arg_left_311075 = lite_cursor, lt_arg_right_311075 = INT64_C(2), lt_checked_subtract(lt_arg_left_311075, lt_arg_right_311075, 311075)), LT_STR_SSO("&(", 2)))))));
             (void)lite_byAmp;
-            bool lite_bySafeHelper = ((((((((((((((((lite_cursor) >= ((lt_arg_left_311845 = lt_text_length(lite_lType), lt_arg_right_311845 = INT64_C(5), lt_checked_add(lt_arg_left_311845, lt_arg_right_311845, 311845)))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_normCode, (lt_arg_left_311882 = lite_cursor, lt_arg_right_311882 = ((lt_arg_left_311900 = lt_text_length(lite_lType), lt_arg_right_311900 = INT64_C(5), lt_checked_add(lt_arg_left_311900, lt_arg_right_311900, 311900))), lt_checked_subtract(lt_arg_left_311882, lt_arg_right_311882, 311882)), lite_concat(lite_lType, LT_STR_SSO("_len(", 5))))))) || (((((lite_cursor) >= ((lt_arg_left_311965 = lt_text_length(lite_lType), lt_arg_right_311965 = INT64_C(4), lt_checked_add(lt_arg_left_311965, lt_arg_right_311965, 311965)))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_normCode, (lt_arg_left_312002 = lite_cursor, lt_arg_right_312002 = ((lt_arg_left_312020 = lt_text_length(lite_lType), lt_arg_right_312020 = INT64_C(4), lt_checked_add(lt_arg_left_312020, lt_arg_right_312020, 312020))), lt_checked_subtract(lt_arg_left_312002, lt_arg_right_312002, 312002)), lite_concat(lite_lType, LT_STR_SSO("_at(", 4))))))))) || (((((lite_cursor) >= ((lt_arg_left_312084 = lt_text_length(lite_lType), lt_arg_right_312084 = INT64_C(5), lt_checked_add(lt_arg_left_312084, lt_arg_right_312084, 312084)))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_normCode, (lt_arg_left_312121 = lite_cursor, lt_arg_right_312121 = ((lt_arg_left_312139 = lt_text_length(lite_lType), lt_arg_right_312139 = INT64_C(5), lt_checked_add(lt_arg_left_312139, lt_arg_right_312139, 312139))), lt_checked_subtract(lt_arg_left_312121, lt_arg_right_312121, 312121)), lite_concat(lite_lType, LT_STR_SSO("_uat(", 5))))))))) || (((((lite_cursor) >= ((lt_arg_left_312204 = lt_text_length(lite_lType), lt_arg_right_312204 = INT64_C(7), lt_checked_add(lt_arg_left_312204, lt_arg_right_312204, 312204)))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_normCode, (lt_arg_left_312241 = lite_cursor, lt_arg_right_312241 = ((lt_arg_left_312259 = lt_text_length(lite_lType), lt_arg_right_312259 = INT64_C(7), lt_checked_add(lt_arg_left_312259, lt_arg_right_312259, 312259))), lt_checked_subtract(lt_arg_left_312241, lt_arg_right_312241, 312241)), lite_concat(lite_lType, LT_STR_SSO("_print(", 7))))))))) || (((((lite_cursor) >= ((lt_arg_left_312326 = lt_text_length(lite_lType), lt_arg_right_312326 = INT64_C(9), lt_checked_add(lt_arg_left_312326, lt_arg_right_312326, 312326)))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_normCode, (lt_arg_left_312363 = lite_cursor, lt_arg_right_312363 = ((lt_arg_left_312381 = lt_text_length(lite_lType), lt_arg_right_312381 = INT64_C(9), lt_checked_add(lt_arg_left_312381, lt_arg_right_312381, 312381))), lt_checked_subtract(lt_arg_left_312363, lt_arg_right_312363, 312363)), lite_concat(lite_lType, LT_STR_SSO("_reverse(", 9))))))))) || (((((lite_cursor) >= ((lt_arg_left_312450 = lt_text_length(lite_lType), lt_arg_right_312450 = INT64_C(7), lt_checked_add(lt_arg_left_312450, lt_arg_right_312450, 312450)))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_normCode, (lt_arg_left_312487 = lite_cursor, lt_arg_right_312487 = ((lt_arg_left_312505 = lt_text_length(lite_lType), lt_arg_right_312505 = INT64_C(7), lt_checked_add(lt_arg_left_312505, lt_arg_right_312505, 312505))), lt_checked_subtract(lt_arg_left_312487, lt_arg_right_312487, 312487)), lite_concat(lite_lType, LT_STR_SSO("_slice(", 7))))))))) || (((((lite_cursor) >= ((lt_arg_left_312572 = lt_text_length(lite_lType), lt_arg_right_312572 = INT64_C(12), lt_checked_add(lt_arg_left_312572, lt_arg_right_312572, 312572)))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_normCode, (lt_arg_left_312610 = lite_cursor, lt_arg_right_312610 = ((lt_arg_left_312628 = lt_text_length(lite_lType), lt_arg_right_312628 = INT64_C(12), lt_checked_add(lt_arg_left_312628, lt_arg_right_312628, 312628))), lt_checked_subtract(lt_arg_left_312610, lt_arg_right_312610, 312610)), lite_concat(lite_lType, LT_STR_SSO("_slice_from(", 12))))))));
+            bool lite_bySafeHelper = ((((((((((((((((lite_cursor) >= ((lt_arg_left_311142 = lt_text_length(lite_lType), lt_arg_right_311142 = INT64_C(5), lt_checked_add(lt_arg_left_311142, lt_arg_right_311142, 311142)))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_normCode, (lt_arg_left_311179 = lite_cursor, lt_arg_right_311179 = ((lt_arg_left_311197 = lt_text_length(lite_lType), lt_arg_right_311197 = INT64_C(5), lt_checked_add(lt_arg_left_311197, lt_arg_right_311197, 311197))), lt_checked_subtract(lt_arg_left_311179, lt_arg_right_311179, 311179)), lite_concat(lite_lType, LT_STR_SSO("_len(", 5))))))) || (((((lite_cursor) >= ((lt_arg_left_311262 = lt_text_length(lite_lType), lt_arg_right_311262 = INT64_C(4), lt_checked_add(lt_arg_left_311262, lt_arg_right_311262, 311262)))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_normCode, (lt_arg_left_311299 = lite_cursor, lt_arg_right_311299 = ((lt_arg_left_311317 = lt_text_length(lite_lType), lt_arg_right_311317 = INT64_C(4), lt_checked_add(lt_arg_left_311317, lt_arg_right_311317, 311317))), lt_checked_subtract(lt_arg_left_311299, lt_arg_right_311299, 311299)), lite_concat(lite_lType, LT_STR_SSO("_at(", 4))))))))) || (((((lite_cursor) >= ((lt_arg_left_311381 = lt_text_length(lite_lType), lt_arg_right_311381 = INT64_C(5), lt_checked_add(lt_arg_left_311381, lt_arg_right_311381, 311381)))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_normCode, (lt_arg_left_311418 = lite_cursor, lt_arg_right_311418 = ((lt_arg_left_311436 = lt_text_length(lite_lType), lt_arg_right_311436 = INT64_C(5), lt_checked_add(lt_arg_left_311436, lt_arg_right_311436, 311436))), lt_checked_subtract(lt_arg_left_311418, lt_arg_right_311418, 311418)), lite_concat(lite_lType, LT_STR_SSO("_uat(", 5))))))))) || (((((lite_cursor) >= ((lt_arg_left_311501 = lt_text_length(lite_lType), lt_arg_right_311501 = INT64_C(7), lt_checked_add(lt_arg_left_311501, lt_arg_right_311501, 311501)))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_normCode, (lt_arg_left_311538 = lite_cursor, lt_arg_right_311538 = ((lt_arg_left_311556 = lt_text_length(lite_lType), lt_arg_right_311556 = INT64_C(7), lt_checked_add(lt_arg_left_311556, lt_arg_right_311556, 311556))), lt_checked_subtract(lt_arg_left_311538, lt_arg_right_311538, 311538)), lite_concat(lite_lType, LT_STR_SSO("_print(", 7))))))))) || (((((lite_cursor) >= ((lt_arg_left_311623 = lt_text_length(lite_lType), lt_arg_right_311623 = INT64_C(9), lt_checked_add(lt_arg_left_311623, lt_arg_right_311623, 311623)))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_normCode, (lt_arg_left_311660 = lite_cursor, lt_arg_right_311660 = ((lt_arg_left_311678 = lt_text_length(lite_lType), lt_arg_right_311678 = INT64_C(9), lt_checked_add(lt_arg_left_311678, lt_arg_right_311678, 311678))), lt_checked_subtract(lt_arg_left_311660, lt_arg_right_311660, 311660)), lite_concat(lite_lType, LT_STR_SSO("_reverse(", 9))))))))) || (((((lite_cursor) >= ((lt_arg_left_311747 = lt_text_length(lite_lType), lt_arg_right_311747 = INT64_C(7), lt_checked_add(lt_arg_left_311747, lt_arg_right_311747, 311747)))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_normCode, (lt_arg_left_311784 = lite_cursor, lt_arg_right_311784 = ((lt_arg_left_311802 = lt_text_length(lite_lType), lt_arg_right_311802 = INT64_C(7), lt_checked_add(lt_arg_left_311802, lt_arg_right_311802, 311802))), lt_checked_subtract(lt_arg_left_311784, lt_arg_right_311784, 311784)), lite_concat(lite_lType, LT_STR_SSO("_slice(", 7))))))))) || (((((lite_cursor) >= ((lt_arg_left_311869 = lt_text_length(lite_lType), lt_arg_right_311869 = INT64_C(12), lt_checked_add(lt_arg_left_311869, lt_arg_right_311869, 311869)))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_normCode, (lt_arg_left_311907 = lite_cursor, lt_arg_right_311907 = ((lt_arg_left_311925 = lt_text_length(lite_lType), lt_arg_right_311925 = INT64_C(12), lt_checked_add(lt_arg_left_311925, lt_arg_right_311925, 311925))), lt_checked_subtract(lt_arg_left_311907, lt_arg_right_311907, 311907)), lite_concat(lite_lType, LT_STR_SSO("_slice_from(", 12))))))));
             (void)lite_bySafeHelper;
             if ((((!(lite_byAmp))) && ((!(lite_bySafeHelper))))) {
                 return false;
             }
-            lite_cursor = (lt_arg_left_312781 = lite_cursor, lt_arg_right_312781 = lite_idLen, lt_checked_add(lt_arg_left_312781, lt_arg_right_312781, 312781));
+            lite_cursor = (lt_arg_left_312078 = lite_cursor, lt_arg_right_312078 = lite_idLen, lt_checked_add(lt_arg_left_312078, lt_arg_right_312078, 312078));
         } else {
-            lite_cursor = (lt_arg_left_312835 = lite_cursor, lt_arg_right_312835 = INT64_C(1), lt_checked_add(lt_arg_left_312835, lt_arg_right_312835, 312835));
+            lite_cursor = (lt_arg_left_312132 = lite_cursor, lt_arg_right_312132 = INT64_C(1), lt_checked_add(lt_arg_left_312132, lt_arg_right_312132, 312132));
         }
     }
     return true;
@@ -150629,26 +150655,26 @@ static bool lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isSafeScopeListUsage(lt_str 
 
 static lt_set_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__analyzeFnScopeLists(const lt_list_lt_s_537306547_455090274 *lite_stream) {
     (void)lite_stream;
-    int64_t lt_arg_left_313395;
-    int64_t lt_arg_right_313395;
-    int64_t lt_arg_left_313476;
-    int64_t lt_arg_right_313476;
-    int64_t lt_arg_left_313546;
-    int64_t lt_arg_right_313546;
-    int64_t lt_arg_left_313555;
-    int64_t lt_arg_right_313555;
-    int64_t lt_arg_left_313614;
-    int64_t lt_arg_right_313614;
-    int64_t lt_arg_left_313637;
-    int64_t lt_arg_right_313637;
-    int64_t lt_arg_left_313661;
-    int64_t lt_arg_right_313661;
-    int64_t lt_arg_left_314240;
-    int64_t lt_arg_right_314240;
-    int64_t lt_arg_left_314957;
-    int64_t lt_arg_right_314957;
-    int64_t lt_arg_left_315063;
-    int64_t lt_arg_right_315063;
+    int64_t lt_arg_left_312692;
+    int64_t lt_arg_right_312692;
+    int64_t lt_arg_left_312773;
+    int64_t lt_arg_right_312773;
+    int64_t lt_arg_left_312843;
+    int64_t lt_arg_right_312843;
+    int64_t lt_arg_left_312852;
+    int64_t lt_arg_right_312852;
+    int64_t lt_arg_left_312911;
+    int64_t lt_arg_right_312911;
+    int64_t lt_arg_left_312934;
+    int64_t lt_arg_right_312934;
+    int64_t lt_arg_left_312958;
+    int64_t lt_arg_right_312958;
+    int64_t lt_arg_left_313537;
+    int64_t lt_arg_right_313537;
+    int64_t lt_arg_left_314254;
+    int64_t lt_arg_right_314254;
+    int64_t lt_arg_left_314360;
+    int64_t lt_arg_right_314360;
     int64_t lt_scope_mk = lt_vm_arena_mark(&lt_tl_ctx.scope); (void)lt_scope_mk;
     lt_set_str lite_out = lt_set_str_from(0, NULL);
     (void)lite_out;
@@ -150665,34 +150691,34 @@ static lt_set_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__analyzeFnScopeLists(co
     int64_t lite_i = INT64_C(0);
     (void)lite_i;
     while ((lite_i) < (lite_n)) {
-        lt_s_537306547_455090274 lite_it = lt_list_lt_s_537306547_455090274_at((*lite_stream), lite_i, 313271);
+        lt_s_537306547_455090274 lite_it = lt_list_lt_s_537306547_455090274_at((*lite_stream), lite_i, 312568);
         (void)lite_it;
         (void)(lt_list_i64_push_back(&lite_depths, lite_d));
         (void)(lt_list_i64_push_back(&lite_loopDepths, lite_ld));
         if (((((lite_it).f_kind) == (38)) || (((lite_it).f_kind) == (40)))) {
-            lite_d = (lt_arg_left_313395 = lite_d, lt_arg_right_313395 = INT64_C(1), lt_checked_add(lt_arg_left_313395, lt_arg_right_313395, 313395));
+            lite_d = (lt_arg_left_312692 = lite_d, lt_arg_right_312692 = INT64_C(1), lt_checked_add(lt_arg_left_312692, lt_arg_right_312692, 312692));
         } else if (((((lite_it).f_kind) == (43)) || (((lite_it).f_kind) == (39)))) {
             if ((lite_d) > (INT64_C(0))) {
-                lite_d = (lt_arg_left_313476 = lite_d, lt_arg_right_313476 = INT64_C(1), lt_checked_subtract(lt_arg_left_313476, lt_arg_right_313476, 313476));
+                lite_d = (lt_arg_left_312773 = lite_d, lt_arg_right_312773 = INT64_C(1), lt_checked_subtract(lt_arg_left_312773, lt_arg_right_312773, 312773));
             }
         } else if (((((lite_it).f_kind) == (44)) || (((lite_it).f_kind) == (45)))) {
-            lite_d = (lt_arg_left_313546 = lite_d, lt_arg_right_313546 = INT64_C(1), lt_checked_add(lt_arg_left_313546, lt_arg_right_313546, 313546));
-            lite_ld = (lt_arg_left_313555 = lite_ld, lt_arg_right_313555 = INT64_C(1), lt_checked_add(lt_arg_left_313555, lt_arg_right_313555, 313555));
+            lite_d = (lt_arg_left_312843 = lite_d, lt_arg_right_312843 = INT64_C(1), lt_checked_add(lt_arg_left_312843, lt_arg_right_312843, 312843));
+            lite_ld = (lt_arg_left_312852 = lite_ld, lt_arg_right_312852 = INT64_C(1), lt_checked_add(lt_arg_left_312852, lt_arg_right_312852, 312852));
         } else if (((lite_it).f_kind) == (46)) {
             if ((lite_d) > (INT64_C(0))) {
-                lite_d = (lt_arg_left_313614 = lite_d, lt_arg_right_313614 = INT64_C(1), lt_checked_subtract(lt_arg_left_313614, lt_arg_right_313614, 313614));
+                lite_d = (lt_arg_left_312911 = lite_d, lt_arg_right_312911 = INT64_C(1), lt_checked_subtract(lt_arg_left_312911, lt_arg_right_312911, 312911));
             }
             if ((lite_ld) > (INT64_C(0))) {
-                lite_ld = (lt_arg_left_313637 = lite_ld, lt_arg_right_313637 = INT64_C(1), lt_checked_subtract(lt_arg_left_313637, lt_arg_right_313637, 313637));
+                lite_ld = (lt_arg_left_312934 = lite_ld, lt_arg_right_312934 = INT64_C(1), lt_checked_subtract(lt_arg_left_312934, lt_arg_right_312934, 312934));
             }
         }
-        lite_i = (lt_arg_left_313661 = lite_i, lt_arg_right_313661 = INT64_C(1), lt_checked_add(lt_arg_left_313661, lt_arg_right_313661, 313661));
+        lite_i = (lt_arg_left_312958 = lite_i, lt_arg_right_312958 = INT64_C(1), lt_checked_add(lt_arg_left_312958, lt_arg_right_312958, 312958));
     }
     lite_i = INT64_C(0);
     while ((lite_i) < (lite_n)) {
-        lt_s_537306547_455090274 lite_it = lt_list_lt_s_537306547_455090274_at((*lite_stream), lite_i, 313721);
+        lt_s_537306547_455090274 lite_it = lt_list_lt_s_537306547_455090274_at((*lite_stream), lite_i, 313018);
         (void)lite_it;
-        if ((((((((((((lite_it).f_kind) == (57)) || (((lite_it).f_kind) == (65))))) && ((lt_list_i64_at(lite_depths, lite_i, 313802)) == (INT64_C(0))))) && ((lt_list_i64_at(lite_loopDepths, lite_i, 313825)) == (INT64_C(0))))) && (lt_fn_lib_s_lite_s_compiler_s_frontend__isListKind((lite_it).f_textValue)))) {
+        if ((((((((((((lite_it).f_kind) == (57)) || (((lite_it).f_kind) == (65))))) && ((lt_list_i64_at(lite_depths, lite_i, 313099)) == (INT64_C(0))))) && ((lt_list_i64_at(lite_loopDepths, lite_i, 313122)) == (INT64_C(0))))) && (lt_fn_lib_s_lite_s_compiler_s_frontend__isListKind((lite_it).f_textValue)))) {
             lt_str lite_elTag = lt_fn_lib_s_lite_s_compiler_s_frontend__cListTag(lt_fn_lib_s_lite_s_compiler_s_frontend__listElementKind((lite_it).f_textValue));
             (void)lite_elTag;
             lt_str lite_normInit = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__normalizeCBuiltinCalls((lite_it).f_code);
@@ -150704,10 +150730,10 @@ static lt_set_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__analyzeFnScopeLists(co
                 (void)lite_rt;
                 bool lite_safe = true;
                 (void)lite_safe;
-                int64_t lite_j = (lt_arg_left_314240 = lite_i, lt_arg_right_314240 = INT64_C(1), lt_checked_add(lt_arg_left_314240, lt_arg_right_314240, 314240));
+                int64_t lite_j = (lt_arg_left_313537 = lite_i, lt_arg_right_313537 = INT64_C(1), lt_checked_add(lt_arg_left_313537, lt_arg_right_313537, 313537));
                 (void)lite_j;
                 while ((lite_j) < (lite_n)) {
-                    lt_s_537306547_455090274 lite_it2 = lt_list_lt_s_537306547_455090274_at((*lite_stream), lite_j, 314308);
+                    lt_s_537306547_455090274 lite_it2 = lt_list_lt_s_537306547_455090274_at((*lite_stream), lite_j, 313605);
                     (void)lite_it2;
                     if (((lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCLocalDeclKind((lite_it2).f_kind)) && (lt_text_eq((lite_it2).f_runtime, lite_rt)))) {
                         break;
@@ -150729,14 +150755,14 @@ static lt_set_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__analyzeFnScopeLists(co
                             break;
                         }
                     }
-                    lite_j = (lt_arg_left_314957 = lite_j, lt_arg_right_314957 = INT64_C(1), lt_checked_add(lt_arg_left_314957, lt_arg_right_314957, 314957));
+                    lite_j = (lt_arg_left_314254 = lite_j, lt_arg_right_314254 = INT64_C(1), lt_checked_add(lt_arg_left_314254, lt_arg_right_314254, 314254));
                 }
                 if (lite_safe) {
                     (void)(lt_set_str_add(&lite_out, lite_rt));
                 }
             }
         }
-        lite_i = (lt_arg_left_315063 = lite_i, lt_arg_right_315063 = INT64_C(1), lt_checked_add(lt_arg_left_315063, lt_arg_right_315063, 315063));
+        lite_i = (lt_arg_left_314360 = lite_i, lt_arg_right_314360 = INT64_C(1), lt_checked_add(lt_arg_left_314360, lt_arg_right_314360, 314360));
     }
     {
         lt_set_str lt_ret = lt_set_str_move(&lite_out);
@@ -150755,30 +150781,30 @@ static lt_map_i64_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__analyzeMoveLastUse
     (void)lite_stream;
     (void)lite_hoistedGlobals;
     (void)lite_scopeLists;
-    int64_t lt_arg_left_315674;
-    int64_t lt_arg_right_315674;
-    int64_t lt_arg_left_315755;
-    int64_t lt_arg_right_315755;
-    int64_t lt_arg_left_315825;
-    int64_t lt_arg_right_315825;
-    int64_t lt_arg_left_315834;
-    int64_t lt_arg_right_315834;
-    int64_t lt_arg_left_315893;
-    int64_t lt_arg_right_315893;
-    int64_t lt_arg_left_315916;
-    int64_t lt_arg_right_315916;
-    int64_t lt_arg_left_315940;
-    int64_t lt_arg_right_315940;
-    int64_t lt_arg_left_316660;
-    int64_t lt_arg_right_316660;
-    int64_t lt_arg_left_317125;
-    int64_t lt_arg_right_317125;
-    int64_t lt_arg_left_318196;
-    int64_t lt_arg_right_318196;
-    int64_t lt_arg_left_318570;
-    int64_t lt_arg_right_318570;
-    int64_t lt_arg_left_319084;
-    int64_t lt_arg_right_319084;
+    int64_t lt_arg_left_314971;
+    int64_t lt_arg_right_314971;
+    int64_t lt_arg_left_315052;
+    int64_t lt_arg_right_315052;
+    int64_t lt_arg_left_315122;
+    int64_t lt_arg_right_315122;
+    int64_t lt_arg_left_315131;
+    int64_t lt_arg_right_315131;
+    int64_t lt_arg_left_315190;
+    int64_t lt_arg_right_315190;
+    int64_t lt_arg_left_315213;
+    int64_t lt_arg_right_315213;
+    int64_t lt_arg_left_315237;
+    int64_t lt_arg_right_315237;
+    int64_t lt_arg_left_315957;
+    int64_t lt_arg_right_315957;
+    int64_t lt_arg_left_316422;
+    int64_t lt_arg_right_316422;
+    int64_t lt_arg_left_317493;
+    int64_t lt_arg_right_317493;
+    int64_t lt_arg_left_317867;
+    int64_t lt_arg_right_317867;
+    int64_t lt_arg_left_318381;
+    int64_t lt_arg_right_318381;
     int64_t lt_scope_mk = lt_vm_arena_mark(&lt_tl_ctx.scope); (void)lt_scope_mk;
     lt_map_i64_str lite_out = lt_map_i64_str_from(0, NULL);
     (void)lite_out;
@@ -150795,32 +150821,32 @@ static lt_map_i64_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__analyzeMoveLastUse
     int64_t lite_i = INT64_C(0);
     (void)lite_i;
     while ((lite_i) < (lite_n)) {
-        lt_s_537306547_455090274 lite_it = lt_list_lt_s_537306547_455090274_at((*lite_stream), lite_i, 315550);
+        lt_s_537306547_455090274 lite_it = lt_list_lt_s_537306547_455090274_at((*lite_stream), lite_i, 314847);
         (void)lite_it;
         (void)(lt_list_i64_push_back(&lite_depths, lite_d));
         (void)(lt_list_i64_push_back(&lite_loopDepths, lite_ld));
         if (((((lite_it).f_kind) == (38)) || (((lite_it).f_kind) == (40)))) {
-            lite_d = (lt_arg_left_315674 = lite_d, lt_arg_right_315674 = INT64_C(1), lt_checked_add(lt_arg_left_315674, lt_arg_right_315674, 315674));
+            lite_d = (lt_arg_left_314971 = lite_d, lt_arg_right_314971 = INT64_C(1), lt_checked_add(lt_arg_left_314971, lt_arg_right_314971, 314971));
         } else if (((((lite_it).f_kind) == (43)) || (((lite_it).f_kind) == (39)))) {
             if ((lite_d) > (INT64_C(0))) {
-                lite_d = (lt_arg_left_315755 = lite_d, lt_arg_right_315755 = INT64_C(1), lt_checked_subtract(lt_arg_left_315755, lt_arg_right_315755, 315755));
+                lite_d = (lt_arg_left_315052 = lite_d, lt_arg_right_315052 = INT64_C(1), lt_checked_subtract(lt_arg_left_315052, lt_arg_right_315052, 315052));
             }
         } else if (((((lite_it).f_kind) == (44)) || (((lite_it).f_kind) == (45)))) {
-            lite_d = (lt_arg_left_315825 = lite_d, lt_arg_right_315825 = INT64_C(1), lt_checked_add(lt_arg_left_315825, lt_arg_right_315825, 315825));
-            lite_ld = (lt_arg_left_315834 = lite_ld, lt_arg_right_315834 = INT64_C(1), lt_checked_add(lt_arg_left_315834, lt_arg_right_315834, 315834));
+            lite_d = (lt_arg_left_315122 = lite_d, lt_arg_right_315122 = INT64_C(1), lt_checked_add(lt_arg_left_315122, lt_arg_right_315122, 315122));
+            lite_ld = (lt_arg_left_315131 = lite_ld, lt_arg_right_315131 = INT64_C(1), lt_checked_add(lt_arg_left_315131, lt_arg_right_315131, 315131));
         } else if (((lite_it).f_kind) == (46)) {
             if ((lite_d) > (INT64_C(0))) {
-                lite_d = (lt_arg_left_315893 = lite_d, lt_arg_right_315893 = INT64_C(1), lt_checked_subtract(lt_arg_left_315893, lt_arg_right_315893, 315893));
+                lite_d = (lt_arg_left_315190 = lite_d, lt_arg_right_315190 = INT64_C(1), lt_checked_subtract(lt_arg_left_315190, lt_arg_right_315190, 315190));
             }
             if ((lite_ld) > (INT64_C(0))) {
-                lite_ld = (lt_arg_left_315916 = lite_ld, lt_arg_right_315916 = INT64_C(1), lt_checked_subtract(lt_arg_left_315916, lt_arg_right_315916, 315916));
+                lite_ld = (lt_arg_left_315213 = lite_ld, lt_arg_right_315213 = INT64_C(1), lt_checked_subtract(lt_arg_left_315213, lt_arg_right_315213, 315213));
             }
         }
-        lite_i = (lt_arg_left_315940 = lite_i, lt_arg_right_315940 = INT64_C(1), lt_checked_add(lt_arg_left_315940, lt_arg_right_315940, 315940));
+        lite_i = (lt_arg_left_315237 = lite_i, lt_arg_right_315237 = INT64_C(1), lt_checked_add(lt_arg_left_315237, lt_arg_right_315237, 315237));
     }
     lite_i = INT64_C(0);
     while ((lite_i) < (lite_n)) {
-        lt_s_537306547_455090274 lite_it = lt_list_lt_s_537306547_455090274_at((*lite_stream), lite_i, 316000);
+        lt_s_537306547_455090274 lite_it = lt_list_lt_s_537306547_455090274_at((*lite_stream), lite_i, 315297);
         (void)lite_it;
         lt_str lite_ownedK = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cItemOwnedKind(&(lite_it));
         (void)lite_ownedK;
@@ -150830,9 +150856,9 @@ static lt_map_i64_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__analyzeMoveLastUse
             lt_s_352628468_542241285 lite_ops = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cKindOps(lite_ownedK);
             (void)lite_ops;
             if (((!lt_text_eq((lite_ops).f_copyFn, LT_STR_SSO("", 0))) && (!lt_text_eq((lite_ops).f_moveFn, LT_STR_SSO("", 0))))) {
-                int64_t lite_declD = lt_list_i64_at(lite_depths, lite_i, 316374);
+                int64_t lite_declD = lt_list_i64_at(lite_depths, lite_i, 315671);
                 (void)lite_declD;
-                int64_t lite_declLD = lt_list_i64_at(lite_loopDepths, lite_i, 316415);
+                int64_t lite_declLD = lt_list_i64_at(lite_loopDepths, lite_i, 315712);
                 (void)lite_declLD;
                 int64_t lite_lastIdx = (-INT64_C(1));
                 (void)lite_lastIdx;
@@ -150846,15 +150872,15 @@ static lt_map_i64_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__analyzeMoveLastUse
                 (void)lite_reassigned;
                 int64_t lite_outCount = INT64_C(0);
                 (void)lite_outCount;
-                int64_t lite_j = (lt_arg_left_316660 = lite_i, lt_arg_right_316660 = INT64_C(1), lt_checked_add(lt_arg_left_316660, lt_arg_right_316660, 316660));
+                int64_t lite_j = (lt_arg_left_315957 = lite_i, lt_arg_right_315957 = INT64_C(1), lt_checked_add(lt_arg_left_315957, lt_arg_right_315957, 315957));
                 (void)lite_j;
                 while ((lite_j) < (lite_n)) {
-                    lt_s_537306547_455090274 lite_it2 = lt_list_lt_s_537306547_455090274_at((*lite_stream), lite_j, 316728);
+                    lt_s_537306547_455090274 lite_it2 = lt_list_lt_s_537306547_455090274_at((*lite_stream), lite_j, 316025);
                     (void)lite_it2;
-                    if ((lt_list_i64_at(lite_depths, lite_j, 316762)) < (lite_declD)) {
+                    if ((lt_list_i64_at(lite_depths, lite_j, 316059)) < (lite_declD)) {
                         break;
                     }
-                    if (((((lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCLocalDeclKind((lite_it2).f_kind)) && (lt_text_eq((lite_it2).f_runtime, lite_rt)))) && ((lt_list_i64_at(lite_depths, lite_j, 316867)) == (lite_declD)))) {
+                    if (((((lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCLocalDeclKind((lite_it2).f_kind)) && (lt_text_eq((lite_it2).f_runtime, lite_rt)))) && ((lt_list_i64_at(lite_depths, lite_j, 316164)) == (lite_declD)))) {
                         break;
                     }
                     if (((lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCAssignKind((lite_it2).f_kind)) && (lt_text_eq((lite_it2).f_runtime, lite_rt)))) {
@@ -150863,7 +150889,7 @@ static lt_map_i64_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__analyzeMoveLastUse
                     }
                     if (((((lite_it2).f_kind) == (47)) || (((lite_it2).f_kind) == (48)))) {
                         lite_outCount = INT64_C(0);
-                        lite_j = (lt_arg_left_317125 = lite_j, lt_arg_right_317125 = INT64_C(1), lt_checked_add(lt_arg_left_317125, lt_arg_right_317125, 317125));
+                        lite_j = (lt_arg_left_316422 = lite_j, lt_arg_right_316422 = INT64_C(1), lt_checked_add(lt_arg_left_316422, lt_arg_right_316422, 316422));
                         continue;
                     }
                     bool lite_isCtrl = ((((((((((((((((((((((((((((((((((((((lite_it2).f_kind) == (38)) || (((lite_it2).f_kind) == (39)))) || (((lite_it2).f_kind) == (40)))) || (((lite_it2).f_kind) == (41)))) || (((lite_it2).f_kind) == (42)))) || (((lite_it2).f_kind) == (43)))) || (((lite_it2).f_kind) == (44)))) || (((lite_it2).f_kind) == (46)))) || (((lite_it2).f_kind) == (54)))) || (((lite_it2).f_kind) == (53)))) || (((lite_it2).f_kind) == (51)))) || (((lite_it2).f_kind) == (10)))) || (((lite_it2).f_kind) == (11)))) || (((lite_it2).f_kind) == (13)))) || (((lite_it2).f_kind) == (14)))) || (((lite_it2).f_kind) == (17)))) || (((lite_it2).f_kind) == (16)))) || (((lite_it2).f_kind) == (18)))) || (((lite_it2).f_kind) == (52)));
@@ -150871,7 +150897,7 @@ static lt_map_i64_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__analyzeMoveLastUse
                     bool lite_isOutArg = (((((((((((((((((((!(lite_isCtrl))) && ((!(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCLocalDeclKind((lite_it2).f_kind)))))) && ((!(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCAssignKind((lite_it2).f_kind)))))) && (((lite_it2).f_kind) != (32)))) && (((lite_it2).f_kind) != (36)))) && (((lite_it2).f_kind) != (37)))) && (((lite_it2).f_kind) != (45)))) && (((lite_it2).f_kind) != (34)))) && (((lite_it2).f_kind) != (35)))) && (((lite_it2).f_kind) != (33)));
                     (void)lite_isOutArg;
                     if (lite_isOutArg) {
-                        lite_outCount = (lt_arg_left_318196 = lite_outCount, lt_arg_right_318196 = INT64_C(1), lt_checked_add(lt_arg_left_318196, lt_arg_right_318196, 318196));
+                        lite_outCount = (lt_arg_left_317493 = lite_outCount, lt_arg_right_317493 = INT64_C(1), lt_checked_add(lt_arg_left_317493, lt_arg_right_317493, 317493));
                     }
                     lt_str lite_norm2 = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__normalizeCBuiltinCalls((lite_it2).f_code);
                     (void)lite_norm2;
@@ -150880,13 +150906,13 @@ static lt_map_i64_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__analyzeMoveLastUse
                     if ((lite_occ) > (INT64_C(0))) {
                         lite_lastIdx = lite_j;
                         lite_lastCount = lite_occ;
-                        lite_lastD = lt_list_i64_at(lite_depths, lite_j, 318470);
-                        lite_lastLD = lt_list_i64_at(lite_loopDepths, lite_j, 318518);
+                        lite_lastD = lt_list_i64_at(lite_depths, lite_j, 317767);
+                        lite_lastLD = lt_list_i64_at(lite_loopDepths, lite_j, 317815);
                     }
-                    lite_j = (lt_arg_left_318570 = lite_j, lt_arg_right_318570 = INT64_C(1), lt_checked_add(lt_arg_left_318570, lt_arg_right_318570, 318570));
+                    lite_j = (lt_arg_left_317867 = lite_j, lt_arg_right_317867 = INT64_C(1), lt_checked_add(lt_arg_left_317867, lt_arg_right_317867, 317867));
                 }
                 if ((((((((((!(lite_reassigned))) && ((lite_lastIdx) >= (INT64_C(0))))) && ((lite_lastCount) == (INT64_C(1))))) && ((lite_lastLD) == (lite_declLD)))) && ((!(lt_map_i64_str_has(lite_out, lite_lastIdx)))))) {
-                    int64_t lite_lk = (lt_list_lt_s_537306547_455090274_at((*lite_stream), lite_lastIdx, 318744)).f_kind;
+                    int64_t lite_lk = (lt_list_lt_s_537306547_455090274_at((*lite_stream), lite_lastIdx, 318041)).f_kind;
                     (void)lite_lk;
                     if (((((((lite_lastD) == (lite_declD)) || ((lite_lk) == (32))))) && ((((((((lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCLocalDeclKind(lite_lk)) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCAssignKind(lite_lk)))) || ((lite_lk) == (32)))) || ((lite_lk) == (36))))))) {
                         (void)(lt_map_i64_str_set(&lite_out, lite_lastIdx, lite_concat(lite_concat(lite_concat(lite_concat(lite_rt, LT_STR_SSO("|", 1)), (lite_ops).f_copyFn), LT_STR_SSO("|", 1)), (lite_ops).f_moveFn)));
@@ -150894,7 +150920,7 @@ static lt_map_i64_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__analyzeMoveLastUse
                 }
             }
         }
-        lite_i = (lt_arg_left_319084 = lite_i, lt_arg_right_319084 = INT64_C(1), lt_checked_add(lt_arg_left_319084, lt_arg_right_319084, 319084));
+        lite_i = (lt_arg_left_318381 = lite_i, lt_arg_right_318381 = INT64_C(1), lt_checked_add(lt_arg_left_318381, lt_arg_right_318381, 318381));
     }
     {
         lt_map_i64_str lt_ret = lt_map_i64_str_move(&lite_out);
@@ -150917,104 +150943,104 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
     (void)lite_failAction;
     (void)lite_scopeLists;
     (void)lite_restrictSliceParams;
-    int64_t lt_arg_left_320332;
-    int64_t lt_arg_right_320332;
-    int64_t lt_arg_left_322496;
-    int64_t lt_arg_right_322496;
-    int64_t lt_arg_left_322593;
-    int64_t lt_arg_right_322593;
-    int64_t lt_arg_left_322647;
-    int64_t lt_arg_right_322647;
-    int64_t lt_arg_left_323182;
-    int64_t lt_arg_right_323182;
-    int64_t lt_arg_left_323503;
-    int64_t lt_arg_right_323503;
-    int64_t lt_arg_left_323759;
-    int64_t lt_arg_right_323759;
-    int64_t lt_arg_left_323989;
-    int64_t lt_arg_right_323989;
-    int64_t lt_arg_left_324467;
-    int64_t lt_arg_right_324467;
+    int64_t lt_arg_left_319629;
+    int64_t lt_arg_right_319629;
+    int64_t lt_arg_left_321793;
+    int64_t lt_arg_right_321793;
+    int64_t lt_arg_left_321890;
+    int64_t lt_arg_right_321890;
+    int64_t lt_arg_left_321944;
+    int64_t lt_arg_right_321944;
+    int64_t lt_arg_left_322479;
+    int64_t lt_arg_right_322479;
+    int64_t lt_arg_left_322800;
+    int64_t lt_arg_right_322800;
+    int64_t lt_arg_left_323056;
+    int64_t lt_arg_right_323056;
+    int64_t lt_arg_left_323286;
+    int64_t lt_arg_right_323286;
+    int64_t lt_arg_left_323764;
+    int64_t lt_arg_right_323764;
     lt_str lt_or_1383; (void)lt_or_1383;
     lt_list_str lt_ot_1382; (void)lt_ot_1382;
-    int64_t lt_arg_left_325929;
-    int64_t lt_arg_right_325929;
-    int64_t lt_arg_left_328243;
-    int64_t lt_arg_right_328243;
-    int64_t lt_arg_left_328510;
-    int64_t lt_arg_right_328510;
-    int64_t lt_arg_left_329067;
-    int64_t lt_arg_right_329067;
-    int64_t lt_arg_left_329805;
-    int64_t lt_arg_right_329805;
-    int64_t lt_arg_left_330009;
-    int64_t lt_arg_right_330009;
-    int64_t lt_arg_left_330385;
-    int64_t lt_arg_right_330385;
-    int64_t lt_arg_left_332156;
-    int64_t lt_arg_right_332156;
-    int64_t lt_arg_left_333060;
-    int64_t lt_arg_right_333060;
-    int64_t lt_arg_left_333883;
-    int64_t lt_arg_right_333883;
-    int64_t lt_arg_left_334401;
-    int64_t lt_arg_right_334401;
-    int64_t lt_arg_left_334801;
-    int64_t lt_arg_right_334801;
-    int64_t lt_arg_left_335013;
-    int64_t lt_arg_right_335013;
-    int64_t lt_arg_left_335194;
-    int64_t lt_arg_right_335194;
-    int64_t lt_arg_left_335876;
-    int64_t lt_arg_right_335876;
-    int64_t lt_arg_left_336836;
-    int64_t lt_arg_right_336836;
-    int64_t lt_arg_left_337125;
-    int64_t lt_arg_right_337125;
-    int64_t lt_arg_left_337970;
-    int64_t lt_arg_right_337970;
-    int64_t lt_arg_left_338063;
-    int64_t lt_arg_right_338063;
-    int64_t lt_arg_left_338632;
-    int64_t lt_arg_right_338632;
-    int64_t lt_arg_left_338896;
-    int64_t lt_arg_right_338896;
-    int64_t lt_arg_left_339128;
-    int64_t lt_arg_right_339128;
-    int64_t lt_arg_left_339912;
-    int64_t lt_arg_right_339912;
-    int64_t lt_arg_left_341582;
-    int64_t lt_arg_right_341582;
-    int64_t lt_arg_left_342912;
-    int64_t lt_arg_right_342912;
-    int64_t lt_arg_left_344599;
-    int64_t lt_arg_right_344599;
-    int64_t lt_arg_left_345436;
-    int64_t lt_arg_right_345436;
-    int64_t lt_arg_left_346507;
-    int64_t lt_arg_right_346507;
-    int64_t lt_arg_left_347458;
-    int64_t lt_arg_right_347458;
-    int64_t lt_arg_left_349469;
-    int64_t lt_arg_right_349469;
-    int64_t lt_arg_left_350920;
-    int64_t lt_arg_right_350920;
-    int64_t lt_arg_left_351288;
-    int64_t lt_arg_right_351288;
-    int64_t lt_arg_left_352467;
-    int64_t lt_arg_right_352467;
-    int64_t lt_arg_left_352868;
-    int64_t lt_arg_right_352868;
-    int64_t lt_arg_left_353490;
-    int64_t lt_arg_right_353490;
-    int64_t lt_arg_left_353760;
-    int64_t lt_arg_right_353760;
-    int64_t lt_arg_left_354339;
-    int64_t lt_arg_right_354339;
-    int64_t lt_arg_left_354997;
-    int64_t lt_arg_right_354997;
-    int64_t lt_arg_left_355578;
-    int64_t lt_arg_right_355578;
+    int64_t lt_arg_left_325226;
+    int64_t lt_arg_right_325226;
+    int64_t lt_arg_left_327540;
+    int64_t lt_arg_right_327540;
+    int64_t lt_arg_left_327807;
+    int64_t lt_arg_right_327807;
+    int64_t lt_arg_left_328364;
+    int64_t lt_arg_right_328364;
+    int64_t lt_arg_left_329102;
+    int64_t lt_arg_right_329102;
+    int64_t lt_arg_left_329306;
+    int64_t lt_arg_right_329306;
+    int64_t lt_arg_left_329682;
+    int64_t lt_arg_right_329682;
+    int64_t lt_arg_left_331453;
+    int64_t lt_arg_right_331453;
+    int64_t lt_arg_left_332357;
+    int64_t lt_arg_right_332357;
+    int64_t lt_arg_left_333180;
+    int64_t lt_arg_right_333180;
+    int64_t lt_arg_left_333698;
+    int64_t lt_arg_right_333698;
+    int64_t lt_arg_left_334098;
+    int64_t lt_arg_right_334098;
+    int64_t lt_arg_left_334310;
+    int64_t lt_arg_right_334310;
+    int64_t lt_arg_left_334491;
+    int64_t lt_arg_right_334491;
+    int64_t lt_arg_left_335173;
+    int64_t lt_arg_right_335173;
+    int64_t lt_arg_left_336133;
+    int64_t lt_arg_right_336133;
+    int64_t lt_arg_left_336422;
+    int64_t lt_arg_right_336422;
+    int64_t lt_arg_left_337267;
+    int64_t lt_arg_right_337267;
+    int64_t lt_arg_left_337360;
+    int64_t lt_arg_right_337360;
+    int64_t lt_arg_left_337929;
+    int64_t lt_arg_right_337929;
+    int64_t lt_arg_left_338193;
+    int64_t lt_arg_right_338193;
+    int64_t lt_arg_left_338425;
+    int64_t lt_arg_right_338425;
+    int64_t lt_arg_left_339209;
+    int64_t lt_arg_right_339209;
+    int64_t lt_arg_left_340879;
+    int64_t lt_arg_right_340879;
+    int64_t lt_arg_left_342209;
+    int64_t lt_arg_right_342209;
+    int64_t lt_arg_left_343896;
+    int64_t lt_arg_right_343896;
+    int64_t lt_arg_left_344733;
+    int64_t lt_arg_right_344733;
+    int64_t lt_arg_left_345804;
+    int64_t lt_arg_right_345804;
+    int64_t lt_arg_left_346755;
+    int64_t lt_arg_right_346755;
+    int64_t lt_arg_left_348766;
+    int64_t lt_arg_right_348766;
+    int64_t lt_arg_left_350217;
+    int64_t lt_arg_right_350217;
+    int64_t lt_arg_left_350585;
+    int64_t lt_arg_right_350585;
+    int64_t lt_arg_left_351764;
+    int64_t lt_arg_right_351764;
+    int64_t lt_arg_left_352165;
+    int64_t lt_arg_right_352165;
+    int64_t lt_arg_left_352787;
+    int64_t lt_arg_right_352787;
+    int64_t lt_arg_left_353057;
+    int64_t lt_arg_right_353057;
+    int64_t lt_arg_left_353636;
+    int64_t lt_arg_right_353636;
+    int64_t lt_arg_left_354294;
+    int64_t lt_arg_right_354294;
+    int64_t lt_arg_left_354875;
+    int64_t lt_arg_right_354875;
     int64_t lt_scope_mk = lt_vm_arena_mark(&lt_tl_ctx.scope); (void)lt_scope_mk;
     lt_map_i64_str lite_moveMap = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__analyzeMoveLastUses(&((*lite_stream)), &((*lite_hoistedGlobals)), &((*lite_scopeLists)));
     (void)lite_moveMap;
@@ -151068,7 +151094,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
         for (int64_t lt_sidx_0 = 0; lt_sidx_0 < lt_slen_0; lt_sidx_0 += 1) {
             lt_s_537306547_455090274 lite_item = lt_seq_0.data[lt_sidx_0];
             (void)lite_item;
-            lite_streamIdx = (lt_arg_left_320332 = lite_streamIdx, lt_arg_right_320332 = INT64_C(1), lt_checked_add(lt_arg_left_320332, lt_arg_right_320332, 320332));
+            lite_streamIdx = (lt_arg_left_319629 = lite_streamIdx, lt_arg_right_319629 = INT64_C(1), lt_checked_add(lt_arg_left_319629, lt_arg_right_319629, 319629));
             if (((lite_item).f_kind) == (54)) {
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCComment(lite_indent, (lite_item).f_code));
                 continue;
@@ -151101,7 +151127,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                 lt_str lite_fromTok = lite_concat(lite_concat(LT_STR_SSO("lt_list_", 8), lite_elTagS), LT_STR_SSO("_from(", 6));
                 (void)lite_fromTok;
                 if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, INT64_C(0), lite_fromTok)) {
-                    lite_code = lite_concat(lite_concat(lite_concat(LT_STR_SSO("lt_list_", 8), lite_elTagS), LT_STR_SSO("_from_scope(", 12)), lt_text_slice(lite_code, lt_text_length(lite_fromTok), lt_text_length(lite_code), 322269));
+                    lite_code = lite_concat(lite_concat(lite_concat(LT_STR_SSO("lt_list_", 8), lite_elTagS), LT_STR_SSO("_from_scope(", 12)), lt_text_slice(lite_code, lt_text_length(lite_fromTok), lt_text_length(lite_code), 321566));
                 }
             }
             lt_s_585471593_784764293 lite_mvSpec = lt_map_i64_str_get(lite_moveMap, lite_streamIdx, LT_STR_SSO("", 0));
@@ -151109,13 +151135,13 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
             if ((lite_mvSpec).f_found) {
                 int64_t lite_p1 = lt_fn_lib_s_type_s_string__tp_String_op_indexOf((lite_mvSpec).f_value, LT_STR_SSO("|", 1), INT64_C(0));
                 (void)lite_p1;
-                int64_t lite_p2 = lt_fn_lib_s_type_s_string__tp_String_op_indexOf((lite_mvSpec).f_value, LT_STR_SSO("|", 1), (lt_arg_left_322496 = lite_p1, lt_arg_right_322496 = INT64_C(1), lt_checked_add(lt_arg_left_322496, lt_arg_right_322496, 322496)));
+                int64_t lite_p2 = lt_fn_lib_s_type_s_string__tp_String_op_indexOf((lite_mvSpec).f_value, LT_STR_SSO("|", 1), (lt_arg_left_321793 = lite_p1, lt_arg_right_321793 = INT64_C(1), lt_checked_add(lt_arg_left_321793, lt_arg_right_321793, 321793)));
                 (void)lite_p2;
-                lt_str lite_mvRt = lt_text_slice((lite_mvSpec).f_value, INT64_C(0), lite_p1, 322535);
+                lt_str lite_mvRt = lt_text_slice((lite_mvSpec).f_value, INT64_C(0), lite_p1, 321832);
                 (void)lite_mvRt;
-                lt_str lite_mvCopy = lt_text_slice((lite_mvSpec).f_value, (lt_arg_left_322593 = lite_p1, lt_arg_right_322593 = INT64_C(1), lt_checked_add(lt_arg_left_322593, lt_arg_right_322593, 322593)), lite_p2, 322584);
+                lt_str lite_mvCopy = lt_text_slice((lite_mvSpec).f_value, (lt_arg_left_321890 = lite_p1, lt_arg_right_321890 = INT64_C(1), lt_checked_add(lt_arg_left_321890, lt_arg_right_321890, 321890)), lite_p2, 321881);
                 (void)lite_mvCopy;
-                lt_str lite_mvMove = lt_text_slice((lite_mvSpec).f_value, (lt_arg_left_322647 = lite_p2, lt_arg_right_322647 = INT64_C(1), lt_checked_add(lt_arg_left_322647, lt_arg_right_322647, 322647)), lt_text_length((lite_mvSpec).f_value), 322638);
+                lt_str lite_mvMove = lt_text_slice((lite_mvSpec).f_value, (lt_arg_left_321944 = lite_p2, lt_arg_right_321944 = INT64_C(1), lt_checked_add(lt_arg_left_321944, lt_arg_right_321944, 321944)), lt_text_length((lite_mvSpec).f_value), 321935);
                 (void)lite_mvMove;
                 lt_str lite_copyPat = lite_concat(lite_concat(lite_concat(lite_mvCopy, LT_STR_SSO("(", 1)), lite_mvRt), LT_STR_SSO(")", 1));
                 (void)lite_copyPat;
@@ -151130,7 +151156,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
             if ((lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("/*@CBLK:", 8), INT64_C(0))) >= (INT64_C(0))) {
                 lt_str lite_curRetDrop = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__buildScopeDropStmt(&(lite_scopeOwned), INT64_C(0));
                 (void)lite_curRetDrop;
-                int64_t lite_lrIdx = (lt_arg_left_323182 = lt_list_str_len(lite_loopSeqReleases), lt_arg_right_323182 = INT64_C(1), lt_checked_subtract(lt_arg_left_323182, lt_arg_right_323182, 323182));
+                int64_t lite_lrIdx = (lt_arg_left_322479 = lt_list_str_len(lite_loopSeqReleases), lt_arg_right_322479 = INT64_C(1), lt_checked_subtract(lt_arg_left_322479, lt_arg_right_322479, 322479));
                 (void)lite_lrIdx;
                 lt_s_624835374_405062642 lite_lrBuf = ((lt_s_624835374_405062642){ .f_chunks = lt_list_str_from(0, NULL) });
                 (void)lite_lrBuf;
@@ -151139,23 +151165,23 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                     (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_lrBuf, LT_STR_SSO(" ", 1)));
                 }
                 while ((lite_lrIdx) >= (INT64_C(0))) {
-                    lt_str lite_rel = lt_list_str_at(lite_loopSeqReleases, lite_lrIdx, 323385);
+                    lt_str lite_rel = lt_list_str_at(lite_loopSeqReleases, lite_lrIdx, 322682);
                     (void)lite_rel;
                     if (!lt_text_eq(lite_rel, LT_STR_SSO("", 0))) {
                         (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_lrBuf, lite_rel));
                         (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_lrBuf, LT_STR_SSO(" ", 1)));
                     }
-                    lite_lrIdx = (lt_arg_left_323503 = lite_lrIdx, lt_arg_right_323503 = INT64_C(1), lt_checked_subtract(lt_arg_left_323503, lt_arg_right_323503, 323503));
+                    lite_lrIdx = (lt_arg_left_322800 = lite_lrIdx, lt_arg_right_322800 = INT64_C(1), lt_checked_subtract(lt_arg_left_322800, lt_arg_right_322800, 322800));
                 }
                 if (lite_hasScopeMark) {
                     (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_lrBuf, LT_STR_LIT("lt_vm_arena_rewind(&lt_tl_ctx.scope, lt_scope_mk);", 50)));
                 }
-                lt_str lite_curLoopDrop = (((lt_list_i64_len(lite_loopOwnedDepths)) > (INT64_C(0))) ? lt_fn_lib_s_lite_s_compiler_s_emit_d_c__buildScopeDropStmt(&(lite_scopeOwned), lt_list_i64_at(lite_loopOwnedDepths, (lt_arg_left_323759 = lt_list_i64_len(lite_loopOwnedDepths), lt_arg_right_323759 = INT64_C(1), lt_checked_subtract(lt_arg_left_323759, lt_arg_right_323759, 323759)), 323734)) : LT_STR_SSO("", 0));
+                lt_str lite_curLoopDrop = (((lt_list_i64_len(lite_loopOwnedDepths)) > (INT64_C(0))) ? lt_fn_lib_s_lite_s_compiler_s_emit_d_c__buildScopeDropStmt(&(lite_scopeOwned), lt_list_i64_at(lite_loopOwnedDepths, (lt_arg_left_323056 = lt_list_i64_len(lite_loopOwnedDepths), lt_arg_right_323056 = INT64_C(1), lt_checked_subtract(lt_arg_left_323056, lt_arg_right_323056, 323056)), 323031)) : LT_STR_SSO("", 0));
                 (void)lite_curLoopDrop;
                 lt_str lite_fullRetDrop = lt_fn_lib_s_type_s_string__tp_String_op_trim(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_lrBuf)));
                 (void)lite_fullRetDrop;
                 if (((!lt_text_eq(lite_fullRetDrop, LT_STR_SSO("", 0))) || (!lt_text_eq(lite_curLoopDrop, LT_STR_SSO("", 0))))) {
-                    lite_code = lt_fn_lib_s_lite_s_compiler_s_frontend__cRewriteExitDrops(lite_code, lite_fullRetDrop, lite_curLoopDrop, lite_fnResult, (lt_arg_left_323989 = lite_streamIdx, lt_arg_right_323989 = INT64_C(10000), lt_checked_add(lt_arg_left_323989, lt_arg_right_323989, 323989)));
+                    lite_code = lt_fn_lib_s_lite_s_compiler_s_frontend__cRewriteExitDrops(lite_code, lite_fullRetDrop, lite_curLoopDrop, lite_fnResult, (lt_arg_left_323286 = lite_streamIdx, lt_arg_right_323286 = INT64_C(10000), lt_checked_add(lt_arg_left_323286, lt_arg_right_323286, 323286)));
                 }
                 lt_s_624835374_405062642_drop(&lite_lrBuf);
             }
@@ -151173,17 +151199,17 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                     lt_str lt_cval_719;
                     if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, INT64_C(0), LT_STR_SSO("/*@CBLK:", 8))) {
                         {
-                            lt_str lt_blk_324321;
+                            lt_str lt_blk_323618;
                             {
                                 int64_t lite_endHdr = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("@*/", 3), INT64_C(8));
                                 (void)lite_endHdr;
-                                lt_str lite_retVar = lt_text_slice(lite_code, INT64_C(8), lite_endHdr, 324404);
+                                lt_str lite_retVar = lt_text_slice(lite_code, INT64_C(8), lite_endHdr, 323701);
                                 (void)lite_retVar;
-                                lt_str lite_blkBody = lt_text_slice(lite_code, (lt_arg_left_324467 = lite_endHdr, lt_arg_right_324467 = INT64_C(3), lt_checked_add(lt_arg_left_324467, lt_arg_right_324467, 324467)), lt_text_length(lite_code), 324454);
+                                lt_str lite_blkBody = lt_text_slice(lite_code, (lt_arg_left_323764 = lite_endHdr, lt_arg_right_323764 = INT64_C(3), lt_checked_add(lt_arg_left_323764, lt_arg_right_323764, 323764)), lt_text_length(lite_code), 323751);
                                 (void)lite_blkBody;
-                                lt_blk_324321 = lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_blkBody, LT_STR_SSO(" ", 1)), (lite_item).f_runtime), LT_STR_SSO(" = ", 3)), lite_retVar), LT_STR_SSO(";", 1));
+                                lt_blk_323618 = lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_blkBody, LT_STR_SSO(" ", 1)), (lite_item).f_runtime), LT_STR_SSO(" = ", 3)), lite_retVar), LT_STR_SSO(";", 1));
                             }
-                            lt_cval_719 = lt_blk_324321;
+                            lt_cval_719 = lt_blk_323618;
                         }
                     } else {
                         lt_cval_719 = lite_concat(lite_concat(lite_concat((lite_item).f_runtime, LT_STR_SSO(" = ", 3)), lite_code), LT_STR_SSO(";", 1));
@@ -151216,9 +151242,9 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                 if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, INT64_C(0), LT_STR_SSO("/*@CBLK:", 8))) {
                     int64_t lite_endHdr = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("@*/", 3), INT64_C(8));
                     (void)lite_endHdr;
-                    lt_str lite_retVar = lt_text_slice(lite_code, INT64_C(8), lite_endHdr, 325866);
+                    lt_str lite_retVar = lt_text_slice(lite_code, INT64_C(8), lite_endHdr, 325163);
                     (void)lite_retVar;
-                    lt_str lite_blkBody = lt_text_slice(lite_code, (lt_arg_left_325929 = lite_endHdr, lt_arg_right_325929 = INT64_C(3), lt_checked_add(lt_arg_left_325929, lt_arg_right_325929, 325929)), lt_text_length(lite_code), 325916);
+                    lt_str lite_blkBody = lt_text_slice(lite_code, (lt_arg_left_325226 = lite_endHdr, lt_arg_right_325226 = INT64_C(3), lt_checked_add(lt_arg_left_325226, lt_arg_right_325226, 325226)), lt_text_length(lite_code), 325213);
                     (void)lite_blkBody;
                     lt_str lite_cTypePrefix = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cDeclTypeItem(&(lite_item));
                     (void)lite_cTypePrefix;
@@ -151267,14 +151293,14 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                 (void)lite_owDropFn;
                 lt_str lite_owInitFlag = LT_STR_SSO("", 0);
                 (void)lite_owInitFlag;
-                int64_t lite_sIdxO = (lt_arg_left_328243 = lt_list_lt_s_648908744_23229336_len(lite_scopeOwned), lt_arg_right_328243 = INT64_C(1), lt_checked_subtract(lt_arg_left_328243, lt_arg_right_328243, 328243));
+                int64_t lite_sIdxO = (lt_arg_left_327540 = lt_list_lt_s_648908744_23229336_len(lite_scopeOwned), lt_arg_right_327540 = INT64_C(1), lt_checked_subtract(lt_arg_left_327540, lt_arg_right_327540, 327540));
                 (void)lite_sIdxO;
                 while ((lite_sIdxO) >= (INT64_C(0))) {
-                    if (((lt_text_eq((lt_list_lt_s_648908744_23229336_at(lite_scopeOwned, lite_sIdxO, 328308)).f_rt, (lite_item).f_runtime)) && (!lt_text_eq((lt_list_lt_s_648908744_23229336_at(lite_scopeOwned, lite_sIdxO, 328349)).f_initFlag, LT_STR_SSO("", 0))))) {
-                        lite_owInitFlag = (lt_list_lt_s_648908744_23229336_at(lite_scopeOwned, lite_sIdxO, 328418)).f_initFlag;
+                    if (((lt_text_eq((lt_list_lt_s_648908744_23229336_at(lite_scopeOwned, lite_sIdxO, 327605)).f_rt, (lite_item).f_runtime)) && (!lt_text_eq((lt_list_lt_s_648908744_23229336_at(lite_scopeOwned, lite_sIdxO, 327646)).f_initFlag, LT_STR_SSO("", 0))))) {
+                        lite_owInitFlag = (lt_list_lt_s_648908744_23229336_at(lite_scopeOwned, lite_sIdxO, 327715)).f_initFlag;
                         break;
                     }
-                    lite_sIdxO = (lt_arg_left_328510 = lite_sIdxO, lt_arg_right_328510 = INT64_C(1), lt_checked_subtract(lt_arg_left_328510, lt_arg_right_328510, 328510));
+                    lite_sIdxO = (lt_arg_left_327807 = lite_sIdxO, lt_arg_right_327807 = INT64_C(1), lt_checked_subtract(lt_arg_left_327807, lt_arg_right_327807, 327807));
                 }
                 lt_str lite_dropPreStmt = ((!lt_text_eq(lite_owDropFn, LT_STR_SSO("", 0))) ? ((!lt_text_eq(lite_owInitFlag, LT_STR_SSO("", 0))) ? lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("if (", 4), lite_owInitFlag), LT_STR_SSO(") { ", 4)), lite_owDropFn), LT_STR_SSO("(&", 2)), (lite_item).f_runtime), LT_STR_SSO("); } ", 5)) : lite_concat(lite_concat(lite_concat(lite_owDropFn, LT_STR_SSO("(&", 2)), (lite_item).f_runtime), LT_STR_SSO("); ", 3))) : LT_STR_SSO("", 0));
                 (void)lite_dropPreStmt;
@@ -151283,9 +151309,9 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                 if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, INT64_C(0), LT_STR_SSO("/*@CBLK:", 8))) {
                     int64_t lite_endHdr = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("@*/", 3), INT64_C(8));
                     (void)lite_endHdr;
-                    lt_str lite_retVar = lt_text_slice(lite_code, INT64_C(8), lite_endHdr, 329004);
+                    lt_str lite_retVar = lt_text_slice(lite_code, INT64_C(8), lite_endHdr, 328301);
                     (void)lite_retVar;
-                    lt_str lite_blkBody = lt_text_slice(lite_code, (lt_arg_left_329067 = lite_endHdr, lt_arg_right_329067 = INT64_C(3), lt_checked_add(lt_arg_left_329067, lt_arg_right_329067, 329067)), lt_text_length(lite_code), 329054);
+                    lt_str lite_blkBody = lt_text_slice(lite_code, (lt_arg_left_328364 = lite_endHdr, lt_arg_right_328364 = INT64_C(3), lt_checked_add(lt_arg_left_328364, lt_arg_right_328364, 328364)), lt_text_length(lite_code), 328351);
                     (void)lite_blkBody;
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_indent, LT_STR_SSO("{ ", 2)), lite_blkBody), LT_STR_SSO(" ", 1)), lite_dropPreStmt), (lite_item).f_runtime), LT_STR_SSO(" = ", 3)), lite_retVar), LT_STR_SSO(";", 1)), lite_setFlagStmt), LT_STR_SSO(" }", 2))));
                 } else if (!lt_text_eq(lite_owDropFn, LT_STR_SSO("", 0))) {
@@ -151302,16 +151328,16 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                     (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_retDropsBuf, lite_allDrop));
                     (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_retDropsBuf, LT_STR_SSO(" ", 1)));
                 }
-                int64_t lite_lrIdx = (lt_arg_left_329805 = lt_list_str_len(lite_loopSeqReleases), lt_arg_right_329805 = INT64_C(1), lt_checked_subtract(lt_arg_left_329805, lt_arg_right_329805, 329805));
+                int64_t lite_lrIdx = (lt_arg_left_329102 = lt_list_str_len(lite_loopSeqReleases), lt_arg_right_329102 = INT64_C(1), lt_checked_subtract(lt_arg_left_329102, lt_arg_right_329102, 329102));
                 (void)lite_lrIdx;
                 while ((lite_lrIdx) >= (INT64_C(0))) {
-                    lt_str lite_rel = lt_list_str_at(lite_loopSeqReleases, lite_lrIdx, 329879);
+                    lt_str lite_rel = lt_list_str_at(lite_loopSeqReleases, lite_lrIdx, 329176);
                     (void)lite_rel;
                     if (!lt_text_eq(lite_rel, LT_STR_SSO("", 0))) {
                         (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_retDropsBuf, lite_rel));
                         (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_retDropsBuf, LT_STR_SSO(" ", 1)));
                     }
-                    lite_lrIdx = (lt_arg_left_330009 = lite_lrIdx, lt_arg_right_330009 = INT64_C(1), lt_checked_subtract(lt_arg_left_330009, lt_arg_right_330009, 330009));
+                    lite_lrIdx = (lt_arg_left_329306 = lite_lrIdx, lt_arg_right_329306 = INT64_C(1), lt_checked_subtract(lt_arg_left_329306, lt_arg_right_329306, 329306));
                 }
                 if (lite_hasScopeMark) {
                     (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_retDropsBuf, LT_STR_LIT("lt_vm_arena_rewind(&lt_tl_ctx.scope, lt_scope_mk); ", 51)));
@@ -151321,9 +151347,9 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                 if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, INT64_C(0), LT_STR_SSO("/*@CBLK:", 8))) {
                     int64_t lite_endHdr = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("@*/", 3), INT64_C(8));
                     (void)lite_endHdr;
-                    lt_str lite_retVar = lt_text_slice(lite_code, INT64_C(8), lite_endHdr, 330322);
+                    lt_str lite_retVar = lt_text_slice(lite_code, INT64_C(8), lite_endHdr, 329619);
                     (void)lite_retVar;
-                    lt_str lite_blkBody = lt_text_slice(lite_code, (lt_arg_left_330385 = lite_endHdr, lt_arg_right_330385 = INT64_C(3), lt_checked_add(lt_arg_left_330385, lt_arg_right_330385, 330385)), lt_text_length(lite_code), 330372);
+                    lt_str lite_blkBody = lt_text_slice(lite_code, (lt_arg_left_329682 = lite_endHdr, lt_arg_right_329682 = INT64_C(3), lt_checked_add(lt_arg_left_329682, lt_arg_right_329682, 329682)), lt_text_length(lite_code), 329669);
                     (void)lite_blkBody;
                     if (lt_text_eq(lite_fnResult, lt_m_lib_s_lite_s_compiler_s_frontend__VALUE_KIND_UNIT)) {
                         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_indent, LT_STR_SSO("{ ", 2)), lite_blkBody), (((!lt_text_eq(lite_retDrops, LT_STR_SSO("", 0))) ? lite_concat(LT_STR_SSO(" ", 1), lite_retDrops) : LT_STR_SSO("", 0)))), LT_STR_SSO(" } return;", 10))));
@@ -151362,9 +151388,9 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                 if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, INT64_C(0), LT_STR_SSO("/*@CBLK:", 8))) {
                     int64_t lite_endHdr = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("@*/", 3), INT64_C(8));
                     (void)lite_endHdr;
-                    lt_str lite_retVar = lt_text_slice(lite_code, INT64_C(8), lite_endHdr, 332093);
+                    lt_str lite_retVar = lt_text_slice(lite_code, INT64_C(8), lite_endHdr, 331390);
                     (void)lite_retVar;
-                    lt_str lite_blkBody = lt_text_slice(lite_code, (lt_arg_left_332156 = lite_endHdr, lt_arg_right_332156 = INT64_C(3), lt_checked_add(lt_arg_left_332156, lt_arg_right_332156, 332156)), lt_text_length(lite_code), 332143);
+                    lt_str lite_blkBody = lt_text_slice(lite_code, (lt_arg_left_331453 = lite_endHdr, lt_arg_right_331453 = INT64_C(3), lt_checked_add(lt_arg_left_331453, lt_arg_right_331453, 331453)), lt_text_length(lite_code), 331440);
                     (void)lite_blkBody;
                     if (((!lt_text_eq(lite_retVar, LT_STR_SSO("", 0))) && (!lt_text_eq(lite_retVar, LT_STR_SSO("0", 1))))) {
                         if (!lt_text_eq(lite_discardDropFn, LT_STR_SSO("", 0))) {
@@ -151381,7 +151407,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                     lt_str lite_trimmedCStmt = lt_fn_lib_s_type_s_string__tp_String_op_trim(lite_code);
                     (void)lite_trimmedCStmt;
                     if (lt_fn_lib_s_type_s_string__tp_String_op_endsWith(lite_trimmedCStmt, LT_STR_SSO("}", 1))) {
-                        lt_str lite_innerC = lt_fn_lib_s_type_s_string__tp_String_op_trim(lt_text_slice(lite_trimmedCStmt, INT64_C(12), (lt_arg_left_333060 = lt_text_length(lite_trimmedCStmt), lt_arg_right_333060 = INT64_C(1), lt_checked_subtract(lt_arg_left_333060, lt_arg_right_333060, 333060)), 333028));
+                        lt_str lite_innerC = lt_fn_lib_s_type_s_string__tp_String_op_trim(lt_text_slice(lite_trimmedCStmt, INT64_C(12), (lt_arg_left_332357 = lt_text_length(lite_trimmedCStmt), lt_arg_right_332357 = INT64_C(1), lt_checked_subtract(lt_arg_left_332357, lt_arg_right_332357, 332357)), 332325));
                         (void)lite_innerC;
                         if (((((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_innerC, INT64_C(0), LT_STR_SSO("for (", 5))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_innerC, INT64_C(0), LT_STR_SSO("while (", 7))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_innerC, INT64_C(0), LT_STR_SSO("if (", 4))))) {
                             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_indent, lite_innerC)));
@@ -151398,7 +151424,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_indent, LT_STR_LIT("fprintf(stderr, \"unreachable loop completion\\n\");", 49))));
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_indent, LT_STR_SSO("exit(1);", 8))));
             } else if (((((lite_item).f_kind) == (34)) || (((lite_item).f_kind) == (35)))) {
-                int64_t lite_topLD = (((lt_list_i64_len(lite_loopOwnedDepths)) > (INT64_C(0))) ? lt_list_i64_at(lite_loopOwnedDepths, (lt_arg_left_333883 = lt_list_i64_len(lite_loopOwnedDepths), lt_arg_right_333883 = INT64_C(1), lt_checked_subtract(lt_arg_left_333883, lt_arg_right_333883, 333883)), 333858) : lite_blockDepth);
+                int64_t lite_topLD = (((lt_list_i64_len(lite_loopOwnedDepths)) > (INT64_C(0))) ? lt_list_i64_at(lite_loopOwnedDepths, (lt_arg_left_333180 = lt_list_i64_len(lite_loopOwnedDepths), lt_arg_right_333180 = INT64_C(1), lt_checked_subtract(lt_arg_left_333180, lt_arg_right_333180, 333180)), 333155) : lite_blockDepth);
                 (void)lite_topLD;
                 lt_str lite_bDrop = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__buildScopeDropStmt(&(lite_scopeOwned), lite_topLD);
                 (void)lite_bDrop;
@@ -151410,7 +151436,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
             } else if (((lite_item).f_kind) == (38)) {
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_indent, LT_STR_SSO("{", 1))));
                 lite_indent = lite_concat(lite_indent, LT_STR_SSO("    ", 4));
-                lite_blockDepth = (lt_arg_left_334401 = lite_blockDepth, lt_arg_right_334401 = INT64_C(1), lt_checked_add(lt_arg_left_334401, lt_arg_right_334401, 334401));
+                lite_blockDepth = (lt_arg_left_333698 = lite_blockDepth, lt_arg_right_333698 = INT64_C(1), lt_checked_add(lt_arg_left_333698, lt_arg_right_333698, 333698));
             } else if (((lite_item).f_kind) == (40)) {
                 lt_s_750445577_896565935 lite_cSplit = lt_fn_lib_s_lite_s_compiler_s_frontend__cSplitBlkExpr(lite_code);
                 (void)lite_cSplit;
@@ -151420,17 +151446,17 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_indent, (lite_cSplit).f_blkBody)));
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_indent, LT_STR_SSO("if (", 4)), (lite_cSplit).f_retVar), LT_STR_SSO(") {", 3))));
                     lite_indent = lite_concat(lite_indent, LT_STR_SSO("    ", 4));
-                    lite_blockDepth = (lt_arg_left_334801 = lite_blockDepth, lt_arg_right_334801 = INT64_C(1), lt_checked_add(lt_arg_left_334801, lt_arg_right_334801, 334801));
+                    lite_blockDepth = (lt_arg_left_334098 = lite_blockDepth, lt_arg_right_334098 = INT64_C(1), lt_checked_add(lt_arg_left_334098, lt_arg_right_334098, 334098));
                     (void)(lt_list_i64_push_back(&lite_ifExtraCloses, INT64_C(1)));
                 } else {
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_indent, LT_STR_SSO("if (", 4)), lite_code), LT_STR_SSO(") {", 3))));
                     lite_indent = lite_concat(lite_indent, LT_STR_SSO("    ", 4));
-                    lite_blockDepth = (lt_arg_left_335013 = lite_blockDepth, lt_arg_right_335013 = INT64_C(1), lt_checked_add(lt_arg_left_335013, lt_arg_right_335013, 335013));
+                    lite_blockDepth = (lt_arg_left_334310 = lite_blockDepth, lt_arg_right_334310 = INT64_C(1), lt_checked_add(lt_arg_left_334310, lt_arg_right_334310, 334310));
                     (void)(lt_list_i64_push_back(&lite_ifExtraCloses, INT64_C(0)));
                 }
             } else if (((lite_item).f_kind) == (42)) {
-                while ((((lt_list_lt_s_648908744_23229336_len(lite_scopeOwned)) > (INT64_C(0))) && (((lt_list_lt_s_648908744_23229336_at(lite_scopeOwned, (lt_arg_left_335194 = lt_list_lt_s_648908744_23229336_len(lite_scopeOwned), lt_arg_right_335194 = INT64_C(1), lt_checked_subtract(lt_arg_left_335194, lt_arg_right_335194, 335194)), 335174)).f_depth) >= (lite_blockDepth)))) {
-                    lt_s_648908744_23229336 lite_popped = lt_list_lt_s_648908744_23229336_pop_back(&lite_scopeOwned, 335262);
+                while ((((lt_list_lt_s_648908744_23229336_len(lite_scopeOwned)) > (INT64_C(0))) && (((lt_list_lt_s_648908744_23229336_at(lite_scopeOwned, (lt_arg_left_334491 = lt_list_lt_s_648908744_23229336_len(lite_scopeOwned), lt_arg_right_334491 = INT64_C(1), lt_checked_subtract(lt_arg_left_334491, lt_arg_right_334491, 334491)), 334471)).f_depth) >= (lite_blockDepth)))) {
+                    lt_s_648908744_23229336 lite_popped = lt_list_lt_s_648908744_23229336_pop_back(&lite_scopeOwned, 334559);
                     (void)lite_popped;
                     lt_str lite_dFn = lt_fn_lib_s_lite_s_compiler_s_frontend__cDropFnForKind((lite_popped).f_kind);
                     (void)lite_dFn;
@@ -151446,8 +151472,8 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_indent, LT_STR_SSO("} else {", 8))));
                 lite_indent = lite_concat(lite_indent, LT_STR_SSO("    ", 4));
             } else if (((lite_item).f_kind) == (41)) {
-                while ((((lt_list_lt_s_648908744_23229336_len(lite_scopeOwned)) > (INT64_C(0))) && (((lt_list_lt_s_648908744_23229336_at(lite_scopeOwned, (lt_arg_left_335876 = lt_list_lt_s_648908744_23229336_len(lite_scopeOwned), lt_arg_right_335876 = INT64_C(1), lt_checked_subtract(lt_arg_left_335876, lt_arg_right_335876, 335876)), 335856)).f_depth) >= (lite_blockDepth)))) {
-                    lt_s_648908744_23229336 lite_popped = lt_list_lt_s_648908744_23229336_pop_back(&lite_scopeOwned, 335944);
+                while ((((lt_list_lt_s_648908744_23229336_len(lite_scopeOwned)) > (INT64_C(0))) && (((lt_list_lt_s_648908744_23229336_at(lite_scopeOwned, (lt_arg_left_335173 = lt_list_lt_s_648908744_23229336_len(lite_scopeOwned), lt_arg_right_335173 = INT64_C(1), lt_checked_subtract(lt_arg_left_335173, lt_arg_right_335173, 335173)), 335153)).f_depth) >= (lite_blockDepth)))) {
+                    lt_s_648908744_23229336 lite_popped = lt_list_lt_s_648908744_23229336_pop_back(&lite_scopeOwned, 335241);
                     (void)lite_popped;
                     lt_str lite_dFn = lt_fn_lib_s_lite_s_compiler_s_frontend__cDropFnForKind((lite_popped).f_kind);
                     (void)lite_dFn;
@@ -151468,16 +151494,16 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_indent, (lite_cSplit).f_blkBody)));
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_indent, LT_STR_SSO("if (", 4)), (lite_cSplit).f_retVar), LT_STR_SSO(") {", 3))));
                     lite_indent = lite_concat(lite_indent, LT_STR_SSO("    ", 4));
-                    int64_t lite_prevEx = (((lt_list_i64_len(lite_ifExtraCloses)) > (INT64_C(0))) ? lt_list_i64_pop_back(&lite_ifExtraCloses, 336762) : INT64_C(0));
+                    int64_t lite_prevEx = (((lt_list_i64_len(lite_ifExtraCloses)) > (INT64_C(0))) ? lt_list_i64_pop_back(&lite_ifExtraCloses, 336059) : INT64_C(0));
                     (void)lite_prevEx;
-                    (void)(lt_list_i64_push_back(&lite_ifExtraCloses, (lt_arg_left_336836 = lite_prevEx, lt_arg_right_336836 = INT64_C(1), lt_checked_add(lt_arg_left_336836, lt_arg_right_336836, 336836))));
+                    (void)(lt_list_i64_push_back(&lite_ifExtraCloses, (lt_arg_left_336133 = lite_prevEx, lt_arg_right_336133 = INT64_C(1), lt_checked_add(lt_arg_left_336133, lt_arg_right_336133, 336133))));
                 } else {
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_indent, LT_STR_SSO("} else if (", 11)), lite_code), LT_STR_SSO(") {", 3))));
                     lite_indent = lite_concat(lite_indent, LT_STR_SSO("    ", 4));
                 }
             } else if (((((lite_item).f_kind) == (43)) || (((lite_item).f_kind) == (39)))) {
-                while ((((lt_list_lt_s_648908744_23229336_len(lite_scopeOwned)) > (INT64_C(0))) && (((lt_list_lt_s_648908744_23229336_at(lite_scopeOwned, (lt_arg_left_337125 = lt_list_lt_s_648908744_23229336_len(lite_scopeOwned), lt_arg_right_337125 = INT64_C(1), lt_checked_subtract(lt_arg_left_337125, lt_arg_right_337125, 337125)), 337105)).f_depth) >= (lite_blockDepth)))) {
-                    lt_s_648908744_23229336 lite_popped = lt_list_lt_s_648908744_23229336_pop_back(&lite_scopeOwned, 337193);
+                while ((((lt_list_lt_s_648908744_23229336_len(lite_scopeOwned)) > (INT64_C(0))) && (((lt_list_lt_s_648908744_23229336_at(lite_scopeOwned, (lt_arg_left_336422 = lt_list_lt_s_648908744_23229336_len(lite_scopeOwned), lt_arg_right_336422 = INT64_C(1), lt_checked_subtract(lt_arg_left_336422, lt_arg_right_336422, 336422)), 336402)).f_depth) >= (lite_blockDepth)))) {
+                    lt_s_648908744_23229336 lite_popped = lt_list_lt_s_648908744_23229336_pop_back(&lite_scopeOwned, 336490);
                     (void)lite_popped;
                     lt_str lite_dFn = lt_fn_lib_s_lite_s_compiler_s_frontend__cDropFnForKind((lite_popped).f_kind);
                     (void)lite_dFn;
@@ -151492,18 +151518,18 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                 lite_indent = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__dedent(lite_indent);
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_indent, LT_STR_SSO("}", 1))));
                 if (((lite_item).f_kind) == (43)) {
-                    int64_t lite_extraClose = (((lt_list_i64_len(lite_ifExtraCloses)) > (INT64_C(0))) ? lt_list_i64_pop_back(&lite_ifExtraCloses, 337762) : INT64_C(0));
+                    int64_t lite_extraClose = (((lt_list_i64_len(lite_ifExtraCloses)) > (INT64_C(0))) ? lt_list_i64_pop_back(&lite_ifExtraCloses, 337059) : INT64_C(0));
                     (void)lite_extraClose;
                     int64_t lite_ec = INT64_C(0);
                     (void)lite_ec;
                     while ((lite_ec) < (lite_extraClose)) {
                         lite_indent = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__dedent(lite_indent);
                         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_indent, LT_STR_SSO("}", 1))));
-                        lite_ec = (lt_arg_left_337970 = lite_ec, lt_arg_right_337970 = INT64_C(1), lt_checked_add(lt_arg_left_337970, lt_arg_right_337970, 337970));
+                        lite_ec = (lt_arg_left_337267 = lite_ec, lt_arg_right_337267 = INT64_C(1), lt_checked_add(lt_arg_left_337267, lt_arg_right_337267, 337267));
                     }
                 }
                 if ((lite_blockDepth) > (INT64_C(0))) {
-                    lite_blockDepth = (lt_arg_left_338063 = lite_blockDepth, lt_arg_right_338063 = INT64_C(1), lt_checked_subtract(lt_arg_left_338063, lt_arg_right_338063, 338063));
+                    lite_blockDepth = (lt_arg_left_337360 = lite_blockDepth, lt_arg_right_337360 = INT64_C(1), lt_checked_subtract(lt_arg_left_337360, lt_arg_right_337360, 337360));
                 }
             } else if (((lite_item).f_kind) == (44)) {
                 lt_s_750445577_896565935 lite_cSplit = lt_fn_lib_s_lite_s_compiler_s_frontend__cSplitBlkExpr(lite_code);
@@ -151518,20 +151544,20 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_indent, LT_STR_SSO("while (", 7)), lite_condition), LT_STR_SSO(") {", 3))));
                     lite_indent = lite_concat(lite_indent, LT_STR_SSO("    ", 4));
                 }
-                lite_blockDepth = (lt_arg_left_338632 = lite_blockDepth, lt_arg_right_338632 = INT64_C(1), lt_checked_add(lt_arg_left_338632, lt_arg_right_338632, 338632));
+                lite_blockDepth = (lt_arg_left_337929 = lite_blockDepth, lt_arg_right_337929 = INT64_C(1), lt_checked_add(lt_arg_left_337929, lt_arg_right_337929, 337929));
                 (void)(lt_list_i64_push_back(&lite_loopSeqFlags, INT64_C(0)));
                 (void)(lt_list_str_push_back(&lite_loopSeqReleases, LT_STR_SSO("", 0)));
                 (void)(lt_list_i64_push_back(&lite_loopOwnedDepths, lite_blockDepth));
             } else if (((lite_item).f_kind) == (45)) {
                 lt_str lite_seqId = lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_seqLoopId);
                 (void)lite_seqId;
-                lite_seqLoopId = (lt_arg_left_338896 = lite_seqLoopId, lt_arg_right_338896 = INT64_C(1), lt_checked_add(lt_arg_left_338896, lt_arg_right_338896, 338896));
+                lite_seqLoopId = (lt_arg_left_338193 = lite_seqLoopId, lt_arg_right_338193 = INT64_C(1), lt_checked_add(lt_arg_left_338193, lt_arg_right_338193, 338193));
                 if (((((lite_item).f_intValue) == (INT64_C(2))) || (((lite_item).f_intValue) == (INT64_C(3))))) {
                     int64_t lite_nl = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("\n", 1), INT64_C(0));
                     (void)lite_nl;
-                    lt_str lite_rStart = (((lite_nl) >= (INT64_C(0))) ? lt_text_slice(lite_code, INT64_C(0), lite_nl, 339048) : LT_STR_SSO("0", 1));
+                    lt_str lite_rStart = (((lite_nl) >= (INT64_C(0))) ? lt_text_slice(lite_code, INT64_C(0), lite_nl, 338345) : LT_STR_SSO("0", 1));
                     (void)lite_rStart;
-                    lt_str lite_rEnd = (((lite_nl) >= (INT64_C(0))) ? lt_text_slice(lite_code, (lt_arg_left_339128 = lite_nl, lt_arg_right_339128 = INT64_C(1), lt_checked_add(lt_arg_left_339128, lt_arg_right_339128, 339128)), lt_text_length(lite_code), 339119) : LT_STR_SSO("0", 1));
+                    lt_str lite_rEnd = (((lite_nl) >= (INT64_C(0))) ? lt_text_slice(lite_code, (lt_arg_left_338425 = lite_nl, lt_arg_right_338425 = INT64_C(1), lt_checked_add(lt_arg_left_338425, lt_arg_right_338425, 338425)), lt_text_length(lite_code), 338416) : LT_STR_SSO("0", 1));
                     (void)lite_rEnd;
                     lt_str lite_rOp = ((((lite_item).f_intValue) == (INT64_C(3))) ? LT_STR_SSO("<=", 2) : LT_STR_SSO("<", 1));
                     (void)lite_rOp;
@@ -151547,14 +151573,14 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_indent, LT_STR_SSO("        (void)", 14)), (lite_item).f_runtime), LT_STR_SSO(";", 1))));
                     }
                     lite_indent = lite_concat(lite_indent, LT_STR_SSO("        ", 8));
-                    lite_blockDepth = (lt_arg_left_339912 = lite_blockDepth, lt_arg_right_339912 = INT64_C(1), lt_checked_add(lt_arg_left_339912, lt_arg_right_339912, 339912));
+                    lite_blockDepth = (lt_arg_left_339209 = lite_blockDepth, lt_arg_right_339209 = INT64_C(1), lt_checked_add(lt_arg_left_339209, lt_arg_right_339209, 339209));
                     (void)(lt_list_i64_push_back(&lite_loopSeqFlags, INT64_C(1)));
                     (void)(lt_list_str_push_back(&lite_loopSeqReleases, LT_STR_SSO("", 0)));
                     (void)(lt_list_i64_push_back(&lite_loopOwnedDepths, lite_blockDepth));
                 } else if (((lite_item).f_intValue) == (INT64_C(4))) {
                     lt_list_str lite_annots = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__extractCTypeAnnotations((lite_item).f_code);
                     (void)lite_annots;
-                    lt_str lite_mapKind = (((((lt_list_str_len(lite_annots)) > (INT64_C(0))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lt_list_str_at(lite_annots, INT64_C(0), 340346), INT64_C(0), LT_STR_SSO("T:", 2))))) ? lt_text_slice(lt_list_str_at(lite_annots, INT64_C(0), 340380), INT64_C(2), lt_text_length(lt_list_str_at(lite_annots, INT64_C(0), 340399)), 340383) : LT_STR_SSO("", 0));
+                    lt_str lite_mapKind = (((((lt_list_str_len(lite_annots)) > (INT64_C(0))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lt_list_str_at(lite_annots, INT64_C(0), 339643), INT64_C(0), LT_STR_SSO("T:", 2))))) ? lt_text_slice(lt_list_str_at(lite_annots, INT64_C(0), 339677), INT64_C(2), lt_text_length(lt_list_str_at(lite_annots, INT64_C(0), 339696)), 339680) : LT_STR_SSO("", 0));
                     (void)lite_mapKind;
                     lt_str lite_mTag = lt_fn_lib_s_lite_s_compiler_s_frontend__cMapTag(lite_mapKind);
                     (void)lite_mTag;
@@ -151575,7 +151601,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_indent, LT_STR_SSO("        (void)", 14)), (lite_item).f_runtime), LT_STR_SSO(";", 1))));
                     }
                     lite_indent = lite_concat(lite_indent, LT_STR_SSO("        ", 8));
-                    lite_blockDepth = (lt_arg_left_341582 = lite_blockDepth, lt_arg_right_341582 = INT64_C(1), lt_checked_add(lt_arg_left_341582, lt_arg_right_341582, 341582));
+                    lite_blockDepth = (lt_arg_left_340879 = lite_blockDepth, lt_arg_right_340879 = INT64_C(1), lt_checked_add(lt_arg_left_340879, lt_arg_right_340879, 340879));
                     (void)(lt_list_i64_push_back(&lite_loopSeqFlags, INT64_C(1)));
                     (void)(lt_list_str_push_back(&lite_loopSeqReleases, lite_concat(lite_concat(lite_concat(lite_mTag, LT_STR_SSO("_drop(&", 7)), lite_seqVar), LT_STR_SSO(");", 2))));
                     (void)(lt_list_i64_push_back(&lite_loopOwnedDepths, lite_blockDepth));
@@ -151598,14 +151624,14 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_indent, LT_STR_SSO("        (void)", 14)), (lite_item).f_runtime), LT_STR_SSO(";", 1))));
                     }
                     lite_indent = lite_concat(lite_indent, LT_STR_SSO("        ", 8));
-                    lite_blockDepth = (lt_arg_left_342912 = lite_blockDepth, lt_arg_right_342912 = INT64_C(1), lt_checked_add(lt_arg_left_342912, lt_arg_right_342912, 342912));
+                    lite_blockDepth = (lt_arg_left_342209 = lite_blockDepth, lt_arg_right_342209 = INT64_C(1), lt_checked_add(lt_arg_left_342209, lt_arg_right_342209, 342209));
                     (void)(lt_list_i64_push_back(&lite_loopSeqFlags, INT64_C(1)));
                     (void)(lt_list_str_push_back(&lite_loopSeqReleases, lite_concat(lite_concat(lite_concat(lite_sTag, LT_STR_SSO("_drop(&", 7)), lite_seqVar), LT_STR_SSO(");", 2))));
                     (void)(lt_list_i64_push_back(&lite_loopOwnedDepths, lite_blockDepth));
                 } else if (((lite_item).f_intValue) == (INT64_C(6))) {
                     lt_list_str lite_annotsA = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__extractCTypeAnnotations((lite_item).f_code);
                     (void)lite_annotsA;
-                    lt_str lite_arrKind = (((((lt_list_str_len(lite_annotsA)) > (INT64_C(0))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lt_list_str_at(lite_annotsA, INT64_C(0), 343384), INT64_C(0), LT_STR_SSO("T:", 2))))) ? lt_text_slice(lt_list_str_at(lite_annotsA, INT64_C(0), 343419), INT64_C(2), lt_text_length(lt_list_str_at(lite_annotsA, INT64_C(0), 343439)), 343422) : LT_STR_SSO("", 0));
+                    lt_str lite_arrKind = (((((lt_list_str_len(lite_annotsA)) > (INT64_C(0))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lt_list_str_at(lite_annotsA, INT64_C(0), 342681), INT64_C(0), LT_STR_SSO("T:", 2))))) ? lt_text_slice(lt_list_str_at(lite_annotsA, INT64_C(0), 342716), INT64_C(2), lt_text_length(lt_list_str_at(lite_annotsA, INT64_C(0), 342736)), 342719) : LT_STR_SSO("", 0));
                     (void)lite_arrKind;
                     lt_str lite_aTag = lt_fn_lib_s_lite_s_compiler_s_frontend__cArrayTag(lite_arrKind);
                     (void)lite_aTag;
@@ -151626,7 +151652,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_indent, LT_STR_SSO("        (void)", 14)), (lite_item).f_runtime), LT_STR_SSO(";", 1))));
                     }
                     lite_indent = lite_concat(lite_indent, LT_STR_SSO("        ", 8));
-                    lite_blockDepth = (lt_arg_left_344599 = lite_blockDepth, lt_arg_right_344599 = INT64_C(1), lt_checked_add(lt_arg_left_344599, lt_arg_right_344599, 344599));
+                    lite_blockDepth = (lt_arg_left_343896 = lite_blockDepth, lt_arg_right_343896 = INT64_C(1), lt_checked_add(lt_arg_left_343896, lt_arg_right_343896, 343896));
                     (void)(lt_list_i64_push_back(&lite_loopSeqFlags, INT64_C(1)));
                     (void)(lt_list_str_push_back(&lite_loopSeqReleases, LT_STR_SSO("", 0)));
                     (void)(lt_list_i64_push_back(&lite_loopOwnedDepths, lite_blockDepth));
@@ -151634,7 +151660,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                 } else if (((lite_item).f_intValue) == (INT64_C(7))) {
                     lt_list_str lite_annotsS = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__extractCTypeAnnotations((lite_item).f_code);
                     (void)lite_annotsS;
-                    lt_str lite_sliceKind = (((((lt_list_str_len(lite_annotsS)) > (INT64_C(0))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lt_list_str_at(lite_annotsS, INT64_C(0), 345039), INT64_C(0), LT_STR_SSO("T:", 2))))) ? lt_text_slice(lt_list_str_at(lite_annotsS, INT64_C(0), 345074), INT64_C(2), lt_text_length(lt_list_str_at(lite_annotsS, INT64_C(0), 345094)), 345077) : LT_STR_SSO("", 0));
+                    lt_str lite_sliceKind = (((((lt_list_str_len(lite_annotsS)) > (INT64_C(0))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lt_list_str_at(lite_annotsS, INT64_C(0), 344336), INT64_C(0), LT_STR_SSO("T:", 2))))) ? lt_text_slice(lt_list_str_at(lite_annotsS, INT64_C(0), 344371), INT64_C(2), lt_text_length(lt_list_str_at(lite_annotsS, INT64_C(0), 344391)), 344374) : LT_STR_SSO("", 0));
                     (void)lite_sliceKind;
                     lt_str lite_vTag = lt_fn_lib_s_lite_s_compiler_s_frontend__cSliceTag(lite_sliceKind);
                     (void)lite_vTag;
@@ -151647,13 +151673,13 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                         lt_str lt_cval_440;
                         if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, INT64_C(0), LT_STR_SSO("/*@T:", 5))) {
                             {
-                                lt_str lt_blk_345331;
+                                lt_str lt_blk_344628;
                                 {
                                     int64_t lite_eTag = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("@*/", 3), INT64_C(5));
                                     (void)lite_eTag;
-                                    lt_blk_345331 = (((lite_eTag) >= (INT64_C(0))) ? lt_text_slice(lite_code, (lt_arg_left_345436 = lite_eTag, lt_arg_right_345436 = INT64_C(3), lt_checked_add(lt_arg_left_345436, lt_arg_right_345436, 345436)), lt_text_length(lite_code), 345425) : lite_code);
+                                    lt_blk_344628 = (((lite_eTag) >= (INT64_C(0))) ? lt_text_slice(lite_code, (lt_arg_left_344733 = lite_eTag, lt_arg_right_344733 = INT64_C(3), lt_checked_add(lt_arg_left_344733, lt_arg_right_344733, 344733)), lt_text_length(lite_code), 344722) : lite_code);
                                 }
-                                lt_cval_440 = lt_blk_345331;
+                                lt_cval_440 = lt_blk_344628;
                             }
                         } else {
                             lt_cval_440 = lite_code;
@@ -151671,7 +151697,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_indent, LT_STR_SSO("        (void)", 14)), (lite_item).f_runtime), LT_STR_SSO(";", 1))));
                     }
                     lite_indent = lite_concat(lite_indent, LT_STR_SSO("        ", 8));
-                    lite_blockDepth = (lt_arg_left_346507 = lite_blockDepth, lt_arg_right_346507 = INT64_C(1), lt_checked_add(lt_arg_left_346507, lt_arg_right_346507, 346507));
+                    lite_blockDepth = (lt_arg_left_345804 = lite_blockDepth, lt_arg_right_345804 = INT64_C(1), lt_checked_add(lt_arg_left_345804, lt_arg_right_345804, 345804));
                     (void)(lt_list_i64_push_back(&lite_loopSeqFlags, INT64_C(1)));
                     (void)(lt_list_str_push_back(&lite_loopSeqReleases, LT_STR_SSO("", 0)));
                     (void)(lt_list_i64_push_back(&lite_loopOwnedDepths, lite_blockDepth));
@@ -151679,9 +151705,9 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                 } else if (((lite_item).f_intValue) == (INT64_C(8))) {
                     lt_list_str lite_annotsI = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__extractCTypeAnnotations((lite_item).f_code);
                     (void)lite_annotsI;
-                    lt_str lite_iterKind = (((((lt_list_str_len(lite_annotsI)) > (INT64_C(0))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lt_list_str_at(lite_annotsI, INT64_C(0), 346980), INT64_C(0), LT_STR_SSO("T:", 2))))) ? lt_text_slice(lt_list_str_at(lite_annotsI, INT64_C(0), 347015), INT64_C(2), lt_text_length(lt_list_str_at(lite_annotsI, INT64_C(0), 347035)), 347018) : LT_STR_SSO("", 0));
+                    lt_str lite_iterKind = (((((lt_list_str_len(lite_annotsI)) > (INT64_C(0))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lt_list_str_at(lite_annotsI, INT64_C(0), 346277), INT64_C(0), LT_STR_SSO("T:", 2))))) ? lt_text_slice(lt_list_str_at(lite_annotsI, INT64_C(0), 346312), INT64_C(2), lt_text_length(lt_list_str_at(lite_annotsI, INT64_C(0), 346332)), 346315) : LT_STR_SSO("", 0));
                     (void)lite_iterKind;
-                    lt_str lite_optKind = (((((lt_list_str_len(lite_annotsI)) > (INT64_C(1))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lt_list_str_at(lite_annotsI, INT64_C(1), 347126), INT64_C(0), LT_STR_SSO("T:", 2))))) ? lt_text_slice(lt_list_str_at(lite_annotsI, INT64_C(1), 347161), INT64_C(2), lt_text_length(lt_list_str_at(lite_annotsI, INT64_C(1), 347181)), 347164) : LT_STR_SSO("", 0));
+                    lt_str lite_optKind = (((((lt_list_str_len(lite_annotsI)) > (INT64_C(1))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lt_list_str_at(lite_annotsI, INT64_C(1), 346423), INT64_C(0), LT_STR_SSO("T:", 2))))) ? lt_text_slice(lt_list_str_at(lite_annotsI, INT64_C(1), 346458), INT64_C(2), lt_text_length(lt_list_str_at(lite_annotsI, INT64_C(1), 346478)), 346461) : LT_STR_SSO("", 0));
                     (void)lite_optKind;
                     lt_str lite_payloadStr = lite_code;
                     (void)lite_payloadStr;
@@ -151691,17 +151717,17 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                         if ((lite_eT) < (INT64_C(0))) {
                             break;
                         }
-                        lite_payloadStr = lt_text_slice(lite_payloadStr, (lt_arg_left_347458 = lite_eT, lt_arg_right_347458 = INT64_C(3), lt_checked_add(lt_arg_left_347458, lt_arg_right_347458, 347458)), lt_text_length(lite_payloadStr), 347449);
+                        lite_payloadStr = lt_text_slice(lite_payloadStr, (lt_arg_left_346755 = lite_eT, lt_arg_right_346755 = INT64_C(3), lt_checked_add(lt_arg_left_346755, lt_arg_right_346755, 346755)), lt_text_length(lite_payloadStr), 346746);
                     }
                     lt_list_str lite_iParts = lt_fn_lib_s_type_s_string__tp_String_op_split(lite_payloadStr, LT_STR_SSO("\n", 1));
                     (void)lite_iParts;
-                    lt_str lite_nextRt = (((lt_list_str_len(lite_iParts)) > (INT64_C(0))) ? lt_list_str_at(lite_iParts, INT64_C(0), 347611) : LT_STR_SSO("", 0));
+                    lt_str lite_nextRt = (((lt_list_str_len(lite_iParts)) > (INT64_C(0))) ? lt_list_str_at(lite_iParts, INT64_C(0), 346908) : LT_STR_SSO("", 0));
                     (void)lite_nextRt;
-                    lt_str lite_preStmts = (((lt_list_str_len(lite_iParts)) > (INT64_C(1))) ? lt_list_str_at(lite_iParts, INT64_C(1), 347689) : LT_STR_SSO("", 0));
+                    lt_str lite_preStmts = (((lt_list_str_len(lite_iParts)) > (INT64_C(1))) ? lt_list_str_at(lite_iParts, INT64_C(1), 346986) : LT_STR_SSO("", 0));
                     (void)lite_preStmts;
-                    lt_str lite_iterInit = (((lt_list_str_len(lite_iParts)) > (INT64_C(2))) ? lt_list_str_at(lite_iParts, INT64_C(2), 347767) : LT_STR_SSO("", 0));
+                    lt_str lite_iterInit = (((lt_list_str_len(lite_iParts)) > (INT64_C(2))) ? lt_list_str_at(lite_iParts, INT64_C(2), 347064) : LT_STR_SSO("", 0));
                     (void)lite_iterInit;
-                    lt_str lite_postDrops = (((lt_list_str_len(lite_iParts)) > (INT64_C(3))) ? lt_list_str_at(lite_iParts, INT64_C(3), 347846) : LT_STR_SSO("", 0));
+                    lt_str lite_postDrops = (((lt_list_str_len(lite_iParts)) > (INT64_C(3))) ? lt_list_str_at(lite_iParts, INT64_C(3), 347143) : LT_STR_SSO("", 0));
                     (void)lite_postDrops;
                     lt_str lite_seqVar = lite_concat(LT_STR_SSO("lt_seq_", 7), lite_seqId);
                     (void)lite_seqVar;
@@ -151738,7 +151764,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_indent, LT_STR_SSO("        (void)", 14)), (lite_item).f_runtime), LT_STR_SSO(";", 1))));
                     }
                     lite_indent = lite_concat(lite_indent, LT_STR_SSO("        ", 8));
-                    lite_blockDepth = (lt_arg_left_349469 = lite_blockDepth, lt_arg_right_349469 = INT64_C(1), lt_checked_add(lt_arg_left_349469, lt_arg_right_349469, 349469));
+                    lite_blockDepth = (lt_arg_left_348766 = lite_blockDepth, lt_arg_right_348766 = INT64_C(1), lt_checked_add(lt_arg_left_348766, lt_arg_right_348766, 348766));
                     (void)(lt_list_i64_push_back(&lite_loopSeqFlags, INT64_C(1)));
                     lt_str lite_relStr = ((((!lt_text_eq(lite_optDrop, LT_STR_SSO("", 0))) && (!lt_text_eq(lite_itDrop, LT_STR_SSO("", 0))))) ? lite_concat(lite_concat(lite_optDrop, LT_STR_SSO(" ", 1)), lite_itDrop) : ((!lt_text_eq(lite_optDrop, LT_STR_SSO("", 0))) ? lite_optDrop : lite_itDrop));
                     (void)lite_relStr;
@@ -151768,14 +151794,14 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_indent, LT_STR_SSO("        (void)", 14)), (lite_item).f_runtime), LT_STR_SSO(";", 1))));
                     }
                     lite_indent = lite_concat(lite_indent, LT_STR_SSO("        ", 8));
-                    lite_blockDepth = (lt_arg_left_350920 = lite_blockDepth, lt_arg_right_350920 = INT64_C(1), lt_checked_add(lt_arg_left_350920, lt_arg_right_350920, 350920));
+                    lite_blockDepth = (lt_arg_left_350217 = lite_blockDepth, lt_arg_right_350217 = INT64_C(1), lt_checked_add(lt_arg_left_350217, lt_arg_right_350217, 350217));
                     (void)(lt_list_i64_push_back(&lite_loopSeqFlags, INT64_C(1)));
                     (void)(lt_list_str_push_back(&lite_loopSeqReleases, ((lite_borrowImmutable) ? LT_STR_SSO("", 0) : lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("lt_list_", 8), lite_tag), LT_STR_SSO("_drop(&", 7)), lite_seqVar), LT_STR_SSO(");", 2)))));
                     (void)(lt_list_i64_push_back(&lite_loopOwnedDepths, lite_blockDepth));
                 }
             } else if (((lite_item).f_kind) == (46)) {
-                while ((((lt_list_lt_s_648908744_23229336_len(lite_scopeOwned)) > (INT64_C(0))) && (((lt_list_lt_s_648908744_23229336_at(lite_scopeOwned, (lt_arg_left_351288 = lt_list_lt_s_648908744_23229336_len(lite_scopeOwned), lt_arg_right_351288 = INT64_C(1), lt_checked_subtract(lt_arg_left_351288, lt_arg_right_351288, 351288)), 351268)).f_depth) >= (lite_blockDepth)))) {
-                    lt_s_648908744_23229336 lite_popped = lt_list_lt_s_648908744_23229336_pop_back(&lite_scopeOwned, 351356);
+                while ((((lt_list_lt_s_648908744_23229336_len(lite_scopeOwned)) > (INT64_C(0))) && (((lt_list_lt_s_648908744_23229336_at(lite_scopeOwned, (lt_arg_left_350585 = lt_list_lt_s_648908744_23229336_len(lite_scopeOwned), lt_arg_right_350585 = INT64_C(1), lt_checked_subtract(lt_arg_left_350585, lt_arg_right_350585, 350585)), 350565)).f_depth) >= (lite_blockDepth)))) {
+                    lt_s_648908744_23229336 lite_popped = lt_list_lt_s_648908744_23229336_pop_back(&lite_scopeOwned, 350653);
                     (void)lite_popped;
                     lt_str lite_dFn = lt_fn_lib_s_lite_s_compiler_s_frontend__cDropFnForKind((lite_popped).f_kind);
                     (void)lite_dFn;
@@ -151788,12 +151814,12 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                     }
                 }
                 if ((lt_list_i64_len(lite_loopOwnedDepths)) > (INT64_C(0))) {
-                    int64_t lite__lp = lt_list_i64_pop_back(&lite_loopOwnedDepths, 351809);
+                    int64_t lite__lp = lt_list_i64_pop_back(&lite_loopOwnedDepths, 351106);
                     (void)lite__lp;
                 }
-                bool lite_isSeqEnd = (((lt_list_i64_len(lite_loopSeqFlags)) > (INT64_C(0))) ? (lt_list_i64_pop_back(&lite_loopSeqFlags, 351894)) == (INT64_C(1)) : false);
+                bool lite_isSeqEnd = (((lt_list_i64_len(lite_loopSeqFlags)) > (INT64_C(0))) ? (lt_list_i64_pop_back(&lite_loopSeqFlags, 351191)) == (INT64_C(1)) : false);
                 (void)lite_isSeqEnd;
-                lt_str lite_relStmt = (((lt_list_str_len(lite_loopSeqReleases)) > (INT64_C(0))) ? lt_list_str_pop_back(&lite_loopSeqReleases, 352004) : LT_STR_SSO("", 0));
+                lt_str lite_relStmt = (((lt_list_str_len(lite_loopSeqReleases)) > (INT64_C(0))) ? lt_list_str_pop_back(&lite_loopSeqReleases, 351301) : LT_STR_SSO("", 0));
                 (void)lite_relStmt;
                 if (lite_isSeqEnd) {
                     lite_indent = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__dedent(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__dedent(lite_indent));
@@ -151807,7 +151833,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_indent, LT_STR_SSO("}", 1))));
                 }
                 if ((lite_blockDepth) > (INT64_C(0))) {
-                    lite_blockDepth = (lt_arg_left_352467 = lite_blockDepth, lt_arg_right_352467 = INT64_C(1), lt_checked_subtract(lt_arg_left_352467, lt_arg_right_352467, 352467));
+                    lite_blockDepth = (lt_arg_left_351764 = lite_blockDepth, lt_arg_right_351764 = INT64_C(1), lt_checked_subtract(lt_arg_left_351764, lt_arg_right_351764, 351764));
                 }
             } else if (((((lite_item).f_kind) == (47)) || (((lite_item).f_kind) == (48)))) {
                 if ((lite_count) == (INT64_C(1))) {
@@ -151816,7 +151842,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                     if (((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_firstCode, INT64_C(0), LT_STR_SSO("/*@CBLK:", 8))) || (!lt_text_eq(lite_oneDrop, LT_STR_SSO("", 0))))) {
                         lt_str lite_oneTemp = lite_concat(LT_STR_SSO("lt_output_", 10), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_tempIndex));
                         (void)lite_oneTemp;
-                        lite_tempIndex = (lt_arg_left_352868 = lite_tempIndex, lt_arg_right_352868 = INT64_C(1), lt_checked_add(lt_arg_left_352868, lt_arg_right_352868, 352868));
+                        lite_tempIndex = (lt_arg_left_352165 = lite_tempIndex, lt_arg_right_352165 = INT64_C(1), lt_checked_add(lt_arg_left_352165, lt_arg_right_352165, 352165));
                         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitOutputArgument(lite_firstKind, lite_firstCode, lite_oneTemp, lite_indent));
                         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outText(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outputWriteCode(lite_firstKind, ((((lt_text_eq(lite_firstKind, lt_m_lib_s_lite_s_compiler_s_frontend__VALUE_KIND_UNIT)) || (lt_text_eq(lite_firstKind, lt_m_lib_s_lite_s_compiler_s_frontend__VALUE_KIND_NEVER)))) ? LT_STR_SSO("0", 1) : lite_oneTemp), lite_indent, lite_failAction)));
                         if (!lt_text_eq(lite_oneDrop, LT_STR_SSO("", 0))) {
@@ -151827,17 +151853,17 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                     }
                 } else if ((lite_count) > (INT64_C(1))) {
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outText(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_writes))));
-                    int64_t lite_mdi = (lt_arg_left_353490 = lt_list_lt_s_661814753_341947235_len(lite_multiOutputDrops), lt_arg_right_353490 = INT64_C(1), lt_checked_subtract(lt_arg_left_353490, lt_arg_right_353490, 353490));
+                    int64_t lite_mdi = (lt_arg_left_352787 = lt_list_lt_s_661814753_341947235_len(lite_multiOutputDrops), lt_arg_right_352787 = INT64_C(1), lt_checked_subtract(lt_arg_left_352787, lt_arg_right_352787, 352787));
                     (void)lite_mdi;
                     while ((lite_mdi) >= (INT64_C(0))) {
-                        lt_s_661814753_341947235 lite_md = lt_list_lt_s_661814753_341947235_at(lite_multiOutputDrops, lite_mdi, 353570);
+                        lt_s_661814753_341947235 lite_md = lt_list_lt_s_661814753_341947235_at(lite_multiOutputDrops, lite_mdi, 352867);
                         (void)lite_md;
                         lt_str lite_mdDrop = lt_fn_lib_s_lite_s_compiler_s_frontend__cDropFnForKind((lite_md).f_kind);
                         (void)lite_mdDrop;
                         if (!lt_text_eq(lite_mdDrop, LT_STR_SSO("", 0))) {
                             (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(lite_indent, lite_mdDrop), LT_STR_SSO("(&", 2)), (lite_md).f_tmp), LT_STR_SSO(");", 2))));
                         }
-                        lite_mdi = (lt_arg_left_353760 = lite_mdi, lt_arg_right_353760 = INT64_C(1), lt_checked_subtract(lt_arg_left_353760, lt_arg_right_353760, 353760));
+                        lite_mdi = (lt_arg_left_353057 = lite_mdi, lt_arg_right_353057 = INT64_C(1), lt_checked_subtract(lt_arg_left_353057, lt_arg_right_353057, 353057));
                     }
                 }
                 if (((lite_item).f_kind) == (47)) {
@@ -151855,7 +151881,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                 } else {
                     if ((lite_count) == (INT64_C(1))) {
                         lite_firstTemp = lite_concat(LT_STR_SSO("lt_output_", 10), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_tempIndex));
-                        lite_tempIndex = (lt_arg_left_354339 = lite_tempIndex, lt_arg_right_354339 = INT64_C(1), lt_checked_add(lt_arg_left_354339, lt_arg_right_354339, 354339));
+                        lite_tempIndex = (lt_arg_left_353636 = lite_tempIndex, lt_arg_right_353636 = INT64_C(1), lt_checked_add(lt_arg_left_353636, lt_arg_right_353636, 353636));
                         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitOutputArgument(lite_firstKind, lite_firstCode, lite_firstTemp, lite_indent));
                         if ((((!(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCBorrowableCLval(lite_firstCode)))) && (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cDropFnForKind(lite_firstKind), LT_STR_SSO("", 0))))) {
                             (void)(lt_list_lt_s_661814753_341947235_push_back(&lite_multiOutputDrops, ((lt_s_661814753_341947235){ .f_tmp = lite_firstTemp, .f_kind = lite_firstKind })));
@@ -151865,7 +151891,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                     }
                     lt_str lite_temp = lite_concat(LT_STR_SSO("lt_output_", 10), lt_fn_lib_s_type_s_formattable__tp_SignedInt64_op_toText(lite_tempIndex));
                     (void)lite_temp;
-                    lite_tempIndex = (lt_arg_left_354997 = lite_tempIndex, lt_arg_right_354997 = INT64_C(1), lt_checked_add(lt_arg_left_354997, lt_arg_right_354997, 354997));
+                    lite_tempIndex = (lt_arg_left_354294 = lite_tempIndex, lt_arg_right_354294 = INT64_C(1), lt_checked_add(lt_arg_left_354294, lt_arg_right_354294, 354294));
                     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitOutputArgument(lite_argKind, lite_code, lite_temp, lite_indent));
                     if ((((!(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCBorrowableCLval(lite_code)))) && (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cDropFnForKind(lite_argKind), LT_STR_SSO("", 0))))) {
                         (void)(lt_list_lt_s_661814753_341947235_push_back(&lite_multiOutputDrops, ((lt_s_661814753_341947235){ .f_tmp = lite_temp, .f_kind = lite_argKind })));
@@ -151873,14 +151899,14 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCItemStream(const lt_lis
                     (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_writes, lite_concat(lite_concat(lite_concat(lite_indent, LT_STR_LIT("if (printf(\" \") < 0) { ", 23)), lite_failAction), LT_STR_SSO(" }\n", 3))));
                     (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_writes, lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outputWriteCode(lite_argKind, ((((lt_text_eq(lite_argKind, lt_m_lib_s_lite_s_compiler_s_frontend__VALUE_KIND_UNIT)) || (lt_text_eq(lite_argKind, lt_m_lib_s_lite_s_compiler_s_frontend__VALUE_KIND_NEVER)))) ? LT_STR_SSO("0", 1) : lite_temp), lite_indent, lite_failAction)));
                 }
-                lite_count = (lt_arg_left_355578 = lite_count, lt_arg_right_355578 = INT64_C(1), lt_checked_add(lt_arg_left_355578, lt_arg_right_355578, 355578));
+                lite_count = (lt_arg_left_354875 = lite_count, lt_arg_right_354875 = INT64_C(1), lt_checked_add(lt_arg_left_354875, lt_arg_right_354875, 354875));
             }
         }
     }
     int64_t lite_minCleanD = ((lt_text_eq(lite_fnResult, LT_STR_SSO("", 0))) ? (-INT64_C(1)) : INT64_C(0));
     (void)lite_minCleanD;
     while ((lt_list_lt_s_648908744_23229336_len(lite_scopeOwned)) > (INT64_C(0))) {
-        lt_s_648908744_23229336 lite_popped = lt_list_lt_s_648908744_23229336_pop_back(&lite_scopeOwned, 355721);
+        lt_s_648908744_23229336 lite_popped = lt_list_lt_s_648908744_23229336_pop_back(&lite_scopeOwned, 355018);
         (void)lite_popped;
         if (((lite_popped).f_depth) >= (lite_minCleanD)) {
             lt_str lite_dFn = lt_fn_lib_s_lite_s_compiler_s_frontend__cDropFnForKind((lite_popped).f_kind);
@@ -151909,32 +151935,32 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__rewriteRestrictSliceForPar
     (void)lite_code;
     (void)lite_vTag;
     (void)lite_paramRt;
-    int64_t lt_arg_left_356845;
-    int64_t lt_arg_right_356845;
-    int64_t lt_arg_left_356902;
-    int64_t lt_arg_right_356902;
-    int64_t lt_arg_left_357442;
-    int64_t lt_arg_left_357423;
-    int64_t lt_arg_left_357419;
-    int64_t lt_arg_left_357401;
-    int64_t lt_arg_right_357401;
-    int64_t lt_arg_right_357419;
-    int64_t lt_arg_right_357423;
-    int64_t lt_arg_right_357442;
-    int64_t lt_arg_left_357667;
-    int64_t lt_arg_right_357667;
-    int64_t lt_arg_left_358317;
-    int64_t lt_arg_left_358298;
-    int64_t lt_arg_left_358294;
-    int64_t lt_arg_left_358271;
-    int64_t lt_arg_right_358271;
-    int64_t lt_arg_right_358294;
-    int64_t lt_arg_right_358298;
-    int64_t lt_arg_right_358317;
-    int64_t lt_arg_left_358547;
-    int64_t lt_arg_right_358547;
-    int64_t lt_arg_left_358670;
-    int64_t lt_arg_right_358670;
+    int64_t lt_arg_left_356142;
+    int64_t lt_arg_right_356142;
+    int64_t lt_arg_left_356199;
+    int64_t lt_arg_right_356199;
+    int64_t lt_arg_left_356739;
+    int64_t lt_arg_left_356720;
+    int64_t lt_arg_left_356716;
+    int64_t lt_arg_left_356698;
+    int64_t lt_arg_right_356698;
+    int64_t lt_arg_right_356716;
+    int64_t lt_arg_right_356720;
+    int64_t lt_arg_right_356739;
+    int64_t lt_arg_left_356964;
+    int64_t lt_arg_right_356964;
+    int64_t lt_arg_left_357614;
+    int64_t lt_arg_left_357595;
+    int64_t lt_arg_left_357591;
+    int64_t lt_arg_left_357568;
+    int64_t lt_arg_right_357568;
+    int64_t lt_arg_right_357591;
+    int64_t lt_arg_right_357595;
+    int64_t lt_arg_right_357614;
+    int64_t lt_arg_left_357844;
+    int64_t lt_arg_right_357844;
+    int64_t lt_arg_left_357967;
+    int64_t lt_arg_right_357967;
     if (((((((lt_text_eq(lite_code, LT_STR_SSO("", 0))) || (lt_text_eq(lite_vTag, LT_STR_SSO("", 0))))) || (lt_text_eq(lite_paramRt, LT_STR_SSO("", 0))))) || ((lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, lite_concat(lite_vTag, LT_STR_SSO("_", 1)), INT64_C(0))) < (INT64_C(0))))) {
         return lite_code;
     }
@@ -151949,14 +151975,14 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__rewriteRestrictSliceForPar
     lt_str lite_prefixTok = lite_concat(lite_vTag, LT_STR_SSO("_", 1));
     (void)lite_prefixTok;
     while ((lite_cursor) < (lite_size)) {
-        lt_str lite_ch = lt_text_at(lite_code, lite_cursor, 356629);
+        lt_str lite_ch = lt_text_at(lite_code, lite_cursor, 355926);
         (void)lite_ch;
         if (lt_text_eq(lite_ch, LT_STR_SSO("\"", 1))) {
             lite_cursor = lt_fn_lib_s_lite_s_compiler_s_frontend__skipAliasString(lite_code, lite_cursor);
             continue;
         }
-        if (((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, lite_prefixTok)) && (((((lite_cursor) == (INT64_C(0))) || ((!(lt_fn_lib_s_type_s_string__tp_String_op_isNameContinue(lt_text_at(lite_code, (lt_arg_left_356845 = lite_cursor, lt_arg_right_356845 = INT64_C(1), lt_checked_subtract(lt_arg_left_356845, lt_arg_right_356845, 356845)), 356835)))))))))) {
-            int64_t lite_afterPref = (lt_arg_left_356902 = lite_cursor, lt_arg_right_356902 = lt_text_length(lite_prefixTok), lt_checked_add(lt_arg_left_356902, lt_arg_right_356902, 356902));
+        if (((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_cursor, lite_prefixTok)) && (((((lite_cursor) == (INT64_C(0))) || ((!(lt_fn_lib_s_type_s_string__tp_String_op_isNameContinue(lt_text_at(lite_code, (lt_arg_left_356142 = lite_cursor, lt_arg_right_356142 = INT64_C(1), lt_checked_subtract(lt_arg_left_356142, lt_arg_right_356142, 356142)), 356132)))))))))) {
+            int64_t lite_afterPref = (lt_arg_left_356199 = lite_cursor, lt_arg_right_356199 = lt_text_length(lite_prefixTok), lt_checked_add(lt_arg_left_356199, lt_arg_right_356199, 356199));
             (void)lite_afterPref;
             lt_str lite_opName = LT_STR_SSO("", 0);
             (void)lite_opName;
@@ -151970,13 +151996,13 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__rewriteRestrictSliceForPar
                 lite_opName = LT_STR_SSO("uset", 4);
             }
             if (!lt_text_eq(lite_opName, LT_STR_SSO("", 0))) {
-                int64_t lite_oldHeadLen = (lt_arg_left_357442 = (lt_arg_left_357423 = (lt_arg_left_357419 = (lt_arg_left_357401 = lt_text_length(lite_prefixTok), lt_arg_right_357401 = lt_text_length(lite_opName), lt_checked_add(lt_arg_left_357401, lt_arg_right_357401, 357401)), lt_arg_right_357419 = INT64_C(1), lt_checked_add(lt_arg_left_357419, lt_arg_right_357419, 357419)), lt_arg_right_357423 = lt_text_length(lite_paramRt), lt_checked_add(lt_arg_left_357423, lt_arg_right_357423, 357423)), lt_arg_right_357442 = INT64_C(1), lt_checked_add(lt_arg_left_357442, lt_arg_right_357442, 357442));
+                int64_t lite_oldHeadLen = (lt_arg_left_356739 = (lt_arg_left_356720 = (lt_arg_left_356716 = (lt_arg_left_356698 = lt_text_length(lite_prefixTok), lt_arg_right_356698 = lt_text_length(lite_opName), lt_checked_add(lt_arg_left_356698, lt_arg_right_356698, 356698)), lt_arg_right_356716 = INT64_C(1), lt_checked_add(lt_arg_left_356716, lt_arg_right_356716, 356716)), lt_arg_right_356720 = lt_text_length(lite_paramRt), lt_checked_add(lt_arg_left_356720, lt_arg_right_356720, 356720)), lt_arg_right_356739 = INT64_C(1), lt_checked_add(lt_arg_left_356739, lt_arg_right_356739, 356739));
                 (void)lite_oldHeadLen;
                 if ((lite_cursor) > (lite_segStart)) {
-                    (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_out, lt_text_slice(lite_code, lite_segStart, lite_cursor, 357506)));
+                    (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_out, lt_text_slice(lite_code, lite_segStart, lite_cursor, 356803)));
                 }
                 (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_out, lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_prefixTok, lite_opName), LT_STR_SSO("_r(", 3)), lite_paramRt), LT_STR_SSO("__rp, ", 6)), lite_paramRt), LT_STR_SSO(".len,", 5))));
-                lite_cursor = (lt_arg_left_357667 = lite_cursor, lt_arg_right_357667 = lite_oldHeadLen, lt_checked_add(lt_arg_left_357667, lt_arg_right_357667, 357667));
+                lite_cursor = (lt_arg_left_356964 = lite_cursor, lt_arg_right_356964 = lite_oldHeadLen, lt_checked_add(lt_arg_left_356964, lt_arg_right_356964, 356964));
                 lite_segStart = lite_cursor;
                 continue;
             }
@@ -151992,18 +152018,18 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__rewriteRestrictSliceForPar
                 lite_opParenName = LT_STR_SSO("uset", 4);
             }
             if (!lt_text_eq(lite_opParenName, LT_STR_SSO("", 0))) {
-                int64_t lite_oldHeadLen = (lt_arg_left_358317 = (lt_arg_left_358298 = (lt_arg_left_358294 = (lt_arg_left_358271 = lt_text_length(lite_prefixTok), lt_arg_right_358271 = lt_text_length(lite_opParenName), lt_checked_add(lt_arg_left_358271, lt_arg_right_358271, 358271)), lt_arg_right_358294 = INT64_C(2), lt_checked_add(lt_arg_left_358294, lt_arg_right_358294, 358294)), lt_arg_right_358298 = lt_text_length(lite_paramRt), lt_checked_add(lt_arg_left_358298, lt_arg_right_358298, 358298)), lt_arg_right_358317 = INT64_C(2), lt_checked_add(lt_arg_left_358317, lt_arg_right_358317, 358317));
+                int64_t lite_oldHeadLen = (lt_arg_left_357614 = (lt_arg_left_357595 = (lt_arg_left_357591 = (lt_arg_left_357568 = lt_text_length(lite_prefixTok), lt_arg_right_357568 = lt_text_length(lite_opParenName), lt_checked_add(lt_arg_left_357568, lt_arg_right_357568, 357568)), lt_arg_right_357591 = INT64_C(2), lt_checked_add(lt_arg_left_357591, lt_arg_right_357591, 357591)), lt_arg_right_357595 = lt_text_length(lite_paramRt), lt_checked_add(lt_arg_left_357595, lt_arg_right_357595, 357595)), lt_arg_right_357614 = INT64_C(2), lt_checked_add(lt_arg_left_357614, lt_arg_right_357614, 357614));
                 (void)lite_oldHeadLen;
                 if ((lite_cursor) > (lite_segStart)) {
-                    (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_out, lt_text_slice(lite_code, lite_segStart, lite_cursor, 358381)));
+                    (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_out, lt_text_slice(lite_code, lite_segStart, lite_cursor, 357678)));
                 }
                 (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_out, lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_concat(lite_prefixTok, lite_opParenName), LT_STR_SSO("_r(", 3)), lite_paramRt), LT_STR_SSO("__rp, ", 6)), lite_paramRt), LT_STR_SSO(".len,", 5))));
-                lite_cursor = (lt_arg_left_358547 = lite_cursor, lt_arg_right_358547 = lite_oldHeadLen, lt_checked_add(lt_arg_left_358547, lt_arg_right_358547, 358547));
+                lite_cursor = (lt_arg_left_357844 = lite_cursor, lt_arg_right_357844 = lite_oldHeadLen, lt_checked_add(lt_arg_left_357844, lt_arg_right_357844, 357844));
                 lite_segStart = lite_cursor;
                 continue;
             }
         }
-        lite_cursor = (lt_arg_left_358670 = lite_cursor, lt_arg_right_358670 = INT64_C(1), lt_checked_add(lt_arg_left_358670, lt_arg_right_358670, 358670));
+        lite_cursor = (lt_arg_left_357967 = lite_cursor, lt_arg_right_357967 = INT64_C(1), lt_checked_add(lt_arg_left_357967, lt_arg_right_357967, 357967));
     }
     if ((lite_segStart) == (INT64_C(0))) {
         {
@@ -152013,7 +152039,7 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__rewriteRestrictSliceForPar
         }
     }
     if ((lite_segStart) < (lite_size)) {
-        (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_out, lt_text_slice(lite_code, lite_segStart, lite_size, 358764)));
+        (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_out, lt_text_slice(lite_code, lite_segStart, lite_size, 358061)));
     }
     {
         lt_str lt_ret = lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_build(&(lite_out));
@@ -152026,10 +152052,10 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__rewriteRestrictSliceForPar
 static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__rewriteRestrictSliceCode(lt_str lite_code, lt_str lite_encodedParams) {
     (void)lite_code;
     (void)lite_encodedParams;
-    int64_t lt_arg_left_359412;
-    int64_t lt_arg_right_359412;
-    int64_t lt_arg_left_359893;
-    int64_t lt_arg_right_359893;
+    int64_t lt_arg_left_358709;
+    int64_t lt_arg_right_358709;
+    int64_t lt_arg_left_359190;
+    int64_t lt_arg_right_359190;
     if (((lt_text_eq(lite_encodedParams, LT_STR_SSO("", 0))) || ((lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("lt_slice_", 9), INT64_C(0))) < (INT64_C(0))))) {
         return lite_code;
     }
@@ -152042,16 +152068,16 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__rewriteRestrictSliceCode(l
         (void)lite_sep;
         int64_t lite_end = (((lite_sep) >= (INT64_C(0))) ? lite_sep : lt_text_length(lite_encodedParams));
         (void)lite_end;
-        lt_str lite_entry = lt_text_slice(lite_encodedParams, lite_start, lite_end, 359259);
+        lt_str lite_entry = lt_text_slice(lite_encodedParams, lite_start, lite_end, 358556);
         (void)lite_entry;
         int64_t lite_eq = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_entry, LT_STR_SSO("=", 1), INT64_C(0));
         (void)lite_eq;
         if ((lite_eq) > (INT64_C(0))) {
-            lt_str lite_pName = lt_text_slice(lite_entry, INT64_C(0), lite_eq, 359362);
+            lt_str lite_pName = lt_text_slice(lite_entry, INT64_C(0), lite_eq, 358659);
             (void)lite_pName;
-            lt_str lite_rawPK = lt_text_slice(lite_entry, (lt_arg_left_359412 = lite_eq, lt_arg_right_359412 = INT64_C(1), lt_checked_add(lt_arg_left_359412, lt_arg_right_359412, 359412)), lt_text_length(lite_entry), 359403);
+            lt_str lite_rawPK = lt_text_slice(lite_entry, (lt_arg_left_358709 = lite_eq, lt_arg_right_358709 = INT64_C(1), lt_checked_add(lt_arg_left_358709, lt_arg_right_358709, 358709)), lt_text_length(lite_entry), 358700);
             (void)lite_rawPK;
-            lt_str lite_pK = ((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_rawPK, INT64_C(0), LT_STR_SSO("mut ", 4))) ? lt_text_slice(lite_rawPK, INT64_C(4), lt_text_length(lite_rawPK), 359493) : lite_rawPK);
+            lt_str lite_pK = ((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_rawPK, INT64_C(0), LT_STR_SSO("mut ", 4))) ? lt_text_slice(lite_rawPK, INT64_C(4), lt_text_length(lite_rawPK), 358790) : lite_rawPK);
             (void)lite_pK;
             if (((lt_fn_lib_s_lite_s_compiler_s_frontend__isSliceKind(lite_pK)) && ((!(lt_fn_lib_s_lite_s_compiler_s_numeric_d_literals__isSubByteIntKind(lt_fn_lib_s_lite_s_compiler_s_frontend__sliceElementKind(lite_pK))))))) {
                 lt_str lite_vTag = lt_fn_lib_s_lite_s_compiler_s_frontend__cSliceTag(lite_pK);
@@ -152064,7 +152090,7 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__rewriteRestrictSliceCode(l
         if ((lite_sep) < (INT64_C(0))) {
             break;
         }
-        lite_start = (lt_arg_left_359893 = lite_sep, lt_arg_right_359893 = INT64_C(1), lt_checked_add(lt_arg_left_359893, lt_arg_right_359893, 359893));
+        lite_start = (lt_arg_left_359190 = lite_sep, lt_arg_right_359190 = INT64_C(1), lt_checked_add(lt_arg_left_359190, lt_arg_right_359190, 359190));
     }
     return lite_cur;
 }
@@ -152100,10 +152126,10 @@ static lt_s_94072886_887583566 lt_fn_lib_s_lite_s_compiler_s_emit_d_c__fnCanProv
     (void)lite_constHoistedGlobals;
     (void)lite_hasAnyMutGlobal;
     (void)lite_fnsTouchingMutGlobals;
-    int64_t lt_arg_left_361139;
-    int64_t lt_arg_right_361139;
-    int64_t lt_arg_left_361436;
-    int64_t lt_arg_right_361436;
+    int64_t lt_arg_left_360436;
+    int64_t lt_arg_right_360436;
+    int64_t lt_arg_left_360733;
+    int64_t lt_arg_right_360733;
     if (((lt_text_eq(lite_encodedParams, LT_STR_SSO("", 0))) || (lt_fn_lib_s_type_s_string__tp_String_op_contains(lite_encodedParams, LT_STR_SSO("$ctx=", 5))))) {
         return ((lt_s_94072886_887583566){ .f_ok = false, .f_hasMutSlice = false });
     }
@@ -152118,15 +152144,15 @@ static lt_s_94072886_887583566 lt_fn_lib_s_lite_s_compiler_s_emit_d_c__fnCanProv
         (void)lite_sep;
         int64_t lite_end = (((lite_sep) >= (INT64_C(0))) ? lite_sep : lt_text_length(lite_encodedParams));
         (void)lite_end;
-        lt_str lite_entry = lt_text_slice(lite_encodedParams, lite_start, lite_end, 361027);
+        lt_str lite_entry = lt_text_slice(lite_encodedParams, lite_start, lite_end, 360324);
         (void)lite_entry;
         int64_t lite_eq = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_entry, LT_STR_SSO("=", 1), INT64_C(0));
         (void)lite_eq;
         if ((lite_eq) > (INT64_C(0))) {
-            lt_str lite_rawPK = lt_text_slice(lite_entry, (lt_arg_left_361139 = lite_eq, lt_arg_right_361139 = INT64_C(1), lt_checked_add(lt_arg_left_361139, lt_arg_right_361139, 361139)), lt_text_length(lite_entry), 361130);
+            lt_str lite_rawPK = lt_text_slice(lite_entry, (lt_arg_left_360436 = lite_eq, lt_arg_right_360436 = INT64_C(1), lt_checked_add(lt_arg_left_360436, lt_arg_right_360436, 360436)), lt_text_length(lite_entry), 360427);
             (void)lite_rawPK;
             if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_rawPK, INT64_C(0), LT_STR_SSO("mut ", 4))) {
-                lt_str lite_pK = lt_text_slice(lite_rawPK, INT64_C(4), lt_text_length(lite_rawPK), 361236);
+                lt_str lite_pK = lt_text_slice(lite_rawPK, INT64_C(4), lt_text_length(lite_rawPK), 360533);
                 (void)lite_pK;
                 if (lt_fn_lib_s_lite_s_compiler_s_frontend__isSliceKind(lite_pK)) {
                     lite_hasMutSlice = true;
@@ -152138,7 +152164,7 @@ static lt_s_94072886_887583566 lt_fn_lib_s_lite_s_compiler_s_emit_d_c__fnCanProv
         if ((lite_sep) < (INT64_C(0))) {
             break;
         }
-        lite_start = (lt_arg_left_361436 = lite_sep, lt_arg_right_361436 = INT64_C(1), lt_checked_add(lt_arg_left_361436, lt_arg_right_361436, 361436));
+        lite_start = (lt_arg_left_360733 = lite_sep, lt_arg_right_360733 = INT64_C(1), lt_checked_add(lt_arg_left_360733, lt_arg_right_360733, 360733));
     }
     if ((((!(lite_hasMutNonSlice))) && ((!(lite_hasMutSlice))))) {
         return ((lt_s_94072886_887583566){ .f_ok = false, .f_hasMutSlice = false });
@@ -152184,43 +152210,43 @@ static int64_t lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitOneCFunction(const lt
     (void)lite_constHoistedGlobals;
     (void)lite_restrictFns;
     (void)lite_restrictMutSliceFns;
-    int64_t lt_arg_left_362455;
-    int64_t lt_arg_right_362455;
-    int64_t lt_arg_left_362590;
-    int64_t lt_arg_right_362590;
-    int64_t lt_arg_left_362667;
-    int64_t lt_arg_right_362667;
-    int64_t lt_arg_left_362726;
-    int64_t lt_arg_right_362726;
-    int64_t lt_arg_left_362834;
-    int64_t lt_arg_right_362834;
-    int64_t lt_arg_left_364365;
-    int64_t lt_arg_right_364365;
-    int64_t lt_arg_left_365200;
-    int64_t lt_arg_right_365200;
+    int64_t lt_arg_left_361752;
+    int64_t lt_arg_right_361752;
+    int64_t lt_arg_left_361887;
+    int64_t lt_arg_right_361887;
+    int64_t lt_arg_left_361964;
+    int64_t lt_arg_right_361964;
+    int64_t lt_arg_left_362023;
+    int64_t lt_arg_right_362023;
+    int64_t lt_arg_left_362131;
+    int64_t lt_arg_right_362131;
+    int64_t lt_arg_left_363662;
+    int64_t lt_arg_right_363662;
+    int64_t lt_arg_left_364497;
+    int64_t lt_arg_right_364497;
     int64_t lt_scope_mk = lt_vm_arena_mark(&lt_tl_ctx.scope); (void)lt_scope_mk;
-    lt_s_537306547_455090274 lite_fnItem = lt_list_lt_s_537306547_455090274_at((*lite_reachable), lite_startIndex, 362378);
+    lt_s_537306547_455090274 lite_fnItem = lt_list_lt_s_537306547_455090274_at((*lite_reachable), lite_startIndex, 361675);
     (void)lite_fnItem;
     lt_list_lt_s_537306547_455090274 lite_fnItems = lt_list_lt_s_537306547_455090274_from(0, NULL);
     (void)lite_fnItems;
-    int64_t lite_idx = (lt_arg_left_362455 = lite_startIndex, lt_arg_right_362455 = INT64_C(1), lt_checked_add(lt_arg_left_362455, lt_arg_right_362455, 362455));
+    int64_t lite_idx = (lt_arg_left_361752 = lite_startIndex, lt_arg_right_361752 = INT64_C(1), lt_checked_add(lt_arg_left_361752, lt_arg_right_361752, 361752));
     (void)lite_idx;
     int64_t lite_depth = INT64_C(1);
     (void)lite_depth;
     while ((lite_idx) < (lite_total)) {
-        lt_s_537306547_455090274 lite_item = lt_list_lt_s_537306547_455090274_at((*lite_reachable), lite_idx, 362529);
+        lt_s_537306547_455090274 lite_item = lt_list_lt_s_537306547_455090274_at((*lite_reachable), lite_idx, 361826);
         (void)lite_item;
         if (((lite_item).f_kind) == (24)) {
-            lite_depth = (lt_arg_left_362590 = lite_depth, lt_arg_right_362590 = INT64_C(1), lt_checked_add(lt_arg_left_362590, lt_arg_right_362590, 362590));
+            lite_depth = (lt_arg_left_361887 = lite_depth, lt_arg_right_361887 = INT64_C(1), lt_checked_add(lt_arg_left_361887, lt_arg_right_361887, 361887));
         } else if (((lite_item).f_kind) == (25)) {
-            lite_depth = (lt_arg_left_362667 = lite_depth, lt_arg_right_362667 = INT64_C(1), lt_checked_subtract(lt_arg_left_362667, lt_arg_right_362667, 362667));
+            lite_depth = (lt_arg_left_361964 = lite_depth, lt_arg_right_361964 = INT64_C(1), lt_checked_subtract(lt_arg_left_361964, lt_arg_right_361964, 361964));
             if ((lite_depth) == (INT64_C(0))) {
-                lite_idx = (lt_arg_left_362726 = lite_idx, lt_arg_right_362726 = INT64_C(1), lt_checked_add(lt_arg_left_362726, lt_arg_right_362726, 362726));
+                lite_idx = (lt_arg_left_362023 = lite_idx, lt_arg_right_362023 = INT64_C(1), lt_checked_add(lt_arg_left_362023, lt_arg_right_362023, 362023));
                 break;
             }
         }
         (void)(lt_list_lt_s_537306547_455090274_push_back(&lite_fnItems, lite_item));
-        lite_idx = (lt_arg_left_362834 = lite_idx, lt_arg_right_362834 = INT64_C(1), lt_checked_add(lt_arg_left_362834, lt_arg_right_362834, 362834));
+        lite_idx = (lt_arg_left_362131 = lite_idx, lt_arg_right_362131 = INT64_C(1), lt_checked_add(lt_arg_left_362131, lt_arg_right_362131, 362131));
     }
     bool lite_useRestrict = lt_set_str_has((*lite_restrictFns), (lite_fnItem).f_runtime);
     (void)lite_useRestrict;
@@ -152256,18 +152282,18 @@ static int64_t lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitOneCFunction(const lt
             (void)lite_pSep;
             int64_t lite_pEnd = (((lite_pSep) >= (INT64_C(0))) ? lite_pSep : lt_text_length((lite_fnItem).f_textValue));
             (void)lite_pEnd;
-            lt_str lite_pEntry = lt_text_slice((lite_fnItem).f_textValue, lite_pStart, lite_pEnd, 364187);
+            lt_str lite_pEntry = lt_text_slice((lite_fnItem).f_textValue, lite_pStart, lite_pEnd, 363484);
             (void)lite_pEntry;
             int64_t lite_pEq = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_pEntry, LT_STR_SSO("=", 1), INT64_C(0));
             (void)lite_pEq;
             if ((lite_pEq) > (INT64_C(0))) {
-                lt_str lite_pName = lt_text_slice(lite_pEntry, INT64_C(0), lite_pEq, 364308);
+                lt_str lite_pName = lt_text_slice(lite_pEntry, INT64_C(0), lite_pEq, 363605);
                 (void)lite_pName;
-                lt_str lite_rawPK = lt_text_slice(lite_pEntry, (lt_arg_left_364365 = lite_pEq, lt_arg_right_364365 = INT64_C(1), lt_checked_add(lt_arg_left_364365, lt_arg_right_364365, 364365)), lt_text_length(lite_pEntry), 364355);
+                lt_str lite_rawPK = lt_text_slice(lite_pEntry, (lt_arg_left_363662 = lite_pEq, lt_arg_right_363662 = INT64_C(1), lt_checked_add(lt_arg_left_363662, lt_arg_right_363662, 363662)), lt_text_length(lite_pEntry), 363652);
                 (void)lite_rawPK;
                 bool lite_isMutP = lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_rawPK, INT64_C(0), LT_STR_SSO("mut ", 4));
                 (void)lite_isMutP;
-                lt_str lite_pK = ((lite_isMutP) ? lt_text_slice(lite_rawPK, INT64_C(4), lt_text_length(lite_rawPK), 364485) : lite_rawPK);
+                lt_str lite_pK = ((lite_isMutP) ? lt_text_slice(lite_rawPK, INT64_C(4), lt_text_length(lite_rawPK), 363782) : lite_rawPK);
                 (void)lite_pK;
                 if (((lt_fn_lib_s_lite_s_compiler_s_frontend__isSliceKind(lite_pK)) && ((!(lt_fn_lib_s_lite_s_compiler_s_numeric_d_literals__isSubByteIntKind(lt_fn_lib_s_lite_s_compiler_s_frontend__sliceElementKind(lite_pK))))))) {
                     lt_str lite_pRt = lite_concat(LT_STR_SSO("lite_", 5), lt_fn_lib_s_lite_s_compiler_s_frontend__cSafeIdent(lite_pName));
@@ -152285,7 +152311,7 @@ static int64_t lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitOneCFunction(const lt
             if ((lite_pSep) < (INT64_C(0))) {
                 break;
             }
-            lite_pStart = (lt_arg_left_365200 = lite_pSep, lt_arg_right_365200 = INT64_C(1), lt_checked_add(lt_arg_left_365200, lt_arg_right_365200, 365200));
+            lite_pStart = (lt_arg_left_364497 = lite_pSep, lt_arg_right_364497 = INT64_C(1), lt_checked_add(lt_arg_left_364497, lt_arg_right_364497, 364497));
         }
         {
             lt_list_lt_s_537306547_455090274 lt_seq_0 = lt_list_lt_s_537306547_455090274_copy(lite_fnItems);
@@ -152340,20 +152366,20 @@ static int64_t lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitOneCFunction(const lt
 
 static lt_list_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectSubKinds(lt_str lite_kind) {
     (void)lite_kind;
-    int64_t lt_arg_left_370199;
-    int64_t lt_arg_right_370199;
-    int64_t lt_arg_left_370538;
-    int64_t lt_arg_right_370538;
-    int64_t lt_arg_left_371772;
-    int64_t lt_arg_right_371772;
-    int64_t lt_arg_left_373159;
-    int64_t lt_arg_right_373159;
-    int64_t lt_arg_left_373198;
-    int64_t lt_arg_right_373198;
-    int64_t lt_arg_left_373826;
-    int64_t lt_arg_right_373826;
-    int64_t lt_arg_left_374674;
-    int64_t lt_arg_right_374674;
+    int64_t lt_arg_left_369496;
+    int64_t lt_arg_right_369496;
+    int64_t lt_arg_left_369835;
+    int64_t lt_arg_right_369835;
+    int64_t lt_arg_left_371069;
+    int64_t lt_arg_right_371069;
+    int64_t lt_arg_left_372456;
+    int64_t lt_arg_right_372456;
+    int64_t lt_arg_left_372495;
+    int64_t lt_arg_right_372495;
+    int64_t lt_arg_left_373123;
+    int64_t lt_arg_right_373123;
+    int64_t lt_arg_left_373971;
+    int64_t lt_arg_right_373971;
     if (lt_fn_lib_s_lite_s_compiler_s_frontend__isDistinctKind(lite_kind)) {
         return lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectSubKinds(lt_fn_lib_s_lite_s_compiler_s_frontend__distinctBaseKind(lite_kind));
     }
@@ -152649,14 +152675,14 @@ static lt_list_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectSubKinds(lt_st
                         (void)lite_bar;
                         int64_t lite_pEnd = (((lite_bar) < (INT64_C(0))) ? lite_pLen : lite_bar);
                         (void)lite_pEnd;
-                        lt_str lite_entry = lt_text_slice((lite_m).f_params, lite_pStart, lite_pEnd, 370049);
+                        lt_str lite_entry = lt_text_slice((lite_m).f_params, lite_pStart, lite_pEnd, 369346);
                         (void)lite_entry;
                         int64_t lite_eq = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_entry, LT_STR_SSO("=", 1), INT64_C(0));
                         (void)lite_eq;
                         if ((lite_eq) > (INT64_C(0))) {
-                            lt_str lite_rawPK = lt_text_slice(lite_entry, (lt_arg_left_370199 = lite_eq, lt_arg_right_370199 = INT64_C(1), lt_checked_add(lt_arg_left_370199, lt_arg_right_370199, 370199)), lt_text_length(lite_entry), 370190);
+                            lt_str lite_rawPK = lt_text_slice(lite_entry, (lt_arg_left_369496 = lite_eq, lt_arg_right_369496 = INT64_C(1), lt_checked_add(lt_arg_left_369496, lt_arg_right_369496, 369496)), lt_text_length(lite_entry), 369487);
                             (void)lite_rawPK;
-                            lt_str lite_pK = ((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_rawPK, INT64_C(0), LT_STR_SSO("mut ", 4))) ? lt_text_slice(lite_rawPK, INT64_C(4), lt_text_length(lite_rawPK), 370292) : lite_rawPK);
+                            lt_str lite_pK = ((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_rawPK, INT64_C(0), LT_STR_SSO("mut ", 4))) ? lt_text_slice(lite_rawPK, INT64_C(4), lt_text_length(lite_rawPK), 369589) : lite_rawPK);
                             (void)lite_pK;
                             lt_list_str lite_subP = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectSubKinds(lite_pK);
                             (void)lite_subP;
@@ -152674,7 +152700,7 @@ static lt_list_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectSubKinds(lt_st
                         if ((lite_bar) < (INT64_C(0))) {
                             break;
                         }
-                        lite_pStart = (lt_arg_left_370538 = lite_bar, lt_arg_right_370538 = INT64_C(1), lt_checked_add(lt_arg_left_370538, lt_arg_right_370538, 370538));
+                        lite_pStart = (lt_arg_left_369835 = lite_bar, lt_arg_right_369835 = INT64_C(1), lt_checked_add(lt_arg_left_369835, lt_arg_right_369835, 369835));
                     }
                 }
                 lt_list_str_drop(&lite_subR);
@@ -152789,7 +152815,7 @@ static lt_list_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectSubKinds(lt_st
                 }
                 lt_list_str_drop(&lite_subCol);
             }
-            lite_fi = (lt_arg_left_371772 = lite_fi, lt_arg_right_371772 = INT64_C(1), lt_checked_add(lt_arg_left_371772, lt_arg_right_371772, 371772));
+            lite_fi = (lt_arg_left_371069 = lite_fi, lt_arg_right_371069 = INT64_C(1), lt_checked_add(lt_arg_left_371069, lt_arg_right_371069, 371069));
         }
         (void)(lt_list_str_push_back(&lite_out, lite_concat(LT_STR_SSO("O|", 2), lite_kind)));
         {
@@ -152910,10 +152936,10 @@ static lt_list_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectSubKinds(lt_st
                         (void)(lt_list_str_push_back(&lite_out, lite_s));
                     }
                 }
-                lite_pi = (lt_arg_left_373159 = lite_pi, lt_arg_right_373159 = INT64_C(1), lt_checked_add(lt_arg_left_373159, lt_arg_right_373159, 373159));
+                lite_pi = (lt_arg_left_372456 = lite_pi, lt_arg_right_372456 = INT64_C(1), lt_checked_add(lt_arg_left_372456, lt_arg_right_372456, 372456));
                 lt_list_str_drop(&lite_sub);
             }
-            lite_ci = (lt_arg_left_373198 = lite_ci, lt_arg_right_373198 = INT64_C(1), lt_checked_add(lt_arg_left_373198, lt_arg_right_373198, 373198));
+            lite_ci = (lt_arg_left_372495 = lite_ci, lt_arg_right_372495 = INT64_C(1), lt_checked_add(lt_arg_left_372495, lt_arg_right_372495, 372495));
         }
         (void)(lt_list_str_push_back(&lite_out, lite_concat(LT_STR_SSO("S|", 2), lite_kind)));
         {
@@ -152950,7 +152976,7 @@ static lt_list_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectSubKinds(lt_st
                     (void)(lt_list_str_push_back(&lite_out, lite_s));
                 }
             }
-            lite_i = (lt_arg_left_373826 = lite_i, lt_arg_right_373826 = INT64_C(1), lt_checked_add(lt_arg_left_373826, lt_arg_right_373826, 373826));
+            lite_i = (lt_arg_left_373123 = lite_i, lt_arg_right_373123 = INT64_C(1), lt_checked_add(lt_arg_left_373123, lt_arg_right_373123, 373123));
             lt_list_str_drop(&lite_sub);
         }
         (void)(lt_list_str_push_back(&lite_out, lite_concat(LT_STR_SSO("S|", 2), lite_kind)));
@@ -153011,7 +153037,7 @@ static lt_list_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectSubKinds(lt_st
         while ((lite_pi) < (lite_pCount)) {
             lt_str lite_rawPK = (lt_fn_lib_s_lite_s_compiler_s_frontend__fnParamComponent(lite_kind, lite_pi)).f_kind;
             (void)lite_rawPK;
-            lt_str lite_basePK = ((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_rawPK, INT64_C(0), LT_STR_SSO("mut ", 4))) ? lt_text_slice(lite_rawPK, INT64_C(4), lt_text_length(lite_rawPK), 374525) : lite_rawPK);
+            lt_str lite_basePK = ((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_rawPK, INT64_C(0), LT_STR_SSO("mut ", 4))) ? lt_text_slice(lite_rawPK, INT64_C(4), lt_text_length(lite_rawPK), 373822) : lite_rawPK);
             (void)lite_basePK;
             lt_list_str lite_subP = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectSubKinds(lite_basePK);
             (void)lite_subP;
@@ -153024,7 +153050,7 @@ static lt_list_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectSubKinds(lt_st
                     (void)(lt_list_str_push_back(&lite_out, lite_s));
                 }
             }
-            lite_pi = (lt_arg_left_374674 = lite_pi, lt_arg_right_374674 = INT64_C(1), lt_checked_add(lt_arg_left_374674, lt_arg_right_374674, 374674));
+            lite_pi = (lt_arg_left_373971 = lite_pi, lt_arg_right_373971 = INT64_C(1), lt_checked_add(lt_arg_left_373971, lt_arg_right_373971, 373971));
             lt_list_str_drop(&lite_subP);
         }
         lt_str lite_fnCtx = lt_fn_lib_s_lite_s_compiler_s_frontend__fnContextKind(lite_kind);
@@ -153073,12 +153099,12 @@ static lt_list_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectSubKinds(lt_st
 
 static lt_list_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectTypeFlags(lt_str lite_kind) {
     (void)lite_kind;
-    int64_t lt_arg_left_379608;
-    int64_t lt_arg_right_379608;
-    int64_t lt_arg_left_379647;
-    int64_t lt_arg_right_379647;
-    int64_t lt_arg_left_380294;
-    int64_t lt_arg_right_380294;
+    int64_t lt_arg_left_378905;
+    int64_t lt_arg_right_378905;
+    int64_t lt_arg_left_378944;
+    int64_t lt_arg_right_378944;
+    int64_t lt_arg_left_379591;
+    int64_t lt_arg_right_379591;
     if (lt_fn_lib_s_lite_s_compiler_s_frontend__isDistinctKind(lite_kind)) {
         return lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectTypeFlags(lt_fn_lib_s_lite_s_compiler_s_frontend__distinctBaseKind(lite_kind));
     }
@@ -153483,10 +153509,10 @@ static lt_list_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectTypeFlags(lt_s
                         (void)(lt_list_str_push_back(&lite_out, lite_s));
                     }
                 }
-                lite_pi = (lt_arg_left_379608 = lite_pi, lt_arg_right_379608 = INT64_C(1), lt_checked_add(lt_arg_left_379608, lt_arg_right_379608, 379608));
+                lite_pi = (lt_arg_left_378905 = lite_pi, lt_arg_right_378905 = INT64_C(1), lt_checked_add(lt_arg_left_378905, lt_arg_right_378905, 378905));
                 lt_list_str_drop(&lite_sub);
             }
-            lite_ci = (lt_arg_left_379647 = lite_ci, lt_arg_right_379647 = INT64_C(1), lt_checked_add(lt_arg_left_379647, lt_arg_right_379647, 379647));
+            lite_ci = (lt_arg_left_378944 = lite_ci, lt_arg_right_378944 = INT64_C(1), lt_checked_add(lt_arg_left_378944, lt_arg_right_378944, 378944));
         }
         {
             lt_list_str lt_ret = lt_list_str_copy(lite_out);
@@ -153525,7 +153551,7 @@ static lt_list_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectTypeFlags(lt_s
                     (void)(lt_list_str_push_back(&lite_out, lite_s));
                 }
             }
-            lite_i = (lt_arg_left_380294 = lite_i, lt_arg_right_380294 = INT64_C(1), lt_checked_add(lt_arg_left_380294, lt_arg_right_380294, 380294));
+            lite_i = (lt_arg_left_379591 = lite_i, lt_arg_right_379591 = INT64_C(1), lt_checked_add(lt_arg_left_379591, lt_arg_right_379591, 379591));
             lt_list_str_drop(&lite_sub);
         }
         {
@@ -153544,14 +153570,14 @@ static lt_list_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectTypeFlags(lt_s
 
 static lt_list_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__extractCTypeAnnotations(lt_str lite_code) {
     (void)lite_code;
-    int64_t lt_arg_left_381394;
-    int64_t lt_arg_right_381394;
-    int64_t lt_arg_left_381489;
-    int64_t lt_arg_right_381489;
-    int64_t lt_arg_left_381532;
-    int64_t lt_arg_right_381532;
-    int64_t lt_arg_left_381585;
-    int64_t lt_arg_right_381585;
+    int64_t lt_arg_left_380691;
+    int64_t lt_arg_right_380691;
+    int64_t lt_arg_left_380786;
+    int64_t lt_arg_right_380786;
+    int64_t lt_arg_left_380829;
+    int64_t lt_arg_right_380829;
+    int64_t lt_arg_left_380882;
+    int64_t lt_arg_right_380882;
     lt_list_str lite_out = lt_list_str_from(0, NULL);
     (void)lite_out;
     int64_t lite_nextAnnot = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("/*@", 3), INT64_C(0));
@@ -153586,15 +153612,15 @@ static lt_list_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__extractCTypeAnnotatio
             }
         }
         if (((((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_nextAnnot, LT_STR_SSO("/*@T:", 5))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_nextAnnot, LT_STR_SSO("/*@C:", 5))))) || (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_code, lite_nextAnnot, LT_STR_SSO("/*@P:", 5))))) {
-            int64_t lite_endTag = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("@*/", 3), (lt_arg_left_381394 = lite_nextAnnot, lt_arg_right_381394 = INT64_C(5), lt_checked_add(lt_arg_left_381394, lt_arg_right_381394, 381394)));
+            int64_t lite_endTag = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("@*/", 3), (lt_arg_left_380691 = lite_nextAnnot, lt_arg_right_380691 = INT64_C(5), lt_checked_add(lt_arg_left_380691, lt_arg_right_380691, 380691)));
             (void)lite_endTag;
             if ((lite_endTag) < (INT64_C(0))) {
                 break;
             }
-            (void)(lt_list_str_push_back(&lite_out, lt_text_slice(lite_code, (lt_arg_left_381489 = lite_nextAnnot, lt_arg_right_381489 = INT64_C(3), lt_checked_add(lt_arg_left_381489, lt_arg_right_381489, 381489)), lite_endTag, 381473)));
-            lite_cursor = (lt_arg_left_381532 = lite_endTag, lt_arg_right_381532 = INT64_C(3), lt_checked_add(lt_arg_left_381532, lt_arg_right_381532, 381532));
+            (void)(lt_list_str_push_back(&lite_out, lt_text_slice(lite_code, (lt_arg_left_380786 = lite_nextAnnot, lt_arg_right_380786 = INT64_C(3), lt_checked_add(lt_arg_left_380786, lt_arg_right_380786, 380786)), lite_endTag, 380770)));
+            lite_cursor = (lt_arg_left_380829 = lite_endTag, lt_arg_right_380829 = INT64_C(3), lt_checked_add(lt_arg_left_380829, lt_arg_right_380829, 380829));
         } else {
-            lite_cursor = (lt_arg_left_381585 = lite_nextAnnot, lt_arg_right_381585 = INT64_C(3), lt_checked_add(lt_arg_left_381585, lt_arg_right_381585, 381585));
+            lite_cursor = (lt_arg_left_380882 = lite_nextAnnot, lt_arg_right_380882 = INT64_C(3), lt_checked_add(lt_arg_left_380882, lt_arg_right_380882, 380882));
         }
     }
     {
@@ -153607,18 +153633,18 @@ static lt_list_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__extractCTypeAnnotatio
 
 static lt_list_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__extractCHoistedFns(lt_str lite_code) {
     (void)lite_code;
-    int64_t lt_arg_left_382520;
-    int64_t lt_arg_right_382520;
-    int64_t lt_arg_left_382604;
-    int64_t lt_arg_right_382604;
-    int64_t lt_arg_left_382632;
-    int64_t lt_arg_right_382632;
-    int64_t lt_arg_left_382677;
-    int64_t lt_arg_right_382677;
-    int64_t lt_arg_left_382730;
-    int64_t lt_arg_right_382730;
-    int64_t lt_arg_left_382744;
-    int64_t lt_arg_right_382744;
+    int64_t lt_arg_left_381817;
+    int64_t lt_arg_right_381817;
+    int64_t lt_arg_left_381901;
+    int64_t lt_arg_right_381901;
+    int64_t lt_arg_left_381929;
+    int64_t lt_arg_right_381929;
+    int64_t lt_arg_left_381974;
+    int64_t lt_arg_right_381974;
+    int64_t lt_arg_left_382027;
+    int64_t lt_arg_right_382027;
+    int64_t lt_arg_left_382041;
+    int64_t lt_arg_right_382041;
     lt_list_str lite_out = lt_list_str_from(0, NULL);
     (void)lite_out;
     int64_t lite_nextCfn = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("/*@CFN_START:", 13), INT64_C(0));
@@ -153652,14 +153678,14 @@ static lt_list_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__extractCHoistedFns(lt
                 continue;
             }
         }
-        int64_t lite_keyEnd = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("@*/", 3), (lt_arg_left_382520 = lite_nextCfn, lt_arg_right_382520 = INT64_C(13), lt_checked_add(lt_arg_left_382520, lt_arg_right_382520, 382520)));
+        int64_t lite_keyEnd = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_code, LT_STR_SSO("@*/", 3), (lt_arg_left_381817 = lite_nextCfn, lt_arg_right_381817 = INT64_C(13), lt_checked_add(lt_arg_left_381817, lt_arg_right_381817, 381817)));
         (void)lite_keyEnd;
         int64_t lite_blockEnd = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__skipCFnBlock(lite_code, lite_nextCfn);
         (void)lite_blockEnd;
-        if ((((lite_keyEnd) > ((lt_arg_left_382604 = lite_nextCfn, lt_arg_right_382604 = INT64_C(13), lt_checked_add(lt_arg_left_382604, lt_arg_right_382604, 382604)))) && ((lite_blockEnd) >= ((lt_arg_left_382632 = lite_keyEnd, lt_arg_right_382632 = INT64_C(16), lt_checked_add(lt_arg_left_382632, lt_arg_right_382632, 382632)))))) {
-            lt_str lite_key = lt_text_slice(lite_code, (lt_arg_left_382677 = lite_nextCfn, lt_arg_right_382677 = INT64_C(13), lt_checked_add(lt_arg_left_382677, lt_arg_right_382677, 382677)), lite_keyEnd, 382663);
+        if ((((lite_keyEnd) > ((lt_arg_left_381901 = lite_nextCfn, lt_arg_right_381901 = INT64_C(13), lt_checked_add(lt_arg_left_381901, lt_arg_right_381901, 381901)))) && ((lite_blockEnd) >= ((lt_arg_left_381929 = lite_keyEnd, lt_arg_right_381929 = INT64_C(16), lt_checked_add(lt_arg_left_381929, lt_arg_right_381929, 381929)))))) {
+            lt_str lite_key = lt_text_slice(lite_code, (lt_arg_left_381974 = lite_nextCfn, lt_arg_right_381974 = INT64_C(13), lt_checked_add(lt_arg_left_381974, lt_arg_right_381974, 381974)), lite_keyEnd, 381960);
             (void)lite_key;
-            lt_str lite_body = lt_text_slice(lite_code, (lt_arg_left_382730 = lite_keyEnd, lt_arg_right_382730 = INT64_C(3), lt_checked_add(lt_arg_left_382730, lt_arg_right_382730, 382730)), (lt_arg_left_382744 = lite_blockEnd, lt_arg_right_382744 = INT64_C(13), lt_checked_subtract(lt_arg_left_382744, lt_arg_right_382744, 382744)), 382717);
+            lt_str lite_body = lt_text_slice(lite_code, (lt_arg_left_382027 = lite_keyEnd, lt_arg_right_382027 = INT64_C(3), lt_checked_add(lt_arg_left_382027, lt_arg_right_382027, 382027)), (lt_arg_left_382041 = lite_blockEnd, lt_arg_right_382041 = INT64_C(13), lt_checked_subtract(lt_arg_left_382041, lt_arg_right_382041, 382041)), 382014);
             (void)lite_body;
             lt_list_str lite_nested = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__extractCHoistedFns(lite_body);
             (void)lite_nested;
@@ -153726,8 +153752,8 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCCtxTypeHelper(lt_str li
 static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCFnTypeHelper(lt_str lite_kind, const lt_set_str *lite_calls) {
     (void)lite_kind;
     (void)lite_calls;
-    int64_t lt_arg_left_386318;
-    int64_t lt_arg_right_386318;
+    int64_t lt_arg_left_385615;
+    int64_t lt_arg_right_385615;
     lt_str lite_fTag = lt_fn_lib_s_lite_s_compiler_s_frontend__cFnTag(lite_kind);
     (void)lite_fTag;
     lt_str lite_retKind = lt_fn_lib_s_lite_s_compiler_s_frontend__fnResultKind(lite_kind);
@@ -153755,7 +153781,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCFnTypeHelper(lt_str lit
         (void)lite_rawPK;
         bool lite_isMutP = lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_rawPK, INT64_C(0), LT_STR_SSO("mut ", 4));
         (void)lite_isMutP;
-        lt_str lite_basePK = ((lite_isMutP) ? lt_text_slice(lite_rawPK, INT64_C(4), lt_text_length(lite_rawPK), 384718) : lite_rawPK);
+        lt_str lite_basePK = ((lite_isMutP) ? lt_text_slice(lite_rawPK, INT64_C(4), lt_text_length(lite_rawPK), 384015) : lite_rawPK);
         (void)lite_basePK;
         lt_str lite_pC = ((((((lite_isMutP) && ((!(lt_fn_lib_s_lite_s_compiler_s_frontend__isSliceKind(lite_basePK)))))) && ((!(lt_fn_lib_s_lite_s_compiler_s_frontend__isDynKind(lite_basePK)))))) ? lite_concat(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cScalarType(lite_basePK), LT_STR_SSO(" *", 2)) : lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cScalarType(lite_basePK));
         (void)lite_pC;
@@ -153794,7 +153820,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCFnTypeHelper(lt_str lit
             (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_voidUnusedBuf, lite_aName));
             (void)(lt_fn_lib_s_core_s_text_d_builder__tp_TextBuilder_op_append(&lite_voidUnusedBuf, LT_STR_SSO("; ", 2)));
         }
-        lite_i = (lt_arg_left_386318 = lite_i, lt_arg_right_386318 = INT64_C(1), lt_checked_add(lt_arg_left_386318, lt_arg_right_386318, 386318));
+        lite_i = (lt_arg_left_385615 = lite_i, lt_arg_right_385615 = INT64_C(1), lt_checked_add(lt_arg_left_385615, lt_arg_right_385615, 385615));
     }
     lt_str lite_fnCtx = lt_fn_lib_s_lite_s_compiler_s_frontend__fnContextKind(lite_kind);
     (void)lite_fnCtx;
@@ -153877,15 +153903,13 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCUnicodeBuiltinHelpers(c
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_SSO("static ", 7), lite_okTextTag), LT_STR_LIT(" lt_unicode_from_code_points(lt_list_i64 points) {", 50))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    int64_t plen = lt_list_i64_len(points);", 43)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    size_t cap = (size_t)(plen > 0 \? plen * 4 : 1) + 1;", 55)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *buf = malloc(cap);", 28)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (buf == NULL) { fprintf(stderr, \"MemoryFault: cannot allocate text\\n\"); exit(1); }", 89)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *buf = lt_alloc(cap);", 30)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    size_t pos = 0;", 19)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    for (int64_t i = 0; i < plen; i += 1) {", 43)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        int64_t cp = points.data[i];", 36)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (cp < 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {", 72)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            free(buf);", 22)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            char *msg = malloc(96);", 35)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("            if (msg == NULL) { return (", 39), lite_okTextTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), LT_ASTR(\"invalid Unicode scalar code point\") }; }", 72))));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            lt_free(buf);", 25)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            char *msg = lt_alloc(96);", 37)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            snprintf(msg, 96, \"invalid Unicode scalar code point: %\" PRId64, cp);", 81)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("            return (", 20), lite_okTextTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), lt_text_from_owned_cstr(msg) };", 54))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("        }", 9)));
@@ -154220,8 +154244,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCStreamBuiltinHelpers(co
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        else if (b0 >= 0xF0 && b0 <= 0xF4 && i + 3 < e->len && (e->buf[i + 1] & 0xC0) == 0x80 && (e->buf[i + 2] & 0xC0) == 0x80 && (e->buf[i + 3] & 0xC0) == 0x80 && !(b0 == 0xF0 && e->buf[i + 1] < 0x90) && !(b0 == 0xF4 && e->buf[i + 1] >= 0x90)) { i += 4; cp += 1; }", 266)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("        else { return (", 23), lite_okTextTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), LT_ASTR(\"invalid UTF-8 byte sequence\") }; }", 66))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *out = malloc((size_t)e->len + 1);", 43)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (out == NULL) { fprintf(stderr, \"MemoryFault: cannot allocate writer text\\n\"); exit(1); }", 96)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *out = lt_alloc((size_t)e->len + 1);", 45)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (e->len > 0) { lt_memcpy(out, e->buf, (size_t)e->len); }", 63)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    out[e->len] = '\\0';", 23)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_SSO("    return (", 12), lite_okTextTag), LT_STR_LIT("){ true, lt_text_from_buf(out, (size_t)e->len, cp), LT_ASTR(\"\") };", 66))));
@@ -154402,7 +154425,8 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCFileBuiltinHelpers(cons
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_SSO("static ", 7), lite_okPathTag), LT_STR_LIT(" lt_file_real_path(lt_str path) {", 33))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *resolved = realpath(lt_text_cstr(path), NULL);", 56)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (resolved == NULL) { return (", 36), lite_okPathTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), lt_text_from_cstr(lt_dup_str(strerror(errno))) }; }", 74))));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_SSO("    return (", 12), lite_okPathTag), LT_STR_LIT("){ true, lt_text_from_owned_cstr(resolved), LT_ASTR(\"\") };", 58))));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_str out = lt_text_from_cstr(resolved); free(resolved);", 61)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_SSO("    return (", 12), lite_okPathTag), LT_STR_LIT("){ true, out, LT_ASTR(\"\") };", 28))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
     }
     if (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_LIT("lite$fileMakeTempDir(", 21))) {
@@ -154418,7 +154442,8 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCFileBuiltinHelpers(cons
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    snprintf(tmpl, blen + (need_slash \? 1 : 0) + plen + 7, \"%s%s%sXXXXXX\", base, need_slash \? \"/\" : \"\", prefix);", 112)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *created = mkdtemp(tmpl);", 34)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (created == NULL) { const char *err = lt_dup_str(strerror(errno)); free(tmpl); return (", 94), lite_okPathTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), lt_text_from_cstr(err) }; }", 50))));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_SSO("    return (", 12), lite_okPathTag), LT_STR_LIT("){ true, lt_text_from_owned_cstr(created), LT_ASTR(\"\") };", 57))));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_str out = lt_text_from_cstr(created); free(created);", 59)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_SSO("    return (", 12), lite_okPathTag), LT_STR_LIT("){ true, out, LT_ASTR(\"\") };", 28))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
     }
 }
@@ -154431,14 +154456,16 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCProcessBuiltinHelpers(c
     if (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_LIT("lite$processCwd(", 16))) {
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("static lt_str lt_process_cwd(void) {", 36)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *d = getcwd(NULL, 0);", 30)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    return d != NULL \? lt_text_from_owned_cstr(d) : LT_ASTR(\"\");", 64)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (d == NULL) { return LT_ASTR(\"\"); }", 42)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_str out = lt_text_from_cstr(d); free(d); return out;", 59)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
     }
     if (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_LIT("lite$processExecPath(", 21))) {
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("static lt_str lt_process_exec_path(void) {", 42)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (lt_argc <= 0 || lt_argv == NULL || lt_argv[0] == NULL) { return LT_ASTR(\"\"); }", 86)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *r = realpath(lt_argv[0], NULL);", 41)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    return r != NULL \? lt_text_from_owned_cstr(r) : lt_text_from_cstr(lt_argv[0]);", 82)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (r == NULL) { return lt_text_from_cstr(lt_argv[0]); }", 60)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_str out = lt_text_from_cstr(r); free(r); return out;", 59)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
     }
     if (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&((*lite_calls)), LT_STR_LIT("lite$processEntryPath(", 22))) {
@@ -154451,7 +154478,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCProcessBuiltinHelpers(c
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (cwd != NULL) {", 26)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            size_t clen = lt_strlen(cwd); size_t alen = lt_strlen(a0);", 70)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            char *joined = malloc(clen + 1u + alen + 1u);", 57)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            if (joined != NULL) { snprintf(joined, clen + 1u + alen + 1u, \"%s/%s\", cwd, a0); free(cwd); return lt_text_from_owned_cstr(joined); }", 145)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            if (joined != NULL) { snprintf(joined, clen + 1u + alen + 1u, \"%s/%s\", cwd, a0); free(cwd); lt_str out = lt_text_from_cstr(joined); free(joined); return out; }", 171)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            free(cwd);", 22)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("        }", 9)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
@@ -154701,8 +154728,8 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCProcessSpawnAndTimeHelp
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_SSO("static ", 7), lite_runTag), LT_STR_LIT(" lt_process_run(lt_str command, lt_list_str args, lt_str cwd, lt_list_str env_ov, bool capture, lt_str stdin_text) {", 116))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_spawn_res r = lt_spawn_core(lt_text_cstr(command), args, lt_text_cstr(cwd), env_ov, capture, 0, (const uint8_t *)lt_str_data(&stdin_text), lt_str_byte_len(stdin_text));", 175)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_str so = LT_ASTR(\"\"); lt_str se = LT_ASTR(\"\");", 53)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (r.out != NULL) { char *p = realloc(r.out, r.out_len + 1u); if (p == NULL) { fprintf(stderr, \"MemoryFault\\n\"); exit(1); } p[r.out_len] = '\\0'; so = lt_text_from_owned_cstr(p); }", 184)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (r.err != NULL) { char *p = realloc(r.err, r.err_len + 1u); if (p == NULL) { fprintf(stderr, \"MemoryFault\\n\"); exit(1); } p[r.err_len] = '\\0'; se = lt_text_from_owned_cstr(p); }", 184)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (r.out != NULL) { char *p = realloc(r.out, r.out_len + 1u); if (p == NULL) { fprintf(stderr, \"MemoryFault\\n\"); exit(1); } p[r.out_len] = '\\0'; so = lt_text_from_cstr(p); free(p); }", 187)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (r.err != NULL) { char *p = realloc(r.err, r.err_len + 1u); if (p == NULL) { fprintf(stderr, \"MemoryFault\\n\"); exit(1); } p[r.err_len] = '\\0'; se = lt_text_from_cstr(p); free(p); }", 187)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_SSO("    return (", 12), lite_runTag), LT_STR_LIT("){ r.status, so, se, lt_text_from_cstr(r.error) };", 50))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
     }
@@ -154998,12 +155025,12 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCHostBuiltinHelpers(cons
 static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cParamRuntimeAt(lt_str lite_encoded, int64_t lite_targetIndex) {
     (void)lite_encoded;
     (void)lite_targetIndex;
-    int64_t lt_arg_left_473618;
-    int64_t lt_arg_right_473618;
-    int64_t lt_arg_left_474035;
-    int64_t lt_arg_right_474035;
-    int64_t lt_arg_left_474066;
-    int64_t lt_arg_right_474066;
+    int64_t lt_arg_left_472789;
+    int64_t lt_arg_right_472789;
+    int64_t lt_arg_left_473206;
+    int64_t lt_arg_right_473206;
+    int64_t lt_arg_left_473237;
+    int64_t lt_arg_right_473237;
     if (((lt_text_eq(lite_encoded, LT_STR_SSO("", 0))) || ((lite_targetIndex) < (INT64_C(0))))) {
         return LT_STR_SSO("", 0);
     }
@@ -155017,28 +155044,28 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cParamRuntimeAt(lt_str lit
         int64_t lite_end = (((lite_separator) >= (INT64_C(0))) ? lite_separator : lt_text_length(lite_encoded));
         (void)lite_end;
         if ((lite_index) == (lite_targetIndex)) {
-            lt_str lite_entry = lt_text_slice(lite_encoded, lite_start, lite_end, 473481);
+            lt_str lite_entry = lt_text_slice(lite_encoded, lite_start, lite_end, 472652);
             (void)lite_entry;
             int64_t lite_eq = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_entry, LT_STR_SSO("=", 1), INT64_C(0));
             (void)lite_eq;
             if ((lite_eq) <= (INT64_C(0))) {
                 return LT_STR_SSO("", 0);
             }
-            lt_str lite_rawPKind = lt_text_slice(lite_entry, (lt_arg_left_473618 = lite_eq, lt_arg_right_473618 = INT64_C(1), lt_checked_add(lt_arg_left_473618, lt_arg_right_473618, 473618)), lt_text_length(lite_entry), 473609);
+            lt_str lite_rawPKind = lt_text_slice(lite_entry, (lt_arg_left_472789 = lite_eq, lt_arg_right_472789 = INT64_C(1), lt_checked_add(lt_arg_left_472789, lt_arg_right_472789, 472789)), lt_text_length(lite_entry), 472780);
             (void)lite_rawPKind;
             bool lite_isMut = lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_rawPKind, INT64_C(0), LT_STR_SSO("mut ", 4));
             (void)lite_isMut;
-            lt_str lite_pKind = ((lite_isMut) ? lt_text_slice(lite_rawPKind, INT64_C(4), lt_text_length(lite_rawPKind), 473736) : lite_rawPKind);
+            lt_str lite_pKind = ((lite_isMut) ? lt_text_slice(lite_rawPKind, INT64_C(4), lt_text_length(lite_rawPKind), 472907) : lite_rawPKind);
             (void)lite_pKind;
-            lt_str lite_baseRt = lite_concat(LT_STR_SSO("lite_", 5), lt_fn_lib_s_lite_s_compiler_s_frontend__cSafeIdent(lt_text_slice(lite_entry, INT64_C(0), lite_eq, 473843)));
+            lt_str lite_baseRt = lite_concat(LT_STR_SSO("lite_", 5), lt_fn_lib_s_lite_s_compiler_s_frontend__cSafeIdent(lt_text_slice(lite_entry, INT64_C(0), lite_eq, 473014)));
             (void)lite_baseRt;
             return ((((lite_isMut) || (lt_fn_lib_s_lite_s_compiler_s_frontend__cParamIsConstPtr(lite_pKind)))) ? lite_concat(lite_concat(LT_STR_SSO("(*", 2), lite_baseRt), LT_STR_SSO(")", 1)) : lite_baseRt);
         }
         if ((lite_separator) < (INT64_C(0))) {
             return LT_STR_SSO("", 0);
         }
-        lite_index = (lt_arg_left_474035 = lite_index, lt_arg_right_474035 = INT64_C(1), lt_checked_add(lt_arg_left_474035, lt_arg_right_474035, 474035));
-        lite_start = (lt_arg_left_474066 = lite_separator, lt_arg_right_474066 = INT64_C(1), lt_checked_add(lt_arg_left_474066, lt_arg_right_474066, 474066));
+        lite_index = (lt_arg_left_473206 = lite_index, lt_arg_right_473206 = INT64_C(1), lt_checked_add(lt_arg_left_473206, lt_arg_right_473206, 473206));
+        lite_start = (lt_arg_left_473237 = lite_separator, lt_arg_right_473237 = INT64_C(1), lt_checked_add(lt_arg_left_473237, lt_arg_right_473237, 473237));
     }
     return LT_STR_SSO("", 0);
 }
@@ -155208,10 +155235,10 @@ static lt_list_lt_s_537306547_455090274 lt_fn_lib_s_lite_s_compiler_s_emit_d_c__
     (void)lite_rawItems;
     (void)lite_prefix;
     (void)lite_builtinSpecs;
-    int64_t lt_arg_left_480897;
-    int64_t lt_arg_right_480897;
-    int64_t lt_arg_left_480998;
-    int64_t lt_arg_right_480998;
+    int64_t lt_arg_left_480068;
+    int64_t lt_arg_right_480068;
+    int64_t lt_arg_left_480169;
+    int64_t lt_arg_right_480169;
     lt_list_lt_s_556260316_284562603 lite__unusedRules = lt_fn_lib_s_lite_s_compiler_s_frontend__parseBuiltinModeSpecs(lite_prefix, &((*lite_builtinSpecs)));
     (void)lite__unusedRules;
     lt_list_lt_s_537306547_455090274 lite_out = lt_list_lt_s_537306547_455090274_from(0, NULL);
@@ -155232,9 +155259,9 @@ static lt_list_lt_s_537306547_455090274 lt_fn_lib_s_lite_s_compiler_s_emit_d_c__
             (void)lite_item;
             if ((lite_skippingDepth) > (INT64_C(0))) {
                 if (((lite_item).f_kind) == (24)) {
-                    lite_skippingDepth = (lt_arg_left_480897 = lite_skippingDepth, lt_arg_right_480897 = INT64_C(1), lt_checked_add(lt_arg_left_480897, lt_arg_right_480897, 480897));
+                    lite_skippingDepth = (lt_arg_left_480068 = lite_skippingDepth, lt_arg_right_480068 = INT64_C(1), lt_checked_add(lt_arg_left_480068, lt_arg_right_480068, 480068));
                 } else if (((lite_item).f_kind) == (25)) {
-                    lite_skippingDepth = (lt_arg_left_480998 = lite_skippingDepth, lt_arg_right_480998 = INT64_C(1), lt_checked_subtract(lt_arg_left_480998, lt_arg_right_480998, 480998));
+                    lite_skippingDepth = (lt_arg_left_480169 = lite_skippingDepth, lt_arg_right_480169 = INT64_C(1), lt_checked_subtract(lt_arg_left_480169, lt_arg_right_480169, 480169));
                     if ((lite_skippingDepth) == (INT64_C(0))) {
                         (void)(lt_list_lt_s_537306547_455090274_push_back(&lite_out, lite_item));
                     }
@@ -155813,13 +155840,12 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoftBuiltinHelpers(cons
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (fstat(fd, &st) != 0) { const char *err = lt_dup_str(strerror(errno)); close(fd); return (", 97), lite_okTextTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), lt_text_from_cstr(err) }; }", 50))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (S_ISDIR(st.st_mode)) { close(fd); return (", 50), lite_okTextTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), LT_ASTR(\"EISDIR: illegal operation on a directory\") }; }", 79))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    size_t cap = st.st_size > 0 \? (size_t)st.st_size : 4096u;", 61)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    uint8_t *buf = malloc(cap + 1u);", 36)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (buf == NULL) { close(fd); return (", 42), lite_okTextTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), LT_ASTR(\"out of memory\") }; }", 52))));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    uint8_t *buf = lt_alloc(cap + 1u);", 38)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    size_t len = 0u;", 20)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    for (;;) {", 14)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("        if (len >= cap) { cap = cap * 2u + 4096u; uint8_t *nb = realloc(buf, cap + 1u); if (nb == NULL) { free(buf); close(fd); return (", 136), lite_okTextTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), LT_ASTR(\"out of memory\") }; } buf = nb; }", 64))));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (len >= cap) { cap = cap * 2u + 4096u; uint8_t *nb = lt_realloc(buf, cap + 1u); buf = nb; }", 102)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        ssize_t n = read(fd, buf + len, cap - len);", 51)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("        if (n < 0) { const char *err = lt_dup_str(strerror(errno)); free(buf); close(fd); return (", 98), lite_okTextTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), lt_text_from_cstr(err) }; }", 50))));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("        if (n < 0) { const char *err = lt_dup_str(strerror(errno)); lt_free(buf); close(fd); return (", 101), lite_okTextTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), lt_text_from_cstr(err) }; }", 50))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (n == 0) { break; }", 30)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        len += (size_t)n;", 25)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
@@ -155831,7 +155857,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoftBuiltinHelpers(cons
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        else if (b0 >= 0xC2u && b0 <= 0xDFu && i + 1u < len && (buf[i + 1u] & 0xC0u) == 0x80u) { i += 2u; cp += 1; }", 116)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        else if (b0 >= 0xE0u && b0 <= 0xEFu && i + 2u < len && (buf[i + 1u] & 0xC0u) == 0x80u && (buf[i + 2u] & 0xC0u) == 0x80u && !(b0 == 0xE0u && buf[i + 1u] < 0xA0u) && !(b0 == 0xEDu && buf[i + 1u] >= 0xA0u)) { i += 3u; cp += 1; }", 233)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        else if (b0 >= 0xF0u && b0 <= 0xF4u && i + 3u < len && (buf[i + 1u] & 0xC0u) == 0x80u && (buf[i + 2u] & 0xC0u) == 0x80u && (buf[i + 3u] & 0xC0u) == 0x80u && !(b0 == 0xF0u && buf[i + 1u] < 0x90u) && !(b0 == 0xF4u && buf[i + 1u] >= 0x90u)) { i += 4u; cp += 1; }", 267)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("        else { free(buf); return (", 34), lite_okTextTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), LT_ASTR(\"invalid UTF-8 byte sequence\") }; }", 66))));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("        else { lt_free(buf); return (", 37), lite_okTextTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), LT_ASTR(\"invalid UTF-8 byte sequence\") }; }", 66))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    buf[len] = 0u;", 18)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_SSO("    return (", 12), lite_okTextTag), LT_STR_LIT("){ true, lt_text_from_buf((const char *)buf, len, cp), LT_ASTR(\"\") };", 69))));
@@ -155914,21 +155940,19 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoftBuiltinHelpers(cons
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    int64_t blen = lt_list_i64_len(bytes);", 42)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (blen <= 0) { return (", 29), lite_okTextTag), LT_STR_LIT("){ true, LT_ASTR(\"\"), LT_ASTR(\"\") }; }", 38))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    size_t n = (size_t)blen;", 28)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    uint8_t *buf = malloc(n + 1u);", 34)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (buf == NULL) { fprintf(stderr, \"MemoryFault: cannot allocate text\\n\"); exit(1); }", 89)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    uint8_t *buf = lt_alloc(n + 1u);", 36)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    for (int64_t i = 0; i < blen; i += 1) {", 43)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        int64_t b = bytes.data[i];", 34)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (b < 0 || b > 255) {", 31)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            free(buf);", 22)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            char *msg = malloc(96u);", 36)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("            if (msg == NULL) { return (", 39), lite_okTextTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), LT_ASTR(\"byte value outside 0..255\") }; }", 64))));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            lt_free(buf);", 25)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            char *msg = lt_alloc(96u);", 38)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            snprintf(msg, 96u, \"byte value outside 0..255: %\" PRId64, b);", 73)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("            return (", 20), lite_okTextTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), lt_text_from_owned_cstr(msg) };", 54))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("        }", 9)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        buf[i] = (uint8_t)b;", 28)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    int32_t cp = 0; const char *err = \"\";", 41)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (!lt_c_utf8_validate_buf(buf, n, &cp, &err)) { free(buf); return (", 73), lite_okTextTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), lt_text_from_cstr(err) }; }", 50))));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (!lt_c_utf8_validate_buf(buf, n, &cp, &err)) { lt_free(buf); return (", 76), lite_okTextTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), lt_text_from_cstr(err) }; }", 50))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    buf[n] = 0u;", 16)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_SSO("    return (", 12), lite_okTextTag), LT_STR_LIT("){ true, lt_text_from_buf((const char *)buf, n, cp), LT_ASTR(\"\") };", 67))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
@@ -155938,11 +155962,10 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoftBuiltinHelpers(cons
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    int64_t blen = lt_list_i64_len(bytes);", 42)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (blen <= 0) { return LT_ASTR(\"\"); }", 42)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    size_t cap = (size_t)blen + 16u; size_t out_len = 0u; int32_t cp_count = 0;", 79)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    uint8_t *out = malloc(cap + 1u);", 36)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (out == NULL) { fprintf(stderr, \"MemoryFault: cannot allocate text\\n\"); exit(1); }", 89)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    uint8_t *out = lt_alloc(cap + 1u);", 38)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    int needed = 0; int seen = 0; uint32_t cp = 0u; uint8_t lo = 0x80u; uint8_t hi = 0xBFu;", 91)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    for (int64_t i = 0; i < blen; ) {", 37)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (out_len + 8u > cap) { cap *= 2u; uint8_t *nb = realloc(out, cap + 1u); if (nb == NULL) { fprintf(stderr, \"MemoryFault: cannot grow text\\n\"); exit(1); } out = nb; }", 175)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (out_len + 8u > cap) { cap *= 2u; out = lt_realloc(out, cap + 1u); }", 79)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        int64_t raw = bytes.data[i];", 36)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (raw < 0 || raw > 255) {", 35)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            if (needed > 0) { out[out_len++] = 0xEFu; out[out_len++] = 0xBFu; out[out_len++] = 0xBDu; cp_count += 1; }", 118)));
@@ -155974,7 +155997,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoftBuiltinHelpers(cons
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("        }", 9)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (needed > 0) {", 21)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (out_len + 3u > cap) { cap += 4u; uint8_t *nb = realloc(out, cap + 1u); if (nb == NULL) { fprintf(stderr, \"MemoryFault: cannot grow text\\n\"); exit(1); } out = nb; }", 175)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (out_len + 3u > cap) { cap += 4u; out = lt_realloc(out, cap + 1u); }", 79)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        out[out_len++] = 0xEFu; out[out_len++] = 0xBFu; out[out_len++] = 0xBDu; cp_count += 1;", 94)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    out[out_len] = 0u;", 22)));
@@ -156017,8 +156040,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoftBuiltinHelpers(cons
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (e->kind == 2) {", 27)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            int64_t avail = e->len - e->pos;", 44)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            if (avail <= 0) { e->eof = true; return true; }", 59)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            uint8_t *buf = malloc((size_t)avail + 1u);", 54)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            if (buf == NULL) { fprintf(stderr, \"MemoryFault: cannot allocate read buffer\\n\"); exit(1); }", 104)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            uint8_t *buf = lt_alloc((size_t)avail + 1u);", 56)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            lt_memcpy(buf, e->buf + e->pos, (size_t)avail);", 59)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            e->pos = e->len; e->eof = true;", 43)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            *out_buf = buf; *out_len = (size_t)avail;", 53)));
@@ -156027,16 +156049,15 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoftBuiltinHelpers(cons
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        fd = e->fd;", 19)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    size_t cap = 65536u; size_t len = 0u;", 41)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    uint8_t *buf = malloc(cap + 1u);", 36)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (buf == NULL) { fprintf(stderr, \"MemoryFault: cannot allocate read buffer\\n\"); exit(1); }", 96)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    uint8_t *buf = lt_alloc(cap + 1u);", 38)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    for (;;) {", 14)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (len >= cap) { cap *= 2u; uint8_t *nb = realloc(buf, cap + 1u); if (nb == NULL) { free(buf); fprintf(stderr, \"MemoryFault: cannot grow read buffer\\n\"); exit(1); } buf = nb; }", 185)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (len >= cap) { cap *= 2u; uint8_t *nb = lt_realloc(buf, cap + 1u); buf = nb; }", 89)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        ssize_t n = read(fd, buf + len, cap - len);", 51)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (n < 0) { const char *msg = lt_dup_str(strerror(errno)); if (e != NULL) { e->error = msg; } else { lt_stdin_err = msg; } free(buf); *out_err = msg; return false; }", 174)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (n < 0) { const char *msg = lt_dup_str(strerror(errno)); if (e != NULL) { e->error = msg; } else { lt_stdin_err = msg; } lt_free(buf); *out_err = msg; return false; }", 177)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (n == 0) { if (e != NULL) { e->eof = true; } else { lt_stdin_eof = true; } break; }", 94)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        len += (size_t)n;", 25)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (len == 0u) { free(buf); return true; }", 46)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (len == 0u) { lt_free(buf); return true; }", 49)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    *out_buf = buf; *out_len = len;", 35)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    return true;", 16)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
@@ -156045,10 +156066,10 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoftBuiltinHelpers(cons
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("static lt_list_i64 lt_c_io_read_all(", 36), lite_shTag), LT_STR_SSO(" reader) {", 10))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_list_i64 empty = { NULL, 0u, 0u };", 41)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    uint8_t *buf = NULL; size_t len = 0u; const char *err = \"\";", 63)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (!lt_c_io_read_all_raw(reader, &buf, &len, &err) || len == 0u) { free(buf); return empty; }", 98)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (!lt_c_io_read_all_raw(reader, &buf, &len, &err) || len == 0u) { lt_free(buf); return empty; }", 101)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    int64_t *data = (int64_t *)lt_heap_alloc(len * sizeof(int64_t));", 68)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    for (size_t i = 0u; i < len; i += 1u) { data[i] = (int64_t)buf[i]; }", 72)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    free(buf);", 14)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_free(buf);", 17)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    return (lt_list_i64){ data, (uint32_t)len, (uint32_t)len };", 63)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
     }
@@ -156058,9 +156079,9 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoftBuiltinHelpers(cons
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(lite_concat(lite_concat(LT_STR_SSO("static ", 7), lite_okTextTag), LT_STR_LIT(" lt_c_io_read_all_text(", 23)), lite_shTag), LT_STR_SSO(" reader) {", 10))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    uint8_t *buf = NULL; size_t len = 0u; const char *err = \"\";", 63)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (!lt_c_io_read_all_raw(reader, &buf, &len, &err)) { return (", 67), lite_okTextTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), lt_text_from_cstr(err) }; }", 50))));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (len == 0u) { free(buf); return (", 40), lite_okTextTag), LT_STR_LIT("){ true, LT_ASTR(\"\"), LT_ASTR(\"\") }; }", 38))));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (len == 0u) { lt_free(buf); return (", 43), lite_okTextTag), LT_STR_LIT("){ true, LT_ASTR(\"\"), LT_ASTR(\"\") }; }", 38))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    int32_t cp = 0; const char *uerr = \"\";", 42)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (!lt_c_utf8_validate_buf(buf, len, &cp, &uerr)) { free(buf); return (", 76), lite_okTextTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), lt_text_from_cstr(uerr) }; }", 51))));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (!lt_c_utf8_validate_buf(buf, len, &cp, &uerr)) { lt_free(buf); return (", 79), lite_okTextTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), lt_text_from_cstr(uerr) }; }", 51))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    buf[len] = 0u;", 18)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_SSO("    return (", 12), lite_okTextTag), LT_STR_LIT("){ true, lt_text_from_buf((const char *)buf, len, cp), LT_ASTR(\"\") };", 69))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
@@ -156091,29 +156112,27 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCSoftBuiltinHelpers(cons
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("            if (line_len == 0u) { return (", 42), lite_lineTag), LT_STR_LIT("){ true, LT_ASTR(\"\"), false, LT_ASTR(\"\") }; }", 45))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            int32_t cp = 0; const char *uerr = \"\";", 50)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("            if (!lt_c_utf8_validate_buf(start, line_len, &cp, &uerr)) { return (", 80), lite_lineTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), false, lt_text_from_cstr(uerr) }; }", 58))));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            char *out = malloc(line_len + 1u);", 46)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            if (out == NULL) { fprintf(stderr, \"MemoryFault: cannot allocate line\\n\"); exit(1); }", 97)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            char *out = lt_alloc(line_len + 1u);", 48)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            lt_memcpy(out, start, line_len); out[line_len] = '\\0';", 66)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("            return (", 20), lite_lineTag), LT_STR_LIT("){ true, lt_text_from_buf(out, line_len, cp), false, LT_ASTR(\"\") };", 67))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("        }", 9)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        fd = e->fd;", 19)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    size_t cap = 128u; size_t len = 0u; bool got_nl = false;", 60)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    uint8_t *buf = malloc(cap + 1u);", 36)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (buf == NULL) { fprintf(stderr, \"MemoryFault: cannot allocate line\\n\"); exit(1); }", 89)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    uint8_t *buf = lt_alloc(cap + 1u);", 38)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    for (;;) {", 14)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        uint8_t ch = 0u;", 24)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        ssize_t n = read(fd, &ch, 1u);", 38)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("        if (n < 0) { const char *msg = lt_dup_str(strerror(errno)); if (e != NULL) { e->error = msg; } else { lt_stdin_err = msg; } free(buf); return (", 151), lite_lineTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), false, lt_text_from_cstr(msg) }; }", 57))));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("        if (n < 0) { const char *msg = lt_dup_str(strerror(errno)); if (e != NULL) { e->error = msg; } else { lt_stdin_err = msg; } lt_free(buf); return (", 154), lite_lineTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), false, lt_text_from_cstr(msg) }; }", 57))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (n == 0) { if (e != NULL) { e->eof = true; } else { lt_stdin_eof = true; } break; }", 94)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (ch == (uint8_t)'\\n') { got_nl = true; if (len > 0u && buf[len - 1u] == (uint8_t)'\\r') { len -= 1u; } break; }", 121)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (len >= cap) { cap *= 2u; uint8_t *nb = realloc(buf, cap + 1u); if (nb == NULL) { free(buf); fprintf(stderr, \"MemoryFault: cannot grow line\\n\"); exit(1); } buf = nb; }", 178)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (len >= cap) { cap *= 2u; uint8_t *nb = lt_realloc(buf, cap + 1u); buf = nb; }", 89)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        buf[len++] = ch;", 24)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (!got_nl && len == 0u) { free(buf); return (", 51), lite_lineTag), LT_STR_LIT("){ true, LT_ASTR(\"\"), true, LT_ASTR(\"\") }; }", 44))));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (len == 0u) { free(buf); return (", 40), lite_lineTag), LT_STR_LIT("){ true, LT_ASTR(\"\"), false, LT_ASTR(\"\") }; }", 45))));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (!got_nl && len == 0u) { lt_free(buf); return (", 54), lite_lineTag), LT_STR_LIT("){ true, LT_ASTR(\"\"), true, LT_ASTR(\"\") }; }", 44))));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (len == 0u) { lt_free(buf); return (", 43), lite_lineTag), LT_STR_LIT("){ true, LT_ASTR(\"\"), false, LT_ASTR(\"\") }; }", 45))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    int32_t cp = 0; const char *uerr = \"\";", 42)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (!lt_c_utf8_validate_buf(buf, len, &cp, &uerr)) { free(buf); return (", 76), lite_lineTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), false, lt_text_from_cstr(uerr) }; }", 58))));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_LIT("    if (!lt_c_utf8_validate_buf(buf, len, &cp, &uerr)) { lt_free(buf); return (", 79), lite_lineTag), LT_STR_LIT("){ false, LT_ASTR(\"\"), false, lt_text_from_cstr(uerr) }; }", 58))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    buf[len] = 0u;", 18)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(lite_concat(lite_concat(LT_STR_SSO("    return (", 12), lite_lineTag), LT_STR_LIT("){ true, lt_text_from_buf((const char *)buf, len, cp), false, LT_ASTR(\"\") };", 76))));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
@@ -156358,7 +156377,7 @@ static lt_str lt_fn_lib_s_lite_s_compiler_s_emit_d_c__findCanvasRecordKind(const
                     lt_str lite_sub = lt_seq_1.data[lt_sidx_1];
                     (void)lite_sub;
                     if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_sub, INT64_C(0), LT_STR_SSO("S|", 2))) {
-                        lt_str lite_cand = lt_text_slice(lite_sub, INT64_C(2), lt_text_length(lite_sub), 571988);
+                        lt_str lite_cand = lt_text_slice(lite_sub, INT64_C(2), lt_text_length(lite_sub), 569720);
                         (void)lite_cand;
                         if (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isMatchingCanvasRec(lite_cand, lite_name, lite_suffix)) {
                             {
@@ -157068,100 +157087,100 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
     (void)lite_prefix;
     (void)lite_builtinSpecs;
     (void)lite_config;
-    int64_t lt_arg_left_630583;
-    int64_t lt_arg_right_630583;
-    int64_t lt_arg_left_631448;
-    int64_t lt_arg_right_631448;
-    int64_t lt_arg_left_638153;
-    int64_t lt_arg_right_638153;
-    int64_t lt_arg_left_638768;
-    int64_t lt_arg_right_638768;
-    int64_t lt_arg_left_640009;
-    int64_t lt_arg_right_640009;
-    int64_t lt_arg_left_640121;
-    int64_t lt_arg_right_640121;
-    int64_t lt_arg_left_640319;
-    int64_t lt_arg_right_640319;
-    int64_t lt_arg_left_640487;
-    int64_t lt_arg_right_640487;
-    int64_t lt_arg_left_641207;
-    int64_t lt_arg_right_641207;
-    int64_t lt_arg_left_641557;
-    int64_t lt_arg_right_641557;
-    int64_t lt_arg_left_641748;
-    int64_t lt_arg_right_641748;
-    int64_t lt_arg_left_641850;
-    int64_t lt_arg_right_641850;
-    int64_t lt_arg_left_641908;
-    int64_t lt_arg_right_641908;
-    int64_t lt_arg_left_642021;
-    int64_t lt_arg_right_642021;
-    int64_t lt_arg_left_642417;
-    int64_t lt_arg_right_642417;
-    int64_t lt_arg_left_642862;
-    int64_t lt_arg_right_642862;
-    int64_t lt_arg_left_642910;
-    int64_t lt_arg_right_642910;
-    int64_t lt_arg_left_643355;
-    int64_t lt_arg_right_643355;
-    int64_t lt_arg_left_643613;
-    int64_t lt_arg_right_643613;
-    int64_t lt_arg_left_643856;
-    int64_t lt_arg_right_643856;
-    int64_t lt_arg_left_643895;
-    int64_t lt_arg_right_643895;
-    int64_t lt_arg_left_644004;
-    int64_t lt_arg_right_644004;
-    int64_t lt_arg_left_644829;
-    int64_t lt_arg_right_644829;
-    int64_t lt_arg_left_646176;
-    int64_t lt_arg_right_646176;
-    int64_t lt_arg_left_646261;
-    int64_t lt_arg_right_646261;
-    int64_t lt_arg_left_655373;
-    int64_t lt_arg_right_655373;
-    int64_t lt_arg_left_656148;
-    int64_t lt_arg_right_656148;
-    int64_t lt_arg_left_657117;
-    int64_t lt_arg_right_657117;
-    int64_t lt_arg_left_725067;
-    int64_t lt_arg_right_725067;
-    int64_t lt_arg_left_725338;
-    int64_t lt_arg_right_725338;
-    int64_t lt_arg_left_725360;
-    int64_t lt_arg_right_725360;
-    int64_t lt_arg_left_730765;
-    int64_t lt_arg_right_730765;
-    int64_t lt_arg_left_730877;
-    int64_t lt_arg_right_730877;
-    int64_t lt_arg_left_731075;
-    int64_t lt_arg_right_731075;
-    int64_t lt_arg_left_731243;
-    int64_t lt_arg_right_731243;
-    int64_t lt_arg_left_732553;
-    int64_t lt_arg_right_732553;
-    int64_t lt_arg_left_732821;
-    int64_t lt_arg_right_732821;
-    int64_t lt_arg_left_732973;
-    int64_t lt_arg_right_732973;
-    int64_t lt_arg_left_733031;
-    int64_t lt_arg_right_733031;
-    int64_t lt_arg_left_733253;
-    int64_t lt_arg_right_733253;
-    int64_t lt_arg_left_733470;
-    int64_t lt_arg_right_733470;
-    int64_t lt_arg_left_733633;
-    int64_t lt_arg_right_733633;
-    int64_t lt_arg_left_733809;
-    int64_t lt_arg_right_733809;
-    int64_t lt_arg_left_733896;
-    int64_t lt_arg_right_733896;
-    int64_t lt_arg_left_734177;
-    int64_t lt_arg_right_734177;
-    int64_t lt_arg_left_734336;
-    int64_t lt_arg_right_734336;
-    int64_t lt_arg_left_734634;
-    int64_t lt_arg_right_734634;
+    int64_t lt_arg_left_628315;
+    int64_t lt_arg_right_628315;
+    int64_t lt_arg_left_629180;
+    int64_t lt_arg_right_629180;
+    int64_t lt_arg_left_635885;
+    int64_t lt_arg_right_635885;
+    int64_t lt_arg_left_636500;
+    int64_t lt_arg_right_636500;
+    int64_t lt_arg_left_637741;
+    int64_t lt_arg_right_637741;
+    int64_t lt_arg_left_637853;
+    int64_t lt_arg_right_637853;
+    int64_t lt_arg_left_638051;
+    int64_t lt_arg_right_638051;
+    int64_t lt_arg_left_638219;
+    int64_t lt_arg_right_638219;
+    int64_t lt_arg_left_638939;
+    int64_t lt_arg_right_638939;
+    int64_t lt_arg_left_639289;
+    int64_t lt_arg_right_639289;
+    int64_t lt_arg_left_639480;
+    int64_t lt_arg_right_639480;
+    int64_t lt_arg_left_639582;
+    int64_t lt_arg_right_639582;
+    int64_t lt_arg_left_639640;
+    int64_t lt_arg_right_639640;
+    int64_t lt_arg_left_639753;
+    int64_t lt_arg_right_639753;
+    int64_t lt_arg_left_640149;
+    int64_t lt_arg_right_640149;
+    int64_t lt_arg_left_640594;
+    int64_t lt_arg_right_640594;
+    int64_t lt_arg_left_640642;
+    int64_t lt_arg_right_640642;
+    int64_t lt_arg_left_641087;
+    int64_t lt_arg_right_641087;
+    int64_t lt_arg_left_641345;
+    int64_t lt_arg_right_641345;
+    int64_t lt_arg_left_641588;
+    int64_t lt_arg_right_641588;
+    int64_t lt_arg_left_641627;
+    int64_t lt_arg_right_641627;
+    int64_t lt_arg_left_641736;
+    int64_t lt_arg_right_641736;
+    int64_t lt_arg_left_642561;
+    int64_t lt_arg_right_642561;
+    int64_t lt_arg_left_643908;
+    int64_t lt_arg_right_643908;
+    int64_t lt_arg_left_643993;
+    int64_t lt_arg_right_643993;
+    int64_t lt_arg_left_653105;
+    int64_t lt_arg_right_653105;
+    int64_t lt_arg_left_653880;
+    int64_t lt_arg_right_653880;
+    int64_t lt_arg_left_654849;
+    int64_t lt_arg_right_654849;
+    int64_t lt_arg_left_727606;
+    int64_t lt_arg_right_727606;
+    int64_t lt_arg_left_727877;
+    int64_t lt_arg_right_727877;
+    int64_t lt_arg_left_727899;
+    int64_t lt_arg_right_727899;
+    int64_t lt_arg_left_733304;
+    int64_t lt_arg_right_733304;
+    int64_t lt_arg_left_733416;
+    int64_t lt_arg_right_733416;
+    int64_t lt_arg_left_733614;
+    int64_t lt_arg_right_733614;
+    int64_t lt_arg_left_733782;
+    int64_t lt_arg_right_733782;
+    int64_t lt_arg_left_735092;
+    int64_t lt_arg_right_735092;
+    int64_t lt_arg_left_735360;
+    int64_t lt_arg_right_735360;
+    int64_t lt_arg_left_735512;
+    int64_t lt_arg_right_735512;
+    int64_t lt_arg_left_735570;
+    int64_t lt_arg_right_735570;
+    int64_t lt_arg_left_735792;
+    int64_t lt_arg_right_735792;
+    int64_t lt_arg_left_736009;
+    int64_t lt_arg_right_736009;
+    int64_t lt_arg_left_736172;
+    int64_t lt_arg_right_736172;
+    int64_t lt_arg_left_736348;
+    int64_t lt_arg_right_736348;
+    int64_t lt_arg_left_736435;
+    int64_t lt_arg_right_736435;
+    int64_t lt_arg_left_736716;
+    int64_t lt_arg_right_736716;
+    int64_t lt_arg_left_736875;
+    int64_t lt_arg_right_736875;
+    int64_t lt_arg_left_737173;
+    int64_t lt_arg_right_737173;
     int64_t lt_scope_mk = lt_vm_arena_mark(&lt_tl_ctx.scope); (void)lt_scope_mk;
     bool lite_prevCompact = lt_m_lib_s_lite_s_compiler_s_emit_d_c__cCompactEmit;
     (void)lite_prevCompact;
@@ -157271,7 +157290,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                 if (!lt_text_eq(lite_defInit, LT_STR_SSO("", 0))) {
                     (void)(lt_fn_lib_s_lite_s_compiler_s_frontend__codeReachableTokensSet(lite_defInit, &lite_fnRefTokens));
                 }
-                lite_fnDepth = (lt_arg_left_630583 = lite_fnDepth, lt_arg_right_630583 = INT64_C(1), lt_checked_add(lt_arg_left_630583, lt_arg_right_630583, 630583));
+                lite_fnDepth = (lt_arg_left_628315 = lite_fnDepth, lt_arg_right_628315 = INT64_C(1), lt_checked_add(lt_arg_left_628315, lt_arg_right_628315, 628315));
                 (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__checkCFunctionSignature(&(lite_item)));
                 lt_str lite_baseRetKind = lt_fn_lib_s_lite_s_compiler_s_frontend__distinctBaseKind((lite_item).f_code);
                 (void)lite_baseRetKind;
@@ -157301,7 +157320,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                 }
             } else if (((lite_item).f_kind) == (25)) {
                 if ((lite_fnDepth) > (INT64_C(0))) {
-                    lite_fnDepth = (lt_arg_left_631448 = lite_fnDepth, lt_arg_right_631448 = INT64_C(1), lt_checked_subtract(lt_arg_left_631448, lt_arg_right_631448, 631448));
+                    lite_fnDepth = (lt_arg_left_629180 = lite_fnDepth, lt_arg_right_629180 = INT64_C(1), lt_checked_subtract(lt_arg_left_629180, lt_arg_right_629180, 629180));
                 }
             } else if ((lite_fnDepth) > (INT64_C(0))) {
                 if (((((lite_item).f_kind) == (47)) || (((lite_item).f_kind) == (48)))) {
@@ -157341,13 +157360,13 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                 bool lt_cval_1691;
                 if (lt_fn_lib_s_lite_s_compiler_s_frontend__isDistinctKind((lite_item).f_textValue)) {
                     {
-                        bool lt_blk_634481;
+                        bool lt_blk_632213;
                         {
                             lt_str lite_base = lt_fn_lib_s_lite_s_compiler_s_frontend__distinctBaseKind((lite_item).f_textValue);
                             (void)lite_base;
-                            lt_blk_634481 = ((((((((((((((((((((((((((((((lt_fn_lib_s_lite_s_compiler_s_frontend__isIntScalarKind(lite_base)) || (lt_fn_lib_s_lite_s_compiler_s_frontend__isFloatScalarKind(lite_base)))) || (lt_text_eq(lite_base, lt_m_lib_s_lite_s_compiler_s_frontend__VALUE_KIND_BOOL)))) || (lt_text_eq(lite_base, lt_m_lib_s_lite_s_compiler_s_frontend__VALUE_KIND_STRING)))) || (lt_fn_lib_s_lite_s_compiler_s_frontend__isEnumKind(lite_base)))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cArrayTag(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cListTagForKind(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cStructTag(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cMapTag(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cSetTag(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cRcTag(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cSliceTag(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cDynTag(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cSimdTag(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cSoaTag(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cFnTag(lite_base), LT_STR_SSO("", 0))));
+                            lt_blk_632213 = ((((((((((((((((((((((((((((((lt_fn_lib_s_lite_s_compiler_s_frontend__isIntScalarKind(lite_base)) || (lt_fn_lib_s_lite_s_compiler_s_frontend__isFloatScalarKind(lite_base)))) || (lt_text_eq(lite_base, lt_m_lib_s_lite_s_compiler_s_frontend__VALUE_KIND_BOOL)))) || (lt_text_eq(lite_base, lt_m_lib_s_lite_s_compiler_s_frontend__VALUE_KIND_STRING)))) || (lt_fn_lib_s_lite_s_compiler_s_frontend__isEnumKind(lite_base)))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cArrayTag(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cListTagForKind(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cStructTag(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cMapTag(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cSetTag(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cRcTag(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cSliceTag(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cDynTag(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cSimdTag(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cSoaTag(lite_base), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cFnTag(lite_base), LT_STR_SSO("", 0))));
                         }
-                        lt_cval_1691 = lt_blk_634481;
+                        lt_cval_1691 = lt_blk_632213;
                     }
                 } else {
                     lt_cval_1691 = false;
@@ -157402,9 +157421,9 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                     int64_t lite_sepIdx = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_entry, LT_STR_SSO("\n", 1), INT64_C(0));
                     (void)lite_sepIdx;
                     if ((lite_sepIdx) > (INT64_C(0))) {
-                        lt_str lite_eKey = lt_text_slice(lite_entry, INT64_C(0), lite_sepIdx, 638091);
+                        lt_str lite_eKey = lt_text_slice(lite_entry, INT64_C(0), lite_sepIdx, 635823);
                         (void)lite_eKey;
-                        lt_str lite_eBody = lt_text_slice(lite_entry, (lt_arg_left_638153 = lite_sepIdx, lt_arg_right_638153 = INT64_C(1), lt_checked_add(lt_arg_left_638153, lt_arg_right_638153, 638153)), lt_text_length(lite_entry), 638140);
+                        lt_str lite_eBody = lt_text_slice(lite_entry, (lt_arg_left_635885 = lite_sepIdx, lt_arg_right_635885 = INT64_C(1), lt_checked_add(lt_arg_left_635885, lt_arg_right_635885, 635885)), lt_text_length(lite_entry), 635872);
                         (void)lite_eBody;
                         if ((!(lt_set_str_has(lite_hoistedFnKeys, lite_eKey)))) {
                             (void)(lt_set_str_add(&lite_hoistedFnKeys, lite_eKey));
@@ -157426,9 +157445,9 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                             int64_t lite_sepIdx = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_entry, LT_STR_SSO("\n", 1), INT64_C(0));
                             (void)lite_sepIdx;
                             if ((lite_sepIdx) > (INT64_C(0))) {
-                                lt_str lite_eKey = lt_text_slice(lite_entry, INT64_C(0), lite_sepIdx, 638698);
+                                lt_str lite_eKey = lt_text_slice(lite_entry, INT64_C(0), lite_sepIdx, 636430);
                                 (void)lite_eKey;
-                                lt_str lite_eBody = lt_text_slice(lite_entry, (lt_arg_left_638768 = lite_sepIdx, lt_arg_right_638768 = INT64_C(1), lt_checked_add(lt_arg_left_638768, lt_arg_right_638768, 638768)), lt_text_length(lite_entry), 638755);
+                                lt_str lite_eBody = lt_text_slice(lite_entry, (lt_arg_left_636500 = lite_sepIdx, lt_arg_right_636500 = INT64_C(1), lt_checked_add(lt_arg_left_636500, lt_arg_right_636500, 636500)), lt_text_length(lite_entry), 636487);
                                 (void)lite_eBody;
                                 if ((!(lt_set_str_has(lite_hoistedFnKeys, lite_eKey)))) {
                                     (void)(lt_set_str_add(&lite_hoistedFnKeys, lite_eKey));
@@ -157494,17 +157513,17 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                 lt_s_537306547_455090274 lite_item = lt_seq_7.data[lt_sidx_7];
                 (void)lite_item;
                 if (((lite_item).f_kind) == (24)) {
-                    lite_scanDepth = (lt_arg_left_640009 = lite_scanDepth, lt_arg_right_640009 = INT64_C(1), lt_checked_add(lt_arg_left_640009, lt_arg_right_640009, 640009));
+                    lite_scanDepth = (lt_arg_left_637741 = lite_scanDepth, lt_arg_right_637741 = INT64_C(1), lt_checked_add(lt_arg_left_637741, lt_arg_right_637741, 637741));
                 } else if (((lite_item).f_kind) == (25)) {
                     if ((lite_scanDepth) > (INT64_C(0))) {
-                        lite_scanDepth = (lt_arg_left_640121 = lite_scanDepth, lt_arg_right_640121 = INT64_C(1), lt_checked_subtract(lt_arg_left_640121, lt_arg_right_640121, 640121));
+                        lite_scanDepth = (lt_arg_left_637853 = lite_scanDepth, lt_arg_right_637853 = INT64_C(1), lt_checked_subtract(lt_arg_left_637853, lt_arg_right_637853, 637853));
                     }
                 } else if ((lite_scanDepth) == (INT64_C(0))) {
                     if (((((((((lite_item).f_kind) == (38)) || (((lite_item).f_kind) == (40)))) || (((lite_item).f_kind) == (44)))) || (((lite_item).f_kind) == (45)))) {
-                        lite_scanBlocks = (lt_arg_left_640319 = lite_scanBlocks, lt_arg_right_640319 = INT64_C(1), lt_checked_add(lt_arg_left_640319, lt_arg_right_640319, 640319));
+                        lite_scanBlocks = (lt_arg_left_638051 = lite_scanBlocks, lt_arg_right_638051 = INT64_C(1), lt_checked_add(lt_arg_left_638051, lt_arg_right_638051, 638051));
                     } else if (((((((lite_item).f_kind) == (39)) || (((lite_item).f_kind) == (43)))) || (((lite_item).f_kind) == (46)))) {
                         if ((lite_scanBlocks) > (INT64_C(0))) {
-                            lite_scanBlocks = (lt_arg_left_640487 = lite_scanBlocks, lt_arg_right_640487 = INT64_C(1), lt_checked_subtract(lt_arg_left_640487, lt_arg_right_640487, 640487));
+                            lite_scanBlocks = (lt_arg_left_638219 = lite_scanBlocks, lt_arg_right_638219 = INT64_C(1), lt_checked_subtract(lt_arg_left_638219, lt_arg_right_638219, 638219));
                         }
                     } else if ((((((((lite_scanBlocks) == (INT64_C(0))) && (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCLocalDeclKind((lite_item).f_kind)))) && (lt_fn_lib_s_lite_s_compiler_s_frontend__tokenBucketHas(&(lite_fnRefTokens), (lite_item).f_runtime)))) && ((!(lt_set_str_has(lite_hoistedGlobals, (lite_item).f_runtime)))))) {
                         (void)(lt_set_str_add(&lite_hoistedGlobals, (lite_item).f_runtime));
@@ -157527,7 +157546,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
             for (int64_t lt_sidx_8 = 0; lt_sidx_8 < lt_slen_8; lt_sidx_8 += 1) {
                 lt_s_537306547_455090274 lite$item = lt_seq_8.data[lt_sidx_8];
                 (void)lite$item;
-                lite_rTotalScan = (lt_arg_left_641207 = lite_rTotalScan, lt_arg_right_641207 = INT64_C(1), lt_checked_add(lt_arg_left_641207, lt_arg_right_641207, 641207));
+                lite_rTotalScan = (lt_arg_left_638939 = lite_rTotalScan, lt_arg_right_638939 = INT64_C(1), lt_checked_add(lt_arg_left_638939, lt_arg_right_638939, 638939));
             }
         }
         lt_list_i64 lite_fnStarts = lt_list_i64_from(0, NULL);
@@ -157539,29 +157558,29 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         int64_t lite_rIdx = INT64_C(0);
         (void)lite_rIdx;
         while ((lite_rIdx) < (lite_rTotalScan)) {
-            lt_s_537306547_455090274 lite_rItem = lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_rIdx, 641423);
+            lt_s_537306547_455090274 lite_rItem = lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_rIdx, 639155);
             (void)lite_rItem;
             if (((lite_rItem).f_kind) == (24)) {
                 lt_list_lt_s_537306547_455090274 lite_rBody = lt_list_lt_s_537306547_455090274_from(0, NULL);
                 (void)lite_rBody;
-                int64_t lite_bIdx = (lt_arg_left_641557 = lite_rIdx, lt_arg_right_641557 = INT64_C(1), lt_checked_add(lt_arg_left_641557, lt_arg_right_641557, 641557));
+                int64_t lite_bIdx = (lt_arg_left_639289 = lite_rIdx, lt_arg_right_639289 = INT64_C(1), lt_checked_add(lt_arg_left_639289, lt_arg_right_639289, 639289));
                 (void)lite_bIdx;
                 int64_t lite_bDepth = INT64_C(1);
                 (void)lite_bDepth;
                 while ((lite_bIdx) < (lite_rTotalScan)) {
-                    lt_s_537306547_455090274 lite_bIt = lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_bIdx, 641673);
+                    lt_s_537306547_455090274 lite_bIt = lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_bIdx, 639405);
                     (void)lite_bIt;
                     if (((lite_bIt).f_kind) == (24)) {
-                        lite_bDepth = (lt_arg_left_641748 = lite_bDepth, lt_arg_right_641748 = INT64_C(1), lt_checked_add(lt_arg_left_641748, lt_arg_right_641748, 641748));
+                        lite_bDepth = (lt_arg_left_639480 = lite_bDepth, lt_arg_right_639480 = INT64_C(1), lt_checked_add(lt_arg_left_639480, lt_arg_right_639480, 639480));
                     } else if (((lite_bIt).f_kind) == (25)) {
-                        lite_bDepth = (lt_arg_left_641850 = lite_bDepth, lt_arg_right_641850 = INT64_C(1), lt_checked_subtract(lt_arg_left_641850, lt_arg_right_641850, 641850));
+                        lite_bDepth = (lt_arg_left_639582 = lite_bDepth, lt_arg_right_639582 = INT64_C(1), lt_checked_subtract(lt_arg_left_639582, lt_arg_right_639582, 639582));
                         if ((lite_bDepth) == (INT64_C(0))) {
-                            lite_bIdx = (lt_arg_left_641908 = lite_bIdx, lt_arg_right_641908 = INT64_C(1), lt_checked_add(lt_arg_left_641908, lt_arg_right_641908, 641908));
+                            lite_bIdx = (lt_arg_left_639640 = lite_bIdx, lt_arg_right_639640 = INT64_C(1), lt_checked_add(lt_arg_left_639640, lt_arg_right_639640, 639640));
                             break;
                         }
                     }
                     (void)(lt_list_lt_s_537306547_455090274_push_back(&lite_rBody, lite_bIt));
-                    lite_bIdx = (lt_arg_left_642021 = lite_bIdx, lt_arg_right_642021 = INT64_C(1), lt_checked_add(lt_arg_left_642021, lt_arg_right_642021, 642021));
+                    lite_bIdx = (lt_arg_left_639753 = lite_bIdx, lt_arg_right_639753 = INT64_C(1), lt_checked_add(lt_arg_left_639753, lt_arg_right_639753, 639753));
                 }
                 if (((lite_hasAnyMutGlobal) && (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__fnBodyTouchesMutGlobal(&(lite_rBody), (lite_rItem).f_runtime, &(lite_hoistedGlobals), &(lite_constHoistedGlobals))))) {
                     (void)(lt_set_str_add(&lite_fnsTouchingMutGlobals, (lite_rItem).f_runtime));
@@ -157571,7 +157590,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                 lite_rIdx = lite_bIdx;
                 lt_list_lt_s_537306547_455090274_drop(&lite_rBody);
             } else {
-                lite_rIdx = (lt_arg_left_642417 = lite_rIdx, lt_arg_right_642417 = INT64_C(1), lt_checked_add(lt_arg_left_642417, lt_arg_right_642417, 642417));
+                lite_rIdx = (lt_arg_left_640149 = lite_rIdx, lt_arg_right_640149 = INT64_C(1), lt_checked_add(lt_arg_left_640149, lt_arg_right_640149, 640149));
             }
         }
         if (((lite_hasAnyMutGlobal) && ((((int64_t)(lite_fnsTouchingMutGlobals).len)) > (INT64_C(0))))) {
@@ -157582,12 +157601,12 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                 int64_t lite_fi = INT64_C(0);
                 (void)lite_fi;
                 while ((lite_fi) < (lt_list_i64_len(lite_fnStarts))) {
-                    lt_str lite_fRt = (lt_list_lt_s_537306547_455090274_at(lite_reachable, lt_list_i64_at(lite_fnStarts, lite_fi, 642741), 642732)).f_runtime;
+                    lt_str lite_fRt = (lt_list_lt_s_537306547_455090274_at(lite_reachable, lt_list_i64_at(lite_fnStarts, lite_fi, 640473), 640464)).f_runtime;
                     (void)lite_fRt;
                     if ((!(lt_set_str_has(lite_fnsTouchingMutGlobals, lite_fRt)))) {
-                        int64_t lite_bi = (lt_arg_left_642862 = lt_list_i64_at(lite_fnStarts, lite_fi, 642858), lt_arg_right_642862 = INT64_C(1), lt_checked_add(lt_arg_left_642862, lt_arg_right_642862, 642862));
+                        int64_t lite_bi = (lt_arg_left_640594 = lt_list_i64_at(lite_fnStarts, lite_fi, 640590), lt_arg_right_640594 = INT64_C(1), lt_checked_add(lt_arg_left_640594, lt_arg_right_640594, 640594));
                         (void)lite_bi;
-                        int64_t lite_bEnd = (lt_arg_left_642910 = lt_list_i64_at(lite_fnEnds, lite_fi, 642906), lt_arg_right_642910 = INT64_C(1), lt_checked_subtract(lt_arg_left_642910, lt_arg_right_642910, 642910));
+                        int64_t lite_bEnd = (lt_arg_left_640642 = lt_list_i64_at(lite_fnEnds, lite_fi, 640638), lt_arg_right_640642 = INT64_C(1), lt_checked_subtract(lt_arg_left_640642, lt_arg_right_640642, 640642));
                         (void)lite_bEnd;
                         bool lite_fTouches = false;
                         (void)lite_fTouches;
@@ -157598,38 +157617,38 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                                     if (lt_set_str_is_dead(lt_seq_9, lt_sidx_9)) { continue; }
                                     lt_str lite_tf = lt_set_str_data(lt_seq_9)[lt_sidx_9];
                                     (void)lite_tf;
-                                    if ((lt_fn_lib_s_type_s_string__tp_String_op_indexOf((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_bi, 643128)).f_code, lite_tf, INT64_C(0))) >= (INT64_C(0))) {
+                                    if ((lt_fn_lib_s_type_s_string__tp_String_op_indexOf((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_bi, 640860)).f_code, lite_tf, INT64_C(0))) >= (INT64_C(0))) {
                                         lite_fTouches = true;
                                         break;
                                     }
                                 }
                                 lt_set_str_drop(&lt_seq_9);
                             }
-                            lite_bi = (lt_arg_left_643355 = lite_bi, lt_arg_right_643355 = INT64_C(1), lt_checked_add(lt_arg_left_643355, lt_arg_right_643355, 643355));
+                            lite_bi = (lt_arg_left_641087 = lite_bi, lt_arg_right_641087 = INT64_C(1), lt_checked_add(lt_arg_left_641087, lt_arg_right_641087, 641087));
                         }
                         if (lite_fTouches) {
                             (void)(lt_set_str_add(&lite_fnsTouchingMutGlobals, lite_fRt));
                             lite_changedTouch = true;
                         }
                     }
-                    lite_fi = (lt_arg_left_643613 = lite_fi, lt_arg_right_643613 = INT64_C(1), lt_checked_add(lt_arg_left_643613, lt_arg_right_643613, 643613));
+                    lite_fi = (lt_arg_left_641345 = lite_fi, lt_arg_right_641345 = INT64_C(1), lt_checked_add(lt_arg_left_641345, lt_arg_right_641345, 641345));
                 }
             }
         }
         int64_t lite_fScan = INT64_C(0);
         (void)lite_fScan;
         while ((lite_fScan) < (lt_list_i64_len(lite_fnStarts))) {
-            lt_s_537306547_455090274 lite_rItem = lt_list_lt_s_537306547_455090274_at(lite_reachable, lt_list_i64_at(lite_fnStarts, lite_fScan, 643765), 643756);
+            lt_s_537306547_455090274 lite_rItem = lt_list_lt_s_537306547_455090274_at(lite_reachable, lt_list_i64_at(lite_fnStarts, lite_fScan, 641497), 641488);
             (void)lite_rItem;
             lt_list_lt_s_537306547_455090274 lite_rBody = lt_list_lt_s_537306547_455090274_from(0, NULL);
             (void)lite_rBody;
-            int64_t lite_bi = (lt_arg_left_643856 = lt_list_i64_at(lite_fnStarts, lite_fScan, 643849), lt_arg_right_643856 = INT64_C(1), lt_checked_add(lt_arg_left_643856, lt_arg_right_643856, 643856));
+            int64_t lite_bi = (lt_arg_left_641588 = lt_list_i64_at(lite_fnStarts, lite_fScan, 641581), lt_arg_right_641588 = INT64_C(1), lt_checked_add(lt_arg_left_641588, lt_arg_right_641588, 641588));
             (void)lite_bi;
-            int64_t lite_bEnd = (lt_arg_left_643895 = lt_list_i64_at(lite_fnEnds, lite_fScan, 643888), lt_arg_right_643895 = INT64_C(1), lt_checked_subtract(lt_arg_left_643895, lt_arg_right_643895, 643895));
+            int64_t lite_bEnd = (lt_arg_left_641627 = lt_list_i64_at(lite_fnEnds, lite_fScan, 641620), lt_arg_right_641627 = INT64_C(1), lt_checked_subtract(lt_arg_left_641627, lt_arg_right_641627, 641627));
             (void)lite_bEnd;
             while ((lite_bi) < (lite_bEnd)) {
-                (void)(lt_list_lt_s_537306547_455090274_push_back(&lite_rBody, lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_bi, 643974)));
-                lite_bi = (lt_arg_left_644004 = lite_bi, lt_arg_right_644004 = INT64_C(1), lt_checked_add(lt_arg_left_644004, lt_arg_right_644004, 644004));
+                (void)(lt_list_lt_s_537306547_455090274_push_back(&lite_rBody, lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_bi, 641706)));
+                lite_bi = (lt_arg_left_641736 = lite_bi, lt_arg_right_641736 = INT64_C(1), lt_checked_add(lt_arg_left_641736, lt_arg_right_641736, 641736));
             }
             lt_set_str lite_toks = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectFnBodyTokens(&(lite_rBody));
             (void)lite_toks;
@@ -157646,19 +157665,19 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                         (void)lite_pSep;
                         int64_t lite_pEnd = (((lite_pSep) >= (INT64_C(0))) ? lite_pSep : lt_text_length((lite_rItem).f_textValue));
                         (void)lite_pEnd;
-                        lt_str lite_pEntry = lt_text_slice((lite_rItem).f_textValue, lite_pStart, lite_pEnd, 644662);
+                        lt_str lite_pEntry = lt_text_slice((lite_rItem).f_textValue, lite_pStart, lite_pEnd, 642394);
                         (void)lite_pEntry;
                         int64_t lite_pEq = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_pEntry, LT_STR_SSO("=", 1), INT64_C(0));
                         (void)lite_pEq;
                         if ((lite_pEq) > (INT64_C(0))) {
-                            lt_str lite_rawPK = lt_text_slice(lite_pEntry, (lt_arg_left_644829 = lite_pEq, lt_arg_right_644829 = INT64_C(1), lt_checked_add(lt_arg_left_644829, lt_arg_right_644829, 644829)), lt_text_length(lite_pEntry), 644819);
+                            lt_str lite_rawPK = lt_text_slice(lite_pEntry, (lt_arg_left_642561 = lite_pEq, lt_arg_right_642561 = INT64_C(1), lt_checked_add(lt_arg_left_642561, lt_arg_right_642561, 642561)), lt_text_length(lite_pEntry), 642551);
                             (void)lite_rawPK;
-                            lt_str lite_pK = ((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_rawPK, INT64_C(0), LT_STR_SSO("mut ", 4))) ? lt_text_slice(lite_rawPK, INT64_C(4), lt_text_length(lite_rawPK), 644927) : lite_rawPK);
+                            lt_str lite_pK = ((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_rawPK, INT64_C(0), LT_STR_SSO("mut ", 4))) ? lt_text_slice(lite_rawPK, INT64_C(4), lt_text_length(lite_rawPK), 642659) : lite_rawPK);
                             (void)lite_pK;
                             if (((lt_fn_lib_s_lite_s_compiler_s_frontend__isSliceKind(lite_pK)) && ((!(lt_fn_lib_s_lite_s_compiler_s_numeric_d_literals__isSubByteIntKind(lt_fn_lib_s_lite_s_compiler_s_frontend__sliceElementKind(lite_pK))))))) {
                                 lt_str lite_vTag = lt_fn_lib_s_lite_s_compiler_s_frontend__cSliceTag(lite_pK);
                                 (void)lite_vTag;
-                                lt_str lite_pName = lt_text_slice(lite_pEntry, INT64_C(0), lite_pEq, 645204);
+                                lt_str lite_pName = lt_text_slice(lite_pEntry, INT64_C(0), lite_pEq, 642936);
                                 (void)lite_pName;
                                 lt_str lite_pRt = lite_concat(LT_STR_SSO("lite_", 5), lt_fn_lib_s_lite_s_compiler_s_frontend__cSafeIdent(lite_pName));
                                 (void)lite_pRt;
@@ -157692,11 +157711,11 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                         if ((lite_pSep) < (INT64_C(0))) {
                             break;
                         }
-                        lite_pStart = (lt_arg_left_646176 = lite_pSep, lt_arg_right_646176 = INT64_C(1), lt_checked_add(lt_arg_left_646176, lt_arg_right_646176, 646176));
+                        lite_pStart = (lt_arg_left_643908 = lite_pSep, lt_arg_right_643908 = INT64_C(1), lt_checked_add(lt_arg_left_643908, lt_arg_right_643908, 643908));
                     }
                 }
             }
-            lite_fScan = (lt_arg_left_646261 = lite_fScan, lt_arg_right_646261 = INT64_C(1), lt_checked_add(lt_arg_left_646261, lt_arg_right_646261, 646261));
+            lite_fScan = (lt_arg_left_643993 = lite_fScan, lt_arg_right_643993 = INT64_C(1), lt_checked_add(lt_arg_left_643993, lt_arg_right_643993, 643993));
             lt_set_str_drop(&lite_toks);
             lt_list_lt_s_537306547_455090274_drop(&lite_rBody);
         }
@@ -157823,7 +157842,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                         lt_str lite_ann = lt_seq_13.data[lt_sidx_13];
                         (void)lite_ann;
                         if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_ann, INT64_C(0), LT_STR_SSO("T:", 2))) {
-                            (void)(lt_list_str_push_back(&lite_seedKinds, lt_text_slice(lite_ann, INT64_C(2), lt_text_length(lite_ann), 653007)));
+                            (void)(lt_list_str_push_back(&lite_seedKinds, lt_text_slice(lite_ann, INT64_C(2), lt_text_length(lite_ann), 650739)));
                         }
                     }
                 }
@@ -157851,8 +157870,8 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
             } else if (((((lite_item).f_kind) == (45)) && (((lite_item).f_intValue) == (INT64_C(4))))) {
                 lt_list_str lite_annotsM = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__extractCTypeAnnotations((lite_item).f_code);
                 (void)lite_annotsM;
-                if ((((lt_list_str_len(lite_annotsM)) > (INT64_C(0))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lt_list_str_at(lite_annotsM, INT64_C(0), 653704), INT64_C(0), LT_STR_SSO("T:", 2))))) {
-                    lt_str lite_mk = lt_text_slice(lt_list_str_at(lite_annotsM, INT64_C(0), 653761), INT64_C(2), lt_text_length(lt_list_str_at(lite_annotsM, INT64_C(0), 653781)), 653764);
+                if ((((lt_list_str_len(lite_annotsM)) > (INT64_C(0))) && (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lt_list_str_at(lite_annotsM, INT64_C(0), 651436), INT64_C(0), LT_STR_SSO("T:", 2))))) {
+                    lt_str lite_mk = lt_text_slice(lt_list_str_at(lite_annotsM, INT64_C(0), 651493), INT64_C(2), lt_text_length(lt_list_str_at(lite_annotsM, INT64_C(0), 651513)), 651496);
                     (void)lite_mk;
                     lt_list_str lite_cFlags = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectTypeFlags(lite_mk);
                     (void)lite_cFlags;
@@ -157901,14 +157920,14 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                         (void)lite_pSep;
                         int64_t lite_pEnd = (((lite_pSep) >= (INT64_C(0))) ? lite_pSep : lt_text_length((lite_item).f_textValue));
                         (void)lite_pEnd;
-                        lt_str lite_pEntry = lt_text_slice((lite_item).f_textValue, lite_pStart, lite_pEnd, 655214);
+                        lt_str lite_pEntry = lt_text_slice((lite_item).f_textValue, lite_pStart, lite_pEnd, 652946);
                         (void)lite_pEntry;
                         int64_t lite_pEq = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_pEntry, LT_STR_SSO("=", 1), INT64_C(0));
                         (void)lite_pEq;
                         if ((lite_pEq) >= (INT64_C(0))) {
-                            lt_str lite_rawPKind = lt_text_slice(lite_pEntry, (lt_arg_left_655373 = lite_pEq, lt_arg_right_655373 = INT64_C(1), lt_checked_add(lt_arg_left_655373, lt_arg_right_655373, 655373)), lt_text_length(lite_pEntry), 655363);
+                            lt_str lite_rawPKind = lt_text_slice(lite_pEntry, (lt_arg_left_653105 = lite_pEq, lt_arg_right_653105 = INT64_C(1), lt_checked_add(lt_arg_left_653105, lt_arg_right_653105, 653105)), lt_text_length(lite_pEntry), 653095);
                             (void)lite_rawPKind;
-                            lt_str lite_pKind = ((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_rawPKind, INT64_C(0), LT_STR_SSO("mut ", 4))) ? lt_text_slice(lite_rawPKind, INT64_C(4), lt_text_length(lite_rawPKind), 655476) : lite_rawPKind);
+                            lt_str lite_pKind = ((lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_rawPKind, INT64_C(0), LT_STR_SSO("mut ", 4))) ? lt_text_slice(lite_rawPKind, INT64_C(4), lt_text_length(lite_rawPKind), 653208) : lite_rawPKind);
                             (void)lite_pKind;
                             if (((((((((((((((((((((((!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cArrayTag(lite_pKind), LT_STR_SSO("", 0))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__cListTagForKind(lite_pKind), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cStructTag(lite_pKind), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cMapTag(lite_pKind), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cSetTag(lite_pKind), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cRcTag(lite_pKind), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cSliceTag(lite_pKind), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cDynTag(lite_pKind), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cSimdTag(lite_pKind), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cSoaTag(lite_pKind), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cCtxTag(lite_pKind), LT_STR_SSO("", 0))))) || (!lt_text_eq(lt_fn_lib_s_lite_s_compiler_s_frontend__cFnTag(lite_pKind), LT_STR_SSO("", 0))))) {
                                 (void)(lt_list_str_push_back(&lite_seedKinds, lite_pKind));
@@ -157917,7 +157936,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                         if ((lite_pSep) < (INT64_C(0))) {
                             break;
                         }
-                        lite_pStart = (lt_arg_left_656148 = lite_pSep, lt_arg_right_656148 = INT64_C(1), lt_checked_add(lt_arg_left_656148, lt_arg_right_656148, 656148));
+                        lite_pStart = (lt_arg_left_653880 = lite_pSep, lt_arg_right_653880 = INT64_C(1), lt_checked_add(lt_arg_left_653880, lt_arg_right_653880, 653880));
                     }
                 }
             }
@@ -157930,9 +157949,9 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                     lt_str lite_ann = lt_seq_17.data[lt_sidx_17];
                     (void)lite_ann;
                     if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_ann, INT64_C(0), LT_STR_SSO("T:", 2))) {
-                        (void)(lt_list_str_push_back(&lite_seedKinds, lt_text_slice(lite_ann, INT64_C(2), lt_text_length(lite_ann), 656364)));
+                        (void)(lt_list_str_push_back(&lite_seedKinds, lt_text_slice(lite_ann, INT64_C(2), lt_text_length(lite_ann), 654096)));
                     } else if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_ann, INT64_C(0), LT_STR_SSO("P:", 2))) {
-                        lt_str lite_pk = lt_text_slice(lite_ann, INT64_C(2), lt_text_length(lite_ann), 656465);
+                        lt_str lite_pk = lt_text_slice(lite_ann, INT64_C(2), lt_text_length(lite_ann), 654197);
                         (void)lite_pk;
                         (void)(lt_list_str_push_back(&lite_seedKinds, lite_pk));
                         lt_list_str lite_pFlagsA = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__collectTypeFlags(lite_pk);
@@ -157955,14 +157974,14 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                         }
                         lt_list_str_drop(&lite_pFlagsA);
                     } else if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_ann, INT64_C(0), LT_STR_SSO("C:", 2))) {
-                        lt_str lite_body = lt_text_slice(lite_ann, INT64_C(2), lt_text_length(lite_ann), 656926);
+                        lt_str lite_body = lt_text_slice(lite_ann, INT64_C(2), lt_text_length(lite_ann), 654658);
                         (void)lite_body;
                         int64_t lite_bar = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_body, LT_STR_SSO("|", 1), INT64_C(0));
                         (void)lite_bar;
                         if ((lite_bar) > (INT64_C(0))) {
-                            lt_str lite_eKind = lt_text_slice(lite_body, INT64_C(0), lite_bar, 657058);
+                            lt_str lite_eKind = lt_text_slice(lite_body, INT64_C(0), lite_bar, 654790);
                             (void)lite_eKind;
-                            lt_str lite_aKind = lt_text_slice(lite_body, (lt_arg_left_657117 = lite_bar, lt_arg_right_657117 = INT64_C(1), lt_checked_add(lt_arg_left_657117, lt_arg_right_657117, 657117)), lt_text_length(lite_body), 657107);
+                            lt_str lite_aKind = lt_text_slice(lite_body, (lt_arg_left_654849 = lite_bar, lt_arg_right_654849 = INT64_C(1), lt_checked_add(lt_arg_left_654849, lt_arg_right_654849, 654849)), lt_text_length(lite_body), 654839);
                             (void)lite_aKind;
                             (void)(lt_list_str_push_back(&lite_seedKinds, lite_eKind));
                             (void)(lt_list_str_push_back(&lite_seedKinds, lite_aKind));
@@ -158101,7 +158120,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                     (void)lite_isX;
                     bool lite_isF = lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_sub, INT64_C(0), LT_STR_SSO("F|", 2));
                     (void)lite_isF;
-                    lt_str lite_payload = lt_text_slice(lite_sub, INT64_C(2), lt_text_length(lite_sub), 661312);
+                    lt_str lite_payload = lt_text_slice(lite_sub, INT64_C(2), lt_text_length(lite_sub), 659044);
                     (void)lite_payload;
                     if (lite_isA) {
                         lt_str lite_aTag = lt_fn_lib_s_lite_s_compiler_s_frontend__cArrayTag(lite_payload);
@@ -158192,7 +158211,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
             lt_str lite_oe = lt_seq_24.data[lt_sidx_24];
             (void)lite_oe;
             if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_oe, INT64_C(0), LT_STR_SSO("S|", 2))) {
-                lt_str lite_sKind = lt_text_slice(lite_oe, INT64_C(2), lt_text_length(lite_oe), 664540);
+                lt_str lite_sKind = lt_text_slice(lite_oe, INT64_C(2), lt_text_length(lite_oe), 662272);
                 (void)lite_sKind;
                 lt_str lite_sTag = lt_fn_lib_s_lite_s_compiler_s_frontend__cStructTag(lite_sKind);
                 (void)lite_sTag;
@@ -158236,7 +158255,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                     lt_list_str_drop(&lite_eqFlags);
                 }
             } else if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_oe, INT64_C(0), LT_STR_SSO("A|", 2))) {
-                lt_str lite_aKind = lt_text_slice(lite_oe, INT64_C(2), lt_text_length(lite_oe), 665645);
+                lt_str lite_aKind = lt_text_slice(lite_oe, INT64_C(2), lt_text_length(lite_oe), 663377);
                 (void)lite_aKind;
                 lt_str lite_aTag = lt_fn_lib_s_lite_s_compiler_s_frontend__cArrayTag(lite_aKind);
                 (void)lite_aTag;
@@ -158277,7 +158296,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                     lt_list_str_drop(&lite_cFlags);
                 }
             } else if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_oe, INT64_C(0), LT_STR_SSO("R|", 2))) {
-                lt_str lite_rKind = lt_text_slice(lite_oe, INT64_C(2), lt_text_length(lite_oe), 666714);
+                lt_str lite_rKind = lt_text_slice(lite_oe, INT64_C(2), lt_text_length(lite_oe), 664446);
                 (void)lite_rKind;
                 lt_str lite_rTag = lt_fn_lib_s_lite_s_compiler_s_frontend__cRcTag(lite_rKind);
                 (void)lite_rTag;
@@ -158300,7 +158319,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                     lt_list_str_drop(&lite_cFlags);
                 }
             } else if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_oe, INT64_C(0), LT_STR_SSO("O|", 2))) {
-                lt_str lite_oKind = lt_text_slice(lite_oe, INT64_C(2), lt_text_length(lite_oe), 667249);
+                lt_str lite_oKind = lt_text_slice(lite_oe, INT64_C(2), lt_text_length(lite_oe), 664981);
                 (void)lite_oKind;
                 lt_str lite_oTag = lt_fn_lib_s_lite_s_compiler_s_frontend__cSoaTag(lite_oKind);
                 (void)lite_oTag;
@@ -158360,7 +158379,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
     (void)lite_usesArena;
     bool lite_needStrFromCstr = ((((((((lite_hasInputArgs) || (lite_hasUnicodeHost))) || (lite_hasPosixHost))) || (lite_hasExtraCanvas))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&(lite_calls), LT_STR_LIT("lt_c_utf8_decode_strict(", 24))));
     (void)lite_needStrFromCstr;
-    bool lite_needStrFromBuf = ((((((((((lite_hasInput) || (lite_hasUnicodeHost))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesStreamBuiltins(&(lite_calls))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesTimeBuiltins(&(lite_calls))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesCFileSoft(&(lite_calls))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesCUtf8Soft(&(lite_calls))));
+    bool lite_needStrFromBuf = ((((((((((((lite_hasInput) || (lite_hasUnicodeHost))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesStreamBuiltins(&(lite_calls))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesTimeBuiltins(&(lite_calls))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesCFileSoft(&(lite_calls))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesCUtf8Soft(&(lite_calls))))) || (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesCIoSoft(&(lite_calls))));
     (void)lite_needStrFromBuf;
     bool lite_usesBoxAlloc = ((lt_fn_lib_s_lite_s_compiler_s_emit_d_c__usesIntHelper(&(lite_calls), LT_STR_SSO("lt_box_alloc(", 13))) || (lite_hasAnyRc));
     (void)lite_usesBoxAlloc;
@@ -158419,7 +158438,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                 lite_floatValues = true;
             }
             if (lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_oe, INT64_C(0), LT_STR_SSO("S|", 2))) {
-                lt_str lite_sK = lt_text_slice(lite_oe, INT64_C(2), lt_text_length(lite_oe), 671285);
+                lt_str lite_sK = lt_text_slice(lite_oe, INT64_C(2), lt_text_length(lite_oe), 669039);
                 (void)lite_sK;
                 if (((lt_fn_lib_s_lite_s_compiler_s_frontend__isRecordKind(lite_sK)) && ((lt_fn_lib_s_lite_s_compiler_s_frontend__recordLayoutAttrs(lite_sK)).f_packed))) {
                     lite_hasAnyPackedStruct = true;
@@ -158466,7 +158485,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#define LT_PACKED", 17)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#endif", 6)));
     }
-    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__STDC_NO_THREADS__)", 32)));
+    (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__STDC_NO_THREADS__) || defined(__wasm__)", 53)));
     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#define LT_THREAD_LOCAL static", 30)));
     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#else", 5)));
     (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#define LT_THREAD_LOCAL static _Thread_local", 44)));
@@ -158626,7 +158645,9 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
     }
     if (lite_usesRuntimeCtx) {
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if !defined(LITE_ALLOC_SYSTEM)", 31)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(_WIN32)", 19)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__)", 21)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("/* Freestanding WASM linear memory via __builtin_wasm_memory_grow */", 68)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(_WIN32)", 21)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#include <windows.h>", 20)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(__unix__) || defined(__APPLE__)", 45)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#include <sys/mman.h>", 21)));
@@ -158740,7 +158761,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#else", 5)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#define LT_VM_HDR_SZ ((size_t)64u)", 34)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#define LT_VM_HOT_FLOOR ((size_t)(1024u * 1024u))", 49)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if !defined(_WIN32) && (defined(__unix__) || defined(__APPLE__))", 65)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if !defined(__wasm__) && !defined(_WIN32) && (defined(__unix__) || defined(__APPLE__))", 87)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(MAP_ANONYMOUS)", 26)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#define LT_MAP_ANON MAP_ANONYMOUS", 33)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#else", 5)));
@@ -158748,12 +158769,23 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#endif", 6)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#endif", 6)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("typedef struct lt_vm_seg { struct lt_vm_seg *prev; size_t reserve; size_t committed; size_t pos; size_t prev_base_bytes; } lt_vm_seg;", 133)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__)", 21)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE void *lt_host_mem_grow(size_t pages) {", 48)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (pages == 0u) { return NULL; }", 37)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    uint32_t prev = (uint32_t)__builtin_wasm_memory_grow(0, pages);", 67)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (prev == UINT32_C(0xFFFFFFFF)) { return NULL; }", 54)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    return (void *)(uintptr_t)((size_t)prev * (size_t)65536u);", 62)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_THREAD_LOCAL lt_vm_seg *lt_wasm_seg_free = NULL;", 51)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#endif", 6)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("typedef struct { int64_t id; lt_vm_seg *seg; size_t pos; size_t base_bytes; } lt_vm_mark;", 89)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("typedef struct { lt_vm_seg *root; lt_vm_seg *cur; size_t page_sz; size_t base_bytes; size_t peak_bytes; uint64_t generation; lt_vm_mark marks[64]; int mark_n; int64_t mark_seq; } lt_vm_arena;", 191)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE void *lt_vm_arena_alloc_slow(lt_vm_arena *a, size_t align, size_t n) {", 80)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (align < 8u) { align = 8u; }", 35)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (a->page_sz == 0u) {", 27)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(_WIN32)", 19)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__)", 21)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        a->page_sz = (size_t)65536u;", 36)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(_WIN32)", 21)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        SYSTEM_INFO si; GetSystemInfo(&si); a->page_sz = (size_t)si.dwPageSize;", 79)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(__unix__) || defined(__APPLE__)", 45)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        long psz = sysconf(_SC_PAGESIZE); a->page_sz = psz > 0 \? (size_t)psz : (size_t)4096u;", 93)));
@@ -158769,7 +158801,8 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            size_t step = (size_t)65536u; if (step < a->page_sz) { step = a->page_sz; }", 87)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            size_t new_com = ((need + step - 1u) / step) * step;", 64)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            if (new_com > seg->reserve) { new_com = seg->reserve; }", 67)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(_WIN32)", 19)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__)", 21)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(_WIN32)", 21)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            if (VirtualAlloc((char *)seg + seg->committed, new_com - seg->committed, MEM_COMMIT, PAGE_READWRITE) == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }", 183)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(__unix__) || defined(__APPLE__)", 45)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            if (mprotect((char *)seg + seg->committed, new_com - seg->committed, PROT_READ | PROT_WRITE) != 0) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }", 172)));
@@ -158788,7 +158821,21 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    size_t init_com = (size_t)65536u; if (init_com < a->page_sz) { init_com = a->page_sz; }", 91)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (min_blk > init_com) { init_com = ((min_blk + a->page_sz - 1u) / a->page_sz) * a->page_sz; }", 99)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (init_com > reserve) { init_com = reserve; }", 51)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(_WIN32)", 19)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__)", 21)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    size_t wasm_pages = (init_com + (size_t)65535u) / (size_t)65536u;", 69)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    reserve = wasm_pages * (size_t)65536u;", 42)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    init_com = reserve;", 23)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *mem = NULL;", 21)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_vm_seg **fp = &lt_wasm_seg_free;", 39)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    while (*fp != NULL) {", 25)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if ((*fp)->reserve >= reserve) { lt_vm_seg *cand = *fp; *fp = cand->prev; reserve = cand->reserve; init_com = cand->committed; mem = (char *)cand; break; }", 163)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        fp = &(*fp)->prev;", 26)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (mem == NULL) {", 22)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        mem = (char *)lt_host_mem_grow(wasm_pages);", 51)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (mem == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }", 86)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(_WIN32)", 21)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *mem = (char *)VirtualAlloc(NULL, reserve, MEM_RESERVE, PAGE_NOACCESS);", 80)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (mem == NULL || VirtualAlloc(mem, init_com, MEM_COMMIT, PAGE_READWRITE) == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }", 149)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(__unix__) || defined(__APPLE__)", 45)));
@@ -158839,7 +158886,9 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            while (a->cur != NULL && a->cur != target) {", 56)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("                if (target == NULL && a->cur == a->root) { break; }", 67)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("                lt_vm_seg *prev = a->cur->prev;", 47)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(_WIN32)", 19)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__)", 21)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("                a->cur->prev = lt_wasm_seg_free; lt_wasm_seg_free = a->cur;", 75)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(_WIN32)", 21)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("                VirtualFree(a->cur, 0, MEM_RELEASE);", 52)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(__unix__) || defined(__APPLE__)", 45)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("                munmap(a->cur, a->cur->reserve);", 48)));
@@ -158850,7 +158899,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("            }", 13)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            if (a->cur != NULL) {", 33)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("                a->cur->pos = target != NULL \? a->marks[i].pos : LT_VM_HDR_SZ;", 78)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__unix__) || defined(__APPLE__)", 43)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if !defined(__wasm__) && (defined(__unix__) || defined(__APPLE__))", 67)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("                if (a->cur == a->root && a->cur->committed > LT_VM_HOT_FLOOR && a->cur->pos <= LT_VM_HOT_FLOOR) {", 113)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("                    size_t rel = a->cur->committed - LT_VM_HOT_FLOOR;", 69)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("                    madvise((char *)a->cur + LT_VM_HOT_FLOOR, rel, MADV_DONTNEED);", 82)));
@@ -158870,7 +158919,9 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_vm_seg *seg = a->cur;", 28)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    while (seg != NULL) {", 25)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        lt_vm_seg *prev = seg->prev;", 36)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(_WIN32)", 19)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__)", 21)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        seg->prev = lt_wasm_seg_free; lt_wasm_seg_free = seg;", 61)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(_WIN32)", 21)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        VirtualFree(seg, 0, MEM_RELEASE);", 41)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(__unix__) || defined(__APPLE__)", 45)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        munmap(seg, seg->reserve);", 34)));
@@ -158890,7 +158941,11 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("typedef struct lt_vm_span { struct lt_vm_span *prev; struct lt_vm_span *next; size_t map_size; size_t pad; } lt_vm_span;", 120)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("_Static_assert(sizeof(lt_blk_hdr) == 16, \"lt_blk_hdr\");", 55)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("_Static_assert(sizeof(lt_vm_span) <= 32, \"lt_vm_span\");", 55)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__)", 21)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("typedef struct { lt_heap_sb *all_sbs; lt_heap_sb *cur_sb[LT_HEAP_CLASSES]; void *free_heads[LT_HEAP_CLASSES]; lt_vm_span *spans; lt_vm_span *free_spans; size_t page_sz; } lt_heap;", 179)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#else", 5)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("typedef struct { lt_heap_sb *all_sbs; lt_heap_sb *cur_sb[LT_HEAP_CLASSES]; void *free_heads[LT_HEAP_CLASSES]; lt_vm_span *spans; size_t page_sz; } lt_heap;", 155)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#endif", 6)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#endif", 6)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("typedef struct { lt_vm_arena temp; lt_vm_arena scope; lt_heap heap; int64_t heap_allocs; int64_t live_bytes; bool in_frame; } lt_ctx;", 133)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_THREAD_LOCAL lt_ctx lt_tl_ctx;", 33)));
@@ -158932,7 +158987,9 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE void *lt_heap_alloc_slow(lt_heap *h, uint32_t cls, size_t n) {", 72)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (h->page_sz == 0u) {", 27)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(_WIN32)", 19)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__)", 21)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        h->page_sz = (size_t)65536u;", 36)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(_WIN32)", 21)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        SYSTEM_INFO si; GetSystemInfo(&si); h->page_sz = (size_t)si.dwPageSize;", 79)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(__unix__) || defined(__APPLE__)", 45)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        long psz = sysconf(_SC_PAGESIZE); h->page_sz = psz > 0 \? (size_t)psz : (size_t)4096u;", 93)));
@@ -158943,7 +159000,20 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (cls == UINT32_MAX) {", 28)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        size_t total = LT_SPAN_HDR_SZ + sizeof(lt_blk_hdr) + n;", 63)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        size_t map_sz = ((total + h->page_sz - 1u) / h->page_sz) * h->page_sz;", 78)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(_WIN32)", 19)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__)", 21)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        size_t wasm_pages = (map_sz + (size_t)65535u) / (size_t)65536u;", 71)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        map_sz = wasm_pages * (size_t)65536u;", 45)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        char *mem = NULL;", 25)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        lt_vm_span **fsp = &h->free_spans;", 42)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        while (*fsp != NULL) {", 30)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            if ((*fsp)->map_size >= map_sz) { lt_vm_span *cand = *fsp; *fsp = cand->next; map_sz = cand->map_size; mem = (char *)cand; break; }", 143)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            fsp = &(*fsp)->next;", 32)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("        }", 9)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (mem == NULL) {", 26)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            mem = (char *)lt_host_mem_grow(wasm_pages);", 55)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("            if (mem == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }", 90)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("        }", 9)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(_WIN32)", 21)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        char *mem = (char *)VirtualAlloc(NULL, map_sz, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);", 97)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (mem == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }", 86)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(__unix__) || defined(__APPLE__)", 45)));
@@ -158971,7 +159041,8 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        size_t step = (size_t)65536u; if (step < h->page_sz) { step = h->page_sz; }", 83)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        size_t new_com = ((need + step - 1u) / step) * step;", 60)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (new_com > sb->reserve) { new_com = sb->reserve; }", 61)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(_WIN32)", 19)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__)", 21)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(_WIN32)", 21)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (VirtualAlloc((char *)sb + sb->committed, new_com - sb->committed, MEM_COMMIT, PAGE_READWRITE) == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }", 176)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(__unix__) || defined(__APPLE__)", 45)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        if (mprotect((char *)sb + sb->committed, new_com - sb->committed, PROT_READ | PROT_WRITE) != 0) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }", 165)));
@@ -158986,7 +159057,13 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    size_t init_com = (size_t)65536u; if (init_com < h->page_sz) { init_com = h->page_sz; }", 91)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (LT_SB_HDR_SZ + stride > init_com) { init_com = ((LT_SB_HDR_SZ + stride + h->page_sz - 1u) / h->page_sz) * h->page_sz; }", 127)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (init_com > reserve) { init_com = reserve; }", 51)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(_WIN32)", 19)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__)", 21)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    size_t wasm_pages = (init_com + (size_t)65535u) / (size_t)65536u;", 69)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    reserve = wasm_pages * (size_t)65536u;", 42)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    init_com = reserve;", 23)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *mem = (char *)lt_host_mem_grow(wasm_pages);", 53)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (mem == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }", 82)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(_WIN32)", 21)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    char *mem = (char *)VirtualAlloc(NULL, reserve, MEM_RESERVE, PAGE_NOACCESS);", 80)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (mem == NULL || VirtualAlloc(mem, init_com, MEM_COMMIT, PAGE_READWRITE) == NULL) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }", 149)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(__unix__) || defined(__APPLE__)", 45)));
@@ -159043,7 +159120,9 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_vm_span *sp = (lt_vm_span *)((char *)hdr - LT_SPAN_HDR_SZ);", 66)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (sp->prev != NULL) { sp->prev->next = sp->next; } else { h->spans = sp->next; }", 86)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (sp->next != NULL) { sp->next->prev = sp->prev; }", 56)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(_WIN32)", 19)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if defined(__wasm__)", 21)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    sp->prev = NULL; sp->next = h->free_spans; h->free_spans = sp;", 66)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(_WIN32)", 21)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    VirtualFree(sp, 0, MEM_RELEASE);", 36)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#elif defined(__unix__) || defined(__APPLE__)", 45)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    munmap(sp, sp->map_size);", 29)));
@@ -159068,6 +159147,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    return np;", 14)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE void lt_heap_destroy(lt_heap *h) {", 44)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if !defined(__wasm__)", 22)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_heap_sb *sb = h->all_sbs;", 32)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    while (sb != NULL) {", 24)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        lt_heap_sb *prev = sb->prev_all;", 40)));
@@ -159092,9 +159172,20 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#endif", 6)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        sp = next;", 18)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#endif", 6)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_memset(h, 0, sizeof(*h));", 32)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#endif", 6)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE void *lt_alloc(size_t n) { return lt_heap_alloc(n); }", 63)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE void *lt_calloc(size_t count, size_t elem_size) {", 59)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (count > 0u && elem_size > SIZE_MAX / count) { fprintf(stderr, \"MemoryFault: out of memory\\n\"); exit(1); }", 113)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    size_t total = count * elem_size;", 37)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    void *p = lt_heap_alloc(total);", 35)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (total > 0u) { lt_memset(p, 0, total); }", 47)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    return p;", 13)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE void *lt_realloc(void *p, size_t new_n) { return lt_heap_realloc(p, 0u, new_n); }", 91)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE void lt_free(void *p) { lt_heap_free(p); }", 52)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("typedef struct { int64_t rc; uint64_t payload_bytes; } lt_box_hdr;", 66)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("_Static_assert(sizeof(lt_box_hdr) == 16, \"lt_box_hdr\");", 55)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE void *lt_box_alloc(size_t n) {", 40)));
@@ -159118,11 +159209,13 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE void lt_box_free_raw(void *p) { if (p != NULL) { lt_heap_free((char *)p - sizeof(lt_box_hdr)); } }", 108)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE void lt_box_release(void *p) { if (lt_box_dec(p)) { lt_box_free_raw(p); } }", 85)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE void lt_ctx_shutdown(void) {", 38)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("#if !defined(__wasm__)", 22)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    const char *chk = getenv(\"LITE_CHECK_LEAKS\");", 49)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (chk != NULL && chk[0] == '1' && lt_tl_ctx.live_bytes != 0) {", 68)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        fprintf(stderr, \"MemoryLeak: live_bytes=%\" PRId64 \"\\n\", lt_tl_ctx.live_bytes);", 86)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("        abort();", 16)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    }", 5)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("#endif", 6)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_vm_arena_destroy(&lt_tl_ctx.temp);", 41)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_vm_arena_destroy(&lt_tl_ctx.scope);", 42)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_heap_destroy(&lt_tl_ctx.heap);", 37)));
@@ -159163,14 +159256,14 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE lt_str lt_text_from_owned_cstr(char *s) {", 51)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (s == NULL) { return LT_EMPTY_STR; }", 43)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_str r = lt_text_from_cstr(s); free(s); return r;", 55)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_str r = lt_text_from_cstr(s); lt_free(s); return r;", 58)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
     }
     if (lite_needStrFromBuf) {
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("LT_INLINE lt_str lt_text_from_buf(const char *s, size_t len, int64_t cp_len) {", 78)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (len == 0u || s == NULL) { if (s != NULL) { free((void *)(uintptr_t)s); } return LT_EMPTY_STR; }", 103)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    if (len == 0u || s == NULL) { if (s != NULL) { lt_free((void *)(uintptr_t)s); } return LT_EMPTY_STR; }", 106)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_str r = lt_str_make(s, len, cp_len);", 43)));
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    free((void *)(uintptr_t)s);", 31)));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_LIT("    lt_free((void *)(uintptr_t)s);", 34)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("    return r;", 13)));
         (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__outLine(LT_STR_SSO("}", 1)));
     }
@@ -159242,7 +159335,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
             (void)lite_isX;
             bool lite_isF = lt_fn_lib_s_type_s_string__tp_String_op_startsWithAt(lite_oe, INT64_C(0), LT_STR_SSO("F|", 2));
             (void)lite_isF;
-            lt_str lite_payload = lt_text_slice(lite_oe, INT64_C(2), lt_text_length(lite_oe), 719353);
+            lt_str lite_payload = lt_text_slice(lite_oe, INT64_C(2), lt_text_length(lite_oe), 721892);
             (void)lite_payload;
             if (lite_isL) {
                 lt_str lite_lTag = lt_fn_lib_s_lite_s_compiler_s_frontend__cListTag(lite_payload);
@@ -159378,8 +159471,8 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
     int64_t lite_convCount = lt_list_str_len(lite_convExpKinds);
     (void)lite_convCount;
     while ((lite_convIdx) < (lite_convCount)) {
-        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCTupleConvHelper(lt_list_str_at(lite_convExpKinds, lite_convIdx, 725007), lt_list_str_at(lite_convActKinds, lite_convIdx, 725030)));
-        lite_convIdx = (lt_arg_left_725067 = lite_convIdx, lt_arg_right_725067 = INT64_C(1), lt_checked_add(lt_arg_left_725067, lt_arg_right_725067, 725067));
+        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCTupleConvHelper(lt_list_str_at(lite_convExpKinds, lite_convIdx, 727546), lt_list_str_at(lite_convActKinds, lite_convIdx, 727569)));
+        lite_convIdx = (lt_arg_left_727606 = lite_convIdx, lt_arg_right_727606 = INT64_C(1), lt_checked_add(lt_arg_left_727606, lt_arg_right_727606, 727606));
     }
     {
         lt_set_str lt_seq_35 = lt_set_str_copy(lite_calls);
@@ -159391,15 +159484,15 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                 int64_t lite_sep = lt_fn_lib_s_type_s_string__tp_String_op_indexOf(lite_callTok, LT_STR_SSO("__", 2), INT64_C(8));
                 (void)lite_sep;
                 if ((lite_sep) > (INT64_C(8))) {
-                    lt_str lite_it = lt_text_slice(lite_callTok, INT64_C(8), lite_sep, 725281);
+                    lt_str lite_it = lt_text_slice(lite_callTok, INT64_C(8), lite_sep, 727820);
                     (void)lite_it;
-                    lt_str lite_sTag = lt_text_slice(lite_callTok, (lt_arg_left_725338 = lite_sep, lt_arg_right_725338 = INT64_C(2), lt_checked_add(lt_arg_left_725338, lt_arg_right_725338, 725338)), (lt_arg_left_725360 = lt_text_length(lite_callTok), lt_arg_right_725360 = INT64_C(1), lt_checked_subtract(lt_arg_left_725360, lt_arg_right_725360, 725360)), 725328);
+                    lt_str lite_sTag = lt_text_slice(lite_callTok, (lt_arg_left_727877 = lite_sep, lt_arg_right_727877 = INT64_C(2), lt_checked_add(lt_arg_left_727877, lt_arg_right_727877, 727877)), (lt_arg_left_727899 = lt_text_length(lite_callTok), lt_arg_right_727899 = INT64_C(1), lt_checked_subtract(lt_arg_left_727899, lt_arg_right_727899, 727899)), 727867);
                     (void)lite_sTag;
                     lt_str lite_fnNm = lite_concat(lite_concat(lite_concat(LT_STR_SSO("lt_wmul_", 8), lite_it), LT_STR_SSO("__", 2)), lite_sTag);
                     (void)lite_fnNm;
-                    bool lite_isU = lt_text_eq(lt_text_at(lite_it, INT64_C(0), 725447), LT_STR_SSO("u", 1));
+                    bool lite_isU = lt_text_eq(lt_text_at(lite_it, INT64_C(0), 727986), LT_STR_SSO("u", 1));
                     (void)lite_isU;
-                    lt_str lite_bitsStr = lt_text_slice(lite_it, INT64_C(1), lt_text_length(lite_it), 725491);
+                    lt_str lite_bitsStr = lt_text_slice(lite_it, INT64_C(1), lt_text_length(lite_it), 728030);
                     (void)lite_bitsStr;
                     lt_str lite_cT = ((lt_text_eq(lite_bitsStr, LT_STR_SSO("64", 2))) ? ((lite_isU) ? LT_STR_SSO("uint64_t", 8) : LT_STR_SSO("int64_t", 7)) : ((lt_text_eq(lite_bitsStr, LT_STR_SSO("32", 2))) ? ((lite_isU) ? LT_STR_SSO("uint32_t", 8) : LT_STR_SSO("int32_t", 7)) : ((lt_text_eq(lite_bitsStr, LT_STR_SSO("16", 2))) ? ((lite_isU) ? LT_STR_SSO("uint16_t", 8) : LT_STR_SSO("int16_t", 7)) : ((lite_isU) ? LT_STR_SSO("uint8_t", 7) : LT_STR_SSO("int8_t", 6)))));
                     (void)lite_cT;
@@ -159491,17 +159584,17 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                 lt_s_537306547_455090274 lite_item = lt_seq_36.data[lt_sidx_36];
                 (void)lite_item;
                 if (((lite_item).f_kind) == (24)) {
-                    lite_scanDepth = (lt_arg_left_730765 = lite_scanDepth, lt_arg_right_730765 = INT64_C(1), lt_checked_add(lt_arg_left_730765, lt_arg_right_730765, 730765));
+                    lite_scanDepth = (lt_arg_left_733304 = lite_scanDepth, lt_arg_right_733304 = INT64_C(1), lt_checked_add(lt_arg_left_733304, lt_arg_right_733304, 733304));
                 } else if (((lite_item).f_kind) == (25)) {
                     if ((lite_scanDepth) > (INT64_C(0))) {
-                        lite_scanDepth = (lt_arg_left_730877 = lite_scanDepth, lt_arg_right_730877 = INT64_C(1), lt_checked_subtract(lt_arg_left_730877, lt_arg_right_730877, 730877));
+                        lite_scanDepth = (lt_arg_left_733416 = lite_scanDepth, lt_arg_right_733416 = INT64_C(1), lt_checked_subtract(lt_arg_left_733416, lt_arg_right_733416, 733416));
                     }
                 } else if ((lite_scanDepth) == (INT64_C(0))) {
                     if (((((((((lite_item).f_kind) == (38)) || (((lite_item).f_kind) == (40)))) || (((lite_item).f_kind) == (44)))) || (((lite_item).f_kind) == (45)))) {
-                        lite_scanBlocks = (lt_arg_left_731075 = lite_scanBlocks, lt_arg_right_731075 = INT64_C(1), lt_checked_add(lt_arg_left_731075, lt_arg_right_731075, 731075));
+                        lite_scanBlocks = (lt_arg_left_733614 = lite_scanBlocks, lt_arg_right_733614 = INT64_C(1), lt_checked_add(lt_arg_left_733614, lt_arg_right_733614, 733614));
                     } else if (((((((lite_item).f_kind) == (39)) || (((lite_item).f_kind) == (43)))) || (((lite_item).f_kind) == (46)))) {
                         if ((lite_scanBlocks) > (INT64_C(0))) {
-                            lite_scanBlocks = (lt_arg_left_731243 = lite_scanBlocks, lt_arg_right_731243 = INT64_C(1), lt_checked_subtract(lt_arg_left_731243, lt_arg_right_731243, 731243));
+                            lite_scanBlocks = (lt_arg_left_733782 = lite_scanBlocks, lt_arg_right_733782 = INT64_C(1), lt_checked_subtract(lt_arg_left_733782, lt_arg_right_733782, 733782));
                         }
                     } else if ((((((((lite_scanBlocks) == (INT64_C(0))) && (lt_fn_lib_s_lite_s_compiler_s_emit_d_c__isCLocalDeclKind((lite_item).f_kind)))) && (lt_set_str_has(lite_hoistedGlobals, (lite_item).f_runtime)))) && ((!(lt_set_str_has(lite_emittedHoisted, (lite_item).f_runtime)))))) {
                         (void)(lt_set_str_add(&lite_emittedHoisted, (lite_item).f_runtime));
@@ -159549,29 +159642,29 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
             for (int64_t lt_sidx_39 = 0; lt_sidx_39 < lt_slen_39; lt_sidx_39 += 1) {
                 lt_s_537306547_455090274 lite$item = lt_seq_39.data[lt_sidx_39];
                 (void)lite$item;
-                lite_totalItems = (lt_arg_left_732553 = lite_totalItems, lt_arg_right_732553 = INT64_C(1), lt_checked_add(lt_arg_left_732553, lt_arg_right_732553, 732553));
+                lite_totalItems = (lt_arg_left_735092 = lite_totalItems, lt_arg_right_735092 = INT64_C(1), lt_checked_add(lt_arg_left_735092, lt_arg_right_735092, 735092));
             }
         }
         int64_t lite_fnIdx = INT64_C(0);
         (void)lite_fnIdx;
         while ((lite_fnIdx) < (lite_totalItems)) {
-            if (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_fnIdx, 732643)).f_kind) == (24)) {
-                int64_t lite_cScan = (lt_arg_left_732821 = lite_fnIdx, lt_arg_right_732821 = INT64_C(1), lt_checked_subtract(lt_arg_left_732821, lt_arg_right_732821, 732821));
+            if (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_fnIdx, 735182)).f_kind) == (24)) {
+                int64_t lite_cScan = (lt_arg_left_735360 = lite_fnIdx, lt_arg_right_735360 = INT64_C(1), lt_checked_subtract(lt_arg_left_735360, lt_arg_right_735360, 735360));
                 (void)lite_cScan;
-                while ((((lite_cScan) >= (INT64_C(0))) && ((((((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_cScan, 732873)).f_kind) == (54)) || (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_cScan, 732910)).f_kind) == (53))))))) {
-                    lite_cScan = (lt_arg_left_732973 = lite_cScan, lt_arg_right_732973 = INT64_C(1), lt_checked_subtract(lt_arg_left_732973, lt_arg_right_732973, 732973));
+                while ((((lite_cScan) >= (INT64_C(0))) && ((((((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_cScan, 735412)).f_kind) == (54)) || (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_cScan, 735449)).f_kind) == (53))))))) {
+                    lite_cScan = (lt_arg_left_735512 = lite_cScan, lt_arg_right_735512 = INT64_C(1), lt_checked_subtract(lt_arg_left_735512, lt_arg_right_735512, 735512));
                 }
-                int64_t lite_cEmit = (lt_arg_left_733031 = lite_cScan, lt_arg_right_733031 = INT64_C(1), lt_checked_add(lt_arg_left_733031, lt_arg_right_733031, 733031));
+                int64_t lite_cEmit = (lt_arg_left_735570 = lite_cScan, lt_arg_right_735570 = INT64_C(1), lt_checked_add(lt_arg_left_735570, lt_arg_right_735570, 735570));
                 (void)lite_cEmit;
                 while ((lite_cEmit) < (lite_fnIdx)) {
-                    if (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_cEmit, 733106)).f_kind) == (54)) {
-                        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCComment(LT_STR_SSO("", 0), (lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_cEmit, 733183)).f_code));
+                    if (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_cEmit, 735645)).f_kind) == (54)) {
+                        (void)(lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitCComment(LT_STR_SSO("", 0), (lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_cEmit, 735722)).f_code));
                     }
-                    lite_cEmit = (lt_arg_left_733253 = lite_cEmit, lt_arg_right_733253 = INT64_C(1), lt_checked_add(lt_arg_left_733253, lt_arg_right_733253, 733253));
+                    lite_cEmit = (lt_arg_left_735792 = lite_cEmit, lt_arg_right_735792 = INT64_C(1), lt_checked_add(lt_arg_left_735792, lt_arg_right_735792, 735792));
                 }
                 lite_fnIdx = lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitOneCFunction(&(lite_reachable), lite_fnIdx, lite_totalItems, &(lite_hoistedGlobals), &(lite_constHoistedGlobals), &(lite_restrictFns), &(lite_restrictMutSliceFns));
             } else {
-                lite_fnIdx = (lt_arg_left_733470 = lite_fnIdx, lt_arg_right_733470 = INT64_C(1), lt_checked_add(lt_arg_left_733470, lt_arg_right_733470, 733470));
+                lite_fnIdx = (lt_arg_left_736009 = lite_fnIdx, lt_arg_right_736009 = INT64_C(1), lt_checked_add(lt_arg_left_736009, lt_arg_right_736009, 736009));
             }
         }
         lt_set_str_drop(&lite_emittedHoisted);
@@ -159587,7 +159680,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
             for (int64_t lt_sidx_40 = 0; lt_sidx_40 < lt_slen_40; lt_sidx_40 += 1) {
                 lt_s_537306547_455090274 lite$item = lt_seq_40.data[lt_sidx_40];
                 (void)lite$item;
-                lite_rTotal = (lt_arg_left_733633 = lite_rTotal, lt_arg_right_733633 = INT64_C(1), lt_checked_add(lt_arg_left_733633, lt_arg_right_733633, 733633));
+                lite_rTotal = (lt_arg_left_736172 = lite_rTotal, lt_arg_right_736172 = INT64_C(1), lt_checked_add(lt_arg_left_736172, lt_arg_right_736172, 736172));
             }
         }
         int64_t lite_mDepth = INT64_C(0);
@@ -159595,24 +159688,24 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
         int64_t lite_ri = INT64_C(0);
         (void)lite_ri;
         while ((lite_ri) < (lite_rTotal)) {
-            lt_s_537306547_455090274 lite_item = lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_ri, 733743);
+            lt_s_537306547_455090274 lite_item = lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_ri, 736282);
             (void)lite_item;
             if (((lite_item).f_kind) == (24)) {
-                lite_mDepth = (lt_arg_left_733809 = lite_mDepth, lt_arg_right_733809 = INT64_C(1), lt_checked_add(lt_arg_left_733809, lt_arg_right_733809, 733809));
+                lite_mDepth = (lt_arg_left_736348 = lite_mDepth, lt_arg_right_736348 = INT64_C(1), lt_checked_add(lt_arg_left_736348, lt_arg_right_736348, 736348));
             } else if (((lite_item).f_kind) == (25)) {
                 if ((lite_mDepth) > (INT64_C(0))) {
-                    lite_mDepth = (lt_arg_left_733896 = lite_mDepth, lt_arg_right_733896 = INT64_C(1), lt_checked_subtract(lt_arg_left_733896, lt_arg_right_733896, 733896));
+                    lite_mDepth = (lt_arg_left_736435 = lite_mDepth, lt_arg_right_736435 = INT64_C(1), lt_checked_subtract(lt_arg_left_736435, lt_arg_right_736435, 736435));
                 }
             } else if ((lite_mDepth) == (INT64_C(0))) {
                 bool lite_attachedToFn = false;
                 (void)lite_attachedToFn;
                 if (((lite_item).f_kind) == (54)) {
-                    int64_t lite_look = (lt_arg_left_734177 = lite_ri, lt_arg_right_734177 = INT64_C(1), lt_checked_add(lt_arg_left_734177, lt_arg_right_734177, 734177));
+                    int64_t lite_look = (lt_arg_left_736716 = lite_ri, lt_arg_right_736716 = INT64_C(1), lt_checked_add(lt_arg_left_736716, lt_arg_right_736716, 736716));
                     (void)lite_look;
-                    while ((((lite_look) < (lite_rTotal)) && ((((((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_look, 734236)).f_kind) == (54)) || (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_look, 734272)).f_kind) == (53))))))) {
-                        lite_look = (lt_arg_left_734336 = lite_look, lt_arg_right_734336 = INT64_C(1), lt_checked_add(lt_arg_left_734336, lt_arg_right_734336, 734336));
+                    while ((((lite_look) < (lite_rTotal)) && ((((((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_look, 736775)).f_kind) == (54)) || (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_look, 736811)).f_kind) == (53))))))) {
+                        lite_look = (lt_arg_left_736875 = lite_look, lt_arg_right_736875 = INT64_C(1), lt_checked_add(lt_arg_left_736875, lt_arg_right_736875, 736875));
                     }
-                    if ((((lite_look) < (lite_rTotal)) && (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_look, 734414)).f_kind) == (24)))) {
+                    if ((((lite_look) < (lite_rTotal)) && (((lt_list_lt_s_537306547_455090274_at(lite_reachable, lite_look, 736953)).f_kind) == (24)))) {
                         lite_attachedToFn = true;
                     }
                 }
@@ -159620,7 +159713,7 @@ static void lt_fn_lib_s_lite_s_compiler_s_emit_d_c__emitProgramWithConfig(const 
                     (void)(lt_list_lt_s_537306547_455090274_push_back(&lite_mainItems, lite_item));
                 }
             }
-            lite_ri = (lt_arg_left_734634 = lite_ri, lt_arg_right_734634 = INT64_C(1), lt_checked_add(lt_arg_left_734634, lt_arg_right_734634, 734634));
+            lite_ri = (lt_arg_left_737173 = lite_ri, lt_arg_right_737173 = INT64_C(1), lt_checked_add(lt_arg_left_737173, lt_arg_right_737173, 737173));
         }
     } else {
         {
