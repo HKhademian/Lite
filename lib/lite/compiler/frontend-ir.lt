@@ -130,33 +130,64 @@ pub isInitStateUninit := fn(s: String): Bool {
 pub TARGET_TS := "ts";
 pub TARGET_C := "c";
 
-pub DECL_KIND_FUTURE_DECL := "FutureDecl";
-pub DECL_KIND_FUTURE_FN := "FutureFn";
-pub DECL_KIND_FUTURE_TYPE_OP := "FutureTypeOp";
-pub DECL_KIND_FUTURE_IMPL := "FutureImpl";
-pub DECL_KIND_PUB_CONTEXT := "PubContext";
-pub DECL_KIND_FUTURE_DESTR := "FutureDestr";
-pub DECL_KIND_ALIAS := "Alias";
-pub DECL_KIND_PUB_FN := "PubFn";
-pub DECL_KIND_PUB_TYPE_OP := "PubTypeOp";
-pub DECL_KIND_PUB_TYPE := "PubType";
-pub DECL_KIND_PUB_VAL := "PubVal";
-pub DECL_KIND_HAS_INNER_ALIAS := "HasInnerAlias";
-pub DECL_KIND_HAS_INNER_FN := "HasInnerFn";
-pub DECL_KIND_PUB_TYPE_MEMBER := "PubTypeMember";
-pub DECL_KIND_FUTURE_TYPE_MEMBER := "FutureTypeMember";
+/** Lexical declaration classification tag emitted during module declaration scanning. */
+pub DeclKind := enum : String {
+    FutureDecl = "FutureDecl";
+    FutureFn = "FutureFn";
+    FutureTypeOp = "FutureTypeOp";
+    FutureImpl = "FutureImpl";
+    PubContext = "PubContext";
+    FutureDestr = "FutureDestr";
+    Alias = "Alias";
+    PubFn = "PubFn";
+    PubTypeOp = "PubTypeOp";
+    PubType = "PubType";
+    PubVal = "PubVal";
+    HasInnerAlias = "HasInnerAlias";
+    HasInnerFn = "HasInnerFn";
+    PubTypeMember = "PubTypeMember";
+    FutureTypeMember = "FutureTypeMember";
+    RootAssign = "RootAssign";
+};
 
-pub DECL_BIND_VAL := "val";
-pub DECL_BIND_VAR := "var";
+/** Mutability binding flavor recorded for scanned destructuring declarations. */
+pub DeclBind := enum : String {
+    Val = "val";
+    Var = "var";
+};
 
-pub DECL_TAG_ANN := "ann";
-pub DECL_TAG_MUT_ANN := "mutAnn";
-pub DECL_TAG_VAR_ANN := "varann";
-pub DECL_TAG_VAR_MUT_ANN := "varMutAnn";
-pub DECL_TAG_VAL := "val";
-pub DECL_TAG_VAR_VAL := "varval";
-pub DECL_TAG_VAR_MUT := "varmut";
-pub DECL_TAG_MUT_VAL := "mutval";
+/** Internal declaration annotation/binding sub-tag stored in `Decl.textValue`. */
+pub DeclTag := enum : String {
+    Ann = "ann";
+    MutAnn = "mutAnn";
+    VarAnn = "varann";
+    VarMutAnn = "varMutAnn";
+    Val = "val";
+    VarVal = "varval";
+    VarMut = "varmut";
+    MutVal = "mutval";
+};
+
+/** One pre-scanned module or block declaration entry collected before type resolution. */
+pub Decl := alias (kind: DeclKind, name: String, runtime: String, code: String, intValue: Int, textValue: String);
+
+/** Collection of pre-scanned declarations returned by collectModuleDecls. */
+pub Decls := alias List<Decl>;
+
+pub declTagPrefix := fn(tag: DeclTag): String {
+    tag.value + "|"
+};
+
+pub parseDeclTag := fn(tag: String): DeclTag {
+    if tag == DeclTag.Ann.value { .Ann }
+    else if tag == DeclTag.MutAnn.value { .MutAnn }
+    else if tag == DeclTag.VarAnn.value { .VarAnn }
+    else if tag == DeclTag.VarMutAnn.value { .VarMutAnn }
+    else if tag == DeclTag.VarVal.value { .VarVal }
+    else if tag == DeclTag.VarMut.value { .VarMut }
+    else if tag == DeclTag.MutVal.value { .MutVal }
+    else { .Val }
+};
 
 pub VALUE_KIND_INT1 := numeric.KIND_INT1;
 pub VALUE_KIND_INT2 := numeric.KIND_INT2;
@@ -186,8 +217,6 @@ pub VALUE_KIND_MODULE_FUNCTION := "ModuleFunction";
 pub ITEM_PREFIX_LOCAL := "Local";
 pub ITEM_PREFIX_VAR := "Var";
 pub ITEM_PREFIX_ASSIGN := "Assign";
-
-pub DECL_KIND_ROOT_ASSIGN := "RootAssign";
 
 pub ITEM_KIND_MODULE_START := "ModuleStart";
 pub ITEM_KIND_MODULE_END := "ModuleEnd";

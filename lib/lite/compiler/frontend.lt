@@ -79,30 +79,11 @@ pub TARGET_C := ir.TARGET_C;
 pub BuiltinMode := alias ir.BuiltinMode;
 BuiltinRule := alias ir.BuiltinRule;
 
-DECL_KIND_FUTURE_DECL := ir.DECL_KIND_FUTURE_DECL;
-DECL_KIND_FUTURE_FN := ir.DECL_KIND_FUTURE_FN;
-DECL_KIND_FUTURE_TYPE_OP := ir.DECL_KIND_FUTURE_TYPE_OP;
-DECL_KIND_FUTURE_TYPE_MEMBER := ir.DECL_KIND_FUTURE_TYPE_MEMBER;
-DECL_KIND_FUTURE_IMPL := ir.DECL_KIND_FUTURE_IMPL;
-DECL_KIND_FUTURE_DESTR := ir.DECL_KIND_FUTURE_DESTR;
-DECL_KIND_ALIAS := ir.DECL_KIND_ALIAS;
-DECL_KIND_PUB_FN := ir.DECL_KIND_PUB_FN;
-DECL_KIND_PUB_TYPE_OP := ir.DECL_KIND_PUB_TYPE_OP;
-DECL_KIND_PUB_TYPE_MEMBER := ir.DECL_KIND_PUB_TYPE_MEMBER;
-DECL_KIND_PUB_TYPE := ir.DECL_KIND_PUB_TYPE;
-DECL_KIND_PUB_VAL := ir.DECL_KIND_PUB_VAL;
-DECL_KIND_HAS_INNER_ALIAS := ir.DECL_KIND_HAS_INNER_ALIAS;
-DECL_KIND_HAS_INNER_FN := ir.DECL_KIND_HAS_INNER_FN;
-
-DECL_BIND_VAL := ir.DECL_BIND_VAL;
-DECL_BIND_VAR := ir.DECL_BIND_VAR;
-
-DECL_TAG_ANN := ir.DECL_TAG_ANN;
-DECL_TAG_VAR_ANN := ir.DECL_TAG_VAR_ANN;
-DECL_TAG_VAL := ir.DECL_TAG_VAL;
-DECL_TAG_VAR_VAL := ir.DECL_TAG_VAR_VAL;
-DECL_TAG_VAR_MUT := ir.DECL_TAG_VAR_MUT;
-DECL_TAG_MUT_VAL := ir.DECL_TAG_MUT_VAL;
+DeclKind := alias ir.DeclKind;
+Decl := alias ir.Decl;
+Decls := alias ir.Decls;
+DeclBind := alias ir.DeclBind;
+DeclTag := alias ir.DeclTag;
 
 pub VALUE_KIND_INT1 := ir.VALUE_KIND_INT1;
 pub VALUE_KIND_INT2 := ir.VALUE_KIND_INT2;
@@ -133,7 +114,6 @@ ITEM_PREFIX_LOCAL := ir.ITEM_PREFIX_LOCAL;
 ITEM_PREFIX_VAR := ir.ITEM_PREFIX_VAR;
 ITEM_PREFIX_ASSIGN := ir.ITEM_PREFIX_ASSIGN;
 
-DECL_KIND_ROOT_ASSIGN := ir.DECL_KIND_ROOT_ASSIGN;
 
 pub ITEM_KIND_MODULE_START := ir.ITEM_KIND_MODULE_START;
 pub ITEM_KIND_MODULE_END := ir.ITEM_KIND_MODULE_END;
@@ -948,11 +928,11 @@ parseHostDirective := fn(source: String, position: Int, prefix: String, moduleId
     (marked = true, requiresBinding = true, next = skipTrivia(source, afterSemi, prefix))
 };
 
-findConstDeclRhsForProvider := fn(source: String, prefix: String, cName: String, decls: Items): (found: Bool, annStart: Int, rhsPos: Int) {
+findConstDeclRhsForProvider := fn(source: String, prefix: String, cName: String, decls: Decls): (found: Bool, annStart: Int, rhsPos: Int) {
     size := source.length();
     if cName.indexOf(".", 0) < 0 {
         loop decls as d {
-            if d.kind == ir.DECL_KIND_FUTURE_DECL and d.name == cName and d.intValue >= 0 {
+            if d.kind == .FutureDecl and d.name == cName and d.intValue >= 0 {
                 afterNm := skipTrivia(source, source.skipName(d.intValue), prefix);
                 if source.startsWithAt(afterNm, ":=") {
                     return (found = true, annStart = -1, rhsPos = skipTrivia(source, afterNm + 2, prefix));
@@ -3308,7 +3288,7 @@ parameterTotalInit: Int, items: mut Items): Int {
 };
 
 /** Collects top-level declarations for one module before full body parsing. */
-collectModuleDecls := fn(target: String, source: String, prefix: String, moduleKey: String): Items { infer.collectModuleDecls(target, source, prefix, moduleKey) };
+collectModuleDecls := fn(target: String, source: String, prefix: String, moduleKey: String): Decls { infer.collectModuleDecls(target, source, prefix, moduleKey) };
 
 /** Appends `(name, depth)` entries to `decls` for every `|name|` token in `assignedBag`. */
 appendAssignedBagDecls := fn(assignedBag: String, decls: List<BlockDecl>, depth: Int): List<BlockDecl> { infer.appendAssignedBagDecls(assignedBag, decls, depth) };
@@ -3597,7 +3577,7 @@ stage1EvalTopLevelInit := fn(target: String, source: String, rhsStart: Int, pref
 
 evalNamedModuleConstForProvider := fn(
 target: String, source: String, prefix: String, moduleKey: String, moduleIdentity: String,
-cName: String, decls: Items, aliases: List<AliasDecl>, locals: List<Local>,
+cName: String, decls: Decls, aliases: List<AliasDecl>, locals: List<Local>,
 functions: List<FunctionInfo>, functionParams: List<String>, currentName: String,
 stmtCtxs: List<ConstructCtx>, providerPath: String,
 pendingDeclName: String, pendingRt: String, pendingParams: String, pendingCount: Int, pendingResult: String
@@ -3663,7 +3643,7 @@ resolveHostFnWithProvider := fn(
 target: String, source: String, prefix: String, moduleKey: String, moduleIdentity: String,
 declName: String, ownerGenericParams: String, selfTarget: String, ownerFamily: String,
 fnGenericParams: String, paramsEncoded: String, paramCount: Int, resultKind: String,
-sigKey: String, decls: Items, aliases: List<AliasDecl>, locals: List<Local>,
+sigKey: String, decls: Decls, aliases: List<AliasDecl>, locals: List<Local>,
 functions: List<FunctionInfo>, functionParams: List<String>, currentName: String,
 stmtCtxs: List<ConstructCtx>, allowEvalConsts: Bool
 ): builtinProvider.ResolvedBinding {
@@ -3725,7 +3705,7 @@ resolveDualHostFnWithProvider := fn(
 target: String, source: String, prefix: String, moduleKey: String, moduleIdentity: String,
 overrideProviderPath: String, declName: String, ownerGenericParams: String, selfTarget: String, ownerFamily: String,
 fnGenericParams: String, paramsEncoded: String, paramCount: Int, resultKind: String,
-sigKey: String, decls: Items, aliases: List<AliasDecl>, locals: List<Local>,
+sigKey: String, decls: Decls, aliases: List<AliasDecl>, locals: List<Local>,
 functions: List<FunctionInfo>, functionParams: List<String>, currentName: String,
 stmtCtxs: List<ConstructCtx>, allowEvalConsts: Bool
 ): builtinProvider.ResolvedBinding {
@@ -3904,7 +3884,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
     mut declaredImportAliases: Set<String>;
     var parameterTotal := 0;
     var futureValues: List<FutureValue> = [];
-    var mut decls: Items = [];
+    var mut decls: Decls = [];
     mut declaredHostTypes: Set<String>;
     mut declaredHostFns: Set<String>;
     var savedFnResumeActive := false;
@@ -3991,26 +3971,26 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
         }
         decls = collectModuleDecls(target, source, prefix, moduleKey);
         loop decls as decl {
-            if decl.kind == DECL_KIND_ALIAS {
+            if decl.kind == .Alias {
                 endPos := parseDigits(decl.textValue, 0, decl.textValue.length());
                 mut aliases.pushBack((name = decl.name, target = decl.code, at = decl.intValue, end = endPos, depth = 0));
-            } else if decl.kind == DECL_KIND_PUB_FN {
+            } else if decl.kind == .PubFn {
                 mut publishedFunctions.add(decl.name);
                 if decl.intValue > 0 { mut publishedFnAts.add(decl.intValue); }
-            } else if decl.kind == DECL_KIND_PUB_TYPE_OP {
+            } else if decl.kind == .PubTypeOp {
                 mut publishedTypeOps.add(decl.name);
                 if decl.intValue > 0 { mut publishedTypeOpAts.add(decl.intValue); }
-            } else if decl.kind == DECL_KIND_PUB_TYPE_MEMBER {
+            } else if decl.kind == .PubTypeMember {
                 if decl.intValue > 0 { mut publishedTypeMemberAts.add(decl.intValue); }
-            } else if decl.kind == DECL_KIND_PUB_VAL {
+            } else if decl.kind == .PubVal {
                 mut publishedValues.add(decl.name);
-            } else if decl.kind == DECL_KIND_PUB_TYPE {
+            } else if decl.kind == .PubType {
                 mut publishedTypes.add(decl.name);
-            } else if decl.kind == DECL_KIND_HAS_INNER_ALIAS {
+            } else if decl.kind == .HasInnerAlias {
                 hasInnerAlias = true;
-            } else if decl.kind == DECL_KIND_HAS_INNER_FN {
+            } else if decl.kind == .HasInnerFn {
                 hasInnerFn = true;
-            } else if decl.kind == DECL_KIND_ROOT_ASSIGN {
+            } else if decl.kind == .RootAssign {
                 mut rootAssignedNames.add(decl.name);
             }
         }
@@ -4043,7 +4023,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
         }
         loop [false, true] as wantChain {
             loop decls as decl {
-                if decl.kind == DECL_KIND_FUTURE_TYPE_MEMBER {
+                if decl.kind == .FutureTypeMember {
                     headPre := syntax.scanAttachedOwnerHead(source, decl.intValue, prefix);
                     if headPre.ok and not headPre.isParen and (headPre.chainStart >= 0) == wantChain {
                         ownerPre := resolveOwnedTypeOpHead(source, decl.intValue, headPre.isPattern, headPre.isParen, headPre.ownerName, headPre.argsStart, headPre.argsEnd, headPre.parenStart, headPre.parenEnd, headPre.chainStart, headPre.chainEnd, prefix, aliases, selectedTypes, moduleKey, moduleIdentity, true, false);
@@ -4254,14 +4234,14 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             }
         }
         loop decls as decl {
-            if decl.kind == DECL_KIND_FUTURE_FN {
+            if decl.kind == .FutureFn {
                 fnName := decl.name;
                 fnAt := decl.intValue;
                 if localIndex(locals, fnName) < 0 {
                     var shadowedBefore := false;
                     loop decls as priorDecl {
                         if priorDecl.name == fnName and priorDecl.intValue < fnAt and
-                        (priorDecl.kind == DECL_KIND_ALIAS or priorDecl.kind == DECL_KIND_FUTURE_DECL) {
+                        (priorDecl.kind == .Alias or priorDecl.kind == .FutureDecl) {
                             shadowedBefore = true;
                             break;
                         }
@@ -4289,7 +4269,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             bodyAt := syntax.probeHostMarker(source, afterHdr, prefix);
                             markedHost := bodyAt =!= afterHdr;
                             if not dupSig and markedHost and bodyAt < size and source.at(bodyAt) == ";" {
-                                emptyDeclsPreFn: Items = [];
+                                emptyDeclsPreFn: Decls = [];
                                 emptyStmtCtxsPreFn: List<ConstructCtx> = [];
                                 provPreFn := resolveHostFnWithProvider(target, source, prefix, moduleKey, moduleIdentity, fnName, "", "", "", header.genericType, header.params, header.count, header.result, sigKey, emptyDeclsPreFn, aliases, locals, functions, functionParams, "", emptyStmtCtxsPreFn, false);
                                 if provPreFn.ok and (publishedFunctions.has(fnName) or provPreFn.authoritative) and not provPreFn.handler.startsWithAt(0, "soft:") {
@@ -4339,7 +4319,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                         }
                     }
                 }
-            } else if decl.kind == DECL_KIND_FUTURE_TYPE_OP {
+            } else if decl.kind == .FutureTypeOp {
                 opAt := decl.intValue;
                 headPre := syntax.scanAttachedOwnerHead(source, opAt, prefix);
                 if headPre.ok {
@@ -4376,7 +4356,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             markedHost := bodyAt =!= afterHdr;
                             if not dupOpSig and markedHost and bodyAt < size and source.at(bodyAt) == ";" {
                                 ownerFamilyPreOp := if headPre.isPattern and headPre.chainStart < 0 { headPre.ownerName } else { "" };
-                                emptyDeclsPreOp: Items = [];
+                                emptyDeclsPreOp: Decls = [];
                                 emptyStmtCtxsPreOp: List<ConstructCtx> = [];
                                 provPreOp := resolveHostFnWithProvider(target, source, prefix, moduleKey, moduleIdentity, qualName, owner.ownerGenericParams, owner.selfTarget, ownerFamilyPreOp, header.genericType, header.params, header.count, header.result, sigKey, emptyDeclsPreOp, aliases, locals, functions, functionParams, "", emptyStmtCtxsPreOp, false);
                                 if provPreOp.ok and (publishedTypeOps.has(qualName) or provPreOp.authoritative) and not provPreOp.handler.startsWithAt(0, "soft:") {
@@ -4437,7 +4417,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
         loop aliasPass < 16 {
             var aliasProgress := false;
             loop decls as decl {
-                if decl.kind == DECL_KIND_ALIAS and decl.intValue >= 0 {
+                if decl.kind == .Alias and decl.intValue >= 0 {
                     aAt := decl.intValue;
                     aAfterNm := source.skipName(aAt);
                     aOpPos := skipTrivia(source, aAfterNm, prefix);
@@ -4463,7 +4443,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
             aliasPass = aliasPass + 1;
         }
         loop decls as decl {
-            if decl.kind == DECL_KIND_FUTURE_IMPL {
+            if decl.kind == .FutureImpl {
                 implStart := decl.intValue;
                 afterImplKw := parseDigits(decl.textValue, 0, decl.textValue.length());
                 isPubPreImpl := publishedTypeOps.has("$pubimpl@" + implStart.toText());
@@ -4528,10 +4508,10 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     var infAliases := aliases;
                     loop decls as dInf {
                         if dInf.intValue == infFn.declAt {
-                            if dInf.kind == DECL_KIND_FUTURE_FN {
+                            if dInf.kind == .FutureFn {
                                 infHPos = parseDigits(dInf.textValue, 0, dInf.textValue.length());
                                 break;
-                            } else if dInf.kind == DECL_KIND_FUTURE_TYPE_OP {
+                            } else if dInf.kind == .FutureTypeOp {
                                 infHPos = parseDigits(dInf.textValue, 0, dInf.textValue.length());
                                 headInf := syntax.scanAttachedOwnerHead(source, infFn.declAt, prefix);
                                 if headInf.ok {

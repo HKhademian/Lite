@@ -885,7 +885,7 @@ pub scanInnerBlockAssignedBag := fn(target: String, source: String, openBracePos
 };
 
 /** Runs up to 4 fixed-point passes over `decls` to resolve forward scalar and destructured declarations into `FutureValue` records. */
-pub resolveFutureDecls := fn(target: String, source: String, prefix: String, moduleKey: String, useModuleRuntime: Bool, decls: Items, assignedBag: String, scopedAliases: List<AliasDecl>, functions: List<FunctionInfo>, functionParams: List<String>, locals: List<Local>): List<FutureValue> {
+pub resolveFutureDecls := fn(target: String, source: String, prefix: String, moduleKey: String, useModuleRuntime: Bool, decls: ir.Decls, assignedBag: String, scopedAliases: List<AliasDecl>, functions: List<FunctionInfo>, functionParams: List<String>, locals: List<Local>): List<FutureValue> {
     mut futureValues: List<FutureValue> = [];
     var resolvedBag := "";
     var futurePass := 0;
@@ -895,14 +895,14 @@ pub resolveFutureDecls := fn(target: String, source: String, prefix: String, mod
         loop decls as decl {
             keyText := declIdx.toText();
             if not trace.tokenInPipeBag(resolvedBag, keyText) {
-                if decl.kind == ir.DECL_KIND_FUTURE_DECL {
+                if decl.kind == .FutureDecl {
                     sep := decl.textValue.indexOf("|", 0);
-                    declTag := decl.textValue.slice(0, sep);
+                    declTag := ir.parseDeclTag(decl.textValue.slice(0, sep));
                     posVal := syntax.parseDigits(decl.textValue, sep + 1, decl.textValue.length());
                     declRuntime := if useModuleRuntime { decl.runtime } else { "" };
-                    if declTag == ir.DECL_TAG_ANN or declTag == ir.DECL_TAG_VAR_ANN or declTag == ir.DECL_TAG_MUT_ANN or declTag == ir.DECL_TAG_VAR_MUT_ANN {
-                        declMutable := declTag == ir.DECL_TAG_VAR_ANN or declTag == ir.DECL_TAG_VAR_MUT_ANN;
-                        forcedWritable := declTag == ir.DECL_TAG_MUT_ANN or declTag == ir.DECL_TAG_VAR_MUT_ANN;
+                    if declTag == .Ann or declTag == .VarAnn or declTag == .MutAnn or declTag == .VarMutAnn {
+                        declMutable := declTag == .VarAnn or declTag == .VarMutAnn;
+                        forcedWritable := declTag == .MutAnn or declTag == .VarMutAnn;
                         if types.canPreResolveLocalType(source, posVal, prefix, scopedAliases) {
                             typed := types.parseLocalType(source, posVal, prefix, scopedAliases);
                             effWritable := forcedWritable or typed.writable;
@@ -922,8 +922,8 @@ pub resolveFutureDecls := fn(target: String, source: String, prefix: String, mod
                             progressed = true;
                         }
                     } else {
-                        declMutable := declTag == ir.DECL_TAG_VAR_VAL or declTag == ir.DECL_TAG_VAR_MUT;
-                        declWritable := declTag == ir.DECL_TAG_VAR_MUT or declTag == ir.DECL_TAG_MUT_VAL;
+                        declMutable := declTag == .VarVal or declTag == .VarMut;
+                        declWritable := declTag == .VarMut or declTag == .MutVal;
                         inferred := tryInferRootExprKind(source, posVal, prefix, scopedAliases, functions, functionParams, locals, futureValues, "", 0, 24);
                         if inferred.kind =!= "" and inferred.kind =!= ir.VALUE_KIND_UNIT and (not declWritable or types.isMutContainerKind(inferred.kind)) {
                             mut futureValues.pushBack((name = decl.name, runtime = declRuntime, kind = inferred.kind,
@@ -932,10 +932,10 @@ pub resolveFutureDecls := fn(target: String, source: String, prefix: String, mod
                             progressed = true;
                         }
                     }
-                } else if decl.kind == ir.DECL_KIND_FUTURE_DESTR {
+                } else if decl.kind == .FutureDestr {
                     openPos := syntax.parseDigits(decl.code, 0, decl.code.length());
                     rhsPos := syntax.parseDigits(decl.textValue, 0, decl.textValue.length());
-                    destrMutable := decl.runtime == ir.DECL_BIND_VAR;
+                    destrMutable := decl.runtime == ir.DeclBind.Var.value;
                     inferred := tryInferRootExprKind(source, rhsPos, prefix, scopedAliases, functions, functionParams, locals, futureValues, "", 0, 24);
                     srcLen := source.length();
                     openDelim := if openPos < srcLen { source.at(openPos) } else { "" };
@@ -1094,7 +1094,7 @@ functionParams: List<String>, locals: List<Local>): List<Local> {
     closeBracePos := blockHasInnerFn(source, openBracePos, prefix);
     if closeBracePos < 0 { return locals; }
     limit := closeBracePos - 1;
-    mut decls: List<Item> = [];
+    mut decls: ir.Decls = [];
     var seenDeclBag := seedBag;
     var position := openBracePos + 1;
     var parenDepth := 0;
@@ -1109,7 +1109,7 @@ functionParams: List<String>, locals: List<Local>): List<Local> {
             afterNested := if parenDepth == 0 and nestedEnd >= 0 { syntax.skipTrivia(source, nestedEnd, prefix) } else { -1 };
             if afterNested >= 0 and afterNested < limit and source.startsWithAt(afterNested, ":=") {
                 rhsPos := syntax.skipTrivia(source, afterNested + 2, prefix);
-                mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_DESTR, name = "", runtime = ir.DECL_BIND_VAL, code = position.toText(),
+                mut decls.pushBack((kind = .FutureDestr, name = "", runtime = ir.DeclBind.Val.value, code = position.toText(),
                 intValue = position, textValue = rhsPos.toText()));
                 position = rhsPos;
             } else if nestedEnd >= 0 { position = nestedEnd; } else { position = position + 1; }
@@ -1121,7 +1121,7 @@ functionParams: List<String>, locals: List<Local>): List<Local> {
                 afterPat := if patEnd >= 0 { syntax.skipTrivia(source, patEnd, prefix) } else { -1 };
                 if afterPat >= 0 and afterPat < limit and source.startsWithAt(afterPat, ":=") {
                     rhsPos := syntax.skipTrivia(source, afterPat + 2, prefix);
-                    mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_DESTR, name = "", runtime = ir.DECL_BIND_VAL, code = position.toText(),
+                    mut decls.pushBack((kind = .FutureDestr, name = "", runtime = ir.DeclBind.Val.value, code = position.toText(),
                     intValue = position, textValue = rhsPos.toText()));
                     position = rhsPos;
                     continue;
@@ -1144,7 +1144,7 @@ functionParams: List<String>, locals: List<Local>): List<Local> {
                     afterParen := if patEnd >= 0 { syntax.skipTrivia(source, patEnd, prefix) } else { -1 };
                     if afterParen >= 0 and afterParen < limit and source.startsWithAt(afterParen, ":=") {
                         rhsPos := syntax.skipTrivia(source, afterParen + 2, prefix);
-                        mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_DESTR, name = "", runtime = ir.DECL_BIND_VAR, code = afterVar.toText(),
+                        mut decls.pushBack((kind = .FutureDestr, name = "", runtime = ir.DeclBind.Var.value, code = afterVar.toText(),
                         intValue = nameStart, textValue = rhsPos.toText()));
                         position = rhsPos;
                         continue;
@@ -1166,8 +1166,8 @@ functionParams: List<String>, locals: List<Local>): List<Local> {
                             rhsPos := syntax.skipTrivia(source, afterLocal + 2, prefix);
                             if not trace.tokenInPipeBag(seenDeclBag, localName) {
                                 seenDeclBag = trace.appendPipeBag(seenDeclBag, localName);
-                                kindTag := if isVarMut { ir.DECL_TAG_VAR_MUT + "|" } else { ir.DECL_TAG_VAR_VAL + "|" };
-                                mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_DECL, name = localName, runtime = "",
+                                kindTag := if isVarMut { ir.declTagPrefix(.VarMut) } else { ir.declTagPrefix(.VarVal) };
+                                mut decls.pushBack((kind = .FutureDecl, name = localName, runtime = "",
                                 code = "", intValue = localStart, textValue = kindTag + rhsPos.toText()));
                             }
                             position = rhsPos;
@@ -1176,8 +1176,8 @@ functionParams: List<String>, locals: List<Local>): List<Local> {
                             annStart := afterLocal + 1;
                             if not trace.tokenInPipeBag(seenDeclBag, localName) {
                                 seenDeclBag = trace.appendPipeBag(seenDeclBag, localName);
-                                annTag := if isVarMut { ir.DECL_TAG_VAR_MUT_ANN + "|" } else { ir.DECL_TAG_VAR_ANN + "|" };
-                                mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_DECL, name = localName, runtime = "",
+                                annTag := if isVarMut { ir.declTagPrefix(.VarMutAnn) } else { ir.declTagPrefix(.VarAnn) };
+                                mut decls.pushBack((kind = .FutureDecl, name = localName, runtime = "",
                                 code = "", intValue = localStart, textValue = annTag + annStart.toText()));
                             }
                             position = skipTypeAnnotationSpan(source, annStart, limit, prefix);
@@ -1198,8 +1198,8 @@ functionParams: List<String>, locals: List<Local>): List<Local> {
                         rhsPos := syntax.skipTrivia(source, afterLocal + 2, prefix);
                         if not trace.tokenInPipeBag(seenDeclBag, localName) {
                             seenDeclBag = trace.appendPipeBag(seenDeclBag, localName);
-                            mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_DECL, name = localName, runtime = "",
-                            code = "", intValue = localStart, textValue = ir.DECL_TAG_MUT_VAL + "|" + rhsPos.toText()));
+                            mut decls.pushBack((kind = .FutureDecl, name = localName, runtime = "",
+                            code = "", intValue = localStart, textValue = ir.declTagPrefix(.MutVal) + rhsPos.toText()));
                         }
                         position = rhsPos;
                         continue;
@@ -1207,8 +1207,8 @@ functionParams: List<String>, locals: List<Local>): List<Local> {
                         annStart := afterLocal + 1;
                         if not trace.tokenInPipeBag(seenDeclBag, localName) {
                             seenDeclBag = trace.appendPipeBag(seenDeclBag, localName);
-                            mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_DECL, name = localName, runtime = "",
-                            code = "", intValue = localStart, textValue = ir.DECL_TAG_MUT_ANN + "|" + annStart.toText()));
+                            mut decls.pushBack((kind = .FutureDecl, name = localName, runtime = "",
+                            code = "", intValue = localStart, textValue = ir.declTagPrefix(.MutAnn) + annStart.toText()));
                         }
                         position = skipTypeAnnotationSpan(source, annStart, limit, prefix);
                         continue;
@@ -1252,8 +1252,8 @@ functionParams: List<String>, locals: List<Local>): List<Local> {
                 }
                 if not source.wordAt(valueStart, "import") and not trace.tokenInPipeBag(seenDeclBag, name) {
                     seenDeclBag = trace.appendPipeBag(seenDeclBag, name);
-                    mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_DECL, name = name, runtime = "",
-                    code = "", intValue = nameStart, textValue = ir.DECL_TAG_VAL + "|" + valueStart.toText()));
+                    mut decls.pushBack((kind = .FutureDecl, name = name, runtime = "",
+                    code = "", intValue = nameStart, textValue = ir.declTagPrefix(.Val) + valueStart.toText()));
                 }
                 if source.wordAt(valueStart, "fn") {
                     position = skipFnExprSpan(source, syntax.skipTrivia(source, valueStart + 2, prefix), limit, prefix, false).next;
@@ -1266,8 +1266,8 @@ functionParams: List<String>, locals: List<Local>): List<Local> {
                 annStart := aliasPos + 1;
                 if not trace.tokenInPipeBag(seenDeclBag, name) {
                     seenDeclBag = trace.appendPipeBag(seenDeclBag, name);
-                    mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_DECL, name = name, runtime = "",
-                    code = "", intValue = nameStart, textValue = ir.DECL_TAG_ANN + "|" + annStart.toText()));
+                    mut decls.pushBack((kind = .FutureDecl, name = name, runtime = "",
+                    code = "", intValue = nameStart, textValue = ir.declTagPrefix(.Ann) + annStart.toText()));
                 }
                 position = skipTypeAnnotationSpan(source, annStart, limit, prefix);
                 continue;
@@ -1315,8 +1315,8 @@ functionParams: List<String>, locals: List<Local>): List<Local> {
 };
 
 /** Pre-collects shallow top-level type aliases, `pub` export declarations, future value/fn signatures, and root assignment markers. */
-pub collectModuleDecls := fn(target: String, source: String, prefix: String, moduleKey: String): Items {
-    mut decls: List<Item> = [];
+pub collectModuleDecls := fn(target: String, source: String, prefix: String, moduleKey: String): ir.Decls {
+    mut decls: ir.Decls = [];
     size := source.length();
     var position := 0;
     var depth := 0;
@@ -1342,7 +1342,7 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                     if afterBrace >= 0 and source.startsWithAt(afterBrace, ":=") {
                         rhsPos := syntax.skipTrivia(source, afterBrace + 2, prefix);
                         if not source.wordAt(rhsPos, "import") {
-                            mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_DESTR, name = "", runtime = ir.DECL_BIND_VAL, code = position.toText(),
+                            mut decls.pushBack((kind = .FutureDestr, name = "", runtime = ir.DeclBind.Val.value, code = position.toText(),
                             intValue = position, textValue = rhsPos.toText()));
                         }
                         position = rhsPos;
@@ -1350,11 +1350,11 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                     }
                     if not hasInnerAlias and blockFlags.hasAnyAliasKw {
                         hasInnerAlias = true;
-                        mut decls.pushBack((kind = ir.DECL_KIND_HAS_INNER_ALIAS, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
+                        mut decls.pushBack((kind = .HasInnerAlias, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
                     }
                     if not hasInnerFn and blockFlags.hasFn {
                         hasInnerFn = true;
-                        mut decls.pushBack((kind = ir.DECL_KIND_HAS_INNER_FN, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
+                        mut decls.pushBack((kind = .HasInnerFn, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
                     }
                     position = blockEnd;
                     continue;
@@ -1373,16 +1373,16 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                         valStartP := syntax.skipTrivia(source, parenHead.colonEqPos + 2, prefix);
                         if source.wordAt(valStartP, "fn") {
                             headerPosP := syntax.skipTrivia(source, valStartP + 2, prefix);
-                            mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_TYPE_OP, name = "$head." + parenHead.opName, runtime = "", code = "",
+                            mut decls.pushBack((kind = .FutureTypeOp, name = "$head." + parenHead.opName, runtime = "", code = "",
                             intValue = position, textValue = headerPosP.toText()));
                             skippedFnP := skipFnExprSpan(source, headerPosP, size, prefix, not hasInnerAlias or not hasInnerFn);
                             if not hasInnerAlias and skippedFnP.hasInnerAlias {
                                 hasInnerAlias = true;
-                                mut decls.pushBack((kind = ir.DECL_KIND_HAS_INNER_ALIAS, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
+                                mut decls.pushBack((kind = .HasInnerAlias, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
                             }
                             if not hasInnerFn and skippedFnP.hasInnerFn {
                                 hasInnerFn = true;
-                                mut decls.pushBack((kind = ir.DECL_KIND_HAS_INNER_FN, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
+                                mut decls.pushBack((kind = .HasInnerFn, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
                             }
                             position = skippedFnP.next;
                             continue;
@@ -1393,7 +1393,7 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                 afterPat := if patEnd >= 0 { syntax.skipTrivia(source, patEnd, prefix) } else { -1 };
                 if afterPat >= 0 and source.startsWithAt(afterPat, ":=") {
                     rhsPos := syntax.skipTrivia(source, afterPat + 2, prefix);
-                    mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_DESTR, name = "", runtime = ir.DECL_BIND_VAL, code = position.toText(),
+                    mut decls.pushBack((kind = .FutureDestr, name = "", runtime = ir.DeclBind.Val.value, code = position.toText(),
                     intValue = position, textValue = rhsPos.toText()));
                     position = rhsPos;
                     continue;
@@ -1422,12 +1422,12 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                     valStart := syntax.skipTrivia(source, pubHead.colonEqPos + 2, prefix);
                     qualName := (if pubHead.isParen { "_paren_" + declStart.toText() } else { pubHead.ownerName }) + "." + pubHead.opName;
                     if source.wordAt(valStart, "fn") {
-                        mut decls.pushBack((kind = ir.DECL_KIND_PUB_TYPE_OP, name = qualName, runtime = "", code = "", intValue = declStart, textValue = ""));
+                        mut decls.pushBack((kind = .PubTypeOp, name = qualName, runtime = "", code = "", intValue = declStart, textValue = ""));
                     } else if source.wordAt(valStart, "alias") or source.wordAt(valStart, "record") or
                     source.wordAt(valStart, "enum") or source.wordAt(valStart, "distinct") or source.wordAt(valStart, "interface") {
-                        mut decls.pushBack((kind = ir.DECL_KIND_PUB_TYPE_MEMBER, name = qualName, runtime = "", code = "", intValue = declStart, textValue = ""));
+                        mut decls.pushBack((kind = .PubTypeMember, name = qualName, runtime = "", code = "", intValue = declStart, textValue = ""));
                     } else {
-                        mut decls.pushBack((kind = ir.DECL_KIND_PUB_VAL, name = qualName, runtime = "", code = "", intValue = declStart, textValue = ""));
+                        mut decls.pushBack((kind = .PubVal, name = qualName, runtime = "", code = "", intValue = declStart, textValue = ""));
                     }
                 } else if declStart < size and source.at(declStart).isNameStart() {
                     declEnd := source.skipName(declStart);
@@ -1436,18 +1436,18 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                         valStart := syntax.skipTrivia(source, operator + 2, prefix);
                         declName := source.slice(declStart, declEnd);
                         if source.wordAt(valStart, "fn") {
-                            mut decls.pushBack((kind = ir.DECL_KIND_PUB_FN, name = declName, runtime = "", code = "", intValue = declStart, textValue = ""));
+                            mut decls.pushBack((kind = .PubFn, name = declName, runtime = "", code = "", intValue = declStart, textValue = ""));
                         } else if source.wordAt(valStart, "alias") or source.wordAt(valStart, "distinct") or source.wordAt(valStart, "record") or source.wordAt(valStart, "enum") or source.wordAt(valStart, "interface") {
-                            mut decls.pushBack((kind = ir.DECL_KIND_PUB_TYPE, name = declName, runtime = "", code = "", intValue = 0, textValue = ""));
+                            mut decls.pushBack((kind = .PubType, name = declName, runtime = "", code = "", intValue = 0, textValue = ""));
                         } else if not source.wordAt(valStart, "import") {
-                            mut decls.pushBack((kind = ir.DECL_KIND_PUB_VAL, name = declName, runtime = "", code = "", intValue = 0, textValue = ""));
+                            mut decls.pushBack((kind = .PubVal, name = declName, runtime = "", code = "", intValue = 0, textValue = ""));
                         }
                     } else if source.slice(declStart, declEnd) == "impl" and operator < size and
                     not source.startsWithAt(operator, ":") and not syntax.isSingleEquals(source, operator) and
                     (source.at(operator) == "<" or source.at(operator).isNameStart() or syntax.startsArrayTargetImpl(source, operator, prefix)) {
-                        mut decls.pushBack((kind = ir.DECL_KIND_PUB_TYPE_OP, name = "$pubimpl@" + declStart.toText(), runtime = "", code = "", intValue = 0, textValue = ""));
+                        mut decls.pushBack((kind = .PubTypeOp, name = "$pubimpl@" + declStart.toText(), runtime = "", code = "", intValue = 0, textValue = ""));
                     } else if source.slice(declStart, declEnd) == "context" and operator < size and source.at(operator) =!= "(" {
-                        mut decls.pushBack((kind = ir.DECL_KIND_PUB_CONTEXT, name = "$pubctx@" + declStart.toText(), runtime = "", code = "", intValue = 0, textValue = ""));
+                        mut decls.pushBack((kind = .PubContext, name = "$pubctx@" + declStart.toText(), runtime = "", code = "", intValue = 0, textValue = ""));
                     }
                 }
                 position = afterName;
@@ -1461,7 +1461,7 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                     afterParen := if patEnd >= 0 { syntax.skipTrivia(source, patEnd, prefix) } else { -1 };
                     if afterParen >= 0 and source.startsWithAt(afterParen, ":=") {
                         rhsPos := syntax.skipTrivia(source, afterParen + 2, prefix);
-                        mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_DESTR, name = "", runtime = ir.DECL_BIND_VAR, code = afterVar.toText(),
+                        mut decls.pushBack((kind = .FutureDestr, name = "", runtime = ir.DeclBind.Var.value, code = afterVar.toText(),
                         intValue = nameStart, textValue = rhsPos.toText()));
                         position = rhsPos;
                         continue;
@@ -1481,15 +1481,15 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                         afterLocal := syntax.skipTrivia(source, localEnd, prefix);
                         if source.startsWithAt(afterLocal, ":=") {
                             rhsPos := syntax.skipTrivia(source, afterLocal + 2, prefix);
-                            kindTag := if isVarMut { ir.DECL_TAG_VAR_MUT + "|" } else { ir.DECL_TAG_VAR_VAL + "|" };
-                            mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_DECL, name = localName, runtime = ir.moduleValueRuntime(target, moduleKey, localName),
+                            kindTag := if isVarMut { ir.declTagPrefix(.VarMut) } else { ir.declTagPrefix(.VarVal) };
+                            mut decls.pushBack((kind = .FutureDecl, name = localName, runtime = ir.moduleValueRuntime(target, moduleKey, localName),
                             code = "", intValue = localStart, textValue = kindTag + rhsPos.toText()));
                             position = rhsPos;
                             continue;
                         } else if not source.startsWithAt(afterLocal, ":=") and afterLocal < size and source.at(afterLocal) == ":" and syntax.compoundAssignOp(source, afterLocal).width == 0 {
                             annStart := afterLocal + 1;
-                            annTag := if isVarMut { ir.DECL_TAG_VAR_MUT_ANN + "|" } else { ir.DECL_TAG_VAR_ANN + "|" };
-                            mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_DECL, name = localName, runtime = ir.moduleValueRuntime(target, moduleKey, localName),
+                            annTag := if isVarMut { ir.declTagPrefix(.VarMutAnn) } else { ir.declTagPrefix(.VarAnn) };
+                            mut decls.pushBack((kind = .FutureDecl, name = localName, runtime = ir.moduleValueRuntime(target, moduleKey, localName),
                             code = "", intValue = localStart, textValue = annTag + annStart.toText()));
                             position = skipTypeAnnotationSpan(source, annStart, size, prefix);
                             continue;
@@ -1507,14 +1507,14 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                     afterLocal := syntax.skipTrivia(source, localEnd, prefix);
                     if not syntax.isReservedWord(localName) and source.startsWithAt(afterLocal, ":=") {
                         rhsPos := syntax.skipTrivia(source, afterLocal + 2, prefix);
-                        mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_DECL, name = localName, runtime = ir.moduleValueRuntime(target, moduleKey, localName),
-                        code = "", intValue = localStart, textValue = ir.DECL_TAG_MUT_VAL + "|" + rhsPos.toText()));
+                        mut decls.pushBack((kind = .FutureDecl, name = localName, runtime = ir.moduleValueRuntime(target, moduleKey, localName),
+                        code = "", intValue = localStart, textValue = ir.declTagPrefix(.MutVal) + rhsPos.toText()));
                         position = rhsPos;
                         continue;
                     } else if not syntax.isReservedWord(localName) and not source.startsWithAt(afterLocal, ":=") and afterLocal < size and source.at(afterLocal) == ":" and syntax.compoundAssignOp(source, afterLocal).width == 0 {
                         annStart := afterLocal + 1;
-                        mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_DECL, name = localName, runtime = ir.moduleValueRuntime(target, moduleKey, localName),
-                        code = "", intValue = localStart, textValue = ir.DECL_TAG_MUT_ANN + "|" + annStart.toText()));
+                        mut decls.pushBack((kind = .FutureDecl, name = localName, runtime = ir.moduleValueRuntime(target, moduleKey, localName),
+                        code = "", intValue = localStart, textValue = ir.declTagPrefix(.MutAnn) + annStart.toText()));
                         position = skipTypeAnnotationSpan(source, annStart, size, prefix);
                         continue;
                     }
@@ -1562,7 +1562,7 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                     }
                 }
                 position = implCur;
-                mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_IMPL, name = "", runtime = "", code = "", intValue = nameStart, textValue = aliasPosition.toText()));
+                mut decls.pushBack((kind = .FutureImpl, name = "", runtime = "", code = "", intValue = nameStart, textValue = aliasPosition.toText()));
                 continue;
             }
             if aliasPosition < size and (source.at(aliasPosition) == "." or source.at(aliasPosition) == "<") {
@@ -1572,16 +1572,16 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                     if source.wordAt(valStart, "fn") {
                         headerPos := syntax.skipTrivia(source, valStart + 2, prefix);
                         qualName := ownerHead.ownerName + "." + ownerHead.opName;
-                        mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_TYPE_OP, name = qualName, runtime = "", code = "",
+                        mut decls.pushBack((kind = .FutureTypeOp, name = qualName, runtime = "", code = "",
                         intValue = nameStart, textValue = headerPos.toText()));
                         skippedFn := skipFnExprSpan(source, headerPos, size, prefix, not hasInnerAlias or not hasInnerFn);
                         if not hasInnerAlias and skippedFn.hasInnerAlias {
                             hasInnerAlias = true;
-                            mut decls.pushBack((kind = ir.DECL_KIND_HAS_INNER_ALIAS, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
+                            mut decls.pushBack((kind = .HasInnerAlias, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
                         }
                         if not hasInnerFn and skippedFn.hasInnerFn {
                             hasInnerFn = true;
-                            mut decls.pushBack((kind = ir.DECL_KIND_HAS_INNER_FN, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
+                            mut decls.pushBack((kind = .HasInnerFn, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
                         }
                         position = skippedFn.next;
                         continue;
@@ -1595,7 +1595,7 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                         rhsTarget := types.collectTypeTarget(source, targetStart, prefix);
                         qualName := ownerHead.ownerName + "." + ownerHead.opName;
                         rawMemberTxt := if gp.hasParams { "@genraw:" + types.encodeLengthPrefixedText(gp.paramsCsv) + rhsTarget.text } else { rhsTarget.text };
-                        mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_TYPE_MEMBER, name = qualName, runtime = "alias", code = rawMemberTxt,
+                        mut decls.pushBack((kind = .FutureTypeMember, name = qualName, runtime = "alias", code = rawMemberTxt,
                         intValue = nameStart, textValue = rhsTarget.next.toText()));
                         position = rhsTarget.next;
                         continue;
@@ -1609,7 +1609,7 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                         qualName := ownerHead.ownerName + "." + ownerHead.opName;
                         recTarget := types.collectRecordTarget(source, bracePos, prefix, moduleKey, nameStart, qualName);
                         rawMemberTxt := if gp.hasParams { "@genraw:" + types.encodeLengthPrefixedText(gp.paramsCsv) + recTarget.text } else { recTarget.text };
-                        mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_TYPE_MEMBER, name = qualName, runtime = "record", code = rawMemberTxt,
+                        mut decls.pushBack((kind = .FutureTypeMember, name = qualName, runtime = "record", code = rawMemberTxt,
                         intValue = nameStart, textValue = recTarget.next.toText()));
                         position = recTarget.next;
                         continue;
@@ -1622,7 +1622,7 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                         qualName := ownerHead.ownerName + "." + ownerHead.opName;
                         enumTarget := types.collectEnumTarget(source, gp.next, prefix, moduleKey, nameStart, qualName);
                         rawMemberTxt := if gp.hasParams { "@genraw:" + types.encodeLengthPrefixedText(gp.paramsCsv) + enumTarget.text } else { enumTarget.text };
-                        mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_TYPE_MEMBER, name = qualName, runtime = "enum", code = rawMemberTxt,
+                        mut decls.pushBack((kind = .FutureTypeMember, name = qualName, runtime = "enum", code = rawMemberTxt,
                         intValue = nameStart, textValue = enumTarget.next.toText()));
                         position = enumTarget.next;
                         continue;
@@ -1641,7 +1641,7 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                         } else {
                             distTarget.text
                         };
-                        mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_TYPE_MEMBER, name = qualName, runtime = "distinct", code = rawMemberTxt,
+                        mut decls.pushBack((kind = .FutureTypeMember, name = qualName, runtime = "distinct", code = rawMemberTxt,
                         intValue = nameStart, textValue = distTarget.next.toText()));
                         position = distTarget.next;
                         continue;
@@ -1661,7 +1661,7 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                             } else {
                                 "@ifaceraw:" + valStart.toText()
                             };
-                            mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_TYPE_MEMBER, name = qualName, runtime = "interface", code = rawMemberTxt,
+                            mut decls.pushBack((kind = .FutureTypeMember, name = qualName, runtime = "interface", code = rawMemberTxt,
                             intValue = nameStart, textValue = endBrace.toText()));
                             position = endBrace;
                             continue;
@@ -1682,7 +1682,7 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                     targetStart := syntax.skipTrivia(source, gp.next, prefix);
                     aliasTarget := types.collectTypeTarget(source, targetStart, prefix);
                     rawTxt := if gp.hasParams { "@genraw:" + types.encodeLengthPrefixedText(gp.paramsCsv) + aliasTarget.text } else { aliasTarget.text };
-                    mut decls.pushBack((kind = ir.DECL_KIND_ALIAS, name = name, runtime = "", code = rawTxt,
+                    mut decls.pushBack((kind = .Alias, name = name, runtime = "", code = rawTxt,
                     intValue = nameStart, textValue = aliasTarget.next.toText()));
                     position = aliasTarget.next;
                     continue;
@@ -1701,7 +1701,7 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                     } else {
                         distTarget.text
                     };
-                    mut decls.pushBack((kind = ir.DECL_KIND_ALIAS, name = name, runtime = "", code = rawTxt,
+                    mut decls.pushBack((kind = .Alias, name = name, runtime = "", code = rawTxt,
                     intValue = nameStart, textValue = distTarget.next.toText()));
                     position = distTarget.next;
                     continue;
@@ -1715,7 +1715,7 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                     bracePos := syntax.skipTrivia(source, gp.next, prefix);
                     recTarget := types.collectRecordTarget(source, bracePos, prefix, moduleKey, nameStart, name);
                     rawTxt := if gp.hasParams { "@genraw:" + types.encodeLengthPrefixedText(gp.paramsCsv) + recTarget.text } else { recTarget.text };
-                    mut decls.pushBack((kind = ir.DECL_KIND_ALIAS, name = name, runtime = "", code = rawTxt,
+                    mut decls.pushBack((kind = .Alias, name = name, runtime = "", code = rawTxt,
                     intValue = nameStart, textValue = recTarget.next.toText()));
                     position = recTarget.next;
                     continue;
@@ -1728,7 +1728,7 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                     }
                     enumTarget := types.collectEnumTarget(source, gp.next, prefix, moduleKey, nameStart, name);
                     rawTxt := if gp.hasParams { "@genraw:" + types.encodeLengthPrefixedText(gp.paramsCsv) + enumTarget.text } else { enumTarget.text };
-                    mut decls.pushBack((kind = ir.DECL_KIND_ALIAS, name = name, runtime = "", code = rawTxt,
+                    mut decls.pushBack((kind = .Alias, name = name, runtime = "", code = rawTxt,
                     intValue = nameStart, textValue = enumTarget.next.toText()));
                     position = enumTarget.next;
                     continue;
@@ -1749,7 +1749,7 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                         } else {
                             "Iface<" + ifaceKey + ">"
                         };
-                        mut decls.pushBack((kind = ir.DECL_KIND_ALIAS, name = name, runtime = "", code = ifaceCode,
+                        mut decls.pushBack((kind = .Alias, name = name, runtime = "", code = ifaceCode,
                         intValue = nameStart, textValue = endBrace.toText()));
                         position = endBrace;
                         continue;
@@ -1759,36 +1759,36 @@ pub collectModuleDecls := fn(target: String, source: String, prefix: String, mod
                 }
                 if source.wordAt(valueStart, "fn") {
                     headerPos := syntax.skipTrivia(source, valueStart + 2, prefix);
-                    mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_FN, name = name, runtime = "", code = "",
+                    mut decls.pushBack((kind = .FutureFn, name = name, runtime = "", code = "",
                     intValue = nameStart, textValue = headerPos.toText()));
                     skippedFn := skipFnExprSpan(source, headerPos, size, prefix, not hasInnerAlias or not hasInnerFn);
                     if not hasInnerAlias and skippedFn.hasInnerAlias {
                         hasInnerAlias = true;
-                        mut decls.pushBack((kind = ir.DECL_KIND_HAS_INNER_ALIAS, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
+                        mut decls.pushBack((kind = .HasInnerAlias, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
                     }
                     if not hasInnerFn and skippedFn.hasInnerFn {
                         hasInnerFn = true;
-                        mut decls.pushBack((kind = ir.DECL_KIND_HAS_INNER_FN, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
+                        mut decls.pushBack((kind = .HasInnerFn, name = "", runtime = "", code = "", intValue = 0, textValue = ""));
                     }
                     position = skippedFn.next;
                     continue;
                 }
                 if not source.wordAt(valueStart, "import") {
-                    mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_DECL, name = name, runtime = ir.moduleValueRuntime(target, moduleKey, name),
-                    code = "", intValue = nameStart, textValue = ir.DECL_TAG_VAL + "|" + valueStart.toText()));
+                    mut decls.pushBack((kind = .FutureDecl, name = name, runtime = ir.moduleValueRuntime(target, moduleKey, name),
+                    code = "", intValue = nameStart, textValue = ir.declTagPrefix(.Val) + valueStart.toText()));
                 }
                 position = valueStart;
                 continue;
             }
             if aliasPosition < size and source.at(aliasPosition) == ":" and syntax.compoundAssignOp(source, aliasPosition).width == 0 {
                 annStart := aliasPosition + 1;
-                mut decls.pushBack((kind = ir.DECL_KIND_FUTURE_DECL, name = name, runtime = ir.moduleValueRuntime(target, moduleKey, name),
-                code = "", intValue = nameStart, textValue = ir.DECL_TAG_ANN + "|" + annStart.toText()));
+                mut decls.pushBack((kind = .FutureDecl, name = name, runtime = ir.moduleValueRuntime(target, moduleKey, name),
+                code = "", intValue = nameStart, textValue = ir.declTagPrefix(.Ann) + annStart.toText()));
                 position = skipTypeAnnotationSpan(source, annStart, size, prefix);
                 continue;
             }
             if syntax.isSingleEquals(source, aliasPosition) {
-                mut decls.pushBack((kind = ir.DECL_KIND_ROOT_ASSIGN, name = name, runtime = "", code = "", intValue = nameStart, textValue = ""));
+                mut decls.pushBack((kind = .RootAssign, name = name, runtime = "", code = "", intValue = nameStart, textValue = ""));
                 position = syntax.skipTrivia(source, aliasPosition + 1, prefix);
                 continue;
             }
