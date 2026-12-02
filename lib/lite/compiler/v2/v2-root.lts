@@ -1,0 +1,3 @@
+driver := import "./driver";
+io := import "core/io";
+driver.run(io.inputArgs());

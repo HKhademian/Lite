@@ -352,8 +352,8 @@ export async function runCompilerWasm(wasmBytes, vfsMap, argv = ['compiler.wasm'
   let totalArgBytes = 0;
   for (const b of encodedArgs) totalArgBytes += b.length;
 
-  const u8Wasm = wasmBytes instanceof Uint8Array ? wasmBytes : new Uint8Array(wasmBytes);
-  const { instance } = await WebAssembly.instantiate(u8Wasm, {
+  const wasmTarget = wasmBytes instanceof WebAssembly.Module || wasmBytes instanceof Uint8Array ? wasmBytes : new Uint8Array(wasmBytes);
+  const instResult = await WebAssembly.instantiate(wasmTarget, {
     env: {
       lt_wasm_write(fd, ptr, len) {
         const copy = new Uint8Array(u8().subarray(ptr >>> 0, (ptr >>> 0) + (len >>> 0)));
@@ -482,6 +482,7 @@ export async function runCompilerWasm(wasmBytes, vfsMap, argv = ['compiler.wasm'
       },
     },
   });
+  const instance = wasmTarget instanceof WebAssembly.Module ? instResult : instResult.instance;
   mem = instance.exports.memory;
   let exitCode = 0;
   try {
@@ -496,6 +497,6 @@ export async function runCompilerWasm(wasmBytes, vfsMap, argv = ['compiler.wasm'
     for (const c of arr) { b.set(c, o); o += c.length; }
     return td.decode(b);
   };
-  return { exitCode, stdout: concat(outChunks), stderr: concat(errChunks) };
+  return { exitCode, stdout: concat(outChunks), stderr: concat(errChunks), files: fileMap };
 }
 `;

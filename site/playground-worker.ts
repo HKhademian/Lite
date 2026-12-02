@@ -2,7 +2,7 @@
 
 export const playgroundWorkerJs = `import { createRunnableMain, createCompilerRunner, createPlayContractHost } from './play-runtime.js';
 import { appendPlayKeepalive, stripPlayKeepaliveTs, stripPlayKeepaliveC } from './play-keepalive.js';
-import { validateWasm, runDirectWasm } from './wasm-runtime.js';
+import { validateWasm, runDirectWasm, runCompilerWasm } from './wasm-runtime.js';
 
 class ExitSignal {
   constructor(code) {
@@ -37,6 +37,40 @@ function loadCompilerSource(file) {
     );
   }
   return compilerSourcePromises.get(file);
+}
+
+let compilerWasmPromise = null;
+function loadCompilerWasmModule() {
+  if (!compilerWasmPromise) {
+    compilerWasmPromise = fetch('./compiler.wasm')
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((buf) => (buf && buf.byteLength > 0 ? WebAssembly.compile(new Uint8Array(buf)) : null))
+      .catch(() => null);
+  }
+  return compilerWasmPromise;
+}
+
+function usesInteractiveSurfaceRuntime(src) {
+  return /core\\/(?:surface|audio|play)|(?:gfx|media|ui)\\//.test(String(src ?? ''));
+}
+
+async function compileWithDirectWasm(wasmMod, stdlib, extraModules, source, emitFormat = 'wasm') {
+  const vfs = buildPlaygroundVfs(stdlib, extraModules ?? null, source ?? '');
+  const outPath = '/project/out.' + emitFormat;
+  const res = await runCompilerWasm(
+    wasmMod,
+    vfs.files,
+    ['compiler.wasm', '--emit=' + emitFormat, '--root', '/project', '/project/playground.lts', '-o', outPath],
+    { cwd: '/project' },
+  );
+  const outBytes = res.files && res.files.get(outPath) ? res.files.get(outPath) : null;
+  const outText = outBytes ? decoder.decode(outBytes) : res.stdout;
+  return {
+    ok: res.exitCode === 0 && (emitFormat === 'wasm' ? Boolean(outBytes && outBytes.length > 0) : Boolean(outText)),
+    bytes: outBytes,
+    text: outText || '',
+    stderr: res.stderr || '',
+  };
 }
 
 const encoder = new TextEncoder();
@@ -759,8 +793,47 @@ self.onmessage = async (event) => {
 
     const stdlib = await loadStdlib();
 
+    if (action === 'compile-wasm') {
+      const t0 = performance.now();
+      const wasmMod = await loadCompilerWasmModule();
+      if (!wasmMod) {
+        self.postMessage({ id, ok: false, action: 'compile-wasm', wasmBytes: null, wat: '', stderr: 'compiler.wasm unavailable', diagnostics: [], timings: { compileMs: 0 } });
+        return;
+      }
+      const wRes = await compileWithDirectWasm(wasmMod, stdlib, extraModules, source, 'wasm');
+      const watRes = wRes.ok ? await compileWithDirectWasm(wasmMod, stdlib, extraModules, source, 'wat') : { text: '' };
+      const compileMs = Math.round((performance.now() - t0) * 10) / 10;
+      self.postMessage({
+        id,
+        ok: wRes.ok,
+        action: 'compile-wasm',
+        wasmBytes: wRes.bytes,
+        wat: watRes.text || '',
+        stderr: wRes.stderr,
+        diagnostics: parseDiagnostics(wRes.stderr),
+        timings: { compileMs },
+      });
+      return;
+    }
+
     if (action === 'compile-c') {
       const t0 = performance.now();
+      const wasmMod = !usesInteractiveSurfaceRuntime(source) ? await loadCompilerWasmModule() : null;
+      if (wasmMod) {
+        const wcRes = await compileWithDirectWasm(wasmMod, stdlib, extraModules, source, 'c');
+        if (wcRes.ok && wcRes.text) {
+          const compileMs = Math.round((performance.now() - t0) * 10) / 10;
+          self.postMessage({
+            id,
+            ok: true,
+            c: wcRes.text,
+            stderr: wcRes.stderr,
+            diagnostics: parseDiagnostics(wcRes.stderr),
+            timings: { compileMs },
+          });
+          return;
+        }
+      }
       const cSource = await loadCompilerSource('compiler-c.js');
       const cResult = compileCForPlayground(cSource, stdlib, extraModules ?? null, source, level, extraCompilerFlags);
       const compileMs = Math.round((performance.now() - t0) * 10) / 10;
@@ -773,6 +846,72 @@ self.onmessage = async (event) => {
         timings: { compileMs },
       });
       return;
+    }
+
+    const useDirectWasm = !usesInteractiveSurfaceRuntime(source) && !Boolean(payload.interactive) && (!Array.isArray(args) || args.length === 0) && (!extraCompilerFlags || extraCompilerFlags.length === 0);
+    if ((action === 'grade' || action === 'run') && useDirectWasm) {
+      const wasmMod = await loadCompilerWasmModule();
+      if (wasmMod) {
+        const wStart = performance.now();
+        const wComp = await compileWithDirectWasm(wasmMod, stdlib, extraModules, source, 'wasm');
+        const wCompileMs = Math.round((performance.now() - wStart) * 10) / 10;
+        if (!wComp.ok || !wComp.bytes) {
+          const stderrText = wComp.stderr || 'Direct WASM compilation failed.';
+          self.postMessage({
+            id,
+            ok: false,
+            action,
+            ts: '',
+            c: '',
+            cError: '',
+            stdout: '',
+            stderr: stderrText,
+            exitCode: 1,
+            diagnostics: parseDiagnostics(stderrText),
+            timings: { compileMs: wCompileMs },
+            ...(action === 'grade' ? { allPassed: false, results: [] } : {}),
+          });
+          return;
+        }
+        if (action === 'grade') {
+          const rawCases = Array.isArray(payload.cases) ? payload.cases : [];
+          const results = [];
+          let allPassed = true;
+          for (const tc of rawCases) {
+            const expectedStdout = typeof tc.expectedStdout === 'string' ? tc.expectedStdout : '';
+            const runRes = await runDirectWasm(wComp.bytes, { entry: '_start', stdin: typeof tc.stdin === 'string' ? tc.stdin : '' });
+            const passed = Boolean(runRes.ok && runRes.stdout === expectedStdout);
+            if (!passed) allPassed = false;
+            if (Boolean(tc.hidden)) {
+              results.push({ name: String(tc.name ?? 'hidden'), hidden: true, passed, exitCode: runRes.ok ? 0 : 1, stderr: runRes.error || '' });
+            } else {
+              results.push({ name: String(tc.name ?? 'case'), hidden: false, passed, exitCode: runRes.ok ? 0 : 1, expectedStdout, actualStdout: runRes.stdout, stderr: runRes.error || '' });
+            }
+          }
+          self.postMessage({ id, ok: true, action: 'grade', allPassed, ts: '', wasmBytes: wComp.bytes, stderr: wComp.stderr, results });
+          return;
+        }
+        const runStartW = performance.now();
+        const runResW = await runDirectWasm(wComp.bytes, { entry: '_start', stdin: stdin ?? '' });
+        const runMsW = Math.round((performance.now() - runStartW) * 10) / 10;
+        self.postMessage({
+          id,
+          ok: runResW.ok,
+          ts: '',
+          wasmBytes: wComp.bytes,
+          stdout: runResW.stdout,
+          stderr: runResW.error || wComp.stderr,
+          exitCode: runResW.ok ? 0 : 1,
+          needsStdin: false,
+          files: [],
+          diagnostics: parseDiagnostics(wComp.stderr),
+          timings: { compileMs: wCompileMs, runMs: runMsW },
+          tones: [],
+          canvas: null,
+          play: null,
+        });
+        return;
+      }
     }
 
     const compileStart = performance.now();

@@ -1,0 +1,199 @@
+/** Standalone v2 LMIR compiler CLI driver (zero legacy compiler dependencies). */
+
+v2Check := import "./check";
+v2Lower := import "./lower";
+v2Wasm := import "./emit-wasm";
+v2EmitC := import "./emit-c";
+v2Pkg := import "./pkg";
+v2Lvm := import "./lvm";
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+{ Bool } := import "type/bool";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+writeTextOutput := fn(outFile: String, content: String): Unit {
+    if outFile =!= "" {
+        wr := fs.writeText(outFile, content);
+        if not wr.ok {
+            io.errorLine("lite v2: cannot write " + outFile + ": " + wr.error);
+            io.exit(1);
+        }
+    } else {
+        io.output(content);
+    }
+};
+
+/** Parses CLI flags and compiles/emits `entryPath` via LMIR (`wasm`, `wat`, `c`, `h`, `lti`, `wit`, `pkg`, `lvm`). */
+pub run := fn(rawArgs: List<String>): Unit {
+    mut args := rawArgs;
+    var emitMode := "wasm";
+    var rootDir := "";
+    var outFile := "";
+    var readStdin := false;
+    var entryArg := "";
+    var targetProfile := "";
+
+    loop args.length() > 0 {
+        arg := mut args.popFront();
+        if arg == "--stdin" {
+            readStdin = true;
+        } else if arg == "--emit" {
+            if args.length() == 0 {
+                io.errorLine("lite v2: missing format after --emit");
+                io.exit(2);
+            }
+            emitMode = mut args.popFront();
+        } else if arg.startsWith("--emit=") {
+            emitMode = arg.slice(7, arg.length());
+        } else if arg == "--root" {
+            if args.length() == 0 {
+                io.errorLine("lite v2: missing path after --root");
+                io.exit(2);
+            }
+            rootDir = mut args.popFront();
+        } else if arg.startsWith("--root=") {
+            rootDir = arg.slice(7, arg.length());
+        } else if arg == "-o" or arg == "--out" {
+            if args.length() == 0 {
+                io.errorLine("lite v2: missing path after " + arg);
+                io.exit(2);
+            }
+            outFile = mut args.popFront();
+        } else if arg.startsWith("--out=") {
+            outFile = arg.slice(6, arg.length());
+        } else if arg == "--target" and args.length() > 0 {
+            targetProfile = mut args.popFront();
+        } else if arg.startsWith("--target=") {
+            targetProfile = arg.slice(9, arg.length());
+        } else if arg.startsWith("-") {
+            _ignored := arg;
+        } else if entryArg == "" {
+            entryArg = arg;
+        }
+    }
+
+    if entryArg == "" and not readStdin {
+        io.errorLine("Usage: compiler.wasm [--emit wasm|wat|c|h|lti|wit|pkg|lvm] [--root DIR] [-o FILE] file.lts");
+        io.exit(2);
+    }
+
+    cwd := proc.cwd();
+    effRoot := if rootDir =!= "" {
+        rootDir
+    } else if cwd =!= "" {
+        cwd
+    } else {
+        "."
+    };
+
+    rawEntry := if entryArg =!= "" { entryArg } else { "stdin.lts" };
+    target := if rawEntry.startsWith("/") or effRoot == "." {
+        rawEntry
+    } else if cwd =!= "" {
+        path.join(cwd, rawEntry)
+    } else {
+        rawEntry
+    };
+
+    var mut sess := v2Check.newCheckSession(effRoot);
+    if readStdin {
+        srcText := io.inputAll("");
+        v2Check.setVirtualFile(mut sess, target, srcText);
+    }
+
+    useWasmProf := if targetProfile == "native64" {
+        false
+    } else if targetProfile == "wasm32" {
+        true
+    } else {
+        emitMode == "wasm" or emitMode == "wat" or emitMode == "wit" or emitMode == "pkg"
+    };
+    prof := if useWasmProf { v2Lower.wasm32Profile() } else { v2Lower.native64Profile() };
+    lm := v2Lower.lowerProject(mut sess, target, prof, true);
+    if not lm.ok {
+        io.errorLine(lm.error);
+        io.exit(2);
+    }
+
+    if emitMode == "wasm" {
+        wRes := v2Wasm.emitWasm(lm);
+        if not wRes.ok {
+            io.errorLine(wRes.error);
+            io.exit(2);
+        }
+        if outFile == "" {
+            io.errorLine("lite v2: --emit=wasm requires -o / --out <path>");
+            io.exit(2);
+        }
+        wr := fs.writeBytes(outFile, wRes.bytes);
+        if not wr.ok {
+            io.errorLine("lite v2: cannot write " + outFile + ": " + wr.error);
+            io.exit(1);
+        }
+        return;
+    }
+
+    if emitMode == "wat" {
+        writeTextOutput(outFile, v2Wasm.emitWat(lm));
+        return;
+    }
+
+    if emitMode == "c" {
+        cRes := v2EmitC.emitC(lm, false);
+        if not cRes.ok {
+            io.errorLine(cRes.error);
+            io.exit(2);
+        }
+        writeTextOutput(outFile, cRes.code);
+        return;
+    }
+
+    if emitMode == "h" {
+        writeTextOutput(outFile, v2EmitC.emitCHeader(lm));
+        return;
+    }
+
+    if emitMode == "lti" {
+        writeTextOutput(outFile, v2Pkg.emitLtiHeader(lm));
+        return;
+    }
+
+    if emitMode == "wit" {
+        writeTextOutput(outFile, v2Pkg.emitWitHeader(lm));
+        return;
+    }
+
+    if emitMode == "pkg" {
+        outDir := if outFile =!= "" { outFile } else { "." };
+        pkgNm := path.stem(target);
+        p1 := v2Pkg.buildLmirPackage(lm, outDir, pkgNm);
+        if not p1.ok {
+            io.errorLine("lite v2: " + p1.error);
+            io.exit(1);
+        }
+        p2 := v2Pkg.buildWasmLibrary(lm, outDir, pkgNm);
+        if not p2.ok {
+            io.errorLine("lite v2: " + p2.error);
+            io.exit(1);
+        }
+        return;
+    }
+
+    if emitMode == "lvm" {
+        prog := v2Lvm.compileLmirToLvm(lm);
+        if not prog.ok {
+            io.errorLine(prog.error);
+            io.exit(2);
+        }
+        writeTextOutput(outFile, v2Lvm.serializeLvm(prog));
+        return;
+    }
+
+    io.errorLine("lite v2: unsupported --emit format " + emitMode);
+    io.exit(2);
+};

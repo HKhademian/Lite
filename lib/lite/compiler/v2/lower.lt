@@ -1956,7 +1956,12 @@ lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSe
                             recvArg = lmir.pushExpr(mut mod, ge);
                             calleeName = mod.types[glbTy].name + "." + calleeNode.text;
                         } else {
-                            calleeName = baseNm + "." + calleeNode.text;
+                            candFull := baseNm + "." + calleeNode.text;
+                            if baseNm =!= "Simd" and baseNm =!= "SoA" and baseNm =!= "Int32x4" and resolveNamedLmirType(mod, baseNm) < 0 and not ctx.fnRetTypes.has(candFull) and not mod.fnIdxByName.has(candFull) and (ctx.fnRetTypes.has(calleeNode.text) or mod.fnIdxByName.has(calleeNode.text)) {
+                                calleeName = calleeNode.text;
+                            } else {
+                                calleeName = candFull;
+                            }
                         }
                     }
                 } else if recvAstId >= 0 and m.exprs[recvAstId].kind == .Field and m.exprs[recvAstId].lhsId >= 0 and m.exprs[m.exprs[recvAstId].lhsId].kind == .Name and not findLowerLocal(ctx, m.exprs[m.exprs[recvAstId].lhsId].text).found {
