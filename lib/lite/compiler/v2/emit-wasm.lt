@@ -939,51 +939,67 @@ emitExpr := fn(ctx: WasmModuleCtx, st: mut WasmEmitFnState, code: mut List<Int>,
             }
             td := m.types[e.typeId];
             allocBytes := if td.byteSize > 0 { td.byteSize } else { 8 };
-            emitI32Const(mut code, allocBytes);
-            mut code.pushBack(16); /* call __lite_alloc */
-            pushU32Leb(mut code, ctx.fnWasmIdxByName[FN_ALLOC]);
-            /* If record has fields, use hidden scratch or inline addr via stack tee if >=1 field */
-            if td.fieldCount > 0 and e.argCount > 0 {
-                /* Use scratch global $0? Better: ensure a hidden $rec_tmp local exists or allocate via stack?
-                   Wait: stack local `$__rec_tmp` at slot 0 if needed, or even simpler: evaluate store using scratch ptr local! */
-                if st.slotIdxByName.has("$__ptr_tmp") {
-                    tmpSlot := st.slots[st.slotIdxByName["$__ptr_tmp"]];
-                    mut code.pushBack(34); /* 0x22 local.tee */
-                    pushU32Leb(mut code, tmpSlot.baseWasmIdx);
-                    var fi := 0;
-                    loop fi < td.fieldCount and fi < e.argCount {
-                        fld := m.fields[td.fieldStart + fi];
-                        argId := m.childIds[e.argStart + fi];
-                        vts := valTypesForLmirType(m, fld.typeId);
-                        if vts.length() >= 2 {
-                            self(ctx, mut st, mut code, argId);
-                            if st.slotIdxByName.has("$__ptr_tmp2") {
-                                tmp2 := st.slots[st.slotIdxByName["$__ptr_tmp2"]];
-                                mut code.pushBack(33); pushU32Leb(mut code, tmp2.baseWasmIdx); /* len */
-                                mut code.pushBack(33); pushU32Leb(mut code, tmp2.baseWasmIdx + 1); /* ptr */
-                                mut code.pushBack(32); pushU32Leb(mut code, tmpSlot.baseWasmIdx);
-                                mut code.pushBack(32); pushU32Leb(mut code, tmp2.baseWasmIdx + 1);
-                                emitStoreAtOffset(mut code, WT_I32, fld.byteOffset);
-                                mut code.pushBack(32); pushU32Leb(mut code, tmpSlot.baseWasmIdx);
-                                mut code.pushBack(32); pushU32Leb(mut code, tmp2.baseWasmIdx);
-                                emitStoreAtOffset(mut code, WT_I32, fld.byteOffset + 4);
-                            } else {
-                                mut code.pushBack(26);
-                                mut code.pushBack(26);
-                            }
-                        } else if vts.length() == 1 {
-                            mut code.pushBack(32); /* local.get tmpPtr */
-                            pushU32Leb(mut code, tmpSlot.baseWasmIdx);
-                            self(ctx, mut st, mut code, argId);
-                            emitStoreAtOffset(mut code, vts[0], fld.byteOffset);
-                        }
-                        fi += 1;
-                    }
-                    /* local.tee already left rec ptr for the first time, drop it and reload to be crystal clean */
-                    mut code.pushBack(26);
-                    mut code.pushBack(32);
-                    pushU32Leb(mut code, tmpSlot.baseWasmIdx);
+            nArgs := if e.argCount < td.fieldCount { e.argCount } else { td.fieldCount };
+            if nArgs > 0 and st.slotIdxByName.has("$__ptr_tmp") {
+                /* Evaluate all field values onto the WASM stack BEFORE allocating/storing into $__ptr_tmp so nested RecordInit never clobbers $__ptr_tmp */
+                var fi := 0;
+                loop fi < nArgs {
+                    argId := m.childIds[e.argStart + fi];
+                    fld := m.fields[td.fieldStart + fi];
+                    self(ctx, mut st, mut code, argId);
+                    /* Zero/empty check or type coercion isn't needed if types match */
+                    _u := fld.byteOffset;
+                    fi += 1;
                 }
+                emitI32Const(mut code, allocBytes);
+                mut code.pushBack(16); /* call __lite_alloc */
+                pushU32Leb(mut code, ctx.fnWasmIdxByName[FN_ALLOC]);
+                tmpSlot := st.slots[st.slotIdxByName["$__ptr_tmp"]];
+                mut code.pushBack(33); /* 0x21 local.set $__ptr_tmp */
+                pushU32Leb(mut code, tmpSlot.baseWasmIdx);
+                tmp2 := st.slots[st.slotIdxByName["$__ptr_tmp2"]];
+                tmp64 := st.slots[st.slotIdxByName["$__tmp_i64"]];
+                tmpF64 := st.slots[st.slotIdxByName["$__tmp_f64"]];
+                var rfi := nArgs - 1;
+                loop rfi >= 0 {
+                    fld := m.fields[td.fieldStart + rfi];
+                    vts := valTypesForLmirType(m, fld.typeId);
+                    if vts.length() >= 2 {
+                        mut code.pushBack(33); pushU32Leb(mut code, tmp2.baseWasmIdx); /* len */
+                        mut code.pushBack(33); pushU32Leb(mut code, tmp2.baseWasmIdx + 1); /* ptr */
+                        mut code.pushBack(32); pushU32Leb(mut code, tmpSlot.baseWasmIdx);
+                        mut code.pushBack(32); pushU32Leb(mut code, tmp2.baseWasmIdx + 1);
+                        emitStoreAtOffset(mut code, WT_I32, fld.byteOffset);
+                        mut code.pushBack(32); pushU32Leb(mut code, tmpSlot.baseWasmIdx);
+                        mut code.pushBack(32); pushU32Leb(mut code, tmp2.baseWasmIdx);
+                        emitStoreAtOffset(mut code, WT_I32, fld.byteOffset + 4);
+                    } else if vts.length() == 1 {
+                        wt := vts[0];
+                        if wt == WT_I64 {
+                            mut code.pushBack(33); pushU32Leb(mut code, tmp64.baseWasmIdx);
+                            mut code.pushBack(32); pushU32Leb(mut code, tmpSlot.baseWasmIdx);
+                            mut code.pushBack(32); pushU32Leb(mut code, tmp64.baseWasmIdx);
+                            emitStoreAtOffset(mut code, WT_I64, fld.byteOffset);
+                        } else if wt == WT_F64 {
+                            mut code.pushBack(33); pushU32Leb(mut code, tmpF64.baseWasmIdx);
+                            mut code.pushBack(32); pushU32Leb(mut code, tmpSlot.baseWasmIdx);
+                            mut code.pushBack(32); pushU32Leb(mut code, tmpF64.baseWasmIdx);
+                            emitStoreAtOffset(mut code, WT_F64, fld.byteOffset);
+                        } else {
+                            mut code.pushBack(33); pushU32Leb(mut code, tmp2.baseWasmIdx);
+                            mut code.pushBack(32); pushU32Leb(mut code, tmpSlot.baseWasmIdx);
+                            mut code.pushBack(32); pushU32Leb(mut code, tmp2.baseWasmIdx);
+                            emitStoreAtOffset(mut code, wt, fld.byteOffset);
+                        }
+                    }
+                    rfi = rfi - 1;
+                }
+                mut code.pushBack(32); /* local.get $__ptr_tmp */
+                pushU32Leb(mut code, tmpSlot.baseWasmIdx);
+            } else {
+                emitI32Const(mut code, allocBytes);
+                mut code.pushBack(16);
+                pushU32Leb(mut code, ctx.fnWasmIdxByName[FN_ALLOC]);
             }
             return;
         }
@@ -1294,6 +1310,18 @@ encodeLmirFnBody := fn(ctx: WasmModuleCtx, def: WasmDefFnEntry): List<Int> {
     });
     mut declLocs.pushBack(WT_I32);
     mut declLocs.pushBack(WT_I32);
+    mut st.slotIdxByName.set("$__tmp_i64", st.slots.length());
+    mut st.slots.pushBack(WasmLocalSlot {
+        name = "$__tmp_i64", lmirTypeId = 0, baseWasmIdx = tmpWasmIdx + 3,
+        slotCount = 1, valType1 = WT_I64, valType2 = 0
+    });
+    mut declLocs.pushBack(WT_I64);
+    mut st.slotIdxByName.set("$__tmp_f64", st.slots.length());
+    mut st.slots.pushBack(WasmLocalSlot {
+        name = "$__tmp_f64", lmirTypeId = 0, baseWasmIdx = tmpWasmIdx + 4,
+        slotCount = 1, valType1 = WT_F64, valType2 = 0
+    });
+    mut declLocs.pushBack(WT_F64);
 
     mut insns: List<Int> = [];
     if f.bodyBlockId >= 0 {

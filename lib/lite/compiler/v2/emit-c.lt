@@ -161,7 +161,7 @@ emitCTypeDefs := fn(m: lmir.LmirModule, b: mut tb.TextBuilder): Unit {
                 mut b.append(")\n");
                 ci += 1;
             }
-        } else if td.kind == .Record {
+        } else if td.kind == .Record or td.kind == .Tuple or td.kind == .Array {
             mut b.append("typedef struct ");
             if td.isPacked { mut b.append("LT_PACKED "); }
             mut b.append("{\n");
@@ -594,7 +594,10 @@ pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
         mut b.append("static lt_str LT_UNUSED float_to_text(double v) { char *p = (char *)lt_alloc(48); if (!p) { return (lt_str){ \"0\", 1 }; } int n = snprintf(p, 48, \"%g\", v); return (lt_str){ p, (int64_t)(n > 0 ? n : 0) }; }\n");
         mut b.append("static lt_str LT_UNUSED bool_to_text(bool v) { return v ? (lt_str){ \"true\", 4 } : (lt_str){ \"false\", 5 }; }\n");
         mut b.append("static int64_t LT_UNUSED floor_div(int64_t a, int64_t b) { if (b == 0) { return 0; } int64_t q = a / b; int64_t r = a % b; if (r != 0 && ((a < 0) != (b < 0))) { q -= 1; } return q; }\n");
-        mut b.append("static int64_t LT_UNUSED floor_rem(int64_t a, int64_t b) { if (b == 0) { return 0; } int64_t r = a % b; if (r != 0 && ((a < 0) != (b < 0))) { r += b; } return r; }\n\n");
+        mut b.append("static int64_t LT_UNUSED floor_rem(int64_t a, int64_t b) { if (b == 0) { return 0; } int64_t r = a % b; if (r != 0 && ((a < 0) != (b < 0))) { r += b; } return r; }\n");
+        mut b.append("static lt_str LT_UNUSED str_trim(lt_str s) { int64_t i = 0; int64_t j = s.len; while (i < j && (s.ptr[i] == ' ' || s.ptr[i] == '\\t' || s.ptr[i] == '\\r' || s.ptr[i] == '\\n')) { i++; } while (j > i && (s.ptr[j - 1] == ' ' || s.ptr[j - 1] == '\\t' || s.ptr[j - 1] == '\\r' || s.ptr[j - 1] == '\\n')) { j--; } return (lt_str){ s.ptr + i, j - i }; }\n");
+        mut b.append("static int64_t LT_UNUSED str_scalar_len(lt_str s) { int64_t cnt = 0; for (int64_t i = 0; i < s.len; i++) { if (((unsigned char)s.ptr[i] & 0xC0u) != 0x80u) { cnt++; } } return cnt; }\n");
+        mut b.append("static int64_t LT_UNUSED str_utf8_len(lt_str s) { return s.len; }\n\n");
     }
 
     /* Function definitions */

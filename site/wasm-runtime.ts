@@ -116,6 +116,9 @@ export async function runDirectWasm(bytes, opts = {}) {
       if (r !== 0n && ((ba < 0n) !== (bb < 0n))) r += bb;
       return r;
     },
+    str_trim(ptr, len) { return allocString(decodeWasmString(memory, ptr, len).trim()); },
+    str_scalar_len(ptr, len) { return BigInt([...decodeWasmString(memory, ptr, len)].length); },
+    str_utf8_len(ptr, len) { return BigInt(len >>> 0); },
   };
 
   const imports = {

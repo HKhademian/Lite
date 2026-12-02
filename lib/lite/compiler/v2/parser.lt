@@ -1498,10 +1498,17 @@ parseCallArgs := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start: Int, cou
     ast.pushChildren(mut m, argIds)
 };
 
+isComparisonOp := fn(op: String): Bool {
+    op == "==" or op == "=!=" or op == "<" or op == "<!" or op == "<=" or
+    op == "<!=" or op == ">" or op == ">!" or op == ">=" or op == ">!="
+};
+
 /** Parses one prefix/primary atom and any postfix suffixes (`.field`, `(args)`, `[idx]`, `<T>`, `{ fields }`, `?`, `!`, `else`). */
 parseExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor, minPrec: Int, allowBraceLit: Bool): Int {
     var leftId := parsePrefixOrAtom(mut m, mut st, allowBraceLit);
     var grouped := false;
+    var prevWasCmp := false;
+    var prevCmpRhs := -1;
     loop not st.hasError {
         tok := peek(m, st);
         tokIdx := st.idx;
@@ -1624,6 +1631,7 @@ parseExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor, minPrec: Int, allowBr
             isE.typeId = tyId;
             isE.endTokIdx = st.idx - 1;
             leftId = ast.pushExpr(mut m, isE);
+            prevWasCmp = false;
         } else if tok.text == ".." or tok.text == "..=" {
             rhsId := parseExpr(mut m, mut st, nextMin, allowBraceLit);
             mut rngE := makeExpr(.Range, tokIdx);
@@ -1632,6 +1640,23 @@ parseExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor, minPrec: Int, allowBr
             rngE.rhsId = rhsId;
             rngE.endTokIdx = st.idx - 1;
             leftId = ast.pushExpr(mut m, rngE);
+            prevWasCmp = false;
+        } else if prevWasCmp and isComparisonOp(tok.text) {
+            rhsId := parseExpr(mut m, mut st, nextMin, allowBraceLit);
+            mut cmpE := makeExpr(.Binary, tokIdx);
+            cmpE.op = tok.text;
+            cmpE.lhsId = prevCmpRhs;
+            cmpE.rhsId = rhsId;
+            cmpE.endTokIdx = st.idx - 1;
+            cmpId := ast.pushExpr(mut m, cmpE);
+            mut andE := makeExpr(.Binary, tokIdx);
+            andE.op = "and";
+            andE.lhsId = leftId;
+            andE.rhsId = cmpId;
+            andE.endTokIdx = st.idx - 1;
+            leftId = ast.pushExpr(mut m, andE);
+            prevWasCmp = true;
+            prevCmpRhs = rhsId;
         } else {
             rhsId := parseExpr(mut m, mut st, nextMin, allowBraceLit);
             mut binE := makeExpr(.Binary, tokIdx);
@@ -1640,6 +1665,12 @@ parseExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor, minPrec: Int, allowBr
             binE.rhsId = rhsId;
             binE.endTokIdx = st.idx - 1;
             leftId = ast.pushExpr(mut m, binE);
+            if isComparisonOp(tok.text) {
+                prevWasCmp = true;
+                prevCmpRhs = rhsId;
+            } else {
+                prevWasCmp = false;
+            }
         }
     }
     leftId
@@ -2461,6 +2492,7 @@ tryParseDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, isTopLevel: Bool):
             d.isPub = isPub;
             d.isVar = isVar;
             d.isMut = isMut;
+            d.specifier = "{";
             d.initExprId = rhsId;
             d.nameStart = nSpan.start;
             d.nameCount = nSpan.count;
@@ -2483,15 +2515,25 @@ tryParseDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, isTopLevel: Bool):
                 if isSym(peek(m, st), "=") { _eq := advance(m, mut st); }
                 if isSym(peek(m, st), "...") { _sp := advance(m, mut st); }
                 t := advance(m, mut st);
-                if isAnyName(t) { mut names.pushBack(t.text); }
+                var pushed := if isAnyName(t) { t.text } else { "" };
                 if isSym(peek(m, st), "=") {
                     _eq := advance(m, mut st);
-                    _orig := advance(m, mut st);
+                    orig := advance(m, mut st);
+                    if pushed =!= "" and isAnyName(orig) {
+                        pushed = orig.text + " as " + pushed;
+                    }
+                } else if isNameTok(peek(m, st), "as") {
+                    _as := advance(m, mut st);
+                    aliasTok := advance(m, mut st);
+                    if pushed =!= "" and isAnyName(aliasTok) {
+                        pushed = pushed + " as " + aliasTok.text;
+                    }
                 }
                 if isSym(peek(m, st), ":") {
                     _c := advance(m, mut st);
                     _ty := parseTypeExpr(mut m, mut st);
                 }
+                if pushed =!= "" { mut names.pushBack(pushed); }
                 if isSym(peek(m, st), ",") { _cm := advance(m, mut st); }
             }
             _rp := expectSym(m, mut st, closeSym);
@@ -2501,6 +2543,7 @@ tryParseDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, isTopLevel: Bool):
             mut d := makeDecl(.Destructure, startIdx);
             d.isVar = isVar;
             d.isMut = isMut;
+            d.specifier = if openIsParen { "(" } else { "[" };
             d.initExprId = rhsId;
             d.nameStart = nSpan.start;
             d.nameCount = nSpan.count;

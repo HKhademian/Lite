@@ -531,6 +531,7 @@ DECL_TAG_ALIAS := 5;
 DECL_TAG_IMPORT := 6;
 DECL_TAG_DESTR_IMPORT := 7;
 DECL_TAG_PROPERTY := 8;
+DECL_TAG_DESTR := 9;
 
 declKindTagOf := fn(k: ast.DeclKind): Int {
     match k {
@@ -542,8 +543,30 @@ declKindTagOf := fn(k: ast.DeclKind): Int {
         .Import { DECL_TAG_IMPORT }
         .DestructureImport { DECL_TAG_DESTR_IMPORT }
         .Property { DECL_TAG_PROPERTY }
+        .Destructure { DECL_TAG_DESTR }
         _ { DECL_TAG_OTHER }
     }
+};
+
+resolveDestrEntryType := fn(sess: CheckSession, initTy: Int, spec: String, origNm: String, idx: Int): Int {
+    if initTy < 0 or initTy >= sess.types.length() { return TY_UNKNOWN; }
+    td := sess.types[initTy];
+    if spec == "[" or td.kind == .Array or td.kind == .List or td.kind == .Slice {
+        return td.elemTy;
+    }
+    if td.kind == .Record or td.kind == .Tuple {
+        var fi := 0;
+        loop fi < td.fieldCount {
+            if sess.tyFieldNames[td.fieldNamesStart + fi] == origNm {
+                return sess.tyFieldTypes[td.fieldTypesStart + fi];
+            }
+            fi = fi + 1;
+        }
+        if idx >= 0 and idx < td.fieldCount {
+            return sess.tyFieldTypes[td.fieldTypesStart + idx];
+        }
+    }
+    TY_UNKNOWN
 };
 
 storeModule := fn(sess: mut CheckSession, modPath: String, m: ast.ModuleAst): Unit {
@@ -581,6 +604,20 @@ storeModule := fn(sess: mut CheckSession, modPath: String, m: ast.ModuleAst): Un
                 localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length()) } else { rawNm };
                 mut sess.destrList.pushBack(DestrImportEntry { origName = orig, localName = localNm, specifier = d.specifier, declId = dId });
                 destrCount = destrCount + 1;
+                ni = ni + 1;
+            }
+        } else if d.kind == ast.DeclKind.Destructure {
+            var ni := 0;
+            loop ni < d.nameCount {
+                rawNm := m.namePool[d.nameStart + ni];
+                asPos := rawNm.indexOf(" as ", 0);
+                localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length()) } else { rawNm };
+                if localNm =!= "" {
+                    topKey := modPath + "\n" + localNm;
+                    if not sess.topDeclByModName.has(topKey) {
+                        mut sess.topDeclByModName.set(topKey, dId);
+                    }
+                }
                 ni = ni + 1;
             }
         } else if d.ownerType == "" and d.name =!= "" {
@@ -2134,8 +2171,13 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
             } else if d.kind == ast.DeclKind.Destructure {
                 var ni := 0;
                 loop ni < d.nameCount {
+                    rawNm := m.namePool[d.nameStart + ni];
+                    asPos := rawNm.indexOf(" as ", 0);
+                    origNm := if asPos >= 0 { rawNm.slice(0, asPos) } else { rawNm };
+                    localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length()) } else { rawNm };
+                    elemTy := resolveDestrEntryType(sess, valTy, d.specifier, origNm, ni);
                     mut locals.pushBack(LocalBinding {
-                        name = m.namePool[d.nameStart + ni], tyId = TY_UNKNOWN, isMut = d.isMut, isVar = d.isVar,
+                        name = localNm, tyId = elemTy, isMut = d.isMut, isVar = d.isVar,
                         isModule = false, modulePath = "", isType = false, representedTyId = TY_UNKNOWN,
                         depth = depth, line = dLoc.line, column = dLoc.column
                     });
@@ -2198,7 +2240,23 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                         childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
                     });
                 }
-                return ensureDeclResolved(mut sess, sym.targetMod, sym.targetDeclId, true);
+                resolvedTy := ensureDeclResolved(mut sess, sym.targetMod, sym.targetDeclId, true);
+                if sess.hasError { return TY_ERROR; }
+                if sess.declKindByKey.getOr(sym.targetMod + "#" + sym.targetDeclId.toText(), DECL_TAG_OTHER) == DECL_TAG_DESTR and sym.targetMod == modPath {
+                    dd := m.decls[sym.targetDeclId];
+                    var ni := 0;
+                    loop ni < dd.nameCount {
+                        rawNm := m.namePool[dd.nameStart + ni];
+                        asPos := rawNm.indexOf(" as ", 0);
+                        origNm := if asPos >= 0 { rawNm.slice(0, asPos) } else { rawNm };
+                        localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length()) } else { rawNm };
+                        if localNm == e.text {
+                            return resolveDestrEntryType(sess, resolvedTy, dd.specifier, origNm, ni);
+                        }
+                        ni = ni + 1;
+                    }
+                }
+                return resolvedTy;
             }
             if e.text == "Int" { return TY_INT; }
             if e.text == "Float" { return TY_FLOAT; }
