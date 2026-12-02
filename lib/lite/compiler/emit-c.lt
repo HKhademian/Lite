@@ -419,13 +419,11 @@ emitInputHelpers := fn(calls: Set<String>): Unit {
         outLine("    size_t i = (tok[0] == '+' || tok[0] == '-') ? 1u : 0u;");
         outLine("    if (tok[i] == '\\0') { lt_free(tok); lt_input_fault(at, \"expected an integer token\"); }");
         outLine("    while (tok[i] != '\\0') { if (tok[i] < '0' || tok[i] > '9') { lt_free(tok); lt_input_fault(at, \"expected an integer token\"); } i += 1u; }");
-        outLine("    errno = 0;");
-        outLine("    char *endp = NULL;");
-        outLine("    long long val = strtoll(tok, &endp, 10);");
-        outLine("    int err = errno;");
+        outLine("    int64_t val = 0;");
+        outLine("    bool ok = lt_str_to_i64(tok, i, &val);");
         outLine("    lt_free(tok);");
-        outLine("    if (err == ERANGE || val < INT64_MIN || val > INT64_MAX) { lt_input_fault(at, \"input outside signed 64-bit range\"); }");
-        outLine("    return (int64_t)val;");
+        outLine("    if (!ok) { lt_input_fault(at, \"input outside signed 64-bit range\"); }");
+        outLine("    return val;");
         outLine("}");
     }
     if hasFloat {
@@ -433,9 +431,9 @@ emitInputHelpers := fn(calls: Set<String>): Unit {
         outLine("    lt_input_prompt(prompt);");
         outLine("    char *tok = lt_input_word();");
         outLine("    if (tok == NULL) { lt_input_fault(at, \"EOF before inputFloat value\"); }");
-        outLine("    char *endp = NULL;");
-        outLine("    double val = strtod(tok, &endp);");
-        outLine("    bool ok = endp != tok && *endp == '\\0' && isfinite(val);");
+        outLine("    const char *endp = NULL;");
+        outLine("    double val = lt_str_to_f64(tok, &endp);");
+        outLine("    bool ok = endp != tok && *endp == '\\0' && lt_isfinite_f64(val);");
         outLine("    lt_free(tok);");
         outLine("    if (!ok) { lt_input_fault(at, \"expected a finite floating token\"); }");
         outLine("    return val;");
@@ -1045,13 +1043,13 @@ emitFloatArithmeticHelpers := fn(calls: Set<String>, float8Values: Bool, float16
         if float8Literals or usesIntHelper(calls, "lt_f64_to_f8(") or usesIntHelper(calls, "lt_float8_op(") or usesIntHelper(calls, "lt_fma_f8(") or usesIntHelper(calls, "lt_ufma_f8(") or usesIntHelper(calls, "lt_ufadd_f8(") or usesIntHelper(calls, "lt_ufsub_f8(") or usesIntHelper(calls, "lt_ufmul_f8(") or usesIntHelper(calls, "lt_ufdiv_f8(") {
             outLine("static uint8_t lt_f64_to_f8(double x, size_t at) {");
             if config.checkFloatFinite {
-                outLine("    if (!isfinite(x)) { lt_int_fault(at, \"non-finite floating value\"); }");
+                outLine("    if (!lt_isfinite_f64(x)) { lt_int_fault(at, \"non-finite floating value\"); }");
             } else {
                 outLine("    (void)at;");
-                outLine("    if (isnan(x)) { return 0x7fu; }");
+                outLine("    if (lt_isnan_f64(x)) { return 0x7fu; }");
             }
-            outLine("    uint8_t sign = signbit(x) ? 0x80u : 0u;");
-            outLine("    double ax = fabs(x);");
+            outLine("    uint8_t sign = lt_signbit_f64(x) ? 0x80u : 0u;");
+            outLine("    double ax = lt_fabs(x);");
             outLine("    if (ax == 0.0) { return sign; }");
             if config.checkFloatFinite {
                 outLine("    if (ax >= 464.0) { lt_int_fault(at, \"non-finite floating value\"); }");
@@ -1059,18 +1057,18 @@ emitFloatArithmeticHelpers := fn(calls: Set<String>, float8Values: Bool, float16
                 outLine("    if (ax >= 464.0) { return (uint8_t)(sign | 0x7eu); }");
             }
             outLine("    if (ax < 0x1p-6) {");
-            outLine("        double scaled = ax * 512.0; double fl = floor(scaled); double rem = scaled - fl; uint8_t m = (uint8_t)fl;");
+            outLine("        double scaled = ax * 512.0; double fl = lt_floor(scaled); double rem = scaled - fl; uint8_t m = (uint8_t)fl;");
             outLine("        if (rem > 0.5 || (rem == 0.5 && (m & 1u) != 0u)) { m += 1u; }");
             outLine("        return (uint8_t)(sign | (m == 8u ? 0x08u : m));");
             outLine("    }");
-            outLine("    int e2 = 0; double f = frexp(ax, &e2); int e = (e2 - 1) + 7;");
-            outLine("    double scaled = (2.0 * f - 1.0) * 8.0; double fl = floor(scaled); double rem = scaled - fl; uint8_t m = (uint8_t)fl;");
+            outLine("    int e2 = 0; double f = lt_frexp(ax, &e2); int e = (e2 - 1) + 7;");
+            outLine("    double scaled = (2.0 * f - 1.0) * 8.0; double fl = lt_floor(scaled); double rem = scaled - fl; uint8_t m = (uint8_t)fl;");
             outLine("    if (rem > 0.5 || (rem == 0.5 && (m & 1u) != 0u)) { m += 1u; }");
             outLine("    if (m == 8u) { m = 0u; e += 1; }");
             outLine("    return (uint8_t)(sign | (uint8_t)(e << 3) | m);");
             outLine("}");
         }
-        if float8Literals { outLine("static uint8_t lt_float8_literal(const char *text) { return lt_f64_to_f8(strtod(text, NULL), 0); }"); }
+        if float8Literals { outLine("static uint8_t lt_float8_literal(const char *text) { return lt_f64_to_f8(lt_str_to_f64(text, NULL), 0); }"); }
         if usesIntHelper(calls, "lt_float8_op(") or (config.checkUnchecked and (usesIntHelper(calls, "lt_ufadd_f8(") or usesIntHelper(calls, "lt_ufsub_f8(") or usesIntHelper(calls, "lt_ufmul_f8(") or usesIntHelper(calls, "lt_ufdiv_f8("))) {
             outLine("static uint8_t lt_float8_op(double left, double right, int op, size_t at) {");
             if config.checkArithmetic { outLine("    if (op == 3 && right == 0.0) { lt_int_fault(at, \"division by zero\"); }"); }
@@ -1087,22 +1085,22 @@ emitFloatArithmeticHelpers := fn(calls: Set<String>, float8Values: Bool, float16
         outLine("#else");
         outLine("LT_INLINE double lt_f16_to_f64(lt_f16 h) {");
         outLine("    uint32_t s = (h >> 15) & 1u; int32_t e = (h >> 10) & 0x1fu; uint32_t m = h & 0x3ffu;");
-        outLine("    double v = (e == 0) ? ldexp((double)m, -24) : (e == 31) ? (m ? NAN : INFINITY) : ldexp((double)(0x400u + m), e - 25);");
+        outLine("    double v = (e == 0) ? lt_ldexp((double)m, -24) : (e == 31) ? (m ? lt_bits_to_f64(UINT64_C(0x7FF8000000000000)) : lt_bits_to_f64(UINT64_C(0x7FF0000000000000))) : lt_ldexp((double)(0x400u + m), e - 25);");
         outLine("    return s ? -v : v;");
         outLine("}");
         outLine("static lt_f16 lt_f64_to_f16_unchecked(double x) {");
-        outLine("    if (isnan(x)) { return 0x7e00u; }");
-        outLine("    uint16_t sign = signbit(x) ? 0x8000u : 0u;");
-        outLine("    double ax = fabs(x);");
+        outLine("    if (lt_isnan_f64(x)) { return 0x7e00u; }");
+        outLine("    uint16_t sign = lt_signbit_f64(x) ? 0x8000u : 0u;");
+        outLine("    double ax = lt_fabs(x);");
         outLine("    if (ax == 0.0) { return sign; }");
-        outLine("    if (isinf(ax) || ax >= 65520.0) { return (uint16_t)(sign | 0x7c00u); }");
+        outLine("    if (lt_isinf_f64(ax) || ax >= 65520.0) { return (uint16_t)(sign | 0x7c00u); }");
         outLine("    if (ax < 0x1p-14) {");
-        outLine("        double scaled = ldexp(ax, 24); double fl = floor(scaled); double rem = scaled - fl; uint16_t m = (uint16_t)fl;");
+        outLine("        double scaled = lt_ldexp(ax, 24); double fl = lt_floor(scaled); double rem = scaled - fl; uint16_t m = (uint16_t)fl;");
         outLine("        if (rem > 0.5 || (rem == 0.5 && (m & 1u) != 0u)) { m += 1u; }");
         outLine("        return (uint16_t)(sign | (m == 1024u ? 0x0400u : m));");
         outLine("    }");
-        outLine("    int e2 = 0; double f = frexp(ax, &e2); int e = (e2 - 1) + 15;");
-        outLine("    double scaled = (2.0 * f - 1.0) * 1024.0; double fl = floor(scaled); double rem = scaled - fl; uint16_t m = (uint16_t)fl;");
+        outLine("    int e2 = 0; double f = lt_frexp(ax, &e2); int e = (e2 - 1) + 15;");
+        outLine("    double scaled = (2.0 * f - 1.0) * 1024.0; double fl = lt_floor(scaled); double rem = scaled - fl; uint16_t m = (uint16_t)fl;");
         outLine("    if (rem > 0.5 || (rem == 0.5 && (m & 1u) != 0u)) { m += 1u; }");
         outLine("    if (m == 1024u) { m = 0u; e += 1; }");
         outLine("    return (uint16_t)(sign | (uint16_t)(e << 10) | m);");
@@ -1112,14 +1110,14 @@ emitFloatArithmeticHelpers := fn(calls: Set<String>, float8Values: Bool, float16
         if usesIntHelper(calls, "lt_f64_to_f16_checked(") or usesIntHelper(calls, "lt_float16_op(") or usesIntHelper(calls, "lt_fma_f16(") or (config.checkUnchecked and (usesIntHelper(calls, "lt_ufma_f16(") or usesIntHelper(calls, "lt_ufadd_f16(") or usesIntHelper(calls, "lt_ufsub_f16(") or usesIntHelper(calls, "lt_ufmul_f16(") or usesIntHelper(calls, "lt_ufdiv_f16("))) {
             outLine("static lt_f16 lt_f64_to_f16_checked(double v, size_t at) {");
             if config.checkFloatFinite {
-                outLine("    if (!isfinite(v) || fabs(v) >= 65520.0) { lt_int_fault(at, \"non-finite floating value\"); }");
+                outLine("    if (!lt_isfinite_f64(v) || lt_fabs(v) >= 65520.0) { lt_int_fault(at, \"non-finite floating value\"); }");
             } else {
                 outLine("    (void)at;");
             }
             outLine("    return lt_f64_to_f16_unchecked(v);");
             outLine("}");
         }
-        if float16Literals { outLine("static lt_f16 lt_float16_literal(const char *text) { return lt_f64_to_f16_unchecked(strtod(text, NULL)); }"); }
+        if float16Literals { outLine("static lt_f16 lt_float16_literal(const char *text) { return lt_f64_to_f16_unchecked(lt_str_to_f64(text, NULL)); }"); }
         if usesIntHelper(calls, "lt_float16_op(") or (config.checkUnchecked and (usesIntHelper(calls, "lt_ufadd_f16(") or usesIntHelper(calls, "lt_ufsub_f16(") or usesIntHelper(calls, "lt_ufmul_f16(") or usesIntHelper(calls, "lt_ufdiv_f16("))) {
             outLine("static lt_f16 lt_float16_op(double left, double right, int op, size_t at) {");
             if config.checkArithmetic { outLine("    if (op == 3 && right == 0.0) { lt_int_fault(at, \"division by zero\"); }"); }
@@ -1142,26 +1140,26 @@ emitFloatArithmeticHelpers := fn(calls: Set<String>, float8Values: Bool, float16
     }
     if usesIntHelper(calls, "lt_fma_f8(") or (config.checkUnchecked and usesIntHelper(calls, "lt_ufma_f8(")) {
         outLine("static uint8_t lt_fma_f8(uint8_t a, uint8_t b, uint8_t c, size_t at) {");
-        outLine("    return lt_f64_to_f8(fma(lt_f8_to_f64(a), lt_f8_to_f64(b), lt_f8_to_f64(c)), at);");
+        outLine("    return lt_f64_to_f8(lt_fma(lt_f8_to_f64(a), lt_f8_to_f64(b), lt_f8_to_f64(c)), at);");
         outLine("}");
     }
     if usesIntHelper(calls, "lt_fma_f16(") or (config.checkUnchecked and usesIntHelper(calls, "lt_ufma_f16(")) {
         outLine("static lt_f16 lt_fma_f16(lt_f16 a, lt_f16 b, lt_f16 c, size_t at) {");
-        outLine("    return lt_f64_to_f16_checked(fma(lt_f16_to_f64(a), lt_f16_to_f64(b), lt_f16_to_f64(c)), at);");
+        outLine("    return lt_f64_to_f16_checked(lt_fma(lt_f16_to_f64(a), lt_f16_to_f64(b), lt_f16_to_f64(c)), at);");
         outLine("}");
     }
     if usesIntHelper(calls, "lt_fma_f32(") or (config.checkUnchecked and usesIntHelper(calls, "lt_ufma_f32(")) {
         outLine("static float lt_fma_f32(float a, float b, float c, size_t at) {");
-        outLine("    float v = fmaf(a, b, c);");
-        if config.checkFloatFinite { outLine("    if (LT_UNLIKELY(!isfinite(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
+        outLine("    float v = lt_fmaf(a, b, c);");
+        if config.checkFloatFinite { outLine("    if (LT_UNLIKELY(!lt_isfinite_f32(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
         else { outLine("    (void)at;"); }
         outLine("    return v;");
         outLine("}");
     }
     if usesIntHelper(calls, "lt_fma_f64(") or (config.checkUnchecked and usesIntHelper(calls, "lt_ufma_f64(")) {
         outLine("static double lt_fma_f64(double a, double b, double c, size_t at) {");
-        outLine("    double v = fma(a, b, c);");
-        if config.checkFloatFinite { outLine("    if (LT_UNLIKELY(!isfinite(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
+        outLine("    double v = lt_fma(a, b, c);");
+        if config.checkFloatFinite { outLine("    if (LT_UNLIKELY(!lt_isfinite_f64(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
         else { outLine("    (void)at;"); }
         outLine("    return v;");
         outLine("}");
@@ -1169,7 +1167,7 @@ emitFloatArithmeticHelpers := fn(calls: Set<String>, float8Values: Bool, float16
     if usesIntHelper(calls, "lt_f64_to_f32_checked(") {
         outLine("static float lt_f64_to_f32_checked(double v, size_t at) {");
         outLine("    float r = (float)v;");
-        if config.checkFloatFinite { outLine("    if (!isfinite(r)) { lt_int_fault(at, \"non-finite floating value\"); }"); }
+        if config.checkFloatFinite { outLine("    if (!lt_isfinite_f32(r)) { lt_int_fault(at, \"non-finite floating value\"); }"); }
         else { outLine("    (void)at;"); }
         outLine("    return r;");
         outLine("}");
@@ -1178,8 +1176,8 @@ emitFloatArithmeticHelpers := fn(calls: Set<String>, float8Values: Bool, float16
     if usesIntHelper(calls, "lt_float_power(") {
         outLine("static double lt_float_power(double left, double right, size_t at) {");
         if config.checkArithmetic { outLine("    if (left == 0 && right < 0) { lt_int_fault(at, \"zero cannot be raised to a negative power\"); }"); }
-        outLine("    double value = pow(left, right);");
-        if config.checkFloatFinite { outLine("    if (!isfinite(value)) { lt_int_fault(at, \"non-finite floating value\"); }"); }
+        outLine("    double value = lt_pow(left, right);");
+        if config.checkFloatFinite { outLine("    if (!lt_isfinite_f64(value)) { lt_int_fault(at, \"non-finite floating value\"); }"); }
         else if not config.checkArithmetic { outLine("    (void)at;"); }
         outLine("    return value;");
         outLine("}");
@@ -1190,7 +1188,7 @@ emitFloatArithmeticHelpers := fn(calls: Set<String>, float8Values: Bool, float16
         outLine("    const float r = (float)right;");
         if config.checkArithmetic { outLine("    if (op == 3 && r == 0.0f) { lt_int_fault(at, \"division by zero\"); }"); }
         outLine("    float value = op == 0 ? l + r : op == 1 ? l - r : op == 2 ? l * r : l / r;");
-        if config.checkFloatFinite { outLine("    if (!isfinite(value)) { lt_int_fault(at, \"non-finite floating value\"); }"); }
+        if config.checkFloatFinite { outLine("    if (!lt_isfinite_f32(value)) { lt_int_fault(at, \"non-finite floating value\"); }"); }
         else if not config.checkArithmetic { outLine("    (void)at;"); }
         outLine("    return value;");
         outLine("}");
@@ -1199,7 +1197,7 @@ emitFloatArithmeticHelpers := fn(calls: Set<String>, float8Values: Bool, float16
     outLine("static double lt_float_op(double left, double right, int op, size_t at) {");
     if config.checkArithmetic { outLine("    if (op == 3 && right == 0) { lt_int_fault(at, \"division by zero\"); }"); }
     outLine("    double value = op == 0 ? left + right : op == 1 ? left - right : op == 2 ? left * right : left / right;");
-    if config.checkFloatFinite { outLine("    if (!isfinite(value)) { lt_int_fault(at, \"non-finite floating value\"); }"); }
+    if config.checkFloatFinite { outLine("    if (!lt_isfinite_f64(value)) { lt_int_fault(at, \"non-finite floating value\"); }"); }
     else if not config.checkArithmetic { outLine("    (void)at;"); }
     outLine("    return value;");
     outLine("}");
@@ -1641,8 +1639,10 @@ emitCStructHelpers := fn(kind: String, needCopy: Bool, needPrint: Bool, needEq: 
             if isBoolNiche {
                 outLine("    return (" + tag + "){ .raw = f0 ? (uint8_t)1u : (uint8_t)0u };");
             } else {
-                if packNiche.mode == "f64" or packNiche.mode == "f32" {
-                    outLine("    if (LT_UNLIKELY(!isfinite(f0" + packNiche.fieldPath + "))) { lt_int_fault(0, \"non-finite floating value\"); }");
+                if packNiche.mode == "f64" {
+                    outLine("    if (LT_UNLIKELY(!lt_isfinite_f64(f0" + packNiche.fieldPath + "))) { lt_int_fault(0, \"non-finite floating value\"); }");
+                } else if packNiche.mode == "f32" {
+                    outLine("    if (LT_UNLIKELY(!lt_isfinite_f32(f0" + packNiche.fieldPath + "))) { lt_int_fault(0, \"non-finite floating value\"); }");
                 } else if packNiche.mode == "f16" {
                     outLine("    uint16_t lt_b16 = 0u; lt_memcpy(&lt_b16, &f0" + packNiche.fieldPath + ", 2u);");
                     outLine("    if (LT_UNLIKELY((lt_b16 & 0x7C00u) == 0x7C00u)) { lt_int_fault(0, \"non-finite floating value\"); }");
@@ -3040,6 +3040,7 @@ emitCSimdHelpers := fn(kind: String, calls: Set<String>, needPrint: Bool, config
     totalBytes := n * bw;
     isFloat := numeric.isFloatKind(eKind);
     isSigned := numeric.isSignedIntKind(eKind);
+    finFn := if eKind == frontend.VALUE_KIND_FLOAT32 { "lt_isfinite_f32" } else { "lt_isfinite_f64" };
     uT := if eKind == frontend.VALUE_KIND_FLOAT32 { "float" }
     else if eKind == frontend.VALUE_KIND_FLOAT { "double" }
     else if bw == 1 { "uint8_t" }
@@ -3151,7 +3152,7 @@ emitCSimdHelpers := fn(kind: String, calls: Set<String>, needPrint: Bool, config
                     outLine("    for (int i = 0; i < " + nTxt + "; i += 1) { out.lanes[i] = a.lanes[i] " + bSym + " b.lanes[i]; }");
                 }
                 if config.checkFloatFinite {
-                    outLine("    for (int i = 0; i < " + nTxt + "; i += 1) { if (LT_UNLIKELY(!isfinite(out.lanes[i]))) { lt_int_fault(at, \"non-finite floating value\"); } }");
+                    outLine("    for (int i = 0; i < " + nTxt + "; i += 1) { if (LT_UNLIKELY(!" + finFn + "(out.lanes[i]))) { lt_int_fault(at, \"non-finite floating value\"); } }");
                 } else if not (config.checkArithmetic and bName == "div") {
                     outLine("    (void)at;");
                 }
@@ -3300,23 +3301,23 @@ emitCSimdHelpers := fn(kind: String, calls: Set<String>, needPrint: Bool, config
         }
     } else {
         if usesIntHelper(calls, tag + "_fma(") {
-            fmaFn := if eKind == frontend.VALUE_KIND_FLOAT32 { "fmaf" } else { "fma" };
+            fmaFn := if eKind == frontend.VALUE_KIND_FLOAT32 { "lt_fmaf" } else { "lt_fma" };
             outLine("LT_INLINE " + tag + " " + tag + "_fma(" + tag + " a, " + tag + " b, " + tag + " c, size_t at) {");
             outLine("    " + tag + " out;");
             outLine("    for (int i = 0; i < " + nTxt + "; i += 1) { out.lanes[i] = " + fmaFn + "(a.lanes[i], b.lanes[i], c.lanes[i]); }");
             if config.checkFloatFinite {
-                outLine("    for (int i = 0; i < " + nTxt + "; i += 1) { if (LT_UNLIKELY(!isfinite(out.lanes[i]))) { lt_int_fault(at, \"non-finite floating value\"); } }");
+                outLine("    for (int i = 0; i < " + nTxt + "; i += 1) { if (LT_UNLIKELY(!" + finFn + "(out.lanes[i]))) { lt_int_fault(at, \"non-finite floating value\"); } }");
             } else { outLine("    (void)at;"); }
             outLine("    return out;");
             outLine("}");
         }
         if usesIntHelper(calls, tag + "_sqrt(") {
-            sqrtFn := if eKind == frontend.VALUE_KIND_FLOAT32 { "sqrtf" } else { "sqrt" };
+            sqrtFn := if eKind == frontend.VALUE_KIND_FLOAT32 { "lt_sqrtf" } else { "lt_sqrt" };
             outLine("LT_INLINE " + tag + " " + tag + "_sqrt(" + tag + " v, size_t at) {");
             outLine("    " + tag + " out;");
             outLine("    for (int i = 0; i < " + nTxt + "; i += 1) { out.lanes[i] = " + sqrtFn + "(v.lanes[i]); }");
             if config.checkFloatFinite {
-                outLine("    for (int i = 0; i < " + nTxt + "; i += 1) { if (LT_UNLIKELY(!isfinite(out.lanes[i]))) { lt_int_fault(at, \"non-finite floating value\"); } }");
+                outLine("    for (int i = 0; i < " + nTxt + "; i += 1) { if (LT_UNLIKELY(!" + finFn + "(out.lanes[i]))) { lt_int_fault(at, \"non-finite floating value\"); } }");
             } else { outLine("    (void)at;"); }
             outLine("    return out;");
             outLine("}");
@@ -3328,7 +3329,7 @@ emitCSimdHelpers := fn(kind: String, calls: Set<String>, needPrint: Bool, config
         if isFloat {
             outLine("    for (int i = 1; i < " + nTxt + "; i += 1) {");
             outLine("        acc = acc + v.lanes[i];");
-            if config.checkFloatFinite { outLine("        if (LT_UNLIKELY(!isfinite(acc))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
+            if config.checkFloatFinite { outLine("        if (LT_UNLIKELY(!" + finFn + "(acc))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
             outLine("    }");
             if not config.checkFloatFinite { outLine("    (void)at;"); }
         } else if config.checkArithmetic {
@@ -3352,12 +3353,12 @@ emitCSimdHelpers := fn(kind: String, calls: Set<String>, needPrint: Bool, config
         if isFloat {
             outLine("    for (int i = 0; i < " + nTxt + "; i += 1) {");
             outLine("        p[i] = a.lanes[i] * b.lanes[i];");
-            if config.checkFloatFinite { outLine("        if (LT_UNLIKELY(!isfinite(p[i]))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
+            if config.checkFloatFinite { outLine("        if (LT_UNLIKELY(!" + finFn + "(p[i]))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
             outLine("    }");
             outLine("    " + cT + " acc = p[0];");
             outLine("    for (int i = 1; i < " + nTxt + "; i += 1) {");
             outLine("        acc = acc + p[i];");
-            if config.checkFloatFinite { outLine("        if (LT_UNLIKELY(!isfinite(acc))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
+            if config.checkFloatFinite { outLine("        if (LT_UNLIKELY(!" + finFn + "(acc))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
             outLine("    }");
             if not config.checkFloatFinite { outLine("    (void)at;"); }
         } else if config.checkArithmetic {
@@ -4260,6 +4261,17 @@ emitIntArithmeticHelpers := fn(calls: Set<String>, source: String, prefix: Strin
             outLine("    exit(1);");
             outLine("}");
         }
+        if config.checkArithmetic and (usesIntHelper(calls, "lt_checked_narrow_int(") or usesIntHelper(calls, "lt_checked_narrow_uint(") or usesIntHelper(calls, "lt_cast_i2u(") or usesIntHelper(calls, "lt_cast_u2i(") or usesIntHelper(calls, "lt_trunc_f64_to_int(") or usesIntHelper(calls, "lt_trunc_f64_to_uint(")) {
+            outLine("static LT_COLD _Noreturn void lt_int_range_fault(size_t at, const char *name) {");
+            outLine("    char message[64];");
+            outLine("    size_t nl = lt_strlen(name);");
+            outLine("    if (nl > 36u) { nl = 36u; }");
+            outLine("    lt_memcpy(message, \"integer outside \", 16u);");
+            outLine("    lt_memcpy(message + 16u, name, nl);");
+            outLine("    lt_memcpy(message + 16u + nl, \" range\", 7u);");
+            outLine("    lt_int_fault(at, message);");
+            outLine("}");
+        }
     }
     if usesIntHelper(calls, "lt_checked_add(") {
         outLine("LT_INLINE int64_t lt_checked_add(int64_t left, int64_t right, size_t at) {");
@@ -4333,11 +4345,7 @@ emitIntArithmeticHelpers := fn(calls: Set<String>, source: String, prefix: Strin
         } else {
             outLine("    if (bits >= 64) { return value; }");
             outLine("    const int64_t limit = INT64_C(1) << (bits - 1);");
-            outLine("    if (LT_UNLIKELY(value < -limit || value >= limit)) {");
-            outLine("        char message[64];");
-            outLine("        snprintf(message, sizeof message, \"integer outside %s range\", name);");
-            outLine("        lt_int_fault(at, message);");
-            outLine("    }");
+            outLine("    if (LT_UNLIKELY(value < -limit || value >= limit)) { lt_int_range_fault(at, name); }");
             outLine("    return value;");
         }
         outLine("}");
@@ -4402,11 +4410,7 @@ emitIntArithmeticHelpers := fn(calls: Set<String>, source: String, prefix: Strin
         } else {
             outLine("    if (bits >= 64) { return value; }");
             outLine("    const uint64_t limit = UINT64_C(1) << (bits & 63);");
-            outLine("    if (LT_UNLIKELY(value >= limit)) {");
-            outLine("        char message[64];");
-            outLine("        snprintf(message, sizeof message, \"integer outside %s range\", name);");
-            outLine("        lt_int_fault(at, message);");
-            outLine("    }");
+            outLine("    if (LT_UNLIKELY(value >= limit)) { lt_int_range_fault(at, name); }");
             outLine("    return value;");
         }
         outLine("}");
@@ -4416,11 +4420,7 @@ emitIntArithmeticHelpers := fn(calls: Set<String>, source: String, prefix: Strin
         if not config.checkArithmetic {
             outLine("    (void)bits; (void)name; (void)at; return (uint64_t)value;");
         } else {
-            outLine("    if (LT_UNLIKELY(value < 0 || (bits < 64 && (uint64_t)value >= (UINT64_C(1) << (bits & 63))))) {");
-            outLine("        char message[64];");
-            outLine("        snprintf(message, sizeof message, \"integer outside %s range\", name);");
-            outLine("        lt_int_fault(at, message);");
-            outLine("    }");
+            outLine("    if (LT_UNLIKELY(value < 0 || (bits < 64 && (uint64_t)value >= (UINT64_C(1) << (bits & 63))))) { lt_int_range_fault(at, name); }");
             outLine("    return (uint64_t)value;");
         }
         outLine("}");
@@ -4431,11 +4431,7 @@ emitIntArithmeticHelpers := fn(calls: Set<String>, source: String, prefix: Strin
             outLine("    (void)bits; (void)name; (void)at; return (int64_t)value;");
         } else {
             outLine("    const uint64_t maxv = (UINT64_C(1) << (bits - 1)) - UINT64_C(1);");
-            outLine("    if (LT_UNLIKELY(value > maxv)) {");
-            outLine("        char message[64];");
-            outLine("        snprintf(message, sizeof message, \"integer outside %s range\", name);");
-            outLine("        lt_int_fault(at, message);");
-            outLine("    }");
+            outLine("    if (LT_UNLIKELY(value > maxv)) { lt_int_range_fault(at, name); }");
             outLine("    return (int64_t)value;");
         }
         outLine("}");
@@ -4445,14 +4441,10 @@ emitIntArithmeticHelpers := fn(calls: Set<String>, source: String, prefix: Strin
         if not config.checkArithmetic {
             outLine("    (void)bits; (void)name; (void)at; return (int64_t)value;");
         } else {
-            outLine("    if (LT_UNLIKELY(!isfinite(value))) { lt_int_fault(at, \"non-finite floating value\"); }");
-            outLine("    double t = trunc(value);");
+            outLine("    if (LT_UNLIKELY(!lt_isfinite_f64(value))) { lt_int_fault(at, \"non-finite floating value\"); }");
+            outLine("    double t = lt_trunc(value);");
             outLine("    bool oob = (bits == 64) ? (t < -9223372036854775808.0 || t >= 9223372036854775808.0) : (t < -(double)(UINT64_C(1) << (bits - 1)) || t >= (double)(UINT64_C(1) << (bits - 1)));");
-            outLine("    if (LT_UNLIKELY(oob)) {");
-            outLine("        char message[64];");
-            outLine("        snprintf(message, sizeof message, \"integer outside %s range\", name);");
-            outLine("        lt_int_fault(at, message);");
-            outLine("    }");
+            outLine("    if (LT_UNLIKELY(oob)) { lt_int_range_fault(at, name); }");
             outLine("    return (int64_t)t;");
         }
         outLine("}");
@@ -4462,14 +4454,10 @@ emitIntArithmeticHelpers := fn(calls: Set<String>, source: String, prefix: Strin
         if not config.checkArithmetic {
             outLine("    (void)bits; (void)name; (void)at; return (uint64_t)value;");
         } else {
-            outLine("    if (LT_UNLIKELY(!isfinite(value))) { lt_int_fault(at, \"non-finite floating value\"); }");
-            outLine("    double t = trunc(value);");
+            outLine("    if (LT_UNLIKELY(!lt_isfinite_f64(value))) { lt_int_fault(at, \"non-finite floating value\"); }");
+            outLine("    double t = lt_trunc(value);");
             outLine("    bool oob = (t < 0.0) || ((bits == 64) ? (t >= 18446744073709551616.0) : (t >= (double)(UINT64_C(1) << (bits & 63))));");
-            outLine("    if (LT_UNLIKELY(oob)) {");
-            outLine("        char message[64];");
-            outLine("        snprintf(message, sizeof message, \"integer outside %s range\", name);");
-            outLine("        lt_int_fault(at, message);");
-            outLine("    }");
+            outLine("    if (LT_UNLIKELY(oob)) { lt_int_range_fault(at, name); }");
             outLine("    return (uint64_t)t;");
         }
         outLine("}");
@@ -4822,83 +4810,82 @@ injectCFnTemps := fn(code: String): String {
     code.slice(0, mIdx) + decls.build() + code.slice(mIdx + marker.length(), size)
 };
 
-/** Emits shortest round-trip binary64 display with decimal/exponent thresholds shared by the TS runtime; source remains statically checked and no locale is selected by generated programs. */
+/** Emits shortest round-trip binary64 display with decimal/exponent thresholds shared by the TS runtime; deterministic freestanding Dragon4 with zero libc/locale calls. */
 emitFloatOutputHelpers := fn(needPrint: Bool): Unit {
-    outLine("/* Split printf's positive finite decimal into significant digits and its first-digit exponent. */");
-    outLine("static int lt_float_digits(const char *text, char *digits, int *exponent) {");
-    outLine("    int size = 0, before = 0, dot = 0;");
-    outLine("    const char *at = text;");
-    outLine("    while (*at && *at != 'e' && *at != 'E') {");
-    outLine("        if (*at == '.') dot = 1;");
-    outLine("        else { digits[size++] = *at; if (!dot) before++; }");
-    outLine("        at++;");
-    outLine("    }");
-    outLine("    int power = *at ? (int)strtol(at + 1, NULL, 10) : 0;");
-    outLine("    int leading = 0;");
-    outLine("    while (leading + 1 < size && digits[leading] == '0') leading++;");
-    outLine("    lt_memmove(digits, digits + leading, (size_t)(size - leading));");
-    outLine("    size -= leading;");
-    outLine("    digits[size] = '\\0';");
-    outLine("    *exponent = before - leading - 1 + power;");
-    outLine("    return size;");
-    outLine("}");
-    outLine("/* Move to the adjacent positive decimal having at most precision significant digits. */");
-    outLine("static void lt_float_neighbor(char *digits, int precision, int *exponent, int direction) {");
-    outLine("    int at = precision - 1;");
-    outLine("    if (direction > 0) {");
-    outLine("        while (at >= 0 && digits[at] == '9') digits[at--] = '0';");
-    outLine("        if (at >= 0) digits[at]++;");
-    outLine("        else { digits[0] = '1'; (*exponent)++; }");
-    outLine("    } else {");
-    outLine("        while (at >= 0 && digits[at] == '0') digits[at--] = '9';");
-    outLine("        if (at >= 0) digits[at]--;");
-    outLine("        if (digits[0] == '0') {");
-    outLine("            for (int i = 0; i < precision; i++) digits[i] = '9';");
-    outLine("            (*exponent)--;");
-    outLine("        }");
-    outLine("    }");
-    outLine("}");
-    outLine("/* Find the least significant-digit count that round-trips, including asymmetric boundary candidates. */");
-    outLine("static int lt_float_format(double value, char *out) {");
+    outLine("LT_INLINE int lt_f64_to_str(double value, char *out) {");
+    outLine("    if (!lt_isfinite_f64(value)) { return 0; }");
     outLine("    if (value == 0.0) { out[0] = '0'; out[1] = '\\0'; return 1; }");
-    outLine("    int negative = value < 0.0;");
-    outLine("    double positive = negative ? -value : value;");
-    outLine("    char digits[32], nearest[64], adjacent[64];");
-    outLine("    int size = 0, exponent = 0, found = 0;");
-    outLine("    for (int precision = 1; precision <= 17 && !found; precision++) {");
-    outLine("        if (snprintf(nearest, sizeof nearest, \"%.*g\", precision, positive) < 0) return 0;");
-    outLine("        size = lt_float_digits(nearest, digits, &exponent);");
-    outLine("        if (strtod(nearest, NULL) == positive) { found = 1; break; }");
-    outLine("        while (size < precision) digits[size++] = '0';");
-    outLine("        digits[size] = '\\0';");
-    outLine("        for (int direction = -1; direction <= 1 && !found; direction += 2) {");
-    outLine("            char candidate[32]; lt_memcpy(candidate, digits, (size_t)size + 1);");
-    outLine("            int power = exponent;");
-    outLine("            lt_float_neighbor(candidate, precision, &power, direction);");
-    outLine("            if (snprintf(adjacent, sizeof adjacent, \"%se%d\", candidate, power - precision + 1) < 0) return 0;");
-    outLine("            if (strtod(adjacent, NULL) == positive) {");
-    outLine("                lt_memcpy(digits, candidate, (size_t)size + 1); exponent = power; found = 1;");
-    outLine("            }");
+    outLine("    uint64_t u = lt_f64_bits(value);");
+    outLine("    bool neg = (u >> 63) != 0u;");
+    outLine("    int raw_exp = (int)((u >> 52) & 0x7FFu);");
+    outLine("    uint64_t frac = u & UINT64_C(0x000FFFFFFFFFFFFF);");
+    outLine("    bool unequal = (frac == 0u && raw_exp > 1);");
+    outLine("    uint64_t sig = raw_exp > 0 ? (frac | UINT64_C(0x0010000000000000)) : frac;");
+    outLine("    int e2 = raw_exp > 0 ? (raw_exp - 1023 - 52) : (1 - 1023 - 52);");
+    outLine("    int sig_bits = 0;");
+    outLine("    { uint64_t t = sig; while (t > 0u) { t >>= 1; sig_bits += 1; } }");
+    outLine("    int exp2_msb = e2 + sig_bits - 1;");
+    outLine("    int k = (int)lt_ceil((double)exp2_msb * 0.30102999566398119521);");
+    outLine("    lt_bi r, s, mp, mm;");
+    outLine("    lt_bi_set_u64(&r, sig); lt_bi_set_u64(&s, 1u); lt_bi_set_u64(&mp, 1u); lt_bi_set_u64(&mm, 1u);");
+    outLine("    int r_sh2 = (e2 >= 0 ? e2 : 0) + 1; int s_sh2 = (e2 >= 0 ? 0 : -e2) + 1;");
+    outLine("    int mp_sh2 = (e2 >= 0 ? e2 : 0); int mm_sh2 = mp_sh2;");
+    outLine("    if (unequal) { r_sh2 += 1; s_sh2 += 1; mp_sh2 += 1; }");
+    outLine("    if (k >= 0) { lt_bi_mul_pow5(&s, k); s_sh2 += k; }");
+    outLine("    else { lt_bi_mul_pow5(&r, -k); lt_bi_mul_pow5(&mp, -k); lt_bi_mul_pow5(&mm, -k); r_sh2 += -k; mp_sh2 += -k; mm_sh2 += -k; }");
+    outLine("    int common = r_sh2 < s_sh2 ? r_sh2 : s_sh2;");
+    outLine("    if (mp_sh2 < common) { common = mp_sh2; } if (mm_sh2 < common) { common = mm_sh2; }");
+    outLine("    r_sh2 -= common; s_sh2 -= common; mp_sh2 -= common; mm_sh2 -= common;");
+    outLine("    lt_bi_shl(&r, r_sh2); lt_bi_shl(&s, s_sh2); lt_bi_shl(&mp, mp_sh2); lt_bi_shl(&mm, mm_sh2);");
+    outLine("    bool is_even = (sig & 1u) == 0u;");
+    outLine("    for (;;) {");
+    outLine("        lt_bi r_plus = r; lt_bi_add(&r_plus, &mp);");
+    outLine("        int c = lt_bi_cmp(&r_plus, &s);");
+    outLine("        if (is_even ? (c >= 0) : (c > 0)) { k += 1; lt_bi_mul_u32(&s, 10u, 0u); } else { break; }");
+    outLine("    }");
+    outLine("    for (;;) {");
+    outLine("        lt_bi r10 = r; lt_bi_mul_u32(&r10, 10u, 0u);");
+    outLine("        lt_bi mp10 = mp; lt_bi_mul_u32(&mp10, 10u, 0u);");
+    outLine("        lt_bi sum = r10; lt_bi_add(&sum, &mp10);");
+    outLine("        int c = lt_bi_cmp(&sum, &s);");
+    outLine("        if (is_even ? (c < 0) : (c <= 0)) { k -= 1; lt_bi_mul_u32(&r, 10u, 0u); lt_bi_mul_u32(&mp, 10u, 0u); lt_bi_mul_u32(&mm, 10u, 0u); } else { break; }");
+    outLine("    }");
+    outLine("    char digits[32]; int size = 0;");
+    outLine("    for (;;) {");
+    outLine("        lt_bi_mul_u32(&r, 10u, 0u); lt_bi_mul_u32(&mp, 10u, 0u); lt_bi_mul_u32(&mm, 10u, 0u);");
+    outLine("        int q = 0;");
+    outLine("        for (int dig = 9; dig >= 1; dig -= 1) {");
+    outLine("            lt_bi cand = s; lt_bi_mul_u32(&cand, (uint32_t)dig, 0u);");
+    outLine("            if (lt_bi_cmp(&r, &cand) >= 0) { lt_bi_sub(&r, &cand); q = dig; break; }");
+    outLine("        }");
+    outLine("        int c_low = lt_bi_cmp(&r, &mm);");
+    outLine("        bool low = is_even ? (c_low <= 0) : (c_low < 0);");
+    outLine("        lt_bi r_plus_mp = r; lt_bi_add(&r_plus_mp, &mp);");
+    outLine("        int c_high = lt_bi_cmp(&r_plus_mp, &s);");
+    outLine("        bool high = is_even ? (c_high >= 0) : (c_high > 0);");
+    outLine("        if (!low && !high) { digits[size++] = (char)('0' + q); }");
+    outLine("        else if (low && !high) { digits[size++] = (char)('0' + q); break; }");
+    outLine("        else if (!low && high) { digits[size++] = (char)('0' + q + 1); break; }");
+    outLine("        else {");
+    outLine("            lt_bi r2 = r; lt_bi_shl(&r2, 1); int cmp2 = lt_bi_cmp(&r2, &s);");
+    outLine("            digits[size++] = (cmp2 < 0 || (cmp2 == 0 && (q & 1) == 0)) ? (char)('0' + q) : (char)('0' + q + 1);");
+    outLine("            break;");
     outLine("        }");
     outLine("    }");
-    outLine("    if (!found) return 0;");
-    outLine("    while (size > 1 && digits[size - 1] == '0') size--;");
-    outLine("    int at = 0;");
-    outLine("    if (negative) out[at++] = '-';");
+    outLine("    int exponent = k - 1; int at = 0;");
+    outLine("    if (neg) out[at++] = '-';");
     outLine("    if (exponent >= 21 || exponent < -6) {");
     outLine("        out[at++] = digits[0];");
-    outLine("        if (size > 1) { out[at++] = '.'; lt_memcpy(out + at, digits + 1, (size_t)size - 1); at += size - 1; }");
+    outLine("        if (size > 1) { out[at++] = '.'; lt_memcpy(out + at, digits + 1, (size_t)size - 1u); at += size - 1; }");
     outLine("        out[at++] = 'e';");
     outLine("        if (exponent >= 0) out[at++] = '+';");
-    outLine("        int length = snprintf(out + at, 64u - (size_t)at, \"%d\", exponent);");
-    outLine("        if (length < 0) return 0;");
-    outLine("        at += length;");
+    outLine("        at += (int)lt_i64_to_str((int64_t)exponent, out + at);");
     outLine("    } else if (exponent < 0) {");
     outLine("        out[at++] = '0'; out[at++] = '.';");
-    outLine("        for (int i = -1; i > exponent; i--) out[at++] = '0';");
+    outLine("        for (int i = -1; i > exponent; i -= 1) out[at++] = '0';");
     outLine("        lt_memcpy(out + at, digits, (size_t)size); at += size;");
     outLine("    } else {");
-    outLine("        for (int i = 0; i <= exponent || i < size; i++) {");
+    outLine("        for (int i = 0; i <= exponent || i < size; i += 1) {");
     outLine("            if (i == exponent + 1) out[at++] = '.';");
     outLine("            out[at++] = i < size ? digits[i] : '0';");
     outLine("        }");
@@ -4906,10 +4893,11 @@ emitFloatOutputHelpers := fn(needPrint: Bool): Unit {
     outLine("    out[at] = '\\0';");
     outLine("    return 1;");
     outLine("}");
+    outLine("LT_INLINE int lt_float_format(double value, char *out) { return lt_f64_to_str(value, out); }");
     if (needPrint) {
         outLine("static int lt_print_float(double value) {");
         outLine("    char text[64];");
-        outLine("    if (!lt_float_format(value, text)) return -1;");
+        outLine("    if (!lt_f64_to_str(value, text)) return -1;");
         outLine("    return printf(\"%s\", text);");
         outLine("}");
     }
@@ -4989,7 +4977,7 @@ emitUncheckedCHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Unit 
     if usesIntHelper(calls, "lt_f32_from_bits(") {
         outLine("LT_INLINE float lt_f32_from_bits(uint32_t u, size_t at) {");
         outLine("    float v = 0.0f; lt_memcpy(&v, &u, 4u);");
-        if config.checkFloatFinite { outLine("    if (LT_UNLIKELY(!isfinite(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
+        if config.checkFloatFinite { outLine("    if (LT_UNLIKELY(!lt_isfinite_f32(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
         else { outLine("    (void)at;"); }
         outLine("    return v;");
         outLine("}");
@@ -4997,7 +4985,7 @@ emitUncheckedCHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Unit 
     if usesIntHelper(calls, "lt_f32_ufrom_bits(") {
         outLine("LT_INLINE float lt_f32_ufrom_bits(uint32_t u, size_t at) {");
         outLine("    float v = 0.0f; lt_memcpy(&v, &u, 4u);");
-        if config.checkUnchecked { outLine("    if (LT_UNLIKELY(!isfinite(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
+        if config.checkUnchecked { outLine("    if (LT_UNLIKELY(!lt_isfinite_f32(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
         else { outLine("    (void)at;"); }
         outLine("    return v;");
         outLine("}");
@@ -5005,7 +4993,7 @@ emitUncheckedCHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Unit 
     if usesIntHelper(calls, "lt_f64_from_bits(") {
         outLine("LT_INLINE double lt_f64_from_bits(uint64_t u, size_t at) {");
         outLine("    double v = 0.0; lt_memcpy(&v, &u, 8u);");
-        if config.checkFloatFinite { outLine("    if (LT_UNLIKELY(!isfinite(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
+        if config.checkFloatFinite { outLine("    if (LT_UNLIKELY(!lt_isfinite_f64(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
         else { outLine("    (void)at;"); }
         outLine("    return v;");
         outLine("}");
@@ -5013,21 +5001,21 @@ emitUncheckedCHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Unit 
     if usesIntHelper(calls, "lt_f64_ufrom_bits(") {
         outLine("LT_INLINE double lt_f64_ufrom_bits(uint64_t u, size_t at) {");
         outLine("    double v = 0.0; lt_memcpy(&v, &u, 8u);");
-        if config.checkUnchecked { outLine("    if (LT_UNLIKELY(!isfinite(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
+        if config.checkUnchecked { outLine("    if (LT_UNLIKELY(!lt_isfinite_f64(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
         else { outLine("    (void)at;"); }
         outLine("    return v;");
         outLine("}");
     }
     if usesIntHelper(calls, "lt_ffi_finite_f64(") or (config.checkFloatFinite and usesIntHelper(calls, "lt_f64_from_bits(")) {
         outLine("LT_INLINE double lt_ffi_finite_f64(double v, size_t at) {");
-        if config.checkFloatFinite { outLine("    if (LT_UNLIKELY(!isfinite(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
+        if config.checkFloatFinite { outLine("    if (LT_UNLIKELY(!lt_isfinite_f64(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
         else { outLine("    (void)at;"); }
         outLine("    return v;");
         outLine("}");
     }
     if usesIntHelper(calls, "lt_ffi_finite_f32(") or (config.checkFloatFinite and usesIntHelper(calls, "lt_f32_from_bits(")) {
         outLine("LT_INLINE float lt_ffi_finite_f32(float v, size_t at) {");
-        if config.checkFloatFinite { outLine("    if (LT_UNLIKELY(!isfinite(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
+        if config.checkFloatFinite { outLine("    if (LT_UNLIKELY(!lt_isfinite_f32(v))) { lt_int_fault(at, \"non-finite floating value\"); }"); }
         else { outLine("    (void)at;"); }
         outLine("    return v;");
         outLine("}");
@@ -5066,24 +5054,24 @@ emitUncheckedCHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Unit 
     }
     if usesIntHelper(calls, "lt_ufma_f64(") {
         outLine("LT_INLINE double lt_ufma_f64(double a, double b, double c, size_t at) {");
-        if config.checkUnchecked { outLine("    return lt_fma_f64(a, b, c, at);"); } else { outLine("    (void)at; return fma(a, b, c);"); }
+        if config.checkUnchecked { outLine("    return lt_fma_f64(a, b, c, at);"); } else { outLine("    (void)at; return lt_fma(a, b, c);"); }
         outLine("}");
     }
     if usesIntHelper(calls, "lt_ufma_f32(") {
         outLine("LT_INLINE float lt_ufma_f32(float a, float b, float c, size_t at) {");
-        if config.checkUnchecked { outLine("    return lt_fma_f32(a, b, c, at);"); } else { outLine("    (void)at; return fmaf(a, b, c);"); }
+        if config.checkUnchecked { outLine("    return lt_fma_f32(a, b, c, at);"); } else { outLine("    (void)at; return lt_fmaf(a, b, c);"); }
         outLine("}");
     }
     if usesIntHelper(calls, "lt_ufma_f16(") {
         outLine("LT_INLINE lt_f16 lt_ufma_f16(lt_f16 a, lt_f16 b, lt_f16 c, size_t at) {");
         if config.checkUnchecked { outLine("    return lt_fma_f16(a, b, c, at);"); }
-        else { outLine("    (void)at; return lt_f64_to_f16_unchecked(fma(lt_f16_to_f64(a), lt_f16_to_f64(b), lt_f16_to_f64(c)));"); }
+        else { outLine("    (void)at; return lt_f64_to_f16_unchecked(lt_fma(lt_f16_to_f64(a), lt_f16_to_f64(b), lt_f16_to_f64(c)));"); }
         outLine("}");
     }
     if usesIntHelper(calls, "lt_ufma_f8(") {
         outLine("LT_INLINE uint8_t lt_ufma_f8(uint8_t a, uint8_t b, uint8_t c, size_t at) {");
         if config.checkUnchecked { outLine("    return lt_fma_f8(a, b, c, at);"); }
-        else { outLine("    (void)at; return lt_f64_to_f8(fma(lt_f8_to_f64(a), lt_f8_to_f64(b), lt_f8_to_f64(c)), 0);"); }
+        else { outLine("    (void)at; return lt_f64_to_f8(lt_fma(lt_f8_to_f64(a), lt_f8_to_f64(b), lt_f8_to_f64(c)), 0);"); }
         outLine("}");
     }
     if not usesUncheckedInt(calls) { return; }
@@ -5217,14 +5205,14 @@ emitUncheckedCHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Unit 
             if not config.checkUnchecked {
                 outLine("    (void)at; return (" + cT + ")v;");
             } else if isSigned {
-                outLine("    if (LT_UNLIKELY(!isfinite(v))) { lt_int_fault(at, \"non-finite floating value\"); }");
-                outLine("    double tr = trunc(v);");
+                outLine("    if (LT_UNLIKELY(!lt_isfinite_f64(v))) { lt_int_fault(at, \"non-finite floating value\"); }");
+                outLine("    double tr = lt_trunc(v);");
                 if bits == 64 { outLine("    if (LT_UNLIKELY(tr < -9223372036854775808.0 || tr >= 9223372036854775808.0)) { lt_int_fault(at, \"integer overflow\"); }"); }
                 else { outLine("    if (LT_UNLIKELY(tr < -(double)(UINT64_C(1) << " + (bits - 1).toText() + ") || tr >= (double)(UINT64_C(1) << " + (bits - 1).toText() + "))) { lt_int_fault(at, \"integer overflow\"); }"); }
                 outLine("    return (" + cT + ")tr;");
             } else {
-                outLine("    if (LT_UNLIKELY(!isfinite(v))) { lt_int_fault(at, \"non-finite floating value\"); }");
-                outLine("    double tr = trunc(v);");
+                outLine("    if (LT_UNLIKELY(!lt_isfinite_f64(v))) { lt_int_fault(at, \"non-finite floating value\"); }");
+                outLine("    double tr = lt_trunc(v);");
                 if bits == 64 { outLine("    if (LT_UNLIKELY(tr < 0.0 || tr >= 18446744073709551616.0)) { lt_int_fault(at, \"integer overflow\"); }"); }
                 else { outLine("    if (LT_UNLIKELY(tr < 0.0 || tr >= (double)(UINT64_C(1) << " + bText + "))) { lt_int_fault(at, \"integer overflow\"); }"); }
                 outLine("    return (" + cT + ")tr;");
@@ -7134,7 +7122,8 @@ emitCUnicodeBuiltinHelpers := fn(calls: Set<String>): Unit {
         outLine("        if (cp < 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {");
         outLine("            lt_free(buf);");
         outLine("            char *msg = lt_alloc(96);");
-        outLine("            snprintf(msg, 96, \"invalid Unicode scalar code point: %\" PRId64, cp);");
+        outLine("            lt_memcpy(msg, \"invalid Unicode scalar code point: \", 35u);");
+        outLine("            lt_i64_to_str(cp, msg + 35u);");
         outLine("            return (" + okTextTag + "){ false, LT_ASTR(\"\"), lt_text_from_owned_cstr(msg) };");
         outLine("        }");
         outLine("        if (cp < 0x80) { buf[pos++] = (char)cp; }");
@@ -7515,7 +7504,7 @@ emitCFileBuiltinHelpers := fn(calls: Set<String>): Unit {
         outLine("    }");
         outLine("    closedir(d);");
         outLine("    if (len == 0) { lt_heap_free(data); return (lt_list_str){ NULL, 0u, 0u }; }");
-        outLine("    if (len > 1) { qsort(data, (size_t)len, sizeof(lt_str), lt_cmp_ltstr); }");
+        outLine("    if (len > 1) { lt_sort(data, (size_t)len, sizeof(lt_str), lt_cmp_ltstr); }");
         outLine("    return (lt_list_str){ data, (uint32_t)len, (uint32_t)cap };");
         outLine("}");
     }
@@ -8614,9 +8603,8 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
     if usesIntHelper(calls, "lt_c_int_text(") {
         outLine("static lt_str lt_c_int_text(int64_t v) {");
         outLine("    char tmp[32];");
-        outLine("    int n = snprintf(tmp, sizeof tmp, \"%\" PRId64, v);");
-        outLine("    if (n < 0) { n = 0; }");
-        outLine("    return lt_str_make(tmp, (size_t)n, (int64_t)n);");
+        outLine("    size_t n = lt_i64_to_str(v, tmp);");
+        outLine("    return lt_str_make(tmp, n, (int64_t)n);");
         outLine("}");
     }
     if usesIntHelper(calls, "lt_c_text_skip_while(") {
@@ -8839,10 +8827,9 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         outLine("    if (s[0] == '+' || s[0] == '-') { i = 1u; }");
         outLine("    if (i >= bl) { return (" + t2iTag + "){ 0, false }; }");
         outLine("    for (size_t j = i; j < bl; j += 1u) { if (s[j] < '0' || s[j] > '9') { return (" + t2iTag + "){ 0, false }; } }");
-        outLine("    errno = 0; char *end = NULL;");
-        outLine("    long long v = strtoll(s, &end, 10);");
-        outLine("    if (errno == ERANGE || end == NULL || *end != '\\0') { return (" + t2iTag + "){ 0, false }; }");
-        outLine("    return (" + t2iTag + "){ (int64_t)v, true };");
+        outLine("    int64_t v = 0;");
+        outLine("    if (!lt_str_to_i64(s, bl, &v)) { return (" + t2iTag + "){ 0, false }; }");
+        outLine("    return (" + t2iTag + "){ v, true };");
         outLine("}");
     }
     if usesIntHelper(calls, "lt_c_text_trim(") {
@@ -9021,7 +9008,8 @@ emitCSoftBuiltinHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Uni
         outLine("        if (b < 0 || b > 255) {");
         outLine("            lt_free(buf);");
         outLine("            char *msg = lt_alloc(96u);");
-        outLine("            snprintf(msg, 96u, \"byte value outside 0..255: %\" PRId64, b);");
+        outLine("            lt_memcpy(msg, \"byte value outside 0..255: \", 27u);");
+        outLine("            lt_i64_to_str(b, msg + 27u);");
         outLine("            return (" + okTextTag + "){ false, LT_ASTR(\"\"), lt_text_from_owned_cstr(msg) };");
         outLine("        }");
         outLine("        buf[i] = (uint8_t)b;");
@@ -9779,10 +9767,10 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
     outLine("LT_INLINE void lt_canvas_fill_rect(" + surfTag + " surf, " + rcTag + " area, " + colTag + " fill) {");
     outLine("    lt_canvas_state *s = lt_canvas_get(surf.f_handle); if (!s) return;");
     outLine("    uint8_t r = lt_canvas_u8(fill.f_r), g = lt_canvas_u8(fill.f_g), b = lt_canvas_u8(fill.f_b), a = lt_canvas_u8(fill.f_a);");
-    outLine("    int x0 = (int)floor(area.f_x); if (x0 < 0) x0 = 0;");
-    outLine("    int y0 = (int)floor(area.f_y); if (y0 < 0) y0 = 0;");
-    outLine("    int x1 = (int)ceil(area.f_x + area.f_width); if (x1 > s->w) x1 = s->w;");
-    outLine("    int y1 = (int)ceil(area.f_y + area.f_height); if (y1 > s->h) y1 = s->h;");
+    outLine("    int x0 = (int)lt_floor(area.f_x); if (x0 < 0) x0 = 0;");
+    outLine("    int y0 = (int)lt_floor(area.f_y); if (y0 < 0) y0 = 0;");
+    outLine("    int x1 = (int)lt_ceil(area.f_x + area.f_width); if (x1 > s->w) x1 = s->w;");
+    outLine("    int y1 = (int)lt_ceil(area.f_y + area.f_height); if (y1 > s->h) y1 = s->h;");
     outLine("    for (int y = y0; y < y1; y += 1) for (int x = x0; x < x1; x += 1) lt_canvas_blend(s, x, y, r, g, b, a);");
     outLine("}");
     if usesIntHelper(calls, "lite$extraCanvasStrokeRect(") {
@@ -9798,10 +9786,10 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
         outLine("LT_INLINE void lt_canvas_fill_circle(" + surfTag + " surf, " + ptTag + " center, double radius, " + colTag + " fill) {");
         outLine("    lt_canvas_state *s = lt_canvas_get(surf.f_handle); if (!s || radius <= 0.0) return;");
         outLine("    uint8_t r = lt_canvas_u8(fill.f_r), g = lt_canvas_u8(fill.f_g), b = lt_canvas_u8(fill.f_b), a = lt_canvas_u8(fill.f_a);");
-        outLine("    int x0 = (int)floor(center.f_x - radius); if (x0 < 0) x0 = 0;");
-        outLine("    int y0 = (int)floor(center.f_y - radius); if (y0 < 0) y0 = 0;");
-        outLine("    int x1 = (int)ceil(center.f_x + radius); if (x1 > s->w) x1 = s->w;");
-        outLine("    int y1 = (int)ceil(center.f_y + radius); if (y1 > s->h) y1 = s->h;");
+        outLine("    int x0 = (int)lt_floor(center.f_x - radius); if (x0 < 0) x0 = 0;");
+        outLine("    int y0 = (int)lt_floor(center.f_y - radius); if (y0 < 0) y0 = 0;");
+        outLine("    int x1 = (int)lt_ceil(center.f_x + radius); if (x1 > s->w) x1 = s->w;");
+        outLine("    int y1 = (int)lt_ceil(center.f_y + radius); if (y1 > s->h) y1 = s->h;");
         outLine("    double r2 = radius * radius;");
         outLine("    for (int y = y0; y < y1; y += 1) { double dy = (double)y + 0.5 - center.f_y; for (int x = x0; x < x1; x += 1) { double dx = (double)x + 0.5 - center.f_x; if (dx * dx + dy * dy <= r2) lt_canvas_blend(s, x, y, r, g, b, a); } }");
         outLine("}");
@@ -9813,10 +9801,10 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
         outLine("    double half = lw * 0.5; if (half < 0.5) half = 0.5; double h2 = half * half;");
         outLine("    double minx = st.f_x < en.f_x ? st.f_x : en.f_x, maxx = st.f_x > en.f_x ? st.f_x : en.f_x;");
         outLine("    double miny = st.f_y < en.f_y ? st.f_y : en.f_y, maxy = st.f_y > en.f_y ? st.f_y : en.f_y;");
-        outLine("    int x0 = (int)floor(minx - half - 1.0); if (x0 < 0) x0 = 0;");
-        outLine("    int y0 = (int)floor(miny - half - 1.0); if (y0 < 0) y0 = 0;");
-        outLine("    int x1 = (int)ceil(maxx + half + 1.0); if (x1 > s->w) x1 = s->w;");
-        outLine("    int y1 = (int)ceil(maxy + half + 1.0); if (y1 > s->h) y1 = s->h;");
+        outLine("    int x0 = (int)lt_floor(minx - half - 1.0); if (x0 < 0) x0 = 0;");
+        outLine("    int y0 = (int)lt_floor(miny - half - 1.0); if (y0 < 0) y0 = 0;");
+        outLine("    int x1 = (int)lt_ceil(maxx + half + 1.0); if (x1 > s->w) x1 = s->w;");
+        outLine("    int y1 = (int)lt_ceil(maxy + half + 1.0); if (y1 > s->h) y1 = s->h;");
         outLine("    double vx = en.f_x - st.f_x, vy = en.f_y - st.f_y, len2 = vx * vx + vy * vy;");
         outLine("    for (int y = y0; y < y1; y += 1) for (int x = x0; x < x1; x += 1) {");
         outLine("        double px = (double)x + 0.5 - st.f_x, py = (double)y + 0.5 - st.f_y;");
@@ -9850,8 +9838,8 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
         outLine("    size_t bl = lt_str_byte_len(content);");
         outLine("    if (bl == 0u) return;");
         outLine("    const char *cd = lt_str_data(&content);");
-        outLine("    int scale = (int)floor(size / 7.0 + 0.5); if (scale < 1) scale = 1;");
-        outLine("    int cx = (int)floor(at.f_x), cy = (int)floor(at.f_y);");
+        outLine("    int scale = (int)lt_floor(size / 7.0 + 0.5); if (scale < 1) scale = 1;");
+        outLine("    int cx = (int)lt_floor(at.f_x), cy = (int)lt_floor(at.f_y);");
         outLine("    for (size_t i = 0u; i < bl; i += 1u) {");
         outLine("        const uint8_t *g = lt_canvas_glyph(cd[i]);");
         outLine("        for (int row = 0; row < 7; row += 1) for (int col = 0; col < 5; col += 1) {");
@@ -9930,7 +9918,7 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
         outLine("        double env = 1.0;");
         outLine("        if (fade > 0u && i < fade) env = (double)i / (double)fade;");
         outLine("        else if (fade > 0u && i + fade > samples) env = (double)(samples - i) / (double)fade;");
-        outLine("        int16_t v = (int16_t)(sin(phase_inc * (double)i) * amp * env);");
+        outLine("        int16_t v = (int16_t)(lt_sin(phase_inc * (double)i) * amp * env);");
         outLine("        lt_wav_u16(wav + 44u + i * 2u, (uint16_t)v);");
         outLine("    }");
         outLine("    void *pool = objc_autoreleasePoolPush();");
@@ -9972,10 +9960,10 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
         outLine("LT_INLINE void lt_canvas_set_clip_rect(" + surfTag + " surf, " + rcTag + " area) {");
         outLine("    lt_canvas_state *s = lt_canvas_get(surf.f_handle); if (!s) return;");
         outLine("    s->has_clip = true;");
-        outLine("    s->clip_x0 = (int)floor(area.f_x); if (s->clip_x0 < 0) s->clip_x0 = 0;");
-        outLine("    s->clip_y0 = (int)floor(area.f_y); if (s->clip_y0 < 0) s->clip_y0 = 0;");
-        outLine("    s->clip_x1 = (int)ceil(area.f_x + area.f_width); if (s->clip_x1 > s->w) s->clip_x1 = s->w;");
-        outLine("    s->clip_y1 = (int)ceil(area.f_y + area.f_height); if (s->clip_y1 > s->h) s->clip_y1 = s->h;");
+        outLine("    s->clip_x0 = (int)lt_floor(area.f_x); if (s->clip_x0 < 0) s->clip_x0 = 0;");
+        outLine("    s->clip_y0 = (int)lt_floor(area.f_y); if (s->clip_y0 < 0) s->clip_y0 = 0;");
+        outLine("    s->clip_x1 = (int)lt_ceil(area.f_x + area.f_width); if (s->clip_x1 > s->w) s->clip_x1 = s->w;");
+        outLine("    s->clip_y1 = (int)lt_ceil(area.f_y + area.f_height); if (s->clip_y1 > s->h) s->clip_y1 = s->h;");
         outLine("}");
     }
     if usesIntHelper(calls, "lite$extraCanvasClearClipRect(") {
@@ -9991,8 +9979,8 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
         outLine("    double miny = a.f_y < b.f_y ? (a.f_y < c.f_y ? a.f_y : c.f_y) : (b.f_y < c.f_y ? b.f_y : c.f_y);");
         outLine("    double maxx = a.f_x > b.f_x ? (a.f_x > c.f_x ? a.f_x : c.f_x) : (b.f_x > c.f_x ? b.f_x : c.f_x);");
         outLine("    double maxy = a.f_y > b.f_y ? (a.f_y > c.f_y ? a.f_y : c.f_y) : (b.f_y > c.f_y ? b.f_y : c.f_y);");
-        outLine("    int x0 = (int)floor(minx); if (x0 < 0) x0 = 0; int y0 = (int)floor(miny); if (y0 < 0) y0 = 0;");
-        outLine("    int x1 = (int)ceil(maxx); if (x1 > s->w) x1 = s->w; int y1 = (int)ceil(maxy); if (y1 > s->h) y1 = s->h;");
+        outLine("    int x0 = (int)lt_floor(minx); if (x0 < 0) x0 = 0; int y0 = (int)lt_floor(miny); if (y0 < 0) y0 = 0;");
+        outLine("    int x1 = (int)lt_ceil(maxx); if (x1 > s->w) x1 = s->w; int y1 = (int)lt_ceil(maxy); if (y1 > s->h) y1 = s->h;");
         outLine("    for (int y = y0; y < y1; y += 1) { double py = (double)y + 0.5; for (int x = x0; x < x1; x += 1) { double px = (double)x + 0.5; double e0 = (b.f_x - a.f_x) * (py - a.f_y) - (b.f_y - a.f_y) * (px - a.f_x); double e1 = (c.f_x - b.f_x) * (py - b.f_y) - (c.f_y - b.f_y) * (px - b.f_x); double e2 = (a.f_x - c.f_x) * (py - c.f_y) - (a.f_y - c.f_y) * (px - c.f_x); if (area > 0.0 ? (e0 >= 0.0 && e1 >= 0.0 && e2 >= 0.0) : (e0 <= 0.0 && e1 <= 0.0 && e2 <= 0.0)) lt_canvas_blend(s, x, y, r, g, bl, al); } }");
         outLine("}");
     }
@@ -10020,7 +10008,7 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
     if usesIntHelper(calls, "lite$extraCanvasBlit(") {
         outLine("LT_INLINE void lt_canvas_blit(" + surfTag + " surf, " + texTag + " tex, " + ptTag + " at) {");
         outLine("    lt_canvas_state *s = lt_canvas_get(surf.f_handle); lt_texture_state *t = lt_texture_get(tex.f_handle); if (!s || !t) return;");
-        outLine("    int ox = (int)floor(at.f_x + 0.5), oy = (int)floor(at.f_y + 0.5);");
+        outLine("    int ox = (int)lt_floor(at.f_x + 0.5), oy = (int)lt_floor(at.f_y + 0.5);");
         outLine("    for (int sy = 0; sy < t->h; sy += 1) { int dy = oy + sy; if (dy < 0 || dy >= s->h) continue; for (int sx = 0; sx < t->w; sx += 1) { int dx = ox + sx; if (dx < 0 || dx >= s->w) continue; size_t idx = ((size_t)sy * (size_t)t->w + (size_t)sx) * 4u; lt_canvas_blend(s, dx, dy, t->pixels[idx], t->pixels[idx + 1], t->pixels[idx + 2], t->pixels[idx + 3]); } }");
         outLine("}");
     }
@@ -10028,12 +10016,12 @@ emitCExtraCanvasHelpers := fn(calls: Set<String>, surfKind: String, texKind: Str
         outLine("LT_INLINE void lt_canvas_blit_scaled(" + surfTag + " surf, " + texTag + " tex, " + rcTag + " dest) {");
         outLine("    lt_canvas_state *s = lt_canvas_get(surf.f_handle); lt_texture_state *t = lt_texture_get(tex.f_handle);");
         outLine("    if (!s || !t || dest.f_width <= 0.0 || dest.f_height <= 0.0) return;");
-        outLine("    int x0 = (int)floor(dest.f_x); if (x0 < 0) x0 = 0; int y0 = (int)floor(dest.f_y); if (y0 < 0) y0 = 0;");
-        outLine("    int x1 = (int)ceil(dest.f_x + dest.f_width); if (x1 > s->w) x1 = s->w; int y1 = (int)ceil(dest.f_y + dest.f_height); if (y1 > s->h) y1 = s->h;");
+        outLine("    int x0 = (int)lt_floor(dest.f_x); if (x0 < 0) x0 = 0; int y0 = (int)lt_floor(dest.f_y); if (y0 < 0) y0 = 0;");
+        outLine("    int x1 = (int)lt_ceil(dest.f_x + dest.f_width); if (x1 > s->w) x1 = s->w; int y1 = (int)lt_ceil(dest.f_y + dest.f_height); if (y1 > s->h) y1 = s->h;");
         outLine("    for (int y = y0; y < y1; y += 1) {");
-        outLine("        int sy = (int)floor(((double)y + 0.5 - dest.f_y) / dest.f_height * (double)t->h); if (sy < 0) sy = 0; if (sy >= t->h) sy = t->h - 1;");
+        outLine("        int sy = (int)lt_floor(((double)y + 0.5 - dest.f_y) / dest.f_height * (double)t->h); if (sy < 0) sy = 0; if (sy >= t->h) sy = t->h - 1;");
         outLine("        for (int x = x0; x < x1; x += 1) {");
-        outLine("            int sx = (int)floor(((double)x + 0.5 - dest.f_x) / dest.f_width * (double)t->w); if (sx < 0) sx = 0; if (sx >= t->w) sx = t->w - 1;");
+        outLine("            int sx = (int)lt_floor(((double)x + 0.5 - dest.f_x) / dest.f_width * (double)t->w); if (sx < 0) sx = 0; if (sx >= t->w) sx = t->w - 1;");
         outLine("            size_t idx = ((size_t)sy * (size_t)t->w + (size_t)sx) * 4u;");
         outLine("            lt_canvas_blend(s, x, y, t->pixels[idx], t->pixels[idx + 1], t->pixels[idx + 2], t->pixels[idx + 3]);");
         outLine("        }");
@@ -10774,7 +10762,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     hasFloatNicheEnum := orderedHasFloatNicheEnum(orderedEntries, config);
     outLine("#include <stdio.h>");
     if hasFnCtxParams or hasFloatNicheEnum or usesAnyListBounds(calls, config) or usesIntDivision(calls) or usesStringConcat(calls) or usesIntArithmetic(calls) or floatValues or hasUnreachable or hasExit or usesTextPrimitives(calls) or hasInput or hasAnyList or hasPosixHost or hasUnicodeHost or hasSoftBuiltins or hasHoistedFns or hasExtraCanvas or usesRuntimeCtx or usesIntHelper(calls, "calloc(") { outLine("#include <stdlib.h>"); }
-    if hasInputInt or hasPosixHost or usesIntHelper(calls, "lt_c_text_to_int(") { outLine("#include <errno.h>"); }
+    if hasPosixHost { outLine("#include <errno.h>"); }
     outLine("#include <inttypes.h>");
     outLine("#include <stdint.h>");
     outLine("#include <stdbool.h>");
@@ -11010,7 +10998,6 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("#include <poll.h>");
         outLine("#include <sys/wait.h>");
     }
-    if hasFloatNicheEnum or usesFloatArithmetic(calls) or float8Values or float16Values or hasInputFloat or hasExtraCanvas or usesIntHelper(calls, "lt_trunc_f64_to_int(") or usesIntHelper(calls, "lt_trunc_f64_to_uint(") or usesHelperPrefix(calls, "lt_utrunc_") or usesHelperPrefix(calls, "lt_ufma_") or (floatValues and usesHelperPrefix(calls, "lt_simd_")) { outLine("#include <math.h>"); }
     if hasExtraCanvas {
         outLine("#include <sys/resource.h>");
         outLine("#if defined(__APPLE__)");
@@ -11036,9 +11023,399 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("typedef uint16_t lt_f16;");
         outLine("#endif");
     }
-    if floatLiterals { outLine("static double lt_float_literal(const char *text) { return strtod(text, NULL); }"); }
-    if float32Literals { outLine("static float lt_float32_literal(const char *text) { return strtof(text, NULL); }"); }
-    if floatOutput or hasFloatToText or hasFloat32ToText { emitFloatOutputHelpers(floatOutput); }
+    needFloatOut := floatOutput or hasFloatToText or hasFloat32ToText;
+    needIntFmt := usesIntHelper(calls, "lt_c_int_text(") or usesIntHelper(calls, "lite$unicodeFromCodePoints(") or usesIntHelper(calls, "lt_c_utf8_decode_strict(") or needFloatOut;
+    needIntParse := hasInputInt or usesIntHelper(calls, "lt_c_text_to_int(");
+    needQsort := usesIntHelper(calls, "lite$fileListDir(");
+    needFloatParse := floatLiterals or float32Literals or float8Literals or float16Literals or hasInputFloat;
+    needBigInt := needFloatParse or needFloatOut;
+    needPow := usesIntHelper(calls, "lt_float_power(");
+    needSin := hasExtraCanvas;
+    needSqrt := floatValues and usesHelperPrefix(calls, "lt_simd_");
+    needFma := usesIntHelper(calls, "lt_fma_f64(") or usesIntHelper(calls, "lt_ufma_f64(") or usesIntHelper(calls, "lt_fma_f32(") or usesIntHelper(calls, "lt_ufma_f32(") or usesIntHelper(calls, "lt_fma_f16(") or usesIntHelper(calls, "lt_ufma_f16(") or usesIntHelper(calls, "lt_fma_f8(") or usesIntHelper(calls, "lt_ufma_f8(") or needPow or needSqrt or (floatValues and usesHelperPrefix(calls, "lt_simd_"));
+    needMathBasic := hasFloatNicheEnum or usesFloatArithmetic(calls) or float8Values or float16Values or hasInputFloat or hasExtraCanvas or floatValues or usesIntHelper(calls, "lt_trunc_f64_to_int(") or usesIntHelper(calls, "lt_trunc_f64_to_uint(") or usesHelperPrefix(calls, "lt_utrunc_") or usesHelperPrefix(calls, "lt_ufma_") or (floatValues and usesHelperPrefix(calls, "lt_simd_")) or usesIntHelper(calls, "lt_f32_from_bits(") or usesIntHelper(calls, "lt_f32_ufrom_bits(") or usesIntHelper(calls, "lt_f64_from_bits(") or usesIntHelper(calls, "lt_f64_ufrom_bits(") or usesIntHelper(calls, "lt_ffi_finite_f64(") or usesIntHelper(calls, "lt_ffi_finite_f32(") or usesIntHelper(calls, "lt_f64_to_f32_checked(") or needBigInt or needFma or needPow or needSin or needSqrt;
+    if needIntFmt {
+        outLine("LT_INLINE size_t lt_u64_to_str(uint64_t v, char *out) {");
+        outLine("    char rev[24]; size_t n = 0u;");
+        outLine("    do { rev[n++] = (char)('0' + (v % UINT64_C(10))); v /= UINT64_C(10); } while (v > 0u);");
+        outLine("    for (size_t i = 0u; i < n; i += 1u) { out[i] = rev[n - 1u - i]; }");
+        outLine("    out[n] = '\\0'; return n;");
+        outLine("}");
+        outLine("LT_INLINE size_t lt_i64_to_str(int64_t v, char *out) {");
+        outLine("    size_t pos = 0u; uint64_t mag = (uint64_t)v;");
+        outLine("    if (v < 0) { out[pos++] = '-'; mag = UINT64_C(0) - mag; }");
+        outLine("    return pos + lt_u64_to_str(mag, out + pos);");
+        outLine("}");
+    }
+    if needIntParse {
+        outLine("LT_INLINE bool lt_str_to_i64(const char *s, size_t len, int64_t *out) {");
+        outLine("    if (s == NULL || len == 0u) { return false; }");
+        outLine("    size_t i = 0u; bool neg = false;");
+        outLine("    if (s[0] == '-') { neg = true; i = 1u; } else if (s[0] == '+') { i = 1u; }");
+        outLine("    if (i >= len) { return false; }");
+        outLine("    uint64_t limit = neg ? UINT64_C(9223372036854775808) : UINT64_C(9223372036854775807);");
+        outLine("    uint64_t acc = 0u;");
+        outLine("    for (; i < len; i += 1u) {");
+        outLine("        unsigned char ch = (unsigned char)s[i];");
+        outLine("        if (ch < (unsigned char)'0' || ch > (unsigned char)'9') { return false; }");
+        outLine("        uint64_t d = (uint64_t)(ch - (unsigned char)'0');");
+        outLine("        if (acc > (limit - d) / UINT64_C(10)) { return false; }");
+        outLine("        acc = acc * UINT64_C(10) + d;");
+        outLine("    }");
+        outLine("    *out = neg ? (int64_t)(UINT64_C(0) - acc) : (int64_t)acc;");
+        outLine("    return true;");
+        outLine("}");
+    }
+    if needQsort {
+        outLine("LT_INLINE void lt_swap_bytes(void *a, void *b, size_t size) {");
+        outLine("    unsigned char *pa = (unsigned char *)a, *pb = (unsigned char *)b;");
+        outLine("    unsigned char tmp[64];");
+        outLine("    while (size > 0u) {");
+        outLine("        size_t chunk = size < sizeof(tmp) ? size : sizeof(tmp);");
+        outLine("        lt_memcpy(tmp, pa, chunk); lt_memcpy(pa, pb, chunk); lt_memcpy(pb, tmp, chunk);");
+        outLine("        pa += chunk; pb += chunk; size -= chunk;");
+        outLine("    }");
+        outLine("}");
+        outLine("LT_INLINE void lt_sort(void *base, size_t nmemb, size_t size, int (*cmp)(const void *, const void *)) {");
+        outLine("    if (nmemb < 2u || size == 0u) { return; }");
+        outLine("    unsigned char *arr = (unsigned char *)base;");
+        outLine("    for (size_t start = nmemb / 2u; start > 0u; ) {");
+        outLine("        start -= 1u; size_t root = start;");
+        outLine("        for (;;) {");
+        outLine("            size_t child = root * 2u + 1u;");
+        outLine("            if (child >= nmemb) { break; }");
+        outLine("            if (child + 1u < nmemb && cmp(arr + child * size, arr + (child + 1u) * size) < 0) { child += 1u; }");
+        outLine("            if (cmp(arr + root * size, arr + child * size) >= 0) { break; }");
+        outLine("            lt_swap_bytes(arr + root * size, arr + child * size, size); root = child;");
+        outLine("        }");
+        outLine("    }");
+        outLine("    for (size_t end = nmemb - 1u; end > 0u; end -= 1u) {");
+        outLine("        lt_swap_bytes(arr, arr + end * size, size); size_t root = 0u;");
+        outLine("        for (;;) {");
+        outLine("            size_t child = root * 2u + 1u;");
+        outLine("            if (child >= end) { break; }");
+        outLine("            if (child + 1u < end && cmp(arr + child * size, arr + (child + 1u) * size) < 0) { child += 1u; }");
+        outLine("            if (cmp(arr + root * size, arr + child * size) >= 0) { break; }");
+        outLine("            lt_swap_bytes(arr + root * size, arr + child * size, size); root = child;");
+        outLine("        }");
+        outLine("    }");
+        outLine("}");
+    }
+    if needMathBasic {
+        outLine("LT_INLINE uint64_t lt_f64_bits(double v) { uint64_t u = 0u; lt_memcpy(&u, &v, 8u); return u; }");
+        outLine("LT_INLINE double lt_bits_to_f64(uint64_t u) { double v = 0.0; lt_memcpy(&v, &u, 8u); return v; }");
+        outLine("LT_INLINE uint32_t lt_f32_bits(float v) { uint32_t u = 0u; lt_memcpy(&u, &v, 4u); return u; }");
+        outLine("LT_INLINE float lt_bits_to_f32(uint32_t u) { float v = 0.0f; lt_memcpy(&v, &u, 4u); return v; }");
+        outLine("LT_INLINE bool lt_isnan_f64(double x) { return (lt_f64_bits(x) & UINT64_C(0x7FFFFFFFFFFFFFFF)) > UINT64_C(0x7FF0000000000000); }");
+        outLine("LT_INLINE bool lt_isinf_f64(double x) { return (lt_f64_bits(x) & UINT64_C(0x7FFFFFFFFFFFFFFF)) == UINT64_C(0x7FF0000000000000); }");
+        outLine("LT_INLINE bool lt_isfinite_f64(double x) { return (lt_f64_bits(x) & UINT64_C(0x7FF0000000000000)) != UINT64_C(0x7FF0000000000000); }");
+        outLine("LT_INLINE bool lt_isfinite_f32(float x) { return (lt_f32_bits(x) & UINT32_C(0x7F800000)) != UINT32_C(0x7F800000); }");
+        outLine("LT_INLINE bool lt_signbit_f64(double x) { return (lt_f64_bits(x) >> 63) != 0u; }");
+        outLine("LT_INLINE double lt_fabs(double x) { return lt_bits_to_f64(lt_f64_bits(x) & UINT64_C(0x7FFFFFFFFFFFFFFF)); }");
+        outLine("LT_INLINE double lt_trunc(double x) {");
+        outLine("    uint64_t u = lt_f64_bits(x); int32_t exp = (int32_t)((u >> 52) & 0x7FFu) - 1023;");
+        outLine("    if (exp < 0) { if ((u & UINT64_C(0x7FFFFFFFFFFFFFFF)) == 0u) { return x; } return lt_bits_to_f64(u & UINT64_C(0x8000000000000000)); }");
+        outLine("    if (exp >= 52) { return x; }");
+        outLine("    return lt_bits_to_f64(u & ~(UINT64_C(0x000FFFFFFFFFFFFF) >> exp));");
+        outLine("}");
+        outLine("LT_INLINE double lt_floor(double x) { double t = lt_trunc(x); return (t != x && lt_signbit_f64(x) && lt_isfinite_f64(x)) ? (t - 1.0) : t; }");
+        outLine("LT_INLINE double lt_ceil(double x) { double t = lt_trunc(x); return (t != x && !lt_signbit_f64(x) && lt_isfinite_f64(x)) ? (t + 1.0) : t; }");
+        outLine("LT_INLINE double lt_frexp(double x, int *eptr) {");
+        outLine("    if (x == 0.0 || !lt_isfinite_f64(x)) { *eptr = 0; return x; }");
+        outLine("    uint64_t u = lt_f64_bits(x); int32_t e = (int32_t)((u >> 52) & 0x7FFu); int32_t bias = 1022;");
+        outLine("    if (e == 0) { x *= 0x1p54; u = lt_f64_bits(x); e = (int32_t)((u >> 52) & 0x7FFu); bias += 54; }");
+        outLine("    *eptr = (int)(e - bias);");
+        outLine("    return lt_bits_to_f64((u & UINT64_C(0x800FFFFFFFFFFFFF)) | UINT64_C(0x3FE0000000000000));");
+        outLine("}");
+        outLine("LT_INLINE double lt_ldexp(double x, int n) {");
+        outLine("    if (x == 0.0 || !lt_isfinite_f64(x) || n == 0) { return x; }");
+        outLine("    while (n > 1023) { x *= lt_bits_to_f64(UINT64_C(0x7FE0000000000000)); n -= 1023; if (!lt_isfinite_f64(x)) { return x; } }");
+        outLine("    while (n < -1022) { x *= lt_bits_to_f64(UINT64_C(0x0010000000000000)); n += 1022; if (x == 0.0) { return x; } }");
+        outLine("    return x * lt_bits_to_f64((uint64_t)(1023 + n) << 52);");
+        outLine("}");
+    }
+    if needFma {
+        outLine("LT_INLINE float lt_fmaf(float a, float b, float c) {");
+        outLine("    if (!lt_isfinite_f32(a) || !lt_isfinite_f32(b) || !lt_isfinite_f32(c)) { return (float)((double)a * (double)b + (double)c); }");
+        outLine("    double p = (double)a * (double)b; double cd = (double)c; double s = p + cd; double v = s - p;");
+        outLine("    double err = (p - (s - v)) + (cd - v);");
+        outLine("    if (s == 0.0 && err == 0.0) { return (float)p + c; }");
+        outLine("    if (err != 0.0) {");
+        outLine("        uint64_t su = lt_f64_bits(s);");
+        outLine("        if ((su & UINT64_C(0x1FFFFFFF)) == UINT64_C(0x10000000)) {");
+        outLine("            if ((s > 0.0 && err > 0.0) || (s < 0.0 && err < 0.0)) { su += 1u; } else { su -= 1u; }");
+        outLine("            s = lt_bits_to_f64(su);");
+        outLine("        }");
+        outLine("    }");
+        outLine("    return (float)s;");
+        outLine("}");
+        outLine("LT_INLINE void lt_mul64_u128(uint64_t a, uint64_t b, uint64_t *hi, uint64_t *lo) {");
+        outLine("    uint64_t a0 = a & UINT32_C(0xFFFFFFFF), a1 = a >> 32, b0 = b & UINT32_C(0xFFFFFFFF), b1 = b >> 32;");
+        outLine("    uint64_t p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;");
+        outLine("    uint64_t mid = (p00 >> 32) + (p01 & UINT32_C(0xFFFFFFFF)) + (p10 & UINT32_C(0xFFFFFFFF));");
+        outLine("    *lo = (p00 & UINT32_C(0xFFFFFFFF)) | (mid << 32);");
+        outLine("    *hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);");
+        outLine("}");
+        outLine("LT_INLINE void lt_unpack_f64(double x, int *sgn, int32_t *exp2, uint64_t *man) {");
+        outLine("    uint64_t u = lt_f64_bits(x); *sgn = (int)(u >> 63); int32_t e = (int32_t)((u >> 52) & 0x7FFu); uint64_t f = u & UINT64_C(0x000FFFFFFFFFFFFF);");
+        outLine("    if (e == 0) { if (f == 0u) { *exp2 = 0; *man = 0u; return; } e = 1 - 1023 - 52; while ((f >> 52) == 0u) { f <<= 1; e -= 1; } *exp2 = e; *man = f; }");
+        outLine("    else { *exp2 = e - 1023 - 52; *man = f | UINT64_C(0x0010000000000000); }");
+        outLine("}");
+        outLine("LT_INLINE double lt_fma(double a, double b, double c) {");
+        outLine("    if (!lt_isfinite_f64(a) || !lt_isfinite_f64(b) || !lt_isfinite_f64(c)) { return a * b + c; }");
+        outLine("    if (a == 0.0 || b == 0.0) { return a * b + c; }");
+        outLine("    if (c == 0.0) { return a * b; }");
+        outLine("    int sa = 0, sb = 0, sc = 0; int32_t ea = 0, eb = 0, ec = 0; uint64_t ma = 0u, mb = 0u, mc = 0u;");
+        outLine("    lt_unpack_f64(a, &sa, &ea, &ma); lt_unpack_f64(b, &sb, &eb, &mb); lt_unpack_f64(c, &sc, &ec, &mc);");
+        outLine("    int sp = sa ^ sb; int32_t ep = ea + eb; uint64_t phi = 0u, plo = 0u;");
+        outLine("    lt_mul64_u128(ma, mb, &phi, &plo);");
+        outLine("    int p_top = (phi >> 41) != 0u ? 105 : 104;");
+        outLine("    int32_t p_msb = ep + p_top, c_msb = ec + 52;");
+        outLine("    int32_t base_exp = (p_msb > c_msb ? p_msb : c_msb) - 180;");
+        outLine("    uint64_t pw[3] = { 0u, 0u, 0u }; int psh = (int)(ep - base_exp);");
+        outLine("    if (psh >= 0 && psh < 86) {");
+        outLine("        if (psh == 0) { pw[0] = plo; pw[1] = phi; }");
+        outLine("        else if (psh < 64) { pw[0] = plo << psh; pw[1] = (phi << psh) | (plo >> (64 - psh)); pw[2] = phi >> (64 - psh); }");
+        outLine("        else { int s2 = psh - 64; pw[1] = s2 == 0 ? plo : (plo << s2); pw[2] = s2 == 0 ? phi : ((phi << s2) | (plo >> (64 - s2))); }");
+        outLine("    } else if (psh < 0) {");
+        outLine("        int rsh = -psh;");
+        outLine("        if (rsh < 64) { uint64_t stk = (plo & ((UINT64_C(1) << rsh) - 1u)) != 0u ? 1u : 0u; pw[0] = (plo >> rsh) | (phi << (64 - rsh)) | stk; pw[1] = phi >> rsh; }");
+        outLine("        else if (rsh < 106) { int s2 = rsh - 64; uint64_t stk = (plo != 0u || (s2 > 0 && (phi & ((UINT64_C(1) << s2) - 1u)) != 0u)) ? 1u : 0u; pw[0] = (s2 == 0 ? phi : (phi >> s2)) | stk; }");
+        outLine("        else { pw[0] = 1u; }");
+        outLine("    }");
+        outLine("    uint64_t cw[3] = { 0u, 0u, 0u }; int csh = (int)(ec - base_exp);");
+        outLine("    if (csh >= 0 && csh <= 128) {");
+        outLine("        if (csh == 0) { cw[0] = mc; } else if (csh < 64) { cw[0] = mc << csh; cw[1] = mc >> (64 - csh); }");
+        outLine("        else if (csh == 64) { cw[1] = mc; } else if (csh < 128) { cw[1] = mc << (csh - 64); cw[2] = mc >> (128 - csh); } else { cw[2] = mc; }");
+        outLine("    } else if (csh < 0) {");
+        outLine("        int rsh = -csh;");
+        outLine("        cw[0] = (rsh < 53) ? ((mc >> rsh) | ((mc & ((UINT64_C(1) << rsh) - 1u)) != 0u ? 1u : 0u)) : 1u;");
+        outLine("    }");
+        outLine("    int rs = sp; uint64_t rw[3] = { 0u, 0u, 0u };");
+        outLine("    if (sp == sc) {");
+        outLine("        uint64_t s0 = pw[0] + cw[0]; uint64_t k0 = s0 < pw[0] ? 1u : 0u;");
+        outLine("        uint64_t s1 = pw[1] + cw[1] + k0; uint64_t k1 = (s1 < pw[1] || (k0 && s1 == pw[1])) ? 1u : 0u;");
+        outLine("        rw[0] = s0; rw[1] = s1; rw[2] = pw[2] + cw[2] + k1;");
+        outLine("    } else {");
+        outLine("        int cmp = (pw[2] != cw[2]) ? (pw[2] > cw[2] ? 1 : -1) : (pw[1] != cw[1]) ? (pw[1] > cw[1] ? 1 : -1) : (pw[0] != cw[0]) ? (pw[0] > cw[0] ? 1 : -1) : 0;");
+        outLine("        if (cmp == 0) { return 0.0; }");
+        outLine("        const uint64_t *big = cmp > 0 ? pw : cw; const uint64_t *sml = cmp > 0 ? cw : pw; rs = cmp > 0 ? sp : sc;");
+        outLine("        uint64_t b0 = big[0] < sml[0] ? 1u : 0u; rw[0] = big[0] - sml[0];");
+        outLine("        uint64_t b1 = (big[1] < sml[1] || (b0 && big[1] == sml[1])) ? 1u : 0u; rw[1] = big[1] - sml[1] - b0; rw[2] = big[2] - sml[2] - b1;");
+        outLine("    }");
+        outLine("    int msb = -1;");
+        outLine("    for (int w = 2; w >= 0; w -= 1) { if (rw[w] != 0u) { int bit = 63; while (((rw[w] >> bit) & 1u) == 0u) { bit -= 1; } msb = w * 64 + bit; break; } }");
+        outLine("    if (msb < 0) { return 0.0; }");
+        outLine("    int32_t res_exp = base_exp + msb;");
+        outLine("    if (res_exp > 1023) { return lt_bits_to_f64(((uint64_t)rs << 63) | UINT64_C(0x7FF0000000000000)); }");
+        outLine("    int want_lsb = msb - 52; int32_t out_exp_biased = res_exp + 1023;");
+        outLine("    if (res_exp < -1022) { want_lsb = msb - (52 - (-1022 - res_exp)); if (want_lsb > msb + 2) { return lt_bits_to_f64((uint64_t)rs << 63); } out_exp_biased = 0; }");
+        outLine("    uint64_t sig = 0u;");
+        outLine("    if (want_lsb >= 0) { for (int bi = 0; bi < 53; bi += 1) { int pos = want_lsb + bi; if (pos < 192 && ((rw[pos / 64] >> (pos % 64)) & 1u) != 0u) { sig |= UINT64_C(1) << bi; } } }");
+        outLine("    else { int sh = -want_lsb; if (sh < 53) { for (int pos = 0; pos <= msb; pos += 1) { if (((rw[pos / 64] >> (pos % 64)) & 1u) != 0u) { sig |= UINT64_C(1) << (pos + sh); } } } }");
+        outLine("    bool half = false, sticky = false;");
+        outLine("    if (want_lsb > 0) {");
+        outLine("        int hpos = want_lsb - 1; if (hpos < 192) { half = ((rw[hpos / 64] >> (hpos % 64)) & 1u) != 0u; }");
+        outLine("        for (int wi = 0; wi < 3 && !sticky; wi += 1) { int lo_b = wi * 64; if (lo_b >= hpos) { break; } int cnt = hpos - lo_b; uint64_t msk = cnt >= 64 ? UINT64_MAX : ((UINT64_C(1) << cnt) - 1u); if ((rw[wi] & msk) != 0u) { sticky = true; } }");
+        outLine("    }");
+        outLine("    if (half && (sticky || (sig & 1u) != 0u)) {");
+        outLine("        sig += 1u;");
+        outLine("        if (out_exp_biased == 0) { if ((sig >> 52) != 0u) { out_exp_biased = 1; } }");
+        outLine("        else if ((sig >> 53) != 0u) { sig >>= 1; out_exp_biased += 1; if (out_exp_biased >= 2047) { return lt_bits_to_f64(((uint64_t)rs << 63) | UINT64_C(0x7FF0000000000000)); } }");
+        outLine("    }");
+        outLine("    return lt_bits_to_f64(((uint64_t)rs << 63) | ((uint64_t)out_exp_biased << 52) | (sig & UINT64_C(0x000FFFFFFFFFFFFF)));");
+        outLine("}");
+    }
+    if needSqrt {
+        outLine("LT_INLINE double lt_sqrt(double x) {");
+        outLine("    if (x == 0.0) { return x; }");
+        outLine("    if (lt_isnan_f64(x) || x < 0.0) { return lt_bits_to_f64(UINT64_C(0x7FF8000000000000)); }");
+        outLine("    if (lt_isinf_f64(x)) { return x; }");
+        outLine("    int e = 0; double m = lt_frexp(x, &e);");
+        outLine("    if ((e & 1) != 0) { m *= 2.0; e -= 1; }");
+        outLine("    double r = 0.5 + 0.5 * m;");
+        outLine("    for (int i = 0; i < 6; i += 1) { r = 0.5 * (r + m / r); }");
+        outLine("    double d = lt_fma(-r, r, m);");
+        outLine("    if (d != 0.0) {");
+        outLine("        double step = lt_fabs(d) / (2.0 * r); uint64_t ru = lt_f64_bits(r);");
+        outLine("        double up = lt_bits_to_f64(ru + 1u), dn = lt_bits_to_f64(ru - 1u);");
+        outLine("        if (d > 0.0 && step > 0.5 * (up - r)) { r = up; } else if (d < 0.0 && step > 0.5 * (r - dn)) { r = dn; }");
+        outLine("    }");
+        outLine("    return lt_ldexp(r, e / 2);");
+        outLine("}");
+        outLine("LT_INLINE float lt_sqrtf(float x) { return (float)lt_sqrt((double)x); }");
+    }
+    if needPow {
+        outLine("typedef struct { double hi; double lo; } lt_dd;");
+        outLine("LT_INLINE lt_dd lt_dd_add(lt_dd a, lt_dd b) {");
+        outLine("    double s = a.hi + b.hi; if (!lt_isfinite_f64(s)) { return (lt_dd){ s, 0.0 }; }");
+        outLine("    double v = s - a.hi; double lo = (a.hi - (s - v)) + (b.hi - v) + a.lo + b.lo;");
+        outLine("    double hi = s + lo; return (lt_dd){ hi, (s - hi) + lo };");
+        outLine("}");
+        outLine("LT_INLINE lt_dd lt_dd_mul(lt_dd a, lt_dd b) {");
+        outLine("    double p = a.hi * b.hi; if (!lt_isfinite_f64(p)) { return (lt_dd){ p, 0.0 }; }");
+        outLine("    double e = lt_fma(a.hi, b.hi, -p) + a.hi * b.lo + a.lo * b.hi;");
+        outLine("    double hi = p + e; return (lt_dd){ hi, (p - hi) + e };");
+        outLine("}");
+        outLine("LT_INLINE lt_dd lt_dd_div(lt_dd a, lt_dd b) {");
+        outLine("    double q1 = a.hi / b.hi; if (!lt_isfinite_f64(q1)) { return (lt_dd){ q1, 0.0 }; }");
+        outLine("    lt_dd r = lt_dd_add(a, lt_dd_mul((lt_dd){ -q1, 0.0 }, b));");
+        outLine("    double q2 = r.hi / b.hi; r = lt_dd_add(r, lt_dd_mul((lt_dd){ -q2, 0.0 }, b));");
+        outLine("    double q3 = r.hi / b.hi; lt_dd s12 = lt_dd_add((lt_dd){ q1, 0.0 }, (lt_dd){ q2, 0.0 });");
+        outLine("    return lt_dd_add(s12, (lt_dd){ q3, 0.0 });");
+        outLine("}");
+        outLine("LT_INLINE double lt_pow(double x, double y) {");
+        outLine("    if (y == 0.0 || x == 1.0) { return 1.0; }");
+        outLine("    if (lt_isnan_f64(x) || lt_isnan_f64(y)) { return lt_bits_to_f64(UINT64_C(0x7FF8000000000000)); }");
+        outLine("    bool y_is_int = lt_isfinite_f64(y) && y == lt_trunc(y);");
+        outLine("    bool y_is_odd = y_is_int && lt_fabs(y) < 9007199254740992.0 && (((uint64_t)lt_fabs(y)) & 1u) != 0u;");
+        outLine("    if (x == 0.0) { double inf = lt_bits_to_f64(UINT64_C(0x7FF0000000000000)); return y < 0.0 ? ((lt_signbit_f64(x) && y_is_odd) ? -inf : inf) : ((lt_signbit_f64(x) && y_is_odd) ? -0.0 : 0.0); }");
+        outLine("    if (lt_isinf_f64(y)) { double ax = lt_fabs(x); if (ax == 1.0) { return 1.0; } return ((ax > 1.0) == (y > 0.0)) ? lt_bits_to_f64(UINT64_C(0x7FF0000000000000)) : 0.0; }");
+        outLine("    if (lt_isinf_f64(x)) { bool neg = lt_signbit_f64(x) && y_is_odd; double inf = lt_bits_to_f64(UINT64_C(0x7FF0000000000000)); return (y > 0.0) ? (neg ? -inf : inf) : (neg ? -0.0 : 0.0); }");
+        outLine("    if (y_is_int && lt_fabs(y) <= 4503599627370496.0) {");
+        outLine("        uint64_t n = (uint64_t)lt_fabs(y);");
+        outLine("        lt_dd base = y < 0.0 ? lt_dd_div((lt_dd){ 1.0, 0.0 }, (lt_dd){ x, 0.0 }) : (lt_dd){ x, 0.0 };");
+        outLine("        lt_dd acc = { 1.0, 0.0 };");
+        outLine("        while (n > 0u) { if ((n & 1u) != 0u) { acc = lt_dd_mul(acc, base); } n >>= 1; if (n > 0u) { base = lt_dd_mul(base, base); } }");
+        outLine("        return acc.hi + acc.lo;");
+        outLine("    }");
+        outLine("    if (x < 0.0) { return lt_bits_to_f64(UINT64_C(0x7FF8000000000000)); }");
+        outLine("    int k = 0; double m = lt_frexp(x, &k); if (m < 0.7071067811865475) { m *= 2.0; k -= 1; }");
+        outLine("    lt_dd u = lt_dd_div((lt_dd){ m - 1.0, 0.0 }, (lt_dd){ m + 1.0, 0.0 });");
+        outLine("    lt_dd u2 = lt_dd_mul(u, u); lt_dd pwr = u; lt_dd sum = u;");
+        outLine("    for (int j = 1; j <= 14; j += 1) { pwr = lt_dd_mul(pwr, u2); sum = lt_dd_add(sum, lt_dd_div(pwr, (lt_dd){ (double)(2 * j + 1), 0.0 })); }");
+        outLine("    sum.hi *= 2.0; sum.lo *= 2.0;");
+        outLine("    lt_dd ln2 = { lt_bits_to_f64(UINT64_C(0x3FE62E42FEFA39EF)), 2.31904681384629955842e-17 };");
+        outLine("    lt_dd lnx = lt_dd_add(sum, lt_dd_mul((lt_dd){ (double)k, 0.0 }, ln2));");
+        outLine("    lt_dd z = lt_dd_mul((lt_dd){ y, 0.0 }, lnx);");
+        outLine("    if (z.hi > 709.782712893384) { return lt_bits_to_f64(UINT64_C(0x7FF0000000000000)); }");
+        outLine("    if (z.hi < -745.1332191019412) { return 0.0; }");
+        outLine("    double kf = lt_floor(z.hi * 1.4426950408889634 + 0.5);");
+        outLine("    lt_dd r = lt_dd_add(z, lt_dd_mul((lt_dd){ -kf, 0.0 }, ln2));");
+        outLine("    lt_dd term = { 1.0, 0.0 }; lt_dd acc = { 1.0, 0.0 };");
+        outLine("    for (int j = 1; j <= 18; j += 1) { term = lt_dd_div(lt_dd_mul(term, r), (lt_dd){ (double)j, 0.0 }); acc = lt_dd_add(acc, term); }");
+        outLine("    return lt_ldexp(acc.hi + acc.lo, (int)kf);");
+        outLine("}");
+    }
+    if needSin {
+        outLine("LT_INLINE double lt_sin(double x) {");
+        outLine("    if (!lt_isfinite_f64(x)) { return lt_bits_to_f64(UINT64_C(0x7FF8000000000000)); }");
+        outLine("    double qf = lt_floor(x * 0.6366197723675814 + 0.5); int q = (int)((int64_t)qf & 3);");
+        outLine("    double r = ((x - qf * 1.5707963267341256) - qf * 6.077100506506192e-11); double r2 = r * r;");
+        outLine("    double s = r * (1.0 + r2 * (-1.0 / 6.0 + r2 * (1.0 / 120.0 + r2 * (-1.0 / 5040.0 + r2 * (1.0 / 362880.0 + r2 * (-1.0 / 39916800.0 + r2 * (1.0 / 6227020800.0 - r2 / 1307674368000.0)))))));");
+        outLine("    double c = 1.0 + r2 * (-0.5 + r2 * (1.0 / 24.0 + r2 * (-1.0 / 720.0 + r2 * (1.0 / 40320.0 + r2 * (-1.0 / 3628800.0 + r2 * (1.0 / 479001600.0 - r2 / 87178291200.0))))));");
+        outLine("    return q == 0 ? s : q == 1 ? c : q == 2 ? -s : -c;");
+        outLine("}");
+    }
+    if needBigInt {
+        outLine("typedef struct { uint32_t d[144]; int n; } lt_bi;");
+        outLine("LT_INLINE void lt_bi_trim(lt_bi *a) { while (a->n > 0 && a->d[a->n - 1] == 0u) { a->n -= 1; } }");
+        outLine("LT_INLINE void lt_bi_set_u64(lt_bi *a, uint64_t v) { a->d[0] = (uint32_t)(v & UINT32_C(0xFFFFFFFF)); a->d[1] = (uint32_t)(v >> 32); a->n = a->d[1] != 0u ? 2 : (a->d[0] != 0u ? 1 : 0); }");
+        outLine("LT_INLINE int lt_bi_cmp(const lt_bi *a, const lt_bi *b) {");
+        outLine("    if (a->n != b->n) { return a->n > b->n ? 1 : -1; }");
+        outLine("    for (int i = a->n - 1; i >= 0; i -= 1) { if (a->d[i] != b->d[i]) { return a->d[i] > b->d[i] ? 1 : -1; } }");
+        outLine("    return 0;");
+        outLine("}");
+        outLine("LT_INLINE void lt_bi_add(lt_bi *a, const lt_bi *b) {");
+        outLine("    uint64_t carry = 0u; int maxn = a->n > b->n ? a->n : b->n;");
+        outLine("    for (int i = 0; i < maxn || carry != 0u; i += 1) { if (i >= 144) { break; } uint64_t va = i < a->n ? a->d[i] : 0u, vb = i < b->n ? b->d[i] : 0u, sum = va + vb + carry; a->d[i] = (uint32_t)sum; carry = sum >> 32; if (i >= a->n) { a->n = i + 1; } }");
+        outLine("    lt_bi_trim(a);");
+        outLine("}");
+        outLine("LT_INLINE void lt_bi_sub(lt_bi *a, const lt_bi *b) {");
+        outLine("    uint64_t borrow = 0u;");
+        outLine("    for (int i = 0; i < a->n; i += 1) { uint64_t va = a->d[i], vb = (i < b->n ? (uint64_t)b->d[i] : 0u) + borrow; if (va >= vb) { a->d[i] = (uint32_t)(va - vb); borrow = 0u; } else { a->d[i] = (uint32_t)((UINT64_C(1) << 32) + va - vb); borrow = 1u; } }");
+        outLine("    lt_bi_trim(a);");
+        outLine("}");
+        outLine("LT_INLINE void lt_bi_mul_u32(lt_bi *a, uint32_t m, uint32_t add) {");
+        outLine("    uint64_t carry = add;");
+        outLine("    for (int i = 0; i < a->n; i += 1) { uint64_t prod = (uint64_t)a->d[i] * m + carry; a->d[i] = (uint32_t)prod; carry = prod >> 32; }");
+        outLine("    if (carry != 0u && a->n < 144) { a->d[a->n++] = (uint32_t)carry; }");
+        outLine("    lt_bi_trim(a);");
+        outLine("}");
+        outLine("LT_INLINE void lt_bi_shl(lt_bi *a, int shift) {");
+        outLine("    if (a->n == 0 || shift <= 0) { return; }");
+        outLine("    int ws = shift / 32, bs = shift % 32;");
+        outLine("    if (ws > 0) { int lim = a->n + ws < 144 ? a->n : 144 - ws; for (int i = lim - 1; i >= 0; i -= 1) { a->d[i + ws] = a->d[i]; } for (int i = 0; i < ws && i < 144; i += 1) { a->d[i] = 0u; } a->n = a->n + ws <= 144 ? a->n + ws : 144; }");
+        outLine("    if (bs > 0) { uint32_t carry = 0u; for (int i = ws; i < a->n; i += 1) { uint32_t cur = a->d[i]; a->d[i] = (cur << bs) | carry; carry = cur >> (32 - bs); } if (carry != 0u && a->n < 144) { a->d[a->n++] = carry; } }");
+        outLine("    lt_bi_trim(a);");
+        outLine("}");
+        outLine("LT_INLINE void lt_bi_mul_pow5(lt_bi *a, int p) {");
+        outLine("    while (p >= 13) { lt_bi_mul_u32(a, UINT32_C(1220703125), 0u); p -= 13; }");
+        outLine("    if (p > 0) { uint32_t m = 1u; for (int i = 0; i < p; i += 1) { m *= 5u; } lt_bi_mul_u32(a, m, 0u); }");
+        outLine("}");
+        outLine("LT_INLINE int lt_bi_bitlen(const lt_bi *a) {");
+        outLine("    if (a->n == 0) { return 0; }");
+        outLine("    uint32_t top = a->d[a->n - 1]; int b = 0; while (top > 0u) { top >>= 1; b += 1; } return (a->n - 1) * 32 + b;");
+        outLine("}");
+    }
+    if needFloatParse {
+        outLine("LT_INLINE double lt_str_to_ieee(const char *s, const char **end_out, bool is_f32) {");
+        outLine("    const char *p = s;");
+        outLine("    while (*p == ' ' || *p == '\\t' || *p == '\\n' || *p == '\\r' || *p == '\\f' || *p == '\\v') { p += 1; }");
+        outLine("    bool neg = false; if (*p == '-') { neg = true; p += 1; } else if (*p == '+') { p += 1; }");
+        outLine("    char digs[780]; int ndig = 0; bool seen_digit = false, seen_nonzero = false, sticky = false; int exp10 = 0;");
+        outLine("    while (*p >= '0' && *p <= '9') { seen_digit = true; if (*p != '0' || seen_nonzero) { seen_nonzero = true; if (ndig < 768) { digs[ndig++] = *p; } else { if (*p != '0') { sticky = true; } exp10 += 1; } } p += 1; }");
+        outLine("    if (*p == '.') { p += 1; while (*p >= '0' && *p <= '9') { seen_digit = true; if (*p != '0' || seen_nonzero) { seen_nonzero = true; if (ndig < 768) { digs[ndig++] = *p; exp10 -= 1; } else if (*p != '0') { sticky = true; } } else { if (exp10 > -100000) { exp10 -= 1; } } p += 1; } }");
+        outLine("    if (!seen_digit) { if (end_out) { *end_out = s; } return 0.0; }");
+        outLine("    if (*p == 'e' || *p == 'E') {");
+        outLine("        const char *ep = p + 1; bool eneg = false; if (*ep == '-') { eneg = true; ep += 1; } else if (*ep == '+') { ep += 1; }");
+        outLine("        if (*ep >= '0' && *ep <= '9') {");
+        outLine("            int64_t ev = 0; while (*ep >= '0' && *ep <= '9') { if (ev < 1000000) { ev = ev * 10 + (*ep - '0'); } ep += 1; }");
+        outLine("            if (eneg) { ev = -ev; }");
+        outLine("            if (exp10 + ev > 10000) { exp10 = 10000; } else if (exp10 + ev < -10000) { exp10 = -10000; } else { exp10 = (int)(exp10 + ev); }");
+        outLine("            p = ep;");
+        outLine("        }");
+        outLine("    }");
+        outLine("    if (end_out) { *end_out = p; }");
+        outLine("    while (ndig > 0 && digs[ndig - 1] == '0') { ndig -= 1; exp10 += 1; }");
+        outLine("    if (ndig == 0) { return neg ? -0.0 : 0.0; }");
+        outLine("    int total_exp = exp10 + ndig - 1;");
+        outLine("    if (total_exp > (is_f32 ? 40 : 310)) { return is_f32 ? (double)lt_bits_to_f32((neg ? UINT32_C(0x80000000) : UINT32_C(0)) | UINT32_C(0x7F800000)) : lt_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | UINT64_C(0x7FF0000000000000)); }");
+        outLine("    if (total_exp < (is_f32 ? -50 : -330)) { return neg ? -0.0 : 0.0; }");
+        outLine("    if (!is_f32 && !sticky && ndig <= 15 && exp10 >= -22 && exp10 <= 22) {");
+        outLine("        static const double pow10_tbl[23] = { 1e0,1e1,1e2,1e3,1e4,1e5,1e6,1e7,1e8,1e9,1e10,1e11,1e12,1e13,1e14,1e15,1e16,1e17,1e18,1e19,1e20,1e21,1e22 };");
+        outLine("        uint64_t iv = 0u; for (int i = 0; i < ndig; i += 1) { iv = iv * UINT64_C(10) + (uint64_t)(digs[i] - '0'); }");
+        outLine("        double dv = (double)iv;");
+        outLine("        if (exp10 > 0) { dv *= pow10_tbl[exp10]; } else if (exp10 < 0) { dv /= pow10_tbl[-exp10]; }");
+        outLine("        return neg ? -dv : dv;");
+        outLine("    }");
+        outLine("    if (sticky && ndig == 768) { digs[767] |= 1; }");
+        outLine("    lt_bi num, den; lt_bi_set_u64(&num, 0u); lt_bi_set_u64(&den, 1u);");
+        outLine("    int i = 0; while (i < ndig) { int clen = ndig - i >= 9 ? 9 : ndig - i; uint32_t mul = 1u, val = 0u; for (int c = 0; c < clen; c += 1) { mul *= 10u; val = val * 10u + (uint32_t)(digs[i + c] - '0'); } lt_bi_mul_u32(&num, mul, val); i += clen; }");
+        outLine("    int n2 = 0, d2 = 0;");
+        outLine("    if (exp10 >= 0) { lt_bi_mul_pow5(&num, exp10); n2 = exp10; } else { lt_bi_mul_pow5(&den, -exp10); d2 = -exp10; }");
+        outLine("    int prec = is_f32 ? 24 : 53, min_e = is_f32 ? -149 : -1074, max_e = is_f32 ? 127 : 1023;");
+        outLine("    int e_est = (lt_bi_bitlen(&num) + n2) - (lt_bi_bitlen(&den) + d2) - (prec - 1);");
+        outLine("    int e2 = e_est < min_e ? min_e : e_est;");
+        outLine("    int net_shift = n2 - d2 - e2; if (net_shift >= 0) { lt_bi_shl(&num, net_shift); } else { lt_bi_shl(&den, -net_shift); }");
+        outLine("    if (e_est >= min_e) {");
+        outLine("        lt_bi low_b = den; lt_bi_shl(&low_b, prec - 1); lt_bi high_b = den; lt_bi_shl(&high_b, prec);");
+        outLine("        while (lt_bi_cmp(&num, &high_b) >= 0) { e2 += 1; lt_bi_shl(&den, 1); lt_bi_shl(&low_b, 1); lt_bi_shl(&high_b, 1); }");
+        outLine("        while (e2 > min_e && lt_bi_cmp(&num, &low_b) < 0) { e2 -= 1; lt_bi_shl(&num, 1); }");
+        outLine("    } else {");
+        outLine("        lt_bi high_b = den; lt_bi_shl(&high_b, prec - 1);");
+        outLine("        while (lt_bi_cmp(&num, &high_b) >= 0) { lt_bi next_b = high_b; lt_bi_shl(&next_b, 1); if (lt_bi_cmp(&num, &next_b) >= 0) { e2 += 1; lt_bi_shl(&den, 1); high_b = next_b; } else { break; } }");
+        outLine("    }");
+        outLine("    if (e2 + (prec - 1) > max_e) { return is_f32 ? (double)lt_bits_to_f32((neg ? UINT32_C(0x80000000) : UINT32_C(0)) | UINT32_C(0x7F800000)) : lt_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | UINT64_C(0x7FF0000000000000)); }");
+        outLine("    uint64_t q = 0u;");
+        outLine("    for (int bit = prec - 1; bit >= 0; bit -= 1) { lt_bi shifted = den; lt_bi_shl(&shifted, bit); if (lt_bi_cmp(&num, &shifted) >= 0) { lt_bi_sub(&num, &shifted); q |= UINT64_C(1) << bit; } }");
+        outLine("    lt_bi r2 = num; lt_bi_shl(&r2, 1); int cmp = lt_bi_cmp(&r2, &den);");
+        outLine("    if (cmp > 0 || (cmp == 0 && (q & 1u) != 0u)) { q += 1u; if (q == (UINT64_C(1) << prec)) { q >>= 1; e2 += 1; } }");
+        outLine("    if (is_f32) {");
+        outLine("        int32_t b32 = (q >> 23) == 0u ? 0 : (e2 + 23 + 127);");
+        outLine("        if (b32 >= 255) { return (double)lt_bits_to_f32((neg ? UINT32_C(0x80000000) : UINT32_C(0)) | UINT32_C(0x7F800000)); }");
+        outLine("        return (double)lt_bits_to_f32((neg ? UINT32_C(0x80000000) : UINT32_C(0)) | ((uint32_t)b32 << 23) | ((uint32_t)q & UINT32_C(0x007FFFFF)));");
+        outLine("    }");
+        outLine("    int32_t b64 = (q >> 52) == 0u ? 0 : (e2 + 52 + 1023);");
+        outLine("    if (b64 >= 2047) { return lt_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | UINT64_C(0x7FF0000000000000)); }");
+        outLine("    return lt_bits_to_f64((neg ? UINT64_C(0x8000000000000000) : UINT64_C(0)) | ((uint64_t)b64 << 52) | (q & UINT64_C(0x000FFFFFFFFFFFFF)));");
+        outLine("}");
+        outLine("LT_INLINE double lt_str_to_f64(const char *s, const char **end_out) { return lt_str_to_ieee(s, end_out, false); }");
+        outLine("LT_INLINE float lt_str_to_f32(const char *s, const char **end_out) { return (float)lt_str_to_ieee(s, end_out, true); }");
+    }
+    if floatLiterals { outLine("static double lt_float_literal(const char *text) { return lt_str_to_f64(text, NULL); }"); }
+    if float32Literals { outLine("static float lt_float32_literal(const char *text) { return lt_str_to_f32(text, NULL); }"); }
+    if needFloatOut { emitFloatOutputHelpers(floatOutput); }
     if hasReportError { outLine("static void lt_report_error(lt_str text) { fprintf(stderr, \"%s\\n\", lt_text_cstr(text)); }"); }
     if usesRuntimeCtx {
         outLine("#ifndef LT_UNLIKELY");

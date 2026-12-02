@@ -15,7 +15,7 @@
       "name": "decimal-literal",
       "source": "001-001-decimal-literal.lts",
       "ts": "sha256:d3add4a9b4d5a49c3178f2563289370dacec920077be4d1a6bd721a417dea865",
-      "c": "sha256:c937a9ea827c2876d28bcb9b88663be3c7feca4bb5a2ac5aeb0cb3d26d174907"
+      "c": "sha256:dae7f261d7c0ee9eb10f4c557e729a29d105b5e7fab8a2fab42befc14329c638"
     },
     {
       "name": "empty-source",
@@ -27,7 +27,7 @@
       "name": "exponent-literal",
       "source": "001-001-exponent-literal.lts",
       "ts": "sha256:3a63fd1a3c32e0dd02f3dba8a4d98b0f963af8aa2cc88d69503c934b998416f1",
-      "c": "sha256:5b0a436dd924259f42fe5a375e898af27e980026386f4a82d9bc1b5309075f72"
+      "c": "sha256:aa46b77f0baf03fb164fab33f6652c15106cf6e5d9b8bad3db64a65d17117eb3"
     },
     {
       "name": "output-line-empty-arguments",
