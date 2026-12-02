@@ -13,6 +13,7 @@ v2Parse := import "lite/compiler/v2/parser";
 v2Check := import "lite/compiler/v2/check";
 v2Lmir := import "lite/compiler/v2/lmir";
 v2Lower := import "lite/compiler/v2/lower";
+v2Lsp := import "lite/compiler/v2/lsp";
 { Bool } := import "type/bool";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
@@ -53,6 +54,18 @@ parseQueryLineCol := fn(raw: String): (ok: Bool, line: Int, column: Int) {
     (ok = true, line = lNum, column = cNum)
 };
 
+parseRenameSpec := fn(raw: String): (ok: Bool, line: Int, column: Int, newName: String) {
+    c1 := raw.indexOf(":", 0);
+    if c1 <= 0 { return (ok = false, line = 0, column = 0, newName = ""); }
+    c2 := raw.indexOf(":", c1 + 1);
+    if c2 <= c1 + 1 or c2 + 1 >= raw.length() { return (ok = false, line = 0, column = 0, newName = ""); }
+    lc := parseQueryLineCol(raw.slice(0, c2));
+    if not lc.ok { return (ok = false, line = 0, column = 0, newName = ""); }
+    newNm := raw.slice(c2 + 1, raw.length());
+    if newNm == "" { return (ok = false, line = 0, column = 0, newName = ""); }
+    (ok = true, line = lc.line, column = lc.column, newName = newNm)
+};
+
 run := fn(rawArgs: List<String>): Unit {
     project.handleVersionFlag(rawArgs, "checker", "check");
     mut args: List<String> = rawArgs;
@@ -61,7 +74,9 @@ run := fn(rawArgs: List<String>): Unit {
     var queryMode := "";
     var queryLine := 0;
     var queryCol := 0;
+    var renameNewName := "";
     var readStdin := false;
+    var lspMode := false;
     var frontendMode := "v1";
     var dumpTokens := false;
     var dumpAst := false;
@@ -74,6 +89,8 @@ run := fn(rawArgs: List<String>): Unit {
                 mut positional.pushBack(mut args.popFront());
             }
             break;
+        } else if arg == "--lsp" {
+            lspMode = true;
         } else if arg == "--stdin" {
             readStdin = true;
         } else if arg == "--dump-tokens" {
@@ -92,9 +109,9 @@ run := fn(rawArgs: List<String>): Unit {
             frontendMode = mut args.popFront();
         } else if arg.startsWithAt(0, "--frontend=") {
             frontendMode = arg.slice(11, arg.length());
-        } else if arg == "--complete" or arg == "--definition" {
+        } else if arg == "--complete" or arg == "--definition" or arg == "--hover" {
             if args.length() == 0 or args[0] == "--" {
-                io.errorLine("Usage: ./bin/lite check [--complete LINE:COL|--definition LINE:COL] [--stdin] [--builtin-mode SPEC]... file.lts");
+                io.errorLine("Usage: ./bin/lite check [--complete LINE:COL|--definition LINE:COL|--hover LINE:COL] [--stdin] [--builtin-mode SPEC]... file.lts");
                 io.exit(2);
             }
             parsedLc := parseQueryLineCol(mut args.popFront());
@@ -102,20 +119,45 @@ run := fn(rawArgs: List<String>): Unit {
                 io.errorLine("lite check: invalid LINE:COL for " + arg);
                 io.exit(2);
             }
-            queryMode = if arg == "--complete" { "complete" } else { "definition" };
+            queryMode = if arg == "--complete" { "complete" } else if arg == "--hover" { "hover" } else { "definition" };
             queryLine = parsedLc.line;
             queryCol = parsedLc.column;
-        } else if arg.startsWithAt(0, "--complete=") or arg.startsWithAt(0, "--definition=") {
+        } else if arg.startsWithAt(0, "--complete=") or arg.startsWithAt(0, "--definition=") or arg.startsWithAt(0, "--hover=") {
             isComp := arg.startsWithAt(0, "--complete=");
-            specVal := if isComp { arg.slice(11, arg.length()) } else { arg.slice(13, arg.length()) };
+            isHov := arg.startsWithAt(0, "--hover=");
+            specVal := if isComp { arg.slice(11, arg.length()) } else if isHov { arg.slice(8, arg.length()) } else { arg.slice(13, arg.length()) };
             parsedLc := parseQueryLineCol(specVal);
             if not parsedLc.ok {
                 io.errorLine("lite check: invalid LINE:COL in " + arg);
                 io.exit(2);
             }
-            queryMode = if isComp { "complete" } else { "definition" };
+            queryMode = if isComp { "complete" } else if isHov { "hover" } else { "definition" };
             queryLine = parsedLc.line;
             queryCol = parsedLc.column;
+        } else if arg == "--rename" {
+            if args.length() == 0 or args[0] == "--" {
+                io.errorLine("Usage: ./bin/lite check --frontend=v2 --rename LINE:COL:NEWNAME file.lts");
+                io.exit(2);
+            }
+            rnSpec := parseRenameSpec(mut args.popFront());
+            if not rnSpec.ok {
+                io.errorLine("lite check: invalid LINE:COL:NEWNAME for --rename");
+                io.exit(2);
+            }
+            queryMode = "rename";
+            queryLine = rnSpec.line;
+            queryCol = rnSpec.column;
+            renameNewName = rnSpec.newName;
+        } else if arg.startsWithAt(0, "--rename=") {
+            rnSpec := parseRenameSpec(arg.slice(9, arg.length()));
+            if not rnSpec.ok {
+                io.errorLine("lite check: invalid LINE:COL:NEWNAME in " + arg);
+                io.exit(2);
+            }
+            queryMode = "rename";
+            queryLine = rnSpec.line;
+            queryCol = rnSpec.column;
+            renameNewName = rnSpec.newName;
         } else if arg == "--builtin-mode" or arg == "--builtin-replace" or arg == "--default-int" or arg == "--default-float" {
             if args.length() == 0 or args[0] == "--" {
                 io.errorLine("Usage: ./bin/lite check [--builtin-mode SPEC] [--builtin-replace SPEC]... file.lts");
@@ -128,6 +170,15 @@ run := fn(rawArgs: List<String>): Unit {
         } else {
             mut positional.pushBack(arg);
         }
+    }
+    if lspMode {
+        root := project.findRepoRoot();
+        if root == "" {
+            io.errorLine("lite lsp: could not locate LiteScript repository root");
+            io.exit(1);
+        }
+        v2Lsp.runStdioServer(root);
+        io.exit(0);
     }
     if positional.length() =!= 1 {
         io.errorLine("Usage: ./bin/lite check [--builtin-mode SPEC]... file.lts");
@@ -180,12 +231,30 @@ run := fn(rawArgs: List<String>): Unit {
             io.exit(if m.ok { 0 } else { 2 });
         }
         var mut sess := v2Check.newCheckSession(root);
+        var srcText := "";
         if readStdin {
-            v2Check.setVirtualFile(mut sess, target, io.inputAll());
-        } else if not fs.readText(target).ok {
+            srcText = io.inputAll("");
+            v2Check.setVirtualFile(mut sess, target, srcText);
+        } else {
             srcRead := fs.readText(target);
-            io.errorLine("lite check: " + srcRead.error);
-            io.exit(1);
+            if not srcRead.ok {
+                io.errorLine("lite check: " + srcRead.error);
+                io.exit(1);
+            }
+            srcText = srcRead.text;
+        }
+        if queryMode =!= "" {
+            outJson := if queryMode == "complete" {
+                v2Lsp.completionsJson(v2Lsp.completeAt(mut sess, target, srcText, queryLine, queryCol))
+            } else if queryMode == "hover" {
+                v2Lsp.hoverJson(v2Lsp.hoverAt(mut sess, target, srcText, queryLine, queryCol))
+            } else if queryMode == "rename" {
+                v2Lsp.renameJson(v2Lsp.renameAt(mut sess, target, srcText, queryLine, queryCol, renameNewName))
+            } else {
+                v2Lsp.definitionJson(v2Lsp.definitionAt(mut sess, target, srcText, queryLine, queryCol))
+            };
+            io.outputLine(outJson);
+            io.exit(0);
         }
         if dumpLmir {
             prof := if targetProfile == "native64" { v2Lower.native64Profile() } else { v2Lower.wasm32Profile() };

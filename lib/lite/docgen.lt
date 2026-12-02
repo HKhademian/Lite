@@ -1,9 +1,12 @@
-/** Module API documentation extractor across `lib/core`, `lib/math`, `lib/ds`, `lib/data`, `lib/gfx`, `lib/media`, and `lib/lite`. */
+/** Module API documentation extractor powered by `v2/lexer` + `v2/parser` across `lib/`. */
 
 fs := import "core/file";
 path := import "core/path";
 json := import "data/json";
 { TextBuilder } := import "core/text-builder";
+v2Lex := import "./compiler/v2/lexer";
+v2Ast := import "./compiler/v2/ast";
+v2Parse := import "./compiler/v2/parser";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -51,7 +54,7 @@ cleanDocComment := fn(rawComment: String): String {
     cleanedLines.join("\n").trim()
 };
 
-/** Normalizes internal line breaks and repeated whitespace in a extracted signature string. */
+/** Normalizes internal line breaks and repeated whitespace in an extracted signature string. */
 normalizeSignature := fn(raw: String): String {
     size := raw.length();
     mut out: TextBuilder;
@@ -77,153 +80,26 @@ normalizeSignature := fn(raw: String): String {
     out.build().trim()
 };
 
-skipBlockComment := fn(source: String, start: Int, startLine: Int): (next: Int, nextLine: Int, raw: String) {
-    size := source.length();
-    var pos := start + 2;
-    var line := startLine;
-    var depth := 1;
-    loop pos < size and depth > 0 {
-        if pos + 1 < size and source.at(pos) == "/" and source.at(pos + 1) == "*" {
-            depth += 1;
-            pos += 2;
-        } else if pos + 1 < size and source.at(pos) == "*" and source.at(pos + 1) == "/" {
-            depth -= 1;
-            pos += 2;
-        } else {
-            if source.at(pos) == "\n" { line += 1; }
-            pos += 1;
+/** Formats an alias target type from `m.types[typeId]`, or `""` for non-nominal targets. */
+formatAliasTarget := fn(m: v2Ast.ModuleAst, typeId: Int): String {
+    if typeId < 0 or typeId >= m.types.length() { return ""; }
+    tn := m.types[typeId];
+    match tn.kind {
+        .Name {
+            if tn.name == "fn" { return ""; }
+            return tn.name;
         }
-    }
-    (next = pos, nextLine = line, raw = source.slice(start, pos))
-};
-
-skipStringLiteral := fn(source: String, start: Int, startLine: Int): (next: Int, nextLine: Int) {
-    size := source.length();
-    var pos := start + 1;
-    var line := startLine;
-    loop pos < size {
-        ch := source.at(pos);
-        if ch == "\\" and pos + 1 < size {
-            if source.at(pos + 1) == "\n" { line += 1; }
-            pos += 2;
-        } else if ch == "\"" {
-            return (next = pos + 1, nextLine = line);
-        } else {
-            if ch == "\n" { line += 1; }
-            pos += 1;
+        .Qualified {
+            lhs := self(m, tn.targetId);
+            if lhs == "" { return tn.name; }
+            return lhs + "." + tn.name;
         }
-    }
-    (next = pos, nextLine = line)
-};
-
-skipLineComment := fn(source: String, start: Int): Int {
-    nl := source.indexOf("\n", start);
-    if nl < 0 { source.length() } else { nl }
-};
-
-skipInlineTrivia := fn(source: String, start: Int, startLine: Int): (next: Int, nextLine: Int) {
-    size := source.length();
-    var pos := start;
-    var line := startLine;
-    loop pos < size {
-        ch := source.at(pos);
-        if ch.isWhitespace() {
-            if ch == "\n" { line += 1; }
-            pos += 1;
-        } else if pos + 1 < size and ch == "/" and source.at(pos + 1) == "/" {
-            pos = skipLineComment(source, pos);
-        } else if pos + 1 < size and ch == "/" and source.at(pos + 1) == "*" {
-            skipped := skipBlockComment(source, pos, line);
-            pos = skipped.next;
-            line = skipped.nextLine;
-        } else {
-            break;
+        .Generic {
+            return self(m, tn.targetId);
         }
-    }
-    (next = pos, nextLine = line)
-};
-
-/** Scans one balanced `<...>` type-parameter or argument list starting at `start`, returning `(ok, next, nextLine)`. */
-scanBalancedAnglePart := fn(source: String, start: Int, startLine: Int): (ok: Bool, next: Int, nextLine: Int) {
-    size := source.length();
-    if start >= size or source.at(start) =!= "<" {
-        return (ok = false, next = start, nextLine = startLine);
-    }
-    var pDepth := 0;
-    var pPos := start;
-    var pLine := startLine;
-    loop pPos < size {
-        pc := source.at(pPos);
-        if pc == "<" {
-            pDepth += 1;
-            pPos += 1;
-        } else if pc == ">" {
-            pDepth -= 1;
-            pPos += 1;
-            if pDepth == 0 {
-                return (ok = true, next = pPos, nextLine = pLine);
-            }
-        } else {
-            if pc == "\n" { pLine += 1; }
-            pPos += 1;
-        }
-    }
-    (ok = false, next = start, nextLine = startLine)
-};
-
-/** Extracts an unparameterized dotted target name when `normRhs` is a named `alias` target, or `""`. */
-extractAliasTargetName := fn(normRhs: String): String {
-    if not normRhs.wordAt(0, "alias") { return ""; }
-    size := normRhs.length();
-    var pos := 5;
-    loop pos < size and normRhs.at(pos).isWhitespace() { pos += 1; }
-    if pos < size and normRhs.at(pos) == "<" {
-        ang := scanBalancedAnglePart(normRhs, pos, 1);
-        if not ang.ok { return ""; }
-        pos = ang.next;
-        loop pos < size and normRhs.at(pos).isWhitespace() { pos += 1; }
-    }
-    if pos >= size or not normRhs.at(pos).isNameStart() { return ""; }
-    mut segs: List<String> = [];
-    loop pos < size {
-        segStart := pos;
-        segEnd := normRhs.skipName(segStart);
-        if segEnd <= segStart { return ""; }
-        mut segs.pushBack(normRhs.slice(segStart, segEnd));
-        pos = segEnd;
-        loop pos < size and normRhs.at(pos).isWhitespace() { pos += 1; }
-        if pos < size and normRhs.at(pos) == "<" {
-            ang2 := scanBalancedAnglePart(normRhs, pos, 1);
-            if not ang2.ok { return ""; }
-            pos = ang2.next;
-            loop pos < size and normRhs.at(pos).isWhitespace() { pos += 1; }
-        }
-        if pos < size and normRhs.at(pos) == "." {
-            pos += 1;
-            loop pos < size and normRhs.at(pos).isWhitespace() { pos += 1; }
-            if pos >= size or not normRhs.at(pos).isNameStart() { return ""; }
-        } else {
-            break;
-        }
-    }
-    if pos < size or segs.length() == 0 { return ""; }
-    first := segs[0];
-    if first == "fn" { return ""; }
-    segs.join(".")
-};
-
-/** A named first parameter with explicit Self or mut Self is a value receiver. */
-firstParameterIsReceiver := fn(source: String, paramsAt: Int, line: Int): Bool {
-    if paramsAt < 0 { return false; }
-    param := skipInlineTrivia(source, paramsAt + 1, line);
-    nameEnd := source.skipName(param.next);
-    colon := skipInlineTrivia(source, nameEnd, param.nextLine);
-    if nameEnd == param.next or not source.startsWithAt(colon.next, ":") { return false; }
-    annotation := skipInlineTrivia(source, colon.next + 1, colon.nextLine);
-    receiver := if source.wordAt(annotation.next, "mut") {
-        skipInlineTrivia(source, annotation.next + 3, annotation.nextLine)
-    } else { annotation };
-    source.wordAt(receiver.next, "Self")
+        _ { }
+    };
+    ""
 };
 
 /** Classifies a module namespace and name into `"universal"`, `"play"`, or `"cli"`. */
@@ -255,307 +131,205 @@ classifyEnvironment := fn(namespace: String, name: String): String {
     "universal"
 };
 
-/** Populates `namesOut` and `jsonsOut` with top-level `pub` symbol names and JSON entries from `source`, returning the module summary. */
-extractModuleSymbols := fn(source: String, namesOut: mut List<String>, jsonsOut: mut List<String>): String {
-    size := source.length();
-    var pos := 0;
-    var line := 1;
-    var braceDepth := 0;
-    var parenDepth := 0;
-    var sawCode := false;
-    var moduleSummary := "";
-    var pendingDoc := "";
+declHasAttr := fn(m: v2Ast.ModuleAst, d: v2Ast.DeclNode, name: String): Bool {
+    var i := 0;
+    loop i < d.attrCount {
+        if m.attrs[d.attrStart + i].name == name { return true; }
+        i = i + 1;
+    }
+    false
+};
 
-    loop pos < size {
-        ch := source.at(pos);
-        if ch.isWhitespace() {
-            if ch == "\n" { line += 1; }
-            pos += 1;
-        } else if ch == "\"" {
-            sawCode = true;
-            lit := skipStringLiteral(source, pos, line);
-            pos = lit.next;
-            line = lit.nextLine;
-        } else if pos + 1 < size and ch == "/" and source.at(pos + 1) == "/" {
-            pos = skipLineComment(source, pos);
-        } else if pos + 1 < size and ch == "/" and source.at(pos + 1) == "*" {
-            isDoc := pos + 2 < size and source.at(pos + 2) == "*" and (pos + 3 >= size or source.at(pos + 3) =!= "/");
-            blk := skipBlockComment(source, pos, line);
-            if braceDepth == 0 and parenDepth == 0 {
-                cleaned := cleanDocComment(blk.raw);
-                if not sawCode and moduleSummary == "" and not isDoc {
-                    moduleSummary = cleaned;
-                } else if not sawCode and moduleSummary == "" and isDoc {
-                    var wsPos := blk.next;
-                    loop wsPos < size and source.at(wsPos).isWhitespace() { wsPos += 1; }
-                    if wsPos < size and not source.wordAt(wsPos, "pub") {
-                        moduleSummary = cleaned;
-                    } else {
-                        pendingDoc = cleaned;
-                    }
-                } else if isDoc {
-                    pendingDoc = cleaned;
+firstParamIsSelf := fn(m: v2Ast.ModuleAst, d: v2Ast.DeclNode, tokens: List<v2Lex.Token>, openParenIdx: Int): Bool {
+    if d.initExprId >= 0 and d.initExprId < m.exprs.length() {
+        ex := m.exprs[d.initExprId];
+        if (ex.kind == v2Ast.ExprKind.FnLit or ex.kind == v2Ast.ExprKind.Lambda) and ex.paramCount > 0 {
+            p0 := m.params[ex.paramStart];
+            if not p0.isTypeParam and p0.typeId >= 0 and p0.typeId < m.types.length() {
+                pt := m.types[p0.typeId];
+                if pt.kind == v2Ast.TypeKind.SelfType { return true; }
+                if pt.kind == v2Ast.TypeKind.Mut and pt.targetId >= 0 and pt.targetId < m.types.length() and m.types[pt.targetId].kind == v2Ast.TypeKind.SelfType {
+                    return true;
                 }
             }
-            pos = blk.next;
-            line = blk.nextLine;
-        } else if braceDepth == 0 and parenDepth == 0 and source.wordAt(pos, "pub") {
-            sawCode = true;
-            declLine := line;
-            afterPub := skipInlineTrivia(source, pos + 3, line);
-            nameStart := afterPub.next;
-            nameEnd := source.skipName(nameStart);
-            var declName := source.slice(nameStart, nameEnd);
-            var afterName := skipInlineTrivia(source, nameEnd, afterPub.nextLine);
-            var ownerPatternPart := "";
-            if declName =!= "" and afterName.next < size and source.at(afterName.next) == "<" {
-                ang0 := scanBalancedAnglePart(source, afterName.next, afterName.nextLine);
-                if ang0.ok {
-                    ownerPatternPart = normalizeSignature(source.slice(afterName.next, ang0.next));
-                    afterName = skipInlineTrivia(source, ang0.next, ang0.nextLine);
-                }
-            }
-            var sigName := declName + ownerPatternPart;
-            loop declName =!= "" and afterName.next < size and source.at(afterName.next) == "." {
-                afterDot := skipInlineTrivia(source, afterName.next + 1, afterName.nextLine);
-                var opStart := afterDot.next;
-                var hasDollar := false;
-                if opStart < size and source.at(opStart) == "$" {
-                    hasDollar = true;
-                    opStart += 1;
-                }
-                opEnd := source.skipName(opStart);
-                if opEnd <= opStart { break; }
-                opPart := (if hasDollar { "$" } else { "" }) + source.slice(opStart, opEnd);
-                declName = declName + "." + opPart;
-                var segGenPart := "";
-                var afterSeg := skipInlineTrivia(source, opEnd, afterDot.nextLine);
-                if not hasDollar and afterSeg.next < size and source.at(afterSeg.next) == "<" {
-                    angSeg := scanBalancedAnglePart(source, afterSeg.next, afterSeg.nextLine);
-                    if angSeg.ok {
-                        segGenPart = normalizeSignature(source.slice(afterSeg.next, angSeg.next));
-                        afterSeg = skipInlineTrivia(source, angSeg.next, angSeg.nextLine);
-                    }
-                }
-                sigName = sigName + "." + opPart + segGenPart;
-                afterName = afterSeg;
-                if hasDollar { break; }
-            }
-            var typeAnnPart := "";
-            if declName =!= "" and afterName.next < size and source.at(afterName.next) == ":" and not source.startsWithAt(afterName.next, ":=") {
-                var tPos := afterName.next + 1;
-                var tLine := afterName.nextLine;
-                var tDepth := 0;
-                loop tPos < size {
-                    if tDepth == 0 and source.startsWithAt(tPos, ":=") { break; }
-                    tc := source.at(tPos);
-                    if tc == "(" or tc == "<" or tc == "[" {
-                        tDepth += 1;
-                    } else if (tc == ")" or tc == ">" or tc == "]") and tDepth > 0 {
-                        tDepth -= 1;
-                    } else if tc == ";" and tDepth == 0 {
-                        break;
-                    }
-                    if tc == "\n" { tLine += 1; }
-                    tPos += 1;
-                }
-                if source.startsWithAt(tPos, ":=") {
-                    typeAnnPart = ": " + normalizeSignature(source.slice(afterName.next + 1, tPos));
-                    afterName = (next = tPos, nextLine = tLine);
-                }
-            }
-            if declName =!= "" and source.startsWithAt(afterName.next, ":=") {
-                rhsProbe := skipInlineTrivia(source, afterName.next + 2, afterName.nextLine);
-                rhsStart := rhsProbe.next;
-                var scanPos := rhsStart;
-                var scanLine := rhsProbe.nextLine;
-                var scanParen := 0;
-                var genericDepth := 0;
-                var paramsAt := -1;
-                typeFunction := declName.contains(".") and source.wordAt(rhsStart, "fn");
-                var stoppedAt := "";
-                loop scanPos < size {
-                    sc := source.at(scanPos);
-                    if sc == "\"" {
-                        sLit := skipStringLiteral(source, scanPos, scanLine);
-                        scanPos = sLit.next;
-                        scanLine = sLit.nextLine;
-                    } else if scanPos + 1 < size and sc == "/" and source.at(scanPos + 1) == "/" {
-                        scanPos = skipLineComment(source, scanPos);
-                    } else if scanPos + 1 < size and sc == "/" and source.at(scanPos + 1) == "*" {
-                        sBlk := skipBlockComment(source, scanPos, scanLine);
-                        scanPos = sBlk.next;
-                        scanLine = sBlk.nextLine;
-                    } else if typeFunction and paramsAt < 0 and sc == "<" {
-                        genericDepth += 1;
-                        scanPos += 1;
-                    } else if typeFunction and paramsAt < 0 and sc == ">" and genericDepth > 0 {
-                        genericDepth -= 1;
-                        scanPos += 1;
-                    } else if sc == "(" {
-                        if typeFunction and paramsAt < 0 and genericDepth == 0 {
-                            paramsAt = scanPos;
-                        }
-                        scanParen += 1;
-                        scanPos += 1;
-                    } else if sc == ")" {
-                        if scanParen > 0 { scanParen -= 1; }
-                        scanPos += 1;
-                    } else if scanParen == 0 and (sc == "{" or sc == ";") {
-                        stoppedAt = sc;
-                        break;
-                    } else {
-                        if sc == "\n" { scanLine += 1; }
-                        scanPos += 1;
-                    }
-                }
-                rawRhs := source.slice(rhsStart, scanPos);
-                normRhs := normalizeSignature(rawRhs);
-                var kind := "const";
-                if normRhs.wordAt(0, "alias") or normRhs.wordAt(0, "distinct") or normRhs.wordAt(0, "record") or normRhs.wordAt(0, "enum") or normRhs.wordAt(0, "interface") {
-                    kind = "type";
-                } else if normRhs.wordAt(0, "fn") or normRhs.startsWithAt(0, "fn<") or normRhs.startsWithAt(0, "fn(") {
-                    kind = "fn";
-                }
-                isHost := (kind == "fn" and (normRhs.endsWith("#host") or stoppedAt == ";")) or
-                (kind == "type" and normRhs.endsWith("#host"));
-                functionKind := if kind =!= "fn" { "" }
-                else if not typeFunction { "module" }
-                else if firstParameterIsReceiver(source, paramsAt, rhsProbe.nextLine) { "instance" }
-                else { "static" };
-                aliasTarget := if kind == "type" { extractAliasTargetName(normRhs) } else { "" };
-                sig := "pub " + sigName + typeAnnPart + " := " + normRhs + (if stoppedAt == ";" { ";" } else { "" });
-                symJson := "{\"kind\":" + json.quoteString(kind) +
-                ",\"name\":" + json.quoteString(declName) +
-                ",\"signature\":" + json.quoteString(sig) +
-                ",\"isHostDeclaration\":" + (if isHost { "true" } else { "false" }) +
-                ",\"doc\":" + json.quoteString(pendingDoc) +
-                ",\"line\":" + declLine.toText() +
-                (if aliasTarget == "" { "" } else { ",\"aliasTarget\":" + json.quoteString(aliasTarget) }) +
-                (if functionKind == "" { "" } else { ",\"functionKind\":" + json.quoteString(functionKind) }) + "}";
-                mut namesOut.pushBack(declName);
-                mut jsonsOut.pushBack(symJson);
-                pendingDoc = "";
-                pos = scanPos;
-                line = scanLine;
-            } else {
-                pendingDoc = "";
-                pos = nameEnd;
-                line = afterName.nextLine;
-            }
-        } else {
-            sawCode = true;
-            if ch == "{" {
-                braceDepth += 1;
-            } else if ch == "}" {
-                if braceDepth > 0 { braceDepth -= 1; }
-                if braceDepth == 0 and parenDepth == 0 {
-                    pendingDoc = "";
-                }
-            } else if ch == "(" {
-                parenDepth += 1;
-            } else if ch == ")" {
-                if parenDepth > 0 { parenDepth -= 1; }
-            } else if ch == ";" and braceDepth == 0 and parenDepth == 0 {
-                pendingDoc = "";
-            }
-            if ch == "\n" { line += 1; }
-            pos += 1;
         }
+    }
+    /* Fallback to token inspection inside `(` for unparsed/complex parameter lists */
+    if openParenIdx >= 0 and openParenIdx + 3 < tokens.length() {
+        var i := openParenIdx + 1;
+        n := tokens.length();
+        loop i < n and tokens[i].text =!= ")" and tokens[i].text =!= "," {
+            if tokens[i].text == ":" {
+                var j := i + 1;
+                if j < n and tokens[j].text == "mut" { j += 1; }
+                if j < n and tokens[j].text == "Self" { return true; }
+                break;
+            }
+            i += 1;
+        }
+    }
+    false
+};
+
+extractAttachedDoc := fn(m: v2Ast.ModuleAst, tokIdx: Int, summaryIdx: Int): String {
+    if tokIdx < 0 or tokIdx >= m.tokens.length() { return ""; }
+    tok := m.tokens[tokIdx];
+    var doc := "";
+    var i := 0;
+    loop i < tok.commentCount {
+        cIdx := tok.firstComment + i;
+        if cIdx =!= summaryIdx and cIdx >= 0 and cIdx < m.comments.length() {
+            c := m.comments[cIdx];
+            if c.kind == v2Lex.CommentKind.Doc {
+                doc = cleanDocComment(c.text);
+            }
+        }
+        i += 1;
+    }
+    doc
+};
+
+/** Populates `namesOut` and `jsonsOut` with top-level `pub` symbol names and JSON entries using `v2/parser`, returning the module summary. */
+extractModuleSymbolsFromAst := fn(source: String, m: v2Ast.ModuleAst, namesOut: mut List<String>, jsonsOut: mut List<String>): String {
+    var moduleSummary := "";
+    var summaryIdx := -1;
+    if m.comments.length() > 0 and m.tokens.length() > 0 {
+        c0 := m.comments[0];
+        if c0.offset < m.tokens[0].offset {
+            if c0.kind == v2Lex.CommentKind.Block {
+                moduleSummary = cleanDocComment(c0.text);
+                summaryIdx = 0;
+            } else if c0.kind == v2Lex.CommentKind.Doc and m.tokens[0].text =!= "pub" {
+                moduleSummary = cleanDocComment(c0.text);
+                summaryIdx = 0;
+            }
+        }
+    }
+
+    tokens := m.tokens;
+    tCount := tokens.length();
+    loop m.topDecls as dId {
+        d := m.decls[dId];
+        if not d.isPub { continue; }
+        if d.kind == v2Ast.DeclKind.PubImport or d.kind == v2Ast.DeclKind.DestructureImport or
+        d.kind == v2Ast.DeclKind.Impl or d.kind == v2Ast.DeclKind.TopStmt or
+        d.kind == v2Ast.DeclKind.ComptimeBlock or d.kind == v2Ast.DeclKind.Error {
+            continue;
+        }
+        if d.name == "" or d.tokIdx < 0 or d.tokIdx >= tCount { continue; }
+
+        declLine := tokens[d.tokIdx].line;
+        declName := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
+        doc := extractAttachedDoc(m, d.tokIdx, summaryIdx);
+
+        var kind := "const";
+        if d.kind == v2Ast.DeclKind.Record or d.kind == v2Ast.DeclKind.Enum or
+        d.kind == v2Ast.DeclKind.Interface or d.kind == v2Ast.DeclKind.Alias or
+        d.kind == v2Ast.DeclKind.Distinct {
+            kind = "type";
+        } else if d.kind == v2Ast.DeclKind.Fn or d.kind == v2Ast.DeclKind.Property {
+            kind = "fn";
+        } else if d.kind == v2Ast.DeclKind.TypeMember and d.initExprId >= 0 and d.initExprId < m.exprs.length() {
+            ek := m.exprs[d.initExprId].kind;
+            if ek == v2Ast.ExprKind.FnLit or ek == v2Ast.ExprKind.Lambda {
+                kind = "fn";
+            }
+        }
+
+        /* Scan declaration tokens from `d.tokIdx` to `{` or `;` at top paren depth */
+        var ti := d.tokIdx;
+        endLim := if d.endTokIdx >= d.tokIdx and d.endTokIdx < tCount { d.endTokIdx } else { tCount - 1 };
+        var colonEqTok := -1;
+        var parenDepth := 0;
+        var sigStopTok := -1;
+        var stoppedAt := "";
+        var firstParenTok := -1;
+        loop ti <= endLim {
+            tk := tokens[ti];
+            if tk.kind == v2Lex.TokenKind.EOF { break; }
+            if tk.text == ":=" and parenDepth == 0 and colonEqTok < 0 {
+                colonEqTok = ti;
+            } else if tk.text == "(" {
+                if colonEqTok >= 0 and firstParenTok < 0 and parenDepth == 0 {
+                    firstParenTok = ti;
+                }
+                parenDepth += 1;
+            } else if tk.text == ")" {
+                if parenDepth > 0 { parenDepth -= 1; }
+            } else if colonEqTok >= 0 and parenDepth == 0 and (tk.text == "{" or tk.text == ";") {
+                sigStopTok = ti;
+                stoppedAt = tk.text;
+                break;
+            }
+            ti += 1;
+        }
+
+        headStartOff := tokens[d.tokIdx].offset;
+        rhsStartOff := if colonEqTok >= 0 and colonEqTok + 1 < tCount { tokens[colonEqTok + 1].offset } else { headStartOff };
+        stopOff := if sigStopTok >= 0 {
+            tokens[sigStopTok].offset
+        } else {
+            et := tokens[endLim];
+            if et.text == ";" { et.offset } else { et.endOffset }
+        };
+        if stoppedAt == "" and endLim < tCount and tokens[endLim].text == ";" {
+            stoppedAt = ";";
+        }
+
+        var sig := "";
+        if colonEqTok >= 0 {
+            lhsText := normalizeSignature(source.slice(headStartOff, tokens[colonEqTok].offset));
+            rhsText := normalizeSignature(source.slice(rhsStartOff, stopOff));
+            sig = lhsText + " := " + rhsText + (if stoppedAt == ";" { ";" } else { "" });
+        } else {
+            sig = normalizeSignature(source.slice(headStartOff, stopOff)) + (if stoppedAt == ";" { ";" } else { "" });
+        }
+
+        isHost := declHasAttr(m, d, "host") or declHasAttr(m, d, "intrinsic") or (kind == "fn" and stoppedAt == ";");
+        functionKind := if kind =!= "fn" { "" }
+        else if d.ownerType == "" { "module" }
+        else if firstParamIsSelf(m, d, tokens, firstParenTok) { "instance" }
+        else { "static" };
+        aliasTarget := if d.kind == v2Ast.DeclKind.Alias { formatAliasTarget(m, d.typeId) } else { "" };
+
+        symJson := "{\"kind\":" + json.quoteString(kind) +
+        ",\"name\":" + json.quoteString(declName) +
+        ",\"signature\":" + json.quoteString(sig) +
+        ",\"isHostDeclaration\":" + (if isHost { "true" } else { "false" }) +
+        ",\"doc\":" + json.quoteString(doc) +
+        ",\"line\":" + declLine.toText() +
+        (if aliasTarget == "" { "" } else { ",\"aliasTarget\":" + json.quoteString(aliasTarget) }) +
+        (if functionKind == "" { "" } else { ",\"functionKind\":" + json.quoteString(functionKind) }) + "}";
+        mut namesOut.pushBack(declName);
+        mut jsonsOut.pushBack(symJson);
     }
     moduleSummary
 };
 
-/** Parses original exported symbol names from a comma-separated destructuring body (`A, Local = Orig`). */
-extractDestructuredOriginCsv := fn(rawBody: String): String {
-    mut out: List<String> = [];
-    var cur := 0;
-    len := rawBody.length();
-    loop cur <= len {
-        comma := rawBody.indexOf(",", cur);
-        endPos := if comma < 0 { len } else { comma };
-        item := rawBody.slice(cur, endPos).trim();
-        if item =!= "" {
-            eqAt := item.indexOf("=", 0);
-            orig := if eqAt >= 0 { item.slice(eqAt + 1, item.length()).trim() } else { item };
-            if orig =!= "" {
-                mut out.pushBack(orig);
+/** Collects relative `pub { ... } := import "./..."` and `pub import "./..."` re-export edges from `m.imports`. */
+collectRelativePubReexports := fn(m: v2Ast.ModuleAst, specsOut: mut List<String>, origCsvOut: mut List<String>): Unit {
+    loop m.imports as imp {
+        if not (imp.specifier.startsWith("./") or imp.specifier.startsWith("../")) { continue; }
+        if imp.declId < 0 or imp.declId >= m.decls.length() { continue; }
+        d := m.decls[imp.declId];
+        if not d.isPub { continue; }
+        if imp.isPubBarrel {
+            mut specsOut.pushBack(imp.specifier);
+            mut origCsvOut.pushBack("*");
+        } else if d.kind == v2Ast.DeclKind.DestructureImport {
+            mut origNames: List<String> = [];
+            var ni := 0;
+            loop ni < d.nameCount {
+                rawNm := m.namePool[d.nameStart + ni];
+                asPos := rawNm.indexOf(" as ", 0);
+                orig := if asPos >= 0 { rawNm.slice(0, asPos).trim() } else { rawNm.trim() };
+                if orig =!= "" { mut origNames.pushBack(orig); }
+                ni += 1;
             }
-        }
-        if comma < 0 { break; }
-        cur = comma + 1;
-    }
-    if out.length() == 0 { "" } else { "," + out.join(",") + "," }
-};
-
-/** Collects top-level relative `pub { ... } := import "./..."` and `pub import "./..."` re-export specs and `,Name,` or `"*"` filters. */
-scanRelativePubReexports := fn(source: String, specsOut: mut List<String>, origCsvOut: mut List<String>): Unit {
-    size := source.length();
-    var pos := 0;
-    var braceDepth := 0;
-    var parenDepth := 0;
-    loop pos < size {
-        ch := source.at(pos);
-        if ch.isWhitespace() {
-            pos += 1;
-        } else if ch == "\"" {
-            lit := skipStringLiteral(source, pos, 1);
-            pos = lit.next;
-        } else if pos + 1 < size and ch == "/" and source.at(pos + 1) == "/" {
-            pos = skipLineComment(source, pos);
-        } else if pos + 1 < size and ch == "/" and source.at(pos + 1) == "*" {
-            blk := skipBlockComment(source, pos, 1);
-            pos = blk.next;
-        } else if braceDepth == 0 and parenDepth == 0 and source.wordAt(pos, "pub") {
-            afterPub := skipInlineTrivia(source, pos + 3, 1);
-            if afterPub.next < size and source.at(afterPub.next) == "{" {
-                closeBrace := source.indexOf("}", afterPub.next + 1);
-                if closeBrace > afterPub.next {
-                    afterBrace := skipInlineTrivia(source, closeBrace + 1, 1);
-                    if source.startsWithAt(afterBrace.next, ":=") {
-                        afterEq := skipInlineTrivia(source, afterBrace.next + 2, 1);
-                        if source.wordAt(afterEq.next, "import") {
-                            afterImp := skipInlineTrivia(source, afterEq.next + 6, 1);
-                            if afterImp.next < size and source.at(afterImp.next) == "\"" {
-                                endQuote := source.indexOf("\"", afterImp.next + 1);
-                                if endQuote > afterImp.next {
-                                    spec := source.slice(afterImp.next + 1, endQuote);
-                                    if spec.startsWithAt(0, "./") or spec.startsWithAt(0, "../") {
-                                        origCsv := extractDestructuredOriginCsv(source.slice(afterPub.next + 1, closeBrace));
-                                        if origCsv =!= "" {
-                                            mut specsOut.pushBack(spec);
-                                            mut origCsvOut.pushBack(origCsv);
-                                        }
-                                    }
-                                    pos = endQuote + 1;
-                                    continue;
-                                }
-                            }
-                        }
-                    }
-                }
-            } else if source.wordAt(afterPub.next, "import") {
-                afterImp := skipInlineTrivia(source, afterPub.next + 6, 1);
-                if afterImp.next < size and source.at(afterImp.next) == "\"" {
-                    endQuote := source.indexOf("\"", afterImp.next + 1);
-                    if endQuote > afterImp.next {
-                        spec := source.slice(afterImp.next + 1, endQuote);
-                        if spec.startsWithAt(0, "./") or spec.startsWithAt(0, "../") {
-                            mut specsOut.pushBack(spec);
-                            mut origCsvOut.pushBack("*");
-                        }
-                        pos = endQuote + 1;
-                        continue;
-                    }
-                }
+            if origNames.length() > 0 {
+                mut specsOut.pushBack(imp.specifier);
+                mut origCsvOut.pushBack("," + origNames.join(",") + ",");
             }
-            pos += 3;
-        } else {
-            if ch == "{" { braceDepth += 1; }
-            else if ch == "}" and braceDepth > 0 { braceDepth -= 1; }
-            else if ch == "(" { parenDepth += 1; }
-            else if ch == ")" and parenDepth > 0 { parenDepth -= 1; }
-            pos += 1;
         }
     }
 };
@@ -585,7 +359,8 @@ formatModuleDocJson := fn(namespace: String, name: String, fileRel: String, modu
 pub extractModuleJson := fn(source: String, namespace: String, name: String, fileRel: String): String {
     mut names: List<String> = [];
     mut symbolsJson: List<String> = [];
-    moduleSummary := extractModuleSymbols(source, mut names, mut symbolsJson);
+    m := v2Parse.parseSource(fileRel, source);
+    moduleSummary := extractModuleSymbolsFromAst(source, m, mut names, mut symbolsJson);
     formatModuleDocJson(namespace, name, fileRel, moduleSummary, symbolsJson)
 };
 
@@ -598,9 +373,10 @@ collectModuleExportedSymbols := fn(modFile: String, ancestors: Set<String>, name
     var mut nextAncestors := ancestors;
     mut nextAncestors.add(modFile);
 
+    m := v2Parse.parseSource(modFile, readRes.text);
     mut directNames: List<String> = [];
     mut directJsons: List<String> = [];
-    moduleSummary := extractModuleSymbols(readRes.text, mut directNames, mut directJsons);
+    moduleSummary := extractModuleSymbolsFromAst(readRes.text, m, mut directNames, mut directJsons);
 
     mut seenNames: Set<String>;
     var di := 0;
@@ -616,7 +392,7 @@ collectModuleExportedSymbols := fn(modFile: String, ancestors: Set<String>, name
 
     mut reSpecs: List<String> = [];
     mut reOrigCsvs: List<String> = [];
-    scanRelativePubReexports(readRes.text, mut reSpecs, mut reOrigCsvs);
+    collectRelativePubReexports(m, mut reSpecs, mut reOrigCsvs);
     modDir := path.parentDir(modFile);
     var ri := 0;
     loop ri < reSpecs.length() {

@@ -1,0 +1,215 @@
+/** End-to-end tests for Step 2.3 unified v2 LSP (`lite lsp`), semantic queries, and JSON-RPC 2.0 stdio framing. */
+
+fs := import "core/file";
+json := import "data/json";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "../../../tools/src/internal/project";
+v2Check := import "../../../lib/lite/compiler/v2/check";
+v2Lsp := import "../../../lib/lite/compiler/v2/lsp";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+_fmt := import "type/formattable";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+liteBin := path.join(root, "bin/lite");
+
+lspFrame := fn(payload: String): String {
+    bytes := payload.utf8Encode();
+    "Content-Length: " + bytes.length().toText() + "\r\n\r\n" + payload
+};
+
+hasCompletionLabel := fn(items: List<v2Lsp.LspCompletion>, label: String): Bool {
+    loop items as it {
+        if it.label == label { return true; }
+    }
+    false
+};
+
+runCmdWithStdin := fn(args: List<String>, stdinText: String): (status: Int, stdout: String, stderr: String) {
+    tmpRes := fs.makeTempDir("lite-v2-lsp-cmd-");
+    test.check("makeTempDir cmd: " + tmpRes.error, tmpRes.ok);
+    outPath := path.join(tmpRes.path, "out");
+    errPath := path.join(tmpRes.path, "err");
+    mut fullArgs: List<String> = [liteBin];
+    loop args as a {
+        mut fullArgs.pushBack(a);
+    }
+    emptyEnv: List<String> = [];
+    res := proc.runBytes(proc.execPath(), fullArgs, root, emptyEnv, 60000, stdinText.utf8Encode(), outPath, errPath);
+    test.check("proc.runBytes error: " + res.error, res.error == "");
+    outText := fs.readText(outPath).text;
+    errText := fs.readText(errPath).text;
+    _rm := fs.remove(tmpRes.path);
+    (status = res.status, stdout = outText, stderr = errText)
+};
+
+/* Set up a multi-file temporary workspace for semantic & CLI LSP checks */
+tmpRes := fs.makeTempDir("lite-v2-lsp-ws-");
+test.check("makeTempDir ws: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+mathPath := path.join(wsDir, "math_mod.lt");
+mainPath := path.join(wsDir, "main.lts");
+
+mathSrc := [
+    "pub Circle := record {",
+    "    radius: Int;",
+    "};",
+    "pub Circle.area := fn(self: Self): Int {",
+    "    self.radius * self.radius",
+    "};",
+    "/** Adds two integers cleanly. */",
+    "pub add := fn(a: Int, b: Int): Int {",
+    "    a + b",
+    "};",
+    "pub Direction := enum {",
+    "    North;",
+    "    South;",
+    "    East;",
+    "    West;",
+    "};",
+    ""
+].join("\n");
+
+mainSrc := [
+    "{ Circle, Direction } := import \"./math_mod\";",
+    "mm := import \"./math_mod\";",
+    "helper := fn(scale: Int): Int {",
+    "    // total comment should not be renamed",
+    "    total := mm.add(scale, 2);",
+    "    c := Circle { radius = 5 };",
+    "    msg := \"total string stays untouched\";",
+    "    _m := msg;",
+    "    dir: Direction = .North;",
+    "    step := match dir {",
+    "        .North { 1 }",
+    "        .South { 2 }",
+    "        _ { 0 }",
+    "    };",
+    "    total + c.radius + c.area() + step",
+    "};",
+    ""
+].join("\n");
+
+test.check("write math_mod.lt", fs.writeText(mathPath, mathSrc).ok);
+test.check("write main.lts", fs.writeText(mainPath, mainSrc).ok);
+
+var mut sess := v2Check.newCheckSession(root);
+
+/* 1. Live diagnostics: clean -> broken -> clean */
+diagsClean := v2Lsp.diagnosticsForFile(mut sess, mainPath, mainSrc);
+test.checkInt("clean file diagnostics == 0", 0, diagsClean.length());
+
+brokenSrc := mainSrc + "\nbad: Int = \"oops\";\n";
+diagsBad := v2Lsp.diagnosticsForFile(mut sess, mainPath, brokenSrc);
+test.checkInt("broken file diagnostics == 1", 1, diagsBad.length());
+test.check("diagnostic mentions error", diagsBad[0].message.length() > 0);
+
+diagsFixed := v2Lsp.diagnosticsForFile(mut sess, mainPath, mainSrc);
+test.checkInt("fixed file diagnostics == 0", 0, diagsFixed.length());
+
+/* 2. Go-to-Definition: local, param, destructured import, cross-module dotted fn, field, method */
+defLocal := v2Lsp.definitionAt(mut sess, mainPath, mainSrc, 15, 6);
+test.check("def local found", defLocal.found);
+test.checkText("def local name", "total", defLocal.name);
+test.checkInt("def local line", 5, defLocal.line);
+
+defParam := v2Lsp.definitionAt(mut sess, mainPath, mainSrc, 5, 22);
+test.check("def param found", defParam.found);
+test.checkText("def param name", "scale", defParam.name);
+test.checkInt("def param line", 3, defParam.line);
+
+defImportType := v2Lsp.definitionAt(mut sess, mainPath, mainSrc, 6, 11);
+test.check("def imported Circle found", defImportType.found);
+test.check("def imported Circle file: " + defImportType.file, defImportType.file.endsWith("math_mod.lt"));
+test.checkInt("def imported Circle line", 1, defImportType.line);
+
+defModFn := v2Lsp.definitionAt(mut sess, mainPath, mainSrc, 5, 18);
+test.check("def mm.add found", defModFn.found);
+test.check("def mm.add file: " + defModFn.file, defModFn.file.endsWith("math_mod.lt"));
+test.checkInt("def mm.add line", 8, defModFn.line);
+
+defField := v2Lsp.definitionAt(mut sess, mainPath, mainSrc, 15, 16);
+test.check("def c.radius found", defField.found);
+test.check("def c.radius file: " + defField.file, defField.file.endsWith("math_mod.lt"));
+test.checkInt("def c.radius line", 2, defField.line);
+
+defMethod := v2Lsp.definitionAt(mut sess, mainPath, mainSrc, 15, 27);
+test.check("def c.area found", defMethod.found);
+test.check("def c.area file: " + defMethod.file, defMethod.file.endsWith("math_mod.lt"));
+test.checkInt("def c.area line", 4, defMethod.line);
+
+/* 3. Hover: signature + attached doc comment */
+hovAdd := v2Lsp.hoverAt(mut sess, mainPath, mainSrc, 5, 18);
+test.check("hover mm.add found", hovAdd.found);
+test.check("hover mm.add typeText has Int", hovAdd.typeText.contains("Int"));
+test.check("hover mm.add doc comment: " + hovAdd.doc, hovAdd.doc.contains("Adds two integers cleanly."));
+
+/* 4. Completion: module exports (`mm.`), record fields/methods (`c.`), contextual enum (`.`) */
+compMod := v2Lsp.completeAt(mut sess, mainPath, mainSrc, 5, 17);
+test.check("comp mm. includes add", hasCompletionLabel(compMod, "add"));
+test.check("comp mm. includes Circle", hasCompletionLabel(compMod, "Circle"));
+test.check("comp mm. includes Direction", hasCompletionLabel(compMod, "Direction"));
+
+compRecSrc := mainSrc.replaceAll("total + c.radius", "total + c.");
+compRec := v2Lsp.completeAt(mut sess, mainPath, compRecSrc, 15, 15);
+test.check("comp c. includes radius", hasCompletionLabel(compRec, "radius"));
+test.check("comp c. includes area", hasCompletionLabel(compRec, "area"));
+
+compEnumSrc := mainSrc.replaceAll(".North { 1 }", ". { 1 }");
+compEnum := v2Lsp.completeAt(mut sess, mainPath, compEnumSrc, 11, 10);
+test.check("comp contextual . includes North", hasCompletionLabel(compEnum, "North"));
+test.check("comp contextual . includes South", hasCompletionLabel(compEnum, "South"));
+test.check("comp contextual . includes East", hasCompletionLabel(compEnum, "East"));
+test.check("comp contextual . includes West", hasCompletionLabel(compEnum, "West"));
+
+/* 5. Symbol rename: renames local `total` on lines 5 & 15, skips comment & string literal */
+ren := v2Lsp.renameAt(mut sess, mainPath, mainSrc, 5, 6, "sumVal");
+test.check("rename ok: " + ren.error, ren.ok);
+test.checkInt("rename edits count == 2", 2, ren.edits.length());
+test.checkInt("rename edit[0] line", 5, ren.edits[0].line);
+test.checkInt("rename edit[1] line", 15, ren.edits[1].line);
+
+/* 6. CLI `--frontend=v2` query flags (`--definition`, `--hover`, `--complete`, `--rename`) */
+cliDef := runCmdWithStdin(["check", "--frontend=v2", "--definition", "5:18", mainPath], "");
+test.checkInt("cli v2 --definition exit", 0, cliDef.status);
+test.check("cli v2 --definition found", json.readFieldBool(cliDef.stdout, 0, "found").value);
+test.check("cli v2 --definition file", json.readFieldString(cliDef.stdout, 0, "file").value.endsWith("math_mod.lt"));
+
+cliHov := runCmdWithStdin(["check", "--frontend=v2", "--hover", "5:18", mainPath], "");
+test.checkInt("cli v2 --hover exit", 0, cliHov.status);
+test.check("cli v2 --hover doc", json.readFieldString(cliHov.stdout, 0, "doc").value.contains("Adds two integers cleanly."));
+
+cliRen := runCmdWithStdin(["check", "--frontend=v2", "--rename", "5:6:sumVal", mainPath], "");
+test.checkInt("cli v2 --rename exit", 0, cliRen.status);
+test.check("cli v2 --rename ok", json.readFieldBool(cliRen.stdout, 0, "ok").value);
+
+/* 7. End-to-end stdio JSON-RPC 2.0 LSP session via `./bin/lite lsp` */
+mainUri := "file://" + mainPath;
+rpcTranscript :=
+    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"processId\":null,\"rootUri\":\"file://" + wsDir + "\",\"capabilities\":{}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + ",\"languageId\":\"lite\",\"version\":1,\"text\":" + json.quoteString(mainSrc) + "}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":17}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":17}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":16}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/rename\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":5},\"newName\":\"sumVal\"}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"shutdown\"}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+
+lspRes := runCmdWithStdin(["lsp"], rpcTranscript);
+test.checkInt("./bin/lite lsp exit: " + lspRes.stderr, 0, lspRes.status);
+test.check("lsp stdout has initialize response", lspRes.stdout.contains("\"definitionProvider\":true"));
+test.check("lsp stdout has publishDiagnostics", lspRes.stdout.contains("\"method\":\"textDocument/publishDiagnostics\""));
+test.check("lsp stdout has definition uri math_mod.lt", lspRes.stdout.contains("math_mod.lt"));
+test.check("lsp stdout has hover doc", lspRes.stdout.contains("Adds two integers cleanly."));
+test.check("lsp stdout has completion label", lspRes.stdout.contains("\"label\":\"Circle\""));
+test.check("lsp stdout has rename changes", lspRes.stdout.contains("\"newText\":\"sumVal\""));
+test.check("lsp stdout has Content-Length header", lspRes.stdout.contains("Content-Length: "));
+
+_rmWs := fs.remove(wsDir);

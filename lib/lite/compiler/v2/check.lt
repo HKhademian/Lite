@@ -131,7 +131,7 @@ pub DesugaredPropertyAccess := record {
 };
 
 /** Type-attached computed property registration. */
-PropertyInfo := record {
+pub PropertyInfo := record {
     ownerKey: String;
     ownerName: String;
     propName: String;
@@ -158,7 +158,7 @@ DeclEntry := record {
 };
 
 /** Lexical variable binding inside one function / block scope. */
-LocalBinding := record {
+pub LocalBinding := record {
     name: String;
     tyId: Int;
     isMut: Bool;
@@ -444,11 +444,11 @@ storeDeclEntry := fn(sess: mut CheckSession, key: String, entry: DeclEntry): Uni
     }
 };
 
-hasPropInfo := fn(sess: CheckSession, key: String): Bool {
+pub hasPropInfo := fn(sess: CheckSession, key: String): Bool {
     sess.propertyIdxByKey.has(key)
 };
 
-getPropInfo := fn(sess: CheckSession, key: String): PropertyInfo {
+pub getPropInfo := fn(sess: CheckSession, key: String): PropertyInfo {
     sess.propertyList[sess.propertyIdxByKey[key]]
 };
 
@@ -707,7 +707,7 @@ joinCleanRel := fn(dir: String, rel: String): String {
 };
 
 /** Resolves an import specifier relative to `fromModPath` (supports virtual + host files and `lib/` stdlib). */
-resolveImportTarget := fn(sess: CheckSession, fromModPath: String, spec: String): (ok: Bool, modPath: String, isStdlib: Bool) {
+pub resolveImportTarget := fn(sess: CheckSession, fromModPath: String, spec: String): (ok: Bool, modPath: String, isStdlib: Bool) {
     if spec.startsWith("./") or spec.startsWith("../") {
         dir := path.parentDir(fromModPath);
         base := joinCleanRel(dir, spec);
@@ -754,7 +754,7 @@ resolveImportTarget := fn(sess: CheckSession, fromModPath: String, spec: String)
 };
 
 /** Ensures `modPath` is loaded & single-pass parsed via Layer 1 `cache.parseCached` (safe on cycles!). */
-ensureModuleLoaded := fn(sess: mut CheckSession, rawPath: String): (ok: Bool, modPath: String) {
+pub ensureModuleLoaded := fn(sess: mut CheckSession, rawPath: String): (ok: Bool, modPath: String) {
     norm := normalizeVirtualPath(rawPath);
     if hasModule(sess, norm) {
         return (ok = true, modPath = norm);
@@ -876,7 +876,7 @@ collectDepGraph := fn(sess: mut CheckSession, rootPath: String): (ok: Bool, depH
 };
 
 /** Resolves exported declaration `(found, modPath, declId)` in `modPath`, following `pub import` barrels transitively. */
-lookupExportedDecl := fn(sess: mut CheckSession, modPath: String, symName: String, visitedBarrels: mut Set<String>): (found: Bool, ownerMod: String, declId: Int) {
+pub lookupExportedDecl := fn(sess: mut CheckSession, modPath: String, symName: String, visitedBarrels: mut Set<String>): (found: Bool, ownerMod: String, declId: Int) {
     if visitedBarrels.has(modPath) {
         return (found = false, ownerMod = "", declId = -1);
     }
@@ -926,7 +926,7 @@ lookupExportedDecl := fn(sess: mut CheckSession, modPath: String, symName: Strin
 };
 
 /** Resolves a named top-level or imported symbol inside `modPath` strictly from lexical bindings (NO implicit `pub import` injection!). */
-lookupLocalModuleSymbol := fn(sess: mut CheckSession, modPath: String, symName: String): (found: Bool, kind: String, targetMod: String, targetDeclId: Int) {
+pub lookupLocalModuleSymbol := fn(sess: mut CheckSession, modPath: String, symName: String): (found: Bool, kind: String, targetMod: String, targetDeclId: Int) {
     if not hasModule(sess, modPath) {
         return (found = false, kind = "", targetMod = "", targetDeclId = -1);
     }
@@ -969,7 +969,7 @@ lookupLocalModuleSymbol := fn(sess: mut CheckSession, modPath: String, symName: 
 };
 
 /** Checks if type `tyId` has an explicit type-owned member or property named `memName` inside its defining module or importing module. */
-lookupTypeOwnedMember := fn(sess: mut CheckSession, curModPath: String, tyId: Int, memName: String): (found: Bool, kind: String, declMod: String, declId: Int, propKey: String) {
+pub lookupTypeOwnedMember := fn(sess: mut CheckSession, curModPath: String, tyId: Int, memName: String): (found: Bool, kind: String, declMod: String, declId: Int, propKey: String) {
     if tyId < 0 or tyId >= sess.types.length() {
         return (found = false, kind = "", declMod = "", declId = -1, propKey = "");
     }
@@ -1008,7 +1008,7 @@ lookupTypeOwnedMember := fn(sess: mut CheckSession, curModPath: String, tyId: In
 /** Resolves an AST `TypeNode` inside `modPath` into a semantic `TyId`.
     `selfTyId` supplies the enclosing receiver type for `Self`, `-1` otherwise.
     `typeParams` maps generic type parameter names in scope (`T`, `K`, etc.). */
-resolveAstType := fn(sess: mut CheckSession, modPath: String, typeId: Int, selfTyId: Int, typeParams: List<String>): Int {
+pub resolveAstType := fn(sess: mut CheckSession, modPath: String, typeId: Int, selfTyId: Int, typeParams: List<String>): Int {
     if sess.hasError or typeId < 0 { return TY_UNKNOWN; }
     m := getModule(sess, modPath);
     if typeId >= m.types.length() { return TY_UNKNOWN; }
@@ -1191,7 +1191,7 @@ typeBreaksValueCycle := fn(m: ast.ModuleAst, typeId: Int): Bool {
 
 /** Demand-driven resolver & checker for one top-level declaration `declId` inside `modPath`.
     If `signatureOnly` is true, publishes `Fn`/`TypeMember` signature first and defers body checking cleanly for cyclic imports! */
-ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: Int, signatureOnly: Bool): Int {
+pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: Int, signatureOnly: Bool): Int {
     if sess.hasError or declId < 0 { return TY_UNKNOWN; }
     key := declKey(modPath, declId);
     m := getModule(sess, modPath);
@@ -2484,4 +2484,30 @@ pub checkSingleSource := fn(rootDir: String, filePath: String, source: String): 
     var mut sess := newCheckSession(rootDir);
     setVirtualFile(mut sess, filePath, source);
     checkProject(mut sess, filePath, CheckMode.ActiveAll)
+};
+
+/** Returns the cached semantic `TyId` of `(modPath, declId)`, or `0` (`Unknown`) if unresolved. */
+pub getDeclTyId := fn(sess: CheckSession, modPath: String, declId: Int): Int {
+    k := declKey(modPath, declId);
+    if hasDeclEntry(sess, k) {
+        return getDeclEntry(sess, k).tyId;
+    }
+    TY_UNKNOWN
+};
+
+/** Tooling helper to evaluate or re-resolve an expression's semantic `TyId` in `(modPath, locals)` without aborting on errors. */
+pub inferExprTyForTooling := fn(sess: mut CheckSession, modPath: String, exprId: Int, selfTyId: Int, tParams: List<String>, locals: mut List<LocalBinding>): Int {
+    savedHasErr := sess.hasError;
+    savedMsg := sess.errorMsg;
+    savedFile := sess.errorFile;
+    savedLine := sess.errorLine;
+    savedCol := sess.errorColumn;
+    sess.hasError = false;
+    ty := checkExpr(mut sess, modPath, exprId, TY_UNKNOWN, selfTyId, tParams, mut locals, 0);
+    sess.hasError = savedHasErr;
+    sess.errorMsg = savedMsg;
+    sess.errorFile = savedFile;
+    sess.errorLine = savedLine;
+    sess.errorColumn = savedCol;
+    ty
 };
