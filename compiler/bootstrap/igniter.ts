@@ -1439,7 +1439,7 @@ export function main(lite$write?: (text: string) => void): string {
         void lite_value;
         const lite_z = 0n;
         void lite_z;
-        return (Boolean(((lite_value) < (lite_z))) ? lite$negateInt(lite_value, 5128) : lite_value);
+        return (Boolean(((lite_value) < (lite_z))) ? lite$negateInt(lite_value, 5114) : lite_value);
     }
     void liteFn$lib$type$ops$tp_SignedNumber_op_abs__G_Int;
     function liteFn$lib$type$ops$tp_Comparable_op_min__G_Int(lite_a: bigint, lite_b: bigint): bigint {
