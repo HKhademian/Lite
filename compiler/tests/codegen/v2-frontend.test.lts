@@ -395,3 +395,26 @@ test.check("repo root found", root =!= "");
 
     _rm := fs.remove(tmpDir);
 }
+
+/* 9. Self-hosting v2 frontend check across all 12 v2 compiler modules */
+{
+    var mut selfSess := v2Check.newCheckSession(root);
+    v2Mods: List<String> = [
+        "lib/lite/compiler/v2/lexer.lt",
+        "lib/lite/compiler/v2/ast.lt",
+        "lib/lite/compiler/v2/cache.lt",
+        "lib/lite/compiler/v2/parser.lt",
+        "lib/lite/compiler/v2/check.lt",
+        "lib/lite/compiler/v2/lmir.lt",
+        "lib/lite/compiler/v2/lower.lt",
+        "lib/lite/compiler/v2/emit-c.lt",
+        "lib/lite/compiler/v2/emit-wasm.lt",
+        "lib/lite/compiler/v2/pkg.lt",
+        "lib/lite/compiler/v2/lsp.lt",
+        "lib/lite/compiler/v2/lvm.lt"
+    ];
+    loop v2Mods as modFile {
+        selfRes := v2Check.checkProject(mut selfSess, modFile, v2Check.CheckMode.ActiveAll);
+        test.check("v2 self-check ok (" + modFile + "): " + selfRes.error, selfRes.ok);
+    }
+}
