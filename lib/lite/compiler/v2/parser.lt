@@ -1254,6 +1254,20 @@ parseMatchArmPattern := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
     if isSym(tok, "{") {
         return parseRecordMatchPattern(mut m, mut st);
     }
+    if isSym(tok, ":") and not isSym(peekAt(m, st, 1), "/") and not isSym(peekAt(m, st, 1), "%") {
+        cIdx := st.idx;
+        _c := advance(m, mut st);
+        tyId := parseTypeExpr(mut m, mut st);
+        mut wildE := makeExpr(.Name, tokIdx);
+        wildE.text = "_";
+        wildE.endTokIdx = tokIdx;
+        wildId := ast.pushExpr(mut m, wildE);
+        mut isE := makeExpr(.IsCheck, cIdx);
+        isE.lhsId = wildId;
+        isE.typeId = tyId;
+        isE.endTokIdx = st.idx - 1;
+        return ast.pushExpr(mut m, isE);
+    }
     if isSym(tok, "<") or isSym(tok, "<=") or isSym(tok, ">") or isSym(tok, ">=") or
     isSym(tok, "==") or isSym(tok, "=!=") or isSym(tok, "<!") or isSym(tok, ">!") or
     isSym(tok, "<!=") or isSym(tok, ">!=") {

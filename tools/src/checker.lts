@@ -7,7 +7,6 @@ path := import "core/path";
 project := import "./internal/project";
 compilerBuild := import "./internal/compiler-build";
 cases := import "./internal/cases";
-query := import "lite/compiler/query";
 v2Lex := import "lite/compiler/v2/lexer";
 v2Parse := import "lite/compiler/v2/parser";
 v2Check := import "lite/compiler/v2/check";
@@ -471,9 +470,11 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     if queryMode =!= "" {
+        var mut sess := v2Check.newCheckSession(root);
         var srcText := "";
         if readStdin {
-            srcText = io.inputAll();
+            srcText = io.inputAll("");
+            v2Check.setVirtualFile(mut sess, target, srcText);
         } else {
             srcRead := fs.readText(target);
             if not srcRead.ok {
@@ -483,9 +484,13 @@ run := fn(rawArgs: List<String>): Unit {
             srcText = srcRead.text;
         }
         outJson := if queryMode == "complete" {
-            query.completeAt(target, srcText, queryLine, queryCol, root, proc.cwd())
+            v2Lsp.completionsJson(v2Lsp.completeAt(mut sess, target, srcText, queryLine, queryCol))
+        } else if queryMode == "hover" {
+            v2Lsp.hoverJson(v2Lsp.hoverAt(mut sess, target, srcText, queryLine, queryCol))
+        } else if queryMode == "rename" {
+            v2Lsp.renameJson(v2Lsp.renameAt(mut sess, target, srcText, queryLine, queryCol, renameNewName))
         } else {
-            query.definitionAt(target, srcText, queryLine, queryCol, root, proc.cwd())
+            v2Lsp.definitionJson(v2Lsp.definitionAt(mut sess, target, srcText, queryLine, queryCol))
         };
         io.outputLine(outJson);
         io.exit(0);

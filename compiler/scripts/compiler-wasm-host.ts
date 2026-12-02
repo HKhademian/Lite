@@ -771,6 +771,12 @@ export async function runCompilerWasm(wasmSource, host) {
       if (n < 0n || n > 0x10FFFFn || (n >= 0xD800n && n <= 0xDFFFn)) return [0, 0];
       return allocString(String.fromCodePoint(Number(n)));
     },
+    str_code_point_at(p, l, idx) {
+      const s = getStrEntry(p, l).str;
+      const arr = Array.from(s);
+      const i = Number(idx);
+      return i >= 0 && i < arr.length ? BigInt(arr[i].codePointAt(0)) : -1n;
+    },
     str_to_int_ok(p, l) { const s = getStrEntry(p, l).str; return /^[+-]?[0-9]+$/.test(s) ? 1 : 0; },
     str_to_int_val(p, l) {
       const s = getStrEntry(p, l).str;
@@ -863,14 +869,36 @@ export async function runCompilerWasm(wasmSource, host) {
     set_str_add(h, p, l) { getHandle(h, new Set()).add(readStr(p, l)); },
     set_str_has(h, p, l) { const s = getHandle(h, null); return s && s.has(readStr(p, l)) ? 1 : 0; },
     set_str_remove(h, p, l) { const s = getHandle(h, null); return s && s.delete(readStr(p, l)) ? 1 : 0; },
+    str_from_utf8_lossy(lh) {
+      const a = li64.getRaw(lh);
+      const u = new Uint8Array(a.length);
+      for (let i = 0; i < a.length; i++) u[i] = Number(a[i]) & 0xff;
+      return allocString(new TextDecoder("utf-8", { fatal: false }).decode(u));
+    },
+    io_flush_stream() { return 1; },
+    io_write_stream(h, p, l) {
+      const b = u8().subarray(p >>> 0, (p >>> 0) + (l >>> 0));
+      const copy = new Uint8Array(b);
+      if (Number(h) === 2) errChunks.push(copy);
+      else outChunks.push(copy);
+      return 1;
+    },
+    io_reader_ok() { return 1; },
+    io_reader_at_eof() { return 1; },
+    io_reader_read() { return allocHandle([]); },
+    io_reader_read_line_ok() { return 0; },
+    io_reader_last_line() { return [0, 0]; },
+    io_reader_last_err() { return [0, 0]; },
     set_str_size(h) { const s = getHandle(h, null); return BigInt(s ? s.size : 0); },
     set_str_clear(h) { const s = getHandle(h, null); if (s) s.clear(); },
+    set_str_keys(h) { const s = getHandle(h, null); return allocHandle(s ? Array.from(s.values(), mkStrRef) : []); },
     set_i64_new() { return allocHandle(new Set()); },
     set_i64_add(h, v) { getHandle(h, new Set()).add(BigInt(v)); },
     set_i64_has(h, v) { const s = getHandle(h, null); return s && s.has(BigInt(v)) ? 1 : 0; },
     set_i64_remove(h, v) { const s = getHandle(h, null); return s && s.delete(BigInt(v)) ? 1 : 0; },
     set_i64_size(h) { const s = getHandle(h, null); return BigInt(s ? s.size : 0); },
     set_i64_clear(h) { const s = getHandle(h, null); if (s) s.clear(); },
+    set_i64_keys(h) { const s = getHandle(h, null); return allocHandle(s ? Array.from(s.values()) : []); },
   };
 
   const mod = wasmSource instanceof WebAssembly.Module ? wasmSource : await WebAssembly.compile(wasmSource);
@@ -975,7 +1003,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const wasmPath = process.argv[2];
   const args = process.argv.slice(3);
   if (!wasmPath) {
-    console.error("Usage: compiler-wasm-host.mjs <compiler.wasm> [args...]");
+    console.error("Usage: compiler-wasm-host.ts <compiler.wasm> [args...]");
     process.exit(2);
   }
   const wasmBytes = fs.readFileSync(wasmPath);

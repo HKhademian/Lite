@@ -78,6 +78,7 @@ WasmModuleCtx := record {
     globalIdxByName: Map<String, Int>;
     globalTypes: List<Int>;
     globalInitConsts: List<Int>;
+    globalFloatInits: List<String>;
     dataEntries: List<DataEntry>;
     dataIdxByStr: Map<String, Int>;
     dataBytes: List<Int>;
@@ -422,6 +423,7 @@ prepareModuleCtx := fn(m: lmir.LmirModule): WasmModuleCtx {
     emptyGlbIdx: Map<String, Int> = [];
     emptyGlbTys: List<Int> = [WT_I32, WT_I32, WT_I32];
     emptyGlbInits: List<Int> = [65536, 65536, 0];
+    emptyGlbFInits: List<String> = ["0.0", "0.0", "0.0"];
     emptyDataEnts: List<DataEntry> = [];
     emptyDataMap: Map<String, Int> = [];
     emptyDataBytes: List<Int> = [];
@@ -435,6 +437,7 @@ prepareModuleCtx := fn(m: lmir.LmirModule): WasmModuleCtx {
         globalIdxByName = emptyGlbIdx,
         globalTypes = emptyGlbTys,
         globalInitConsts = emptyGlbInits,
+        globalFloatInits = emptyGlbFInits,
         dataEntries = emptyDataEnts,
         dataIdxByStr = emptyDataMap,
         dataBytes = emptyDataBytes,
@@ -458,12 +461,15 @@ prepareModuleCtx := fn(m: lmir.LmirModule): WasmModuleCtx {
             gIdx := ctx.globalTypes.length();
             mut ctx.globalTypes.pushBack(vts[0]);
             var initVal := 0;
+            var initF := "0.0";
             if g.initExprId >= 0 and g.initExprId < m.exprs.length() {
                 ie := m.exprs[g.initExprId];
                 if ie.kind == .IntConst or ie.kind == .EnumInit { initVal = ie.intVal; }
                 else if ie.kind == .BoolConst { initVal = if ie.boolVal { 1 } else { 0 }; }
+                else if ie.kind == .FloatConst and ie.strVal =!= "" { initF = ie.strVal; }
             }
             mut ctx.globalInitConsts.pushBack(initVal);
+            mut ctx.globalFloatInits.pushBack(initF);
             mut ctx.globalIdxByName.set(g.name, gIdx);
         } else if vts.length() == 2 and not g.isIntrinsic {
             gIdx := ctx.globalTypes.length();
@@ -479,8 +485,10 @@ prepareModuleCtx := fn(m: lmir.LmirModule): WasmModuleCtx {
             }
             mut ctx.globalTypes.pushBack(vts[0]);
             mut ctx.globalInitConsts.pushBack(initPtr);
+            mut ctx.globalFloatInits.pushBack("0.0");
             mut ctx.globalTypes.pushBack(vts[1]);
             mut ctx.globalInitConsts.pushBack(initLen);
+            mut ctx.globalFloatInits.pushBack("0.0");
             mut ctx.globalIdxByName.set(g.name, gIdx);
         }
         gi += 1;
@@ -1757,7 +1765,13 @@ pub emitWasm := fn(m: lmir.LmirModule): WasmEmitResult {
         if wt == WT_I64 {
             emitI64Const(mut secGlb, initV);
         } else if wt == WT_F64 {
-            emitF64Const(mut secGlb, "0.0");
+            emitF64Const(mut secGlb, ctx.globalFloatInits[gi]);
+        } else if wt == WT_F32 {
+            mut secGlb.pushBack(67); mut secGlb.pushBack(0); mut secGlb.pushBack(0); mut secGlb.pushBack(0); mut secGlb.pushBack(0);
+        } else if wt == WT_V128 {
+            mut secGlb.pushBack(253); mut secGlb.pushBack(12);
+            var vzi := 0;
+            loop vzi < 16 { mut secGlb.pushBack(0); vzi += 1; }
         } else {
             emitI32Const(mut secGlb, initV);
         }

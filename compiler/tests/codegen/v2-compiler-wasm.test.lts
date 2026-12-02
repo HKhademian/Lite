@@ -57,7 +57,7 @@ test.check("compile v2_compiler.c -> compiler.wasm: " + linkRes.error + linkRes.
 test.check("v2 compiler.wasm exists", fs.kind(v2Wasm) == fs.FILE_KIND_FILE);
 
 /* 1. Node FS: compiler.wasm compiles Gym workout to .wasm, .wat, and C11 */
-hostScript := path.join(root, "compiler/scripts/compiler-wasm-host.mjs");
+hostScript := path.join(root, "compiler/scripts/compiler-wasm-host.ts");
 gymSolRel := "language/gym/workouts/systems/comptime/comptime-records-defaults/solution.lts";
 outNodeWasm := path.join(workDir, "node_crd.wasm");
 outNodeWat := path.join(workDir, "node_crd.wat");

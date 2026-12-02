@@ -63,7 +63,7 @@ linkRes := proc.run(tc.cc, wasmLinkArgs, root, emptyEnv(), true, "");
 test.check("compile compiler.c -> compiler.wasm: " + linkRes.error + linkRes.stderr, linkRes.error == "" and linkRes.status == 0);
 test.check("compiler.wasm exists", fs.kind(compWasm) == fs.FILE_KIND_FILE);
 
-hostScript := path.join(root, "compiler/scripts/compiler-wasm-host.mjs");
+hostScript := path.join(root, "compiler/scripts/compiler-wasm-host.ts");
 wasmRun := proc.run("node", [hostScript, compWasm, cRootRel, "--out", compC2], root, emptyEnv(), true, "");
 test.checkInt("compiler.wasm self-compiles c-root.lts: " + wasmRun.stderr, 0, wasmRun.status);
 test.check("compiler2.c exists", fs.kind(compC2) == fs.FILE_KIND_FILE);

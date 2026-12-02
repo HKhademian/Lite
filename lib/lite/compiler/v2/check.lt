@@ -807,6 +807,14 @@ typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
     eTd := sess.types[expected];
     aTd := sess.types[actual];
     if eTd.kind == .TypeParam or aTd.kind == .TypeParam { return true; }
+    if aTd.kind == .Union {
+        var i := 0;
+        loop i < aTd.childCount {
+            if not self(sess, expected, sess.tyChildren[aTd.childStart + i]) { return false; }
+            i = i + 1;
+        }
+        return aTd.childCount > 0;
+    }
     if eTd.kind == .Union {
         var i := 0;
         loop i < eTd.childCount {
@@ -2357,7 +2365,8 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             }
             if e.op == "==" or e.op == "=!=" or e.op == "<" or e.op == "<!" or e.op == "<=" or
             e.op == "<!=" or e.op == ">" or e.op == ">!" or e.op == ">=" or e.op == ">!=" {
-                if lTy =!= TY_UNKNOWN and rTy =!= TY_UNKNOWN and lTy =!= TY_ANY and rTy =!= TY_ANY and not typesCompatible(sess, lTy, rTy) {
+                bothNum := (isNumericInt(sess, lTy) or isNumericFloat(sess, lTy)) and (isNumericInt(sess, rTy) or isNumericFloat(sess, rTy));
+                if not bothNum and lTy =!= TY_UNKNOWN and rTy =!= TY_UNKNOWN and lTy =!= TY_ANY and rTy =!= TY_ANY and not typesCompatible(sess, lTy, rTy) {
                     setError(mut sess, modPath, loc.line, loc.column, "cannot mix " + formatType(sess, lTy) + " and " + formatType(sess, rTy) + " operands");
                     return TY_ERROR;
                 }
@@ -2758,10 +2767,48 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 arm := m.arms[e.armStart + ai];
                 armSavedLen := locals.length();
                 var pi := 0;
+                mut patWorkIds: List<Int> = [];
+                mut patWorkTys: List<Int> = [];
                 loop pi < arm.patCount {
-                    patId := m.childIds[arm.patStart + pi];
+                    mut patWorkIds.pushBack(m.childIds[arm.patStart + pi]);
+                    mut patWorkTys.pushBack(subjTy);
+                    pi = pi + 1;
+                }
+                loop patWorkIds.length() > 0 {
+                    patId := mut patWorkIds.popBack();
+                    pSubjTy := mut patWorkTys.popBack();
                     patE := m.exprs[patId];
-                    if patE.kind == .RecordLit {
+                    if patE.kind == .Binary and patE.op == "or" {
+                        mut patWorkIds.pushBack(patE.rhsId);
+                        mut patWorkTys.pushBack(pSubjTy);
+                        mut patWorkIds.pushBack(patE.lhsId);
+                        mut patWorkTys.pushBack(pSubjTy);
+                    } else if patE.kind == .TupleLit {
+                        var ti := patE.childCount - 1;
+                        loop ti >= 0 {
+                            var elTy := TY_UNKNOWN;
+                            if pSubjTy > 0 and pSubjTy < sess.types.length() and sess.types[pSubjTy].kind == .Tuple and ti < sess.types[pSubjTy].fieldCount {
+                                elTy = sess.tyFieldTypes[sess.types[pSubjTy].fieldTypesStart + ti];
+                            }
+                            mut patWorkIds.pushBack(m.childIds[patE.childStart + ti]);
+                            mut patWorkTys.pushBack(elTy);
+                            ti = ti - 1;
+                        }
+                    } else if patE.kind == .ListLit {
+                        var li := patE.childCount - 1;
+                        var elTy := TY_UNKNOWN;
+                        if pSubjTy > 0 and pSubjTy < sess.types.length() {
+                            sTd := sess.types[pSubjTy];
+                            if sTd.kind == .Array or sTd.kind == .List or sTd.kind == .Slice {
+                                elTy = sTd.elemTy;
+                            }
+                        }
+                        loop li >= 0 {
+                            mut patWorkIds.pushBack(m.childIds[patE.childStart + li]);
+                            mut patWorkTys.pushBack(elTy);
+                            li = li - 1;
+                        }
+                    } else if patE.kind == .RecordLit {
                         /* Reject matching on computed properties! Only real storage fields allowed. */
                         var fi := 0;
                         loop fi < patE.childCount {
@@ -2777,9 +2824,9 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                                     mut candNames.pushBack(m.exprs[pFld.rhsId].text);
                                 }
                             }
-                            if subjTy > 0 {
+                            if pSubjTy > 0 {
                                 loop candNames as candNm {
-                                    mem := lookupTypeOwnedMember(mut sess, modPath, subjTy, candNm);
+                                    mem := lookupTypeOwnedMember(mut sess, modPath, pSubjTy, candNm);
                                     if mem.found and mem.kind == "Property" {
                                         pLoc := tokLoc(m, pFld.tokIdx);
                                         setError(mut sess, modPath, pLoc.line, pLoc.column, "cannot match on computed property " + candNm + "; match only real storage fields");
@@ -2790,8 +2837,8 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                             }
                             if pFld.kind == .Name and pFld.text =!= "_" {
                                 var fTy := TY_UNKNOWN;
-                                if subjTy > 0 and subjTy < sess.types.length() {
-                                    sTd := sess.types[subjTy];
+                                if pSubjTy > 0 and pSubjTy < sess.types.length() {
+                                    sTd := sess.types[pSubjTy];
                                     var sfi := 0;
                                     loop sfi < sTd.fieldCount {
                                         if sess.tyFieldNames[sTd.fieldNamesStart + sfi] == pFld.text {
@@ -2812,8 +2859,8 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                                 fldNm := m.exprs[pFld.rhsId].text;
                                 if bindNm =!= "_" and not lookupLocal(locals, bindNm).found {
                                     var fTy := TY_UNKNOWN;
-                                    if subjTy > 0 and subjTy < sess.types.length() {
-                                        sTd := sess.types[subjTy];
+                                    if pSubjTy > 0 and pSubjTy < sess.types.length() {
+                                        sTd := sess.types[pSubjTy];
                                         var sfi := 0;
                                         loop sfi < sTd.fieldCount {
                                             if sess.tyFieldNames[sTd.fieldNamesStart + sfi] == fldNm {
@@ -2834,18 +2881,22 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                             fi = fi + 1;
                         }
                     } else if patE.kind == .DotName {
-                        _pt := self(mut sess, m, modPath, patId, subjTy, selfTyId, tParams, mut locals, depth + 1);
+                        _pt := self(mut sess, m, modPath, patId, pSubjTy, selfTyId, tParams, mut locals, depth + 1);
                     } else if patE.kind == .Call and (m.exprs[patE.lhsId].kind == ast.ExprKind.DotName or m.exprs[patE.lhsId].kind == ast.ExprKind.Field) {
                         if m.exprs[patE.lhsId].kind == ast.ExprKind.DotName {
-                            _pt := self(mut sess, m, modPath, patE.lhsId, subjTy, selfTyId, tParams, mut locals, depth + 1);
+                            _pt := self(mut sess, m, modPath, patE.lhsId, pSubjTy, selfTyId, tParams, mut locals, depth + 1);
                         }
-                        var k := 0;
-                        loop k < patE.childCount {
-                            argE := m.exprs[m.childIds[patE.childStart + k]];
-                            if argE.kind == .Name {
-                                mut locals.pushBack(LocalBinding { name = argE.text, tyId = TY_ANY, isMut = false, isVar = false, isModule = false, modulePath = "", isType = false, representedTyId = TY_UNKNOWN, depth = depth + 1, line = loc.line, column = loc.column });
-                            }
-                            k = k + 1;
+                        var argExpTy := TY_ANY;
+                        if pSubjTy > 0 and pSubjTy < sess.types.length() {
+                            psTd := sess.types[pSubjTy];
+                            if psTd.kind == .Option { argExpTy = psTd.elemTy; }
+                            else if psTd.kind == .Fallible and m.exprs[patE.lhsId].text == "ok" { argExpTy = psTd.elemTy; }
+                        }
+                        var k := patE.childCount - 1;
+                        loop k >= 0 {
+                            mut patWorkIds.pushBack(m.childIds[patE.childStart + k]);
+                            mut patWorkTys.pushBack(argExpTy);
+                            k = k - 1;
                         }
                     } else if patE.kind == .IsCheck and patE.lhsId >= 0 and m.exprs[patE.lhsId].kind == ast.ExprKind.Name {
                         bNm := m.exprs[patE.lhsId].text;
@@ -2858,17 +2909,16 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                             });
                         }
                     } else if patE.kind == .Name and patE.text =!= "_" {
-                        if subjTy >= 0 and subjTy < sess.types.length() and sess.types[subjTy].kind == .Enum {
-                            _u := self(mut sess, m, modPath, patId, subjTy, selfTyId, tParams, mut locals, depth + 1);
+                        if pSubjTy >= 0 and pSubjTy < sess.types.length() and sess.types[pSubjTy].kind == .Enum {
+                            _u := self(mut sess, m, modPath, patId, pSubjTy, selfTyId, tParams, mut locals, depth + 1);
                         } else {
-                            mut locals.pushBack(LocalBinding { name = patE.text, tyId = subjTy, isMut = false, isVar = false, isModule = false, modulePath = "", isType = false, representedTyId = TY_UNKNOWN, depth = depth + 1, line = loc.line, column = loc.column });
+                            mut locals.pushBack(LocalBinding { name = patE.text, tyId = pSubjTy, isMut = false, isVar = false, isModule = false, modulePath = "", isType = false, representedTyId = TY_UNKNOWN, depth = depth + 1, line = loc.line, column = loc.column });
                         }
                     }
                     if sess.hasError {
                         restoreLocals(mut locals, armSavedLen);
                         return TY_ERROR;
                     }
-                    pi = pi + 1;
                 }
                 if arm.guardExprId >= 0 {
                     _g := self(mut sess, m, modPath, arm.guardExprId, TY_BOOL, selfTyId, tParams, mut locals, depth + 1);

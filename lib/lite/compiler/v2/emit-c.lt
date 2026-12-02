@@ -554,13 +554,17 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
         .Cast or .BitCast {
             dstS := cTypeName(m, e.typeId);
             lhsS := self(m, fnSymByName, fnIdx, e.lhsId, true);
-            lhsTy := if e.lhsId >= 0 and e.lhsId < m.exprs.length() { m.exprs[e.lhsId].typeId } else { -1 };
-            dstIsPtr := dstS == "void *";
-            lhsIsPtr := lhsTy >= 0 and lhsTy < m.types.length() and (m.types[lhsTy].kind == .RawPtr or m.types[lhsTy].kind == .Any);
-            if dstIsPtr =!= lhsIsPtr {
-                res = "((" + dstS + ")(intptr_t)(" + lhsS + "))";
+            if dstS == "void" {
+                res = "((void)(" + lhsS + "))";
             } else {
-                res = "((" + dstS + ")(" + lhsS + "))";
+                lhsTy := if e.lhsId >= 0 and e.lhsId < m.exprs.length() { m.exprs[e.lhsId].typeId } else { -1 };
+                dstIsPtr := dstS == "void *";
+                lhsIsPtr := lhsTy >= 0 and lhsTy < m.types.length() and (m.types[lhsTy].kind == .RawPtr or m.types[lhsTy].kind == .Any);
+                if dstIsPtr =!= lhsIsPtr {
+                    res = "((" + dstS + ")(intptr_t)(" + lhsS + "))";
+                } else {
+                    res = "((" + dstS + ")(" + lhsS + "))";
+                }
             }
         }
         _ { res = "0"; }
@@ -572,15 +576,20 @@ emitCExpr := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: Int
     emitCExprOpt(m, fnSymByName, fnIdx, exprId, true)
 };
 
-cFnHasLocal := fn(m: lmir.LmirModule, fnIdx: Int, nm: String): Bool {
-    if fnIdx < 0 or fnIdx >= m.fns.length() { return false; }
+cLocalTypeId := fn(m: lmir.LmirModule, fnIdx: Int, nm: String): Int {
+    if fnIdx < 0 or fnIdx >= m.fns.length() { return -1; }
     f := m.fns[fnIdx];
     var i := 0;
     loop i < f.localCount {
-        if m.locals[f.localStart + i].name == nm { return true; }
+        loc := m.locals[f.localStart + i];
+        if loc.name == nm { return loc.typeId; }
         i += 1;
     }
-    false
+    -1
+};
+
+cFnHasLocal := fn(m: lmir.LmirModule, fnIdx: Int, nm: String): Bool {
+    cLocalTypeId(m, fnIdx, nm) >= 0
 };
 
 cModHasGlobal := fn(m: lmir.LmirModule, nm: String): Bool {
@@ -588,6 +597,18 @@ cModHasGlobal := fn(m: lmir.LmirModule, nm: String): Bool {
         if not g.isIntrinsic and g.name == nm { return true; }
     }
     false
+};
+
+cGlobalTypeId := fn(m: lmir.LmirModule, nm: String): Int {
+    loop m.globals as g {
+        if not g.isIntrinsic and g.name == nm { return g.typeId; }
+    }
+    -1
+};
+
+cExprIsVoid := fn(m: lmir.LmirModule, exprId: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length() { return false; }
+    cTypeName(m, m.exprs[exprId].typeId) == "void"
 };
 
 emitCBlockStmts := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: Int, retTypeId: Int, b: mut tb.TextBuilder, blkId: Int, indent: String): Unit {
@@ -601,19 +622,32 @@ emitCBlockStmts := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnId
             .LocalDecl or .LocalSet {
                 if s.exprId >= 0 {
                     mut b.append(indent);
-                    isGlb := not cFnHasLocal(m, fnIdx, s.strVal) and cModHasGlobal(m, s.strVal);
-                    if isGlb {
-                        mut b.append("lt_g_");
-                        mut b.append(sanitizeIdent(s.strVal));
-                    } else if s.kind == .LocalSet and cLocalIsPtrParam(m, fnIdx, s.strVal) {
-                        mut b.append("*");
-                        mut b.append(cLocalIdent(s.strVal));
+                    locTy := cLocalTypeId(m, fnIdx, s.strVal);
+                    isGlb := locTy < 0 and cModHasGlobal(m, s.strVal);
+                    targetTy := if isGlb { cGlobalTypeId(m, s.strVal) } else { locTy };
+                    if cTypeName(m, targetTy) == "void" {
+                        if cExprIsVoid(m, s.exprId) {
+                            mut b.append(emitCExpr(m, fnSymByName, fnIdx, s.exprId));
+                            mut b.append(";\n");
+                        } else {
+                            mut b.append("(void)(");
+                            mut b.append(emitCExpr(m, fnSymByName, fnIdx, s.exprId));
+                            mut b.append(");\n");
+                        }
                     } else {
-                        mut b.append(cLocalIdent(s.strVal));
+                        if isGlb {
+                            mut b.append("lt_g_");
+                            mut b.append(sanitizeIdent(s.strVal));
+                        } else if s.kind == .LocalSet and cLocalIsPtrParam(m, fnIdx, s.strVal) {
+                            mut b.append("*");
+                            mut b.append(cLocalIdent(s.strVal));
+                        } else {
+                            mut b.append(cLocalIdent(s.strVal));
+                        }
+                        mut b.append(" = ");
+                        mut b.append(emitCExpr(m, fnSymByName, fnIdx, s.exprId));
+                        mut b.append(";\n");
                     }
-                    mut b.append(" = ");
-                    mut b.append(emitCExpr(m, fnSymByName, fnIdx, s.exprId));
-                    mut b.append(";\n");
                 }
             }
             .FieldSet {
@@ -636,9 +670,14 @@ emitCBlockStmts := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnId
             .ExprEval or .DeferCleanup {
                 if s.exprId >= 0 {
                     mut b.append(indent);
-                    mut b.append("(void)(");
-                    mut b.append(emitCExpr(m, fnSymByName, fnIdx, s.exprId));
-                    mut b.append(");\n");
+                    if cExprIsVoid(m, s.exprId) {
+                        mut b.append(emitCExpr(m, fnSymByName, fnIdx, s.exprId));
+                        mut b.append(";\n");
+                    } else {
+                        mut b.append("(void)(");
+                        mut b.append(emitCExpr(m, fnSymByName, fnIdx, s.exprId));
+                        mut b.append(");\n");
+                    }
                 }
             }
             .Block {
@@ -798,20 +837,25 @@ emitCSetImpl := fn(sfx: String, mapSfx: String, elemC: String, b: mut tb.TextBui
     mut b.append("static int64_t LT_UNUSED set_"); mut b.append(sfx); mut b.append("_size(uint32_t h) { return map_"); mut b.append(mapSfx); mut b.append("_size(h); }\n");
     mut b.append("static bool LT_UNUSED set_"); mut b.append(sfx); mut b.append("_remove(uint32_t h, "); mut b.append(elemC); mut b.append(" v) { return map_"); mut b.append(mapSfx); mut b.append("_remove(h, v); }\n");
     mut b.append("static void LT_UNUSED set_"); mut b.append(sfx); mut b.append("_clear(uint32_t h) { map_"); mut b.append(mapSfx); mut b.append("_clear(h); }\n");
+    mut b.append("static uint32_t LT_UNUSED set_"); mut b.append(sfx); mut b.append("_keys(uint32_t h) { return map_"); mut b.append(mapSfx); mut b.append("_keys(h); }\n");
 };
 
 emitCPosixFsHost := fn(b: mut tb.TextBuilder): Unit {
     mut b.append("static lt_str lt_fs_last_txt LT_UNUSED = { \"\", 0 };\n");
     mut b.append("static lt_str lt_fs_last_err_s LT_UNUSED = { \"\", 0 };\n");
-    mut b.append("static char * LT_UNUSED lt_cstr_dup(lt_str s) { char *p = (char *)malloc((size_t)s.len + 1u); if (!p) return NULL; if (s.len > 0 && s.ptr) memcpy(p, s.ptr, (size_t)s.len); p[s.len] = '\\0'; return p; }\n");
-    mut b.append("static lt_str LT_UNUSED lt_cstr_to_lt(const char *s) { if (!s) return (lt_str){ \"\", 0 }; size_t n = strlen(s); char *p = (char *)lt_alloc(n + 1u); if (!p) return (lt_str){ \"\", 0 }; memcpy(p, s, n + 1u); return (lt_str){ p, (int64_t)n }; }\n");
-    mut b.append("static int lt_cmp_lt_str(const void *ap, const void *bp) { const lt_str *a = (const lt_str *)ap; const lt_str *b = (const lt_str *)bp; return (int)str_cmp(*a, *b); }\n");
-    mut b.append("static lt_str LT_UNUSED fs_kind(lt_str p) { char *cp = lt_cstr_dup(p); if (!cp) return (lt_str){ \"none\", 4 }; struct stat st; int rc = stat(cp, &st); free(cp); if (rc != 0) return (lt_str){ \"none\", 4 }; if (S_ISDIR(st.st_mode)) return (lt_str){ \"dir\", 3 }; if (S_ISREG(st.st_mode)) return (lt_str){ \"file\", 4 }; return (lt_str){ \"other\", 5 }; }\n");
+    mut b.append("static lt_str lt_env_last_val LT_UNUSED = { \"\", 0 };\n");
+    mut b.append("static lt_str lt_proc_last_out LT_UNUSED = { \"\", 0 };\n");
+    mut b.append("static lt_str lt_proc_last_err LT_UNUSED = { \"\", 0 };\n");
+    mut b.append("static lt_str lt_proc_last_msg LT_UNUSED = { \"\", 0 };\n");
+    mut b.append("static lt_str LT_UNUSED fs_kind(lt_str p) { char *cp = lt_cstr_dup(p); if (!cp) return (lt_str){ \"missing\", 7 }; struct stat st; int rc = stat(cp, &st); free(cp); if (rc != 0) return (lt_str){ \"missing\", 7 }; if (S_ISDIR(st.st_mode)) return (lt_str){ \"dir\", 3 }; if (S_ISREG(st.st_mode)) return (lt_str){ \"file\", 4 }; return (lt_str){ \"other\", 5 }; }\n");
     mut b.append("static bool LT_UNUSED fs_read_text_ok(lt_str p) { char *cp = lt_cstr_dup(p); if (!cp) { lt_fs_last_err_s = (lt_str){ \"oom\", 3 }; return false; } FILE *fp = fopen(cp, \"rb\"); free(cp); if (!fp) { lt_fs_last_err_s = lt_cstr_to_lt(strerror(errno)); lt_fs_last_txt = (lt_str){ \"\", 0 }; return false; } size_t cap = 4096u, len = 0; char *buf = (char *)malloc(cap); if (!buf) { fclose(fp); return false; } for (;;) { if (len + 4096u + 1u > cap) { cap *= 2u; char *nb = (char *)realloc(buf, cap); if (!nb) { free(buf); fclose(fp); return false; } buf = nb; } size_t nr = fread(buf + len, 1u, 4096u, fp); len += nr; if (nr < 4096u) break; } fclose(fp); buf[len] = '\\0'; lt_fs_last_txt = (lt_str){ buf, (int64_t)len }; lt_fs_last_err_s = (lt_str){ \"\", 0 }; return true; }\n");
+    mut b.append("static uint32_t LT_UNUSED fs_read_bytes(lt_str p) { uint32_t out = list_i64_new(); char *cp = lt_cstr_dup(p); if (!cp) return out; FILE *fp = fopen(cp, \"rb\"); free(cp); if (!fp) return out; unsigned char buf[4096]; size_t nr; while ((nr = fread(buf, 1u, sizeof(buf), fp)) > 0) { for (size_t i = 0; i < nr; i++) list_i64_push(out, (int64_t)buf[i]); } fclose(fp); return out; }\n");
     mut b.append("static lt_str LT_UNUSED fs_last_text(void) { return lt_fs_last_txt; }\n");
     mut b.append("static lt_str LT_UNUSED fs_last_err(void) { return lt_fs_last_err_s; }\n");
     mut b.append("static bool LT_UNUSED lt_ensure_parent_dirs(const char *path) { size_t n = strlen(path); char *tmp = (char *)malloc(n + 1u); if (!tmp) return false; memcpy(tmp, path, n + 1u); for (size_t i = 1; i < n; i++) { if (tmp[i] == '/') { tmp[i] = '\\0'; if (mkdir(tmp, 0755) != 0 && errno != EEXIST) { free(tmp); return false; } tmp[i] = '/'; } } free(tmp); return true; }\n");
     mut b.append("static bool LT_UNUSED fs_make_dir_ok(lt_str p) { char *cp = lt_cstr_dup(p); if (!cp) return false; size_t n = strlen(cp); if (!lt_ensure_parent_dirs(cp)) { lt_fs_last_err_s = lt_cstr_to_lt(strerror(errno)); free(cp); return false; } bool ok = (n == 0) || mkdir(cp, 0755) == 0 || errno == EEXIST; if (!ok) { lt_fs_last_err_s = lt_cstr_to_lt(strerror(errno)); } else { lt_fs_last_err_s = (lt_str){ \"\", 0 }; } free(cp); return ok; }\n");
+    mut b.append("static bool LT_UNUSED fs_make_temp_dir_ok(lt_str prefix) { const char *td = getenv(\"TMPDIR\"); if (!td || !td[0]) td = \"/tmp\"; size_t tdl = strlen(td); while (tdl > 1u && td[tdl - 1u] == '/') tdl--; char *pfx = lt_cstr_dup(prefix); const char *up = (pfx && pfx[0]) ? pfx : \"lt-\"; size_t needed = tdl + 1u + strlen(up) + 7u; char *tmpl = (char *)malloc(needed); if (!tmpl) { free(pfx); lt_fs_last_err_s = (lt_str){ \"oom\", 3 }; return false; } memcpy(tmpl, td, tdl); tmpl[tdl] = '/'; snprintf(tmpl + tdl + 1u, needed - (tdl + 1u), \"%sXXXXXX\", up); free(pfx); char *res = mkdtemp(tmpl); if (!res) { lt_fs_last_txt = (lt_str){ \"\", 0 }; lt_fs_last_err_s = lt_cstr_to_lt(strerror(errno)); free(tmpl); return false; } lt_fs_last_txt = lt_cstr_to_lt(res); lt_fs_last_err_s = (lt_str){ \"\", 0 }; free(tmpl); return true; }\n");
+    mut b.append("static bool LT_UNUSED fs_real_path_ok(lt_str p) { char *cp = lt_cstr_dup(p); if (!cp) { lt_fs_last_err_s = (lt_str){ \"oom\", 3 }; return false; } char buf[4096]; char *rp = realpath(cp, buf); free(cp); if (!rp) { lt_fs_last_txt = (lt_str){ \"\", 0 }; lt_fs_last_err_s = lt_cstr_to_lt(strerror(errno)); return false; } lt_fs_last_txt = lt_cstr_to_lt(rp); lt_fs_last_err_s = (lt_str){ \"\", 0 }; return true; }\n");
     mut b.append("static bool LT_UNUSED fs_write_text_ok(lt_str p, lt_str txt) { char *cp = lt_cstr_dup(p); if (!cp) return false; lt_ensure_parent_dirs(cp); FILE *fp = fopen(cp, \"wb\"); free(cp); if (!fp) { lt_fs_last_err_s = lt_cstr_to_lt(strerror(errno)); return false; } size_t nw = (txt.len > 0 && txt.ptr) ? fwrite(txt.ptr, 1u, (size_t)txt.len, fp) : 0u; bool ok = (nw == (size_t)txt.len); if (fclose(fp) != 0) ok = false; lt_fs_last_err_s = ok ? (lt_str){ \"\", 0 } : lt_cstr_to_lt(strerror(errno)); return ok; }\n");
     mut b.append("static bool LT_UNUSED fs_write_bytes_ok(lt_str p, uint32_t lh) { char *cp = lt_cstr_dup(p); if (!cp) return false; lt_ensure_parent_dirs(cp); FILE *fp = fopen(cp, \"wb\"); free(cp); if (!fp) { lt_fs_last_err_s = lt_cstr_to_lt(strerror(errno)); return false; } int64_t n = list_i64_len(lh); unsigned char *raw = (unsigned char *)malloc(n > 0 ? (size_t)n : 1u); if (!raw) { fclose(fp); return false; } for (int64_t i = 0; i < n; i++) raw[i] = (unsigned char)(list_i64_get(lh, i) & 0xFF); size_t nw = n > 0 ? fwrite(raw, 1u, (size_t)n, fp) : 0u; free(raw); bool ok = (nw == (size_t)n); if (fclose(fp) != 0) ok = false; lt_fs_last_err_s = ok ? (lt_str){ \"\", 0 } : lt_cstr_to_lt(strerror(errno)); return ok; }\n");
     mut b.append("static bool LT_UNUSED lt_rm_rec(const char *path) { struct stat st; if (stat(path, &st) != 0) return errno == ENOENT; if (!S_ISDIR(st.st_mode)) return unlink(path) == 0; DIR *d = opendir(path); if (!d) return false; struct dirent *ent; while ((ent = readdir(d)) != NULL) { if (strcmp(ent->d_name, \".\") == 0 || strcmp(ent->d_name, \"..\") == 0) continue; size_t lp = strlen(path), le = strlen(ent->d_name); char *sub = (char *)malloc(lp + le + 2u); if (!sub) { closedir(d); return false; } sprintf(sub, \"%s/%s\", path, ent->d_name); bool ok = lt_rm_rec(sub); free(sub); if (!ok) { closedir(d); return false; } } closedir(d); return rmdir(path) == 0; }\n");
@@ -819,11 +863,270 @@ emitCPosixFsHost := fn(b: mut tb.TextBuilder): Unit {
     mut b.append("static bool LT_UNUSED fs_copy_ok(lt_str src, lt_str dst) { char *cs = lt_cstr_dup(src); char *cd = lt_cstr_dup(dst); if (!cs || !cd) { free(cs); free(cd); return false; } FILE *fs = fopen(cs, \"rb\"); if (!fs) { lt_fs_last_err_s = lt_cstr_to_lt(strerror(errno)); free(cs); free(cd); return false; } lt_ensure_parent_dirs(cd); FILE *fd = fopen(cd, \"wb\"); free(cs); free(cd); if (!fd) { lt_fs_last_err_s = lt_cstr_to_lt(strerror(errno)); fclose(fs); return false; } char buf[8192]; size_t nr; bool ok = true; while ((nr = fread(buf, 1u, sizeof(buf), fs)) > 0) { if (fwrite(buf, 1u, nr, fd) != nr) { ok = false; break; } } if (fclose(fd) != 0) ok = false; fclose(fs); lt_fs_last_err_s = ok ? (lt_str){ \"\", 0 } : lt_cstr_to_lt(strerror(errno)); return ok; }\n");
     mut b.append("static uint32_t LT_UNUSED fs_list_dir(lt_str p) { uint32_t out = list_str_new(); char *cp = lt_cstr_dup(p); if (!cp) return out; DIR *d = opendir(cp); free(cp); if (!d) return out; struct dirent *ent; while ((ent = readdir(d)) != NULL) { if (strcmp(ent->d_name, \".\") == 0 || strcmp(ent->d_name, \"..\") == 0) continue; list_str_push(out, lt_cstr_to_lt(ent->d_name)); } closedir(d); lt_rt_list_str *l = &lt_ls_pool[out]; if (l->len > 1) qsort(l->items, (size_t)l->len, sizeof(lt_str), lt_cmp_lt_str); return out; }\n");
     mut b.append("static lt_str LT_UNUSED proc_cwd(void) { char buf[4096]; if (!getcwd(buf, sizeof(buf))) return (lt_str){ \"\", 0 }; return lt_cstr_to_lt(buf); }\n");
+    mut b.append("static lt_str LT_UNUSED proc_entry_path(void) { if (lt_argc <= 0 || !lt_argv || !lt_argv[0]) return (lt_str){ \"\", 0 }; char buf[4096]; char *rp = realpath(lt_argv[0], buf); return rp ? lt_cstr_to_lt(rp) : lt_cstr_to_lt(lt_argv[0]); }\n");
+    mut b.append("static lt_str LT_UNUSED proc_exec_path(void) { char buf[4096];\n#ifdef __APPLE__\n    uint32_t sz = (uint32_t)sizeof(buf);\n    if (_NSGetExecutablePath(buf, &sz) == 0) { char rb[4096]; char *rp = realpath(buf, rb); return rp ? lt_cstr_to_lt(rp) : lt_cstr_to_lt(buf); }\n#else\n    ssize_t nl = readlink(\"/proc/self/exe\", buf, sizeof(buf) - 1u);\n    if (nl > 0) { buf[nl] = '\\0'; return lt_cstr_to_lt(buf); }\n#endif\n    return proc_entry_path();\n}\n");
+    mut b.append("static bool LT_UNUSED proc_env_get_found(lt_str name) { char *cn = lt_cstr_dup(name); if (!cn) { lt_env_last_val = (lt_str){ \"\", 0 }; return false; } const char *v = getenv(cn); free(cn); if (!v) { lt_env_last_val = (lt_str){ \"\", 0 }; return false; } lt_env_last_val = lt_cstr_to_lt(v); return true; }\n");
+    mut b.append("static lt_str LT_UNUSED proc_env_get_val(void) { return lt_env_last_val; }\n");
+    mut b.append("static lt_str LT_UNUSED proc_last_stdout(void) { return lt_proc_last_out; }\n");
+    mut b.append("static lt_str LT_UNUSED proc_last_stderr(void) { return lt_proc_last_err; }\n");
+    mut b.append("static lt_str LT_UNUSED proc_last_err(void) { return lt_proc_last_msg; }\n");
+    mut b.append("static lt_str LT_UNUSED lt_read_fd_all(int fd) { if (fd < 0) return (lt_str){ \"\", 0 }; if (lseek(fd, 0, SEEK_SET) < 0) return (lt_str){ \"\", 0 }; size_t cap = 4096u, len = 0; char *buf = (char *)malloc(cap); if (!buf) return (lt_str){ \"\", 0 }; for (;;) { if (len + 4096u + 1u > cap) { cap *= 2u; char *nb = (char *)realloc(buf, cap); if (!nb) { free(buf); return (lt_str){ \"\", 0 }; } buf = nb; } ssize_t nr = read(fd, buf + len, 4096u); if (nr < 0) { if (errno == EINTR) continue; break; } if (nr == 0) break; len += (size_t)nr; } buf[len] = '\\0'; return (lt_str){ buf, (int64_t)len }; }\n");
+    mut b.append("static int LT_UNUSED lt_open_unlinked_tmp(const char *pfx) { const char *td = getenv(\"TMPDIR\"); if (!td || !td[0]) td = \"/tmp\"; size_t tdl = strlen(td); while (tdl > 1u && td[tdl - 1u] == '/') tdl--; char *p = (char *)malloc(tdl + 1u + strlen(pfx) + 8u); if (!p) return -1; memcpy(p, td, tdl); p[tdl] = '/'; sprintf(p + tdl + 1u, \"%sXXXXXX\", pfx); int fd = mkstemp(p); if (fd >= 0) unlink(p); free(p); return fd; }\n");
+    mut b.append("static int64_t LT_UNUSED lt_proc_exec_common(lt_str cmd, uint32_t argsH, lt_str cwd, uint32_t envH, bool capture, const char *stdin_ptr, size_t stdin_len, int64_t timeout_ms, lt_str out_path, lt_str err_path) {\n");
+    mut b.append("    lt_proc_last_out = (lt_str){ \"\", 0 }; lt_proc_last_err = (lt_str){ \"\", 0 }; lt_proc_last_msg = (lt_str){ \"\", 0 };\n");
+    mut b.append("    char *ccmd = lt_cstr_dup(cmd); if (!ccmd) { lt_proc_last_msg = (lt_str){ \"oom\", 3 }; return -1; }\n");
+    mut b.append("    int64_t ac = list_str_len(argsH);\n");
+    mut b.append("    char **argv = (char **)calloc((size_t)(ac + 2), sizeof(char *));\n");
+    mut b.append("    if (!argv) { free(ccmd); lt_proc_last_msg = (lt_str){ \"oom\", 3 }; return -1; }\n");
+    mut b.append("    argv[0] = ccmd;\n");
+    mut b.append("    for (int64_t i = 0; i < ac; i++) argv[i + 1] = lt_cstr_dup(list_str_get(argsH, i));\n");
+    mut b.append("    char *ccwd = (cwd.len > 0) ? lt_cstr_dup(cwd) : NULL;\n");
+    mut b.append("    char *coutp = (out_path.len > 0) ? lt_cstr_dup(out_path) : NULL;\n");
+    mut b.append("    char *cerrp = (err_path.len > 0) ? lt_cstr_dup(err_path) : NULL;\n");
+    mut b.append("    int out_fd = capture ? lt_open_unlinked_tmp(\"lt_po_\") : (coutp ? open(coutp, O_WRONLY | O_CREAT | O_TRUNC, 0644) : -1);\n");
+    mut b.append("    int err_fd = capture ? lt_open_unlinked_tmp(\"lt_pe_\") : (cerrp ? open(cerrp, O_WRONLY | O_CREAT | O_TRUNC, 0644) : -1);\n");
+    mut b.append("    int in_fd = -1;\n");
+    mut b.append("    if (stdin_ptr != NULL && stdin_len > 0u) {\n");
+    mut b.append("        in_fd = lt_open_unlinked_tmp(\"lt_pi_\");\n");
+    mut b.append("        if (in_fd >= 0) {\n");
+    mut b.append("            size_t off = 0u; while (off < stdin_len) { ssize_t nw = write(in_fd, stdin_ptr + off, stdin_len - off); if (nw < 0) { if (errno == EINTR) continue; break; } off += (size_t)nw; }\n");
+    mut b.append("            lseek(in_fd, 0, SEEK_SET);\n");
+    mut b.append("        }\n");
+    mut b.append("    }\n");
+    mut b.append("    int exec_p[2] = { -1, -1 };\n");
+    mut b.append("    if (pipe(exec_p) == 0) fcntl(exec_p[1], F_SETFD, FD_CLOEXEC);\n");
+    mut b.append("    fflush(stdout); fflush(stderr);\n");
+    mut b.append("    pid_t pid = fork();\n");
+    mut b.append("    if (pid < 0) {\n");
+    mut b.append("        lt_proc_last_msg = lt_cstr_to_lt(strerror(errno));\n");
+    mut b.append("        if (out_fd >= 0) close(out_fd); if (err_fd >= 0) close(err_fd); if (in_fd >= 0) close(in_fd);\n");
+    mut b.append("        if (exec_p[0] >= 0) { close(exec_p[0]); close(exec_p[1]); }\n");
+    mut b.append("        free(ccwd); free(coutp); free(cerrp); for (int64_t i = 0; i <= ac; i++) free(argv[i]); free(argv); return -1;\n");
+    mut b.append("    }\n");
+    mut b.append("    if (pid == 0) {\n");
+    mut b.append("        if (exec_p[0] >= 0) close(exec_p[0]);\n");
+    mut b.append("        if (in_fd >= 0) { dup2(in_fd, STDIN_FILENO); close(in_fd); } else if (capture || coutp || cerrp) { int dn = open(\"/dev/null\", O_RDONLY); if (dn >= 0) { dup2(dn, STDIN_FILENO); close(dn); } }\n");
+    mut b.append("        if (out_fd >= 0) { dup2(out_fd, STDOUT_FILENO); close(out_fd); }\n");
+    mut b.append("        if (err_fd >= 0) { dup2(err_fd, STDERR_FILENO); close(err_fd); }\n");
+    mut b.append("        if (ccwd && chdir(ccwd) != 0) { int e = errno; if (exec_p[1] >= 0) { ssize_t _w = write(exec_p[1], &e, sizeof(e)); (void)_w; } _exit(127); }\n");
+    mut b.append("        int64_t ec = list_str_len(envH);\n");
+    mut b.append("        for (int64_t ei = 0; ei < ec; ei++) {\n");
+    mut b.append("            char *kv = lt_cstr_dup(list_str_get(envH, ei));\n");
+    mut b.append("            if (kv) { char *eq = strchr(kv, '='); if (eq) { *eq = '\\0'; setenv(kv, eq + 1, 1); } free(kv); }\n");
+    mut b.append("        }\n");
+    mut b.append("        execvp(ccmd, argv);\n");
+    mut b.append("        int e = errno; if (exec_p[1] >= 0) { ssize_t _w = write(exec_p[1], &e, sizeof(e)); (void)_w; } _exit(127);\n");
+    mut b.append("    }\n");
+    mut b.append("    if (in_fd >= 0) close(in_fd);\n");
+    mut b.append("    if (exec_p[1] >= 0) close(exec_p[1]);\n");
+    mut b.append("    if (!capture) { if (out_fd >= 0) close(out_fd); if (err_fd >= 0) close(err_fd); out_fd = -1; err_fd = -1; }\n");
+    mut b.append("    int exec_err = 0;\n");
+    mut b.append("    if (exec_p[0] >= 0) { if (read(exec_p[0], &exec_err, sizeof(exec_err)) != (ssize_t)sizeof(exec_err)) exec_err = 0; close(exec_p[0]); }\n");
+    mut b.append("    int wst = 0; bool timed_out = false;\n");
+    mut b.append("    if (timeout_ms > 0) {\n");
+    mut b.append("        struct timespec t0; clock_gettime(CLOCK_MONOTONIC, &t0);\n");
+    mut b.append("        for (;;) {\n");
+    mut b.append("            pid_t w = waitpid(pid, &wst, WNOHANG);\n");
+    mut b.append("            if (w == pid) break;\n");
+    mut b.append("            if (w < 0 && errno != EINTR) break;\n");
+    mut b.append("            struct timespec tn; clock_gettime(CLOCK_MONOTONIC, &tn);\n");
+    mut b.append("            int64_t el = (int64_t)(tn.tv_sec - t0.tv_sec) * 1000 + (int64_t)(tn.tv_nsec - t0.tv_nsec) / 1000000;\n");
+    mut b.append("            if (el >= timeout_ms) { timed_out = true; kill(pid, SIGKILL); while (waitpid(pid, &wst, 0) < 0 && errno == EINTR) {} break; }\n");
+    mut b.append("            struct timespec sl = { 0, 1000000L }; nanosleep(&sl, NULL);\n");
+    mut b.append("        }\n");
+    mut b.append("    } else {\n");
+    mut b.append("        while (waitpid(pid, &wst, 0) < 0 && errno == EINTR) {}\n");
+    mut b.append("    }\n");
+    mut b.append("    if (capture) { lt_proc_last_out = lt_read_fd_all(out_fd); lt_proc_last_err = lt_read_fd_all(err_fd); if (out_fd >= 0) close(out_fd); if (err_fd >= 0) close(err_fd); }\n");
+    mut b.append("    free(ccwd); free(coutp); free(cerrp); for (int64_t i = 0; i <= ac; i++) free(argv[i]); free(argv);\n");
+    mut b.append("    if (exec_err != 0) { lt_proc_last_msg = lt_cstr_to_lt(strerror(exec_err)); return -1; }\n");
+    mut b.append("    if (timed_out) { lt_proc_last_msg = (lt_str){ \"timed out\", 9 }; return -1; }\n");
+    mut b.append("    if (WIFSIGNALED(wst)) { char buf[64]; snprintf(buf, sizeof(buf), \"terminated by signal %d\", WTERMSIG(wst)); lt_proc_last_msg = lt_cstr_to_lt(buf); return -1; }\n");
+    mut b.append("    return WIFEXITED(wst) ? (int64_t)WEXITSTATUS(wst) : -1;\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED proc_run_exec(lt_str cmd, uint32_t argsH, lt_str cwd, uint32_t envH, bool capture, lt_str stdinTxt) {\n");
+    mut b.append("    return lt_proc_exec_common(cmd, argsH, cwd, envH, capture, stdinTxt.ptr, (size_t)(stdinTxt.len > 0 ? stdinTxt.len : 0), 0, (lt_str){ \"\", 0 }, (lt_str){ \"\", 0 });\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED proc_run_bytes_exec(lt_str cmd, uint32_t argsH, lt_str cwd, uint32_t envH, int64_t timeoutMs, uint32_t stdinBytesH, lt_str outPath, lt_str errPath) {\n");
+    mut b.append("    int64_t nb = list_i64_len(stdinBytesH); char *raw = NULL;\n");
+    mut b.append("    if (nb > 0) { raw = (char *)malloc((size_t)nb); if (raw) { for (int64_t i = 0; i < nb; i++) raw[i] = (char)(list_i64_get(stdinBytesH, i) & 0xFF); } }\n");
+    mut b.append("    int64_t rc = lt_proc_exec_common(cmd, argsH, cwd, envH, false, raw, (size_t)(raw ? nb : 0), timeoutMs, outPath, errPath);\n");
+    mut b.append("    free(raw); return rc;\n");
+    mut b.append("}\n");
 };
 
-emitCSha256Host := fn(b: mut tb.TextBuilder): Unit {
+emitCTimeHost := fn(b: mut tb.TextBuilder): Unit {
+    mut b.append("static int64_t LT_UNUSED time_monotonic_ns(void) { struct timespec ts; if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0; return (int64_t)ts.tv_sec * 1000000000LL + (int64_t)ts.tv_nsec; }\n");
+    mut b.append("static int64_t LT_UNUSED time_epoch_ns(void) { struct timespec ts; if (clock_gettime(CLOCK_REALTIME, &ts) != 0) return 0; return (int64_t)ts.tv_sec * 1000000000LL + (int64_t)ts.tv_nsec; }\n");
+    mut b.append("static void LT_UNUSED time_sleep_ms(int64_t ms) { if (ms <= 0) return; struct timespec ts; ts.tv_sec = ms / 1000; ts.tv_nsec = (ms % 1000) * 1000000L; while (nanosleep(&ts, &ts) < 0 && errno == EINTR) {} }\n");
+    mut b.append("static lt_str LT_UNUSED time_local_date(void) { time_t t = time(NULL); struct tm tm_val; if (!localtime_r(&t, &tm_val)) return (lt_str){ \"1970-01-01\", 10 }; char *p = (char *)lt_alloc(16u); if (!p) return (lt_str){ \"1970-01-01\", 10 }; int n = snprintf(p, 16u, \"%04d-%02d-%02d\", tm_val.tm_year + 1900, tm_val.tm_mon + 1, tm_val.tm_mday); return (lt_str){ p, (int64_t)(n > 0 ? n : 0) }; }\n");
+};
+
+emitCPoolHost := fn(b: mut tb.TextBuilder): Unit {
+    mut b.append("static int64_t LT_UNUSED pool_cpu_count(void) { long n = sysconf(_SC_NPROCESSORS_ONLN); return n > 0 ? (int64_t)n : 1; }\n");
+    mut b.append("static void LT_UNUSED lt_pool_buf_append(uint8_t **buf, size_t *len, size_t *cap, const void *data, size_t n) {\n");
+    mut b.append("    if (n == 0u) return;\n");
+    mut b.append("    if (*len + n > *cap) { size_t nc = *cap ? *cap * 2u : 256u; while (nc < *len + n) nc *= 2u; uint8_t *nb = (uint8_t *)realloc(*buf, nc); if (!nb) return; *buf = nb; *cap = nc; }\n");
+    mut b.append("    memcpy(*buf + *len, data, n); *len += n;\n");
+    mut b.append("}\n");
+    mut b.append("static char * LT_UNUSED lt_pool_strdup(const char *s) { size_t n = s ? strlen(s) : 0u; char *p = (char *)malloc(n + 1u); if (p && n) memcpy(p, s, n); if (p) p[n] = '\\0'; return p; }\n");
+    mut b.append("static int LT_UNUSED lt_pool_hex(unsigned char c) { if (c >= '0' && c <= '9') return (int)(c - '0'); if (c >= 'a' && c <= 'f') return 10 + (int)(c - 'a'); if (c >= 'A' && c <= 'F') return 10 + (int)(c - 'A'); return -1; }\n");
+    mut b.append("static void LT_UNUSED lt_pool_append_utf8(uint8_t **buf, size_t *len, size_t *cap, uint32_t cp) {\n");
+    mut b.append("    uint8_t tmp[4]; size_t n = 0u;\n");
+    mut b.append("    if (cp < 0x80u) { tmp[0] = (uint8_t)cp; n = 1u; }\n");
+    mut b.append("    else if (cp < 0x800u) { tmp[0] = (uint8_t)(0xC0u | (cp >> 6)); tmp[1] = (uint8_t)(0x80u | (cp & 0x3Fu)); n = 2u; }\n");
+    mut b.append("    else if (cp < 0x10000u) { tmp[0] = (uint8_t)(0xE0u | (cp >> 12)); tmp[1] = (uint8_t)(0x80u | ((cp >> 6) & 0x3Fu)); tmp[2] = (uint8_t)(0x80u | (cp & 0x3Fu)); n = 3u; }\n");
+    mut b.append("    else { tmp[0] = (uint8_t)(0xF0u | (cp >> 18)); tmp[1] = (uint8_t)(0x80u | ((cp >> 12) & 0x3Fu)); tmp[2] = (uint8_t)(0x80u | ((cp >> 6) & 0x3Fu)); tmp[3] = (uint8_t)(0x80u | (cp & 0x3Fu)); n = 4u; }\n");
+    mut b.append("    lt_pool_buf_append(buf, len, cap, tmp, n);\n");
+    mut b.append("}\n");
+    mut b.append("static const char * LT_UNUSED lt_pool_skip_ws(const char *p) { while (*p == ' ' || *p == '\\t' || *p == '\\n' || *p == '\\r') p++; return p; }\n");
+    mut b.append("static char ** LT_UNUSED lt_pool_parse_argv(const char *cmd, const char *json_arr) {\n");
+    mut b.append("    const char *p = lt_pool_skip_ws(json_arr); size_t argc = 1u, cap = 8u;\n");
+    mut b.append("    char **argv = (char **)calloc(cap, sizeof(char *)); if (!argv) return NULL;\n");
+    mut b.append("    argv[0] = lt_pool_strdup(cmd); if (*p != '[') return argv;\n");
+    mut b.append("    p = lt_pool_skip_ws(p + 1);\n");
+    mut b.append("    if (*p != ']') {\n");
+    mut b.append("        for (;;) {\n");
+    mut b.append("            p = lt_pool_skip_ws(p); if (*p != '\"') break; p++;\n");
+    mut b.append("            uint8_t *sb = NULL; size_t sl = 0u, sc = 0u;\n");
+    mut b.append("            while (*p != '\\0' && *p != '\"') {\n");
+    mut b.append("                if (*p == '\\\\') {\n");
+    mut b.append("                    p++; if (*p == '\\0') break;\n");
+    mut b.append("                    unsigned char ch = (unsigned char)*p; uint8_t b1 = 0u;\n");
+    mut b.append("                    if (ch == '\"' || ch == '\\\\' || ch == '/') { b1 = ch; lt_pool_buf_append(&sb, &sl, &sc, &b1, 1u); p++; }\n");
+    mut b.append("                    else if (ch == 'b') { b1 = '\\b'; lt_pool_buf_append(&sb, &sl, &sc, &b1, 1u); p++; }\n");
+    mut b.append("                    else if (ch == 'f') { b1 = '\\f'; lt_pool_buf_append(&sb, &sl, &sc, &b1, 1u); p++; }\n");
+    mut b.append("                    else if (ch == 'n') { b1 = '\\n'; lt_pool_buf_append(&sb, &sl, &sc, &b1, 1u); p++; }\n");
+    mut b.append("                    else if (ch == 'r') { b1 = '\\r'; lt_pool_buf_append(&sb, &sl, &sc, &b1, 1u); p++; }\n");
+    mut b.append("                    else if (ch == 't') { b1 = '\\t'; lt_pool_buf_append(&sb, &sl, &sc, &b1, 1u); p++; }\n");
+    mut b.append("                    else if (ch == 'u') {\n");
+    mut b.append("                        int d0 = lt_pool_hex((unsigned char)p[1]), d1 = p[1] ? lt_pool_hex((unsigned char)p[2]) : -1;\n");
+    mut b.append("                        int d2 = (p[1] && p[2]) ? lt_pool_hex((unsigned char)p[3]) : -1, d3 = (p[1] && p[2] && p[3]) ? lt_pool_hex((unsigned char)p[4]) : -1;\n");
+    mut b.append("                        if (d0 >= 0 && d1 >= 0 && d2 >= 0 && d3 >= 0) {\n");
+    mut b.append("                            uint32_t u = (uint32_t)((d0 << 12) | (d1 << 8) | (d2 << 4) | d3); p += 5;\n");
+    mut b.append("                            if (u >= 0xD800u && u <= 0xDBFFu && p[0] == '\\\\' && p[1] == 'u') {\n");
+    mut b.append("                                int l0 = lt_pool_hex((unsigned char)p[2]), l1 = p[2] ? lt_pool_hex((unsigned char)p[3]) : -1;\n");
+    mut b.append("                                int l2 = (p[2] && p[3]) ? lt_pool_hex((unsigned char)p[4]) : -1, l3 = (p[2] && p[3] && p[4]) ? lt_pool_hex((unsigned char)p[5]) : -1;\n");
+    mut b.append("                                if (l0 >= 0 && l1 >= 0 && l2 >= 0 && l3 >= 0) { uint32_t lw = (uint32_t)((l0 << 12) | (l1 << 8) | (l2 << 4) | l3); if (lw >= 0xDC00u && lw <= 0xDFFFu) { u = 0x10000u + (((u - 0xD800u) << 10) | (lw - 0xDC00u)); p += 6; } }\n");
+    mut b.append("                            }\n");
+    mut b.append("                            lt_pool_append_utf8(&sb, &sl, &sc, u);\n");
+    mut b.append("                        } else { p++; }\n");
+    mut b.append("                    } else { uint8_t bc = (uint8_t)ch; lt_pool_buf_append(&sb, &sl, &sc, &bc, 1u); p++; }\n");
+    mut b.append("                } else { uint8_t b1 = (uint8_t)*p; lt_pool_buf_append(&sb, &sl, &sc, &b1, 1u); p++; }\n");
+    mut b.append("            }\n");
+    mut b.append("            if (*p == '\"') p++;\n");
+    mut b.append("            uint8_t z = 0u; lt_pool_buf_append(&sb, &sl, &sc, &z, 1u);\n");
+    mut b.append("            if (argc + 2u > cap) { cap *= 2u; argv = (char **)realloc(argv, cap * sizeof(char *)); }\n");
+    mut b.append("            argv[argc++] = (char *)sb;\n");
+    mut b.append("            p = lt_pool_skip_ws(p); if (*p == ',') { p++; continue; } break;\n");
+    mut b.append("        }\n");
+    mut b.append("    }\n");
+    mut b.append("    argv[argc] = NULL; return argv;\n");
+    mut b.append("}\n");
+    mut b.append("static void LT_UNUSED lt_pool_free_argv(char **argv) { if (!argv) return; for (size_t i = 0u; argv[i]; i++) free(argv[i]); free(argv); }\n");
+    mut b.append("static void LT_UNUSED lt_pool_json_append_str(uint8_t **buf, size_t *len, size_t *cap, const uint8_t *s, size_t slen) {\n");
+    mut b.append("    lt_pool_buf_append(buf, len, cap, \"\\\"\", 1u);\n");
+    mut b.append("    for (size_t i = 0u; i < slen; i++) {\n");
+    mut b.append("        unsigned char c = s[i];\n");
+    mut b.append("        if (c == '\"') lt_pool_buf_append(buf, len, cap, \"\\\\\\\"\", 2u);\n");
+    mut b.append("        else if (c == '\\\\') lt_pool_buf_append(buf, len, cap, \"\\\\\\\\\", 2u);\n");
+    mut b.append("        else if (c == '\\b') lt_pool_buf_append(buf, len, cap, \"\\\\b\", 2u);\n");
+    mut b.append("        else if (c == '\\f') lt_pool_buf_append(buf, len, cap, \"\\\\f\", 2u);\n");
+    mut b.append("        else if (c == '\\n') lt_pool_buf_append(buf, len, cap, \"\\\\n\", 2u);\n");
+    mut b.append("        else if (c == '\\r') lt_pool_buf_append(buf, len, cap, \"\\\\r\", 2u);\n");
+    mut b.append("        else if (c == '\\t') lt_pool_buf_append(buf, len, cap, \"\\\\t\", 2u);\n");
+    mut b.append("        else if (c < 0x20u) { char esc[7]; snprintf(esc, sizeof(esc), \"\\\\u%04x\", (unsigned int)c); lt_pool_buf_append(buf, len, cap, esc, 6u); }\n");
+    mut b.append("        else lt_pool_buf_append(buf, len, cap, &c, 1u);\n");
+    mut b.append("    }\n");
+    mut b.append("    lt_pool_buf_append(buf, len, cap, \"\\\"\", 1u);\n");
+    mut b.append("}\n");
+    mut b.append("typedef struct { int64_t status; uint8_t *out; size_t out_len; size_t out_cap; uint8_t *err; size_t err_len; size_t err_cap; char *error; } lt_pool_res;\n");
+    mut b.append("typedef struct { bool active; int64_t job_idx; pid_t pid; int out_fd; int err_fd; int exec_err; } lt_pool_slot;\n");
+    mut b.append("static lt_str LT_UNUSED pool_run_json(uint32_t cmdsH, uint32_t argListsH, lt_str cwd, int64_t maxJobs) {\n");
+    mut b.append("    int64_t total = list_str_len(cmdsH); if (total != list_str_len(argListsH) || total <= 0) return (lt_str){ \"[]\", 2 };\n");
+    mut b.append("    int64_t limit = maxJobs > 0 ? maxJobs : pool_cpu_count();\n");
+    mut b.append("    if (limit < 1) limit = 1; if (limit > total) limit = total;\n");
+    mut b.append("    char *cwd_cstr = lt_cstr_dup(cwd);\n");
+    mut b.append("    lt_pool_res *results = (lt_pool_res *)calloc((size_t)total, sizeof(lt_pool_res));\n");
+    mut b.append("    lt_pool_slot *slots = (lt_pool_slot *)calloc((size_t)limit, sizeof(lt_pool_slot));\n");
+    mut b.append("    struct pollfd *pfds = (struct pollfd *)malloc((size_t)(limit * 2) * sizeof(struct pollfd));\n");
+    mut b.append("    int64_t next = 0, active = 0, done = 0; uint8_t tmp[16384];\n");
+    mut b.append("    while (done < total) {\n");
+    mut b.append("        while (active < limit && next < total) {\n");
+    mut b.append("            int64_t job = next++;\n");
+    mut b.append("            char *cmd = lt_cstr_dup(list_str_get(cmdsH, job));\n");
+    mut b.append("            char *jarr = lt_cstr_dup(list_str_get(argListsH, job));\n");
+    mut b.append("            char **argv = lt_pool_parse_argv(cmd ? cmd : \"\", jarr ? jarr : \"[]\");\n");
+    mut b.append("            int out_p[2] = { -1, -1 }, err_p[2] = { -1, -1 }, exec_p[2] = { -1, -1 };\n");
+    mut b.append("            if (!cmd || !argv || pipe(out_p) != 0 || pipe(err_p) != 0 || pipe(exec_p) != 0) {\n");
+    mut b.append("                results[job].status = -1; results[job].error = lt_pool_strdup(strerror(errno));\n");
+    mut b.append("                if (out_p[0] >= 0) { close(out_p[0]); close(out_p[1]); }\n");
+    mut b.append("                if (err_p[0] >= 0) { close(err_p[0]); close(err_p[1]); }\n");
+    mut b.append("                if (exec_p[0] >= 0) { close(exec_p[0]); close(exec_p[1]); }\n");
+    mut b.append("                lt_pool_free_argv(argv); free(cmd); free(jarr); done++; continue;\n");
+    mut b.append("            }\n");
+    mut b.append("            fcntl(exec_p[1], F_SETFD, FD_CLOEXEC); fflush(stdout); fflush(stderr);\n");
+    mut b.append("            pid_t pid = fork();\n");
+    mut b.append("            if (pid < 0) {\n");
+    mut b.append("                results[job].status = -1; results[job].error = lt_pool_strdup(strerror(errno));\n");
+    mut b.append("                close(out_p[0]); close(out_p[1]); close(err_p[0]); close(err_p[1]); close(exec_p[0]); close(exec_p[1]);\n");
+    mut b.append("                lt_pool_free_argv(argv); free(cmd); free(jarr); done++; continue;\n");
+    mut b.append("            }\n");
+    mut b.append("            if (pid == 0) {\n");
+    mut b.append("                close(exec_p[0]); int dn = open(\"/dev/null\", O_RDONLY); if (dn >= 0) { dup2(dn, 0); close(dn); }\n");
+    mut b.append("                dup2(out_p[1], 1); dup2(err_p[1], 2); close(out_p[0]); close(out_p[1]); close(err_p[0]); close(err_p[1]);\n");
+    mut b.append("                if (cwd_cstr && cwd_cstr[0] != '\\0' && chdir(cwd_cstr) != 0) { int e = errno; ssize_t _w = write(exec_p[1], &e, sizeof(e)); (void)_w; _exit(127); }\n");
+    mut b.append("                execvp(cmd, argv); int e = errno; ssize_t _w = write(exec_p[1], &e, sizeof(e)); (void)_w; _exit(127);\n");
+    mut b.append("            }\n");
+    mut b.append("            lt_pool_free_argv(argv); free(cmd); free(jarr);\n");
+    mut b.append("            close(out_p[1]); close(err_p[1]); close(exec_p[1]);\n");
+    mut b.append("            int exec_err = 0; if (read(exec_p[0], &exec_err, sizeof(exec_err)) != (ssize_t)sizeof(exec_err)) exec_err = 0; close(exec_p[0]);\n");
+    mut b.append("            fcntl(out_p[0], F_SETFL, O_NONBLOCK); fcntl(err_p[0], F_SETFL, O_NONBLOCK);\n");
+    mut b.append("            int64_t s = 0; while (s < limit && slots[s].active) s++;\n");
+    mut b.append("            slots[s].active = true; slots[s].job_idx = job; slots[s].pid = pid; slots[s].out_fd = out_p[0]; slots[s].err_fd = err_p[0]; slots[s].exec_err = exec_err; active++;\n");
+    mut b.append("        }\n");
+    mut b.append("        int nfds = 0;\n");
+    mut b.append("        for (int64_t s = 0; s < limit; s++) { if (!slots[s].active) continue; if (slots[s].out_fd >= 0) { pfds[nfds].fd = slots[s].out_fd; pfds[nfds].events = POLLIN; pfds[nfds].revents = 0; nfds++; } if (slots[s].err_fd >= 0) { pfds[nfds].fd = slots[s].err_fd; pfds[nfds].events = POLLIN; pfds[nfds].revents = 0; nfds++; } }\n");
+    mut b.append("        if (nfds > 0) {\n");
+    mut b.append("            int pr = poll(pfds, (nfds_t)nfds, -1); if (pr < 0 && errno != EINTR) break;\n");
+    mut b.append("            for (int64_t s = 0; s < limit; s++) {\n");
+    mut b.append("                if (!slots[s].active) continue; int64_t j = slots[s].job_idx;\n");
+    mut b.append("                if (slots[s].out_fd >= 0) { for (;;) { ssize_t r = read(slots[s].out_fd, tmp, sizeof(tmp)); if (r > 0) lt_pool_buf_append(&results[j].out, &results[j].out_len, &results[j].out_cap, tmp, (size_t)r); else if (r == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) { close(slots[s].out_fd); slots[s].out_fd = -1; break; } else if (errno == EAGAIN || errno == EWOULDBLOCK) break; } }\n");
+    mut b.append("                if (slots[s].err_fd >= 0) { for (;;) { ssize_t r = read(slots[s].err_fd, tmp, sizeof(tmp)); if (r > 0) lt_pool_buf_append(&results[j].err, &results[j].err_len, &results[j].err_cap, tmp, (size_t)r); else if (r == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) { close(slots[s].err_fd); slots[s].err_fd = -1; break; } else if (errno == EAGAIN || errno == EWOULDBLOCK) break; } }\n");
+    mut b.append("            }\n");
+    mut b.append("        }\n");
+    mut b.append("        for (int64_t s = 0; s < limit; s++) {\n");
+    mut b.append("            if (slots[s].active && slots[s].out_fd < 0 && slots[s].err_fd < 0) {\n");
+    mut b.append("                int64_t j = slots[s].job_idx; int wst = 0; while (waitpid(slots[s].pid, &wst, 0) < 0 && errno == EINTR) {}\n");
+    mut b.append("                if (slots[s].exec_err != 0) { results[j].status = -1; results[j].error = lt_pool_strdup(strerror(slots[s].exec_err)); }\n");
+    mut b.append("                else if (WIFSIGNALED(wst)) { char sm[64]; snprintf(sm, sizeof(sm), \"terminated by signal %d\", WTERMSIG(wst)); results[j].status = -1; results[j].error = lt_pool_strdup(sm); }\n");
+    mut b.append("                else { results[j].status = WIFEXITED(wst) ? (int64_t)WEXITSTATUS(wst) : -1; results[j].error = lt_pool_strdup(\"\"); }\n");
+    mut b.append("                slots[s].active = false; active--; done++;\n");
+    mut b.append("            }\n");
+    mut b.append("        }\n");
+    mut b.append("    }\n");
+    mut b.append("    uint8_t *jbuf = NULL; size_t jlen = 0u, jcap = 0u; lt_pool_buf_append(&jbuf, &jlen, &jcap, \"[\", 1u);\n");
+    mut b.append("    for (int64_t i = 0; i < total; i++) {\n");
+    mut b.append("        if (i > 0) lt_pool_buf_append(&jbuf, &jlen, &jcap, \",\", 1u);\n");
+    mut b.append("        char hdr[64]; int hn = snprintf(hdr, sizeof(hdr), \"{\\\"status\\\":%lld,\\\"stdout\\\":\", (long long)results[i].status);\n");
+    mut b.append("        lt_pool_buf_append(&jbuf, &jlen, &jcap, hdr, (size_t)hn);\n");
+    mut b.append("        lt_pool_json_append_str(&jbuf, &jlen, &jcap, results[i].out, results[i].out_len);\n");
+    mut b.append("        lt_pool_buf_append(&jbuf, &jlen, &jcap, \",\\\"stderr\\\":\", 10u);\n");
+    mut b.append("        lt_pool_json_append_str(&jbuf, &jlen, &jcap, results[i].err, results[i].err_len);\n");
+    mut b.append("        lt_pool_buf_append(&jbuf, &jlen, &jcap, \",\\\"error\\\":\", 9u);\n");
+    mut b.append("        const char *es = results[i].error ? results[i].error : \"\"; lt_pool_json_append_str(&jbuf, &jlen, &jcap, (const uint8_t *)es, strlen(es));\n");
+    mut b.append("        lt_pool_buf_append(&jbuf, &jlen, &jcap, \"}\", 1u);\n");
+    mut b.append("        free(results[i].out); free(results[i].err); free(results[i].error);\n");
+    mut b.append("    }\n");
+    mut b.append("    lt_pool_buf_append(&jbuf, &jlen, &jcap, \"]\", 1u); uint8_t z = 0u; lt_pool_buf_append(&jbuf, &jlen, &jcap, &z, 1u);\n");
+    mut b.append("    free(results); free(slots); free(pfds); free(cwd_cstr);\n");
+    mut b.append("    return (lt_str){ (const char *)jbuf, (int64_t)(jlen - 1u) };\n");
+    mut b.append("}\n");
+};
+
+emitCSha256Host := fn(b: mut tb.TextBuilder, withPosixFile: Bool): Unit {
     mut b.append("static uint32_t LT_UNUSED lt_rotr32(uint32_t x, uint32_t n) { return (x >> n) | (x << (32u - n)); }\n");
-    mut b.append("static lt_str LT_UNUSED sha256_text(lt_str input) {\n");
+    mut b.append("static lt_str LT_UNUSED lt_sha256_raw(const unsigned char *data, size_t len) {\n");
     mut b.append("    static const uint32_t rk[64] = {\n");
     mut b.append("        0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,\n");
     mut b.append("        0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,\n");
@@ -835,11 +1138,10 @@ emitCSha256Host := fn(b: mut tb.TextBuilder): Unit {
     mut b.append("        0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u, 0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u\n");
     mut b.append("    };\n");
     mut b.append("    uint32_t hv[8] = { 0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au, 0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u };\n");
-    mut b.append("    size_t len = input.len > 0 ? (size_t)input.len : 0u;\n");
     mut b.append("    size_t total = ((len + 9u + 63u) / 64u) * 64u;\n");
     mut b.append("    unsigned char *msg = (unsigned char *)calloc(total, 1u);\n");
     mut b.append("    if (!msg) return (lt_str){ \"\", 0 };\n");
-    mut b.append("    if (len > 0 && input.ptr) memcpy(msg, input.ptr, len);\n");
+    mut b.append("    if (len > 0 && data) memcpy(msg, data, len);\n");
     mut b.append("    msg[len] = 0x80u;\n");
     mut b.append("    uint64_t bitlen = (uint64_t)len * 8u;\n");
     mut b.append("    for (int bi = 0; bi < 8; bi++) msg[total - 1u - (size_t)bi] = (unsigned char)((bitlen >> (bi * 8)) & 0xFFu);\n");
@@ -867,6 +1169,11 @@ emitCSha256Host := fn(b: mut tb.TextBuilder): Unit {
     mut b.append("    out[64] = '\\0';\n");
     mut b.append("    return (lt_str){ out, 64 };\n");
     mut b.append("}\n");
+    mut b.append("static lt_str LT_UNUSED sha256_text(lt_str input) { return lt_sha256_raw((const unsigned char *)input.ptr, input.len > 0 ? (size_t)input.len : 0u); }\n");
+    mut b.append("static lt_str LT_UNUSED sha256_bytes(uint32_t lh) { int64_t n = list_i64_len(lh); unsigned char *raw = (unsigned char *)malloc(n > 0 ? (size_t)n : 1u); if (!raw) return (lt_str){ \"\", 0 }; for (int64_t i = 0; i < n; i++) raw[i] = (unsigned char)(list_i64_get(lh, i) & 0xFF); lt_str h = lt_sha256_raw(raw, n > 0 ? (size_t)n : 0u); free(raw); return h; }\n");
+    if withPosixFile {
+        mut b.append("static bool LT_UNUSED sha256_file_ok(lt_str p) { char *cp = lt_cstr_dup(p); if (!cp) { lt_fs_last_err_s = (lt_str){ \"oom\", 3 }; return false; } FILE *fp = fopen(cp, \"rb\"); free(cp); if (!fp) { lt_fs_last_err_s = lt_cstr_to_lt(strerror(errno)); lt_fs_last_txt = (lt_str){ \"\", 0 }; return false; } size_t cap = 4096u, len = 0u; unsigned char *buf = (unsigned char *)malloc(cap); if (!buf) { fclose(fp); return false; } for (;;) { if (len + 4096u > cap) { cap *= 2u; unsigned char *nb = (unsigned char *)realloc(buf, cap); if (!nb) { free(buf); fclose(fp); return false; } buf = nb; } size_t nr = fread(buf + len, 1u, 4096u, fp); len += nr; if (nr < 4096u) break; } fclose(fp); lt_fs_last_txt = lt_sha256_raw(buf, len); lt_fs_last_err_s = (lt_str){ \"\", 0 }; free(buf); return true; }\n");
+    }
 };
 
 /** Emits strict freestanding `-std=c11 -Wall -Wextra -Werror` C source (plus matching `.h` header) from `m`. */
@@ -877,16 +1184,24 @@ pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
     hdr := emitCHeader(m);
     var hasLiteHost := false;
     var needPosix := false;
+    var needTime := false;
     var needSha256 := false;
+    var needPool := false;
     mut usedTypedLists: List<Int> = [];
     loop m.fns as f {
         if f.isExtern and f.externMod == "lite_host" {
             hasLiteHost = true;
-            if f.externName.startsWith("fs_") or f.externName.startsWith("proc_") {
+            if f.externName.startsWith("fs_") or f.externName.startsWith("proc_") or f.externName == "sha256_file_ok" or f.externName.startsWith("pool_") {
                 needPosix = true;
             }
-            if f.externName == "sha256_text" {
+            if f.externName.startsWith("time_") {
+                needTime = true;
+            }
+            if f.externName.startsWith("sha256_") {
                 needSha256 = true;
+            }
+            if f.externName.startsWith("pool_") {
+                needPool = true;
             }
             tid := parseTypedListId(f.externName);
             if tid >= 0 and not usedTypedLists.contains(tid) {
@@ -896,14 +1211,21 @@ pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
     }
     mut b: tb.TextBuilder;
     mut b.append("/* Generated by LiteScript v2 LMIR -> C11 backend (freestanding C11). */\n");
-    if needPosix {
+    if needPosix or needTime {
         mut b.append("#ifndef _POSIX_C_SOURCE\n#define _POSIX_C_SOURCE 200809L\n#endif\n");
+        mut b.append("#ifndef _DARWIN_C_SOURCE\n#define _DARWIN_C_SOURCE 1\n#endif\n");
     }
     mut b.append("#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n");
     if hasLiteHost {
         mut b.append("#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n");
         if needPosix {
-            mut b.append("#include <sys/stat.h>\n#include <unistd.h>\n#include <dirent.h>\n#include <errno.h>\n");
+            mut b.append("#include <sys/stat.h>\n#include <sys/wait.h>\n#include <unistd.h>\n#include <dirent.h>\n#include <errno.h>\n#include <fcntl.h>\n#include <limits.h>\n#include <signal.h>\n#include <time.h>\n");
+            mut b.append("#ifdef __APPLE__\n#include <mach-o/dyld.h>\n#endif\n");
+        } else if needTime {
+            mut b.append("#include <time.h>\n#include <errno.h>\n");
+        }
+        if needPool {
+            mut b.append("#include <poll.h>\n");
         }
     }
     mut b.append("\n");
@@ -979,7 +1301,7 @@ pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
 
     /* Emit global constants & variables */
     loop m.globals as g {
-        if not g.isIntrinsic {
+        if not g.isIntrinsic and cTypeName(m, g.typeId) =!= "void" {
             mut b.append("static ");
             mut b.append(cTypeName(m, g.typeId));
             mut b.append(" lt_g_");
@@ -1118,8 +1440,79 @@ pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
         mut b.append("static lt_str LT_UNUSED str_to_upper(lt_str s) { char *p = (char *)lt_alloc((size_t)(s.len + 1)); if (!p) { return s; } for (int64_t i = 0; i < s.len; i++) { char c = s.ptr[i]; p[i] = (c >= 'a' && c <= 'z') ? (char)(c - 32) : c; } p[s.len] = '\\0'; return (lt_str){ p, s.len }; }\n");
         mut b.append("static bool LT_UNUSED str_to_int_ok(lt_str s) { if (s.len <= 0) { return false; } int64_t i = (s.ptr[0] == '+' || s.ptr[0] == '-') ? 1 : 0; if (i >= s.len) { return false; } for (; i < s.len; i++) { if (s.ptr[i] < '0' || s.ptr[i] > '9') { return false; } } return true; }\n");
         mut b.append("static int64_t LT_UNUSED str_to_int_val(lt_str s) { if (!str_to_int_ok(s)) { return 0; } int64_t i = 0; bool neg = false; if (s.ptr[0] == '-') { neg = true; i = 1; } else if (s.ptr[0] == '+') { i = 1; } uint64_t acc = 0; for (; i < s.len; i++) { acc = acc * 10u + (uint64_t)(s.ptr[i] - '0'); } return neg ? (int64_t)(0u - acc) : (int64_t)acc; }\n");
+        mut b.append("static lt_str lt_str_last_txt LT_UNUSED = { \"\", 0 };\n");
+        mut b.append("static lt_str lt_str_last_err_s LT_UNUSED = { \"\", 0 };\n");
+        mut b.append("static char * LT_UNUSED lt_cstr_dup(lt_str s) { char *p = (char *)malloc((size_t)(s.len > 0 ? s.len : 0) + 1u); if (!p) return NULL; if (s.len > 0 && s.ptr) memcpy(p, s.ptr, (size_t)s.len); p[s.len > 0 ? s.len : 0] = '\\0'; return p; }\n");
+        mut b.append("static lt_str LT_UNUSED lt_cstr_to_lt(const char *s) { if (!s) return (lt_str){ \"\", 0 }; size_t n = strlen(s); char *p = (char *)lt_alloc(n + 1u); if (!p) return (lt_str){ \"\", 0 }; memcpy(p, s, n + 1u); return (lt_str){ p, (int64_t)n }; }\n");
+        mut b.append("static int LT_UNUSED lt_cmp_lt_str(const void *ap, const void *bp) { const lt_str *a = (const lt_str *)ap; const lt_str *b = (const lt_str *)bp; return (int)str_cmp(*a, *b); }\n");
+        mut b.append("static int LT_UNUSED lt_cmp_i64(const void *ap, const void *bp) { int64_t a = *(const int64_t *)ap; int64_t b = *(const int64_t *)bp; return (a > b) - (a < b); }\n");
+        mut b.append("static void LT_UNUSED list_str_sort(uint32_t h) { if (h >= lt_ls_pool_cnt) return; lt_rt_list_str *l = &lt_ls_pool[h]; if (l->len > 1) qsort(l->items, (size_t)l->len, sizeof(lt_str), lt_cmp_lt_str); }\n");
+        mut b.append("static void LT_UNUSED list_i64_sort(uint32_t h) { if (h >= lt_li_pool_cnt) return; lt_rt_list_i64 *l = &lt_li_pool[h]; if (l->len > 1) qsort(l->items, (size_t)l->len, sizeof(int64_t), lt_cmp_i64); }\n");
+        mut b.append("static bool LT_UNUSED io_flush_stream(int64_t h) { if (h == 1) return fflush(stdout) == 0; if (h == 2) return fflush(stderr) == 0; return true; }\n");
+        mut b.append("static bool LT_UNUSED io_write_stream(int64_t h, lt_str s) { FILE *fp = (h == 2) ? stderr : stdout; if (s.len > 0 && s.ptr) { if (fwrite(s.ptr, 1u, (size_t)s.len, fp) != (size_t)s.len) return false; } return true; }\n");
+        mut b.append("static lt_str lt_io_last_line LT_UNUSED = { \"\", 0 };\n");
+        mut b.append("static lt_str lt_io_last_err LT_UNUSED = { \"\", 0 };\n");
+        mut b.append("static bool LT_UNUSED io_reader_ok(int64_t h) { return h == 0 ? (ferror(stdin) == 0) : false; }\n");
+        mut b.append("static bool LT_UNUSED io_reader_at_eof(int64_t h) { return h == 0 ? (feof(stdin) != 0) : true; }\n");
+        mut b.append("static lt_str LT_UNUSED io_reader_last_line(void) { return lt_io_last_line; }\n");
+        mut b.append("static lt_str LT_UNUSED io_reader_last_err(void) { return lt_io_last_err; }\n");
+        mut b.append("static uint32_t LT_UNUSED io_reader_read(int64_t h, int64_t maxB) { uint32_t out = list_i64_new(); if (h != 0 || maxB <= 0) return out; char *buf = (char *)malloc((size_t)maxB); if (!buf) return out; size_t nr = fread(buf, 1u, (size_t)maxB, stdin); for (size_t i = 0u; i < nr; i++) list_i64_push(out, (int64_t)(unsigned char)buf[i]); free(buf); return out; }\n");
+        mut b.append("static bool LT_UNUSED io_reader_read_line_ok(int64_t h) { if (h != 0) { lt_io_last_line = (lt_str){ \"\", 0 }; lt_io_last_err = (lt_str){ \"bad reader\", 10 }; return false; } size_t cap = 256u, len = 0u; char *buf = (char *)malloc(cap); if (!buf) return false; int c; while ((c = fgetc(stdin)) != EOF) { if (c == '\\n') break; if (len + 2u > cap) { cap *= 2u; char *nb = (char *)realloc(buf, cap); if (!nb) { free(buf); return false; } buf = nb; } buf[len++] = (char)c; } if (len > 0u && buf[len - 1u] == '\\r') len--; buf[len] = '\\0'; lt_io_last_line = (lt_str){ buf, (int64_t)len }; lt_io_last_err = (lt_str){ \"\", 0 }; return ferror(stdin) == 0; }\n");
+        mut b.append("static lt_str LT_UNUSED str_trim_start(lt_str s) { int64_t i = 0; while (i < s.len && (s.ptr[i] == ' ' || s.ptr[i] == '\\t' || s.ptr[i] == '\\r' || s.ptr[i] == '\\n')) i++; return (lt_str){ (s.ptr ? s.ptr + i : \"\"), s.len - i }; }\n");
+        mut b.append("static lt_str LT_UNUSED str_trim_end(lt_str s) { int64_t j = s.len; while (j > 0 && (s.ptr[j - 1] == ' ' || s.ptr[j - 1] == '\\t' || s.ptr[j - 1] == '\\r' || s.ptr[j - 1] == '\\n')) j--; return (lt_str){ (s.ptr ? s.ptr : \"\"), j }; }\n");
+        mut b.append("static lt_str LT_UNUSED str_repeat(lt_str s, int64_t n) { if (n <= 0 || s.len <= 0 || !s.ptr) return (lt_str){ \"\", 0 }; size_t sl = (size_t)s.len, un = (size_t)n; char *p = (char *)lt_alloc(sl * un + 1u); if (!p) return (lt_str){ \"\", 0 }; for (size_t i = 0; i < un; i++) memcpy(p + i * sl, s.ptr, sl); p[sl * un] = '\\0'; return (lt_str){ p, (int64_t)(sl * un) }; }\n");
+        mut b.append("static lt_str LT_UNUSED str_pad_left_with(lt_str s, int64_t w, lt_str fill) { int64_t cur = str_scalar_len(s); if (cur >= w) return s; int64_t pad = w - cur; if (fill.len <= 0 || !fill.ptr) return str_pad_left(s, w); int64_t fcp = str_scalar_len(fill); if (fcp <= 0) return str_pad_left(s, w); if (fcp == 1) { size_t fl = (size_t)fill.len, sl = (size_t)s.len, pl = fl * (size_t)pad; char *p = (char *)lt_alloc(pl + sl + 1u); if (!p) return s; for (int64_t i = 0; i < pad; i++) memcpy(p + (size_t)i * fl, fill.ptr, fl); if (sl > 0 && s.ptr) memcpy(p + pl, s.ptr, sl); p[pl + sl] = '\\0'; return (lt_str){ p, (int64_t)(pl + sl) }; } size_t fl = (size_t)fill.len, sl = (size_t)s.len, reps = (size_t)((pad + fcp - 1) / fcp); char *p = (char *)lt_alloc(reps * fl + sl + 1u); if (!p) return s; size_t pos = 0u; for (int64_t k = 0; k < pad; k++) { lt_str c = str_at(fill, k % fcp); if (c.len > 0 && c.ptr) { memcpy(p + pos, c.ptr, (size_t)c.len); pos += (size_t)c.len; } } if (sl > 0 && s.ptr) { memcpy(p + pos, s.ptr, sl); pos += sl; } p[pos] = '\\0'; return (lt_str){ p, (int64_t)pos }; }\n");
+        mut b.append("static int64_t LT_UNUSED str_skip_spaces(lt_str s, int64_t start) { if (start < 0) start = 0; int64_t i = lt_str_cp_to_byte(s, start); if (i < 0) return start; int64_t cp = start; while (i < s.len) { char c = s.ptr[i]; if (c != ' ' && c != '\\t' && c != '\\r' && c != '\\n') break; i++; cp++; } size_t slot = (((uintptr_t)s.ptr >> 4) ^ (size_t)s.len) & 7u; lt_str_curs[slot].ptr = s.ptr; lt_str_curs[slot].len = s.len; lt_str_curs[slot].cp = cp; lt_str_curs[slot].off = i; return cp; }\n");
+        mut b.append("static int64_t LT_UNUSED str_earliest_index(int64_t a, int64_t b) { if (a < 0) return b; if (b < 0) return a; return a < b ? a : b; }\n");
+        mut b.append("static int64_t LT_UNUSED str_code_point_at(lt_str s, int64_t idx) { if (idx < 0) return -1; int64_t i = lt_str_cp_to_byte(s, idx); if (i < 0 || i >= s.len) return -1; unsigned char c = (unsigned char)s.ptr[i]; if (c < 0x80u) return (int64_t)c; if ((c & 0xE0u) == 0xC0u && i + 1 < s.len) return (int64_t)(((c & 0x1Fu) << 6) | ((unsigned char)s.ptr[i + 1] & 0x3Fu)); if ((c & 0xF0u) == 0xE0u && i + 2 < s.len) return (int64_t)(((c & 0x0Fu) << 12) | (((unsigned char)s.ptr[i + 1] & 0x3Fu) << 6) | ((unsigned char)s.ptr[i + 2] & 0x3Fu)); if ((c & 0xF8u) == 0xF0u && i + 3 < s.len) return (int64_t)(((c & 0x07u) << 18) | (((unsigned char)s.ptr[i + 1] & 0x3Fu) << 12) | (((unsigned char)s.ptr[i + 2] & 0x3Fu) << 6) | ((unsigned char)s.ptr[i + 3] & 0x3Fu)); return (int64_t)c; }\n");
+        mut b.append("static lt_str LT_UNUSED str_last_text(void) { return lt_str_last_txt; }\n");
+        mut b.append("static lt_str LT_UNUSED str_last_err(void) { return lt_str_last_err_s; }\n");
+        mut b.append("static bool LT_UNUSED str_from_utf8_ok(uint32_t lh) {\n");
+        mut b.append("    int64_t n = list_i64_len(lh); char *p = (char *)lt_alloc((size_t)(n > 0 ? n : 0) + 1u);\n");
+        mut b.append("    if (!p) { lt_str_last_err_s = (lt_str){ \"oom\", 3 }; return false; }\n");
+        mut b.append("    for (int64_t i = 0; i < n; i++) { int64_t v = list_i64_get(lh, i); if (v < 0 || v > 255) { lt_str_last_txt = (lt_str){ \"\", 0 }; lt_str_last_err_s = (lt_str){ \"byte out of range\", 17 }; return false; } p[i] = (char)(unsigned char)v; }\n");
+        mut b.append("    int64_t i = 0; while (i < n) {\n");
+        mut b.append("        unsigned char c = (unsigned char)p[i];\n");
+        mut b.append("        if (c < 0x80u) { i++; }\n");
+        mut b.append("        else if ((c & 0xE0u) == 0xC0u) { if (i + 1 >= n || c < 0xC2u || (((unsigned char)p[i + 1] & 0xC0u) != 0x80u)) { lt_str_last_txt = (lt_str){ \"\", 0 }; lt_str_last_err_s = (lt_str){ \"invalid UTF-8\", 13 }; return false; } i += 2; }\n");
+        mut b.append("        else if ((c & 0xF0u) == 0xE0u) { if (i + 2 >= n) { lt_str_last_txt = (lt_str){ \"\", 0 }; lt_str_last_err_s = (lt_str){ \"invalid UTF-8\", 13 }; return false; } unsigned char b1 = (unsigned char)p[i + 1], b2 = (unsigned char)p[i + 2]; if ((b1 & 0xC0u) != 0x80u || (b2 & 0xC0u) != 0x80u || (c == 0xE0u && b1 < 0xA0u) || (c == 0xEDu && b1 >= 0xA0u)) { lt_str_last_txt = (lt_str){ \"\", 0 }; lt_str_last_err_s = (lt_str){ \"invalid UTF-8\", 13 }; return false; } i += 3; }\n");
+        mut b.append("        else if ((c & 0xF8u) == 0xF0u) { if (i + 3 >= n || c > 0xF4u) { lt_str_last_txt = (lt_str){ \"\", 0 }; lt_str_last_err_s = (lt_str){ \"invalid UTF-8\", 13 }; return false; } unsigned char b1 = (unsigned char)p[i + 1], b2 = (unsigned char)p[i + 2], b3 = (unsigned char)p[i + 3]; if ((b1 & 0xC0u) != 0x80u || (b2 & 0xC0u) != 0x80u || (b3 & 0xC0u) != 0x80u || (c == 0xF0u && b1 < 0x90u) || (c == 0xF4u && b1 > 0x8Fu)) { lt_str_last_txt = (lt_str){ \"\", 0 }; lt_str_last_err_s = (lt_str){ \"invalid UTF-8\", 13 }; return false; } i += 4; }\n");
+        mut b.append("        else { lt_str_last_txt = (lt_str){ \"\", 0 }; lt_str_last_err_s = (lt_str){ \"invalid UTF-8\", 13 }; return false; }\n");
+        mut b.append("    }\n");
+        mut b.append("    p[n > 0 ? n : 0] = '\\0'; lt_str_last_txt = (lt_str){ p, n }; lt_str_last_err_s = (lt_str){ \"\", 0 }; return true;\n");
+        mut b.append("}\n");
+        mut b.append("static lt_str LT_UNUSED str_from_utf8_lossy(uint32_t lh) {\n");
+        mut b.append("    int64_t n = list_i64_len(lh); if (n <= 0) return (lt_str){ \"\", 0 };\n");
+        mut b.append("    char *out = (char *)lt_alloc((size_t)n * 3u + 1u); if (!out) return (lt_str){ \"\", 0 };\n");
+        mut b.append("    int64_t o = 0, i = 0; while (i < n) {\n");
+        mut b.append("        unsigned char b0 = (unsigned char)(list_i64_get(lh, i) & 0xFF);\n");
+        mut b.append("        if (b0 < 0x80u) { out[o++] = (char)b0; i++; }\n");
+        mut b.append("        else if ((b0 & 0xE0u) == 0xC0u && i + 1 < n && b0 >= 0xC2u) { unsigned char b1 = (unsigned char)(list_i64_get(lh, i + 1) & 0xFF); if ((b1 & 0xC0u) == 0x80u) { out[o++] = (char)b0; out[o++] = (char)b1; i += 2; continue; } out[o++] = (char)0xEFu; out[o++] = (char)0xBFu; out[o++] = (char)0xBDu; i++; }\n");
+        mut b.append("        else if ((b0 & 0xF0u) == 0xE0u && i + 2 < n) { unsigned char b1 = (unsigned char)(list_i64_get(lh, i + 1) & 0xFF), b2 = (unsigned char)(list_i64_get(lh, i + 2) & 0xFF); if ((b1 & 0xC0u) == 0x80u && (b2 & 0xC0u) == 0x80u && !(b0 == 0xE0u && b1 < 0xA0u) && !(b0 == 0xEDu && b1 >= 0xA0u)) { out[o++] = (char)b0; out[o++] = (char)b1; out[o++] = (char)b2; i += 3; continue; } out[o++] = (char)0xEFu; out[o++] = (char)0xBFu; out[o++] = (char)0xBDu; i++; }\n");
+        mut b.append("        else if ((b0 & 0xF8u) == 0xF0u && i + 3 < n && b0 <= 0xF4u) { unsigned char b1 = (unsigned char)(list_i64_get(lh, i + 1) & 0xFF), b2 = (unsigned char)(list_i64_get(lh, i + 2) & 0xFF), b3 = (unsigned char)(list_i64_get(lh, i + 3) & 0xFF); if ((b1 & 0xC0u) == 0x80u && (b2 & 0xC0u) == 0x80u && (b3 & 0xC0u) == 0x80u && !(b0 == 0xF0u && b1 < 0x90u) && !(b0 == 0xF4u && b1 > 0x8Fu)) { out[o++] = (char)b0; out[o++] = (char)b1; out[o++] = (char)b2; out[o++] = (char)b3; i += 4; continue; } out[o++] = (char)0xEFu; out[o++] = (char)0xBFu; out[o++] = (char)0xBDu; i++; }\n");
+        mut b.append("        else { out[o++] = (char)0xEFu; out[o++] = (char)0xBFu; out[o++] = (char)0xBDu; i++; }\n");
+        mut b.append("    }\n");
+        mut b.append("    out[o] = '\\0'; return (lt_str){ out, o };\n");
+        mut b.append("}\n");
+        mut b.append("static bool LT_UNUSED str_from_utf16_ok(uint32_t lh) {\n");
+        mut b.append("    int64_t n = list_i64_len(lh); char *p = (char *)lt_alloc((size_t)(n > 0 ? n * 3 : 0) + 1u);\n");
+        mut b.append("    if (!p) { lt_str_last_err_s = (lt_str){ \"oom\", 3 }; return false; }\n");
+        mut b.append("    int64_t out = 0, i = 0; while (i < n) {\n");
+        mut b.append("        int64_t u = list_i64_get(lh, i++); if (u < 0 || u > 0xFFFF) { lt_str_last_txt = (lt_str){ \"\", 0 }; lt_str_last_err_s = (lt_str){ \"invalid UTF-16\", 14 }; return false; }\n");
+        mut b.append("        uint32_t cp = (uint32_t)u;\n");
+        mut b.append("        if (cp >= 0xD800u && cp <= 0xDBFFu) { if (i >= n) { lt_str_last_txt = (lt_str){ \"\", 0 }; lt_str_last_err_s = (lt_str){ \"invalid UTF-16\", 14 }; return false; } int64_t u2 = list_i64_get(lh, i++); if (u2 < 0xDC00 || u2 > 0xDFFF) { lt_str_last_txt = (lt_str){ \"\", 0 }; lt_str_last_err_s = (lt_str){ \"invalid UTF-16\", 14 }; return false; } cp = 0x10000u + (((cp - 0xD800u) << 10) | ((uint32_t)u2 - 0xDC00u)); }\n");
+        mut b.append("        else if (cp >= 0xDC00u && cp <= 0xDFFFu) { lt_str_last_txt = (lt_str){ \"\", 0 }; lt_str_last_err_s = (lt_str){ \"invalid UTF-16\", 14 }; return false; }\n");
+        mut b.append("        if (cp < 0x80u) p[out++] = (char)cp;\n");
+        mut b.append("        else if (cp < 0x800u) { p[out++] = (char)(0xC0u | (cp >> 6)); p[out++] = (char)(0x80u | (cp & 0x3Fu)); }\n");
+        mut b.append("        else if (cp < 0x10000u) { p[out++] = (char)(0xE0u | (cp >> 12)); p[out++] = (char)(0x80u | ((cp >> 6) & 0x3Fu)); p[out++] = (char)(0x80u | (cp & 0x3Fu)); }\n");
+        mut b.append("        else { p[out++] = (char)(0xF0u | (cp >> 18)); p[out++] = (char)(0x80u | ((cp >> 12) & 0x3Fu)); p[out++] = (char)(0x80u | ((cp >> 6) & 0x3Fu)); p[out++] = (char)(0x80u | (cp & 0x3Fu)); }\n");
+        mut b.append("    }\n");
+        mut b.append("    p[out] = '\\0'; lt_str_last_txt = (lt_str){ p, out }; lt_str_last_err_s = (lt_str){ \"\", 0 }; return true;\n");
+        mut b.append("}\n");
+        if needTime { emitCTimeHost(mut b); }
         if needPosix { emitCPosixFsHost(mut b); }
-        if needSha256 { emitCSha256Host(mut b); }
+        if needSha256 { emitCSha256Host(mut b, needPosix); }
+        if needPool { emitCPoolHost(mut b); }
         mut b.append("\n");
     }
 
@@ -1139,23 +1532,28 @@ pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
         var pi := 0;
         loop pi < f.paramCount {
             loc := m.locals[f.localStart + pi];
-            mut b.append("    (void)");
-            mut b.append(cLocalIdent(loc.name));
-            mut b.append(";\n");
+            if cTypeName(m, loc.typeId) =!= "void" {
+                mut b.append("    (void)");
+                mut b.append(cLocalIdent(loc.name));
+                mut b.append(";\n");
+            }
             pi += 1;
         }
         var li := f.paramCount;
         loop li < f.localCount {
             loc := m.locals[f.localStart + li];
-            mut b.append("    ");
-            mut b.append(cTypeName(m, loc.typeId));
-            mut b.append(" ");
-            mut b.append(cLocalIdent(loc.name));
-            mut b.append(" = ");
-            mut b.append(cZeroInitForType(m, loc.typeId));
-            mut b.append("; (void)");
-            mut b.append(cLocalIdent(loc.name));
-            mut b.append(";\n");
+            lCTy := cTypeName(m, loc.typeId);
+            if lCTy =!= "void" {
+                mut b.append("    ");
+                mut b.append(lCTy);
+                mut b.append(" ");
+                mut b.append(cLocalIdent(loc.name));
+                mut b.append(" = ");
+                mut b.append(cZeroInitForType(m, loc.typeId));
+                mut b.append("; (void)");
+                mut b.append(cLocalIdent(loc.name));
+                mut b.append(";\n");
+            }
             li += 1;
         }
 
