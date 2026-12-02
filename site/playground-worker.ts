@@ -2,6 +2,7 @@
 
 export const playgroundWorkerJs = `import { createRunnableMain, createCompilerRunner, createPlayContractHost } from './play-runtime.js';
 import { appendPlayKeepalive, stripPlayKeepaliveTs, stripPlayKeepaliveC } from './play-keepalive.js';
+import { validateWasm, runDirectWasm } from './wasm-runtime.js';
 
 class ExitSignal {
   constructor(code) {
@@ -738,6 +739,21 @@ self.onmessage = async (event) => {
       const frame = globalThis.__litePlay.frame();
       const tones = drainTones();
       self.postMessage({ id, ok: true, action: 'wheel', frame, tones });
+      return;
+    }
+
+    if (action === 'run-wasm') {
+      const wBytes = payload.wasmBytes instanceof Uint8Array ? payload.wasmBytes : new Uint8Array(payload.wasmBytes || []);
+      if (!validateWasm(wBytes)) {
+        self.postMessage({ id, ok: false, action: 'run-wasm', value: undefined, stderr: 'WebAssembly validation failed.' });
+        return;
+      }
+      const res = await runDirectWasm(wBytes, {
+        entry: typeof payload.entry === 'string' ? payload.entry : 'main',
+        args: Array.isArray(payload.args) ? payload.args : [],
+        decodeString: Boolean(payload.decodeString),
+      });
+      self.postMessage({ id, ok: Boolean(res.ok), action: 'run-wasm', value: res.value, stderr: res.error || '' });
       return;
     }
 

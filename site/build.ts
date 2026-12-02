@@ -30,6 +30,7 @@ import { appendPlayKeepalive, stripPlayKeepaliveTs } from './play-keepalive.ts';
 import { renderPlaygroundClientScript } from './playground-client.ts';
 import { collectPlaygroundLibrary } from './playground-library.ts';
 import { coiServiceWorkerJs, playgroundWorkerJs } from './playground-worker.ts';
+import { wasmRuntimeJs } from './wasm-runtime.ts';
 import { renderCodeEditorBlock, renderGeneratedToolbar } from './ui-blocks.ts';
 import { searchClientJs, type SearchEntry } from './search.ts';
 import { snipsClientJs } from './snips.ts';
@@ -437,7 +438,12 @@ export function buildSite(options?: BuildSiteOptions): void {
     writeFileSync(join(targetDir, 'highlight.js'), highlightJs);
     writeFileSync(join(targetDir, 'play-stage.js'), playStageJs);
     writeFileSync(join(targetDir, 'worker.js'), playgroundWorkerJs);
+    writeFileSync(join(targetDir, 'wasm-runtime.js'), wasmRuntimeJs);
     writeFileSync(join(targetDir, 'stdlib.json'), stdlibJson);
+    const compWasmPath = join(root, 'dist', 'bootstrap', 'compiler.wasm');
+    if (existsSync(compWasmPath)) {
+      cpSync(compWasmPath, join(targetDir, 'compiler.wasm'));
+    }
   }
   writeFileSync(join(outputDir, 'playground', 'coi-serviceworker.js'), coiServiceWorkerJs);
   writeFileSync(join(outputDir, 'runtime', 'academy.js'), academyClientJs);
