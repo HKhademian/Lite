@@ -90,6 +90,7 @@ WasmEmitFnState := record {
     slots: List<WasmLocalSlot>;
     slotIdxByName: Map<String, Int>;
     loopStack: List<WasmLoopFrame>;
+    curFnRetTypeId: Int;
     ctrlDepth: Int;
     recoverDepth: Int;
     hasPanic: Bool;
@@ -547,6 +548,7 @@ buildFnLocals := fn(m: lmir.LmirModule, f: lmir.LmirFn): BuiltFnLocals {
         slots = emptySlots,
         slotIdxByName = emptyIdx,
         loopStack = emptyLoops,
+        curFnRetTypeId = f.retTypeId,
         ctrlDepth = 0,
         recoverDepth = 0,
         hasPanic = false,
@@ -1184,6 +1186,12 @@ emitBlockStmts := fn(ctx: WasmModuleCtx, st: mut WasmEmitFnState, code: mut List
                 mut code.pushBack(4); /* if */
                 mut code.pushBack(BT_VOID);
                 st.ctrlDepth += 1;
+                rTys := valTypesForLmirType(m, st.curFnRetTypeId);
+                loop rTys as rt {
+                    if rt == WT_I64 { emitI64Const(mut code, 0); }
+                    else if rt == WT_F64 { emitF64Const(mut code, "0.0"); }
+                    else { emitI32Const(mut code, 0); }
+                }
                 mut code.pushBack(15); /* return immediately */
                 st.ctrlDepth -= 1;
                 mut code.pushBack(11);

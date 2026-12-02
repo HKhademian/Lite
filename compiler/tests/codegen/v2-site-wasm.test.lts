@@ -122,7 +122,14 @@ gymCases: List<(sol: String, stdin: String, want: String)> = [
     (sol = "language/gym/workouts/collections/word-frequency-counter/solution.lts", stdin = "4\napple\npear\napple\napple\napple\n", want = "2 3\n"),
     (sol = "language/gym/workouts/collections/unique-visitor-count/solution.lts", stdin = "4\nada\nlin\nada\nsam\nlin\n", want = "3 true\n"),
     (sol = "language/gym/drills/types/collections/collection-string-props/solution.lts", stdin = "lite\n3\na\nb\na\n", want = "4 false 3 2 false\n"),
-    (sol = "language/gym/drills/systems/bindings/prefix-mut-loop-mut/solution.lts", stdin = "3\n4\n1\n2\n3\n4\n", want = "[3, 6, 9, 12]\n")
+    (sol = "language/gym/drills/systems/bindings/prefix-mut-loop-mut/solution.lts", stdin = "3\n4\n1\n2\n3\n4\n", want = "[3, 6, 9, 12]\n"),
+    (sol = "language/gym/drills/types/aliases/inner-alias-shadowing/solution.lts", stdin = "12 8\n", want = "sum 20\n"),
+    (sol = "language/gym/drills/control/loops/loop-collected-filter/solution.lts", stdin = "5\n-2 3 0 5 -1\n", want = "2 6 10\n"),
+    (sol = "language/gym/workouts/parsing/evaluators/rpn-calculator/solution.lts", stdin = "3 4 + 2 *\n", want = "14\n"),
+    (sol = "language/gym/workouts/text/frequencies/word-tally/solution.lts", stdin = "Lite is light, lite and clear!\n", want = "lite: 2\nand: 1\nclear: 1\nis: 1\nlight: 1\n"),
+    (sol = "language/gym/workouts/algorithms/intervals/interval-merger/solution.lts", stdin = "4\n1 3\n2 6\n8 10\n15 18\n", want = "1..6\n8..10\n15..18\n"),
+    (sol = "language/gym/workouts/algorithms/vm/bytecode-vm/solution.lts", stdin = "PUSH 10\nPUSH 3\nSWAP\nSUB\nPUSH 4\nMUL\nHALT\n", want = "-28\n"),
+    (sol = "language/gym/workouts/records/inventory/order-invoice-summary/solution.lts", stdin = "2\n4 100 10\n2 250 0\n", want = "860 360 500\n")
 ];
 gymRunnerPath := path.join(wsDir, "run-gym-wasm.mjs");
 gymRunnerJs := [

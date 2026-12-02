@@ -183,6 +183,8 @@ export async function runDirectWasm(bytes, opts = {}) {
     list_i64_len(h) { return BigInt(getHandle(h, []).length); },
     list_i64_get(h, idx) { const a = getHandle(h, []); const i = Number(idx); return i >= 0 && i < a.length ? a[i] : 0n; },
     list_i64_set(h, idx, v) { const a = getHandle(h, []); const i = Number(idx); if (i >= 0 && i < a.length) a[i] = BigInt(v); },
+    list_i64_clone(h) { return allocHandle([...getHandle(h, [])]); },
+    list_i64_index_of(h, v) { const a = getHandle(h, []); const bv = BigInt(v); return BigInt(a.indexOf(bv)); },
     list_i64_to_text(h) { return allocString('[' + getHandle(h, []).map(v => String(v)).join(', ') + ']'); },
     list_str_new() { return allocHandle([]); },
     list_str_push(h, p, l) { getHandle(h, []).push(decodeWasmString(memory, p, l)); },
@@ -190,7 +192,33 @@ export async function runDirectWasm(bytes, opts = {}) {
     list_str_len(h) { return BigInt(getHandle(h, []).length); },
     list_str_get(h, idx) { const a = getHandle(h, []); const i = Number(idx); return allocString(i >= 0 && i < a.length ? a[i] : ''); },
     list_str_set(h, idx, p, l) { const a = getHandle(h, []); const i = Number(idx); if (i >= 0 && i < a.length) a[i] = decodeWasmString(memory, p, l); },
+    list_str_clone(h) { return allocHandle([...getHandle(h, [])]); },
+    list_str_index_of(h, p, l) { return BigInt(getHandle(h, []).indexOf(decodeWasmString(memory, p, l))); },
     list_str_join(h, p, l) { return allocString(getHandle(h, []).join(decodeWasmString(memory, p, l))); },
+    str_is_ws(ptr, len) {
+      const s = decodeWasmString(memory, ptr, len);
+      return s.length > 0 && /^[ \\t\\r\\n]+$/.test(s) ? 1 : 0;
+    },
+    str_is_name_cont(ptr, len) {
+      const s = decodeWasmString(memory, ptr, len);
+      return s.length > 0 && /^[A-Za-z0-9_]+$/.test(s) ? 1 : 0;
+    },
+    str_is_digit(ptr, len) {
+      const s = decodeWasmString(memory, ptr, len);
+      return s.length > 0 && /^[0-9]+$/.test(s) ? 1 : 0;
+    },
+    str_to_lower(ptr, len) { return allocString(decodeWasmString(memory, ptr, len).toLowerCase()); },
+    str_to_upper(ptr, len) { return allocString(decodeWasmString(memory, ptr, len).toUpperCase()); },
+    str_to_int_ok(ptr, len) {
+      const s = decodeWasmString(memory, ptr, len);
+      if (!/^[+-]?[0-9]+$/.test(s)) return 0;
+      try { const v = BigInt(s); return v >= -9223372036854775808n && v <= 9223372036854775807n ? 1 : 0; } catch { return 0; }
+    },
+    str_to_int_val(ptr, len) {
+      const s = decodeWasmString(memory, ptr, len);
+      if (!/^[+-]?[0-9]+$/.test(s)) return 0n;
+      try { return BigInt(s); } catch { return 0n; }
+    },
     map_si_new() { return allocHandle(new Map()); },
     map_si_set(h, p, l, v) { getHandle(h, new Map()).set(decodeWasmString(memory, p, l), BigInt(v)); },
     map_si_get(h, p, l) { const m = getHandle(h, new Map()); const k = decodeWasmString(memory, p, l); return m.has(k) ? m.get(k) : 0n; },

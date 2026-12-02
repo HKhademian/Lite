@@ -566,6 +566,12 @@ emitRecordCopy := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetTy: Int,
     if targetTy < 0 or targetTy >= mod.types.length() or srcExprId < 0 or srcExprId >= mod.exprs.length() {
         return srcExprId;
     }
+    if isListType(mod, targetTy) and mod.exprs[srcExprId].kind == .LocalGet {
+        if listElemIsString(mod, targetTy) {
+            return mkHostCall(mut mod, "$host_list_str_clone", "list_str_clone", [targetTy], targetTy, [srcExprId]);
+        }
+        return mkHostCall(mut mod, "$host_list_i64_clone", "list_i64_clone", [targetTy], targetTy, [srcExprId]);
+    }
     tTd := mod.types[targetTy];
     if tTd.kind =!= .Record and tTd.kind =!= .Tuple and tTd.kind =!= .Array {
         return srcExprId;
@@ -1697,6 +1703,41 @@ lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSe
                         liTy := ensureListTypeId(mut mod, 2);
                         return mkHostCall(mut mod, "$host_str_to_codepoints", "str_to_codepoints", [4], liTy, [recvE]);
                     }
+                    if mNm == "isWhitespace" { return mkHostCall(mut mod, "$host_str_is_ws", "str_is_ws", [4], 1, [recvE]); }
+                    if mNm == "isNameContinue" { return mkHostCall(mut mod, "$host_str_is_name_cont", "str_is_name_cont", [4], 1, [recvE]); }
+                    if mNm == "isDigit" or mNm == "isAsciiDigit" { return mkHostCall(mut mod, "$host_str_is_digit", "str_is_digit", [4], 1, [recvE]); }
+                    if mNm == "toLowerAscii" { return mkHostCall(mut mod, "$host_str_to_lower", "str_to_lower", [4], 4, [recvE]); }
+                    if mNm == "toUpperAscii" { return mkHostCall(mut mod, "$host_str_to_upper", "str_to_upper", [4], 4, [recvE]); }
+                    if mNm == "toInt" {
+                        var sRef := recvE;
+                        if mod.exprs[recvE].kind =!= .LocalGet {
+                            tiNm := "$ti_" + ctx.tmpCounter.toText();
+                            ctx.tmpCounter += 1;
+                            mut ctx.curFnLocals.pushBack(LowerLocal { name = tiNm, typeId = 4, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+                            mut dsT := lmir.makeStmt(.LocalDecl); dsT.strVal = tiNm; dsT.exprId = recvE;
+                            mut outStmts.pushBack(dsT);
+                            mut lgT := lmir.makeExpr(.LocalGet, 4); lgT.strVal = tiNm;
+                            sRef = lmir.pushExpr(mut mod, lgT);
+                        }
+                        okE := mkHostCall(mut mod, "$host_str_to_int_ok", "str_to_int_ok", [4], 1, [sRef]);
+                        valE := mkHostCall(mut mod, "$host_str_to_int_val", "str_to_int_val", [4], 2, [sRef]);
+                        mut iFlds: List<lmir.LmirField> = [];
+                        mut iFlds.pushBack(lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 });
+                        mut iFlds.pushBack(lmir.LmirField { name = "value", typeId = 2, byteOffset = 8, bitOffset = 64 });
+                        fSpan := lmir.pushFields(mut mod, iFlds);
+                        ipResTy := lmir.pushType(mut mod, lmir.LmirType {
+                            kind = .Record, name = "$IntParseRes", bitSize = 128, byteSize = 16, byteAlign = 8,
+                            isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+                            hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+                            arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
+                        }, "$IntParseRes");
+                        aSp := lmir.pushChildren(mut mod, [okE, valE]);
+                        mut ri := lmir.makeExpr(.RecordInit, ipResTy);
+                        ri.strVal = "$IntParseRes";
+                        ri.argStart = aSp.start;
+                        ri.argCount = aSp.count;
+                        return lmir.pushExpr(mut mod, ri);
+                    }
                 }
                 if isListType(mod, rtId) {
                     isStrL := listElemIsString(mod, rtId);
@@ -1724,6 +1765,10 @@ lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSe
                     }
                     if mNm == "join" and argIds.length() >= 2 and isStrL {
                         return mkHostCall(mut mod, "$host_list_str_join", "list_str_join", [rtId, 4], 4, [recvE, argIds[1]]);
+                    }
+                    if mNm == "indexOf" and argIds.length() >= 2 {
+                        if isStrL { return mkHostCall(mut mod, "$host_list_str_index_of", "list_str_index_of", [rtId, 4], 2, [recvE, argIds[1]]); }
+                        return mkHostCall(mut mod, "$host_list_i64_index_of", "list_i64_index_of", [rtId, elTy], 2, [recvE, argIds[1]]);
                     }
                 }
                 if isMapType(mod, rtId) {
@@ -2706,10 +2751,10 @@ lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSe
                 mut es := lmir.makeStmt(.ExprEval); es.exprId = setCall; mut outStmts.pushBack(es);
             } else if lhsNode.kind == .Name {
                 var valExpr := rhsE;
+                locRes := findLowerLocal(ctx, lhsNode.text);
+                lTy := if locRes.found { locRes.local.typeId } else { mod.exprs[rhsE].typeId };
                 if s.kind == .CompoundAssign and s.op.length() >= 2 {
                     binOp := s.op.slice(0, s.op.length() - 1);
-                    locRes := findLowerLocal(ctx, lhsNode.text);
-                    lTy := if locRes.found { locRes.local.typeId } else { mod.exprs[rhsE].typeId };
                     mut lg := lmir.makeExpr(.LocalGet, lTy);
                     lg.strVal = lhsNode.text;
                     lgId := lmir.pushExpr(mut mod, lg);
@@ -2718,6 +2763,8 @@ lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSe
                     be.lhsId = lgId;
                     be.rhsId = rhsE;
                     valExpr = lmir.pushExpr(mut mod, be);
+                } else {
+                    valExpr = emitRecordCopy(mut mod, mut ctx, lTy, valExpr, mut outStmts, depth);
                 }
                 /* First-write clears uninit & proves assignment */
                 mut ls := lmir.makeStmt(.LocalSet);
@@ -3353,7 +3400,7 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
 isConstGlobalInitExpr := fn(m: lmir.LmirModule, exprId: Int): Bool {
     if exprId < 0 or exprId >= m.exprs.length() { return false; }
     k := m.exprs[exprId].kind;
-    k == .IntConst or k == .BoolConst or k == .FloatConst or k == .StringConst or k == .EnumInit
+    k == .IntConst or k == .BoolConst or k == .FloatConst or k == .EnumInit
 };
 
 /** Checks, lowers, and optionally optimizes `entryPath` into a complete `lmir.LmirModule`. */

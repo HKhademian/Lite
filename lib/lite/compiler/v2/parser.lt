@@ -1538,7 +1538,7 @@ parseExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor, minPrec: Int, allowBr
             grouped = false;
             continue;
         }
-        if not braceClosed and isSym(tok, ".") {
+        if (not braceClosed or m.exprs[leftId].kind == ast.ExprKind.Loop) and isSym(tok, ".") {
             _dot := advance(m, mut st);
             fTok := peek(m, st);
             if isAnyName(fTok) or fTok.kind == lexer.TokenKind.Int or fTok.kind == lexer.TokenKind.String {
