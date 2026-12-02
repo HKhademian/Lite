@@ -280,6 +280,7 @@ pub CheckSession := record {
     symbols: List<SymbolInfo>;
     checkedDeclsCount: Int;
     checkedModulesSet: Set<String>;
+    currentFnRetTy: Int;
     hasError: Bool;
     errorMsg: String;
     errorFile: String;
@@ -417,6 +418,7 @@ pub newCheckSession := fn(rootDir: String): CheckSession {
         symbols = emptySyms,
         checkedDeclsCount = 0,
         checkedModulesSet = emptyModSet,
+        currentFnRetTy = -1,
         hasError = false,
         errorMsg = "",
         errorFile = "",
@@ -504,6 +506,7 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     sess.symbols = emptySyms;
     sess.checkedDeclsCount = 0;
     sess.checkedModulesSet = emptyModSet;
+    sess.currentFnRetTy = -1;
     sess.hasError = false;
     sess.errorMsg = "";
     sess.errorFile = "";
@@ -786,7 +789,7 @@ typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
     if eTd.kind == .List and aTd.kind == .List {
         return self(sess, eTd.elemTy, aTd.elemTy);
     }
-    if eTd.kind == .Slice and aTd.kind == .Slice {
+    if eTd.kind == .Slice and (aTd.kind == .Slice or aTd.kind == .List) {
         return self(sess, eTd.elemTy, aTd.elemTy);
     }
     if eTd.kind == .Map and aTd.kind == .Map {
@@ -798,10 +801,33 @@ typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
     if eTd.kind == .Array and (aTd.kind == .Array or aTd.kind == .List) {
         return self(sess, eTd.elemTy, aTd.elemTy);
     }
-    if eTd.kind == .Int and aTd.kind == .Int { return true; }
+    if eTd.kind == .Fn and aTd.kind == .Fn and eTd.childCount == aTd.childCount {
+        if not self(sess, eTd.retTy, aTd.retTy) { return false; }
+        var i := 0;
+        loop i < eTd.childCount {
+            if not self(sess, sess.tyChildren[eTd.childStart + i], sess.tyChildren[aTd.childStart + i]) {
+                return false;
+            }
+            i = i + 1;
+        }
+        return true;
+    }
+    if (eTd.kind == .Int or eTd.kind == .UInt) and (aTd.kind == .Int or aTd.kind == .UInt) { return true; }
     if eTd.kind == .Float and aTd.kind == .Float { return true; }
+    if eTd.kind == .Distinct and aTd.kind == .Distinct and eTd.modulePath == aTd.modulePath and eTd.name == aTd.name {
+        return true;
+    }
     if eTd.kind == .Interface and aTd.kind == .Record { return true; }
+    if eTd.kind == .Record and eTd.name == "List" and aTd.kind == .List { return self(sess, eTd.elemTy, aTd.elemTy); }
+    if aTd.kind == .Record and aTd.name == "List" and eTd.kind == .List { return self(sess, eTd.elemTy, aTd.elemTy); }
+    if eTd.kind == .Record and eTd.name == "Set" and aTd.kind == .Set { return self(sess, eTd.elemTy, aTd.elemTy); }
+    if eTd.kind == .Record and eTd.name == "Map" and aTd.kind == .Map { return true; }
+    if eTd.kind == .Record and eTd.name == "Option" and aTd.kind == .Option { return true; }
+    if eTd.kind == .Record and eTd.name == "Slice" and aTd.kind == .Slice { return true; }
     if eTd.kind == .Record and aTd.kind == .Record and eTd.modulePath == aTd.modulePath and eTd.name == aTd.name {
+        return true;
+    }
+    if eTd.kind == .Enum and aTd.kind == .Enum and eTd.modulePath == aTd.modulePath and eTd.name == aTd.name {
         return true;
     }
     if eTd.kind == .Tuple and aTd.kind == .Tuple and eTd.fieldCount == aTd.fieldCount {
@@ -817,8 +843,14 @@ typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
     false
 };
 
+stripIntUnderscores := fn(digits: String): String {
+    if not digits.contains("_") { return digits; }
+    digits.split("_").join("")
+};
+
 /** Checks whether integer decimal text fits signed 64-bit `Int` range (`-9223372036854775808..9223372036854775807`). */
-fitsInt64Decimal := fn(digits: String, negative: Bool): Bool {
+fitsInt64Decimal := fn(rawDigits: String, negative: Bool): Bool {
+    digits := stripIntUnderscores(rawDigits);
     if digits.startsWith("0x") or digits.startsWith("0X") or digits.startsWith("0b") or
     digits.startsWith("0B") or digits.startsWith("0o") or digits.startsWith("0O") {
         return true;
@@ -829,6 +861,24 @@ fitsInt64Decimal := fn(digits: String, negative: Bool): Bool {
     }
     clean := digits.slice(i, digits.length());
     limit := if negative { "9223372036854775808" } else { "9223372036854775807" };
+    if clean.length() < limit.length() { return true; }
+    if clean.length() > limit.length() { return false; }
+    clean <= limit
+};
+
+/** Checks whether unsigned integer decimal text fits 64-bit `UnsignedInt64` range (`0..18446744073709551615`). */
+fitsUint64Decimal := fn(rawDigits: String): Bool {
+    digits := stripIntUnderscores(rawDigits);
+    if digits.startsWith("0x") or digits.startsWith("0X") or digits.startsWith("0b") or
+    digits.startsWith("0B") or digits.startsWith("0o") or digits.startsWith("0O") {
+        return true;
+    }
+    var i := 0;
+    loop i + 1 < digits.length() and digits.at(i) == "0" {
+        i = i + 1;
+    }
+    clean := digits.slice(i, digits.length());
+    limit := "18446744073709551615";
     if clean.length() < limit.length() { return true; }
     if clean.length() > limit.length() { return false; }
     clean <= limit
@@ -1347,7 +1397,11 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
         .Generic {
             baseId := tn.targetId;
             if baseId >= 0 and baseId < m.types.length() {
-                baseName := m.types[baseId].name;
+                baseNode := m.types[baseId];
+                var baseName := baseNode.name;
+                if baseNode.kind == .SelfType and selfTyId >= 0 and selfTyId < sess.types.length() {
+                    baseName = sess.types[selfTyId].name;
+                }
                 a0 := if tn.childCount >= 1 { self(mut sess, m, modPath, m.childIds[tn.childStart], selfTyId, typeParams) } else { TY_UNKNOWN };
                 a1 := if tn.childCount >= 2 { self(mut sess, m, modPath, m.childIds[tn.childStart + 1], selfTyId, typeParams) } else { TY_UNKNOWN };
                 if baseName == "List" {
@@ -1365,6 +1419,9 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
                 if baseName == "Option" {
                     return pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
                 }
+                if baseName == "SignedBits" { return TY_INT; }
+                if baseName == "UnsignedBits" { return TY_UINT64; }
+                if baseName == "FloatBits" { return TY_FLOAT; }
             }
             return self(mut sess, m, modPath, baseId, selfTyId, typeParams);
         }
@@ -1580,12 +1637,46 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
         resultTy = resolveAstTypeIn(mut sess, m, modPath, d.typeId, -1, tParams);
         _rem := mut sess.resolvingAliases.remove(aliasKey);
     } else if d.kind == ast.DeclKind.Distinct {
-        baseTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, -1, []) } else { TY_ANY };
-        resultTy = pushTy(mut sess, TyDesc {
-            kind = .Distinct, name = d.name, modulePath = modPath, declId = declId,
-            elemTy = baseTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-            childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
-        });
+        if d.name == "SignedInt8" {
+            resultTy = TY_INT8;
+        } else if d.name == "SignedInt16" {
+            resultTy = TY_INT16;
+        } else if d.name == "SignedInt32" {
+            resultTy = TY_INT32;
+        } else if d.name == "SignedInt64" {
+            resultTy = TY_INT;
+        } else if d.name == "UnsignedInt8" {
+            resultTy = TY_UINT8;
+        } else if d.name == "UnsignedInt16" {
+            resultTy = TY_UINT16;
+        } else if d.name == "UnsignedInt32" {
+            resultTy = TY_UINT32;
+        } else if d.name == "UnsignedInt64" {
+            resultTy = TY_UINT64;
+        } else if d.name == "Float32" {
+            resultTy = TY_FLOAT32;
+        } else if d.name == "Float64" {
+            resultTy = TY_FLOAT;
+        } else if d.name == "List" {
+            resultTy = pushTy(mut sess, TyDesc { kind = .List, name = "List", modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+        } else if d.name == "Slice" {
+            resultTy = pushTy(mut sess, TyDesc { kind = .Slice, name = "Slice", modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+        } else if d.name == "Map" {
+            resultTy = pushTy(mut sess, TyDesc { kind = .Map, name = "Map", modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+        } else if d.name == "Set" {
+            resultTy = pushTy(mut sess, TyDesc { kind = .Set, name = "Set", modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+        } else if d.name == "Option" {
+            resultTy = pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+        } else if d.name == "Array" {
+            resultTy = pushTy(mut sess, TyDesc { kind = .Array, name = "Array", modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+        } else {
+            baseTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, -1, []) } else { TY_ANY };
+            resultTy = pushTy(mut sess, TyDesc {
+                kind = .Distinct, name = d.name, modulePath = modPath, declId = declId,
+                elemTy = baseTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
+                childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+            });
+        }
     } else if d.kind == ast.DeclKind.Property {
         /* Standalone `Type.prop := property: T { get := ...; set := ...; }` */
         ownerTy := resolveOwnerTypeByName(mut sess, modPath, d.ownerType);
@@ -1604,6 +1695,29 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
                 modPath = modPath, declId = declId, ownerType = d.ownerType,
                 exprId = fld.setExprId, selfTyId = ownerTy
             });
+        }
+    } else if d.kind == ast.DeclKind.TypeMember and d.paramCount == 0 and (d.initExprId < 0 or (m.exprs[d.initExprId].kind =!= ast.ExprKind.FnLit and m.exprs[d.initExprId].kind =!= ast.ExprKind.Lambda)) {
+        var selfTy := -1;
+        if d.ownerType =!= "" {
+            selfTy = resolveOwnerTypeByName(mut sess, modPath, d.ownerType);
+        }
+        annTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, selfTy, []) } else { TY_UNKNOWN };
+        if d.initExprId >= 0 and not d.isUninit {
+            if signatureOnly {
+                resultTy = annTy;
+                storeDeclEntry(mut sess, key, DeclEntry { state = .SigReady, tyId = resultTy, constInt = 0, hasConstInt = false });
+                mut sess.pendingBodies.pushBack(PendingBody {
+                    modPath = modPath, declId = declId, ownerType = d.ownerType,
+                    exprId = d.initExprId, selfTyId = selfTy
+                });
+            } else {
+                mut emptyLocals: List<LocalBinding> = [];
+                initTy := checkExpr(mut sess, m, modPath, d.initExprId, annTy, selfTy, [], mut emptyLocals, 0);
+                if sess.hasError { return TY_ERROR; }
+                resultTy = if annTy =!= TY_UNKNOWN { annTy } else { initTy };
+            }
+        } else {
+            resultTy = annTy;
         }
     } else if d.kind == ast.DeclKind.Fn or d.kind == ast.DeclKind.TypeMember {
         var selfTy := -1;
@@ -1641,6 +1755,32 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
                 });
             } else {
                 mut emptyLocals: List<LocalBinding> = [];
+                initE := m.exprs[d.initExprId];
+                if initE.kind =!= ast.ExprKind.FnLit and initE.kind =!= ast.ExprKind.Lambda {
+                    var bpi := 0;
+                    var hasSelfP := false;
+                    loop bpi < d.paramCount {
+                        prm := m.params[d.paramStart + bpi];
+                        if not prm.isTypeParam and prm.name =!= "" {
+                            if prm.name == "self" { hasSelfP = true; }
+                            pTy := if prm.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, prm.typeId, selfTy, tParams) } else { TY_ANY };
+                            pLoc := tokLoc(m, prm.tokIdx);
+                            mut emptyLocals.pushBack(LocalBinding {
+                                name = prm.name, tyId = pTy, isMut = prm.isMut, isVar = prm.isVar,
+                                isModule = false, modulePath = "", isType = false, representedTyId = TY_UNKNOWN,
+                                depth = 0, line = pLoc.line, column = pLoc.column
+                            });
+                        }
+                        bpi = bpi + 1;
+                    }
+                    if not hasSelfP {
+                        mut emptyLocals.pushBack(LocalBinding {
+                            name = "self", tyId = fnTy, isMut = false, isVar = false,
+                            isModule = false, modulePath = "", isType = false, representedTyId = TY_UNKNOWN,
+                            depth = 0, line = loc.line, column = loc.column
+                        });
+                    }
+                }
                 _bTy := checkExpr(mut sess, m, modPath, d.initExprId, fnTy, selfTy, tParams, mut emptyLocals, 0);
             }
         }
@@ -1680,8 +1820,41 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             return TY_ERROR;
         }
         resultTy = TY_UNIT;
+    } else if d.kind == ast.DeclKind.Impl {
+        mut tParams: List<String> = [];
+        var pi := 0;
+        loop pi < d.paramCount {
+            mut tParams.pushBack(m.params[d.paramStart + pi].name);
+            pi = pi + 1;
+        }
+        targetTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, -1, tParams) } else { TY_UNKNOWN };
+        _ifaceTy := if d.initExprId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.initExprId, targetTy, tParams) } else { TY_UNKNOWN };
+        var fi := 0;
+        loop fi < d.fieldCount {
+            fld := m.fields[d.fieldStart + fi];
+            if fld.defaultExprId >= 0 {
+                mut sess.pendingBodies.pushBack(PendingBody {
+                    modPath = modPath, declId = declId, ownerType = "",
+                    exprId = fld.defaultExprId, selfTyId = targetTy
+                });
+            }
+            if fld.getExprId >= 0 {
+                mut sess.pendingBodies.pushBack(PendingBody {
+                    modPath = modPath, declId = declId, ownerType = "",
+                    exprId = fld.getExprId, selfTyId = targetTy
+                });
+            }
+            if fld.setExprId >= 0 {
+                mut sess.pendingBodies.pushBack(PendingBody {
+                    modPath = modPath, declId = declId, ownerType = "",
+                    exprId = fld.setExprId, selfTyId = targetTy
+                });
+            }
+            fi = fi + 1;
+        }
+        resultTy = TY_UNIT;
     } else {
-        /* Value / Var / Context / Impl */
+        /* Value / Var / Context */
         if sess.resolvingConsts.has(key) {
             setError(mut sess, modPath, loc.line, loc.column, "cyclic constant or value initializer for " + d.name);
             return TY_ERROR;
@@ -1902,11 +2075,12 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
             return checkExpr(mut sess, m, modPath, st.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
         }
         .Return {
+            effRet := if sess.currentFnRetTy >= 0 { sess.currentFnRetTy } else { retExpectedTy };
             if st.rhsId >= 0 {
-                rTy := checkExpr(mut sess, m, modPath, st.rhsId, retExpectedTy, selfTyId, tParams, mut locals, depth);
+                rTy := checkExpr(mut sess, m, modPath, st.rhsId, effRet, selfTyId, tParams, mut locals, depth);
                 if sess.hasError { return TY_ERROR; }
-                if retExpectedTy >= 0 and retExpectedTy =!= TY_UNKNOWN and retExpectedTy =!= TY_UNIT and not typesCompatible(sess, retExpectedTy, rTy) {
-                    setError(mut sess, modPath, loc.line, loc.column, "cannot return " + formatType(sess, rTy) + " from function returning " + formatType(sess, retExpectedTy));
+                if effRet >= 0 and effRet =!= TY_UNKNOWN and effRet =!= TY_UNIT and not typesCompatible(sess, effRet, rTy) {
+                    setError(mut sess, modPath, loc.line, loc.column, "cannot return " + formatType(sess, rTy) + " from function returning " + formatType(sess, effRet));
                     return TY_ERROR;
                 }
             }
@@ -1940,7 +2114,7 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
                     }
                 }
             }
-            annTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, selfTyId, tParams) } else { TY_UNKNOWN };
+            annTy := if d.kind =!= ast.DeclKind.Fn and d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, selfTyId, tParams) } else { TY_UNKNOWN };
             var valTy := annTy;
             if d.initExprId >= 0 and not d.isUninit {
                 initTy := checkExpr(mut sess, m, modPath, d.initExprId, annTy, selfTyId, tParams, mut locals, depth);
@@ -1984,15 +2158,25 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
 
     match e.kind {
         .IntLit {
+            baseExp := if expectedTy > 0 { unwrapBaseTy(sess, expectedTy) } else { TY_UNKNOWN };
+            isUIntExp := baseExp > 0 and baseExp < sess.types.length() and sess.types[baseExp].kind == .UInt;
+            if isUIntExp {
+                if not fitsUint64Decimal(e.text) {
+                    setError(mut sess, modPath, loc.line, loc.column, "integer literal out of 64-bit Int range");
+                    return TY_ERROR;
+                }
+                return expectedTy;
+            }
             if not fitsInt64Decimal(e.text, false) {
                 setError(mut sess, modPath, loc.line, loc.column, "integer literal out of 64-bit Int range");
                 return TY_ERROR;
             }
-            if expectedTy > 0 and isNumeric(sess, expectedTy) { return expectedTy; }
+            if baseExp > 0 and isNumeric(sess, baseExp) { return expectedTy; }
             return TY_INT;
         }
         .FloatLit {
-            if expectedTy > 0 and isNumericFloat(sess, expectedTy) { return expectedTy; }
+            baseExp := if expectedTy > 0 { unwrapBaseTy(sess, expectedTy) } else { TY_UNKNOWN };
+            if baseExp > 0 and isNumericFloat(sess, baseExp) { return expectedTy; }
             return TY_FLOAT;
         }
         .StringLit { return TY_STRING; }
@@ -2004,6 +2188,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             if locRes.found {
                 return locRes.binding.tyId;
             }
+            if tParams.contains(e.text) { return TY_ANY; }
             sym := lookupLocalModuleSymbol(mut sess, modPath, e.text);
             if sym.found {
                 if sym.kind == "Module" {
@@ -2022,13 +2207,25 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             if e.text == "Unit" { return TY_UNIT; }
             if e.text == "TARGET_PTR_BITS" or e.text == "TARGET_SIMD_BITS" { return TY_INT; }
             if e.text == "TARGET_OS" or e.text == "TARGET_ARCH" { return TY_STRING; }
-            if e.text == "Self" and selfTyId >= 0 { return selfTyId; }
+            if e.text == "Self" { return if selfTyId >= 0 { selfTyId } else { TY_ANY }; }
             if e.text == "true" or e.text == "false" { return TY_BOOL; }
             setError(mut sess, modPath, loc.line, loc.column, "unknown value " + e.text);
             return TY_ERROR;
         }
         .DotName {
             /* Contextual dot expression: `.Case`, `.Some`, `.None`, `.staticFn`, `.ok`, `.err` */
+            if expectedTy > 0 and expectedTy < sess.types.length() and sess.types[expectedTy].kind == .Enum {
+                expTd := sess.types[expectedTy];
+                var i := 0;
+                loop i < expTd.fieldCount {
+                    if sess.tyFieldNames[expTd.fieldNamesStart + i] == e.text {
+                        return expectedTy;
+                    }
+                    i = i + 1;
+                }
+                setError(mut sess, modPath, loc.line, loc.column, "enum " + expTd.name + " has no case ." + e.text);
+                return TY_ERROR;
+            }
             if e.text == "Some" or e.text == "None" {
                 if expectedTy > 0 and sess.types[expectedTy].kind == .Option { return expectedTy; }
                 return pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = "", declId = -1, elemTy = TY_ANY, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
@@ -2037,18 +2234,6 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 return if expectedTy > 0 { expectedTy } else { pushTy(mut sess, TyDesc { kind = .Enum, name = "$DotResult", modulePath = "", declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 }) };
             }
             if expectedTy > 0 and expectedTy < sess.types.length() {
-                expTd := sess.types[expectedTy];
-                if expTd.kind == .Enum {
-                    var i := 0;
-                    loop i < expTd.fieldCount {
-                        if sess.tyFieldNames[expTd.fieldNamesStart + i] == e.text {
-                            return expectedTy;
-                        }
-                        i = i + 1;
-                    }
-                    setError(mut sess, modPath, loc.line, loc.column, "enum " + expTd.name + " has no case ." + e.text);
-                    return TY_ERROR;
-                }
                 mem := lookupTypeOwnedMember(mut sess, modPath, expectedTy, e.text);
                 if mem.found and mem.kind == "Member" {
                     return ensureDeclResolved(mut sess, mem.declMod, mem.declId, true);
@@ -2346,7 +2531,8 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 } else {
                     cTy := self(mut sess, m, modPath, e.lhsId, TY_BOOL, selfTyId, tParams, mut locals, depth);
                     if sess.hasError { return TY_ERROR; }
-                    if cTy =!= TY_BOOL and cTy =!= TY_UNKNOWN and cTy =!= TY_ANY {
+                    cOk := cTy == TY_BOOL or cTy == TY_UNKNOWN or cTy == TY_ANY or (cTy >= 0 and cTy < sess.types.length() and (sess.types[cTy].kind == .List or sess.types[cTy].kind == .Slice or sess.types[cTy].kind == .Array or sess.types[cTy].kind == .Set or sess.types[cTy].kind == .Map or sess.types[cTy].kind == .Option));
+                    if not cOk {
                         setError(mut sess, modPath, loc.line, loc.column, "loop condition must be Bool, got " + formatType(sess, cTy));
                         return TY_ERROR;
                     }
@@ -2401,8 +2587,10 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                         }
                     } else if patE.kind == .DotName {
                         _pt := self(mut sess, m, modPath, patId, subjTy, selfTyId, tParams, mut locals, depth + 1);
-                    } else if patE.kind == .Call and m.exprs[patE.lhsId].kind == ast.ExprKind.DotName {
-                        _pt := self(mut sess, m, modPath, patE.lhsId, subjTy, selfTyId, tParams, mut locals, depth + 1);
+                    } else if patE.kind == .Call and (m.exprs[patE.lhsId].kind == ast.ExprKind.DotName or m.exprs[patE.lhsId].kind == ast.ExprKind.Field) {
+                        if m.exprs[patE.lhsId].kind == ast.ExprKind.DotName {
+                            _pt := self(mut sess, m, modPath, patE.lhsId, subjTy, selfTyId, tParams, mut locals, depth + 1);
+                        }
                         var k := 0;
                         loop k < patE.childCount {
                             argE := m.exprs[m.childIds[patE.childStart + k]];
@@ -2437,14 +2625,23 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
         }
         .FnLit or .Lambda {
             savedLen := locals.length();
+            mut fnTParams: List<String> = tParams;
+            var tpi := 0;
+            loop tpi < e.childCount {
+                tp := m.params[e.childStart + tpi];
+                if tp.name =!= "" { mut fnTParams.pushBack(tp.name); }
+                tpi = tpi + 1;
+            }
             mut pTys: List<Int> = [];
             var hasSelfParam := false;
             var pi := 0;
             loop pi < e.paramCount {
                 prm := m.params[e.paramStart + pi];
-                if not prm.isTypeParam {
+                if prm.isTypeParam {
+                    if prm.name =!= "" { mut fnTParams.pushBack(prm.name); }
+                } else {
                     if prm.name == "self" { hasSelfParam = true; }
-                    pTy := if prm.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, prm.typeId, selfTyId, tParams) } else { TY_ANY };
+                    pTy := if prm.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, prm.typeId, selfTyId, fnTParams) } else { TY_ANY };
                     mut pTys.pushBack(pTy);
                     if prm.name =!= "" {
                         pLoc := tokLoc(m, prm.tokIdx);
@@ -2457,7 +2654,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 }
                 pi = pi + 1;
             }
-            retTy := if e.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, e.typeId, selfTyId, tParams) } else { TY_UNKNOWN };
+            retTy := if e.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, e.typeId, selfTyId, fnTParams) } else { TY_UNKNOWN };
             if not hasSelfParam {
                 selfFnSpan := pushTyChildren(mut sess, pTys);
                 selfFnTy := pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = retTy, childStart = selfFnSpan.start, childCount = selfFnSpan.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
@@ -2468,7 +2665,10 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 });
             }
             if e.rhsId >= 0 {
-                bodyTy := self(mut sess, m, modPath, e.rhsId, retTy, selfTyId, tParams, mut locals, depth + 1);
+                prevRetTy := sess.currentFnRetTy;
+                sess.currentFnRetTy = retTy;
+                bodyTy := self(mut sess, m, modPath, e.rhsId, retTy, selfTyId, fnTParams, mut locals, depth + 1);
+                sess.currentFnRetTy = prevRetTy;
                 restoreLocals(mut locals, savedLen);
                 if sess.hasError { return TY_ERROR; }
                 if retTy =!= TY_UNKNOWN and retTy =!= TY_UNIT and bodyTy =!= TY_UNIT and not typesCompatible(sess, retTy, bodyTy) {
@@ -2522,13 +2722,20 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             return pushTy(mut sess, TyDesc { kind = .Tuple, name = "Tuple", modulePath = modPath, declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = fSpan.namesStart, fieldTypesStart = fSpan.typesStart, fieldCount = fSpan.count });
         }
         .ListLit {
-            if e.childCount == 0 and expectedTy >= 0 and expectedTy < sess.types.length() {
-                eKind := sess.types[expectedTy].kind;
+            var hasContainerExp := false;
+            var expElemTy := TY_UNKNOWN;
+            var expIsMap := false;
+            if expectedTy >= 0 and expectedTy < sess.types.length() {
+                expTd := sess.types[expectedTy];
+                eKind := expTd.kind;
                 if eKind == .Map or eKind == .Set or eKind == .List or eKind == .Array or eKind == .Slice {
-                    return expectedTy;
+                    if e.childCount == 0 { return expectedTy; }
+                    hasContainerExp = true;
+                    expIsMap = (eKind == .Map);
+                    if not expIsMap { expElemTy = expTd.elemTy; }
                 }
             }
-            var elemTy := TY_UNKNOWN;
+            var elemTy := expElemTy;
             var i := 0;
             loop i < e.childCount {
                 et := self(mut sess, m, modPath, m.childIds[e.childStart + i], elemTy, selfTyId, tParams, mut locals, depth);
@@ -2536,6 +2743,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 if elemTy == TY_UNKNOWN { elemTy = et; }
                 i = i + 1;
             }
+            if hasContainerExp { return expectedTy; }
             return pushTy(mut sess, TyDesc { kind = .List, name = "List", modulePath = "", declId = -1, elemTy = elemTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
         }
         _ { }
@@ -2679,6 +2887,33 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
             pi = pi + 1;
         }
         mut emptyLocals: List<LocalBinding> = [];
+        pbExpr := pbMod.exprs[pb.exprId];
+        if pbExpr.kind =!= ast.ExprKind.FnLit and pbExpr.kind =!= ast.ExprKind.Lambda {
+            var bpi := 0;
+            var hasSelfP := false;
+            loop bpi < d.paramCount {
+                prm := pbMod.params[d.paramStart + bpi];
+                if not prm.isTypeParam and prm.name =!= "" {
+                    if prm.name == "self" { hasSelfP = true; }
+                    pTy := if prm.typeId >= 0 { resolveAstTypeIn(mut sess, pbMod, pb.modPath, prm.typeId, pb.selfTyId, tParams) } else { TY_ANY };
+                    pLoc := tokLoc(pbMod, prm.tokIdx);
+                    mut emptyLocals.pushBack(LocalBinding {
+                        name = prm.name, tyId = pTy, isMut = prm.isMut, isVar = prm.isVar,
+                        isModule = false, modulePath = "", isType = false, representedTyId = TY_UNKNOWN,
+                        depth = 0, line = pLoc.line, column = pLoc.column
+                    });
+                }
+                bpi = bpi + 1;
+            }
+            if not hasSelfP {
+                dLoc := tokLoc(pbMod, d.tokIdx);
+                mut emptyLocals.pushBack(LocalBinding {
+                    name = "self", tyId = dTy, isMut = false, isVar = false,
+                    isModule = false, modulePath = "", isType = false, representedTyId = TY_UNKNOWN,
+                    depth = 0, line = dLoc.line, column = dLoc.column
+                });
+            }
+        }
         _bTy := checkExpr(mut sess, pbMod, pb.modPath, pb.exprId, dTy, pb.selfTyId, tParams, mut emptyLocals, 0);
         bIdx = bIdx + 1;
     }
