@@ -28,7 +28,7 @@ _Static_assert(sizeof(lt_str) == 16, "lt_str must be 16 bytes");
 #else
 #define LT_INLINE static inline
 #endif
-#if defined(__STDC_NO_THREADS__)
+#if defined(__STDC_NO_THREADS__) || defined(__wasm__)
 #define LT_THREAD_LOCAL static
 #else
 #define LT_THREAD_LOCAL static _Thread_local

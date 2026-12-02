@@ -1,0 +1,238 @@
+/* Step 0.2 verification: freestanding `lt_alloc`/`lt_calloc`/`lt_realloc`/`lt_free`, `LITE_CHECK_LEAKS=1`, and `__wasm__` linear-memory fallback. */
+
+compilerBuild := import "../../../tools/src/internal/compiler-build";
+compilerTest := import "../../../tools/src/internal/compiler-test";
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+project := import "../../../tools/src/internal/project";
+test := import "core/test";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Unit } := import "type/unit";
+_fmt := import "type/formattable";
+
+emptyEnv := fn(): List<String> {
+    res: List<String> = [];
+    res
+};
+
+emptyBytes := fn(): List<Int> {
+    res: List<Int> = [];
+    res
+};
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+
+builtTs := compilerBuild.buildCompiler(root, "ts");
+test.check("build TS compiler: " + builtTs.error, builtTs.ok);
+builtC := compilerBuild.buildCompiler(root, "c");
+test.check("build C compiler: " + builtC.error, builtC.ok);
+tsComp := builtTs.path;
+cComp := builtC.path;
+
+ccInfo := compilerTest.probeCc();
+
+allocProg := [
+"io := import \"core/io\";",
+"arenaMod := import \"ds/arena\";",
+"poolMod := import \"ds/pool\";",
+"{ Int } := import \"type/int\";",
+"{ List } := import \"type/list\";",
+"{ String } := import \"type/string\";",
+"{ Unit } := import \"type/unit\";",
+"_fmt := import \"type/formattable\";",
+"runDemo := fn(): Unit {",
+"    mut xs: List<Int> = [];",
+"    var i := 0;",
+"    loop i < 2500 {",
+"        mut xs.pushBack(i * 3);",
+"        i += 1;",
+"    }",
+"    var largeSum := 0;",
+"    var j := 0;",
+"    loop j < xs.length() { largeSum += xs[j]; j += 100; }",
+"    mut vm := arenaMod.VmArena.create(65536);",
+"    s1 := ((mut vm).allocAligned(4, 16)).expect(\"vm alloc\");",
+"    _w := (mut vm).writeInt32(s1.offset, 424242);",
+"    mk := vm.mark();",
+"    _s2 := (mut vm).alloc(8192);",
+"    rwOk := (mut vm).rewind(mk);",
+"    v := vm.readInt32(s1.offset);",
+"    (mut vm).destroy();",
+"    mut sp := poolMod.SlotPool.create(4);",
+"    h0 := (mut sp).acquire();",
+"    rel := (mut sp).release(h0);",
+"    h1 := (mut sp).acquire();",
+"    bytes: List<Int> = [104, 101, 108, 108, 111, 45, 119, 97, 115, 109, 45, 97, 108, 108, 111, 99];",
+"    dec := String.fromUtf8Strict(bytes);",
+"    lossy := String.fromUtf8Lossy([111, 107, 255, 33]);",
+"    io.outputLine(xs.length(), largeSum, v, rwOk, rel, sp.isAlive(h0), sp.isAlive(h1), dec.ok, dec.text, lossy.length());",
+"};",
+"runDemo();"
+].join("\n");
+
+tsRun := compilerTest.compileCheckRunTs(root, tsComp, allocProg, "");
+test.checkInt("ts freestanding alloc status: " + tsRun.stderr, 0, tsRun.status);
+
+cCompRes := compilerTest.compileStdin(root, cComp, allocProg, "");
+test.checkInt("c freestanding alloc compile status: " + cCompRes.stderr, 0, cCompRes.status);
+cOut := cCompRes.stdout;
+
+test.check("emits lt_alloc", cOut.contains("lt_alloc("));
+test.check("emits lt_calloc", cOut.contains("lt_calloc("));
+test.check("emits lt_realloc", cOut.contains("lt_realloc("));
+test.check("emits lt_free", cOut.contains("lt_free("));
+test.check("emits lt_host_mem_grow", cOut.contains("lt_host_mem_grow("));
+test.check("emits __wasm__ allocator guard", cOut.contains("#if defined(__wasm__)"));
+test.check("emits lt_wasm_seg_free", cOut.contains("lt_wasm_seg_free"));
+test.check("emits free_spans", cOut.contains("free_spans"));
+test.check("guards LITE_CHECK_LEAKS for non-wasm", cOut.contains("#if !defined(__wasm__)\n    const char *chk = getenv(\"LITE_CHECK_LEAKS\");"));
+
+checkFnNoRawFree := fn(fnName: String): Unit {
+    idx := cOut.indexOf(fnName, 0);
+    test.check("found " + fnName, idx >= 0);
+    if idx >= 0 {
+        endIdx := cOut.indexOf("\n}\n", idx);
+        body := if endIdx > idx { cOut.slice(idx, endIdx) } else { "" };
+        test.check(fnName + " omits malloc(", not body.contains(" malloc(") and not body.contains("? malloc("));
+        test.check(fnName + " omits realloc(", not body.contains(" realloc("));
+        test.check(fnName + " omits raw free(", not body.contains(" free(") and not body.contains("\nfree("));
+    }
+};
+
+checkFnNoRawFree("lt_text_from_buf(");
+checkFnNoRawFree("lt_text_from_owned_cstr(");
+checkFnNoRawFree("lt_c_utf8_decode_strict(");
+checkFnNoRawFree("lt_c_utf8_decode_lossy(");
+
+if ccInfo.available {
+    /* 1. Compile and execute natively with LITE_CHECK_LEAKS=1. */
+    tmpRes := fs.makeTempDir("lite-alloc-test-");
+    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+    workDir := tmpRes.path;
+
+    cPath := path.join(workDir, "prog.c");
+    exePath := path.join(workDir, "prog");
+    test.check("write prog.c", fs.writeText(cPath, cOut).ok);
+    ccOut := path.join(workDir, "cc.out");
+    ccErr := path.join(workDir, "cc.err");
+    ccRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", cPath, "-o", exePath, "-lm"], workDir, emptyEnv(), 30000, emptyBytes(), ccOut, ccErr);
+    test.check("cc native ok: " + fs.readText(ccErr).text, ccRes.error == "" and ccRes.status == 0);
+
+    runOut := path.join(workDir, "run.out");
+    runErr := path.join(workDir, "run.err");
+    ran := proc.runBytes(exePath, emptyEnv(), workDir, ["LITE_CHECK_LEAKS=1"], 10000, emptyBytes(), runOut, runErr);
+    test.checkInt("c native run with LITE_CHECK_LEAKS=1: " + fs.readText(runErr).text, 0, ran.status);
+    test.checkText("c freestanding alloc parity", tsRun.stdout, fs.readText(runOut).text);
+
+    /* 2. Compile and exercise the `#if defined(__wasm__)` allocator branch strictly under `-std=c11 -Wall -Wextra -Werror`. */
+    rtStart := cOut.indexOf("typedef struct { uint64_t byte_len;", 0);
+    printStart := cOut.indexOf("LT_INLINE int lt_print_str(", 0);
+    allocStart := cOut.indexOf("#ifndef LT_UNLIKELY", 0);
+    rtEnd := cOut.indexOf("LT_INLINE int64_t lt_str_slab_mark(", 0);
+    test.check("located runtime block", rtStart >= 0 and printStart > rtStart and allocStart > printStart and rtEnd > allocStart);
+    wasmRtRaw := if rtStart >= 0 and printStart > rtStart and allocStart > printStart and rtEnd > allocStart {
+        cOut.slice(rtStart, printStart) + cOut.slice(allocStart, rtEnd)
+    } else {
+        ""
+    };
+
+    wasmCompileTest := [
+    "#include <stdio.h>",
+    "#include <stdlib.h>",
+    "#include <inttypes.h>",
+    "#include <stdint.h>",
+    "#include <stdbool.h>",
+    "#include <stddef.h>",
+    "#include <stdalign.h>",
+    "#define __wasm__ 1",
+    "static int lt_stub_wasm_grow(int idx, size_t pages) { (void)idx; (void)pages; return 1; }",
+    "#define __builtin_wasm_memory_grow(m, p) lt_stub_wasm_grow((m), (p))",
+    wasmRtRaw,
+    "int lt_wasm_compile_probe(void) { return (int)sizeof(lt_heap) + (int)sizeof(lt_vm_arena); }"
+    ].join("\n");
+    wasmObjC := path.join(workDir, "wasm_branch_compile.c");
+    wasmObjO := path.join(workDir, "wasm_branch_compile.o");
+    test.check("write wasm_branch_compile.c", fs.writeText(wasmObjC, wasmCompileTest).ok);
+    wCcRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-c", wasmObjC, "-o", wasmObjO], workDir, emptyEnv(), 30000, emptyBytes(), ccOut, ccErr);
+    test.check("cc __wasm__ compile-only ok: " + fs.readText(ccErr).text, wCcRes.error == "" and wCcRes.status == 0);
+
+    /* Now exercise the `__wasm__` allocator end-to-end against a 64KiB-aligned 4MiB mock linear memory buffer. */
+    needle := "return (void *)(uintptr_t)((size_t)prev * (size_t)65536u);";
+    repl := "return (void *)(lt_mock_wasm_mem + ((size_t)prev * (size_t)65536u));";
+    nIdx := wasmRtRaw.indexOf(needle, 0);
+    test.check("found lt_host_mem_grow return", nIdx >= 0);
+    wasmRtExec := if nIdx >= 0 {
+        wasmRtRaw.slice(0, nIdx) + repl + wasmRtRaw.slice(nIdx + needle.length(), wasmRtRaw.length())
+    } else {
+        wasmRtRaw
+    };
+    test.check("patched mock base for wasm exec test", wasmRtExec.contains("lt_mock_wasm_mem +"));
+
+    wasmExecTest := [
+    "#include <stdio.h>",
+    "#include <stdlib.h>",
+    "#include <inttypes.h>",
+    "#include <stdint.h>",
+    "#include <stdbool.h>",
+    "#include <stddef.h>",
+    "#include <stdalign.h>",
+    "#define __wasm__ 1",
+    "static _Alignas(65536) uint8_t lt_mock_wasm_mem[64u * 65536u];",
+    "static size_t lt_mock_wasm_pages = 0u;",
+    "static int lt_mock_wasm_grow(int idx, size_t pages) {",
+    "    (void)idx;",
+    "    if (pages == 0u || lt_mock_wasm_pages + pages > 64u) { return -1; }",
+    "    size_t prev = lt_mock_wasm_pages;",
+    "    lt_mock_wasm_pages += pages;",
+    "    return (int)prev;",
+    "}",
+    "#define __builtin_wasm_memory_grow(m, p) lt_mock_wasm_grow((m), (p))",
+    wasmRtExec,
+    "int main(void) {",
+    "    char *a = (char *)lt_alloc(12u);",
+    "    a[0] = 'x'; a[11] = 'z';",
+    "    uint8_t *z = (uint8_t *)lt_calloc(32u, 4u);",
+    "    for (size_t i = 0u; i < 128u; i += 1u) { if (z[i] != 0u) { return 10; } }",
+    "    a = (char *)lt_realloc(a, 512u);",
+    "    if (a[0] != 'x' || a[11] != 'z') { return 11; }",
+    "    uint8_t *big = (uint8_t *)lt_alloc(80000u);",
+    "    big[0] = 7u; big[79999] = 9u;",
+    "    lt_free(big);",
+    "    uint8_t *big2 = (uint8_t *)lt_alloc(70000u);",
+    "    if (big2 != big) { return 12; }",
+    "    lt_free(big2); lt_free(z); lt_free(a);",
+    "    if (lt_tl_ctx.live_bytes != 0) { return 13; }",
+    "    lt_vm_arena ar = { 0 };",
+    "    void *p1 = lt_vm_arena_alloc(&ar, 8u, 1024u);",
+    "    int64_t mk = lt_vm_arena_mark(&ar);",
+    "    void *p2 = lt_vm_arena_alloc(&ar, 16u, 70000u);",
+    "    if (p1 == NULL || p2 == NULL) { return 14; }",
+    "    lt_vm_arena_rewind(&ar, mk);",
+    "    if (lt_wasm_seg_free == NULL) { return 15; }",
+    "    void *p3 = lt_vm_arena_alloc(&ar, 16u, 70000u);",
+    "    if (p3 == NULL || lt_wasm_seg_free != NULL) { return 16; }",
+    "    lt_vm_arena_destroy(&ar);",
+    "    lt_ctx_shutdown();",
+    "    printf(\"wasm_alloc_ok %zu\\n\", lt_mock_wasm_pages);",
+    "    return 0;",
+    "}"
+    ].join("\n");
+    wasmExecC := path.join(workDir, "wasm_branch_exec.c");
+    wasmExecExe := path.join(workDir, "wasm_branch_exec");
+    test.check("write wasm_branch_exec.c", fs.writeText(wasmExecC, wasmExecTest).ok);
+    weCcRes := proc.runBytes(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", wasmExecC, "-o", wasmExecExe], workDir, emptyEnv(), 30000, emptyBytes(), ccOut, ccErr);
+    test.check("cc __wasm__ exec ok: " + fs.readText(ccErr).text, weCcRes.error == "" and weCcRes.status == 0);
+
+    weRun := proc.runBytes(wasmExecExe, emptyEnv(), workDir, emptyEnv(), 10000, emptyBytes(), runOut, runErr);
+    test.checkInt("__wasm__ exec exit status", 0, weRun.status);
+    test.check("__wasm__ exec stdout", fs.readText(runOut).text.startsWithAt(0, "wasm_alloc_ok "));
+
+    _rm := fs.remove(workDir);
+}
+
+io.outputLine("c-freestanding-alloc: ok");
