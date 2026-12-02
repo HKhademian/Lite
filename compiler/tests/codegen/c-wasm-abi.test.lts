@@ -1,0 +1,208 @@
+/* Step 1.2 verification: Public WASM In/Out ABI (#export, #extern, Tier 1-3 scalars, UTF-8 String, Slice, List, Record, Option, Result, Simd, .js/.d.ts/.wit, zero leaks). */
+
+builder := import "lite/builder";
+compilerBuild := import "../../../tools/src/internal/compiler-build";
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+project := import "../../../tools/src/internal/project";
+test := import "core/test";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+emptyEnv := fn(): List<String> {
+    res: List<String> = [];
+    res
+};
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+
+builtC := compilerBuild.buildCompiler(root, "c");
+test.check("build C compiler: " + builtC.error, builtC.ok);
+
+tmpRes := fs.makeTempDir("lite-wasm-abi-");
+test.check("create temp dir: " + tmpRes.error, tmpRes.ok);
+workDir := tmpRes.path;
+
+abiProg := [
+"diag := import \"core/diag\";",
+"{ Bool } := import \"type/bool\";",
+"{ Int, Int32 } := import \"type/int\";",
+"{ UnsignedInt32, UnsignedInt64 } := import \"type/uint\";",
+"{ Float, Float32 } := import \"type/float\";",
+"{ String } := import \"type/string\";",
+"{ List } := import \"type/list\";",
+"{ Option } := import \"type/option\";",
+"{ Slice } := import \"type/slice\";",
+"_err := import \"type/error\";",
+"simd := import \"type/simd\";",
+"",
+"pub Color := enum { Red; Green; Blue; };",
+"pub Inner := record { label: String; score: Float32; };",
+"pub Outer := record { id: Int32; inner: Inner; active: Bool; };",
+"",
+"hostAdd := fn(a: Int32, b: Int32): Int32 #extern(\"hostAdd\");",
+"hostGreet := fn(name: String): String #extern(\"host\", \"hostGreet\");",
+"",
+"pub addInts := fn(a: Int32, b: Int32): Int32 #export { return a + b; };",
+"pub mulCustom := fn(a: Int, b: UnsignedInt64): UnsignedInt64 #export(\"custom_mul\") { return cast<UnsignedInt64>(a) * b; };",
+"pub scalarEcho := fn(u: UnsignedInt32, f32: Float32, f64: Float, ok: Bool, c: Color): Float #export {",
+"    if not ok { return 0.0; }",
+"    cv := match c { .Red { 0.0 } .Green { 1.0 } .Blue { 2.0 } };",
+"    cast<Float>(u) + cast<Float>(f32) + f64 + cv",
+"};",
+"pub greetWithHost := fn(name: String): String #export {",
+"    prefix := hostGreet(name);",
+"    sum := hostAdd(cast<Int32>(10), cast<Int32>(32));",
+"    prefix + \":\" + sum.toText()",
+"};",
+"pub sumSlice := fn(xs: Slice<Int32>): Int32 #export {",
+"    var acc: Int32 = 0;",
+"    var i := 0;",
+"    loop i < xs.length() { acc = acc + xs[i]; i = i + 1; }",
+"    acc",
+"};",
+"pub bumpList := fn(xs: List<Int32>): List<Int32> #export {",
+"    mut out: List<Int32> = [];",
+"    loop xs as x { mut out.pushBack(x + cast<Int32>(1)); }",
+"    out",
+"};",
+"pub echoTexts := fn(xs: List<String>): List<String> #export {",
+"    mut out: List<String> = [];",
+"    loop xs as s { mut out.pushBack(s + \"!\"); }",
+"    out",
+"};",
+"pub flipOuter := fn(o: Outer): Outer #export {",
+"    Outer { id = o.id + cast<Int32>(1), inner = Inner { label = o.inner.label + \"_ok\", score = o.inner.score + cast<Float32>(1.5) }, active = not o.active }",
+"};",
+"pub optInc := fn(x: Option<Int>): Option<Int> #export {",
+"    match x {",
+"        .Some(v) { .Some(v + 1) }",
+"        .None { .None }",
+"    }",
+"};",
+"pub optStr := fn(s: Option<String>): Option<String> #export {",
+"    match s {",
+"        .Some(v) { .Some(v + \"🌍\") }",
+"        .None { .None }",
+"    }",
+"};",
+"pub safeDiv := fn(a: Int, b: Int): Int!String #export {",
+"    if b == 0 { return .err(\"div0\"); }",
+"    .ok(a / b)",
+"};",
+"pub addVec := fn(a: simd.Int32x4, b: simd.Int32x4): simd.Int32x4 #export {",
+"    a.add(b)",
+"};",
+"pub triggerPanic := fn(b: Int): Int #export {",
+"    10 / b",
+"};",
+"pub triggerFail := fn(): Unit #export {",
+"    diag.fail(\"test\", \"boom_abi\");",
+"};",
+"pub checkExternAndPass := fn(): Int32 {",
+"    addInts(cast<Int32>(1), cast<Int32>(2))",
+"};"
+].join("\n");
+
+abiLts := path.join(workDir, "abi_mod.lts");
+wasmOut := path.join(workDir, "abi_mod.wasm");
+jsOut := path.join(workDir, "abi_mod.js");
+dtsOut := path.join(workDir, "abi_mod.d.ts");
+witOut := path.join(workDir, "abi_mod.wit");
+test.check("write abi_mod.lts", fs.writeText(abiLts, abiProg).ok);
+
+makeBuildOpts := fn(scriptPath: String, outPath: String, plat: builder.TargetPlatform): builder.BuildOptions {
+    def := builder.defaultBuildOptions(scriptPath);
+    builder.BuildOptions {
+        =scriptPath,
+        outputPath = outPath,
+        platform = plat,
+        compileOpts = def.compileOpts,
+        hasOpt = false,
+        sizeOpt = false,
+        ccOpt = "-O2",
+        explicitCcOpt = false,
+        sanitize = false,
+        debugPreset = false,
+        explicitDebugSet = false,
+        explicitDebugVal = false,
+        keepC = false,
+        keepTs = false
+    }
+};
+
+builtWasm := builder.buildScript(makeBuildOpts(abiLts, wasmOut, builder.TargetPlatform.Wasm));
+test.check("build abi_mod --platform wasm: " + builtWasm.error + builtWasm.stderr, builtWasm.ok and builtWasm.status == 0);
+test.check("wasm file exists", fs.kind(wasmOut) == fs.FILE_KIND_FILE);
+test.check("js glue exists", fs.kind(jsOut) == fs.FILE_KIND_FILE);
+test.check("d.ts file exists", fs.kind(dtsOut) == fs.FILE_KIND_FILE);
+test.check("wit file exists", fs.kind(witOut) == fs.FILE_KIND_FILE);
+
+dtsRes := fs.readText(dtsOut);
+test.check("d.ts readable", dtsRes.ok);
+test.check("d.ts has LitePanicError", dtsRes.text.contains("export class LitePanicError"));
+test.check("d.ts has custom_mul", dtsRes.text.contains("custom_mul("));
+test.check("d.ts has instantiate", dtsRes.text.contains("export function instantiate("));
+
+witRes := fs.readText(witOut);
+test.check("wit readable", witRes.ok);
+test.check("wit has package", witRes.text.contains("package lite:abi-mod;"));
+test.check("wit has host interface", witRes.text.contains("interface host {"));
+test.check("wit has api interface", witRes.text.contains("interface api {"));
+test.check("wit has world", witRes.text.contains("world module {"));
+
+driverPath := path.join(workDir, "verify_abi.mjs");
+driverCode := [
+"import assert from 'node:assert/strict';",
+"import { pathToFileURL } from 'node:url';",
+"const modUrl = pathToFileURL(process.argv[2]).href;",
+"const { instantiate, LitePanicError } = await import(modUrl);",
+"const api = await instantiate(undefined, {",
+"  hostAdd: (a, b) => (a | 0) + (b | 0),",
+"  host: { hostGreet: (name) => 'hi ' + name }",
+"});",
+"assert.equal(api.addInts(19, 23), 42);",
+"assert.equal(api.custom_mul(6n, 7n), 42n);",
+"assert.equal(api.custom_mul(3n, (1n << 61n) + 1n), 3n * ((1n << 61n) + 1n));",
+"const se = api.scalarEcho(10, 1.5, 2.25, true, 2);",
+"assert.ok(Math.abs(se - 15.75) < 1e-6);",
+"assert.equal(api.scalarEcho(10, 1.5, 2.25, false, 1), 0);",
+"assert.equal(api.greetWithHost('héllo 🚀'), 'hi héllo 🚀:42');",
+"for (let i = 0; i < 60; i++) {",
+"  assert.equal(api.greetWithHost('roundtrip-' + i + '-🌍'), 'hi roundtrip-' + i + '-🌍:42');",
+"}",
+"assert.equal(api.liveBytes(), 0n, 'expected zero heap leaks after String roundtrips');",
+"assert.equal(api.sumSlice([10, 20, -5, 17]), 42);",
+"assert.deepEqual(api.bumpList([1, 2, 3]), [2, 3, 4]);",
+"assert.deepEqual(api.echoTexts(['alpha', 'béta 🚀']), ['alpha!', 'béta 🚀!']);",
+"const flipped = api.flipOuter({ id: 9, inner: { label: 'node', score: 2.0 }, active: false });",
+"assert.equal(flipped.id, 10);",
+"assert.equal(flipped.inner.label, 'node_ok');",
+"assert.equal(flipped.inner.score, 3.5);",
+"assert.equal(flipped.active, true);",
+"assert.equal(api.optInc(41n), 42n);",
+"assert.equal(api.optInc(null), null);",
+"assert.equal(api.optStr('hi'), 'hi🌍');",
+"assert.equal(api.optStr(null), null);",
+"assert.deepEqual(api.safeDiv(84n, 2n), { ok: true, value: 42n });",
+"assert.deepEqual(api.safeDiv(84n, 0n), { ok: false, error: 'div0' });",
+"const vsum = api.addVec(new Int32Array([1, 2, 3, 4]), new Int32Array([10, 20, 30, 40]));",
+"assert.ok(vsum instanceof Int32Array);",
+"assert.deepEqual(Array.from(vsum), [11, 22, 33, 44]);",
+"assert.equal(api.liveBytes(), 0n, 'expected zero heap leaks after all compound calls');",
+"assert.throws(() => api.triggerPanic(0n), (err) => err instanceof LitePanicError && err.message.includes('division by zero'));",
+"assert.throws(() => api.triggerFail(), (err) => err instanceof LitePanicError && err.message.includes('boom_abi'));",
+"console.log('ABI_OK');"
+].join("\n");
+test.check("write verify_abi.mjs", fs.writeText(driverPath, driverCode).ok);
+
+nodeRes := proc.run("node", [driverPath, jsOut], workDir, emptyEnv(), true, "");
+test.checkInt("node abi test exit: " + nodeRes.stderr + nodeRes.stdout, 0, nodeRes.status);
+test.check("node abi output OK", nodeRes.stdout.contains("ABI_OK"));
+
+_rm := fs.remove(workDir);
+io.outputLine("c-wasm-abi ok");

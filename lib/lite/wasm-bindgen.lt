@@ -1,0 +1,716 @@
+/* Tier 2 & Tier 3 WASM bindgen generator: emits `.js`, `.d.ts`, and `.wit` glue from compiler `LITE_WASM_ABI` JSON. */
+
+json := import "data/json";
+tb := import "core/text-builder";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+_fmt := import "type/formattable";
+
+ABI_PREFIX := "/* LITE_WASM_ABI: ";
+
+/** Extracts the embedded `LITE_WASM_ABI` JSON payload from emitted C11 source, or `""` when absent. */
+pub extractAbiJson := fn(cSource: String): String {
+    idx := cSource.indexOf(ABI_PREFIX, 0);
+    if idx < 0 { return ""; }
+    start := idx + ABI_PREFIX.length();
+    end := cSource.indexOf(" */", start);
+    if end < 0 { return ""; }
+    cSource.slice(start, end)
+};
+
+readStrField := fn(src: String, objPos: Int, key: String, fallback: String): String {
+    r := json.readFieldString(src, objPos, key);
+    if r.found and r.ok { r.value } else { fallback }
+};
+
+readIntField := fn(src: String, objPos: Int, key: String, fallback: Int): Int {
+    r := json.readFieldInt(src, objPos, key);
+    if r.found and r.ok { r.value } else { fallback }
+};
+
+toKebab := fn(name: String): String {
+    mut b: tb.TextBuilder;
+    var prevSep := true;
+    var i := 0;
+    loop i < name.length() {
+        ch := name.slice(i, i + 1);
+        if ch == "_" or ch == "-" or ch == " " or ch == "." {
+            if not prevSep {
+                mut b.append("-");
+                prevSep = true;
+            }
+        } else if ch >= "A" and ch <= "Z" {
+            if not prevSep { mut b.append("-"); }
+            mut b.append(ch.toLowerAscii());
+            prevSep = false;
+        } else {
+            mut b.append(ch.toLowerAscii());
+            prevSep = false;
+        }
+        i = i + 1;
+    }
+    res := b.build();
+    if res == "" { "item" } else { res }
+};
+
+sanitizeIdent := fn(name: String): String {
+    mut b: tb.TextBuilder;
+    var i := 0;
+    loop i < name.length() {
+        ch := name.slice(i, i + 1);
+        isOk := (ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z") or (ch == "_") or (i > 0 and ch >= "0" and ch <= "9");
+        mut b.append(if isOk { ch } else { "_" });
+        i = i + 1;
+    }
+    res := b.build();
+    if res == "" { "_fn" } else { res }
+};
+
+simdTypedArrayName := fn(elemT: String): String {
+    if elemT == "i8" { "Int8Array" }
+    else if elemT == "i16" { "Int16Array" }
+    else if elemT == "i32" { "Int32Array" }
+    else if elemT == "i64" { "BigInt64Array" }
+    else if elemT == "u8" or elemT == "bool" { "Uint8Array" }
+    else if elemT == "u16" { "Uint16Array" }
+    else if elemT == "u32" { "Uint32Array" }
+    else if elemT == "u64" { "BigUint64Array" }
+    else if elemT == "f32" { "Float32Array" }
+    else { "Float64Array" }
+};
+
+tsTypeFor := fn(src: String, typePos: Int): String {
+    kind := readStrField(src, typePos, "k", "unit");
+    if kind == "unit" { return "void"; }
+    if kind == "scalar" {
+        t := readStrField(src, typePos, "t", "i32");
+        if t == "bool" { return "boolean"; }
+        if t == "i64" or t == "u64" { return "bigint"; }
+        return "number";
+    }
+    if kind == "enum" {
+        t := readStrField(src, typePos, "t", "i32");
+        return if t == "i64" or t == "u64" { "bigint" } else { "number" };
+    }
+    if kind == "string" { return "string"; }
+    if kind == "slice" or kind == "list" {
+        elF := json.findField(src, typePos, "elem");
+        elTs := if elF.found { self(src, elF.valuePos) } else { "unknown" };
+        return "Array<" + elTs + ">";
+    }
+    if kind == "simd" {
+        elemT := readStrField(src, typePos, "elemT", "i32");
+        return simdTypedArrayName(elemT);
+    }
+    if kind == "option" {
+        inF := json.findField(src, typePos, "inner");
+        inTs := if inF.found { self(src, inF.valuePos) } else { "unknown" };
+        if inTs == "void" { return "Record<string, never> | null"; }
+        return inTs + " | null";
+    }
+    if kind == "result" {
+        okF := json.findField(src, typePos, "ok");
+        errF := json.findField(src, typePos, "err");
+        okTs := if okF.found { self(src, okF.valuePos) } else { "void" };
+        errTs := if errF.found { self(src, errF.valuePos) } else { "void" };
+        return "{ ok: true; value: " + okTs + " } | { ok: false; error: " + errTs + " }";
+    }
+    if kind == "record" {
+        fF := json.findField(src, typePos, "fields");
+        if not fF.found { return "{}"; }
+        offs := json.arrayOffsets(src, fF.valuePos);
+        mut parts: List<String> = [];
+        loop offs as fOff {
+            fnm := readStrField(src, fOff, "name", "f");
+            ftF := json.findField(src, fOff, "type");
+            fts := if ftF.found { self(src, ftF.valuePos) } else { "unknown" };
+            mut parts.pushBack(fnm + ": " + fts);
+        }
+        return "{ " + parts.join("; ") + " }";
+    }
+    "unknown"
+};
+
+witScalar := fn(t: String): String {
+    if t == "bool" { "bool" }
+    else if t == "i8" { "s8" }
+    else if t == "i16" { "s16" }
+    else if t == "i32" { "s32" }
+    else if t == "i64" { "s64" }
+    else if t == "u8" { "u8" }
+    else if t == "u16" { "u16" }
+    else if t == "u32" { "u32" }
+    else if t == "u64" { "u64" }
+    else if t == "f32" { "f32" }
+    else { "f64" }
+};
+
+witTypeFor := fn(src: String, typePos: Int, namedDecls: mut List<String>, seenNames: mut List<String>): String {
+    kind := readStrField(src, typePos, "k", "unit");
+    if kind == "unit" { return "_"; }
+    if kind == "scalar" { return witScalar(readStrField(src, typePos, "t", "i32")); }
+    if kind == "enum" {
+        rawName := readStrField(src, typePos, "name", "enum_t");
+        wName := toKebab(rawName);
+        if not seenNames.contains(wName) {
+            mut seenNames.pushBack(wName);
+            cF := json.findField(src, typePos, "cases");
+            mut cases: List<String> = [];
+            if cF.found {
+                loop json.arrayOffsets(src, cF.valuePos) as cOff {
+                    cs := json.readStringAt(src, cOff);
+                    if cs.ok { mut cases.pushBack("    " + toKebab(cs.value) + ","); }
+                }
+            }
+            mut decl: tb.TextBuilder;
+            mut decl.appendLine("  enum " + wName + " {");
+            loop cases as c { mut decl.appendLine(c); }
+            mut decl.append("  }");
+            mut namedDecls.pushBack(decl.build());
+        }
+        return wName;
+    }
+    if kind == "string" { return "string"; }
+    if kind == "slice" or kind == "list" {
+        elF := json.findField(src, typePos, "elem");
+        elW := if elF.found { self(src, elF.valuePos, mut namedDecls, mut seenNames) } else { "u8" };
+        return "list<" + (if elW == "_" { "u8" } else { elW }) + ">";
+    }
+    if kind == "simd" {
+        elemT := readStrField(src, typePos, "elemT", "i32");
+        return "list<" + witScalar(elemT) + ">";
+    }
+    if kind == "option" {
+        inF := json.findField(src, typePos, "inner");
+        inW := if inF.found { self(src, inF.valuePos, mut namedDecls, mut seenNames) } else { "u8" };
+        return "option<" + (if inW == "_" { "tuple<>" } else { inW }) + ">";
+    }
+    if kind == "result" {
+        okF := json.findField(src, typePos, "ok");
+        errF := json.findField(src, typePos, "err");
+        okW := if okF.found { self(src, okF.valuePos, mut namedDecls, mut seenNames) } else { "_" };
+        errW := if errF.found { self(src, errF.valuePos, mut namedDecls, mut seenNames) } else { "_" };
+        return if okW == "_" and errW == "_" { "result" }
+        else if errW == "_" { "result<" + okW + ">" }
+        else { "result<" + okW + ", " + errW + ">" };
+    }
+    if kind == "record" {
+        rawName := readStrField(src, typePos, "name", "record_t");
+        wName := toKebab(rawName);
+        if not seenNames.contains(wName) {
+            mut seenNames.pushBack(wName);
+            fF := json.findField(src, typePos, "fields");
+            mut fields: List<String> = [];
+            if fF.found {
+                loop json.arrayOffsets(src, fF.valuePos) as fOff {
+                    fnm := toKebab(readStrField(src, fOff, "name", "field"));
+                    ftF := json.findField(src, fOff, "type");
+                    fw := if ftF.found { self(src, ftF.valuePos, mut namedDecls, mut seenNames) } else { "u32" };
+                    mut fields.pushBack("    " + fnm + ": " + (if fw == "_" { "tuple<>" } else { fw }) + ",");
+                }
+            }
+            mut decl: tb.TextBuilder;
+            mut decl.appendLine("  record " + wName + " {");
+            loop fields as f { mut decl.appendLine(f); }
+            mut decl.append("  }");
+            mut namedDecls.pushBack(decl.build());
+        }
+        return wName;
+    }
+    "u32"
+};
+
+/** Generates the standalone zero-dependency ES module `.js` wrapper from `LITE_WASM_ABI` JSON. */
+pub generateJsGlue := fn(abiJson: String, wasmFileName: String): String {
+    mut b: tb.TextBuilder;
+    mut b.appendLine("// Auto-generated by LiteScript WASM bindgen. Do not edit.");
+    mut b.appendLine("export class LitePanicError extends Error {");
+    mut b.appendLine("  constructor(message) { super(message); this.name = \"LitePanicError\"; }");
+    mut b.appendLine("}");
+    mut b.appendLine("");
+    mut b.appendLine("const ABI = " + abiJson + ";");
+    mut b.appendLine("const te = new TextEncoder();");
+    mut b.appendLine("const td = new TextDecoder();");
+    mut b.appendLine("");
+    mut b.appendLine("function laneBytes(et) {");
+    mut b.appendLine("  if (et === \"bool\" || et === \"i8\" || et === \"u8\") return 1;");
+    mut b.appendLine("  if (et === \"i16\" || et === \"u16\") return 2;");
+    mut b.appendLine("  if (et === \"i32\" || et === \"u32\" || et === \"f32\") return 4;");
+    mut b.appendLine("  return 8;");
+    mut b.appendLine("}");
+    mut b.appendLine("");
+    mut b.appendLine("function simdArray(et, n, buf, off) {");
+    mut b.appendLine("  if (et === \"i8\") return new Int8Array(buf, off, n);");
+    mut b.appendLine("  if (et === \"i16\") return new Int16Array(buf, off, n);");
+    mut b.appendLine("  if (et === \"i32\") return new Int32Array(buf, off, n);");
+    mut b.appendLine("  if (et === \"i64\") return new BigInt64Array(buf, off, n);");
+    mut b.appendLine("  if (et === \"u8\" || et === \"bool\") return new Uint8Array(buf, off, n);");
+    mut b.appendLine("  if (et === \"u16\") return new Uint16Array(buf, off, n);");
+    mut b.appendLine("  if (et === \"u32\") return new Uint32Array(buf, off, n);");
+    mut b.appendLine("  if (et === \"u64\") return new BigUint64Array(buf, off, n);");
+    mut b.appendLine("  if (et === \"f32\") return new Float32Array(buf, off, n);");
+    mut b.appendLine("  return new Float64Array(buf, off, n);");
+    mut b.appendLine("}");
+    mut b.appendLine("");
+    mut b.appendLine("function writeScalarSlot(dv, addr, et, v) {");
+    mut b.appendLine("  if (et === \"bool\") dv.setUint8(addr, v ? 1 : 0);");
+    mut b.appendLine("  else if (et === \"i8\") dv.setInt8(addr, Number(v) | 0);");
+    mut b.appendLine("  else if (et === \"i16\") dv.setInt16(addr, Number(v) | 0, true);");
+    mut b.appendLine("  else if (et === \"i32\") dv.setInt32(addr, Number(v) | 0, true);");
+    mut b.appendLine("  else if (et === \"i64\") dv.setBigInt64(addr, BigInt(v), true);");
+    mut b.appendLine("  else if (et === \"u8\") dv.setUint8(addr, Number(v) >>> 0);");
+    mut b.appendLine("  else if (et === \"u16\") dv.setUint16(addr, Number(v) >>> 0, true);");
+    mut b.appendLine("  else if (et === \"u32\") dv.setUint32(addr, Number(v) >>> 0, true);");
+    mut b.appendLine("  else if (et === \"u64\") dv.setBigUint64(addr, BigInt.asUintN(64, BigInt(v)), true);");
+    mut b.appendLine("  else if (et === \"f32\") dv.setFloat32(addr, Number(v), true);");
+    mut b.appendLine("  else dv.setFloat64(addr, Number(v), true);");
+    mut b.appendLine("}");
+    mut b.appendLine("");
+    mut b.appendLine("function readScalarSlot(dv, addr, et) {");
+    mut b.appendLine("  if (et === \"bool\") return dv.getUint8(addr) !== 0;");
+    mut b.appendLine("  if (et === \"i8\") return dv.getInt8(addr);");
+    mut b.appendLine("  if (et === \"i16\") return dv.getInt16(addr, true);");
+    mut b.appendLine("  if (et === \"i32\") return dv.getInt32(addr, true);");
+    mut b.appendLine("  if (et === \"i64\") return dv.getBigInt64(addr, true);");
+    mut b.appendLine("  if (et === \"u8\") return dv.getUint8(addr);");
+    mut b.appendLine("  if (et === \"u16\") return dv.getUint16(addr, true);");
+    mut b.appendLine("  if (et === \"u32\") return dv.getUint32(addr, true);");
+    mut b.appendLine("  if (et === \"u64\") return dv.getBigUint64(addr, true);");
+    mut b.appendLine("  if (et === \"f32\") return dv.getFloat32(addr, true);");
+    mut b.appendLine("  return dv.getFloat64(addr, true);");
+    mut b.appendLine("}");
+    mut b.appendLine("");
+    mut b.appendLine("function toWasmScalar(t, v) {");
+    mut b.appendLine("  const et = t.t;");
+    mut b.appendLine("  if (et === \"bool\") return v ? 1 : 0;");
+    mut b.appendLine("  if (et === \"i8\" || et === \"i16\" || et === \"i32\") return Number(v) | 0;");
+    mut b.appendLine("  if (et === \"u8\" || et === \"u16\" || et === \"u32\") return Number(v) >>> 0;");
+    mut b.appendLine("  if (et === \"i64\") return BigInt(v);");
+    mut b.appendLine("  if (et === \"u64\") return BigInt.asUintN(64, BigInt(v));");
+    mut b.appendLine("  if (et === \"f32\") return Math.fround(Number(v));");
+    mut b.appendLine("  return Number(v);");
+    mut b.appendLine("}");
+    mut b.appendLine("");
+    mut b.appendLine("function fromWasmScalar(t, raw) {");
+    mut b.appendLine("  const et = t.t;");
+    mut b.appendLine("  if (et === \"bool\") return raw !== 0;");
+    mut b.appendLine("  if (et === \"u8\") return raw & 0xff;");
+    mut b.appendLine("  if (et === \"u16\") return raw & 0xffff;");
+    mut b.appendLine("  if (et === \"u32\") return raw >>> 0;");
+    mut b.appendLine("  if (et === \"u64\") return BigInt.asUintN(64, raw);");
+    mut b.appendLine("  if (et === \"i64\") return BigInt.asIntN(64, raw);");
+    mut b.appendLine("  return raw;");
+    mut b.appendLine("}");
+    mut b.appendLine("");
+    mut b.appendLine("function allocTracked(ctx, size, align, frees) {");
+    mut b.appendLine("  if (size <= 0) return 0;");
+    mut b.appendLine("  const p = ctx.alloc(size >>> 0, align >>> 0) >>> 0;");
+    mut b.appendLine("  if (frees) frees.push([p, size >>> 0, align >>> 0]);");
+    mut b.appendLine("  return p;");
+    mut b.appendLine("}");
+    mut b.appendLine("");
+    mut b.appendLine("function encodePair(ctx, t, val, frees) {");
+    mut b.appendLine("  if (t.k === \"string\") {");
+    mut b.appendLine("    const bytes = te.encode(String(val));");
+    mut b.appendLine("    if (bytes.length === 0) return [0, 0];");
+    mut b.appendLine("    const p = allocTracked(ctx, bytes.length, 1, frees);");
+    mut b.appendLine("    ctx.u8().set(bytes, p);");
+    mut b.appendLine("    return [p, bytes.length >>> 0];");
+    mut b.appendLine("  }");
+    mut b.appendLine("  const len = val ? val.length >>> 0 : 0;");
+    mut b.appendLine("  if (len === 0) return [0, 0];");
+    mut b.appendLine("  const total = len * t.stride;");
+    mut b.appendLine("  const p = allocTracked(ctx, total, t.packed ? t.stride : 8, frees);");
+    mut b.appendLine("  if (t.packed) {");
+    mut b.appendLine("    const dv = ctx.dv();");
+    mut b.appendLine("    for (let i = 0; i < len; i++) writeScalarSlot(dv, p + i * t.stride, t.elem.t, val[i]);");
+    mut b.appendLine("  } else {");
+    mut b.appendLine("    for (let i = 0; i < len; i++) encodeSlot(ctx, p, i * t.stride, t.elem, val[i], frees);");
+    mut b.appendLine("  }");
+    mut b.appendLine("  return [p, len];");
+    mut b.appendLine("}");
+    mut b.appendLine("");
+    mut b.appendLine("function encodeSlot(ctx, base, off, t, val, frees) {");
+    mut b.appendLine("  const addr = base + off;");
+    mut b.appendLine("  if (t.k === \"unit\") return;");
+    mut b.appendLine("  if (t.k === \"scalar\" || t.k === \"enum\") { writeScalarSlot(ctx.dv(), addr, t.t, val); return; }");
+    mut b.appendLine("  if (t.k === \"string\" || t.k === \"slice\" || t.k === \"list\") {");
+    mut b.appendLine("    const [p, l] = encodePair(ctx, t, val, frees);");
+    mut b.appendLine("    const dv = ctx.dv(); dv.setUint32(addr, p >>> 0, true); dv.setUint32(addr + 4, l >>> 0, true);");
+    mut b.appendLine("    return;");
+    mut b.appendLine("  }");
+    mut b.appendLine("  if (t.k === \"simd\") {");
+    mut b.appendLine("    const p = allocTracked(ctx, t.bytes, 16, frees);");
+    mut b.appendLine("    const lb = laneBytes(t.elemT); const dv = ctx.dv();");
+    mut b.appendLine("    for (let i = 0; i < t.lanes; i++) writeScalarSlot(dv, p + i * lb, t.elemT, val[i]);");
+    mut b.appendLine("    const d2 = ctx.dv(); d2.setUint32(addr, p >>> 0, true); d2.setUint32(addr + 4, t.bytes >>> 0, true);");
+    mut b.appendLine("    return;");
+    mut b.appendLine("  }");
+    mut b.appendLine("  if (t.k === \"option\") {");
+    mut b.appendLine("    if (val === null || val === undefined) { ctx.dv().setUint32(addr, 0, true); return; }");
+    mut b.appendLine("    ctx.dv().setUint32(addr, 1, true);");
+    mut b.appendLine("    encodeSlot(ctx, addr, 8, t.inner, val, frees);");
+    mut b.appendLine("    return;");
+    mut b.appendLine("  }");
+    mut b.appendLine("  if (t.k === \"result\") {");
+    mut b.appendLine("    if (val && val.ok) { ctx.dv().setUint32(addr, 0, true); encodeSlot(ctx, addr, 8, t.ok, val.value, frees); }");
+    mut b.appendLine("    else { ctx.dv().setUint32(addr, 1, true); encodeSlot(ctx, addr, 8, t.err, val ? val.error : undefined, frees); }");
+    mut b.appendLine("    return;");
+    mut b.appendLine("  }");
+    mut b.appendLine("  if (t.k === \"record\") {");
+    mut b.appendLine("    for (const f of t.fields) encodeSlot(ctx, addr, f.off, f.type, val[f.name], frees);");
+    mut b.appendLine("  }");
+    mut b.appendLine("}");
+    mut b.appendLine("");
+    mut b.appendLine("function decodePair(ctx, ptr, len, t, freeOwned, toFree) {");
+    mut b.appendLine("  const p = ptr >>> 0; const l = len >>> 0;");
+    mut b.appendLine("  if (t.k === \"string\") {");
+    mut b.appendLine("    const s = l === 0 || p === 0 ? \"\" : td.decode(ctx.u8().subarray(p, p + l));");
+    mut b.appendLine("    if (freeOwned && l > 0 && p !== 0) toFree.push([p, l, 1]);");
+    mut b.appendLine("    return s;");
+    mut b.appendLine("  }");
+    mut b.appendLine("  const out = new Array(l);");
+    mut b.appendLine("  if (l > 0 && p !== 0) {");
+    mut b.appendLine("    if (t.packed) {");
+    mut b.appendLine("      const dv = ctx.dv();");
+    mut b.appendLine("      for (let i = 0; i < l; i++) out[i] = readScalarSlot(dv, p + i * t.stride, t.elem.t);");
+    mut b.appendLine("    } else {");
+    mut b.appendLine("      for (let i = 0; i < l; i++) out[i] = decodeSlot(ctx, p, i * t.stride, t.elem, freeOwned, toFree);");
+    mut b.appendLine("    }");
+    mut b.appendLine("    if (freeOwned) toFree.push([p, l * t.stride, t.packed ? t.stride : 8]);");
+    mut b.appendLine("  }");
+    mut b.appendLine("  return out;");
+    mut b.appendLine("}");
+    mut b.appendLine("");
+    mut b.appendLine("function decodeSlot(ctx, base, off, t, freeOwned, toFree) {");
+    mut b.appendLine("  const addr = base + off;");
+    mut b.appendLine("  if (t.k === \"unit\") return undefined;");
+    mut b.appendLine("  if (t.k === \"scalar\" || t.k === \"enum\") return readScalarSlot(ctx.dv(), addr, t.t);");
+    mut b.appendLine("  if (t.k === \"string\" || t.k === \"slice\" || t.k === \"list\") {");
+    mut b.appendLine("    const dv = ctx.dv();");
+    mut b.appendLine("    return decodePair(ctx, dv.getUint32(addr, true), dv.getUint32(addr + 4, true), t, freeOwned, toFree);");
+    mut b.appendLine("  }");
+    mut b.appendLine("  if (t.k === \"simd\") {");
+    mut b.appendLine("    const p = ctx.dv().getUint32(addr, true) >>> 0;");
+    mut b.appendLine("    const view = simdArray(t.elemT, t.lanes, ctx.mem().buffer, p);");
+    mut b.appendLine("    const copy = simdArray(t.elemT, t.lanes, new ArrayBuffer(t.bytes), 0);");
+    mut b.appendLine("    copy.set(view);");
+    mut b.appendLine("    if (freeOwned && p !== 0) toFree.push([p, t.bytes, 16]);");
+    mut b.appendLine("    return copy;");
+    mut b.appendLine("  }");
+    mut b.appendLine("  if (t.k === \"option\") {");
+    mut b.appendLine("    const tag = ctx.dv().getUint32(addr, true);");
+    mut b.appendLine("    if (tag === 0) return null;");
+    mut b.appendLine("    return decodeSlot(ctx, addr, 8, t.inner, freeOwned, toFree);");
+    mut b.appendLine("  }");
+    mut b.appendLine("  if (t.k === \"result\") {");
+    mut b.appendLine("    const tag = ctx.dv().getUint32(addr, true);");
+    mut b.appendLine("    if (tag === 0) return { ok: true, value: decodeSlot(ctx, addr, 8, t.ok, freeOwned, toFree) };");
+    mut b.appendLine("    return { ok: false, error: decodeSlot(ctx, addr, 8, t.err, freeOwned, toFree) };");
+    mut b.appendLine("  }");
+    mut b.appendLine("  if (t.k === \"record\") {");
+    mut b.appendLine("    const obj = {};");
+    mut b.appendLine("    for (const f of t.fields) obj[f.name] = decodeSlot(ctx, addr, f.off, f.type, freeOwned, toFree);");
+    mut b.appendLine("    return obj;");
+    mut b.appendLine("  }");
+    mut b.appendLine("  return undefined;");
+    mut b.appendLine("}");
+    mut b.appendLine("");
+    mut b.appendLine("async function loadWasmBytes(src) {");
+    mut b.appendLine("  if (src instanceof WebAssembly.Module) return src;");
+    mut b.appendLine("  if (ArrayBuffer.isView(src) || src instanceof ArrayBuffer) return src;");
+    mut b.appendLine("  if (src && typeof src.then === \"function\") return await (await src).arrayBuffer();");
+    mut b.appendLine("  if (typeof Response !== \"undefined\" && src instanceof Response) return await src.arrayBuffer();");
+    mut b.appendLine("  if (typeof process !== \"undefined\" && process.versions && process.versions.node) {");
+    mut b.appendLine("    const fs = await import(\"node:fs/promises\");");
+    mut b.appendLine("    const target = src instanceof URL ? src : new URL(String(src), import.meta.url);");
+    mut b.appendLine("    return await fs.readFile(target);");
+    mut b.appendLine("  }");
+    mut b.appendLine("  const resp = await fetch(src);");
+    mut b.appendLine("  return await resp.arrayBuffer();");
+    mut b.appendLine("}");
+    mut b.appendLine("");
+    mut b.appendLine("export async function instantiate(source = new URL(" + json.quoteString("./" + wasmFileName) + ", import.meta.url), imports = {}) {");
+    mut b.appendLine("  let instMem = null;");
+    mut b.appendLine("  let instAlloc = null;");
+    mut b.appendLine("  let instFree = null;");
+    mut b.appendLine("  const ctx = {");
+    mut b.appendLine("    mem: () => instMem,");
+    mut b.appendLine("    u8: () => new Uint8Array(instMem.buffer),");
+    mut b.appendLine("    dv: () => new DataView(instMem.buffer),");
+    mut b.appendLine("    alloc: (sz, al) => instAlloc(sz, al),");
+    mut b.appendLine("    free: (p, sz, al) => instFree(p, sz, al),");
+    mut b.appendLine("  };");
+    mut b.appendLine("  const stdoutChunks = [];");
+    mut b.appendLine("  let lastErr = \"\";");
+    mut b.appendLine("  const importObj = {");
+    mut b.appendLine("    env: {");
+    mut b.appendLine("      lt_wasm_write: (fd, ptr, len) => {");
+    mut b.appendLine("        const s = td.decode(ctx.u8().subarray(ptr >>> 0, (ptr >>> 0) + (len >>> 0)));");
+    mut b.appendLine("        if (fd === 2) lastErr += s;");
+    mut b.appendLine("        if (typeof imports.onWrite === \"function\") imports.onWrite(fd, s);");
+    mut b.appendLine("        else if (fd === 2) { if (!lastErr) console.error(s); }");
+    mut b.appendLine("        else { stdoutChunks.push(s); if (typeof process !== \"undefined\" && process.stdout) process.stdout.write(s); }");
+    mut b.appendLine("        return len;");
+    mut b.appendLine("      },");
+    mut b.appendLine("      lt_wasm_read: () => 0,");
+    mut b.appendLine("      lt_wasm_exit: (code) => {");
+    mut b.appendLine("        const msg = lastErr.trimEnd(); lastErr = \"\";");
+    mut b.appendLine("        throw new LitePanicError(msg || (\"process exited with code \" + code));");
+    mut b.appendLine("      },");
+    mut b.appendLine("      lt_wasm_panic: (ptr, len) => {");
+    mut b.appendLine("        const msg = td.decode(ctx.u8().subarray(ptr >>> 0, (ptr >>> 0) + (len >>> 0))).trimEnd();");
+    mut b.appendLine("        throw new LitePanicError(msg || \"WASM panic\");");
+    mut b.appendLine("      },");
+    mut b.appendLine("      lt_wasm_clock_ns: (rt) => rt ? BigInt(Date.now()) * 1000000n : (typeof performance !== \"undefined\" ? BigInt(Math.round(performance.now() * 1000000)) : 0n),");
+    mut b.appendLine("    }");
+    mut b.appendLine("  };");
+    mut b.appendLine("  for (const imp of ABI.imports) {");
+    mut b.appendLine("    if (!importObj[imp.module]) importObj[imp.module] = {};");
+    mut b.appendLine("    importObj[imp.module][imp.name] = (...rawArgs) => {");
+    mut b.appendLine("      const modTable = imports[imp.module];");
+    mut b.appendLine("      const fn = (modTable && typeof modTable[imp.name] === \"function\") ? modTable[imp.name] : imports[imp.name];");
+    mut b.appendLine("      if (typeof fn !== \"function\") throw new Error(\"Missing #extern import: \" + imp.module + \".\" + imp.name);");
+    mut b.appendLine("      let ai = 0;");
+    mut b.appendLine("      const jsArgs = imp.params.map((pm) => {");
+    mut b.appendLine("        const t = pm.type;");
+    mut b.appendLine("        if (t.k === \"scalar\" || t.k === \"enum\") return fromWasmScalar(t, rawArgs[ai++]);");
+    mut b.appendLine("        if (t.k === \"string\" || t.k === \"slice\" || t.k === \"list\") {");
+    mut b.appendLine("          const p = rawArgs[ai++] >>> 0; const l = rawArgs[ai++] >>> 0;");
+    mut b.appendLine("          return decodePair(ctx, p, l, t, false, null);");
+    mut b.appendLine("        }");
+    mut b.appendLine("        if (t.k === \"simd\") {");
+    mut b.appendLine("          const p = rawArgs[ai++] >>> 0;");
+    mut b.appendLine("          const copy = simdArray(t.elemT, t.lanes, new ArrayBuffer(t.bytes), 0);");
+    mut b.appendLine("          copy.set(simdArray(t.elemT, t.lanes, ctx.mem().buffer, p));");
+    mut b.appendLine("          return copy;");
+    mut b.appendLine("        }");
+    mut b.appendLine("        const p = rawArgs[ai++] >>> 0;");
+    mut b.appendLine("        return decodeSlot(ctx, p, 0, t, false, null);");
+    mut b.appendLine("      });");
+    mut b.appendLine("      const res = fn(...jsArgs);");
+    mut b.appendLine("      const rt = imp.result;");
+    mut b.appendLine("      if (rt.k === \"unit\") return;");
+    mut b.appendLine("      if (rt.k === \"scalar\" || rt.k === \"enum\") return toWasmScalar(rt, res);");
+    mut b.appendLine("      const outPtr = rawArgs[ai] >>> 0;");
+    mut b.appendLine("      if (rt.k === \"simd\") {");
+    mut b.appendLine("        const lb = laneBytes(rt.elemT); const dv = ctx.dv();");
+    mut b.appendLine("        for (let i = 0; i < rt.lanes; i++) writeScalarSlot(dv, outPtr + i * lb, rt.elemT, res[i]);");
+    mut b.appendLine("        return;");
+    mut b.appendLine("      }");
+    mut b.appendLine("      encodeSlot(ctx, outPtr, 0, rt, res, null);");
+    mut b.appendLine("    };");
+    mut b.appendLine("  }");
+    mut b.appendLine("  const bytes = await loadWasmBytes(source);");
+    mut b.appendLine("  const instantiated = bytes instanceof WebAssembly.Module ? await WebAssembly.instantiate(bytes, importObj) : (await WebAssembly.instantiate(bytes, importObj)).instance;");
+    mut b.appendLine("  const raw = instantiated.exports;");
+    mut b.appendLine("  instMem = raw.memory;");
+    mut b.appendLine("  instAlloc = raw.lt_wasm_alloc;");
+    mut b.appendLine("  instFree = raw.lt_wasm_free;");
+    mut b.appendLine("  const api = { memory: instMem, raw, liveBytes: () => raw.lt_wasm_live_bytes ? raw.lt_wasm_live_bytes() : 0n };");
+    mut b.appendLine("  for (const exp of ABI.exports) {");
+    mut b.appendLine("    const wfn = raw[exp.name];");
+    mut b.appendLine("    api[exp.name] = (...args) => {");
+    mut b.appendLine("      const frees = [];");
+    mut b.appendLine("      const toFree = [];");
+    mut b.appendLine("      try {");
+    mut b.appendLine("        const wArgs = [];");
+    mut b.appendLine("        for (let i = 0; i < exp.params.length; i++) {");
+    mut b.appendLine("          const t = exp.params[i].type; const v = args[i];");
+    mut b.appendLine("          if (t.k === \"scalar\" || t.k === \"enum\") wArgs.push(toWasmScalar(t, v));");
+    mut b.appendLine("          else if (t.k === \"string\" || t.k === \"slice\" || t.k === \"list\") {");
+    mut b.appendLine("            const [p, l] = encodePair(ctx, t, v, frees); wArgs.push(p, l);");
+    mut b.appendLine("          } else if (t.k === \"simd\") {");
+    mut b.appendLine("            const p = allocTracked(ctx, t.bytes, 16, frees);");
+    mut b.appendLine("            const lb = laneBytes(t.elemT); const dv = ctx.dv();");
+    mut b.appendLine("            for (let k = 0; k < t.lanes; k++) writeScalarSlot(dv, p + k * lb, t.elemT, v[k]);");
+    mut b.appendLine("            wArgs.push(p);");
+    mut b.appendLine("          } else {");
+    mut b.appendLine("            const p = allocTracked(ctx, t.size, 8, frees);");
+    mut b.appendLine("            encodeSlot(ctx, p, 0, t, v, frees);");
+    mut b.appendLine("            wArgs.push(p);");
+    mut b.appendLine("          }");
+    mut b.appendLine("        }");
+    mut b.appendLine("        const rawRet = wfn(...wArgs);");
+    mut b.appendLine("        const rt = exp.result;");
+    mut b.appendLine("        if (rt.k === \"unit\") return undefined;");
+    mut b.appendLine("        if (rt.k === \"scalar\" || rt.k === \"enum\") return fromWasmScalar(rt, rawRet);");
+    mut b.appendLine("        const retPtr = rawRet >>> 0;");
+    mut b.appendLine("        if (rt.k === \"string\" || rt.k === \"slice\" || rt.k === \"list\") {");
+    mut b.appendLine("          const dv = ctx.dv();");
+    mut b.appendLine("          return decodePair(ctx, dv.getUint32(retPtr, true), dv.getUint32(retPtr + 4, true), rt, true, toFree);");
+    mut b.appendLine("        }");
+    mut b.appendLine("        if (rt.k === \"simd\") {");
+    mut b.appendLine("          const view = simdArray(rt.elemT, rt.lanes, ctx.mem().buffer, retPtr);");
+    mut b.appendLine("          const copy = simdArray(rt.elemT, rt.lanes, new ArrayBuffer(rt.bytes), 0);");
+    mut b.appendLine("          copy.set(view);");
+    mut b.appendLine("          if (retPtr !== 0) toFree.push([retPtr, rt.bytes, 16]);");
+    mut b.appendLine("          return copy;");
+    mut b.appendLine("        }");
+    mut b.appendLine("        const val = decodeSlot(ctx, retPtr, 0, rt, true, toFree);");
+    mut b.appendLine("        if (retPtr !== 0) toFree.push([retPtr, rt.size, 8]);");
+    mut b.appendLine("        return val;");
+    mut b.appendLine("      } finally {");
+    mut b.appendLine("        for (let i = frees.length - 1; i >= 0; i--) { const [p, s, a] = frees[i]; if (p !== 0) instFree(p, s, a); }");
+    mut b.appendLine("        for (let i = toFree.length - 1; i >= 0; i--) { const [p, s, a] = toFree[i]; if (p !== 0) instFree(p, s, a); }");
+    mut b.appendLine("      }");
+    mut b.appendLine("    };");
+    mut b.appendLine("  }");
+    mut b.appendLine("  return api;");
+    mut b.appendLine("}");
+    b.build()
+};
+
+/** Generates the TypeScript `.d.ts` declaration file from `LITE_WASM_ABI` JSON. */
+pub generateDts := fn(abiJson: String): String {
+    mut b: tb.TextBuilder;
+    mut b.appendLine("// Auto-generated by LiteScript WASM bindgen. Do not edit.");
+    mut b.appendLine("export class LitePanicError extends Error {");
+    mut b.appendLine("  constructor(message?: string);");
+    mut b.appendLine("}");
+    mut b.appendLine("");
+    mut b.appendLine("export interface LiteWasmExports {");
+    mut b.appendLine("  readonly memory: WebAssembly.Memory;");
+    mut b.appendLine("  readonly raw: Record<string, unknown>;");
+    mut b.appendLine("  liveBytes(): bigint;");
+    expF := json.findField(abiJson, 0, "exports");
+    if expF.found {
+        loop json.arrayOffsets(abiJson, expF.valuePos) as eOff {
+            eName := readStrField(abiJson, eOff, "name", "fn");
+            pF := json.findField(abiJson, eOff, "params");
+            mut pSig: List<String> = [];
+            if pF.found {
+                var pi := 0;
+                loop json.arrayOffsets(abiJson, pF.valuePos) as pOff {
+                    pName := sanitizeIdent(readStrField(abiJson, pOff, "name", "p" + pi.toText()));
+                    ptF := json.findField(abiJson, pOff, "type");
+                    pts := if ptF.found { tsTypeFor(abiJson, ptF.valuePos) } else { "unknown" };
+                    mut pSig.pushBack(pName + ": " + pts);
+                    pi = pi + 1;
+                }
+            }
+            rF := json.findField(abiJson, eOff, "result");
+            rts := if rF.found { tsTypeFor(abiJson, rF.valuePos) } else { "void" };
+            propName := if sanitizeIdent(eName) == eName { eName } else { json.quoteString(eName) };
+            mut b.appendLine("  " + propName + "(" + pSig.join(", ") + "): " + rts + ";");
+        }
+    }
+    mut b.appendLine("}");
+    mut b.appendLine("");
+    mut impSigLines: List<String> = [];
+    impF := json.findField(abiJson, 0, "imports");
+    if impF.found {
+        loop json.arrayOffsets(abiJson, impF.valuePos) as iOff {
+            iName := readStrField(abiJson, iOff, "name", "cb");
+            pF := json.findField(abiJson, iOff, "params");
+            mut pSig: List<String> = [];
+            if pF.found {
+                var pi := 0;
+                loop json.arrayOffsets(abiJson, pF.valuePos) as pOff {
+                    pName := sanitizeIdent(readStrField(abiJson, pOff, "name", "p" + pi.toText()));
+                    ptF := json.findField(abiJson, pOff, "type");
+                    pts := if ptF.found { tsTypeFor(abiJson, ptF.valuePos) } else { "unknown" };
+                    mut pSig.pushBack(pName + ": " + pts);
+                    pi = pi + 1;
+                }
+            }
+            rF := json.findField(abiJson, iOff, "result");
+            rts := if rF.found { tsTypeFor(abiJson, rF.valuePos) } else { "void" };
+            propName := if sanitizeIdent(iName) == iName { iName } else { json.quoteString(iName) };
+            mut impSigLines.pushBack("  " + propName + "?: (" + pSig.join(", ") + ") => " + rts + ";");
+        }
+    }
+    mut b.appendLine("export interface LiteWasmImports {");
+    mut b.appendLine("  onWrite?: (fd: number, text: string) => void;");
+    loop impSigLines as l { mut b.appendLine(l); }
+    mut b.appendLine("  [moduleOrFn: string]: unknown;");
+    mut b.appendLine("}");
+    mut b.appendLine("");
+    mut b.appendLine("export function instantiate(");
+    mut b.appendLine("  source?: BufferSource | WebAssembly.Module | Response | Promise<Response> | URL | string,");
+    mut b.appendLine("  imports?: LiteWasmImports");
+    mut b.appendLine("): Promise<LiteWasmExports>;");
+    b.build()
+};
+
+/** Generates a WebAssembly Interface Types `.wit` description from `LITE_WASM_ABI` JSON. */
+pub generateWit := fn(abiJson: String, pkgName: String): String {
+    pkg := toKebab(pkgName);
+    mut impDecls: List<String> = [];
+    mut impSeen: List<String> = [];
+    mut impFuncs: List<String> = [];
+    impF := json.findField(abiJson, 0, "imports");
+    if impF.found {
+        loop json.arrayOffsets(abiJson, impF.valuePos) as iOff {
+            iName := toKebab(readStrField(abiJson, iOff, "name", "cb"));
+            pF := json.findField(abiJson, iOff, "params");
+            mut pSig: List<String> = [];
+            if pF.found {
+                var pi := 0;
+                loop json.arrayOffsets(abiJson, pF.valuePos) as pOff {
+                    pName := toKebab(readStrField(abiJson, pOff, "name", "p" + pi.toText()));
+                    ptF := json.findField(abiJson, pOff, "type");
+                    pw := if ptF.found { witTypeFor(abiJson, ptF.valuePos, mut impDecls, mut impSeen) } else { "u32" };
+                    mut pSig.pushBack(pName + ": " + (if pw == "_" { "tuple<>" } else { pw }));
+                    pi = pi + 1;
+                }
+            }
+            rF := json.findField(abiJson, iOff, "result");
+            rw := if rF.found { witTypeFor(abiJson, rF.valuePos, mut impDecls, mut impSeen) } else { "_" };
+            retPart := if rw == "_" { "" } else { " -> " + rw };
+            mut impFuncs.pushBack("  " + iName + ": func(" + pSig.join(", ") + ")" + retPart + ";");
+        }
+    }
+
+    mut apiDecls: List<String> = [];
+    mut apiSeen: List<String> = [];
+    mut apiFuncs: List<String> = [];
+    expF := json.findField(abiJson, 0, "exports");
+    if expF.found {
+        loop json.arrayOffsets(abiJson, expF.valuePos) as eOff {
+            eName := toKebab(readStrField(abiJson, eOff, "name", "fn"));
+            pF := json.findField(abiJson, eOff, "params");
+            mut pSig: List<String> = [];
+            if pF.found {
+                var pi := 0;
+                loop json.arrayOffsets(abiJson, pF.valuePos) as pOff {
+                    pName := toKebab(readStrField(abiJson, pOff, "name", "p" + pi.toText()));
+                    ptF := json.findField(abiJson, pOff, "type");
+                    pw := if ptF.found { witTypeFor(abiJson, ptF.valuePos, mut apiDecls, mut apiSeen) } else { "u32" };
+                    mut pSig.pushBack(pName + ": " + (if pw == "_" { "tuple<>" } else { pw }));
+                    pi = pi + 1;
+                }
+            }
+            rF := json.findField(abiJson, eOff, "result");
+            rw := if rF.found { witTypeFor(abiJson, rF.valuePos, mut apiDecls, mut apiSeen) } else { "_" };
+            retPart := if rw == "_" { "" } else { " -> " + rw };
+            mut apiFuncs.pushBack("  " + eName + ": func(" + pSig.join(", ") + ")" + retPart + ";");
+        }
+    }
+
+    mut b: tb.TextBuilder;
+    mut b.appendLine("// Auto-generated by LiteScript WASM bindgen. Do not edit.");
+    mut b.appendLine("package lite:" + pkg + ";");
+    mut b.appendLine("");
+    if impFuncs.length() > 0 {
+        mut b.appendLine("interface host {");
+        loop impDecls as d { mut b.appendLine(d); }
+        loop impFuncs as f { mut b.appendLine(f); }
+        mut b.appendLine("}");
+        mut b.appendLine("");
+    }
+    mut b.appendLine("interface api {");
+    loop apiDecls as d { mut b.appendLine(d); }
+    loop apiFuncs as f { mut b.appendLine(f); }
+    mut b.appendLine("}");
+    mut b.appendLine("");
+    mut b.appendLine("world module {");
+    if impFuncs.length() > 0 {
+        mut b.appendLine("  import host;");
+    }
+    mut b.appendLine("  export api;");
+    mut b.appendLine("}");
+    b.build()
+};

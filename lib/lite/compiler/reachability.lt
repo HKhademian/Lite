@@ -2195,7 +2195,15 @@ pub filterReachableItemsWithConfig := fn(items: Items, target: Target, cfg: optC
         } else if isPureDecl {
             hasPrunable = true;
             mut pureDeclIdx.set(item.runtime, pIdx);
-        } else if item.kind =!= .Import and item.kind =!= .PublicFunction and item.kind =!= .PublicTypeOp and item.kind =!= .PublicValue and
+        } else if item.kind == .WasmExport {
+            if item.runtime =!= "" {
+                expTok := item.runtime + "(";
+                if not reachable.has(expTok) {
+                    mut reachable.add(expTok);
+                    mut queue.pushBack(expTok);
+                }
+            }
+        } else if item.kind =!= .Import and item.kind =!= .PublicFunction and item.kind =!= .WasmExtern and item.kind =!= .PublicTypeOp and item.kind =!= .PublicValue and
         item.kind =!= .PublicType and item.kind =!= .PublicImpl and item.kind =!= .PublicTypeMember and item.kind =!= .PublicContext and item.kind =!= .Noop and item.kind =!= .SourceLoc and item.kind =!= .Comment {
             codeReachableTokensQueue(item.code, mut reachable, mut queue);
             if ir.isAssignItemKind(item.kind) and item.runtime =!= "" {

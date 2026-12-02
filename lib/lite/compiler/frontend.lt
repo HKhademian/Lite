@@ -4188,9 +4188,22 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                             ovOrd := existingCands.length();
                             ovSuffix := if ovOrd > 0 { "$ov" + ovOrd.toText() } else { "" };
                             afterHdr := skipTrivia(source, header.next, prefix);
-                            bodyAt := syntax.probeHostMarker(source, afterHdr, prefix);
-                            markedHost := bodyAt =!= afterHdr;
-                            if not dupSig and markedHost and bodyAt < size and source.at(bodyAt) == ";" {
+                            preWasmAttr := syntax.probeWasmFnAttr(source, afterHdr, prefix);
+                            afterAttr := if preWasmAttr.kind =!= "" { preWasmAttr.next } else { afterHdr };
+                            bodyAt := syntax.probeHostMarker(source, afterAttr, prefix);
+                            markedHost := bodyAt =!= afterAttr;
+                            if not dupSig and preWasmAttr.kind == "extern" and header.genericType == "" and bodyAt < size and source.at(bodyAt) == ";" {
+                                preExtRt := moduleFunctionRuntime(target, moduleKey, fnName + ovSuffix);
+                                contexts.registerFnContext(preExtRt, contexts.extractCtxKindFromParams(header.params));
+                                overloads.registerFnSig(preExtRt, sigKey, header.genericType, header.params);
+                                comptimeEval.registerFnDef(preExtRt, fnName, moduleKey, moduleIdentity, source, prefix, fnAt, bodyAt, header.params, header.count, header.result, true, aliases);
+                                mut functions.pushBack((name = fnName, runtime = preExtRt, result = header.result,
+                                first = parameterTotal, count = header.count, declAt = fnAt));
+                                loop splitPipeEntries(header.params, header.count) as hp {
+                                    mut functionParams.pushBack(hp);
+                                    parameterTotal = parameterTotal + 1;
+                                }
+                            } else if not dupSig and markedHost and bodyAt < size and source.at(bodyAt) == ";" {
                                 emptyDeclsPreFn: Decls = [];
                                 emptyStmtCtxsPreFn: List<ConstructCtx> = [];
                                 provPreFn := resolveHostFnWithProvider(target, source, prefix, moduleKey, moduleIdentity, fnName, "", "", "", header.genericType, header.params, header.count, header.result, sigKey, emptyDeclsPreFn, aliases, locals, functions, functionParams, "", emptyStmtCtxsPreFn, false);
@@ -8684,6 +8697,46 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     mut declaredFnBlockNames.add(name);
                     mut blockDecls.pushBack((name = name, depth = 0));
                 }
+                wasmFnAttr := syntax.probeWasmFnAttr(source, position, prefix);
+                var isWasmExportFn := false;
+                var wasmExportName := "";
+                if wasmFnAttr.kind == "extern" {
+                    if header.genericType =!= "" {
+                        failAt(source, position, prefix, "#extern functions cannot be generic");
+                    }
+                    extSemi := expectSymbol(source, wasmFnAttr.next, ";", prefix);
+                    position = skipTrivia(source, extSemi, prefix);
+                    extModName := if wasmFnAttr.arg2 =!= "" { wasmFnAttr.arg1 } else { "env" };
+                    extImpName := if wasmFnAttr.arg2 =!= "" { wasmFnAttr.arg2 } else if wasmFnAttr.arg1 =!= "" { wasmFnAttr.arg1 } else { name };
+                    extRuntime := if wasPreRegistered { functions[preFnIdx].runtime } else { moduleFunctionRuntime(target, moduleKey, name + ovSuffixFn) };
+                    if not wasPreRegistered {
+                        mut functions.pushBack((name = name, runtime = extRuntime, result = header.result,
+                        first = parameterTotal, count = header.count, declAt = nameStart));
+                        loop splitPipeEntries(header.params, header.count) as hp {
+                            mut functionParams.pushBack(hp);
+                            parameterTotal = parameterTotal + 1;
+                        }
+                    }
+                    contexts.registerFnContext(extRuntime, contexts.extractCtxKindFromParams(header.params));
+                    overloads.registerFnSig(extRuntime, fnSigKey, header.genericType, header.params);
+                    comptimeEval.registerFnDef(extRuntime, name, moduleKey, moduleIdentity, source, prefix, nameStart, position, header.params, header.count, header.result, true, aliases);
+                    if currentLive and publishedFnAts.has(nameStart) {
+                        mut items.pushBack((kind = .PublicFunction, name = name, runtime = extRuntime, code = header.result,
+                        intValue = header.count, textValue = header.params));
+                    }
+                    if currentLive and not currentStopped {
+                        mut items.pushBack((kind = .WasmExtern, name = extModName + ":" + extImpName, runtime = extRuntime,
+                        code = header.result, intValue = header.count, textValue = header.params));
+                    }
+                    continue;
+                } else if wasmFnAttr.kind == "export" {
+                    if header.genericType =!= "" {
+                        failAt(source, position, prefix, "#export functions cannot be generic");
+                    }
+                    isWasmExportFn = true;
+                    wasmExportName = if wasmFnAttr.arg1 =!= "" { wasmFnAttr.arg1 } else { name };
+                    position = wasmFnAttr.next;
+                }
                 fnHostDir := parseHostDirective(source, position, prefix, moduleIdentity);
                 position = fnHostDir.next;
                 if fnHostDir.marked {
@@ -8909,6 +8962,10 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     mut items.pushBack((kind = .PublicFunction, name = name, runtime = functionRuntime, code = header.result,
                     intValue = header.count, textValue = effFnParams));
                 }
+                if isWasmExportFn and currentLive and not currentStopped {
+                    mut items.pushBack((kind = .WasmExport, name = wasmExportName, runtime = functionRuntime, code = header.result,
+                    intValue = header.count, textValue = effFnParams));
+                }
                 isDualFn := fnHostDir.marked;
                 curRelModFn := activeBuiltinModuleName(moduleIdentity);
                 effDualModeFn: BuiltinMode = if isDualFn { resolveBuiltinMode(builtinRules, curRelModFn, name) } else { .Builtin };
@@ -8960,7 +9017,7 @@ moduleIdentityIn: String, neededFns: String, skipSoftBuiltins: Bool, builtinSpec
                     }
                 }
                 skipAsSoft := not useProvLiteFn and target == .Ts and neededFns =!= "*" and softModule =!= "" and skipSoftBuiltins and effDualModeFn == .Builtin;
-                skipAsUnneeded := neededFns =!= "*" and not skipAsSoft and not neededFnSet.has(functionRuntime + "(");
+                skipAsUnneeded := not isWasmExportFn and neededFns =!= "*" and not skipAsSoft and not neededFnSet.has(functionRuntime + "(");
                 if skipAsSoft or skipAsUnneeded {
                     if not wasPreRegistered {
                         loop splitPipeEntries(effFnParams, header.count) as sp {

@@ -4334,19 +4334,25 @@ emitIntArithmeticHelpers := fn(calls: Set<String>, source: String, prefix: Strin
         if not config.checkArithmetic {
             outLine("    (void)at; return (int64_t)((uint64_t)left * (uint64_t)right);");
         } else {
-            outLine("#if defined(__GNUC__) || defined(__clang__)");
+            outLine("#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__)");
             outLine("    int64_t out = 0;");
             outLine("    if (LT_UNLIKELY(__builtin_mul_overflow(left, right, &out))) { lt_int_fault(at, \"integer outside Int range\"); }");
             outLine("    return out;");
             outLine("#else");
             outLine("    if (left == 0 || right == 0) { return 0; }");
-            outLine("    if (left > 0) {");
-            outLine("        if (right > 0) { if (left > INT64_MAX / right) { lt_int_fault(at, \"integer outside Int range\"); } }");
-            outLine("        else if (right < INT64_MIN / left) { lt_int_fault(at, \"integer outside Int range\"); }");
-            outLine("    } else if (right > 0) {");
-            outLine("        if (left < INT64_MIN / right) { lt_int_fault(at, \"integer outside Int range\"); }");
-            outLine("    } else if (right < INT64_MAX / left) { lt_int_fault(at, \"integer outside Int range\"); }");
-            outLine("    return left * right;");
+            outLine("    bool neg = ((left ^ right) < 0);");
+            outLine("    uint64_t ua = (left < 0) ? (UINT64_C(0) - (uint64_t)left) : (uint64_t)left;");
+            outLine("    uint64_t ub = (right < 0) ? (UINT64_C(0) - (uint64_t)right) : (uint64_t)right;");
+            outLine("    uint32_t ah = (uint32_t)(ua >> 32), al = (uint32_t)ua;");
+            outLine("    uint32_t bh = (uint32_t)(ub >> 32), bl = (uint32_t)ub;");
+            outLine("    if (LT_UNLIKELY(ah != 0u && bh != 0u)) { lt_int_fault(at, \"integer outside Int range\"); }");
+            outLine("    uint64_t p0 = (uint64_t)al * (uint64_t)bl;");
+            outLine("    uint64_t mid = (uint64_t)ah * (uint64_t)bl + (uint64_t)bh * (uint64_t)al + (p0 >> 32);");
+            outLine("    if (LT_UNLIKELY(mid > UINT32_MAX)) { lt_int_fault(at, \"integer outside Int range\"); }");
+            outLine("    uint64_t mag = (mid << 32) | (p0 & UINT32_MAX);");
+            outLine("    uint64_t limit = neg ? (UINT64_C(1) << 63) : (uint64_t)INT64_MAX;");
+            outLine("    if (LT_UNLIKELY(mag > limit)) { lt_int_fault(at, \"integer outside Int range\"); }");
+            outLine("    return neg ? (int64_t)(UINT64_C(0) - mag) : (int64_t)mag;");
             outLine("#endif");
         }
         outLine("}");
@@ -4402,13 +4408,18 @@ emitIntArithmeticHelpers := fn(calls: Set<String>, source: String, prefix: Strin
         if not config.checkArithmetic {
             outLine("    (void)at; return left * right;");
         } else {
-            outLine("#if defined(__GNUC__) || defined(__clang__)");
+            outLine("#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__)");
             outLine("    uint64_t out = 0;");
             outLine("    if (LT_UNLIKELY(__builtin_mul_overflow(left, right, &out))) { lt_int_fault(at, \"integer outside UnsignedInt64 range\"); }");
             outLine("    return out;");
             outLine("#else");
-            outLine("    if (left != 0 && right > UINT64_MAX / left) { lt_int_fault(at, \"integer outside UnsignedInt64 range\"); }");
-            outLine("    return left * right;");
+            outLine("    uint32_t ah = (uint32_t)(left >> 32), al = (uint32_t)left;");
+            outLine("    uint32_t bh = (uint32_t)(right >> 32), bl = (uint32_t)right;");
+            outLine("    if (LT_UNLIKELY(ah != 0u && bh != 0u)) { lt_int_fault(at, \"integer outside UnsignedInt64 range\"); }");
+            outLine("    uint64_t p0 = (uint64_t)al * (uint64_t)bl;");
+            outLine("    uint64_t mid = (uint64_t)ah * (uint64_t)bl + (uint64_t)bh * (uint64_t)al + (p0 >> 32);");
+            outLine("    if (LT_UNLIKELY(mid > UINT32_MAX)) { lt_int_fault(at, \"integer outside UnsignedInt64 range\"); }");
+            outLine("    return (mid << 32) | (p0 & UINT32_MAX);");
             outLine("#endif");
         }
         outLine("}");
@@ -4612,12 +4623,22 @@ emitIntBitwiseHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Unit 
         outLine("    int64_t minv = (bits >= 64) ? INT64_MIN : -(int64_t)(UINT64_C(1) << ((bits - 1) & 63));");
         outLine("    int64_t maxv = (bits >= 64) ? INT64_MAX : (int64_t)((UINT64_C(1) << ((bits - 1) & 63)) - UINT64_C(1));");
         outLine("    if (a == 0 || b == 0) { return 0; }");
-        outLine("#if defined(__GNUC__) || defined(__clang__)");
+        outLine("#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__)");
         outLine("    int64_t out = 0; if (__builtin_mul_overflow(a, b, &out)) { return ((a ^ b) < 0) ? minv : maxv; }");
         outLine("#else");
-        outLine("    if (a > 0) { if (b > 0 ? (a > INT64_MAX / b) : (b < INT64_MIN / a)) { return ((a ^ b) < 0) ? minv : maxv; } }");
-        outLine("    else { if (b > 0 ? (a < INT64_MIN / b) : (b < INT64_MAX / a)) { return ((a ^ b) < 0) ? minv : maxv; } }");
-        outLine("    int64_t out = a * b;");
+        outLine("    bool neg = ((a ^ b) < 0);");
+        outLine("    uint64_t ua = (a < 0) ? (UINT64_C(0) - (uint64_t)a) : (uint64_t)a;");
+        outLine("    uint64_t ub = (b < 0) ? (UINT64_C(0) - (uint64_t)b) : (uint64_t)b;");
+        outLine("    uint32_t ah = (uint32_t)(ua >> 32), al = (uint32_t)ua;");
+        outLine("    uint32_t bh = (uint32_t)(ub >> 32), bl = (uint32_t)ub;");
+        outLine("    if (ah != 0u && bh != 0u) { return neg ? minv : maxv; }");
+        outLine("    uint64_t p0 = (uint64_t)al * (uint64_t)bl;");
+        outLine("    uint64_t mid = (uint64_t)ah * (uint64_t)bl + (uint64_t)bh * (uint64_t)al + (p0 >> 32);");
+        outLine("    if (mid > UINT32_MAX) { return neg ? minv : maxv; }");
+        outLine("    uint64_t mag = (mid << 32) | (p0 & UINT32_MAX);");
+        outLine("    uint64_t limit = neg ? (UINT64_C(1) << 63) : (uint64_t)INT64_MAX;");
+        outLine("    if (mag > limit) { return neg ? minv : maxv; }");
+        outLine("    int64_t out = neg ? (int64_t)(UINT64_C(0) - mag) : (int64_t)mag;");
         outLine("#endif");
         outLine("    return (out < minv) ? minv : (out > maxv) ? maxv : out;");
         outLine("}");
@@ -5146,9 +5167,36 @@ emitUncheckedCHelpers := fn(calls: Set<String>, config: optCfg.OptConfig): Unit 
             if not config.checkUnchecked {
                 outLine("    (void)at; return (" + cT + ")((" + uT + ")a * (" + uT + ")b);");
             } else if bits == 64 and isSigned {
+                outLine("#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__)");
                 outLine("    int64_t out = 0; if (LT_UNLIKELY(__builtin_mul_overflow(a, b, &out))) { lt_int_fault(at, \"integer outside Int range\"); } return out;");
+                outLine("#else");
+                outLine("    if (a == 0 || b == 0) { return 0; }");
+                outLine("    bool neg = ((a ^ b) < 0);");
+                outLine("    uint64_t ua = (a < 0) ? (UINT64_C(0) - (uint64_t)a) : (uint64_t)a;");
+                outLine("    uint64_t ub = (b < 0) ? (UINT64_C(0) - (uint64_t)b) : (uint64_t)b;");
+                outLine("    uint32_t ah = (uint32_t)(ua >> 32), al = (uint32_t)ua;");
+                outLine("    uint32_t bh = (uint32_t)(ub >> 32), bl = (uint32_t)ub;");
+                outLine("    if (LT_UNLIKELY(ah != 0u && bh != 0u)) { lt_int_fault(at, \"integer outside Int range\"); }");
+                outLine("    uint64_t p0 = (uint64_t)al * (uint64_t)bl;");
+                outLine("    uint64_t mid = (uint64_t)ah * (uint64_t)bl + (uint64_t)bh * (uint64_t)al + (p0 >> 32);");
+                outLine("    if (LT_UNLIKELY(mid > UINT32_MAX)) { lt_int_fault(at, \"integer outside Int range\"); }");
+                outLine("    uint64_t mag = (mid << 32) | (p0 & UINT32_MAX);");
+                outLine("    uint64_t limit = neg ? (UINT64_C(1) << 63) : (uint64_t)INT64_MAX;");
+                outLine("    if (LT_UNLIKELY(mag > limit)) { lt_int_fault(at, \"integer outside Int range\"); }");
+                outLine("    return neg ? (int64_t)(UINT64_C(0) - mag) : (int64_t)mag;");
+                outLine("#endif");
             } else if bits == 64 {
+                outLine("#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__)");
                 outLine("    uint64_t out = 0; if (LT_UNLIKELY(__builtin_mul_overflow(a, b, &out))) { lt_int_fault(at, \"integer outside UnsignedInt64 range\"); } return out;");
+                outLine("#else");
+                outLine("    uint32_t ah = (uint32_t)(a >> 32), al = (uint32_t)a;");
+                outLine("    uint32_t bh = (uint32_t)(b >> 32), bl = (uint32_t)b;");
+                outLine("    if (LT_UNLIKELY(ah != 0u && bh != 0u)) { lt_int_fault(at, \"integer outside UnsignedInt64 range\"); }");
+                outLine("    uint64_t p0 = (uint64_t)al * (uint64_t)bl;");
+                outLine("    uint64_t mid = (uint64_t)ah * (uint64_t)bl + (uint64_t)bh * (uint64_t)al + (p0 >> 32);");
+                outLine("    if (LT_UNLIKELY(mid > UINT32_MAX)) { lt_int_fault(at, \"integer outside UnsignedInt64 range\"); }");
+                outLine("    return (mid << 32) | (p0 & UINT32_MAX);");
+                outLine("#endif");
             } else if isSigned {
                 outLine("    int64_t r = (int64_t)a * (int64_t)b; if (LT_UNLIKELY(r < " + loExpr + " || r > " + hiExpr + ")) { lt_int_fault(at, \"integer overflow\"); } return (" + cT + ")r;");
             } else {
@@ -5683,6 +5731,7 @@ analyzeMoveLastUses := fn(stream: frontend.Items, hoistedGlobals: frontend.Token
                     it2.kind == .If or it2.kind == .ElseIf or it2.kind == .Else or
                     it2.kind == .EndIf or it2.kind == .Loop or it2.kind == .EndLoop or
                     it2.kind == .Comment or it2.kind == .SourceLoc or it2.kind == .Import or
+                    it2.kind == .WasmExport or it2.kind == .WasmExtern or
                     it2.kind == .PublicFunction or it2.kind == .PublicTypeOp or
                     it2.kind == .PublicValue or it2.kind == .PublicType or it2.kind == .PublicImpl or it2.kind == .PublicTypeMember or it2.kind == .PublicContext or it2.kind == .Noop;
                     isOutArg := not isCtrl and not isCLocalDeclKind(it2.kind) and not isCAssignKind(it2.kind) and
@@ -5753,6 +5802,7 @@ emitCItemStream := fn(stream: frontend.Items, hoistedGlobals: frontend.TokenBuck
         }
         if cSourceMapMode =!= .None and pendingLocLine > 0 and
         item.kind =!= .Import and item.kind =!= .PublicFunction and
+        item.kind =!= .WasmExport and item.kind =!= .WasmExtern and
         item.kind =!= .PublicTypeOp and
         item.kind =!= .PublicValue and item.kind =!= .PublicType and
         item.kind =!= .PublicImpl and item.kind =!= .PublicTypeMember and item.kind =!= .PublicContext and
@@ -10078,6 +10128,899 @@ fnBodyTouchesMutGlobal := fn(rBody: frontend.Items, fnRuntime: String, hoistedGl
     false
 };
 
+wasmUnwrap := fn(kind: String): String {
+    var k := kind;
+    loop frontend.isDistinctKind(k) { k = frontend.distinctBaseKind(k); }
+    k
+};
+
+wasmOptionInfo := fn(kind: String): (isOpt: Bool, emptyIdx: Int, someIdx: Int, payloadKind: String) {
+    k := wasmUnwrap(kind);
+    if not frontend.isPayloadEnumKind(k) or frontend.enumCaseCount(k) =!= 2 {
+        return (isOpt = false, emptyIdx = -1, someIdx = -1, payloadKind = "");
+    }
+    n0 := frontend.enumCaseNameAt(k, 0);
+    n1 := frontend.enumCaseNameAt(k, 1);
+    p0 := frontend.enumCasePayloadCount(k, 0);
+    p1 := frontend.enumCasePayloadCount(k, 1);
+    if n0 == "None" and p0 == 0 and n1 == "Some" and p1 == 1 {
+        return (isOpt = true, emptyIdx = 0, someIdx = 1, payloadKind = frontend.enumCasePayloadKind(k, 1, 0));
+    }
+    if n1 == "None" and p1 == 0 and n0 == "Some" and p0 == 1 {
+        return (isOpt = true, emptyIdx = 1, someIdx = 0, payloadKind = frontend.enumCasePayloadKind(k, 0, 0));
+    }
+    (isOpt = false, emptyIdx = -1, someIdx = -1, payloadKind = "")
+};
+
+wasmScalarSpec := fn(kind: String): (ok: Bool, tag: String, wasmC: String, cType: String, bytes: Int, packedOk: Bool) {
+    k := wasmUnwrap(kind);
+    if k == frontend.VALUE_KIND_BOOL {
+        return (ok = true, tag = "bool", wasmC = "int32_t", cType = "bool", bytes = 1, packedOk = true);
+    }
+    if k == frontend.VALUE_KIND_INT8 or k == frontend.VALUE_KIND_INT1 or k == frontend.VALUE_KIND_INT2 or k == frontend.VALUE_KIND_INT4 {
+        return (ok = true, tag = "i8", wasmC = "int32_t", cType = "int8_t", bytes = 1, packedOk = not numeric.isSubByteIntKind(k));
+    }
+    if k == frontend.VALUE_KIND_INT16 {
+        return (ok = true, tag = "i16", wasmC = "int32_t", cType = "int16_t", bytes = 2, packedOk = true);
+    }
+    if k == frontend.VALUE_KIND_INT32 {
+        return (ok = true, tag = "i32", wasmC = "int32_t", cType = "int32_t", bytes = 4, packedOk = true);
+    }
+    if k == frontend.VALUE_KIND_UINT8 or k == frontend.VALUE_KIND_UINT1 or k == frontend.VALUE_KIND_UINT2 or k == frontend.VALUE_KIND_UINT4 {
+        return (ok = true, tag = "u8", wasmC = "uint32_t", cType = "uint8_t", bytes = 1, packedOk = not numeric.isSubByteIntKind(k));
+    }
+    if k == frontend.VALUE_KIND_UINT16 {
+        return (ok = true, tag = "u16", wasmC = "uint32_t", cType = "uint16_t", bytes = 2, packedOk = true);
+    }
+    if k == frontend.VALUE_KIND_UINT32 {
+        return (ok = true, tag = "u32", wasmC = "uint32_t", cType = "uint32_t", bytes = 4, packedOk = true);
+    }
+    if k == frontend.VALUE_KIND_UINT64 {
+        return (ok = true, tag = "u64", wasmC = "uint64_t", cType = "uint64_t", bytes = 8, packedOk = true);
+    }
+    if k == frontend.VALUE_KIND_FLOAT32 {
+        return (ok = true, tag = "f32", wasmC = "float", cType = "float", bytes = 4, packedOk = true);
+    }
+    if k == frontend.VALUE_KIND_FLOAT {
+        return (ok = true, tag = "f64", wasmC = "double", cType = "double", bytes = 8, packedOk = true);
+    }
+    if frontend.isIntScalarKind(k) {
+        return (ok = true, tag = "i64", wasmC = "int64_t", cType = "int64_t", bytes = 8, packedOk = true);
+    }
+    (ok = false, tag = "", wasmC = "", cType = "", bytes = 0, packedOk = false)
+};
+
+wasmIsUnitKind := fn(kind: String): Bool {
+    k := wasmUnwrap(kind);
+    k == frontend.VALUE_KIND_UNIT or k == frontend.VALUE_KIND_NEVER
+};
+
+wasmIsStringKind := fn(kind: String): Bool {
+    wasmUnwrap(kind) == frontend.VALUE_KIND_STRING
+};
+
+wasmIsPlainEnumKind := fn(kind: String): Bool {
+    k := wasmUnwrap(kind);
+    frontend.isEnumKind(k) and not frontend.isPayloadEnumKind(k)
+};
+
+wasmPlainEnumStorage := fn(kind: String): (wasmC: String, cType: String, slotBytes: Int, tag: String) {
+    st := frontend.plainEnumCStorage(wasmUnwrap(kind));
+    if st.cType == "int64_t" {
+        (wasmC = "int64_t", cType = st.cType, slotBytes = 8, tag = "i64")
+    } else if st.cType == "uint64_t" {
+        (wasmC = "uint64_t", cType = st.cType, slotBytes = 8, tag = "u64")
+    } else {
+        (wasmC = "int32_t", cType = st.cType, slotBytes = 4, tag = "i32")
+    }
+};
+
+wasmSlotBytes := fn(kind: String): Int {
+    k := wasmUnwrap(kind);
+    if wasmIsUnitKind(k) { return 0; }
+    if wasmScalarSpec(k).ok or wasmIsPlainEnumKind(k) or wasmIsStringKind(k) { return 8; }
+    if frontend.isSliceKind(k) or (frontend.isListKind(k) and cListTagForKind(k) =!= "") or frontend.isSimdKind(k) { return 8; }
+    opt := wasmOptionInfo(k);
+    if opt.isOpt {
+        return 8 + self(opt.payloadKind);
+    }
+    if frontend.isResultKind(k) {
+        okSz := self(frontend.resultOkKind(k));
+        errSz := self(frontend.resultErrKind(k));
+        return 8 + (if okSz >= errSz { okSz } else { errSz });
+    }
+    if frontend.isRecordKind(k) or frontend.isTupleKind(k) {
+        isRec := frontend.isRecordKind(k);
+        cnt := if isRec { frontend.recordComponentCount(k) } else { frontend.tupleComponentCount(k) };
+        var sum := 0;
+        var i := 0;
+        loop i < cnt {
+            comp := if isRec { frontend.recordComponent(k, i) } else { frontend.tupleComponent(k, i) };
+            var fSz := self(comp.kind);
+            if fSz == 0 { fSz = 8; }
+            sum = sum + fSz;
+            i = i + 1;
+        }
+        return if sum > 0 { sum } else { 8 };
+    }
+    8
+};
+
+wasmCheckSupportedKind := fn(kind: String): Unit {
+    k := wasmUnwrap(kind);
+    if wasmIsUnitKind(k) or wasmScalarSpec(k).ok or wasmIsPlainEnumKind(k) or wasmIsStringKind(k) { return; }
+    if frontend.isSliceKind(k) and frontend.cSliceTag(k) =!= "" {
+        self(frontend.sliceElementKind(k));
+        return;
+    }
+    if frontend.isListKind(k) and cListTagForKind(k) =!= "" {
+        self(frontend.listElementKind(k));
+        return;
+    }
+    if frontend.isSimdKind(k) and frontend.cSimdTag(k) =!= "" {
+        self(frontend.simdElementKind(k));
+        return;
+    }
+    opt := wasmOptionInfo(k);
+    if opt.isOpt and frontend.cStructTag(k) =!= "" {
+        self(opt.payloadKind);
+        return;
+    }
+    if frontend.isResultKind(k) and frontend.cStructTag(k) =!= "" {
+        self(frontend.resultOkKind(k));
+        self(frontend.resultErrKind(k));
+        return;
+    }
+    if (frontend.isRecordKind(k) or frontend.isTupleKind(k)) and frontend.cStructTag(k) =!= "" {
+        isRec := frontend.isRecordKind(k);
+        cnt := if isRec { frontend.recordComponentCount(k) } else { frontend.tupleComponentCount(k) };
+        var i := 0;
+        loop i < cnt {
+            comp := if isRec { frontend.recordComponent(k, i) } else { frontend.tupleComponent(k, i) };
+            self(comp.kind);
+            i = i + 1;
+        }
+        return;
+    }
+    diagLib.fail("", "WASM ABI does not support type " + kind);
+};
+
+wasmSeedAbiKind := fn(kind: String, seedKinds: mut List<String>, copyTypeKeys: mut Set<String>, arrSliceNeedFrom: mut Set<String>, hasAnyList: Bool): Bool {
+    var addedList := hasAnyList;
+    k := wasmUnwrap(kind);
+    if frontend.cArrayTag(k) =!= "" or cListTagForKind(k) =!= "" or frontend.cStructTag(k) =!= "" or frontend.cSliceTag(k) =!= "" or frontend.cSimdTag(k) =!= "" {
+        mut seedKinds.pushBack(k);
+        if frontend.cTypeNeedsDrop(k) {
+            cFlags := collectTypeFlags(k);
+            loop cFlags as cf {
+                if cf =!= "FLOAT" and cf =!= "FLOAT32" { mut copyTypeKeys.add(cf); }
+            }
+        }
+    }
+    opt := wasmOptionInfo(k);
+    if opt.isOpt {
+        addedList = self(opt.payloadKind, mut seedKinds, mut copyTypeKeys, mut arrSliceNeedFrom, addedList);
+    } else if frontend.isResultKind(k) {
+        addedList = self(frontend.resultOkKind(k), mut seedKinds, mut copyTypeKeys, mut arrSliceNeedFrom, addedList);
+        addedList = self(frontend.resultErrKind(k), mut seedKinds, mut copyTypeKeys, mut arrSliceNeedFrom, addedList);
+    } else if frontend.isRecordKind(k) or frontend.isTupleKind(k) {
+        isRec := frontend.isRecordKind(k);
+        cnt := if isRec { frontend.recordComponentCount(k) } else { frontend.tupleComponentCount(k) };
+        var i := 0;
+        loop i < cnt {
+            comp := if isRec { frontend.recordComponent(k, i) } else { frontend.tupleComponent(k, i) };
+            addedList = self(comp.kind, mut seedKinds, mut copyTypeKeys, mut arrSliceNeedFrom, addedList);
+            i = i + 1;
+        }
+    } else if frontend.isListKind(k) and cListTagForKind(k) =!= "" {
+        lTag := frontend.cListTag(frontend.listElementKind(k));
+        if lTag =!= "" {
+            mut arrSliceNeedFrom.add(lTag);
+            addedList = true;
+        }
+        addedList = self(frontend.listElementKind(k), mut seedKinds, mut copyTypeKeys, mut arrSliceNeedFrom, addedList);
+    } else if frontend.isSliceKind(k) and frontend.cSliceTag(k) =!= "" {
+        addedList = self(frontend.sliceElementKind(k), mut seedKinds, mut copyTypeKeys, mut arrSliceNeedFrom, addedList);
+    } else if frontend.isSimdKind(k) and frontend.cSimdTag(k) =!= "" {
+        addedList = self(frontend.simdElementKind(k), mut seedKinds, mut copyTypeKeys, mut arrSliceNeedFrom, addedList);
+    }
+    addedList
+};
+
+wasmParseParams := fn(encoded: String, count: Int): List<(name: String, kind: String, isMut: Bool)> {
+    mut out: List<(name: String, kind: String, isMut: Bool)> = [];
+    if encoded == "" or count <= 0 { return out; }
+    var start := 0;
+    loop true {
+        sep := encoded.indexOf("|", start);
+        end := if sep >= 0 { sep } else { encoded.length() };
+        entry := encoded.slice(start, end);
+        eq := entry.indexOf("=", 0);
+        if eq >= 0 {
+            pName := frontend.paramNameOf(entry);
+            isOpt := frontend.paramIsOptional(entry);
+            rawPKind := entry.slice(eq + 1, entry.length());
+            isMut := rawPKind.startsWithAt(0, "mut ");
+            pKind := if isMut { rawPKind.slice(4, rawPKind.length()) } else { rawPKind };
+            if pName == "$ctx" or isOpt {
+                diagLib.fail("", "#export/#extern functions do not support context or optional parameters");
+            }
+            wasmCheckSupportedKind(pKind);
+            mut out.pushBack((name = pName, kind = pKind, isMut = isMut));
+        }
+        if sep < 0 { break; }
+        start = sep + 1;
+    }
+    out
+};
+
+wasmJsonEscape := fn(s: String): String {
+    mut b: tb.TextBuilder;
+    mut b.append("\"");
+    var i := 0;
+    loop i < s.length() {
+        c := s.slice(i, i + 1);
+        if c == "\\" { mut b.append("\\\\"); }
+        else if c == "\"" { mut b.append("\\\""); }
+        else if c == "\n" { mut b.append("\\n"); }
+        else if c == "\r" { mut b.append("\\r"); }
+        else if c == "\t" { mut b.append("\\t"); }
+        else { mut b.append(c); }
+        i = i + 1;
+    }
+    mut b.append("\"");
+    b.build()
+};
+
+wasmTypeJson := fn(kind: String): String {
+    k := wasmUnwrap(kind);
+    if wasmIsUnitKind(k) { return "{\"k\":\"unit\"}"; }
+    sp := wasmScalarSpec(k);
+    if sp.ok { return "{\"k\":\"scalar\",\"t\":" + wasmJsonEscape(sp.tag) + "}"; }
+    if wasmIsPlainEnumKind(k) {
+        es := wasmPlainEnumStorage(k);
+        cc := frontend.enumCaseCount(k);
+        mut casesJson: List<String> = [];
+        var ci := 0;
+        loop ci < cc {
+            mut casesJson.pushBack(wasmJsonEscape(frontend.enumCaseNameAt(k, ci)));
+            ci = ci + 1;
+        }
+        return "{\"k\":\"enum\",\"name\":" + wasmJsonEscape(frontend.enumDisplayName(k)) + ",\"t\":" + wasmJsonEscape(es.tag) + ",\"cases\":[" + casesJson.join(",") + "]}";
+    }
+    if wasmIsStringKind(k) { return "{\"k\":\"string\"}"; }
+    if frontend.isSliceKind(k) {
+        elK := frontend.sliceElementKind(k);
+        elSp := wasmScalarSpec(elK);
+        packed := elSp.ok and elSp.packedOk;
+        stride := if packed { elSp.bytes } else { wasmSlotBytes(elK) };
+        return "{\"k\":\"slice\",\"elem\":" + self(elK) + ",\"packed\":" + (if packed { "true" } else { "false" }) + ",\"stride\":" + stride.toText() + "}";
+    }
+    if frontend.isListKind(k) {
+        elK := frontend.listElementKind(k);
+        elSp := wasmScalarSpec(elK);
+        packed := elSp.ok and elSp.packedOk;
+        stride := if packed { elSp.bytes } else { wasmSlotBytes(elK) };
+        return "{\"k\":\"list\",\"elem\":" + self(elK) + ",\"packed\":" + (if packed { "true" } else { "false" }) + ",\"stride\":" + stride.toText() + "}";
+    }
+    if frontend.isSimdKind(k) {
+        elK := frontend.simdElementKind(k);
+        elSp := wasmScalarSpec(elK);
+        lanes := frontend.simdLaneCount(k);
+        bw := frontend.simdElemByteWidth(elK);
+        return "{\"k\":\"simd\",\"elemT\":" + wasmJsonEscape(elSp.tag) + ",\"lanes\":" + lanes.toText() + ",\"bytes\":" + (lanes * bw).toText() + "}";
+    }
+    opt := wasmOptionInfo(k);
+    if opt.isOpt {
+        return "{\"k\":\"option\",\"size\":" + wasmSlotBytes(k).toText() + ",\"inner\":" + self(opt.payloadKind) + "}";
+    }
+    if frontend.isResultKind(k) {
+        okK := frontend.resultOkKind(k);
+        errK := frontend.resultErrKind(k);
+        return "{\"k\":\"result\",\"size\":" + wasmSlotBytes(k).toText() + ",\"ok\":" + self(okK) + ",\"err\":" + self(errK) + "}";
+    }
+    if frontend.isRecordKind(k) or frontend.isTupleKind(k) {
+        isRec := frontend.isRecordKind(k);
+        cnt := if isRec { frontend.recordComponentCount(k) } else { frontend.tupleComponentCount(k) };
+        mut fJson: List<String> = [];
+        var off := 0;
+        var i := 0;
+        loop i < cnt {
+            comp := if isRec { frontend.recordComponent(k, i) } else { frontend.tupleComponent(k, i) };
+            fName := if isRec and comp.label =!= "" { comp.label } else { "_" + i.toText() };
+            var fSz := wasmSlotBytes(comp.kind);
+            mut fJson.pushBack("{\"name\":" + wasmJsonEscape(fName) + ",\"off\":" + off.toText() + ",\"type\":" + self(comp.kind) + "}");
+            if fSz == 0 { fSz = 8; }
+            off = off + fSz;
+            i = i + 1;
+        }
+        totalSz := if off > 0 { off } else { 8 };
+        recName := if isRec { frontend.cStructTag(k) } else { "Tuple" };
+        return "{\"k\":\"record\",\"name\":" + wasmJsonEscape(recName) + ",\"size\":" + totalSz.toText() + ",\"fields\":[" + fJson.join(",") + "]}";
+    }
+    "{\"k\":\"unit\"}"
+};
+
+wasmEmitDecodeFromPtr := fn(cVar: String, ptrExpr: String, kind: String, idPref: String, freeJsBufs: Bool, ind: String): Unit {
+    k := wasmUnwrap(kind);
+    if wasmIsUnitKind(k) { return; }
+    sp := wasmScalarSpec(k);
+    if sp.ok {
+        if sp.tag == "bool" {
+            outLine(ind + "uint8_t " + idPref + "_b = 0u; lt_memcpy(&" + idPref + "_b, (const void *)(" + ptrExpr + "), 1u);");
+            outLine(ind + "bool " + cVar + " = (" + idPref + "_b != 0u);");
+        } else {
+            outLine(ind + sp.cType + " " + cVar + " = 0; lt_memcpy(&" + cVar + ", (const void *)(" + ptrExpr + "), " + sp.bytes.toText() + "u);");
+        }
+        return;
+    }
+    if wasmIsPlainEnumKind(k) {
+        es := wasmPlainEnumStorage(k);
+        rawT := if es.slotBytes == 8 { es.wasmC } else { "int32_t" };
+        outLine(ind + rawT + " " + idPref + "_ev = 0; lt_memcpy(&" + idPref + "_ev, (const void *)(" + ptrExpr + "), " + es.slotBytes.toText() + "u);");
+        outLine(ind + es.cType + " " + cVar + " = (" + es.cType + ")" + idPref + "_ev;");
+        return;
+    }
+    if wasmIsStringKind(k) {
+        outLine(ind + "uint32_t " + idPref + "_p = 0u, " + idPref + "_l = 0u;");
+        outLine(ind + "lt_memcpy(&" + idPref + "_p, (const void *)(" + ptrExpr + "), 4u);");
+        outLine(ind + "lt_memcpy(&" + idPref + "_l, (const void *)((" + ptrExpr + ") + 4u), 4u);");
+        outLine(ind + "lt_str " + cVar + " = (" + idPref + "_l == 0u || " + idPref + "_p == 0u) ? LT_EMPTY_STR : lt_str_make((const char *)(uintptr_t)" + idPref + "_p, (size_t)" + idPref + "_l, -1);");
+        if freeJsBufs {
+            outLine(ind + "if (" + idPref + "_l > 0u && " + idPref + "_p != 0u) { lt_free((void *)(uintptr_t)" + idPref + "_p); }");
+        }
+        return;
+    }
+    if frontend.isSimdKind(k) {
+        sTag := frontend.cSimdTag(k);
+        elK := frontend.simdElementKind(k);
+        bytes := frontend.simdLaneCount(k) * frontend.simdElemByteWidth(elK);
+        outLine(ind + "uint32_t " + idPref + "_p = 0u;");
+        outLine(ind + "lt_memcpy(&" + idPref + "_p, (const void *)(" + ptrExpr + "), 4u);");
+        outLine(ind + sTag + " " + cVar + "; lt_memset(&" + cVar + ", 0, sizeof(" + cVar + "));");
+        outLine(ind + "if (" + idPref + "_p != 0u) {");
+        outLine(ind + "    lt_memcpy(" + cVar + ".lanes, (const void *)(uintptr_t)" + idPref + "_p, " + bytes.toText() + "u);");
+        if freeJsBufs {
+            outLine(ind + "    lt_free((void *)(uintptr_t)" + idPref + "_p);");
+        }
+        outLine(ind + "}");
+        return;
+    }
+    if frontend.isSliceKind(k) {
+        sTag := frontend.cSliceTag(k);
+        elK := frontend.sliceElementKind(k);
+        elC := cScalarType(elK);
+        elSp := wasmScalarSpec(elK);
+        packed := elSp.ok and elSp.packedOk;
+        outLine(ind + "uint32_t " + idPref + "_p = 0u, " + idPref + "_l = 0u;");
+        outLine(ind + "lt_memcpy(&" + idPref + "_p, (const void *)(" + ptrExpr + "), 4u);");
+        outLine(ind + "lt_memcpy(&" + idPref + "_l, (const void *)((" + ptrExpr + ") + 4u), 4u);");
+        if packed {
+            outLine(ind + sTag + " " + cVar + " = (" + idPref + "_l == 0u || " + idPref + "_p == 0u) ? (" + sTag + "){ NULL, 0 } : (" + sTag + "){ (" + elC + " *)(uintptr_t)" + idPref + "_p, (int64_t)" + idPref + "_l };");
+        } else {
+            outLine(ind + sTag + " " + cVar + " = (" + sTag + "){ NULL, 0 };");
+            outLine(ind + "if (" + idPref + "_l > 0u && " + idPref + "_p != 0u) {");
+            outLine(ind + "    " + elC + " *" + idPref + "_arr = (" + elC + " *)lt_alloc((size_t)" + idPref + "_l * sizeof(" + elC + "));");
+            stride := wasmSlotBytes(elK);
+            outLine(ind + "    for (uint32_t " + idPref + "_i = 0u; " + idPref + "_i < " + idPref + "_l; " + idPref + "_i += 1u) {");
+            outLine(ind + "        uintptr_t " + idPref + "_ep = (uintptr_t)" + idPref + "_p + (uintptr_t)" + idPref + "_i * (uintptr_t)" + stride.toText() + "u;");
+            self(idPref + "_el", idPref + "_ep", elK, idPref + "_e", freeJsBufs, ind + "        ");
+            outLine(ind + "        " + idPref + "_arr[" + idPref + "_i] = " + idPref + "_el;");
+            outLine(ind + "    }");
+            outLine(ind + "    " + cVar + " = (" + sTag + "){ " + idPref + "_arr, (int64_t)" + idPref + "_l };");
+            if freeJsBufs {
+                outLine(ind + "    lt_free((void *)(uintptr_t)" + idPref + "_p);");
+            }
+            outLine(ind + "}");
+        }
+        return;
+    }
+    if frontend.isListKind(k) {
+        lTag := frontend.cListTag(frontend.listElementKind(k));
+        lType := "lt_list_" + lTag;
+        elK := frontend.listElementKind(k);
+        elC := cScalarType(elK);
+        elSp := wasmScalarSpec(elK);
+        packed := elSp.ok and elSp.packedOk;
+        outLine(ind + "uint32_t " + idPref + "_p = 0u, " + idPref + "_l = 0u;");
+        outLine(ind + "lt_memcpy(&" + idPref + "_p, (const void *)(" + ptrExpr + "), 4u);");
+        outLine(ind + "lt_memcpy(&" + idPref + "_l, (const void *)((" + ptrExpr + ") + 4u), 4u);");
+        if packed {
+            outLine(ind + lType + " " + cVar + " = (" + idPref + "_l == 0u || " + idPref + "_p == 0u) ? " + lType + "_from(0, NULL) : " + lType + "_from((int64_t)" + idPref + "_l, (const " + elC + " *)(uintptr_t)" + idPref + "_p);");
+            if freeJsBufs {
+                outLine(ind + "if (" + idPref + "_l > 0u && " + idPref + "_p != 0u) { lt_free((void *)(uintptr_t)" + idPref + "_p); }");
+            }
+        } else {
+            outLine(ind + lType + " " + cVar + ";");
+            outLine(ind + "if (" + idPref + "_l == 0u || " + idPref + "_p == 0u) {");
+            outLine(ind + "    " + cVar + " = " + lType + "_from(0, NULL);");
+            outLine(ind + "} else {");
+            outLine(ind + "    " + elC + " *" + idPref + "_arr = (" + elC + " *)lt_alloc((size_t)" + idPref + "_l * sizeof(" + elC + "));");
+            stride := wasmSlotBytes(elK);
+            outLine(ind + "    for (uint32_t " + idPref + "_i = 0u; " + idPref + "_i < " + idPref + "_l; " + idPref + "_i += 1u) {");
+            outLine(ind + "        uintptr_t " + idPref + "_ep = (uintptr_t)" + idPref + "_p + (uintptr_t)" + idPref + "_i * (uintptr_t)" + stride.toText() + "u;");
+            self(idPref + "_el", idPref + "_ep", elK, idPref + "_e", freeJsBufs, ind + "        ");
+            outLine(ind + "        " + idPref + "_arr[" + idPref + "_i] = " + idPref + "_el;");
+            outLine(ind + "    }");
+            outLine(ind + "    " + cVar + " = " + lType + "_from((int64_t)" + idPref + "_l, " + idPref + "_arr);");
+            outLine(ind + "    lt_free(" + idPref + "_arr);");
+            if freeJsBufs {
+                outLine(ind + "    lt_free((void *)(uintptr_t)" + idPref + "_p);");
+            }
+            outLine(ind + "}");
+        }
+        return;
+    }
+    opt := wasmOptionInfo(k);
+    if opt.isOpt {
+        tag := frontend.cStructTag(k);
+        outLine(ind + "uint32_t " + idPref + "_tag = 0u;");
+        outLine(ind + "lt_memcpy(&" + idPref + "_tag, (const void *)(" + ptrExpr + "), 4u);");
+        outLine(ind + tag + " " + cVar + ";");
+        outLine(ind + "if (" + idPref + "_tag == 0u) {");
+        outLine(ind + "    " + cVar + " = " + tag + "_mk_" + opt.emptyIdx.toText() + "();");
+        outLine(ind + "} else {");
+        if wasmIsUnitKind(opt.payloadKind) {
+            outLine(ind + "    " + cVar + " = " + tag + "_mk_" + opt.someIdx.toText() + "();");
+        } else {
+            outLine(ind + "    uintptr_t " + idPref + "_pp = (" + ptrExpr + ") + 8u;");
+            self(idPref + "_val", idPref + "_pp", opt.payloadKind, idPref + "_v", freeJsBufs, ind + "    ");
+            outLine(ind + "    " + cVar + " = " + tag + "_mk_" + opt.someIdx.toText() + "(" + idPref + "_val);");
+        }
+        outLine(ind + "}");
+        return;
+    }
+    if frontend.isResultKind(k) {
+        tag := frontend.cStructTag(k);
+        okK := frontend.resultOkKind(k);
+        errK := frontend.resultErrKind(k);
+        outLine(ind + "uint32_t " + idPref + "_tag = 0u;");
+        outLine(ind + "lt_memcpy(&" + idPref + "_tag, (const void *)(" + ptrExpr + "), 4u);");
+        outLine(ind + tag + " " + cVar + ";");
+        outLine(ind + "if (" + idPref + "_tag == 0u) {");
+        if wasmIsUnitKind(okK) {
+            outLine(ind + "    " + cVar + " = " + tag + "_ok();");
+        } else {
+            outLine(ind + "    uintptr_t " + idPref + "_op = (" + ptrExpr + ") + 8u;");
+            self(idPref + "_okv", idPref + "_op", okK, idPref + "_o", freeJsBufs, ind + "    ");
+            outLine(ind + "    " + cVar + " = " + tag + "_ok(" + idPref + "_okv);");
+        }
+        outLine(ind + "} else {");
+        if wasmIsUnitKind(errK) {
+            outLine(ind + "    " + cVar + " = " + tag + "_err();");
+        } else {
+            outLine(ind + "    uintptr_t " + idPref + "_ep = (" + ptrExpr + ") + 8u;");
+            self(idPref + "_erv", idPref + "_ep", errK, idPref + "_r", freeJsBufs, ind + "    ");
+            outLine(ind + "    " + cVar + " = " + tag + "_err(" + idPref + "_erv);");
+        }
+        outLine(ind + "}");
+        return;
+    }
+    if frontend.isRecordKind(k) or frontend.isTupleKind(k) {
+        tag := frontend.cStructTag(k);
+        isRec := frontend.isRecordKind(k);
+        cnt := if isRec { frontend.recordComponentCount(k) } else { frontend.tupleComponentCount(k) };
+        outLine(ind + tag + " " + cVar + "; lt_memset(&" + cVar + ", 0, sizeof(" + cVar + "));");
+        var off := 0;
+        var i := 0;
+        loop i < cnt {
+            comp := if isRec { frontend.recordComponent(k, i) } else { frontend.tupleComponent(k, i) };
+            var fSz := wasmSlotBytes(comp.kind);
+            if not wasmIsUnitKind(comp.kind) {
+                fPref := idPref + "_f" + i.toText();
+                outLine(ind + "uintptr_t " + fPref + "_ap = (" + ptrExpr + ") + " + off.toText() + "u;");
+                self(fPref + "_val", fPref + "_ap", comp.kind, fPref, freeJsBufs, ind);
+                outLine(ind + cVar + "." + frontend.cFieldName(comp.prop) + " = " + fPref + "_val;");
+            }
+            if fSz == 0 { fSz = 8; }
+            off = off + fSz;
+            i = i + 1;
+        }
+    }
+};
+
+wasmEmitEncodeToPtr := fn(valExpr: String, ptrExpr: String, kind: String, ownedAlloc: Bool, idPref: String, ind: String): Unit {
+    k := wasmUnwrap(kind);
+    if wasmIsUnitKind(k) { return; }
+    sp := wasmScalarSpec(k);
+    if sp.ok {
+        if sp.tag == "bool" {
+            outLine(ind + "uint8_t " + idPref + "_b = (" + valExpr + ") ? 1u : 0u;");
+            outLine(ind + "lt_memcpy((void *)(" + ptrExpr + "), &" + idPref + "_b, 1u);");
+        } else {
+            outLine(ind + sp.cType + " " + idPref + "_s = (" + sp.cType + ")(" + valExpr + ");");
+            outLine(ind + "lt_memcpy((void *)(" + ptrExpr + "), &" + idPref + "_s, " + sp.bytes.toText() + "u);");
+        }
+        return;
+    }
+    if wasmIsPlainEnumKind(k) {
+        es := wasmPlainEnumStorage(k);
+        rawT := if es.slotBytes == 8 { es.wasmC } else { "int32_t" };
+        outLine(ind + rawT + " " + idPref + "_ev = (" + rawT + ")(" + valExpr + ");");
+        outLine(ind + "lt_memcpy((void *)(" + ptrExpr + "), &" + idPref + "_ev, " + es.slotBytes.toText() + "u);");
+        return;
+    }
+    if wasmIsStringKind(k) {
+        outLine(ind + "lt_str " + idPref + "_sv = (" + valExpr + ");");
+        outLine(ind + "uint32_t " + idPref + "_l = (uint32_t)lt_str_byte_len(" + idPref + "_sv);");
+        outLine(ind + "uint32_t " + idPref + "_p = 0u;");
+        outLine(ind + "if (" + idPref + "_l > 0u) {");
+        outLine(ind + "    char *" + idPref + "_b = (char *)lt_alloc((size_t)" + idPref + "_l);");
+        outLine(ind + "    lt_memcpy(" + idPref + "_b, lt_str_data(&" + idPref + "_sv), (size_t)" + idPref + "_l);");
+        outLine(ind + "    " + idPref + "_p = (uint32_t)(uintptr_t)" + idPref + "_b;");
+        if not ownedAlloc {
+            outLine(ind + "    if (_imp_nf < 64u) { _imp_frees[_imp_nf++] = " + idPref + "_b; }");
+        }
+        outLine(ind + "}");
+        outLine(ind + "lt_memcpy((void *)(" + ptrExpr + "), &" + idPref + "_p, 4u);");
+        outLine(ind + "lt_memcpy((void *)((" + ptrExpr + ") + 4u), &" + idPref + "_l, 4u);");
+        return;
+    }
+    if frontend.isSimdKind(k) {
+        sTag := frontend.cSimdTag(k);
+        elK := frontend.simdElementKind(k);
+        bytes := frontend.simdLaneCount(k) * frontend.simdElemByteWidth(elK);
+        outLine(ind + sTag + " " + idPref + "_dv = (" + valExpr + ");");
+        outLine(ind + "void *" + idPref + "_db = lt_alloc(" + bytes.toText() + "u);");
+        outLine(ind + "lt_memcpy(" + idPref + "_db, " + idPref + "_dv.lanes, " + bytes.toText() + "u);");
+        if not ownedAlloc {
+            outLine(ind + "if (_imp_nf < 64u) { _imp_frees[_imp_nf++] = " + idPref + "_db; }");
+        }
+        outLine(ind + "uint32_t " + idPref + "_p = (uint32_t)(uintptr_t)" + idPref + "_db;");
+        outLine(ind + "uint32_t " + idPref + "_l = " + bytes.toText() + "u;");
+        outLine(ind + "lt_memcpy((void *)(" + ptrExpr + "), &" + idPref + "_p, 4u);");
+        outLine(ind + "lt_memcpy((void *)((" + ptrExpr + ") + 4u), &" + idPref + "_l, 4u);");
+        return;
+    }
+    if frontend.isSliceKind(k) or frontend.isListKind(k) {
+        isSlice := frontend.isSliceKind(k);
+        elK := if isSlice { frontend.sliceElementKind(k) } else { frontend.listElementKind(k) };
+        elSp := wasmScalarSpec(elK);
+        packed := elSp.ok and elSp.packedOk;
+        stride := if packed { elSp.bytes } else { wasmSlotBytes(elK) };
+        cT := cScalarType(k);
+        lenExpr := if isSlice { "(uint32_t)" + idPref + "_lv.len" } else { "(uint32_t)lt_list_" + frontend.cListTag(elK) + "_len(" + idPref + "_lv)" };
+        outLine(ind + cT + " " + idPref + "_lv = (" + valExpr + ");");
+        outLine(ind + "uint32_t " + idPref + "_l = " + lenExpr + ";");
+        outLine(ind + "uint32_t " + idPref + "_p = 0u;");
+        outLine(ind + "if (" + idPref + "_l > 0u) {");
+        outLine(ind + "    uint8_t *" + idPref + "_buf = (uint8_t *)lt_alloc((size_t)" + idPref + "_l * (size_t)" + stride.toText() + "u);");
+        if not ownedAlloc {
+            outLine(ind + "    if (_imp_nf < 64u) { _imp_frees[_imp_nf++] = " + idPref + "_buf; }");
+        }
+        if packed {
+            outLine(ind + "    lt_memcpy(" + idPref + "_buf, " + idPref + "_lv.data, (size_t)" + idPref + "_l * (size_t)" + stride.toText() + "u);");
+        } else {
+            outLine(ind + "    lt_memset(" + idPref + "_buf, 0, (size_t)" + idPref + "_l * (size_t)" + stride.toText() + "u);");
+            outLine(ind + "    for (uint32_t " + idPref + "_i = 0u; " + idPref + "_i < " + idPref + "_l; " + idPref + "_i += 1u) {");
+            outLine(ind + "        uintptr_t " + idPref + "_ep = (uintptr_t)" + idPref + "_buf + (uintptr_t)" + idPref + "_i * (uintptr_t)" + stride.toText() + "u;");
+            self(idPref + "_lv.data[" + idPref + "_i]", idPref + "_ep", elK, ownedAlloc, idPref + "_e", ind + "        ");
+            outLine(ind + "    }");
+        }
+        outLine(ind + "    " + idPref + "_p = (uint32_t)(uintptr_t)" + idPref + "_buf;");
+        outLine(ind + "}");
+        outLine(ind + "lt_memcpy((void *)(" + ptrExpr + "), &" + idPref + "_p, 4u);");
+        outLine(ind + "lt_memcpy((void *)((" + ptrExpr + ") + 4u), &" + idPref + "_l, 4u);");
+        return;
+    }
+    opt := wasmOptionInfo(k);
+    if opt.isOpt {
+        tag := frontend.cStructTag(k);
+        outLine(ind + tag + " " + idPref + "_ov = (" + valExpr + ");");
+        outLine(ind + "uint32_t " + idPref + "_tag = (" + tag + "_tag(" + idPref + "_ov) == INT64_C(" + opt.someIdx.toText() + ")) ? 1u : 0u;");
+        outLine(ind + "lt_memcpy((void *)(" + ptrExpr + "), &" + idPref + "_tag, 4u);");
+        if not wasmIsUnitKind(opt.payloadKind) {
+            outLine(ind + "if (" + idPref + "_tag == 1u) {");
+            outLine(ind + "    uintptr_t " + idPref + "_pp = (" + ptrExpr + ") + 8u;");
+            self(tag + "_p_" + opt.someIdx.toText() + "_0(" + idPref + "_ov)", idPref + "_pp", opt.payloadKind, ownedAlloc, idPref + "_p", ind + "    ");
+            outLine(ind + "}");
+        }
+        return;
+    }
+    if frontend.isResultKind(k) {
+        tag := frontend.cStructTag(k);
+        okK := frontend.resultOkKind(k);
+        errK := frontend.resultErrKind(k);
+        outLine(ind + tag + " " + idPref + "_rv = (" + valExpr + ");");
+        outLine(ind + "uint32_t " + idPref + "_tag = (" + tag + "_tag(" + idPref + "_rv) == 0) ? 0u : 1u;");
+        outLine(ind + "lt_memcpy((void *)(" + ptrExpr + "), &" + idPref + "_tag, 4u);");
+        outLine(ind + "if (" + idPref + "_tag == 0u) {");
+        if not wasmIsUnitKind(okK) {
+            outLine(ind + "    uintptr_t " + idPref + "_op = (" + ptrExpr + ") + 8u;");
+            self(tag + "_v_ok(" + idPref + "_rv)", idPref + "_op", okK, ownedAlloc, idPref + "_o", ind + "    ");
+        }
+        outLine(ind + "} else {");
+        if not wasmIsUnitKind(errK) {
+            outLine(ind + "    uintptr_t " + idPref + "_ep = (" + ptrExpr + ") + 8u;");
+            self(tag + "_v_err(" + idPref + "_rv)", idPref + "_ep", errK, ownedAlloc, idPref + "_r", ind + "    ");
+        }
+        outLine(ind + "}");
+        return;
+    }
+    if frontend.isRecordKind(k) or frontend.isTupleKind(k) {
+        tag := frontend.cStructTag(k);
+        isRec := frontend.isRecordKind(k);
+        cnt := if isRec { frontend.recordComponentCount(k) } else { frontend.tupleComponentCount(k) };
+        outLine(ind + tag + " " + idPref + "_sv = (" + valExpr + ");");
+        var off := 0;
+        var i := 0;
+        loop i < cnt {
+            comp := if isRec { frontend.recordComponent(k, i) } else { frontend.tupleComponent(k, i) };
+            var fSz := wasmSlotBytes(comp.kind);
+            if not wasmIsUnitKind(comp.kind) {
+                fPref := idPref + "_f" + i.toText();
+                outLine(ind + "uintptr_t " + fPref + "_ap = (" + ptrExpr + ") + " + off.toText() + "u;");
+                self(idPref + "_sv." + frontend.cFieldName(comp.prop), fPref + "_ap", comp.kind, ownedAlloc, fPref, ind);
+            }
+            if fSz == 0 { fSz = 8; }
+            off = off + fSz;
+            i = i + 1;
+        }
+    }
+};
+
+wasmIsDirectScalarOrEnum := fn(kind: String): Bool {
+    wasmScalarSpec(kind).ok or wasmIsPlainEnumKind(kind)
+};
+
+wasmDirectCScalarType := fn(kind: String): String {
+    sp := wasmScalarSpec(kind);
+    if sp.ok { return sp.wasmC; }
+    if wasmIsPlainEnumKind(kind) { return wasmPlainEnumStorage(kind).wasmC; }
+    "uint32_t"
+};
+
+wasmEmitExternItems := fn(wasmExterns: frontend.Items): Unit {
+    if wasmExterns.length() == 0 { return; }
+    var idx := 0;
+    loop wasmExterns as item {
+        colon := item.name.indexOf(":", 0);
+        modName := if colon >= 0 { item.name.slice(0, colon) } else { "env" };
+        impName := if colon >= 0 { item.name.slice(colon + 1, item.name.length()) } else { item.name };
+        params := wasmParseParams(item.textValue, item.intValue);
+        retKind := item.code;
+        wasmCheckSupportedKind(retKind);
+        impFn := "lt_wimp_" + idx.toText();
+        retUnit := wasmIsUnitKind(retKind);
+        retDirect := wasmIsDirectScalarOrEnum(retKind);
+        retC := if retUnit { "void" } else { cScalarType(retKind) };
+        mut wImpParams: List<String> = [];
+        var pi := 0;
+        loop params as pm {
+            pk := wasmUnwrap(pm.kind);
+            if wasmIsDirectScalarOrEnum(pk) {
+                mut wImpParams.pushBack(wasmDirectCScalarType(pk) + " p" + pi.toText());
+            } else if wasmIsStringKind(pk) or frontend.isSliceKind(pk) or frontend.isListKind(pk) {
+                mut wImpParams.pushBack("uint32_t p" + pi.toText() + "_ptr, uint32_t p" + pi.toText() + "_len");
+            } else {
+                mut wImpParams.pushBack("uint32_t p" + pi.toText() + "_ptr");
+            }
+            pi = pi + 1;
+        }
+        if not retUnit and not retDirect {
+            mut wImpParams.pushBack("uint32_t out_ptr");
+        }
+        wImpSig := if wImpParams.length() > 0 { wImpParams.join(", ") } else { "void" };
+        wImpRet := if retUnit { "void" } else if retDirect { wasmDirectCScalarType(retKind) } else { "void" };
+        outLine("#if defined(__wasm__)");
+        outLine("extern " + wImpRet + " " + impFn + "(" + wImpSig + ") LT_WASM_MOD_IMPORT(" + cLiteral.textLiteralCode(modName) + ", " + cLiteral.textLiteralCode(impName) + ");");
+        outLine("#endif");
+        outLine("static " + retC + " " + item.runtime + "(" + cParameterList(item.textValue) + ") {");
+        outLine("#if defined(__wasm__)");
+        outLine("    void *_imp_frees[64]; uint32_t _imp_nf = 0u; (void)_imp_frees; (void)_imp_nf;");
+        mut callArgs: List<String> = [];
+        pi = 0;
+        loop params as pm {
+            pk := wasmUnwrap(pm.kind);
+            pSafe := frontend.cSafeIdent(pm.name);
+            byPtr := (pm.isMut and not frontend.isSliceKind(pk) and not frontend.isDynKind(pk)) or frontend.cParamIsConstPtr(pm.kind);
+            valExpr := if byPtr { "(*lite_" + pSafe + ")" } else { "lite_" + pSafe };
+            aPref := "wa" + pi.toText();
+            if wasmIsDirectScalarOrEnum(pk) {
+                wCT := wasmDirectCScalarType(pk);
+                outLine("    " + wCT + " " + aPref + " = (" + wCT + ")(" + valExpr + ");");
+                mut callArgs.pushBack(aPref);
+            } else if wasmIsStringKind(pk) {
+                outLine("    lt_str " + aPref + "_s = " + valExpr + ";");
+                outLine("    uint32_t " + aPref + "_l = (uint32_t)lt_str_byte_len(" + aPref + "_s);");
+                outLine("    uint32_t " + aPref + "_p = " + aPref + "_l > 0u ? (uint32_t)(uintptr_t)lt_str_data(&" + aPref + "_s) : 0u;");
+                mut callArgs.pushBack(aPref + "_p, " + aPref + "_l");
+            } else if frontend.isSliceKind(pk) or frontend.isListKind(pk) {
+                isSl := frontend.isSliceKind(pk);
+                elK := if isSl { frontend.sliceElementKind(pk) } else { frontend.listElementKind(pk) };
+                elSp := wasmScalarSpec(elK);
+                packed := elSp.ok and elSp.packedOk;
+                if packed {
+                    cT := cScalarType(pk);
+                    lenEx := if isSl { "(uint32_t)" + aPref + "_v.len" } else { "(uint32_t)lt_list_" + frontend.cListTag(elK) + "_len(" + aPref + "_v)" };
+                    outLine("    " + cT + " " + aPref + "_v = " + valExpr + ";");
+                    outLine("    uint32_t " + aPref + "_l = " + lenEx + ";");
+                    outLine("    uint32_t " + aPref + "_p = (" + aPref + "_l > 0u && " + aPref + "_v.data != NULL) ? (uint32_t)(uintptr_t)" + aPref + "_v.data : 0u;");
+                } else {
+                    outLine("    _Alignas(16) uint8_t " + aPref + "_pair[8]; lt_memset(" + aPref + "_pair, 0, 8u);");
+                    wasmEmitEncodeToPtr(valExpr, "(uintptr_t)" + aPref + "_pair", pk, false, aPref, "    ");
+                    outLine("    uint32_t " + aPref + "_p = 0u, " + aPref + "_l = 0u; lt_memcpy(&" + aPref + "_p, " + aPref + "_pair, 4u); lt_memcpy(&" + aPref + "_l, " + aPref + "_pair + 4u, 4u);");
+                }
+                mut callArgs.pushBack(aPref + "_p, " + aPref + "_l");
+            } else if frontend.isSimdKind(pk) {
+                sTag := frontend.cSimdTag(pk);
+                outLine("    " + sTag + " " + aPref + "_v = " + valExpr + ";");
+                mut callArgs.pushBack("(uint32_t)(uintptr_t)" + aPref + "_v.lanes");
+            } else {
+                sz := wasmSlotBytes(pk);
+                outLine("    _Alignas(16) uint8_t " + aPref + "_buf[" + sz.toText() + "]; lt_memset(" + aPref + "_buf, 0, " + sz.toText() + "u);");
+                wasmEmitEncodeToPtr(valExpr, "(uintptr_t)" + aPref + "_buf", pk, false, aPref, "    ");
+                mut callArgs.pushBack("(uint32_t)(uintptr_t)" + aPref + "_buf");
+            }
+            pi = pi + 1;
+        }
+        if not retUnit and not retDirect {
+            retBufSz := if wasmIsStringKind(retKind) or frontend.isSliceKind(retKind) or frontend.isListKind(retKind) { 8 } else if frontend.isSimdKind(retKind) { frontend.simdLaneCount(retKind) * frontend.simdElemByteWidth(frontend.simdElementKind(retKind)) } else { wasmSlotBytes(retKind) };
+            outLine("    _Alignas(16) uint8_t _w_out[" + retBufSz.toText() + "]; lt_memset(_w_out, 0, " + retBufSz.toText() + "u);");
+            mut callArgs.pushBack("(uint32_t)(uintptr_t)_w_out");
+        }
+        impCall := impFn + "(" + callArgs.join(", ") + ")";
+        if retUnit {
+            outLine("    " + impCall + ";");
+        } else if retDirect {
+            outLine("    " + retC + " _w_res = (" + retC + ")" + impCall + ";");
+        } else {
+            outLine("    " + impCall + ";");
+            if frontend.isSimdKind(retKind) {
+                sTag := frontend.cSimdTag(retKind);
+                outLine("    " + sTag + " _w_res; lt_memset(&_w_res, 0, sizeof(_w_res)); lt_memcpy(_w_res.lanes, _w_out, sizeof(_w_res.lanes));");
+            } else {
+                wasmEmitDecodeFromPtr("_w_res", "(uintptr_t)_w_out", retKind, "wr", true, "    ");
+            }
+        }
+        outLine("    for (uint32_t _fi = 0u; _fi < _imp_nf; _fi += 1u) { lt_free(_imp_frees[_fi]); }");
+        if not retUnit {
+            outLine("    return _w_res;");
+        }
+        outLine("#else");
+        pi = 0;
+        loop params as pm {
+            pSafe := frontend.cSafeIdent(pm.name);
+            outLine("    (void)lite_" + pSafe + ";");
+            pi = pi + 1;
+        }
+        outLine("    lt_panic_cstr(\"WASM #extern function cannot execute on native host\\n\");");
+        outLine("#endif");
+        outLine("}");
+        outLine("");
+        idx = idx + 1;
+    }
+};
+
+wasmEmitExportItemsAndMeta := fn(wasmExports: frontend.Items, wasmExterns: frontend.Items): Unit {
+    if wasmExports.length() == 0 and wasmExterns.length() == 0 { return; }
+    mut expMeta: List<String> = [];
+    mut impMeta: List<String> = [];
+    if wasmExports.length() > 0 {
+        outLine("#if defined(__wasm__)");
+        var idx := 0;
+        loop wasmExports as item {
+            params := wasmParseParams(item.textValue, item.intValue);
+            retKind := item.code;
+            wasmCheckSupportedKind(retKind);
+            wrapFn := "lt_wexp_" + idx.toText();
+            retUnit := wasmIsUnitKind(retKind);
+            retDirect := wasmIsDirectScalarOrEnum(retKind);
+            wRet := if retUnit { "void" } else if retDirect { wasmDirectCScalarType(retKind) } else { "uint32_t" };
+            mut wParams: List<String> = [];
+            mut pMeta: List<String> = [];
+            var pi := 0;
+            loop params as pm {
+                pk := wasmUnwrap(pm.kind);
+                mut pMeta.pushBack("{\"name\":" + wasmJsonEscape(pm.name) + ",\"type\":" + wasmTypeJson(pk) + "}");
+                if wasmIsDirectScalarOrEnum(pk) {
+                    mut wParams.pushBack(wasmDirectCScalarType(pk) + " p" + pi.toText());
+                } else if wasmIsStringKind(pk) or frontend.isSliceKind(pk) or frontend.isListKind(pk) {
+                    mut wParams.pushBack("uint32_t p" + pi.toText() + "_ptr, uint32_t p" + pi.toText() + "_len");
+                } else {
+                    mut wParams.pushBack("uint32_t p" + pi.toText() + "_ptr");
+                }
+                pi = pi + 1;
+            }
+            wSig := if wParams.length() > 0 { wParams.join(", ") } else { "void" };
+            outLine(wRet + " " + wrapFn + "(" + wSig + ") LT_WASM_EXPORT(" + cLiteral.textLiteralCode(item.name) + ");");
+            outLine(wRet + " " + wrapFn + "(" + wSig + ") {");
+            outLine("    int64_t _w_mark = lt_str_slab_mark();");
+            mut callArgs: List<String> = [];
+            mut dropStmts: List<String> = [];
+            pi = 0;
+            loop params as pm {
+                pk := wasmUnwrap(pm.kind);
+                cT := cScalarType(pm.kind);
+                byPtr := (pm.isMut and not frontend.isSliceKind(pk) and not frontend.isDynKind(pk)) or frontend.cParamIsConstPtr(pm.kind);
+                aVar := "_wa" + pi.toText();
+                if wasmIsDirectScalarOrEnum(pk) {
+                    outLine("    " + cT + " " + aVar + " = (" + cT + ")p" + pi.toText() + ";");
+                } else if wasmIsStringKind(pk) or frontend.isSliceKind(pk) or frontend.isListKind(pk) {
+                    outLine("    _Alignas(8) uint8_t " + aVar + "_pair[8];");
+                    outLine("    lt_memcpy(" + aVar + "_pair, &p" + pi.toText() + "_ptr, 4u);");
+                    outLine("    lt_memcpy(" + aVar + "_pair + 4u, &p" + pi.toText() + "_len, 4u);");
+                    wasmEmitDecodeFromPtr(aVar, "(uintptr_t)" + aVar + "_pair", pk, "wd" + pi.toText(), false, "    ");
+                } else if frontend.isSimdKind(pk) {
+                    sTag := frontend.cSimdTag(pk);
+                    elK := frontend.simdElementKind(pk);
+                    bytes := frontend.simdLaneCount(pk) * frontend.simdElemByteWidth(elK);
+                    outLine("    " + sTag + " " + aVar + "; lt_memset(&" + aVar + ", 0, sizeof(" + aVar + "));");
+                    outLine("    if (p" + pi.toText() + "_ptr != 0u) { lt_memcpy(" + aVar + ".lanes, (const void *)(uintptr_t)p" + pi.toText() + "_ptr, " + bytes.toText() + "u); }");
+                } else {
+                    wasmEmitDecodeFromPtr(aVar, "(uintptr_t)p" + pi.toText() + "_ptr", pk, "wd" + pi.toText(), false, "    ");
+                }
+                dFn := frontend.cDropFnForKind(pm.kind);
+                if dFn =!= "" {
+                    mut dropStmts.pushBack(dFn + "(&" + aVar + ");");
+                }
+                if frontend.isSliceKind(pk) {
+                    elK := frontend.sliceElementKind(pk);
+                    elSp := wasmScalarSpec(elK);
+                    if not (elSp.ok and elSp.packedOk) {
+                        mut dropStmts.pushBack("if (" + aVar + ".data != NULL) { lt_free(" + aVar + ".data); }");
+                    }
+                }
+                mut callArgs.pushBack(if byPtr { "&" + aVar } else { aVar });
+                pi = pi + 1;
+            }
+            callExpr := item.runtime + "(" + callArgs.join(", ") + ")";
+            if retUnit {
+                outLine("    " + callExpr + ";");
+                loop dropStmts as ds { outLine("    " + ds); }
+                outLine("    lt_str_slab_rewind(_w_mark);");
+            } else {
+                retCT := cScalarType(retKind);
+                outLine("    " + retCT + " _w_res = " + callExpr + ";");
+                loop dropStmts as ds { outLine("    " + ds); }
+                if retDirect {
+                    outLine("    " + wRet + " _w_out = (" + wRet + ")_w_res;");
+                    outLine("    lt_str_slab_rewind(_w_mark);");
+                    outLine("    return _w_out;");
+                } else if wasmIsStringKind(retKind) or frontend.isSliceKind(retKind) or frontend.isListKind(retKind) {
+                    outLine("    lt_memset(lt_wasm_ret_buf, 0, 8u);");
+                    wasmEmitEncodeToPtr("_w_res", "(uintptr_t)lt_wasm_ret_buf", retKind, true, "we", "    ");
+                    retDrop := frontend.cDropFnForKind(retKind);
+                    if retDrop =!= "" { outLine("    " + retDrop + "(&_w_res);"); }
+                    outLine("    lt_str_slab_rewind(_w_mark);");
+                    outLine("    return (uint32_t)(uintptr_t)lt_wasm_ret_buf;");
+                } else if frontend.isSimdKind(retKind) {
+                    bytes := frontend.simdLaneCount(retKind) * frontend.simdElemByteWidth(frontend.simdElementKind(retKind));
+                    outLine("    void *_w_buf = lt_alloc(" + bytes.toText() + "u);");
+                    outLine("    lt_memcpy(_w_buf, _w_res.lanes, " + bytes.toText() + "u);");
+                    outLine("    lt_str_slab_rewind(_w_mark);");
+                    outLine("    return (uint32_t)(uintptr_t)_w_buf;");
+                } else {
+                    sz := wasmSlotBytes(retKind);
+                    outLine("    void *_w_buf = lt_alloc(" + sz.toText() + "u);");
+                    outLine("    lt_memset(_w_buf, 0, " + sz.toText() + "u);");
+                    wasmEmitEncodeToPtr("_w_res", "(uintptr_t)_w_buf", retKind, true, "we", "    ");
+                    retDrop := frontend.cDropFnForKind(retKind);
+                    if retDrop =!= "" { outLine("    " + retDrop + "(&_w_res);"); }
+                    outLine("    lt_str_slab_rewind(_w_mark);");
+                    outLine("    return (uint32_t)(uintptr_t)_w_buf;");
+                }
+            }
+            outLine("}");
+            mut expMeta.pushBack("{\"name\":" + wasmJsonEscape(item.name) + ",\"params\":[" + pMeta.join(",") + "],\"result\":" + wasmTypeJson(retKind) + "}");
+            idx = idx + 1;
+        }
+        outLine("#endif");
+    }
+    loop wasmExterns as item {
+        colon := item.name.indexOf(":", 0);
+        modName := if colon >= 0 { item.name.slice(0, colon) } else { "env" };
+        impName := if colon >= 0 { item.name.slice(colon + 1, item.name.length()) } else { item.name };
+        params := wasmParseParams(item.textValue, item.intValue);
+        mut pMeta: List<String> = [];
+        loop params as pm {
+            mut pMeta.pushBack("{\"name\":" + wasmJsonEscape(pm.name) + ",\"type\":" + wasmTypeJson(pm.kind) + "}");
+        }
+        mut impMeta.pushBack("{\"module\":" + wasmJsonEscape(modName) + ",\"name\":" + wasmJsonEscape(impName) + ",\"params\":[" + pMeta.join(",") + "],\"result\":" + wasmTypeJson(item.code) + "}");
+    }
+    outLine("/* LITE_WASM_ABI: {\"exports\":[" + expMeta.join(",") + "],\"imports\":[" + impMeta.join(",") + "]} */");
+};
+
 /** Emits a complete C11 program driven by composable `OptConfig`. */
 pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: String, builtinSpecs: List<String>, config: optCfg.OptConfig): Unit {
     prevCompact := cCompactEmit;
@@ -10209,6 +11152,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         }
         if item.kind =!= .FunctionStart and item.kind =!= .FunctionEnd and
         item.kind =!= .Import and item.kind =!= .PublicFunction and
+        item.kind =!= .WasmExport and item.kind =!= .WasmExtern and
         item.kind =!= .PublicTypeOp and item.kind =!= .PublicValue and
         item.kind =!= .PublicType and item.kind =!= .PublicImpl and item.kind =!= .PublicTypeMember and item.kind =!= .PublicContext and item.kind =!= .TransferCatch and
         item.kind =!= .Comment and item.kind =!= .SourceLoc {
@@ -10600,6 +11544,28 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     var hasFnTypes := false;
     mut arrSliceNeedFrom: Set<String>;
     mut sliceSplitKinds: List<String> = [];
+    mut wasmExports: frontend.Items = [];
+    mut wasmExterns: frontend.Items = [];
+    loop reachable as wItem {
+        if wItem.kind == .WasmExport {
+            mut wasmExports.pushBack(wItem);
+            wParams := wasmParseParams(wItem.textValue, wItem.intValue);
+            wasmCheckSupportedKind(wItem.code);
+            hasAnyList = wasmSeedAbiKind(wItem.code, mut seedKinds, mut copyTypeKeys, mut arrSliceNeedFrom, hasAnyList);
+            loop wParams as wp {
+                hasAnyList = wasmSeedAbiKind(wp.kind, mut seedKinds, mut copyTypeKeys, mut arrSliceNeedFrom, hasAnyList);
+            }
+        } else if wItem.kind == .WasmExtern {
+            mut wasmExterns.pushBack(wItem);
+            wParams := wasmParseParams(wItem.textValue, wItem.intValue);
+            wasmCheckSupportedKind(wItem.code);
+            hasAnyList = wasmSeedAbiKind(wItem.code, mut seedKinds, mut copyTypeKeys, mut arrSliceNeedFrom, hasAnyList);
+            loop wParams as wp {
+                hasAnyList = wasmSeedAbiKind(wp.kind, mut seedKinds, mut copyTypeKeys, mut arrSliceNeedFrom, hasAnyList);
+            }
+        }
+    }
+    hasWasmAbi := wasmExports.length() > 0 or wasmExterns.length() > 0;
     loop seedKinds as sk {
         tFlags := collectTypeFlags(sk);
         loop tFlags as tf {
@@ -10758,13 +11724,13 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     usesScratch := usesIntHelper(calls, "lite$extraCanvasScratchMark(") or usesIntHelper(calls, "lite$extraCanvasScratchRewind(");
     usesStringAlloc := usesStringConcat(calls) or usesIntHelper(calls, "lite$textAt(") or usesIntHelper(calls, "lite$textSlice(") or usesIntHelper(calls, "lite$textSliceFrom(") or usesIntHelper(calls, "lt_c_int_text(") or usesIntHelper(calls, "lt_c_text_join(") or usesIntHelper(calls, "lt_c_text_trim(") or usesIntHelper(calls, "lt_c_text_repeat(") or usesIntHelper(calls, "lt_c_text_to_lower(") or hasFloatToText or hasFloat32ToText;
     usesArena := usesStringAlloc or usesScratch or hasExtraCanvas or usesVmArenaBuiltins(calls);
-    needStrFromCstr := hasInputArgs or hasUnicodeHost or hasPosixHost or hasExtraCanvas or usesIntHelper(calls, "lt_c_utf8_decode_strict(");
+    needStrFromCstr := hasInputArgs or hasUnicodeHost or hasPosixHost or hasExtraCanvas or hasWasmAbi or usesIntHelper(calls, "lt_c_utf8_decode_strict(");
     needStrFromBuf := hasInput or hasUnicodeHost or usesStreamBuiltins(calls) or usesTimeBuiltins(calls) or usesCFileSoft(calls) or usesCUtf8Soft(calls) or usesCIoSoft(calls);
     usesBoxAlloc := usesIntHelper(calls, "lt_box_alloc(") or hasAnyRc;
-    usesHeap := hasAnyList or hasAnySoa or hasHoistedFns or hasFnTypes or hasInputArgs or usesBoxAlloc or usesIntHelper(calls, "calloc(");
-    usesRuntimeCtx := usesArena or usesHeap or needStrFromCstr or needStrFromBuf;
+    usesHeap := hasAnyList or hasAnySoa or hasHoistedFns or hasFnTypes or hasInputArgs or usesBoxAlloc or hasWasmAbi or usesIntHelper(calls, "calloc(");
+    usesRuntimeCtx := usesArena or usesHeap or needStrFromCstr or needStrFromBuf or hasWasmAbi;
     hasFloatNicheEnum := orderedHasFloatNicheEnum(orderedEntries, config);
-    needHostExit := hasFnCtxParams or hasFloatNicheEnum or usesAnyListBounds(calls, config) or usesIntDivision(calls) or usesStringConcat(calls) or usesIntArithmetic(calls) or usesUncheckedInt(calls) or usesUncheckedFloat(calls) or usesSimdArith(calls) or floatValues or hasUnreachable or hasExit or usesTextPrimitives(calls) or hasInput or hasAnyList or hasPosixHost or hasUnicodeHost or hasSoftBuiltins or hasHoistedFns or hasExtraCanvas or usesRuntimeCtx or usesIntHelper(calls, "calloc(");
+    needHostExit := hasFnCtxParams or hasFloatNicheEnum or usesAnyListBounds(calls, config) or usesIntDivision(calls) or usesStringConcat(calls) or usesIntArithmetic(calls) or usesUncheckedInt(calls) or usesUncheckedFloat(calls) or usesSimdArith(calls) or floatValues or hasUnreachable or hasExit or usesTextPrimitives(calls) or hasInput or hasAnyList or hasPosixHost or hasUnicodeHost or hasSoftBuiltins or hasHoistedFns or hasExtraCanvas or usesRuntimeCtx or wasmExterns.length() > 0 or usesIntHelper(calls, "calloc(");
     if hasPosixHost or usesRuntimeCtx {
         outLine("#if !defined(__wasm__)");
         outLine("#if defined(__APPLE__)");
@@ -11000,10 +11966,12 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     outLine("}");
     outLine("#if defined(__wasm32__) || defined(__wasm64__)");
     outLine("#define LT_WASM_IMPORT(name) __attribute__((import_module(\"env\"), import_name(name)))");
+    if wasmExterns.length() > 0 { outLine("#define LT_WASM_MOD_IMPORT(mod, name) __attribute__((import_module(mod), import_name(name)))"); }
     outLine("#define LT_WASI_IMPORT(name) __attribute__((import_module(\"wasi_snapshot_preview1\"), import_name(name)))");
     outLine("#define LT_WASM_EXPORT(name) __attribute__((export_name(name)))");
     outLine("#else");
     outLine("#define LT_WASM_IMPORT(name)");
+    if wasmExterns.length() > 0 { outLine("#define LT_WASM_MOD_IMPORT(mod, name)"); }
     outLine("#define LT_WASI_IMPORT(name)");
     outLine("#define LT_WASM_EXPORT(name)");
     outLine("#endif");
@@ -12049,6 +13017,13 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("void *lt_wasm_alloc(uint32_t size, uint32_t align) { (void)align; return lt_alloc((size_t)size); }");
         outLine("void lt_wasm_free(void *ptr, uint32_t size, uint32_t align) LT_WASM_EXPORT(\"lt_wasm_free\");");
         outLine("void lt_wasm_free(void *ptr, uint32_t size, uint32_t align) { (void)size; (void)align; lt_free(ptr); }");
+        if hasWasmAbi {
+            outLine("void *cabi_realloc(void *ptr, uint32_t old_size, uint32_t align, uint32_t new_size) LT_WASM_EXPORT(\"cabi_realloc\");");
+            outLine("void *cabi_realloc(void *ptr, uint32_t old_size, uint32_t align, uint32_t new_size) { (void)align; if (ptr == NULL) { return lt_alloc((size_t)new_size); } return lt_heap_realloc(ptr, (size_t)old_size, (size_t)new_size); }");
+            outLine("int64_t lt_wasm_live_bytes(void) LT_WASM_EXPORT(\"lt_wasm_live_bytes\");");
+            outLine("int64_t lt_wasm_live_bytes(void) { return lt_tl_ctx.live_bytes; }");
+            outLine("_Alignas(16) static uint8_t lt_wasm_ret_buf[128] __attribute__((unused));");
+        }
         outLine("#endif");
         outLine("typedef struct { int64_t rc; uint64_t payload_bytes; } lt_box_hdr;");
         outLine("_Static_assert(sizeof(lt_box_hdr) == 16, \"lt_box_hdr\");");
@@ -12292,7 +13267,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
                 outLine("LT_INLINE " + sTag + " " + fnNm + "(" + cT + " a, " + cT + " b) {");
                 if bitsStr == "64" {
                     if isU {
-                        outLine("#if defined(__SIZEOF_INT128__)");
+                        outLine("#if defined(__SIZEOF_INT128__) && !defined(__wasm__)");
                         outLine("    unsigned __int128 p = (unsigned __int128)a * (unsigned __int128)b;");
                         outLine("    return (" + sTag + "){ .f_lo = (uint64_t)p, .f_hi = (uint64_t)(p >> 64) };");
                         outLine("#else");
@@ -12303,7 +13278,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
                         outLine("    return (" + sTag + "){ .f_lo = a * b, .f_hi = hi };");
                         outLine("#endif");
                     } else {
-                        outLine("#if defined(__SIZEOF_INT128__)");
+                        outLine("#if defined(__SIZEOF_INT128__) && !defined(__wasm__)");
                         outLine("    __int128 p = (__int128)a * (__int128)b;");
                         outLine("    return (" + sTag + "){ .f_lo = (int64_t)(uint64_t)p, .f_hi = (int64_t)(p >> 64) };");
                         outLine("#else");
@@ -12357,6 +13332,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     emitCSoftBuiltinHelpers(calls, config);
     emitCExtraCanvasHelpers(calls, surfCanvasKind, texCanvasKind, colCanvasKind, ptCanvasKind, rcCanvasKind, inpCanvasKind, vitCanvasKind, bndCanvasKind);
     emitCVmArenaHelpers(calls);
+    wasmEmitExternItems(wasmExterns);
     if hasFunctions {
         if hasFnOutput { outLine("static int lt_io_status = 0;"); }
         mut emittedHoisted: Set<String>;
@@ -12507,6 +13483,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("int32_t lt_wasm_main(void) { return (int32_t)main(); }");
     }
     outLine("#endif");
+    wasmEmitExportItemsAndMeta(wasmExports, wasmExterns);
     cCompactEmit = prevCompact;
     cSourceMapMode = prevSourceMap;
 }

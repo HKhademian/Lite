@@ -6,6 +6,7 @@ proc := import "core/process";
 tb := import "core/text-builder";
 mdHtml := import "data/markdown-html";
 toolHost := import "./internal/tool-host";
+wasmBindgen := import "./wasm-bindgen";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -509,6 +510,17 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
             wasmOpt := findOnPath("wasm-opt");
             if wasmOpt =!= "" {
                 _wo := proc.run(wasmOpt, [effectiveCcOpt, "--enable-simd", "--enable-bulk-memory", "--enable-sign-ext", "--enable-mutable-globals", finalOut, "-o", finalOut], "", emptyEnv, true, "");
+            }
+        }
+        if opts.platform == TargetPlatform.Wasm and cText.ok {
+            abiJson := wasmBindgen.extractAbiJson(cText.text);
+            if abiJson =!= "" {
+                stem := if finalOut.endsWith(".wasm") { finalOut.slice(0, finalOut.length() - 5) } else { finalOut };
+                wasmBase := path.baseName(finalOut);
+                pkgBase := path.baseName(stem);
+                _js := fs.writeText(stem + ".js", wasmBindgen.generateJsGlue(abiJson, wasmBase));
+                _dts := fs.writeText(stem + ".d.ts", wasmBindgen.generateDts(abiJson));
+                _wit := fs.writeText(stem + ".wit", wasmBindgen.generateWit(abiJson, pkgBase));
             }
         }
         return BuildResult { ok = true, status = 0, outputPath = finalOut, error = "", stderr = "" };

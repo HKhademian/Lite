@@ -1854,3 +1854,77 @@ pub validateHostMarker := fn(source: String, afterTag: Int, prefix: String): Uni
         failAt(source, afterTag, prefix, "#host does not take arguments");
     }
 };
+
+decodeAttrStringArg := fn(source: String, pos: Int, prefix: String): (value: String, next: Int) {
+    size := source.length();
+    if pos >= size or source.at(pos) =!= "\"" {
+        failAt(source, pos, prefix, "expected string literal argument inside #export/#extern(...)");
+    }
+    var cur := pos + 1;
+    var out := "";
+    loop cur < size {
+        ch := source.at(cur);
+        if ch == "\"" {
+            return (value = out, next = skipTrivia(source, cur + 1, prefix));
+        }
+        if ch == "\\" {
+            cur = cur + 1;
+            if cur >= size { break; }
+            esc := source.at(cur);
+            if esc == "\"" { out = out + "\""; }
+            else if esc == "\\" { out = out + "\\"; }
+            else if esc == "n" { out = out + "\n"; }
+            else if esc == "t" { out = out + "\t"; }
+            else { out = out + esc; }
+            cur = cur + 1;
+        } else {
+            out = out + ch;
+            cur = cur + 1;
+        }
+    }
+    failAt(source, pos, prefix, "unterminated string literal in function attribute");
+    (value = "", next = pos)
+};
+
+/** Parses optional `#export[("name")]` or `#extern[("name") | ("mod", "name")]` function attribute. */
+pub probeWasmFnAttr := fn(source: String, position: Int, prefix: String): (kind: String, arg1: String, arg2: String, next: Int) {
+    size := source.length();
+    if position >= size or source.at(position) =!= "#" {
+        return (kind = "", arg1 = "", arg2 = "", next = position);
+    }
+    tagPos := skipTrivia(source, position + 1, prefix);
+    if tagPos >= size or not source.at(tagPos).isNameStart() {
+        return (kind = "", arg1 = "", arg2 = "", next = position);
+    }
+    tagEnd := source.skipName(tagPos);
+    tag := source.slice(tagPos, tagEnd);
+    if tag =!= "export" and tag =!= "extern" {
+        return (kind = "", arg1 = "", arg2 = "", next = position);
+    }
+    var cur := skipTrivia(source, tagEnd, prefix);
+    var arg1 := "";
+    var arg2 := "";
+    if cur < size and source.at(cur) == "(" {
+        cur = skipTrivia(source, cur + 1, prefix);
+        if cur >= size or source.at(cur) == ")" {
+            failAt(source, cur, prefix, "#" + tag + "(...) requires at least one string argument");
+        }
+        r1 := decodeAttrStringArg(source, cur, prefix);
+        arg1 = r1.value;
+        cur = r1.next;
+        if cur < size and source.at(cur) == "," {
+            if tag == "export" {
+                failAt(source, cur, prefix, "#export takes at most one string argument");
+            }
+            cur = skipTrivia(source, cur + 1, prefix);
+            r2 := decodeAttrStringArg(source, cur, prefix);
+            arg2 = r2.value;
+            cur = r2.next;
+        }
+        if cur >= size or source.at(cur) =!= ")" {
+            failAt(source, cur, prefix, "expected ) after #" + tag + " arguments");
+        }
+        cur = skipTrivia(source, cur + 1, prefix);
+    }
+    (kind = tag, =arg1, =arg2, next = cur)
+};

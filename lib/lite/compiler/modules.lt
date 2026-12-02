@@ -761,8 +761,12 @@ scanTopLevelTokens := fn(items: frontend.Items, seed: mut frontend.TokenBuckets)
             frontend.codeReachableTokensSet(item.code, mut seed);
         } else if item.kind == .EndScope or item.kind == .EndIf or item.kind == .EndLoop {
             if blockDepth > 0 { blockDepth = blockDepth - 1; }
+        } else if item.kind == .WasmExport {
+            if item.runtime =!= "" {
+                mut seed.add(item.runtime + "(");
+            }
         } else if not isPureDecl and item.kind =!= .Import and item.kind =!= .PublicFunction and
-        item.kind =!= .PublicTypeOp and
+        item.kind =!= .WasmExtern and item.kind =!= .PublicTypeOp and
         item.kind =!= .PublicValue and item.kind =!= .PublicType and item.kind =!= .PublicImpl and item.kind =!= .PublicTypeMember and item.kind =!= .PublicContext and item.kind =!= .Noop and item.kind =!= .SourceLoc and item.kind =!= .Comment {
             scanItemTokens(item, mut seed);
         }

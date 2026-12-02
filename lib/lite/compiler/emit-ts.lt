@@ -4450,6 +4450,7 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         }
         if tsSourceMapMode =!= .None and pendingLocLine > 0 and
         item.kind =!= .Import and item.kind =!= .PublicFunction and
+        item.kind =!= .WasmExport and item.kind =!= .WasmExtern and
         item.kind =!= .PublicTypeOp and
         item.kind =!= .PublicValue and item.kind =!= .PublicType and item.kind =!= .PublicImpl and item.kind =!= .PublicTypeMember and item.kind =!= .PublicContext and
         item.kind =!= .Noop and item.kind =!= .EndIf and
@@ -4470,6 +4471,32 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
             tsFunctionType(item.code) + " {");
             indent = indent + "    ";
             reportParameterReads(item.textValue, indent);
+        } else if item.kind == .WasmExport {
+            /* WASM export metadata handled by C/WASM backend. */
+        } else if item.kind == .WasmExtern {
+            colonIdx := item.name.indexOf(":", 0);
+            extMod := if colonIdx >= 0 { item.name.slice(0, colonIdx) } else { "env" };
+            extImp := if colonIdx >= 0 { item.name.slice(colonIdx + 1, item.name.length()) } else { item.name };
+            mut extArgNames: List<String> = [];
+            var eStart := 0;
+            if item.textValue =!= "" {
+                loop true {
+                    eSep := item.textValue.indexOf("|", eStart);
+                    eEnd := if eSep >= 0 { eSep } else { item.textValue.length() };
+                    eEntry := item.textValue.slice(eStart, eEnd);
+                    pNm := frontend.paramNameOf(eEntry);
+                    mut extArgNames.pushBack("lite_" + pNm);
+                    if eSep < 0 { break; }
+                    eStart = eSep + 1;
+                }
+            }
+            outLine(indent + "function " + item.runtime + "(" + tsParameterList(item.textValue) + "): " +
+            tsFunctionType(item.code) + " {");
+            outLine(indent + "    const lite$ext = ((globalThis as Record<string, unknown>).__liteExtern as Record<string, Record<string, (...args: unknown[]) => unknown>> | undefined)?.[" + tsLiteral.textLiteralCode(extMod) + "]?.[" + tsLiteral.textLiteralCode(extImp) + "];");
+            outLine(indent + "    if (typeof lite$ext !== \"function\") throw new Error(" + tsLiteral.textLiteralCode("ExternPanic: missing #extern " + extMod + ":" + extImp) + ");");
+            outLine(indent + "    return lite$ext(" + extArgNames.join(", ") + ") as " + tsFunctionType(item.code) + ";");
+            outLine(indent + "}");
+            outLine(indent + "void " + item.runtime + ";");
         } else if item.kind == .OptParamInit {
             tsOptTy := tsFunctionType(item.textValue);
             outLine(indent + "const " + item.runtime + ": " + tsOptTy + " = lite__opt_" + item.name + " !== undefined ? lite__opt_" + item.name + " : (" + item.code + ");");

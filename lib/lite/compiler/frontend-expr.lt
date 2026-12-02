@@ -1596,6 +1596,9 @@ parseFnLiteralExpr := fn(target: Target, source: String, nameStart: Int, afterKw
             if tagName == "host" {
                 syntax.failAt(source, cursor, prefix, "#host declarations are only allowed as top-level pub declarations in core/type/external/gfx host modules");
             }
+            if tagName == "export" or tagName == "extern" {
+                syntax.failAt(source, cursor, prefix, "#" + tagName + " declarations are only allowed on top-level non-generic functions");
+            }
             syntax.failAt(source, cursor, prefix, "unknown function attribute #" + tagName);
         }
     }

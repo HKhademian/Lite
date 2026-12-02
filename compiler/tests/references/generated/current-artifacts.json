@@ -1,7 +1,7 @@
 {
   "note": "Post-Phase 18 compiler source reorganization into lib/lite/compiler/. All 69 TS and C corpus artifact hashes and Phases 5–18 verified.",
   "recorded": "2026-12-02",
-  "sourceSha256": "28dbc9df4393d7e81877da59f96790381a7ba5d6555a930fc7aea036a6fa990f",
+  "sourceSha256": "0ecf6bc8a191f277a83b7c8f7481ec495e9f3add5bc8912b3bede116e9600772",
   "programCases": 69,
   "rejectedCases": 25,
   "artifacts": [
@@ -405,13 +405,13 @@
       "name": "overflow-multiply-large",
       "source": "001-011-overflow-multiply-large.lts",
       "ts": "sha256:d89280ce445755fabcf2a614245a6c7a89a382668116588e6afdf8f67e28b133",
-      "c": "sha256:0135dd23d25f82490bfe8a75b3b2ec7ba422571eb773abf84193afc349294a1a"
+      "c": "sha256:fcc3683f9b916da3abaa3f2da3f2f3d83bed0937122eb49598757ce1b1212471"
     },
     {
       "name": "overflow-multiply",
       "source": "001-011-overflow-multiply.lts",
       "ts": "sha256:2e57af65817c0041c2d13e0b42ce5ac4614bec96e95ba6eed769e4efb33c7e2c",
-      "c": "sha256:0dec0febe2e0cc981cde39979df36101c1c57046abe65dc56ab9be39192cf7d2"
+      "c": "sha256:54aad7b26884852f1a511bb1e9dc5e8978401a928161658765a86b0fcb5cc79f"
     },
     {
       "name": "overflow-subtract",
