@@ -15,6 +15,8 @@ v2Lmir := import "lite/compiler/v2/lmir";
 v2Lower := import "lite/compiler/v2/lower";
 v2Lsp := import "lite/compiler/v2/lsp";
 v2Wasm := import "lite/compiler/v2/emit-wasm";
+v2EmitC := import "lite/compiler/v2/emit-c";
+v2Pkg := import "lite/compiler/v2/pkg";
 { Bool } := import "type/bool";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
@@ -216,8 +218,8 @@ run := fn(rawArgs: List<String>): Unit {
         io.exit(2);
     }
 
-    if emitMode =!= "" and emitMode =!= "wat" and emitMode =!= "wasm" {
-        io.errorLine("lite check: unsupported --emit format \"" + emitMode + "\" (expected wat or wasm)");
+    if emitMode =!= "" and emitMode =!= "wat" and emitMode =!= "wasm" and emitMode =!= "c" and emitMode =!= "h" and emitMode =!= "lti" and emitMode =!= "wit" and emitMode =!= "pkg" {
+        io.errorLine("lite check: unsupported --emit format \"" + emitMode + "\" (expected wat, wasm, c, h, lti, wit, or pkg)");
         io.exit(2);
     }
 
@@ -320,6 +322,48 @@ run := fn(rawArgs: List<String>): Unit {
             if not wr.ok {
                 io.errorLine("lite check: " + wr.error);
                 io.exit(1);
+            }
+            io.exit(0);
+        }
+        if emitMode == "c" or emitMode == "h" or emitMode == "lti" or emitMode == "wit" or emitMode == "pkg" {
+            prof := if emitMode == "wit" or emitMode == "pkg" { v2Lower.wasm32Profile() } else { v2Lower.native64Profile() };
+            lm := v2Lower.lowerProject(mut sess, target, prof, true);
+            if not lm.ok {
+                io.errorLine(lm.error);
+                io.exit(2);
+            }
+            if emitMode == "pkg" {
+                outDir := if outFile =!= "" { outFile } else { "." };
+                pkgNm := path.stem(target);
+                p1 := v2Pkg.buildLmirPackage(lm, outDir, pkgNm);
+                if not p1.ok {
+                    io.errorLine("lite check: " + p1.error);
+                    io.exit(1);
+                }
+                p2 := v2Pkg.buildWasmLibrary(lm, outDir, pkgNm);
+                if not p2.ok {
+                    io.errorLine("lite check: " + p2.error);
+                    io.exit(1);
+                }
+                io.exit(0);
+            }
+            var emitted := "";
+            if emitMode == "c" {
+                cRes := v2EmitC.emitC(lm, false);
+                if not cRes.ok { io.errorLine(cRes.error); io.exit(2); }
+                emitted = cRes.code;
+            } else if emitMode == "h" {
+                emitted = v2EmitC.emitCHeader(lm);
+            } else if emitMode == "lti" {
+                emitted = v2Pkg.emitLtiHeader(lm);
+            } else {
+                emitted = v2Pkg.emitWitHeader(lm);
+            }
+            if outFile =!= "" {
+                wr := fs.writeText(outFile, emitted);
+                if not wr.ok { io.errorLine("lite check: " + wr.error); io.exit(1); }
+            } else {
+                io.output(emitted);
             }
             io.exit(0);
         }

@@ -1,0 +1,211 @@
+/** End-to-end verification of Step 3.2 Lean `LMIR -> C11` backend, precompiled library packaging, and C11 vs `.wasm` differential parity. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "../../../tools/src/internal/project";
+v2Check := import "../../../lib/lite/compiler/v2/check";
+v2Lower := import "../../../lib/lite/compiler/v2/lower";
+v2Wasm := import "../../../lib/lite/compiler/v2/emit-wasm";
+v2EmitC := import "../../../lib/lite/compiler/v2/emit-c";
+v2Pkg := import "../../../lib/lite/compiler/v2/pkg";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+_fmt := import "type/formattable";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+liteBin := path.join(root, "bin/lite");
+nodeBin := project.nodeExecPath();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+
+runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
+    tmpRes := fs.makeTempDir("lite-v2-cpkg-p-");
+    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+    outPath := path.join(tmpRes.path, "out");
+    errPath := path.join(tmpRes.path, "err");
+    res := proc.runBytes(exe, args, cwd, [], 60000, [], outPath, errPath);
+    test.check("runProc error: " + res.error, res.error == "");
+    outText := fs.readText(outPath).text;
+    errText := fs.readText(errPath).text;
+    _rm := fs.remove(tmpRes.path);
+    (status = res.status, stdout = outText, stderr = errText)
+};
+
+tmpRes := fs.makeTempDir("lite-v2-cpkg-ws-");
+test.check("makeTempDir ws: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+appPath := path.join(wsDir, "app.lts");
+appSrc := [
+    "pub Point := record {",
+    "    x: Int;",
+    "    y: Int;",
+    "};",
+    "Point.total := property: Int {",
+    "    get := fn(p: Self): Int { p.x + p.y };",
+    "};",
+    "pub Direction := enum {",
+    "    North;",
+    "    South;",
+    "    East;",
+    "    West;",
+    "};",
+    "hostMul2 := fn(v: Int): Int #extern(\"host\", \"mul2\");",
+    "pub add := fn(a: Int, b: Int): Int #export(\"add\") { a + b };",
+    "pub subNeg := fn(a: Int, b: Int): Int #export(\"subNeg\") { a - b };",
+    "pub addF := fn(a: Float, b: Float): Float #export(\"addF\") { a + b };",
+    "pub fib := fn(n: Int): Int #export(\"fib\") {",
+    "    if n <= 1 { return n; }",
+    "    fib(n - 1) + fib(n - 2)",
+    "};",
+    "pub fact := fn(n: Int): Int #export(\"fact\") {",
+    "    var acc := 1;",
+    "    var i := 2;",
+    "    loop i <= n {",
+    "        acc = acc * i;",
+    "        i = i + 1;",
+    "    }",
+    "    acc",
+    "};",
+    "pub sumOddsSkip := fn(limit: Int): Int #export(\"sumOddsSkip\") {",
+    "    var sum := 0;",
+    "    var i := 0;",
+    "    loop {",
+    "        i = i + 1;",
+    "        if i > limit { break; }",
+    "        if (i % 2) == 0 { continue; }",
+    "        sum = sum + i;",
+    "    }",
+    "    sum",
+    "};",
+    "pub maxIf := fn(a: Int, b: Int): Int #export(\"maxIf\") {",
+    "    if a > b { a } else { b }",
+    "};",
+    "pub pointTest := fn(px: Int, py: Int): Int #export(\"pointTest\") {",
+    "    var mut p := Point { x = px, y = py };",
+    "    p.x = p.x + 10;",
+    "    p.total - 10",
+    "};",
+    "pub dirScore := fn(kindIdx: Int): Int #export(\"dirScore\") {",
+    "    d: Direction = if kindIdx == 0 { .North } else { .South };",
+    "    match d {",
+    "        .North { 10 }",
+    "        .South { 20 }",
+    "        _ { 0 }",
+    "    }",
+    "};",
+    "pub greeting := fn(): String #export(\"greeting\") { \"hello c11+wasm\" };",
+    "pub callHostMul := fn(x: Int): Int #export(\"callHostMul\") { hostMul2(x) };",
+    ""
+].join("\n");
+test.check("write app.lts", fs.writeText(appPath, appSrc).ok);
+
+/* 1. Lower to native64 LMIR and emit strict ISO C11 static library (`libapp.a` + `app.h`) */
+var mut sessC := v2Check.newCheckSession(root);
+lmC := v2Lower.lowerProject(mut sessC, appPath, v2Lower.native64Profile(), true);
+test.check("lower native64 ok: " + lmC.error, lmC.ok);
+cRes := v2EmitC.emitC(lmC, true);
+test.check("emitC ok: " + cRes.error, cRes.ok);
+
+cFile := path.join(wsDir, "app.c");
+hFile := path.join(wsDir, "app.h");
+oFile := path.join(wsDir, "app.o");
+aFile := path.join(wsDir, "libapp.a");
+drvFile := path.join(wsDir, "driver.c");
+drvBin := path.join(wsDir, "driver");
+
+test.check("write app.c", fs.writeText(cFile, cRes.code).ok);
+test.check("write app.h", fs.writeText(hFile, cRes.header).ok);
+
+ccObj := runProc(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-c", cFile, "-o", oFile], wsDir);
+test.checkInt("strict C11 compile app.c (" + ccObj.stderr + ")", 0, ccObj.status);
+
+arRes := runProc("ar", ["rcs", aFile, oFile], wsDir);
+test.checkInt("ar libapp.a (" + arRes.stderr + ")", 0, arRes.status);
+
+drvSrc := [
+    "#include <stdio.h>",
+    "#include \"app.h\"",
+    "int64_t mul2(int64_t x) { return x * 2; }",
+    "int main(void) {",
+    "    lt_str g = greeting();",
+    "    printf(\"add=%lld\\n\", (long long)add(19, 23));",
+    "    printf(\"subNeg=%lld\\n\", (long long)subNeg(5, 12));",
+    "    printf(\"addF=%.2f\\n\", addF(1.5, 2.25));",
+    "    printf(\"fib=%lld\\n\", (long long)fib(10));",
+    "    printf(\"fact=%lld\\n\", (long long)fact(6));",
+    "    printf(\"sumOdds=%lld\\n\", (long long)sumOddsSkip(9));",
+    "    printf(\"maxIf=%lld,%lld\\n\", (long long)maxIf(17, 42), (long long)maxIf(99, 10));",
+    "    printf(\"pointTest=%lld\\n\", (long long)pointTest(10, 32));",
+    "    printf(\"dirScore=%lld,%lld\\n\", (long long)dirScore(0), (long long)dirScore(1));",
+    "    printf(\"greeting=%.*s\\n\", (int)g.len, g.ptr);",
+    "    printf(\"hostMul=%lld\\n\", (long long)callHostMul(7));",
+    "    return 0;",
+    "}",
+    ""
+].join("\n");
+test.check("write driver.c", fs.writeText(drvFile, drvSrc).ok);
+ccDrv := runProc(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", drvFile, aFile, "-o", drvBin], wsDir);
+test.checkInt("link driver against libapp.a (" + ccDrv.stderr + ")", 0, ccDrv.status);
+cRun := runProc(drvBin, [], wsDir);
+test.checkInt("run native C11 driver", 0, cRun.status);
+
+/* 2. Lower to wasm32 LMIR, emit `.wasm`, run in Node, and verify 100% differential parity with C11 */
+var mut sessW := v2Check.newCheckSession(root);
+lmW := v2Lower.lowerProject(mut sessW, appPath, v2Lower.wasm32Profile(), true);
+test.check("lower wasm32 ok: " + lmW.error, lmW.ok);
+wRes := v2Wasm.emitWasm(lmW);
+test.check("emitWasm ok: " + wRes.error, wRes.ok);
+wasmFile := path.join(wsDir, "app.wasm");
+wasmJs := path.join(wsDir, "run-wasm.mjs");
+test.check("write app.wasm", fs.writeBytes(wasmFile, wRes.bytes).ok);
+test.check("write run-wasm.mjs", fs.writeText(wasmJs, [
+    "import fs from 'node:fs';",
+    "const bytes = fs.readFileSync(process.argv[2]);",
+    "const { instance } = await WebAssembly.instantiate(bytes, { host: { mul2: (x) => x * 2n } });",
+    "const ex = instance.exports;",
+    "const [gPtr, gLen] = ex.greeting();",
+    "const gStr = new TextDecoder().decode(new Uint8Array(ex.memory.buffer, gPtr, gLen));",
+    "console.log('add=' + ex.add(19n, 23n));",
+    "console.log('subNeg=' + ex.subNeg(5n, 12n));",
+    "console.log('addF=' + ex.addF(1.5, 2.25).toFixed(2));",
+    "console.log('fib=' + ex.fib(10n));",
+    "console.log('fact=' + ex.fact(6n));",
+    "console.log('sumOdds=' + ex.sumOddsSkip(9n));",
+    "console.log('maxIf=' + ex.maxIf(17n, 42n) + ',' + ex.maxIf(99n, 10n));",
+    "console.log('pointTest=' + ex.pointTest(10n, 32n));",
+    "console.log('dirScore=' + ex.dirScore(0n) + ',' + ex.dirScore(1n));",
+    "console.log('greeting=' + gStr);",
+    "console.log('hostMul=' + ex.callHostMul(7n));",
+    ""
+].join("\n")).ok);
+wRun := runProc(nodeBin, [wasmJs, wasmFile], wsDir);
+test.checkInt("run wasm differential harness (" + wRun.stderr + ")", 0, wRun.status);
+test.checkText("Differential C11 libapp.a === Direct .wasm output", cRun.stdout, wRun.stdout);
+
+/* 3. Mode 1 (`.lmir` + interfaces) and Mode 2 (`.wasm` + interfaces) package distribution + CLI flags */
+pkgDir := path.join(wsDir, "dist-pkg");
+m1 := v2Pkg.buildLmirPackage(lmW, pkgDir, "apppkg");
+test.check("buildLmirPackage ok: " + m1.error, m1.ok);
+test.check("lmir file written", fs.kind(m1.lmirPath) == fs.FILE_KIND_FILE and fs.readText(m1.lmirPath).text.startsWith("LMIR_FORMAT_V2"));
+test.check("lti file written", fs.kind(m1.ltiPath) == fs.FILE_KIND_FILE and fs.readText(m1.ltiPath).text.contains("pub Point := record"));
+test.check("h file written", fs.kind(m1.hPath) == fs.FILE_KIND_FILE and fs.readText(m1.hPath).text.contains("LITE_GENERATED_H"));
+test.check("wit file written", fs.kind(m1.witPath) == fs.FILE_KIND_FILE and fs.readText(m1.witPath).text.contains("package lite:component;"));
+
+m2 := v2Pkg.buildWasmLibrary(lmW, pkgDir, "apppkg");
+test.check("buildWasmLibrary ok: " + m2.error, m2.ok);
+test.check("wasm lib written", fs.kind(m2.binPath) == fs.FILE_KIND_FILE);
+
+cliC := runProc(proc.execPath(), [liteBin, "check", "--frontend=v2", "--emit=c", appPath], root);
+test.checkInt("cli --emit=c exit: " + cliC.stderr, 0, cliC.status);
+test.check("cli --emit=c has greeting", cliC.stdout.contains("lt_str greeting("));
+
+cliWit := runProc(proc.execPath(), [liteBin, "check", "--frontend=v2", "--emit=wit", appPath], root);
+test.checkInt("cli --emit=wit exit: " + cliWit.stderr, 0, cliWit.status);
+test.check("cli --emit=wit has world", cliWit.stdout.contains("world module"));
+
+_rm := fs.remove(wsDir);
