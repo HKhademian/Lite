@@ -937,7 +937,7 @@ pub resolveFutureDecls := fn(target: Target, source: String, prefix: String, mod
                 } else if decl.kind == .FutureDestr {
                     openPos := syntax.parseDigits(decl.code, 0, decl.code.length());
                     rhsPos := syntax.parseDigits(decl.textValue, 0, decl.textValue.length());
-                    destrMutable := decl.runtime == ir.DeclBind.Var.value;
+                    destrMutable := decl.runtime == ir.declBindText(.Var);
                     inferred := tryInferRootExprKind(source, rhsPos, prefix, scopedAliases, functions, functionParams, locals, futureValues, "", 0, 24);
                     srcLen := source.length();
                     openDelim := if openPos < srcLen { source.at(openPos) } else { "" };
@@ -1111,7 +1111,7 @@ functionParams: List<String>, locals: List<Local>): List<Local> {
             afterNested := if parenDepth == 0 and nestedEnd >= 0 { syntax.skipTrivia(source, nestedEnd, prefix) } else { -1 };
             if afterNested >= 0 and afterNested < limit and source.startsWithAt(afterNested, ":=") {
                 rhsPos := syntax.skipTrivia(source, afterNested + 2, prefix);
-                mut decls.pushBack((kind = .FutureDestr, name = "", runtime = ir.DeclBind.Val.value, code = position.toText(),
+                mut decls.pushBack((kind = .FutureDestr, name = "", runtime = ir.declBindText(.Val), code = position.toText(),
                 intValue = position, textValue = rhsPos.toText()));
                 position = rhsPos;
             } else if nestedEnd >= 0 { position = nestedEnd; } else { position = position + 1; }
@@ -1123,7 +1123,7 @@ functionParams: List<String>, locals: List<Local>): List<Local> {
                 afterPat := if patEnd >= 0 { syntax.skipTrivia(source, patEnd, prefix) } else { -1 };
                 if afterPat >= 0 and afterPat < limit and source.startsWithAt(afterPat, ":=") {
                     rhsPos := syntax.skipTrivia(source, afterPat + 2, prefix);
-                    mut decls.pushBack((kind = .FutureDestr, name = "", runtime = ir.DeclBind.Val.value, code = position.toText(),
+                    mut decls.pushBack((kind = .FutureDestr, name = "", runtime = ir.declBindText(.Val), code = position.toText(),
                     intValue = position, textValue = rhsPos.toText()));
                     position = rhsPos;
                     continue;
@@ -1146,7 +1146,7 @@ functionParams: List<String>, locals: List<Local>): List<Local> {
                     afterParen := if patEnd >= 0 { syntax.skipTrivia(source, patEnd, prefix) } else { -1 };
                     if afterParen >= 0 and afterParen < limit and source.startsWithAt(afterParen, ":=") {
                         rhsPos := syntax.skipTrivia(source, afterParen + 2, prefix);
-                        mut decls.pushBack((kind = .FutureDestr, name = "", runtime = ir.DeclBind.Var.value, code = afterVar.toText(),
+                        mut decls.pushBack((kind = .FutureDestr, name = "", runtime = ir.declBindText(.Var), code = afterVar.toText(),
                         intValue = nameStart, textValue = rhsPos.toText()));
                         position = rhsPos;
                         continue;
@@ -1344,7 +1344,7 @@ pub collectModuleDecls := fn(target: Target, source: String, prefix: String, mod
                     if afterBrace >= 0 and source.startsWithAt(afterBrace, ":=") {
                         rhsPos := syntax.skipTrivia(source, afterBrace + 2, prefix);
                         if not source.wordAt(rhsPos, "import") {
-                            mut decls.pushBack((kind = .FutureDestr, name = "", runtime = ir.DeclBind.Val.value, code = position.toText(),
+                            mut decls.pushBack((kind = .FutureDestr, name = "", runtime = ir.declBindText(.Val), code = position.toText(),
                             intValue = position, textValue = rhsPos.toText()));
                         }
                         position = rhsPos;
@@ -1395,7 +1395,7 @@ pub collectModuleDecls := fn(target: Target, source: String, prefix: String, mod
                 afterPat := if patEnd >= 0 { syntax.skipTrivia(source, patEnd, prefix) } else { -1 };
                 if afterPat >= 0 and source.startsWithAt(afterPat, ":=") {
                     rhsPos := syntax.skipTrivia(source, afterPat + 2, prefix);
-                    mut decls.pushBack((kind = .FutureDestr, name = "", runtime = ir.DeclBind.Val.value, code = position.toText(),
+                    mut decls.pushBack((kind = .FutureDestr, name = "", runtime = ir.declBindText(.Val), code = position.toText(),
                     intValue = position, textValue = rhsPos.toText()));
                     position = rhsPos;
                     continue;
@@ -1463,7 +1463,7 @@ pub collectModuleDecls := fn(target: Target, source: String, prefix: String, mod
                     afterParen := if patEnd >= 0 { syntax.skipTrivia(source, patEnd, prefix) } else { -1 };
                     if afterParen >= 0 and source.startsWithAt(afterParen, ":=") {
                         rhsPos := syntax.skipTrivia(source, afterParen + 2, prefix);
-                        mut decls.pushBack((kind = .FutureDestr, name = "", runtime = ir.DeclBind.Var.value, code = afterVar.toText(),
+                        mut decls.pushBack((kind = .FutureDestr, name = "", runtime = ir.declBindText(.Var), code = afterVar.toText(),
                         intValue = nameStart, textValue = rhsPos.toText()));
                         position = rhsPos;
                         continue;

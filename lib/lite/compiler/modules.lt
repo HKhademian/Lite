@@ -1006,7 +1006,7 @@ resolveCoreModules := fn(target: Target, initialGraph: frontend.Items, projectRo
             if coreModuleNeedsReparse(target, modKey, reachable, compiledFns) {
                 importedExports := appendTransitiveTypeOps(graph, coreModuleExports(graph, modPath), modPath);
                 beforeCount := compiledFns.size();
-                builtinProvider.setActiveModuleContext(target.value, modPath, rootDirForGraph(graph), projectRoot, modKey, metaIdentities[index], true, metaSources[index], metaDisplays[index]);
+                builtinProvider.setActiveModuleContext(frontend.targetName(target), modPath, rootDirForGraph(graph), projectRoot, modKey, metaIdentities[index], true, metaSources[index], metaDisplays[index]);
                 reparsed := frontend.parseProgramWithModuleSelectiveSpecs(=target, source = metaSources[index],
                 prefix = metaDisplays[index], exports = importedExports, moduleKey = modKey,
                 moduleIdentity = metaIdentities[index], neededFns = reachable,
@@ -1261,7 +1261,7 @@ initialGraph: frontend.Items, projectRoot: String, cwd: String, builtinSpecs: Li
     }
 
     isCoreMod := not isRoot and frontend.isHostModuleIdentity(identity);
-    builtinProvider.setActiveModuleContext(target.value, path, rootDir, projectRoot, moduleKey, identity, true, source, display);
+    builtinProvider.setActiveModuleContext(frontend.targetName(target), path, rootDir, projectRoot, moduleKey, identity, true, source, display);
     localItems := if isCoreMod {
         frontend.parseProgramWithModuleSelectiveSpecs(=target, =source, prefix = display, exports = importedExports,
         =moduleKey, moduleIdentity = identity, neededFns = "|", skipSoftBuiltins = target == .Ts, =builtinSpecs)

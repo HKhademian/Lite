@@ -77,6 +77,7 @@ INIT_STATE_MAYBE := ir.INIT_STATE_MAYBE;
 BlockKind := alias ir.BlockKind;
 
 pub Target := alias ir.Target;
+pub targetName := fn(target: Target): String { ir.targetName(target) };
 
 pub BuiltinMode := alias ir.BuiltinMode;
 BuiltinRule := alias ir.BuiltinRule;

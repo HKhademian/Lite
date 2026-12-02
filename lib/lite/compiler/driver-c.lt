@@ -21,7 +21,7 @@ pub run := fn(args: List<String>): Unit {
         io.errorLine(flags.error);
         io.exit(2);
     }
-    optConfig := optCfg.parseOptConfig(args, frontend.Target.C.value);
+    optConfig := optCfg.parseOptConfig(args, frontend.targetName(.C));
     if not optConfig.ok {
         io.errorLine(optConfig.error);
         io.exit(2);

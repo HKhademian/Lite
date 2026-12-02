@@ -20707,7 +20707,7 @@ parsePostfixChain := fn(target: Target, source: String, exprStart: Int, initialL
                                 emittedValCode = emittedValCode.slice(20, emittedValCode.length() - 3);
                             }
                         } else if target == .C and backing == ir.VALUE_KIND_STRING {
-                            emittedValCode = "LT_STR(" + emittedValCode + ")";
+                            emittedValCode = cLiteral.strLiteralCode(syntax.parseText(.Ts, emittedValCode, 0, "").textValue);
                         }
                         left = ctx.withMarkers((kind = backing, code = emittedValCode, intValue = evInt, textValue = "", constant = evConst, next = labelEnd),
                         if inferMode { ctx.collectParsedMarkers("", left) } else { "" });
@@ -20726,7 +20726,7 @@ parsePostfixChain := fn(target: Target, source: String, exprStart: Int, initialL
                             } else if target == .C and numeric.isFloatKind(backing) and rawVal.startsWithAt(0, "Math.fround(Number(\"") and rawVal.length() > 23 {
                                 rawVal.slice(20, rawVal.length() - 3)
                             } else if target == .C and backing == ir.VALUE_KIND_STRING {
-                                "LT_STR(" + rawVal + ")"
+                                cLiteral.strLiteralCode(syntax.parseText(.Ts, rawVal, 0, "").textValue)
                             } else {
                                 rawVal
                             };

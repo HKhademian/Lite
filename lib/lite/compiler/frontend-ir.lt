@@ -290,6 +290,11 @@ pub Target := enum : String {
     C = "c";
 };
 
+/** Returns the lowercase backend name (`"ts"` or `"c"`) for `target`. */
+pub targetName := fn(target: Target): String {
+    if target == .Ts { "ts" } else { "c" }
+};
+
 /** Lexical declaration classification tag emitted during module declaration scanning. */
 pub DeclKind := enum : String {
     FutureDecl = "FutureDecl";
@@ -316,6 +321,11 @@ pub DeclBind := enum : String {
     Var = "var";
 };
 
+/** Returns `"val"` or `"var"` for a `DeclBind`. */
+pub declBindText := fn(bind: DeclBind): String {
+    if bind == .Var { "var" } else { "val" }
+};
+
 /** Internal declaration annotation/binding sub-tag stored in `Decl.textValue`. */
 pub DeclTag := enum : String {
     Ann = "ann";
@@ -339,13 +349,13 @@ pub declTagPrefix := fn(tag: DeclTag): String {
 };
 
 pub parseDeclTag := fn(tag: String): DeclTag {
-    if tag == DeclTag.Ann.value { .Ann }
-    else if tag == DeclTag.MutAnn.value { .MutAnn }
-    else if tag == DeclTag.VarAnn.value { .VarAnn }
-    else if tag == DeclTag.VarMutAnn.value { .VarMutAnn }
-    else if tag == DeclTag.VarVal.value { .VarVal }
-    else if tag == DeclTag.VarMut.value { .VarMut }
-    else if tag == DeclTag.MutVal.value { .MutVal }
+    if tag == "ann" { .Ann }
+    else if tag == "mutAnn" { .MutAnn }
+    else if tag == "varann" { .VarAnn }
+    else if tag == "varMutAnn" { .VarMutAnn }
+    else if tag == "varval" { .VarVal }
+    else if tag == "varmut" { .VarMut }
+    else if tag == "mutval" { .MutVal }
     else { .Val }
 };
 
