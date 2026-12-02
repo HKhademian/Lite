@@ -17,6 +17,7 @@ v2Lsp := import "lite/compiler/v2/lsp";
 v2Wasm := import "lite/compiler/v2/emit-wasm";
 v2EmitC := import "lite/compiler/v2/emit-c";
 v2Pkg := import "lite/compiler/v2/pkg";
+v2Lvm := import "lite/compiler/v2/lvm";
 { Bool } := import "type/bool";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
@@ -86,6 +87,9 @@ run := fn(rawArgs: List<String>): Unit {
     var dumpLmir := false;
     var emitMode := "";
     var outFile := "";
+    var runLvm := false;
+    var lvmFn := "main";
+    var lvmGas := 0;
     var targetProfile := "wasm32";
     loop args.length() > 0 {
         arg := mut args.popFront();
@@ -104,6 +108,20 @@ run := fn(rawArgs: List<String>): Unit {
             dumpAst = true;
         } else if arg == "--dump-lmir" {
             dumpLmir = true;
+        } else if arg == "--run-lvm" {
+            runLvm = true;
+        } else if arg.startsWithAt(0, "--lvm-fn=") {
+            lvmFn = arg.slice(9, arg.length());
+        } else if arg.startsWithAt(0, "--gas=") {
+            gasStr := arg.slice(6, arg.length());
+            var gAcc := 0;
+            var gi := 0;
+            loop gi < gasStr.length() {
+                ch := gasStr.at(gi);
+                if ch >= "0" and ch <= "9" { gAcc = gAcc * 10 + ch.digitValue(); }
+                gi += 1;
+            }
+            lvmGas = gAcc;
         } else if arg == "--emit" {
             if args.length() == 0 or args[0] == "--" {
                 io.errorLine("Usage: ./bin/lite check [--frontend=v2] [--emit wat|wasm] [-o FILE] file.lts");
@@ -218,12 +236,12 @@ run := fn(rawArgs: List<String>): Unit {
         io.exit(2);
     }
 
-    if emitMode =!= "" and emitMode =!= "wat" and emitMode =!= "wasm" and emitMode =!= "c" and emitMode =!= "h" and emitMode =!= "lti" and emitMode =!= "wit" and emitMode =!= "pkg" {
-        io.errorLine("lite check: unsupported --emit format \"" + emitMode + "\" (expected wat, wasm, c, h, lti, wit, or pkg)");
+    if emitMode =!= "" and emitMode =!= "wat" and emitMode =!= "wasm" and emitMode =!= "c" and emitMode =!= "h" and emitMode =!= "lti" and emitMode =!= "wit" and emitMode =!= "pkg" and emitMode =!= "lvm" {
+        io.errorLine("lite check: unsupported --emit format \"" + emitMode + "\" (expected wat, wasm, c, h, lti, wit, pkg, or lvm)");
         io.exit(2);
     }
 
-    if frontendMode == "v2" or dumpTokens or dumpAst or dumpLmir or emitMode =!= "" {
+    if frontendMode == "v2" or dumpTokens or dumpAst or dumpLmir or emitMode =!= "" or runLvm {
         if dumpTokens {
             var srcText := "";
             if readStdin {
@@ -323,6 +341,37 @@ run := fn(rawArgs: List<String>): Unit {
                 io.errorLine("lite check: " + wr.error);
                 io.exit(1);
             }
+            io.exit(0);
+        }
+        if emitMode == "lvm" or runLvm {
+            lm := v2Lower.lowerProject(mut sess, target, v2Lower.wasm32Profile(), true);
+            if not lm.ok {
+                io.errorLine(lm.error);
+                io.exit(2);
+            }
+            prog := v2Lvm.compileLmirToLvm(lm);
+            if not prog.ok {
+                io.errorLine(prog.error);
+                io.exit(2);
+            }
+            if emitMode == "lvm" {
+                bcText := v2Lvm.serializeLvm(prog);
+                if outFile =!= "" {
+                    wr := fs.writeText(outFile, bcText);
+                    if not wr.ok { io.errorLine("lite check: " + wr.error); io.exit(1); }
+                } else {
+                    io.output(bcText);
+                }
+                io.exit(0);
+            }
+            emptyBps: List<Int> = [];
+            _unusedBps := emptyBps;
+            runRes := v2Lvm.runLvm(prog, lvmFn, [], lvmGas, []);
+            if not runRes.ok {
+                io.errorLine("lvm: " + (if runRes.outOfGas { "out of gas" } else { runRes.error }));
+                io.exit(2);
+            }
+            io.outputLine(v2Lvm.formatLvmVal(runRes.value));
             io.exit(0);
         }
         if emitMode == "c" or emitMode == "h" or emitMode == "lti" or emitMode == "wit" or emitMode == "pkg" {
