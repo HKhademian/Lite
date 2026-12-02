@@ -1557,7 +1557,8 @@ parseExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor, minPrec: Int, allowBr
             grouped = false;
             continue;
         }
-        if (not braceClosed or m.exprs[leftId].kind == ast.ExprKind.Loop) and isSym(tok, ".") {
+        allowLoopDot := braceClosed and m.exprs[leftId].kind == ast.ExprKind.Loop and isSym(tok, ".") and (isNameTok(peekAt(m, st, 1), "collected") or isNameTok(peekAt(m, st, 1), "count") or isNameTok(peekAt(m, st, 1), "value"));
+        if (not braceClosed and isSym(tok, ".")) or allowLoopDot {
             _dot := advance(m, mut st);
             fTok := peek(m, st);
             if isAnyName(fTok) or fTok.kind == lexer.TokenKind.Int or fTok.kind == lexer.TokenKind.String {

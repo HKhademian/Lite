@@ -47,6 +47,9 @@ sanitizeIdent := fn(raw: String): String {
         } else if ch == "$" {
             mut out.append("_d_");
         } else {
+            cp := ch.codePointAt(0);
+            mut out.append("_u");
+            mut out.append(cp.toText());
             mut out.append("_");
         }
         i += 1;
@@ -178,7 +181,8 @@ emitCompositeTypeDefRec := fn(m: lmir.LmirModule, ti: Int, vis: mut List<Int>, b
         mut b.append(td.name);
         mut b.append(" */\n");
     } else if td.kind == .Simd or td.kind == .SimdBus {
-        mut b.append("typedef struct { int32_t v[4]; } lt_t_");
+        isF32 := td.kind == .Simd and td.elemTypeId >= 0 and td.elemTypeId < m.types.length() and m.types[td.elemTypeId].kind == .FloatBits;
+        mut b.append(if isF32 { "typedef struct { float v[4]; } lt_t_" } else { "typedef struct { int32_t v[4]; } lt_t_" });
         mut b.append(ti.toText());
         mut b.append("; /* ");
         mut b.append(td.name);
@@ -368,6 +372,11 @@ cBinaryOpSym := fn(op: String, intrNm: String): String {
         if op == "=!=" { return "!="; }
         if op == ":/" { return "/"; }
         if op == ":%" { return "%"; }
+        if op == "bitOr" { return "|"; }
+        if op == "bitAnd" { return "&"; }
+        if op == "bitXor" { return "^"; }
+        if op == "shl" { return "<<"; }
+        if op == "shr" or op == "shrU" { return ">>"; }
         return op;
     }
     if intrNm == "intAdd" or intrNm == "floatAdd" { return "+"; }
@@ -375,6 +384,11 @@ cBinaryOpSym := fn(op: String, intrNm: String): String {
     if intrNm == "intMul" or intrNm == "floatMul" { return "*"; }
     if intrNm == "intDiv" or intrNm == "floatDiv" { return "/"; }
     if intrNm == "intRem" { return "%"; }
+    if intrNm == "bitOr" { return "|"; }
+    if intrNm == "bitAnd" { return "&"; }
+    if intrNm == "bitXor" { return "^"; }
+    if intrNm == "shl" { return "<<"; }
+    if intrNm == "shr" or intrNm == "shrU" { return ">>"; }
     "+"
 };
 
@@ -439,6 +453,33 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                 a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
                 tyS := cTypeName(m, e.typeId);
                 res = "((" + tyS + "){.v = {(" + a0 + ").v[0] * (" + a1 + ").v[0], (" + a0 + ").v[1] * (" + a1 + ").v[1], (" + a0 + ").v[2] * (" + a1 + ").v[2], (" + a0 + ").v[3] * (" + a1 + ").v[3]}})";
+            } else if nm == "simdSplatF32" and e.argCount >= 1 {
+                a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
+                tyS := cTypeName(m, e.typeId);
+                res = "((" + tyS + "){.v = {(float)(" + a0 + "), (float)(" + a0 + "), (float)(" + a0 + "), (float)(" + a0 + ")}})";
+            } else if nm == "simdMakeF32x4" and e.argCount >= 4 {
+                a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
+                a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
+                a2 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 2], true);
+                a3 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 3], true);
+                tyS := cTypeName(m, e.typeId);
+                res = "((" + tyS + "){.v = {(float)(" + a0 + "), (float)(" + a1 + "), (float)(" + a2 + "), (float)(" + a3 + ")}})";
+            } else if nm == "simdFmaF32x4" and e.argCount >= 3 {
+                a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
+                a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
+                a2 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 2], true);
+                tyS := cTypeName(m, e.typeId);
+                res = "((" + tyS + "){.v = {(" + a0 + ").v[0] * (" + a1 + ").v[0] + (" + a2 + ").v[0], (" + a0 + ").v[1] * (" + a1 + ").v[1] + (" + a2 + ").v[1], (" + a0 + ").v[2] * (" + a1 + ").v[2] + (" + a2 + ").v[2], (" + a0 + ").v[3] * (" + a1 + ").v[3] + (" + a2 + ").v[3]}})";
+            } else if nm == "simdExtractF32" and e.argCount >= 2 {
+                a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
+                lId := m.childIds[e.argStart + 1];
+                if lId >= 0 and m.exprs[lId].kind == .IntConst {
+                    lIdx := m.exprs[lId].intVal % 4;
+                    res = "((float)((" + a0 + ").v[" + lIdx.toText() + "]))";
+                } else {
+                    ls := self(m, fnSymByName, fnIdx, lId, true);
+                    res = "((float)((" + a0 + ").v[(" + ls + ") & 3]))";
+                }
             } else if (nm == "simdExtractI32" or nm == "simdExtractLane") and e.argCount >= 2 {
                 a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
                 lId := m.childIds[e.argStart + 1];
@@ -558,12 +599,25 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                 res = "((void)(" + lhsS + "))";
             } else {
                 lhsTy := if e.lhsId >= 0 and e.lhsId < m.exprs.length() { m.exprs[e.lhsId].typeId } else { -1 };
-                dstIsPtr := dstS == "void *";
-                lhsIsPtr := lhsTy >= 0 and lhsTy < m.types.length() and (m.types[lhsTy].kind == .RawPtr or m.types[lhsTy].kind == .Any);
-                if dstIsPtr =!= lhsIsPtr {
-                    res = "((" + dstS + ")(intptr_t)(" + lhsS + "))";
+                dstComp := e.typeId >= 0 and e.typeId < m.types.length() and (m.types[e.typeId].kind == .Record or m.types[e.typeId].kind == .Array or m.types[e.typeId].kind == .Tuple or m.types[e.typeId].kind == .Simd or m.types[e.typeId].kind == .SimdBus or m.types[e.typeId].kind == .Union or m.types[e.typeId].kind == .Option or m.types[e.typeId].kind == .Fallible);
+                lhsComp := lhsTy >= 0 and lhsTy < m.types.length() and (m.types[lhsTy].kind == .Record or m.types[lhsTy].kind == .Array or m.types[lhsTy].kind == .Tuple or m.types[lhsTy].kind == .Simd or m.types[lhsTy].kind == .SimdBus or m.types[lhsTy].kind == .Union or m.types[lhsTy].kind == .Option or m.types[lhsTy].kind == .Fallible);
+                if lhsTy >= 0 and lhsTy == e.typeId {
+                    res = "(" + lhsS + ")";
+                } else if dstComp and lhsComp {
+                    srcS := cTypeName(m, lhsTy);
+                    if srcS == dstS {
+                        res = "(" + lhsS + ")";
+                    } else {
+                        res = "((union { " + srcS + " s; " + dstS + " d; }){ .s = (" + lhsS + ") }).d";
+                    }
                 } else {
-                    res = "((" + dstS + ")(" + lhsS + "))";
+                    dstIsPtr := dstS == "void *";
+                    lhsIsPtr := lhsTy >= 0 and lhsTy < m.types.length() and (m.types[lhsTy].kind == .RawPtr or m.types[lhsTy].kind == .Any);
+                    if dstIsPtr =!= lhsIsPtr {
+                        res = "((" + dstS + ")(intptr_t)(" + lhsS + "))";
+                    } else {
+                        res = "((" + dstS + ")(" + lhsS + "))";
+                    }
                 }
             }
         }
@@ -962,6 +1016,57 @@ emitCTimeHost := fn(b: mut tb.TextBuilder): Unit {
     mut b.append("static lt_str LT_UNUSED time_local_date(void) { time_t t = time(NULL); struct tm tm_val; if (!localtime_r(&t, &tm_val)) return (lt_str){ \"1970-01-01\", 10 }; char *p = (char *)lt_alloc(16u); if (!p) return (lt_str){ \"1970-01-01\", 10 }; int n = snprintf(p, 16u, \"%04d-%02d-%02d\", tm_val.tm_year + 1900, tm_val.tm_mon + 1, tm_val.tm_mday); return (lt_str){ p, (int64_t)(n > 0 ? n : 0) }; }\n");
 };
 
+emitCSurfaceHost := fn(b: mut tb.TextBuilder): Unit {
+    mut b.append("static int64_t LT_UNUSED surf_open(lt_str t, int64_t w, int64_t h) { (void)t; (void)w; (void)h; return 1; }\n");
+    mut b.append("static int64_t LT_UNUSED tex_create(int64_t w, int64_t h) { (void)w; (void)h; return 1; }\n");
+    mut b.append("static bool LT_UNUSED surf_poll_open(int64_t h) { (void)h; return false; }\n");
+    mut b.append("static bool LT_UNUSED surf_capture(int64_t h, lt_str p) { (void)h; (void)p; return false; }\n");
+    mut b.append("static void LT_UNUSED surf_noop(int64_t h) { (void)h; }\n");
+    mut b.append("static bool LT_UNUSED surf_bool_false(int64_t h) { (void)h; return false; }\n");
+    mut b.append("static double LT_UNUSED surf_f64_zero(int64_t h) { (void)h; return 0.0; }\n");
+    mut b.append("static int64_t LT_UNUSED surf_scratch_mark(void) { return 0; }\n");
+    mut b.append("static void LT_UNUSED surf_scratch_rewind(int64_t mk) { (void)mk; }\n");
+};
+
+emitCVmArenaHost := fn(b: mut tb.TextBuilder): Unit {
+    mut b.append("typedef struct { uint8_t *buf; int64_t cap; bool used; } lt_vm_arena_slot;\n");
+    mut b.append("static lt_vm_arena_slot lt_vm_arenas[64] LT_UNUSED;\n");
+    mut b.append("static int64_t LT_UNUSED vm_arena_create(int64_t cap) {\n");
+    mut b.append("    if (cap <= 0) return 0;\n");
+    mut b.append("    for (int64_t i = 1; i < 64; i++) {\n");
+    mut b.append("        if (!lt_vm_arenas[i].used) {\n");
+    mut b.append("            uint8_t *p = (uint8_t *)calloc((size_t)cap, 1u);\n");
+    mut b.append("            if (!p) return 0;\n");
+    mut b.append("            lt_vm_arenas[i].buf = p; lt_vm_arenas[i].cap = cap; lt_vm_arenas[i].used = true;\n");
+    mut b.append("            return i;\n");
+    mut b.append("        }\n");
+    mut b.append("    }\n");
+    mut b.append("    return 0;\n");
+    mut b.append("}\n");
+    mut b.append("static bool LT_UNUSED vm_arena_write_byte(int64_t h, int64_t off, int64_t val) {\n");
+    mut b.append("    if (h < 1 || h >= 64 || !lt_vm_arenas[h].used || off < 0 || off >= lt_vm_arenas[h].cap) return false;\n");
+    mut b.append("    lt_vm_arenas[h].buf[off] = (uint8_t)(val & 255); return true;\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED vm_arena_read_byte(int64_t h, int64_t off) {\n");
+    mut b.append("    if (h < 1 || h >= 64 || !lt_vm_arenas[h].used || off < 0 || off >= lt_vm_arenas[h].cap) return -1;\n");
+    mut b.append("    return (int64_t)lt_vm_arenas[h].buf[off];\n");
+    mut b.append("}\n");
+    mut b.append("static bool LT_UNUSED vm_arena_write_i32(int64_t h, int64_t off, int64_t val) {\n");
+    mut b.append("    if (h < 1 || h >= 64 || !lt_vm_arenas[h].used || off < 0 || off + 4 > lt_vm_arenas[h].cap) return false;\n");
+    mut b.append("    uint32_t u = (uint32_t)(int32_t)val; memcpy(lt_vm_arenas[h].buf + off, &u, 4u); return true;\n");
+    mut b.append("}\n");
+    mut b.append("static int64_t LT_UNUSED vm_arena_read_i32(int64_t h, int64_t off) {\n");
+    mut b.append("    if (h < 1 || h >= 64 || !lt_vm_arenas[h].used || off < 0 || off + 4 > lt_vm_arenas[h].cap) return 0;\n");
+    mut b.append("    uint32_t u = 0; memcpy(&u, lt_vm_arenas[h].buf + off, 4u); return (int64_t)(int32_t)u;\n");
+    mut b.append("}\n");
+    mut b.append("static void LT_UNUSED vm_arena_reset(int64_t h) {\n");
+    mut b.append("    if (h >= 1 && h < 64 && lt_vm_arenas[h].used && lt_vm_arenas[h].buf) memset(lt_vm_arenas[h].buf, 0, (size_t)lt_vm_arenas[h].cap);\n");
+    mut b.append("}\n");
+    mut b.append("static void LT_UNUSED vm_arena_destroy(int64_t h) {\n");
+    mut b.append("    if (h >= 1 && h < 64 && lt_vm_arenas[h].used) { free(lt_vm_arenas[h].buf); lt_vm_arenas[h].buf = NULL; lt_vm_arenas[h].cap = 0; lt_vm_arenas[h].used = false; }\n");
+    mut b.append("}\n");
+};
+
 emitCPoolHost := fn(b: mut tb.TextBuilder): Unit {
     mut b.append("static int64_t LT_UNUSED pool_cpu_count(void) { long n = sysconf(_SC_NPROCESSORS_ONLN); return n > 0 ? (int64_t)n : 1; }\n");
     mut b.append("static void LT_UNUSED lt_pool_buf_append(uint8_t **buf, size_t *len, size_t *cap, const void *data, size_t n) {\n");
@@ -1187,6 +1292,8 @@ pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
     var needTime := false;
     var needSha256 := false;
     var needPool := false;
+    var needSurface := false;
+    var needVmArena := false;
     mut usedTypedLists: List<Int> = [];
     loop m.fns as f {
         if f.isExtern and f.externMod == "lite_host" {
@@ -1202,6 +1309,12 @@ pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
             }
             if f.externName.startsWith("pool_") {
                 needPool = true;
+            }
+            if f.externName.startsWith("surf_") or f.externName.startsWith("tex_") {
+                needSurface = true;
+            }
+            if f.externName.startsWith("vm_arena_") {
+                needVmArena = true;
             }
             tid := parseTypedListId(f.externName);
             if tid >= 0 and not usedTypedLists.contains(tid) {
@@ -1513,6 +1626,8 @@ pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
         if needPosix { emitCPosixFsHost(mut b); }
         if needSha256 { emitCSha256Host(mut b, needPosix); }
         if needPool { emitCPoolHost(mut b); }
+        if needSurface { emitCSurfaceHost(mut b); }
+        if needVmArena { emitCVmArenaHost(mut b); }
         mut b.append("\n");
     }
 

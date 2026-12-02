@@ -899,6 +899,51 @@ export async function runCompilerWasm(wasmSource, host) {
     set_i64_size(h) { const s = getHandle(h, null); return BigInt(s ? s.size : 0); },
     set_i64_clear(h) { const s = getHandle(h, null); if (s) s.clear(); },
     set_i64_keys(h) { const s = getHandle(h, null); return allocHandle(s ? Array.from(s.values()) : []); },
+    surf_open() { return 1n; },
+    tex_create() { return 1n; },
+    surf_poll_open() { return 0; },
+    surf_capture() { return 0; },
+    surf_noop() {},
+    surf_bool_false() { return 0; },
+    surf_f64_zero() { return 0; },
+    surf_scratch_mark() { return 0n; },
+    surf_scratch_rewind() {},
+    vm_arena_create(cap) {
+      const n = Number(cap);
+      if (!(n > 0)) return 0n;
+      return allocHandle(new Uint8Array(n));
+    },
+    vm_arena_write_byte(h, off, val) {
+      const buf = getHandle(h, null);
+      const o = Number(off);
+      if (!buf || o < 0 || o >= buf.length) return 0;
+      buf[o] = Number(val) & 0xff;
+      return 1;
+    },
+    vm_arena_read_byte(h, off) {
+      const buf = getHandle(h, null);
+      const o = Number(off);
+      if (!buf || o < 0 || o >= buf.length) return -1n;
+      return BigInt(buf[o]);
+    },
+    vm_arena_write_i32(h, off, val) {
+      const buf = getHandle(h, null);
+      const o = Number(off);
+      if (!buf || o < 0 || o + 4 > buf.length) return 0;
+      new DataView(buf.buffer, buf.byteOffset, buf.byteLength).setInt32(o, Number(val) | 0, true);
+      return 1;
+    },
+    vm_arena_read_i32(h, off) {
+      const buf = getHandle(h, null);
+      const o = Number(off);
+      if (!buf || o < 0 || o + 4 > buf.length) return 0n;
+      return BigInt(new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getInt32(o, true));
+    },
+    vm_arena_reset(h) {
+      const buf = getHandle(h, null);
+      if (buf) buf.fill(0);
+    },
+    vm_arena_destroy() {},
   };
 
   const mod = wasmSource instanceof WebAssembly.Module ? wasmSource : await WebAssembly.compile(wasmSource);
