@@ -438,7 +438,7 @@ parseTypeArgItem := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
     }
     /* Support simple arithmetic expressions in dependent sizes like `N * T.bitSize` */
     if tok.kind == lexer.TokenKind.Name and (isSym(peekAt(m, st, 1), "*") or isSym(peekAt(m, st, 1), "/") or isSym(peekAt(m, st, 1), "+") or isSym(peekAt(m, st, 1), "-")) {
-        eId := parseExpr(mut m, mut st, 0, false);
+        eId := parseExpr(mut m, mut st, 9, false);
         mut tn := makeType(.LiteralInt, tokIdx);
         tn.name = "<expr>";
         tn.targetId = eId;
@@ -1419,6 +1419,8 @@ parseFnExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
     node.paramCount = pSpan.count;
     node.childStart = tpSpan.start;
     node.childCount = tpSpan.count;
+    node.armStart = _fnAttrs.start;
+    node.armCount = _fnAttrs.count;
     node.endTokIdx = st.idx - 1;
     ast.pushExpr(mut m, node)
 };
@@ -2212,7 +2214,7 @@ parseDeclAfterColonEq := fn(m: mut ast.ModuleAst, st: mut ParseCursor, dIdx: Int
 
     initId := parseExpr(mut m, mut st, 0, true);
     /* Optional trailing attributes e.g. #host / #export(...) */
-    aSpan := if isSym(peek(m, st), "#") { parseAttrs(mut m, mut st) } else { emptySpan() };
+    var aSpan := if isSym(peek(m, st), "#") { parseAttrs(mut m, mut st) } else { emptySpan() };
     kind: ast.DeclKind = if ownerType =!= "" {
         .TypeMember
     } else if m.exprs[initId].kind == ast.ExprKind.FnLit or m.exprs[initId].kind == ast.ExprKind.Lambda {
@@ -2222,6 +2224,9 @@ parseDeclAfterColonEq := fn(m: mut ast.ModuleAst, st: mut ParseCursor, dIdx: Int
     } else {
         .Value
     };
+    if aSpan.count == 0 and m.exprs[initId].kind == ast.ExprKind.FnLit and m.exprs[initId].armCount > 0 {
+        aSpan = (start = m.exprs[initId].armStart, count = m.exprs[initId].armCount);
+    }
     mut d := makeDecl(kind, dIdx);
     d.name = declName;
     d.ownerType = ownerType;
@@ -2241,10 +2246,11 @@ parseDeclAfterColonEq := fn(m: mut ast.ModuleAst, st: mut ParseCursor, dIdx: Int
     ast.pushDecl(mut m, d)
 };
 
-/** Parses `[var] [mut] name: Type [:= expr | = expr | = ?]` explicit typed declaration. */
+/** Parses `[var] [mut] name: Type [:= expr | = expr | = ?] [#attrs]` explicit typed declaration. */
 parseTypedDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, dIdx: Int, name: String, ownerType: String, isPub: Bool, isVar: Bool, isMut: Bool): Int {
     _c := expectSym(m, mut st, ":");
     tyId := parseTypeExpr(mut m, mut st);
+    var aSpan := if isSym(peek(m, st), "#") { parseAttrs(mut m, mut st) } else { emptySpan() };
     var initId := -1;
     var isUninit := false;
     if isSym(peek(m, st), ":=") {
@@ -2259,6 +2265,9 @@ parseTypedDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, dIdx: Int, name:
             initId = parseExpr(mut m, mut st, 0, true);
         }
     }
+    if isSym(peek(m, st), "#") {
+        aSpan = parseAttrs(mut m, mut st);
+    }
     mut d := makeDecl(if ownerType =!= "" { .TypeMember } else if isVar { .Var } else { .Value }, dIdx);
     d.name = name;
     d.ownerType = ownerType;
@@ -2268,6 +2277,8 @@ parseTypedDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, dIdx: Int, name:
     d.isUninit = isUninit;
     d.typeId = tyId;
     d.initExprId = initId;
+    d.attrStart = aSpan.start;
+    d.attrCount = aSpan.count;
     d.endTokIdx = st.idx - 1;
     ast.pushDecl(mut m, d)
 };

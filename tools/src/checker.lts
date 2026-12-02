@@ -11,6 +11,8 @@ query := import "lite/compiler/query";
 v2Lex := import "lite/compiler/v2/lexer";
 v2Parse := import "lite/compiler/v2/parser";
 v2Check := import "lite/compiler/v2/check";
+v2Lmir := import "lite/compiler/v2/lmir";
+v2Lower := import "lite/compiler/v2/lower";
 { Bool } := import "type/bool";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
@@ -63,6 +65,8 @@ run := fn(rawArgs: List<String>): Unit {
     var frontendMode := "v1";
     var dumpTokens := false;
     var dumpAst := false;
+    var dumpLmir := false;
+    var targetProfile := "wasm32";
     loop args.length() > 0 {
         arg := mut args.popFront();
         if arg == "--" {
@@ -76,6 +80,10 @@ run := fn(rawArgs: List<String>): Unit {
             dumpTokens = true;
         } else if arg == "--dump-ast" {
             dumpAst = true;
+        } else if arg == "--dump-lmir" {
+            dumpLmir = true;
+        } else if arg.startsWithAt(0, "--target-profile=") {
+            targetProfile = arg.slice(17, arg.length());
         } else if arg == "--frontend" {
             if args.length() == 0 or args[0] == "--" {
                 io.errorLine("Usage: ./bin/lite check [--frontend=v1|v2] [--dump-tokens|--dump-ast] file.lts");
@@ -138,7 +146,7 @@ run := fn(rawArgs: List<String>): Unit {
         io.exit(2);
     }
 
-    if frontendMode == "v2" or dumpTokens or dumpAst {
+    if frontendMode == "v2" or dumpTokens or dumpAst or dumpLmir {
         if dumpTokens {
             var srcText := "";
             if readStdin {
@@ -178,6 +186,12 @@ run := fn(rawArgs: List<String>): Unit {
             srcRead := fs.readText(target);
             io.errorLine("lite check: " + srcRead.error);
             io.exit(1);
+        }
+        if dumpLmir {
+            prof := if targetProfile == "native64" { v2Lower.native64Profile() } else { v2Lower.wasm32Profile() };
+            lm := v2Lower.lowerProject(mut sess, target, prof, true);
+            io.output(v2Lmir.dumpLmir(lm));
+            io.exit(if lm.ok { 0 } else { 2 });
         }
         res := v2Check.checkProject(mut sess, target, v2Check.CheckMode.ActiveAll);
         if not res.ok {

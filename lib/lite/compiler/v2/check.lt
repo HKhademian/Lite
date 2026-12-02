@@ -354,7 +354,7 @@ pub setVirtualFile := fn(sess: mut CheckSession, filePath: String, content: Stri
     mut sess.virtualFiles.set(norm, content);
 };
 
-normalizeVirtualPath := fn(p: String): String {
+pub normalizeVirtualPath := fn(p: String): String {
     if p == "" { return ""; }
     var res := p;
     if res.startsWith("./") { res = res.slice(2, res.length()); }
@@ -408,7 +408,7 @@ hasModule := fn(sess: CheckSession, modPath: String): Bool {
     sess.moduleIdxByPath.has(modPath)
 };
 
-getModule := fn(sess: CheckSession, modPath: String): ast.ModuleAst {
+pub getModule := fn(sess: CheckSession, modPath: String): ast.ModuleAst {
     sess.loadedAsts[sess.moduleIdxByPath[modPath]]
 };
 
@@ -779,6 +779,35 @@ ensureModuleLoaded := fn(sess: mut CheckSession, rawPath: String): (ok: Bool, mo
 isExternalStdlibPath := fn(sess: CheckSession, modPath: String): Bool {
     if sess.activeModules.has(modPath) { return false; }
     modPath.startsWith("lib/") or modPath.contains("/lib/")
+};
+
+/** True when `modPath` lives inside the compiler-trusted `lib/internal/` directory. */
+isInternalModulePath := fn(modPath: String): Bool {
+    modPath.startsWith("lib/internal/") or modPath.contains("/lib/internal/")
+};
+
+/** True when `modPath` is permitted to import `lib/internal/` `#intrinsic` modules. */
+isTrustedStdlibCaller := fn(modPath: String): Bool {
+    modPath.startsWith("lib/type/") or modPath.contains("/lib/type/") or
+    modPath.startsWith("lib/core/") or modPath.contains("/lib/core/") or
+    isInternalModulePath(modPath)
+};
+
+/** True when declaration `d` carries attribute `#attrName`. */
+declHasAttr := fn(m: ast.ModuleAst, d: ast.DeclNode, attrName: String): Bool {
+    var ai := 0;
+    loop ai < d.attrCount {
+        if m.attrs[d.attrStart + ai].name == attrName { return true; }
+        ai = ai + 1;
+    }
+    if d.tokIdx >= 0 and d.endTokIdx >= d.tokIdx and d.endTokIdx < m.tokens.length() {
+        var ti := d.tokIdx;
+        loop ti + 1 <= d.endTokIdx {
+            if m.tokens[ti].text == "#" and m.tokens[ti + 1].text == attrName { return true; }
+            ti = ti + 1;
+        }
+    }
+    false
 };
 
 /** Builds key `"modPath#declId"` for per-declaration demand tracking. */
@@ -1169,6 +1198,11 @@ ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: Int, s
     d := m.decls[declId];
     loc := tokLoc(m, d.tokIdx);
 
+    if declHasAttr(m, d, "intrinsic") and not isInternalModulePath(modPath) {
+        setError(mut sess, modPath, loc.line, loc.column, "#intrinsic is restricted to lib/internal/* modules");
+        return TY_ERROR;
+    }
+
     if hasDeclEntry(sess, key) {
         entry := getDeclEntry(sess, key);
         if d.kind == ast.DeclKind.Record and sess.resolvingLayouts.has(modPath + "#" + d.name) {
@@ -1400,6 +1434,10 @@ ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: Int, s
             setError(mut sess, modPath, loc.line, loc.column, "cannot find imported module \"" + d.specifier + "\"");
             return TY_ERROR;
         }
+        if isInternalModulePath(impRes.modPath) and not isTrustedStdlibCaller(modPath) {
+            setError(mut sess, modPath, loc.line, loc.column, "internal/* #intrinsic modules may only be imported by lib/type/* or lib/core/*");
+            return TY_ERROR;
+        }
         _ld := ensureModuleLoaded(mut sess, impRes.modPath);
         resultTy = pushTy(mut sess, TyDesc {
             kind = .Module, name = d.specifier, modulePath = impRes.modPath, declId = declId,
@@ -1410,6 +1448,10 @@ ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: Int, s
         impRes := resolveImportTarget(sess, modPath, d.specifier);
         if not impRes.ok {
             setError(mut sess, modPath, loc.line, loc.column, "cannot find imported module \"" + d.specifier + "\"");
+            return TY_ERROR;
+        }
+        if isInternalModulePath(impRes.modPath) and not isTrustedStdlibCaller(modPath) {
+            setError(mut sess, modPath, loc.line, loc.column, "internal/* #intrinsic modules may only be imported by lib/type/* or lib/core/*");
             return TY_ERROR;
         }
         _ld := ensureModuleLoaded(mut sess, impRes.modPath);
@@ -1670,7 +1712,7 @@ checkStmt := fn(sess: mut CheckSession, modPath: String, stmtId: Int, retExpecte
         .Decl {
             d := m.decls[st.declId];
             dLoc := tokLoc(m, d.tokIdx);
-            if d.name =!= "" {
+            if d.name =!= "" and d.name =!= "_" {
                 /* Reject duplicate binding in the exact same block depth */
                 loop locals as existing {
                     if existing.depth == depth and existing.name == d.name {
@@ -1755,6 +1797,13 @@ checkExpr := fn(sess: mut CheckSession, modPath: String, exprId: Int, expectedTy
                 }
                 return ensureDeclResolved(mut sess, sym.targetMod, sym.targetDeclId, true);
             }
+            if e.text == "Int" { return TY_INT; }
+            if e.text == "Float" { return TY_FLOAT; }
+            if e.text == "String" { return TY_STRING; }
+            if e.text == "Bool" { return TY_BOOL; }
+            if e.text == "Unit" { return TY_UNIT; }
+            if e.text == "TARGET_PTR_BITS" or e.text == "TARGET_SIMD_BITS" { return TY_INT; }
+            if e.text == "TARGET_OS" or e.text == "TARGET_ARCH" { return TY_STRING; }
             if e.text == "Self" and selfTyId >= 0 { return selfTyId; }
             if e.text == "true" or e.text == "false" { return TY_BOOL; }
             setError(mut sess, modPath, loc.line, loc.column, "unknown value " + e.text);
@@ -1926,6 +1975,10 @@ checkExpr := fn(sess: mut CheckSession, modPath: String, exprId: Int, expectedTy
                 }
             }
 
+            /* Compiler layout metadata properties (`T.bitSize`, `T.byteSize`, `T.byteAlign`) */
+            if e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign" {
+                return TY_INT;
+            }
             /* Check computed property instance read `x.prop` -> `Type.prop.get(x)` */
             mem := lookupTypeOwnedMember(mut sess, modPath, recvTy, e.text);
             if mem.found and mem.kind == "Property" {

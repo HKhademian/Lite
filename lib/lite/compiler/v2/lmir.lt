@@ -1,0 +1,778 @@
+/* Typed Structured LMIR (Lite Middle IR) flat arena representation for the LiteScript v2 pipeline.
+   - Zero cyclic heap graphs; all types, fields, expressions, statements, blocks, locals, and functions
+     live in flat `List<...>` arenas indexed by `Int` (`-1` = none).
+   - Preserves structured control flow (`If`, `Loop`, `Block`, `Break`, `Continue`, `Return`), exact layouts
+     (`bitSize`, `byteSize`, `byteAlign`, `#packed`, `#align`, niche-packed `Option<T>`), LIFO cleanup hooks
+     (`defer`/`finally`/`$drop`/`$copy`), and cooperative panic unwinding (`UnwindCheck`, `RecoverBlock`).
+   - 100% C11-compatible (flat records + `Map<String, Int>` / `Map<String, String>`). */
+
+tb := import "core/text-builder";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+_fmt := import "type/formattable";
+
+/** LMIR structural type classification. */
+pub LmirTypeKind := enum {
+    Unit;
+    Bool;
+    SignedBits;
+    UnsignedBits;
+    FloatBits;
+    SimdBus;
+    Simd;
+    RawPtr;
+    String;
+    Array;
+    Slice;
+    Record;
+    Enum;
+    Option;
+    Union;
+    Fallible;
+    Tuple;
+    Fn;
+    Dyn;
+    Never;
+    Any;
+};
+
+/** Canonical display name for `k`. */
+pub LmirTypeKind.name := fn(k: Self): String {
+    match k {
+        .Unit { "Unit" }
+        .Bool { "Bool" }
+        .SignedBits { "SignedBits" }
+        .UnsignedBits { "UnsignedBits" }
+        .FloatBits { "FloatBits" }
+        .SimdBus { "SimdBus" }
+        .Simd { "Simd" }
+        .RawPtr { "RawPtr" }
+        .String { "String" }
+        .Array { "Array" }
+        .Slice { "Slice" }
+        .Record { "Record" }
+        .Enum { "Enum" }
+        .Option { "Option" }
+        .Union { "Union" }
+        .Fallible { "Fallible" }
+        .Tuple { "Tuple" }
+        .Fn { "Fn" }
+        .Dyn { "Dyn" }
+        .Never { "Never" }
+        .Any { "Any" }
+    }
+};
+
+/** Layout-resolved LMIR type descriptor. */
+pub LmirType := record {
+    kind: LmirTypeKind;
+    name: String;
+    bitSize: Int;
+    byteSize: Int;
+    byteAlign: Int;
+    isPacked: Bool;
+    explicitAlign: Int;
+    noNiche: Bool;
+    hasNiche: Bool;
+    nicheTagBits: Int;
+    hasDrop: Bool;
+    hasCopy: Bool;
+    elemTypeId: Int;
+    keyTypeId: Int;
+    retTypeId: Int;
+    arrayLen: Int;
+    fieldStart: Int;
+    fieldCount: Int;
+    paramStart: Int;
+    paramCount: Int;
+};
+
+/** Field or enum variant layout entry inside `LmirModule.fields`. */
+pub LmirField := record {
+    name: String;
+    typeId: Int;
+    byteOffset: Int;
+    bitOffset: Int;
+};
+
+/** LMIR expression node kind. */
+pub LmirExprKind := enum {
+    IntConst;
+    FloatConst;
+    BoolConst;
+    StringConst;
+    UnitConst;
+    LocalGet;
+    GlobalGet;
+    Unary;
+    Binary;
+    IntrinsicCall;
+    DirectCall;
+    IndirectCall;
+    DynCall;
+    FieldGet;
+    IndexGet;
+    RecordInit;
+    TupleInit;
+    ArrayInit;
+    EnumInit;
+    UnionWrap;
+    FallibleOk;
+    FallibleErr;
+    Cast;
+    BitCast;
+    AddrOf;
+    PtrLoad;
+    SizeOf;
+    AlignOf;
+    TargetConst;
+};
+
+/** Canonical display name for `k`. */
+pub LmirExprKind.name := fn(k: Self): String {
+    match k {
+        .IntConst { "IntConst" }
+        .FloatConst { "FloatConst" }
+        .BoolConst { "BoolConst" }
+        .StringConst { "StringConst" }
+        .UnitConst { "UnitConst" }
+        .LocalGet { "LocalGet" }
+        .GlobalGet { "GlobalGet" }
+        .Unary { "Unary" }
+        .Binary { "Binary" }
+        .IntrinsicCall { "IntrinsicCall" }
+        .DirectCall { "DirectCall" }
+        .IndirectCall { "IndirectCall" }
+        .DynCall { "DynCall" }
+        .FieldGet { "FieldGet" }
+        .IndexGet { "IndexGet" }
+        .RecordInit { "RecordInit" }
+        .TupleInit { "TupleInit" }
+        .ArrayInit { "ArrayInit" }
+        .EnumInit { "EnumInit" }
+        .UnionWrap { "UnionWrap" }
+        .FallibleOk { "FallibleOk" }
+        .FallibleErr { "FallibleErr" }
+        .Cast { "Cast" }
+        .BitCast { "BitCast" }
+        .AddrOf { "AddrOf" }
+        .PtrLoad { "PtrLoad" }
+        .SizeOf { "SizeOf" }
+        .AlignOf { "AlignOf" }
+        .TargetConst { "TargetConst" }
+    }
+};
+
+/** Typed LMIR expression node. */
+pub LmirExpr := record {
+    kind: LmirExprKind;
+    typeId: Int;
+    op: String;
+    strVal: String;
+    intVal: Int;
+    boolVal: Bool;
+    lhsId: Int;
+    rhsId: Int;
+    extraId: Int;
+    argStart: Int;
+    argCount: Int;
+};
+
+/** LMIR structured control-flow and memory statement kind. */
+pub LmirStmtKind := enum {
+    LocalDecl;
+    LocalSet;
+    FieldSet;
+    IndexSet;
+    PtrStore;
+    ExprEval;
+    If;
+    Loop;
+    Block;
+    Break;
+    Continue;
+    Return;
+    DeferCleanup;
+    DropCall;
+    CopyCall;
+    UnwindCheck;
+    PanicTrap;
+    RecoverBlock;
+    Nop;
+};
+
+/** Canonical display name for `k`. */
+pub LmirStmtKind.name := fn(k: Self): String {
+    match k {
+        .LocalDecl { "LocalDecl" }
+        .LocalSet { "LocalSet" }
+        .FieldSet { "FieldSet" }
+        .IndexSet { "IndexSet" }
+        .PtrStore { "PtrStore" }
+        .ExprEval { "ExprEval" }
+        .If { "If" }
+        .Loop { "Loop" }
+        .Block { "Block" }
+        .Break { "Break" }
+        .Continue { "Continue" }
+        .Return { "Return" }
+        .DeferCleanup { "DeferCleanup" }
+        .DropCall { "DropCall" }
+        .CopyCall { "CopyCall" }
+        .UnwindCheck { "UnwindCheck" }
+        .PanicTrap { "PanicTrap" }
+        .RecoverBlock { "RecoverBlock" }
+        .Nop { "Nop" }
+    }
+};
+
+/** Typed structured LMIR statement node. */
+pub LmirStmt := record {
+    kind: LmirStmtKind;
+    label: String;
+    targetId: Int;
+    exprId: Int;
+    condId: Int;
+    thenBlockId: Int;
+    elseBlockId: Int;
+    bodyBlockId: Int;
+    cleanupBlockId: Int;
+    intVal: Int;
+    strVal: String;
+};
+
+/** Lexical block containing flat indices into `LmirModule.stmts`. */
+pub LmirBlock := record {
+    stmtStart: Int;
+    stmtCount: Int;
+    resultExprId: Int;
+};
+
+/** Function-local variable slot with definite-initialization guard metadata. */
+pub LmirLocal := record {
+    name: String;
+    typeId: Int;
+    isMut: Bool;
+    hasInitGuard: Bool;
+    needsZeroInit: Bool;
+    needsDrop: Bool;
+    defInitProven: Bool;
+};
+
+/** Lowered LMIR function descriptor. */
+pub LmirFn := record {
+    name: String;
+    fnTypeId: Int;
+    retTypeId: Int;
+    paramStart: Int;
+    paramCount: Int;
+    localStart: Int;
+    localCount: Int;
+    bodyBlockId: Int;
+    cleanupBlockId: Int;
+    noPanic: Bool;
+    isExport: Bool;
+    exportName: String;
+    isExtern: Bool;
+    externMod: String;
+    externName: String;
+    isIntrinsic: Bool;
+    intrinsicName: String;
+};
+
+/** Lowered module-level constant or static variable. */
+pub LmirGlobal := record {
+    name: String;
+    typeId: Int;
+    initExprId: Int;
+    isMut: Bool;
+    isPub: Bool;
+    isIntrinsic: Bool;
+};
+
+/** Counts of transformations performed by target-agnostic LMIR optimization passes. */
+pub LmirOptStats := record {
+    constFolded: Int;
+    copyDropElided: Int;
+    zeroInitElided: Int;
+    dceRemoved: Int;
+    devirtualized: Int;
+    boundsHoisted: Int;
+};
+
+/** Complete lowered LMIR program/package module. */
+pub LmirModule := record {
+    ok: Bool;
+    error: String;
+    entryPath: String;
+    targetOs: String;
+    targetArch: String;
+    targetPtrBits: Int;
+    targetSimdBits: Int;
+    types: List<LmirType>;
+    typeIdxByKey: Map<String, Int>;
+    fields: List<LmirField>;
+    childIds: List<Int>;
+    exprs: List<LmirExpr>;
+    stmts: List<LmirStmt>;
+    blocks: List<LmirBlock>;
+    locals: List<LmirLocal>;
+    fns: List<LmirFn>;
+    fnIdxByName: Map<String, Int>;
+    globals: List<LmirGlobal>;
+    optStats: LmirOptStats;
+};
+
+/** Constructs a blank `LmirExpr` with all IDs initialized to `-1`. */
+pub makeExpr := fn(kind: LmirExprKind, typeId: Int): LmirExpr {
+    LmirExpr {
+        kind = kind,
+        typeId = typeId,
+        op = "",
+        strVal = "",
+        intVal = 0,
+        boolVal = false,
+        lhsId = -1,
+        rhsId = -1,
+        extraId = -1,
+        argStart = 0,
+        argCount = 0
+    }
+};
+
+/** Constructs a blank `LmirStmt` with all IDs initialized to `-1`. */
+pub makeStmt := fn(kind: LmirStmtKind): LmirStmt {
+    LmirStmt {
+        kind = kind,
+        label = "",
+        targetId = -1,
+        exprId = -1,
+        condId = -1,
+        thenBlockId = -1,
+        elseBlockId = -1,
+        bodyBlockId = -1,
+        cleanupBlockId = -1,
+        intVal = 0,
+        strVal = ""
+    }
+};
+
+/** Creates an empty `LmirModule` with target profile constants pre-populated and base scalar types registered. */
+pub newLmirModule := fn(entryPath: String, os: String, arch: String, ptrBits: Int, simdBits: Int): LmirModule {
+    emptyTypes: List<LmirType> = [];
+    emptyTypeIdx: Map<String, Int> = [];
+    emptyFields: List<LmirField> = [];
+    emptyChildren: List<Int> = [];
+    emptyExprs: List<LmirExpr> = [];
+    emptyStmts: List<LmirStmt> = [];
+    emptyBlocks: List<LmirBlock> = [];
+    emptyLocals: List<LmirLocal> = [];
+    emptyFns: List<LmirFn> = [];
+    emptyFnIdx: Map<String, Int> = [];
+    emptyGlobals: List<LmirGlobal> = [];
+    emptyStats := LmirOptStats {
+        constFolded = 0,
+        copyDropElided = 0,
+        zeroInitElided = 0,
+        dceRemoved = 0,
+        devirtualized = 0,
+        boundsHoisted = 0
+    };
+
+    var mut m := LmirModule {
+        ok = true,
+        error = "",
+        entryPath = entryPath,
+        targetOs = os,
+        targetArch = arch,
+        targetPtrBits = ptrBits,
+        targetSimdBits = simdBits,
+        types = emptyTypes,
+        typeIdxByKey = emptyTypeIdx,
+        fields = emptyFields,
+        childIds = emptyChildren,
+        exprs = emptyExprs,
+        stmts = emptyStmts,
+        blocks = emptyBlocks,
+        locals = emptyLocals,
+        fns = emptyFns,
+        fnIdxByName = emptyFnIdx,
+        globals = emptyGlobals,
+        optStats = emptyStats
+    };
+
+    /* Pre-register canonical core primitive TypeIds matching standard layout indices:
+       0=Unit, 1=Bool, 2=Int64, 3=Float64, 4=String, 5=Never, 6=Any */
+    _t0 := pushType(mut m, LmirType { kind = .Unit, name = "Unit", bitSize = 0, byteSize = 0, byteAlign = 1, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0 }, "Unit");
+    _t1 := pushType(mut m, LmirType { kind = .Bool, name = "Bool", bitSize = 1, byteSize = 1, byteAlign = 1, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 7, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0 }, "Bool");
+    _t2 := pushType(mut m, LmirType { kind = .SignedBits, name = "Int", bitSize = 64, byteSize = 8, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0 }, "SignedBits<64>");
+    _t3 := pushType(mut m, LmirType { kind = .FloatBits, name = "Float", bitSize = 64, byteSize = 8, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0 }, "FloatBits<64>");
+    ptrBytes := ptrBits / 8;
+    _t4 := pushType(mut m, LmirType { kind = .String, name = "String", bitSize = ptrBits * 2, byteSize = ptrBytes * 2, byteAlign = ptrBytes, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 1, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0 }, "String");
+    _t5 := pushType(mut m, LmirType { kind = .Never, name = "Never", bitSize = 0, byteSize = 0, byteAlign = 1, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0 }, "Never");
+    _t6 := pushType(mut m, LmirType { kind = .Any, name = "Any", bitSize = ptrBits, byteSize = ptrBytes, byteAlign = ptrBytes, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0 }, "Any");
+    m
+};
+
+/** Appends `t` keyed by `key` (or updates `m.typeIdxByKey[key]`) and returns its `TypeId`. */
+pub pushType := fn(m: mut LmirModule, t: LmirType, key: String): Int {
+    if key =!= "" and m.typeIdxByKey.has(key) {
+        return m.typeIdxByKey[key];
+    }
+    id := m.types.length();
+    mut m.types.pushBack(t);
+    if key =!= "" {
+        mut m.typeIdxByKey.set(key, id);
+    }
+    id
+};
+
+/** Appends field span into `m.fields` and returns `(start, count)`. */
+pub pushFields := fn(m: mut LmirModule, items: List<LmirField>): (start: Int, count: Int) {
+    start := m.fields.length();
+    loop items as f { mut m.fields.pushBack(f); }
+    (start = start, count = items.length())
+};
+
+/** Appends integer index span into `m.childIds` and returns `(start, count)`. */
+pub pushChildren := fn(m: mut LmirModule, ids: List<Int>): (start: Int, count: Int) {
+    start := m.childIds.length();
+    loop ids as id { mut m.childIds.pushBack(id); }
+    (start = start, count = ids.length())
+};
+
+/** Appends an `LmirExpr` node and returns its `ExprId`. */
+pub pushExpr := fn(m: mut LmirModule, e: LmirExpr): Int {
+    id := m.exprs.length();
+    mut m.exprs.pushBack(e);
+    id
+};
+
+/** Appends an `LmirStmt` list and returns a new `LmirBlock` id. */
+pub pushBlock := fn(m: mut LmirModule, stmts: List<LmirStmt>, resultExprId: Int): Int {
+    start := m.stmts.length();
+    loop stmts as s { mut m.stmts.pushBack(s); }
+    id := m.blocks.length();
+    mut m.blocks.pushBack(LmirBlock { stmtStart = start, stmtCount = stmts.length(), resultExprId = resultExprId });
+    id
+};
+
+/** Appends an `LmirLocal` span and returns `(start, count)`. */
+pub pushLocals := fn(m: mut LmirModule, items: List<LmirLocal>): (start: Int, count: Int) {
+    start := m.locals.length();
+    loop items as l { mut m.locals.pushBack(l); }
+    (start = start, count = items.length())
+};
+
+/** Appends an `LmirFn` and indexes by `f.name`. */
+pub pushFn := fn(m: mut LmirModule, f: LmirFn): Int {
+    id := m.fns.length();
+    mut m.fns.pushBack(f);
+    if f.name =!= "" {
+        mut m.fnIdxByName.set(f.name, id);
+    }
+    id
+};
+
+/** Appends an `LmirGlobal`. */
+pub pushGlobal := fn(m: mut LmirModule, g: LmirGlobal): Int {
+    id := m.globals.length();
+    mut m.globals.pushBack(g);
+    id
+};
+
+/** Formats one LMIR expression cleanly for `--dump-lmir`. */
+formatExpr := fn(m: LmirModule, exprId: Int): String {
+    if exprId < 0 or exprId >= m.exprs.length() { return "<none>"; }
+    e := m.exprs[exprId];
+    out := match e.kind {
+        .IntConst { e.intVal.toText() }
+        .FloatConst { e.strVal }
+        .BoolConst { if e.boolVal { "true" } else { "false" } }
+        .StringConst { "\"" + e.strVal + "\"" }
+        .UnitConst { "()" }
+        .LocalGet { "%" + e.strVal }
+        .GlobalGet { "@" + e.strVal }
+        .Unary { e.op + " " + self(m, e.rhsId) }
+        .Binary { "(" + self(m, e.lhsId) + " " + e.op + " " + self(m, e.rhsId) + ")" }
+        .IntrinsicCall or .DirectCall or .DynCall {
+            mut args: List<String> = [];
+            var i := 0;
+            loop i < e.argCount {
+                mut args.pushBack(self(m, m.childIds[e.argStart + i]));
+                i = i + 1;
+            }
+            tag := if e.kind == .IntrinsicCall { "#intrinsic." } else if e.kind == .DynCall { "dyn." } else { "call " };
+            tag + e.strVal + "(" + args.join(", ") + ")"
+        }
+        .FieldGet { self(m, e.lhsId) + "." + e.strVal }
+        .IndexGet { self(m, e.lhsId) + "[" + self(m, e.rhsId) + "]" }
+        .RecordInit { e.strVal + " { ... }" }
+        .TupleInit { "(tuple)" }
+        .ArrayInit { "[array]" }
+        .EnumInit { e.strVal }
+        .TargetConst { e.strVal + "=" + e.intVal.toText() }
+        .SizeOf { "byteSize=" + e.intVal.toText() }
+        .AlignOf { "byteAlign=" + e.intVal.toText() }
+        _ { e.kind.name() }
+    };
+    out
+};
+
+/** Formats one LMIR block recursively with indentation. */
+appendBlockDump := fn(b: mut tb.TextBuilder, m: LmirModule, blockId: Int, indent: String): Unit {
+    if blockId < 0 or blockId >= m.blocks.length() { return; }
+    blk := m.blocks[blockId];
+    var i := 0;
+    loop i < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + i];
+        match s.kind {
+            .Nop { }
+            .LocalDecl {
+                mut b.append(indent);
+                mut b.append("local ");
+                mut b.append(s.strVal);
+                if s.exprId >= 0 {
+                    mut b.append(" = ");
+                    mut b.append(formatExpr(m, s.exprId));
+                }
+                mut b.append("\n");
+            }
+            .LocalSet {
+                mut b.append(indent);
+                mut b.append(s.strVal);
+                mut b.append(" = ");
+                mut b.append(formatExpr(m, s.exprId));
+                mut b.append("\n");
+            }
+            .FieldSet {
+                mut b.append(indent);
+                mut b.append("fieldSet ");
+                mut b.append(s.strVal);
+                mut b.append(" = ");
+                mut b.append(formatExpr(m, s.exprId));
+                mut b.append("\n");
+            }
+            .ExprEval {
+                mut b.append(indent);
+                mut b.append("eval ");
+                mut b.append(formatExpr(m, s.exprId));
+                mut b.append("\n");
+            }
+            .If {
+                mut b.append(indent);
+                mut b.append("if ");
+                mut b.append(formatExpr(m, s.condId));
+                mut b.append(" {\n");
+                self(mut b, m, s.thenBlockId, indent + "  ");
+                mut b.append(indent);
+                mut b.append("}");
+                if s.elseBlockId >= 0 {
+                    mut b.append(" else {\n");
+                    self(mut b, m, s.elseBlockId, indent + "  ");
+                    mut b.append(indent);
+                    mut b.append("}");
+                }
+                mut b.append("\n");
+            }
+            .Loop {
+                mut b.append(indent);
+                mut b.append("loop ");
+                if s.condId >= 0 { mut b.append(formatExpr(m, s.condId)); mut b.append(" "); }
+                mut b.append("{\n");
+                self(mut b, m, s.bodyBlockId, indent + "  ");
+                mut b.append(indent);
+                mut b.append("}\n");
+            }
+            .Block {
+                mut b.append(indent);
+                mut b.append("block {\n");
+                self(mut b, m, s.bodyBlockId, indent + "  ");
+                mut b.append(indent);
+                mut b.append("}\n");
+            }
+            .Return {
+                mut b.append(indent);
+                mut b.append("return");
+                if s.exprId >= 0 {
+                    mut b.append(" ");
+                    mut b.append(formatExpr(m, s.exprId));
+                }
+                mut b.append("\n");
+            }
+            .Break {
+                mut b.append(indent);
+                mut b.append("break");
+                if s.label =!= "" { mut b.append(" @"); mut b.append(s.label); }
+                mut b.append("\n");
+            }
+            .Continue {
+                mut b.append(indent);
+                mut b.append("continue");
+                if s.label =!= "" { mut b.append(" @"); mut b.append(s.label); }
+                mut b.append("\n");
+            }
+            .DeferCleanup {
+                mut b.append(indent);
+                mut b.append("defer_cleanup ");
+                mut b.append(formatExpr(m, s.exprId));
+                mut b.append("\n");
+            }
+            .DropCall {
+                mut b.append(indent);
+                mut b.append("drop ");
+                mut b.append(s.strVal);
+                mut b.append("\n");
+            }
+            .CopyCall {
+                mut b.append(indent);
+                mut b.append("copy ");
+                mut b.append(s.strVal);
+                mut b.append("\n");
+            }
+            .UnwindCheck {
+                mut b.append(indent);
+                mut b.append("unwind_check ");
+                mut b.append(s.strVal);
+                mut b.append("\n");
+            }
+            .PanicTrap {
+                mut b.append(indent);
+                mut b.append("panic_trap ");
+                mut b.append(s.strVal);
+                mut b.append("\n");
+            }
+            .RecoverBlock {
+                mut b.append(indent);
+                mut b.append("recover {\n");
+                self(mut b, m, s.bodyBlockId, indent + "  ");
+                mut b.append(indent);
+                mut b.append("}\n");
+            }
+            _ {
+                mut b.append(indent);
+                mut b.append(s.kind.name());
+                mut b.append("\n");
+            }
+        }
+        i = i + 1;
+    }
+    if blk.resultExprId >= 0 {
+        mut b.append(indent);
+        mut b.append("yield ");
+        mut b.append(formatExpr(m, blk.resultExprId));
+        mut b.append("\n");
+    }
+};
+
+/** Formats a deterministic human-readable dump of `LmirModule` (`--dump-lmir`). */
+pub dumpLmir := fn(m: LmirModule): String {
+    mut b: tb.TextBuilder;
+    if not m.ok {
+        mut b.append("LMIR_ERROR: ");
+        mut b.append(m.error);
+        mut b.append("\n");
+        return b.build();
+    }
+    mut b.append("LMIR ");
+    mut b.append(m.entryPath);
+    mut b.append(" target=");
+    mut b.append(m.targetOs);
+    mut b.append("/");
+    mut b.append(m.targetArch);
+    mut b.append(" ptrBits=");
+    mut b.append(m.targetPtrBits.toText());
+    mut b.append(" simdBits=");
+    mut b.append(m.targetSimdBits.toText());
+    mut b.append(" types=");
+    mut b.append(m.types.length().toText());
+    mut b.append(" fns=");
+    mut b.append(m.fns.length().toText());
+    mut b.append(" globals=");
+    mut b.append(m.globals.length().toText());
+    mut b.append("\n");
+    mut b.append("Opts: constFold=");
+    mut b.append(m.optStats.constFolded.toText());
+    mut b.append(" copyDropElided=");
+    mut b.append(m.optStats.copyDropElided.toText());
+    mut b.append(" zeroInitElided=");
+    mut b.append(m.optStats.zeroInitElided.toText());
+    mut b.append(" dceRemoved=");
+    mut b.append(m.optStats.dceRemoved.toText());
+    mut b.append("\n");
+
+    var ti := 0;
+    loop ti < m.types.length() {
+        t := m.types[ti];
+        mut b.append("Type#");
+        mut b.append(ti.toText());
+        mut b.append(" ");
+        mut b.append(t.kind.name());
+        mut b.append(" ");
+        mut b.append(t.name);
+        mut b.append(" bits=");
+        mut b.append(t.bitSize.toText());
+        mut b.append(" bytes=");
+        mut b.append(t.byteSize.toText());
+        mut b.append(" align=");
+        mut b.append(t.byteAlign.toText());
+        if t.isPacked { mut b.append(" #packed"); }
+        if t.explicitAlign > 0 { mut b.append(" #align("); mut b.append(t.explicitAlign.toText()); mut b.append(")"); }
+        if t.hasNiche { mut b.append(" niche("); mut b.append(t.nicheTagBits.toText()); mut b.append("b)"); }
+        if t.noNiche { mut b.append(" #no_niche"); }
+        if t.hasDrop { mut b.append(" $drop"); }
+        if t.hasCopy { mut b.append(" $copy"); }
+        mut b.append("\n");
+        ti += 1;
+    }
+
+    loop m.globals as g {
+        mut b.append("Global ");
+        mut b.append(g.name);
+        mut b.append(" type=#");
+        mut b.append(g.typeId.toText());
+        if g.isIntrinsic { mut b.append(" #intrinsic"); }
+        if g.initExprId >= 0 {
+            mut b.append(" = ");
+            mut b.append(formatExpr(m, g.initExprId));
+        }
+        mut b.append("\n");
+    }
+
+    loop m.fns as f {
+        mut b.append("Fn ");
+        mut b.append(f.name);
+        mut b.append(" ret=#");
+        mut b.append(f.retTypeId.toText());
+        if f.noPanic { mut b.append(" [no-panic]"); }
+        if f.isIntrinsic { mut b.append(" #intrinsic("); mut b.append(f.intrinsicName); mut b.append(")"); }
+        if f.isExport { mut b.append(" #export(\""); mut b.append(f.exportName); mut b.append("\")"); }
+        if f.isExtern { mut b.append(" #extern(\""); mut b.append(f.externMod); mut b.append("\",\""); mut b.append(f.externName); mut b.append("\")"); }
+        mut b.append(" {\n");
+        var li := 0;
+        loop li < f.localCount {
+            loc := m.locals[f.localStart + li];
+            mut b.append("  local_slot ");
+            mut b.append(loc.name);
+            mut b.append(" : #");
+            mut b.append(loc.typeId.toText());
+            if loc.hasInitGuard { mut b.append(" [init-guard]"); }
+            if loc.defInitProven and not loc.needsZeroInit { mut b.append(" [zero-init-elided]"); }
+            if loc.needsDrop { mut b.append(" [$drop]"); }
+            mut b.append("\n");
+            li += 1;
+        }
+        appendBlockDump(mut b, m, f.bodyBlockId, "  ");
+        mut b.append("}\n");
+    }
+    b.build()
+};
+
+/** Serializes `LmirModule` into a deterministic canonical string (`.lmir` package cache format). */
+pub serializeLmir := fn(m: LmirModule): String {
+    "LMIR_FORMAT_V2\n" + dumpLmir(m)
+};
