@@ -28,7 +28,27 @@ writeTextOutput := fn(outFile: String, content: String): Unit {
     }
 };
 
-/** Parses CLI flags and compiles/emits `entryPath` via LMIR (`wasm`, `wat`, `c`, `h`, `lti`, `wit`, `pkg`, `lvm`). */
+parseDecInt := fn(raw: String): Int {
+    var acc := 0;
+    var i := 0;
+    loop i < raw.length() {
+        ch := raw.at(i);
+        if ch >= "0" and ch <= "9" { acc = acc * 10 + ch.digitValue(); }
+        i += 1;
+    }
+    acc
+};
+
+wrapEvalSource := fn(exprOrStmts: String): String {
+    trimmed := exprOrStmts.trim();
+    if trimmed.endsWith(";") {
+        "io := import \"core/io\";\n" + trimmed + "\n"
+    } else {
+        "io := import \"core/io\";\nio.outputLine(" + trimmed + ");\n"
+    }
+};
+
+/** Parses CLI flags and compiles/emits `entryPath` via LMIR (`wasm`, `wat`, `c`, `h`, `lti`, `wit`, `pkg`, `lvm`) or executes in LVM. */
 pub run := fn(rawArgs: List<String>): Unit {
     mut args := rawArgs;
     var emitMode := "wasm";
@@ -37,11 +57,31 @@ pub run := fn(rawArgs: List<String>): Unit {
     var readStdin := false;
     var entryArg := "";
     var targetProfile := "";
+    var runLvm := false;
+    var lvmFn := "$main";
+    var lvmGas := 0;
+    var evalExpr := "";
 
     loop args.length() > 0 {
         arg := mut args.popFront();
         if arg == "--stdin" {
             readStdin = true;
+        } else if arg == "--run-lvm" {
+            runLvm = true;
+        } else if arg == "--lvm-fn" and args.length() > 0 {
+            lvmFn = mut args.popFront();
+        } else if arg.startsWith("--lvm-fn=") {
+            lvmFn = arg.slice(9, arg.length());
+        } else if arg == "--lvm-gas" and args.length() > 0 {
+            lvmGas = parseDecInt(mut args.popFront());
+        } else if arg.startsWith("--lvm-gas=") {
+            lvmGas = parseDecInt(arg.slice(10, arg.length()));
+        } else if arg.startsWith("--gas=") {
+            lvmGas = parseDecInt(arg.slice(6, arg.length()));
+        } else if arg == "--eval" and args.length() > 0 {
+            evalExpr = mut args.popFront();
+        } else if arg.startsWith("--eval=") {
+            evalExpr = arg.slice(7, arg.length());
         } else if arg == "--emit" {
             if args.length() == 0 {
                 io.errorLine("lite v2: missing format after --emit");
@@ -77,8 +117,8 @@ pub run := fn(rawArgs: List<String>): Unit {
         }
     }
 
-    if entryArg == "" and not readStdin {
-        io.errorLine("Usage: compiler.wasm [--emit wasm|wat|c|h|lti|wit|pkg|lvm] [--root DIR] [-o FILE] file.lts");
+    if entryArg == "" and not readStdin and evalExpr == "" {
+        io.errorLine("Usage: compiler.wasm [--emit wasm|wat|c|h|lti|wit|pkg|lvm] [--run-lvm [--lvm-fn FN] [--lvm-gas N]] [--eval EXPR] [--root DIR] [-o FILE] file.lts");
         io.exit(2);
     }
 
@@ -91,7 +131,7 @@ pub run := fn(rawArgs: List<String>): Unit {
         "."
     };
 
-    rawEntry := if entryArg =!= "" { entryArg } else { "stdin.lts" };
+    rawEntry := if entryArg =!= "" { entryArg } else if evalExpr =!= "" { "eval.lts" } else { "stdin.lts" };
     target := if rawEntry.startsWith("/") or effRoot == "." {
         rawEntry
     } else if cwd =!= "" {
@@ -101,7 +141,10 @@ pub run := fn(rawArgs: List<String>): Unit {
     };
 
     var mut sess := v2Check.newCheckSession(effRoot);
-    if readStdin {
+    if evalExpr =!= "" {
+        v2Check.setVirtualFile(mut sess, target, wrapEvalSource(evalExpr));
+        runLvm = true;
+    } else if readStdin {
         srcText := io.inputAll("");
         v2Check.setVirtualFile(mut sess, target, srcText);
     }
@@ -110,6 +153,8 @@ pub run := fn(rawArgs: List<String>): Unit {
         false
     } else if targetProfile == "wasm32" {
         true
+    } else if runLvm {
+        false
     } else {
         emitMode == "wasm" or emitMode == "wat" or emitMode == "wit" or emitMode == "pkg"
     };
@@ -118,6 +163,30 @@ pub run := fn(rawArgs: List<String>): Unit {
     if not lm.ok {
         io.errorLine(lm.error);
         io.exit(2);
+    }
+
+    if runLvm {
+        prog := v2Lvm.compileLmirToLvm(lm);
+        if not prog.ok {
+            io.errorLine(prog.error);
+            io.exit(2);
+        }
+        var effFn := if lvmFn == "_start" { "$main" } else { lvmFn };
+        if effFn == "$main" and not prog.fnIdxByName.has("$main") and prog.fnIdxByName.has("main") {
+            effFn = "main";
+        }
+        res := v2Lvm.runLvm(prog, effFn, [], lvmGas, []);
+        if not res.ok {
+            io.errorLine("lvm: " + (if res.outOfGas { "out of gas" } else { res.error }));
+            io.exit(1);
+        }
+        if res.stdout =!= "" {
+            io.output(res.stdout);
+        }
+        if res.value.kind =!= .Unit {
+            io.outputLine(v2Lvm.formatLvmVal(res.value));
+        }
+        return;
     }
 
     if emitMode == "wasm" {

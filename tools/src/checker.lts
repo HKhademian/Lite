@@ -88,8 +88,9 @@ run := fn(rawArgs: List<String>): Unit {
     var emitMode := "";
     var outFile := "";
     var runLvm := false;
-    var lvmFn := "main";
+    var lvmFn := "$main";
     var lvmGas := 0;
+    var evalExpr := "";
     var targetProfile := "wasm32";
     loop args.length() > 0 {
         arg := mut args.popFront();
@@ -110,8 +111,30 @@ run := fn(rawArgs: List<String>): Unit {
             dumpLmir = true;
         } else if arg == "--run-lvm" {
             runLvm = true;
+        } else if arg == "--lvm-fn" and args.length() > 0 {
+            lvmFn = mut args.popFront();
         } else if arg.startsWithAt(0, "--lvm-fn=") {
             lvmFn = arg.slice(9, arg.length());
+        } else if arg == "--lvm-gas" and args.length() > 0 {
+            gasStr := mut args.popFront();
+            var gAcc := 0;
+            var gi := 0;
+            loop gi < gasStr.length() {
+                ch := gasStr.at(gi);
+                if ch >= "0" and ch <= "9" { gAcc = gAcc * 10 + ch.digitValue(); }
+                gi += 1;
+            }
+            lvmGas = gAcc;
+        } else if arg.startsWithAt(0, "--lvm-gas=") {
+            gasStr := arg.slice(10, arg.length());
+            var gAcc := 0;
+            var gi := 0;
+            loop gi < gasStr.length() {
+                ch := gasStr.at(gi);
+                if ch >= "0" and ch <= "9" { gAcc = gAcc * 10 + ch.digitValue(); }
+                gi += 1;
+            }
+            lvmGas = gAcc;
         } else if arg.startsWithAt(0, "--gas=") {
             gasStr := arg.slice(6, arg.length());
             var gAcc := 0;
@@ -122,6 +145,10 @@ run := fn(rawArgs: List<String>): Unit {
                 gi += 1;
             }
             lvmGas = gAcc;
+        } else if arg == "--eval" and args.length() > 0 {
+            evalExpr = mut args.popFront();
+        } else if arg.startsWithAt(0, "--eval=") {
+            evalExpr = arg.slice(7, arg.length());
         } else if arg == "--emit" {
             if args.length() == 0 or args[0] == "--" {
                 io.errorLine("Usage: ./bin/lite check [--frontend=v2] [--emit wat|wasm] [-o FILE] file.lts");
@@ -219,17 +246,17 @@ run := fn(rawArgs: List<String>): Unit {
         v2Lsp.runStdioServer(root);
         io.exit(0);
     }
-    if positional.length() =!= 1 {
+    if positional.length() =!= 1 and evalExpr == "" {
         io.errorLine("Usage: ./bin/lite check [--builtin-mode SPEC]... file.lts");
         io.exit(2);
     }
 
-    target := positional[0];
     root := project.findRepoRoot();
     if root == "" {
         io.errorLine("lite check: could not locate LiteScript repository root");
         io.exit(1);
     }
+    target := if positional.length() == 1 { positional[0] } else { path.join(root, "eval.lts") };
 
     if frontendMode =!= "v1" and frontendMode =!= "v2" {
         io.errorLine("lite check: unsupported frontend \"" + frontendMode + "\" (expected v1 or v2)");
@@ -241,7 +268,7 @@ run := fn(rawArgs: List<String>): Unit {
         io.exit(2);
     }
 
-    if frontendMode == "v2" or dumpTokens or dumpAst or dumpLmir or emitMode =!= "" or runLvm {
+    if frontendMode == "v2" or dumpTokens or dumpAst or dumpLmir or emitMode =!= "" or runLvm or evalExpr =!= "" {
         if dumpTokens {
             var srcText := "";
             if readStdin {
@@ -276,7 +303,16 @@ run := fn(rawArgs: List<String>): Unit {
         }
         var mut sess := v2Check.newCheckSession(root);
         var srcText := "";
-        if readStdin {
+        if evalExpr =!= "" {
+            trimmedEv := evalExpr.trim();
+            srcText = if trimmedEv.endsWith(";") {
+                "io := import \"core/io\";\n" + trimmedEv + "\n"
+            } else {
+                "io := import \"core/io\";\nio.outputLine(" + trimmedEv + ");\n"
+            };
+            v2Check.setVirtualFile(mut sess, target, srcText);
+            runLvm = true;
+        } else if readStdin {
             srcText = io.inputAll("");
             v2Check.setVirtualFile(mut sess, target, srcText);
         } else {
@@ -366,12 +402,21 @@ run := fn(rawArgs: List<String>): Unit {
             }
             emptyBps: List<Int> = [];
             _unusedBps := emptyBps;
-            runRes := v2Lvm.runLvm(prog, lvmFn, [], lvmGas, []);
+            var effFn := if lvmFn == "_start" { "$main" } else { lvmFn };
+            if effFn == "$main" and not prog.fnIdxByName.has("$main") and prog.fnIdxByName.has("main") {
+                effFn = "main";
+            }
+            runRes := v2Lvm.runLvm(prog, effFn, [], lvmGas, []);
             if not runRes.ok {
                 io.errorLine("lvm: " + (if runRes.outOfGas { "out of gas" } else { runRes.error }));
                 io.exit(2);
             }
-            io.outputLine(v2Lvm.formatLvmVal(runRes.value));
+            if runRes.stdout =!= "" {
+                io.output(runRes.stdout);
+            }
+            if runRes.value.kind =!= .Unit {
+                io.outputLine(v2Lvm.formatLvmVal(runRes.value));
+            }
             io.exit(0);
         }
         if emitMode == "c" or emitMode == "h" or emitMode == "lti" or emitMode == "wit" or emitMode == "pkg" {

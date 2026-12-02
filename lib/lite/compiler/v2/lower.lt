@@ -10,6 +10,7 @@
 ast := import "./ast";
 check := import "./check";
 lmir := import "./lmir";
+v2Lvm := import "./lvm";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -209,6 +210,16 @@ evalStaticSizeExpr := fn(m: ast.ModuleAst, exprId: Int, mod: lmir.LmirModule, ct
     if e.kind == .Name {
         if e.text == "TARGET_PTR_BITS" { return ctx.target.ptrBits; }
         if e.text == "TARGET_SIMD_BITS" { return ctx.target.simdBits; }
+        loop mod.globals as g {
+            if g.name == e.text and g.initExprId >= 0 and g.initExprId < mod.exprs.length() {
+                if mod.exprs[g.initExprId].kind == .IntConst {
+                    return mod.exprs[g.initExprId].intVal;
+                }
+            }
+        }
+    }
+    if e.kind == .Comptime and e.rhsId >= 0 {
+        return self(m, e.rhsId, mod, ctx);
     }
     if e.kind == .Field and (e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign") {
         if e.lhsId >= 0 and m.exprs[e.lhsId].kind == .Name {
@@ -3284,6 +3295,18 @@ lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSe
                         return lmir.pushExpr(mut mod, tRi);
                     }
                 }
+                if rtId >= 0 and rtId < mod.types.length() and mod.types[rtId].kind == .Array {
+                    if mNm == "length" {
+                        mut ic := lmir.makeExpr(.IntConst, 2);
+                        ic.intVal = mod.types[rtId].arrayLen;
+                        return lmir.pushExpr(mut mod, ic);
+                    }
+                    if mNm == "isEmpty" {
+                        mut bc := lmir.makeExpr(.BoolConst, 1);
+                        bc.boolVal = mod.types[rtId].arrayLen == 0;
+                        return lmir.pushExpr(mut mod, bc);
+                    }
+                }
                 if isMapType(mod, rtId) {
                     isStrK := mapKeyIsString(mod, rtId);
                     mpfx := mapHostPfx(mod, rtId);
@@ -4979,7 +5002,119 @@ lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSe
         }
         .Comptime {
             if e.rhsId >= 0 {
-                return self(mut mod, mut ctx, sess, m, modPath, e.rhsId, mut outStmts, depth);
+                origFnLocalsLen := ctx.curFnLocals.length();
+                savedExprStart := mod.exprs.length();
+                mut ctStmts: List<lmir.LmirStmt> = [];
+                ctValExpr := self(mut mod, mut ctx, sess, m, modPath, e.rhsId, mut ctStmts, depth);
+                ctTy := if ctValExpr >= 0 and ctValExpr < mod.exprs.length() { mod.exprs[ctValExpr].typeId } else { 0 };
+
+                mut outerNames: Set<String> = [];
+                var oi := 0;
+                loop oi < origFnLocalsLen {
+                    mut outerNames.add(ctx.curFnLocals[oi].name);
+                    oi += 1;
+                }
+                oi = origFnLocalsLen;
+                loop oi < ctx.curFnLocals.length() {
+                    _rmO := mut outerNames.remove(ctx.curFnLocals[oi].name);
+                    oi += 1;
+                }
+                var usesOuter := false;
+                if outerNames.size() > 0 {
+                    var eiChk := savedExprStart;
+                    loop eiChk < mod.exprs.length() {
+                        exChk := mod.exprs[eiChk];
+                        if exChk.kind == .LocalGet and outerNames.has(exChk.strVal) {
+                            usesOuter = true;
+                            break;
+                        }
+                        eiChk += 1;
+                    }
+                    if not usesOuter {
+                        loop ctStmts as stChk {
+                            if (stChk.kind == .LocalDecl or stChk.kind == .LocalSet) and outerNames.has(stChk.strVal) {
+                                usesOuter = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if not usesOuter {
+                    mut runCtStmts: List<lmir.LmirStmt> = [];
+                    loop ctStmts as cs { mut runCtStmts.pushBack(cs); }
+                    mut retSt := lmir.makeStmt(.Return);
+                    retSt.exprId = ctValExpr;
+                    mut runCtStmts.pushBack(retSt);
+                    ctBlk := lmir.pushBlock(mut mod, runCtStmts, -1);
+
+                    mut ctLocs: List<lmir.LmirLocal> = [];
+                    var liCt := origFnLocalsLen;
+                    loop liCt < ctx.curFnLocals.length() {
+                        ll := ctx.curFnLocals[liCt];
+                        mut ctLocs.pushBack(lmir.LmirLocal {
+                            name = ll.name, typeId = ll.typeId, isMut = ll.isMut,
+                            hasInitGuard = ll.hasInitGuard, needsZeroInit = not ll.defInit,
+                            needsDrop = ll.needsDrop, defInitProven = ll.defInit
+                        });
+                        liCt += 1;
+                    }
+                    ctLocSpan := lmir.pushLocals(mut mod, ctLocs);
+                    ctFnNm := "$comptime_" + ctx.tmpCounter.toText();
+                    ctx.tmpCounter += 1;
+                    _ctFnId := lmir.pushFn(mut mod, lmir.LmirFn {
+                        name = ctFnNm, fnTypeId = -1, retTypeId = ctTy,
+                        paramStart = 0, paramCount = 0,
+                        localStart = ctLocSpan.start, localCount = ctLocSpan.count,
+                        bodyBlockId = ctBlk, cleanupBlockId = -1, noPanic = false,
+                        isExport = false, exportName = "", isExtern = false,
+                        externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+                    });
+                    prog := v2Lvm.compileLmirToLvm(mod);
+                    emptyBps: Set<Int> = [];
+                    ctRes := v2Lvm.runLvm(prog, ctFnNm, [], 100000, emptyBps);
+                    _popFn := mut mod.fns.popBack();
+
+                    if ctRes.ok and ctRes.value.kind =!= .Record {
+                        loop ctx.curFnLocals.length() > origFnLocalsLen {
+                            _popLoc := mut ctx.curFnLocals.popBack();
+                        }
+                        if ctRes.value.kind == .Int {
+                            mut ic := lmir.makeExpr(.IntConst, if ctTy > 0 { ctTy } else { 2 });
+                            ic.intVal = ctRes.value.intVal;
+                            return lmir.pushExpr(mut mod, ic);
+                        }
+                        if ctRes.value.kind == .Bool {
+                            mut bc := lmir.makeExpr(.BoolConst, if ctTy > 0 { ctTy } else { 1 });
+                            bc.boolVal = ctRes.value.boolVal;
+                            return lmir.pushExpr(mut mod, bc);
+                        }
+                        if ctRes.value.kind == .Float {
+                            mut fc := lmir.makeExpr(.FloatConst, if ctTy > 0 { ctTy } else { 3 });
+                            fc.strVal = ctRes.value.floatVal.toText();
+                            return lmir.pushExpr(mut mod, fc);
+                        }
+                        if ctRes.value.kind == .String {
+                            mut sc := lmir.makeExpr(.StringConst, if ctTy > 0 { ctTy } else { 4 });
+                            sc.strVal = ctRes.value.strVal;
+                            return lmir.pushExpr(mut mod, sc);
+                        }
+                        if ctRes.value.kind == .Enum {
+                            mut ec := lmir.makeExpr(.EnumInit, if ctTy > 0 { ctTy } else { 2 });
+                            ec.intVal = ctRes.value.intVal;
+                            return lmir.pushExpr(mut mod, ec);
+                        }
+                        if ctRes.value.kind == .Unit {
+                            return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
+                        }
+                    } else if ctRes.outOfGas {
+                        mod.ok = false;
+                        mod.error = "comptime evaluation exceeded gas limit (100000)";
+                    }
+                }
+
+                loop ctStmts as csFb { mut outStmts.pushBack(csFb); }
+                return ctValExpr;
             }
         }
         .MacroTag {
@@ -6813,7 +6948,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     ctx.curSelfLmirTy = -1;
     ctx.fnMayPanic = false;
 
-    mut topStmts: List<lmir.LmirStmt> = [];
+    mut topStmts: List<lmir.LmirStmt> = [lmir.makeStmt(.Nop)];
     normEntry := check.normalizeVirtualPath(entryPath);
     if sess.moduleIdxByPath.has(normEntry) {
         em := check.getModule(sess, normEntry);
@@ -6900,7 +7035,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         }
     }
 
-    if topStmts.length() > 0 {
+    if topStmts.length() > 1 {
         emitCleanupRange(mut mod, mut ctx, mut topStmts, 0);
         entryBlk := lmir.pushBlock(mut mod, topStmts, -1);
         mut topLmirLocals: List<lmir.LmirLocal> = [];

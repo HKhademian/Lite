@@ -460,7 +460,7 @@ prepareModuleCtx := fn(m: lmir.LmirModule): WasmModuleCtx {
             var initVal := 0;
             if g.initExprId >= 0 and g.initExprId < m.exprs.length() {
                 ie := m.exprs[g.initExprId];
-                if ie.kind == .IntConst { initVal = ie.intVal; }
+                if ie.kind == .IntConst or ie.kind == .EnumInit { initVal = ie.intVal; }
                 else if ie.kind == .BoolConst { initVal = if ie.boolVal { 1 } else { 0 }; }
             }
             mut ctx.globalInitConsts.pushBack(initVal);
