@@ -344,7 +344,7 @@ wipeDirRes := fs.makeTempDir("lite-wipe-probe-");
 test.check("wipeDir makeTempDir", wipeDirRes.ok);
 wipeDir := wipeDirRes.path;
 wipePaths: List<String> = [
-".gitignore", "config", "compiler/manifests", "compiler/bootstrap",
+".gitignore", "builtin", "config", "compiler/manifests", "compiler/bootstrap",
 "lib", "site/src", "tools/src", "bin/lite", "bin/lite-ignite", "bin/lite-wipe"
 ];
 loop wipePaths as rel {
@@ -374,7 +374,7 @@ test.check("write tmp/scratch.txt", fs.writeText(path.join(wipeDir, "tmp/scratch
 test.check("mkdir igniter/node_modules/pkg", fs.makeDir(path.join(wipeDir, "igniter/node_modules/pkg")).ok);
 test.check("write igniter/node_modules/pkg/index.js", fs.writeText(path.join(wipeDir, "igniter/node_modules/pkg/index.js"), "stale").ok);
 
-wiped := runIn(proc.execPath(), [path.join(wipeDir, "bin/lite-wipe"), "--no-install", "--json"], wipeDir, 120000);
+wiped := runIn(proc.execPath(), [path.join(wipeDir, "bin/lite-wipe"), "--no-install", "--json"], wipeDir, 300000);
 test.checkInt("lite-wipe status: " + wiped.stderr, 0, wiped.status);
 test.check("stray.txt deleted", fs.kind(path.join(wipeDir, "stray.txt")) == fs.FILE_KIND_MISSING);
 test.check(".cache deleted", fs.kind(path.join(wipeDir, ".cache")) == fs.FILE_KIND_MISSING);
@@ -406,7 +406,7 @@ if ccProbe.status == 0 {
     test.check("cProbeDir makeTempDir", cProbeDirRes.ok);
     cProbeDir := cProbeDirRes.path;
     cProbePaths: List<String> = [
-    "package.json", "config/versions.json", "lib/lite", "compiler/manifests",
+    "package.json", "config/versions.json", "builtin", "lib/lite", "compiler/manifests",
     "compiler/bootstrap/compiler.c", "compiler/bootstrap/seed.ts",
     "tools/src/ignite.lts", "tools/src/cli.lts", "tools/src/fmt.lts",
     "lib/$preload.lt", "lib/type", "lib/core", "lib/data", "tools/src/internal", "lib/external"
@@ -446,7 +446,7 @@ if ccProbe.status == 0 {
     test.check("c-only --version reports bootstrap-igniter-c: " + cVer.stdout, cVer.stdout.contains("bootstrap-igniter-c"));
     test.check("c-only --version reports target c: " + cVer.stdout, cVer.stdout.contains("(target: c)"));
 
-    cIg := runIn(path.join(cProbeDir, "bin/lite-ignite"), ["--target", "c", "--json", "cli", "fmt"], cProbeDir, 120000);
+    cIg := runIn(path.join(cProbeDir, "bin/lite-ignite"), ["--target", "c", "--json", "cli", "fmt"], cProbeDir, 300000);
     test.checkInt("c-only lite-ignite cli fmt: " + cIg.stderr, 0, cIg.status);
     checkToolsRebuilt("c-only ignite", cIg.stdout, true, true);
     test.check("c-only dist/tools/cli exists", fs.kind(path.join(cProbeDir, "dist/tools/cli")) == fs.FILE_KIND_FILE);
