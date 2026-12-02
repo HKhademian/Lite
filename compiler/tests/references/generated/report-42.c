@@ -194,10 +194,31 @@ LT_INLINE size_t lt_i64_to_str(int64_t v, char *out) {
 }
 #if defined(__wasm32__) || defined(__wasm64__)
 #define LT_WASM_IMPORT(name) __attribute__((import_module("env"), import_name(name)))
+#define LT_WASI_IMPORT(name) __attribute__((import_module("wasi_snapshot_preview1"), import_name(name)))
+#define LT_WASM_EXPORT(name) __attribute__((export_name(name)))
 #else
 #define LT_WASM_IMPORT(name)
+#define LT_WASI_IMPORT(name)
+#define LT_WASM_EXPORT(name)
 #endif
-#if defined(__wasm__)
+#if defined(__wasm__) && defined(LITE_WASI)
+typedef struct { uint32_t buf; uint32_t buf_len; } lt_wasi_iovec;
+extern int32_t lt_wasi_fd_write(int32_t fd, const lt_wasi_iovec *iovs, uint32_t iovs_len, uint32_t *nwritten) LT_WASI_IMPORT("fd_write");
+extern void lt_wasi_proc_exit(uint32_t code) LT_WASI_IMPORT("proc_exit");
+LT_INLINE int lt_host_write(int fd, const void *ptr, size_t len) {
+    if (len == 0u) { return 0; }
+    const uint8_t *p = (const uint8_t *)ptr;
+    size_t rem = len;
+    while (rem > 0u) {
+        lt_wasi_iovec iov = { (uint32_t)(uintptr_t)p, (uint32_t)rem };
+        uint32_t nw = 0u;
+        if (lt_wasi_fd_write((int32_t)fd, &iov, 1u, &nw) != 0 || nw == 0u) { return -1; }
+        p += nw; rem -= (size_t)nw;
+    }
+    return 0;
+}
+LT_INLINE void lt_host_flush(int fd) { (void)fd; }
+#elif defined(__wasm__)
 extern int32_t lt_wasm_write(int32_t fd, const void *ptr, uint32_t len) LT_WASM_IMPORT("lt_wasm_write");
 LT_INLINE int lt_host_write(int fd, const void *ptr, size_t len) {
     if (len == 0u) { return 0; }
@@ -227,3 +248,13 @@ int main(void) {
     if (lt_print_char('\n') < 0) { status = 1; }
     return status;
 }
+#if defined(__wasm__) && defined(LITE_WASI)
+void _start(void) LT_WASM_EXPORT("_start");
+void _start(void) {
+    int lt_rc = main();
+    if (lt_rc != 0) { lt_wasi_proc_exit((uint32_t)lt_rc); }
+}
+#elif defined(__wasm__)
+int32_t lt_wasm_main(void) LT_WASM_EXPORT("lt_wasm_main");
+int32_t lt_wasm_main(void) { return (int32_t)main(); }
+#endif

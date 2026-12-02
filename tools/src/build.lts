@@ -1,4 +1,4 @@
-/** Compile one Lite script into a standalone native executable (`--platform native|headless`) or single-file HTML5 app (`--platform web`). */
+/** Compile one Lite script into a standalone native executable (`--platform native|headless`), WebAssembly module (`--platform wasm|wasi`), or single-file HTML5 app (`--platform web`). */
 
 io := import "core/io";
 builder := import "lite/builder";
@@ -9,7 +9,7 @@ project := import "./internal/project";
 { List } := import "type/list";
 
 usageText := fn(): String {
-    "Usage: ./bin/lite build [--platform native|macos|linux|windows|headless|web] [--web] [--headless] [-O0|-O1|-O2|-O3|-Os] [--cc-opt -O0|-O1|-O2|-O3|-Os] [--sanitize] [--builtin-mode SPEC]... [-o OUTPUT] [--keep-c] [--keep-ts] [--quiet] file.lts"
+    "Usage: ./bin/lite build [--platform native|macos|linux|windows|headless|web|wasm|wasi] [--web] [--wasm] [--headless] [-O0|-O1|-O2|-O3|-Os] [--cc-opt -O0|-O1|-O2|-O3|-Os] [--sanitize] [--builtin-mode SPEC]... [-o OUTPUT] [--keep-c] [--keep-ts] [--quiet] file.lts"
 };
 
 usageExit := fn(): Unit {
@@ -56,6 +56,8 @@ run := fn(rawArgs: List<String>): Unit {
             platformRaw = arg.slice(11, arg.length());
         } else if arg == "--web" {
             platformRaw = "web";
+        } else if arg == "--wasm" {
+            platformRaw = "wasm";
         } else if arg == "--headless" {
             platformRaw = "headless";
         } else if arg == "--cc-opt" {
@@ -118,7 +120,7 @@ run := fn(rawArgs: List<String>): Unit {
 
     parsedPlat := builder.parsePlatform(platformRaw);
     if not parsedPlat.ok {
-        io.errorLine("lite build: unsupported platform " + platformRaw + " (expected native, macos, linux, windows, headless, or web)");
+        io.errorLine("lite build: unsupported platform " + platformRaw + " (expected native, macos, linux, windows, headless, web, wasm, or wasi)");
         io.exit(2);
     }
     if scriptPath == "" {

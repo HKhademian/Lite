@@ -12,7 +12,7 @@ toolHost := import "./internal/tool-host";
 { List } := import "type/list";
 
 /** Supported output target platform for `buildScript`. */
-pub TargetPlatform := enum { Native; Macos; Linux; Windows; Headless; Web; };
+pub TargetPlatform := enum { Native; Macos; Linux; Windows; Headless; Web; Wasm; Wasi; };
 
 /** Configuration for compiling one `.lts` script into an executable or web bundle. */
 pub BuildOptions := record {
@@ -41,7 +41,7 @@ pub BuildResult := record {
     stderr: String;
 };
 
-/** Parses a target platform string (`native`, `macos`, `linux`, `windows`, `headless`, `web`). */
+/** Parses a target platform string (`native`, `macos`, `linux`, `windows`, `headless`, `web`, `wasm`, `wasi`). */
 pub parsePlatform := fn(raw: String): (ok: Bool, value: TargetPlatform) {
     if raw == "native" { (ok = true, value = TargetPlatform.Native) }
     else if raw == "macos" { (ok = true, value = TargetPlatform.Macos) }
@@ -49,6 +49,8 @@ pub parsePlatform := fn(raw: String): (ok: Bool, value: TargetPlatform) {
     else if raw == "windows" { (ok = true, value = TargetPlatform.Windows) }
     else if raw == "headless" { (ok = true, value = TargetPlatform.Headless) }
     else if raw == "web" { (ok = true, value = TargetPlatform.Web) }
+    else if raw == "wasm" { (ok = true, value = TargetPlatform.Wasm) }
+    else if raw == "wasi" { (ok = true, value = TargetPlatform.Wasi) }
     else { (ok = false, value = TargetPlatform.Native) }
 };
 
@@ -61,6 +63,8 @@ pub platformName := fn(p: TargetPlatform): String {
         TargetPlatform.Windows { "windows" }
         TargetPlatform.Headless { "headless" }
         TargetPlatform.Web { "web" }
+        TargetPlatform.Wasm { "wasm" }
+        TargetPlatform.Wasi { "wasi" }
     }
 };
 
@@ -235,15 +239,94 @@ findTsCompiler := fn(root: String): (ok: Bool, path: String, error: String) {
     (ok = sel.ok, path = sel.path, error = sel.error)
 };
 
+findOnPath := fn(exeName: String): String {
+    envPath := proc.envGet("PATH");
+    if not envPath.found or envPath.value == "" { return ""; }
+    sep := if proc.platform() == "win32" { ";" } else { ":" };
+    dirs := envPath.value.split(sep);
+    var i := 0;
+    loop i < dirs.length() {
+        d := dirs[i];
+        if d =!= "" {
+            cand := path.join(d, exeName);
+            if fs.kind(cand) == fs.FILE_KIND_FILE { return cand; }
+        }
+        i = i + 1;
+    }
+    ""
+};
+
+findWasmToolchain := fn(): (ok: Bool, cc: String, ldDir: String, error: String) {
+    ext := if proc.platform() == "win32" { ".exe" } else { "" };
+    clangName := "clang" + ext;
+    wasmLdName := "wasm-ld" + ext;
+
+    var cc := "";
+    envCc := proc.envGet("LITE_WASM_CC");
+    if envCc.found and envCc.value =!= "" and fs.kind(envCc.value) == fs.FILE_KIND_FILE {
+        cc = envCc.value;
+    }
+    wasiSdk := proc.envGet("WASI_SDK_PATH");
+    if cc == "" and wasiSdk.found and wasiSdk.value =!= "" {
+        sdkClang := path.join(wasiSdk.value, "bin/" + clangName);
+        if fs.kind(sdkClang) == fs.FILE_KIND_FILE { cc = sdkClang; }
+    }
+    if cc == "" {
+        brewLlvm := "/opt/homebrew/opt/llvm/bin/" + clangName;
+        intelLlvm := "/usr/local/opt/llvm/bin/" + clangName;
+        if fs.kind(brewLlvm) == fs.FILE_KIND_FILE { cc = brewLlvm; }
+        else if fs.kind(intelLlvm) == fs.FILE_KIND_FILE { cc = intelLlvm; }
+    }
+    if cc == "" { cc = findOnPath(clangName); }
+    if cc == "" and fs.kind("/usr/bin/clang") == fs.FILE_KIND_FILE { cc = "/usr/bin/clang"; }
+
+    var ldDir := "";
+    envLdDir := proc.envGet("LITE_WASM_LD_DIR");
+    if envLdDir.found and envLdDir.value =!= "" and fs.kind(path.join(envLdDir.value, wasmLdName)) == fs.FILE_KIND_FILE {
+        ldDir = envLdDir.value;
+    }
+    if ldDir == "" and cc =!= "" {
+        ccDir := path.parentDir(cc);
+        if fs.kind(path.join(ccDir, wasmLdName)) == fs.FILE_KIND_FILE { ldDir = ccDir; }
+    }
+    if ldDir == "" and wasiSdk.found and wasiSdk.value =!= "" {
+        sdkBin := path.join(wasiSdk.value, "bin");
+        if fs.kind(path.join(sdkBin, wasmLdName)) == fs.FILE_KIND_FILE { ldDir = sdkBin; }
+    }
+    if ldDir == "" {
+        brewLld := "/opt/homebrew/opt/lld/bin";
+        intelLld := "/usr/local/opt/lld/bin";
+        if fs.kind(path.join(brewLld, wasmLdName)) == fs.FILE_KIND_FILE { ldDir = brewLld; }
+        else if fs.kind(path.join(intelLld, wasmLdName)) == fs.FILE_KIND_FILE { ldDir = intelLld; }
+    }
+    if ldDir == "" {
+        onPath := findOnPath(wasmLdName);
+        if onPath =!= "" { ldDir = path.parentDir(onPath); }
+    }
+    if cc == "" or ldDir == "" {
+        return (
+            ok = false,
+            cc = "",
+            ldDir = "",
+            error = "lite build: missing wasm32 toolchain (need clang with wasm32 support and wasm-ld; install 'brew install lld' on macOS or set LITE_WASM_CC / LITE_WASM_LD_DIR)"
+        );
+    }
+    (ok = true, =cc, =ldDir, error = "")
+};
+
 failBuild := fn(status: Int, error: String, stderr: String): BuildResult {
     BuildResult { ok = false, =status, outputPath = "", =error, =stderr }
 };
 
-/** Builds `opts.scriptPath` to a native binary or HTML5 web bundle, returning structured status. */
+/** Builds `opts.scriptPath` to a native binary, `.wasm` module, or HTML5 web bundle, returning structured status. */
 pub buildScript := fn(opts: BuildOptions): BuildResult {
     hostOs := hostOsName();
+    isWasmTarget := opts.platform == TargetPlatform.Wasm or opts.platform == TargetPlatform.Wasi;
     if (opts.platform == TargetPlatform.Macos or opts.platform == TargetPlatform.Linux or opts.platform == TargetPlatform.Windows) and platformName(opts.platform) =!= hostOs {
         return failBuild(2, "lite build: cross-compiling native binary for " + platformName(opts.platform) + " on " + hostOs + " is not supported yet", "");
+    }
+    if isWasmTarget and opts.sanitize {
+        return failBuild(2, "lite build: --sanitize is not supported for --platform " + platformName(opts.platform), "");
     }
     if opts.scriptPath == "" {
         return failBuild(2, "lite build: missing source .lts path", "");
@@ -257,7 +340,13 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
 
     base := path.baseName(opts.scriptPath);
     baseNoExt := base.slice(0, base.length() - 4);
-    defaultName := if opts.platform == TargetPlatform.Web { baseNoExt + ".html" } else { baseNoExt };
+    defaultName := if opts.platform == TargetPlatform.Web {
+        baseNoExt + ".html"
+    } else if isWasmTarget {
+        baseNoExt + ".wasm"
+    } else {
+        baseNoExt
+    };
     finalOut := if opts.outputPath =!= "" { path.resolve(proc.cwd(), opts.outputPath) } else { path.resolve(proc.cwd(), defaultName) };
     outParent := path.parentDir(finalOut);
     if outParent =!= "" and not path.isDirectory(outParent) {
@@ -376,9 +465,57 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
         }
     }
 
+    effectiveCcOpt := if opts.sizeOpt and not opts.explicitCcOpt { "-Os" } else { opts.ccOpt };
+    cText := fs.readText(cArtifact);
+
+    if isWasmTarget {
+        tc := findWasmToolchain();
+        if not tc.ok {
+            fs.remove(tempDir.path);
+            return failBuild(2, tc.error, "");
+        }
+        mut wArgs: List<String> = [
+            "--target=wasm32-unknown-unknown",
+            "-std=c11",
+            "-ffreestanding",
+            effectiveCcOpt,
+            "-nostdlib",
+            "-B", tc.ldDir,
+            "-Wl,--no-entry",
+            "-Wl,--gc-sections",
+            "-Wl,--export-memory"
+        ];
+        if opts.platform == TargetPlatform.Wasi {
+            mut wArgs.pushBack("-DLITE_WASI");
+        }
+        if cText.ok and cText.text.contains("lt_simd_") {
+            mut wArgs.pushBack("-msimd128");
+        }
+        if (if opts.explicitDebugSet { opts.explicitDebugVal } else { opts.debugPreset }) {
+            mut wArgs.pushBack("-g");
+        }
+        mut wArgs.pushBack(cArtifact);
+        mut wArgs.pushBack("-o");
+        mut wArgs.pushBack(finalOut);
+        wRes := proc.run(tc.cc, wArgs, "", emptyEnv, true, "");
+        fs.remove(tempDir.path);
+        if wRes.error =!= "" {
+            return failBuild(1, "lite build: " + tc.cc + " failed: " + wRes.error, "");
+        }
+        if wRes.status =!= 0 {
+            return failBuild(wRes.status, "", wRes.stderr);
+        }
+        if opts.sizeOpt or effectiveCcOpt == "-O3" {
+            wasmOpt := findOnPath("wasm-opt");
+            if wasmOpt =!= "" {
+                _wo := proc.run(wasmOpt, [effectiveCcOpt, "--enable-simd", "--enable-bulk-memory", "--enable-sign-ext", "--enable-mutable-globals", finalOut, "-o", finalOut], "", emptyEnv, true, "");
+            }
+        }
+        return BuildResult { ok = true, status = 0, outputPath = finalOut, error = "", stderr = "" };
+    }
+
     ccEnv := proc.envGet("CC");
     ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
-    effectiveCcOpt := if opts.sizeOpt and not opts.explicitCcOpt { "-Os" } else { opts.ccOpt };
     mut ccArgs: List<String> = ["-std=c11", effectiveCcOpt, cArtifact, "-o", finalOut, "-lm"];
     if opts.sizeOpt and proc.platform() == "darwin" {
         mut ccArgs.pushBack("-Wl,-dead_strip");
@@ -391,7 +528,6 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
     } else if (if opts.explicitDebugSet { opts.explicitDebugVal } else { opts.debugPreset }) {
         mut ccArgs.pushBack("-g");
     }
-    cText := fs.readText(cArtifact);
     if cText.ok and proc.platform() == "darwin" and cText.text.contains("LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics") {
         mut ccArgs.pushBack("-framework");
         mut ccArgs.pushBack("Cocoa");

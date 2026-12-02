@@ -11000,10 +11000,31 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     outLine("}");
     outLine("#if defined(__wasm32__) || defined(__wasm64__)");
     outLine("#define LT_WASM_IMPORT(name) __attribute__((import_module(\"env\"), import_name(name)))");
+    outLine("#define LT_WASI_IMPORT(name) __attribute__((import_module(\"wasi_snapshot_preview1\"), import_name(name)))");
+    outLine("#define LT_WASM_EXPORT(name) __attribute__((export_name(name)))");
     outLine("#else");
     outLine("#define LT_WASM_IMPORT(name)");
+    outLine("#define LT_WASI_IMPORT(name)");
+    outLine("#define LT_WASM_EXPORT(name)");
     outLine("#endif");
-    outLine("#if defined(__wasm__)");
+    outLine("#if defined(__wasm__) && defined(LITE_WASI)");
+    outLine("typedef struct { uint32_t buf; uint32_t buf_len; } lt_wasi_iovec;");
+    outLine("extern int32_t lt_wasi_fd_write(int32_t fd, const lt_wasi_iovec *iovs, uint32_t iovs_len, uint32_t *nwritten) LT_WASI_IMPORT(\"fd_write\");");
+    outLine("extern void lt_wasi_proc_exit(uint32_t code) LT_WASI_IMPORT(\"proc_exit\");");
+    outLine("LT_INLINE int lt_host_write(int fd, const void *ptr, size_t len) {");
+    outLine("    if (len == 0u) { return 0; }");
+    outLine("    const uint8_t *p = (const uint8_t *)ptr;");
+    outLine("    size_t rem = len;");
+    outLine("    while (rem > 0u) {");
+    outLine("        lt_wasi_iovec iov = { (uint32_t)(uintptr_t)p, (uint32_t)rem };");
+    outLine("        uint32_t nw = 0u;");
+    outLine("        if (lt_wasi_fd_write((int32_t)fd, &iov, 1u, &nw) != 0 || nw == 0u) { return -1; }");
+    outLine("        p += nw; rem -= (size_t)nw;");
+    outLine("    }");
+    outLine("    return 0;");
+    outLine("}");
+    outLine("LT_INLINE void lt_host_flush(int fd) { (void)fd; }");
+    outLine("#elif defined(__wasm__)");
     outLine("extern int32_t lt_wasm_write(int32_t fd, const void *ptr, uint32_t len) LT_WASM_IMPORT(\"lt_wasm_write\");");
     outLine("LT_INLINE int lt_host_write(int fd, const void *ptr, size_t len) {");
     outLine("    if (len == 0u) { return 0; }");
@@ -11019,7 +11040,16 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
     outLine("LT_INLINE void lt_host_flush(int fd) { (void)fflush((fd == 2) ? stderr : stdout); }");
     outLine("#endif");
     if hasInput {
-        outLine("#if defined(__wasm__)");
+        outLine("#if defined(__wasm__) && defined(LITE_WASI)");
+        outLine("extern int32_t lt_wasi_fd_read(int32_t fd, const lt_wasi_iovec *iovs, uint32_t iovs_len, uint32_t *nread) LT_WASI_IMPORT(\"fd_read\");");
+        outLine("LT_INLINE int64_t lt_host_read(int fd, void *ptr, size_t cap) {");
+        outLine("    if (cap == 0u) { return 0; }");
+        outLine("    lt_wasi_iovec iov = { (uint32_t)(uintptr_t)ptr, (uint32_t)cap };");
+        outLine("    uint32_t nr = 0u;");
+        outLine("    int32_t err = lt_wasi_fd_read((int32_t)fd, &iov, 1u, &nr);");
+        outLine("    return err == 0 ? (int64_t)nr : -1;");
+        outLine("}");
+        outLine("#elif defined(__wasm__)");
         outLine("extern int32_t lt_wasm_read(int32_t fd, void *ptr, uint32_t cap) LT_WASM_IMPORT(\"lt_wasm_read\");");
         outLine("LT_INLINE int64_t lt_host_read(int fd, void *ptr, size_t cap) {");
         outLine("    if (cap == 0u) { return 0; }");
@@ -11034,7 +11064,13 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("#endif");
     }
     if needHostExit {
-        outLine("#if defined(__wasm__)");
+        outLine("#if defined(__wasm__) && defined(LITE_WASI)");
+        outLine("LT_INLINE _Noreturn void lt_host_exit(int code) { lt_wasi_proc_exit((uint32_t)code); __builtin_trap(); }");
+        outLine("LT_INLINE _Noreturn void lt_host_panic(const void *ptr, size_t len) {");
+        outLine("    if (len > 0u && ptr != NULL) { (void)lt_host_write(2, ptr, len); }");
+        outLine("    lt_wasi_proc_exit(1u); __builtin_trap();");
+        outLine("}");
+        outLine("#elif defined(__wasm__)");
         outLine("extern void lt_wasm_exit(int32_t code) LT_WASM_IMPORT(\"lt_wasm_exit\");");
         outLine("extern void lt_wasm_panic(const void *ptr, uint32_t len) LT_WASM_IMPORT(\"lt_wasm_panic\");");
         outLine("LT_INLINE _Noreturn void lt_host_exit(int code) { lt_wasm_exit((int32_t)code); __builtin_trap(); }");
@@ -11088,7 +11124,14 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("#endif");
     }
     if needTimeClock {
-        outLine("#if defined(__wasm__)");
+        outLine("#if defined(__wasm__) && defined(LITE_WASI)");
+        outLine("extern int32_t lt_wasi_clock_time_get(uint32_t id, uint64_t precision, uint64_t *time) LT_WASI_IMPORT(\"clock_time_get\");");
+        outLine("LT_INLINE int64_t lt_host_clock_ns(bool realtime) {");
+        outLine("    uint64_t t = 0u;");
+        outLine("    (void)lt_wasi_clock_time_get(realtime ? 0u : 1u, UINT64_C(1), &t);");
+        outLine("    return (int64_t)t;");
+        outLine("}");
+        outLine("#elif defined(__wasm__)");
         outLine("extern int64_t lt_wasm_clock_ns(int32_t realtime) LT_WASM_IMPORT(\"lt_wasm_clock_ns\");");
         outLine("LT_INLINE int64_t lt_host_clock_ns(bool realtime) { return lt_wasm_clock_ns(realtime ? 1 : 0); }");
         outLine("#else");
@@ -12001,6 +12044,12 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("}");
         outLine("LT_INLINE void *lt_realloc(void *p, size_t new_n) { return lt_heap_realloc(p, 0u, new_n); }");
         outLine("LT_INLINE void lt_free(void *p) { lt_heap_free(p); }");
+        outLine("#if defined(__wasm__)");
+        outLine("void *lt_wasm_alloc(uint32_t size, uint32_t align) LT_WASM_EXPORT(\"lt_wasm_alloc\");");
+        outLine("void *lt_wasm_alloc(uint32_t size, uint32_t align) { (void)align; return lt_alloc((size_t)size); }");
+        outLine("void lt_wasm_free(void *ptr, uint32_t size, uint32_t align) LT_WASM_EXPORT(\"lt_wasm_free\");");
+        outLine("void lt_wasm_free(void *ptr, uint32_t size, uint32_t align) { (void)size; (void)align; lt_free(ptr); }");
+        outLine("#endif");
         outLine("typedef struct { int64_t rc; uint64_t payload_bytes; } lt_box_hdr;");
         outLine("_Static_assert(sizeof(lt_box_hdr) == 16, \"lt_box_hdr\");");
         outLine("LT_INLINE void *lt_box_alloc(size_t n) {");
@@ -12431,6 +12480,33 @@ pub emitProgramWithConfig := fn(items: frontend.Items, source: String, prefix: S
         outLine("    return 0;");
     }
     outLine("}");
+    outLine("#if defined(__wasm__) && defined(LITE_WASI)");
+    if hasMainArgs {
+        outLine("extern int32_t lt_wasi_args_sizes_get(uint32_t *argc, uint32_t *buf_size) LT_WASI_IMPORT(\"args_sizes_get\");");
+        outLine("extern int32_t lt_wasi_args_get(char **argv, char *argv_buf) LT_WASI_IMPORT(\"args_get\");");
+    }
+    outLine("void _start(void) LT_WASM_EXPORT(\"_start\");");
+    outLine("void _start(void) {");
+    if hasMainArgs {
+        outLine("    uint32_t wargc = 0u, wbufsz = 0u;");
+        outLine("    (void)lt_wasi_args_sizes_get(&wargc, &wbufsz);");
+        outLine("    char **wargv = wargc > 0u ? (char **)lt_alloc((size_t)(wargc + 1u) * sizeof(char *)) : NULL;");
+        outLine("    char *wbuf = wbufsz > 0u ? (char *)lt_alloc((size_t)wbufsz) : NULL;");
+        outLine("    if (wargc > 0u && wargv != NULL) { (void)lt_wasi_args_get(wargv, wbuf); wargv[wargc] = NULL; }");
+        outLine("    int lt_rc = main((int)wargc, wargv);");
+    } else {
+        outLine("    int lt_rc = main();");
+    }
+    outLine("    if (lt_rc != 0) { lt_wasi_proc_exit((uint32_t)lt_rc); }");
+    outLine("}");
+    outLine("#elif defined(__wasm__)");
+    outLine("int32_t lt_wasm_main(void) LT_WASM_EXPORT(\"lt_wasm_main\");");
+    if hasMainArgs {
+        outLine("int32_t lt_wasm_main(void) { return (int32_t)main(0, NULL); }");
+    } else {
+        outLine("int32_t lt_wasm_main(void) { return (int32_t)main(); }");
+    }
+    outLine("#endif");
     cCompactEmit = prevCompact;
     cSourceMapMode = prevSourceMap;
 }

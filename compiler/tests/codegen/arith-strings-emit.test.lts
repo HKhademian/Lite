@@ -39,7 +39,10 @@ test.checkInt("c 42", 0, c42.status);
 test.checkText("c 42 out", ref42C, c42.stdout);
 cSeq := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; io.outputLine(42);\nio.outputLine(9);", "");
 test.checkInt("c seq", 0, cSeq.status);
-cPreamble := ref42C.split("int main(void) {\n")[0];
+mainMarkerIdx := ref42C.indexOf("int main(void) {\n", 0);
+cPreamble := ref42C.slice(0, mainMarkerIdx);
+wasmTailIdx := ref42C.indexOf("#if defined(__wasm__) && defined(LITE_WASI)", mainMarkerIdx);
+cWasmFooter := if wasmTailIdx >= 0 { ref42C.slice(wasmTailIdx, ref42C.length()) } else { "" };
 expCSeq :=
 cPreamble +
 "int main(void) {\n    int status = 0;\n" +
@@ -47,7 +50,8 @@ cPreamble +
 "    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
 "    if (lt_print_i64((int64_t)(INT64_C(9))) < 0) { status = 1; }\n" +
 "    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
-"    return status;\n}\n";
+"    return status;\n}\n" +
+cWasmFooter;
 test.checkText("c seq out", expCSeq, cSeq.stdout);
 
 /* Lite-written TS emitter produces a deterministic readable reference with no extra source */
@@ -83,7 +87,8 @@ cPreamble +
 "    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
 "    if (lt_print_i64((int64_t)((-INT64_C(30)))) < 0) { status = 1; }\n" +
 "    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
-"    return status;\n}\n";
+"    return status;\n}\n" +
+cWasmFooter;
 test.checkText("seq c out", expSeqC, seqC.stdout);
 
 /* Lite-written TS and C compilers lower arithmetic expressions and immutable locals deterministically */
@@ -113,7 +118,8 @@ cPreamble +
 "    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
 "    if (lt_print_i64((int64_t)((-lite_x))) < 0) { status = 1; }\n" +
 "    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
-"    return status;\n}\n";
+"    return status;\n}\n" +
+cWasmFooter;
 test.checkText("arith c out", expArithC, arithC.stdout);
 
 /* restricted compiler lowers dynamic Int division and remainder with checked semantics */
@@ -255,7 +261,8 @@ cPreamble +
 "    if (lt_print_char(' ') < 0) { status = 1; }\n" +
 "    if (lt_print_i64((int64_t)(lt_output_2)) < 0) { status = 1; }\n" +
 "    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
-"    return status;\n}\n";
+"    return status;\n}\n" +
+cWasmFooter;
 test.checkText("strVal c out", expStrValC, strValC.stdout);
 
 /* restricted TS compiler emits a deterministic report sequence */

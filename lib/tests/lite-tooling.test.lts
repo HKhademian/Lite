@@ -84,7 +84,11 @@ test.check("docgen includes module id", modJson.contains("\"id\":\"math/ops\""))
 
 /* 6. Builder and runner libraries */
 test.check("builder parses web platform", builder.parsePlatform("web").ok);
+test.check("builder parses wasm platform", builder.parsePlatform("wasm").ok);
+test.check("builder parses wasi platform", builder.parsePlatform("wasi").ok);
 test.checkText("builder platformName headless", "headless", builder.platformName(builder.TargetPlatform.Headless));
+test.checkText("builder platformName wasm", "wasm", builder.platformName(builder.TargetPlatform.Wasm));
+test.checkText("builder platformName wasi", "wasi", builder.platformName(builder.TargetPlatform.Wasi));
 webHtml := builder.buildWebHtml("Sample App", "console.log(1);");
 test.check("builder web html embeds canvas stage", webHtml.contains("<canvas id=\"lite-stage\"") and webHtml.contains("Sample App"));
 

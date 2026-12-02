@@ -236,10 +236,15 @@ if ccIfProbe.available {
 }
 actionIfC := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; if true { io.outputLine(1); } else { io.outputLine(2); }\n", "");
 test.checkInt("action if C status", 0, actionIfC.status);
+refAct42C := fs.readText(path.join(root, "compiler/tests/references/generated/report-42.c")).text;
+actMainIdx := refAct42C.indexOf("int main(void) {\n", 0);
+actWasmIdx := refAct42C.indexOf("#if defined(__wasm__) && defined(LITE_WASI)", actMainIdx);
+actWasmFooter := if actWasmIdx >= 0 { refAct42C.slice(actWasmIdx, refAct42C.length()) } else { "" };
 expectedActionIfC :=
-fs.readText(path.join(root, "compiler/tests/references/generated/report-42.c")).text.split("int main(void) {\n")[0] +
+refAct42C.slice(0, actMainIdx) +
 "int main(void) {\n    int status = 0;\n" +
 "    if (lt_print_i64((int64_t)(INT64_C(1))) < 0) { status = 1; }\n" +
 "    if (lt_print_char('\\n') < 0) { status = 1; }\n" +
-"    return status;\n}\n";
+"    return status;\n}\n" +
+actWasmFooter;
 test.checkText("action if C exact", expectedActionIfC, actionIfC.stdout);
