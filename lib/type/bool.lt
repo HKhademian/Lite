@@ -1,8 +1,9 @@
 /* Built-in `Bool` type declaration. */
 
+prim := import "internal/primitives";
 { Scalar } := import "./ops/scalar";
 
-/** Host-provided boolean primitive (`true` or `false`). */
-pub Bool := distinct #host;
+/** One-bit boolean primitive (`true` or `false`) backed by `IntegerBits<1>`. */
+pub Bool := distinct prim.IntegerBits<1>;
 
 pub impl Bool as Scalar {};

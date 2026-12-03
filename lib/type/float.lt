@@ -1,16 +1,18 @@
 /* Built-in IEEE-754 floating-point types (`Float8`, `Float16`, `Float32`, `Float64`, `Float`) and bounds. */
 
-/** Host-provided 8-bit OCP E4M3 floating-point primitive. */
-pub Float8 := distinct #host;
+prim := import "internal/primitives";
 
-/** Host-provided 16-bit IEEE binary16 floating-point primitive. */
-pub Float16 := distinct #host;
+/** 8-bit OCP E4M3 floating-point primitive backed by `FloatBits<8>`. */
+pub Float8 := distinct prim.FloatBits<8>;
 
-/** Host-provided 32-bit IEEE binary32 floating-point primitive. */
-pub Float32 := distinct #host;
+/** 16-bit IEEE binary16 floating-point primitive backed by `FloatBits<16>`. */
+pub Float16 := distinct prim.FloatBits<16>;
 
-/** Host-provided 64-bit IEEE binary64 floating-point primitive. */
-pub Float64 := distinct #host;
+/** 32-bit IEEE binary32 floating-point primitive backed by `FloatBits<32>`. */
+pub Float32 := distinct prim.FloatBits<32>;
+
+/** 64-bit IEEE binary64 floating-point primitive backed by `FloatBits<64>`. */
+pub Float64 := distinct prim.FloatBits<64>;
 
 /** Canonical 64-bit IEEE-754 floating-point alias (`Float64`). */
 pub Float := alias Float64;

@@ -56,6 +56,7 @@ pub TyKind := enum {
     Module;
     Property;
     TypeParam;
+    Never;
     Any;
     Error;
 };
@@ -87,6 +88,7 @@ pub TyKind.name := fn(k: Self): String {
         .Module { "Module" }
         .Property { "Property" }
         .TypeParam { "TypeParam" }
+        .Never { "Never" }
         .Any { "Any" }
         .Error { "Error" }
     }
@@ -329,6 +331,7 @@ TY_UINT32 := 14;
 TY_UINT64 := 15;
 TY_FLOAT32 := 16;
 TY_FLOAT64 := 17;
+TY_NEVER := 18;
 
 baseTy := fn(k: TyKind, nm: String): TyDesc {
     TyDesc {
@@ -366,7 +369,8 @@ pub newCheckSession := fn(rootDir: String): CheckSession {
         baseTy(.UInt, "UnsignedInt32"),
         baseTy(.UInt, "UnsignedInt64"),
         baseTy(.Float, "Float32"),
-        baseTy(.Float, "Float64")
+        baseTy(.Float, "Float64"),
+        baseTy(.Never, "Never")
     ];
     emptyInts: List<Int> = [];
     emptyStrs: List<String> = [];
@@ -801,6 +805,7 @@ pub formatType := fn(sess: CheckSession, tyId: Int): String {
         .UInt { if td.name =!= "" { td.name } else { "UnsignedInt" } }
         .Float { if td.name =!= "" { td.name } else { "Float" } }
         .String { "String" }
+        .Never { "Never" }
         .Any { "Any" }
         .Error { "Error" }
         .List { "List<" + self(sess, td.elemTy) + ">" }
@@ -883,6 +888,7 @@ typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
     if expected == actual { return true; }
     if expected == TY_UNKNOWN or actual == TY_UNKNOWN { return true; }
     if expected == TY_ANY or actual == TY_ANY { return true; }
+    if actual == TY_NEVER { return true; }
     eTd := sess.types[expected];
     aTd := sess.types[actual];
     if eTd.kind == .TypeParam or aTd.kind == .TypeParam { return true; }
@@ -1486,16 +1492,17 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
                 });
             }
             if nm == "Type" or nm == "Any" { return TY_ANY; }
+            if nm == "Never" { return TY_NEVER; }
             if nm == "Unit" { return TY_UNIT; }
-            if nm == "Bool" { return TY_BOOL; }
-            if nm == "Int" or nm == "Int64" or nm == "SignedInt64" or nm == "Int8" or nm == "Int16" or nm == "Int32" or nm == "Int4" or nm == "SignedInt4" {
-                if nm == "Int4" or nm == "SignedInt4" or nm == "Int8" { return TY_INT8; }
-                if nm == "Int16" { return TY_INT16; }
-                if nm == "Int32" { return TY_INT32; }
+            if nm == "Bool" or nm == "CompilerBool" { return TY_BOOL; }
+            if nm == "Int" or nm == "Int64" or nm == "SignedInt64" or nm == "CompilerInt" or nm == "SignedIntPtrSize" or nm == "Int8" or nm == "SignedInt8" or nm == "Int16" or nm == "SignedInt16" or nm == "Int32" or nm == "SignedInt32" or nm == "Int4" or nm == "SignedInt4" or nm == "SignedInt2" or nm == "SignedInt1" {
+                if nm == "SignedInt1" or nm == "SignedInt2" or nm == "Int4" or nm == "SignedInt4" or nm == "Int8" or nm == "SignedInt8" { return TY_INT8; }
+                if nm == "Int16" or nm == "SignedInt16" { return TY_INT16; }
+                if nm == "Int32" or nm == "SignedInt32" { return TY_INT32; }
                 return TY_INT;
             }
-            if nm == "Nibble" or nm == "UnsignedInt4" or nm == "Byte" or nm == "UnsignedInt8" or nm == "UnsignedInt16" or nm == "UnsignedInt32" or nm == "UnsignedInt64" {
-                if nm == "Nibble" or nm == "UnsignedInt4" or nm == "Byte" or nm == "UnsignedInt8" { return TY_UINT8; }
+            if nm == "Nibble" or nm == "UnsignedInt4" or nm == "UnsignedInt2" or nm == "UnsignedInt1" or nm == "Byte" or nm == "UnsignedInt8" or nm == "UnsignedInt16" or nm == "UnsignedInt32" or nm == "UnsignedInt64" or nm == "UnsignedIntPtrSize" {
+                if nm == "UnsignedInt1" or nm == "UnsignedInt2" or nm == "Nibble" or nm == "UnsignedInt4" or nm == "Byte" or nm == "UnsignedInt8" { return TY_UINT8; }
                 if nm == "UnsignedInt16" { return TY_UINT16; }
                 if nm == "UnsignedInt32" { return TY_UINT32; }
                 return TY_UINT64;
@@ -1554,6 +1561,7 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
                 if baseName == "Option" {
                     return pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
                 }
+                if baseName == "IntegerBits" { return TY_UINT64; }
                 if baseName == "SignedBits" { return TY_INT; }
                 if baseName == "UnsignedBits" { return TY_UINT64; }
                 if baseName == "FloatBits" { return TY_FLOAT; }
@@ -1799,23 +1807,29 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
         resultTy = resolveAstTypeIn(mut sess, m, modPath, d.typeId, -1, tParams);
         _rem := mut sess.resolvingAliases.remove(aliasKey);
     } else if d.kind == ast.DeclKind.Distinct {
-        if d.name == "SignedInt8" {
+        if d.name == "Unit" {
+            resultTy = TY_UNIT;
+        } else if d.name == "Bool" {
+            resultTy = TY_BOOL;
+        } else if d.name == "Never" {
+            resultTy = TY_NEVER;
+        } else if d.name == "SignedInt1" or d.name == "SignedInt2" or d.name == "SignedInt4" or d.name == "SignedInt8" {
             resultTy = TY_INT8;
         } else if d.name == "SignedInt16" {
             resultTy = TY_INT16;
         } else if d.name == "SignedInt32" {
             resultTy = TY_INT32;
-        } else if d.name == "SignedInt64" {
+        } else if d.name == "SignedInt64" or d.name == "SignedIntPtrSize" {
             resultTy = TY_INT;
-        } else if d.name == "UnsignedInt8" {
+        } else if d.name == "UnsignedInt1" or d.name == "UnsignedInt2" or d.name == "UnsignedInt4" or d.name == "UnsignedInt8" {
             resultTy = TY_UINT8;
         } else if d.name == "UnsignedInt16" {
             resultTy = TY_UINT16;
         } else if d.name == "UnsignedInt32" {
             resultTy = TY_UINT32;
-        } else if d.name == "UnsignedInt64" {
+        } else if d.name == "UnsignedInt64" or d.name == "UnsignedIntPtrSize" {
             resultTy = TY_UINT64;
-        } else if d.name == "Float32" {
+        } else if d.name == "Float8" or d.name == "Float16" or d.name == "Float32" {
             resultTy = TY_FLOAT32;
         } else if d.name == "Float64" {
             resultTy = TY_FLOAT;
@@ -2070,6 +2084,10 @@ resolveOwnerTypeByName := fn(sess: mut CheckSession, modPath: String, ownerName:
     if ownerName == "Float" { return TY_FLOAT; }
     if ownerName == "String" { return TY_STRING; }
     if ownerName == "Bool" { return TY_BOOL; }
+    if ownerName == "Unit" { return TY_UNIT; }
+    if ownerName == "Never" { return TY_NEVER; }
+    if ownerName == "SignedIntPtrSize" { return TY_INT; }
+    if ownerName == "UnsignedIntPtrSize" { return TY_UINT64; }
     sym := lookupLocalModuleSymbol(mut sess, modPath, ownerName);
     if sym.found and sym.kind == "Decl" {
         return ensureDeclResolved(mut sess, sym.targetMod, sym.targetDeclId, true);
@@ -2717,24 +2735,25 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 }
                 return resolvedTy;
             }
-            if e.text == "Int" or e.text == "Int64" or e.text == "SignedInt64" or e.text == "Int32" or e.text == "SignedInt32" or e.text == "Int16" or e.text == "SignedInt16" or e.text == "Int8" or e.text == "SignedInt8" or e.text == "Int4" or e.text == "SignedInt4" {
+            if e.text == "Int" or e.text == "Int64" or e.text == "SignedInt64" or e.text == "CompilerInt" or e.text == "SignedIntPtrSize" or e.text == "Int32" or e.text == "SignedInt32" or e.text == "Int16" or e.text == "SignedInt16" or e.text == "Int8" or e.text == "SignedInt8" or e.text == "Int4" or e.text == "SignedInt4" {
                 if e.text == "Int4" or e.text == "SignedInt4" or e.text == "Int8" or e.text == "SignedInt8" { return TY_INT8; }
                 if e.text == "Int16" or e.text == "SignedInt16" { return TY_INT16; }
                 if e.text == "Int32" or e.text == "SignedInt32" { return TY_INT32; }
                 return TY_INT;
             }
-            if e.text == "Nibble" or e.text == "UnsignedInt4" or e.text == "Byte" or e.text == "UnsignedInt8" or e.text == "UnsignedInt16" or e.text == "UnsignedInt32" or e.text == "UnsignedInt64" {
+            if e.text == "Nibble" or e.text == "UnsignedInt4" or e.text == "Byte" or e.text == "UnsignedInt8" or e.text == "UnsignedInt16" or e.text == "UnsignedInt32" or e.text == "UnsignedInt64" or e.text == "UnsignedIntPtrSize" {
                 if e.text == "Nibble" or e.text == "UnsignedInt4" or e.text == "Byte" or e.text == "UnsignedInt8" { return TY_UINT8; }
                 if e.text == "UnsignedInt16" { return TY_UINT16; }
                 if e.text == "UnsignedInt32" { return TY_UINT32; }
                 return TY_UINT64;
             }
             if e.text == "Float" or e.text == "Float64" { return TY_FLOAT; }
-            if e.text == "Float16" or e.text == "Float32" { return TY_FLOAT32; }
+            if e.text == "Float8" or e.text == "Float16" or e.text == "Float32" { return TY_FLOAT32; }
             if e.text == "String" { return TY_STRING; }
-            if e.text == "Bool" { return TY_BOOL; }
+            if e.text == "Bool" or e.text == "CompilerBool" { return TY_BOOL; }
             if e.text == "Unit" { return TY_UNIT; }
-            if e.text == "TARGET_PTR_BITS" or e.text == "TARGET_SIMD_BITS" { return TY_INT; }
+            if e.text == "Never" { return TY_NEVER; }
+            if e.text == "TARGET_PTR_BITS" or e.text == "TARGET_WORD_BITS" or e.text == "TARGET_SIMD_BITS" { return TY_INT; }
             if e.text == "TARGET_OS" or e.text == "TARGET_ARCH" { return TY_STRING; }
             if e.text == "Self" { return if selfTyId >= 0 { selfTyId } else { TY_ANY }; }
             if e.text == "true" or e.text == "false" { return TY_BOOL; }
@@ -3194,10 +3213,12 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 psi += 1;
             }
             var lastTy := TY_UNIT;
+            var hitNever := false;
             var i := 0;
             loop i < e.childCount {
                 stmtId := m.childIds[e.childStart + i];
                 lastTy = checkStmt(mut sess, m, modPath, stmtId, expectedTy, selfTyId, tParams, mut locals, depth + 1);
+                if lastTy == TY_NEVER { hitNever = true; }
                 if sess.hasError {
                     restoreLocals(mut locals, savedLen);
                     var rai := savedAlNames.length() - 1;
@@ -3215,6 +3236,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 mut sess.localAliasTypes.set(savedAlNames[rai], if savedAlHad[rai] { savedAlVals[rai] } else { -1 });
                 rai = rai - 1;
             }
+            if hitNever { return TY_NEVER; }
             return lastTy;
         }
         .If {
@@ -3349,9 +3371,10 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 restoreUninitSnapshot(mut sess, mut locals, preTopN, preLocN);
                 eTy := self(mut sess, m, modPath, e.extraId, tTy, selfTyId, tParams, mut locals, depth);
                 if sess.hasError { return TY_ERROR; }
-                mergeUninitSnapshot(mut sess, mut locals, preTopN, preLocN, postThenTopSetN, postThenLocListN, exprDefinitelyExits(m, e.rhsId), exprDefinitelyExits(m, e.extraId));
+                mergeUninitSnapshot(mut sess, mut locals, preTopN, preLocN, postThenTopSetN, postThenLocListN, exprDefinitelyExits(m, e.rhsId) or tTy == TY_NEVER, exprDefinitelyExits(m, e.extraId) or eTy == TY_NEVER);
                 sess.lastSingleIfCondId = -1;
                 sess.lastSingleIfDepth = -1;
+                if tTy == TY_NEVER and eTy =!= TY_UNKNOWN { return eTy; }
                 if tTy =!= TY_UNKNOWN and eTy =!= TY_UNKNOWN and tTy =!= TY_UNIT and eTy =!= TY_UNIT and not typesCompatible(sess, tTy, eTy) {
                     return TY_ANY;
                 }

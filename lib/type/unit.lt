@@ -1,11 +1,12 @@
 /* Built-in unit and bottom types (`Unit`, `Never`). */
 
+prim := import "internal/primitives";
 { Scalar } := import "./ops/scalar";
 
-/** Host-provided zero-sized unit type whose only value is `()`. */
-pub Unit := distinct #host;
+/** Zero-sized unit type backed by 0-bit hardware integer storage (`bitSize == 0`). */
+pub Unit := distinct prim.IntegerBits<0>;
 
-/** Host-provided uninhabited bottom type produced by diverging expressions (`return`, `break`, `continue`). */
+/** Host-provided uninhabited bottom type produced by diverging expressions (`return`, `break`, `continue`, `trap`). */
 pub Never := distinct #host;
 
 pub impl Unit as Scalar {};

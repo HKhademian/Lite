@@ -492,9 +492,17 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
     match s.kind {
         .Expr {
             eId := v2Expr.lowerExpr(mut mod, mut ctx, sess, m, modPath, s.rhsId, mut outStmts, depth);
-            mut es := lmir.makeStmt(.ExprEval);
-            es.exprId = eId;
-            mut outStmts.pushBack(es);
+            isNeverExpr := eId >= 0 and eId < mod.exprs.length() and (mod.exprs[eId].typeId == 5 or (mod.exprs[eId].kind == .IntrinsicCall and (mod.exprs[eId].strVal == "trap" or mod.exprs[eId].strVal == "unreachable")));
+            if isNeverExpr {
+                mut pt := lmir.makeStmt(.PanicTrap);
+                pt.exprId = eId;
+                pt.strVal = "trap";
+                mut outStmts.pushBack(pt);
+            } else {
+                mut es := lmir.makeStmt(.ExprEval);
+                es.exprId = eId;
+                mut outStmts.pushBack(es);
+            }
         }
         .Defer {
             eId := v2Expr.lowerExpr(mut mod, mut ctx, sess, m, modPath, s.rhsId, mut outStmts, depth);

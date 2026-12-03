@@ -436,13 +436,19 @@ parseTypeArgItem := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         tn.name = tok.text;
         return ast.pushType(mut m, tn);
     }
-    /* Support simple arithmetic expressions in dependent sizes like `N * T.bitSize` */
-    if tok.kind == lexer.TokenKind.Name and (isSym(peekAt(m, st, 1), "*") or isSym(peekAt(m, st, 1), "/") or isSym(peekAt(m, st, 1), "+") or isSym(peekAt(m, st, 1), "-")) {
-        eId := parseExpr(mut m, mut st, 9, false);
-        mut tn := makeType(.LiteralInt, tokIdx);
-        tn.name = "<expr>";
-        tn.targetId = eId;
-        return ast.pushType(mut m, tn);
+    /* Support simple arithmetic expressions in dependent sizes like `N * T.bitSize` or `prim.TARGET_SIMD_BITS / T.bitSize` */
+    if tok.kind == lexer.TokenKind.Name {
+        var lk := 1;
+        loop isSym(peekAt(m, st, lk), ".") and peekAt(m, st, lk + 1).kind == lexer.TokenKind.Name {
+            lk += 2;
+        }
+        if isSym(peekAt(m, st, lk), "*") or isSym(peekAt(m, st, lk), "/") or isSym(peekAt(m, st, lk), "+") or isSym(peekAt(m, st, lk), "-") {
+            eId := parseExpr(mut m, mut st, 9, false);
+            mut tn := makeType(.LiteralInt, tokIdx);
+            tn.name = "<expr>";
+            tn.targetId = eId;
+            return ast.pushType(mut m, tn);
+        }
     }
     if isSym(tok, "-") and peekAt(m, st, 1).kind == lexer.TokenKind.Int {
         _m := advance(m, mut st);

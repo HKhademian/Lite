@@ -2052,6 +2052,12 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
                 le.intVal = ctx.target.ptrBits;
                 return lmir.pushExpr(mut mod, le);
             }
+            if e.text == "TARGET_WORD_BITS" {
+                mut le := lmir.makeExpr(.IntConst, 2);
+                le.strVal = "TARGET_WORD_BITS";
+                le.intVal = ctx.target.wordBits;
+                return lmir.pushExpr(mut mod, le);
+            }
             if e.text == "TARGET_SIMD_BITS" {
                 mut le := lmir.makeExpr(.IntConst, 2);
                 le.strVal = "TARGET_SIMD_BITS";
@@ -2359,6 +2365,13 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
                 return lmir.pushExpr(mut mod, lgRes);
             }
             /* Layout properties: `T.bitSize`, `T.byteSize`, `T.byteAlign`, `T.MAX`, `T.MIN` */
+            if (e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign") and lhsNode.kind == .Cast and lhsNode.op == "generic" and lhsNode.lhsId >= 0 and m.exprs[lhsNode.lhsId].kind == .Name and m.exprs[lhsNode.lhsId].text == "RawPtr" {
+                val := if e.text == "bitSize" { ctx.target.ptrBits } else { ctx.target.ptrBits / 8 };
+                mut sz := lmir.makeExpr(if e.text == "byteAlign" { .AlignOf } else { .SizeOf }, 2);
+                sz.strVal = "RawPtr." + e.text;
+                sz.intVal = val;
+                return lmir.pushExpr(mut mod, sz);
+            }
             if (e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign") and lhsNode.kind == .Name and not v2Lt.findLowerLocal(ctx, v2Lt.resolveLocalName(ctx, lhsNode.text)).found {
                 tId := v2Lt.resolveTypeInMod(ctx, mod, modPath, lhsNode.text);
                 if tId >= 0 {
@@ -2435,6 +2448,26 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
                 aliasKey := modPath + "#" + lhsNode.text;
                 if ctx.modImportAlias.has(aliasKey) {
                     tgtMod := ctx.modImportAlias[aliasKey];
+                    if e.text == "TARGET_PTR_BITS" {
+                        mut lc := lmir.makeExpr(.IntConst, 2); lc.strVal = "TARGET_PTR_BITS"; lc.intVal = ctx.target.ptrBits;
+                        return lmir.pushExpr(mut mod, lc);
+                    }
+                    if e.text == "TARGET_WORD_BITS" {
+                        mut lc := lmir.makeExpr(.IntConst, 2); lc.strVal = "TARGET_WORD_BITS"; lc.intVal = ctx.target.wordBits;
+                        return lmir.pushExpr(mut mod, lc);
+                    }
+                    if e.text == "TARGET_SIMD_BITS" {
+                        mut lc := lmir.makeExpr(.IntConst, 2); lc.strVal = "TARGET_SIMD_BITS"; lc.intVal = ctx.target.simdBits;
+                        return lmir.pushExpr(mut mod, lc);
+                    }
+                    if e.text == "TARGET_OS" {
+                        mut lc := lmir.makeExpr(.StringConst, 4); lc.strVal = ctx.target.os;
+                        return lmir.pushExpr(mut mod, lc);
+                    }
+                    if e.text == "TARGET_ARCH" {
+                        mut lc := lmir.makeExpr(.StringConst, 4); lc.strVal = ctx.target.arch;
+                        return lmir.pushExpr(mut mod, lc);
+                    }
                     constK := tgtMod + "#" + e.text;
                     if ctx.modConstGlobalName.has(constK) {
                         gName := ctx.modConstGlobalName[constK];

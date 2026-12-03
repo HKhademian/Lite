@@ -1,28 +1,32 @@
-/* Built-in signed integer types (`SignedInt1`..`SignedInt64`, `Int1`..`Int64`, `SignedInt`, `Int`), bounds, and operations. */
+/* Built-in signed integer types (`SignedInt1`..`SignedInt64`, `SignedIntPtrSize`, `Int1`..`Int64`, `SignedInt`, `Int`), bounds, and operations. */
 
+prim := import "internal/primitives";
 { Bool } := import "./bool";
 { Integer, SignedNumber } := import "./ops";
 
-/** Host-provided 1-bit signed integer primitive (`-1..0`). */
-pub SignedInt1 := distinct #host;
+/** 1-bit signed integer backed by `IntegerBits<1>` (`-1..0`). */
+pub SignedInt1 := distinct prim.IntegerBits<1>;
 
-/** Host-provided 2-bit signed integer primitive (`-2..1`). */
-pub SignedInt2 := distinct #host;
+/** 2-bit signed integer backed by `IntegerBits<2>` (`-2..1`). */
+pub SignedInt2 := distinct prim.IntegerBits<2>;
 
-/** Host-provided 4-bit signed integer primitive (`-8..7`). */
-pub SignedInt4 := distinct #host;
+/** 4-bit signed integer backed by `IntegerBits<4>` (`-8..7`). */
+pub SignedInt4 := distinct prim.IntegerBits<4>;
 
-/** Host-provided 8-bit signed integer primitive (`-128..127`). */
-pub SignedInt8 := distinct #host;
+/** 8-bit signed integer backed by `IntegerBits<8>` (`-128..127`). */
+pub SignedInt8 := distinct prim.IntegerBits<8>;
 
-/** Host-provided 16-bit signed integer primitive (`-32768..32767`). */
-pub SignedInt16 := distinct #host;
+/** 16-bit signed integer backed by `IntegerBits<16>` (`-32768..32767`). */
+pub SignedInt16 := distinct prim.IntegerBits<16>;
 
-/** Host-provided 32-bit signed integer primitive (`-2147483648..2147483647`). */
-pub SignedInt32 := distinct #host;
+/** 32-bit signed integer backed by `IntegerBits<32>` (`-2147483648..2147483647`). */
+pub SignedInt32 := distinct prim.IntegerBits<32>;
 
-/** Host-provided 64-bit signed integer primitive (`-9223372036854775808..9223372036854775807`). */
-pub SignedInt64 := distinct #host;
+/** 64-bit signed integer backed by `IntegerBits<64>` (`-9223372036854775808..9223372036854775807`). */
+pub SignedInt64 := distinct prim.IntegerBits<64>;
+
+/** Target pointer-width signed integer (`IntegerBits<TARGET_PTR_BITS>`, 32-bit on wasm32, 64-bit on 64-bit native). */
+pub SignedIntPtrSize := distinct prim.IntegerBits<prim.TARGET_PTR_BITS>;
 
 /** 1-bit signed integer alias (`SignedInt1`). */
 pub Int1 := alias SignedInt1;
@@ -61,6 +65,7 @@ pub impl SignedInt8 as SignedInteger {};
 pub impl SignedInt16 as SignedInteger {};
 pub impl SignedInt32 as SignedInteger {};
 pub impl SignedInt64 as SignedInteger {};
+pub impl SignedIntPtrSize as SignedInteger {};
 pub impl SignedInteger as Integer {};
 pub impl SignedInteger as SignedNumber {};
 
@@ -78,6 +83,8 @@ pub SignedInt16.BIT_SIZE: Int := 16;
 pub SignedInt32.BIT_SIZE: Int := 32;
 /** Bit width of 64-bit signed integer (`64`). */
 pub SignedInt64.BIT_SIZE: Int := 64;
+/** Bit width of target pointer-sized signed integer (`TARGET_PTR_BITS`). */
+pub SignedIntPtrSize.BIT_SIZE: Int := prim.TARGET_PTR_BITS;
 
 /** Shared compile-time maximum value across all signed integer widths (`2^(BIT_SIZE - 1) - 1`). */
 pub SignedInteger.MAX: Self := comptime {

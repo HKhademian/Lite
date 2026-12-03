@@ -22,22 +22,23 @@ pub TargetProfile := record {
     os: String;
     arch: String;
     ptrBits: Int;
+    wordBits: Int;
     simdBits: Int;
 };
 
-/** Standard freestanding wasm32 profile (32-bit pointers, 128-bit simd128). */
+/** Standard freestanding wasm32 profile (32-bit pointers, 64-bit scalar word, 128-bit simd128). */
 pub wasm32Profile := fn(): TargetProfile {
-    TargetProfile { os = "wasm", arch = "wasm32", ptrBits = 32, simdBits = 128 }
+    TargetProfile { os = "wasm", arch = "wasm32", ptrBits = 32, wordBits = 64, simdBits = 128 }
 };
 
-/** Standard WASI preview 1 profile (32-bit pointers, 128-bit simd128). */
+/** Standard WASI preview 1 profile (32-bit pointers, 64-bit scalar word, 128-bit simd128). */
 pub wasiProfile := fn(): TargetProfile {
-    TargetProfile { os = "wasi", arch = "wasm32", ptrBits = 32, simdBits = 128 }
+    TargetProfile { os = "wasi", arch = "wasm32", ptrBits = 32, wordBits = 64, simdBits = 128 }
 };
 
 /** Standard 64-bit native desktop/server profile. */
 pub native64Profile := fn(): TargetProfile {
-    TargetProfile { os = "macos", arch = "arm64", ptrBits = 64, simdBits = 128 }
+    TargetProfile { os = "macos", arch = "arm64", ptrBits = 64, wordBits = 64, simdBits = 128 }
 };
 
 /** One deferred or `$drop` cleanup action on the lexical scope stack. */
@@ -238,6 +239,7 @@ pub evalStaticSizeExpr := fn(m: ast.ModuleAst, exprId: Int, mod: lmir.LmirModule
     if e.kind == .IntLit { return parsePositiveInt(e.text, -1); }
     if e.kind == .Name {
         if e.text == "TARGET_PTR_BITS" { return ctx.target.ptrBits; }
+        if e.text == "TARGET_WORD_BITS" { return ctx.target.wordBits; }
         if e.text == "TARGET_SIMD_BITS" { return ctx.target.simdBits; }
         if ctx.curConstParamMap.has(e.text) { return ctx.curConstParamMap[e.text]; }
         loop mod.globals as g {
@@ -251,15 +253,30 @@ pub evalStaticSizeExpr := fn(m: ast.ModuleAst, exprId: Int, mod: lmir.LmirModule
     if e.kind == .Comptime and e.rhsId >= 0 {
         return self(m, e.rhsId, mod, ctx);
     }
-    if e.kind == .Field and (e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign") {
-        if e.lhsId >= 0 and m.exprs[e.lhsId].kind == .Name {
-            tNm := m.exprs[e.lhsId].text;
-            lTy := resolveNamedLmirType(mod, tNm);
-            if lTy >= 0 {
-                td := mod.types[lTy];
-                if e.text == "bitSize" { return td.bitSize; }
-                if e.text == "byteSize" { return td.byteSize; }
-                return td.byteAlign;
+    if e.kind == .Field {
+        if e.text == "TARGET_PTR_BITS" { return ctx.target.ptrBits; }
+        if e.text == "TARGET_WORD_BITS" { return ctx.target.wordBits; }
+        if e.text == "TARGET_SIMD_BITS" { return ctx.target.simdBits; }
+        if e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign" {
+            if e.lhsId >= 0 and m.exprs[e.lhsId].kind == .Name {
+                tNm := m.exprs[e.lhsId].text;
+                if tNm == "SignedIntPtrSize" or tNm == "UnsignedIntPtrSize" {
+                    if e.text == "bitSize" { return ctx.target.ptrBits; }
+                    return ctx.target.ptrBits / 8;
+                }
+                lTy := resolveNamedLmirType(mod, tNm);
+                if lTy >= 0 {
+                    td := mod.types[lTy];
+                    if e.text == "bitSize" { return td.bitSize; }
+                    if e.text == "byteSize" { return td.byteSize; }
+                    return td.byteAlign;
+                }
+            } else if e.lhsId >= 0 and m.exprs[e.lhsId].kind == .Cast and m.exprs[e.lhsId].op == "generic" {
+                gc := m.exprs[e.lhsId];
+                if gc.lhsId >= 0 and m.exprs[gc.lhsId].text == "RawPtr" {
+                    if e.text == "bitSize" { return ctx.target.ptrBits; }
+                    return ctx.target.ptrBits / 8;
+                }
             }
         }
     }
@@ -624,6 +641,14 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
             if nm == "Int32" or nm == "SignedInt32" {
                 return lmir.pushType(mut mod, lmir.LmirType { kind = .SignedBits, name = nm, bitSize = 32, byteSize = 4, byteAlign = 4, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0 }, "SignedBits<32>");
             }
+            if nm == "SignedIntPtrSize" {
+                return lowerTypeNodeFromBits(mut mod, .SignedBits, nm, ctx.target.ptrBits);
+            }
+            if nm == "UnsignedIntPtrSize" {
+                return lowerTypeNodeFromBits(mut mod, .UnsignedBits, nm, ctx.target.ptrBits);
+            }
+            if nm == "CompilerInt" { return 2; }
+            if nm == "CompilerBool" { return 1; }
             if nm == "Byte" or nm == "UnsignedInt8" {
                 return lmir.pushType(mut mod, lmir.LmirType { kind = .UnsignedBits, name = nm, bitSize = 8, byteSize = 1, byteAlign = 1, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0 }, "UnsignedBits<8>");
             }
@@ -684,15 +709,28 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
         .Generic {
             baseId := tn.targetId;
             baseNm := if baseId >= 0 and baseId < m.types.length() { lastDotTail(m.types[baseId].name) } else { "" };
-            if baseNm == "SignedBits" or baseNm == "UnsignedBits" or baseNm == "FloatBits" or baseNm == "SimdBus" {
+            if baseNm == "IntegerBits" or baseNm == "SignedBits" or baseNm == "UnsignedBits" or baseNm == "FloatBits" or baseNm == "SimdBus" {
                 var bits := 64;
                 if tn.childCount >= 1 {
                     argT := m.types[m.childIds[tn.childStart]];
-                    if argT.kind == .LiteralInt { bits = parsePositiveInt(argT.name, 64); }
+                    if argT.kind == .LiteralInt {
+                        if argT.targetId >= 0 {
+                            evBits := evalStaticSizeExpr(m, argT.targetId, mod, ctx);
+                            if evBits >= 0 { bits = evBits; }
+                        } else {
+                            bits = parsePositiveInt(argT.name, 64);
+                        }
+                    } else if argT.kind == .Name or argT.kind == .Qualified {
+                        argTail := lastDotTail(argT.name);
+                        if argTail == "TARGET_PTR_BITS" { bits = ctx.target.ptrBits; }
+                        else if argTail == "TARGET_WORD_BITS" { bits = ctx.target.wordBits; }
+                        else if argTail == "TARGET_SIMD_BITS" { bits = ctx.target.simdBits; }
+                        else if ctx.curConstParamMap.has(argTail) { bits = ctx.curConstParamMap[argTail]; }
+                    }
                 }
-                bytes := (bits + 7) / 8;
-                aln := if baseNm == "SimdBus" { if bytes >= 16 { 16 } else { nextPow2(bytes) } } else { if bytes > 8 { 8 } else { nextPow2(bytes) } };
-                kind: lmir.LmirTypeKind = if baseNm == "SignedBits" { .SignedBits } else if baseNm == "UnsignedBits" { .UnsignedBits } else if baseNm == "FloatBits" { .FloatBits } else { .SimdBus };
+                bytes := if bits <= 0 { 0 } else { (bits + 7) / 8 };
+                aln := if bytes <= 0 { 1 } else if baseNm == "SimdBus" { if bytes >= 16 { 16 } else { nextPow2(bytes) } } else { if bytes > 8 { 8 } else { nextPow2(bytes) } };
+                kind: lmir.LmirTypeKind = if baseNm == "SignedBits" { .SignedBits } else if baseNm == "UnsignedBits" or baseNm == "IntegerBits" { .UnsignedBits } else if baseNm == "FloatBits" { .FloatBits } else { .SimdBus };
                 return lmir.pushType(mut mod, lmir.LmirType {
                     kind = kind, name = baseNm + "<" + bits.toText() + ">",
                     bitSize = bits, byteSize = bytes, byteAlign = aln,

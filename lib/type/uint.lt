@@ -1,29 +1,33 @@
-/* Built-in unsigned integer types (`UnsignedInt1`..`UnsignedInt64`, `UnsignedInt`, `Nibble`, `Byte`), bounds, and bit intrinsics. */
+/* Built-in unsigned integer types (`UnsignedInt1`..`UnsignedInt64`, `UnsignedIntPtrSize`, `UnsignedInt`, `Nibble`, `Byte`), bounds, and bit intrinsics. */
 
+prim := import "internal/primitives";
 { Bool } := import "./bool";
 { Int } := import "./int";
 { Integer } := import "./ops";
 
-/** Host-provided 1-bit unsigned integer primitive (`0..1`). */
-pub UnsignedInt1 := distinct #host;
+/** 1-bit unsigned integer backed by `IntegerBits<1>` (`0..1`). */
+pub UnsignedInt1 := distinct prim.IntegerBits<1>;
 
-/** Host-provided 2-bit unsigned integer primitive (`0..3`). */
-pub UnsignedInt2 := distinct #host;
+/** 2-bit unsigned integer backed by `IntegerBits<2>` (`0..3`). */
+pub UnsignedInt2 := distinct prim.IntegerBits<2>;
 
-/** Host-provided 4-bit unsigned integer primitive (`0..15`). */
-pub UnsignedInt4 := distinct #host;
+/** 4-bit unsigned integer backed by `IntegerBits<4>` (`0..15`). */
+pub UnsignedInt4 := distinct prim.IntegerBits<4>;
 
-/** Host-provided 8-bit unsigned integer primitive (`0..255`). */
-pub UnsignedInt8 := distinct #host;
+/** 8-bit unsigned integer backed by `IntegerBits<8>` (`0..255`). */
+pub UnsignedInt8 := distinct prim.IntegerBits<8>;
 
-/** Host-provided 16-bit unsigned integer primitive (`0..65535`). */
-pub UnsignedInt16 := distinct #host;
+/** 16-bit unsigned integer backed by `IntegerBits<16>` (`0..65535`). */
+pub UnsignedInt16 := distinct prim.IntegerBits<16>;
 
-/** Host-provided 32-bit unsigned integer primitive (`0..4294967295`). */
-pub UnsignedInt32 := distinct #host;
+/** 32-bit unsigned integer backed by `IntegerBits<32>` (`0..4294967295`). */
+pub UnsignedInt32 := distinct prim.IntegerBits<32>;
 
-/** Host-provided 64-bit unsigned integer primitive (`0..18446744073709551615`). */
-pub UnsignedInt64 := distinct #host;
+/** 64-bit unsigned integer backed by `IntegerBits<64>` (`0..18446744073709551615`). */
+pub UnsignedInt64 := distinct prim.IntegerBits<64>;
+
+/** Target pointer-width unsigned integer (`IntegerBits<TARGET_PTR_BITS>`, 32-bit on wasm32, 64-bit on 64-bit native). */
+pub UnsignedIntPtrSize := distinct prim.IntegerBits<prim.TARGET_PTR_BITS>;
 
 /** Default full-width unsigned integer alias (`UnsignedInt64`). */
 pub UnsignedInt := alias UnsignedInt64;
@@ -44,6 +48,7 @@ pub impl UnsignedInt8 as UnsignedInteger {};
 pub impl UnsignedInt16 as UnsignedInteger {};
 pub impl UnsignedInt32 as UnsignedInteger {};
 pub impl UnsignedInt64 as UnsignedInteger {};
+pub impl UnsignedIntPtrSize as UnsignedInteger {};
 pub impl UnsignedInteger as Integer {};
 
 /** Bit width of 1-bit unsigned integer (`1`). */
@@ -60,6 +65,8 @@ pub UnsignedInt16.BIT_SIZE: Int := 16;
 pub UnsignedInt32.BIT_SIZE: Int := 32;
 /** Bit width of 64-bit unsigned integer (`64`). */
 pub UnsignedInt64.BIT_SIZE: Int := 64;
+/** Bit width of target pointer-sized unsigned integer (`TARGET_PTR_BITS`). */
+pub UnsignedIntPtrSize.BIT_SIZE: Int := prim.TARGET_PTR_BITS;
 
 /** Shared compile-time minimum value across all unsigned integer widths (`0`). */
 pub UnsignedInteger.MIN: Self := comptime {

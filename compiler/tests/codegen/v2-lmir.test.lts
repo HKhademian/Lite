@@ -94,7 +94,8 @@ test.check("repo root found", root =!= "");
     /* Allowed: lib/type/ module importing internal/mem + RawPtr<T> + $drop/$copy container */
     var mut sLib := v2Check.newCheckSession(root);
     v2Check.setVirtualFile(mut sLib, "lib/type/rawbuf.lt",
-    "{ Unit, RawPtr } := import \"internal/primitives\";\n" +
+    "{ Unit } := import \"type/unit\";\n" +
+    "{ RawPtr } := import \"internal/primitives\";\n" +
     "{ Int } := import \"type/int\";\n" +
     "mem := import \"internal/mem\";\n" +
     "pub RawBuf := record { data: RawPtr<Int>; len: Int; };\n" +

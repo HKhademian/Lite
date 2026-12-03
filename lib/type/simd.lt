@@ -1,5 +1,6 @@
 /* Fixed-width portable SIMD vector types (`Simd<T, N>`, `SimdNative<T>`), common lane aliases, and lane operations. */
 
+prim := import "internal/primitives";
 { Unit } := import "./unit";
 { Bool } := import "./bool";
 sliceLib := import "./slice";
@@ -8,11 +9,11 @@ uintLib := import "./uint";
 { Float, Float32 } := import "./float";
 { Index } := import "./ops";
 
-/** Host-provided fixed-width portable SIMD vector type `Simd<T, N>`. */
-pub Simd := distinct<T: Type, N: Int> #host;
+/** Fixed-width portable SIMD vector type `Simd<T, N>` backed by `SimdBus<N * T.bitSize>`. */
+pub Simd := distinct<T: Type, N: Int> prim.SimdBus<N * T.bitSize>;
 
-/** Host-provided baseline target-width SIMD vector type alias `SimdNative<T>`. */
-pub SimdNative := distinct<T: Type> #host;
+/** Baseline target-width SIMD vector type alias `SimdNative<T>`. */
+pub SimdNative := alias<T: Type> Simd<T, prim.TARGET_SIMD_BITS / T.bitSize>;
 
 /** 16-lane signed 8-bit vector (128-bit baseline). */
 pub Int8x16 := alias Simd<Int8, 16>;

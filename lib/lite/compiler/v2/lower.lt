@@ -386,6 +386,7 @@ lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
         else if d.name == "SignedInt8" { baseTy = v2Lt.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt8", 8); }
         else if d.name == "SignedInt16" { baseTy = v2Lt.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt16", 16); }
         else if d.name == "SignedInt32" { baseTy = v2Lt.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedInt32", 32); }
+        else if d.name == "SignedIntPtrSize" { baseTy = v2Lt.lowerTypeNodeFromBits(mut mod, .SignedBits, "SignedIntPtrSize", ctx.target.ptrBits); }
         else if d.name == "UnsignedInt1" { baseTy = v2Lt.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt1", 1); }
         else if d.name == "UnsignedInt2" { baseTy = v2Lt.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt2", 2); }
         else if d.name == "UnsignedInt4" { baseTy = v2Lt.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt4", 4); }
@@ -393,6 +394,7 @@ lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
         else if d.name == "UnsignedInt16" { baseTy = v2Lt.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt16", 16); }
         else if d.name == "UnsignedInt32" { baseTy = v2Lt.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt32", 32); }
         else if d.name == "UnsignedInt64" { baseTy = v2Lt.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedInt64", 64); }
+        else if d.name == "UnsignedIntPtrSize" { baseTy = v2Lt.lowerTypeNodeFromBits(mut mod, .UnsignedBits, "UnsignedIntPtrSize", ctx.target.ptrBits); }
         else if d.name == "Float8" { baseTy = v2Lt.lowerTypeNodeFromBits(mut mod, .FloatBits, "Float8", 8); }
         else if d.name == "Float16" { baseTy = v2Lt.lowerTypeNodeFromBits(mut mod, .FloatBits, "Float16", 16); }
         else if d.name == "Float32" { baseTy = v2Lt.lowerTypeNodeFromBits(mut mod, .FloatBits, "Float32", 32); }
