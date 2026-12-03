@@ -278,7 +278,7 @@ pub buildToolsPayloadJson := fn(repoUrl: String): String {
     + "      </p>\n"
     + "      <pre class=\"code-block\"><code>$ node compiler/scripts/self-host.ts</code></pre>\n"
     + "      <p>\n"
-    + "        Both native C11 and Direct <code>LMIR -&gt; .wasm</code> pipelines verify three-generation fixed-point parity across self-hosting runs.\n"
+    + "        Both native C11 and Direct <code>LiteMIR -&gt; .wasm</code> pipelines verify three-generation fixed-point parity across self-hosting runs.\n"
     + "        <a href=\"" + escapeSiteHtml(repoSelfHostHref) + "\">Inspect <code>compiler/scripts/self-host.ts</code> &rarr;</a>\n"
     + "      </p>\n"
     + "    </section>\n"

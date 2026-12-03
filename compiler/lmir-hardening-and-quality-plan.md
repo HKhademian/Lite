@@ -1,6 +1,6 @@
-# Lite v2 Compiler Hardening, LMIR Refinement, Code Quality, and Internals Documentation Plan
+# Lite v2 Compiler Hardening, LiteMIR Refinement, Code Quality, and Internals Documentation Plan
 
-Status: **Active execution plan (Stage 0 in progress), 2026-12-03**. This document specifies the staged compiler-hardening plan running **after** the completed [WASM, Freestanding Runtime, LMIR, and LVM Implementation Plan](lite://repo/compiler/wasm-mir-plan.md) (`Steps 0–5`, v1 retired at `1e940f73`), and **before** the follow-up [Workspace, Project Config, Toolchain Manager, and Lib-First Tooling Plan](lite://repo/compiler/workspace-and-tooling-plan.md) (`Stages W1–W5`, `Steps W1.1–W5.2`). It covers codebase quality hardening, strict structured LMIR verification, Selective Structured ANF, Lite-aware semantic LMIR optimization passes, full compiler internals documentation (published in the repo and on the online site), and late language ergonomics cleanup.
+Status: **Active execution plan (Stage 0 in progress), 2026-12-03**. This document specifies the staged compiler-hardening plan running **after** the completed [WASM, Freestanding Runtime, LiteMIR, and LiteVM Implementation Plan](lite://repo/compiler/wasm-mir-plan.md) (`Steps 0–5`, v1 retired at `1e940f73`), and **before** the follow-up [Workspace, Project Config, Toolchain Manager, and Lib-First Tooling Plan](lite://repo/compiler/workspace-and-tooling-plan.md) (`Stages W1–W5`, `Steps W1.1–W5.2`). It covers codebase quality hardening, strict structured LiteMIR verification, Selective Structured ANF, Lite-aware semantic LiteMIR optimization passes, full compiler internals documentation (published in the repo and on the online site), and late language ergonomics cleanup.
 
 > [!NOTE]
 > **Plan Chain & Stable IDs:**
@@ -13,12 +13,12 @@ Status: **Active execution plan (Stage 0 in progress), 2026-12-03**. This docume
 
 ## Guiding Principles & Non-Negotiables
 
-1. **Zero regressions across all targets:** Every atomic commit keeps `LMIR -> .wasm`, `LMIR -> C11`, `LMIR -> LVM`, 3-generation bootstrap fixed points, and the browser playground 100% green.
-2. **Strict Structured Control Flow in LMIR:** Never let LMIR drift into a flat CFG with arbitrary `goto` jumps. Keeping structured control flow (`if`/`else`, `loop`, `block`, `break`, `continue`, `return`) guarantees 1-to-1 `LMIR -> .wasm` emission with **zero Relooper/Stackifier** and keeps `LMIR -> C11` clean and readable.
-3. **Clean Semantic vs. Low-Level Optimization Split:** Perform **Lite-aware semantic optimizations** in LMIR (where Lite type, ownership, interface, and panic semantics exist). Once lowered, delegate **Lite-agnostic low-level SSA optimizations** to downstream optimizers (`clang`/`gcc -O3`/`-Os`, `wasm-opt`, or future `.ll`/`.ssa`/`.clif` backends).
-4. **Deterministic Evaluation Order Everywhere:** Guarantee exact left-to-right Lite evaluation order across `C11` (avoiding ISO C unspecified argument order), Direct `.wasm`, and `LVM` without GNU statement-expression extensions or backend-specific hacks.
+1. **Zero regressions across all targets:** Every atomic commit keeps `LiteMIR -> .wasm`, `LiteMIR -> C11`, `LiteMIR -> LiteVM`, 3-generation bootstrap fixed points, and the browser playground 100% green.
+2. **Strict Structured Control Flow in LiteMIR:** Never let LiteMIR drift into a flat CFG with arbitrary `goto` jumps. Keeping structured control flow (`if`/`else`, `loop`, `block`, `break`, `continue`, `return`) guarantees 1-to-1 `LiteMIR -> .wasm` emission with **zero Relooper/Stackifier** and keeps `LiteMIR -> C11` clean and readable.
+3. **Clean Semantic vs. Low-Level Optimization Split:** Perform **Lite-aware semantic optimizations** in LiteMIR (where Lite type, ownership, interface, and panic semantics exist). Once lowered, delegate **Lite-agnostic low-level SSA optimizations** to downstream optimizers (`clang`/`gcc -O3`/`-Os`, `wasm-opt`, or future `.ll`/`.ssa`/`.clif` backends).
+4. **Deterministic Evaluation Order Everywhere:** Guarantee exact left-to-right Lite evaluation order across `C11` (avoiding ISO C unspecified argument order), Direct `.wasm`, and `LiteVM` without GNU statement-expression extensions or backend-specific hacks.
 5. **Monomorphization-First with First-Class `dyn`:** Prefer static specialization ("function copying") for zero-overhead generics and interfaces by default, while openly supporting `dyn` (tagged/vtable dynamic dispatch) and devirtualizing it when concrete types are statically known.
-6. **Documentation as a First-Class Deliverable:** Every compiler stage (`LToken`, `LAST`, `LDecl`, `Lite Check`, `LMIR`, `Backends`) is documented clearly for both contributors and online site readers, cross-linked to real source modules and `--dump-*` CLI inspection flags.
+6. **Documentation as a First-Class Deliverable:** Every compiler stage (`LiteToken`, `LiteAST`, `LiteDecl`, `LiteCheck`, `LiteMIR`, `Backends`) is documented clearly for both contributors and online site readers, cross-linked to real source modules and `--dump-*` CLI inspection flags.
 
 ---
 
@@ -41,31 +41,34 @@ To keep multi-stage execution transparent and easy to track across sessions, the
 
 ```mermaid
 flowchart LR
-    SRC["Source (.lt)"] --> LTOK["LToken (Lite Tokens)"]
-    LTOK --> LAST["LAST (Untyped Arena AST)"]
-    LTOK --> LDECL["LDecl (DeclIndex + Early Cutoff)"]
-    LAST --> LCHK["Lite Check (Demand-Driven TypeCheck + LSP)"]
+    SRC["Source (.lt)"] --> LTOK["LiteToken (Lite Tokens)"]
+    LTOK --> LiteAST["LiteAST (Untyped Arena AST)"]
+    LTOK --> LDECL["LiteDecl (DeclIndex + Early Cutoff)"]
+    LiteAST --> LCHK["LiteCheck (Demand-Driven TypeCheck + LSP)"]
     LDECL --> LCHK
-    LCHK --> ANF["LMIR Lowering (Strict Structured + Selective ANF)"]
-    ANF --> LOPT["LMIR Semantic Opts (Lite-Aware)"]
+    LCHK --> ANF["LiteMIR Lowering (Strict Structured + Selective ANF)"]
+    ANF --> LOPT["LiteMIR Semantic Opts (Lite-Aware)"]
     LOPT --> DWASM["Direct .wasm / .wat"]
     LOPT --> MC["Lean C11"]
-    LOPT --> LVM["LVM Interpreter / Bytecode"]
+    LOPT --> LiteVM["LiteVM Interpreter / Bytecode"]
     DWASM -.-> WOPT["Optional wasm-opt (SSA / -Os / -O3)"]
     MC -.-> CC["clang / gcc (SSA / -O3 / -Os)"]
     LOPT -.-> FUT["Future: .ll / .ssa / .clif (or In-House SSA)"]
 ```
 
+> [!NOTE]
+> **Canonical Readable `Lite*` Terminology:** Use clear `Lite*` names across documentation, diagnostics, and new APIs: **`LiteToken`**, **`LiteAST`**, **`LiteDecl`**, **`LiteCheck`**, **`LiteIR`** / **`LiteMIR`** (typed structured mid-level IR; `.lmir` / `--dump-lmir` CLI aliases retained), and **`LiteVM`** (`lvm` / `litevm` acceptable short forms).
+
 ---
 
 ## Stage 0 — Post-Cutover Baseline Audit & Code Quality Hardening
 
-Before refining LMIR lowering or adding optimization passes, audit the completed v2 compiler codebase and land structural code quality improvements in atomic commit order (`0.1 -> 0.2 -> 0.3 -> 0.4 -> 0.5 -> 0.6`) so every subsequent stage builds on a clean, maintainable foundation.
+Before refining LiteMIR lowering or adding optimization passes, audit the completed v2 compiler codebase and land structural code quality improvements in atomic commit order (`0.1 -> 0.2 -> 0.3 -> 0.4 -> 0.5 -> 0.6`) so every subsequent stage builds on a clean, maintainable foundation.
 
 ### Step 0.1 — Baseline Audit, `lower.lt` Modularization & Backend Coverage Check
-- **0.1.1 Split `lower.lt` monolith & extract `validate.lt` / `opt.lt`:** Break up the monolithic [`lower.lt`](lite://repo/lib/lite/compiler/v2/lower.lt) (and its giant `lowerExpr`) into focused modules (e.g., `lower-types.lt`, `lower-expr.lt`, `lower-stmt.lt`) and extract LMIR validation (`validate.lt`) and optimization passes (`opt.lt`) before adding Selective ANF (Stage 1) and semantic passes (Stage 2).
-- **0.1.2 Verify pre-cutover boundaries & LMIR node coverage:** Confirm legacy v1 retirement is complete, audit remaining `lite_host` extern shims for migration onto `lib/internal/*` `#intrinsic`s, and close remaining backend LMIR node coverage gaps (`ArrayInit` in `emit-c.lt`, `AddrOf`/`IndirectCall` in `lvm.lt`, and `IndexGet`/`IndexSet`/`PtrLoad`/`PtrStore`/`DynCall`/`TupleInit`/`UnionWrap`/`FallibleOk`/`FallibleErr` where still desugared).
-- **0.1.3 Structural & invariant audit:** Review module boundaries, file cohesion, naming consistency (`LToken`, `LAST`, `LDecl`, `Lite Check`, `LMIR`, backends), and invariant assertions across the v2 compiler.
+- **0.1.1 Split `lower.lt` monolith & extract `validate.lt` / `opt.lt`:** Break up the monolithic [`lower.lt`](lite://repo/lib/lite/compiler/v2/lower.lt) (and its giant `lowerExpr`) into focused modules (e.g., `lower-types.lt`, `lower-expr.lt`, `lower-stmt.lt`) and extract LiteMIR validation (`validate.lt`) and optimization passes (`opt.lt`) before adding Selective ANF (Stage 1) and semantic passes (Stage 2).
+- **0.1.2 Verify pre-cutover boundaries & LiteMIR node coverage:** Confirm legacy v1 retirement is complete, audit remaining `lite_host` extern shims for migration onto `lib/internal/*` `#intrinsic`s, and close remaining backend LiteMIR node coverage gaps (`ArrayInit` in `emit-c.lt`, `AddrOf`/`IndirectCall` in `lvm.lt`, and `IndexGet`/`IndexSet`/`PtrLoad`/`PtrStore`/`DynCall`/`TupleInit`/`UnionWrap`/`FallibleOk`/`FallibleErr` where still desugared).
+- **0.1.3 Structural & invariant audit:** Review module boundaries, file cohesion, naming consistency (`LiteToken`, `LiteAST`, `LiteDecl`, `LiteCheck`, `LiteMIR`, backends), and invariant assertions across the v2 compiler.
 
 ### Step 0.2 — Narrow `lib/internal/primitives.lt` Boundary & Explicit Hardware Intrinsic Semantics
 - **0.2.1 Collapse to 4 hardware-exact `#intrinsic` families & move stdlib types out of `lib/internal/`:**
@@ -81,7 +84,7 @@ Before refining LMIR lowering or adding optimization passes, audit the completed
   - **Sign-sensitive ops:** division/remainder (`signedIntDiv`, `unsignedIntDiv`, `signedIntRem`, `unsignedIntRem`), right shifts (`signedIntShiftRight` arithmetic vs. `unsignedIntShiftRight` logical), widening (`signedIntExtend` vs. `unsignedIntExtend`), float conversions (`signedIntToFloat`, `unsignedIntToFloat`, `floatToSignedInt`, `floatToUnsignedInt`), and minimal 1-bit hardware comparisons (`signedIntLt`, `unsignedIntLt`, `floatEq`, `floatLt`, `floatLe` returning `CompilerBool`, retiring 3-way `intCmp(...): Int` / `floatCmp(...): Int`).
   - **Touch-once backend integration:** Introduce the `LmirIntrinsicOp` `enum` right here when lowering these intrinsics so backend dispatch in `emit-wasm.lt`, `emit-c.lt`, and `lvm.lt` is rewritten **once** (not first as strings in `0.2.3` and again as enums in `0.5.1`).
   - Keep `#intrinsic` ops pure hardware primitives; let `lib/type/*` own Lite's panic/fault/saturating/wrapping policies (including div-by-zero and `MIN / -1` checks).
-- **0.2.4 Control intrinsics (`Never`):** `trap(): Never` is the defined halt/abort intrinsic; any `Never`-returning call automatically marks subsequent code as statically dead/unreachable in Lite Check and LMIR (avoiding an unsafe C11 `__builtin_unreachable()` UB footgun unless explicitly needed later in `lib/internal/*`).
+- **0.2.4 Control intrinsics (`Never`):** `trap(): Never` is the defined halt/abort intrinsic; any `Never`-returning call automatically marks subsequent code as statically dead/unreachable in LiteCheck and LiteMIR (avoiding an unsafe C11 `__builtin_unreachable()` UB footgun unless explicitly needed later in `lib/internal/*`).
 
 ### Step 0.3 — Return Type-Owned Methods & `Formattable`/`Debug` Impls to Owning `lib/type/*` Modules
 - **0.3.1 Move methods/impls back to owning types:** Leveraging v2's single-pass cyclic imports + demand-driven stdlib checking, move `Bool.toText`, `Float32`/`Float64.toText`, `SignedInt64.toText`, `UnsignedInt64.toText`, `String` `Formattable`/`Debug`, and `List<String>.join` out of [`lib/type/formattable.lt`](lite://repo/lib/type/formattable.lt) back to their owning modules (`bool.lt`, `int.lt`, `uint.lt`, `float.lt`, `string.lt`, `list.lt`), shrinking `formattable.lt` to just `Formattable`, `Debug`, `format`, and `debug`.
@@ -89,12 +92,12 @@ Before refining LMIR lowering or adding optimization passes, audit the completed
 
 ### Step 0.4 — Strongly-Typed Arena IDs (`distinct Int` / `alias`), Shared Domain Types & Naming Consistency
 - **0.4.1 Define concrete typed IDs & shared domain types:**
-  - `LToken` (`lexer.lt`): `TokenId := distinct Int`, `ByteOffset := alias Int` (or `distinct Int`).
-  - `LAST` / `LDecl` (`ast.lt`): `AstTypeId`, `AstExprId`, `AstStmtId`, `AstDeclId` (`distinct Int`).
-  - `Lite Check` / `Cache` (`check.lt`, `cache.lt`): `CheckTypeId := distinct Int`, `ContentHash := alias String`, `ModulePath := alias String`.
-  - `LMIR` (`lmir.lt`, `lower.lt`): `LmirTypeId`, `LmirExprId`, `LmirStmtId`, `LmirBlockId`, `LmirLocalId`, `LmirFnId` (`distinct Int`).
+  - `LiteToken` (`lexer.lt`): `TokenId := distinct Int`, `ByteOffset := alias Int` (or `distinct Int`).
+  - `LiteAST` / `LiteDecl` (`ast.lt`): `AstTypeId`, `AstExprId`, `AstStmtId`, `AstDeclId` (`distinct Int`).
+  - `LiteCheck` / `Cache` (`check.lt`, `cache.lt`): `CheckTypeId := distinct Int`, `ContentHash := alias String`, `ModulePath := alias String`.
+  - `LiteMIR` (`lmir.lt`, `lower.lt`): `LmirTypeId`, `LmirExprId`, `LmirStmtId`, `LmirBlockId`, `LmirLocalId`, `LmirFnId` (`distinct Int`).
   - `Direct .wasm` (`emit-wasm.lt`): `WasmTypeId`, `WasmFnId`, `WasmLocalId` (`distinct Int`), plus `WasmValType` (`enum` replacing raw `0x7F`/`0x7E` `Int` opcode bytes).
-  - `LVM` (`lvm.lt`): `LvmPc`, `LvmSlot`, `LvmFnId`, `LvmObjId` (`distinct Int`).
+  - `LiteVM` (`lvm.lt`): `LvmPc`, `LvmSlot`, `LvmFnId`, `LvmObjId` (`distinct Int`).
   - Shared location records: `SourcePos` / `SourceSpan` replacing repeated `errorLine`/`errorColumn`/`endLine`/`endColumn` fields across `lexer.lt`, `ast.lt`, `parser.lt`, `cache.lt`, and `lsp.lt`.
 - **0.4.2 Standardize naming & eliminate cryptic abbreviations across `lib/lite/compiler/v2/*`:** Replace cryptic or inconsistent abbreviations (`tokIdx` / `endTokIdx`, `tyId` vs. `typeId`, `errorCol` vs. `errorColumn`, `curModPath`, `st`, and inconsistent `*Idx` vs. `*Id` suffixes) with full, clear, self-documenting names (`tokenId`, `endTokenId`, `typeId`, `column`, `currentModulePath`, consistent `*Id` for handles), paired with `0.4.1` so each field is touched once.
 - **0.4.3 Apply fallback, accessor & heterogeneous-pool guardrails:**
@@ -104,7 +107,7 @@ Before refining LMIR lowering or adding optimization passes, audit the completed
   - Keep ordinary counts, lengths (`checkedDeclCount`, `n`), and loop indices (`i`) as plain `Int`.
 
 ### Step 0.5 — Replace Remaining Stringly-Typed Ops/Kinds & Magic Opcodes with Exhaustive `enum`s
-- **0.5.1 Canonical LMIR op `enum`s (panic on unknown ops):** Complete the enum migration started with `LmirIntrinsicOp` in `0.2.3` by purging all remaining double-representation stringly-typed operator dispatch across [`lmir.lt`](lite://repo/lib/lite/compiler/v2/lmir.lt), [`lower.lt`](lite://repo/lib/lite/compiler/v2/lower.lt), [`emit-wasm.lt`](lite://repo/lib/lite/compiler/v2/emit-wasm.lt), [`emit-c.lt`](lite://repo/lib/lite/compiler/v2/emit-c.lt), and [`lvm.lt`](lite://repo/lib/lite/compiler/v2/lvm.lt) (e.g., `if op == "+" or op == "floatAdd"`) in favor of exhaustive typed `enum`s (`LmirBinaryOp`, `LmirUnaryOp`, `LmirIntrinsicOp`). Normalize syntax tokens (`+`, `:/`, `=!=`) once during `AST -> LMIR` lowering so backends never match two representations or perform linear `String` comparison chains, and enforce **panic-by-default** for any unknown or unhandled op instead of silent fallthrough.
+- **0.5.1 Canonical LiteMIR op `enum`s (panic on unknown ops):** Complete the enum migration started with `LmirIntrinsicOp` in `0.2.3` by purging all remaining double-representation stringly-typed operator dispatch across [`lmir.lt`](lite://repo/lib/lite/compiler/v2/lmir.lt), [`lower.lt`](lite://repo/lib/lite/compiler/v2/lower.lt), [`emit-wasm.lt`](lite://repo/lib/lite/compiler/v2/emit-wasm.lt), [`emit-c.lt`](lite://repo/lib/lite/compiler/v2/emit-c.lt), and [`lvm.lt`](lite://repo/lib/lite/compiler/v2/lvm.lt) (e.g., `if op == "+" or op == "floatAdd"`) in favor of exhaustive typed `enum`s (`LmirBinaryOp`, `LmirUnaryOp`, `LmirIntrinsicOp`). Normalize syntax tokens (`+`, `:/`, `=!=`) once during `AST -> LiteMIR` lowering so backends never match two representations or perform linear `String` comparison chains, and enforce **panic-by-default** for any unknown or unhandled op instead of silent fallthrough.
 - **0.5.2 Named `WasmOpcode` constants/`enum`:** Replace raw decimal magic opcode bytes (`mut code.pushBack(160); /* 0xA0 */`) in [`emit-wasm.lt`](lite://repo/lib/lite/compiler/v2/emit-wasm.lt) with named `WasmOpcode` constants/enum variants (`F64_ADD`, `I64_DIV_S`, etc.).
 - **0.5.3 Replace stringly-typed kinds in `check.lt` & `lsp.lt`:** Convert stringly-typed `sym.kind == "Decl"` / `"Module"` in [`check.lt`](lite://repo/lib/lite/compiler/v2/check.lt) and [`lsp.lt`](lite://repo/lib/lite/compiler/v2/lsp.lt) plus completion kinds (`"method"`, `"function"`, `"record"`, ...) in [`lsp.lt`](lite://repo/lib/lite/compiler/v2/lsp.lt) into proper `enum`s (`SymbolKind`, `LspCompletionKind`) for exhaustiveness checking and zero string-dispatch overhead.
 
@@ -113,47 +116,47 @@ Before refining LMIR lowering or adding optimization passes, audit the completed
 - **0.6.2 Migrate free-function state threading to pass-owned receivers:** Replace repetitive free-function chains (e.g., `(m: mut ast.ModuleAst, st: mut ParseCursor)` in [`parser.lt`](lite://repo/lib/lite/compiler/v2/parser.lt)) with clean instance methods on **pass-owned state records** (`Lexer`, `Parser`, `TypeChecker`, `LmirBuilder`, `WasmEmitter`, `C11Emitter`) and shared value types (`lexer.Token` for `tok.isSym`, `tok.isKw`, `tok.isNameTok`, etc.), keeping passive data products (`ModuleAst`, `LmirModule`) free of pass-specific methods.
 
 ### Gate 0 — Stage 0 Verification Gate
-- `./bin/lite test --full` and `./bin/lite corpus-parity` pass with zero regressions across `C11`, `.wasm`, and `LVM`.
+- `./bin/lite test --full` and `./bin/lite corpus-parity` pass with zero regressions across `C11`, `.wasm`, and `LiteVM`.
 - `./bin/lite bootstrap verify` confirms 3-generation fixed points on both `C11` and `.wasm`.
 - **Next before `Stage 1`:** Execute [`freestanding-runtime-plan.md`](lite://repo/compiler/freestanding-runtime-plan.md) (`Stages R1–R4`) so `Stage 1` (ANF + lifecycle cleanup unwinding) and `Stage 2` (semantic opts) operate on freestanding zero-`libc` SSO strings, direct value-struct containers, and standard lifecycle interfaces.
 
 ---
 
-## Stage 1 — Strict Structured LMIR Audit & Selective Structured ANF
+## Stage 1 — Strict Structured LiteMIR Audit & Selective Structured ANF
 
-Ensure LMIR strictly obeys structured control flow (eliminating any Relooper/Stackifier need) and introduce Selective Structured ANF during `AST -> LMIR` lowering in atomic commit order (`1.1 -> 1.2 -> 1.3`) so evaluation order, temporary drops, and panic checks are 100% deterministic across all backends.
+Ensure LiteMIR strictly obeys structured control flow (eliminating any Relooper/Stackifier need) and introduce Selective Structured ANF during `AST -> LiteMIR` lowering in atomic commit order (`1.1 -> 1.2 -> 1.3`) so evaluation order, temporary drops, and panic checks are 100% deterministic across all backends.
 
-### Step 1.1 — Audit & Enforce Strict Structured Control Flow in LMIR
-- **1.1.1** Audit all LMIR node definitions, lowering passes (`match`, `defer`/`finally`/`$drop`, `T ! E` propagation, cooperative `lt_panicking` unwinding), and emitters to verify zero flat-CFG / arbitrary-jump drift.
+### Step 1.1 — Audit & Enforce Strict Structured Control Flow in LiteMIR
+- **1.1.1** Audit all LiteMIR node definitions, lowering passes (`match`, `defer`/`finally`/`$drop`, `T ! E` propagation, cooperative `lt_panicking` unwinding), and emitters to verify zero flat-CFG / arbitrary-jump drift.
 - **1.1.2** Fix any unstructured jump shortcuts discovered in the implementation so every construct lowers cleanly to structured `if`/`else`, `loop`, `block`, `break`, `continue`, and `return`.
-- **1.1.3** Add an LMIR structural validator check (run under debug/test builds and `--dump-lmir`) that enforces structured block nesting and valid branch targets.
+- **1.1.3** Add an LiteMIR structural validator check (run under debug/test builds and `--dump-lmir`) that enforces structured block nesting and valid branch targets.
 
-### Step 1.2 — Implement Selective Structured ANF in `AST -> LMIR` Lowering
-- **1.2.1** Keep `LAST` (Arena AST) completely nested and syntactic for LSP, formatter, and docgen.
-- **1.2.2** During `AST -> LMIR` lowering, flatten any sub-expression that has **side effects, function calls, allocations/`$drop`, `T ! E` propagation, or potential panics** into sequential temporary `LmirStmt` bindings (`_t0`, `_t1`, ...) in exact left-to-right evaluation order.
+### Step 1.2 — Implement Selective Structured ANF in `AST -> LiteMIR` Lowering
+- **1.2.1** Keep `LiteAST` (Arena AST) completely nested and syntactic for LSP, formatter, and docgen.
+- **1.2.2** During `AST -> LiteMIR` lowering, flatten any sub-expression that has **side effects, function calls, allocations/`$drop`, `T ! E` propagation, or potential panics** into sequential temporary `LmirStmt` bindings (`_t0`, `_t1`, ...) in exact left-to-right evaluation order.
 - **1.2.3 Selective rule (avoid `-O0` Wasm bloat):** Keep pure leaf and side-effect-free scalar/arithmetic expressions (literals, local reads, pure `#intrinsic` ops) inline in `LmirExpr`—or fold single-use temps back onto the Wasm operand stack in the `.wasm` emitter—so unoptimized Direct `.wasm` avoids redundant `local.set`/`local.get` pairs.
 
 ### Step 1.3 — Cross-Backend Evaluation-Order & Temporary-Lifetime Verification
 - **1.3.1** Add differential tests covering side-effecting call arguments (`f(a(), b())`), nested `T ! E` propagation inside expressions, temporary `$drop` LIFO order on normal and panicking paths, and Direct `.wasm` stack-hygiene checks.
 
 ### Gate 1 — Stage 1 Verification Gate
-- LMIR structural validator (`1.1.3`) passes across the entire repository, stdlib, and test suite.
-- Differential evaluation-order, temporary-drop, and panic-unwinding tests (`1.3.1`) produce identical stdout/stderr/exit status across `C11` (`-O0` and `-O3`), Direct `.wasm`, and `LVM`.
+- LiteMIR structural validator (`1.1.3`) passes across the entire repository, stdlib, and test suite.
+- Differential evaluation-order, temporary-drop, and panic-unwinding tests (`1.3.1`) produce identical stdout/stderr/exit status across `C11` (`-O0` and `-O3`), Direct `.wasm`, and `LiteVM`.
 - Direct `.wasm` binary size and instruction count show no regression on pure arithmetic benchmarks.
 - `./bin/lite test --full` and `./bin/lite bootstrap verify` (3-gen fixed point) pass.
 
 ---
 
-## Stage 2 — Lite-Aware Semantic LMIR Optimization Passes
+## Stage 2 — Lite-Aware Semantic LiteMIR Optimization Passes
 
-Implement high-value, Lite-specific semantic optimization passes on LMIR in atomic commit order (`2.1 -> 2.2 -> 2.3 -> 2.4`)—passes that downstream C/WASM optimizers cannot easily perform—while keeping Lite-agnostic low-level SSA optimizations cleanly delegated downstream.
+Implement high-value, Lite-specific semantic optimization passes on LiteMIR in atomic commit order (`2.1 -> 2.2 -> 2.3 -> 2.4`)—passes that downstream C/WASM optimizers cannot easily perform—while keeping Lite-agnostic low-level SSA optimizations cleanly delegated downstream.
 
 ### Step 2.1 — Small `#intrinsic` & Interface-Wrapper Inlining
-- **2.1.1** Inline trivial `#intrinsic` and operator/indexing interface wrappers (e.g., `Plus`, `Minus`, `Mul`, `Div`, `Index`, `IndexMut` desugared from `a + b` and `x[i]`) directly in LMIR.
-- **2.1.2** Verify zero wrapper call overhead in Direct `.wasm`, `LVM`, and `C11 -O0` without introducing general cost-based inlining complexity.
+- **2.1.1** Inline trivial `#intrinsic` and operator/indexing interface wrappers (e.g., `Plus`, `Minus`, `Mul`, `Div`, `Index`, `IndexMut` desugared from `a + b` and `x[i]`) directly in LiteMIR.
+- **2.1.2** Verify zero wrapper call overhead in Direct `.wasm`, `LiteVM`, and `C11 -O0` without introducing general cost-based inlining complexity.
 
 ### Step 2.2 — Definite-Initialization Analysis & Redundant Zero-Init Elision
-- **2.2.1** Run structured definite-initialization analysis over LMIR blocks and eliminate redundant zero-initializations whenever full overwrite before read is statically proven.
+- **2.2.1** Run structured definite-initialization analysis over LiteMIR blocks and eliminate redundant zero-initializations whenever full overwrite before read is statically proven.
 - **2.2.2** Remove runtime 1-byte `maybe` init/drop guards wherever initialization state is statically determined.
 
 ### Step 2.3 — Last-Use / ARC Copy+Drop → Move Elision & `no-panic` Propagation
@@ -162,7 +165,7 @@ Implement high-value, Lite-specific semantic optimization passes on LMIR in atom
 
 ### Step 2.4 — `dyn` Devirtualization, Simple Constant Folding & Dead-Code Elimination
 - **2.4.1** Implement `dyn Interface` devirtualization when the concrete type is statically known (complementing Lite's monomorphization-first default).
-- **2.4.2** Expand lightweight constant folding (aligned with Step `0.2.3` canonical intrinsic enums) and DCE over LMIR to clean up post-lowering and post-inlining artifacts, and retire the unused `LmirOptStats.boundsHoisted` counter to stay consistent with Stage 2's downstream SSA boundary.
+- **2.4.2** Expand lightweight constant folding (aligned with Step `0.2.3` canonical intrinsic enums) and DCE over LiteMIR to clean up post-lowering and post-inlining artifacts, and retire the unused `LmirOptStats.boundsHoisted` counter to stay consistent with Stage 2's downstream SSA boundary.
 
 ### Explicit Downstream Boundary (Out of Scope for Stage 2)
 Once Stage 2 finishes, no Lite-specific semantics remain in the lowered code. The following Lite-agnostic SSA passes remain delegated to `clang`/`gcc` (`-O3`/`-Os`), `wasm-opt`, or future backends (`.ll`, `.ssa`, `.clif`):
@@ -172,12 +175,12 @@ Once Stage 2 finishes, no Lite-specific semantics remain in the lowered code. Th
 - Global Value Numbering (GVN), instruction scheduling, and register/local coalescing.
 
 ### Gate 2 — Stage 2 Verification Gate
-- Dedicated LMIR dump tests (`--dump-lmir`) verify:
+- Dedicated LiteMIR dump tests (`--dump-lmir`) verify:
   - `2.1` Operator/index wrappers inline to direct `#intrinsic` ops.
   - `2.2` Proven overwrites emit zero redundant zero-inits.
   - `2.3` Last-use values lower to moves without copy+drop churn, and proven `no-panic` call chains emit zero unwind checks.
   - `2.4` Known-concrete `dyn` calls devirtualize cleanly.
-- `./bin/lite test --full`, `./bin/lite corpus-parity`, and `./bin/lite bootstrap verify` pass identically across `C11`, `.wasm`, and `LVM`.
+- `./bin/lite test --full`, `./bin/lite corpus-parity`, and `./bin/lite bootstrap verify` pass identically across `C11`, `.wasm`, and `LiteVM`.
 
 ---
 
@@ -186,12 +189,12 @@ Once Stage 2 finishes, no Lite-specific semantics remain in the lowered code. Th
 Deliver thorough, readable technical documentation of the entire v2 compiler pipeline and internals in atomic commit order (`3.1 -> 3.2`), published both in the repository and on the online documentation site.
 
 ### Step 3.1 — Author Complete v2 Compiler Architecture & Stage Guides
-- **3.1.1 `LToken` (Lite Tokens):** Single-pass lexer architecture, token encoding, pre-matched bracket spans, attached comments (`//`, nested `/* ... */`, raw `/*# ... #*/`), and `--dump-tokens` walkthrough.
-- **3.1.2 `LAST` (Lite Arena AST):** Untyped flat arena layout (`ExprNode`, `StmtNode`, `DeclNode`, `TypeNode`), typed ID / `childIds` invariants, why the AST remains syntactic/untyped for LSP/formatter/docgen, per-file AST caching, and `--dump-ast` walkthrough.
-- **3.1.3 `LDecl` (Lite DeclIndex):** Top-level `pub` declaration table (`name -> declId`), explicit import edges, `pub import` barrel forwarding, cyclic-import resolution without multi-pass parsing, and public interface hashing ("early cutoff").
-- **3.1.4 `Lite Check` (Demand-Driven TypeCheck):** On-demand checking for `lib/*`/deps vs. full checking for active projects, contextual dot resolution, interface/operator/property desugaring, and LSP integration.
-- **3.1.5 `LMIR` (Lite MIR):** Typed Structured LMIR arenas, strict structured control-flow invariant (no Relooper/Stackifier), Selective Structured ANF, semantic optimization passes (Stage 2), `.lmir` serialization, and `--dump-lmir` walkthrough.
-- **3.1.6 `Backends`:** Lowering paths for **Direct `.wasm` (+ `--emit wat`)**, **Lean `C11`** (freestanding runtime + `cc -O3`/`-Os`), and **`LVM`** (direct interpreter + flattened bytecode), plus the downstream SSA boundary and future backend hooks (`.ll`, `.ssa`, `.clif`).
+- **3.1.1 `LiteToken` (Lite Tokens):** Single-pass lexer architecture, token encoding, pre-matched bracket spans, attached comments (`//`, nested `/* ... */`, raw `/*# ... #*/`), and `--dump-tokens` walkthrough.
+- **3.1.2 `LiteAST` (Lite Arena AST):** Untyped flat arena layout (`ExprNode`, `StmtNode`, `DeclNode`, `TypeNode`), typed ID / `childIds` invariants, why the AST remains syntactic/untyped for LSP/formatter/docgen, per-file AST caching, and `--dump-ast` walkthrough.
+- **3.1.3 `LiteDecl` (Lite DeclIndex):** Top-level `pub` declaration table (`name -> declId`), explicit import edges, `pub import` barrel forwarding, cyclic-import resolution without multi-pass parsing, and public interface hashing ("early cutoff").
+- **3.1.4 `LiteCheck` (Demand-Driven TypeCheck):** On-demand checking for `lib/*`/deps vs. full checking for active projects, contextual dot resolution, interface/operator/property desugaring, and LSP integration.
+- **3.1.5 `LiteMIR` (Lite MIR):** Typed Structured LiteMIR arenas, strict structured control-flow invariant (no Relooper/Stackifier), Selective Structured ANF, semantic optimization passes (Stage 2), `.lmir` serialization, and `--dump-lmir` walkthrough.
+- **3.1.6 `Backends`:** Lowering paths for **Direct `.wasm` (+ `--emit wat`)**, **Lean `C11`** (freestanding runtime + `cc -O3`/`-Os`), and **`LiteVM`** (direct interpreter + flattened bytecode), plus the downstream SSA boundary and future backend hooks (`.ll`, `.ssa`, `.clif`).
 
 ### Step 3.2 — Wire Standalone CLI `--dump-*` Flags, Publish to Online Site & Cross-Link
 - **3.2.1** Expose `--dump-tokens`, `--dump-ast`, and `--dump-lmir` on standalone [`driver.lt`](lite://repo/lib/lite/compiler/v2/driver.lt) (matching [`tools/src/checker.lts`](lite://repo/tools/src/checker.lts)) so all documented inspection commands work directly from the standalone v2 CLI.
@@ -206,12 +209,12 @@ Deliver thorough, readable technical documentation of the entire v2 compiler pip
 
 ## Stage 4 — Late Language Ergonomics & Boilerplate Cleanup
 
-Language-level ergonomic improvements identified during compiler hardening, sequenced in atomic commit order (`4.1 -> 4.2`) after core LMIR hardening and docs so language changes stay cleanly isolated.
+Language-level ergonomic improvements identified during compiler hardening, sequenced in atomic commit order (`4.1 -> 4.2`) after core LiteMIR hardening and docs so language changes stay cleanly isolated.
 
 ### Step 4.1 — Built-in `Enum` Read-Only Variant-Name Property
-- **4.1.1 Motivation:** Compiler modules repeat large hand-written `match` tables just to stringify enum variants (e.g., `LmirTypeKind.name`, `LmirStmtKind.name` in [`lmir.lt`](lite://repo/lib/lite/compiler/v2/lmir.lt), and similar helpers in `LToken`/`LAST`/`Lite Check`).
+- **4.1.1 Motivation:** Compiler modules repeat large hand-written `match` tables just to stringify enum variants (e.g., `LmirTypeKind.name`, `LmirStmtKind.name` in [`lmir.lt`](lite://repo/lib/lite/compiler/v2/lmir.lt), and similar helpers in `LiteToken`/`LiteAST`/`LiteCheck`).
 - **4.1.2 Design & protection:** Expose a protected, compiler-owned **read-only property** on enums (exact name TBD: e.g., `name` / `text`, consistent with built-in read-only properties like `T.bitSize`) returning the variant's exact source identifier; reject conflicting user redefinitions with a clear compile-time diagnostic.
-- **4.1.3 Zero-cost when unused:** Lower to a static O(1) tag-indexed `String` table in LMIR emitted lazily / dropped by DCE when unreferenced—so when a developer uses a custom method like `toReadableText` or `Formattable` instead, the built-in table costs zero bytes in the output binary.
+- **4.1.3 Zero-cost when unused:** Lower to a static O(1) tag-indexed `String` table in LiteMIR emitted lazily / dropped by DCE when unreferenced—so when a developer uses a custom method like `toReadableText` or `Formattable` instead, the built-in table costs zero bytes in the output binary.
 
 ### Step 4.2 — Compiler Enum-Stringifier Cleanup
 - **4.2.1** Delete all 11 baseline hand-written `*.name` enum-stringifier `match` tables across `lib/lite/compiler/v2/*` (`TokenKind`, `CommentKind`, `TypeKind`, `ExprKind`, `StmtKind`, `DeclKind`, `TyKind`, `LmirTypeKind`, `LmirExprKind`, `LmirStmtKind`, `LvmOpKind`) in a separate cleanup commit once Step 4.1 lands.
@@ -227,9 +230,9 @@ Language-level ergonomic improvements identified during compiler hardening, sequ
 | Stage | Steps | Primary Deliverable | Key Outcome | Exit Gate |
 |---|---|---|---|---|
 | **Stage 0** | `0.1–0.6` | Post-cutover audit & code quality hardening | Clean `lib/internal/` & `lib/type/*` boundaries, typed IDs & naming, exhaustive `enum` ops/kinds, pass-owned receivers | **Gate 0:** `--full`, `corpus-parity`, 3-gen `bootstrap verify` green |
-| **Stage 1** | `1.1–1.3` | Strict structured LMIR audit + Selective Structured ANF | Zero Relooper/Stackifier drift; deterministic eval order, drops & panics across all targets | **Gate 1:** LMIR validator green, eval-order/drop/panic parity across `C11`/`.wasm`/`LVM` |
-| **Stage 2** | `2.1–2.4` | Lite-aware semantic LMIR passes | Zero-overhead operator inlining, zero-init elision, ARC move elision, `no-panic`, `dyn` devirt | **Gate 2:** `--dump-lmir` pass assertions + `--full` + 3-gen `bootstrap verify` |
-| **Stage 3** | `3.1–3.2` | Complete compiler internals docs (Repo + Online Site) | Public, readable guides for `LToken`, `LAST`, `LDecl`, `Lite Check`, `LMIR`, `Backends` | **Gate 3:** Site build green, zero broken links, verified `--dump-*` examples |
+| **Stage 1** | `1.1–1.3` | Strict structured LiteMIR audit + Selective Structured ANF | Zero Relooper/Stackifier drift; deterministic eval order, drops & panics across all targets | **Gate 1:** LiteMIR validator green, eval-order/drop/panic parity across `C11`/`.wasm`/`LiteVM` |
+| **Stage 2** | `2.1–2.4` | Lite-aware semantic LiteMIR passes | Zero-overhead operator inlining, zero-init elision, ARC move elision, `no-panic`, `dyn` devirt | **Gate 2:** `--dump-lmir` pass assertions + `--full` + 3-gen `bootstrap verify` |
+| **Stage 3** | `3.1–3.2` | Complete compiler internals docs (Repo + Online Site) | Public, readable guides for `LiteToken`, `LiteAST`, `LiteDecl`, `LiteCheck`, `LiteMIR`, `Backends` | **Gate 3:** Site build green, zero broken links, verified `--dump-*` examples |
 | **Stage 4** | `4.1–4.2` | Built-in `Enum` read-only variant-name property + cleanup | Protected built-in enum naming (zero-cost when unused) + removal of hand-written `*.name` tables | **Gate 4:** Spec/rejection/DCE tests + `--full` + 3-gen `bootstrap verify` |
 
 ---
@@ -238,5 +241,5 @@ Language-level ergonomic improvements identified during compiler hardening, sequ
 
 - **Workspace, Project Config, Toolchain Manager & Lib-First Tooling (`Stages W1–W5`):** See [Workspace, Project Config, Toolchain Manager, and Lib-First Tooling Plan](lite://repo/compiler/workspace-and-tooling-plan.md) (`Step W1.1`–`Step W5.2`, `Gates W1–W5`) for separating installed toolchains from user workspaces/projects (`Stage W1`), upgrading all `lib/lite/*` tools into project-aware library-first APIs (`Stage W2`), turning `lite` into a single user-facing orchestrator/toolchain manager/router over pure single-purpose leaf tools (`Stage W3`), dogfooding LiteScript itself as a Lite Workspace (`Stage W4`), and adding self-hosted `lib/data/{toml,yaml,xml}.lt` config codecs (`Stage W5`).
 - **Explicit opt-in `--target wasm64` (`memory64`):** Keep `wasm32` (`TARGET_PTR_BITS = 32`, 64-bit `Int`/`Float` arithmetic) as the default WebAssembly target for 100% browser/Safari portability and half-size pointers; add explicit `--target wasm64` (`TARGET_PTR_BITS = 64`) later for server-side WASI / >4 GiB linear-memory workloads.
-- **Optional downstream native/IR backends from LMIR:** LLVM IR (`.ll`), QBE (`.ssa`), and Cranelift (`.clif`) plug directly into LMIR with zero frontend changes, covering heavy SSA optimization natively.
-- **Optional in-house SSA optimizer (post-LMIR):** Because downstream backends and `cc`/`wasm-opt` already handle Lite-agnostic SSA optimizations cleanly, an in-house SSA pass (general cost-based inlining, `-Os` code factoring/outlining, aggressive LICM/bounds-check hoisting, GVN) is intentionally postponed until/unless Lite needs standalone zero-dependency `-O3`/`-Os` for Direct `.wasm` or native machine code.
+- **Optional downstream native/IR backends from LiteMIR:** LLVM IR (`.ll`), QBE (`.ssa`), and Cranelift (`.clif`) plug directly into LiteMIR with zero frontend changes, covering heavy SSA optimization natively.
+- **Optional in-house SSA optimizer (post-LiteMIR):** Because downstream backends and `cc`/`wasm-opt` already handle Lite-agnostic SSA optimizations cleanly, an in-house SSA pass (general cost-based inlining, `-Os` code factoring/outlining, aggressive LICM/bounds-check hoisting, GVN) is intentionally postponed until/unless Lite needs standalone zero-dependency `-O3`/`-Os` for Direct `.wasm` or native machine code.

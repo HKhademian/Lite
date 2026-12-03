@@ -1,6 +1,6 @@
 # Lite Workspace, Project Config, Toolchain Manager, and Lib-First Tooling Plan
 
-Status: **Draft post-hardening execution plan, 2026-12-03**. This document specifies the staged execution plan (`Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5`) to run **after** the active [LMIR Hardening, Code Quality, and Internals Documentation Plan](lite://repo/compiler/lmir-hardening-and-quality-plan.md) (`Stages 0–4`, `Steps 0.1–4.2`) completes.
+Status: **Draft post-hardening execution plan, 2026-12-03**. This document specifies the staged execution plan (`Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5`) to run **after** the active [LiteMIR Hardening, Code Quality, and Internals Documentation Plan](lite://repo/compiler/lmir-hardening-and-quality-plan.md) (`Stages 0–4`, `Steps 0.1–4.2`) completes.
 
 > [!NOTE]
 > **Plan Chain & Recognizable Stage/Step IDs:**
@@ -31,7 +31,7 @@ Its goal is to turn Lite from a repo-bound self-contained tree into a **standalo
    - LiteScript's own repository uses the exact same Workspace + Project manifest model as any user project—setting its root explicit-only `$preload.lt`, overriding `stdlib = "./lib"`, declaring `lib`, `compiler`, individual tool binaries, and `site` as workspace members (each independently splittable into its own project later), and declaring repo maintainer workflows (`bootstrap`, `verify`, `release`, `docs`, `site`) as workspace tools/tasks.
 6. **Self-Hosted, Format-Agnostic Configuration (`lite.lt` + `lib/data/*`):**
    - One canonical typed schema (`WorkspaceConfig`, `ProjectConfig`) in `lib/lite/project.lt`.
-   - Native **`lite.lt`** (typed Lite config evaluated deterministically via LVM `comptime`) works with zero external parsers and full LSP/formatter support.
+   - Native **`lite.lt`** (typed Lite config evaluated deterministically via LiteVM `comptime`) works with zero external parsers and full LSP/formatter support.
    - Declarative data formats (`lite.json`, and later `lite.toml`, `lite.yaml`, `lite.xml`) deserialize into the **exact same typed records** through self-hosted `lib/data/*` `Encoder`/`Decoder` codecs (`lib/data/serializable.lt`).
 
 ---
@@ -75,18 +75,18 @@ flowchart TB
     subgraph SDK["Public Library-First SDK (lib/lite/*)"]
         TMOD["lite/toolchain"]
         PMOD["lite/project (Workspace + Project + Config Loaders)"]
-        CMOD["lite/compiler (v2 Lexer, AST, Check, LMIR, Backends, LVM)"]
+        CMOD["lite/compiler (v2 Lexer, AST, Check, LiteMIR, Backends, LiteVM)"]
         BMOD["lite/builder | lite/runner | lite/tester | lite/formatter | lite/docgen | lite/lsp"]
     end
 
-    PMOD --> DATA["lib/data/* (serializable, json, future toml/yaml/xml) + LVM comptime (lite.lt)"]
+    PMOD --> DATA["lib/data/* (serializable, json, future toml/yaml/xml) + LiteVM comptime (lite.lt)"]
 ```
 
 ---
 
 ## Stage W1 — Toolchain, Project Model & Compiler Multi-Root Isolation
 
-Decouple toolchain installation from user workspaces/projects in atomic commit order (`W1.1 -> W1.2 -> W1.3`) and eliminate every hardcoded `findRepoRoot()` / `config/versions.json` assumption from the compiler and core libraries. Builds on the hardened v2 compiler and LVM from [`lmir-hardening-and-quality-plan.md`](lite://repo/compiler/lmir-hardening-and-quality-plan.md) (`Stages 0–2`).
+Decouple toolchain installation from user workspaces/projects in atomic commit order (`W1.1 -> W1.2 -> W1.3`) and eliminate every hardcoded `findRepoRoot()` / `config/versions.json` assumption from the compiler and core libraries. Builds on the hardened v2 compiler and LiteVM from [`lmir-hardening-and-quality-plan.md`](lite://repo/compiler/lmir-hardening-and-quality-plan.md) (`Stages 0–2`).
 
 ### Step W1.1 — Toolchain Discovery & Env Contract (`lib/lite/toolchain.lt`)
 - **W1.1.1 Toolchain layout descriptor:** Model an installed Lite toolchain (`ToolchainInfo`: `homeDir`, `binDir`, `stdlibDir`, `defaultPreloadPath`, `compilerCPath`, `compilerWasmPath`, `version`, `channel`).
@@ -94,7 +94,7 @@ Decouple toolchain installation from user workspaces/projects in atomic commit o
 
 ### Step W1.2 — Workspace & Project Schema and Config Loaders (`lib/lite/project.lt`)
 - **W1.2.1 Canonical typed schema:** Define `WorkspaceConfig`, `ProjectConfig`, `ProjectKind` (`App`, `Library`, `Tool`), `TargetConfig`, `BuildProfile`, `PreloadConfig` (`Default`, `None`, `Path(String)`), `StdlibConfig` (`Default`, `Path(String)`), `DependencySpec`, `TestConfig`, `FormatConfig`, and `TaskConfig`.
-- **W1.2.2 Native `lite.lt` loader:** Evaluate declarative/comptime `lite.lt` manifests deterministically through LVM with strict gas/effect sandboxing, returning typed `WorkspaceConfig` / `ProjectConfig`.
+- **W1.2.2 Native `lite.lt` loader:** Evaluate declarative/comptime `lite.lt` manifests deterministically through LiteVM with strict gas/effect sandboxing, returning typed `WorkspaceConfig` / `ProjectConfig`.
 - **W1.2.3 Declarative `lite.json` loader via `lib/data/serializable.lt`:** Extend `Decoder` in [`lib/data/serializable.lt`](lite://repo/lib/data/serializable.lt) to support nested objects, arrays, and maps, and implement `Serializable`/`Deserializable` for `WorkspaceConfig`/`ProjectConfig` so `lite.json` loads into the exact same schema. Reject directories containing multiple conflicting manifest files with a clear diagnostic.
 - **W1.2.4 Discovery & single-file fallback:** Walk upward from `cwd` or target file to resolve enclosing `Project` and optional parent `Workspace`; when no manifest exists, synthesize an ephemeral single-file `Project` using the active toolchain's defaults.
 
@@ -104,7 +104,7 @@ Decouple toolchain installation from user workspaces/projects in atomic commit o
 - **W1.3.3 Explicit leaf flags on [`driver.lt`](lite://repo/lib/lite/compiler/v2/driver.lt):** Remove repo-marker auto-detection (`hasRepoMarkers`); accept explicit `--stdlib`, `--project`, `--pkg name=dir`, `--preload` flags (or `LITE_*` env vars supplied by `lite`), preserving `--dump-*` inspection flags from [Step 3.2](lite://repo/compiler/lmir-hardening-and-quality-plan.md#step-32--wire-standalone-cli---dump--flags-publish-to-online-site--cross-link).
 
 ### Gate W1 — Stage W1 Verification Gate
-- Standalone compilation test creates a temporary project completely outside the LiteScript repository (e.g., `/tmp/ext-app/` with `lite.lt` and `lite.json` variants + a zero-manifest `.lts` script) and verifies `check`, Direct `.wasm`, `C11`, and `LVM` all resolve `core/*` and `type/*` cleanly.
+- Standalone compilation test creates a temporary project completely outside the LiteScript repository (e.g., `/tmp/ext-app/` with `lite.lt` and `lite.json` variants + a zero-manifest `.lts` script) and verifies `check`, Direct `.wasm`, `C11`, and `LiteVM` all resolve `core/*` and `type/*` cleanly.
 - A user project containing its own `lib/` subdirectory is checked in `ActiveAll` mode (never misclassified as stdlib).
 
 ---
@@ -114,7 +114,7 @@ Decouple toolchain installation from user workspaces/projects in atomic commit o
 Upgrade every public `lib/lite/*` module into a complete, project-aware reusable SDK in atomic commit order (`W2.1 -> W2.2 -> W2.3`) so both CLI binaries and custom user automation scripts consume the exact same library API.
 
 ### Step W2.1 — Project-Aware Compiler & Frontend SDK Facades
-- **W2.1.1 Multi-root compiler facades:** Upgrade the v2 facades in [`lib/lite/compiler.lt`](lite://repo/lib/lite/compiler.lt), [`lib/lite/checker.lt`](lite://repo/lib/lite/checker.lt), [`lib/lite/lexer.lt`](lite://repo/lib/lite/lexer.lt), [`lib/lite/parser.lt`](lite://repo/lib/lite/parser.lt), and [`lib/lite/eval.lt`](lite://repo/lib/lite/eval.lt) to accept `ProjectConfig` / explicit multi-root `ToolchainInfo` contexts across `LToken`, `LAST`, `Lite Check`, `LMIR`, `Direct .wasm`, `C11`, `LVM`, and `pkg`.
+- **W2.1.1 Multi-root compiler facades:** Upgrade the v2 facades in [`lib/lite/compiler.lt`](lite://repo/lib/lite/compiler.lt), [`lib/lite/checker.lt`](lite://repo/lib/lite/checker.lt), [`lib/lite/lexer.lt`](lite://repo/lib/lite/lexer.lt), [`lib/lite/parser.lt`](lite://repo/lib/lite/parser.lt), and [`lib/lite/eval.lt`](lite://repo/lib/lite/eval.lt) to accept `ProjectConfig` / explicit multi-root `ToolchainInfo` contexts across `LiteToken`, `LiteAST`, `LiteCheck`, `LiteMIR`, `Direct .wasm`, `C11`, `LiteVM`, and `pkg`.
 - **W2.1.2 Programmatic pipeline hooks:** Expose structured diagnostics, dependency graph queries, and in-memory virtual files so user scripts can drive custom builds, codegen, and static analysis directly in Lite.
 
 ### Step W2.2 — Reusable Project Tester & Workspace-Aware LSP Libraries
@@ -193,7 +193,7 @@ Expand self-hosted serialization codecs in `lib/data/*` in atomic commit order (
 
 | Stage | Steps | Primary Deliverable | Key Outcome | Exit Gate |
 |---|---|---|---|---|
-| **Stage W1** | `W1.1–W1.3` | `lite/toolchain` + `lite/project` + multi-root `CheckSession` | Clean separation of installed toolchain, stdlib, workspace, and user project (`lite.lt` + `lite.json`) | **Gate W1:** External `/tmp/ext-app` compiles & runs cleanly across `C11`/`.wasm`/`LVM` |
+| **Stage W1** | `W1.1–W1.3` | `lite/toolchain` + `lite/project` + multi-root `CheckSession` | Clean separation of installed toolchain, stdlib, workspace, and user project (`lite.lt` + `lite.json`) | **Gate W1:** External `/tmp/ext-app` compiles & runs cleanly across `C11`/`.wasm`/`LiteVM` |
 | **Stage W2** | `W2.1–W2.3` | Library-first `lib/lite/*` SDK | Every tool (`compiler`, `checker`, `builder`, `runner`, `tester`, `formatter`, `docgen`, `lsp`) usable as a project-aware Lite library | **Gate W2:** External custom automation script runs using `lib/lite/*` only |
 | **Stage W3** | `W3.1–W3.3` | Pure `lite` router + leaf binaries + `lite toolchain` manager | Single user-facing `lite` CLI managing toolchains/updates and routing to pure single-purpose leaf tools | **Gate W3:** `lite new` -> `check`/`test`/`build`/`run`/`lsp` green outside repo; explicit leaf tools verified |
 | **Stage W4** | `W4.1–W4.2` | LiteScript itself as a Lite Workspace | Dogfoods `stdlib = "./lib"`, root `$preload.lt`, workspace member projects, and workspace-scoped maintainer tasks | **Gate W4:** Full test suite + 3-gen bootstrap green with zero repo-marker hacks in `lib/lite/*` |

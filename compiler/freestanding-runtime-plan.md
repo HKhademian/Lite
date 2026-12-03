@@ -1,6 +1,6 @@
 # Lite v2 Freestanding Runtime, SSO String & Native Container Restoration Plan
 
-Status: **Agreed execution plan (queued immediately after Gate 0), 2026-12-03**. This document specifies the staged freestanding runtime restoration plan (`Stages R1–R4`, `Steps R1.1–R4.2`, `Gates R1–R4`) running **immediately after `Stage 0` (`Gate 0`)** of the active [LMIR Hardening, Code Quality, and Internals Documentation Plan](lite://repo/compiler/lmir-hardening-and-quality-plan.md) and **before `Stages 1–4`** and the follow-up [Workspace, Project Config, Toolchain Manager, and Lib-First Tooling Plan](lite://repo/compiler/workspace-and-tooling-plan.md) (`Stages W1–W5`).
+Status: **Agreed execution plan (queued immediately after Gate 0), 2026-12-03**. This document specifies the staged freestanding runtime restoration plan (`Stages R1–R4`, `Steps R1.1–R4.2`, `Gates R1–R4`) running **immediately after `Stage 0` (`Gate 0`)** of the active [LiteMIR Hardening, Code Quality, and Internals Documentation Plan](lite://repo/compiler/lmir-hardening-and-quality-plan.md) and **before `Stages 1–4`** and the follow-up [Workspace, Project Config, Toolchain Manager, and Lib-First Tooling Plan](lite://repo/compiler/workspace-and-tooling-plan.md) (`Stages W1–W5`).
 
 > [!NOTE]
 > **Plan Chain & Recognizable Stage/Step IDs:**
@@ -80,7 +80,7 @@ Recover and upgrade v1's Step 0 freestanding string core (`1341d4a1:lib/lite/com
 - Add focused tests covering SSO boundaries (`0, 1, 13, 14, 15, 16, 63, 64` bytes), multi-byte UTF-8 (2-, 3-, 4-byte scalars, Persian, CJK, emoji) straddling 8-byte SWAR boundaries, `indexOf` hits/misses/offsets/empty needles/repeated first bytes, forward & backward cursor walks, `slice` clamping & `cp_len` propagation, `str_cmp` ordering, and a **large-document + 10,000 tiny-slice interleaving test** proving zero $O(N^2)$ thrashing.
 
 ### Gate R1
-- All focused string/UTF-8 tests pass under strict `cc -std=c11 -O2 -Wall -Wextra -Werror` with parity across C11, `.wasm`, and LVM.
+- All focused string/UTF-8 tests pass under strict `cc -std=c11 -O2 -Wall -Wextra -Werror` with parity across C11, `.wasm`, and LiteVM.
 - `site-validate` and `docs --check` drop below v1 baseline times (`< 0.67 s` and `< 0.33 s`).
 
 ---
@@ -115,11 +115,11 @@ Complete the restoration of Step 0 of [`wasm-mir-plan.md`](lite://repo/compiler/
   4. **Implicit `Drop`, explicit `Copy`** (e.g., types assigning a fresh ID on copy without needing cleanup): compiler `Init` & `Move`, custom `Copy`, default/field-wise `Drop`.
 - **First-class `defer { ... }` / `defer expr;` unified on the same LIFO scope stack:**
   - Formalize, typecheck, and document first-class `defer { ... }` / `defer expr;` (already parsed in [`parser.lt`](lite://repo/lib/lite/compiler/v2/parser.lt) and lowered on the same lexical scope cleanup stack as `Drop` in [`lower-types.lt`](lite://repo/lib/lite/compiler/v2/lower-types.lt)), compiling inline with **zero** heap closure allocation and exact interleaved LIFO execution order alongside `Drop.drop` and `finally` on normal exit, `return`, `break`, `continue`, `!` error propagation, and panic unwinding (eliminating any need for user-written `defer(callback)` `Drop` wrappers).
-- **Mandatory compiler enforcement (`check.lt`, `lower*.lt`, `C11`, `.wasm`, `LVM`):**
+- **Mandatory compiler enforcement (`check.lt`, `lower*.lt`, `C11`, `.wasm`, `LiteVM`):**
   - Reject any user `impl T as Init` or `impl T as Move` (sealed `#protected` interfaces).
   - Reject any direct user call to `x.drop()` or `x.copy()` (`#protected` methods).
   - Reject implicit copy of any `Drop`-without-`Copy` type — and any `record`, `tuple`, `enum`, or `[T; N]` containing one (statically enforcing move-only unique ownership).
-  - Automatically synthesize structural `Copy` and reverse-field-order `Drop` on aggregates, and emit deterministic LIFO `Drop.drop` + `defer` cleanup on all exit paths across all 3 backends (`C11`, Direct `.wasm`, `LVM`).
+  - Automatically synthesize structural `Copy` and reverse-field-order `Drop` on aggregates, and emit deterministic LIFO `Drop.drop` + `defer` cleanup on all exit paths across all 3 backends (`C11`, Direct `.wasm`, `LiteVM`).
   - Resolve `T: Type<Init>`, `T: Type<Move>`, `T: Type<Copy>`, and `T: Type<Drop>` generic bounds.
 - Keep public `Cloneable` (explicit `.clone()`) and `Defaultable` (explicit `T.default()`) as ordinary non-magic user-callable interfaces in [`lib/type/ops.lt`](lite://repo/lib/type/ops.lt).
 - **Mandatory language spec, handbook & verification updates:** Document `#protected`, `Init`/`Move`/`Copy`/`Drop`, the 4-case lifecycle matrix, and `defer { ... }` in owning reference/handbook docs (`docs/interfaces.md`, `docs/memory-and-performance.md`, `docs/control-flow.md`, `docs/decisions-and-open-questions.md`, handbook memory/control-flow chapters, and `language/verifications/`), and update `v2-lmir.test.lts` + `Stage 1`/`Stage 2` references.
@@ -128,7 +128,7 @@ Complete the restoration of Step 0 of [`wasm-mir-plan.md`](lite://repo/compiler/
 - Zero stray `libc` calls in core emitted C11 outside `#if !defined(__wasm__)` OS edge hooks.
 - Memory/leak test on repeated temporary `List<T>` / `Map<K, V>` allocations confirms bounded RSS (no unbounded global pool growth).
 - Compile-time rejection suite verifies errors for custom `impl Init`/`Move`, direct `.drop()`/`.copy()` calls, and copying move-only `Drop` types (direct and wrapped in records/tuples/enums/arrays).
-- Cross-backend differential runtime suite (`C11`, Direct `.wasm`, `LVM`) verifies all 4 rows of the lifecycle matrix and exact interleaved LIFO `Drop.drop` + `defer { ... }` + `finally` ordering on normal exits, early returns, `!` propagation, and panic unwinding.
+- Cross-backend differential runtime suite (`C11`, Direct `.wasm`, `LiteVM`) verifies all 4 rows of the lifecycle matrix and exact interleaved LIFO `Drop.drop` + `defer { ... }` + `finally` ordering on normal exits, early returns, `!` propagation, and panic unwinding.
 - `./bin/lite test --full`, `./bin/lite corpus-parity`, `./bin/lite docs --check`, and `./bin/lite verify --all` pass cleanly with updated spec/handbook docs.
 
 ---
