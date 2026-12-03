@@ -1,0 +1,297 @@
+/* Lite Toolchain discovery, layout descriptors, multi-version store helpers, and explicit `LITE_*` env contract. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+json := import "data/json";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+/** Standardized environment variable names exported by `lite` to leaf binaries and plugins. */
+pub ENV_HOME: String = "LITE_HOME";
+pub ENV_BIN_DIR: String = "LITE_BIN_DIR";
+pub ENV_STDLIB_DIR: String = "LITE_STDLIB_DIR";
+pub ENV_WORKSPACE_ROOT: String = "LITE_WORKSPACE_ROOT";
+pub ENV_PROJECT_ROOT: String = "LITE_PROJECT_ROOT";
+pub ENV_PRELOAD_PATH: String = "LITE_PRELOAD_PATH";
+pub ENV_TOOLCHAIN: String = "LITE_TOOLCHAIN";
+
+/** Layout descriptor for one installed or active Lite toolchain. */
+pub ToolchainInfo := record {
+    ok: Bool;
+    error: String;
+    homeDir: String;
+    binDir: String;
+    stdlibDir: String;
+    defaultPreloadPath: String;
+    compilerCPath: String;
+    compilerWasmPath: String;
+    version: String;
+    channel: String;
+};
+
+/** Constructs a failed `ToolchainInfo` with diagnostic `err`. */
+pub emptyToolchain := fn(err: String): ToolchainInfo {
+    ToolchainInfo {
+        ok = false,
+        error = err,
+        homeDir = "",
+        binDir = "",
+        stdlibDir = "",
+        defaultPreloadPath = "",
+        compilerCPath = "",
+        compilerWasmPath = "",
+        version = "",
+        channel = ""
+    }
+};
+
+/** True when `dir` looks like a valid Lite stdlib root containing `type/int.lt`. */
+pub isValidStdlibDir := fn(dir: String): Bool {
+    dir =!= "" and fs.kind(path.join(dir, "type/int.lt")) == fs.FILE_KIND_FILE
+};
+
+readToolchainVersion := fn(homeDir: String): String {
+    vPath := path.join(homeDir, "config/versions.json");
+    if fs.kind(vPath) == fs.FILE_KIND_FILE {
+        rd := fs.readText(vPath);
+        if rd.ok {
+            fLang := json.findField(rd.text, 0, "language");
+            if fLang.found {
+                sRes := json.readStringAt(rd.text, fLang.valuePos);
+                if sRes.ok and sRes.value =!= "" { return sRes.value; }
+            }
+            fComp := json.findField(rd.text, 0, "compiler");
+            if fComp.found {
+                sRes := json.readStringAt(rd.text, fComp.valuePos);
+                if sRes.ok and sRes.value =!= "" { return sRes.value; }
+            }
+        }
+    }
+    tvPath := path.join(homeDir, "VERSION");
+    if fs.kind(tvPath) == fs.FILE_KIND_FILE {
+        rd2 := fs.readText(tvPath);
+        if rd2.ok and rd2.text.trim() =!= "" { return rd2.text.trim(); }
+    }
+    "dev"
+};
+
+/** Constructs a `ToolchainInfo` rooted at `homeDir`, validating its `lib/` stdlib layout. */
+pub toolchainFromRoot := fn(homeDir: String, versionOverride: String, channel: String): ToolchainInfo {
+    if homeDir == "" { return emptyToolchain("empty toolchain home directory"); }
+    absHome := path.normalize(homeDir);
+    stdDir := path.join(absHome, "lib");
+    if not isValidStdlibDir(stdDir) {
+        return emptyToolchain("invalid Lite toolchain at " + absHome + " (missing lib/type/int.lt)");
+    }
+    binDir := path.join(absHome, "bin");
+    preloadCand := path.join(stdDir, "$preload.lt");
+    defaultPreload := if fs.kind(preloadCand) == fs.FILE_KIND_FILE { preloadCand } else { "" };
+
+    var cPath := path.join(absHome, "compiler/bootstrap/compiler.c");
+    if fs.kind(cPath) =!= fs.FILE_KIND_FILE {
+        altC := path.join(absHome, "share/compiler.c");
+        cPath = if fs.kind(altC) == fs.FILE_KIND_FILE { altC } else { "" };
+    }
+    var wPath := path.join(absHome, "compiler/bootstrap/compiler.wasm");
+    if fs.kind(wPath) =!= fs.FILE_KIND_FILE {
+        altW := path.join(absHome, "share/compiler.wasm");
+        wPath = if fs.kind(altW) == fs.FILE_KIND_FILE { altW } else { "" };
+    }
+    ver := if versionOverride =!= "" { versionOverride } else { readToolchainVersion(absHome) };
+    ch := if channel =!= "" { channel } else { "local" };
+    ToolchainInfo {
+        ok = true,
+        error = "",
+        homeDir = absHome,
+        binDir = binDir,
+        stdlibDir = stdDir,
+        defaultPreloadPath = defaultPreload,
+        compilerCPath = cPath,
+        compilerWasmPath = wPath,
+        version = ver,
+        channel = ch
+    }
+};
+
+/** Returns the default user toolchain store root (`$LITE_HOME/toolchains` or `~/.lite/toolchains`). */
+pub resolveStoreRoot := fn(): String {
+    envHome := proc.envGet(ENV_HOME);
+    if envHome.found and envHome.value =!= "" {
+        return path.normalize(envHome.value);
+    }
+    h := proc.envGet("HOME");
+    if h.found and h.value =!= "" {
+        return path.join(h.value, ".lite");
+    }
+    up := proc.envGet("USERPROFILE");
+    if up.found and up.value =!= "" {
+        return path.join(up.value, ".lite");
+    }
+    ".lite"
+};
+
+/** Directory containing installed named toolchains (`<store>/toolchains`). */
+pub toolchainsDir := fn(): String {
+    path.join(resolveStoreRoot(), "toolchains")
+};
+
+/** Reads the default active toolchain name from `<store>/default` (or `""` if unset). */
+pub readDefaultToolchainName := fn(): String {
+    defPath := path.join(resolveStoreRoot(), "default");
+    if fs.kind(defPath) =!= fs.FILE_KIND_FILE { return ""; }
+    rd := fs.readText(defPath);
+    if not rd.ok { return ""; }
+    rd.text.trim()
+};
+
+/** Persists the default active toolchain name into `<store>/default`. */
+pub writeDefaultToolchainName := fn(name: String): (ok: Bool, error: String) {
+    store := resolveStoreRoot();
+    mk := fs.makeDir(store);
+    if not mk.ok { return (ok = false, error = mk.error); }
+    wr := fs.writeText(path.join(store, "default"), name.trim() + "\n");
+    (ok = wr.ok, error = wr.error)
+};
+
+/** Lists all valid toolchains installed under `<store>/toolchains/`. */
+pub listInstalledToolchains := fn(): List<ToolchainInfo> {
+    mut out: List<ToolchainInfo> = [];
+    tDir := toolchainsDir();
+    if fs.kind(tDir) =!= fs.FILE_KIND_DIR { return out; }
+    entries := fs.listDir(tDir);
+    loop entries as entry {
+        if entry == "" or entry.startsWith(".") { continue; }
+        cand := path.join(tDir, entry);
+        if fs.kind(cand) == fs.FILE_KIND_DIR {
+            tc := toolchainFromRoot(cand, entry, "installed");
+            if tc.ok { mut out.pushBack(tc); }
+        }
+    }
+    out
+};
+
+/** Resolves a toolchain purely from explicit `LITE_STDLIB_DIR` / `LITE_HOME` / `LITE_BIN_DIR` env vars. */
+pub discoverFromEnv := fn(): ToolchainInfo {
+    envStd := proc.envGet(ENV_STDLIB_DIR);
+    envHome := proc.envGet(ENV_HOME);
+    envBin := proc.envGet(ENV_BIN_DIR);
+    envPre := proc.envGet(ENV_PRELOAD_PATH);
+
+    if envStd.found and envStd.value =!= "" {
+        stdDir := path.normalize(envStd.value);
+        if not isValidStdlibDir(stdDir) {
+            return emptyToolchain("LITE_STDLIB_DIR does not contain type/int.lt: " + stdDir);
+        }
+        homeDir := if envHome.found and envHome.value =!= "" {
+            path.normalize(envHome.value)
+        } else {
+            path.parentDir(stdDir)
+        };
+        binDir := if envBin.found and envBin.value =!= "" {
+            path.normalize(envBin.value)
+        } else {
+            path.join(homeDir, "bin")
+        };
+        preload := if envPre.found and envPre.value =!= "" {
+            path.normalize(envPre.value)
+        } else {
+            cand := path.join(stdDir, "$preload.lt");
+            if fs.kind(cand) == fs.FILE_KIND_FILE { cand } else { "" }
+        };
+        var cPath := path.join(homeDir, "compiler/bootstrap/compiler.c");
+        if fs.kind(cPath) =!= fs.FILE_KIND_FILE { cPath = ""; }
+        var wPath := path.join(homeDir, "compiler/bootstrap/compiler.wasm");
+        if fs.kind(wPath) =!= fs.FILE_KIND_FILE { wPath = ""; }
+        return ToolchainInfo {
+            ok = true,
+            error = "",
+            homeDir = homeDir,
+            binDir = binDir,
+            stdlibDir = stdDir,
+            defaultPreloadPath = preload,
+            compilerCPath = cPath,
+            compilerWasmPath = wPath,
+            version = readToolchainVersion(homeDir),
+            channel = "env"
+        };
+    }
+
+    if envHome.found and envHome.value =!= "" {
+        tc := toolchainFromRoot(envHome.value, "", "env");
+        if tc.ok { return tc; }
+    }
+
+    envName := proc.envGet(ENV_TOOLCHAIN);
+    if envName.found and envName.value.trim() =!= "" {
+        nm := envName.value.trim();
+        cand := path.join(toolchainsDir(), nm);
+        tc := toolchainFromRoot(cand, nm, "installed");
+        if tc.ok { return tc; }
+        return emptyToolchain("LITE_TOOLCHAIN=" + nm + " not found at " + cand);
+    }
+
+    emptyToolchain("no LITE_* toolchain environment variables set")
+};
+
+/** Resolves a named toolchain from `<store>/toolchains/<name>`. */
+pub resolveNamedToolchain := fn(name: String): ToolchainInfo {
+    clean := name.trim();
+    if clean == "" { return emptyToolchain("empty toolchain name"); }
+    cand := path.join(toolchainsDir(), clean);
+    toolchainFromRoot(cand, clean, "installed")
+};
+
+/** Discovers the active Lite toolchain:
+    1. Explicit `LITE_STDLIB_DIR` / `LITE_HOME` / `LITE_TOOLCHAIN` env vars
+    2. Explicit `pinnedName` (from project/workspace manifest) in `<store>/toolchains/`
+    3. Installed default toolchain in `<store>/default`
+    4. Walking upward from `startDir` (or `cwd`) when running inside a Lite toolchain/checkout tree. */
+pub discoverToolchain := fn(startDir: String, pinnedName: String): ToolchainInfo {
+    envTc := discoverFromEnv();
+    if envTc.ok { return envTc; }
+
+    if pinnedName.trim() =!= "" {
+        pinTc := resolveNamedToolchain(pinnedName);
+        if pinTc.ok { return pinTc; }
+    }
+
+    defNm := readDefaultToolchainName();
+    if defNm =!= "" {
+        defTc := resolveNamedToolchain(defNm);
+        if defTc.ok { return defTc; }
+    }
+
+    var dir := if startDir =!= "" {
+        if fs.kind(startDir) == fs.FILE_KIND_DIR { path.normalize(startDir) } else { path.parentDir(path.normalize(startDir)) }
+    } else {
+        proc.cwd()
+    };
+    var step := 0;
+    loop step < 16 and dir =!= "" {
+        if isValidStdlibDir(path.join(dir, "lib")) {
+            tc := toolchainFromRoot(dir, "", "workspace");
+            if tc.ok { return tc; }
+        }
+        next := path.parentDir(dir);
+        if next == "" or next == dir { break; }
+        dir = next;
+        step += 1;
+    }
+
+    emptyToolchain("could not locate a Lite toolchain (set LITE_STDLIB_DIR or install a toolchain with `lite toolchain`)")
+};
+
+/** Builds explicit `KEY=VALUE` environment bindings exported by `lite` to leaf binaries and plugins. */
+pub toEnvPairs := fn(tc: ToolchainInfo, workspaceRoot: String, projectRoot: String): List<String> {
+    mut pairs: List<String> = [];
+    if tc.homeDir =!= "" { mut pairs.pushBack(ENV_HOME + "=" + tc.homeDir); }
+    if tc.binDir =!= "" { mut pairs.pushBack(ENV_BIN_DIR + "=" + tc.binDir); }
+    if tc.stdlibDir =!= "" { mut pairs.pushBack(ENV_STDLIB_DIR + "=" + tc.stdlibDir); }
+    if tc.defaultPreloadPath =!= "" { mut pairs.pushBack(ENV_PRELOAD_PATH + "=" + tc.defaultPreloadPath); }
+    if workspaceRoot =!= "" { mut pairs.pushBack(ENV_WORKSPACE_ROOT + "=" + path.normalize(workspaceRoot)); }
+    if projectRoot =!= "" { mut pairs.pushBack(ENV_PROJECT_ROOT + "=" + path.normalize(projectRoot)); }
+    pairs
+};
