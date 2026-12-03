@@ -581,7 +581,7 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     if lowerTypes.isLmirTypeMoveOnly(mod, ctx, lTy, 0) {
                         lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, initE, mut outStmts);
                     } else {
-                        initE = lowerTypes.emitRecordCopy(mut mod, mut ctx, lTy, initE, mut outStmts, depth);
+                        initE = lowerTypes.emitRecordCopyOpt(mut mod, mut ctx, lTy, initE, mut outStmts, depth, d.isMut);
                     }
                     if lTy >= 0 and lTy < mod.types.length() and lowerTypes.isUnionType(mod, lTy) and initE >= 0 and initE < mod.exprs.length() and mod.exprs[initE].typeId =!= lTy {
                         initE = lowerTypes.wrapInUnionExpr(mut mod, lTy, initE);

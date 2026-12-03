@@ -1454,7 +1454,23 @@ pub emitDropStmtForLocal := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targ
     }
 };
 
-pub emitRecordCopy := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetTy: Int, srcExprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+pub typeNeedsFieldCopy := fn(mod: lmir.LmirModule, ctx: LowerCtx, tyId: Int, depth: Int): Bool {
+    if depth > 8 or tyId < 0 or tyId >= mod.types.length() { return false; }
+    if isListType(mod, tyId) or isMapType(mod, tyId) or isSetType(mod, tyId) { return true; }
+    td := mod.types[tyId];
+    if td.name =!= "" and ctx.copyTypes.has(td.name) { return true; }
+    if td.kind == .Array { return self(mod, ctx, td.elemTypeId, depth + 1); }
+    if td.kind == .Record or td.kind == .Tuple {
+        var fi := 0;
+        loop fi < td.fieldCount {
+            if self(mod, ctx, mod.fields[td.fieldStart + fi].typeId, depth + 1) { return true; }
+            fi += 1;
+        }
+    }
+    false
+};
+
+pub emitRecordCopyOpt := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetTy: Int, srcExprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int, isMutDest: Bool): Int {
     if targetTy < 0 or targetTy >= mod.types.length() or srcExprId < 0 or srcExprId >= mod.exprs.length() {
         return srcExprId;
     }
@@ -1500,7 +1516,7 @@ pub emitRecordCopy := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetTy: 
             mut ic := lmir.makeExpr(.IntConst, 2); ic.intVal = ei;
             mut ig := lmir.makeExpr(.IndexGet, tTd.elemTypeId);
             ig.lhsId = srcRefA; ig.rhsId = lmir.pushExpr(mut mod, ic);
-            copiedEl := self(mut mod, mut ctx, tTd.elemTypeId, lmir.pushExpr(mut mod, ig), mut outStmts, depth);
+            copiedEl := self(mut mod, mut ctx, tTd.elemTypeId, lmir.pushExpr(mut mod, ig), mut outStmts, depth, isMutDest);
             mut elArgs.pushBack(copiedEl);
             ei += 1;
         }
@@ -1513,8 +1529,27 @@ pub emitRecordCopy := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetTy: 
         return srcExprId;
     }
     srcTy := mod.exprs[srcExprId].typeId;
-    if srcTy == targetTy and mod.exprs[srcExprId].kind == .RecordInit {
+    if srcTy == targetTy and srcK == .RecordInit {
         return srcExprId;
+    }
+    /* Fresh rvalue calls (non-container-getter DirectCall/IndirectCall) already produce a unique value. */
+    if srcTy == targetTy and (srcK == .DirectCall or srcK == .IndirectCall) {
+        calleeNm := mod.exprs[srcExprId].strVal;
+        isCollGetter := calleeNm.startsWith("$host_list_") or calleeNm.startsWith("$host_map_");
+        if not isCollGetter {
+            return srcExprId;
+        }
+        /* Immutable binding of a pure-POD record fetched from a container needs no field-by-field clone. */
+        if not isMutDest and not typeNeedsFieldCopy(mod, ctx, targetTy, 0) {
+            return srcExprId;
+        }
+    }
+    /* Immutable binding of an immutable local pure-POD record cannot alias any mutation. */
+    if srcTy == targetTy and not isMutDest and srcK == .LocalGet and not typeNeedsFieldCopy(mod, ctx, targetTy, 0) {
+        locRes := findLowerLocal(ctx, mod.exprs[srcExprId].strVal);
+        if locRes.found and not locRes.local.isMut {
+            return srcExprId;
+        }
     }
     if tTd.fieldCount <= 0 or srcTy < 0 or srcTy >= mod.types.length() {
         return srcExprId;
@@ -1557,7 +1592,7 @@ pub emitRecordCopy := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetTy: 
         fg.lhsId = srcRef;
         fg.strVal = srcFldName;
         fgId := lmir.pushExpr(mut mod, fg);
-        copiedFld := self(mut mod, mut ctx, dstFld.typeId, fgId, mut outStmts, depth);
+        copiedFld := self(mut mod, mut ctx, dstFld.typeId, fgId, mut outStmts, depth, isMutDest);
         mut copyArgs.pushBack(copiedFld);
         fi += 1;
     }
@@ -1567,6 +1602,10 @@ pub emitRecordCopy := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetTy: 
     ri.argStart = aSpan.start;
     ri.argCount = aSpan.count;
     lmir.pushExpr(mut mod, ri)
+};
+
+pub emitRecordCopy := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, targetTy: Int, srcExprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+    emitRecordCopyOpt(mut mod, mut ctx, targetTy, srcExprId, mut outStmts, depth, true)
 };
 
 pub findEnumCaseByDotName := fn(mod: lmir.LmirModule, expectedEnumName: String, caseName: String): (found: Bool, typeId: Int, caseIdx: Int) {
