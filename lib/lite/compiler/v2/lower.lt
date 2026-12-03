@@ -8010,6 +8010,18 @@ lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSe
             ctxGuard := CleanupEntry { scopeDepth = depth + 1, isLoopBoundary = true, isDrop = false, targetName = "", exprId = -1, astBlockId = -1 };
             ctxCleanupLen := ctx.cleanupStack.length();
             mut ctx.cleanupStack.pushBack(ctxGuard);
+            savedWListNm := ctx.loopItemListName;
+            savedWListTy := ctx.loopItemListTy;
+            savedWItemValNm := ctx.loopItemValName;
+            savedWItemValTy := ctx.loopItemValTy;
+            savedWIdxNm := ctx.loopItemIdxName;
+            savedWBaseOffNm := ctx.loopItemBaseOffsetName;
+            ctx.loopItemListName = "";
+            ctx.loopItemListTy = -1;
+            ctx.loopItemValName = "";
+            ctx.loopItemValTy = -1;
+            ctx.loopItemIdxName = "";
+            ctx.loopItemBaseOffsetName = "";
             mut bodyStmts: List<lmir.LmirStmt> = [];
             if lCntNm =!= "" {
                 mut lgC := lmir.makeExpr(.LocalGet, 2); lgC.strVal = lCntNm;
@@ -8032,6 +8044,12 @@ lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSe
             }
             popCleanupsForScope(mut mod, mut ctx, mut bodyStmts, depth + 1);
             loop ctx.cleanupStack.length() > ctxCleanupLen { _p := mut ctx.cleanupStack.popBack(); }
+            ctx.loopItemListName = savedWListNm;
+            ctx.loopItemListTy = savedWListTy;
+            ctx.loopItemValName = savedWItemValNm;
+            ctx.loopItemValTy = savedWItemValTy;
+            ctx.loopItemIdxName = savedWIdxNm;
+            ctx.loopItemBaseOffsetName = savedWBaseOffNm;
             bId := lmir.pushBlock(mut mod, bodyStmts, -1);
             mut ls := lmir.makeStmt(.Loop);
             ls.condId = cond;
