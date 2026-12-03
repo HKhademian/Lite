@@ -477,6 +477,7 @@ WasmEmitFnState := record {
     ctrlDepth: Int;
     recoverDepth: Int;
     recoverCtrlDepths: List<Int>;
+    isMainFn: Bool;
     hasPanic: Bool;
     errorMsg: String;
 };
@@ -970,7 +971,21 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
                 fldNm = fldNm.slice(0, fldNm.length() - 8);
             }
             /* Refine list/map/set family suffix to match exact LMIR param/ret WASM value types */
-            if modNm == "lite_host" and fldNm.startsWith("list_f64_") {
+            if modNm == "lite_host" and fldNm.startsWith("list_i64_") {
+                opSuf := fldNm.slice(9, fldNm.length());
+                var isI32 := false;
+                if (opSuf == "push" or opSuf == "push_front" or opSuf == "index_of" or opSuf == "contains") and f.paramCount >= 2 {
+                    ev := valTypesForLmirType(m, m.childIds[f.paramStart + 1]);
+                    if ev.length() == 1 and ev[0] == .I32 { isI32 = true; }
+                } else if opSuf == "set" and f.paramCount >= 3 {
+                    ev := valTypesForLmirType(m, m.childIds[f.paramStart + 2]);
+                    if ev.length() == 1 and ev[0] == .I32 { isI32 = true; }
+                } else if opSuf == "get" or opSuf == "pop" or opSuf == "pop_front" {
+                    rv := valTypesForLmirType(m, f.retTypeId);
+                    if rv.length() == 1 and rv[0] == .I32 { isI32 = true; }
+                }
+                if isI32 { fldNm = "list_i64i32_" + opSuf; }
+            } else if modNm == "lite_host" and fldNm.startsWith("list_f64_") {
                 opSuf := fldNm.slice(9, fldNm.length());
                 var isF32 := false;
                 if (opSuf == "push" or opSuf == "push_front" or opSuf == "index_of" or opSuf == "contains") and f.paramCount >= 2 {
@@ -1379,6 +1394,7 @@ buildFnLocals := fn(m: lmir.LmirModule, f: lmir.LmirFn): BuiltFnLocals {
         ctrlDepth = 0,
         recoverDepth = 0,
         recoverCtrlDepths = emptyRecDepths,
+        isMainFn = f.name == "$main" or f.name == "main",
         hasPanic = false,
         errorMsg = ""
     };
@@ -2850,6 +2866,8 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                     rel := st.ctrlDepth - recD - 1;
                     emitOp(mut code, .Br);
                     pushU32Leb(mut code, if rel < 0 { 0 } else { rel });
+                } else if st.isMainFn {
+                    emitOp(mut code, .Unreachable);
                 } else {
                     rTys := valTypesForLmirType(m, st.curFnRetTypeId);
                     loop rTys as rt {
@@ -2872,6 +2890,8 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                     rel := st.ctrlDepth - recD - 1;
                     emitOp(mut code, .Br);
                     pushU32Leb(mut code, if rel < 0 { 0 } else { rel });
+                } else if st.isMainFn {
+                    emitOp(mut code, .Unreachable);
                 } else {
                     rTys := valTypesForLmirType(m, st.curFnRetTypeId);
                     loop rTys as rt {
@@ -3051,6 +3071,13 @@ WasmEmitter.encodeFnBody := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntr
     }
     if st.errorMsg =!= "" {
         mut errs.pushBack(st.errorMsg);
+    }
+    /* If top-level entrypoint ($main / _start) exited with an uncaught panic, trap so WASM exits non-zero. */
+    if f.name == "$main" {
+        emitOp(mut insns, .GlobalGet); pushU32Leb(mut insns, GLB_PANICKING);
+        emitOp(mut insns, .If); mut insns.pushBack(WasmValType.Void.byte());
+        emitOp(mut insns, .Unreachable);
+        emitOp(mut insns, .End);
     }
     /* Ensure stack balance if non-void function reaches implicit end after unreachable branches */
     rTys := valTypesForLmirType(m, f.retTypeId);

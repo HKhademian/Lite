@@ -7,7 +7,7 @@ rt := import "./emit-wasm-rt";
 { String } := import "type/string";
 { List } := import "type/list";
 
-/* List family tags: 0=i64(8B), 1=i32(4B), 2=bool(4B), 3=f64(8B), 4=str(16B), 5=f32(4B packed), 6=pair32(8B), 7=f64_as_f32(8B f64 storage, f32 ABI) */
+/* List family tags: 0=i64(8B), 1=i32(4B), 2=bool(4B), 3=f64(8B), 4=str(16B), 5=f32(4B packed), 6=pair32(8B), 7=f64_as_f32(8B f64 storage, f32 ABI), 8=i64_as_i32(8B i64 storage, i32 ABI) */
 FAM_I64 := 0;
 FAM_I32 := 1;
 FAM_BOOL := 2;
@@ -16,6 +16,7 @@ FAM_STR := 4;
 FAM_F32 := 5;
 FAM_PAIR32 := 6;
 FAM_F64_F32 := 7;
+FAM_I64_I32 := 8;
 
 listElemSize := fn(fam: Int): Int {
     if fam == FAM_I32 or fam == FAM_BOOL or fam == FAM_F32 { return 4; }
@@ -25,7 +26,7 @@ listElemSize := fn(fam: Int): Int {
 
 emitListZero := fn(b: mut List<Int>, fam: Int): Unit {
     if fam == FAM_I64 { rt.wI64(mut b, 0); }
-    else if fam == FAM_I32 or fam == FAM_BOOL { rt.wI32(mut b, 0); }
+    else if fam == FAM_I32 or fam == FAM_BOOL or fam == FAM_I64_I32 { rt.wI32(mut b, 0); }
     else if fam == FAM_F32 or fam == FAM_F64_F32 { rt.wF32Zero(mut b); }
     else if fam == FAM_F64 { rt.wF64Zero(mut b); }
     else if fam == FAM_PAIR32 { rt.wI32(mut b, 0); rt.wI32(mut b, 0); }
@@ -45,6 +46,8 @@ emitListElemAddr := fn(b: mut List<Int>, dataLoc: Int, idxLoc: Int, fam: Int): U
 emitListLoadAt := fn(b: mut List<Int>, addrLoc: Int, fam: Int): Unit {
     if fam == FAM_I64 {
         rt.wLGet(mut b, addrLoc); rt.wLoad64(mut b, 0);
+    } else if fam == FAM_I64_I32 {
+        rt.wLGet(mut b, addrLoc); rt.wLoad64(mut b, 0); rt.wOp(mut b, rt.OP_I32_WRAP_I64);
     } else if fam == FAM_I32 or fam == FAM_BOOL {
         rt.wLGet(mut b, addrLoc); rt.wLoad32(mut b, 0);
     } else if fam == FAM_F32 {
@@ -66,6 +69,8 @@ emitListLoadAt := fn(b: mut List<Int>, addrLoc: Int, fam: Int): Unit {
 emitListStoreAt := fn(b: mut List<Int>, addrLoc: Int, valLoc: Int, fam: Int): Unit {
     if fam == FAM_I64 {
         rt.wLGet(mut b, addrLoc); rt.wLGet(mut b, valLoc); rt.wStore64(mut b, 0);
+    } else if fam == FAM_I64_I32 {
+        rt.wLGet(mut b, addrLoc); rt.wLGet(mut b, valLoc); rt.wOp(mut b, rt.OP_I64_EXTEND_I32_S); rt.wStore64(mut b, 0);
     } else if fam == FAM_I32 or fam == FAM_BOOL {
         rt.wLGet(mut b, addrLoc); rt.wLGet(mut b, valLoc); rt.wStore32(mut b, 0);
     } else if fam == FAM_F32 {
@@ -1382,6 +1387,7 @@ pub isNativeCollHostFn := fn(fldNm: String): Bool {
         return true;
     }
     if fldNm.startsWith("list_i64_") { return isListOpSuffix(fldNm.slice(9, fldNm.length())); }
+    if fldNm.startsWith("list_i64i32_") { return isListOpSuffix(fldNm.slice(12, fldNm.length())); }
     if fldNm.startsWith("list_i32_") { return isListOpSuffix(fldNm.slice(9, fldNm.length())); }
     if fldNm.startsWith("list_bool_") { return isListOpSuffix(fldNm.slice(10, fldNm.length())); }
     if fldNm.startsWith("list_f64_") { return isListOpSuffix(fldNm.slice(9, fldNm.length())); }
@@ -1413,6 +1419,7 @@ pub encodeNativeCollHostBody := fn(fldNm: String, ids: rt.WasmRtIds): List<Int> 
     if fldNm == "str_to_codepoints" { return encodeStrToCodepoints(ids); }
     if fldNm == "str_from_codepoints" { return encodeStrFromCodepoints(ids); }
     if fldNm.startsWith("list_i64_") { return encodeListOp(FAM_I64, fldNm.slice(9, fldNm.length()), ids); }
+    if fldNm.startsWith("list_i64i32_") { return encodeListOp(FAM_I64_I32, fldNm.slice(12, fldNm.length()), ids); }
     if fldNm.startsWith("list_i32_") { return encodeListOp(FAM_I32, fldNm.slice(9, fldNm.length()), ids); }
     if fldNm.startsWith("list_bool_") { return encodeListOp(FAM_BOOL, fldNm.slice(10, fldNm.length()), ids); }
     if fldNm.startsWith("list_f64_") { return encodeListOp(FAM_F64, fldNm.slice(9, fldNm.length()), ids); }
