@@ -3365,7 +3365,7 @@ isPureReadOnlyHostFn := fn(fnName: String): Bool {
     fnName == "$host_str_is_digit" or fnName == "$host_str_is_ascii_letter" or fnName == "$host_str_is_space" or
     fnName == "$host_int_to_str" or fnName == "$host_uint_to_str" or
     fnName == "$host_float_to_str" or fnName == "$host_bool_to_str" or
-    fnName.endsWith("_len") or fnName.endsWith("_size") or fnName.endsWith("_has") or fnName.endsWith("_get_or")
+    fnName.endsWith("_len") or fnName.endsWith("_size") or fnName.endsWith("_has") or fnName.endsWith("_get_or") or fnName.endsWith("_get")
 };
 
 mayHaveSideEffectOrPanicRec := fn(mod: lmir.LmirModule, exprId: Int, depth: Int): Bool {
@@ -3444,11 +3444,9 @@ pub hoistAnfTemp := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, exprId: Int,
     if eTy <= 0 or eTy >= mod.types.length() { return exprId; }
     if e.kind == .LocalGet {
         if e.strVal.startsWith("$anf_") { return exprId; }
-        /* Immutable scalar/String locals cannot be mutated by later expressions. */
-        if isScalarValueType(mod, eTy) {
-            locInfo := findLowerLocal(ctx, e.strVal);
-            if locInfo.found and not locInfo.local.isMut { return exprId; }
-        }
+        /* Immutable locals have value semantics and cannot be reassigned by later expressions. */
+        locInfo := findLowerLocal(ctx, e.strVal);
+        if locInfo.found and not locInfo.local.isMut { return exprId; }
     }
     tmpNm := "$anf_" + ctx.tmpCounter.toText();
     ctx.tmpCounter += 1;
