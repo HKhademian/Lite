@@ -3344,3 +3344,104 @@ pub parseCommaInts := fn(s: String): List<Int> {
     out
 };
 
+/** True when `exprId` is a pure compile-time constant that cannot observe side effects. */
+pub isConstantLmirExpr := fn(mod: lmir.LmirModule, exprId: Int): Bool {
+    if exprId < 0 or exprId >= mod.exprs.length() { return true; }
+    k := mod.exprs[exprId].kind;
+    k == .IntConst or k == .FloatConst or k == .BoolConst or k == .StringConst or
+    k == .UnitConst or k == .SizeOf or k == .AlignOf or k == .TargetConst
+};
+
+mayHaveSideEffectOrPanicRec := fn(mod: lmir.LmirModule, exprId: Int, depth: Int): Bool {
+    if exprId < 0 or exprId >= mod.exprs.length() { return false; }
+    if depth > 24 { return true; }
+    e := mod.exprs[exprId];
+    match e.kind {
+        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .GlobalGet or .SizeOf or .AlignOf or .TargetConst { false }
+        .DirectCall or .IndirectCall or .DynCall or .IndexGet or .PtrLoad { true }
+        .IntrinsicCall {
+            op := e.intrinsicOp;
+            if op == .SignedIntDiv or op == .UnsignedIntDiv or op == .SignedIntRem or op == .UnsignedIntRem or
+               op == .Trap or op == .PtrLoad or op == .PtrStore or op == .MemCopy or op == .MemMove or op == .MemZero {
+                return true;
+            }
+            var i := 0;
+            loop i < e.argCount {
+                if self(mod, mod.childIds[e.argStart + i], depth + 1) { return true; }
+                i += 1;
+            }
+            false
+        }
+        .Binary {
+            if e.binaryOp == .Div or e.binaryOp == .Rem { return true; }
+            self(mod, e.lhsId, depth + 1) or self(mod, e.rhsId, depth + 1)
+        }
+        .Unary or .Cast or .BitCast or .FieldGet or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
+            self(mod, e.lhsId, depth + 1) or (e.rhsId >= 0 and self(mod, e.rhsId, depth + 1))
+        }
+        .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
+            var i := 0;
+            loop i < e.argCount {
+                if self(mod, mod.childIds[e.argStart + i], depth + 1) { return true; }
+                i += 1;
+            }
+            false
+        }
+    }
+};
+
+/** True when evaluating `exprId` may invoke functions, allocate, mutate state, or panic. */
+pub mayHaveSideEffectOrPanic := fn(mod: lmir.LmirModule, exprId: Int): Bool {
+    mayHaveSideEffectOrPanicRec(mod, exprId, 0)
+};
+
+/** True when `typeId` is a pure scalar value type (never passed by mutable pointer as a receiver). */
+pub isScalarValueType := fn(mod: lmir.LmirModule, typeId: Int): Bool {
+    if typeId < 0 or typeId >= mod.types.length() { return false; }
+    if isListType(mod, typeId) or isMapType(mod, typeId) or isSetType(mod, typeId) or isSliceType(mod, typeId) { return false; }
+    k := mod.types[typeId].kind;
+    k == .Bool or k == .SignedBits or k == .UnsignedBits or k == .FloatBits or k == .String or k == .Enum
+};
+
+/** Appends all statements from `src` onto `dst`. */
+pub appendStmts := fn(dst: mut List<lmir.LmirStmt>, src: List<lmir.LmirStmt>): Unit {
+    loop src as st { mut dst.pushBack(st); }
+};
+
+/** Selective ANF: hoists a non-constant expression into a sequential immutable `$anf_N` binding. */
+pub hoistAnfTemp := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, exprId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+    if exprId < 0 or exprId >= mod.exprs.length() { return exprId; }
+    if isConstantLmirExpr(mod, exprId) { return exprId; }
+    e := mod.exprs[exprId];
+    if e.kind == .LocalGet and e.strVal.startsWith("$anf_") { return exprId; }
+    eTy := e.typeId;
+    if eTy <= 0 or eTy >= mod.types.length() { return exprId; }
+    tmpNm := "$anf_" + ctx.tmpCounter.toText();
+    ctx.tmpCounter += 1;
+    mut ctx.curFnLocals.pushBack(LowerLocal {
+        name = tmpNm, typeId = eTy, isMut = false,
+        hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
+    });
+    mut ds := lmir.makeStmt(.LocalDecl);
+    ds.strVal = tmpNm;
+    ds.exprId = exprId;
+    mut outStmts.pushBack(ds);
+    mut lg := lmir.makeExpr(.LocalGet, eTy);
+    lg.strVal = tmpNm;
+    lmir.pushExpr(mut mod, lg)
+};
+
+/** Hoists all non-constant, non-`mut` expressions in `exprs` into `outStmts` before a later effectful operand. */
+pub hoistAnfExprList := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, exprs: mut List<Int>, isMutFlags: List<Bool>, outStmts: mut List<lmir.LmirStmt>, depth: Int): Unit {
+    var i := 0;
+    loop i < exprs.length() {
+        skipMut := i < isMutFlags.length() and isMutFlags[i];
+        if not skipMut {
+            hoisted := hoistAnfTemp(mut mod, mut ctx, exprs[i], mut outStmts, depth);
+            mut exprs.setAt(i, hoisted);
+        }
+        i += 1;
+    }
+};
+
+

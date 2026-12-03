@@ -511,15 +511,25 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             calleeName = lowerTypes.resolveMethodFnName(ctx, mod, modPath, rtR, calleeNode.text);
         }
     } else {
-        calleeFnExpr := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, e.lhsId, mut outStmts, depth);
+        var calleeFnExpr := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, e.lhsId, mut outStmts, depth);
         cfTy := mod.exprs[calleeFnExpr].typeId;
         if cfTy >= 0 and cfTy < mod.types.length() and mod.types[cfTy].kind == .Fn {
             mut cfArgs: List<Int> = [];
+            mut cfMuts: List<Bool> = [];
             var cai := 0;
             loop cai < e.childCount {
                 rawArgId := m.childIds[e.childStart + cai];
                 valAstId := if m.exprs[rawArgId].kind == .Assign { m.exprs[rawArgId].rhsId } else { rawArgId };
-                mut cfArgs.pushBack(lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, valAstId, mut outStmts, depth));
+                argIsMut := (m.exprs[rawArgId].kind == .Unary and m.exprs[rawArgId].op == "mut") or (valAstId >= 0 and m.exprs[valAstId].kind == .Unary and m.exprs[valAstId].op == "mut");
+                mut subStmts: List<lmir.LmirStmt> = [];
+                aExpr := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, valAstId, mut subStmts, depth);
+                if subStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, aExpr) {
+                    calleeFnExpr = lowerTypes.hoistAnfTemp(mut mod, mut ctx, calleeFnExpr, mut outStmts, depth);
+                    lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut cfArgs, cfMuts, mut outStmts, depth);
+                }
+                lowerTypes.appendStmts(mut outStmts, subStmts);
+                mut cfArgs.pushBack(aExpr);
+                mut cfMuts.pushBack(argIsMut);
                 cai += 1;
             }
             return emitIndirectCallExpr(mut mod, mut ctx, calleeFnExpr, cfTy, cfArgs, mut outStmts, depth);
@@ -625,7 +635,14 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         }
     }
     mut argIds: List<Int> = [];
-    if recvArg >= 0 { mut argIds.pushBack(recvArg); }
+    mut argMutFlags: List<Bool> = [];
+    if recvArg >= 0 {
+        mut argIds.pushBack(recvArg);
+        recvIsMut := (calleeNode.kind == .Field and calleeNode.lhsId >= 0 and m.exprs[calleeNode.lhsId].kind == .Unary and m.exprs[calleeNode.lhsId].op == "mut")
+            or ((mod.exprs[recvArg].kind == .LocalGet or mod.exprs[recvArg].kind == .GlobalGet or mod.exprs[recvArg].kind == .FieldGet)
+                and not lowerTypes.isScalarValueType(mod, mod.exprs[recvArg].typeId));
+        mut argMutFlags.pushBack(recvIsMut);
+    }
     var hasNamedArgs := false;
     var nai := 0;
     loop nai < e.childCount {
@@ -744,10 +761,19 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             var oi := pOffset;
             loop oi < pCnt {
                 if slotAsts[oi] >= 0 {
+                    sAstId := slotAsts[oi];
+                    sIsMut := m.exprs[sAstId].kind == .Unary and m.exprs[sAstId].op == "mut";
                     savedEnC2 := ctx.curExpectedEnumTy;
                     ctx.curExpectedEnumTy = if hasPTysC2 and oi < ptCntC2 { lowerTypes.asEnumTypeId(mod, ctx.fnParamTypesPool[ptStC2 + oi]) } else { -1 };
-                    mut argIds.pushBack(lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, slotAsts[oi], mut outStmts, depth));
+                    mut subStmts: List<lmir.LmirStmt> = [];
+                    aExpr := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, sAstId, mut subStmts, depth);
                     ctx.curExpectedEnumTy = savedEnC2;
+                    if subStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, aExpr) {
+                        lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut argIds, argMutFlags, mut outStmts, depth);
+                    }
+                    lowerTypes.appendStmts(mut outStmts, subStmts);
+                    mut argIds.pushBack(aExpr);
+                    mut argMutFlags.pushBack(sIsMut);
                 }
                 oi += 1;
             }
@@ -761,11 +787,19 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         loop ai < e.childCount {
             rawA := m.childIds[e.childStart + ai];
             valE := if m.exprs[rawA].kind == .Assign { m.exprs[rawA].rhsId } else { rawA };
+            aIsMut := (m.exprs[rawA].kind == .Unary and m.exprs[rawA].op == "mut") or (valE >= 0 and m.exprs[valE].kind == .Unary and m.exprs[valE].op == "mut");
             savedEnC3 := ctx.curExpectedEnumTy;
             pIdx3 := cOff3 + ai;
             ctx.curExpectedEnumTy = if hasPTysC3 and pIdx3 < ptCntC3 { lowerTypes.asEnumTypeId(mod, ctx.fnParamTypesPool[ptStC3 + pIdx3]) } else { -1 };
-            mut argIds.pushBack(lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, valE, mut outStmts, depth));
+            mut subStmts: List<lmir.LmirStmt> = [];
+            aExpr := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, valE, mut subStmts, depth);
             ctx.curExpectedEnumTy = savedEnC3;
+            if subStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, aExpr) {
+                lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut argIds, argMutFlags, mut outStmts, depth);
+            }
+            lowerTypes.appendStmts(mut outStmts, subStmts);
+            mut argIds.pushBack(aExpr);
+            mut argMutFlags.pushBack(aIsMut);
             ai = ai + 1;
         }
     }

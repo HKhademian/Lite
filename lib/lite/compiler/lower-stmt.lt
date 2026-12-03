@@ -658,7 +658,19 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         .Assign or .CompoundAssign {
             lhsNode := m.exprs[s.lhsId];
             var preFieldRecv := -1;
+            var preIdxRecv := -1;
+            var preIdxKey := -1;
             var expAssignEnum := -1;
+            if lhsNode.kind == .Index {
+                preIdxRecv = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, lhsNode.lhsId, mut outStmts, depth);
+                mut idxSubStmts: List<lmir.LmirStmt> = [];
+                preIdxKey = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, lhsNode.rhsId, mut idxSubStmts, depth);
+                lowerTypes.appendStmts(mut outStmts, idxSubStmts);
+                idxRTy := mod.exprs[preIdxRecv].typeId;
+                if s.kind == .Assign and idxRTy >= 0 and idxRTy < mod.types.length() and mod.types[idxRTy].elemTypeId >= 0 {
+                    expAssignEnum = lowerTypes.asEnumTypeId(mod, mod.types[idxRTy].elemTypeId);
+                }
+            }
             if s.kind == .Assign {
                 if lhsNode.kind == .DotName and lhsNode.text == "item" and ctx.loopItemListName =!= "" {
                     expAssignEnum = lowerTypes.asEnumTypeId(mod, lowerTypes.listHostElTy(mod, ctx.loopItemListTy));
@@ -680,8 +692,13 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             }
             savedEnA := ctx.curExpectedEnumTy;
             ctx.curExpectedEnumTy = expAssignEnum;
-            rhsE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, s.rhsId, mut outStmts, depth);
+            mut rhsSubStmts: List<lmir.LmirStmt> = [];
+            rhsE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, s.rhsId, mut rhsSubStmts, depth);
             ctx.curExpectedEnumTy = savedEnA;
+            if lhsNode.kind == .Index and (rhsSubStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, rhsE)) {
+                preIdxKey = lowerTypes.hoistAnfTemp(mut mod, mut ctx, preIdxKey, mut outStmts, depth);
+            }
+            lowerTypes.appendStmts(mut outStmts, rhsSubStmts);
             if lhsNode.kind == .DotName and lhsNode.text == "item" and ctx.loopItemListName =!= "" {
                 colTy := ctx.loopItemListTy;
                 isGlobAsgn := ctx.loopItemListName.startsWith("$G:");
@@ -832,8 +849,8 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     mut outStmts.pushBack(setAlT);
                 }
             } else if lhsNode.kind == .Index {
-                recv := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, lhsNode.lhsId, mut outStmts, depth);
-                idx := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, lhsNode.rhsId, mut outStmts, depth);
+                recv := if preIdxRecv >= 0 { preIdxRecv } else { lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, lhsNode.lhsId, mut outStmts, depth) };
+                idx := if preIdxKey >= 0 { preIdxKey } else { lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, lhsNode.rhsId, mut outStmts, depth) };
                 rTy := mod.exprs[recv].typeId;
                 if lowerTypes.isListType(mod, rTy) {
                     pfx := lowerTypes.listHostPfx(mod, rTy);

@@ -55,7 +55,12 @@ lowerBinaryPlusChain := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCt
     var acc := lowerExpr(mut mod, mut ctx, sess, m, modPath, cur, mut outStmts, depth);
     var ri := rhsAsts.length() - 1;
     loop ri >= 0 {
-        rhs := lowerExpr(mut mod, mut ctx, sess, m, modPath, rhsAsts[ri], mut outStmts, depth);
+        mut rhsStmts: List<lmir.LmirStmt> = [];
+        rhs := lowerExpr(mut mod, mut ctx, sess, m, modPath, rhsAsts[ri], mut rhsStmts, depth);
+        if rhsStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, rhs) {
+            acc = lowerTypes.hoistAnfTemp(mut mod, mut ctx, acc, mut outStmts, depth);
+        }
+        lowerTypes.appendStmts(mut outStmts, rhsStmts);
         lTy := mod.exprs[acc].typeId;
         rTy := mod.exprs[rhs].typeId;
         lKind := if lTy >= 0 and lTy < mod.types.length() { mod.types[lTy].kind } else { lmir.LmirTypeKind.Any };
@@ -1554,16 +1559,29 @@ lowerRecordLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
     if e.lhsId < 0 and (ctx.curExpectedRecordTy < 0 or ctx.curExpectedRecordTy >= mod.types.length() or mod.types[ctx.curExpectedRecordTy].kind =!= .Record) {
         mut fldNames: List<String> = [];
         mut fldVals: List<Int> = [];
+        emptyMuts: List<Bool> = [];
         var ci := 0;
         loop ci < e.childCount {
             cAst := m.exprs[m.childIds[e.childStart + ci]];
             if cAst.kind == .Assign {
                 fnm := if cAst.text =!= "" { cAst.text } else if cAst.lhsId >= 0 and m.exprs[cAst.lhsId].kind == .Name { m.exprs[cAst.lhsId].text } else { "f" + ci.toText() };
+                mut subStmts: List<lmir.LmirStmt> = [];
+                vExpr := lowerExpr(mut mod, mut ctx, sess, m, modPath, cAst.rhsId, mut subStmts, depth);
+                if subStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, vExpr) {
+                    lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut fldVals, emptyMuts, mut outStmts, depth);
+                }
+                lowerTypes.appendStmts(mut outStmts, subStmts);
                 mut fldNames.pushBack(fnm);
-                mut fldVals.pushBack(lowerExpr(mut mod, mut ctx, sess, m, modPath, cAst.rhsId, mut outStmts, depth));
+                mut fldVals.pushBack(vExpr);
             } else if cAst.kind == .Name {
+                mut subStmts: List<lmir.LmirStmt> = [];
+                vExpr := lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + ci], mut subStmts, depth);
+                if subStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, vExpr) {
+                    lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut fldVals, emptyMuts, mut outStmts, depth);
+                }
+                lowerTypes.appendStmts(mut outStmts, subStmts);
                 mut fldNames.pushBack(cAst.text);
-                mut fldVals.pushBack(lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + ci], mut outStmts, depth));
+                mut fldVals.pushBack(vExpr);
             }
             ci += 1;
         }
@@ -1651,6 +1669,9 @@ lowerRecordLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
     resolvedTy := if rTy >= 0 { rTy } else { 6 };
     /* Lower field initializer expressions matching record layout order */
     mut fValByName: Map<String, Int> = [];
+    mut fOrderNames: List<String> = [];
+    mut fOrderVals: List<Int> = [];
+    emptyMutsR: List<Bool> = [];
     savedRecInLit := ctx.curExpectedRecordTy;
     ctx.curExpectedRecordTy = -1;
     var ci := 0;
@@ -1662,12 +1683,36 @@ lowerRecordLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
                 fInfoR := lowerTypes.findFieldTypeAndIdx(mod, resolvedTy, fnm);
                 savedEnR := ctx.curExpectedEnumTy;
                 ctx.curExpectedEnumTy = if fInfoR.found { lowerTypes.asEnumTypeId(mod, fInfoR.typeId) } else { -1 };
-                vExpr := lowerExpr(mut mod, mut ctx, sess, m, modPath, cAst.rhsId, mut outStmts, depth);
+                mut subStmts: List<lmir.LmirStmt> = [];
+                vExpr := lowerExpr(mut mod, mut ctx, sess, m, modPath, cAst.rhsId, mut subStmts, depth);
                 ctx.curExpectedEnumTy = savedEnR;
+                if subStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, vExpr) {
+                    lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut fOrderVals, emptyMutsR, mut outStmts, depth);
+                    var ui := 0;
+                    loop ui < fOrderNames.length() {
+                        mut fValByName.set(fOrderNames[ui], fOrderVals[ui]);
+                        ui += 1;
+                    }
+                }
+                lowerTypes.appendStmts(mut outStmts, subStmts);
+                mut fOrderNames.pushBack(fnm);
+                mut fOrderVals.pushBack(vExpr);
                 mut fValByName.set(fnm, vExpr);
             }
         } else if cAst.kind == .Name {
-            vExpr := lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + ci], mut outStmts, depth);
+            mut subStmts: List<lmir.LmirStmt> = [];
+            vExpr := lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + ci], mut subStmts, depth);
+            if subStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, vExpr) {
+                lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut fOrderVals, emptyMutsR, mut outStmts, depth);
+                var ui := 0;
+                loop ui < fOrderNames.length() {
+                    mut fValByName.set(fOrderNames[ui], fOrderVals[ui]);
+                    ui += 1;
+                }
+            }
+            lowerTypes.appendStmts(mut outStmts, subStmts);
+            mut fOrderNames.pushBack(cAst.text);
+            mut fOrderVals.pushBack(vExpr);
             mut fValByName.set(cAst.text, vExpr);
         }
         ci += 1;
@@ -2207,8 +2252,13 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 if (e.op == "==" or e.op == "=!=") and e.lhsId >= 0 {
                     ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, mod.exprs[lhs].typeId);
                 }
-                rhs = self(mut mod, mut ctx, sess, m, modPath, e.rhsId, mut outStmts, depth);
+                mut rhsStmts: List<lmir.LmirStmt> = [];
+                rhs = self(mut mod, mut ctx, sess, m, modPath, e.rhsId, mut rhsStmts, depth);
                 ctx.curExpectedEnumTy = savedEnB;
+                if rhsStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, rhs) {
+                    lhs = lowerTypes.hoistAnfTemp(mut mod, mut ctx, lhs, mut outStmts, depth);
+                }
+                lowerTypes.appendStmts(mut outStmts, rhsStmts);
             }
             lTy := mod.exprs[lhs].typeId;
             rTy := mod.exprs[rhs].typeId;
@@ -2708,7 +2758,12 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 ri.argCount = aSp.count;
                 return lmir.pushExpr(mut mod, ri);
             }
-            idx := self(mut mod, mut ctx, sess, m, modPath, e.rhsId, mut outStmts, depth);
+            mut idxStmts: List<lmir.LmirStmt> = [];
+            idx := self(mut mod, mut ctx, sess, m, modPath, e.rhsId, mut idxStmts, depth);
+            if idxStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, idx) {
+                recv = lowerTypes.hoistAnfTemp(mut mod, mut ctx, recv, mut outStmts, depth);
+            }
+            lowerTypes.appendStmts(mut outStmts, idxStmts);
             ctx.fnMayPanic = true;
             if lowerTypes.isListType(mod, rTy) {
                 pfx := lowerTypes.listHostPfx(mod, rTy);
@@ -2995,6 +3050,9 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 }
                 if allFieldsMatch {
                     mut fValByNameT: Map<String, Int> = [];
+                    mut fOrdNamesT: List<String> = [];
+                    mut fOrdValsT: List<Int> = [];
+                    emptyMutsT: List<Bool> = [];
                     savedRecT := ctx.curExpectedRecordTy;
                     ctx.curExpectedRecordTy = -1;
                     var ciT := 0;
@@ -3005,11 +3063,35 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                             fInfoT := lowerTypes.findFieldTypeAndIdx(mod, expRecTy, fnm);
                             savedEnT := ctx.curExpectedEnumTy;
                             ctx.curExpectedEnumTy = if fInfoT.found { lowerTypes.asEnumTypeId(mod, fInfoT.typeId) } else { -1 };
-                            vExpr := self(mut mod, mut ctx, sess, m, modPath, cAst.rhsId, mut outStmts, depth);
+                            mut subStmts: List<lmir.LmirStmt> = [];
+                            vExpr := self(mut mod, mut ctx, sess, m, modPath, cAst.rhsId, mut subStmts, depth);
                             ctx.curExpectedEnumTy = savedEnT;
+                            if subStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, vExpr) {
+                                lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut fOrdValsT, emptyMutsT, mut outStmts, depth);
+                                var uiT := 0;
+                                loop uiT < fOrdNamesT.length() {
+                                    mut fValByNameT.set(fOrdNamesT[uiT], fOrdValsT[uiT]);
+                                    uiT += 1;
+                                }
+                            }
+                            lowerTypes.appendStmts(mut outStmts, subStmts);
+                            mut fOrdNamesT.pushBack(fnm);
+                            mut fOrdValsT.pushBack(vExpr);
                             mut fValByNameT.set(fnm, vExpr);
                         } else if cAst.kind == .Name {
-                            vExpr := self(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + ciT], mut outStmts, depth);
+                            mut subStmts: List<lmir.LmirStmt> = [];
+                            vExpr := self(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + ciT], mut subStmts, depth);
+                            if subStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, vExpr) {
+                                lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut fOrdValsT, emptyMutsT, mut outStmts, depth);
+                                var uiT := 0;
+                                loop uiT < fOrdNamesT.length() {
+                                    mut fValByNameT.set(fOrdNamesT[uiT], fOrdValsT[uiT]);
+                                    uiT += 1;
+                                }
+                            }
+                            lowerTypes.appendStmts(mut outStmts, subStmts);
+                            mut fOrdNamesT.pushBack(cAst.text);
+                            mut fOrdValsT.pushBack(vExpr);
                             mut fValByNameT.set(cAst.text, vExpr);
                         }
                         ciT += 1;
@@ -3027,6 +3109,7 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             }
             mut flds: List<lmir.LmirField> = [];
             mut tArgs: List<Int> = [];
+            emptyMutsTup: List<Bool> = [];
             var tupKey := "$Tup#";
             var byteOff := 0;
             var maxAlign := 1;
@@ -3036,7 +3119,12 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 cAst := m.exprs[cId];
                 valId := if cAst.kind == .Assign { cAst.rhsId } else { cId };
                 fldNm := if cAst.kind == .Assign and cAst.text =!= "" { cAst.text } else { "_" + i.toText() };
-                var vExpr := self(mut mod, mut ctx, sess, m, modPath, valId, mut outStmts, depth);
+                mut subStmts: List<lmir.LmirStmt> = [];
+                var vExpr := self(mut mod, mut ctx, sess, m, modPath, valId, mut subStmts, depth);
+                if subStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, vExpr) {
+                    lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut tArgs, emptyMutsTup, mut outStmts, depth);
+                }
+                lowerTypes.appendStmts(mut outStmts, subStmts);
                 vTy := mod.exprs[vExpr].typeId;
                 if lowerTypes.isLmirTypeMoveOnly(mod, ctx, vTy, 0) {
                     lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, vExpr, mut outStmts);
@@ -3078,9 +3166,15 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             mut elemExprs: List<Int> = [];
             if e.kind == .ListLit {
                 savedRecTyL := ctx.curExpectedRecordTy;
+                emptyMutsL: List<Bool> = [];
                 var i := 0;
                 loop i < e.childCount {
-                    ev := self(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + i], mut outStmts, depth);
+                    mut subStmts: List<lmir.LmirStmt> = [];
+                    ev := self(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart + i], mut subStmts, depth);
+                    if subStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, ev) {
+                        lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut elemExprs, emptyMutsL, mut outStmts, depth);
+                    }
+                    lowerTypes.appendStmts(mut outStmts, subStmts);
                     if ctx.curExpectedRecordTy < 0 and ev >= 0 and ev < mod.exprs.length() {
                         evTy0 := mod.exprs[ev].typeId;
                         if evTy0 >= 0 and evTy0 < mod.types.length() and mod.types[evTy0].kind == .Record {
