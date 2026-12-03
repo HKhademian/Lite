@@ -2700,3 +2700,35 @@ pub stmtsEndWithTerm := fn(mod: lmir.LmirModule, stmts: List<lmir.LmirStmt>): Bo
     stmtEndsWithTerm(mod, stmts[stmts.length() - 1], 0)
 };
 
+
+pub lowerTypeNodeFromBits := fn(mod: mut lmir.LmirModule, kind: lmir.LmirTypeKind, nm: String, bits: Int): Int {
+    bytes := (bits + 7) / 8;
+    aln := if bytes > 8 { 8 } else { nextPow2(bytes) };
+    kKey := if kind == .UnsignedBits { "UnsignedBits<" + bits.toText() + ">" }
+        else if kind == .SignedBits { "SignedBits<" + bits.toText() + ">" }
+        else if kind == .FloatBits { "FloatBits<" + bits.toText() + ">" }
+        else { nm };
+    lmir.pushType(mut mod, lmir.LmirType {
+        kind = kind, name = nm, bitSize = bits, byteSize = bytes, byteAlign = aln,
+        isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+        hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+        arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
+    }, kKey)
+};
+
+
+pub parseCommaInts := fn(s: String): List<Int> {
+    mut out: List<Int> = [];
+    if s == "" { return out; }
+    var pos := 0;
+    loop pos <= s.length() {
+        comma := s.indexOf(",", pos);
+        endPos := if comma < 0 { s.length() } else { comma };
+        part := s.slice(pos, endPos);
+        mut out.pushBack(parsePositiveInt(part, 0));
+        if comma < 0 { break; }
+        pos = comma + 1;
+    }
+    out
+};
+
