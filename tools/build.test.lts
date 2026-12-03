@@ -30,7 +30,7 @@ outBin := path.join(dir, "app");
 test.check("write lib.lts", fs.writeText(libPath, "pub answer := 42;\n").ok);
 test.check("write main.lts", fs.writeText(mainPath, "lib := import \"./lib.lts\";\nio := import \"core/io\";\nio.outputLine(lib.answer);\n").ok);
 
-b1 := runCmd(proc.execPath(), [path.join(root, "bin/lite-build"), mainPath, "-o", outBin], root);
+b1 := runCmd(project.nodeExecPath(), [path.join(root, "bin/lite-build"), mainPath, "-o", outBin], root);
 test.checkInt("lite-build status: " + b1.stderr, 0, b1.status);
 test.check("native binary exists", fs.kind(outBin) == fs.FILE_KIND_FILE);
 
@@ -41,7 +41,7 @@ test.checkText("native binary stdout", "42\n", r1.stdout);
 
 /* 2. Subcommand routing via bin/lite build with --keep-c and CLI args */
 outArgsBin := path.join(dir, "args-app");
-b2 := runCmd(proc.execPath(), [path.join(root, "bin/lite"), "build", "--keep-c", "-q", "-o", outArgsBin, "language/examples/io/process/script-arguments.lts"], root);
+b2 := runCmd(project.nodeExecPath(), [path.join(root, "bin/lite"), "build", "--keep-c", "-q", "-o", outArgsBin, "language/examples/io/process/script-arguments.lts"], root);
 test.checkInt("lite build status: " + b2.stderr, 0, b2.status);
 test.checkText("quiet build stdout", "", b2.stdout);
 test.check("kept C artifact exists", fs.kind(outArgsBin + ".c") == fs.FILE_KIND_FILE);

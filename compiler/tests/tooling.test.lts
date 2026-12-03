@@ -44,7 +44,7 @@ invoke := fn(directory: String, commandRel: String, args: List<String>, timeoutM
     }
     envOver: List<String> = ["=NODE_TEST_CONTEXT"];
     emptyBytes: List<Int> = [];
-    res := proc.runBytes(proc.execPath(), cmdArgs, directory, envOver, timeoutMs, emptyBytes, outPath, errPath);
+    res := proc.runBytes(project.nodeExecPath(), cmdArgs, directory, envOver, timeoutMs, emptyBytes, outPath, errPath);
     test.check("invoke process error (" + commandRel + "): " + res.error, res.error == "");
     outText := fs.readText(outPath).text;
     errText := fs.readText(errPath).text;

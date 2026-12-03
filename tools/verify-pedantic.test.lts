@@ -26,7 +26,7 @@ runLite := fn(args: List<String>): CmdResult {
     }
     emptyEnv: List<String> = [];
     emptyBytes: List<Int> = [];
-    res := proc.runBytes(proc.execPath(), cmdArgs, root, emptyEnv, 120000, emptyBytes, outPath, errPath);
+    res := proc.runBytes(project.nodeExecPath(), cmdArgs, root, emptyEnv, 120000, emptyBytes, outPath, errPath);
     test.check("process error: " + res.error, res.error == "");
     outText := fs.readText(outPath).text;
     errText := fs.readText(errPath).text;

@@ -49,7 +49,7 @@ runReleaseTool := fn(args: List<String>, directory: String, stdinText: String): 
     } else {
         root
     };
-    res := runCmd(proc.execPath(), cmdArgs, cwd, envOver, stdinText);
+    res := runCmd(project.nodeExecPath(), cmdArgs, cwd, envOver, stdinText);
     test.checkInt("lite-release status: " + res.stderr, 0, res.status);
     res.stdout
 };

@@ -30,7 +30,7 @@ runDocs := fn(args: List<String>, directory: String, stdinInput: String): (statu
         mut cmdArgs.pushBack(a);
     }
     envOver: List<String> = ["LITE_DOCS_ROOT=" + directory];
-    res := proc.runBytes(proc.execPath(), cmdArgs, root, envOver, 60000, stdinInput.utf8Encode(), outPath, errPath);
+    res := proc.runBytes(project.nodeExecPath(), cmdArgs, root, envOver, 60000, stdinInput.utf8Encode(), outPath, errPath);
     test.check("runDocs process error: " + res.error, res.error == "");
     outText := fs.readText(outPath).text;
     errText := fs.readText(errPath).text;

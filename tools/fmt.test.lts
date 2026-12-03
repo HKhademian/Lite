@@ -26,7 +26,7 @@ runNode := fn(args: List<String>, stdinText: String): (status: Int, stdout: Stri
     outPath := path.join(tmpRes.path, "out");
     errPath := path.join(tmpRes.path, "err");
     emptyEnv: List<String> = [];
-    res := proc.runBytes(proc.execPath(), args, root, emptyEnv, 60000, stdinText.utf8Encode(), outPath, errPath);
+    res := proc.runBytes(project.nodeExecPath(), args, root, emptyEnv, 60000, stdinText.utf8Encode(), outPath, errPath);
     test.check("runNode process error: " + res.error, res.error == "");
     outText := fs.readText(outPath).text;
     errText := fs.readText(errPath).text;
