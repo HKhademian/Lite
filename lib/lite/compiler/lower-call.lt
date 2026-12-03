@@ -1762,6 +1762,8 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     if (calleeName == "Int32x4.load" or calleeName == "Simd.load") and argIds.length() >= 2 {
         sTy := lowerTypes.ensureSimdI32x4TypeId(mut mod);
         colTy := mod.exprs[argIds[0]].typeId;
+        isSlL := lowerTypes.isSliceType(mod, colTy);
+        bufTy := if isSlL and colTy >= 0 and colTy < mod.types.length() and mod.types[colTy].keyTypeId >= 0 { mod.types[colTy].keyTypeId } else { colTy };
         scNm := "$sc_" + ctx.tmpCounter.toText();
         soNm := "$so_" + ctx.tmpCounter.toText();
         ctx.tmpCounter += 1;
@@ -1771,17 +1773,20 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         mut dsSo := lmir.makeStmt(.LocalDecl); dsSo.strVal = soNm; dsSo.exprId = argIds[1]; mut outStmts.pushBack(dsSo);
         mut lgSc := lmir.makeExpr(.LocalGet, colTy); lgSc.strVal = scNm; scRef := lmir.pushExpr(mut mod, lgSc);
         mut lgSo := lmir.makeExpr(.LocalGet, 2); lgSo.strVal = soNm; soRef := lmir.pushExpr(mut mod, lgSo);
-        pfxL := lowerTypes.listHostPfx(mod, colTy);
-        elTL := lowerTypes.listHostElTy(mod, colTy);
+        bRef := if isSlL { mut fgB := lmir.makeExpr(.FieldGet, bufTy); fgB.lhsId = scRef; fgB.strVal = "buf"; lmir.pushExpr(mut mod, fgB) } else { scRef };
+        stRef := if isSlL { mut fgSt := lmir.makeExpr(.FieldGet, 2); fgSt.lhsId = scRef; fgSt.strVal = "start"; lmir.pushExpr(mut mod, fgSt) } else { mut zS := lmir.makeExpr(.IntConst, 2); zS.intVal = 0; lmir.pushExpr(mut mod, zS) };
+        baseRef := lmir.makeIntrinsicCall(mut mod, .IntAddWrap, 2, [stRef, soRef]);
+        pfxL := lowerTypes.listHostPfx(mod, bufTy);
+        elTL := lowerTypes.listHostElTy(mod, bufTy);
         mut laneVals: List<Int> = [];
         var lki := 0;
         loop lki < 4 {
-            var idxE := soRef;
+            var idxE := baseRef;
             if lki > 0 {
                 mut kc := lmir.makeExpr(.IntConst, 2); kc.intVal = lki;
-                idxE = lmir.makeIntrinsicCall(mut mod, .IntAddWrap, 2, [soRef, lmir.pushExpr(mut mod, kc)]);
+                idxE = lmir.makeIntrinsicCall(mut mod, .IntAddWrap, 2, [baseRef, lmir.pushExpr(mut mod, kc)]);
             }
-            laneVal := lowerTypes.mkHostCall(mut mod, "$host_" + pfxL + "_get", pfxL + "_get", [colTy, 2], elTL, [scRef, idxE]);
+            laneVal := lowerTypes.mkHostCall(mut mod, "$host_" + pfxL + "_get", pfxL + "_get", [bufTy, 2], elTL, [bRef, idxE]);
             mut laneI32 := lmir.makeExpr(.Cast, mod.types[sTy].elemTypeId); laneI32.lhsId = laneVal;
             mut laneVals.pushBack(lmir.pushExpr(mut mod, laneI32));
             lki += 1;
