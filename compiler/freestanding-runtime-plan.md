@@ -1,6 +1,6 @@
 # Lite Freestanding Runtime, SSO String & Native Container Restoration Plan
 
-Status: **Agreed execution plan (queued immediately after Gate 0), 2026-12-03**. This document specifies the staged freestanding runtime restoration plan (`Stages R0–R4`, `Steps R0.1–R4.2`, `Gates R0–R4`) running **immediately after `Stage 0` (`Gate 0`)** of the active [LiteMIR Hardening, Code Quality, and Internals Documentation Plan](lite://repo/compiler/lmir-hardening-and-quality-plan.md) and **before `Stages 1–4`** and the follow-up [Workspace, Project Config, Toolchain Manager, and Lib-First Tooling Plan](lite://repo/compiler/workspace-and-tooling-plan.md) (`Stages W1–W5`).
+Status: **Completed (`Gates R0–R4` passed, 2026-12-03 — see [`2026-12-03-freestanding-runtime-report.md`](lite://repo/compiler/reports/2026-12-03-freestanding-runtime-report.md))**. This document specifies the staged freestanding runtime restoration plan (`Stages R0–R4`, `Steps R0.1–R4.2`, `Gates R0–R4`) running **immediately after `Stage 0` (`Gate 0`)** of the active [LiteMIR Hardening, Code Quality, and Internals Documentation Plan](lite://repo/compiler/lmir-hardening-and-quality-plan.md) and **before `Stages 1–4`** and the follow-up [Workspace, Project Config, Toolchain Manager, and Lib-First Tooling Plan](lite://repo/compiler/workspace-and-tooling-plan.md) (`Stages W1–W5`).
 
 > [!NOTE]
 > **Plan Chain & Recognizable Stage/Step IDs:**
