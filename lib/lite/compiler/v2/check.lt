@@ -275,6 +275,7 @@ pub CheckSession := record {
     implPairs: Set<String>;
     uninitTopVars: Map<String, Int>;
     curFnDepth: Int;
+    loopTailMatchId: Int;
     modTopDeclCountByPath: Map<String, Int>;
     activeModules: Set<String>;
     prevDepSrcFlat: Map<String, String>;
@@ -422,6 +423,7 @@ pub newCheckSession := fn(rootDir: String): CheckSession {
         implPairs = emptyImplPairs,
         uninitTopVars = emptyUninitTop,
         curFnDepth = 0,
+        loopTailMatchId = -1,
         modTopDeclCountByPath = emptyModCnt,
         activeModules = emptyActives,
         prevDepSrcFlat = emptyPrevFlat,
@@ -525,6 +527,7 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     sess.implPairs = emptyImplPairs;
     sess.uninitTopVars = emptyUninitTop;
     sess.curFnDepth = 0;
+    sess.loopTailMatchId = -1;
     sess.modTopDeclCountByPath = emptyModCnt;
     sess.activeModules = emptyActives;
     sess.declEntryList = emptyDeclList;
@@ -2183,6 +2186,20 @@ exprDefinitelyExits := fn(m: ast.ModuleAst, exprId: Int): Bool {
     false
 };
 
+loopTailMatchExprId := fn(m: ast.ModuleAst, bodyExprId: Int): Int {
+    if bodyExprId < 0 or bodyExprId >= m.exprs.length() { return -1; }
+    bn := m.exprs[bodyExprId];
+    if bn.kind == .Match { return bodyExprId; }
+    if bn.kind == .Block and bn.childCount > 0 {
+        lastStId := m.childIds[bn.childStart + bn.childCount - 1];
+        if lastStId >= 0 and lastStId < m.stmts.length() and m.stmts[lastStId].kind == .Expr {
+            tId := m.stmts[lastStId].rhsId;
+            if tId >= 0 and tId < m.exprs.length() and m.exprs[tId].kind == .Match { return tId; }
+        }
+    }
+    -1
+};
+
 /** Scans AST subtree `exprId` for reads of any identifier in `uninitNames` (for closure call checks). */
 findUninitReadInExpr := fn(m: ast.ModuleAst, exprId: Int, uninitNames: Set<String>): String {
     if exprId < 0 or exprId >= m.exprs.length() or uninitNames.size() == 0 { return ""; }
@@ -3287,7 +3304,10 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     }
                     savedLen := locals.length();
                     mut locals.pushBack(makeLocalBinding(e.text, itemTy, false, false, depth + 1, loc.line, loc.column));
+                    prevTailM := sess.loopTailMatchId;
+                    sess.loopTailMatchId = loopTailMatchExprId(m, e.rhsId);
                     _b := self(mut sess, m, modPath, e.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth + 1);
+                    sess.loopTailMatchId = prevTailM;
                     restoreLocals(mut locals, savedLen);
                     return TY_UNIT;
                 } else {
@@ -3300,7 +3320,10 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     }
                 }
             }
+            prevTailM2 := sess.loopTailMatchId;
+            sess.loopTailMatchId = loopTailMatchExprId(m, e.rhsId);
             _b := self(mut sess, m, modPath, e.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth + 1);
+            sess.loopTailMatchId = prevTailM2;
             return TY_UNIT;
         }
         .Match {
@@ -3481,7 +3504,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 if resTy == TY_UNKNOWN { resTy = armTy; }
                 ai = ai + 1;
             }
-            if e.lhsId < 0 and not hasWildcard and resTy =!= TY_UNIT and resTy =!= TY_UNKNOWN {
+            if e.lhsId < 0 and not hasWildcard and resTy =!= TY_UNIT and resTy =!= TY_UNKNOWN and exprId =!= sess.loopTailMatchId {
                 setError(mut sess, modPath, loc.line, loc.column, "non-exhaustive match expression requires a wildcard '_' arm");
                 return TY_ERROR;
             }
