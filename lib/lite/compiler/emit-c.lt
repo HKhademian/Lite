@@ -567,11 +567,12 @@ cTypeIsComposite := fn(m: lmir.LmirModule, typeId: Int): Bool {
 };
 
 cParamIsPtr := fn(m: lmir.LmirModule, f: lmir.LmirFn, paramIdx: Int): Bool {
-    if f.isExport or f.isExtern or f.isIntrinsic or f.name.startsWith("$_") { return false; }
+    if f.isExport or f.isExtern or f.isIntrinsic { return false; }
     if paramIdx < 0 or paramIdx >= f.paramCount { return false; }
     loc := m.locals[f.localStart + paramIdx];
     if not cTypeIsComposite(m, loc.typeId) { return false; }
     if loc.isMut { return true; }
+    if f.name.startsWith("$_") { return false; }
     td := m.types[loc.typeId];
     td.byteSize > 16
 };
@@ -1251,14 +1252,39 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
         .IndirectCall {
             clsS := em.emitExprWithCtx(fnIdx, e.lhsId, true, false, canHoist, mut stCtx);
             retS := cTypeName(m, e.typeId);
+            fnTyIdIc := if e.lhsId >= 0 and e.lhsId < m.exprs.length() { m.exprs[e.lhsId].typeId } else { -1 };
+            mutMaskIc := if fnTyIdIc >= 0 and fnTyIdIc < m.types.length() and m.types[fnTyIdIc].kind == .Fn { m.types[fnTyIdIc].arrayLen } else { 0 };
             mut pTyStrs: List<String> = ["void *"];
             mut argStrs: List<String> = ["lt_cls_pool[" + clsS + "].env"];
             var ai := 0;
+            var mutPow := 1;
             loop ai < e.argCount {
                 aId := m.childIds[e.argStart + ai];
-                mut pTyStrs.pushBack(cTypeName(m, m.exprs[aId].typeId));
-                mut argStrs.pushBack(em.emitExprWithCtx(fnIdx, aId, true, false, canHoist, mut stCtx));
+                aTy := m.exprs[aId].typeId;
+                isMutPtrIc := ((mutMaskIc / mutPow) % 2) == 1 and cTypeIsComposite(m, aTy);
+                if isMutPtrIc {
+                    mut pTyStrs.pushBack(cTypeName(m, aTy) + " *");
+                    ae := m.exprs[aId];
+                    if ae.kind == .LocalGet {
+                        if cLocalIsPtrParam(m, fnIdx, ae.strVal) {
+                            mut argStrs.pushBack(cLocalIdent(ae.strVal));
+                        } else {
+                            mut argStrs.pushBack("(&" + cLocalIdent(ae.strVal) + ")");
+                        }
+                    } else if ae.kind == .GlobalGet {
+                        mut argStrs.pushBack("(&lt_g_" + sanitizeIdent(ae.strVal) + ")");
+                    } else if (ae.kind == .FieldGet or ae.kind == .IndexGet) and cExprIsAddressableLvalue(m, ae.lhsId) {
+                        mut argStrs.pushBack("(&" + em.emitExprWithCtx(fnIdx, aId, true, false, canHoist, mut stCtx) + ")");
+                    } else {
+                        argS := em.emitExprWithCtx(fnIdx, aId, true, false, canHoist, mut stCtx);
+                        mut argStrs.pushBack("(&((" + cTypeName(m, aTy) + "[1]){ " + argS + " }[0]))");
+                    }
+                } else {
+                    mut pTyStrs.pushBack(cTypeName(m, aTy));
+                    mut argStrs.pushBack(em.emitExprWithCtx(fnIdx, aId, true, false, canHoist, mut stCtx));
+                }
                 ai += 1;
+                mutPow = mutPow * 2;
             }
             res = "((" + retS + " (*)(" + pTyStrs.join(", ") + "))lt_cls_pool[" + clsS + "].fn)(" + argStrs.join(", ") + ")";
         }

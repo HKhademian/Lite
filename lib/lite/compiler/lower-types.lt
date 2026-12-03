@@ -1011,6 +1011,8 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
         .Fn {
             retTy := if tn.targetId >= 0 { self(mut mod, mut ctx, sess, m, modPath, tn.targetId) } else { 0 };
             mut pTys: List<Int> = [];
+            var mutMask := 0;
+            var mutBit := 1;
             var pi := 0;
             loop pi < tn.paramCount {
                 prm := m.params[tn.paramStart + pi];
@@ -1018,6 +1020,8 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                     var pTy := if prm.typeId >= 0 { self(mut mod, mut ctx, sess, m, modPath, prm.typeId) } else { 2 };
                     if prm.isOptional { pTy = ensureOptionTypeId(mut mod, pTy); }
                     mut pTys.pushBack(pTy);
+                    if prm.isMut { mutMask = mutMask + mutBit; }
+                    mutBit = mutBit * 2;
                 }
                 pi += 1;
             }
@@ -1027,7 +1031,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                 kind = .Fn, name = "fn", bitSize = ptrB, byteSize = ptrB / 8, byteAlign = ptrB / 8,
                 isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 1,
                 hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = retTy,
-                arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = pSpan.start, paramCount = pSpan.count
+                arrayLen = mutMask, fieldStart = 0, fieldCount = 0, paramStart = pSpan.start, paramCount = pSpan.count
             }, "");
         }
         _ { }

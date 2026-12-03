@@ -1907,12 +1907,20 @@ lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
     var fnTyId := expFnTy;
     if fnTyId < 0 or fnTyId >= mod.types.length() or mod.types[fnTyId].kind =!= .Fn {
         uPSpan := lmir.pushChildren(mut mod, paramTys);
+        var clsMutMask := 0;
+        var clsMutBit := 1;
+        var cmi := 0;
+        loop cmi < paramMuts.length() {
+            if paramMuts[cmi] { clsMutMask = clsMutMask + clsMutBit; }
+            clsMutBit = clsMutBit * 2;
+            cmi += 1;
+        }
         ptrB := ctx.target.ptrBits;
         fnTyId = lmir.pushType(mut mod, lmir.LmirType {
             kind = .Fn, name = "fn", bitSize = ptrB, byteSize = ptrB / 8, byteAlign = ptrB / 8,
             isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = true, nicheTagBits = 1,
             hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = actualRetTy,
-            arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = uPSpan.start, paramCount = uPSpan.count
+            arrayLen = clsMutMask, fieldStart = 0, fieldCount = 0, paramStart = uPSpan.start, paramCount = uPSpan.count
         }, "");
     }
     mut ao := lmir.makeExpr(.AddrOf, fnTyId);
