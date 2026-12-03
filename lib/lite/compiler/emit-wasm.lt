@@ -855,6 +855,21 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
                 if us > 0 {
                     fldNm = "list_i32_" + rest.slice(us + 1, rest.length());
                 }
+            } else if modNm == "lite_host" and rawFldNm.startsWith("map_st_") {
+                rest := rawFldNm.slice(7, rawFldNm.length());
+                us := rest.indexOf("_", 0);
+                if us > 0 {
+                    fldNm = "map_si_" + rest.slice(us + 1, rest.length());
+                }
+            } else if modNm == "lite_host" and rawFldNm.startsWith("map_it_") {
+                rest := rawFldNm.slice(7, rawFldNm.length());
+                us := rest.indexOf("_", 0);
+                if us > 0 {
+                    fldNm = "map_ii_" + rest.slice(us + 1, rest.length());
+                }
+            }
+            if modNm == "lite_host" and fldNm.endsWith("_set_inplace") {
+                fldNm = fldNm.slice(0, fldNm.length() - 8);
             }
             tId := mut ctx.internSig(pTys, rTys);
             mut ctx.imports.pushBack(WasmImportEntry {

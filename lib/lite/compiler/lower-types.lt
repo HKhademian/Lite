@@ -1775,7 +1775,9 @@ pub listElemIsBool := fn(mod: lmir.LmirModule, listTyId: Int): Bool {
 pub listElemIsI32 := fn(mod: lmir.LmirModule, listTyId: Int): Bool {
     if listTyId < 0 or listTyId >= mod.types.length() { return false; }
     el := mod.types[listTyId].elemTypeId;
-    el >= 0 and el < mod.types.length() and (mod.types[el].kind == .Fn or mod.types[el].kind == .RawPtr or ((mod.types[el].kind == .SignedBits or mod.types[el].kind == .UnsignedBits) and mod.types[el].bitSize <= 32))
+    if el < 0 or el >= mod.types.length() { return false; }
+    if isListType(mod, el) or isMapType(mod, el) or isSetType(mod, el) { return false; }
+    mod.types[el].kind == .Fn or ((mod.types[el].kind == .SignedBits or mod.types[el].kind == .UnsignedBits) and mod.types[el].bitSize <= 32)
 };
 
 pub listHostPfx := fn(mod: lmir.LmirModule, listTyId: Int): String {
@@ -1785,10 +1787,13 @@ pub listHostPfx := fn(mod: lmir.LmirModule, listTyId: Int): String {
     if listTyId >= 0 and listTyId < mod.types.length() {
         el := mod.types[listTyId].elemTypeId;
         if el >= 0 and el < mod.types.length() {
+            if isListType(mod, el) or isMapType(mod, el) or isSetType(mod, el) {
+                return "list_t_" + el.toText();
+            }
             ek := mod.types[el].kind;
             if ek == .FloatBits { return "list_f64"; }
             if ek == .Enum { return "list_i32"; }
-            if ek == .Record or ek == .Tuple or ek == .Option or ek == .Union or ek == .Fallible or ek == .Dyn {
+            if ek == .Record or ek == .Tuple or ek == .Option or ek == .Union or ek == .Fallible or ek == .Dyn or ek == .RawPtr {
                 return "list_t_" + el.toText();
             }
         }
@@ -1817,11 +1822,22 @@ pub mapValIsString := fn(mod: lmir.LmirModule, mapTyId: Int): Bool {
     v == 4 or (v >= 0 and v < mod.types.length() and mod.types[v].kind == .String)
 };
 
+pub mapValNeedsTyped := fn(mod: lmir.LmirModule, mapTyId: Int): Bool {
+    if mapTyId < 0 or mapTyId >= mod.types.length() { return false; }
+    v := mod.types[mapTyId].elemTypeId;
+    if v < 0 or v >= mod.types.length() { return false; }
+    if isListType(mod, v) or isMapType(mod, v) or isSetType(mod, v) { return true; }
+    vk := mod.types[v].kind;
+    vk == .Record or vk == .Tuple or vk == .Option or vk == .Union or vk == .Fallible or vk == .Dyn or vk == .Array or vk == .RawPtr
+};
+
 pub mapHostPfx := fn(mod: lmir.LmirModule, mapTyId: Int): String {
     if mapKeyIsString(mod, mapTyId) {
         if mapValIsString(mod, mapTyId) { return "map_ss"; }
+        if mapValNeedsTyped(mod, mapTyId) { return "map_st_" + mod.types[mapTyId].elemTypeId.toText(); }
         return "map_si";
     }
+    if mapValNeedsTyped(mod, mapTyId) { return "map_it_" + mod.types[mapTyId].elemTypeId.toText(); }
     "map_ii"
 };
 

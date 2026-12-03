@@ -1185,7 +1185,8 @@ lowerLoopExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         isList := not isRange and lowerTypes.isListType(mod, colTy);
         isMap := not isRange and lowerTypes.isMapType(mod, colTy);
         isSet := not isRange and lowerTypes.isSetType(mod, colTy);
-        var itemListNm := colNm;
+        isMutLoopCol := not isRange and m.exprs[e.lhsId].kind == .Unary and m.exprs[e.lhsId].op == "mut";
+        var itemListNm := if isMutLoopCol and isList and colExpr >= 0 and colExpr < mod.exprs.length() and mod.exprs[colExpr].kind == .LocalGet { mod.exprs[colExpr].strVal } else { colNm };
         var itemListTy := colTy;
         var baseOffNm := "";
         var mapPfx := "";

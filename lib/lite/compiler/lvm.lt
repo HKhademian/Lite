@@ -1881,7 +1881,7 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
         if extNm.endsWith("_get") and args.length() >= 2 {
             return lvmListGet(vm, args[0].objId, args[1].intVal);
         }
-        if extNm.endsWith("_set") and args.length() >= 3 {
+        if (extNm.endsWith("_set") or extNm.endsWith("_set_inplace")) and args.length() >= 3 {
             lvmListSet(mut vm, args[0].objId, args[1].intVal, args[2]);
             return valUnit();
         }

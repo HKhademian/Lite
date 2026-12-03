@@ -1307,9 +1307,9 @@ C11Emitter.emitBlockStmtsRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut 
     }
 };
 
-parseTypedListId := fn(nm: String): Int {
-    if not nm.startsWith("list_t_") { return -1; }
-    var i := 7;
+parseTypedPrefixId := fn(nm: String, pfx: String): Int {
+    if not nm.startsWith(pfx) { return -1; }
+    var i := pfx.length();
     var val := 0;
     var saw := false;
     loop i < nm.length() {
@@ -1324,6 +1324,10 @@ parseTypedListId := fn(nm: String): Int {
         i += 1;
     }
     if saw and i < nm.length() and nm.at(i) == "_" { val } else { -1 }
+};
+
+parseTypedListId := fn(nm: String): Int {
+    parseTypedPrefixId(nm, "list_t_")
 };
 
 emitCMemPrimitives := fn(b: mut tb.TextBuilder): Unit {
@@ -2013,6 +2017,7 @@ emitCListImpl := fn(pfx: String, pool: String, elemC: String, zeroC: String, eqE
     mut b.append("static int64_t LT_UNUSED "); mut b.append(pfx); mut b.append("_len(uint32_t h) { return h < "); mut b.append(pool); mut b.append("_cnt ? "); mut b.append(pool); mut b.append("[h].len : 0; }\n");
     mut b.append("static "); mut b.append(elemC); mut b.append(" LT_UNUSED "); mut b.append(pfx); mut b.append("_get(uint32_t h, int64_t i) { if (h >= "); mut b.append(pool); mut b.append("_cnt) return "); mut b.append(zeroC); mut b.append("; lt_rt_"); mut b.append(pfx); mut b.append(" *l = &"); mut b.append(pool); mut b.append("[h]; return (i >= 0 && i < l->len) ? l->items[i] : "); mut b.append(zeroC); mut b.append("; }\n");
     mut b.append("static void LT_UNUSED "); mut b.append(pfx); mut b.append("_set(uint32_t h, int64_t i, "); mut b.append(elemC); mut b.append(" v) { if (h >= "); mut b.append(pool); mut b.append("_cnt) return; lt_rt_"); mut b.append(pfx); mut b.append(" *l = &"); mut b.append(pool); mut b.append("[h]; if (i >= 0 && i < l->len) { l->items[i] = v; } }\n");
+    mut b.append("static void LT_UNUSED "); mut b.append(pfx); mut b.append("_set_inplace(uint32_t h, int64_t i, "); mut b.append(elemC); mut b.append(" v) { "); mut b.append(pfx); mut b.append("_set(h, i, v); }\n");
     mut b.append("static void LT_UNUSED "); mut b.append(pfx); mut b.append("_clear(uint32_t h) { if (h < "); mut b.append(pool); mut b.append("_cnt) { "); mut b.append(pool); mut b.append("[h].len = 0; } }\n");
     mut b.append("static uint32_t LT_UNUSED "); mut b.append(pfx); mut b.append("_clone(uint32_t h) { uint32_t nh = "); mut b.append(pfx); mut b.append("_new(); if (h < "); mut b.append(pool); mut b.append("_cnt) { lt_rt_"); mut b.append(pfx); mut b.append(" *l = &"); mut b.append(pool); mut b.append("[h]; for (int64_t i = 0; i < l->len; i++) { "); mut b.append(pfx); mut b.append("_push(nh, l->items[i]); } } return nh; }\n");
     mut b.append("static int64_t LT_UNUSED "); mut b.append(pfx); mut b.append("_index_of(uint32_t h, "); mut b.append(elemC); mut b.append(" b) { if (h >= "); mut b.append(pool); mut b.append("_cnt) return -1; lt_rt_"); mut b.append(pfx); mut b.append(" *l = &"); mut b.append(pool); mut b.append("[h]; for (int64_t i = 0; i < l->len; i++) { "); mut b.append(elemC); mut b.append(" a = l->items[i]; if ("); mut b.append(eqExpr); mut b.append(") return i; } return -1; }\n");
@@ -2513,6 +2518,8 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
     var needClosures := false;
     var hasEnvTypes := false;
     mut usedTypedLists: List<Int> = [];
+    mut usedTypedStrMaps: List<Int> = [];
+    mut usedTypedIntMaps: List<Int> = [];
     loop m.fns as f {
         if f.isExtern and f.externMod == "lite_host" {
             hasLiteHost = true;
@@ -2593,6 +2600,14 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
             if tid >= 0 and not usedTypedLists.contains(tid) {
                 mut usedTypedLists.pushBack(tid);
             }
+            stid := parseTypedPrefixId(en, "map_st_");
+            if stid >= 0 and not usedTypedStrMaps.contains(stid) {
+                mut usedTypedStrMaps.pushBack(stid);
+            }
+            itid := parseTypedPrefixId(en, "map_it_");
+            if itid >= 0 and not usedTypedIntMaps.contains(itid) {
+                mut usedTypedIntMaps.pushBack(itid);
+            }
         }
     }
     loop m.types as tdScan {
@@ -2617,15 +2632,15 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
     if needStdin { needIntFmt = true; needFloatFmt = true; }
     if needSetI64 { needMapIi = true; }
     if needSetStr { needMapSi = true; }
-    if needMapSi or needMapSs { needListStr = true; needStrBasic = true; }
-    if needMapIi { needListI64 = true; }
+    if needMapSi or needMapSs or usedTypedStrMaps.length() > 0 { needListStr = true; needStrBasic = true; }
+    if needMapIi or usedTypedIntMaps.length() > 0 { needListI64 = true; }
     if needListBool or needListI32 { needListI64 = true; }
     if needStrRich { needListI64 = true; needListStr = true; needStrBasic = true; }
     if needListStr { needStrBasic = true; }
     if needListI64 { needIntFmt = true; needStrBasic = true; }
     if needSort { needStrBasic = true; }
     if needFloatFmt or needMath { needFloatBits = true; }
-    needAlloc := needStrBasic or needStrRich or needListI64 or needListStr or needListF64 or usedTypedLists.length() > 0 or needMapSi or needMapSs or needMapIi or needStdin or needPosix or needSha256 or needSurface or needVmArena or (hasLiteHost and needClosures) or hasEnvTypes or needTime;
+    needAlloc := needStrBasic or needStrRich or needListI64 or needListStr or needListF64 or usedTypedLists.length() > 0 or needMapSi or needMapSs or needMapIi or usedTypedStrMaps.length() > 0 or usedTypedIntMaps.length() > 0 or needStdin or needPosix or needSha256 or needSurface or needVmArena or (hasLiteHost and needClosures) or hasEnvTypes or needTime;
     mut b: tb.TextBuilder;
     mut b.append("/* Generated by LiteScript LiteMIR -> C11 backend (freestanding C11). */\n");
     mut b.append("#ifndef _POSIX_C_SOURCE\n#define _POSIX_C_SOURCE 200809L\n#endif\n");
@@ -2868,15 +2883,25 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
             eqE := "lt_memcmp(&a, &b, sizeof(" + cTy + ")) == 0";
             emitCListImpl(pNm, "lt_lt_" + tid.toText() + "_pool", cTy, zVal, eqE, mut b);
         }
-        if needMapSi or needMapSs {
+        if needMapSi or needMapSs or usedTypedStrMaps.length() > 0 {
             mut b.append("static uint64_t LT_UNUSED lt_hash_str(lt_str s) { uint64_t h = UINT64_C(14695981039346656037); const unsigned char *p = (const unsigned char *)lt_str_data(&s); size_t bl = lt_str_byte_len(s), i = 0u; while (i + 8u <= bl) { uint64_t w = 0u; lt_memcpy(&w, p + i, 8u); h ^= w; h *= UINT64_C(1099511628211); i += 8u; } while (i < bl) { h ^= (uint64_t)p[i]; h *= UINT64_C(1099511628211); i += 1u; } return h ^ (h >> 33); }\n");
         }
-        if needMapIi {
+        if needMapIi or usedTypedIntMaps.length() > 0 {
             mut b.append("static uint64_t LT_UNUSED lt_hash_i64(int64_t v) { uint64_t x = (uint64_t)v; x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL; x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL; return x ^ (x >> 31); }\n");
         }
         if needMapSi { emitCMapImpl("si", "lt_str", "int64_t", "0", "lt_hash_str", "str_eq(a, b)", "list_str", mut b); }
         if needMapSs { emitCMapImpl("ss", "lt_str", "lt_str", "LT_EMPTY_STR", "lt_hash_str", "str_eq(a, b)", "list_str", mut b); }
         if needMapIi { emitCMapImpl("ii", "int64_t", "int64_t", "0", "lt_hash_i64", "a == b", "list_i64", mut b); }
+        loop usedTypedStrMaps as tid {
+            cTy := cTypeName(m, tid);
+            zVal := "((" + cTy + ")" + cZeroInitForType(m, tid) + ")";
+            emitCMapImpl("st_" + tid.toText(), "lt_str", cTy, zVal, "lt_hash_str", "str_eq(a, b)", "list_str", mut b);
+        }
+        loop usedTypedIntMaps as tid {
+            cTy := cTypeName(m, tid);
+            zVal := "((" + cTy + ")" + cZeroInitForType(m, tid) + ")";
+            emitCMapImpl("it_" + tid.toText(), "int64_t", cTy, zVal, "lt_hash_i64", "a == b", "list_i64", mut b);
+        }
         if needSetI64 { emitCSetImpl("i64", "ii", "int64_t", mut b); }
         if needSetStr { emitCSetImpl("str", "si", "lt_str", mut b); }
         if needListBool {
@@ -2888,6 +2913,7 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
             mut b.append("static int64_t LT_UNUSED list_bool_len(uint32_t h) { return list_i64_len(h); }\n");
             mut b.append("static bool LT_UNUSED list_bool_get(uint32_t h, int64_t i) { return list_i64_get(h, i) != 0; }\n");
             mut b.append("static void LT_UNUSED list_bool_set(uint32_t h, int64_t i, bool v) { list_i64_set(h, i, v ? 1 : 0); }\n");
+            mut b.append("static void LT_UNUSED list_bool_set_inplace(uint32_t h, int64_t i, bool v) { list_i64_set(h, i, v ? 1 : 0); }\n");
             mut b.append("static void LT_UNUSED list_bool_clear(uint32_t h) { list_i64_clear(h); }\n");
             mut b.append("static uint32_t LT_UNUSED list_bool_clone(uint32_t h) { return list_i64_clone(h); }\n");
             mut b.append("static int64_t LT_UNUSED list_bool_index_of(uint32_t h, bool v) { return list_i64_index_of(h, v ? 1 : 0); }\n");
@@ -2903,6 +2929,7 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
             mut b.append("static int64_t LT_UNUSED list_i32_len(uint32_t h) { return list_i64_len(h); }\n");
             mut b.append("static int32_t LT_UNUSED list_i32_get(uint32_t h, int64_t i) { return (int32_t)list_i64_get(h, i); }\n");
             mut b.append("static void LT_UNUSED list_i32_set(uint32_t h, int64_t i, int32_t v) { list_i64_set(h, i, (int64_t)v); }\n");
+            mut b.append("static void LT_UNUSED list_i32_set_inplace(uint32_t h, int64_t i, int32_t v) { list_i64_set(h, i, (int64_t)v); }\n");
             mut b.append("static void LT_UNUSED list_i32_clear(uint32_t h) { list_i64_clear(h); }\n");
             mut b.append("static uint32_t LT_UNUSED list_i32_clone(uint32_t h) { return list_i64_clone(h); }\n");
             mut b.append("static int64_t LT_UNUSED list_i32_index_of(uint32_t h, int32_t v) { return list_i64_index_of(h, (int64_t)v); }\n");
