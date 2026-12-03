@@ -1275,18 +1275,18 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: 
                     mut dsR := lmir.makeStmt(.LocalDecl); dsR.strVal = rNm; dsR.exprId = zExpr; mut outStmts.pushBack(dsR);
                     if msNm == "abs" {
                         condNeg := v2Lt.emitPrimitiveCompare(mut mod, vRef, "<", zExpr);
-                        mut negE := lmir.makeExpr(.Unary, a0Ty); negE.op = "-"; negE.lhsId = -1; negE.rhsId = vRef;
-                        mut sNeg := lmir.makeStmt(.LocalSet); sNeg.strVal = rNm; sNeg.exprId = lmir.pushExpr(mut mod, negE);
+                        negId := lmir.makeUnaryExpr(mut mod, .Neg, a0Ty, vRef);
+                        mut sNeg := lmir.makeStmt(.LocalSet); sNeg.strVal = rNm; sNeg.exprId = negId;
                         mut sPos := lmir.makeStmt(.LocalSet); sPos.strVal = rNm; sPos.exprId = vRef;
                         mut ifA := lmir.makeStmt(.If); ifA.condId = condNeg; ifA.thenBlockId = lmir.pushBlock(mut mod, [sNeg], -1); ifA.elseBlockId = lmir.pushBlock(mut mod, [sPos], -1);
                         mut outStmts.pushBack(ifA);
                     } else {
                         oneE := if a0Ty == 3 { mut fc1 := lmir.makeExpr(.FloatConst, 3); fc1.strVal = "1.0"; lmir.pushExpr(mut mod, fc1) } else { mut ic1 := lmir.makeExpr(.IntConst, 2); ic1.intVal = 1; lmir.pushExpr(mut mod, ic1) };
-                        mut negOne := lmir.makeExpr(.Unary, a0Ty); negOne.op = "-"; negOne.rhsId = oneE;
+                        negOneId := lmir.makeUnaryExpr(mut mod, .Neg, a0Ty, oneE);
                         cGt := v2Lt.emitPrimitiveCompare(mut mod, vRef, ">", zExpr);
                         cLt := v2Lt.emitPrimitiveCompare(mut mod, vRef, "<", zExpr);
                         mut s1 := lmir.makeStmt(.LocalSet); s1.strVal = rNm; s1.exprId = oneE;
-                        mut sM1 := lmir.makeStmt(.LocalSet); sM1.strVal = rNm; sM1.exprId = lmir.pushExpr(mut mod, negOne);
+                        mut sM1 := lmir.makeStmt(.LocalSet); sM1.strVal = rNm; sM1.exprId = negOneId;
                         mut ifLt := lmir.makeStmt(.If); ifLt.condId = cLt; ifLt.thenBlockId = lmir.pushBlock(mut mod, [sM1], -1); ifLt.elseBlockId = -1;
                         mut ifGt := lmir.makeStmt(.If); ifGt.condId = cGt; ifGt.thenBlockId = lmir.pushBlock(mut mod, [s1], -1); ifGt.elseBlockId = lmir.pushBlock(mut mod, [ifLt], -1);
                         mut outStmts.pushBack(ifGt);
@@ -1370,18 +1370,18 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: 
                 mut dsR := lmir.makeStmt(.LocalDecl); dsR.strVal = rNm; dsR.exprId = zExpr; mut outStmts.pushBack(dsR);
                 if calleeNode.text == "abs" {
                     condNeg := v2Lt.emitPrimitiveCompare(mut mod, vRef, "<", zExpr);
-                    mut negE := lmir.makeExpr(.Unary, a0Ty); negE.op = "-"; negE.lhsId = -1; negE.rhsId = vRef;
-                    mut sNeg := lmir.makeStmt(.LocalSet); sNeg.strVal = rNm; sNeg.exprId = lmir.pushExpr(mut mod, negE);
+                    negId := lmir.makeUnaryExpr(mut mod, .Neg, a0Ty, vRef);
+                    mut sNeg := lmir.makeStmt(.LocalSet); sNeg.strVal = rNm; sNeg.exprId = negId;
                     mut sPos := lmir.makeStmt(.LocalSet); sPos.strVal = rNm; sPos.exprId = vRef;
                     mut ifA := lmir.makeStmt(.If); ifA.condId = condNeg; ifA.thenBlockId = lmir.pushBlock(mut mod, [sNeg], -1); ifA.elseBlockId = lmir.pushBlock(mut mod, [sPos], -1);
                     mut outStmts.pushBack(ifA);
                 } else {
                     oneE := if a0Ty == 3 { mut fc1 := lmir.makeExpr(.FloatConst, 3); fc1.strVal = "1.0"; lmir.pushExpr(mut mod, fc1) } else { mut ic1 := lmir.makeExpr(.IntConst, 2); ic1.intVal = 1; lmir.pushExpr(mut mod, ic1) };
-                    mut negOne := lmir.makeExpr(.Unary, a0Ty); negOne.op = "-"; negOne.rhsId = oneE;
+                    negOneId := lmir.makeUnaryExpr(mut mod, .Neg, a0Ty, oneE);
                     cGt := v2Lt.emitPrimitiveCompare(mut mod, vRef, ">", zExpr);
                     cLt := v2Lt.emitPrimitiveCompare(mut mod, vRef, "<", zExpr);
                     mut s1 := lmir.makeStmt(.LocalSet); s1.strVal = rNm; s1.exprId = oneE;
-                    mut sM1 := lmir.makeStmt(.LocalSet); sM1.strVal = rNm; sM1.exprId = lmir.pushExpr(mut mod, negOne);
+                    mut sM1 := lmir.makeStmt(.LocalSet); sM1.strVal = rNm; sM1.exprId = negOneId;
                     mut ifLt := lmir.makeStmt(.If); ifLt.condId = cLt; ifLt.thenBlockId = lmir.pushBlock(mut mod, [sM1], -1); ifLt.elseBlockId = -1;
                     mut ifGt := lmir.makeStmt(.If); ifGt.condId = cGt; ifGt.thenBlockId = lmir.pushBlock(mut mod, [s1], -1); ifGt.elseBlockId = lmir.pushBlock(mut mod, [ifLt], -1);
                     mut outStmts.pushBack(ifGt);
@@ -2102,18 +2102,18 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: 
                     mut dsCb := lmir.makeStmt(.LocalDecl); dsCb.strVal = cbNm; dsCb.exprId = cbArg; mut outStmts.pushBack(dsCb);
                     mut lgCb := lmir.makeExpr(.LocalGet, cbTy); lgCb.strVal = cbNm;
                     regE := v2Lt.mkHostCall(mut mod, "$host_surf_run_register", "surf_run_register", [2, cbTy], 1, [hExpr, lmir.pushExpr(mut mod, lgCb)]);
-                    mut notReg := lmir.makeExpr(.Unary, 1); notReg.op = "not"; notReg.rhsId = regE;
+                    notRegId := lmir.makeUnaryExpr(mut mod, .Not, 1, regE);
                     mut lgCbLoop := lmir.makeExpr(.LocalGet, cbTy); lgCbLoop.strVal = cbNm;
                     stepArgs := lmir.pushChildren(mut mod, [hExpr, lmir.pushExpr(mut mod, lgCbLoop)]);
                     mut stepDc := lmir.makeExpr(.DirectCall, 1);
                     stepDc.strVal = "$__lite_surf_step"; stepDc.argStart = stepArgs.start; stepDc.argCount = stepArgs.count;
-                    mut notStop := lmir.makeExpr(.Unary, 1); notStop.op = "not"; notStop.rhsId = lmir.pushExpr(mut mod, stepDc);
+                    notStopId := lmir.makeUnaryExpr(mut mod, .Not, 1, lmir.pushExpr(mut mod, stepDc));
                     brkBlk := lmir.pushBlock(mut mod, [lmir.makeStmt(.Break)], -1);
-                    mut ifBrk := lmir.makeStmt(.If); ifBrk.condId = lmir.pushExpr(mut mod, notStop); ifBrk.thenBlockId = brkBlk; ifBrk.elseBlockId = -1;
+                    mut ifBrk := lmir.makeStmt(.If); ifBrk.condId = notStopId; ifBrk.thenBlockId = brkBlk; ifBrk.elseBlockId = -1;
                     runBlk := lmir.pushBlock(mut mod, [ifBrk], -1);
                     mut runLs := lmir.makeStmt(.Loop); runLs.condId = -1; runLs.bodyBlockId = runBlk;
                     mut ifSyncRun := lmir.makeStmt(.If);
-                    ifSyncRun.condId = lmir.pushExpr(mut mod, notReg);
+                    ifSyncRun.condId = notRegId;
                     ifSyncRun.thenBlockId = lmir.pushBlock(mut mod, [runLs], -1);
                     ifSyncRun.elseBlockId = -1;
                     mut outStmts.pushBack(ifSyncRun);
@@ -2597,11 +2597,8 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: 
             }
         }
         if rtKind == .FloatBits and mNm == "fma" and argIds.length() >= 3 {
-            mut mulE := lmir.makeExpr(.Binary, rtId);
-            mulE.op = "*"; mulE.lhsId = recvE; mulE.rhsId = argIds[1];
-            mut addE := lmir.makeExpr(.Binary, rtId);
-            addE.op = "+"; addE.lhsId = lmir.pushExpr(mut mod, mulE); addE.rhsId = argIds[2];
-            return lmir.pushExpr(mut mod, addE);
+            mulId := lmir.makeBinaryExpr(mut mod, .Mul, rtId, recvE, argIds[1]);
+            return lmir.makeBinaryExpr(mut mod, .Add, rtId, mulId, argIds[2]);
         }
         if rtId >= 0 and rtId < mod.types.length() and mod.types[rtId].kind == .Simd and mod.types[rtId].name == "Simd<Float32,4>" {
             if mNm == "fma" and argIds.length() >= 3 {
@@ -2766,8 +2763,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: 
             }
             if mNm == "isNone" {
                 mut fgS := lmir.makeExpr(.FieldGet, 1); fgS.lhsId = recvE; fgS.strVal = "__some"; fgS.intVal = 0;
-                mut un := lmir.makeExpr(.Unary, 1); un.op = "not"; un.rhsId = lmir.pushExpr(mut mod, fgS);
-                return lmir.pushExpr(mut mod, un);
+                return lmir.makeUnaryExpr(mut mod, .Not, 1, lmir.pushExpr(mut mod, fgS));
             }
             if mNm == "unwrap" or mNm == "expect" {
                 mut fgV := lmir.makeExpr(.FieldGet, elemTyO); fgV.lhsId = recvE; fgV.strVal = "__val"; fgV.intVal = 1;

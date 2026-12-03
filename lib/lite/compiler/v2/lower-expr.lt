@@ -409,8 +409,7 @@ lowerIfExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: check.
                 gPart := lowerExpr(mut mod, mut ctx, sess, m, modPath, ifLetGuards[gi], mut thenStmts, depth + 1);
                 if gCombined < 0 { gCombined = gPart; }
                 else {
-                    mut gAnd := lmir.makeExpr(.Binary, 1); gAnd.op = "and"; gAnd.lhsId = gCombined; gAnd.rhsId = gPart;
-                    gCombined = lmir.pushExpr(mut mod, gAnd);
+                    gCombined = lmir.makeBinaryExpr(mut mod, .And, 1, gCombined, gPart);
                 }
                 gi = gi - 1;
             }
@@ -458,9 +457,9 @@ lowerIfExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: check.
                     mut elseStmts.pushBack(evE);
                 }
                 mut lgDid := lmir.makeExpr(.LocalGet, 1); lgDid.strVal = didNm;
-                mut notDid := lmir.makeExpr(.Unary, 1); notDid.op = "not"; notDid.rhsId = lmir.pushExpr(mut mod, lgDid);
+                notDidId := lmir.makeUnaryExpr(mut mod, .Not, 1, lmir.pushExpr(mut mod, lgDid));
                 mut elseIf := lmir.makeStmt(.If);
-                elseIf.condId = lmir.pushExpr(mut mod, notDid);
+                elseIf.condId = notDidId;
                 elseIf.thenBlockId = lmir.pushBlock(mut mod, elseStmts, -1);
                 elseIf.elseBlockId = -1;
                 mut outStmts.pushBack(elseIf);
@@ -803,8 +802,7 @@ lowerMatchExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: che
                             }
                             if oneCond < 0 { oneCond = oc; }
                             else {
-                                mut oeO := lmir.makeExpr(.Binary, 1); oeO.op = "or"; oeO.lhsId = oneCond; oeO.rhsId = oc;
-                                oneCond = lmir.pushExpr(mut mod, oeO);
+                                oneCond = lmir.makeBinaryExpr(mut mod, .Or, 1, oneCond, oc);
                             }
                             owi += 1;
                         }
@@ -902,11 +900,7 @@ lowerMatchExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: che
                         cLo := v2Lt.emitPrimitiveCompare(mut mod, curSubj, ">=", loP);
                         hiOp := if pAst.op == "..=" { "<=" } else { "<" };
                         cHi := v2Lt.emitPrimitiveCompare(mut mod, curSubj, hiOp, hiP);
-                        mut rngAnd := lmir.makeExpr(.Binary, 1);
-                        rngAnd.op = "and";
-                        rngAnd.lhsId = cLo;
-                        rngAnd.rhsId = cHi;
-                        oneCond = lmir.pushExpr(mut mod, rngAnd);
+                        oneCond = lmir.makeBinaryExpr(mut mod, .And, 1, cLo, cHi);
                     } else if hasSubj and pAst.kind == .RecordLit {
                         var recCond := -1;
                         var rfi := 0;
@@ -934,8 +928,7 @@ lowerMatchExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: che
                                 fc := v2Lt.emitPrimitiveCompare(mut mod, fgId, fpAst.op, rVal);
                                 if recCond < 0 { recCond = fc; }
                                 else {
-                                    mut ae := lmir.makeExpr(.Binary, 1); ae.op = "and"; ae.lhsId = recCond; ae.rhsId = fc;
-                                    recCond = lmir.pushExpr(mut mod, ae);
+                                    recCond = lmir.makeBinaryExpr(mut mod, .And, 1, recCond, fc);
                                 }
                             } else if fpAst.kind == .Assign and fpAst.rhsId >= 0 and m.exprs[fpAst.rhsId].kind == .Name {
                                 fNm := m.exprs[fpAst.rhsId].text;
@@ -980,16 +973,14 @@ lowerMatchExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: che
                                         }
                                         if orCond < 0 { orCond = sc; }
                                         else {
-                                            mut oe := lmir.makeExpr(.Binary, 1); oe.op = "or"; oe.lhsId = orCond; oe.rhsId = sc;
-                                            orCond = lmir.pushExpr(mut mod, oe);
+                                            orCond = lmir.makeBinaryExpr(mut mod, .Or, 1, orCond, sc);
                                         }
                                         si += 1;
                                     }
                                     if orCond >= 0 {
                                         if recCond < 0 { recCond = orCond; }
                                         else {
-                                            mut ae := lmir.makeExpr(.Binary, 1); ae.op = "and"; ae.lhsId = recCond; ae.rhsId = orCond;
-                                            recCond = lmir.pushExpr(mut mod, ae);
+                                            recCond = lmir.makeBinaryExpr(mut mod, .And, 1, recCond, orCond);
                                         }
                                     }
                                 }
@@ -1010,11 +1001,7 @@ lowerMatchExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: che
                         if itemCond < 0 {
                             itemCond = oneCond;
                         } else {
-                            mut andI := lmir.makeExpr(.Binary, 1);
-                            andI.op = "and";
-                            andI.lhsId = itemCond;
-                            andI.rhsId = oneCond;
-                            itemCond = lmir.pushExpr(mut mod, andI);
+                            itemCond = lmir.makeBinaryExpr(mut mod, .And, 1, itemCond, oneCond);
                         }
                     }
                 }
@@ -1027,11 +1014,7 @@ lowerMatchExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: che
                     if condExpr < 0 {
                         condExpr = itemCond;
                     } else {
-                        mut orE := lmir.makeExpr(.Binary, 1);
-                        orE.op = "or";
-                        orE.lhsId = condExpr;
-                        orE.rhsId = itemCond;
-                        condExpr = lmir.pushExpr(mut mod, orE);
+                        condExpr = lmir.makeBinaryExpr(mut mod, .Or, 1, condExpr, itemCond);
                     }
                 }
                 pi += 1;
@@ -1041,11 +1024,7 @@ lowerMatchExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: che
                 if condExpr < 0 {
                     condExpr = gCond;
                 } else {
-                    mut andE := lmir.makeExpr(.Binary, 1);
-                    andE.op = "and";
-                    andE.lhsId = condExpr;
-                    andE.rhsId = gCond;
-                    condExpr = lmir.pushExpr(mut mod, andE);
+                    condExpr = lmir.makeBinaryExpr(mut mod, .And, 1, condExpr, gCond);
                 }
             }
         } else {
@@ -1499,10 +1478,7 @@ lowerLoopExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
         loop condStmts as cs {
             mut bodyStmts.pushBack(cs);
         }
-        mut notCondE := lmir.makeExpr(.Unary, 1);
-        notCondE.op = "not";
-        notCondE.rhsId = cond;
-        notCondId := lmir.pushExpr(mut mod, notCondE);
+        notCondId := lmir.makeUnaryExpr(mut mod, .Not, 1, cond);
         brkBlk := lmir.pushBlock(mut mod, [lmir.makeStmt(.Break)], -1);
         mut brkIf := lmir.makeStmt(.If);
         brkIf.condId = notCondId;
@@ -2162,10 +2138,7 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
                     return lmir.pushExpr(mut mod, ce);
                 }
             }
-            mut ue := lmir.makeExpr(.Unary, rTy);
-            ue.op = e.op;
-            ue.rhsId = rhs;
-            return lmir.pushExpr(mut mod, ue);
+            return lmir.makeUnaryExpr(mut mod, lmir.unaryOpFromSyntax(e.op), rTy, rhs);
         }
         .Binary {
             if e.op == "+" and e.lhsId >= 0 and m.exprs[e.lhsId].kind == .Binary and m.exprs[e.lhsId].op == "+" {
@@ -2188,8 +2161,7 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
                     scCondId := if e.op == "and" {
                         scGetId
                     } else {
-                        mut negSc := lmir.makeExpr(.Unary, 1); negSc.op = "not"; negSc.rhsId = scGetId;
-                        lmir.pushExpr(mut mod, negSc)
+                        lmir.makeUnaryExpr(mut mod, .Not, 1, scGetId)
                     };
                     mut scIf := lmir.makeStmt(.If);
                     scIf.condId = scCondId;
@@ -2199,11 +2171,7 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
                     mut scRes := lmir.makeExpr(.LocalGet, 1); scRes.strVal = scNm;
                     return lmir.pushExpr(mut mod, scRes);
                 }
-                mut beSc := lmir.makeExpr(.Binary, 1);
-                beSc.op = e.op;
-                beSc.lhsId = scLhs;
-                beSc.rhsId = scRhs;
-                return lmir.pushExpr(mut mod, beSc);
+                return lmir.makeBinaryExpr(mut mod, lmir.binaryOpFromSyntax(e.op), 1, scLhs, scRhs);
             }
             var lhs := -1;
             var rhs := -1;
@@ -2244,10 +2212,7 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
                 ce.argCount = args.count;
                 eqId := lmir.pushExpr(mut mod, ce);
                 if e.op == "=!=" {
-                    mut ne := lmir.makeExpr(.Unary, 1);
-                    ne.op = "not";
-                    ne.rhsId = eqId;
-                    return lmir.pushExpr(mut mod, ne);
+                    return lmir.makeUnaryExpr(mut mod, .Not, 1, eqId);
                 }
                 return eqId;
             }
@@ -2291,13 +2256,9 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
                 if intrOp =!= lmir.LmirIntrinsicOp.None and e.op =!= "and" and e.op =!= "or" {
                     return lmir.makeIntrinsicCall(mut mod, intrOp, effLTy, [bLhs, bRhs]);
                 }
-                isCmp := e.op == "==" or e.op == "=!=" or e.op == "<" or e.op == "<=" or e.op == ">" or e.op == ">=" or e.op == "and" or e.op == "or";
-                outTy := if isCmp { 1 } else { effLTy };
-                mut be := lmir.makeExpr(.Binary, outTy);
-                be.op = e.op;
-                be.lhsId = bLhs;
-                be.rhsId = bRhs;
-                return lmir.pushExpr(mut mod, be);
+                binOp := lmir.binaryOpFromSyntax(e.op);
+                outTy := if binOp.isCompare() or binOp == .And or binOp == .Or { 1 } else { effLTy };
+                return lmir.makeBinaryExpr(mut mod, binOp, outTy, bLhs, bRhs);
             }
             /* Non-primitive / user type -> desugar uniformly to `ops.lt` interface call! */
             opsMethod := v2Lt.opsInterfaceMethodForBinary(e.op);
@@ -2311,11 +2272,7 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
                 ce.argCount = args.count;
                 return lmir.pushExpr(mut mod, ce);
             }
-            mut be := lmir.makeExpr(.Binary, if rTy >= 0 { rTy } else { lTy });
-            be.op = e.op;
-            be.lhsId = lhs;
-            be.rhsId = rhs;
-            return lmir.pushExpr(mut mod, be);
+            return lmir.makeBinaryExpr(mut mod, lmir.binaryOpFromSyntax(e.op), if rTy >= 0 { rTy } else { lTy }, lhs, rhs);
         }
         .Field {
             lhsNode := m.exprs[e.lhsId];
@@ -3239,7 +3196,7 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
                 mut dsTr := lmir.makeStmt(.LocalDecl); dsTr.strVal = tryNm; dsTr.exprId = lhsVal; mut outStmts.pushBack(dsTr);
                 mut lgTr := lmir.makeExpr(.LocalGet, lhsTy); lgTr.strVal = tryNm; trRef := lmir.pushExpr(mut mod, lgTr);
                 mut fgIsOk := lmir.makeExpr(.FieldGet, 1); fgIsOk.lhsId = trRef; fgIsOk.strVal = "__isOk";
-                mut notOk := lmir.makeExpr(.Unary, 1); notOk.op = "not"; notOk.rhsId = lmir.pushExpr(mut mod, fgIsOk);
+                notOk := lmir.makeUnaryExpr(mut mod, .Not, 1, lmir.pushExpr(mut mod, fgIsOk));
 
                 mut errStmts: List<lmir.LmirStmt> = [];
                 mut fgErr := lmir.makeExpr(.FieldGet, errTy); fgErr.lhsId = trRef; fgErr.strVal = "__err";
@@ -3266,7 +3223,7 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
                     mut errStmts.pushBack(retS);
                 }
                 mut ifS := lmir.makeStmt(.If);
-                ifS.condId = lmir.pushExpr(mut mod, notOk);
+                ifS.condId = notOk;
                 ifS.thenBlockId = lmir.pushBlock(mut mod, errStmts, -1);
                 ifS.elseBlockId = -1;
                 mut outStmts.pushBack(ifS);

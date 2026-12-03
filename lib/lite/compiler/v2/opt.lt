@@ -21,11 +21,14 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
             le := m.exprs[e.lhsId];
             re := m.exprs[e.rhsId];
             if le.kind == .IntConst and re.kind == .IntConst {
-                var folded := false;
+                var folded := true;
                 var val := 0;
-                if e.op == "+" { val = le.intVal + re.intVal; folded = true; }
-                else if e.op == "-" { val = le.intVal - re.intVal; folded = true; }
-                else if e.op == "*" { val = le.intVal * re.intVal; folded = true; }
+                match e.binaryOp {
+                    .Add { val = le.intVal + re.intVal; }
+                    .Sub { val = le.intVal - re.intVal; }
+                    .Mul { val = le.intVal * re.intVal; }
+                    _ { folded = false; }
+                };
                 if folded {
                     mut ne := lmir.makeExpr(.IntConst, 2);
                     ne.intVal = val;

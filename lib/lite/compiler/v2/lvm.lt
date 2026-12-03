@@ -345,31 +345,34 @@ CompileFnCtx := record {
     unwindPatchOpIdxs: List<Int>;
 };
 
-emitBinaryOpCode := fn(ops: mut List<LvmOp>, op: String, intrNm: String): Unit {
-    k := if op =!= "" {
-        if op == "+" { LvmOpKind.Add }
-        else if op == "-" { LvmOpKind.Sub }
-        else if op == "*" { LvmOpKind.Mul }
-        else if op == "/" or op == ":/" { LvmOpKind.Div }
-        else if op == "%" or op == ":%" { LvmOpKind.Rem }
-        else if op == "==" { LvmOpKind.Eq }
-        else if op == "=!=" { LvmOpKind.Ne }
-        else if op == "<" { LvmOpKind.Lt }
-        else if op == "<=" { LvmOpKind.Le }
-        else if op == ">" { LvmOpKind.Gt }
-        else if op == ">=" { LvmOpKind.Ge }
-        else if op == "and" or op == "&&" { LvmOpKind.And }
-        else if op == "or" or op == "||" { LvmOpKind.Or }
-        else { LvmOpKind.Add }
-    } else {
-        if intrNm == "intAdd" or intrNm == "floatAdd" { LvmOpKind.Add }
-        else if intrNm == "intSub" or intrNm == "floatSub" { LvmOpKind.Sub }
-        else if intrNm == "intMul" or intrNm == "floatMul" { LvmOpKind.Mul }
-        else if intrNm == "intDiv" or intrNm == "floatDiv" { LvmOpKind.Div }
-        else if intrNm == "intRem" { LvmOpKind.Rem }
-        else { LvmOpKind.Add }
+emitBinaryOpCode := fn(ops: mut List<LvmOp>, op: lmir.LmirBinaryOp): Unit {
+    match op {
+        .Add { mut ops.pushBack(makeOp(.Add)); }
+        .Sub { mut ops.pushBack(makeOp(.Sub)); }
+        .Mul { mut ops.pushBack(makeOp(.Mul)); }
+        .Div { mut ops.pushBack(makeOp(.Div)); }
+        .Rem { mut ops.pushBack(makeOp(.Rem)); }
+        .Eq { mut ops.pushBack(makeOp(.Eq)); }
+        .Ne { mut ops.pushBack(makeOp(.Ne)); }
+        .Lt { mut ops.pushBack(makeOp(.Lt)); }
+        .Le { mut ops.pushBack(makeOp(.Le)); }
+        .Gt { mut ops.pushBack(makeOp(.Gt)); }
+        .Ge { mut ops.pushBack(makeOp(.Ge)); }
+        .And { mut ops.pushBack(makeOp(.And)); }
+        .Or { mut ops.pushBack(makeOp(.Or)); }
+        .BitAnd { mut ops.pushBack(makeOp(.BitAnd)); }
+        .BitOr { mut ops.pushBack(makeOp(.BitOr)); }
+        .BitXor { mut ops.pushBack(makeOp(.BitXor)); }
+        .Shl { mut ops.pushBack(makeOp(.Shl)); }
+        .ShrS { mut ops.pushBack(makeOp(.ShrS)); }
+        .ShrU { mut ops.pushBack(makeOp(.ShrU)); }
+        .None {
+            mut p := makeOp(.Panic);
+            p.strArg = "lvm: invalid LmirBinaryOp.None";
+            mut ops.pushBack(p);
+            mut ops.pushBack(makeOp(.PushUnit));
+        }
     };
-    mut ops.pushBack(makeOp(k));
 };
 
 compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<LvmOp>, exprId: Int): Unit {
@@ -430,16 +433,22 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
         }
         .Unary {
             self(m, fCtx, mut ops, e.rhsId);
-            if e.op == "-" {
-                mut ops.pushBack(makeOp(.Neg));
-            } else if e.op == "not" or e.op == "!" {
-                mut ops.pushBack(makeOp(.Not));
-            }
+            match e.unaryOp {
+                .Neg { mut ops.pushBack(makeOp(.Neg)); }
+                .Not { mut ops.pushBack(makeOp(.Not)); }
+                .BitNot { mut ops.pushBack(makeOp(.BitNot)); }
+                .Plus { }
+                .None {
+                    mut p := makeOp(.Panic);
+                    p.strArg = "lvm: invalid LmirUnaryOp.None";
+                    mut ops.pushBack(p);
+                }
+            };
         }
         .Binary {
             self(m, fCtx, mut ops, e.lhsId);
             self(m, fCtx, mut ops, e.rhsId);
-            emitBinaryOpCode(mut ops, e.op, "");
+            emitBinaryOpCode(mut ops, e.binaryOp);
         }
         .IntrinsicCall {
             match e.intrinsicOp {

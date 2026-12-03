@@ -13,6 +13,7 @@ proc := import "core/process";
 test := import "core/test";
 v2Check := import "lite/compiler/v2/check";
 v2EmitC := import "lite/compiler/v2/emit-c";
+v2Wasm := import "lite/compiler/v2/emit-wasm";
 v2Lmir := import "lite/compiler/v2/lmir";
 v2Lt := import "lite/compiler/v2/lower-types";
 v2Lower := import "lite/compiler/v2/lower";
@@ -384,4 +385,33 @@ test.check("repo root found", root =!= "");
     fnId04b := mNoFmt.fnIdxByName["formatAll"];
     test.check("step04b fnAt matches formatAll", v2Lmir.fnAt(mNoFmt, fnId04b).name == "formatAll");
     test.check("step04b blockAt body valid", v2Lmir.blockAt(mNoFmt, v2Lmir.fnAt(mNoFmt, fnId04b).bodyBlockId).stmtCount > 0);
+}
+
+/* 9. Step 0.5a: Canonical LmirBinaryOp / LmirUnaryOp normalization & strict backend error on .None. */
+{
+    test.check("step05a :/ -> Div", v2Lmir.binaryOpFromSyntax(":/") == v2Lmir.LmirBinaryOp.Div);
+    test.check("step05a =!= -> Ne", v2Lmir.binaryOpFromSyntax("=!=") == v2Lmir.LmirBinaryOp.Ne);
+    test.check("step05a ! -> Not", v2Lmir.unaryOpFromSyntax("!") == v2Lmir.LmirUnaryOp.Not);
+    test.check("step05a bogus binary -> None", v2Lmir.binaryOpFromSyntax("bogus") == v2Lmir.LmirBinaryOp.None);
+
+    var mut badMod := v2Lmir.newLmirModule("bad05a.lts", "macos", "arm64", 64, 128);
+    c1 := v2Lmir.pushExpr(mut badMod, v2Lmir.makeExpr(.IntConst, 2));
+    c2 := v2Lmir.pushExpr(mut badMod, v2Lmir.makeExpr(.IntConst, 2));
+    mut badBin := v2Lmir.makeExpr(.Binary, 2);
+    badBin.lhsId = c1; badBin.rhsId = c2;
+    badBinId := v2Lmir.pushExpr(mut badMod, badBin);
+    mut retBad := v2Lmir.makeStmt(.Return); retBad.exprId = badBinId;
+    blkBad := v2Lmir.pushBlock(mut badMod, [retBad], -1);
+    empP: List<Int> = []; empL: List<v2Lmir.LmirLocal> = [];
+    _fBad := v2Lmir.pushFn(mut badMod, v2Lmir.LmirFn {
+        name = "badBinFn", fnTypeId = -1, retTypeId = 2,
+        paramStart = v2Lmir.pushChildren(mut badMod, empP).start, paramCount = 0,
+        localStart = v2Lmir.pushLocals(mut badMod, empL).start, localCount = 0,
+        bodyBlockId = blkBad, cleanupBlockId = -1, noPanic = true,
+        isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+    });
+    vBad := v2Validate.validateLmir(badMod);
+    test.check("step05a validateLmir rejects LmirBinaryOp.None", not vBad.ok);
+    wBad := v2Wasm.emitWasm(badMod);
+    test.check("step05a emitWasm rejects LmirBinaryOp.None", not wBad.ok and wBad.error.contains("unsupported binary op"));
 }

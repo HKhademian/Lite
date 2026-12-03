@@ -385,31 +385,29 @@ cTypeBits := fn(m: lmir.LmirModule, typeId: Int): Int {
     64
 };
 
-cBinaryOpSym := fn(op: String, intrNm: String): String {
-    if op =!= "" {
-        if op == "and" { return "&&"; }
-        if op == "or" { return "||"; }
-        if op == "=!=" { return "!="; }
-        if op == ":/" { return "/"; }
-        if op == ":%" { return "%"; }
-        if op == "bitOr" { return "|"; }
-        if op == "bitAnd" { return "&"; }
-        if op == "bitXor" { return "^"; }
-        if op == "shl" { return "<<"; }
-        if op == "shr" or op == "shrU" { return ">>"; }
-        return op;
+cBinaryOpSym := fn(op: lmir.LmirBinaryOp): String {
+    match op {
+        .None { "" }
+        .Add { "+" }
+        .Sub { "-" }
+        .Mul { "*" }
+        .Div { "/" }
+        .Rem { "%" }
+        .Eq { "==" }
+        .Ne { "!=" }
+        .Lt { "<" }
+        .Le { "<=" }
+        .Gt { ">" }
+        .Ge { ">=" }
+        .And { "&&" }
+        .Or { "||" }
+        .BitAnd { "&" }
+        .BitOr { "|" }
+        .BitXor { "^" }
+        .Shl { "<<" }
+        .ShrS { ">>" }
+        .ShrU { ">>" }
     }
-    if intrNm == "intAdd" or intrNm == "floatAdd" { return "+"; }
-    if intrNm == "intSub" or intrNm == "floatSub" { return "-"; }
-    if intrNm == "intMul" or intrNm == "floatMul" { return "*"; }
-    if intrNm == "intDiv" or intrNm == "floatDiv" { return "/"; }
-    if intrNm == "intRem" { return "%"; }
-    if intrNm == "bitOr" { return "|"; }
-    if intrNm == "bitAnd" { return "&"; }
-    if intrNm == "bitXor" { return "^"; }
-    if intrNm == "shl" { return "<<"; }
-    if intrNm == "shr" or intrNm == "shrU" { return ">>"; }
-    "+"
 };
 
 emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: Int, exprId: Int, wrapBinParens: Bool): String {
@@ -443,15 +441,25 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
             res = "lt_g_" + sanitizeIdent(e.strVal);
         }
         .Unary {
-            uOp := if e.op == "not" { "!" } else { e.op };
-            res = "(" + uOp + "(" + self(m, fnSymByName, fnIdx, e.rhsId, true) + "))";
+            rhsS := self(m, fnSymByName, fnIdx, e.rhsId, true);
+            match e.unaryOp {
+                .Neg { res = "(-(" + rhsS + "))"; }
+                .Not { res = "(!(" + rhsS + "))"; }
+                .BitNot { res = "(~(" + rhsS + "))"; }
+                .Plus { res = "(+(" + rhsS + "))"; }
+                .None { res = "((lt_panicking = 1) ? 0 : 0)"; }
+            }
         }
         .Binary {
-            lhs := self(m, fnSymByName, fnIdx, e.lhsId, true);
-            rhs := self(m, fnSymByName, fnIdx, e.rhsId, true);
-            opS := cBinaryOpSym(e.op, "");
-            raw := lhs + " " + opS + " " + rhs;
-            res = if wrapBinParens { "(" + raw + ")" } else { raw };
+            if e.binaryOp == lmir.LmirBinaryOp.None {
+                res = "((lt_panicking = 1) ? 0 : 0)";
+            } else {
+                lhs := self(m, fnSymByName, fnIdx, e.lhsId, true);
+                rhs := self(m, fnSymByName, fnIdx, e.rhsId, true);
+                opS := cBinaryOpSym(e.binaryOp);
+                raw := lhs + " " + opS + " " + rhs;
+                res = if wrapBinParens { "(" + raw + ")" } else { raw };
+            }
         }
         .IntrinsicCall {
             match e.intrinsicOp {

@@ -431,10 +431,123 @@ pub intrinsicOpFromName := fn(name: String): LmirIntrinsicOp {
     LmirIntrinsicOp.None
 };
 
+/** Canonical LMIR binary scalar/logical/bitwise operator stored on `.Binary` expressions. */
+pub LmirBinaryOp := enum {
+    None;
+    Add;
+    Sub;
+    Mul;
+    Div;
+    Rem;
+    Eq;
+    Ne;
+    Lt;
+    Le;
+    Gt;
+    Ge;
+    And;
+    Or;
+    BitAnd;
+    BitOr;
+    BitXor;
+    Shl;
+    ShrS;
+    ShrU;
+};
+
+/** Canonical dump/display symbol for binary operator `op`. */
+pub LmirBinaryOp.symbol := fn(op: Self): String {
+    match op {
+        .None { "" }
+        .Add { "+" }
+        .Sub { "-" }
+        .Mul { "*" }
+        .Div { "/" }
+        .Rem { "%" }
+        .Eq { "==" }
+        .Ne { "=!=" }
+        .Lt { "<" }
+        .Le { "<=" }
+        .Gt { ">" }
+        .Ge { ">=" }
+        .And { "and" }
+        .Or { "or" }
+        .BitAnd { "&" }
+        .BitOr { "|" }
+        .BitXor { "^" }
+        .Shl { "<<" }
+        .ShrS { ">>" }
+        .ShrU { "shrU" }
+    }
+};
+
+/** True when `op` is a relational comparison producing `Bool`. */
+pub LmirBinaryOp.isCompare := fn(op: Self): Bool {
+    match op {
+        .Eq or .Ne or .Lt or .Le or .Gt or .Ge { true }
+        _ { false }
+    }
+};
+
+/** Normalizes source/legacy binary operator syntax into canonical `LmirBinaryOp` (or `.None`). */
+pub binaryOpFromSyntax := fn(rawOp: String): LmirBinaryOp {
+    if rawOp == "+" or rawOp == "intAdd" or rawOp == "floatAdd" { return .Add; }
+    if rawOp == "-" or rawOp == "intSub" or rawOp == "floatSub" { return .Sub; }
+    if rawOp == "*" or rawOp == "intMul" or rawOp == "floatMul" { return .Mul; }
+    if rawOp == "/" or rawOp == ":/" or rawOp == "intDiv" or rawOp == "floatDiv" { return .Div; }
+    if rawOp == "%" or rawOp == ":%" or rawOp == "intRem" { return .Rem; }
+    if rawOp == "==" { return .Eq; }
+    if rawOp == "=!=" or rawOp == "!=" { return .Ne; }
+    if rawOp == "<" { return .Lt; }
+    if rawOp == "<=" { return .Le; }
+    if rawOp == ">" { return .Gt; }
+    if rawOp == ">=" { return .Ge; }
+    if rawOp == "and" or rawOp == "&&" { return .And; }
+    if rawOp == "or" or rawOp == "||" { return .Or; }
+    if rawOp == "&" or rawOp == "bitAnd" { return .BitAnd; }
+    if rawOp == "|" or rawOp == "bitOr" { return .BitOr; }
+    if rawOp == "^" or rawOp == "bitXor" { return .BitXor; }
+    if rawOp == "<<" or rawOp == "shl" { return .Shl; }
+    if rawOp == ">>" or rawOp == "shr" { return .ShrS; }
+    if rawOp == "shrU" { return .ShrU; }
+    LmirBinaryOp.None
+};
+
+/** Canonical LMIR unary operator stored on `.Unary` expressions. */
+pub LmirUnaryOp := enum {
+    None;
+    Neg;
+    Not;
+    BitNot;
+    Plus;
+};
+
+/** Canonical dump/display symbol for unary operator `op`. */
+pub LmirUnaryOp.symbol := fn(op: Self): String {
+    match op {
+        .None { "" }
+        .Neg { "-" }
+        .Not { "not" }
+        .BitNot { "~" }
+        .Plus { "+" }
+    }
+};
+
+/** Normalizes source unary operator syntax into canonical `LmirUnaryOp` (or `.None`). */
+pub unaryOpFromSyntax := fn(rawOp: String): LmirUnaryOp {
+    if rawOp == "-" { return .Neg; }
+    if rawOp == "not" or rawOp == "!" { return .Not; }
+    if rawOp == "~" { return .BitNot; }
+    if rawOp == "+" { return .Plus; }
+    LmirUnaryOp.None
+};
+
 /** Typed LMIR expression node. */
 pub LmirExpr := record {
     kind: LmirExprKind;
     intrinsicOp: LmirIntrinsicOp;
+    binaryOp: LmirBinaryOp;
+    unaryOp: LmirUnaryOp;
     typeId: LmirTypeId;
     op: String;
     strVal: String;
@@ -603,6 +716,8 @@ pub makeExpr := fn(kind: LmirExprKind, typeId: LmirTypeId): LmirExpr {
     LmirExpr {
         kind = kind,
         intrinsicOp = LmirIntrinsicOp.None,
+        binaryOp = LmirBinaryOp.None,
+        unaryOp = LmirUnaryOp.None,
         typeId = typeId,
         op = "",
         strVal = "",
@@ -736,6 +851,25 @@ pub makeIntrinsicCall := fn(m: mut LmirModule, op: LmirIntrinsicOp, typeId: Lmir
     pushExpr(mut m, ic)
 };
 
+/** Constructs a typed `.Binary` LMIR expression with canonical `op` and pushes it into `m.exprs`. */
+pub makeBinaryExpr := fn(m: mut LmirModule, op: LmirBinaryOp, typeId: LmirTypeId, lhsId: LmirExprId, rhsId: LmirExprId): LmirExprId {
+    mut be := makeExpr(.Binary, typeId);
+    be.binaryOp = op;
+    be.op = op.symbol();
+    be.lhsId = lhsId;
+    be.rhsId = rhsId;
+    pushExpr(mut m, be)
+};
+
+/** Constructs a typed `.Unary` LMIR expression with canonical `op` and pushes it into `m.exprs`. */
+pub makeUnaryExpr := fn(m: mut LmirModule, op: LmirUnaryOp, typeId: LmirTypeId, rhsId: LmirExprId): LmirExprId {
+    mut ue := makeExpr(.Unary, typeId);
+    ue.unaryOp = op;
+    ue.op = op.symbol();
+    ue.rhsId = rhsId;
+    pushExpr(mut m, ue)
+};
+
 /** Appends an `LmirStmt` list and returns a new `LmirBlockId`. */
 pub pushBlock := fn(m: mut LmirModule, stmts: List<LmirStmt>, resultExprId: LmirExprId): LmirBlockId {
     start := m.stmts.length();
@@ -791,8 +925,8 @@ formatExpr := fn(m: LmirModule, exprId: Int): String {
         .UnitConst { "()" }
         .LocalGet { "%" + e.strVal }
         .GlobalGet { "@" + e.strVal }
-        .Unary { e.op + " " + self(m, e.rhsId) }
-        .Binary { "(" + self(m, e.lhsId) + " " + e.op + " " + self(m, e.rhsId) + ")" }
+        .Unary { (if e.unaryOp =!= LmirUnaryOp.None { e.unaryOp.symbol() } else { e.op }) + " " + self(m, e.rhsId) }
+        .Binary { "(" + self(m, e.lhsId) + " " + (if e.binaryOp =!= LmirBinaryOp.None { e.binaryOp.symbol() } else { e.op }) + " " + self(m, e.rhsId) + ")" }
         .IntrinsicCall or .DirectCall or .DynCall {
             mut args: List<String> = [];
             var i := 0;

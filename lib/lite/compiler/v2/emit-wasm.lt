@@ -834,75 +834,90 @@ emitWasmCoerceValType := fn(code: mut List<Int>, srcWt: WasmValType, dstWt: Wasm
     if srcWt == .F64 and dstWt == .I64 { mut code.pushBack(176); return; } /* i64.trunc_f64_s */
 };
 
-emitNumericBinaryOp := fn(code: mut List<Int>, op: String, wt: WasmValType): Unit {
+failWasmBinaryOp := fn(st: mut WasmEmitFnState, code: mut List<Int>, op: lmir.LmirBinaryOp, wt: WasmValType): Unit {
+    if st.errorMsg == "" {
+        st.errorMsg = "emit-wasm: unsupported binary op \"" + op.symbol() + "\" for " + wt.watName();
+    }
+    mut code.pushBack(0); /* 0x00 unreachable */
+};
+
+emitNumericBinaryOp := fn(st: mut WasmEmitFnState, code: mut List<Int>, op: lmir.LmirBinaryOp, wt: WasmValType): Unit {
     if wt == WasmValType.F32 {
-        if op == "+" or op == "floatAdd" { mut code.pushBack(146); return; } /* 0x92 */
-        if op == "-" or op == "floatSub" { mut code.pushBack(147); return; } /* 0x93 */
-        if op == "*" or op == "floatMul" { mut code.pushBack(148); return; } /* 0x94 */
-        if op == "/" or op == "floatDiv" { mut code.pushBack(149); return; } /* 0x95 */
-        if op == "==" { mut code.pushBack(91); return; }  /* 0x5B */
-        if op == "=!=" { mut code.pushBack(92); return; } /* 0x5C */
-        if op == "<" { mut code.pushBack(93); return; }   /* 0x5D */
-        if op == ">" { mut code.pushBack(94); return; }   /* 0x5E */
-        if op == "<=" { mut code.pushBack(95); return; }  /* 0x5F */
-        if op == ">=" { mut code.pushBack(96); return; }  /* 0x60 */
-        mut code.pushBack(146);
+        match op {
+            .Add { mut code.pushBack(146); } /* 0x92 */
+            .Sub { mut code.pushBack(147); } /* 0x93 */
+            .Mul { mut code.pushBack(148); } /* 0x94 */
+            .Div { mut code.pushBack(149); } /* 0x95 */
+            .Eq { mut code.pushBack(91); }   /* 0x5B */
+            .Ne { mut code.pushBack(92); }   /* 0x5C */
+            .Lt { mut code.pushBack(93); }   /* 0x5D */
+            .Gt { mut code.pushBack(94); }   /* 0x5E */
+            .Le { mut code.pushBack(95); }   /* 0x5F */
+            .Ge { mut code.pushBack(96); }   /* 0x60 */
+            _ { failWasmBinaryOp(mut st, mut code, op, wt); }
+        };
         return;
     }
     if wt == WasmValType.F64 {
-        if op == "+" or op == "floatAdd" { mut code.pushBack(160); return; } /* 0xA0 */
-        if op == "-" or op == "floatSub" { mut code.pushBack(161); return; } /* 0xA1 */
-        if op == "*" or op == "floatMul" { mut code.pushBack(162); return; } /* 0xA2 */
-        if op == "/" or op == "floatDiv" { mut code.pushBack(163); return; } /* 0xA3 */
-        if op == "==" { mut code.pushBack(97); return; }  /* 0x61 */
-        if op == "=!=" { mut code.pushBack(98); return; } /* 0x62 */
-        if op == "<" { mut code.pushBack(99); return; }   /* 0x63 */
-        if op == ">" { mut code.pushBack(100); return; }  /* 0x64 */
-        if op == "<=" { mut code.pushBack(101); return; } /* 0x65 */
-        if op == ">=" { mut code.pushBack(102); return; } /* 0x66 */
-        mut code.pushBack(160);
+        match op {
+            .Add { mut code.pushBack(160); } /* 0xA0 */
+            .Sub { mut code.pushBack(161); } /* 0xA1 */
+            .Mul { mut code.pushBack(162); } /* 0xA2 */
+            .Div { mut code.pushBack(163); } /* 0xA3 */
+            .Eq { mut code.pushBack(97); }   /* 0x61 */
+            .Ne { mut code.pushBack(98); }   /* 0x62 */
+            .Lt { mut code.pushBack(99); }   /* 0x63 */
+            .Gt { mut code.pushBack(100); }  /* 0x64 */
+            .Le { mut code.pushBack(101); }  /* 0x65 */
+            .Ge { mut code.pushBack(102); }  /* 0x66 */
+            _ { failWasmBinaryOp(mut st, mut code, op, wt); }
+        };
         return;
     }
     if wt == WasmValType.I64 {
-        if op == "+" or op == "intAdd" { mut code.pushBack(124); return; } /* 0x7C */
-        if op == "-" or op == "intSub" { mut code.pushBack(125); return; } /* 0x7D */
-        if op == "*" or op == "intMul" { mut code.pushBack(126); return; } /* 0x7E */
-        if op == "/" or op == ":/" or op == "intDiv" { mut code.pushBack(127); return; } /* 0x7F i64.div_s */
-        if op == "%" or op == ":%" or op == "intRem" { mut code.pushBack(129); return; } /* 0x81 i64.rem_s */
-        if op == "==" { mut code.pushBack(81); return; }  /* 0x51 */
-        if op == "=!=" { mut code.pushBack(82); return; } /* 0x52 */
-        if op == "<" { mut code.pushBack(83); return; }   /* 0x53 */
-        if op == ">" { mut code.pushBack(85); return; }   /* 0x55 */
-        if op == "<=" { mut code.pushBack(87); return; }  /* 0x57 */
-        if op == ">=" { mut code.pushBack(89); return; }  /* 0x59 */
-        if op == "&" or op == "bitAnd" { mut code.pushBack(131); return; } /* 0x83 */
-        if op == "|" or op == "bitOr" { mut code.pushBack(132); return; }  /* 0x84 */
-        if op == "^" or op == "bitXor" { mut code.pushBack(133); return; } /* 0x85 */
-        if op == "<<" or op == "shl" { mut code.pushBack(134); return; }   /* 0x86 */
-        if op == ">>" or op == "shr" { mut code.pushBack(135); return; }   /* 0x87 i64.shr_s */
-        if op == "shrU" { mut code.pushBack(136); return; }                /* 0x88 i64.shr_u */
-        mut code.pushBack(124);
+        match op {
+            .Add { mut code.pushBack(124); }  /* 0x7C */
+            .Sub { mut code.pushBack(125); }  /* 0x7D */
+            .Mul { mut code.pushBack(126); }  /* 0x7E */
+            .Div { mut code.pushBack(127); }  /* 0x7F i64.div_s */
+            .Rem { mut code.pushBack(129); }  /* 0x81 i64.rem_s */
+            .Eq { mut code.pushBack(81); }    /* 0x51 */
+            .Ne { mut code.pushBack(82); }    /* 0x52 */
+            .Lt { mut code.pushBack(83); }    /* 0x53 */
+            .Gt { mut code.pushBack(85); }    /* 0x55 */
+            .Le { mut code.pushBack(87); }    /* 0x57 */
+            .Ge { mut code.pushBack(89); }    /* 0x59 */
+            .BitAnd { mut code.pushBack(131); } /* 0x83 */
+            .BitOr { mut code.pushBack(132); }  /* 0x84 */
+            .BitXor { mut code.pushBack(133); } /* 0x85 */
+            .Shl { mut code.pushBack(134); }    /* 0x86 */
+            .ShrS { mut code.pushBack(135); }   /* 0x87 i64.shr_s */
+            .ShrU { mut code.pushBack(136); }   /* 0x88 i64.shr_u */
+            _ { failWasmBinaryOp(mut st, mut code, op, wt); }
+        };
         return;
     }
     /* i32 / Bool / Enum */
-    if op == "+" or op == "intAdd" { mut code.pushBack(106); return; } /* 0x6A */
-    if op == "-" or op == "intSub" { mut code.pushBack(107); return; } /* 0x6B */
-    if op == "*" or op == "intMul" { mut code.pushBack(108); return; } /* 0x6C */
-    if op == "/" or op == "intDiv" { mut code.pushBack(109); return; } /* 0x6D i32.div_s */
-    if op == "%" or op == "intRem" { mut code.pushBack(111); return; } /* 0x6F i32.rem_s */
-    if op == "==" { mut code.pushBack(70); return; }  /* 0x46 */
-    if op == "=!=" { mut code.pushBack(71); return; } /* 0x47 */
-    if op == "<" { mut code.pushBack(72); return; }   /* 0x48 */
-    if op == ">" { mut code.pushBack(74); return; }   /* 0x4A */
-    if op == "<=" { mut code.pushBack(76); return; }  /* 0x4C */
-    if op == ">=" { mut code.pushBack(78); return; }  /* 0x4E */
-    if op == "&" or op == "bitAnd" or op == "and" or op == "&&" { mut code.pushBack(113); return; } /* 0x71 i32.and */
-    if op == "|" or op == "bitOr" or op == "or" or op == "||" { mut code.pushBack(114); return; }   /* 0x72 i32.or */
-    if op == "^" or op == "bitXor" { mut code.pushBack(115); return; } /* 0x73 i32.xor */
-    if op == "<<" or op == "shl" { mut code.pushBack(116); return; }   /* 0x74 i32.shl */
-    if op == ">>" or op == "shr" { mut code.pushBack(117); return; }   /* 0x75 i32.shr_s */
-    if op == "shrU" { mut code.pushBack(118); return; }                /* 0x76 i32.shr_u */
-    mut code.pushBack(106);
+    match op {
+        .Add { mut code.pushBack(106); }  /* 0x6A */
+        .Sub { mut code.pushBack(107); }  /* 0x6B */
+        .Mul { mut code.pushBack(108); }  /* 0x6C */
+        .Div { mut code.pushBack(109); }  /* 0x6D i32.div_s */
+        .Rem { mut code.pushBack(111); }  /* 0x6F i32.rem_s */
+        .Eq { mut code.pushBack(70); }    /* 0x46 */
+        .Ne { mut code.pushBack(71); }    /* 0x47 */
+        .Lt { mut code.pushBack(72); }    /* 0x48 */
+        .Gt { mut code.pushBack(74); }    /* 0x4A */
+        .Le { mut code.pushBack(76); }    /* 0x4C */
+        .Ge { mut code.pushBack(78); }    /* 0x4E */
+        .BitAnd or .And { mut code.pushBack(113); } /* 0x71 i32.and */
+        .BitOr or .Or { mut code.pushBack(114); }   /* 0x72 i32.or */
+        .BitXor { mut code.pushBack(115); } /* 0x73 i32.xor */
+        .Shl { mut code.pushBack(116); }    /* 0x74 i32.shl */
+        .ShrS { mut code.pushBack(117); }   /* 0x75 i32.shr_s */
+        .ShrU { mut code.pushBack(118); }   /* 0x76 i32.shr_u */
+        _ { failWasmBinaryOp(mut st, mut code, op, wt); }
+    };
 };
 
 emitExpr := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int): Unit {
@@ -991,28 +1006,46 @@ emitExpr := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, st: mut WasmEmitFnState, 
         }
         .Unary {
             wt := primaryValType(m, e.rhsId);
-            if e.op == "-" {
-                if wt == WasmValType.F64 {
-                    self(ctx, m, mut st, mut code, e.rhsId);
-                    mut code.pushBack(154); /* 0x9A f64.neg */
-                } else if wt == WasmValType.F32 {
-                    self(ctx, m, mut st, mut code, e.rhsId);
-                    mut code.pushBack(140); /* 0x8C f32.neg */
-                } else if wt == WasmValType.I64 {
-                    emitI64Const(mut code, 0);
-                    self(ctx, m, mut st, mut code, e.rhsId);
-                    mut code.pushBack(125); /* 0x7D i64.sub */
-                } else {
-                    emitI32Const(mut code, 0);
-                    self(ctx, m, mut st, mut code, e.rhsId);
-                    mut code.pushBack(107); /* 0x6B i32.sub */
+            match e.unaryOp {
+                .Neg {
+                    if wt == WasmValType.F64 {
+                        self(ctx, m, mut st, mut code, e.rhsId);
+                        mut code.pushBack(154); /* 0x9A f64.neg */
+                    } else if wt == WasmValType.F32 {
+                        self(ctx, m, mut st, mut code, e.rhsId);
+                        mut code.pushBack(140); /* 0x8C f32.neg */
+                    } else if wt == WasmValType.I64 {
+                        emitI64Const(mut code, 0);
+                        self(ctx, m, mut st, mut code, e.rhsId);
+                        mut code.pushBack(125); /* 0x7D i64.sub */
+                    } else {
+                        emitI32Const(mut code, 0);
+                        self(ctx, m, mut st, mut code, e.rhsId);
+                        mut code.pushBack(107); /* 0x6B i32.sub */
+                    }
                 }
-                return;
-            }
-            self(ctx, m, mut st, mut code, e.rhsId);
-            if e.op == "not" or e.op == "!" {
-                mut code.pushBack(69); /* 0x45 i32.eqz */
-            }
+                .Not {
+                    self(ctx, m, mut st, mut code, e.rhsId);
+                    mut code.pushBack(69); /* 0x45 i32.eqz */
+                }
+                .Plus {
+                    self(ctx, m, mut st, mut code, e.rhsId);
+                }
+                .BitNot {
+                    self(ctx, m, mut st, mut code, e.rhsId);
+                    if wt == WasmValType.I64 {
+                        emitI64Const(mut code, -1);
+                        mut code.pushBack(133); /* 0x85 i64.xor */
+                    } else {
+                        emitI32Const(mut code, -1);
+                        mut code.pushBack(115); /* 0x73 i32.xor */
+                    }
+                }
+                .None {
+                    if st.errorMsg == "" { st.errorMsg = "emit-wasm: invalid LmirUnaryOp.None"; }
+                    mut code.pushBack(0); /* 0x00 unreachable */
+                }
+            };
             return;
         }
         .Binary {
@@ -1028,8 +1061,8 @@ emitExpr := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, st: mut WasmEmitFnState, 
             if lWt =!= opWt { emitWasmCoerceValType(mut code, lWt, opWt); }
             self(ctx, m, mut st, mut code, e.rhsId);
             if rWt =!= opWt { emitWasmCoerceValType(mut code, rWt, opWt); }
-            emitNumericBinaryOp(mut code, e.op, opWt);
-            isCmp := e.op == "==" or e.op == "=!=" or e.op == "<" or e.op == ">" or e.op == "<=" or e.op == ">=";
+            emitNumericBinaryOp(mut st, mut code, e.binaryOp, opWt);
+            isCmp := e.binaryOp.isCompare();
             if not isCmp {
                 resVts := valTypesForLmirType(m, e.typeId);
                 if resVts.length() == 1 and resVts[0] =!= opWt {
@@ -2141,7 +2174,7 @@ encodeAllocBody := fn(): List<Int> {
 };
 
 /** Encodes a single defined LMIR function body as a WASM Code section entry. */
-encodeLmirFnBody := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, def: WasmDefFnEntry): List<Int> {
+encodeLmirFnBody := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, def: WasmDefFnEntry, errs: mut List<String>): List<Int> {
     if def.kindTag == 1 { return encodeAllocBody(); }
     if def.kindTag == 2 {
         mut fb: List<Int> = [];
@@ -2214,6 +2247,9 @@ encodeLmirFnBody := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, def: WasmDefFnEnt
     mut insns: List<Int> = [];
     if f.bodyBlockId >= 0 {
         emitBlockStmts(ctx, m, mut st, mut insns, f.bodyBlockId);
+    }
+    if st.errorMsg =!= "" {
+        mut errs.pushBack(st.errorMsg);
     }
     /* Ensure stack balance if non-void function reaches implicit end after unreachable branches */
     rTys := valTypesForLmirType(m, f.retTypeId);
@@ -2466,12 +2502,16 @@ pub emitWasm := fn(m: lmir.LmirModule): WasmEmitResult {
     }
 
     /* Section 10: Code */
+    mut fnErrors: List<String> = [];
     mut secCode: List<Int> = [];
     pushU32Leb(mut secCode, ctx.defs.length());
     loop ctx.defs as def {
-        body := encodeLmirFnBody(ctx, m, def);
+        body := encodeLmirFnBody(ctx, m, def, mut fnErrors);
         pushU32Leb(mut secCode, body.length());
         appendBytes(mut secCode, body);
+    }
+    if fnErrors.length() > 0 {
+        return WasmEmitResult { ok = false, error = fnErrors[0], bytes = emptyBytes, wat = "", exportNames = emptyExps };
     }
     pushSection(mut out, 10, secCode);
 

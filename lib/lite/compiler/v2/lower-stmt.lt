@@ -282,10 +282,10 @@ pub ensureSurfaceStepFn := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, 
     mut dsFi := lmir.makeStmt(.LocalDecl); dsFi.strVal = "$ss_fi"; dsFi.exprId = fiExpr; mut stmts.pushBack(dsFi);
     mut lgFiOpen := lmir.makeExpr(.LocalGet, fiTy); lgFiOpen.strVal = "$ss_fi";
     mut fgOpen := lmir.makeExpr(.FieldGet, 1); fgOpen.lhsId = lmir.pushExpr(mut mod, lgFiOpen); fgOpen.strVal = "open";
-    mut notOpen := lmir.makeExpr(.Unary, 1); notOpen.op = "not"; notOpen.rhsId = lmir.pushExpr(mut mod, fgOpen);
+    mut notOpenId := lmir.makeUnaryExpr(mut mod, .Not, 1, lmir.pushExpr(mut mod, fgOpen));
     mut bFalse := lmir.makeExpr(.BoolConst, 1); bFalse.boolVal = false;
     mut retFalse := lmir.makeStmt(.Return); retFalse.exprId = lmir.pushExpr(mut mod, bFalse);
-    mut ifClosed := lmir.makeStmt(.If); ifClosed.condId = lmir.pushExpr(mut mod, notOpen); ifClosed.thenBlockId = lmir.pushBlock(mut mod, [retFalse], -1); ifClosed.elseBlockId = -1;
+    mut ifClosed := lmir.makeStmt(.If); ifClosed.condId = notOpenId; ifClosed.thenBlockId = lmir.pushBlock(mut mod, [retFalse], -1); ifClosed.elseBlockId = -1;
     mut stmts.pushBack(ifClosed);
     mut lgCb := lmir.makeExpr(.LocalGet, cbTy); lgCb.strVal = "$ss_cb";
     mut lgFi := lmir.makeExpr(.LocalGet, fiTy); lgFi.strVal = "$ss_fi";
@@ -669,8 +669,7 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
                     if intrOp =!= lmir.LmirIntrinsicOp.None {
                         valExpr = lmir.makeIntrinsicCall(mut mod, intrOp, elTy, [oldVal, rhsE]);
                     } else {
-                        mut be := lmir.makeExpr(.Binary, elTy); be.op = opName; be.lhsId = oldVal; be.rhsId = rhsE;
-                        valExpr = lmir.pushExpr(mut mod, be);
+                        valExpr = lmir.makeBinaryExpr(mut mod, lmir.binaryOpFromSyntax(opName), elTy, oldVal, rhsE);
                     }
                 }
                 setCall := v2Lt.mkHostCall(mut mod, "$host_" + pfx + "_set", pfx + "_set", [colTy, 2, elTy], 0, [lRef, iRef, valExpr]);
@@ -690,8 +689,7 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
                         if binOp == "+" and (bTy == 4 or (bTy >= 0 and bTy < mod.types.length() and mod.types[bTy].kind == .String)) {
                             valExpr = v2Lt.mkHostCall(mut mod, "$host_str_concat", "str_concat", [4, 4], 4, [fgBId, rhsE]);
                         } else {
-                            mut be := lmir.makeExpr(.Binary, bTy); be.op = binOp; be.lhsId = fgBId; be.rhsId = rhsE;
-                            valExpr = lmir.pushExpr(mut mod, be);
+                            valExpr = lmir.makeBinaryExpr(mut mod, lmir.binaryOpFromSyntax(binOp), bTy, fgBId, rhsE);
                         }
                     } else {
                         valExpr = v2Lt.emitRecordCopy(mut mod, mut ctx, bTy, valExpr, mut outStmts, depth);
@@ -721,8 +719,7 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
                                 if binOp == "+" and (cValTy == 4 or (cValTy >= 0 and cValTy < mod.types.length() and mod.types[cValTy].kind == .String)) {
                                     valExpr = v2Lt.mkHostCall(mut mod, "$host_str_concat", "str_concat", [4, 4], 4, [fgCVId, rhsE]);
                                 } else {
-                                    mut be := lmir.makeExpr(.Binary, cValTy); be.op = binOp; be.lhsId = fgCVId; be.rhsId = rhsE;
-                                    valExpr = lmir.pushExpr(mut mod, be);
+                                    valExpr = lmir.makeBinaryExpr(mut mod, lmir.binaryOpFromSyntax(binOp), cValTy, fgCVId, rhsE);
                                 }
                             } else {
                                 valExpr = v2Lt.emitRecordCopy(mut mod, mut ctx, cValTy, valExpr, mut outStmts, depth);
@@ -741,8 +738,7 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
                             if binOp == "+" and (capTy == 4 or (capTy >= 0 and capTy < mod.types.length() and mod.types[capTy].kind == .String)) {
                                 valExpr = v2Lt.mkHostCall(mut mod, "$host_str_concat", "str_concat", [4, 4], 4, [fgId, rhsE]);
                             } else {
-                                mut be := lmir.makeExpr(.Binary, capTy); be.op = binOp; be.lhsId = fgId; be.rhsId = rhsE;
-                                valExpr = lmir.pushExpr(mut mod, be);
+                                valExpr = lmir.makeBinaryExpr(mut mod, lmir.binaryOpFromSyntax(binOp), capTy, fgId, rhsE);
                             }
                         } else {
                             valExpr = v2Lt.emitRecordCopy(mut mod, mut ctx, capTy, valExpr, mut outStmts, depth);
@@ -775,11 +771,7 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
                     if binOp == "+" and (lTy == 4 or (lTy >= 0 and lTy < mod.types.length() and mod.types[lTy].kind == .String)) {
                         valExpr = v2Lt.mkHostCall(mut mod, "$host_str_concat", "str_concat", [4, 4], 4, [lgId, rhsE]);
                     } else {
-                        mut be := lmir.makeExpr(.Binary, lTy);
-                        be.op = binOp;
-                        be.lhsId = lgId;
-                        be.rhsId = rhsE;
-                        valExpr = lmir.pushExpr(mut mod, be);
+                        valExpr = lmir.makeBinaryExpr(mut mod, lmir.binaryOpFromSyntax(binOp), lTy, lgId, rhsE);
                     }
                 } else {
                     if v2Lt.isListType(mod, lTy) or v2Lt.isMapType(mod, lTy) or v2Lt.isSetType(mod, lTy) {
@@ -917,11 +909,7 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
                         gCall.argStart = gArgs.start;
                         gCall.argCount = gArgs.count;
                         gId := lmir.pushExpr(mut mod, gCall);
-                        mut bin := lmir.makeExpr(.Binary, 6);
-                        bin.op = opName;
-                        bin.lhsId = gId;
-                        bin.rhsId = rhsE;
-                        valExpr = lmir.pushExpr(mut mod, bin);
+                        valExpr = lmir.makeBinaryExpr(mut mod, lmir.binaryOpFromSyntax(opName), 6, gId, rhsE);
                     }
                     sArgs := lmir.pushChildren(mut mod, [recv, valExpr]);
                     mut sCall := lmir.makeExpr(.DirectCall, 0);
@@ -948,11 +936,7 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
                         if intrOp =!= lmir.LmirIntrinsicOp.None {
                             valExpr = lmir.makeIntrinsicCall(mut mod, intrOp, fTy, [fgId, rhsE]);
                         } else {
-                            mut be := lmir.makeExpr(.Binary, fTy);
-                            be.op = opName;
-                            be.lhsId = fgId;
-                            be.rhsId = rhsE;
-                            valExpr = lmir.pushExpr(mut mod, be);
+                            valExpr = lmir.makeBinaryExpr(mut mod, lmir.binaryOpFromSyntax(opName), fTy, fgId, rhsE);
                         }
                     } else if rTy >= 0 and rTy < mod.types.length() {
                         fldInfo := v2Lt.findFieldTypeAndIdx(mod, rTy, lhsNode.text);
