@@ -309,6 +309,41 @@ cLocalIsPtrParam := fn(m: lmir.LmirModule, fnIdx: Int, nm: String): Bool {
     false
 };
 
+cExprIsAddressableLvalue := fn(m: lmir.LmirModule, exprId: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length() { return false; }
+    e := m.exprs[exprId];
+    if e.kind == .LocalGet or e.kind == .GlobalGet { return true; }
+    if e.kind == .FieldGet { return self(m, e.lhsId); }
+    false
+};
+
+cExprRootIsConstPtrParam := fn(m: lmir.LmirModule, fnIdx: Int, exprId: Int): Bool {
+    if fnIdx < 0 or fnIdx >= m.fns.length() { return false; }
+    var cur := exprId;
+    var guard := 0;
+    loop guard < 64 and cur >= 0 and cur < m.exprs.length() {
+        e := m.exprs[cur];
+        if e.kind == .FieldGet {
+            cur = e.lhsId;
+            guard += 1;
+        } else if e.kind == .LocalGet {
+            f := m.fns[fnIdx];
+            var pi := 0;
+            loop pi < f.paramCount {
+                loc := m.locals[f.localStart + pi];
+                if loc.name == e.strVal {
+                    return cParamIsPtr(m, f, pi) and not loc.isMut;
+                }
+                pi += 1;
+            }
+            return false;
+        } else {
+            return false;
+        }
+    }
+    false
+};
+
 emitFnSignature := fn(m: lmir.LmirModule, f: lmir.LmirFn, b: mut tb.TextBuilder, isPublicDecl: Bool): Unit {
     if f.isExtern and f.externMod == "lite_host" and not isPublicDecl {
         mut b.append("static LT_UNUSED ");
@@ -778,6 +813,15 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                         }
                     } else if ae.kind == .GlobalGet {
                         mut args.pushBack("(&lt_g_" + sanitizeIdent(ae.strVal) + ")");
+                    } else if ae.kind == .FieldGet and cExprIsAddressableLvalue(m, ae.lhsId) {
+                        calleeLoc := m.locals[m.fns[calleeIdx].localStart + ai];
+                        pTy := calleeLoc.typeId;
+                        if cTypeName(m, ae.typeId) == cTypeName(m, pTy) and not (calleeLoc.isMut and cExprRootIsConstPtrParam(m, fnIdx, aId)) {
+                            mut args.pushBack("(&" + self(m, fnSymByName, fnIdx, aId, true) + ")");
+                        } else {
+                            argS := self(m, fnSymByName, fnIdx, aId, true);
+                            mut args.pushBack("(&((" + cTypeName(m, pTy) + "[1]){ " + argS + " }[0]))");
+                        }
                     } else {
                         pTy := m.locals[m.fns[calleeIdx].localStart + ai].typeId;
                         argS := self(m, fnSymByName, fnIdx, aId, true);

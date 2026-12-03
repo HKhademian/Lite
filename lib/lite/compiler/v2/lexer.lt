@@ -112,6 +112,116 @@ pub Token := record {
     commentCount: Int;
 };
 
+pub Token.isSym := fn(tok: Self, sym: String): Bool {
+    tok.kind == TokenKind.Symbol and tok.text == sym
+};
+
+pub Token.isKw := fn(tok: Self, kw: String): Bool {
+    tok.kind == TokenKind.Keyword and tok.text == kw
+};
+
+pub Token.isName := fn(tok: Self, name: String): Bool {
+    tok.kind == TokenKind.Name and tok.text == name
+};
+
+pub Token.isAnyName := fn(tok: Self): Bool {
+    tok.kind == TokenKind.Name
+};
+
+pub Token.isNameOrKw := fn(tok: Self): Bool {
+    tok.kind == TokenKind.Name or tok.kind == TokenKind.Keyword
+};
+
+pub Token.isEof := fn(tok: Self): Bool {
+    tok.kind == TokenKind.EOF
+};
+
+/** Stateful single-pass lexical scanner for Lite source text. */
+pub Lexer := record {
+    source: String;
+    size: Int;
+    pos: Int;
+    line: Int;
+    lineStart: Int;
+    pendingFirstComment: Int;
+    pendingCommentCount: Int;
+    tokens: List<Token>;
+    comments: List<Comment>;
+    bracketStack: List<(tokenId: TokenId, opener: String)>;
+};
+
+pub newLexer := fn(source: String): Lexer {
+    Lexer {
+        source = source,
+        size = source.length(),
+        pos = 0,
+        line = 1,
+        lineStart = 0,
+        pendingFirstComment = -1,
+        pendingCommentCount = 0,
+        tokens = [],
+        comments = [],
+        bracketStack = []
+    }
+};
+
+Lexer.atEnd := fn(lx: Self): Bool {
+    lx.pos >= lx.size
+};
+
+Lexer.column := fn(lx: Self): Int {
+    lx.pos - lx.lineStart + 1
+};
+
+Lexer.advanceLineSpan := fn(lx: mut Self, startOff: ByteOffset, endOff: ByteOffset): Unit {
+    var scan := startOff;
+    loop scan < endOff {
+        if lx.source.at(scan) == "\n" {
+            lx.line = lx.line + 1;
+            lx.lineStart = scan + 1;
+        }
+        scan = scan + 1;
+    }
+};
+
+Lexer.emitComment := fn(lx: mut Self, kind: CommentKind, text: String, startOff: ByteOffset, endOff: ByteOffset, startLn: Int, startCol: Int): Unit {
+    cIdx := lx.comments.length();
+    if lx.pendingCommentCount == 0 { lx.pendingFirstComment = cIdx; }
+    lx.pendingCommentCount = lx.pendingCommentCount + 1;
+    mut lx.comments.pushBack(Comment {
+        kind = kind,
+        text = text,
+        offset = startOff,
+        endOffset = endOff,
+        line = startLn,
+        column = startCol,
+        attachedToken = lx.tokens.length()
+    });
+};
+
+Lexer.emitToken := fn(lx: mut Self, kind: TokenKind, text: String, rawText: String, startOff: ByteOffset, endOff: ByteOffset, startLn: Int, startCol: Int, matchTokenId: TokenId): TokenId {
+    id: TokenId = lx.tokens.length();
+    mut lx.tokens.pushBack(Token {
+        kind = kind,
+        text = text,
+        rawText = rawText,
+        offset = startOff,
+        endOffset = endOff,
+        line = startLn,
+        column = startCol,
+        matchTokenId = matchTokenId,
+        firstComment = lx.pendingFirstComment,
+        commentCount = lx.pendingCommentCount
+    });
+    lx.pendingFirstComment = -1;
+    lx.pendingCommentCount = 0;
+    id
+};
+
+Lexer.fail := fn(lx: Self, msg: String, off: ByteOffset, ln: Int, col: Int): LexResult {
+    LexResult { ok = false, error = msg, errorPos = makeSourcePos(off, ln, col), tokens = lx.tokens, comments = lx.comments }
+};
+
 /** Complete single-pass tokenization result. */
 pub LexResult := record {
     ok: Bool;
@@ -119,10 +229,6 @@ pub LexResult := record {
     errorPos: SourcePos;
     tokens: List<Token>;
     comments: List<Comment>;
-};
-
-makeLexError := fn(msg: String, off: ByteOffset, ln: Int, col: Int, tokens: List<Token>, comments: List<Comment>): LexResult {
-    LexResult { ok = false, error = msg, errorPos = makeSourcePos(off, ln, col), tokens = tokens, comments = comments }
 };
 
 isWhitespaceChar := fn(ch: String): Bool {
@@ -396,218 +502,145 @@ matchingCloser := fn(openSym: String): String {
     else { "]" }
 };
 
-/** Tokenizes `source` in a single pass with attached comments and pre-matched bracket indices. */
-pub tokenize := fn(source: String): LexResult {
-    size := source.length();
-    mut tokens: List<Token> = [];
-    mut comments: List<Comment> = [];
-    mut bracketStack: List<(tokenId: TokenId, opener: String)> = [];
-
-    var pos := 0;
-    var line := 1;
-    var lineStart := 0;
-    var pendingFirstComment := -1;
-    var pendingCommentCount := 0;
-
-    loop pos < size {
-        ch := source.at(pos);
-        col := pos - lineStart + 1;
+/** Runs single-pass tokenization on `lx` with attached comments and pre-matched bracket indices. */
+pub Lexer.tokenize := fn(lx: mut Self): LexResult {
+    loop not lx.atEnd() {
+        ch := lx.source.at(lx.pos);
+        col := lx.column();
 
         /* 1. Whitespace */
         if isWhitespaceChar(ch) {
             if ch == "\n" {
-                line = line + 1;
-                lineStart = pos + 1;
+                lx.line = lx.line + 1;
+                lx.lineStart = lx.pos + 1;
             }
-            pos = pos + 1;
-        } else if ch == "/" and source.startsWithAt(pos, "//") {
+            lx.pos = lx.pos + 1;
+        } else if ch == "/" and lx.source.startsWithAt(lx.pos, "//") {
             /* 2. Line comment `// ...` */
-            startPos := pos;
-            startLine := line;
+            startPos := lx.pos;
+            startLine := lx.line;
             startCol := col;
-            var cur := pos + 2;
-            loop cur < size and source.at(cur) =!= "\n" and source.at(cur) =!= "\r" {
+            var cur := lx.pos + 2;
+            loop cur < lx.size and lx.source.at(cur) =!= "\n" and lx.source.at(cur) =!= "\r" {
                 cur = cur + 1;
             }
-            cIdx := comments.length();
-            if pendingCommentCount == 0 { pendingFirstComment = cIdx; }
-            pendingCommentCount = pendingCommentCount + 1;
-            mut comments.pushBack(Comment {
-                kind = CommentKind.Line,
-                text = source.slice(startPos, cur),
-                offset = startPos,
-                endOffset = cur,
-                line = startLine,
-                column = startCol,
-                attachedToken = tokens.length()
-            });
-            pos = cur;
-        } else if ch == "/" and source.startsWithAt(pos, "/*") {
+            mut lx.emitComment(CommentKind.Line, lx.source.slice(startPos, cur), startPos, cur, startLine, startCol);
+            lx.pos = cur;
+        } else if ch == "/" and lx.source.startsWithAt(lx.pos, "/*") {
             /* 3. Nested / doc / raw block comments */
-            startPos := pos;
-            startLine := line;
+            startPos := lx.pos;
+            startLine := lx.line;
             startCol := col;
-            bRes := skipBlockCommentBody(source, pos);
+            bRes := skipBlockCommentBody(lx.source, lx.pos);
             if not bRes.ok {
-                return makeLexError(bRes.errorMsg, startPos, startLine, startCol, tokens, comments);
+                return lx.fail(bRes.errorMsg, startPos, startLine, startCol);
             }
             endPos := bRes.endPos;
             cKind: CommentKind = if bRes.isRaw {
                 CommentKind.Raw
-            } else if endPos - startPos >= 5 and source.startsWithAt(startPos, "/**") and not source.startsWithAt(startPos, "/**/") {
+            } else if endPos - startPos >= 5 and lx.source.startsWithAt(startPos, "/**") and not lx.source.startsWithAt(startPos, "/**/") {
                 CommentKind.Doc
             } else {
                 CommentKind.Block
             };
-            cIdx := comments.length();
-            if pendingCommentCount == 0 { pendingFirstComment = cIdx; }
-            pendingCommentCount = pendingCommentCount + 1;
-            mut comments.pushBack(Comment {
-                kind = cKind,
-                text = source.slice(startPos, endPos),
-                offset = startPos,
-                endOffset = endPos,
-                line = startLine,
-                column = startCol,
-                attachedToken = tokens.length()
-            });
-            var scan := startPos;
-            loop scan < endPos {
-                if source.at(scan) == "\n" {
-                    line = line + 1;
-                    lineStart = scan + 1;
-                }
-                scan = scan + 1;
-            }
-            pos = endPos;
+            mut lx.emitComment(cKind, lx.source.slice(startPos, endPos), startPos, endPos, startLine, startCol);
+            mut lx.advanceLineSpan(startPos, endPos);
+            lx.pos = endPos;
         } else if ch == "\"" {
             /* 4. String literals */
-            startPos := pos;
-            startLine := line;
+            startPos := lx.pos;
+            startLine := lx.line;
             startCol := col;
-            sRes := scanStringToken(source, startPos, startLine, startCol);
+            sRes := scanStringToken(lx.source, startPos, startLine, startCol);
             if not sRes.ok {
-                return makeLexError(sRes.errMsg, sRes.errOff, sRes.errLn, sRes.errCol, tokens, comments);
+                return lx.fail(sRes.errMsg, sRes.errOff, sRes.errLn, sRes.errCol);
             }
             endPos := sRes.endPos;
-            rawTxt := source.slice(startPos, endPos);
-            mut tokens.pushBack(Token {
-                kind = TokenKind.String,
-                text = sRes.text,
-                rawText = rawTxt,
-                offset = startPos,
-                endOffset = endPos,
-                line = startLine,
-                column = startCol,
-                matchTokenId = NO_TOKEN_ID,
-                firstComment = pendingFirstComment,
-                commentCount = pendingCommentCount
-            });
-            pendingFirstComment = -1;
-            pendingCommentCount = 0;
-            var scan := startPos;
-            loop scan < endPos {
-                if source.at(scan) == "\n" {
-                    line = line + 1;
-                    lineStart = scan + 1;
-                }
-                scan = scan + 1;
-            }
-            pos = endPos;
+            rawTxt := lx.source.slice(startPos, endPos);
+            _tid := mut lx.emitToken(TokenKind.String, sRes.text, rawTxt, startPos, endPos, startLine, startCol, NO_TOKEN_ID);
+            mut lx.advanceLineSpan(startPos, endPos);
+            lx.pos = endPos;
         } else if ch.isDigit() {
             /* 5. Numeric literals: 0x/0b/0o, decimal, floats, exponents, underscores */
-            startPos := pos;
-            startLine := line;
+            startPos := lx.pos;
+            startLine := lx.line;
             startCol := col;
-            var cursor := pos;
+            var cursor := lx.pos;
             var isFloat := false;
 
-            if ch == "0" and cursor + 1 < size and (source.at(cursor + 1) == "x" or source.at(cursor + 1) == "X") {
+            if ch == "0" and cursor + 1 < lx.size and (lx.source.at(cursor + 1) == "x" or lx.source.at(cursor + 1) == "X") {
                 cursor = cursor + 2;
                 var digits := 0;
-                loop cursor < size and (isHexDigit(source.at(cursor)) or source.at(cursor) == "_") {
-                    if source.at(cursor) =!= "_" { digits = digits + 1; }
+                loop cursor < lx.size and (isHexDigit(lx.source.at(cursor)) or lx.source.at(cursor) == "_") {
+                    if lx.source.at(cursor) =!= "_" { digits = digits + 1; }
                     cursor = cursor + 1;
                 }
                 if digits == 0 {
-                    return makeLexError("expected hexadecimal digits after 0x", startPos, startLine, startCol, tokens, comments);
+                    return lx.fail("expected hexadecimal digits after 0x", startPos, startLine, startCol);
                 }
-            } else if ch == "0" and cursor + 1 < size and (source.at(cursor + 1) == "b" or source.at(cursor + 1) == "B") {
+            } else if ch == "0" and cursor + 1 < lx.size and (lx.source.at(cursor + 1) == "b" or lx.source.at(cursor + 1) == "B") {
                 cursor = cursor + 2;
                 var digits := 0;
-                loop cursor < size and (isBinDigit(source.at(cursor)) or source.at(cursor) == "_") {
-                    if source.at(cursor) =!= "_" { digits = digits + 1; }
+                loop cursor < lx.size and (isBinDigit(lx.source.at(cursor)) or lx.source.at(cursor) == "_") {
+                    if lx.source.at(cursor) =!= "_" { digits = digits + 1; }
                     cursor = cursor + 1;
                 }
                 if digits == 0 {
-                    return makeLexError("expected binary digits after 0b", startPos, startLine, startCol, tokens, comments);
+                    return lx.fail("expected binary digits after 0b", startPos, startLine, startCol);
                 }
-            } else if ch == "0" and cursor + 1 < size and (source.at(cursor + 1) == "o" or source.at(cursor + 1) == "O") {
+            } else if ch == "0" and cursor + 1 < lx.size and (lx.source.at(cursor + 1) == "o" or lx.source.at(cursor + 1) == "O") {
                 cursor = cursor + 2;
                 var digits := 0;
-                loop cursor < size and (isOctDigit(source.at(cursor)) or source.at(cursor) == "_") {
-                    if source.at(cursor) =!= "_" { digits = digits + 1; }
+                loop cursor < lx.size and (isOctDigit(lx.source.at(cursor)) or lx.source.at(cursor) == "_") {
+                    if lx.source.at(cursor) =!= "_" { digits = digits + 1; }
                     cursor = cursor + 1;
                 }
                 if digits == 0 {
-                    return makeLexError("expected octal digits after 0o", startPos, startLine, startCol, tokens, comments);
+                    return lx.fail("expected octal digits after 0o", startPos, startLine, startCol);
                 }
             } else {
-                loop cursor < size and (source.at(cursor).isDigit() or source.at(cursor) == "_") {
+                loop cursor < lx.size and (lx.source.at(cursor).isDigit() or lx.source.at(cursor) == "_") {
                     cursor = cursor + 1;
                 }
                 /* Consume decimal fraction only when '.' is followed by a digit (avoids 0..10 and tuple.0). */
-                if cursor + 1 < size and source.at(cursor) == "." and source.at(cursor + 1).isDigit() {
+                if cursor + 1 < lx.size and lx.source.at(cursor) == "." and lx.source.at(cursor + 1).isDigit() {
                     isFloat = true;
                     cursor = cursor + 1;
-                    loop cursor < size and (source.at(cursor).isDigit() or source.at(cursor) == "_") {
+                    loop cursor < lx.size and (lx.source.at(cursor).isDigit() or lx.source.at(cursor) == "_") {
                         cursor = cursor + 1;
                     }
                 }
-                if cursor < size and (source.at(cursor) == "e" or source.at(cursor) == "E") {
+                if cursor < lx.size and (lx.source.at(cursor) == "e" or lx.source.at(cursor) == "E") {
                     isFloat = true;
                     expPos := cursor;
                     cursor = cursor + 1;
-                    if cursor < size and (source.at(cursor) == "+" or source.at(cursor) == "-") {
+                    if cursor < lx.size and (lx.source.at(cursor) == "+" or lx.source.at(cursor) == "-") {
                         cursor = cursor + 1;
                     }
                     var expDigits := 0;
-                    loop cursor < size and (source.at(cursor).isDigit() or source.at(cursor) == "_") {
-                        if source.at(cursor) =!= "_" { expDigits = expDigits + 1; }
+                    loop cursor < lx.size and (lx.source.at(cursor).isDigit() or lx.source.at(cursor) == "_") {
+                        if lx.source.at(cursor) =!= "_" { expDigits = expDigits + 1; }
                         cursor = cursor + 1;
                     }
                     if expDigits == 0 {
-                        return makeLexError("expected exponent digits", expPos, startLine, expPos - lineStart + 1, tokens, comments);
+                        return lx.fail("expected exponent digits", expPos, startLine, expPos - lx.lineStart + 1);
                     }
                 }
             }
 
-            rawNum := source.slice(startPos, cursor);
+            rawNum := lx.source.slice(startPos, cursor);
             cleanNum := stripUnderscores(rawNum);
             tokKind: TokenKind = if isFloat { TokenKind.Float } else { TokenKind.Int };
-            mut tokens.pushBack(Token {
-                kind = tokKind,
-                text = cleanNum,
-                rawText = rawNum,
-                offset = startPos,
-                endOffset = cursor,
-                line = startLine,
-                column = startCol,
-                matchTokenId = NO_TOKEN_ID,
-                firstComment = pendingFirstComment,
-                commentCount = pendingCommentCount
-            });
-            pendingFirstComment = -1;
-            pendingCommentCount = 0;
-            pos = cursor;
-        } else if ch.isNameStart() or (ch == "$" and pos + 1 < size and source.at(pos + 1).isNameStart()) {
+            _tid := mut lx.emitToken(tokKind, cleanNum, rawNum, startPos, cursor, startLine, startCol, NO_TOKEN_ID);
+            lx.pos = cursor;
+        } else if ch.isNameStart() or (ch == "$" and lx.pos + 1 < lx.size and lx.source.at(lx.pos + 1).isNameStart()) {
             /* 6. Identifiers, $intrinsic/$hook names, Bool literals, and Keywords */
-            startPos := pos;
-            startLine := line;
+            startPos := lx.pos;
+            startLine := lx.line;
             startCol := col;
-            nameCursor := if ch == "$" { pos + 1 } else { pos };
-            endPos := source.skipName(nameCursor);
-            word := source.slice(startPos, endPos);
+            nameCursor := if ch == "$" { lx.pos + 1 } else { lx.pos };
+            endPos := lx.source.skipName(nameCursor);
+            word := lx.source.slice(startPos, endPos);
             tokKind: TokenKind = if word == "true" or word == "false" {
                 TokenKind.Bool
             } else if isKeyword(word) {
@@ -615,39 +648,26 @@ pub tokenize := fn(source: String): LexResult {
             } else {
                 TokenKind.Name
             };
-            mut tokens.pushBack(Token {
-                kind = tokKind,
-                text = word,
-                rawText = word,
-                offset = startPos,
-                endOffset = endPos,
-                line = startLine,
-                column = startCol,
-                matchTokenId = NO_TOKEN_ID,
-                firstComment = pendingFirstComment,
-                commentCount = pendingCommentCount
-            });
-            pendingFirstComment = -1;
-            pendingCommentCount = 0;
-            pos = endPos;
+            _tid := mut lx.emitToken(tokKind, word, word, startPos, endPos, startLine, startCol, NO_TOKEN_ID);
+            lx.pos = endPos;
         } else {
             /* 7. Symbols & bracket pre-matching */
-            sym := readSymbol(source, pos);
+            sym := readSymbol(lx.source, lx.pos);
             if sym == "" {
-                return makeLexError("unexpected character '" + ch + "'", pos, line, col, tokens, comments);
+                return lx.fail("unexpected character '" + ch + "'", lx.pos, lx.line, col);
             }
-            tokenId: TokenId = tokens.length();
+            tokenId: TokenId = lx.tokens.length();
             var matchPartner: TokenId = NO_TOKEN_ID;
             if sym == "(" or sym == "{" or sym == "[" {
-                mut bracketStack.pushBack((tokenId = tokenId, opener = sym));
+                mut lx.bracketStack.pushBack((tokenId = tokenId, opener = sym));
             } else if sym == ")" or sym == "}" or sym == "]" {
-                if bracketStack.length() > 0 {
-                    top := bracketStack[bracketStack.length() - 1];
+                if lx.bracketStack.length() > 0 {
+                    top := lx.bracketStack[lx.bracketStack.length() - 1];
                     if matchingCloser(top.opener) == sym {
-                        _pop := mut bracketStack.popBack();
+                        _pop := mut lx.bracketStack.popBack();
                         matchPartner = top.tokenId;
-                        openTok := tokens[top.tokenId];
-                        mut tokens.setAt(top.tokenId, Token {
+                        openTok := lx.tokens[top.tokenId];
+                        mut lx.tokens.setAt(top.tokenId, Token {
                             kind = openTok.kind,
                             text = openTok.text,
                             rawText = openTok.rawText,
@@ -662,39 +682,21 @@ pub tokenize := fn(source: String): LexResult {
                     }
                 }
             }
-            endPos := pos + sym.length();
-            mut tokens.pushBack(Token {
-                kind = TokenKind.Symbol,
-                text = sym,
-                rawText = sym,
-                offset = pos,
-                endOffset = endPos,
-                line = line,
-                column = col,
-                matchTokenId = matchPartner,
-                firstComment = pendingFirstComment,
-                commentCount = pendingCommentCount
-            });
-            pendingFirstComment = -1;
-            pendingCommentCount = 0;
-            pos = endPos;
+            endPos := lx.pos + sym.length();
+            _tid := mut lx.emitToken(TokenKind.Symbol, sym, sym, lx.pos, endPos, lx.line, col, matchPartner);
+            lx.pos = endPos;
         }
     }
 
-    eofCol := size - lineStart + 1;
-    mut tokens.pushBack(Token {
-        kind = TokenKind.EOF,
-        text = "",
-        rawText = "",
-        offset = size,
-        endOffset = size,
-        line = line,
-        column = eofCol,
-        matchTokenId = NO_TOKEN_ID,
-        firstComment = pendingFirstComment,
-        commentCount = pendingCommentCount
-    });
-    LexResult { ok = true, error = "", errorPos = zeroSourcePos(), tokens = tokens, comments = comments }
+    eofCol := lx.size - lx.lineStart + 1;
+    _eofId := mut lx.emitToken(TokenKind.EOF, "", "", lx.size, lx.size, lx.line, eofCol, NO_TOKEN_ID);
+    LexResult { ok = true, error = "", errorPos = zeroSourcePos(), tokens = lx.tokens, comments = lx.comments }
+};
+
+/** Tokenizes `source` in a single pass with attached comments and pre-matched bracket indices. */
+pub tokenize := fn(source: String): LexResult {
+    var mut lx := newLexer(source);
+    mut lx.tokenize()
 };
 
 /** Escapes decoded token text for deterministic dumps. */

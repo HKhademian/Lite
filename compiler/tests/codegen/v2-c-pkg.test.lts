@@ -207,4 +207,62 @@ cliWit := runProc(nodeBin, [liteBin, "check", "--frontend=v2", "--emit=wit", app
 test.checkInt("cli --emit=wit exit: " + cliWit.stderr, 0, cliWit.status);
 test.check("cli --emit=wit has world", cliWit.stdout.contains("world module"));
 
+/* 4. Step 0.6.1: Nested-arena mut lvalue passes & scalar mutations in-place in C11 */
+nestedPath := path.join(wsDir, "nested_arena.lts");
+nestedSrc := [
+    "{ Unit } := import \"type/unit\";",
+    "{ Int } := import \"type/int\";",
+    "{ List } := import \"type/list\";",
+    "Arena := record {",
+    "    vals: List<Int>;",
+    "    count: Int;",
+    "    sum: Int;",
+    "};",
+    "pushArena := fn(a: mut Arena, v: Int): Int {",
+    "    mut a.vals.pushBack(v);",
+    "    a.count += 1;",
+    "    a.sum += v;",
+    "    a.count",
+    "};",
+    "Pass := record {",
+    "    m: Arena;",
+    "    pos: Int;",
+    "};",
+    "Pass.add := fn(p: mut Self, v: Int): Int {",
+    "    p.pos += 1;",
+    "    pushArena(mut p.m, v)",
+    "};",
+    "pub nestedArenaTest := fn(): Int #export(\"nestedArenaTest\") {",
+    "    var mut r := Pass { m = Arena { vals = [], count = 0, sum = 0 }, pos = 0 };",
+    "    c1 := mut r.add(42);",
+    "    c2 := mut r.add(99);",
+    "    out := r.m;",
+    "    c1 * 100000 + c2 * 10000 + out.vals.length() * 1000 + out.count * 100 + out.sum",
+    "};",
+    ""
+].join("\n");
+test.check("write nested_arena.lts", fs.writeText(nestedPath, nestedSrc).ok);
+var mut sessN := v2Check.newCheckSession(root);
+lmN := v2Lower.lowerProject(mut sessN, nestedPath, v2Lower.native64Profile(), true);
+test.check("lower nested_arena ok: " + lmN.error, lmN.ok);
+cN := v2EmitC.emitC(lmN, true);
+test.check("emitC nested_arena ok: " + cN.error, cN.ok);
+test.check("emitC nested_arena passes lvalue & without compound-literal copy", cN.code.contains("(&(lt_v_p->m))"));
+test.check("write nested_arena.h", fs.writeText(path.join(wsDir, "nested_arena.h"), cN.header).ok);
+test.check("write nested_arena_lib.c", fs.writeText(path.join(wsDir, "nested_arena_lib.c"), cN.code).ok);
+nestedMainC := path.join(wsDir, "nested_main.c");
+nestedMainBin := path.join(wsDir, "nested_main");
+test.check("write nested_main.c", fs.writeText(nestedMainC, [
+    "#include <stdio.h>",
+    "#include <stdint.h>",
+    "#include \"nested_arena.h\"",
+    "int main(void) { printf(\"%lld\\n\", (long long)nestedArenaTest()); return 0; }",
+    ""
+].join("\n")).ok);
+ccN := runProc(ccBin, ["-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", nestedMainC, path.join(wsDir, "nested_arena_lib.c"), "-lm", "-o", nestedMainBin], wsDir);
+test.checkInt("compile nested_arena C (" + ccN.stderr + ")", 0, ccN.status);
+runN := runProc(nestedMainBin, [], wsDir);
+test.checkInt("run nested_arena C (" + runN.stderr + ")", 0, runN.status);
+test.checkText("nested_arena C mutated scalar & list fields in-place", "122341", runN.stdout.trim());
+
 _rm := fs.remove(wsDir);
