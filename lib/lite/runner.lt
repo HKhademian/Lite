@@ -61,13 +61,13 @@ pub defaultPlayOptions := fn(): PlayOptions {
     }
 };
 
-/** Returns default `RunOptions` targeting TypeScript execution for `scriptPath`. */
+/** Returns default `RunOptions` targeting native C11 execution for `scriptPath`. */
 pub defaultRunOptions := fn(scriptPath: String): RunOptions {
     emptyOpts: List<String> = [];
     emptyArgs: List<String> = [];
     RunOptions {
         =scriptPath,
-        target = RunTarget.Ts,
+        target = RunTarget.C,
         compileOpts = emptyOpts,
         sanitize = false,
         debugPreset = false,
@@ -442,7 +442,7 @@ failRun := fn(status: Int, error: String, stderr: String): RunResult {
     RunResult { ok = false, =status, =error, =stderr }
 };
 
-/** Compiles and executes `opts.scriptPath` using TS or C, returning its exit status cleanly. */
+/** Compiles and executes `opts.scriptPath` using the native v2 C11 compiler, returning its exit status cleanly. */
 pub runScript := fn(opts: RunOptions): RunResult {
     if opts.scriptPath == "" {
         return failRun(2, "lite run: missing source .lts path", "");
@@ -453,10 +453,12 @@ pub runScript := fn(opts: RunOptions): RunResult {
     if fs.kind(opts.scriptPath) =!= fs.FILE_KIND_FILE {
         return failRun(2, "lite run: cannot read " + opts.scriptPath, "");
     }
+    if opts.target == RunTarget.Ts {
+        return failRun(2, "lite run: TypeScript target has been retired in Lite v2; use RunTarget.C", "");
+    }
 
-    targetName := if opts.target == RunTarget.C { "c" } else { "ts" };
     root := toolHost.findRepoRoot();
-    sel := toolHost.selectCompilerPath(root, targetName);
+    sel := toolHost.selectCompilerPath(root, "c");
     if not sel.ok {
         return failRun(1, "lite run: " + sel.error, "");
     }
@@ -491,12 +493,28 @@ pub runScript := fn(opts: RunOptions): RunResult {
         }
     }
 
-    mut compileArgs: List<String> = [sel.path];
+    base := path.baseName(opts.scriptPath);
+    baseNoExt := base.slice(0, base.length() - 4);
+    cArtifact := path.join(tempDir.path, baseNoExt + ".c");
+    mut compileArgs: List<String> = ["--emit=c"];
+    if root =!= "" {
+        mut compileArgs.pushBack("--root");
+        mut compileArgs.pushBack(root);
+    }
     loop opts.compileOpts as opt {
         mut compileArgs.pushBack(opt);
     }
     (mut compileArgs).pushBack(compileInput);
-    compiled := proc.run(toolHost.nodeExecPath(), compileArgs, "", emptyEnv, true, "");
+    mut compileArgs.pushBack("-o");
+    mut compileArgs.pushBack(cArtifact);
+
+    compiled := if sel.path.endsWith(".ts") or sel.path.endsWith(".js") {
+        mut nodeArgs: List<String> = [sel.path];
+        loop compileArgs as ca { mut nodeArgs.pushBack(ca); }
+        proc.run(toolHost.nodeExecPath(), nodeArgs, "", emptyEnv, true, "")
+    } else {
+        proc.run(sel.path, compileArgs, "", emptyEnv, true, "")
+    };
     if compiled.error =!= "" {
         fs.remove(tempDir.path);
         return failRun(1, "lite run: " + compiled.error, "");
@@ -511,97 +529,46 @@ pub runScript := fn(opts: RunOptions): RunResult {
         mut runEnv.pushBack("LITE_CANVAS_HEADLESS=1");
     }
 
-    base := path.baseName(opts.scriptPath);
-    baseNoExt := base.slice(0, base.length() - 4);
-    if opts.target == RunTarget.C {
-        cArtifact := path.join(tempDir.path, baseNoExt + ".c");
-        cWrite := fs.writeText(cArtifact, compiled.stdout);
-        if not cWrite.ok {
-            fs.remove(tempDir.path);
-            return failRun(1, "lite run: " + cWrite.error, "");
-        }
-        binPath := path.join(tempDir.path, baseNoExt);
-        mut ccArgs: List<String> = ["-std=c11", "-O1", cArtifact, "-o", binPath, "-lm"];
-        if opts.sanitize {
-            mut ccArgs.pushBack("-fsanitize=address,undefined");
-            mut ccArgs.pushBack("-DLITE_ALLOC_SYSTEM");
-            mut ccArgs.pushBack("-fno-omit-frame-pointer");
-            mut ccArgs.pushBack("-g");
-        } else if (if opts.explicitDebugSet { opts.explicitDebugVal } else { opts.debugPreset }) {
-            mut ccArgs.pushBack("-g");
-        }
-        if proc.platform() == "darwin" and compiled.stdout.contains("LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics") {
-            mut ccArgs.pushBack("-framework");
-            mut ccArgs.pushBack("Cocoa");
-            mut ccArgs.pushBack("-framework");
-            mut ccArgs.pushBack("CoreGraphics");
-        }
-        ccRes := proc.run("cc", ccArgs, tempDir.path, emptyEnv, true, "");
-        if ccRes.error =!= "" {
-            fs.remove(tempDir.path);
-            return failRun(1, "lite run: cc failed: " + ccRes.error, "");
-        }
-        if ccRes.status =!= 0 {
-            fs.remove(tempDir.path);
-            return failRun(ccRes.status, "", ccRes.stderr);
-        }
-        var cStatus := 0;
-        var cErr := "";
-        loop true {
-            cExecRes := proc.run(binPath, opts.scriptArgs, "", runEnv, false, "");
-            cStatus = cExecRes.status;
-            cErr = cExecRes.error;
-            if opts.play.enabled and cErr == "" and cStatus == 42 {
-                continue;
-            }
-            break;
-        }
+    cRead := fs.readText(cArtifact);
+    binPath := path.join(tempDir.path, baseNoExt);
+    mut ccArgs: List<String> = ["-std=c11", "-O1", cArtifact, "-o", binPath, "-lm"];
+    if opts.sanitize {
+        mut ccArgs.pushBack("-fsanitize=address,undefined");
+        mut ccArgs.pushBack("-DLITE_ALLOC_SYSTEM");
+        mut ccArgs.pushBack("-fno-omit-frame-pointer");
+        mut ccArgs.pushBack("-g");
+    } else if (if opts.explicitDebugSet { opts.explicitDebugVal } else { opts.debugPreset }) {
+        mut ccArgs.pushBack("-g");
+    }
+    if proc.platform() == "darwin" and cRead.ok and cRead.text.contains("LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics") {
+        mut ccArgs.pushBack("-framework");
+        mut ccArgs.pushBack("Cocoa");
+        mut ccArgs.pushBack("-framework");
+        mut ccArgs.pushBack("CoreGraphics");
+    }
+    ccRes := proc.run("cc", ccArgs, tempDir.path, emptyEnv, true, "");
+    if ccRes.error =!= "" {
         fs.remove(tempDir.path);
-        if cErr =!= "" {
-            return failRun(1, "lite run: " + cErr, "");
-        }
-        return RunResult { ok = cStatus == 0, status = cStatus, error = "", stderr = "" };
+        return failRun(1, "lite run: cc failed: " + ccRes.error, "");
     }
-
-    artifact := path.join(tempDir.path, baseNoExt + ".ts");
-    writeRes := fs.writeText(artifact, compiled.stdout);
-    if not writeRes.ok {
+    if ccRes.status =!= 0 {
         fs.remove(tempDir.path);
-        return failRun(1, "lite run: " + writeRes.error, "");
+        return failRun(ccRes.status, "", ccRes.stderr);
     }
-
-    runnerPath := path.join(tempDir.path, "runner.ts");
-    runnerCode :=
-    "import { writeSync } from 'node:fs';\n" +
-    "import { main } from './" + baseNoExt + ".ts';\n" +
-    "process.argv = [process.execPath, process.argv[1]!, ...process.argv.slice(2)];\n" +
-    "const out = main((text: string): void => { writeSync(1, text); });\n" +
-    "if (typeof out === 'string' && out.length > 0) writeSync(1, out);\n";
-    runWr := fs.writeText(runnerPath, runnerCode);
-    if not runWr.ok {
-        fs.remove(tempDir.path);
-        return failRun(1, "lite run: " + runWr.error, "");
-    }
-
-    mut entryArgs: List<String> = [runnerPath];
-    loop opts.scriptArgs as arg {
-        mut entryArgs.pushBack(arg);
-    }
-    var tsStatus := 0;
-    var tsErr := "";
+    var cStatus := 0;
+    var cErr := "";
     loop true {
-        execRes := proc.run(toolHost.nodeExecPath(), entryArgs, "", runEnv, false, "");
-        tsStatus = execRes.status;
-        tsErr = execRes.error;
-        if opts.play.enabled and tsErr == "" and tsStatus == 42 {
+        cExecRes := proc.run(binPath, opts.scriptArgs, "", runEnv, false, "");
+        cStatus = cExecRes.status;
+        cErr = cExecRes.error;
+        if opts.play.enabled and cErr == "" and cStatus == 42 {
             continue;
         }
         break;
     }
     fs.remove(tempDir.path);
-
-    if tsErr =!= "" {
-        return failRun(1, "lite run: " + tsErr, "");
+    if cErr =!= "" {
+        return failRun(1, "lite run: " + cErr, "");
     }
-    RunResult { ok = tsStatus == 0, status = tsStatus, error = "", stderr = "" }
+    RunResult { ok = cStatus == 0, status = cStatus, error = "", stderr = "" }
 };

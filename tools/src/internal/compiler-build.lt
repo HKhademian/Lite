@@ -1,4 +1,4 @@
-/** Native Lite compiler selector and cache builder under `dist/compiler-cache/`. */
+/** Native Lite v2 compiler selector and cache builder under `dist/compiler-cache/`. */
 
 fs := import "core/file";
 proc := import "core/process";
@@ -8,12 +8,10 @@ text := import "type/string";
 list := import "type/list";
 path := import "core/path";
 json := import "data/json";
-pkgLookup := import "lite/compiler/package-lookup";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
-{ Map } := import "type/map";
 _fmt := import "type/formattable";
 
 /** Result returned by `buildCompiler`. */
@@ -32,58 +30,23 @@ sha256Text := fn(value: String): String {
     crypto.sha256Bytes(value.utf8Encode())
 };
 
-isLowerHex64 := fn(value: String): Bool {
-    if value.length() =!= 64 { return false; }
-    loop 0..64 as i {
-        if "0123456789abcdef".indexOf(value.at(i), 0) < 0 {
-            return false;
-        }
-    }
-    true
+failBuild := fn(message: String): CompilerBuildResult {
+    CompilerBuildResult { ok = false, path = "", sourceSha256 = "", artifactSha256 = "", builderSha256 = "", cached = false, jsonText = "", error = message }
 };
 
-isSafeRelPath := fn(relPath: String): Bool {
-    if relPath == "" or relPath.startsWithAt(0, "/") or relPath.startsWithAt(0, "../") {
-        return false;
-    }
-    if relPath.indexOf("\\", 0) >= 0 or relPath.indexOf("/../", 0) >= 0 {
-        return false;
-    }
-    not relPath.endsWith("/..")
+isAsciiAlpha := fn(ch: String): Bool {
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".indexOf(ch, 0) >= 0
 };
 
-resolveEdgeImportPath := fn(rootDir: String, importerAbs: String, spec: String): String {
-    if spec == "$preload" {
-        return pkgLookup.findPackagePreloadPath(importerAbs, rootDir);
-    }
-    if spec == "$context" {
-        return pkgLookup.findPackageContextPath(importerAbs, path.parentDir(importerAbs), rootDir);
-    }
-    sourceSpec := if spec.endsWith(".lts") { spec } else { spec + ".lt" };
-    if sourceSpec.startsWithAt(0, "/") {
-        return path.normalize(sourceSpec);
-    }
-    if sourceSpec.startsWithAt(0, "./") or sourceSpec.startsWithAt(0, "../") {
-        return path.resolve(path.parentDir(importerAbs), sourceSpec);
-    }
-    path.resolve(rootDir, "lib/" + sourceSpec)
-};
-
-sameRealPath := fn(leftPath: String, rightPath: String): Bool {
-    lp := fs.realPath(leftPath);
-    rp := fs.realPath(rightPath);
-    if not lp.ok or not rp.ok { return false; }
-    lp.path == rp.path
-};
-
+/** Formats compact JSON response matching `CompilerBuild`. */
 formatBuildJson := fn(
-target: String,
-artifactPath: String,
-sourceSha256: String,
-artifactSha256: String,
-builderSha256: String,
-depsCompact: List<String>,
-cached: Bool
+    target: String,
+    artifactPath: String,
+    sourceSha256: String,
+    artifactSha256: String,
+    builderSha256: String,
+    depsQuoted: List<String>,
+    cached: Bool
 ): String {
     "{\n"
     + "  \"target\": " + json.quoteString(target) + ",\n"
@@ -91,130 +54,127 @@ cached: Bool
     + "  \"sourceSha256\": " + json.quoteString(sourceSha256) + ",\n"
     + "  \"artifactSha256\": " + json.quoteString(artifactSha256) + ",\n"
     + "  \"builderSha256\": " + json.quoteString(builderSha256) + ",\n"
-    + "  \"dependencies\": [" + depsCompact.join(", ") + "],\n"
+    + "  \"dependencies\": [" + depsQuoted.join(", ") + "],\n"
     + "  \"cached\": " + (if cached { "true" } else { "false" }) + "\n"
     + "}"
 };
 
-failBuild := fn(message: String): CompilerBuildResult {
-    CompilerBuildResult { ok = false, path = "", sourceSha256 = "", artifactSha256 = "", builderSha256 = "", cached = false, jsonText = "", error = message }
+/** Computes deterministic `v2SourceSha256` and quoted dependency paths over `lib/lite/compiler/v2` sources. */
+computeV2SourceInfo := fn(rootDir: String): (ok: Bool, sourceSha256: String, depsQuoted: List<String>, error: String) {
+    v2Dir := path.join(rootDir, "lib/lite/compiler/v2");
+    rawNames := fs.listDir(v2Dir);
+    mut v2Names: List<String> = [];
+    loop rawNames as name {
+        if name.endsWith(".lt") or name.endsWith(".lts") {
+            full := path.join(v2Dir, name);
+            if fs.kind(full) == fs.FILE_KIND_FILE {
+                mut v2Names.pushBack(name);
+            }
+        }
+    }
+    if v2Names.length() == 0 {
+        mut emptyDeps: List<String> = [];
+        return (ok = false, sourceSha256 = "", depsQuoted = emptyDeps, error = "missing lib/lite/compiler/v2 sources");
+    }
+    sortedNames := v2Names.sort();
+    var buf := "";
+    mut depsQuoted: List<String> = [];
+    loop sortedNames as name {
+        rel := "lib/lite/compiler/v2/" + name;
+        h := crypto.sha256File(path.join(v2Dir, name));
+        if not h.ok {
+            mut emptyDeps: List<String> = [];
+            return (ok = false, sourceSha256 = "", depsQuoted = emptyDeps, error = "cannot hash " + rel + ": " + h.error);
+        }
+        buf = buf + rel + ":" + h.hex + "\n";
+        mut depsQuoted.pushBack(json.quoteString(rel));
+    }
+    (ok = true, sourceSha256 = sha256Text(buf), =depsQuoted, error = "")
 };
 
-readSeed := fn(rootDir: String): (
-ok: Bool,
-artifact: String,
-igniterSha256: String,
-sourceSha256: String,
-artifactSha256: String,
-seedPath: String,
-error: String
+/** Reads v2 bootstrap provenance from `compiler/bootstrap/seed.ts`. */
+readSeedV2 := fn(rootDir: String): (
+    ok: Bool, sourceSha256: String, cArtifactSha256: String, wasmArtifactSha256: String, error: String
 ) {
-    seedMetaPath := path.join(rootDir, "compiler/bootstrap/seed.ts");
-    metaRead := fs.readText(seedMetaPath);
+    seedPath := path.join(rootDir, "compiler/bootstrap/seed.ts");
+    metaRead := fs.readText(seedPath);
     if not metaRead.ok {
-        return (ok = false, artifact = "", igniterSha256 = "", sourceSha256 = "", artifactSha256 = "", seedPath = "", error = metaRead.error);
+        return (ok = false, sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = metaRead.error);
     }
     brace := metaRead.text.indexOf("{", 0);
     if brace < 0 {
-        return (ok = false, artifact = "", igniterSha256 = "", sourceSha256 = "", artifactSha256 = "", seedPath = "", error = "invalid compiler/bootstrap/seed.ts object");
+        return (ok = false, sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "invalid compiler/bootstrap/seed.ts object");
     }
-    artField := json.readFieldString(metaRead.text, brace, "artifact");
-    ignField := json.readFieldString(metaRead.text, brace, "igniterSha256");
     srcField := json.readFieldString(metaRead.text, brace, "sourceSha256");
-    shaField := json.readFieldString(metaRead.text, brace, "artifactSha256");
-    if not artField.found or not artField.ok or not ignField.found or not ignField.ok or not srcField.found or not srcField.ok or not shaField.found or not shaField.ok {
-        return (ok = false, artifact = "", igniterSha256 = "", sourceSha256 = "", artifactSha256 = "", seedPath = "", error = "incomplete compiler/bootstrap/seed.ts metadata");
+    cField := json.readFieldString(metaRead.text, brace, "cArtifactSha256");
+    wField := json.readFieldString(metaRead.text, brace, "wasmArtifactSha256");
+    if not srcField.found or not srcField.ok or not cField.found or not cField.ok or not wField.found or not wField.ok {
+        return (ok = false, sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "incomplete compiler/bootstrap/seed.ts v2 metadata");
     }
-    seedPath := path.join(rootDir, "compiler/bootstrap/" + artField.value);
-    seedHash := crypto.sha256File(seedPath);
-    if not seedHash.ok or seedHash.hex =!= ignField.value {
-        return (ok = false, artifact = "", igniterSha256 = "", sourceSha256 = "", artifactSha256 = "", seedPath = "", error = "selected TS bootstrap seed hash mismatch");
+    cSeedPath := path.join(rootDir, "compiler/bootstrap/compiler.c");
+    cHash := crypto.sha256File(cSeedPath);
+    if not cHash.ok or cHash.hex =!= cField.value {
+        return (ok = false, sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "selected C11 bootstrap seed hash mismatch");
     }
-    (ok = true, artifact = artField.value, igniterSha256 = ignField.value, sourceSha256 = srcField.value, artifactSha256 = shaField.value, seedPath = seedPath, error = "")
+    wSeedPath := path.join(rootDir, "compiler/bootstrap/compiler.wasm");
+    wHash := crypto.sha256File(wSeedPath);
+    if not wHash.ok or wHash.hex =!= wField.value {
+        return (ok = false, sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "selected WASM bootstrap seed hash mismatch");
+    }
+    (ok = true, sourceSha256 = srcField.value, cArtifactSha256 = cField.value, wasmArtifactSha256 = wField.value, error = "")
 };
 
-ensureDistSeedCompiler := fn(rootDir: String, seedPath: String, sourcePath: String, sourceName: String, expectedSha: String): (ok: Bool, path: String, error: String) {
-    distBootDir := path.join(rootDir, "dist/bootstrap");
-    distCompilerPath := path.join(distBootDir, "compiler.ts");
-    if fs.kind(distCompilerPath) == fs.FILE_KIND_FILE {
-        h := crypto.sha256File(distCompilerPath);
-        if h.ok and h.hex == expectedSha {
-            return (ok = true, path = distCompilerPath, error = "");
+/** Ensures `dist/bootstrap/litec` is compiled from `compiler/bootstrap/compiler.c` and matches `expectedCSha`. */
+ensureDistBootLitec := fn(rootDir: String, expectedCSha: String): (ok: Bool, path: String, error: String) {
+    bootDir := path.join(rootDir, "dist/bootstrap");
+    mk := fs.makeDir(bootDir);
+    if not mk.ok { return (ok = false, path = "", error = mk.error); }
+
+    ccEnv := proc.envGet("CC");
+    ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+    binPath := path.join(bootDir, "litec");
+    provPath := path.join(bootDir, "litec.provenance.json");
+    if fs.kind(binPath) == fs.FILE_KIND_FILE and fs.kind(provPath) == fs.FILE_KIND_FILE {
+        pRead := fs.readText(provPath);
+        if pRead.ok and json.validate(pRead.text).ok {
+            cF := json.readFieldString(pRead.text, 0, "compilerCSha256");
+            ccF := json.readFieldString(pRead.text, 0, "cc");
+            aF := json.readFieldString(pRead.text, 0, "artifactSha256");
+            if cF.found and cF.value == expectedCSha and ccF.found and ccF.value == ccCmd and aF.found and aF.ok {
+                diskH := crypto.sha256File(binPath);
+                if diskH.ok and diskH.hex == aF.value {
+                    return (ok = true, path = binPath, error = "");
+                }
+            }
         }
     }
-    tmpRes := fs.makeTempDir("lite-seed-comp-");
+
+    seedC := path.join(rootDir, "compiler/bootstrap/compiler.c");
+    tmpRes := fs.makeTempDir("lite-boot-c-");
     if not tmpRes.ok { return (ok = false, path = "", error = tmpRes.error); }
-    work := tmpRes.path;
-    outPath := path.join(work, "compiler.ts");
-    errPath := path.join(work, "compiler.stderr");
-    rootBytes := fs.readBytes(sourcePath);
-    compArgs: List<String> = [seedPath, "--compile", "--stdin", "--name", sourceName, "--root", sourcePath, "-O3"];
+    tmpBin := path.join(tmpRes.path, "litec");
     emptyEnv: List<String> = [];
-    runRes := proc.runBytes(project.nodeExecPath(), compArgs, rootDir, emptyEnv, 0, rootBytes, outPath, errPath);
-    if runRes.error =!= "" {
-        _rm := fs.remove(work);
-        return (ok = false, path = "", error = runRes.error);
+    ccRes := proc.run(ccCmd, ["-std=c11", "-O1", seedC, "-o", tmpBin, "-lm"], rootDir, emptyEnv, true, "");
+    if ccRes.error =!= "" or ccRes.status =!= 0 {
+        _rm := fs.remove(tmpRes.path);
+        detail := if ccRes.error =!= "" { ccRes.error } else { ccRes.stderr.trim() };
+        return (ok = false, path = "", error = "cannot compile dist/bootstrap/litec: " + detail);
     }
-    errRead := fs.readText(errPath);
-    errText := if errRead.ok { errRead.text } else { "" };
-    if runRes.status =!= 0 or errText =!= "" {
-        _rm := fs.remove(work);
-        return (ok = false, path = "", error = "bootstrap igniter cannot emit compiler source (" + errText.trim() + ")");
-    }
-    outHash := crypto.sha256File(outPath);
-    if not outHash.ok or outHash.hex =!= expectedSha {
-        _rm := fs.remove(work);
-        return (ok = false, path = "", error = "selected TS bootstrap seed does not reproduce its recorded source graph");
-    }
-    mk := fs.makeDir(distBootDir);
-    if not mk.ok {
-        _rm := fs.remove(work);
-        return (ok = false, path = "", error = mk.error);
-    }
-    cp := fs.copy(outPath, distCompilerPath);
-    _rm := fs.remove(work);
+    cp := fs.copy(tmpBin, binPath);
+    _rm := fs.remove(tmpRes.path);
     if not cp.ok { return (ok = false, path = "", error = cp.error); }
-    (ok = true, path = distCompilerPath, error = "")
-};
-
-readManifestSource := fn(rootDir: String, target: String): (
-ok: Bool,
-sourcePath: String,
-sourceName: String,
-error: String
-) {
-    manifestPath := path.join(rootDir, "compiler/manifests/" + target + ".json");
-    mRead := fs.readText(manifestPath);
-    if not mRead.ok {
-        return (ok = false, sourcePath = "", sourceName = "", error = mRead.error);
+    if proc.platform() =!= "win32" {
+        _ch := proc.run("chmod", ["+x", binPath], "", emptyEnv, true, "");
     }
-    mSpan := json.valueSpan(mRead.text, 0);
-    if not mSpan.ok or not mRead.text.startsWithAt(mSpan.start, "{") {
-        return (ok = false, sourcePath = "", sourceName = "", error = manifestPath + ": invalid manifest JSON");
-    }
-    mTarget := json.readFieldString(mRead.text, mSpan.start, "target");
-    filesField := json.findField(mRead.text, mSpan.start, "files");
-    if not mTarget.found or not mTarget.ok or mTarget.value =!= target or not filesField.found {
-        return (ok = false, sourcePath = "", sourceName = "", error = manifestPath + ": invalid compiler manifest target");
-    }
-    offsets := json.arrayOffsets(mRead.text, filesField.valuePos);
-    if offsets.length() =!= 1 {
-        return (ok = false, sourcePath = "", sourceName = "", error = manifestPath + ": compiler source graph requires one " + target + " root");
-    }
-    firstFile := json.readStringAt(mRead.text, offsets[0]);
-    if not firstFile.ok or firstFile.value == "" or firstFile.value.startsWithAt(0, "/") {
-        return (ok = false, sourcePath = "", sourceName = "", error = manifestPath + ": invalid manifest file path");
-    }
-    resolved := path.resolve(path.parentDir(manifestPath), firstFile.value);
-    rp := fs.realPath(resolved);
-    if not rp.ok {
-        return (ok = false, sourcePath = "", sourceName = "", error = rp.error);
-    }
-    (ok = true, sourcePath = rp.path, sourceName = path.relative(rootDir, rp.path), error = "")
-};
-
-isAsciiAlpha := fn(ch: String): Bool {
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".indexOf(ch, 0) >= 0
+    artH := crypto.sha256File(binPath);
+    if not artH.ok { return (ok = false, path = "", error = artH.error); }
+    provBody := "{\n"
+    + "  \"compilerCSha256\": " + json.quoteString(expectedCSha) + ",\n"
+    + "  \"cc\": " + json.quoteString(ccCmd) + ",\n"
+    + "  \"artifactSha256\": " + json.quoteString(artH.hex) + "\n"
+    + "}\n";
+    _wr := fs.writeText(provPath, provBody);
+    (ok = true, path = binPath, error = "")
 };
 
 /** Validates a compiler manifest JSON file strictly without assembling or reading its source files. */
@@ -241,8 +201,8 @@ pub validateManifestFile := fn(manifestPathRaw: String): (ok: Bool, target: Stri
     }
     tField := json.findField(raw, span.start, "target");
     tRes := if tField.found { json.readStringAt(raw, tField.valuePos) } else { json.JsonString { ok = false, value = "", next = 0, error = "" } };
-    if not tRes.ok or (tRes.value =!= "ts" and tRes.value =!= "c") {
-        return (ok = false, target = "", jsonText = "", error = manifestPath + ": target must be \"ts\" or \"c\"");
+    if not tRes.ok or (tRes.value =!= "ts" and tRes.value =!= "c" and tRes.value =!= "wasm") {
+        return (ok = false, target = "", jsonText = "", error = manifestPath + ": target must be \"c\", \"wasm\", or \"ts\"");
     }
     filesField := json.findField(raw, span.start, "files");
     if not filesField.found or not raw.startsWithAt(filesField.valuePos, "[") {
@@ -286,534 +246,152 @@ pub validateManifestFile := fn(manifestPathRaw: String): (ok: Bool, target: Stri
     (ok = true, target = tRes.value, jsonText = body, error = "")
 };
 
-normalizeCachedArtifact := fn(
-rootDir: String,
-cacheDir: String,
-target: String,
-builderSha256: String,
-sourceSha256: String,
-expectedDepsCompact: String,
-expectedDepHashesCompact: String,
-expectedEdgesCompact: String,
-depsQuoted: List<String>
-): CompilerBuildResult {
-    provPath := path.join(cacheDir, "provenance.json");
-    artPath := path.join(cacheDir, "compiler.ts");
-    provRead := fs.readText(provPath);
-    if not provRead.ok {
-        return failBuild("compiler cache integrity mismatch: " + cacheDir);
-    }
-    artHash := crypto.sha256File(artPath);
-    if not artHash.ok {
-        return failBuild("compiler cache integrity mismatch: " + cacheDir);
-    }
-    pText := provRead.text;
-    pTarget := json.readFieldString(pText, 0, "target");
-    pSourceSha := json.readFieldString(pText, 0, "sourceSha256");
-    pBuilderSha := json.readFieldString(pText, 0, "builderSha256");
-    pArtSha := json.readFieldString(pText, 0, "artifactSha256");
-    if not pTarget.found or pTarget.value =!= target
-    or not pSourceSha.found or pSourceSha.value =!= sourceSha256
-    or not pBuilderSha.found or pBuilderSha.value =!= builderSha256
-    or not pArtSha.found or pArtSha.value =!= artHash.hex {
-        return failBuild("compiler cache integrity mismatch: " + cacheDir);
-    }
-
-    pDepsField := json.findField(pText, 0, "dependencies");
-    pDepHashesField := json.findField(pText, 0, "dependencyHashes");
-    pEdgesField := json.findField(pText, 0, "edges");
-    if not pDepsField.found or not pDepHashesField.found or not pEdgesField.found {
-        return failBuild("compiler cache integrity mismatch: " + cacheDir);
-    }
-
-    mut pDepsParts: List<String> = [];
-    loop json.arrayOffsets(pText, pDepsField.valuePos) as pos {
-        d := json.readStringAt(pText, pos);
-        if not d.ok { return failBuild("compiler cache integrity mismatch: " + cacheDir); }
-        (mut pDepsParts).pushBack(json.quoteString(d.value));
-    }
-    if "[" + pDepsParts.join(",") + "]" =!= expectedDepsCompact {
-        return failBuild("compiler cache integrity mismatch: " + cacheDir);
-    }
-
-    mut pDhParts: List<String> = [];
-    loop json.arrayOffsets(pText, pDepHashesField.valuePos) as pos {
-        p := json.readFieldString(pText, pos, "path");
-        s := json.readFieldString(pText, pos, "sha256");
-        if not p.found or not s.found { return failBuild("compiler cache integrity mismatch: " + cacheDir); }
-        diskHash := crypto.sha256File(path.resolve(rootDir, p.value));
-        if not diskHash.ok or diskHash.hex =!= s.value {
-            return failBuild("compiler dependency changed during cache selection: " + p.value);
-        }
-        (mut pDhParts).pushBack("{\"path\":" + json.quoteString(p.value) + ",\"sha256\":" + json.quoteString(s.value) + "}");
-    }
-    if "[" + pDhParts.join(",") + "]" =!= expectedDepHashesCompact {
-        return failBuild("compiler cache integrity mismatch: " + cacheDir);
-    }
-
-    mut pEdgeParts: List<String> = [];
-    loop json.arrayOffsets(pText, pEdgesField.valuePos) as pos {
-        imp := json.readFieldString(pText, pos, "importer");
-        sp := json.readFieldString(pText, pos, "spec");
-        tp := json.readFieldString(pText, pos, "path");
-        if not imp.found or not sp.found or not tp.found {
-            return failBuild("compiler cache integrity mismatch: " + cacheDir);
-        }
-        if not sameRealPath(resolveEdgeImportPath(rootDir, path.resolve(rootDir, imp.value), sp.value), path.resolve(rootDir, tp.value)) {
-            return failBuild("compiler import edge changed during cache selection: " + imp.value + ": " + sp.value);
-        }
-        (mut pEdgeParts).pushBack("{\"importer\":" + json.quoteString(imp.value) + ",\"spec\":" + json.quoteString(sp.value) + ",\"path\":" + json.quoteString(tp.value) + "}");
-    }
-    if "[" + pEdgeParts.join(",") + "]" =!= expectedEdgesCompact {
-        return failBuild("compiler cache integrity mismatch: " + cacheDir);
-    }
-
-    outJson := formatBuildJson(target, artPath, sourceSha256, artHash.hex, builderSha256, depsQuoted, true);
-    CompilerBuildResult { ok = true, path = artPath, sourceSha256 = sourceSha256, artifactSha256 = artHash.hex, builderSha256 = builderSha256, cached = true, jsonText = outJson, error = "" }
-};
-
-/** Flat return type used by `trySelectionCache` since nested tuples are not supported in Subset L. */
-SelectionTryResult := alias (
-hit: Bool,
-ok: Bool,
-path: String,
-sourceSha256: String,
-artifactSha256: String,
-builderSha256: String,
-cached: Bool,
-jsonText: String,
-error: String
-);
-
-tryMiss := fn(): SelectionTryResult {
-    (hit = false, ok = false, path = "", sourceSha256 = "", artifactSha256 = "", builderSha256 = "", cached = false, jsonText = "", error = "")
-};
-
-tryHitFail := fn(message: String): SelectionTryResult {
-    (hit = true, ok = false, path = "", sourceSha256 = "", artifactSha256 = "", builderSha256 = "", cached = false, jsonText = "", error = message)
-};
-
-trySelectionCache := fn(
-rootDir: String,
-cacheRoot: String,
-indexPath: String,
-target: String,
-sourceName: String,
-sourceRootSha256: String,
-sourceBridgeSha256: String,
-seedSha256: String,
-seedSourceSha256: String,
-seedPath: String
-): SelectionTryResult {
-    if fs.kind(indexPath) =!= fs.FILE_KIND_FILE {
-        return tryMiss();
-    }
-    idxRead := fs.readText(indexPath);
-    if not idxRead.ok { return tryMiss(); }
-    idxText := idxRead.text;
-    idxSpan := json.valueSpan(idxText, 0);
-    if not idxSpan.ok or not idxText.startsWithAt(idxSpan.start, "{") {
-        return tryHitFail("compiler source dependency index is invalid: " + indexPath);
-    }
-
-    iTarget := json.readFieldString(idxText, 0, "target");
-    iRoot := json.readFieldString(idxText, 0, "root");
-    iRootSha := json.readFieldString(idxText, 0, "rootSha256");
-    iCacheKey := json.readFieldString(idxText, 0, "cacheKey");
-    depsField := json.findField(idxText, 0, "dependencies");
-    dhField := json.findField(idxText, 0, "dependencyHashes");
-    edgesField := json.findField(idxText, 0, "edges");
-
-    if not iTarget.found or iTarget.value =!= target
-    or not iRoot.found or iRoot.value =!= sourceName
-    or not iRootSha.found or iRootSha.value =!= sourceRootSha256
-    or not iCacheKey.found or not isLowerHex64(iCacheKey.value)
-    or not depsField.found or not dhField.found or not edgesField.found {
-        return tryHitFail("compiler source dependency index is invalid: " + indexPath);
-    }
-
-    mut depPaths: List<String> = [];
-    mut depsQuoted: List<String> = [];
-    loop json.arrayOffsets(idxText, depsField.valuePos) as pos {
-        d := json.readStringAt(idxText, pos);
-        if not d.ok { return tryHitFail("compiler source dependency index is invalid: " + indexPath); }
-        (mut depPaths).pushBack(d.value);
-        mut depsQuoted.pushBack(json.quoteString(d.value));
-    }
-
-    mut dhPaths: List<String> = [];
-    mut dhCompact: List<String> = [];
-    var allHashesOk := true;
-    loop json.arrayOffsets(idxText, dhField.valuePos) as pos {
-        p := json.readFieldString(idxText, pos, "path");
-        s := json.readFieldString(idxText, pos, "sha256");
-        if not p.found or not s.found or not isLowerHex64(s.value) {
-            return tryHitFail("compiler source dependency index is invalid: " + indexPath);
-        }
-        (mut dhPaths).pushBack(p.value);
-        mut dhCompact.pushBack("{\"path\":" + json.quoteString(p.value) + ",\"sha256\":" + json.quoteString(s.value) + "}");
-        if allHashesOk {
-            if not isSafeRelPath(p.value) {
-                allHashesOk = false;
-            } else {
-                h := crypto.sha256File(path.resolve(rootDir, p.value));
-                if not h.ok or h.hex =!= s.value { allHashesOk = false; }
-            }
-        }
-    }
-
-    mut edgesCompact: List<String> = [];
-    var edgesValid := true;
-    var rootPreloadSeen := false;
-    loop json.arrayOffsets(idxText, edgesField.valuePos) as pos {
-        imp := json.readFieldString(idxText, pos, "importer");
-        sp := json.readFieldString(idxText, pos, "spec");
-        tp := json.readFieldString(idxText, pos, "path");
-        if not imp.found or not sp.found or not tp.found {
-            return tryHitFail("compiler source dependency index is invalid: " + indexPath);
-        }
-        (mut edgesCompact).pushBack("{\"importer\":" + json.quoteString(imp.value) + ",\"spec\":" + json.quoteString(sp.value) + ",\"path\":" + json.quoteString(tp.value) + "}");
-        if imp.value == sourceName and sp.value == "$preload" {
-            rootPreloadSeen = true;
-        }
-        if edgesValid {
-            if not depPaths.contains(imp.value) or not depPaths.contains(tp.value) {
-                edgesValid = false;
-            } else if not sameRealPath(resolveEdgeImportPath(rootDir, path.resolve(rootDir, imp.value), sp.value), path.resolve(rootDir, tp.value)) {
-                edgesValid = false;
-            }
-        }
-    }
-    if edgesValid and not rootPreloadSeen {
-        if pkgLookup.findPackagePreloadPath(path.resolve(rootDir, sourceName), rootDir) =!= "" {
-            edgesValid = false;
-        }
-    }
-
-    if not allHashesOk or not edgesValid {
-        return tryMiss();
-    }
-    if dhPaths.length() == 0 or dhPaths[0] =!= sourceName {
-        return tryMiss();
-    }
-    rootEntrySha := json.readFieldString(idxText, json.arrayOffsets(idxText, dhField.valuePos)[0], "sha256");
-    if not rootEntrySha.found or rootEntrySha.value =!= sourceRootSha256 {
-        return tryMiss();
-    }
-    if depPaths.length() =!= dhPaths.length() {
-        return tryMiss();
-    }
-    var di := 0;
-    loop di < depPaths.length() {
-        if depPaths[di] =!= dhPaths[di] {
-            return tryMiss();
-        }
-        di = di + 1;
-    }
-
-    expectedDepsCompact := "[" + depsQuoted.join(",") + "]";
-    expectedDhCompact := "[" + dhCompact.join(",") + "]";
-    expectedEdgesCompact := "[" + edgesCompact.join(",") + "]";
-    sourceSha256 := sha256Text(
-    "{\"version\":5,\"sourceName\":" + json.quoteString(sourceName)
-    + ",\"sourceBridgeSha256\":" + json.quoteString(sourceBridgeSha256)
-    + ",\"dependencyHashes\":" + expectedDhCompact
-    + ",\"edges\":" + expectedEdgesCompact + "}"
-    );
-
-    if target == "ts" and sourceSha256 == seedSourceSha256 and iCacheKey.value == seedSha256 {
-        ensuredSeed := ensureDistSeedCompiler(rootDir, seedPath, path.resolve(rootDir, sourceName), sourceName, seedSha256);
-        if not ensuredSeed.ok {
-            return tryHitFail(ensuredSeed.error);
-        }
-        seedJson := formatBuildJson(target, ensuredSeed.path, sourceSha256, seedSha256, seedSha256, depsQuoted, false);
-        return (hit = true, ok = true, path = ensuredSeed.path, sourceSha256 = sourceSha256, artifactSha256 = seedSha256, builderSha256 = seedSha256, cached = false, jsonText = seedJson, error = "");
-    }
-
-    cached := normalizeCachedArtifact(
-    rootDir, path.join(cacheRoot, iCacheKey.value), target, seedSha256, sourceSha256,
-    expectedDepsCompact, expectedDhCompact, expectedEdgesCompact, depsQuoted
-    );
-    (hit = true, ok = cached.ok, path = cached.path, sourceSha256 = cached.sourceSha256, artifactSha256 = cached.artifactSha256, builderSha256 = cached.builderSha256, cached = cached.cached, jsonText = cached.jsonText, error = cached.error)
-};
-
-strictCheckArtifact := fn(rootDir: String, artifactPath: String, tscWorkDir: String): (ok: Bool, error: String) {
-    mk := fs.makeDir(tscWorkDir);
-    if not mk.ok { return (ok = false, error = mk.error); }
-    artPkg := fs.writeText(path.join(path.parentDir(artifactPath), "package.json"), "{\"type\":\"module\"}\n");
-    if not artPkg.ok { return (ok = false, error = artPkg.error); }
-    pkg := fs.writeText(path.join(tscWorkDir, "package.json"), "{\"type\":\"module\"}\n");
-    if not pkg.ok { return (ok = false, error = pkg.error); }
-    baseCfg := path.join(rootDir, "compiler/bootstrap/tsconfig.json");
-    cfgPath := path.join(tscWorkDir, "tsconfig.json");
-    cfgBody := "{\"extends\":" + json.quoteString(baseCfg) + ",\"include\":[],\"files\":[" + json.quoteString(artifactPath) + "]}\n";
-    wCfg := fs.writeText(cfgPath, cfgBody);
-    if not wCfg.ok { return (ok = false, error = wCfg.error); }
-
-    exeName := if proc.platform() == "win32" { "tsc.exe" } else { "tsc" };
-    nativeTsc := path.join(rootDir, "igniter/node_modules/@typescript/typescript-" + proc.platform() + "-" + proc.arch() + "/lib/" + exeName);
-    emptyEnv: List<String> = [];
-    mut tscArgs: List<String> = [];
-    cmd := if fs.kind(nativeTsc) == fs.FILE_KIND_FILE {
-        mut tscArgs.pushBack("-p");
-        mut tscArgs.pushBack(cfgPath);
-        nativeTsc
-    } else {
-        mut tscArgs.pushBack(path.join(rootDir, "igniter/node_modules/typescript/bin/tsc"));
-        mut tscArgs.pushBack("-p");
-        mut tscArgs.pushBack(cfgPath);
-        project.nodeExecPath()
-    };
-    res := proc.run(cmd, tscArgs, rootDir, emptyEnv, true, "");
-    if res.error =!= "" { return (ok = false, error = res.error); }
-    if res.status =!= 0 { return (ok = false, error = res.stdout + res.stderr); }
-    (ok = true, error = "")
-};
-
-writeSelectionIndex := fn(
-indexPath: String,
-target: String,
-sourceName: String,
-sourceRootSha256: String,
-cacheKey: String,
-depsQuoted: List<String>,
-dhPretty: List<String>,
-edgesPretty: List<String>
-): (ok: Bool, error: String) {
-    mk := fs.makeDir(path.parentDir(indexPath));
-    if not mk.ok { return mk; }
-    body := "{\n"
-    + "  \"target\": " + json.quoteString(target) + ",\n"
-    + "  \"root\": " + json.quoteString(sourceName) + ",\n"
-    + "  \"rootSha256\": " + json.quoteString(sourceRootSha256) + ",\n"
-    + "  \"cacheKey\": " + json.quoteString(cacheKey) + ",\n"
-    + "  \"dependencies\": [" + (if depsQuoted.length() > 0 { "\n    " + depsQuoted.join(",\n    ") + "\n  " } else { "" }) + "],\n"
-    + "  \"dependencyHashes\": [" + (if dhPretty.length() > 0 { "\n    " + dhPretty.join(",\n    ") + "\n  " } else { "" }) + "],\n"
-    + "  \"edges\": [" + (if edgesPretty.length() > 0 { "\n    " + edgesPretty.join(",\n    ") + "\n  " } else { "" }) + "]\n"
-    + "}\n";
-    fs.writeText(indexPath, body)
-};
-
-/** Selects the verified TS bootstrap seed for its original source graph, or rebuilds and caches the target compiler artifact. */
+/** Selects the verified v2 bootstrap seed for its original source graph, or rebuilds and caches the `c`/`wasm` compiler artifact. */
 pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult {
-    if target =!= "ts" and target =!= "c" {
+    if target == "ts" {
+        return failBuild("compiler target \"ts\" has been retired in Lite v2; use \"c\" or \"wasm\"");
+    }
+    if target =!= "c" and target =!= "wasm" {
         return failBuild("unsupported compiler target: " + target);
     }
     rpRoot := fs.realPath(rootDirRaw);
     rootDir := if rpRoot.ok { rpRoot.path } else { rootDirRaw };
 
-    seedInfo := readSeed(rootDir);
+    seedInfo := readSeedV2(rootDir);
     if not seedInfo.ok {
         return failBuild(seedInfo.error);
     }
-    manifest := readManifestSource(rootDir, target);
-    if not manifest.ok {
-        return failBuild(manifest.error);
+    srcInfo := computeV2SourceInfo(rootDir);
+    if not srcInfo.ok {
+        return failBuild(srcInfo.error);
+    }
+    bootLitec := ensureDistBootLitec(rootDir, seedInfo.cArtifactSha256);
+    if not bootLitec.ok {
+        return failBuild(bootLitec.error);
     }
 
-    sourcePath := manifest.sourcePath;
-    sourceName := manifest.sourceName;
-    rootRead := fs.readText(sourcePath);
-    if not rootRead.ok {
-        return failBuild(sourcePath + ": " + rootRead.error);
-    }
-    rootBytes := fs.readBytes(sourcePath);
-    sourceRootSha256 := crypto.sha256Bytes(rootBytes);
-    sourceBridgeSha256 := sha256Text("standalone-v1");
-    indexKey := sha256Text("trace-v6:O3:" + target + ":" + seedInfo.artifactSha256 + ":" + sourceName + ":" + sourceRootSha256 + ":" + sourceBridgeSha256);
-
-    cacheRoot := path.join(rootDir, "dist/compiler-cache");
-    indexPath := path.join(cacheRoot, "selection/" + indexKey + ".json");
-    selAttempt := trySelectionCache(
-    rootDir, cacheRoot, indexPath, target, sourceName, sourceRootSha256, sourceBridgeSha256,
-    seedInfo.artifactSha256, seedInfo.sourceSha256, seedInfo.seedPath
-    );
-    if selAttempt.hit {
+    if srcInfo.sourceSha256 == seedInfo.sourceSha256 {
+        if target == "c" {
+            outJson := formatBuildJson("c", bootLitec.path, srcInfo.sourceSha256, seedInfo.cArtifactSha256, seedInfo.cArtifactSha256, srcInfo.depsQuoted, true);
+            return CompilerBuildResult {
+                ok = true, path = bootLitec.path, sourceSha256 = srcInfo.sourceSha256,
+                artifactSha256 = seedInfo.cArtifactSha256, builderSha256 = seedInfo.cArtifactSha256,
+                cached = true, jsonText = outJson, error = ""
+            };
+        }
+        distWasm := path.join(rootDir, "dist/bootstrap/compiler.wasm");
+        wDisk := crypto.sha256File(distWasm);
+        if not wDisk.ok or wDisk.hex =!= seedInfo.wasmArtifactSha256 {
+            cp := fs.copy(path.join(rootDir, "compiler/bootstrap/compiler.wasm"), distWasm);
+            if not cp.ok { return failBuild(cp.error); }
+        }
+        outJson := formatBuildJson("wasm", distWasm, srcInfo.sourceSha256, seedInfo.wasmArtifactSha256, seedInfo.cArtifactSha256, srcInfo.depsQuoted, true);
         return CompilerBuildResult {
-            ok = selAttempt.ok, path = selAttempt.path, sourceSha256 = selAttempt.sourceSha256,
-            artifactSha256 = selAttempt.artifactSha256, builderSha256 = selAttempt.builderSha256,
-            cached = selAttempt.cached, jsonText = selAttempt.jsonText, error = selAttempt.error
+            ok = true, path = distWasm, sourceSha256 = srcInfo.sourceSha256,
+            artifactSha256 = seedInfo.wasmArtifactSha256, builderSha256 = seedInfo.cArtifactSha256,
+            cached = true, jsonText = outJson, error = ""
         };
     }
 
-    tmpRes := fs.makeTempDir("lite-comp-build-");
-    if not tmpRes.ok {
-        return failBuild(tmpRes.error);
-    }
-    work := tmpRes.path;
-    tracePath := path.join(work, "trace.json");
-    outPath := path.join(work, "compiler.ts");
-    errPath := path.join(work, "compiler.stderr");
-    compArgs: List<String> = [seedInfo.seedPath, "--compile", "--stdin", "--name", sourceName, "--root", sourcePath, "-O3", "--trace-json", tracePath];
-    emptyEnv: List<String> = [];
-    runRes := proc.runBytes(project.nodeExecPath(), compArgs, rootDir, emptyEnv, 0, rootBytes, outPath, errPath);
-    if runRes.error =!= "" {
-        _rm := fs.remove(work);
-        return failBuild(runRes.error);
-    }
-    errRead := fs.readText(errPath);
-    errText := if errRead.ok { errRead.text } else { "" };
-    if runRes.status =!= 0 or errText =!= "" {
-        _rm := fs.remove(work);
-        return failBuild(seedInfo.artifact + " cannot rebuild current compiler source (" + errText.trim() + ")");
-    }
-
-    traceRead := fs.readText(tracePath);
-    if not traceRead.ok {
-        _rm := fs.remove(work);
-        return failBuild("generated compiler returned invalid source dependency trace");
-    }
-    traceSpan := json.valueSpan(traceRead.text, 0);
-    if not traceSpan.ok {
-        _rm := fs.remove(work);
-        return failBuild("generated compiler returned invalid source dependency trace");
-    }
-    filesField := json.findField(traceRead.text, 0, "files");
-    edgesField := json.findField(traceRead.text, 0, "edges");
-    if not filesField.found or not edgesField.found {
-        _rm := fs.remove(work);
-        return failBuild("generated compiler returned invalid source dependency list");
-    }
-
-    mut seenShaByPath: Map<String, String>;
-    seenShaByPath[sourcePath] = sourceRootSha256;
-    loop json.arrayOffsets(traceRead.text, filesField.valuePos) as fPos {
-        fp := json.readFieldString(traceRead.text, fPos, "path");
-        fsHash := json.readFieldString(traceRead.text, fPos, "sha256");
-        if not fp.found or not fp.ok or not fsHash.found or not fsHash.ok {
-            _rm := fs.remove(work);
-            return failBuild("generated compiler returned invalid source dependency list");
-        }
-        prev := seenShaByPath.get(fp.value);
-        if prev.found {
-            if prev.value =!= fsHash.value {
-                _rm := fs.remove(work);
-                return failBuild("compiler source bytes changed during build: " + fp.value);
+    key := sha256Text(target + ":" + srcInfo.sourceSha256);
+    destDir := path.join(rootDir, "dist/compiler-cache/" + key);
+    artName := if target == "wasm" { "compiler.wasm" } else { "litec" };
+    artPath := path.join(destDir, artName);
+    provPath := path.join(destDir, "provenance.json");
+    if fs.kind(artPath) == fs.FILE_KIND_FILE and fs.kind(provPath) == fs.FILE_KIND_FILE {
+        pRead := fs.readText(provPath);
+        if pRead.ok and json.validate(pRead.text).ok {
+            pTgt := json.readFieldString(pRead.text, 0, "target");
+            pSrc := json.readFieldString(pRead.text, 0, "sourceSha256");
+            pBld := json.readFieldString(pRead.text, 0, "builderSha256");
+            pArt := json.readFieldString(pRead.text, 0, "artifactSha256");
+            artDisk := crypto.sha256File(artPath);
+            if pTgt.found and pTgt.value == target
+            and pSrc.found and pSrc.value == srcInfo.sourceSha256
+            and pBld.found and pBld.value == seedInfo.cArtifactSha256
+            and pArt.found and artDisk.ok and artDisk.hex == pArt.value {
+                outJson := formatBuildJson(target, artPath, srcInfo.sourceSha256, artDisk.hex, seedInfo.cArtifactSha256, srcInfo.depsQuoted, true);
+                return CompilerBuildResult {
+                    ok = true, path = artPath, sourceSha256 = srcInfo.sourceSha256,
+                    artifactSha256 = artDisk.hex, builderSha256 = seedInfo.cArtifactSha256,
+                    cached = true, jsonText = outJson, error = ""
+                };
             }
-        } else {
-            seenShaByPath[fp.value] = fsHash.value;
         }
     }
 
-    mut depsQuoted: List<String> = [];
-    mut dhCompact: List<String> = [];
-    mut dhPretty: List<String> = [];
-    loop seenShaByPath as entry {
-        absFile := entry.key;
-        expectedHash := entry.value;
-        diskHash := crypto.sha256File(absFile);
-        if not diskHash.ok or diskHash.hex =!= expectedHash {
+    mkDest := fs.makeDir(destDir);
+    if not mkDest.ok { return failBuild(mkDest.error); }
+    tmpRes := fs.makeTempDir("lite-v2-comp-build-");
+    if not tmpRes.ok { return failBuild(tmpRes.error); }
+    work := tmpRes.path;
+    v2Root := path.join(rootDir, "lib/lite/compiler/v2/v2-root.lts");
+    emptyEnv: List<String> = [];
+
+    if target == "wasm" {
+        tmpWasm := path.join(work, "compiler.wasm");
+        wRes := proc.run(bootLitec.path, ["--emit=wasm", "--root", rootDir, v2Root, "-o", tmpWasm], rootDir, emptyEnv, true, "");
+        if wRes.error =!= "" or wRes.status =!= 0 {
             _rm := fs.remove(work);
-            return failBuild("compiler source changed while building: " + absFile);
+            detail := if wRes.error =!= "" { wRes.error } else { wRes.stderr.trim() };
+            return failBuild("failed to build v2 compiler.wasm: " + detail);
         }
-        relFile := path.relative(rootDir, absFile);
-        mut depsQuoted.pushBack(json.quoteString(relFile));
-        mut dhCompact.pushBack("{\"path\":" + json.quoteString(relFile) + ",\"sha256\":" + json.quoteString(expectedHash) + "}");
-        mut dhPretty.pushBack("{\n      \"path\": " + json.quoteString(relFile) + ",\n      \"sha256\": " + json.quoteString(expectedHash) + "\n    }");
-    }
-
-    mut edgesCompact: List<String> = [];
-    mut edgesPretty: List<String> = [];
-    loop json.arrayOffsets(traceRead.text, edgesField.valuePos) as ePos {
-        eImp := json.readFieldString(traceRead.text, ePos, "importer");
-        eSpec := json.readFieldString(traceRead.text, ePos, "spec");
-        ePath := json.readFieldString(traceRead.text, ePos, "path");
-        if not eImp.found or not eSpec.found or not ePath.found {
-            _rm := fs.remove(work);
-            return failBuild("generated compiler returned invalid source dependency list");
-        }
-        relImp := path.relative(rootDir, eImp.value);
-        relTarget := path.relative(rootDir, ePath.value);
-        mut edgesCompact.pushBack("{\"importer\":" + json.quoteString(relImp) + ",\"spec\":" + json.quoteString(eSpec.value) + ",\"path\":" + json.quoteString(relTarget) + "}");
-        mut edgesPretty.pushBack("{\n      \"importer\": " + json.quoteString(relImp) + ",\n      \"spec\": " + json.quoteString(eSpec.value) + ",\n      \"path\": " + json.quoteString(relTarget) + "\n    }");
-    }
-
-    expectedDepsCompact := "[" + depsQuoted.join(",") + "]";
-    expectedDhCompact := "[" + dhCompact.join(",") + "]";
-    expectedEdgesCompact := "[" + edgesCompact.join(",") + "]";
-    sourceSha256 := sha256Text(
-    "{\"version\":5,\"sourceName\":" + json.quoteString(sourceName)
-    + ",\"sourceBridgeSha256\":" + json.quoteString(sourceBridgeSha256)
-    + ",\"dependencyHashes\":" + expectedDhCompact
-    + ",\"edges\":" + expectedEdgesCompact + "}"
-    );
-
-    artHash := crypto.sha256File(outPath);
-    if not artHash.ok {
+        cp := fs.copy(tmpWasm, artPath);
         _rm := fs.remove(work);
-        return failBuild(artHash.error);
-    }
-
-    if target == "ts" and sourceSha256 == seedInfo.sourceSha256 {
-        if artHash.hex =!= seedInfo.artifactSha256 {
+        if not cp.ok { return failBuild(cp.error); }
+    } else {
+        tmpC := path.join(work, "compiler.c");
+        tmpBin := path.join(work, "litec");
+        cRes := proc.run(bootLitec.path, ["--emit=c", "--root", rootDir, v2Root, "-o", tmpC], rootDir, emptyEnv, true, "");
+        if cRes.error =!= "" or cRes.status =!= 0 {
             _rm := fs.remove(work);
-            return failBuild("selected TS bootstrap seed does not reproduce its recorded source graph");
+            detail := if cRes.error =!= "" { cRes.error } else { cRes.stderr.trim() };
+            return failBuild("failed to emit v2 compiler.c: " + detail);
         }
-        distBootDir := path.join(rootDir, "dist/bootstrap");
-        distCompilerPath := path.join(distBootDir, "compiler.ts");
-        mkBoot := fs.makeDir(distBootDir);
-        if not mkBoot.ok {
+        ccEnv := proc.envGet("CC");
+        ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+        ccRes := proc.run(ccCmd, ["-std=c11", "-O1", tmpC, "-o", tmpBin, "-lm"], rootDir, emptyEnv, true, "");
+        if ccRes.error =!= "" or ccRes.status =!= 0 {
             _rm := fs.remove(work);
-            return failBuild(mkBoot.error);
+            detail := if ccRes.error =!= "" { ccRes.error } else { ccRes.stderr.trim() };
+            return failBuild("failed to compile v2 litec: " + detail);
         }
-        cpBoot := fs.copy(outPath, distCompilerPath);
+        cp := fs.copy(tmpBin, artPath);
         _rm := fs.remove(work);
-        if not cpBoot.ok { return failBuild(cpBoot.error); }
-        wrIdx := writeSelectionIndex(indexPath, target, sourceName, sourceRootSha256, seedInfo.artifactSha256, depsQuoted, dhPretty, edgesPretty);
-        if not wrIdx.ok { return failBuild(wrIdx.error); }
-        seedJson := formatBuildJson(target, distCompilerPath, sourceSha256, artHash.hex, seedInfo.artifactSha256, depsQuoted, false);
-        return CompilerBuildResult { ok = true, path = distCompilerPath, sourceSha256 = sourceSha256, artifactSha256 = artHash.hex, builderSha256 = seedInfo.artifactSha256, cached = false, jsonText = seedJson, error = "" };
-    }
-
-    key := sha256Text(target + ":O3:" + seedInfo.artifactSha256 + ":" + sourceSha256 + ":" + expectedDepsCompact);
-    destDir := path.join(cacheRoot, key);
-    if fs.kind(path.join(destDir, "provenance.json")) == fs.FILE_KIND_MISSING {
-        chk := strictCheckArtifact(rootDir, outPath, path.join(work, "tsc"));
-        if not chk.ok {
-            _rm := fs.remove(work);
-            return failBuild("rebuilt compiler failed strict TypeScript checking:\n" + chk.error);
-        }
-        mkDest := fs.makeDir(destDir);
-        if not mkDest.ok {
-            _rm := fs.remove(work);
-            return failBuild(mkDest.error);
-        }
-        cpArt := fs.copy(outPath, path.join(destDir, "compiler.ts"));
-        if not cpArt.ok {
-            _rm := fs.remove(work);
-            return failBuild(cpArt.error);
-        }
-        provBody := "{\n"
-        + "  \"target\": " + json.quoteString(target) + ",\n"
-        + "  \"sourceSha256\": " + json.quoteString(sourceSha256) + ",\n"
-        + "  \"builderSha256\": " + json.quoteString(seedInfo.artifactSha256) + ",\n"
-        + "  \"artifactSha256\": " + json.quoteString(artHash.hex) + ",\n"
-        + "  \"dependencies\": [" + (if depsQuoted.length() > 0 { "\n    " + depsQuoted.join(",\n    ") + "\n  " } else { "" }) + "],\n"
-        + "  \"dependencyHashes\": [" + (if dhPretty.length() > 0 { "\n    " + dhPretty.join(",\n    ") + "\n  " } else { "" }) + "],\n"
-        + "  \"edges\": [" + (if edgesPretty.length() > 0 { "\n    " + edgesPretty.join(",\n    ") + "\n  " } else { "" }) + "]\n"
-        + "}\n";
-        wProv := fs.writeText(path.join(destDir, "provenance.json"), provBody);
-        if not wProv.ok {
-            _rm := fs.remove(work);
-            return failBuild(wProv.error);
+        if not cp.ok { return failBuild(cp.error); }
+        if proc.platform() =!= "win32" {
+            _ch := proc.run("chmod", ["+x", artPath], "", emptyEnv, true, "");
         }
     }
-    _rm := fs.remove(work);
 
-    cached := normalizeCachedArtifact(
-    rootDir, destDir, target, seedInfo.artifactSha256, sourceSha256,
-    expectedDepsCompact, expectedDhCompact, expectedEdgesCompact, depsQuoted
-    );
-    if not cached.ok { return cached; }
-    wrIdx := writeSelectionIndex(indexPath, target, sourceName, sourceRootSha256, key, depsQuoted, dhPretty, edgesPretty);
-    if not wrIdx.ok { return failBuild(wrIdx.error); }
-    cached
+    artDisk := crypto.sha256File(artPath);
+    if not artDisk.ok { return failBuild(artDisk.error); }
+    provBody := "{\n"
+    + "  \"target\": " + json.quoteString(target) + ",\n"
+    + "  \"sourceSha256\": " + json.quoteString(srcInfo.sourceSha256) + ",\n"
+    + "  \"builderSha256\": " + json.quoteString(seedInfo.cArtifactSha256) + ",\n"
+    + "  \"artifactSha256\": " + json.quoteString(artDisk.hex) + "\n"
+    + "}\n";
+    _wr := fs.writeText(provPath, provBody);
+
+    outJson := formatBuildJson(target, artPath, srcInfo.sourceSha256, artDisk.hex, seedInfo.cArtifactSha256, srcInfo.depsQuoted, false);
+    CompilerBuildResult {
+        ok = true, path = artPath, sourceSha256 = srcInfo.sourceSha256,
+        artifactSha256 = artDisk.hex, builderSha256 = seedInfo.cArtifactSha256,
+        cached = false, jsonText = outJson, error = ""
+    }
 };
 
-/** Resolves the verified compiler artifact path for `target` (`"ts"` or `"c"`) under `rootDir`. */
+/** Resolves the verified compiler artifact path for `target` (`"c"` or `"wasm"`) under `rootDir`. */
 pub selectCompilerPath := fn(rootDir: String, target: String): (ok: Bool, path: String, error: String) {
     if rootDir == "" {
-        return (ok = true, path = "dist/bootstrap/compiler.ts", error = "");
+        if target == "wasm" {
+            return (ok = true, path = "compiler/bootstrap/compiler.wasm", error = "");
+        }
+        if target == "c" {
+            return (ok = true, path = "dist/bootstrap/litec", error = "");
+        }
+        return (ok = false, path = "", error = "compiler target \"ts\" has been retired in Lite v2; use \"c\" or \"wasm\"");
     }
     built := buildCompiler(rootDir, target);
     if not built.ok {

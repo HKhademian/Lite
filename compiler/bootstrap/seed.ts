@@ -1,12 +1,16 @@
-/** Tracked Lite-generated TS (`igniter.ts`) and C11 (`compiler.c`) bootstrap snapshots and provenance. */
+/** Tracked Lite v2 C11 (`compiler.c`), Direct WASM (`compiler.wasm`), and lean Node igniter (`igniter.ts`) bootstrap snapshots and provenance. */
 export const seed = {
-  "target": "ts",
-  "artifact": "igniter.ts",
-  "recorded": "2026-12-02",
-  "note": "Checked-in -O3 TS bootstrap igniter and -O1 native C11 bootstrap compiler; both reach 3-generation byte-identical fixed points.",
-  "igniterSha256": "b6a235f7e6ce283f6c70ede4d3b88d9f1300fca2290d4e689de6660ec47e5d27",
-  "sourceSha256": "0ecf6bc8a191f277a83b7c8f7481ec495e9f3add5bc8912b3bede116e9600772",
-  "artifactSha256": "a15c11f71f548a29a23451d222289aed1100f4987c564a08505c52c8633e746c",
+  "compilerVersion": "v2",
+  "entry": "lib/lite/compiler/v2/v2-root.lts",
+  "target": "c",
+  "artifact": "compiler.c",
+  "recorded": "2026-12-03",
+  "note": "Checked-in Lite v2 C11 (compiler.c) and Direct WASM (compiler.wasm) bootstrap compilers with lean Node igniter (igniter.ts); both reach 3-generation byte-identical fixed points and byte-identical cross-bootstrap C11 parity.",
+  "igniterSha256": "7d56429a617379cec166dd176ace44cd0d043599dcffea34b82b18451fea550a",
+  "sourceSha256": "3f0c92191ff08e9d656ffb724553997bdb86b115a98d57e66aa3f34c98eb4a35",
+  "artifactSha256": "56fe7f4641b7315959df4e240062db48ee1b731a3b413492d212315e02284187",
   "cArtifact": "compiler.c",
-  "cArtifactSha256": "85fceecee45879b93f4dfda0dcc84f3b10b028174f3481d140ec113571940560",
+  "cArtifactSha256": "56fe7f4641b7315959df4e240062db48ee1b731a3b413492d212315e02284187",
+  "wasmArtifact": "compiler.wasm",
+  "wasmArtifactSha256": "c66bab5c708bf11fe96282eb88a8f03d5dc36de511d8d04eb649108cbc1fe198",
 } as const;

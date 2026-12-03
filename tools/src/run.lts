@@ -9,7 +9,7 @@ project := import "./internal/project";
 { List } := import "type/list";
 
 usageExit := fn(): Unit {
-    io.errorLine("Usage: ./bin/lite run [--target ts|c] [-O0|-O1|-O2|-O3] [--builtin-mode SPEC]... [--play [--scale N] [--fps N|--uncap] [--capture PNG]] file.lts [-- argument ...]");
+    io.errorLine("Usage: ./bin/lite run [--target c] [-O0|-O1|-O2|-O3] [--play [--scale N] [--fps N|--uncap] [--capture PNG]] file.lts [-- argument ...]");
     io.exit(2);
 };
 
@@ -34,7 +34,7 @@ parsePosInt := fn(raw: String): Int {
 run := fn(rawArgs: List<String>): Unit {
     mut args: List<String> = rawArgs;
     mut compileOpts: List<String> = [];
-    var targetRaw := "ts";
+    var targetRaw := "c";
     var targetSet := false;
     var sanitize := false;
     var debugPreset := false;
@@ -126,11 +126,12 @@ run := fn(rawArgs: List<String>): Unit {
         }
     }
 
-    if playMode and not targetSet {
-        targetRaw = "c";
+    if targetRaw == "ts" {
+        io.errorLine("lite run: TypeScript target has been retired in Lite v2; use --target c or --platform wasm");
+        io.exit(2);
     }
-    if targetRaw =!= "ts" and targetRaw =!= "c" {
-        io.errorLine("lite run: unknown target " + targetRaw + " (expected ts or c)");
+    if targetRaw =!= "c" {
+        io.errorLine("lite run: unknown target " + targetRaw + " (expected c)");
         usageExit();
     }
     if scriptPath == "" {

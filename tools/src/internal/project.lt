@@ -172,7 +172,7 @@ printVersionMeta := fn(label: String, component: String, asJson: Bool): Unit {
     seed := readSeedMeta(root);
     prov := readToolProvenance(root, relEntry, kind);
 
-    target := if prov.target =!= "" { prov.target } else if kind == "bootstrap-igniter-c" { "c" } else if seed.target =!= "" { seed.target } else { "ts" };
+    target := if prov.target =!= "" { prov.target } else if kind == "bootstrap-igniter-c" { "c" } else if seed.target =!= "" { seed.target } else { "c" };
     var artSha := prov.artifactSha256;
     if artSha == "" and entryPath =!= "" {
         hashed := crypto.sha256File(entryPath);
@@ -308,8 +308,17 @@ pub forwardNode := fn(scriptRelPath: String, args: List<String>): Unit {
     io.exit(res.status);
 }
 
-/** Executes a generated TS compiler artifact directly when self-executing (`import.meta`), or via ESM `main()` when a bare module. */
+/** Executes a generated native C11 compiler binary directly, or a legacy TS compiler artifact via Node. */
 pub runCompilerArtifact := fn(artifactPath: String, compilerArgs: List<String>): Int {
+    emptyEnv: List<String> = [];
+    if not artifactPath.endsWith(".ts") and not artifactPath.endsWith(".js") {
+        res := proc.run(artifactPath, compilerArgs, "", emptyEnv, false, "");
+        if res.error =!= "" {
+            io.errorLine(res.error);
+            return 1;
+        }
+        return res.status;
+    }
     artRead := fs.readText(artifactPath);
     hasEntry := artRead.ok and artRead.text.indexOf("import.meta", 0) >= 0;
     mut nodeArgs: List<String> = [];
@@ -332,7 +341,6 @@ pub runCompilerArtifact := fn(artifactPath: String, compilerArgs: List<String>):
     loop compilerArgs as arg {
         mut nodeArgs.pushBack(arg);
     }
-    emptyEnv: List<String> = [];
     res := proc.run(nodeExecPath(), nodeArgs, "", emptyEnv, false, "");
     if res.error =!= "" {
         io.errorLine(res.error);

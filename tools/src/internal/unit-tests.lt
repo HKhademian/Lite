@@ -41,7 +41,7 @@ readWorkerFailureText := fn(errPath: String, outPath: String, fallback: String):
     fallback
 };
 
-/** Executes a single `--unit-worker <taskJson>` unit test compilation, strict TS check, and run. */
+/** Executes a single `--unit-worker <taskJson>` unit test compilation via v2 C11 and runs the native binary. */
 pub runUnitWorker := fn(taskJson: String): Int {
     valid := json.validate(taskJson);
     if not valid.ok {
@@ -67,45 +67,35 @@ pub runUnitWorker := fn(taskJson: String): Int {
     }
     workDir := tmpRes.path;
 
-    pkgRes := fs.writeText(path.join(workDir, "package.json"), "{\"type\":\"module\"}\n");
-    if not pkgRes.ok {
-        _rmPkg := fs.remove(workDir);
-        io.errorLine(pkgRes.error);
-        return 1;
-    }
-
-    outTsPath := path.join(workDir, "unit.ts");
+    outCPath := path.join(workDir, "unit.c");
     compErrPath := path.join(workDir, "compile.stderr");
     emptyEnv: List<String> = [];
     emptyBytes: List<Int> = [];
-    compArgs: List<String> = [compilerPath, relFile];
-    comp := proc.runBytes(project.nodeExecPath(), compArgs, rootDir, emptyEnv, 60000, emptyBytes, outTsPath, compErrPath);
+    compArgs: List<String> = ["--emit=c", "--root", rootDir, relFile, "-o", outCPath];
+    comp := proc.runBytes(compilerPath, compArgs, rootDir, emptyEnv, 60000, emptyBytes, "", compErrPath);
     if comp.error =!= "" or comp.status =!= 0 {
-        msg := if comp.error =!= "" { comp.error } else { readWorkerFailureText(compErrPath, outTsPath, "compilation failed") };
+        msg := if comp.error =!= "" { comp.error } else { readWorkerFailureText(compErrPath, outCPath, "compilation failed") };
         _rmComp := fs.remove(workDir);
         io.errorLine(msg.trimEnd());
         return if comp.status > 0 { comp.status } else { 1 };
     }
 
-    checked := cases.checkTsArtifactFileWithStatus(rootDir, outTsPath, path.join(workDir, "tsc"), 60000);
-    if not checked.ok {
-        _rmChk := fs.remove(workDir);
-        io.errorLine(checked.error.trimEnd());
-        return 1;
-    }
-
-    runnerPath := path.join(workDir, "runner.ts");
-    wRunner := cases.writeTsRunner(runnerPath);
-    if not wRunner.ok {
-        _rmWr := fs.remove(workDir);
-        io.errorLine(wRunner.error);
-        return 1;
+    unitBinPath := path.join(workDir, "unit");
+    ccErrPath := path.join(workDir, "cc.stderr");
+    ccEnv := proc.envGet("CC");
+    ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+    ccRes := proc.runBytes(ccCmd, ["-std=c11", "-O1", outCPath, "-o", unitBinPath, "-lm"], rootDir, emptyEnv, 60000, emptyBytes, "", ccErrPath);
+    if ccRes.error =!= "" or ccRes.status =!= 0 {
+        msg := if ccRes.error =!= "" { ccRes.error } else { readWorkerFailureText(ccErrPath, outCPath, "C compile failed") };
+        _rmCc := fs.remove(workDir);
+        io.errorLine(msg.trimEnd());
+        return if ccRes.status > 0 { ccRes.status } else { 1 };
     }
 
     runOutPath := path.join(workDir, "run.stdout");
     runErrPath := path.join(workDir, "run.stderr");
-    runArgs: List<String> = [runnerPath, outTsPath];
-    ran := proc.runBytes(project.nodeExecPath(), runArgs, rootDir, emptyEnv, 600000, emptyBytes, runOutPath, runErrPath);
+    emptyRunArgs: List<String> = [];
+    ran := proc.runBytes(unitBinPath, emptyRunArgs, rootDir, emptyEnv, 600000, emptyBytes, runOutPath, runErrPath);
     if ran.error =!= "" or ran.status =!= 0 {
         msg := if ran.error =!= "" { ran.error } else { readWorkerFailureText(runErrPath, runOutPath, "unit test failed") };
         _rmRun := fs.remove(workDir);
@@ -210,13 +200,6 @@ pub runUnitTestFiles := fn(rootDir: String, selectedRel: List<String>, maxJobs: 
         return 0;
     }
 
-    sel := compilerBuild.selectCompilerPath(rootDir, "ts");
-    if not sel.ok {
-        if outputMode =!= "--silence" {
-            io.errorLine(sel.error);
-        }
-        return 1;
-    }
     selC := compilerBuild.selectCompilerPath(rootDir, "c");
     if not selC.ok {
         if outputMode =!= "--silence" {
@@ -247,14 +230,14 @@ pub runUnitTestFiles := fn(rootDir: String, selectedRel: List<String>, maxJobs: 
 
     var passed := 0;
     var failed := 0;
-    parRes := runUnitBatch(rootDir, sel.path, runnerScript, parallelRel, maxJobs, outputMode);
+    parRes := runUnitBatch(rootDir, selC.path, runnerScript, parallelRel, maxJobs, outputMode);
     if not parRes.ok { return 1; }
     passed = passed + parRes.passed;
     failed = failed + parRes.failed;
 
     loop serialRel as sRel {
         one: List<String> = [sRel];
-        serRes := runUnitBatch(rootDir, sel.path, runnerScript, one, 1, outputMode);
+        serRes := runUnitBatch(rootDir, selC.path, runnerScript, one, 1, outputMode);
         if not serRes.ok { return 1; }
         passed = passed + serRes.passed;
         failed = failed + serRes.failed;

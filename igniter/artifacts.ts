@@ -17,7 +17,7 @@ export const sha256 = (bytes: string | Buffer): string => createHash('sha256').u
 
 /** Ensures `tools/src/<name>.lts` is compiled into `dist/tools/` via the Lite igniter. */
 export function ensureTool(name: string, options: Readonly<{ force?: boolean; target?: 'c' | 'ts' }> = {}): string {
-  const key = `${name}:${options.target ?? 'auto'}`;
+  const key = `${name}:${options.target ?? 'c'}`;
   if (!options.force) {
     const cached = ensuredTools.get(key);
     if (cached !== undefined) return cached;
@@ -28,10 +28,9 @@ export function ensureTool(name: string, options: Readonly<{ force?: boolean; ta
     process.env['LITE_SITE_VERBOSE'] === '1';
   const t0 = verbose ? performance.now() : 0;
   if (verbose) {
-    process.stdout.write(`[ignite] ensuring tool ${name} (${options.target ?? 'auto'})...\n`);
+    process.stdout.write(`[ignite] ensuring tool ${name} (${options.target ?? 'c'})...\n`);
   }
-  const args: string[] = [igniterScript];
-  if (options.target) args.push('--target', options.target);
+  const args: string[] = [igniterScript, '--target', options.target ?? 'c'];
   if (options.force) args.push('--force');
   args.push('--ensure', name);
   const result = spawnSync(process.execPath, args, { cwd: repoRoot, encoding: 'utf8', timeout: 60_000 });
@@ -320,7 +319,7 @@ export function runCArtifact(source: string, options: ArtifactOptions = {}): Art
 /** Validated ordered compiler manifest: one target and its relative source paths. */
 export type Manifest = Readonly<{ target: CompilerTarget; files: readonly string[] }>;
 /** Existing code-generation targets; this is host plumbing, not language syntax. */
-export type CompilerTarget = 'ts' | 'c';
+export type CompilerTarget = 'ts' | 'c' | 'wasm';
 /** Raw streams and process-style status from a compiler invocation. */
 export type CompilerResult = Readonly<{ status: number; stdout: Buffer; stderr: Buffer }>;
 /** Complete source plus an optional diagnostic name and canonical filesystem path. */
@@ -408,6 +407,17 @@ export function invokeCompilerArtifact(artifact: string, input: CompilerInput): 
   const rawName = input.name ?? '';
   const hasDir = rawName.includes('/') || rawName.includes('\\');
   const rootPath = input.rootPath ?? (hasDir ? resolve(cwd, rawName) : resolve(tmpdir(), rawName === '' ? '__lite_stdin__.lts' : rawName));
+
+  if (!artifact.endsWith('.ts') && !artifact.endsWith('.js')) {
+    const nativeArgs = ['--emit=c', '--stdin', '--name', input.name ?? '', '--root', repoRoot, ...(input.options ?? [])];
+    const nativeRes = spawnSync(artifact, nativeArgs, {
+      input: input.text, cwd, timeout: 0, maxBuffer: 128 * 1024 * 1024,
+    });
+    if (nativeRes.error !== undefined) throw nativeRes.error;
+    if (nativeRes.signal !== null || nativeRes.status === null) throw new Error(`generated compiler terminated: ${nativeRes.signal ?? 'no exit status'}`);
+    return { status: nativeRes.status, stdout: nativeRes.stdout ?? Buffer.alloc(0), stderr: nativeRes.stderr ?? Buffer.alloc(0) };
+  }
+
   const cliArgs = [process.execPath, artifact, '--stdin', '--name', input.name ?? '', '--root', rootPath, ...(input.options ?? [])];
 
   const factory = getInProcessCompilerFactory(artifact);

@@ -3,6 +3,7 @@
 crypto := import "core/crypto";
 fs := import "core/file";
 io := import "core/io";
+list := import "type/list";
 path := import "core/path";
 proc := import "core/process";
 time := import "core/time";
@@ -19,8 +20,8 @@ _fmt := import "type/formattable";
 usageText := fn(): String {
     "Usage: ./bin/lite bootstrap <verify|promote> [--cc COMPILER] [--json]\n\n" +
     "Subcommands:\n" +
-    "  verify   Verify strict tsc, C11 & TS 3-gen fixed points, igniter freshness, and cross-bootstrap C11 parity\n" +
-    "  promote  Rebuild C11 & TS 3-gen seeds, check cross-bootstrap parity, update compiler/bootstrap/, and verify\n\n" +
+    "  verify   Verify strict tsc, seed provenance, C11 & WASM 3-gen fixed points, WASM->C11 parity, and ignition\n" +
+    "  promote  Rebuild C11 & Direct WASM 3-gen seeds, check cross-bootstrap parity, update compiler/bootstrap/, and verify\n\n" +
     "Options:\n" +
     "  --json   Stream JSON Lines progress events per step followed by a final summary JSON line"
 };
@@ -72,108 +73,62 @@ formatProcFailure := fn(label: String, res: (status: Int, stdout: String, stderr
     label + " failed:\n" + detail
 };
 
+/** Computes deterministic `v2SourceSha256` across `lib/lite/compiler/v2` sources. */
+computeV2SourceSha256 := fn(rootDir: String): (ok: Bool, sha256: String, error: String) {
+    v2Dir := path.join(rootDir, "lib/lite/compiler/v2");
+    rawNames := fs.listDir(v2Dir);
+    mut names: List<String> = [];
+    loop rawNames as name {
+        if name.endsWith(".lt") or name.endsWith(".lts") {
+            full := path.join(v2Dir, name);
+            if fs.kind(full) == fs.FILE_KIND_FILE {
+                mut names.pushBack(name);
+            }
+        }
+    }
+    if names.length() == 0 {
+        return (ok = false, sha256 = "", error = "bootstrap: missing lib/lite/compiler/v2 sources");
+    }
+    sortedNames := names.sort();
+    var buf := "";
+    loop sortedNames as name {
+        rel := "lib/lite/compiler/v2/" + name;
+        h := crypto.sha256File(path.join(v2Dir, name));
+        if not h.ok {
+            return (ok = false, sha256 = "", error = "bootstrap: cannot hash " + rel + ": " + h.error);
+        }
+        buf = buf + rel + ":" + h.hex + "\n";
+    }
+    (ok = true, sha256 = crypto.sha256Bytes(buf.utf8Encode()), error = "")
+};
+
 /** Reads the recorded SHA-256 provenance fields from `compiler/bootstrap/seed.ts`. */
 readSeedProvenance := fn(rootDir: String): (
-    ok: Bool, igniterSha256: String, sourceSha256: String, artifactSha256: String, cArtifactSha256: String, error: String
+    ok: Bool, igniterSha256: String, sourceSha256: String, cArtifactSha256: String, wasmArtifactSha256: String, error: String
 ) {
     seedPath := path.join(rootDir, "compiler/bootstrap/seed.ts");
     seedRead := fs.readText(seedPath);
     if not seedRead.ok {
-        return (ok = false, igniterSha256 = "", sourceSha256 = "", artifactSha256 = "", cArtifactSha256 = "",
+        return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "",
         error = "bootstrap: cannot read compiler/bootstrap/seed.ts: " + seedRead.error);
     }
     brace := seedRead.text.indexOf("{", 0);
     if brace < 0 {
-        return (ok = false, igniterSha256 = "", sourceSha256 = "", artifactSha256 = "", cArtifactSha256 = "",
+        return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "",
         error = "bootstrap: invalid compiler/bootstrap/seed.ts object");
     }
     ignField := json.readFieldString(seedRead.text, brace, "igniterSha256");
     srcField := json.readFieldString(seedRead.text, brace, "sourceSha256");
-    artField := json.readFieldString(seedRead.text, brace, "artifactSha256");
     cArtField := json.readFieldString(seedRead.text, brace, "cArtifactSha256");
+    wArtField := json.readFieldString(seedRead.text, brace, "wasmArtifactSha256");
     if not ignField.found or not ignField.ok or
        not srcField.found or not srcField.ok or
-       not artField.found or not artField.ok or
-       not cArtField.found or not cArtField.ok {
-        return (ok = false, igniterSha256 = "", sourceSha256 = "", artifactSha256 = "", cArtifactSha256 = "",
-        error = "bootstrap: missing SHA-256 fields in compiler/bootstrap/seed.ts");
+       not cArtField.found or not cArtField.ok or
+       not wArtField.found or not wArtField.ok {
+        return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "",
+        error = "bootstrap: missing v2 SHA-256 fields in compiler/bootstrap/seed.ts");
     }
-    (ok = true, igniterSha256 = ignField.value, sourceSha256 = srcField.value, artifactSha256 = artField.value, cArtifactSha256 = cArtField.value, error = "")
-};
-
-/** Runs `node compiler/scripts/self-host.ts --out <tsOutDir>` and validates all 3 generations reached a strict fixed point. */
-runTsSelfHost := fn(rootDir: String, tsOutDir: String): (
-    ok: Bool, sourceSha256: String, artifactSha256: String, gen3Path: String,
-    matchesSelected: Bool, equalsBuilder: Bool, error: String
-) {
-    emptyEnv: List<String> = [];
-    args: List<String> = [path.join(rootDir, "compiler/scripts/self-host.ts"), "--out", tsOutDir];
-    res := proc.run(project.nodeExecPath(), args, rootDir, emptyEnv, true, "");
-    if res.error =!= "" or res.status =!= 0 {
-        return (ok = false, sourceSha256 = "", artifactSha256 = "", gen3Path = "", matchesSelected = false, equalsBuilder = false,
-        error = formatProcFailure("self-host.ts", res));
-    }
-    ladderPath := path.join(tsOutDir, "ladder.json");
-    ladderRead := fs.readText(ladderPath);
-    if not ladderRead.ok {
-        return (ok = false, sourceSha256 = "", artifactSha256 = "", gen3Path = "", matchesSelected = false, equalsBuilder = false,
-        error = "bootstrap: cannot read TS self-host ladder.json: " + ladderRead.error);
-    }
-    doc := ladderRead.text;
-    fp := json.readFieldBool(doc, 0, "fixedPoint");
-    mSel := json.readFieldBool(doc, 0, "matchesSelectedCompiler");
-    eqBld := json.readFieldBool(doc, 0, "equalsSelectedBuilder");
-    if not fp.found or not fp.ok or not fp.value {
-        return (ok = false, sourceSha256 = "", artifactSha256 = "", gen3Path = "", matchesSelected = false, equalsBuilder = false,
-        error = "bootstrap: TS 3-generation self-host did not reach a fixed point");
-    }
-    selObj := json.findField(doc, 0, "selected");
-    srcObj := json.findField(doc, 0, "source");
-    gensArr := json.findField(doc, 0, "generations");
-    if not selObj.found or not srcObj.found or not gensArr.found {
-        return (ok = false, sourceSha256 = "", artifactSha256 = "", gen3Path = "", matchesSelected = false, equalsBuilder = false,
-        error = "bootstrap: unexpected TS self-host ladder.json shape");
-    }
-    selArt := json.readFieldString(doc, selObj.valuePos, "artifactSha256");
-    srcSha := json.readFieldString(doc, srcObj.valuePos, "sha256");
-    if not selArt.found or not selArt.ok or selArt.value == "" or not srcSha.found or not srcSha.ok {
-        return (ok = false, sourceSha256 = "", artifactSha256 = "", gen3Path = "", matchesSelected = false, equalsBuilder = false,
-        error = "bootstrap: missing source/artifact hashes in TS self-host ladder.json");
-    }
-    offsets := json.arrayOffsets(doc, gensArr.valuePos);
-    if offsets.length() =!= 3 {
-        return (ok = false, sourceSha256 = "", artifactSha256 = "", gen3Path = "", matchesSelected = false, equalsBuilder = false,
-        error = "bootstrap: expected 3 TS generations in ladder.json");
-    }
-    var genSha := "";
-    var g3Path := "";
-    var idx := 0;
-    loop idx < 3 {
-        gPos := offsets[idx];
-        gSha := json.readFieldString(doc, gPos, "artifactSha256");
-        gPath := json.readFieldString(doc, gPos, "path");
-        if not gSha.found or not gSha.ok or gSha.value == "" {
-            return (ok = false, sourceSha256 = "", artifactSha256 = "", gen3Path = "", matchesSelected = false, equalsBuilder = false,
-            error = "bootstrap: missing TS generation hash in ladder.json");
-        }
-        if idx == 0 {
-            genSha = gSha.value;
-        } else if gSha.value =!= genSha {
-            return (ok = false, sourceSha256 = "", artifactSha256 = "", gen3Path = "", matchesSelected = false, equalsBuilder = false,
-            error = "bootstrap: TS generation hash mismatch in ladder.json");
-        }
-        if idx == 2 {
-            if not gPath.found or not gPath.ok {
-                return (ok = false, sourceSha256 = "", artifactSha256 = "", gen3Path = "", matchesSelected = false, equalsBuilder = false,
-                error = "bootstrap: missing generation-3 path in ladder.json");
-            }
-            g3Path = gPath.value;
-        }
-        idx += 1;
-    }
-    ms := mSel.found and mSel.ok and mSel.value;
-    eb := eqBld.found and eqBld.ok and eqBld.value;
-    (ok = true, sourceSha256 = srcSha.value, artifactSha256 = genSha, gen3Path = g3Path, matchesSelected = ms, equalsBuilder = eb, error = "")
+    (ok = true, igniterSha256 = ignField.value, sourceSha256 = srcField.value, cArtifactSha256 = cArtField.value, wasmArtifactSha256 = wArtField.value, error = "")
 };
 
 /** Runs `compiler/scripts/self-host-c.sh --out <cOutDir>` and checks all 3 C11 generations match each other. */
@@ -214,82 +169,128 @@ runCSelfHost := fn(rootDir: String, ccBin: String, cOutDir: String, requireSeedM
     (ok = true, sha256 = h3.hex, gen3Path = g3Path, error = "")
 };
 
-/** Compiles `lib/lite/compiler/c-root.lts` through the TS 3-gen compiler and returns the SHA-256 of the emitted C11 compiler. */
-runCrossBootstrapC := fn(rootDir: String, gen3TsPath: String, workDir: String): (ok: Bool, sha256: String, error: String) {
+/** Runs one isolated Direct WASM compiler invocation under Node so linear memory is freed between generations. */
+runWasmStep := fn(
+    rootDir: String, nodeBin: String, scriptPath: String, compilerWasmPath: String, emitMode: String, outPath: String
+): (ok: Bool, error: String) {
     emptyEnv: List<String> = [];
-    nodeBin := project.nodeExecPath();
-    cRootPath := path.join(rootDir, "lib/lite/compiler/c-root.lts");
-    tsEmitterPath := path.join(workDir, "ts-c-emitter.ts");
-    crossCPath := path.join(workDir, "cross.c");
-
-    step1: List<String> = [gen3TsPath, "-O1", cRootPath, "--out", tsEmitterPath];
-    res1 := proc.run(nodeBin, step1, rootDir, emptyEnv, true, "");
-    if res1.error =!= "" or res1.status =!= 0 {
-        return (ok = false, sha256 = "", error = formatProcFailure("TS-bootstrapped C emitter build", res1));
+    nodeArgs: List<String> = [
+        "--stack-size=8192",
+        "--max-old-space-size=2048",
+        "--experimental-strip-types",
+        scriptPath,
+        rootDir,
+        compilerWasmPath,
+        emitMode,
+        outPath
+    ];
+    res := proc.run(nodeBin, nodeArgs, rootDir, emptyEnv, true, "");
+    if res.error =!= "" or res.status =!= 0 {
+        return (ok = false, error = formatProcFailure("wasm " + emitMode + " step", res));
     }
-    step2: List<String> = [tsEmitterPath, "-O1", cRootPath, "--out", crossCPath];
-    res2 := proc.run(nodeBin, step2, rootDir, emptyEnv, true, "");
-    if res2.error =!= "" or res2.status =!= 0 {
-        return (ok = false, sha256 = "", error = formatProcFailure("TS-bootstrapped C emission", res2));
-    }
-    hashRes := crypto.sha256File(crossCPath);
-    if not hashRes.ok {
-        return (ok = false, sha256 = "", error = "bootstrap: failed to hash cross-bootstrap C output: " + hashRes.error);
-    }
-    (ok = true, sha256 = hashRes.hex, error = "")
+    (ok = true, error = "")
 };
 
-/** Builds a candidate `-O3` standalone `igniter.ts` with `#!/usr/bin/env node` shebang using `gen3TsPath`. */
-buildIgniterCandidate := fn(rootDir: String, gen3TsPath: String, workDir: String): (
-    ok: Bool, path: String, sha256: String, error: String
+/** Runs 3-generation Direct WASM self-hosting and WASM -> C11 cross-bootstrap emission across isolated Node runs. */
+runWasmSelfHostAndCrossC := fn(rootDir: String, wasmSeedPath: String, workDir: String): (
+    ok: Bool, wasmSha256: String, crossCSha256: String, gen2Path: String, error: String
 ) {
-    emptyEnv: List<String> = [];
-    rawPath := path.join(workDir, "igniter-raw.ts");
-    outPath := path.join(workDir, "igniter.ts");
-    args: List<String> = [gen3TsPath, "-O3", path.join(rootDir, "tools/src/ignite.lts"), "--out", rawPath];
-    res := proc.run(project.nodeExecPath(), args, rootDir, emptyEnv, true, "");
-    if res.error =!= "" or res.status =!= 0 {
-        return (ok = false, path = "", sha256 = "", error = formatProcFailure("build igniter.ts (-O3)", res));
+    mk := fs.makeDir(workDir);
+    if not mk.ok {
+        return (ok = false, wasmSha256 = "", crossCSha256 = "", gen2Path = "", error = "bootstrap: " + mk.error);
     }
-    rawRead := fs.readText(rawPath);
-    if not rawRead.ok {
-        return (ok = false, path = "", sha256 = "", error = "bootstrap: cannot read built igniter-raw.ts: " + rawRead.error);
-    }
-    wr := fs.writeText(outPath, "#!/usr/bin/env node\n" + rawRead.text);
+    scriptPath := path.join(workDir, "wasm-step.mjs");
+    scriptBody :=
+    "import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';\n" +
+    "import { join } from 'node:path';\n" +
+    "import { pathToFileURL } from 'node:url';\n" +
+    "const [rootDir, compilerWasmPath, emitMode, outPath] = process.argv.slice(2);\n" +
+    "const { wasmRuntimeJs } = await import(pathToFileURL(join(rootDir, 'site/wasm-runtime.ts')).href);\n" +
+    "const rt = await import('data:text/javascript;base64,' + Buffer.from(wasmRuntimeJs, 'utf8').toString('base64'));\n" +
+    "const te = new TextEncoder();\n" +
+    "const vfs = new Map();\n" +
+    "const addTree = (relDir) => {\n" +
+    "  const absDir = join(rootDir, relDir);\n" +
+    "  if (!existsSync(absDir)) return;\n" +
+    "  for (const ent of readdirSync(absDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {\n" +
+    "    const rel = relDir + '/' + ent.name;\n" +
+    "    if (ent.isDirectory()) addTree(rel);\n" +
+    "    else if (ent.name.endsWith('.lt') || ent.name.endsWith('.lts')) vfs.set('/project/' + rel, te.encode(readFileSync(join(rootDir, rel), 'utf8')));\n" +
+    "  }\n" +
+    "};\n" +
+    "for (const d of ['lib/type', 'lib/core', 'lib/math', 'lib/ds', 'lib/data', 'lib/lite/compiler/v2', 'builtin/lib']) addTree(d);\n" +
+    "for (const s of ['lib/$preload.lt', 'lib/lite/host.lt']) { const p = join(rootDir, s); if (existsSync(p)) vfs.set('/project/' + s, te.encode(readFileSync(p, 'utf8'))); }\n" +
+    "const entryVirt = '/project/lib/lite/compiler/v2/v2-root.lts';\n" +
+    "const compBytes = new Uint8Array(readFileSync(compilerWasmPath));\n" +
+    "const outVirt = '/project/.out.' + emitMode;\n" +
+    "const res = await rt.runCompilerWasm(compBytes, vfs, ['compiler.wasm', '--emit=' + emitMode, '--root', '/project', entryVirt, '-o', outVirt], { cwd: '/project' });\n" +
+    "const outBytes = res.files.get(outVirt);\n" +
+    "if (res.exitCode !== 0 || !outBytes || outBytes.length === 0 || (emitMode === 'wasm' && !rt.validateWasm(outBytes))) {\n" +
+    "  throw new Error('wasm emit=' + emitMode + ' failed: ' + res.stderr);\n" +
+    "}\n" +
+    "writeFileSync(outPath, outBytes);\n";
+
+    wr := fs.writeText(scriptPath, scriptBody);
     if not wr.ok {
-        return (ok = false, path = "", sha256 = "", error = "bootstrap: cannot write candidate igniter.ts: " + wr.error);
+        return (ok = false, wasmSha256 = "", crossCSha256 = "", gen2Path = "", error = "bootstrap: cannot write wasm-step.mjs: " + wr.error);
     }
-    hashRes := crypto.sha256File(outPath);
-    if not hashRes.ok {
-        return (ok = false, path = "", sha256 = "", error = "bootstrap: cannot hash candidate igniter.ts: " + hashRes.error);
+
+    nodeBin := project.nodeExecPath();
+    gen1Path := path.join(workDir, "gen1.wasm");
+    gen2Path := path.join(workDir, "gen2.wasm");
+    crossPath := path.join(workDir, "cross.c");
+
+    s1 := runWasmStep(rootDir, nodeBin, scriptPath, wasmSeedPath, "wasm", gen1Path);
+    if not s1.ok {
+        return (ok = false, wasmSha256 = "", crossCSha256 = "", gen2Path = "", error = s1.error);
     }
-    (ok = true, path = outPath, sha256 = hashRes.hex, error = "")
+    s2 := runWasmStep(rootDir, nodeBin, scriptPath, gen1Path, "wasm", gen2Path);
+    if not s2.ok {
+        return (ok = false, wasmSha256 = "", crossCSha256 = "", gen2Path = "", error = s2.error);
+    }
+    s3 := runWasmStep(rootDir, nodeBin, scriptPath, gen2Path, "c", crossPath);
+    if not s3.ok {
+        return (ok = false, wasmSha256 = "", crossCSha256 = "", gen2Path = "", error = s3.error);
+    }
+
+    h0 := crypto.sha256File(wasmSeedPath);
+    h1 := crypto.sha256File(gen1Path);
+    h2 := crypto.sha256File(gen2Path);
+    hc := crypto.sha256File(crossPath);
+    if not h0.ok or not h1.ok or not h2.ok or not hc.ok {
+        return (ok = false, wasmSha256 = "", crossCSha256 = "", gen2Path = "", error = "bootstrap: failed to hash WASM/cross-C artifacts");
+    }
+    if h0.hex =!= h1.hex or h1.hex =!= h2.hex {
+        return (ok = false, wasmSha256 = "", crossCSha256 = "", gen2Path = "",
+        error = "bootstrap: WASM self-host did not reach a fixed point (" + h0.hex + " / " + h1.hex + " / " + h2.hex + ")");
+    }
+    (ok = true, wasmSha256 = h2.hex, crossCSha256 = hc.hex, gen2Path = gen2Path, error = "")
 };
 
 /** Emits final verification or promotion summary report in compact JSON (NDJSON final line) or concise human text. */
-emitResult := fn(commandName: String, jsonOut: Bool, sourceSha256: String, artifactSha256: String, igniterSha256: String, cArtifactSha256: String, totalMs: Int): Unit {
+emitResult := fn(commandName: String, jsonOut: Bool, sourceSha256: String, cArtifactSha256: String, wasmArtifactSha256: String, igniterSha256: String, totalMs: Int): Unit {
     if jsonOut {
         body := "{"
         + "\"command\":" + json.quoteString(commandName) + ","
         + "\"ok\":true,"
         + "\"sourceSha256\":" + json.quoteString(sourceSha256) + ","
-        + "\"artifactSha256\":" + json.quoteString(artifactSha256) + ","
-        + "\"igniterSha256\":" + json.quoteString(igniterSha256) + ","
         + "\"cArtifactSha256\":" + json.quoteString(cArtifactSha256) + ","
+        + "\"wasmArtifactSha256\":" + json.quoteString(wasmArtifactSha256) + ","
+        + "\"igniterSha256\":" + json.quoteString(igniterSha256) + ","
         + "\"ms\":" + totalMs.toText()
         + "}";
         flushOutLine(body);
     } else {
         verb := if commandName == "promote" { "promoted and verified" } else { "verified" };
         flushOutLine("bootstrap: " + verb + " (source=" + sourceSha256.slice(0, 8)
-        + ", ts=" + artifactSha256.slice(0, 8)
-        + ", igniter=" + igniterSha256.slice(0, 8)
         + ", c=" + cArtifactSha256.slice(0, 8)
+        + ", wasm=" + wasmArtifactSha256.slice(0, 8)
+        + ", igniter=" + igniterSha256.slice(0, 8)
         + ", " + totalMs.toText() + "ms)");
     }
 };
 
-/** Verifies strict `tsc`, seed provenance, C11 3-gen fixed point, full ignition, TS 3-gen fixed point, `igniter.ts` freshness, and TS->C11 cross-bootstrap byte parity. */
+/** Verifies strict `tsc`, seed provenance, C11 3-gen fixed point, WASM 3-gen fixed point, WASM->C11 cross-bootstrap parity, and ignition. */
 verifyBootstrap := fn(rootDir: String, ccBin: String, commandLabel: String, jsonOut: Bool, totalStartNs: Int): (ok: Bool, error: String) {
     emptyEnv: List<String> = [];
     nodeBin := project.nodeExecPath();
@@ -316,9 +317,22 @@ verifyBootstrap := fn(rootDir: String, ccBin: String, commandLabel: String, json
         emitStep(jsonOut, "seed-provenance", false, elapsedMs(provStart), "", err);
         return (ok = false, error = err);
     }
+    trackedWasm := crypto.sha256File(path.join(rootDir, "compiler/bootstrap/compiler.wasm"));
+    if not trackedWasm.ok or trackedWasm.hex =!= seed.wasmArtifactSha256 {
+        err := "bootstrap: tracked compiler/bootstrap/compiler.wasm differs from seed.ts wasmArtifactSha256";
+        emitStep(jsonOut, "seed-provenance", false, elapsedMs(provStart), "", err);
+        return (ok = false, error = err);
+    }
     trackedIgn := crypto.sha256File(path.join(rootDir, "compiler/bootstrap/igniter.ts"));
     if not trackedIgn.ok or trackedIgn.hex =!= seed.igniterSha256 {
         err := "bootstrap: tracked compiler/bootstrap/igniter.ts differs from seed.ts igniterSha256";
+        emitStep(jsonOut, "seed-provenance", false, elapsedMs(provStart), "", err);
+        return (ok = false, error = err);
+    }
+    srcCheck := computeV2SourceSha256(rootDir);
+    if not srcCheck.ok or srcCheck.sha256 =!= seed.sourceSha256 {
+        actualSrc := if srcCheck.ok { srcCheck.sha256 } else { srcCheck.error };
+        err := "bootstrap: seed.ts sourceSha256 (" + seed.sourceSha256 + ") differs from current v2 compiler source (" + actualSrc + "); run ./bin/lite bootstrap promote";
         emitStep(jsonOut, "seed-provenance", false, elapsedMs(provStart), "", err);
         return (ok = false, error = err);
     }
@@ -345,73 +359,46 @@ verifyBootstrap := fn(rootDir: String, ccBin: String, commandLabel: String, json
     }
     emitStep(jsonOut, "c-self-host", true, elapsedMs(cStart), ",\"sha256\":" + json.quoteString(cRes.sha256), "");
 
+    wasmStart := time.monotonicNs();
+    wasmRes := runWasmSelfHostAndCrossC(rootDir, path.join(rootDir, "compiler/bootstrap/compiler.wasm"), path.join(tmpDir, "wasm"));
+    if not wasmRes.ok {
+        _rm := fs.remove(tmpDir);
+        emitStep(jsonOut, "wasm-self-host", false, elapsedMs(wasmStart), "", wasmRes.error);
+        return (ok = false, error = wasmRes.error);
+    }
+    if wasmRes.wasmSha256 =!= seed.wasmArtifactSha256 {
+        _rm := fs.remove(tmpDir);
+        err := "bootstrap: Direct WASM 3-gen fixed point (" + wasmRes.wasmSha256 + ") differs from seed.ts wasmArtifactSha256 (" + seed.wasmArtifactSha256 + ")";
+        emitStep(jsonOut, "wasm-self-host", false, elapsedMs(wasmStart), "", err);
+        return (ok = false, error = err);
+    }
+    emitStep(jsonOut, "wasm-self-host", true, elapsedMs(wasmStart), ",\"sha256\":" + json.quoteString(wasmRes.wasmSha256), "");
+
+    crossStart := time.monotonicNs();
+    if wasmRes.crossCSha256 =!= seed.cArtifactSha256 {
+        _rm := fs.remove(tmpDir);
+        err := "bootstrap: WASM-bootstrapped C11 output (" + wasmRes.crossCSha256 + ") differs from C11 seed (" + seed.cArtifactSha256 + ")";
+        emitStep(jsonOut, "cross-bootstrap-c", false, elapsedMs(crossStart), "", err);
+        return (ok = false, error = err);
+    }
+    _rm := fs.remove(tmpDir);
+    emitStep(jsonOut, "cross-bootstrap-c", true, elapsedMs(crossStart), ",\"sha256\":" + json.quoteString(wasmRes.crossCSha256), "");
+
     ignStart := time.monotonicNs();
-    ignArgs: List<String> = [path.join(rootDir, "compiler/bootstrap/igniter.ts"), "--force"];
+    ignArgs: List<String> = [path.join(rootDir, "compiler/bootstrap/igniter.ts"), "--force", "--skip-ts-only"];
     ignRes := proc.run(nodeBin, ignArgs, rootDir, emptyEnv, true, "");
     if ignRes.error =!= "" or ignRes.status =!= 0 {
-        _rm := fs.remove(tmpDir);
-        err := formatProcFailure("igniter.ts --force", ignRes);
+        err := formatProcFailure("igniter.ts --force --skip-ts-only", ignRes);
         emitStep(jsonOut, "ignite", false, elapsedMs(ignStart), "", err);
         return (ok = false, error = err);
     }
     emitStep(jsonOut, "ignite", true, elapsedMs(ignStart), "", "");
 
-    tsStart := time.monotonicNs();
-    tsRes := runTsSelfHost(rootDir, path.join(tmpDir, "ts"));
-    if not tsRes.ok {
-        _rm := fs.remove(tmpDir);
-        emitStep(jsonOut, "ts-self-host", false, elapsedMs(tsStart), "", tsRes.error);
-        return (ok = false, error = tsRes.error);
-    }
-    if tsRes.sourceSha256 =!= seed.sourceSha256 {
-        _rm := fs.remove(tmpDir);
-        err := "bootstrap: seed.ts sourceSha256 (" + seed.sourceSha256 + ") is stale vs current compiler source (" + tsRes.sourceSha256 + ")";
-        emitStep(jsonOut, "ts-self-host", false, elapsedMs(tsStart), "", err);
-        return (ok = false, error = err);
-    }
-    if tsRes.artifactSha256 =!= seed.artifactSha256 or not tsRes.matchesSelected or not tsRes.equalsBuilder {
-        _rm := fs.remove(tmpDir);
-        err := "bootstrap: TS 3-gen fixed point (" + tsRes.artifactSha256 + ") differs from seed.ts (" + seed.artifactSha256 + ")";
-        emitStep(jsonOut, "ts-self-host", false, elapsedMs(tsStart), "", err);
-        return (ok = false, error = err);
-    }
-    tsExtra := ",\"sourceSha256\":" + json.quoteString(tsRes.sourceSha256) + ",\"artifactSha256\":" + json.quoteString(tsRes.artifactSha256);
-    emitStep(jsonOut, "ts-self-host", true, elapsedMs(tsStart), tsExtra, "");
-
-    freshStart := time.monotonicNs();
-    ignCand := buildIgniterCandidate(rootDir, tsRes.gen3Path, tmpDir);
-    if not ignCand.ok {
-        _rm := fs.remove(tmpDir);
-        emitStep(jsonOut, "igniter-freshness", false, elapsedMs(freshStart), "", ignCand.error);
-        return (ok = false, error = ignCand.error);
-    }
-    if ignCand.sha256 =!= seed.igniterSha256 {
-        _rm := fs.remove(tmpDir);
-        err := "bootstrap: tracked compiler/bootstrap/igniter.ts (" + seed.igniterSha256 + ") is stale vs built tools/src/ignite.lts (" + ignCand.sha256 + "); run ./bin/lite bootstrap promote";
-        emitStep(jsonOut, "igniter-freshness", false, elapsedMs(freshStart), "", err);
-        return (ok = false, error = err);
-    }
-    emitStep(jsonOut, "igniter-freshness", true, elapsedMs(freshStart), ",\"sha256\":" + json.quoteString(ignCand.sha256), "");
-
-    crossStart := time.monotonicNs();
-    crossRes := runCrossBootstrapC(rootDir, tsRes.gen3Path, tmpDir);
-    _rm := fs.remove(tmpDir);
-    if not crossRes.ok {
-        emitStep(jsonOut, "cross-bootstrap-c", false, elapsedMs(crossStart), "", crossRes.error);
-        return (ok = false, error = crossRes.error);
-    }
-    if crossRes.sha256 =!= seed.cArtifactSha256 {
-        err := "bootstrap: TS-bootstrapped C11 output (" + crossRes.sha256 + ") differs from C11 seed (" + seed.cArtifactSha256 + ")";
-        emitStep(jsonOut, "cross-bootstrap-c", false, elapsedMs(crossStart), "", err);
-        return (ok = false, error = err);
-    }
-    emitStep(jsonOut, "cross-bootstrap-c", true, elapsedMs(crossStart), ",\"sha256\":" + json.quoteString(crossRes.sha256), "");
-
-    emitResult(commandLabel, jsonOut, seed.sourceSha256, seed.artifactSha256, seed.igniterSha256, seed.cArtifactSha256, elapsedMs(totalStartNs));
+    emitResult(commandLabel, jsonOut, seed.sourceSha256, seed.cArtifactSha256, seed.wasmArtifactSha256, seed.igniterSha256, elapsedMs(totalStartNs));
     (ok = true, error = "")
 };
 
-/** Rebuilds C11 and TS 3-generation fixed points, verifies cross-bootstrap C11 parity before modifying tracked files, promotes seeds, and verifies cleanly. */
+/** Rebuilds C11 and Direct WASM 3-generation fixed points, verifies cross-bootstrap C11 parity before modifying tracked files, promotes seeds, and verifies cleanly. */
 promoteBootstrap := fn(rootDir: String, ccBin: String, jsonOut: Bool, totalStartNs: Int): (ok: Bool, error: String) {
     emptyEnv: List<String> = [];
     tmpRes := fs.makeTempDir("lite-bootstrap-promote-");
@@ -429,43 +416,59 @@ promoteBootstrap := fn(rootDir: String, ccBin: String, jsonOut: Bool, totalStart
     }
     emitStep(jsonOut, "promote:c-self-host", true, elapsedMs(cStart), ",\"sha256\":" + json.quoteString(cRes.sha256), "");
 
-    tsStart := time.monotonicNs();
-    tsRes := runTsSelfHost(rootDir, path.join(tmpDir, "ts"));
-    if not tsRes.ok {
+    ccCmd := if ccBin =!= "" { ccBin } else { "cc" };
+    gen3Bin := path.join(tmpDir, "lite-gen3");
+    gen3Cc := proc.run(ccCmd, ["-std=c11", "-O1", cRes.gen3Path, "-o", gen3Bin, "-lm"], rootDir, emptyEnv, true, "");
+    if gen3Cc.error =!= "" or gen3Cc.status =!= 0 {
         _rm := fs.remove(tmpDir);
-        emitStep(jsonOut, "promote:ts-self-host", false, elapsedMs(tsStart), "", tsRes.error);
-        return (ok = false, error = tsRes.error);
+        err := formatProcFailure("cc generation-3.c", gen3Cc);
+        emitStep(jsonOut, "promote:wasm-self-host", false, elapsedMs(cStart), "", err);
+        return (ok = false, error = err);
     }
-    pTsExtra := ",\"sourceSha256\":" + json.quoteString(tsRes.sourceSha256) + ",\"artifactSha256\":" + json.quoteString(tsRes.artifactSha256);
-    emitStep(jsonOut, "promote:ts-self-host", true, elapsedMs(tsStart), pTsExtra, "");
+    candWasm0 := path.join(tmpDir, "gen0.wasm");
+    v2Root := path.join(rootDir, "lib/lite/compiler/v2/v2-root.lts");
+    wEmit := proc.run(gen3Bin, ["--emit=wasm", "--root", rootDir, v2Root, "-o", candWasm0], rootDir, emptyEnv, true, "");
+    if wEmit.error =!= "" or wEmit.status =!= 0 {
+        _rm := fs.remove(tmpDir);
+        err := formatProcFailure("gen3 -> gen0.wasm", wEmit);
+        emitStep(jsonOut, "promote:wasm-self-host", false, elapsedMs(cStart), "", err);
+        return (ok = false, error = err);
+    }
+
+    wasmStart := time.monotonicNs();
+    wasmRes := runWasmSelfHostAndCrossC(rootDir, candWasm0, path.join(tmpDir, "wasm"));
+    if not wasmRes.ok {
+        _rm := fs.remove(tmpDir);
+        emitStep(jsonOut, "promote:wasm-self-host", false, elapsedMs(wasmStart), "", wasmRes.error);
+        return (ok = false, error = wasmRes.error);
+    }
+    emitStep(jsonOut, "promote:wasm-self-host", true, elapsedMs(wasmStart), ",\"sha256\":" + json.quoteString(wasmRes.wasmSha256), "");
 
     crossStart := time.monotonicNs();
-    crossRes := runCrossBootstrapC(rootDir, tsRes.gen3Path, tmpDir);
-    if not crossRes.ok {
+    if wasmRes.crossCSha256 =!= cRes.sha256 {
         _rm := fs.remove(tmpDir);
-        emitStep(jsonOut, "promote:cross-bootstrap-c", false, elapsedMs(crossStart), "", crossRes.error);
-        return (ok = false, error = crossRes.error);
-    }
-    if crossRes.sha256 =!= cRes.sha256 {
-        _rm := fs.remove(tmpDir);
-        err := "bootstrap: refusing to promote because TS-bootstrapped C11 output (" + crossRes.sha256 + ") differs from C11 3-gen fixed point (" + cRes.sha256 + ")";
+        err := "bootstrap: refusing to promote because WASM-bootstrapped C11 output (" + wasmRes.crossCSha256 + ") differs from C11 3-gen fixed point (" + cRes.sha256 + ")";
         emitStep(jsonOut, "promote:cross-bootstrap-c", false, elapsedMs(crossStart), "", err);
         return (ok = false, error = err);
     }
-    emitStep(jsonOut, "promote:cross-bootstrap-c", true, elapsedMs(crossStart), ",\"sha256\":" + json.quoteString(crossRes.sha256), "");
-
-    ignStart := time.monotonicNs();
-    ignCand := buildIgniterCandidate(rootDir, tsRes.gen3Path, tmpDir);
-    if not ignCand.ok {
-        _rm := fs.remove(tmpDir);
-        emitStep(jsonOut, "promote:build-igniter", false, elapsedMs(ignStart), "", ignCand.error);
-        return (ok = false, error = ignCand.error);
-    }
-    emitStep(jsonOut, "promote:build-igniter", true, elapsedMs(ignStart), ",\"sha256\":" + json.quoteString(ignCand.sha256), "");
+    emitStep(jsonOut, "promote:cross-bootstrap-c", true, elapsedMs(crossStart), ",\"sha256\":" + json.quoteString(wasmRes.crossCSha256), "");
 
     writeStart := time.monotonicNs();
+    srcInfo := computeV2SourceSha256(rootDir);
+    if not srcInfo.ok {
+        _rm := fs.remove(tmpDir);
+        emitStep(jsonOut, "promote:write-seeds", false, elapsedMs(writeStart), "", srcInfo.error);
+        return (ok = false, error = srcInfo.error);
+    }
+    ignHash := crypto.sha256File(path.join(rootDir, "compiler/bootstrap/igniter.ts"));
+    if not ignHash.ok {
+        _rm := fs.remove(tmpDir);
+        emitStep(jsonOut, "promote:write-seeds", false, elapsedMs(writeStart), "", ignHash.error);
+        return (ok = false, error = ignHash.error);
+    }
+
     seedCPath := path.join(rootDir, "compiler/bootstrap/compiler.c");
-    seedIgnPath := path.join(rootDir, "compiler/bootstrap/igniter.ts");
+    seedWasmPath := path.join(rootDir, "compiler/bootstrap/compiler.wasm");
     seedMetaPath := path.join(rootDir, "compiler/bootstrap/seed.ts");
 
     cpC := fs.copy(cRes.gen3Path, seedCPath);
@@ -475,37 +478,30 @@ promoteBootstrap := fn(rootDir: String, ccBin: String, jsonOut: Bool, totalStart
         emitStep(jsonOut, "promote:write-seeds", false, elapsedMs(writeStart), "", err);
         return (ok = false, error = err);
     }
-    cpIgn := fs.copy(ignCand.path, seedIgnPath);
-    if not cpIgn.ok {
-        _rm := fs.remove(tmpDir);
-        err := "bootstrap: failed to write compiler/bootstrap/igniter.ts: " + cpIgn.error;
+    cpW := fs.copy(wasmRes.gen2Path, seedWasmPath);
+    _rm := fs.remove(tmpDir);
+    if not cpW.ok {
+        err := "bootstrap: failed to write compiler/bootstrap/compiler.wasm: " + cpW.error;
         emitStep(jsonOut, "promote:write-seeds", false, elapsedMs(writeStart), "", err);
         return (ok = false, error = err);
     }
-    _rm := fs.remove(tmpDir);
-
-    if proc.platform() =!= "win32" {
-        chmodArgs: List<String> = ["+x", seedIgnPath];
-        chmodRes := proc.run("chmod", chmodArgs, rootDir, emptyEnv, true, "");
-        if chmodRes.error =!= "" or chmodRes.status =!= 0 {
-            err := formatProcFailure("chmod +x compiler/bootstrap/igniter.ts", chmodRes);
-            emitStep(jsonOut, "promote:write-seeds", false, elapsedMs(writeStart), "", err);
-            return (ok = false, error = err);
-        }
-    }
 
     seedText :=
-    "/** Tracked Lite-generated TS (`igniter.ts`) and C11 (`compiler.c`) bootstrap snapshots and provenance. */\n"
+    "/** Tracked Lite v2 C11 (`compiler.c`), Direct WASM (`compiler.wasm`), and lean Node igniter (`igniter.ts`) bootstrap snapshots and provenance. */\n"
     + "export const seed = {\n"
-    + "  \"target\": \"ts\",\n"
-    + "  \"artifact\": \"igniter.ts\",\n"
+    + "  \"compilerVersion\": \"v2\",\n"
+    + "  \"entry\": \"lib/lite/compiler/v2/v2-root.lts\",\n"
+    + "  \"target\": \"c\",\n"
+    + "  \"artifact\": \"compiler.c\",\n"
     + "  \"recorded\": " + json.quoteString(time.localDate()) + ",\n"
-    + "  \"note\": \"Checked-in -O3 TS bootstrap igniter and -O1 native C11 bootstrap compiler; both reach 3-generation byte-identical fixed points.\",\n"
-    + "  \"igniterSha256\": " + json.quoteString(ignCand.sha256) + ",\n"
-    + "  \"sourceSha256\": " + json.quoteString(tsRes.sourceSha256) + ",\n"
-    + "  \"artifactSha256\": " + json.quoteString(tsRes.artifactSha256) + ",\n"
+    + "  \"note\": \"Checked-in Lite v2 C11 (compiler.c) and Direct WASM (compiler.wasm) bootstrap compilers with lean Node igniter (igniter.ts); both reach 3-generation byte-identical fixed points and byte-identical cross-bootstrap C11 parity.\",\n"
+    + "  \"igniterSha256\": " + json.quoteString(ignHash.hex) + ",\n"
+    + "  \"sourceSha256\": " + json.quoteString(srcInfo.sha256) + ",\n"
+    + "  \"artifactSha256\": " + json.quoteString(cRes.sha256) + ",\n"
     + "  \"cArtifact\": \"compiler.c\",\n"
     + "  \"cArtifactSha256\": " + json.quoteString(cRes.sha256) + ",\n"
+    + "  \"wasmArtifact\": \"compiler.wasm\",\n"
+    + "  \"wasmArtifactSha256\": " + json.quoteString(wasmRes.wasmSha256) + ",\n"
     + "} as const;\n";
     wrSeed := fs.writeText(seedMetaPath, seedText);
     if not wrSeed.ok {

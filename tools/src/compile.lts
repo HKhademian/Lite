@@ -1,31 +1,35 @@
-/** Standalone compiler router (`lite-compile`); munches target selection and forwards to `bin/lite-compile-<target>`. */
+/** Standalone compiler router (`lite-compile`); defaults to C11 (`bin/lite-compile-c`) and also supports `--target wasm`. */
 
 io := import "core/io";
 project := import "./internal/project";
+compilerBuild := import "./internal/compiler-build";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
 Target := enum : String {
-    Ts = "ts";
     C = "c";
+    Wasm = "wasm";
 };
 
 usageExit := fn(): Unit {
-    io.errorLine("Usage: ./bin/lite-compile [--target ts|c] [-O0|-O1|-O2|-O3] [--builtin-mode SPEC]... file.lts");
+    io.errorLine("Usage: ./bin/lite-compile [--target c|wasm] [-O0|-O1|-O2|-O3] [-o OUTPUT] file.lts");
     io.exit(2);
 };
 
 run := fn(rawArgs: List<String>): Unit {
     project.handleNamedVersionFlag(rawArgs, "compiler", "lite-compile");
 
-    var rawTarget := Target.Ts.value;
+    var rawTarget := Target.C.value;
     mut args: List<String> = rawArgs;
     if args.length() > 0 {
         first := args[0];
-        if first == Target.Ts.value or first == Target.C.value {
+        if first == Target.C.value or first == Target.Wasm.value {
             rawTarget = mut args.popFront();
+        } else if first == "ts" {
+            io.errorLine("lite-compile: TypeScript target has been retired in Lite v2; use --target c or --target wasm");
+            io.exit(2);
         } else if first == "--target" {
             _flag := mut args.popFront();
             if args.length() == 0 {
@@ -38,11 +42,33 @@ run := fn(rawArgs: List<String>): Unit {
         }
     }
 
-    if rawTarget =!= Target.Ts.value and rawTarget =!= Target.C.value {
+    if rawTarget == "ts" {
+        io.errorLine("lite-compile: TypeScript target has been retired in Lite v2; use --target c or --target wasm");
+        io.exit(2);
+    }
+    if rawTarget =!= Target.C.value and rawTarget =!= Target.Wasm.value {
         usageExit();
     }
-    target: Target = if rawTarget == Target.Ts.value { .Ts } else { .C };
-    project.forwardNode("bin/lite-compile-" + target.value, args);
+    if rawTarget == Target.C.value {
+        project.forwardNode("bin/lite-compile-c", args);
+        return;
+    }
+
+    root := project.findRepoRoot();
+    sel := compilerBuild.selectCompilerPath(root, "c");
+    if not sel.ok {
+        io.errorLine("lite-compile: " + sel.error);
+        io.exit(1);
+    }
+    mut wasmArgs: List<String> = ["--emit=wasm"];
+    if root =!= "" {
+        mut wasmArgs.pushBack("--root");
+        mut wasmArgs.pushBack(root);
+    }
+    loop args as a {
+        mut wasmArgs.pushBack(a);
+    }
+    io.exit(project.runCompilerArtifact(sel.path, wasmArgs));
 };
 
 run(io.inputArgs());

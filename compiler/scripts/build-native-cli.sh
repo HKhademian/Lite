@@ -51,15 +51,15 @@ echo "build-native-cli: building lite-compile-c from compiler/bootstrap/compiler
 "$CC_BIN" $CFLAGS "$SEED_C" -o "$OUT_DIR/lite-compile-c" -lm
 
 echo "build-native-cli: building lite-build from tools/src/build.lts..."
-"$OUT_DIR/lite-compile-c" -O1 "$ROOT/tools/src/build.lts" --out "$TMP_DIR/build.c"
+"$OUT_DIR/lite-compile-c" --emit=c --root "$ROOT" "$ROOT/tools/src/build.lts" -o "$TMP_DIR/build.c"
 "$CC_BIN" $CFLAGS "$TMP_DIR/build.c" -o "$OUT_DIR/lite-build" -lm
 
 echo "build-native-cli: building lite-fmt from tools/src/fmt.lts..."
-"$OUT_DIR/lite-compile-c" -O1 "$ROOT/tools/src/fmt.lts" --out "$TMP_DIR/fmt.c"
+"$OUT_DIR/lite-compile-c" --emit=c --root "$ROOT" "$ROOT/tools/src/fmt.lts" -o "$TMP_DIR/fmt.c"
 "$CC_BIN" $CFLAGS "$TMP_DIR/fmt.c" -o "$OUT_DIR/lite-fmt" -lm
 
 echo "build-native-cli: building igniter-c from tools/src/ignite.lts..."
-"$OUT_DIR/lite-compile-c" -O1 "$ROOT/tools/src/ignite.lts" --out "$TMP_DIR/igniter.c"
+"$OUT_DIR/lite-compile-c" --emit=c --root "$ROOT" "$ROOT/tools/src/ignite.lts" -o "$TMP_DIR/igniter.c"
 "$CC_BIN" $CFLAGS "$TMP_DIR/igniter.c" -o "$OUT_DIR/igniter-c" -lm
 
 if [ "$VERIFY" -eq 1 ]; then

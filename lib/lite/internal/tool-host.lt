@@ -1,6 +1,5 @@
-/* Internal host-discovery helpers shared by `lite/builder` and `lite/runner` with zero repo-tool dependencies. */
+/* Internal host-discovery helpers shared by `lite/builder` and `lite/runner` with zero repo-tool or compiler dependencies. */
 
-hostFs := import "../compiler/host-fs";
 fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
@@ -20,15 +19,48 @@ pub nodeExecPath := fn(): String {
     "node"
 };
 
-/** Locates the canonical Lite repository or distribution root from entry script or cwd. */
-pub findRepoRoot := fn(): String {
-    hostFs.findProjectRoot(proc.entryPath(), "", proc.cwd())
+walkRootUp := fn(startDir: String): String {
+    if startDir == "" { return ""; }
+    var dir := startDir;
+    loop true {
+        if fs.kind(path.join(dir, "lib/core/io.lt")) == fs.FILE_KIND_FILE {
+            rp := fs.realPath(dir);
+            return if rp.ok { rp.path } else { dir };
+        }
+        parent := path.parentDir(dir);
+        if parent == dir { break; }
+        dir = parent;
+    }
+    ""
 };
 
-/** Resolves the selected JS-hosted compiler entrypoint (`ts` or `c`) for `root`. */
+/** Locates the canonical Lite repository or distribution root from entry script or cwd. */
+pub findRepoRoot := fn(): String {
+    entry := proc.entryPath();
+    cwd := proc.cwd();
+    if entry =!= "" {
+        absEntry := if path.isAbsolute(entry) { path.normalize(entry) } else { path.resolve(cwd, entry) };
+        rpEntry := fs.realPath(absEntry);
+        entryDir := path.parentDir(if rpEntry.ok { rpEntry.path } else { absEntry });
+        foundEntry := walkRootUp(entryDir);
+        if foundEntry =!= "" { return foundEntry; }
+    }
+    if cwd =!= "" {
+        return walkRootUp(cwd);
+    }
+    ""
+};
+
+/** Resolves the selected v2 compiler artifact (`c` or `wasm`) for `root`. */
 pub selectCompilerPath := fn(root: String, target: String): (ok: Bool, path: String, error: String) {
+    if target == "ts" {
+        return (ok = false, path = "", error = "compiler target \"ts\" has been retired in Lite v2; use \"c\" or \"wasm\"");
+    }
     if root == "" {
-        return (ok = true, path = "dist/bootstrap/compiler.ts", error = "");
+        if target == "wasm" {
+            return (ok = true, path = "compiler/bootstrap/compiler.wasm", error = "");
+        }
+        return (ok = true, path = "dist/bootstrap/litec", error = "");
     }
     emptyEnv: List<String> = [];
     nativeTool := path.join(root, "dist/tools/compiler-build");
@@ -38,8 +70,16 @@ pub selectCompilerPath := fn(root: String, target: String): (ok: Bool, path: Str
     } else if fs.kind(tsTool) == fs.FILE_KIND_FILE {
         proc.run(nodeExecPath(), [tsTool, "--root", root, "--target", target], root, emptyEnv, true, "")
     } else {
-        if target == "ts" {
-            return (ok = true, path = path.join(root, "dist/bootstrap/compiler.ts"), error = "");
+        if target == "wasm" {
+            distWasm := path.join(root, "dist/bootstrap/compiler.wasm");
+            if fs.kind(distWasm) == fs.FILE_KIND_FILE {
+                return (ok = true, path = distWasm, error = "");
+            }
+            return (ok = true, path = path.join(root, "compiler/bootstrap/compiler.wasm"), error = "");
+        }
+        distLitec := path.join(root, "dist/bootstrap/litec");
+        if fs.kind(distLitec) == fs.FILE_KIND_FILE {
+            return (ok = true, path = distLitec, error = "");
         }
         return (ok = false, path = "", error = "missing compiler-build tool for target " + target);
     };

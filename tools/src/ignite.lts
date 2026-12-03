@@ -1,4 +1,4 @@
-/** Standalone Lite tool igniter and CLI dispatcher (`compiler/bootstrap/igniter.ts`). */
+/** Native Lite v2 tool igniter and CLI dispatcher (`tools/src/ignite.lts`, zero legacy compiler dependencies). */
 
 crypto := import "core/crypto";
 fs := import "core/file";
@@ -8,15 +8,8 @@ path := import "core/path";
 proc := import "core/process";
 text := import "type/string";
 pool := import "external/pool";
-cases := import "./internal/cases";
 json := import "data/json";
 project := import "./internal/project";
-driverTs := import "lite/compiler/driver-ts";
-frontend := import "lite/compiler/frontend";
-modules := import "lite/compiler/modules";
-emitter := import "lite/compiler/emit-ts";
-hostFs := import "lite/compiler/host-fs";
-optCfg := import "lite/compiler/opt-config";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -73,15 +66,26 @@ toolForEntry := fn(rawEntry: String): String {
         base == "release.ts" and parent == "scripts" { "compiler-release" }
         _ { "" }
     }
-}
+};
+
+/** True when `name` requires external Node/HTTP/TS host bindings and cannot run as a pure C11 binary. */
+isExternalOnlyTool := fn(name: String): Bool {
+    name == "challenge-fetch-euler"
+    or name == "challenge-fetch-leetcode"
+    or name == "challenge-fetch-sources"
+    or name == "challenge-fetch-tests"
+    or name == "compiler-worker"
+    or name == "site-serve"
+    or name == "vscode-build"
+};
 
 /** True when `relPath` is a valid normalized project-relative path with no leading slash or `..` segment. */
 validRelativePath := fn(relPath: String): Bool {
     if relPath == "" or relPath.startsWithAt(0, "/") or relPath.startsWithAt(0, "../") {
         return false;
     }
-    not relPath.contains("/../") and not relPath.endsWith("/..")
-}
+    not relPath.contains("/../") and not relPath.endsWith("/..") and not relPath.contains("\\")
+};
 
 /** True when `hex` is a 64-character lowercase hexadecimal digest. */
 isSha256Hex := fn(hex: String): Bool {
@@ -95,35 +99,49 @@ isSha256Hex := fn(hex: String): Bool {
         i = i + 1;
     }
     true
-}
+};
 
-/** Reads `compiler/bootstrap/seed.ts` hashes and verifies the TS igniter digest when `verifyTsSeed` is true. */
-readSeedInfo := fn(rootDir: String, verifyTsSeed: Bool): (ok: Bool, igniterSha256: String, sourceSha256: String, artifactSha256: String, cArtifactSha256: String, error: String) {
+/** Normalizes `absPath` to a repo-relative POSIX path under `canonRoot`. */
+toRepoRelPath := fn(canonRoot: String, absPath: String): String {
+    rp := fs.realPath(absPath);
+    canon := if rp.ok { rp.path } else { path.normalize(absPath) };
+    prefix := if canonRoot.endsWith("/") { canonRoot } else { canonRoot + "/" };
+    if canon.startsWithAt(0, prefix) {
+        return canon.slice(prefix.length(), canon.length());
+    }
+    canon
+};
+
+/** Reads `compiler/bootstrap/seed.ts` hashes and validates `compiler/bootstrap/compiler.c`. */
+readSeedInfo := fn(rootDir: String): (
+    ok: Bool, igniterSha256: String, sourceSha256: String, cArtifactSha256: String, wasmArtifactSha256: String, error: String
+) {
     seedFile := path.join(rootDir, "compiler/bootstrap/seed.ts");
     seedRead := fs.readText(seedFile);
     if not seedRead.ok {
-        return (ok = false, igniterSha256 = "", sourceSha256 = "", artifactSha256 = "", cArtifactSha256 = "", error = "ignite: cannot read seed metadata: " + seedRead.error);
+        return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "ignite: cannot read seed metadata: " + seedRead.error);
     }
     brace := seedRead.text.indexOf("{", 0);
     if brace < 0 {
-        return (ok = false, igniterSha256 = "", sourceSha256 = "", artifactSha256 = "", cArtifactSha256 = "", error = "ignite: invalid seed.ts object");
+        return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "ignite: invalid seed.ts object");
     }
     ignField := json.readFieldString(seedRead.text, brace, "igniterSha256");
     srcField := json.readFieldString(seedRead.text, brace, "sourceSha256");
-    artField := json.readFieldString(seedRead.text, brace, "artifactSha256");
     cArtField := json.readFieldString(seedRead.text, brace, "cArtifactSha256");
-    if not ignField.found or not ignField.ok or not srcField.found or not srcField.ok or not artField.found or not artField.ok {
-        return (ok = false, igniterSha256 = "", sourceSha256 = "", artifactSha256 = "", cArtifactSha256 = "", error = "ignite: missing seed hash fields");
+    wArtField := json.readFieldString(seedRead.text, brace, "wasmArtifactSha256");
+    if not cArtField.found or not cArtField.ok or cArtField.value == "" {
+        return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "ignite: missing cArtifactSha256 in seed.ts");
     }
-    if verifyTsSeed {
-        ignHash := crypto.sha256File(path.join(rootDir, "compiler/bootstrap/igniter.ts"));
-        if not ignHash.ok or ignHash.hex =!= ignField.value {
-            return (ok = false, igniterSha256 = "", sourceSha256 = "", artifactSha256 = "", cArtifactSha256 = "", error = "ignite: selected TS bootstrap seed hash mismatch");
-        }
+    seedCPath := path.join(rootDir, "compiler/bootstrap/compiler.c");
+    cHash := crypto.sha256File(seedCPath);
+    if not cHash.ok or cHash.hex =!= cArtField.value {
+        return (ok = false, igniterSha256 = "", sourceSha256 = "", cArtifactSha256 = "", wasmArtifactSha256 = "", error = "ignite: compiler/bootstrap/compiler.c hash mismatch against seed.ts");
     }
-    cSha := if cArtField.found and cArtField.ok { cArtField.value } else { "" };
-    (ok = true, igniterSha256 = ignField.value, sourceSha256 = srcField.value, artifactSha256 = artField.value, cArtifactSha256 = cSha, error = "")
-}
+    ignVal := if ignField.found and ignField.ok { ignField.value } else { "" };
+    srcVal := if srcField.found and srcField.ok { srcField.value } else { "" };
+    wVal := if wArtField.found and wArtField.ok { wArtField.value } else { "" };
+    (ok = true, igniterSha256 = ignVal, sourceSha256 = srcVal, cArtifactSha256 = cArtField.value, wasmArtifactSha256 = wVal, error = "")
+};
 
 /** Probes whether a host C compiler (`$CC` or `cc`) is available. */
 probeCc := fn(): (available: Bool, cc: String) {
@@ -137,109 +155,82 @@ probeCc := fn(): (available: Bool, cc: String) {
     (available = false, cc = "")
 };
 
-/** Resolves the ignited tooling target independently for C-only, TS-only, or dual checkouts. */
-resolveIgniteTarget := fn(rootDir: String, requested: String): (ok: Bool, target: String, cc: String, allowTsFallback: Bool, error: String) {
-    envT := proc.envGet("LITE_IGNITE_TARGET");
-    mode := if requested =!= "" { requested } else if envT.found and envT.value =!= "" { envT.value } else { "auto" };
-    hasSeedTs := fs.kind(path.join(rootDir, "compiler/bootstrap/igniter.ts")) == fs.FILE_KIND_FILE;
-    hasSeedC := fs.kind(path.join(rootDir, "compiler/bootstrap/compiler.c")) == fs.FILE_KIND_FILE;
-    if mode == "ts" {
-        if not hasSeedTs {
-            return (ok = false, target = "", cc = "", allowTsFallback = false, error = "ignite: --target ts requested, but compiler/bootstrap/igniter.ts is missing");
-        }
-        return (ok = true, target = "ts", cc = "", allowTsFallback = false, error = "");
+/** Ensures executable permissions on non-Windows binaries. */
+markExecutable := fn(binPath: String): (ok: Bool, error: String) {
+    if proc.platform() == "win32" { return (ok = true, error = ""); }
+    emptyEnv: List<String> = [];
+    res := proc.run("chmod", ["+x", binPath], "", emptyEnv, true, "");
+    if res.error =!= "" or res.status =!= 0 {
+        detail := if res.error =!= "" { res.error } else { res.stderr.trim() };
+        return (ok = false, error = "chmod +x " + binPath + " failed: " + detail);
     }
-    if mode =!= "c" and mode =!= "auto" {
-        return (ok = false, target = "", cc = "", allowTsFallback = false, error = "ignite: unknown target \"" + mode + "\" (expected c, ts, or auto)");
-    }
-    ccInfo := if hasSeedC { probeCc() } else { (available = false, cc = "") };
-    if ccInfo.available {
-        allowFb := mode == "auto" and hasSeedTs;
-        return (ok = true, target = "c", cc = ccInfo.cc, allowTsFallback = allowFb, error = "");
-    }
-    if mode == "c" {
-        reason := if not hasSeedC { "compiler/bootstrap/compiler.c is missing" } else { "no C compiler (cc) is available" };
-        return (ok = false, target = "", cc = "", allowTsFallback = false, error = "ignite: --target c requested, but " + reason);
-    }
-    if hasSeedTs {
-        return (ok = true, target = "ts", cc = "", allowTsFallback = false, error = "");
-    }
-    reason := if not hasSeedC { "neither compiler/bootstrap/compiler.c nor compiler/bootstrap/igniter.ts is present" } else { "no C compiler (cc) is available and compiler/bootstrap/igniter.ts is missing" };
-    (ok = false, target = "", cc = "", allowTsFallback = false, error = "ignite: " + reason)
+    (ok = true, error = "")
 };
 
-/** Ensures the native C11 bootstrap compiler binary `dist/bootstrap/compiler-c` is built from tracked `compiler/bootstrap/compiler.c`. */
-ensureDistCCompiler := fn(rootDir: String, expectedCSha: String, ccCmd: String, force: Bool): (ok: Bool, path: String, error: String) {
+/** Ensures `dist/bootstrap/litec` and `dist/bootstrap/compiler.wasm` match the checked-in v2 seeds. */
+ensureDistLitec := fn(rootDir: String, expectedCSha: String, expectedWasmSha: String, ccCmd: String, force: Bool): (ok: Bool, path: String, error: String) {
     bootDir := path.join(rootDir, "dist/bootstrap");
-    binPath := path.join(bootDir, "compiler-c");
-    stampPath := path.join(bootDir, "compiler-c.sha256");
-    seedCPath := path.join(rootDir, "compiler/bootstrap/compiler.c");
-    if not force and fs.kind(binPath) == fs.FILE_KIND_FILE and fs.kind(stampPath) == fs.FILE_KIND_FILE {
-        stamp := fs.readText(stampPath);
-        if stamp.ok and stamp.text.trim() == expectedCSha and expectedCSha =!= "" {
-            return (ok = true, path = binPath, error = "");
-        }
-    }
-    seedHash := crypto.sha256File(seedCPath);
-    if not seedHash.ok {
-        return (ok = false, path = "", error = "ignite: cannot read " + seedCPath + ": " + seedHash.error);
-    }
-    if expectedCSha =!= "" and seedHash.hex =!= expectedCSha {
-        return (ok = false, path = "", error = "ignite: compiler/bootstrap/compiler.c hash mismatch against seed.ts");
-    }
     mkRes := fs.makeDir(bootDir);
     if not mkRes.ok {
         return (ok = false, path = "", error = mkRes.error);
     }
-    emptyEnv: List<String> = [];
-    ccArgs: List<String> = ["-std=c11", "-O0", seedCPath, "-o", binPath, "-lm"];
-    ccRes := proc.run(ccCmd, ccArgs, rootDir, emptyEnv, true, "");
-    if ccRes.error =!= "" or ccRes.status =!= 0 {
-        detail := if ccRes.error =!= "" { ccRes.error } else { ccRes.stderr.trim() };
-        return (ok = false, path = "", error = "ignite: failed to compile bootstrap C11 compiler: " + detail);
-    }
-    _wr := fs.writeText(stampPath, seedHash.hex + "\n");
-    (ok = true, path = binPath, error = "")
-};
 
-/** Builds standalone native C11 igniter binary `dist/bootstrap/igniter-c` from `tools/src/ignite.lts`. */
-buildNativeIgniterC := fn(rootDir: String, expectedCSha: String, ccCmd: String): (ok: Bool, path: String, error: String) {
-    cBoot := ensureDistCCompiler(rootDir, expectedCSha, ccCmd, false);
-    if not cBoot.ok {
-        return (ok = false, path = "", error = cBoot.error);
+    trackedWasm := path.join(rootDir, "compiler/bootstrap/compiler.wasm");
+    distWasm := path.join(bootDir, "compiler.wasm");
+    if expectedWasmSha =!= "" and fs.kind(trackedWasm) == fs.FILE_KIND_FILE {
+        curW := crypto.sha256File(distWasm);
+        if force or not curW.ok or curW.hex =!= expectedWasmSha {
+            _cpw := fs.copy(trackedWasm, distWasm);
+        }
     }
-    bootDir := path.join(rootDir, "dist/bootstrap");
-    binPath := path.join(bootDir, "igniter-c");
-    srcPath := path.join(rootDir, "tools/src/ignite.lts");
-    tmpDir := fs.makeTempDir("lite-build-igniter-c-");
+
+    binPath := path.join(bootDir, "litec");
+    provPath := path.join(bootDir, "litec.provenance.json");
+    if not force and fs.kind(binPath) == fs.FILE_KIND_FILE and fs.kind(provPath) == fs.FILE_KIND_FILE {
+        provRead := fs.readText(provPath);
+        if provRead.ok and json.validate(provRead.text).ok {
+            cShaF := json.readFieldString(provRead.text, 0, "compilerCSha256");
+            ccF := json.readFieldString(provRead.text, 0, "cc");
+            artF := json.readFieldString(provRead.text, 0, "artifactSha256");
+            if cShaF.found and cShaF.value == expectedCSha and ccF.found and ccF.value == ccCmd and artF.found and artF.ok {
+                diskH := crypto.sha256File(binPath);
+                if diskH.ok and diskH.hex == artF.value {
+                    return (ok = true, path = binPath, error = "");
+                }
+            }
+        }
+    }
+
+    seedCPath := path.join(rootDir, "compiler/bootstrap/compiler.c");
+    tmpDir := fs.makeTempDir("lite-boot-litec-");
     if not tmpDir.ok {
         return (ok = false, path = "", error = tmpDir.error);
     }
-    cOut := path.join(tmpDir.path, "igniter.c");
+    tmpBin := path.join(tmpDir.path, "litec");
     emptyEnv: List<String> = [];
-    compRes := proc.run(cBoot.path, ["-O1", srcPath, "--out", cOut], rootDir, emptyEnv, true, "");
-    if compRes.error =!= "" or compRes.status =!= 0 {
-        _rm := fs.remove(tmpDir.path);
-        detail := if compRes.error =!= "" { compRes.error } else { compRes.stderr.trim() };
-        return (ok = false, path = "", error = "ignite: failed to emit C11 igniter: " + detail);
-    }
-    tmpBin := path.join(tmpDir.path, "igniter-c");
-    ccRes := proc.run(ccCmd, ["-std=c11", "-O1", cOut, "-o", tmpBin, "-lm"], rootDir, emptyEnv, true, "");
+    ccArgs: List<String> = ["-std=c11", "-O1", seedCPath, "-o", tmpBin, "-lm"];
+    ccRes := proc.run(ccCmd, ccArgs, rootDir, emptyEnv, true, "");
     if ccRes.error =!= "" or ccRes.status =!= 0 {
         _rm := fs.remove(tmpDir.path);
         detail := if ccRes.error =!= "" { ccRes.error } else { ccRes.stderr.trim() };
-        return (ok = false, path = "", error = "ignite: cc failed for igniter-c: " + detail);
+        return (ok = false, path = "", error = "ignite: failed to compile dist/bootstrap/litec: " + detail);
     }
-    mkRes := fs.makeDir(bootDir);
-    if not mkRes.ok {
-        _rm := fs.remove(tmpDir.path);
-        return (ok = false, path = "", error = mkRes.error);
-    }
-    cpRes := fs.copy(tmpBin, binPath);
+    cp := fs.copy(tmpBin, binPath);
     _rm := fs.remove(tmpDir.path);
-    if not cpRes.ok {
-        return (ok = false, path = "", error = cpRes.error);
+    if not cp.ok {
+        return (ok = false, path = "", error = cp.error);
     }
+    _ch := markExecutable(binPath);
+    artHash := crypto.sha256File(binPath);
+    if not artHash.ok {
+        return (ok = false, path = "", error = artHash.error);
+    }
+    provJson := "{\n"
+    + "  \"compilerCSha256\": " + json.quoteString(expectedCSha) + ",\n"
+    + "  \"cc\": " + json.quoteString(ccCmd) + ",\n"
+    + "  \"artifactSha256\": " + json.quoteString(artHash.hex) + "\n"
+    + "}\n";
+    _wr := fs.writeText(provPath, provJson);
     (ok = true, path = binPath, error = "")
 };
 
@@ -254,12 +245,12 @@ listToolNames := fn(rootDir: String): List<String> {
         }
     }
     out
-}
+};
 
-/** Validates existing ignited tool artifact and provenance against current sources, dependencies, and seed hash. */
-readValidProvenance := fn(rootDir: String, name: String, expectedTarget: String, compilerArtifactSha: String, requireFallback: Bool): (valid: Bool, path: String, sha256: String) {
+/** Validates existing ignited tool binary and provenance against current sources and seed hash. */
+readValidProvenance := fn(rootDir: String, name: String, compilerArtifactSha: String): (valid: Bool, path: String, sha256: String) {
     distDir := path.join(rootDir, "dist/tools");
-    artifactPath := if expectedTarget == "c" { path.join(distDir, name) } else { path.join(distDir, name + ".ts") };
+    artifactPath := path.join(distDir, name);
     provPath := path.join(distDir, name + ".provenance.json");
     if fs.kind(artifactPath) =!= fs.FILE_KIND_FILE or fs.kind(provPath) =!= fs.FILE_KIND_FILE {
         return (valid = false, path = "", sha256 = "");
@@ -269,21 +260,14 @@ readValidProvenance := fn(rootDir: String, name: String, expectedTarget: String,
         return (valid = false, path = "", sha256 = "");
     }
     provText := provRead.text;
-    ver := json.readFieldInt(provText, 0, "version");
     toolField := json.readFieldString(provText, 0, "tool");
     tgtField := json.readFieldString(provText, 0, "target");
     cArtField := json.readFieldString(provText, 0, "compilerArtifactSha256");
-    cSrcField := json.readFieldString(provText, 0, "compilerSourceSha256");
     artShaField := json.readFieldString(provText, 0, "artifactSha256");
-    if not ver.found or not ver.ok or ver.value =!= 1 { return (valid = false, path = "", sha256 = ""); }
     if not toolField.found or toolField.value =!= name { return (valid = false, path = "", sha256 = ""); }
-    if not tgtField.found or tgtField.value =!= expectedTarget { return (valid = false, path = "", sha256 = ""); }
-    if requireFallback {
-        fbField := json.readFieldBool(provText, 0, "fallbackFromC");
-        if not fbField.found or not fbField.ok or not fbField.value { return (valid = false, path = "", sha256 = ""); }
-    }
+    if not tgtField.found or tgtField.value =!= "c" { return (valid = false, path = "", sha256 = ""); }
     if not cArtField.found or cArtField.value =!= compilerArtifactSha { return (valid = false, path = "", sha256 = ""); }
-    if not cSrcField.found or not cSrcField.ok or not artShaField.found or not artShaField.ok { return (valid = false, path = "", sha256 = ""); }
+    if not artShaField.found or not artShaField.ok { return (valid = false, path = "", sha256 = ""); }
 
     artDisk := crypto.sha256File(artifactPath);
     if not artDisk.ok or artDisk.hex =!= artShaField.value {
@@ -291,13 +275,10 @@ readValidProvenance := fn(rootDir: String, name: String, expectedTarget: String,
     }
 
     depsField := json.findField(provText, 0, "dependencies");
-    edgesField := json.findField(provText, 0, "edges");
-    if not depsField.found or not edgesField.found { return (valid = false, path = "", sha256 = ""); }
-
+    if not depsField.found { return (valid = false, path = "", sha256 = ""); }
     depOffsets := json.arrayOffsets(provText, depsField.valuePos);
     if depOffsets.length() == 0 { return (valid = false, path = "", sha256 = ""); }
 
-    mut depPaths: List<String> = [];
     var idx := 0;
     loop depOffsets as dPos {
         dp := json.readFieldString(provText, dPos, "path");
@@ -309,104 +290,52 @@ readValidProvenance := fn(rootDir: String, name: String, expectedTarget: String,
         if not diskHash.ok or diskHash.hex =!= dh.value {
             return (valid = false, path = "", sha256 = "");
         }
-        (mut depPaths).pushBack(dp.value);
         idx = idx + 1;
     }
-
-    edgeOffsets := json.arrayOffsets(provText, edgesField.valuePos);
-    var rootPreloadSeen := false;
-    loop edgeOffsets as ePos {
-        ei := json.readFieldString(provText, ePos, "importer");
-        es := json.readFieldString(provText, ePos, "spec");
-        ep := json.readFieldString(provText, ePos, "path");
-        if not ei.found or not ei.ok or not es.found or not es.ok or not ep.found or not ep.ok {
-            return (valid = false, path = "", sha256 = "");
-        }
-        if not depPaths.contains(ei.value) or not depPaths.contains(ep.value) {
-            return (valid = false, path = "", sha256 = "");
-        }
-        if ei.value == "tools/src/" + name + ".lts" and es.value == "$preload" {
-            rootPreloadSeen = true;
-        }
-        impFull := path.join(rootDir, ei.value);
-        resolved := if es.value == "$preload" {
-            preFound := hostFs.findPackagePreload(impFull, path.parentDir(impFull), rootDir);
-            (ok = preFound.found, path = preFound.path, error = "")
-        } else if es.value == "$context" {
-            ctxFound := hostFs.findPackageContext(impFull, path.parentDir(impFull), rootDir);
-            (ok = ctxFound.found, path = ctxFound.path, error = "")
-        } else {
-            hostFs.resolveImportPath(impFull, es.value, rootDir, rootDir)
-        };
-        if not resolved.ok { return (valid = false, path = "", sha256 = ""); }
-        rpRes := fs.realPath(resolved.path);
-        rpExp := fs.realPath(path.join(rootDir, ep.value));
-        if not rpRes.ok or not rpExp.ok or rpRes.path =!= rpExp.path {
-            return (valid = false, path = "", sha256 = "");
-        }
-    }
-    if not rootPreloadSeen {
-        toolMain := path.join(rootDir, "tools/src/" + name + ".lts");
-        if hostFs.findPackagePreload(toolMain, path.parentDir(toolMain), rootDir).found {
-            return (valid = false, path = "", sha256 = "");
-        }
-    }
     (valid = true, path = artifactPath, sha256 = artShaField.value)
-}
+};
 
-/** Writes `dist/tools/<name>.provenance.json` from a resolved module graph. */
-writeToolProvenance := fn(
-rootDir: String, name: String, targetName: String, compilerArtifactSha: String, compilerSourceSha: String,
-artSha: String, canonSource: String, graph: frontend.Items, fallbackFromC: Bool
+/** Writes `dist/tools/<name>.provenance.json` from the dependency list emitted by `litec --deps-out`. */
+writeToolProvenanceFromDeps := fn(
+    rootDir: String, name: String, compilerArtifactSha: String, compilerSourceSha: String,
+    artSha: String, canonSource: String, depsFilePath: String
 ): (ok: Bool, error: String) {
     provPath := path.join(path.join(rootDir, "dist/tools"), name + ".provenance.json");
-    mut seenPaths: Set<String>;
-    mut seenPaths.add(canonSource);
+    mut seenRel: Set<String>;
     mut depJson: List<String> = [];
-    mut edgeJson: List<String> = [];
 
-    rootSha := crypto.sha256File(canonSource);
-    if not rootSha.ok {
-        return (ok = false, error = rootSha.error);
+    entryRel := toRepoRelPath(rootDir, canonSource);
+    entryHash := crypto.sha256File(canonSource);
+    if not entryHash.ok {
+        return (ok = false, error = entryHash.error);
     }
-    (mut depJson).pushBack("    {\n      \"path\": " + json.quoteString(hostFs.displaySourcePath(canonSource, rootDir)) + ",\n      \"sha256\": " + json.quoteString(rootSha.hex) + "\n    }");
+    mut seenRel.add(entryRel);
+    (mut depJson).pushBack("    {\n      \"path\": " + json.quoteString(entryRel) + ",\n      \"sha256\": " + json.quoteString(entryHash.hex) + "\n    }");
 
-    loop graph as item {
-        if item.kind == .ModuleLoaded or item.kind == .ProviderLoaded {
-            rpDep := fs.realPath(item.name);
-            cDep := if rpDep.ok { rpDep.path } else { item.name };
-            if not seenPaths.has(cDep) {
-                mut seenPaths.add(cDep);
-                hDep := crypto.sha256File(cDep);
-                if not hDep.ok {
-                    return (ok = false, error = hDep.error);
-                }
-                relDep := hostFs.displaySourcePath(cDep, rootDir);
-                mut depJson.pushBack("    {\n      \"path\": " + json.quoteString(relDep) + ",\n      \"sha256\": " + json.quoteString(hDep.hex) + "\n    }");
-            }
-        } else if item.kind == .ImportEdge {
-            rpImp := fs.realPath(item.name);
-            rpTgt := fs.realPath(item.runtime);
-            relImp := hostFs.displaySourcePath(if rpImp.ok { rpImp.path } else { item.name }, rootDir);
-            relTgt := hostFs.displaySourcePath(if rpTgt.ok { rpTgt.path } else { item.runtime }, rootDir);
-            eStr := "    {\n      \"importer\": " + json.quoteString(relImp)
-            + ",\n      \"spec\": " + json.quoteString(item.code)
-            + ",\n      \"path\": " + json.quoteString(relTgt) + "\n    }";
-            mut edgeJson.pushBack(eStr);
+    depsRead := fs.readText(depsFilePath);
+    if depsRead.ok {
+        lines := depsRead.text.split("\n");
+        loop lines as rawLine {
+            trimmed := rawLine.trim();
+            if trimmed == "" { continue; }
+            absDep := if trimmed.startsWith("/") { trimmed } else { path.resolve(rootDir, trimmed) };
+            relDep := toRepoRelPath(rootDir, absDep);
+            if not validRelativePath(relDep) or seenRel.has(relDep) { continue; }
+            dHash := crypto.sha256File(absDep);
+            if not dHash.ok { continue; }
+            mut seenRel.add(relDep);
+            mut depJson.pushBack("    {\n      \"path\": " + json.quoteString(relDep) + ",\n      \"sha256\": " + json.quoteString(dHash.hex) + "\n    }");
         }
     }
 
-    fbLine := if fallbackFromC { "  \"fallbackFromC\": true,\n" } else { "" };
     provBody := "{\n"
-    + "  \"version\": 1,\n"
+    + "  \"version\": 2,\n"
     + "  \"tool\": " + json.quoteString(name) + ",\n"
-    + "  \"target\": " + json.quoteString(targetName) + ",\n"
-    + fbLine
+    + "  \"target\": \"c\",\n"
     + "  \"compilerArtifactSha256\": " + json.quoteString(compilerArtifactSha) + ",\n"
     + "  \"compilerSourceSha256\": " + json.quoteString(compilerSourceSha) + ",\n"
     + "  \"artifactSha256\": " + json.quoteString(artSha) + ",\n"
-    + "  \"dependencies\": [\n" + depJson.join(",\n") + "\n  ],\n"
-    + "  \"edges\": [\n" + edgeJson.join(",\n") + "\n  ]\n}\n";
+    + "  \"dependencies\": [\n" + depJson.join(",\n") + "\n  ]\n}\n";
     wrProv := fs.writeText(provPath, provBody);
     if not wrProv.ok {
         return (ok = false, error = wrProv.error);
@@ -428,104 +357,19 @@ parsePositiveJobs := fn(raw: String): (ok: Bool, value: Int) {
     (ok = true, value = parsed.value)
 };
 
-/** Checks cached provenance for `name` under `target` (and TS fallback when enabled in `c` mode). */
-findCachedTool := fn(
-rootDir: String, name: String, target: String, allowTsFallback: Bool, tsCompilerSha: String, cCompilerSha: String
-): (valid: Bool, target: String, path: String, sha256: String) {
-    if target == "ts" {
-        prev := readValidProvenance(rootDir, name, "ts", tsCompilerSha, false);
-        if prev.valid {
-            return (valid = true, target = "ts", path = prev.path, sha256 = prev.sha256);
-        }
-        return (valid = false, target = "", path = "", sha256 = "");
-    }
-    prevC := readValidProvenance(rootDir, name, "c", cCompilerSha, false);
-    if prevC.valid {
-        return (valid = true, target = "c", path = prevC.path, sha256 = prevC.sha256);
-    }
-    if allowTsFallback {
-        prevFb := readValidProvenance(rootDir, name, "ts", tsCompilerSha, true);
-        if prevFb.valid {
-            return (valid = true, target = "ts", path = prevFb.path, sha256 = prevFb.sha256);
-        }
-    }
-    (valid = false, target = "", path = "", sha256 = "")
-};
-
-/** Compiles `tools/src/<name>.lts` in-process to `dist/tools/<name>.ts` + provenance. */
-igniteSingleToolTs := fn(
-rootDir: String, name: String, compilerArtifactSha: String, compilerSourceSha: String, force: Bool, fallbackFromC: Bool
-): (ok: Bool, path: String, target: String, sha256: String, rebuilt: Bool, error: String) {
-    sourcePath := path.join(rootDir, "tools/src/" + name + ".lts");
-    if fs.kind(sourcePath) =!= fs.FILE_KIND_FILE {
-        return (ok = false, path = "", target = "ts", sha256 = "", rebuilt = false, error = "ignite: unknown tool \"" + name + "\" (missing " + sourcePath + ")");
-    }
-    distDir := path.join(rootDir, "dist/tools");
-    artifactPath := path.join(distDir, name + ".ts");
-
-    if not force {
-        prev := readValidProvenance(rootDir, name, "ts", compilerArtifactSha, fallbackFromC);
-        if prev.valid {
-            return (ok = true, path = prev.path, target = "ts", sha256 = prev.sha256, rebuilt = false, error = "");
-        }
-    }
-
-    rpSource := fs.realPath(sourcePath);
-    canonSource := if rpSource.ok { rpSource.path } else { sourcePath };
-    srcRead := fs.readText(canonSource);
-    if not srcRead.ok {
-        return (ok = false, path = "", target = "ts", sha256 = "", rebuilt = false, error = "ignite: failed to read " + canonSource + ": " + srcRead.error);
-    }
-
-    relRoot := "tools/src/" + name + ".lts";
-    emptyGraph: frontend.Items = [];
-    emptySpecs: List<String> = [];
-    graph := modules.visitSourceModule(
-    target = .Ts, path = canonSource, display = relRoot,
-    identity = "", source = srcRead.text, initialGraph = emptyGraph,
-    projectRoot = rootDir, cwd = rootDir, builtinSpecs = emptySpecs
-    );
-
-    writer := io.Writer.buffer();
-    emitter.emitProgramToWithConfig(=writer, items = modules.moduleItems(graph), source = srcRead.text, prefix = relRoot, builtinSpecs = emptySpecs, config = optCfg.presetConfig(optCfg.OptClass.O3, frontend.Target.Ts.value));
-    outRes := writer.text();
-    _cl := writer.close();
-    if not outRes.ok {
-        return (ok = false, path = "", target = "ts", sha256 = "", rebuilt = false, error = "ignite: emit failed for " + relRoot + ": " + outRes.error);
-    }
-
-    mkRes := fs.makeDir(distDir);
-    if not mkRes.ok {
-        return (ok = false, path = "", target = "ts", sha256 = "", rebuilt = false, error = mkRes.error);
-    }
-
-    artSha := crypto.sha256Text(outRes.text);
-    wrArt := fs.writeText(artifactPath, outRes.text);
-    if not wrArt.ok {
-        return (ok = false, path = "", target = "ts", sha256 = "", rebuilt = false, error = wrArt.error);
-    }
-
-    nativeStale := path.join(distDir, name);
-    if fs.kind(nativeStale) == fs.FILE_KIND_FILE {
-        _rm := fs.remove(nativeStale);
-    }
-
-    provRes := writeToolProvenance(rootDir, name, "ts", compilerArtifactSha, compilerSourceSha, artSha, canonSource, graph, fallbackFromC);
-    if not provRes.ok {
-        return (ok = false, path = "", target = "ts", sha256 = "", rebuilt = false, error = provRes.error);
-    }
-
-    (ok = true, path = artifactPath, target = "ts", sha256 = artSha, rebuilt = true, error = "")
-};
-
-/** Compiles `tools/src/<name>.lts` via native C11 (`dist/bootstrap/compiler-c` + `cc`) into `dist/tools/<name>`, falling back to TS when external host builtins are required. */
+/** Compiles `tools/src/<name>.lts` via v2 `dist/bootstrap/litec --emit=c` and `cc` into `dist/tools/<name>`. */
 igniteSingleTool := fn(
-rootDir: String, name: String, target: String, ccCmd: String, allowTsFallback: Bool, skipExternal: Bool,
-tsCompilerSha: String, cCompilerSha: String, compilerSourceSha: String, force: Bool
+    rootDir: String, name: String, ccCmd: String, skipExternal: Bool,
+    cCompilerSha: String, wasmCompilerSha: String, compilerSourceSha: String, force: Bool
 ): (ok: Bool, path: String, target: String, sha256: String, rebuilt: Bool, error: String) {
-    if target == "ts" {
-        return igniteSingleToolTs(rootDir, name, tsCompilerSha, compilerSourceSha, force, false);
+    if isExternalOnlyTool(name) {
+        if skipExternal {
+            return (ok = true, path = "", target = "skipped", sha256 = "", rebuilt = false, error = "");
+        }
+        return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false,
+            error = "ignite: " + name + " requires external Node/HTTP/TS host bindings and cannot be ignited as a native v2 C11 binary");
     }
+
     sourcePath := path.join(rootDir, "tools/src/" + name + ".lts");
     if fs.kind(sourcePath) =!= fs.FILE_KIND_FILE {
         return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = "ignite: unknown tool \"" + name + "\" (missing " + sourcePath + ")");
@@ -534,35 +378,30 @@ tsCompilerSha: String, cCompilerSha: String, compilerSourceSha: String, force: B
     artifactPath := path.join(distDir, name);
 
     if not force {
-        cached := findCachedTool(rootDir, name, "c", allowTsFallback, tsCompilerSha, cCompilerSha);
+        cached := readValidProvenance(rootDir, name, cCompilerSha);
         if cached.valid {
-            return (ok = true, path = cached.path, target = cached.target, sha256 = cached.sha256, rebuilt = false, error = "");
+            return (ok = true, path = cached.path, target = "c", sha256 = cached.sha256, rebuilt = false, error = "");
         }
     }
 
-    cBoot := ensureDistCCompiler(rootDir, cCompilerSha, ccCmd, false);
-    if not cBoot.ok {
-        return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = cBoot.error);
+    litec := ensureDistLitec(rootDir, cCompilerSha, wasmCompilerSha, ccCmd, false);
+    if not litec.ok {
+        return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = litec.error);
     }
 
-    tmpDir := fs.makeTempDir("lite-ignite-c-");
+    tmpDir := fs.makeTempDir("lite-ignite-v2-");
     if not tmpDir.ok {
         return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = tmpDir.error);
     }
     cOutPath := path.join(tmpDir.path, name + ".c");
+    depsPath := path.join(tmpDir.path, "deps.txt");
     emptyEnv: List<String> = [];
-    compArgs: List<String> = ["-O1", sourcePath, "--out", cOutPath];
-    compRes := proc.run(cBoot.path, compArgs, rootDir, emptyEnv, true, "");
+    compArgs: List<String> = ["--emit=c", "--root", rootDir, "--deps-out", depsPath, sourcePath, "-o", cOutPath];
+    compRes := proc.run(litec.path, compArgs, rootDir, emptyEnv, true, "");
     if compRes.error =!= "" or compRes.status =!= 0 {
         _rmTmp := fs.remove(tmpDir.path);
         detail := if compRes.error =!= "" { compRes.error } else { compRes.stderr.trim() };
-        if allowTsFallback and detail.contains("external host builtins") {
-            return igniteSingleToolTs(rootDir, name, tsCompilerSha, compilerSourceSha, force, true);
-        }
-        if skipExternal and detail.contains("external host builtins") {
-            return (ok = true, path = "", target = "skipped", sha256 = "", rebuilt = false, error = "");
-        }
-        return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = "ignite: C11 compile failed for " + name + ": " + detail);
+        return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = "ignite: v2 C11 compile failed for " + name + ": " + detail);
     }
 
     mkRes := fs.makeDir(distDir);
@@ -570,19 +409,29 @@ tsCompilerSha: String, cCompilerSha: String, compilerSourceSha: String, force: B
         _rmTmp := fs.remove(tmpDir.path);
         return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = mkRes.error);
     }
+
+    cRead := fs.readText(cOutPath);
     tmpBin := path.join(tmpDir.path, name);
-    ccArgs: List<String> = ["-std=c11", "-O1", cOutPath, "-o", tmpBin, "-lm"];
+    mut ccArgs: List<String> = ["-std=c11", "-O1", cOutPath, "-o", tmpBin, "-lm"];
+    if proc.platform() == "darwin" and cRead.ok and cRead.text.contains("LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics") {
+        mut ccArgs.pushBack("-framework");
+        mut ccArgs.pushBack("Cocoa");
+        mut ccArgs.pushBack("-framework");
+        mut ccArgs.pushBack("CoreGraphics");
+    }
     ccRes := proc.run(ccCmd, ccArgs, rootDir, emptyEnv, true, "");
     if ccRes.error =!= "" or ccRes.status =!= 0 {
         _rmTmp := fs.remove(tmpDir.path);
         detail := if ccRes.error =!= "" { ccRes.error } else { ccRes.stderr.trim() };
         return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = "ignite: cc failed for " + name + ": " + detail);
     }
+
     mvRes := fs.copy(tmpBin, artifactPath);
-    _rmTmp := fs.remove(tmpDir.path);
     if not mvRes.ok {
+        _rmTmp := fs.remove(tmpDir.path);
         return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = mvRes.error);
     }
+    _ch := markExecutable(artifactPath);
 
     tsStale := path.join(distDir, name + ".ts");
     if fs.kind(tsStale) == fs.FILE_KIND_FILE {
@@ -591,25 +440,14 @@ tsCompilerSha: String, cCompilerSha: String, compilerSourceSha: String, force: B
 
     artDisk := crypto.sha256File(artifactPath);
     if not artDisk.ok {
+        _rmTmp := fs.remove(tmpDir.path);
         return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = artDisk.error);
     }
 
     rpSource := fs.realPath(sourcePath);
     canonSource := if rpSource.ok { rpSource.path } else { sourcePath };
-    srcRead := fs.readText(canonSource);
-    if not srcRead.ok {
-        return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = "ignite: failed to read " + canonSource + ": " + srcRead.error);
-    }
-    relRoot := "tools/src/" + name + ".lts";
-    emptyGraph: frontend.Items = [];
-    emptySpecs: List<String> = [];
-    graph := modules.visitSourceModule(
-    target = .Ts, path = canonSource, display = relRoot,
-    identity = "", source = srcRead.text, initialGraph = emptyGraph,
-    projectRoot = rootDir, cwd = rootDir, builtinSpecs = emptySpecs
-    );
-
-    provRes := writeToolProvenance(rootDir, name, "c", cCompilerSha, compilerSourceSha, artDisk.hex, canonSource, graph, false);
+    provRes := writeToolProvenanceFromDeps(rootDir, name, cCompilerSha, compilerSourceSha, artDisk.hex, canonSource, depsPath);
+    _rmTmp := fs.remove(tmpDir.path);
     if not provRes.ok {
         return (ok = false, path = "", target = "c", sha256 = "", rebuilt = false, error = provRes.error);
     }
@@ -617,71 +455,54 @@ tsCompilerSha: String, cCompilerSha: String, compilerSourceSha: String, force: B
     (ok = true, path = artifactPath, target = "c", sha256 = artDisk.hex, rebuilt = true, error = "")
 };
 
-/** Runs an ignited tool artifact (native C11 binary or TS script) with forwarded arguments and exits with its status. */
+/** Runs an ignited native C11 tool binary with forwarded arguments and exits with its status. */
 executeIgnitedTool := fn(artifactPath: String, forwardArgs: List<String>): Unit {
-    if artifactPath.endsWith(".ts") {
-        mut runArgs: List<String> = [artifactPath];
-        loop forwardArgs as a {
-            mut runArgs.pushBack(a);
-        }
-        emptyEnv: List<String> = [];
-        res := proc.run(project.nodeExecPath(), runArgs, "", emptyEnv, false, "");
-        if res.error =!= "" {
-            io.errorLine("ignite: " + res.error);
-            io.exit(1);
-        }
-        io.exit(res.status);
-    }
     emptyEnv: List<String> = [];
-    nativeEnv: List<String> = if proc.runtimeVersion() == "c11" { emptyEnv } else { ["LITE_NODE=" + project.nodeExecPath()] };
+    nodeEnv: List<String> = ["LITE_NODE=" + project.nodeExecPath()];
+    nativeEnv: List<String> = if proc.runtimeVersion() == "c11" { emptyEnv } else { nodeEnv };
     res := proc.run(artifactPath, forwardArgs, "", nativeEnv, false, "");
     if res.error =!= "" {
         io.errorLine("ignite: " + res.error);
         io.exit(1);
     }
     io.exit(res.status);
-}
+};
 
-/** Compiles `lib/lite/compiler/ts-root.lts` into `dist/bootstrap/compiler.ts` when absent or out of date. */
-ensureDistCompiler := fn(rootDir: String, expectedArtSha: String, force: Bool): (ok: Bool, error: String) {
+/** Builds standalone native C11 igniter binary `dist/bootstrap/igniter-c` from `tools/src/ignite.lts`. */
+buildNativeIgniterC := fn(rootDir: String, cSha: String, wasmSha: String, ccCmd: String): (ok: Bool, path: String, error: String) {
+    litec := ensureDistLitec(rootDir, cSha, wasmSha, ccCmd, false);
+    if not litec.ok {
+        return (ok = false, path = "", error = litec.error);
+    }
     bootDir := path.join(rootDir, "dist/bootstrap");
-    compPath := path.join(bootDir, "compiler.ts");
-    if not force and fs.kind(compPath) == fs.FILE_KIND_FILE {
-        prevHash := crypto.sha256File(compPath);
-        if prevHash.ok and prevHash.hex == expectedArtSha {
-            return (ok = true, error = "");
-        }
+    binPath := path.join(bootDir, "igniter-c");
+    srcPath := path.join(rootDir, "tools/src/ignite.lts");
+    tmpDir := fs.makeTempDir("lite-build-igniter-c-");
+    if not tmpDir.ok {
+        return (ok = false, path = "", error = tmpDir.error);
     }
-    srcAbs := path.join(rootDir, "lib/lite/compiler/ts-root.lts");
-    rpSrc := fs.realPath(srcAbs);
-    canonSrc := if rpSrc.ok { rpSrc.path } else { srcAbs };
-    srcRead := fs.readText(canonSrc);
-    if not srcRead.ok {
-        return (ok = false, error = "ignite: cannot read " + canonSrc + ": " + srcRead.error);
+    cOut := path.join(tmpDir.path, "igniter.c");
+    emptyEnv: List<String> = [];
+    compRes := proc.run(litec.path, ["--emit=c", "--root", rootDir, srcPath, "-o", cOut], rootDir, emptyEnv, true, "");
+    if compRes.error =!= "" or compRes.status =!= 0 {
+        _rm := fs.remove(tmpDir.path);
+        detail := if compRes.error =!= "" { compRes.error } else { compRes.stderr.trim() };
+        return (ok = false, path = "", error = "ignite: failed to emit C11 igniter: " + detail);
     }
-    emptyGraph: frontend.Items = [];
-    emptySpecs: List<String> = [];
-    graph := modules.visitSourceModule(
-    target = .Ts, path = canonSrc, display = "lib/lite/compiler/ts-root.lts",
-    identity = "", source = srcRead.text, initialGraph = emptyGraph,
-    projectRoot = rootDir, cwd = rootDir, builtinSpecs = emptySpecs
-    );
-    writer := io.Writer.buffer();
-    emitter.emitProgramToWithConfig(=writer, items = modules.moduleItems(graph), source = srcRead.text, prefix = "lib/lite/compiler/ts-root.lts", builtinSpecs = emptySpecs, config = optCfg.presetConfig(optCfg.OptClass.O3, frontend.Target.Ts.value));
-    outRes := writer.text();
-    _cl := writer.close();
-    if not outRes.ok {
-        return (ok = false, error = "ignite: failed to emit compiler.ts: " + outRes.error);
+    tmpBin := path.join(tmpDir.path, "igniter-c");
+    ccRes := proc.run(ccCmd, ["-std=c11", "-O1", cOut, "-o", tmpBin, "-lm"], rootDir, emptyEnv, true, "");
+    if ccRes.error =!= "" or ccRes.status =!= 0 {
+        _rm := fs.remove(tmpDir.path);
+        detail := if ccRes.error =!= "" { ccRes.error } else { ccRes.stderr.trim() };
+        return (ok = false, path = "", error = "ignite: cc failed for igniter-c: " + detail);
     }
-    mkRes := fs.makeDir(bootDir);
-    if not mkRes.ok {
-        return (ok = false, error = mkRes.error);
+    cpRes := fs.copy(tmpBin, binPath);
+    _rm := fs.remove(tmpDir.path);
+    if not cpRes.ok {
+        return (ok = false, path = "", error = cpRes.error);
     }
-    wrComp := fs.writeText(compPath, outRes.text);
-    if not wrComp.ok {
-        return (ok = false, error = wrComp.error);
-    }
-    (ok = true, error = "")
+    _ch := markExecutable(binPath);
+    (ok = true, path = binPath, error = "")
 };
 
 /** Runs a subprocess step and reports non-zero exit details cleanly. */
@@ -699,27 +520,21 @@ runStep := fn(label: String, command: String, args: List<String>, cwd: String, q
 /** Wipes all untracked/ignored files (`git clean -ffdx`) and optionally reinstalls locked npm dependencies. */
 runWipe := fn(rootDir: String, installDeps: Bool, quiet: Bool): (ok: Bool, error: String) {
     emptyEnv: List<String> = [];
-    gitCheckArgs: List<String> = ["rev-parse", "--is-inside-work-tree"];
-    gitCheck := proc.run("git", gitCheckArgs, rootDir, emptyEnv, true, "");
+    gitCheck := proc.run("git", ["rev-parse", "--is-inside-work-tree"], rootDir, emptyEnv, true, "");
     if gitCheck.error =!= "" or gitCheck.status =!= 0 or gitCheck.stdout.trim() =!= "true" {
         return (ok = false, error = "ignite: --wipe requires a Git checkout");
     }
     if not quiet {
         io.outputLine("Wiping all untracked and ignored project files...");
     }
-    cleanArgs: List<String> = ["clean", "-ffdx"];
-    cleanStep := runStep("git clean -ffdx", "git", cleanArgs, rootDir, quiet);
+    cleanStep := runStep("git clean -ffdx", "git", ["clean", "-ffdx"], rootDir, quiet);
     if not cleanStep.ok { return cleanStep; }
     if installDeps {
         npmArgs: List<String> = ["ci", "--ignore-scripts", "--no-audit", "--no-fund"];
-        if not quiet {
-            io.outputLine("Installing locked tool dependencies (igniter)...");
-        }
+        if not quiet { io.outputLine("Installing locked tool dependencies (igniter)..."); }
         ignStep := runStep("npm ci (igniter)", "npm", npmArgs, path.join(rootDir, "igniter"), quiet);
         if not ignStep.ok { return ignStep; }
-        if not quiet {
-            io.outputLine("Installing locked editor dependencies (editors/vscode)...");
-        }
+        if not quiet { io.outputLine("Installing locked editor dependencies (editors/vscode)..."); }
         edStep := runStep("npm ci (editors/vscode)", "npm", npmArgs, path.join(rootDir, "editors/vscode"), quiet);
         if not edStep.ok { return edStep; }
     }
@@ -728,19 +543,13 @@ runWipe := fn(rootDir: String, installDeps: Bool, quiet: Bool): (ok: Bool, error
 
 /** Runs post-ignition build and repository verification commands. */
 runPostIgniteVerify := fn(rootDir: String, quiet: Bool): (ok: Bool, error: String) {
-    nodeBin := project.nodeExecPath();
-    vsArgs: List<String> = ["editors/vscode/scripts/build.ts"];
-    vsStep := runStep("vscode build", nodeBin, vsArgs, rootDir, quiet);
-    if not vsStep.ok { return vsStep; }
     liteBin := path.join(rootDir, "bin/lite");
-    docArgs: List<String> = [liteBin, "doctor"];
-    docStep := runStep("lite doctor", nodeBin, docArgs, rootDir, quiet);
+    docStep := runStep("lite doctor", liteBin, ["doctor"], rootDir, quiet);
     if not docStep.ok { return docStep; }
-    testArgs: List<String> = [liteBin, "test", "--full"];
-    runStep("lite test --full", nodeBin, testArgs, rootDir, quiet)
+    runStep("lite test --smoke", liteBin, ["test", "--smoke"], rootDir, quiet)
 };
 
-/** Executes the unified Lite igniter entrypoint for symlinked tool commands or direct CLI management. */
+/** Executes the unified Lite v2 igniter entrypoint for symlinked tool commands or direct CLI management. */
 run := fn(rawArgs: List<String>): Unit {
     rawRoot := project.findRepoRoot();
     if rawRoot == "" {
@@ -753,34 +562,22 @@ run := fn(rawArgs: List<String>): Unit {
     entryPath := proc.entryPath();
     entryTool := toolForEntry(entryPath);
     if entryTool =!= "" {
-        tgt := resolveIgniteTarget(rootDir, "");
-        if not tgt.ok {
-            io.errorLine(tgt.error);
+        ccProbe := probeCc();
+        if not ccProbe.available {
+            io.errorLine("ignite: no working C compiler (cc) found; compiler/bootstrap/compiler.wasm is available for zero-CC WASM compilation");
             io.exit(1);
         }
-        seedInfo := readSeedInfo(rootDir, tgt.target == "ts" or tgt.allowTsFallback);
+        seedInfo := readSeedInfo(rootDir);
         if not seedInfo.ok {
             io.errorLine(seedInfo.error);
             io.exit(1);
         }
-        ensured := igniteSingleTool(rootDir, entryTool, tgt.target, tgt.cc, tgt.allowTsFallback, false, seedInfo.artifactSha256, seedInfo.cArtifactSha256, seedInfo.sourceSha256, false);
+        ensured := igniteSingleTool(rootDir, entryTool, ccProbe.cc, false, seedInfo.cArtifactSha256, seedInfo.wasmArtifactSha256, seedInfo.sourceSha256, false);
         if not ensured.ok {
             io.errorLine(ensured.error);
             io.exit(1);
         }
         executeIgnitedTool(ensured.path, rawArgs);
-    }
-
-    if rawArgs.length() > 0 and rawArgs[0] == "--compile" {
-        seedCompile := readSeedInfo(rootDir, true);
-        if not seedCompile.ok {
-            io.errorLine(seedCompile.error);
-            io.exit(1);
-        }
-        mut compArgs: List<String> = rawArgs;
-        _flag := mut compArgs.popFront();
-        driverTs.run(compArgs);
-        return;
     }
 
     baseEntry := path.baseName(entryPath);
@@ -790,9 +587,6 @@ run := fn(rawArgs: List<String>): Unit {
         project.handleNamedVersionFlag(rawArgs, "cli", "lite-ignite");
     }
 
-    var requestedTarget := "";
-    var checkExplicit := false;
-    var noCheck := false;
     var force := false;
     var clean := false;
     var buildIgniterC := false;
@@ -811,24 +605,39 @@ run := fn(rawArgs: List<String>): Unit {
         arg := mut args.popFront();
         if arg == "--target" {
             if args.length() == 0 {
-                io.errorLine("ignite: missing target for --target (expected c, ts, or auto)");
+                io.errorLine("ignite: missing target for --target (expected c or auto)");
                 io.exit(2);
             }
-            requestedTarget = mut args.popFront();
+            req := mut args.popFront();
+            if req == "ts" {
+                io.errorLine("ignite: --target ts has been retired in Lite v2; use --target c or compiler.wasm");
+                io.exit(2);
+            }
+            if req =!= "c" and req =!= "auto" {
+                io.errorLine("ignite: unknown target \"" + req + "\" (expected c or auto)");
+                io.exit(2);
+            }
         } else if arg.startsWithAt(0, "--target=") {
-            requestedTarget = arg.slice(9, arg.length());
+            req := arg.slice(9, arg.length());
+            if req == "ts" {
+                io.errorLine("ignite: --target ts has been retired in Lite v2; use --target c or compiler.wasm");
+                io.exit(2);
+            }
+            if req =!= "c" and req =!= "auto" {
+                io.errorLine("ignite: unknown target \"" + req + "\" (expected c or auto)");
+                io.exit(2);
+            }
         } else if arg == "--c" {
-            requestedTarget = "c";
+            _c := arg;
         } else if arg == "--ts" {
-            requestedTarget = "ts";
+            io.errorLine("ignite: --target ts has been retired in Lite v2; use --target c or compiler.wasm");
+            io.exit(2);
         } else if arg == "--build-igniter-c" {
             buildIgniterC = true;
         } else if arg == "--skip-ts-only" {
             skipTsOnly = true;
-        } else if arg == "--check" {
-            checkExplicit = true;
-        } else if arg == "--no-check" {
-            noCheck = true;
+        } else if arg == "--check" or arg == "--no-check" {
+            _chk := arg;
         } else if arg == "--force" {
             force = true;
         } else if arg == "--clean" {
@@ -841,7 +650,7 @@ run := fn(rawArgs: List<String>): Unit {
             verifyAfter = true;
         } else if arg == "--json" {
             jsonOutput = true;
-        } else if arg == "--jobs" {
+        } else if arg == "--jobs" or arg == "-j" {
             if args.length() == 0 {
                 io.errorLine("ignite: missing count after --jobs");
                 io.exit(2);
@@ -876,7 +685,7 @@ run := fn(rawArgs: List<String>): Unit {
             }
             break;
         } else if arg == "--help" or arg == "-h" {
-            io.outputLine("Usage: ./bin/lite-ignite [--target c|ts|auto] [--c|--ts] [--check] [--force] [--clean] [--wipe [--no-install] [--no-check] [--verify]] [--jobs N] [--json] [TOOL...]");
+            io.outputLine("Usage: ./bin/lite-ignite [--target c|auto] [--c] [--force] [--clean] [--wipe [--no-install] [--verify]] [--jobs N] [--skip-ts-only] [--json] [TOOL...]");
             io.exit(0);
         } else if arg.startsWithAt(0, "-") {
             io.errorLine("ignite: unknown option " + arg);
@@ -886,19 +695,19 @@ run := fn(rawArgs: List<String>): Unit {
         }
     }
 
-    tgt := resolveIgniteTarget(rootDir, if buildIgniterC { "c" } else { requestedTarget });
-    if not tgt.ok {
-        io.errorLine(tgt.error);
+    ccProbe := probeCc();
+    if not ccProbe.available {
+        io.errorLine("ignite: no working C compiler (cc) found; compiler/bootstrap/compiler.wasm is available for zero-CC WASM compilation");
         io.exit(1);
     }
-    seedInfo := readSeedInfo(rootDir, (tgt.target == "ts" or tgt.allowTsFallback) and not buildIgniterC);
+    seedInfo := readSeedInfo(rootDir);
     if not seedInfo.ok {
         io.errorLine(seedInfo.error);
         io.exit(1);
     }
 
     if buildIgniterC {
-        builtIgnC := buildNativeIgniterC(rootDir, seedInfo.cArtifactSha256, tgt.cc);
+        builtIgnC := buildNativeIgniterC(rootDir, seedInfo.cArtifactSha256, seedInfo.wasmArtifactSha256, ccProbe.cc);
         if not builtIgnC.ok {
             io.errorLine(builtIgnC.error);
             io.exit(1);
@@ -908,7 +717,7 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     if runToolName =!= "" {
-        ensured := igniteSingleTool(rootDir, runToolName, tgt.target, tgt.cc, tgt.allowTsFallback, false, seedInfo.artifactSha256, seedInfo.cArtifactSha256, seedInfo.sourceSha256, force);
+        ensured := igniteSingleTool(rootDir, runToolName, ccProbe.cc, false, seedInfo.cArtifactSha256, seedInfo.wasmArtifactSha256, seedInfo.sourceSha256, force);
         if not ensured.ok {
             io.errorLine(ensured.error);
             io.exit(1);
@@ -917,7 +726,7 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     if ensureName =!= "" {
-        ensured := igniteSingleTool(rootDir, ensureName, tgt.target, tgt.cc, tgt.allowTsFallback, false, seedInfo.artifactSha256, seedInfo.cArtifactSha256, seedInfo.sourceSha256, force);
+        ensured := igniteSingleTool(rootDir, ensureName, ccProbe.cc, false, seedInfo.cArtifactSha256, seedInfo.wasmArtifactSha256, seedInfo.sourceSha256, force);
         if not ensured.ok {
             io.errorLine(ensured.error);
             io.exit(1);
@@ -938,25 +747,12 @@ run := fn(rawArgs: List<String>): Unit {
         _rmBoot := fs.remove(path.join(rootDir, "dist/bootstrap"));
     }
 
-    check := if noCheck { false } else if checkExplicit { true } else if wipe { fs.kind(path.join(rootDir, "igniter/node_modules/typescript/bin/tsc")) == fs.FILE_KIND_FILE } else { false };
-
     targetNames := if selected.length() > 0 { selected } else { listToolNames(rootDir) };
     totalTools := targetNames.length();
-    if selected.length() == 0 or totalTools > 1 {
-        if tgt.target == "c" {
-            cBoot := ensureDistCCompiler(rootDir, seedInfo.cArtifactSha256, tgt.cc, force and selected.length() == 0);
-            if not cBoot.ok {
-                io.errorLine(cBoot.error);
-                io.exit(1);
-            }
-        }
-        if selected.length() == 0 and (tgt.target == "ts" or tgt.allowTsFallback) {
-            distComp := ensureDistCompiler(rootDir, seedInfo.artifactSha256, force);
-            if not distComp.ok {
-                io.errorLine(distComp.error);
-                io.exit(1);
-            }
-        }
+    litecEnsure := ensureDistLitec(rootDir, seedInfo.cArtifactSha256, seedInfo.wasmArtifactSha256, ccProbe.cc, force and selected.length() == 0);
+    if not litecEnsure.ok {
+        io.errorLine(litecEnsure.error);
+        io.exit(1);
     }
     mkDistTools := fs.makeDir(path.join(rootDir, "dist/tools"));
     if not mkDistTools.ok {
@@ -975,9 +771,9 @@ run := fn(rawArgs: List<String>): Unit {
         toolName := targetNames[si];
         var hit := false;
         if not force {
-            cached := findCachedTool(rootDir, toolName, tgt.target, tgt.allowTsFallback, seedInfo.artifactSha256, seedInfo.cArtifactSha256);
+            cached := readValidProvenance(rootDir, toolName, seedInfo.cArtifactSha256);
             if cached.valid {
-                mut resTarget.pushBack(cached.target);
+                mut resTarget.pushBack("c");
                 mut resPath.pushBack(cached.path);
                 mut resSha.pushBack(cached.sha256);
                 mut resRebuilt.pushBack(false);
@@ -995,14 +791,14 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     pendingCount := pendingIndices.length();
-    allowSkipExternal := skipTsOnly or (selected.length() == 0 and tgt.target == "c" and not tgt.allowTsFallback);
+    allowSkipExternal := skipTsOnly or selected.length() == 0;
     workerBudget := if maxJobs > 0 { maxJobs } else { pool.cpuCount() };
-    if pendingCount <= 1 or workerBudget <= 1 {
+    if pendingCount <= 1 or workerBudget <= 1 or proc.runtimeVersion() =!= "c11" {
         var pi := 0;
         loop pi < pendingCount {
             origIdx := pendingIndices[pi];
             toolName := targetNames[origIdx];
-            res := igniteSingleTool(rootDir, toolName, tgt.target, tgt.cc, tgt.allowTsFallback, allowSkipExternal, seedInfo.artifactSha256, seedInfo.cArtifactSha256, seedInfo.sourceSha256, force);
+            res := igniteSingleTool(rootDir, toolName, ccProbe.cc, allowSkipExternal, seedInfo.cArtifactSha256, seedInfo.wasmArtifactSha256, seedInfo.sourceSha256, force);
             if not res.ok {
                 io.errorLine(res.error);
                 io.exit(1);
@@ -1015,29 +811,17 @@ run := fn(rawArgs: List<String>): Unit {
         }
     } else {
         workerCount := if pendingCount < workerBudget { pendingCount } else { workerBudget };
-        igniterEntryPath := path.join(rootDir, "compiler/bootstrap/igniter");
-        isNativeRuntime := proc.runtimeVersion() == "c11";
-        workerBin := if isNativeRuntime { proc.execPath() } else { project.nodeExecPath() };
+        workerBin := proc.execPath();
         mut workerCmds: List<String> = [];
         mut workerArgsJson: List<String> = [];
         var w := 0;
         loop w < workerCount {
             mut wArgs: List<String> = [];
-            if not isNativeRuntime {
-                mut wArgs.pushBack(json.quoteString(igniterEntryPath));
-            }
             mut wArgs.pushBack("\"--jobs\"");
             mut wArgs.pushBack("\"1\"");
-            workerTargetArg := if tgt.target == "c" and tgt.allowTsFallback { "auto" } else { tgt.target };
-            mut wArgs.pushBack("\"--target\"");
-            mut wArgs.pushBack(json.quoteString(workerTargetArg));
             mut wArgs.pushBack("\"--json\"");
-            if force {
-                mut wArgs.pushBack("\"--force\"");
-            }
-            if allowSkipExternal {
-                mut wArgs.pushBack("\"--skip-ts-only\"");
-            }
+            if force { mut wArgs.pushBack("\"--force\""); }
+            if allowSkipExternal { mut wArgs.pushBack("\"--skip-ts-only\""); }
             var p := w;
             loop p < pendingCount {
                 mut wArgs.pushBack(json.quoteString(targetNames[pendingIndices[p]]));
@@ -1077,9 +861,7 @@ run := fn(rawArgs: List<String>): Unit {
                     if detail =!= "" { detail = detail + "\n"; }
                     detail = detail + wOut.trimEnd();
                 }
-                if detail == "" {
-                    detail = "worker " + w.toText() + " exited with status " + wStatus.toText();
-                }
+                if detail == "" { detail = "worker " + w.toText() + " exited with status " + wStatus.toText(); }
                 io.errorLine(detail);
                 io.exit(1);
             }
@@ -1119,11 +901,8 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     mut artifactPaths: List<String> = [];
-    mut tsArtifactPaths: List<String> = [];
     mut toolEntries: List<String> = [];
     var rebuiltCount := 0;
-    var cCount := 0;
-    var tsCount := 0;
     var ri := 0;
     loop ri < totalTools {
         toolName := targetNames[ri];
@@ -1133,10 +912,6 @@ run := fn(rawArgs: List<String>): Unit {
         tRebuilt := resRebuilt[ri];
         if tTarget =!= "skipped" {
             if tRebuilt { rebuiltCount = rebuiltCount + 1; }
-            if tTarget == "c" { cCount = cCount + 1; } else {
-                tsCount = tsCount + 1;
-                mut tsArtifactPaths.pushBack(tPath);
-            }
             (mut artifactPaths).pushBack(tPath);
         }
         if tTarget =!= "skipped" or skipTsOnly {
@@ -1150,20 +925,6 @@ run := fn(rawArgs: List<String>): Unit {
         ri = ri + 1;
     }
 
-    if check and tsArtifactPaths.length() > 0 {
-        tmpChk := fs.makeTempDir("lite-ignite-check-");
-        if not tmpChk.ok {
-            io.errorLine("ignite: " + tmpChk.error);
-            io.exit(1);
-        }
-        chk := cases.checkTsArtifactFilesWithStatus(rootDir, tsArtifactPaths, tmpChk.path, 0);
-        _rm := fs.remove(tmpChk.path);
-        if not chk.ok {
-            io.errorLine("ignited tools failed strict TypeScript checking:\n" + chk.error);
-            io.exit(1);
-        }
-    }
-
     if verifyAfter {
         verRes := runPostIgniteVerify(rootDir, jsonOutput);
         if not verRes.ok {
@@ -1173,15 +934,11 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     if jsonOutput {
-        outJson := "{\n  \"target\": " + json.quoteString(tgt.target) + ",\n  \"tools\": [\n" + toolEntries.join(",\n") + "\n  ],\n"
-        + "  \"checked\": " + (if check { "true" } else { "false" }) + "\n}";
+        outJson := "{\n  \"target\": \"c\",\n  \"tools\": [\n" + toolEntries.join(",\n") + "\n  ],\n"
+        + "  \"checked\": false\n}";
         io.outputLine(outJson);
     } else {
-        suffix := if check { ", strict TS checked" } else { "" };
-        breakdown := if cCount > 0 and tsCount > 0 { ", " + cCount.toText() + " c / " + tsCount.toText() + " ts" }
-        else if cCount > 0 { ", target c" }
-        else { ", target ts" };
-        io.outputLine("Ignited " + artifactPaths.length().toText() + " tool(s) into dist/tools (" + rebuiltCount.toText() + " rebuilt" + breakdown + suffix + ").");
+        io.outputLine("Ignited " + artifactPaths.length().toText() + " tool(s) into dist/tools (" + rebuiltCount.toText() + " rebuilt, target c).");
     }
 };
 

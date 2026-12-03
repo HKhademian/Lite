@@ -55,7 +55,7 @@ hash_file() {
 
 SEED_C="$ROOT/compiler/bootstrap/compiler.c"
 SEED_TS="$ROOT/compiler/bootstrap/seed.ts"
-C_ROOT="$ROOT/lib/lite/compiler/c-root.lts"
+C_ROOT="$ROOT/lib/lite/compiler/v2/v2-root.lts"
 
 if [ ! -f "$SEED_C" ]; then
     echo "self-host-c: missing tracked bootstrap source: $SEED_C" >&2
@@ -72,22 +72,22 @@ if [ -n "$RECORDED_HASH" ] && [ "$SEED_HASH" != "$RECORDED_HASH" ]; then
     exit 1
 fi
 
-CC_OPT="${LITE_SELF_HOST_C_OPT:--O0}"
+CC_OPT="${LITE_SELF_HOST_C_OPT:--O1}"
 CFLAGS="-std=c11 -Wall -Wextra -Werror $CC_OPT"
 
 echo "self-host-c: compiling tracked compiler/bootstrap/compiler.c (Gen 0)..."
 "$CC_BIN" $CFLAGS "$SEED_C" -o "$OUT_DIR/lite-gen0" -lm
 
-echo "self-host-c: Gen 0 -> Gen 1 (compiling lib/lite/compiler/c-root.lts)..."
-"$OUT_DIR/lite-gen0" -O1 "$C_ROOT" --out "$OUT_DIR/generation-1.c"
+echo "self-host-c: Gen 0 -> Gen 1 (compiling lib/lite/compiler/v2/v2-root.lts)..."
+"$OUT_DIR/lite-gen0" --emit=c --root "$ROOT" "$C_ROOT" -o "$OUT_DIR/generation-1.c"
 "$CC_BIN" $CFLAGS "$OUT_DIR/generation-1.c" -o "$OUT_DIR/lite-gen1" -lm
 
 echo "self-host-c: Gen 1 -> Gen 2..."
-"$OUT_DIR/lite-gen1" -O1 "$C_ROOT" --out "$OUT_DIR/generation-2.c"
+"$OUT_DIR/lite-gen1" --emit=c --root "$ROOT" "$C_ROOT" -o "$OUT_DIR/generation-2.c"
 "$CC_BIN" $CFLAGS "$OUT_DIR/generation-2.c" -o "$OUT_DIR/lite-gen2" -lm
 
 echo "self-host-c: Gen 2 -> Gen 3..."
-"$OUT_DIR/lite-gen2" -O1 "$C_ROOT" --out "$OUT_DIR/generation-3.c"
+"$OUT_DIR/lite-gen2" --emit=c --root "$ROOT" "$C_ROOT" -o "$OUT_DIR/generation-3.c"
 
 H1=$(hash_file "$OUT_DIR/generation-1.c")
 H2=$(hash_file "$OUT_DIR/generation-2.c")

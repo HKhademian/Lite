@@ -1,12 +1,12 @@
-/* Reusable Lite build library compiling a script into a native executable or single-file HTML5 app. */
+/* Reusable Lite build library compiling a script into a native executable, `.wasm` module, or single-file HTML5 Direct WASM app. */
 
+crypto := import "core/crypto";
 fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
 tb := import "core/text-builder";
 mdHtml := import "data/markdown-html";
 toolHost := import "./internal/tool-host";
-wasmBindgen := import "./wasm-bindgen";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -231,13 +231,125 @@ findNativeCompiler := fn(): String {
     ""
 };
 
-findTsCompiler := fn(root: String): (ok: Bool, path: String, error: String) {
-    envTs := proc.envGet("LITE_COMPILER_TS");
-    if envTs.found and envTs.value =!= "" and fs.kind(envTs.value) == fs.FILE_KIND_FILE {
-        return (ok = true, path = envTs.value, error = "");
+resolveLitec := fn(): (ok: Bool, path: String, error: String) {
+    nat := findNativeCompiler();
+    if nat =!= "" {
+        return (ok = true, path = nat, error = "");
     }
-    sel := toolHost.selectCompilerPath(root, "ts");
-    (ok = sel.ok, path = sel.path, error = sel.error)
+    root := toolHost.findRepoRoot();
+    toolHost.selectCompilerPath(root, "c")
+};
+
+loadWasmRuntimeJs := fn(root: String): String {
+    if root == "" { return ""; }
+    builtJs := path.resolve(root, "dist/site/wasm-runtime.js");
+    if fs.kind(builtJs) == fs.FILE_KIND_FILE {
+        rd := fs.readText(builtJs);
+        if rd.ok and rd.text =!= "" { return rd.text; }
+    }
+    srcTs := path.resolve(root, "site/wasm-runtime.ts");
+    if fs.kind(srcTs) == fs.FILE_KIND_FILE {
+        emptyEnv: List<String> = [];
+        script := "import { pathToFileURL } from 'node:url'; const m = await import(pathToFileURL(process.argv[1]).href); process.stdout.write(m.wasmRuntimeJs);";
+        res := proc.run(toolHost.nodeExecPath(), ["--experimental-strip-types", "--input-type=module", "-e", script, srcTs], root, emptyEnv, true, "");
+        if res.error == "" and res.status == 0 and res.stdout =!= "" {
+            return res.stdout;
+        }
+    }
+    ""
+};
+
+/** Wraps a Base64-encoded Direct `.wasm` binary into a self-contained HTML5 page. */
+pub buildWasmWebHtml := fn(titleText: String, wasmBase64: String, runtimeJs: String): String {
+    safeTitle := mdHtml.escapeHtml(titleText);
+    mut out: tb.TextBuilder;
+    mut out.append("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n");
+    mut out.append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
+    mut out.append("<title>" + safeTitle + "</title>\n");
+    mut out.append("<style>\n");
+    mut out.append("*{box-sizing:border-box}html,body{margin:0;padding:0;min-height:100%;background:#0b0f17;color:#e2e8f0;font:13px/1.4 ui-sans-serif,system-ui,-apple-system,sans-serif}\n");
+    mut out.append("body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px}\n");
+    mut out.append("#lite-stage{display:none;max-width:100%;max-height:80vh;width:min(92vw,960px);height:auto;aspect-ratio:16/10;background:#000;border:1px solid #243047;border-radius:8px;image-rendering:pixelated;object-fit:contain;outline:none}\n");
+    mut out.append(".lite-out{background:#111827;border:1px solid #243047;border-radius:8px;padding:12px 16px;min-width:min(92vw,640px);max-width:92vw;white-space:pre-wrap;margin:0}\n");
+    mut out.append(".lite-err{color:#f87171;white-space:pre-wrap;max-width:92vw;margin:0}\n");
+    mut out.append("</style>\n</head>\n<body>\n");
+    mut out.append("<canvas id=\"lite-stage\" tabindex=\"0\" width=\"320\" height=\"200\"></canvas>\n");
+    mut out.append("<pre id=\"lite-out\" class=\"lite-out\"></pre>\n");
+    mut out.append("<pre id=\"lite-err\" class=\"lite-err\"></pre>\n");
+    mut out.append("<script type=\"module\">\n");
+    if runtimeJs =!= "" {
+        safeRuntime := runtimeJs.replace("</script", "<\\/script");
+        mut out.append(safeRuntime);
+        mut out.append("\n");
+    }
+    mut out.append("const __liteWasmB64 = \"" + wasmBase64 + "\";\n");
+    mut out.append("const __bin = atob(__liteWasmB64);\n");
+    mut out.append("const __bytes = new Uint8Array(__bin.length);\n");
+    mut out.append("for (let i = 0; i < __bin.length; i++) __bytes[i] = __bin.charCodeAt(i);\n");
+    mut out.append("const outEl = document.getElementById('lite-out');\n");
+    mut out.append("const errEl = document.getElementById('lite-err');\n");
+    mut out.append("const canvas = document.getElementById('lite-stage');\n");
+    if runtimeJs =!= "" {
+        mut out.append("try {\n");
+        mut out.append("  const res = await createDirectWasmSession(__bytes, { interactiveSurface: true });\n");
+        mut out.append("  if (res.stdout && outEl) outEl.textContent = res.stdout;\n");
+        mut out.append("  if ((res.stderr || res.error) && errEl) errEl.textContent = [res.stderr, res.error].filter(Boolean).join('\\n');\n");
+        mut out.append("  const drawRgba = (fr) => {\n");
+        mut out.append("    if (!canvas || !fr || !fr.rgba || !fr.width || !fr.height) return;\n");
+        mut out.append("    canvas.style.display = 'block';\n");
+        mut out.append("    if (canvas.width !== fr.width || canvas.height !== fr.height) { canvas.width = fr.width; canvas.height = fr.height; }\n");
+        mut out.append("    const ctx = canvas.getContext('2d');\n");
+        mut out.append("    if (ctx) { const img = ctx.createImageData(fr.width, fr.height); img.data.set(fr.rgba.subarray(0, img.data.length)); ctx.putImageData(img, 0, 0); }\n");
+        mut out.append("  };\n");
+        mut out.append("  if (res.staticFrame) drawRgba(res.staticFrame);\n");
+        mut out.append("  if (res.play && canvas) {\n");
+        mut out.append("    canvas.style.display = 'block';\n");
+        mut out.append("    canvas.focus?.({ preventScroll: true });\n");
+        mut out.append("    canvas.addEventListener('keydown', (e) => res.play.keyDown(e.key));\n");
+        mut out.append("    canvas.addEventListener('keyup', (e) => res.play.keyUp(e.key));\n");
+        mut out.append("    let last = 0;\n");
+        mut out.append("    const tick = (now) => {\n");
+        mut out.append("      const dt = last > 0 ? Math.min(0.05, (now - last) / 1000) : 0.016;\n");
+        mut out.append("      last = now;\n");
+        mut out.append("      const done = res.play.update(dt);\n");
+        mut out.append("      drawRgba(res.play.frame());\n");
+        mut out.append("      if (!done) requestAnimationFrame(tick);\n");
+        mut out.append("    };\n");
+        mut out.append("    drawRgba(res.play.frame());\n");
+        mut out.append("    requestAnimationFrame(tick);\n");
+        mut out.append("  }\n");
+        mut out.append("} catch (err) {\n");
+        mut out.append("  if (errEl) errEl.textContent = String(err && err.stack ? err.stack : err);\n");
+        mut out.append("}\n");
+    } else {
+        mut out.append("const td = new TextDecoder('utf-8', { fatal: false });\n");
+        mut out.append("let mem = null;\n");
+        mut out.append("const readStr = (p, n) => mem ? td.decode(new Uint8Array(mem.buffer, p >>> 0, n >>> 0)) : '';\n");
+        mut out.append("const appendOut = (s) => { if (outEl) outEl.textContent += s; console.log(s); };\n");
+        mut out.append("const appendErr = (s) => { if (errEl) errEl.textContent += s + '\\n'; console.error(s); };\n");
+        mut out.append("const host = {\n");
+        mut out.append("  write_str(p, n) { appendOut(readStr(p, n)); },\n");
+        mut out.append("  write_line(p, n) { appendOut(readStr(p, n) + '\\n'); },\n");
+        mut out.append("  err_line(p, n) { appendErr(readStr(p, n)); },\n");
+        mut out.append("  trap(p, n) { throw new Error(readStr(p, n) || 'trap'); },\n");
+        mut out.append("  exit(code) { if (code) throw new Error('exited with ' + code); },\n");
+        mut out.append("  time_ms() { return BigInt(Math.floor(performance.now())); },\n");
+        mut out.append("  mono_ns() { return BigInt(Math.floor(performance.now() * 1e6)); },\n");
+        mut out.append("  math_sin: Math.sin, math_cos: Math.cos, math_tan: Math.tan, math_sqrt: Math.sqrt, math_pow: Math.pow,\n");
+        mut out.append("  math_floor: Math.floor, math_ceil: Math.ceil, math_round: Math.round, math_log: Math.log, math_exp: Math.exp,\n");
+        mut out.append("};\n");
+        mut out.append("const proxy = new Proxy(host, { get(t, k) { return typeof t[k] === 'function' ? t[k] : () => 0; } });\n");
+        mut out.append("const _unusedCanvas = canvas;\n");
+        mut out.append("try {\n");
+        mut out.append("  const { instance } = await WebAssembly.instantiate(__bytes, { env: proxy, host: proxy, lite_host: proxy });\n");
+        mut out.append("  mem = instance.exports.memory || null;\n");
+        mut out.append("  if (typeof instance.exports._start === 'function') instance.exports._start();\n");
+        mut out.append("} catch (err) {\n");
+        mut out.append("  appendErr(String(err && err.stack ? err.stack : err));\n");
+        mut out.append("}\n");
+    }
+    mut out.append("</script>\n</body>\n</html>\n");
+    out.build()
 };
 
 findOnPath := fn(exeName: String): String {
@@ -319,7 +431,7 @@ failBuild := fn(status: Int, error: String, stderr: String): BuildResult {
     BuildResult { ok = false, =status, outputPath = "", =error, =stderr }
 };
 
-/** Builds `opts.scriptPath` to a native binary, `.wasm` module, or HTML5 web bundle, returning structured status. */
+/** Builds `opts.scriptPath` to a native binary, Direct `.wasm` module, or standalone HTML5 Direct WASM app. */
 pub buildScript := fn(opts: BuildOptions): BuildResult {
     hostOs := hostOsName();
     isWasmTarget := opts.platform == TargetPlatform.Wasm or opts.platform == TargetPlatform.Wasi;
@@ -362,147 +474,64 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
         return failBuild(1, "lite build: " + tempDir.error, "");
     }
     emptyEnv: List<String> = [];
+    root := toolHost.findRepoRoot();
+    litec := resolveLitec();
+    if not litec.ok {
+        fs.remove(tempDir.path);
+        return failBuild(1, "lite build: " + litec.error, "");
+    }
 
     if opts.platform == TargetPlatform.Web {
-        root := toolHost.findRepoRoot();
-        tsSel := findTsCompiler(root);
-        if not tsSel.ok {
-            fs.remove(tempDir.path);
-            return failBuild(1, "lite build: " + tsSel.error, "");
+        wasmTmp := path.join(tempDir.path, baseNoExt + ".wasm");
+        mut wArgs: List<String> = ["--emit=wasm"];
+        if root =!= "" {
+            mut wArgs.pushBack("--root");
+            mut wArgs.pushBack(root);
         }
-        tsArtifact := if opts.keepTs { finalOut + ".ts" } else { path.join(tempDir.path, baseNoExt + ".ts") };
-        mut tsArgs: List<String> = [];
-        if not opts.hasOpt { mut tsArgs.pushBack("-O1"); }
-        loop opts.compileOpts as opt { mut tsArgs.pushBack(opt); }
-        (mut tsArgs).pushBack(opts.scriptPath);
-        mut tsArgs.pushBack("--out");
-        mut tsArgs.pushBack(tsArtifact);
-        tsRes := proc.run(toolHost.nodeExecPath(), appendStr(tsSel.path, tsArgs), "", emptyEnv, true, "");
-        if tsRes.error =!= "" {
+        loop opts.compileOpts as opt { mut wArgs.pushBack(opt); }
+        (mut wArgs).pushBack(opts.scriptPath);
+        mut wArgs.pushBack("-o");
+        mut wArgs.pushBack(wasmTmp);
+        wRes := proc.run(litec.path, wArgs, "", emptyEnv, true, "");
+        if wRes.error =!= "" {
             fs.remove(tempDir.path);
-            return failBuild(1, "lite build: " + tsRes.error, "");
+            return failBuild(1, "lite build: " + wRes.error, "");
         }
-        if tsRes.status =!= 0 {
+        if wRes.status =!= 0 {
             fs.remove(tempDir.path);
-            return failBuild(tsRes.status, "", tsRes.stderr);
+            return failBuild(wRes.status, "", wRes.stderr);
         }
-
-        stripTsPath := path.resolve(root, "site/strip-ts.ts");
-        if fs.kind(stripTsPath) =!= fs.FILE_KIND_FILE {
-            fs.remove(tempDir.path);
-            return failBuild(1, "lite build: missing site/strip-ts.ts helper for web export", "");
-        }
-        jsArtifact := path.join(tempDir.path, baseNoExt + ".js");
-        stripScript :=
-        "import { readFileSync, writeFileSync } from 'node:fs'; import { pathToFileURL } from 'node:url'; " +
-        "const { stripLiteTs } = await import(pathToFileURL(process.argv[1]).href); " +
-        "const raw = readFileSync(process.argv[2], 'utf8'); " +
-        "let js = stripLiteTs(raw).replace(/\\bexport function main\\b/, 'function main'); " +
-        "js = js.replace(/<\\/script/gi, '<\\\\/script'); " +
-        "writeFileSync(process.argv[3], js, 'utf8');";
-        stripRes := proc.run(toolHost.nodeExecPath(), ["--input-type=module", "-e", stripScript, stripTsPath, tsArtifact, jsArtifact], "", emptyEnv, true, "");
-        if stripRes.error =!= "" or stripRes.status =!= 0 {
-            fs.remove(tempDir.path);
-            errMsg := if stripRes.error =!= "" { "lite build: " + stripRes.error } else { "" };
-            stCode := if stripRes.status =!= 0 { stripRes.status } else { 1 };
-            return failBuild(stCode, errMsg, stripRes.stderr);
-        }
-        jsRead := fs.readText(jsArtifact);
-        if not jsRead.ok {
-            fs.remove(tempDir.path);
-            return failBuild(1, "lite build: " + jsRead.error, "");
-        }
-        htmlText := buildWebHtml(baseNoExt, jsRead.text);
-        htmlWrite := fs.writeText(finalOut, htmlText);
+        wasmBytes := fs.readBytes(wasmTmp);
         fs.remove(tempDir.path);
+        if wasmBytes.length() == 0 {
+            return failBuild(1, "lite build: Direct WASM compilation produced empty output", "");
+        }
+        wasmB64 := crypto.base64Encode(wasmBytes);
+        rtJs := loadWasmRuntimeJs(root);
+        htmlText := buildWasmWebHtml(baseNoExt, wasmB64, rtJs);
+        htmlWrite := fs.writeText(finalOut, htmlText);
         if not htmlWrite.ok {
             return failBuild(1, "lite build: " + htmlWrite.error, "");
         }
         return BuildResult { ok = true, status = 0, outputPath = finalOut, error = "", stderr = "" };
     }
 
-    cArtifact := if opts.keepC { finalOut + ".c" } else { path.join(tempDir.path, baseNoExt + ".c") };
-    nativeCompiler := findNativeCompiler();
-    if nativeCompiler =!= "" {
-        mut nativeArgs: List<String> = [];
-        if not opts.hasOpt { mut nativeArgs.pushBack("-O1"); }
-        loop opts.compileOpts as opt { mut nativeArgs.pushBack(opt); }
-        (mut nativeArgs).pushBack(opts.scriptPath);
-        mut nativeArgs.pushBack("--out");
-        mut nativeArgs.pushBack(cArtifact);
-        compiled := proc.run(nativeCompiler, nativeArgs, "", emptyEnv, true, "");
-        if compiled.error =!= "" {
-            fs.remove(tempDir.path);
-            return failBuild(1, "lite build: " + compiled.error, "");
-        }
-        if compiled.status =!= 0 {
-            fs.remove(tempDir.path);
-            return failBuild(compiled.status, "", compiled.stderr);
-        }
-    } else {
-        root := toolHost.findRepoRoot();
-        sel := toolHost.selectCompilerPath(root, "c");
-        if not sel.ok {
-            fs.remove(tempDir.path);
-            return failBuild(1, "lite build: " + sel.error, "");
-        }
-        mut nodeArgs: List<String> = [sel.path];
-        if not opts.hasOpt { mut nodeArgs.pushBack("-O1"); }
-        loop opts.compileOpts as opt { mut nodeArgs.pushBack(opt); }
-        (mut nodeArgs).pushBack(opts.scriptPath);
-        compiled := proc.run(toolHost.nodeExecPath(), nodeArgs, "", emptyEnv, true, "");
-        if compiled.error =!= "" {
-            fs.remove(tempDir.path);
-            return failBuild(1, "lite build: " + compiled.error, "");
-        }
-        if compiled.status =!= 0 {
-            fs.remove(tempDir.path);
-            return failBuild(compiled.status, "", compiled.stderr);
-        }
-        cWrite := fs.writeText(cArtifact, compiled.stdout);
-        if not cWrite.ok {
-            fs.remove(tempDir.path);
-            return failBuild(1, "lite build: " + cWrite.error, "");
-        }
-    }
-
     effectiveCcOpt := if opts.sizeOpt and not opts.explicitCcOpt { "-Os" } else { opts.ccOpt };
-    cText := fs.readText(cArtifact);
 
     if isWasmTarget {
-        tc := findWasmToolchain();
-        if not tc.ok {
-            fs.remove(tempDir.path);
-            return failBuild(2, tc.error, "");
+        mut wArgs: List<String> = ["--emit=wasm"];
+        if root =!= "" {
+            mut wArgs.pushBack("--root");
+            mut wArgs.pushBack(root);
         }
-        mut wArgs: List<String> = [
-            "--target=wasm32-unknown-unknown",
-            "-std=c11",
-            "-ffreestanding",
-            effectiveCcOpt,
-            "-nostdlib",
-            "-B", tc.ldDir,
-            "-Wl,--no-entry",
-            "-Wl,--gc-sections",
-            "-Wl,--export-memory",
-            "-Wl,-z,stack-size=1048576"
-        ];
-        if opts.platform == TargetPlatform.Wasi {
-            mut wArgs.pushBack("-DLITE_WASI");
-        }
-        if cText.ok and cText.text.contains("lt_simd_") {
-            mut wArgs.pushBack("-msimd128");
-        }
-        if (if opts.explicitDebugSet { opts.explicitDebugVal } else { opts.debugPreset }) {
-            mut wArgs.pushBack("-g");
-        }
-        mut wArgs.pushBack(cArtifact);
+        loop opts.compileOpts as opt { mut wArgs.pushBack(opt); }
+        (mut wArgs).pushBack(opts.scriptPath);
         mut wArgs.pushBack("-o");
         mut wArgs.pushBack(finalOut);
-        wRes := proc.run(tc.cc, wArgs, "", emptyEnv, true, "");
+        wRes := proc.run(litec.path, wArgs, "", emptyEnv, true, "");
         fs.remove(tempDir.path);
         if wRes.error =!= "" {
-            return failBuild(1, "lite build: " + tc.cc + " failed: " + wRes.error, "");
+            return failBuild(1, "lite build: " + wRes.error, "");
         }
         if wRes.status =!= 0 {
             return failBuild(wRes.status, "", wRes.stderr);
@@ -513,20 +542,30 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
                 _wo := proc.run(wasmOpt, [effectiveCcOpt, "--enable-simd", "--enable-bulk-memory", "--enable-sign-ext", "--enable-mutable-globals", finalOut, "-o", finalOut], "", emptyEnv, true, "");
             }
         }
-        if opts.platform == TargetPlatform.Wasm and cText.ok {
-            abiJson := wasmBindgen.extractAbiJson(cText.text);
-            if abiJson =!= "" {
-                stem := if finalOut.endsWith(".wasm") { finalOut.slice(0, finalOut.length() - 5) } else { finalOut };
-                wasmBase := path.baseName(finalOut);
-                pkgBase := path.baseName(stem);
-                _js := fs.writeText(stem + ".js", wasmBindgen.generateJsGlue(abiJson, wasmBase));
-                _dts := fs.writeText(stem + ".d.ts", wasmBindgen.generateDts(abiJson));
-                _wit := fs.writeText(stem + ".wit", wasmBindgen.generateWit(abiJson, pkgBase));
-            }
-        }
         return BuildResult { ok = true, status = 0, outputPath = finalOut, error = "", stderr = "" };
     }
 
+    cArtifact := if opts.keepC { finalOut + ".c" } else { path.join(tempDir.path, baseNoExt + ".c") };
+    mut cArgs: List<String> = ["--emit=c"];
+    if root =!= "" {
+        mut cArgs.pushBack("--root");
+        mut cArgs.pushBack(root);
+    }
+    loop opts.compileOpts as opt { mut cArgs.pushBack(opt); }
+    (mut cArgs).pushBack(opts.scriptPath);
+    mut cArgs.pushBack("-o");
+    mut cArgs.pushBack(cArtifact);
+    compiled := proc.run(litec.path, cArgs, "", emptyEnv, true, "");
+    if compiled.error =!= "" {
+        fs.remove(tempDir.path);
+        return failBuild(1, "lite build: " + compiled.error, "");
+    }
+    if compiled.status =!= 0 {
+        fs.remove(tempDir.path);
+        return failBuild(compiled.status, "", compiled.stderr);
+    }
+
+    cText := fs.readText(cArtifact);
     ccEnv := proc.envGet("CC");
     ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
     mut ccArgs: List<String> = ["-std=c11", effectiveCcOpt, cArtifact, "-o", finalOut, "-lm"];
@@ -556,10 +595,4 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
         return failBuild(ccRes.status, "", ccRes.stderr);
     }
     BuildResult { ok = true, status = 0, outputPath = finalOut, error = "", stderr = "" }
-};
-
-appendStr := fn(first: String, rest: List<String>): List<String> {
-    mut out: List<String> = [first];
-    loop rest as item { mut out.pushBack(item); }
-    out
 };

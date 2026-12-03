@@ -1,4 +1,4 @@
-/** Standalone C11 compiler command (`lite-compile-c`); selects the active C compiler and invokes it directly. */
+/** Standalone C11 compiler command (`lite-compile-c`); selects the native v2 compiler and emits C11. */
 
 io := import "core/io";
 fs := import "core/file";
@@ -10,7 +10,7 @@ compilerBuild := import "./internal/compiler-build";
 { List } := import "type/list";
 
 usageExit := fn(): Unit {
-    io.errorLine("Usage: ./bin/lite-compile-c [-O0|-O1|-O2|-O3|-Os] [--builtin-mode SPEC]... file.lts");
+    io.errorLine("Usage: ./bin/lite-compile-c [-O0|-O1|-O2|-O3|-Os] [-o OUTPUT] [--root DIR] file.lts");
     io.exit(2);
 };
 
@@ -21,6 +21,7 @@ run := fn(rawArgs: List<String>): Unit {
     mut forwardArgs: List<String> = [];
     mut positional: List<String> = [];
     var seenTarget := false;
+    var hasRoot := false;
     loop args.length() > 0 {
         arg := mut args.popFront();
         if arg == "--" {
@@ -28,6 +29,24 @@ run := fn(rawArgs: List<String>): Unit {
                 mut positional.pushBack(mut args.popFront());
             }
             break;
+        } else if arg == "--root" {
+            if args.length() == 0 or args[0] == "--" {
+                usageExit();
+            }
+            hasRoot = true;
+            (mut forwardArgs).pushBack(arg);
+            mut forwardArgs.pushBack(mut args.popFront());
+        } else if arg.startsWithAt(0, "--root=") {
+            hasRoot = true;
+            mut forwardArgs.pushBack(arg);
+        } else if arg == "-o" or arg == "--out" {
+            if args.length() == 0 or args[0] == "--" {
+                usageExit();
+            }
+            (mut forwardArgs).pushBack(arg);
+            mut forwardArgs.pushBack(mut args.popFront());
+        } else if arg.startsWithAt(0, "--out=") {
+            mut forwardArgs.pushBack(arg);
         } else if arg == "--emit-format" or arg == "--source-map" {
             if args.length() == 0 or args[0] == "--" {
                 usageExit();
@@ -76,13 +95,23 @@ run := fn(rawArgs: List<String>): Unit {
         io.exit(2);
     }
 
-    sel := compilerBuild.selectCompilerPath(project.findRepoRoot(), "c");
+    root := project.findRepoRoot();
+    sel := compilerBuild.selectCompilerPath(root, "c");
     if not sel.ok {
         io.errorLine("lite-compile-c: " + sel.error);
         io.exit(1);
     }
-    (mut forwardArgs).pushBack(source);
-    io.exit(project.runCompilerArtifact(sel.path, forwardArgs));
+
+    mut finalArgs: List<String> = ["--emit=c"];
+    if not hasRoot and root =!= "" {
+        mut finalArgs.pushBack("--root");
+        mut finalArgs.pushBack(root);
+    }
+    loop forwardArgs as f {
+        mut finalArgs.pushBack(f);
+    }
+    (mut finalArgs).pushBack(source);
+    io.exit(project.runCompilerArtifact(sel.path, finalArgs));
 };
 
 run(io.inputArgs());
