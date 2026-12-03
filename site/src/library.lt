@@ -22,10 +22,6 @@ hostModuleIdentity := fn(identities: List<String>, texts: List<String>, candidat
     ""
 };
 
-isWhitespaceChar := fn(ch: String): Bool {
-    ch == " " or ch == "\t" or ch == "\n" or ch == "\r"
-};
-
 /** Detects whether Lite source requires CLI or Play runtime features beyond universal stdlib. */
 pub detectSourceEnvironment := fn(source: String): String {
     len := source.length();
@@ -33,9 +29,8 @@ pub detectSourceEnvironment := fn(source: String): String {
     loop pos < len {
         impPos := source.indexOf("import", pos);
         if impPos < 0 { break; }
-        var p := impPos + 6;
-        if p < len and isWhitespaceChar(source.at(p)) {
-            loop p < len and isWhitespaceChar(source.at(p)) { p = p + 1; }
+        p := source.skipSpaces(impPos + 6);
+        if p > impPos + 6 {
             if source.startsWithAt(p, "\"core/file\"")
             or source.startsWithAt(p, "\"core/path\"")
             or source.startsWithAt(p, "\"core/process\"")
@@ -137,9 +132,8 @@ rootDir: String, hostIds: List<String>, hostTexts: List<String>, entryRelFile: S
         loop pos < tLen {
             impPos := curText.indexOf("import", pos);
             if impPos < 0 { break; }
-            var p := impPos + 6;
-            if p < tLen and isWhitespaceChar(curText.at(p)) {
-                loop p < tLen and isWhitespaceChar(curText.at(p)) { p = p + 1; }
+            p := curText.skipSpaces(impPos + 6);
+            if p > impPos + 6 {
                 if p + 1 < tLen and curText.at(p) == "\"" and curText.at(p + 1) == "." {
                     qEnd := curText.indexOf("\"", p + 1);
                     if qEnd > p + 1 {
@@ -346,7 +340,7 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
             if not srcRead.ok {
                 return (ok = false, jsonText = "", error = "missing sample file " + relFile + ": " + srcRead.error);
             }
-            isPlay := relFile.startsWithAt(0, "samples/graphics/") or relFile.startsWithAt(0, "samples/games/") or relFile.startsWithAt(0, "samples/3d/");
+            isPlay := relFile.startsWith("samples/graphics/") or relFile.startsWith("samples/games/") or relFile.startsWith("samples/3d/");
             slug := nextAvailableSlug(mut usedSamples, sid);
             mut items.pushBack(buildItemJson(
             "sample/" + slug, slug, "sample", if isPlay { "Play" } else { "Sample" }, ttl,
@@ -364,9 +358,9 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
         mut exampleFiles.pushBack(f);
     }
     loop exampleFiles as relFile {
-        if relFile.indexOf("/helpers/", 0) >= 0 { continue; }
+        if relFile.contains("/helpers/") { continue; }
         base := posixBasename(relFile, ".lts");
-        isShowcase := relFile.startsWithAt(0, "language/showcases/");
+        isShowcase := relFile.startsWith("language/showcases/");
         preferred := if isShowcase { "showcase-" + base } else { base };
         slug := nextAvailableSlug(mut usedExamples, preferred);
         src := fs.readText(path.join(rootDir, relFile)).text;
@@ -382,7 +376,7 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
         base := posixBasename(relFile, ".lts");
         slug := nextAvailableSlug(mut usedCases, base);
         src := fs.readText(path.join(rootDir, relFile)).text;
-        badge := if base.startsWithAt(0, "reject-") { "Reject Case" } else { "Case" };
+        badge := if base.startsWith("reject-") { "Reject Case" } else { "Case" };
         mut items.pushBack(buildItemJson(
         "case/" + slug, slug, "case", badge, slugToTitle(relFile), relFile, src, "", emptyArgs, "", "", ""
         ));
@@ -471,7 +465,7 @@ pub collectPlaygroundLibraryJson := fn(rootDir: String, samplesJson: String): (o
             if line == "```lite" or line == "```lts" {
                 var endLi := li + 1;
                 mut codeLines: List<String> = [];
-                loop endLi < nLines and not lines[endLi].startsWithAt(0, "```") {
+                loop endLi < nLines and not lines[endLi].startsWith("```") {
                     mut codeLines.pushBack(lines[endLi]);
                     endLi = endLi + 1;
                 }

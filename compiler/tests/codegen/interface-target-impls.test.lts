@@ -11,7 +11,6 @@ compilerTest := import "../../../tools/src/internal/compiler-test";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
-_fmt := import "type/formattable";
 
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");

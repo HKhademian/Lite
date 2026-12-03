@@ -15,7 +15,6 @@ lmir := import "./lmir";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
-_fmt := import "type/formattable";
 
 /** Runtime value tag inside the LVM bytecode machine. */
 pub LvmValKind := enum {

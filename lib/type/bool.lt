@@ -1,9 +1,22 @@
 /* Built-in `Bool` type declaration. */
 
 prim := import "internal/primitives";
+{ String } := import "./string";
+{ Formattable, Debug } := import "./formattable";
 { Scalar } := import "./ops/scalar";
 
 /** One-bit boolean primitive (`true` or `false`) backed by `IntegerBits<1>`. */
 pub Bool := distinct prim.IntegerBits<1>;
 
 pub impl Bool as Scalar {};
+
+/** Formats one `Bool` as `"true"` or `"false"`. */
+pub Bool.toText := fn(value: Self): String {
+    if value { "true" } else { "false" }
+};
+
+pub impl Bool as Formattable;
+
+pub impl Bool as Debug {
+    toDebug := fn(self: Self): String { self.toText() };
+};

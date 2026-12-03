@@ -10,7 +10,6 @@ lmir := import "./lmir";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
-_fmt := import "type/formattable";
 
 /** Runs target-agnostic optimization passes over `m`: constant folding, copy+drop elision, zero-init elision, and DCE. */
 pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {

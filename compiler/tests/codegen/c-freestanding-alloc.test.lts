@@ -12,7 +12,6 @@ test := import "core/test";
 { String } := import "type/string";
 { List } := import "type/list";
 { Unit } := import "type/unit";
-_fmt := import "type/formattable";
 
 emptyEnv := fn(): List<String> {
     res: List<String> = [];

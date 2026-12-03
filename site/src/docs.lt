@@ -842,12 +842,12 @@ rewriteSinglePageChapterHtml := fn(html: String, anchorPrefix: String, hbOutInde
         }
         mut withLinks.append(step1.slice(pos, valStart));
         rawVal := step1.slice(valStart, qEnd);
-        if rawVal.startsWithAt(0, "#") and rawVal.length() > 1 {
+        if rawVal.startsWith("#") and rawVal.length() > 1 {
             mut withLinks.append("#");
             mut withLinks.append(anchorPrefix);
             mut withLinks.append(rawVal.slice(1, rawVal.length()));
             mut withLinks.append("\"");
-        } else if not rawVal.startsWithAt(0, "#") and rawVal.length() > 0 {
+        } else if not rawVal.startsWith("#") and rawVal.length() > 0 {
             hashPos := rawVal.indexOf("#", 0);
             filePart := if hashPos >= 0 { rawVal.slice(0, hashPos) } else { rawVal };
             resolved := siteLib.posixJoinAndNormalize("docs/handbook", filePart);

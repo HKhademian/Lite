@@ -13,7 +13,6 @@ tb := import "core/text-builder";
 { String } := import "type/string";
 { List } := import "type/list";
 { Map } := import "type/map";
-_fmt := import "type/formattable";
 
 /** LMIR structural type classification. */
 pub LmirTypeKind := enum {

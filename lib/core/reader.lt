@@ -18,7 +18,6 @@ io := import "core/io";
 { Slice } := import "type/slice";
 { Option } := import "type/option";
 { Error } := import "type/error";
-_fmt := import "type/formattable";
 
 /** Seek anchor used by `Seeker.seek`. */
 pub SeekFrom := enum {

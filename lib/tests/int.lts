@@ -2,7 +2,6 @@ integer := import "type/int";
 uinteger := import "type/uint";
 test := import "core/test";
 { Int } := import "type/int";
-_fmt := import "type/formattable";
 
 sum := 2.checkedAdd(3);
 test.checkInt("int add", 5, sum.value);

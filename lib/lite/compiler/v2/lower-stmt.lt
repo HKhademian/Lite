@@ -14,7 +14,6 @@ v2Decl := import "./lower";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
-_fmt := import "type/formattable";
 
 pub lowerDestructureDecl := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, d: ast.DeclNode, outStmts: mut List<lmir.LmirStmt>, depth: Int): Unit {
     if d.initExprId < 0 { return; }

@@ -12,7 +12,6 @@ lmir := import "./lmir";
 { String } := import "type/string";
 { List } := import "type/list";
 { Map } := import "type/map";
-_fmt := import "type/formattable";
 
 /** Complete C11 translation result from an `LmirModule`. */
 pub CEmitResult := record {

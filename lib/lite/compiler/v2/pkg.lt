@@ -12,7 +12,6 @@ emitWasm := import "./emit-wasm";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
-_fmt := import "type/formattable";
 
 /** Result of writing a distributable Mode 1 (`.lmir`) or Mode 2 (`.wasm`/`.a`) package + headers. */
 pub PkgBuildResult := record {

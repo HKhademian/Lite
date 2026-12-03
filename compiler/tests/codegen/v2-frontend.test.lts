@@ -23,7 +23,6 @@ project := import "../../../tools/src/internal/project";
 { String } := import "type/string";
 { List } := import "type/list";
 { Map } := import "type/map";
-_fmt := import "type/formattable";
 
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");

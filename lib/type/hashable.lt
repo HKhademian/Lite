@@ -7,7 +7,6 @@
 { Floating, Float64 } := import "./float";
 { String } := import "./string";
 { Slice } := import "./slice";
-_fmt := import "./formattable";
 
 /** Stateful byte-stream hasher contract. */
 pub Hasher := interface {

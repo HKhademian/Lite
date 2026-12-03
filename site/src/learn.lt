@@ -21,29 +21,8 @@ envMetaPillClass := fn(env: String): String {
     if env == "play" { "status-pill-play" } else if env == "cli" { "status-pill-cli" } else { "status-pill-universal" }
 };
 
-replaceAllText := fn(source: String, needle: String, replacement: String): String {
-    nLen := needle.length();
-    if nLen == 0 { return source; }
-    sLen := source.length();
-    mut out: List<String> = [];
-    var pos := 0;
-    loop pos < sLen {
-        found := source.indexOf(needle, pos);
-        if found < 0 {
-            mut out.pushBack(source.slice(pos, sLen));
-            break;
-        }
-        if found > pos {
-            mut out.pushBack(source.slice(pos, found));
-        }
-        (mut out).pushBack(replacement);
-        pos = found + nLen;
-    }
-    out.join("")
-};
-
 safeJsonForScript := fn(rawJson: String): String {
-    replaceAllText(rawJson, "<", "\\u003c")
+    rawJson.replaceAll("<", "\\u003c")
 };
 
 readOptStr := fn(src: String, objPos: Int, key: String): String {

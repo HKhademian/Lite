@@ -4,7 +4,6 @@
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
-_fmt := import "type/formattable";
 
 /** Buffered string builder backed by a list of chunks and a single final concatenation. */
 pub TextBuilder := record {

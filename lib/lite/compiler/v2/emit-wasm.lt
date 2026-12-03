@@ -14,7 +14,6 @@ lmir := import "./lmir";
 { String } := import "type/string";
 { List } := import "type/list";
 { Map } := import "type/map";
-_fmt := import "type/formattable";
 
 /** Result of emitting WebAssembly binary bytes and WebAssembly Text (`wat`) from an `LmirModule`. */
 pub WasmEmitResult := record {

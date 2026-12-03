@@ -22,7 +22,6 @@ cache := import "./cache";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
-_fmt := import "type/formattable";
 
 /** Project checking completeness mode. */
 pub CheckMode := enum {
@@ -884,6 +883,47 @@ unwrapBaseTy := fn(sess: CheckSession, tyId: Int): Int {
 };
 
 /** Checks type compatibility (accepting `Unknown`/`Any`/`TypeParam` for inferred generic/builtin gaps). */
+/** Returns `true` if `aTd` implements `ifaceName` directly or via its canonical built-in constraint hierarchy. */
+typeImplementsInterface := fn(sess: CheckSession, aTd: TyDesc, ifaceName: String): Bool {
+    if ifaceName == "" { return true; }
+    if aTd.name =!= "" and sess.implPairs.has(aTd.name + "::" + ifaceName) { return true; }
+    match aTd.kind {
+        .Int {
+            return sess.implPairs.has("SignedInt64::" + ifaceName) or
+                sess.implPairs.has("SignedInteger::" + ifaceName) or
+                sess.implPairs.has("Integer::" + ifaceName) or
+                sess.implPairs.has("SignedNumber::" + ifaceName) or
+                sess.implPairs.has("Number::" + ifaceName) or
+                sess.implPairs.has("Scalar::" + ifaceName);
+        }
+        .UInt {
+            return sess.implPairs.has("UnsignedInt64::" + ifaceName) or
+                sess.implPairs.has("UnsignedInteger::" + ifaceName) or
+                sess.implPairs.has("Integer::" + ifaceName) or
+                sess.implPairs.has("Number::" + ifaceName) or
+                sess.implPairs.has("Scalar::" + ifaceName);
+        }
+        .Float {
+            return sess.implPairs.has("Float64::" + ifaceName) or
+                sess.implPairs.has("Floating::" + ifaceName) or
+                sess.implPairs.has("SignedNumber::" + ifaceName) or
+                sess.implPairs.has("Number::" + ifaceName) or
+                sess.implPairs.has("Scalar::" + ifaceName);
+        }
+        .Bool { return sess.implPairs.has("Bool::" + ifaceName) or sess.implPairs.has("Scalar::" + ifaceName); }
+        .String { return sess.implPairs.has("String::" + ifaceName) or sess.implPairs.has("Scalar::" + ifaceName); }
+        .Unit { return sess.implPairs.has("Unit::" + ifaceName) or sess.implPairs.has("Scalar::" + ifaceName); }
+        .List { return sess.implPairs.has("List::" + ifaceName); }
+        .Set { return sess.implPairs.has("Set::" + ifaceName); }
+        .Map { return sess.implPairs.has("Map::" + ifaceName); }
+        .Slice { return sess.implPairs.has("Slice::" + ifaceName); }
+        .Array { return sess.implPairs.has("Array::" + ifaceName); }
+        .Option { return sess.implPairs.has("Option::" + ifaceName); }
+        _ { }
+    };
+    false
+};
+
 typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
     if expected == actual { return true; }
     if expected == TY_UNKNOWN or actual == TY_UNKNOWN { return true; }
@@ -948,9 +988,8 @@ typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
         return true;
     }
     if eTd.kind == .Interface and aTd.kind == .Interface and eTd.name == aTd.name { return true; }
-    if eTd.kind == .Interface and (aTd.kind == .Record or aTd.kind == .Enum or aTd.kind == .Distinct) {
-        if eTd.name == "" or aTd.name == "" { return true; }
-        return sess.implPairs.has(aTd.name + "::" + eTd.name);
+    if eTd.kind == .Interface and (aTd.kind == .Record or aTd.kind == .Enum or aTd.kind == .Distinct or aTd.kind == .Int or aTd.kind == .UInt or aTd.kind == .Float or aTd.kind == .Bool or aTd.kind == .String or aTd.kind == .Unit or aTd.kind == .List or aTd.kind == .Set or aTd.kind == .Map or aTd.kind == .Slice or aTd.kind == .Array or aTd.kind == .Option) {
+        return typeImplementsInterface(sess, aTd, eTd.name);
     }
     if eTd.kind == .Record and eTd.name == "List" and aTd.kind == .List { return self(sess, eTd.elemTy, aTd.elemTy); }
     if aTd.kind == .Record and aTd.name == "List" and eTd.kind == .List { return self(sess, eTd.elemTy, aTd.elemTy); }

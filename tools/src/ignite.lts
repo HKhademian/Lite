@@ -16,7 +16,6 @@ project := import "./internal/project";
 { String } := import "type/string";
 { List } := import "type/list";
 { Set } := import "type/set";
-_fmt := import "type/formattable";
 
 /** Maps a launcher symlink or alias script path to its canonical `tools/src/<name>.lts` tool name, or `""` for direct igniter CLI mode. */
 toolForEntry := fn(rawEntry: String): String {

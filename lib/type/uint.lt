@@ -1,8 +1,11 @@
 /* Built-in unsigned integer types (`UnsignedInt1`..`UnsignedInt64`, `UnsignedIntPtrSize`, `UnsignedInt`, `Nibble`, `Byte`), bounds, and bit intrinsics. */
 
 prim := import "internal/primitives";
+{ decimalDigitChar } := import "internal/format";
 { Bool } := import "./bool";
 { Int } := import "./int";
+{ String } := import "./string";
+{ Formattable, Debug } := import "./formattable";
 { Integer } := import "./ops";
 
 /** 1-bit unsigned integer backed by `IntegerBits<1>` (`0..1`). */
@@ -231,4 +234,27 @@ pub UnsignedInt64.subWithBorrow := fn(a: Self, b: Self, borrow: Bool): (diff: Se
     d2 := d1.wrappingSub(bIn);
     b2 := d1 < bIn;
     (diff = d2, borrow = b1 or b2)
+};
+
+/** Formats one 64-bit unsigned `UnsignedInt64` as base-10 text. */
+pub UnsignedInt64.toText := fn(value: Self): String {
+    if value == 0 { return "0"; }
+    ten: UnsignedInt64 = 10;
+    var current := value;
+    var out := "";
+    loop current > 0 {
+        rem := current % ten;
+        idx := cast<Int>(rem);
+        out = decimalDigitChar(idx) + out;
+        current = current / ten;
+    }
+    out
+};
+
+pub impl UnsignedInteger as Formattable {
+    toText := fn(self: Self): String { UnsignedInt64.toText(cast<UnsignedInt64>(self)) };
+};
+
+pub impl UnsignedInteger as Debug {
+    toDebug := fn(self: Self): String { UnsignedInt64.toText(cast<UnsignedInt64>(self)) };
 };

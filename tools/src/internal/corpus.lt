@@ -18,7 +18,6 @@ compilerBuild := import "./compiler-build";
 { String } := import "type/string";
 { List } := import "type/list";
 { Map } := import "type/map";
-_fmt := import "type/formattable";
 
 /** Reads string items from a JSON array starting at `arrPos`. */
 pub readStringListAt := fn(source: String, arrPos: Int): List<String> {

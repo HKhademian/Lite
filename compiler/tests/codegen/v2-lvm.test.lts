@@ -15,7 +15,6 @@ v2Lvm := import "../../../lib/lite/compiler/v2/lvm";
 { String } := import "type/string";
 { List } := import "type/list";
 { Set } := import "type/set";
-_fmt := import "type/formattable";
 
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");

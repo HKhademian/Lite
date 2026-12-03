@@ -6,7 +6,6 @@ tb := import "core/text-builder";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
-_fmt := import "type/formattable";
 
 ABI_PREFIX := "/* LITE_WASM_ABI: ";
 

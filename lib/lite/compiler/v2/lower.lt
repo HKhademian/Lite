@@ -16,7 +16,6 @@ pub { TargetProfile } := import "./lower-types";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
-_fmt := import "type/formattable";
 
 pub wasm32Profile := fn(): TargetProfile {
     v2Lt.wasm32Profile()
@@ -810,6 +809,10 @@ lowerImplDecl := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
         /* Emit trampoline `$_ifw_<Target>_<Iface>_<method>(__env: $Env_Box, ...rest) -> DirectCall(implFnName, [__env->self, ...])` */
         envBoxTy := v2Lt.ensureBoxEnvTypeId(mut mod, targetTy);
         wName := "$_ifw_" + targetName + "_" + ifaceName + "_" + iFld.name;
+        if mod.fnIdxByName.has(wName) {
+            ifi += 1;
+            continue;
+        }
         mut wParamIds: List<Int> = [envBoxTy];
         mut wLocs: List<lmir.LmirLocal> = [lmir.LmirLocal { name = "__env", typeId = envBoxTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }];
         mut lgE := lmir.makeExpr(.LocalGet, envBoxTy); lgE.strVal = "__env";
@@ -2081,7 +2084,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         loop m.topDecls as dId {
             d := m.decls[dId];
             if mp.endsWith("core/crypto.lt") and not isCryptoAllowedDecl(d.name) { continue; }
-            isErrorCoreFn := mp.endsWith("type/error.lt") and d.kind == .TypeMember and d.ownerType == "Error";
+            isErrorCoreFn := mp.endsWith("type/error.lt") and ((d.kind == .TypeMember and d.ownerType == "Error") or d.kind == .Impl);
             isCryptoPureFn := mp.endsWith("core/crypto.lt") and isCryptoAllowedDecl(d.name) and d.kind == .Fn;
             isHostDecl := (v2Lt.hasAttrName(m, d, "host").found and not isCryptoPureFn) or v2Lt.hasAttrName(m, d, "intrinsic").found;
             if not isEntry and (isHostDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isCryptoPureFn)) { continue; }
@@ -2209,7 +2212,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         loop m.topDecls as dId {
             d := m.decls[dId];
             if mp.endsWith("core/crypto.lt") and not isCryptoAllowedDecl(d.name) { continue; }
-            isErrorCoreFn := mp.endsWith("type/error.lt") and d.kind == .TypeMember and d.ownerType == "Error";
+            isErrorCoreFn := mp.endsWith("type/error.lt") and ((d.kind == .TypeMember and d.ownerType == "Error") or d.kind == .Impl);
             isCryptoPureFn := mp.endsWith("core/crypto.lt") and isCryptoAllowedDecl(d.name) and d.kind == .Fn;
             isHostDecl := (v2Lt.hasAttrName(m, d, "host").found and not isCryptoPureFn) or v2Lt.hasAttrName(m, d, "intrinsic").found;
             if not isEntry and (isHostDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isCryptoPureFn)) {

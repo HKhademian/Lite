@@ -13,7 +13,6 @@ parser := import "./parser";
 { String } := import "type/string";
 { List } := import "type/list";
 { Map } := import "type/map";
-_fmt := import "type/formattable";
 
 /** Cached typecheck status for one module path + its dependency interface hashes. */
 pub CachedCheckEntry := record {

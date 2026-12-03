@@ -7,7 +7,6 @@ lmir := import "./lmir";
 { String } := import "type/string";
 { List } := import "type/list";
 { Set } := import "type/set";
-_fmt := import "type/formattable";
 
 MAX_VALIDATION_ERRORS := 64;
 

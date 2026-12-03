@@ -1,7 +1,10 @@
 /* Built-in signed integer types (`SignedInt1`..`SignedInt64`, `SignedIntPtrSize`, `Int1`..`Int64`, `SignedInt`, `Int`), bounds, and operations. */
 
 prim := import "internal/primitives";
+{ decimalDigitChar } := import "internal/format";
 { Bool } := import "./bool";
+{ String } := import "./string";
+{ Formattable, Debug } := import "./formattable";
 { Integer, SignedNumber } := import "./ops";
 
 /** 1-bit signed integer backed by `IntegerBits<1>` (`-1..0`). */
@@ -180,4 +183,27 @@ pub SignedInt64.floorMod := fn(left: Self, right: Self): (value: Self, ok: Bool)
 pub SignedInt64.checkedNeg := fn(value: Self): (value: Self, ok: Bool) {
     if value == SignedInt64.MIN { return (value = 0, ok = false); }
     (value = -value, ok = true)
+};
+
+/** Formats one signed 64-bit `SignedInt64` as decimal text (soft builtin). */
+pub SignedInt64.toText := fn(value: Self): String #host {
+    if value == 0 { return "0"; }
+    if value == SignedInt64.MIN { return "-9223372036854775808"; }
+    if value < 0 { return "-" + self(-value); }
+    var remaining := value;
+    var digits := "";
+    loop remaining > 0 {
+        digit := remaining % 10;
+        digits = decimalDigitChar(digit) + digits;
+        remaining = remaining / 10;
+    }
+    digits
+};
+
+pub impl SignedInteger as Formattable {
+    toText := fn(self: Self): String { SignedInt64.toText(cast<SignedInt64>(self)) };
+};
+
+pub impl SignedInteger as Debug {
+    toDebug := fn(self: Self): String { SignedInt64.toText(cast<SignedInt64>(self)) };
 };

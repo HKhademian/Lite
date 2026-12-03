@@ -14,7 +14,6 @@ v2Stmt := import "./lower-stmt";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
-_fmt := import "type/formattable";
 
 emitFnValueRef := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: check.CheckSession, fnNm: String): Int {
     retTy := if mod.fnIdxByName.has(fnNm) { mod.fns[mod.fnIdxByName[fnNm]].retTypeId } else { ctx.fnRetTypes.getOr(fnNm, 0) };

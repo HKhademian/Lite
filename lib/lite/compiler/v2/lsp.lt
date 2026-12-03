@@ -22,7 +22,6 @@ checker := import "./check";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
-_fmt := import "type/formattable";
 
 /** Live diagnostic entry reported for a checked Lite module. */
 pub LspDiagnostic := record {

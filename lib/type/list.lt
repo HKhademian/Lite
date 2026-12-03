@@ -4,6 +4,7 @@
 { Bool } := import "./bool";
 { Int } := import "./int";
 { Byte } := import "./uint";
+{ String } := import "./string";
 { Plus, Index, IndexMut, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
 
 /** Host-provided growable owning array container `List<T>`. */
@@ -339,3 +340,25 @@ pub impl<T: Type> List<T> as Cloneable #host;
 
 /** Default empty-list conformance for `List<T>`. */
 pub impl<T: Type> List<T> as Defaultable #host;
+
+/** Joins string list elements in order with `separator` between adjacent items (soft builtin). */
+pub List<String>.join := fn(values: Self, separator: String): String #host {
+    n := values.length();
+    if n == 0 { return ""; }
+    if n == 1 { return values[0]; }
+    var mut cur: List<String> = values;
+    loop cur.length() > 1 {
+        mut next: List<String> = [];
+        var i := 0;
+        m := cur.length();
+        loop i + 1 < m {
+            mut next.pushBack(cur[i] + separator + cur[i + 1]);
+            i += 2;
+        }
+        if i < m {
+            mut next.pushBack(cur[i]);
+        }
+        cur = next;
+    }
+    cur[0]
+};

@@ -13,7 +13,6 @@ tb := import "core/text-builder";
 { String } := import "type/string";
 { List } := import "type/list";
 { Map } := import "type/map";
-_fmt := import "type/formattable";
 
 /** Default directory names excluded when discovering repository Markdown files. */
 pub defaultIgnoredDirs := fn(): List<String> {

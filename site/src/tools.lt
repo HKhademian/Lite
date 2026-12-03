@@ -54,7 +54,7 @@ slugifyCommandName := fn(name: String): String {
     var i := 0;
     loop i < lowered.length() {
         ch := lowered.at(i);
-        isAlnum := "abcdefghijklmnopqrstuvwxyz0123456789".indexOf(ch, 0) >= 0;
+        isAlnum := ch.isAsciiLetter() or ch.isDigit();
         if isAlnum {
             mut out.pushBack(ch);
             prevDash = false;

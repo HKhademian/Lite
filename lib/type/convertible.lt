@@ -6,7 +6,6 @@
 { UnsignedInt8, UnsignedInt16, UnsignedInt32, UnsignedInt64 } := import "./uint";
 { Float32, Float64 } := import "./float";
 { String } := import "./string";
-_fmt := import "./formattable";
 
 /** Lossless value-to-value conversion into target type `T`. */
 pub Into := interface<T: Type> {

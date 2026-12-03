@@ -25,10 +25,6 @@ envMetaPillClass := fn(env: String): String {
     if env == "play" { "status-pill-play" } else if env == "cli" { "status-pill-cli" } else { "status-pill-universal" }
 };
 
-isWhitespaceChar := fn(ch: String): Bool {
-    ch == " " or ch == "\t" or ch == "\n" or ch == "\r"
-};
-
 formatInlineDoc := fn(docText: String): String {
     mut out: List<String> = [];
     len := docText.length();
@@ -201,9 +197,8 @@ pub buildModulesPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: Strin
             loop pos < slen {
                 impPos := src.indexOf("import", pos);
                 if impPos < 0 { break; }
-                var p := impPos + 6;
-                if p < slen and isWhitespaceChar(src.at(p)) {
-                    loop p < slen and isWhitespaceChar(src.at(p)) { p = p + 1; }
+                var p := src.skipSpaces(impPos + 6);
+                if p > impPos + 6 {
                     if p < slen and src.at(p) == "\"" {
                         qEnd := src.indexOf("\"", p + 1);
                         if qEnd > p + 1 {

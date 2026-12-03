@@ -1,0 +1,21 @@
+/* Compiler-trusted shared formatting helpers for `lib/type/` and `lib/core/`.
+   Restricted to `lib/internal/`; keeps digit formatting shared without duplicating helpers across `int.lt` and `uint.lt`. */
+
+{ Int } := import "type/int";
+{ String } := import "type/string";
+
+/** Converts one `0..9` digit value into its ASCII numeral string. */
+pub decimalDigitChar := fn(digit: Int): String {
+    match {
+        digit == 0 { "0" }
+        digit == 1 { "1" }
+        digit == 2 { "2" }
+        digit == 3 { "3" }
+        digit == 4 { "4" }
+        digit == 5 { "5" }
+        digit == 6 { "6" }
+        digit == 7 { "7" }
+        digit == 8 { "8" }
+        _ { "9" }
+    }
+};

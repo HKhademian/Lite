@@ -14,7 +14,6 @@ project := import "./internal/project";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
-_fmt := import "type/formattable";
 
 /** Returns CLI usage text for `lite bootstrap`. */
 usageText := fn(): String {

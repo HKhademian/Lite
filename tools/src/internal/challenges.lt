@@ -16,7 +16,6 @@ tb := import "core/text-builder";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
-_fmt := import "type/formattable";
 _coll := import "type/collection";
 
 pub readNormalizedText := fn(filePath: String): (ok: Bool, text: String, error: String) {

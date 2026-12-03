@@ -13,7 +13,6 @@ v2Parse := import "./compiler/v2/parser";
 { String } := import "type/string";
 { List } := import "type/list";
 { Set } := import "type/set";
-_fmt := import "type/formattable";
 
 /** Strips leading block-comment delimiters, trailing close markers, and per-line `*` prefixes from a block comment body. */
 cleanDocComment := fn(rawComment: String): String {

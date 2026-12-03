@@ -14,7 +14,6 @@ v2Decl := import "./lower";
 { List } := import "type/list";
 { Map } := import "type/map";
 { Set } := import "type/set";
-_fmt := import "type/formattable";
 
 pub tryResolveGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, calleeNode: ast.ExprNode, argIds: List<Int>): String {
     var gfKey := "";
@@ -1396,7 +1395,18 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: 
         recvE := argIds[0];
         rtId := mod.exprs[recvE].typeId;
         rtKind := if rtId >= 0 and rtId < mod.types.length() { mod.types[rtId].kind } else { lmir.LmirTypeKind.Any };
-        if rtKind == .String { return recvE; }
+        if rtKind == .String {
+            if calleeNode.text == "toDebug" {
+                dbgFn := v2Lt.ensureStrDebugFn(mut mod);
+                aSpD := lmir.pushChildren(mut mod, [recvE]);
+                mut ceD := lmir.makeExpr(.DirectCall, 4);
+                ceD.strVal = dbgFn;
+                ceD.argStart = aSpD.start;
+                ceD.argCount = aSpD.count;
+                return lmir.pushExpr(mut mod, ceD);
+            }
+            return recvE;
+        }
         if rtKind == .SignedBits or rtKind == .UnsignedBits {
             v2Lt.ensureLiteHostImport(mut mod, "$host_int_to_text", "int_to_text", [2], 4);
             aSp := lmir.pushChildren(mut mod, [recvE]);

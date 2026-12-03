@@ -23,7 +23,6 @@ project := import "../../../tools/src/internal/project";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
-_fmt := import "type/formattable";
 
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
@@ -353,4 +352,30 @@ test.check("repo root found", root =!= "");
     test.checkInt("step02 C11 bin exit 0", 0, binRun.status);
     test.check("step02 C11 == LVM stdout parity", binRun.stdout == lvmRes.stdout and binRun.stdout.contains("6411111"));
     _rmC := fs.remove(cTmpRes.path);
+}
+
+/* 7. Step 0.3: Type-owned formatting/join methods work without importing `type/formattable`. */
+{
+    noFmtSrc :=
+    "{ Bool } := import \"type/bool\";\n" +
+    "{ Int } := import \"type/int\";\n" +
+    "{ UnsignedInt64 } := import \"type/uint\";\n" +
+    "{ Float } := import \"type/float\";\n" +
+    "{ String } := import \"type/string\";\n" +
+    "{ List } := import \"type/list\";\n" +
+    "pub formatAll := fn(): String {\n" +
+    "    u: UnsignedInt64 = 7;\n" +
+    "    parts: List<String> = [42.toText(), u.toText(), true.toText(), 3.5.toText()];\n" +
+    "    parts.join(\",\")\n" +
+    "};\n";
+
+    var mut sNoFmt := v2Check.newCheckSession(root);
+    v2Check.setVirtualFile(mut sNoFmt, "user/no_fmt_needed.lts", noFmtSrc);
+    mNoFmt := v2Lower.lowerProject(mut sNoFmt, "user/no_fmt_needed.lts", v2Lower.native64Profile(), true);
+    test.check("step03 lowerProject without formattable ok: " + mNoFmt.error, mNoFmt.ok);
+    valNoFmt := v2Validate.validateLmir(mNoFmt);
+    test.check("step03 validateLmir without formattable ok", valNoFmt.ok);
+    lvmNoFmt := v2Lvm.evalLmir(mNoFmt, "formatAll", []);
+    test.check("step03 LVM eval ok: " + lvmNoFmt.error, lvmNoFmt.ok);
+    test.checkText("step03 formatAll output", "42,7,true,3.5", lvmNoFmt.value.strVal);
 }
