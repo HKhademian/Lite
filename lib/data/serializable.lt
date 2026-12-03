@@ -32,6 +32,13 @@ pub Decoder := interface {
     readFieldBool: fn(self: mut Self, name: String): Bool ! Error;
     readFieldInt: fn(self: mut Self, name: String): Int ! Error;
     readFieldString: fn(self: mut Self, name: String): String ! Error;
+    hasField: fn(self: Self, name: String): Bool;
+    enterObjectField: fn(self: mut Self, name: String): Bool ! Error;
+    leaveScope: fn(self: mut Self): Unit;
+    readFieldArrayLen: fn(self: Self, name: String): Int ! Error;
+    enterFieldArrayItem: fn(self: mut Self, name: String, index: Int): Bool ! Error;
+    readFieldStringList: fn(self: mut Self, name: String): List<String> ! Error;
+    readFieldKeys: fn(self: Self, name: String): List<String> ! Error;
 };
 
 /** Value serialization contract using generic encoder method `encode<E: Type<Encoder>>`. */
@@ -172,15 +179,17 @@ pub impl JsonEncoder as Encoder {
     };
 };
 
-/** RFC-8259 JSON decoder implementing `Decoder`. */
+/** RFC-8259 JSON decoder implementing `Decoder` with nested object/array scope stack. */
 pub JsonDecoder := record {
     source: String;
     pos: Int;
+    posStack: List<Int>;
 };
 
 /** Creates a `JsonDecoder` positioned at the start of `source`. */
 pub JsonDecoder.create := fn(source: String): Self {
-    Self { =source, pos = 0 }
+    emptyStack: List<Int> = [];
+    Self { =source, pos = 0, posStack = emptyStack }
 };
 
 pub impl JsonDecoder as Decoder {
@@ -237,6 +246,81 @@ pub impl JsonDecoder as Decoder {
             return .err(Error.new("DecodeError", "invalid JSON string field: " + name));
         }
         res.value
+    };
+    hasField := fn(self: Self, name: String): Bool {
+        json.findField(self.source, self.pos, name).found
+    };
+    enterObjectField := fn(self: mut Self, name: String): Bool ! Error {
+        f := json.findField(self.source, self.pos, name);
+        if not f.found {
+            return .err(Error.new("DecodeError", "missing JSON object field: " + name));
+        }
+        if json.kindAt(self.source, f.valuePos) =!= .Object {
+            return .err(Error.new("DecodeError", "expected JSON object for field: " + name));
+        }
+        mut self.posStack.pushBack(self.pos);
+        self.pos = f.valuePos;
+        true
+    };
+    leaveScope := fn(self: mut Self): Unit {
+        if self.posStack.length() > 0 {
+            self.pos = mut self.posStack.popBack();
+        }
+    };
+    readFieldArrayLen := fn(self: Self, name: String): Int ! Error {
+        f := json.findField(self.source, self.pos, name);
+        if not f.found {
+            return .err(Error.new("DecodeError", "missing JSON array field: " + name));
+        }
+        if json.kindAt(self.source, f.valuePos) =!= .Array {
+            return .err(Error.new("DecodeError", "expected JSON array for field: " + name));
+        }
+        json.arrayOffsets(self.source, f.valuePos).length()
+    };
+    enterFieldArrayItem := fn(self: mut Self, name: String, index: Int): Bool ! Error {
+        f := json.findField(self.source, self.pos, name);
+        if not f.found {
+            return .err(Error.new("DecodeError", "missing JSON array field: " + name));
+        }
+        if json.kindAt(self.source, f.valuePos) =!= .Array {
+            return .err(Error.new("DecodeError", "expected JSON array for field: " + name));
+        }
+        offs := json.arrayOffsets(self.source, f.valuePos);
+        if index < 0 or index >= offs.length() {
+            return .err(Error.new("DecodeError", "JSON array index out of bounds for field: " + name));
+        }
+        mut self.posStack.pushBack(self.pos);
+        self.pos = offs[index];
+        true
+    };
+    readFieldStringList := fn(self: mut Self, name: String): List<String> ! Error {
+        f := json.findField(self.source, self.pos, name);
+        if not f.found {
+            return .err(Error.new("DecodeError", "missing JSON string array field: " + name));
+        }
+        if json.kindAt(self.source, f.valuePos) =!= .Array {
+            return .err(Error.new("DecodeError", "expected JSON array for field: " + name));
+        }
+        offs := json.arrayOffsets(self.source, f.valuePos);
+        mut items: List<String> = [];
+        loop offs as off {
+            sr := json.readStringAt(self.source, off);
+            if not sr.ok {
+                return .err(Error.new("DecodeError", "expected JSON string element in field: " + name));
+            }
+            mut items.pushBack(sr.value);
+        }
+        items
+    };
+    readFieldKeys := fn(self: Self, name: String): List<String> ! Error {
+        f := json.findField(self.source, self.pos, name);
+        if not f.found {
+            return .err(Error.new("DecodeError", "missing JSON object field: " + name));
+        }
+        if json.kindAt(self.source, f.valuePos) =!= .Object {
+            return .err(Error.new("DecodeError", "expected JSON object for field: " + name));
+        }
+        json.objectKeys(self.source, f.valuePos)
     };
 };
 
@@ -315,6 +399,25 @@ pub impl CsvRowDecoder as Decoder {
     };
     readFieldString := fn(self: mut Self, _name: String): String ! Error {
         mut self.readString()
+    };
+    hasField := fn(self: Self, _name: String): Bool {
+        self.index < self.cells.length()
+    };
+    enterObjectField := fn(_self: mut Self, name: String): Bool ! Error {
+        .err(Error.new("DecodeError", "CSV row decoder does not support nested object field: " + name))
+    };
+    leaveScope := fn(_self: mut Self): Unit { };
+    readFieldArrayLen := fn(_self: Self, name: String): Int ! Error {
+        .err(Error.new("DecodeError", "CSV row decoder does not support array field: " + name))
+    };
+    enterFieldArrayItem := fn(_self: mut Self, name: String, _index: Int): Bool ! Error {
+        .err(Error.new("DecodeError", "CSV row decoder does not support array field: " + name))
+    };
+    readFieldStringList := fn(_self: mut Self, name: String): List<String> ! Error {
+        .err(Error.new("DecodeError", "CSV row decoder does not support string list field: " + name))
+    };
+    readFieldKeys := fn(_self: Self, name: String): List<String> ! Error {
+        .err(Error.new("DecodeError", "CSV row decoder does not support object keys for field: " + name))
     };
 };
 
