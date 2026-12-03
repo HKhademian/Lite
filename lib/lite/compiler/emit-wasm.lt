@@ -2277,7 +2277,7 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                     emitStoreAtOffsetSized(m, mut code, primaryValType(m, s.exprId), m.exprs[s.exprId].typeId, 0);
                 }
             }
-            .ExprEval or .DeferCleanup {
+            .ExprEval or .DeferCleanup or .DropCall {
                 if s.exprId >= 0 {
                     emitExpr(ctx, m, mut st, mut code, s.exprId);
                     vts := valTypesForLmirType(m, m.exprs[s.exprId].typeId);
@@ -2369,6 +2369,15 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                 emitOp(mut code, .If); /* if */
                 mut code.pushBack(WasmValType.Void.byte());
                 st.ctrlDepth += 1;
+                if s.bodyBlockId >= 0 {
+                    emitI32Const(mut code, 0);
+                    emitOp(mut code, .GlobalSet);
+                    pushU32Leb(mut code, GLB_PANICKING);
+                    self(ctx, m, mut st, mut code, s.bodyBlockId);
+                    emitI32Const(mut code, 1);
+                    emitOp(mut code, .GlobalSet);
+                    pushU32Leb(mut code, GLB_PANICKING);
+                }
                 rTys := valTypesForLmirType(m, st.curFnRetTypeId);
                 loop rTys as rt {
                     emitWasmZeroVal(mut code, rt);
@@ -2378,14 +2387,17 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                 emitOp(mut code, .End);
             }
             .PanicTrap {
+                if s.bodyBlockId >= 0 {
+                    self(ctx, m, mut st, mut code, s.bodyBlockId);
+                }
                 emitI32Const(mut code, 1);
                 emitOp(mut code, .GlobalSet); /* global.set $lt_panicking */
                 pushU32Leb(mut code, GLB_PANICKING);
-                if st.recoverDepth > 0 {
-                    emitOp(mut code, .Return);
-                } else {
-                    emitOp(mut code, .Unreachable); /* unreachable */
+                rTys := valTypesForLmirType(m, st.curFnRetTypeId);
+                loop rTys as rt {
+                    emitWasmZeroVal(mut code, rt);
                 }
+                emitOp(mut code, .Return);
             }
             .RecoverBlock {
                 emitI32Const(mut code, 0);

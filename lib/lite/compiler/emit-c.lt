@@ -907,7 +907,7 @@ C11Emitter.emitExprOpt := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParens: B
                         }
                     } else if ae.kind == .GlobalGet {
                         mut args.pushBack("(&lt_g_" + sanitizeIdent(ae.strVal) + ")");
-                    } else if ae.kind == .FieldGet and cExprIsAddressableLvalue(m, ae.lhsId) {
+                    } else if (ae.kind == .FieldGet or ae.kind == .IndexGet) and cExprIsAddressableLvalue(m, ae.lhsId) {
                         calleeLoc := m.locals[m.fns[calleeIdx].localStart + ai];
                         pTy := calleeLoc.typeId;
                         if cTypeName(m, ae.typeId) == cTypeName(m, pTy) and not (calleeLoc.isMut and cExprRootIsConstPtrParam(m, fnIdx, aId)) {
@@ -1133,7 +1133,7 @@ C11Emitter.emitBlockStmts := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.
                     mut b.append(";\n");
                 }
             }
-            .ExprEval or .DeferCleanup {
+            .ExprEval or .DeferCleanup or .DropCall {
                 if s.exprId >= 0 {
                     mut b.append(indent);
                     if cExprIsVoid(m, s.exprId) {
@@ -1200,16 +1200,30 @@ C11Emitter.emitBlockStmts := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.
             }
             .UnwindCheck {
                 mut b.append(indent);
-                mut b.append("if (lt_panicking) { return");
+                mut b.append("if (lt_panicking) {\n");
+                if s.bodyBlockId >= 0 {
+                    mut b.append(indent);
+                    mut b.append("    lt_panicking = 0;\n");
+                    em.emitBlockStmts(fnIdx, retTypeId, mut b, s.bodyBlockId, indent + "    ");
+                    mut b.append(indent);
+                    mut b.append("    lt_panicking = 1;\n");
+                }
+                mut b.append(indent);
+                mut b.append("    return");
                 if retTypeId =!= 0 {
                     mut b.append(" (");
                     mut b.append(cTypeName(m, retTypeId));
                     mut b.append(")");
                     mut b.append(cZeroInitForType(m, retTypeId));
                 }
-                mut b.append("; }\n");
+                mut b.append(";\n");
+                mut b.append(indent);
+                mut b.append("}\n");
             }
             .PanicTrap {
+                if s.bodyBlockId >= 0 {
+                    em.emitBlockStmts(fnIdx, retTypeId, mut b, s.bodyBlockId, indent);
+                }
                 mut b.append(indent);
                 mut b.append("lt_panicking = 1;\n");
                 mut b.append(indent);

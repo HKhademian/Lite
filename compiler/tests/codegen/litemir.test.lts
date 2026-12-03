@@ -94,7 +94,7 @@ test.check("repo root found", root =!= "");
     mMem := lower.lowerProject(mut sInt, "lib/internal/mem.lt", lower.wasm32Profile(), true);
     test.check("lib/internal/mem.lt lowers cleanly: " + mMem.error, mMem.ok);
 
-    /* Allowed: lib/type/ module importing internal/mem + RawPtr<T> + $drop/$copy container */
+    /* Allowed: lib/type/ module importing internal/mem + RawPtr<T> + Drop/Copy container */
     var mut sLib := check.newCheckSession(root);
     check.setVirtualFile(mut sLib, "lib/type/rawbuf.lt",
     "{ Unit } := import \"type/unit\";\n" +
@@ -102,13 +102,13 @@ test.check("repo root found", root =!= "");
     "{ Int } := import \"type/int\";\n" +
     "mem := import \"internal/mem\";\n" +
     "pub RawBuf := record { data: RawPtr<Int>; len: Int; };\n" +
-    "pub RawBuf.$drop := fn(self: mut Self): Unit { _ := self.len; };\n" +
-    "pub RawBuf.$copy := fn(self: Self): Self { self };\n" +
+    "pub impl RawBuf as Drop { drop := fn(self: mut Self): Unit { _ := self.len; }; };\n" +
+    "pub impl RawBuf as Copy { copy := fn(self: Self): Self { self }; };\n" +
     "pub makeBuf := fn(): RawBuf {\n" +
     "    RawBuf { data = mem.ptrNull<Int>(), len = mem.TARGET_PTR_BITS }\n" +
     "};\n");
     mLib := lower.lowerProject(mut sLib, "lib/type/rawbuf.lt", lower.wasm32Profile(), true);
-    test.check("lib/type/rawbuf.lt with RawPtr+$drop+$copy lowers cleanly: " + mLib.error, mLib.ok);
+    test.check("lib/type/rawbuf.lt with RawPtr+Drop+Copy lowers cleanly: " + mLib.error, mLib.ok);
     rbIdx := mLib.typeIdxByKey["RawBuf"];
     test.check("RawBuf marked hasDrop and hasCopy", rbIdx >= 0 and mLib.types[rbIdx].hasDrop and mLib.types[rbIdx].hasCopy);
 
@@ -159,14 +159,14 @@ test.check("repo root found", root =!= "");
     test.check("Temp.c.set lowered", dump.contains("call Temp.c.set"));
 }
 
-/* 4. LIFO defer / $drop cleanup, zero-init elision, copy+drop move elision, const folding, DCE, cooperative unwinding. */
+/* 4. LIFO defer / Drop cleanup, zero-init elision, copy+drop move elision, const folding, DCE, cooperative unwinding. */
 {
     lifeSrc :=
     "{ Unit } := import \"type/unit\";\n" +
     "{ Int } := import \"type/int\";\n" +
     "Buf := record { len: Int; };\n" +
-    "Buf.$drop := fn(self: mut Self): Unit { _ := self.len; };\n" +
-    "Buf.$copy := fn(self: Self): Self { self };\n" +
+    "impl Buf as Drop { drop := fn(self: mut Self): Unit { _ := self.len; }; };\n" +
+    "impl Buf as Copy { copy := fn(self: Self): Self { self }; };\n" +
     "logClose := fn(code: Int): Unit { _ := code; };\n" +
     "mayFault := fn(d: Int): Int { 10 / d };\n" +
     "pureFn := fn(): Int {\n" +

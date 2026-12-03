@@ -1420,7 +1420,11 @@ lowerLoopExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         mut setIdx := lmir.makeStmt(.LocalSet); setIdx.strVal = idxNm; setIdx.exprId = incIcId;
         mut bodyStmts.pushBack(setIdx);
 
-        lowerTypes.popCleanupsForScope(mut mod, mut ctx, mut bodyStmts, depth + 1);
+        lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, m, modPath, mut bodyStmts, depth + 1, depth + 1, false);
+        loop ctx.cleanupStack.length() > 0 {
+            if ctx.cleanupStack[ctx.cleanupStack.length() - 1].scopeDepth < depth + 1 { break; }
+            _pc := mut ctx.cleanupStack.popBack();
+        }
         lowerTypes.restoreScopedRenames(mut ctx, loopScopeMark);
         loop ctx.cleanupStack.length() > ctxCleanupLen { _p := mut ctx.cleanupStack.popBack(); }
         ctx.loopItemListName = savedListNm;
@@ -1505,7 +1509,7 @@ lowerLoopExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         mut setV := lmir.makeStmt(.LocalSet); setV.strVal = lValNm; setV.exprId = bVal;
         mut bodyStmts.pushBack(setV);
     }
-    lowerTypes.popCleanupsForScope(mut mod, mut ctx, mut bodyStmts, depth + 1);
+    lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, m, modPath, mut bodyStmts, depth + 1, depth + 1, false);
     loop ctx.cleanupStack.length() > ctxCleanupLen { _p := mut ctx.cleanupStack.popBack(); }
     ctx.loopItemListName = savedWListNm;
     ctx.loopItemListTy = savedWListTy;
@@ -2936,8 +2940,13 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 cAst := m.exprs[cId];
                 valId := if cAst.kind == .Assign { cAst.rhsId } else { cId };
                 fldNm := if cAst.kind == .Assign and cAst.text =!= "" { cAst.text } else { "_" + i.toText() };
-                vExpr := self(mut mod, mut ctx, sess, m, modPath, valId, mut outStmts, depth);
+                var vExpr := self(mut mod, mut ctx, sess, m, modPath, valId, mut outStmts, depth);
                 vTy := mod.exprs[vExpr].typeId;
+                if lowerTypes.isLmirTypeMoveOnly(mod, ctx, vTy, 0) {
+                    lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, vExpr, mut outStmts);
+                } else if lowerTypes.typeHasCustomCopy(mod, ctx, vTy, 0) {
+                    vExpr = lowerTypes.emitRecordCopy(mut mod, mut ctx, vTy, vExpr, mut outStmts, depth);
+                }
                 tupKey = tupKey + fldNm + ":" + vTy.toText() + ";";
                 fTd := if vTy >= 0 and vTy < mod.types.length() { mod.types[vTy] } else { mod.types[6] };
                 aln := if fTd.byteAlign > 0 { fTd.byteAlign } else { 1 };
@@ -3013,6 +3022,15 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             }
             if elemExprs.length() > 0 and elemExprs.length() <= 32 {
                 elemTy := mod.exprs[elemExprs[0]].typeId;
+                var mei := 0;
+                loop mei < elemExprs.length() {
+                    if lowerTypes.isLmirTypeMoveOnly(mod, ctx, elemTy, 0) {
+                        lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, elemExprs[mei], mut outStmts);
+                    } else if lowerTypes.typeHasCustomCopy(mod, ctx, elemTy, 0) {
+                        mut elemExprs.setAt(mei, lowerTypes.emitRecordCopy(mut mod, mut ctx, elemTy, elemExprs[mei], mut outStmts, depth));
+                    }
+                    mei += 1;
+                }
                 eTd := if elemTy >= 0 and elemTy < mod.types.length() { mod.types[elemTy] } else { mod.types[6] };
                 aln := if eTd.byteAlign > 0 { eTd.byteAlign } else { 1 };
                 eSz := if eTd.byteSize > 0 { eTd.byteSize } else { 8 };
@@ -3239,8 +3257,21 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     retArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, bFalse), lowerTypes.zeroExprForLmirType(mut mod, curOkTy), propErrExpr]);
                     mut retRi := lmir.makeExpr(.RecordInit, curRetTy);
                     retRi.strVal = curTd.name; retRi.argStart = retArgs.start; retRi.argCount = retArgs.count;
-                    mut retS := lmir.makeStmt(.Return); retS.exprId = lmir.pushExpr(mut mod, retRi);
-                    mut errStmts.pushBack(retS);
+                    retValTry := lmir.pushExpr(mut mod, retRi);
+                    if ctx.cleanupStack.length() > 0 {
+                        trRetNm := "$tret_" + ctx.tmpCounter.toText();
+                        ctx.tmpCounter += 1;
+                        mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = trRetNm, typeId = curRetTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+                        mut dsTrR := lmir.makeStmt(.LocalDecl); dsTrR.strVal = trRetNm; dsTrR.exprId = retValTry;
+                        mut errStmts.pushBack(dsTrR);
+                        lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, m, modPath, mut errStmts, 0, depth, false);
+                        mut lgTrR := lmir.makeExpr(.LocalGet, curRetTy); lgTrR.strVal = trRetNm;
+                        mut retS := lmir.makeStmt(.Return); retS.exprId = lmir.pushExpr(mut mod, lgTrR);
+                        mut errStmts.pushBack(retS);
+                    } else {
+                        mut retS := lmir.makeStmt(.Return); retS.exprId = retValTry;
+                        mut errStmts.pushBack(retS);
+                    }
                 }
                 mut ifS := lmir.makeStmt(.If);
                 ifS.condId = notOk;

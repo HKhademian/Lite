@@ -3120,14 +3120,39 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     } else if ctx.fnRetTypes.has(calleeName) {
         retTy = ctx.fnRetTypes[calleeName];
     }
+    if not isIntr and not calleeName.endsWith("$Drop.drop") and not calleeName.endsWith("$Copy.copy") {
+        var mai := 0;
+        calleeFnIdxM := if mod.fnIdxByName.has(calleeName) { mod.fnIdxByName[calleeName] } else { -1 };
+        loop mai < argIds.length() {
+            aIdM := argIds[mai];
+            aTyM := if aIdM >= 0 and aIdM < mod.exprs.length() { mod.exprs[aIdM].typeId } else { -1 };
+            var paramIsMutOrSelf := false;
+            if calleeFnIdxM >= 0 and calleeFnIdxM < mod.fns.length() and mai < mod.fns[calleeFnIdxM].paramCount {
+                pLocM := mod.locals[mod.fns[calleeFnIdxM].localStart + mai];
+                if pLocM.isMut or pLocM.name == "self" { paramIsMutOrSelf = true; }
+            }
+            if not paramIsMutOrSelf and lowerTypes.isLmirTypeMoveOnly(mod, ctx, aTyM, 0) {
+                lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, aIdM, mut outStmts);
+            }
+            mai += 1;
+        }
+    }
     mut ce := lmir.makeExpr(if isIntr { .IntrinsicCall } else { .DirectCall }, retTy);
     ce.intrinsicOp = if isIntr { intrOp } else { lmir.LmirIntrinsicOp.None };
     ce.strVal = if isIntr { intrOp.name() } else { calleeName };
     ce.argStart = aSpan.start;
     ce.argCount = aSpan.count;
     callId := lmir.pushExpr(mut mod, ce);
-    if ctx.cleanupStack.length() > 0 or ctx.recoverDepth > 0 {
+    if (ctx.cleanupStack.length() > 0 or ctx.recoverDepth > 0) and not ctx.inUnwindCleanup {
         /* Evaluate call ONCE (capturing non-Unit return before UnwindCheck), then unwind-check. */
+        var uwClnBlk := -1;
+        if ctx.cleanupStack.length() > 0 {
+            ctx.inUnwindCleanup = true;
+            mut uwClnStmts: List<lmir.LmirStmt> = [];
+            lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, m, modPath, mut uwClnStmts, 0, depth, false);
+            ctx.inUnwindCleanup = false;
+            if uwClnStmts.length() > 0 { uwClnBlk = lmir.pushBlock(mut mod, uwClnStmts, -1); }
+        }
         if retTy == 0 or retTy == 5 {
             mut evalS := lmir.makeStmt(.ExprEval);
             evalS.exprId = callId;
@@ -3135,6 +3160,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             mut uw := lmir.makeStmt(.UnwindCheck);
             uw.strVal = calleeName;
             uw.targetId = ctx.cleanupStack.length();
+            uw.bodyBlockId = uwClnBlk;
             mut outStmts.pushBack(uw);
             return lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0));
         }
@@ -3151,6 +3177,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         mut uw := lmir.makeStmt(.UnwindCheck);
         uw.strVal = calleeName;
         uw.targetId = ctx.cleanupStack.length();
+        uw.bodyBlockId = uwClnBlk;
         mut outStmts.pushBack(uw);
         mut lgCw := lmir.makeExpr(.LocalGet, retTy);
         lgCw.strVal = cwNm;

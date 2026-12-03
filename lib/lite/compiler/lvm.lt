@@ -750,7 +750,7 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                     mut ops.pushBack(op);
                 }
             }
-            .ExprEval or .DeferCleanup {
+            .ExprEval or .DeferCleanup or .DropCall {
                 if s.exprId >= 0 {
                     compileExprToLvm(m, fCtx, mut ops, s.exprId);
                     mut ops.pushBack(makeOp(.Pop));
@@ -845,6 +845,9 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                 }
             }
             .PanicTrap {
+                if s.bodyBlockId >= 0 {
+                    self(m, mut fCtx, mut ops, s.bodyBlockId);
+                }
                 mut pOp := makeOp(.Panic);
                 pOp.strArg = s.strVal;
                 mut ops.pushBack(pOp);
@@ -853,9 +856,32 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                 mut ops.pushBack(rOp);
             }
             .UnwindCheck {
-                jIdx := ops.length();
-                mut ops.pushBack(makeOp(.JumpIfPanic));
-                mut fCtx.unwindPatchOpIdxs.pushBack(jIdx);
+                if s.bodyBlockId >= 0 {
+                    jpIdx := ops.length();
+                    mut ops.pushBack(makeOp(.JumpIfPanic));
+                    skipIdx := ops.length();
+                    mut ops.pushBack(makeOp(.Jump));
+                    clnPc := ops.length();
+                    var mut jpOp := ops[jpIdx];
+                    jpOp.intArg = clnPc;
+                    mut ops.setAt(jpIdx, jpOp);
+                    mut ops.pushBack(makeOp(.ClearPanic));
+                    self(m, mut fCtx, mut ops, s.bodyBlockId);
+                    mut reP := makeOp(.Panic);
+                    reP.strArg = "unwind";
+                    mut ops.pushBack(reP);
+                    mut rOpU := makeOp(.Return);
+                    rOpU.intArg = 0;
+                    mut ops.pushBack(rOpU);
+                    donePc := ops.length();
+                    var mut skOp := ops[skipIdx];
+                    skOp.intArg = donePc;
+                    mut ops.setAt(skipIdx, skOp);
+                } else {
+                    jIdx := ops.length();
+                    mut ops.pushBack(makeOp(.JumpIfPanic));
+                    mut fCtx.unwindPatchOpIdxs.pushBack(jIdx);
+                }
             }
             .RecoverBlock {
                 mut ops.pushBack(makeOp(.ClearPanic));
