@@ -48,12 +48,43 @@ wrapEvalSource := fn(exprOrStmts: String): String {
     }
 };
 
+hasRepoMarkers := fn(dir: String): Bool {
+    if dir == "" { return false; }
+    fs.kind(path.join(dir, "lib/type/int.lt")) == fs.FILE_KIND_FILE or
+    fs.kind(path.join(dir, "config/versions.json")) == fs.FILE_KIND_FILE
+};
+
+findProjectRootFromPath := fn(start: String): String {
+    if start == "" { return ""; }
+    var dir := if fs.kind(start) == fs.FILE_KIND_DIR { start } else { path.parentDir(start) };
+    var step := 0;
+    loop step < 12 and dir =!= "" {
+        if hasRepoMarkers(dir) { return dir; }
+        next := path.parentDir(dir);
+        if next == "" or next == dir { break; }
+        dir = next;
+        step += 1;
+    }
+    ""
+};
+
+findProjectRootFor := fn(startPath: String, fallbackDir: String): String {
+    r1 := findProjectRootFromPath(startPath);
+    if r1 =!= "" { return r1; }
+    r2 := findProjectRootFromPath(fallbackDir);
+    if r2 =!= "" { return r2; }
+    if fallbackDir =!= "" { fallbackDir } else { "." }
+};
+
 /** Parses CLI flags and compiles/emits `entryPath` via LMIR (`wasm`, `wat`, `c`, `h`, `lti`, `wit`, `pkg`, `lvm`) or executes in LVM. */
 pub run := fn(rawArgs: List<String>): Unit {
     mut args := rawArgs;
     var emitMode := "wasm";
+    var explicitEmit := false;
     var rootDir := "";
     var outFile := "";
+    var depsOutFile := "";
+    var nameOverride := "";
     var readStdin := false;
     var entryArg := "";
     var targetProfile := "";
@@ -88,8 +119,26 @@ pub run := fn(rawArgs: List<String>): Unit {
                 io.exit(2);
             }
             emitMode = mut args.popFront();
+            explicitEmit = true;
         } else if arg.startsWith("--emit=") {
             emitMode = arg.slice(7, arg.length());
+            explicitEmit = true;
+        } else if arg == "--deps-out" {
+            if args.length() == 0 {
+                io.errorLine("lite v2: missing path after --deps-out");
+                io.exit(2);
+            }
+            depsOutFile = mut args.popFront();
+        } else if arg.startsWith("--deps-out=") {
+            depsOutFile = arg.slice(11, arg.length());
+        } else if arg == "--name" {
+            if args.length() == 0 {
+                io.errorLine("lite v2: missing name after --name");
+                io.exit(2);
+            }
+            nameOverride = mut args.popFront();
+        } else if arg.startsWith("--name=") {
+            nameOverride = arg.slice(7, arg.length());
         } else if arg == "--root" {
             if args.length() == 0 {
                 io.errorLine("lite v2: missing path after --root");
@@ -118,26 +167,30 @@ pub run := fn(rawArgs: List<String>): Unit {
     }
 
     if entryArg == "" and not readStdin and evalExpr == "" {
-        io.errorLine("Usage: compiler.wasm [--emit wasm|wat|c|h|lti|wit|pkg|lvm] [--run-lvm [--lvm-fn FN] [--lvm-gas N]] [--eval EXPR] [--root DIR] [-o FILE] file.lts");
+        io.errorLine("Usage: compiler.wasm [--emit wasm|wat|c|h|lti|wit|pkg|lvm] [--run-lvm [--lvm-fn FN] [--lvm-gas N]] [--eval EXPR] [--root DIR] [--deps-out FILE] [--name NAME] [-o FILE] file.lts");
         io.exit(2);
     }
 
+    if not explicitEmit and outFile =!= "" {
+        if outFile.endsWith(".c") { emitMode = "c"; }
+        else if outFile.endsWith(".wat") { emitMode = "wat"; }
+        else if outFile.endsWith(".h") { emitMode = "h"; }
+        else if outFile.endsWith(".lti") { emitMode = "lti"; }
+        else if outFile.endsWith(".wit") { emitMode = "wit"; }
+        else if outFile.endsWith(".ltbc") { emitMode = "lvm"; }
+    }
+
     cwd := proc.cwd();
+    rawEntry := if entryArg =!= "" { entryArg } else if nameOverride =!= "" { nameOverride } else if evalExpr =!= "" { "eval.lts" } else { "stdin.lts" };
+    target := if rawEntry.startsWith("/") or cwd == "" or cwd == "." {
+        rawEntry
+    } else {
+        path.join(cwd, rawEntry)
+    };
     effRoot := if rootDir =!= "" {
         rootDir
-    } else if cwd =!= "" {
-        cwd
     } else {
-        "."
-    };
-
-    rawEntry := if entryArg =!= "" { entryArg } else if evalExpr =!= "" { "eval.lts" } else { "stdin.lts" };
-    target := if rawEntry.startsWith("/") or effRoot == "." {
-        rawEntry
-    } else if cwd =!= "" {
-        path.join(cwd, rawEntry)
-    } else {
-        rawEntry
+        findProjectRootFor(target, cwd)
     };
 
     var mut sess := v2Check.newCheckSession(effRoot);
@@ -163,6 +216,13 @@ pub run := fn(rawArgs: List<String>): Unit {
     if not lm.ok {
         io.errorLine(lm.error);
         io.exit(2);
+    }
+    if depsOutFile =!= "" {
+        dwr := fs.writeText(depsOutFile, sess.modulePaths.join("\n") + "\n");
+        if not dwr.ok {
+            io.errorLine("lite v2: cannot write " + depsOutFile + ": " + dwr.error);
+            io.exit(1);
+        }
     }
 
     if runLvm {
