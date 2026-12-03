@@ -102,16 +102,18 @@ Complete the restoration of Step 0 of [`wasm-mir-plan.md`](lite://repo/compiler/
 - Store `List<Bool>` as compact `uint8_t` and `List<Int32>` as `int32_t` instead of aliasing `int64_t`.
 - Emit deterministic drop/copy helpers on container value structs so `Stage 1` ANF cleanup and `Stage 2` move elision reclaim memory with zero handle leaks.
 
-### Step R2.3 — Retire Magic `$drop`/`$copy` Hooks in Favor of `#protected` `Drop` & `Copy` Interfaces
-- Replace compiler-magic `$drop` / `$copy` method names (the last remaining `$`-prefixed hooks after retiring `$getIndex`/`$setIndex`) with **two** compiler-recognized lifecycle interfaces in [`lib/type/ops.lt`](lite://repo/lib/type/ops.lt) whose methods are `#protected` (callable only by compiler lifecycle lowering, never directly as `x.drop()` or `x.copy()`):
-  - `pub Drop := interface { drop: fn(self: mut Self): Unit #protected; };`
-  - `pub Copy := interface { copy: fn(self: Self): Self #protected; };`
-- **Explicit lifecycle matrix (zero implicit `Init` hook; `Move` is always trivial bitwise relocation):**
-  1. **Implicit `Drop`, implicit `Copy`** (plain POD / structural aggregates): trivial bitwise `Move`, bitwise or field-wise `Copy` (unless any field is move-only), no-op or reverse field-wise `Drop`.
-  2. **Explicit `Drop`, no `Copy`** (`File`, `Socket`, `Texture`, `MutexGuard`, and any aggregate containing them): trivial bitwise `Move`, **no `Copy` (move-only — statically rejects accidental copies)**, custom `Drop`.
-  3. **Explicit `Drop`, explicit `Copy`** (`String`, `List<T>`, `Map<K, V>`, `Rc<T>`): trivial bitwise `Move`, custom `Copy`, custom `Drop` (with `Stage 2` eliding last-use `Copy` + `Drop` into a zero-cost bitwise `Move`).
-  4. **Implicit `Drop`, explicit `Copy`** (e.g., types assigning a fresh ID on copy without needing cleanup): trivial bitwise `Move`, custom `Copy`, default/field-wise `Drop`.
-- Keep public `Cloneable` (explicit `.clone()`) and `Defaultable` (explicit `T.default()`) as ordinary non-magic interfaces in [`lib/type/ops.lt`](lite://repo/lib/type/ops.lt); no implicit `Init` hook (universal zero-init + record field defaults + explicit constructors) and no custom `Move` hook (future non-movable/pinning semantics remain a separate later discussion if OS primitives ever require it).
+### Step R2.3 — Retire Magic `$drop`/`$copy` Hooks in Favor of Unified `#protected` Lifecycle Interfaces (`Init`, `Move`, `Copy`, `Drop`)
+- Replace compiler-magic `$drop` / `$copy` method names (the last remaining `$`-prefixed hooks after retiring `$getIndex`/`$setIndex`) with **four** unified compiler-recognized lifecycle interfaces in [`lib/type/ops.lt`](lite://repo/lib/type/ops.lt) using one orthogonal `#protected` rule (`#protected` on an `interface` = compiler-owned/sealed, cannot be custom-`impl`'d; `#protected` on a method = compiler-invoked only, cannot be called directly as `x.drop()` / `x.copy()`):
+  - `pub Init := interface #protected {};` *(compiler-owned universal zero-init / field defaults; no custom user `impl`, usable as a `T: Type<Init>` bound)*
+  - `pub Move := interface #protected {};` *(compiler-owned trivial bitwise relocation; no custom user `impl`, usable as a `T: Type<Move>` bound — cleanly future-proofing `#pinned` / non-movable primitives)*
+  - `pub Copy := interface { copy: fn(self: Self): Self #protected; };` *(user-implementable, compiler-called only; usable as `T: Type<Copy>` to reject move-only `Drop` types)*
+  - `pub Drop := interface { drop: fn(self: mut Self): Unit #protected; };` *(user-implementable, compiler-called only)*
+- **Explicit lifecycle matrix:**
+  1. **Implicit `Drop`, implicit `Copy`** (plain POD / structural aggregates): compiler `Init` & `Move`, bitwise or field-wise `Copy` (unless any field is move-only), no-op or reverse field-wise `Drop`.
+  2. **Explicit `Drop`, no `Copy`** (`File`, `Socket`, `Texture`, `MutexGuard`, and any aggregate containing them): compiler `Init` & `Move`, **no `Copy` (move-only — statically rejects accidental copies)**, custom `Drop`.
+  3. **Explicit `Drop`, explicit `Copy`** (`String`, `List<T>`, `Map<K, V>`, `Rc<T>`): compiler `Init` & `Move`, custom `Copy`, custom `Drop` (with `Stage 2` eliding last-use `Copy` + `Drop` into a zero-cost bitwise `Move`).
+  4. **Implicit `Drop`, explicit `Copy`** (e.g., types assigning a fresh ID on copy without needing cleanup): compiler `Init` & `Move`, custom `Copy`, default/field-wise `Drop`.
+- Keep public `Cloneable` (explicit `.clone()`) and `Defaultable` (explicit `T.default()`) as ordinary non-magic user-callable interfaces in [`lib/type/ops.lt`](lite://repo/lib/type/ops.lt).
 - Update LMIR lowering, `v2-lmir.test.lts`, and `Stage 1`/`Stage 2` plan references accordingly.
 
 ### Gate R2
