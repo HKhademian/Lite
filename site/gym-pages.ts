@@ -1,7 +1,7 @@
 /** Generates `/gym/` interactive coding dojo index, drill/workout pages, and grading payloads via `tools/src/site-gym.lts`. */
 import { existsSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
-import { spawnTool, type CompilerBuild } from '../igniter/artifacts.ts';
+import { spawnTool } from '../igniter/artifacts.ts';
 import { renderDocuments, type ModuleApiDoc, type RenderedDocument } from './docs-client.ts';
 import { renderPage, rootDir, type SourceRevision } from './chrome.ts';
 import { buildDocOutMap, postprocessMarkdownHtml } from './docs-pages.ts';
@@ -51,8 +51,7 @@ function extractHeadingLabel(docPath: string): string {
 }
 
 /** Builds `/gym/` index, interactive drill/workout dojo pages, payloads, and search entries. */
-export function buildGymSection(options: Readonly<{
-  tsCompiler: CompilerBuild;
+export async function buildGymSection(options: Readonly<{
   modules: readonly ModuleApiDoc[];
   showcaseSamples: readonly ShowcaseSample[];
   playSamples: readonly PlaySample[];
@@ -60,9 +59,9 @@ export function buildGymSection(options: Readonly<{
   rev: SourceRevision;
   lightSwitchShine: boolean;
   graph?: LiteAcademyGraph;
-}>): GymBuildOutput {
-  const { tsCompiler, modules, showcaseSamples, playSamples, repoUrl, rev, lightSwitchShine, graph } = options;
-  const verified = verifyGymCorpus(tsCompiler);
+}>): Promise<GymBuildOutput> {
+  const { modules, showcaseSamples, playSamples, repoUrl, rev, lightSwitchShine, graph } = options;
+  const verified = await verifyGymCorpus();
   const catalog = JSON.parse(readFileSync(join(rootDir, 'language', 'gym', 'catalog.json'), 'utf8')) as GymCatalog;
   const learnCatalog = JSON.parse(readFileSync(join(rootDir, 'language', 'learn', 'catalog.json'), 'utf8')) as LearnCatalog;
 

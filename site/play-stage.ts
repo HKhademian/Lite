@@ -44,6 +44,8 @@ export interface WorkerReply {
   event?: 'stdout' | 'stderr' | 'stdin-wait';
   text?: string;
   ts?: string;
+  wat?: string;
+  wasmBytes?: Uint8Array | null;
   c?: string;
   cError?: string;
   stdout?: string;

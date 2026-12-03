@@ -88,6 +88,7 @@ function extractTsProgram(source: string): string {
 
     if (
       trimmed === 'const lite$out: string[] = [];' ||
+      trimmed === 'let lite$out = "";' ||
       trimmed === 'lite$out = [];' ||
       trimmed === 'return lite$out.join("");' ||
       (trimmed === 'return "";' && i === body.length - 1)
@@ -193,13 +194,13 @@ function extractCProgram(source: string): string {
   for (let i = 0; i < mainIndex; ) {
     const line = lines[i]!;
     const trimmed = line.trim();
-    if (/^static\s+[^;()=]+\blite_[A-Za-z0-9_]+(?:\s*=[^;]+)?\s*;$/.test(trimmed)) {
+    if (/^static\s+(?:const\s+)?[^;()=]+\b(?:lite_|lt_g_)[A-Za-z0-9_]+(?:\s+LT_UNUSED)?(?:\s*=[^;]+)?\s*;$/.test(trimmed)) {
       userGlobals.push(line);
       i += 1;
       continue;
     }
     if (
-      /^static\s+[^;]*\blt_fn__[A-Za-z0-9_]+\s*\(/.test(trimmed) &&
+      /^(?:static\s+(?:LT_UNUSED\s+)?)?[^;]*\b(?:lt_fn__|lt_fn_|lt_entry_|__lite_play_on)[A-Za-z0-9_]*\s*\(/.test(trimmed) &&
       !trimmed.endsWith(';') &&
       trimmed.includes('{')
     ) {
@@ -508,13 +509,13 @@ function simplifyCProgramNames(source: string): string {
       used.add(name);
       continue;
     }
-    const fnMatch = /^lt_fn__([A-Za-z0-9_]+)$/.exec(name);
+    const fnMatch = /^lt_fn__([A-Za-z0-9_]+)$/.exec(name) ?? /^lt_fn_([A-Za-z0-9_]+)$/.exec(name) ?? /^__lite_play_([A-Za-z0-9_]+)$/.exec(name);
     if (fnMatch) {
       seen.push(name);
       primary.set(name, fnMatch[1]!);
       continue;
     }
-    const localMatch = /^lite_([A-Za-z0-9_]+)$/.exec(name);
+    const localMatch = /^lite_([A-Za-z0-9_]+)$/.exec(name) ?? /^lt_v_([A-Za-z0-9_]+)$/.exec(name);
     if (localMatch) {
       seen.push(name);
       primary.set(name, localMatch[1]!);
@@ -557,9 +558,23 @@ function simplifyTsDisplay(source: string): string {
   return parts.join('').replace(/lite\$emit\(([^\n;]+?)\s*\+\s*"\\n"\)/g, 'lite$emit($1, "\\n")');
 }
 
-/** Formats generated TypeScript or C according to the selected playground view mode. */
-export function formatCodeView(source: string, lang: 'ts' | 'c', mode: CodeViewMode): string {
+function extractWatProgram(source: string): string {
+  const lines = source.replace(/\r\n?/g, '\n').split('\n');
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const t = lines[i]!.trim();
+    if (t.startsWith('(import ') || t.startsWith('(type ')) continue;
+    out.push(lines[i]!);
+  }
+  return out.join('\n').trim() || source;
+}
+
+/** Formats generated WAT, TypeScript, or C according to the selected playground view mode. */
+export function formatCodeView(source: string, lang: 'wat' | 'c' | 'ts', mode: CodeViewMode): string {
   if (!source || mode === 'full') return source;
+  if (lang === 'wat') {
+    return mode === 'program' ? extractWatProgram(source) : source;
+  }
   if (lang === 'c') {
     return mode === 'program' ? simplifyCProgramNames(extractCProgram(source)) : extractCPortable(source);
   }

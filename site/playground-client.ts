@@ -5,7 +5,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
   return `<script type="module">
   import { formatCodeView } from "./code-view.js";
   import { bindCodeModeButtons, bindLiteEditor, bindSplitPane, decodeSharePayload, encodeSharePayload } from "./editor-client.js";
-  import { highlightLite, highlightTs, highlightC } from "./highlight.js";
+  import { highlightLite, highlightWat, highlightC } from "./highlight.js";
   import { createPlayStage, createWorkerClient } from "./play-stage.js";
   const samples = ${serialized};
   const byId = new Map(samples.map(s => [s.id, s]));
@@ -132,8 +132,8 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
 
   let activeTab = "console";
   let codeMode = "program";
-  let activeGenLang = "ts";
-  let rawTs = "";
+  let activeGenLang = "wat";
+  let rawWat = "";
   let rawC = "";
   let cMessage = "/* Press Compile or select C to emit C. */";
   let currentSample = null;
@@ -142,11 +142,11 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
   const GEN_LANG_STORAGE_KEY = "lite.pg.genLang";
   const GENERATED_TARGETS = [
     {
-      id: "ts",
-      label: "TypeScript",
-      shortLabel: "TS",
+      id: "wat",
+      label: "WAT",
+      shortLabel: "WAT",
       render(mode) {
-        return rawTs ? highlightTs(formatCodeView(rawTs, "ts", mode)) : highlightTs("// Press Compile or Play to emit TypeScript.");
+        return rawWat ? highlightWat(formatCodeView(rawWat, "wat", mode)) : highlightWat(";; Press Compile or Play to emit WebAssembly Text.");
       },
       ensure() {},
     },
@@ -685,7 +685,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
       ["Exit Code", d.exitCode === null || d.exitCode === undefined ? "—" : String(d.exitCode)],
       ["Compile Time", typeof d.compileMs === "number" ? String(d.compileMs) + " ms" : "—"],
       ["Run Time", typeof d.runMs === "number" ? String(d.runMs) + " ms" : "—"],
-      ["Emitted TS", rawTs ? formatBytes(rawTs.length) + " (" + String(rawTs.split("\\n").length) + " ln)" : "—"],
+      ["Emitted WAT", rawWat ? formatBytes(rawWat.length) + " (" + String(rawWat.split("\\n").length) + " ln)" : "—"],
       ["Emitted C", rawC ? formatBytes(rawC.length) + " (" + String(rawC.split("\\n").length) + " ln)" : "—"],
     ];
     for (const [k, v] of kvItems) {
@@ -1073,7 +1073,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
   }
 
   function finalizePlayResult(res, optLevel, source, alreadyStreamed) {
-    if (res.ts) rawTs = String(res.ts);
+    if (res.wat) rawWat = String(res.wat);
     renderCodeViews();
     const files = Array.isArray(res.files) ? res.files : [];
     const diagnostics = Array.isArray(res.diagnostics) ? res.diagnostics : [];
@@ -1088,7 +1088,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
         currentEnvironment === "cli" ||
         /import\\s+"core\\/(file|path|process|time)"/.test(source);
       const cliHint = isCliFailure
-        ? "\\n[host note] This source targets the CLI / Host OS environment; browser mode supports Compile TS/C, while local execution uses ./bin/lite run."
+        ? "\\n[host note] This source targets the CLI / Host OS environment; browser mode supports Compile WAT/C, while local execution uses ./bin/lite run."
         : "";
       if (!alreadyStreamed) {
         if (res.stdout) appendConsoleSpan("stdout", res.stdout + (res.stdout.endsWith("\\n") ? "" : "\\n"));
@@ -1098,7 +1098,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
       }
       const exitCode = typeof res.exitCode === "number" ? res.exitCode : 1;
       appendConsoleExit(exitCode, res.timings && res.timings.runMs);
-      statusEl.textContent = res.ts ? (isCliFailure ? "CLI / Host OS runtime required" : "Runtime error") : "Compile error";
+      statusEl.textContent = res.wat ? (isCliFailure ? "CLI / Host OS runtime required" : "Runtime error") : "Compile error";
       consoleState.lastOutputData = {
         statusText: statusEl.textContent,
         exitCode,
@@ -1176,7 +1176,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     const sample = await fetchSample(meta.id);
     currentSample = sample;
     editorCtrl.setValue(sample.source);
-    rawTs = sample.ts ?? "";
+    rawWat = sample.wat ?? "";
     rawC = "";
     cMessage = "/* Press Compile or select C to emit C. */";
     lastCSource = null;
@@ -1190,7 +1190,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
 
     if (mode === "compile") {
       showTab("generated");
-      statusEl.textContent = "Compiled to TypeScript";
+      statusEl.textContent = "Compiled to WebAssembly";
     } else if (meta.play) {
       await runAction("play");
     } else if (mode === "play" || meta.showOutput) {
@@ -1312,7 +1312,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
           compilerFlags: cFlags,
           ...(currentExtraModules ? { extraModules: currentExtraModules } : {}),
         });
-        if (res.ts) rawTs = String(res.ts);
+        if (res.wat) rawWat = String(res.wat);
         if (res.c !== undefined || res.cError !== undefined) {
           lastCSource = source;
           lastCOptLevel = cacheKey;
@@ -1348,7 +1348,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
           return;
         }
         showTab("generated");
-        statusEl.textContent = "Compiled to TypeScript" + (res.c ? " & C" : "") + " (" + formatOptFlag(optLevel) + ")";
+        statusEl.textContent = "Compiled to WebAssembly" + (res.c ? " & C" : "") + " (" + formatOptFlag(optLevel) + ")";
       } catch (err) {
         showTab("console");
         appendConsoleSpan("stderr", (err instanceof Error ? err.message : String(err)) + "\\n");
@@ -1742,7 +1742,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     argsEl.value = String(snip.args || "");
     if (titleEl) titleEl.textContent = snip.title;
     fileEl.textContent = snip.title + " · " + snip.id.slice(0, 8);
-    rawTs = "";
+    rawWat = "";
     rawC = "";
     cMessage = "/* Press Compile or open Generated C to emit C. */";
     lastCSource = null;
@@ -1751,7 +1751,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     clearConsoleLog();
     consoleState.lastCommand = formatCommandLine(parseArgs(), "");
     if (currentEnvironment === "cli") {
-      appendConsoleSpan("sys", "(CLI / Host OS sketch — press Compile for TS/C, or run locally with ./bin/lite run)\\n");
+      appendConsoleSpan("sys", "(CLI / Host OS sketch — press Compile for WAT/C, or run locally with ./bin/lite run)\\n");
       statusEl.textContent = "Loaded CLI sketch: " + snip.title;
     } else {
       appendConsoleSpan("sys", "Loaded sketch: " + snip.title + " — press Play or Enter to run\\n");
@@ -1782,7 +1782,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     argsEl.value = Array.isArray(item.args) ? item.args.join(" ") : "";
     if (titleEl) titleEl.textContent = item.title;
     fileEl.textContent = item.file || item.title;
-    rawTs = "";
+    rawWat = "";
     rawC = "";
     cMessage = "/* Press Compile or open Generated C to emit C. */";
     lastCSource = null;
@@ -1791,7 +1791,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     clearConsoleLog();
     consoleState.lastCommand = formatCommandLine(parseArgs(), "");
     if (currentEnvironment === "cli") {
-      appendConsoleSpan("sys", "(CLI / Host OS source — press Compile for TS/C, or run locally with ./bin/lite run " + (item.file || "file.lts") + ")\\n");
+      appendConsoleSpan("sys", "(CLI / Host OS source — press Compile for WAT/C, or run locally with ./bin/lite run " + (item.file || "file.lts") + ")\\n");
       statusEl.textContent = "Loaded CLI " + item.badge + ": " + item.title;
     } else {
       appendConsoleSpan("sys", "Loaded " + item.badge + ": " + item.title + " — press Play or Enter to run\\n");
@@ -2221,7 +2221,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
         argsEl.value = "";
         if (titleEl) titleEl.textContent = "Custom Sketch";
         fileEl.textContent = "playground.lts";
-        rawTs = "";
+        rawWat = "";
         rawC = "";
         cMessage = "/* Press Compile or select C to emit C. */";
         lastCSource = null;
@@ -2310,7 +2310,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
     argsEl.value = tpl.args;
     if (titleEl) titleEl.textContent = tpl.title;
     fileEl.textContent = "playground.lts";
-    rawTs = "";
+    rawWat = "";
     rawC = "";
     cMessage = "/* Press Compile or select C to emit C. */";
     lastCSource = null;
@@ -2359,7 +2359,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
       argsEl.value = String(shared.args || "");
       if (titleEl) titleEl.textContent = shared.title || "Shared Sketch";
       fileEl.textContent = "shared#code";
-      rawTs = "";
+      rawWat = "";
       rawC = "";
       cMessage = "/* Press Compile or open Generated C to emit C. */";
       lastCSource = null;
@@ -2400,7 +2400,7 @@ export function renderPlaygroundClientScript(serialized: string, defaultSampleId
           argsEl.value = String(draft.args || "");
           if (titleEl) titleEl.textContent = draft.title || (draftParam === "gym" ? "Gym Draft" : "Snippet");
           fileEl.textContent = "playground.lts";
-          rawTs = "";
+          rawWat = "";
           rawC = "";
           cMessage = "/* Press Compile or select C to emit C. */";
           lastCSource = null;

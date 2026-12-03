@@ -277,7 +277,7 @@ renderHomeBody := fn(src: String, renderedOffs: List<Int>): String {
     "    </div>",
     "    <div class=\"pillar\">",
     "      <h3>Low Runtime Weight</h3>",
-    "      <p>Programs compile to TypeScript or standalone native C11 with a small runtime.</p>",
+    "      <p>Programs compile directly to WebAssembly (.wasm / WAT) or standalone native C11 with a tiny freestanding runtime.</p>",
     "    </div>",
     "    <div class=\"pillar\">",
     "      <h3>Verified Toolchain</h3>",

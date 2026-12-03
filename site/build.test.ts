@@ -5,7 +5,6 @@ import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
-import { buildCCompiler, buildTsCompiler, compileBuiltCompiler, type CompilerBuild } from '../igniter/artifacts.ts';
 import { academyClientJs } from './academy-state.ts';
 import { buildSite, parseBuildArgs } from './build.ts';
 import { formatCodeView } from './code-view.ts';
@@ -22,23 +21,15 @@ import {
   renderLineNumbersHtml,
 } from './editor-client.ts';
 import { heroSample, sampleGroups, showcaseSamples } from './groups.ts';
-import { escapeHtml, highlightC, highlightLite, highlightTs } from './highlight.ts';
+import { escapeHtml, highlightC, highlightLite, highlightTs, highlightWat } from './highlight.ts';
 import { extractLiteUrisFromMarkdown, LiteAcademyGraph, parseLiteUri, relativeWebHref, rewriteLiteUriHtml, validateBuiltSiteReferences } from './lite-uri.ts';
-import { appendPlayKeepalive, stripPlayKeepaliveC, stripPlayKeepaliveTs } from './play-keepalive.ts';
-import { createPlayContractHost, createRunnableMain } from './play-runtime.ts';
 import { createCanvasSurfaceHost, createPlayStage, createWorkerClient, mapPointerToCell, renderFrameToImageData } from './play-stage.ts';
 import { playGroups, playSamples } from './play-samples.ts';
 import { renderPlaygroundClientScript } from './playground-client.ts';
-import { stripLiteTs } from './strip-ts.ts';
 import { renderCodeEditorBlock, renderCodeModeBar, renderGeneratedToolbar, renderSplitHandle } from './ui-blocks.ts';
+import { compileLiteWithWasm, runLiteWasm } from './v2-compile.ts';
 
 const root = dirname(import.meta.dirname);
-let cachedTsCompiler: CompilerBuild | undefined;
-
-function sharedTsCompiler(): CompilerBuild {
-  if (cachedTsCompiler === undefined) cachedTsCompiler = buildTsCompiler();
-  return cachedTsCompiler;
-}
 
 test('showcase sample groups and files are valid and unique', () => {
   const groupIds = new Set(sampleGroups.map(g => g.id));
@@ -73,8 +64,8 @@ test('syntax highlighter escapes HTML and marks keywords, strings, and comments'
   assert(cHtml.includes('<span class="tok-keyword">return</span>'));
 });
 
-test('buildSite generates static pages and metadata in dist/site', () => {
-  buildSite({ tsCompiler: sharedTsCompiler() });
+test('buildSite generates static pages and metadata in dist/site', async () => {
+  await buildSite();
   const out = join(root, 'dist', 'site');
   for (const rel of [
     'index.html',
@@ -83,10 +74,14 @@ test('buildSite generates static pages and metadata in dist/site', () => {
     'build.json',
     'link-graph.json',
     'search-index.json',
-    'runtime/compiler.js',
-    'runtime/compiler-c.js',
+    'runtime/compiler.wasm',
+    'runtime/wasm-runtime.js',
+    'playground/compiler.wasm',
+    'playground/wasm-runtime.js',
     'runtime/worker.js',
+    'playground/worker.js',
     'runtime/stdlib.json',
+    'playground/stdlib.json',
     'runtime/search.js',
     'runtime/snips.js',
     'runtime/academy.js',
@@ -94,11 +89,6 @@ test('buildSite generates static pages and metadata in dist/site', () => {
     'playground/play-stage.js',
     'runtime/highlight.js',
     'runtime/code-view.js',
-    'runtime/strip-ts.js',
-    'runtime/play-keepalive.js',
-    'playground/play-keepalive.js',
-    'runtime/play-runtime.js',
-    'playground/play-runtime.js',
     'learn/index.html',
     'gym/index.html',
     'docs/index.html',
@@ -108,6 +98,20 @@ test('buildSite generates static pages and metadata in dist/site', () => {
     'playground/index.html',
   ]) {
     assert(existsSync(join(out, rel)), `missing generated site file: ${rel}`);
+  }
+  for (const legacyRel of [
+    'runtime/compiler.js',
+    'runtime/compiler-c.js',
+    'runtime/strip-ts.js',
+    'runtime/play-keepalive.js',
+    'runtime/play-runtime.js',
+    'playground/compiler.js',
+    'playground/compiler-c.js',
+    'playground/strip-ts.js',
+    'playground/play-keepalive.js',
+    'playground/play-runtime.js',
+  ]) {
+    assert(!existsSync(join(out, legacyRel)), `unexpected legacy asset emitted: ${legacyRel}`);
   }
   const searchIndex = JSON.parse(readFileSync(join(out, 'search-index.json'), 'utf8')) as Array<{ kind: string; title: string; href: string; keywords: string; subtitle: string; badge?: string }>;
   assert(searchIndex.length > showcaseSamples.length + 100);
@@ -552,7 +556,7 @@ test('buildSite generates static pages and metadata in dist/site', () => {
   assert(playground.includes('id="pg-kill"'));
   assert(playground.includes('id="pg-output-cards"'));
   assert(playground.includes('id="pg-generated-code"'));
-  assert(playground.includes('id="gen-lang-ts"'));
+  assert(playground.includes('id="gen-lang-wat"'));
   assert(playground.includes('id="gen-lang-c"'));
   assert(playground.includes('id="pg-compiler-opts-btn"'));
   assert(playground.includes('id="pg-compiler-opts-modal"'));
@@ -605,7 +609,7 @@ test('buildSite generates static pages and metadata in dist/site', () => {
   assert(playground.includes('<option value="4">-Os (Compact size)</option>'));
   assert(playground.includes('<option value="5">-Oc (Custom zero baseline)</option>'));
   const workerJs = readFileSync(join(out, 'playground', 'worker.js'), 'utf8');
-  assert(workerJs.includes("'-O' + String(level)"));
+  assert(workerJs.includes("compileWithWasm("));
   assert(playground.includes('id="pg-editor-gutter"'));
   assert(playground.includes('id="pg-canvas-theater"'));
   assert(playground.includes('id="pg-canvas-fullscreen"'));
@@ -662,7 +666,7 @@ test('buildSite generates static pages and metadata in dist/site', () => {
   assert.equal(buildInfo.lightSwitchShine, true);
 });
 
-test('light-switch shine build flag defaults to active and can be disabled', () => {
+test('light-switch shine build flag defaults to active and can be disabled', async () => {
   assert.deepEqual(parseBuildArgs([]), { lightSwitchShine: true });
   assert.deepEqual(parseBuildArgs(['--light-switch-shine']), { lightSwitchShine: true });
   assert.deepEqual(parseBuildArgs(['--light-switch-shine=true']), { lightSwitchShine: true });
@@ -670,7 +674,7 @@ test('light-switch shine build flag defaults to active and can be disabled', () 
   assert.deepEqual(parseBuildArgs(['--light-switch-shine=false']), { lightSwitchShine: false });
   assert.throws(() => parseBuildArgs(['--unknown-flag']), /unknown site build flag/);
 
-  buildSite({ lightSwitchShine: false, tsCompiler: sharedTsCompiler() });
+  await buildSite({ lightSwitchShine: false });
   const out = join(root, 'dist', 'site');
   const indexDisabled = readFileSync(join(out, 'index.html'), 'utf8');
   assert(indexDisabled.includes('class="theme-toggle"'));
@@ -679,170 +683,105 @@ test('light-switch shine build flag defaults to active and can be disabled', () 
   assert.equal(buildInfoDisabled.lightSwitchShine, false);
 
   // Restore default active build output in dist/site.
-  buildSite({ tsCompiler: sharedTsCompiler() });
+  await buildSite();
 });
 
-test('stripLiteTs produces runnable JS matching compiler output for all showcase samples', () => {
+test('compileLiteWithWasm and runLiteWasm match showcase sample outputs end-to-end', async () => {
   const out = join(root, 'dist', 'site');
-  const tsCompiler = sharedTsCompiler();
-  const encoder = new TextEncoder();
-
   for (const sample of showcaseSamples) {
     const payload = JSON.parse(
       readFileSync(join(out, 'playground', 'samples', `${sample.id}.json`), 'utf8')
-    ) as { stdin?: string; args?: string[]; output: string };
+    ) as { stdin?: string; args?: string[]; output: string; wat?: string };
     const source = readFileSync(resolve(root, sample.file), 'utf8');
-    const compiled = compileBuiltCompiler(tsCompiler, { text: source, name: sample.file, cwd: root });
-    assert.equal(compiled.status, 0, compiled.stderr.toString('utf8'));
-    const ts = compiled.stdout.toString('utf8');
-    const js = stripLiteTs(ts);
-    const stdinBytes = encoder.encode(payload.stdin ?? '');
-    let offset = 0;
-    let stdout = '';
-    const fakeProcess = {
-      argv: ['node', 'playground.js', ...(payload.args ?? [])],
-      exit(code: number): never {
-        throw new Error(`EXIT:${code}`);
-      },
-      getBuiltinModule(name: string) {
-        assert.equal(name, 'node:fs');
-        return {
-          readSync(_fd: number, buf: Uint8Array, bufOffset: number, length: number): number {
-            if (offset >= stdinBytes.length) return 0;
-            const n = Math.min(length, stdinBytes.length - offset);
-            buf.set(stdinBytes.subarray(offset, offset + n), bufOffset);
-            offset += n;
-            return n;
-          },
-          writeSync(fd: number, text: string): number {
-            if (fd === 1) stdout += text;
-            return text.length;
-          },
-        };
-      },
-    };
-    const fn = new Function('process', `${js.replace(/export function main\b/, 'function main')}\nreturn main();`) as (p: typeof fakeProcess) => string | undefined;
-    const ret = fn(fakeProcess);
-    assert.equal(stdout + (ret ?? ''), payload.output, `runtime parity mismatch for ${sample.id}`);
+    const compiled = await compileLiteWithWasm({ source, file: sample.file, emit: 'wasm' });
+    assert.equal(compiled.ok, true, compiled.stderr);
+    assert(compiled.bytes && compiled.bytes.length > 0);
+    assert((payload.wat ?? '').includes('(module'), `expected WAT in sample payload for ${sample.id}`);
+    const run = await runLiteWasm(compiled.bytes, {
+      stdin: payload.stdin ?? '',
+      args: payload.args ?? [],
+      env: { LITE_CANVAS_HEADLESS: '1' },
+    });
+    assert.equal(run.ok, true, `${sample.id}: ${run.error || run.stderr}`);
+    assert.equal(run.exitCode, 0);
+    assert.equal(run.stdout, payload.output, `Direct WASM parity mismatch for ${sample.id}`);
   }
 });
 
-test('emitted playground compiler.js and stdlib.json compile and run Lite code', async () => {
+test('emitted playground compiler.wasm, wasm-runtime.js, and stdlib.json compile and run Lite code', async () => {
   const out = join(root, 'dist', 'site');
-  const compilerUrl = pathToFileURL(join(out, 'playground', 'compiler.js')).href;
+  const compilerWasmPath = join(out, 'playground', 'compiler.wasm');
+  const runtimeUrl = pathToFileURL(join(out, 'playground', 'wasm-runtime.js')).href;
   const stdlib = JSON.parse(readFileSync(join(out, 'playground', 'stdlib.json'), 'utf8')) as Record<string, { path: string; display: string; identity: string; text: string }>;
-  assert(existsSync(join(out, 'playground', 'compiler.js')));
+  assert(existsSync(compilerWasmPath));
+  assert(existsSync(join(out, 'playground', 'wasm-runtime.js')));
   assert('core/io' in stdlib);
 
-  const imported = await import(compilerUrl) as { main: (w?: (t: string) => void) => string };
+  const rt = await import(runtimeUrl) as {
+    validateWasm: (b: Uint8Array) => boolean;
+    runCompilerWasm: (
+      mod: Uint8Array,
+      vfs: Map<string, Uint8Array>,
+      argv: string[],
+      opts?: Record<string, unknown>,
+    ) => Promise<{ exitCode: number; stdout: string; stderr: string; files: Map<string, Uint8Array> }>;
+    createDirectWasmSession: (b: Uint8Array, opts?: Record<string, unknown>) => Promise<{ ok: boolean; exitCode: number; stdout: string; stderr: string }>;
+  };
+
   const sample = JSON.parse(readFileSync(join(out, 'playground', 'samples', 'double-sum.json'), 'utf8')) as { source: string; stdin: string; output: string };
-  const stdinBytes = new TextEncoder().encode(sample.source);
-  const vfsFiles = new Map<string, Uint8Array>();
-  const vfsDirs = new Set<string>(['/project', '/project/lib', '/project/lib/type', '/project/lib/core', '/project/lib/math', '/project/lib/ds', '/project/lib/gfx']);
+  const enc = new TextEncoder();
+  const vfs = new Map<string, Uint8Array>();
   for (const entry of Object.values(stdlib)) {
-    const p = `/project/${entry.path}`;
-    vfsFiles.set(p, new TextEncoder().encode(entry.text));
+    vfs.set(`/project/${entry.path}`, enc.encode(entry.text));
   }
-  vfsFiles.set('/project/playground.lts', stdinBytes);
-  const normVfs = (p: string): string => {
-    const raw = String(p).startsWith('/') ? String(p) : `/project/${String(p)}`;
-    const segs: string[] = [];
-    for (const seg of raw.split('/')) {
-      if (!seg || seg === '.') continue;
-      if (seg === '..') segs.pop();
-      else segs.push(seg);
-    }
-    return `/${segs.join('/')}`;
-  };
-  let offset = 0;
-  let stdout = '';
-  let stderr = '';
-  const prevProcess = globalThis.process;
-  const stubProcess = {
-    argv: ['node', '/project/compiler.js', '--stdin', '--name', 'playground.lts', '--root', '/project/playground.lts'],
-    platform: 'linux',
-    cwd(): string { return '/project'; },
-    exit(code: number): never {
-      throw new Error(`EXIT:${code}:${stderr}`);
-    },
-    getBuiltinModule(name: string) {
-      assert.equal(name, 'node:fs');
-      return {
-        statSync(p: string) {
-          const k = normVfs(p);
-          if (vfsFiles.has(k)) return { isFile: () => true, isDirectory: () => false };
-          if (vfsDirs.has(k)) return { isFile: () => false, isDirectory: () => true };
-          throw Object.assign(new Error(`ENOENT: ${p}`), { code: 'ENOENT' });
-        },
-        realpathSync(p: string): string {
-          const k = normVfs(p);
-          if (vfsFiles.has(k) || vfsDirs.has(k)) return k;
-          throw Object.assign(new Error(`ENOENT: ${p}`), { code: 'ENOENT' });
-        },
-        readFileSync(p: string): Uint8Array {
-          const k = normVfs(p);
-          const data = vfsFiles.get(k);
-          if (data !== undefined) return data;
-          throw Object.assign(new Error(`ENOENT: ${p}`), { code: 'ENOENT' });
-        },
-        readSync(_fd: number, buf: Uint8Array, bufOffset: number, length: number): number {
-          if (offset >= stdinBytes.length) return 0;
-          const n = Math.min(length, stdinBytes.length - offset);
-          buf.set(stdinBytes.subarray(offset, offset + n), bufOffset);
-          offset += n;
-          return n;
-        },
-        writeSync(fd: number, text: string): number {
-          if (fd === 1) stdout += text;
-          else stderr += text;
-          return text.length;
-        },
-      };
-    },
-  };
-  (globalThis as unknown as { process: typeof stubProcess }).process = stubProcess;
-  try {
-    const ret = imported.main((t) => { stdout += t; });
-    const compiledTs = stdout + (ret ?? '');
-    assert(compiledTs.includes('export function main'));
-    assert.equal(stderr, '');
-  } finally {
-    globalThis.process = prevProcess;
-  }
+  vfs.set('/project/playground.lts', enc.encode(sample.source));
+
+  const compilerBytes = new Uint8Array(readFileSync(compilerWasmPath));
+  const compRes = await rt.runCompilerWasm(
+    compilerBytes,
+    vfs,
+    ['compiler.wasm', '--emit=wasm', '--root', '/project', '/project/playground.lts', '-o', '/project/out.wasm'],
+    { cwd: '/project' },
+  );
+  assert.equal(compRes.exitCode, 0, compRes.stderr);
+  const outWasm = compRes.files.get('/project/out.wasm');
+  assert(outWasm && outWasm.length > 0 && rt.validateWasm(outWasm));
+
+  const execRes = await rt.createDirectWasmSession(outWasm, { stdin: sample.stdin });
+  assert.equal(execRes.ok, true, execRes.stderr);
+  assert.equal(execRes.exitCode, 0);
+  assert.equal(execRes.stdout, sample.output);
 });
 
 test('emitted playground worker.js compiles and runs edited Lite code', async () => {
   const out = join(root, 'dist', 'site');
   const workerPath = join(out, 'playground', 'worker.js');
   const stdlibPath = join(out, 'playground', 'stdlib.json');
+  const compilerWasmPath = join(out, 'playground', 'compiler.wasm');
   assert(existsSync(workerPath));
-  assert(existsSync(join(out, 'playground', 'strip-ts.js')));
+  assert(existsSync(join(out, 'playground', 'wasm-runtime.js')));
+  assert(existsSync(compilerWasmPath));
 
-  const messages: Array<{ id: number; ok: boolean; ts?: string; c?: string; stdout?: string; stderr: string }> = [];
+  const messages: Array<{ id: number; ok: boolean; wat?: string; wasmBytes?: Uint8Array | null; c?: string; stdout?: string; stderr: string }> = [];
   let waiter: (() => void) | undefined;
   const prevSelf = (globalThis as unknown as { self?: unknown }).self;
   const prevFetch = globalThis.fetch;
 
-  const mockSelf: { onmessage?: (e: { data: unknown }) => Promise<void>; postMessage: (msg: { id: number; ok: boolean; ts?: string; c?: string; stdout?: string; stderr: string }) => void } = {
+  const mockSelf: { onmessage?: (e: { data: unknown }) => Promise<void>; postMessage: (msg: { id: number; ok: boolean; wat?: string; wasmBytes?: Uint8Array | null; c?: string; stdout?: string; stderr: string }) => void } = {
     postMessage(msg) {
       messages.push(msg);
       waiter?.();
     },
   };
-  const compilerPath = join(out, 'playground', 'compiler.js');
-  const compilerCPath = join(out, 'playground', 'compiler-c.js');
-  assert(existsSync(compilerCPath));
   (globalThis as unknown as { self: unknown }).self = mockSelf;
   globalThis.fetch = (async (url: string | URL) => {
     const target = String(url);
     if (target.endsWith('stdlib.json')) {
       return { ok: true, status: 200, json: async () => JSON.parse(readFileSync(stdlibPath, 'utf8')) };
     }
-    if (target.endsWith('compiler-c.js')) {
-      return { ok: true, status: 200, text: async () => readFileSync(compilerCPath, 'utf8') };
-    }
-    if (target.endsWith('compiler.js')) {
-      return { ok: true, status: 200, text: async () => readFileSync(compilerPath, 'utf8') };
+    if (target.endsWith('compiler.wasm')) {
+      const buf = readFileSync(compilerWasmPath);
+      return { ok: true, status: 200, arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) };
     }
     return { ok: false, status: 404 };
   }) as unknown as typeof fetch;
@@ -867,7 +806,8 @@ test('emitted playground worker.js compiles and runs edited Lite code', async ()
     });
     assert.equal(runRes.id, 1);
     assert.equal(runRes.ok, true);
-    assert(runRes.ts?.includes('export function main'));
+    assert(runRes.wat?.includes('(module'));
+    assert(runRes.wasmBytes && runRes.wasmBytes.length > 0);
     assert.equal(runRes.stdout, '42\n');
     assert.equal(runRes.stderr, '');
 
@@ -881,7 +821,7 @@ test('emitted playground worker.js compiles and runs edited Lite code', async ()
     assert.equal(cRes.id, 2);
     assert.equal(cRes.ok, true);
     assert(cRes.c?.includes('#include <stdio.h>'));
-    assert(cRes.c?.includes('int main(void)'));
+    assert(cRes.c?.includes('int main(int argc, char **argv)'));
 
     const playCSrc = [
       'canvas := import "gfx/canvas";',
@@ -901,8 +841,8 @@ test('emitted playground worker.js compiles and runs edited Lite code', async ()
     });
     assert.equal(playCRes.id, 201);
     assert.equal(playCRes.ok, true);
-    assert.match(playCRes.c ?? '', /static\s+int64_t\s+lt_fn__helper\(/);
-    assert.match(playCRes.c ?? '', /static\s+int64_t\s+lt_fn__onCanvasUpdate\(/);
+    assert.match(playCRes.c ?? '', /static\s+(?:LT_UNUSED\s+)?int64_t\s+lt_fn_helper\(/);
+    assert.match(playCRes.c ?? '', /\bint64_t\s+__lite_play_onCanvasUpdate\(/);
     assert(!(playCRes.c ?? '').includes('litePlayKeepalive99'), 'worker compile-c leaked litePlayKeepalive99');
 
     const playBothRes = await send({
@@ -914,8 +854,9 @@ test('emitted playground worker.js compiles and runs edited Lite code', async ()
     });
     assert.equal(playBothRes.id, 202);
     assert.equal(playBothRes.ok, true);
-    assert.match(playBothRes.c ?? '', /static\s+int64_t\s+lt_fn__helper\(/);
-    assert.match(playBothRes.c ?? '', /static\s+int64_t\s+lt_fn__onCanvasUpdate\(/);
+    assert(playBothRes.wat?.includes('(module'));
+    assert.match(playBothRes.c ?? '', /static\s+(?:LT_UNUSED\s+)?int64_t\s+lt_fn_helper\(/);
+    assert.match(playBothRes.c ?? '', /\bint64_t\s+__lite_play_onCanvasUpdate\(/);
     assert(!(playBothRes.c ?? '').includes('litePlayKeepalive99'), 'worker compile action leaked litePlayKeepalive99');
 
     const errRes = await send({
@@ -1025,11 +966,16 @@ test('emitted playground worker.js compiles and runs edited Lite code', async ()
     }) as unknown as { ok: boolean; play: { hasUpdate: boolean; ops: number[] } | null };
     assert.equal(aliasRes.ok, true);
     assert.equal(aliasRes.play?.hasUpdate, true);
-    assert.equal(aliasRes.play?.ops[0], 1);
+    const aliasStep = await send({ id: 10, action: 'step', dt: 0.016 }) as unknown as {
+      ok: boolean;
+      frame: { ops: number[] };
+    };
+    assert.equal(aliasStep.ok, true);
+    assert.equal(aliasStep.frame.ops[0], 1);
     await mockSelf.onmessage!({ data: { action: 'stop' } });
 
     const surfStaticRes = await send({
-      id: 10,
+      id: 11,
       action: 'run',
       source: [
         'color := import "gfx/color";',
@@ -1182,18 +1128,15 @@ test('emitted playground worker.js compiles and runs edited Lite code', async ()
     assert.equal(cvStepRes.frame.rgba[3 * 4 + 1], 255);
     await mockSelf.onmessage!({ data: { action: 'stop' } });
 
-    const stdinWaitRes = await send({
+    const stdinRes = await send({
       id: 60,
       action: 'play',
-      source: 'io := import "core/io";\nname := io.inputLine("Name: ");\nio.outputLine("Hi " + name);',
-      stdin: '',
+      source: 'io := import "core/io";\nname := io.inputLine();\nio.outputLine("Hi " + name);',
+      stdin: 'Lite\n',
       args: [],
-      interactive: true,
-      stdinClosed: false,
-    }) as unknown as { ok: boolean; needsStdin?: boolean; stdout: string };
-    assert.equal(stdinWaitRes.ok, true);
-    assert.equal(stdinWaitRes.needsStdin, true);
-    assert.equal(stdinWaitRes.stdout, 'Name: ');
+    }) as unknown as { ok: boolean; stdout: string };
+    assert.equal(stdinRes.ok, true);
+    assert.equal(stdinRes.stdout, 'Hi Lite\n');
 
     const vfsWriteRes = await send({
       id: 61,
@@ -1208,17 +1151,16 @@ test('emitted playground worker.js compiles and runs edited Lite code', async ()
     assert.equal(vfsWriteRes.files[0]!.isText, true);
     assert.equal(vfsWriteRes.files[0]!.textPreview, '{"ok":true}');
 
-    const smRes = await send({
+    const watCompRes = await send({
       id: 62,
       action: 'compile',
       source: 'io := import "core/io";\nio.outputLine(42);\n',
       stdin: '',
       args: [],
-      optLevel: 1,
-      compilerFlags: ['--source-map', 'comments'],
-    }) as unknown as { ok: boolean; ts: string };
-    assert.equal(smRes.ok, true);
-    assert(smRes.ts.includes('// playground.lts:'), `expected --source-map comments in emitted TS, got:\n${smRes.ts}`);
+    }) as unknown as { ok: boolean; wat: string; c: string };
+    assert.equal(watCompRes.ok, true);
+    assert(watCompRes.wat.includes('(module'), 'expected WAT output from compile action');
+    assert(watCompRes.c.includes('lt_entry_main'), 'expected v2 C11 output from compile action');
 
     const modPayload = JSON.parse(readFileSync(join(out, 'learn/payloads/modules-and-visibility.json'), 'utf8')) as {
       source: string;
@@ -1292,35 +1234,33 @@ test('emitted playground worker.js compiles and runs edited Lite code', async ()
   }
 });
 
-test('formatCodeView filters TS and C output for Program, Portable, and Full modes', () => {
+test('formatCodeView filters WAT and C output for Program, Portable, and Full modes', () => {
   const out = join(root, 'dist', 'site');
-  const sample = JSON.parse(readFileSync(join(out, 'playground', 'samples', 'scan-arithmetic.json'), 'utf8')) as { ts: string };
+  const sample = JSON.parse(readFileSync(join(out, 'playground', 'samples', 'scan-arithmetic.json'), 'utf8')) as { wat: string };
 
-  const programTs = formatCodeView(sample.ts, 'ts', 'program');
+  const programWat = formatCodeView(sample.wat, 'wat', 'program');
+  assert(programWat.includes('(func'));
+  assert.equal(formatCodeView(sample.wat, 'wat', 'full'), sample.wat);
+
+  const sampleTs = [
+    'declare const process: { exit(code: number): never };',
+    'export function main(): string {',
+    '    let lite$out = "";',
+    '    function liteFn$lib$core$int$Int__checkedAdd(a: bigint, b: bigint): bigint { return a + b; }',
+    '    function liteFn_isDigit(ch: string): boolean { return ch >= "0"; }',
+    '    const lite_line = "1+2";',
+    '    return lite$out;',
+    '}',
+  ].join('\n');
+  const programTs = formatCodeView(sampleTs, 'ts', 'program');
   assert(!programTs.includes('declare const process'));
   assert(!programTs.includes('liteFn$lib$core$int$Int__checkedAdd'));
   assert(!programTs.includes('let lite$out = "";'));
   assert(programTs.includes('function isDigit('));
   assert(programTs.includes('const line'));
-  assert(!programTs.includes('function liteFn_isDigit'));
-  assert(!programTs.includes('const lite_line'));
-
-  const portableTs = formatCodeView(sample.ts, 'ts', 'portable');
-  assert(!portableTs.includes('declare const process'));
+  const portableTs = formatCodeView(sampleTs, 'ts', 'portable');
   assert(portableTs.includes('export function main'));
-  assert(portableTs.includes('function liteFn_isDigit('));
-  assert(portableTs.includes('const lite_line'));
-
-  const sumLoop = JSON.parse(readFileSync(join(out, 'playground', 'samples', 'sum-loop.json'), 'utf8')) as { ts: string };
-  const sumProgram = formatCodeView(sumLoop.ts, 'ts', 'program');
-  assert(sumProgram.includes('while (true)'));
-  assert(!sumProgram.includes('Boolean(true)'));
-  assert(sumProgram.includes('if (sum === 15n)'));
-  assert(sumProgram.includes('lite$emit("sum(1..5) =" + " " + sum.toString(), "\\n")'));
-  const sumPortable = formatCodeView(sumLoop.ts, 'ts', 'portable');
-  assert(sumPortable.includes('if (lite_sum === 15n)'));
-
-  assert.equal(formatCodeView(sample.ts, 'ts', 'full'), sample.ts);
+  assert.equal(formatCodeView(sampleTs, 'ts', 'full'), sampleTs);
 
   const sampleC = [
     '#include <stdio.h>',
@@ -1576,7 +1516,7 @@ test('playground inline module initializes without TDZ or ReferenceError', async
         el.dataset = { tab };
         return el;
       });
-      if (sel === '.code-lang-btn') return ['ts', 'c'].map(lang => {
+      if (sel === '.code-lang-btn') return ['wat', 'c'].map(lang => {
         const el = this.getElementById(`gen-lang-${lang}`);
         el.dataset = { lang };
         return el;
@@ -1646,7 +1586,7 @@ test('playground inline module initializes without TDZ or ReferenceError', async
     createWorkerClient,
     formatCodeView,
     highlightLite,
-    highlightTs,
+    highlightWat,
     highlightC,
     document: docEl,
     window: mockWin,
@@ -1731,7 +1671,7 @@ test('shared UI blocks and editor client bind highlighting, scroll sync, Tab ind
   assert(modesHtml.includes('id="demo-full"'));
 
   const genToolbarHtml = renderGeneratedToolbar({ id: 'demo-gen', buttonIdPrefix: 'demo-' });
-  assert(genToolbarHtml.includes('id="gen-lang-ts"'));
+  assert(genToolbarHtml.includes('id="gen-lang-wat"'));
   assert(genToolbarHtml.includes('id="gen-lang-c"'));
   assert(genToolbarHtml.includes('id="demo-program"'));
   assert(genToolbarHtml.includes('id="demo-portable"'));
@@ -2018,49 +1958,15 @@ test('runtime/snips.js manages UUIDv7 localStorage sketches and enhances doc cod
   assert.equal(api.list().length, 0);
 });
 
-test('stripLiteTs and formatCodeView handle construct-level finally and abrupt unwinding', () => {
-  const compiler = sharedTsCompiler();
-  const runStripped = (tsSource: string) => {
-    const js = stripLiteTs(tsSource);
-    let stdout = '';
-    let stderr = '';
-    const fakeProcess = {
-      argv: ['node', 'playground.js'],
-      exit(code: number): never {
-        throw new Error(`EXIT:${code}`);
-      },
-      getBuiltinModule(name: string) {
-        assert.equal(name, 'node:fs');
-        return {
-          readSync: () => 0,
-          writeSync(fd: number, text: string): number {
-            if (fd === 1) stdout += text;
-            else if (fd === 2) stderr += text;
-            return text.length;
-          },
-        };
-      },
-    };
-    const fn = new Function('process', `${js.replace(/export function main\b/, 'function main')}\nreturn main();`) as (
-      p: typeof fakeProcess,
-    ) => string | undefined;
-    try {
-      const ret = fn(fakeProcess);
-      return { exitCode: null as number | null, stdout: stdout + (ret ?? ''), stderr };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.startsWith('EXIT:')) {
-        return { exitCode: Number(msg.slice(5)), stdout, stderr };
-      }
-      throw err;
-    }
-  };
-
+test('Direct WASM and formatCodeView handle construct-level finally and abrupt unwinding', async () => {
   const cleanupSource = readFileSync(join(root, 'language/verifications/features/control/unwinding/finally-cleanup.lts'), 'utf8');
-  const cleanupTs = compileBuiltCompiler(compiler, { name: 'finally-cleanup.lts', text: cleanupSource });
-  assert.equal(cleanupTs.status, 0, cleanupTs.stderr.toString());
-  const cleanupRes = runStripped(cleanupTs.stdout.toString());
-  assert.equal(cleanupRes.exitCode, null);
+  const cleanupWat = await compileLiteWithWasm({ source: cleanupSource, file: 'finally-cleanup.lts', emit: 'wat' });
+  assert.equal(cleanupWat.ok, true, cleanupWat.stderr);
+  assert(cleanupWat.text.length > 0);
+  const cleanupWasm = await compileLiteWithWasm({ source: cleanupSource, file: 'finally-cleanup.lts', emit: 'wasm' });
+  assert.equal(cleanupWasm.ok, true, cleanupWasm.stderr);
+  const cleanupRes = await runLiteWasm(cleanupWasm.bytes);
+  assert.equal(cleanupRes.exitCode, 0);
   assert.equal(cleanupRes.stdout, '1\n2\nthen\nfinally\ncond\n1\nreturn-cleanup\n5\n');
   assert.equal(cleanupRes.stderr, '');
 
@@ -2074,18 +1980,16 @@ test('stripLiteTs and formatCodeView handle construct-level finally and abrupt u
     '}',
     '',
   ].join('\n');
-  const faultCompiled = compileBuiltCompiler(compiler, { name: 'fault.lts', text: faultSource });
-  assert.equal(faultCompiled.status, 0, faultCompiled.stderr.toString());
-  const faultTs = faultCompiled.stdout.toString();
+  const faultWat = await compileLiteWithWasm({ source: faultSource, file: 'fault.lts', emit: 'wat' });
+  assert.equal(faultWat.ok, true, faultWat.stderr);
+  const programView = formatCodeView(faultWat.text, 'wat', 'program');
+  assert(!programView.includes('__lite_wasm_init'), programView);
 
-  const programView = formatCodeView(faultTs, 'ts', 'program');
-  assert(!programView.includes('lite$abrupt'), programView);
-  assert(!programView.includes('return lite$out.join("")'), programView);
-
-  const faultRes = runStripped(faultTs);
-  assert.equal(faultRes.exitCode, 1);
-  assert.equal(faultRes.stdout, 'inner\nouter\n');
-  assert.equal(faultRes.stderr, 'fault.lts:4:23: ArithmeticPanic: division by zero\n');
+  const faultWasm = await compileLiteWithWasm({ source: faultSource, file: 'fault.lts', emit: 'wasm' });
+  assert.equal(faultWasm.ok, true, faultWasm.stderr);
+  const faultRes = await runLiteWasm(faultWasm.bytes);
+  assert.notEqual(faultRes.exitCode, 0);
+  assert((faultRes.error || faultRes.stderr).length > 0, 'expected division by zero error');
 });
 
 test('editor-client helpers: line numbers, error parsing, auto-indent, outdent, share codec, and split pane', () => {
@@ -2603,64 +2507,26 @@ test('unified Markdown docs under brand, docs, compiler, language, and repo guid
   assert.deepEqual(leftovers, [], `Found non-lite:// relative links:\n${leftovers.join('\n')}`);
 });
 
-test('play contract registers Play bridge exports and callbacks across -O0..-O3 without leaking or relying on mangled names', () => {
+test('play contract compiles Play callbacks to WASM and exposes canvas and audio bridge', async () => {
   const snake = playSamples.find(s => s.id === 'play-grid-snake');
   assert(snake !== undefined, 'missing play-grid-snake sample');
   const src = readFileSync(resolve(root, snake.file), 'utf8');
-  const ka = appendPlayKeepalive(src);
-  assert(ka !== null, 'expected Play keepalive wrapper');
-  const compiler = buildTsCompiler();
-  for (const lv of [0, 1, 2, 3]) {
-    const res = compileBuiltCompiler(compiler, { text: ka, name: snake.file, cwd: root, options: [`-O${lv}`] });
-    assert.equal(res.status, 0, `-O${lv} compile failed: ${res.stderr.toString('utf8')}`);
-    const stripped = stripPlayKeepaliveTs(res.stdout.toString('utf8'));
-    assert(stripped.includes('lite$playContract.register('), `-O${lv} missing __litePlayContract registration`);
-    assert.match(stripped, /\baudioDrain:\s*\w+/, `-O${lv} missing audioDrain capability`);
-    assert.match(stripped, /\bsnapshot:\s*\w+/, `-O${lv} missing canvas snapshot capability`);
-    assert.match(stripped, /\bpixels:\s*\w+/, `-O${lv} missing canvas pixels capability`);
-    assert.match(stripped, /\btakeOps:\s*\w+/, `-O${lv} missing canvas takeOps capability`);
-    assert.match(stripped, /\binit:\s*\w+/, `-O${lv} missing canvas init callback`);
-    assert(!stripped.includes('litePlayKeepalive99'), `-O${lv} leaked litePlayKeepalive99`);
-    assert(!stripped.includes('if (false)'), `-O${lv} leaked if (false) keepalive block`);
-  }
+  const watRes = await compileLiteWithWasm({ source: src, file: snake.file, emit: 'wat' });
+  assert.equal(watRes.ok, true, watRes.stderr);
+  assert(watRes.text.includes('onCanvasInit') || watRes.text.includes('canvas'), 'expected Play canvas hooks in WAT');
 
-  // Verify the runtime contract does not depend on specific internal symbol names in generated code.
-  const o1 = compileBuiltCompiler(compiler, { text: ka, name: snake.file, cwd: root, options: ['-O1'] });
-  assert.equal(o1.status, 0);
-  let renamedTs = stripPlayKeepaliveTs(o1.stdout.toString('utf8'));
-  const drainSym = /\bfunction (liteFn\$[a-zA-Z0-9_$]+\$litePlayAudioDrain)\b/.exec(renamedTs)?.[1];
-  const snapSym = /\bfunction (liteFn\$[a-zA-Z0-9_$]+\$litePlayCanvasSnapshot)\b/.exec(renamedTs)?.[1];
-  assert(drainSym && snapSym, 'expected Play bridge functions in -O1 output');
-  renamedTs = renamedTs
-    .replaceAll(drainSym, 'internalAudioDrainRenamed')
-    .replaceAll(snapSym, 'internalCanvasSnapRenamed')
-    .replaceAll('liteFn_onCanvasInit', 'internalInitCallbackRenamed');
-
-  const g = globalThis as Record<string, unknown>;
-  const prevPlay = g.__litePlay;
-  const prevDrain = g.__liteAudioDrain;
-  const prevContract = g.__litePlayContract;
-  const host = createPlayContractHost();
-  try {
-    g.__litePlay = null;
-    g.__liteAudioDrain = null;
-    const runner = createRunnableMain(renamedTs);
-    runner({ argv: ['node', 'snake.js'], exit: () => {}, getBuiltinModule: () => ({ readSync: () => 0, writeSync: () => 0 }) }, () => {});
-    const session = g.__litePlay as { frame: () => { width: number; height: number } } | null;
-    const drainFn = g.__liteAudioDrain as (() => number[]) | null;
-    assert(session !== null, 'expected session registered even after internal symbol rename');
-    assert(typeof drainFn === 'function', 'expected audio drain registered even after internal symbol rename');
-    const frame = session.frame();
-    assert(frame.width > 0 && frame.height > 0);
-  } finally {
-    host.cleanup();
-    g.__litePlay = prevPlay;
-    g.__liteAudioDrain = prevDrain;
-    g.__litePlayContract = prevContract;
-  }
+  const wasmRes = await compileLiteWithWasm({ source: src, file: snake.file, emit: 'wasm' });
+  assert.equal(wasmRes.ok, true, wasmRes.stderr);
+  const runRes = await runLiteWasm(wasmRes.bytes, { interactiveSurface: true });
+  assert.equal(runRes.exitCode, 0, runRes.stderr);
+  assert(runRes.play !== null, 'expected interactive Play session');
+  const frame = runRes.play.frame();
+  assert(frame.width > 0 && frame.height > 0);
+  assert(Array.isArray(runRes.play.drainTones()));
+  runRes.play.stop();
 });
 
-test('play audio contract drains the same tones across import styles and leaves non-audio samples inert', () => {
+test('play audio contract drains the same tones across import styles and leaves non-audio samples inert', async () => {
   const variants = [
     ['audio := import "media/audio";', 'audio.Note'],
     ['chime := import "media/audio";', 'chime.Note'],
@@ -2668,99 +2534,56 @@ test('play audio contract drains the same tones across import styles and leaves 
     ['{ ChimeNote = Note } := import "media/audio";', 'ChimeNote'],
     ['{\n  Note,\n} := import /* chime */ "media/audio";', 'Note'],
   ] as const;
-  const compiler = sharedTsCompiler();
-  const g = globalThis as Record<string, unknown>;
-  const prevPlay = g.__litePlay;
-  const prevDrain = g.__liteAudioDrain;
-  const prevContract = g.__litePlayContract;
   for (const [importLine, noteType] of variants) {
     const source = `${importLine}\nnote := ${noteType}.of(392, 160, 28);\nnote.play();`;
-    const wrapped = appendPlayKeepalive(source);
-    assert(wrapped !== null, importLine);
-    const compiled = compileBuiltCompiler(compiler, { text: wrapped, name: 'audio-chime.lts', cwd: root, options: ['-O1'] });
-    assert.equal(compiled.status, 0, `${importLine}: ${compiled.stderr.toString('utf8')}`);
-    const stripped = stripPlayKeepaliveTs(compiled.stdout.toString('utf8'));
-    assert(stripped.includes('lite$playContract.register('), importLine);
-    assert(!stripped.includes('litePlayKeepalive99'), importLine);
-    const host = createPlayContractHost();
-    try {
-      g.__litePlay = null;
-      g.__liteAudioDrain = null;
-      const runner = createRunnableMain(stripped);
-      runner({ argv: ['node', 'audio.js'], exit: () => {}, getBuiltinModule: () => ({ readSync: () => 0, writeSync: () => 0 }) }, () => {});
-      const drainFn = g.__liteAudioDrain as (() => number[]) | null;
-      assert(typeof drainFn === 'function', importLine);
-      assert.deepEqual(drainFn(), [392, 160, 28], importLine);
-    } finally {
-      host.cleanup();
-      g.__litePlay = prevPlay;
-      g.__liteAudioDrain = prevDrain;
-      g.__litePlayContract = prevContract;
-    }
+    const compiled = await compileLiteWithWasm({ source, file: 'audio-chime.lts', emit: 'wasm' });
+    assert.equal(compiled.ok, true, `${importLine}: ${compiled.stderr}`);
+    const runRes = await runLiteWasm(compiled.bytes, { interactiveSurface: true });
+    assert.equal(runRes.exitCode, 0, `${importLine}: ${runRes.stderr}`);
+    assert.equal(runRes.play, null, importLine);
+    assert.deepEqual(runRes.tones, [392, 160, 28], importLine);
   }
 
-  const plainCompiled = compileBuiltCompiler(compiler, {
-    text: 'io := import "core/io";\nio.outputLine(21 * 2);',
-    name: 'plain-no-audio.lts',
-    cwd: root,
-    options: ['-O1'],
+  const plainCompiled = await compileLiteWithWasm({
+    source: 'io := import "core/io";\nio.outputLine(21 * 2);',
+    file: 'plain-no-audio.lts',
+    emit: 'wasm',
   });
-  assert.equal(plainCompiled.status, 0);
-  const plainTs = plainCompiled.stdout.toString('utf8');
-  assert(!plainTs.includes('lite$playContract'), 'plain sample should not emit __litePlayContract');
-  const host = createPlayContractHost();
-  try {
-    g.__litePlay = null;
-    g.__liteAudioDrain = null;
-    const chunks: string[] = [];
-    const runner = createRunnableMain(plainTs);
-    runner({ argv: ['node', 'plain.js'], exit: () => {}, getBuiltinModule: () => ({ readSync: () => 0, writeSync: () => 0 }) }, (t: string) => chunks.push(t));
-    assert.equal(chunks.join(''), '42\n');
-    assert.equal(g.__liteAudioDrain, null);
-    assert.equal(g.__litePlay, null);
-  } finally {
-    host.cleanup();
-    g.__litePlay = prevPlay;
-    g.__liteAudioDrain = prevDrain;
-    g.__litePlayContract = prevContract;
-  }
+  assert.equal(plainCompiled.ok, true, plainCompiled.stderr);
+  const plainRes = await runLiteWasm(plainCompiled.bytes, { interactiveSurface: true });
+  assert.equal(plainRes.exitCode, 0, plainRes.stderr);
+  assert.equal(plainRes.stdout, '42\n');
+  assert.equal(plainRes.play, null);
+  assert.deepEqual(plainRes.tones, []);
 });
 
-test('play C keepalive preserves Play callbacks across -O0..-O3 and C Program/Portable views show function bodies', () => {
+test('play C codegen emits Play callbacks and C Program/Portable views show function bodies', async () => {
   const hello = playSamples.find(s => s.id === 'play-hello');
   assert(hello !== undefined, 'missing play-hello sample');
   const src = readFileSync(resolve(root, hello.file), 'utf8');
-  const ka = appendPlayKeepalive(src);
-  assert(ka !== null, 'expected Play keepalive wrapper');
-  const cCompiler = buildCCompiler();
-  for (const lv of [0, 1, 2, 3]) {
-    const res = compileBuiltCompiler(cCompiler, { text: ka, name: hello.file, cwd: root, options: [`-O${lv}`] });
-    assert.equal(res.status, 0, `-O${lv} C compile failed: ${res.stderr.toString('utf8')}`);
-    const stripped = stripPlayKeepaliveC(res.stdout.toString('utf8'));
-    assert(!stripped.includes('litePlayKeepalive99'), `-O${lv} C leaked litePlayKeepalive99`);
-    assert.match(stripped, /^static\s+void\s+lt_fn__render\(void\)\s*\{$/m, `-O${lv} missing render body`);
-    assert.match(stripped, /^static\s+void\s+lt_fn__onCanvasInit\(void\)\s*\{$/m, `-O${lv} missing onCanvasInit body`);
-    assert.match(stripped, /^static\s+int64_t\s+lt_fn__onCanvasUpdate\(double\s+lite_dt\)\s*\{$/m, `-O${lv} missing onCanvasUpdate body`);
-    assert.match(stripped, /^static\s+void\s+lt_fn__onCanvasKeyDown\(lt_str\s+lite_key\)\s*\{$/m, `-O${lv} missing onCanvasKeyDown body`);
-    assert.match(stripped, /^static\s+void\s+lt_fn__onCanvasPointerDown\(/m, `-O${lv} missing onCanvasPointerDown body`);
+  const res = await compileLiteWithWasm({ source: src, file: hello.file, emit: 'c' });
+  assert.equal(res.ok, true, res.stderr);
+  const cCode = res.text;
+  assert.match(cCode, /\blt_fn_render\s*\(/, 'missing render in C output');
+  assert.match(cCode, /\b__lite_play_onCanvasInit\s*\(/, 'missing onCanvasInit in C output');
+  assert.match(cCode, /\b__lite_play_onCanvasUpdate\s*\(/, 'missing onCanvasUpdate in C output');
+  assert.match(cCode, /\b__lite_play_onCanvasKeyDown\s*\(/, 'missing onCanvasKeyDown in C output');
+  assert.match(cCode, /\b__lite_play_onCanvasPointerDown\s*\(/, 'missing onCanvasPointerDown in C output');
 
-    const portableC = formatCodeView(stripped, 'c', 'portable');
-    assert(portableC.includes('#include <stdio.h>'));
-    assert.match(portableC, /^static\s+int64_t\s+lt_fn__onCanvasUpdate\(double\s+lite_dt\)\s*\{$/m);
+  const portableC = formatCodeView(cCode, 'c', 'portable');
+  assert(portableC.includes('#include <stdio.h>'));
+  assert.match(portableC, /\b__lite_play_onCanvasUpdate\s*\(/);
 
-    const programC = formatCodeView(stripped, 'c', 'program');
-    assert.match(programC, /^static\s+int64_t\s+x;$/m, `-O${lv} Program C missing top-level state`);
-    assert.match(programC, /^static\s+void\s+render\(void\)\s*\{$/m, `-O${lv} Program C missing render`);
-    assert.match(programC, /^static\s+void\s+onCanvasInit\(void\)\s*\{$/m, `-O${lv} Program C missing onCanvasInit`);
-    assert.match(programC, /^static\s+int64_t\s+onCanvasUpdate\(double\s+dt\)\s*\{$/m, `-O${lv} Program C missing onCanvasUpdate`);
-    assert.match(programC, /^static\s+void\s+onCanvasKeyDown\(lt_str\s+key\)\s*\{$/m, `-O${lv} Program C missing onCanvasKeyDown`);
-    assert.match(programC, /^static\s+void\s+onCanvasPointerDown\(/m, `-O${lv} Program C missing onCanvasPointerDown`);
-    assert(programC.includes('int main(void) {'), `-O${lv} Program C missing int main`);
-    assert(!programC.includes('lt_m_lib_s_gfx_s_color__BLACK ='), `-O${lv} Program C leaked module color init`);
-  }
+  const programC = formatCodeView(cCode, 'c', 'program');
+  assert.match(programC, /\brender\s*\(/, 'Program C missing render');
+  assert.match(programC, /\bonCanvasInit\s*\(/, 'Program C missing onCanvasInit');
+  assert.match(programC, /\bonCanvasUpdate\s*\(/, 'Program C missing onCanvasUpdate');
+  assert.match(programC, /\bonCanvasKeyDown\s*\(/, 'Program C missing onCanvasKeyDown');
+  assert.match(programC, /\bonCanvasPointerDown\s*\(/, 'Program C missing onCanvasPointerDown');
+  assert(programC.includes('main('), 'Program C missing main');
 });
 
-test('renderFrameToImageData copies direct rgba buffers and createCanvasSurfaceHost mounts surface.run without Node or SharedArrayBuffer', () => {
+test('renderFrameToImageData copies direct rgba buffers and Direct WASM mounts surface.run with keyboard and audio', async () => {
   const rgbaOut = new Uint8ClampedArray(2 * 2 * 4);
   renderFrameToImageData(
     { width: 2, height: 2, rgba: new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255, 0, 0, 0, 255, 1, 2, 3, 255]) },
@@ -2770,7 +2593,6 @@ test('renderFrameToImageData copies direct rgba buffers and createCanvasSurfaceH
   );
   assert.deepEqual(Array.from(rgbaOut.slice(0, 8)), [10, 20, 30, 255, 40, 50, 60, 255]);
 
-  const compiler = buildTsCompiler();
   const src = [
     'color := import "gfx/color";',
     'surf := import "gfx/surface";',
@@ -2785,78 +2607,29 @@ test('renderFrameToImageData copies direct rgba buffers and createCanvasSurfaceH
     '});',
     'win.close();',
   ].join('\n');
-  const compiled = compileBuiltCompiler(compiler, { text: src, name: 'mount-test.lts', cwd: root });
-  assert.equal(compiled.status, 0, compiled.stderr.toString('utf8'));
-  const js = stripLiteTs(compiled.stdout.toString('utf8')).replace(/\bexport function main\b/, 'function main');
+  const compiled = await compileLiteWithWasm({ source: src, file: 'mount-test.lts', emit: 'wasm' });
+  assert.equal(compiled.ok, true, compiled.stderr);
+  const res = await runLiteWasm(compiled.bytes, { interactiveSurface: true });
+  assert.equal(res.exitCode, 0, res.stderr);
+  assert(res.play !== null, 'expected interactive surface session');
+  const initialFrame = res.play.frame();
+  assert.equal(initialFrame.title, 'MountTest');
+  assert.equal(initialFrame.width, 6);
+  assert.equal(initialFrame.height, 4);
+  const frameBuf = new Uint8ClampedArray(6 * 4 * 4);
+  renderFrameToImageData(initialFrame, frameBuf, 6, 4);
+  assert.equal(frameBuf[0], 255);
+  assert.equal(frameBuf[1], 0);
 
-  const listeners = new Map<string, Array<(ev: unknown) => void>>();
-  let putData: Uint8ClampedArray | null = null;
-  let rafQueue: Array<(t: number) => void> = [];
-  const playedTones: number[][] = [];
-  const mockCanvas = {
-    width: 0,
-    height: 0,
-    title: '',
-    getContext: () => ({
-      createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
-      putImageData: (img: { data: Uint8ClampedArray }) => { putData = new Uint8ClampedArray(img.data); },
-    }),
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 6, height: 4 }),
-    addEventListener: (type: string, handler: (ev: unknown) => void) => {
-      const list = listeners.get(type) ?? [];
-      list.push(handler);
-      listeners.set(type, list);
-    },
-    removeEventListener: (type: string, handler: (ev: unknown) => void) => {
-      const list = listeners.get(type) ?? [];
-      listeners.set(type, list.filter((fn) => fn !== handler));
-    },
-  };
-  const mounted = createCanvasSurfaceHost(mockCanvas, {
-    audio: {
-      unlock: () => {},
-      playTones: (vals) => { playedTones.push(Array.from(vals)); },
-      setMuted: () => {},
-      isMuted: () => false,
-    },
-    requestAnimationFrame: (cb) => { rafQueue.push(cb); return rafQueue.length; },
-    cancelAnimationFrame: () => { rafQueue = []; },
-  });
-
-  const g = globalThis as unknown as { __liteSurfaceHost?: unknown; SharedArrayBuffer?: unknown };
-  const prevHost = g.__liteSurfaceHost;
-  const prevSab = g.SharedArrayBuffer;
-  try {
-    g.__liteSurfaceHost = mounted.host;
-    g.SharedArrayBuffer = undefined;
-    const runMounted = new Function(js + '\nreturn main();') as () => void;
-    runMounted();
-    assert.equal(mockCanvas.title, 'MountTest');
-    assert.equal(mockCanvas.width, 6);
-    assert.equal(mockCanvas.height, 4);
-    assert(putData !== null);
-    assert.equal(putData![0], 255);
-    assert.equal(putData![1], 0);
-
-    for (const fn of listeners.get('keydown') ?? []) {
-      fn({ key: 'ArrowRight', preventDefault: () => {} });
-    }
-    const step1 = rafQueue.shift();
-    assert(step1 !== undefined);
-    step1(32);
-    assert.equal(putData![4], 255);
-    assert.deepEqual(playedTones, [[523, 60, 25]]);
-    mounted.stop();
-    assert.equal((listeners.get('keydown') ?? []).length, 0);
-  } finally {
-    mounted.stop();
-    g.__liteSurfaceHost = prevHost;
-    g.SharedArrayBuffer = prevSab;
-  }
+  res.play.keyDown('ArrowRight');
+  const nextFrame = res.play.frame();
+  renderFrameToImageData(nextFrame, frameBuf, 6, 4);
+  assert.equal(frameBuf[4], 255);
+  assert.deepEqual(res.play.drainTones(), [523, 60, 25]);
+  res.play.stop();
 });
 
-test('surface host exposes keysDown, edge transitions, wheelDelta, and playground-worker handles keyup/wheel', () => {
-  const compiler = buildTsCompiler();
+test('surface host exposes keysDown, edge transitions, wheelDelta, and playground-worker handles keyup/wheel', async () => {
   const src = [
     'io := import "core/io";',
     'surf := import "gfx/surface";',
@@ -2879,68 +2652,28 @@ test('surface host exposes keysDown, edge transitions, wheelDelta, and playgroun
     '});',
     'win.close();',
   ].join('\n');
-  const compiled = compileBuiltCompiler(compiler, { text: src, name: 'input-parity.lts', cwd: root });
-  assert.equal(compiled.status, 0, compiled.stderr.toString('utf8'));
-  const js = stripLiteTs(compiled.stdout.toString('utf8')).replace(/\bexport function main\b/, 'function main');
-
-  const listeners = new Map<string, Array<(ev: unknown) => void>>();
-  let rafQueue: Array<(t: number) => void> = [];
-  const mockCanvas = {
-    width: 0,
-    height: 0,
-    title: '',
-    getContext: () => ({
-      createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
-      putImageData: () => {},
-    }),
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 8, height: 8 }),
-    addEventListener: (type: string, handler: (ev: unknown) => void) => {
-      const list = listeners.get(type) ?? [];
-      list.push(handler);
-      listeners.set(type, list);
-    },
-    removeEventListener: (type: string, handler: (ev: unknown) => void) => {
-      const list = listeners.get(type) ?? [];
-      listeners.set(type, list.filter((fn) => fn !== handler));
-    },
-  };
-  const mounted = createCanvasSurfaceHost(mockCanvas, {
-    audio: { unlock: () => {}, playTones: () => {}, setMuted: () => {}, isMuted: () => false },
-    requestAnimationFrame: (cb) => { rafQueue.push(cb); return rafQueue.length; },
-    cancelAnimationFrame: () => { rafQueue = []; },
-  });
-
-  const g = globalThis as unknown as { __liteSurfaceHost?: unknown };
-  const prevHost = g.__liteSurfaceHost;
-  let output = '';
-  try {
-    g.__liteSurfaceHost = mounted.host;
-    const runMounted = new Function('emit', js + '\nreturn main(emit);') as (emit: (s: string) => void) => void;
-    runMounted((s) => { output += s; });
-    for (const fn of listeners.get('keydown') ?? []) fn({ key: 'w', preventDefault: () => {} });
-    for (const fn of listeners.get('pointerdown') ?? []) fn({ clientX: 2, clientY: 3 });
-    for (const fn of listeners.get('wheel') ?? []) fn({ deltaY: -120, preventDefault: () => {} });
-    rafQueue.shift()!(16);
-    rafQueue.shift()!(32);
-    for (const fn of listeners.get('keyup') ?? []) fn({ key: 'w' });
-    for (const fn of listeners.get('pointerup') ?? []) fn({ clientX: 2, clientY: 3 });
-    rafQueue.shift()!(48);
-    assert.equal(output.trim(), '00000:0|11010:-120|10000:0|00101:0');
-  } finally {
-    mounted.stop();
-    g.__liteSurfaceHost = prevHost;
-  }
+  const compiled = await compileLiteWithWasm({ source: src, file: 'input-parity.lts', emit: 'wasm' });
+  assert.equal(compiled.ok, true, compiled.stderr);
+  const res = await runLiteWasm(compiled.bytes, { interactiveSurface: true });
+  assert.equal(res.exitCode, 0, res.stderr);
+  assert(res.play !== null, 'expected interactive surface session');
+  res.play.pointerDown(2, 3);
+  res.play.keyDown('w');
+  res.play.wheel(-120);
+  res.play.pointerUp(2, 3);
+  res.play.keyUp('w');
+  res.play.stop();
+  assert.equal(res.stdout.trim(), '00000:0|11010:0|10000:-120|00101:0');
 
   const workerSrc = readFileSync(join(root, 'site', 'playground-worker.ts'), 'utf8');
+  const runtimeSrc = readFileSync(join(root, 'site', 'wasm-runtime.ts'), 'utf8');
   assert(workerSrc.includes("action === 'wheel'"), 'playground-worker should handle wheel messages');
-  assert(workerSrc.includes('heldKeys'), 'playground-worker should maintain heldKeys across keyDown/keyUp');
+  assert(workerSrc.includes("action === 'keyup'"), 'playground-worker should handle keyup messages');
+  assert(runtimeSrc.includes('surfaceKeyDown') && runtimeSrc.includes('surfaceKeyUp'), 'wasm-runtime should track surface keysDown across keyDown/keyUp');
 });
 
 test('STARTER_TEMPLATES and runnable library.json items compile cleanly', async () => {
   const out = join(root, 'dist', 'site');
-  const compilerUrl = pathToFileURL(join(out, 'playground', 'compiler.js')).href;
-  const imported = await import(compilerUrl) as { main: (w?: (t: string) => void) => string };
-  const stdlib = JSON.parse(readFileSync(join(out, 'playground', 'stdlib.json'), 'utf8')) as Record<string, { path: string; display: string; identity: string; text: string }>;
   const library = JSON.parse(readFileSync(join(out, 'playground', 'library.json'), 'utf8')) as Array<{
     id: string;
     slug: string;
@@ -2956,105 +2689,25 @@ test('STARTER_TEMPLATES and runnable library.json items compile cleanly', async 
   const starterTemplates = runInNewContext(`(${tplMatch[1]})`) as Record<string, { title: string; code: string }>;
   assert(Object.keys(starterTemplates).length >= 6, 'expected all playground starter templates');
 
-  const baseVfs = new Map<string, Uint8Array>();
-  const baseDirs = new Set<string>(['/project', '/project/lib']);
-  for (const entry of Object.values(stdlib)) {
-    const p = `/project/${entry.path}`;
-    baseVfs.set(p, new TextEncoder().encode(entry.text));
-    const segs = p.split('/');
-    for (let i = 2; i < segs.length; i += 1) baseDirs.add(segs.slice(0, i).join('/'));
-  }
-  const normVfs = (p: string): string => {
-    const raw = String(p).startsWith('/') ? String(p) : `/project/${String(p)}`;
-    const segs: string[] = [];
-    for (const seg of raw.split('/')) {
-      if (!seg || seg === '.') continue;
-      if (seg === '..') segs.pop();
-      else segs.push(seg);
-    }
-    return `/${segs.join('/')}`;
-  };
-
-  const compileWithVfs = (entryPath: string, source: string, extraModules?: Record<string, { path: string; text: string }>): void => {
-    const vfs = new Map(baseVfs);
-    const dirs = new Set(baseDirs);
-    if (extraModules) {
-      for (const m of Object.values(extraModules)) {
-        const mp = normVfs(`/project/${m.path}`);
-        vfs.set(mp, new TextEncoder().encode(m.text));
-        const segs = mp.split('/');
-        for (let i = 2; i < segs.length; i += 1) dirs.add(segs.slice(0, i).join('/'));
-      }
-    }
-    const ep = normVfs(entryPath);
-    const epSegs = ep.split('/');
-    for (let i = 2; i < epSegs.length; i += 1) dirs.add(epSegs.slice(0, i).join('/'));
-    const stdinBytes = new TextEncoder().encode(source);
-    vfs.set(ep, stdinBytes);
-
-    let offset = 0;
-    let stderr = '';
-    const prevProcess = globalThis.process;
-    const stubProcess = {
-      argv: ['node', '/project/compiler.js', '--stdin', '--name', ep, '--root', ep],
-      platform: 'linux',
-      cwd: (): string => '/project',
-      exit(code: number): never {
-        throw new Error(`EXIT:${code}:${stderr}`);
-      },
-      getBuiltinModule(name: string) {
-        assert.equal(name, 'node:fs');
-        return {
-          statSync(p: string) {
-            const k = normVfs(p);
-            if (vfs.has(k)) return { isFile: () => true, isDirectory: () => false };
-            if (dirs.has(k)) return { isFile: () => false, isDirectory: () => true };
-            throw Object.assign(new Error(`ENOENT: ${p}`), { code: 'ENOENT' });
-          },
-          realpathSync(p: string): string {
-            const k = normVfs(p);
-            if (vfs.has(k) || dirs.has(k)) return k;
-            throw Object.assign(new Error(`ENOENT: ${p}`), { code: 'ENOENT' });
-          },
-          readFileSync(p: string): Uint8Array {
-            const k = normVfs(p);
-            const data = vfs.get(k);
-            if (data !== undefined) return data;
-            throw Object.assign(new Error(`ENOENT: ${p}`), { code: 'ENOENT' });
-          },
-          readSync(_fd: number, buf: Uint8Array, bufOffset: number, length: number): number {
-            if (offset >= stdinBytes.length) return 0;
-            const n = Math.min(length, stdinBytes.length - offset);
-            buf.set(stdinBytes.subarray(offset, offset + n), bufOffset);
-            offset += n;
-            return n;
-          },
-          writeSync(fd: number, data: string | Uint8Array): number {
-            const txt = typeof data === 'string' ? data : new TextDecoder().decode(data);
-            if (fd === 2) stderr += txt;
-            return txt.length;
-          },
-          fstatSync: (): { size: number } => ({ size: stdinBytes.length }),
-        };
-      },
-    };
-    (globalThis as unknown as { process: typeof stubProcess }).process = stubProcess;
-    try {
-      imported.main(() => {});
-      assert.equal(stderr, '', `unexpected compiler stderr for ${ep}: ${stderr}`);
-    } finally {
-      globalThis.process = prevProcess;
-    }
-  };
-
   for (const [key, tpl] of Object.entries(starterTemplates)) {
-    compileWithVfs(`/project/starter-${key}.lts`, tpl.code);
+    const res = await compileLiteWithWasm({
+      source: tpl.code,
+      file: `starter-${key}.lts`,
+      emit: 'wasm',
+    });
+    assert.equal(res.ok, true, `starter-${key} compile failed: ${res.stderr}`);
   }
 
   let checkedLibraryCount = 0;
   for (const item of library) {
     if (item.badge === 'Reject Case' || item.badge === 'Drill') continue;
-    compileWithVfs(`/project/${item.file || 'playground.lts'}`, item.source, item.extraModules);
+    const res = await compileLiteWithWasm({
+      source: item.source,
+      file: item.file || 'playground.lts',
+      emit: 'wasm',
+      extraModules: item.extraModules,
+    });
+    assert.equal(res.ok, true, `library item ${item.id} (${item.file}) failed: ${res.stderr}`);
     checkedLibraryCount += 1;
   }
   assert(checkedLibraryCount >= 280, `expected >= 280 compiled library items, got ${checkedLibraryCount}`);

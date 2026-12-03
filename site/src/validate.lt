@@ -419,6 +419,7 @@ pub validateBuiltSiteReferencesJson := fn(siteDirRaw: String): String {
     };
 
     checkLocalTarget := fn(
+    violations: mut List<String>,
     source: String,
     rawTarget: String,
     fromRelFile: String,
@@ -530,7 +531,7 @@ pub validateBuiltSiteReferencesJson := fn(siteDirRaw: String): String {
                 trimmed := rawHref.trim();
                 if trimmed =!= "" and trimmed =!= "#" and not isExternalHref(trimmed) {
                     localLinksChecked = localLinksChecked + 1;
-                    fragmentsChecked = fragmentsChecked + checkLocalTarget(relSource, rawHref, relSource, relDir, "missing-file", "missing-fragment");
+                    fragmentsChecked = fragmentsChecked + checkLocalTarget(mut violations, relSource, rawHref, relSource, relDir, "missing-file", "missing-fragment");
                 }
             }
             pos = valEnd + 1;
@@ -547,7 +548,7 @@ pub validateBuiltSiteReferencesJson := fn(siteDirRaw: String): String {
             trimmed := rawPlayHref.trim();
             if trimmed =!= "" and not isExternalHref(trimmed) {
                 localLinksChecked = localLinksChecked + 1;
-                fragmentsChecked = fragmentsChecked + checkLocalTarget(relSource, rawPlayHref, relSource, relDir, "missing-file", "missing-fragment");
+                fragmentsChecked = fragmentsChecked + checkLocalTarget(mut violations, relSource, rawPlayHref, relSource, relDir, "missing-file", "missing-fragment");
             }
             pPos = valEnd + 1;
         }
@@ -565,7 +566,7 @@ pub validateBuiltSiteReferencesJson := fn(siteDirRaw: String): String {
                 href := readOptStr(searchRead.text, ePos, "href");
                 if href == "" { continue; }
                 searchEntriesChecked = searchEntriesChecked + 1;
-                fragmentsChecked = fragmentsChecked + checkLocalTarget("search-index.json", href, "index.html", "", "missing-file", "missing-fragment");
+                fragmentsChecked = fragmentsChecked + checkLocalTarget(mut violations, "search-index.json", href, "index.html", "", "missing-file", "missing-fragment");
             }
         }
     }
@@ -592,7 +593,7 @@ pub validateBuiltSiteReferencesJson := fn(siteDirRaw: String): String {
                     }
                     (mut nodeUris).pushBack(uri);
                     mut nodeOutPaths.pushBack(outPath);
-                    fragmentsChecked = fragmentsChecked + checkLocalTarget("link-graph.json (" + uri + ")", outPath, "index.html", "", "missing-graph-node", "missing-graph-fragment");
+                    fragmentsChecked = fragmentsChecked + checkLocalTarget(mut violations, "link-graph.json (" + uri + ")", outPath, "index.html", "", "missing-graph-node", "missing-graph-fragment");
                 }
             }
             nodeOrder := challenges.sortIndexByKeys(nodeUris);
@@ -616,7 +617,7 @@ pub validateBuiltSiteReferencesJson := fn(siteDirRaw: String): String {
                     hPos := toOut.indexOf("#", 0);
                     baseOut := if hPos >= 0 { toOut.slice(0, hPos) } else { toOut };
                     if frag =!= "" and baseOut =!= "" {
-                        fragmentsChecked = fragmentsChecked + checkLocalTarget("link-graph.json (" + fromUri + " -> " + toUri + ")", baseOut + "#" + frag, "index.html", "", "missing-graph-node", "missing-graph-fragment");
+                        fragmentsChecked = fragmentsChecked + checkLocalTarget(mut violations, "link-graph.json (" + fromUri + " -> " + toUri + ")", baseOut + "#" + frag, "index.html", "", "missing-graph-node", "missing-graph-fragment");
                     }
                 }
             }

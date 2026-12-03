@@ -1,11 +1,10 @@
 #!/usr/bin/env node
-/** Verifies every Gym exercise's canonical solution and expected starter failure across all visible & hidden cases. */
+/** Verifies every Gym exercise's canonical solution and expected starter failure across all visible & hidden cases via Direct `.wasm`. */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { buildTsCompiler, compileBuiltCompiler, type CompilerBuild } from '../igniter/artifacts.ts';
 import { rootDir } from './chrome.ts';
-import { createRunnableMain } from './play-runtime.ts';
+import { compileLiteWithWasm, getCompilerWasmSha256, runLiteWasm } from './v2-compile.ts';
 
 export type GymBelt = 'white' | 'amber' | 'emerald' | 'obsidian';
 export type GymMode = 'drill' | 'kata';
@@ -44,85 +43,20 @@ export type GymCatalog = Readonly<{
   exercises: readonly GymExerciseSpec[];
 }>;
 
-class GymExitSignal {
-  readonly code: number;
-  constructor(code: number) {
-    this.code = code;
-  }
-}
-
-const encoder = new TextEncoder();
-
-export function runStrippedGymJs(
-  jsRunner: (proc: unknown) => string | undefined,
-  args: readonly string[],
-  stdinText: string,
-): Readonly<{ ok: boolean; exitCode: number; stdout: string; stderr: string }> {
-  const stdinBytes = encoder.encode(stdinText);
-  let offset = 0;
-  let stdout = '';
-  let stderr = '';
-
-  const stubProcess = {
-    argv: ['node', 'gym.js', ...args],
-    exit(code: number): never {
-      throw new GymExitSignal(code);
-    },
-    getBuiltinModule(name: string) {
-      if (name !== 'node:fs') throw new Error(`Unsupported module: ${name}`);
-      return {
-        readSync(_fd: number, buf: Uint8Array, bufOffset: number, length: number): number {
-          if (offset >= stdinBytes.length) return 0;
-          const n = Math.min(length, stdinBytes.length - offset);
-          buf.set(stdinBytes.subarray(offset, offset + n), bufOffset);
-          offset += n;
-          return n;
-        },
-        writeSync(fd: number, text: string): number {
-          if (fd === 1) stdout += text;
-          else stderr += text;
-          return text.length;
-        },
-      };
-    },
-  };
-
-  const prevProcess = (globalThis as unknown as { process: unknown }).process;
-  (globalThis as unknown as { process: unknown }).process = stubProcess;
-  try {
-    const ret = jsRunner(stubProcess);
-    return { ok: true, exitCode: 0, stdout: stdout + (ret ?? ''), stderr };
-  } catch (err) {
-    if (err instanceof GymExitSignal) {
-      return { ok: err.code === 0, exitCode: err.code, stdout, stderr };
-    }
-    const message = err instanceof Error ? err.message : String(err);
-    return { ok: false, exitCode: 1, stdout, stderr: stderr ? `${stderr}\n${message}` : message };
-  } finally {
-    (globalThis as unknown as { process: unknown }).process = prevProcess;
-  }
-}
-
-function buildRunnerFromTs(tsSource: string): (proc: unknown) => string | undefined {
-  const runner = createRunnableMain(tsSource);
-  return (proc: unknown) => runner(proc);
-}
-
-export function verifyGymCorpus(tsCompiler?: CompilerBuild): Readonly<{
+export async function verifyGymCorpus(): Promise<Readonly<{
   exerciseCount: number;
   drillCount: number;
   kataCount: number;
   caseCount: number;
-  compiledSolutions: ReadonlyMap<string, Readonly<{ starterSource: string; solutionSource: string; solutionTs: string }>>;
-}> {
-  const compiler = tsCompiler ?? buildTsCompiler();
+  compiledSolutions: ReadonlyMap<string, Readonly<{ starterSource: string; solutionSource: string }>>;
+}>> {
   const catalogPath = join(rootDir, 'language', 'gym', 'catalog.json');
   const catalogRaw = readFileSync(catalogPath, 'utf8');
   const catalog = JSON.parse(catalogRaw) as GymCatalog;
 
   let gymCacheFile: string | undefined;
   if (process.env['LITE_SITE_NO_CACHE'] !== '1') {
-    const h = createHash('sha256').update('gym-v1\0').update(readFileSync(compiler.path)).update('\0').update(catalogRaw);
+    const h = createHash('sha256').update('gym-v2-wasm\0').update(getCompilerWasmSha256()).update('\0').update(catalogRaw);
     let allExist = true;
     for (const ex of catalog.exercises) {
       for (const rel of [ex.promptFile, ex.starterFile, ex.solutionFile, ...ex.relatedDocs]) {
@@ -142,7 +76,7 @@ export function verifyGymCorpus(tsCompiler?: CompilerBuild): Readonly<{
             drillCount: number;
             kataCount: number;
             caseCount: number;
-            entries: [string, { starterSource: string; solutionSource: string; solutionTs: string }][];
+            entries: [string, { starterSource: string; solutionSource: string }][];
           };
           return {
             exerciseCount: cached.exerciseCount,
@@ -158,7 +92,7 @@ export function verifyGymCorpus(tsCompiler?: CompilerBuild): Readonly<{
     }
   }
   const failures: string[] = [];
-  const compiledSolutions = new Map<string, Readonly<{ starterSource: string; solutionSource: string; solutionTs: string }>>();
+  const compiledSolutions = new Map<string, Readonly<{ starterSource: string; solutionSource: string }>>();
 
   let drillCount = 0;
   let kataCount = 0;
@@ -186,38 +120,39 @@ export function verifyGymCorpus(tsCompiler?: CompilerBuild): Readonly<{
     const allCases = [...ex.visibleCases, ...ex.hiddenCases];
     caseCount += allCases.length;
 
-    const solCompile = compileBuiltCompiler(compiler, { text: solutionSource, name: ex.solutionFile, cwd: rootDir });
-    if (solCompile.status !== 0) {
-      failures.push(`${ex.id} solution compile failed:\n${solCompile.stderr.toString('utf8')}`);
+    const solCompile = await compileLiteWithWasm({ source: solutionSource, file: ex.solutionFile, emit: 'wasm' });
+    if (!solCompile.ok || !solCompile.bytes) {
+      failures.push(`${ex.id} solution compile failed:\n${solCompile.stderr}`);
       continue;
     }
-    const solutionTs = solCompile.stdout.toString('utf8');
-    compiledSolutions.set(ex.id, { starterSource, solutionSource, solutionTs });
+    compiledSolutions.set(ex.id, { starterSource, solutionSource });
 
-    const solRunner = buildRunnerFromTs(solutionTs);
     for (const tc of allCases) {
-      const res = runStrippedGymJs(solRunner, tc.args, tc.stdin);
+      const res = await runLiteWasm(solCompile.bytes, { entry: '_start', stdin: tc.stdin, args: tc.args });
       if (!res.ok || res.exitCode !== 0 || res.stdout !== tc.expectedStdout) {
         failures.push(
-          `${ex.id} solution failed case "${tc.name}": exit=${String(res.exitCode)} expected=${JSON.stringify(tc.expectedStdout)} actual=${JSON.stringify(res.stdout)} stderr=${JSON.stringify(res.stderr)}`,
+          `${ex.id} solution failed case "${tc.name}": exit=${String(res.exitCode)} expected=${JSON.stringify(tc.expectedStdout)} actual=${JSON.stringify(res.stdout)} stderr=${JSON.stringify(res.error || res.stderr)}`,
         );
       }
     }
 
-    const starterCompile = compileBuiltCompiler(compiler, { text: starterSource, name: ex.starterFile, cwd: rootDir });
+    const starterCompile = await compileLiteWithWasm({ source: starterSource, file: ex.starterFile, emit: 'wasm' });
     if (ex.expectedStarterFailure === 'compile-error') {
-      if (starterCompile.status === 0) {
+      if (starterCompile.ok) {
         failures.push(`${ex.id} starter was expected to fail compilation, but succeeded`);
       }
     } else {
-      if (starterCompile.status !== 0) {
-        failures.push(`${ex.id} starter was expected to compile with wrong-output, but failed compilation:\n${starterCompile.stderr.toString('utf8')}`);
+      if (!starterCompile.ok || !starterCompile.bytes) {
+        failures.push(`${ex.id} starter was expected to compile with wrong-output, but failed compilation:\n${starterCompile.stderr}`);
       } else {
-        const starterRunner = buildRunnerFromTs(starterCompile.stdout.toString('utf8'));
-        const anyFail = allCases.some((tc) => {
-          const res = runStrippedGymJs(starterRunner, tc.args, tc.stdin);
-          return !res.ok || res.exitCode !== 0 || res.stdout !== tc.expectedStdout;
-        });
+        let anyFail = false;
+        for (const tc of allCases) {
+          const res = await runLiteWasm(starterCompile.bytes, { entry: '_start', stdin: tc.stdin, args: tc.args });
+          if (!res.ok || res.exitCode !== 0 || res.stdout !== tc.expectedStdout) {
+            anyFail = true;
+            break;
+          }
+        }
         if (!anyFail) {
           failures.push(`${ex.id} starter passed all cases unexpectedly (expected wrong-output)`);
         }
@@ -250,8 +185,8 @@ export function verifyGymCorpus(tsCompiler?: CompilerBuild): Readonly<{
 }
 
 if (import.meta.main) {
-  const result = verifyGymCorpus();
+  const result = await verifyGymCorpus();
   console.log(
-    `Verified ${String(result.exerciseCount)} Gym exercises (${String(result.drillCount)} drills, ${String(result.kataCount)} katas, ${String(result.caseCount)} cases).`,
+    `Verified Gym corpus: ${String(result.exerciseCount)} exercises (${String(result.drillCount)} drills, ${String(result.kataCount)} katas, ${String(result.caseCount)} test cases)`,
   );
 }

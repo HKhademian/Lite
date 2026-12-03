@@ -78,8 +78,8 @@ export interface GeneratedToolbarOptions extends CodeModeBarOptions {
 }
 
 const DEFAULT_GENERATED_TARGETS: readonly Readonly<GeneratedTargetOption>[] = [
-  { id: 'ts', label: 'TS', title: 'Generated TypeScript' },
-  { id: 'c', label: 'C', title: 'Generated C' },
+  { id: 'wat', label: 'WAT', title: 'Generated WebAssembly Text' },
+  { id: 'c', label: 'C', title: 'Generated C11' },
 ];
 
 /** Renders the Program / Portable / Full toggle bar shared by Play, Learn, and Gym. */

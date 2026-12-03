@@ -227,6 +227,80 @@ export function highlightTs(source: string): string {
   return highlightCode(source, tsKeywords, new Set(['bigint', 'boolean', 'number', 'string', 'void', 'never', 'unknown']));
 }
 
+const watKeywords = new Set([
+  'module', 'type', 'func', 'param', 'result', 'import', 'export', 'table', 'memory',
+  'global', 'mut', 'local', 'data', 'elem', 'start', 'block', 'loop', 'if', 'then',
+  'else', 'end', 'br', 'br_if', 'br_table', 'call', 'call_indirect', 'return',
+  'drop', 'select', 'unreachable', 'nop', 'funcref',
+]);
+
+const watTypes = new Set(['i32', 'i64', 'f32', 'f64', 'v128']);
+
 export function highlightC(source: string): string {
   return highlightCode(source, cKeywords, cTypes);
+}
+
+export function highlightWat(source: string): string {
+  const out: string[] = [];
+  let i = 0;
+  const n = source.length;
+  while (i < n) {
+    const ch = source[i]!;
+    if (ch === ';' && source[i + 1] === ';') {
+      const end = source.indexOf('\n', i + 2);
+      const slice = end === -1 ? source.slice(i) : source.slice(i, end);
+      out.push(`<span class="tok-comment">${escapeHtml(slice)}</span>`);
+      i += slice.length;
+      continue;
+    }
+    if (ch === '(' && source[i + 1] === ';') {
+      const end = source.indexOf(';)', i + 2);
+      const slice = end === -1 ? source.slice(i) : source.slice(i, end + 2);
+      out.push(`<span class="tok-comment">${escapeHtml(slice)}</span>`);
+      i += slice.length;
+      continue;
+    }
+    if (ch === '"') {
+      let j = i + 1;
+      while (j < n) {
+        if (source[j] === '\\') { j += 2; continue; }
+        if (source[j] === '"') { j += 1; break; }
+        j += 1;
+      }
+      out.push(`<span class="tok-string">${escapeHtml(source.slice(i, j))}</span>`);
+      i = j;
+      continue;
+    }
+    if (ch === '$') {
+      let j = i + 1;
+      while (j < n && /[A-Za-z0-9_$.#-]/.test(source[j]!)) j += 1;
+      out.push(`<span class="tok-type">${escapeHtml(source.slice(i, j))}</span>`);
+      i = j;
+      continue;
+    }
+    if ((ch >= '0' && ch <= '9') || (ch === '-' && i + 1 < n && source[i + 1]! >= '0' && source[i + 1]! <= '9')) {
+      let j = i + 1;
+      while (j < n && /[0-9_a-fA-FxX.]/.test(source[j]!)) j += 1;
+      out.push(`<span class="tok-number">${escapeHtml(source.slice(i, j))}</span>`);
+      i = j;
+      continue;
+    }
+    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_') {
+      let j = i + 1;
+      while (j < n && /[A-Za-z0-9_.]/.test(source[j]!)) j += 1;
+      const word = source.slice(i, j);
+      if (watKeywords.has(word)) {
+        out.push(`<span class="tok-keyword">${escapeHtml(word)}</span>`);
+      } else if (watTypes.has(word)) {
+        out.push(`<span class="tok-type">${escapeHtml(word)}</span>`);
+      } else {
+        out.push(escapeHtml(word));
+      }
+      i = j;
+      continue;
+    }
+    out.push(escapeHtml(ch));
+    i += 1;
+  }
+  return out.join('');
 }

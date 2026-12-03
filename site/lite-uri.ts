@@ -1162,7 +1162,6 @@ export function validateBuiltSiteReferences(siteDir: string): SiteReferenceRepor
   const result = spawnTool('site-validate', [siteDir], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
-    target: 'ts',
   });
   if (result.error) throw result.error;
   if (result.status !== 0 || result.signal !== null) {

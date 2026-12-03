@@ -6,10 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { formatCodeView } from './code-view.ts';
 import { heroSample, sampleGroups, showcaseSamples } from './groups.ts';
 import { verifyGymCorpus } from './gym-verify.ts';
-import { highlightLite } from './highlight.ts';
+import { highlightLite, highlightWat } from './highlight.ts';
 import { playGroups, playSamples } from './play-samples.ts';
 import { deriveLibraryTags } from './playground-library.ts';
-import { stripLiteTs } from './strip-ts.ts';
+import { compileLiteWithWasm, runLiteWasm } from './v2-compile.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -23,39 +23,29 @@ function listSampleFiles(dir: string): string[] {
   return out;
 }
 
-test('stripLiteTs strips definite assignments, generic helpers, and as casts for runnable JS', () => {
-  const routedSource = [
-    'const points = ["a", "b", "c"];',
-    'const pair = [10n, 20n];',
-    'const idx = 1;',
-    'const lite_res = (() => {',
-    '  let lite$slot_0!: bigint;',
-    '  let lite$slot_1!: bigint;',
-    '  lite$slot_1 = 20n;',
-    '  lite$slot_0 = 10n;',
-    '  return (pair)[0]! - lite$slot_1 + (lite$slot_0 - 10n);',
-    '})();',
-    'function lite$listPopFront<T>(items: T[], at: number): T {',
-    '  if (items.length === 0) throw new Error(String(at));',
-    '  return items.shift() as T;',
-    '}',
-    'function pickPoint(): string {',
-    '  return points[idx]!;',
-    '}',
-    'return { res: lite_res, first: lite$listPopFront<string>(["first", "second"], 0), point: pickPoint() };',
-  ].join('\n');
+test('highlightWat, formatCodeView(wat), compileLiteWithWasm, and runLiteWasm work end-to-end', async () => {
+  const src = 'io := import "core/io";\nname := io.inputLine().trim();\nio.outputLine("hi " + name);\n';
+  const [wasmRes, watRes, cRes] = await Promise.all([
+    compileLiteWithWasm({ source: src, file: 'greet.lts', emit: 'wasm' }),
+    compileLiteWithWasm({ source: src, file: 'greet.lts', emit: 'wat' }),
+    compileLiteWithWasm({ source: src, file: 'greet.lts', emit: 'c' }),
+  ]);
+  assert.equal(wasmRes.ok, true, wasmRes.stderr);
+  assert(wasmRes.bytes && wasmRes.bytes.length > 0);
+  assert.equal(watRes.ok, true, watRes.stderr);
+  assert(watRes.text.includes('(module'));
+  assert.equal(cRes.ok, true, cRes.stderr);
+  assert(cRes.text.includes('int main('));
 
-  const stripped = stripLiteTs(routedSource);
-  assert(!stripped.includes('!:'));
-  assert(!stripped.includes(']!'));
-  assert(!stripped.includes('<T>'));
-  assert(!stripped.includes('<string>'));
-  assert(!stripped.includes(' as T'));
+  const watHtml = highlightWat(watRes.text);
+  assert(watHtml.includes('<span class="tok-keyword">module</span>'));
+  const watProgram = formatCodeView(watRes.text, 'wat', 'program');
+  assert(watProgram.includes('(func'));
 
-  const result = (new Function(stripped) as () => { res: bigint; first: string; point: string })();
-  assert.equal(result.res, -10n);
-  assert.equal(result.first, 'first');
-  assert.equal(result.point, 'b');
+  const run = await runLiteWasm(wasmRes.bytes, { stdin: 'Lite\n' });
+  assert.equal(run.ok, true, run.error);
+  assert.equal(run.exitCode, 0);
+  assert.equal(run.stdout, 'hi Lite\n');
 });
 
 test('highlightLite highlights newer built-in types and operators', () => {
@@ -172,69 +162,8 @@ test('all site showcase and play sample sources live outside site/ and match sam
   }
 });
 
-test('stripLiteTs strips anonymous function parameter and return types', () => {
-  const src = 'const lite_steps = [(function (lite_x: bigint, lite_y: string): bigint { return lite_x + 1n; })];';
-  const stripped = stripLiteTs(src);
-  assert(!stripped.includes(': bigint'), stripped);
-  assert(!stripped.includes(': string'), stripped);
-  const fn = new Function(`${stripped}\nreturn lite_steps[0](4n, "a");`) as () => bigint;
-  assert.equal(fn(), 5n);
-});
-
-test('stripLiteTs strips Map<K, V> generic args and non-null assertions before closing braces', () => {
-  const src = [
-    'const lite$scores: Map<string, bigint> = new Map<string, bigint>();',
-    'lite$scores.set("a", 7n);',
-    'const lite$res = ((lite$m: Map<string, bigint>, lite$k: string): { found: boolean; value: bigint } => lite$m.has(lite$k) ? { found: true, value: lite$m.get(lite$k)! } : { found: false, value: 0n })(lite$scores, "a");',
-    'return lite$res;',
-  ].join('\n');
-  const stripped = stripLiteTs(src);
-  assert(!stripped.includes('get(lite$k)!'), stripped);
-  const res = (new Function(stripped) as () => { found: boolean; value: bigint })();
-  assert.deepEqual(res, { found: true, value: 7n });
-});
-
-test('stripLiteTs strips comma-separated typed declarators in for headers and let lists', () => {
-  const src = [
-    'let lite_sum: bigint = 0n;',
-    'for (let i: bigint = 1n, _end: bigint = 5n; i <= _end; i += 1n) {',
-    '  lite_sum += i;',
-    '}',
-    'const pair = { left: 2n, right: 3n }, extra: bigint = 4n;',
-    'return lite_sum + pair.left + pair.right + extra;',
-  ].join('\n');
-  const stripped = stripLiteTs(src);
-  assert(!stripped.includes(': bigint'), stripped);
-  const res = (new Function(stripped) as () => bigint)();
-  assert.equal(res, 24n);
-});
-
-test('stripLiteTs strips typed get/set accessors in live mut-record boxes', () => {
-  const src = [
-    'let lite_board: { cell: { step: bigint } } = { cell: { step: 4n } };',
-    'const lite$mb_recv: { v: { step: bigint } } = {',
-    '  get v(): { step: bigint } { return (lite_board).cell; },',
-    '  set v(lite$nv: { step: bigint }) { lite_board = { ...(lite_board), cell: lite$nv }; }',
-    '};',
-    'try {',
-    '  lite$mb_recv.v = { ...(lite$mb_recv.v), step: lite$mb_recv.v.step + 1n };',
-    '  throw new Error("boom");',
-    '} catch {',
-    '} finally {',
-    '}',
-    'return lite_board.cell.step;',
-  ].join('\n');
-  const stripped = stripLiteTs(src);
-  assert(!stripped.includes(': bigint'), stripped);
-  assert(!stripped.includes(': { v:'), stripped);
-  assert(stripped.includes('get v() {'), stripped);
-  assert(stripped.includes('set v(lite$nv) {'), stripped);
-  const res = (new Function(stripped) as () => bigint)();
-  assert.equal(res, 5n);
-});
-
-test('verifyGymCorpus compiles and executes all 64 Gym starters and solutions', () => {
-  const result = verifyGymCorpus();
+test('verifyGymCorpus compiles and executes all 64 Gym starters and solutions', async () => {
+  const result = await verifyGymCorpus();
   assert.equal(result.exerciseCount, 64);
   assert.equal(result.drillCount, 31);
   assert.equal(result.kataCount, 33);
@@ -477,37 +406,20 @@ test('language/learn/catalog.json and language/gym/catalog.json satisfy their sc
   }
 });
 
-test('stripLiteTs strips generator function* headers and returns and as-const before closing braces', () => {
-  const src = 'function* lite$sliceIter<T>(s: { readonly data: T[]; readonly off: number }): IterableIterator<T> { yield s.data[s.off]!; }\nconst tag = { _r: 1, _e: { _t: 0 as const } };\nreturn [Array.from(lite$sliceIter({ data: [7n, 8n], off: 1 })), tag._e._t];';
-  const stripped = stripLiteTs(src);
-  assert(!stripped.includes('IterableIterator'));
-  assert(!stripped.includes(': { readonly'));
-  assert(!stripped.includes('as const'));
-  const res = (new Function(stripped) as () => [bigint[], number])();
-  assert.deepEqual(res, [[8n], 0]);
-});
-
-test('stripLiteTs, highlightLite, formatCodeView, and deriveLibraryTags support Unicode identifiers and keywords', () => {
-  const emittedTs = [
-    'type کتاب = { readonly عنوان: string; readonly صفحه: bigint; };',
-    'function liteFn_توضیح(مورد: کتاب): string {',
-    '  return مورد.عنوان;',
-    '}',
-    'let lite_مجموع: bigint = 0n;',
-    'void lite_مجموع;',
-    'const lite_قفسه: کتاب[] = [{ عنوان: "الگوریتم", صفحه: 240n }];',
-    'const first: کتاب = lite_قفسه[0]!;',
-    'lite_مجموع = first!.صفحه;',
-    'return { مجموع: lite_مجموع, خلاصه: liteFn_توضیح(first) };',
+test('compileLiteWithWasm, highlightLite, formatCodeView, and deriveLibraryTags support Unicode identifiers and keywords', async () => {
+  const unicodeSource = [
+    'io := import "core/io";',
+    'کتاب := record { عنوان: String; صفحه: Int; };',
+    'توضیح := fn(مورد: کتاب): String { مورد.عنوان };',
+    'قفسه := [کتاب { عنوان = "الگوریتم", صفحه = 240 }];',
+    'مورد := قفسه[0];',
+    'io.outputLine(مورد.صفحه, توضیح(مورد));',
   ].join('\n');
-  const stripped = stripLiteTs(emittedTs);
-  assert(!stripped.includes('type کتاب'));
-  assert(!stripped.includes(': string'));
-  assert(!stripped.includes(': کتاب'));
-  assert(!stripped.includes(': bigint'));
-  assert(!stripped.includes('first!'));
-  const execRes = (new Function(stripped) as () => { مجموع: bigint; خلاصه: string })();
-  assert.deepEqual(execRes, { مجموع: 240n, خلاصه: 'الگوریتم' });
+  const compiled = await compileLiteWithWasm({ source: unicodeSource, file: 'unicode.lts', emit: 'wasm' });
+  assert.equal(compiled.ok, true, compiled.stderr);
+  const execRes = await runLiteWasm(compiled.bytes!, {});
+  assert.equal(execRes.ok, true, execRes.error);
+  assert.equal(execRes.stdout, '240 الگوریتم\n');
 
   const liteHtml = highlightLite('@حلقه loop قفسه as مورد { break @حلقه; }\nHdr := record #packed { x: Byte; };');
   assert(liteHtml.includes('<span class="tok-keyword">@حلقه</span>'));

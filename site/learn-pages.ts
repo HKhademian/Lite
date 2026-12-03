@@ -1,21 +1,19 @@
 /** Generates `/learn/` interactive ability curriculum, project tutorials, and live lesson runner pages via `tools/src/site-learn.lts`. */
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { compileBuiltCompiler, spawnTool, type CompilerBuild } from '../igniter/artifacts.ts';
+import { spawnTool } from '../igniter/artifacts.ts';
 import { renderDocuments, type ModuleApiDoc, type RenderedDocument } from './docs-client.ts';
-import { captureCanvasPreview } from './canvas-preview.ts';
+import { captureCanvasPreviewFromWasm } from './canvas-preview.ts';
 import { renderPage, rootDir, type SourceRevision } from './chrome.ts';
 import { buildDocOutMap, postprocessMarkdownHtml } from './docs-pages.ts';
 import type { ShowcaseSample } from './groups.ts';
 import { highlightLite } from './highlight.ts';
 import { renderAcademyCrosslinks, type LiteAcademyGraph } from './lite-uri.ts';
-import { appendPlayKeepalive, stripPlayKeepaliveTs } from './play-keepalive.ts';
 import type { PlaySample } from './play-samples.ts';
 import type { SearchEntry } from './search.ts';
 import { renderCodeEditorBlock, renderCodeModeBar, renderSplitHandle } from './ui-blocks.ts';
+import { compileLiteWithWasm, getCompilerWasmSha256, runLiteWasm } from './v2-compile.ts';
 
 export type LearnHelperModule = Readonly<{
   spec: string;
@@ -61,23 +59,22 @@ export type LearnBuildOutput = Readonly<{
   tutorialCount: number;
 }>;
 
-function compileAndRunLessonSource(
+async function compileAndRunLessonSource(
   lesson: LearnLessonSpec,
-  tsCompiler: CompilerBuild,
-): Readonly<{
+): Promise<Readonly<{
   source: string;
-  generatedTs: string;
+  generatedWat: string;
   output: string;
   previewSvg?: string;
   extraModules: Readonly<Record<string, Readonly<{ path: string; display: string; identity: string; text: string }>>>;
-}> {
+}>> {
   const fullPath = resolve(rootDir, lesson.sourceFile);
   const source = readFileSync(fullPath, 'utf8');
   let cacheFile: string | undefined;
   if (process.env['LITE_SITE_NO_CACHE'] !== '1') {
     const hasher = createHash('sha256')
-      .update('site-learn-v1\0')
-      .update(tsCompiler.artifactSha256)
+      .update('site-learn-v2-wasm\0')
+      .update(getCompilerWasmSha256())
       .update('\0')
       .update(lesson.sourceFile)
       .update('\0')
@@ -100,24 +97,6 @@ function compileAndRunLessonSource(
       }
     }
   }
-  const keepalive = appendPlayKeepalive(source);
-  let compiled = compileBuiltCompiler(tsCompiler, {
-    text: keepalive ?? source,
-    name: lesson.sourceFile,
-    cwd: rootDir,
-  });
-  let generatedTs: string;
-  if (keepalive !== null && compiled.status === 0) {
-    generatedTs = stripPlayKeepaliveTs(compiled.stdout.toString('utf8'));
-  } else {
-    if (keepalive !== null) {
-      compiled = compileBuiltCompiler(tsCompiler, { text: source, name: lesson.sourceFile, cwd: rootDir });
-    }
-    if (compiled.status !== 0) {
-      throw new Error(`failed to compile learn source ${lesson.sourceFile}:\n${compiled.stderr.toString('utf8')}`);
-    }
-    generatedTs = compiled.stdout.toString('utf8');
-  }
 
   const extraModules: Record<string, Readonly<{ path: string; display: string; identity: string; text: string }>> = {};
   for (const hm of lesson.helperModules) {
@@ -130,39 +109,38 @@ function compileAndRunLessonSource(
     };
   }
 
-  const scratch = mkdtempSync(join(tmpdir(), 'lite-learn-sample-'));
-  let output = '';
-  try {
-    const artifact = join(scratch, 'lesson.ts');
-    const runner = join(scratch, 'runner.ts');
-    writeFileSync(artifact, generatedTs);
-    writeFileSync(runner, [
-      "import { writeSync } from 'node:fs';",
-      "import { main } from './lesson.ts';",
-      'process.argv = [process.execPath, process.argv[1]!, ...process.argv.slice(2)];',
-      "const out = main((text: string): void => { writeSync(1, text); });",
-      "if (typeof out === 'string' && out.length > 0) writeSync(1, out);",
-    ].join('\n') + '\n');
-    const run = spawnSync(process.execPath, [runner, ...lesson.args], {
-      cwd: rootDir,
-      input: lesson.stdin,
-      encoding: 'utf8',
-      timeout: 30_000,
-    });
-    if (run.error !== undefined) throw run.error;
-    if (run.status !== 0) {
-      throw new Error(`learn source ${lesson.sourceFile} exited ${String(run.status)}:\n${run.stderr}`);
-    }
-    output = run.stdout;
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
+  const compiledWasm = await compileLiteWithWasm({
+    source,
+    file: lesson.sourceFile,
+    emit: 'wasm',
+    extraModules,
+  });
+  if (!compiledWasm.ok || !compiledWasm.bytes) {
+    throw new Error(`failed to compile learn source ${lesson.sourceFile}:\n${compiledWasm.stderr}`);
+  }
+  const compiledWat = await compileLiteWithWasm({
+    source,
+    file: lesson.sourceFile,
+    emit: 'wat',
+    extraModules,
+  });
+  const generatedWat = compiledWat.ok ? compiledWat.text : '';
+
+  const run = await runLiteWasm(compiledWasm.bytes, {
+    entry: '_start',
+    stdin: lesson.stdin,
+    args: lesson.args,
+    env: { LITE_CANVAS_HEADLESS: '1' },
+  });
+  if (!run.ok || run.exitCode !== 0) {
+    throw new Error(`learn source ${lesson.sourceFile} exited ${String(run.exitCode)}:\n${run.error || run.stderr}`);
   }
 
-  const previewSvg = captureCanvasPreview(generatedTs, lesson.title);
+  const previewSvg = await captureCanvasPreviewFromWasm(compiledWasm.bytes, lesson.title);
   const result = {
     source,
-    generatedTs,
-    output,
+    generatedWat,
+    output: run.stdout,
     ...(previewSvg !== undefined ? { previewSvg } : {}),
     extraModules,
   };
@@ -173,9 +151,8 @@ function compileAndRunLessonSource(
   return result;
 }
 
-/** Builds `/learn/` index, 23 lesson/tutorial pages, JSON payloads, and search entries. */
-export function buildLearnSection(options: Readonly<{
-  tsCompiler: CompilerBuild;
+/** Builds `/learn/` index, 32 lesson/tutorial pages, JSON payloads, and search entries. */
+export async function buildLearnSection(options: Readonly<{
   modules: readonly ModuleApiDoc[];
   showcaseSamples: readonly ShowcaseSample[];
   playSamples: readonly PlaySample[];
@@ -183,8 +160,8 @@ export function buildLearnSection(options: Readonly<{
   rev: SourceRevision;
   lightSwitchShine: boolean;
   graph?: LiteAcademyGraph;
-}>): LearnBuildOutput {
-  const { tsCompiler, modules, showcaseSamples, playSamples, repoUrl, rev, lightSwitchShine, graph } = options;
+}>): Promise<LearnBuildOutput> {
+  const { modules, showcaseSamples, playSamples, repoUrl, rev, lightSwitchShine, graph } = options;
   const catalogPath = join(rootDir, 'language', 'learn', 'catalog.json');
   const catalog = JSON.parse(readFileSync(catalogPath, 'utf8')) as LearnCatalog;
 
@@ -206,7 +183,8 @@ export function buildLearnSection(options: Readonly<{
   const renderedGuides = renderDocuments(allLessons.map((item) => item.lesson.guideFile), rootDir);
   const guideByPath = new Map<string, RenderedDocument>(renderedGuides.map((d) => [d.path, d]));
 
-  const itemsPayload = allLessons.map(({ track, lesson }) => {
+  const itemsPayload = [];
+  for (const { track, lesson } of allLessons) {
     const outPath = `learn/${track.id}/${lesson.slug}.html`;
     const rendered = guideByPath.get(lesson.guideFile);
     if (rendered === undefined) {
@@ -223,7 +201,7 @@ export function buildLearnSection(options: Readonly<{
       repoUrl,
       ...(graph !== undefined ? { graph, fromUri } : {}),
     });
-    const compiled = compileAndRunLessonSource(lesson, tsCompiler);
+    const compiled = await compileAndRunLessonSource(lesson);
     const sourceHtml = highlightLite(compiled.source.trimEnd());
     const builtinPlayHref = graph
       ? graph.resolveUri(`lite://play/piece/${lesson.slug}`, outPath).href
@@ -243,7 +221,7 @@ export function buildLearnSection(options: Readonly<{
           ],
         })
       : '';
-    return {
+    itemsPayload.push({
       id: lesson.id,
       slug: lesson.slug,
       trackId: track.id,
@@ -256,7 +234,7 @@ export function buildLearnSection(options: Readonly<{
       guideHtml,
       source: compiled.source,
       sourceHtml,
-      generatedTs: compiled.generatedTs,
+      generatedWat: compiled.generatedWat,
       output: compiled.output,
       previewSvg: compiled.previewSvg ?? '',
       builtinPlayHref,
@@ -283,8 +261,8 @@ export function buildLearnSection(options: Readonly<{
       helperSpecs: lesson.helperModules.map((h) => h.spec),
       teaches: lesson.teaches,
       extraModules: compiled.extraModules,
-    };
-  });
+    });
+  }
 
   const tracksPayload = sortedTracks.map((track) => ({
     id: track.id,

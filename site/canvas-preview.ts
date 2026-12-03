@@ -1,7 +1,7 @@
-/** Renders initial Play Canvas or Surface frames from compiled Lite TypeScript into inline preview SVGs. */
+/** Renders initial Play Canvas or Surface frames from compiled Direct `.wasm` into inline preview SVGs. */
 import { deflateSync } from 'node:zlib';
 import { escapeHtml } from './highlight.ts';
-import { createRunnableMain, type PlayCapabilities } from './play-runtime.ts';
+import { runLiteWasm } from './v2-compile.ts';
 
 function decodeArgb(packed: bigint): Readonly<{ fill: string; alphaAttr: string }> {
   const value = Number(packed & 0xffffffffn);
@@ -92,101 +92,56 @@ function encodeRgbaPngBase64(width: number, height: number, pixels: Uint8Array):
   return Buffer.from(png).toString('base64');
 }
 
-function captureSurfacePreview(generatedTs: string, title: string): string | undefined {
-  const runMain = createRunnableMain(generatedTs);
-  let captured: { width: number; height: number; pixels: Uint8Array } | null = null;
-  const g = globalThis as unknown as { process: unknown; __liteSurfaceHost?: unknown };
-  const prevProcess = g.process;
-  const prevHost = g.__liteSurfaceHost;
-  const stubProcess = {
-    argv: ['node', 'preview.js'],
-    env: {},
-    exit: () => { throw new Error('unexpected exit'); },
-    getBuiltinModule: () => ({ readSync: () => 0, writeSync: (_fd: number, text: string) => text.length }),
-  };
-  g.process = stubProcess;
-  g.__liteSurfaceHost = {
-    open(_id: number, _title: string, _w: number, _h: number, _state: unknown): void {},
-    poll(_id: number, _state: unknown): void {},
-    present(_id: number, state: { w: number; h: number; pixels: Uint8Array }): void {
-      if (state.w > 0 && state.h > 0 && state.pixels) {
-        captured = { width: state.w, height: state.h, pixels: new Uint8Array(state.pixels) };
-      }
-    },
-    close(): void {},
-    playTone(): void {},
-    resize(_id: number, _w: number, _h: number, state: { w: number; h: number; pixels: Uint8Array }): void {
-      if (state.w > 0 && state.h > 0 && state.pixels) {
-        captured = { width: state.w, height: state.h, pixels: new Uint8Array(state.pixels) };
-      }
-    },
-    run(
-      _surf: unknown,
-      state: { w: number; h: number; pixels: Uint8Array; open: boolean; pendingDeltaMs: number },
-      onFrame: (inp: unknown) => boolean,
-      api: { poll: () => unknown; present: () => void; close: () => void },
-    ): boolean {
-      state.pendingDeltaMs = 16;
-      const keepGoing = Boolean(onFrame(api.poll()));
-      if (keepGoing && state.open) {
-        state.pendingDeltaMs = 16;
-        onFrame(api.poll());
-      }
-      api.present();
-      state.open = false;
-      api.close();
-      return true;
-    },
-  };
-  try {
-    runMain(stubProcess, () => {});
-    if (!captured) return undefined;
-    const cap = captured as { width: number; height: number; pixels: Uint8Array };
-    const b64 = encodeRgbaPngBase64(cap.width, cap.height, cap.pixels);
-    return `<div class="play-preview"><svg class="play-preview-svg" viewBox="0 0 ${String(cap.width)} ${String(cap.height)}" role="img" aria-label="Initial frame preview for ${escapeHtml(title)}"><image href="data:image/png;base64,${b64}" width="${String(cap.width)}" height="${String(cap.height)}"/></svg></div>`;
-  } finally {
-    g.__liteSurfaceHost = prevHost;
-    g.process = prevProcess;
-  }
-}
+/** Executes the initial Play Canvas or Surface setup of a compiled Direct `.wasm` module and returns an inline preview SVG. */
+export async function captureCanvasPreviewFromWasm(wasmBytes: Uint8Array, title: string): Promise<string | undefined> {
+  const session = await runLiteWasm(wasmBytes, { entry: '_start', interactiveSurface: true });
+  if (!session.ok) return undefined;
 
-/** Executes the static/init canvas setup of a compiled Lite program and returns an SVG preview if `gfx/canvas` or `gfx/surface` is present. */
-export function captureCanvasPreview(generatedTs: string, title: string): string | undefined {
-  if (!generatedTs.includes('lite$playContract')) {
-    if (generatedTs.includes('lite$extraCanvasOpen') && generatedTs.includes('lite$extraCanvasRun')) {
-      return captureSurfacePreview(generatedTs, title);
+  if (session.play) {
+    const initial = session.play.frame();
+    if (Array.isArray(initial.ops) || Array.isArray(initial.pixels)) {
+      const ops = (initial.ops ?? []).map((v) => BigInt(Math.trunc(Number(v))));
+      const svg = renderOpsSvg(Number(initial.width), Number(initial.height), ops, title);
+      if (svg) {
+        session.play.stop();
+        return `<div class="play-preview">${svg}</div>`;
+      }
+      if (Array.isArray(initial.pixels) && initial.pixels.length > 0 && initial.width > 0 && initial.height > 0) {
+        const w = Number(initial.width), h = Number(initial.height);
+        const rgba = new Uint8Array(w * h * 4);
+        const count = Math.min(initial.pixels.length, w * h);
+        for (let i = 0; i < count; i += 1) {
+          const c = Number(initial.pixels[i]) >>> 0;
+          const off = i * 4;
+          rgba[off] = (c >>> 16) & 255;
+          rgba[off + 1] = (c >>> 8) & 255;
+          rgba[off + 2] = c & 255;
+          rgba[off + 3] = (c >>> 24) & 255;
+        }
+        session.play.stop();
+        const b64 = encodeRgbaPngBase64(w, h, rgba);
+        return `<div class="play-preview"><svg class="play-preview-svg" viewBox="0 0 ${String(w)} ${String(h)}" role="img" aria-label="Initial frame preview for ${escapeHtml(title)}"><image href="data:image/png;base64,${b64}" width="${String(w)}" height="${String(h)}"/></svg></div>`;
+      }
+      session.play.stop();
+      return undefined;
     }
-    return undefined;
+    if (initial.playing) {
+      session.play.update(0.016);
+      const stepped = session.play.frame();
+      if (stepped.playing) session.play.update(0.016);
+    }
+    const finalFrame = session.play.frame();
+    session.play.stop();
+    if (finalFrame.rgba && finalFrame.width > 0 && finalFrame.height > 0) {
+      const b64 = encodeRgbaPngBase64(finalFrame.width, finalFrame.height, finalFrame.rgba);
+      return `<div class="play-preview"><svg class="play-preview-svg" viewBox="0 0 ${String(finalFrame.width)} ${String(finalFrame.height)}" role="img" aria-label="Initial frame preview for ${escapeHtml(title)}"><image href="data:image/png;base64,${b64}" width="${String(finalFrame.width)}" height="${String(finalFrame.height)}"/></svg></div>`;
+    }
   }
 
-  const runMain = createRunnableMain(generatedTs);
-  const g = globalThis as unknown as { process: unknown; __litePlayContract?: unknown };
-  const prevProcess = g.process;
-  const prevContract = g.__litePlayContract;
-  let canvasCap: PlayCapabilities['canvas'] = null;
-  const stubProcess = {
-    argv: ['node', 'preview.js'],
-    exit: () => { throw new Error('unexpected exit'); },
-    getBuiltinModule: () => ({ readSync: () => 0, writeSync: (_fd: number, text: string) => text.length }),
-  };
-  try {
-    g.process = stubProcess;
-    g.__litePlayContract = {
-      register(rawCaps: unknown): void {
-        const caps = (rawCaps ?? {}) as PlayCapabilities;
-        canvasCap = caps.canvas ?? null;
-      },
-    };
-    runMain(stubProcess, () => {});
-    if (!canvasCap) return undefined;
-    canvasCap.callbacks?.init?.();
-    const snap = canvasCap.snapshot();
-    const ops = canvasCap.takeOps() as readonly bigint[];
-    const svg = renderOpsSvg(Number(snap.width), Number(snap.height), ops, title);
-    if (!svg) return undefined;
-    return `<div class="play-preview">${svg}</div>`;
-  } finally {
-    g.__litePlayContract = prevContract;
-    g.process = prevProcess;
+  if (session.staticFrame?.rgba && session.staticFrame.width > 0 && session.staticFrame.height > 0) {
+    const sf = session.staticFrame;
+    const b64 = encodeRgbaPngBase64(sf.width, sf.height, sf.rgba);
+    return `<div class="play-preview"><svg class="play-preview-svg" viewBox="0 0 ${String(sf.width)} ${String(sf.height)}" role="img" aria-label="Initial frame preview for ${escapeHtml(title)}"><image href="data:image/png;base64,${b64}" width="${String(sf.width)}" height="${String(sf.height)}"/></svg></div>`;
   }
+  return undefined;
 }

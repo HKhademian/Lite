@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 /** Build the static public showcase site and playground into dist/site/. */
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
-import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { buildCCompiler, buildTsCompiler, compileBuiltCompiler, spawnTool, type CompilerBuild } from '../igniter/artifacts.ts';
+import { spawnTool } from '../igniter/artifacts.ts';
 import { academyClientJs } from './academy-state.ts';
 import { extractModules } from './docs-client.ts';
 import {
@@ -16,17 +14,16 @@ import {
   readSourceRevision,
   renderPage,
 } from './chrome.ts';
-import { captureCanvasPreview } from './canvas-preview.ts';
+import { captureCanvasPreviewFromWasm } from './canvas-preview.ts';
 import { buildDocsSection, discoverDocsPayload } from './docs-pages.ts';
 import { heroSample, playgroundDefaultSample, sampleGroups, showcaseSamples, type ShowcaseSample } from './groups.ts';
-import { highlightLite, highlightTs } from './highlight.ts';
+import { highlightLite, highlightWat } from './highlight.ts';
 import { buildGymSection } from './gym-pages.ts';
 import type { GymCatalog } from './gym-verify.ts';
 import { buildLearnSection, type LearnCatalog } from './learn-pages.ts';
 import { buildLiteAcademyGraph, collectHtmlIds, validateBuiltSiteReferences } from './lite-uri.ts';
 import { buildModulesSection } from './modules-pages.ts';
 import { playGroups, playSamples, type PlaySample } from './play-samples.ts';
-import { appendPlayKeepalive, stripPlayKeepaliveTs } from './play-keepalive.ts';
 import { renderPlaygroundClientScript } from './playground-client.ts';
 import { collectPlaygroundLibrary } from './playground-library.ts';
 import { coiServiceWorkerJs, playgroundWorkerJs } from './playground-worker.ts';
@@ -36,14 +33,15 @@ import { searchClientJs, type SearchEntry } from './search.ts';
 import { snipsClientJs } from './snips.ts';
 import { siteCss } from './styles.ts';
 import { buildToolsSection } from './tools-page.ts';
+import { compileLiteWithWasm, getCompilerWasmSha256, resolveCompilerWasmPath, runLiteWasm } from './v2-compile.ts';
 
 type AnySample = ShowcaseSample | PlaySample;
 
 type RenderedSample = AnySample & Readonly<{
   source: string;
   sourceHtml: string;
-  generatedTs: string;
-  tsHtml: string;
+  generatedWat: string;
+  watHtml: string;
   output: string;
   previewSvg?: string;
   badge?: string;
@@ -51,7 +49,6 @@ type RenderedSample = AnySample & Readonly<{
 
 export type BuildSiteOptions = Readonly<{
   lightSwitchShine?: boolean;
-  tsCompiler?: CompilerBuild;
   verbose?: boolean;
 }>;
 
@@ -90,18 +87,18 @@ function coreModuleIdentity(relPath: string): string {
   }
 }
 
-function computeSampleCacheSalt(tsCompiler: CompilerBuild): string {
+function computeSampleCacheSalt(): string {
   const h = createHash('sha256');
-  h.update('v1\0');
-  h.update(readFileSync(tsCompiler.path));
-  for (const rel of ['site/play-keepalive.ts', 'site/play-runtime.ts', 'site/canvas-preview.ts', 'lib/gfx/canvas.lt', 'lib/gfx/board.lt', 'lib/gfx/surface.lt', 'lib/gfx/color.lt', 'lib/gfx/camera.lt', 'lib/gfx/scene.lt', 'lib/media/audio.lt', 'lib/ui/im.lt', 'lib/core/timer.lt', 'lib/math/scalar.lt', 'lib/math/random.lt', 'lib/math/matrix.lt', 'lib/math/transform.lt', 'lib/ds/pool.lt', 'lib/ds/arena.lt', 'lib/ds/sparse.lt']) {
+  h.update('site-samples-v2-wasm\0');
+  h.update(getCompilerWasmSha256());
+  for (const rel of ['site/wasm-runtime.ts', 'site/canvas-preview.ts', 'lib/gfx/canvas.lt', 'lib/gfx/board.lt', 'lib/gfx/surface.lt', 'lib/gfx/color.lt', 'lib/gfx/camera.lt', 'lib/gfx/scene.lt', 'lib/media/audio.lt', 'lib/ui/im.lt', 'lib/core/timer.lt', 'lib/math/scalar.lt', 'lib/math/random.lt', 'lib/math/matrix.lt', 'lib/math/transform.lt', 'lib/ds/pool.lt', 'lib/ds/arena.lt', 'lib/ds/sparse.lt']) {
     const p = resolve(root, rel);
     if (existsSync(p)) { h.update('\0' + rel + '\0'); h.update(readFileSync(p)); }
   }
   return h.digest('hex').slice(0, 24);
 }
 
-function compileAndRunSample(sample: AnySample, tsCompiler: CompilerBuild, badge?: string, cacheSalt?: string): Readonly<{ sample: RenderedSample; cached: boolean }> {
+async function compileAndRunSample(sample: AnySample, badge?: string, cacheSalt?: string): Promise<Readonly<{ sample: RenderedSample; cached: boolean }>> {
   const fullPath = resolve(root, sample.file);
   const source = readFileSync(fullPath, 'utf8');
   let cacheFile: string | undefined;
@@ -125,67 +122,38 @@ function compileAndRunSample(sample: AnySample, tsCompiler: CompilerBuild, badge
       }
     }
   }
-  const keepaliveSource = appendPlayKeepalive(source);
-  let compiled = compileBuiltCompiler(tsCompiler, {
-    text: keepaliveSource ?? source,
-    name: sample.file,
-    cwd: root,
-  });
-  let generatedTs: string;
-  if (keepaliveSource !== null && compiled.status === 0) {
-    generatedTs = stripPlayKeepaliveTs(compiled.stdout.toString('utf8'));
-  } else {
-    if (keepaliveSource !== null) {
-      compiled = compileBuiltCompiler(tsCompiler, { text: source, name: sample.file, cwd: root });
-    }
-    if (compiled.status !== 0) {
-      throw new Error(`failed to compile ${sample.file}:\n${compiled.stderr.toString('utf8')}`);
-    }
-    generatedTs = compiled.stdout.toString('utf8');
+  const compiledWasm = await compileLiteWithWasm({ source, file: sample.file, emit: 'wasm' });
+  if (!compiledWasm.ok || !compiledWasm.bytes) {
+    throw new Error(`failed to compile ${sample.file}:\n${compiledWasm.stderr}`);
   }
+  const compiledWat = await compileLiteWithWasm({ source, file: sample.file, emit: 'wat' });
+  const generatedWat = compiledWat.ok ? compiledWat.text : '';
 
-  const scratch = mkdtempSync(join(tmpdir(), 'lite-site-sample-'));
-  try {
-    const artifact = join(scratch, 'sample.ts');
-    const runner = join(scratch, 'runner.ts');
-    writeFileSync(artifact, generatedTs);
-    writeFileSync(runner, [
-      "import { writeSync } from 'node:fs';",
-      "import { main } from './sample.ts';",
-      'process.argv = [process.execPath, process.argv[1]!, ...process.argv.slice(2)];',
-      "const out = main((text: string): void => { writeSync(1, text); });",
-      "if (typeof out === 'string' && out.length > 0) writeSync(1, out);",
-    ].join('\n') + '\n');
-    const run = spawnSync(process.execPath, [runner, ...sample.args], {
-      cwd: root,
-      input: sample.stdin,
-      encoding: 'utf8',
-      timeout: 30_000,
-      env: { ...process.env, LITE_CANVAS_HEADLESS: '1' },
-    });
-    if (run.error !== undefined) throw run.error;
-    if (run.status !== 0) {
-      throw new Error(`failed to run ${sample.file} (exit ${String(run.status)}):\n${run.stderr}`);
-    }
-    const previewSvg = captureCanvasPreview(generatedTs, sample.title);
-    const renderedSample: RenderedSample = {
-      ...sample,
-      source,
-      sourceHtml: highlightLite(source.trimEnd()),
-      generatedTs,
-      tsHtml: highlightTs(generatedTs.trimEnd()),
-      output: run.stdout,
-      ...(previewSvg !== undefined ? { previewSvg } : {}),
-      ...(badge !== undefined ? { badge } : {}),
-    };
-    if (cacheFile !== undefined) {
-      mkdirSync(dirname(cacheFile), { recursive: true });
-      writeFileSync(cacheFile, JSON.stringify(renderedSample));
-    }
-    return { sample: renderedSample, cached: false };
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
+  const run = await runLiteWasm(compiledWasm.bytes, {
+    entry: '_start',
+    stdin: sample.stdin,
+    args: sample.args,
+    env: { LITE_CANVAS_HEADLESS: '1' },
+  });
+  if (!run.ok || run.exitCode !== 0) {
+    throw new Error(`failed to run ${sample.file} (exit ${String(run.exitCode)}):\n${run.error || run.stderr}`);
   }
+  const previewSvg = await captureCanvasPreviewFromWasm(compiledWasm.bytes, sample.title);
+  const renderedSample: RenderedSample = {
+    ...sample,
+    source,
+    sourceHtml: highlightLite(source.trimEnd()),
+    generatedWat,
+    watHtml: highlightWat(generatedWat.trimEnd()),
+    output: run.stdout,
+    ...(previewSvg !== undefined ? { previewSvg } : {}),
+    ...(badge !== undefined ? { badge } : {}),
+  };
+  if (cacheFile !== undefined) {
+    mkdirSync(dirname(cacheFile), { recursive: true });
+    writeFileSync(cacheFile, JSON.stringify(renderedSample));
+  }
+  return { sample: renderedSample, cached: false };
 }
 
 type EcosystemCounts = Readonly<{
@@ -242,7 +210,6 @@ function buildSitePages(options: Readonly<{
 
   const result = spawnTool("site-pages", [], {
     cwd: root,
-    target: "ts",
     input: JSON.stringify({
       repoUrl,
       brandWordmark,
@@ -297,14 +264,14 @@ export function parseBuildArgs(argv: readonly string[]): BuildSiteOptions {
   return verbose === undefined ? { lightSwitchShine } : { lightSwitchShine, verbose };
 }
 
-export function buildSite(options?: BuildSiteOptions): void {
+export async function buildSite(options?: BuildSiteOptions): Promise<void> {
   const buildStart = performance.now();
   const verbose =
     options?.verbose ??
     (process.env['CI'] === 'true' ||
       process.env['GITHUB_ACTIONS'] === 'true' ||
       process.env['LITE_SITE_VERBOSE'] === '1');
-  const totalPhases = 13;
+  const totalPhases = 12;
   let phaseIndex = 0;
   const phaseMs: string[] = [];
   const logProgress = (message: string): void => {
@@ -313,12 +280,12 @@ export function buildSite(options?: BuildSiteOptions): void {
     const rssMb = (process.memoryUsage().rss / 1048576).toFixed(0);
     process.stdout.write(`[site +${elapsed}s | ${rssMb}MB] ${message}\n`);
   };
-  const timePhase = <T>(label: string, fn: () => T, describeResult?: (value: T) => string): T => {
+  const timePhase = async <T>(label: string, fn: () => T | Promise<T>, describeResult?: (value: T) => string): Promise<T> => {
     phaseIndex += 1;
     const stepTag = `[${String(phaseIndex)}/${String(totalPhases)}] ${label}`;
     logProgress(`${stepTag}: starting...`);
     const t0 = performance.now();
-    const res = fn();
+    const res = await fn();
     const elapsedMs = Math.round(performance.now() - t0);
     phaseMs.push(`${label}=${String(elapsedMs)}ms`);
     const extra = describeResult ? ` (${describeResult(res)})` : '';
@@ -331,15 +298,16 @@ export function buildSite(options?: BuildSiteOptions): void {
   logProgress(
     `Starting Lite site build (${String(showcaseSamples.length)} showcase + ${String(playSamples.length)} play samples, rev=${rev.commit.slice(0, 12)})`,
   );
-  const tsCompiler = timePhase('compiler', () => options?.tsCompiler ?? buildTsCompiler());
+  const compWasmPath = timePhase('compiler-wasm', () => resolveCompilerWasmPath());
+  const compWasmPathResolved = await compWasmPath;
   const rendered = new Map<string, RenderedSample>();
   const renderedPlay = new Map<string, RenderedSample>();
 
   const playBadgeByGroup = new Map(playGroups.map(group => [group.id, group.badge]));
-  timePhase(
+  await timePhase(
     'samples',
-    () => {
-      const sampleSalt = computeSampleCacheSalt(tsCompiler);
+    async () => {
+      const sampleSalt = computeSampleCacheSalt();
       const totalSamples = showcaseSamples.length + playSamples.length;
       let done = 0;
       let cacheHits = 0;
@@ -353,12 +321,12 @@ export function buildSite(options?: BuildSiteOptions): void {
         }
       };
       for (const sample of showcaseSamples) {
-        const res = compileAndRunSample(sample, tsCompiler, undefined, sampleSalt);
+        const res = await compileAndRunSample(sample, undefined, sampleSalt);
         rendered.set(sample.id, res.sample);
         reportSample(sample.file, res.cached);
       }
       for (const sample of playSamples) {
-        const res = compileAndRunSample(sample, tsCompiler, playBadgeByGroup.get(sample.group), sampleSalt);
+        const res = await compileAndRunSample(sample, playBadgeByGroup.get(sample.group), sampleSalt);
         renderedPlay.set(sample.id, res.sample);
         reportSample(sample.file, res.cached);
       }
@@ -380,12 +348,6 @@ export function buildSite(options?: BuildSiteOptions): void {
     if (existsSync(srcSvg)) cpSync(srcSvg, join(outputDir, 'brand', svgFile));
   }
 
-  const compilerJs = stripTypeScriptTypes(readFileSync(tsCompiler.path, 'utf8'), { mode: 'strip' });
-  const compilerCJs = timePhase('compiler-c', () => stripTypeScriptTypes(readFileSync(buildCCompiler().path, 'utf8'), { mode: 'strip' }));
-  const stripTsJs = stripTypeScriptTypes(readFileSync(join(root, 'site', 'strip-ts.ts'), 'utf8'), { mode: 'strip' });
-  const playKeepaliveJs = stripTypeScriptTypes(readFileSync(join(root, 'site', 'play-keepalive.ts'), 'utf8'), { mode: 'strip' });
-  const playRuntimeJs = stripTypeScriptTypes(readFileSync(join(root, 'site', 'play-runtime.ts'), 'utf8'), { mode: 'strip' })
-    .replaceAll("from './strip-ts.ts'", "from './strip-ts.js'");
   const codeViewJs = stripTypeScriptTypes(readFileSync(join(root, 'site', 'code-view.ts'), 'utf8'), { mode: 'strip' });
   const editorClientJs = stripTypeScriptTypes(readFileSync(join(root, 'site', 'editor-client.ts'), 'utf8'), { mode: 'strip' });
   const highlightJs = stripTypeScriptTypes(readFileSync(join(root, 'site', 'highlight.ts'), 'utf8'), { mode: 'strip' });
@@ -428,11 +390,6 @@ export function buildSite(options?: BuildSiteOptions): void {
   const stdlibJson = JSON.stringify(stdlib);
 
   for (const targetDir of [join(outputDir, 'runtime'), join(outputDir, 'playground')]) {
-    writeFileSync(join(targetDir, 'compiler.js'), compilerJs);
-    writeFileSync(join(targetDir, 'compiler-c.js'), compilerCJs);
-    writeFileSync(join(targetDir, 'strip-ts.js'), stripTsJs);
-    writeFileSync(join(targetDir, 'play-keepalive.js'), playKeepaliveJs);
-    writeFileSync(join(targetDir, 'play-runtime.js'), playRuntimeJs);
     writeFileSync(join(targetDir, 'code-view.js'), codeViewJs);
     writeFileSync(join(targetDir, 'editor-client.js'), editorClientJs);
     writeFileSync(join(targetDir, 'highlight.js'), highlightJs);
@@ -440,22 +397,19 @@ export function buildSite(options?: BuildSiteOptions): void {
     writeFileSync(join(targetDir, 'worker.js'), playgroundWorkerJs);
     writeFileSync(join(targetDir, 'wasm-runtime.js'), wasmRuntimeJs);
     writeFileSync(join(targetDir, 'stdlib.json'), stdlibJson);
-    const compWasmPath = join(root, 'dist', 'bootstrap', 'compiler.wasm');
-    if (existsSync(compWasmPath)) {
-      cpSync(compWasmPath, join(targetDir, 'compiler.wasm'));
-    }
+    cpSync(compWasmPathResolved, join(targetDir, 'compiler.wasm'));
   }
   writeFileSync(join(outputDir, 'playground', 'coi-serviceworker.js'), coiServiceWorkerJs);
   writeFileSync(join(outputDir, 'runtime', 'academy.js'), academyClientJs);
   writeFileSync(join(outputDir, 'runtime', 'search.js'), searchClientJs);
   writeFileSync(join(outputDir, 'runtime', 'snips.js'), snipsClientJs);
 
-  const extractedModules = timePhase('extract-modules', () => extractModules(root), (m) => `${String(m.length)} modules`);
-  const playgroundLibrary = timePhase('library', () => collectPlaygroundLibrary({
+  const extractedModules = await timePhase('extract-modules', () => extractModules(root), (m) => `${String(m.length)} modules`);
+  const playgroundLibrary = await timePhase('library', () => collectPlaygroundLibrary({
     rootDir: root,
     samples: [...showcaseSamples, ...playSamples],
   }), (lib) => `${String(lib.length)} entries`);
-  const discoveredDocs = timePhase('discover-docs', () => discoverDocsPayload(), (d) => `${String(d.rendered.length)} docs`);
+  const discoveredDocs = await timePhase('discover-docs', () => discoverDocsPayload(), (d) => `${String(d.rendered.length)} docs`);
   const renderedDocByPath = new Map(discoveredDocs.rendered.map((d) => [d.path, d]));
   const learnCatalog = JSON.parse(readFileSync(join(root, 'language', 'learn', 'catalog.json'), 'utf8')) as LearnCatalog;
   const gymCatalog = JSON.parse(readFileSync(join(root, 'language', 'gym', 'catalog.json'), 'utf8')) as GymCatalog;
@@ -505,12 +459,11 @@ export function buildSite(options?: BuildSiteOptions): void {
     playgroundLibrary,
   });
 
-  const toolsOut = timePhase('tools', () => buildToolsSection({ repoUrl, rev, lightSwitchShine }));
+  const toolsOut = await timePhase('tools', () => buildToolsSection({ repoUrl, rev, lightSwitchShine }));
   mkdirSync(join(outputDir, 'tools'), { recursive: true });
   writeFileSync(join(outputDir, 'tools', 'index.html'), toolsOut.html);
 
-  const learnOut = timePhase('learn', () => buildLearnSection({
-    tsCompiler,
+  const learnOut = await timePhase('learn', () => buildLearnSection({
     modules: extractedModules,
     showcaseSamples,
     playSamples,
@@ -525,8 +478,7 @@ export function buildSite(options?: BuildSiteOptions): void {
     writeFileSync(dest, html);
   }
 
-  const gymOut = timePhase('gym', () => buildGymSection({
-    tsCompiler,
+  const gymOut = await timePhase('gym', () => buildGymSection({
     modules: extractedModules,
     showcaseSamples,
     playSamples,
@@ -541,7 +493,7 @@ export function buildSite(options?: BuildSiteOptions): void {
     writeFileSync(dest, content);
   }
 
-  const docsOut = timePhase('docs', () => buildDocsSection({
+  const docsOut = await timePhase('docs', () => buildDocsSection({
     showcaseSamples,
     playSamples,
     repoUrl,
@@ -556,7 +508,7 @@ export function buildSite(options?: BuildSiteOptions): void {
     writeFileSync(dest, html);
   }
 
-  const modulesOut = timePhase('modules', () => buildModulesSection({
+  const modulesOut = await timePhase('modules', () => buildModulesSection({
     modules: extractedModules,
     showcaseSamples,
     playSamples,
@@ -581,7 +533,7 @@ export function buildSite(options?: BuildSiteOptions): void {
     { kind: 'module', title: 'Standard & Play Modules', subtitle: 'Core utilities and Play Canvas/Audio libraries', href: 'modules/', keywords: 'modules stdlib core extra api' },
     { kind: 'tool', title: 'Lite Tools & CLI', subtitle: 'CLI commands, formatter, VS Code extension, and self-hosting', href: 'tools/', keywords: 'tools cli fmt verify doctor vscode' },
     { kind: 'gallery', title: 'Sample & Play Gallery', subtitle: 'Verified language programs, canvas art, audio, and games', href: 'gallery/', keywords: 'gallery examples samples canvas audio games' },
-    { kind: 'tool', title: 'Browser Playground', subtitle: 'Write, compile to TypeScript or C, and run Lite in your browser', href: 'playground/', keywords: 'playground sandbox compile run' },
+    { kind: 'tool', title: 'Browser Playground', subtitle: 'Write, compile to WebAssembly or C, and run Lite in your browser', href: 'playground/', keywords: 'playground sandbox compile run' },
     ...learnOut.searchEntries,
     ...gymOut.searchEntries,
     ...docsOut.searchEntries,
@@ -622,15 +574,15 @@ export function buildSite(options?: BuildSiteOptions): void {
         stdin: sample.stdin,
         source: sample.source,
         sourceHtml: sample.sourceHtml,
-        ts: sample.generatedTs,
-        tsHtml: sample.tsHtml,
+        wat: sample.generatedWat,
+        watHtml: sample.watHtml,
         output: sample.output,
       }),
     );
   }
   writeFileSync(join(outputDir, 'playground', 'library.json'), JSON.stringify(playgroundLibrary));
 
-  const sitePages = timePhase('pages', () => buildSitePages({
+  const sitePages = await timePhase('pages', () => buildSitePages({
     rendered,
     renderedPlay,
     repoUrl,
@@ -672,7 +624,7 @@ export function buildSite(options?: BuildSiteOptions): void {
     join(outputDir, 'playground', 'index.html'),
     renderPage({
       title: 'Playground — Lite',
-      description: 'Write, compile to TypeScript or C, and run Lite programs in your browser.',
+      description: 'Write, compile to WebAssembly or C, and run Lite programs in your browser.',
       basePath: '../',
       active: 'playground',
       repoUrl,
@@ -703,7 +655,7 @@ export function buildSite(options?: BuildSiteOptions): void {
     ) + '\n',
   );
 
-  const refReport = timePhase(
+  const refReport = await timePhase(
     'validate',
     () => validateBuiltSiteReferences(outputDir),
     (r) => `${String(r.htmlFiles)} HTML files, ${String(r.localLinksChecked)} links, ${String(r.fragmentsChecked)} fragments`,
@@ -726,5 +678,5 @@ export function buildSite(options?: BuildSiteOptions): void {
 }
 
 if (import.meta.main) {
-  buildSite(parseBuildArgs(process.argv.slice(2)));
+  await buildSite(parseBuildArgs(process.argv.slice(2)));
 }
