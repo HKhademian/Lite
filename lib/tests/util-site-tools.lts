@@ -5,13 +5,13 @@ test := import "core/test";
 
 withRepo := siteTools.buildToolsPayloadJson("https://github.com/example/lite");
 test.checkBool("valid json with repo", true, json.validate(withRepo).ok);
-test.checkBool("contains cli ref", true, withRepo.indexOf("./bin/lite bench", 0) >= 0);
-test.checkBool("contains bench-release cmd id", true, withRepo.indexOf("id=\\\"cmd-bench-release\\\"", 0) >= 0);
-test.checkBool("uses repo vscode link", true, withRepo.indexOf("https://github.com/example/lite/tree/main/editors/vscode", 0) >= 0);
-test.checkBool("contains search entries", true, withRepo.indexOf("Self-Hosting 3-Generation Ladder", 0) >= 0);
+test.checkBool("contains cli ref", true, withRepo.contains("./bin/lite bench"));
+test.checkBool("contains bench-release cmd id", true, withRepo.contains("id=\\\"cmd-bench-release\\\""));
+test.checkBool("uses repo vscode link", true, withRepo.contains("https://github.com/example/lite/tree/main/editors/vscode"));
+test.checkBool("contains search entries", true, withRepo.contains("Self-Hosting 3-Generation Ladder"));
 
 noRepo := siteTools.buildToolsPayloadJson("");
 test.checkBool("valid json without repo", true, json.validate(noRepo).ok);
-test.checkBool("fallback vscode href", true, noRepo.indexOf("href=\\\"../\\\"", 0) >= 0);
+test.checkBool("fallback vscode href", true, noRepo.contains("href=\\\"../\\\""));
 
 test.done("util-site-tools");

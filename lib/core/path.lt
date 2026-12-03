@@ -182,7 +182,7 @@ pub withExt := fn(target: String, ext: String): String {
     prefix := target.slice(0, stemEnd);
     suffix := target.slice(end, target.length());
     if ext == "" { return prefix + suffix; }
-    normalizedExt := if ext.startsWithAt(0, ".") { ext } else { "." + ext };
+    normalizedExt := if ext.startsWith(".") { ext } else { "." + ext };
     prefix + normalizedExt + suffix
 }
 
@@ -280,7 +280,7 @@ pub collectFiles := fn(baseDir: String, targets: List<String>, extension: String
             var entryIdx := entries.length() - 1;
             loop entryIdx >= 0 {
                 entry := entries[entryIdx];
-                isDot := skipDotEntries and entry.startsWithAt(0, ".");
+                isDot := skipDotEntries and entry.startsWith(".");
                 if not isDot and not ignoredNames.contains(entry) {
                     mut stack.pushBack(resolve(resolved, entry));
                     stackCount = stackCount + 1;

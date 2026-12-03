@@ -484,7 +484,7 @@ scanStringToken := fn(source: String, pos: Int, ln: Int, col: Int): (ok: Bool, t
 };
 
 stripUnderscores := fn(raw: String): String {
-    if raw.indexOf("_", 0) < 0 { return raw; }
+    if not raw.contains("_") { return raw; }
     mut b: tb.TextBuilder;
     var i := 0;
     n := raw.length();

@@ -29,19 +29,19 @@ built := siteLib.collectPlaygroundLibraryJson(syn, samplesJson);
 test.checkText("synthetic err", "", built.error);
 test.checkBool("synthetic ok", true, built.ok);
 test.checkBool("valid json", true, json.validate(built.jsonText).ok);
-test.checkBool("contains sample", true, built.jsonText.indexOf("\"id\":\"sample/s-1\"", 0) >= 0);
-test.checkBool("skips helper example", false, built.jsonText.indexOf("\"file\":\"language/examples/helpers/h.lts\"", 0) >= 0);
-test.checkBool("collects extraModules", true, built.jsonText.indexOf("\"./helpers/h.lts\"", 0) >= 0);
-test.checkBool("detects cli env", true, built.jsonText.indexOf("\"environment\":\"cli\"", 0) >= 0);
-test.checkBool("marks reject case", true, built.jsonText.indexOf("\"badge\":\"Reject Case\"", 0) >= 0);
-test.checkBool("extracts handbook piece", true, built.jsonText.indexOf("\"title\":\"Hello Lite!\"", 0) >= 0);
+test.checkBool("contains sample", true, built.jsonText.contains("\"id\":\"sample/s-1\""));
+test.checkBool("skips helper example", false, built.jsonText.contains("\"file\":\"language/examples/helpers/h.lts\""));
+test.checkBool("collects extraModules", true, built.jsonText.contains("\"./helpers/h.lts\""));
+test.checkBool("detects cli env", true, built.jsonText.contains("\"environment\":\"cli\""));
+test.checkBool("marks reject case", true, built.jsonText.contains("\"badge\":\"Reject Case\""));
+test.checkBool("extracts handbook piece", true, built.jsonText.contains("\"title\":\"Hello Lite!\""));
 
 root := project.findRepoRoot();
 test.checkBool("repo root ok", true, root =!= "");
 realOut := siteLib.collectPlaygroundLibraryJson(root, "[]");
 test.checkText("real repo err", "", realOut.error);
 test.checkBool("real repo ok", true, realOut.ok);
-test.checkBool("real repo has handbook hello-lite", true, realOut.jsonText.indexOf("\"slug\":\"hello-lite\"", 0) >= 0);
+test.checkBool("real repo has handbook hello-lite", true, realOut.jsonText.contains("\"slug\":\"hello-lite\""));
 
 _rm := fs.remove(tmpRes.path);
 test.done("util-site-library");

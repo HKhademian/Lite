@@ -67,11 +67,11 @@ isSchemeChar := fn(ch: String): Bool {
 };
 
 isLiteUri := fn(target: String): Bool {
-    target.startsWithAt(0, "lite://") or target.startsWithAt(0, "lite:/")
+    target.startsWith("lite://") or target.startsWith("lite:/")
 };
 
 isExternalHref := fn(target: String): Bool {
-    if target.startsWithAt(0, "//") { return true; }
+    if target.startsWith("//") { return true; }
     size := target.length();
     if size < 2 or not target.at(0).isAsciiLetter() { return false; }
     loop 1..size as i {
@@ -293,8 +293,8 @@ renderInlineWithMode := fn(line: String, mode: Int): String {
                         hrefAttr := escapeHtml(dest.href);
                         isLite := isLiteUri(dest.href);
                         isExt := isExternalHref(dest.href);
-                        isHashOnly := dest.href.startsWithAt(0, "#");
-                        relAttr := if not isLite and isExt and (dest.href.startsWithAt(0, "http://") or dest.href.startsWithAt(0, "https://")) {
+                        isHashOnly := dest.href.startsWith("#");
+                        relAttr := if not isLite and isExt and (dest.href.startsWith("http://") or dest.href.startsWith("https://")) {
                             " target=\"_blank\" rel=\"noopener\""
                         } else {
                             ""
@@ -615,7 +615,7 @@ parseTableAligns := fn(line: String, expectedCols: Int): (ok: Bool, packed: Stri
             return (ok = false, packed = "");
         }
         trimmed := cell.trim();
-        leftColon := trimmed.startsWithAt(0, ":");
+        leftColon := trimmed.startsWith(":");
         rightColon := trimmed.endsWith(":");
         code := if leftColon and rightColon {
             "c"
@@ -691,13 +691,13 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                 } else if isHorizontalRule(line) {
                     mut blocks.pushBack("<hr>");
                     i += 1;
-                } else if line.trimStart().startsWithAt(0, ">") {
+                } else if line.trimStart().startsWith(">") {
                     mut quoteLines: List<String> = [];
                     loop i < total {
                         qlTrim := lines[i].trimStart();
-                        if not qlTrim.startsWithAt(0, ">") { break; }
+                        if not qlTrim.startsWith(">") { break; }
                         afterGt := qlTrim.slice(1, qlTrim.length());
-                        cleaned := if afterGt.startsWithAt(0, " ") { afterGt.slice(1, afterGt.length()) } else { afterGt };
+                        cleaned := if afterGt.startsWith(" ") { afterGt.slice(1, afterGt.length()) } else { afterGt };
                         mut quoteLines.pushBack(cleaned);
                         i += 1;
                     }
@@ -771,7 +771,7 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                                     nextLine := lines[i];
                                     nextTrim := nextLine.trim();
                                     if nextTrim == "" { break; }
-                                    if parseBulletItem(nextLine).ok or parseOrderedItem(nextLine).ok or parseHeadingLine(nextLine).ok or parseFenceOpen(nextLine).ok or isHorizontalRule(nextLine) or nextLine.trimStart().startsWithAt(0, ">") {
+                                    if parseBulletItem(nextLine).ok or parseOrderedItem(nextLine).ok or parseHeadingLine(nextLine).ok or parseFenceOpen(nextLine).ok or isHorizontalRule(nextLine) or nextLine.trimStart().startsWith(">") {
                                         break;
                                     }
                                     (mut itemLines).pushBack(nextLine.trim());
@@ -796,7 +796,7 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                                         nextLine := lines[i];
                                         nextTrim := nextLine.trim();
                                         if nextTrim == "" { break; }
-                                        if parseBulletItem(nextLine).ok or parseOrderedItem(nextLine).ok or parseHeadingLine(nextLine).ok or parseFenceOpen(nextLine).ok or isHorizontalRule(nextLine) or nextLine.trimStart().startsWithAt(0, ">") {
+                                        if parseBulletItem(nextLine).ok or parseOrderedItem(nextLine).ok or parseHeadingLine(nextLine).ok or parseFenceOpen(nextLine).ok or isHorizontalRule(nextLine) or nextLine.trimStart().startsWith(">") {
                                             break;
                                         }
                                         (mut olItemLines).pushBack(nextLine.trim());
@@ -815,7 +815,7 @@ renderBodyLines := fn(lines: List<String>, collectToc: Bool): (title: String, ht
                                     pTrim := pLine.trim();
                                     if pTrim == "" { break; }
                                     if paraLines.length() > 0 {
-                                        if parseFenceOpen(pLine).ok or parseHeadingLine(pLine).ok or isHorizontalRule(pLine) or pLine.trimStart().startsWithAt(0, ">") or parseBulletItem(pLine).ok or parseOrderedItem(pLine).ok {
+                                        if parseFenceOpen(pLine).ok or parseHeadingLine(pLine).ok or isHorizontalRule(pLine) or pLine.trimStart().startsWith(">") or parseBulletItem(pLine).ok or parseOrderedItem(pLine).ok {
                                             break;
                                         }
                                         if i + 1 < total and pLine.contains("|") {

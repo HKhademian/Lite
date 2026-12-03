@@ -38,9 +38,9 @@ cleanDocComment := fn(rawComment: String): String {
         }
         trimmed := inner.slice(pos, cleanEnd).trim();
         var lineBody := trimmed;
-        if trimmed.startsWithAt(0, "*") {
+        if trimmed.startsWith("*") {
             afterStar := trimmed.slice(1, trimmed.length());
-            lineBody = if afterStar.startsWithAt(0, " ") {
+            lineBody = if afterStar.startsWith(" ") {
                 afterStar.slice(1, afterStar.length())
             } else {
                 afterStar.trimStart()

@@ -23,11 +23,7 @@ pub epochMs := fn(): Int {
 
 /** Formats `value` zero-padded on the left to at least `width` characters. */
 padFixed := fn(value: Int, width: Int): String {
-    var out := value.toText();
-    loop out.length() < width {
-        out = "0" + out;
-    }
-    out
+    value.toText().padLeftWith(width, "0")
 }
 
 /** Returns the current UTC wall-clock timestamp formatted as ISO-8601 text. */

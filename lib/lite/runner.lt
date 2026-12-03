@@ -118,7 +118,7 @@ pub findModuleAlias := fn(source: String, modulePath: String): String {
         line := rawLine.trim();
         if line.contains(needle) and line.contains("import") and line.contains(":=") {
             var work := line;
-            if work.startsWithAt(0, "pub ") {
+            if work.startsWith("pub ") {
                 work = work.slice(4, work.length()).trim();
             }
             colonIdx := work.indexOf(":=", 0);
@@ -139,14 +139,14 @@ pub hasTopLevelFn := fn(source: String, fnName: String): Bool {
     loop lines as rawLine {
         line := rawLine.trim();
         var work := line;
-        if work.startsWithAt(0, "pub ") {
+        if work.startsWith("pub ") {
             work = work.slice(4, work.length()).trim();
         }
-        if work.startsWithAt(0, fnName) {
+        if work.startsWith(fnName) {
             rest := work.slice(fnName.length(), work.length()).trim();
-            if rest.startsWithAt(0, ":=") {
+            if rest.startsWith(":=") {
                 after := rest.slice(2, rest.length()).trim();
-                if after.startsWithAt(0, "fn") {
+                if after.startsWith("fn") {
                     return true;
                 }
             }

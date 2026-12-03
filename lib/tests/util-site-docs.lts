@@ -14,8 +14,8 @@ disc := siteDocs.discoverDocsPayloadJson(root, false);
 test.checkText("discover err", "", disc.error);
 test.checkBool("discover ok", true, disc.ok);
 test.checkBool("discover valid json", true, json.validate(disc.jsonText).ok);
-test.checkBool("has handbook outPath", true, disc.jsonText.indexOf("docs/handbook/overview-and-setup.html", 0) >= 0);
-test.checkBool("has spec overview", true, disc.jsonText.indexOf("docs/design/overview.html", 0) >= 0);
+test.checkBool("has handbook outPath", true, disc.jsonText.contains("docs/handbook/overview-and-setup.html"));
+test.checkBool("has spec overview", true, disc.jsonText.contains("docs/design/overview.html"));
 
 sampleInput := "{"
     + "\"repoUrl\":\"https://github.com/example/lite\""
@@ -30,8 +30,8 @@ test.checkBool("build valid json", true, json.validate(built.jsonText).ok);
 test.checkInt("handbookCount", 1, json.readFieldInt(built.jsonText, 0, "handbookCount").value);
 test.checkInt("specCount", 1, json.readFieldInt(built.jsonText, 0, "specCount").value);
 test.checkInt("docsPageCount", 6, json.readFieldInt(built.jsonText, 0, "docsPageCount").value);
-test.checkBool("single-page prefixes ids", true, built.jsonText.indexOf("h1-sec", 0) >= 0);
-test.checkBool("has docs/index.html", true, built.jsonText.indexOf("\"relPath\":\"docs/index.html\"", 0) >= 0);
-test.checkBool("has docs/reference.html", true, built.jsonText.indexOf("\"relPath\":\"docs/reference.html\"", 0) >= 0);
+test.checkBool("single-page prefixes ids", true, built.jsonText.contains("h1-sec"));
+test.checkBool("has docs/index.html", true, built.jsonText.contains("\"relPath\":\"docs/index.html\""));
+test.checkBool("has docs/reference.html", true, built.jsonText.contains("\"relPath\":\"docs/reference.html\""));
 
 test.done("util-site-docs");

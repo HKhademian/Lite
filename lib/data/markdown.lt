@@ -50,7 +50,7 @@ fenceKindChar := fn(k: FenceKind): String {
 
 /** Removes fenced code blocks delimited at column 0 (` ``` ` or `~~~`) so prose scanners skip example code. */
 pub stripCodeBlocks := fn(source: String): String {
-    if source.indexOf("```", 0) < 0 and source.indexOf("~~~", 0) < 0 {
+    if not source.contains("```") and not source.contains("~~~") {
         return source;
     }
     size := source.length();
@@ -103,7 +103,7 @@ pub stripCodeBlocks := fn(source: String): String {
 
 /** True when `source` leaves a fenced code block (with up to 3 leading spaces) unclosed at EOF. */
 pub hasUnclosedFence := fn(source: String): Bool {
-    if source.indexOf("```", 0) < 0 and source.indexOf("~~~", 0) < 0 {
+    if not source.contains("```") and not source.contains("~~~") {
         return false;
     }
     size := source.length();
@@ -144,7 +144,7 @@ pub hasUnclosedFence := fn(source: String): Bool {
 /** Extracts ATX headings (`#`..`######`) from already code-stripped prose. */
 pub extractHeadings := fn(proseText: String): List<String> {
     mut headings: List<String> = [];
-    if proseText.indexOf("#", 0) < 0 { return headings; }
+    if not proseText.contains("#") { return headings; }
     size := proseText.length();
     var pos := 0;
     loop pos < size {
@@ -254,7 +254,7 @@ pub collectAnchors := fn(docText: String): List<String> {
         }
     }
 
-    if docText.indexOf("id=", 0) < 0 and docText.indexOf("name=", 0) < 0 {
+    if not docText.contains("id=") and not docText.contains("name=") {
         return found;
     }
     size := docText.length();
@@ -321,7 +321,7 @@ stripInlineCode := fn(proseText: String): String {
 /** Extracts inline Markdown link and image destination targets from code-stripped prose. */
 pub extractLinkTargets := fn(proseText: String): List<String> {
     mut links: List<String> = [];
-    if proseText.indexOf("](", 0) < 0 { return links; }
+    if not proseText.contains("](") { return links; }
     clean := stripInlineCode(proseText);
     size := clean.length();
     var pos := 0;
@@ -404,7 +404,7 @@ pub extractLinkTargets := fn(proseText: String): List<String> {
 /** Extracts bodies of backtick fences delimited at column 0 (` ``` `) in document order. */
 pub extractBacktickFenceBodies := fn(docText: String): List<String> {
     mut bodies: List<String> = [];
-    if docText.indexOf("```", 0) < 0 { return bodies; }
+    if not docText.contains("```") { return bodies; }
     size := docText.length();
     var pos := 0;
     var inFence := false;

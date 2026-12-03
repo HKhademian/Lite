@@ -59,8 +59,8 @@ test.checkText("built corpus validates err", "", validated.error);
 test.checkBool("built corpus validates ok", true, validated.ok);
 
 csvText := fs.readText(path.join(syn, "data/challenges.csv")).text;
-test.checkBool("csv uses 1.0 for non-cryptopals integer", true, csvText.indexOf(",Day 1,1.0,none,", 0) >= 0);
-test.checkBool("csv uses integer 2 for cryptopals", true, csvText.indexOf(",Set 1,2,curated,", 0) >= 0);
+test.checkBool("csv uses 1.0 for non-cryptopals integer", true, csvText.contains(",Day 1,1.0,none,"));
+test.checkBool("csv uses integer 2 for cryptopals", true, csvText.contains(",Set 1,2,curated,"));
 
 _rm := fs.remove(tmpRes.path);
 test.done("util-challenge-build");

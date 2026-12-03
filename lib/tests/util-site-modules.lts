@@ -32,12 +32,12 @@ test.checkBool("modules build ok", true, res.ok);
 test.checkBool("valid json", true, json.validate(res.jsonText).ok);
 test.checkInt("moduleCount", 1, json.readFieldInt(res.jsonText, 0, "moduleCount").value);
 test.checkInt("symbolCount", 3, json.readFieldInt(res.jsonText, 0, "symbolCount").value);
-test.checkBool("has index page", true, res.jsonText.indexOf("\"relPath\":\"modules/index.html\"", 0) >= 0);
-test.checkBool("has detail page", true, res.jsonText.indexOf("\"relPath\":\"modules/core/io.html\"", 0) >= 0);
-test.checkBool("tracks sample usage", true, res.jsonText.indexOf("1 sample", 0) >= 0);
-test.checkBool("renders inline doc code", true, res.jsonText.indexOf("<code>and</code>", 0) >= 0);
-test.checkBool("renders host badge", true, res.jsonText.indexOf("Host-backed", 0) >= 0);
-test.checkBool("renders alias target link", true, res.jsonText.indexOf("Alias of <a href=\\\"#Box.Entry\\\"><code>Box.Entry</code></a>", 0) >= 0);
+test.checkBool("has index page", true, res.jsonText.contains("\"relPath\":\"modules/index.html\""));
+test.checkBool("has detail page", true, res.jsonText.contains("\"relPath\":\"modules/core/io.html\""));
+test.checkBool("tracks sample usage", true, res.jsonText.contains("1 sample"));
+test.checkBool("renders inline doc code", true, res.jsonText.contains("<code>and</code>"));
+test.checkBool("renders host badge", true, res.jsonText.contains("Host-backed"));
+test.checkBool("renders alias target link", true, res.jsonText.contains("Alias of <a href=\\\"#Box.Entry\\\"><code>Box.Entry</code></a>"));
 
 _rm := fs.remove(tmpRes.path);
 test.done("util-site-modules");

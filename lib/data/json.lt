@@ -644,7 +644,7 @@ quoteStringWithCodePoints := fn(value: String): String {
 pub quoteString := fn(value: String): String {
     ctrls := ensureRareCtrlChars();
     loop ctrls as ctrl {
-        if value.indexOf(ctrl, 0) >= 0 {
+        if value.contains(ctrl) {
             return quoteStringWithCodePoints(value);
         }
     }

@@ -384,12 +384,12 @@ pub sha512Text := fn(value: String): String #host {
 
 /** True when `ch` is one of the 64 non-padding Base64 alphabet characters. */
 isBase64DataChar := fn(ch: String): Bool {
-    b64Alphabet.indexOf(ch, 0) >= 0
+    b64Alphabet.contains(ch)
 }
 
 /** True when `ch` is an ASCII hexadecimal digit (`0-9`, `a-f`, `A-F`). */
 isHexChar := fn(ch: String): Bool {
-    "0123456789abcdefABCDEF".indexOf(ch, 0) >= 0
+    "0123456789abcdefABCDEF".contains(ch)
 }
 
 /** Computes the bitwise XOR of two byte values (`0..255`). */
