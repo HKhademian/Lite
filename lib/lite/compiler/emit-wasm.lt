@@ -928,6 +928,15 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
                 if us > 0 {
                     fldNm = "list_i32_" + rest.slice(us + 1, rest.length());
                 }
+            } else if modNm == "lite_host" and rawFldNm.startsWith("list_pb1_") {
+                fldNm = "list_bool_" + rawFldNm.slice(9, rawFldNm.length());
+            } else if modNm == "lite_host" and (rawFldNm.startsWith("list_pbu") or rawFldNm.startsWith("list_pbs") or rawFldNm.startsWith("list_pi") or rawFldNm.startsWith("list_pu")) {
+                us := rawFldNm.indexOf("_", 5);
+                if us > 0 {
+                    fldNm = "list_i32_" + rawFldNm.slice(us + 1, rawFldNm.length());
+                }
+            } else if modNm == "lite_host" and rawFldNm.startsWith("list_pf32_") {
+                fldNm = "list_f64_" + rawFldNm.slice(10, rawFldNm.length());
             } else if modNm == "lite_host" and rawFldNm.startsWith("map_st_") {
                 rest := rawFldNm.slice(7, rawFldNm.length());
                 us := rest.indexOf("_", 0);

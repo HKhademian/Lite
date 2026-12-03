@@ -557,7 +557,10 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
     ctx.curTypeParamMap = nextTP;
     ctx.curConstParamMap = nextCP;
     if gd.kind == .Alias {
-        aRes := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, gd.typeId);
+        var aRes := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, gd.typeId);
+        if hasAttrName(gm, gd, "packed").found {
+            aRes = ensurePackedListTypeId(mut mod, aRes);
+        }
         ctx.curTypeParamMap = prevTP;
         ctx.curConstParamMap = prevCP;
         mut mod.typeIdxByKey.set(specKey, aRes);
@@ -871,7 +874,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                     kind = .UnsignedBits, name = "Set<" + mod.types[elem].name + ">",
                     bitSize = 32, byteSize = 4, byteAlign = 4,
                     isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
-                    hasDrop = false, hasCopy = false, elemTypeId = elem, keyTypeId = -1, retTypeId = -1,
+                    hasDrop = false, hasCopy = false, elemTypeId = elem, keyTypeId = -2, retTypeId = -1,
                     arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
                 }, "Set#" + elem.toText());
             }
@@ -1749,15 +1752,36 @@ pub lowerEnumToValue := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumExpr
 };
 
 pub isListType := fn(mod: lmir.LmirModule, typeId: Int): Bool {
-    typeId >= 0 and typeId < mod.types.length() and mod.types[typeId].name.startsWith("List<")
+    if typeId < 0 or typeId >= mod.types.length() { return false; }
+    td := mod.types[typeId];
+    td.name.startsWith("List<") or (td.kind == .UnsignedBits and td.elemTypeId >= 0 and td.keyTypeId == -1 and not td.name.startsWith("Set<"))
 };
 
 pub isMapType := fn(mod: lmir.LmirModule, typeId: Int): Bool {
-    typeId >= 0 and typeId < mod.types.length() and mod.types[typeId].name.startsWith("Map<")
+    if typeId < 0 or typeId >= mod.types.length() { return false; }
+    td := mod.types[typeId];
+    td.name.startsWith("Map<") or (td.kind == .UnsignedBits and td.elemTypeId >= 0 and td.keyTypeId >= 0)
 };
 
 pub isSetType := fn(mod: lmir.LmirModule, typeId: Int): Bool {
-    typeId >= 0 and typeId < mod.types.length() and mod.types[typeId].name.startsWith("Set<")
+    if typeId < 0 or typeId >= mod.types.length() { return false; }
+    td := mod.types[typeId];
+    td.name.startsWith("Set<") or (td.kind == .UnsignedBits and td.elemTypeId >= 0 and td.keyTypeId == -2)
+};
+
+pub ensurePackedListTypeId := fn(mod: mut lmir.LmirModule, listTyId: Int): Int {
+    if not isListType(mod, listTyId) { return listTyId; }
+    td := mod.types[listTyId];
+    if td.isPacked { return listTyId; }
+    el := td.elemTypeId;
+    eNm := if el >= 0 and el < mod.types.length() { mod.types[el].name } else { "Int" };
+    lmir.pushType(mut mod, lmir.LmirType {
+        kind = .UnsignedBits, name = "List<" + eNm + "> #packed",
+        bitSize = 32, byteSize = 4, byteAlign = 4,
+        isPacked = true, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+        hasDrop = false, hasCopy = false, elemTypeId = el, keyTypeId = -1, retTypeId = -1,
+        arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
+    }, "List#packed#" + el.toText())
 };
 
 pub listElemIsString := fn(mod: lmir.LmirModule, listTyId: Int): Bool {
@@ -1781,6 +1805,32 @@ pub listElemIsI32 := fn(mod: lmir.LmirModule, listTyId: Int): Bool {
 };
 
 pub listHostPfx := fn(mod: lmir.LmirModule, listTyId: Int): String {
+    if listTyId >= 0 and listTyId < mod.types.length() and mod.types[listTyId].isPacked {
+        el := mod.types[listTyId].elemTypeId;
+        if el == 1 or (el >= 0 and el < mod.types.length() and mod.types[el].kind == .Bool) { return "list_pb1"; }
+        if el >= 0 and el < mod.types.length() and not isListType(mod, el) and not isMapType(mod, el) and not isSetType(mod, el) {
+            eTd := mod.types[el];
+            if eTd.kind == .UnsignedBits {
+                if eTd.bitSize == 1 { return "list_pbu1"; }
+                if eTd.bitSize == 2 { return "list_pbu2"; }
+                if eTd.bitSize <= 4 { return "list_pbu4"; }
+                if eTd.bitSize <= 8 { return "list_pu8"; }
+                if eTd.bitSize <= 16 { return "list_pu16"; }
+                if eTd.bitSize <= 32 { return "list_pu32"; }
+            } else if eTd.kind == .SignedBits {
+                if eTd.bitSize == 1 { return "list_pbs1"; }
+                if eTd.bitSize == 2 { return "list_pbs2"; }
+                if eTd.bitSize <= 4 { return "list_pbs4"; }
+                if eTd.bitSize <= 8 { return "list_pi8"; }
+                if eTd.bitSize <= 16 { return "list_pi16"; }
+                if eTd.bitSize <= 32 { return "list_pi32"; }
+            } else if eTd.kind == .Enum {
+                return "list_pi32";
+            } else if eTd.kind == .FloatBits and eTd.bitSize <= 32 {
+                return "list_pf32";
+            }
+        }
+    }
     if listElemIsString(mod, listTyId) { return "list_str"; }
     if listElemIsBool(mod, listTyId) { return "list_bool"; }
     if listElemIsI32(mod, listTyId) { return "list_i32"; }

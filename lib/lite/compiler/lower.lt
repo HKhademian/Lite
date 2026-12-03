@@ -400,9 +400,10 @@ lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         else if d.name == "Float16" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .FloatBits, "Float16", 16); }
         else if d.name == "Float32" { baseTy = lowerTypes.lowerTypeNodeFromBits(mut mod, .FloatBits, "Float32", 32); }
         bTd := mod.types[baseTy];
+        packedD := lowerTypes.hasAttrName(m, d, "packed").found;
         dtTd := lmir.LmirType {
             kind = bTd.kind, name = d.name, bitSize = bTd.bitSize, byteSize = bTd.byteSize, byteAlign = bTd.byteAlign,
-            isPacked = bTd.isPacked, explicitAlign = bTd.explicitAlign, noNiche = bTd.noNiche, hasNiche = bTd.hasNiche,
+            isPacked = bTd.isPacked or packedD, explicitAlign = bTd.explicitAlign, noNiche = bTd.noNiche, hasNiche = bTd.hasNiche,
             nicheTagBits = bTd.nicheTagBits, hasDrop = bTd.hasDrop, hasCopy = bTd.hasCopy,
             elemTypeId = bTd.elemTypeId, keyTypeId = bTd.keyTypeId, retTypeId = bTd.retTypeId,
             arrayLen = bTd.arrayLen, fieldStart = bTd.fieldStart, fieldCount = bTd.fieldCount, paramStart = 0, paramCount = 0
@@ -1937,7 +1938,10 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                     isSimple := tKindA == .Name;
                     isGenA := tKindA == .Generic;
                     if (aliasPass == 0 and isSimple) or (aliasPass == 1 and isGenA) or aliasPass == 2 {
-                        aTy := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, d.typeId);
+                        var aTy := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, d.typeId);
+                        if lowerTypes.hasAttrName(m, d, "packed").found {
+                            aTy = lowerTypes.ensurePackedListTypeId(mut mod, aTy);
+                        }
                         mut ctx.typeAliases.set(mp + "#" + d.name, aTy);
                         if mp == normEntryPass1 or (d.isPub and not ctx.typeAliases.has(d.name)) {
                             mut ctx.typeAliases.set(d.name, aTy);
@@ -1992,7 +1996,10 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             d := m.decls[dId];
             if d.paramCount > 0 { continue; }
             if d.kind == .Alias and d.name =!= "" and d.typeId >= 0 {
-                aTy := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, d.typeId);
+                var aTy := lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, d.typeId);
+                if lowerTypes.hasAttrName(m, d, "packed").found {
+                    aTy = lowerTypes.ensurePackedListTypeId(mut mod, aTy);
+                }
                 mut ctx.typeAliases.set(mp + "#" + d.name, aTy);
                 if mp == normEntryPass1 or (d.isPub and not ctx.typeAliases.has(d.name)) {
                     mut ctx.typeAliases.set(d.name, aTy);

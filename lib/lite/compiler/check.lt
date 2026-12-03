@@ -1970,6 +1970,20 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
                 if baseName == "SignedBits" { return TY_INT; }
                 if baseName == "UnsignedBits" { return TY_UINT64; }
                 if baseName == "FloatBits" { return TY_FLOAT; }
+                baseTy := self(mut sess, m, modPath, baseId, selfTyId, typeParams);
+                if baseTy >= 0 and baseTy < sess.types.length() {
+                    bTd := sess.types[baseTy];
+                    if bTd.kind == .List and bTd.elemTy == TY_UNKNOWN and a0 =!= TY_UNKNOWN {
+                        return pushTy(mut sess, TyDesc { kind = .List, name = "List", modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                    }
+                    if bTd.kind == .Set and bTd.elemTy == TY_UNKNOWN and a0 =!= TY_UNKNOWN {
+                        return pushTy(mut sess, TyDesc { kind = .Set, name = "Set", modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                    }
+                    if bTd.kind == .Map and (bTd.keyTy == TY_UNKNOWN or bTd.elemTy == TY_UNKNOWN) and a0 =!= TY_UNKNOWN {
+                        return pushTy(mut sess, TyDesc { kind = .Map, name = "Map", modulePath = "", declId = -1, elemTy = if bTd.elemTy == TY_UNKNOWN { a1 } else { bTd.elemTy }, keyTy = if bTd.keyTy == TY_UNKNOWN { a0 } else { bTd.keyTy }, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                    }
+                }
+                return baseTy;
             }
             return self(mut sess, m, modPath, baseId, selfTyId, typeParams);
         }
@@ -4286,7 +4300,8 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             var expElemTy := TY_UNKNOWN;
             var expIsMap := false;
             if expectedTy >= 0 and expectedTy < sess.types.length() {
-                expTd := sess.types[expectedTy];
+                uExpTy := unwrapBaseTy(sess, expectedTy);
+                expTd := sess.types[uExpTy];
                 eKind := expTd.kind;
                 if eKind == .Map or eKind == .Set or eKind == .List or eKind == .Array or eKind == .Slice {
                     if e.childCount == 0 { return expectedTy; }
