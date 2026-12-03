@@ -599,7 +599,175 @@ runDefInitAndGuardElision := fn(m: mut lmir.LmirModule): Unit {
     }
 };
 
-/** Runs target-agnostic optimization passes over `m`: wrapper inlining, constant folding, definite-init, copy+drop elision, and DCE. */
+/** Step 2.3 helpers: recursive panic & local-use analysis. */
+exprMentionsLocal := fn(m: lmir.LmirModule, exprId: Int, localName: String, depth: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length() or depth > 24 { return false; }
+    e := m.exprs[exprId];
+    match e.kind {
+        .LocalGet { e.strVal == localName }
+        .AddrOf { e.strVal == localName or (e.lhsId >= 0 and self(m, e.lhsId, localName, depth + 1)) }
+        .Unary or .Cast or .BitCast or .FieldGet or .UnionWrap or .FallibleOk or .FallibleErr {
+            self(m, e.lhsId, localName, depth + 1) or (e.rhsId >= 0 and self(m, e.rhsId, localName, depth + 1))
+        }
+        .Binary or .IndexGet {
+            self(m, e.lhsId, localName, depth + 1) or self(m, e.rhsId, localName, depth + 1)
+        }
+        .IntrinsicCall or .DirectCall or .IndirectCall or .DynCall or .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
+            if e.lhsId >= 0 and self(m, e.lhsId, localName, depth + 1) { return true; }
+            var i := 0;
+            loop i < e.argCount {
+                if self(m, m.childIds[e.argStart + i], localName, depth + 1) { return true; }
+                i += 1;
+            }
+            false
+        }
+        _ { false }
+    }
+};
+
+stmtMentionsLocal := fn(m: lmir.LmirModule, s: lmir.LmirStmt, localName: String, depth: Int): Bool {
+    if depth > 24 { return true; }
+    if s.kind == .Nop { return false; }
+    if (s.kind == .LocalDecl or s.kind == .LocalSet or s.kind == .DropCall or s.kind == .CopyCall) and s.strVal == localName {
+        return true;
+    }
+    if s.targetId >= 0 and exprMentionsLocal(m, s.targetId, localName, 0) { return true; }
+    if s.exprId >= 0 and exprMentionsLocal(m, s.exprId, localName, 0) { return true; }
+    if s.condId >= 0 and exprMentionsLocal(m, s.condId, localName, 0) { return true; }
+    false
+};
+
+blockSingleDropStmtIdx := fn(m: lmir.LmirModule, blkId: Int, localName: String): Int {
+    if blkId < 0 or blkId >= m.blocks.length() { return -1; }
+    blk := m.blocks[blkId];
+    var foundIdx := -1;
+    var si := 0;
+    loop si < blk.stmtCount {
+        idx := blk.stmtStart + si;
+        st := m.stmts[idx];
+        if st.kind == .Nop {
+            /* skip */
+        } else if st.kind == .DropCall and st.strVal == localName and foundIdx < 0 {
+            foundIdx = idx;
+        } else {
+            return -1;
+        }
+        si += 1;
+    }
+    foundIdx
+};
+
+exprMayPanic := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length() or depth > 24 { return false; }
+    e := m.exprs[exprId];
+    match e.kind {
+        .DirectCall {
+            if m.fnIdxByName.has(e.strVal) and not m.fns[m.fnIdxByName[e.strVal]].noPanic {
+                return true;
+            }
+            var i := 0;
+            loop i < e.argCount {
+                if self(m, m.childIds[e.argStart + i], depth + 1) { return true; }
+                i += 1;
+            }
+            false
+        }
+        .IndirectCall or .DynCall { true }
+        .IntrinsicCall {
+            op := e.intrinsicOp;
+            if op == .Trap or op == .SignedIntDiv or op == .UnsignedIntDiv or op == .SignedIntRem or op == .UnsignedIntRem {
+                return true;
+            }
+            var i := 0;
+            loop i < e.argCount {
+                if self(m, m.childIds[e.argStart + i], depth + 1) { return true; }
+                i += 1;
+            }
+            false
+        }
+        .Binary {
+            if e.binaryOp == .Div or e.binaryOp == .Rem { return true; }
+            self(m, e.lhsId, depth + 1) or self(m, e.rhsId, depth + 1)
+        }
+        .Unary or .Cast or .BitCast or .FieldGet or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
+            self(m, e.lhsId, depth + 1) or (e.rhsId >= 0 and self(m, e.rhsId, depth + 1))
+        }
+        .IndexGet {
+            self(m, e.lhsId, depth + 1) or self(m, e.rhsId, depth + 1)
+        }
+        .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
+            var i := 0;
+            loop i < e.argCount {
+                if self(m, m.childIds[e.argStart + i], depth + 1) { return true; }
+                i += 1;
+            }
+            false
+        }
+        _ { false }
+    }
+};
+
+/** Recursively checks whether any statement reachable in `blkId` may panic (catching panics inside `RecoverBlock.bodyBlockId`). */
+blockMayPanic := fn(m: lmir.LmirModule, blkId: Int, depth: Int): Bool {
+    if blkId < 0 or blkId >= m.blocks.length() or depth > 32 { return false; }
+    blk := m.blocks[blkId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        if s.kind == .Nop { si += 1; continue; }
+        if s.condId >= 0 and exprMayPanic(m, s.condId, 0) { return true; }
+        if s.targetId >= 0 and exprMayPanic(m, s.targetId, 0) { return true; }
+        if s.exprId >= 0 and exprMayPanic(m, s.exprId, 0) { return true; }
+        match s.kind {
+            .PanicTrap { return true; }
+            .UnwindCheck {
+                if s.strVal == "" or not m.fnIdxByName.has(s.strVal) or not m.fns[m.fnIdxByName[s.strVal]].noPanic {
+                    return true;
+                }
+            }
+            .If {
+                if s.thenBlockId >= 0 and self(m, s.thenBlockId, depth + 1) { return true; }
+                if s.elseBlockId >= 0 and self(m, s.elseBlockId, depth + 1) { return true; }
+            }
+            .Loop or .Block {
+                if s.bodyBlockId >= 0 and self(m, s.bodyBlockId, depth + 1) { return true; }
+            }
+            .RecoverBlock {
+                /* Panics in `bodyBlockId` are recovered by `elseBlockId`; only `elseBlockId` can escape. */
+                if s.elseBlockId >= 0 and self(m, s.elseBlockId, depth + 1) { return true; }
+            }
+            _ { }
+        };
+        si += 1;
+    }
+    false
+};
+
+/** Step 2.3.2: Bottom-up fixed-point `no-panic` propagation across all nested control-flow blocks. */
+propagateNoPanicFixedPoint := fn(m: mut lmir.LmirModule): Unit {
+    var iter := 0;
+    maxIter := m.fns.length() + 4;
+    loop iter < maxIter {
+        var changed := false;
+        var fi := 0;
+        loop fi < m.fns.length() {
+            f := m.fns[fi];
+            if f.noPanic and not f.isExtern and f.bodyBlockId >= 0 {
+                if blockMayPanic(m, f.bodyBlockId, 0) or (f.cleanupBlockId >= 0 and blockMayPanic(m, f.cleanupBlockId, 0)) {
+                    var mut upd := m.fns[fi];
+                    upd.noPanic = false;
+                    mut m.fns.setAt(fi, upd);
+                    changed = true;
+                }
+            }
+            fi += 1;
+        }
+        if not changed { break; }
+        iter += 1;
+    }
+};
+
+/** Runs target-agnostic optimization passes over `m`: wrapper inlining, constant folding, definite-init, no-panic propagation, generalized copy+drop elision, and DCE. */
 pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
     /* 0. Small #intrinsic and operator/interface wrapper inlining (Step 2.1) */
     inlineSmallWrappers(mut m);
@@ -646,36 +814,10 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
     /* 2. Structured definite-initialization analysis, zero-init elision, and static $alive_* guard removal (Step 2.2) */
     runDefInitAndGuardElision(mut m);
 
-    /* 2b. Propagate noPanic backward across direct calls in lowered functions */
-    var pass := 0;
-    loop pass < 3 {
-        var changed := false;
-        var fi := 0;
-        loop fi < m.fns.length() {
-            f := m.fns[fi];
-            if f.noPanic and f.bodyBlockId >= 0 {
-                blk := m.blocks[f.bodyBlockId];
-                var si := 0;
-                loop si < blk.stmtCount {
-                    st := m.stmts[blk.stmtStart + si];
-                    if st.kind == .UnwindCheck and m.fnIdxByName.has(st.strVal) {
-                        if not m.fns[m.fnIdxByName[st.strVal]].noPanic {
-                            var mut upd := m.fns[fi];
-                            upd.noPanic = false;
-                            mut m.fns.setAt(fi, upd);
-                            changed = true;
-                        }
-                    }
-                    si += 1;
-                }
-            }
-            fi += 1;
-        }
-        if not changed { break; }
-        pass += 1;
-    }
+    /* 2b. True recursive fixed-point `noPanic` call-graph propagation (Step 2.3.2) */
+    propagateNoPanicFixedPoint(mut m);
 
-    /* 3. Block-level passes: Copy+Drop elision (Copy(x) + Drop(x) -> move), No-panic UnwindCheck removal, and DCE */
+    /* 3. Block-level passes: Generalized last-use Copy+Drop -> Move elision, No-panic UnwindCheck removal, and DCE (Step 2.3) */
     var bi := 0;
     loop bi < m.blocks.length() {
         blk := m.blocks[bi];
@@ -698,12 +840,39 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
                     mut m.stmts.setAt(idx, lmir.makeStmt(.Nop));
                     m.optStats.dceRemoved += 1;
                 }
-            } else if s.kind == .CopyCall and si + 1 < blk.stmtCount {
-                nxt := m.stmts[idx + 1];
-                if nxt.kind == .DropCall and nxt.strVal == s.strVal {
-                    mut m.stmts.setAt(idx, lmir.makeStmt(.Nop));
-                    mut m.stmts.setAt(idx + 1, lmir.makeStmt(.Nop));
-                    m.optStats.copyDropElided += 1;
+            } else if s.kind == .CopyCall and s.strVal =!= "" {
+                copyTarget := s.strVal;
+                var j := si + 1;
+                loop j < blk.stmtCount {
+                    jIdx := blk.stmtStart + j;
+                    sj := m.stmts[jIdx];
+                    if sj.kind == .DropCall and sj.strVal == copyTarget {
+                        if s.exprId < 0 and sj.exprId < 0 {
+                            mut m.stmts.setAt(idx, lmir.makeStmt(.Nop));
+                            mut m.stmts.setAt(jIdx, lmir.makeStmt(.Nop));
+                            m.optStats.copyDropElided += 1;
+                        }
+                        break;
+                    }
+                    if sj.kind == .Block {
+                        dropSubIdx := blockSingleDropStmtIdx(m, sj.bodyBlockId, copyTarget);
+                        if dropSubIdx >= 0 {
+                            if s.exprId < 0 and m.stmts[dropSubIdx].exprId < 0 {
+                                mut m.stmts.setAt(idx, lmir.makeStmt(.Nop));
+                                mut m.stmts.setAt(dropSubIdx, lmir.makeStmt(.Nop));
+                                m.optStats.copyDropElided += 1;
+                            }
+                            break;
+                        }
+                        break;
+                    }
+                    if sj.kind == .Return or sj.kind == .Break or sj.kind == .Continue or sj.kind == .PanicTrap or sj.kind == .UnwindCheck or sj.kind == .If or sj.kind == .Loop or sj.kind == .RecoverBlock {
+                        break;
+                    }
+                    if stmtMentionsLocal(m, sj, copyTarget, 0) {
+                        break;
+                    }
+                    j += 1;
                 }
             } else if s.kind == .Return or s.kind == .Break or s.kind == .Continue or s.kind == .PanicTrap {
                 terminated = true;
