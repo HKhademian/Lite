@@ -14,6 +14,23 @@ tb := import "core/text-builder";
 { List } := import "type/list";
 { Map } := import "type/map";
 
+/** Typed LMIR arena IDs (`-1` = none; `alias Int` stepping stones toward `distinct Int`). */
+pub LmirTypeId := alias Int;
+pub LmirExprId := alias Int;
+pub LmirStmtId := alias Int;
+pub LmirBlockId := alias Int;
+pub LmirLocalId := alias Int;
+pub LmirFnId := alias Int;
+
+pub NO_LMIR_TYPE_ID: LmirTypeId = -1;
+pub NO_LMIR_EXPR_ID: LmirExprId = -1;
+pub NO_LMIR_STMT_ID: LmirStmtId = -1;
+pub NO_LMIR_BLOCK_ID: LmirBlockId = -1;
+pub NO_LMIR_LOCAL_ID: LmirLocalId = -1;
+pub NO_LMIR_FN_ID: LmirFnId = -1;
+
+pub isValidLmirId := fn(id: Int): Bool { id >= 0 };
+
 /** LMIR structural type classification. */
 pub LmirTypeKind := enum {
     Unit;
@@ -80,9 +97,9 @@ pub LmirType := record {
     nicheTagBits: Int;
     hasDrop: Bool;
     hasCopy: Bool;
-    elemTypeId: Int;
-    keyTypeId: Int;
-    retTypeId: Int;
+    elemTypeId: LmirTypeId;
+    keyTypeId: LmirTypeId;
+    retTypeId: LmirTypeId;
     arrayLen: Int;
     fieldStart: Int;
     fieldCount: Int;
@@ -93,7 +110,7 @@ pub LmirType := record {
 /** Field or enum variant layout entry inside `LmirModule.fields`. */
 pub LmirField := record {
     name: String;
-    typeId: Int;
+    typeId: LmirTypeId;
     byteOffset: Int;
     bitOffset: Int;
 };
@@ -418,14 +435,14 @@ pub intrinsicOpFromName := fn(name: String): LmirIntrinsicOp {
 pub LmirExpr := record {
     kind: LmirExprKind;
     intrinsicOp: LmirIntrinsicOp;
-    typeId: Int;
+    typeId: LmirTypeId;
     op: String;
     strVal: String;
     intVal: Int;
     boolVal: Bool;
-    lhsId: Int;
-    rhsId: Int;
-    extraId: Int;
+    lhsId: LmirExprId;
+    rhsId: LmirExprId;
+    extraId: LmirExprId;
     argStart: Int;
     argCount: Int;
 };
@@ -483,12 +500,12 @@ pub LmirStmt := record {
     kind: LmirStmtKind;
     label: String;
     targetId: Int;
-    exprId: Int;
-    condId: Int;
-    thenBlockId: Int;
-    elseBlockId: Int;
-    bodyBlockId: Int;
-    cleanupBlockId: Int;
+    exprId: LmirExprId;
+    condId: LmirExprId;
+    thenBlockId: LmirBlockId;
+    elseBlockId: LmirBlockId;
+    bodyBlockId: LmirBlockId;
+    cleanupBlockId: LmirBlockId;
     intVal: Int;
     strVal: String;
 };
@@ -497,13 +514,13 @@ pub LmirStmt := record {
 pub LmirBlock := record {
     stmtStart: Int;
     stmtCount: Int;
-    resultExprId: Int;
+    resultExprId: LmirExprId;
 };
 
 /** Function-local variable slot with definite-initialization guard metadata. */
 pub LmirLocal := record {
     name: String;
-    typeId: Int;
+    typeId: LmirTypeId;
     isMut: Bool;
     hasInitGuard: Bool;
     needsZeroInit: Bool;
@@ -514,14 +531,14 @@ pub LmirLocal := record {
 /** Lowered LMIR function descriptor. */
 pub LmirFn := record {
     name: String;
-    fnTypeId: Int;
-    retTypeId: Int;
+    fnTypeId: LmirTypeId;
+    retTypeId: LmirTypeId;
     paramStart: Int;
     paramCount: Int;
     localStart: Int;
     localCount: Int;
-    bodyBlockId: Int;
-    cleanupBlockId: Int;
+    bodyBlockId: LmirBlockId;
+    cleanupBlockId: LmirBlockId;
     noPanic: Bool;
     isExport: Bool;
     exportName: String;
@@ -535,8 +552,8 @@ pub LmirFn := record {
 /** Lowered module-level constant or static variable. */
 pub LmirGlobal := record {
     name: String;
-    typeId: Int;
-    initExprId: Int;
+    typeId: LmirTypeId;
+    initExprId: LmirExprId;
     isMut: Bool;
     isPub: Bool;
     isIntrinsic: Bool;
@@ -552,7 +569,12 @@ pub LmirOptStats := record {
     boundsHoisted: Int;
 };
 
-/** Complete lowered LMIR program/package module. */
+/** Complete lowered LMIR program/package module.
+    NOTE on `childIds`: `childIds` is a single shared heterogeneous flat integer pool
+    whose slices hold `LmirTypeId` (for `LmirType.paramStart..` and `LmirFn.paramStart..`)
+    or `LmirExprId` (for `LmirExpr.argStart..`). Do NOT coerce `childIds` uniformly to
+    a single `distinct` ID type; read slices through typed accessors (`exprArgId`,
+    `fnParamTypeId`, `typeParamId`). */
 pub LmirModule := record {
     ok: Bool;
     error: String;
@@ -563,7 +585,7 @@ pub LmirModule := record {
     targetWordBits: Int;
     targetSimdBits: Int;
     types: List<LmirType>;
-    typeIdxByKey: Map<String, Int>;
+    typeIdxByKey: Map<String, LmirTypeId>;
     fields: List<LmirField>;
     childIds: List<Int>;
     exprs: List<LmirExpr>;
@@ -571,13 +593,13 @@ pub LmirModule := record {
     blocks: List<LmirBlock>;
     locals: List<LmirLocal>;
     fns: List<LmirFn>;
-    fnIdxByName: Map<String, Int>;
+    fnIdxByName: Map<String, LmirFnId>;
     globals: List<LmirGlobal>;
     optStats: LmirOptStats;
 };
 
 /** Constructs a blank `LmirExpr` with all IDs initialized to `-1`. */
-pub makeExpr := fn(kind: LmirExprKind, typeId: Int): LmirExpr {
+pub makeExpr := fn(kind: LmirExprKind, typeId: LmirTypeId): LmirExpr {
     LmirExpr {
         kind = kind,
         intrinsicOp = LmirIntrinsicOp.None,
@@ -586,9 +608,9 @@ pub makeExpr := fn(kind: LmirExprKind, typeId: Int): LmirExpr {
         strVal = "",
         intVal = 0,
         boolVal = false,
-        lhsId = -1,
-        rhsId = -1,
-        extraId = -1,
+        lhsId = NO_LMIR_EXPR_ID,
+        rhsId = NO_LMIR_EXPR_ID,
+        extraId = NO_LMIR_EXPR_ID,
         argStart = 0,
         argCount = 0
     }
@@ -600,12 +622,12 @@ pub makeStmt := fn(kind: LmirStmtKind): LmirStmt {
         kind = kind,
         label = "",
         targetId = -1,
-        exprId = -1,
-        condId = -1,
-        thenBlockId = -1,
-        elseBlockId = -1,
-        bodyBlockId = -1,
-        cleanupBlockId = -1,
+        exprId = NO_LMIR_EXPR_ID,
+        condId = NO_LMIR_EXPR_ID,
+        thenBlockId = NO_LMIR_BLOCK_ID,
+        elseBlockId = NO_LMIR_BLOCK_ID,
+        bodyBlockId = NO_LMIR_BLOCK_ID,
+        cleanupBlockId = NO_LMIR_BLOCK_ID,
         intVal = 0,
         strVal = ""
     }
@@ -614,7 +636,7 @@ pub makeStmt := fn(kind: LmirStmtKind): LmirStmt {
 /** Creates an empty `LmirModule` with target profile constants pre-populated and base scalar types registered. */
 pub newLmirModule := fn(entryPath: String, os: String, arch: String, ptrBits: Int, simdBits: Int): LmirModule {
     emptyTypes: List<LmirType> = [];
-    emptyTypeIdx: Map<String, Int> = [];
+    emptyTypeIdx: Map<String, LmirTypeId> = [];
     emptyFields: List<LmirField> = [];
     emptyChildren: List<Int> = [];
     emptyExprs: List<LmirExpr> = [];
@@ -622,7 +644,7 @@ pub newLmirModule := fn(entryPath: String, os: String, arch: String, ptrBits: In
     emptyBlocks: List<LmirBlock> = [];
     emptyLocals: List<LmirLocal> = [];
     emptyFns: List<LmirFn> = [];
-    emptyFnIdx: Map<String, Int> = [];
+    emptyFnIdx: Map<String, LmirFnId> = [];
     emptyGlobals: List<LmirGlobal> = [];
     emptyStats := LmirOptStats {
         constFolded = 0,
@@ -669,8 +691,8 @@ pub newLmirModule := fn(entryPath: String, os: String, arch: String, ptrBits: In
     m
 };
 
-/** Appends `t` keyed by `key` (or updates `m.typeIdxByKey[key]`) and returns its `TypeId`. */
-pub pushType := fn(m: mut LmirModule, t: LmirType, key: String): Int {
+/** Appends `t` keyed by `key` (or updates `m.typeIdxByKey[key]`) and returns its `LmirTypeId`. */
+pub pushType := fn(m: mut LmirModule, t: LmirType, key: String): LmirTypeId {
     if key =!= "" and m.typeIdxByKey.has(key) {
         return m.typeIdxByKey[key];
     }
@@ -696,15 +718,15 @@ pub pushChildren := fn(m: mut LmirModule, ids: List<Int>): (start: Int, count: I
     (start = start, count = ids.length())
 };
 
-/** Appends an `LmirExpr` node and returns its `ExprId`. */
-pub pushExpr := fn(m: mut LmirModule, e: LmirExpr): Int {
+/** Appends an `LmirExpr` node and returns its `LmirExprId`. */
+pub pushExpr := fn(m: mut LmirModule, e: LmirExpr): LmirExprId {
     id := m.exprs.length();
     mut m.exprs.pushBack(e);
     id
 };
 
-/** Pushes `argIds`, constructs an `.IntrinsicCall` with typed `op`, and returns its `ExprId`. */
-pub makeIntrinsicCall := fn(m: mut LmirModule, op: LmirIntrinsicOp, typeId: Int, argIds: List<Int>): Int {
+/** Pushes `argIds`, constructs an `.IntrinsicCall` with typed `op`, and returns its `LmirExprId`. */
+pub makeIntrinsicCall := fn(m: mut LmirModule, op: LmirIntrinsicOp, typeId: LmirTypeId, argIds: List<LmirExprId>): LmirExprId {
     span := pushChildren(mut m, argIds);
     mut ic := makeExpr(.IntrinsicCall, typeId);
     ic.intrinsicOp = op;
@@ -714,8 +736,8 @@ pub makeIntrinsicCall := fn(m: mut LmirModule, op: LmirIntrinsicOp, typeId: Int,
     pushExpr(mut m, ic)
 };
 
-/** Appends an `LmirStmt` list and returns a new `LmirBlock` id. */
-pub pushBlock := fn(m: mut LmirModule, stmts: List<LmirStmt>, resultExprId: Int): Int {
+/** Appends an `LmirStmt` list and returns a new `LmirBlockId`. */
+pub pushBlock := fn(m: mut LmirModule, stmts: List<LmirStmt>, resultExprId: LmirExprId): LmirBlockId {
     start := m.stmts.length();
     loop stmts as s { mut m.stmts.pushBack(s); }
     id := m.blocks.length();
@@ -731,7 +753,7 @@ pub pushLocals := fn(m: mut LmirModule, items: List<LmirLocal>): (start: Int, co
 };
 
 /** Appends an `LmirFn` and indexes by `f.name`. */
-pub pushFn := fn(m: mut LmirModule, f: LmirFn): Int {
+pub pushFn := fn(m: mut LmirModule, f: LmirFn): LmirFnId {
     id := m.fns.length();
     mut m.fns.pushBack(f);
     if f.name =!= "" {
@@ -746,6 +768,16 @@ pub pushGlobal := fn(m: mut LmirModule, g: LmirGlobal): Int {
     mut m.globals.pushBack(g);
     id
 };
+
+/** Typed arena lookup helpers and heterogeneous `childIds` accessors. */
+pub typeAt := fn(m: LmirModule, id: LmirTypeId): LmirType { m.types[id] };
+pub exprAt := fn(m: LmirModule, id: LmirExprId): LmirExpr { m.exprs[id] };
+pub stmtAt := fn(m: LmirModule, id: LmirStmtId): LmirStmt { m.stmts[id] };
+pub blockAt := fn(m: LmirModule, id: LmirBlockId): LmirBlock { m.blocks[id] };
+pub fnAt := fn(m: LmirModule, id: LmirFnId): LmirFn { m.fns[id] };
+pub exprArgId := fn(m: LmirModule, e: LmirExpr, index: Int): LmirExprId { m.childIds[e.argStart + index] };
+pub fnParamTypeId := fn(m: LmirModule, f: LmirFn, index: Int): LmirTypeId { m.childIds[f.paramStart + index] };
+pub typeParamId := fn(m: LmirModule, td: LmirType, index: Int): LmirTypeId { m.childIds[td.paramStart + index] };
 
 /** Formats one LMIR expression cleanly for `--dump-lmir`. */
 formatExpr := fn(m: LmirModule, exprId: Int): String {

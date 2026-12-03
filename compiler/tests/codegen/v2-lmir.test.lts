@@ -378,4 +378,10 @@ test.check("repo root found", root =!= "");
     lvmNoFmt := v2Lvm.evalLmir(mNoFmt, "formatAll", []);
     test.check("step03 LVM eval ok: " + lvmNoFmt.error, lvmNoFmt.ok);
     test.checkText("step03 formatAll output", "42,7,true,3.5", lvmNoFmt.value.strVal);
+
+    /* 8. Step 0.4b: Typed LMIR arena accessors & childIds accessors. */
+    test.check("step04b typeAt(2) is Int", v2Lmir.typeAt(mNoFmt, 2).name == "Int");
+    fnId04b := mNoFmt.fnIdxByName["formatAll"];
+    test.check("step04b fnAt matches formatAll", v2Lmir.fnAt(mNoFmt, fnId04b).name == "formatAll");
+    test.check("step04b blockAt body valid", v2Lmir.blockAt(mNoFmt, v2Lmir.fnAt(mNoFmt, fnId04b).bodyBlockId).stmtCount > 0);
 }

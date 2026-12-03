@@ -16,6 +16,16 @@ lmir := import "./lmir";
 { Map } := import "type/map";
 { Set } := import "type/set";
 
+/** Typed LVM arena/slot/PC IDs (`-1` = none; `alias Int` stepping stones toward `distinct Int`). */
+pub LvmPc := alias Int;
+pub LvmSlot := alias Int;
+pub LvmFnId := alias Int;
+pub LvmObjId := alias Int;
+
+pub NO_LVM_PC: LvmPc = -1;
+pub NO_LVM_FN_ID: LvmFnId = -1;
+pub NO_LVM_OBJ_ID: LvmObjId = -1;
+
 /** Runtime value tag inside the LVM bytecode machine. */
 pub LvmValKind := enum {
     Unit;
@@ -34,7 +44,7 @@ pub LvmVal := record {
     floatVal: Float;
     boolVal: Bool;
     strVal: String;
-    objId: Int;
+    objId: LvmObjId;
 };
 
 pub valUnit := fn(): LvmVal {
@@ -196,7 +206,7 @@ pub LvmOp := record {
 /** Compiled function metadata inside an `LvmProgram`. */
 pub LvmFnMeta := record {
     name: String;
-    entryPc: Int;
+    entryPc: LvmPc;
     paramCount: Int;
     localCount: Int;
     retIsVoid: Bool;
@@ -208,7 +218,7 @@ pub LvmProgram := record {
     error: String;
     ops: List<LvmOp>;
     fns: List<LvmFnMeta>;
-    fnIdxByName: Map<String, Int>;
+    fnIdxByName: Map<String, LvmFnId>;
     externNameByFnName: Map<String, String>;
     recordFieldCounts: List<Int>;
     fieldIdxByKey: Map<String, Int>;
@@ -219,15 +229,15 @@ pub LvmProgram := record {
 
 /** Call stack activation frame inside `LvmState`. */
 pub LvmFrame := record {
-    fnIdx: Int;
-    baseSlot: Int;
+    fnId: LvmFnId;
+    baseSlot: LvmSlot;
     localCount: Int;
-    returnPc: Int;
+    returnPc: LvmPc;
 };
 
 /** Mutable execution state for step-by-step debugging and bytecode execution. */
 pub LvmState := record {
-    pc: Int;
+    pc: LvmPc;
     stack: List<LvmVal>;
     locals: List<LvmVal>;
     globals: List<LvmVal>;
@@ -254,7 +264,7 @@ pub LvmRunResult := record {
     stepsExecuted: Int;
     outOfGas: Bool;
     hitBreakpoint: Bool;
-    pausedPc: Int;
+    pausedPc: LvmPc;
 };
 
 makeOp := fn(kind: LvmOpKind): LvmOp {
@@ -1120,7 +1130,7 @@ pub initLvmState := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>): L
         i += 1;
     }
     mut frames := emptyFrames;
-    mut frames.pushBack(LvmFrame { fnIdx = fIdx, baseSlot = 0, localCount = fnMeta.localCount, returnPc = -1 });
+    mut frames.pushBack(LvmFrame { fnId = fIdx, baseSlot = 0, localCount = fnMeta.localCount, returnPc = NO_LVM_PC });
 
     LvmState {
         pc = fnMeta.entryPc,
@@ -1817,7 +1827,7 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
     }
     op := prog.ops[vm.pc];
     vm.steps += 1;
-    curFrame := if vm.frames.length() > 0 { vm.frames[vm.frames.length() - 1] } else { LvmFrame { fnIdx = 0, baseSlot = 0, localCount = 0, returnPc = -1 } };
+    curFrame := if vm.frames.length() > 0 { vm.frames[vm.frames.length() - 1] } else { LvmFrame { fnId = 0, baseSlot = 0, localCount = 0, returnPc = NO_LVM_PC } };
 
     match op.kind {
         .Nop { vm.pc += 1; }
@@ -2093,7 +2103,7 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                 li += 1;
             }
             mut vm.frames.pushBack(LvmFrame {
-                fnIdx = fnIdx, baseSlot = baseSlot, localCount = callee.localCount, returnPc = vm.pc + 1
+                fnId = fnIdx, baseSlot = baseSlot, localCount = callee.localCount, returnPc = vm.pc + 1
             });
             vm.pc = callee.entryPc;
         }
@@ -2148,7 +2158,7 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
                 li += 1;
             }
             mut vm.frames.pushBack(LvmFrame {
-                fnIdx = fnIdx, baseSlot = baseSlot, localCount = callee.localCount, returnPc = vm.pc + 1
+                fnId = fnIdx, baseSlot = baseSlot, localCount = callee.localCount, returnPc = vm.pc + 1
             });
             vm.pc = callee.entryPc;
         }
