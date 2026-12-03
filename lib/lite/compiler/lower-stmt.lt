@@ -684,7 +684,10 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             ctx.curExpectedEnumTy = savedEnA;
             if lhsNode.kind == .DotName and lhsNode.text == "item" and ctx.loopItemListName =!= "" {
                 colTy := ctx.loopItemListTy;
-                mut lgL := lmir.makeExpr(.LocalGet, colTy); lgL.strVal = ctx.loopItemListName; lRef := lmir.pushExpr(mut mod, lgL);
+                isGlobAsgn := ctx.loopItemListName.startsWith("$G:");
+                mut lgL := lmir.makeExpr(if isGlobAsgn { .GlobalGet } else { .LocalGet }, colTy);
+                lgL.strVal = if isGlobAsgn { ctx.loopItemListName.slice(3, ctx.loopItemListName.length()) } else { ctx.loopItemListName };
+                lRef := lmir.pushExpr(mut mod, lgL);
                 iRef := lowerTypes.emitLoopItemIndexExpr(mut mod, ctx);
                 pfx := lowerTypes.listHostPfx(mod, colTy);
                 elTy := lowerTypes.listHostElTy(mod, colTy);

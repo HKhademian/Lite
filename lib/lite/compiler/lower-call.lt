@@ -1822,7 +1822,8 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         mNm := calleeNode.text;
         if rtKind == .Record and mod.types[rtId].name.startsWith("$SoA<") and mNm == "pushBack" and argIds.length() >= 2 {
             soaTd := mod.types[rtId];
-            soaRef := if mod.exprs[recvE].kind == .LocalGet { recvE } else {
+            rk := mod.exprs[recvE].kind;
+            soaRef := if rk == .LocalGet or rk == .GlobalGet or rk == .FieldGet or rk == .IndexGet { recvE } else {
                 srNm := "$sr_" + ctx.tmpCounter.toText();
                 ctx.tmpCounter += 1;
                 mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = srNm, typeId = rtId, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });

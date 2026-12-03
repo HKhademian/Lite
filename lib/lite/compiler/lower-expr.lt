@@ -1186,7 +1186,11 @@ lowerLoopExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         isMap := not isRange and lowerTypes.isMapType(mod, colTy);
         isSet := not isRange and lowerTypes.isSetType(mod, colTy);
         isMutLoopCol := not isRange and m.exprs[e.lhsId].kind == .Unary and m.exprs[e.lhsId].op == "mut";
-        var itemListNm := if isMutLoopCol and isList and colExpr >= 0 and colExpr < mod.exprs.length() and mod.exprs[colExpr].kind == .LocalGet { mod.exprs[colExpr].strVal } else { colNm };
+        var itemListNm := if isMutLoopCol and isList and colExpr >= 0 and colExpr < mod.exprs.length() and mod.exprs[colExpr].kind == .LocalGet {
+            mod.exprs[colExpr].strVal
+        } else if isMutLoopCol and isList and colExpr >= 0 and colExpr < mod.exprs.length() and mod.exprs[colExpr].kind == .GlobalGet {
+            "$G:" + mod.exprs[colExpr].strVal
+        } else { colNm };
         var itemListTy := colTy;
         var baseOffNm := "";
         var mapPfx := "";
@@ -1313,7 +1317,9 @@ lowerLoopExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             if isRange {
                 itemExpr = idxRef;
             } else if hasListBacking {
-                mut lgItemL := lmir.makeExpr(.LocalGet, itemListTy); lgItemL.strVal = itemListNm;
+                isGlobIt := itemListNm.startsWith("$G:");
+                mut lgItemL := lmir.makeExpr(if isGlobIt { .GlobalGet } else { .LocalGet }, itemListTy);
+                lgItemL.strVal = if isGlobIt { itemListNm.slice(3, itemListNm.length()) } else { itemListNm };
                 effIdxRef := lowerTypes.emitLoopItemIndexExpr(mut mod, ctx);
                 itemExpr = lowerTypes.mkHostCall(mut mod, "$host_" + listPfx + "_get", listPfx + "_get", [itemListTy, 2], elTy, [lmir.pushExpr(mut mod, lgItemL), effIdxRef]);
                 if isMap {
@@ -1974,8 +1980,9 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             }
             if e.text == "item" and ctx.loopItemListName =!= "" {
                 u32Ty := ctx.loopItemListTy;
-                mut lgL := lmir.makeExpr(.LocalGet, u32Ty);
-                lgL.strVal = ctx.loopItemListName;
+                isGlobDot := ctx.loopItemListName.startsWith("$G:");
+                mut lgL := lmir.makeExpr(if isGlobDot { .GlobalGet } else { .LocalGet }, u32Ty);
+                lgL.strVal = if isGlobDot { ctx.loopItemListName.slice(3, ctx.loopItemListName.length()) } else { ctx.loopItemListName };
                 lRef := lmir.pushExpr(mut mod, lgL);
                 iRef := lowerTypes.emitLoopItemIndexExpr(mut mod, ctx);
                 pfx := lowerTypes.listHostPfx(mod, u32Ty);
@@ -2604,7 +2611,21 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 mod.fields[mod.types[rTy].fieldStart + fInfo.idx].name
             } else { e.text };
             fg.intVal = fInfo.idx;
-            return lmir.pushExpr(mut mod, fg);
+            fgId := lmir.pushExpr(mut mod, fg);
+            if fInfo.found and rTy >= 0 and rTy < mod.types.length() and mod.types[rTy].kind == .Record and mod.types[rTy].name.startsWith("$SoA<") and lowerTypes.isListType(mod, fInfo.typeId) {
+                colElTy := if fInfo.typeId >= 0 and fInfo.typeId < mod.types.length() and mod.types[fInfo.typeId].elemTypeId >= 0 { mod.types[fInfo.typeId].elemTypeId } else { lowerTypes.listHostElTy(mod, fInfo.typeId) };
+                colPfx := lowerTypes.listHostPfx(mod, fInfo.typeId);
+                slTy := lowerTypes.ensureSliceTypeId(mut mod, colElTy);
+                mut zC := lmir.makeExpr(.IntConst, 2); zC.intVal = 0;
+                lenE := lowerTypes.mkHostCall(mut mod, "$host_" + colPfx + "_len", colPfx + "_len", [fInfo.typeId], 2, [fgId]);
+                aSp := lmir.pushChildren(mut mod, [fgId, lmir.pushExpr(mut mod, zC), lenE]);
+                mut ri := lmir.makeExpr(.RecordInit, slTy);
+                ri.strVal = mod.types[slTy].name;
+                ri.argStart = aSp.start;
+                ri.argCount = aSp.count;
+                return lmir.pushExpr(mut mod, ri);
+            }
+            return fgId;
         }
         .Index {
             var recv := self(mut mod, mut ctx, sess, m, modPath, e.lhsId, mut outStmts, depth);
