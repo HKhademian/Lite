@@ -176,6 +176,72 @@ test.check("run parity LVM ok: " + parLvmRun.error, parLvmRun.ok);
 test.checkText("3-way parity C11 == WASM", parCRun.stdout, parWRun.stdout);
 test.checkText("3-way parity LVM == WASM", parWRun.stdout, parLvmRun.stdout);
 
+/* 2b. Closures (AddrOf/IndirectCall), Map/Set collections, String padRight/toCodePoints, SoA + SIMD parity */
+extPath := path.join(wsDir, "ext_parity.lts");
+extSrc := [
+    "io := import \"core/io\";",
+    "simd := import \"type/simd\";",
+    "soa := import \"type/soa\";",
+    "{ Map } := import \"type/map\";",
+    "{ Set } := import \"type/set\";",
+    "Pt := record { x: Float32; y: Float32; w: Int; };",
+    "makeAdder := fn(k: Int): fn(Int): Int { fn(v: Int): Int { v + k } };",
+    "fAdd := makeAdder(7);",
+    "mut counts: Map<String, Int> = [];",
+    "mut counts.set(\"alpha\", 3);",
+    "mut counts.set(\"beta\", counts.getOr(\"alpha\", 0) + 5);",
+    "mut tags: Set<String> = [];",
+    "mut tags.add(\"a\");",
+    "mut tags.add(\"b\");",
+    "mut tags.add(\"a\");",
+    "padded := \"hi\".padRight(5);",
+    "cps := \"AB\".toCodePoints();",
+    "mut pts: soa.SoA<Pt> = soa.SoA.withCapacity(4);",
+    "loop 0..4 as idx {",
+    "    mut pts.pushBack(Pt { x = cast<Float32>(idx), y = cast<Float32>(idx * 2), w = 10 + idx });",
+    "}",
+    "v0 := simd.Float32x4.load(pts.x, 0);",
+    "v1 := simd.Float32x4.splat(cast<Float32>(2.0));",
+    "v2 := simd.Float32x4.splat(cast<Float32>(1.0));",
+    "vr := v0.fma(v1, v2);",
+    "var xs := mut pts.x;",
+    "vr.store(mut xs, 0);",
+    "io.outputLine(fAdd(35), counts.size(), counts.getOr(\"beta\", 0), tags.size(), padded.length(), cps.length(), pts[3].x, pts[2].w);",
+    ""
+].join("\n");
+test.check("write ext_parity.lts", fs.writeText(extPath, extSrc).ok);
+
+var mut sessExtC := v2Check.newCheckSession(root);
+lmExtC := v2Lower.lowerProject(mut sessExtC, extPath, v2Lower.native64Profile(), true);
+test.check("lower ext native64: " + lmExtC.error, lmExtC.ok);
+cExtRes := v2EmitC.emitC(lmExtC, false);
+test.check("emitC ext ok", cExtRes.ok);
+extCFile := path.join(wsDir, "ext.c");
+extBin := path.join(wsDir, "ext");
+test.check("write ext.c", fs.writeText(extCFile, cExtRes.code).ok);
+extCc := runProc(ccBin, ["-std=c11", "-Wall", "-Wextra", "-Werror", extCFile, "-o", extBin, "-lm"], wsDir);
+test.checkInt("cc ext.c: " + extCc.stderr, 0, extCc.status);
+extCRun := runProc(extBin, [], wsDir);
+test.checkInt("run ext C11", 0, extCRun.status);
+
+var mut sessExtW := v2Check.newCheckSession(root);
+lmExtW := v2Lower.lowerProject(mut sessExtW, extPath, v2Lower.wasm32Profile(), true);
+test.check("lower ext wasm32: " + lmExtW.error, lmExtW.ok);
+extWRes := v2Wasm.emitWasm(lmExtW);
+test.check("emitWasm ext ok: " + extWRes.error, extWRes.ok);
+extWasmFile := path.join(wsDir, "ext.wasm");
+test.check("write ext.wasm", fs.writeBytes(extWasmFile, extWRes.bytes).ok);
+extWRun := runProc(nodeBin, [wasmRunnerJs, root, extWasmFile, rtJs], wsDir);
+test.checkInt("run ext wasm: " + extWRun.stderr, 0, extWRun.status);
+
+extProg := v2Lvm.compileLmirToLvm(lmExtC);
+test.check("compile ext LVM ok: " + extProg.error, extProg.ok);
+extLvmRun := v2Lvm.runLvm(extProg, "$main", [], 0, emptyBps);
+test.check("run ext LVM ok: " + extLvmRun.error, extLvmRun.ok);
+
+test.checkText("ext 3-way parity C11 == WASM", extCRun.stdout, extWRun.stdout);
+test.checkText("ext 3-way parity LVM == WASM", extWRun.stdout, extLvmRun.stdout);
+
 /* 3. CLI --eval, --run-lvm, and --lvm-gas via dist/tools/checker */
 evalRun := runProc(checkerBin, ["--frontend=v2", "--eval", "10 * 4 + 2"], root);
 test.checkInt("cli --eval exit: " + evalRun.stderr, 0, evalRun.status);

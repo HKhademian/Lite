@@ -621,6 +621,27 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                 }
             }
         }
+        .ArrayInit {
+            tyStr := cTypeName(m, e.typeId);
+            if e.typeId >= 0 and e.typeId < m.types.length() and m.types[e.typeId].kind == .Array {
+                td := m.types[e.typeId];
+                if e.argCount > 0 and td.fieldCount > 0 {
+                    mut inits: List<String> = [];
+                    var fi := 0;
+                    loop fi < td.fieldCount {
+                        fld := m.fields[td.fieldStart + fi];
+                        valS := if fi < e.argCount { self(m, fnSymByName, fnIdx, m.childIds[e.argStart + fi], true) } else { cZeroInitForType(m, fld.typeId) };
+                        mut inits.pushBack("." + sanitizeIdent(fld.name) + " = " + valS);
+                        fi += 1;
+                    }
+                    res = "((" + tyStr + "){" + inits.join(", ") + "})";
+                } else {
+                    res = "((" + tyStr + "){0})";
+                }
+            } else {
+                res = cZeroInitForType(m, e.typeId);
+            }
+        }
         _ { res = "0"; }
     };
     res
