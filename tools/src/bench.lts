@@ -30,44 +30,6 @@ formatNsAsMsJson := fn(nsRaw: Int): String {
     wholeMs.toText() + "." + frac
 };
 
-sortInts := fn(items: List<Int>): List<Int> {
-    mut out: List<Int> = [];
-    mut rem: List<Int> = [];
-    var remCount := 0;
-    loop items as item {
-        mut rem.pushBack(item);
-        remCount = remCount + 1;
-    }
-    loop remCount > 0 {
-        var bestIdx := 0;
-        var i := 1;
-        loop i < remCount {
-            if rem[i] < rem[bestIdx] {
-                bestIdx = i;
-            }
-            i = i + 1;
-        }
-        (mut out).pushBack(rem[bestIdx]);
-        mut next: List<Int> = [];
-        var j := 0;
-        loop j < remCount {
-            if j =!= bestIdx {
-                mut next.pushBack(rem[j]);
-            }
-            j = j + 1;
-        }
-        loop remCount > 0 {
-            _dropped := mut rem.popBack();
-            remCount = remCount - 1;
-        }
-        loop next as kept {
-            mut rem.pushBack(kept);
-            remCount = remCount + 1;
-        }
-    }
-    out
-};
-
 computeToolingHash := fn(rootDir: String): String {
     mut digestBytes: List<Int> = [];
     var first := true;
@@ -192,7 +154,7 @@ run := fn(rawArgs: List<String>): Unit {
                     (mut samplesNs).pushBack(t1 - t0);
                     s = s + 1;
                 }
-                sorted := sortInts(samplesNs);
+                sorted := samplesNs.sort();
                 medianNs := sorted[sorted.length() / 2];
 
                 mut msFields: List<String> = [];

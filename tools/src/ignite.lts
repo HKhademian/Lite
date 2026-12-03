@@ -80,7 +80,7 @@ isExternalOnlyTool := fn(name: String): Bool {
 
 /** True when `relPath` is a valid normalized project-relative path with no leading slash or `..` segment. */
 validRelativePath := fn(relPath: String): Bool {
-    if relPath == "" or relPath.startsWithAt(0, "/") or relPath.startsWithAt(0, "../") {
+    if relPath == "" or relPath.startsWith("/") or relPath.startsWith("../") {
         return false;
     }
     not relPath.contains("/../") and not relPath.endsWith("/..") and not relPath.contains("\\")
@@ -105,7 +105,7 @@ toRepoRelPath := fn(canonRoot: String, absPath: String): String {
     rp := fs.realPath(absPath);
     canon := if rp.ok { rp.path } else { path.normalize(absPath) };
     prefix := if canonRoot.endsWith("/") { canonRoot } else { canonRoot + "/" };
-    if canon.startsWithAt(0, prefix) {
+    if canon.startsWith(prefix) {
         return canon.slice(prefix.length(), canon.length());
     }
     canon
@@ -616,7 +616,7 @@ run := fn(rawArgs: List<String>): Unit {
                 io.errorLine("ignite: unknown target \"" + req + "\" (expected c or auto)");
                 io.exit(2);
             }
-        } else if arg.startsWithAt(0, "--target=") {
+        } else if arg.startsWith("--target=") {
             req := arg.slice(9, arg.length());
             if req == "ts" {
                 io.errorLine("ignite: --target ts has been retired in Lite v2; use --target c or compiler.wasm");
@@ -660,7 +660,7 @@ run := fn(rawArgs: List<String>): Unit {
                 io.exit(2);
             }
             maxJobs = jobsVal.value;
-        } else if arg.startsWithAt(0, "--jobs=") {
+        } else if arg.startsWith("--jobs=") {
             jobsVal := parsePositiveJobs(arg.slice(7, arg.length()));
             if not jobsVal.ok {
                 io.errorLine("ignite: invalid --jobs value (expected positive integer)");
@@ -686,7 +686,7 @@ run := fn(rawArgs: List<String>): Unit {
         } else if arg == "--help" or arg == "-h" {
             io.outputLine("Usage: ./bin/lite-ignite [--target c|auto] [--c] [--force] [--clean] [--wipe [--no-install] [--verify]] [--jobs N] [--skip-ts-only] [--json] [TOOL...]");
             io.exit(0);
-        } else if arg.startsWithAt(0, "-") {
+        } else if arg.startsWith("-") {
             io.errorLine("ignite: unknown option " + arg);
             io.exit(2);
         } else {

@@ -31,7 +31,7 @@ isSchemeChar := fn(ch: String): Bool {
 }
 
 isExternalUri := fn(target: String): Bool {
-    if target.startsWithAt(0, "//") { return true; }
+    if target.startsWith("//") { return true; }
     size := target.length();
     if size < 2 or not target.at(0).isAsciiLetter() { return false; }
     var i := 1;
@@ -124,7 +124,7 @@ packAnchors := fn(anchors: List<String>): String {
 }
 
 isLiteUri := fn(target: String): Bool {
-    target.startsWithAt(0, "lite://") or target.startsWithAt(0, "lite:/")
+    target.startsWith("lite://") or target.startsWith("lite:/")
 };
 
 stripSuffix := fn(value: String, suffix: String): String {
@@ -144,7 +144,7 @@ trimSlashes := fn(raw: String): String {
 };
 
 parseLiteUri := fn(rawTarget: String): (ok: Bool, ns: String, target: String, fragment: String, error: String) {
-    rest0 := if rawTarget.startsWithAt(0, "lite://") {
+    rest0 := if rawTarget.startsWith("lite://") {
         rawTarget.slice(7, rawTarget.length())
     } else {
         rawTarget.slice(6, rawTarget.length())
@@ -168,13 +168,13 @@ parseLiteUri := fn(rawTarget: String): (ok: Bool, ns: String, target: String, fr
         if target == "handbook" {
             ns = "handbook";
             target = "";
-        } else if target.startsWithAt(0, "handbook/") {
+        } else if target.startsWith("handbook/") {
             ns = "handbook";
             target = target.slice(9, target.length());
         } else if target == "brand" {
             ns = "brand";
             target = "";
-        } else if target.startsWithAt(0, "brand/") {
+        } else if target.startsWith("brand/") {
             ns = "brand";
             target = target.slice(6, target.length());
         } else {
@@ -187,14 +187,14 @@ parseLiteUri := fn(rawTarget: String): (ok: Bool, ns: String, target: String, fr
             target = "spec-overview";
         } else if cleanSpec == "index" {
             target = "spec";
-        } else if not target.startsWithAt(0, "spec/") {
+        } else if not target.startsWith("spec/") {
             target = "spec/" + target;
         }
     } else if rawNs == "proposal" or rawNs == "proposals" {
         ns = "doc";
         if target == "" {
             target = "proposals/README";
-        } else if not target.startsWithAt(0, "proposals/") {
+        } else if not target.startsWith("proposals/") {
             target = "proposals/" + target;
         }
     } else if rawNs == "compiler" {
@@ -202,7 +202,7 @@ parseLiteUri := fn(rawTarget: String): (ok: Bool, ns: String, target: String, fr
         cleanComp := stripSuffix(stripSuffix(target, ".html"), ".md");
         if cleanComp == "" or cleanComp == "overview" or cleanComp == "README" {
             target = "compiler/overview";
-        } else if not target.startsWithAt(0, "compiler/") {
+        } else if not target.startsWith("compiler/") {
             target = "compiler/" + target;
         }
     } else if rawNs == "repo" {
@@ -287,13 +287,13 @@ resolveLiteDocSource := fn(directory: String, rawTarget: String): (found: Bool, 
     else if clean == "compiler/manifests-readme" or clean == "compiler/manifests/README" { mut candidates.pushBack("compiler/manifests/README.md"); }
     else if clean == "compiler/igniter-tests" or clean == "igniter/tests/README" or clean == "compiler/igniter/tests/README" { mut candidates.pushBack("igniter/tests/README.md"); }
     else if clean == "compiler/contributing" { mut candidates.pushBack("CONTRIBUTING.md"); }
-    else if clean.startsWithAt(0, "spec/") { mut candidates.pushBack("docs/spec/" + clean.slice(5, clean.length()) + ".md"); }
-    else if clean.startsWithAt(0, "spec-") { mut candidates.pushBack("docs/spec/" + clean.slice(5, clean.length()) + ".md"); }
-    else if clean.startsWithAt(0, "research/") { mut candidates.pushBack("docs/research/" + clean.slice(9, clean.length()) + ".md"); }
-    else if clean.startsWithAt(0, "research-") { mut candidates.pushBack("docs/research/" + clean.slice(9, clean.length()) + ".md"); }
-    else if clean.startsWithAt(0, "proposals/") { mut candidates.pushBack("docs/proposals/" + clean.slice(10, clean.length()) + ".md"); }
-    else if clean.startsWithAt(0, "compiler/") { mut candidates.pushBack(clean + ".md"); }
-    else if clean.startsWithAt(0, "docs/") { mut candidates.pushBack(clean + ".md"); }
+    else if clean.startsWith("spec/") { mut candidates.pushBack("docs/spec/" + clean.slice(5, clean.length()) + ".md"); }
+    else if clean.startsWith("spec-") { mut candidates.pushBack("docs/spec/" + clean.slice(5, clean.length()) + ".md"); }
+    else if clean.startsWith("research/") { mut candidates.pushBack("docs/research/" + clean.slice(9, clean.length()) + ".md"); }
+    else if clean.startsWith("research-") { mut candidates.pushBack("docs/research/" + clean.slice(9, clean.length()) + ".md"); }
+    else if clean.startsWith("proposals/") { mut candidates.pushBack("docs/proposals/" + clean.slice(10, clean.length()) + ".md"); }
+    else if clean.startsWith("compiler/") { mut candidates.pushBack(clean + ".md"); }
+    else if clean.startsWith("docs/") { mut candidates.pushBack(clean + ".md"); }
     else {
         mut candidates.pushBack("docs/" + clean + ".md");
         mut candidates.pushBack("docs/spec/" + clean + ".md");
@@ -342,16 +342,16 @@ catalogHasGymTarget := fn(directory: String, rawTarget: String): Bool {
     var clean := stripSuffix(rawTarget, ".html");
     if clean == "" or clean == "index" { return true; }
     var expectedMode := "";
-    if clean.startsWithAt(0, "drills/") {
+    if clean.startsWith("drills/") {
         expectedMode = "drill";
         clean = clean.slice(7, clean.length());
-    } else if clean.startsWithAt(0, "drill/") {
+    } else if clean.startsWith("drill/") {
         expectedMode = "drill";
         clean = clean.slice(6, clean.length());
-    } else if clean.startsWithAt(0, "workouts/") {
+    } else if clean.startsWith("workouts/") {
         expectedMode = "kata";
         clean = clean.slice(9, clean.length());
-    } else if clean.startsWithAt(0, "workout/") {
+    } else if clean.startsWith("workout/") {
         expectedMode = "kata";
         clean = clean.slice(8, clean.length());
     }
@@ -412,7 +412,7 @@ hasLtsSlugInDirs := fn(directory: String, dirs: List<String>, slug: String): Boo
 
 hasPathTraversal := fn(target: String): Bool {
     target == ".." or
-    target.startsWithAt(0, "../") or
+    target.startsWith("../") or
     target.endsWith("/..") or
     target.contains("/../")
 };
@@ -446,28 +446,28 @@ hasHandbookPieceSlug := fn(directory: String, pieceSlug: String): Bool {
 
 checkPlayTarget := fn(directory: String, rawTarget: String): Bool {
     if rawTarget == "" { return true; }
-    if rawTarget.startsWithAt(0, "sample/") {
+    if rawTarget.startsWith("sample/") {
         return siteSamplesContainId(directory, rawTarget.slice(7, rawTarget.length()));
     }
-    if rawTarget.startsWithAt(0, "example/") {
+    if rawTarget.startsWith("example/") {
         exSlug := rawTarget.slice(8, rawTarget.length());
         if hasLtsSlugInDirs(directory, ["language/examples", "language/showcases"], exSlug) {
             return true;
         }
-        if exSlug.startsWithAt(0, "showcase-") {
+        if exSlug.startsWith("showcase-") {
             return hasLtsSlugInDirs(directory, ["language/showcases"], exSlug.slice(9, exSlug.length()));
         }
         return false;
     }
-    if rawTarget.startsWithAt(0, "case/") {
+    if rawTarget.startsWith("case/") {
         return hasLtsSlugInDirs(directory, ["language/cases"], rawTarget.slice(5, rawTarget.length()));
     }
-    if rawTarget.startsWithAt(0, "piece/") {
+    if rawTarget.startsWith("piece/") {
         pieceSlug := rawTarget.slice(6, rawTarget.length());
         if hasLtsSlugInDirs(directory, ["language/showcases", "language/samples", "samples"], pieceSlug) {
             return true;
         }
-        if pieceSlug.startsWithAt(0, "gym-") and catalogHasGymTarget(directory, pieceSlug.slice(4, pieceSlug.length())) {
+        if pieceSlug.startsWith("gym-") and catalogHasGymTarget(directory, pieceSlug.slice(4, pieceSlug.length())) {
             return true;
         }
         if catalogHasLearnTarget(directory, pieceSlug) {
@@ -490,7 +490,7 @@ resolveLiteBrandSource := fn(directory: String, rawTarget: String): String {
     } else if clean == "investigation" or clean == "investigation/README" or clean == "investigation/README.md" or clean == "brand/investigation/README.md" {
         mut candidates.pushBack("brand/investigation/README.md");
     } else {
-        bare := if rawTarget.startsWithAt(0, "brand/") { rawTarget.slice(6, rawTarget.length()) } else { rawTarget };
+        bare := if rawTarget.startsWith("brand/") { rawTarget.slice(6, rawTarget.length()) } else { rawTarget };
         mut candidates.pushBack("brand/" + bare);
         mdClean := stripSuffix(stripSuffix(bare, ".html"), ".md");
         mut candidates.pushBack("brand/" + mdClean + ".md");
@@ -614,9 +614,9 @@ anchorCache: mut Map<String, String>
     }
     if ns == "gallery" {
         if target == "" { return ""; }
-        cleanGal := if target.startsWithAt(0, "sample-") {
+        cleanGal := if target.startsWith("sample-") {
             target.slice(7, target.length())
-        } else if target.startsWithAt(0, "group-") {
+        } else if target.startsWith("group-") {
             target.slice(6, target.length())
         } else {
             target

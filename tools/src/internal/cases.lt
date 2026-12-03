@@ -280,7 +280,7 @@ pub matchesCaseFilter := fn(candidate: String, filter: String): Bool {
         part := parts[idx];
         partLen := part.length();
         if idx == 0 and not startsWild {
-            if not candidate.startsWithAt(0, part) { return false; }
+            if not candidate.startsWith(part) { return false; }
             cursor = partLen;
         } else if idx == partCount - 1 and not endsWild {
             if candLen < partLen or cursor > candLen - partLen or not candidate.endsWith(part) {

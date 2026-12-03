@@ -12,47 +12,13 @@ project := import "./internal/project";
 { List } := import "type/list";
 
 extractEulerNumber := fn(entryPath: String): (ok: Bool, num: Int) {
-    if not entryPath.startsWithAt(0, "python/p") or not entryPath.endsWith(".py") or entryPath.length() =!= 14 {
+    if not entryPath.startsWith("python/p") or not entryPath.endsWith(".py") or entryPath.length() =!= 14 {
         return (ok = false, num = 0);
     }
     digits := entryPath.slice(8, 11);
     parsed := digits.toInt();
     if not parsed.ok { return (ok = false, num = 0); }
     (ok = true, num = parsed.value)
-};
-
-sortNumbersAsc := fn(nums: List<Int>): List<Int> {
-    count := nums.length();
-    var mut used: List<Bool> = [];
-    var k := 0;
-    loop k < count {
-        mut used.pushBack(false);
-        k = k + 1;
-    }
-    mut out: List<Int> = [];
-    var picked := 0;
-    loop picked < count {
-        var bestIdx := -1;
-        var i := 0;
-        loop i < count {
-            if not used[i] and (bestIdx < 0 or nums[i] < nums[bestIdx]) {
-                bestIdx = i;
-            }
-            i = i + 1;
-        }
-        if bestIdx < 0 { break; }
-        /* Track visited indices in a parallel list to append in ascending order. */
-        mut nextUsed: List<Bool> = [];
-        var u := 0;
-        loop u < count {
-            mut nextUsed.pushBack(used[u] or u == bestIdx);
-            u = u + 1;
-        }
-        used = nextUsed;
-        mut out.pushBack(nums[bestIdx]);
-        picked = picked + 1;
-    }
-    out
 };
 
 run := fn(rawArgs: List<String>): Int {
@@ -102,7 +68,7 @@ run := fn(rawArgs: List<String>): Int {
             }
         }
     }
-    numbers := sortNumbersAsc(rawNums);
+    numbers := rawNums.sort();
     io.outputLine("public Python solutions: " + numbers.length().toText());
 
     mut urls: List<String> = [];

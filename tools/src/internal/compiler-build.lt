@@ -33,10 +33,6 @@ failBuild := fn(message: String): CompilerBuildResult {
     CompilerBuildResult { ok = false, path = "", sourceSha256 = "", artifactSha256 = "", builderSha256 = "", cached = false, jsonText = "", error = message }
 };
 
-isAsciiAlpha := fn(ch: String): Bool {
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".indexOf(ch, 0) >= 0
-};
-
 /** Formats compact JSON response matching `CompilerBuild`. */
 formatBuildJson := fn(
     target: String,
@@ -225,10 +221,10 @@ pub validateManifestFile := fn(manifestPathRaw: String): (ok: Bool, target: Stri
         if entry.length() == 0 {
             return (ok = false, target = "", jsonText = "", error = manifestPath + ": files[" + idx.toText() + "]: empty path");
         }
-        if entry.startsWithAt(0, "/") {
+        if entry.startsWith("/") {
             return (ok = false, target = "", jsonText = "", error = manifestPath + ": files[" + idx.toText() + "]: absolute path");
         }
-        if entry.length() >= 2 and isAsciiAlpha(entry.at(0)) and entry.at(1) == ":" {
+        if entry.length() >= 2 and entry.at(0).isAsciiLetter() and entry.at(1) == ":" {
             return (ok = false, target = "", jsonText = "", error = manifestPath + ": files[" + idx.toText() + "]: drive-letter path");
         }
         if entry.contains("\\") {

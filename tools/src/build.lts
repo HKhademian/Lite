@@ -47,12 +47,12 @@ run := fn(rawArgs: List<String>): Unit {
         } else if arg == "-o" or arg == "--out" {
             if args.length() == 0 or args[0] == "--" { usageExit(); }
             outPath = mut args.popFront();
-        } else if arg.startsWithAt(0, "--out=") {
+        } else if arg.startsWith("--out=") {
             outPath = arg.slice(6, arg.length());
         } else if arg == "--platform" {
             if args.length() == 0 or args[0] == "--" { usageExit(); }
             platformRaw = mut args.popFront();
-        } else if arg.startsWithAt(0, "--platform=") {
+        } else if arg.startsWith("--platform=") {
             platformRaw = arg.slice(11, arg.length());
         } else if arg == "--web" {
             platformRaw = "web";
@@ -64,7 +64,7 @@ run := fn(rawArgs: List<String>): Unit {
             if args.length() == 0 or args[0] == "--" { usageExit(); }
             ccOpt = mut args.popFront();
             explicitCcOpt = true;
-        } else if arg.startsWithAt(0, "--cc-opt=") {
+        } else if arg.startsWith("--cc-opt=") {
             ccOpt = arg.slice(9, arg.length());
             explicitCcOpt = true;
         } else if arg == "--sanitize" {
@@ -80,7 +80,7 @@ run := fn(rawArgs: List<String>): Unit {
             if args.length() == 0 or args[0] == "--" { usageExit(); }
             (mut compileOpts).pushBack(arg);
             mut compileOpts.pushBack(mut args.popFront());
-        } else if arg.startsWithAt(0, "--builtin-mode=") or arg.startsWithAt(0, "--builtin-replace=") or arg.startsWithAt(0, "--default-int=") or arg.startsWithAt(0, "--default-float=") {
+        } else if arg.startsWith("--builtin-mode=") or arg.startsWith("--builtin-replace=") or arg.startsWith("--default-int=") or arg.startsWith("--default-float=") {
             mut compileOpts.pushBack(arg);
         } else if arg == "--emit-format" or arg == "--source-map" {
             if args.length() == 0 or args[0] == "--" { usageExit(); }
@@ -94,9 +94,9 @@ run := fn(rawArgs: List<String>): Unit {
             explicitDebugSet = true;
             explicitDebugVal = false;
             mut compileOpts.pushBack(arg);
-        } else if arg.startsWithAt(0, "--emit-format=") or arg.startsWithAt(0, "--source-map=") or arg.startsWithAt(0, "-f") {
+        } else if arg.startsWith("--emit-format=") or arg.startsWith("--source-map=") or arg.startsWith("-f") {
             mut compileOpts.pushBack(arg);
-        } else if arg == "-O0" or arg == "-O1" or arg == "-O2" or arg == "-O3" or arg == "-Os" or arg == "-Oc" or arg.startsWithAt(0, "--opt=") {
+        } else if arg == "-O0" or arg == "-O1" or arg == "-O2" or arg == "-O3" or arg == "-Os" or arg == "-Oc" or arg.startsWith("--opt=") {
             hasOpt = true;
             sizeOpt = arg == "-Os" or arg == "--opt=s" or arg == "--opt=S";
             debugPreset = arg == "-O0" or arg == "--opt=0";
@@ -109,7 +109,7 @@ run := fn(rawArgs: List<String>): Unit {
             debugPreset = optVal == "0";
             (mut compileOpts).pushBack(arg);
             mut compileOpts.pushBack(optVal);
-        } else if arg.startsWithAt(0, "-") {
+        } else if arg.startsWith("-") {
             io.errorLine("lite build: unknown option " + arg);
             usageExit();
         } else {

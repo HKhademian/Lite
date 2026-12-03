@@ -129,7 +129,7 @@ checkHash: Bool
         var hashValue := "";
         if hashField.found {
             hStr := json.readStringAt(source, hashField.valuePos);
-            if hStr.ok and hStr.value.startsWithAt(0, "sha256:") {
+            if hStr.ok and hStr.value.startsWith("sha256:") {
                 hexPart := hStr.value.slice(7, hStr.value.length());
                 if isHex64(hexPart) {
                     validHash = true;

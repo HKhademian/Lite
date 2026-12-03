@@ -69,30 +69,30 @@ run := fn(rawArgs: List<String>): Unit {
         } else if arg == "--scale" {
             if args.length() == 0 or args[0] == "--" { usageExit(); }
             playScale = parsePosInt(mut args.popFront());
-        } else if arg.startsWithAt(0, "--scale=") {
+        } else if arg.startsWith("--scale=") {
             playScale = parsePosInt(arg.slice(8, arg.length()));
         } else if arg == "--fps" {
             if args.length() == 0 or args[0] == "--" { usageExit(); }
             playFps = parsePosInt(mut args.popFront());
-        } else if arg.startsWithAt(0, "--fps=") {
+        } else if arg.startsWith("--fps=") {
             playFps = parsePosInt(arg.slice(6, arg.length()));
         } else if arg == "--capture" {
             if args.length() == 0 or args[0] == "--" { usageExit(); }
             playCapture = mut args.popFront();
-        } else if arg.startsWithAt(0, "--capture=") {
+        } else if arg.startsWith("--capture=") {
             playCapture = arg.slice(10, arg.length());
         } else if arg == "--target" {
             if args.length() == 0 or args[0] == "--" { usageExit(); }
             targetRaw = mut args.popFront();
             targetSet = true;
-        } else if arg.startsWithAt(0, "--target=") {
+        } else if arg.startsWith("--target=") {
             targetRaw = arg.slice(9, arg.length());
             targetSet = true;
         } else if arg == "--builtin-mode" or arg == "--builtin-replace" or arg == "--default-int" or arg == "--default-float" {
             if args.length() == 0 or args[0] == "--" { usageExit(); }
             (mut compileOpts).pushBack(arg);
             mut compileOpts.pushBack(mut args.popFront());
-        } else if arg.startsWithAt(0, "--builtin-mode=") or arg.startsWithAt(0, "--builtin-replace=") or arg.startsWithAt(0, "--default-int=") or arg.startsWithAt(0, "--default-float=") {
+        } else if arg.startsWith("--builtin-mode=") or arg.startsWith("--builtin-replace=") or arg.startsWith("--default-int=") or arg.startsWith("--default-float=") {
             mut compileOpts.pushBack(arg);
         } else if arg == "--emit-format" or arg == "--source-map" {
             if args.length() == 0 or args[0] == "--" { usageExit(); }
@@ -109,9 +109,9 @@ run := fn(rawArgs: List<String>): Unit {
             explicitDebugSet = true;
             explicitDebugVal = false;
             mut compileOpts.pushBack(arg);
-        } else if arg.startsWithAt(0, "--emit-format=") or arg.startsWithAt(0, "--source-map=") or arg.startsWithAt(0, "-f") {
+        } else if arg.startsWith("--emit-format=") or arg.startsWith("--source-map=") or arg.startsWith("-f") {
             mut compileOpts.pushBack(arg);
-        } else if arg == "-O0" or arg == "-O1" or arg == "-O2" or arg == "-O3" or arg == "-Os" or arg == "-Oc" or arg.startsWithAt(0, "--opt=") {
+        } else if arg == "-O0" or arg == "-O1" or arg == "-O2" or arg == "-O3" or arg == "-Os" or arg == "-Oc" or arg.startsWith("--opt=") {
             debugPreset = arg == "-O0" or arg == "--opt=0";
             mut compileOpts.pushBack(arg);
         } else if arg == "--opt" {
@@ -141,7 +141,7 @@ run := fn(rawArgs: List<String>): Unit {
         io.errorLine("lite run: --check is ./bin/lite check file.lts");
         io.exit(2);
     }
-    if scriptPath.startsWithAt(0, "-") {
+    if scriptPath.startsWith("-") {
         io.errorLine("lite run: unknown option " + scriptPath);
         usageExit();
     }

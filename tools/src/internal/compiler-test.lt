@@ -110,7 +110,7 @@ extraCompilerArgs: List<String>
         rootTargetOverride
     } else if logicalName == "" {
         path.join(workDir, "__lite_stdin__.lts")
-    } else if logicalName.startsWithAt(0, "/") {
+    } else if logicalName.startsWith("/") {
         logicalName
     } else if logicalName.contains("/") or logicalName.contains("\\") {
         path.join(rootDir, logicalName)

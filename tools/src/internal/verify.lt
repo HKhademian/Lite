@@ -227,7 +227,7 @@ pathInsideDir := fn(baseDir: String, candidate: String): Bool {
     if resolvedTarget == resolvedBase { return true; }
     s := path.sep();
     prefix := if resolvedBase.endsWith(s) { resolvedBase } else { resolvedBase + s };
-    resolvedTarget.startsWithAt(0, prefix)
+    resolvedTarget.startsWith(prefix)
 };
 
 checkVerifyStream := fn(source: String, streamPos: Int, baseDir: String, label: String, checkHash: Bool, allowOutsideDir: Bool): (ok: Bool, kind: String, error: String) {
@@ -950,7 +950,7 @@ parseGitStatusPaths := fn(stdout: String): List<String> {
             if arrow >= 0 {
                 p = p.slice(arrow + 4, p.length());
             }
-            if p.length() >= 2 and p.startsWithAt(0, "\"") and p.endsWith("\"") {
+            if p.length() >= 2 and p.startsWith("\"") and p.endsWith("\"") {
                 p = p.slice(1, p.length() - 1);
             }
             (mut paths).pushBack(p);
@@ -987,7 +987,7 @@ invalidatesVerification := fn(relPath: String): Bool {
     "lib/external/"
     ];
     loop prefixes as prefix {
-        if relPath.startsWithAt(0, prefix) { return true; }
+        if relPath.startsWith(prefix) { return true; }
     }
     false
 };
@@ -1194,21 +1194,13 @@ formatTenthMs := fn(ns: Int): String {
     whole.toText() + "." + frac.toText()
 };
 
-padRight := fn(s: String, width: Int): String {
-    var out := s;
-    loop out.length() < width {
-        out = out + " ";
-    }
-    out
-};
-
 printPedanticBenchmark := fn(
 manifestCount: Int, scenarioCount: Int,
 totalCompileNs: List<Int>, totalRunNs: List<Int>, totalBytes: List<Int>
 ): Unit {
     io.outputLine("");
     io.outputLine("Pedantic optimization benchmark (" + manifestCount.toText() + " manifest(s), " + scenarioCount.toText() + " scenario(s) x 4 levels):");
-    io.outputLine("  " + padRight("Level", 8) + padRight("Compile(ms)", 14) + padRight("AvgComp(ms)", 14) + padRight("Run(ms)", 12) + padRight("AvgRun(ms)", 12) + "Emitted(bytes)");
+    io.outputLine("  " + "Level".padRight(8) + "Compile(ms)".padRight(14) + "AvgComp(ms)".padRight(14) + "Run(ms)".padRight(12) + "AvgRun(ms)".padRight(12) + "Emitted(bytes)");
     var lv := 0;
     loop lv < 4 {
         cNs := totalCompileNs[lv];
@@ -1217,11 +1209,11 @@ totalCompileNs: List<Int>, totalRunNs: List<Int>, totalBytes: List<Int>
         avgRun := if scenarioCount > 0 { rNs / scenarioCount } else { 0 };
         io.outputLine(
         "  "
-        + padRight("-O" + lv.toText(), 8)
-        + padRight(formatTenthMs(cNs), 14)
-        + padRight(formatTenthMs(avgComp), 14)
-        + padRight(formatTenthMs(rNs), 12)
-        + padRight(formatTenthMs(avgRun), 12)
+        + ("-O" + lv.toText()).padRight(8)
+        + formatTenthMs(cNs).padRight(14)
+        + formatTenthMs(avgComp).padRight(14)
+        + formatTenthMs(rNs).padRight(12)
+        + formatTenthMs(avgRun).padRight(12)
         + totalBytes[lv].toText()
         );
         lv = lv + 1;

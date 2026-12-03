@@ -11,25 +11,6 @@ project := import "./internal/project";
 { String } := import "type/string";
 { List } := import "type/list";
 
-replaceAll := fn(haystack: String, needle: String, replacement: String): String {
-    nLen := needle.length();
-    if needle.isEmpty() { return haystack; }
-    mut parts: List<String> = [];
-    var pos := 0;
-    size := haystack.length();
-    loop pos <= size {
-        found := haystack.indexOf(needle, pos);
-        if found < 0 {
-            mut parts.pushBack(haystack.slice(pos, size));
-            break;
-        }
-        (mut parts).pushBack(haystack.slice(pos, found));
-        mut parts.pushBack(replacement);
-        pos = found + nLen;
-    }
-    parts.join("")
-};
-
 buildExtensionFile := fn(extRoot: String, distDir: String, name: String): (ok: Bool, error: String) {
     srcPath := path.join(extRoot, "src/" + name + ".ts");
     srcRead := fs.readText(srcPath);
@@ -37,7 +18,7 @@ buildExtensionFile := fn(extRoot: String, distDir: String, name: String): (ok: B
     stripped := extTs.stripTypes(srcRead.text);
     if not stripped.ok { return (ok = false, error = stripped.error); }
     jsText := if name == "extension" {
-        replaceAll(stripped.code, "from './helpers.ts'", "from './helpers.js'")
+        stripped.code.replaceAll("from './helpers.ts'", "from './helpers.js'")
     } else {
         stripped.code
     };

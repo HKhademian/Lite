@@ -27,23 +27,23 @@ isLowerHex := fn(s: String, expectedLen: Int): Bool {
     var i := 0;
     loop i < expectedLen {
         ch := s.at(i);
-        if "0123456789abcdef".indexOf(ch, 0) < 0 { return false; }
+        if not "0123456789abcdef".contains(ch) { return false; }
         i = i + 1;
     }
     true
 };
 
 isSnapshotLabel := fn(label: String): Bool {
-    label.startsWithAt(0, "snapshot-") and isLowerHex(label.slice(9, label.length()), 12)
+    label.startsWith("snapshot-") and isLowerHex(label.slice(9, label.length()), 12)
 };
 
 isValidProgramArchiveName := fn(name: String): Bool {
-    if not name.startsWithAt(0, "001-") or name.length() <= 4 { return false; }
+    if not name.startsWith("001-") or name.length() <= 4 { return false; }
     slug := name.slice(4, name.length());
     var i := 0;
     loop i < slug.length() {
         ch := slug.at(i);
-        okCh := ch == "-" or "abcdefghijklmnopqrstuvwxyz0123456789".indexOf(ch, 0) >= 0;
+        okCh := ch == "-" or "abcdefghijklmnopqrstuvwxyz0123456789".contains(ch);
         if not okCh { return false; }
         i = i + 1;
     }
@@ -268,7 +268,7 @@ runPrepare := fn(rootDir: String, outDir: String): Int {
 
     loop fixFiles as absFix {
         fName := path.baseName(absFix);
-        if fName.startsWithAt(0, "001-") {
+        if fName.startsWith("001-") {
             progName := fName.slice(0, fName.length() - 5);
             fixJson := fs.readText(absFix).text;
             srcField := json.findField(fixJson, 0, "source");

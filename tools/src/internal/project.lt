@@ -61,7 +61,7 @@ relativeToRoot := fn(root: String, targetPath: String): String {
     rpRoot := fs.realPath(root);
     canonRoot := if rpRoot.ok { rpRoot.path } else { path.normalize(root) };
     prefix := if canonRoot.endsWith("/") { canonRoot } else { canonRoot + "/" };
-    if canonTarget.startsWithAt(0, prefix) {
+    if canonTarget.startsWith(prefix) {
         return canonTarget.slice(prefix.length(), canonTarget.length());
     }
     canonTarget
@@ -69,15 +69,15 @@ relativeToRoot := fn(root: String, targetPath: String): String {
 
 /** Classifies the active execution artifact kind from its repo-relative entrypoint path. */
 classifyArtifactKind := fn(relEntry: String): String {
-    if relEntry.startsWithAt(0, "dist/tools/") {
+    if relEntry.startsWith("dist/tools/") {
         return if relEntry.endsWith(".ts") { "ignited-ts" } else { "ignited-c" };
     }
     if relEntry == "compiler/bootstrap/igniter.ts" { return "bootstrap-igniter-ts"; }
     if relEntry == "dist/bootstrap/igniter-c" or relEntry == "compiler/bootstrap/igniter-c" { return "bootstrap-igniter-c"; }
-    if relEntry.startsWithAt(0, "dist/bootstrap/") {
+    if relEntry.startsWith("dist/bootstrap/") {
         return if relEntry.endsWith(".ts") { "bootstrap-compiler-ts" } else { "bootstrap-compiler-c" };
     }
-    if relEntry.startsWithAt(0, "dist/compiler-cache/") { return "cached-compiler-ts"; }
+    if relEntry.startsWith("dist/compiler-cache/") { return "cached-compiler-ts"; }
     if relEntry.endsWith(".ts") or relEntry.endsWith(".js") { return "ts-script"; }
     if relEntry == "" { return "unknown"; }
     "native"
@@ -319,7 +319,7 @@ pub runCompilerArtifact := fn(artifactPath: String, compilerArgs: List<String>):
         return res.status;
     }
     artRead := fs.readText(artifactPath);
-    hasEntry := artRead.ok and artRead.text.indexOf("import.meta", 0) >= 0;
+    hasEntry := artRead.ok and artRead.text.contains("import.meta");
     mut nodeArgs: List<String> = [];
     if hasEntry {
         mut nodeArgs.pushBack(artifactPath);

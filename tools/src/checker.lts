@@ -111,7 +111,7 @@ run := fn(rawArgs: List<String>): Unit {
             runLvm = true;
         } else if arg == "--lvm-fn" and args.length() > 0 {
             lvmFn = mut args.popFront();
-        } else if arg.startsWithAt(0, "--lvm-fn=") {
+        } else if arg.startsWith("--lvm-fn=") {
             lvmFn = arg.slice(9, arg.length());
         } else if arg == "--lvm-gas" and args.length() > 0 {
             gasStr := mut args.popFront();
@@ -123,7 +123,7 @@ run := fn(rawArgs: List<String>): Unit {
                 gi += 1;
             }
             lvmGas = gAcc;
-        } else if arg.startsWithAt(0, "--lvm-gas=") {
+        } else if arg.startsWith("--lvm-gas=") {
             gasStr := arg.slice(10, arg.length());
             var gAcc := 0;
             var gi := 0;
@@ -133,7 +133,7 @@ run := fn(rawArgs: List<String>): Unit {
                 gi += 1;
             }
             lvmGas = gAcc;
-        } else if arg.startsWithAt(0, "--gas=") {
+        } else if arg.startsWith("--gas=") {
             gasStr := arg.slice(6, arg.length());
             var gAcc := 0;
             var gi := 0;
@@ -145,7 +145,7 @@ run := fn(rawArgs: List<String>): Unit {
             lvmGas = gAcc;
         } else if arg == "--eval" and args.length() > 0 {
             evalExpr = mut args.popFront();
-        } else if arg.startsWithAt(0, "--eval=") {
+        } else if arg.startsWith("--eval=") {
             evalExpr = arg.slice(7, arg.length());
         } else if arg == "--emit" {
             if args.length() == 0 or args[0] == "--" {
@@ -153,7 +153,7 @@ run := fn(rawArgs: List<String>): Unit {
                 io.exit(2);
             }
             emitMode = mut args.popFront();
-        } else if arg.startsWithAt(0, "--emit=") {
+        } else if arg.startsWith("--emit=") {
             emitMode = arg.slice(7, arg.length());
         } else if arg == "-o" or arg == "--out" {
             if args.length() == 0 or args[0] == "--" {
@@ -161,9 +161,9 @@ run := fn(rawArgs: List<String>): Unit {
                 io.exit(2);
             }
             outFile = mut args.popFront();
-        } else if arg.startsWithAt(0, "--out=") {
+        } else if arg.startsWith("--out=") {
             outFile = arg.slice(6, arg.length());
-        } else if arg.startsWithAt(0, "--target-profile=") {
+        } else if arg.startsWith("--target-profile=") {
             targetProfile = arg.slice(17, arg.length());
         } else if arg == "--frontend" {
             if args.length() == 0 or args[0] == "--" {
@@ -171,7 +171,7 @@ run := fn(rawArgs: List<String>): Unit {
                 io.exit(2);
             }
             frontendMode = mut args.popFront();
-        } else if arg.startsWithAt(0, "--frontend=") {
+        } else if arg.startsWith("--frontend=") {
             frontendMode = arg.slice(11, arg.length());
         } else if arg == "--complete" or arg == "--definition" or arg == "--hover" {
             if args.length() == 0 or args[0] == "--" {
@@ -186,9 +186,9 @@ run := fn(rawArgs: List<String>): Unit {
             queryMode = if arg == "--complete" { "complete" } else if arg == "--hover" { "hover" } else { "definition" };
             queryLine = parsedLc.line;
             queryCol = parsedLc.column;
-        } else if arg.startsWithAt(0, "--complete=") or arg.startsWithAt(0, "--definition=") or arg.startsWithAt(0, "--hover=") {
-            isComp := arg.startsWithAt(0, "--complete=");
-            isHov := arg.startsWithAt(0, "--hover=");
+        } else if arg.startsWith("--complete=") or arg.startsWith("--definition=") or arg.startsWith("--hover=") {
+            isComp := arg.startsWith("--complete=");
+            isHov := arg.startsWith("--hover=");
             specVal := if isComp { arg.slice(11, arg.length()) } else if isHov { arg.slice(8, arg.length()) } else { arg.slice(13, arg.length()) };
             parsedLc := parseQueryLineCol(specVal);
             if not parsedLc.ok {
@@ -212,7 +212,7 @@ run := fn(rawArgs: List<String>): Unit {
             queryLine = rnSpec.line;
             queryCol = rnSpec.column;
             renameNewName = rnSpec.newName;
-        } else if arg.startsWithAt(0, "--rename=") {
+        } else if arg.startsWith("--rename=") {
             rnSpec := parseRenameSpec(arg.slice(9, arg.length()));
             if not rnSpec.ok {
                 io.errorLine("lite check: invalid LINE:COL:NEWNAME in " + arg);
@@ -229,7 +229,7 @@ run := fn(rawArgs: List<String>): Unit {
             }
             (mut builtinOpts).pushBack(arg);
             mut builtinOpts.pushBack(mut args.popFront());
-        } else if arg.startsWithAt(0, "--builtin-mode=") or arg.startsWithAt(0, "--builtin-replace=") or arg.startsWithAt(0, "--default-int=") or arg.startsWithAt(0, "--default-float=") {
+        } else if arg.startsWith("--builtin-mode=") or arg.startsWith("--builtin-replace=") or arg.startsWith("--default-int=") or arg.startsWith("--default-float=") {
             mut builtinOpts.pushBack(arg);
         } else {
             mut positional.pushBack(arg);

@@ -83,8 +83,8 @@ pub isValidSemver := fn(version: String): Bool {
 
 /** Returns true when `version` is a plain `MAJOR.MINOR.PATCH` string (required for VS Code extension). */
 pub isPlainMajorMinorPatch := fn(version: String): Bool {
-    version.indexOf("-", 0) < 0 and
-    version.indexOf("+", 0) < 0 and
+    not version.contains("-") and
+    not version.contains("+") and
     isValidSemver(version)
 };
 
@@ -126,7 +126,7 @@ pub parseComponentTag := fn(tag: String): (ok: Bool, component: String, version:
     components := allComponents();
     loop components as component {
         prefix := componentTagPrefix(component) + "-v";
-        if tag.startsWithAt(0, prefix) {
+        if tag.startsWith(prefix) {
             version := tag.slice(prefix.length(), tag.length());
             if not isValidSemver(version) {
                 return (ok = false, component = "", version = "", error = "invalid release version: " + tag);
@@ -268,7 +268,7 @@ pub releaseProfile := fn(hasTag: Bool, component: String, version: String): Stri
     if component == "project" or component == "language" or component == "scripting" {
         return PROFILE_LANGUAGE;
     }
-    if component == "compiler" and version.indexOf("-", 0) < 0 {
+    if component == "compiler" and not version.contains("-") {
         return PROFILE_LANGUAGE;
     }
     PROFILE_COMPILER

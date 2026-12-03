@@ -199,7 +199,7 @@ runPublish := fn(root: String): Unit {
     compField := json.findField(manifestRead.text, 0, "releasedComponent");
     if compField.found and manifestRead.text.startsWithAt(compField.valuePos, "{") {
         compVer := json.readFieldString(manifestRead.text, compField.valuePos, "version");
-        if compVer.found and compVer.ok and compVer.value.indexOf("-", 0) >= 0 {
+        if compVer.found and compVer.ok and compVer.value.contains("-") {
             isPrerelease = true;
         }
     }

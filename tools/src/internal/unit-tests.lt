@@ -24,7 +24,7 @@ isPositiveIntText := fn(raw: String): (ok: Bool, value: Int) {
     var i := 0;
     loop i < size {
         ch := raw.at(i);
-        if "0123456789".indexOf(ch, 0) < 0 { return (ok = false, value = 0); }
+        if not ch.isDigit() { return (ok = false, value = 0); }
         i = i + 1;
     }
     parsed := json.readIntAt(raw, 0);
@@ -317,7 +317,7 @@ pub runUnitCli := fn(rootDir: String, rawArgs: List<String>): Int {
                 return 2;
             }
             jobs = parsed.value;
-        } else if arg.startsWithAt(0, "--jobs=") {
+        } else if arg.startsWith("--jobs=") {
             parsed := isPositiveIntText(arg.slice(7, arg.length()));
             if not parsed.ok {
                 io.errorLine(unitTestUsage());
@@ -330,7 +330,7 @@ pub runUnitCli := fn(rootDir: String, rawArgs: List<String>): Int {
                 return 2;
             }
             outputMode = arg;
-        } else if arg.startsWithAt(0, "-") or hasFilter {
+        } else if arg.startsWith("-") or hasFilter {
             io.errorLine(unitTestUsage());
             return 2;
         } else {

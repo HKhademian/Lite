@@ -127,18 +127,18 @@ run := fn(rawArgs: List<String>): Int {
         }
         if arg == "--force" {
             force = true;
-        } else if arg.startsWithAt(0, "--force=") {
+        } else if arg.startsWith("--force=") {
             io.errorLine("--force does not accept a value");
             return 2;
         } else if arg == "--only" {
-            if args.length() == 0 or args[0].startsWithAt(0, "--") {
+            if args.length() == 0 or args[0].startsWith("--") {
                 io.errorLine("missing value for --only");
                 return 2;
             }
             onlyRaw = mut args.popFront();
-        } else if arg.startsWithAt(0, "--only=") {
+        } else if arg.startsWith("--only=") {
             onlyRaw = arg.slice(7, arg.length());
-            if onlyRaw == "" or onlyRaw.startsWithAt(0, "--") {
+            if onlyRaw == "" or onlyRaw.startsWith("--") {
                 io.errorLine("missing value for --only");
                 return 2;
             }

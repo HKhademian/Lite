@@ -538,14 +538,14 @@ run := fn(rawArgs: List<String>): Unit {
                 io.exit(2);
             }
             ccBin = mut args.popFront();
-        } else if arg.startsWithAt(0, "--cc=") {
+        } else if arg.startsWith("--cc=") {
             ccBin = arg.slice(5, arg.length());
             if ccBin == "" {
                 io.errorLine("bootstrap: missing compiler path after --cc=");
                 io.errorLine(usageText());
                 io.exit(2);
             }
-        } else if arg.startsWithAt(0, "-") {
+        } else if arg.startsWith("-") {
             io.errorLine("bootstrap: unknown option " + arg);
             io.errorLine(usageText());
             io.exit(2);

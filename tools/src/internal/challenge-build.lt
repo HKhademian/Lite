@@ -30,7 +30,7 @@ pub slugifyText := fn(value: String): String {
             if not prevDash { mut out.pushBack("-"); }
             (mut out).pushBack("and-");
             prevDash = true;
-        } else if "abcdefghijklmnopqrstuvwxyz0123456789".indexOf(ch, 0) >= 0 {
+        } else if "abcdefghijklmnopqrstuvwxyz0123456789".contains(ch) {
             mut out.pushBack(ch);
             prevDash = false;
         } else if not prevDash {
@@ -205,7 +205,7 @@ collectHtmlPagesSorted := fn(cacheDir: String, subDir: String, prefix: String): 
     }
     mut matched: List<String> = [];
     loop fs.listDir(dir) as name {
-        if name.startsWithAt(0, prefix) and name.endsWith(".html") {
+        if name.startsWith(prefix) and name.endsWith(".html") {
             mut matched.pushBack(path.join(dir, name));
         }
     }
@@ -855,7 +855,7 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
             var pi := 0;
             loop pi < cId.length() {
                 ch := cId.at(pi);
-                if "abcdefghijklmnopqrstuvwxyz".indexOf(ch, 0) >= 0 {
+                if "abcdefghijklmnopqrstuvwxyz".contains(ch) {
                     pfx = pfx + ch;
                     pi = pi + 1;
                 } else { break; }
@@ -1043,7 +1043,7 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
             aEnd := if gtPos >= 0 { row.indexOf("</a>", gtPos + 1) } else { -1 };
             if gtPos < 0 or aEnd < 0 { continue; }
             rawTitle := row.slice(gtPos + 1, aEnd);
-            if rawTitle.indexOf("<", 0) >= 0 { continue; }
+            if rawTitle.contains("<") { continue; }
             ttl := cleanHtmlTitle(entKeys, entVals, rawTitle);
 
             var solved := 0;
@@ -1142,10 +1142,10 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
             lPos := body.indexOf(lTag, 0);
             lEnd := if lPos >= 0 { body.indexOf("\"", lPos + lTag.length()) } else { -1 };
             link := if lEnd >= 0 { body.slice(lPos + lTag.length(), lEnd) } else { "" };
-            if rawName == "" or link == "" or rawName.indexOf("<", 0) >= 0 { continue; }
+            if rawName == "" or link == "" or rawName.contains("<") { continue; }
 
             var trimmed := link;
-            loop trimmed.startsWithAt(0, "/") { trimmed = trimmed.slice(1, trimmed.length()); }
+            loop trimmed.startsWith("/") { trimmed = trimmed.slice(1, trimmed.length()); }
             loop trimmed.endsWith("/") { trimmed = trimmed.slice(0, trimmed.length() - 1); }
             var lastSlash := -1;
             var si := 0;
@@ -1163,7 +1163,7 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
             dTag := "<span class=\"date\">";
             dPos := body.indexOf(dTag, 0);
             dClose := if dPos >= 0 { body.indexOf("</span>", dPos + dTag.length()) } else { -1 };
-            month := if dClose >= 0 and body.slice(dPos + dTag.length(), dClose).indexOf("<", 0) < 0 {
+            month := if dClose >= 0 and not body.slice(dPos + dTag.length(), dClose).contains("<") {
                 trimTrailingColons(cleanHtmlTitle(entKeys, entVals, body.slice(dPos + dTag.length(), dClose)))
             } else { "" };
 
@@ -1315,7 +1315,7 @@ pub buildChallengeCorpus := fn(challengesRootDir: String, catalogJsonText: Strin
         cpPrefix := "Set " + setNo + ":";
         mut cpIds: List<String> = [];
         loop recOrd as idx {
-            if recSources[idx] == "cryptopals" and recSets[idx].startsWithAt(0, cpPrefix) {
+            if recSources[idx] == "cryptopals" and recSets[idx].startsWith(cpPrefix) {
                 mut cpIds.pushBack(recIds[idx]);
             }
         }

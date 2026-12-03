@@ -36,7 +36,7 @@ run := fn(rawArgs: List<String>): Unit {
                 usageExit();
             }
             rawTarget = mut args.popFront();
-        } else if first.startsWithAt(0, "--target=") {
+        } else if first.startsWith("--target=") {
             _flag := mut args.popFront();
             rawTarget = first.slice(9, first.length());
         }

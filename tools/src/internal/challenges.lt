@@ -233,12 +233,12 @@ pub validateChallengeBenchmark := fn(benchDir: String): (ok: Bool, summaryText: 
         }
         loop refOffsets as rPos {
             rUrl := json.readFieldString(meta, rPos, "url");
-            if not rUrl.found or not rUrl.value.startsWithAt(0, "https://") {
+            if not rUrl.found or not rUrl.value.startsWith("https://") {
                 return (ok = false, summaryText = "", error = rowId + ": bad reference url");
             }
         }
         mUrl := json.readFieldString(meta, 0, "url");
-        if not mUrl.found or not mUrl.value.startsWithAt(0, "https://") {
+        if not mUrl.found or not mUrl.value.startsWith("https://") {
             return (ok = false, summaryText = "", error = rowId + ": bad source url");
         }
 
@@ -358,11 +358,11 @@ pub isLowerSlugText := fn(s: String): Bool {
     size := s.length();
     if size == 0 { return false; }
     first := s.at(0);
-    if "abcdefghijklmnopqrstuvwxyz0123456789".indexOf(first, 0) < 0 { return false; }
+    if not "abcdefghijklmnopqrstuvwxyz0123456789".contains(first) { return false; }
     var i := 1;
     loop i < size {
         ch := s.at(i);
-        if "abcdefghijklmnopqrstuvwxyz0123456789-".indexOf(ch, 0) < 0 { return false; }
+        if not "abcdefghijklmnopqrstuvwxyz0123456789-".contains(ch) { return false; }
         i = i + 1;
     }
     true
@@ -534,7 +534,7 @@ pub validateChallengeCorpus := fn(benchRootDir: String): (ok: Bool, summaryText:
             return (ok = false, summaryText = "", error = cid + ": unknown source " + srcRes.value);
         }
         urlRes := json.readFieldString(line, 0, "url");
-        if not urlRes.found or not urlRes.value.startsWithAt(0, "https://") {
+        if not urlRes.found or not urlRes.value.startsWith("https://") {
             return (ok = false, summaryText = "", error = cid + ": bad url " + urlRes.value);
         }
         catRes := json.readFieldString(line, 0, "category");
@@ -812,7 +812,7 @@ pub checkQueryOptions := fn(args: List<String>): (ok: Bool, error: String) {
             if eq >= 0 { return (ok = false, error = name + " does not accept a value"); }
         } else {
             val := if eq >= 0 { arg.slice(eq + 1, arg.length()) } else { if i + 1 < count { args[i + 1] } else { "__MISSING__" } };
-            if val == "__MISSING__" or val.startsWithAt(0, "--") {
+            if val == "__MISSING__" or val.startsWith("--") {
                 return (ok = false, error = "missing value for " + name);
             }
             if eq < 0 { i = i + 1; }
@@ -885,7 +885,7 @@ readQueryRepeatTopics := fn(args: List<String>): List<String> {
 };
 
 pub csvEscapeField := fn(val: String): String {
-    needsQuote := val.indexOf("\"", 0) >= 0 or val.indexOf(",", 0) >= 0 or val.indexOf("\r", 0) >= 0 or val.indexOf("\n", 0) >= 0;
+    needsQuote := val.contains("\"") or val.contains(",") or val.contains("\r") or val.contains("\n");
     if not needsQuote { return val; }
     mut parts: List<String> = ["\""];
     valLen := val.length();
@@ -1098,7 +1098,7 @@ pub runQueryCommand := fn(rootDir: String, args: List<String>): Int {
             if (premium == "only" and not isPrem) or (premium == "exclude" and isPrem) { keep = false; }
         }
         if keep and searchNeedle =!= "" {
-            if allTitles[idx].toLowerAscii().indexOf(searchNeedle, 0) < 0 { keep = false; }
+            if not allTitles[idx].toLowerAscii().contains(searchNeedle) { keep = false; }
         }
         if keep and topicsFilter.length() > 0 {
             recTopics := readStringArray(lines[idx], 0, "topics");
@@ -1366,7 +1366,7 @@ pub sortIndexByKeys := fn(keys: List<String>): List<Int> {
 };
 
 pub unescapeHtmlWithTable := fn(sortedKeys: List<String>, sortedVals: List<String>, value: String): String {
-    if value.indexOf("&", 0) < 0 { return value; }
+    if not value.contains("&") { return value; }
     mut out: List<String> = [];
     size := value.length();
     var pos := 0;
@@ -1394,7 +1394,7 @@ pub unescapeHtmlWithTable := fn(sortedKeys: List<String>, sortedVals: List<Strin
             loop j < size {
                 ch := value.at(j);
                 okCh := if isHex {
-                    "0123456789abcdefABCDEF".indexOf(ch, 0) >= 0
+                    "0123456789abcdefABCDEF".contains(ch)
                 } else {
                     ch.isDigit()
                 };
@@ -1415,7 +1415,7 @@ pub unescapeHtmlWithTable := fn(sortedKeys: List<String>, sortedVals: List<Strin
             entityStops := "\t\n <&#" + String.fromCodePoint(12).text;
             loop end < maxEnd {
                 ch := value.at(end);
-                if entityStops.indexOf(ch, 0) >= 0 { break; }
+                if entityStops.contains(ch) { break; }
                 end = end + 1;
                 if ch == ";" { break; }
             }
@@ -1477,7 +1477,7 @@ pub parseSortedStringObjectPairs := fn(jsonText: String): List<String> {
 
 /** Decodes HTML5 named and numeric character references using `entitiesJsonPath` (`html-entities.json`). */
 pub unescapeChallengeHtml := fn(entitiesJsonText: String, value: String): String {
-    if value.indexOf("&", 0) < 0 { return value; }
+    if not value.contains("&") { return value; }
     pairs := parseSortedStringObjectPairs(entitiesJsonText);
     mut sortedKeys: List<String> = [];
     mut sortedVals: List<String> = [];
@@ -1547,7 +1547,7 @@ encodeUriComponentStrict := fn(seg: String): String {
         b := bytes[i];
         if b < 128 {
             ch := String.fromCodePoint(b).text;
-            if unreserved.indexOf(ch, 0) >= 0 {
+            if unreserved.contains(ch) {
                 mut out.pushBack(ch);
             } else {
                 mut out.pushBack("%" + hex.at(b / 16) + hex.at(b % 16));
@@ -1577,7 +1577,7 @@ encodeGithubPath := fn(relPath: String): String {
 };
 
 parseThreeDigitPythonNum := fn(treePath: String): (ok: Bool, num: Int) {
-    if not treePath.startsWithAt(0, "python/p") or not treePath.endsWith(".py") or treePath.length() =!= 14 {
+    if not treePath.startsWith("python/p") or not treePath.endsWith(".py") or treePath.length() =!= 14 {
         return (ok = false, num = 0);
     }
     digits := treePath.slice(8, 11);
@@ -1589,7 +1589,7 @@ parseThreeDigitPythonNum := fn(treePath: String): (ok: Bool, num: Int) {
 };
 
 parseLeetcodeSolutionNum := fn(treePath: String): (ok: Bool, num: Int) {
-    if not treePath.startsWithAt(0, "solution/") or not treePath.endsWith("/Solution.py") {
+    if not treePath.startsWith("solution/") or not treePath.endsWith("/Solution.py") {
         return (ok = false, num = 0);
     }
     dashPos := treePath.indexOf("-", 9);
@@ -1728,7 +1728,7 @@ pub buildBenchmarkEuler := fn(challengesRootDir: String, entitiesJsonText: Strin
     mut ansByNum: Map<Int, Int>;
     mut ansVals: List<String> = [];
     loop splitJsonLines(ansRead.text) as aln {
-        if aln.startsWithAt(0, "Problem ") {
+        if aln.startsWith("Problem ") {
             colon := aln.indexOf(":", 8);
             if colon > 8 {
                 pn := aln.slice(8, colon).toInt();
@@ -1874,7 +1874,7 @@ splitBeforeExample1 := fn(desc: String): String {
     rawLines := splitJsonLines(trimmed);
     loop rawLines as ln {
         t := ln.trim();
-        if t.startsWithAt(0, "Example 1:") or t.startsWithAt(0, "Example 1 :") {
+        if t.startsWith("Example 1:") or t.startsWith("Example 1 :") {
             break;
         }
         (mut lines).pushBack(ln);
