@@ -7,14 +7,14 @@
 { List } := import "type/list";
 
 /* Fixed linear-memory layout below STATIC_BASE = 4096:
-   [0..64)     null guard
-   [64..128)   13 segregated free-list heads (i32 x 13, classes 16..65536 bytes)
-   [128..132)  SSO edge-materialization ring cursor (i32)
-   [160..1184) 64-slot UTF-8 cursor cache (64 x 16B: ptr, byteLen, cpIdx, byteOff)
+   [0..64)      null guard
+   [128..132)   SSO edge-materialization ring cursor (i32)
+   [160..1184)  64-slot UTF-8 cursor cache (64 x 16B: ptr, byteLen, cpIdx, byteOff)
    [1184..1280) 3 x 32B internal scratch slots (SCRATCH_0/1/2) for SSO unpacking
+   [1280..1408) 32 segregated free-list heads (i32 x 32: 0..15 = 16..256B step 16B, 16..31 = 512B..16MB)
    [2048..4096) 2048B SSO edge-materialization ring buffer (128 x 16B slots)
-   [4096..)    static interned string literals (> 14 bytes) */
-pub RT_FREE_HEADS := 64;
+   [4096..)     static interned string literals (> 14 bytes) */
+pub RT_FREE_HEADS := 1280;
 pub RT_SSO_RING_POS := 128;
 pub RT_UTF8_CACHE := 160;
 pub RT_SCRATCH_0 := 1184;
@@ -267,7 +267,7 @@ emitIsNameContByte := fn(b: mut List<Int>, byteLoc: Int): Unit {
    1. Segregated Free-List Allocator (`__lite_alloc` / `__lite_free`)
    ========================================================================= */
 
-/** `__lite_alloc(size: i32) -> i32`: 13-class segregated free-list (16..65536B) + bump + memory.grow. */
+/** `__lite_alloc(size: i32) -> i32`: 32-class segregated free-list (16..256B step 16B, 512B..16MB pow2) + bump + memory.grow. */
 pub encodeRtAlloc := fn(): List<Int> {
     mut b: List<Int> = [];
     /* Params: 0=size. Locals (i32): 1=cls, 2=bsz, 3=head, 4=raw, 5=tot, 6=needEnd */
@@ -275,18 +275,27 @@ pub encodeRtAlloc := fn(): List<Int> {
     wLGet(mut b, 0); wI32(mut b, 0); wOp(mut b, OP_I32_LE_S);
     wIf(mut b, VT_VOID); wI32(mut b, 1); wLSet(mut b, 0); wOp(mut b, OP_END);
 
-    /* Fast path: size <= 65536 -> find class cls (0..12), bsz = 16 << cls */
-    wLGet(mut b, 0); wI32(mut b, 65536); wOp(mut b, OP_I32_LE_U);
+    /* Fast path: size <= 16MB -> classes 0..15 (16..256B step 16B) or 16..31 (512B..16MB pow2) */
+    wLGet(mut b, 0); wI32(mut b, 16777216); wOp(mut b, OP_I32_LE_U);
     wIf(mut b, VT_VOID);
-        wI32(mut b, 0); wLSet(mut b, 1);
-        wI32(mut b, 16); wLSet(mut b, 2);
-        wBlock(mut b, VT_VOID);
-        wLoop(mut b, VT_VOID);
-            wLGet(mut b, 2); wLGet(mut b, 0); wOp(mut b, OP_I32_GE_U); wBrIf(mut b, 1);
-            wLGet(mut b, 2); wI32(mut b, 1); wOp(mut b, OP_I32_SHL); wLSet(mut b, 2);
-            wLGet(mut b, 1); wI32(mut b, 1); wOp(mut b, OP_I32_ADD); wLSet(mut b, 1);
-            wBr(mut b, 0);
-        wOp(mut b, OP_END);
+        wLGet(mut b, 0); wI32(mut b, 256); wOp(mut b, OP_I32_LE_U);
+        wIf(mut b, VT_VOID);
+            /* cls = (size - 1) >>> 4; bsz = (cls + 1) << 4 */
+            wLGet(mut b, 0); wI32(mut b, 1); wOp(mut b, OP_I32_SUB);
+            wI32(mut b, 4); wOp(mut b, OP_I32_SHR_U); wLTee(mut b, 1);
+            wI32(mut b, 1); wOp(mut b, OP_I32_ADD);
+            wI32(mut b, 4); wOp(mut b, OP_I32_SHL); wLSet(mut b, 2);
+        wOp(mut b, OP_ELSE);
+            wI32(mut b, 16); wLSet(mut b, 1);
+            wI32(mut b, 512); wLSet(mut b, 2);
+            wBlock(mut b, VT_VOID);
+            wLoop(mut b, VT_VOID);
+                wLGet(mut b, 2); wLGet(mut b, 0); wOp(mut b, OP_I32_GE_U); wBrIf(mut b, 1);
+                wLGet(mut b, 2); wI32(mut b, 1); wOp(mut b, OP_I32_SHL); wLSet(mut b, 2);
+                wLGet(mut b, 1); wI32(mut b, 1); wOp(mut b, OP_I32_ADD); wLSet(mut b, 1);
+                wBr(mut b, 0);
+            wOp(mut b, OP_END);
+            wOp(mut b, OP_END);
         wOp(mut b, OP_END);
         /* head = i32.load(RT_FREE_HEADS + cls * 4) */
         wLGet(mut b, 1); wI32(mut b, 2); wOp(mut b, OP_I32_SHL); wLoad32(mut b, RT_FREE_HEADS); wLTee(mut b, 3);
@@ -340,7 +349,7 @@ pub encodeRtFree := fn(): List<Int> {
     wLGet(mut b, 0); wI32(mut b, RT_STATIC_BASE); wOp(mut b, OP_I32_LT_U);
     wIf(mut b, VT_VOID); wOp(mut b, OP_RETURN); wOp(mut b, OP_END);
     wLGet(mut b, 0); wI32(mut b, 8); wOp(mut b, OP_I32_SUB); wLoad32(mut b, 0); wLTee(mut b, 1);
-    wI32(mut b, 12); wOp(mut b, OP_I32_LE_U);
+    wI32(mut b, 31); wOp(mut b, OP_I32_LE_U);
     wIf(mut b, VT_VOID);
         wLGet(mut b, 0);
         wLGet(mut b, 1); wI32(mut b, 2); wOp(mut b, OP_I32_SHL); wLoad32(mut b, RT_FREE_HEADS);
