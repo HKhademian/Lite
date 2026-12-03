@@ -1,0 +1,163 @@
+# Lite v2 Freestanding Runtime, SSO String & Native Container Restoration Plan
+
+Status: **Agreed execution plan (queued immediately after Gate 0), 2026-12-03**. This document specifies the staged freestanding runtime restoration plan (`Stages R1–R4`, `Steps R1.1–R4.2`, `Gates R1–R4`) running **immediately after `Stage 0` (`Gate 0`)** of the active [LMIR Hardening, Code Quality, and Internals Documentation Plan](lite://repo/compiler/lmir-hardening-and-quality-plan.md) and **before `Stages 1–4`** and the follow-up [Workspace, Project Config, Toolchain Manager, and Lib-First Tooling Plan](lite://repo/compiler/workspace-and-tooling-plan.md) (`Stages W1–W5`).
+
+> [!NOTE]
+> **Plan Chain & Recognizable Stage/Step IDs:**
+> 1. **Completed:** [`wasm-mir-plan.md`](lite://repo/compiler/wasm-mir-plan.md) — `Steps 0–5` (v2 self-hosting + v1 retirement complete).
+> 2. **Active (`Stage 0` in progress):** [`lmir-hardening-and-quality-plan.md`](lite://repo/compiler/lmir-hardening-and-quality-plan.md) — `Stage 0` (`0.1–0.6`, `Gate 0`), then `Stages 1–4` (`1.1–4.2`, `Gates 1–4`).
+> 3. **Inserted after `Gate 0` (this plan):** [`freestanding-runtime-plan.md`](lite://repo/compiler/freestanding-runtime-plan.md) — **`Stages R1–R4`**, **`Steps R1.1–R4.2`**, **`Gates R1–R4`** (`R` prefix = *Runtime*, preventing ID collisions with `Stages 0–4` and `W1–W5`).
+> 4. **Post-Hardening:** [`workspace-and-tooling-plan.md`](lite://repo/compiler/workspace-and-tooling-plan.md) — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5`.
+
+---
+
+## 1. Empirical Diagnosis: Why This Plan Runs Before `Stage 1`
+
+Empirical benchmarking in [`2026-12-03-v1-vs-v2-tooling-report.md`](lite://repo/compiler/reports/2026-12-03-v1-vs-v2-tooling-report.md) and the Pages CI timeout audit exposed four runtime regressions introduced when [`emit-c.lt`](lite://repo/lib/lite/compiler/v2/emit-c.lt) and [`emit-wasm.lt`](lite://repo/lib/lite/compiler/v2/emit-wasm.lt) were written as quick bootstrap shims instead of porting Step 0's freestanding runtime from [`wasm-mir-plan.md`](lite://repo/compiler/wasm-mir-plan.md):
+
+1. **String representation (`lt_str`) regressed from 16-byte SSO + embedded `cp_len` to bare `{ ptr, len }`:**
+   - Dropped zero-allocation 14-byte Small String Optimization (SSO) for single scalars (`at()`), short slices, tokens, and keys; dropped O(1) 2-word `str_eq`, O(1) SWAR ASCII checks, and compile-time/slice-time `cp_len` propagation.
+2. **UTF-8 metadata/cursor cache regressed from 256-entry 4-way size-protected cache + MRU to 8-entry 1-way direct-mapped tables:**
+   - Short 5–40 byte slices in [`lib/data/json.lt`](lite://repo/lib/data/json.lt) and site HTML tools evict 1–2 MB documents every ~8 tokens, causing **$O(N^2)$ byte-0 rescans** (`site-validate` 17.5× slower; `site-docs`/`site-pages`/`site-modules` taking 50–113 s).
+   - `str_index_of` dropped `lt_memchr` / `lt_strstr` and miss short-circuiting, scanning UTF-8 scalar-by-scalar with `memcmp` at every position.
+3. **`libc` crept back into C11 core runtime (`Step 0` regression):**
+   - [`emit-c.lt`](lite://repo/lib/lite/compiler/v2/emit-c.lt) currently emits `malloc`, `calloc`, `realloc`, `free`, `printf`, `snprintf`, `qsort`, `scanf`, `memcmp`, `memcpy`, and `strlen` in core helpers instead of Step 0's freestanding `lt_mem*`, freestanding allocator, and deterministic `lt_i64_to_str` / `lt_f64_to_str` / `lt_sort`.
+4. **Global handle pools replaced direct `{ data, len, cap }` containers (C11 & Direct `.wasm`):**
+   - C11 uses global `lt_li_pool[]`, `lt_ls_pool[]`, `lt_msi_pool[]` returning `uint32_t` handles that never reclaim slots (leaking every temporary list/map) and aliases `List<Bool>` / `List<Int32>` onto `int64_t` (8× memory waste).
+   - Direct `.wasm` delegates every `String`, `List`, `Map`, and `Set` call across the WASM→JS FFI boundary into [`site/wasm-runtime.ts`](lite://repo/site/wasm-runtime.ts), making `strings(200k)` 18× slower (`410 ms` vs `23 ms`) and preventing standalone WASI/Wasmtime execution without JS host shims.
+
+Running `Stages R1–R4` immediately after `Gate 0` (before `Stage 1` Selective ANF and `Stage 2` Semantic Opts) yields two compounding benefits:
+- Every tool, test, site build, and 3-generation bootstrap verification across `Stages 1–4` becomes **10–30× faster**.
+- `Stage 1` (temporary lifecycle cleanup unwinding) and `Stage 2` (move elision, zero-init elision, wrapper inlining) operate on **real owned value-struct containers** rather than leaking `uint32_t` pool handles.
+
+---
+
+## 2. Architecture & Sequencing Overview
+
+```mermaid
+flowchart LR
+    S0["Stage 0 (0.1-0.6 + Gate 0)"] --> R1["Stage R1: Freestanding lt_mem* + 16-Byte SSO lt_str + SWAR (C11)"]
+    R1 --> R2["Stage R2: Freestanding Alloc/Core + Direct Containers + Lifecycle Interfaces (C11)"]
+    R2 --> R3["Stage R3: Native Linear-Memory SSO String & Containers (WASM)"]
+    R3 --> R4["Stage R4: Remaining Canonical-Op Cleanups + 3-Gen Seed Promotion + Benchmark Gate"]
+    R4 --> S1["Stage 1 (ANF + Lifecycle Cleanup) & Stage 2 (Semantic Opts)"]
+    S1 --> S3["Stage 3 (Docs) & Stage 4 (Enum .name)"]
+    S3 --> W["workspace-and-tooling-plan (W1-W5) + record #overlap -> Pure-Lite String"]
+```
+
+---
+
+## 3. Stage R1 — Freestanding Memory Primitives & 16-Byte SSO `lt_str` in `emit-c.lt`
+
+Recover and upgrade v1's Step 0 freestanding string core (`1341d4a1:lib/lite/compiler/emit-c.lt`) inside v2 [`emit-c.lt`](lite://repo/lib/lite/compiler/v2/emit-c.lt), combined with portable 64-bit SWAR UTF-8 acceleration:
+
+### Step R1.1 — Freestanding Memory Primitives (Zero `libc`)
+- Emit freestanding `lt_memcpy`, `lt_memmove`, `lt_memset`, `lt_memcmp`, `lt_memchr`, `lt_strlen`, `lt_strcmp`, and `lt_memmem` in [`emit-c.lt`](lite://repo/lib/lite/compiler/v2/emit-c.lt).
+- Use `__builtin_memcpy` / `__builtin_memset` / `__builtin_memmove` when `#if defined(__GNUC__) || defined(__clang__)` (compiling to vector/SIMD instructions with zero `libc` symbols), with clean 64-bit word-at-a-time ISO C11 fallbacks (including word-at-a-time `lt_memchr` via `0x0101010101010101ULL` / `0x8080808080808080ULL` byte-match detection).
+- Replace all `memcpy`, `memcmp`, `memset`, `strlen`, and byte-loop `lt_mem_copy` calls in core C11 runtime helpers with `lt_memcpy` / `lt_memcmp` / `lt_memset` / `lt_memchr`.
+
+### Step R1.2 — 16-Byte Tagged-Union `lt_str` (14-Byte SSO + Embedded 31-bit `cp_len` + Jumbo Header)
+- Restore v1's exact 16-byte / 2-register layout (`sizeof(lt_str) == 16`):
+  - `sso`: `char buf[15]; uint8_t tag;` (`tag` bit 7 = `0`, low 4 bits = byte length `0..14`, `buf[len] = '\0'`).
+  - `ext`: `const char *data; uint32_t byte_len; uint32_t meta;` (`meta` bit 31 = `1`, bits `0..30` = known `cp_len`, `0x7FFFFFFF` = unknown; `byte_len == UINT32_MAX` uses a preceding `lt_str_jumbo_hdr { size_t byte_len; int64_t cp_len; }`).
+  - `raw`: `uint64_t w0; uint64_t w1;` (for 2-word SSO equality and 1-instruction SWAR ASCII check `((w0 | w1) & 0x8080808080808080ULL) == 0`).
+- Route every `lt_str` construction and inspection site in [`emit-c.lt`](lite://repo/lib/lite/compiler/v2/emit-c.lt) through clean inline accessors (`lt_str_is_ext`, `lt_str_data`, `lt_str_byte_len`, `lt_str_cp_len_known`, `lt_str_from_sso`, `lt_str_make`, `LT_ASTR`, `lt_ascii_char`).
+- Stamp compile-time `cp_len` onto every `StringConst` (both ASCII and multi-byte UTF-8 literals) so literals never scan at runtime.
+- Propagate `cp_len` across every string constructor (`str_slice` → `end - start`, `str_concat` → `lcp + rcp` with empty-string fast path & ≤ 14 B SSO packing, `list_str_join`, `str_to_lower`/`str_to_upper`, `str_repeat`, `str_pad_*`, `int_to_text`/`float_to_text`/`bool_to_text`).
+
+### Step R1.3 — 64-Bit SWAR UTF-8 Engine & 256-Entry 4-Way Size-Protected `lt_utf8_cache`
+- Implement portable ISO C11 64-bit SWAR `lt_utf8_count_cps(const char *p, int64_t n)` (skipping pure-ASCII 8-byte chunks in 1 branch, counting continuation bytes branchlessly in 1 multiply + shift on non-ASCII chunks) and `lt_str_advance_cps` / backward SWAR stepping.
+- Restore v1's **256-entry, 4-way set-associative** `lt_utf8_cache[256]` + MRU pointer `lt_utf8_last` + size-aware eviction (`byte_len >= 4096` protected from small-string eviction) + `< 64 B` short-string bypass (SSO strings ≤ 14 B automatically skip the cache).
+- Upgrade hot string operations:
+  - `str_eq`: 2-word compare for SSO; pointer equality short-circuit + `lt_memcmp` for external.
+  - `str_cmp`: `lt_memcmp` over `min(al, bl)` bytes (exact UTF-8 / Unicode scalar ordering).
+  - `str_at`: O(1) `lt_ascii_char` (zero-alloc SSO) for known-ASCII / SSO; single-pass cached lookup for non-ASCII.
+  - `str_slice`: O(1) byte slice when `known == byte_len`; otherwise single-pass `b1` advance from `(start, b0)` stamping `cp_len = end - start`.
+  - `str_index_of` / `str_contains`: freestanding word-fast `lt_memchr` / `lt_memmem`; immediate `-1` return on miss with **zero UTF-8 counting**; direct byte offset return when known-ASCII; SWAR `lt_utf8_count_cps` only on hit in non-ASCII strings (updating the cursor cache so an immediately following `slice` is O(1)).
+  - `str_skip_spaces` / `str_skip_name`: O(1) on known-ASCII, cursor-updating on large non-ASCII strings (`>= 64 B`).
+
+### Step R1.4 — Focused String, SSO & UTF-8 Regression Suite
+- Add focused tests covering SSO boundaries (`0, 1, 13, 14, 15, 16, 63, 64` bytes), multi-byte UTF-8 (2-, 3-, 4-byte scalars, Persian, CJK, emoji) straddling 8-byte SWAR boundaries, `indexOf` hits/misses/offsets/empty needles/repeated first bytes, forward & backward cursor walks, `slice` clamping & `cp_len` propagation, `str_cmp` ordering, and a **large-document + 10,000 tiny-slice interleaving test** proving zero $O(N^2)$ thrashing.
+
+### Gate R1
+- All focused string/UTF-8 tests pass under strict `cc -std=c11 -O2 -Wall -Wextra -Werror` with parity across C11, `.wasm`, and LVM.
+- `site-validate` and `docs --check` drop below v1 baseline times (`< 0.67 s` and `< 0.33 s`).
+
+---
+
+## 4. Stage R2 — Freestanding Allocator, Zero-`libc` Core, Direct Containers & Lifecycle Interfaces
+
+Complete the restoration of Step 0 of [`wasm-mir-plan.md`](lite://repo/compiler/wasm-mir-plan.md) in v2 [`emit-c.lt`](lite://repo/lib/lite/compiler/v2/emit-c.lt) and align lifecycle hooks cleanly with Lite's interface model:
+
+### Step R2.1 — Deterministic Freestanding Allocator, Zero-`libc` Core & Demand-Filtered Runtime
+- Port v1's Step 0 freestanding bump/TLSF-freelist allocator (`lt_alloc`, `lt_realloc`, `lt_free`, `lt_arena_gen()`) backed by a thin OS edge (`mmap`/`VirtualAlloc` or thin native heap hook; `__builtin_wasm_memory_grow` on `wasm32`).
+- Replace `snprintf`, `strtod`, `strtoll`, `qsort`, and `printf`/`scanf` in core runtime helpers with Step 0's freestanding `lt_i64_to_str`, `lt_u64_to_str`, `lt_f64_to_str`, `lt_str_to_i64`, `lt_str_to_f64`, `lt_sort`, and the 6-hook platform edge (`lt_host_write`, `lt_host_read`, `lt_host_exit`, `lt_host_panic`, `lt_host_clock_ns`, `lt_host_mem_grow`).
+- Keep POSIX/Win32 file, process, and GUI adapters isolated under `#if !defined(__wasm__)`.
+- Re-enable demand-filtered C11 helper emission so small programs (`fib(38)`) do not carry ~70 KiB of unused runtime preamble.
+
+### Step R2.2 — Direct Value-Struct `List<T>`, `Map<K, V>`, `Set<T>` (Retire Global Handle Pools)
+- Replace global `lt_li_pool[]`, `lt_ls_pool[]`, `lt_lf_pool[]`, `lt_lt_*_pool[]`, and `lt_m*_pool[]` `uint32_t` handle pools with direct owned value structs:
+  - `typedef struct { T *data; uint32_t len; uint32_t cap; } lt_list_<tag>;`
+  - `typedef struct { lt_kv_<tag> *items; uint32_t *bkts; uint32_t len; uint32_t cap; uint32_t bcap; uint32_t count; } lt_map_<tag>;`
+- Store `List<Bool>` as compact `uint8_t` and `List<Int32>` as `int32_t` instead of aliasing `int64_t`.
+- Emit deterministic drop/copy helpers on container value structs so `Stage 1` ANF cleanup and `Stage 2` move elision reclaim memory with zero handle leaks.
+
+### Step R2.3 — Retire Magic `$drop`/`$copy` Hooks in Favor of Standard Lifecycle Interfaces
+- Replace compiler-magic `$drop` / `$copy` method names (the last remaining `$`-prefixed hooks after retiring `$getIndex`/`$setIndex`) with normal standard-library interfaces in [`lib/type/ops.lt`](lite://repo/lib/type/ops.lt) (e.g., `Drop` / `Dropped`, `Init` / `Inited`, `Copy` / `Copied`, `Move` / `Moved` — finalizing exact naming alongside existing `Cloneable` / `Defaultable` before `Stage 1` expands lifecycle lowering).
+- Update LMIR lowering, `v2-lmir.test.lts`, and `Stage 1`/`Stage 2` plan references accordingly.
+
+### Gate R2
+- Zero stray `libc` calls in core emitted C11 outside `#if !defined(__wasm__)` OS edge hooks.
+- Memory/leak test on repeated temporary `List<T>` / `Map<K, V>` allocations confirms bounded RSS (no unbounded global pool growth).
+- `./bin/lite test --full` and `./bin/lite corpus-parity` pass cleanly.
+
+---
+
+## 5. Stage R3 — Native Linear-Memory SSO `String` & Containers in Direct `.wasm` (`emit-wasm.lt`)
+
+Eliminate per-operation WASM→JS FFI round-trips in [`site/wasm-runtime.ts`](lite://repo/site/wasm-runtime.ts) so Direct `.wasm` gets the same SSO strings and direct containers as C11:
+
+### Step R3.1 — Linear-Memory Allocator & 2×`i64` Inline SSO `String` in Direct `.wasm`
+- Represent internal WASM `String` as `(w0: i64, w1: i64)` (16 bytes via WASM `multi-value`, zero shadow-stack spills) using the **same 16-byte SSO + embedded `cp_len` layout** as C11:
+  - `tag` bit 7 = `0`: 0..14 bytes inline in `(w0, w1)` → zero linear-memory allocations, 2-instruction `i64.eq` + `i64.eq` equality, 1-instruction SWAR ASCII check.
+  - `tag` bit 7 = `1`: `w0` = `(ptr: u32, byte_len: u32)`, `w1` low 31 bits = `cp_len` (`0x7FFFFFFF` = unknown).
+- Keep the **external `#export` / `#extern` / WIT ABI** strictly `(ptr, byte_len)` (materializing SSO into a scratch linear-memory slice only when crossing out to JS/WIT, and passing `ext.ptr` directly with zero copy).
+- Emit a compact linear-memory freestanding allocator over `memory.grow` and in-WASM `str_eq`, `str_cmp`, `str_concat`, `str_scalar_len`, `str_at`, `str_slice`, `str_index_of`, `str_contains`, `str_starts_with`, and `str_ends_with` using WASM `memory.copy`, `i64` SWAR, and a linear-memory UTF-8 cursor cache.
+
+### Step R3.2 — Native Linear-Memory `List<T>`, `Map<K, V>`, `Set<T>` in Direct `.wasm`
+- Move `List<T>`, `Map<K, V>`, and `Set<T>` out of [`site/wasm-runtime.ts`](lite://repo/site/wasm-runtime.ts) JS handle tables into linear-memory structs (`{ ptr: i32, len: i32, cap: i32 }`).
+- Shrink [`site/wasm-runtime.ts`](lite://repo/site/wasm-runtime.ts) to pure host edge hooks (I/O, clock, panic, canvas, audio, virtual FS), enabling standalone Direct `.wasm` binaries to execute in Wasmtime/WASI with zero JS string/container shims.
+
+### Gate R3
+- All showcase, Play, Learn, Gym, and playground WASM tests pass with zero JS string/list/map FFI shims.
+- Direct `.wasm` micro-benchmarks (`strings(200k)`, `sieve(1M)`, `map(100k)`) improve by **5–15×** over the JS-FFI baseline.
+
+---
+
+## 6. Stage R4 — Remaining Canonical-Op Cleanups, 3-Gen Seed Promotion & Benchmark Gate
+
+### Step R4.1 — Remaining Canonical-Op Cleanups in `tools/src/` and `lib/`
+Replace the remaining hand-rolled helpers audited alongside the `site/src/` cleanup (already landed in `b1cb7e9f`):
+- `replaceAll` → `.replaceAll(...)` in [`tools/src/vscode-build.lts`](lite://repo/tools/src/vscode-build.lts)
+- `isAsciiAlpha` → `.isAsciiLetter()` in [`tools/src/internal/compiler-build.lt`](lite://repo/tools/src/internal/compiler-build.lt)
+- `padRight` → `.padRight(width)` in [`tools/src/internal/verify.lt`](lite://repo/tools/src/internal/verify.lt)
+- `padFixed` → `value.toText().padLeftWith(width, "0")` in [`lib/core/time.lt`](lite://repo/lib/core/time.lt)
+- $O(n^2)$ `sortInts` / `sortNumbersAsc` → `.sort()` in [`tools/src/bench.lts`](lite://repo/tools/src/bench.lts) and [`tools/src/challenge-fetch-euler.lts`](lite://repo/tools/src/challenge-fetch-euler.lts)
+- `"0123456789".indexOf(ch, 0) < 0` → `not ch.isDigit()` in [`tools/src/internal/unit-tests.lt`](lite://repo/tools/src/internal/unit-tests.lt)
+- `.startsWithAt(0, ...)` → `.startsWith(...)` and `.indexOf(..., 0) >= 0 / < 0` → `.contains(...)` across `tools/src/` and `lib/` (excluding `String.startsWith`'s own pure-Lite fallback definition in [`lib/type/string.lt`](lite://repo/lib/type/string.lt)).
+
+### Step R4.2 — 3-Generation Bootstrap Seed Promotion & Empirical Exit Gate
+- Run `./bin/lite bootstrap promote` (confirming 3-generation byte-identical fixed points for both `compiler.c` and `compiler.wasm`).
+- Run `./bin/lite test --full`, `./bin/lite corpus-parity`, `./site/build.ts --verbose`, `site/features.test.ts`, and `site/build.test.ts`.
+- Publish updated measurements against [`2026-12-03-v1-vs-v2-tooling-report.md`](lite://repo/compiler/reports/2026-12-03-v1-vs-v2-tooling-report.md) meeting every target:
+  - `site-validate dist/site`: **≤ 0.50 s** (beating v1's `0.67 s`, >20× faster than pre-fix v2).
+  - `docs --check`: **≤ 0.30 s** (beating v1's `0.33 s`).
+  - Full warm `site/build.ts`: **≤ 15 s** (down from `164–185 s`).
+  - `fib(38)`, `sieve(1M)`, `strings(200k)`, `map(100k)`: **v2 C11 ≤ v1 C11** on all 4 micro-benchmarks, and **5–15× speedup** on Direct `.wasm`.
+  - Zero stray `libc` calls in core emitted C11 outside `#if !defined(__wasm__)` OS edge hooks.
+
+---
+
+## 7. Future Pure-Lite Migration Note (`record #overlap`)
+
+Once `Stages 1–2` (`lmir-hardening-and-quality-plan.md`) and `record #overlap` (tracked in Section 10 of [`wasm-mir-plan.md`](lite://repo/compiler/wasm-mir-plan.md) — supporting named anonymous inline sub-records like `sso: record { ... }` under `#packed`-equivalent POD safety rules, with `RawPtr<T>` governed purely by its existing `lib/internal/*` restriction) land, the exact 16-byte SSO `String` layout and direct `List<T>` / `Map<K, V>` / `Set<T>` containers can migrate into pure Lite (`lib/type/*`) with zero ABI or performance regression.

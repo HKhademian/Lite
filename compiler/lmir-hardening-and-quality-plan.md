@@ -6,7 +6,8 @@ Status: **Active execution plan (Stage 0 in progress), 2026-12-03**. This docume
 > **Plan Chain & Stable IDs:**
 > 1. **Completed:** [`wasm-mir-plan.md`](lite://repo/compiler/wasm-mir-plan.md) — `Steps 0–5` (v2 self-hosting + v1 retirement complete).
 > 2. **Active (this plan):** [`lmir-hardening-and-quality-plan.md`](lite://repo/compiler/lmir-hardening-and-quality-plan.md) — `Stages 0–4`, `Steps 0.1–4.2`, `Gates 0–4` (currently running **Stage 0**; existing stage/step IDs remain frozen while in flight).
-> 3. **Next:** [`workspace-and-tooling-plan.md`](lite://repo/compiler/workspace-and-tooling-plan.md) — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5` (post-hardening workspace, project config, toolchain manager, and lib-first tooling).
+> 3. **Inserted immediately after `Gate 0` (before `Stage 1`):** [`freestanding-runtime-plan.md`](lite://repo/compiler/freestanding-runtime-plan.md) — `Stages R1–R4`, `Steps R1.1–R4.2`, `Gates R1–R4` (freestanding zero-`libc` C11/WASM runtime, 16-byte SSO `lt_str` + SWAR + 256-entry cache, direct value-struct containers, lifecycle interfaces, and canonical-op cleanups).
+> 4. **Post-Hardening:** [`workspace-and-tooling-plan.md`](lite://repo/compiler/workspace-and-tooling-plan.md) — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5` (post-hardening workspace, project config, toolchain manager, and lib-first tooling).
 
 ---
 
@@ -114,6 +115,7 @@ Before refining LMIR lowering or adding optimization passes, audit the completed
 ### Gate 0 — Stage 0 Verification Gate
 - `./bin/lite test --full` and `./bin/lite corpus-parity` pass with zero regressions across `C11`, `.wasm`, and `LVM`.
 - `./bin/lite bootstrap verify` confirms 3-generation fixed points on both `C11` and `.wasm`.
+- **Next before `Stage 1`:** Execute [`freestanding-runtime-plan.md`](lite://repo/compiler/freestanding-runtime-plan.md) (`Stages R1–R4`) so `Stage 1` (ANF + lifecycle cleanup unwinding) and `Stage 2` (semantic opts) operate on freestanding zero-`libc` SSO strings, direct value-struct containers, and standard lifecycle interfaces.
 
 ---
 
