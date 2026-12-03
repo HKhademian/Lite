@@ -1469,6 +1469,33 @@ lvmFloorRem := fn(a: Int, b: Int): Int {
     if r =!= 0 and ((a < 0) =!= (b < 0)) { r + b } else { r }
 };
 
+lvmIntPow := fn(base: Int, exp: Int): Int {
+    if exp < 0 { return 0; }
+    var res := 1;
+    var b := base;
+    var e := exp;
+    loop e > 0 {
+        if (e % 2) =!= 0 { res = res * b; }
+        b = b * b;
+        e = e / 2;
+    }
+    res
+};
+
+lvmFloatPow := fn(a: Float, b: Float): Float {
+    if b == 0.0 { return 1.0; }
+    ei := cast<Int>(b);
+    var res := 1.0;
+    var base := a;
+    var e := if ei < 0 { -ei } else { ei };
+    loop e > 0 {
+        if (e % 2) =!= 0 { res = res * base; }
+        base = base * base;
+        e = e / 2;
+    }
+    if ei < 0 { 1.0 / res } else { res }
+};
+
 callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
     if extNm == "write_line_int" and args.length() >= 1 {
         mut vm.stdoutChunks.pushBack(args[0].intVal.toText() + "\n");
@@ -1510,6 +1537,8 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
     if extNm == "bool_to_text" and args.length() >= 1 { return valString(if args[0].boolVal { "true" } else { "false" }); }
     if extNm == "floor_div" and args.length() >= 2 { return valInt(lvmFloorDiv(args[0].intVal, args[1].intVal)); }
     if extNm == "floor_rem" and args.length() >= 2 { return valInt(lvmFloorRem(args[0].intVal, args[1].intVal)); }
+    if extNm == "int_pow" and args.length() >= 2 { return valInt(lvmIntPow(args[0].intVal, args[1].intVal)); }
+    if extNm == "float_pow" and args.length() >= 2 { return valFloat(lvmFloatPow(asNumFloat(args[0]), asNumFloat(args[1]))); }
     if extNm == "str_concat" and args.length() >= 2 { return valString(args[0].strVal + args[1].strVal); }
     if extNm == "str_eq" and args.length() >= 2 { return valBool(args[0].strVal == args[1].strVal); }
     if extNm == "str_cmp" and args.length() >= 2 {

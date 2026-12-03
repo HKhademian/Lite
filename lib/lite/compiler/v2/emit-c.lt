@@ -1719,7 +1719,7 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
     }
     mut b.append("#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n");
     if hasLiteHost {
-        mut b.append("#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n");
+        mut b.append("#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <math.h>\n");
         if needPosix {
             mut b.append("#include <sys/stat.h>\n#include <sys/wait.h>\n#include <unistd.h>\n#include <dirent.h>\n#include <errno.h>\n#include <fcntl.h>\n#include <limits.h>\n#include <signal.h>\n#include <time.h>\n");
             mut b.append("#ifdef __APPLE__\n#include <mach-o/dyld.h>\n#endif\n");
@@ -1887,6 +1887,8 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
         mut b.append("static lt_str LT_UNUSED bool_to_text(bool v) { return v ? (lt_str){ \"true\", 4 } : (lt_str){ \"false\", 5 }; }\n");
         mut b.append("static int64_t LT_UNUSED floor_div(int64_t a, int64_t b) { if (b == 0) { return 0; } int64_t q = a / b; int64_t r = a % b; if (r != 0 && ((a < 0) != (b < 0))) { q -= 1; } return q; }\n");
         mut b.append("static int64_t LT_UNUSED floor_rem(int64_t a, int64_t b) { if (b == 0) { return 0; } int64_t r = a % b; if (r != 0 && ((a < 0) != (b < 0))) { r += b; } return r; }\n");
+        mut b.append("static int64_t LT_UNUSED int_pow(int64_t b, int64_t e) { if (e < 0) { return 0; } uint64_t r = 1u, base = (uint64_t)b, exp = (uint64_t)e; while (exp > 0u) { if (exp & 1u) { r *= base; } base *= base; exp >>= 1u; } return (int64_t)r; }\n");
+        mut b.append("static double LT_UNUSED float_pow(double a, double b) { return pow(a, b); }\n");
         mut b.append("static lt_str LT_UNUSED str_trim(lt_str s) { int64_t i = 0; int64_t j = s.len; while (i < j && (s.ptr[i] == ' ' || s.ptr[i] == '\\t' || s.ptr[i] == '\\r' || s.ptr[i] == '\\n')) { i++; } while (j > i && (s.ptr[j - 1] == ' ' || s.ptr[j - 1] == '\\t' || s.ptr[j - 1] == '\\r' || s.ptr[j - 1] == '\\n')) { j--; } return (lt_str){ s.ptr + i, j - i }; }\n");
         mut b.append("typedef struct { const char *ptr; int64_t len; int64_t cnt; } lt_str_lencur;\n");
         mut b.append("static lt_str_lencur lt_str_lencurs[8] LT_UNUSED;\n");

@@ -2232,6 +2232,26 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.LowerCtx, sess: chec
                 ce.argCount = args.count;
                 return lmir.pushExpr(mut mod, ce);
             }
+            if e.op == "**" and (lKind == .SignedBits or lKind == .UnsignedBits or lKind == .FloatBits) {
+                if lKind == .FloatBits or rKind == .FloatBits {
+                    fLhs := if lKind == .FloatBits { lhs } else { v2Lt.emitIntToFloatExpr(mut mod, lhs) };
+                    fRhs := if rKind == .FloatBits { rhs } else { v2Lt.emitIntToFloatExpr(mut mod, rhs) };
+                    v2Lt.ensureLiteHostImport(mut mod, "$host_float_pow", "float_pow", [3, 3], 3);
+                    args := lmir.pushChildren(mut mod, [fLhs, fRhs]);
+                    mut ce := lmir.makeExpr(.DirectCall, 3);
+                    ce.strVal = "$host_float_pow";
+                    ce.argStart = args.start;
+                    ce.argCount = args.count;
+                    return lmir.pushExpr(mut mod, ce);
+                }
+                v2Lt.ensureLiteHostImport(mut mod, "$host_int_pow", "int_pow", [2, 2], 2);
+                args := lmir.pushChildren(mut mod, [lhs, rhs]);
+                mut ce := lmir.makeExpr(.DirectCall, 2);
+                ce.strVal = "$host_int_pow";
+                ce.argStart = args.start;
+                ce.argCount = args.count;
+                return lmir.pushExpr(mut mod, ce);
+            }
             isPrim := lKind == .SignedBits or lKind == .UnsignedBits or lKind == .FloatBits or lKind == .Bool or lKind == .Enum;
             if isPrim {
                 if e.op == "/" or e.op == "%" { ctx.fnMayPanic = true; }

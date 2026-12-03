@@ -542,6 +542,21 @@ export async function runCompilerWasm(wasmSource, host) {
       if (r !== 0n && ((ba < 0n) !== (bb < 0n))) r += bb;
       return r;
     },
+    int_pow(a, b) {
+      let base = BigInt(a);
+      let exp = BigInt(b);
+      if (exp < 0n) return 0n;
+      let res = 1n;
+      while (exp > 0n) {
+        if ((exp & 1n) !== 0n) res = BigInt.asIntN(64, res * base);
+        base = BigInt.asIntN(64, base * base);
+        exp >>= 1n;
+      }
+      return res;
+    },
+    float_pow(a, b) {
+      return Math.pow(Number(a), Number(b));
+    },
     fs_kind(p, l) {
       const k = host.fsKind ? host.fsKind(readStr(p, l)) : 0;
       return allocConstString(k === 1 ? "file" : k === 2 ? "dir" : k === 3 ? "other" : "none");
