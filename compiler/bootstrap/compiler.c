@@ -2354,7 +2354,7 @@ LT_INLINE void *lt_alloc(size_t n) {
     size_t req = n > 0u ? n : 1u; lt_heap *h = &lt_tl_heap;
     if (LT_LIKELY(req <= (size_t)32768u)) {
         uint32_t cls = lt_heap_cls(req); void *fp = h->free_heads[cls];
-        if (LT_LIKELY(fp != NULL)) { h->free_heads[cls] = *(void **)fp; lt_blk_hdr *hdr = ((lt_blk_hdr *)fp) - 1; hdr->cls = cls; hdr->size = (uint64_t)req; h->live_bytes += (int64_t)req; return fp; }
+        if (LT_LIKELY(fp != NULL)) { h->free_heads[cls] = *(void **)fp; lt_blk_hdr *hdr = ((lt_blk_hdr *)fp) - 1; hdr->cls = cls; hdr->pad = 0u; hdr->size = (uint64_t)req; h->live_bytes += (int64_t)req; return fp; }
         size_t stride = sizeof(lt_blk_hdr) + ((size_t)16u << cls); lt_heap_sb *sb = h->cur_sb[cls];
         if (LT_LIKELY(sb != NULL && sb->pos + stride <= sb->committed)) { char *slot = (char *)sb + sb->pos; sb->pos += stride; lt_blk_hdr *hdr = (lt_blk_hdr *)slot; hdr->cls = cls; hdr->pad = 0u; hdr->size = (uint64_t)req; h->live_bytes += (int64_t)req; return (void *)(hdr + 1); }
         return lt_heap_alloc_slow(h, cls, req);
@@ -2364,7 +2364,7 @@ LT_INLINE void *lt_alloc(size_t n) {
 LT_INLINE void *lt_calloc(size_t count, size_t elem_size) { if (count > 0u && elem_size > SIZE_MAX / count) { lt_panic_cstr("MemoryFault: out of memory\n"); } size_t total = count * elem_size; void *p = lt_alloc(total); if (total > 0u) { lt_memset(p, 0, total); } return p; }
 LT_INLINE void lt_free(void *p) {
     if (p == NULL) { return; }
-    lt_blk_hdr *hdr = ((lt_blk_hdr *)p) - 1; lt_heap *h = &lt_tl_heap; h->live_bytes -= (int64_t)hdr->size; h->arena_gen += UINT64_C(1);
+    lt_blk_hdr *hdr = ((lt_blk_hdr *)p) - 1; lt_heap *h = &lt_tl_heap; h->live_bytes -= (int64_t)hdr->size; if (hdr->pad != 0u) { h->arena_gen += UINT64_C(1); }
     if (LT_LIKELY(hdr->cls < (uint32_t)LT_HEAP_CLASSES)) { *(void **)p = h->free_heads[hdr->cls]; h->free_heads[hdr->cls] = p; return; }
     lt_vm_span *sp = (lt_vm_span *)((char *)hdr - LT_SPAN_HDR_SZ);
     if (sp->prev != NULL) { sp->prev->next = sp->next; } else { h->spans = sp->next; }
@@ -2406,10 +2406,11 @@ LT_INLINE lt_str lt_str_make(const char *src, size_t blen, int64_t cp_len) {
     if (blen <= 14u) { return lt_str_from_sso(src, blen); }
     if (blen >= (size_t)UINT32_MAX) { return lt_str_view(src, blen, cp_len); }
     char *p = (char *)lt_alloc(blen + 1u); if (!p) { return LT_EMPTY_STR; }
+    (((lt_blk_hdr *)p) - 1)->pad = 1u;
     lt_memcpy(p, src, blen); p[blen] = '\0';
     return (lt_str){ .ext = { .data = p, .byte_len = (uint32_t)blen, .meta = lt_str_pack_meta(cp_len) } };
 }
-LT_INLINE lt_str lt_str_from_owned(char *buf, size_t blen, int64_t cp_len) { if (!buf || blen == 0u) { lt_free(buf); return LT_EMPTY_STR; } if (blen <= 14u) { lt_str r = lt_str_from_sso(buf, blen); lt_free(buf); return r; } return lt_str_view(buf, blen, cp_len); }
+LT_INLINE lt_str lt_str_from_owned(char *buf, size_t blen, int64_t cp_len) { if (!buf || blen == 0u) { lt_free(buf); return LT_EMPTY_STR; } if (blen <= 14u) { lt_str r = lt_str_from_sso(buf, blen); lt_free(buf); return r; } (((lt_blk_hdr *)buf) - 1)->pad = 1u; return lt_str_view(buf, blen, cp_len); }
 LT_INLINE lt_str lt_astr_make(const char *s, size_t n) { if (n <= 14u) { return lt_str_from_sso(s, n); } return (lt_str){ .ext = { .data = s, .byte_len = (uint32_t)n, .meta = lt_str_pack_meta((int64_t)n) } }; }
 #define LT_ASTR(s) lt_astr_make((s), sizeof(s) - 1u)
 LT_INLINE int64_t lt_utf8_count_cps(const char *p, size_t n) {
@@ -43863,7 +43864,7 @@ static LT_UNUSED void lt_fn_m6_d_emitCPlatformEdgeAndAlloc(lt_t_68 *lt_v_b, bool
         lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    size_t req = n > 0u ? n : 1u; lt_heap *h = &lt_tl_heap;\n", 60, 60));
         lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (LT_LIKELY(req <= (size_t)32768u)) {\n", 44, 44));
         lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        uint32_t cls = lt_heap_cls(req); void *fp = h->free_heads[cls];\n", 72, 72));
-        lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        if (LT_LIKELY(fp != NULL)) { h->free_heads[cls] = *(void **)fp; lt_blk_hdr *hdr = ((lt_blk_hdr *)fp) - 1; hdr->cls = cls; hdr->size = (uint64_t)req; h->live_bytes += (int64_t)req; return fp; }\n", 201, 201));
+        lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        if (LT_LIKELY(fp != NULL)) { h->free_heads[cls] = *(void **)fp; lt_blk_hdr *hdr = ((lt_blk_hdr *)fp) - 1; hdr->cls = cls; hdr->pad = 0u; hdr->size = (uint64_t)req; h->live_bytes += (int64_t)req; return fp; }\n", 216, 216));
         lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        size_t stride = sizeof(lt_blk_hdr) + ((size_t)16u << cls); lt_heap_sb *sb = h->cur_sb[cls];\n", 100, 100));
         lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        if (LT_LIKELY(sb != NULL && sb->pos + stride <= sb->committed)) { char *slot = (char *)sb + sb->pos; sb->pos += stride; lt_blk_hdr *hdr = (lt_blk_hdr *)slot; hdr->cls = cls; hdr->pad = 0u; hdr->size = (uint64_t)req; h->live_bytes += (int64_t)req; return (void *)(hdr + 1); }\n", 283, 283));
         lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("        return lt_heap_alloc_slow(h, cls, req);\n    }\n", 54, 54));
@@ -43871,7 +43872,7 @@ static LT_UNUSED void lt_fn_m6_d_emitCPlatformEdgeAndAlloc(lt_t_68 *lt_v_b, bool
         lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE void *lt_calloc(size_t count, size_t elem_size) { if (count > 0u && elem_size > SIZE_MAX / count) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); } size_t total = count * elem_size; void *p = lt_alloc(total); if (total > 0u) { lt_memset(p, 0, total); } return p; }\n", 276, 276));
         lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE void lt_free(void *p) {\n", 34, 34));
         lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (p == NULL) { return; }\n", 31, 31));
-        lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_blk_hdr *hdr = ((lt_blk_hdr *)p) - 1; lt_heap *h = &lt_tl_heap; h->live_bytes -= (int64_t)hdr->size; h->arena_gen += UINT64_C(1);\n", 137, 137));
+        lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_blk_hdr *hdr = ((lt_blk_hdr *)p) - 1; lt_heap *h = &lt_tl_heap; h->live_bytes -= (int64_t)hdr->size; if (hdr->pad != 0u) { h->arena_gen += UINT64_C(1); }\n", 161, 161));
         lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (LT_LIKELY(hdr->cls < (uint32_t)LT_HEAP_CLASSES)) { *(void **)p = h->free_heads[hdr->cls]; h->free_heads[hdr->cls] = p; return; }\n", 137, 137));
         lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_vm_span *sp = (lt_vm_span *)((char *)hdr - LT_SPAN_HDR_SZ);\n", 67, 67));
         lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (sp->prev != NULL) { sp->prev->next = sp->next; } else { h->spans = sp->next; }\n", 87, 87));
@@ -43914,9 +43915,10 @@ static LT_UNUSED void lt_fn_m6_d_emitCStrAndUtf8Primitives(lt_t_68 *lt_v_b, bool
                 lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (blen <= 14u) { return lt_str_from_sso(src, blen); }\n", 60, 60));
                 lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (blen >= (size_t)UINT32_MAX) { return lt_str_view(src, blen, cp_len); }\n", 79, 79));
                 lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    char *p = (char *)lt_alloc(blen + 1u); if (!p) { return LT_EMPTY_STR; }\n", 76, 76));
+                lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    (((lt_blk_hdr *)p) - 1)->pad = 1u;\n", 39, 39));
                 lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    lt_memcpy(p, src, blen); p[blen] = '\\0';\n", 45, 45));
                 lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    return (lt_str){ .ext = { .data = p, .byte_len = (uint32_t)blen, .meta = lt_str_pack_meta(cp_len) } };\n}\n", 109, 109));
-                lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE lt_str lt_str_from_owned(char *buf, size_t blen, int64_t cp_len) { if (!buf || blen == 0u) { lt_free(buf); return LT_EMPTY_STR; } if (blen <= 14u) { lt_str r = lt_str_from_sso(buf, blen); lt_free(buf); return r; } return lt_str_view(buf, blen, cp_len); }\n", 265, 265));
+                lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("LT_INLINE lt_str lt_str_from_owned(char *buf, size_t blen, int64_t cp_len) { if (!buf || blen == 0u) { lt_free(buf); return LT_EMPTY_STR; } if (blen <= 14u) { lt_str r = lt_str_from_sso(buf, blen); lt_free(buf); return r; } (((lt_blk_hdr *)buf) - 1)->pad = 1u; return lt_str_view(buf, blen, cp_len); }\n", 302, 302));
             }
         }
         ((void)0);
@@ -45503,10 +45505,10 @@ static LT_UNUSED void lt_fn_m6_d_emitCVmArenaHost(lt_t_68 *lt_v_b) {
         lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    uint32_t u = 0; lt_memcpy(&u, lt_vm_arenas[h].buf + off, 4u); return (int64_t)(int32_t)u;\n", 94, 94));
         lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_SSO("}\n", 2));
         lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("static void LT_UNUSED vm_arena_reset(int64_t h) {\n", 50, 50));
-        lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (h >= 1 && h < 64 && lt_vm_arenas[h].used && lt_vm_arenas[h].buf) lt_memset(lt_vm_arenas[h].buf, 0, (size_t)lt_vm_arenas[h].cap);\n", 137, 137));
+        lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (h >= 1 && h < 64 && lt_vm_arenas[h].used && lt_vm_arenas[h].buf) { lt_memset(lt_vm_arenas[h].buf, 0, (size_t)lt_vm_arenas[h].cap); lt_tl_heap.arena_gen += UINT64_C(1); }\n", 178, 178));
         lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_SSO("}\n", 2));
         lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("static void LT_UNUSED vm_arena_destroy(int64_t h) {\n", 52, 52));
-        lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (h >= 1 && h < 64 && lt_vm_arenas[h].used) { lt_free(lt_vm_arenas[h].buf); lt_vm_arenas[h].buf = NULL; lt_vm_arenas[h].cap = 0; lt_vm_arenas[h].used = false; }\n", 167, 167));
+        lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_LIT("    if (h >= 1 && h < 64 && lt_vm_arenas[h].used) { lt_free(lt_vm_arenas[h].buf); lt_vm_arenas[h].buf = NULL; lt_vm_arenas[h].cap = 0; lt_vm_arenas[h].used = false; lt_tl_heap.arena_gen += UINT64_C(1); }\n", 204, 204));
         lt_fn_m19_d_TextBuilder__append(lt_v_b, LT_STR_SSO("}\n", 2));
     }
 }
