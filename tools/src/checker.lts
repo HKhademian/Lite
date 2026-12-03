@@ -462,7 +462,7 @@ run := fn(rawArgs: List<String>): Unit {
         res := v2Check.checkProject(mut sess, target, v2Check.CheckMode.ActiveAll);
         if not res.ok {
             errPrefix := if res.errorFile =!= "" { res.errorFile } else { target };
-            io.errorLine(errPrefix + ":" + res.errorLine.toText() + ":" + res.errorColumn.toText() + ": " + res.error);
+            io.errorLine(errPrefix + ":" + res.errorPos.line.toText() + ":" + res.errorPos.column.toText() + ": " + res.error);
             io.exit(2);
         }
         io.exit(0);

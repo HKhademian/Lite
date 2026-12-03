@@ -1,7 +1,17 @@
 /* Public lexical scanner barrel re-exporting Lite v2 lexer types and helpers for library callers. */
 
 impl := import "./compiler/v2/lexer";
-pub { Token, TokenKind, Comment, CommentKind, LexResult } := import "./compiler/v2/lexer";
+pub {
+    TokenId,
+    ByteOffset,
+    SourcePos,
+    SourceSpan,
+    Token,
+    TokenKind,
+    Comment,
+    CommentKind,
+    LexResult
+} := import "./compiler/v2/lexer";
 { String } := import "type/string";
 
 /** Scans Lite `source` into tokens. */

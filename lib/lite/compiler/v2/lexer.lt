@@ -10,6 +10,39 @@ tb := import "core/text-builder";
 { String } := import "type/string";
 { List } := import "type/list";
 
+/** Typed token arena index (`-1` = none; stepping stone toward `distinct Int`). */
+pub TokenId := alias Int;
+pub NO_TOKEN_ID: TokenId = -1;
+pub isValidTokenId := fn(id: TokenId): Bool { id >= 0 };
+
+/** Byte/codepoint source offset (`alias Int` stepping stone). */
+pub ByteOffset := alias Int;
+
+/** 1-based source position paired with 0-based byte offset. */
+pub SourcePos := record {
+    offset: ByteOffset;
+    line: Int;
+    column: Int;
+};
+
+/** Half-open source range from `start` to `end`. */
+pub SourceSpan := record {
+    start: SourcePos;
+    end: SourcePos;
+};
+
+pub zeroSourcePos := fn(): SourcePos {
+    SourcePos { offset = 0, line = 0, column = 0 }
+};
+
+pub makeSourcePos := fn(offset: ByteOffset, line: Int, column: Int): SourcePos {
+    SourcePos { =offset, =line, =column }
+};
+
+pub makeSourceSpan := fn(start: SourcePos, end: SourcePos): SourceSpan {
+    SourceSpan { =start, =end }
+};
+
 /** Lexical token classification. */
 pub TokenKind := enum {
     Name;
@@ -58,23 +91,23 @@ pub CommentKind.name := fn(c: Self): String {
 pub Comment := record {
     kind: CommentKind;
     text: String;
-    offset: Int;
-    endOffset: Int;
+    offset: ByteOffset;
+    endOffset: ByteOffset;
     line: Int;
     column: Int;
-    attachedToken: Int;
+    attachedToken: TokenId;
 };
 
-/** One lexical token with matched bracket partner index (`matchIdx`) and attached leading comments. */
+/** One lexical token with matched bracket partner index (`matchTokenId`) and attached leading comments. */
 pub Token := record {
     kind: TokenKind;
     text: String;
     rawText: String;
-    offset: Int;
-    endOffset: Int;
+    offset: ByteOffset;
+    endOffset: ByteOffset;
     line: Int;
     column: Int;
-    matchIdx: Int;
+    matchTokenId: TokenId;
     firstComment: Int;
     commentCount: Int;
 };
@@ -83,15 +116,13 @@ pub Token := record {
 pub LexResult := record {
     ok: Bool;
     error: String;
-    errorOffset: Int;
-    errorLine: Int;
-    errorColumn: Int;
+    errorPos: SourcePos;
     tokens: List<Token>;
     comments: List<Comment>;
 };
 
-makeLexError := fn(msg: String, off: Int, ln: Int, col: Int, tokens: List<Token>, comments: List<Comment>): LexResult {
-    LexResult { ok = false, error = msg, errorOffset = off, errorLine = ln, errorColumn = col, tokens = tokens, comments = comments }
+makeLexError := fn(msg: String, off: ByteOffset, ln: Int, col: Int, tokens: List<Token>, comments: List<Comment>): LexResult {
+    LexResult { ok = false, error = msg, errorPos = makeSourcePos(off, ln, col), tokens = tokens, comments = comments }
 };
 
 isWhitespaceChar := fn(ch: String): Bool {
@@ -370,7 +401,7 @@ pub tokenize := fn(source: String): LexResult {
     size := source.length();
     mut tokens: List<Token> = [];
     mut comments: List<Comment> = [];
-    mut bracketStack: List<(tokIdx: Int, opener: String)> = [];
+    mut bracketStack: List<(tokenId: TokenId, opener: String)> = [];
 
     var pos := 0;
     var line := 1;
@@ -468,7 +499,7 @@ pub tokenize := fn(source: String): LexResult {
                 endOffset = endPos,
                 line = startLine,
                 column = startCol,
-                matchIdx = -1,
+                matchTokenId = NO_TOKEN_ID,
                 firstComment = pendingFirstComment,
                 commentCount = pendingCommentCount
             });
@@ -562,7 +593,7 @@ pub tokenize := fn(source: String): LexResult {
                 endOffset = cursor,
                 line = startLine,
                 column = startCol,
-                matchIdx = -1,
+                matchTokenId = NO_TOKEN_ID,
                 firstComment = pendingFirstComment,
                 commentCount = pendingCommentCount
             });
@@ -592,7 +623,7 @@ pub tokenize := fn(source: String): LexResult {
                 endOffset = endPos,
                 line = startLine,
                 column = startCol,
-                matchIdx = -1,
+                matchTokenId = NO_TOKEN_ID,
                 firstComment = pendingFirstComment,
                 commentCount = pendingCommentCount
             });
@@ -605,18 +636,18 @@ pub tokenize := fn(source: String): LexResult {
             if sym == "" {
                 return makeLexError("unexpected character '" + ch + "'", pos, line, col, tokens, comments);
             }
-            tokIdx := tokens.length();
-            var matchPartner := -1;
+            tokenId: TokenId = tokens.length();
+            var matchPartner: TokenId = NO_TOKEN_ID;
             if sym == "(" or sym == "{" or sym == "[" {
-                mut bracketStack.pushBack((tokIdx = tokIdx, opener = sym));
+                mut bracketStack.pushBack((tokenId = tokenId, opener = sym));
             } else if sym == ")" or sym == "}" or sym == "]" {
                 if bracketStack.length() > 0 {
                     top := bracketStack[bracketStack.length() - 1];
                     if matchingCloser(top.opener) == sym {
                         _pop := mut bracketStack.popBack();
-                        matchPartner = top.tokIdx;
-                        openTok := tokens[top.tokIdx];
-                        mut tokens.setAt(top.tokIdx, Token {
+                        matchPartner = top.tokenId;
+                        openTok := tokens[top.tokenId];
+                        mut tokens.setAt(top.tokenId, Token {
                             kind = openTok.kind,
                             text = openTok.text,
                             rawText = openTok.rawText,
@@ -624,7 +655,7 @@ pub tokenize := fn(source: String): LexResult {
                             endOffset = openTok.endOffset,
                             line = openTok.line,
                             column = openTok.column,
-                            matchIdx = tokIdx,
+                            matchTokenId = tokenId,
                             firstComment = openTok.firstComment,
                             commentCount = openTok.commentCount
                         });
@@ -640,7 +671,7 @@ pub tokenize := fn(source: String): LexResult {
                 endOffset = endPos,
                 line = line,
                 column = col,
-                matchIdx = matchPartner,
+                matchTokenId = matchPartner,
                 firstComment = pendingFirstComment,
                 commentCount = pendingCommentCount
             });
@@ -659,11 +690,11 @@ pub tokenize := fn(source: String): LexResult {
         endOffset = size,
         line = line,
         column = eofCol,
-        matchIdx = -1,
+        matchTokenId = NO_TOKEN_ID,
         firstComment = pendingFirstComment,
         commentCount = pendingCommentCount
     });
-    LexResult { ok = true, error = "", errorOffset = 0, errorLine = 0, errorColumn = 0, tokens = tokens, comments = comments }
+    LexResult { ok = true, error = "", errorPos = zeroSourcePos(), tokens = tokens, comments = comments }
 };
 
 /** Escapes decoded token text for deterministic dumps. */
@@ -688,9 +719,9 @@ pub dumpTokens := fn(res: LexResult): String {
     mut b: tb.TextBuilder;
     if not res.ok {
         mut b.append("ERROR ");
-        mut b.append(res.errorLine.toText());
+        mut b.append(res.errorPos.line.toText());
         mut b.append(":");
-        mut b.append(res.errorColumn.toText());
+        mut b.append(res.errorPos.column.toText());
         mut b.append(": ");
         mut b.append(res.error);
         mut b.append("\n");
@@ -709,9 +740,9 @@ pub dumpTokens := fn(res: LexResult): String {
         mut b.append(tok.column.toText());
         mut b.append(" ");
         mut b.append(escapeDumpText(tok.text));
-        if tok.matchIdx >= 0 {
+        if isValidTokenId(tok.matchTokenId) {
             mut b.append(" match=");
-            mut b.append(tok.matchIdx.toText());
+            mut b.append(tok.matchTokenId.toText());
         }
         if tok.commentCount > 0 {
             mut b.append(" comments=");

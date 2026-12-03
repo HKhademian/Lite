@@ -170,9 +170,9 @@ firstParamIsSelf := fn(m: v2Ast.ModuleAst, d: v2Ast.DeclNode, tokens: List<v2Lex
     false
 };
 
-extractAttachedDoc := fn(m: v2Ast.ModuleAst, tokIdx: Int, summaryIdx: Int): String {
-    if tokIdx < 0 or tokIdx >= m.tokens.length() { return ""; }
-    tok := m.tokens[tokIdx];
+extractAttachedDoc := fn(m: v2Ast.ModuleAst, tokenId: Int, summaryIdx: Int): String {
+    if tokenId < 0 or tokenId >= m.tokens.length() { return ""; }
+    tok := m.tokens[tokenId];
     var doc := "";
     var i := 0;
     loop i < tok.commentCount {
@@ -215,11 +215,11 @@ extractModuleSymbolsFromAst := fn(source: String, m: v2Ast.ModuleAst, namesOut: 
         d.kind == v2Ast.DeclKind.ComptimeBlock or d.kind == v2Ast.DeclKind.Error {
             continue;
         }
-        if d.name == "" or d.tokIdx < 0 or d.tokIdx >= tCount { continue; }
+        if d.name == "" or d.tokenId < 0 or d.tokenId >= tCount { continue; }
 
-        declLine := tokens[d.tokIdx].line;
+        declLine := tokens[d.tokenId].line;
         declName := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
-        doc := extractAttachedDoc(m, d.tokIdx, summaryIdx);
+        doc := extractAttachedDoc(m, d.tokenId, summaryIdx);
 
         var kind := "const";
         if d.kind == v2Ast.DeclKind.Record or d.kind == v2Ast.DeclKind.Enum or
@@ -235,9 +235,9 @@ extractModuleSymbolsFromAst := fn(source: String, m: v2Ast.ModuleAst, namesOut: 
             }
         }
 
-        /* Scan declaration tokens from `d.tokIdx` to `{` or `;` at top paren depth */
-        var ti := d.tokIdx;
-        endLim := if d.endTokIdx >= d.tokIdx and d.endTokIdx < tCount { d.endTokIdx } else { tCount - 1 };
+        /* Scan declaration tokens from `d.tokenId` to `{` or `;` at top paren depth */
+        var ti := d.tokenId;
+        endLim := if d.endTokenId >= d.tokenId and d.endTokenId < tCount { d.endTokenId } else { tCount - 1 };
         var colonEqTok := -1;
         var parenDepth := 0;
         var sigStopTok := -1;
@@ -263,7 +263,7 @@ extractModuleSymbolsFromAst := fn(source: String, m: v2Ast.ModuleAst, namesOut: 
             ti += 1;
         }
 
-        headStartOff := tokens[d.tokIdx].offset;
+        headStartOff := tokens[d.tokenId].offset;
         rhsStartOff := if colonEqTok >= 0 and colonEqTok + 1 < tCount { tokens[colonEqTok + 1].offset } else { headStartOff };
         stopOff := if sigStopTok >= 0 {
             tokens[sigStopTok].offset

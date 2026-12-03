@@ -1,10 +1,11 @@
 /* 3-layer incremental build cache for the LiteScript v2 pipeline:
-   - Layer 1: source_hash -> Arena AST + Decl Index (`astList` + `astIdxByHash`, skipping lex+parse on unchanged sources)
+   - Layer 1: source_hash -> Arena AST + Decl Index (`astList` + `astIdByHash`, skipping lex+parse on unchanged sources)
    - Layer 2: public interface hash (`computeInterfaceHash`) for early cutoff on body-only edits
    - Layer 3: per-module artifact cache key (`sourceHash + sorted(dep_iface_hashes) -> artifactKey`). */
 
 crypto := import "core/crypto";
 tb := import "core/text-builder";
+lexer := import "./lexer";
 ast := import "./ast";
 parser := import "./parser";
 { Unit } := import "type/unit";
@@ -14,28 +15,33 @@ parser := import "./parser";
 { List } := import "type/list";
 { Map } := import "type/map";
 
+/** Typed content hash alias (`SHA-256` hex string). */
+pub ContentHash := alias String;
+
+/** Typed normalized module path alias. */
+pub ModulePath := alias String;
+
 /** Cached typecheck status for one module path + its dependency interface hashes. */
 pub CachedCheckEntry := record {
-    path: String;
-    sourceHash: String;
-    ifaceHash: String;
-    artifactKey: String;
-    depPaths: List<String>;
-    depIfaceHashes: List<String>;
+    path: ModulePath;
+    sourceHash: ContentHash;
+    ifaceHash: ContentHash;
+    artifactKey: ContentHash;
+    depPaths: List<ModulePath>;
+    depIfaceHashes: List<ContentHash>;
     ok: Bool;
     error: String;
-    errorLine: Int;
-    errorColumn: Int;
+    errorPos: lexer.SourcePos;
     checkedDeclCount: Int;
 };
 
 /** Persistent 3-layer incremental cache state across checks/builds (C11-compatible flat arenas + `Map<String, Int>`/`Map<String, String>`). */
 pub CacheSession := record {
     astList: List<ast.ModuleAst>;
-    astIdxByHash: Map<String, Int>;
-    ifaceByHash: Map<String, String>;
+    astIdByHash: Map<ContentHash, Int>;
+    ifaceByHash: Map<ContentHash, ContentHash>;
     checkedList: List<CachedCheckEntry>;
-    checkedIdxByPath: Map<String, Int>;
+    checkedIdByPath: Map<ModulePath, Int>;
     astHits: Int;
     astMisses: Int;
     checkHits: Int;
@@ -46,16 +52,16 @@ pub CacheSession := record {
 /** Creates a fresh empty 3-layer incremental cache session. */
 pub newCacheSession := fn(): CacheSession {
     emptyAsts: List<ast.ModuleAst> = [];
-    emptyAstIdx: Map<String, Int> = [];
-    emptyIfaces: Map<String, String> = [];
+    emptyAstIds: Map<ContentHash, Int> = [];
+    emptyIfaces: Map<ContentHash, ContentHash> = [];
     emptyChecked: List<CachedCheckEntry> = [];
-    emptyCheckedIdx: Map<String, Int> = [];
+    emptyCheckedIds: Map<ModulePath, Int> = [];
     CacheSession {
         astList = emptyAsts,
-        astIdxByHash = emptyAstIdx,
+        astIdByHash = emptyAstIds,
         ifaceByHash = emptyIfaces,
         checkedList = emptyChecked,
-        checkedIdxByPath = emptyCheckedIdx,
+        checkedIdByPath = emptyCheckedIds,
         astHits = 0,
         astMisses = 0,
         checkHits = 0,
@@ -218,7 +224,7 @@ pub computeInterfaceHash := fn(m: ast.ModuleAst): String {
             initE := m.exprs[d.initExprId];
             if initE.kind =!= ast.ExprKind.FnLit and initE.kind =!= ast.ExprKind.Lambda and initE.kind =!= ast.ExprKind.PropertyExpr {
                 mut b.append("|V=");
-                appendCanonicalExprTokens(mut b, m, initE.tokIdx, initE.endTokIdx);
+                appendCanonicalExprTokens(mut b, m, initE.tokenId, initE.endTokenId);
             }
         }
         mut b.append("\n");
@@ -227,12 +233,12 @@ pub computeInterfaceHash := fn(m: ast.ModuleAst): String {
     crypto.sha256Text(b.build())
 };
 
-/** Layer 1: Looks up `sourceHash` in `astIdxByHash`, parsing only on cache miss. */
-pub parseCached := fn(session: mut CacheSession, filePath: String, source: String): (ast: ast.ModuleAst, ifaceHash: String, hit: Bool) {
-    srcHash := crypto.sha256Text(source);
-    if session.astIdxByHash.has(srcHash) {
+/** Layer 1: Looks up `sourceHash` in `astIdByHash`, parsing only on cache miss. */
+pub parseCached := fn(session: mut CacheSession, filePath: ModulePath, source: String): (ast: ast.ModuleAst, ifaceHash: ContentHash, hit: Bool) {
+    srcHash: ContentHash = crypto.sha256Text(source);
+    if session.astIdByHash.has(srcHash) {
         session.astHits += 1;
-        idx := session.astIdxByHash[srcHash];
+        idx := session.astIdByHash[srcHash];
         var cached := session.astList[idx];
         cached.path = filePath;
         iface := session.ifaceByHash.getOr(srcHash, "");
@@ -240,16 +246,16 @@ pub parseCached := fn(session: mut CacheSession, filePath: String, source: Strin
     }
     session.astMisses += 1;
     parsed := parser.parseSource(filePath, source);
-    iface := computeInterfaceHash(parsed);
+    iface: ContentHash = computeInterfaceHash(parsed);
     idx := session.astList.length();
     mut session.astList.pushBack(parsed);
-    mut session.astIdxByHash.set(srcHash, idx);
+    mut session.astIdByHash.set(srcHash, idx);
     mut session.ifaceByHash.set(srcHash, iface);
     (ast = parsed, ifaceHash = iface, hit = false)
 };
 
 /** Layer 3: Computes deterministic module artifact key from `sourceHash` + sorted `(depPath = depIfaceHash)` pairs. */
-pub computeModuleArtifactKey := fn(sourceHash: String, depIfaceHashes: Map<String, String>): String {
+pub computeModuleArtifactKey := fn(sourceHash: ContentHash, depIfaceHashes: Map<ModulePath, ContentHash>): ContentHash {
     mut b: tb.TextBuilder;
     mut b.append("SRC:");
     mut b.append(sourceHash);
@@ -267,20 +273,20 @@ pub computeModuleArtifactKey := fn(sourceHash: String, depIfaceHashes: Map<Strin
 
 /** Stores or updates a Layer 3 checked entry in `session`. */
 pub storeCheckedEntry := fn(session: mut CacheSession, entry: CachedCheckEntry): Unit {
-    if session.checkedIdxByPath.has(entry.path) {
-        idx := session.checkedIdxByPath[entry.path];
+    if session.checkedIdByPath.has(entry.path) {
+        idx := session.checkedIdByPath[entry.path];
         mut session.checkedList.setAt(idx, entry);
     } else {
         idx := session.checkedList.length();
         mut session.checkedList.pushBack(entry);
-        mut session.checkedIdxByPath.set(entry.path, idx);
+        mut session.checkedIdByPath.set(entry.path, idx);
     }
 };
 
 /** Returns true when cached check entry matches `sourceHash` and every dependency interface hash cleanly. */
-pub canReuseCheckedModule := fn(session: CacheSession, modulePath: String, sourceHash: String, currentDepHashes: Map<String, String>): Bool {
-    if not session.checkedIdxByPath.has(modulePath) { return false; }
-    entry := session.checkedList[session.checkedIdxByPath[modulePath]];
+pub canReuseCheckedModule := fn(session: CacheSession, modulePath: ModulePath, sourceHash: ContentHash, currentDepHashes: Map<ModulePath, ContentHash>): Bool {
+    if not session.checkedIdByPath.has(modulePath) { return false; }
+    entry := session.checkedList[session.checkedIdByPath[modulePath]];
     if entry.sourceHash =!= sourceHash { return false; }
     if entry.depPaths.length() =!= currentDepHashes.size() { return false; }
     var i := 0;

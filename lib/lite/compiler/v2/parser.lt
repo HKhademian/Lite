@@ -15,16 +15,15 @@ ast := import "./ast";
 
 /** Mutable cursor and first-error state passed flatly alongside `mut ast.ModuleAst`. */
 ParseCursor := record {
-    idx: Int;
+    tokenId: lexer.TokenId;
     n: Int;
     hasError: Bool;
     errorMsg: String;
-    errorLine: Int;
-    errorCol: Int;
+    errorPos: lexer.SourcePos;
 };
 
 newCursor := fn(m: ast.ModuleAst): ParseCursor {
-    ParseCursor { idx = 0, n = m.tokens.length(), hasError = false, errorMsg = "", errorLine = 0, errorCol = 0 }
+    ParseCursor { tokenId = 0, n = m.tokens.length(), hasError = false, errorMsg = "", errorPos = lexer.zeroSourcePos() }
 };
 
 eofTok := fn(m: ast.ModuleAst): lexer.Token {
@@ -32,7 +31,7 @@ eofTok := fn(m: ast.ModuleAst): lexer.Token {
 };
 
 peekAt := fn(m: ast.ModuleAst, st: ParseCursor, offset: Int): lexer.Token {
-    pos := st.idx + offset;
+    pos := st.tokenId + offset;
     if pos < 0 { return m.tokens[0]; }
     if pos >= st.n { return eofTok(m); }
     m.tokens[pos]
@@ -66,15 +65,14 @@ failTok := fn(st: mut ParseCursor, tok: lexer.Token, msg: String): Unit {
     if not st.hasError {
         st.hasError = true;
         st.errorMsg = msg;
-        st.errorLine = tok.line;
-        st.errorCol = tok.column;
+        st.errorPos = lexer.makeSourcePos(tok.offset, tok.line, tok.column);
     }
 };
 
 advance := fn(m: ast.ModuleAst, st: mut ParseCursor): lexer.Token {
     tok := peek(m, st);
     if tok.kind =!= lexer.TokenKind.EOF {
-        st.idx = st.idx + 1;
+        st.tokenId = st.tokenId + 1;
     }
     tok
 };
@@ -86,13 +84,13 @@ expectSym := fn(m: ast.ModuleAst, st: mut ParseCursor, sym: String): Bool {
         failTok(mut st, tok, "expected " + sym);
         return false;
     }
-    st.idx = st.idx + 1;
+    st.tokenId = st.tokenId + 1;
     true
 };
 
 lastConsumedTok := fn(m: ast.ModuleAst, st: ParseCursor): lexer.Token {
-    if st.idx <= 0 { return m.tokens[0]; }
-    pos := if st.idx - 1 < st.n { st.idx - 1 } else { st.n - 1 };
+    if st.tokenId <= 0 { return m.tokens[0]; }
+    pos := if st.tokenId - 1 < st.n { st.tokenId - 1 } else { st.n - 1 };
     m.tokens[pos]
 };
 
@@ -100,7 +98,7 @@ emptySpan := fn(): (start: Int, count: Int) {
     (start = 0, count = 0)
 };
 
-makeExpr := fn(kind: ast.ExprKind, tokIdx: Int): ast.ExprNode {
+makeExpr := fn(kind: ast.ExprKind, tokenId: lexer.TokenId): ast.ExprNode {
     ast.ExprNode {
         kind = kind,
         op = "",
@@ -116,12 +114,12 @@ makeExpr := fn(kind: ast.ExprKind, tokIdx: Int): ast.ExprNode {
         paramCount = 0,
         armStart = 0,
         armCount = 0,
-        tokIdx = tokIdx,
-        endTokIdx = tokIdx
+        tokenId = tokenId,
+        endTokenId = tokenId
     }
 };
 
-makeType := fn(kind: ast.TypeKind, tokIdx: Int): ast.TypeNode {
+makeType := fn(kind: ast.TypeKind, tokenId: lexer.TokenId): ast.TypeNode {
     ast.TypeNode {
         kind = kind,
         name = "",
@@ -133,15 +131,15 @@ makeType := fn(kind: ast.TypeKind, tokIdx: Int): ast.TypeNode {
         paramCount = 0,
         fieldStart = 0,
         fieldCount = 0,
-        tokIdx = tokIdx
+        tokenId = tokenId
     }
 };
 
-makeStmt := fn(kind: ast.StmtKind, tokIdx: Int): ast.StmtNode {
-    ast.StmtNode { kind = kind, op = "", label = "", lhsId = -1, rhsId = -1, declId = -1, tokIdx = tokIdx }
+makeStmt := fn(kind: ast.StmtKind, tokenId: lexer.TokenId): ast.StmtNode {
+    ast.StmtNode { kind = kind, op = "", label = "", lhsId = -1, rhsId = -1, declId = -1, tokenId = tokenId }
 };
 
-makeDecl := fn(kind: ast.DeclKind, tokIdx: Int): ast.DeclNode {
+makeDecl := fn(kind: ast.DeclKind, tokenId: lexer.TokenId): ast.DeclNode {
     ast.DeclNode {
         kind = kind,
         name = "",
@@ -164,8 +162,8 @@ makeDecl := fn(kind: ast.DeclKind, tokIdx: Int): ast.DeclNode {
         childCount = 0,
         nameStart = 0,
         nameCount = 0,
-        tokIdx = tokIdx,
-        endTokIdx = tokIdx
+        tokenId = tokenId,
+        endTokenId = tokenId
     }
 };
 
@@ -209,8 +207,8 @@ looksLikeGenericExprArgs := fn(m: ast.ModuleAst, openIdx: Int): Bool {
     loop i < n and angle > 0 {
         tok := m.tokens[i];
         if tok.kind == lexer.TokenKind.EOF { return false; }
-        if tok.matchIdx >= 0 and (isSym(tok, "(") or isSym(tok, "[") or isSym(tok, "{")) {
-            i = tok.matchIdx + 1;
+        if tok.matchTokenId >= 0 and (isSym(tok, "(") or isSym(tok, "[") or isSym(tok, "{")) {
+            i = tok.matchTokenId + 1;
         } else if isSym(tok, "<") {
             angle = angle + 1;
             i = i + 1;
@@ -242,20 +240,20 @@ looksLikeGenericExprArgs := fn(m: ast.ModuleAst, openIdx: Int): Bool {
 looksLikeLambda := fn(m: ast.ModuleAst, openIdx: Int): Bool {
     n := m.tokens.length();
     if openIdx >= n or not isSym(m.tokens[openIdx], "(") { return false; }
-    closeIdx := m.tokens[openIdx].matchIdx;
+    closeIdx := m.tokens[openIdx].matchTokenId;
     if closeIdx < 0 or closeIdx + 1 >= n { return false; }
     var cur := closeIdx + 1;
     if isSym(m.tokens[cur], "{") { return true; }
-    if isNameTok(m.tokens[cur], "context") and cur + 1 < n and isSym(m.tokens[cur + 1], "(") and m.tokens[cur + 1].matchIdx >= 0 {
-        cur = m.tokens[cur + 1].matchIdx + 1;
+    if isNameTok(m.tokens[cur], "context") and cur + 1 < n and isSym(m.tokens[cur + 1], "(") and m.tokens[cur + 1].matchTokenId >= 0 {
+        cur = m.tokens[cur + 1].matchTokenId + 1;
     }
     if cur < n and isSym(m.tokens[cur], ":") {
         cur = cur + 1;
         loop cur < n {
             tk := m.tokens[cur];
             if tk.kind == lexer.TokenKind.EOF { return false; }
-            if tk.matchIdx >= 0 and (isSym(tk, "(") or isSym(tk, "[")) {
-                cur = tk.matchIdx + 1;
+            if tk.matchTokenId >= 0 and (isSym(tk, "(") or isSym(tk, "[")) {
+                cur = tk.matchTokenId + 1;
             } else if isSym(tk, "{") {
                 return true;
             } else if isSym(tk, ";") or isSym(tk, "=") or isSym(tk, ",") or isSym(tk, ")") {
@@ -268,8 +266,8 @@ looksLikeLambda := fn(m: ast.ModuleAst, openIdx: Int): Bool {
     var whileAttrSkip := cur;
     loop whileAttrSkip < n and isSym(m.tokens[whileAttrSkip], "#") {
         whileAttrSkip = whileAttrSkip + 2;
-        if whileAttrSkip < n and isSym(m.tokens[whileAttrSkip], "(") and m.tokens[whileAttrSkip].matchIdx >= 0 {
-            whileAttrSkip = m.tokens[whileAttrSkip].matchIdx + 1;
+        if whileAttrSkip < n and isSym(m.tokens[whileAttrSkip], "(") and m.tokens[whileAttrSkip].matchTokenId >= 0 {
+            whileAttrSkip = m.tokens[whileAttrSkip].matchTokenId + 1;
         }
         if whileAttrSkip < n and isSym(m.tokens[whileAttrSkip], "{") { return true; }
     }
@@ -306,14 +304,14 @@ looksLikeScopedContext := fn(m: ast.ModuleAst, idx: Int): Bool {
     if not isNameTok(tok, "context") { return false; }
     if idx + 1 >= m.tokens.length() { return false; }
     nxt := m.tokens[idx + 1];
-    isSym(nxt, "(") and nxt.matchIdx >= 0 and nxt.matchIdx + 1 < m.tokens.length() and isSym(m.tokens[nxt.matchIdx + 1], "{")
+    isSym(nxt, "(") and nxt.matchTokenId >= 0 and nxt.matchTokenId + 1 < m.tokens.length() and isSym(m.tokens[nxt.matchTokenId + 1], "{")
 };
 
 /** Parses zero or more `#name` / `#name(...)` / `#name[...]` attributes. */
 parseAttrs := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start: Int, count: Int) {
     mut list: List<ast.AttrNode> = [];
     loop not atEnd(m, st) and isSym(peek(m, st), "#") {
-        hashIdx := st.idx;
+        hashIdx := st.tokenId;
         _h := advance(m, mut st);
         nameTok := peek(m, st);
         if not isAnyName(nameTok) {
@@ -322,7 +320,7 @@ parseAttrs := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start: Int, count:
         }
         _n := advance(m, mut st);
         mut argIds: List<Int> = [];
-        if isSym(peek(m, st), "[") and st.idx + 1 < st.n and isSym(peekAt(m, st, 1), "(") {
+        if isSym(peek(m, st), "[") and st.tokenId + 1 < st.n and isSym(peekAt(m, st, 1), "(") {
             /* #export[("...")] style if used */
             _lb := advance(m, mut st);
         }
@@ -343,7 +341,7 @@ parseAttrs := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start: Int, count:
             _rb := advance(m, mut st);
         }
         argSpan := ast.pushChildren(mut m, argIds);
-        mut list.pushBack(ast.AttrNode { name = nameTok.text, argStart = argSpan.start, argCount = argSpan.count, tokIdx = hashIdx });
+        mut list.pushBack(ast.AttrNode { name = nameTok.text, argStart = argSpan.start, argCount = argSpan.count, tokenId = hashIdx });
     }
     ast.pushAttrs(mut m, list)
 };
@@ -354,13 +352,13 @@ parseTypeParamList := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start: Int
     _la := advance(m, mut st);
     mut ps: List<ast.ParamNode> = [];
     loop not atEnd(m, st) and not isSym(peek(m, st), ">") {
-        tokIdx := st.idx;
+        tokenId := st.tokenId;
         pTok := peek(m, st);
         if pTok.kind == lexer.TokenKind.Int {
             _n := advance(m, mut st);
             mut ps.pushBack(ast.ParamNode {
                 name = pTok.text, isRest = false, isOptional = false, isMut = false, isVar = false,
-                isTypeParam = true, typeId = -1, defaultExprId = -1, tokIdx = tokIdx
+                isTypeParam = true, typeId = -1, defaultExprId = -1, tokenId = tokenId
             });
         } else if isAnyName(pTok) {
             _nm := advance(m, mut st);
@@ -383,7 +381,7 @@ parseTypeParamList := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start: Int
                 isTypeParam = true,
                 typeId = tyId,
                 defaultExprId = defId,
-                tokIdx = tokIdx
+                tokenId = tokenId
             });
         } else {
             failTok(mut st, pTok, "expected type parameter name");
@@ -419,19 +417,19 @@ parseGenericTypeArgList := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start
 /** Parses one generic type argument (`Type`, numeric literal, or arithmetic size expression). */
 parseTypeArgItem := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
     tok := peek(m, st);
-    tokIdx := st.idx;
+    tokenId := st.tokenId;
     if tok.kind == lexer.TokenKind.Int {
         nxt := peekAt(m, st, 1);
         if isSym(nxt, ",") or isSym(nxt, ">") {
             _t := advance(m, mut st);
-            mut tn := makeType(.LiteralInt, tokIdx);
+            mut tn := makeType(.LiteralInt, tokenId);
             tn.name = tok.text;
             return ast.pushType(mut m, tn);
         }
     }
     if tok.kind == lexer.TokenKind.String {
         _t := advance(m, mut st);
-        mut tn := makeType(.LiteralStr, tokIdx);
+        mut tn := makeType(.LiteralStr, tokenId);
         tn.name = tok.text;
         return ast.pushType(mut m, tn);
     }
@@ -443,7 +441,7 @@ parseTypeArgItem := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         }
         if isSym(peekAt(m, st, lk), "*") or isSym(peekAt(m, st, lk), "/") or isSym(peekAt(m, st, lk), "+") or isSym(peekAt(m, st, lk), "-") {
             eId := parseExpr(mut m, mut st, 9, false);
-            mut tn := makeType(.LiteralInt, tokIdx);
+            mut tn := makeType(.LiteralInt, tokenId);
             tn.name = "<expr>";
             tn.targetId = eId;
             return ast.pushType(mut m, tn);
@@ -452,7 +450,7 @@ parseTypeArgItem := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
     if isSym(tok, "-") and peekAt(m, st, 1).kind == lexer.TokenKind.Int {
         _m := advance(m, mut st);
         numTok := advance(m, mut st);
-        mut tn := makeType(.LiteralInt, tokIdx);
+        mut tn := makeType(.LiteralInt, tokenId);
         tn.name = "-" + numTok.text;
         return ast.pushType(mut m, tn);
     }
@@ -464,7 +462,7 @@ parseParamList := fn(m: mut ast.ModuleAst, st: mut ParseCursor, inTypeSig: Bool)
     if not expectSym(m, mut st, "(") { return emptySpan(); }
     mut ps: List<ast.ParamNode> = [];
     loop not atEnd(m, st) and not isSym(peek(m, st), ")") {
-        tokIdx := st.idx;
+        tokenId := st.tokenId;
         var isRest := false;
         var isOptional := false;
         var isMut := false;
@@ -489,7 +487,7 @@ parseParamList := fn(m: mut ast.ModuleAst, st: mut ParseCursor, inTypeSig: Bool)
             _q := advance(m, mut st);
             _c := advance(m, mut st);
             tyId := parseTypeExpr(mut m, mut st);
-            mut ps.pushBack(ast.ParamNode { name = "", isRest = isRest, isOptional = true, isMut = isMut, isVar = isVar, isTypeParam = false, typeId = tyId, defaultExprId = -1, tokIdx = tokIdx });
+            mut ps.pushBack(ast.ParamNode { name = "", isRest = isRest, isOptional = true, isMut = isMut, isVar = isVar, isTypeParam = false, typeId = tyId, defaultExprId = -1, tokenId = tokenId });
         } else if hasNamedSlot {
             nmTok := advance(m, mut st);
             if isSym(peek(m, st), "?") {
@@ -509,10 +507,10 @@ parseParamList := fn(m: mut ast.ModuleAst, st: mut ParseCursor, inTypeSig: Bool)
                 _eq := advance(m, mut st);
                 defId = parseExpr(mut m, mut st, 0, true);
             }
-            mut ps.pushBack(ast.ParamNode { name = nmTok.text, isRest = isRest, isOptional = isOptional, isMut = isMut, isVar = isVar, isTypeParam = false, typeId = tyId, defaultExprId = defId, tokIdx = tokIdx });
+            mut ps.pushBack(ast.ParamNode { name = nmTok.text, isRest = isRest, isOptional = isOptional, isMut = isMut, isVar = isVar, isTypeParam = false, typeId = tyId, defaultExprId = defId, tokenId = tokenId });
         } else {
             tyId := parseTypeExpr(mut m, mut st);
-            mut ps.pushBack(ast.ParamNode { name = "", isRest = isRest, isOptional = isOptional, isMut = isMut, isVar = isVar, isTypeParam = false, typeId = tyId, defaultExprId = -1, tokIdx = tokIdx });
+            mut ps.pushBack(ast.ParamNode { name = "", isRest = isRest, isOptional = isOptional, isMut = isMut, isVar = isVar, isTypeParam = false, typeId = tyId, defaultExprId = -1, tokenId = tokenId });
         }
         if isSym(peek(m, st), ",") {
             _cm := advance(m, mut st);
@@ -539,14 +537,14 @@ parseTypeExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
     if not isSym(peek(m, st), "|") {
         return firstId;
     }
-    tokIdx := st.idx;
+    tokenId := st.tokenId;
     mut parts: List<Int> = [firstId];
     loop not atEnd(m, st) and isSym(peek(m, st), "|") {
         _bar := advance(m, mut st);
         mut parts.pushBack(parseFallibleType(mut m, mut st));
     }
     span := ast.pushChildren(mut m, parts);
-    mut node := makeType(.Union, tokIdx);
+    mut node := makeType(.Union, tokenId);
     node.childStart = span.start;
     node.childCount = span.count;
     ast.pushType(mut m, node)
@@ -557,7 +555,7 @@ parseFallibleType := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
     if not isSym(peek(m, st), "!") {
         return okId;
     }
-    tokIdx := st.idx;
+    tokenId := st.tokenId;
     _bang := advance(m, mut st);
     var errId := -1;
     nxt := peek(m, st);
@@ -566,46 +564,46 @@ parseFallibleType := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
     not isSym(nxt, "]") and not isSym(nxt, "|") and nxt.kind =!= lexer.TokenKind.EOF {
         errId = parsePrimaryType(mut m, mut st);
     }
-    mut node := makeType(.Fallible, tokIdx);
+    mut node := makeType(.Fallible, tokenId);
     node.targetId = okId;
     node.secondaryId = errId;
     ast.pushType(mut m, node)
 };
 
 parsePrimaryType := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
-    if st.hasError { return ast.pushType(mut m, makeType(.Error, st.idx)); }
-    tokIdx := st.idx;
+    if st.hasError { return ast.pushType(mut m, makeType(.Error, st.tokenId)); }
+    tokenId := st.tokenId;
     tok := peek(m, st);
 
     if isKw(tok, "mut") {
         _kw := advance(m, mut st);
         inner := parsePrimaryType(mut m, mut st);
-        mut tn := makeType(.Mut, tokIdx);
+        mut tn := makeType(.Mut, tokenId);
         tn.targetId = inner;
         return ast.pushType(mut m, tn);
     }
     if isKw(tok, "var") {
         _kw := advance(m, mut st);
         inner := parsePrimaryType(mut m, mut st);
-        mut tn := makeType(.Var, tokIdx);
+        mut tn := makeType(.Var, tokenId);
         tn.targetId = inner;
         return ast.pushType(mut m, tn);
     }
     if isNameTok(tok, "dyn") {
         _kw := advance(m, mut st);
         inner := parsePrimaryType(mut m, mut st);
-        mut tn := makeType(.Dyn, tokIdx);
+        mut tn := makeType(.Dyn, tokenId);
         tn.targetId = inner;
         return ast.pushType(mut m, tn);
     }
     if isNameTok(tok, "Self") {
         _s := advance(m, mut st);
-        mut tn := makeType(.SelfType, tokIdx);
+        mut tn := makeType(.SelfType, tokenId);
         tn.name = "Self";
         var baseId := ast.pushType(mut m, tn);
         loop isSym(peek(m, st), ".") or isSym(peek(m, st), "<") {
             if isSym(peek(m, st), ".") {
-                dotIdx := st.idx;
+                dotIdx := st.tokenId;
                 _dot := advance(m, mut st);
                 memTok := peek(m, st);
                 if not isAnyName(memTok) {
@@ -619,7 +617,7 @@ parsePrimaryType := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
                 baseId = ast.pushType(mut m, qn);
             } else {
                 gSpan := parseGenericTypeArgList(mut m, mut st);
-                mut gn := makeType(.Generic, tokIdx);
+                mut gn := makeType(.Generic, tokenId);
                 gn.targetId = baseId;
                 gn.childStart = gSpan.start;
                 gn.childCount = gSpan.count;
@@ -635,13 +633,13 @@ parsePrimaryType := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
             _semi := advance(m, mut st);
             sizeExprId := parseExpr(mut m, mut st, 0, true);
             _rb := expectSym(m, mut st, "]");
-            mut tn := makeType(.Array, tokIdx);
+            mut tn := makeType(.Array, tokenId);
             tn.targetId = elemId;
             tn.secondaryId = sizeExprId;
             return ast.pushType(mut m, tn);
         }
         _rb := expectSym(m, mut st, "]");
-        mut tn := makeType(.Slice, tokIdx);
+        mut tn := makeType(.Slice, tokenId);
         tn.targetId = elemId;
         return ast.pushType(mut m, tn);
     }
@@ -649,7 +647,7 @@ parsePrimaryType := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         _lp := advance(m, mut st);
         mut fields: List<ast.FieldNode> = [];
         loop not atEnd(m, st) and not isSym(peek(m, st), ")") {
-            fTok := st.idx;
+            fTok := st.tokenId;
             var fName := "";
             if isSym(peek(m, st), ":") {
                 /* `(:String, :Int)` unnamed tuple slot shorthand */
@@ -675,7 +673,7 @@ parsePrimaryType := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
                 defaultExprId = -1,
                 getExprId = -1,
                 setExprId = -1,
-                tokIdx = fTok
+                tokenId = fTok
             });
             if isSym(peek(m, st), ",") {
                 _cm := advance(m, mut st);
@@ -685,7 +683,7 @@ parsePrimaryType := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         }
         _rp := expectSym(m, mut st, ")");
         fSpan := ast.pushFields(mut m, fields);
-        mut tn := makeType(.Tuple, tokIdx);
+        mut tn := makeType(.Tuple, tokenId);
         tn.fieldStart = fSpan.start;
         tn.fieldCount = fSpan.count;
         return ast.pushType(mut m, tn);
@@ -700,7 +698,7 @@ parsePrimaryType := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
             _c := advance(m, mut st);
             retId = parseTypeExpr(mut m, mut st);
         }
-        mut tn := makeType(.Fn, tokIdx);
+        mut tn := makeType(.Fn, tokenId);
         tn.paramStart = pSpan.start;
         tn.paramCount = pSpan.count;
         tn.targetId = retId;
@@ -713,7 +711,7 @@ parsePrimaryType := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         tpSpan := parseTypeParamList(mut m, mut st);
         _attrs := parseAttrs(mut m, mut st);
         fSpan := parseRecordBody(mut m, mut st);
-        mut tn := makeType(.RecordInline, tokIdx);
+        mut tn := makeType(.RecordInline, tokenId);
         tn.paramStart = tpSpan.start;
         tn.paramCount = tpSpan.count;
         tn.fieldStart = fSpan.start;
@@ -730,7 +728,7 @@ parsePrimaryType := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         }
         _attrs := parseAttrs(mut m, mut st);
         fSpan := parseEnumBody(mut m, mut st);
-        mut tn := makeType(.EnumInline, tokIdx);
+        mut tn := makeType(.EnumInline, tokenId);
         tn.targetId = backingId;
         tn.paramStart = tpSpan.start;
         tn.paramCount = tpSpan.count;
@@ -740,12 +738,12 @@ parsePrimaryType := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
     }
     if tok.kind == lexer.TokenKind.Name or tok.kind == lexer.TokenKind.Keyword {
         _nm := advance(m, mut st);
-        mut tn := makeType(.Name, tokIdx);
+        mut tn := makeType(.Name, tokenId);
         tn.name = tok.text;
         var baseId := ast.pushType(mut m, tn);
         loop isSym(peek(m, st), ".") or isSym(peek(m, st), "<") {
             if isSym(peek(m, st), ".") {
-                dotIdx := st.idx;
+                dotIdx := st.tokenId;
                 _dot := advance(m, mut st);
                 memTok := peek(m, st);
                 if not isAnyName(memTok) {
@@ -759,7 +757,7 @@ parsePrimaryType := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
                 baseId = ast.pushType(mut m, qn);
             } else {
                 gSpan := parseGenericTypeArgList(mut m, mut st);
-                mut gn := makeType(.Generic, tokIdx);
+                mut gn := makeType(.Generic, tokenId);
                 gn.targetId = baseId;
                 gn.childStart = gSpan.start;
                 gn.childCount = gSpan.count;
@@ -770,11 +768,11 @@ parsePrimaryType := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
     }
 
     failTok(mut st, tok, "expected type expression");
-    ast.pushType(mut m, makeType(.Error, tokIdx))
+    ast.pushType(mut m, makeType(.Error, tokenId))
 };
 
 /** Parses `property [: Type] { get ...; set ...; }` into a `FieldNode`-style body representation. */
-parsePropertyBlock := fn(m: mut ast.ModuleAst, st: mut ParseCursor, tokIdx: Int): ast.FieldNode {
+parsePropertyBlock := fn(m: mut ast.ModuleAst, st: mut ParseCursor, tokenId: Int): ast.FieldNode {
     _propKw := advance(m, mut st);
     var tyId := -1;
     if isSym(peek(m, st), ":") {
@@ -793,7 +791,7 @@ parsePropertyBlock := fn(m: mut ast.ModuleAst, st: mut ParseCursor, tokIdx: Int)
                 continue;
             }
             mTok := peek(m, st);
-            mIdx := st.idx;
+            mIdx := st.tokenId;
             if isNameTok(mTok, "get") {
                 hasGet = true;
                 _g := advance(m, mut st);
@@ -850,7 +848,7 @@ parsePropertyBlock := fn(m: mut ast.ModuleAst, st: mut ParseCursor, tokIdx: Int)
         defaultExprId = -1,
         getExprId = getExpr,
         setExprId = setExpr,
-        tokIdx = tokIdx
+        tokenId = tokenId
     }
 };
 
@@ -863,7 +861,7 @@ parseRecordBody := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start: Int, c
             _sep := advance(m, mut st);
             continue;
         }
-        fTokIdx := st.idx;
+        fTokIdx := st.tokenId;
         var fPub := true;
         if isKw(peek(m, st), "pub") {
             fPub = true;
@@ -901,7 +899,7 @@ parseRecordBody := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start: Int, c
                     defaultExprId = defId,
                     getExprId = -1,
                     setExprId = -1,
-                    tokIdx = fTokIdx
+                    tokenId = fTokIdx
                 });
             }
         } else if isSym(peek(m, st), ":=") {
@@ -919,7 +917,7 @@ parseRecordBody := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start: Int, c
                 defaultExprId = defId,
                 getExprId = -1,
                 setExprId = -1,
-                tokIdx = fTokIdx
+                tokenId = fTokIdx
             });
         } else {
             failTok(mut st, peek(m, st), "expected ':' or ':=' after record field name");
@@ -942,7 +940,7 @@ parseEnumBody := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start: Int, cou
             _sep := advance(m, mut st);
             continue;
         }
-        vIdx := st.idx;
+        vIdx := st.tokenId;
         nmTok := peek(m, st);
         if not isAnyName(nmTok) {
             failTok(mut st, nmTok, "expected enum case name");
@@ -976,7 +974,7 @@ parseEnumBody := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start: Int, cou
             defaultExprId = valExprId,
             getExprId = -1,
             setExprId = -1,
-            tokIdx = vIdx
+            tokenId = vIdx
         });
         if isSym(peek(m, st), ";") or isSym(peek(m, st), ",") {
             _sep := advance(m, mut st);
@@ -995,7 +993,7 @@ parseInterfaceBody := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start: Int
             _sc := advance(m, mut st);
             continue;
         }
-        mIdx := st.idx;
+        mIdx := st.tokenId;
         if isNameTok(peek(m, st), "type") and isAnyName(peekAt(m, st, 1)) {
             _t := advance(m, mut st);
             aTok := advance(m, mut st);
@@ -1016,7 +1014,7 @@ parseInterfaceBody := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start: Int
                 defaultExprId = -1,
                 getExprId = -1,
                 setExprId = -1,
-                tokIdx = mIdx
+                tokenId = mIdx
             });
             if isSym(peek(m, st), ";") { _sc := advance(m, mut st); }
             continue;
@@ -1052,7 +1050,7 @@ parseInterfaceBody := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start: Int
                     defaultExprId = defId,
                     getExprId = -1,
                     setExprId = -1,
-                    tokIdx = mIdx
+                    tokenId = mIdx
                 });
             }
         } else if isSym(peek(m, st), ":=") {
@@ -1070,7 +1068,7 @@ parseInterfaceBody := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start: Int
                 defaultExprId = defId,
                 getExprId = -1,
                 setExprId = -1,
-                tokIdx = mIdx
+                tokenId = mIdx
             });
         } else {
             failTok(mut st, peek(m, st), "expected ':' or ':=' in interface body");
@@ -1115,8 +1113,8 @@ looksLikeObjectLit := fn(m: ast.ModuleAst, openIdx: Int): Bool {
 
 /** Parses `{ stmt; stmt; ... [tailExpr] }` block as an `ExprNode(Block)`. */
 parseBlockExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
-    tokIdx := st.idx;
-    if not expectSym(m, mut st, "{") { return ast.pushExpr(mut m, makeExpr(.Error, tokIdx)); }
+    tokenId := st.tokenId;
+    if not expectSym(m, mut st, "{") { return ast.pushExpr(mut m, makeExpr(.Error, tokenId)); }
     mut stmtIds: List<Int> = [];
     loop not atEnd(m, st) and not isSym(peek(m, st), "}") {
         if isSym(peek(m, st), ";") {
@@ -1127,7 +1125,7 @@ parseBlockExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         mut stmtIds.pushBack(sId);
         if st.hasError { break; }
     }
-    endIdx := st.idx;
+    endIdx := st.tokenId;
     _rb := expectSym(m, mut st, "}");
     var finId := -1;
     if isKw(peek(m, st), "finally") {
@@ -1135,39 +1133,39 @@ parseBlockExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         finId = parseBlockExpr(mut m, mut st);
     }
     span := ast.pushChildren(mut m, stmtIds);
-    mut node := makeExpr(.Block, tokIdx);
+    mut node := makeExpr(.Block, tokenId);
     node.childStart = span.start;
     node.childCount = span.count;
     node.extraId = finId;
-    node.endTokIdx = st.idx - 1;
+    node.endTokenId = st.tokenId - 1;
     _uEnd := endIdx;
     ast.pushExpr(mut m, node)
 };
 
 /** Parses `if cond { ... } [else if ...] [else { ... }] [then { ... }]`. */
 parseIfExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
-    tokIdx := st.idx;
+    tokenId := st.tokenId;
     _ifKw := advance(m, mut st);
     var condId := parseExpr(mut m, mut st, 0, false);
     if isSym(peek(m, st), ":") and not isSym(peekAt(m, st, 1), "/") and not isSym(peekAt(m, st, 1), "%") {
         /* Type-test condition `if v: Int { ... }` */
-        cIdx := st.idx;
+        cIdx := st.tokenId;
         _c := advance(m, mut st);
         tyId := parseTypeExpr(mut m, mut st);
         mut isE := makeExpr(.IsCheck, cIdx);
         isE.lhsId = condId;
         isE.typeId = tyId;
-        isE.endTokIdx = st.idx - 1;
+        isE.endTokenId = st.tokenId - 1;
         condId = ast.pushExpr(mut m, isE);
     } else if isSym(peek(m, st), ":=") {
-        ceIdx := st.idx;
+        ceIdx := st.tokenId;
         _ce := advance(m, mut st);
         valId := parseExpr(mut m, mut st, 0, false);
         mut bindE := makeExpr(.Assign, ceIdx);
         bindE.op = ":=";
         bindE.lhsId = condId;
         bindE.rhsId = valId;
-        bindE.endTokIdx = st.idx - 1;
+        bindE.endTokenId = st.tokenId - 1;
         condId = ast.pushExpr(mut m, bindE);
     }
     thenId := parseBlockExpr(mut m, mut st);
@@ -1209,26 +1207,26 @@ parseIfExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         _fiKw := advance(m, mut st);
         finClauseId = parseBlockExpr(mut m, mut st);
     }
-    mut node := makeExpr(.If, tokIdx);
+    mut node := makeExpr(.If, tokenId);
     node.lhsId = condId;
     node.rhsId = thenId;
     node.extraId = elseId;
-    node.endTokIdx = st.idx - 1;
+    node.endTokenId = st.tokenId - 1;
     var resIfId := ast.pushExpr(mut m, node);
     if thenClauseId >= 0 {
-        mut wNode := makeExpr(.Block, tokIdx);
+        mut wNode := makeExpr(.Block, tokenId);
         wNode.op = "if_then";
         wNode.lhsId = resIfId;
         wNode.rhsId = thenClauseId;
-        wNode.endTokIdx = st.idx - 1;
+        wNode.endTokenId = st.tokenId - 1;
         resIfId = ast.pushExpr(mut m, wNode);
     }
     if finClauseId >= 0 {
-        mut wFin := makeExpr(.Block, tokIdx);
+        mut wFin := makeExpr(.Block, tokenId);
         wFin.op = "with_finally";
         wFin.lhsId = resIfId;
         wFin.rhsId = finClauseId;
-        wFin.endTokIdx = st.idx - 1;
+        wFin.endTokenId = st.tokenId - 1;
         return ast.pushExpr(mut m, wFin);
     }
     resIfId
@@ -1236,7 +1234,7 @@ parseIfExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
 
 /** Parses a braced record pattern `{ >= 90 = score, name }` inside a match arm. */
 parseRecordMatchPattern := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
-    tokIdx := st.idx;
+    tokenId := st.tokenId;
     _lb := expectSym(m, mut st, "{");
     mut itemIds: List<Int> = [];
     loop not atEnd(m, st) and not isSym(peek(m, st), "}") {
@@ -1247,7 +1245,7 @@ parseRecordMatchPattern := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         } else {
             patId = parseMatchArmPattern(mut m, mut st);
             if isSym(peek(m, st), "=") {
-                eqIdx := st.idx;
+                eqIdx := st.tokenId;
                 _eq := advance(m, mut st);
                 rhs := parseMatchArmPattern(mut m, mut st);
                 mut ae := makeExpr(.Assign, eqIdx);
@@ -1265,10 +1263,10 @@ parseRecordMatchPattern := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
     }
     _rb := expectSym(m, mut st, "}");
     span := ast.pushChildren(mut m, itemIds);
-    mut e := makeExpr(.RecordLit, tokIdx);
+    mut e := makeExpr(.RecordLit, tokenId);
     e.childStart = span.start;
     e.childCount = span.count;
-    e.endTokIdx = st.idx - 1;
+    e.endTokenId = st.tokenId - 1;
     ast.pushExpr(mut m, e)
 };
 
@@ -1297,22 +1295,22 @@ parseMatchArmPattern := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         _or := advance(m, mut st);
     }
     tok := peek(m, st);
-    tokIdx := st.idx;
+    tokenId := st.tokenId;
     if isSym(tok, "{") {
         return parseRecordMatchPattern(mut m, mut st);
     }
     if isSym(tok, ":") and not isSym(peekAt(m, st, 1), "/") and not isSym(peekAt(m, st, 1), "%") {
-        cIdx := st.idx;
+        cIdx := st.tokenId;
         _c := advance(m, mut st);
         tyId := parseTypeExpr(mut m, mut st);
-        mut wildE := makeExpr(.Name, tokIdx);
+        mut wildE := makeExpr(.Name, tokenId);
         wildE.text = "_";
-        wildE.endTokIdx = tokIdx;
+        wildE.endTokenId = tokenId;
         wildId := ast.pushExpr(mut m, wildE);
         mut isE := makeExpr(.IsCheck, cIdx);
         isE.lhsId = wildId;
         isE.typeId = tyId;
-        isE.endTokIdx = st.idx - 1;
+        isE.endTokenId = st.tokenId - 1;
         return ast.pushExpr(mut m, isE);
     }
     if isSym(tok, "<") or isSym(tok, "<=") or isSym(tok, ">") or isSym(tok, ">=") or
@@ -1320,21 +1318,21 @@ parseMatchArmPattern := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
     isSym(tok, "<!=") or isSym(tok, ">!=") {
         _op := advance(m, mut st);
         opnd := parseExpr(mut m, mut st, 6, false);
-        mut e := makeExpr(.Unary, tokIdx);
+        mut e := makeExpr(.Unary, tokenId);
         e.op = tok.text;
         e.rhsId = opnd;
-        e.endTokIdx = st.idx - 1;
+        e.endTokenId = st.tokenId - 1;
         return ast.pushExpr(mut m, e);
     }
     var patId := parseExpr(mut m, mut st, 0, false);
     if isSym(peek(m, st), ":") and not isSym(peekAt(m, st, 1), "/") and not isSym(peekAt(m, st, 1), "%") {
-        cIdx := st.idx;
+        cIdx := st.tokenId;
         _c := advance(m, mut st);
         tyId := parseTypeExpr(mut m, mut st);
         mut isE := makeExpr(.IsCheck, cIdx);
         isE.lhsId = patId;
         isE.typeId = tyId;
-        isE.endTokIdx = st.idx - 1;
+        isE.endTokenId = st.tokenId - 1;
         patId = ast.pushExpr(mut m, isE);
     }
     patId
@@ -1342,7 +1340,7 @@ parseMatchArmPattern := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
 
 /** Parses `match [subject] { pat { body } ... } [else { ... }]`. */
 parseMatchExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
-    tokIdx := st.idx;
+    tokenId := st.tokenId;
     _mKw := advance(m, mut st);
     var subjId := -1;
     if not isSym(peek(m, st), "{") {
@@ -1355,7 +1353,7 @@ parseMatchExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
             _sc := advance(m, mut st);
             continue;
         }
-        armIdx := st.idx;
+        armIdx := st.tokenId;
         mut pats: List<Int> = [];
         if subjId < 0 {
             /* Subjectless match: full boolean condition until `{` */
@@ -1376,7 +1374,7 @@ parseMatchExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         }
         bodyId := parseBlockExpr(mut m, mut st);
         pSpan := ast.pushChildren(mut m, pats);
-        mut arms.pushBack(ast.MatchArmNode { patStart = pSpan.start, patCount = pSpan.count, guardExprId = guardId, bodyExprId = bodyId, tokIdx = armIdx });
+        mut arms.pushBack(ast.MatchArmNode { patStart = pSpan.start, patCount = pSpan.count, guardExprId = guardId, bodyExprId = bodyId, tokenId = armIdx });
         if isSym(peek(m, st), ";") or isSym(peek(m, st), ",") {
             _sep := advance(m, mut st);
         }
@@ -1388,18 +1386,18 @@ parseMatchExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         finallyId = parseBlockExpr(mut m, mut st);
     }
     armSpan := ast.pushArms(mut m, arms);
-    mut node := makeExpr(.Match, tokIdx);
+    mut node := makeExpr(.Match, tokenId);
     node.lhsId = subjId;
     node.extraId = finallyId;
     node.armStart = armSpan.start;
     node.armCount = armSpan.count;
-    node.endTokIdx = st.idx - 1;
+    node.endTokenId = st.tokenId - 1;
     ast.pushExpr(mut m, node)
 };
 
 /** Parses `loop { ... }`, `loop cond { ... }`, or `loop seq as item { ... } [finally/else { ... }]`. */
 parseLoopExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
-    tokIdx := st.idx;
+    tokenId := st.tokenId;
     _lKw := advance(m, mut st);
     var headId := -1;
     var bindName := "";
@@ -1409,7 +1407,7 @@ parseLoopExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
             _asTok := advance(m, mut st);
             if isSym(peek(m, st), "(") {
                 /* destructuring loop binding e.g. `loop pairs as (k, v)` */
-                closeI := peek(m, st).matchIdx;
+                closeI := peek(m, st).matchTokenId;
                 _lp := advance(m, mut st);
                 mut bNames: tb.TextBuilder;
                 mut bNames.append("(");
@@ -1452,19 +1450,19 @@ parseLoopExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         bMut.extraId = -1;
         mut m.exprs.setAt(bodyId, bMut);
     }
-    mut node := makeExpr(.Loop, tokIdx);
+    mut node := makeExpr(.Loop, tokenId);
     node.lhsId = headId;
     node.rhsId = bodyId;
     node.extraId = thenId;
     node.text = bindName;
-    node.endTokIdx = st.idx - 1;
+    node.endTokenId = st.tokenId - 1;
     loopExprId := ast.pushExpr(mut m, node);
     if finallyId >= 0 {
-        mut wFin := makeExpr(.Block, tokIdx);
+        mut wFin := makeExpr(.Block, tokenId);
         wFin.op = "with_finally";
         wFin.lhsId = loopExprId;
         wFin.rhsId = finallyId;
-        wFin.endTokIdx = st.idx - 1;
+        wFin.endTokenId = st.tokenId - 1;
         return ast.pushExpr(mut m, wFin);
     }
     loopExprId
@@ -1472,7 +1470,7 @@ parseLoopExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
 
 /** Parses `fn [<T>] [(params)] [context(...)] [: Ret] [#attrs] [{ body }]` function literal/signature. */
 parseFnExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
-    tokIdx := st.idx;
+    tokenId := st.tokenId;
     _fnKw := advance(m, mut st);
     tpSpan := parseTypeParamList(mut m, mut st);
     var pSpan := emptySpan();
@@ -1483,7 +1481,7 @@ parseFnExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         pkTok := advance(m, mut st);
         mut packList: List<ast.ParamNode> = [ast.ParamNode {
             name = pkTok.text, isRest = false, isOptional = false, isMut = false, isVar = false, isTypeParam = false,
-            typeId = -1, defaultExprId = -1, tokIdx = pkTok.offset
+            typeId = -1, defaultExprId = -1, tokenId = pkTok.offset
         }];
         pSpan = ast.pushParams(mut m, packList);
     }
@@ -1498,7 +1496,7 @@ parseFnExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
     if isSym(peek(m, st), "{") {
         bodyId = parseBlockExpr(mut m, mut st);
     }
-    mut node := makeExpr(.FnLit, tokIdx);
+    mut node := makeExpr(.FnLit, tokenId);
     node.typeId = retId;
     node.rhsId = bodyId;
     node.paramStart = pSpan.start;
@@ -1507,7 +1505,7 @@ parseFnExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
     node.childCount = tpSpan.count;
     node.armStart = _fnAttrs.start;
     node.armCount = _fnAttrs.count;
-    node.endTokIdx = st.idx - 1;
+    node.endTokenId = st.tokenId - 1;
     ast.pushExpr(mut m, node)
 };
 
@@ -1516,11 +1514,11 @@ parseRecordLitFields := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start: I
     _lb := expectSym(m, mut st, "{");
     mut itemIds: List<Int> = [];
     loop not atEnd(m, st) and not isSym(peek(m, st), "}") {
-        tokIdx := st.idx;
+        tokenId := st.tokenId;
         if isSym(peek(m, st), "=") and not isSym(peekAt(m, st, 1), "=") {
             _eq := advance(m, mut st);
             nmTok := advance(m, mut st);
-            mut e := makeExpr(.Name, tokIdx);
+            mut e := makeExpr(.Name, tokenId);
             e.text = nmTok.text;
             e.op = "=" + nmTok.text;
             eId := ast.pushExpr(mut m, e);
@@ -1529,7 +1527,7 @@ parseRecordLitFields := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start: I
             nmTok := advance(m, mut st);
             _eq := advance(m, mut st);
             valId := parseExpr(mut m, mut st, 0, true);
-            mut e := makeExpr(.Assign, tokIdx);
+            mut e := makeExpr(.Assign, tokenId);
             e.text = nmTok.text;
             e.rhsId = valId;
             mut itemIds.pushBack(ast.pushExpr(mut m, e));
@@ -1552,14 +1550,14 @@ parseCallArgs := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start: Int, cou
     _lp := expectSym(m, mut st, "(");
     mut argIds: List<Int> = [];
     loop not atEnd(m, st) and not isSym(peek(m, st), ")") {
-        tokIdx := st.idx;
+        tokenId := st.tokenId;
         if isSym(peek(m, st), "=") and isAnyName(peekAt(m, st, 1)) {
             /* Argument punning `(=foo)` */
             _eq := advance(m, mut st);
             nm := advance(m, mut st);
-            mut e := makeExpr(.Assign, tokIdx);
+            mut e := makeExpr(.Assign, tokenId);
             e.text = nm.text;
-            mut valE := makeExpr(.Name, tokIdx + 1);
+            mut valE := makeExpr(.Name, tokenId + 1);
             valE.text = nm.text;
             e.rhsId = ast.pushExpr(mut m, valE);
             mut argIds.pushBack(ast.pushExpr(mut m, e));
@@ -1567,7 +1565,7 @@ parseCallArgs := fn(m: mut ast.ModuleAst, st: mut ParseCursor): (start: Int, cou
             nm := advance(m, mut st);
             _eq := advance(m, mut st);
             rhs := parseExpr(mut m, mut st, 0, true);
-            mut e := makeExpr(.Assign, tokIdx);
+            mut e := makeExpr(.Assign, tokenId);
             e.text = nm.text;
             e.rhsId = rhs;
             mut argIds.pushBack(ast.pushExpr(mut m, e));
@@ -1597,17 +1595,17 @@ parseExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor, minPrec: Int, allowBr
     var prevCmpRhs := -1;
     loop not st.hasError {
         tok := peek(m, st);
-        tokIdx := st.idx;
+        tokenId := st.tokenId;
         braceClosed := not grouped and isBraceEndedExpr(m, leftId);
 
         /* Postfix chains (blocked on ungrouped brace-closed items per grammar) */
         if not braceClosed and isSym(tok, "(") {
             argSpan := parseCallArgs(mut m, mut st);
-            mut callE := makeExpr(.Call, tokIdx);
+            mut callE := makeExpr(.Call, tokenId);
             callE.lhsId = leftId;
             callE.childStart = argSpan.start;
             callE.childCount = argSpan.count;
-            callE.endTokIdx = st.idx - 1;
+            callE.endTokenId = st.tokenId - 1;
             leftId = ast.pushExpr(mut m, callE);
             grouped = false;
             continue;
@@ -1616,10 +1614,10 @@ parseExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor, minPrec: Int, allowBr
             _lb := advance(m, mut st);
             idxId := parseExpr(mut m, mut st, 0, true);
             _rb := expectSym(m, mut st, "]");
-            mut idxE := makeExpr(.Index, tokIdx);
+            mut idxE := makeExpr(.Index, tokenId);
             idxE.lhsId = leftId;
             idxE.rhsId = idxId;
-            idxE.endTokIdx = st.idx - 1;
+            idxE.endTokenId = st.tokenId - 1;
             leftId = ast.pushExpr(mut m, idxE);
             grouped = false;
             continue;
@@ -1630,10 +1628,10 @@ parseExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor, minPrec: Int, allowBr
             fTok := peek(m, st);
             if isAnyName(fTok) or fTok.kind == lexer.TokenKind.Int or fTok.kind == lexer.TokenKind.String {
                 _ft := advance(m, mut st);
-                mut fldE := makeExpr(.Field, tokIdx);
+                mut fldE := makeExpr(.Field, tokenId);
                 fldE.lhsId = leftId;
                 fldE.text = fTok.text;
-                fldE.endTokIdx = st.idx - 1;
+                fldE.endTokenId = st.tokenId - 1;
                 leftId = ast.pushExpr(mut m, fldE);
                 grouped = false;
                 continue;
@@ -1641,52 +1639,52 @@ parseExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor, minPrec: Int, allowBr
             failTok(mut st, fTok, "expected member name or tuple index after '.'");
             break;
         }
-        if not braceClosed and isSym(tok, "<") and looksLikeGenericExprArgs(m, tokIdx) {
+        if not braceClosed and isSym(tok, "<") and looksLikeGenericExprArgs(m, tokenId) {
             gSpan := parseGenericTypeArgList(mut m, mut st);
-            mut gE := makeExpr(.Cast, tokIdx);
+            mut gE := makeExpr(.Cast, tokenId);
             gE.op = "generic";
             gE.lhsId = leftId;
             gE.childStart = gSpan.start;
             gE.childCount = gSpan.count;
-            gE.endTokIdx = st.idx - 1;
+            gE.endTokenId = st.tokenId - 1;
             leftId = ast.pushExpr(mut m, gE);
             grouped = false;
             continue;
         }
         if not braceClosed and allowBraceLit and isSym(tok, "{") {
             recSpan := parseRecordLitFields(mut m, mut st);
-            mut rE := makeExpr(.RecordLit, tokIdx);
+            mut rE := makeExpr(.RecordLit, tokenId);
             rE.lhsId = leftId;
             rE.childStart = recSpan.start;
             rE.childCount = recSpan.count;
-            rE.endTokIdx = st.idx - 1;
+            rE.endTokenId = st.tokenId - 1;
             leftId = ast.pushExpr(mut m, rE);
             grouped = false;
             continue;
         }
         if isSym(tok, "?") {
             _q := advance(m, mut st);
-            mut tE := makeExpr(.Try, tokIdx);
+            mut tE := makeExpr(.Try, tokenId);
             tE.op = "?";
             tE.lhsId = leftId;
-            tE.endTokIdx = tokIdx;
+            tE.endTokenId = tokenId;
             leftId = ast.pushExpr(mut m, tE);
             continue;
         }
         if isSym(tok, "!") and minPrec <= 30 {
             _b := advance(m, mut st);
-            mut tE := makeExpr(.Try, tokIdx);
+            mut tE := makeExpr(.Try, tokenId);
             tE.op = "!";
             tE.lhsId = leftId;
-            tE.endTokIdx = tokIdx;
+            tE.endTokenId = tokenId;
             leftId = ast.pushExpr(mut m, tE);
             continue;
         }
         if isKw(tok, "else") and minPrec <= 1 {
             _el := advance(m, mut st);
             var errParamName := "";
-            if isSym(peek(m, st), "(") and peek(m, st).matchIdx >= 0 and
-            isSym(m.tokens[peek(m, st).matchIdx + 1], "{") {
+            if isSym(peek(m, st), "(") and peek(m, st).matchTokenId >= 0 and
+            isSym(m.tokens[peek(m, st).matchTokenId + 1], "{") {
                 _lp := advance(m, mut st);
                 if isAnyName(peek(m, st)) { errParamName = advance(m, mut st).text; }
                 loop not atEnd(m, st) and not isSym(peek(m, st), ")") { _sk := advance(m, mut st); }
@@ -1697,11 +1695,11 @@ parseExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor, minPrec: Int, allowBr
             } else {
                 parseExpr(mut m, mut st, 0, allowBraceLit)
             };
-            mut eE := makeExpr(.ElseFallback, tokIdx);
+            mut eE := makeExpr(.ElseFallback, tokenId);
             eE.text = errParamName;
             eE.lhsId = leftId;
             eE.rhsId = fbId;
-            eE.endTokIdx = st.idx - 1;
+            eE.endTokenId = st.tokenId - 1;
             leftId = ast.pushExpr(mut m, eE);
             continue;
         }
@@ -1714,44 +1712,44 @@ parseExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor, minPrec: Int, allowBr
         nextMin := if tok.text == "**" { prec } else { prec + 1 };
         if tok.text == "is" {
             tyId := parseTypeExpr(mut m, mut st);
-            mut isE := makeExpr(.IsCheck, tokIdx);
+            mut isE := makeExpr(.IsCheck, tokenId);
             isE.lhsId = leftId;
             isE.typeId = tyId;
-            isE.endTokIdx = st.idx - 1;
+            isE.endTokenId = st.tokenId - 1;
             leftId = ast.pushExpr(mut m, isE);
             prevWasCmp = false;
         } else if tok.text == ".." or tok.text == "..=" {
             rhsId := parseExpr(mut m, mut st, nextMin, allowBraceLit);
-            mut rngE := makeExpr(.Range, tokIdx);
+            mut rngE := makeExpr(.Range, tokenId);
             rngE.op = tok.text;
             rngE.lhsId = leftId;
             rngE.rhsId = rhsId;
-            rngE.endTokIdx = st.idx - 1;
+            rngE.endTokenId = st.tokenId - 1;
             leftId = ast.pushExpr(mut m, rngE);
             prevWasCmp = false;
         } else if prevWasCmp and isComparisonOp(tok.text) {
             rhsId := parseExpr(mut m, mut st, nextMin, allowBraceLit);
-            mut cmpE := makeExpr(.Binary, tokIdx);
+            mut cmpE := makeExpr(.Binary, tokenId);
             cmpE.op = tok.text;
             cmpE.lhsId = prevCmpRhs;
             cmpE.rhsId = rhsId;
-            cmpE.endTokIdx = st.idx - 1;
+            cmpE.endTokenId = st.tokenId - 1;
             cmpId := ast.pushExpr(mut m, cmpE);
-            mut andE := makeExpr(.Binary, tokIdx);
+            mut andE := makeExpr(.Binary, tokenId);
             andE.op = "and";
             andE.lhsId = leftId;
             andE.rhsId = cmpId;
-            andE.endTokIdx = st.idx - 1;
+            andE.endTokenId = st.tokenId - 1;
             leftId = ast.pushExpr(mut m, andE);
             prevWasCmp = true;
             prevCmpRhs = rhsId;
         } else {
             rhsId := parseExpr(mut m, mut st, nextMin, allowBraceLit);
-            mut binE := makeExpr(.Binary, tokIdx);
+            mut binE := makeExpr(.Binary, tokenId);
             binE.op = tok.text;
             binE.lhsId = leftId;
             binE.rhsId = rhsId;
-            binE.endTokIdx = st.idx - 1;
+            binE.endTokenId = st.tokenId - 1;
             leftId = ast.pushExpr(mut m, binE);
             if isComparisonOp(tok.text) {
                 prevWasCmp = true;
@@ -1765,36 +1763,36 @@ parseExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor, minPrec: Int, allowBr
 };
 
 parsePrefixOrAtom := fn(m: mut ast.ModuleAst, st: mut ParseCursor, allowBraceLit: Bool): Int {
-    if st.hasError { return ast.pushExpr(mut m, makeExpr(.Error, st.idx)); }
-    tokIdx := st.idx;
+    if st.hasError { return ast.pushExpr(mut m, makeExpr(.Error, st.tokenId)); }
+    tokenId := st.tokenId;
     tok := peek(m, st);
 
     /* Prefix unary operators */
     if isKw(tok, "not") {
         _n := advance(m, mut st);
         opnd := parseExpr(mut m, mut st, 6, allowBraceLit);
-        mut e := makeExpr(.Unary, tokIdx);
+        mut e := makeExpr(.Unary, tokenId);
         e.op = "not";
         e.rhsId = opnd;
-        e.endTokIdx = st.idx - 1;
+        e.endTokenId = st.tokenId - 1;
         return ast.pushExpr(mut m, e);
     }
     if isKw(tok, "mut") {
         _m := advance(m, mut st);
         opnd := parseExpr(mut m, mut st, 35, allowBraceLit);
-        mut e := makeExpr(.Unary, tokIdx);
+        mut e := makeExpr(.Unary, tokenId);
         e.op = "mut";
         e.rhsId = opnd;
-        e.endTokIdx = st.idx - 1;
+        e.endTokenId = st.tokenId - 1;
         return ast.pushExpr(mut m, e);
     }
     if isKw(tok, "var") {
         _v := advance(m, mut st);
         opnd := parseExpr(mut m, mut st, 35, allowBraceLit);
-        mut e := makeExpr(.Unary, tokIdx);
+        mut e := makeExpr(.Unary, tokenId);
         e.op = "var";
         e.rhsId = opnd;
-        e.endTokIdx = st.idx - 1;
+        e.endTokenId = st.tokenId - 1;
         return ast.pushExpr(mut m, e);
     }
     if isKw(tok, "and") or isKw(tok, "or") {
@@ -1805,18 +1803,18 @@ parsePrefixOrAtom := fn(m: mut ast.ModuleAst, st: mut ParseCursor, allowBraceLit
     if isSym(tok, "-") or isSym(tok, "+") or isSym(tok, "!") or isSym(tok, "~") {
         _u := advance(m, mut st);
         opnd := parseExpr(mut m, mut st, 30, allowBraceLit);
-        mut e := makeExpr(.Unary, tokIdx);
+        mut e := makeExpr(.Unary, tokenId);
         e.op = tok.text;
         e.rhsId = opnd;
-        e.endTokIdx = st.idx - 1;
+        e.endTokenId = st.tokenId - 1;
         return ast.pushExpr(mut m, e);
     }
     if isSym(tok, "...") {
         _sp := advance(m, mut st);
         opnd := parseExpr(mut m, mut st, 1, allowBraceLit);
-        mut e := makeExpr(.Spread, tokIdx);
+        mut e := makeExpr(.Spread, tokenId);
         e.rhsId = opnd;
-        e.endTokIdx = st.idx - 1;
+        e.endTokenId = st.tokenId - 1;
         return ast.pushExpr(mut m, e);
     }
 
@@ -1826,57 +1824,57 @@ parsePrefixOrAtom := fn(m: mut ast.ModuleAst, st: mut ParseCursor, allowBraceLit
         tagTok := peek(m, st);
         if not isAnyName(tagTok) {
             failTok(mut st, tagTok, "expected tag name after @");
-            return ast.pushExpr(mut m, makeExpr(.Error, tokIdx));
+            return ast.pushExpr(mut m, makeExpr(.Error, tokenId));
         }
         _t := advance(m, mut st);
         if isSym(peek(m, st), "{") {
             bodyId := parseBlockExpr(mut m, mut st);
-            mut e := makeExpr(.MacroTag, tokIdx);
+            mut e := makeExpr(.MacroTag, tokenId);
             e.text = tagTok.text;
             e.rhsId = bodyId;
-            e.endTokIdx = st.idx - 1;
+            e.endTokenId = st.tokenId - 1;
             return ast.pushExpr(mut m, e);
         }
         if isKw(peek(m, st), "loop") {
             bodyId := parseLoopExpr(mut m, mut st);
-            mut e := makeExpr(.MacroTag, tokIdx);
+            mut e := makeExpr(.MacroTag, tokenId);
             e.text = tagTok.text;
             e.rhsId = bodyId;
-            e.endTokIdx = st.idx - 1;
+            e.endTokenId = st.tokenId - 1;
             return ast.pushExpr(mut m, e);
         }
         if isKw(peek(m, st), "if") {
             bodyId := parseIfExpr(mut m, mut st);
-            mut e := makeExpr(.MacroTag, tokIdx);
+            mut e := makeExpr(.MacroTag, tokenId);
             e.text = tagTok.text;
             e.rhsId = bodyId;
-            e.endTokIdx = st.idx - 1;
+            e.endTokenId = st.tokenId - 1;
             return ast.pushExpr(mut m, e);
         }
         if isKw(peek(m, st), "match") {
             bodyId := parseMatchExpr(mut m, mut st);
-            mut e := makeExpr(.MacroTag, tokIdx);
+            mut e := makeExpr(.MacroTag, tokenId);
             e.text = tagTok.text;
             e.rhsId = bodyId;
-            e.endTokIdx = st.idx - 1;
+            e.endTokenId = st.tokenId - 1;
             return ast.pushExpr(mut m, e);
         }
-        mut e := makeExpr(.MacroTag, tokIdx);
+        mut e := makeExpr(.MacroTag, tokenId);
         e.text = tagTok.text;
-        e.endTokIdx = st.idx - 1;
+        e.endTokenId = st.tokenId - 1;
         return ast.pushExpr(mut m, e);
     }
 
     /* Literals */
     if tok.kind == lexer.TokenKind.Int {
         _n := advance(m, mut st);
-        mut e := makeExpr(.IntLit, tokIdx);
+        mut e := makeExpr(.IntLit, tokenId);
         e.text = tok.text;
         return ast.pushExpr(mut m, e);
     }
     if tok.kind == lexer.TokenKind.Float {
         _n := advance(m, mut st);
-        mut e := makeExpr(.FloatLit, tokIdx);
+        mut e := makeExpr(.FloatLit, tokenId);
         e.text = tok.text;
         return ast.pushExpr(mut m, e);
     }
@@ -1887,14 +1885,14 @@ parsePrefixOrAtom := fn(m: mut ast.ModuleAst, st: mut ParseCursor, allowBraceLit
         loop peek(m, st).kind == lexer.TokenKind.String {
             mut valBuf.append(advance(m, mut st).text);
         }
-        mut e := makeExpr(.StringLit, tokIdx);
+        mut e := makeExpr(.StringLit, tokenId);
         e.text = valBuf.build();
-        e.endTokIdx = st.idx - 1;
+        e.endTokenId = st.tokenId - 1;
         return ast.pushExpr(mut m, e);
     }
     if tok.kind == lexer.TokenKind.Bool {
         _b := advance(m, mut st);
-        mut e := makeExpr(.BoolLit, tokIdx);
+        mut e := makeExpr(.BoolLit, tokenId);
         e.text = tok.text;
         e.flag = tok.text == "true";
         return ast.pushExpr(mut m, e);
@@ -1906,13 +1904,13 @@ parsePrefixOrAtom := fn(m: mut ast.ModuleAst, st: mut ParseCursor, allowBraceLit
         memTok := peek(m, st);
         if isAnyName(memTok) or memTok.kind == lexer.TokenKind.Int {
             _mt := advance(m, mut st);
-            mut e := makeExpr(.DotName, tokIdx);
+            mut e := makeExpr(.DotName, tokenId);
             e.text = memTok.text;
-            e.endTokIdx = st.idx - 1;
+            e.endTokenId = st.tokenId - 1;
             return ast.pushExpr(mut m, e);
         }
         failTok(mut st, memTok, "expected identifier after leading '.'");
-        return ast.pushExpr(mut m, makeExpr(.Error, tokIdx));
+        return ast.pushExpr(mut m, makeExpr(.Error, tokenId));
     }
 
     /* Control / block / callable / import keywords */
@@ -1927,9 +1925,9 @@ parsePrefixOrAtom := fn(m: mut ast.ModuleAst, st: mut ParseCursor, allowBraceLit
     if isKw(tok, "comptime") {
         _ctKw := advance(m, mut st);
         bId := parseBlockExpr(mut m, mut st);
-        mut e := makeExpr(.Comptime, tokIdx);
+        mut e := makeExpr(.Comptime, tokenId);
         e.rhsId = bId;
-        e.endTokIdx = st.idx - 1;
+        e.endTokenId = st.tokenId - 1;
         return ast.pushExpr(mut m, e);
     }
     if isKw(tok, "import") {
@@ -1937,44 +1935,44 @@ parsePrefixOrAtom := fn(m: mut ast.ModuleAst, st: mut ParseCursor, allowBraceLit
         spTok := peek(m, st);
         if spTok.kind =!= lexer.TokenKind.String {
             failTok(mut st, spTok, "expected module specifier string after import");
-            return ast.pushExpr(mut m, makeExpr(.Error, tokIdx));
+            return ast.pushExpr(mut m, makeExpr(.Error, tokenId));
         }
         _sp := advance(m, mut st);
-        mut e := makeExpr(.Import, tokIdx);
+        mut e := makeExpr(.Import, tokenId);
         e.text = spTok.text;
-        e.endTokIdx = st.idx - 1;
+        e.endTokenId = st.tokenId - 1;
         return ast.pushExpr(mut m, e);
     }
     if isNameTok(tok, "property") and (isSym(peekAt(m, st, 1), ":") or isSym(peekAt(m, st, 1), "{")) {
-        pf := parsePropertyBlock(mut m, mut st, tokIdx);
-        mut e := makeExpr(.PropertyExpr, tokIdx);
+        pf := parsePropertyBlock(mut m, mut st, tokenId);
+        mut e := makeExpr(.PropertyExpr, tokenId);
         e.typeId = pf.typeId;
         e.lhsId = pf.getExprId;
         e.rhsId = pf.setExprId;
-        e.endTokIdx = st.idx - 1;
+        e.endTokenId = st.tokenId - 1;
         return ast.pushExpr(mut m, e);
     }
-    if looksLikeScopedContext(m, tokIdx) {
+    if looksLikeScopedContext(m, tokenId) {
         _ctx := advance(m, mut st);
         args := parseCallArgs(mut m, mut st);
         bodyId := parseBlockExpr(mut m, mut st);
-        mut e := makeExpr(.Block, tokIdx);
+        mut e := makeExpr(.Block, tokenId);
         e.op = "context";
         e.childStart = args.start;
         e.childCount = args.count;
         e.rhsId = bodyId;
-        e.endTokIdx = st.idx - 1;
+        e.endTokenId = st.tokenId - 1;
         return ast.pushExpr(mut m, e);
     }
 
     /* Structural object literal `{ =k, "n" = v, m = 1 }` or block `{ ... }` */
     if isSym(tok, "{") {
-        if looksLikeObjectLit(m, tokIdx) {
+        if looksLikeObjectLit(m, tokenId) {
             recSpan := parseRecordLitFields(mut m, mut st);
-            mut rE := makeExpr(.RecordLit, tokIdx);
+            mut rE := makeExpr(.RecordLit, tokenId);
             rE.childStart = recSpan.start;
             rE.childCount = recSpan.count;
-            rE.endTokIdx = st.idx - 1;
+            rE.endTokenId = st.tokenId - 1;
             return ast.pushExpr(mut m, rE);
         }
         return parseBlockExpr(mut m, mut st);
@@ -1985,8 +1983,8 @@ parsePrefixOrAtom := fn(m: mut ast.ModuleAst, st: mut ParseCursor, allowBraceLit
         _lb := advance(m, mut st);
         if isSym(peek(m, st), "]") {
             _rb := advance(m, mut st);
-            mut e := makeExpr(.ListLit, tokIdx);
-            e.endTokIdx = st.idx - 1;
+            mut e := makeExpr(.ListLit, tokenId);
+            e.endTokenId = st.tokenId - 1;
             return ast.pushExpr(mut m, e);
         }
         firstId := parseExpr(mut m, mut st, 0, true);
@@ -1994,15 +1992,15 @@ parsePrefixOrAtom := fn(m: mut ast.ModuleAst, st: mut ParseCursor, allowBraceLit
             _sc := advance(m, mut st);
             countId := parseExpr(mut m, mut st, 0, true);
             _rb := expectSym(m, mut st, "]");
-            mut e := makeExpr(.ArrayRepeatLit, tokIdx);
+            mut e := makeExpr(.ArrayRepeatLit, tokenId);
             e.lhsId = firstId;
             e.rhsId = countId;
-            e.endTokIdx = st.idx - 1;
+            e.endTokenId = st.tokenId - 1;
             return ast.pushExpr(mut m, e);
         }
         var firstElem := firstId;
         if isSym(peek(m, st), "=") {
-            eqIdx := st.idx;
+            eqIdx := st.tokenId;
             _eq := advance(m, mut st);
             valId := parseExpr(mut m, mut st, 0, true);
             mut kvE := makeExpr(.Assign, eqIdx);
@@ -2016,7 +2014,7 @@ parsePrefixOrAtom := fn(m: mut ast.ModuleAst, st: mut ParseCursor, allowBraceLit
             if isSym(peek(m, st), "]") { break; }
             kId := parseExpr(mut m, mut st, 0, true);
             if isSym(peek(m, st), "=") {
-                eqIdx := st.idx;
+                eqIdx := st.tokenId;
                 _eq := advance(m, mut st);
                 valId := parseExpr(mut m, mut st, 0, true);
                 mut kvE := makeExpr(.Assign, eqIdx);
@@ -2029,16 +2027,16 @@ parsePrefixOrAtom := fn(m: mut ast.ModuleAst, st: mut ParseCursor, allowBraceLit
         }
         _rb := expectSym(m, mut st, "]");
         cSpan := ast.pushChildren(mut m, elems);
-        mut e := makeExpr(.ListLit, tokIdx);
+        mut e := makeExpr(.ListLit, tokenId);
         e.childStart = cSpan.start;
         e.childCount = cSpan.count;
-        e.endTokIdx = st.idx - 1;
+        e.endTokenId = st.tokenId - 1;
         return ast.pushExpr(mut m, e);
     }
 
     /* Lambda `(params) [: Ret] { ... }` vs Tuple / Grouped `(a, b)` / `(expr)` */
     if isSym(tok, "(") {
-        if allowBraceLit and looksLikeLambda(m, tokIdx) {
+        if allowBraceLit and looksLikeLambda(m, tokenId) {
             pSpan := parseParamList(mut m, mut st, false);
             _ctxSpan := parseFnContextClause(mut m, mut st);
             var retId := -1;
@@ -2048,25 +2046,25 @@ parsePrefixOrAtom := fn(m: mut ast.ModuleAst, st: mut ParseCursor, allowBraceLit
             }
             _attrs := parseAttrs(mut m, mut st);
             bodyId := parseBlockExpr(mut m, mut st);
-            mut e := makeExpr(.Lambda, tokIdx);
+            mut e := makeExpr(.Lambda, tokenId);
             e.paramStart = pSpan.start;
             e.paramCount = pSpan.count;
             e.typeId = retId;
             e.rhsId = bodyId;
-            e.endTokIdx = st.idx - 1;
+            e.endTokenId = st.tokenId - 1;
             return ast.pushExpr(mut m, e);
         }
         _lp := advance(m, mut st);
         if isSym(peek(m, st), ")") {
             _rp := advance(m, mut st);
-            mut e := makeExpr(.TupleLit, tokIdx);
-            e.endTokIdx = st.idx - 1;
+            mut e := makeExpr(.TupleLit, tokenId);
+            e.endTokenId = st.tokenId - 1;
             return ast.pushExpr(mut m, e);
         }
         mut items: List<Int> = [];
         var isTuple := false;
         loop not atEnd(m, st) and not isSym(peek(m, st), ")") {
-            iIdx := st.idx;
+            iIdx := st.tokenId;
             if isSym(peek(m, st), "=") and isAnyName(peekAt(m, st, 1)) {
                 isTuple = true;
                 _eq := advance(m, mut st);
@@ -2089,7 +2087,7 @@ parsePrefixOrAtom := fn(m: mut ast.ModuleAst, st: mut ParseCursor, allowBraceLit
             } else {
                 var elemId := parseExpr(mut m, mut st, 0, true);
                 if isSym(peek(m, st), "=") {
-                    eqIdx := st.idx;
+                    eqIdx := st.tokenId;
                     _eq := advance(m, mut st);
                     rhs := parseExpr(mut m, mut st, 0, true);
                     mut aE := makeExpr(.Assign, eqIdx);
@@ -2115,27 +2113,27 @@ parsePrefixOrAtom := fn(m: mut ast.ModuleAst, st: mut ParseCursor, allowBraceLit
             return items[0];
         }
         tSpan := ast.pushChildren(mut m, items);
-        mut e := makeExpr(.TupleLit, tokIdx);
+        mut e := makeExpr(.TupleLit, tokenId);
         e.childStart = tSpan.start;
         e.childCount = tSpan.count;
-        e.endTokIdx = st.idx - 1;
+        e.endTokenId = st.tokenId - 1;
         return ast.pushExpr(mut m, e);
     }
 
     /* Identifier or explicit `?` uninit marker */
     if isSym(tok, "?") {
         _q := advance(m, mut st);
-        return ast.pushExpr(mut m, makeExpr(.Uninit, tokIdx));
+        return ast.pushExpr(mut m, makeExpr(.Uninit, tokenId));
     }
     if tok.kind == lexer.TokenKind.Name {
         _n := advance(m, mut st);
-        mut e := makeExpr(.Name, tokIdx);
+        mut e := makeExpr(.Name, tokenId);
         e.text = tok.text;
         return ast.pushExpr(mut m, e);
     }
 
     failTok(mut st, tok, "expected expression");
-    ast.pushExpr(mut m, makeExpr(.Error, tokIdx))
+    ast.pushExpr(mut m, makeExpr(.Error, tokenId))
 };
 
 /** Parses `{ a, b }`, `{ =a: Int, py = y }`, or `{ a = orig, b as c }` destructuring binding entries. */
@@ -2206,7 +2204,7 @@ parseDeclAfterColonEq := fn(m: mut ast.ModuleAst, st: mut ParseCursor, dIdx: Int
         d.attrCount = aSpan.count;
         d.fieldStart = fSpan.start;
         d.fieldCount = fSpan.count;
-        d.endTokIdx = st.idx - 1;
+        d.endTokenId = st.tokenId - 1;
         return ast.pushDecl(mut m, d);
     }
     if isKw(rhsTok, "enum") {
@@ -2230,7 +2228,7 @@ parseDeclAfterColonEq := fn(m: mut ast.ModuleAst, st: mut ParseCursor, dIdx: Int
         d.attrCount = aSpan.count;
         d.fieldStart = fSpan.start;
         d.fieldCount = fSpan.count;
-        d.endTokIdx = st.idx - 1;
+        d.endTokenId = st.tokenId - 1;
         return ast.pushDecl(mut m, d);
     }
     if isNameTok(rhsTok, "interface") and (isSym(peekAt(m, st, 1), "{") or isSym(peekAt(m, st, 1), "<")) {
@@ -2248,7 +2246,7 @@ parseDeclAfterColonEq := fn(m: mut ast.ModuleAst, st: mut ParseCursor, dIdx: Int
         d.attrCount = aSpan.count;
         d.fieldStart = fSpan.start;
         d.fieldCount = fSpan.count;
-        d.endTokIdx = st.idx - 1;
+        d.endTokenId = st.tokenId - 1;
         return ast.pushDecl(mut m, d);
     }
     if isNameTok(rhsTok, "alias") {
@@ -2268,7 +2266,7 @@ parseDeclAfterColonEq := fn(m: mut ast.ModuleAst, st: mut ParseCursor, dIdx: Int
         d.paramCount = tpSpan.count;
         d.attrStart = aSpan.start;
         d.attrCount = aSpan.count;
-        d.endTokIdx = st.idx - 1;
+        d.endTokenId = st.tokenId - 1;
         return ast.pushDecl(mut m, d);
     }
     if isNameTok(rhsTok, "distinct") {
@@ -2289,7 +2287,7 @@ parseDeclAfterColonEq := fn(m: mut ast.ModuleAst, st: mut ParseCursor, dIdx: Int
         d.paramCount = tpSpan.count;
         d.attrStart = aSpan.start;
         d.attrCount = aSpan.count;
-        d.endTokIdx = st.idx - 1;
+        d.endTokenId = st.tokenId - 1;
         return ast.pushDecl(mut m, d);
     }
     if isNameTok(rhsTok, "property") and (isSym(peekAt(m, st, 1), ":") or isSym(peekAt(m, st, 1), "{")) {
@@ -2302,7 +2300,7 @@ parseDeclAfterColonEq := fn(m: mut ast.ModuleAst, st: mut ParseCursor, dIdx: Int
         pfSpan := ast.pushFields(mut m, [pf]);
         d.fieldStart = pfSpan.start;
         d.fieldCount = pfSpan.count;
-        d.endTokIdx = st.idx - 1;
+        d.endTokenId = st.tokenId - 1;
         return ast.pushDecl(mut m, d);
     }
     if isKw(rhsTok, "import") and ownerType == "" {
@@ -2317,7 +2315,7 @@ parseDeclAfterColonEq := fn(m: mut ast.ModuleAst, st: mut ParseCursor, dIdx: Int
         d.name = declName;
         d.isPub = isPub;
         d.specifier = spTok.text;
-        d.endTokIdx = st.idx - 1;
+        d.endTokenId = st.tokenId - 1;
         dId := ast.pushDecl(mut m, d);
         mut m.imports.pushBack(ast.ImportEdge {
             specifier = spTok.text,
@@ -2326,7 +2324,7 @@ parseDeclAfterColonEq := fn(m: mut ast.ModuleAst, st: mut ParseCursor, dIdx: Int
             nameStart = 0,
             nameCount = 0,
             declId = dId,
-            tokIdx = dIdx
+            tokenId = dIdx
         });
         return dId;
     }
@@ -2361,7 +2359,7 @@ parseDeclAfterColonEq := fn(m: mut ast.ModuleAst, st: mut ParseCursor, dIdx: Int
         d.paramStart = fnNode.paramStart;
         d.paramCount = fnNode.paramCount;
     }
-    d.endTokIdx = st.idx - 1;
+    d.endTokenId = st.tokenId - 1;
     ast.pushDecl(mut m, d)
 };
 
@@ -2370,7 +2368,7 @@ parseTypedDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, dIdx: Int, name:
     _c := expectSym(m, mut st, ":");
     tyId := parseTypeExpr(mut m, mut st);
     if tyId >= 0 and tyId < m.types.length() and m.types[tyId].kind == ast.TypeKind.Mut {
-        failTok(mut st, m.tokens[m.types[tyId].tokIdx], "put 'mut' before the declaration name (e.g. 'mut " + name + ": ...'), not on the type");
+        failTok(mut st, m.tokens[m.types[tyId].tokenId], "put 'mut' before the declaration name (e.g. 'mut " + name + ": ...'), not on the type");
     }
     var aSpan := if isSym(peek(m, st), "#") { parseAttrs(mut m, mut st) } else { emptySpan() };
     var initId := -1;
@@ -2401,7 +2399,7 @@ parseTypedDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, dIdx: Int, name:
     d.initExprId = initId;
     d.attrStart = aSpan.start;
     d.attrCount = aSpan.count;
-    d.endTokIdx = st.idx - 1;
+    d.endTokenId = st.tokenId - 1;
     ast.pushDecl(mut m, d)
 };
 
@@ -2429,7 +2427,7 @@ looksLikeTypeMemberDecl := fn(m: ast.ModuleAst, idx: Int): Bool {
 
 /** Parses one declaration if the current cursor begins a declaration, or returns `-1`. */
 tryParseDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, isTopLevel: Bool): Int {
-    startIdx := st.idx;
+    startIdx := st.tokenId;
     var isPub := false;
     if isTopLevel and isKw(peek(m, st), "pub") {
         isPub = true;
@@ -2449,7 +2447,7 @@ tryParseDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, isTopLevel: Bool):
         d.isPub = true;
         d.isReexport = true;
         d.specifier = spTok.text;
-        d.endTokIdx = st.idx - 1;
+        d.endTokenId = st.tokenId - 1;
         dId := ast.pushDecl(mut m, d);
         mut m.imports.pushBack(ast.ImportEdge {
             specifier = spTok.text,
@@ -2458,13 +2456,13 @@ tryParseDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, isTopLevel: Bool):
             nameStart = 0,
             nameCount = 0,
             declId = dId,
-            tokIdx = startIdx
+            tokenId = startIdx
         });
         return dId;
     }
 
     /* `[pub] impl [<T: Type>] TargetType as InterfaceType { ... }` */
-    if looksLikeImplStart(m, st.idx, isTopLevel) {
+    if looksLikeImplStart(m, st.tokenId, isTopLevel) {
         _im := advance(m, mut st);
         tpSpan := parseTypeParamList(mut m, mut st);
         targetTy := parseTypeExpr(mut m, mut st);
@@ -2488,12 +2486,12 @@ tryParseDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, isTopLevel: Bool):
         d.attrCount = aSpan.count;
         d.fieldStart = bodySpan.start;
         d.fieldCount = bodySpan.count;
-        d.endTokIdx = st.idx - 1;
+        d.endTokenId = st.tokenId - 1;
         return ast.pushDecl(mut m, d);
     }
 
     /* `[pub] context [mut|var] name [: Type] [:=|= expr]` */
-    if looksLikeContextDecl(m, st.idx) {
+    if looksLikeContextDecl(m, st.tokenId) {
         _ctx := advance(m, mut st);
         var cMut := false;
         var cVar := false;
@@ -2522,7 +2520,7 @@ tryParseDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, isTopLevel: Bool):
         d.isMut = cMut;
         d.typeId = tyId;
         d.initExprId = initId;
-        d.endTokIdx = st.idx - 1;
+        d.endTokenId = st.tokenId - 1;
         return ast.pushDecl(mut m, d);
     }
 
@@ -2541,14 +2539,14 @@ tryParseDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, isTopLevel: Bool):
             isMut = true;
             _mt := advance(m, mut st);
         } else if not isVar {
-            st.idx = startIdx;
+            st.tokenId = startIdx;
             return -1;
         }
     }
 
     /* Destructuring `[pub] [var] [mut] { A, B } := import "..."` or `expr` */
     if isSym(peek(m, st), "{") {
-        closeIdx := peek(m, st).matchIdx;
+        closeIdx := peek(m, st).matchTokenId;
         if closeIdx >= 0 and closeIdx + 1 < st.n and (isSym(m.tokens[closeIdx + 1], ":=") or isSym(m.tokens[closeIdx + 1], ":")) {
             nSpan := parseBraceDestructureNames(mut m, mut st);
             _ce := expectSym(m, mut st, ":=");
@@ -2565,7 +2563,7 @@ tryParseDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, isTopLevel: Bool):
                 d.specifier = spTok.text;
                 d.nameStart = nSpan.start;
                 d.nameCount = nSpan.count;
-                d.endTokIdx = st.idx - 1;
+                d.endTokenId = st.tokenId - 1;
                 dId := ast.pushDecl(mut m, d);
                 mut m.imports.pushBack(ast.ImportEdge {
                     specifier = spTok.text,
@@ -2574,7 +2572,7 @@ tryParseDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, isTopLevel: Bool):
                     nameStart = nSpan.start,
                     nameCount = nSpan.count,
                     declId = dId,
-                    tokIdx = startIdx
+                    tokenId = startIdx
                 });
                 return dId;
             }
@@ -2587,10 +2585,10 @@ tryParseDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, isTopLevel: Bool):
             d.initExprId = rhsId;
             d.nameStart = nSpan.start;
             d.nameCount = nSpan.count;
-            d.endTokIdx = st.idx - 1;
+            d.endTokenId = st.tokenId - 1;
             return ast.pushDecl(mut m, d);
         }
-        st.idx = startIdx;
+        st.tokenId = startIdx;
         return -1;
     }
 
@@ -2598,7 +2596,7 @@ tryParseDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, isTopLevel: Bool):
     if not isPub and (isSym(peek(m, st), "(") or isSym(peek(m, st), "[")) {
         openIsParen := isSym(peek(m, st), "(");
         closeSym := if openIsParen { ")" } else { "]" };
-        closeIdx := peek(m, st).matchIdx;
+        closeIdx := peek(m, st).matchTokenId;
         if closeIdx >= 0 and closeIdx + 1 < st.n and isSym(m.tokens[closeIdx + 1], ":=") {
             _lp := advance(m, mut st);
             mut names: List<String> = [];
@@ -2638,7 +2636,7 @@ tryParseDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, isTopLevel: Bool):
             d.initExprId = rhsId;
             d.nameStart = nSpan.start;
             d.nameCount = nSpan.count;
-            d.endTokIdx = st.idx - 1;
+            d.endTokenId = st.tokenId - 1;
             return ast.pushDecl(mut m, d);
         }
     }
@@ -2649,7 +2647,7 @@ tryParseDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, isTopLevel: Bool):
             failTok(mut st, nameTok, "expected declaration after 'pub'");
             return ast.pushDecl(mut m, makeDecl(.Error, startIdx));
         }
-        st.idx = startIdx;
+        st.tokenId = startIdx;
         return -1;
     }
 
@@ -2664,7 +2662,7 @@ tryParseDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, isTopLevel: Bool):
     }
 
     /* Type-owned member `Type[<T>].member := ...` or `Type.member: T := ...` */
-    if not isVar and not isMut and looksLikeTypeMemberDecl(m, st.idx) {
+    if not isVar and not isMut and looksLikeTypeMemberDecl(m, st.tokenId) {
         _nm := advance(m, mut st);
         ownerStr := nameTok.text;
         if isSym(peek(m, st), "<") {
@@ -2683,27 +2681,27 @@ tryParseDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, isTopLevel: Bool):
         return ast.pushDecl(mut m, makeDecl(.Error, startIdx));
     }
 
-    st.idx = startIdx;
+    st.tokenId = startIdx;
     -1
 };
 
 /** Parses one statement inside a block or top-level sequence, consuming its separator. */
 parseStmt := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
-    tokIdx := st.idx;
+    tokenId := st.tokenId;
     tok := peek(m, st);
 
     /* Declarations (local bindings, nested fn/type decls) */
     dId := tryParseDecl(mut m, mut st, false);
     if dId >= 0 {
-        endIdx := m.decls[dId].endTokIdx;
+        endIdx := m.decls[dId].endTokenId;
         endTok := if endIdx >= 0 and endIdx < m.tokens.length() { m.tokens[endIdx] } else { lastConsumedTok(m, st) };
         _sep := consumeSeparatorOrCheck(m, mut st, endTok);
-        mut s := makeStmt(.Decl, tokIdx);
+        mut s := makeStmt(.Decl, tokenId);
         s.declId = dId;
         return ast.pushStmt(mut m, s);
     }
     if st.hasError {
-        return ast.pushStmt(mut m, makeStmt(.Error, tokIdx));
+        return ast.pushStmt(mut m, makeStmt(.Error, tokenId));
     }
 
     /* return [@tag] [expr] / break [@tag] / continue [@tag] / defer */
@@ -2720,7 +2718,7 @@ parseStmt := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
             valId = parseExpr(mut m, mut st, 0, true);
         }
         _sep := consumeSeparatorOrCheck(m, mut st, lastConsumedTok(m, st));
-        mut s := makeStmt(.Return, tokIdx);
+        mut s := makeStmt(.Return, tokenId);
         s.label = rLbl;
         s.rhsId = valId;
         return ast.pushStmt(mut m, s);
@@ -2738,7 +2736,7 @@ parseStmt := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
             valId = parseExpr(mut m, mut st, 0, true);
         }
         _sep := consumeSeparatorOrCheck(m, mut st, lastConsumedTok(m, st));
-        mut s := makeStmt(if tok.text == "break" { .Break } else { .Continue }, tokIdx);
+        mut s := makeStmt(if tok.text == "break" { .Break } else { .Continue }, tokenId);
         s.label = lbl;
         s.rhsId = valId;
         return ast.pushStmt(mut m, s);
@@ -2747,7 +2745,7 @@ parseStmt := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         _df := advance(m, mut st);
         bodyId := parseExpr(mut m, mut st, 0, true);
         _sep := consumeSeparatorOrCheck(m, mut st, lastConsumedTok(m, st));
-        mut s := makeStmt(.Defer, tokIdx);
+        mut s := makeStmt(.Defer, tokenId);
         s.rhsId = bodyId;
         return ast.pushStmt(mut m, s);
     }
@@ -2759,7 +2757,7 @@ parseStmt := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         _eq := advance(m, mut st);
         rhsId := parseExpr(mut m, mut st, 0, true);
         _sep := consumeSeparatorOrCheck(m, mut st, lastConsumedTok(m, st));
-        mut s := makeStmt(.Assign, tokIdx);
+        mut s := makeStmt(.Assign, tokenId);
         s.lhsId = lhsId;
         s.rhsId = rhsId;
         return ast.pushStmt(mut m, s);
@@ -2769,7 +2767,7 @@ parseStmt := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         _co := advance(m, mut st);
         rhsId := parseExpr(mut m, mut st, 0, true);
         _sep := consumeSeparatorOrCheck(m, mut st, lastConsumedTok(m, st));
-        mut s := makeStmt(.CompoundAssign, tokIdx);
+        mut s := makeStmt(.CompoundAssign, tokenId);
         s.op = compOp;
         s.lhsId = lhsId;
         s.rhsId = rhsId;
@@ -2777,7 +2775,7 @@ parseStmt := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
     }
 
     _sep := consumeSeparatorOrCheck(m, mut st, lastConsumedTok(m, st));
-    mut s := makeStmt(.Expr, tokIdx);
+    mut s := makeStmt(.Expr, tokenId);
     s.rhsId = lhsId;
     ast.pushStmt(mut m, s)
 };
@@ -2837,8 +2835,7 @@ pub parseTokens := fn(filePath: String, sourceHash: String, lex: lexer.LexResult
     if not lex.ok {
         m.ok = false;
         m.error = lex.error;
-        m.errorLine = lex.errorLine;
-        m.errorColumn = lex.errorColumn;
+        m.errorPos = lex.errorPos;
         return m;
     }
 
@@ -2848,27 +2845,26 @@ pub parseTokens := fn(filePath: String, sourceHash: String, lex: lexer.LexResult
             _sc := advance(m, mut st);
             continue;
         }
-        tokIdx := st.idx;
+        tokenId := st.tokenId;
         dId := tryParseDecl(mut m, mut st, true);
         if dId >= 0 {
-            endIdx := m.decls[dId].endTokIdx;
+            endIdx := m.decls[dId].endTokenId;
             endTok := if endIdx >= 0 and endIdx < m.tokens.length() { m.tokens[endIdx] } else { lastConsumedTok(m, st) };
             _sep := consumeSeparatorOrCheck(m, mut st, endTok);
             registerTopDecl(mut m, dId);
         } else if not st.hasError {
             /* Executable script top-level statement */
             sId := parseStmt(mut m, mut st);
-            mut wrap := makeDecl(.TopStmt, tokIdx);
+            mut wrap := makeDecl(.TopStmt, tokenId);
             wrap.initExprId = sId;
-            wrap.endTokIdx = st.idx - 1;
+            wrap.endTokenId = st.tokenId - 1;
             wId := ast.pushDecl(mut m, wrap);
             mut m.topDecls.pushBack(wId);
         }
         if st.hasError {
             m.ok = false;
             m.error = st.errorMsg;
-            m.errorLine = st.errorLine;
-            m.errorColumn = st.errorCol;
+            m.errorPos = st.errorPos;
             break;
         }
     }
@@ -2886,9 +2882,9 @@ pub dumpAst := fn(m: ast.ModuleAst): String {
     mut b: tb.TextBuilder;
     if not m.ok {
         mut b.append("ERROR ");
-        mut b.append(m.errorLine.toText());
+        mut b.append(m.errorPos.line.toText());
         mut b.append(":");
-        mut b.append(m.errorColumn.toText());
+        mut b.append(m.errorPos.column.toText());
         mut b.append(": ");
         mut b.append(m.error);
         mut b.append("\n");
@@ -2910,7 +2906,7 @@ pub dumpAst := fn(m: ast.ModuleAst): String {
 
     loop m.topDecls as dId {
         d := m.decls[dId];
-        tok := if d.tokIdx >= 0 and d.tokIdx < m.tokens.length() { m.tokens[d.tokIdx] } else { m.tokens[0] };
+        tok := if d.tokenId >= 0 and d.tokenId < m.tokens.length() { m.tokens[d.tokenId] } else { m.tokens[0] };
         mut b.append("  Decl#");
         mut b.append(dId.toText());
         mut b.append(" ");

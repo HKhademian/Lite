@@ -1081,9 +1081,9 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut v2Lt.Lower
 
 extractTypeMemberOwnerArgs := fn(m: ast.ModuleAst, d: ast.DeclNode): List<String> {
     mut args: List<String> = [];
-    if d.ownerType == "" or d.tokIdx < 0 { return args; }
-    limit := if d.tokIdx + 48 < m.tokens.length() { d.tokIdx + 48 } else { m.tokens.length() };
-    var ti := d.tokIdx;
+    if d.ownerType == "" or d.tokenId < 0 { return args; }
+    limit := if d.tokenId + 48 < m.tokens.length() { d.tokenId + 48 } else { m.tokens.length() };
+    var ti := d.tokenId;
     var ownerTok := -1;
     loop ti < limit {
         if m.tokens[ti].text == d.ownerType {
@@ -1591,7 +1591,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     if not res.ok {
         var mut bad := lmir.newLmirModule(entryPath, target.os, target.arch, target.ptrBits, target.simdBits);
         bad.ok = false;
-        bad.error = res.errorFile + ":" + res.errorLine.toText() + ":" + res.errorColumn.toText() + ": " + res.error;
+        bad.error = res.errorFile + ":" + res.errorPos.line.toText() + ":" + res.errorPos.column.toText() + ": " + res.error;
         return bad;
     }
 
@@ -1666,7 +1666,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     mod.targetWordBits = target.wordBits;
     var mut ctx := v2Lt.LowerCtx {
         target = target,
-        curModPath = entryPath,
+        currentModulePath = entryPath,
         curSelfTypeName = "",
         curSelfLmirTy = -1,
         curFnName = "",
@@ -2268,10 +2268,10 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                 dgNeedPush = true;
             }
         } else if dgD.initExprId >= 0 and not dgD.isUninit {
-            savedCurMp := ctx.curModPath;
-            ctx.curModPath = dgMp;
+            savedCurMp := ctx.currentModulePath;
+            ctx.currentModulePath = dgMp;
             dgInit = v2Expr.lowerExpr(mut mod, mut ctx, sess, dgM, dgMp, dgD.initExprId, mut topStmts, 0);
-            ctx.curModPath = savedCurMp;
+            ctx.currentModulePath = savedCurMp;
         }
         if dgInit >= 0 {
             mut dgs := lmir.makeStmt(.LocalSet);

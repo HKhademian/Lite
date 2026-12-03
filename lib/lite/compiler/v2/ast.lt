@@ -7,6 +7,19 @@ lexer := import "./lexer";
 { List } := import "type/list";
 { Map } := import "type/map";
 
+/** Typed AST arena IDs (`-1` = none; `alias Int` stepping stones toward `distinct Int`). */
+pub AstTypeId := alias Int;
+pub AstExprId := alias Int;
+pub AstStmtId := alias Int;
+pub AstDeclId := alias Int;
+
+pub NO_AST_TYPE_ID: AstTypeId = -1;
+pub NO_AST_EXPR_ID: AstExprId = -1;
+pub NO_AST_STMT_ID: AstStmtId = -1;
+pub NO_AST_DECL_ID: AstDeclId = -1;
+
+pub isValidAstId := fn(id: Int): Bool { id >= 0 };
+
 /** Type syntax node discriminator. */
 pub TypeKind := enum {
     Name;
@@ -59,15 +72,15 @@ pub TypeKind.name := fn(k: Self): String {
 pub TypeNode := record {
     kind: TypeKind;
     name: String;
-    targetId: Int;
-    secondaryId: Int;
+    targetId: AstTypeId;
+    secondaryId: AstTypeId;
     childStart: Int;
     childCount: Int;
     paramStart: Int;
     paramCount: Int;
     fieldStart: Int;
     fieldCount: Int;
-    tokIdx: Int;
+    tokenId: lexer.TokenId;
 };
 
 /** Expression syntax node discriminator. */
@@ -156,18 +169,18 @@ pub ExprNode := record {
     op: String;
     text: String;
     flag: Bool;
-    lhsId: Int;
-    rhsId: Int;
-    extraId: Int;
-    typeId: Int;
+    lhsId: AstExprId;
+    rhsId: AstExprId;
+    extraId: AstExprId;
+    typeId: AstTypeId;
     childStart: Int;
     childCount: Int;
     paramStart: Int;
     paramCount: Int;
     armStart: Int;
     armCount: Int;
-    tokIdx: Int;
-    endTokIdx: Int;
+    tokenId: lexer.TokenId;
+    endTokenId: lexer.TokenId;
 };
 
 /** Statement syntax node discriminator. */
@@ -213,10 +226,10 @@ pub StmtNode := record {
     kind: StmtKind;
     op: String;
     label: String;
-    lhsId: Int;
-    rhsId: Int;
-    declId: Int;
-    tokIdx: Int;
+    lhsId: AstExprId;
+    rhsId: AstExprId;
+    declId: AstDeclId;
+    tokenId: lexer.TokenId;
 };
 
 /** Top-level and local declaration discriminator. */
@@ -278,8 +291,8 @@ pub DeclNode := record {
     isUninit: Bool;
     isReexport: Bool;
     specifier: String;
-    typeId: Int;
-    initExprId: Int;
+    typeId: AstTypeId;
+    initExprId: AstExprId;
     paramStart: Int;
     paramCount: Int;
     fieldStart: Int;
@@ -290,8 +303,8 @@ pub DeclNode := record {
     childCount: Int;
     nameStart: Int;
     nameCount: Int;
-    tokIdx: Int;
-    endTokIdx: Int;
+    tokenId: lexer.TokenId;
+    endTokenId: lexer.TokenId;
 };
 
 /** Compile-time attribute metadata (`#export[...]`, `#extern[...]`, `#packed`, `#intrinsic`, `#host`, etc.). */
@@ -299,7 +312,7 @@ pub AttrNode := record {
     name: String;
     argStart: Int;
     argCount: Int;
-    tokIdx: Int;
+    tokenId: lexer.TokenId;
 };
 
 /** Parameter or generic type-parameter node. */
@@ -310,9 +323,9 @@ pub ParamNode := record {
     isMut: Bool;
     isVar: Bool;
     isTypeParam: Bool;
-    typeId: Int;
-    defaultExprId: Int;
-    tokIdx: Int;
+    typeId: AstTypeId;
+    defaultExprId: AstExprId;
+    tokenId: lexer.TokenId;
 };
 
 /** Record field, enum variant, interface member/property, or named call/record argument entry. */
@@ -324,26 +337,26 @@ pub FieldNode := record {
     isProperty: Bool;
     hasGet: Bool;
     hasSet: Bool;
-    typeId: Int;
-    defaultExprId: Int;
-    getExprId: Int;
-    setExprId: Int;
-    tokIdx: Int;
+    typeId: AstTypeId;
+    defaultExprId: AstExprId;
+    getExprId: AstExprId;
+    setExprId: AstExprId;
+    tokenId: lexer.TokenId;
 };
 
 /** One match arm `(pattern(s), guard, bodyExprId)`. */
 pub MatchArmNode := record {
     patStart: Int;
     patCount: Int;
-    guardExprId: Int;
-    bodyExprId: Int;
-    tokIdx: Int;
+    guardExprId: AstExprId;
+    bodyExprId: AstExprId;
+    tokenId: lexer.TokenId;
 };
 
 /** Lightweight top-level `pub` export entry indexed before typechecking. */
 pub PubExport := record {
     name: String;
-    declId: Int;
+    declId: AstDeclId;
     ownerType: String;
     kind: DeclKind;
     isReexport: Bool;
@@ -357,16 +370,21 @@ pub ImportEdge := record {
     isPubBarrel: Bool;
     nameStart: Int;
     nameCount: Int;
-    declId: Int;
-    tokIdx: Int;
+    declId: AstDeclId;
+    tokenId: lexer.TokenId;
 };
 
-/** Complete parsed Arena AST for one LiteScript source file. */
+/** Complete parsed Arena AST for one LiteScript source file.
+    NOTE on `childIds`: `childIds` is a single shared heterogeneous flat integer pool
+    whose `(start, count)` slices hold `AstTypeId`, `AstExprId`, `AstStmtId`, or `AstDeclId`
+    depending on the parent node's kind (e.g., `ExprKind.Block` stores `AstStmtId`,
+    `DeclKind.Impl` stores `AstDeclId`, `TypeNode` stores `AstTypeId` or `AstExprId`).
+    Do NOT coerce `childIds` uniformly to a single `distinct` ID type; read slices through
+    typed parent-specific accessors (`typeChildId`, `exprChildId`, `blockStmtId`, `declChildId`). */
 pub ModuleAst := record {
     ok: Bool;
     error: String;
-    errorLine: Int;
-    errorColumn: Int;
+    errorPos: lexer.SourcePos;
     path: String;
     sourceHash: String;
     tokens: List<lexer.Token>;
@@ -381,8 +399,8 @@ pub ModuleAst := record {
     arms: List<MatchArmNode>;
     childIds: List<Int>;
     namePool: List<String>;
-    topDecls: List<Int>;
-    pubIndex: Map<String, Int>;
+    topDecls: List<AstDeclId>;
+    pubIndex: Map<String, AstDeclId>;
     pubExports: List<PubExport>;
     imports: List<ImportEdge>;
 };
@@ -399,15 +417,14 @@ pub newModuleAst := fn(filePath: String, srcHash: String, lex: lexer.LexResult):
     emptyArms: List<MatchArmNode> = [];
     emptyChildren: List<Int> = [];
     emptyNames: List<String> = [];
-    emptyTop: List<Int> = [];
-    emptyPubIdx: Map<String, Int> = [];
+    emptyTop: List<AstDeclId> = [];
+    emptyPubIdx: Map<String, AstDeclId> = [];
     emptyPubExp: List<PubExport> = [];
     emptyImports: List<ImportEdge> = [];
     ModuleAst {
         ok = true,
         error = "",
-        errorLine = 0,
-        errorColumn = 0,
+        errorPos = lexer.zeroSourcePos(),
         path = filePath,
         sourceHash = srcHash,
         tokens = lex.tokens,
@@ -430,28 +447,28 @@ pub newModuleAst := fn(filePath: String, srcHash: String, lex: lexer.LexResult):
 };
 
 /** Appends a `TypeNode` to `m` and returns its arena index. */
-pub pushType := fn(m: mut ModuleAst, node: TypeNode): Int {
+pub pushType := fn(m: mut ModuleAst, node: TypeNode): AstTypeId {
     id := m.types.length();
     mut m.types.pushBack(node);
     id
 };
 
 /** Appends an `ExprNode` to `m` and returns its arena index. */
-pub pushExpr := fn(m: mut ModuleAst, node: ExprNode): Int {
+pub pushExpr := fn(m: mut ModuleAst, node: ExprNode): AstExprId {
     id := m.exprs.length();
     mut m.exprs.pushBack(node);
     id
 };
 
 /** Appends a `StmtNode` to `m` and returns its arena index. */
-pub pushStmt := fn(m: mut ModuleAst, node: StmtNode): Int {
+pub pushStmt := fn(m: mut ModuleAst, node: StmtNode): AstStmtId {
     id := m.stmts.length();
     mut m.stmts.pushBack(node);
     id
 };
 
 /** Appends a `DeclNode` to `m` and returns its arena index. */
-pub pushDecl := fn(m: mut ModuleAst, node: DeclNode): Int {
+pub pushDecl := fn(m: mut ModuleAst, node: DeclNode): AstDeclId {
     id := m.decls.length();
     mut m.decls.pushBack(node);
     id
@@ -509,4 +526,49 @@ pub pushArms := fn(m: mut ModuleAst, items: List<MatchArmNode>): (start: Int, co
         mut m.arms.pushBack(item);
     }
     (start = start, count = items.length())
+};
+
+/** Typed arena lookup for `Token` by `TokenId`. */
+pub tokenAt := fn(m: ModuleAst, id: lexer.TokenId): lexer.Token {
+    m.tokens[id]
+};
+
+/** Typed arena lookup for `TypeNode` by `AstTypeId`. */
+pub typeAt := fn(m: ModuleAst, id: AstTypeId): TypeNode {
+    m.types[id]
+};
+
+/** Typed arena lookup for `ExprNode` by `AstExprId`. */
+pub exprAt := fn(m: ModuleAst, id: AstExprId): ExprNode {
+    m.exprs[id]
+};
+
+/** Typed arena lookup for `StmtNode` by `AstStmtId`. */
+pub stmtAt := fn(m: ModuleAst, id: AstStmtId): StmtNode {
+    m.stmts[id]
+};
+
+/** Typed arena lookup for `DeclNode` by `AstDeclId`. */
+pub declAt := fn(m: ModuleAst, id: AstDeclId): DeclNode {
+    m.decls[id]
+};
+
+/** Reads the `index`-th child `AstTypeId` from `node.childStart..` in heterogeneous `m.childIds`. */
+pub typeChildId := fn(m: ModuleAst, node: TypeNode, index: Int): AstTypeId {
+    m.childIds[node.childStart + index]
+};
+
+/** Reads the `index`-th child `AstExprId` from `node.childStart..` in heterogeneous `m.childIds`. */
+pub exprChildId := fn(m: ModuleAst, node: ExprNode, index: Int): AstExprId {
+    m.childIds[node.childStart + index]
+};
+
+/** Reads the `index`-th statement `AstStmtId` from a block expression's `childStart..` slice. */
+pub blockStmtId := fn(m: ModuleAst, node: ExprNode, index: Int): AstStmtId {
+    m.childIds[node.childStart + index]
+};
+
+/** Reads the `index`-th child `AstDeclId` from `node.childStart..` in heterogeneous `m.childIds`. */
+pub declChildId := fn(m: ModuleAst, node: DeclNode, index: Int): AstDeclId {
+    m.childIds[node.childStart + index]
 };

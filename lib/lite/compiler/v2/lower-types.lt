@@ -64,7 +64,7 @@ pub LowerLocal := record {
 /** Flat state threaded through lowering. */
 pub LowerCtx := record {
     target: TargetProfile;
-    curModPath: String;
+    currentModulePath: String;
     curSelfTypeName: String;
     curSelfLmirTy: Int;
     curFnName: String;

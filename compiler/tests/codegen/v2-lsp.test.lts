@@ -117,32 +117,32 @@ test.checkInt("fixed file diagnostics == 0", 0, diagsFixed.length());
 defLocal := v2Lsp.definitionAt(mut sess, mainPath, mainSrc, 15, 6);
 test.check("def local found", defLocal.found);
 test.checkText("def local name", "total", defLocal.name);
-test.checkInt("def local line", 5, defLocal.line);
+test.checkInt("def local line", 5, defLocal.pos.line);
 
 defParam := v2Lsp.definitionAt(mut sess, mainPath, mainSrc, 5, 22);
 test.check("def param found", defParam.found);
 test.checkText("def param name", "scale", defParam.name);
-test.checkInt("def param line", 3, defParam.line);
+test.checkInt("def param line", 3, defParam.pos.line);
 
 defImportType := v2Lsp.definitionAt(mut sess, mainPath, mainSrc, 6, 11);
 test.check("def imported Circle found", defImportType.found);
 test.check("def imported Circle file: " + defImportType.file, defImportType.file.endsWith("math_mod.lt"));
-test.checkInt("def imported Circle line", 1, defImportType.line);
+test.checkInt("def imported Circle line", 1, defImportType.pos.line);
 
 defModFn := v2Lsp.definitionAt(mut sess, mainPath, mainSrc, 5, 18);
 test.check("def mm.add found", defModFn.found);
 test.check("def mm.add file: " + defModFn.file, defModFn.file.endsWith("math_mod.lt"));
-test.checkInt("def mm.add line", 8, defModFn.line);
+test.checkInt("def mm.add line", 8, defModFn.pos.line);
 
 defField := v2Lsp.definitionAt(mut sess, mainPath, mainSrc, 15, 16);
 test.check("def c.radius found", defField.found);
 test.check("def c.radius file: " + defField.file, defField.file.endsWith("math_mod.lt"));
-test.checkInt("def c.radius line", 2, defField.line);
+test.checkInt("def c.radius line", 2, defField.pos.line);
 
 defMethod := v2Lsp.definitionAt(mut sess, mainPath, mainSrc, 15, 27);
 test.check("def c.area found", defMethod.found);
 test.check("def c.area file: " + defMethod.file, defMethod.file.endsWith("math_mod.lt"));
-test.checkInt("def c.area line", 4, defMethod.line);
+test.checkInt("def c.area line", 4, defMethod.pos.line);
 
 /* 3. Hover: signature + attached doc comment */
 hovAdd := v2Lsp.hoverAt(mut sess, mainPath, mainSrc, 5, 18);
@@ -172,8 +172,8 @@ test.check("comp contextual . includes West", hasCompletionLabel(compEnum, "West
 ren := v2Lsp.renameAt(mut sess, mainPath, mainSrc, 5, 6, "sumVal");
 test.check("rename ok: " + ren.error, ren.ok);
 test.checkInt("rename edits count == 2", 2, ren.edits.length());
-test.checkInt("rename edit[0] line", 5, ren.edits[0].line);
-test.checkInt("rename edit[1] line", 15, ren.edits[1].line);
+test.checkInt("rename edit[0] line", 5, ren.edits[0].span.start.line);
+test.checkInt("rename edit[1] line", 15, ren.edits[1].span.start.line);
 
 /* 6. CLI `--frontend=v2` query flags (`--definition`, `--hover`, `--complete`, `--rename`) */
 cliDef := runCmdWithStdin(["check", "--frontend=v2", "--definition", "5:18", mainPath], "");
