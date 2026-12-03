@@ -166,6 +166,45 @@ pub LowerCtx := record {
     tmpCounter: Int;
 };
 
+/** Idiomatic pass-owned alias for `LowerCtx` (LMIR lowering builder). */
+pub LmirBuilder := alias LowerCtx;
+
+pub LowerCtx.mangleSymbolForMod := fn(ctx: Self, mp: String, rawName: String, keepRaw: Bool): String {
+    mangleSymbolForMod(ctx, mp, rawName, keepRaw)
+};
+
+pub LowerCtx.resolveLocalName := fn(ctx: Self, rawName: String): String {
+    resolveLocalName(ctx, rawName)
+};
+
+pub LowerCtx.restoreScopedRenames := fn(ctx: mut Self, mark: Int): Unit {
+    restoreScopedRenames(mut ctx, mark);
+};
+
+pub LowerCtx.findClosureCaptureIdx := fn(ctx: Self, nm: String): Int {
+    findClosureCaptureIdx(ctx, nm)
+};
+
+pub LowerCtx.findLowerLocal := fn(ctx: Self, name: String): (found: Bool, idx: Int, local: LowerLocal) {
+    findLowerLocal(ctx, name)
+};
+
+pub LowerCtx.declareScopedLocal := fn(ctx: mut Self, rawName: String, typeId: Int, isMut: Bool, hasInitGuard: Bool, needsDrop: Bool, defInit: Bool, depth: Int): String {
+    declareScopedLocal(mut ctx, rawName, typeId, isMut, hasInitGuard, needsDrop, defInit, depth)
+};
+
+pub LowerCtx.resolveTypeInMod := fn(ctx: Self, m: lmir.LmirModule, modPath: String, nm: String): Int {
+    resolveTypeInMod(ctx, m, modPath, nm)
+};
+
+pub LowerCtx.resolveMethodFnName := fn(ctx: Self, mod: lmir.LmirModule, modPath: String, recvTy: Int, methodNm: String): String {
+    resolveMethodFnName(ctx, mod, modPath, recvTy, methodNm)
+};
+
+pub LowerCtx.resolveStaticMethodInMod := fn(ctx: Self, mod: lmir.LmirModule, modPath: String, baseNm: String, methodNm: String): String {
+    resolveStaticMethodInMod(ctx, mod, modPath, baseNm, methodNm)
+};
+
 pub mangleSymbolForMod := fn(ctx: LowerCtx, mp: String, rawName: String, keepRaw: Bool): String {
     if keepRaw or mp == "" or mp == ctx.normEntryPath { return rawName; }
     idx := ctx.modIdxByPath.getOr(mp, -1);

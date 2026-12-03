@@ -487,6 +487,73 @@ pub newCheckSession := fn(rootDir: String): CheckSession {
     }
 };
 
+/** Idiomatic pass-owned alias and constructor for `CheckSession`. */
+pub TypeChecker := alias CheckSession;
+
+pub newTypeChecker := fn(rootDir: String): TypeChecker {
+    newCheckSession(rootDir)
+};
+
+pub CheckSession.setVirtualFile := fn(sess: mut Self, filePath: String, content: String): Unit {
+    setVirtualFile(mut sess, filePath, content);
+};
+
+pub CheckSession.hasModule := fn(sess: Self, modPath: String): Bool {
+    hasModule(sess, modPath)
+};
+
+pub CheckSession.getModule := fn(sess: Self, modPath: String): ast.ModuleAst {
+    getModule(sess, modPath)
+};
+
+pub CheckSession.hasPropInfo := fn(sess: Self, key: String): Bool {
+    hasPropInfo(sess, key)
+};
+
+pub CheckSession.getPropInfo := fn(sess: Self, key: String): PropertyInfo {
+    getPropInfo(sess, key)
+};
+
+pub CheckSession.formatType := fn(sess: Self, tyId: Int): String {
+    formatType(sess, tyId)
+};
+
+pub CheckSession.resolveImportTarget := fn(sess: Self, fromModPath: String, spec: String): (ok: Bool, modPath: String, isStdlib: Bool) {
+    resolveImportTarget(sess, fromModPath, spec)
+};
+
+pub CheckSession.ensureModuleLoaded := fn(sess: mut Self, rawPath: String): (ok: Bool, modPath: String) {
+    ensureModuleLoaded(mut sess, rawPath)
+};
+
+pub CheckSession.lookupExportedDecl := fn(sess: mut Self, modPath: String, symName: String, visitedBarrels: mut Set<String>): (found: Bool, ownerMod: String, declId: Int) {
+    lookupExportedDecl(mut sess, modPath, symName, mut visitedBarrels)
+};
+
+pub CheckSession.lookupLocalModuleSymbol := fn(sess: mut Self, modPath: String, symName: String): (found: Bool, kind: SymbolKind, targetMod: String, targetDeclId: Int) {
+    lookupLocalModuleSymbol(mut sess, modPath, symName)
+};
+
+pub CheckSession.lookupTypeOwnedMember := fn(sess: mut Self, currentModulePath: ModulePath, typeId: CheckTypeId, memName: String): (found: Bool, kind: TypeMemberKind, declMod: ModulePath, declId: Int, propKey: String) {
+    lookupTypeOwnedMember(mut sess, currentModulePath, typeId, memName)
+};
+
+pub CheckSession.resolveAstType := fn(sess: mut Self, modPath: String, typeId: Int, selfTyId: Int, typeParams: List<String>): Int {
+    resolveAstType(mut sess, modPath, typeId, selfTyId, typeParams)
+};
+
+pub CheckSession.ensureDeclResolved := fn(sess: mut Self, modPath: String, declId: Int, signatureOnly: Bool): Int {
+    ensureDeclResolved(mut sess, modPath, declId, signatureOnly)
+};
+
+pub CheckSession.getDeclTypeId := fn(sess: Self, modPath: ModulePath, declId: ast.AstDeclId): CheckTypeId {
+    getDeclTypeId(sess, modPath, declId)
+};
+
+pub CheckSession.checkProject := fn(sess: mut Self, entryPath: String, mode: CheckMode): CheckResult {
+    checkProject(mut sess, entryPath, mode)
+};
+
 /** Registers or updates an in-memory source file in `sess` (for tests and incremental LSP). */
 pub setVirtualFile := fn(sess: mut CheckSession, filePath: String, content: String): Unit {
     norm := normalizeVirtualPath(filePath);

@@ -242,4 +242,10 @@ test.checkInt("WasmOpcode.I32WrapI64 byte == 167", 167, v2Wasm.WasmOpcode.I32Wra
 test.checkInt("WasmOpcode.PrefixMisc byte == 252", 252, v2Wasm.WasmOpcode.PrefixMisc.byte());
 test.checkInt("WasmOpcode.PrefixSimd byte == 253", 253, v2Wasm.WasmOpcode.PrefixSimd.byte());
 
+/* Step 0.6b: WasmEmitter pass-receiver API check */
+var mut we := v2Wasm.newWasmEmitter();
+weRes := mut we.emit(lm2);
+test.check("WasmEmitter.emit ok: " + weRes.error, weRes.ok);
+test.checkInt("WasmEmitter.emit matches emitWasm byte length", wSimd.bytes.length(), weRes.bytes.length());
+
 _rm := fs.remove(wsDir);

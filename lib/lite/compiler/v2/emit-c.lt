@@ -21,6 +21,13 @@ pub CEmitResult := record {
     header: String;
 };
 
+/** Stateful LMIR -> ISO C11 emitter pass owning target module, symbol map, and build mode. */
+pub C11Emitter := record {
+    m: lmir.LmirModule;
+    fnSymByName: Map<String, String>;
+    libraryMode: Bool;
+};
+
 isC11Keyword := fn(s: String): Bool {
     s == "auto" or s == "break" or s == "case" or s == "char" or s == "const" or s == "continue" or
     s == "default" or s == "do" or s == "double" or s == "else" or s == "enum" or s == "extern" or
@@ -378,21 +385,46 @@ emitFnSignature := fn(m: lmir.LmirModule, f: lmir.LmirFn, b: mut tb.TextBuilder,
     mut b.append(")");
 };
 
-/** Emits a standalone strict ISO C11 `.h` header for public `#export`/`#extern` symbols of `m`. */
-pub emitCHeader := fn(m: lmir.LmirModule): String {
+/** Constructs a `C11Emitter` pass for `m` with pre-populated C symbol mapping. */
+pub newC11Emitter := fn(m: lmir.LmirModule, libraryMode: Bool): C11Emitter {
+    mut fnSymByName: Map<String, String> = [];
+    loop m.fns as f {
+        if not f.isIntrinsic {
+            mut fnSymByName.set(f.name, cFnSymbol(f));
+        }
+    }
+    C11Emitter { m = m, fnSymByName = fnSymByName, libraryMode = libraryMode }
+};
+
+C11Emitter.emitTypeDefs := fn(em: Self, b: mut tb.TextBuilder): Unit {
+    emitCTypeDefs(em.m, mut b);
+};
+
+C11Emitter.emitFnSignature := fn(em: Self, f: lmir.LmirFn, b: mut tb.TextBuilder, isPublicDecl: Bool): Unit {
+    emitFnSignature(em.m, f, mut b, isPublicDecl);
+};
+
+/** Emits a standalone strict ISO C11 `.h` header for public `#export`/`#extern` symbols. */
+pub C11Emitter.emitHeader := fn(em: Self): String {
+    m := em.m;
     if not m.ok { return "/* ERROR: " + m.error + " */\n"; }
     mut b: tb.TextBuilder;
     mut b.append("#ifndef LITE_GENERATED_H\n#define LITE_GENERATED_H\n\n");
     mut b.append("#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n\n");
-    emitCTypeDefs(m, mut b);
+    em.emitTypeDefs(mut b);
     loop m.fns as f {
         if not f.isIntrinsic and (f.isExport or (f.isExtern and f.externMod =!= "lite_host")) {
-            emitFnSignature(m, f, mut b, true);
+            em.emitFnSignature(f, mut b, true);
             mut b.append(";\n");
         }
     }
     mut b.append("\n#endif /* LITE_GENERATED_H */\n");
     b.build()
+};
+
+/** Emits a standalone strict ISO C11 `.h` header for public `#export`/`#extern` symbols of `m`. */
+pub emitCHeader := fn(m: lmir.LmirModule): String {
+    newC11Emitter(m, false).emitHeader()
 };
 
 cIsEnvPtrType := fn(m: lmir.LmirModule, typeId: Int): Bool {
@@ -445,7 +477,9 @@ cBinaryOpSym := fn(op: lmir.LmirBinaryOp): String {
     }
 };
 
-emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: Int, exprId: Int, wrapBinParens: Bool): String {
+C11Emitter.emitExprOpt := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParens: Bool): String {
+    m := em.m;
+    fnSymByName := em.fnSymByName;
     if exprId < 0 or exprId >= m.exprs.length() { return "0"; }
     e := m.exprs[exprId];
     var res := "0";
@@ -476,7 +510,7 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
             res = "lt_g_" + sanitizeIdent(e.strVal);
         }
         .Unary {
-            rhsS := self(m, fnSymByName, fnIdx, e.rhsId, true);
+            rhsS := em.emitExprOpt(fnIdx, e.rhsId, true);
             match e.unaryOp {
                 .Neg { res = "(-(" + rhsS + "))"; }
                 .Not { res = "(!(" + rhsS + "))"; }
@@ -489,8 +523,8 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
             if e.binaryOp == lmir.LmirBinaryOp.None {
                 res = "((lt_panicking = 1) ? 0 : 0)";
             } else {
-                lhs := self(m, fnSymByName, fnIdx, e.lhsId, true);
-                rhs := self(m, fnSymByName, fnIdx, e.rhsId, true);
+                lhs := em.emitExprOpt(fnIdx, e.lhsId, true);
+                rhs := em.emitExprOpt(fnIdx, e.rhsId, true);
                 opS := cBinaryOpSym(e.binaryOp);
                 raw := lhs + " " + opS + " " + rhs;
                 res = if wrapBinParens { "(" + raw + ")" } else { raw };
@@ -503,80 +537,80 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                 .PtrNull { res = "NULL"; }
                 .PtrAdd {
                     if e.argCount >= 2 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
-                        a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
+                        a1 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 1], true);
                         res = "((void *)((char *)(" + a0 + ") + (ptrdiff_t)(" + a1 + ")))";
                     }
                 }
                 .PtrDiff {
                     if e.argCount >= 2 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
-                        a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
+                        a1 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 1], true);
                         res = "((int64_t)((const char *)(" + a0 + ") - (const char *)(" + a1 + ")))";
                     }
                 }
                 .PtrCast {
                     if e.argCount >= 1 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
                         res = "((void *)(" + a0 + "))";
                     }
                 }
                 .AddrOf {
                     if e.argCount >= 1 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
                         res = "((void *)&(" + a0 + "))";
                     }
                 }
                 .PtrLoad {
                     if e.argCount >= 1 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
                         res = "(*((" + cTypeName(m, e.typeId) + " *)(" + a0 + ")))";
                     }
                 }
                 .PtrStore {
                     if e.argCount >= 2 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
                         a1Id := m.childIds[e.argStart + 1];
-                        a1 := self(m, fnSymByName, fnIdx, a1Id, true);
+                        a1 := em.emitExprOpt(fnIdx, a1Id, true);
                         pTyS := cTypeName(m, m.exprs[a1Id].typeId);
                         res = "((void)(*(" + pTyS + " *)(" + a0 + ") = (" + a1 + ")))";
                     } else { res = "((void)0)"; }
                 }
                 .MemCopy {
                     if e.argCount >= 3 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
-                        a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
-                        a2 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 2], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
+                        a1 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 1], true);
+                        a2 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 2], true);
                         res = "lt_mem_copy(" + a0 + ", " + a1 + ", (size_t)(" + a2 + "))";
                     } else { res = "((void)0)"; }
                 }
                 .MemMove {
                     if e.argCount >= 3 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
-                        a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
-                        a2 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 2], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
+                        a1 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 1], true);
+                        a2 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 2], true);
                         res = "lt_mem_move(" + a0 + ", " + a1 + ", (size_t)(" + a2 + "))";
                     } else { res = "((void)0)"; }
                 }
                 .MemZero {
                     if e.argCount >= 2 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
-                        a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
+                        a1 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 1], true);
                         res = "lt_mem_zero(" + a0 + ", (size_t)(" + a1 + "))";
                     } else { res = "((void)0)"; }
                 }
                 .MemCmp {
                     if e.argCount >= 3 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
-                        a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
-                        a2 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 2], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
+                        a1 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 1], true);
+                        a2 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 2], true);
                         res = "lt_mem_cmp(" + a0 + ", " + a1 + ", (size_t)(" + a2 + "))";
                     }
                 }
                 .IntAddWrap or .IntSubWrap or .IntMulWrap {
                     if e.argCount >= 2 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
-                        a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
+                        a1 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 1], true);
                         resC := cTypeName(m, e.typeId);
                         uC := cUnsignedTypeForBits(cTypeBits(m, e.typeId));
                         opC := if e.intrinsicOp == .IntAddWrap { " + " } else if e.intrinsicOp == .IntSubWrap { " - " } else { " * " };
@@ -586,8 +620,8 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                 }
                 .SignedIntAddOverflow or .UnsignedIntAddOverflow or .SignedIntSubOverflow or .UnsignedIntSubOverflow or .SignedIntMulOverflow or .UnsignedIntMulOverflow {
                     if e.argCount >= 2 and e.typeId >= 0 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
-                        a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
+                        a1 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 1], true);
                         fnTag := if e.intrinsicOp == .SignedIntAddOverflow { "sadd" }
                             else if e.intrinsicOp == .UnsignedIntAddOverflow { "uadd" }
                             else if e.intrinsicOp == .SignedIntSubOverflow { "ssub" }
@@ -599,8 +633,8 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                 }
                 .SignedIntDiv or .SignedIntRem or .UnsignedIntDiv or .UnsignedIntRem {
                     if e.argCount >= 2 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
-                        a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
+                        a1 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 1], true);
                         resC := cTypeName(m, e.typeId);
                         bits := cTypeBits(m, e.typeId);
                         isDiv := e.intrinsicOp == .SignedIntDiv or e.intrinsicOp == .UnsignedIntDiv;
@@ -613,8 +647,8 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                 }
                 .IntBitAnd or .IntBitOr or .IntBitXor {
                     if e.argCount >= 2 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
-                        a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
+                        a1 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 1], true);
                         resC := cTypeName(m, e.typeId);
                         uC := cUnsignedTypeForBits(cTypeBits(m, e.typeId));
                         opC := if e.intrinsicOp == .IntBitAnd { " & " } else if e.intrinsicOp == .IntBitOr { " | " } else { " ^ " };
@@ -623,7 +657,7 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                 }
                 .IntBitNot {
                     if e.argCount >= 1 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
                         resC := cTypeName(m, e.typeId);
                         uC := cUnsignedTypeForBits(cTypeBits(m, e.typeId));
                         res = "((" + resC + ")((~" + "(" + uC + ")(" + a0 + "))))";
@@ -631,8 +665,8 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                 }
                 .IntShiftLeft or .UnsignedIntShiftRight or .SignedIntShiftRight {
                     if e.argCount >= 2 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
-                        a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
+                        a1 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 1], true);
                         resC := cTypeName(m, e.typeId);
                         bits := cTypeBits(m, e.typeId);
                         shOp := if e.intrinsicOp == .IntShiftLeft { " << " } else { " >> " };
@@ -644,7 +678,7 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                 .IntTruncate or .UnsignedIntExtend or .SignedIntExtend {
                     if e.argCount >= 1 {
                         a0Id := m.childIds[e.argStart];
-                        a0 := self(m, fnSymByName, fnIdx, a0Id, true);
+                        a0 := em.emitExprOpt(fnIdx, a0Id, true);
                         resC := cTypeName(m, e.typeId);
                         srcBits := cTypeBits(m, m.exprs[a0Id].typeId);
                         srcC := if e.intrinsicOp == .SignedIntExtend { cSignedTypeForBits(srcBits) } else { cUnsignedTypeForBits(srcBits) };
@@ -655,8 +689,8 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                     if e.argCount >= 2 {
                         a0Id := m.childIds[e.argStart];
                         a1Id := m.childIds[e.argStart + 1];
-                        a0 := self(m, fnSymByName, fnIdx, a0Id, true);
-                        a1 := self(m, fnSymByName, fnIdx, a1Id, true);
+                        a0 := em.emitExprOpt(fnIdx, a0Id, true);
+                        a1 := em.emitExprOpt(fnIdx, a1Id, true);
                         b0 := cTypeBits(m, m.exprs[a0Id].typeId);
                         b1 := cTypeBits(m, m.exprs[a1Id].typeId);
                         maxB := if b0 > b1 { b0 } else { b1 };
@@ -667,8 +701,8 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                 }
                 .FloatAdd or .FloatSub or .FloatMul or .FloatDiv or .FloatEq or .FloatLt or .FloatLe {
                     if e.argCount >= 2 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
-                        a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
+                        a1 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 1], true);
                         opC := if e.intrinsicOp == .FloatAdd { " + " }
                             else if e.intrinsicOp == .FloatSub { " - " }
                             else if e.intrinsicOp == .FloatMul { " * " }
@@ -683,7 +717,7 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                 .SignedIntToFloat or .UnsignedIntToFloat {
                     if e.argCount >= 1 {
                         a0Id := m.childIds[e.argStart];
-                        a0 := self(m, fnSymByName, fnIdx, a0Id, true);
+                        a0 := em.emitExprOpt(fnIdx, a0Id, true);
                         dstC := cTypeName(m, e.typeId);
                         srcBits := cTypeBits(m, m.exprs[a0Id].typeId);
                         srcC := if e.intrinsicOp == .UnsignedIntToFloat { cUnsignedTypeForBits(srcBits) } else { cSignedTypeForBits(srcBits) };
@@ -692,7 +726,7 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                 }
                 .FloatToSignedInt or .FloatToUnsignedInt {
                     if e.argCount >= 1 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
                         bits := cTypeBits(m, e.typeId);
                         resC := cTypeName(m, e.typeId);
                         iC := if e.intrinsicOp == .FloatToUnsignedInt { cUnsignedTypeForBits(bits) } else { cSignedTypeForBits(bits) };
@@ -702,7 +736,7 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                 .BitCast {
                     if e.argCount >= 1 {
                         a0Id := m.childIds[e.argStart];
-                        a0 := self(m, fnSymByName, fnIdx, a0Id, true);
+                        a0 := em.emitExprOpt(fnIdx, a0Id, true);
                         srcC := cTypeName(m, m.exprs[a0Id].typeId);
                         dstC := cTypeName(m, e.typeId);
                         if srcC == dstC {
@@ -714,79 +748,79 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                 }
                 .SimdSplatI32 or .SimdSplat {
                     if e.argCount >= 1 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
                         tyS := cTypeName(m, e.typeId);
                         res = "((" + tyS + "){.v = {(int32_t)(" + a0 + "), (int32_t)(" + a0 + "), (int32_t)(" + a0 + "), (int32_t)(" + a0 + ")}})";
                     }
                 }
                 .SimdMakeI32x4 {
                     if e.argCount >= 4 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
-                        a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
-                        a2 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 2], true);
-                        a3 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 3], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
+                        a1 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 1], true);
+                        a2 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 2], true);
+                        a3 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 3], true);
                         tyS := cTypeName(m, e.typeId);
                         res = "((" + tyS + "){.v = {(int32_t)(" + a0 + "), (int32_t)(" + a1 + "), (int32_t)(" + a2 + "), (int32_t)(" + a3 + ")}})";
                     }
                 }
                 .SimdMulI32 {
                     if e.argCount >= 2 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
-                        a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
+                        a1 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 1], true);
                         tyS := cTypeName(m, e.typeId);
                         res = "((" + tyS + "){.v = {(" + a0 + ").v[0] * (" + a1 + ").v[0], (" + a0 + ").v[1] * (" + a1 + ").v[1], (" + a0 + ").v[2] * (" + a1 + ").v[2], (" + a0 + ").v[3] * (" + a1 + ").v[3]}})";
                     }
                 }
                 .SimdAddI32 or .SimdLaneAdd {
                     if e.argCount >= 2 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
-                        a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
+                        a1 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 1], true);
                         tyS := cTypeName(m, e.typeId);
                         res = "((" + tyS + "){.v = {(" + a0 + ").v[0] + (" + a1 + ").v[0], (" + a0 + ").v[1] + (" + a1 + ").v[1], (" + a0 + ").v[2] + (" + a1 + ").v[2], (" + a0 + ").v[3] + (" + a1 + ").v[3]}})";
                     }
                 }
                 .SimdSplatF32 {
                     if e.argCount >= 1 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
                         tyS := cTypeName(m, e.typeId);
                         res = "((" + tyS + "){.v = {(float)(" + a0 + "), (float)(" + a0 + "), (float)(" + a0 + "), (float)(" + a0 + ")}})";
                     }
                 }
                 .SimdMakeF32x4 {
                     if e.argCount >= 4 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
-                        a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
-                        a2 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 2], true);
-                        a3 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 3], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
+                        a1 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 1], true);
+                        a2 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 2], true);
+                        a3 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 3], true);
                         tyS := cTypeName(m, e.typeId);
                         res = "((" + tyS + "){.v = {(float)(" + a0 + "), (float)(" + a1 + "), (float)(" + a2 + "), (float)(" + a3 + ")}})";
                     }
                 }
                 .SimdFmaF32x4 or .SimdLaneFma {
                     if e.argCount >= 3 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
-                        a1 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 1], true);
-                        a2 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart + 2], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
+                        a1 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 1], true);
+                        a2 := em.emitExprOpt(fnIdx, m.childIds[e.argStart + 2], true);
                         tyS := cTypeName(m, e.typeId);
                         res = "((" + tyS + "){.v = {(" + a0 + ").v[0] * (" + a1 + ").v[0] + (" + a2 + ").v[0], (" + a0 + ").v[1] * (" + a1 + ").v[1] + (" + a2 + ").v[1], (" + a0 + ").v[2] * (" + a1 + ").v[2] + (" + a2 + ").v[2], (" + a0 + ").v[3] * (" + a1 + ").v[3] + (" + a2 + ").v[3]}})";
                     }
                 }
                 .SimdExtractF32 {
                     if e.argCount >= 2 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
                         lId := m.childIds[e.argStart + 1];
                         if lId >= 0 and m.exprs[lId].kind == .IntConst {
                             lIdx := m.exprs[lId].intVal % 4;
                             res = "((float)((" + a0 + ").v[" + lIdx.toText() + "]))";
                         } else {
-                            ls := self(m, fnSymByName, fnIdx, lId, true);
+                            ls := em.emitExprOpt(fnIdx, lId, true);
                             res = "((float)((" + a0 + ").v[(" + ls + ") & 3]))";
                         }
                     }
                 }
                 .SimdExtractI32 or .SimdExtractLane {
                     if e.argCount >= 2 {
-                        a0 := self(m, fnSymByName, fnIdx, m.childIds[e.argStart], true);
+                        a0 := em.emitExprOpt(fnIdx, m.childIds[e.argStart], true);
                         lId := m.childIds[e.argStart + 1];
                         lIdx := if lId >= 0 and m.exprs[lId].kind == .IntConst { m.exprs[lId].intVal % 4 } else { 0 };
                         res = "((int64_t)((" + a0 + ").v[" + lIdx.toText() + "]))";
@@ -817,18 +851,18 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                         calleeLoc := m.locals[m.fns[calleeIdx].localStart + ai];
                         pTy := calleeLoc.typeId;
                         if cTypeName(m, ae.typeId) == cTypeName(m, pTy) and not (calleeLoc.isMut and cExprRootIsConstPtrParam(m, fnIdx, aId)) {
-                            mut args.pushBack("(&" + self(m, fnSymByName, fnIdx, aId, true) + ")");
+                            mut args.pushBack("(&" + em.emitExprOpt(fnIdx, aId, true) + ")");
                         } else {
-                            argS := self(m, fnSymByName, fnIdx, aId, true);
+                            argS := em.emitExprOpt(fnIdx, aId, true);
                             mut args.pushBack("(&((" + cTypeName(m, pTy) + "[1]){ " + argS + " }[0]))");
                         }
                     } else {
                         pTy := m.locals[m.fns[calleeIdx].localStart + ai].typeId;
-                        argS := self(m, fnSymByName, fnIdx, aId, true);
+                        argS := em.emitExprOpt(fnIdx, aId, true);
                         mut args.pushBack("(&((" + cTypeName(m, pTy) + "[1]){ " + argS + " }[0]))");
                     }
                 } else {
-                    mut args.pushBack(self(m, fnSymByName, fnIdx, aId, true));
+                    mut args.pushBack(em.emitExprOpt(fnIdx, aId, true));
                 }
                 ai += 1;
             }
@@ -837,11 +871,11 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
         }
         .AddrOf {
             sym := if fnSymByName.has(e.strVal) { fnSymByName[e.strVal] } else { "lt_fn_" + sanitizeIdent(e.strVal) };
-            envS := if e.lhsId >= 0 { "(void *)(" + self(m, fnSymByName, fnIdx, e.lhsId, true) + ")" } else { "NULL" };
+            envS := if e.lhsId >= 0 { "(void *)(" + em.emitExprOpt(fnIdx, e.lhsId, true) + ")" } else { "NULL" };
             res = "lt_make_closure((lt_any_fn_t)" + sym + ", " + envS + ")";
         }
         .IndirectCall {
-            clsS := self(m, fnSymByName, fnIdx, e.lhsId, true);
+            clsS := em.emitExprOpt(fnIdx, e.lhsId, true);
             retS := cTypeName(m, e.typeId);
             mut pTyStrs: List<String> = ["void *"];
             mut argStrs: List<String> = ["lt_cls_pool[" + clsS + "].env"];
@@ -849,7 +883,7 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
             loop ai < e.argCount {
                 aId := m.childIds[e.argStart + ai];
                 mut pTyStrs.pushBack(cTypeName(m, m.exprs[aId].typeId));
-                mut argStrs.pushBack(self(m, fnSymByName, fnIdx, aId, true));
+                mut argStrs.pushBack(em.emitExprOpt(fnIdx, aId, true));
                 ai += 1;
             }
             res = "((" + retS + " (*)(" + pTyStrs.join(", ") + "))lt_cls_pool[" + clsS + "].fn)(" + argStrs.join(", ") + ")";
@@ -860,7 +894,7 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                 mut eArgs: List<String> = [];
                 var ei := 0;
                 loop ei < e.argCount {
-                    mut eArgs.pushBack(self(m, fnSymByName, fnIdx, m.childIds[e.argStart + ei], true));
+                    mut eArgs.pushBack(em.emitExprOpt(fnIdx, m.childIds[e.argStart + ei], true));
                     ei += 1;
                 }
                 res = "lt_new_env_" + e.typeId.toText() + "(" + eArgs.join(", ") + ")";
@@ -870,7 +904,7 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                 var fi := 0;
                 loop fi < td.fieldCount {
                     fld := m.fields[td.fieldStart + fi];
-                    valS := if fi < e.argCount { self(m, fnSymByName, fnIdx, m.childIds[e.argStart + fi], true) } else { cZeroInitForType(m, fld.typeId) };
+                    valS := if fi < e.argCount { em.emitExprOpt(fnIdx, m.childIds[e.argStart + fi], true) } else { cZeroInitForType(m, fld.typeId) };
                     mut inits.pushBack("." + sanitizeIdent(fld.name) + " = " + valS);
                     fi += 1;
                 }
@@ -883,14 +917,14 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
             if e.lhsId >= 0 and e.lhsId < m.exprs.length() and m.exprs[e.lhsId].kind == .LocalGet and cLocalIsPtrParam(m, fnIdx, m.exprs[e.lhsId].strVal) {
                 res = "(" + cLocalIdent(m.exprs[e.lhsId].strVal) + "->" + sanitizeIdent(e.strVal) + ")";
             } else {
-                recv := self(m, fnSymByName, fnIdx, e.lhsId, true);
+                recv := em.emitExprOpt(fnIdx, e.lhsId, true);
                 opSep := if cIsEnvPtrType(m, m.exprs[e.lhsId].typeId) { "->" } else { "." };
                 res = "(" + recv + opSep + sanitizeIdent(e.strVal) + ")";
             }
         }
         .Cast or .BitCast {
             dstS := cTypeName(m, e.typeId);
-            lhsS := self(m, fnSymByName, fnIdx, e.lhsId, true);
+            lhsS := em.emitExprOpt(fnIdx, e.lhsId, true);
             if dstS == "void" {
                 res = "((void)(" + lhsS + "))";
             } else {
@@ -926,7 +960,7 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
                     var fi := 0;
                     loop fi < td.fieldCount {
                         fld := m.fields[td.fieldStart + fi];
-                        valS := if fi < e.argCount { self(m, fnSymByName, fnIdx, m.childIds[e.argStart + fi], true) } else { cZeroInitForType(m, fld.typeId) };
+                        valS := if fi < e.argCount { em.emitExprOpt(fnIdx, m.childIds[e.argStart + fi], true) } else { cZeroInitForType(m, fld.typeId) };
                         mut inits.pushBack("." + sanitizeIdent(fld.name) + " = " + valS);
                         fi += 1;
                     }
@@ -943,8 +977,8 @@ emitCExprOpt := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: 
     res
 };
 
-emitCExpr := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: Int, exprId: Int): String {
-    emitCExprOpt(m, fnSymByName, fnIdx, exprId, true)
+C11Emitter.emitExpr := fn(em: Self, fnIdx: Int, exprId: Int): String {
+    em.emitExprOpt(fnIdx, exprId, true)
 };
 
 cLocalTypeId := fn(m: lmir.LmirModule, fnIdx: Int, nm: String): Int {
@@ -982,7 +1016,8 @@ cExprIsVoid := fn(m: lmir.LmirModule, exprId: Int): Bool {
     cTypeName(m, m.exprs[exprId].typeId) == "void"
 };
 
-emitCBlockStmts := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnIdx: Int, retTypeId: Int, b: mut tb.TextBuilder, blkId: Int, indent: String): Unit {
+C11Emitter.emitBlockStmts := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.TextBuilder, blkId: Int, indent: String): Unit {
+    m := em.m;
     if blkId < 0 or blkId >= m.blocks.length() { return; }
     blk := m.blocks[blkId];
     var i := 0;
@@ -998,11 +1033,11 @@ emitCBlockStmts := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnId
                     targetTy := if isGlb { cGlobalTypeId(m, s.strVal) } else { locTy };
                     if cTypeName(m, targetTy) == "void" {
                         if cExprIsVoid(m, s.exprId) {
-                            mut b.append(emitCExpr(m, fnSymByName, fnIdx, s.exprId));
+                            mut b.append(em.emitExpr(fnIdx, s.exprId));
                             mut b.append(";\n");
                         } else {
                             mut b.append("(void)(");
-                            mut b.append(emitCExpr(m, fnSymByName, fnIdx, s.exprId));
+                            mut b.append(em.emitExpr(fnIdx, s.exprId));
                             mut b.append(");\n");
                         }
                     } else {
@@ -1016,7 +1051,7 @@ emitCBlockStmts := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnId
                             mut b.append(cLocalIdent(s.strVal));
                         }
                         mut b.append(" = ");
-                        mut b.append(emitCExpr(m, fnSymByName, fnIdx, s.exprId));
+                        mut b.append(em.emitExpr(fnIdx, s.exprId));
                         mut b.append(";\n");
                     }
                 }
@@ -1028,13 +1063,13 @@ emitCBlockStmts := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnId
                         mut b.append(cLocalIdent(m.exprs[s.targetId].strVal));
                         mut b.append("->");
                     } else {
-                        mut b.append(emitCExpr(m, fnSymByName, fnIdx, s.targetId));
+                        mut b.append(em.emitExpr(fnIdx, s.targetId));
                         opSep := if cIsEnvPtrType(m, m.exprs[s.targetId].typeId) { "->" } else { "." };
                         mut b.append(opSep);
                     }
                     mut b.append(sanitizeIdent(s.strVal));
                     mut b.append(" = ");
-                    mut b.append(emitCExpr(m, fnSymByName, fnIdx, s.exprId));
+                    mut b.append(em.emitExpr(fnIdx, s.exprId));
                     mut b.append(";\n");
                 }
             }
@@ -1042,11 +1077,11 @@ emitCBlockStmts := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnId
                 if s.exprId >= 0 {
                     mut b.append(indent);
                     if cExprIsVoid(m, s.exprId) {
-                        mut b.append(emitCExpr(m, fnSymByName, fnIdx, s.exprId));
+                        mut b.append(em.emitExpr(fnIdx, s.exprId));
                         mut b.append(";\n");
                     } else {
                         mut b.append("(void)(");
-                        mut b.append(emitCExpr(m, fnSymByName, fnIdx, s.exprId));
+                        mut b.append(em.emitExpr(fnIdx, s.exprId));
                         mut b.append(");\n");
                     }
                 }
@@ -1054,20 +1089,20 @@ emitCBlockStmts := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnId
             .Block {
                 mut b.append(indent);
                 mut b.append("{\n");
-                self(m, fnSymByName, fnIdx, retTypeId, mut b, s.bodyBlockId, indent + "    ");
+                em.emitBlockStmts(fnIdx, retTypeId, mut b, s.bodyBlockId, indent + "    ");
                 mut b.append(indent);
                 mut b.append("}\n");
             }
             .If {
                 mut b.append(indent);
                 mut b.append("if (");
-                mut b.append(emitCExprOpt(m, fnSymByName, fnIdx, s.condId, false));
+                mut b.append(em.emitExprOpt(fnIdx, s.condId, false));
                 mut b.append(") {\n");
-                self(m, fnSymByName, fnIdx, retTypeId, mut b, s.thenBlockId, indent + "    ");
+                em.emitBlockStmts(fnIdx, retTypeId, mut b, s.thenBlockId, indent + "    ");
                 if s.elseBlockId >= 0 {
                     mut b.append(indent);
                     mut b.append("} else {\n");
-                    self(m, fnSymByName, fnIdx, retTypeId, mut b, s.elseBlockId, indent + "    ");
+                    em.emitBlockStmts(fnIdx, retTypeId, mut b, s.elseBlockId, indent + "    ");
                 }
                 mut b.append(indent);
                 mut b.append("}\n");
@@ -1078,10 +1113,10 @@ emitCBlockStmts := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnId
                 if s.condId >= 0 {
                     mut b.append(indent);
                     mut b.append("    if (!(");
-                    mut b.append(emitCExpr(m, fnSymByName, fnIdx, s.condId));
+                    mut b.append(em.emitExpr(fnIdx, s.condId));
                     mut b.append(")) { break; }\n");
                 }
-                self(m, fnSymByName, fnIdx, retTypeId, mut b, s.bodyBlockId, indent + "    ");
+                em.emitBlockStmts(fnIdx, retTypeId, mut b, s.bodyBlockId, indent + "    ");
                 mut b.append(indent);
                 mut b.append("}\n");
             }
@@ -1097,7 +1132,7 @@ emitCBlockStmts := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnId
                 mut b.append(indent);
                 if retTypeId =!= 0 and s.exprId >= 0 {
                     mut b.append("return ");
-                    mut b.append(emitCExpr(m, fnSymByName, fnIdx, s.exprId));
+                    mut b.append(em.emitExpr(fnIdx, s.exprId));
                     mut b.append(";\n");
                 } else {
                     mut b.append("return;\n");
@@ -1130,13 +1165,13 @@ emitCBlockStmts := fn(m: lmir.LmirModule, fnSymByName: Map<String, String>, fnId
             .RecoverBlock {
                 mut b.append(indent);
                 mut b.append("lt_panicking = 0;\n");
-                self(m, fnSymByName, fnIdx, retTypeId, mut b, s.bodyBlockId, indent);
+                em.emitBlockStmts(fnIdx, retTypeId, mut b, s.bodyBlockId, indent);
                 if s.elseBlockId >= 0 {
                     mut b.append(indent);
                     mut b.append("if (lt_panicking) {\n");
                     mut b.append(indent);
                     mut b.append("    lt_panicking = 0;\n");
-                    self(m, fnSymByName, fnIdx, retTypeId, mut b, s.elseBlockId, indent + "    ");
+                    em.emitBlockStmts(fnIdx, retTypeId, mut b, s.elseBlockId, indent + "    ");
                     mut b.append(indent);
                     mut b.append("}\n");
                 }
@@ -1632,12 +1667,15 @@ emitCSha256Host := fn(b: mut tb.TextBuilder, withPosixFile: Bool): Unit {
     }
 };
 
-/** Emits strict freestanding `-std=c11 -Wall -Wextra -Werror` C source (plus matching `.h` header) from `m`. */
-pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
+/** Emits strict freestanding `-std=c11 -Wall -Wextra -Werror` C source (plus matching `.h` header). */
+pub C11Emitter.emit := fn(em: Self): CEmitResult {
+    m := em.m;
+    fnSymByName := em.fnSymByName;
+    libraryMode := em.libraryMode;
     if not m.ok {
         return CEmitResult { ok = false, error = m.error, code = "", header = "" };
     }
-    hdr := emitCHeader(m);
+    hdr := em.emitHeader();
     var hasLiteHost := false;
     var needPosix := false;
     var needTime := false;
@@ -1693,7 +1731,7 @@ pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
         }
     }
     mut b.append("\n");
-    emitCTypeDefs(m, mut b);
+    em.emitTypeDefs(mut b);
 
     mut b.append("static int32_t lt_panicking LT_UNUSED = 0;\n");
     if hasLiteHost {
@@ -1788,13 +1826,6 @@ pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
         envTi += 1;
     }
 
-    mut fnSymByName: Map<String, String> = [];
-    loop m.fns as f {
-        if not f.isIntrinsic {
-            mut fnSymByName.set(f.name, cFnSymbol(f));
-        }
-    }
-
     /* Emit global constants & variables */
     loop m.globals as g {
         if not g.isIntrinsic and cTypeName(m, g.typeId) =!= "void" {
@@ -1813,7 +1844,7 @@ pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
                     mut b.append(utfLen.toText());
                     mut b.append(")}");
                 } else {
-                    mut b.append(emitCExpr(m, fnSymByName, -1, g.initExprId));
+                    mut b.append(em.emitExpr(-1, g.initExprId));
                 }
             } else {
                 mut b.append(cZeroInitForType(m, g.typeId));
@@ -1826,7 +1857,7 @@ pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
     /* Forward declarations for all functions */
     loop m.fns as f {
         if not f.isIntrinsic and not (f.isExtern and f.externMod == "lite_host") {
-            emitFnSignature(m, f, mut b, false);
+            em.emitFnSignature(f, mut b, false);
             mut b.append(";\n");
         }
     }
@@ -2027,7 +2058,7 @@ pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
             continue;
         }
         if cFnSymbol(f) == "main" { hasCMain = true; }
-        emitFnSignature(m, f, mut b, false);
+        em.emitFnSignature(f, mut b, false);
         mut b.append(" {\n");
 
         var pi := 0;
@@ -2059,7 +2090,7 @@ pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
         }
 
         if f.bodyBlockId >= 0 {
-            emitCBlockStmts(m, fnSymByName, fnIdx, f.retTypeId, mut b, f.bodyBlockId, "    ");
+            em.emitBlockStmts(fnIdx, f.retTypeId, mut b, f.bodyBlockId, "    ");
         }
         mut b.append("}\n\n");
         fnIdx += 1;
@@ -2074,4 +2105,9 @@ pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
     }
 
     CEmitResult { ok = true, error = "", code = b.build(), header = hdr }
+};
+
+/** Emits strict freestanding `-std=c11 -Wall -Wextra -Werror` C source (plus matching `.h` header) from `m`. */
+pub emitC := fn(m: lmir.LmirModule, libraryMode: Bool): CEmitResult {
+    newC11Emitter(m, libraryMode).emit()
 };

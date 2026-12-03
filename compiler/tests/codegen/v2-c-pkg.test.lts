@@ -265,4 +265,9 @@ runN := runProc(nestedMainBin, [], wsDir);
 test.checkInt("run nested_arena C (" + runN.stderr + ")", 0, runN.status);
 test.checkText("nested_arena C mutated scalar & list fields in-place", "122341", runN.stdout.trim());
 
+/* Step 0.6b: C11Emitter pass-receiver API check */
+cEm := v2EmitC.newC11Emitter(lmN, true).emit();
+test.check("C11Emitter.emit ok: " + cEm.error, cEm.ok);
+test.checkText("C11Emitter.emit matches emitC", cN.code, cEm.code);
+
 _rm := fs.remove(wsDir);

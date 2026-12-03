@@ -447,4 +447,13 @@ test.check("repo root found", root =!= "");
     var mut ps0 := v2Parse.newParser(ast0);
     mut ps0.parseModule();
     test.check("Parser.parseModule parsed 2 topDecls", ps0.m.ok and ps0.m.topDecls.length() == 2);
+
+    /* Step 0.6b: TypeChecker pass-receiver API checks */
+    var mut tc := v2Check.newTypeChecker(root);
+    tcRes := mut tc.checkProject("lib/lite/compiler/v2/lsp.lt", v2Check.CheckMode.ActiveAll);
+    test.check("TypeChecker.checkProject ok: " + tcRes.error, tcRes.ok);
+    tcSym := mut tc.lookupLocalModuleSymbol("lib/lite/compiler/v2/lsp.lt", "LspCompletionKind");
+    test.check("TypeChecker.lookupLocalModuleSymbol ok", tcSym.found and tcSym.kind == v2Check.SymbolKind.Decl);
+    tcTy := mut tc.ensureDeclResolved("lib/lite/compiler/v2/lsp.lt", tcSym.targetDeclId, true);
+    test.check("TypeChecker.formatType returns enum name", tc.formatType(tcTy).contains("LspCompletionKind"));
 }

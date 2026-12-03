@@ -402,7 +402,7 @@ DataEntry := record {
     byteLen: Int;
 };
 
-WasmModuleCtx := record {
+pub WasmEmitter := record {
     sigs: List<WasmFuncSig>;
     sigIdByKey: Map<String, WasmTypeId>;
     imports: List<WasmImportEntry>;
@@ -418,6 +418,40 @@ WasmModuleCtx := record {
     dataBytes: List<Int>;
     staticBase: Int;
     stackTop: Int;
+};
+
+/** Creates a clean `WasmEmitter` instance with initialized section/data arenas. */
+pub newWasmEmitter := fn(): WasmEmitter {
+    emptySigs: List<WasmFuncSig> = [];
+    emptySigMap: Map<String, WasmTypeId> = [];
+    emptyImports: List<WasmImportEntry> = [];
+    emptyDefs: List<WasmDefFnEntry> = [];
+    emptyFnIdx: Map<String, WasmFnId> = [];
+    emptyFnLmirIdx: Map<String, lmir.LmirFnId> = [];
+    emptyGlbIdx: Map<String, Int> = [];
+    emptyGlbTys: List<WasmValType> = [.I32, .I32, .I32];
+    emptyGlbInits: List<Int> = [65536, 65536, 0];
+    emptyGlbFInits: List<String> = ["0.0", "0.0", "0.0"];
+    emptyDataEnts: List<DataEntry> = [];
+    emptyDataMap: Map<String, Int> = [];
+    emptyDataBytes: List<Int> = [];
+    WasmEmitter {
+        sigs = emptySigs,
+        sigIdByKey = emptySigMap,
+        imports = emptyImports,
+        defs = emptyDefs,
+        fnWasmIdByName = emptyFnIdx,
+        fnLmirIdByName = emptyFnLmirIdx,
+        globalIdByName = emptyGlbIdx,
+        globalTypes = emptyGlbTys,
+        globalInitConsts = emptyGlbInits,
+        globalFloatInits = emptyGlbFInits,
+        dataEntries = emptyDataEnts,
+        dataIdxByStr = emptyDataMap,
+        dataBytes = emptyDataBytes,
+        staticBase = 1024,
+        stackTop = 65536
+    }
 };
 
 WasmEmitFnState := record {
@@ -686,7 +720,7 @@ sigKey := fn(params: List<WasmValType>, results: List<WasmValType>): String {
     p.join(",") + "->" + r.join(",")
 };
 
-internSig := fn(ctx: mut WasmModuleCtx, params: List<WasmValType>, results: List<WasmValType>): WasmTypeId {
+WasmEmitter.internSig := fn(ctx: mut Self, params: List<WasmValType>, results: List<WasmValType>): WasmTypeId {
     k := sigKey(params, results);
     if ctx.sigIdByKey.has(k) {
         return ctx.sigIdByKey[k];
@@ -697,7 +731,7 @@ internSig := fn(ctx: mut WasmModuleCtx, params: List<WasmValType>, results: List
     id
 };
 
-internDataString := fn(ctx: mut WasmModuleCtx, s: String): DataEntry {
+WasmEmitter.internDataString := fn(ctx: mut Self, s: String): DataEntry {
     if ctx.dataIdxByStr.has(s) {
         return ctx.dataEntries[ctx.dataIdxByStr[s]];
     }
@@ -723,11 +757,11 @@ internDataString := fn(ctx: mut WasmModuleCtx, s: String): DataEntry {
    Module Signature, Import, Export & Data Pre-Collection
    ========================================================================= */
 
-collectExprStrings := fn(ctx: mut WasmModuleCtx, m: lmir.LmirModule, exprId: Int): Unit {
+WasmEmitter.collectExprStrings := fn(ctx: mut Self, m: lmir.LmirModule, exprId: Int): Unit {
     if exprId < 0 or exprId >= m.exprs.length() { return; }
     e := m.exprs[exprId];
     if e.kind == .StringConst {
-        _d := internDataString(mut ctx, e.strVal);
+        _d := mut ctx.internDataString(e.strVal);
     } else if e.kind == .IndirectCall {
         mut pTys: List<WasmValType> = [.I32];
         var ai := 0;
@@ -737,47 +771,15 @@ collectExprStrings := fn(ctx: mut WasmModuleCtx, m: lmir.LmirModule, exprId: Int
             ai += 1;
         }
         rTys := valTypesForLmirType(m, e.typeId);
-        _s := internSig(mut ctx, pTys, rTys);
+        _s := mut ctx.internSig(pTys, rTys);
     }
 };
 
-prepareModuleCtx := fn(m: lmir.LmirModule): WasmModuleCtx {
-    emptySigs: List<WasmFuncSig> = [];
-    emptySigMap: Map<String, WasmTypeId> = [];
-    emptyImports: List<WasmImportEntry> = [];
-    emptyDefs: List<WasmDefFnEntry> = [];
-    emptyFnIdx: Map<String, WasmFnId> = [];
-    emptyFnLmirIdx: Map<String, lmir.LmirFnId> = [];
-    emptyGlbIdx: Map<String, Int> = [];
-    emptyGlbTys: List<WasmValType> = [.I32, .I32, .I32];
-    emptyGlbInits: List<Int> = [65536, 65536, 0];
-    emptyGlbFInits: List<String> = ["0.0", "0.0", "0.0"];
-    emptyDataEnts: List<DataEntry> = [];
-    emptyDataMap: Map<String, Int> = [];
-    emptyDataBytes: List<Int> = [];
-
-    var mut ctx := WasmModuleCtx {
-        sigs = emptySigs,
-        sigIdByKey = emptySigMap,
-        imports = emptyImports,
-        defs = emptyDefs,
-        fnWasmIdByName = emptyFnIdx,
-        fnLmirIdByName = emptyFnLmirIdx,
-        globalIdByName = emptyGlbIdx,
-        globalTypes = emptyGlbTys,
-        globalInitConsts = emptyGlbInits,
-        globalFloatInits = emptyGlbFInits,
-        dataEntries = emptyDataEnts,
-        dataIdxByStr = emptyDataMap,
-        dataBytes = emptyDataBytes,
-        staticBase = 1024,
-        stackTop = 65536
-    };
-
+WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
     /* Pre-intern all StringConst values cleanly so static data segment layout is finalized before codegen */
     var ei := 0;
     loop ei < m.exprs.length() {
-        collectExprStrings(mut ctx, m, ei);
+        mut ctx.collectExprStrings(m, ei);
         ei += 1;
     }
 
@@ -807,7 +809,7 @@ prepareModuleCtx := fn(m: lmir.LmirModule): WasmModuleCtx {
             if g.initExprId >= 0 and g.initExprId < m.exprs.length() {
                 ie := m.exprs[g.initExprId];
                 if ie.kind == .StringConst {
-                    de := internDataString(mut ctx, ie.strVal);
+                    de := mut ctx.internDataString(ie.strVal);
                     initPtr = de.ptr;
                     initLen = de.byteLen;
                 }
@@ -853,7 +855,7 @@ prepareModuleCtx := fn(m: lmir.LmirModule): WasmModuleCtx {
                     fldNm = "list_i32_" + rest.slice(us + 1, rest.length());
                 }
             }
-            tId := internSig(mut ctx, pTys, rTys);
+            tId := mut ctx.internSig(pTys, rTys);
             mut ctx.imports.pushBack(WasmImportEntry {
                 modName = modNm, fieldName = fldNm, lmirFnId = fi, typeId = tId, wasmFnId = nextWasmId
             });
@@ -865,7 +867,7 @@ prepareModuleCtx := fn(m: lmir.LmirModule): WasmModuleCtx {
     }
 
     /* 2. Builtin Tier 1-3 ABI memory allocator helpers (__lite_alloc / __lite_free) */
-    allocSig := internSig(mut ctx, [.I32], [.I32]);
+    allocSig := mut ctx.internSig([.I32], [.I32]);
     mut ctx.defs.pushBack(WasmDefFnEntry {
         kindTag = 1, name = FN_ALLOC, lmirFnId = lmir.NO_LMIR_FN_ID, typeId = allocSig,
         wasmFnId = nextWasmId, isExport = true, exportName = FN_ALLOC
@@ -874,7 +876,7 @@ prepareModuleCtx := fn(m: lmir.LmirModule): WasmModuleCtx {
     nextWasmId += 1;
 
     emptyVoidRes: List<WasmValType> = [];
-    freeSig := internSig(mut ctx, [.I32], emptyVoidRes);
+    freeSig := mut ctx.internSig([.I32], emptyVoidRes);
     mut ctx.defs.pushBack(WasmDefFnEntry {
         kindTag = 2, name = FN_FREE, lmirFnId = lmir.NO_LMIR_FN_ID, typeId = freeSig,
         wasmFnId = nextWasmId, isExport = true, exportName = FN_FREE
@@ -894,7 +896,7 @@ prepareModuleCtx := fn(m: lmir.LmirModule): WasmModuleCtx {
                 pi += 1;
             }
             rTys := valTypesForLmirType(m, f.retTypeId);
-            tId := internSig(mut ctx, pTys, rTys);
+            tId := mut ctx.internSig(pTys, rTys);
             exp := f.isExport or f.name == "main" or f.name == "$main";
             expNm := if f.exportName =!= "" { f.exportName } else if f.name == "$main" { "_start" } else { f.name };
             mut ctx.defs.pushBack(WasmDefFnEntry {
@@ -907,8 +909,6 @@ prepareModuleCtx := fn(m: lmir.LmirModule): WasmModuleCtx {
         }
         fi += 1;
     }
-
-    ctx
 };
 
 /* =========================================================================
@@ -1211,7 +1211,7 @@ emitNumericBinaryOp := fn(st: mut WasmEmitFnState, code: mut List<Int>, op: lmir
     };
 };
 
-emitExpr := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int): Unit {
+emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, exprId: Int): Unit {
     if exprId < 0 or exprId >= m.exprs.length() { return; }
     e := m.exprs[exprId];
 
@@ -2172,7 +2172,7 @@ emitExpr := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, st: mut WasmEmitFnState, 
 };
 
 /** Emits statements inside an LMIR `LmirBlock`. */
-emitBlockStmts := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, blkId: Int): Unit {
+emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, code: mut List<Int>, blkId: Int): Unit {
     if blkId < 0 or blkId >= m.blocks.length() { return; }
     blk := m.blocks[blkId];
     var i := 0;
@@ -2465,7 +2465,7 @@ encodeAllocBody := fn(): List<Int> {
 };
 
 /** Encodes a single defined LMIR function body as a WASM Code section entry. */
-encodeLmirFnBody := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, def: WasmDefFnEntry, errs: mut List<String>): List<Int> {
+WasmEmitter.encodeFnBody := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntry, errs: mut List<String>): List<Int> {
     if def.kindTag == 1 { return encodeAllocBody(); }
     if def.kindTag == 2 {
         mut fb: List<Int> = [];
@@ -2570,7 +2570,7 @@ encodeLmirFnBody := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, def: WasmDefFnEnt
    WebAssembly Text (`--emit wat`) Pretty Formatter
    ========================================================================= */
 
-formatWatFromCtx := fn(ctx: WasmModuleCtx, m: lmir.LmirModule): String {
+pub WasmEmitter.formatWat := fn(ctx: Self, m: lmir.LmirModule): String {
     mut b: tb.TextBuilder;
     mut b.append("(module\n");
     var si := 0;
@@ -2668,14 +2668,14 @@ formatWatFromCtx := fn(ctx: WasmModuleCtx, m: lmir.LmirModule): String {
    ========================================================================= */
 
 /** Emits a complete, valid WebAssembly `.wasm` binary (and matching `.wat` text) directly from `m`. */
-pub emitWasm := fn(m: lmir.LmirModule): WasmEmitResult {
+pub WasmEmitter.emit := fn(ctx: mut Self, m: lmir.LmirModule): WasmEmitResult {
     emptyBytes: List<Int> = [];
     emptyExps: List<String> = [];
     if not m.ok {
         return WasmEmitResult { ok = false, error = m.error, bytes = emptyBytes, wat = "", exportNames = emptyExps };
     }
 
-    ctx := prepareModuleCtx(m);
+    mut ctx.prepare(m);
     mut out: List<Int> = [0, 97, 115, 109, 1, 0, 0, 0]; /* \0asm v1 */
 
     /* Section 1: Type */
@@ -2797,7 +2797,7 @@ pub emitWasm := fn(m: lmir.LmirModule): WasmEmitResult {
     mut secCode: List<Int> = [];
     pushU32Leb(mut secCode, ctx.defs.length());
     loop ctx.defs as def {
-        body := encodeLmirFnBody(ctx, m, def, mut fnErrors);
+        body := ctx.encodeFnBody(m, def, mut fnErrors);
         pushU32Leb(mut secCode, body.length());
         appendBytes(mut secCode, body);
     }
@@ -2818,13 +2818,20 @@ pub emitWasm := fn(m: lmir.LmirModule): WasmEmitResult {
         pushSection(mut out, 11, secData);
     }
 
-    watText := formatWatFromCtx(ctx, m);
+    watText := ctx.formatWat(m);
     WasmEmitResult { ok = true, error = "", bytes = out, wat = watText, exportNames = expNames }
+};
+
+/** Emits a complete, valid WebAssembly `.wasm` binary (and matching `.wat` text) directly from `m`. */
+pub emitWasm := fn(m: lmir.LmirModule): WasmEmitResult {
+    var mut em := newWasmEmitter();
+    mut em.emit(m)
 };
 
 /** Emits human-readable WebAssembly Text (`.wat`) from `m` (`--emit wat`). */
 pub emitWat := fn(m: lmir.LmirModule): String {
     if not m.ok { return ";; ERROR: " + m.error + "\n"; }
-    ctx := prepareModuleCtx(m);
-    formatWatFromCtx(ctx, m)
+    var mut em := newWasmEmitter();
+    mut em.prepare(m);
+    em.formatWat(m)
 };
