@@ -1,0 +1,186 @@
+/** Stage R1 verification: freestanding lt_mem*, 16-byte SSO lt_str, 64-bit SWAR UTF-8, 256-slot cache, and 3-way C11/WASM/LiteVM parity. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+time := import "core/time";
+project := import "../../../tools/src/internal/project";
+check := import "../../../lib/lite/compiler/check";
+lower := import "../../../lib/lite/compiler/lower";
+emitWasm := import "../../../lib/lite/compiler/emit-wasm";
+emitC := import "../../../lib/lite/compiler/emit-c";
+litevm := import "../../../lib/lite/compiler/lvm";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+nodeBin := project.nodeExecPath();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+
+runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
+    tmpRes := fs.makeTempDir("lite-sso-p-");
+    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+    outPath := path.join(tmpRes.path, "out");
+    errPath := path.join(tmpRes.path, "err");
+    res := proc.runBytes(exe, args, cwd, [], 60000, [], outPath, errPath);
+    test.check("runProc error: " + res.error, res.error == "");
+    outText := fs.readText(outPath).text;
+    errText := fs.readText(errPath).text;
+    _rm := fs.remove(tmpRes.path);
+    (status = res.status, stdout = outText, stderr = errText)
+};
+
+wsRes := fs.makeTempDir("lite-sso-utf8-");
+test.check("makeTempDir ws: " + wsRes.error, wsRes.ok);
+wsDir := wsRes.path;
+
+rtJs := path.join(wsDir, "wasm-runtime.mjs");
+wasmRunnerJs := path.join(wsDir, "run-wasm.mjs");
+test.check("write run-wasm.mjs", fs.writeText(wasmRunnerJs, [
+    "import fs from 'node:fs';",
+    "import path from 'node:path';",
+    "import { pathToFileURL } from 'node:url';",
+    "const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
+    "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
+    "fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
+    "const rt = await import(pathToFileURL(rtOutPath).href);",
+    "const bytes = fs.readFileSync(wasmPath);",
+    "if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
+    "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
+    "if (!res.ok) { console.error(res.error); process.exit(1); }",
+    "process.stdout.write(res.stdout);",
+    ""
+].join("\n")).ok);
+
+/* 1. SSO boundaries, SWAR UTF-8 boundaries, indexOf, cursor walks, slice clamping, compare — 3-way C11/WASM/LiteVM parity */
+appPath := path.join(wsDir, "sso_app.lts");
+appSrc := [
+    "io := import \"core/io\";",
+    "/* SSO boundaries: 0, 1, 13, 14, 15, 16, 63, 64 bytes */",
+    "s0 := \"\";",
+    "s1 := \"a\";",
+    "s13 := \"1234567890123\";",
+    "s14 := \"12345678901234\";",
+    "s15 := \"123456789012345\";",
+    "s16 := \"1234567890123456\";",
+    "s63 := \"abcdefghij\".repeat(6) + \"xyz\";",
+    "s64 := s63 + \"!\";",
+    "io.outputLine(s0.length(), s1.length(), s13.length(), s14.length(), s15.length(), s16.length(), s63.length(), s64.length());",
+    "io.outputLine(s14 == (s13 + \"4\"), s15 == (s14 + \"5\"), s14 =!= s15, s15.slice(0, 14) == s14);",
+    "/* Multi-byte UTF-8 straddling 8-byte SWAR boundaries: 2B Persian/Latin, 3B CJK, 4B emoji */",
+    "uSmall := \"سلام😀!\";",
+    "io.outputLine(uSmall.length(), uSmall.utf8Encode().length(), uSmall.at(0), uSmall.at(4), uSmall.at(5), uSmall.slice(1, 5));",
+    "uBig := \"1234567éسلام世界🚀abcdefgسلام世界🚀0123456789éسلام世界🚀abcdefg0123456789سلام世界🚀\";",
+    "io.outputLine(uBig.length(), uBig.at(7), uBig.at(8), uBig.at(12), uBig.at(14), uBig.at(uBig.length() - 1));",
+    "/* Forward and backward cursor walks across SWAR chunks */",
+    "var fwd := uBig.at(0) + uBig.at(14) + uBig.at(30) + uBig.at(44) + uBig.at(58);",
+    "var bwd := uBig.at(58) + uBig.at(44) + uBig.at(30) + uBig.at(14) + uBig.at(0);",
+    "io.outputLine(fwd, bwd);",
+    "/* Slice clamping and cp_len propagation */",
+    "sl1 := uBig.slice(7, 15);",
+    "sl2 := uBig.slice(-5, 9);",
+    "sl3 := uBig.slice(15, 10);",
+    "sl4 := uBig.slice(uBig.length() - 3, uBig.length() + 50);",
+    "io.outputLine(sl1, sl1.length(), sl2, sl2.length(), sl3.length(), sl4, sl4.length());",
+    "/* indexOf hits, misses, non-zero offsets, empty needle, repeated first bytes */",
+    "rep := \"aaaaabaaaaacaaaaad\" + \"🚀\" + \"aaaaabaaaaacaaaaad\";",
+    "io.outputLine(rep.indexOf(\"aaaab\", 0), rep.indexOf(\"aaaab\", 2), rep.indexOf(\"missing\", 0), rep.indexOf(\"\", 5), rep.indexOf(\"🚀\", 0), rep.contains(\"aaaac\"), rep.startsWith(\"aaaab\"), rep.startsWith(\"aaaaa\"), rep.endsWith(\"aaaad\"));",
+    "io.outputLine(uBig.indexOf(\"世界🚀\", 0), uBig.indexOf(\"世界🚀\", 15), uBig.indexOf(\"nope\", 0));",
+    "/* Compare ordering & helpers */",
+    "io.outputLine(\"abc\".compare(\"abd\"), \"abd\".compare(\"abc\"), \"abc\".compare(\"abc\"), \"12345678901234\".compare(\"123456789012345\"));",
+    "io.outputLine(\"  hi  \".trim(), \"AbC12345678901234\".toLower(), \"AbC12345678901234\".toUpper(), \"7\".padLeftWith(4, \"0\"), [\"a\", \"bb\", \"ccc\"].join(\"-\"));",
+    ""
+].join("\n");
+test.check("write sso_app.lts", fs.writeText(appPath, appSrc).ok);
+
+/* Compile & run C11 under strict -O2 -Wall -Wextra -Werror */
+var mut sessC := check.newCheckSession(root);
+lmC := lower.lowerProject(mut sessC, appPath, lower.native64Profile(), true);
+test.check("lower sso_app native64: " + lmC.error, lmC.ok);
+cRes := emitC.emitC(lmC, false);
+test.check("emitC sso_app ok", cRes.ok);
+test.check("emits 16-byte lt_str static assert", cRes.code.contains("_Static_assert(sizeof(lt_str) == 16"));
+test.check("emits 64-bit SWAR lt_utf8_count_cps", cRes.code.contains("lt_utf8_count_cps"));
+test.check("emits 256-entry lt_utf8_cache", cRes.code.contains("lt_utf8_cache[256]"));
+test.check("emits freestanding lt_memmem", cRes.code.contains("lt_memmem("));
+
+cFile := path.join(wsDir, "sso_app.c");
+cBin := path.join(wsDir, "sso_app");
+test.check("write sso_app.c", fs.writeText(cFile, cRes.code).ok);
+ccRes := runProc(ccBin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cFile, "-o", cBin, "-lm"], wsDir);
+test.checkInt("cc -O2 -Wall -Wextra -Werror sso_app.c: " + ccRes.stderr, 0, ccRes.status);
+cRun := runProc(cBin, [], wsDir);
+test.checkInt("run sso_app C11: " + cRun.stderr, 0, cRun.status);
+
+/* Compile & run Direct .wasm */
+var mut sessW := check.newCheckSession(root);
+lmW := lower.lowerProject(mut sessW, appPath, lower.wasm32Profile(), true);
+test.check("lower sso_app wasm32: " + lmW.error, lmW.ok);
+wRes := emitWasm.emitWasm(lmW);
+test.check("emitWasm sso_app ok", wRes.ok);
+wFile := path.join(wsDir, "sso_app.wasm");
+test.check("write sso_app.wasm", fs.writeBytes(wFile, wRes.bytes).ok);
+wRun := runProc(nodeBin, [wasmRunnerJs, root, wFile, rtJs], wsDir);
+test.checkInt("run sso_app WASM: " + wRun.stderr, 0, wRun.status);
+test.checkText("C11 == WASM parity", cRun.stdout, wRun.stdout);
+
+/* Run LiteVM */
+prog := litevm.compileLmirToLvm(lmC);
+test.check("compileLmirToLvm sso_app ok", prog.ok);
+emptyBreaks: Set<Int>;
+lvmRun := litevm.runLvm(prog, "$main", [], 0, emptyBreaks);
+test.check("runLvm sso_app ok: " + lvmRun.error, lvmRun.ok);
+test.checkText("C11 == LiteVM parity", cRun.stdout, lvmRun.stdout);
+
+/* 2. Large-document + 10,000 tiny-slice interleaving test proving zero O(N^2) thrashing */
+perfPath := path.join(wsDir, "thrash_test.lts");
+perfSrc := [
+    "io := import \"core/io\";",
+    "chunk := \"<a href=\\\"/docs/guide#section\\\">سلام世界🚀 link text here</a>\\n\";",
+    "doc := chunk.repeat(4000);",
+    "var pos := 0;",
+    "var hits := 0;",
+    "var tinyCheck := 0;",
+    "loop hits < 2500 {",
+    "    idx := doc.indexOf(\"href=\\\"\", pos);",
+    "    if idx < 0 { break; }",
+    "    endQ := doc.indexOf(\"\\\"\", idx + 6);",
+    "    if endQ < 0 { break; }",
+    "    href := doc.slice(idx + 6, endQ);",
+    "    /* Interleave 4 tiny non-ASCII slices per link to stress cache eviction */",
+    "    t0 := (\"ا\" + href.slice(0, 6)).slice(0, 4);",
+    "    t1 := (\"ب\" + href.slice(1, 7)).slice(0, 4);",
+    "    t2 := (\"پ\" + href.slice(2, 8)).slice(0, 4);",
+    "    t3 := (\"ت\" + href.slice(3, 9)).slice(0, 4);",
+    "    tinyCheck += t0.length() + t1.length() + t2.length() + t3.length();",
+    "    pos = endQ + 1;",
+    "    hits += 1;",
+    "}",
+    "io.outputLine(hits, tinyCheck, doc.length());",
+    ""
+].join("\n");
+test.check("write thrash_test.lts", fs.writeText(perfPath, perfSrc).ok);
+
+var mut sessP := check.newCheckSession(root);
+lmP := lower.lowerProject(mut sessP, perfPath, lower.native64Profile(), true);
+test.check("lower thrash_test native64: " + lmP.error, lmP.ok);
+cPRes := emitC.emitC(lmP, false);
+test.check("emitC thrash_test ok", cPRes.ok);
+cPFile := path.join(wsDir, "thrash_test.c");
+cPBin := path.join(wsDir, "thrash_test");
+test.check("write thrash_test.c", fs.writeText(cPFile, cPRes.code).ok);
+ccP := runProc(ccBin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cPFile, "-o", cPBin, "-lm"], wsDir);
+test.checkInt("cc thrash_test.c: " + ccP.stderr, 0, ccP.status);
+t0Ns := time.monotonicNs();
+pRun := runProc(cPBin, [], wsDir);
+elapsedMs := (time.monotonicNs() - t0Ns) / 1000000;
+test.checkInt("run thrash_test: " + pRun.stderr, 0, pRun.status);
+test.checkText("thrash_test output", "2500 40000 228000\n", pRun.stdout);
+test.check("thrash_test finishes well under 1000ms (got " + elapsedMs.toText() + "ms)", elapsedMs < 1000);
+
+_rmWs := fs.remove(wsDir);
