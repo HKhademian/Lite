@@ -102,7 +102,7 @@ Complete the restoration of Step 0 of [`wasm-mir-plan.md`](lite://repo/compiler/
 - Store `List<Bool>` as compact `uint8_t` and `List<Int32>` as `int32_t` instead of aliasing `int64_t`.
 - Emit deterministic drop/copy helpers on container value structs so `Stage 1` ANF cleanup and `Stage 2` move elision reclaim memory with zero handle leaks.
 
-### Step R2.3 — Retire Magic `$drop`/`$copy` Hooks in Favor of Unified `#protected` Lifecycle Interfaces (`Init`, `Move`, `Copy`, `Drop`)
+### Step R2.3 — Unified `#protected` Lifecycle Interfaces (`Init`, `Move`, `Copy`, `Drop`) & First-Class `defer { ... }`
 - Replace compiler-magic `$drop` / `$copy` method names (the last remaining `$`-prefixed hooks after retiring `$getIndex`/`$setIndex`) with **four** unified compiler-recognized lifecycle interfaces in [`lib/type/ops.lt`](lite://repo/lib/type/ops.lt) using one orthogonal `#protected` rule (`#protected` on an `interface` = compiler-owned/sealed, cannot be custom-`impl`'d; `#protected` on a method = compiler-invoked only, cannot be called directly as `x.drop()` / `x.copy()`):
   - `pub Init := interface #protected {};` *(compiler-owned universal zero-init / field defaults; no custom user `impl`, usable as a `T: Type<Init>` bound)*
   - `pub Move := interface #protected {};` *(compiler-owned trivial bitwise relocation; no custom user `impl`, usable as a `T: Type<Move>` bound — cleanly future-proofing `#pinned` / non-movable primitives)*
@@ -113,13 +113,23 @@ Complete the restoration of Step 0 of [`wasm-mir-plan.md`](lite://repo/compiler/
   2. **Explicit `Drop`, no `Copy`** (`File`, `Socket`, `Texture`, `MutexGuard`, and any aggregate containing them): compiler `Init` & `Move`, **no `Copy` (move-only — statically rejects accidental copies)**, custom `Drop`.
   3. **Explicit `Drop`, explicit `Copy`** (`String`, `List<T>`, `Map<K, V>`, `Rc<T>`): compiler `Init` & `Move`, custom `Copy`, custom `Drop` (with `Stage 2` eliding last-use `Copy` + `Drop` into a zero-cost bitwise `Move`).
   4. **Implicit `Drop`, explicit `Copy`** (e.g., types assigning a fresh ID on copy without needing cleanup): compiler `Init` & `Move`, custom `Copy`, default/field-wise `Drop`.
+- **First-class `defer { ... }` / `defer expr;` unified on the same LIFO scope stack:**
+  - Formalize, typecheck, and document first-class `defer { ... }` / `defer expr;` (already parsed in [`parser.lt`](lite://repo/lib/lite/compiler/v2/parser.lt) and lowered on the same lexical scope cleanup stack as `Drop` in [`lower-types.lt`](lite://repo/lib/lite/compiler/v2/lower-types.lt)), compiling inline with **zero** heap closure allocation and exact interleaved LIFO execution order alongside `Drop.drop` and `finally` on normal exit, `return`, `break`, `continue`, `!` error propagation, and panic unwinding (eliminating any need for user-written `defer(callback)` `Drop` wrappers).
+- **Mandatory compiler enforcement (`check.lt`, `lower*.lt`, `C11`, `.wasm`, `LVM`):**
+  - Reject any user `impl T as Init` or `impl T as Move` (sealed `#protected` interfaces).
+  - Reject any direct user call to `x.drop()` or `x.copy()` (`#protected` methods).
+  - Reject implicit copy of any `Drop`-without-`Copy` type — and any `record`, `tuple`, `enum`, or `[T; N]` containing one (statically enforcing move-only unique ownership).
+  - Automatically synthesize structural `Copy` and reverse-field-order `Drop` on aggregates, and emit deterministic LIFO `Drop.drop` + `defer` cleanup on all exit paths across all 3 backends (`C11`, Direct `.wasm`, `LVM`).
+  - Resolve `T: Type<Init>`, `T: Type<Move>`, `T: Type<Copy>`, and `T: Type<Drop>` generic bounds.
 - Keep public `Cloneable` (explicit `.clone()`) and `Defaultable` (explicit `T.default()`) as ordinary non-magic user-callable interfaces in [`lib/type/ops.lt`](lite://repo/lib/type/ops.lt).
-- Update LMIR lowering, `v2-lmir.test.lts`, and `Stage 1`/`Stage 2` plan references accordingly.
+- **Mandatory language spec, handbook & verification updates:** Document `#protected`, `Init`/`Move`/`Copy`/`Drop`, the 4-case lifecycle matrix, and `defer { ... }` in owning reference/handbook docs (`docs/interfaces.md`, `docs/memory-and-performance.md`, `docs/control-flow.md`, `docs/decisions-and-open-questions.md`, handbook memory/control-flow chapters, and `language/verifications/`), and update `v2-lmir.test.lts` + `Stage 1`/`Stage 2` references.
 
 ### Gate R2
 - Zero stray `libc` calls in core emitted C11 outside `#if !defined(__wasm__)` OS edge hooks.
 - Memory/leak test on repeated temporary `List<T>` / `Map<K, V>` allocations confirms bounded RSS (no unbounded global pool growth).
-- `./bin/lite test --full` and `./bin/lite corpus-parity` pass cleanly.
+- Compile-time rejection suite verifies errors for custom `impl Init`/`Move`, direct `.drop()`/`.copy()` calls, and copying move-only `Drop` types (direct and wrapped in records/tuples/enums/arrays).
+- Cross-backend differential runtime suite (`C11`, Direct `.wasm`, `LVM`) verifies all 4 rows of the lifecycle matrix and exact interleaved LIFO `Drop.drop` + `defer { ... }` + `finally` ordering on normal exits, early returns, `!` propagation, and panic unwinding.
+- `./bin/lite test --full`, `./bin/lite corpus-parity`, `./bin/lite docs --check`, and `./bin/lite verify --all` pass cleanly with updated spec/handbook docs.
 
 ---
 
