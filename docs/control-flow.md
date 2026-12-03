@@ -204,6 +204,10 @@ Postfix outcome! supplies one outcome layer's success or forwards retained failu
 
 The [finally example](lite://doc/finally) records selected inner-to-outer cleanup during language-managed typed-panic propagation. The transfer implementation and hard-abort behavior remain open. Cleanup-failure precedence is selected, with aggregate representation and inspection still open. These rules do not require cleanup after a hard process abort.
 
+### Lexical `defer` cleanup
+
+First-class `defer { ... }` and `defer expr;` register inline cleanup actions on the current lexical scope's LIFO cleanup stack alongside `Drop.drop` and construct-level `finally`. Deferred actions execute in strict reverse registration order (interleaved with local `Drop` bindings in the same scope) on every scope exit: normal completion, early `return`, `break`, `continue`, `!` error propagation, and cooperative panic unwinding. `defer` compiles inline with zero heap closure allocation.
+
 ## Notes
 
 Exit payloads are checked against their target. An expression that exits does not need to supply a normal local value to surrounding expressions it never completes. An internal bottom/`Never` type can express that fact.

@@ -5,6 +5,15 @@ for current rules and the [verification cases](lite://repo/language/verification
 for evidence of compiler behavior. Entries below retain the decisions and
 expectations at their recorded checkpoints.
 
+## Unified `#intrinsic #protected` lifecycle interfaces and `defer`, 2026-12-03
+
+Selected and implemented across `LiteCheck`, `LiteMIR`, C11, Direct `.wasm`, and `LiteVM`:
+
+- Replaced legacy `$drop` / `$copy` magic methods with four standard lifecycle interfaces in [`lib/type/ops.lt`](lite://repo/lib/type/ops.lt): `Init` and `Move` (`interface #intrinsic #protected`), plus `Copy` and `Drop` (user-implementable interfaces whose `copy` / `drop` methods carry `#intrinsic #protected`).
+- Generalized `#intrinsic #protected` enforcement in `LiteCheck` to all declarations (forbidding user `impl` of any `#intrinsic #protected` interface and direct user calls to any `#intrinsic #protected` method/function).
+- Enforced move-only ownership for `Drop`-without-`Copy` types (and aggregates containing them) with flow-sensitive move tracking, synthesized structural `Copy` and reverse-field `Drop`, and resolved `Type<Init|Move|Copy|Drop>` bounds.
+- Formalized first-class `defer { ... }` / `defer expr;` on the same zero-allocation LIFO cleanup stack as `Drop` and `finally` across all normal and abrupt exits. See [Composition and interfaces](lite://doc/composition-and-interfaces), [Memory and performance](lite://doc/memory-and-performance), and [Control-flow exits](lite://doc/control-flow).
+
 ## Documentation reconciliation, 2026-11-26
 
 The current rules and pending design are linked here so the dated records

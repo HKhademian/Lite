@@ -425,6 +425,21 @@ Reversing a source requires reverse capability or explicit buffering. Inferring 
 
 Execution time, startup, compilation latency, binary size, allocations, peak memory, cleanup cost, and dispatch cost should have separate acceptance criteria. Comparisons need equivalent algorithms and equivalent safety contracts.
 
+## Unified lifecycle model (`Init`, `Move`, `Copy`, `Drop`) and `defer`
+
+Selected and implemented **2026-12-03** across `LiteCheck`, `LiteMIR`, C11, Direct `.wasm`, and `LiteVM`:
+
+| Row | `Drop` | `Copy` | Behavior |
+| --- | --- | --- | --- |
+| 1 | Implicit | Implicit | Plain POD / structural aggregates: compiler `Init`/`Move`, bitwise or field-wise `Copy`, no-op or reverse-field `Drop`. |
+| 2 | Explicit | None | Move-only resources (`File`, `Socket`, `MutexGuard`, and any aggregate containing one): copying is statically rejected; single-use move tracking suppresses double-drop on moved bindings. |
+| 3 | Explicit | Explicit | Owned value containers (`String`, `List<T>`, `Map<K, V>`, `Rc<T>`): custom `Copy` and custom `Drop` (adjacent last-use `Copy` + `Drop` elides to bitwise `Move`). |
+| 4 | Implicit | Explicit | Value types with custom `Copy` (e.g., fresh ID assignment) and default/field-wise `Drop`. |
+
+- **Compiler-only hooks:** `Init` and `Move` are `interface #intrinsic #protected` (no user `impl`), while `Copy.copy` and `Drop.drop` are `#intrinsic #protected` methods (no direct user calls). See [Composition and interfaces](lite://doc/composition-and-interfaces).
+- **Aggregate synthesis:** Records, tuples, enums, and fixed arrays automatically synthesize structural `Copy` (unless any field is move-only) and reverse-field-order `Drop` when any field needs cleanup.
+- **Unified LIFO scope cleanup:** `Drop.drop`, first-class `defer { ... }` / `defer expr;`, and `finally` share one lexical LIFO cleanup stack, compiled inline with zero heap closure allocation on normal exit, early `return`, `break`, `continue`, `!` error propagation, and cooperative panic unwinding.
+
 ## Related concepts and references
 
 - [Loops](lite://doc/loops), Loop accumulator, and [Tags](lite://doc/tags-and-contexts).

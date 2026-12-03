@@ -37,6 +37,10 @@ shadowRead := do {
 io.outputLine("even(6):", isEven(6), "shadowRead:", shadowRead);
 ```
 
+## Scoped Cleanup with `defer`
+
+Use `defer { ... }` or `defer expr;` to register cleanup actions on the current lexical block. Deferred actions run in strict LIFO order—interleaved with `Drop` values declared in the same scope—on normal exit, `return`, `break`, `continue`, `!` error propagation, and panic unwinding, compiled inline with zero closure allocation.
+
 ## Execution-Trace Safety
 
 Both the TypeScript and C11 compilers trace forward and conditional initialization across eager code and function calls: reading an uninitialized `= ?` binding along any reachable execution trace is rejected at compile time.

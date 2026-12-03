@@ -270,6 +270,27 @@ escaping-value or fixed-ABI contract is designed:
   boundaries (where call-site type arguments and implementers are not jointly
   visible in one build) remain an explicit open design decision.
 
+## Compiler-restricted attributes (`#intrinsic #protected`) and lifecycle interfaces
+
+Two orthogonal attributes control compiler-only hooks on any declaration (not hardcoded to specific names):
+
+- **`#intrinsic`**: marks a declaration as compiler-owned/provided.
+- **`#protected`**: restricts conformance or direct invocation to the owning boundary (no external `impl` on an `interface`; no external direct call on a method or function).
+
+Combined as **`#intrinsic #protected`**, the compiler enforces two general rules in `LiteCheck`:
+
+- On an **`interface #intrinsic #protected`**: user `impl T as I` is rejected; the compiler satisfies the interface directly, while `T: Type<I>` remains valid as a generic constraint.
+- On a **method or function `#intrinsic #protected`**: direct user calls (`x.m(...)` / `f(...)`) are rejected; only compiler lowering may invoke it.
+
+[`lib/type/ops.lt`](lite://repo/lib/type/ops.lt) defines four standard lifecycle interfaces using these attributes (re-exported via [`lib/type/lifecycle.lt`](lite://repo/lib/type/lifecycle.lt) and [`lib/$preload.lt`](lite://repo/lib/$preload.lt)):
+
+- `Init := interface #intrinsic #protected {};` — compiler-owned zero/default initialization (`T: Type<Init>`).
+- `Move := interface #intrinsic #protected {};` — compiler-owned bitwise relocation (`T: Type<Move>`).
+- `Copy := interface { copy: fn(self: Self): Self #intrinsic #protected; };` — user-implementable, compiler-invoked only (`T: Type<Copy>` rejects move-only `Drop` types).
+- `Drop := interface { drop: fn(self: mut Self): Unit #intrinsic #protected; };` — user-implementable, compiler-invoked only.
+
+Explicit user-callable copying and default construction stay on ordinary non-magic interfaces (`Cloneable.clone()` and `Defaultable.default()`).
+
 ## Acceptance cases
 
 These are design cases for both TS and C11. They describe expected compiler
