@@ -2110,7 +2110,7 @@ emitCPlatformEdgeAndAlloc := fn(b: mut tb.TextBuilder, hasLiteHost: Bool, needTi
     mut b.append("    size_t req = n > 0u ? n : 1u; lt_heap *h = &lt_tl_heap;\n");
     mut b.append("    if (LT_LIKELY(req <= (size_t)32768u)) {\n");
     mut b.append("        uint32_t cls = lt_heap_cls(req); void *fp = h->free_heads[cls];\n");
-    mut b.append("        if (LT_LIKELY(fp != NULL)) { h->free_heads[cls] = *(void **)fp; lt_blk_hdr *hdr = ((lt_blk_hdr *)fp) - 1; hdr->cls = cls; hdr->size = (uint64_t)req; h->live_bytes += (int64_t)req; return fp; }\n");
+    mut b.append("        if (LT_LIKELY(fp != NULL)) { h->free_heads[cls] = *(void **)fp; lt_blk_hdr *hdr = ((lt_blk_hdr *)fp) - 1; hdr->cls = cls; hdr->pad = 0u; hdr->size = (uint64_t)req; h->live_bytes += (int64_t)req; return fp; }\n");
     mut b.append("        size_t stride = sizeof(lt_blk_hdr) + ((size_t)16u << cls); lt_heap_sb *sb = h->cur_sb[cls];\n");
     mut b.append("        if (LT_LIKELY(sb != NULL && sb->pos + stride <= sb->committed)) { char *slot = (char *)sb + sb->pos; sb->pos += stride; lt_blk_hdr *hdr = (lt_blk_hdr *)slot; hdr->cls = cls; hdr->pad = 0u; hdr->size = (uint64_t)req; h->live_bytes += (int64_t)req; return (void *)(hdr + 1); }\n");
     mut b.append("        return lt_heap_alloc_slow(h, cls, req);\n    }\n");
@@ -2118,7 +2118,7 @@ emitCPlatformEdgeAndAlloc := fn(b: mut tb.TextBuilder, hasLiteHost: Bool, needTi
     mut b.append("LT_INLINE void *lt_calloc(size_t count, size_t elem_size) { if (count > 0u && elem_size > SIZE_MAX / count) { lt_panic_cstr(\"MemoryFault: out of memory\\n\"); } size_t total = count * elem_size; void *p = lt_alloc(total); if (total > 0u) { lt_memset(p, 0, total); } return p; }\n");
     mut b.append("LT_INLINE void lt_free(void *p) {\n");
     mut b.append("    if (p == NULL) { return; }\n");
-    mut b.append("    lt_blk_hdr *hdr = ((lt_blk_hdr *)p) - 1; lt_heap *h = &lt_tl_heap; h->live_bytes -= (int64_t)hdr->size; h->arena_gen += UINT64_C(1);\n");
+    mut b.append("    lt_blk_hdr *hdr = ((lt_blk_hdr *)p) - 1; lt_heap *h = &lt_tl_heap; h->live_bytes -= (int64_t)hdr->size; if (hdr->pad != 0u) { h->arena_gen += UINT64_C(1); }\n");
     mut b.append("    if (LT_LIKELY(hdr->cls < (uint32_t)LT_HEAP_CLASSES)) { *(void **)p = h->free_heads[hdr->cls]; h->free_heads[hdr->cls] = p; return; }\n");
     mut b.append("    lt_vm_span *sp = (lt_vm_span *)((char *)hdr - LT_SPAN_HDR_SZ);\n");
     mut b.append("    if (sp->prev != NULL) { sp->prev->next = sp->next; } else { h->spans = sp->next; }\n");
@@ -2155,9 +2155,10 @@ emitCStrAndUtf8Primitives := fn(b: mut tb.TextBuilder, needAlloc: Bool, needStrR
         mut b.append("    if (blen <= 14u) { return lt_str_from_sso(src, blen); }\n");
         mut b.append("    if (blen >= (size_t)UINT32_MAX) { return lt_str_view(src, blen, cp_len); }\n");
         mut b.append("    char *p = (char *)lt_alloc(blen + 1u); if (!p) { return LT_EMPTY_STR; }\n");
+        mut b.append("    (((lt_blk_hdr *)p) - 1)->pad = 1u;\n");
         mut b.append("    lt_memcpy(p, src, blen); p[blen] = '\\0';\n");
         mut b.append("    return (lt_str){ .ext = { .data = p, .byte_len = (uint32_t)blen, .meta = lt_str_pack_meta(cp_len) } };\n}\n");
-        mut b.append("LT_INLINE lt_str lt_str_from_owned(char *buf, size_t blen, int64_t cp_len) { if (!buf || blen == 0u) { lt_free(buf); return LT_EMPTY_STR; } if (blen <= 14u) { lt_str r = lt_str_from_sso(buf, blen); lt_free(buf); return r; } return lt_str_view(buf, blen, cp_len); }\n");
+        mut b.append("LT_INLINE lt_str lt_str_from_owned(char *buf, size_t blen, int64_t cp_len) { if (!buf || blen == 0u) { lt_free(buf); return LT_EMPTY_STR; } if (blen <= 14u) { lt_str r = lt_str_from_sso(buf, blen); lt_free(buf); return r; } (((lt_blk_hdr *)buf) - 1)->pad = 1u; return lt_str_view(buf, blen, cp_len); }\n");
     }
     mut b.append("LT_INLINE lt_str lt_astr_make(const char *s, size_t n) { if (n <= 14u) { return lt_str_from_sso(s, n); } return (lt_str){ .ext = { .data = s, .byte_len = (uint32_t)n, .meta = lt_str_pack_meta((int64_t)n) } }; }\n");
     mut b.append("#define LT_ASTR(s) lt_astr_make((s), sizeof(s) - 1u)\n");
@@ -2936,10 +2937,10 @@ emitCVmArenaHost := fn(b: mut tb.TextBuilder): Unit {
     mut b.append("    uint32_t u = 0; lt_memcpy(&u, lt_vm_arenas[h].buf + off, 4u); return (int64_t)(int32_t)u;\n");
     mut b.append("}\n");
     mut b.append("static void LT_UNUSED vm_arena_reset(int64_t h) {\n");
-    mut b.append("    if (h >= 1 && h < 64 && lt_vm_arenas[h].used && lt_vm_arenas[h].buf) lt_memset(lt_vm_arenas[h].buf, 0, (size_t)lt_vm_arenas[h].cap);\n");
+    mut b.append("    if (h >= 1 && h < 64 && lt_vm_arenas[h].used && lt_vm_arenas[h].buf) { lt_memset(lt_vm_arenas[h].buf, 0, (size_t)lt_vm_arenas[h].cap); lt_tl_heap.arena_gen += UINT64_C(1); }\n");
     mut b.append("}\n");
     mut b.append("static void LT_UNUSED vm_arena_destroy(int64_t h) {\n");
-    mut b.append("    if (h >= 1 && h < 64 && lt_vm_arenas[h].used) { lt_free(lt_vm_arenas[h].buf); lt_vm_arenas[h].buf = NULL; lt_vm_arenas[h].cap = 0; lt_vm_arenas[h].used = false; }\n");
+    mut b.append("    if (h >= 1 && h < 64 && lt_vm_arenas[h].used) { lt_free(lt_vm_arenas[h].buf); lt_vm_arenas[h].buf = NULL; lt_vm_arenas[h].cap = 0; lt_vm_arenas[h].used = false; lt_tl_heap.arena_gen += UINT64_C(1); }\n");
     mut b.append("}\n");
 };
 
