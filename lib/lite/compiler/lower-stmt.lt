@@ -578,6 +578,9 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     ctx.curExpectedRecordTy = savedRecL;
                     if lTy == 6 { lTy = mod.exprs[initE].typeId; }
                     initE = lowerTypes.coerceArrayExprToList(mut mod, mut ctx, lTy, initE, mut outStmts, depth);
+                    if lTy >= 0 and lTy < mod.types.length() and ctx.ifaceDeclIdByName.has(mod.types[lTy].name) and initE >= 0 and initE < mod.exprs.length() and mod.exprs[initE].typeId =!= lTy {
+                        initE = lowerTypes.boxValueToInterface(mut mod, mut ctx, lTy, initE, mut outStmts, depth);
+                    }
                     if lowerTypes.isLmirTypeMoveOnly(mod, ctx, lTy, 0) {
                         lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, initE, mut outStmts);
                     } else {
@@ -827,6 +830,9 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     if lowerTypes.isListType(mod, lTy) or lowerTypes.isMapType(mod, lTy) or lowerTypes.isSetType(mod, lTy) {
                         valExpr = lowerTypes.coerceArrayExprToList(mut mod, mut ctx, lTy, valExpr, mut outStmts, depth);
                     }
+                    if lTy >= 0 and lTy < mod.types.length() and ctx.ifaceDeclIdByName.has(mod.types[lTy].name) and valExpr >= 0 and valExpr < mod.exprs.length() and mod.exprs[valExpr].typeId =!= lTy {
+                        valExpr = lowerTypes.boxValueToInterface(mut mod, mut ctx, lTy, valExpr, mut outStmts, depth);
+                    }
                     if lowerTypes.isLmirTypeMoveOnly(mod, ctx, lTy, 0) {
                         lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, valExpr, mut outStmts);
                     } else {
@@ -932,10 +938,14 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                             mut bS := lmir.makeStmt(.Block); bS.bodyBlockId = curElse; mut outStmts.pushBack(bS);
                         }
                     } else if rKind =!= .Array and rKind =!= .Slice {
-                        /* Desugar `x[i] = v` to `IndexMut.set(x, i, v)` */
+                        /* Desugar `x[i] = v` to resolved `T$IndexMut.setIndex(x, i, v)` / `T.set(x, i, v)` */
+                        setFn0 := lowerTypes.resolveMethodFnName(ctx, mod, modPath, rTy, "setIndex");
+                        hasSetFn0 := mod.fnIdxByName.has(setFn0) or ctx.fnRetTypes.has(setFn0);
+                        setFn := if hasSetFn0 { setFn0 } else { lowerTypes.resolveMethodFnName(ctx, mod, modPath, rTy, "set") };
+                        hasSetFn := hasSetFn0 or mod.fnIdxByName.has(setFn) or ctx.fnRetTypes.has(setFn);
                         args := lmir.pushChildren(mut mod, [recv, idx, rhsE]);
                         mut ce := lmir.makeExpr(.DirectCall, 0);
-                        ce.strVal = "IndexMut.set";
+                        ce.strVal = if hasSetFn { setFn } else { "IndexMut.setIndex" };
                         ce.argStart = args.start;
                         ce.argCount = args.count;
                         cId := lmir.pushExpr(mut mod, ce);
@@ -1035,7 +1045,11 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 valE = lmir.pushExpr(mut mod, fRi);
             } else if valE >= 0 and ctx.curFnRetTy >= 0 and mod.exprs[valE].typeId =!= ctx.curFnRetTy {
                 curRetT := ctx.curFnRetTy;
-                valE = lowerTypes.coerceTupleExpr(mut mod, mut ctx, curRetT, valE, mut outStmts, depth);
+                if curRetT < mod.types.length() and ctx.ifaceDeclIdByName.has(mod.types[curRetT].name) {
+                    valE = lowerTypes.boxValueToInterface(mut mod, mut ctx, curRetT, valE, mut outStmts, depth);
+                } else {
+                    valE = lowerTypes.coerceTupleExpr(mut mod, mut ctx, curRetT, valE, mut outStmts, depth);
+                }
             }
             if valE >= 0 and mod.exprs[valE].typeId =!= 0 and mod.exprs[valE].kind =!= .UnitConst and ctx.cleanupStack.length() > 0 {
                 retValTy := mod.exprs[valE].typeId;

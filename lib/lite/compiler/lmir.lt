@@ -682,7 +682,6 @@ pub LmirOptStats := record {
     dceRemoved: Int;
     wrappersInlined: Int;
     devirtualized: Int;
-    boundsHoisted: Int;
 };
 
 /** Complete lowered LMIR program/package module.
@@ -770,8 +769,7 @@ pub newLmirModule := fn(entryPath: String, os: String, arch: String, ptrBits: In
         zeroInitElided = 0,
         dceRemoved = 0,
         wrappersInlined = 0,
-        devirtualized = 0,
-        boundsHoisted = 0
+        devirtualized = 0
     };
 
     var mut m := LmirModule {
