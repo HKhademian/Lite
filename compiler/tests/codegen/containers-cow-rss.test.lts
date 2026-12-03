@@ -59,12 +59,22 @@ test.check("write run-wasm.mjs", fs.writeText(wasmRunnerJs, [
 /* 1. CoW value semantics, compact Bool/Int32 lists, nested containers, records, slices, loop mut */
 cowSrc := [
     "io := import \"core/io\";",
-    "{ Int, Int32 } := import \"type/int\";",
+    "{ Int, Int4, Int32 } := import \"type/int\";",
+    "{ Nibble } := import \"type/uint\";",
     "{ Bool } := import \"type/bool\";",
     "{ String } := import \"type/string\";",
     "{ List } := import \"type/list\";",
     "{ Map } := import \"type/map\";",
     "{ Set } := import \"type/set\";",
+    "",
+    "PackedList := alias<T> List<T> #packed;",
+    "PackedListBool1 := alias List<Bool> #packed;",
+    "PackedListBool2 := alias PackedList<Bool>;",
+    "PackedListBool3 := distinct PackedList<Bool>;",
+    "PackedListBool4 := distinct List<Bool> #packed;",
+    "PackedListNib := alias PackedList<Nibble>;",
+    "PackedListI4 := alias PackedList<Int4>;",
+    "PackedListI32 := alias PackedList<Int32>;",
     "",
     "Bag := record { nums: List<Int>; scores: Map<String, Int>; };",
     "",
@@ -83,7 +93,7 @@ cowSrc := [
     "a = a;",
     "io.outputLine(\"list_cow\", b.length(), b[0], a.length(), a[0], a[2]);",
     "",
-    "/* Compact List<Bool> & List<Int32> */",
+    "/* Unpacked List<Bool> & List<Int32> (uniform int64_t slots) */",
     "mut bs: List<Bool> = [true, false, true];",
     "bsCopy := bs;",
     "mut bs.pushBack(false);",
@@ -94,6 +104,28 @@ cowSrc := [
     "i32Copy := i32s;",
     "mut i32s.pushBack(40);",
     "io.outputLine(\"list_i32\", i32Copy.length(), i32s.length(), i32s[3]);",
+    "",
+    "/* #packed bit-packed List<Bool> across all 4 alias/distinct forms + CoW isolation */",
+    "mut pb1: PackedListBool1 = [true, false, true, false, false, true, true, false, true];",
+    "pb1Copy := pb1;",
+    "mut pb1.pushBack(true);",
+    "mut pb1.setAt(1, true);",
+    "mut pb2: PackedListBool2 = [false, true, false, true];",
+    "mut pb2.pushFront(true);",
+    "mut pb3: PackedListBool3 = [true, false, true];",
+    "mut pb3.pushBack(false);",
+    "mut pb4: PackedListBool4 = [false, false, true];",
+    "mut pb4.setAt(0, true);",
+    "io.outputLine(\"packed_bool\", pb1Copy.length(), pb1Copy[1], pb1.length(), pb1[1], pb1[8], pb1[9], pb2.length(), pb2[0], pb3.length(), pb3[3], pb4[0]);",
+    "",
+    "/* #packed 4-bit Nibble & signed Int4 + compact Int32 lists */",
+    "mut pn: PackedListNib = [cast<Nibble>(1), cast<Nibble>(15), cast<Nibble>(9)];",
+    "mut pn.pushBack(cast<Nibble>(6));",
+    "mut pi4: PackedListI4 = [cast<Int4>(-8), cast<Int4>(7), cast<Int4>(-3)];",
+    "mut pi4.pushBack(cast<Int4>(4));",
+    "mut pi32: PackedListI32 = [cast<Int32>(100), cast<Int32>(-200)];",
+    "mut pi32.pushBack(cast<Int32>(300));",
+    "io.outputLine(\"packed_nums\", pn[0], pn[1], pn[3], pi4[0], pi4[1], pi4[2], pi4[3], pi32[1], pi32[2]);",
     "",
     "/* Map<String, Int> & Set<String> CoW isolation */",
     "var mut m1: Map<String, Int> = [];",
@@ -154,8 +186,12 @@ test.check("lower cow_app native64: " + lmC.error, lmC.ok);
 cRes := emitC.emitC(lmC, false);
 test.check("emitC cow_app ok: " + cRes.error, cRes.ok);
 test.check("C11 emits lt_buf_hdr", cRes.code.contains("lt_buf_hdr"));
-test.check("C11 emits compact uint8_t lt_list_bool", cRes.code.contains("typedef struct { uint8_t *data; uint32_t len; uint32_t cap; } lt_list_bool;"));
-test.check("C11 emits compact int32_t lt_list_i32", cRes.code.contains("typedef struct { int32_t *data; uint32_t len; uint32_t cap; } lt_list_i32;"));
+test.check("C11 emits unpacked int64_t lt_list_bool", cRes.code.contains("typedef struct { int64_t *data; uint32_t len; uint32_t cap; } lt_list_bool;"));
+test.check("C11 emits unpacked int64_t lt_list_i32", cRes.code.contains("typedef struct { int64_t *data; uint32_t len; uint32_t cap; } lt_list_i32;"));
+test.check("C11 emits 1-bit bit-packed lt_list_pb1", cRes.code.contains("typedef struct { uint8_t *data; uint32_t len; uint32_t cap; } lt_list_pb1;"));
+test.check("C11 emits 4-bit unsigned bit-packed lt_list_pbu4", cRes.code.contains("typedef struct { uint8_t *data; uint32_t len; uint32_t cap; } lt_list_pbu4;"));
+test.check("C11 emits 4-bit signed bit-packed lt_list_pbs4", cRes.code.contains("typedef struct { uint8_t *data; uint32_t len; uint32_t cap; } lt_list_pbs4;"));
+test.check("C11 emits compact int32_t lt_list_pi32", cRes.code.contains("typedef struct { int32_t *data; uint32_t len; uint32_t cap; } lt_list_pi32;"));
 test.check("C11 has zero lt_li_pool", not cRes.code.contains("lt_li_pool"));
 test.check("C11 has zero lt_ls_pool", not cRes.code.contains("lt_ls_pool"));
 test.check("C11 has zero lt_lf_pool", not cRes.code.contains("lt_lf_pool"));
@@ -175,6 +211,8 @@ expectedCow := [
     "list_cow 2 10 3 99 30",
     "list_bool 3 false 4 true false",
     "list_i32 3 4 40",
+    "packed_bool 9 false 10 true true true 5 true 4 false true",
+    "packed_nums 1 15 6 -8 7 -3 4 -200 300",
     "map_cow 2 1 false 3 100",
     "set_cow 1 false 2 true",
     "nested_list 2 3 6 9",

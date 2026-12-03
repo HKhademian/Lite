@@ -152,7 +152,7 @@ Complete the restoration of Step 0 of [`wasm-mir-plan.md`](lite://repo/compiler/
 - Replace global `lt_li_pool[]`, `lt_ls_pool[]`, `lt_lf_pool[]`, `lt_lt_*_pool[]`, and `lt_m*_pool[]` `uint32_t` handle pools with direct owned value structs wired straight into Step R2.2's `Drop`/`Copy` lifecycle machinery:
   - `typedef struct { T *data; uint32_t len; uint32_t cap; } lt_list_<tag>;`
   - `typedef struct { lt_kv_<tag> *items; uint32_t *bkts; uint32_t len; uint32_t cap; uint32_t bcap; uint32_t count; } lt_map_<tag>;`
-- Store `List<Bool>` as compact `uint8_t` and `List<Int32>` as `int32_t` instead of aliasing `int64_t`.
+- Keep unpacked `List<Bool>` / `List<Int32>` on uniform `int64_t` slots, and use `bitSize`-driven compact storage only when `#packed` (propagated through `alias`/`distinct` chains: 1/2/4-bit bit-packed `uint8_t *data` for sub-byte elements like `Bool`/`Nibble`/`Int4`, and exact `byteSize` storage for byte-sized elements like `Int32`/`Float32`).
 - Emit deterministic `Drop` / `Copy` helpers on container value structs so `Stage 1` ANF cleanup and `Stage 2` move elision reclaim memory with zero handle leaks.
 
 ### Gate R2
