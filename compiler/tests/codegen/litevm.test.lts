@@ -129,7 +129,7 @@ test.check("write driver.c", fs.writeText(drvFile, [
     "    printf(\"maxIf=%lld,%lld\\n\", (long long)maxIf(17, 42), (long long)maxIf(99, 10));",
     "    printf(\"pointTest=%lld\\n\", (long long)pointTest(10, 32));",
     "    printf(\"dirScore=%lld,%lld\\n\", (long long)dirScore(0), (long long)dirScore(1));",
-    "    printf(\"greeting=%.*s\\n\", (int)g.len, g.ptr);",
+    "    printf(\"greeting=%.*s\\n\", (int)lt_str_byte_len(g), lt_str_data(&g));",
     "    return 0;",
     "}",
     ""
