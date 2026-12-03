@@ -236,7 +236,7 @@ function ensureBootstrapCompiler(rootDir: string, cc: string, seed: SeedInfo, fo
 
   const seedCPath = join(rootDir, 'compiler/bootstrap/compiler.c');
   const tmpBin = join(bootDir, `.litec.${process.pid}.tmp`);
-  const ccRes = spawnSync(cc, ['-std=c11', '-O1', seedCPath, '-o', tmpBin, '-lm'], {
+  const ccRes = spawnSync(cc, ['-std=c11', '-O1', seedCPath, '-o', tmpBin], {
     cwd: rootDir,
     encoding: 'utf8',
   });
@@ -350,7 +350,7 @@ function igniteTool(
 
     const cSource = readFileSync(cPath, 'utf8');
     const tmpBin = join(distDir, `.${name}.${process.pid}.tmp`);
-    const ccArgs = ['-std=c11', '-O1', cPath, '-o', tmpBin, '-lm'];
+    const ccArgs = ['-std=c11', '-O1', cPath, '-o', tmpBin];
     if (process.platform === 'darwin' && cSource.includes('LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics')) {
       ccArgs.push('-framework', 'Cocoa', '-framework', 'CoreGraphics');
     }
