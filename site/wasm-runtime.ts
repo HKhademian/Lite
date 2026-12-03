@@ -241,79 +241,80 @@ function createLiteHost(opts) {
     return hit;
   };
 
-  const strCache = new Array(8).fill(null);
-  const getStrEntry = (ptr, len) => {
-    const p = ptr >>> 0;
-    const l = len >>> 0;
-    if (l === 0) return { ptr: 0, len: 0, str: '', isAscii: true, cps: null };
-    const slot = ((p >>> 3) ^ l) & 7;
-    const c = strCache[slot];
-    if (c && c.ptr === p && c.len === l) return c;
-    const str = readStr(p, l);
-    const entry = { ptr: p, len: l, str, isAscii: str.length === l, cps: null };
-    strCache[slot] = entry;
-    return entry;
+  const packSsoOrExt = (str) => {
+    const raw = te.encode(String(str ?? ''));
+    const n = raw.length;
+    if (n === 0) return [0n, 0n];
+    if (n <= 14) {
+      let w0 = 0n;
+      let w1 = BigInt(n) << 56n;
+      for (let i = 0; i < n; i += 1) {
+        if (i < 8) w0 |= BigInt(raw[i]) << BigInt(i * 8);
+        else w1 |= BigInt(raw[i]) << BigInt((i - 8) * 8);
+      }
+      return [BigInt.asIntN(64, w0), BigInt.asIntN(64, w1)];
+    }
+    const allocFn = getAlloc();
+    if (!getMem() || typeof allocFn !== 'function') return [0n, 0n];
+    const ptr = Number(allocFn(n + 1)) >>> 0;
+    const mem8 = new Uint8Array(getMem().buffer);
+    mem8.set(raw, ptr);
+    mem8[ptr + n] = 0;
+    const w0 = BigInt.asIntN(64, (BigInt(n >>> 0) << 32n) | BigInt(ptr >>> 0));
+    const w1 = BigInt.asIntN(64, (1n << 63n) | 0x7fffffffn);
+    return [w0, w1];
   };
-  const getCps = (entry) => {
-    if (!entry.cps) entry.cps = Array.from(entry.str);
-    return entry.cps;
+  const allocLinearListStr = (arr) => {
+    const allocFn = getAlloc();
+    if (!getMem() || typeof allocFn !== 'function') return 0;
+    const h = Number(allocFn(16)) >>> 0;
+    const len = arr ? arr.length : 0;
+    if (len === 0) return h;
+    const data = Number(allocFn(len * 16)) >>> 0;
+    const pairs = new Array(len);
+    for (let i = 0; i < len; i += 1) pairs[i] = packSsoOrExt(arr[i]);
+    const dv = new DataView(getMem().buffer);
+    dv.setUint32(h + 0, data, true);
+    dv.setUint32(h + 4, len, true);
+    dv.setUint32(h + 8, len, true);
+    dv.setUint32(h + 12, 0, true);
+    for (let i = 0; i < len; i += 1) {
+      dv.setBigInt64(data + i * 16, pairs[i][0], true);
+      dv.setBigInt64(data + i * 16 + 8, pairs[i][1], true);
+    }
+    return h;
   };
-  const isNameCh = (ch) => {
-    const cc = ch.codePointAt(0) || 0;
-    return (cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) || (cc >= 48 && cc <= 57) || cc === 95 || cc >= 0x80;
+  const allocLinearListI64 = (nums) => {
+    const allocFn = getAlloc();
+    if (!getMem() || typeof allocFn !== 'function') return 0;
+    const h = Number(allocFn(16)) >>> 0;
+    const len = nums ? nums.length : 0;
+    if (len === 0) return h;
+    const data = Number(allocFn(len * 8)) >>> 0;
+    const dv = new DataView(getMem().buffer);
+    dv.setUint32(h + 0, data, true);
+    dv.setUint32(h + 4, len, true);
+    dv.setUint32(h + 8, len, true);
+    dv.setUint32(h + 12, 0, true);
+    for (let i = 0; i < len; i += 1) dv.setBigInt64(data + i * 8, BigInt(nums[i]), true);
+    return h;
+  };
+  const readLinearListI64 = (h) => {
+    const ptr = Number(h) >>> 0;
+    const m = getMem();
+    if (!ptr || !m) return [];
+    const dv = new DataView(m.buffer);
+    const data = dv.getUint32(ptr + 0, true);
+    const len = dv.getUint32(ptr + 4, true);
+    if (!data || !len) return [];
+    const out = new Array(len);
+    for (let i = 0; i < len; i += 1) out[i] = dv.getBigInt64(data + i * 8, true);
+    return out;
   };
 
-  const handles = [null];
-  const allocHandle = (v) => { handles.push(v); return (handles.length - 1) >>> 0; };
-  const getHandle = (h, fallback) => {
-    const idx = Number(h) >>> 0;
-    return idx > 0 && idx < handles.length ? handles[idx] : fallback;
-  };
-
-  const mkRef = (p, l) => {
-    const n = l >>> 0;
-    return n === 0 ? { p: 0, l: 0, s: '' } : { p: p >>> 0, l: n | 0, s: null };
-  };
-  const mkStrRef = (s) => (!s || s.length === 0 ? { p: 0, l: 0, s: '' } : { p: -1, l: 0, s: String(s) });
-  const refStr = (r) => {
-    if (!r) return '';
-    if (r.s === null) r.s = readStr(r.p, r.l);
-    return r.s;
-  };
-  const retRef = (r) => {
-    if (!r || r.s === '') return [0, 0];
-    if (r.p >= 0) return [r.p, r.l];
-    const pair = allocString(r.s);
-    r.p = pair[0];
-    r.l = pair[1];
-    return pair;
-  };
-
-  const listApi = (coerceIn, coerceOut, zeroVal) => ({
-    newFn: () => allocHandle([]),
-    pushFn: (h, v) => { getHandle(h, []).push(coerceIn(v)); },
-    pushFrontFn: (h, v) => { getHandle(h, []).unshift(coerceIn(v)); },
-    popFn: (h) => { const a = getHandle(h, []); return a.length ? coerceOut(a.pop()) : zeroVal; },
-    popFrontFn: (h) => { const a = getHandle(h, []); return a.length ? coerceOut(a.shift()) : zeroVal; },
-    lenFn: (h) => BigInt(getHandle(h, []).length),
-    getFn: (h, idx) => { const a = getHandle(h, []); const i = Number(idx); return i >= 0 && i < a.length ? coerceOut(a[i]) : zeroVal; },
-    getRaw: (h) => getHandle(h, []),
-    setFn: (h, idx, v) => { const a = getHandle(h, []); const i = Number(idx); if (i >= 0 && i < a.length) a[i] = coerceIn(v); },
-    cloneFn: (h) => allocHandle([...getHandle(h, [])]),
-    clearFn: (h) => { getHandle(h, []).length = 0; },
-    containsFn: (h, v) => (getHandle(h, []).includes(coerceIn(v)) ? 1 : 0),
-    indexOfFn: (h, v) => BigInt(getHandle(h, []).indexOf(coerceIn(v))),
-    sliceFn: (h, s, e) => {
-      const a = getHandle(h, []);
-      const st = Math.max(0, Number(s));
-      const en = Math.min(a.length, Number(e));
-      return allocHandle(st < en ? a.slice(st, en) : []);
-    },
-  });
-  const li64 = listApi((v) => BigInt(v), (v) => BigInt(v), 0n);
-  const li32 = listApi((v) => Number(v) | 0, (v) => Number(v) | 0, 0);
-  const lbool = listApi((v) => Boolean(v), (v) => (v ? 1 : 0), 0);
-  const lf64 = listApi((v) => Number(v), (v) => v, 0);
+  const vmArenas = new Map();
+  let nextArenaH = 1n;
+  const getArena = (h) => vmArenas.get(BigInt(h)) || null;
 
   let lastFsBytes = null;
   let lastFsErr = '';
@@ -386,7 +387,7 @@ function createLiteHost(opts) {
   };
   if (stateOut) {
     stateOut.setInStart = (v) => { inStart = Boolean(v); };
-    stateOut.readNumList = (h) => getHandle(h, []).map((v) => Number(v));
+    stateOut.readNumList = (h) => readLinearListI64(h).map((v) => Number(v));
     stateOut.getRegisteredRunArgs = () => registeredRunArgs;
     stateOut.getLastSurface = () => getSurf(lastSurfH);
     stateOut.drainTones = () => surfTones.splice(0, surfTones.length);
@@ -467,11 +468,10 @@ function createLiteHost(opts) {
       stdinOff = stdinStr.length;
       return allocString(rest);
     },
-    io_args() { return allocHandle((getArgs ? getArgs() : []).map(mkStrRef)); },
+    io_args() { return allocLinearListStr(getArgs ? getArgs() : []); },
     io_exit(code) { if (onExit) onExit(Number(code)); },
     proc_cwd() { return allocConstString(getCwd ? getCwd() : '/'); },
     sha256_text(p, l) { return allocString(sha256Bytes(u8().subarray(p >>> 0, (p >>> 0) + (l >>> 0)))); },
-    int_to_text(v) { return allocString(String(v)); },
     float_to_text(v) { return allocString(String(v)); },
     bool_to_text(v) { return allocConstString(v ? 'true' : 'false'); },
     floor_div(a, b) {
@@ -490,18 +490,6 @@ function createLiteHost(opts) {
       let r = ba % bb;
       if (r !== 0n && ((ba < 0n) !== (bb < 0n))) r += bb;
       return r;
-    },
-    int_pow(a, b) {
-      let base = BigInt(a);
-      let exp = BigInt(b);
-      if (exp < 0n) return 0n;
-      let res = 1n;
-      while (exp > 0n) {
-        if ((exp & 1n) !== 0n) res = BigInt.asIntN(64, res * base);
-        base = BigInt.asIntN(64, base * base);
-        exp >>= 1n;
-      }
-      return res;
     },
     float_pow(a, b) {
       return Math.pow(Number(a), Number(b));
@@ -542,7 +530,7 @@ function createLiteHost(opts) {
     },
     fs_write_bytes_ok(p, l, listHandle) {
       const pathStr = readStr(p, l);
-      const arr = getHandle(listHandle, []);
+      const arr = readLinearListI64(listHandle);
       const bytes = new Uint8Array(arr.length);
       for (let i = 0; i < arr.length; i += 1) bytes[i] = Number(arr[i]) & 0xff;
       const res = fsApi && fsApi.fsWriteBytes ? fsApi.fsWriteBytes(pathStr, bytes) : { ok: false, err: 'unsupported' };
@@ -565,318 +553,8 @@ function createLiteHost(opts) {
     },
     fs_list_dir(p, l) {
       const items = fsApi && fsApi.fsListDirArr ? fsApi.fsListDirArr(readStr(p, l)) : [];
-      return allocHandle(items.map(mkStrRef));
+      return allocLinearListStr(items);
     },
-    str_eq(p1, l1, p2, l2) {
-      const n1 = l1 >>> 0, n2 = l2 >>> 0;
-      if (n1 !== n2) return 0;
-      if (n1 === 0) return 1;
-      const a = p1 >>> 0, b = p2 >>> 0;
-      if (a === b) return 1;
-      const memU8 = u8();
-      for (let i = 0; i < n1; i += 1) { if (memU8[a + i] !== memU8[b + i]) return 0; }
-      return 1;
-    },
-    str_cmp(p1, l1, p2, l2) {
-      const n1 = l1 >>> 0, n2 = l2 >>> 0;
-      const a = p1 >>> 0, b = p2 >>> 0;
-      const mn = n1 < n2 ? n1 : n2;
-      const memU8 = u8();
-      for (let i = 0; i < mn; i += 1) {
-        const ca = memU8[a + i], cb = memU8[b + i];
-        if (ca !== cb) return ca < cb ? -1n : 1n;
-      }
-      return n1 < n2 ? -1n : (n1 > n2 ? 1n : 0n);
-    },
-    str_concat(p1, l1, p2, l2) {
-      const n1 = l1 >>> 0, n2 = l2 >>> 0;
-      if (n1 === 0) return [p2 >>> 0, n2 | 0];
-      if (n2 === 0) return [p1 >>> 0, n1 | 0];
-      const tot = n1 + n2;
-      const m = getMem();
-      const allocFn = getAlloc();
-      if (!m || typeof allocFn !== 'function') return [0, 0];
-      const ptr = Number(allocFn(tot)) >>> 0;
-      const memU8 = new Uint8Array(m.buffer);
-      memU8.set(memU8.subarray(p1 >>> 0, (p1 >>> 0) + n1), ptr);
-      memU8.set(memU8.subarray(p2 >>> 0, (p2 >>> 0) + n2), ptr + n1);
-      return [ptr, tot | 0];
-    },
-    str_trim(p, l) {
-      const base = p >>> 0, n = l >>> 0;
-      if (n === 0) return [0, 0];
-      const memU8 = u8();
-      let st = base, en = base + n;
-      while (st < en) { const b = memU8[st]; if (b === 32 || b === 9 || b === 10 || b === 13) st += 1; else break; }
-      while (en > st) { const b = memU8[en - 1]; if (b === 32 || b === 9 || b === 10 || b === 13) en -= 1; else break; }
-      if (st === en) return [0, 0];
-      if (memU8[st] < 0x80 && memU8[en - 1] < 0x80) return [st, (en - st) | 0];
-      return allocString(getStrEntry(p, l).str.trim());
-    },
-    str_to_lower(p, l) { return allocString(getStrEntry(p, l).str.toLowerCase()); },
-    str_to_upper(p, l) { return allocString(getStrEntry(p, l).str.toUpperCase()); },
-    str_scalar_len(p, l) {
-      const e = getStrEntry(p, l);
-      return BigInt(e.isAscii ? e.len : getCps(e).length);
-    },
-    str_utf8_len(p, l) { return BigInt(l >>> 0); },
-    str_utf8_encode(p, l) {
-      const n = l >>> 0, st = p >>> 0;
-      const memU8 = u8();
-      const out = new Array(n);
-      for (let i = 0; i < n; i += 1) out[i] = memU8[st + i];
-      return allocHandle(out);
-    },
-    str_at(p, l, idx) {
-      const e = getStrEntry(p, l);
-      const i = Number(idx);
-      if (e.isAscii) return i >= 0 && i < e.len ? [(p >>> 0) + i, 1] : [0, 0];
-      const cps = getCps(e);
-      return allocString(i >= 0 && i < cps.length ? cps[i] : '');
-    },
-    str_slice(p, l, start, end) {
-      const e = getStrEntry(p, l);
-      if (e.isAscii) {
-        const st = Math.max(0, Number(start));
-        const en = Math.min(e.len, Number(end));
-        return st < en ? [(p >>> 0) + st, (en - st) | 0] : [0, 0];
-      }
-      const cps = getCps(e);
-      const st = Math.max(0, Number(start));
-      const en = Math.min(cps.length, Number(end));
-      return allocString(st < en ? cps.slice(st, en).join('') : '');
-    },
-    str_starts_with_at(p1, l1, idx, p2, l2) {
-      const subLen = l2 >>> 0;
-      if (subLen === 0) return Number(idx) >= 0 ? 1 : 0;
-      const e = getStrEntry(p1, l1);
-      const i = Number(idx);
-      if (i < 0) return 0;
-      const sub = getStrEntry(p2, l2).str;
-      if (e.isAscii) return e.str.startsWith(sub, i) ? 1 : 0;
-      const cps = getCps(e);
-      if (i >= cps.length) return 0;
-      return cps.slice(i, i + Array.from(sub).length).join('') === sub ? 1 : 0;
-    },
-    str_skip_name(p, l, start) {
-      const e = getStrEntry(p, l);
-      let i = Math.max(0, Number(start));
-      if (e.isAscii) {
-        const s = e.str;
-        while (i < s.length) {
-          const cc = s.charCodeAt(i);
-          if (!((cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) || (cc >= 48 && cc <= 57) || cc === 95)) break;
-          i += 1;
-        }
-        return BigInt(i);
-      }
-      const cps = getCps(e);
-      while (i < cps.length && isNameCh(cps[i])) i += 1;
-      return BigInt(i);
-    },
-    str_pad_left(ptr, len, width) {
-      const s = getStrEntry(ptr, len).str;
-      const w = Number(width);
-      const cur = [...s].length;
-      return allocString(cur >= w ? s : ' '.repeat(w - cur) + s);
-    },
-    str_pad_right(ptr, len, width) {
-      const s = getStrEntry(ptr, len).str;
-      const w = Number(width);
-      const cur = [...s].length;
-      return allocString(cur >= w ? s : s + ' '.repeat(w - cur));
-    },
-    str_contains(p1, l1, p2, l2) { return getStrEntry(p1, l1).str.includes(getStrEntry(p2, l2).str) ? 1 : 0; },
-    str_starts_with(p1, l1, p2, l2) { return getStrEntry(p1, l1).str.startsWith(getStrEntry(p2, l2).str) ? 1 : 0; },
-    str_ends_with(p1, l1, p2, l2) { return getStrEntry(p1, l1).str.endsWith(getStrEntry(p2, l2).str) ? 1 : 0; },
-    str_index_of(p1, l1, p2, l2, from) {
-      const e = getStrEntry(p1, l1);
-      const sub = getStrEntry(p2, l2).str;
-      const f = Math.max(0, Number(from));
-      if (e.isAscii) return BigInt(e.str.indexOf(sub, f));
-      const cps = getCps(e);
-      if (sub === '') return f <= cps.length ? BigInt(f) : -1n;
-      const subCps = Array.from(sub);
-      outer: for (let i = f; i + subCps.length <= cps.length; i += 1) {
-        for (let j = 0; j < subCps.length; j += 1) { if (cps[i + j] !== subCps[j]) continue outer; }
-        return BigInt(i);
-      }
-      return -1n;
-    },
-    str_split(p1, l1, p2, l2) {
-      const e = getStrEntry(p1, l1);
-      const sep = getStrEntry(p2, l2).str;
-      return allocHandle((sep === '' ? [...e.str] : e.str.split(sep)).map(mkStrRef));
-    },
-    str_replace(p1, l1, p2, l2, p3, l3) {
-      const s = getStrEntry(p1, l1).str;
-      const pat = getStrEntry(p2, l2).str;
-      const rep = getStrEntry(p3, l3).str;
-      return pat ? allocString(s.split(pat).join(rep)) : allocString(s);
-    },
-    str_to_codepoints(ptr, len) {
-      const s = getStrEntry(ptr, len).str;
-      return allocHandle([...s].map((ch) => BigInt(ch.codePointAt(0) || 0)));
-    },
-    str_from_codepoints(h) {
-      const arr = getHandle(h, []);
-      let out = '';
-      for (const cp of arr) out += String.fromCodePoint(Number(cp));
-      return allocString(out);
-    },
-    str_is_ws(p, l) { const s = getStrEntry(p, l).str; return s.length > 0 && /^[ \\t\\r\\n]+$/.test(s) ? 1 : 0; },
-    str_is_digit(p, l) { const s = getStrEntry(p, l).str; return s.length > 0 && /^[0-9]+$/.test(s) ? 1 : 0; },
-    str_digit_val(p, l) {
-      if ((l >>> 0) !== 1) return 9n;
-      const b = u8()[p >>> 0];
-      return b >= 48 && b <= 57 ? BigInt(b - 48) : 9n;
-    },
-    str_is_ascii_letter(p, l) {
-      if ((l >>> 0) !== 1) return 0;
-      const b = u8()[p >>> 0];
-      return (b >= 65 && b <= 90) || (b >= 97 && b <= 122) ? 1 : 0;
-    },
-    str_is_name_start(p, l) {
-      const n = l >>> 0;
-      if (n === 0) return 0;
-      const b = u8()[p >>> 0];
-      if (n === 1) return (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b === 95 ? 1 : 0;
-      return b >= 0x80 ? 1 : 0;
-    },
-    str_is_name_cont(p, l) {
-      const n = l >>> 0;
-      if (n === 0) return 0;
-      const memU8 = u8();
-      const st = p >>> 0;
-      for (let i = 0; i < n; i += 1) {
-        const b = memU8[st + i];
-        if (b < 0x80 && !((b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b === 95)) return 0;
-      }
-      return 1;
-    },
-    str_from_cp_ok(cp) {
-      const n = BigInt(cp);
-      return n >= 0n && n <= 0x10FFFFn && !(n >= 0xD800n && n <= 0xDFFFn) ? 1 : 0;
-    },
-    str_from_cp_text(cp) {
-      const n = BigInt(cp);
-      if (n < 0n || n > 0x10FFFFn || (n >= 0xD800n && n <= 0xDFFFn)) return [0, 0];
-      return allocString(String.fromCodePoint(Number(n)));
-    },
-    str_to_int_ok(ptr, len) {
-      const s = getStrEntry(ptr, len).str;
-      if (!/^[+-]?[0-9]+$/.test(s)) return 0;
-      try { const v = BigInt(s); return v >= -9223372036854775808n && v <= 9223372036854775807n ? 1 : 0; } catch { return 0; }
-    },
-    str_to_int_val(ptr, len) {
-      const s = getStrEntry(ptr, len).str;
-      if (!/^[+-]?[0-9]+$/.test(s)) return 0n;
-      try { return BigInt(s); } catch { return 0n; }
-    },
-    list_i64_new: li64.newFn, list_i64_push: li64.pushFn, list_i64_push_front: li64.pushFrontFn,
-    list_i64_pop: li64.popFn, list_i64_pop_front: li64.popFrontFn, list_i64_len: li64.lenFn,
-    list_i64_get: li64.getFn, list_i64_set: li64.setFn, list_i64_clone: li64.cloneFn,
-    list_i64_clear: li64.clearFn, list_i64_contains: li64.containsFn, list_i64_index_of: li64.indexOfFn,
-    list_i64_slice: li64.sliceFn,
-    list_i64_sort(h) {
-      const a = [...getHandle(h, [])];
-      a.sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
-      return allocHandle(a);
-    },
-    list_i64_to_text(h) { return allocString('[' + getHandle(h, []).map((v) => String(v)).join(', ') + ']'); },
-    list_i32_new: li32.newFn, list_i32_push: li32.pushFn, list_i32_push_front: li32.pushFrontFn,
-    list_i32_pop: li32.popFn, list_i32_pop_front: li32.popFrontFn, list_i32_len: li32.lenFn,
-    list_i32_get: li32.getFn, list_i32_set: li32.setFn, list_i32_clone: li32.cloneFn,
-    list_i32_clear: li32.clearFn, list_i32_contains: li32.containsFn, list_i32_index_of: li32.indexOfFn,
-    list_i32_slice: li32.sliceFn,
-    list_bool_new: lbool.newFn, list_bool_push: lbool.pushFn, list_bool_push_front: lbool.pushFrontFn,
-    list_bool_pop: lbool.popFn, list_bool_pop_front: lbool.popFrontFn, list_bool_len: lbool.lenFn,
-    list_bool_get: lbool.getFn, list_bool_set: lbool.setFn, list_bool_clone: lbool.cloneFn,
-    list_bool_clear: lbool.clearFn, list_bool_contains: lbool.containsFn, list_bool_index_of: lbool.indexOfFn,
-    list_bool_slice: lbool.sliceFn,
-    list_f64_new: lf64.newFn, list_f64_push: lf64.pushFn, list_f64_push_front: lf64.pushFrontFn,
-    list_f64_pop: lf64.popFn, list_f64_pop_front: lf64.popFrontFn, list_f64_len: lf64.lenFn,
-    list_f64_get: lf64.getFn, list_f64_set: lf64.setFn, list_f64_clone: lf64.cloneFn,
-    list_f64_clear: lf64.clearFn, list_f64_contains: lf64.containsFn, list_f64_index_of: lf64.indexOfFn,
-    list_f64_slice: lf64.sliceFn,
-    list_str_new() { return allocHandle([]); },
-    list_str_push(h, p, l) { getHandle(h, []).push(mkRef(p, l)); },
-    list_str_push_front(h, p, l) { getHandle(h, []).unshift(mkRef(p, l)); },
-    list_str_pop(h) { const a = getHandle(h, []); return a.length ? retRef(a.pop()) : [0, 0]; },
-    list_str_pop_front(h) { const a = getHandle(h, []); return a.length ? retRef(a.shift()) : [0, 0]; },
-    list_str_len(h) { return BigInt(getHandle(h, []).length); },
-    list_str_get(h, idx) { const a = getHandle(h, []); const i = Number(idx); return i >= 0 && i < a.length ? retRef(a[i]) : [0, 0]; },
-    list_str_set(h, idx, p, l) { const a = getHandle(h, []); const i = Number(idx); if (i >= 0 && i < a.length) a[i] = mkRef(p, l); },
-    list_str_clone(h) { return allocHandle([...getHandle(h, [])]); },
-    list_str_clear(h) { getHandle(h, []).length = 0; },
-    list_str_contains(h, p, l) {
-      const target = readStr(p, l);
-      const a = getHandle(h, []);
-      for (let i = 0; i < a.length; i += 1) { if (refStr(a[i]) === target) return 1; }
-      return 0;
-    },
-    list_str_index_of(h, p, l) {
-      const target = readStr(p, l);
-      const a = getHandle(h, []);
-      for (let i = 0; i < a.length; i += 1) { if (refStr(a[i]) === target) return BigInt(i); }
-      return -1n;
-    },
-    list_str_join(h, p, l) {
-      const a = getHandle(h, []);
-      if (a.length === 0) return [0, 0];
-      const sep = readStr(p, l);
-      const parts = new Array(a.length);
-      for (let i = 0; i < a.length; i += 1) parts[i] = refStr(a[i]);
-      return allocString(parts.join(sep));
-    },
-    list_str_slice(h, s, e) {
-      const a = getHandle(h, []);
-      const st = Math.max(0, Number(s)), en = Math.min(a.length, Number(e));
-      return allocHandle(st < en ? a.slice(st, en) : []);
-    },
-    list_str_sort(h) {
-      const a = [...getHandle(h, [])];
-      a.sort((x, y) => { const sx = refStr(x), sy = refStr(y); return sx < sy ? -1 : sx > sy ? 1 : 0; });
-      return allocHandle(a);
-    },
-    map_si_new() { return allocHandle(new Map()); },
-    map_si_set(h, p, l, v) { getHandle(h, new Map()).set(readStr(p, l), BigInt(v)); },
-    map_si_get(h, p, l) { const m = getHandle(h, null); const k = readStr(p, l); return m && m.has(k) ? m.get(k) : 0n; },
-    map_si_get_or(h, p, l, d) { const m = getHandle(h, null); const k = readStr(p, l); return m && m.has(k) ? m.get(k) : BigInt(d); },
-    map_si_has(h, p, l) { const m = getHandle(h, null); return m && m.has(readStr(p, l)) ? 1 : 0; },
-    map_si_remove(h, p, l) { const m = getHandle(h, null); return m && m.delete(readStr(p, l)) ? 1 : 0; },
-    map_si_size(h) { const m = getHandle(h, null); return BigInt(m ? m.size : 0); },
-    map_si_keys(h) { const m = getHandle(h, null); return allocHandle(m ? Array.from(m.keys(), mkStrRef) : []); },
-    map_si_clear(h) { const m = getHandle(h, null); if (m) m.clear(); },
-    map_ss_new() { return allocHandle(new Map()); },
-    map_ss_set(h, kp, kl, vp, vl) { getHandle(h, new Map()).set(readStr(kp, kl), mkRef(vp, vl)); },
-    map_ss_get(h, kp, kl) { const m = getHandle(h, null); const k = readStr(kp, kl); return m && m.has(k) ? retRef(m.get(k)) : [0, 0]; },
-    map_ss_get_or(h, kp, kl, dp, dl) { const m = getHandle(h, null); const k = readStr(kp, kl); return m && m.has(k) ? retRef(m.get(k)) : [dp >>> 0, dl | 0]; },
-    map_ss_has(h, kp, kl) { const m = getHandle(h, null); return m && m.has(readStr(kp, kl)) ? 1 : 0; },
-    map_ss_remove(h, kp, kl) { const m = getHandle(h, null); return m && m.delete(readStr(kp, kl)) ? 1 : 0; },
-    map_ss_size(h) { const m = getHandle(h, null); return BigInt(m ? m.size : 0); },
-    map_ss_keys(h) { const m = getHandle(h, null); return allocHandle(m ? Array.from(m.keys(), mkStrRef) : []); },
-    map_ss_clear(h) { const m = getHandle(h, null); if (m) m.clear(); },
-    map_ii_new() { return allocHandle(new Map()); },
-    map_ii_set(h, k, v) { getHandle(h, new Map()).set(BigInt(k), BigInt(v)); },
-    map_ii_get(h, k) { const m = getHandle(h, null); const bk = BigInt(k); return m && m.has(bk) ? m.get(bk) : 0n; },
-    map_ii_get_or(h, k, d) { const m = getHandle(h, null); const bk = BigInt(k); return m && m.has(bk) ? m.get(bk) : BigInt(d); },
-    map_ii_has(h, k) { const m = getHandle(h, null); return m && m.has(BigInt(k)) ? 1 : 0; },
-    map_ii_remove(h, k) { const m = getHandle(h, null); return m && m.delete(BigInt(k)) ? 1 : 0; },
-    map_ii_size(h) { const m = getHandle(h, null); return BigInt(m ? m.size : 0); },
-    map_ii_keys(h) { const m = getHandle(h, null); return allocHandle(m ? Array.from(m.keys()) : []); },
-    map_ii_clear(h) { const m = getHandle(h, null); if (m) m.clear(); },
-    set_i64_new() { return allocHandle(new Set()); },
-    set_i64_add(h, v) { getHandle(h, new Set()).add(BigInt(v)); },
-    set_i64_has(h, v) { const s = getHandle(h, null); return s && s.has(BigInt(v)) ? 1 : 0; },
-    set_i64_remove(h, v) { const s = getHandle(h, null); return s && s.delete(BigInt(v)) ? 1 : 0; },
-    set_i64_size(h) { const s = getHandle(h, null); return BigInt(s ? s.size : 0); },
-    set_i64_clear(h) { const s = getHandle(h, null); if (s) s.clear(); },
-    set_str_new() { return allocHandle(new Set()); },
-    set_str_add(h, p, l) { getHandle(h, new Set()).add(readStr(p, l)); },
-    set_str_has(h, p, l) { const s = getHandle(h, null); return s && s.has(readStr(p, l)) ? 1 : 0; },
-    set_str_remove(h, p, l) { const s = getHandle(h, null); return s && s.delete(readStr(p, l)) ? 1 : 0; },
-    set_str_size(h) { const s = getHandle(h, null); return BigInt(s ? s.size : 0); },
     io_flush_stream() { return 1; },
     io_write_stream(h, p, l) {
       const raw = new Uint8Array(u8().subarray(p >>> 0, (p >>> 0) + (l >>> 0)));
@@ -891,9 +569,7 @@ function createLiteHost(opts) {
       const sliceStr = stdinStr.slice(stdinOff, stdinOff + n);
       stdinOff += sliceStr.length;
       const bytes = te.encode(sliceStr);
-      const out = new Array(bytes.length);
-      for (let i = 0; i < bytes.length; i += 1) out[i] = bytes[i];
-      return allocHandle(out);
+      return allocLinearListI64(bytes);
     },
     io_reader_read_line_ok() {
       if (stdinOff >= stdinStr.length) { lastStrTxt = ''; return 0; }
@@ -902,51 +578,16 @@ function createLiteHost(opts) {
     },
     io_reader_last_line() { return allocString(lastStrTxt); },
     io_reader_last_err() { return allocString(''); },
-    set_str_keys(h) { const s = getHandle(h, null); return allocHandle(s ? Array.from(s.values(), mkStrRef) : []); },
-    set_i64_keys(h) { const s = getHandle(h, null); return allocHandle(s ? Array.from(s.values()) : []); },
     str_last_text() { return allocString(lastStrTxt); },
     str_last_err() { return allocString(lastStrErr); },
-    str_repeat(p, l, n) { const c = Number(n); return allocString(c > 0 ? getStrEntry(p, l).str.repeat(c) : ''); },
-    str_pad_left_with(p, l, width, fp, fl) {
-      const s = getStrEntry(p, l).str;
-      const w = Number(width);
-      const cur = [...s].length;
-      if (cur >= w) return allocString(s);
-      const fill = getStrEntry(fp, fl).str || ' ';
-      const fillCps = [...fill];
-      let pref = '';
-      for (let i = 0; i < w - cur; i += 1) pref += fillCps[i % fillCps.length];
-      return allocString(pref + s);
-    },
-    str_trim_start(p, l) { return allocString(getStrEntry(p, l).str.trimStart()); },
-    str_trim_end(p, l) { return allocString(getStrEntry(p, l).str.trimEnd()); },
-    str_skip_spaces(p, l, start) {
-      const s = getStrEntry(p, l).str;
-      const cps = [...s];
-      let i = Math.max(0, Number(start));
-      while (i < cps.length && (cps[i] === ' ' || cps[i] === '\\t' || cps[i] === '\\r' || cps[i] === '\\n')) i += 1;
-      return BigInt(i);
-    },
-    str_earliest_index(a, b) {
-      const ba = BigInt(a), bb = BigInt(b);
-      if (ba < 0n) return bb;
-      if (bb < 0n) return ba;
-      return ba < bb ? ba : bb;
-    },
-    str_code_point_at(p, l, idx) {
-      const s = getStrEntry(p, l).str;
-      const arr = Array.from(s);
-      const i = Number(idx);
-      return i >= 0 && i < arr.length ? BigInt(arr[i].codePointAt(0)) : -1n;
-    },
     str_from_utf8_lossy(lh) {
-      const a = li64.getRaw(lh);
+      const a = readLinearListI64(lh);
       const b = new Uint8Array(a.length);
       for (let i = 0; i < a.length; i += 1) b[i] = Number(a[i]) & 0xff;
       return allocString(new TextDecoder('utf-8', { fatal: false }).decode(b));
     },
     str_from_utf8_ok(lh) {
-      const a = li64.getRaw(lh);
+      const a = readLinearListI64(lh);
       const b = new Uint8Array(a.length);
       for (let i = 0; i < a.length; i += 1) b[i] = Number(a[i]) & 0xff;
       try {
@@ -960,7 +601,7 @@ function createLiteHost(opts) {
       }
     },
     str_from_utf16_ok(lh) {
-      const a = li64.getRaw(lh);
+      const a = readLinearListI64(lh);
       let out = '';
       for (let i = 0; i < a.length; i += 1) {
         const u = Number(a[i]);
@@ -981,7 +622,7 @@ function createLiteHost(opts) {
       return 1;
     },
     sha256_bytes(lh) {
-      const a = li64.getRaw(lh);
+      const a = readLinearListI64(lh);
       const b = new Uint8Array(a.length);
       for (let i = 0; i < a.length; i += 1) b[i] = Number(a[i]) & 0xff;
       return allocString(sha256Bytes(b));
@@ -996,10 +637,7 @@ function createLiteHost(opts) {
     },
     fs_read_bytes(p, l) {
       const bytes = fsApi && fsApi.fsReadBytes ? fsApi.fsReadBytes(readStr(p, l)) : null;
-      if (!bytes) return allocHandle([]);
-      const out = new Array(bytes.length);
-      for (let i = 0; i < bytes.length; i += 1) out[i] = bytes[i];
-      return allocHandle(out);
+      return allocLinearListI64(bytes || []);
     },
     fs_make_temp_dir_ok(p, l) {
       const prefix = readStr(p, l).replace(/[^a-zA-Z0-9._-]/g, '_') || 'lite-';
@@ -1053,29 +691,35 @@ function createLiteHost(opts) {
     proc_last_err() { return allocConstString('process execution unsupported in wasm runtime'); },
     pool_cpu_count() { return 1n; },
     pool_run_json() { return allocConstString('[]'); },
-    vm_arena_create(cap) { const n = Number(cap); return n > 0 ? allocHandle(new Uint8Array(n)) : 0n; },
+    vm_arena_create(cap) {
+      const n = Number(cap);
+      if (!(n > 0)) return 0n;
+      const id = nextArenaH++;
+      vmArenas.set(id, new Uint8Array(n));
+      return id;
+    },
     vm_arena_write_byte(h, off, val) {
-      const buf = getHandle(h, null); const o = Number(off);
+      const buf = getArena(h); const o = Number(off);
       if (!buf || o < 0 || o >= buf.length) return 0;
       buf[o] = Number(val) & 0xff; return 1;
     },
     vm_arena_read_byte(h, off) {
-      const buf = getHandle(h, null); const o = Number(off);
+      const buf = getArena(h); const o = Number(off);
       if (!buf || o < 0 || o >= buf.length) return -1n;
       return BigInt(buf[o]);
     },
     vm_arena_write_i32(h, off, val) {
-      const buf = getHandle(h, null); const o = Number(off);
+      const buf = getArena(h); const o = Number(off);
       if (!buf || o < 0 || o + 4 > buf.length) return 0;
       new DataView(buf.buffer, buf.byteOffset, buf.byteLength).setInt32(o, Number(val) | 0, true);
       return 1;
     },
     vm_arena_read_i32(h, off) {
-      const buf = getHandle(h, null); const o = Number(off);
+      const buf = getArena(h); const o = Number(off);
       if (!buf || o < 0 || o + 4 > buf.length) return 0n;
       return BigInt(new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getInt32(o, true));
     },
-    vm_arena_reset(h) { const buf = getHandle(h, null); if (buf) buf.fill(0); },
+    vm_arena_reset(h) { const buf = getArena(h); if (buf) buf.fill(0); },
     vm_arena_destroy() {},
     surf_open(tp, tl, w, h) {
       const sw = Math.max(1, Number(w) | 0);

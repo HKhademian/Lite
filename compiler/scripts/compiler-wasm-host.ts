@@ -444,6 +444,74 @@ export async function runCompilerWasm(wasmSource, host) {
     return (cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) || (cc >= 48 && cc <= 57) || cc === 95 || cc >= 0x80;
   };
 
+  let usesNativeLists = false;
+  const packSsoOrExt = (str) => {
+    const raw = te.encode(String(str ?? ""));
+    const n = raw.length;
+    if (n === 0) return [0n, 0n];
+    if (n <= 14) {
+      let w0 = 0n;
+      let w1 = BigInt(n) << 56n;
+      for (let i = 0; i < n; i++) {
+        if (i < 8) w0 |= BigInt(raw[i]) << BigInt(i * 8);
+        else w1 |= BigInt(raw[i]) << BigInt((i - 8) * 8);
+      }
+      return [BigInt.asIntN(64, w0), BigInt.asIntN(64, w1)];
+    }
+    if (!mem || typeof allocFn !== "function") return [0n, 0n];
+    const ptr = Number(allocFn(n + 1)) >>> 0;
+    const mem8 = u8();
+    mem8.set(raw, ptr);
+    mem8[ptr + n] = 0;
+    const w0 = BigInt.asIntN(64, (BigInt(n >>> 0) << 32n) | BigInt(ptr >>> 0));
+    const w1 = BigInt.asIntN(64, (1n << 63n) | 0x7fffffffn);
+    return [w0, w1];
+  };
+  const allocLinearListStr = (arr) => {
+    if (!mem || typeof allocFn !== "function") return 0;
+    const h = Number(allocFn(16)) >>> 0;
+    const len = arr ? arr.length : 0;
+    if (len === 0) return h;
+    const data = Number(allocFn(len * 16)) >>> 0;
+    const pairs = new Array(len);
+    for (let i = 0; i < len; i++) pairs[i] = packSsoOrExt(arr[i]);
+    const v = dv();
+    v.setUint32(h + 0, data, true);
+    v.setUint32(h + 4, len, true);
+    v.setUint32(h + 8, len, true);
+    v.setUint32(h + 12, 0, true);
+    for (let i = 0; i < len; i++) {
+      v.setBigInt64(data + i * 16, pairs[i][0], true);
+      v.setBigInt64(data + i * 16 + 8, pairs[i][1], true);
+    }
+    return h;
+  };
+  const allocLinearListI64 = (nums) => {
+    if (!mem || typeof allocFn !== "function") return 0;
+    const h = Number(allocFn(16)) >>> 0;
+    const len = nums ? nums.length : 0;
+    if (len === 0) return h;
+    const data = Number(allocFn(len * 8)) >>> 0;
+    const v = dv();
+    v.setUint32(h + 0, data, true);
+    v.setUint32(h + 4, len, true);
+    v.setUint32(h + 8, len, true);
+    v.setUint32(h + 12, 0, true);
+    for (let i = 0; i < len; i++) v.setBigInt64(data + i * 8, BigInt(nums[i]), true);
+    return h;
+  };
+  const readLinearListI64 = (h) => {
+    const ptr = Number(h) >>> 0;
+    if (!ptr || !mem) return [];
+    const v = dv();
+    const data = v.getUint32(ptr + 0, true);
+    const len = v.getUint32(ptr + 4, true);
+    if (!data || !len) return [];
+    const out = new Array(len);
+    for (let i = 0; i < len; i++) out[i] = v.getBigInt64(data + i * 8, true);
+    return out;
+  };
+
   const handles = [null];
   const allocHandle = (v) => { handles.push(v); return (handles.length - 1) | 0; };
   const getHandle = (h, fallback) => {
@@ -518,7 +586,10 @@ export async function runCompilerWasm(wasmSource, host) {
       if (!stdinLines) stdinLines = drainStdin().split(/\r?\n/);
       return allocString(stdinLineIdx < stdinLines.length ? stdinLines[stdinLineIdx++] : "");
     },
-    io_args() { return allocHandle(Array.isArray(host.args) ? host.args.slice(1).map((a) => mkStrRef(String(a))) : []); },
+    io_args() {
+      const a = Array.isArray(host.args) ? host.args.slice(1).map((x) => String(x)) : [];
+      return usesNativeLists ? allocLinearListStr(a) : allocHandle(a.map(mkStrRef));
+    },
     io_exit(code) { throw new WasmExit(Number(code)); },
     proc_cwd() { return allocConstString(host.cwd || "/"); },
     sha256_text(p, l) {
@@ -591,7 +662,7 @@ export async function runCompilerWasm(wasmSource, host) {
     },
     fs_write_bytes_ok(p, l, listHandle) {
       const pathStr = readStr(p, l);
-      const arr = getHandle(listHandle, []);
+      const arr = usesNativeLists ? readLinearListI64(listHandle) : getHandle(listHandle, []);
       const bytes = new Uint8Array(arr.length);
       for (let i = 0; i < arr.length; i++) bytes[i] = Number(arr[i]) & 0xff;
       const res = host.fsWriteBytes ? host.fsWriteBytes(pathStr, bytes) : { ok: false, err: "unsupported" };
@@ -610,7 +681,8 @@ export async function runCompilerWasm(wasmSource, host) {
     },
     fs_list_dir(p, l) {
       const txt = host.fsListDir ? host.fsListDir(readStr(p, l)) : null;
-      return allocHandle(txt ? txt.split("\n").map(mkStrRef) : []);
+      const arr = txt ? txt.split("\n") : [];
+      return usesNativeLists ? allocLinearListStr(arr) : allocHandle(arr.map(mkStrRef));
     },
     str_eq(p1, l1, p2, l2) {
       const n1 = l1 >>> 0, n2 = l2 >>> 0;
@@ -910,7 +982,7 @@ export async function runCompilerWasm(wasmSource, host) {
     set_str_has(h, p, l) { const s = getHandle(h, null); return s && s.has(readStr(p, l)) ? 1 : 0; },
     set_str_remove(h, p, l) { const s = getHandle(h, null); return s && s.delete(readStr(p, l)) ? 1 : 0; },
     str_from_utf8_lossy(lh) {
-      const a = li64.getRaw(lh);
+      const a = usesNativeLists ? readLinearListI64(lh) : getHandle(lh, []);
       const u = new Uint8Array(a.length);
       for (let i = 0; i < a.length; i++) u[i] = Number(a[i]) & 0xff;
       return allocString(new TextDecoder("utf-8", { fatal: false }).decode(u));
@@ -925,7 +997,7 @@ export async function runCompilerWasm(wasmSource, host) {
     },
     io_reader_ok() { return 1; },
     io_reader_at_eof() { return 1; },
-    io_reader_read() { return allocHandle([]); },
+    io_reader_read() { return usesNativeLists ? allocLinearListI64([]) : allocHandle([]); },
     io_reader_read_line_ok() { return 0; },
     io_reader_last_line() { return [0, 0]; },
     io_reader_last_err() { return [0, 0]; },
@@ -1020,6 +1092,7 @@ export async function runCompilerWasm(wasmSource, host) {
   };
 
   const mod = wasmSource instanceof WebAssembly.Module ? wasmSource : await WebAssembly.compile(wasmSource);
+  usesNativeLists = !WebAssembly.Module.imports(mod).some((im) => im.module === "lite_host" && (im.name === "list_i64_new" || im.name === "list_str_new"));
   const inst = await WebAssembly.instantiate(mod, {
     lite_host: liteHost,
     env: {
