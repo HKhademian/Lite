@@ -1,0 +1,247 @@
+/* Structural and arena-invariant validator for Typed Structured LMIR modules. */
+
+lmir := import "./lmir";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+_fmt := import "type/formattable";
+
+MAX_VALIDATION_ERRORS := 64;
+
+/** Result returned by `validateLmir`. */
+pub LmirValidationResult := record {
+    ok: Bool;
+    errors: List<String>;
+};
+
+addError := fn(errors: mut List<String>, msg: String): Unit {
+    if errors.length() < MAX_VALIDATION_ERRORS {
+        mut errors.pushBack(msg);
+    }
+};
+
+inOptRange := fn(id: Int, limit: Int): Bool {
+    id >= -1 and id < limit
+};
+
+spanValid := fn(start: Int, count: Int, limit: Int): Bool {
+    if count < 0 { return false; }
+    if count == 0 { return start >= 0 and start <= limit; }
+    start >= 0 and start + count <= limit
+};
+
+validateBlock := fn(
+    m: lmir.LmirModule,
+    blkId: Int,
+    ctxLabel: String,
+    loopDepth: Int,
+    visitedBlocks: mut Set<Int>,
+    errors: mut List<String>,
+): Unit {
+    if errors.length() >= MAX_VALIDATION_ERRORS { return; }
+    if blkId < 0 or blkId >= m.blocks.length() {
+        addError(mut errors, ctxLabel + ": out-of-bounds blockId " + blkId.toText());
+        return;
+    }
+    if visitedBlocks.has(blkId) {
+        addError(mut errors, ctxLabel + ": cyclic block reference at blockId " + blkId.toText());
+        return;
+    }
+    mut visitedBlocks.add(blkId);
+
+    blk := m.blocks[blkId];
+    if not spanValid(blk.stmtStart, blk.stmtCount, m.stmts.length()) {
+        addError(mut errors, ctxLabel + ": block " + blkId.toText() + " invalid stmt span [" + blk.stmtStart.toText() + ", +" + blk.stmtCount.toText() + ")");
+        return;
+    }
+    if not inOptRange(blk.resultExprId, m.exprs.length()) {
+        addError(mut errors, ctxLabel + ": block " + blkId.toText() + " invalid resultExprId " + blk.resultExprId.toText());
+    }
+
+    var si := 0;
+    loop si < blk.stmtCount {
+        if errors.length() >= MAX_VALIDATION_ERRORS { return; }
+        s := m.stmts[blk.stmtStart + si];
+        stmtLoc := ctxLabel + ":b" + blkId.toText() + "[" + si.toText() + "](" + s.kind.name() + ")";
+        if not inOptRange(s.targetId, m.exprs.length()) {
+            addError(mut errors, stmtLoc + ": invalid targetId " + s.targetId.toText());
+        }
+        if not inOptRange(s.exprId, m.exprs.length()) {
+            addError(mut errors, stmtLoc + ": invalid exprId " + s.exprId.toText());
+        }
+        if not inOptRange(s.condId, m.exprs.length()) {
+            addError(mut errors, stmtLoc + ": invalid condId " + s.condId.toText());
+        }
+
+        match s.kind {
+            .If {
+                if s.thenBlockId < 0 {
+                    addError(mut errors, stmtLoc + ": If missing thenBlockId");
+                } else {
+                    self(m, s.thenBlockId, stmtLoc + ".then", loopDepth, mut visitedBlocks, mut errors);
+                }
+                if s.elseBlockId >= 0 {
+                    self(m, s.elseBlockId, stmtLoc + ".else", loopDepth, mut visitedBlocks, mut errors);
+                } else if s.elseBlockId < -1 {
+                    addError(mut errors, stmtLoc + ": If invalid elseBlockId " + s.elseBlockId.toText());
+                }
+            }
+            .Loop {
+                if s.bodyBlockId < 0 {
+                    addError(mut errors, stmtLoc + ": Loop missing bodyBlockId");
+                } else {
+                    self(m, s.bodyBlockId, stmtLoc + ".body", loopDepth + 1, mut visitedBlocks, mut errors);
+                }
+            }
+            .Block {
+                if s.bodyBlockId < 0 {
+                    addError(mut errors, stmtLoc + ": Block missing bodyBlockId");
+                } else {
+                    self(m, s.bodyBlockId, stmtLoc + ".body", loopDepth, mut visitedBlocks, mut errors);
+                }
+            }
+            .RecoverBlock {
+                if s.bodyBlockId < 0 {
+                    addError(mut errors, stmtLoc + ": RecoverBlock missing bodyBlockId");
+                } else {
+                    self(m, s.bodyBlockId, stmtLoc + ".try", loopDepth, mut visitedBlocks, mut errors);
+                }
+                if s.elseBlockId >= 0 {
+                    self(m, s.elseBlockId, stmtLoc + ".recover", loopDepth, mut visitedBlocks, mut errors);
+                } else if s.elseBlockId < -1 {
+                    addError(mut errors, stmtLoc + ": RecoverBlock invalid elseBlockId " + s.elseBlockId.toText());
+                }
+            }
+            .Break or .Continue {
+                if loopDepth <= 0 {
+                    addError(mut errors, stmtLoc + ": unstructured control flow outside Loop");
+                }
+            }
+            _ { }
+        };
+        si += 1;
+    }
+};
+
+/** Validates arena bounds, structured control flow nesting, non-cyclic blocks, and call/type references in `m`. */
+pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
+    mut errors: List<String> = [];
+    if not m.ok {
+        addError(mut errors, "module not ok: " + m.error);
+        return LmirValidationResult { ok = false, errors = errors };
+    }
+
+    typeCount := m.types.length();
+    fieldCount := m.fields.length();
+    childCount := m.childIds.length();
+    exprCount := m.exprs.length();
+    localCount := m.locals.length();
+    blockCount := m.blocks.length();
+
+    var ti := 0;
+    loop ti < typeCount and errors.length() < MAX_VALIDATION_ERRORS {
+        td := m.types[ti];
+        if not inOptRange(td.elemTypeId, typeCount) {
+            addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": invalid elemTypeId " + td.elemTypeId.toText());
+        }
+        if not inOptRange(td.keyTypeId, typeCount) {
+            addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": invalid keyTypeId " + td.keyTypeId.toText());
+        }
+        if not inOptRange(td.retTypeId, typeCount) {
+            addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": invalid retTypeId " + td.retTypeId.toText());
+        }
+        if not spanValid(td.fieldStart, td.fieldCount, fieldCount) {
+            addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": invalid field span");
+        }
+        if not spanValid(td.paramStart, td.paramCount, childCount) {
+            addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": invalid param span");
+        }
+        ti += 1;
+    }
+
+    var ei := 0;
+    loop ei < exprCount and errors.length() < MAX_VALIDATION_ERRORS {
+        e := m.exprs[ei];
+        if not inOptRange(e.typeId, typeCount) {
+            addError(mut errors, "expr[" + ei.toText() + "]: invalid typeId " + e.typeId.toText());
+        }
+        if not inOptRange(e.lhsId, exprCount) {
+            addError(mut errors, "expr[" + ei.toText() + "]: invalid lhsId " + e.lhsId.toText());
+        }
+        if not inOptRange(e.rhsId, exprCount) {
+            addError(mut errors, "expr[" + ei.toText() + "]: invalid rhsId " + e.rhsId.toText());
+        }
+        if not inOptRange(e.extraId, exprCount) {
+            addError(mut errors, "expr[" + ei.toText() + "]: invalid extraId " + e.extraId.toText());
+        }
+        if not spanValid(e.argStart, e.argCount, childCount) {
+            addError(mut errors, "expr[" + ei.toText() + "]: invalid arg span");
+        } else {
+            var ai := 0;
+            loop ai < e.argCount {
+                argExprId := m.childIds[e.argStart + ai];
+                if argExprId < 0 or argExprId >= exprCount {
+                    addError(mut errors, "expr[" + ei.toText() + "]: invalid arg[" + ai.toText() + "] exprId " + argExprId.toText());
+                }
+                ai += 1;
+            }
+        }
+        if e.kind == .DirectCall {
+            if e.strVal == "" {
+                addError(mut errors, "expr[" + ei.toText() + "]: DirectCall with empty target name");
+            } else if not m.fnIdxByName.has(e.strVal) {
+                addError(mut errors, "expr[" + ei.toText() + "]: DirectCall unknown target \"" + e.strVal + "\"");
+            }
+        }
+        ei += 1;
+    }
+
+    var gi := 0;
+    loop gi < m.globals.length() and errors.length() < MAX_VALIDATION_ERRORS {
+        g := m.globals[gi];
+        if not inOptRange(g.typeId, typeCount) {
+            addError(mut errors, "global[" + gi.toText() + "] " + g.name + ": invalid typeId " + g.typeId.toText());
+        }
+        if not inOptRange(g.initExprId, exprCount) {
+            addError(mut errors, "global[" + gi.toText() + "] " + g.name + ": invalid initExprId " + g.initExprId.toText());
+        }
+        gi += 1;
+    }
+
+    mut visitedBlocks: Set<Int> = [];
+    var fi := 0;
+    loop fi < m.fns.length() and errors.length() < MAX_VALIDATION_ERRORS {
+        f := m.fns[fi];
+        if not inOptRange(f.fnTypeId, typeCount) {
+            addError(mut errors, "fn " + f.name + ": invalid fnTypeId " + f.fnTypeId.toText());
+        }
+        if not inOptRange(f.retTypeId, typeCount) {
+            addError(mut errors, "fn " + f.name + ": invalid retTypeId " + f.retTypeId.toText());
+        }
+        if not spanValid(f.paramStart, f.paramCount, childCount) {
+            addError(mut errors, "fn " + f.name + ": invalid param span");
+        }
+        if not spanValid(f.localStart, f.localCount, localCount) {
+            addError(mut errors, "fn " + f.name + ": invalid local span");
+        }
+        if not inOptRange(f.bodyBlockId, blockCount) {
+            addError(mut errors, "fn " + f.name + ": invalid bodyBlockId " + f.bodyBlockId.toText());
+        } else if f.bodyBlockId >= 0 {
+            validateBlock(m, f.bodyBlockId, "fn " + f.name, 0, mut visitedBlocks, mut errors);
+        }
+        if not inOptRange(f.cleanupBlockId, blockCount) {
+            addError(mut errors, "fn " + f.name + ": invalid cleanupBlockId " + f.cleanupBlockId.toText());
+        } else if f.cleanupBlockId >= 0 {
+            validateBlock(m, f.cleanupBlockId, "fn " + f.name + ".cleanup", 0, mut visitedBlocks, mut errors);
+        }
+        fi += 1;
+    }
+
+    LmirValidationResult {
+        ok = errors.length() == 0,
+        errors = errors
+    }
+};

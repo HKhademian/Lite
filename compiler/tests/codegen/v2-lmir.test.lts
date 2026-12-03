@@ -14,6 +14,7 @@ test := import "core/test";
 v2Check := import "lite/compiler/v2/check";
 v2Lmir := import "lite/compiler/v2/lmir";
 v2Lower := import "lite/compiler/v2/lower";
+v2Validate := import "lite/compiler/v2/validate";
 project := import "../../../tools/src/internal/project";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -48,6 +49,8 @@ test.check("repo root found", root =!= "");
     v2Check.setVirtualFile(mut sWasm, "lay/test.lt", src);
     mWasm := v2Lower.lowerProject(mut sWasm, "lay/test.lt", v2Lower.wasm32Profile(), true);
     test.check("wasm32 lower ok: " + mWasm.error, mWasm.ok);
+    vWasm := v2Validate.validateLmir(mWasm);
+    test.check("wasm32 LMIR valid: " + vWasm.errors.join("; "), vWasm.ok);
     test.checkInt("wasm32 targetPtrBits=32", 32, mWasm.targetPtrBits);
     test.checkInt("wasm32 targetSimdBits=128", 128, mWasm.targetSimdBits);
 
@@ -181,6 +184,8 @@ test.check("repo root found", root =!= "");
     v2Check.setVirtualFile(mut s, "life/main.lt", lifeSrc);
     m := v2Lower.lowerProject(mut s, "life/main.lt", v2Lower.wasm32Profile(), true);
     test.check("lifecycle+unwind lower ok: " + m.error, m.ok);
+    vLife := v2Validate.validateLmir(m);
+    test.check("life LMIR valid: " + vLife.errors.join("; "), vLife.ok);
     dump := v2Lmir.dumpLmir(m);
 
     pureFnIdx := m.fnIdxByName["pureFn"];
@@ -209,6 +214,21 @@ test.check("repo root found", root =!= "");
     _b := v2Lmir.pushBlock(mut copyTestMod, [c1, c2], -1);
     v2Lower.optimizeLmir(mut copyTestMod);
     test.checkInt("copy+drop move elided", 1, copyTestMod.optStats.copyDropElided);
+
+    /* validateLmir detects unstructured Break outside Loop and invalid block references */
+    var mut badMod := v2Lmir.newLmirModule("bad.lt", "wasm", "wasm32", 32, 128);
+    brkStmt := v2Lmir.makeStmt(v2Lmir.LmirStmtKind.Break);
+    var badIf := v2Lmir.makeStmt(v2Lmir.LmirStmtKind.If);
+    badIf.thenBlockId = 999;
+    badBlk := v2Lmir.pushBlock(mut badMod, [brkStmt, badIf], -1);
+    _badFn := v2Lmir.pushFn(mut badMod, v2Lmir.LmirFn {
+        name = "bad", fnTypeId = -1, retTypeId = 0, paramStart = 0, paramCount = 0,
+        localStart = 0, localCount = 0, bodyBlockId = badBlk, cleanupBlockId = -1,
+        noPanic = true, isExport = false, exportName = "", isExtern = false,
+        externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+    });
+    badVal := v2Validate.validateLmir(badMod);
+    test.check("validateLmir rejects malformed module", not badVal.ok and badVal.errors.length() >= 2);
 }
 
 /* 5. CLI smoke test via `./bin/lite check --frontend=v2 --dump-lmir`. */
