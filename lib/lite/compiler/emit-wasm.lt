@@ -7,6 +7,7 @@
 
 tb := import "core/text-builder";
 lmir := import "./lmir";
+wasmRt := import "./emit-wasm-rt";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -387,11 +388,12 @@ WasmImportEntry := record {
 };
 
 WasmDefFnEntry := record {
-    kindTag: Int; /* 0 = LMIR fn, 1 = __lite_alloc, 2 = __lite_free */
+    kindTag: Int; /* 0 = LMIR fn, 1..9 = core rt helpers, 10 = native lite_host, 11 = import str thunk, 12 = export str thunk */
     name: String;
     lmirFnId: lmir.LmirFnId;
     typeId: WasmTypeId;
     wasmFnId: WasmFnId;
+    thunkTargetFnId: WasmFnId;
     isExport: Bool;
     exportName: String;
 };
@@ -418,6 +420,7 @@ pub WasmEmitter := record {
     dataBytes: List<Int>;
     staticBase: Int;
     stackTop: Int;
+    rtIds: wasmRt.WasmRtIds;
 };
 
 /** Creates a clean `WasmEmitter` instance with initialized section/data arenas. */
@@ -449,8 +452,13 @@ pub newWasmEmitter := fn(): WasmEmitter {
         dataEntries = emptyDataEnts,
         dataIdxByStr = emptyDataMap,
         dataBytes = emptyDataBytes,
-        staticBase = 1024,
-        stackTop = 65536
+        staticBase = wasmRt.RT_STATIC_BASE,
+        stackTop = 65536,
+        rtIds = wasmRt.WasmRtIds {
+            allocFn = -1, freeFn = -1, strToSliceFn = -1, strToHeapSliceFn = -1, strToSlotFn = -1,
+            strFromSliceFn = -1, cpToByteFn = -1, byteToCpFn = -1,
+            scalarLenFn = -1, strEqFn = -1, strConcatFn = -1, memEqFn = -1
+        }
     }
 };
 
@@ -705,12 +713,73 @@ valTypesForLmirType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): List<Was
             res = if td.bitSize <= 32 { [.F32] } else { [.F64] };
         }
         .SimdBus or .Simd { res = [.V128]; }
-        .String or .Slice { res = [.I32, .I32]; }
+        .String { res = [.I64, .I64]; }
+        .Slice { res = [.I32, .I32]; }
         .Record or .Tuple or .Array or .Union or .Option or .Fallible or .Any { res = [.I32]; }
         .Dyn { res = [.I32, .I32]; }
         .Fn { res = [.I32]; }
     };
     res
+};
+
+/** External `#extern` / `#export` / WIT ABI value types: `String` crosses as `(ptr: i32, byteLen: i32)`. */
+extValTypesForLmirType := fn(m: lmir.LmirModule, typeId: lmir.LmirTypeId): List<WasmValType> {
+    if typeId >= 0 and typeId < m.types.length() and m.types[typeId].kind == .String {
+        return [.I32, .I32];
+    }
+    valTypesForLmirType(m, typeId)
+};
+
+fnUsesStringAbi := fn(m: lmir.LmirModule, f: lmir.LmirFn): Bool {
+    if f.retTypeId >= 0 and f.retTypeId < m.types.length() and m.types[f.retTypeId].kind == .String { return true; }
+    var pi := 0;
+    loop pi < f.paramCount {
+        pTy := m.childIds[f.paramStart + pi];
+        if pTy >= 0 and pTy < m.types.length() and m.types[pTy].kind == .String { return true; }
+        pi += 1;
+    }
+    false
+};
+
+/** Packs a compile-time `String` literal into 2x i64 (SSO for <=14 UTF-8 bytes, static view for >14 bytes). */
+packWasmStringConst := fn(ctx: WasmEmitter, s: String): (w0: Int, w1: Int) {
+    utf := s.utf8Encode();
+    n := utf.length();
+    if n == 0 { return (w0 = 0, w1 = 0); }
+    if n <= 14 {
+        var w0 := 0;
+        var w1 := 0;
+        var mul0 := 1;
+        var mul1 := 1;
+        var i := 0;
+        loop i < n {
+            var bv := utf[i] % 256;
+            if bv < 0 { bv = bv + 256; }
+            if i < 7 {
+                w0 = w0 + bv * mul0;
+                mul0 = mul0 * 256;
+            } else if i == 7 {
+                /* Byte 7 occupies bit 56..63: subtract 256 when >=128 to form exact signed two's complement i64 */
+                w0 = w0 + (if bv >= 128 { bv - 256 } else { bv }) * 72057594037927936;
+            } else {
+                w1 = w1 + bv * mul1;
+                mul1 = mul1 * 256;
+            }
+            i += 1;
+        }
+        w1 = w1 + n * 72057594037927936;
+        return (w0 = w0, w1 = w1);
+    }
+    de := if ctx.dataIdxByStr.has(s) {
+        ctx.dataEntries[ctx.dataIdxByStr[s]]
+    } else {
+        DataEntry { strVal = "", ptr = ctx.staticBase, byteLen = 0 }
+    };
+    cpLen := s.length();
+    lenS := if de.byteLen >= 2147483648 { de.byteLen - 4294967296 } else { de.byteLen };
+    w0 := lenS * 4294967296 + de.ptr;
+    w1 := wasmRt.EXT_SIGN_BIT + cpLen;
+    (w0 = w0, w1 = w1)
 };
 
 sigKey := fn(params: List<WasmValType>, results: List<WasmValType>): String {
@@ -762,7 +831,9 @@ WasmEmitter.collectExprStrings := fn(ctx: mut Self, m: lmir.LmirModule, exprId: 
     if exprId < 0 or exprId >= m.exprs.length() { return; }
     e := m.exprs[exprId];
     if e.kind == .StringConst {
-        _d := mut ctx.internDataString(e.strVal);
+        if e.strVal.utf8Encode().length() > 14 {
+            _d := mut ctx.internDataString(e.strVal);
+        }
     } else if e.kind == .IndirectCall {
         mut pTys: List<WasmValType> = [.I32];
         var ai := 0;
@@ -805,21 +876,24 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
             mut ctx.globalIdByName.set(g.name, gIdx);
         } else if vts.length() == 2 and not g.isIntrinsic {
             gIdx := ctx.globalTypes.length();
-            var initPtr := ctx.staticBase;
-            var initLen := 0;
+            var init0 := if vts[0] == .I64 { 0 } else { ctx.staticBase };
+            var init1 := 0;
             if g.initExprId >= 0 and g.initExprId < m.exprs.length() {
                 ie := m.exprs[g.initExprId];
                 if ie.kind == .StringConst {
-                    de := mut ctx.internDataString(ie.strVal);
-                    initPtr = de.ptr;
-                    initLen = de.byteLen;
+                    if ie.strVal.utf8Encode().length() > 14 {
+                        _de := mut ctx.internDataString(ie.strVal);
+                    }
+                    pk := packWasmStringConst(ctx, ie.strVal);
+                    init0 = pk.w0;
+                    init1 = pk.w1;
                 }
             }
             mut ctx.globalTypes.pushBack(vts[0]);
-            mut ctx.globalInitConsts.pushBack(initPtr);
+            mut ctx.globalInitConsts.pushBack(init0);
             mut ctx.globalFloatInits.pushBack("0.0");
             mut ctx.globalTypes.pushBack(vts[1]);
-            mut ctx.globalInitConsts.pushBack(initLen);
+            mut ctx.globalInitConsts.pushBack(init1);
             mut ctx.globalFloatInits.pushBack("0.0");
             mut ctx.globalIdByName.set(g.name, gIdx);
         }
@@ -833,19 +907,18 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
     heapBase := minHeapPages * 65536;
     ctx.stackTop = heapBase;
 
-    /* 1. Imported functions come first in WASM function index space! */
+    /* 1. Imported functions come first in WASM function index space!
+          Native in-WASM `lite_host` functions are skipped here and emitted in Pass 2.
+          Imports with `String` params/return use external `(i32, i32)` ABI and get a Pass-2 SSO thunk. */
+    mut nativeHostLmirIds: List<Int> = [];
+    mut nativeHostFldNames: List<String> = [];
+    mut importThunkLmirIds: List<Int> = [];
+    mut importThunkRawIds: List<Int> = [];
     var nextWasmId: WasmFnId = 0;
     var fi := 0;
     loop fi < m.fns.length() {
         f := m.fns[fi];
         if f.isExtern and not f.isIntrinsic {
-            mut pTys: List<WasmValType> = [];
-            var pi := 0;
-            loop pi < f.paramCount {
-                appendValTypes(mut pTys, valTypesForLmirType(m, m.childIds[f.paramStart + pi]));
-                pi += 1;
-            }
-            rTys := valTypesForLmirType(m, f.retTypeId);
             modNm := if f.externMod =!= "" { f.externMod } else { "env" };
             rawFldNm := if f.externName =!= "" { f.externName } else { f.name };
             var fldNm := rawFldNm;
@@ -871,36 +944,167 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
             if modNm == "lite_host" and fldNm.endsWith("_set_inplace") {
                 fldNm = fldNm.slice(0, fldNm.length() - 8);
             }
-            tId := mut ctx.internSig(pTys, rTys);
-            mut ctx.imports.pushBack(WasmImportEntry {
-                modName = modNm, fieldName = fldNm, lmirFnId = fi, typeId = tId, wasmFnId = nextWasmId
-            });
-            mut ctx.fnWasmIdByName.set(f.name, nextWasmId);
-            mut ctx.fnLmirIdByName.set(f.name, fi);
-            nextWasmId += 1;
+            if modNm == "lite_host" and wasmRt.isNativeRtHostFn(fldNm) {
+                mut nativeHostLmirIds.pushBack(fi);
+                mut nativeHostFldNames.pushBack(fldNm);
+                mut ctx.fnLmirIdByName.set(f.name, fi);
+            } else {
+                mut extPTys: List<WasmValType> = [];
+                var pi := 0;
+                loop pi < f.paramCount {
+                    appendValTypes(mut extPTys, extValTypesForLmirType(m, m.childIds[f.paramStart + pi]));
+                    pi += 1;
+                }
+                extRTys := extValTypesForLmirType(m, f.retTypeId);
+                extTId := mut ctx.internSig(extPTys, extRTys);
+                mut ctx.imports.pushBack(WasmImportEntry {
+                    modName = modNm, fieldName = fldNm, lmirFnId = fi, typeId = extTId, wasmFnId = nextWasmId
+                });
+                mut ctx.fnLmirIdByName.set(f.name, fi);
+                if fnUsesStringAbi(m, f) {
+                    mut importThunkLmirIds.pushBack(fi);
+                    mut importThunkRawIds.pushBack(nextWasmId);
+                } else {
+                    mut ctx.fnWasmIdByName.set(f.name, nextWasmId);
+                }
+                nextWasmId += 1;
+            }
         }
         fi += 1;
     }
 
-    /* 2. Builtin Tier 1-3 ABI memory allocator helpers (__lite_alloc / __lite_free) */
+    /* 2. Builtin freestanding allocator & SSO/UTF-8 core helpers (kindTag 1..9) */
+    emptyVoidRes: List<WasmValType> = [];
     allocSig := mut ctx.internSig([.I32], [.I32]);
     mut ctx.defs.pushBack(WasmDefFnEntry {
         kindTag = 1, name = FN_ALLOC, lmirFnId = lmir.NO_LMIR_FN_ID, typeId = allocSig,
-        wasmFnId = nextWasmId, isExport = true, exportName = FN_ALLOC
+        wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = true, exportName = FN_ALLOC
     });
     mut ctx.fnWasmIdByName.set(FN_ALLOC, nextWasmId);
+    ctx.rtIds.allocFn = nextWasmId;
     nextWasmId += 1;
 
-    emptyVoidRes: List<WasmValType> = [];
     freeSig := mut ctx.internSig([.I32], emptyVoidRes);
     mut ctx.defs.pushBack(WasmDefFnEntry {
         kindTag = 2, name = FN_FREE, lmirFnId = lmir.NO_LMIR_FN_ID, typeId = freeSig,
-        wasmFnId = nextWasmId, isExport = true, exportName = FN_FREE
+        wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = true, exportName = FN_FREE
     });
     mut ctx.fnWasmIdByName.set(FN_FREE, nextWasmId);
+    ctx.rtIds.freeFn = nextWasmId;
     nextWasmId += 1;
 
-    /* 3. Defined LMIR functions */
+    toSliceSig := mut ctx.internSig([.I64, .I64], [.I32, .I32]);
+    mut ctx.defs.pushBack(WasmDefFnEntry {
+        kindTag = 3, name = "__rt_str_to_slice", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = toSliceSig,
+        wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
+    });
+    ctx.rtIds.strToSliceFn = nextWasmId;
+    nextWasmId += 1;
+
+    mut ctx.defs.pushBack(WasmDefFnEntry {
+        kindTag = 13, name = "__rt_str_to_heap_slice", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = toSliceSig,
+        wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
+    });
+    ctx.rtIds.strToHeapSliceFn = nextWasmId;
+    nextWasmId += 1;
+
+    toSlotSig := mut ctx.internSig([.I64, .I64, .I32], [.I32, .I32]);
+    mut ctx.defs.pushBack(WasmDefFnEntry {
+        kindTag = 4, name = "__rt_str_to_slot", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = toSlotSig,
+        wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
+    });
+    ctx.rtIds.strToSlotFn = nextWasmId;
+    nextWasmId += 1;
+
+    fromSliceSig := mut ctx.internSig([.I32, .I32], [.I64, .I64]);
+    mut ctx.defs.pushBack(WasmDefFnEntry {
+        kindTag = 5, name = "__rt_str_from_slice", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = fromSliceSig,
+        wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
+    });
+    ctx.rtIds.strFromSliceFn = nextWasmId;
+    nextWasmId += 1;
+
+    memEqSig := mut ctx.internSig([.I32, .I32, .I32], [.I32]);
+    mut ctx.defs.pushBack(WasmDefFnEntry {
+        kindTag = 6, name = "__rt_mem_eq", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = memEqSig,
+        wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
+    });
+    ctx.rtIds.memEqFn = nextWasmId;
+    nextWasmId += 1;
+
+    cpToByteSig := mut ctx.internSig([.I32, .I32, .I32], [.I32]);
+    mut ctx.defs.pushBack(WasmDefFnEntry {
+        kindTag = 7, name = "__rt_str_cp_to_byte", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = cpToByteSig,
+        wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
+    });
+    ctx.rtIds.cpToByteFn = nextWasmId;
+    nextWasmId += 1;
+
+    byteToCpSig := mut ctx.internSig([.I32, .I32, .I32], [.I32]);
+    mut ctx.defs.pushBack(WasmDefFnEntry {
+        kindTag = 8, name = "__rt_str_byte_to_cp", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = byteToCpSig,
+        wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
+    });
+    ctx.rtIds.byteToCpFn = nextWasmId;
+    nextWasmId += 1;
+
+    scalarLenSig := mut ctx.internSig([.I64, .I64], [.I64]);
+    mut ctx.defs.pushBack(WasmDefFnEntry {
+        kindTag = 9, name = "__rt_str_scalar_len", lmirFnId = lmir.NO_LMIR_FN_ID, typeId = scalarLenSig,
+        wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
+    });
+    ctx.rtIds.scalarLenFn = nextWasmId;
+    nextWasmId += 1;
+
+    /* 2b. Demand-driven native in-WASM `lite_host` functions (kindTag = 10) */
+    var nhi := 0;
+    loop nhi < nativeHostLmirIds.length() {
+        nhLmirId := nativeHostLmirIds[nhi];
+        nhFld := nativeHostFldNames[nhi];
+        nf := m.fns[nhLmirId];
+        mut pTys: List<WasmValType> = [];
+        var pi := 0;
+        loop pi < nf.paramCount {
+            appendValTypes(mut pTys, valTypesForLmirType(m, m.childIds[nf.paramStart + pi]));
+            pi += 1;
+        }
+        rTys := valTypesForLmirType(m, nf.retTypeId);
+        tId := mut ctx.internSig(pTys, rTys);
+        mut ctx.defs.pushBack(WasmDefFnEntry {
+            kindTag = 10, name = nhFld, lmirFnId = nhLmirId, typeId = tId,
+            wasmFnId = nextWasmId, thunkTargetFnId = -1, isExport = false, exportName = ""
+        });
+        mut ctx.fnWasmIdByName.set(nf.name, nextWasmId);
+        if nhFld == "str_eq" { ctx.rtIds.strEqFn = nextWasmId; }
+        else if nhFld == "str_concat" { ctx.rtIds.strConcatFn = nextWasmId; }
+        nextWasmId += 1;
+        nhi += 1;
+    }
+
+    /* 2c. External ABI `(i32, i32)` <-> internal SSO `(i64, i64)` import wrapper thunks (kindTag = 11) */
+    var iti := 0;
+    loop iti < importThunkLmirIds.length() {
+        itLmirId := importThunkLmirIds[iti];
+        rawImpId := importThunkRawIds[iti];
+        tf := m.fns[itLmirId];
+        mut pTys: List<WasmValType> = [];
+        var pi := 0;
+        loop pi < tf.paramCount {
+            appendValTypes(mut pTys, valTypesForLmirType(m, m.childIds[tf.paramStart + pi]));
+            pi += 1;
+        }
+        rTys := valTypesForLmirType(m, tf.retTypeId);
+        tId := mut ctx.internSig(pTys, rTys);
+        mut ctx.defs.pushBack(WasmDefFnEntry {
+            kindTag = 11, name = "$imp_thunk_" + tf.name, lmirFnId = itLmirId, typeId = tId,
+            wasmFnId = nextWasmId, thunkTargetFnId = rawImpId, isExport = false, exportName = ""
+        });
+        mut ctx.fnWasmIdByName.set(tf.name, nextWasmId);
+        nextWasmId += 1;
+        iti += 1;
+    }
+
+    /* 3. Defined LMIR functions (+ external ABI export wrapper thunks when exported with String) */
     fi = 0;
     loop fi < m.fns.length() {
         f := m.fns[fi];
@@ -915,13 +1119,30 @@ WasmEmitter.prepare := fn(ctx: mut Self, m: lmir.LmirModule): Unit {
             tId := mut ctx.internSig(pTys, rTys);
             exp := f.isExport or f.name == "main" or f.name == "$main";
             expNm := if f.exportName =!= "" { f.exportName } else if f.name == "$main" { "_start" } else { f.name };
+            needExpThunk := exp and fnUsesStringAbi(m, f);
+            innerWasmId := nextWasmId;
             mut ctx.defs.pushBack(WasmDefFnEntry {
                 kindTag = 0, name = f.name, lmirFnId = fi, typeId = tId,
-                wasmFnId = nextWasmId, isExport = exp, exportName = expNm
+                wasmFnId = innerWasmId, thunkTargetFnId = -1, isExport = exp and not needExpThunk, exportName = if needExpThunk { "" } else { expNm }
             });
-            mut ctx.fnWasmIdByName.set(f.name, nextWasmId);
+            mut ctx.fnWasmIdByName.set(f.name, innerWasmId);
             mut ctx.fnLmirIdByName.set(f.name, fi);
             nextWasmId += 1;
+            if needExpThunk {
+                mut extPTys: List<WasmValType> = [];
+                var epi := 0;
+                loop epi < f.paramCount {
+                    appendValTypes(mut extPTys, extValTypesForLmirType(m, m.childIds[f.paramStart + epi]));
+                    epi += 1;
+                }
+                extRTys := extValTypesForLmirType(m, f.retTypeId);
+                extTId := mut ctx.internSig(extPTys, extRTys);
+                mut ctx.defs.pushBack(WasmDefFnEntry {
+                    kindTag = 12, name = "$exp_thunk_" + expNm, lmirFnId = fi, typeId = extTId,
+                    wasmFnId = nextWasmId, thunkTargetFnId = innerWasmId, isExport = true, exportName = expNm
+                });
+                nextWasmId += 1;
+            }
         }
         fi += 1;
     }
@@ -1263,13 +1484,9 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
             return;
         }
         .StringConst {
-            de := if ctx.dataIdxByStr.has(e.strVal) {
-                ctx.dataEntries[ctx.dataIdxByStr[e.strVal]]
-            } else {
-                DataEntry { strVal = "", ptr = ctx.staticBase, byteLen = 0 }
-            };
-            emitI32Const(mut code, de.ptr);
-            emitI32Const(mut code, de.byteLen);
+            pk := packWasmStringConst(ctx, e.strVal);
+            emitI64Const(mut code, pk.w0);
+            emitI64Const(mut code, pk.w1);
             return;
         }
         .LocalGet {
@@ -1302,13 +1519,8 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                     emitOp(mut code, .Drop); /* drop */
                 }
             } else {
-                if eVts.length() >= 2 {
-                    emitI32Const(mut code, ctx.staticBase);
-                    emitI32Const(mut code, 0);
-                } else {
-                    loop eVts as vt {
-                        emitWasmZeroVal(mut code, vt);
-                    }
+                loop eVts as vt {
+                    emitWasmZeroVal(mut code, vt);
                 }
             }
             return;
@@ -2056,6 +2268,7 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                 pushU32Leb(mut code, tmpSlot.baseLocalId);
                 tmp2 := st.slots[st.slotIdxByName["$__ptr_tmp2"]];
                 tmp64 := st.slots[st.slotIdxByName["$__tmp_i64"]];
+                tmp64b := st.slots[st.slotIdxByName["$__tmp_i64_b"]];
                 tmpF64 := st.slots[st.slotIdxByName["$__tmp_f64"]];
                 tmpF32 := st.slots[st.slotIdxByName["$__tmp_f32"]];
                 tmpV128 := st.slots[st.slotIdxByName["$__tmp_v128"]];
@@ -2064,14 +2277,25 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                     fld := m.fields[td.fieldStart + rfi];
                     vts := valTypesForLmirType(m, fld.typeId);
                     if vts.length() >= 2 {
-                        emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmp2.baseLocalId); /* len */
-                        emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmp2.baseLocalId + 1); /* ptr */
-                        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpSlot.baseLocalId);
-                        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmp2.baseLocalId + 1);
-                        emitStoreAtOffset(mut code, WasmValType.I32, fld.byteOffset);
-                        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpSlot.baseLocalId);
-                        emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmp2.baseLocalId);
-                        emitStoreAtOffset(mut code, WasmValType.I32, fld.byteOffset + 4);
+                        if vts[0] == WasmValType.I64 {
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmp64b.baseLocalId); /* w1 */
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmp64.baseLocalId); /* w0 */
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpSlot.baseLocalId);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmp64.baseLocalId);
+                            emitStoreAtOffset(mut code, WasmValType.I64, fld.byteOffset);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpSlot.baseLocalId);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmp64b.baseLocalId);
+                            emitStoreAtOffset(mut code, WasmValType.I64, fld.byteOffset + 8);
+                        } else {
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmp2.baseLocalId); /* len */
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmp2.baseLocalId + 1); /* ptr */
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpSlot.baseLocalId);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmp2.baseLocalId + 1);
+                            emitStoreAtOffset(mut code, WasmValType.I32, fld.byteOffset);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpSlot.baseLocalId);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmp2.baseLocalId);
+                            emitStoreAtOffset(mut code, WasmValType.I32, fld.byteOffset + 4);
+                        }
                     } else if vts.length() == 1 {
                         wt := vts[0];
                         if wt == WasmValType.I64 {
@@ -2120,6 +2344,7 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
             var fldWt := if eVts.length() >= 1 { eVts[0] } else { WasmValType.I32 };
             var fldTyId := -1;
             var isStr := eVts.length() >= 2;
+            var pairIsI64 := eVts.length() >= 2 and eVts[0] == WasmValType.I64;
             if recvTy >= 0 and recvTy < m.types.length() {
                 rTd := m.types[recvTy];
                 var fi := 0;
@@ -2129,7 +2354,7 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                         offset = f.byteOffset;
                         fldTyId = f.typeId;
                         vts := valTypesForLmirType(m, f.typeId);
-                        if vts.length() >= 2 { isStr = true; }
+                        if vts.length() >= 2 { isStr = true; pairIsI64 = vts[0] == WasmValType.I64; }
                         else if vts.length() == 1 { isStr = false; fldWt = vts[0]; }
                         break;
                     }
@@ -2137,18 +2362,20 @@ emitExpr := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnState, co
                 }
             }
             if isStr {
-                /* Load 2 words if ever stored sequentially, else load single word */
+                /* Load 2-word field (2x i64 for SSO String, 2x i32 for Slice/Dyn) */
+                pairWt := if pairIsI64 { WasmValType.I64 } else { WasmValType.I32 };
+                pairStep := if pairIsI64 { 8 } else { 4 };
                 if st.slotIdxByName.has("$__ptr_tmp") {
                     tmpSlot := st.slots[st.slotIdxByName["$__ptr_tmp"]];
                     emitOp(mut code, .LocalTee); /* local.tee */
                     pushU32Leb(mut code, tmpSlot.baseLocalId);
-                    emitLoadAtOffset(mut code, WasmValType.I32, offset);
+                    emitLoadAtOffset(mut code, pairWt, offset);
                     emitOp(mut code, .LocalGet);
                     pushU32Leb(mut code, tmpSlot.baseLocalId);
-                    emitLoadAtOffset(mut code, WasmValType.I32, offset + 4);
+                    emitLoadAtOffset(mut code, pairWt, offset + pairStep);
                 } else {
-                    emitLoadAtOffset(mut code, WasmValType.I32, offset);
-                    emitI32Const(mut code, 0);
+                    emitLoadAtOffset(mut code, pairWt, offset);
+                    emitWasmZeroVal(mut code, pairWt);
                 }
             } else {
                 emitLoadAtOffsetSized(m, mut code, fldWt, fldTyId, offset);
@@ -2263,7 +2490,20 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                     emitExpr(ctx, m, mut st, mut code, s.exprId);
                     vts := valTypesForLmirType(m, m.exprs[s.exprId].typeId);
                     if vts.length() >= 2 {
-                        if st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__ptr_tmp2") {
+                        if vts[0] == WasmValType.I64 and st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__tmp_i64") and st.slotIdxByName.has("$__tmp_i64_b") {
+                            tmpPtr := st.slots[st.slotIdxByName["$__ptr_tmp"]];
+                            tmp64 := st.slots[st.slotIdxByName["$__tmp_i64"]];
+                            tmp64b := st.slots[st.slotIdxByName["$__tmp_i64_b"]];
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmp64b.baseLocalId); /* w1 */
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmp64.baseLocalId); /* w0 */
+                            emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmpPtr.baseLocalId); /* basePtr */
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpPtr.baseLocalId);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmp64.baseLocalId);
+                            emitStoreAtOffset(mut code, WasmValType.I64, offset);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmpPtr.baseLocalId);
+                            emitOp(mut code, .LocalGet); pushU32Leb(mut code, tmp64b.baseLocalId);
+                            emitStoreAtOffset(mut code, WasmValType.I64, offset + 8);
+                        } else if st.slotIdxByName.has("$__ptr_tmp") and st.slotIdxByName.has("$__ptr_tmp2") {
                             tmpPtr := st.slots[st.slotIdxByName["$__ptr_tmp"]];
                             tmpPair := st.slots[st.slotIdxByName["$__ptr_tmp2"]];
                             emitOp(mut code, .LocalSet); pushU32Leb(mut code, tmpPair.baseLocalId); /* len */
@@ -2466,65 +2706,60 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
     }
 };
 
-/** Encodes builtin `__lite_alloc(size: i32) -> i32` using aligned `__heap_ptr` + `memory.grow`. */
-encodeAllocBody := fn(): List<Int> {
+/** Encodes an import (`isExportThunk=false`) or export (`isExportThunk=true`) String ABI thunk. */
+encodeStringAbiThunk := fn(ctx: WasmEmitter, m: lmir.LmirModule, f: lmir.LmirFn, targetFnId: WasmFnId, isExportThunk: Bool): List<Int> {
     mut b: List<Int> = [];
-    /* 1 local declaration group: 2 i32 locals (local 1 = alignedSize, local 2 = ptr) */
-    pushU32Leb(mut b, 1);
-    pushU32Leb(mut b, 2);
-    mut b.pushBack(WasmValType.I32.byte());
-
-    /* alignedSize = (size + 7) & ~7  ==>  ((size + 7) / 8) * 8 */
-    emitOp(mut b, .LocalGet); pushU32Leb(mut b, 0);
-    emitI32Const(mut b, 7);
-    emitOp(mut b, .I32Add); /* i32.add */
-    emitI32Const(mut b, -8);
-    emitOp(mut b, .I32And); /* i32.and */
-    emitOp(mut b, .LocalSet); pushU32Leb(mut b, 1);
-
-    /* ptr = global.get __heap_ptr */
-    emitOp(mut b, .GlobalGet); pushU32Leb(mut b, GLB_HEAP_PTR);
-    emitOp(mut b, .LocalSet); pushU32Leb(mut b, 2);
-
-    /* if ptr + alignedSize > memory.size * 65536 -> memory.grow(((needed) / 65536) + 1) */
-    emitOp(mut b, .LocalGet); pushU32Leb(mut b, 2);
-    emitOp(mut b, .LocalGet); pushU32Leb(mut b, 1);
-    emitOp(mut b, .I32Add); /* i32.add */
-    emitOp(mut b, .MemorySize); mut b.pushBack(0); /* memory.size 0 */
-    emitI32Const(mut b, 16);
-    emitOp(mut b, .I32Shl); /* i32.shl (* 65536) */
-    emitOp(mut b, .I32GtU); /* i32.gt_u */
-    emitOp(mut b, .If); mut b.pushBack(WasmValType.Void.byte());
-    emitI32Const(mut b, 1);
-    emitOp(mut b, .LocalGet); pushU32Leb(mut b, 1);
-    emitI32Const(mut b, 16);
-    emitOp(mut b, .I32ShrU); /* i32.shr_u */
-    emitOp(mut b, .I32Add); /* +1 page */
-    emitOp(mut b, .MemoryGrow); mut b.pushBack(0); /* memory.grow 0 */
-    emitOp(mut b, .Drop); /* drop old pages */
-    emitOp(mut b, .End); /* end if */
-
-    /* global.set __heap_ptr (ptr + alignedSize) */
-    emitOp(mut b, .LocalGet); pushU32Leb(mut b, 2);
-    emitOp(mut b, .LocalGet); pushU32Leb(mut b, 1);
-    emitOp(mut b, .I32Add);
-    emitOp(mut b, .GlobalSet); pushU32Leb(mut b, GLB_HEAP_PTR);
-
-    /* return ptr */
-    emitOp(mut b, .LocalGet); pushU32Leb(mut b, 2);
-    emitOp(mut b, .End); /* end fn */
+    pushU32Leb(mut b, 0); /* 0 extra locals */
+    en := f.externName;
+    retainsStrPtr := not isExportThunk and (en == "list_str_push" or en == "list_str_push_front" or en == "list_str_set" or en == "map_ss_set");
+    toSliceTarget := if retainsStrPtr { ctx.rtIds.strToHeapSliceFn } else { ctx.rtIds.strToSliceFn };
+    var slotIdx := 0;
+    var pi := 0;
+    loop pi < f.paramCount {
+        pTy := m.childIds[f.paramStart + pi];
+        isStr := pTy >= 0 and pTy < m.types.length() and m.types[pTy].kind == .String;
+        if isStr {
+            emitOp(mut b, .LocalGet); pushU32Leb(mut b, slotIdx);
+            emitOp(mut b, .LocalGet); pushU32Leb(mut b, slotIdx + 1);
+            emitOp(mut b, .Call);
+            pushU32Leb(mut b, if isExportThunk { ctx.rtIds.strFromSliceFn } else { toSliceTarget });
+            slotIdx += 2;
+        } else {
+            vts := valTypesForLmirType(m, pTy);
+            var vi := 0;
+            loop vi < vts.length() {
+                emitOp(mut b, .LocalGet); pushU32Leb(mut b, slotIdx);
+                slotIdx += 1;
+                vi += 1;
+            }
+        }
+        pi += 1;
+    }
+    emitOp(mut b, .Call); pushU32Leb(mut b, targetFnId);
+    retIsStr := f.retTypeId >= 0 and f.retTypeId < m.types.length() and m.types[f.retTypeId].kind == .String;
+    if retIsStr {
+        emitOp(mut b, .Call);
+        pushU32Leb(mut b, if isExportThunk { ctx.rtIds.strToSliceFn } else { ctx.rtIds.strFromSliceFn });
+    }
+    emitOp(mut b, .End);
     b
 };
 
 /** Encodes a single defined LMIR function body as a WASM Code section entry. */
 WasmEmitter.encodeFnBody := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntry, errs: mut List<String>): List<Int> {
-    if def.kindTag == 1 { return encodeAllocBody(); }
-    if def.kindTag == 2 {
-        mut fb: List<Int> = [];
-        pushU32Leb(mut fb, 0); /* 0 extra locals */
-        emitOp(mut fb, .End); /* end */
-        return fb;
-    }
+    if def.kindTag == 1 { return wasmRt.encodeRtAlloc(); }
+    if def.kindTag == 2 { return wasmRt.encodeRtFree(); }
+    if def.kindTag == 3 { return wasmRt.encodeRtStrToSlice(); }
+    if def.kindTag == 4 { return wasmRt.encodeRtStrToSlot(); }
+    if def.kindTag == 5 { return wasmRt.encodeRtStrFromSlice(); }
+    if def.kindTag == 6 { return wasmRt.encodeRtMemEq(); }
+    if def.kindTag == 7 { return wasmRt.encodeRtCpToByte(); }
+    if def.kindTag == 8 { return wasmRt.encodeRtByteToCp(); }
+    if def.kindTag == 9 { return wasmRt.encodeNativeRtHostBody("str_scalar_len", ctx.rtIds); }
+    if def.kindTag == 10 { return wasmRt.encodeNativeRtHostBody(def.name, ctx.rtIds); }
+    if def.kindTag == 11 { return encodeStringAbiThunk(ctx, m, m.fns[def.lmirFnId], def.thunkTargetFnId, false); }
+    if def.kindTag == 12 { return encodeStringAbiThunk(ctx, m, m.fns[def.lmirFnId], def.thunkTargetFnId, true); }
+    if def.kindTag == 13 { return wasmRt.encodeRtStrToHeapSlice(ctx.rtIds); }
     f := m.fns[def.lmirFnId];
     built := buildFnLocals(m, f);
     var mut st := built.state;
