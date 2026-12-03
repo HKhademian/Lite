@@ -1,9 +1,12 @@
 # Lite v2 Compiler Hardening, LMIR Refinement, Code Quality, and Internals Documentation Plan
 
-Status: **Draft follow-up plan, 2026-12-02**. This document specifies the staged execution plan to run **after** the active [WASM, Freestanding Runtime, LMIR, and LVM Implementation Plan](lite://repo/compiler/wasm-mir-plan.md) completes. It covers codebase quality hardening, strict structured LMIR verification, Selective Structured ANF, Lite-aware semantic LMIR optimization passes, full compiler internals documentation (published in the repo and on the online site), and late language ergonomics cleanup.
+Status: **Active execution plan (Stage 0 in progress), 2026-12-03**. This document specifies the staged compiler-hardening plan running **after** the completed [WASM, Freestanding Runtime, LMIR, and LVM Implementation Plan](lite://repo/compiler/wasm-mir-plan.md) (`Steps 0–5`, v1 retired at `1e940f73`), and **before** the follow-up [Workspace, Project Config, Toolchain Manager, and Lib-First Tooling Plan](lite://repo/compiler/workspace-and-tooling-plan.md) (`Stages W1–W5`, `Steps W1.1–W5.2`). It covers codebase quality hardening, strict structured LMIR verification, Selective Structured ANF, Lite-aware semantic LMIR optimization passes, full compiler internals documentation (published in the repo and on the online site), and late language ergonomics cleanup.
 
 > [!NOTE]
-> The active implementation of [`wasm-mir-plan.md`](lite://repo/compiler/wasm-mir-plan.md) has reached 3-generation self-hosting on C11 and Direct `.wasm` plus unified LVM `comptime`/`eval` (with Step 4 legacy compiler retirement remaining). This plan intentionally leaves `wasm-mir-plan.md` untouched so in-flight work lands cleanly without scope churn.
+> **Plan Chain & Stable IDs:**
+> 1. **Completed:** [`wasm-mir-plan.md`](lite://repo/compiler/wasm-mir-plan.md) — `Steps 0–5` (v2 self-hosting + v1 retirement complete).
+> 2. **Active (this plan):** [`lmir-hardening-and-quality-plan.md`](lite://repo/compiler/lmir-hardening-and-quality-plan.md) — `Stages 0–4`, `Steps 0.1–4.2`, `Gates 0–4` (currently running **Stage 0**; existing stage/step IDs remain frozen while in flight).
+> 3. **Next:** [`workspace-and-tooling-plan.md`](lite://repo/compiler/workspace-and-tooling-plan.md) — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5` (post-hardening workspace, project config, toolchain manager, and lib-first tooling).
 
 ---
 
@@ -15,6 +18,21 @@ Status: **Draft follow-up plan, 2026-12-02**. This document specifies the staged
 4. **Deterministic Evaluation Order Everywhere:** Guarantee exact left-to-right Lite evaluation order across `C11` (avoiding ISO C unspecified argument order), Direct `.wasm`, and `LVM` without GNU statement-expression extensions or backend-specific hacks.
 5. **Monomorphization-First with First-Class `dyn`:** Prefer static specialization ("function copying") for zero-overhead generics and interfaces by default, while openly supporting `dyn` (tagged/vtable dynamic dispatch) and devirtualizing it when concrete types are statically known.
 6. **Documentation as a First-Class Deliverable:** Every compiler stage (`LToken`, `LAST`, `LDecl`, `Lite Check`, `LMIR`, `Backends`) is documented clearly for both contributors and online site readers, cross-linked to real source modules and `--dump-*` CLI inspection flags.
+
+---
+
+## Execution Reporting & Plan-Deviation Protocol
+
+To keep multi-stage execution transparent and easy to track across sessions, the executor **must** report concisely and frequently:
+
+1. **Per-Step Progress & Remaining Work:** After each completed step or atomic commit (and before starting a new stage), report:
+   - **Active / Completed ID & Name:** exact Stage, Step, and sub-step IDs (e.g., `Stage 0 / Step 0.2 — Narrow lib/internal/primitives.lt Boundary`) plus commit hash(es).
+   - **Remaining Steps:** ordered list of remaining steps in the current stage and the immediate next step up.
+   - **Verification Status:** exact commands run (`--full`, `corpus-parity`, `bootstrap verify`, `docs --check`) and pass/fail results.
+2. **Immediate Reporting of Plan Changes, Findings & Blocker Resolutions:** Whenever the executor hits an unplanned blocker, discovers a hidden invariant/bug, or implements an immediate workaround/resolution that was **not** part of the original step specification, report it immediately (do not silently absorb it):
+   - **Finding / Blocker:** root cause with exact file/symbol references.
+   - **Immediate Resolution:** what was done to unblock the step and keep gates green.
+   - **Plan Impact:** whether the step scope changed, whether a follow-up cleanup item is needed in a later stage/plan, or whether user confirmation is required before deviating from a non-negotiable.
 
 ---
 
@@ -216,6 +234,7 @@ Language-level ergonomic improvements identified during compiler hardening, sequ
 
 ## Post-Plan Future Horizon (Documented & Intentionally Postponed)
 
+- **Workspace, Project Config, Toolchain Manager & Lib-First Tooling (`Stages W1–W5`):** See [Workspace, Project Config, Toolchain Manager, and Lib-First Tooling Plan](lite://repo/compiler/workspace-and-tooling-plan.md) (`Step W1.1`–`Step W5.2`, `Gates W1–W5`) for separating installed toolchains from user workspaces/projects (`Stage W1`), upgrading all `lib/lite/*` tools into project-aware library-first APIs (`Stage W2`), turning `lite` into a single user-facing orchestrator/toolchain manager/router over pure single-purpose leaf tools (`Stage W3`), dogfooding LiteScript itself as a Lite Workspace (`Stage W4`), and adding self-hosted `lib/data/{toml,yaml,xml}.lt` config codecs (`Stage W5`).
 - **Explicit opt-in `--target wasm64` (`memory64`):** Keep `wasm32` (`TARGET_PTR_BITS = 32`, 64-bit `Int`/`Float` arithmetic) as the default WebAssembly target for 100% browser/Safari portability and half-size pointers; add explicit `--target wasm64` (`TARGET_PTR_BITS = 64`) later for server-side WASI / >4 GiB linear-memory workloads.
 - **Optional downstream native/IR backends from LMIR:** LLVM IR (`.ll`), QBE (`.ssa`), and Cranelift (`.clif`) plug directly into LMIR with zero frontend changes, covering heavy SSA optimization natively.
 - **Optional in-house SSA optimizer (post-LMIR):** Because downstream backends and `cc`/`wasm-opt` already handle Lite-agnostic SSA optimizations cleanly, an in-house SSA pass (general cost-based inlining, `-Os` code factoring/outlining, aggressive LICM/bounds-check hoisting, GVN) is intentionally postponed until/unless Lite needs standalone zero-dependency `-O3`/`-Os` for Direct `.wasm` or native machine code.
