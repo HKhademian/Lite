@@ -1,7 +1,9 @@
 /** Standalone LiteMIR compiler CLI driver (zero legacy compiler dependencies). */
 
 check := import "./check";
+lmir := import "./lmir";
 lower := import "./lower";
+validate := import "./validate";
 emitWasm := import "./emit-wasm";
 emitC := import "./emit-c";
 pkg := import "./pkg";
@@ -92,11 +94,18 @@ pub run := fn(rawArgs: List<String>): Unit {
     var lvmFn := "$main";
     var lvmGas := 0;
     var evalExpr := "";
+    var validateLmirFlag := false;
+    var dumpLmirFlag := false;
 
     loop args.length() > 0 {
         arg := mut args.popFront();
         if arg == "--stdin" {
             readStdin = true;
+        } else if arg == "--validate-lmir" or arg == "--validate-litemir" {
+            validateLmirFlag = true;
+        } else if arg == "--dump-lmir" or arg == "--dump-litemir" {
+            dumpLmirFlag = true;
+            validateLmirFlag = true;
         } else if arg == "--run-lvm" or arg == "--run-litevm" {
             runLvm = true;
         } else if arg == "--lvm-fn" and args.length() > 0 {
@@ -216,6 +225,20 @@ pub run := fn(rawArgs: List<String>): Unit {
     if not lm.ok {
         io.errorLine(lm.error);
         io.exit(2);
+    }
+    envVal := proc.envGet("LITE_VALIDATE_LMIR");
+    if validateLmirFlag or (envVal.found and envVal.value == "1") {
+        vr := validate.validateLmir(lm);
+        if not vr.ok {
+            loop vr.errors as ve {
+                io.errorLine("lmir-validate: " + ve);
+            }
+            io.exit(2);
+        }
+    }
+    if dumpLmirFlag {
+        writeTextOutput(outFile, lmir.dumpLmir(lm));
+        return;
     }
     if depsOutFile =!= "" {
         dwr := fs.writeText(depsOutFile, sess.modulePaths.join("\n") + "\n");

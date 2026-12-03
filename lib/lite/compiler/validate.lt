@@ -74,9 +74,24 @@ validateBlock := fn(
         if not inOptRange(s.condId, m.exprs.length()) {
             addError(mut errors, stmtLoc + ": invalid condId " + s.condId.toText());
         }
+        if not inOptRange(s.thenBlockId, m.blocks.length()) {
+            addError(mut errors, stmtLoc + ": invalid thenBlockId " + s.thenBlockId.toText());
+        }
+        if not inOptRange(s.elseBlockId, m.blocks.length()) {
+            addError(mut errors, stmtLoc + ": invalid elseBlockId " + s.elseBlockId.toText());
+        }
+        if not inOptRange(s.bodyBlockId, m.blocks.length()) {
+            addError(mut errors, stmtLoc + ": invalid bodyBlockId " + s.bodyBlockId.toText());
+        }
+        if not inOptRange(s.cleanupBlockId, m.blocks.length()) {
+            addError(mut errors, stmtLoc + ": invalid cleanupBlockId " + s.cleanupBlockId.toText());
+        }
 
         match s.kind {
             .If {
+                if s.condId < 0 {
+                    addError(mut errors, stmtLoc + ": If missing condId");
+                }
                 if s.thenBlockId < 0 {
                     addError(mut errors, stmtLoc + ": If missing thenBlockId");
                 } else {
@@ -84,8 +99,6 @@ validateBlock := fn(
                 }
                 if s.elseBlockId >= 0 {
                     self(m, s.elseBlockId, stmtLoc + ".else", loopDepth, mut visitedBlocks, mut errors);
-                } else if s.elseBlockId < -1 {
-                    addError(mut errors, stmtLoc + ": If invalid elseBlockId " + s.elseBlockId.toText());
                 }
             }
             .Loop {
@@ -110,8 +123,11 @@ validateBlock := fn(
                 }
                 if s.elseBlockId >= 0 {
                     self(m, s.elseBlockId, stmtLoc + ".recover", loopDepth, mut visitedBlocks, mut errors);
-                } else if s.elseBlockId < -1 {
-                    addError(mut errors, stmtLoc + ": RecoverBlock invalid elseBlockId " + s.elseBlockId.toText());
+                }
+            }
+            .UnwindCheck or .PanicTrap {
+                if s.bodyBlockId >= 0 {
+                    self(m, s.bodyBlockId, stmtLoc + ".cleanup", 0, mut visitedBlocks, mut errors);
                 }
             }
             .Break or .Continue {
@@ -121,6 +137,9 @@ validateBlock := fn(
             }
             _ { }
         };
+        if s.cleanupBlockId >= 0 {
+            self(m, s.cleanupBlockId, stmtLoc + ".cleanupBlock", 0, mut visitedBlocks, mut errors);
+        }
         si += 1;
     }
 };
@@ -146,7 +165,7 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
         if not inOptRange(td.elemTypeId, typeCount) {
             addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": invalid elemTypeId " + td.elemTypeId.toText());
         }
-        if not inOptRange(td.keyTypeId, typeCount) {
+        if not inOptRange(td.keyTypeId, typeCount) and not (td.kind == .UnsignedBits and td.keyTypeId == lmir.SET_KEY_SENTINEL) {
             addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": invalid keyTypeId " + td.keyTypeId.toText());
         }
         if not inOptRange(td.retTypeId, typeCount) {

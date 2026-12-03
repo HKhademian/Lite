@@ -874,7 +874,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                     kind = .UnsignedBits, name = "Set<" + mod.types[elem].name + ">",
                     bitSize = 32, byteSize = 4, byteAlign = 4,
                     isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
-                    hasDrop = false, hasCopy = false, elemTypeId = elem, keyTypeId = -2, retTypeId = -1,
+                    hasDrop = false, hasCopy = false, elemTypeId = elem, keyTypeId = lmir.SET_KEY_SENTINEL, retTypeId = -1,
                     arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
                 }, "Set#" + elem.toText());
             }

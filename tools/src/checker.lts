@@ -337,8 +337,19 @@ run := fn(rawArgs: List<String>): Unit {
         if dumpLmir {
             prof := if targetProfile == "native64" { lower.native64Profile() } else { lower.wasm32Profile() };
             lm := lower.lowerProject(mut sess, target, prof, true);
+            if not lm.ok {
+                io.errorLine(lm.error);
+                io.exit(2);
+            }
+            vr := lower.validateLmir(lm);
+            if not vr.ok {
+                loop vr.errors as ve {
+                    io.errorLine("lmir-validate: " + ve);
+                }
+                io.exit(2);
+            }
             io.output(litemir.dumpLmir(lm));
-            io.exit(if lm.ok { 0 } else { 2 });
+            io.exit(0);
         }
         if emitMode == "wat" {
             lm := lower.lowerProject(mut sess, target, lower.wasm32Profile(), true);

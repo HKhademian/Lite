@@ -5,6 +5,7 @@ check := import "./check";
 lmir := import "./lmir";
 lowerTypes := import "./lower-types";
 opt := import "./opt";
+validate := import "./validate";
 lowerExpr := import "./lower-expr";
 lowerCall := import "./lower-call";
 lowerStmt := import "./lower-stmt";
@@ -34,6 +35,11 @@ pub native64Profile := fn(): TargetProfile {
 /** Runs target-agnostic optimization passes over `m`. */
 pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
     opt.optimizeLmir(mut m);
+};
+
+/** Validates structural, arena, and control-flow invariants of `m`. */
+pub validateLmir := fn(m: lmir.LmirModule): validate.LmirValidationResult {
+    validate.validateLmir(m)
 };
 
 registerFnValueAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession): Unit {
@@ -86,7 +92,8 @@ isCryptoAllowedDecl := fn(name: String): Bool {
     name == "checkByteRange" or name == "isBase64DataChar" or name == "isHexChar" or
     name == "isValidBase64" or name == "isValidHex" or
     name == "base64Encode" or name == "base64Decode" or
-    name == "hexEncode" or name == "hexDecode"
+    name == "hexEncode" or name == "hexDecode" or
+    name == "byteXor" or name == "hmacSha256Bytes"
 };
 
 lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, declId: Int): Unit {
