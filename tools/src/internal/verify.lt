@@ -1263,7 +1263,7 @@ sourceText: String, hasSourceFile: Bool, sourcePath: String
     ccOutPath := path.join(workDir, "cc.stdout");
     ccErrPath := path.join(workDir, "cc.stderr");
     emptyBytes: List<Int> = [];
-    ccArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", outCPath, "-o", outBinPath, "-lm"];
+    ccArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", outCPath, "-o", outBinPath];
     ccRes := proc.runBytes(ccBin, ccArgs, workDir, emptyEnv, 30000, emptyBytes, ccOutPath, ccErrPath);
     if ccRes.error =!= "" {
         return (ok = false, binaryPath = "", error = ccRes.error);

@@ -568,7 +568,7 @@ pub buildScript := fn(opts: BuildOptions): BuildResult {
     cText := fs.readText(cArtifact);
     ccEnv := proc.envGet("CC");
     ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
-    mut ccArgs: List<String> = ["-std=c11", effectiveCcOpt, cArtifact, "-o", finalOut, "-lm"];
+    mut ccArgs: List<String> = ["-std=c11", effectiveCcOpt, cArtifact, "-o", finalOut];
     if opts.sizeOpt and proc.platform() == "darwin" {
         mut ccArgs.pushBack("-Wl,-dead_strip");
     }

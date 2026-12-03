@@ -530,7 +530,7 @@ pub runScript := fn(opts: RunOptions): RunResult {
 
     cRead := fs.readText(cArtifact);
     binPath := path.join(tempDir.path, baseNoExt);
-    mut ccArgs: List<String> = ["-std=c11", "-O1", cArtifact, "-o", binPath, "-lm"];
+    mut ccArgs: List<String> = ["-std=c11", "-O1", cArtifact, "-o", binPath];
     if opts.sanitize {
         mut ccArgs.pushBack("-fsanitize=address,undefined");
         mut ccArgs.pushBack("-DLITE_ALLOC_SYSTEM");

@@ -83,7 +83,7 @@ pub runUnitWorker := fn(taskJson: String): Int {
     ccErrPath := path.join(workDir, "cc.stderr");
     ccEnv := proc.envGet("CC");
     ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
-    ccRes := proc.runBytes(ccCmd, ["-std=c11", "-O1", outCPath, "-o", unitBinPath, "-lm"], rootDir, emptyEnv, 60000, emptyBytes, "", ccErrPath);
+    ccRes := proc.runBytes(ccCmd, ["-std=c11", "-O1", outCPath, "-o", unitBinPath], rootDir, emptyEnv, 60000, emptyBytes, "", ccErrPath);
     if ccRes.error =!= "" or ccRes.status =!= 0 {
         msg := if ccRes.error =!= "" { ccRes.error } else { readWorkerFailureText(ccErrPath, outCPath, "C compile failed") };
         _rmCc := fs.remove(workDir);

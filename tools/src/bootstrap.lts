@@ -417,7 +417,7 @@ promoteBootstrap := fn(rootDir: String, ccBin: String, jsonOut: Bool, totalStart
 
     ccCmd := if ccBin =!= "" { ccBin } else { "cc" };
     gen3Bin := path.join(tmpDir, "lite-gen3");
-    gen3Cc := proc.run(ccCmd, ["-std=c11", "-O1", cRes.gen3Path, "-o", gen3Bin, "-lm"], rootDir, emptyEnv, true, "");
+    gen3Cc := proc.run(ccCmd, ["-std=c11", "-O1", cRes.gen3Path, "-o", gen3Bin], rootDir, emptyEnv, true, "");
     if gen3Cc.error =!= "" or gen3Cc.status =!= 0 {
         _rm := fs.remove(tmpDir);
         err := formatProcFailure("cc generation-3.c", gen3Cc);

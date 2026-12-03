@@ -207,7 +207,7 @@ ensureDistLitec := fn(rootDir: String, expectedCSha: String, expectedWasmSha: St
     }
     tmpBin := path.join(tmpDir.path, "litec");
     emptyEnv: List<String> = [];
-    ccArgs: List<String> = ["-std=c11", "-O1", seedCPath, "-o", tmpBin, "-lm"];
+    ccArgs: List<String> = ["-std=c11", "-O1", seedCPath, "-o", tmpBin];
     ccRes := proc.run(ccCmd, ccArgs, rootDir, emptyEnv, true, "");
     if ccRes.error =!= "" or ccRes.status =!= 0 {
         _rm := fs.remove(tmpDir.path);
@@ -411,7 +411,7 @@ igniteSingleTool := fn(
 
     cRead := fs.readText(cOutPath);
     tmpBin := path.join(tmpDir.path, name);
-    mut ccArgs: List<String> = ["-std=c11", "-O1", cOutPath, "-o", tmpBin, "-lm"];
+    mut ccArgs: List<String> = ["-std=c11", "-O1", cOutPath, "-o", tmpBin];
     if proc.platform() == "darwin" and cRead.ok and cRead.text.contains("LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics") {
         mut ccArgs.pushBack("-framework");
         mut ccArgs.pushBack("Cocoa");
@@ -489,7 +489,7 @@ buildNativeIgniterC := fn(rootDir: String, cSha: String, wasmSha: String, ccCmd:
         return (ok = false, path = "", error = "ignite: failed to emit C11 igniter: " + detail);
     }
     tmpBin := path.join(tmpDir.path, "igniter-c");
-    ccRes := proc.run(ccCmd, ["-std=c11", "-O1", cOut, "-o", tmpBin, "-lm"], rootDir, emptyEnv, true, "");
+    ccRes := proc.run(ccCmd, ["-std=c11", "-O1", cOut, "-o", tmpBin], rootDir, emptyEnv, true, "");
     if ccRes.error =!= "" or ccRes.status =!= 0 {
         _rm := fs.remove(tmpDir.path);
         detail := if ccRes.error =!= "" { ccRes.error } else { ccRes.stderr.trim() };

@@ -153,7 +153,7 @@ ensureDistBootLitec := fn(rootDir: String, expectedCSha: String): (ok: Bool, pat
     if not tmpRes.ok { return (ok = false, path = "", error = tmpRes.error); }
     tmpBin := path.join(tmpRes.path, "litec");
     emptyEnv: List<String> = [];
-    ccRes := proc.run(ccCmd, ["-std=c11", "-O1", seedC, "-o", tmpBin, "-lm"], rootDir, emptyEnv, true, "");
+    ccRes := proc.run(ccCmd, ["-std=c11", "-O1", seedC, "-o", tmpBin], rootDir, emptyEnv, true, "");
     if ccRes.error =!= "" or ccRes.status =!= 0 {
         _rm := fs.remove(tmpRes.path);
         detail := if ccRes.error =!= "" { ccRes.error } else { ccRes.stderr.trim() };
@@ -349,7 +349,7 @@ pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult
         }
         ccEnv := proc.envGet("CC");
         ccCmd := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
-        ccRes := proc.run(ccCmd, ["-std=c11", "-O1", tmpC, "-o", tmpBin, "-lm"], rootDir, emptyEnv, true, "");
+        ccRes := proc.run(ccCmd, ["-std=c11", "-O1", tmpC, "-o", tmpBin], rootDir, emptyEnv, true, "");
         if ccRes.error =!= "" or ccRes.status =!= 0 {
             _rm := fs.remove(work);
             detail := if ccRes.error =!= "" { ccRes.error } else { ccRes.stderr.trim() };

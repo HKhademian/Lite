@@ -391,7 +391,7 @@ runNative := fn(rootDir: String, outDir: String, inputDir: String): Int {
             return 1;
         }
         exePath := path.join(binDir, pName);
-        ccArgs: List<String> = ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cFile, "-o", exePath, "-lm"];
+        ccArgs: List<String> = ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cFile, "-o", exePath];
         compRes := runCheckedText(cc, ccArgs, workDir);
         if not compRes.ok { _rm := fs.remove(workDir); io.errorLine(compRes.error); return 1; }
 
@@ -440,7 +440,7 @@ runNative := fn(rootDir: String, outDir: String, inputDir: String): Int {
     + "  \"target\": " + json.quoteString(target) + ",\n"
     + "  \"node\": " + json.quoteString(proc.runtimeVersion()) + ",\n"
     + "  \"compiler\": " + json.quoteString(ccVer.stdout) + ",\n"
-    + "  \"flags\": [\"-std=c11\", \"-O2\", \"-Wall\", \"-Wextra\", \"-Werror\", \"-lm\"],\n"
+    + "  \"flags\": [\"-std=c11\", \"-O2\", \"-Wall\", \"-Wextra\", \"-Werror\"],\n"
     + "  \"runnerImage\": " + imgJson + ",\n"
     + "  \"programs\": [\n    " + progReportEntries.join(",\n    ") + "\n  ]\n}\n";
 

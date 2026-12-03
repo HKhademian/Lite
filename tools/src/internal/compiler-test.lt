@@ -345,7 +345,7 @@ pub probeCc := fn(): (available: Bool, cc: String) {
     (available = true, cc = cc)
 };
 
-/** Compiles C source `cCode` with `cc -std=c11 -Wall -Wextra -Werror -lm` and runs the binary with `stdinText`. */
+/** Compiles C source `cCode` with `cc -std=c11 -Wall -Wextra -Werror` and runs the binary with `stdinText`. */
 pub compileAndRunC := fn(cCode: String, cc: String, stdinText: String): RunOutput {
     tmpRes := fs.makeTempDir("lite-run-c-");
     test.check("compileAndRunC makeTempDir: " + tmpRes.error, tmpRes.ok);
@@ -358,7 +358,7 @@ pub compileAndRunC := fn(cCode: String, cc: String, stdinText: String): RunOutpu
 
     ccOut := path.join(workDir, "cc.stdout");
     ccErr := path.join(workDir, "cc.stderr");
-    mut ccArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", cPath, "-o", exePath, "-lm"];
+    mut ccArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", cPath, "-o", exePath];
     if proc.platform() == "darwin" and cCode.contains("LITE_LINK_FRAMEWORKS: Cocoa CoreGraphics") {
         mut ccArgs.pushBack("-framework");
         mut ccArgs.pushBack("Cocoa");
