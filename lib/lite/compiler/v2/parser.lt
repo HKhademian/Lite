@@ -497,6 +497,7 @@ parseParamList := fn(m: mut ast.ModuleAst, st: mut ParseCursor, inTypeSig: Bool)
                 _c := advance(m, mut st);
                 if isKw(peek(m, st), "mut") { isMut = true; }
                 if isKw(peek(m, st), "var") { isVar = true; }
+                if isKw(peek(m, st), "var") and isKw(peekAt(m, st, 1), "mut") { isMut = true; }
                 tyId = parseTypeExpr(mut m, mut st);
             }
             if isSym(peek(m, st), "=") {
@@ -2311,6 +2312,9 @@ parseDeclAfterColonEq := fn(m: mut ast.ModuleAst, st: mut ParseCursor, dIdx: Int
 parseTypedDecl := fn(m: mut ast.ModuleAst, st: mut ParseCursor, dIdx: Int, name: String, ownerType: String, isPub: Bool, isVar: Bool, isMut: Bool): Int {
     _c := expectSym(m, mut st, ":");
     tyId := parseTypeExpr(mut m, mut st);
+    if tyId >= 0 and tyId < m.types.length() and m.types[tyId].kind == ast.TypeKind.Mut {
+        failTok(mut st, m.tokens[m.types[tyId].tokIdx], "put 'mut' before the declaration name (e.g. 'mut " + name + ": ...'), not on the type");
+    }
     var aSpan := if isSym(peek(m, st), "#") { parseAttrs(mut m, mut st) } else { emptySpan() };
     var initId := -1;
     var isUninit := false;

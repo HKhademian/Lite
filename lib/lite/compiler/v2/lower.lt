@@ -1393,7 +1393,7 @@ listElemIsBool := fn(mod: lmir.LmirModule, listTyId: Int): Bool {
 listElemIsI32 := fn(mod: lmir.LmirModule, listTyId: Int): Bool {
     if listTyId < 0 or listTyId >= mod.types.length() { return false; }
     el := mod.types[listTyId].elemTypeId;
-    el >= 0 and el < mod.types.length() and (mod.types[el].kind == .Fn or mod.types[el].kind == .RawPtr or ((mod.types[el].kind == .SignedBits or mod.types[el].kind == .UnsignedBits) and mod.types[el].bitSize == 32))
+    el >= 0 and el < mod.types.length() and (mod.types[el].kind == .Fn or mod.types[el].kind == .RawPtr or ((mod.types[el].kind == .SignedBits or mod.types[el].kind == .UnsignedBits) and mod.types[el].bitSize <= 32))
 };
 
 listHostPfx := fn(mod: lmir.LmirModule, listTyId: Int): String {
@@ -8834,6 +8834,8 @@ emitIndirectCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, fnValExp
                 optRi.argStart = optSp.start;
                 optRi.argCount = optSp.count;
                 argE = lmir.pushExpr(mut mod, optRi);
+            } else if gotTy =!= expPTy and expPTy >= 0 and expPTy < mod.types.length() and (mod.types[expPTy].kind == .Dyn or ctx.ifaceDeclIdByName.has(mod.types[expPTy].name)) {
+                argE = boxValueToInterface(mut mod, mut ctx, expPTy, argE, mut outStmts, depth);
             }
             mut callArgs.pushBack(argE);
         } else {
@@ -8919,8 +8921,15 @@ emitFnSubtypingAdapter := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: 
     if dstRetTy =!= annTd.retTypeId and isUnionType(mod, annTd.retTypeId) {
         resExpr = wrapInUnionExpr(mut mod, annTd.retTypeId, resExpr);
     }
-    mut retS := lmir.makeStmt(.Return); retS.exprId = resExpr;
-    mut bodyStmts.pushBack(retS);
+    if annTd.retTypeId == 0 {
+        mut evS := lmir.makeStmt(.ExprEval); evS.exprId = resExpr;
+        mut bodyStmts.pushBack(evS);
+        mut retS := lmir.makeStmt(.Return); retS.exprId = -1;
+        mut bodyStmts.pushBack(retS);
+    } else {
+        mut retS := lmir.makeStmt(.Return); retS.exprId = resExpr;
+        mut bodyStmts.pushBack(retS);
+    }
     blkId := lmir.pushBlock(mut mod, bodyStmts, -1);
     wlSpan := lmir.pushLocals(mut mod, wLocs);
     wpSpan := lmir.pushChildren(mut mod, wParamIds);
