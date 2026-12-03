@@ -614,7 +614,7 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
                     self(m, fCtx, mut ops, m.childIds[e.argStart]);
                     self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
                     mut op := makeOp(.OverflowOp);
-                    op.strArg = e.intrinsicOp.name();
+                    op.strArg = e.intrinsicOp.canonicalName();
                     mut ops.pushBack(op);
                 }
                 .SimdSplatF32 or .SimdSplatI32 or .SimdSplat or .SimdMakeF32x4 or .SimdMakeI32x4 or .SimdFmaF32x4 or .SimdMulI32 or .SimdAddI32 or .SimdLaneAdd or .SimdExtractF32 or .SimdExtractI32 or .SimdExtractLane or .SimdBitAnd or .SimdBitOr or .SimdBitXor or .SimdBitNot or .SimdBitSelect or .SimdReplaceLane or .SimdShuffle or .SimdLaneSub or .SimdLaneMul or .SimdLaneDiv or .SimdLaneMin or .SimdLaneMax or .SimdLaneCmp or .SimdLaneSqrt or .SimdLaneFma {
@@ -624,7 +624,7 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
                         si += 1;
                     }
                     mut op := makeOp(.SimdOp);
-                    op.strArg = e.intrinsicOp.name();
+                    op.strArg = e.intrinsicOp.canonicalName();
                     op.intArg = e.argCount;
                     mut ops.pushBack(op);
                 }

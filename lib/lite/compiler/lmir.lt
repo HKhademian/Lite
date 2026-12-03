@@ -268,7 +268,7 @@ pub LmirIntrinsicOp := enum {
 };
 
 /** Canonical intrinsic identifier string for `op`. */
-pub LmirIntrinsicOp.name := fn(op: Self): String {
+pub LmirIntrinsicOp.canonicalName := fn(op: Self): String {
     match op {
         .None { "none" }
         .IntAddWrap { "intAddWrap" }
@@ -847,7 +847,7 @@ pub makeIntrinsicCall := fn(m: mut LmirModule, op: LmirIntrinsicOp, typeId: Lmir
     span := pushChildren(mut m, argIds);
     mut ic := makeExpr(.IntrinsicCall, typeId);
     ic.intrinsicOp = op;
-    ic.strVal = op.name();
+    ic.strVal = op.canonicalName();
     ic.argStart = span.start;
     ic.argCount = span.count;
     pushExpr(mut m, ic)
@@ -937,7 +937,7 @@ formatExpr := fn(m: LmirModule, exprId: Int): String {
                 i = i + 1;
             }
             tag := if e.kind == .IntrinsicCall { "#intrinsic." } else if e.kind == .DynCall { "dyn." } else { "call " };
-            fnNm := if e.kind == .IntrinsicCall and e.intrinsicOp =!= LmirIntrinsicOp.None { e.intrinsicOp.name() } else { e.strVal };
+            fnNm := if e.kind == .IntrinsicCall and e.intrinsicOp =!= LmirIntrinsicOp.None { e.intrinsicOp.canonicalName() } else { e.strVal };
             tag + fnNm + "(" + args.join(", ") + ")"
         }
         .FieldGet { self(m, e.lhsId) + "." + e.strVal }

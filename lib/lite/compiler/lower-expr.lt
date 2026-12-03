@@ -2670,6 +2670,9 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             if rTy >= 0 and rTy < mod.types.length() and mod.types[rTy].kind == .Enum and e.text == "value" {
                 return lowerTypes.lowerEnumToValue(mut mod, mut ctx, recv, rTy, mut outStmts, depth);
             }
+            if rTy >= 0 and rTy < mod.types.length() and e.text == "name" and (mod.types[rTy].kind == .Enum or ctx.payloadEnumNamesCount.has(rTy.toText())) {
+                return lowerTypes.lowerEnumToName(mut mod, mut ctx, recv, rTy, mut outStmts, depth);
+            }
             rName := if rTy >= 0 and rTy < mod.types.length() { mod.types[rTy].name } else { "" };
             tOwnerMod := ctx.typeModByTypeIdKey.getOr(rTy.toText(), "");
             modPropKey := if tOwnerMod =!= "" { tOwnerMod + "#" + rName + "." + e.text } else { "" };

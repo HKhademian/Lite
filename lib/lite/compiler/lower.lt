@@ -302,14 +302,18 @@ lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     mut mod.typeIdxByKey.set(d.name, peId);
                 }
             }
+            peNameStart := ctx.payloadEnumNamesPool.length();
             var cfi := 0;
             loop cfi < d.fieldCount {
                 cf := m.fields[d.fieldStart + cfi];
                 mut ctx.payloadEnumCaseIdx.set(d.name + "." + cf.name, cfi);
                 mut ctx.payloadEnumTypeId.set(d.name + "." + cf.name, peId);
                 mut ctx.payloadEnumTypeId.set("." + cf.name, peId);
+                mut ctx.payloadEnumNamesPool.pushBack(cf.name);
                 cfi += 1;
             }
+            mut ctx.payloadEnumNamesStart.set(peId.toText(), peNameStart);
+            mut ctx.payloadEnumNamesCount.set(peId.toText(), d.fieldCount);
             return;
         }
         var maxPay := 0;
@@ -1665,6 +1669,9 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     emptyImplTargets: Map<String, String> = [];
     emptyPeCaseIdx: Map<String, Int> = [];
     emptyPeTypeId: Map<String, Int> = [];
+    emptyPeNamesPool: List<String> = [];
+    emptyPeNamesStart: Map<String, Int> = [];
+    emptyPeNamesCount: Map<String, Int> = [];
     emptyFnParamTys: List<Int> = [];
     emptyFnParamTyStarts: Map<String, Int> = [];
     emptyFnParamTyCounts: Map<String, Int> = [];
@@ -1761,6 +1768,9 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         implNamesByTarget = emptyImplTargets,
         payloadEnumCaseIdx = emptyPeCaseIdx,
         payloadEnumTypeId = emptyPeTypeId,
+        payloadEnumNamesPool = emptyPeNamesPool,
+        payloadEnumNamesStart = emptyPeNamesStart,
+        payloadEnumNamesCount = emptyPeNamesCount,
         curExpectedPayloadEnumTy = -1,
         fnParamTypesPool = emptyFnParamTys,
         fnParamTypeStartByName = emptyFnParamTyStarts,

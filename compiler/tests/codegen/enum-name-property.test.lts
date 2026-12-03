@@ -1,0 +1,166 @@
+/** Stage 4 / Step 4.1 verification: Built-in protected read-only `Enum.name` property:
+    - Unit enums and payload enums return exact source variant identifiers
+    - Compile-time constant folding on known variant literals (`Color.Red.name -> "Red"`)
+    - Zero-cost lazy table emission (enums whose `.name` is unread emit zero lookup table)
+    - O(1) static `const lt_str` table in C11 and 4-way execution parity (C11 -O0/-O3, Direct .wasm, LiteVM)
+    - Compile-time rejection of writes (`c.name = ...`). */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "../../../tools/src/internal/project";
+check := import "../../../lib/lite/compiler/check";
+lmir := import "../../../lib/lite/compiler/lmir";
+lower := import "../../../lib/lite/compiler/lower";
+validate := import "../../../lib/lite/compiler/validate";
+emitWasm := import "../../../lib/lite/compiler/emit-wasm";
+emitC := import "../../../lib/lite/compiler/emit-c";
+litevm := import "../../../lib/lite/compiler/lvm";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+nodeBin := project.nodeExecPath();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+
+runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
+    tmpRes := fs.makeTempDir("lite-ename-");
+    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+    outPath := path.join(tmpRes.path, "out");
+    errPath := path.join(tmpRes.path, "err");
+    res := proc.runBytes(exe, args, cwd, [], 60000, [], outPath, errPath);
+    test.check("runProc error: " + res.error, res.error == "");
+    outText := fs.readText(outPath).text;
+    errText := fs.readText(errPath).text;
+    _rm := fs.remove(tmpRes.path);
+    (status = res.status, stdout = outText, stderr = errText)
+};
+
+/* 1. Unit enum + payload enum runtime lookup, constant fold, lazy zero-cost unused enum, and 4-way parity. */
+{
+    src :=
+    "io := import \"core/io\";\n" +
+    "{ Int } := import \"type/int\";\n" +
+    "{ String } := import \"type/string\";\n" +
+    "\n" +
+    "Color := enum { Red; Green; Blue; Amber; };\n" +
+    "UnusedEnum := enum { SecretOne; SecretTwo; SecretThree; };\n" +
+    "Shape := enum { Empty; Circle(Int); Square(Int); };\n" +
+    "\n" +
+    "describeColor := fn(c: Color): String { c.name };\n" +
+    "describeShape := fn(s: Shape): String { s.name };\n" +
+    "touchUnused := fn(u: UnusedEnum): Int {\n" +
+    "    match u { .SecretOne { 1 } .SecretTwo { 2 } .SecretThree { 3 } }\n" +
+    "};\n" +
+    "\n" +
+    "io.outputLine(\"lit=\" + Color.Red.name + \",\" + Color.Amber.name);\n" +
+    "io.outputLine(\"dyn=\" + describeColor(.Red) + \",\" + describeColor(.Green) + \",\" + describeColor(.Blue));\n" +
+    "io.outputLine(\"pay=\" + describeShape(Shape.Empty) + \",\" + describeShape(Shape.Circle(7)) + \",\" + describeShape(Shape.Square(9)));\n" +
+    "io.outputLine(\"unused=\" + touchUnused(.SecretTwo).toText());\n";
+
+    var mut sess := check.newCheckSession(root);
+    check.setVirtualFile(mut sess, "user/enum_name.lts", src);
+    lm := lower.lowerProject(mut sess, "user/enum_name.lts", lower.wasm32Profile(), true);
+    test.check("enum_name lowers: " + lm.error, lm.ok);
+    vr := validate.validateLmir(lm);
+    test.check("enum_name validates: " + vr.errors.join("; "), vr.ok);
+
+    dump := lmir.dumpLmir(lm);
+    /* Zero-cost when unused: SecretOne/SecretTwo/SecretThree never appear as string literals in LMIR! */
+    test.check("unused enum emits zero variant-name strings in LMIR", not dump.contains("\"SecretOne\"") and not dump.contains("\"SecretTwo\""));
+    test.check("used enums lazily emit $__enum_name_ helpers", dump.contains("Fn $__enum_name_"));
+
+    expectedOut :=
+        "lit=Red,Amber\n" +
+        "dyn=Red,Green,Blue\n" +
+        "pay=Empty,Circle,Square\n" +
+        "unused=2\n";
+
+    /* A. LiteVM */
+    prog := litevm.compileLmirToLvm(lm);
+    test.check("LiteVM compiles: " + prog.error, prog.ok);
+    vmRes := litevm.runLvm(prog, "$main", [], 2000000, []);
+    test.check("LiteVM ok: " + vmRes.error, vmRes.ok);
+    test.checkText("LiteVM stdout matches", expectedOut, vmRes.stdout);
+
+    /* B. Direct .wasm */
+    wr := emitWasm.emitWasm(lm);
+    test.check("Direct .wasm emits: " + wr.error, wr.ok and wr.bytes.length() > 0);
+    tmpDir := fs.makeTempDir("lite-ename-run-");
+    test.check("makeTempDir: " + tmpDir.error, tmpDir.ok);
+    wasmPath := path.join(tmpDir.path, "enum_name.wasm");
+    test.check("write wasm", fs.writeBytes(wasmPath, wr.bytes).ok);
+    runnerPath := path.join(tmpDir.path, "run-wasm.mjs");
+    runnerSrc :=
+    "import { readFileSync } from 'node:fs';\n" +
+    "import { wasmRuntimeJs } from '" + path.join(root, "site/wasm-runtime.ts") + "';\n" +
+    "const modUrl = 'data:text/javascript;base64,' + Buffer.from(wasmRuntimeJs).toString('base64');\n" +
+    "const { runDirectWasm, validateWasm } = await import(modUrl);\n" +
+    "const bytes = readFileSync(process.argv[2]);\n" +
+    "if (!validateWasm(bytes)) { console.error('WASM_INVALID'); process.exit(2); }\n" +
+    "const res = await runDirectWasm(bytes);\n" +
+    "process.stdout.write(res.stdout);\n";
+    test.check("write wasm runner", fs.writeText(runnerPath, runnerSrc).ok);
+    wasmRun := runProc(nodeBin, ["--no-warnings", runnerPath, wasmPath], root);
+    test.check("Direct .wasm exit 0 (stderr=" + wasmRun.stderr + ")", wasmRun.status == 0);
+    test.checkText("Direct .wasm stdout matches", expectedOut, wasmRun.stdout);
+
+    /* C & D. C11 -O0 and -O3 + verify O(1) static const lt_str table and zero UnusedEnum strings */
+    var mut sessC := check.newCheckSession(root);
+    check.setVirtualFile(mut sessC, "user/enum_name.lts", src);
+    lmC := lower.lowerProject(mut sessC, "user/enum_name.lts", lower.native64Profile(), true);
+    test.check("native64 lowers: " + lmC.error, lmC.ok);
+    cr := emitC.emitC(lmC, false);
+    test.check("C11 emits: " + cr.error, cr.ok);
+    test.check("C11 emits static const lt_str lt_en_tbl", cr.code.contains("static const lt_str lt_en_tbl["));
+    test.check("C11 omits unused enum variant-name strings", not cr.code.contains("\"SecretOne\""));
+
+    cPath := path.join(tmpDir.path, "enum_name.c");
+    test.check("write C", fs.writeText(cPath, cr.code).ok);
+    binO0 := path.join(tmpDir.path, "enum_o0");
+    ccO0 := runProc(ccBin, ["-std=c11", "-O0", "-Wall", "-Wextra", "-Werror", cPath, "-o", binO0], root);
+    test.check("cc -O0 ok: " + ccO0.stderr, ccO0.status == 0);
+    runO0 := runProc(binO0, [], root);
+    test.check("C11 -O0 exit 0", runO0.status == 0);
+    test.checkText("C11 -O0 stdout matches", expectedOut, runO0.stdout);
+
+    binO3 := path.join(tmpDir.path, "enum_o3");
+    ccO3 := runProc(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binO3], root);
+    test.check("cc -O3 ok: " + ccO3.stderr, ccO3.status == 0);
+    runO3 := runProc(binO3, [], root);
+    test.check("C11 -O3 exit 0", runO3.status == 0);
+    test.checkText("C11 -O3 stdout matches", expectedOut, runO3.stdout);
+
+    _rm := fs.remove(tmpDir.path);
+}
+
+/* 2. Compile-time constant-only read emits zero $__enum_name_ table function at all. */
+{
+    litOnlySrc :=
+    "io := import \"core/io\";\n" +
+    "Dir := enum { North; South; East; West; };\n" +
+    "io.outputLine(Dir.North.name);\n";
+    var mut sLit := check.newCheckSession(root);
+    check.setVirtualFile(mut sLit, "user/enum_lit_only.lts", litOnlySrc);
+    lmLit := lower.lowerProject(mut sLit, "user/enum_lit_only.lts", lower.wasm32Profile(), true);
+    test.check("litOnly lowers: " + lmLit.error, lmLit.ok);
+    dLit := lmir.dumpLmir(lmLit);
+    test.check("litOnly folds directly to \"North\" without emitting $__enum_name_", dLit.contains("\"North\"") and not dLit.contains("$__enum_name_"));
+}
+
+/* 3. Read-only protection: writing `c.name = ...` is rejected at compile time. */
+{
+    badWriteSrc :=
+    "Color := enum { Red; Green; };\n" +
+    "bad := fn(): Unit {\n" +
+    "    var c := Color.Red;\n" +
+    "    c.name = \"Blue\";\n" +
+    "};\n";
+    res := check.checkSingleSource(root, "user/enum_bad_write.lts", badWriteSrc);
+    test.check("assigning to e.name fails typecheck", not res.ok);
+    test.check("diagnostic explains read-only built-in enum property: " + res.error, res.error.contains("read-only") and res.error.contains(".name"));
+}

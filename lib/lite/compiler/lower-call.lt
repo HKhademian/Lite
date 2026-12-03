@@ -414,6 +414,17 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             rawBaseNm := m.exprs[recvAstId].text;
             baseNm := lowerTypes.resolveLocalName(ctx, rawBaseNm);
             locRes := lowerTypes.findLowerLocal(ctx, baseNm);
+            peQKey := rawBaseNm + "." + calleeNode.text;
+            if not locRes.found and ctx.payloadEnumCaseIdx.has(peQKey) and ctx.payloadEnumTypeId.has(peQKey) {
+                peTy := ctx.payloadEnumTypeId[peQKey];
+                cIdx := ctx.payloadEnumCaseIdx[peQKey];
+                vExpr := if e.childCount >= 1 { lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth) } else { lowerTypes.zeroExprForLmirType(mut mod, mod.types[peTy].elemTypeId) };
+                mut tc := lmir.makeExpr(.IntConst, 2); tc.intVal = cIdx;
+                pArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, tc), vExpr]);
+                mut pRi := lmir.makeExpr(.RecordInit, peTy);
+                pRi.strVal = mod.types[peTy].name; pRi.argStart = pArgs.start; pRi.argCount = pArgs.count;
+                return lmir.pushExpr(mut mod, pRi);
+            }
             mRecv := lowerBoxedOrCapMethodRecv(mut mod, ctx, modPath, rawBaseNm, baseNm, calleeNode.text);
             if mRecv.found {
                 recvArg = mRecv.recvArg;
@@ -3236,7 +3247,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     }
     mut ce := lmir.makeExpr(if isIntr { .IntrinsicCall } else { .DirectCall }, retTy);
     ce.intrinsicOp = if isIntr { intrOp } else { lmir.LmirIntrinsicOp.None };
-    ce.strVal = if isIntr { intrOp.name() } else { calleeName };
+    ce.strVal = if isIntr { intrOp.canonicalName() } else { calleeName };
     ce.argStart = aSpan.start;
     ce.argCount = aSpan.count;
     callId := lmir.pushExpr(mut mod, ce);

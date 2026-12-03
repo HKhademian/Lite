@@ -2951,6 +2951,10 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
     if e.kind == ast.ExprKind.Field {
         recvTy := checkExpr(mut sess, m, modPath, e.lhsId, TY_UNKNOWN, -1, [], mut locals, 0);
         if sess.hasError { return (ok = false, expectedTy = TY_ERROR); }
+        if recvTy >= 0 and recvTy < sess.types.length() and sess.types[recvTy].kind == .Enum and e.text == "name" {
+            setError(mut sess, modPath, loc.line, loc.column, "cannot assign to read-only built-in enum property " + sess.types[recvTy].name + ".name");
+            return (ok = false, expectedTy = TY_ERROR);
+        }
         mem := lookupTypeOwnedMember(mut sess, modPath, recvTy, e.text);
         if mem.found and mem.kind == .Property {
             pInfo := getPropInfo(sess, mem.propKey);
@@ -3467,6 +3471,10 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     return TY_ERROR;
                 }
                 return ensureDeclResolved(mut sess, mem.declMod, mem.declId, true);
+            }
+            /* Built-in protected read-only enum variant-name property (`e.name -> String`) */
+            if rTd.kind == .Enum and e.text == "name" {
+                return TY_STRING;
             }
 
             /* Check record/tuple real storage fields and qualified enum variants */

@@ -3160,6 +3160,21 @@ emitCSha256Host := fn(b: mut tb.TextBuilder, withPosixFile: Bool): Unit {
     }
 };
 
+collectEnumNameLeaves := fn(m: lmir.LmirModule, blkId: Int, out: mut List<String>, depth: Int): Bool {
+    if blkId < 0 or blkId >= m.blocks.length() or depth > 24 { return false; }
+    blk := m.blocks[blkId];
+    if blk.stmtCount =!= 1 { return false; }
+    s := m.stmts[blk.stmtStart];
+    if s.kind == .Return and s.exprId >= 0 and s.exprId < m.exprs.length() and m.exprs[s.exprId].kind == .StringConst {
+        mut out.pushBack(m.exprs[s.exprId].strVal);
+        return true;
+    }
+    if s.kind == .If and s.thenBlockId >= 0 and s.elseBlockId >= 0 {
+        return self(m, s.thenBlockId, mut out, depth + 1) and self(m, s.elseBlockId, mut out, depth + 1);
+    }
+    false
+};
+
 /** Emits strict freestanding `-std=c11 -Wall -Wextra -Werror` C source (plus matching `.h` header). */
 pub C11Emitter.emit := fn(em: Self): CEmitResult {
     m := em.m;
@@ -3941,6 +3956,34 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
         if cFnSymbol(f) == "main" { hasCMain = true; }
         em.emitFnSignature(f, mut b, false);
         mut b.append(" {\n");
+
+        if f.name.startsWith("$__enum_name_") and f.paramCount == 1 and f.retTypeId == 4 and f.bodyBlockId >= 0 {
+            mut enNames: List<String> = [];
+            if collectEnumNameLeaves(m, f.bodyBlockId, mut enNames, 0) and enNames.length() > 0 {
+                tagIdent := cLocalIdent(m.locals[f.localStart].name);
+                mut b.append("    static const lt_str lt_en_tbl[");
+                mut b.append(enNames.length().toText());
+                mut b.append("] = {\n");
+                var eni := 0;
+                loop eni < enNames.length() {
+                    mut b.append("        ");
+                    mut b.append(cStrLitExpr(enNames[eni], true));
+                    if eni + 1 < enNames.length() { mut b.append(","); }
+                    mut b.append("\n");
+                    eni += 1;
+                }
+                mut b.append("    };\n");
+                mut b.append("    return ((uint64_t)");
+                mut b.append(tagIdent);
+                mut b.append(" < (uint64_t)");
+                mut b.append(enNames.length().toText());
+                mut b.append("u) ? lt_en_tbl[");
+                mut b.append(tagIdent);
+                mut b.append("] : LT_EMPTY_STR;\n}\n\n");
+                fnIdx += 1;
+                continue;
+            }
+        }
 
         var pi := 0;
         loop pi < f.paramCount {

@@ -112,6 +112,9 @@ pub LowerCtx := record {
     implNamesByTarget: Map<String, String>;
     payloadEnumCaseIdx: Map<String, Int>;
     payloadEnumTypeId: Map<String, Int>;
+    payloadEnumNamesPool: List<String>;
+    payloadEnumNamesStart: Map<String, Int>;
+    payloadEnumNamesCount: Map<String, Int>;
     curExpectedPayloadEnumTy: Int;
     fnParamTypesPool: List<Int>;
     fnParamTypeStartByName: Map<String, Int>;
@@ -1699,6 +1702,105 @@ pub lowerEnumToString := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumExp
     mut lgRes := lmir.makeExpr(.LocalGet, 4);
     lgRes.strVal = tmpStr;
     lmir.pushExpr(mut mod, lgRes)
+};
+
+buildEnumNameTreeBlock := fn(mod: mut lmir.LmirModule, names: List<String>, lo: Int, hi: Int): Int {
+    if lo >= hi {
+        mut sConst := lmir.makeExpr(.StringConst, 4);
+        sConst.strVal = if lo >= 0 and lo < names.length() { names[lo] } else { "" };
+        mut rs := lmir.makeStmt(.Return);
+        rs.exprId = lmir.pushExpr(mut mod, sConst);
+        return lmir.pushBlock(mut mod, [rs], -1);
+    }
+    mid := (lo + hi) / 2;
+    leftBlk := self(mut mod, names, lo, mid);
+    rightBlk := self(mut mod, names, mid + 1, hi);
+    mut lgT := lmir.makeExpr(.LocalGet, 2);
+    lgT.strVal = "tag";
+    mut cMid := lmir.makeExpr(.IntConst, 2);
+    cMid.intVal = mid;
+    cMid.strVal = mid.toText();
+    condId := emitPrimitiveCompare(mut mod, lmir.pushExpr(mut mod, lgT), "<=", lmir.pushExpr(mut mod, cMid));
+    mut ifS := lmir.makeStmt(.If);
+    ifS.condId = condId;
+    ifS.thenBlockId = leftBlk;
+    ifS.elseBlockId = rightBlk;
+    lmir.pushBlock(mut mod, [ifS], -1)
+};
+
+/** Lazily lowers built-in read-only `e.name` on unit or payload enums to a constant String (for known literals) or a lazy `no-panic` tag-lookup helper. */
+pub lowerEnumToName := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumExpr: Int, enumTyId: Int, _outStmts: mut List<lmir.LmirStmt>, _depth: Int): Int {
+    td := mod.types[enumTyId];
+    isUnitEnum := td.kind == .Enum;
+    tyKey := enumTyId.toText();
+    mut names: List<String> = [];
+    if isUnitEnum {
+        var ci := 0;
+        loop ci < td.fieldCount {
+            mut names.pushBack(mod.fields[td.fieldStart + ci].name);
+            ci += 1;
+        }
+    } else if ctx.payloadEnumNamesStart.has(tyKey) and ctx.payloadEnumNamesCount.has(tyKey) {
+        st := ctx.payloadEnumNamesStart[tyKey];
+        cnt := ctx.payloadEnumNamesCount[tyKey];
+        var ci := 0;
+        loop ci < cnt {
+            mut names.pushBack(ctx.payloadEnumNamesPool[st + ci]);
+            ci += 1;
+        }
+    }
+    if names.length() == 0 {
+        mut emp := lmir.makeExpr(.StringConst, 4);
+        emp.strVal = "";
+        return lmir.pushExpr(mut mod, emp);
+    }
+    /* Compile-time constant fold on known variant literal (`Color.Red.name -> "Red"`). */
+    if isUnitEnum and enumExpr >= 0 and enumExpr < mod.exprs.length() and mod.exprs[enumExpr].kind == .EnumInit {
+        ci := mod.exprs[enumExpr].intVal;
+        if ci >= 0 and ci < names.length() {
+            mut sc := lmir.makeExpr(.StringConst, 4);
+            sc.strVal = names[ci];
+            return lmir.pushExpr(mut mod, sc);
+        }
+    }
+
+    fnName := "$__enum_name_" + tyKey;
+    if not mod.fnIdxByName.has(fnName) {
+        bodyBlk := buildEnumNameTreeBlock(mut mod, names, 0, names.length() - 1);
+        pSpan := lmir.pushChildren(mut mod, [2]);
+        lSpan := lmir.pushLocals(mut mod, [
+            lmir.LmirLocal {
+                name = "tag", typeId = 2, isMut = false,
+                hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true
+            }
+        ]);
+        _fid := lmir.pushFn(mut mod, lmir.LmirFn {
+            name = fnName, fnTypeId = -1, retTypeId = 4,
+            paramStart = pSpan.start, paramCount = pSpan.count,
+            localStart = lSpan.start, localCount = lSpan.count,
+            bodyBlockId = bodyBlk, cleanupBlockId = -1, noPanic = true,
+            isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+        });
+        mut ctx.fnRetTypes.set(fnName, 4);
+    }
+
+    var tagExpr := -1;
+    if isUnitEnum {
+        mut cTag := lmir.makeExpr(.Cast, 2);
+        cTag.lhsId = enumExpr;
+        tagExpr = lmir.pushExpr(mut mod, cTag);
+    } else {
+        mut fgTag := lmir.makeExpr(.FieldGet, 2);
+        fgTag.lhsId = enumExpr;
+        fgTag.strVal = "__tag";
+        tagExpr = lmir.pushExpr(mut mod, fgTag);
+    }
+    aSpan := lmir.pushChildren(mut mod, [tagExpr]);
+    mut dc := lmir.makeExpr(.DirectCall, 4);
+    dc.strVal = fnName;
+    dc.argStart = aSpan.start;
+    dc.argCount = aSpan.count;
+    lmir.pushExpr(mut mod, dc)
 };
 
 pub lowerEnumToValue := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumExpr: Int, enumTyId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {

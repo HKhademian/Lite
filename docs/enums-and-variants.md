@@ -186,6 +186,20 @@ hit := HttpStatus.from(200);   // .Some(HttpStatus.Ok)
 miss := HttpStatus.from(500);  // .None
 ```
 
+### Built-in read-only `.name` variant-name property
+
+Every nominal enum (plain, value-backed, or payload-bearing) exposes a compiler-owned, protected **read-only property** `.name: String` returning the active variant's exact source identifier:
+
+```lite
+Color := enum { Red; Green; Blue; };
+c := Color.Green;
+label := c.name;          // "Green"
+direct := Color.Red.name; // folded at compile time to "Red"
+```
+
+- **Protected & read-only:** Assigning to `e.name` or redefining `EnumType.name` as a user member/property is a compile-time error. For custom display strings (such as camelCase or localized text), define an ordinary method (for example `toReadableText` or `Formattable`).
+- **Zero-cost when unused:** Variant-name lookup tables are emitted lazily in LiteMIR only when `.name` is read dynamically on that enum type (lowering to a static O(1) `const lt_str` table in C11 and compact balanced inline-SSO lookup in Direct `.wasm` and LiteVM). Known variant literals (`Color.Red.name`) fold directly to string constants without emitting any table.
+
 Raw Float/string/integer codes need not determine the physical tag representation. Flags, reflection names, explicit ABI layout, and compile-time constant substitution each require their own justification. TypeScript const enum is primarily an emission facility, not another sum-type category.
 
 Compact native representation is a goal. The enum concept should not mandate a heap object or virtual dispatch for every case. Recursive payloads, explicit references, generic layout, ownership, and ABI constraints still need rules; neither a universal zero-allocation claim nor a C performance claim follows from this proposal.
