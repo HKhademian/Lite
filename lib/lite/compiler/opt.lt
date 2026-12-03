@@ -291,7 +291,315 @@ inlineSmallWrappers := fn(m: mut lmir.LmirModule): Unit {
     }
 };
 
-/** Runs target-agnostic optimization passes over `m`: wrapper inlining, constant folding, copy+drop elision, zero-init elision, and DCE. */
+/** Step 2.2 helpers: collect LocalGet reads inside an expression tree. */
+collectExprReads := fn(m: lmir.LmirModule, exprId: Int, depth: Int, knownInit: Set<String>, readBeforeWrite: mut Set<String>): Unit {
+    if exprId < 0 or exprId >= m.exprs.length() or depth > 24 { return; }
+    e := m.exprs[exprId];
+    match e.kind {
+        .LocalGet {
+            if e.strVal =!= "" and not knownInit.has(e.strVal) {
+                mut readBeforeWrite.add(e.strVal);
+            }
+        }
+        .Unary or .Cast or .BitCast or .FieldGet or .AddrOf or .UnionWrap or .FallibleOk or .FallibleErr {
+            self(m, e.lhsId, depth + 1, knownInit, mut readBeforeWrite);
+            if e.rhsId >= 0 { self(m, e.rhsId, depth + 1, knownInit, mut readBeforeWrite); }
+        }
+        .Binary or .IndexGet {
+            self(m, e.lhsId, depth + 1, knownInit, mut readBeforeWrite);
+            self(m, e.rhsId, depth + 1, knownInit, mut readBeforeWrite);
+        }
+        .IntrinsicCall or .DirectCall or .IndirectCall or .DynCall or .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
+            if e.lhsId >= 0 { self(m, e.lhsId, depth + 1, knownInit, mut readBeforeWrite); }
+            var i := 0;
+            loop i < e.argCount {
+                self(m, m.childIds[e.argStart + i], depth + 1, knownInit, mut readBeforeWrite);
+                i += 1;
+            }
+        }
+        _ { }
+    }
+};
+
+cloneStrSet := fn(src: Set<String>): Set<String> {
+    mut dst: Set<String> = [];
+    loop src as k { mut dst.add(k); }
+    dst
+};
+
+/** Structured definite-initialization dataflow walk over `blkId`; returns true if the block definitely terminates. */
+analyzeDefInitBlock := fn(
+    m: lmir.LmirModule,
+    blkId: Int,
+    uninitLocals: Set<String>,
+    knownInit: mut Set<String>,
+    everWritten: mut Set<String>,
+    readBeforeWrite: mut Set<String>,
+    depth: Int,
+): Bool {
+    if blkId < 0 or blkId >= m.blocks.length() or depth > 32 { return false; }
+    blk := m.blocks[blkId];
+    var terminated := false;
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        if s.kind == .Nop { si += 1; continue; }
+        if s.condId >= 0 { collectExprReads(m, s.condId, 0, knownInit, mut readBeforeWrite); }
+        if s.targetId >= 0 { collectExprReads(m, s.targetId, 0, knownInit, mut readBeforeWrite); }
+        if s.exprId >= 0 { collectExprReads(m, s.exprId, 0, knownInit, mut readBeforeWrite); }
+        match s.kind {
+            .LocalDecl {
+                if s.exprId >= 0 and s.strVal =!= "" and not uninitLocals.has(s.strVal) {
+                    mut knownInit.add(s.strVal);
+                    mut everWritten.add(s.strVal);
+                }
+            }
+            .LocalSet {
+                if s.strVal =!= "" {
+                    mut knownInit.add(s.strVal);
+                    mut everWritten.add(s.strVal);
+                }
+            }
+            .Block {
+                if s.bodyBlockId >= 0 {
+                    if self(m, s.bodyBlockId, uninitLocals, mut knownInit, mut everWritten, mut readBeforeWrite, depth + 1) {
+                        terminated = true;
+                    }
+                }
+            }
+            .If {
+                mut thenInit := cloneStrSet(knownInit);
+                thenTerm := if s.thenBlockId >= 0 {
+                    self(m, s.thenBlockId, uninitLocals, mut thenInit, mut everWritten, mut readBeforeWrite, depth + 1)
+                } else { false };
+                if s.elseBlockId >= 0 {
+                    mut elseInit := cloneStrSet(knownInit);
+                    elseTerm := self(m, s.elseBlockId, uninitLocals, mut elseInit, mut everWritten, mut readBeforeWrite, depth + 1);
+                    if thenTerm and elseTerm {
+                        terminated = true;
+                    } else if thenTerm and not elseTerm {
+                        loop elseInit as k { mut knownInit.add(k); }
+                    } else if elseTerm and not thenTerm {
+                        loop thenInit as k { mut knownInit.add(k); }
+                    } else {
+                        loop thenInit as k {
+                            if elseInit.has(k) { mut knownInit.add(k); }
+                        }
+                    }
+                }
+            }
+            .Loop {
+                if s.bodyBlockId >= 0 {
+                    mut bodyInit := cloneStrSet(knownInit);
+                    _bt := self(m, s.bodyBlockId, uninitLocals, mut bodyInit, mut everWritten, mut readBeforeWrite, depth + 1);
+                }
+            }
+            .RecoverBlock {
+                mut tryInit := cloneStrSet(knownInit);
+                _tt := if s.bodyBlockId >= 0 { self(m, s.bodyBlockId, uninitLocals, mut tryInit, mut everWritten, mut readBeforeWrite, depth + 1) } else { false };
+                if s.elseBlockId >= 0 {
+                    mut recInit := cloneStrSet(knownInit);
+                    _rt := self(m, s.elseBlockId, uninitLocals, mut recInit, mut everWritten, mut readBeforeWrite, depth + 1);
+                    loop tryInit as k {
+                        if recInit.has(k) { mut knownInit.add(k); }
+                    }
+                }
+            }
+            .UnwindCheck or .PanicTrap {
+                if s.bodyBlockId >= 0 {
+                    mut clnInit := cloneStrSet(knownInit);
+                    _ct := self(m, s.bodyBlockId, uninitLocals, mut clnInit, mut everWritten, mut readBeforeWrite, depth + 1);
+                }
+                if s.kind == .PanicTrap { terminated = true; }
+            }
+            .Return or .Break or .Continue {
+                terminated = true;
+            }
+            _ { }
+        };
+        if terminated { break; }
+        si += 1;
+    }
+    terminated
+};
+
+/** Clears synthetic zero-init initializers on `LocalDecl` statements for locals statically proven overwritten before read. */
+elideSyntheticZeroInitDecls := fn(m: mut lmir.LmirModule, blkId: Int, elidedLocals: Set<String>, depth: Int): Unit {
+    if blkId < 0 or blkId >= m.blocks.length() or depth > 32 { return; }
+    blk := m.blocks[blkId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        idx := blk.stmtStart + si;
+        s := m.stmts[idx];
+        if s.kind == .LocalDecl and s.exprId >= 0 and elidedLocals.has(s.strVal) {
+            e := m.exprs[s.exprId];
+            if e.kind == .IntConst or e.kind == .FloatConst or e.kind == .BoolConst {
+                mut ns := s;
+                ns.exprId = -1;
+                mut m.stmts.setAt(idx, ns);
+            }
+        }
+        if s.thenBlockId >= 0 { self(mut m, s.thenBlockId, elidedLocals, depth + 1); }
+        if s.elseBlockId >= 0 { self(mut m, s.elseBlockId, elidedLocals, depth + 1); }
+        if s.bodyBlockId >= 0 { self(mut m, s.bodyBlockId, elidedLocals, depth + 1); }
+        if s.cleanupBlockId >= 0 { self(mut m, s.cleanupBlockId, elidedLocals, depth + 1); }
+        si += 1;
+    }
+};
+
+/** Collects constant boolean writes (`true`/`false`/dynamic) to `$alive_*` guard locals across all nested blocks. */
+scanAliveGuardsBlock := fn(
+    m: lmir.LmirModule,
+    blkId: Int,
+    sawTrue: mut Set<String>,
+    sawFalse: mut Set<String>,
+    sawDynamic: mut Set<String>,
+    depth: Int,
+): Unit {
+    if blkId < 0 or blkId >= m.blocks.length() or depth > 32 { return; }
+    blk := m.blocks[blkId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + si];
+        if (s.kind == .LocalDecl or s.kind == .LocalSet) and s.strVal.startsWith("$alive_") {
+            if s.exprId >= 0 and s.exprId < m.exprs.length() and m.exprs[s.exprId].kind == .BoolConst {
+                if m.exprs[s.exprId].boolVal { mut sawTrue.add(s.strVal); }
+                else { mut sawFalse.add(s.strVal); }
+            } else {
+                mut sawDynamic.add(s.strVal);
+            }
+        }
+        if s.thenBlockId >= 0 { self(m, s.thenBlockId, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1); }
+        if s.elseBlockId >= 0 { self(m, s.elseBlockId, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1); }
+        if s.bodyBlockId >= 0 { self(m, s.bodyBlockId, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1); }
+        if s.cleanupBlockId >= 0 { self(m, s.cleanupBlockId, mut sawTrue, mut sawFalse, mut sawDynamic, depth + 1); }
+        si += 1;
+    }
+};
+
+/** Eliminates statically constant `$alive_*` guard declarations, sets, and `if ($alive_*)` branches. */
+rewriteStaticAliveGuardsBlock := fn(
+    m: mut lmir.LmirModule,
+    blkId: Int,
+    alwaysTrue: Set<String>,
+    alwaysFalse: Set<String>,
+    depth: Int,
+): Unit {
+    if blkId < 0 or blkId >= m.blocks.length() or depth > 32 { return; }
+    blk := m.blocks[blkId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        idx := blk.stmtStart + si;
+        s := m.stmts[idx];
+        if (s.kind == .LocalDecl or s.kind == .LocalSet) and (alwaysTrue.has(s.strVal) or alwaysFalse.has(s.strVal)) {
+            mut m.stmts.setAt(idx, lmir.makeStmt(.Nop));
+            m.optStats.dceRemoved += 1;
+            si += 1;
+            continue;
+        }
+        if s.kind == .If and s.elseBlockId < 0 and s.condId >= 0 and s.condId < m.exprs.length() {
+            ce := m.exprs[s.condId];
+            if ce.kind == .LocalGet and ce.strVal.startsWith("$alive_") {
+                if alwaysTrue.has(ce.strVal) {
+                    mut blkSt := lmir.makeStmt(.Block);
+                    blkSt.bodyBlockId = s.thenBlockId;
+                    mut m.stmts.setAt(idx, blkSt);
+                    m.optStats.zeroInitElided += 1;
+                    self(mut m, s.thenBlockId, alwaysTrue, alwaysFalse, depth + 1);
+                    si += 1;
+                    continue;
+                }
+                if alwaysFalse.has(ce.strVal) {
+                    mut m.stmts.setAt(idx, lmir.makeStmt(.Nop));
+                    m.optStats.dceRemoved += 1;
+                    si += 1;
+                    continue;
+                }
+            }
+        }
+        if s.thenBlockId >= 0 { self(mut m, s.thenBlockId, alwaysTrue, alwaysFalse, depth + 1); }
+        if s.elseBlockId >= 0 { self(mut m, s.elseBlockId, alwaysTrue, alwaysFalse, depth + 1); }
+        if s.bodyBlockId >= 0 { self(mut m, s.bodyBlockId, alwaysTrue, alwaysFalse, depth + 1); }
+        if s.cleanupBlockId >= 0 { self(mut m, s.cleanupBlockId, alwaysTrue, alwaysFalse, depth + 1); }
+        si += 1;
+    }
+};
+
+/** Step 2.2: Structured definite-initialization analysis + zero-init & static `$alive_*` guard elision. */
+runDefInitAndGuardElision := fn(m: mut lmir.LmirModule): Unit {
+    var fi := 0;
+    loop fi < m.fns.length() {
+        f := m.fns[fi];
+        if not f.isExtern and f.bodyBlockId >= 0 {
+            mut uninitLocals: Set<String> = [];
+            var uli := f.paramCount;
+            loop uli < f.localCount {
+                ul := m.locals[f.localStart + uli];
+                if ul.needsZeroInit or ul.hasInitGuard or not ul.defInitProven {
+                    mut uninitLocals.add(ul.name);
+                }
+                uli += 1;
+            }
+            mut knownInit: Set<String> = [];
+            mut everWritten: Set<String> = [];
+            mut readBeforeWrite: Set<String> = [];
+            var pi := 0;
+            loop pi < f.paramCount {
+                pNm := m.locals[f.localStart + pi].name;
+                mut knownInit.add(pNm);
+                mut everWritten.add(pNm);
+                pi += 1;
+            }
+            _term := analyzeDefInitBlock(m, f.bodyBlockId, uninitLocals, mut knownInit, mut everWritten, mut readBeforeWrite, 0);
+
+            mut elidedZeroDecls: Set<String> = [];
+            var li := f.paramCount;
+            loop li < f.localCount {
+                lIdx := f.localStart + li;
+                mut loc := m.locals[lIdx];
+                if uninitLocals.has(loc.name) and everWritten.has(loc.name) and not readBeforeWrite.has(loc.name) {
+                    loc.defInitProven = true;
+                    loc.needsZeroInit = false;
+                    loc.hasInitGuard = false;
+                    mut m.locals.setAt(lIdx, loc);
+                    mut elidedZeroDecls.add(loc.name);
+                    m.optStats.zeroInitElided += 1;
+                } else if loc.defInitProven and loc.needsZeroInit {
+                    loc.needsZeroInit = false;
+                    loc.hasInitGuard = false;
+                    mut m.locals.setAt(lIdx, loc);
+                    m.optStats.zeroInitElided += 1;
+                } else if loc.defInitProven and not loc.hasInitGuard {
+                    m.optStats.zeroInitElided += 1;
+                }
+                li += 1;
+            }
+            if elidedZeroDecls.size() > 0 {
+                elideSyntheticZeroInitDecls(mut m, f.bodyBlockId, elidedZeroDecls, 0);
+            }
+
+            /* Step 2.2.2: Remove runtime 1-byte `$alive_*` init/drop guards when statically constant */
+            mut sawTrue: Set<String> = [];
+            mut sawFalse: Set<String> = [];
+            mut sawDynamic: Set<String> = [];
+            scanAliveGuardsBlock(m, f.bodyBlockId, mut sawTrue, mut sawFalse, mut sawDynamic, 0);
+            mut alwaysTrue: Set<String> = [];
+            mut alwaysFalse: Set<String> = [];
+            loop sawTrue as nm {
+                if not sawFalse.has(nm) and not sawDynamic.has(nm) { mut alwaysTrue.add(nm); }
+            }
+            loop sawFalse as nm {
+                if not sawTrue.has(nm) and not sawDynamic.has(nm) { mut alwaysFalse.add(nm); }
+            }
+            if alwaysTrue.size() > 0 or alwaysFalse.size() > 0 {
+                rewriteStaticAliveGuardsBlock(mut m, f.bodyBlockId, alwaysTrue, alwaysFalse, 0);
+            }
+        }
+        fi += 1;
+    }
+};
+
+/** Runs target-agnostic optimization passes over `m`: wrapper inlining, constant folding, definite-init, copy+drop elision, and DCE. */
 pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
     /* 0. Small #intrinsic and operator/interface wrapper inlining (Step 2.1) */
     inlineSmallWrappers(mut m);
@@ -335,19 +643,8 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
         ei += 1;
     }
 
-    /* 2. Zero-init elision for definitely initialized locals */
-    var li := 0;
-    loop li < m.locals.length() {
-        mut loc := m.locals[li];
-        if loc.defInitProven and loc.needsZeroInit {
-            loc.needsZeroInit = false;
-            mut m.locals.setAt(li, loc);
-            m.optStats.zeroInitElided += 1;
-        } else if loc.defInitProven and not loc.hasInitGuard {
-            m.optStats.zeroInitElided += 1;
-        }
-        li += 1;
-    }
+    /* 2. Structured definite-initialization analysis, zero-init elision, and static $alive_* guard removal (Step 2.2) */
+    runDefInitAndGuardElision(mut m);
 
     /* 2b. Propagate noPanic backward across direct calls in lowered functions */
     var pass := 0;
