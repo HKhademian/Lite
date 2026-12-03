@@ -740,7 +740,7 @@ lowerImplDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
     targetName := lowerTypes.lastDotTail(rawTarget);
     ifaceName := lowerTypes.lastDotTail(rawIface);
     hasIfaceDecl := ctx.ifaceDeclIdByName.has(ifaceName);
-    if not hasIfaceDecl and ifaceName =!= "Drop" and ifaceName =!= "Copy" { return; }
+    if not hasIfaceDecl and d.fieldCount == 0 { return; }
     targetTy := lowerTypes.resolveTypeInMod(ctx, mod, modPath, targetName);
     if targetTy < 0 { return; }
     mut ctx.implNamesByTarget.set(targetName, ifaceName);

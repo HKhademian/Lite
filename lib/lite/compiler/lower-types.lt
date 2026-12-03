@@ -433,6 +433,9 @@ pub resolveMethodFnName := fn(ctx: LowerCtx, mod: lmir.LmirModule, modPath: Stri
         if ctx.fnRetTypes.has(candA) or mod.fnIdxByName.has(candA) { return candA; }
     }
     if ctx.fnRetTypes.has(candM) or mod.fnIdxByName.has(candM) { return candM; }
+    if ctx.implMethodByTargetMethod.has(candM) {
+        return ctx.implMethodByTargetMethod[candM];
+    }
     methodNm
 };
 

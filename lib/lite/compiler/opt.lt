@@ -10,9 +10,292 @@ lmir := import "./lmir";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
 
-/** Runs target-agnostic optimization passes over `m`: constant folding, copy+drop elision, zero-init elision, and DCE. */
+MAX_INLINE_NODES := 12;
+
+isPureLeafArg := fn(m: lmir.LmirModule, exprId: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length() { return false; }
+    k := m.exprs[exprId].kind;
+    k == .IntConst or k == .FloatConst or k == .BoolConst or k == .StringConst or
+    k == .UnitConst or k == .LocalGet or k == .GlobalGet or k == .SizeOf or k == .AlignOf or k == .TargetConst
+};
+
+isSimplePureExpr := fn(m: lmir.LmirModule, exprId: Int, depth: Int): Bool {
+    if exprId < 0 or exprId >= m.exprs.length() { return true; }
+    if depth > 12 { return false; }
+    e := m.exprs[exprId];
+    match e.kind {
+        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .GlobalGet or .SizeOf or .AlignOf or .TargetConst { true }
+        .Unary or .Cast or .BitCast or .FieldGet { self(m, e.lhsId, depth + 1) }
+        .Binary {
+            if e.binaryOp == .Div or e.binaryOp == .Rem { return false; }
+            self(m, e.lhsId, depth + 1) and self(m, e.rhsId, depth + 1)
+        }
+        .IntrinsicCall {
+            op := e.intrinsicOp;
+            if op == .SignedIntDiv or op == .UnsignedIntDiv or op == .SignedIntRem or op == .UnsignedIntRem or
+               op == .Trap or op == .PtrLoad or op == .PtrStore or op == .MemCopy or op == .MemMove or op == .MemZero {
+                return false;
+            }
+            var i := 0;
+            loop i < e.argCount {
+                if not self(m, m.childIds[e.argStart + i], depth + 1) { return false; }
+                i += 1;
+            }
+            true
+        }
+        _ { false }
+    }
+};
+
+/** Inspects a candidate wrapper return expression; returns node count (> MAX_INLINE_NODES = reject) and fills param `useCounts`. */
+analyzeInlineExpr := fn(
+    m: lmir.LmirModule,
+    fnName: String,
+    paramNames: List<String>,
+    exprId: Int,
+    depth: Int,
+    useCounts: mut List<Int>,
+): Int {
+    if exprId < 0 or exprId >= m.exprs.length() or depth > 10 { return 999; }
+    e := m.exprs[exprId];
+    match e.kind {
+        .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .SizeOf or .AlignOf or .TargetConst { 1 }
+        .GlobalGet { 1 }
+        .LocalGet {
+            var pi := 0;
+            loop pi < paramNames.length() {
+                if paramNames[pi] == e.strVal {
+                    mut useCounts.setAt(pi, useCounts[pi] + 1);
+                    return 1;
+                }
+                pi += 1;
+            }
+            /* References a non-parameter local — cannot inline expression-only */
+            999
+        }
+        .Unary or .Cast or .BitCast or .FieldGet or .UnionWrap or .FallibleOk or .FallibleErr {
+            sub := self(m, fnName, paramNames, e.lhsId, depth + 1, mut useCounts);
+            if sub > MAX_INLINE_NODES { return 999; }
+            1 + sub
+        }
+        .Binary or .IndexGet {
+            ls := self(m, fnName, paramNames, e.lhsId, depth + 1, mut useCounts);
+            if ls > MAX_INLINE_NODES { return 999; }
+            rs := self(m, fnName, paramNames, e.rhsId, depth + 1, mut useCounts);
+            if ls + rs + 1 > MAX_INLINE_NODES { return 999; }
+            1 + ls + rs
+        }
+        .IntrinsicCall or .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
+            var total := 1;
+            var i := 0;
+            loop i < e.argCount {
+                c := self(m, fnName, paramNames, m.childIds[e.argStart + i], depth + 1, mut useCounts);
+                total += c;
+                if total > MAX_INLINE_NODES { return 999; }
+                i += 1;
+            }
+            total
+        }
+        .DirectCall {
+            if e.strVal == fnName { return 999; }
+            var total := 1;
+            var i := 0;
+            loop i < e.argCount {
+                c := self(m, fnName, paramNames, m.childIds[e.argStart + i], depth + 1, mut useCounts);
+                total += c;
+                if total > MAX_INLINE_NODES { return 999; }
+                i += 1;
+            }
+            total
+        }
+        _ { 999 }
+    }
+};
+
+/** Clones `exprId` into `m.exprs`, substituting parameter `LocalGet`s with `argExprIds`. */
+cloneSubstExpr := fn(
+    m: mut lmir.LmirModule,
+    paramNames: List<String>,
+    argExprIds: List<Int>,
+    exprId: Int,
+    depth: Int,
+): lmir.LmirExpr {
+    e := m.exprs[exprId];
+    if depth > 12 { return e; }
+    match e.kind {
+        .LocalGet {
+            var pi := 0;
+            loop pi < paramNames.length() {
+                if paramNames[pi] == e.strVal and pi < argExprIds.length() {
+                    return m.exprs[argExprIds[pi]];
+                }
+                pi += 1;
+            }
+            e
+        }
+        .Unary or .Cast or .BitCast or .FieldGet or .UnionWrap or .FallibleOk or .FallibleErr {
+            var mut ne := e;
+            if e.lhsId >= 0 {
+                sub := self(mut m, paramNames, argExprIds, e.lhsId, depth + 1);
+                ne.lhsId = lmir.pushExpr(mut m, sub);
+            }
+            ne
+        }
+        .Binary or .IndexGet {
+            var mut ne := e;
+            if e.lhsId >= 0 {
+                ls := self(mut m, paramNames, argExprIds, e.lhsId, depth + 1);
+                ne.lhsId = lmir.pushExpr(mut m, ls);
+            }
+            if e.rhsId >= 0 {
+                rs := self(mut m, paramNames, argExprIds, e.rhsId, depth + 1);
+                ne.rhsId = lmir.pushExpr(mut m, rs);
+            }
+            ne
+        }
+        .IntrinsicCall or .DirectCall or .RecordInit or .TupleInit or .ArrayInit or .EnumInit {
+            var mut ne := e;
+            if e.argCount > 0 {
+                mut newArgs: List<Int> = [];
+                var i := 0;
+                loop i < e.argCount {
+                    origArg := m.childIds[e.argStart + i];
+                    clonedArg := self(mut m, paramNames, argExprIds, origArg, depth + 1);
+                    mut newArgs.pushBack(lmir.pushExpr(mut m, clonedArg));
+                    i += 1;
+                }
+                sp := lmir.pushChildren(mut m, newArgs);
+                ne.argStart = sp.start;
+                ne.argCount = sp.count;
+            }
+            ne
+        }
+        _ { e }
+    }
+};
+
+/** Step 2.1: Inline small single-return `#intrinsic` and operator/interface wrapper functions directly in LiteMIR. */
+inlineSmallWrappers := fn(m: mut lmir.LmirModule): Unit {
+    mut wrapperRetExpr: Map<String, Int> = [];
+    mut wrapperFnIdx: Map<String, Int> = [];
+    mut wrapperRetExprSet: Set<Int> = [];
+    var fi := 0;
+    loop fi < m.fns.length() {
+        f := m.fns[fi];
+        if not f.isExtern and f.bodyBlockId >= 0 and f.cleanupBlockId < 0 and f.paramCount <= 4 and f.name =!= "$main" {
+            var hasMutParam := false;
+            mut pNames: List<String> = [];
+            mut useCounts: List<Int> = [];
+            var pi := 0;
+            loop pi < f.paramCount {
+                loc := m.locals[f.localStart + pi];
+                if loc.isMut { hasMutParam = true; break; }
+                mut pNames.pushBack(loc.name);
+                mut useCounts.pushBack(0);
+                pi += 1;
+            }
+            if not hasMutParam {
+                blk := m.blocks[f.bodyBlockId];
+                var retStmtIdx := -1;
+                var nonNopCount := 0;
+                var si := 0;
+                loop si < blk.stmtCount {
+                    st := m.stmts[blk.stmtStart + si];
+                    if st.kind == .Nop {
+                        /* skip */
+                    } else if st.kind == .Block and st.bodyBlockId >= 0 and m.blocks[st.bodyBlockId].stmtCount == 0 {
+                        /* empty lexical wrapper block has no side effects */
+                    } else {
+                        nonNopCount += 1;
+                        if st.kind == .Return and st.exprId >= 0 { retStmtIdx = blk.stmtStart + si; }
+                    }
+                    si += 1;
+                }
+                if nonNopCount == 1 and retStmtIdx >= 0 {
+                    retE := m.stmts[retStmtIdx].exprId;
+                    nodes := analyzeInlineExpr(m, f.name, pNames, retE, 0, mut useCounts);
+                    if nodes <= MAX_INLINE_NODES {
+                        mut wrapperRetExpr.set(f.name, retE);
+                        mut wrapperFnIdx.set(f.name, fi);
+                        mut wrapperRetExprSet.add(retE);
+                    }
+                }
+            }
+        }
+        fi += 1;
+    }
+    if wrapperFnIdx.size() == 0 { return; }
+
+    var round := 0;
+    loop round < 2 {
+        var inlinedThisRound := 0;
+        origExprLen := m.exprs.length();
+        var ei := 0;
+        loop ei < origExprLen {
+            e := m.exprs[ei];
+            if e.kind == .DirectCall and not wrapperRetExprSet.has(ei) and wrapperFnIdx.has(e.strVal) {
+                wFi := wrapperFnIdx[e.strVal];
+                wf := m.fns[wFi];
+                wRetE := wrapperRetExpr[e.strVal];
+                if e.argCount == wf.paramCount and e.typeId == m.exprs[wRetE].typeId {
+                    mut pNames: List<String> = [];
+                    mut useCounts: List<Int> = [];
+                    mut callArgs: List<Int> = [];
+                    var typesOk := true;
+                    var pi := 0;
+                    loop pi < wf.paramCount {
+                        loc := m.locals[wf.localStart + pi];
+                        aId := m.childIds[e.argStart + pi];
+                        if aId < 0 or aId >= m.exprs.length() or m.exprs[aId].typeId =!= loc.typeId {
+                            typesOk = false;
+                            break;
+                        }
+                        mut pNames.pushBack(loc.name);
+                        mut useCounts.pushBack(0);
+                        mut callArgs.pushBack(aId);
+                        pi += 1;
+                    }
+                    if typesOk {
+                        nodes := analyzeInlineExpr(m, wf.name, pNames, wRetE, 0, mut useCounts);
+                        var safeArgs := nodes <= MAX_INLINE_NODES;
+                        if safeArgs {
+                            var ui := 0;
+                            loop ui < wf.paramCount {
+                                if useCounts[ui] == 0 and not isSimplePureExpr(m, callArgs[ui], 0) {
+                                    safeArgs = false;
+                                    break;
+                                }
+                                if useCounts[ui] > 1 and not isPureLeafArg(m, callArgs[ui]) {
+                                    safeArgs = false;
+                                    break;
+                                }
+                                ui += 1;
+                            }
+                        }
+                        if safeArgs {
+                            inlinedExpr := cloneSubstExpr(mut m, pNames, callArgs, wRetE, 0);
+                            mut m.exprs.setAt(ei, inlinedExpr);
+                            m.optStats.wrappersInlined += 1;
+                            inlinedThisRound += 1;
+                        }
+                    }
+                }
+            }
+            ei += 1;
+        }
+        if inlinedThisRound == 0 { break; }
+        round += 1;
+    }
+};
+
+/** Runs target-agnostic optimization passes over `m`: wrapper inlining, constant folding, copy+drop elision, zero-init elision, and DCE. */
 pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
+    /* 0. Small #intrinsic and operator/interface wrapper inlining (Step 2.1) */
+    inlineSmallWrappers(mut m);
+
     /* 1. Constant folding over expressions */
     var ei := 0;
     loop ei < m.exprs.length() {

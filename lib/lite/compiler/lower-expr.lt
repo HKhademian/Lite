@@ -88,9 +88,11 @@ lowerBinaryPlusChain := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCt
         } else if lKind == .SignedBits or lKind == .UnsignedBits {
             acc = lmir.makeIntrinsicCall(mut mod, .IntAddWrap, lTy, [acc, rhs]);
         } else {
+            addFn := lowerTypes.resolveMethodFnName(ctx, mod, modPath, lTy, "add");
+            addRetTy := ctx.fnRetTypes.getOr(addFn, lTy);
             args := lmir.pushChildren(mut mod, [acc, rhs]);
-            mut ce := lmir.makeExpr(.DirectCall, lTy);
-            ce.strVal = "Add.add";
+            mut ce := lmir.makeExpr(.DirectCall, addRetTy);
+            ce.strVal = if mod.fnIdxByName.has(addFn) or ctx.fnRetTypes.has(addFn) { addFn } else { "Plus.add" };
             ce.argStart = args.start;
             ce.argCount = args.count;
             acc = lmir.pushExpr(mut mod, ce);
@@ -2384,14 +2386,40 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 outTy := if binOp.isCompare() or binOp == .And or binOp == .Or { 1 } else { effLTy };
                 return lmir.makeBinaryExpr(mut mod, binOp, outTy, bLhs, bRhs);
             }
-            /* Non-primitive / user type -> desugar uniformly to `ops.lt` interface call! */
+            /* Non-primitive / user type -> resolve concrete operator method (e.g. Vec2.add, Box.get) */
             opsMethod := lowerTypes.opsInterfaceMethodForBinary(e.op);
             if opsMethod =!= "" {
-                isCmp := opsMethod == "Equatable.eq" or opsMethod == "Comparable.cmp";
-                outTy := if isCmp { 1 } else { lTy };
+                dotPos := opsMethod.indexOf(".", 0);
+                leafMethod := if dotPos >= 0 { opsMethod.slice(dotPos + 1, opsMethod.length()) } else { opsMethod };
+                resolvedOpFn := lowerTypes.resolveMethodFnName(ctx, mod, modPath, lTy, leafMethod);
+                hasResolvedOp := mod.fnIdxByName.has(resolvedOpFn) or ctx.fnRetTypes.has(resolvedOpFn);
+                targetOpFn := if hasResolvedOp { resolvedOpFn } else { opsMethod };
+                if opsMethod == "Equatable.eq" {
+                    args := lmir.pushChildren(mut mod, [lhs, rhs]);
+                    mut ce := lmir.makeExpr(.DirectCall, 1);
+                    ce.strVal = targetOpFn;
+                    ce.argStart = args.start;
+                    ce.argCount = args.count;
+                    eqCall := lmir.pushExpr(mut mod, ce);
+                    if e.op == "=!=" {
+                        return lmir.makeUnaryExpr(mut mod, .Not, 1, eqCall);
+                    }
+                    return eqCall;
+                }
+                if opsMethod == "Comparable.cmp" {
+                    args := lmir.pushChildren(mut mod, [lhs, rhs]);
+                    mut ce := lmir.makeExpr(.DirectCall, 2);
+                    ce.strVal = targetOpFn;
+                    ce.argStart = args.start;
+                    ce.argCount = args.count;
+                    cmpCall := lmir.pushExpr(mut mod, ce);
+                    mut zC := lmir.makeExpr(.IntConst, 2); zC.intVal = 0;
+                    return lowerTypes.emitPrimitiveCompare(mut mod, cmpCall, e.op, lmir.pushExpr(mut mod, zC));
+                }
+                outTy := if hasResolvedOp { ctx.fnRetTypes.getOr(resolvedOpFn, lTy) } else { lTy };
                 args := lmir.pushChildren(mut mod, [lhs, rhs]);
                 mut ce := lmir.makeExpr(.DirectCall, outTy);
-                ce.strVal = opsMethod;
+                ce.strVal = targetOpFn;
                 ce.argStart = args.start;
                 ce.argCount = args.count;
                 return lmir.pushExpr(mut mod, ce);
@@ -2896,10 +2924,13 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 return gCall;
             }
             if rKind =!= .Array and rKind =!= .Slice {
-                /* Desugar non-primitive indexing `x[i]` to pure `Index.get(x, i)` */
+                /* Desugar non-primitive indexing `x[i]` to resolved `T.get(x, i)` (or `Index.get`) */
+                idxFn := lowerTypes.resolveMethodFnName(ctx, mod, modPath, rTy, "get");
+                hasIdxFn := mod.fnIdxByName.has(idxFn) or ctx.fnRetTypes.has(idxFn);
+                idxRetTy := if hasIdxFn { ctx.fnRetTypes.getOr(idxFn, 6) } else { 6 };
                 args := lmir.pushChildren(mut mod, [recv, idx]);
-                mut ce := lmir.makeExpr(.DirectCall, 6);
-                ce.strVal = "Index.get";
+                mut ce := lmir.makeExpr(.DirectCall, idxRetTy);
+                ce.strVal = if hasIdxFn { idxFn } else { "Index.get" };
                 ce.argStart = args.start;
                 ce.argCount = args.count;
                 return lmir.pushExpr(mut mod, ce);

@@ -680,6 +680,7 @@ pub LmirOptStats := record {
     copyDropElided: Int;
     zeroInitElided: Int;
     dceRemoved: Int;
+    wrappersInlined: Int;
     devirtualized: Int;
     boundsHoisted: Int;
 };
@@ -768,6 +769,7 @@ pub newLmirModule := fn(entryPath: String, os: String, arch: String, ptrBits: In
         copyDropElided = 0,
         zeroInitElided = 0,
         dceRemoved = 0,
+        wrappersInlined = 0,
         devirtualized = 0,
         boundsHoisted = 0
     };
@@ -1134,6 +1136,10 @@ pub dumpLmir := fn(m: LmirModule): String {
     mut b.append(m.optStats.zeroInitElided.toText());
     mut b.append(" dceRemoved=");
     mut b.append(m.optStats.dceRemoved.toText());
+    mut b.append(" wrappersInlined=");
+    mut b.append(m.optStats.wrappersInlined.toText());
+    mut b.append(" devirtualized=");
+    mut b.append(m.optStats.devirtualized.toText());
     mut b.append("\n");
 
     var ti := 0;
