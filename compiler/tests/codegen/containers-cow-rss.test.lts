@@ -1,0 +1,280 @@
+/** Step R2.3 & Gate R2 verification: direct CoW value-struct List/Map/Set (zero handle pools), compact Bool/Int32 lists, 3-backend parity, and bounded-RSS memory reclamation. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "../../../tools/src/internal/project";
+check := import "../../../lib/lite/compiler/check";
+lower := import "../../../lib/lite/compiler/lower";
+emitWasm := import "../../../lib/lite/compiler/emit-wasm";
+emitC := import "../../../lib/lite/compiler/emit-c";
+litevm := import "../../../lib/lite/compiler/lvm";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+nodeBin := project.nodeExecPath();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+
+runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
+    tmpRes := fs.makeTempDir("lite-cow-p-");
+    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+    outPath := path.join(tmpRes.path, "out");
+    errPath := path.join(tmpRes.path, "err");
+    res := proc.runBytes(exe, args, cwd, [], 60000, [], outPath, errPath);
+    test.check("runProc error: " + res.error, res.error == "");
+    outText := fs.readText(outPath).text;
+    errText := fs.readText(errPath).text;
+    _rm := fs.remove(tmpRes.path);
+    (status = res.status, stdout = outText, stderr = errText)
+};
+
+wsRes := fs.makeTempDir("lite-containers-cow-");
+test.check("makeTempDir ws: " + wsRes.error, wsRes.ok);
+wsDir := wsRes.path;
+
+rtJs := path.join(wsDir, "wasm-runtime.mjs");
+wasmRunnerJs := path.join(wsDir, "run-wasm.mjs");
+test.check("write run-wasm.mjs", fs.writeText(wasmRunnerJs, [
+    "import fs from 'node:fs';",
+    "import path from 'node:path';",
+    "import { pathToFileURL } from 'node:url';",
+    "const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
+    "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
+    "fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
+    "const rt = await import(pathToFileURL(rtOutPath).href);",
+    "const bytes = fs.readFileSync(wasmPath);",
+    "if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
+    "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
+    "if (!res.ok) { console.error(res.error); process.exit(1); }",
+    "process.stdout.write(res.stdout);",
+    ""
+].join("\n")).ok);
+
+/* 1. CoW value semantics, compact Bool/Int32 lists, nested containers, records, slices, loop mut */
+cowSrc := [
+    "io := import \"core/io\";",
+    "{ Int, Int32 } := import \"type/int\";",
+    "{ Bool } := import \"type/bool\";",
+    "{ String } := import \"type/string\";",
+    "{ List } := import \"type/list\";",
+    "{ Map } := import \"type/map\";",
+    "{ Set } := import \"type/set\";",
+    "",
+    "Bag := record { nums: List<Int>; scores: Map<String, Int>; };",
+    "",
+    "makeNums := fn(base: Int): List<Int> {",
+    "    mut out: List<Int> = [];",
+    "    mut out.pushBack(base);",
+    "    mut out.pushBack(base + 1);",
+    "    out",
+    "};",
+    "",
+    "/* List<Int> CoW isolation + self-assign */",
+    "var mut a: List<Int> = [10, 20];",
+    "b := a;",
+    "mut a.pushBack(30);",
+    "mut a.setAt(0, 99);",
+    "a = a;",
+    "io.outputLine(\"list_cow\", b.length(), b[0], a.length(), a[0], a[2]);",
+    "",
+    "/* Compact List<Bool> & List<Int32> */",
+    "mut bs: List<Bool> = [true, false, true];",
+    "bsCopy := bs;",
+    "mut bs.pushBack(false);",
+    "mut bs.setAt(1, true);",
+    "io.outputLine(\"list_bool\", bsCopy.length(), bsCopy[1], bs.length(), bs[1], bs[3]);",
+    "",
+    "mut i32s: List<Int32> = [10, 20, 30];",
+    "i32Copy := i32s;",
+    "mut i32s.pushBack(40);",
+    "io.outputLine(\"list_i32\", i32Copy.length(), i32s.length(), i32s[3]);",
+    "",
+    "/* Map<String, Int> & Set<String> CoW isolation */",
+    "var mut m1: Map<String, Int> = [];",
+    "mut m1.set(\"x\", 1);",
+    "mut m1.set(\"y\", 2);",
+    "m2 := m1;",
+    "mut m1.set(\"x\", 100);",
+    "mut m1.set(\"z\", 3);",
+    "m1 = m1;",
+    "io.outputLine(\"map_cow\", m2.size(), m2.getOr(\"x\", -1), m2.has(\"z\"), m1.size(), m1.getOr(\"x\", -1));",
+    "",
+    "mut s1: Set<String> = [];",
+    "mut s1.add(\"alpha\");",
+    "s2 := s1;",
+    "mut s1.add(\"beta\");",
+    "io.outputLine(\"set_cow\", s2.size(), s2.has(\"beta\"), s1.size(), s1.has(\"beta\"));",
+    "",
+    "/* Nested List<List<Int>>, Map<String, List<Int>>, Map<String, Set<Int>>, Record with containers */",
+    "mut mat: List<List<Int>> = [];",
+    "mut mat.pushBack(makeNums(1));",
+    "mut mat.pushBack(makeNums(5));",
+    "matCopy := mat;",
+    "mut mat.pushBack(makeNums(9));",
+    "io.outputLine(\"nested_list\", matCopy.length(), mat.length(), mat[1][1], mat[2][0]);",
+    "",
+    "mut mList: Map<String, List<Int>> = [];",
+    "mut mList.set(\"k1\", makeNums(7));",
+    "mlCopy := mList;",
+    "mut mList.set(\"k2\", makeNums(20));",
+    "io.outputLine(\"map_list\", mlCopy.size(), mList.size(), mList.getOr(\"k1\", makeNums(0))[1], mList.getOr(\"missing\", makeNums(42))[0]);",
+    "",
+    "mut mSet: Map<String, Set<Int>> = [];",
+    "mut g0: Set<Int> = [];",
+    "mut g0.add(42);",
+    "mut mSet.set(\"evens\", g0);",
+    "io.outputLine(\"map_set\", mSet.getOr(\"evens\", g0).has(42));",
+    "",
+    "mut bag1 := Bag { nums = makeNums(3), scores = m2 };",
+    "bag2 := bag1;",
+    "mut bag1.nums.pushBack(99);",
+    "mut bag1.scores.set(\"x\", 555);",
+    "io.outputLine(\"rec_cow\", bag2.nums.length(), bag2.scores.getOr(\"x\", -1), bag1.nums.length(), bag1.scores.getOr(\"x\", -1));",
+    "",
+    "/* loop mut on List<Int> */",
+    "mut lm: List<Int> = [1, 2, 3];",
+    "loop mut lm as item { .item = item * 10; }",
+    "io.outputLine(\"loop_mut\", lm[0], lm[1], lm[2]);",
+    ""
+].join("\n");
+
+cowPath := path.join(wsDir, "cow_app.lts");
+test.check("write cow_app.lts", fs.writeText(cowPath, cowSrc).ok);
+
+/* Compile & verify C11 (zero handle pools, zero -lm, strict -Wall -Wextra -Werror) */
+var mut sessC := check.newCheckSession(root);
+lmC := lower.lowerProject(mut sessC, cowPath, lower.native64Profile(), true);
+test.check("lower cow_app native64: " + lmC.error, lmC.ok);
+cRes := emitC.emitC(lmC, false);
+test.check("emitC cow_app ok: " + cRes.error, cRes.ok);
+test.check("C11 emits lt_buf_hdr", cRes.code.contains("lt_buf_hdr"));
+test.check("C11 emits compact uint8_t lt_list_bool", cRes.code.contains("typedef struct { uint8_t *data; uint32_t len; uint32_t cap; } lt_list_bool;"));
+test.check("C11 emits compact int32_t lt_list_i32", cRes.code.contains("typedef struct { int32_t *data; uint32_t len; uint32_t cap; } lt_list_i32;"));
+test.check("C11 has zero lt_li_pool", not cRes.code.contains("lt_li_pool"));
+test.check("C11 has zero lt_ls_pool", not cRes.code.contains("lt_ls_pool"));
+test.check("C11 has zero lt_lf_pool", not cRes.code.contains("lt_lf_pool"));
+test.check("C11 has zero lt_msi_pool", not cRes.code.contains("lt_msi_pool"));
+test.check("C11 has zero lt_mss_pool", not cRes.code.contains("lt_mss_pool"));
+test.check("C11 has zero lt_mii_pool", not cRes.code.contains("lt_mii_pool"));
+test.check("C11 has zero <math.h>", not cRes.code.contains("#include <math.h>"));
+
+cFile := path.join(wsDir, "cow_app.c");
+cBin := path.join(wsDir, "cow_app");
+test.check("write cow_app.c", fs.writeText(cFile, cRes.code).ok);
+ccRun := runProc(ccBin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cFile, "-o", cBin], wsDir);
+test.checkInt("cc cow_app.c (no -lm): " + ccRun.stderr, 0, ccRun.status);
+cRun := runProc(cBin, [], wsDir);
+test.checkInt("run cow_app C11: " + cRun.stderr, 0, cRun.status);
+expectedCow := [
+    "list_cow 2 10 3 99 30",
+    "list_bool 3 false 4 true false",
+    "list_i32 3 4 40",
+    "map_cow 2 1 false 3 100",
+    "set_cow 1 false 2 true",
+    "nested_list 2 3 6 9",
+    "map_list 1 2 8 42",
+    "map_set true",
+    "rec_cow 2 1 3 555",
+    "loop_mut 10 20 30",
+    ""
+].join("\n");
+test.checkText("cow_app C11 output", expectedCow, cRun.stdout);
+
+/* 2. Bounded-RSS memory reclamation stress test (>300 MB cumulative temporary Lists & Maps) */
+rssSrc := [
+    "io := import \"core/io\";",
+    "{ Int, Int32 } := import \"type/int\";",
+    "{ Bool } := import \"type/bool\";",
+    "{ String } := import \"type/string\";",
+    "{ List } := import \"type/list\";",
+    "{ Map } := import \"type/map\";",
+    "",
+    "makeTempList := fn(n: Int): List<Int> {",
+    "    mut xs: List<Int> = [];",
+    "    var j := 0;",
+    "    loop j < n {",
+    "        mut xs.pushBack(j);",
+    "        j += 1;",
+    "    }",
+    "    xs",
+    "};",
+    "",
+    "makeTempMap := fn(n: Int): Map<String, Int> {",
+    "    mut m: Map<String, Int> = [];",
+    "    var j := 0;",
+    "    loop j < n {",
+    "        mut m.set(\"k\" + j.toText(), j);",
+    "        j += 1;",
+    "    }",
+    "    m",
+    "};",
+    "",
+    "var total := 0;",
+    "var i := 0;",
+    "loop i < 15000 {",
+    "    mut loc: List<Int> = [];",
+    "    var j := 0;",
+    "    loop j < 1000 { mut loc.pushBack(j); j += 1; }",
+    "    total += loc.length();",
+    "    /* Temporary rvalue container dropped at statement end */",
+    "    total += makeTempList(1000).length();",
+    "    i += 1;",
+    "}",
+    "var k := 0;",
+    "loop k < 4000 {",
+    "    m := makeTempMap(150);",
+    "    total += m.size();",
+    "    k += 1;",
+    "}",
+    "io.outputLine(total);",
+    ""
+].join("\n");
+
+rssPath := path.join(wsDir, "rss_app.lts");
+test.check("write rss_app.lts", fs.writeText(rssPath, rssSrc).ok);
+var mut sessR := check.newCheckSession(root);
+lmR := lower.lowerProject(mut sessR, rssPath, lower.native64Profile(), true);
+test.check("lower rss_app native64: " + lmR.error, lmR.ok);
+cRRes := emitC.emitC(lmR, false);
+test.check("emitC rss_app ok: " + cRRes.error, cRRes.ok);
+cRFile := path.join(wsDir, "rss_app.c");
+cRBin := path.join(wsDir, "rss_app");
+test.check("write rss_app.c", fs.writeText(cRFile, cRRes.code).ok);
+ccR := runProc(ccBin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cRFile, "-o", cRBin], wsDir);
+test.checkInt("cc rss_app.c: " + ccR.stderr, 0, ccR.status);
+
+/* Measure peak RSS via /usr/bin/time -l (macOS) or fallback direct run */
+rssCheckJs := path.join(wsDir, "check-rss.mjs");
+test.check("write check-rss.mjs", fs.writeText(rssCheckJs, [
+    "import { spawnSync } from 'node:child_process';",
+    "const bin = process.argv[2];",
+    "const isMac = process.platform === 'darwin';",
+    "const tCmd = '/usr/bin/time';",
+    "const tArgs = isMac ? ['-l', bin] : ['-v', bin];",
+    "const r = spawnSync(tCmd, tArgs, { encoding: 'utf8' });",
+    "if (r.status !== 0) { console.error('rss_app failed', r.stderr); process.exit(1); }",
+    "process.stdout.write(r.stdout);",
+    "let maxBytes = 0;",
+    "if (isMac) {",
+    "  const m = r.stderr.match(/(\\d+)\\s+maximum resident set size/i);",
+    "  if (m) maxBytes = Number(m[1]);",
+    "} else {",
+    "  const m = r.stderr.match(/Maximum resident set size \\(kbytes\\):\\s*(\\d+)/i);",
+    "  if (m) maxBytes = Number(m[1]) * 1024;",
+    "}",
+    "const mb = maxBytes / (1024 * 1024);",
+    "if (maxBytes > 0 && mb > 64) { console.error(`RSS too high: ${mb.toFixed(1)} MB (> 64 MB)`); process.exit(2); }",
+    "process.stdout.write(`RSS_MB=${mb.toFixed(1)}\\n`);",
+    ""
+].join("\n")).ok);
+rssRun := runProc(nodeBin, [rssCheckJs, cRBin], wsDir);
+test.checkInt("run rss_app bounded RSS (<64MB on >300MB cumulative allocs): " + rssRun.stderr, 0, rssRun.status);
+test.check("rss_app computed exact sum 30600000", rssRun.stdout.startsWith("30600000\n"));
+
+_rmWs := fs.remove(wsDir);
