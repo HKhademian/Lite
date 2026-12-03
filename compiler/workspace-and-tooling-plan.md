@@ -6,8 +6,8 @@ Status: **Draft post-hardening execution plan, 2026-12-03**. This document speci
 > **Plan Chain & Recognizable Stage/Step IDs:**
 > 1. **Completed:** [`wasm-mir-plan.md`](lite://repo/compiler/wasm-mir-plan.md) — `Steps 0–5` (v2 self-hosting + v1 retirement complete).
 > 2. **Active (prerequisite):** [`lmir-hardening-and-quality-plan.md`](lite://repo/compiler/lmir-hardening-and-quality-plan.md) — `Stages 0–4`, `Steps 0.1–4.2`, `Gates 0–4`.
-> 3. **Inserted after `Gate 0` (prerequisite):** [`freestanding-runtime-plan.md`](lite://repo/compiler/freestanding-runtime-plan.md) — `Stages R1–R4`, `Steps R1.1–R4.2`, `Gates R1–R4` (`R` prefix = *Runtime*).
-> 4. **Next (this plan):** [`workspace-and-tooling-plan.md`](lite://repo/compiler/workspace-and-tooling-plan.md) — **`Stages W1–W5`**, **`Steps W1.1–W5.2`**, **`Gates W1–W5`** (`W` prefix = *Workspace & Tooling*, preventing ID collisions with `Stages 0–4` and `R1–R4` across cross-links, commits, and progress reports).
+> 3. **Inserted after `Gate 0` (prerequisite):** [`freestanding-runtime-plan.md`](lite://repo/compiler/freestanding-runtime-plan.md) — `Stages R0–R4`, `Steps R0.1–R4.2`, `Gates R0–R4` (`R` prefix = *Runtime*).
+> 4. **Next (this plan):** [`workspace-and-tooling-plan.md`](lite://repo/compiler/workspace-and-tooling-plan.md) — **`Stages W1–W5`**, **`Steps W1.1–W5.2`**, **`Gates W1–W5`** (`W` prefix = *Workspace & Tooling*, preventing ID collisions with `Stages 0–4` and `R0–R4` across cross-links, commits, and progress reports).
 
 Its goal is to turn Lite from a repo-bound self-contained tree into a **standalone, user-facing developer toolchain** with first-class **Workspaces**, **Projects**, **format-agnostic Config**, **Library-First SDKs**, and a **single user-facing `lite` orchestrator/router** backed by focused single-purpose leaf tools.
 

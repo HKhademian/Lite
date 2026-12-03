@@ -1,12 +1,12 @@
 # Lite v2 Freestanding Runtime, SSO String & Native Container Restoration Plan
 
-Status: **Agreed execution plan (queued immediately after Gate 0), 2026-12-03**. This document specifies the staged freestanding runtime restoration plan (`Stages R1–R4`, `Steps R1.1–R4.2`, `Gates R1–R4`) running **immediately after `Stage 0` (`Gate 0`)** of the active [LiteMIR Hardening, Code Quality, and Internals Documentation Plan](lite://repo/compiler/lmir-hardening-and-quality-plan.md) and **before `Stages 1–4`** and the follow-up [Workspace, Project Config, Toolchain Manager, and Lib-First Tooling Plan](lite://repo/compiler/workspace-and-tooling-plan.md) (`Stages W1–W5`).
+Status: **Agreed execution plan (queued immediately after Gate 0), 2026-12-03**. This document specifies the staged freestanding runtime restoration plan (`Stages R0–R4`, `Steps R0.1–R4.2`, `Gates R0–R4`) running **immediately after `Stage 0` (`Gate 0`)** of the active [LiteMIR Hardening, Code Quality, and Internals Documentation Plan](lite://repo/compiler/lmir-hardening-and-quality-plan.md) and **before `Stages 1–4`** and the follow-up [Workspace, Project Config, Toolchain Manager, and Lib-First Tooling Plan](lite://repo/compiler/workspace-and-tooling-plan.md) (`Stages W1–W5`).
 
 > [!NOTE]
 > **Plan Chain & Recognizable Stage/Step IDs:**
 > 1. **Completed:** [`wasm-mir-plan.md`](lite://repo/compiler/wasm-mir-plan.md) — `Steps 0–5` (v2 self-hosting + v1 retirement complete).
 > 2. **Active (`Stage 0` in progress):** [`lmir-hardening-and-quality-plan.md`](lite://repo/compiler/lmir-hardening-and-quality-plan.md) — `Stage 0` (`0.1–0.6`, `Gate 0`), then `Stages 1–4` (`1.1–4.2`, `Gates 1–4`).
-> 3. **Inserted after `Gate 0` (this plan):** [`freestanding-runtime-plan.md`](lite://repo/compiler/freestanding-runtime-plan.md) — **`Stages R1–R4`**, **`Steps R1.1–R4.2`**, **`Gates R1–R4`** (`R` prefix = *Runtime*, preventing ID collisions with `Stages 0–4` and `W1–W5`).
+> 3. **Inserted after `Gate 0` (this plan):** [`freestanding-runtime-plan.md`](lite://repo/compiler/freestanding-runtime-plan.md) — **`Stages R0–R4`**, **`Steps R0.1–R4.2`**, **`Gates R0–R4`** (`R` prefix = *Runtime*, preventing ID collisions with `Stages 0–4` and `W1–W5`).
 > 4. **Post-Hardening:** [`workspace-and-tooling-plan.md`](lite://repo/compiler/workspace-and-tooling-plan.md) — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5`.
 
 ---
@@ -26,7 +26,8 @@ Empirical benchmarking in [`2026-12-03-v1-vs-v2-tooling-report.md`](lite://repo/
    - C11 uses global `lt_li_pool[]`, `lt_ls_pool[]`, `lt_msi_pool[]` returning `uint32_t` handles that never reclaim slots (leaking every temporary list/map) and aliases `List<Bool>` / `List<Int32>` onto `int64_t` (8× memory waste).
    - Direct `.wasm` delegates every `String`, `List`, `Map`, and `Set` call across the WASM→JS FFI boundary into [`site/wasm-runtime.ts`](lite://repo/site/wasm-runtime.ts), making `strings(200k)` 18× slower (`410 ms` vs `23 ms`) and preventing standalone WASI/Wasmtime execution without JS host shims.
 
-Running `Stages R1–R4` immediately after `Gate 0` (before `Stage 1` Selective ANF and `Stage 2` Semantic Opts) yields two compounding benefits:
+Running `Stages R0–R4` immediately after `Gate 0` (before `Stage 1` Selective ANF and `Stage 2` Semantic Opts) yields three compounding benefits:
+- Flattening leftover `v2` paths/symbols and standardizing `Lite*` code identifiers first (`Stage R0`) guarantees all runtime work, `Stages 1–4`, and `Stage 3` online internals docs use final clean paths with zero later churn.
 - Every tool, test, site build, and 3-generation bootstrap verification across `Stages 1–4` becomes **10–30× faster**.
 - `Stage 1` (temporary lifecycle cleanup unwinding) and `Stage 2` (move elision, zero-init elision, wrapper inlining) operate on **real owned value-struct containers** rather than leaking `uint32_t` pool handles.
 
@@ -36,7 +37,8 @@ Running `Stages R1–R4` immediately after `Gate 0` (before `Stage 1` Selective 
 
 ```mermaid
 flowchart LR
-    S0["Stage 0 (0.1-0.6 + Gate 0)"] --> R1["Stage R1: Freestanding lt_mem* + 16-Byte SSO lt_str + SWAR (C11)"]
+    S0["Stage 0 (0.1-0.6 + Gate 0)"] --> R0["Stage R0: Flatten v2 Paths/Symbols + Lite* Code Naming"]
+    R0 --> R1["Stage R1: Freestanding lt_mem* + 16-Byte SSO lt_str + SWAR (C11)"]
     R1 --> R2["Stage R2: Freestanding Alloc/Core + Direct Containers + Lifecycle Interfaces (C11)"]
     R2 --> R3["Stage R3: Native Linear-Memory SSO String & Containers (WASM)"]
     R3 --> R4["Stage R4: Remaining Canonical-Op Cleanups + 3-Gen Seed Promotion + Benchmark Gate"]
@@ -47,7 +49,27 @@ flowchart LR
 
 ---
 
-## 3. Stage R1 — Freestanding Memory Primitives & 16-Byte SSO `lt_str` in `emit-c.lt`
+## 3. Stage R0 — Flatten `v2` Migration Paths/Symbols & Adopt `Lite*` Code Identifiers
+
+Now that legacy v1 is retired, remove all leftover `v2` directory/file/symbol scaffolding and align compiler code identifiers with the canonical readable `Lite*` terminology (`LiteToken`, `LiteAST`, `LiteDecl`, `LiteCheck`, `LiteIR`/`LiteMIR`, `LiteVM`):
+
+### Step R0.1 — Flatten Compiler Tree & Rename `v2` Files
+- Move `lib/lite/compiler/v2/*` directly into `lib/lite/compiler/` and rename `v2-root.lts` → `lib/lite/compiler/root.lts`.
+- Rename `site/v2-compile.ts` → `site/compile.ts` (updating all `site/` imports).
+- Rename the 9 `compiler/tests/codegen/v2-*.test.lts` suites to clean canonical names (`frontend.test.lts`, `lsp.test.lts`, `litemir.test.lts`, `litevm.test.lts`, `litevm-parity.test.lts`, `wasm.test.lts`, `site-wasm.test.lts`, `compiler-wasm.test.lts`, `c-pkg.test.lts`).
+- Update `compiler/bootstrap/seed.ts` (`entry`), `tools/src/bootstrap.lts`, `compiler/scripts/self-host*.sh`, `compiler/scripts/build-native-cli.sh`, and cross-links across `compiler/*.md` (preserving dated historical reports such as `compiler/reports/2026-12-03-v1-vs-v2-tooling-report.md` untouched).
+
+### Step R0.2 — Purge `v2*` Aliases/Symbols & Align `Lite*` Code Identifiers
+- Replace `lite/compiler/v2/*` imports and `v2Lex` / `v2Ast` / `v2Chk` / `v2Lt` / `v2Lmir` / `v2Lvm` aliases (~1,346 sites across `lib/`, `tools/`, `site/`, `compiler/tests/`) with clean canonical names (`lexer`, `ast`, `check`, `lowerTypes`, `litemir`, `litevm`).
+- Align public compiler types/modules cleanly with `LiteToken` / `LiteAST` / `LiteDecl` / `LiteCheck` / `LiteMIR` / `LiteVM` (keeping `--dump-lmir` and `--run-lvm` CLI flags supported as short forms).
+
+### Gate R0
+- Zero remaining non-historical `v2` paths, `lite/compiler/v2` imports, or `v2*` compiler aliases.
+- `./bin/lite test --full`, `./bin/lite corpus-parity`, `./bin/lite bootstrap verify`, `./bin/lite docs --check`, and `site/build.test.ts` pass cleanly on the flattened tree.
+
+---
+
+## 4. Stage R1 — Freestanding Memory Primitives & 16-Byte SSO `lt_str` in `emit-c.lt`
 
 Recover and upgrade v1's Step 0 freestanding string core (`1341d4a1:lib/lite/compiler/emit-c.lt`) inside v2 [`emit-c.lt`](lite://repo/lib/lite/compiler/v2/emit-c.lt), combined with portable 64-bit SWAR UTF-8 acceleration:
 
@@ -85,7 +107,7 @@ Recover and upgrade v1's Step 0 freestanding string core (`1341d4a1:lib/lite/com
 
 ---
 
-## 4. Stage R2 — Freestanding Allocator, Zero-`libc` Core, Direct Containers & Lifecycle Interfaces
+## 5. Stage R2 — Freestanding Allocator, Zero-`libc` Core, Direct Containers & Lifecycle Interfaces
 
 Complete the restoration of Step 0 of [`wasm-mir-plan.md`](lite://repo/compiler/wasm-mir-plan.md) in v2 [`emit-c.lt`](lite://repo/lib/lite/compiler/v2/emit-c.lt) and align lifecycle hooks cleanly with Lite's interface model:
 
@@ -135,7 +157,7 @@ Complete the restoration of Step 0 of [`wasm-mir-plan.md`](lite://repo/compiler/
 
 ---
 
-## 5. Stage R3 — Native Linear-Memory SSO `String` & Containers in Direct `.wasm` (`emit-wasm.lt`)
+## 6. Stage R3 — Native Linear-Memory SSO `String` & Containers in Direct `.wasm` (`emit-wasm.lt`)
 
 Eliminate per-operation WASM→JS FFI round-trips in [`site/wasm-runtime.ts`](lite://repo/site/wasm-runtime.ts) so Direct `.wasm` gets the same SSO strings and direct containers as C11:
 
@@ -156,7 +178,7 @@ Eliminate per-operation WASM→JS FFI round-trips in [`site/wasm-runtime.ts`](li
 
 ---
 
-## 6. Stage R4 — Remaining Canonical-Op Cleanups, 3-Gen Seed Promotion & Benchmark Gate
+## 7. Stage R4 — Remaining Canonical-Op Cleanups, 3-Gen Seed Promotion & Benchmark Gate
 
 ### Step R4.1 — Remaining Canonical-Op Cleanups in `tools/src/` and `lib/`
 Replace the remaining hand-rolled helpers audited alongside the `site/src/` cleanup (already landed in `b1cb7e9f`):
@@ -180,6 +202,6 @@ Replace the remaining hand-rolled helpers audited alongside the `site/src/` clea
 
 ---
 
-## 7. Future Pure-Lite Migration Note (`record #overlap`)
+## 8. Future Pure-Lite Migration Note (`record #overlap`)
 
 Once `Stages 1–2` (`lmir-hardening-and-quality-plan.md`) and `record #overlap` (tracked in Section 10 of [`wasm-mir-plan.md`](lite://repo/compiler/wasm-mir-plan.md) — supporting named anonymous inline sub-records like `sso: record { ... }` under `#packed`-equivalent POD safety rules, with `RawPtr<T>` governed purely by its existing `lib/internal/*` restriction) land, the exact 16-byte SSO `String` layout and direct `List<T>` / `Map<K, V>` / `Set<T>` containers can migrate into pure Lite (`lib/type/*`) with zero ABI or performance regression.
