@@ -1,22 +1,26 @@
-/* Public checker barrel re-exporting Lite's top-level symbol checker for library callers. */
+/* Public checker barrel re-exporting Lite v2 semantic checker session and project APIs. */
 
-lex := import "./compiler/lexer";
-impl := import "./compiler/check";
-pub { SymbolKind, Symbol, Symbols } := import "./compiler/check";
+impl := import "./compiler/v2/check";
+pub { CheckMode, CheckResult, CheckSession, SymbolInfo } := import "./compiler/v2/check";
 { Unit } := import "type/unit";
 { String } := import "type/string";
 
-/** Checks tokenized Lite `tokens` and returns top-level symbols in source order. */
-pub checkSource := fn(tokens: lex.Tokens, prefix: String): Symbols {
-    impl.checkSource(tokens, prefix)
+/** Creates a demand-driven v2 `CheckSession` rooted at `rootDir`. */
+pub newCheckSession := fn(rootDir: String): CheckSession {
+    impl.newCheckSession(rootDir)
 };
 
-/** Lexes and checks Lite `source` text, returning top-level symbols in source order. */
-pub checkText := fn(source: String, prefix: String): Symbols {
-    impl.checkSource(lex.tokenize(source, prefix), prefix)
+/** Attaches or updates in-memory source `content` for virtual `filePath`. */
+pub setVirtualFile := fn(sess: mut CheckSession, filePath: String, content: String): Unit {
+    impl.setVirtualFile(mut sess, filePath, content);
 };
 
-/** Prints checked symbol records to standard output. */
-pub dumpSymbols := fn(symbols: Symbols): Unit {
-    impl.dumpSymbols(symbols);
+/** Typechecks `entryPath` and its transitive module graph using `mode`. */
+pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMode): CheckResult {
+    impl.checkProject(mut sess, entryPath, mode)
+};
+
+/** Checks an in-memory `source` module rooted at `rootDir`. */
+pub checkSource := fn(source: String, filePath: String, rootDir: String): CheckResult {
+    impl.checkSingleSource(rootDir, filePath, source)
 };

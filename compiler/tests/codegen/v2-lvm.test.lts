@@ -230,11 +230,11 @@ test.checkText("single-step result == 42", "42", v2Lvm.formatLvmVal(dbgVm.stack[
 ltbc := v2Lvm.serializeLvm(prog);
 test.check(".ltbc header LTBC_V1", ltbc.startsWith("LTBC_V1\n"));
 
-cliEmitLvm := runProc(proc.execPath(), [liteBin, "check", "--frontend=v2", "--emit=lvm", appPath], root);
+cliEmitLvm := runProc(nodeBin, [liteBin, "check", "--frontend=v2", "--emit=lvm", appPath], root);
 test.checkInt("cli --emit=lvm exit: " + cliEmitLvm.stderr, 0, cliEmitLvm.status);
 test.check("cli --emit=lvm output", cliEmitLvm.stdout.startsWith("LTBC_V1\n"));
 
-cliRunLvm := runProc(proc.execPath(), [liteBin, "check", "--frontend=v2", "--run-lvm", "--lvm-fn=answer", appPath], root);
+cliRunLvm := runProc(nodeBin, [liteBin, "check", "--frontend=v2", "--run-lvm", "--lvm-fn=answer", appPath], root);
 test.checkInt("cli --run-lvm exit: " + cliRunLvm.stderr, 0, cliRunLvm.status);
 test.checkText("cli --run-lvm answer == 55", "55\n", cliRunLvm.stdout);
 

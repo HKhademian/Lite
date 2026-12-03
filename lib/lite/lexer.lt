@@ -1,21 +1,15 @@
-/* Public lexical scanner barrel re-exporting Lite's lexer phase for library callers. */
+/* Public lexical scanner barrel re-exporting Lite v2 lexer types and helpers for library callers. */
 
-impl := import "./compiler/lexer";
-pub { Token, Tokens, TokenKind } := import "./compiler/lexer";
-{ Unit } := import "type/unit";
+impl := import "./compiler/v2/lexer";
+pub { Token, TokenKind, Comment, CommentKind, LexResult } := import "./compiler/v2/lexer";
 { String } := import "type/string";
 
-/** Scans Lite `source` into tokens using `prefix` for source-located diagnostics. */
-pub tokenize := fn(source: String, prefix: String): Tokens {
-    impl.tokenize(source, prefix)
+/** Scans Lite `source` into tokens. */
+pub tokenize := fn(source: String): LexResult {
+    impl.tokenize(source)
 };
 
-/** Escapes token text for canonical token dumps. */
-pub escapedTokenText := fn(text: String): String {
-    impl.escapedTokenText(text)
-};
-
-/** Prints canonical token records to standard output. */
-pub dumpTokens := fn(tokens: Tokens): Unit {
-    impl.dumpTokens(tokens);
+/** Formats canonical token list as a string dump. */
+pub dumpTokens := fn(res: LexResult): String {
+    impl.dumpTokens(res)
 };

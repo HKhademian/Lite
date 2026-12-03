@@ -1,4 +1,4 @@
-/* Dual-target verification for the reusable `lib/lite/` compiler and tooling library modules. */
+/* Verification for the reusable `lib/lite/` v2 compiler and tooling library modules. */
 
 fs := import "core/file";
 path := import "core/path";
@@ -18,45 +18,33 @@ runner := import "lite/runner";
 { String } := import "type/string";
 { List } := import "type/list";
 
-/* 1. Lexer, parser, and checker libraries */
+/* 1. v2 lexer, parser, and checker libraries */
 snippet := "answer := 40 + 2;\n";
-tokens := lexer.tokenize(snippet, "sample.lts");
-test.check("lexer returns tokens ending in EOF", tokens.length() >= 7 and tokens[tokens.length() - 1].kind == lexer.TokenKind.EOF);
+lexRes := lexer.tokenize(snippet);
+test.check("lexer returns tokens ending in EOF", lexRes.tokens.length() >= 7 and lexRes.tokens[lexRes.tokens.length() - 1].kind == lexer.TokenKind.EOF);
 
-nodes := parser.parseProgram(tokens, "sample.lts");
-test.check("parser returns program nodes", nodes.length() > 0 and nodes[nodes.length() - 1].kind == parser.NodeKind.Program);
+astMod := parser.parseSource("sample.lts", snippet);
+test.check("parser returns decls", astMod.decls.length() > 0);
 
-syms := checker.checkText(snippet, "sample.lts");
-test.check("checker returns top-level symbols", syms.length() > 0 and syms[0].kind == checker.SymbolKind.Value);
+chkRes := checker.checkSource(snippet, "sample.lts", proc.cwd());
+test.check("checker accepts snippet: " + chkRes.error, chkRes.ok);
 
-attachedCheckSrc := "pub Box := record<T: Type> { val: T; };\n"
-+ "pub Box<T>.Entry := record<U: Type> { owner: T; item: U; };\n"
-+ "pub Box<T>.Mode := enum { Fast; Safe; };\n"
-+ "pub Box<T>.Alias := alias<U: Type> Box<T>.Entry<U>;\n"
-+ "pub Box<T>.Entry<U>.make := fn(o: T, x: U): Self { Self { owner = o, item = x } };\n"
-+ "pub Box<T>.Entry<U>.make := fn(x: U): Self.Entry<U> { Self.Entry<U> { item = x } };\n"
-+ "sampleEntry: Box<Int>.Entry<String> = ?;\n";
-attachedSyms := checker.checkText(attachedCheckSrc, "attached.lts");
-test.checkInt("checker collects attached declarations", 7, attachedSyms.length());
-test.checkText("checker records Box.Entry name", "Box.Entry", attachedSyms[1].name);
-test.checkText("checker records Box.Alias name", "Box.Alias", attachedSyms[3].name);
-test.checkText("checker records Box.Entry.make name", "Box.Entry.make", attachedSyms[4].name);
+/* 2. v2 LVM evaluator helpers */
+evRes := eval.evalSource("io := import \"core/io\";\nio.outputLine(40 + 2);\n", proc.cwd(), 10000);
+test.check("eval runs snippet on LVM: " + evRes.error, evRes.ok);
+test.checkText("eval outputLine", "42\n", evRes.stdout);
 
-/* 2. Compile-time evaluator helpers */
-test.check("eval io.outputLine is effectful", eval.isEffectfulHostBuiltin("lite.core.io.v1", "outputLine"));
-test.check("eval Int is materializable", eval.isMaterializableKind("Int"));
-effRes := eval.checkExprEffects("40 + 2", 0, 6, "expr.lts", "");
-test.check("eval 40 + 2 is pure", effRes.pure);
-
-/* 3. In-process TS and C compiler libraries */
+/* 3. In-process v2 C11, WASM, and WAT compiler libraries */
 srcProg := "io := import \"core/io\";\nio.outputLine(40 + 2);\n";
-tsCompiled := compiler.compileSource(srcProg, compiler.defaultCompileOptions(compiler.Target.Ts));
-test.check("compiler ts ok: " + tsCompiled.error, tsCompiled.ok);
-test.check("compiler ts output has main", tsCompiled.output.contains("export function main"));
-
 cCompiled := compiler.compileSource(srcProg, compiler.defaultCompileOptions(compiler.Target.C));
 test.check("compiler c ok: " + cCompiled.error, cCompiled.ok);
 test.check("compiler c output has main", cCompiled.output.contains("int main("));
+
+wCompiled := compiler.compileSource(srcProg, compiler.defaultCompileOptions(compiler.Target.Wasm));
+test.check("compiler wasm ok: " + wCompiled.error, wCompiled.ok and wCompiled.bytes.length() > 8);
+
+watCompiled := compiler.compileSource(srcProg, compiler.defaultCompileOptions(compiler.Target.Wat));
+test.check("compiler wat ok: " + watCompiled.error, watCompiled.ok and watCompiled.output.contains("(module"));
 
 /* 4. Formatter library */
 rawUnfmt := "add := fn(a: Int): Int{\na + 1\n}\n";
@@ -96,7 +84,7 @@ helloScript := path.join(tmpDir, "hello.lts");
 test.check("write helloScript", fs.writeText(helloScript, "io := import \"core/io\";\nio.outputLine(\"hello-lib\");\n").ok);
 
 runRes := runner.runScript(runner.defaultRunOptions(helloScript));
-test.check("runner runs helloScript on TS: " + runRes.error + runRes.stderr, runRes.ok and runRes.status == 0);
+test.check("runner runs helloScript on C11: " + runRes.error + runRes.stderr, runRes.ok and runRes.status == 0);
 test.checkText("runner finds canvas alias", "cv", runner.findModuleAlias("cv := import \"gfx/canvas\";\n", "gfx/canvas"));
 test.check("runner detects top-level hook", runner.hasTopLevelFn("pub onCanvasUpdate := fn(dt: Float): Int { 0 }\n", "onCanvasUpdate"));
 

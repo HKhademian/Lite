@@ -583,9 +583,9 @@ targets. Existing associated types, enum cases, static constants, instance
 methods, and free functions still resolve. Add rejections for private and
 unknown members, alias cycles, and ambiguous projections.
 
-[Declaration collection](lite://repo/lib/lite/compiler/frontend.lt) ·
-[Type resolution](lite://repo/lib/lite/compiler/frontend-types.lt) ·
-[Module graph](lite://repo/lib/lite/compiler/modules.lt)
+Declaration collection (`frontend.lt`) ·
+Type resolution (`frontend-types.lt`) ·
+Module graph (`modules.lt`)
 
 ### Stage 5. Declare nominal types and interfaces under owners
 
@@ -661,7 +661,7 @@ in annotations, construction, and subsequent dot operations. Failed
 or inaccessible member lookup reports the right path segment. TS and
 C11 emit the expected type and normal direct operations.
 
-[Expression resolution](lite://repo/lib/lite/compiler/frontend-expr.lt) ·
+Expression resolution (`frontend-expr.lt`) ·
 [Import and re-export tests](lite://repo/compiler/tests/codegen/destructured-imports.test.lts)
 
 ### Stage 7. Adopt the feature in library slices

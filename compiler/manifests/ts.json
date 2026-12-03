@@ -1,6 +1,0 @@
-{
-  "target": "ts",
-  "files": [
-    "../../lib/lite/compiler/ts-root.lts"
-  ]
-}

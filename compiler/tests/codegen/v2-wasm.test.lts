@@ -137,14 +137,14 @@ loop bi < w1.bytes.length() {
 }
 
 /* 2. CLI `--frontend=v2 --emit=wat` & `--emit=wasm -o` */
-watCli := runProc(proc.execPath(), [liteBin, "check", "--frontend=v2", "--emit=wat", appPath], root);
+watCli := runProc(nodeBin, [liteBin, "check", "--frontend=v2", "--emit=wat", appPath], root);
 test.checkInt("cli --emit=wat exit: " + watCli.stderr, 0, watCli.status);
 test.check("wat has module", watCli.stdout.contains("(module"));
 test.check("wat has memory export", watCli.stdout.contains("(memory (export \"memory\") 2)"));
 test.check("wat has fib export", watCli.stdout.contains("(export \"fib\")"));
 test.check("wat has host import", watCli.stdout.contains("(import \"host\" \"mul2\""));
 
-wasmCli := runProc(proc.execPath(), [liteBin, "check", "--frontend=v2", "--emit=wasm", "-o", wasmOutPath, appPath], root);
+wasmCli := runProc(nodeBin, [liteBin, "check", "--frontend=v2", "--emit=wasm", "-o", wasmOutPath, appPath], root);
 test.checkInt("cli --emit=wasm exit: " + wasmCli.stderr, 0, wasmCli.status);
 test.check("app.wasm created", fs.kind(wasmOutPath) == fs.FILE_KIND_FILE);
 

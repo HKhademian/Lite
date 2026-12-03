@@ -10,24 +10,24 @@ landed on main after the plan branched.
 - **Bodyless functions and operations.** The library has 204 public
   bodyless `#host;` declarations: 107 in `type/`, 50 in `core/`, 34 in
   `gfx/`, 7 in `ds/arena`, and 6 in `external/`. Their full signature
-  inventory is the marked declarations in those directories. The [ABI
-  matcher](lite://repo/lib/lite/compiler/builtins-abi.lt) matches verified
+  inventory is the marked declarations in those directories. The ABI
+  matcher (`builtins-abi.lt`) matches verified
   module identity, original qualified name, parameter labels and types,
-  and result. The [frontend](lite://repo/lib/lite/compiler/frontend.lt)
-  publishes the matching runtime key. The [expression
-  lowerer](lite://repo/lib/lite/compiler/frontend-expr.lt) handles container,
-  indexing, SIMD, and other type operations. The [TS
-  emitter](lite://repo/lib/lite/compiler/emit-ts.lt) and [C
-  emitter](lite://repo/lib/lite/compiler/emit-c.lt) lower registered runtime
+  and result. The frontend (`frontend.lt`)
+  publishes the matching runtime key. The expression
+  lowerer (`frontend-expr.lt`) handles container,
+  indexing, SIMD, and other type operations. The TS
+  emitter (`emit-ts.lt`) and C
+  emitter (`emit-c.lt`) lower registered runtime
   keys and select the runtime helpers each artifact needs.
 - **Bodyless types.** There are 31 marked `distinct` declarations. These
   comprise Unit, Never, Bool, String, four floating-point widths, seven
   signed widths, seven unsigned widths, and Array, List, Map, Set, Rc,
-  Slice, Simd, SimdNative, and SoA. The [type
-  resolver](lite://repo/lib/lite/compiler/frontend-types.lt) maps each verified
+  Slice, Simd, SimdNative, and SoA. The type
+  resolver (`frontend-types.lt`) maps each verified
   module and declaration name to a scalar kind or generic family. Both
   emitters consume these canonical kinds for representation and layout.
-  The [module visitor](lite://repo/lib/lite/compiler/modules.lt) also extracts
+  The module visitor (`modules.lt`) also extracts
   host types from in-progress type-library modules to resolve cycles.
 - **Bodyless conformances.** There are 39 marked `impl` declarations in
   `type/`: 13 in ops, 4 each in array, list, map and string, 3 in bool,
@@ -73,10 +73,10 @@ The 61 soft entries are:
   shifts and rotates, wrapping and saturating arithmetic, unchecked
   arithmetic and conversions, bit counts, byte swaps, widening multiply,
   floating-point fused multiply-add, and float bit conversions. The
-  `targetNumericBuiltinCode` adapter in [frontend
-  IR](lite://repo/lib/lite/compiler/frontend-ir.lt) chooses the [TS
-  lowering](lite://repo/lib/lite/compiler/ts-literals.lt) or [C
-  lowering](lite://repo/lib/lite/compiler/c-literals.lt). Phase 1.3 needs
+  `targetNumericBuiltinCode` adapter in frontend
+  IR (`frontend-ir.lt`) chooses the TS
+  lowering (`ts-literals.lt`) or C
+  lowering (`c-literals.lt`). Phase 1.3 needs
   declaration sites for these operations before a marker can gate them.
 - **Type and interface contracts.** The type resolver canonicalizes the
   ordinary `type/error.Error` record by name and module. The expression
@@ -84,7 +84,7 @@ The 61 soft entries are:
   `type/ops`, and uses `Ordering` for the host comparison result. It
   also has direct literal and collection fast paths. Reader, Writer,
   surface, and arena value shapes appear in host ABI signatures.
-- **Compile-time calls.** The [evaluator](lite://repo/lib/lite/compiler/comptime-eval.lt)
+- **Compile-time calls.** The evaluator (`comptime-eval.lt`)
   registers bodyless host functions with an intrinsic flag. It also
   recognizes host effects in `isEffectfulHostBuiltin`, maps scalar
   kinds back to owning modules in `builtinScalarOwnerInfo`, and uses
@@ -95,8 +95,8 @@ The 61 soft entries are:
   both paths when enforcing the marker.
 - **Syntax and access exceptions.** The frontend recognizes a verified
   module and name for generic container headers and certain Slice
-  return declarations. The module visitor and [package
-  lookup](lite://repo/lib/lite/compiler/package-lookup.lt) also use host
+  return declarations. The module visitor and package
+  lookup (`package-lookup.lt`) also use host
   provenance in scope and preload decisions. These affect which
   declarations enter or survive checking. Preserve their behavior
   until the corresponding import and borrow changes are verified.
@@ -171,8 +171,8 @@ Times are medians of three local compilations and exclude process startup.
   17 dependency files and 62 edges on both targets.
 
 Verified distribution host modules still bypass automatic preload and
-context injection in the [module loader](lite://repo/lib/lite/compiler/modules.lt).
-The [preload finder](lite://repo/lib/lite/compiler/package-lookup.lt) also
+context injection in the module loader (`modules.lt`).
+The preload finder (`package-lookup.lt`) also
 suppresses the distribution fallback for sources beneath the bundled
 `lib/` when there is no enclosing package preload. Ordinary user modules
 with similarly named directories use the regular search. Replacing the
@@ -181,7 +181,7 @@ import environment and handling cycles when the fallback itself loads
 library modules. This audit leaves those loader changes open.
 
 The lexical default helpers are
-[`defaultIntKind` and `defaultFloatKind`](lite://repo/lib/lite/compiler/frontend-types.lt).
+`defaultIntKind` and `defaultFloatKind` (`frontend-types.lt`).
 Each consults the visible aliases and otherwise uses the builtin literal
 kind. Expression checking and compile-time evaluation each have two call
 sites. In [the integer module](lite://repo/lib/type/int.lt), `Int` aliases

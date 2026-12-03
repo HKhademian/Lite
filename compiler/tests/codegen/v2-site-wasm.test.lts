@@ -47,7 +47,7 @@ appSrc := [
 ].join("\n");
 test.check("write app.lts", fs.writeText(appPath, appSrc).ok);
 
-emRes := runProc(proc.execPath(), [liteBin, "check", "--frontend=v2", "--emit=wasm", "-o", wasmPath, appPath], root);
+emRes := runProc(nodeBin, [liteBin, "check", "--frontend=v2", "--emit=wasm", "-o", wasmPath, appPath], root);
 test.checkInt("emit app.wasm (" + emRes.stderr + ")", 0, emRes.status);
 test.check("app.wasm created", fs.kind(wasmPath) == fs.FILE_KIND_FILE);
 
@@ -172,7 +172,7 @@ loop gi < gymCases.length() {
     gc := gymCases[gi];
     gymWasm := path.join(wsDir, "gym-" + gi.toText() + ".wasm");
     gymSrc := path.join(root, gc.sol);
-    gEm := runProc(proc.execPath(), [liteBin, "check", "--frontend=v2", "--emit=wasm", "-o", gymWasm, gymSrc], root);
+    gEm := runProc(nodeBin, [liteBin, "check", "--frontend=v2", "--emit=wasm", "-o", gymWasm, gymSrc], root);
     test.checkInt("emit gym wasm (" + gc.sol + "): " + gEm.stderr, 0, gEm.status);
     gRun := runProc(nodeBin, [gymRunnerPath, siteRuntimeTsPath, rtCacheJs, gymWasm, gc.stdin, gc.want], wsDir);
     test.checkInt("run gym wasm (" + gc.sol + "): " + gRun.stderr, 0, gRun.status);

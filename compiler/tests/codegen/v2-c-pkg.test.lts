@@ -200,11 +200,11 @@ m2 := v2Pkg.buildWasmLibrary(lmW, pkgDir, "apppkg");
 test.check("buildWasmLibrary ok: " + m2.error, m2.ok);
 test.check("wasm lib written", fs.kind(m2.binPath) == fs.FILE_KIND_FILE);
 
-cliC := runProc(proc.execPath(), [liteBin, "check", "--frontend=v2", "--emit=c", appPath], root);
+cliC := runProc(nodeBin, [liteBin, "check", "--frontend=v2", "--emit=c", appPath], root);
 test.checkInt("cli --emit=c exit: " + cliC.stderr, 0, cliC.status);
 test.check("cli --emit=c has greeting", cliC.stdout.contains("lt_str greeting("));
 
-cliWit := runProc(proc.execPath(), [liteBin, "check", "--frontend=v2", "--emit=wit", appPath], root);
+cliWit := runProc(nodeBin, [liteBin, "check", "--frontend=v2", "--emit=wit", appPath], root);
 test.checkInt("cli --emit=wit exit: " + cliWit.stderr, 0, cliWit.status);
 test.check("cli --emit=wit has world", cliWit.stdout.contains("world module"));
 

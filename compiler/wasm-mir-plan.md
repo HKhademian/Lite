@@ -48,7 +48,7 @@ Moving algorithmic runtime support out of OS `libc` into deterministic freestand
 
 ### Measured `libc` Audit in `emit-c.lt`
 
-An audit of [`emit-c.lt`](lite://repo/lib/lite/compiler/emit-c.lt) (11,821 lines) identifies **524** core `libc` call sites across four algorithmic/runtime categories plus **14** OS/VM/process/file sites (**538** total):
+An audit of `emit-c.lt` (legacy v1, 11,821 lines) identifies **524** core `libc` call sites across four algorithmic/runtime categories plus **14** OS/VM/process/file sites (**538** total):
 
 - **Allocator (144):** `malloc` (43), `calloc` (7), `realloc` (16), `free` (78).
 - **Output / panic / exit (206):** `fprintf` (74), `printf` (52), `fwrite` (4), `exit` (75), `abort` (1).
@@ -194,7 +194,7 @@ Step 2 builds out **Phase #5** (`lexer.lt`) and **Phase #6b** (`Tokens -> Arena 
 
 ### 5.3 Removing Baked-In Compiler Builtins (`#intrinsic` + `#extern`)
 
-Today, [`builtin-provider.lt`](lite://repo/lib/lite/compiler/builtin-provider.lt) (129 KB), [`frontend-expr.lt`](lite://repo/lib/lite/compiler/frontend-expr.lt), [`emit-c.lt`](lite://repo/lib/lite/compiler/emit-c.lt), [`int.lt`](lite://repo/lib/type/int.lt), [`scalar.lt`](lite://repo/lib/type/scalar.lt), and [`simd.lt`](lite://repo/lib/type/simd.lt) declare 20+ separate `#host` numeric/SIMD primitives and hardcode `String`, `List`, `Map`, `Set`, `Slice`, and `Option` rewrites directly inside the frontend and codegen.
+Today, `builtin-provider.lt` (129 KB), `frontend-expr.lt`, `emit-c.lt`, [`int.lt`](lite://repo/lib/type/int.lt), [`scalar.lt`](lite://repo/lib/type/scalar.lt), and [`simd.lt`](lite://repo/lib/type/simd.lt) declare 20+ separate `#host` numeric/SIMD primitives and hardcode `String`, `List`, `Map`, `Set`, `Slice`, and `Option` rewrites directly inside the frontend and codegen.
 
 With Step 0 freestanding runtime primitives + Step 2 LMIR, `#host` is retired completely in favor of two clean boundaries:
 - **`#intrinsic`** = compiler/LMIR-owned CPU, layout, and raw-memory primitives restricted to a dedicated compiler-trusted `lib/internal/*` location (imported only by `lib/type/*` and `lib/core/*`, never exposed to ordinary user code so Lite preserves its zero-raw-pointer safety contract).
@@ -231,7 +231,7 @@ With Step 0 freestanding runtime primitives + Step 2 LMIR, `#host` is retired co
 - **Type-attached computed `property` desugaring (zero LMIR magic):**
   - Support `Type.prop := property: T { get := ...; set := ...; }` uniformly on any type (`record`, `tuple`, `enum`, `distinct`, generics, and `interface` contracts via `get;` / default `get { ... }`) without altering pure-data `record` layouts or requiring backing-field magic (backed-field sugar and field privacy remain a clean later layer).
   - Desugar instance reads (`x.prop`), writes (`mut x.prop = v`), and compound updates (`mut x.prop += v`) purely in the TypeChecker to `Type.prop.get(x)` and `Type.prop.set(mut x, v)` (which are also callable/passable directly as first-class functions); forbid `var`/`mut` location grants to properties and keep `match` patterns on real storage fields only.
-- **Stdlib compiled as ordinary Lite:** implement `String` (UTF-8, slicing, hashing, `itoa`/`dtoa`), `List<T>`, `Map<K, V>`, `Set<T>`, `Slice<T>`, `TextBuilder`, `Option<T>`, math, and the freestanding allocator in `lib/type/*` and `lib/core/*`, retiring [`builtin-provider.lt`](lite://repo/lib/lite/compiler/builtin-provider.lt) and `normalizeCBuiltinCalls`-style compiler rewrites.
+- **Stdlib compiled as ordinary Lite:** implement `String` (UTF-8, slicing, hashing, `itoa`/`dtoa`), `List<T>`, `Map<K, V>`, `Set<T>`, `Slice<T>`, `TextBuilder`, `Option<T>`, math, and the freestanding allocator in `lib/type/*` and `lib/core/*`, retiring `builtin-provider.lt` and `normalizeCBuiltinCalls`-style compiler rewrites.
 
 ### 5.4 Tooling, Inspection & Language Server (`lite lsp`) [Step 2.3]
 
@@ -267,7 +267,7 @@ Once LMIR is complete, adding backends becomes a bounded, one-time cost because 
 
 ### 6.2 Lean `LMIR -> C11` Backend & Optional Future Backends [Step 3.2]
 
-- Replace the legacy 737 KB [`emit-c.lt`](lite://repo/lib/lite/compiler/emit-c.lt) with a compact `LMIR -> C11` backend emitting clean, strict `-std=c11 -Wall -Wextra -Werror` code using the Step 0 freestanding runtime.
+- Replace the legacy 737 KB `emit-c.lt` with a compact `LMIR -> C11` backend emitting clean, strict `-std=c11 -Wall -Wextra -Werror` code using the Step 0 freestanding runtime.
 - Structurally eliminates legacy string-emitter edge cases (such as narrowed-union missing `lt_s_*` typedefs tracked in [compiler gaps](lite://doc/compiler/gaps)).
 - Because LMIR is self-contained and target-agnostic, optional future native backends (LLVM IR `.ll`, QBE `.ssa`, or Cranelift `.clif`) can plug directly into LMIR later with zero frontend changes.
 
@@ -294,7 +294,7 @@ Both distribution modes are first-class deliverables of the `litec` v2 pipeline,
 
 Only after Step 3's gates pass completely:
 
-- Remove [`emit-ts.lt`](lite://repo/lib/lite/compiler/emit-ts.lt) (~306 KB), legacy [`emit-c.lt`](lite://repo/lib/lite/compiler/emit-c.lt) (~737 KB), the legacy character-offset [`frontend.lt`](lite://repo/lib/lite/compiler/frontend.lt) / [`frontend-expr.lt`](lite://repo/lib/lite/compiler/frontend-expr.lt) / [`frontend-types.lt`](lite://repo/lib/lite/compiler/frontend-types.lt) passes, and legacy [`builtin-provider.lt`](lite://repo/lib/lite/compiler/builtin-provider.lt) tables.
+- Remove `emit-ts.lt` (~306 KB), legacy `emit-c.lt` (~737 KB), the legacy character-offset `frontend.lt` / `frontend-expr.lt` / `frontend-types.lt` passes, and legacy `builtin-provider.lt` tables.
 - Retire `TARGET_TS` branches and `tsc`-based generated-TS test harnesses.
 - Replace the TypeScript Node bootstrap ([`igniter.ts`](lite://repo/compiler/bootstrap/igniter.ts) / [`seed.ts`](lite://repo/compiler/bootstrap/seed.ts)) with `compiler.wasm` + a tiny (~100-line) JS WASI/host bootstrap loader alongside the native C11 bootstrap ([`compiler.c`](lite://repo/compiler/bootstrap/compiler.c)).
 
@@ -310,7 +310,7 @@ With LMIR cleanly established, a lightweight **direct LMIR arena interpreter** (
 
 ### Unified Capabilities Unlocked by Direct LMIR / LVM
 
-1. **Compile-time & runtime `eval` unification:** Retire the 282 KB source-walking [`comptime-eval.lt`](lite://repo/lib/lite/compiler/comptime-eval.lt) and execute both `comptime { ... }` and runtime `eval(...)` through the exact same LMIR/LVM engine.
+1. **Compile-time & runtime `eval` unification:** Retire the 282 KB source-walking `comptime-eval.lt` and execute both `comptime { ... }` and runtime `eval(...)` through the exact same LMIR/LVM engine.
 2. **Interactive REPL & instant `lite run`:** Zero-build execution of Lite expressions and scripts with instant startup.
 3. **First-class debugger support:** Breakpoints, single-stepping, stack/local inspection, and deterministic execution traces for both CLI tooling and the browser playground (running alongside fast Direct `.wasm` execution, never replacing WASM speed for normal runs).
 4. **Embedded scripting & deterministic sandboxing:** Embed Lite scripts (or serialized `.ltbc` bytecode) inside native C/Lite host applications with optional instruction/memory budgets without embedding a full external WASM engine.

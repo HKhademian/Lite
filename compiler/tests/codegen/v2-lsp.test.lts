@@ -17,6 +17,7 @@ _fmt := import "type/formattable";
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 liteBin := path.join(root, "bin/lite");
+nodeBin := project.nodeExecPath();
 
 lspFrame := fn(payload: String): String {
     bytes := payload.utf8Encode();
@@ -40,7 +41,7 @@ runCmdWithStdin := fn(args: List<String>, stdinText: String): (status: Int, stdo
         mut fullArgs.pushBack(a);
     }
     emptyEnv: List<String> = [];
-    res := proc.runBytes(proc.execPath(), fullArgs, root, emptyEnv, 60000, stdinText.utf8Encode(), outPath, errPath);
+    res := proc.runBytes(nodeBin, fullArgs, root, emptyEnv, 60000, stdinText.utf8Encode(), outPath, errPath);
     test.check("proc.runBytes error: " + res.error, res.error == "");
     outText := fs.readText(outPath).text;
     errText := fs.readText(errPath).text;

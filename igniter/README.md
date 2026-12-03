@@ -196,15 +196,15 @@ so it bounds memory capture rather than temporary disk usage. Files are truncate
 between runs and removed with the artifact directory. Host regressions cover
 large raw Unicode/NUL output, repeated reports, prompts, faults and early exit.
 
-The manifests are [compiler/manifests/ts.json](lite://repo/compiler/manifests/ts.json) and
+The manifests historically included `compiler/manifests/ts.json` (retired) and
 [c.json](lite://repo/compiler/manifests/c.json). Each names one Lite root. Imports in
 `compiler/src/` and `lib/core/` use module aliases; the compiler visitor follows
 the graph and build provenance records the resolved dependency paths. The
 production route enters through [`tools/src/compile-ts.lts`](lite://repo/tools/src/compile-ts.lts).
 
-P3 adds the Lite-written lexer in [`../compiler/src/lexer.lts`](lite://repo/lib/lite/compiler/lexer.lt)
+P3 adds the Lite-written lexer in `../compiler/src/lexer.lts`
 with a token-dump driver at
-[`../compiler/tests/lexer/lexer-dump.lts`](lite://repo/compiler/tests/lexer/lexer-dump.lts). It tokenizes
+`../compiler/tests/lexer/lexer-dump.lts`. It tokenizes
 names, keywords, Int/String/Bool values, symbols and EOF; skips whitespace and
 nested/raw comments; decodes the selected string escapes; checks Int64 magnitude;
 and records offset plus line/column. Operators use longest-match over the
@@ -218,13 +218,13 @@ migration and
 artifact-validation ledger.
 
 P4 adds the parser core, type grammar, declarations, expressions, statements and
-functions in [`../compiler/src/parser.lts`](lite://repo/lib/lite/compiler/parser.lt). It parses
+functions in `../compiler/src/parser.lts`. It parses
 expanded S, L0, the lexer source and all program cases; value `if` branches are
 currently single-expression blocks. Compiler source imports now follow Lite
 module aliases; unsupported declarations are rejected by name. Fixtures live under
 [`../compiler/tests/parser/`](lite://repo/compiler/tests/parser).
 
-P5 adds the Lite checker in [`../compiler/src/check.lts`](lite://repo/lib/lite/compiler/check.lt).
+P5 adds the Lite checker in `../compiler/src/check.lts`.
 It collects symbols, validates type names and aliases, checks block scopes,
 local and assignment types, Bool conditions, arity/arguments/returns,
 tuple/list/field/index types, mutation grants and break/return placement.
