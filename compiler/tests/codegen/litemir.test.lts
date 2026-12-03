@@ -332,7 +332,11 @@ test.check("repo root found", root =!= "");
     test.checkInt("native64 SignedIntPtrSize byteSize=8", 8, if sPtrTyN >= 0 { mNat.types[sPtrTyN].byteSize } else { -1 });
     test.checkInt("native64 UnsignedIntPtrSize byteSize=8", 8, if uPtrTyN >= 0 { mNat.types[uPtrTyN].byteSize } else { -1 });
     test.check("step02 trap() DCE removed dead tail", mNat.optStats.dceRemoved > 0);
-    dump02 := litemir.dumpLmir(mNat);
+    test.check("step02 constant folding folded pure intrinsics", mNat.optStats.constFolded > 0);
+    var mut sNatRaw := check.newCheckSession(root);
+    check.setVirtualFile(mut sNatRaw, "lib/type/step02_test.lt", step02Src);
+    mNatRaw := lower.lowerProject(mut sNatRaw, "lib/type/step02_test.lt", lower.native64Profile(), false);
+    dump02 := litemir.dumpLmir(mNatRaw);
     test.check("step02 LMIR contains typed intrinsics", dump02.contains("#intrinsic.intAddWrap") and dump02.contains("#intrinsic.signedIntLt") and dump02.contains("#intrinsic.signedIntAddOverflow"));
 
     lvmRes := litevm.evalLmir(mNat, "runStep02", []);
