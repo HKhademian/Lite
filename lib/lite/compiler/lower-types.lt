@@ -3352,13 +3352,40 @@ pub isConstantLmirExpr := fn(mod: lmir.LmirModule, exprId: Int): Bool {
     k == .UnitConst or k == .SizeOf or k == .AlignOf or k == .TargetConst
 };
 
+/** True when `fnName` is a pure read-only host runtime function (no observable mutation or panic). */
+isPureReadOnlyHostFn := fn(fnName: String): Bool {
+    if not fnName.startsWith("$host_") { return false; }
+    fnName == "$host_str_concat" or fnName == "$host_str_eq" or fnName == "$host_str_cmp" or
+    fnName == "$host_str_scalar_len" or fnName == "$host_str_slice" or fnName == "$host_str_at" or
+    fnName == "$host_str_trim" or fnName == "$host_str_trim_start" or fnName == "$host_str_trim_end" or
+    fnName == "$host_str_lower" or fnName == "$host_str_upper" or fnName == "$host_str_index_of" or
+    fnName == "$host_str_contains" or fnName == "$host_str_starts_with" or fnName == "$host_str_ends_with" or
+    fnName == "$host_str_starts_with_at" or fnName == "$host_str_replace_all" or
+    fnName == "$host_str_pad_left" or fnName == "$host_str_pad_right" or
+    fnName == "$host_str_is_digit" or fnName == "$host_str_is_ascii_letter" or fnName == "$host_str_is_space" or
+    fnName == "$host_int_to_str" or fnName == "$host_uint_to_str" or
+    fnName == "$host_float_to_str" or fnName == "$host_bool_to_str" or
+    fnName.endsWith("_len") or fnName.endsWith("_size") or fnName.endsWith("_has") or fnName.endsWith("_get_or")
+};
+
 mayHaveSideEffectOrPanicRec := fn(mod: lmir.LmirModule, exprId: Int, depth: Int): Bool {
     if exprId < 0 or exprId >= mod.exprs.length() { return false; }
     if depth > 24 { return true; }
     e := mod.exprs[exprId];
     match e.kind {
         .IntConst or .FloatConst or .BoolConst or .StringConst or .UnitConst or .LocalGet or .GlobalGet or .SizeOf or .AlignOf or .TargetConst { false }
-        .DirectCall or .IndirectCall or .DynCall or .IndexGet or .PtrLoad { true }
+        .DirectCall {
+            if isPureReadOnlyHostFn(e.strVal) {
+                var i := 0;
+                loop i < e.argCount {
+                    if self(mod, mod.childIds[e.argStart + i], depth + 1) { return true; }
+                    i += 1;
+                }
+                return false;
+            }
+            true
+        }
+        .IndirectCall or .DynCall or .IndexGet or .PtrLoad { true }
         .IntrinsicCall {
             op := e.intrinsicOp;
             if op == .SignedIntDiv or op == .UnsignedIntDiv or op == .SignedIntRem or op == .UnsignedIntRem or
@@ -3413,9 +3440,16 @@ pub hoistAnfTemp := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, exprId: Int,
     if exprId < 0 or exprId >= mod.exprs.length() { return exprId; }
     if isConstantLmirExpr(mod, exprId) { return exprId; }
     e := mod.exprs[exprId];
-    if e.kind == .LocalGet and e.strVal.startsWith("$anf_") { return exprId; }
     eTy := e.typeId;
     if eTy <= 0 or eTy >= mod.types.length() { return exprId; }
+    if e.kind == .LocalGet {
+        if e.strVal.startsWith("$anf_") { return exprId; }
+        /* Immutable scalar/String locals cannot be mutated by later expressions. */
+        if isScalarValueType(mod, eTy) {
+            locInfo := findLowerLocal(ctx, e.strVal);
+            if locInfo.found and not locInfo.local.isMut { return exprId; }
+        }
+    }
     tmpNm := "$anf_" + ctx.tmpCounter.toText();
     ctx.tmpCounter += 1;
     mut ctx.curFnLocals.pushBack(LowerLocal {
