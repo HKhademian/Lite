@@ -35,11 +35,11 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
                     m.optStats.constFolded += 1;
                 }
             }
-        } else if e.kind == .IntrinsicCall and e.argCount == 2 and (e.strVal == "intAdd" or e.strVal == "intSub" or e.strVal == "intMul") {
+        } else if e.kind == .IntrinsicCall and e.argCount == 2 and (e.intrinsicOp == .IntAddWrap or e.intrinsicOp == .IntSubWrap or e.intrinsicOp == .IntMulWrap) {
             le := m.exprs[m.childIds[e.argStart]];
             re := m.exprs[m.childIds[e.argStart + 1]];
             if le.kind == .IntConst and re.kind == .IntConst {
-                val := if e.strVal == "intAdd" { le.intVal + re.intVal } else if e.strVal == "intSub" { le.intVal - re.intVal } else { le.intVal * re.intVal };
+                val := if e.intrinsicOp == .IntAddWrap { le.intVal + re.intVal } else if e.intrinsicOp == .IntSubWrap { le.intVal - re.intVal } else { le.intVal * re.intVal };
                 mut ne := lmir.makeExpr(.IntConst, 2);
                 ne.intVal = val;
                 ne.strVal = val.toText();

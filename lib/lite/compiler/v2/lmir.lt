@@ -167,9 +167,258 @@ pub LmirExprKind.name := fn(k: Self): String {
     }
 };
 
+/** Typed hardware/memory/control intrinsic opcode stored on `.IntrinsicCall` expressions. */
+pub LmirIntrinsicOp := enum {
+    None;
+    IntAddWrap;
+    IntSubWrap;
+    IntMulWrap;
+    IntBitAnd;
+    IntBitOr;
+    IntBitXor;
+    IntBitNot;
+    IntShiftLeft;
+    IntTruncate;
+    IntEq;
+    SignedIntAddOverflow;
+    UnsignedIntAddOverflow;
+    SignedIntSubOverflow;
+    UnsignedIntSubOverflow;
+    SignedIntMulOverflow;
+    UnsignedIntMulOverflow;
+    SignedIntDiv;
+    UnsignedIntDiv;
+    SignedIntRem;
+    UnsignedIntRem;
+    SignedIntShiftRight;
+    UnsignedIntShiftRight;
+    SignedIntExtend;
+    UnsignedIntExtend;
+    SignedIntLt;
+    UnsignedIntLt;
+    FloatAdd;
+    FloatSub;
+    FloatMul;
+    FloatDiv;
+    FloatEq;
+    FloatLt;
+    FloatLe;
+    SignedIntToFloat;
+    UnsignedIntToFloat;
+    FloatToSignedInt;
+    FloatToUnsignedInt;
+    BitCast;
+    PtrNull;
+    PtrAdd;
+    PtrDiff;
+    PtrCast;
+    AddrOf;
+    PtrLoad;
+    PtrStore;
+    MemCopy;
+    MemMove;
+    MemZero;
+    MemCmp;
+    SimdBitAnd;
+    SimdBitOr;
+    SimdBitXor;
+    SimdBitNot;
+    SimdBitSelect;
+    SimdSplat;
+    SimdSplatI32;
+    SimdSplatF32;
+    SimdMakeI32x4;
+    SimdMakeF32x4;
+    SimdExtractLane;
+    SimdExtractI32;
+    SimdExtractF32;
+    SimdReplaceLane;
+    SimdShuffle;
+    SimdLaneAdd;
+    SimdLaneSub;
+    SimdLaneMul;
+    SimdLaneDiv;
+    SimdLaneMin;
+    SimdLaneMax;
+    SimdLaneCmp;
+    SimdLaneSqrt;
+    SimdLaneFma;
+    SimdAddI32;
+    SimdMulI32;
+    SimdFmaF32x4;
+    Trap;
+};
+
+/** Canonical intrinsic identifier string for `op`. */
+pub LmirIntrinsicOp.name := fn(op: Self): String {
+    match op {
+        .None { "none" }
+        .IntAddWrap { "intAddWrap" }
+        .IntSubWrap { "intSubWrap" }
+        .IntMulWrap { "intMulWrap" }
+        .IntBitAnd { "intBitAnd" }
+        .IntBitOr { "intBitOr" }
+        .IntBitXor { "intBitXor" }
+        .IntBitNot { "intBitNot" }
+        .IntShiftLeft { "intShiftLeft" }
+        .IntTruncate { "intTruncate" }
+        .IntEq { "intEq" }
+        .SignedIntAddOverflow { "signedIntAddOverflow" }
+        .UnsignedIntAddOverflow { "unsignedIntAddOverflow" }
+        .SignedIntSubOverflow { "signedIntSubOverflow" }
+        .UnsignedIntSubOverflow { "unsignedIntSubOverflow" }
+        .SignedIntMulOverflow { "signedIntMulOverflow" }
+        .UnsignedIntMulOverflow { "unsignedIntMulOverflow" }
+        .SignedIntDiv { "signedIntDiv" }
+        .UnsignedIntDiv { "unsignedIntDiv" }
+        .SignedIntRem { "signedIntRem" }
+        .UnsignedIntRem { "unsignedIntRem" }
+        .SignedIntShiftRight { "signedIntShiftRight" }
+        .UnsignedIntShiftRight { "unsignedIntShiftRight" }
+        .SignedIntExtend { "signedIntExtend" }
+        .UnsignedIntExtend { "unsignedIntExtend" }
+        .SignedIntLt { "signedIntLt" }
+        .UnsignedIntLt { "unsignedIntLt" }
+        .FloatAdd { "floatAdd" }
+        .FloatSub { "floatSub" }
+        .FloatMul { "floatMul" }
+        .FloatDiv { "floatDiv" }
+        .FloatEq { "floatEq" }
+        .FloatLt { "floatLt" }
+        .FloatLe { "floatLe" }
+        .SignedIntToFloat { "signedIntToFloat" }
+        .UnsignedIntToFloat { "unsignedIntToFloat" }
+        .FloatToSignedInt { "floatToSignedInt" }
+        .FloatToUnsignedInt { "floatToUnsignedInt" }
+        .BitCast { "bitCast" }
+        .PtrNull { "ptrNull" }
+        .PtrAdd { "ptrAdd" }
+        .PtrDiff { "ptrDiff" }
+        .PtrCast { "ptrCast" }
+        .AddrOf { "addrOf" }
+        .PtrLoad { "ptrLoad" }
+        .PtrStore { "ptrStore" }
+        .MemCopy { "memCopy" }
+        .MemMove { "memMove" }
+        .MemZero { "memZero" }
+        .MemCmp { "memCmp" }
+        .SimdBitAnd { "simdBitAnd" }
+        .SimdBitOr { "simdBitOr" }
+        .SimdBitXor { "simdBitXor" }
+        .SimdBitNot { "simdBitNot" }
+        .SimdBitSelect { "simdBitSelect" }
+        .SimdSplat { "simdSplat" }
+        .SimdSplatI32 { "simdSplatI32" }
+        .SimdSplatF32 { "simdSplatF32" }
+        .SimdMakeI32x4 { "simdMakeI32x4" }
+        .SimdMakeF32x4 { "simdMakeF32x4" }
+        .SimdExtractLane { "simdExtractLane" }
+        .SimdExtractI32 { "simdExtractI32" }
+        .SimdExtractF32 { "simdExtractF32" }
+        .SimdReplaceLane { "simdReplaceLane" }
+        .SimdShuffle { "simdShuffle" }
+        .SimdLaneAdd { "simdLaneAdd" }
+        .SimdLaneSub { "simdLaneSub" }
+        .SimdLaneMul { "simdLaneMul" }
+        .SimdLaneDiv { "simdLaneDiv" }
+        .SimdLaneMin { "simdLaneMin" }
+        .SimdLaneMax { "simdLaneMax" }
+        .SimdLaneCmp { "simdLaneCmp" }
+        .SimdLaneSqrt { "simdLaneSqrt" }
+        .SimdLaneFma { "simdLaneFma" }
+        .SimdAddI32 { "simdAddI32" }
+        .SimdMulI32 { "simdMulI32" }
+        .SimdFmaF32x4 { "simdFmaF32x4" }
+        .Trap { "trap" }
+    }
+};
+
+/** Maps a canonical `#intrinsic` function name to `LmirIntrinsicOp` (or `.None` if unknown). */
+pub intrinsicOpFromName := fn(name: String): LmirIntrinsicOp {
+    if name == "intAddWrap" { return .IntAddWrap; }
+    if name == "intSubWrap" { return .IntSubWrap; }
+    if name == "intMulWrap" { return .IntMulWrap; }
+    if name == "intBitAnd" { return .IntBitAnd; }
+    if name == "intBitOr" { return .IntBitOr; }
+    if name == "intBitXor" { return .IntBitXor; }
+    if name == "intBitNot" { return .IntBitNot; }
+    if name == "intShiftLeft" { return .IntShiftLeft; }
+    if name == "intTruncate" { return .IntTruncate; }
+    if name == "intEq" { return .IntEq; }
+    if name == "signedIntAddOverflow" { return .SignedIntAddOverflow; }
+    if name == "unsignedIntAddOverflow" { return .UnsignedIntAddOverflow; }
+    if name == "signedIntSubOverflow" { return .SignedIntSubOverflow; }
+    if name == "unsignedIntSubOverflow" { return .UnsignedIntSubOverflow; }
+    if name == "signedIntMulOverflow" { return .SignedIntMulOverflow; }
+    if name == "unsignedIntMulOverflow" { return .UnsignedIntMulOverflow; }
+    if name == "signedIntDiv" { return .SignedIntDiv; }
+    if name == "unsignedIntDiv" { return .UnsignedIntDiv; }
+    if name == "signedIntRem" { return .SignedIntRem; }
+    if name == "unsignedIntRem" { return .UnsignedIntRem; }
+    if name == "signedIntShiftRight" { return .SignedIntShiftRight; }
+    if name == "unsignedIntShiftRight" { return .UnsignedIntShiftRight; }
+    if name == "signedIntExtend" { return .SignedIntExtend; }
+    if name == "unsignedIntExtend" { return .UnsignedIntExtend; }
+    if name == "signedIntLt" { return .SignedIntLt; }
+    if name == "unsignedIntLt" { return .UnsignedIntLt; }
+    if name == "floatAdd" { return .FloatAdd; }
+    if name == "floatSub" { return .FloatSub; }
+    if name == "floatMul" { return .FloatMul; }
+    if name == "floatDiv" { return .FloatDiv; }
+    if name == "floatEq" { return .FloatEq; }
+    if name == "floatLt" { return .FloatLt; }
+    if name == "floatLe" { return .FloatLe; }
+    if name == "signedIntToFloat" { return .SignedIntToFloat; }
+    if name == "unsignedIntToFloat" { return .UnsignedIntToFloat; }
+    if name == "floatToSignedInt" { return .FloatToSignedInt; }
+    if name == "floatToUnsignedInt" { return .FloatToUnsignedInt; }
+    if name == "bitCast" { return .BitCast; }
+    if name == "ptrNull" { return .PtrNull; }
+    if name == "ptrAdd" { return .PtrAdd; }
+    if name == "ptrDiff" { return .PtrDiff; }
+    if name == "ptrCast" { return .PtrCast; }
+    if name == "addrOf" { return .AddrOf; }
+    if name == "ptrLoad" { return .PtrLoad; }
+    if name == "ptrStore" { return .PtrStore; }
+    if name == "memCopy" { return .MemCopy; }
+    if name == "memMove" { return .MemMove; }
+    if name == "memZero" { return .MemZero; }
+    if name == "memCmp" { return .MemCmp; }
+    if name == "simdBitAnd" { return .SimdBitAnd; }
+    if name == "simdBitOr" { return .SimdBitOr; }
+    if name == "simdBitXor" { return .SimdBitXor; }
+    if name == "simdBitNot" { return .SimdBitNot; }
+    if name == "simdBitSelect" { return .SimdBitSelect; }
+    if name == "simdSplat" { return .SimdSplat; }
+    if name == "simdSplatI32" { return .SimdSplatI32; }
+    if name == "simdSplatF32" { return .SimdSplatF32; }
+    if name == "simdMakeI32x4" { return .SimdMakeI32x4; }
+    if name == "simdMakeF32x4" { return .SimdMakeF32x4; }
+    if name == "simdExtractLane" { return .SimdExtractLane; }
+    if name == "simdExtractI32" { return .SimdExtractI32; }
+    if name == "simdExtractF32" { return .SimdExtractF32; }
+    if name == "simdReplaceLane" { return .SimdReplaceLane; }
+    if name == "simdShuffle" { return .SimdShuffle; }
+    if name == "simdLaneAdd" { return .SimdLaneAdd; }
+    if name == "simdLaneSub" { return .SimdLaneSub; }
+    if name == "simdLaneMul" { return .SimdLaneMul; }
+    if name == "simdLaneDiv" { return .SimdLaneDiv; }
+    if name == "simdLaneMin" { return .SimdLaneMin; }
+    if name == "simdLaneMax" { return .SimdLaneMax; }
+    if name == "simdLaneCmp" { return .SimdLaneCmp; }
+    if name == "simdLaneSqrt" { return .SimdLaneSqrt; }
+    if name == "simdLaneFma" { return .SimdLaneFma; }
+    if name == "simdAddI32" { return .SimdAddI32; }
+    if name == "simdMulI32" { return .SimdMulI32; }
+    if name == "simdFmaF32x4" { return .SimdFmaF32x4; }
+    if name == "trap" or name == "unreachable" { return .Trap; }
+    LmirIntrinsicOp.None
+};
+
 /** Typed LMIR expression node. */
 pub LmirExpr := record {
     kind: LmirExprKind;
+    intrinsicOp: LmirIntrinsicOp;
     typeId: Int;
     op: String;
     strVal: String;
@@ -312,6 +561,7 @@ pub LmirModule := record {
     targetOs: String;
     targetArch: String;
     targetPtrBits: Int;
+    targetWordBits: Int;
     targetSimdBits: Int;
     types: List<LmirType>;
     typeIdxByKey: Map<String, Int>;
@@ -331,6 +581,7 @@ pub LmirModule := record {
 pub makeExpr := fn(kind: LmirExprKind, typeId: Int): LmirExpr {
     LmirExpr {
         kind = kind,
+        intrinsicOp = LmirIntrinsicOp.None,
         typeId = typeId,
         op = "",
         strVal = "",
@@ -390,6 +641,7 @@ pub newLmirModule := fn(entryPath: String, os: String, arch: String, ptrBits: In
         targetOs = os,
         targetArch = arch,
         targetPtrBits = ptrBits,
+        targetWordBits = 64,
         targetSimdBits = simdBits,
         types = emptyTypes,
         typeIdxByKey = emptyTypeIdx,
@@ -452,6 +704,17 @@ pub pushExpr := fn(m: mut LmirModule, e: LmirExpr): Int {
     id
 };
 
+/** Pushes `argIds`, constructs an `.IntrinsicCall` with typed `op`, and returns its `ExprId`. */
+pub makeIntrinsicCall := fn(m: mut LmirModule, op: LmirIntrinsicOp, typeId: Int, argIds: List<Int>): Int {
+    span := pushChildren(mut m, argIds);
+    mut ic := makeExpr(.IntrinsicCall, typeId);
+    ic.intrinsicOp = op;
+    ic.strVal = op.name();
+    ic.argStart = span.start;
+    ic.argCount = span.count;
+    pushExpr(mut m, ic)
+};
+
 /** Appends an `LmirStmt` list and returns a new `LmirBlock` id. */
 pub pushBlock := fn(m: mut LmirModule, stmts: List<LmirStmt>, resultExprId: Int): Int {
     start := m.stmts.length();
@@ -507,7 +770,8 @@ formatExpr := fn(m: LmirModule, exprId: Int): String {
                 i = i + 1;
             }
             tag := if e.kind == .IntrinsicCall { "#intrinsic." } else if e.kind == .DynCall { "dyn." } else { "call " };
-            tag + e.strVal + "(" + args.join(", ") + ")"
+            fnNm := if e.kind == .IntrinsicCall and e.intrinsicOp =!= LmirIntrinsicOp.None { e.intrinsicOp.name() } else { e.strVal };
+            tag + fnNm + "(" + args.join(", ") + ")"
         }
         .FieldGet { self(m, e.lhsId) + "." + e.strVal }
         .IndexGet { self(m, e.lhsId) + "[" + self(m, e.rhsId) + "]" }

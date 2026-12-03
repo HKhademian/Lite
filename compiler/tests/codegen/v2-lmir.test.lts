@@ -12,8 +12,11 @@ path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
 v2Check := import "lite/compiler/v2/check";
+v2EmitC := import "lite/compiler/v2/emit-c";
 v2Lmir := import "lite/compiler/v2/lmir";
+v2Lt := import "lite/compiler/v2/lower-types";
 v2Lower := import "lite/compiler/v2/lower";
+v2Lvm := import "lite/compiler/v2/lvm";
 v2Validate := import "lite/compiler/v2/validate";
 project := import "../../../tools/src/internal/project";
 { Bool } := import "type/bool";
@@ -230,6 +233,23 @@ test.check("repo root found", root =!= "");
     });
     badVal := v2Validate.validateLmir(badMod);
     test.check("validateLmir rejects malformed module", not badVal.ok and badVal.errors.length() >= 2);
+
+    /* validateLmir rejects .IntrinsicCall with LmirIntrinsicOp.None */
+    var mut badIntrMod := v2Lmir.newLmirModule("bad_intr.lt", "wasm", "wasm32", 32, 128);
+    var mut badIc := v2Lmir.makeExpr(v2Lmir.LmirExprKind.IntrinsicCall, 2);
+    badIc.strVal = "legacyUnknown";
+    badIcId := v2Lmir.pushExpr(mut badIntrMod, badIc);
+    mut badEv := v2Lmir.makeStmt(v2Lmir.LmirStmtKind.ExprEval);
+    badEv.exprId = badIcId;
+    badIntrBlk := v2Lmir.pushBlock(mut badIntrMod, [badEv], -1);
+    _badIntrFn := v2Lmir.pushFn(mut badIntrMod, v2Lmir.LmirFn {
+        name = "badIntr", fnTypeId = -1, retTypeId = 0, paramStart = 0, paramCount = 0,
+        localStart = 0, localCount = 0, bodyBlockId = badIntrBlk, cleanupBlockId = -1,
+        noPanic = true, isExport = false, exportName = "", isExtern = false,
+        externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+    });
+    badIntrVal := v2Validate.validateLmir(badIntrMod);
+    test.check("validateLmir rejects LmirIntrinsicOp.None", not badIntrVal.ok and badIntrVal.errors[0].contains("LmirIntrinsicOp.None"));
 }
 
 /* 5. CLI smoke test via `./bin/lite check --frontend=v2 --dump-lmir`. */
@@ -245,4 +265,92 @@ test.check("repo root found", root =!= "");
     test.checkInt("cli --dump-lmir exit 0: " + r.stderr, 0, r.status);
     test.check("cli --dump-lmir outputs Fn add + intAdd", r.stdout.contains("Fn add") and r.stdout.contains("#intrinsic.intAdd"));
     _rm := fs.remove(tmpDir);
+}
+
+/* 6. Step 0.2: Narrowed primitives, SignedIntPtrSize/UnsignedIntPtrSize, TARGET_WORD_BITS, overflow intrinsics, and trap(): Never DCE. */
+{
+    step02Src :=
+    "prim := import \"internal/primitives\";\n" +
+    "io := import \"core/io\";\n" +
+    "{ Unit } := import \"type/unit\";\n" +
+    "{ Bool } := import \"type/bool\";\n" +
+    "{ Int, SignedIntPtrSize } := import \"type/int\";\n" +
+    "{ UnsignedIntPtrSize } := import \"type/uint\";\n" +
+    "pub SRec := record { p: SignedIntPtrSize; u: UnsignedIntPtrSize; };\n" +
+    "pub checkWordBits := fn(): Int { prim.TARGET_WORD_BITS };\n" +
+    "pub checkPtrBits := fn(): Int { prim.TARGET_PTR_BITS };\n" +
+    "pub checkOverflow := fn(): Int {\n" +
+    "    var score := 0;\n" +
+    "    w := prim.intAddWrap<64>(10, 20);\n" +
+    "    if w == 30 { score += 1; }\n" +
+    "    if prim.signedIntLt<64>(-5, 3) { score += 10; }\n" +
+    "    okPair := prim.signedIntAddOverflow<64>(1, 2);\n" +
+    "    if okPair.value == 3 and not okPair.overflow { score += 100; }\n" +
+    "    ovfPair := prim.signedIntAddOverflow<64>(9223372036854775807, 1);\n" +
+    "    if ovfPair.overflow { score += 1000; }\n" +
+    "    uPair := prim.unsignedIntAddOverflow<64>(-1, 2);\n" +
+    "    if uPair.overflow { score += 10000; }\n" +
+    "    score\n" +
+    "};\n" +
+    "pub checkTrapDce := fn(flag: Bool): Int {\n" +
+    "    if flag {\n" +
+    "        prim.trap();\n" +
+    "        var dead := 123;\n" +
+    "        return dead;\n" +
+    "    }\n" +
+    "    77\n" +
+    "};\n" +
+    "pub runStep02 := fn(): Int {\n" +
+    "    if checkTrapDce(false) =!= 77 { return -1; }\n" +
+    "    out := checkOverflow() + checkWordBits() * 100000;\n" +
+    "    io.outputLine(out);\n" +
+    "    out\n" +
+    "};\n" +
+    "_ := runStep02();\n";
+
+    var mut sWasm := v2Check.newCheckSession(root);
+    v2Check.setVirtualFile(mut sWasm, "lib/type/step02_test.lt", step02Src);
+    mWasm := v2Lower.lowerProject(mut sWasm, "lib/type/step02_test.lt", v2Lower.wasm32Profile(), true);
+    test.check("step02 wasm32 lowers cleanly: " + mWasm.error, mWasm.ok);
+    valW := v2Validate.validateLmir(mWasm);
+    test.check("step02 wasm32 passes validateLmir", valW.ok);
+    test.checkInt("wasm32 targetWordBits=64", 64, mWasm.targetWordBits);
+    sPtrTyW := v2Lt.resolveNamedLmirType(mWasm, "SignedIntPtrSize");
+    uPtrTyW := v2Lt.resolveNamedLmirType(mWasm, "UnsignedIntPtrSize");
+    test.checkInt("wasm32 SignedIntPtrSize byteSize=4", 4, if sPtrTyW >= 0 { mWasm.types[sPtrTyW].byteSize } else { -1 });
+    test.checkInt("wasm32 UnsignedIntPtrSize byteSize=4", 4, if uPtrTyW >= 0 { mWasm.types[uPtrTyW].byteSize } else { -1 });
+
+    var mut sNat := v2Check.newCheckSession(root);
+    v2Check.setVirtualFile(mut sNat, "lib/type/step02_test.lt", step02Src);
+    mNat := v2Lower.lowerProject(mut sNat, "lib/type/step02_test.lt", v2Lower.native64Profile(), true);
+    test.check("step02 native64 lowers cleanly: " + mNat.error, mNat.ok);
+    valN := v2Validate.validateLmir(mNat);
+    test.check("step02 native64 passes validateLmir", valN.ok);
+    test.checkInt("native64 targetWordBits=64", 64, mNat.targetWordBits);
+    sPtrTyN := v2Lt.resolveNamedLmirType(mNat, "SignedIntPtrSize");
+    uPtrTyN := v2Lt.resolveNamedLmirType(mNat, "UnsignedIntPtrSize");
+    test.checkInt("native64 SignedIntPtrSize byteSize=8", 8, if sPtrTyN >= 0 { mNat.types[sPtrTyN].byteSize } else { -1 });
+    test.checkInt("native64 UnsignedIntPtrSize byteSize=8", 8, if uPtrTyN >= 0 { mNat.types[uPtrTyN].byteSize } else { -1 });
+    test.check("step02 trap() DCE removed dead tail", mNat.optStats.dceRemoved > 0);
+    dump02 := v2Lmir.dumpLmir(mNat);
+    test.check("step02 LMIR contains typed intrinsics", dump02.contains("#intrinsic.intAddWrap") and dump02.contains("#intrinsic.signedIntLt") and dump02.contains("#intrinsic.signedIntAddOverflow"));
+
+    lvmRes := v2Lvm.evalLmir(mNat, "runStep02", []);
+    test.check("step02 LVM eval ok: " + lvmRes.error, lvmRes.ok);
+    test.checkInt("step02 LVM result == 6411111", 6411111, lvmRes.value.intVal);
+
+    cRes := v2EmitC.emitC(mNat, false);
+    test.check("step02 emitC ok: " + cRes.error, cRes.ok);
+    cTmpRes := fs.makeTempDir("lite-v2-step02-c-");
+    test.check("step02 c tmp dir", cTmpRes.ok);
+    cPath := path.join(cTmpRes.path, "step02.c");
+    binPath := path.join(cTmpRes.path, "step02.bin");
+    test.check("write step02.c", fs.writeText(cPath, cRes.code).ok);
+    emptyEnv02: List<String> = [];
+    ccRun := proc.run("cc", ["-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], root, emptyEnv02, true, "");
+    test.checkInt("step02 cc -Wall -Wextra -Werror exit 0: " + ccRun.stderr, 0, ccRun.status);
+    binRun := proc.run(binPath, [], root, emptyEnv02, true, "");
+    test.checkInt("step02 C11 bin exit 0", 0, binRun.status);
+    test.check("step02 C11 == LVM stdout parity", binRun.stdout == lvmRes.stdout and binRun.stdout.contains("6411111"));
+    _rmC := fs.remove(cTmpRes.path);
 }

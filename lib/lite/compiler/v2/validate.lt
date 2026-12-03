@@ -196,6 +196,9 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
                 addError(mut errors, "expr[" + ei.toText() + "]: DirectCall unknown target \"" + e.strVal + "\"");
             }
         }
+        if e.kind == .IntrinsicCall and e.intrinsicOp == lmir.LmirIntrinsicOp.None {
+            addError(mut errors, "expr[" + ei.toText() + "]: IntrinsicCall with LmirIntrinsicOp.None (\"" + e.strVal + "\")");
+        }
         ei += 1;
     }
 

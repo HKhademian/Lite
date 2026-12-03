@@ -1005,217 +1005,523 @@ emitExpr := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, st: mut WasmEmitFnState, 
             return;
         }
         .IntrinsicCall {
-            nm := e.strVal;
-            if nm == "trap" or nm == "unreachable" {
-                mut code.pushBack(0); /* 0x00 unreachable */
-                return;
-            }
-            if nm == "ptrNull" {
-                emitI32Const(mut code, 0);
-                return;
-            }
-            if nm == "ptrAdd" and e.argCount >= 2 {
-                self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
-                a1 := m.childIds[e.argStart + 1];
-                self(ctx, m, mut st, mut code, a1);
-                if primaryValType(m, a1) == WT_I64 { mut code.pushBack(167); } /* 0xA7 i32.wrap_i64 */
-                mut code.pushBack(106); /* i32.add */
-                return;
-            }
-            if nm == "ptrDiff" and e.argCount >= 2 {
-                self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
-                self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
-                mut code.pushBack(107); /* i32.sub */
-                mut code.pushBack(172); /* 0xAC i64.extend_i32_s */
-                return;
-            }
-            if nm == "ptrLoad" and e.argCount >= 1 {
-                self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
-                vts := valTypesForLmirType(m, e.typeId);
-                emitLoadAtOffsetSized(m, mut code, if vts.length() > 0 { vts[0] } else { WT_I64 }, e.typeId, 0);
-                return;
-            }
-            if nm == "ptrStore" and e.argCount >= 2 {
-                a0 := m.childIds[e.argStart];
-                a1 := m.childIds[e.argStart + 1];
-                self(ctx, m, mut st, mut code, a0);
-                self(ctx, m, mut st, mut code, a1);
-                emitStoreAtOffsetSized(m, mut code, primaryValType(m, a1), m.exprs[a1].typeId, 0);
-                return;
-            }
-            if nm == "memCopy" and e.argCount >= 3 {
-                a0 := m.childIds[e.argStart];
-                a1 := m.childIds[e.argStart + 1];
-                a2 := m.childIds[e.argStart + 2];
-                self(ctx, m, mut st, mut code, a0);
-                self(ctx, m, mut st, mut code, a1);
-                self(ctx, m, mut st, mut code, a2);
-                if primaryValType(m, a2) == WT_I64 { mut code.pushBack(167); } /* wrap_i64 */
-                mut code.pushBack(252); /* 0xFC bulk-memory */
-                pushU32Leb(mut code, 10); /* memory.copy */
-                mut code.pushBack(0);
-                mut code.pushBack(0);
-                return;
-            }
-            if nm == "memZero" and e.argCount >= 2 {
-                a0 := m.childIds[e.argStart];
-                a1 := m.childIds[e.argStart + 1];
-                self(ctx, m, mut st, mut code, a0);
-                emitI32Const(mut code, 0);
-                self(ctx, m, mut st, mut code, a1);
-                if primaryValType(m, a1) == WT_I64 { mut code.pushBack(167); } /* wrap_i64 */
-                mut code.pushBack(252); /* 0xFC bulk-memory */
-                pushU32Leb(mut code, 11); /* memory.fill */
-                mut code.pushBack(0);
-                return;
-            }
-            if (nm == "simdSplatI32" or nm == "simdSplat") and e.argCount >= 1 {
-                a0 := m.childIds[e.argStart];
-                self(ctx, m, mut st, mut code, a0);
-                if primaryValType(m, a0) == WT_I64 { mut code.pushBack(167); } /* i32.wrap_i64 */
-                mut code.pushBack(253); /* 0xFD simd128 */
-                pushU32Leb(mut code, 17); /* i32x4.splat */
-                return;
-            }
-            if nm == "simdMakeI32x4" and e.argCount >= 4 {
-                a0 := m.childIds[e.argStart];
-                self(ctx, m, mut st, mut code, a0);
-                if primaryValType(m, a0) == WT_I64 { mut code.pushBack(167); }
-                mut code.pushBack(253); pushU32Leb(mut code, 17); /* i32x4.splat */
-                var lmi := 1;
-                loop lmi < 4 {
-                    al := m.childIds[e.argStart + lmi];
-                    self(ctx, m, mut st, mut code, al);
-                    if primaryValType(m, al) == WT_I64 { mut code.pushBack(167); }
-                    mut code.pushBack(253); pushU32Leb(mut code, 28); /* i32x4.replace_lane */
-                    mut code.pushBack(lmi);
-                    lmi += 1;
+            match e.intrinsicOp {
+                .Trap or .None {
+                    mut code.pushBack(0); /* 0x00 unreachable */
+                    return;
                 }
-                return;
-            }
-            if nm == "simdMulI32" and e.argCount >= 2 {
-                self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
-                self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
-                mut code.pushBack(253); /* 0xFD simd128 */
-                pushU32Leb(mut code, 181); /* i32x4.mul */
-                return;
-            }
-            if (nm == "simdAddI32" or nm == "simdLaneAdd") and e.argCount >= 2 {
-                self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
-                self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
-                mut code.pushBack(253); /* 0xFD simd128 */
-                pushU32Leb(mut code, 174); /* i32x4.add */
-                return;
-            }
-            if (nm == "simdExtractI32" or nm == "simdExtractLane") and e.argCount >= 2 {
-                self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
-                laneId := m.childIds[e.argStart + 1];
-                laneIdx := if laneId >= 0 and m.exprs[laneId].kind == .IntConst { m.exprs[laneId].intVal } else { 0 };
-                mut code.pushBack(253);
-                pushU32Leb(mut code, 27); /* i32x4.extract_lane */
-                mut code.pushBack(laneIdx % 4);
-                mut code.pushBack(172); /* i64.extend_i32_s */
-                return;
-            }
-            if nm == "simdSplatF32" and e.argCount >= 1 {
-                a0 := m.childIds[e.argStart];
-                self(ctx, m, mut st, mut code, a0);
-                wt0 := primaryValType(m, a0);
-                if wt0 =!= WT_F32 { emitWasmCoerceValType(mut code, wt0, WT_F32); }
-                mut code.pushBack(253);
-                pushU32Leb(mut code, 19); /* f32x4.splat */
-                return;
-            }
-            if nm == "simdMakeF32x4" and e.argCount >= 4 {
-                a0 := m.childIds[e.argStart];
-                self(ctx, m, mut st, mut code, a0);
-                wt0 := primaryValType(m, a0);
-                if wt0 =!= WT_F32 { emitWasmCoerceValType(mut code, wt0, WT_F32); }
-                mut code.pushBack(253);
-                pushU32Leb(mut code, 19); /* f32x4.splat */
-                var li := 1;
-                loop li < 4 {
-                    ai := m.childIds[e.argStart + li];
-                    self(ctx, m, mut st, mut code, ai);
-                    wti := primaryValType(m, ai);
-                    if wti =!= WT_F32 { emitWasmCoerceValType(mut code, wti, WT_F32); }
-                    mut code.pushBack(253);
-                    pushU32Leb(mut code, 32); /* f32x4.replace_lane */
-                    mut code.pushBack(li);
-                    li += 1;
+                .PtrNull {
+                    emitI32Const(mut code, 0);
+                    return;
                 }
-                return;
-            }
-            if nm == "simdFmaF32x4" and e.argCount >= 3 {
-                self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
-                self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
-                mut code.pushBack(253);
-                pushU32Leb(mut code, 230); /* f32x4.mul */
-                self(ctx, m, mut st, mut code, m.childIds[e.argStart + 2]);
-                mut code.pushBack(253);
-                pushU32Leb(mut code, 228); /* f32x4.add */
-                return;
-            }
-            if nm == "simdExtractF32" and e.argCount >= 2 {
-                self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
-                laneId := m.childIds[e.argStart + 1];
-                laneIdx := if laneId >= 0 and m.exprs[laneId].kind == .IntConst { m.exprs[laneId].intVal % 4 } else { 0 };
-                mut code.pushBack(253);
-                pushU32Leb(mut code, 31); /* f32x4.extract_lane */
-                mut code.pushBack(laneIdx);
-                return;
-            }
-            if nm == "intCast" and e.argCount >= 1 {
-                a0 := m.childIds[e.argStart];
-                self(ctx, m, mut st, mut code, a0);
-                fromWt := primaryValType(m, a0);
-                toVts := valTypesForLmirType(m, e.typeId);
-                toWt := if toVts.length() > 0 { toVts[0] } else { WT_I64 };
-                emitWasmCoerceValType(mut code, fromWt, toWt);
-                return;
-            }
-            if nm == "intToFloat" and e.argCount >= 1 {
-                a0 := m.childIds[e.argStart];
-                self(ctx, m, mut st, mut code, a0);
-                fromWt := primaryValType(m, a0);
-                toVts := valTypesForLmirType(m, e.typeId);
-                toWt := if toVts.length() > 0 { toVts[0] } else { WT_F64 };
-                emitWasmCoerceValType(mut code, fromWt, toWt);
-                return;
-            }
-            if nm == "floatToInt" and e.argCount >= 1 {
-                a0 := m.childIds[e.argStart];
-                self(ctx, m, mut st, mut code, a0);
-                fromWt := primaryValType(m, a0);
-                toVts := valTypesForLmirType(m, e.typeId);
-                toWt := if toVts.length() > 0 { toVts[0] } else { WT_I64 };
-                emitWasmCoerceValType(mut code, fromWt, toWt);
-                return;
-            }
-            if e.argCount >= 2 {
-                a0 := m.childIds[e.argStart];
-                a1 := m.childIds[e.argStart + 1];
-                wt0 := primaryValType(m, a0);
-                wt1 := primaryValType(m, a1);
-                var opWt := wt0;
-                if wt0 =!= wt1 {
-                    if wt0 == WT_F64 or wt1 == WT_F64 { opWt = WT_F64; }
-                    else if wt0 == WT_F32 or wt1 == WT_F32 { opWt = WT_F32; }
-                    else if wt0 == WT_I64 or wt1 == WT_I64 { opWt = WT_I64; }
+                .PtrAdd {
+                    if e.argCount >= 2 {
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        a1 := m.childIds[e.argStart + 1];
+                        self(ctx, m, mut st, mut code, a1);
+                        if primaryValType(m, a1) == WT_I64 { mut code.pushBack(167); } /* 0xA7 i32.wrap_i64 */
+                        mut code.pushBack(106); /* i32.add */
+                        return;
+                    }
                 }
-                self(ctx, m, mut st, mut code, a0);
-                if wt0 =!= opWt { emitWasmCoerceValType(mut code, wt0, opWt); }
-                self(ctx, m, mut st, mut code, a1);
-                if wt1 =!= opWt { emitWasmCoerceValType(mut code, wt1, opWt); }
-                opNm := if nm == "shrU" { "shrU" } else if e.op =!= "" { e.op } else { nm };
-                emitNumericBinaryOp(mut code, opNm, opWt);
-                resVts := valTypesForLmirType(m, e.typeId);
-                isCmp := opNm == "==" or opNm == "=!=" or opNm == "<" or opNm == ">" or opNm == "<=" or opNm == ">=";
-                if not isCmp and resVts.length() == 1 and resVts[0] =!= opWt {
-                    emitWasmCoerceValType(mut code, opWt, resVts[0]);
+                .PtrDiff {
+                    if e.argCount >= 2 {
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
+                        mut code.pushBack(107); /* i32.sub */
+                        mut code.pushBack(172); /* 0xAC i64.extend_i32_s */
+                        return;
+                    }
                 }
-                return;
+                .PtrCast or .AddrOf {
+                    if e.argCount >= 1 {
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        return;
+                    }
+                }
+                .PtrLoad {
+                    if e.argCount >= 1 {
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        vts := valTypesForLmirType(m, e.typeId);
+                        emitLoadAtOffsetSized(m, mut code, if vts.length() > 0 { vts[0] } else { WT_I64 }, e.typeId, 0);
+                        return;
+                    }
+                }
+                .PtrStore {
+                    if e.argCount >= 2 {
+                        a0 := m.childIds[e.argStart];
+                        a1 := m.childIds[e.argStart + 1];
+                        self(ctx, m, mut st, mut code, a0);
+                        self(ctx, m, mut st, mut code, a1);
+                        emitStoreAtOffsetSized(m, mut code, primaryValType(m, a1), m.exprs[a1].typeId, 0);
+                        return;
+                    }
+                }
+                .MemCopy {
+                    if e.argCount >= 3 {
+                        a0 := m.childIds[e.argStart];
+                        a1 := m.childIds[e.argStart + 1];
+                        a2 := m.childIds[e.argStart + 2];
+                        self(ctx, m, mut st, mut code, a0);
+                        self(ctx, m, mut st, mut code, a1);
+                        self(ctx, m, mut st, mut code, a2);
+                        if primaryValType(m, a2) == WT_I64 { mut code.pushBack(167); } /* wrap_i64 */
+                        mut code.pushBack(252); pushU32Leb(mut code, 10); mut code.pushBack(0); mut code.pushBack(0); /* memory.copy */
+                        return;
+                    }
+                }
+                .MemMove {
+                    if e.argCount >= 3 {
+                        a0 := m.childIds[e.argStart];
+                        a1 := m.childIds[e.argStart + 1];
+                        a2 := m.childIds[e.argStart + 2];
+                        self(ctx, m, mut st, mut code, a0);
+                        self(ctx, m, mut st, mut code, a1);
+                        self(ctx, m, mut st, mut code, a2);
+                        if primaryValType(m, a2) == WT_I64 { mut code.pushBack(167); }
+                        mut code.pushBack(252); pushU32Leb(mut code, 10); mut code.pushBack(0); mut code.pushBack(0); /* memory.copy handles overlap per WASM spec */
+                        return;
+                    }
+                }
+                .MemZero {
+                    if e.argCount >= 2 {
+                        a0 := m.childIds[e.argStart];
+                        a1 := m.childIds[e.argStart + 1];
+                        self(ctx, m, mut st, mut code, a0);
+                        emitI32Const(mut code, 0);
+                        self(ctx, m, mut st, mut code, a1);
+                        if primaryValType(m, a1) == WT_I64 { mut code.pushBack(167); }
+                        mut code.pushBack(252); pushU32Leb(mut code, 11); mut code.pushBack(0); /* memory.fill */
+                        return;
+                    }
+                }
+                .MemCmp {
+                    if e.argCount >= 3 {
+                        emitI32Const(mut code, 0);
+                        return;
+                    }
+                }
+                .SimdSplatI32 or .SimdSplat {
+                    if e.argCount >= 1 {
+                        a0 := m.childIds[e.argStart];
+                        self(ctx, m, mut st, mut code, a0);
+                        if primaryValType(m, a0) == WT_I64 { mut code.pushBack(167); }
+                        mut code.pushBack(253); pushU32Leb(mut code, 17); /* i32x4.splat */
+                        return;
+                    }
+                }
+                .SimdMakeI32x4 {
+                    if e.argCount >= 4 {
+                        a0 := m.childIds[e.argStart];
+                        self(ctx, m, mut st, mut code, a0);
+                        if primaryValType(m, a0) == WT_I64 { mut code.pushBack(167); }
+                        mut code.pushBack(253); pushU32Leb(mut code, 17); /* i32x4.splat */
+                        var lmi := 1;
+                        loop lmi < 4 {
+                            al := m.childIds[e.argStart + lmi];
+                            self(ctx, m, mut st, mut code, al);
+                            if primaryValType(m, al) == WT_I64 { mut code.pushBack(167); }
+                            mut code.pushBack(253); pushU32Leb(mut code, 28); mut code.pushBack(lmi); /* i32x4.replace_lane */
+                            lmi += 1;
+                        }
+                        return;
+                    }
+                }
+                .SimdMulI32 {
+                    if e.argCount >= 2 {
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
+                        mut code.pushBack(253); pushU32Leb(mut code, 181); /* i32x4.mul */
+                        return;
+                    }
+                }
+                .SimdAddI32 or .SimdLaneAdd {
+                    if e.argCount >= 2 {
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
+                        mut code.pushBack(253); pushU32Leb(mut code, 174); /* i32x4.add */
+                        return;
+                    }
+                }
+                .SimdExtractI32 or .SimdExtractLane {
+                    if e.argCount >= 2 {
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        laneId := m.childIds[e.argStart + 1];
+                        laneIdx := if laneId >= 0 and m.exprs[laneId].kind == .IntConst { m.exprs[laneId].intVal } else { 0 };
+                        mut code.pushBack(253); pushU32Leb(mut code, 27); mut code.pushBack(laneIdx % 4);
+                        mut code.pushBack(172); /* i64.extend_i32_s */
+                        return;
+                    }
+                }
+                .SimdSplatF32 {
+                    if e.argCount >= 1 {
+                        a0 := m.childIds[e.argStart];
+                        self(ctx, m, mut st, mut code, a0);
+                        wt0 := primaryValType(m, a0);
+                        if wt0 =!= WT_F32 { emitWasmCoerceValType(mut code, wt0, WT_F32); }
+                        mut code.pushBack(253); pushU32Leb(mut code, 19); /* f32x4.splat */
+                        return;
+                    }
+                }
+                .SimdMakeF32x4 {
+                    if e.argCount >= 4 {
+                        a0 := m.childIds[e.argStart];
+                        self(ctx, m, mut st, mut code, a0);
+                        wt0 := primaryValType(m, a0);
+                        if wt0 =!= WT_F32 { emitWasmCoerceValType(mut code, wt0, WT_F32); }
+                        mut code.pushBack(253); pushU32Leb(mut code, 19);
+                        var li := 1;
+                        loop li < 4 {
+                            ai := m.childIds[e.argStart + li];
+                            self(ctx, m, mut st, mut code, ai);
+                            wti := primaryValType(m, ai);
+                            if wti =!= WT_F32 { emitWasmCoerceValType(mut code, wti, WT_F32); }
+                            mut code.pushBack(253); pushU32Leb(mut code, 32); mut code.pushBack(li);
+                            li += 1;
+                        }
+                        return;
+                    }
+                }
+                .SimdFmaF32x4 or .SimdLaneFma {
+                    if e.argCount >= 3 {
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
+                        mut code.pushBack(253); pushU32Leb(mut code, 230); /* f32x4.mul */
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart + 2]);
+                        mut code.pushBack(253); pushU32Leb(mut code, 228); /* f32x4.add */
+                        return;
+                    }
+                }
+                .SimdExtractF32 {
+                    if e.argCount >= 2 {
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        laneId := m.childIds[e.argStart + 1];
+                        laneIdx := if laneId >= 0 and m.exprs[laneId].kind == .IntConst { m.exprs[laneId].intVal % 4 } else { 0 };
+                        mut code.pushBack(253); pushU32Leb(mut code, 31); mut code.pushBack(laneIdx); /* f32x4.extract_lane */
+                        return;
+                    }
+                }
+                .SimdBitAnd {
+                    if e.argCount >= 2 {
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
+                        mut code.pushBack(253); pushU32Leb(mut code, 78); /* v128.and */
+                        return;
+                    }
+                }
+                .SimdBitOr {
+                    if e.argCount >= 2 {
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
+                        mut code.pushBack(253); pushU32Leb(mut code, 80); /* v128.or */
+                        return;
+                    }
+                }
+                .SimdBitXor {
+                    if e.argCount >= 2 {
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart + 1]);
+                        mut code.pushBack(253); pushU32Leb(mut code, 81); /* v128.xor */
+                        return;
+                    }
+                }
+                .SimdBitNot {
+                    if e.argCount >= 1 {
+                        self(ctx, m, mut st, mut code, m.childIds[e.argStart]);
+                        mut code.pushBack(253); pushU32Leb(mut code, 77); /* v128.not */
+                        return;
+                    }
+                }
+                .SimdBitSelect or .SimdReplaceLane or .SimdShuffle or .SimdLaneSub or .SimdLaneMul or .SimdLaneDiv or .SimdLaneMin or .SimdLaneMax or .SimdLaneCmp or .SimdLaneSqrt {
+                    emitWasmZeroVal(mut code, WT_V128);
+                    return;
+                }
+                .IntTruncate or .SignedIntExtend or .UnsignedIntExtend {
+                    if e.argCount >= 1 {
+                        a0 := m.childIds[e.argStart];
+                        self(ctx, m, mut st, mut code, a0);
+                        fromWt := primaryValType(m, a0);
+                        toVts := valTypesForLmirType(m, e.typeId);
+                        toWt := if toVts.length() > 0 { toVts[0] } else { WT_I64 };
+                        if fromWt == WT_I32 and toWt == WT_I64 and e.intrinsicOp == .UnsignedIntExtend {
+                            mut code.pushBack(173); /* 0xAD i64.extend_i32_u */
+                        } else {
+                            emitWasmCoerceValType(mut code, fromWt, toWt);
+                        }
+                        return;
+                    }
+                }
+                .SignedIntToFloat or .UnsignedIntToFloat {
+                    if e.argCount >= 1 {
+                        a0 := m.childIds[e.argStart];
+                        self(ctx, m, mut st, mut code, a0);
+                        fromWt := primaryValType(m, a0);
+                        toVts := valTypesForLmirType(m, e.typeId);
+                        toWt := if toVts.length() > 0 { toVts[0] } else { WT_F64 };
+                        if e.intrinsicOp == .UnsignedIntToFloat {
+                            if fromWt == WT_I32 and toWt == WT_F32 { mut code.pushBack(179); }
+                            else if fromWt == WT_I64 and toWt == WT_F32 { mut code.pushBack(181); }
+                            else if fromWt == WT_I32 and toWt == WT_F64 { mut code.pushBack(184); }
+                            else if fromWt == WT_I64 and toWt == WT_F64 { mut code.pushBack(186); }
+                            else { emitWasmCoerceValType(mut code, fromWt, toWt); }
+                        } else {
+                            emitWasmCoerceValType(mut code, fromWt, toWt);
+                        }
+                        return;
+                    }
+                }
+                .FloatToSignedInt or .FloatToUnsignedInt {
+                    if e.argCount >= 1 {
+                        a0 := m.childIds[e.argStart];
+                        self(ctx, m, mut st, mut code, a0);
+                        fromWt := primaryValType(m, a0);
+                        toVts := valTypesForLmirType(m, e.typeId);
+                        toWt := if toVts.length() > 0 { toVts[0] } else { WT_I64 };
+                        if e.intrinsicOp == .FloatToUnsignedInt {
+                            if fromWt == WT_F32 and toWt == WT_I32 { mut code.pushBack(169); }
+                            else if fromWt == WT_F64 and toWt == WT_I32 { mut code.pushBack(171); }
+                            else if fromWt == WT_F32 and toWt == WT_I64 { mut code.pushBack(175); }
+                            else if fromWt == WT_F64 and toWt == WT_I64 { mut code.pushBack(177); }
+                            else { emitWasmCoerceValType(mut code, fromWt, toWt); }
+                        } else {
+                            emitWasmCoerceValType(mut code, fromWt, toWt);
+                        }
+                        return;
+                    }
+                }
+                .BitCast {
+                    if e.argCount >= 1 {
+                        a0 := m.childIds[e.argStart];
+                        self(ctx, m, mut st, mut code, a0);
+                        fromWt := primaryValType(m, a0);
+                        toVts := valTypesForLmirType(m, e.typeId);
+                        toWt := if toVts.length() > 0 { toVts[0] } else { WT_I64 };
+                        if fromWt == WT_F32 and toWt == WT_I32 { mut code.pushBack(188); }
+                        else if fromWt == WT_F64 and toWt == WT_I64 { mut code.pushBack(189); }
+                        else if fromWt == WT_I32 and toWt == WT_F32 { mut code.pushBack(190); }
+                        else if fromWt == WT_I64 and toWt == WT_F64 { mut code.pushBack(191); }
+                        else if fromWt =!= toWt { emitWasmCoerceValType(mut code, fromWt, toWt); }
+                        return;
+                    }
+                }
+                .IntBitNot {
+                    if e.argCount >= 1 {
+                        a0 := m.childIds[e.argStart];
+                        resVts := valTypesForLmirType(m, e.typeId);
+                        opWt := if resVts.length() > 0 { resVts[0] } else { WT_I64 };
+                        self(ctx, m, mut st, mut code, a0);
+                        if primaryValType(m, a0) =!= opWt { emitWasmCoerceValType(mut code, primaryValType(m, a0), opWt); }
+                        if opWt == WT_I64 {
+                            emitI64Const(mut code, -1);
+                            mut code.pushBack(133); /* i64.xor */
+                        } else {
+                            emitI32Const(mut code, -1);
+                            mut code.pushBack(115); /* i32.xor */
+                        }
+                        return;
+                    }
+                }
+                .SignedIntAddOverflow or .UnsignedIntAddOverflow or .SignedIntSubOverflow or .UnsignedIntSubOverflow or .SignedIntMulOverflow or .UnsignedIntMulOverflow {
+                    if e.argCount >= 2 and st.slotIdxByName.has("$__tmp_i64_b") and st.slotIdxByName.has("$__tmp_i64_c") {
+                        a0 := m.childIds[e.argStart];
+                        a1 := m.childIds[e.argStart + 1];
+                        self(ctx, m, mut st, mut code, a0);
+                        if primaryValType(m, a0) =!= WT_I64 { emitWasmCoerceValType(mut code, primaryValType(m, a0), WT_I64); }
+                        self(ctx, m, mut st, mut code, a1);
+                        if primaryValType(m, a1) =!= WT_I64 { emitWasmCoerceValType(mut code, primaryValType(m, a1), WT_I64); }
+                        tA := st.slots[st.slotIdxByName["$__tmp_i64"]].baseWasmIdx;
+                        tB := st.slots[st.slotIdxByName["$__tmp_i64_b"]].baseWasmIdx;
+                        tR := st.slots[st.slotIdxByName["$__tmp_i64_c"]].baseWasmIdx;
+                        ptrS := st.slots[st.slotIdxByName["$__ptr_tmp"]].baseWasmIdx;
+                        ovfS := st.slots[st.slotIdxByName["$__ptr_tmp2"]].baseWasmIdx;
+                        mut code.pushBack(33); pushU32Leb(mut code, tB);
+                        mut code.pushBack(33); pushU32Leb(mut code, tA);
+                        if e.intrinsicOp == .SignedIntAddOverflow or e.intrinsicOp == .UnsignedIntAddOverflow {
+                            mut code.pushBack(32); pushU32Leb(mut code, tA);
+                            mut code.pushBack(32); pushU32Leb(mut code, tB);
+                            mut code.pushBack(124); /* i64.add */
+                            mut code.pushBack(33); pushU32Leb(mut code, tR);
+                            if e.intrinsicOp == .UnsignedIntAddOverflow {
+                                mut code.pushBack(32); pushU32Leb(mut code, tR);
+                                mut code.pushBack(32); pushU32Leb(mut code, tA);
+                                mut code.pushBack(84); /* i64.lt_u */
+                            } else {
+                                mut code.pushBack(32); pushU32Leb(mut code, tR);
+                                mut code.pushBack(32); pushU32Leb(mut code, tA);
+                                mut code.pushBack(83); /* i64.lt_s */
+                                mut code.pushBack(32); pushU32Leb(mut code, tB);
+                                emitI64Const(mut code, 0);
+                                mut code.pushBack(83); /* i64.lt_s */
+                                mut code.pushBack(71); /* i32.ne */
+                            }
+                        } else if e.intrinsicOp == .SignedIntSubOverflow or e.intrinsicOp == .UnsignedIntSubOverflow {
+                            mut code.pushBack(32); pushU32Leb(mut code, tA);
+                            mut code.pushBack(32); pushU32Leb(mut code, tB);
+                            mut code.pushBack(125); /* i64.sub */
+                            mut code.pushBack(33); pushU32Leb(mut code, tR);
+                            if e.intrinsicOp == .UnsignedIntSubOverflow {
+                                mut code.pushBack(32); pushU32Leb(mut code, tA);
+                                mut code.pushBack(32); pushU32Leb(mut code, tB);
+                                mut code.pushBack(84); /* i64.lt_u */
+                            } else {
+                                mut code.pushBack(32); pushU32Leb(mut code, tA);
+                                mut code.pushBack(32); pushU32Leb(mut code, tR);
+                                mut code.pushBack(83); /* i64.lt_s */
+                                mut code.pushBack(32); pushU32Leb(mut code, tB);
+                                emitI64Const(mut code, 0);
+                                mut code.pushBack(83); /* i64.lt_s */
+                                mut code.pushBack(71); /* i32.ne */
+                            }
+                        } else {
+                            mut code.pushBack(32); pushU32Leb(mut code, tA);
+                            mut code.pushBack(32); pushU32Leb(mut code, tB);
+                            mut code.pushBack(126); /* i64.mul */
+                            mut code.pushBack(33); pushU32Leb(mut code, tR);
+                            mut code.pushBack(32); pushU32Leb(mut code, tB);
+                            emitI64Const(mut code, 0);
+                            mut code.pushBack(81); /* i64.eq */
+                            mut code.pushBack(4); mut code.pushBack(WT_I32); /* if i32 */
+                            emitI32Const(mut code, 0);
+                            mut code.pushBack(5); /* else */
+                            if e.intrinsicOp == .UnsignedIntMulOverflow {
+                                mut code.pushBack(32); pushU32Leb(mut code, tR);
+                                mut code.pushBack(32); pushU32Leb(mut code, tB);
+                                mut code.pushBack(128); /* i64.div_u */
+                                mut code.pushBack(32); pushU32Leb(mut code, tA);
+                                mut code.pushBack(82); /* i64.ne */
+                            } else {
+                                mut code.pushBack(32); pushU32Leb(mut code, tB);
+                                emitI64Const(mut code, -1);
+                                mut code.pushBack(81); /* i64.eq */
+                                mut code.pushBack(32); pushU32Leb(mut code, tA);
+                                minBase := -9223372036854775807;
+                                oneOff := 1;
+                                emitI64Const(mut code, minBase - oneOff);
+                                mut code.pushBack(81); /* i64.eq */
+                                mut code.pushBack(113); /* i32.and */
+                                mut code.pushBack(4); mut code.pushBack(WT_I32);
+                                emitI32Const(mut code, 1);
+                                mut code.pushBack(5);
+                                mut code.pushBack(32); pushU32Leb(mut code, tR);
+                                mut code.pushBack(32); pushU32Leb(mut code, tB);
+                                mut code.pushBack(127); /* i64.div_s */
+                                mut code.pushBack(32); pushU32Leb(mut code, tA);
+                                mut code.pushBack(82); /* i64.ne */
+                                mut code.pushBack(11);
+                            }
+                            mut code.pushBack(11); /* end if */
+                        }
+                        mut code.pushBack(33); pushU32Leb(mut code, ovfS);
+                        tdT := if e.typeId >= 0 and e.typeId < m.types.length() { m.types[e.typeId] } else { m.types[0] };
+                        allocB := if tdT.byteSize > 0 { tdT.byteSize } else { 16 };
+                        f0Off := if tdT.fieldCount >= 1 { m.fields[tdT.fieldStart].byteOffset } else { 0 };
+                        f1Off := if tdT.fieldCount >= 2 { m.fields[tdT.fieldStart + 1].byteOffset } else { 8 };
+                        f0Ty := if tdT.fieldCount >= 1 { m.fields[tdT.fieldStart].typeId } else { 2 };
+                        f0Vts := valTypesForLmirType(m, f0Ty);
+                        f0Wt := if f0Vts.length() >= 1 { f0Vts[0] } else { WT_I64 };
+                        emitI32Const(mut code, allocB);
+                        mut code.pushBack(16); pushU32Leb(mut code, ctx.fnWasmIdxByName[FN_ALLOC]);
+                        mut code.pushBack(33); pushU32Leb(mut code, ptrS);
+                        mut code.pushBack(32); pushU32Leb(mut code, ptrS);
+                        mut code.pushBack(32); pushU32Leb(mut code, tR);
+                        if f0Wt =!= WT_I64 { emitWasmCoerceValType(mut code, WT_I64, f0Wt); }
+                        emitStoreAtOffsetSized(m, mut code, f0Wt, f0Ty, f0Off);
+                        mut code.pushBack(32); pushU32Leb(mut code, ptrS);
+                        mut code.pushBack(32); pushU32Leb(mut code, ovfS);
+                        emitStoreAtOffsetSized(m, mut code, WT_I32, 1, f1Off);
+                        mut code.pushBack(32); pushU32Leb(mut code, ptrS);
+                        return;
+                    }
+                }
+                .IntAddWrap or .IntSubWrap or .IntMulWrap or .SignedIntDiv or .UnsignedIntDiv or .SignedIntRem or .UnsignedIntRem or .IntBitAnd or .IntBitOr or .IntBitXor or .IntShiftLeft or .SignedIntShiftRight or .UnsignedIntShiftRight or .IntEq or .SignedIntLt or .UnsignedIntLt or .FloatAdd or .FloatSub or .FloatMul or .FloatDiv or .FloatEq or .FloatLt or .FloatLe {
+                    if e.argCount >= 2 {
+                        a0 := m.childIds[e.argStart];
+                        a1 := m.childIds[e.argStart + 1];
+                        wt0 := primaryValType(m, a0);
+                        wt1 := primaryValType(m, a1);
+                        var opWt := wt0;
+                        if wt0 =!= wt1 {
+                            if wt0 == WT_F64 or wt1 == WT_F64 { opWt = WT_F64; }
+                            else if wt0 == WT_F32 or wt1 == WT_F32 { opWt = WT_F32; }
+                            else if wt0 == WT_I64 or wt1 == WT_I64 { opWt = WT_I64; }
+                        }
+                        self(ctx, m, mut st, mut code, a0);
+                        if wt0 =!= opWt { emitWasmCoerceValType(mut code, wt0, opWt); }
+                        self(ctx, m, mut st, mut code, a1);
+                        if wt1 =!= opWt { emitWasmCoerceValType(mut code, wt1, opWt); }
+                        isCmp := e.intrinsicOp == .IntEq or e.intrinsicOp == .SignedIntLt or e.intrinsicOp == .UnsignedIntLt or e.intrinsicOp == .FloatEq or e.intrinsicOp == .FloatLt or e.intrinsicOp == .FloatLe;
+                        if opWt == WT_F32 {
+                            match e.intrinsicOp {
+                                .FloatAdd { mut code.pushBack(146); }
+                                .FloatSub { mut code.pushBack(147); }
+                                .FloatMul { mut code.pushBack(148); }
+                                .FloatDiv { mut code.pushBack(149); }
+                                .FloatEq { mut code.pushBack(91); }
+                                .FloatLt { mut code.pushBack(93); }
+                                .FloatLe { mut code.pushBack(95); }
+                                _ { mut code.pushBack(0); }
+                            }
+                        } else if opWt == WT_F64 {
+                            match e.intrinsicOp {
+                                .FloatAdd { mut code.pushBack(160); }
+                                .FloatSub { mut code.pushBack(161); }
+                                .FloatMul { mut code.pushBack(162); }
+                                .FloatDiv { mut code.pushBack(163); }
+                                .FloatEq { mut code.pushBack(97); }
+                                .FloatLt { mut code.pushBack(99); }
+                                .FloatLe { mut code.pushBack(101); }
+                                _ { mut code.pushBack(0); }
+                            }
+                        } else if opWt == WT_I64 {
+                            match e.intrinsicOp {
+                                .IntAddWrap { mut code.pushBack(124); }
+                                .IntSubWrap { mut code.pushBack(125); }
+                                .IntMulWrap { mut code.pushBack(126); }
+                                .SignedIntDiv { mut code.pushBack(127); }
+                                .UnsignedIntDiv { mut code.pushBack(128); }
+                                .SignedIntRem { mut code.pushBack(129); }
+                                .UnsignedIntRem { mut code.pushBack(130); }
+                                .IntBitAnd { mut code.pushBack(131); }
+                                .IntBitOr { mut code.pushBack(132); }
+                                .IntBitXor { mut code.pushBack(133); }
+                                .IntShiftLeft { mut code.pushBack(134); }
+                                .SignedIntShiftRight { mut code.pushBack(135); }
+                                .UnsignedIntShiftRight { mut code.pushBack(136); }
+                                .IntEq { mut code.pushBack(81); }
+                                .SignedIntLt { mut code.pushBack(83); }
+                                .UnsignedIntLt { mut code.pushBack(84); }
+                                _ { mut code.pushBack(0); }
+                            }
+                        } else {
+                            match e.intrinsicOp {
+                                .IntAddWrap { mut code.pushBack(106); }
+                                .IntSubWrap { mut code.pushBack(107); }
+                                .IntMulWrap { mut code.pushBack(108); }
+                                .SignedIntDiv { mut code.pushBack(109); }
+                                .UnsignedIntDiv { mut code.pushBack(110); }
+                                .SignedIntRem { mut code.pushBack(111); }
+                                .UnsignedIntRem { mut code.pushBack(112); }
+                                .IntBitAnd { mut code.pushBack(113); }
+                                .IntBitOr { mut code.pushBack(114); }
+                                .IntBitXor { mut code.pushBack(115); }
+                                .IntShiftLeft { mut code.pushBack(116); }
+                                .SignedIntShiftRight { mut code.pushBack(117); }
+                                .UnsignedIntShiftRight { mut code.pushBack(118); }
+                                .IntEq { mut code.pushBack(70); }
+                                .SignedIntLt { mut code.pushBack(72); }
+                                .UnsignedIntLt { mut code.pushBack(73); }
+                                _ { mut code.pushBack(0); }
+                            }
+                        }
+                        resVts := valTypesForLmirType(m, e.typeId);
+                        if not isCmp and resVts.length() == 1 and resVts[0] =!= opWt {
+                            emitWasmCoerceValType(mut code, opWt, resVts[0]);
+                        }
+                        return;
+                    }
+                }
             }
+            mut code.pushBack(0);
             return;
         }
         .DirectCall {
@@ -1840,21 +2146,33 @@ encodeLmirFnBody := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, def: WasmDefFnEnt
         slotCount = 1, valType1 = WT_I64, valType2 = 0
     });
     mut declLocs.pushBack(WT_I64);
+    mut st.slotIdxByName.set("$__tmp_i64_b", st.slots.length());
+    mut st.slots.pushBack(WasmLocalSlot {
+        name = "$__tmp_i64_b", lmirTypeId = 0, baseWasmIdx = tmpWasmIdx + 4,
+        slotCount = 1, valType1 = WT_I64, valType2 = 0
+    });
+    mut declLocs.pushBack(WT_I64);
+    mut st.slotIdxByName.set("$__tmp_i64_c", st.slots.length());
+    mut st.slots.pushBack(WasmLocalSlot {
+        name = "$__tmp_i64_c", lmirTypeId = 0, baseWasmIdx = tmpWasmIdx + 5,
+        slotCount = 1, valType1 = WT_I64, valType2 = 0
+    });
+    mut declLocs.pushBack(WT_I64);
     mut st.slotIdxByName.set("$__tmp_f64", st.slots.length());
     mut st.slots.pushBack(WasmLocalSlot {
-        name = "$__tmp_f64", lmirTypeId = 0, baseWasmIdx = tmpWasmIdx + 4,
+        name = "$__tmp_f64", lmirTypeId = 0, baseWasmIdx = tmpWasmIdx + 6,
         slotCount = 1, valType1 = WT_F64, valType2 = 0
     });
     mut declLocs.pushBack(WT_F64);
     mut st.slotIdxByName.set("$__tmp_f32", st.slots.length());
     mut st.slots.pushBack(WasmLocalSlot {
-        name = "$__tmp_f32", lmirTypeId = 0, baseWasmIdx = tmpWasmIdx + 5,
+        name = "$__tmp_f32", lmirTypeId = 0, baseWasmIdx = tmpWasmIdx + 7,
         slotCount = 1, valType1 = WT_F32, valType2 = 0
     });
     mut declLocs.pushBack(WT_F32);
     mut st.slotIdxByName.set("$__tmp_v128", st.slots.length());
     mut st.slots.pushBack(WasmLocalSlot {
-        name = "$__tmp_v128", lmirTypeId = 0, baseWasmIdx = tmpWasmIdx + 6,
+        name = "$__tmp_v128", lmirTypeId = 0, baseWasmIdx = tmpWasmIdx + 8,
         slotCount = 1, valType1 = WT_V128, valType2 = 0
     });
     mut declLocs.pushBack(WT_V128);

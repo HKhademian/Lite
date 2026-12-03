@@ -105,6 +105,17 @@ pub LvmOpKind := enum {
     CastToFloat;
     CastToInt;
     CastToBool;
+    BitAnd;
+    BitOr;
+    BitXor;
+    BitNot;
+    Shl;
+    ShrS;
+    ShrU;
+    DivU;
+    RemU;
+    LtU;
+    OverflowOp;
     SimdOp;
     Nop;
     Halt;
@@ -155,6 +166,17 @@ pub LvmOpKind.name := fn(k: Self): String {
         .CastToFloat { res = "CastToFloat"; }
         .CastToInt { res = "CastToInt"; }
         .CastToBool { res = "CastToBool"; }
+        .BitAnd { res = "BitAnd"; }
+        .BitOr { res = "BitOr"; }
+        .BitXor { res = "BitXor"; }
+        .BitNot { res = "BitNot"; }
+        .Shl { res = "Shl"; }
+        .ShrS { res = "ShrS"; }
+        .ShrU { res = "ShrU"; }
+        .DivU { res = "DivU"; }
+        .RemU { res = "RemU"; }
+        .LtU { res = "LtU"; }
+        .OverflowOp { res = "OverflowOp"; }
         .SimdOp { res = "SimdOp"; }
         .Nop { res = "Nop"; }
         .Halt { res = "Halt"; }
@@ -411,38 +433,181 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
             emitBinaryOpCode(mut ops, e.op, "");
         }
         .IntrinsicCall {
-            nm := e.strVal;
-            if nm == "trap" or nm == "unreachable" {
-                mut op := makeOp(.Panic);
-                op.strArg = "trap";
-                mut ops.pushBack(op);
-                mut ops.pushBack(makeOp(.PushUnit));
-            } else if nm == "ptrNull" {
-                mut ops.pushBack(makeOp(.PushInt));
-            } else if nm == "intCast" and e.argCount >= 1 {
-                self(m, fCtx, mut ops, m.childIds[e.argStart]);
-            } else if nm == "intToFloat" and e.argCount >= 1 {
-                self(m, fCtx, mut ops, m.childIds[e.argStart]);
-                mut ops.pushBack(makeOp(.CastToFloat));
-            } else if nm == "floatToInt" and e.argCount >= 1 {
-                self(m, fCtx, mut ops, m.childIds[e.argStart]);
-                mut ops.pushBack(makeOp(.CastToInt));
-            } else if nm == "simdSplatF32" or nm == "simdSplatI32" or nm == "simdSplat" or nm == "simdMakeF32x4" or nm == "simdMakeI32x4" or nm == "simdFmaF32x4" or nm == "simdMulI32" or nm == "simdExtractF32" or nm == "simdExtractI32" or nm == "simdExtractLane" {
-                var si := 0;
-                loop si < e.argCount {
-                    self(m, fCtx, mut ops, m.childIds[e.argStart + si]);
-                    si += 1;
+            match e.intrinsicOp {
+                .Trap or .None {
+                    mut op := makeOp(.Panic);
+                    op.strArg = if e.intrinsicOp == .Trap { "trap" } else { "unknown intrinsic None" };
+                    mut ops.pushBack(op);
+                    mut ops.pushBack(makeOp(.PushUnit));
                 }
-                mut op := makeOp(.SimdOp);
-                op.strArg = nm;
-                op.intArg = e.argCount;
-                mut ops.pushBack(op);
-            } else if e.argCount >= 2 {
-                self(m, fCtx, mut ops, m.childIds[e.argStart]);
-                self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
-                emitBinaryOpCode(mut ops, e.op, nm);
-            } else {
-                mut ops.pushBack(makeOp(.PushUnit));
+                .PtrNull {
+                    mut ops.pushBack(makeOp(.PushInt));
+                }
+                .PtrAdd or .PtrDiff {
+                    if e.argCount >= 2 {
+                        self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                        self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                        mut ops.pushBack(makeOp(if e.intrinsicOp == .PtrAdd { .Add } else { .Sub }));
+                    } else { mut ops.pushBack(makeOp(.PushInt)); }
+                }
+                .PtrCast or .AddrOf or .PtrLoad or .IntTruncate or .SignedIntExtend or .UnsignedIntExtend or .BitCast {
+                    if e.argCount >= 1 {
+                        self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                    } else { mut ops.pushBack(makeOp(.PushInt)); }
+                }
+                .PtrStore {
+                    if e.argCount >= 2 {
+                        self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                        mut ops.pushBack(makeOp(.Pop));
+                        self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                        mut ops.pushBack(makeOp(.Pop));
+                    }
+                    mut ops.pushBack(makeOp(.PushUnit));
+                }
+                .MemCopy or .MemMove {
+                    if e.argCount >= 3 {
+                        self(m, fCtx, mut ops, m.childIds[e.argStart]); mut ops.pushBack(makeOp(.Pop));
+                        self(m, fCtx, mut ops, m.childIds[e.argStart + 1]); mut ops.pushBack(makeOp(.Pop));
+                        self(m, fCtx, mut ops, m.childIds[e.argStart + 2]); mut ops.pushBack(makeOp(.Pop));
+                    }
+                    mut ops.pushBack(makeOp(.PushUnit));
+                }
+                .MemZero {
+                    if e.argCount >= 2 {
+                        self(m, fCtx, mut ops, m.childIds[e.argStart]); mut ops.pushBack(makeOp(.Pop));
+                        self(m, fCtx, mut ops, m.childIds[e.argStart + 1]); mut ops.pushBack(makeOp(.Pop));
+                    }
+                    mut ops.pushBack(makeOp(.PushUnit));
+                }
+                .MemCmp {
+                    if e.argCount >= 3 {
+                        self(m, fCtx, mut ops, m.childIds[e.argStart]); mut ops.pushBack(makeOp(.Pop));
+                        self(m, fCtx, mut ops, m.childIds[e.argStart + 1]); mut ops.pushBack(makeOp(.Pop));
+                        self(m, fCtx, mut ops, m.childIds[e.argStart + 2]); mut ops.pushBack(makeOp(.Pop));
+                    }
+                    mut ops.pushBack(makeOp(.PushInt));
+                }
+                .SignedIntToFloat or .UnsignedIntToFloat {
+                    if e.argCount >= 1 {
+                        self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                        mut ops.pushBack(makeOp(.CastToFloat));
+                    } else { mut ops.pushBack(makeOp(.PushFloat)); }
+                }
+                .FloatToSignedInt or .FloatToUnsignedInt {
+                    if e.argCount >= 1 {
+                        self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                        mut ops.pushBack(makeOp(.CastToInt));
+                    } else { mut ops.pushBack(makeOp(.PushInt)); }
+                }
+                .IntBitNot {
+                    if e.argCount >= 1 {
+                        self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                        mut ops.pushBack(makeOp(.BitNot));
+                    } else { mut ops.pushBack(makeOp(.PushInt)); }
+                }
+                .IntAddWrap or .FloatAdd {
+                    self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                    self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                    mut ops.pushBack(makeOp(.Add));
+                }
+                .IntSubWrap or .FloatSub {
+                    self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                    self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                    mut ops.pushBack(makeOp(.Sub));
+                }
+                .IntMulWrap or .FloatMul {
+                    self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                    self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                    mut ops.pushBack(makeOp(.Mul));
+                }
+                .SignedIntDiv or .FloatDiv {
+                    self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                    self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                    mut ops.pushBack(makeOp(.Div));
+                }
+                .UnsignedIntDiv {
+                    self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                    self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                    mut ops.pushBack(makeOp(.DivU));
+                }
+                .SignedIntRem {
+                    self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                    self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                    mut ops.pushBack(makeOp(.Rem));
+                }
+                .UnsignedIntRem {
+                    self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                    self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                    mut ops.pushBack(makeOp(.RemU));
+                }
+                .IntBitAnd {
+                    self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                    self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                    mut ops.pushBack(makeOp(.BitAnd));
+                }
+                .IntBitOr {
+                    self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                    self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                    mut ops.pushBack(makeOp(.BitOr));
+                }
+                .IntBitXor {
+                    self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                    self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                    mut ops.pushBack(makeOp(.BitXor));
+                }
+                .IntShiftLeft {
+                    self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                    self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                    mut ops.pushBack(makeOp(.Shl));
+                }
+                .SignedIntShiftRight {
+                    self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                    self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                    mut ops.pushBack(makeOp(.ShrS));
+                }
+                .UnsignedIntShiftRight {
+                    self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                    self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                    mut ops.pushBack(makeOp(.ShrU));
+                }
+                .IntEq or .FloatEq {
+                    self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                    self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                    mut ops.pushBack(makeOp(.Eq));
+                }
+                .SignedIntLt or .FloatLt {
+                    self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                    self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                    mut ops.pushBack(makeOp(.Lt));
+                }
+                .UnsignedIntLt {
+                    self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                    self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                    mut ops.pushBack(makeOp(.LtU));
+                }
+                .FloatLe {
+                    self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                    self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                    mut ops.pushBack(makeOp(.Le));
+                }
+                .SignedIntAddOverflow or .UnsignedIntAddOverflow or .SignedIntSubOverflow or .UnsignedIntSubOverflow or .SignedIntMulOverflow or .UnsignedIntMulOverflow {
+                    self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                    self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                    mut op := makeOp(.OverflowOp);
+                    op.strArg = e.intrinsicOp.name();
+                    mut ops.pushBack(op);
+                }
+                .SimdSplatF32 or .SimdSplatI32 or .SimdSplat or .SimdMakeF32x4 or .SimdMakeI32x4 or .SimdFmaF32x4 or .SimdMulI32 or .SimdAddI32 or .SimdLaneAdd or .SimdExtractF32 or .SimdExtractI32 or .SimdExtractLane or .SimdBitAnd or .SimdBitOr or .SimdBitXor or .SimdBitNot or .SimdBitSelect or .SimdReplaceLane or .SimdShuffle or .SimdLaneSub or .SimdLaneMul or .SimdLaneDiv or .SimdLaneMin or .SimdLaneMax or .SimdLaneCmp or .SimdLaneSqrt or .SimdLaneFma {
+                    var si := 0;
+                    loop si < e.argCount {
+                        self(m, fCtx, mut ops, m.childIds[e.argStart + si]);
+                        si += 1;
+                    }
+                    mut op := makeOp(.SimdOp);
+                    op.strArg = e.intrinsicOp.name();
+                    op.intArg = e.argCount;
+                    mut ops.pushBack(op);
+                }
             }
         }
         .DirectCall {
@@ -2002,6 +2167,185 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
             v := popStack(mut vm);
             b := if v.kind == .Bool { v.boolVal } else { asNumInt(v) =!= 0 };
             mut vm.stack.pushBack(valBool(b));
+            vm.pc += 1;
+        }
+        .BitAnd {
+            b := asNumInt(popStack(mut vm));
+            a := asNumInt(popStack(mut vm));
+            mut vm.stack.pushBack(valInt(a.bitAnd(b)));
+            vm.pc += 1;
+        }
+        .BitOr {
+            b := asNumInt(popStack(mut vm));
+            a := asNumInt(popStack(mut vm));
+            mut vm.stack.pushBack(valInt(a.bitOr(b)));
+            vm.pc += 1;
+        }
+        .BitXor {
+            b := asNumInt(popStack(mut vm));
+            a := asNumInt(popStack(mut vm));
+            mut vm.stack.pushBack(valInt(a.bitXor(b)));
+            vm.pc += 1;
+        }
+        .BitNot {
+            a := asNumInt(popStack(mut vm));
+            mut vm.stack.pushBack(valInt(a.bitNot()));
+            vm.pc += 1;
+        }
+        .Shl {
+            s := asNumInt(popStack(mut vm)).bitAnd(63);
+            a := asNumInt(popStack(mut vm));
+            mut vm.stack.pushBack(valInt(a.shiftLeft(s)));
+            vm.pc += 1;
+        }
+        .ShrS {
+            s := asNumInt(popStack(mut vm)).bitAnd(63);
+            a := asNumInt(popStack(mut vm));
+            mut vm.stack.pushBack(valInt(a.shiftRight(s)));
+            vm.pc += 1;
+        }
+        .ShrU {
+            s := asNumInt(popStack(mut vm)).bitAnd(63);
+            a := asNumInt(popStack(mut vm));
+            var r := a;
+            if s > 0 {
+                if a >= 0 {
+                    r = a.shiftRight(s);
+                } else {
+                    step1 := (a.bitAnd(9223372036854775807).shiftRight(1)).bitOr(4611686018427387904);
+                    r = if s > 1 { step1.shiftRight(s - 1) } else { step1 };
+                }
+            }
+            mut vm.stack.pushBack(valInt(r));
+            vm.pc += 1;
+        }
+        .LtU {
+            b := asNumInt(popStack(mut vm));
+            a := asNumInt(popStack(mut vm));
+            resLt := if (a >= 0) == (b >= 0) { a < b } else { a >= 0 };
+            mut vm.stack.pushBack(valBool(resLt));
+            vm.pc += 1;
+        }
+        .DivU {
+            b := asNumInt(popStack(mut vm));
+            a := asNumInt(popStack(mut vm));
+            if b == 0 {
+                vm.panicking = true;
+                vm.error = "division by zero";
+                vm.halted = true;
+                return false;
+            }
+            if a >= 0 and b > 0 {
+                mut vm.stack.pushBack(valInt(a / b));
+            } else {
+                var q := 0;
+                var rem := 0;
+                var bit := 63;
+                loop bit >= 0 {
+                    rem = rem.shiftLeft(1);
+                    aBit := if bit == 0 { a.bitAnd(1) } else {
+                        if a >= 0 { a.shiftRight(bit).bitAnd(1) }
+                        else { ((a.bitAnd(9223372036854775807).shiftRight(1)).bitOr(4611686018427387904)).shiftRight(bit - 1).bitAnd(1) }
+                    };
+                    rem = rem.bitOr(aBit);
+                    remLtB := if (rem >= 0) == (b >= 0) { rem < b } else { rem >= 0 };
+                    if not remLtB {
+                        rem = rem.wrappingSub(b);
+                        q = q.bitOr((1).shiftLeft(bit));
+                    }
+                    bit -= 1;
+                }
+                mut vm.stack.pushBack(valInt(q));
+            }
+            vm.pc += 1;
+        }
+        .RemU {
+            b := asNumInt(popStack(mut vm));
+            a := asNumInt(popStack(mut vm));
+            if b == 0 {
+                vm.panicking = true;
+                vm.error = "modulo by zero";
+                vm.halted = true;
+                return false;
+            }
+            if a >= 0 and b > 0 {
+                mut vm.stack.pushBack(valInt(a % b));
+            } else {
+                var rem := 0;
+                var bit := 63;
+                loop bit >= 0 {
+                    rem = rem.shiftLeft(1);
+                    aBit := if bit == 0 { a.bitAnd(1) } else {
+                        if a >= 0 { a.shiftRight(bit).bitAnd(1) }
+                        else { ((a.bitAnd(9223372036854775807).shiftRight(1)).bitOr(4611686018427387904)).shiftRight(bit - 1).bitAnd(1) }
+                    };
+                    rem = rem.bitOr(aBit);
+                    remLtB := if (rem >= 0) == (b >= 0) { rem < b } else { rem >= 0 };
+                    if not remLtB { rem = rem.wrappingSub(b); }
+                    bit -= 1;
+                }
+                mut vm.stack.pushBack(valInt(rem));
+            }
+            vm.pc += 1;
+        }
+        .OverflowOp {
+            b := asNumInt(popStack(mut vm));
+            a := asNumInt(popStack(mut vm));
+            minBase := -9223372036854775807;
+            oneOff := 1;
+            minI64 := minBase - oneOff;
+            maxI64 := 9223372036854775807;
+            var resVal := 0;
+            var ovf := false;
+            if op.strArg == "signedIntAddOverflow" {
+                resVal = a.wrappingAdd(b);
+                ovf = (b > 0 and a > maxI64 - b) or (b < 0 and a < minI64 - b);
+            } else if op.strArg == "unsignedIntAddOverflow" {
+                resVal = a.wrappingAdd(b);
+                ovf = if (resVal >= 0) == (a >= 0) { resVal < a } else { resVal >= 0 };
+            } else if op.strArg == "signedIntSubOverflow" {
+                resVal = a.wrappingSub(b);
+                ovf = (b < 0 and a > maxI64 + b) or (b > 0 and a < minI64 + b);
+            } else if op.strArg == "unsignedIntSubOverflow" {
+                resVal = a.wrappingSub(b);
+                ovf = if (a >= 0) == (b >= 0) { a < b } else { a >= 0 };
+            } else if op.strArg == "signedIntMulOverflow" {
+                resVal = a.wrappingMul(b);
+                if b =!= 0 {
+                    if (a == -1 and b == minI64) or (b == -1 and a == minI64) { ovf = true; }
+                    else { ovf = (resVal / b) =!= a; }
+                }
+            } else {
+                resVal = a.wrappingMul(b);
+                if a =!= 0 and b =!= 0 {
+                    var q := 0;
+                    if resVal >= 0 and b > 0 { q = resVal / b; }
+                    else {
+                        var rem := 0;
+                        var bit := 63;
+                        loop bit >= 0 {
+                            rem = rem.shiftLeft(1);
+                            aBit := if bit == 0 { resVal.bitAnd(1) } else {
+                                if resVal >= 0 { resVal.shiftRight(bit).bitAnd(1) }
+                                else { ((resVal.bitAnd(maxI64).shiftRight(1)).bitOr(4611686018427387904)).shiftRight(bit - 1).bitAnd(1) }
+                            };
+                            rem = rem.bitOr(aBit);
+                            remLtB := if (rem >= 0) == (b >= 0) { rem < b } else { rem >= 0 };
+                            if not remLtB { rem = rem.wrappingSub(b); q = q.bitOr((1).shiftLeft(bit)); }
+                            bit -= 1;
+                        }
+                    }
+                    ovf = q =!= a;
+                }
+            }
+            objId := vm.heapStarts.length();
+            startIdx := vm.heapFields.length();
+            mut vm.heapFields.pushBack(valInt(resVal));
+            mut vm.heapFields.pushBack(valBool(ovf));
+            mut vm.heapStarts.pushBack(startIdx);
+            mut vm.heapCounts.pushBack(2);
+            mut vm.heapCaps.pushBack(2);
+            mut vm.stack.pushBack(LvmVal { kind = .Record, intVal = 0, floatVal = 0.0, boolVal = false, strVal = "(Int, Bool)", objId = objId });
             vm.pc += 1;
         }
         .SimdOp {

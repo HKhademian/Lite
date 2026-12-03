@@ -1660,6 +1660,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     emptyCleanups: List<v2Lt.CleanupEntry> = [];
     normEntryPass1 := check.normalizeVirtualPath(entryPath);
     var mut mod := lmir.newLmirModule(entryPath, target.os, target.arch, target.ptrBits, target.simdBits);
+    mod.targetWordBits = target.wordBits;
     var mut ctx := v2Lt.LowerCtx {
         target = target,
         curModPath = entryPath,

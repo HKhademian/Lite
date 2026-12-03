@@ -1009,31 +1009,36 @@ pub opsInterfaceMethodForBinary := fn(op: String): String {
     ""
 };
 
-/** Maps primitive scalar operator to compiler `#intrinsic` name for hardware-direct lowering. */
-pub primitiveIntrinsicForBinary := fn(op: String, isFloat: Bool): String {
+/** Maps primitive scalar binary operator to typed `LmirIntrinsicOp` (excluding comparisons). */
+pub primitiveIntrinsicForBinary := fn(op: String, isFloat: Bool, isUnsigned: Bool): lmir.LmirIntrinsicOp {
     if isFloat {
-        if op == "+" { return "floatAdd"; }
-        if op == "-" { return "floatSub"; }
-        if op == "*" { return "floatMul"; }
-        if op == "/" { return "floatDiv"; }
-        if op == "==" or op == "<" or op == "<=" or op == ">" or op == ">=" { return "floatCmp"; }
-        return "";
+        if op == "+" { return .FloatAdd; }
+        if op == "-" { return .FloatSub; }
+        if op == "*" { return .FloatMul; }
+        if op == "/" { return .FloatDiv; }
+        return lmir.LmirIntrinsicOp.None;
     }
-    if op == "+" { return "intAdd"; }
-    if op == "-" { return "intSub"; }
-    if op == "*" { return "intMul"; }
-    if op == "/" { return "intDiv"; }
-    if op == "%" { return "intRem"; }
-    if op == "==" or op == "=!=" or op == "<" or op == "<=" or op == ">" or op == ">=" { return "intCmp"; }
-    ""
+    if op == "+" { return .IntAddWrap; }
+    if op == "-" { return .IntSubWrap; }
+    if op == "*" { return .IntMulWrap; }
+    if op == "/" or op == ":/" { return if isUnsigned { .UnsignedIntDiv } else { .SignedIntDiv }; }
+    if op == "%" or op == ":%" { return if isUnsigned { .UnsignedIntRem } else { .SignedIntRem }; }
+    if op == "&" or op == "bitAnd" { return .IntBitAnd; }
+    if op == "|" or op == "bitOr" { return .IntBitOr; }
+    if op == "^" or op == "bitXor" { return .IntBitXor; }
+    if op == "<<" or op == "shl" { return .IntShiftLeft; }
+    if op == "shrU" { return .UnsignedIntShiftRight; }
+    if op == ">>" or op == "shr" { return if isUnsigned { .UnsignedIntShiftRight } else { .SignedIntShiftRight }; }
+    lmir.LmirIntrinsicOp.None
 };
 
 pub isLowerCmpOp := fn(op: String): Bool {
-    op == "==" or op == "=!=" or op == "<" or op == "<!" or op == "<=" or
+    op == "==" or op == "=!=" or op == "!=" or op == "<" or op == "<!" or op == "<=" or
     op == "<!=" or op == ">" or op == ">!" or op == ">=" or op == ">!="
 };
 
 pub normalizeLowerCmpOp := fn(op: String): String {
+    if op == "!=" { return "=!="; }
     if op == "<!" { return "<"; }
     if op == "<!=" { return "<="; }
     if op == ">!" { return ">"; }
@@ -1041,13 +1046,37 @@ pub normalizeLowerCmpOp := fn(op: String): String {
     op
 };
 
+pub ensureOverflowTupleType := fn(mod: mut lmir.LmirModule, valTy: Int): Int {
+    safeValTy := if valTy >= 0 and valTy < mod.types.length() { valTy } else { 2 };
+    tKey := "OvfTuple#" + safeValTy.toText();
+    if mod.typeIdxByKey.has(tKey) { return mod.typeIdxByKey[tKey]; }
+    vTd := mod.types[safeValTy];
+    vSz := if vTd.byteSize > 0 { vTd.byteSize } else { 8 };
+    vAln := if vTd.byteAlign > 0 { vTd.byteAlign } else { 8 };
+    f0 := lmir.LmirField { name = "value", typeId = safeValTy, byteOffset = 0, bitOffset = 0 };
+    f1 := lmir.LmirField { name = "overflow", typeId = 1, byteOffset = vSz, bitOffset = vSz * 8 };
+    fSpan := lmir.pushFields(mut mod, [f0, f1]);
+    totBytes := alignUp(vSz + 1, vAln);
+    lmir.pushType(mut mod, lmir.LmirType {
+        kind = .Tuple, name = "(" + vTd.name + ", Bool)",
+        bitSize = totBytes * 8, byteSize = totBytes, byteAlign = vAln,
+        isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+        hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
+        arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
+    }, tKey)
+};
+
 pub emitIntToFloatExpr := fn(mod: mut lmir.LmirModule, valExpr: Int): Int {
-    args := lmir.pushChildren(mut mod, [valExpr]);
-    mut ic := lmir.makeExpr(.IntrinsicCall, 3);
-    ic.strVal = "intToFloat";
-    ic.argStart = args.start;
-    ic.argCount = args.count;
-    lmir.pushExpr(mut mod, ic)
+    vTy := if valExpr >= 0 and valExpr < mod.exprs.length() { mod.exprs[valExpr].typeId } else { 2 };
+    isUnsigned := vTy >= 0 and vTy < mod.types.length() and mod.types[vTy].kind == .UnsignedBits;
+    op: lmir.LmirIntrinsicOp = if isUnsigned { .UnsignedIntToFloat } else { .SignedIntToFloat };
+    lmir.makeIntrinsicCall(mut mod, op, 3, [valExpr])
+};
+
+isPureCmpLeaf := fn(mod: lmir.LmirModule, exprId: Int): Bool {
+    if exprId < 0 or exprId >= mod.exprs.length() { return true; }
+    k := mod.exprs[exprId].kind;
+    k == .LocalGet or k == .GlobalGet or k == .IntConst or k == .FloatConst or k == .BoolConst or k == .UnitConst or k == .EnumInit
 };
 
 pub emitPrimitiveCompare := fn(mod: mut lmir.LmirModule, lhs: Int, rawOp: String, rhs: Int): Int {
@@ -1081,28 +1110,77 @@ pub emitPrimitiveCompare := fn(mod: mut lmir.LmirModule, lhs: Int, rawOp: String
         cCe.argCount = cArgs.count;
         cmpId := lmir.pushExpr(mut mod, cCe);
         mut zC := lmir.makeExpr(.IntConst, 2); zC.intVal = 0;
-        icArgs := lmir.pushChildren(mut mod, [cmpId, lmir.pushExpr(mut mod, zC)]);
-        mut icS := lmir.makeExpr(.IntrinsicCall, 1);
-        icS.op = op;
-        icS.strVal = "intCmp";
-        icS.argStart = icArgs.start;
-        icS.argCount = icArgs.count;
-        return lmir.pushExpr(mut mod, icS);
+        return self(mut mod, cmpId, op, lmir.pushExpr(mut mod, zC));
     }
     var cmpLhs := lhs;
     var cmpRhs := rhs;
-    if lKind == .FloatBits or rKind == .FloatBits {
+    isFlt := lKind == .FloatBits or rKind == .FloatBits;
+    if isFlt {
         if lKind == .SignedBits or lKind == .UnsignedBits { cmpLhs = emitIntToFloatExpr(mut mod, cmpLhs); }
         if rKind == .SignedBits or rKind == .UnsignedBits { cmpRhs = emitIntToFloatExpr(mut mod, cmpRhs); }
+        if op == "==" { return lmir.makeIntrinsicCall(mut mod, .FloatEq, 1, [cmpLhs, cmpRhs]); }
+        if op == "=!=" {
+            eqId := lmir.makeIntrinsicCall(mut mod, .FloatEq, 1, [cmpLhs, cmpRhs]);
+            mut ne := lmir.makeExpr(.Unary, 1); ne.op = "not"; ne.rhsId = eqId;
+            return lmir.pushExpr(mut mod, ne);
+        }
+        if op == "<" { return lmir.makeIntrinsicCall(mut mod, .FloatLt, 1, [cmpLhs, cmpRhs]); }
+        if op == "<=" { return lmir.makeIntrinsicCall(mut mod, .FloatLe, 1, [cmpLhs, cmpRhs]); }
+        if op == ">" { return lmir.makeIntrinsicCall(mut mod, .FloatLt, 1, [cmpRhs, cmpLhs]); }
+        if op == ">=" { return lmir.makeIntrinsicCall(mut mod, .FloatLe, 1, [cmpRhs, cmpLhs]); }
+        return lmir.makeIntrinsicCall(mut mod, .FloatEq, 1, [cmpLhs, cmpRhs]);
     }
-    intrName := if lKind == .FloatBits or rKind == .FloatBits { "floatCmp" } else { "intCmp" };
-    args := lmir.pushChildren(mut mod, [cmpLhs, cmpRhs]);
-    mut ic := lmir.makeExpr(.IntrinsicCall, 1);
-    ic.op = op;
-    ic.strVal = intrName;
-    ic.argStart = args.start;
-    ic.argCount = args.count;
-    lmir.pushExpr(mut mod, ic)
+    ltOp: lmir.LmirIntrinsicOp = if lKind == .UnsignedBits and rKind == .UnsignedBits { .UnsignedIntLt } else { .SignedIntLt };
+    if op == "==" { return lmir.makeIntrinsicCall(mut mod, .IntEq, 1, [cmpLhs, cmpRhs]); }
+    if op == "=!=" {
+        eqId := lmir.makeIntrinsicCall(mut mod, .IntEq, 1, [cmpLhs, cmpRhs]);
+        mut ne := lmir.makeExpr(.Unary, 1); ne.op = "not"; ne.rhsId = eqId;
+        return lmir.pushExpr(mut mod, ne);
+    }
+    if op == "<" { return lmir.makeIntrinsicCall(mut mod, ltOp, 1, [cmpLhs, cmpRhs]); }
+    if op == ">" { return lmir.makeIntrinsicCall(mut mod, ltOp, 1, [cmpRhs, cmpLhs]); }
+    if op == "<=" {
+        gtId := lmir.makeIntrinsicCall(mut mod, ltOp, 1, [cmpRhs, cmpLhs]);
+        mut leE := lmir.makeExpr(.Unary, 1); leE.op = "not"; leE.rhsId = gtId;
+        return lmir.pushExpr(mut mod, leE);
+    }
+    if op == ">=" {
+        ltId := lmir.makeIntrinsicCall(mut mod, ltOp, 1, [cmpLhs, cmpRhs]);
+        mut geE := lmir.makeExpr(.Unary, 1); geE.op = "not"; geE.rhsId = ltId;
+        return lmir.pushExpr(mut mod, geE);
+    }
+    lmir.makeIntrinsicCall(mut mod, .IntEq, 1, [cmpLhs, cmpRhs])
+};
+
+pub emitPrimitiveCompareOrdered := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut LowerCtx,
+    depth: Int,
+    lhs: Int,
+    rawOp: String,
+    rhs: Int,
+    outStmts: mut List<lmir.LmirStmt>,
+): Int {
+    op := normalizeLowerCmpOp(rawOp);
+    lTy := mod.exprs[lhs].typeId;
+    rTy := mod.exprs[rhs].typeId;
+    lKind := if lTy >= 0 and lTy < mod.types.length() { mod.types[lTy].kind } else { lmir.LmirTypeKind.Any };
+    rKind := if rTy >= 0 and rTy < mod.types.length() { mod.types[rTy].kind } else { lmir.LmirTypeKind.Any };
+    isFlt := lKind == .FloatBits or rKind == .FloatBits;
+    swaps := op == ">" or (not isFlt and op == "<=") or (isFlt and op == ">=");
+    if not swaps or (isPureCmpLeaf(mod, lhs) and isPureCmpLeaf(mod, rhs)) {
+        return emitPrimitiveCompare(mut mod, lhs, rawOp, rhs);
+    }
+    lNm := "$cmpL_" + ctx.tmpCounter.toText();
+    rNm := "$cmpR_" + ctx.tmpCounter.toText();
+    ctx.tmpCounter += 1;
+    mut ctx.curFnLocals.pushBack(LowerLocal { name = lNm, typeId = lTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+    mut dsL := lmir.makeStmt(.LocalDecl); dsL.strVal = lNm; dsL.exprId = lhs; mut outStmts.pushBack(dsL);
+    mut ctx.curFnLocals.pushBack(LowerLocal { name = rNm, typeId = rTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+    mut dsR := lmir.makeStmt(.LocalDecl); dsR.strVal = rNm; dsR.exprId = rhs; mut outStmts.pushBack(dsR);
+    mut lgL := lmir.makeExpr(.LocalGet, lTy); lgL.strVal = lNm;
+    mut lgR := lmir.makeExpr(.LocalGet, rTy); lgR.strVal = rNm;
+    emitPrimitiveCompare(mut mod, lmir.pushExpr(mut mod, lgL), rawOp, lmir.pushExpr(mut mod, lgR))
 };
 
 pub findFieldTypeAndIdx := fn(mod: lmir.LmirModule, recTyId: Int, fldName: String): (found: Bool, idx: Int, typeId: Int) {
@@ -1709,12 +1787,7 @@ pub emitLoopItemIndexExpr := fn(mod: mut lmir.LmirModule, ctx: LowerCtx): Int {
     mut lgB := lmir.makeExpr(.LocalGet, 2);
     lgB.strVal = ctx.loopItemBaseOffsetName;
     args := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgB), idxE]);
-    mut ic := lmir.makeExpr(.IntrinsicCall, 2);
-    ic.op = "+";
-    ic.strVal = "intAdd";
-    ic.argStart = args.start;
-    ic.argCount = args.count;
-    lmir.pushExpr(mut mod, ic)
+    lmir.makeIntrinsicCall(mut mod, .IntAddWrap, 2, [lmir.pushExpr(mut mod, lgB), idxE])
 };
 
 pub findClosureCaptureIdx := fn(ctx: LowerCtx, nm: String): Int {
@@ -2170,9 +2243,8 @@ pub lowerValueToStringDepth := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, v
         mut setEl := lmir.makeStmt(.LocalSet); setEl.strVal = accNm; setEl.exprId = appEl;
         mut lBody.pushBack(setEl);
         mut oneC := lmir.makeExpr(.IntConst, 2); oneC.intVal = 1;
-        incSp := lmir.pushChildren(mut mod, [iRef, lmir.pushExpr(mut mod, oneC)]);
-        mut incIc := lmir.makeExpr(.IntrinsicCall, 2); incIc.op = "+"; incIc.strVal = "intAdd"; incIc.argStart = incSp.start; incIc.argCount = incSp.count;
-        mut setI := lmir.makeStmt(.LocalSet); setI.strVal = iNm; setI.exprId = lmir.pushExpr(mut mod, incIc);
+        incId := lmir.makeIntrinsicCall(mut mod, .IntAddWrap, 2, [iRef, lmir.pushExpr(mut mod, oneC)]);
+        mut setI := lmir.makeStmt(.LocalSet); setI.strVal = iNm; setI.exprId = incId;
         mut lBody.pushBack(setI);
         mut lp := lmir.makeStmt(.Loop); lp.condId = condLoop; lp.bodyBlockId = lmir.pushBlock(mut mod, lBody, -1);
         mut outStmts.pushBack(lp);
@@ -2656,14 +2728,12 @@ pub lowerListCountsExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, rtId:
     mut zDef := lmir.makeExpr(.IntConst, 2); zDef.intVal = 0;
     prevE := mkHostCall(mut mod, "$host_" + mpfx + "_get_or", mpfx + "_get_or", [mapTy, kTy, 2], 2, [outRef, vRef, lmir.pushExpr(mut mod, zDef)]);
     mut oneC := lmir.makeExpr(.IntConst, 2); oneC.intVal = 1;
-    pArgs := lmir.pushChildren(mut mod, [prevE, lmir.pushExpr(mut mod, oneC)]);
-    mut incCnt := lmir.makeExpr(.IntrinsicCall, 2); incCnt.op = "+"; incCnt.strVal = "intAdd"; incCnt.argStart = pArgs.start; incCnt.argCount = pArgs.count;
-    setE := mkHostCall(mut mod, "$host_" + mpfx + "_set", mpfx + "_set", [mapTy, kTy, 2], 0, [outRef, vRef, lmir.pushExpr(mut mod, incCnt)]);
+    incCntId := lmir.makeIntrinsicCall(mut mod, .IntAddWrap, 2, [prevE, lmir.pushExpr(mut mod, oneC)]);
+    setE := mkHostCall(mut mod, "$host_" + mpfx + "_set", mpfx + "_set", [mapTy, kTy, 2], 0, [outRef, vRef, incCntId]);
     mut evSet := lmir.makeStmt(.ExprEval); evSet.exprId = setE; mut lpSt.pushBack(evSet);
     mut oneI := lmir.makeExpr(.IntConst, 2); oneI.intVal = 1;
-    iArgs := lmir.pushChildren(mut mod, [iRef, lmir.pushExpr(mut mod, oneI)]);
-    mut incI := lmir.makeExpr(.IntrinsicCall, 2); incI.op = "+"; incI.strVal = "intAdd"; incI.argStart = iArgs.start; incI.argCount = iArgs.count;
-    mut setI := lmir.makeStmt(.LocalSet); setI.strVal = iNm; setI.exprId = lmir.pushExpr(mut mod, incI); mut lpSt.pushBack(setI);
+    incIId := lmir.makeIntrinsicCall(mut mod, .IntAddWrap, 2, [iRef, lmir.pushExpr(mut mod, oneI)]);
+    mut setI := lmir.makeStmt(.LocalSet); setI.strVal = iNm; setI.exprId = incIId; mut lpSt.pushBack(setI);
     mut lp := lmir.makeStmt(.Loop); lp.condId = emitPrimitiveCompare(mut mod, iRef, "<", nRef); lp.bodyBlockId = lmir.pushBlock(mut mod, lpSt, -1);
     mut outStmts.pushBack(lp);
     outRef
@@ -2703,9 +2773,8 @@ pub lowerListDedupExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, rtId: 
     mut ifNew := lmir.makeStmt(.If); ifNew.condId = lmir.pushExpr(mut mod, notE); ifNew.thenBlockId = lmir.pushBlock(mut mod, [evP], -1); ifNew.elseBlockId = -1;
     mut lpSt.pushBack(ifNew);
     mut oneI := lmir.makeExpr(.IntConst, 2); oneI.intVal = 1;
-    iArgs := lmir.pushChildren(mut mod, [iRef, lmir.pushExpr(mut mod, oneI)]);
-    mut incI := lmir.makeExpr(.IntrinsicCall, 2); incI.op = "+"; incI.strVal = "intAdd"; incI.argStart = iArgs.start; incI.argCount = iArgs.count;
-    mut setI := lmir.makeStmt(.LocalSet); setI.strVal = iNm; setI.exprId = lmir.pushExpr(mut mod, incI); mut lpSt.pushBack(setI);
+    incIId := lmir.makeIntrinsicCall(mut mod, .IntAddWrap, 2, [iRef, lmir.pushExpr(mut mod, oneI)]);
+    mut setI := lmir.makeStmt(.LocalSet); setI.strVal = iNm; setI.exprId = incIId; mut lpSt.pushBack(setI);
     mut lp := lmir.makeStmt(.Loop); lp.condId = emitPrimitiveCompare(mut mod, iRef, "<", nRef); lp.bodyBlockId = lmir.pushBlock(mut mod, lpSt, -1);
     mut outStmts.pushBack(lp);
     outRef
