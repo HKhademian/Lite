@@ -1,0 +1,3 @@
+/* Unified compiler-recognized value lifecycle contracts (`Init`, `Move`, `Copy`, `Drop`). */
+
+pub { Init, Move, Copy, Drop } := import "./ops";
