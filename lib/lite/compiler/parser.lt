@@ -665,6 +665,8 @@ Parser.parsePrimaryType := fn(p: mut Self): Int {
                 defaultExprId = -1,
                 getExprId = -1,
                 setExprId = -1,
+                attrStart = 0,
+                attrCount = 0,
                 tokenId = fTok
             });
             if p.peek().isSym(",") {
@@ -840,6 +842,8 @@ Parser.parsePropertyBlock := fn(p: mut Self, tokenId: Int): ast.FieldNode {
         defaultExprId = -1,
         getExprId = getExpr,
         setExprId = setExpr,
+        attrStart = 0,
+        attrCount = 0,
         tokenId = tokenId
     }
 };
@@ -891,6 +895,8 @@ Parser.parseRecordBody := fn(p: mut Self): (start: Int, count: Int) {
                     defaultExprId = defId,
                     getExprId = -1,
                     setExprId = -1,
+                    attrStart = 0,
+                    attrCount = 0,
                     tokenId = fTokIdx
                 });
             }
@@ -909,6 +915,8 @@ Parser.parseRecordBody := fn(p: mut Self): (start: Int, count: Int) {
                 defaultExprId = defId,
                 getExprId = -1,
                 setExprId = -1,
+                attrStart = 0,
+                attrCount = 0,
                 tokenId = fTokIdx
             });
         } else {
@@ -966,6 +974,8 @@ Parser.parseEnumBody := fn(p: mut Self): (start: Int, count: Int) {
             defaultExprId = valExprId,
             getExprId = -1,
             setExprId = -1,
+            attrStart = 0,
+            attrCount = 0,
             tokenId = vIdx
         });
         if p.peek().isSym(";") or p.peek().isSym(",") {
@@ -1006,6 +1016,8 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
                 defaultExprId = -1,
                 getExprId = -1,
                 setExprId = -1,
+                attrStart = 0,
+                attrCount = 0,
                 tokenId = mIdx
             });
             if p.peek().isSym(";") { _sc := mut p.advance(); }
@@ -1025,6 +1037,7 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
                 mut members.pushBack(pf);
             } else {
                 tyId := mut p.parseTypeExpr();
+                aSpan := if p.peek().isSym("#") { mut p.parseAttrs() } else { emptySpan() };
                 var defId := -1;
                 if p.peek().isSym("=") {
                     _eq := mut p.advance();
@@ -1042,6 +1055,8 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
                     defaultExprId = defId,
                     getExprId = -1,
                     setExprId = -1,
+                    attrStart = aSpan.start,
+                    attrCount = aSpan.count,
                     tokenId = mIdx
                 });
             }
@@ -1060,6 +1075,8 @@ Parser.parseInterfaceBody := fn(p: mut Self): (start: Int, count: Int) {
                 defaultExprId = defId,
                 getExprId = -1,
                 setExprId = -1,
+                attrStart = 0,
+                attrCount = 0,
                 tokenId = mIdx
             });
         } else {
@@ -2223,7 +2240,7 @@ Parser.parseDeclAfterColonEq := fn(p: mut Self, dIdx: Int, declName: String, own
         d.endTokenId = p.tokenId - 1;
         return ast.pushDecl(mut p.m, d);
     }
-    if rhsTok.isName("interface") and (p.peekAt(1).isSym("{") or p.peekAt(1).isSym("<")) {
+    if rhsTok.isName("interface") and (p.peekAt(1).isSym("{") or p.peekAt(1).isSym("<") or p.peekAt(1).isSym("#")) {
         _ik := mut p.advance();
         tpSpan := mut p.parseTypeParamList();
         aSpan := mut p.parseAttrs();
