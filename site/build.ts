@@ -264,6 +264,35 @@ export function parseBuildArgs(argv: readonly string[]): BuildSiteOptions {
   return verbose === undefined ? { lightSwitchShine } : { lightSwitchShine, verbose };
 }
 
+export function formatBuildInfo(info: Readonly<{
+  commit: string;
+  timestamp: string;
+  samples: number;
+  lessons: number;
+  tutorials: number;
+  gymExercises: number;
+  docsPages: number;
+  modules: number;
+  lightSwitchShine: boolean;
+}>): string {
+  return JSON.stringify(
+    {
+      commit: info.commit,
+      shortCommit: info.commit.slice(0, 12),
+      timestamp: info.timestamp,
+      samples: info.samples,
+      lessons: info.lessons,
+      tutorials: info.tutorials,
+      gymExercises: info.gymExercises,
+      docsPages: info.docsPages,
+      modules: info.modules,
+      lightSwitchShine: info.lightSwitchShine,
+    },
+    null,
+    2,
+  ) + '\n';
+}
+
 export async function buildSite(options?: BuildSiteOptions): Promise<void> {
   const buildStart = performance.now();
   const verbose =
@@ -637,22 +666,17 @@ export async function buildSite(options?: BuildSiteOptions): Promise<void> {
   );
   writeFileSync(
     join(outputDir, 'build.json'),
-    JSON.stringify(
-      {
-        commit: rev.commit,
-        shortCommit: rev.commit.slice(0, 12),
-        timestamp: rev.timestamp,
-        samples: rendered.size,
-        lessons: learnOut.lessonCount,
-        tutorials: learnOut.tutorialCount,
-        gymExercises: gymOut.exerciseCount,
-        docsPages: docsOut.files.size,
-        modules: extractedModules.length,
-        lightSwitchShine,
-      },
-      null,
-      2,
-    ) + '\n',
+    formatBuildInfo({
+      commit: rev.commit,
+      timestamp: rev.timestamp,
+      samples: rendered.size,
+      lessons: learnOut.lessonCount,
+      tutorials: learnOut.tutorialCount,
+      gymExercises: gymOut.exerciseCount,
+      docsPages: docsOut.files.size,
+      modules: extractedModules.length,
+      lightSwitchShine,
+    }),
   );
 
   const refReport = await timePhase(

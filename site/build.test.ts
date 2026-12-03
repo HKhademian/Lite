@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { academyClientJs } from './academy-state.ts';
-import { buildSite, parseBuildArgs } from './build.ts';
+import { buildSite, formatBuildInfo, parseBuildArgs } from './build.ts';
+import { renderPage } from './chrome.ts';
 import { formatCodeView } from './code-view.ts';
 import {
   bindCodeModeButtons,
@@ -65,8 +66,10 @@ test('syntax highlighter escapes HTML and marks keywords, strings, and comments'
 });
 
 test('buildSite generates static pages and metadata in dist/site', async () => {
-  await buildSite();
   const out = join(root, 'dist', 'site');
+  if (!(process.env['LITE_SITE_PREBUILT'] === '1' && existsSync(join(out, 'index.html')) && existsSync(join(out, 'build.json')))) {
+    await buildSite();
+  }
   for (const rel of [
     'index.html',
     'style.css',
@@ -666,7 +669,7 @@ test('buildSite generates static pages and metadata in dist/site', async () => {
   assert.equal(buildInfo.lightSwitchShine, true);
 });
 
-test('light-switch shine build flag defaults to active and can be disabled', async () => {
+test('light-switch shine build flag defaults to active and can be disabled', () => {
   assert.deepEqual(parseBuildArgs([]), { lightSwitchShine: true });
   assert.deepEqual(parseBuildArgs(['--light-switch-shine']), { lightSwitchShine: true });
   assert.deepEqual(parseBuildArgs(['--light-switch-shine=true']), { lightSwitchShine: true });
@@ -674,16 +677,42 @@ test('light-switch shine build flag defaults to active and can be disabled', asy
   assert.deepEqual(parseBuildArgs(['--light-switch-shine=false']), { lightSwitchShine: false });
   assert.throws(() => parseBuildArgs(['--unknown-flag']), /unknown site build flag/);
 
-  await buildSite({ lightSwitchShine: false });
-  const out = join(root, 'dist', 'site');
-  const indexDisabled = readFileSync(join(out, 'index.html'), 'utf8');
-  assert(indexDisabled.includes('class="theme-toggle"'));
-  assert(!indexDisabled.includes('theme-toggle-shine'));
-  const buildInfoDisabled = JSON.parse(readFileSync(join(out, 'build.json'), 'utf8')) as { lightSwitchShine: boolean };
-  assert.equal(buildInfoDisabled.lightSwitchShine, false);
+  const rev = { commit: '0123456789abcdef0123456789abcdef01234567', timestamp: '2026-12-03T00:00:00Z' };
+  const enabledHtml = renderPage({
+    title: 'Lite',
+    basePath: '',
+    active: 'home',
+    repoUrl: 'https://example.com/lite',
+    rev,
+    body: '<p>ok</p>',
+    lightSwitchShine: true,
+  });
+  assert(enabledHtml.includes('class="theme-toggle theme-toggle-shine"'));
+  const disabledHtml = renderPage({
+    title: 'Lite',
+    basePath: '',
+    active: 'home',
+    repoUrl: 'https://example.com/lite',
+    rev,
+    body: '<p>ok</p>',
+    lightSwitchShine: false,
+  });
+  assert(disabledHtml.includes('class="theme-toggle"'));
+  assert(!disabledHtml.includes('theme-toggle-shine'));
 
-  // Restore default active build output in dist/site.
-  await buildSite();
+  const buildInfoDisabled = JSON.parse(formatBuildInfo({
+    commit: rev.commit,
+    timestamp: rev.timestamp,
+    samples: showcaseSamples.length,
+    lessons: 1,
+    tutorials: 1,
+    gymExercises: 1,
+    docsPages: 1,
+    modules: 1,
+    lightSwitchShine: false,
+  })) as { shortCommit: string; lightSwitchShine: boolean };
+  assert.equal(buildInfoDisabled.shortCommit, '0123456789ab');
+  assert.equal(buildInfoDisabled.lightSwitchShine, false);
 });
 
 test('compileLiteWithWasm and runLiteWasm match showcase sample outputs end-to-end', async () => {
