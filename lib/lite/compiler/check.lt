@@ -4192,8 +4192,11 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 if tp.name =!= "" { mut fnTParams.pushBack(tp.name); }
                 tpi = tpi + 1;
             }
+            expFnU := if expectedTy >= 0 and expectedTy < sess.types.length() { unwrapBaseTy(sess, expectedTy) } else { -1 };
+            hasExpFn := expFnU >= 0 and expFnU < sess.types.length() and sess.types[expFnU].kind == .Fn;
             mut pTys: List<Int> = [];
             var hasSelfParam := false;
+            var valParamIdx := 0;
             var pi := 0;
             loop pi < e.paramCount {
                 prm := m.params[e.paramStart + pi];
@@ -4201,16 +4204,23 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     if prm.name =!= "" { mut fnTParams.pushBack(prm.name); }
                 } else {
                     if prm.name == "self" { hasSelfParam = true; }
-                    pTy := if prm.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, prm.typeId, selfTyId, fnTParams) } else { TY_ANY };
+                    var pTy := if prm.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, prm.typeId, selfTyId, fnTParams) } else { TY_ANY };
+                    if prm.typeId < 0 and hasExpFn and valParamIdx < sess.types[expFnU].childCount {
+                        pTy = sess.tyChildren[sess.types[expFnU].childStart + valParamIdx];
+                    }
                     mut pTys.pushBack(pTy);
                     if prm.name =!= "" {
                         pLoc := tokLoc(m, prm.tokenId);
                         mut locals.pushBack(makeLocalBinding(prm.name, pTy, prm.isMut, prm.isVar, depth + 1, pLoc.line, pLoc.column));
                     }
+                    valParamIdx = valParamIdx + 1;
                 }
                 pi = pi + 1;
             }
-            retTy := if e.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, e.typeId, selfTyId, fnTParams) } else { TY_UNKNOWN };
+            var retTy := if e.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, e.typeId, selfTyId, fnTParams) } else { TY_UNKNOWN };
+            if e.typeId < 0 and hasExpFn and sess.types[expFnU].retTy =!= TY_UNKNOWN {
+                retTy = sess.types[expFnU].retTy;
+            }
             if not hasSelfParam {
                 selfFnSpan := pushTyChildren(mut sess, pTys);
                 selfFnTy := pushTy(mut sess, TyDesc { kind = .Fn, name = "fn", modulePath = modPath, declId = -1, elemTy = selfTyId, keyTy = TY_UNKNOWN, retTy = retTy, childStart = selfFnSpan.start, childCount = selfFnSpan.count, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
