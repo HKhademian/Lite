@@ -656,6 +656,31 @@ export async function runCompilerWasm(wasmSource, host) {
       if (memU8[st] < 0x80 && memU8[en - 1] < 0x80) return [st, (en - st) | 0];
       return allocString(getStrEntry(p, l).str.trim());
     },
+    str_trim_start(p, l) { return allocString(getStrEntry(p, l).str.trimStart()); },
+    str_trim_end(p, l) { return allocString(getStrEntry(p, l).str.trimEnd()); },
+    str_repeat(p, l, n) { const c = Number(n); return allocString(c > 0 ? getStrEntry(p, l).str.repeat(c) : ""); },
+    str_skip_spaces(p, l, start) {
+      const e = getStrEntry(p, l);
+      let i = Math.max(0, Number(start));
+      if (e.isAscii) {
+        const s = e.str;
+        while (i < s.length) {
+          const cc = s.charCodeAt(i);
+          if (!(cc === 32 || cc === 9 || cc === 10 || cc === 13)) break;
+          i++;
+        }
+        return BigInt(i);
+      }
+      const cps = getCps(e);
+      while (i < cps.length && (cps[i] === " " || cps[i] === "\t" || cps[i] === "\r" || cps[i] === "\n")) i++;
+      return BigInt(i);
+    },
+    str_earliest_index(a, b) {
+      const ba = BigInt(a), bb = BigInt(b);
+      if (ba < 0n) return bb;
+      if (bb < 0n) return ba;
+      return ba < bb ? ba : bb;
+    },
     str_to_lower(p, l) { return allocString(getStrEntry(p, l).str.toLowerCase()); },
     str_to_upper(p, l) { return allocString(getStrEntry(p, l).str.toUpperCase()); },
     str_scalar_len(p, l) {
