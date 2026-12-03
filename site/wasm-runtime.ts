@@ -539,6 +539,10 @@ function createLiteHost(opts) {
       lastFsErr = res.ok ? '' : (res.err || 'copy failed');
       return res.ok ? 1 : 0;
     },
+    fs_symlink_ok(_tp, _tl, _lp, _ll) {
+      lastFsErr = 'unsupported';
+      return 0;
+    },
     fs_remove_ok(p, l) {
       const ok = fsApi && fsApi.fsRemove ? fsApi.fsRemove(readStr(p, l)) === 0 : false;
       lastFsErr = ok ? '' : 'remove failed';
@@ -759,6 +763,11 @@ function createLiteHost(opts) {
     list_i64_get: li64.getFn, list_i64_set: li64.setFn, list_i64_clone: li64.cloneFn,
     list_i64_clear: li64.clearFn, list_i64_contains: li64.containsFn, list_i64_index_of: li64.indexOfFn,
     list_i64_slice: li64.sliceFn,
+    list_i64_sort(h) {
+      const a = [...getHandle(h, [])];
+      a.sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
+      return allocHandle(a);
+    },
     list_i64_to_text(h) { return allocString('[' + getHandle(h, []).map((v) => String(v)).join(', ') + ']'); },
     list_i32_new: li32.newFn, list_i32_push: li32.pushFn, list_i32_push_front: li32.pushFrontFn,
     list_i32_pop: li32.popFn, list_i32_pop_front: li32.popFrontFn, list_i32_len: li32.lenFn,
@@ -809,6 +818,11 @@ function createLiteHost(opts) {
       const a = getHandle(h, []);
       const st = Math.max(0, Number(s)), en = Math.min(a.length, Number(e));
       return allocHandle(st < en ? a.slice(st, en) : []);
+    },
+    list_str_sort(h) {
+      const a = [...getHandle(h, [])];
+      a.sort((x, y) => { const sx = refStr(x), sy = refStr(y); return sx < sy ? -1 : sx > sy ? 1 : 0; });
+      return allocHandle(a);
     },
     map_si_new() { return allocHandle(new Map()); },
     map_si_set(h, p, l, v) { getHandle(h, new Map()).set(readStr(p, l), BigInt(v)); },
