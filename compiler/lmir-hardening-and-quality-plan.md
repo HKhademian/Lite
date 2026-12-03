@@ -127,17 +127,17 @@ Before refining LiteMIR lowering or adding optimization passes, audit the comple
 Ensure LiteMIR strictly obeys structured control flow (eliminating any Relooper/Stackifier need) and introduce Selective Structured ANF during `AST -> LiteMIR` lowering in atomic commit order (`1.1 -> 1.2 -> 1.3`) so evaluation order, temporary drops, and panic checks are 100% deterministic across all backends.
 
 ### Step 1.1 — Audit & Enforce Strict Structured Control Flow in LiteMIR
-- **1.1.1** Audit all LiteMIR node definitions, lowering passes (`match`, `defer`/`finally`/`$drop`, `T ! E` propagation, cooperative `lt_panicking` unwinding), and emitters to verify zero flat-CFG / arbitrary-jump drift.
+- **1.1.1** Audit all LiteMIR node definitions, lowering passes (`match`, `defer`/`finally`/`Drop`, `T ! E` propagation, cooperative `lt_panicking` unwinding), and emitters to verify zero flat-CFG / arbitrary-jump drift.
 - **1.1.2** Fix any unstructured jump shortcuts discovered in the implementation so every construct lowers cleanly to structured `if`/`else`, `loop`, `block`, `break`, `continue`, and `return`.
-- **1.1.3** Add an LiteMIR structural validator check (run under debug/test builds and `--dump-lmir`) that enforces structured block nesting and valid branch targets.
+- **1.1.3** Add a LiteMIR structural validator check (run under debug/test builds and `--dump-lmir`) that enforces structured block nesting and valid branch targets.
 
 ### Step 1.2 — Implement Selective Structured ANF in `AST -> LiteMIR` Lowering
 - **1.2.1** Keep `LiteAST` (Arena AST) completely nested and syntactic for LSP, formatter, and docgen.
-- **1.2.2** During `AST -> LiteMIR` lowering, flatten any sub-expression that has **side effects, function calls, allocations/`$drop`, `T ! E` propagation, or potential panics** into sequential temporary `LmirStmt` bindings (`_t0`, `_t1`, ...) in exact left-to-right evaluation order.
+- **1.2.2** During `AST -> LiteMIR` lowering, flatten any sub-expression that has **side effects, function calls, allocations/`Drop`, `T ! E` propagation, or potential panics** into sequential temporary `LmirStmt` bindings (`_t0`, `_t1`, ...) in exact left-to-right evaluation order.
 - **1.2.3 Selective rule (avoid `-O0` Wasm bloat):** Keep pure leaf and side-effect-free scalar/arithmetic expressions (literals, local reads, pure `#intrinsic` ops) inline in `LmirExpr`—or fold single-use temps back onto the Wasm operand stack in the `.wasm` emitter—so unoptimized Direct `.wasm` avoids redundant `local.set`/`local.get` pairs.
 
 ### Step 1.3 — Cross-Backend Evaluation-Order & Temporary-Lifetime Verification
-- **1.3.1** Add differential tests covering side-effecting call arguments (`f(a(), b())`), nested `T ! E` propagation inside expressions, temporary `$drop` LIFO order on normal and panicking paths, and Direct `.wasm` stack-hygiene checks.
+- **1.3.1** Add differential tests covering side-effecting call arguments (`f(a(), b())`), nested `T ! E` propagation inside expressions, temporary `Drop.drop` + `defer` LIFO order on normal and panicking paths, and Direct `.wasm` stack-hygiene checks.
 
 ### Gate 1 — Stage 1 Verification Gate
 - LiteMIR structural validator (`1.1.3`) passes across the entire repository, stdlib, and test suite.
@@ -159,8 +159,8 @@ Implement high-value, Lite-specific semantic optimization passes on LiteMIR in a
 - **2.2.1** Run structured definite-initialization analysis over LiteMIR blocks and eliminate redundant zero-initializations whenever full overwrite before read is statically proven.
 - **2.2.2** Remove runtime 1-byte `maybe` init/drop guards wherever initialization state is statically determined.
 
-### Step 2.3 — Last-Use / ARC Copy+Drop → Move Elision & `no-panic` Propagation
-- **2.3.1** Generalize last-use detection across flattened `LmirStmt` sequences (beyond adjacent same-block `CopyCall` + `DropCall`) and convert `copy` + `drop` pairs into zero-cost moves.
+### Step 2.3 — Last-Use / ARC `Copy`+`Drop` → `Move` Elision & `no-panic` Propagation
+- **2.3.1** Generalize last-use detection across flattened `LmirStmt` sequences (beyond adjacent same-block `CopyCall` + `DropCall`) and convert `Copy` + `Drop` pairs into zero-cost bitwise `Move`s.
 - **2.3.2** Fix and complete `no-panic` call-graph propagation: recursively scan all nested `If`/`Loop`/`Block`/`RecoverBlock` bodies (fixing the baseline starter bug that only scanned top-level statements of `f.bodyBlockId`), iterate bottom-up to a true fixed point (removing the fixed 3-pass cap), and omit cooperative `lt_panicking` checks after calls to proven `no-panic` functions.
 
 ### Step 2.4 — `dyn` Devirtualization, Simple Constant Folding & Dead-Code Elimination
