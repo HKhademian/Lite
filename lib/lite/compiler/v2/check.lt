@@ -276,6 +276,10 @@ pub CheckSession := record {
     uninitTopVars: Map<String, Int>;
     curFnDepth: Int;
     loopTailMatchId: Int;
+    lastSingleIfCondId: Int;
+    lastSingleIfDepth: Int;
+    lastSingleIfInitedLocs: List<Int>;
+    lastSingleIfInitedTops: List<String>;
     modTopDeclCountByPath: Map<String, Int>;
     activeModules: Set<String>;
     prevDepSrcFlat: Map<String, String>;
@@ -383,6 +387,8 @@ pub newCheckSession := fn(rootDir: String): CheckSession {
     emptyMutKeys: Set<String> = [];
     emptyImplPairs: Set<String> = [];
     emptyUninitTop: Map<String, Int> = [];
+    emptyIfLocs: List<Int> = [];
+    emptyIfTops: List<String> = [];
     emptyModCnt: Map<String, Int> = [];
     emptyDeclList: List<DeclEntry> = [];
     emptyDeclIdx: Map<String, Int> = [];
@@ -424,6 +430,10 @@ pub newCheckSession := fn(rootDir: String): CheckSession {
         uninitTopVars = emptyUninitTop,
         curFnDepth = 0,
         loopTailMatchId = -1,
+        lastSingleIfCondId = -1,
+        lastSingleIfDepth = -1,
+        lastSingleIfInitedLocs = emptyIfLocs,
+        lastSingleIfInitedTops = emptyIfTops,
         modTopDeclCountByPath = emptyModCnt,
         activeModules = emptyActives,
         prevDepSrcFlat = emptyPrevFlat,
@@ -490,6 +500,8 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     emptyMutKeys: Set<String> = [];
     emptyImplPairs: Set<String> = [];
     emptyUninitTop: Map<String, Int> = [];
+    emptyIfLocs: List<Int> = [];
+    emptyIfTops: List<String> = [];
     emptyModCnt: Map<String, Int> = [];
     emptyActives: Set<String> = [];
     emptyDeclList: List<DeclEntry> = [];
@@ -528,6 +540,10 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     sess.uninitTopVars = emptyUninitTop;
     sess.curFnDepth = 0;
     sess.loopTailMatchId = -1;
+    sess.lastSingleIfCondId = -1;
+    sess.lastSingleIfDepth = -1;
+    sess.lastSingleIfInitedLocs = emptyIfLocs;
+    sess.lastSingleIfInitedTops = emptyIfTops;
     sess.modTopDeclCountByPath = emptyModCnt;
     sess.activeModules = emptyActives;
     sess.declEntryList = emptyDeclList;
@@ -2323,6 +2339,46 @@ mergeUninitSnapshot := fn(sess: mut CheckSession, locals: mut List<LocalBinding>
     }
 };
 
+listHasInt := fn(xs: List<Int>, target: Int): Bool {
+    var i := 0;
+    loop i < xs.length() {
+        if xs[i] == target { return true; }
+        i = i + 1;
+    }
+    false
+};
+
+exprStructEq := fn(m: ast.ModuleAst, aId: Int, bId: Int, lim: Int): Bool {
+    if aId == bId { return true; }
+    if lim <= 0 or aId < 0 or bId < 0 or aId >= m.exprs.length() or bId >= m.exprs.length() { return false; }
+    a := m.exprs[aId];
+    b := m.exprs[bId];
+    if a.kind =!= b.kind or a.op =!= b.op or a.text =!= b.text { return false; }
+    match a.kind {
+        .Name or .IntLit or .BoolLit or .StringLit { true }
+        .Field or .Unary { self(m, a.lhsId, b.lhsId, lim - 1) and self(m, a.rhsId, b.rhsId, lim - 1) }
+        .Binary { self(m, a.lhsId, b.lhsId, lim - 1) and self(m, a.rhsId, b.rhsId, lim - 1) }
+        _ { false }
+    }
+};
+
+areComplementaryConds := fn(m: ast.ModuleAst, aId: Int, bId: Int): Bool {
+    if aId < 0 or bId < 0 or aId >= m.exprs.length() or bId >= m.exprs.length() { return false; }
+    a := m.exprs[aId];
+    b := m.exprs[bId];
+    if a.kind == .Unary and a.op == "not" and exprStructEq(m, a.rhsId, bId, 8) { return true; }
+    if b.kind == .Unary and b.op == "not" and exprStructEq(m, aId, b.rhsId, 8) { return true; }
+    if a.kind == .Binary and b.kind == .Binary {
+        sameOperands := exprStructEq(m, a.lhsId, b.lhsId, 8) and exprStructEq(m, a.rhsId, b.rhsId, 8);
+        if sameOperands {
+            if (a.op == "==" and b.op == "=!=") or (a.op == "=!=" and b.op == "==") { return true; }
+            if (a.op == "<" and b.op == ">=") or (a.op == ">=" and b.op == "<") { return true; }
+            if (a.op == ">" and b.op == "<=") or (a.op == "<=" and b.op == ">") { return true; }
+        }
+    }
+    false
+};
+
 /** Resolves root assignment target mutability & computed-property intercepts (`x`, `x.f`, `x.prop`). */
 checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, lhsExprId: Int, rhsTy: Int, op: String, locals: mut List<LocalBinding>): (ok: Bool, expectedTy: Int) {
     if lhsExprId < 0 or lhsExprId >= m.exprs.length() { return (ok = true, expectedTy = TY_UNKNOWN); }
@@ -2453,6 +2509,10 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
     if stmtId >= m.stmts.length() { return TY_UNIT; }
     st := m.stmts[stmtId];
     loc := tokLoc(m, st.tokIdx);
+    if not (st.kind == .Expr and st.rhsId >= 0 and st.rhsId < m.exprs.length() and m.exprs[st.rhsId].kind == .If and m.exprs[st.rhsId].extraId < 0) {
+        sess.lastSingleIfCondId = -1;
+        sess.lastSingleIfDepth = -1;
+    }
 
     match st.kind {
         .Expr {
@@ -3274,6 +3334,12 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             }
             preTopN := sess.uninitTopVars.keys();
             preLocN := captureLocalUninit(locals);
+            prevSingleCondId := sess.lastSingleIfCondId;
+            prevSingleDepth := sess.lastSingleIfDepth;
+            prevSingleLocs := sess.lastSingleIfInitedLocs;
+            prevSingleTops := sess.lastSingleIfInitedTops;
+            sess.lastSingleIfCondId = -1;
+            sess.lastSingleIfDepth = -1;
             tTy := self(mut sess, m, modPath, e.rhsId, expectedTy, selfTyId, tParams, mut locals, depth);
             if sess.hasError { return TY_ERROR; }
             if e.extraId >= 0 {
@@ -3284,11 +3350,45 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 eTy := self(mut sess, m, modPath, e.extraId, tTy, selfTyId, tParams, mut locals, depth);
                 if sess.hasError { return TY_ERROR; }
                 mergeUninitSnapshot(mut sess, mut locals, preTopN, preLocN, postThenTopSetN, postThenLocListN, exprDefinitelyExits(m, e.rhsId), exprDefinitelyExits(m, e.extraId));
+                sess.lastSingleIfCondId = -1;
+                sess.lastSingleIfDepth = -1;
                 if tTy =!= TY_UNKNOWN and eTy =!= TY_UNKNOWN and tTy =!= TY_UNIT and eTy =!= TY_UNIT and not typesCompatible(sess, tTy, eTy) {
                     return TY_ANY;
                 }
             } else {
+                mut curLocs: List<Int> = [];
+                var li := 0;
+                loop li < preLocN.length() and li < locals.length() {
+                    if preLocN[li] and not locals[li].isUninit { mut curLocs.pushBack(li); }
+                    li = li + 1;
+                }
+                mut curTops: List<String> = [];
+                loop preTopN as tk {
+                    if not sess.uninitTopVars.has(tk) { mut curTops.pushBack(tk); }
+                }
+                paired := prevSingleCondId >= 0 and prevSingleDepth == depth and areComplementaryConds(m, prevSingleCondId, e.lhsId);
                 restoreUninitSnapshot(mut sess, mut locals, preTopN, preLocN);
+                if paired {
+                    loop curLocs as idx {
+                        if listHasInt(prevSingleLocs, idx) {
+                            var b := locals[idx];
+                            b.isUninit = false;
+                            mut locals.setAt(idx, b);
+                        }
+                    }
+                    loop curTops as tk {
+                        if prevSingleTops.contains(tk) {
+                            _rm := mut sess.uninitTopVars.remove(tk);
+                        }
+                    }
+                    sess.lastSingleIfCondId = -1;
+                    sess.lastSingleIfDepth = -1;
+                } else {
+                    sess.lastSingleIfCondId = e.lhsId;
+                    sess.lastSingleIfDepth = depth;
+                    sess.lastSingleIfInitedLocs = curLocs;
+                    sess.lastSingleIfInitedTops = curTops;
+                }
             }
             return tTy;
         }
@@ -3559,7 +3659,11 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 prevRetTy := sess.currentFnRetTy;
                 sess.currentFnRetTy = retTy;
                 sess.curFnDepth += 1;
+                sess.lastSingleIfCondId = -1;
+                sess.lastSingleIfDepth = -1;
                 bodyTy := self(mut sess, m, modPath, e.rhsId, retTy, selfTyId, fnTParams, mut locals, depth + 1);
+                sess.lastSingleIfCondId = -1;
+                sess.lastSingleIfDepth = -1;
                 sess.curFnDepth -= 1;
                 sess.currentFnRetTy = prevRetTy;
                 restoreLocals(mut locals, savedLen);
