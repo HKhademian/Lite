@@ -58,29 +58,29 @@ formatBuildJson := fn(
     + "}"
 };
 
-/** Computes deterministic `v2SourceSha256` and quoted dependency paths over `lib/lite/compiler` sources. */
-computeV2SourceInfo := fn(rootDir: String): (ok: Bool, sourceSha256: String, depsQuoted: List<String>, error: String) {
-    v2Dir := path.join(rootDir, "lib/lite/compiler");
-    rawNames := fs.listDir(v2Dir);
-    mut v2Names: List<String> = [];
+/** Computes deterministic `compilerSourceSha256` and quoted dependency paths over `lib/lite/compiler` sources. */
+computeCompilerSourceInfo := fn(rootDir: String): (ok: Bool, sourceSha256: String, depsQuoted: List<String>, error: String) {
+    compilerDir := path.join(rootDir, "lib/lite/compiler");
+    rawNames := fs.listDir(compilerDir);
+    mut compilerNames: List<String> = [];
     loop rawNames as name {
         if name.endsWith(".lt") or name.endsWith(".lts") {
-            full := path.join(v2Dir, name);
+            full := path.join(compilerDir, name);
             if fs.kind(full) == fs.FILE_KIND_FILE {
-                mut v2Names.pushBack(name);
+                mut compilerNames.pushBack(name);
             }
         }
     }
-    if v2Names.length() == 0 {
+    if compilerNames.length() == 0 {
         mut emptyDeps: List<String> = [];
         return (ok = false, sourceSha256 = "", depsQuoted = emptyDeps, error = "missing lib/lite/compiler sources");
     }
-    sortedNames := v2Names.sort();
+    sortedNames := compilerNames.sort();
     var buf := "";
     mut depsQuoted: List<String> = [];
     loop sortedNames as name {
         rel := "lib/lite/compiler/" + name;
-        h := crypto.sha256File(path.join(v2Dir, name));
+        h := crypto.sha256File(path.join(compilerDir, name));
         if not h.ok {
             mut emptyDeps: List<String> = [];
             return (ok = false, sourceSha256 = "", depsQuoted = emptyDeps, error = "cannot hash " + rel + ": " + h.error);
@@ -92,7 +92,7 @@ computeV2SourceInfo := fn(rootDir: String): (ok: Bool, sourceSha256: String, dep
 };
 
 /** Reads v2 bootstrap provenance from `compiler/bootstrap/seed.ts`. */
-readSeedV2 := fn(rootDir: String): (
+readBootstrapSeed := fn(rootDir: String): (
     ok: Bool, sourceSha256: String, cArtifactSha256: String, wasmArtifactSha256: String, error: String
 ) {
     seedPath := path.join(rootDir, "compiler/bootstrap/seed.ts");
@@ -256,11 +256,11 @@ pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult
     rpRoot := fs.realPath(rootDirRaw);
     rootDir := if rpRoot.ok { rpRoot.path } else { rootDirRaw };
 
-    seedInfo := readSeedV2(rootDir);
+    seedInfo := readBootstrapSeed(rootDir);
     if not seedInfo.ok {
         return failBuild(seedInfo.error);
     }
-    srcInfo := computeV2SourceInfo(rootDir);
+    srcInfo := computeCompilerSourceInfo(rootDir);
     if not srcInfo.ok {
         return failBuild(srcInfo.error);
     }
@@ -321,15 +321,15 @@ pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult
 
     mkDest := fs.makeDir(destDir);
     if not mkDest.ok { return failBuild(mkDest.error); }
-    tmpRes := fs.makeTempDir("lite-v2-comp-build-");
+    tmpRes := fs.makeTempDir("lite-comp-build-");
     if not tmpRes.ok { return failBuild(tmpRes.error); }
     work := tmpRes.path;
-    v2Root := path.join(rootDir, "lib/lite/compiler/root.lts");
+    compilerRoot := path.join(rootDir, "lib/lite/compiler/root.lts");
     emptyEnv: List<String> = [];
 
     if target == "wasm" {
         tmpWasm := path.join(work, "compiler.wasm");
-        wRes := proc.run(bootLitec.path, ["--emit=wasm", "--root", rootDir, v2Root, "-o", tmpWasm], rootDir, emptyEnv, true, "");
+        wRes := proc.run(bootLitec.path, ["--emit=wasm", "--root", rootDir, compilerRoot, "-o", tmpWasm], rootDir, emptyEnv, true, "");
         if wRes.error =!= "" or wRes.status =!= 0 {
             _rm := fs.remove(work);
             detail := if wRes.error =!= "" { wRes.error } else { wRes.stderr.trim() };
@@ -341,7 +341,7 @@ pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult
     } else {
         tmpC := path.join(work, "compiler.c");
         tmpBin := path.join(work, "litec");
-        cRes := proc.run(bootLitec.path, ["--emit=c", "--root", rootDir, v2Root, "-o", tmpC], rootDir, emptyEnv, true, "");
+        cRes := proc.run(bootLitec.path, ["--emit=c", "--root", rootDir, compilerRoot, "-o", tmpC], rootDir, emptyEnv, true, "");
         if cRes.error =!= "" or cRes.status =!= 0 {
             _rm := fs.remove(work);
             detail := if cRes.error =!= "" { cRes.error } else { cRes.stderr.trim() };

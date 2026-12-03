@@ -1,11 +1,14 @@
-/* Public checker barrel re-exporting Lite v2 semantic checker session and project APIs. */
+/* Public checker barrel re-exporting LiteCheck semantic checker session and project APIs. */
 
 impl := import "./compiler/check";
 pub { CheckMode, CheckResult, CheckSession, SymbolInfo } := import "./compiler/check";
+pub LiteCheckMode := alias CheckMode;
+pub LiteCheckResult := alias CheckResult;
+pub LiteCheckSession := alias CheckSession;
 { Unit } := import "type/unit";
 { String } := import "type/string";
 
-/** Creates a demand-driven v2 `CheckSession` rooted at `rootDir`. */
+/** Creates a demand-driven `LiteCheckSession` (`CheckSession`) rooted at `rootDir`. */
 pub newCheckSession := fn(rootDir: String): CheckSession {
     impl.newCheckSession(rootDir)
 };

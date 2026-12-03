@@ -5,11 +5,11 @@ path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
 project := import "../../../tools/src/internal/project";
-v2Check := import "../../../lib/lite/compiler/check";
-v2Lower := import "../../../lib/lite/compiler/lower";
-v2Wasm := import "../../../lib/lite/compiler/emit-wasm";
-v2EmitC := import "../../../lib/lite/compiler/emit-c";
-v2Pkg := import "../../../lib/lite/compiler/pkg";
+check := import "../../../lib/lite/compiler/check";
+lower := import "../../../lib/lite/compiler/lower";
+emitWasm := import "../../../lib/lite/compiler/emit-wasm";
+emitC := import "../../../lib/lite/compiler/emit-c";
+pkg := import "../../../lib/lite/compiler/pkg";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
@@ -22,7 +22,7 @@ ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 
 runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
-    tmpRes := fs.makeTempDir("lite-v2-cpkg-p-");
+    tmpRes := fs.makeTempDir("lite-cpkg-p-");
     test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
     outPath := path.join(tmpRes.path, "out");
     errPath := path.join(tmpRes.path, "err");
@@ -34,7 +34,7 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     (status = res.status, stdout = outText, stderr = errText)
 };
 
-tmpRes := fs.makeTempDir("lite-v2-cpkg-ws-");
+tmpRes := fs.makeTempDir("lite-cpkg-ws-");
 test.check("makeTempDir ws: " + tmpRes.error, tmpRes.ok);
 wsDir := tmpRes.path;
 
@@ -104,10 +104,10 @@ appSrc := [
 test.check("write app.lts", fs.writeText(appPath, appSrc).ok);
 
 /* 1. Lower to native64 LMIR and emit strict ISO C11 static library (`libapp.a` + `app.h`) */
-var mut sessC := v2Check.newCheckSession(root);
-lmC := v2Lower.lowerProject(mut sessC, appPath, v2Lower.native64Profile(), true);
+var mut sessC := check.newCheckSession(root);
+lmC := lower.lowerProject(mut sessC, appPath, lower.native64Profile(), true);
 test.check("lower native64 ok: " + lmC.error, lmC.ok);
-cRes := v2EmitC.emitC(lmC, true);
+cRes := emitC.emitC(lmC, true);
 test.check("emitC ok: " + cRes.error, cRes.ok);
 
 cFile := path.join(wsDir, "app.c");
@@ -154,10 +154,10 @@ cRun := runProc(drvBin, [], wsDir);
 test.checkInt("run native C11 driver", 0, cRun.status);
 
 /* 2. Lower to wasm32 LMIR, emit `.wasm`, run in Node, and verify 100% differential parity with C11 */
-var mut sessW := v2Check.newCheckSession(root);
-lmW := v2Lower.lowerProject(mut sessW, appPath, v2Lower.wasm32Profile(), true);
+var mut sessW := check.newCheckSession(root);
+lmW := lower.lowerProject(mut sessW, appPath, lower.wasm32Profile(), true);
 test.check("lower wasm32 ok: " + lmW.error, lmW.ok);
-wRes := v2Wasm.emitWasm(lmW);
+wRes := emitWasm.emitWasm(lmW);
 test.check("emitWasm ok: " + wRes.error, wRes.ok);
 wasmFile := path.join(wsDir, "app.wasm");
 wasmJs := path.join(wsDir, "run-wasm.mjs");
@@ -188,14 +188,14 @@ test.checkText("Differential C11 libapp.a === Direct .wasm output", cRun.stdout,
 
 /* 3. Mode 1 (`.lmir` + interfaces) and Mode 2 (`.wasm` + interfaces) package distribution + CLI flags */
 pkgDir := path.join(wsDir, "dist-pkg");
-m1 := v2Pkg.buildLmirPackage(lmW, pkgDir, "apppkg");
+m1 := pkg.buildLmirPackage(lmW, pkgDir, "apppkg");
 test.check("buildLmirPackage ok: " + m1.error, m1.ok);
 test.check("lmir file written", fs.kind(m1.lmirPath) == fs.FILE_KIND_FILE and fs.readText(m1.lmirPath).text.startsWith("LMIR_FORMAT_V2"));
 test.check("lti file written", fs.kind(m1.ltiPath) == fs.FILE_KIND_FILE and fs.readText(m1.ltiPath).text.contains("pub Point := record"));
 test.check("h file written", fs.kind(m1.hPath) == fs.FILE_KIND_FILE and fs.readText(m1.hPath).text.contains("LITE_GENERATED_H"));
 test.check("wit file written", fs.kind(m1.witPath) == fs.FILE_KIND_FILE and fs.readText(m1.witPath).text.contains("package lite:component;"));
 
-m2 := v2Pkg.buildWasmLibrary(lmW, pkgDir, "apppkg");
+m2 := pkg.buildWasmLibrary(lmW, pkgDir, "apppkg");
 test.check("buildWasmLibrary ok: " + m2.error, m2.ok);
 test.check("wasm lib written", fs.kind(m2.binPath) == fs.FILE_KIND_FILE);
 
@@ -242,10 +242,10 @@ nestedSrc := [
     ""
 ].join("\n");
 test.check("write nested_arena.lts", fs.writeText(nestedPath, nestedSrc).ok);
-var mut sessN := v2Check.newCheckSession(root);
-lmN := v2Lower.lowerProject(mut sessN, nestedPath, v2Lower.native64Profile(), true);
+var mut sessN := check.newCheckSession(root);
+lmN := lower.lowerProject(mut sessN, nestedPath, lower.native64Profile(), true);
 test.check("lower nested_arena ok: " + lmN.error, lmN.ok);
-cN := v2EmitC.emitC(lmN, true);
+cN := emitC.emitC(lmN, true);
 test.check("emitC nested_arena ok: " + cN.error, cN.ok);
 test.check("emitC nested_arena passes lvalue & without compound-literal copy", cN.code.contains("(&(lt_v_p->m))"));
 test.check("write nested_arena.h", fs.writeText(path.join(wsDir, "nested_arena.h"), cN.header).ok);
@@ -266,7 +266,7 @@ test.checkInt("run nested_arena C (" + runN.stderr + ")", 0, runN.status);
 test.checkText("nested_arena C mutated scalar & list fields in-place", "122341", runN.stdout.trim());
 
 /* Step 0.6b: C11Emitter pass-receiver API check */
-cEm := v2EmitC.newC11Emitter(lmN, true).emit();
+cEm := emitC.newC11Emitter(lmN, true).emit();
 test.check("C11Emitter.emit ok: " + cEm.error, cEm.ok);
 test.checkText("C11Emitter.emit matches emitC", cN.code, cEm.code);
 

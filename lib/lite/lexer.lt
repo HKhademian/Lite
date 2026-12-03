@@ -1,4 +1,4 @@
-/* Public lexical scanner barrel re-exporting Lite v2 lexer types and helpers for library callers. */
+/* Public lexical scanner barrel re-exporting LiteToken types and helpers for library callers. */
 
 impl := import "./compiler/lexer";
 pub {
@@ -12,6 +12,9 @@ pub {
     CommentKind,
     LexResult
 } := import "./compiler/lexer";
+pub LiteToken := alias Token;
+pub LiteTokenKind := alias TokenKind;
+pub LiteLexResult := alias LexResult;
 { String } := import "type/string";
 
 /** Scans Lite `source` into tokens. */

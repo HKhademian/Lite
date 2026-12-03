@@ -1,4 +1,4 @@
-/* Typed Structured LMIR (Lite Middle IR) flat arena representation for the LiteScript v2 pipeline.
+/* Typed Structured LiteMIR (Lite Middle IR) flat arena representation for the LiteScript compiler pipeline.
    - Zero cyclic heap graphs; all types, fields, expressions, statements, blocks, locals, and functions
      live in flat `List<...>` arenas indexed by `Int` (`-1` = none).
    - Preserves structured control flow (`If`, `Loop`, `Block`, `Break`, `Continue`, `Return`), exact layouts
@@ -21,6 +21,7 @@ pub LmirStmtId := alias Int;
 pub LmirBlockId := alias Int;
 pub LmirLocalId := alias Int;
 pub LmirFnId := alias Int;
+pub LiteMIRModule := alias LmirModule;
 
 pub NO_LMIR_TYPE_ID: LmirTypeId = -1;
 pub NO_LMIR_EXPR_ID: LmirExprId = -1;

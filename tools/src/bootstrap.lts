@@ -72,14 +72,14 @@ formatProcFailure := fn(label: String, res: (status: Int, stdout: String, stderr
     label + " failed:\n" + detail
 };
 
-/** Computes deterministic `v2SourceSha256` across `lib/lite/compiler` sources. */
-computeV2SourceSha256 := fn(rootDir: String): (ok: Bool, sha256: String, error: String) {
-    v2Dir := path.join(rootDir, "lib/lite/compiler");
-    rawNames := fs.listDir(v2Dir);
+/** Computes deterministic `compilerSourceSha256` across `lib/lite/compiler` sources. */
+computeCompilerSourceSha256 := fn(rootDir: String): (ok: Bool, sha256: String, error: String) {
+    compilerDir := path.join(rootDir, "lib/lite/compiler");
+    rawNames := fs.listDir(compilerDir);
     mut names: List<String> = [];
     loop rawNames as name {
         if name.endsWith(".lt") or name.endsWith(".lts") {
-            full := path.join(v2Dir, name);
+            full := path.join(compilerDir, name);
             if fs.kind(full) == fs.FILE_KIND_FILE {
                 mut names.pushBack(name);
             }
@@ -92,7 +92,7 @@ computeV2SourceSha256 := fn(rootDir: String): (ok: Bool, sha256: String, error: 
     var buf := "";
     loop sortedNames as name {
         rel := "lib/lite/compiler/" + name;
-        h := crypto.sha256File(path.join(v2Dir, name));
+        h := crypto.sha256File(path.join(compilerDir, name));
         if not h.ok {
             return (ok = false, sha256 = "", error = "bootstrap: cannot hash " + rel + ": " + h.error);
         }
@@ -328,7 +328,7 @@ verifyBootstrap := fn(rootDir: String, ccBin: String, commandLabel: String, json
         emitStep(jsonOut, "seed-provenance", false, elapsedMs(provStart), "", err);
         return (ok = false, error = err);
     }
-    srcCheck := computeV2SourceSha256(rootDir);
+    srcCheck := computeCompilerSourceSha256(rootDir);
     if not srcCheck.ok or srcCheck.sha256 =!= seed.sourceSha256 {
         actualSrc := if srcCheck.ok { srcCheck.sha256 } else { srcCheck.error };
         err := "bootstrap: seed.ts sourceSha256 (" + seed.sourceSha256 + ") differs from current v2 compiler source (" + actualSrc + "); run ./bin/lite bootstrap promote";
@@ -425,8 +425,8 @@ promoteBootstrap := fn(rootDir: String, ccBin: String, jsonOut: Bool, totalStart
         return (ok = false, error = err);
     }
     candWasm0 := path.join(tmpDir, "gen0.wasm");
-    v2Root := path.join(rootDir, "lib/lite/compiler/root.lts");
-    wEmit := proc.run(gen3Bin, ["--emit=wasm", "--root", rootDir, v2Root, "-o", candWasm0], rootDir, emptyEnv, true, "");
+    compilerRoot := path.join(rootDir, "lib/lite/compiler/root.lts");
+    wEmit := proc.run(gen3Bin, ["--emit=wasm", "--root", rootDir, compilerRoot, "-o", candWasm0], rootDir, emptyEnv, true, "");
     if wEmit.error =!= "" or wEmit.status =!= 0 {
         _rm := fs.remove(tmpDir);
         err := formatProcFailure("gen3 -> gen0.wasm", wEmit);
@@ -453,7 +453,7 @@ promoteBootstrap := fn(rootDir: String, ccBin: String, jsonOut: Bool, totalStart
     emitStep(jsonOut, "promote:cross-bootstrap-c", true, elapsedMs(crossStart), ",\"sha256\":" + json.quoteString(wasmRes.crossCSha256), "");
 
     writeStart := time.monotonicNs();
-    srcInfo := computeV2SourceSha256(rootDir);
+    srcInfo := computeCompilerSourceSha256(rootDir);
     if not srcInfo.ok {
         _rm := fs.remove(tmpDir);
         emitStep(jsonOut, "promote:write-seeds", false, elapsedMs(writeStart), "", srcInfo.error);

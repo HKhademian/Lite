@@ -1,11 +1,11 @@
-/** Standalone v2 LMIR compiler CLI driver (zero legacy compiler dependencies). */
+/** Standalone LiteMIR compiler CLI driver (zero legacy compiler dependencies). */
 
-v2Check := import "./check";
-v2Lower := import "./lower";
-v2Wasm := import "./emit-wasm";
-v2EmitC := import "./emit-c";
-v2Pkg := import "./pkg";
-v2Lvm := import "./lvm";
+check := import "./check";
+lower := import "./lower";
+emitWasm := import "./emit-wasm";
+emitC := import "./emit-c";
+pkg := import "./pkg";
+litevm := import "./lvm";
 fs := import "core/file";
 io := import "core/io";
 path := import "core/path";
@@ -20,7 +20,7 @@ writeTextOutput := fn(outFile: String, content: String): Unit {
     if outFile =!= "" {
         wr := fs.writeText(outFile, content);
         if not wr.ok {
-            io.errorLine("lite v2: cannot write " + outFile + ": " + wr.error);
+            io.errorLine("lite: cannot write " + outFile + ": " + wr.error);
             io.exit(1);
         }
     } else {
@@ -97,7 +97,7 @@ pub run := fn(rawArgs: List<String>): Unit {
         arg := mut args.popFront();
         if arg == "--stdin" {
             readStdin = true;
-        } else if arg == "--run-lvm" {
+        } else if arg == "--run-lvm" or arg == "--run-litevm" {
             runLvm = true;
         } else if arg == "--lvm-fn" and args.length() > 0 {
             lvmFn = mut args.popFront();
@@ -115,7 +115,7 @@ pub run := fn(rawArgs: List<String>): Unit {
             evalExpr = arg.slice(7, arg.length());
         } else if arg == "--emit" {
             if args.length() == 0 {
-                io.errorLine("lite v2: missing format after --emit");
+                io.errorLine("lite: missing format after --emit");
                 io.exit(2);
             }
             emitMode = mut args.popFront();
@@ -125,7 +125,7 @@ pub run := fn(rawArgs: List<String>): Unit {
             explicitEmit = true;
         } else if arg == "--deps-out" {
             if args.length() == 0 {
-                io.errorLine("lite v2: missing path after --deps-out");
+                io.errorLine("lite: missing path after --deps-out");
                 io.exit(2);
             }
             depsOutFile = mut args.popFront();
@@ -133,7 +133,7 @@ pub run := fn(rawArgs: List<String>): Unit {
             depsOutFile = arg.slice(11, arg.length());
         } else if arg == "--name" {
             if args.length() == 0 {
-                io.errorLine("lite v2: missing name after --name");
+                io.errorLine("lite: missing name after --name");
                 io.exit(2);
             }
             nameOverride = mut args.popFront();
@@ -141,7 +141,7 @@ pub run := fn(rawArgs: List<String>): Unit {
             nameOverride = arg.slice(7, arg.length());
         } else if arg == "--root" {
             if args.length() == 0 {
-                io.errorLine("lite v2: missing path after --root");
+                io.errorLine("lite: missing path after --root");
                 io.exit(2);
             }
             rootDir = mut args.popFront();
@@ -149,7 +149,7 @@ pub run := fn(rawArgs: List<String>): Unit {
             rootDir = arg.slice(7, arg.length());
         } else if arg == "-o" or arg == "--out" {
             if args.length() == 0 {
-                io.errorLine("lite v2: missing path after " + arg);
+                io.errorLine("lite: missing path after " + arg);
                 io.exit(2);
             }
             outFile = mut args.popFront();
@@ -193,13 +193,13 @@ pub run := fn(rawArgs: List<String>): Unit {
         findProjectRootFor(target, cwd)
     };
 
-    var mut sess := v2Check.newCheckSession(effRoot);
+    var mut sess := check.newCheckSession(effRoot);
     if evalExpr =!= "" {
-        v2Check.setVirtualFile(mut sess, target, wrapEvalSource(evalExpr));
+        check.setVirtualFile(mut sess, target, wrapEvalSource(evalExpr));
         runLvm = true;
     } else if readStdin {
         srcText := io.inputAll("");
-        v2Check.setVirtualFile(mut sess, target, srcText);
+        check.setVirtualFile(mut sess, target, srcText);
     }
 
     useWasmProf := if targetProfile == "native64" {
@@ -211,8 +211,8 @@ pub run := fn(rawArgs: List<String>): Unit {
     } else {
         emitMode == "wasm" or emitMode == "wat" or emitMode == "wit" or emitMode == "pkg"
     };
-    prof := if useWasmProf { v2Lower.wasm32Profile() } else { v2Lower.native64Profile() };
-    lm := v2Lower.lowerProject(mut sess, target, prof, true);
+    prof := if useWasmProf { lower.wasm32Profile() } else { lower.native64Profile() };
+    lm := lower.lowerProject(mut sess, target, prof, true);
     if not lm.ok {
         io.errorLine(lm.error);
         io.exit(2);
@@ -220,13 +220,13 @@ pub run := fn(rawArgs: List<String>): Unit {
     if depsOutFile =!= "" {
         dwr := fs.writeText(depsOutFile, sess.modulePaths.join("\n") + "\n");
         if not dwr.ok {
-            io.errorLine("lite v2: cannot write " + depsOutFile + ": " + dwr.error);
+            io.errorLine("lite: cannot write " + depsOutFile + ": " + dwr.error);
             io.exit(1);
         }
     }
 
     if runLvm {
-        prog := v2Lvm.compileLmirToLvm(lm);
+        prog := litevm.compileLmirToLvm(lm);
         if not prog.ok {
             io.errorLine(prog.error);
             io.exit(2);
@@ -235,7 +235,7 @@ pub run := fn(rawArgs: List<String>): Unit {
         if effFn == "$main" and not prog.fnIdxByName.has("$main") and prog.fnIdxByName.has("main") {
             effFn = "main";
         }
-        res := v2Lvm.runLvm(prog, effFn, [], lvmGas, []);
+        res := litevm.runLvm(prog, effFn, [], lvmGas, []);
         if not res.ok {
             io.errorLine("lvm: " + (if res.outOfGas { "out of gas" } else { res.error }));
             io.exit(1);
@@ -244,36 +244,36 @@ pub run := fn(rawArgs: List<String>): Unit {
             io.output(res.stdout);
         }
         if res.value.kind =!= .Unit {
-            io.outputLine(v2Lvm.formatLvmVal(res.value));
+            io.outputLine(litevm.formatLvmVal(res.value));
         }
         return;
     }
 
     if emitMode == "wasm" {
-        wRes := v2Wasm.emitWasm(lm);
+        wRes := emitWasm.emitWasm(lm);
         if not wRes.ok {
             io.errorLine(wRes.error);
             io.exit(2);
         }
         if outFile == "" {
-            io.errorLine("lite v2: --emit=wasm requires -o / --out <path>");
+            io.errorLine("lite: --emit=wasm requires -o / --out <path>");
             io.exit(2);
         }
         wr := fs.writeBytes(outFile, wRes.bytes);
         if not wr.ok {
-            io.errorLine("lite v2: cannot write " + outFile + ": " + wr.error);
+            io.errorLine("lite: cannot write " + outFile + ": " + wr.error);
             io.exit(1);
         }
         return;
     }
 
     if emitMode == "wat" {
-        writeTextOutput(outFile, v2Wasm.emitWat(lm));
+        writeTextOutput(outFile, emitWasm.emitWat(lm));
         return;
     }
 
     if emitMode == "c" {
-        cRes := v2EmitC.emitC(lm, false);
+        cRes := emitC.emitC(lm, false);
         if not cRes.ok {
             io.errorLine(cRes.error);
             io.exit(2);
@@ -283,46 +283,46 @@ pub run := fn(rawArgs: List<String>): Unit {
     }
 
     if emitMode == "h" {
-        writeTextOutput(outFile, v2EmitC.emitCHeader(lm));
+        writeTextOutput(outFile, emitC.emitCHeader(lm));
         return;
     }
 
     if emitMode == "lti" {
-        writeTextOutput(outFile, v2Pkg.emitLtiHeader(lm));
+        writeTextOutput(outFile, pkg.emitLtiHeader(lm));
         return;
     }
 
     if emitMode == "wit" {
-        writeTextOutput(outFile, v2Pkg.emitWitHeader(lm));
+        writeTextOutput(outFile, pkg.emitWitHeader(lm));
         return;
     }
 
     if emitMode == "pkg" {
         outDir := if outFile =!= "" { outFile } else { "." };
         pkgNm := path.stem(target);
-        p1 := v2Pkg.buildLmirPackage(lm, outDir, pkgNm);
+        p1 := pkg.buildLmirPackage(lm, outDir, pkgNm);
         if not p1.ok {
-            io.errorLine("lite v2: " + p1.error);
+            io.errorLine("lite: " + p1.error);
             io.exit(1);
         }
-        p2 := v2Pkg.buildWasmLibrary(lm, outDir, pkgNm);
+        p2 := pkg.buildWasmLibrary(lm, outDir, pkgNm);
         if not p2.ok {
-            io.errorLine("lite v2: " + p2.error);
+            io.errorLine("lite: " + p2.error);
             io.exit(1);
         }
         return;
     }
 
-    if emitMode == "lvm" {
-        prog := v2Lvm.compileLmirToLvm(lm);
+    if emitMode == "lvm" or emitMode == "litevm" {
+        prog := litevm.compileLmirToLvm(lm);
         if not prog.ok {
             io.errorLine(prog.error);
             io.exit(2);
         }
-        writeTextOutput(outFile, v2Lvm.serializeLvm(prog));
+        writeTextOutput(outFile, litevm.serializeLvm(prog));
         return;
     }
 
-    io.errorLine("lite v2: unsupported --emit format " + emitMode);
+    io.errorLine("lite: unsupported --emit format " + emitMode);
     io.exit(2);
 };

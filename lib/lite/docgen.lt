@@ -4,9 +4,9 @@ fs := import "core/file";
 path := import "core/path";
 json := import "data/json";
 { TextBuilder } := import "core/text-builder";
-v2Lex := import "./compiler/lexer";
-v2Ast := import "./compiler/ast";
-v2Parse := import "./compiler/parser";
+lexer := import "./compiler/lexer";
+ast := import "./compiler/ast";
+parser := import "./compiler/parser";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -80,7 +80,7 @@ normalizeSignature := fn(raw: String): String {
 };
 
 /** Formats an alias target type from `m.types[typeId]`, or `""` for non-nominal targets. */
-formatAliasTarget := fn(m: v2Ast.ModuleAst, typeId: Int): String {
+formatAliasTarget := fn(m: ast.ModuleAst, typeId: Int): String {
     if typeId < 0 or typeId >= m.types.length() { return ""; }
     tn := m.types[typeId];
     match tn.kind {
@@ -130,7 +130,7 @@ classifyEnvironment := fn(namespace: String, name: String): String {
     "universal"
 };
 
-declHasAttr := fn(m: v2Ast.ModuleAst, d: v2Ast.DeclNode, name: String): Bool {
+declHasAttr := fn(m: ast.ModuleAst, d: ast.DeclNode, name: String): Bool {
     var i := 0;
     loop i < d.attrCount {
         if m.attrs[d.attrStart + i].name == name { return true; }
@@ -139,15 +139,15 @@ declHasAttr := fn(m: v2Ast.ModuleAst, d: v2Ast.DeclNode, name: String): Bool {
     false
 };
 
-firstParamIsSelf := fn(m: v2Ast.ModuleAst, d: v2Ast.DeclNode, tokens: List<v2Lex.Token>, openParenIdx: Int): Bool {
+firstParamIsSelf := fn(m: ast.ModuleAst, d: ast.DeclNode, tokens: List<lexer.Token>, openParenIdx: Int): Bool {
     if d.initExprId >= 0 and d.initExprId < m.exprs.length() {
         ex := m.exprs[d.initExprId];
-        if (ex.kind == v2Ast.ExprKind.FnLit or ex.kind == v2Ast.ExprKind.Lambda) and ex.paramCount > 0 {
+        if (ex.kind == ast.ExprKind.FnLit or ex.kind == ast.ExprKind.Lambda) and ex.paramCount > 0 {
             p0 := m.params[ex.paramStart];
             if not p0.isTypeParam and p0.typeId >= 0 and p0.typeId < m.types.length() {
                 pt := m.types[p0.typeId];
-                if pt.kind == v2Ast.TypeKind.SelfType { return true; }
-                if pt.kind == v2Ast.TypeKind.Mut and pt.targetId >= 0 and pt.targetId < m.types.length() and m.types[pt.targetId].kind == v2Ast.TypeKind.SelfType {
+                if pt.kind == ast.TypeKind.SelfType { return true; }
+                if pt.kind == ast.TypeKind.Mut and pt.targetId >= 0 and pt.targetId < m.types.length() and m.types[pt.targetId].kind == ast.TypeKind.SelfType {
                     return true;
                 }
             }
@@ -170,7 +170,7 @@ firstParamIsSelf := fn(m: v2Ast.ModuleAst, d: v2Ast.DeclNode, tokens: List<v2Lex
     false
 };
 
-extractAttachedDoc := fn(m: v2Ast.ModuleAst, tokenId: Int, summaryIdx: Int): String {
+extractAttachedDoc := fn(m: ast.ModuleAst, tokenId: Int, summaryIdx: Int): String {
     if tokenId < 0 or tokenId >= m.tokens.length() { return ""; }
     tok := m.tokens[tokenId];
     var doc := "";
@@ -179,7 +179,7 @@ extractAttachedDoc := fn(m: v2Ast.ModuleAst, tokenId: Int, summaryIdx: Int): Str
         cIdx := tok.firstComment + i;
         if cIdx =!= summaryIdx and cIdx >= 0 and cIdx < m.comments.length() {
             c := m.comments[cIdx];
-            if c.kind == v2Lex.CommentKind.Doc {
+            if c.kind == lexer.CommentKind.Doc {
                 doc = cleanDocComment(c.text);
             }
         }
@@ -189,16 +189,16 @@ extractAttachedDoc := fn(m: v2Ast.ModuleAst, tokenId: Int, summaryIdx: Int): Str
 };
 
 /** Populates `namesOut` and `jsonsOut` with top-level `pub` symbol names and JSON entries using `v2/parser`, returning the module summary. */
-extractModuleSymbolsFromAst := fn(source: String, m: v2Ast.ModuleAst, namesOut: mut List<String>, jsonsOut: mut List<String>): String {
+extractModuleSymbolsFromAst := fn(source: String, m: ast.ModuleAst, namesOut: mut List<String>, jsonsOut: mut List<String>): String {
     var moduleSummary := "";
     var summaryIdx := -1;
     if m.comments.length() > 0 and m.tokens.length() > 0 {
         c0 := m.comments[0];
         if c0.offset < m.tokens[0].offset {
-            if c0.kind == v2Lex.CommentKind.Block {
+            if c0.kind == lexer.CommentKind.Block {
                 moduleSummary = cleanDocComment(c0.text);
                 summaryIdx = 0;
-            } else if c0.kind == v2Lex.CommentKind.Doc and m.tokens[0].text =!= "pub" {
+            } else if c0.kind == lexer.CommentKind.Doc and m.tokens[0].text =!= "pub" {
                 moduleSummary = cleanDocComment(c0.text);
                 summaryIdx = 0;
             }
@@ -210,9 +210,9 @@ extractModuleSymbolsFromAst := fn(source: String, m: v2Ast.ModuleAst, namesOut: 
     loop m.topDecls as dId {
         d := m.decls[dId];
         if not d.isPub { continue; }
-        if d.kind == v2Ast.DeclKind.PubImport or d.kind == v2Ast.DeclKind.DestructureImport or
-        d.kind == v2Ast.DeclKind.Impl or d.kind == v2Ast.DeclKind.TopStmt or
-        d.kind == v2Ast.DeclKind.ComptimeBlock or d.kind == v2Ast.DeclKind.Error {
+        if d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.DestructureImport or
+        d.kind == ast.DeclKind.Impl or d.kind == ast.DeclKind.TopStmt or
+        d.kind == ast.DeclKind.ComptimeBlock or d.kind == ast.DeclKind.Error {
             continue;
         }
         if d.name == "" or d.tokenId < 0 or d.tokenId >= tCount { continue; }
@@ -222,15 +222,15 @@ extractModuleSymbolsFromAst := fn(source: String, m: v2Ast.ModuleAst, namesOut: 
         doc := extractAttachedDoc(m, d.tokenId, summaryIdx);
 
         var kind := "const";
-        if d.kind == v2Ast.DeclKind.Record or d.kind == v2Ast.DeclKind.Enum or
-        d.kind == v2Ast.DeclKind.Interface or d.kind == v2Ast.DeclKind.Alias or
-        d.kind == v2Ast.DeclKind.Distinct {
+        if d.kind == ast.DeclKind.Record or d.kind == ast.DeclKind.Enum or
+        d.kind == ast.DeclKind.Interface or d.kind == ast.DeclKind.Alias or
+        d.kind == ast.DeclKind.Distinct {
             kind = "type";
-        } else if d.kind == v2Ast.DeclKind.Fn or d.kind == v2Ast.DeclKind.Property {
+        } else if d.kind == ast.DeclKind.Fn or d.kind == ast.DeclKind.Property {
             kind = "fn";
-        } else if d.kind == v2Ast.DeclKind.TypeMember and d.initExprId >= 0 and d.initExprId < m.exprs.length() {
+        } else if d.kind == ast.DeclKind.TypeMember and d.initExprId >= 0 and d.initExprId < m.exprs.length() {
             ek := m.exprs[d.initExprId].kind;
-            if ek == v2Ast.ExprKind.FnLit or ek == v2Ast.ExprKind.Lambda {
+            if ek == ast.ExprKind.FnLit or ek == ast.ExprKind.Lambda {
                 kind = "fn";
             }
         }
@@ -245,7 +245,7 @@ extractModuleSymbolsFromAst := fn(source: String, m: v2Ast.ModuleAst, namesOut: 
         var firstParenTok := -1;
         loop ti <= endLim {
             tk := tokens[ti];
-            if tk.kind == v2Lex.TokenKind.EOF { break; }
+            if tk.kind == lexer.TokenKind.EOF { break; }
             if tk.text == ":=" and parenDepth == 0 and colonEqTok < 0 {
                 colonEqTok = ti;
             } else if tk.text == "(" {
@@ -289,7 +289,7 @@ extractModuleSymbolsFromAst := fn(source: String, m: v2Ast.ModuleAst, namesOut: 
         else if d.ownerType == "" { "module" }
         else if firstParamIsSelf(m, d, tokens, firstParenTok) { "instance" }
         else { "static" };
-        aliasTarget := if d.kind == v2Ast.DeclKind.Alias { formatAliasTarget(m, d.typeId) } else { "" };
+        aliasTarget := if d.kind == ast.DeclKind.Alias { formatAliasTarget(m, d.typeId) } else { "" };
 
         symJson := "{\"kind\":" + json.quoteString(kind) +
         ",\"name\":" + json.quoteString(declName) +
@@ -306,7 +306,7 @@ extractModuleSymbolsFromAst := fn(source: String, m: v2Ast.ModuleAst, namesOut: 
 };
 
 /** Collects relative `pub { ... } := import "./..."` and `pub import "./..."` re-export edges from `m.imports`. */
-collectRelativePubReexports := fn(m: v2Ast.ModuleAst, specsOut: mut List<String>, origCsvOut: mut List<String>): Unit {
+collectRelativePubReexports := fn(m: ast.ModuleAst, specsOut: mut List<String>, origCsvOut: mut List<String>): Unit {
     loop m.imports as imp {
         if not (imp.specifier.startsWith("./") or imp.specifier.startsWith("../")) { continue; }
         if imp.declId < 0 or imp.declId >= m.decls.length() { continue; }
@@ -315,7 +315,7 @@ collectRelativePubReexports := fn(m: v2Ast.ModuleAst, specsOut: mut List<String>
         if imp.isPubBarrel {
             mut specsOut.pushBack(imp.specifier);
             mut origCsvOut.pushBack("*");
-        } else if d.kind == v2Ast.DeclKind.DestructureImport {
+        } else if d.kind == ast.DeclKind.DestructureImport {
             mut origNames: List<String> = [];
             var ni := 0;
             loop ni < d.nameCount {
@@ -358,7 +358,7 @@ formatModuleDocJson := fn(namespace: String, name: String, fileRel: String, modu
 pub extractModuleJson := fn(source: String, namespace: String, name: String, fileRel: String): String {
     mut names: List<String> = [];
     mut symbolsJson: List<String> = [];
-    m := v2Parse.parseSource(fileRel, source);
+    m := parser.parseSource(fileRel, source);
     moduleSummary := extractModuleSymbolsFromAst(source, m, mut names, mut symbolsJson);
     formatModuleDocJson(namespace, name, fileRel, moduleSummary, symbolsJson)
 };
@@ -372,7 +372,7 @@ collectModuleExportedSymbols := fn(modFile: String, ancestors: Set<String>, name
     var mut nextAncestors := ancestors;
     mut nextAncestors.add(modFile);
 
-    m := v2Parse.parseSource(modFile, readRes.text);
+    m := parser.parseSource(modFile, readRes.text);
     mut directNames: List<String> = [];
     mut directJsons: List<String> = [];
     moduleSummary := extractModuleSymbolsFromAst(readRes.text, m, mut directNames, mut directJsons);

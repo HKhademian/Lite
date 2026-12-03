@@ -1,4 +1,4 @@
-/* Public parser barrel re-exporting Lite v2 AST types and parser helpers for library callers. */
+/* Public parser barrel re-exporting LiteAST types and parser helpers for library callers. */
 
 lex := import "./compiler/lexer";
 impl := import "./compiler/parser";
@@ -6,14 +6,15 @@ pub {
     ModuleAst, DeclNode, DeclKind, ExprNode, ExprKind, StmtNode, StmtKind,
     TypeNode, TypeKind, ParamNode, FieldNode, MatchArmNode
 } := import "./compiler/ast";
+pub LiteAST := alias ModuleAst;
 { String } := import "type/string";
 
-/** Parses Lite `source` into a v2 `ModuleAst`. */
+/** Parses Lite `source` into a `LiteAST` (`ModuleAst`). */
 pub parseSource := fn(filePath: String, source: String): ModuleAst {
     impl.parseSource(filePath, source)
 };
 
-/** Parses pre-tokenized `lex` into a v2 `ModuleAst`. */
+/** Parses pre-tokenized `lex` into a `LiteAST` (`ModuleAst`). */
 pub parseTokens := fn(filePath: String, sourceHash: String, lexRes: lex.LexResult): ModuleAst {
     impl.parseTokens(filePath, sourceHash, lexRes)
 };

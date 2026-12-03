@@ -30,13 +30,13 @@ test('tracked Lite v2 bootstrap seed hashes match files on disk', () => {
   assert.equal(sha256(readFileSync(join(bootDir, 'compiler.wasm'))), seed.wasmArtifactSha256);
   assert.equal(sha256(readFileSync(join(bootDir, 'igniter.ts'))), seed.igniterSha256);
 
-  const v2Dir = join(root, 'lib/lite/compiler');
-  const v2Names = readdirSync(v2Dir)
-    .filter(n => (n.endsWith('.lt') || n.endsWith('.lts')) && statSync(join(v2Dir, n)).isFile())
+  const compilerDir = join(root, 'lib/lite/compiler');
+  const compilerNames = readdirSync(compilerDir)
+    .filter(n => (n.endsWith('.lt') || n.endsWith('.lts')) && statSync(join(compilerDir, n)).isFile())
     .sort();
   let buf = '';
-  for (const name of v2Names) {
-    buf += `lib/lite/compiler/${name}:${sha256(readFileSync(join(v2Dir, name)))}\n`;
+  for (const name of compilerNames) {
+    buf += `lib/lite/compiler/${name}:${sha256(readFileSync(join(compilerDir, name)))}\n`;
   }
   assert.equal(sha256(Buffer.from(buf, 'utf8')), seed.sourceSha256);
 });
@@ -151,7 +151,7 @@ test('public CLI commands compile, check, run, and build WASM with spaces and re
 
 test('isolated bootstrap checkout compiles tools from compiler/bootstrap/compiler.c without prebuilt dist/', () => {
   if (process.env['LITE_SKIP_HEAVY'] === '1') return;
-  const directory = mkdtempSync(join(tmpdir(), 'lite-iso-v2-'));
+  const directory = mkdtempSync(join(tmpdir(), 'lite-iso-'));
   try {
     for (const rel of ['bin', 'tools', 'config', 'compiler/bootstrap', 'compiler/manifests', 'lib']) {
       cpSync(join(root, rel), join(directory, rel), { recursive: true, verbatimSymlinks: true });

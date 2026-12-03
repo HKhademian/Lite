@@ -1,10 +1,10 @@
-/* Public in-process Lite v2 compiler barrel supporting C11, Direct WASM, WAT, and LVM bytecode. */
+/* Public in-process Lite compiler barrel supporting C11, Direct WASM, WAT, and LiteVM bytecode. */
 
-v2Check := import "./compiler/check";
-v2Lower := import "./compiler/lower";
-v2EmitC := import "./compiler/emit-c";
-v2Wasm := import "./compiler/emit-wasm";
-v2Lvm := import "./compiler/lvm";
+check := import "./compiler/check";
+lower := import "./compiler/lower";
+emitC := import "./compiler/emit-c";
+emitWasm := import "./compiler/emit-wasm";
+litevm := import "./compiler/lvm";
 toolHost := import "./internal/tool-host";
 fs := import "core/file";
 path := import "core/path";
@@ -17,7 +17,7 @@ proc := import "core/process";
 /** Code generation target backend (`C`, `Wasm`, `Wat`, or `Lvm`). */
 pub Target := enum { C; Wasm; Wat; Lvm; };
 
-/** Options controlling an in-process v2 compilation. */
+/** Options controlling an in-process Lite compilation. */
 pub CompileOptions := record {
     target: Target;
     logicalName: String;
@@ -59,36 +59,36 @@ pub compileSource := fn(source: String, opts: CompileOptions): CompileResult {
         logical
     };
 
-    var mut sess := v2Check.newCheckSession(effectiveRoot);
-    v2Check.setVirtualFile(mut sess, targetPath, source);
+    var mut sess := check.newCheckSession(effectiveRoot);
+    check.setVirtualFile(mut sess, targetPath, source);
     prof := match opts.target {
-        Target.Wasm or Target.Wat { v2Lower.wasm32Profile() }
-        Target.C or Target.Lvm { v2Lower.native64Profile() }
+        Target.Wasm or Target.Wat { lower.wasm32Profile() }
+        Target.C or Target.Lvm { lower.native64Profile() }
     };
-    lm := v2Lower.lowerProject(mut sess, targetPath, prof, true);
+    lm := lower.lowerProject(mut sess, targetPath, prof, true);
     if not lm.ok {
         return CompileResult { ok = false, output = "", bytes = emptyBytes, error = lm.error };
     }
 
     match opts.target {
         Target.C {
-            cRes := v2EmitC.emitC(lm, false);
+            cRes := emitC.emitC(lm, false);
             CompileResult { ok = cRes.ok, output = cRes.code, bytes = emptyBytes, error = cRes.error }
         }
         Target.Wasm {
-            wRes := v2Wasm.emitWasm(lm);
+            wRes := emitWasm.emitWasm(lm);
             CompileResult { ok = wRes.ok, output = "", bytes = wRes.bytes, error = wRes.error }
         }
         Target.Wat {
-            wat := v2Wasm.emitWat(lm);
+            wat := emitWasm.emitWat(lm);
             CompileResult { ok = wat =!= "", output = wat, bytes = emptyBytes, error = "" }
         }
         Target.Lvm {
-            prog := v2Lvm.compileLmirToLvm(lm);
+            prog := litevm.compileLmirToLvm(lm);
             if not prog.ok {
                 return CompileResult { ok = false, output = "", bytes = emptyBytes, error = prog.error };
             }
-            CompileResult { ok = true, output = v2Lvm.serializeLvm(prog), bytes = emptyBytes, error = "" }
+            CompileResult { ok = true, output = litevm.serializeLvm(prog), bytes = emptyBytes, error = "" }
         }
     }
 };

@@ -2,7 +2,7 @@
 
 fs := import "core/file";
 { TextBuilder } := import "core/text-builder";
-v2Lex := import "./compiler/lexer";
+lexer := import "./compiler/lexer";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -37,7 +37,7 @@ countNewlines := fn(text: String): Int {
     count
 };
 
-buildCommentSpans := fn(comments: List<v2Lex.Comment>): List<CommentSpan> {
+buildCommentSpans := fn(comments: List<lexer.Comment>): List<CommentSpan> {
     mut spans: List<CommentSpan> = [];
     loop comments as c {
         lnCount := countNewlines(c.text);
@@ -56,7 +56,7 @@ formatLineWithTokens := fn(
     body: String,
     bodyStartOff: Int,
     lineNum: Int,
-    tokens: List<v2Lex.Token>,
+    tokens: List<lexer.Token>,
     tStart: Int,
     comments: List<CommentSpan>,
     cStart: Int
@@ -76,7 +76,7 @@ formatLineWithTokens := fn(
         firstCommentOff = comments[cCursor].startOff;
     }
 
-    loop tCursor < tLen and tokens[tCursor].kind =!= v2Lex.TokenKind.EOF and tokens[tCursor].line < lineNum {
+    loop tCursor < tLen and tokens[tCursor].kind =!= lexer.TokenKind.EOF and tokens[tCursor].line < lineNum {
         tCursor = tCursor + 1;
     }
 
@@ -88,13 +88,13 @@ formatLineWithTokens := fn(
 
     loop tCursor < tLen {
         tok := tokens[tCursor];
-        if tok.kind == v2Lex.TokenKind.EOF or tok.line > lineNum { break; }
+        if tok.kind == lexer.TokenKind.EOF or tok.line > lineNum { break; }
         if firstCommentOff >= 0 and firstCommentOff < tok.offset {
             sawCode = true;
         }
         relStart := tok.offset - bodyStartOff;
         relEnd := tok.endOffset - bodyStartOff;
-        if tok.kind == v2Lex.TokenKind.Symbol and tok.text == "}" and relStart >= 0 and relEnd <= bodyLen {
+        if tok.kind == lexer.TokenKind.Symbol and tok.text == "}" and relStart >= 0 and relEnd <= bodyLen {
             if not sawCode {
                 leadingCloses += 1;
             } else {
@@ -106,7 +106,7 @@ formatLineWithTokens := fn(
                 mut out.append(" ");
                 runStart = relEnd;
             }
-        } else if tok.kind == v2Lex.TokenKind.Symbol and tok.text == "{" and relStart >= 0 and relEnd <= bodyLen {
+        } else if tok.kind == lexer.TokenKind.Symbol and tok.text == "{" and relStart >= 0 and relEnd <= bodyLen {
             if relStart > 0 {
                 prevCh := body.at(relStart - 1);
                 if not prevCh.isWhitespace() and prevCh =!= "(" and prevCh =!= "[" {
@@ -134,7 +134,7 @@ formatLineWithTokens := fn(
 
 /** Formats Lite source text cleanly and idempotently (4-space indentation, LF, single trailing newline). */
 pub formatLite := fn(source: String): String {
-    lexRes := v2Lex.tokenize(source);
+    lexRes := lexer.tokenize(source);
     commentSpans := buildCommentSpans(lexRes.comments);
     tokens := lexRes.tokens;
     cLen := commentSpans.length();

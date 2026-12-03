@@ -5,11 +5,11 @@ path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
 project := import "../../../tools/src/internal/project";
-v2Check := import "../../../lib/lite/compiler/check";
-v2Lower := import "../../../lib/lite/compiler/lower";
-v2Wasm := import "../../../lib/lite/compiler/emit-wasm";
-v2EmitC := import "../../../lib/lite/compiler/emit-c";
-v2Lvm := import "../../../lib/lite/compiler/lvm";
+check := import "../../../lib/lite/compiler/check";
+lower := import "../../../lib/lite/compiler/lower";
+emitWasm := import "../../../lib/lite/compiler/emit-wasm";
+emitC := import "../../../lib/lite/compiler/emit-c";
+litevm := import "../../../lib/lite/compiler/lvm";
 { Int } := import "type/int";
 { Float } := import "type/float";
 { String } := import "type/string";
@@ -24,7 +24,7 @@ ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 
 runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
-    tmpRes := fs.makeTempDir("lite-v2-lvm-p-");
+    tmpRes := fs.makeTempDir("lite-litevm-p-");
     test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
     outPath := path.join(tmpRes.path, "out");
     errPath := path.join(tmpRes.path, "err");
@@ -36,7 +36,7 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     (status = res.status, stdout = outText, stderr = errText)
 };
 
-tmpRes := fs.makeTempDir("lite-v2-lvm-ws-");
+tmpRes := fs.makeTempDir("lite-litevm-ws-");
 test.check("makeTempDir ws: " + tmpRes.error, tmpRes.ok);
 wsDir := tmpRes.path;
 
@@ -105,10 +105,10 @@ appSrc := [
 test.check("write app.lts", fs.writeText(appPath, appSrc).ok);
 
 /* 1. Compile C11 native executable */
-var mut sessC := v2Check.newCheckSession(root);
-lmC := v2Lower.lowerProject(mut sessC, appPath, v2Lower.native64Profile(), true);
+var mut sessC := check.newCheckSession(root);
+lmC := lower.lowerProject(mut sessC, appPath, lower.native64Profile(), true);
 test.check("lower native64 ok: " + lmC.error, lmC.ok);
-cRes := v2EmitC.emitC(lmC, true);
+cRes := emitC.emitC(lmC, true);
 cFile := path.join(wsDir, "app.c");
 hFile := path.join(wsDir, "app.h");
 drvFile := path.join(wsDir, "driver.c");
@@ -140,10 +140,10 @@ cRun := runProc(drvBin, [], wsDir);
 test.checkInt("run C11 3-way binary", 0, cRun.status);
 
 /* 2. Compile Direct .wasm & run in Node */
-var mut sessW := v2Check.newCheckSession(root);
-lmW := v2Lower.lowerProject(mut sessW, appPath, v2Lower.wasm32Profile(), true);
+var mut sessW := check.newCheckSession(root);
+lmW := lower.lowerProject(mut sessW, appPath, lower.wasm32Profile(), true);
 test.check("lower wasm32 ok: " + lmW.error, lmW.ok);
-wRes := v2Wasm.emitWasm(lmW);
+wRes := emitWasm.emitWasm(lmW);
 wasmFile := path.join(wsDir, "app.wasm");
 wasmJs := path.join(wsDir, "run-wasm.mjs");
 test.check("write app.wasm", fs.writeBytes(wasmFile, wRes.bytes).ok);
@@ -169,34 +169,34 @@ wRun := runProc(nodeBin, [wasmJs, wasmFile], wsDir);
 test.checkInt("run wasm 3-way (" + wRun.stderr + ")", 0, wRun.status);
 
 /* 3. Compile LMIR -> Flattened LVM bytecode and execute every entrypoint */
-prog := v2Lvm.compileLmirToLvm(lmW);
+prog := litevm.compileLmirToLvm(lmW);
 test.check("compileLmirToLvm ok: " + prog.error, prog.ok);
 emptyBps: Set<Int> = [];
 
-rAdd := v2Lvm.runLvm(prog, "add", [v2Lvm.valInt(19), v2Lvm.valInt(23)], 0, emptyBps);
-rSub := v2Lvm.runLvm(prog, "subNeg", [v2Lvm.valInt(5), v2Lvm.valInt(12)], 0, emptyBps);
-rAddF := v2Lvm.runLvm(prog, "addF", [v2Lvm.valFloat(1.5), v2Lvm.valFloat(2.25)], 0, emptyBps);
-rFib := v2Lvm.runLvm(prog, "fib", [v2Lvm.valInt(10)], 0, emptyBps);
-rFact := v2Lvm.runLvm(prog, "fact", [v2Lvm.valInt(6)], 0, emptyBps);
-rOdds := v2Lvm.runLvm(prog, "sumOddsSkip", [v2Lvm.valInt(9)], 0, emptyBps);
-rMax1 := v2Lvm.runLvm(prog, "maxIf", [v2Lvm.valInt(17), v2Lvm.valInt(42)], 0, emptyBps);
-rMax2 := v2Lvm.runLvm(prog, "maxIf", [v2Lvm.valInt(99), v2Lvm.valInt(10)], 0, emptyBps);
-rPt := v2Lvm.runLvm(prog, "pointTest", [v2Lvm.valInt(10), v2Lvm.valInt(32)], 0, emptyBps);
-rDir0 := v2Lvm.runLvm(prog, "dirScore", [v2Lvm.valInt(0)], 0, emptyBps);
-rDir1 := v2Lvm.runLvm(prog, "dirScore", [v2Lvm.valInt(1)], 0, emptyBps);
-rGreet := v2Lvm.runLvm(prog, "greeting", [], 0, emptyBps);
+rAdd := litevm.runLvm(prog, "add", [litevm.valInt(19), litevm.valInt(23)], 0, emptyBps);
+rSub := litevm.runLvm(prog, "subNeg", [litevm.valInt(5), litevm.valInt(12)], 0, emptyBps);
+rAddF := litevm.runLvm(prog, "addF", [litevm.valFloat(1.5), litevm.valFloat(2.25)], 0, emptyBps);
+rFib := litevm.runLvm(prog, "fib", [litevm.valInt(10)], 0, emptyBps);
+rFact := litevm.runLvm(prog, "fact", [litevm.valInt(6)], 0, emptyBps);
+rOdds := litevm.runLvm(prog, "sumOddsSkip", [litevm.valInt(9)], 0, emptyBps);
+rMax1 := litevm.runLvm(prog, "maxIf", [litevm.valInt(17), litevm.valInt(42)], 0, emptyBps);
+rMax2 := litevm.runLvm(prog, "maxIf", [litevm.valInt(99), litevm.valInt(10)], 0, emptyBps);
+rPt := litevm.runLvm(prog, "pointTest", [litevm.valInt(10), litevm.valInt(32)], 0, emptyBps);
+rDir0 := litevm.runLvm(prog, "dirScore", [litevm.valInt(0)], 0, emptyBps);
+rDir1 := litevm.runLvm(prog, "dirScore", [litevm.valInt(1)], 0, emptyBps);
+rGreet := litevm.runLvm(prog, "greeting", [], 0, emptyBps);
 
 lvmOut := [
-    "add=" + v2Lvm.formatLvmVal(rAdd.value),
-    "subNeg=" + v2Lvm.formatLvmVal(rSub.value),
-    "addF=" + v2Lvm.formatLvmVal(rAddF.value),
-    "fib=" + v2Lvm.formatLvmVal(rFib.value),
-    "fact=" + v2Lvm.formatLvmVal(rFact.value),
-    "sumOdds=" + v2Lvm.formatLvmVal(rOdds.value),
-    "maxIf=" + v2Lvm.formatLvmVal(rMax1.value) + "," + v2Lvm.formatLvmVal(rMax2.value),
-    "pointTest=" + v2Lvm.formatLvmVal(rPt.value),
-    "dirScore=" + v2Lvm.formatLvmVal(rDir0.value) + "," + v2Lvm.formatLvmVal(rDir1.value),
-    "greeting=" + v2Lvm.formatLvmVal(rGreet.value),
+    "add=" + litevm.formatLvmVal(rAdd.value),
+    "subNeg=" + litevm.formatLvmVal(rSub.value),
+    "addF=" + litevm.formatLvmVal(rAddF.value),
+    "fib=" + litevm.formatLvmVal(rFib.value),
+    "fact=" + litevm.formatLvmVal(rFact.value),
+    "sumOdds=" + litevm.formatLvmVal(rOdds.value),
+    "maxIf=" + litevm.formatLvmVal(rMax1.value) + "," + litevm.formatLvmVal(rMax2.value),
+    "pointTest=" + litevm.formatLvmVal(rPt.value),
+    "dirScore=" + litevm.formatLvmVal(rDir0.value) + "," + litevm.formatLvmVal(rDir1.value),
+    "greeting=" + litevm.formatLvmVal(rGreet.value),
     ""
 ].join("\n");
 
@@ -204,7 +204,7 @@ test.checkText("3-way parity C11 == WASM", cRun.stdout, wRun.stdout);
 test.checkText("3-way parity LVM == WASM", wRun.stdout, lvmOut);
 
 /* 4. Deterministic gas metering */
-gasRes := v2Lvm.runLvm(prog, "fib", [v2Lvm.valInt(15)], 40, emptyBps);
+gasRes := litevm.runLvm(prog, "fib", [litevm.valInt(15)], 40, emptyBps);
 test.check("gas limit stopped execution", gasRes.outOfGas and not gasRes.ok);
 test.checkInt("gas stepsExecuted == 40", 40, gasRes.stepsExecuted);
 
@@ -212,21 +212,21 @@ test.checkInt("gas stepsExecuted == 40", 40, gasRes.stepsExecuted);
 fibMeta := prog.fns[prog.fnIdxByName["fib"]];
 bpPc := fibMeta.entryPc + 2;
 mut bps: Set<Int> = [bpPc];
-bpRes := v2Lvm.runLvm(prog, "fib", [v2Lvm.valInt(6)], 0, bps);
+bpRes := litevm.runLvm(prog, "fib", [litevm.valInt(6)], 0, bps);
 test.check("breakpoint hit", bpRes.hitBreakpoint and not bpRes.ok);
 test.checkInt("pausedPc == bpPc", bpPc, bpRes.pausedPc);
 
-var mut dbgVm := v2Lvm.initLvmState(prog, "add", [v2Lvm.valInt(19), v2Lvm.valInt(23)]);
+var mut dbgVm := litevm.initLvmState(prog, "add", [litevm.valInt(19), litevm.valInt(23)]);
 var stepCount := 0;
-loop v2Lvm.stepLvm(mut dbgVm, prog) {
+loop litevm.stepLvm(mut dbgVm, prog) {
     stepCount += 1;
 }
 test.check("single-stepped VM halted cleanly", dbgVm.halted and dbgVm.error == "");
 test.check("single-step count > 0", stepCount > 0);
-test.checkText("single-step result == 42", "42", v2Lvm.formatLvmVal(dbgVm.stack[dbgVm.stack.length() - 1]));
+test.checkText("single-step result == 42", "42", litevm.formatLvmVal(dbgVm.stack[dbgVm.stack.length() - 1]));
 
 /* 6. .ltbc serialization & CLI `--emit=lvm` + `--run-lvm` */
-ltbc := v2Lvm.serializeLvm(prog);
+ltbc := litevm.serializeLvm(prog);
 test.check(".ltbc header LTBC_V1", ltbc.startsWith("LTBC_V1\n"));
 
 cliEmitLvm := runProc(nodeBin, [liteBin, "check", "--frontend=v2", "--emit=lvm", appPath], root);

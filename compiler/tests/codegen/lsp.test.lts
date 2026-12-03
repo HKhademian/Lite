@@ -6,8 +6,8 @@ path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
 project := import "../../../tools/src/internal/project";
-v2Check := import "../../../lib/lite/compiler/check";
-v2Lsp := import "../../../lib/lite/compiler/lsp";
+check := import "../../../lib/lite/compiler/check";
+lsp := import "../../../lib/lite/compiler/lsp";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -23,7 +23,7 @@ lspFrame := fn(payload: String): String {
     "Content-Length: " + bytes.length().toText() + "\r\n\r\n" + payload
 };
 
-hasCompletionLabel := fn(items: List<v2Lsp.LspCompletion>, label: String): Bool {
+hasCompletionLabel := fn(items: List<lsp.LspCompletion>, label: String): Bool {
     loop items as it {
         if it.label == label { return true; }
     }
@@ -31,7 +31,7 @@ hasCompletionLabel := fn(items: List<v2Lsp.LspCompletion>, label: String): Bool 
 };
 
 runCmdWithStdin := fn(args: List<String>, stdinText: String): (status: Int, stdout: String, stderr: String) {
-    tmpRes := fs.makeTempDir("lite-v2-lsp-cmd-");
+    tmpRes := fs.makeTempDir("lite-lsp-cmd-");
     test.check("makeTempDir cmd: " + tmpRes.error, tmpRes.ok);
     outPath := path.join(tmpRes.path, "out");
     errPath := path.join(tmpRes.path, "err");
@@ -49,7 +49,7 @@ runCmdWithStdin := fn(args: List<String>, stdinText: String): (status: Int, stdo
 };
 
 /* Set up a multi-file temporary workspace for semantic & CLI LSP checks */
-tmpRes := fs.makeTempDir("lite-v2-lsp-ws-");
+tmpRes := fs.makeTempDir("lite-lsp-ws-");
 test.check("makeTempDir ws: " + tmpRes.error, tmpRes.ok);
 wsDir := tmpRes.path;
 
@@ -99,82 +99,82 @@ mainSrc := [
 test.check("write math_mod.lt", fs.writeText(mathPath, mathSrc).ok);
 test.check("write main.lts", fs.writeText(mainPath, mainSrc).ok);
 
-var mut sess := v2Check.newCheckSession(root);
+var mut sess := check.newCheckSession(root);
 
 /* 1. Live diagnostics: clean -> broken -> clean */
-diagsClean := v2Lsp.diagnosticsForFile(mut sess, mainPath, mainSrc);
+diagsClean := lsp.diagnosticsForFile(mut sess, mainPath, mainSrc);
 test.checkInt("clean file diagnostics == 0", 0, diagsClean.length());
 
 brokenSrc := mainSrc + "\nbad: Int = \"oops\";\n";
-diagsBad := v2Lsp.diagnosticsForFile(mut sess, mainPath, brokenSrc);
+diagsBad := lsp.diagnosticsForFile(mut sess, mainPath, brokenSrc);
 test.checkInt("broken file diagnostics == 1", 1, diagsBad.length());
 test.check("diagnostic mentions error", diagsBad[0].message.length() > 0);
 
-diagsFixed := v2Lsp.diagnosticsForFile(mut sess, mainPath, mainSrc);
+diagsFixed := lsp.diagnosticsForFile(mut sess, mainPath, mainSrc);
 test.checkInt("fixed file diagnostics == 0", 0, diagsFixed.length());
 
 /* 2. Go-to-Definition: local, param, destructured import, cross-module dotted fn, field, method */
-defLocal := v2Lsp.definitionAt(mut sess, mainPath, mainSrc, 15, 6);
+defLocal := lsp.definitionAt(mut sess, mainPath, mainSrc, 15, 6);
 test.check("def local found", defLocal.found);
 test.checkText("def local name", "total", defLocal.name);
 test.checkInt("def local line", 5, defLocal.pos.line);
 
-defParam := v2Lsp.definitionAt(mut sess, mainPath, mainSrc, 5, 22);
+defParam := lsp.definitionAt(mut sess, mainPath, mainSrc, 5, 22);
 test.check("def param found", defParam.found);
 test.checkText("def param name", "scale", defParam.name);
 test.checkInt("def param line", 3, defParam.pos.line);
 
-defImportType := v2Lsp.definitionAt(mut sess, mainPath, mainSrc, 6, 11);
+defImportType := lsp.definitionAt(mut sess, mainPath, mainSrc, 6, 11);
 test.check("def imported Circle found", defImportType.found);
 test.check("def imported Circle file: " + defImportType.file, defImportType.file.endsWith("math_mod.lt"));
 test.checkInt("def imported Circle line", 1, defImportType.pos.line);
 
-defModFn := v2Lsp.definitionAt(mut sess, mainPath, mainSrc, 5, 18);
+defModFn := lsp.definitionAt(mut sess, mainPath, mainSrc, 5, 18);
 test.check("def mm.add found", defModFn.found);
 test.check("def mm.add file: " + defModFn.file, defModFn.file.endsWith("math_mod.lt"));
 test.checkInt("def mm.add line", 8, defModFn.pos.line);
 
-defField := v2Lsp.definitionAt(mut sess, mainPath, mainSrc, 15, 16);
+defField := lsp.definitionAt(mut sess, mainPath, mainSrc, 15, 16);
 test.check("def c.radius found", defField.found);
 test.check("def c.radius file: " + defField.file, defField.file.endsWith("math_mod.lt"));
 test.checkInt("def c.radius line", 2, defField.pos.line);
 
-defMethod := v2Lsp.definitionAt(mut sess, mainPath, mainSrc, 15, 27);
+defMethod := lsp.definitionAt(mut sess, mainPath, mainSrc, 15, 27);
 test.check("def c.area found", defMethod.found);
 test.check("def c.area file: " + defMethod.file, defMethod.file.endsWith("math_mod.lt"));
 test.checkInt("def c.area line", 4, defMethod.pos.line);
 
 /* 3. Hover: signature + attached doc comment */
-hovAdd := v2Lsp.hoverAt(mut sess, mainPath, mainSrc, 5, 18);
+hovAdd := lsp.hoverAt(mut sess, mainPath, mainSrc, 5, 18);
 test.check("hover mm.add found", hovAdd.found);
 test.check("hover mm.add typeText has Int", hovAdd.typeText.contains("Int"));
 test.check("hover mm.add doc comment: " + hovAdd.doc, hovAdd.doc.contains("Adds two integers cleanly."));
 
 /* 4. Completion: module exports (`mm.`), record fields/methods (`c.`), contextual enum (`.`) */
-compMod := v2Lsp.completeAt(mut sess, mainPath, mainSrc, 5, 17);
+compMod := lsp.completeAt(mut sess, mainPath, mainSrc, 5, 17);
 test.check("comp mm. includes add", hasCompletionLabel(compMod, "add"));
 test.check("comp mm. includes Circle", hasCompletionLabel(compMod, "Circle"));
 test.check("comp mm. includes Direction", hasCompletionLabel(compMod, "Direction"));
 
 compRecSrc := mainSrc.replaceAll("total + c.radius", "total + c.");
-compRec := v2Lsp.completeAt(mut sess, mainPath, compRecSrc, 15, 15);
+compRec := lsp.completeAt(mut sess, mainPath, compRecSrc, 15, 15);
 test.check("comp c. includes radius", hasCompletionLabel(compRec, "radius"));
 test.check("comp c. includes area", hasCompletionLabel(compRec, "area"));
 
 compEnumSrc := mainSrc.replaceAll(".North { 1 }", ". { 1 }");
-compEnum := v2Lsp.completeAt(mut sess, mainPath, compEnumSrc, 11, 10);
+compEnum := lsp.completeAt(mut sess, mainPath, compEnumSrc, 11, 10);
 test.check("comp contextual . includes North", hasCompletionLabel(compEnum, "North"));
 test.check("comp contextual . includes South", hasCompletionLabel(compEnum, "South"));
 test.check("comp contextual . includes East", hasCompletionLabel(compEnum, "East"));
 test.check("comp contextual . includes West", hasCompletionLabel(compEnum, "West"));
-test.check("comp contextual . item has EnumMember kind", compEnum.length() > 0 and compEnum[0].kind == v2Lsp.LspCompletionKind.EnumMember);
-test.checkText("LspCompletionKind.EnumMember label", "enumMember", v2Lsp.LspCompletionKind.EnumMember.label());
-test.checkInt("LspCompletionKind.EnumMember lspNum", 20, v2Lsp.LspCompletionKind.EnumMember.lspNum());
-test.checkInt("LspCompletionKind.Function lspNum", 3, v2Lsp.LspCompletionKind.Function.lspNum());
-test.checkInt("LspCompletionKind.Module lspNum", 9, v2Lsp.LspCompletionKind.Module.lspNum());
+test.check("comp contextual . item has EnumMember kind", compEnum.length() > 0 and compEnum[0].kind == lsp.LspCompletionKind.EnumMember);
+test.checkText("LspCompletionKind.EnumMember label", "enumMember", lsp.LspCompletionKind.EnumMember.label());
+test.checkInt("LspCompletionKind.EnumMember lspNum", 20, lsp.LspCompletionKind.EnumMember.lspNum());
+test.checkInt("LspCompletionKind.Function lspNum", 3, lsp.LspCompletionKind.Function.lspNum());
+test.checkInt("LspCompletionKind.Module lspNum", 9, lsp.LspCompletionKind.Module.lspNum());
 
 /* 5. Symbol rename: renames local `total` on lines 5 & 15, skips comment & string literal */
-ren := v2Lsp.renameAt(mut sess, mainPath, mainSrc, 5, 6, "sumVal");
+ren := lsp.renameAt(mut sess, mainPath, mainSrc, 5, 6, "sumVal");
 test.check("rename ok: " + ren.error, ren.ok);
 test.checkInt("rename edits count == 2", 2, ren.edits.length());
 test.checkInt("rename edit[0] line", 5, ren.edits[0].span.start.line);

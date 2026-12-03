@@ -5,11 +5,11 @@ path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
 project := import "../../../tools/src/internal/project";
-v2Check := import "../../../lib/lite/compiler/check";
-v2Lower := import "../../../lib/lite/compiler/lower";
-v2Wasm := import "../../../lib/lite/compiler/emit-wasm";
-v2EmitC := import "../../../lib/lite/compiler/emit-c";
-v2Lvm := import "../../../lib/lite/compiler/lvm";
+check := import "../../../lib/lite/compiler/check";
+lower := import "../../../lib/lite/compiler/lower";
+emitWasm := import "../../../lib/lite/compiler/emit-wasm";
+emitC := import "../../../lib/lite/compiler/emit-c";
+litevm := import "../../../lib/lite/compiler/lvm";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
@@ -24,7 +24,7 @@ ccEnv := proc.envGet("CC");
 ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
 
 runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
-    tmpRes := fs.makeTempDir("lite-v2-lvmp-");
+    tmpRes := fs.makeTempDir("lite-litevmp-");
     test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
     outPath := path.join(tmpRes.path, "out");
     errPath := path.join(tmpRes.path, "err");
@@ -36,7 +36,7 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     (status = res.status, stdout = outText, stderr = errText)
 };
 
-wsRes := fs.makeTempDir("lite-v2-lvm-parity-");
+wsRes := fs.makeTempDir("lite-litevm-parity-");
 test.check("makeTempDir ws: " + wsRes.error, wsRes.ok);
 wsDir := wsRes.path;
 
@@ -75,10 +75,10 @@ ctSrc := [
 ].join("\n");
 test.check("write comptime_app.lts", fs.writeText(ctPath, ctSrc).ok);
 
-var mut sessCtC := v2Check.newCheckSession(root);
-lmCtC := v2Lower.lowerProject(mut sessCtC, ctPath, v2Lower.native64Profile(), true);
+var mut sessCtC := check.newCheckSession(root);
+lmCtC := lower.lowerProject(mut sessCtC, ctPath, lower.native64Profile(), true);
 test.check("lower comptime native64: " + lmCtC.error, lmCtC.ok);
-cCtRes := v2EmitC.emitC(lmCtC, false);
+cCtRes := emitC.emitC(lmCtC, false);
 test.check("emitC comptime ok", cCtRes.ok);
 test.check("comptime folded fib(10) to INT64_C(55) in C11", cCtRes.code.contains("INT64_C(55)"));
 test.check("comptime folded GREET in C11", cCtRes.code.contains("hi-lvm"));
@@ -91,20 +91,20 @@ test.checkInt("cc ct.c: " + ctCc.stderr, 0, ctCc.status);
 ctCRun := runProc(ctBin, [], wsDir);
 test.checkInt("run ct C11", 0, ctCRun.status);
 
-var mut sessCtW := v2Check.newCheckSession(root);
-lmCtW := v2Lower.lowerProject(mut sessCtW, ctPath, v2Lower.wasm32Profile(), true);
+var mut sessCtW := check.newCheckSession(root);
+lmCtW := lower.lowerProject(mut sessCtW, ctPath, lower.wasm32Profile(), true);
 test.check("lower comptime wasm32: " + lmCtW.error, lmCtW.ok);
-ctWRes := v2Wasm.emitWasm(lmCtW);
+ctWRes := emitWasm.emitWasm(lmCtW);
 test.check("emitWasm comptime ok: " + ctWRes.error, ctWRes.ok);
 ctWasmFile := path.join(wsDir, "ct.wasm");
 test.check("write ct.wasm", fs.writeBytes(ctWasmFile, ctWRes.bytes).ok);
 ctWRun := runProc(nodeBin, [wasmRunnerJs, root, ctWasmFile, rtJs], wsDir);
 test.checkInt("run ct wasm: " + ctWRun.stderr, 0, ctWRun.status);
 
-ctProg := v2Lvm.compileLmirToLvm(lmCtC);
+ctProg := litevm.compileLmirToLvm(lmCtC);
 test.check("compile comptime LVM ok: " + ctProg.error, ctProg.ok);
 emptyBps: Set<Int> = [];
-ctLvmRun := v2Lvm.runLvm(ctProg, "$main", [], 0, emptyBps);
+ctLvmRun := litevm.runLvm(ctProg, "$main", [], 0, emptyBps);
 test.check("run comptime LVM ok: " + ctLvmRun.error, ctLvmRun.ok);
 
 test.checkText("comptime parity expected", "6 55 hi-lvm\n", ctCRun.stdout);
@@ -137,7 +137,7 @@ parSrc := [
     "mut nums: List<Int> = [10, 20, 30];",
     "mut nums.pushBack(40);",
     "first := mut nums.popFront();",
-    "cleaned := \"  Lite-V2-LVM  \".trim().toLowerAscii();",
+    "cleaned := \"  LiteVM  \".trim().toLowerAscii();",
     "parts := cleaned.split(\"-\");",
     "ct := comptime { 20 + 22 };",
     "pw1 := 2 ** 3 ** 2;",
@@ -148,10 +148,10 @@ parSrc := [
 ].join("\n");
 test.check("write parity_app.lts", fs.writeText(parPath, parSrc).ok);
 
-var mut sessParC := v2Check.newCheckSession(root);
-lmParC := v2Lower.lowerProject(mut sessParC, parPath, v2Lower.native64Profile(), true);
+var mut sessParC := check.newCheckSession(root);
+lmParC := lower.lowerProject(mut sessParC, parPath, lower.native64Profile(), true);
 test.check("lower parity native64: " + lmParC.error, lmParC.ok);
-cParRes := v2EmitC.emitC(lmParC, false);
+cParRes := emitC.emitC(lmParC, false);
 test.check("emitC parity ok", cParRes.ok);
 parCFile := path.join(wsDir, "par.c");
 parBin := path.join(wsDir, "par");
@@ -161,19 +161,19 @@ test.checkInt("cc par.c: " + parCc.stderr, 0, parCc.status);
 parCRun := runProc(parBin, [], wsDir);
 test.checkInt("run par C11", 0, parCRun.status);
 
-var mut sessParW := v2Check.newCheckSession(root);
-lmParW := v2Lower.lowerProject(mut sessParW, parPath, v2Lower.wasm32Profile(), true);
+var mut sessParW := check.newCheckSession(root);
+lmParW := lower.lowerProject(mut sessParW, parPath, lower.wasm32Profile(), true);
 test.check("lower parity wasm32: " + lmParW.error, lmParW.ok);
-parWRes := v2Wasm.emitWasm(lmParW);
+parWRes := emitWasm.emitWasm(lmParW);
 test.check("emitWasm parity ok: " + parWRes.error, parWRes.ok);
 parWasmFile := path.join(wsDir, "par.wasm");
 test.check("write par.wasm", fs.writeBytes(parWasmFile, parWRes.bytes).ok);
 parWRun := runProc(nodeBin, [wasmRunnerJs, root, parWasmFile, rtJs], wsDir);
 test.checkInt("run par wasm: " + parWRun.stderr, 0, parWRun.status);
 
-parProg := v2Lvm.compileLmirToLvm(lmParC);
+parProg := litevm.compileLmirToLvm(lmParC);
 test.check("compile parity LVM ok: " + parProg.error, parProg.ok);
-parLvmRun := v2Lvm.runLvm(parProg, "$main", [], 0, emptyBps);
+parLvmRun := litevm.runLvm(parProg, "$main", [], 0, emptyBps);
 test.check("run parity LVM ok: " + parLvmRun.error, parLvmRun.ok);
 
 test.checkText("3-way parity C11 == WASM", parCRun.stdout, parWRun.stdout);
@@ -214,10 +214,10 @@ extSrc := [
 ].join("\n");
 test.check("write ext_parity.lts", fs.writeText(extPath, extSrc).ok);
 
-var mut sessExtC := v2Check.newCheckSession(root);
-lmExtC := v2Lower.lowerProject(mut sessExtC, extPath, v2Lower.native64Profile(), true);
+var mut sessExtC := check.newCheckSession(root);
+lmExtC := lower.lowerProject(mut sessExtC, extPath, lower.native64Profile(), true);
 test.check("lower ext native64: " + lmExtC.error, lmExtC.ok);
-cExtRes := v2EmitC.emitC(lmExtC, false);
+cExtRes := emitC.emitC(lmExtC, false);
 test.check("emitC ext ok", cExtRes.ok);
 extCFile := path.join(wsDir, "ext.c");
 extBin := path.join(wsDir, "ext");
@@ -227,19 +227,19 @@ test.checkInt("cc ext.c: " + extCc.stderr, 0, extCc.status);
 extCRun := runProc(extBin, [], wsDir);
 test.checkInt("run ext C11", 0, extCRun.status);
 
-var mut sessExtW := v2Check.newCheckSession(root);
-lmExtW := v2Lower.lowerProject(mut sessExtW, extPath, v2Lower.wasm32Profile(), true);
+var mut sessExtW := check.newCheckSession(root);
+lmExtW := lower.lowerProject(mut sessExtW, extPath, lower.wasm32Profile(), true);
 test.check("lower ext wasm32: " + lmExtW.error, lmExtW.ok);
-extWRes := v2Wasm.emitWasm(lmExtW);
+extWRes := emitWasm.emitWasm(lmExtW);
 test.check("emitWasm ext ok: " + extWRes.error, extWRes.ok);
 extWasmFile := path.join(wsDir, "ext.wasm");
 test.check("write ext.wasm", fs.writeBytes(extWasmFile, extWRes.bytes).ok);
 extWRun := runProc(nodeBin, [wasmRunnerJs, root, extWasmFile, rtJs], wsDir);
 test.checkInt("run ext wasm: " + extWRun.stderr, 0, extWRun.status);
 
-extProg := v2Lvm.compileLmirToLvm(lmExtC);
+extProg := litevm.compileLmirToLvm(lmExtC);
 test.check("compile ext LVM ok: " + extProg.error, extProg.ok);
-extLvmRun := v2Lvm.runLvm(extProg, "$main", [], 0, emptyBps);
+extLvmRun := litevm.runLvm(extProg, "$main", [], 0, emptyBps);
 test.check("run ext LVM ok: " + extLvmRun.error, extLvmRun.ok);
 
 test.checkText("ext 3-way parity C11 == WASM", extCRun.stdout, extWRun.stdout);

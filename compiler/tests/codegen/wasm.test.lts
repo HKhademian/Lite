@@ -5,9 +5,9 @@ path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
 project := import "../../../tools/src/internal/project";
-v2Check := import "../../../lib/lite/compiler/check";
-v2Lower := import "../../../lib/lite/compiler/lower";
-v2Wasm := import "../../../lib/lite/compiler/emit-wasm";
+check := import "../../../lib/lite/compiler/check";
+lower := import "../../../lib/lite/compiler/lower";
+emitWasm := import "../../../lib/lite/compiler/emit-wasm";
 { Int } := import "type/int";
 { Float } := import "type/float";
 { String } := import "type/string";
@@ -19,7 +19,7 @@ liteBin := path.join(root, "bin/lite");
 nodeBin := project.nodeExecPath();
 
 runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
-    tmpRes := fs.makeTempDir("lite-v2-wasm-p-");
+    tmpRes := fs.makeTempDir("lite-wasm-p-");
     test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
     outPath := path.join(tmpRes.path, "out");
     errPath := path.join(tmpRes.path, "err");
@@ -33,7 +33,7 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     (status = res.status, stdout = outText, stderr = errText)
 };
 
-tmpRes := fs.makeTempDir("lite-v2-wasm-ws-");
+tmpRes := fs.makeTempDir("lite-wasm-ws-");
 test.check("makeTempDir ws: " + tmpRes.error, tmpRes.ok);
 wsDir := tmpRes.path;
 
@@ -119,15 +119,15 @@ appSrc := [
 test.check("write app.lts", fs.writeText(appPath, appSrc).ok);
 
 /* 1. Direct API compilation (LMIR -> .wasm) & determinism */
-var mut sess1 := v2Check.newCheckSession(root);
-lm1 := v2Lower.lowerProject(mut sess1, appPath, v2Lower.wasm32Profile(), true);
+var mut sess1 := check.newCheckSession(root);
+lm1 := lower.lowerProject(mut sess1, appPath, lower.wasm32Profile(), true);
 test.check("lower app.lts ok: " + lm1.error, lm1.ok);
 
-w1 := v2Wasm.emitWasm(lm1);
+w1 := emitWasm.emitWasm(lm1);
 test.check("emitWasm ok: " + w1.error, w1.ok);
 test.check("wasm magic byte 0 == 0x00", w1.bytes[0] == 0 and w1.bytes[1] == 97 and w1.bytes[2] == 115 and w1.bytes[3] == 109);
 
-w2 := v2Wasm.emitWasm(lm1);
+w2 := emitWasm.emitWasm(lm1);
 test.checkInt("deterministic wasm byte count", w1.bytes.length(), w2.bytes.length());
 var bi := 0;
 loop bi < w1.bytes.length() {
@@ -181,7 +181,7 @@ test.checkInt("node wasm exec exit (" + execRes.stderr + ")", 0, execRes.status)
 test.check("node wasm exec output: " + execRes.stdout, execRes.stdout.contains("ALL_WASM_EXEC_PASS"));
 
 /* 4. Bulk-memory + SIMD128 `#intrinsic` WASM validation & execution via `lib/internal/` */
-simdVirtPath := "lib/internal/test_v2_wasm_simd.lt";
+simdVirtPath := "lib/internal/test_wasm_simd.lt";
 simdSrc := [
     "{ Int, RawPtr, Simd, simdSplat, simdLaneAdd, simdExtractLane } := import \"./primitives\";",
     "{ memCopy, memZero, ptrCast, addrOf } := import \"./mem\";",
@@ -197,11 +197,11 @@ simdSrc := [
     ""
 ].join("\n");
 
-var mut sess2 := v2Check.newCheckSession(root);
-v2Check.setVirtualFile(mut sess2, simdVirtPath, simdSrc);
-lm2 := v2Lower.lowerProject(mut sess2, simdVirtPath, v2Lower.wasm32Profile(), true);
+var mut sess2 := check.newCheckSession(root);
+check.setVirtualFile(mut sess2, simdVirtPath, simdSrc);
+lm2 := lower.lowerProject(mut sess2, simdVirtPath, lower.wasm32Profile(), true);
 test.check("lower simd module ok: " + lm2.error, lm2.ok);
-wSimd := v2Wasm.emitWasm(lm2);
+wSimd := emitWasm.emitWasm(lm2);
 test.check("emitWasm simd ok: " + wSimd.error, wSimd.ok);
 
 simdWasmPath := path.join(wsDir, "simd.wasm");
@@ -224,26 +224,26 @@ test.checkInt("node simd wasm exit (" + simdExec.stderr + ")", 0, simdExec.statu
 test.check("node simd wasm output: " + simdExec.stdout, simdExec.stdout.contains("SIMD_WASM_PASS"));
 
 /* 5. Step 0.4b & 0.5b: WasmValType & WasmOpcode encoding bytes and WAT mnemonics */
-test.checkInt("WasmValType.I32 byte == 0x7F", 127, v2Wasm.WasmValType.I32.byte());
-test.checkInt("WasmValType.I64 byte == 0x7E", 126, v2Wasm.WasmValType.I64.byte());
-test.checkInt("WasmValType.F32 byte == 0x7D", 125, v2Wasm.WasmValType.F32.byte());
-test.checkInt("WasmValType.F64 byte == 0x7C", 124, v2Wasm.WasmValType.F64.byte());
-test.checkInt("WasmValType.V128 byte == 0x7B", 123, v2Wasm.WasmValType.V128.byte());
-test.checkInt("WasmValType.Void byte == 0x40", 64, v2Wasm.WasmValType.Void.byte());
-test.checkText("WasmValType.I64 watName", "i64", v2Wasm.WasmValType.I64.watName());
-test.checkText("WasmValType.Void watName", "", v2Wasm.WasmValType.Void.watName());
+test.checkInt("WasmValType.I32 byte == 0x7F", 127, emitWasm.WasmValType.I32.byte());
+test.checkInt("WasmValType.I64 byte == 0x7E", 126, emitWasm.WasmValType.I64.byte());
+test.checkInt("WasmValType.F32 byte == 0x7D", 125, emitWasm.WasmValType.F32.byte());
+test.checkInt("WasmValType.F64 byte == 0x7C", 124, emitWasm.WasmValType.F64.byte());
+test.checkInt("WasmValType.V128 byte == 0x7B", 123, emitWasm.WasmValType.V128.byte());
+test.checkInt("WasmValType.Void byte == 0x40", 64, emitWasm.WasmValType.Void.byte());
+test.checkText("WasmValType.I64 watName", "i64", emitWasm.WasmValType.I64.watName());
+test.checkText("WasmValType.Void watName", "", emitWasm.WasmValType.Void.watName());
 
-test.checkInt("WasmOpcode.Unreachable byte == 0", 0, v2Wasm.WasmOpcode.Unreachable.byte());
-test.checkInt("WasmOpcode.End byte == 11", 11, v2Wasm.WasmOpcode.End.byte());
-test.checkInt("WasmOpcode.LocalGet byte == 32", 32, v2Wasm.WasmOpcode.LocalGet.byte());
-test.checkInt("WasmOpcode.I64DivS byte == 127", 127, v2Wasm.WasmOpcode.I64DivS.byte());
-test.checkInt("WasmOpcode.F64Add byte == 160", 160, v2Wasm.WasmOpcode.F64Add.byte());
-test.checkInt("WasmOpcode.I32WrapI64 byte == 167", 167, v2Wasm.WasmOpcode.I32WrapI64.byte());
-test.checkInt("WasmOpcode.PrefixMisc byte == 252", 252, v2Wasm.WasmOpcode.PrefixMisc.byte());
-test.checkInt("WasmOpcode.PrefixSimd byte == 253", 253, v2Wasm.WasmOpcode.PrefixSimd.byte());
+test.checkInt("WasmOpcode.Unreachable byte == 0", 0, emitWasm.WasmOpcode.Unreachable.byte());
+test.checkInt("WasmOpcode.End byte == 11", 11, emitWasm.WasmOpcode.End.byte());
+test.checkInt("WasmOpcode.LocalGet byte == 32", 32, emitWasm.WasmOpcode.LocalGet.byte());
+test.checkInt("WasmOpcode.I64DivS byte == 127", 127, emitWasm.WasmOpcode.I64DivS.byte());
+test.checkInt("WasmOpcode.F64Add byte == 160", 160, emitWasm.WasmOpcode.F64Add.byte());
+test.checkInt("WasmOpcode.I32WrapI64 byte == 167", 167, emitWasm.WasmOpcode.I32WrapI64.byte());
+test.checkInt("WasmOpcode.PrefixMisc byte == 252", 252, emitWasm.WasmOpcode.PrefixMisc.byte());
+test.checkInt("WasmOpcode.PrefixSimd byte == 253", 253, emitWasm.WasmOpcode.PrefixSimd.byte());
 
 /* Step 0.6b: WasmEmitter pass-receiver API check */
-var mut we := v2Wasm.newWasmEmitter();
+var mut we := emitWasm.newWasmEmitter();
 weRes := mut we.emit(lm2);
 test.check("WasmEmitter.emit ok: " + weRes.error, weRes.ok);
 test.checkInt("WasmEmitter.emit matches emitWasm byte length", wSimd.bytes.length(), weRes.bytes.length());

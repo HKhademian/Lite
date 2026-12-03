@@ -1,10 +1,14 @@
-/* Public LVM evaluator barrel re-exporting Lite v2 bytecode compilation and execution helpers. */
+/* Public LiteVM evaluator barrel re-exporting bytecode compilation and execution helpers. */
 
-v2Check := import "./compiler/check";
-v2Lower := import "./compiler/lower";
+check := import "./compiler/check";
+lower := import "./compiler/lower";
 impl := import "./compiler/lvm";
 path := import "core/path";
 pub { LvmVal, LvmValKind, LvmProgram, LvmRunResult } := import "./compiler/lvm";
+pub LiteVMVal := alias LvmVal;
+pub LiteVMValKind := alias LvmValKind;
+pub LiteVMProgram := alias LvmProgram;
+pub LiteVMRunResult := alias LvmRunResult;
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
@@ -23,10 +27,10 @@ pub runLvm := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>, gasLimit
 
 /** Lowers and executes an in-memory Lite `source` string on LVM with optional `gasLimit`. */
 pub evalSource := fn(source: String, rootDir: String, gasLimit: Int): LvmRunResult {
-    var mut sess := v2Check.newCheckSession(rootDir);
+    var mut sess := check.newCheckSession(rootDir);
     virt := if rootDir == "" { "eval.lts" } else { path.join(rootDir, "eval.lts") };
-    v2Check.setVirtualFile(mut sess, virt, source);
-    lm := v2Lower.lowerProject(mut sess, virt, v2Lower.native64Profile(), true);
+    check.setVirtualFile(mut sess, virt, source);
+    lm := lower.lowerProject(mut sess, virt, lower.native64Profile(), true);
     if not lm.ok {
         return LvmRunResult {
             ok = false, error = lm.error, value = impl.valUnit(),

@@ -1,4 +1,4 @@
-/* Unified Semantic Tooling & JSON-RPC 2.0 Language Server (`lite lsp`) for LiteScript v2:
+/* Unified Semantic Tooling & JSON-RPC 2.0 Language Server (`lite lsp`) for LiteScript:
    - Live incremental diagnostics (`diagnosticsForFile`)
    - Go-to-definition (`definitionAt`): locals, params, module decls, Type.member, properties, fields, enum cases, cross-module imports
    - Hover (`hoverAt`): resolved semantic type signatures + attached doc comments
@@ -1233,7 +1233,7 @@ makePublishDiagnosticsNotification := fn(uri: String, diags: List<LspDiagnostic>
     mut arr: List<String> = [];
     loop diags as d {
         rng := makeLspRangeJson(d.span.start.line, d.span.start.column, d.span.end.line, d.span.end.column);
-        mut arr.pushBack("{\"range\":" + rng + ",\"severity\":" + d.severity.toText() + ",\"source\":\"lite-v2\",\"message\":" + json.quoteString(d.message) + "}");
+        mut arr.pushBack("{\"range\":" + rng + ",\"severity\":" + d.severity.toText() + ",\"source\":\"lite\",\"message\":" + json.quoteString(d.message) + "}");
     }
     "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":" + json.quoteString(uri) + ",\"diagnostics\":[" + arr.join(",") + "]}}"
 };

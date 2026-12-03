@@ -11,14 +11,14 @@ fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
-v2Check := import "lite/compiler/check";
-v2EmitC := import "lite/compiler/emit-c";
-v2Wasm := import "lite/compiler/emit-wasm";
-v2Lmir := import "lite/compiler/lmir";
-v2Lt := import "lite/compiler/lower-types";
-v2Lower := import "lite/compiler/lower";
-v2Lvm := import "lite/compiler/lvm";
-v2Validate := import "lite/compiler/validate";
+check := import "lite/compiler/check";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+litemir := import "lite/compiler/lmir";
+lowerTypes := import "lite/compiler/lower-types";
+lower := import "lite/compiler/lower";
+litevm := import "lite/compiler/lvm";
+validate := import "lite/compiler/validate";
 project := import "../../../tools/src/internal/project";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -48,11 +48,11 @@ test.check("repo root found", root =!= "");
     "    pBits + aAln + tPtr\n" +
     "};\n";
 
-    var mut sWasm := v2Check.newCheckSession(root);
-    v2Check.setVirtualFile(mut sWasm, "lay/test.lt", src);
-    mWasm := v2Lower.lowerProject(mut sWasm, "lay/test.lt", v2Lower.wasm32Profile(), true);
+    var mut sWasm := check.newCheckSession(root);
+    check.setVirtualFile(mut sWasm, "lay/test.lt", src);
+    mWasm := lower.lowerProject(mut sWasm, "lay/test.lt", lower.wasm32Profile(), true);
     test.check("wasm32 lower ok: " + mWasm.error, mWasm.ok);
-    vWasm := v2Validate.validateLmir(mWasm);
+    vWasm := validate.validateLmir(mWasm);
     test.check("wasm32 LMIR valid: " + vWasm.errors.join("; "), vWasm.ok);
     test.checkInt("wasm32 targetPtrBits=32", 32, mWasm.targetPtrBits);
     test.checkInt("wasm32 targetSimdBits=128", 128, mWasm.targetSimdBits);
@@ -72,31 +72,31 @@ test.check("repo root found", root =!= "");
     /* Option<Bool> receives niche packing (byteSize == 1, same as Bool!) */
     var sawNicheOptBool := false;
     loop mWasm.types as td {
-        if td.kind == v2Lmir.LmirTypeKind.Option and td.name == "Option<Bool>" and td.hasNiche and td.byteSize == 1 {
+        if td.kind == litemir.LmirTypeKind.Option and td.name == "Option<Bool>" and td.hasNiche and td.byteSize == 1 {
             sawNicheOptBool = true;
         }
     }
     test.check("Option<Bool> niche packed to 1 byte", sawNicheOptBool);
 
     /* Compare TARGET_PTR_BITS under native64 profile */
-    var mut sNat := v2Check.newCheckSession(root);
-    v2Check.setVirtualFile(mut sNat, "lay/test.lt", src);
-    mNat := v2Lower.lowerProject(mut sNat, "lay/test.lt", v2Lower.native64Profile(), true);
+    var mut sNat := check.newCheckSession(root);
+    check.setVirtualFile(mut sNat, "lay/test.lt", src);
+    mNat := lower.lowerProject(mut sNat, "lay/test.lt", lower.native64Profile(), true);
     test.checkInt("native64 targetPtrBits=64", 64, mNat.targetPtrBits);
 }
 
 /* 2. `lib/internal/` `#intrinsic` security boundary & stdlib pure-Lite lowering. */
 {
     /* Allowed: lib/internal/primitives.lt & lib/internal/mem.lt directly */
-    var mut sInt := v2Check.newCheckSession(root);
-    mPrim := v2Lower.lowerProject(mut sInt, "lib/internal/primitives.lt", v2Lower.wasm32Profile(), true);
+    var mut sInt := check.newCheckSession(root);
+    mPrim := lower.lowerProject(mut sInt, "lib/internal/primitives.lt", lower.wasm32Profile(), true);
     test.check("lib/internal/primitives.lt lowers cleanly: " + mPrim.error, mPrim.ok);
-    mMem := v2Lower.lowerProject(mut sInt, "lib/internal/mem.lt", v2Lower.wasm32Profile(), true);
+    mMem := lower.lowerProject(mut sInt, "lib/internal/mem.lt", lower.wasm32Profile(), true);
     test.check("lib/internal/mem.lt lowers cleanly: " + mMem.error, mMem.ok);
 
     /* Allowed: lib/type/ module importing internal/mem + RawPtr<T> + $drop/$copy container */
-    var mut sLib := v2Check.newCheckSession(root);
-    v2Check.setVirtualFile(mut sLib, "lib/type/rawbuf.lt",
+    var mut sLib := check.newCheckSession(root);
+    check.setVirtualFile(mut sLib, "lib/type/rawbuf.lt",
     "{ Unit } := import \"type/unit\";\n" +
     "{ RawPtr } := import \"internal/primitives\";\n" +
     "{ Int } := import \"type/int\";\n" +
@@ -107,19 +107,19 @@ test.check("repo root found", root =!= "");
     "pub makeBuf := fn(): RawBuf {\n" +
     "    RawBuf { data = mem.ptrNull<Int>(), len = mem.TARGET_PTR_BITS }\n" +
     "};\n");
-    mLib := v2Lower.lowerProject(mut sLib, "lib/type/rawbuf.lt", v2Lower.wasm32Profile(), true);
+    mLib := lower.lowerProject(mut sLib, "lib/type/rawbuf.lt", lower.wasm32Profile(), true);
     test.check("lib/type/rawbuf.lt with RawPtr+$drop+$copy lowers cleanly: " + mLib.error, mLib.ok);
     rbIdx := mLib.typeIdxByKey["RawBuf"];
     test.check("RawBuf marked hasDrop and hasCopy", rbIdx >= 0 and mLib.types[rbIdx].hasDrop and mLib.types[rbIdx].hasCopy);
 
     /* Rejected: user code importing internal/primitives or internal/mem */
-    badImp := v2Check.checkSingleSource(root, "user/bad_imp.lts",
+    badImp := check.checkSingleSource(root, "user/bad_imp.lts",
     "mem := import \"internal/mem\";\n" +
     "x := mem.ptrNull();\n");
     test.check("user import of internal/* rejected", not badImp.ok and badImp.error.contains("internal/*"));
 
     /* Rejected: user code declaring #intrinsic outside lib/internal/ */
-    badIntr := v2Check.checkSingleSource(root, "user/bad_intr.lts",
+    badIntr := check.checkSingleSource(root, "user/bad_intr.lts",
     "{ Int } := import \"type/int\";\n" +
     "myTrap := fn(): Int #intrinsic;\n");
     test.check("#intrinsic in user code rejected", not badIntr.ok and badIntr.error.contains("#intrinsic"));
@@ -147,11 +147,11 @@ test.check("repo root found", root =!= "");
     "    t.c += 5.0;\n" +
     "    sum\n" +
     "};\n";
-    var mut s := v2Check.newCheckSession(root);
-    v2Check.setVirtualFile(mut s, "ops/main.lt", opsSrc);
-    m := v2Lower.lowerProject(mut s, "ops/main.lt", v2Lower.wasm32Profile(), true);
+    var mut s := check.newCheckSession(root);
+    check.setVirtualFile(mut s, "ops/main.lt", opsSrc);
+    m := lower.lowerProject(mut s, "ops/main.lt", lower.wasm32Profile(), true);
     test.check("ops+property lower ok: " + m.error, m.ok);
-    dump := v2Lmir.dumpLmir(m);
+    dump := litemir.dumpLmir(m);
     test.check("Plus.add lowered", dump.contains("call Plus.add"));
     test.check("Index.get lowered", dump.contains("call Index.get"));
     test.check("IndexMut.set lowered", dump.contains("call IndexMut.set"));
@@ -184,13 +184,13 @@ test.check("repo root found", root =!= "");
     "    _ := b2;\n" +
     "    res\n" +
     "};\n";
-    var mut s := v2Check.newCheckSession(root);
-    v2Check.setVirtualFile(mut s, "life/main.lt", lifeSrc);
-    m := v2Lower.lowerProject(mut s, "life/main.lt", v2Lower.wasm32Profile(), true);
+    var mut s := check.newCheckSession(root);
+    check.setVirtualFile(mut s, "life/main.lt", lifeSrc);
+    m := lower.lowerProject(mut s, "life/main.lt", lower.wasm32Profile(), true);
     test.check("lifecycle+unwind lower ok: " + m.error, m.ok);
-    vLife := v2Validate.validateLmir(m);
+    vLife := validate.validateLmir(m);
     test.check("life LMIR valid: " + vLife.errors.join("; "), vLife.ok);
-    dump := v2Lmir.dumpLmir(m);
+    dump := litemir.dumpLmir(m);
 
     pureFnIdx := m.fnIdxByName["pureFn"];
     faultFnIdx := m.fnIdxByName["mayFault"];
@@ -210,51 +210,51 @@ test.check("repo root found", root =!= "");
     test.check("defer runs LIFO before drop b", deferPos >= 0 and dropPos > deferPos);
 
     /* Copy+Drop adjacent pattern elided cleanly */
-    var mut copyTestMod := v2Lmir.newLmirModule("mv.lt", "wasm", "wasm32", 32, 128);
-    var c1 := v2Lmir.makeStmt(v2Lmir.LmirStmtKind.CopyCall);
+    var mut copyTestMod := litemir.newLmirModule("mv.lt", "wasm", "wasm32", 32, 128);
+    var c1 := litemir.makeStmt(litemir.LmirStmtKind.CopyCall);
     c1.strVal = "tmp";
-    var c2 := v2Lmir.makeStmt(v2Lmir.LmirStmtKind.DropCall);
+    var c2 := litemir.makeStmt(litemir.LmirStmtKind.DropCall);
     c2.strVal = "tmp";
-    _b := v2Lmir.pushBlock(mut copyTestMod, [c1, c2], -1);
-    v2Lower.optimizeLmir(mut copyTestMod);
+    _b := litemir.pushBlock(mut copyTestMod, [c1, c2], -1);
+    lower.optimizeLmir(mut copyTestMod);
     test.checkInt("copy+drop move elided", 1, copyTestMod.optStats.copyDropElided);
 
     /* validateLmir detects unstructured Break outside Loop and invalid block references */
-    var mut badMod := v2Lmir.newLmirModule("bad.lt", "wasm", "wasm32", 32, 128);
-    brkStmt := v2Lmir.makeStmt(v2Lmir.LmirStmtKind.Break);
-    var badIf := v2Lmir.makeStmt(v2Lmir.LmirStmtKind.If);
+    var mut badMod := litemir.newLmirModule("bad.lt", "wasm", "wasm32", 32, 128);
+    brkStmt := litemir.makeStmt(litemir.LmirStmtKind.Break);
+    var badIf := litemir.makeStmt(litemir.LmirStmtKind.If);
     badIf.thenBlockId = 999;
-    badBlk := v2Lmir.pushBlock(mut badMod, [brkStmt, badIf], -1);
-    _badFn := v2Lmir.pushFn(mut badMod, v2Lmir.LmirFn {
+    badBlk := litemir.pushBlock(mut badMod, [brkStmt, badIf], -1);
+    _badFn := litemir.pushFn(mut badMod, litemir.LmirFn {
         name = "bad", fnTypeId = -1, retTypeId = 0, paramStart = 0, paramCount = 0,
         localStart = 0, localCount = 0, bodyBlockId = badBlk, cleanupBlockId = -1,
         noPanic = true, isExport = false, exportName = "", isExtern = false,
         externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
-    badVal := v2Validate.validateLmir(badMod);
+    badVal := validate.validateLmir(badMod);
     test.check("validateLmir rejects malformed module", not badVal.ok and badVal.errors.length() >= 2);
 
     /* validateLmir rejects .IntrinsicCall with LmirIntrinsicOp.None */
-    var mut badIntrMod := v2Lmir.newLmirModule("bad_intr.lt", "wasm", "wasm32", 32, 128);
-    var mut badIc := v2Lmir.makeExpr(v2Lmir.LmirExprKind.IntrinsicCall, 2);
+    var mut badIntrMod := litemir.newLmirModule("bad_intr.lt", "wasm", "wasm32", 32, 128);
+    var mut badIc := litemir.makeExpr(litemir.LmirExprKind.IntrinsicCall, 2);
     badIc.strVal = "legacyUnknown";
-    badIcId := v2Lmir.pushExpr(mut badIntrMod, badIc);
-    mut badEv := v2Lmir.makeStmt(v2Lmir.LmirStmtKind.ExprEval);
+    badIcId := litemir.pushExpr(mut badIntrMod, badIc);
+    mut badEv := litemir.makeStmt(litemir.LmirStmtKind.ExprEval);
     badEv.exprId = badIcId;
-    badIntrBlk := v2Lmir.pushBlock(mut badIntrMod, [badEv], -1);
-    _badIntrFn := v2Lmir.pushFn(mut badIntrMod, v2Lmir.LmirFn {
+    badIntrBlk := litemir.pushBlock(mut badIntrMod, [badEv], -1);
+    _badIntrFn := litemir.pushFn(mut badIntrMod, litemir.LmirFn {
         name = "badIntr", fnTypeId = -1, retTypeId = 0, paramStart = 0, paramCount = 0,
         localStart = 0, localCount = 0, bodyBlockId = badIntrBlk, cleanupBlockId = -1,
         noPanic = true, isExport = false, exportName = "", isExtern = false,
         externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
-    badIntrVal := v2Validate.validateLmir(badIntrMod);
+    badIntrVal := validate.validateLmir(badIntrMod);
     test.check("validateLmir rejects LmirIntrinsicOp.None", not badIntrVal.ok and badIntrVal.errors[0].contains("LmirIntrinsicOp.None"));
 }
 
 /* 5. CLI smoke test via `./bin/lite check --frontend=v2 --dump-lmir`. */
 {
-    tmpRes := fs.makeTempDir("lite-v2-lmir-cli-");
+    tmpRes := fs.makeTempDir("lite-litemir-cli-");
     test.check("cli tmp dir", tmpRes.ok);
     tmpDir := tmpRes.path;
     srcFile := path.join(tmpDir, "demo.lts");
@@ -308,40 +308,40 @@ test.check("repo root found", root =!= "");
     "};\n" +
     "_ := runStep02();\n";
 
-    var mut sWasm := v2Check.newCheckSession(root);
-    v2Check.setVirtualFile(mut sWasm, "lib/type/step02_test.lt", step02Src);
-    mWasm := v2Lower.lowerProject(mut sWasm, "lib/type/step02_test.lt", v2Lower.wasm32Profile(), true);
+    var mut sWasm := check.newCheckSession(root);
+    check.setVirtualFile(mut sWasm, "lib/type/step02_test.lt", step02Src);
+    mWasm := lower.lowerProject(mut sWasm, "lib/type/step02_test.lt", lower.wasm32Profile(), true);
     test.check("step02 wasm32 lowers cleanly: " + mWasm.error, mWasm.ok);
-    valW := v2Validate.validateLmir(mWasm);
+    valW := validate.validateLmir(mWasm);
     test.check("step02 wasm32 passes validateLmir", valW.ok);
     test.checkInt("wasm32 targetWordBits=64", 64, mWasm.targetWordBits);
-    sPtrTyW := v2Lt.resolveNamedLmirType(mWasm, "SignedIntPtrSize");
-    uPtrTyW := v2Lt.resolveNamedLmirType(mWasm, "UnsignedIntPtrSize");
+    sPtrTyW := lowerTypes.resolveNamedLmirType(mWasm, "SignedIntPtrSize");
+    uPtrTyW := lowerTypes.resolveNamedLmirType(mWasm, "UnsignedIntPtrSize");
     test.checkInt("wasm32 SignedIntPtrSize byteSize=4", 4, if sPtrTyW >= 0 { mWasm.types[sPtrTyW].byteSize } else { -1 });
     test.checkInt("wasm32 UnsignedIntPtrSize byteSize=4", 4, if uPtrTyW >= 0 { mWasm.types[uPtrTyW].byteSize } else { -1 });
 
-    var mut sNat := v2Check.newCheckSession(root);
-    v2Check.setVirtualFile(mut sNat, "lib/type/step02_test.lt", step02Src);
-    mNat := v2Lower.lowerProject(mut sNat, "lib/type/step02_test.lt", v2Lower.native64Profile(), true);
+    var mut sNat := check.newCheckSession(root);
+    check.setVirtualFile(mut sNat, "lib/type/step02_test.lt", step02Src);
+    mNat := lower.lowerProject(mut sNat, "lib/type/step02_test.lt", lower.native64Profile(), true);
     test.check("step02 native64 lowers cleanly: " + mNat.error, mNat.ok);
-    valN := v2Validate.validateLmir(mNat);
+    valN := validate.validateLmir(mNat);
     test.check("step02 native64 passes validateLmir", valN.ok);
     test.checkInt("native64 targetWordBits=64", 64, mNat.targetWordBits);
-    sPtrTyN := v2Lt.resolveNamedLmirType(mNat, "SignedIntPtrSize");
-    uPtrTyN := v2Lt.resolveNamedLmirType(mNat, "UnsignedIntPtrSize");
+    sPtrTyN := lowerTypes.resolveNamedLmirType(mNat, "SignedIntPtrSize");
+    uPtrTyN := lowerTypes.resolveNamedLmirType(mNat, "UnsignedIntPtrSize");
     test.checkInt("native64 SignedIntPtrSize byteSize=8", 8, if sPtrTyN >= 0 { mNat.types[sPtrTyN].byteSize } else { -1 });
     test.checkInt("native64 UnsignedIntPtrSize byteSize=8", 8, if uPtrTyN >= 0 { mNat.types[uPtrTyN].byteSize } else { -1 });
     test.check("step02 trap() DCE removed dead tail", mNat.optStats.dceRemoved > 0);
-    dump02 := v2Lmir.dumpLmir(mNat);
+    dump02 := litemir.dumpLmir(mNat);
     test.check("step02 LMIR contains typed intrinsics", dump02.contains("#intrinsic.intAddWrap") and dump02.contains("#intrinsic.signedIntLt") and dump02.contains("#intrinsic.signedIntAddOverflow"));
 
-    lvmRes := v2Lvm.evalLmir(mNat, "runStep02", []);
+    lvmRes := litevm.evalLmir(mNat, "runStep02", []);
     test.check("step02 LVM eval ok: " + lvmRes.error, lvmRes.ok);
     test.checkInt("step02 LVM result == 6411111", 6411111, lvmRes.value.intVal);
 
-    cRes := v2EmitC.emitC(mNat, false);
+    cRes := emitC.emitC(mNat, false);
     test.check("step02 emitC ok: " + cRes.error, cRes.ok);
-    cTmpRes := fs.makeTempDir("lite-v2-step02-c-");
+    cTmpRes := fs.makeTempDir("lite-step02-c-");
     test.check("step02 c tmp dir", cTmpRes.ok);
     cPath := path.join(cTmpRes.path, "step02.c");
     binPath := path.join(cTmpRes.path, "step02.bin");
@@ -370,48 +370,48 @@ test.check("repo root found", root =!= "");
     "    parts.join(\",\")\n" +
     "};\n";
 
-    var mut sNoFmt := v2Check.newCheckSession(root);
-    v2Check.setVirtualFile(mut sNoFmt, "user/no_fmt_needed.lts", noFmtSrc);
-    mNoFmt := v2Lower.lowerProject(mut sNoFmt, "user/no_fmt_needed.lts", v2Lower.native64Profile(), true);
+    var mut sNoFmt := check.newCheckSession(root);
+    check.setVirtualFile(mut sNoFmt, "user/no_fmt_needed.lts", noFmtSrc);
+    mNoFmt := lower.lowerProject(mut sNoFmt, "user/no_fmt_needed.lts", lower.native64Profile(), true);
     test.check("step03 lowerProject without formattable ok: " + mNoFmt.error, mNoFmt.ok);
-    valNoFmt := v2Validate.validateLmir(mNoFmt);
+    valNoFmt := validate.validateLmir(mNoFmt);
     test.check("step03 validateLmir without formattable ok", valNoFmt.ok);
-    lvmNoFmt := v2Lvm.evalLmir(mNoFmt, "formatAll", []);
+    lvmNoFmt := litevm.evalLmir(mNoFmt, "formatAll", []);
     test.check("step03 LVM eval ok: " + lvmNoFmt.error, lvmNoFmt.ok);
     test.checkText("step03 formatAll output", "42,7,true,3.5", lvmNoFmt.value.strVal);
 
     /* 8. Step 0.4b: Typed LMIR arena accessors & childIds accessors. */
-    test.check("step04b typeAt(2) is Int", v2Lmir.typeAt(mNoFmt, 2).name == "Int");
+    test.check("step04b typeAt(2) is Int", litemir.typeAt(mNoFmt, 2).name == "Int");
     fnId04b := mNoFmt.fnIdxByName["formatAll"];
-    test.check("step04b fnAt matches formatAll", v2Lmir.fnAt(mNoFmt, fnId04b).name == "formatAll");
-    test.check("step04b blockAt body valid", v2Lmir.blockAt(mNoFmt, v2Lmir.fnAt(mNoFmt, fnId04b).bodyBlockId).stmtCount > 0);
+    test.check("step04b fnAt matches formatAll", litemir.fnAt(mNoFmt, fnId04b).name == "formatAll");
+    test.check("step04b blockAt body valid", litemir.blockAt(mNoFmt, litemir.fnAt(mNoFmt, fnId04b).bodyBlockId).stmtCount > 0);
 }
 
 /* 9. Step 0.5a: Canonical LmirBinaryOp / LmirUnaryOp normalization & strict backend error on .None. */
 {
-    test.check("step05a :/ -> Div", v2Lmir.binaryOpFromSyntax(":/") == v2Lmir.LmirBinaryOp.Div);
-    test.check("step05a =!= -> Ne", v2Lmir.binaryOpFromSyntax("=!=") == v2Lmir.LmirBinaryOp.Ne);
-    test.check("step05a ! -> Not", v2Lmir.unaryOpFromSyntax("!") == v2Lmir.LmirUnaryOp.Not);
-    test.check("step05a bogus binary -> None", v2Lmir.binaryOpFromSyntax("bogus") == v2Lmir.LmirBinaryOp.None);
+    test.check("step05a :/ -> Div", litemir.binaryOpFromSyntax(":/") == litemir.LmirBinaryOp.Div);
+    test.check("step05a =!= -> Ne", litemir.binaryOpFromSyntax("=!=") == litemir.LmirBinaryOp.Ne);
+    test.check("step05a ! -> Not", litemir.unaryOpFromSyntax("!") == litemir.LmirUnaryOp.Not);
+    test.check("step05a bogus binary -> None", litemir.binaryOpFromSyntax("bogus") == litemir.LmirBinaryOp.None);
 
-    var mut badMod := v2Lmir.newLmirModule("bad05a.lts", "macos", "arm64", 64, 128);
-    c1 := v2Lmir.pushExpr(mut badMod, v2Lmir.makeExpr(.IntConst, 2));
-    c2 := v2Lmir.pushExpr(mut badMod, v2Lmir.makeExpr(.IntConst, 2));
-    mut badBin := v2Lmir.makeExpr(.Binary, 2);
+    var mut badMod := litemir.newLmirModule("bad05a.lts", "macos", "arm64", 64, 128);
+    c1 := litemir.pushExpr(mut badMod, litemir.makeExpr(.IntConst, 2));
+    c2 := litemir.pushExpr(mut badMod, litemir.makeExpr(.IntConst, 2));
+    mut badBin := litemir.makeExpr(.Binary, 2);
     badBin.lhsId = c1; badBin.rhsId = c2;
-    badBinId := v2Lmir.pushExpr(mut badMod, badBin);
-    mut retBad := v2Lmir.makeStmt(.Return); retBad.exprId = badBinId;
-    blkBad := v2Lmir.pushBlock(mut badMod, [retBad], -1);
-    empP: List<Int> = []; empL: List<v2Lmir.LmirLocal> = [];
-    _fBad := v2Lmir.pushFn(mut badMod, v2Lmir.LmirFn {
+    badBinId := litemir.pushExpr(mut badMod, badBin);
+    mut retBad := litemir.makeStmt(.Return); retBad.exprId = badBinId;
+    blkBad := litemir.pushBlock(mut badMod, [retBad], -1);
+    empP: List<Int> = []; empL: List<litemir.LmirLocal> = [];
+    _fBad := litemir.pushFn(mut badMod, litemir.LmirFn {
         name = "badBinFn", fnTypeId = -1, retTypeId = 2,
-        paramStart = v2Lmir.pushChildren(mut badMod, empP).start, paramCount = 0,
-        localStart = v2Lmir.pushLocals(mut badMod, empL).start, localCount = 0,
+        paramStart = litemir.pushChildren(mut badMod, empP).start, paramCount = 0,
+        localStart = litemir.pushLocals(mut badMod, empL).start, localCount = 0,
         bodyBlockId = blkBad, cleanupBlockId = -1, noPanic = true,
         isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
-    vBad := v2Validate.validateLmir(badMod);
+    vBad := validate.validateLmir(badMod);
     test.check("step05a validateLmir rejects LmirBinaryOp.None", not vBad.ok);
-    wBad := v2Wasm.emitWasm(badMod);
+    wBad := emitWasm.emitWasm(badMod);
     test.check("step05a emitWasm rejects LmirBinaryOp.None", not wBad.ok and wBad.error.contains("unsupported binary op"));
 }

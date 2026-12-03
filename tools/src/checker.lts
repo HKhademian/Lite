@@ -7,16 +7,16 @@ path := import "core/path";
 project := import "./internal/project";
 compilerBuild := import "./internal/compiler-build";
 cases := import "./internal/cases";
-v2Lex := import "lite/compiler/lexer";
-v2Parse := import "lite/compiler/parser";
-v2Check := import "lite/compiler/check";
-v2Lmir := import "lite/compiler/lmir";
-v2Lower := import "lite/compiler/lower";
-v2Lsp := import "lite/compiler/lsp";
-v2Wasm := import "lite/compiler/emit-wasm";
-v2EmitC := import "lite/compiler/emit-c";
-v2Pkg := import "lite/compiler/pkg";
-v2Lvm := import "lite/compiler/lvm";
+lexer := import "lite/compiler/lexer";
+parser := import "lite/compiler/parser";
+check := import "lite/compiler/check";
+litemir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+lsp := import "lite/compiler/lsp";
+emitWasm := import "lite/compiler/emit-wasm";
+emitC := import "lite/compiler/emit-c";
+pkg := import "lite/compiler/pkg";
+litevm := import "lite/compiler/lvm";
 { Bool } := import "type/bool";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
@@ -105,9 +105,9 @@ run := fn(rawArgs: List<String>): Unit {
             dumpTokens = true;
         } else if arg == "--dump-ast" {
             dumpAst = true;
-        } else if arg == "--dump-lmir" {
+        } else if arg == "--dump-lmir" or arg == "--dump-litemir" {
             dumpLmir = true;
-        } else if arg == "--run-lvm" {
+        } else if arg == "--run-lvm" or arg == "--run-litevm" {
             runLvm = true;
         } else if arg == "--lvm-fn" and args.length() > 0 {
             lvmFn = mut args.popFront();
@@ -241,7 +241,7 @@ run := fn(rawArgs: List<String>): Unit {
             io.errorLine("lite lsp: could not locate LiteScript repository root");
             io.exit(1);
         }
-        v2Lsp.runStdioServer(root);
+        lsp.runStdioServer(root);
         io.exit(0);
     }
     if positional.length() =!= 1 and evalExpr == "" {
@@ -279,8 +279,8 @@ run := fn(rawArgs: List<String>): Unit {
                 }
                 srcText = srcRead.text;
             }
-            lr := v2Lex.tokenize(srcText);
-            io.output(v2Lex.dumpTokens(lr));
+            lr := lexer.tokenize(srcText);
+            io.output(lexer.dumpTokens(lr));
             io.exit(if lr.ok { 0 } else { 2 });
         }
         if dumpAst {
@@ -295,11 +295,11 @@ run := fn(rawArgs: List<String>): Unit {
                 }
                 srcText = srcRead.text;
             }
-            m := v2Parse.parseSource(target, srcText);
-            io.output(v2Parse.dumpAst(m));
+            m := parser.parseSource(target, srcText);
+            io.output(parser.dumpAst(m));
             io.exit(if m.ok { 0 } else { 2 });
         }
-        var mut sess := v2Check.newCheckSession(root);
+        var mut sess := check.newCheckSession(root);
         var srcText := "";
         if evalExpr =!= "" {
             trimmedEv := evalExpr.trim();
@@ -308,11 +308,11 @@ run := fn(rawArgs: List<String>): Unit {
             } else {
                 "io := import \"core/io\";\nio.outputLine(" + trimmedEv + ");\n"
             };
-            v2Check.setVirtualFile(mut sess, target, srcText);
+            check.setVirtualFile(mut sess, target, srcText);
             runLvm = true;
         } else if readStdin {
             srcText = io.inputAll("");
-            v2Check.setVirtualFile(mut sess, target, srcText);
+            check.setVirtualFile(mut sess, target, srcText);
         } else {
             srcRead := fs.readText(target);
             if not srcRead.ok {
@@ -323,30 +323,30 @@ run := fn(rawArgs: List<String>): Unit {
         }
         if queryMode =!= "" {
             outJson := if queryMode == "complete" {
-                v2Lsp.completionsJson(v2Lsp.completeAt(mut sess, target, srcText, queryLine, queryCol))
+                lsp.completionsJson(lsp.completeAt(mut sess, target, srcText, queryLine, queryCol))
             } else if queryMode == "hover" {
-                v2Lsp.hoverJson(v2Lsp.hoverAt(mut sess, target, srcText, queryLine, queryCol))
+                lsp.hoverJson(lsp.hoverAt(mut sess, target, srcText, queryLine, queryCol))
             } else if queryMode == "rename" {
-                v2Lsp.renameJson(v2Lsp.renameAt(mut sess, target, srcText, queryLine, queryCol, renameNewName))
+                lsp.renameJson(lsp.renameAt(mut sess, target, srcText, queryLine, queryCol, renameNewName))
             } else {
-                v2Lsp.definitionJson(v2Lsp.definitionAt(mut sess, target, srcText, queryLine, queryCol))
+                lsp.definitionJson(lsp.definitionAt(mut sess, target, srcText, queryLine, queryCol))
             };
             io.outputLine(outJson);
             io.exit(0);
         }
         if dumpLmir {
-            prof := if targetProfile == "native64" { v2Lower.native64Profile() } else { v2Lower.wasm32Profile() };
-            lm := v2Lower.lowerProject(mut sess, target, prof, true);
-            io.output(v2Lmir.dumpLmir(lm));
+            prof := if targetProfile == "native64" { lower.native64Profile() } else { lower.wasm32Profile() };
+            lm := lower.lowerProject(mut sess, target, prof, true);
+            io.output(litemir.dumpLmir(lm));
             io.exit(if lm.ok { 0 } else { 2 });
         }
         if emitMode == "wat" {
-            lm := v2Lower.lowerProject(mut sess, target, v2Lower.wasm32Profile(), true);
+            lm := lower.lowerProject(mut sess, target, lower.wasm32Profile(), true);
             if not lm.ok {
                 io.errorLine(lm.error);
                 io.exit(2);
             }
-            watText := v2Wasm.emitWat(lm);
+            watText := emitWasm.emitWat(lm);
             if outFile =!= "" {
                 wr := fs.writeText(outFile, watText);
                 if not wr.ok {
@@ -359,12 +359,12 @@ run := fn(rawArgs: List<String>): Unit {
             io.exit(0);
         }
         if emitMode == "wasm" {
-            lm := v2Lower.lowerProject(mut sess, target, v2Lower.wasm32Profile(), true);
+            lm := lower.lowerProject(mut sess, target, lower.wasm32Profile(), true);
             if not lm.ok {
                 io.errorLine(lm.error);
                 io.exit(2);
             }
-            wRes := v2Wasm.emitWasm(lm);
+            wRes := emitWasm.emitWasm(lm);
             if not wRes.ok {
                 io.errorLine(wRes.error);
                 io.exit(2);
@@ -378,18 +378,18 @@ run := fn(rawArgs: List<String>): Unit {
             io.exit(0);
         }
         if emitMode == "lvm" or runLvm {
-            lm := v2Lower.lowerProject(mut sess, target, v2Lower.wasm32Profile(), true);
+            lm := lower.lowerProject(mut sess, target, lower.wasm32Profile(), true);
             if not lm.ok {
                 io.errorLine(lm.error);
                 io.exit(2);
             }
-            prog := v2Lvm.compileLmirToLvm(lm);
+            prog := litevm.compileLmirToLvm(lm);
             if not prog.ok {
                 io.errorLine(prog.error);
                 io.exit(2);
             }
             if emitMode == "lvm" {
-                bcText := v2Lvm.serializeLvm(prog);
+                bcText := litevm.serializeLvm(prog);
                 if outFile =!= "" {
                     wr := fs.writeText(outFile, bcText);
                     if not wr.ok { io.errorLine("lite check: " + wr.error); io.exit(1); }
@@ -404,7 +404,7 @@ run := fn(rawArgs: List<String>): Unit {
             if effFn == "$main" and not prog.fnIdxByName.has("$main") and prog.fnIdxByName.has("main") {
                 effFn = "main";
             }
-            runRes := v2Lvm.runLvm(prog, effFn, [], lvmGas, []);
+            runRes := litevm.runLvm(prog, effFn, [], lvmGas, []);
             if not runRes.ok {
                 io.errorLine("lvm: " + (if runRes.outOfGas { "out of gas" } else { runRes.error }));
                 io.exit(2);
@@ -413,13 +413,13 @@ run := fn(rawArgs: List<String>): Unit {
                 io.output(runRes.stdout);
             }
             if runRes.value.kind =!= .Unit {
-                io.outputLine(v2Lvm.formatLvmVal(runRes.value));
+                io.outputLine(litevm.formatLvmVal(runRes.value));
             }
             io.exit(0);
         }
         if emitMode == "c" or emitMode == "h" or emitMode == "lti" or emitMode == "wit" or emitMode == "pkg" {
-            prof := if emitMode == "wit" or emitMode == "pkg" { v2Lower.wasm32Profile() } else { v2Lower.native64Profile() };
-            lm := v2Lower.lowerProject(mut sess, target, prof, true);
+            prof := if emitMode == "wit" or emitMode == "pkg" { lower.wasm32Profile() } else { lower.native64Profile() };
+            lm := lower.lowerProject(mut sess, target, prof, true);
             if not lm.ok {
                 io.errorLine(lm.error);
                 io.exit(2);
@@ -427,12 +427,12 @@ run := fn(rawArgs: List<String>): Unit {
             if emitMode == "pkg" {
                 outDir := if outFile =!= "" { outFile } else { "." };
                 pkgNm := path.stem(target);
-                p1 := v2Pkg.buildLmirPackage(lm, outDir, pkgNm);
+                p1 := pkg.buildLmirPackage(lm, outDir, pkgNm);
                 if not p1.ok {
                     io.errorLine("lite check: " + p1.error);
                     io.exit(1);
                 }
-                p2 := v2Pkg.buildWasmLibrary(lm, outDir, pkgNm);
+                p2 := pkg.buildWasmLibrary(lm, outDir, pkgNm);
                 if not p2.ok {
                     io.errorLine("lite check: " + p2.error);
                     io.exit(1);
@@ -441,15 +441,15 @@ run := fn(rawArgs: List<String>): Unit {
             }
             var emitted := "";
             if emitMode == "c" {
-                cRes := v2EmitC.emitC(lm, false);
+                cRes := emitC.emitC(lm, false);
                 if not cRes.ok { io.errorLine(cRes.error); io.exit(2); }
                 emitted = cRes.code;
             } else if emitMode == "h" {
-                emitted = v2EmitC.emitCHeader(lm);
+                emitted = emitC.emitCHeader(lm);
             } else if emitMode == "lti" {
-                emitted = v2Pkg.emitLtiHeader(lm);
+                emitted = pkg.emitLtiHeader(lm);
             } else {
-                emitted = v2Pkg.emitWitHeader(lm);
+                emitted = pkg.emitWitHeader(lm);
             }
             if outFile =!= "" {
                 wr := fs.writeText(outFile, emitted);
@@ -459,7 +459,7 @@ run := fn(rawArgs: List<String>): Unit {
             }
             io.exit(0);
         }
-        res := v2Check.checkProject(mut sess, target, v2Check.CheckMode.ActiveAll);
+        res := check.checkProject(mut sess, target, check.CheckMode.ActiveAll);
         if not res.ok {
             errPrefix := if res.errorFile =!= "" { res.errorFile } else { target };
             io.errorLine(errPrefix + ":" + res.errorPos.line.toText() + ":" + res.errorPos.column.toText() + ": " + res.error);
@@ -469,11 +469,11 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     if queryMode =!= "" {
-        var mut sess := v2Check.newCheckSession(root);
+        var mut sess := check.newCheckSession(root);
         var srcText := "";
         if readStdin {
             srcText = io.inputAll("");
-            v2Check.setVirtualFile(mut sess, target, srcText);
+            check.setVirtualFile(mut sess, target, srcText);
         } else {
             srcRead := fs.readText(target);
             if not srcRead.ok {
@@ -483,13 +483,13 @@ run := fn(rawArgs: List<String>): Unit {
             srcText = srcRead.text;
         }
         outJson := if queryMode == "complete" {
-            v2Lsp.completionsJson(v2Lsp.completeAt(mut sess, target, srcText, queryLine, queryCol))
+            lsp.completionsJson(lsp.completeAt(mut sess, target, srcText, queryLine, queryCol))
         } else if queryMode == "hover" {
-            v2Lsp.hoverJson(v2Lsp.hoverAt(mut sess, target, srcText, queryLine, queryCol))
+            lsp.hoverJson(lsp.hoverAt(mut sess, target, srcText, queryLine, queryCol))
         } else if queryMode == "rename" {
-            v2Lsp.renameJson(v2Lsp.renameAt(mut sess, target, srcText, queryLine, queryCol, renameNewName))
+            lsp.renameJson(lsp.renameAt(mut sess, target, srcText, queryLine, queryCol, renameNewName))
         } else {
-            v2Lsp.definitionJson(v2Lsp.definitionAt(mut sess, target, srcText, queryLine, queryCol))
+            lsp.definitionJson(lsp.definitionAt(mut sess, target, srcText, queryLine, queryCol))
         };
         io.outputLine(outJson);
         io.exit(0);
