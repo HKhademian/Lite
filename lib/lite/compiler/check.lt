@@ -68,39 +68,6 @@ pub TyKind := enum {
     Error;
 };
 
-/** Canonical display name for `k`. */
-pub TyKind.name := fn(k: Self): String {
-    match k {
-        .Unknown { "Unknown" }
-        .Unit { "Unit" }
-        .Bool { "Bool" }
-        .Int { "Int" }
-        .UInt { "UInt" }
-        .Float { "Float" }
-        .String { "String" }
-        .List { "List" }
-        .Slice { "Slice" }
-        .Map { "Map" }
-        .Set { "Set" }
-        .Option { "Option" }
-        .Tuple { "Tuple" }
-        .Array { "Array" }
-        .Union { "Union" }
-        .Fallible { "Fallible" }
-        .Fn { "Fn" }
-        .Record { "Record" }
-        .Enum { "Enum" }
-        .Interface { "Interface" }
-        .Distinct { "Distinct" }
-        .Module { "Module" }
-        .Property { "Property" }
-        .TypeParam { "TypeParam" }
-        .Never { "Never" }
-        .Any { "Any" }
-        .Error { "Error" }
-    }
-};
-
 /** Semantic type node stored flatly in `CheckSession.types`. */
 pub TyDesc := record {
     kind: TyKind;
@@ -984,7 +951,7 @@ pub formatType := fn(sess: CheckSession, tyId: Int): String {
             uParts.join(" | ")
         }
         _ {
-            if td.name =!= "" { td.name } else { td.kind.name() }
+            if td.name =!= "" { td.name } else { td.kind.name }
         }
     };
     res
@@ -1606,7 +1573,7 @@ typeOwnerKey := fn(sess: CheckSession, tyId: Int): String {
         .Bool { "Bool" }
         .List { "List" }
         .Option { "Option" }
-        _ { td.kind.name() + "#" + td.name }
+        _ { td.kind.name + "#" + td.name }
     }
 };
 
@@ -2096,7 +2063,7 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
     storeDeclEntry(mut sess, key, DeclEntry { state = .Resolving, typeId = TY_UNKNOWN, constInt = 0, hasConstInt = false });
 
     var resultTy := TY_UNKNOWN;
-    var symKindStr := d.kind.name();
+    var symKindStr := d.kind.name;
 
     if d.kind == ast.DeclKind.Record {
         layoutKey := modPath + "#" + d.name;
@@ -2294,6 +2261,10 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
     } else if d.kind == ast.DeclKind.Property {
         /* Standalone `Type.prop := property: T { get := ...; set := ...; }` */
         ownerTy := resolveOwnerTypeByName(mut sess, modPath, d.ownerType);
+        if d.name == "name" and ownerTy >= 0 and ownerTy < sess.types.length() and sess.types[ownerTy].kind == .Enum {
+            setError(mut sess, modPath, loc.line, loc.column, "cannot redefine built-in read-only enum property " + d.ownerType + ".name");
+            return TY_ERROR;
+        }
         fld := m.fields[d.fieldStart];
         propTy := if fld.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, fld.typeId, ownerTy, []) } else { TY_UNKNOWN };
         reg := registerPropertyOnType(mut sess, ownerTy, d.name, propTy, fld.hasGet, fld.hasSet, fld.getExprId, fld.setExprId);
@@ -2314,6 +2285,10 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
         var selfTy := -1;
         if d.ownerType =!= "" {
             selfTy = resolveOwnerTypeByName(mut sess, modPath, d.ownerType);
+            if d.name == "name" and selfTy >= 0 and selfTy < sess.types.length() and sess.types[selfTy].kind == .Enum {
+                setError(mut sess, modPath, loc.line, loc.column, "cannot redefine built-in read-only enum property " + d.ownerType + ".name");
+                return TY_ERROR;
+            }
         }
         annTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, selfTy, []) } else { TY_UNKNOWN };
         if d.initExprId >= 0 and not d.isUninit {
@@ -2337,6 +2312,10 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
         var selfTy := -1;
         if d.ownerType =!= "" {
             selfTy = resolveOwnerTypeByName(mut sess, modPath, d.ownerType);
+            if d.name == "name" and selfTy >= 0 and selfTy < sess.types.length() and sess.types[selfTy].kind == .Enum {
+                setError(mut sess, modPath, loc.line, loc.column, "cannot redefine built-in read-only enum property " + d.ownerType + ".name");
+                return TY_ERROR;
+            }
         }
         mut tParams: List<String> = [];
         appendOwnerTypeParamsFromTokens(m, d, mut tParams);
@@ -3447,6 +3426,10 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             if e.text == "bitSize" or e.text == "byteSize" or e.text == "byteAlign" {
                 return TY_INT;
             }
+            /* Built-in protected read-only enum variant-name property (`e.name -> String`) */
+            if rTd.kind == .Enum and e.text == "name" {
+                return TY_STRING;
+            }
             /* Check computed property instance read `x.prop` -> `Type.prop.get(x)` */
             mem := lookupTypeOwnedMember(mut sess, modPath, recvTy, e.text);
             if mem.found and mem.kind == .Property {
@@ -3471,10 +3454,6 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     return TY_ERROR;
                 }
                 return ensureDeclResolved(mut sess, mem.declMod, mem.declId, true);
-            }
-            /* Built-in protected read-only enum variant-name property (`e.name -> String`) */
-            if rTd.kind == .Enum and e.text == "name" {
-                return TY_STRING;
             }
 
             /* Check record/tuple real storage fields and qualified enum variants */

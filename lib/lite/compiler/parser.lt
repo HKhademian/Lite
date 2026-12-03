@@ -2925,7 +2925,7 @@ pub dumpAst := fn(m: ast.ModuleAst): String {
         mut b.append("  Decl#");
         mut b.append(dId.toText());
         mut b.append(" ");
-        mut b.append(d.kind.name());
+        mut b.append(d.kind.name);
         if d.isPub { mut b.append(" pub"); }
         if d.ownerType =!= "" {
             mut b.append(" ");

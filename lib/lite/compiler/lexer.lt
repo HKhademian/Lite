@@ -55,36 +55,12 @@ pub TokenKind := enum {
     EOF;
 };
 
-/** Canonical display name for `k`. */
-pub TokenKind.name := fn(k: Self): String {
-    match k {
-        .Name { "Name" }
-        .Keyword { "Keyword" }
-        .Int { "Int" }
-        .Float { "Float" }
-        .String { "String" }
-        .Bool { "Bool" }
-        .Symbol { "Symbol" }
-        .EOF { "EOF" }
-    }
-};
-
 /** Comment classification preserved for formatting and docgen. */
 pub CommentKind := enum {
     Line;
     Block;
     Doc;
     Raw;
-};
-
-/** Canonical display name for `c`. */
-pub CommentKind.name := fn(c: Self): String {
-    match c {
-        .Line { "Line" }
-        .Block { "Block" }
-        .Doc { "Doc" }
-        .Raw { "Raw" }
-    }
 };
 
 /** One lexical comment record with attachment index to the following token. */
@@ -735,7 +711,7 @@ pub dumpTokens := fn(res: LexResult): String {
         tok := res.tokens[i];
         mut b.append(i.toText());
         mut b.append(" ");
-        mut b.append(tok.kind.name());
+        mut b.append(tok.kind.name);
         mut b.append(" ");
         mut b.append(tok.line.toText());
         mut b.append(":");

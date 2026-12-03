@@ -164,3 +164,24 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     test.check("assigning to e.name fails typecheck", not res.ok);
     test.check("diagnostic explains read-only built-in enum property: " + res.error, res.error.contains("read-only") and res.error.contains(".name"));
 }
+
+/* 4. Protected redefinition rejection: user `EnumType.name := ...` and `EnumType.name := property { ... }` fail cleanly. */
+{
+    badMethodSrc :=
+    "{ String } := import \"type/string\";\n" +
+    "Color := enum { Red; Green; };\n" +
+    "Color.name := fn(self: Self): String { \"custom\" };\n";
+    resM := check.checkSingleSource(root, "user/enum_bad_redef_method.lts", badMethodSrc);
+    test.check("redefining Enum.name as method fails typecheck", not resM.ok);
+    test.check("method redef diagnostic: " + resM.error, resM.error.contains("cannot redefine built-in read-only enum property Color.name"));
+
+    badPropSrc :=
+    "{ String } := import \"type/string\";\n" +
+    "Color := enum { Red; Green; };\n" +
+    "Color.name := property: String {\n" +
+    "    get := fn(self: Self): String { \"custom\" };\n" +
+    "};\n";
+    resP := check.checkSingleSource(root, "user/enum_bad_redef_prop.lts", badPropSrc);
+    test.check("redefining Enum.name as property fails typecheck", not resP.ok);
+    test.check("property redef diagnostic: " + resP.error, resP.error.contains("cannot redefine built-in read-only enum property Color.name"));
+}

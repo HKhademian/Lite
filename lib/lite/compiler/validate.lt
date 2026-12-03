@@ -64,7 +64,7 @@ validateBlock := fn(
     loop si < blk.stmtCount {
         if errors.length() >= MAX_VALIDATION_ERRORS { return; }
         s := m.stmts[blk.stmtStart + si];
-        stmtLoc := ctxLabel + ":b" + blkId.toText() + "[" + si.toText() + "](" + s.kind.name() + ")";
+        stmtLoc := ctxLabel + ":b" + blkId.toText() + "[" + si.toText() + "](" + s.kind.name + ")";
         if not inOptRange(s.targetId, m.exprs.length()) {
             addError(mut errors, stmtLoc + ": invalid targetId " + s.targetId.toText());
         }

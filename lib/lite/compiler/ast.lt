@@ -43,31 +43,6 @@ pub TypeKind := enum {
     Error;
 };
 
-/** Canonical display name for `k`. */
-pub TypeKind.name := fn(k: Self): String {
-    match k {
-        .Name { "Name" }
-        .Qualified { "Qualified" }
-        .Generic { "Generic" }
-        .Tuple { "Tuple" }
-        .Array { "Array" }
-        .Union { "Union" }
-        .Fallible { "Fallible" }
-        .Fn { "Fn" }
-        .Mut { "Mut" }
-        .Var { "Var" }
-        .Dyn { "Dyn" }
-        .Slice { "Slice" }
-        .SelfType { "SelfType" }
-        .RecordInline { "RecordInline" }
-        .EnumInline { "EnumInline" }
-        .InterfaceInline { "InterfaceInline" }
-        .LiteralInt { "LiteralInt" }
-        .LiteralStr { "LiteralStr" }
-        .Error { "Error" }
-    }
-};
-
 /** One arena-allocated type AST node. Child references use `-1` when absent or `(childStart, childCount)` into `childIds`. */
 pub TypeNode := record {
     kind: TypeKind;
@@ -122,47 +97,6 @@ pub ExprKind := enum {
     Error;
 };
 
-/** Canonical display name for `k`. */
-pub ExprKind.name := fn(k: Self): String {
-    match k {
-        .IntLit { "IntLit" }
-        .FloatLit { "FloatLit" }
-        .StringLit { "StringLit" }
-        .BoolLit { "BoolLit" }
-        .Name { "Name" }
-        .DotName { "DotName" }
-        .Unary { "Unary" }
-        .Binary { "Binary" }
-        .Call { "Call" }
-        .Index { "Index" }
-        .Field { "Field" }
-        .TupleLit { "TupleLit" }
-        .ListLit { "ListLit" }
-        .ArrayRepeatLit { "ArrayRepeatLit" }
-        .RecordLit { "RecordLit" }
-        .Block { "Block" }
-        .If { "If" }
-        .Match { "Match" }
-        .Loop { "Loop" }
-        .FnLit { "FnLit" }
-        .Lambda { "Lambda" }
-        .Assign { "Assign" }
-        .CompoundAssign { "CompoundAssign" }
-        .Import { "Import" }
-        .Comptime { "Comptime" }
-        .Try { "Try" }
-        .ElseFallback { "ElseFallback" }
-        .IsCheck { "IsCheck" }
-        .Range { "Range" }
-        .Spread { "Spread" }
-        .Uninit { "Uninit" }
-        .Cast { "Cast" }
-        .PropertyExpr { "PropertyExpr" }
-        .MacroTag { "MacroTag" }
-        .Error { "Error" }
-    }
-};
-
 /** One arena-allocated expression node. */
 pub ExprNode := record {
     kind: ExprKind;
@@ -201,26 +135,6 @@ pub StmtKind := enum {
     Error;
 };
 
-/** Canonical display name for `k`. */
-pub StmtKind.name := fn(k: Self): String {
-    match k {
-        .Expr { "Expr" }
-        .Decl { "Decl" }
-        .Assign { "Assign" }
-        .CompoundAssign { "CompoundAssign" }
-        .Return { "Return" }
-        .Break { "Break" }
-        .Continue { "Continue" }
-        .Defer { "Defer" }
-        .If { "If" }
-        .Loop { "Loop" }
-        .Match { "Match" }
-        .Block { "Block" }
-        .Empty { "Empty" }
-        .Error { "Error" }
-    }
-};
-
 /** One arena-allocated statement node. */
 pub StmtNode := record {
     kind: StmtKind;
@@ -253,31 +167,6 @@ pub DeclKind := enum {
     ComptimeBlock;
     TopStmt;
     Error;
-};
-
-/** Canonical display name for `k`. */
-pub DeclKind.name := fn(k: Self): String {
-    match k {
-        .Value { "Value" }
-        .Var { "Var" }
-        .Fn { "Fn" }
-        .Record { "Record" }
-        .Enum { "Enum" }
-        .Interface { "Interface" }
-        .Alias { "Alias" }
-        .Distinct { "Distinct" }
-        .Impl { "Impl" }
-        .Context { "Context" }
-        .Import { "Import" }
-        .DestructureImport { "DestructureImport" }
-        .PubImport { "PubImport" }
-        .TypeMember { "TypeMember" }
-        .Property { "Property" }
-        .Destructure { "Destructure" }
-        .ComptimeBlock { "ComptimeBlock" }
-        .TopStmt { "TopStmt" }
-        .Error { "Error" }
-    }
 };
 
 /** One arena-allocated declaration node. */

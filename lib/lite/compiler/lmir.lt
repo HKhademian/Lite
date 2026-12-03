@@ -58,33 +58,6 @@ pub LmirTypeKind := enum {
     Any;
 };
 
-/** Canonical display name for `k`. */
-pub LmirTypeKind.name := fn(k: Self): String {
-    match k {
-        .Unit { "Unit" }
-        .Bool { "Bool" }
-        .SignedBits { "SignedBits" }
-        .UnsignedBits { "UnsignedBits" }
-        .FloatBits { "FloatBits" }
-        .SimdBus { "SimdBus" }
-        .Simd { "Simd" }
-        .RawPtr { "RawPtr" }
-        .String { "String" }
-        .Array { "Array" }
-        .Slice { "Slice" }
-        .Record { "Record" }
-        .Enum { "Enum" }
-        .Option { "Option" }
-        .Union { "Union" }
-        .Fallible { "Fallible" }
-        .Tuple { "Tuple" }
-        .Fn { "Fn" }
-        .Dyn { "Dyn" }
-        .Never { "Never" }
-        .Any { "Any" }
-    }
-};
-
 /** Layout-resolved LMIR type descriptor. */
 pub LmirType := record {
     kind: LmirTypeKind;
@@ -148,41 +121,6 @@ pub LmirExprKind := enum {
     SizeOf;
     AlignOf;
     TargetConst;
-};
-
-/** Canonical display name for `k`. */
-pub LmirExprKind.name := fn(k: Self): String {
-    match k {
-        .IntConst { "IntConst" }
-        .FloatConst { "FloatConst" }
-        .BoolConst { "BoolConst" }
-        .StringConst { "StringConst" }
-        .UnitConst { "UnitConst" }
-        .LocalGet { "LocalGet" }
-        .GlobalGet { "GlobalGet" }
-        .Unary { "Unary" }
-        .Binary { "Binary" }
-        .IntrinsicCall { "IntrinsicCall" }
-        .DirectCall { "DirectCall" }
-        .IndirectCall { "IndirectCall" }
-        .DynCall { "DynCall" }
-        .FieldGet { "FieldGet" }
-        .IndexGet { "IndexGet" }
-        .RecordInit { "RecordInit" }
-        .TupleInit { "TupleInit" }
-        .ArrayInit { "ArrayInit" }
-        .EnumInit { "EnumInit" }
-        .UnionWrap { "UnionWrap" }
-        .FallibleOk { "FallibleOk" }
-        .FallibleErr { "FallibleErr" }
-        .Cast { "Cast" }
-        .BitCast { "BitCast" }
-        .AddrOf { "AddrOf" }
-        .PtrLoad { "PtrLoad" }
-        .SizeOf { "SizeOf" }
-        .AlignOf { "AlignOf" }
-        .TargetConst { "TargetConst" }
-    }
 };
 
 /** Typed hardware/memory/control intrinsic opcode stored on `.IntrinsicCall` expressions. */
@@ -585,31 +523,6 @@ pub LmirStmtKind := enum {
     Nop;
 };
 
-/** Canonical display name for `k`. */
-pub LmirStmtKind.name := fn(k: Self): String {
-    match k {
-        .LocalDecl { "LocalDecl" }
-        .LocalSet { "LocalSet" }
-        .FieldSet { "FieldSet" }
-        .IndexSet { "IndexSet" }
-        .PtrStore { "PtrStore" }
-        .ExprEval { "ExprEval" }
-        .If { "If" }
-        .Loop { "Loop" }
-        .Block { "Block" }
-        .Break { "Break" }
-        .Continue { "Continue" }
-        .Return { "Return" }
-        .DeferCleanup { "DeferCleanup" }
-        .DropCall { "DropCall" }
-        .CopyCall { "CopyCall" }
-        .UnwindCheck { "UnwindCheck" }
-        .PanicTrap { "PanicTrap" }
-        .RecoverBlock { "RecoverBlock" }
-        .Nop { "Nop" }
-    }
-};
-
 /** Typed structured LMIR statement node. */
 pub LmirStmt := record {
     kind: LmirStmtKind;
@@ -949,7 +862,7 @@ formatExpr := fn(m: LmirModule, exprId: Int): String {
         .TargetConst { e.strVal + "=" + e.intVal.toText() }
         .SizeOf { "byteSize=" + e.intVal.toText() }
         .AlignOf { "byteAlign=" + e.intVal.toText() }
-        _ { e.kind.name() }
+        _ { e.kind.name }
     };
     out
 };
@@ -1086,7 +999,7 @@ appendBlockDump := fn(b: mut tb.TextBuilder, m: LmirModule, blockId: Int, indent
             }
             _ {
                 mut b.append(indent);
-                mut b.append(s.kind.name());
+                mut b.append(s.kind.name);
                 mut b.append("\n");
             }
         }
@@ -1146,7 +1059,7 @@ pub dumpLmir := fn(m: LmirModule): String {
         mut b.append("Type#");
         mut b.append(ti.toText());
         mut b.append(" ");
-        mut b.append(t.kind.name());
+        mut b.append(t.kind.name);
         mut b.append(" ");
         mut b.append(t.name);
         mut b.append(" bits=");

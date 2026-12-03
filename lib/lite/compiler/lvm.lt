@@ -130,69 +130,6 @@ pub LvmOpKind := enum {
     Halt;
 };
 
-/** Canonical display name for `k`. */
-pub LvmOpKind.name := fn(k: Self): String {
-    var res := "Nop";
-    match k {
-        .PushInt { res = "PushInt"; }
-        .PushFloat { res = "PushFloat"; }
-        .PushBool { res = "PushBool"; }
-        .PushStr { res = "PushStr"; }
-        .PushUnit { res = "PushUnit"; }
-        .PushEnum { res = "PushEnum"; }
-        .LoadLocal { res = "LoadLocal"; }
-        .StoreLocal { res = "StoreLocal"; }
-        .LoadGlobal { res = "LoadGlobal"; }
-        .StoreGlobal { res = "StoreGlobal"; }
-        .Add { res = "Add"; }
-        .Sub { res = "Sub"; }
-        .Mul { res = "Mul"; }
-        .Div { res = "Div"; }
-        .Rem { res = "Rem"; }
-        .Neg { res = "Neg"; }
-        .Not { res = "Not"; }
-        .Eq { res = "Eq"; }
-        .Ne { res = "Ne"; }
-        .Lt { res = "Lt"; }
-        .Le { res = "Le"; }
-        .Gt { res = "Gt"; }
-        .Ge { res = "Ge"; }
-        .And { res = "And"; }
-        .Or { res = "Or"; }
-        .Jump { res = "Jump"; }
-        .JumpIfFalse { res = "JumpIfFalse"; }
-        .Call { res = "Call"; }
-        .Return { res = "Return"; }
-        .AllocRecord { res = "AllocRecord"; }
-        .GetField { res = "GetField"; }
-        .SetField { res = "SetField"; }
-        .Pop { res = "Pop"; }
-        .Panic { res = "Panic"; }
-        .ClearPanic { res = "ClearPanic"; }
-        .JumpIfPanic { res = "JumpIfPanic"; }
-        .MakeClosure { res = "MakeClosure"; }
-        .CallIndirect { res = "CallIndirect"; }
-        .CastToFloat { res = "CastToFloat"; }
-        .CastToInt { res = "CastToInt"; }
-        .CastToBool { res = "CastToBool"; }
-        .BitAnd { res = "BitAnd"; }
-        .BitOr { res = "BitOr"; }
-        .BitXor { res = "BitXor"; }
-        .BitNot { res = "BitNot"; }
-        .Shl { res = "Shl"; }
-        .ShrS { res = "ShrS"; }
-        .ShrU { res = "ShrU"; }
-        .DivU { res = "DivU"; }
-        .RemU { res = "RemU"; }
-        .LtU { res = "LtU"; }
-        .OverflowOp { res = "OverflowOp"; }
-        .SimdOp { res = "SimdOp"; }
-        .Nop { res = "Nop"; }
-        .Halt { res = "Halt"; }
-    };
-    res
-};
-
 /** One bytecode instruction in `LvmProgram.ops`. */
 pub LvmOp := record {
     kind: LvmOpKind;
@@ -1133,7 +1070,7 @@ pub dumpLvm := fn(prog: LvmProgram): String {
         mut b.append("  ");
         mut b.append(pc.toText());
         mut b.append(": ");
-        mut b.append(op.kind.name());
+        mut b.append(op.kind.name);
         if op.intArg =!= 0 or op.kind == .PushInt or op.kind == .LoadLocal or op.kind == .StoreLocal or op.kind == .Jump or op.kind == .JumpIfFalse or op.kind == .Call or op.kind == .AllocRecord or op.kind == .GetField or op.kind == .SetField {
             mut b.append(" ");
             mut b.append(op.intArg.toText());

@@ -77,7 +77,7 @@ appendCanonicalType := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, typeId: Int):
         return;
     }
     tn := m.types[typeId];
-    mut b.append(tn.kind.name());
+    mut b.append(tn.kind.name);
     mut b.append("(");
     if tn.name =!= "" { mut b.append(tn.name); }
     if tn.targetId >= 0 {
@@ -140,7 +140,7 @@ pub computeInterfaceHash := fn(m: ast.ModuleAst): String {
     loop m.topDecls as dId {
         d := m.decls[dId];
         if not d.isPub { continue; }
-        mut b.append(d.kind.name());
+        mut b.append(d.kind.name);
         mut b.append("|");
         mut b.append(d.ownerType);
         mut b.append(".");
