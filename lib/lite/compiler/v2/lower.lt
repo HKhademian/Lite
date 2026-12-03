@@ -50,6 +50,7 @@ CleanupEntry := record {
     isDrop: Bool;
     targetName: String;
     exprId: Int;
+    astBlockId: Int;
 };
 
 /** Lowered local variable slot tracker for a function body. */
@@ -1724,6 +1725,7 @@ walkAstFnLitNamesDepth := fn(m: ast.ModuleAst, exprId: Int, used: mut List<Strin
             }
             si += 1;
         }
+        if e.lhsId >= 0 { self(m, e.lhsId, mut used, wDepth + 1); }
         if e.rhsId >= 0 { self(m, e.rhsId, mut used, wDepth + 1); }
         if e.extraId >= 0 { self(m, e.extraId, mut used, wDepth + 1); }
         return;
@@ -1770,6 +1772,7 @@ walkAstExprNames := fn(m: ast.ModuleAst, exprId: Int, used: mut List<String>, de
                 walkAstStmtNames(m, m.childIds[e.childStart + i], mut used, mut decls);
                 i += 1;
             }
+            if e.lhsId >= 0 { self(m, e.lhsId, mut used, mut decls); }
             if e.rhsId >= 0 { self(m, e.rhsId, mut used, mut decls); }
             if e.extraId >= 0 { self(m, e.extraId, mut used, mut decls); }
         }
@@ -1784,6 +1787,7 @@ walkAstExprNames := fn(m: ast.ModuleAst, exprId: Int, used: mut List<String>, de
             }
         }
         .Call or .TupleLit or .ListLit or .ArrayRepeatLit or .RecordLit {
+            if e.lhsId >= 0 { self(m, e.lhsId, mut used, mut decls); }
             if e.lhsId >= 0 { self(m, e.lhsId, mut used, mut decls); }
             if e.rhsId >= 0 { self(m, e.rhsId, mut used, mut decls); }
             if e.extraId >= 0 { self(m, e.extraId, mut used, mut decls); }
@@ -1805,10 +1809,12 @@ walkAstExprNames := fn(m: ast.ModuleAst, exprId: Int, used: mut List<String>, de
         .Loop {
             if e.text =!= "" and not decls.contains(e.text) { mut decls.pushBack(e.text); }
             if e.lhsId >= 0 { self(m, e.lhsId, mut used, mut decls); }
+            if e.lhsId >= 0 { self(m, e.lhsId, mut used, mut decls); }
             if e.rhsId >= 0 { self(m, e.rhsId, mut used, mut decls); }
             if e.extraId >= 0 { self(m, e.extraId, mut used, mut decls); }
         }
         _ {
+            if e.lhsId >= 0 { self(m, e.lhsId, mut used, mut decls); }
             if e.lhsId >= 0 { self(m, e.lhsId, mut used, mut decls); }
             if e.rhsId >= 0 { self(m, e.rhsId, mut used, mut decls); }
             if e.extraId >= 0 { self(m, e.extraId, mut used, mut decls); }
@@ -2432,11 +2438,15 @@ emitCleanupRange := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, outStmts: mu
     loop i >= 0 {
         c := ctx.cleanupStack[i];
         if c.scopeDepth < minDepth { break; }
+        if c.isLoopBoundary {
+            i = i - 1;
+            continue;
+        }
         if c.isDrop {
             mut s := lmir.makeStmt(.DropCall);
             s.strVal = c.targetName;
             mut outStmts.pushBack(s);
-        } else {
+        } else if c.exprId >= 0 {
             mut s := lmir.makeStmt(.DeferCleanup);
             s.exprId = c.exprId;
             mut outStmts.pushBack(s);
@@ -2464,7 +2474,7 @@ emitLoopExitCleanups := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, outStmts
             mut s := lmir.makeStmt(.DropCall);
             s.strVal = c.targetName;
             mut outStmts.pushBack(s);
-        } else {
+        } else if c.exprId >= 0 {
             mut s := lmir.makeStmt(.DeferCleanup);
             s.exprId = c.exprId;
             mut outStmts.pushBack(s);
@@ -3532,12 +3542,10 @@ lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSe
                     rawBaseNm := m.exprs[recvAstId].text;
                     baseNm := resolveLocalName(ctx, rawBaseNm);
                     locRes := findLowerLocal(ctx, baseNm);
-                    if locRes.found {
-                        recvArg = lmir.pushExpr(mut mod, lmir.makeExpr(.LocalGet, locRes.local.typeId));
-                        var tmpG := mod.exprs[recvArg];
-                        tmpG.strVal = baseNm;
-                        mut mod.exprs.setAt(recvArg, tmpG);
-                        calleeName = resolveMethodFnName(ctx, mod, modPath, locRes.local.typeId, calleeNode.text);
+                    mRecv := lowerBoxedOrCapMethodRecv(mut mod, ctx, modPath, rawBaseNm, baseNm, calleeNode.text);
+                    if mRecv.found {
+                        recvArg = mRecv.recvArg;
+                        calleeName = mRecv.calleeName;
                     } else {
                         var glbName := rawBaseNm;
                         mGK := modPath + "#" + rawBaseNm;
@@ -6332,6 +6340,9 @@ lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSe
                 }
                 return tagRetExpr;
             }
+            if e.op == "with_finally" and e.lhsId >= 0 and e.rhsId >= 0 {
+                return lowerWithFinallyExpr(mut mod, mut ctx, sess, m, modPath, e.lhsId, e.rhsId, mut outStmts, depth);
+            }
             if e.childCount == 0 and ctx.curExpectedRecordTy >= 0 and ctx.curExpectedRecordTy < mod.types.length() and mod.types[ctx.curExpectedRecordTy].kind == .Record {
                 recEmptyTy := ctx.curExpectedRecordTy;
                 mut empFMap: Map<String, Int> = [];
@@ -6491,6 +6502,12 @@ lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSe
                 pbi += 1;
             }
             var resId := -1;
+            blkFinMark := ctx.cleanupStack.length();
+            if e.extraId >= 0 {
+                mut ctx.cleanupStack.pushBack(CleanupEntry {
+                    scopeDepth = depth + 1, isLoopBoundary = false, isDrop = false, targetName = "", exprId = -1, astBlockId = e.extraId
+                });
+            }
             var i := 0;
             loop i < e.childCount {
                 sId := m.childIds[e.childStart + i];
@@ -6515,14 +6532,7 @@ lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSe
                 }
                 i = i + 1;
             }
-            if e.extraId >= 0 {
-                /* Attached `finally` block runs in LIFO order */
-                finExpr := self(mut mod, mut ctx, sess, m, modPath, e.extraId, mut blkStmts, depth + 1);
-                mut dc := lmir.makeStmt(.DeferCleanup);
-                dc.exprId = finExpr;
-                mut blkStmts.pushBack(dc);
-            }
-            popCleanupsForScope(mut mod, mut ctx, mut blkStmts, depth + 1);
+            resId = finishBlockCleanups(mut mod, mut ctx, sess, m, modPath, e.extraId, resId, blkFinMark, mut blkStmts, depth);
             restoreScopedRenames(mut ctx, blkScopeMark);
             var rsi := savedAliasNames.length() - 1;
             loop rsi >= 0 {
@@ -7471,7 +7481,7 @@ lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSe
                 ctx.loopItemIdxName = idxNm;
                 ctx.loopItemBaseOffsetName = baseOffNm;
 
-                ctxGuard := CleanupEntry { scopeDepth = depth + 1, isLoopBoundary = true, isDrop = false, targetName = "", exprId = -1 };
+                ctxGuard := CleanupEntry { scopeDepth = depth + 1, isLoopBoundary = true, isDrop = false, targetName = "", exprId = -1, astBlockId = -1 };
                 ctxCleanupLen := ctx.cleanupStack.length();
                 mut ctx.cleanupStack.pushBack(ctxGuard);
                 mut bodyStmts: List<lmir.LmirStmt> = [];
@@ -7667,7 +7677,7 @@ lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSe
             if e.lhsId >= 0 and e.text == "" {
                 cond = self(mut mod, mut ctx, sess, m, modPath, e.lhsId, mut outStmts, depth);
             }
-            ctxGuard := CleanupEntry { scopeDepth = depth + 1, isLoopBoundary = true, isDrop = false, targetName = "", exprId = -1 };
+            ctxGuard := CleanupEntry { scopeDepth = depth + 1, isLoopBoundary = true, isDrop = false, targetName = "", exprId = -1, astBlockId = -1 };
             ctxCleanupLen := ctx.cleanupStack.length();
             mut ctx.cleanupStack.pushBack(ctxGuard);
             mut bodyStmts: List<lmir.LmirStmt> = [];
@@ -9024,6 +9034,132 @@ fillRecordInitFields := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: ch
     orderedArgs
 };
 
+/** Resolves a method call receiver from a local (unboxing `$Env_box_*`) or closure capture. */
+lowerBoxedOrCapMethodRecv := fn(mod: mut lmir.LmirModule, ctx: LowerCtx, modPath: String, rawBaseNm: String, baseNm: String, methodName: String): (found: Bool, recvArg: Int, calleeName: String) {
+    locRes := findLowerLocal(ctx, baseNm);
+    if locRes.found {
+        mut lgRecv := lmir.makeExpr(.LocalGet, locRes.local.typeId);
+        lgRecv.strVal = baseNm;
+        var effLocTy := locRes.local.typeId;
+        var recvId := lmir.pushExpr(mut mod, lgRecv);
+        if ctx.boxedLocalValTy.has(baseNm) {
+            effLocTy = ctx.boxedLocalValTy[baseNm];
+            mut fgBox := lmir.makeExpr(.FieldGet, effLocTy);
+            fgBox.lhsId = recvId;
+            fgBox.strVal = "val";
+            recvId = lmir.pushExpr(mut mod, fgBox);
+        }
+        return (found = true, recvArg = recvId, calleeName = resolveMethodFnName(ctx, mod, modPath, effLocTy, methodName));
+    }
+    capIdxR := findClosureCaptureIdx(ctx, rawBaseNm);
+    if capIdxR >= 0 and ctx.curClosureEnvParam =!= "" {
+        capRawTyR := ctx.curClosureCapTys[capIdxR];
+        mut lgEnvR := lmir.makeExpr(.LocalGet, ctx.curClosureEnvTy);
+        lgEnvR.strVal = ctx.curClosureEnvParam;
+        mut fgCapR := lmir.makeExpr(.FieldGet, capRawTyR);
+        fgCapR.lhsId = lmir.pushExpr(mut mod, lgEnvR);
+        fgCapR.strVal = rawBaseNm;
+        var effCapTy := capRawTyR;
+        var capExprR := lmir.pushExpr(mut mod, fgCapR);
+        if capRawTyR >= 0 and capRawTyR < mod.types.length() and mod.types[capRawTyR].kind == .Record and mod.types[capRawTyR].name.startsWith("$Env_box_") and mod.types[capRawTyR].fieldCount > 0 {
+            effCapTy = mod.fields[mod.types[capRawTyR].fieldStart].typeId;
+            mut fgUnbR := lmir.makeExpr(.FieldGet, effCapTy);
+            fgUnbR.lhsId = capExprR;
+            fgUnbR.strVal = "val";
+            capExprR = lmir.pushExpr(mut mod, fgUnbR);
+        }
+        return (found = true, recvArg = capExprR, calleeName = resolveMethodFnName(ctx, mod, modPath, effCapTy, methodName));
+    }
+    (found = false, recvArg = -1, calleeName = "")
+};
+
+/** Emits LIFO cleanups (including AST `finally` blocks) with optional loop-boundary stop. */
+emitCleanupRangeAst := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, outStmts: mut List<lmir.LmirStmt>, minDepth: Int, depth: Int, stopAtLoop: Bool): Unit {
+    var i := ctx.cleanupStack.length() - 1;
+    loop i >= 0 {
+        c := ctx.cleanupStack[i];
+        if stopAtLoop and c.isLoopBoundary { break; }
+        if c.scopeDepth < minDepth { break; }
+        if c.isLoopBoundary {
+            i = i - 1;
+            continue;
+        }
+        if c.isDrop {
+            mut s := lmir.makeStmt(.DropCall);
+            s.strVal = c.targetName;
+            mut outStmts.pushBack(s);
+        } else if c.astBlockId >= 0 {
+            savedClns := ctx.cleanupStack;
+            mut subClns: List<CleanupEntry> = [];
+            var si := 0;
+            loop si < i {
+                mut subClns.pushBack(savedClns[si]);
+                si = si + 1;
+            }
+            ctx.cleanupStack = subClns;
+            finV := lowerExpr(mut mod, mut ctx, sess, m, modPath, c.astBlockId, mut outStmts, depth);
+            if finV >= 0 and mod.exprs[finV].kind =!= .UnitConst {
+                mut evS := lmir.makeStmt(.ExprEval);
+                evS.exprId = finV;
+                mut outStmts.pushBack(evS);
+            }
+            ctx.cleanupStack = savedClns;
+        } else if c.exprId >= 0 {
+            mut s := lmir.makeStmt(.DeferCleanup);
+            s.exprId = c.exprId;
+            mut outStmts.pushBack(s);
+        }
+        i = i - 1;
+    }
+};
+
+/** Lowers a `with_finally` block (`lhs` guarded by `finally` cleanup `rhs`). */
+lowerWithFinallyExpr := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, lhsId: Int, rhsId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+    wfMark := ctx.cleanupStack.length();
+    mut ctx.cleanupStack.pushBack(CleanupEntry {
+        scopeDepth = depth + 1, isLoopBoundary = false, isDrop = false, targetName = "", exprId = -1, astBlockId = rhsId
+    });
+    wfRes := lowerExpr(mut mod, mut ctx, sess, m, modPath, lhsId, mut outStmts, depth + 1);
+    loop ctx.cleanupStack.length() > wfMark { _p := mut ctx.cleanupStack.popBack(); }
+    if wfRes >= 0 and mod.exprs[wfRes].typeId =!= 0 and mod.exprs[wfRes].kind =!= .UnitConst {
+        wfTy := mod.exprs[wfRes].typeId;
+        wfNm := "$wf_" + ctx.tmpCounter.toText();
+        ctx.tmpCounter += 1;
+        mut ctx.curFnLocals.pushBack(LowerLocal { name = wfNm, typeId = wfTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+        mut dsWf := lmir.makeStmt(.LocalDecl); dsWf.strVal = wfNm; dsWf.exprId = wfRes; mut outStmts.pushBack(dsWf);
+        finE := lowerExpr(mut mod, mut ctx, sess, m, modPath, rhsId, mut outStmts, depth);
+        if finE >= 0 and mod.exprs[finE].kind =!= .UnitConst {
+            mut evF := lmir.makeStmt(.ExprEval); evF.exprId = finE; mut outStmts.pushBack(evF);
+        }
+        mut lgWf := lmir.makeExpr(.LocalGet, wfTy); lgWf.strVal = wfNm;
+        return lmir.pushExpr(mut mod, lgWf);
+    }
+    finE2 := lowerExpr(mut mod, mut ctx, sess, m, modPath, rhsId, mut outStmts, depth);
+    if finE2 >= 0 and mod.exprs[finE2].kind =!= .UnitConst {
+        mut evF2 := lmir.makeStmt(.ExprEval); evF2.exprId = finE2; mut outStmts.pushBack(evF2);
+    }
+    if wfRes >= 0 { return wfRes; }
+    lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0))
+};
+
+/** Finalizes cleanups and preserves non-Unit result value on normal `.Block` exit. */
+finishBlockCleanups := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, extraId: Int, resIdIn: Int, blkFinMark: Int, blkStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
+    var resId := resIdIn;
+    if extraId >= 0 and resId >= 0 and mod.exprs[resId].typeId =!= 0 and mod.exprs[resId].kind =!= .UnitConst {
+        resTyB := mod.exprs[resId].typeId;
+        bfNm := "$bfin_" + ctx.tmpCounter.toText();
+        ctx.tmpCounter += 1;
+        mut ctx.curFnLocals.pushBack(LowerLocal { name = bfNm, typeId = resTyB, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth + 1 });
+        mut dsBf := lmir.makeStmt(.LocalDecl); dsBf.strVal = bfNm; dsBf.exprId = resId;
+        mut blkStmts.pushBack(dsBf);
+        mut lgBf := lmir.makeExpr(.LocalGet, resTyB); lgBf.strVal = bfNm;
+        resId = lmir.pushExpr(mut mod, lgBf);
+    }
+    emitCleanupRangeAst(mut mod, mut ctx, sess, m, modPath, mut blkStmts, depth + 1, depth + 1, false);
+    loop ctx.cleanupStack.length() > blkFinMark { _p := mut ctx.cleanupStack.popBack(); }
+    resId
+};
+
 /** Lowers one statement into `outStmts`. */
 lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, m: ast.ModuleAst, modPath: String, stmtId: Int, outStmts: mut List<lmir.LmirStmt>, depth: Int): Int {
     if stmtId < 0 or stmtId >= m.stmts.length() { return -1; }
@@ -9039,7 +9175,7 @@ lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSe
         .Defer {
             eId := lowerExpr(mut mod, mut ctx, sess, m, modPath, s.rhsId, mut outStmts, depth);
             mut ctx.cleanupStack.pushBack(CleanupEntry {
-                scopeDepth = depth, isLoopBoundary = false, isDrop = false, targetName = "", exprId = eId
+                scopeDepth = depth, isLoopBoundary = false, isDrop = false, targetName = "", exprId = eId, astBlockId = -1
             });
         }
         .Decl {
@@ -9154,7 +9290,7 @@ lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSe
             }
             if needDrop {
                 mut ctx.cleanupStack.pushBack(CleanupEntry {
-                    scopeDepth = depth, isLoopBoundary = false, isDrop = true, targetName = actualDeclNm, exprId = -1
+                    scopeDepth = depth, isLoopBoundary = false, isDrop = true, targetName = actualDeclNm, exprId = -1, astBlockId = -1
                 });
             }
         }
@@ -9528,8 +9664,18 @@ lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSe
                 curRetT := ctx.curFnRetTy;
                 valE = coerceTupleExpr(mut mod, mut ctx, curRetT, valE, mut outStmts, depth);
             }
+            if valE >= 0 and mod.exprs[valE].typeId =!= 0 and mod.exprs[valE].kind =!= .UnitConst and ctx.cleanupStack.length() > 0 {
+                retValTy := mod.exprs[valE].typeId;
+                retTmpNm := "$ret_" + ctx.tmpCounter.toText();
+                ctx.tmpCounter += 1;
+                mut ctx.curFnLocals.pushBack(LowerLocal { name = retTmpNm, typeId = retValTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+                mut dsRet := lmir.makeStmt(.LocalDecl); dsRet.strVal = retTmpNm; dsRet.exprId = valE;
+                mut outStmts.pushBack(dsRet);
+                mut lgRetV := lmir.makeExpr(.LocalGet, retValTy); lgRetV.strVal = retTmpNm;
+                valE = lmir.pushExpr(mut mod, lgRetV);
+            }
             /* Emit ALL active cleanups in exact reverse LIFO order before return! */
-            emitCleanupRange(mut mod, mut ctx, mut outStmts, 0);
+            emitCleanupRangeAst(mut mod, mut ctx, sess, m, modPath, mut outStmts, 0, depth, false);
             mut rs := lmir.makeStmt(.Return);
             rs.exprId = valE;
             rs.label = s.label;
@@ -9551,7 +9697,7 @@ lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSe
                 mut setIdx := lmir.makeStmt(.LocalSet); setIdx.strVal = ctx.loopItemIdxName; setIdx.exprId = lmir.pushExpr(mut mod, incIc);
                 mut outStmts.pushBack(setIdx);
             }
-            emitLoopExitCleanups(mut mod, mut ctx, mut outStmts);
+            emitCleanupRangeAst(mut mod, mut ctx, sess, m, modPath, mut outStmts, 0, depth, true);
             mut bs := lmir.makeStmt(if s.kind == .Break { .Break } else { .Continue });
             bs.label = s.label;
             mut outStmts.pushBack(bs);

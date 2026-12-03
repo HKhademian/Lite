@@ -3109,7 +3109,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 }
                 return self(mut sess, m, modPath, e.rhsId, expectedTy, selfTyId, tParams, mut locals, depth);
             }
-            if e.op == "if_then" and e.lhsId >= 0 and e.rhsId >= 0 {
+            if (e.op == "if_then" or e.op == "with_finally") and e.lhsId >= 0 and e.rhsId >= 0 {
                 lhsTy := self(mut sess, m, modPath, e.lhsId, expectedTy, selfTyId, tParams, mut locals, depth);
                 if not sess.hasError {
                     _t := self(mut sess, m, modPath, e.rhsId, TY_UNIT, selfTyId, tParams, mut locals, depth);

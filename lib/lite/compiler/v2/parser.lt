@@ -1180,21 +1180,53 @@ parseIfExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         _thKw := advance(m, mut st);
         thenClauseId = parseBlockExpr(mut m, mut st);
     }
+    var finClauseId := -1;
+    if thenClauseId >= 0 and m.exprs[thenClauseId].kind == .Block and m.exprs[thenClauseId].extraId >= 0 {
+        finClauseId = m.exprs[thenClauseId].extraId;
+        var tMut := m.exprs[thenClauseId];
+        tMut.extraId = -1;
+        mut m.exprs.setAt(thenClauseId, tMut);
+    } else if elseId >= 0 and m.exprs[elseId].kind == .Block and m.exprs[elseId].op == "with_finally" {
+        finClauseId = m.exprs[elseId].rhsId;
+        elseId = m.exprs[elseId].lhsId;
+    } else if elseId >= 0 and m.exprs[elseId].kind == .Block and m.exprs[elseId].extraId >= 0 {
+        finClauseId = m.exprs[elseId].extraId;
+        var eMut := m.exprs[elseId];
+        eMut.extraId = -1;
+        mut m.exprs.setAt(elseId, eMut);
+    } else if elseId < 0 and thenId >= 0 and m.exprs[thenId].kind == .Block and m.exprs[thenId].extraId >= 0 {
+        finClauseId = m.exprs[thenId].extraId;
+        var thMut := m.exprs[thenId];
+        thMut.extraId = -1;
+        mut m.exprs.setAt(thenId, thMut);
+    }
+    if finClauseId < 0 and isKw(peek(m, st), "finally") {
+        _fiKw := advance(m, mut st);
+        finClauseId = parseBlockExpr(mut m, mut st);
+    }
     mut node := makeExpr(.If, tokIdx);
     node.lhsId = condId;
     node.rhsId = thenId;
     node.extraId = elseId;
     node.endTokIdx = st.idx - 1;
-    ifExprId := ast.pushExpr(mut m, node);
+    var resIfId := ast.pushExpr(mut m, node);
     if thenClauseId >= 0 {
         mut wNode := makeExpr(.Block, tokIdx);
         wNode.op = "if_then";
-        wNode.lhsId = ifExprId;
+        wNode.lhsId = resIfId;
         wNode.rhsId = thenClauseId;
         wNode.endTokIdx = st.idx - 1;
-        return ast.pushExpr(mut m, wNode);
+        resIfId = ast.pushExpr(mut m, wNode);
     }
-    ifExprId
+    if finClauseId >= 0 {
+        mut wFin := makeExpr(.Block, tokIdx);
+        wFin.op = "with_finally";
+        wFin.lhsId = resIfId;
+        wFin.rhsId = finClauseId;
+        wFin.endTokIdx = st.idx - 1;
+        return ast.pushExpr(mut m, wFin);
+    }
+    resIfId
 };
 
 /** Parses a braced record pattern `{ >= 90 = score, name }` inside a match arm. */
@@ -1394,11 +1426,22 @@ parseLoopExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         }
     }
     bodyId := parseBlockExpr(mut m, mut st);
+    var thenId := -1;
     var finallyId := -1;
-    if isKw(peek(m, st), "finally") or isKw(peek(m, st), "else") or isKw(peek(m, st), "then") {
+    if isKw(peek(m, st), "else") or isKw(peek(m, st), "then") {
         _fKw := advance(m, mut st);
+        thenId = parseBlockExpr(mut m, mut st);
+        if thenId >= 0 and m.exprs[thenId].kind == .Block and m.exprs[thenId].extraId >= 0 {
+            finallyId = m.exprs[thenId].extraId;
+            var tMut := m.exprs[thenId];
+            tMut.extraId = -1;
+            mut m.exprs.setAt(thenId, tMut);
+        }
+    }
+    if finallyId < 0 and isKw(peek(m, st), "finally") {
+        _finKw := advance(m, mut st);
         finallyId = parseBlockExpr(mut m, mut st);
-    } else if bodyId >= 0 and m.exprs[bodyId].kind == .Block and m.exprs[bodyId].extraId >= 0 {
+    } else if finallyId < 0 and bodyId >= 0 and m.exprs[bodyId].kind == .Block and m.exprs[bodyId].extraId >= 0 {
         finallyId = m.exprs[bodyId].extraId;
         var bMut := m.exprs[bodyId];
         bMut.extraId = -1;
@@ -1407,10 +1450,19 @@ parseLoopExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
     mut node := makeExpr(.Loop, tokIdx);
     node.lhsId = headId;
     node.rhsId = bodyId;
-    node.extraId = finallyId;
+    node.extraId = thenId;
     node.text = bindName;
     node.endTokIdx = st.idx - 1;
-    ast.pushExpr(mut m, node)
+    loopExprId := ast.pushExpr(mut m, node);
+    if finallyId >= 0 {
+        mut wFin := makeExpr(.Block, tokIdx);
+        wFin.op = "with_finally";
+        wFin.lhsId = loopExprId;
+        wFin.rhsId = finallyId;
+        wFin.endTokIdx = st.idx - 1;
+        return ast.pushExpr(mut m, wFin);
+    }
+    loopExprId
 };
 
 /** Parses `fn [<T>] [(params)] [context(...)] [: Ret] [#attrs] [{ body }]` function literal/signature. */
