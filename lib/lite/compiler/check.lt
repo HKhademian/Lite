@@ -1201,7 +1201,7 @@ pub resolveImportTarget := fn(sess: CheckSession, fromModPath: String, spec: Str
         return (ok = false, modPath = normalizeVirtualPath(base + ".lt"), isStdlib = false);
     }
 
-    /* Library / package import (e.g. `core/io`, `type/int`, `lite/compiler/v2/lexer`) */
+    /* Library / package import (e.g. `core/io`, `type/int`, `lite/compiler/lexer`) */
     libCand := "lib/" + spec + ".lt";
     if sess.virtualFiles.has(libCand) {
         return (ok = true, modPath = libCand, isStdlib = true);

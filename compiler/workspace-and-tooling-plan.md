@@ -99,9 +99,9 @@ Decouple toolchain installation from user workspaces/projects in atomic commit o
 - **W1.2.4 Discovery & single-file fallback:** Walk upward from `cwd` or target file to resolve enclosing `Project` and optional parent `Workspace`; when no manifest exists, synthesize an ephemeral single-file `Project` using the active toolchain's defaults.
 
 ### Step W1.3 — Compiler Multi-Root `CheckSession` & Explicit Leaf Driver
-- **W1.3.1 Explicit roots in [`check.lt`](lite://repo/lib/lite/compiler/v2/check.lt):** Replace the single `rootDir: String` on `CheckSession` with explicit `{ projectRoot, stdlibRoot, packageRoots: Map<String, String>, preloadPath }`.
+- **W1.3.1 Explicit roots in [`check.lt`](lite://repo/lib/lite/compiler/check.lt):** Replace the single `rootDir: String` on `CheckSession` with explicit `{ projectRoot, stdlibRoot, packageRoots: Map<String, String>, preloadPath }`.
 - **W1.3.2 Exact package & stdlib ownership:** Determine `isStdlib` and active-vs-demand checking strictly from `stdlibRoot` / `packageRoots` ownership (removing substring checks like `abs.contains("/lib/")`), and isolate each package's `$preload.lt` cleanly without `skipCanonPath` workarounds.
-- **W1.3.3 Explicit leaf flags on [`driver.lt`](lite://repo/lib/lite/compiler/v2/driver.lt):** Remove repo-marker auto-detection (`hasRepoMarkers`); accept explicit `--stdlib`, `--project`, `--pkg name=dir`, `--preload` flags (or `LITE_*` env vars supplied by `lite`), preserving `--dump-*` inspection flags from [Step 3.2](lite://repo/compiler/lmir-hardening-and-quality-plan.md#step-32--wire-standalone-cli---dump--flags-publish-to-online-site--cross-link).
+- **W1.3.3 Explicit leaf flags on [`driver.lt`](lite://repo/lib/lite/compiler/driver.lt):** Remove repo-marker auto-detection (`hasRepoMarkers`); accept explicit `--stdlib`, `--project`, `--pkg name=dir`, `--preload` flags (or `LITE_*` env vars supplied by `lite`), preserving `--dump-*` inspection flags from [Step 3.2](lite://repo/compiler/lmir-hardening-and-quality-plan.md#step-32--wire-standalone-cli---dump--flags-publish-to-online-site--cross-link).
 
 ### Gate W1 — Stage W1 Verification Gate
 - Standalone compilation test creates a temporary project completely outside the LiteScript repository (e.g., `/tmp/ext-app/` with `lite.lt` and `lite.json` variants + a zero-manifest `.lts` script) and verifies `check`, Direct `.wasm`, `C11`, and `LiteVM` all resolve `core/*` and `type/*` cleanly.
@@ -119,7 +119,7 @@ Upgrade every public `lib/lite/*` module into a complete, project-aware reusable
 
 ### Step W2.2 — Reusable Project Tester & Workspace-Aware LSP Libraries
 - **W2.2.1 Extract `lib/lite/tester.lt`:** Move reusable project test discovery and execution out of [`tools/src/internal/unit-tests.lt`](lite://repo/tools/src/internal/unit-tests.lt) into `lib/lite/tester.lt` so any user project can run `*.test.lts` suites programmatically or via CLI.
-- **W2.2.2 Expose `lib/lite/lsp.lt`:** Wrap [`lib/lite/compiler/v2/lsp.lt`](lite://repo/lib/lite/compiler/v2/lsp.lt) with workspace-aware project resolution (honoring LSP `rootUri` / `workspaceFolders` and per-project `lite.lt` / `lite.json` manifests).
+- **W2.2.2 Expose `lib/lite/lsp.lt`:** Wrap [`lib/lite/compiler/lsp.lt`](lite://repo/lib/lite/compiler/lsp.lt) with workspace-aware project resolution (honoring LSP `rootUri` / `workspaceFolders` and per-project `lite.lt` / `lite.json` manifests).
 
 ### Step W2.3 — Project-Aware Builder, Runner, Formatter & Docgen Libraries
 - **W2.3.1 Project-context integration:** Update [`builder.lt`](lite://repo/lib/lite/builder.lt), [`runner.lt`](lite://repo/lib/lite/runner.lt), [`formatter.lt`](lite://repo/lib/lite/formatter.lt), and [`docgen.lt`](lite://repo/lib/lite/docgen.lt) to consume `lite/project` + `lite/toolchain` (reading default platform, profiles, formatting rules, and source roots from the project manifest).

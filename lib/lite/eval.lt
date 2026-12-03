@@ -1,10 +1,10 @@
 /* Public LVM evaluator barrel re-exporting Lite v2 bytecode compilation and execution helpers. */
 
-v2Check := import "./compiler/v2/check";
-v2Lower := import "./compiler/v2/lower";
-impl := import "./compiler/v2/lvm";
+v2Check := import "./compiler/check";
+v2Lower := import "./compiler/lower";
+impl := import "./compiler/lvm";
 path := import "core/path";
-pub { LvmVal, LvmValKind, LvmProgram, LvmRunResult } := import "./compiler/v2/lvm";
+pub { LvmVal, LvmValKind, LvmProgram, LvmRunResult } := import "./compiler/lvm";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";

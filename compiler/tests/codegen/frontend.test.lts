@@ -12,11 +12,11 @@ fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
-v2Lex := import "lite/compiler/v2/lexer";
-v2Ast := import "lite/compiler/v2/ast";
-v2Parse := import "lite/compiler/v2/parser";
-v2Cache := import "lite/compiler/v2/cache";
-v2Check := import "lite/compiler/v2/check";
+v2Lex := import "lite/compiler/lexer";
+v2Ast := import "lite/compiler/ast";
+v2Parse := import "lite/compiler/parser";
+v2Cache := import "lite/compiler/cache";
+v2Check := import "lite/compiler/check";
 project := import "../../../tools/src/internal/project";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -405,18 +405,18 @@ test.check("repo root found", root =!= "");
 {
     var mut selfSess := v2Check.newCheckSession(root);
     v2Mods: List<String> = [
-        "lib/lite/compiler/v2/lexer.lt",
-        "lib/lite/compiler/v2/ast.lt",
-        "lib/lite/compiler/v2/cache.lt",
-        "lib/lite/compiler/v2/parser.lt",
-        "lib/lite/compiler/v2/check.lt",
-        "lib/lite/compiler/v2/lmir.lt",
-        "lib/lite/compiler/v2/lower.lt",
-        "lib/lite/compiler/v2/emit-c.lt",
-        "lib/lite/compiler/v2/emit-wasm.lt",
-        "lib/lite/compiler/v2/pkg.lt",
-        "lib/lite/compiler/v2/lsp.lt",
-        "lib/lite/compiler/v2/lvm.lt"
+        "lib/lite/compiler/lexer.lt",
+        "lib/lite/compiler/ast.lt",
+        "lib/lite/compiler/cache.lt",
+        "lib/lite/compiler/parser.lt",
+        "lib/lite/compiler/check.lt",
+        "lib/lite/compiler/lmir.lt",
+        "lib/lite/compiler/lower.lt",
+        "lib/lite/compiler/emit-c.lt",
+        "lib/lite/compiler/emit-wasm.lt",
+        "lib/lite/compiler/pkg.lt",
+        "lib/lite/compiler/lsp.lt",
+        "lib/lite/compiler/lvm.lt"
     ];
     loop v2Mods as modFile {
         selfRes := v2Check.checkProject(mut selfSess, modFile, v2Check.CheckMode.ActiveAll);
@@ -424,13 +424,13 @@ test.check("repo root found", root =!= "");
     }
 
     /* Typed SymbolKind enum checks on checked v2 module */
-    lspSymRes := v2Check.checkProject(mut selfSess, "lib/lite/compiler/v2/lsp.lt", v2Check.CheckMode.ActiveAll);
+    lspSymRes := v2Check.checkProject(mut selfSess, "lib/lite/compiler/lsp.lt", v2Check.CheckMode.ActiveAll);
     test.check("v2 self-check lsp.lt for SymbolKind: " + lspSymRes.error, lspSymRes.ok);
-    symDecl := v2Check.lookupLocalModuleSymbol(mut selfSess, "lib/lite/compiler/v2/lsp.lt", "LspCompletionKind");
+    symDecl := v2Check.lookupLocalModuleSymbol(mut selfSess, "lib/lite/compiler/lsp.lt", "LspCompletionKind");
     test.check("lookupLocalModuleSymbol finds Decl kind", symDecl.found and symDecl.kind == v2Check.SymbolKind.Decl);
-    symMod := v2Check.lookupLocalModuleSymbol(mut selfSess, "lib/lite/compiler/v2/lsp.lt", "checker");
+    symMod := v2Check.lookupLocalModuleSymbol(mut selfSess, "lib/lite/compiler/lsp.lt", "checker");
     test.check("lookupLocalModuleSymbol finds Module kind", symMod.found and symMod.kind == v2Check.SymbolKind.Module);
-    symMiss := v2Check.lookupLocalModuleSymbol(mut selfSess, "lib/lite/compiler/v2/lsp.lt", "NoSuchSymbol_05b");
+    symMiss := v2Check.lookupLocalModuleSymbol(mut selfSess, "lib/lite/compiler/lsp.lt", "NoSuchSymbol_05b");
     test.check("lookupLocalModuleSymbol miss has None kind", not symMiss.found and symMiss.kind == v2Check.SymbolKind.None);
 
     /* Step 0.6a: Lexer, Token, and Parser receiver API checks */
@@ -450,10 +450,10 @@ test.check("repo root found", root =!= "");
 
     /* Step 0.6b: TypeChecker pass-receiver API checks */
     var mut tc := v2Check.newTypeChecker(root);
-    tcRes := mut tc.checkProject("lib/lite/compiler/v2/lsp.lt", v2Check.CheckMode.ActiveAll);
+    tcRes := mut tc.checkProject("lib/lite/compiler/lsp.lt", v2Check.CheckMode.ActiveAll);
     test.check("TypeChecker.checkProject ok: " + tcRes.error, tcRes.ok);
-    tcSym := mut tc.lookupLocalModuleSymbol("lib/lite/compiler/v2/lsp.lt", "LspCompletionKind");
+    tcSym := mut tc.lookupLocalModuleSymbol("lib/lite/compiler/lsp.lt", "LspCompletionKind");
     test.check("TypeChecker.lookupLocalModuleSymbol ok", tcSym.found and tcSym.kind == v2Check.SymbolKind.Decl);
-    tcTy := mut tc.ensureDeclResolved("lib/lite/compiler/v2/lsp.lt", tcSym.targetDeclId, true);
+    tcTy := mut tc.ensureDeclResolved("lib/lite/compiler/lsp.lt", tcSym.targetDeclId, true);
     test.check("TypeChecker.formatType returns enum name", tc.formatType(tcTy).contains("LspCompletionKind"));
 }

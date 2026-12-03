@@ -2065,7 +2065,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         if mp.endsWith("core/io.lt") or mp.endsWith("core/file.lt") or mp.endsWith("core/process.lt") or mp.endsWith("external/pool.lt") or mp.endsWith("type/string.lt") { continue; }
         m := check.getModule(sess, mp);
         isEntry := mp == normEntryPass1;
-        includeModAll := mp.contains("compiler/v2/") or mp.endsWith("core/diag.lt") or mp.endsWith("core/time.lt") or mp.endsWith("core/path.lt") or mp.endsWith("core/text-builder.lt") or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.endsWith("math/geom.lt") or mp.endsWith("math/matrix.lt") or mp.endsWith("math/transform.lt") or mp.endsWith("math/vector.lt") or mp.endsWith("math/scalar.lt");
+        includeModAll := mp.contains("lite/compiler/") or mp.endsWith("core/diag.lt") or mp.endsWith("core/time.lt") or mp.endsWith("core/path.lt") or mp.endsWith("core/text-builder.lt") or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.endsWith("math/geom.lt") or mp.endsWith("math/matrix.lt") or mp.endsWith("math/transform.lt") or mp.endsWith("math/vector.lt") or mp.endsWith("math/scalar.lt");
         mut modFnCounts: Map<String, Int> = [];
         loop m.topDecls as dIdC {
             dc := m.decls[dIdC];
@@ -2208,7 +2208,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         if mp.endsWith("core/io.lt") or mp.endsWith("core/file.lt") or mp.endsWith("core/process.lt") or mp.endsWith("external/pool.lt") or mp.endsWith("type/string.lt") { continue; }
         m := check.getModule(sess, mp);
         isEntry := mp == normEntryPass1;
-        includeModAll := mp.contains("compiler/v2/") or mp.endsWith("core/diag.lt") or mp.endsWith("core/time.lt") or mp.endsWith("core/path.lt") or mp.endsWith("core/text-builder.lt") or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.endsWith("math/geom.lt") or mp.endsWith("math/matrix.lt") or mp.endsWith("math/transform.lt") or mp.endsWith("math/vector.lt") or mp.endsWith("math/scalar.lt");
+        includeModAll := mp.contains("lite/compiler/") or mp.endsWith("core/diag.lt") or mp.endsWith("core/time.lt") or mp.endsWith("core/path.lt") or mp.endsWith("core/text-builder.lt") or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.endsWith("math/geom.lt") or mp.endsWith("math/matrix.lt") or mp.endsWith("math/transform.lt") or mp.endsWith("math/vector.lt") or mp.endsWith("math/scalar.lt");
         loop m.topDecls as dId {
             d := m.decls[dId];
             if mp.endsWith("core/crypto.lt") and not isCryptoAllowedDecl(d.name) { continue; }

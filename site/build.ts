@@ -33,7 +33,7 @@ import { searchClientJs, type SearchEntry } from './search.ts';
 import { snipsClientJs } from './snips.ts';
 import { siteCss } from './styles.ts';
 import { buildToolsSection } from './tools-page.ts';
-import { compileLiteWithWasm, getCompilerWasmSha256, resolveCompilerWasmPath, runLiteWasm } from './v2-compile.ts';
+import { compileLiteWithWasm, getCompilerWasmSha256, resolveCompilerWasmPath, runLiteWasm } from './compile.ts';
 
 type AnySample = ShowcaseSample | PlaySample;
 

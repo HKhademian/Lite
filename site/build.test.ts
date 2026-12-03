@@ -28,7 +28,7 @@ import { createCanvasSurfaceHost, createPlayStage, createWorkerClient, mapPointe
 import { playGroups, playSamples } from './play-samples.ts';
 import { renderPlaygroundClientScript } from './playground-client.ts';
 import { renderCodeEditorBlock, renderCodeModeBar, renderGeneratedToolbar, renderSplitHandle } from './ui-blocks.ts';
-import { compileLiteWithWasm, runLiteWasm } from './v2-compile.ts';
+import { compileLiteWithWasm, runLiteWasm } from './compile.ts';
 
 const root = dirname(import.meta.dirname);
 

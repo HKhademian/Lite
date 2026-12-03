@@ -2,7 +2,7 @@
 
 fs := import "core/file";
 { TextBuilder } := import "core/text-builder";
-v2Lex := import "./compiler/v2/lexer";
+v2Lex := import "./compiler/lexer";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";

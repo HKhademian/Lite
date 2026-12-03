@@ -1,10 +1,10 @@
 /* Public in-process Lite v2 compiler barrel supporting C11, Direct WASM, WAT, and LVM bytecode. */
 
-v2Check := import "./compiler/v2/check";
-v2Lower := import "./compiler/v2/lower";
-v2EmitC := import "./compiler/v2/emit-c";
-v2Wasm := import "./compiler/v2/emit-wasm";
-v2Lvm := import "./compiler/v2/lvm";
+v2Check := import "./compiler/check";
+v2Lower := import "./compiler/lower";
+v2EmitC := import "./compiler/emit-c";
+v2Wasm := import "./compiler/emit-wasm";
+v2Lvm := import "./compiler/lvm";
 toolHost := import "./internal/tool-host";
 fs := import "core/file";
 path := import "core/path";

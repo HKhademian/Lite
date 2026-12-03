@@ -9,7 +9,7 @@ import { verifyGymCorpus } from './gym-verify.ts';
 import { highlightLite, highlightWat } from './highlight.ts';
 import { playGroups, playSamples } from './play-samples.ts';
 import { deriveLibraryTags } from './playground-library.ts';
-import { compileLiteWithWasm, runLiteWasm } from './v2-compile.ts';
+import { compileLiteWithWasm, runLiteWasm } from './compile.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 

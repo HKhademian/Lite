@@ -8,7 +8,7 @@ This report records direct head-to-head empirical measurements comparing the ret
 
 ## Executive Summary
 
-- **Compiler codebase reduced by 69.2% / 71.2%:** `lib/lite/compiler/` shrunk from **36 files / 95,214 lines / 5,389,682 bytes** in v1 (plus the early v2 tree) down to **14 files / 29,422 lines / 1,549,370 bytes** under [`lib/lite/compiler/v2/`](lite://repo/lib/lite/compiler/v2/v2-root.lts).
+- **Compiler codebase reduced by 69.2% / 71.2%:** `lib/lite/compiler/` shrunk from **36 files / 95,214 lines / 5,389,682 bytes** in v1 (plus the early v2 tree) down to **14 files / 29,422 lines / 1,549,370 bytes** under `lib/lite/compiler/v2/` (later flattened into [`lib/lite/compiler/root.lts`](lite://repo/lib/lite/compiler/root.lts)).
 - **Bootstrap seed footprint reduced 2.57× (and zero TypeScript emitter dependency):** Tracked artifacts under [`compiler/bootstrap/`](lite://repo/compiler/bootstrap/README.md) dropped from **22,601,911 bytes** (`21.55 MiB`, requiring a **9.14 MB** `igniter.ts` compiler bundle + Node/TS) to **8,778,386 bytes** (`8.37 MiB`), while adding a self-hosted **1.22 MiB** Direct [`compiler.wasm`](lite://repo/compiler/bootstrap/compiler.wasm) alongside the **7.12 MiB** portable C11 [`compiler.c`](lite://repo/compiler/bootstrap/compiler.c) and shrinking [`igniter.ts`](lite://repo/compiler/bootstrap/igniter.ts) by **403×** to **22,670 bytes**. Zero compiled native binaries are committed.
 - **15.2× faster self-compilation at 4.39× lower compiler RSS:** Compiling the compiler root with `-O2`/`v2` dropped from **7,750 ms** (**1,185.7 MiB** RSS) in v1 to **510 ms** (**270.0 MiB** RSS) in v2 C11, and **500 ms** (**370.1 MiB** RSS) for Direct `.wasm`. Downstream `cc -std=c11 -O2` compilation of [`compiler.c`](lite://repo/compiler/bootstrap/compiler.c) dropped from **28.25s** (**1,279.5 MiB** RSS, **4.6 MiB** binary) to **20.33s** (**516.7 MiB** RSS — **2.48× less clang RAM**, **1.5 MiB** binary).
 - **Up to 210× faster CLI tool compilation:** `Lite -> C11` compilation across all 8 measured CLI/site tools is **7×–210× faster** (`build.lts`: `4,200 ms -> 20 ms`, **32× less RSS**; `run.lts`: `3,640 ms -> 20 ms`, **36× less RSS**), and all **40/40** ignitable tools (excluding the 7 Node/external-only scripts) compile to native C11 binaries.
@@ -34,7 +34,7 @@ This report records direct head-to-head empirical measurements comparing the ret
 
 ### 1.1 Compiler Source Tree (`lib/lite/compiler/`)
 
-| Metric | Lite v1 (`1341d4a1`, legacy files) | Lite v2 (`1e940f73`, [`v2/`](lite://repo/lib/lite/compiler/v2/v2-root.lts)) | Delta |
+| Metric | Lite v1 (`1341d4a1`, legacy files) | Lite v2 (`1e940f73`, `v2/`) | Delta |
 |---|---:|---:|---:|
 | Regular `.lt`/`.lts` source files | 36 | 14 | **-22 (-61.1%)** |
 | Total source lines | 95,214 | 29,422 | **-65,792 (-69.1%)** |
@@ -62,7 +62,7 @@ No compiled native machine binaries or build caches (`.lite/`, `dist/`) are trac
 
 ### 2.1 Single-Generation Seed & Compiler Self-Build
 
-| Stage | v1 (`1341d4a1`, `c-root.lts`) | v2 C11 (`1e940f73`, [`v2-root.lts`](lite://repo/lib/lite/compiler/v2/v2-root.lts)) | v2 Direct WASM (`1e940f73`) | v2 vs v1 |
+| Stage | v1 (`1341d4a1`, `c-root.lts`) | v2 C11 (`1e940f73`, `v2-root.lts`) | v2 Direct WASM (`1e940f73`) | v2 vs v1 |
 |---|---:|---:|---:|---|
 | Seed `cc -std=c11 -O2` build | 28.25 s (`1,279.5 MiB` RSS) | **20.33 s (`516.7 MiB` RSS)** | N/A (0 ms `cc`) | **1.39× faster, 2.48× less RAM** |
 | Seed `compiler.c` native `-O2` binary | 4.6 MiB | **1.5 MiB** (`1,543,656 B` at `-O1`) | **1.22 MiB** (`1,283,978 B` `.wasm`) | **~3.0× smaller binary** |
@@ -163,7 +163,7 @@ Sampling `site-validate_v2` (834 ms sampled at 1 ms via `/usr/bin/sample`) along
    - **Per-call UTF-8 cursor misses & byte-by-byte scans (`lt_str_cp_to_byte` & `str_index_of`):** In the `sample` profile of `site-validate_v2`, the vast majority of CPU time sits in `lt_fn_m15_d_arrayOffsets`, `lt_fn_m15_d_findField`, `lt_fn_m15_d_skipValue`, `lt_fn_m15_d_scanStringToken`, and **`lt_str_cp_to_byte`**. Unlike v1's 16-byte `lt_str { ptr, byte_len, cp_len }` struct (which carried compile-time `cp_len` on every literal and propagated `cp_len == byte_len` across allocations so ASCII checks ran in $O(1)$), v2's 2-word `lt_str` (`{ ptr, len }`) only knows a string is ASCII if `str_scalar_len` previously ran and stayed resident in an 8-entry hash table (`lt_str_lencurs[8]`). On multi-megabyte HTML and JSON files (`search-index.json`, `link-graph.json`), `scanStringToken`, `str_slice`, and `str_starts_with_at` bypass `str_scalar_len` or evict the 8-slot cursor, falling back to $O(N)$ byte-by-byte UTF-8 loops, while `str_index_of` scans one byte/scalar at a time instead of `memmem`/`strstr` + SIMD/word search.
    - **Allocation churn in `str_utf8_encode` during lexicographic string comparison:** `sample` also captured `lt_fn_m3_d_compareLex` calling `str_utf8_encode` (allocating heap `List<Int>` buffers just to compare bytes of strings) and repeated `str_concat` heap growth.
 2. **Boilerplate & monolith structure in v2 C/lowerer (`Stage 0.1` & `0.2`):**
-   - [`lower.lt`](lite://repo/lib/lite/compiler/v2/lower.lt) concentrates most lowering in one large file (~12.7k lines), and [`emit-c.lt`](lite://repo/lib/lite/compiler/v2/emit-c.lt) bundles a ~70 KiB fixed runtime preamble (even for `fib(38)`) with stringly-typed LMIR dispatch and un-elided `lt_panicking` checks.
+   - [`lower.lt`](lite://repo/lib/lite/compiler/lower.lt) concentrates most lowering in one large file (~12.7k lines), and [`emit-c.lt`](lite://repo/lib/lite/compiler/emit-c.lt) bundles a ~70 KiB fixed runtime preamble (even for `fib(38)`) with stringly-typed LMIR dispatch and un-elided `lt_panicking` checks.
    - Moving stdlib runtime primitives cleanly onto `lib/internal/primitives.lt` `#intrinsic`s (`Stage 0.2`), emitting only reachable/minimal runtime helpers, splitting `lower.lt` + extracting `validate.lt`/`opt.lt` (`Stage 0.1`), completing Selective Structured ANF (`Stage 1`), and enabling true fixed-point `no-panic` propagation + ARC move elision + operator inlining (`Stage 2`) directly address both binary preamble bloat and runtime hot paths.
 3. **LVM parity gaps (`Stage 0.1` follow-up):**
    - Closing the 5 sample gaps (`map_si_new`, `str_pad_right`, `str_to_codepoints`, `dyn` call lowering in `plugin-pipeline`, and `SoA` element writes in `soa-simd-particles`) will bring LVM from `5/10` to `10/10` parity on real repository samples alongside `v2-lvm-parity.test.lts`.

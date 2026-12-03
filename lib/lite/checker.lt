@@ -1,7 +1,7 @@
 /* Public checker barrel re-exporting Lite v2 semantic checker session and project APIs. */
 
-impl := import "./compiler/v2/check";
-pub { CheckMode, CheckResult, CheckSession, SymbolInfo } := import "./compiler/v2/check";
+impl := import "./compiler/check";
+pub { CheckMode, CheckResult, CheckSession, SymbolInfo } := import "./compiler/check";
 { Unit } := import "type/unit";
 { String } := import "type/string";
 

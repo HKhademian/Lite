@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { rootDir } from './chrome.ts';
-import { compileLiteWithWasm, getCompilerWasmSha256, runLiteWasm } from './v2-compile.ts';
+import { compileLiteWithWasm, getCompilerWasmSha256, runLiteWasm } from './compile.ts';
 
 export type GymBelt = 'white' | 'amber' | 'emerald' | 'obsidian';
 export type GymMode = 'drill' | 'kata';

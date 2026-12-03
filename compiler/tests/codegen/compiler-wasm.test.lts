@@ -27,7 +27,7 @@ test.check("create temp dir: " + tmpRes.error, tmpRes.ok);
 workDir := tmpRes.path;
 
 v2Wasm := path.join(workDir, "compiler.wasm");
-v2RootRel := "lib/lite/compiler/v2/v2-root.lts";
+v2RootRel := "lib/lite/compiler/root.lts";
 
 genWasm := proc.run(cComp, ["--emit", "wasm", v2RootRel, "-o", v2Wasm], root, emptyEnv(), true, "");
 test.checkInt("live compiler emits direct compiler.wasm: " + genWasm.stderr, 0, genWasm.status);

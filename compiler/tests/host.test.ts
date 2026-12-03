@@ -21,7 +21,7 @@ const sha256 = (bytes: Buffer | string): string => createHash('sha256').update(b
 
 test('tracked Lite v2 bootstrap seed hashes match files on disk', () => {
   assert.equal(seed.compilerVersion, 'v2');
-  assert.equal(seed.entry, 'lib/lite/compiler/v2/v2-root.lts');
+  assert.equal(seed.entry, 'lib/lite/compiler/root.lts');
   assert.equal(seed.cArtifact, 'compiler.c');
   assert.equal(seed.wasmArtifact, 'compiler.wasm');
 
@@ -30,13 +30,13 @@ test('tracked Lite v2 bootstrap seed hashes match files on disk', () => {
   assert.equal(sha256(readFileSync(join(bootDir, 'compiler.wasm'))), seed.wasmArtifactSha256);
   assert.equal(sha256(readFileSync(join(bootDir, 'igniter.ts'))), seed.igniterSha256);
 
-  const v2Dir = join(root, 'lib/lite/compiler/v2');
+  const v2Dir = join(root, 'lib/lite/compiler');
   const v2Names = readdirSync(v2Dir)
     .filter(n => (n.endsWith('.lt') || n.endsWith('.lts')) && statSync(join(v2Dir, n)).isFile())
     .sort();
   let buf = '';
   for (const name of v2Names) {
-    buf += `lib/lite/compiler/v2/${name}:${sha256(readFileSync(join(v2Dir, name)))}\n`;
+    buf += `lib/lite/compiler/${name}:${sha256(readFileSync(join(v2Dir, name)))}\n`;
   }
   assert.equal(sha256(Buffer.from(buf, 'utf8')), seed.sourceSha256);
 });
@@ -47,8 +47,8 @@ test('buildCompiler resolves v2 C11 and Direct WASM compilers and rejects retire
   assert.equal(cBuild.sourceSha256, seed.sourceSha256);
   assert.equal(cBuild.artifactSha256, seed.cArtifactSha256);
   assert.ok(existsSync(cBuild.path));
-  assert.ok(cBuild.dependencies.includes('lib/lite/compiler/v2/v2-root.lts'));
-  assert.ok(cBuild.dependencies.includes('lib/lite/compiler/v2/emit-c.lt'));
+  assert.ok(cBuild.dependencies.includes('lib/lite/compiler/root.lts'));
+  assert.ok(cBuild.dependencies.includes('lib/lite/compiler/emit-c.lt'));
 
   const wasmBuild = buildCompiler('wasm');
   assert.equal(wasmBuild.target, 'wasm');
@@ -83,7 +83,7 @@ test('compileTarget C11 + runCArtifact preserves UTF-8 output, diagnostics, stdi
 test('compiler manifests reject duplicate entries and invalid target or path shapes', () => {
   const cMan = loadManifest(join(root, 'compiler/manifests/c.json'));
   assert.equal(cMan.target, 'c');
-  assert.deepEqual(cMan.files, ['../../lib/lite/compiler/v2/v2-root.lts']);
+  assert.deepEqual(cMan.files, ['../../lib/lite/compiler/root.lts']);
 
   const directory = mkdtempSync(join(tmpdir(), 'lite-manifest-fault-'));
   try {

@@ -72,9 +72,9 @@ formatProcFailure := fn(label: String, res: (status: Int, stdout: String, stderr
     label + " failed:\n" + detail
 };
 
-/** Computes deterministic `v2SourceSha256` across `lib/lite/compiler/v2` sources. */
+/** Computes deterministic `v2SourceSha256` across `lib/lite/compiler` sources. */
 computeV2SourceSha256 := fn(rootDir: String): (ok: Bool, sha256: String, error: String) {
-    v2Dir := path.join(rootDir, "lib/lite/compiler/v2");
+    v2Dir := path.join(rootDir, "lib/lite/compiler");
     rawNames := fs.listDir(v2Dir);
     mut names: List<String> = [];
     loop rawNames as name {
@@ -86,12 +86,12 @@ computeV2SourceSha256 := fn(rootDir: String): (ok: Bool, sha256: String, error: 
         }
     }
     if names.length() == 0 {
-        return (ok = false, sha256 = "", error = "bootstrap: missing lib/lite/compiler/v2 sources");
+        return (ok = false, sha256 = "", error = "bootstrap: missing lib/lite/compiler sources");
     }
     sortedNames := names.sort();
     var buf := "";
     loop sortedNames as name {
-        rel := "lib/lite/compiler/v2/" + name;
+        rel := "lib/lite/compiler/" + name;
         h := crypto.sha256File(path.join(v2Dir, name));
         if not h.ok {
             return (ok = false, sha256 = "", error = "bootstrap: cannot hash " + rel + ": " + h.error);
@@ -217,9 +217,9 @@ runWasmSelfHostAndCrossC := fn(rootDir: String, wasmSeedPath: String, workDir: S
     "    else if (ent.name.endsWith('.lt') || ent.name.endsWith('.lts')) vfs.set('/project/' + rel, te.encode(readFileSync(join(rootDir, rel), 'utf8')));\n" +
     "  }\n" +
     "};\n" +
-    "for (const d of ['lib/internal', 'lib/type', 'lib/core', 'lib/math', 'lib/ds', 'lib/data', 'lib/lite/compiler/v2', 'builtin/lib']) addTree(d);\n" +
+    "for (const d of ['lib/internal', 'lib/type', 'lib/core', 'lib/math', 'lib/ds', 'lib/data', 'lib/lite/compiler', 'builtin/lib']) addTree(d);\n" +
     "for (const s of ['lib/$preload.lt', 'lib/lite/host.lt']) { const p = join(rootDir, s); if (existsSync(p)) vfs.set('/project/' + s, te.encode(readFileSync(p, 'utf8'))); }\n" +
-    "const entryVirt = '/project/lib/lite/compiler/v2/v2-root.lts';\n" +
+    "const entryVirt = '/project/lib/lite/compiler/root.lts';\n" +
     "const compBytes = new Uint8Array(readFileSync(compilerWasmPath));\n" +
     "const outVirt = '/project/.out.' + emitMode;\n" +
     "const res = await rt.runCompilerWasm(compBytes, vfs, ['compiler.wasm', '--emit=' + emitMode, '--root', '/project', entryVirt, '-o', outVirt], { cwd: '/project' });\n" +
@@ -425,7 +425,7 @@ promoteBootstrap := fn(rootDir: String, ccBin: String, jsonOut: Bool, totalStart
         return (ok = false, error = err);
     }
     candWasm0 := path.join(tmpDir, "gen0.wasm");
-    v2Root := path.join(rootDir, "lib/lite/compiler/v2/v2-root.lts");
+    v2Root := path.join(rootDir, "lib/lite/compiler/root.lts");
     wEmit := proc.run(gen3Bin, ["--emit=wasm", "--root", rootDir, v2Root, "-o", candWasm0], rootDir, emptyEnv, true, "");
     if wEmit.error =!= "" or wEmit.status =!= 0 {
         _rm := fs.remove(tmpDir);
@@ -489,7 +489,7 @@ promoteBootstrap := fn(rootDir: String, ccBin: String, jsonOut: Bool, totalStart
     "/** Tracked Lite v2 C11 (`compiler.c`), Direct WASM (`compiler.wasm`), and lean Node igniter (`igniter.ts`) bootstrap snapshots and provenance. */\n"
     + "export const seed = {\n"
     + "  \"compilerVersion\": \"v2\",\n"
-    + "  \"entry\": \"lib/lite/compiler/v2/v2-root.lts\",\n"
+    + "  \"entry\": \"lib/lite/compiler/root.lts\",\n"
     + "  \"target\": \"c\",\n"
     + "  \"artifact\": \"compiler.c\",\n"
     + "  \"recorded\": " + json.quoteString(time.localDate()) + ",\n"

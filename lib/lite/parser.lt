@@ -1,11 +1,11 @@
 /* Public parser barrel re-exporting Lite v2 AST types and parser helpers for library callers. */
 
-lex := import "./compiler/v2/lexer";
-impl := import "./compiler/v2/parser";
+lex := import "./compiler/lexer";
+impl := import "./compiler/parser";
 pub {
     ModuleAst, DeclNode, DeclKind, ExprNode, ExprKind, StmtNode, StmtKind,
     TypeNode, TypeKind, ParamNode, FieldNode, MatchArmNode
-} := import "./compiler/v2/ast";
+} := import "./compiler/ast";
 { String } := import "type/string";
 
 /** Parses Lite `source` into a v2 `ModuleAst`. */

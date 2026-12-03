@@ -13,7 +13,7 @@ import { renderAcademyCrosslinks, type LiteAcademyGraph } from './lite-uri.ts';
 import type { PlaySample } from './play-samples.ts';
 import type { SearchEntry } from './search.ts';
 import { renderCodeEditorBlock, renderCodeModeBar, renderSplitHandle } from './ui-blocks.ts';
-import { compileLiteWithWasm, getCompilerWasmSha256, runLiteWasm } from './v2-compile.ts';
+import { compileLiteWithWasm, getCompilerWasmSha256, runLiteWasm } from './compile.ts';
 
 export type LearnHelperModule = Readonly<{
   spec: string;

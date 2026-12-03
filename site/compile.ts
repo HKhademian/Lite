@@ -99,7 +99,7 @@ export function resolveCompilerWasmPath(): string {
     mkdirSync(dirname(bootstrapWasm), { recursive: true });
     const res = spawnSync(
       checkerPath,
-      ['--frontend=v2', '--emit=wasm', '-o', bootstrapWasm, join(rootDir, 'lib', 'lite', 'compiler', 'v2', 'v2-root.lts')],
+      ['--frontend=v2', '--emit=wasm', '-o', bootstrapWasm, join(rootDir, 'lib', 'lite', 'compiler', 'root.lts')],
       { cwd: rootDir, encoding: 'utf8' },
     );
     if (res.status === 0 && existsSync(bootstrapWasm)) return bootstrapWasm;

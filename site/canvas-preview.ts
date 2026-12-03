@@ -1,7 +1,7 @@
 /** Renders initial Play Canvas or Surface frames from compiled Direct `.wasm` into inline preview SVGs. */
 import { deflateSync } from 'node:zlib';
 import { escapeHtml } from './highlight.ts';
-import { runLiteWasm } from './v2-compile.ts';
+import { runLiteWasm } from './compile.ts';
 
 function decodeArgb(packed: bigint): Readonly<{ fill: string; alphaAttr: string }> {
   const value = Number(packed & 0xffffffffn);

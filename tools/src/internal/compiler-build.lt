@@ -58,9 +58,9 @@ formatBuildJson := fn(
     + "}"
 };
 
-/** Computes deterministic `v2SourceSha256` and quoted dependency paths over `lib/lite/compiler/v2` sources. */
+/** Computes deterministic `v2SourceSha256` and quoted dependency paths over `lib/lite/compiler` sources. */
 computeV2SourceInfo := fn(rootDir: String): (ok: Bool, sourceSha256: String, depsQuoted: List<String>, error: String) {
-    v2Dir := path.join(rootDir, "lib/lite/compiler/v2");
+    v2Dir := path.join(rootDir, "lib/lite/compiler");
     rawNames := fs.listDir(v2Dir);
     mut v2Names: List<String> = [];
     loop rawNames as name {
@@ -73,13 +73,13 @@ computeV2SourceInfo := fn(rootDir: String): (ok: Bool, sourceSha256: String, dep
     }
     if v2Names.length() == 0 {
         mut emptyDeps: List<String> = [];
-        return (ok = false, sourceSha256 = "", depsQuoted = emptyDeps, error = "missing lib/lite/compiler/v2 sources");
+        return (ok = false, sourceSha256 = "", depsQuoted = emptyDeps, error = "missing lib/lite/compiler sources");
     }
     sortedNames := v2Names.sort();
     var buf := "";
     mut depsQuoted: List<String> = [];
     loop sortedNames as name {
-        rel := "lib/lite/compiler/v2/" + name;
+        rel := "lib/lite/compiler/" + name;
         h := crypto.sha256File(path.join(v2Dir, name));
         if not h.ok {
             mut emptyDeps: List<String> = [];
@@ -324,7 +324,7 @@ pub buildCompiler := fn(rootDirRaw: String, target: String): CompilerBuildResult
     tmpRes := fs.makeTempDir("lite-v2-comp-build-");
     if not tmpRes.ok { return failBuild(tmpRes.error); }
     work := tmpRes.path;
-    v2Root := path.join(rootDir, "lib/lite/compiler/v2/v2-root.lts");
+    v2Root := path.join(rootDir, "lib/lite/compiler/root.lts");
     emptyEnv: List<String> = [];
 
     if target == "wasm" {

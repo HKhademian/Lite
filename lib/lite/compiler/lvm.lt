@@ -1,4 +1,4 @@
-/* Direct LMIR -> Flattened LVM Bytecode compiler & stack-frame VM (`lib/lite/compiler/v2/lvm.lt`).
+/* Direct LMIR -> Flattened LVM Bytecode compiler & stack-frame VM (`lib/lite/compiler/lvm.lt`).
    - Compiles structured LMIR (`If`, `Loop`, `Break`, `Continue`, `Block`, `Return`, `RecordInit`, `FieldGet/Set`,
      `DirectCall`, `RecoverBlock`, `PanicTrap`, `UnwindCheck`) into flat `List<LvmOp>` with explicit `pc`.
    - Supports single-step debugging (`stepLvm`), breakpoints (`Set<Int>`), deterministic gas metering,

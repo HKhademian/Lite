@@ -15,7 +15,7 @@ Follow the **Execution Reporting & Plan-Deviation Protocol** in [`lmir-hardening
 
 ## 1. Empirical Diagnosis: Why This Plan Runs Before `Stage 1`
 
-Empirical benchmarking in [`2026-12-03-v1-vs-v2-tooling-report.md`](lite://repo/compiler/reports/2026-12-03-v1-vs-v2-tooling-report.md) and the Pages CI timeout audit exposed four runtime regressions introduced when [`emit-c.lt`](lite://repo/lib/lite/compiler/v2/emit-c.lt) and [`emit-wasm.lt`](lite://repo/lib/lite/compiler/v2/emit-wasm.lt) were written as quick bootstrap shims instead of porting Step 0's freestanding runtime from [`wasm-mir-plan.md`](lite://repo/compiler/wasm-mir-plan.md):
+Empirical benchmarking in [`2026-12-03-v1-vs-v2-tooling-report.md`](lite://repo/compiler/reports/2026-12-03-v1-vs-v2-tooling-report.md) and the Pages CI timeout audit exposed four runtime regressions introduced when [`emit-c.lt`](lite://repo/lib/lite/compiler/emit-c.lt) and [`emit-wasm.lt`](lite://repo/lib/lite/compiler/emit-wasm.lt) were written as quick bootstrap shims instead of porting Step 0's freestanding runtime from [`wasm-mir-plan.md`](lite://repo/compiler/wasm-mir-plan.md):
 
 1. **String representation (`lt_str`) regressed from 16-byte SSO + embedded `cp_len` to bare `{ ptr, len }`:**
    - Dropped zero-allocation 14-byte Small String Optimization (SSO) for single scalars (`at()`), short slices, tokens, and keys; dropped O(1) 2-word `str_eq`, O(1) SWAR ASCII checks, and compile-time/slice-time `cp_len` propagation.
@@ -23,7 +23,7 @@ Empirical benchmarking in [`2026-12-03-v1-vs-v2-tooling-report.md`](lite://repo/
    - Short 5–40 byte slices in [`lib/data/json.lt`](lite://repo/lib/data/json.lt) and site HTML tools evict 1–2 MB documents every ~8 tokens, causing **$O(N^2)$ byte-0 rescans** (`site-validate` 17.5× slower; `site-docs`/`site-pages`/`site-modules` taking 50–113 s).
    - `str_index_of` dropped `lt_memchr` / `lt_strstr` and miss short-circuiting, scanning UTF-8 scalar-by-scalar with `memcmp` at every position.
 3. **`libc` and `libm` crept back into C11 core runtime (`Step 0` regression):**
-   - [`emit-c.lt`](lite://repo/lib/lite/compiler/v2/emit-c.lt) currently emits `malloc`, `calloc`, `realloc`, `free`, `printf`, `snprintf`, `qsort`, `scanf`, `memcmp`, `memcpy`, and `strlen` in core helpers (and tool builders link `-lm`) instead of Step 0's freestanding `lt_mem*`, freestanding allocator, freestanding `libm`, and deterministic `lt_i64_to_str` / `lt_f64_to_str` / `lt_sort`.
+   - [`emit-c.lt`](lite://repo/lib/lite/compiler/emit-c.lt) currently emits `malloc`, `calloc`, `realloc`, `free`, `printf`, `snprintf`, `qsort`, `scanf`, `memcmp`, `memcpy`, and `strlen` in core helpers (and tool builders link `-lm`) instead of Step 0's freestanding `lt_mem*`, freestanding allocator, freestanding `libm`, and deterministic `lt_i64_to_str` / `lt_f64_to_str` / `lt_sort`.
 4. **Global handle pools replaced direct `{ data, len, cap }` containers (C11 & Direct `.wasm`):**
    - C11 uses global `lt_li_pool[]`, `lt_ls_pool[]`, `lt_msi_pool[]` returning `uint32_t` handles that never reclaim slots (leaking every temporary list/map) and aliases `List<Bool>` / `List<Int32>` onto `int64_t` (8× memory waste).
    - Direct `.wasm` delegates every `String`, `List`, `Map`, and `Set` call across the WASM→JS FFI boundary into [`site/wasm-runtime.ts`](lite://repo/site/wasm-runtime.ts), making `strings(200k)` 18× slower (`410 ms` vs `23 ms`) and preventing standalone WASI/Wasmtime execution without JS host shims.
