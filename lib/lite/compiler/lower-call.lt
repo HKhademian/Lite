@@ -3149,7 +3149,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         if ctx.cleanupStack.length() > 0 {
             ctx.inUnwindCleanup = true;
             mut uwClnStmts: List<lmir.LmirStmt> = [];
-            lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, m, modPath, mut uwClnStmts, 0, depth, false);
+            lowerStmt.emitCleanupRangeAst(mut mod, mut ctx, sess, m, modPath, mut uwClnStmts, ctx.recoverCleanupMinDepth, depth, false);
             ctx.inUnwindCleanup = false;
             if uwClnStmts.length() > 0 { uwClnBlk = lmir.pushBlock(mut mod, uwClnStmts, -1); }
         }

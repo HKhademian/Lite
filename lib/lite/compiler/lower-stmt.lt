@@ -481,6 +481,13 @@ pub finishBlockCleanups := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
         mut lgBf := lmir.makeExpr(.LocalGet, resTyB); lgBf.strVal = bfNm;
         resId = lmir.pushExpr(mut mod, lgBf);
     }
+    if blkStmts.length() > 0 {
+        lkB := blkStmts[blkStmts.length() - 1].kind;
+        if lkB == .Return or lkB == .Break or lkB == .Continue or lkB == .PanicTrap {
+            loop ctx.cleanupStack.length() > blkFinMark { _p := mut ctx.cleanupStack.popBack(); }
+            return resId;
+        }
+    }
     emitCleanupRangeAst(mut mod, mut ctx, sess, m, modPath, mut blkStmts, depth + 1, depth + 1, false);
     loop ctx.cleanupStack.length() > blkFinMark { _p := mut ctx.cleanupStack.popBack(); }
     resId
@@ -502,7 +509,7 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 if ctx.cleanupStack.length() > 0 and not ctx.inUnwindCleanup {
                     ctx.inUnwindCleanup = true;
                     mut ptClns: List<lmir.LmirStmt> = [];
-                    emitCleanupRangeAst(mut mod, mut ctx, sess, m, modPath, mut ptClns, 0, depth, false);
+                    emitCleanupRangeAst(mut mod, mut ctx, sess, m, modPath, mut ptClns, ctx.recoverCleanupMinDepth, depth, false);
                     ctx.inUnwindCleanup = false;
                     if ptClns.length() > 0 { pt.bodyBlockId = lmir.pushBlock(mut mod, ptClns, -1); }
                 }

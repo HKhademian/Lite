@@ -461,6 +461,7 @@ WasmEmitFnState := record {
     curFnRetTypeId: lmir.LmirTypeId;
     ctrlDepth: Int;
     recoverDepth: Int;
+    recoverCtrlDepths: List<Int>;
     hasPanic: Bool;
     errorMsg: String;
 };
@@ -924,6 +925,7 @@ buildFnLocals := fn(m: lmir.LmirModule, f: lmir.LmirFn): BuiltFnLocals {
     emptySlots: List<WasmLocalSlot> = [];
     emptyIdx: Map<String, Int> = [];
     emptyLoops: List<WasmLoopFrame> = [];
+    emptyRecDepths: List<Int> = [];
     mut state := WasmEmitFnState {
         slots = emptySlots,
         slotIdxByName = emptyIdx,
@@ -931,6 +933,7 @@ buildFnLocals := fn(m: lmir.LmirModule, f: lmir.LmirFn): BuiltFnLocals {
         curFnRetTypeId = f.retTypeId,
         ctrlDepth = 0,
         recoverDepth = 0,
+        recoverCtrlDepths = emptyRecDepths,
         hasPanic = false,
         errorMsg = ""
     };
@@ -2378,11 +2381,18 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                     emitOp(mut code, .GlobalSet);
                     pushU32Leb(mut code, GLB_PANICKING);
                 }
-                rTys := valTypesForLmirType(m, st.curFnRetTypeId);
-                loop rTys as rt {
-                    emitWasmZeroVal(mut code, rt);
+                if st.recoverCtrlDepths.length() > 0 {
+                    recD := st.recoverCtrlDepths[st.recoverCtrlDepths.length() - 1];
+                    rel := st.ctrlDepth - recD - 1;
+                    emitOp(mut code, .Br);
+                    pushU32Leb(mut code, if rel < 0 { 0 } else { rel });
+                } else {
+                    rTys := valTypesForLmirType(m, st.curFnRetTypeId);
+                    loop rTys as rt {
+                        emitWasmZeroVal(mut code, rt);
+                    }
+                    emitOp(mut code, .Return); /* return immediately */
                 }
-                emitOp(mut code, .Return); /* return immediately */
                 st.ctrlDepth -= 1;
                 emitOp(mut code, .End);
             }
@@ -2393,19 +2403,34 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                 emitI32Const(mut code, 1);
                 emitOp(mut code, .GlobalSet); /* global.set $lt_panicking */
                 pushU32Leb(mut code, GLB_PANICKING);
-                rTys := valTypesForLmirType(m, st.curFnRetTypeId);
-                loop rTys as rt {
-                    emitWasmZeroVal(mut code, rt);
+                if st.recoverCtrlDepths.length() > 0 {
+                    recD := st.recoverCtrlDepths[st.recoverCtrlDepths.length() - 1];
+                    rel := st.ctrlDepth - recD - 1;
+                    emitOp(mut code, .Br);
+                    pushU32Leb(mut code, if rel < 0 { 0 } else { rel });
+                } else {
+                    rTys := valTypesForLmirType(m, st.curFnRetTypeId);
+                    loop rTys as rt {
+                        emitWasmZeroVal(mut code, rt);
+                    }
+                    emitOp(mut code, .Return);
                 }
-                emitOp(mut code, .Return);
             }
             .RecoverBlock {
                 emitI32Const(mut code, 0);
                 emitOp(mut code, .GlobalSet);
                 pushU32Leb(mut code, GLB_PANICKING);
+                emitOp(mut code, .Block);
+                mut code.pushBack(WasmValType.Void.byte());
+                recD := st.ctrlDepth;
+                st.ctrlDepth += 1;
+                mut st.recoverCtrlDepths.pushBack(recD);
                 st.recoverDepth += 1;
                 self(ctx, m, mut st, mut code, s.bodyBlockId);
                 st.recoverDepth -= 1;
+                _popRec := mut st.recoverCtrlDepths.popBack();
+                st.ctrlDepth -= 1;
+                emitOp(mut code, .End);
                 if s.elseBlockId >= 0 {
                     emitOp(mut code, .GlobalGet);
                     pushU32Leb(mut code, GLB_PANICKING);

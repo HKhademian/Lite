@@ -343,6 +343,8 @@ CompileFnCtx := record {
     breakPatchOpIdxs: List<Int>;
     breakPatchDepths: List<Int>;
     unwindPatchOpIdxs: List<Int>;
+    recoverPatchOpIdxs: List<Int>;
+    recoverPatchBaseStack: List<Int>;
 };
 
 emitBinaryOpCode := fn(ops: mut List<LvmOp>, op: lmir.LmirBinaryOp): Unit {
@@ -851,9 +853,15 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                 mut pOp := makeOp(.Panic);
                 pOp.strArg = s.strVal;
                 mut ops.pushBack(pOp);
-                mut rOp := makeOp(.Return);
-                rOp.intArg = 0;
-                mut ops.pushBack(rOp);
+                if fCtx.recoverPatchBaseStack.length() > 0 {
+                    jRec := ops.length();
+                    mut ops.pushBack(makeOp(.Jump));
+                    mut fCtx.recoverPatchOpIdxs.pushBack(jRec);
+                } else {
+                    mut rOp := makeOp(.Return);
+                    rOp.intArg = 0;
+                    mut ops.pushBack(rOp);
+                }
             }
             .UnwindCheck {
                 if s.bodyBlockId >= 0 {
@@ -870,9 +878,15 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                     mut reP := makeOp(.Panic);
                     reP.strArg = "unwind";
                     mut ops.pushBack(reP);
-                    mut rOpU := makeOp(.Return);
-                    rOpU.intArg = 0;
-                    mut ops.pushBack(rOpU);
+                    if fCtx.recoverPatchBaseStack.length() > 0 {
+                        jRecU := ops.length();
+                        mut ops.pushBack(makeOp(.Jump));
+                        mut fCtx.recoverPatchOpIdxs.pushBack(jRecU);
+                    } else {
+                        mut rOpU := makeOp(.Return);
+                        rOpU.intArg = 0;
+                        mut ops.pushBack(rOpU);
+                    }
                     donePc := ops.length();
                     var mut skOp := ops[skipIdx];
                     skOp.intArg = donePc;
@@ -880,12 +894,26 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
                 } else {
                     jIdx := ops.length();
                     mut ops.pushBack(makeOp(.JumpIfPanic));
-                    mut fCtx.unwindPatchOpIdxs.pushBack(jIdx);
+                    if fCtx.recoverPatchBaseStack.length() > 0 {
+                        mut fCtx.recoverPatchOpIdxs.pushBack(jIdx);
+                    } else {
+                        mut fCtx.unwindPatchOpIdxs.pushBack(jIdx);
+                    }
                 }
             }
             .RecoverBlock {
                 mut ops.pushBack(makeOp(.ClearPanic));
+                recBase := fCtx.recoverPatchOpIdxs.length();
+                mut fCtx.recoverPatchBaseStack.pushBack(recBase);
                 self(m, mut fCtx, mut ops, s.bodyBlockId);
+                _popRecBase := mut fCtx.recoverPatchBaseStack.popBack();
+                recCheckPc := ops.length();
+                loop fCtx.recoverPatchOpIdxs.length() > recBase {
+                    pIdx := mut fCtx.recoverPatchOpIdxs.popBack();
+                    var mut pOp := ops[pIdx];
+                    pOp.intArg = recCheckPc;
+                    mut ops.setAt(pIdx, pOp);
+                }
                 if s.elseBlockId >= 0 {
                     /* Skip else recovery unless panicking */
                     skipRecPc := ops.length();
@@ -1008,6 +1036,8 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
         emptyL2: List<Int> = [];
         emptyL3: List<Int> = [];
         emptyL4: List<Int> = [];
+        emptyL5: List<Int> = [];
+        emptyL6: List<Int> = [];
         var mut fCtx := CompileFnCtx {
             localSlotByName = slotMap,
             fnIdxByName = fnIdxByName,
@@ -1017,7 +1047,9 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
             loopHeadPcs = emptyL1,
             breakPatchOpIdxs = emptyL2,
             breakPatchDepths = emptyL3,
-            unwindPatchOpIdxs = emptyL4
+            unwindPatchOpIdxs = emptyL4,
+            recoverPatchOpIdxs = emptyL5,
+            recoverPatchBaseStack = emptyL6
         };
         if f.bodyBlockId >= 0 {
             compileBlockToLvm(m, mut fCtx, mut ops, f.bodyBlockId);

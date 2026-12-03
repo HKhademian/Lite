@@ -72,6 +72,7 @@ pub LowerCtx := record {
     curFnLocals: List<LowerLocal>;
     cleanupStack: List<CleanupEntry>;
     recoverDepth: Int;
+    recoverCleanupMinDepth: Int;
     fnMayPanic: Bool;
     dropTypes: Set<String>;
     copyTypes: Set<String>;

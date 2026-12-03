@@ -641,6 +641,9 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
             }
             if not hasTerm and retTy =!= 0 {
                 var finRes := resE;
+                if finRes < 0 or mod.exprs[finRes].typeId == 0 or mod.exprs[finRes].kind == .UnitConst {
+                    finRes = lowerTypes.zeroExprForLmirType(mut mod, retTy);
+                }
                 if finRes >= 0 and (lowerTypes.isListType(mod, retTy) or lowerTypes.isMapType(mod, retTy) or lowerTypes.isSetType(mod, retTy)) {
                     finRes = lowerTypes.coerceArrayExprToList(mut mod, mut ctx, retTy, finRes, mut bodyStmts, 1);
                 }
@@ -728,15 +731,16 @@ lowerImplDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
     rawIface := if ifaceTn.kind == .Generic and ifaceTn.targetId >= 0 { m.types[ifaceTn.targetId].name } else { ifaceTn.name };
     targetName := lowerTypes.lastDotTail(rawTarget);
     ifaceName := lowerTypes.lastDotTail(rawIface);
-    if not ctx.ifaceDeclIdByName.has(ifaceName) { return; }
+    hasIfaceDecl := ctx.ifaceDeclIdByName.has(ifaceName);
+    if not hasIfaceDecl and ifaceName =!= "Drop" and ifaceName =!= "Copy" { return; }
     targetTy := lowerTypes.resolveTypeInMod(ctx, mod, modPath, targetName);
     if targetTy < 0 { return; }
     mut ctx.implNamesByTarget.set(targetName, ifaceName);
     ctx.curSelfTypeName = targetName;
     ctx.curSelfLmirTy = targetTy;
-    iModPath := ctx.ifaceDeclModByName[ifaceName];
-    iMod := if iModPath == modPath { m } else { check.getModule(sess, iModPath) };
-    iDecl := iMod.decls[ctx.ifaceDeclIdByName[ifaceName]];
+    iModPath := if hasIfaceDecl { ctx.ifaceDeclModByName[ifaceName] } else { modPath };
+    iMod := if not hasIfaceDecl or iModPath == modPath { m } else { check.getModule(sess, iModPath) };
+    iDecl := if hasIfaceDecl { iMod.decls[ctx.ifaceDeclIdByName[ifaceName]] } else { d };
 
     var ifi := 0;
     loop ifi < iDecl.fieldCount {
@@ -808,7 +812,11 @@ lowerImplDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 if lk == .Return or lk == .PanicTrap { hasTerm = true; }
             }
             if not hasTerm and mRetTy =!= 0 {
-                mut retS := lmir.makeStmt(.Return); retS.exprId = resE;
+                var finImpl := resE;
+                if finImpl < 0 or mod.exprs[finImpl].typeId == 0 or mod.exprs[finImpl].kind == .UnitConst {
+                    finImpl = lowerTypes.zeroExprForLmirType(mut mod, mRetTy);
+                }
+                mut retS := lmir.makeStmt(.Return); retS.exprId = finImpl;
                 mut bodyStmts.pushBack(retS);
             }
             bodyBlkId = lmir.pushBlock(mut mod, bodyStmts, -1);
@@ -1061,8 +1069,12 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
             if lk == .Return or lk == .PanicTrap { hasTerm = true; }
         }
         if not hasTerm and gRetTy =!= 0 {
+            var finG := resE;
+            if finG < 0 or mod.exprs[finG].typeId == 0 or mod.exprs[finG].kind == .UnitConst {
+                finG = lowerTypes.zeroExprForLmirType(mut mod, gRetTy);
+            }
             mut retS := lmir.makeStmt(.Return);
-            retS.exprId = resE;
+            retS.exprId = finG;
             mut gBodyStmts.pushBack(retS);
         }
         gBodyBlkId = lmir.pushBlock(mut mod, gBodyStmts, -1);
@@ -1319,6 +1331,9 @@ pub instantiateGenericTypeMember := fn(mod: mut lmir.LmirModule, ctx: mut lowerT
         }
         if not hasTerm and retTy =!= 0 {
             var finRes := resE;
+            if finRes < 0 or mod.exprs[finRes].typeId == 0 or mod.exprs[finRes].kind == .UnitConst {
+                finRes = lowerTypes.zeroExprForLmirType(mut mod, retTy);
+            }
             if finRes >= 0 and (lowerTypes.isListType(mod, retTy) or lowerTypes.isMapType(mod, retTy) or lowerTypes.isSetType(mod, retTy)) {
                 finRes = lowerTypes.coerceArrayExprToList(mut mod, mut ctx, retTy, finRes, mut bodyStmts, 1);
             }
@@ -1698,6 +1713,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         curFnLocals = emptyFnLocals,
         cleanupStack = emptyCleanups,
         recoverDepth = 0,
+        recoverCleanupMinDepth = 0,
         fnMayPanic = false,
         dropTypes = emptyDrops,
         copyTypes = emptyCopies,

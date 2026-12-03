@@ -1076,7 +1076,36 @@ cExprIsVoid := fn(m: lmir.LmirModule, exprId: Int): Bool {
     cTypeName(m, m.exprs[exprId].typeId) == "void"
 };
 
+cBlockHasUnwindOrPanic := fn(m: lmir.LmirModule, blkId: Int): Bool {
+    if blkId < 0 or blkId >= m.blocks.length() { return false; }
+    blk := m.blocks[blkId];
+    var i := 0;
+    loop i < blk.stmtCount {
+        s := m.stmts[blk.stmtStart + i];
+        match s.kind {
+            .UnwindCheck or .PanicTrap { return true; }
+            .Block or .Loop {
+                if s.bodyBlockId >= 0 and self(m, s.bodyBlockId) { return true; }
+            }
+            .If {
+                if s.thenBlockId >= 0 and self(m, s.thenBlockId) { return true; }
+                if s.elseBlockId >= 0 and self(m, s.elseBlockId) { return true; }
+            }
+            .RecoverBlock {
+                if s.elseBlockId >= 0 and self(m, s.elseBlockId) { return true; }
+            }
+            _ { }
+        };
+        i += 1;
+    }
+    false
+};
+
 C11Emitter.emitBlockStmts := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.TextBuilder, blkId: Int, indent: String): Unit {
+    em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, blkId, indent, -1);
+};
+
+C11Emitter.emitBlockStmtsRec := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.TextBuilder, blkId: Int, indent: String, recoverLabel: Int): Unit {
     m := em.m;
     if blkId < 0 or blkId >= m.blocks.length() { return; }
     blk := m.blocks[blkId];
@@ -1149,7 +1178,7 @@ C11Emitter.emitBlockStmts := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.
             .Block {
                 mut b.append(indent);
                 mut b.append("{\n");
-                em.emitBlockStmts(fnIdx, retTypeId, mut b, s.bodyBlockId, indent + "    ");
+                em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.bodyBlockId, indent + "    ", recoverLabel);
                 mut b.append(indent);
                 mut b.append("}\n");
             }
@@ -1158,11 +1187,11 @@ C11Emitter.emitBlockStmts := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.
                 mut b.append("if (");
                 mut b.append(em.emitExprOpt(fnIdx, s.condId, false));
                 mut b.append(") {\n");
-                em.emitBlockStmts(fnIdx, retTypeId, mut b, s.thenBlockId, indent + "    ");
+                em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.thenBlockId, indent + "    ", recoverLabel);
                 if s.elseBlockId >= 0 {
                     mut b.append(indent);
                     mut b.append("} else {\n");
-                    em.emitBlockStmts(fnIdx, retTypeId, mut b, s.elseBlockId, indent + "    ");
+                    em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.elseBlockId, indent + "    ", recoverLabel);
                 }
                 mut b.append(indent);
                 mut b.append("}\n");
@@ -1176,7 +1205,7 @@ C11Emitter.emitBlockStmts := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.
                     mut b.append(em.emitExpr(fnIdx, s.condId));
                     mut b.append(")) { break; }\n");
                 }
-                em.emitBlockStmts(fnIdx, retTypeId, mut b, s.bodyBlockId, indent + "    ");
+                em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.bodyBlockId, indent + "    ", recoverLabel);
                 mut b.append(indent);
                 mut b.append("}\n");
             }
@@ -1204,48 +1233,70 @@ C11Emitter.emitBlockStmts := fn(em: Self, fnIdx: Int, retTypeId: Int, b: mut tb.
                 if s.bodyBlockId >= 0 {
                     mut b.append(indent);
                     mut b.append("    lt_panicking = 0;\n");
-                    em.emitBlockStmts(fnIdx, retTypeId, mut b, s.bodyBlockId, indent + "    ");
+                    em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.bodyBlockId, indent + "    ", -1);
                     mut b.append(indent);
                     mut b.append("    lt_panicking = 1;\n");
                 }
-                mut b.append(indent);
-                mut b.append("    return");
-                if retTypeId =!= 0 {
-                    mut b.append(" (");
-                    mut b.append(cTypeName(m, retTypeId));
-                    mut b.append(")");
-                    mut b.append(cZeroInitForType(m, retTypeId));
+                if recoverLabel >= 0 {
+                    mut b.append(indent);
+                    mut b.append("    goto lt_rec_");
+                    mut b.append(recoverLabel.toText());
+                    mut b.append(";\n");
+                } else {
+                    mut b.append(indent);
+                    mut b.append("    return");
+                    if retTypeId =!= 0 {
+                        mut b.append(" (");
+                        mut b.append(cTypeName(m, retTypeId));
+                        mut b.append(")");
+                        mut b.append(cZeroInitForType(m, retTypeId));
+                    }
+                    mut b.append(";\n");
                 }
-                mut b.append(";\n");
                 mut b.append(indent);
                 mut b.append("}\n");
             }
             .PanicTrap {
                 if s.bodyBlockId >= 0 {
-                    em.emitBlockStmts(fnIdx, retTypeId, mut b, s.bodyBlockId, indent);
+                    em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.bodyBlockId, indent, -1);
                 }
                 mut b.append(indent);
                 mut b.append("lt_panicking = 1;\n");
-                mut b.append(indent);
-                mut b.append("return");
-                if retTypeId =!= 0 {
-                    mut b.append(" (");
-                    mut b.append(cTypeName(m, retTypeId));
-                    mut b.append(")");
-                    mut b.append(cZeroInitForType(m, retTypeId));
+                if recoverLabel >= 0 {
+                    mut b.append(indent);
+                    mut b.append("goto lt_rec_");
+                    mut b.append(recoverLabel.toText());
+                    mut b.append(";\n");
+                } else {
+                    mut b.append(indent);
+                    mut b.append("return");
+                    if retTypeId =!= 0 {
+                        mut b.append(" (");
+                        mut b.append(cTypeName(m, retTypeId));
+                        mut b.append(")");
+                        mut b.append(cZeroInitForType(m, retTypeId));
+                    }
+                    mut b.append(";\n");
                 }
-                mut b.append(";\n");
             }
             .RecoverBlock {
+                hasJump := cBlockHasUnwindOrPanic(m, s.bodyBlockId);
+                recLbl := if hasJump { s.bodyBlockId } else { -1 };
                 mut b.append(indent);
                 mut b.append("lt_panicking = 0;\n");
-                em.emitBlockStmts(fnIdx, retTypeId, mut b, s.bodyBlockId, indent);
+                em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.bodyBlockId, indent, recLbl);
+                if hasJump {
+                    mut b.append(indent);
+                    mut b.append("lt_rec_");
+                    mut b.append(s.bodyBlockId.toText());
+                    mut b.append(": ;\n");
+                }
                 if s.elseBlockId >= 0 {
                     mut b.append(indent);
                     mut b.append("if (lt_panicking) {\n");
                     mut b.append(indent);
                     mut b.append("    lt_panicking = 0;\n");
-                    em.emitBlockStmts(fnIdx, retTypeId, mut b, s.elseBlockId, indent + "    ");
+                    em.emitBlockStmtsRec(fnIdx, retTypeId, mut b, s.elseBlockId, indent + "    ", recoverLabel);
                     mut b.append(indent);
                     mut b.append("}\n");
                 }
