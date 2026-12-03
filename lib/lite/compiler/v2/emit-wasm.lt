@@ -1232,8 +1232,25 @@ emitExpr := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, st: mut WasmEmitFnState, 
                         if ai < cf.paramCount {
                             pVts := valTypesForLmirType(m, m.childIds[cf.paramStart + ai]);
                             aVts := valTypesForLmirType(m, m.exprs[aId].typeId);
-                            if pVts.length() == 1 and aVts.length() == 1 and aVts[0] =!= pVts[0] {
-                                emitWasmCoerceValType(mut code, aVts[0], pVts[0]);
+                            if pVts.length() == 1 and aVts.length() == 1 {
+                                if aVts[0] =!= pVts[0] {
+                                    emitWasmCoerceValType(mut code, aVts[0], pVts[0]);
+                                }
+                            } else if pVts.length() == 2 and aVts.length() == 1 {
+                                if aVts[0] =!= pVts[0] {
+                                    emitWasmCoerceValType(mut code, aVts[0], pVts[0]);
+                                }
+                                emitWasmZeroVal(mut code, pVts[1]);
+                            } else if pVts.length() == 1 and aVts.length() == 2 {
+                                mut code.pushBack(26);
+                                if aVts[0] =!= pVts[0] {
+                                    emitWasmCoerceValType(mut code, aVts[0], pVts[0]);
+                                }
+                            } else if pVts.length() == 0 and aVts.length() > 0 {
+                                var diP := 0;
+                                loop diP < aVts.length() { mut code.pushBack(26); diP += 1; }
+                            } else if pVts.length() > 0 and aVts.length() == 0 {
+                                loop pVts as pvt { emitWasmZeroVal(mut code, pvt); }
                             }
                         }
                     }
@@ -1505,10 +1522,24 @@ emitBlockStmts := fn(ctx: WasmModuleCtx, m: lmir.LmirModule, st: mut WasmEmitFnS
                     srcVts := valTypesForLmirType(m, m.exprs[s.exprId].typeId);
                     if st.slotIdxByName.has(s.strVal) {
                         locSlot := st.slots[st.slotIdxByName[s.strVal]];
-                        if locSlot.slotCount == 1 and srcVts.length() == 1 and srcVts[0] =!= locSlot.valType1 {
-                            emitWasmCoerceValType(mut code, srcVts[0], locSlot.valType1);
+                        if locSlot.slotCount == 0 {
+                            var diLoc := 0;
+                            loop diLoc < srcVts.length() { mut code.pushBack(26); diLoc += 1; }
+                        } else {
+                            if locSlot.slotCount == 1 and srcVts.length() == 1 and srcVts[0] =!= locSlot.valType1 {
+                                emitWasmCoerceValType(mut code, srcVts[0], locSlot.valType1);
+                            } else if locSlot.slotCount == 1 and srcVts.length() == 2 {
+                                mut code.pushBack(26);
+                                if srcVts[0] =!= locSlot.valType1 { emitWasmCoerceValType(mut code, srcVts[0], locSlot.valType1); }
+                            } else if locSlot.slotCount == 2 and srcVts.length() == 1 {
+                                if srcVts[0] =!= locSlot.valType1 { emitWasmCoerceValType(mut code, srcVts[0], locSlot.valType1); }
+                                emitWasmZeroVal(mut code, locSlot.valType2);
+                            } else if srcVts.length() == 0 and locSlot.slotCount > 0 {
+                                emitWasmZeroVal(mut code, locSlot.valType1);
+                                if locSlot.slotCount == 2 { emitWasmZeroVal(mut code, locSlot.valType2); }
+                            }
+                            emitLocalSet(mut code, locSlot);
                         }
-                        emitLocalSet(mut code, locSlot);
                     } else if ctx.globalIdxByName.has(s.strVal) {
                         gIdx := ctx.globalIdxByName[s.strVal];
                         if srcVts.length() >= 2 {

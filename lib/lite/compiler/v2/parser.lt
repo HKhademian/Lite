@@ -1124,7 +1124,7 @@ parseBlockExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
     endIdx := st.idx;
     _rb := expectSym(m, mut st, "}");
     var finId := -1;
-    if isKw(peek(m, st), "finally") or isKw(peek(m, st), "then") {
+    if isKw(peek(m, st), "finally") {
         _fk := advance(m, mut st);
         finId = parseBlockExpr(mut m, mut st);
     }
@@ -1173,18 +1173,27 @@ parseIfExpr := fn(m: mut ast.ModuleAst, st: mut ParseCursor): Int {
         } else {
             elseId = parseBlockExpr(mut m, mut st);
         }
-    } else if isKw(peek(m, st), "then") {
-        _thKw := advance(m, mut st);
-        elseId = parseBlockExpr(mut m, mut st);
     }
-    endTok := lastConsumedTok(m, st);
+    var thenClauseId := -1;
+    if isKw(peek(m, st), "then") {
+        _thKw := advance(m, mut st);
+        thenClauseId = parseBlockExpr(mut m, mut st);
+    }
     mut node := makeExpr(.If, tokIdx);
     node.lhsId = condId;
     node.rhsId = thenId;
     node.extraId = elseId;
     node.endTokIdx = st.idx - 1;
-    _unused := endTok;
-    ast.pushExpr(mut m, node)
+    ifExprId := ast.pushExpr(mut m, node);
+    if thenClauseId >= 0 {
+        mut wNode := makeExpr(.Block, tokIdx);
+        wNode.op = "if_then";
+        wNode.lhsId = ifExprId;
+        wNode.rhsId = thenClauseId;
+        wNode.endTokIdx = st.idx - 1;
+        return ast.pushExpr(mut m, wNode);
+    }
+    ifExprId
 };
 
 /** Parses a braced record pattern `{ >= 90 = score, name }` inside a match arm. */
