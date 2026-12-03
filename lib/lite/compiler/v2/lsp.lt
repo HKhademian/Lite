@@ -51,10 +51,66 @@ pub LspHover := record {
     pos: lexer.SourcePos;
 };
 
+/** Typed LSP completion item kind with wire label and numeric protocol mapping. */
+pub LspCompletionKind := enum {
+    Text;
+    Method;
+    Function;
+    Field;
+    Variable;
+    Interface;
+    Module;
+    Property;
+    Enum;
+    EnumMember;
+    Record;
+    Type;
+    Var;
+    Value;
+};
+
+/** Wire-compatible string label for `k`. */
+pub LspCompletionKind.label := fn(k: Self): String {
+    match k {
+        .Text { "text" }
+        .Method { "method" }
+        .Function { "function" }
+        .Field { "field" }
+        .Variable { "variable" }
+        .Interface { "interface" }
+        .Module { "module" }
+        .Property { "property" }
+        .Enum { "enum" }
+        .EnumMember { "enumMember" }
+        .Record { "record" }
+        .Type { "type" }
+        .Var { "var" }
+        .Value { "value" }
+    }
+};
+
+/** Standard LSP `CompletionItemKind` numeric code for `k`. */
+pub LspCompletionKind.lspNum := fn(k: Self): Int {
+    match k {
+        .Method { 2 }
+        .Function { 3 }
+        .Field { 5 }
+        .Variable { 6 }
+        .Interface { 8 }
+        .Module { 9 }
+        .Property { 10 }
+        .Enum { 13 }
+        .EnumMember { 20 }
+        .Record { 22 }
+        .Type { 25 }
+        .Text or .Var or .Value { 1 }
+    }
+};
+
 /** Semantic completion candidate. */
 pub LspCompletion := record {
     label: String;
-    kind: String;
+    kind: LspCompletionKind;
     detail: String;
     file: String;
     pos: lexer.SourcePos;
@@ -224,34 +280,39 @@ extractDocForToken := fn(m: ast.ModuleAst, tokenId: Int): String {
     doc
 };
 
-/** Maps a `v2/ast` DeclKind or semantic `TyKind` to an LSP kind label. */
-kindNameForDecl := fn(sess: checker.CheckSession, d: ast.DeclNode, typeId: Int): String {
+/** Maps a `v2/ast` DeclKind or semantic `TyKind` to a typed `LspCompletionKind`. */
+completionKindForDecl := fn(sess: checker.CheckSession, d: ast.DeclNode, typeId: Int): LspCompletionKind {
     match d.kind {
-        .Fn { return "function"; }
-        .TypeMember { return "function"; }
-        .Property { return "property"; }
-        .Record { return "record"; }
-        .Enum { return "enum"; }
-        .Interface { return "interface"; }
-        .Alias { return "type"; }
-        .Distinct { return "type"; }
-        .Import { return "module"; }
-        .DestructureImport { return "type"; }
+        .Fn { return LspCompletionKind.Function; }
+        .TypeMember { return LspCompletionKind.Function; }
+        .Property { return LspCompletionKind.Property; }
+        .Record { return LspCompletionKind.Record; }
+        .Enum { return LspCompletionKind.Enum; }
+        .Interface { return LspCompletionKind.Interface; }
+        .Alias { return LspCompletionKind.Type; }
+        .Distinct { return LspCompletionKind.Type; }
+        .Import { return LspCompletionKind.Module; }
+        .DestructureImport { return LspCompletionKind.Type; }
         _ { }
     };
     if typeId >= 0 and typeId < sess.types.length() {
         td := sess.types[typeId];
         match td.kind {
-            .Fn { return "function"; }
-            .Property { return "property"; }
-            .Record { return "record"; }
-            .Enum { return "enum"; }
-            .Interface { return "interface"; }
-            .Module { return "module"; }
+            .Fn { return LspCompletionKind.Function; }
+            .Property { return LspCompletionKind.Property; }
+            .Record { return LspCompletionKind.Record; }
+            .Enum { return LspCompletionKind.Enum; }
+            .Interface { return LspCompletionKind.Interface; }
+            .Module { return LspCompletionKind.Module; }
             _ { }
         };
     }
-    if d.isVar { "var" } else { "value" }
+    if d.isVar { LspCompletionKind.Var } else { LspCompletionKind.Value }
+};
+
+/** Maps a `v2/ast` DeclKind or semantic `TyKind` to an LSP kind label. */
+kindNameForDecl := fn(sess: checker.CheckSession, d: ast.DeclNode, typeId: Int): String {
+    completionKindForDecl(sess, d, typeId).label()
 };
 
 /** Resolves full filesystem/display path for a normalized module path relative to `rootDir`. */
@@ -426,7 +487,7 @@ collectLocalsInDecl := fn(sess: mut checker.CheckSession, modPath: String, m: as
     if d.ownerType =!= "" and d.ownerType.length() > 0 {
         /* Try resolving ownerType */
         sym := checker.lookupLocalModuleSymbol(mut sess, modPath, d.ownerType);
-        if sym.found and sym.kind == "Decl" {
+        if sym.found and sym.kind == .Decl {
             sTy = checker.ensureDeclResolved(mut sess, sym.targetMod, sym.targetDeclId, true);
         }
     }
@@ -550,7 +611,7 @@ inferNameOrChainType := fn(sess: mut checker.CheckSession, modPath: String, name
     /* 2. Module top-level symbol or import */
     sym := checker.lookupLocalModuleSymbol(mut sess, modPath, name);
     if sym.found {
-        if sym.kind == "Module" {
+        if sym.kind == .Module {
             return (found = true, isModule = true, targetMod = sym.targetMod, typeId = 0, declMod = sym.targetMod, declId = -1, localIdx = -1);
         }
         ty := checker.ensureDeclResolved(mut sess, sym.targetMod, sym.targetDeclId, true);
@@ -636,7 +697,7 @@ pub definitionAt := fn(sess: mut checker.CheckSession, filePath: String, sourceT
     /* Case C: Module-level symbol or imported declaration (`{ X } := import "..."` / `m := import "..."`) */
     sym := checker.lookupLocalModuleSymbol(mut sess, norm, symName);
     if sym.found {
-        if sym.kind == "Module" {
+        if sym.kind == .Module {
             return LspLocation {
                 found = true,
                 name = symName,
@@ -688,7 +749,7 @@ pub hoverAt := fn(sess: mut checker.CheckSession, filePath: String, sourceText: 
         }
     } else {
         sym := checker.lookupLocalModuleSymbol(mut sess, declMod, symName);
-        if sym.found and sym.kind == "Decl" and sym.targetDeclId >= 0 {
+        if sym.found and sym.kind == .Decl and sym.targetDeclId >= 0 {
             tm := checker.getModule(sess, sym.targetMod);
             docText = extractDocForToken(tm, tm.decls[sym.targetDeclId].tokenId);
         }
@@ -773,7 +834,7 @@ collectEnumCases := fn(sess: checker.CheckSession, typeId: Int, prefix: String, 
             mut seen.add(cName);
             mut out.pushBack(LspCompletion {
                 label = cName,
-                kind = "enumMember",
+                kind = LspCompletionKind.EnumMember,
                 detail = td.name + "." + cName,
                 file = displayModulePath(sess, td.modulePath),
                 pos = lexer.makeSourcePos(0, 1, 1)
@@ -804,7 +865,7 @@ collectModuleExportCompletions := fn(sess: mut checker.CheckSession, modPath: St
                 tok := m.tokens[d.tokenId];
                 mut out.pushBack(LspCompletion {
                     label = exp.name,
-                    kind = kindNameForDecl(sess, d, typeId),
+                    kind = completionKindForDecl(sess, d, typeId),
                     detail = exp.name + ": " + checker.formatType(sess, typeId),
                     file = displayModulePath(sess, modPath),
                     pos = lexer.makeSourcePos(tok.offset, tok.line, tok.column)
@@ -825,7 +886,7 @@ collectTypeMemberCompletions := fn(sess: mut checker.CheckSession, currentModule
         if (prefix == "" or fnm.startsWith(prefix)) and not seen.has(fnm) {
             mut seen.add(fnm);
             fTy := sess.tyFieldTypes[td.fieldTypesStart + fi];
-            fKind := if td.kind == .Enum { "enumMember" } else { "field" };
+            fKind: LspCompletionKind = if td.kind == .Enum { .EnumMember } else { .Field };
             mut out.pushBack(LspCompletion {
                 label = fnm,
                 kind = fKind,
@@ -851,7 +912,7 @@ collectTypeMemberCompletions := fn(sess: mut checker.CheckSession, currentModule
                     mut seen.add(d.name);
                     mTy := checker.ensureDeclResolved(mut sess, smPath, dId, true);
                     tok := sm.tokens[d.tokenId];
-                    mKind := if d.kind == ast.DeclKind.Property { "property" } else { "method" };
+                    mKind: LspCompletionKind = if d.kind == ast.DeclKind.Property { .Property } else { .Method };
                     mut out.pushBack(LspCompletion {
                         label = d.name,
                         kind = mKind,
@@ -931,7 +992,7 @@ pub completeAt := fn(sess: mut checker.CheckSession, filePath: String, sourceTex
             tyStr := if b.typeId > 0 { checker.formatType(sess, b.typeId) } else { "Unknown" };
             mut out.pushBack(LspCompletion {
                 label = b.name,
-                kind = if b.isModule { "module" } else { "variable" },
+                kind = if b.isModule { LspCompletionKind.Module } else { LspCompletionKind.Variable },
                 detail = b.name + ": " + tyStr,
                 file = displayModulePath(sess, norm),
                 pos = lexer.makeSourcePos(0, b.line, b.column)
@@ -951,7 +1012,7 @@ pub completeAt := fn(sess: mut checker.CheckSession, filePath: String, sourceTex
                     tok := m.tokens[d.tokenId];
                     mut out.pushBack(LspCompletion {
                         label = d.name,
-                        kind = kindNameForDecl(sess, d, dTy),
+                        kind = completionKindForDecl(sess, d, dTy),
                         detail = d.name + ": " + checker.formatType(sess, dTy),
                         file = displayModulePath(sess, norm),
                         pos = lexer.makeSourcePos(tok.offset, tok.line, tok.column)
@@ -969,7 +1030,7 @@ pub completeAt := fn(sess: mut checker.CheckSession, filePath: String, sourceTex
                         tok := m.tokens[d.tokenId];
                         mut out.pushBack(LspCompletion {
                             label = localNm,
-                            kind = "type",
+                            kind = LspCompletionKind.Type,
                             detail = localNm + " (from " + d.specifier + ")",
                             file = displayModulePath(sess, norm),
                             pos = lexer.makeSourcePos(tok.offset, tok.line, tok.column)
@@ -1086,7 +1147,7 @@ pub completionsJson := fn(items: List<LspCompletion>): String {
     loop items as it {
         mut encoded.pushBack(json.encodeObject([
             json.encodeField("label", json.quoteString(it.label)),
-            json.encodeField("kind", json.quoteString(it.kind)),
+            json.encodeField("kind", json.quoteString(it.kind.label())),
             json.encodeField("detail", json.quoteString(it.detail)),
             json.encodeField("file", json.quoteString(it.file)),
             json.encodeField("line", json.encodeInt(it.pos.line)),
@@ -1204,21 +1265,6 @@ loadDocTextForSession := fn(sess: checker.CheckSession, fsPath: String): String 
     ""
 };
 
-lspCompletionKindNum := fn(kind: String): Int {
-    if kind == "method" { return 2; }
-    if kind == "function" { return 3; }
-    if kind == "field" { return 5; }
-    if kind == "variable" { return 6; }
-    if kind == "interface" { return 8; }
-    if kind == "module" { return 9; }
-    if kind == "property" { return 10; }
-    if kind == "enum" { return 13; }
-    if kind == "enumMember" { return 20; }
-    if kind == "record" { return 22; }
-    if kind == "type" { return 25; }
-    1
-};
-
 /** Handles a single LSP JSON-RPC 2.0 request/notification frame. */
 pub handleLspMessage := fn(sess: mut checker.CheckSession, rawJson: String, rootDir: String): (hasReply: Bool, replyJson: String, shouldExit: Bool) {
     _r := rootDir;
@@ -1316,7 +1362,7 @@ pub handleLspMessage := fn(sess: mut checker.CheckSession, rawJson: String, root
         items := completeAt(mut sess, pos.fsPath, srcText, pos.line, pos.column);
         mut arr: List<String> = [];
         loop items as it {
-            kNum := lspCompletionKindNum(it.kind);
+            kNum := it.kind.lspNum();
             mut arr.pushBack("{\"label\":" + json.quoteString(it.label) + ",\"kind\":" + kNum.toText() + ",\"detail\":" + json.quoteString(it.detail) + "}");
         }
         return (hasReply = true, replyJson = makeRpcResponse(idJson, "[" + arr.join(",") + "]"), shouldExit = false);

@@ -167,6 +167,11 @@ test.check("comp contextual . includes North", hasCompletionLabel(compEnum, "Nor
 test.check("comp contextual . includes South", hasCompletionLabel(compEnum, "South"));
 test.check("comp contextual . includes East", hasCompletionLabel(compEnum, "East"));
 test.check("comp contextual . includes West", hasCompletionLabel(compEnum, "West"));
+test.check("comp contextual . item has EnumMember kind", compEnum.length() > 0 and compEnum[0].kind == v2Lsp.LspCompletionKind.EnumMember);
+test.checkText("LspCompletionKind.EnumMember label", "enumMember", v2Lsp.LspCompletionKind.EnumMember.label());
+test.checkInt("LspCompletionKind.EnumMember lspNum", 20, v2Lsp.LspCompletionKind.EnumMember.lspNum());
+test.checkInt("LspCompletionKind.Function lspNum", 3, v2Lsp.LspCompletionKind.Function.lspNum());
+test.checkInt("LspCompletionKind.Module lspNum", 9, v2Lsp.LspCompletionKind.Module.lspNum());
 
 /* 5. Symbol rename: renames local `total` on lines 5 & 15, skips comment & string literal */
 ren := v2Lsp.renameAt(mut sess, mainPath, mainSrc, 5, 6, "sumVal");

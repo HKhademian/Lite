@@ -223,7 +223,7 @@ simdExec := runProc(nodeBin, [simdJsPath, simdWasmPath], wsDir);
 test.checkInt("node simd wasm exit (" + simdExec.stderr + ")", 0, simdExec.status);
 test.check("node simd wasm output: " + simdExec.stdout, simdExec.stdout.contains("SIMD_WASM_PASS"));
 
-/* 5. Step 0.4b: WasmValType encoding bytes and WAT mnemonics */
+/* 5. Step 0.4b & 0.5b: WasmValType & WasmOpcode encoding bytes and WAT mnemonics */
 test.checkInt("WasmValType.I32 byte == 0x7F", 127, v2Wasm.WasmValType.I32.byte());
 test.checkInt("WasmValType.I64 byte == 0x7E", 126, v2Wasm.WasmValType.I64.byte());
 test.checkInt("WasmValType.F32 byte == 0x7D", 125, v2Wasm.WasmValType.F32.byte());
@@ -232,5 +232,14 @@ test.checkInt("WasmValType.V128 byte == 0x7B", 123, v2Wasm.WasmValType.V128.byte
 test.checkInt("WasmValType.Void byte == 0x40", 64, v2Wasm.WasmValType.Void.byte());
 test.checkText("WasmValType.I64 watName", "i64", v2Wasm.WasmValType.I64.watName());
 test.checkText("WasmValType.Void watName", "", v2Wasm.WasmValType.Void.watName());
+
+test.checkInt("WasmOpcode.Unreachable byte == 0", 0, v2Wasm.WasmOpcode.Unreachable.byte());
+test.checkInt("WasmOpcode.End byte == 11", 11, v2Wasm.WasmOpcode.End.byte());
+test.checkInt("WasmOpcode.LocalGet byte == 32", 32, v2Wasm.WasmOpcode.LocalGet.byte());
+test.checkInt("WasmOpcode.I64DivS byte == 127", 127, v2Wasm.WasmOpcode.I64DivS.byte());
+test.checkInt("WasmOpcode.F64Add byte == 160", 160, v2Wasm.WasmOpcode.F64Add.byte());
+test.checkInt("WasmOpcode.I32WrapI64 byte == 167", 167, v2Wasm.WasmOpcode.I32WrapI64.byte());
+test.checkInt("WasmOpcode.PrefixMisc byte == 252", 252, v2Wasm.WasmOpcode.PrefixMisc.byte());
+test.checkInt("WasmOpcode.PrefixSimd byte == 253", 253, v2Wasm.WasmOpcode.PrefixSimd.byte());
 
 _rm := fs.remove(wsDir);

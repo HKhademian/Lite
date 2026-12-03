@@ -422,4 +422,14 @@ test.check("repo root found", root =!= "");
         selfRes := v2Check.checkProject(mut selfSess, modFile, v2Check.CheckMode.ActiveAll);
         test.check("v2 self-check ok (" + modFile + "): " + selfRes.error, selfRes.ok);
     }
+
+    /* Typed SymbolKind enum checks on checked v2 module */
+    lspSymRes := v2Check.checkProject(mut selfSess, "lib/lite/compiler/v2/lsp.lt", v2Check.CheckMode.ActiveAll);
+    test.check("v2 self-check lsp.lt for SymbolKind: " + lspSymRes.error, lspSymRes.ok);
+    symDecl := v2Check.lookupLocalModuleSymbol(mut selfSess, "lib/lite/compiler/v2/lsp.lt", "LspCompletionKind");
+    test.check("lookupLocalModuleSymbol finds Decl kind", symDecl.found and symDecl.kind == v2Check.SymbolKind.Decl);
+    symMod := v2Check.lookupLocalModuleSymbol(mut selfSess, "lib/lite/compiler/v2/lsp.lt", "checker");
+    test.check("lookupLocalModuleSymbol finds Module kind", symMod.found and symMod.kind == v2Check.SymbolKind.Module);
+    symMiss := v2Check.lookupLocalModuleSymbol(mut selfSess, "lib/lite/compiler/v2/lsp.lt", "NoSuchSymbol_05b");
+    test.check("lookupLocalModuleSymbol miss has None kind", not symMiss.found and symMiss.kind == v2Check.SymbolKind.None);
 }

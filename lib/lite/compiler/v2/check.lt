@@ -230,9 +230,23 @@ CachedImportTarget := record {
     isStdlib: Bool;
 };
 
+/** Resolution kind for `lookupLocalModuleSymbol` and `CachedLocalSym`. */
+pub SymbolKind := enum {
+    None;
+    Decl;
+    Module;
+};
+
+/** Resolution kind for `lookupTypeOwnedMember`. */
+pub TypeMemberKind := enum {
+    None;
+    Member;
+    Property;
+};
+
 CachedLocalSym := record {
     found: Bool;
-    kind: String;
+    kind: SymbolKind;
     targetMod: String;
     targetDeclId: Int;
 };
@@ -1350,7 +1364,7 @@ pub lookupExportedDecl := fn(sess: mut CheckSession, modPath: String, symName: S
     (found = false, ownerMod = "", declId = -1)
 };
 
-storeLocalSymCache := fn(sess: mut CheckSession, symKey: String, found: Bool, kind: String, targetMod: String, targetDeclId: Int): (found: Bool, kind: String, targetMod: String, targetDeclId: Int) {
+storeLocalSymCache := fn(sess: mut CheckSession, symKey: String, found: Bool, kind: SymbolKind, targetMod: String, targetDeclId: Int): (found: Bool, kind: SymbolKind, targetMod: String, targetDeclId: Int) {
     idx := sess.localSymList.length();
     mut sess.localSymList.pushBack(CachedLocalSym { found = found, kind = kind, targetMod = targetMod, targetDeclId = targetDeclId });
     mut sess.localSymIdx.set(symKey, idx);
@@ -1358,9 +1372,9 @@ storeLocalSymCache := fn(sess: mut CheckSession, symKey: String, found: Bool, ki
 };
 
 /** Resolves a named top-level or imported symbol inside `modPath` strictly from lexical bindings (NO implicit `pub import` injection!). */
-pub lookupLocalModuleSymbol := fn(sess: mut CheckSession, modPath: String, symName: String): (found: Bool, kind: String, targetMod: String, targetDeclId: Int) {
+pub lookupLocalModuleSymbol := fn(sess: mut CheckSession, modPath: String, symName: String): (found: Bool, kind: SymbolKind, targetMod: String, targetDeclId: Int) {
     if not hasModule(sess, modPath) {
-        return (found = false, kind = "", targetMod = "", targetDeclId = -1);
+        return (found = false, kind = SymbolKind.None, targetMod = "", targetDeclId = -1);
     }
     symKey := modPath + "\n" + symName;
     if sess.localSymIdx.has(symKey) {
@@ -1375,10 +1389,10 @@ pub lookupLocalModuleSymbol := fn(sess: mut CheckSession, modPath: String, symNa
             spec := m.decls[dId].specifier;
             impRes := resolveImportTargetCached(mut sess, modPath, spec);
             if impRes.ok {
-                return storeLocalSymCache(mut sess, symKey, true, "Module", impRes.modPath, -1);
+                return storeLocalSymCache(mut sess, symKey, true, SymbolKind.Module, impRes.modPath, -1);
             }
         }
-        return storeLocalSymCache(mut sess, symKey, true, "Decl", modPath, dId);
+        return storeLocalSymCache(mut sess, symKey, true, SymbolKind.Decl, modPath, dId);
     }
     dStart := sess.destrStartByMod.getOr(modPath, 0);
     dCnt := sess.destrCountByMod.getOr(modPath, 0);
@@ -1391,25 +1405,25 @@ pub lookupLocalModuleSymbol := fn(sess: mut CheckSession, modPath: String, symNa
                 mut vis: Set<String> = [];
                 exp := lookupExportedDecl(mut sess, impRes.modPath, entry.origName, mut vis);
                 if exp.found {
-                    return storeLocalSymCache(mut sess, symKey, true, "Decl", exp.ownerMod, exp.declId);
+                    return storeLocalSymCache(mut sess, symKey, true, SymbolKind.Decl, exp.ownerMod, exp.declId);
                 }
             }
         }
         di = di + 1;
     }
-    storeLocalSymCache(mut sess, symKey, false, "", "", -1)
+    storeLocalSymCache(mut sess, symKey, false, SymbolKind.None, "", -1)
 };
 
 /** Checks if type `typeId` has an explicit type-owned member or property named `memName` inside its defining module or importing module. */
-pub lookupTypeOwnedMember := fn(sess: mut CheckSession, currentModulePath: ModulePath, typeId: CheckTypeId, memName: String): (found: Bool, kind: String, declMod: ModulePath, declId: Int, propKey: String) {
+pub lookupTypeOwnedMember := fn(sess: mut CheckSession, currentModulePath: ModulePath, typeId: CheckTypeId, memName: String): (found: Bool, kind: TypeMemberKind, declMod: ModulePath, declId: Int, propKey: String) {
     if typeId < 0 or typeId >= sess.types.length() {
-        return (found = false, kind = "", declMod = "", declId = -1, propKey = "");
+        return (found = false, kind = TypeMemberKind.None, declMod = "", declId = -1, propKey = "");
     }
     td := sess.types[typeId];
     oKey := typeOwnerKey(sess, typeId);
     pKey := propMapKey(oKey, memName);
     if hasPropInfo(sess, pKey) {
-        return (found = true, kind = "Property", declMod = td.modulePath, declId = -1, propKey = pKey);
+        return (found = true, kind = TypeMemberKind.Property, declMod = td.modulePath, declId = -1, propKey = pKey);
     }
 
     /* Check `Type.member` declarations inside defining module and current module via O(1) indexed lookup */
@@ -1424,13 +1438,13 @@ pub lookupTypeOwnedMember := fn(sess: mut CheckSession, currentModulePath: Modul
             if tm.isProperty {
                 _pt := ensureDeclResolved(mut sess, tm.declMod, tm.declId, false);
                 if hasPropInfo(sess, pKey) {
-                    return (found = true, kind = "Property", declMod = tm.declMod, declId = tm.declId, propKey = pKey);
+                    return (found = true, kind = TypeMemberKind.Property, declMod = tm.declMod, declId = tm.declId, propKey = pKey);
                 }
             }
-            return (found = true, kind = "Member", declMod = tm.declMod, declId = tm.declId, propKey = "");
+            return (found = true, kind = TypeMemberKind.Member, declMod = tm.declMod, declId = tm.declId, propKey = "");
         }
     }
-    (found = false, kind = "", declMod = "", declId = -1, propKey = "")
+    (found = false, kind = TypeMemberKind.None, declMod = "", declId = -1, propKey = "")
 };
 
 resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, typeId: Int, selfTyId: Int, typeParams: List<String>): Int {
@@ -1558,7 +1572,7 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
             }
 
             sym := lookupLocalModuleSymbol(mut sess, modPath, nm);
-            if sym.found and sym.kind == "Decl" {
+            if sym.found and sym.kind == .Decl {
                 return ensureDeclResolved(mut sess, sym.targetMod, sym.targetDeclId, true);
             }
             return TY_UNKNOWN;
@@ -1568,7 +1582,7 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
             if tn.targetId >= 0 and m.types[tn.targetId].kind == .Name {
                 modAlias := m.types[tn.targetId].name;
                 sym := lookupLocalModuleSymbol(mut sess, modPath, modAlias);
-                if sym.found and sym.kind == "Module" {
+                if sym.found and sym.kind == .Module {
                     mut vis: Set<String> = [];
                     exp := lookupExportedDecl(mut sess, sym.targetMod, tn.name, mut vis);
                     if exp.found {
@@ -2131,7 +2145,7 @@ resolveOwnerTypeByName := fn(sess: mut CheckSession, modPath: String, ownerName:
     if ownerName == "SignedIntPtrSize" { return TY_INT; }
     if ownerName == "UnsignedIntPtrSize" { return TY_UINT64; }
     sym := lookupLocalModuleSymbol(mut sess, modPath, ownerName);
-    if sym.found and sym.kind == "Decl" {
+    if sym.found and sym.kind == .Decl {
         return ensureDeclResolved(mut sess, sym.targetMod, sym.targetDeclId, true);
     }
     TY_UNKNOWN
@@ -2232,7 +2246,7 @@ isRootWritable := fn(sess: mut CheckSession, modPath: String, locals: List<Local
         return locRes.binding.isMut or locRes.binding.isVar;
     }
     sym := lookupLocalModuleSymbol(mut sess, modPath, nm);
-    if sym.found and sym.kind == "Decl" {
+    if sym.found and sym.kind == .Decl {
         dk := sym.targetMod + "#" + sym.targetDeclId.toText();
         if sess.declIsMutKeys.has(dk) or sess.declIsVarKeys.has(dk) { return true; }
         dTy := ensureDeclResolved(mut sess, sym.targetMod, sym.targetDeclId, true);
@@ -2450,7 +2464,7 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
         if not locRes.found {
             /* Check top-level module var */
             sym := lookupLocalModuleSymbol(mut sess, modPath, e.text);
-            if sym.found and sym.kind == "Decl" {
+            if sym.found and sym.kind == .Decl {
                 isVarTop := sess.declIsVarKeys.has(sym.targetMod + "#" + sym.targetDeclId.toText());
                 if not isVarTop {
                     setError(mut sess, modPath, loc.line, loc.column, "cannot assign to immutable local " + e.text);
@@ -2508,7 +2522,7 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
         recvTy := checkExpr(mut sess, m, modPath, e.lhsId, TY_UNKNOWN, -1, [], mut locals, 0);
         if sess.hasError { return (ok = false, expectedTy = TY_ERROR); }
         mem := lookupTypeOwnedMember(mut sess, modPath, recvTy, e.text);
-        if mem.found and mem.kind == "Property" {
+        if mem.found and mem.kind == .Property {
             pInfo := getPropInfo(sess, mem.propKey);
             if not pInfo.hasSet {
                 setError(mut sess, modPath, loc.line, loc.column, "cannot assign to read-only property " + pInfo.ownerName + "." + pInfo.propName);
@@ -2748,14 +2762,14 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             if tParams.contains(e.text) { return TY_ANY; }
             sym := lookupLocalModuleSymbol(mut sess, modPath, e.text);
             if sym.found {
-                if sym.kind == "Module" {
+                if sym.kind == .Module {
                     return pushTy(mut sess, TyDesc {
                         kind = .Module, name = e.text, modulePath = sym.targetMod, declId = -1,
                         elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
                         childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
                     });
                 }
-                if sym.kind == "Decl" and sess.curFnDepth == 0 and sess.uninitTopVars.has(sym.targetMod + "#" + e.text) {
+                if sym.kind == .Decl and sess.curFnDepth == 0 and sess.uninitTopVars.has(sym.targetMod + "#" + e.text) {
                     setError(mut sess, modPath, loc.line, loc.column, "cannot read uninitialized variable " + e.text);
                     return TY_ERROR;
                 }
@@ -2825,7 +2839,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             }
             if expectedTy > 0 and expectedTy < sess.types.length() {
                 mem := lookupTypeOwnedMember(mut sess, modPath, expectedTy, e.text);
-                if mem.found and mem.kind == "Member" {
+                if mem.found and mem.kind == .Member {
                     return ensureDeclResolved(mut sess, mem.declMod, mem.declId, true);
                 }
             }
@@ -2866,7 +2880,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     recvTy := self(mut sess, m, modPath, rhsE.lhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
                     if sess.hasError { return TY_ERROR; }
                     mem := lookupTypeOwnedMember(mut sess, modPath, recvTy, rhsE.text);
-                    if mem.found and mem.kind == "Property" {
+                    if mem.found and mem.kind == .Property {
                         setError(mut sess, modPath, loc.line, loc.column, "cannot grant " + e.op + " location access to computed property " + rhsE.text);
                         return TY_ERROR;
                     }
@@ -2956,13 +2970,13 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             /* Check Type.prop first-class property reference when base is a Type name */
             if lhsE.kind == .Name {
                 sym := lookupLocalModuleSymbol(mut sess, modPath, lhsE.text);
-                if sym.found and sym.kind == "Decl" {
+                if sym.found and sym.kind == .Decl {
                     dKindTag := sess.declKindByKey.getOr(sym.targetMod + "#" + sym.targetDeclId.toText(), DECL_TAG_OTHER);
                     if dKindTag == DECL_TAG_RECORD or dKindTag == DECL_TAG_ENUM or dKindTag == DECL_TAG_DISTINCT or dKindTag == DECL_TAG_INTERFACE or dKindTag == DECL_TAG_ALIAS {
                         /* Base is a nominal Type (`Temperature.celsius`, `Temperature.fromC`) */
                         mem := lookupTypeOwnedMember(mut sess, modPath, recvTy, e.text);
                         if mem.found {
-                            if mem.kind == "Property" {
+                            if mem.kind == .Property {
                                 pInfo := getPropInfo(sess, mem.propKey);
                                 return pushTy(mut sess, TyDesc {
                                     kind = .Property, name = pInfo.ownerName + "." + pInfo.propName, modulePath = sym.targetMod, declId = -1,
@@ -2982,7 +2996,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             }
             /* Check computed property instance read `x.prop` -> `Type.prop.get(x)` */
             mem := lookupTypeOwnedMember(mut sess, modPath, recvTy, e.text);
-            if mem.found and mem.kind == "Property" {
+            if mem.found and mem.kind == .Property {
                 pInfo := getPropInfo(sess, mem.propKey);
                 if not pInfo.hasGet {
                     setError(mut sess, modPath, loc.line, loc.column, "property " + pInfo.ownerName + "." + pInfo.propName + " has no getter");
@@ -2999,7 +3013,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 });
                 return pInfo.propTypeId;
             }
-            if mem.found and mem.kind == "Member" {
+            if mem.found and mem.kind == .Member {
                 return ensureDeclResolved(mut sess, mem.declMod, mem.declId, true);
             }
 
@@ -3108,7 +3122,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                         fnExprId = locFn.binding.fnBodyExprId;
                     } else {
                         cSym := lookupLocalModuleSymbol(mut sess, modPath, lhsE.text);
-                        if cSym.found and cSym.kind == "Decl" and cSym.targetMod == modPath {
+                        if cSym.found and cSym.kind == .Decl and cSym.targetMod == modPath {
                             cd := m.decls[cSym.targetDeclId];
                             if cd.initExprId >= 0 { fnExprId = cd.initExprId; }
                         }
@@ -3579,7 +3593,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                             if pSubjTy > 0 {
                                 loop candNames as candNm {
                                     mem := lookupTypeOwnedMember(mut sess, modPath, pSubjTy, candNm);
-                                    if mem.found and mem.kind == "Property" {
+                                    if mem.found and mem.kind == .Property {
                                         pLoc := tokLoc(m, pFld.tokenId);
                                         setError(mut sess, modPath, pLoc.line, pLoc.column, "cannot match on computed property " + candNm + "; match only real storage fields");
                                         restoreLocals(mut locals, armSavedLen);
