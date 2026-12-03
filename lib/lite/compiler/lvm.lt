@@ -1545,6 +1545,11 @@ callLvmHost := fn(vm: mut LvmState, extNm: String, args: List<LvmVal>): LvmVal {
         return valInt(if args[0].strVal < args[1].strVal { -1 } else if args[0].strVal > args[1].strVal { 1 } else { 0 });
     }
     if extNm == "str_trim" and args.length() >= 1 { return valString(args[0].strVal.trim()); }
+    if extNm == "str_trim_start" and args.length() >= 1 { return valString(args[0].strVal.trimStart()); }
+    if extNm == "str_trim_end" and args.length() >= 1 { return valString(args[0].strVal.trimEnd()); }
+    if extNm == "str_repeat" and args.length() >= 2 { return valString(args[0].strVal.repeat(args[1].intVal)); }
+    if extNm == "str_skip_spaces" and args.length() >= 2 { return valInt(args[0].strVal.skipSpaces(args[1].intVal)); }
+    if extNm == "str_code_point_at" and args.length() >= 2 { return valInt(args[0].strVal.codePointAt(args[1].intVal)); }
     if extNm == "str_to_lower" and args.length() >= 1 { return valString(args[0].strVal.toLowerAscii()); }
     if extNm == "str_to_upper" and args.length() >= 1 { return valString(args[0].strVal.toUpperAscii()); }
     if extNm == "str_scalar_len" and args.length() >= 1 { return valInt(args[0].strVal.length()); }
