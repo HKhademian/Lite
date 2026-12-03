@@ -812,6 +812,7 @@ export function buildLiteAcademyGraph(options: Readonly<{
       let docSlug = outStem;
       if (doc.sourcePath === 'CONTRIBUTING.md') docSlug = 'contributing';
       else if (doc.group === 'proposals') docSlug = `proposals/${outStem}`;
+      else if (doc.group === 'internals') docSlug = `compiler/internals/${outStem}`;
       else if (doc.group === 'compiler') docSlug = `compiler/${outStem}`;
       else if (doc.navLabel.startsWith('spec/')) docSlug = `spec/${doc.navLabel.slice(5)}`;
       else if (doc.navLabel.startsWith('research/')) docSlug = `research/${doc.navLabel.slice(9)}`;
@@ -828,6 +829,7 @@ export function buildLiteAcademyGraph(options: Readonly<{
       if (doc.sourcePath === 'docs/README.md') aliases.push('lite://doc/overview');
       if (doc.sourcePath === 'docs/spec/README.md') aliases.push('lite://doc/spec-overview');
       if (doc.sourcePath === 'docs/proposals/README.md') aliases.push('lite://doc/proposals');
+      if (doc.sourcePath === 'compiler/internals/README.md') aliases.push('lite://doc/compiler/internals', 'lite://doc/compiler/internals/overview');
       if (doc.sourcePath === 'CONTRIBUTING.md') aliases.push('lite://doc/CONTRIBUTING', 'lite://doc/compiler/contributing');
       if (doc.sourcePath === 'igniter/tests/README.md') aliases.push('lite://doc/compiler/igniter/tests/README');
 

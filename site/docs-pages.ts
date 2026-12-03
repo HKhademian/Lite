@@ -17,7 +17,7 @@ export type DocMeta = Readonly<{
   sourcePath: string;
   outPath: string;
   layer: DocLayer;
-  group: 'handbook' | 'start' | 'design' | 'proposals' | 'compiler' | 'brand';
+  group: 'handbook' | 'start' | 'design' | 'proposals' | 'internals' | 'compiler' | 'brand';
   navLabel: string;
   summary?: string;
   chapterSlug?: string;

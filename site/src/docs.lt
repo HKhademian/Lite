@@ -300,6 +300,40 @@ pub discoverDocsPayloadJson := fn(rootDir: String, includeRendered: Bool): (ok: 
         mut metaVerified.pushBack(verifiedDocs.has(src));
     }
 
+    intOrder: List<String> = [
+        "compiler/internals/README.md",
+        "compiler/internals/lite-token.md",
+        "compiler/internals/lite-ast.md",
+        "compiler/internals/lite-decl.md",
+        "compiler/internals/lite-check.md",
+        "compiler/internals/lite-mir.md",
+        "compiler/internals/backends.md"
+    ];
+    mut intAll: List<String> = [];
+    loop intOrder as ip {
+        if fs.kind(path.join(rootDir, ip)) == fs.FILE_KIND_FILE { mut intAll.pushBack(ip); }
+    }
+    loop listSortedMdInDir(path.join(rootDir, "compiler/internals")) as file {
+        ip := "compiler/internals/" + file;
+        if not intOrder.contains(ip) { mut intAll.pushBack(ip); }
+    }
+    mut intSeen: Set<String>;
+    loop intAll as src {
+        if intSeen.has(src) { continue; }
+        (mut intSeen).add(src);
+        outName := if src == "compiler/internals/README.md" { "overview.html" } else { siteLib.posixBasename(src, ".md") + ".html" };
+        navLbl := if src == "compiler/internals/README.md" { "Pipeline overview" } else { siteLib.posixBasename(src, ".md") };
+        outPath := claimOutPath(mut usedOut, "docs/compiler/internals/" + outName);
+        mut metaSrcs.pushBack(src);
+        mut metaOuts.pushBack(outPath);
+        mut metaLayers.pushBack("spec");
+        mut metaGroups.pushBack("internals");
+        mut metaNavs.pushBack(navLbl);
+        mut metaSums.pushBack("");
+        mut metaChSlugs.pushBack("");
+        mut metaVerified.pushBack(verifiedDocs.has(src));
+    }
+
     compOrder: List<String> = ["compiler/README.md", "compiler/gaps.md", "compiler/architecture-roadmap.md"];
     mut compAll: List<String> = [];
     loop compOrder as cp {
@@ -398,6 +432,7 @@ pub discoverDocsPayloadJson := fn(rootDir: String, includeRendered: Bool): (ok: 
 
 statusPillLabel := fn(layer: String, group: String, rawStatus: String): String {
     if layer == "handbook" { return "Handbook"; }
+    if group == "internals" { return "Compiler Internals"; }
     eff := if group == "proposals" { "proposal" } else { rawStatus };
     if eff == "historical" { "Historical" }
     else if eff == "proposal" { "Working Proposal" }
@@ -646,11 +681,11 @@ spOuts: List<String>, spGroups: List<String>, spNavs: List<String>, spTitles: Li
         return aside.build();
     }
 
-    grpIds: List<String> = ["start", "design", "proposals", "compiler", "brand"];
-    grpTitles: List<String> = ["Start & Overview", "Design Reference", "Proposals (LP)", "Compiler & Contribute", "Brand & Identity"];
+    grpIds: List<String> = ["start", "design", "proposals", "internals", "compiler", "brand"];
+    grpTitles: List<String> = ["Start & Overview", "Design Reference", "Proposals (LP)", "Compiler Internals", "Compiler & Contribute", "Brand & Identity"];
     mut grpsOut: tb.TextBuilder;
     var gi := 0;
-    loop gi < 5 {
+    loop gi < 6 {
         gid := grpIds[gi];
         mut lisOut: tb.TextBuilder;
         var hasActive := gid == "start";
@@ -709,11 +744,11 @@ replaceFirst := fn(haystack: String, needle: String, replacement: String): Strin
 buildSpecGroupTemplates := fn(
 dirOutSample: String, spOuts: List<String>, spGroups: List<String>, spNavs: List<String>, spTitles: List<String>, spVerified: List<Bool>
 ): List<String> {
-    grpIds: List<String> = ["start", "design", "proposals", "compiler", "brand"];
-    grpTitles: List<String> = ["Start & Overview", "Design Reference", "Proposals (LP)", "Compiler & Contribute", "Brand & Identity"];
+    grpIds: List<String> = ["start", "design", "proposals", "internals", "compiler", "brand"];
+    grpTitles: List<String> = ["Start & Overview", "Design Reference", "Proposals (LP)", "Compiler Internals", "Compiler & Contribute", "Brand & Identity"];
     mut out: List<String> = [];
     var gi := 0;
-    loop gi < 5 {
+    loop gi < 6 {
         gid := grpIds[gi];
         mut lisOut: tb.TextBuilder;
         var cnt := 0;
@@ -761,13 +796,13 @@ renderSpecSidebarFromTemplates := fn(
 activeOutPath: String, activeGroup: String, tmpls: List<String>, baseIdx: Int
 ): String {
     hbIndexHref := relativeHref(activeOutPath, "docs/handbook/overview-and-setup.html");
-    grpIds: List<String> = ["start", "design", "proposals", "compiler", "brand"];
+    grpIds: List<String> = ["start", "design", "proposals", "internals", "compiler", "brand"];
     activeHref := escapeHtml(siteLib.posixBasename(activeOutPath, ""));
     activeNeedle := "<a href=\"" + activeHref + "\">";
     activeRepl := "<a href=\"" + activeHref + "\" class=\"active\">";
     mut grpsOut: tb.TextBuilder;
     var gi := 0;
-    loop gi < 5 {
+    loop gi < 6 {
         blk := tmpls[baseIdx + gi];
         if blk =!= "" {
             if grpsOut.count() > 0 { mut grpsOut.append("\n      "); }
@@ -1052,7 +1087,7 @@ pub buildDocsPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: String, 
     mut specHighlights: List<String> = [];
     var si := 0;
     loop si < spCount {
-        if (spGroups[si] == "start" or spSrcs[si] == "compiler/README.md") and specHighlights.length() < 6 {
+        if (spGroups[si] == "start" or spSrcs[si] == "compiler/README.md" or spSrcs[si] == "compiler/internals/README.md") and specHighlights.length() < 6 {
             lbl := statusPillLabel("spec", spGroups[si], spStatuses[si]);
             cls := statusPillClass("spec", spGroups[si], spStatuses[si]);
             href := relativeHref("docs/index.html", spOuts[si]);
@@ -1321,7 +1356,7 @@ pub buildDocsPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: String, 
             mut specDirIndex.set(mDir, dirIdx);
             builtTmpls := buildSpecGroupTemplates(mOut, spOuts, spGroups, spNavs, spTitles, spVerified);
             var ti := 0;
-            loop ti < 5 {
+            loop ti < 6 {
                 mut specDirTmpls.pushBack(builtTmpls[ti]);
                 ti = ti + 1;
             }
@@ -1342,7 +1377,7 @@ pub buildDocsPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: String, 
         };
         mut spBodyOut: tb.TextBuilder;
         mut spBodyOut.append("<div class=\"portal-layout\" id=\"top\">\n  ");
-        mut spBodyOut.append(renderSpecSidebarFromTemplates(mOut, mGrp, specDirTmpls, dirIdx * 5));
+        mut spBodyOut.append(renderSpecSidebarFromTemplates(mOut, mGrp, specDirTmpls, dirIdx * 6));
         mut spBodyOut.append("\n  <article class=\"md-prose\">\n    <div class=\"portal-mobile-bar\">\n      <button class=\"btn\" type=\"button\" data-drawer-toggle=\"sidebar\">Spec Menu</button>\n      <button class=\"btn\" type=\"button\" data-drawer-toggle=\"toc\">On This Page</button>\n    </div>\n    <div class=\"portal-card-head\" style=\"margin-bottom: 0.65rem;\">\n      <span class=\"code-card-meta\"><a href=\"");
         mut spBodyOut.append(escapeHtml(relativeHref(mOut, "docs/index.html")));
         mut spBodyOut.append("\">Docs</a> / " + (if isGuide { "Getting started" } else { "Design Spec" }) + "</span>\n      <div class=\"docs-badge-row\">");
@@ -1376,7 +1411,10 @@ pub buildDocsPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: String, 
         mut spPageEntry.append(json.quoteString(pTitle));
         mut spPageEntry.append(",\"description\":");
         mut spPageEntry.append(json.quoteString(pDesc));
-        mut spPageEntry.append(",\"basePath\":\"../../\",\"body\":");
+        spBasePath := if mOut.startsWith("docs/compiler/internals/") { "../../../" } else { "../../" };
+        mut spPageEntry.append(",\"basePath\":");
+        mut spPageEntry.append(json.quoteString(spBasePath));
+        mut spPageEntry.append(",\"body\":");
         mut spPageEntry.append(json.quoteString(spBodyOut.build()));
         mut spPageEntry.append("}");
         mut pagesJson.pushBack(spPageEntry.build());

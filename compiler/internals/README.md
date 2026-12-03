@@ -44,11 +44,11 @@ Source (.lt / .lts)
 Both the workspace CLI (`./bin/lite check`) and the standalone compiler driver ([`driver.lt`](lite://repo/lib/lite/compiler/driver.lt)) expose identical inspection flags:
 
 ```bash
-./bin/lite check --dump-tokens samples/01-hello-lite.lts
-./bin/lite check --dump-ast samples/01-hello-lite.lts
-./bin/lite check --dump-lmir samples/01-hello-lite.lts
-./bin/lite check --emit wat samples/01-hello-lite.lts
-./bin/lite check --run-lvm samples/01-hello-lite.lts
+./bin/lite check --dump-tokens samples/programs/text/caesar-cipher.lts
+./bin/lite check --dump-ast samples/programs/text/caesar-cipher.lts
+./bin/lite check --dump-lmir samples/programs/text/caesar-cipher.lts
+./bin/lite check --emit wat samples/programs/text/caesar-cipher.lts
+./bin/lite check --run-lvm samples/programs/text/caesar-cipher.lts
 ```
 
 For the historical design background and roadmap, see [Compiler Architecture Roadmap](lite://doc/compiler/architecture-roadmap) and [Compiler Overview](lite://doc/compiler/overview).

@@ -1,5 +1,7 @@
 # Lite compiler (Phases 1–18, dual-target TS + C11)
 
+> **v2 Compiler Internals:** For the current self-hosted v2 compiler pipeline (`lib/lite/compiler/`), see the [Compiler Internals & Pipeline Overview](lite://doc/compiler/internals) and stage guides: [LiteToken](lite://doc/compiler/internals/lite-token), [LiteAST](lite://doc/compiler/internals/lite-ast), [LiteDecl](lite://doc/compiler/internals/lite-decl), [LiteCheck](lite://doc/compiler/internals/lite-check), [LiteMIR](lite://doc/compiler/internals/lite-mir), and [Backends](lite://doc/compiler/internals/backends).
+
 This directory contains the self-hosted Lite-written compiler (`compiler/src/`) and its TypeScript and native C11 bootstrap hosts. Both the TypeScript (`ts`) and standalone C11 (`c`, compiled with `-std=c11 -Wall -Wextra -Werror`) emitters are first-class, self-hosting targets backed by tracked generated bootstrap sources in [`bootstrap/`](lite://doc/compiler/bootstrap-readme) (`source=9f3dd522`, `ts=c040ebca`, `igniter=079c75ff`, `c=0acd8d04` at Phase 18).
 
 Public `./bin/lite run` compiles to a temporary artifact and executes it through `entry.ts` (or a native binary when `--target c` is selected); `./bin/lite build` builds a native binary or standalone HTML5 app; `./bin/lite-compile-c` emits standalone C11; and `./bin/lite-compile-ts` emits TypeScript. Every language feature, stdlib builtin, verification case, sample, and showcase supports **both `ts` and `c`** and passes both targets in `./bin/lite verify` and `./bin/lite test`.
