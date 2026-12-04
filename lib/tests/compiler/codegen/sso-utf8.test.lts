@@ -183,4 +183,34 @@ test.checkInt("run thrash_test: " + pRun.stderr, 0, pRun.status);
 test.checkText("thrash_test output", "2500 40000 228000\n", pRun.stdout);
 test.check("thrash_test finishes well under 1000ms (got " + elapsedMs.toText() + "ms)", elapsedMs < 1000);
 
+/* 3. Static non-SSO (> 14 B) string literal pooling deduplicates across functions and globals */
+poolPath := path.join(wsDir, "slit_pool.lts");
+poolSrc := [
+    "io := import \"core/io\";",
+    "{ String } := import \"type/string\";",
+    "sharedA := fn(): String { \"shared_static_non_sso_pool_literal_entry_v4\" };",
+    "sharedB := fn(): String { \"shared_static_non_sso_pool_literal_entry_v4\" };",
+    "sharedG := \"shared_static_non_sso_pool_literal_entry_v4\";",
+    "io.outputLine(if sharedA() == sharedB() and sharedA() == sharedG { \"pool-ok\" } else { \"fail\" });",
+    ""
+].join("\n");
+test.check("write slit_pool.lts", fs.writeText(poolPath, poolSrc).ok);
+var mut sessPool := check.newCheckSession(root);
+lmPool := lower.lowerProject(mut sessPool, poolPath, lower.native64Profile(), true);
+test.check("lower slit_pool native64: " + lmPool.error, lmPool.ok);
+cPoolRes := emitC.emitC(lmPool, false);
+test.check("emitC slit_pool ok", cPoolRes.ok);
+test.check("emitC emits static lt_slit_0 pool entry", cPoolRes.code.contains("static const lt_str lt_slit_0"));
+firstHit := cPoolRes.code.indexOf("shared_static_non_sso_pool_literal_entry_v4", 0);
+secondHit := if firstHit >= 0 { cPoolRes.code.indexOf("shared_static_non_sso_pool_literal_entry_v4", firstHit + 1) } else { -1 };
+test.check("non-SSO string literal appears exactly once in emitted C", firstHit >= 0 and secondHit == -1);
+cPoolFile := path.join(wsDir, "slit_pool.c");
+cPoolBin := path.join(wsDir, "slit_pool");
+test.check("write slit_pool.c", fs.writeText(cPoolFile, cPoolRes.code).ok);
+ccPool := runProc(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPoolFile, "-o", cPoolBin], wsDir);
+test.checkInt("cc -O3 -Werror slit_pool.c: " + ccPool.stderr, 0, ccPool.status);
+poolRun := runProc(cPoolBin, [], wsDir);
+test.checkInt("run slit_pool: " + poolRun.stderr, 0, poolRun.status);
+test.checkText("slit_pool output", "pool-ok\n", poolRun.stdout);
+
 _rmWs := fs.remove(wsDir);

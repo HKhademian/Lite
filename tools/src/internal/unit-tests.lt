@@ -113,6 +113,30 @@ isSerialUnitTest := fn(relFile: String): Bool {
     relFile == "tools/cli.test.lts" or relFile == "lib/tests/compiler/cli-contracts.test.lts"
 };
 
+/** True when `relFile` compiles multiple sub-programs/backends and should run under a capped heavy-job worker pool. */
+isHeavyUnitTest := fn(relFile: String): Bool {
+    relFile == "lib/tests/compiler/corpus-parity.test.lts"
+        or relFile == "lib/tests/compiler/phase-sweeps.test.lts"
+        or relFile == "lib/tests/compiler/codegen/vm-tiers.test.lts"
+        or relFile == "lib/tests/compiler/codegen/ltbc-roundtrip.test.lts"
+        or relFile == "lib/tests/compiler/codegen/compiler-wasm.test.lts"
+        or relFile == "lib/tests/compiler/codegen/c-compiler-wasm.test.lts"
+        or relFile == "lib/tests/compiler/codegen/c-wasm-target.test.lts"
+        or relFile == "lib/tests/compiler/codegen/c-pkg.test.lts"
+        or relFile == "lib/tests/compiler/codegen/lsp.test.lts"
+        or relFile == "lib/tests/compiler/codegen/frontend.test.lts"
+        or relFile == "lib/tests/compiler/codegen/litevm-parity.test.lts"
+};
+
+/** Computes capped concurrency for heavy multi-compiler unit tests to avoid C-compiler CPU/RSS stampedes. */
+heavyJobCap := fn(maxJobs: Int): Int {
+    cpus := pool.cpuCount();
+    eff := if maxJobs > 0 { maxJobs } else { cpus };
+    half := if cpus / 2 > 2 { cpus / 2 } else { 2 };
+    cap := if half > 4 { 4 } else { half };
+    if eff < cap { eff } else { cap }
+};
+
 /** Executes one batch of `.test.lts` files through `external/pool` with concurrency `batchJobs`. */
 runUnitBatch := fn(
 rootDir: String, compilerPath: String, runnerScript: String, batchRel: List<String>, batchJobs: Int, outputMode: String
@@ -218,10 +242,13 @@ pub runUnitTestFiles := fn(rootDir: String, selectedRel: List<String>, maxJobs: 
     };
 
     mut parallelRel: List<String> = [];
+    mut heavyRel: List<String> = [];
     mut serialRel: List<String> = [];
     loop selectedRel as relFile {
         if isSerialUnitTest(relFile) {
             mut serialRel.pushBack(relFile);
+        } else if isHeavyUnitTest(relFile) {
+            mut heavyRel.pushBack(relFile);
         } else {
             mut parallelRel.pushBack(relFile);
         }
@@ -233,6 +260,13 @@ pub runUnitTestFiles := fn(rootDir: String, selectedRel: List<String>, maxJobs: 
     if not parRes.ok { return 1; }
     passed = passed + parRes.passed;
     failed = failed + parRes.failed;
+
+    if heavyRel.length() > 0 {
+        heavyRes := runUnitBatch(rootDir, selC.path, runnerScript, heavyRel, heavyJobCap(maxJobs), outputMode);
+        if not heavyRes.ok { return 1; }
+        passed = passed + heavyRes.passed;
+        failed = failed + heavyRes.failed;
+    }
 
     loop serialRel as sRel {
         one: List<String> = [sRel];

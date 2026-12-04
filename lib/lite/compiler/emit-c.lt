@@ -21,10 +21,12 @@ pub CEmitResult := record {
     header: String;
 };
 
-/** Stateful LMIR -> ISO C11 emitter pass owning target module, symbol map, and build mode. */
+/** Stateful LMIR -> ISO C11 emitter pass owning target module, symbol map, non-SSO literal pool, and build mode. */
 pub C11Emitter := record {
     m: lmir.LmirModule;
     fnSymByName: Map<String, String>;
+    strPoolIdx: Map<String, Int>;
+    strPoolVals: List<String>;
     libraryMode: Bool;
 };
 
@@ -672,7 +674,7 @@ emitFnSignature := fn(m: lmir.LmirModule, f: lmir.LmirFn, b: mut tb.TextBuilder,
     mut b.append(")");
 };
 
-/** Constructs a `C11Emitter` pass for `m` with pre-populated C symbol mapping. */
+/** Constructs a `C11Emitter` pass for `m` with pre-populated C symbol mapping and deduplicated non-SSO string literal pool. */
 pub newC11Emitter := fn(m: lmir.LmirModule, libraryMode: Bool): C11Emitter {
     mut fnSymByName: Map<String, String> = [];
     loop m.fns as f {
@@ -680,7 +682,36 @@ pub newC11Emitter := fn(m: lmir.LmirModule, libraryMode: Bool): C11Emitter {
             mut fnSymByName.set(f.name, cFnSymbol(f));
         }
     }
-    C11Emitter { m = m, fnSymByName = fnSymByName, libraryMode = libraryMode }
+    mut strPoolIdx: Map<String, Int> = [];
+    mut strPoolVals: List<String> = [];
+    loop m.exprs as e {
+        if e.kind == .StringConst {
+            if e.strVal.utf8Encode().length() > 14 and not strPoolIdx.has(e.strVal) {
+                idx := strPoolVals.length();
+                mut strPoolIdx.set(e.strVal, idx);
+                mut strPoolVals.pushBack(e.strVal);
+            }
+        }
+    }
+    C11Emitter { m = m, fnSymByName = fnSymByName, strPoolIdx = strPoolIdx, strPoolVals = strPoolVals, libraryMode = libraryMode }
+};
+
+cPooledStrLitExpr := fn(em: C11Emitter, raw: String, isStaticInit: Bool): String {
+    if em.strPoolIdx.has(raw) {
+        idx := em.strPoolIdx[raw];
+        if not isStaticInit {
+            return "lt_slit_" + idx.toText();
+        }
+        utfLen := raw.utf8Encode().length();
+        cpLen := raw.length();
+        metaStr := if cpLen >= 0 and cpLen < 2147483647 {
+            "UINT32_C(0x80000000) | UINT32_C(" + cpLen.toText() + ")"
+        } else {
+            "UINT32_C(0xFFFFFFFF)"
+        };
+        return "{ .ext = { .data = lt_slit_s_" + idx.toText() + ", .byte_len = UINT32_C(" + utfLen.toText() + "), .meta = " + metaStr + " } }";
+    }
+    cStrLitExpr(raw, isStaticInit)
 };
 
 C11Emitter.emitTypeDefs := fn(em: Self, b: mut tb.TextBuilder): Unit {
@@ -878,7 +909,7 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
         }
         .FloatConst { res = if e.strVal =!= "" { e.strVal } else { "0.0" }; }
         .StringConst {
-            res = cStrLitExpr(e.strVal, false);
+            res = cPooledStrLitExpr(em, e.strVal, false);
         }
         .EnumInit {
             res = "((int32_t)" + e.intVal.toText() + ")";
@@ -3488,6 +3519,37 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
         envTi += 1;
     }
 
+    /* Emit deduplicated static read-only pool for non-SSO (> 14 B) string literals */
+    if em.strPoolVals.length() > 0 {
+        var spi := 0;
+        loop spi < em.strPoolVals.length() {
+            sv := em.strPoolVals[spi];
+            sUtfLen := sv.utf8Encode().length();
+            sCpLen := sv.length();
+            sMeta := if sCpLen >= 0 and sCpLen < 2147483647 {
+                "UINT32_C(0x80000000) | UINT32_C(" + sCpLen.toText() + ")"
+            } else {
+                "UINT32_C(0xFFFFFFFF)"
+            };
+            idxS := spi.toText();
+            mut b.append("static const char lt_slit_s_");
+            mut b.append(idxS);
+            mut b.append("[] = ");
+            mut b.append(quoteCStr(sv));
+            mut b.append(";\nstatic const lt_str lt_slit_");
+            mut b.append(idxS);
+            mut b.append(" LT_UNUSED = { .ext = { .data = lt_slit_s_");
+            mut b.append(idxS);
+            mut b.append(", .byte_len = UINT32_C(");
+            mut b.append(sUtfLen.toText());
+            mut b.append("), .meta = ");
+            mut b.append(sMeta);
+            mut b.append(" } };\n");
+            spi += 1;
+        }
+        mut b.append("\n");
+    }
+
     /* Emit global constants & variables */
     loop m.globals as g {
         if not g.isIntrinsic and cTypeName(m, g.typeId) =!= "void" {
@@ -3499,7 +3561,7 @@ pub C11Emitter.emit := fn(em: Self): CEmitResult {
             if g.initExprId >= 0 {
                 ge := m.exprs[g.initExprId];
                 if ge.kind == .StringConst {
-                    mut b.append(cStrLitExpr(ge.strVal, true));
+                    mut b.append(cPooledStrLitExpr(em, ge.strVal, true));
                 } else {
                     mut b.append(em.emitExpr(-1, g.initExprId));
                 }

@@ -45,7 +45,7 @@ mkdir -p "$OUT_DIR"
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/lite-native-cli.XXXXXX")
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-CFLAGS="-std=c11 -Wall -Wextra -Werror -O2"
+CFLAGS="-std=c11 -Wall -Wextra -Werror -O3"
 
 echo "build-native-cli: building lite-compile-c from bootstrap/compiler.c..."
 "$CC_BIN" $CFLAGS "$SEED_C" -o "$OUT_DIR/lite-compile-c"
