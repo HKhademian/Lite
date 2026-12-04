@@ -145,11 +145,10 @@ export function getStdlibVfsFiles(): Map<string, Uint8Array> {
   for (const ns of ['internal', 'type', 'core', 'math', 'ds', 'data', 'gfx', 'media', 'ui']) {
     addTree(`lib/${ns}`);
   }
-  for (const single of ['lib/$preload.lt', 'lib/lite/host.lt']) {
+  for (const single of ['lib/$preload.lt']) {
     const abs = join(rootDir, single);
     if (existsSync(abs)) vfs.set(`/project/${single}`, encoder.encode(readFileSync(abs, 'utf8')));
   }
-  addTree('builtin/lib');
   cachedStdlibVfs = vfs;
   return vfs;
 }

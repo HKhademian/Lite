@@ -406,16 +406,6 @@ export async function buildSite(options?: BuildSiteOptions): Promise<void> {
     identity: coreModuleIdentity(preloadRelPath),
     text: readFileSync(join(root, preloadRelPath), 'utf8')
   };
-  const hostRelPath = 'lib/lite/host.lt';
-  if (existsSync(join(root, hostRelPath))) {
-    stdlib['lite/host'] = {
-      path: hostRelPath,
-      display: hostRelPath,
-      identity: '',
-      text: readFileSync(join(root, hostRelPath), 'utf8'),
-    };
-  }
-  collectStdlibDir('builtin', join(root, 'builtin', 'lib'), '$builtin/lib', 'builtin/lib');
   const stdlibJson = JSON.stringify(stdlib);
 
   for (const targetDir of [join(outputDir, 'runtime'), join(outputDir, 'playground')]) {

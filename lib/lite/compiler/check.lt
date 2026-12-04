@@ -1430,6 +1430,21 @@ isInternalModulePath := fn(sess: CheckSession, modPath: String): Bool {
     sess.stdlibRoot =!= "" and isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "internal"))
 };
 
+/** True when `modPath` is permitted to declare compiler-owned `#intrinsic` types/operations. */
+isTrustedIntrinsicDeclPath := fn(sess: CheckSession, modPath: String): Bool {
+    if isInternalModulePath(sess, modPath) { return true; }
+    if modPath.startsWith("lib/type/") or modPath == "lib/ds/arena.lt" or modPath.endsWith("/lib/ds/arena.lt") {
+        return true;
+    }
+    if sess.stdlibRoot =!= "" {
+        if isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "type")) or
+           modPath == path.join(sess.stdlibRoot, "ds/arena.lt") {
+            return true;
+        }
+    }
+    false
+};
+
 /** True when `modPath` is permitted to import stdlib `internal/` `#intrinsic` modules. */
 isTrustedStdlibCaller := fn(sess: CheckSession, modPath: String): Bool {
     if modPath.startsWith("lib/type/") or modPath.startsWith("lib/core/") { return true; }
@@ -2150,8 +2165,8 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
                 setError(mut sess, modPath, loc.line, loc.column, "#intrinsic #protected is restricted to trusted stdlib modules");
                 return TY_ERROR;
             }
-        } else if not isInternalModulePath(sess, modPath) {
-            setError(mut sess, modPath, loc.line, loc.column, "#intrinsic is restricted to lib/internal/* modules");
+        } else if not isTrustedIntrinsicDeclPath(sess, modPath) {
+            setError(mut sess, modPath, loc.line, loc.column, "#intrinsic is restricted to trusted stdlib modules");
             return TY_ERROR;
         }
     }
@@ -2272,8 +2287,8 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
                         setError(mut sess, modPath, fLoc.line, fLoc.column, "#intrinsic #protected is restricted to trusted stdlib modules");
                         return TY_ERROR;
                     }
-                } else if not isInternalModulePath(sess, modPath) {
-                    setError(mut sess, modPath, fLoc.line, fLoc.column, "#intrinsic is restricted to lib/internal/* modules");
+                } else if not isTrustedIntrinsicDeclPath(sess, modPath) {
+                    setError(mut sess, modPath, fLoc.line, fLoc.column, "#intrinsic is restricted to trusted stdlib modules");
                     return TY_ERROR;
                 }
             }

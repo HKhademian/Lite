@@ -2070,7 +2070,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             isStaticGfx := mp.contains("/gfx/") or mp.contains("/ui/") or mp.endsWith("math/vector.lt") or mp.endsWith("math/matrix.lt") or mp.endsWith("math/transform.lt");
             if d.kind == .TypeMember and d.ownerType =!= "" and d.name =!= "" and d.initExprId >= 0 and (sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) or isStaticGfx) {
                 ik := m.exprs[d.initExprId].kind;
-                if ik =!= .FnLit and ik =!= .Lambda and not lowerTypes.hasAttrName(m, d, "host").found and not lowerTypes.hasAttrName(m, d, "intrinsic").found and not ctx.genRecDeclByKey.has(mp + "#" + d.ownerType) {
+                if ik =!= .FnLit and ik =!= .Lambda and not lowerTypes.hasAttrName(m, d, "host").found and not lowerTypes.hasAttrName(m, d, "extern").found and not lowerTypes.hasAttrName(m, d, "intrinsic").found and not ctx.genRecDeclByKey.has(mp + "#" + d.ownerType) {
                     var sTy := if d.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, d.typeId) } else { lowerTypes.resolveTypeInMod(ctx, mod, mp, d.ownerType) };
                     if sTy < 0 or sTy == 6 { sTy = inferTopExprType(mut mod, ctx, m, mp, d.initExprId, 0); }
                     if sTy >= 1 and sTy =!= 6 {
@@ -2174,7 +2174,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             dc := m.decls[dIdC];
             if mp.endsWith("core/crypto.lt") and not isCryptoAllowedDecl(dc.name) { continue; }
             isCryptoPureDc := mp.endsWith("core/crypto.lt") and isCryptoAllowedDecl(dc.name) and dc.kind == .Fn;
-            isHostDc := (lowerTypes.hasAttrName(m, dc, "host").found and not isCryptoPureDc) or lowerTypes.hasAttrName(m, dc, "intrinsic").found;
+            isHostDc := ((lowerTypes.hasAttrName(m, dc, "host").found or lowerTypes.hasAttrName(m, dc, "extern").found) and not isCryptoPureDc) or lowerTypes.hasAttrName(m, dc, "intrinsic").found;
             if dc.kind == .Fn and dc.ownerType == "" and dc.name =!= "" and (isEntry or ((sess.declEntryIdxByKey.has(mp + "#" + dIdC.toText()) or includeModAll or isCryptoPureDc) and not isHostDc)) {
                 cntC := modFnCounts.getOr(dc.name, 0) + 1;
                 mut modFnCounts.set(dc.name, cntC);
@@ -2190,7 +2190,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             isErrorCoreFn := mp.endsWith("type/error.lt") and ((d.kind == .TypeMember and d.ownerType == "Error") or d.kind == .Impl);
             isCryptoPureFn := mp.endsWith("core/crypto.lt") and isCryptoAllowedDecl(d.name) and d.kind == .Fn;
             isImportedImpl := (d.kind == .Impl and not mp.contains("/type/") and d.typeId >= 0 and m.pubIndex.has(m.types[d.typeId].name) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[m.types[d.typeId].name].toText())) or (mp.endsWith("data/serializable.lt") and d.name == "docEncAttach" and m.pubIndex.has("DataDocEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["DataDocEncoder"].toText())) or (isDemandedCodecMod and d.kind == .Fn and d.name =!= "toToml" and d.name =!= "toYaml" and d.name =!= "toXml");
-            isHostDecl := (lowerTypes.hasAttrName(m, d, "host").found and not isCryptoPureFn) or lowerTypes.hasAttrName(m, d, "intrinsic").found;
+            isHostDecl := ((lowerTypes.hasAttrName(m, d, "host").found or lowerTypes.hasAttrName(m, d, "extern").found) and not isCryptoPureFn) or lowerTypes.hasAttrName(m, d, "intrinsic").found;
             if not isEntry and (isHostDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isCryptoPureFn and not isImportedImpl)) { continue; }
             if d.kind == .Fn or d.kind == .TypeMember {
                 if d.initExprId >= 0 and m.exprs[d.initExprId].kind =!= .FnLit and m.exprs[d.initExprId].kind =!= .Lambda { continue; }
@@ -2322,7 +2322,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             isErrorCoreFn := mp.endsWith("type/error.lt") and ((d.kind == .TypeMember and d.ownerType == "Error") or d.kind == .Impl);
             isCryptoPureFn := mp.endsWith("core/crypto.lt") and isCryptoAllowedDecl(d.name) and d.kind == .Fn;
             isImportedImpl := (d.kind == .Impl and not mp.contains("/type/") and d.typeId >= 0 and m.pubIndex.has(m.types[d.typeId].name) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[m.types[d.typeId].name].toText())) or (mp.endsWith("data/serializable.lt") and d.name == "docEncAttach" and m.pubIndex.has("DataDocEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["DataDocEncoder"].toText())) or (isDemandedCodecMod and d.kind == .Fn and d.name =!= "toToml" and d.name =!= "toYaml" and d.name =!= "toXml");
-            isHostDecl := (lowerTypes.hasAttrName(m, d, "host").found and not isCryptoPureFn) or lowerTypes.hasAttrName(m, d, "intrinsic").found;
+            isHostDecl := ((lowerTypes.hasAttrName(m, d, "host").found or lowerTypes.hasAttrName(m, d, "extern").found) and not isCryptoPureFn) or lowerTypes.hasAttrName(m, d, "intrinsic").found;
             if not isEntry and (isHostDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isCryptoPureFn and not isImportedImpl)) {
                 continue;
             }
