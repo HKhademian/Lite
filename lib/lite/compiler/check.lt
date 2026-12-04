@@ -3514,7 +3514,7 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
             }
             if nm == "Float" or nm == "Float64" { return TY_FLOAT; }
             if nm == "Float16" or nm == "Float32" { return TY_FLOAT32; }
-            if nm == "String" { return TY_STRING; }
+            if nm == "String" or nm == "RawString" { return TY_STRING; }
             if sess.localAliasTypes.has(nm) {
                 laTy := sess.localAliasTypes[nm];
                 if laTy >= 0 { return laTy; }
@@ -3602,17 +3602,20 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
                 }
                 a0 := if tn.childCount >= 1 { self(mut sess, m, modPath, m.childIds[tn.childStart], selfTyId, typeParams) } else { TY_UNKNOWN };
                 a1 := if tn.childCount >= 2 { self(mut sess, m, modPath, m.childIds[tn.childStart + 1], selfTyId, typeParams) } else { TY_UNKNOWN };
-                if baseName == "List" {
-                    return pushTy(mut sess, TyDesc { kind = .List, name = "List", modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                if baseName == "List" or baseName == "RawList" {
+                    return pushTy(mut sess, TyDesc { kind = .List, name = baseName, modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
                 }
-                if baseName == "Slice" {
-                    return pushTy(mut sess, TyDesc { kind = .Slice, name = "Slice", modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                if baseName == "Slice" or baseName == "RawSlice" {
+                    return pushTy(mut sess, TyDesc { kind = .Slice, name = baseName, modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
                 }
-                if baseName == "Map" {
-                    return pushTy(mut sess, TyDesc { kind = .Map, name = "Map", modulePath = "", declId = -1, elemTy = a1, keyTy = a0, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                if baseName == "Map" or baseName == "RawMap" {
+                    return pushTy(mut sess, TyDesc { kind = .Map, name = baseName, modulePath = "", declId = -1, elemTy = a1, keyTy = a0, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
                 }
-                if baseName == "Set" {
-                    return pushTy(mut sess, TyDesc { kind = .Set, name = "Set", modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                if baseName == "Set" or baseName == "RawSet" {
+                    return pushTy(mut sess, TyDesc { kind = .Set, name = baseName, modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                }
+                if baseName == "Array" or baseName == "RawArray" {
+                    return pushTy(mut sess, TyDesc { kind = .Array, name = baseName, modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
                 }
                 if baseName == "Option" {
                     return pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
@@ -4460,18 +4463,20 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             resultTy = TY_FLOAT32;
         } else if d.name == "Float64" {
             resultTy = TY_FLOAT;
-        } else if d.name == "List" {
-            resultTy = pushTy(mut sess, TyDesc { kind = .List, name = "List", modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-        } else if d.name == "Slice" {
-            resultTy = pushTy(mut sess, TyDesc { kind = .Slice, name = "Slice", modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-        } else if d.name == "Map" {
-            resultTy = pushTy(mut sess, TyDesc { kind = .Map, name = "Map", modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-        } else if d.name == "Set" {
-            resultTy = pushTy(mut sess, TyDesc { kind = .Set, name = "Set", modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+        } else if d.name == "String" or d.name == "RawString" {
+            resultTy = TY_STRING;
+        } else if d.name == "List" or d.name == "RawList" {
+            resultTy = pushTy(mut sess, TyDesc { kind = .List, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+        } else if d.name == "Slice" or d.name == "RawSlice" {
+            resultTy = pushTy(mut sess, TyDesc { kind = .Slice, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+        } else if d.name == "Map" or d.name == "RawMap" {
+            resultTy = pushTy(mut sess, TyDesc { kind = .Map, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+        } else if d.name == "Set" or d.name == "RawSet" {
+            resultTy = pushTy(mut sess, TyDesc { kind = .Set, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
         } else if d.name == "Option" {
             resultTy = pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-        } else if d.name == "Array" {
-            resultTy = pushTy(mut sess, TyDesc { kind = .Array, name = "Array", modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+        } else if d.name == "Array" or d.name == "RawArray" {
+            resultTy = pushTy(mut sess, TyDesc { kind = .Array, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
         } else {
             baseTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, -1, []) } else { TY_ANY };
             resultTy = pushTy(mut sess, TyDesc {

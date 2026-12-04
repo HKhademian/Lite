@@ -1,5 +1,6 @@
 /* Core String type, Unicode scalar codecs, and UAX #31 identifier classification (hard builtins, soft builtins, pure Lite). */
 
+c := import "internal/containers";
 { Unit } := import "./unit";
 { Bool } := import "./bool";
 { Int } := import "./int";
@@ -9,8 +10,8 @@
 { Plus, Ordering, Equatable, Comparable, Cloneable, Defaultable, Scalar } := import "./ops";
 sliceLib := import "./slice";
 
-/** Host-provided immutable UTF-8 scalar string primitive. */
-pub String := distinct #intrinsic;
+/** Immutable UTF-8 scalar string backed by `RawString`. */
+pub String := distinct c.RawString;
 
 /** Maximum valid Unicode scalar code point (`U+10FFFF`). */
 pub UNICODE_MAX_SCALAR := 1114111;
@@ -42,25 +43,38 @@ UTF8_4BYTE_LOW_CONT := 144;
 UTF8_4BYTE_HIGH_CONT := 143;
 BYTE_MAX := 255;
 
-/* --- Hard builtin String operations --- */
+/* --- Core String operations backed by `internal/containers` --- */
 
 /** Returns Unicode scalar count for one string value. */
-pub String.length := fn(text: Self): Int #intrinsic;
+pub String.length := fn(text: Self): Int #inline(always) {
+    cast<Int>(c.strLength(cast<c.RawString>(text)))
+};
 
 /** Returns the Unicode scalar at a zero-based position, faulting outside the string. */
-pub String.at := fn(text: Self, position: Int): Self #intrinsic;
+pub String.at := fn(text: Self, position: Int): Self #inline(always) {
+    cast<Self>(c.strAt(cast<c.RawString>(text), cast<c.RawInt>(position)))
+};
 
 /** Returns the half-open Unicode scalar interval `[start, end)`, faulting outside the string. */
-pub String.slice := fn(text: Self, start: Int, end: Int): Self #intrinsic;
+pub String.slice := fn(text: Self, start: Int, end: Int): Self #inline(always) {
+    cast<Self>(c.strSlice(cast<c.RawString>(text), cast<c.RawInt>(start), cast<c.RawInt>(end)))
+};
 
 /** Returns the UTF-32 Unicode scalar code point list of `text`. */
-pub String.toCodePoints := fn(text: Self): List<Int> #intrinsic;
+pub String.toCodePoints := fn(text: Self): List<Int> #inline(always) {
+    cast<List<Int>>(c.strToCodePoints(cast<c.RawString>(text)))
+};
 
 /** Encodes UTF-32 Unicode scalar code points into text, rejecting invalid scalar values or surrogates. */
-pub String.fromCodePoints := fn(points: List<Int>): (ok: Bool, text: Self, error: String) #intrinsic;
+pub String.fromCodePoints := fn(points: List<Int>): (ok: Bool, text: Self, error: String) #inline(always) {
+    r := c.strFromCodePoints(cast<c.RawList<c.RawInt>>(points));
+    (ok = cast<Bool>(r.ok), text = cast<Self>(r.text), error = cast<String>(r.error))
+};
 
 /** Returns a zero-copy read-only UTF-8 byte slice over addressable `text`. */
-pub String.bytes := fn(text: Self): sliceLib.Slice<Byte> #intrinsic;
+pub String.bytes := fn(text: Self): sliceLib.Slice<Byte> #inline(always) {
+    cast<sliceLib.Slice<Byte>>(c.strBytes(cast<c.RawString>(text)))
+};
 
 /* --- Pure Unicode scalar & UTF-8 / UTF-16 helpers --- */
 
@@ -779,11 +793,19 @@ pub String.replaceAll := fn(source: Self, needle: Self, replacement: Self): Self
 
 pub impl String as Scalar {};
 
-/** Host-provided concatenation conformance for `String`. */
-pub impl String as Plus<String, String> #intrinsic;
+/** Concatenation conformance for `String`. */
+pub impl String as Plus<String, String> {
+    add := fn(self: Self, rhs: Self): Self #inline(always) {
+        cast<Self>(c.strConcat(cast<c.RawString>(self), cast<c.RawString>(rhs)))
+    };
+};
 
-/** Host-provided structural value equality conformance for `String`. */
-pub impl String as Equatable #intrinsic;
+/** Structural value equality conformance for `String`. */
+pub impl String as Equatable {
+    eq := fn(self: Self, other: Self): Bool #inline(always) {
+        cast<Bool>(c.strEq(cast<c.RawString>(self), cast<c.RawString>(other)))
+    };
+};
 
 /** Lexicographic total-ordering conformance for `String`. */
 pub impl String as Comparable {
@@ -793,8 +815,13 @@ pub impl String as Comparable {
     };
 };
 
-pub impl String as Cloneable #intrinsic;
-pub impl String as Defaultable #intrinsic;
+pub impl String as Cloneable {
+    clone := fn(self: Self): Self #inline(always) { self };
+};
+
+pub impl String as Defaultable {
+    default := fn(): Self #inline(always) { "" };
+};
 
 quoteDebugString := fn(s: String): String {
     var out := "\"";

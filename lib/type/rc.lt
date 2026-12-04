@@ -1,26 +1,37 @@
 /* Core explicit reference-counted shared wrapper (`Rc<T>`). */
 
+c := import "internal/containers";
 { Unit } := import "./unit";
 { Bool } := import "./bool";
 { Int } := import "./int";
 
-/** Host-provided reference-counted shared allocation handle `Rc<T>`. */
-pub Rc := distinct<T: Type> #intrinsic;
+/** Reference-counted shared allocation handle `Rc<T>` backed by `RawRc<T>`. */
+pub Rc := distinct<T: Type> c.RawRc<T>;
 
 /** Allocates a reference-counted heap box holding `value` with `strongCount() == 1`. */
-pub Rc<T>.create := fn(value: T): Self #intrinsic;
+pub Rc<T>.create := fn(value: T): Self #inline(always) {
+    cast<Self>(c.rcCreate<T>(value))
+};
 
 /** Returns a clone/value copy of the payload inside `r`, faulting if `r` is empty. */
-pub Rc<T>.get := fn(r: Self): T #intrinsic;
+pub Rc<T>.get := fn(r: Self): T #inline(always) {
+    c.rcGet<T>(cast<c.RawRc<T>>(r))
+};
 
 /** Returns a new handle sharing the same heap allocation and incrementing `strongCount`. */
-pub Rc<T>.share := fn(r: Self): Self #intrinsic;
+pub Rc<T>.share := fn(r: Self): Self #inline(always) {
+    cast<Self>(c.rcShare<T>(cast<c.RawRc<T>>(r)))
+};
 
 /** True when `r` points to no allocation (default zero state or after `reset`). */
-pub Rc<T>.isEmpty := fn(r: Self): Bool #intrinsic;
+pub Rc<T>.isEmpty := fn(r: Self): Bool #inline(always) {
+    cast<Bool>(c.rcIsEmpty<T>(cast<c.RawRc<T>>(r)))
+};
 
 /** Returns the current strong reference count (`0` when empty). */
-pub Rc<T>.strongCount := fn(r: Self): Int #intrinsic;
+pub Rc<T>.strongCount := fn(r: Self): Int #inline(always) {
+    cast<Int>(c.rcStrongCount<T>(cast<c.RawRc<T>>(r)))
+};
 
 /** True when `r` has exactly one strong owner (`strongCount() == 1`). */
 pub Rc<T>.isUnique := fn(r: Self): Bool {
@@ -28,13 +39,24 @@ pub Rc<T>.isUnique := fn(r: Self): Bool {
 };
 
 /** True when `a` and `b` share the exact same underlying heap cell (or are both empty). */
-pub Rc<T>.ptrEqual := fn(a: Self, b: Self): Bool #intrinsic;
+pub Rc<T>.ptrEqual := fn(a: Self, b: Self): Bool #inline(always) {
+    cast<Bool>(c.rcPtrEqual<T>(cast<c.RawRc<T>>(a), cast<c.RawRc<T>>(b)))
+};
 
 /** Detaches `r` into a fresh unique copy (`strongCount() == 1`) when shared (`strongCount() > 1`). */
-pub Rc<T>.makeUnique := fn(r: mut Self): Unit #intrinsic;
+pub Rc<T>.makeUnique := fn(r: mut Self): Unit #inline(always) {
+    var mut raw := cast<c.RawRc<T>>(r);
+    c.rcMakeUnique<T>(mut raw);
+};
 
 /** Replaces the payload held by `r` with `value` (allocating a new unique box when empty). */
-pub Rc<T>.replace := fn(r: mut Self, value: T): Unit #intrinsic;
+pub Rc<T>.replace := fn(r: mut Self, value: T): Unit #inline(always) {
+    var mut raw := cast<c.RawRc<T>>(r);
+    c.rcReplace<T>(mut raw, value);
+};
 
 /** Drops this handle's reference and resets `r` to empty. */
-pub Rc<T>.reset := fn(r: mut Self): Unit #intrinsic;
+pub Rc<T>.reset := fn(r: mut Self): Unit #inline(always) {
+    var mut raw := cast<c.RawRc<T>>(r);
+    c.rcReset<T>(mut raw);
+};

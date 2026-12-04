@@ -121,7 +121,8 @@ lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         return;
     }
     if d.paramCount > 0 {
-        if (d.kind == .Record or d.kind == .Alias or (d.kind == .Distinct and d.typeId >= 0)) and d.name =!= "" {
+        isBuiltinContainerWrapper := d.kind == .Distinct and (d.name == "Array" or d.name == "Slice" or d.name == "List" or d.name == "Map" or d.name == "Set" or d.name == "Rc" or d.name == "SoA" or d.name == "Simd");
+        if (d.kind == .Record or d.kind == .Alias or (d.kind == .Distinct and d.typeId >= 0 and not isBuiltinContainerWrapper)) and d.name =!= "" {
             mut ctx.genRecModByKey.set(modKey, modPath);
             mut ctx.genRecDeclByKey.set(modKey, declId);
             if d.isPub and not ctx.genRecDeclByKey.has(d.name) {

@@ -1,5 +1,6 @@
 /* Core dynamic list type (`List<T>`) and operations. */
 
+c := import "internal/containers";
 { Unit } := import "./unit";
 { Bool } := import "./bool";
 { Int } := import "./int";
@@ -7,41 +8,70 @@
 { String } := import "./string";
 { Plus, Index, IndexMut, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
 
-/** Host-provided growable owning array container `List<T>`. */
-pub List := distinct<T: Type> #intrinsic;
+/** Growable owning array container `List<T>` backed by `RawList<T>`. */
+pub List := distinct<T: Type> c.RawList<T>;
 
 /** Appends `value` to the end of `values`. */
-pub List<T>.pushBack := fn(values: mut Self, value: T): Unit #intrinsic;
+pub List<T>.pushBack := fn(values: mut Self, value: T): Unit #inline(always) {
+    var mut raw := cast<c.RawList<T>>(values);
+    c.listPushBack<T>(mut raw, value);
+};
 
 /** Removes and returns the last element of `values`, faulting when empty. */
-pub List<T>.popBack := fn(values: mut Self): T #intrinsic;
+pub List<T>.popBack := fn(values: mut Self): T #inline(always) {
+    var mut raw := cast<c.RawList<T>>(values);
+    c.listPopBack<T>(mut raw)
+};
 
 /** Prepends `value` to the front of `values`. */
-pub List<T>.pushFront := fn(values: mut Self, value: T): Unit #intrinsic;
+pub List<T>.pushFront := fn(values: mut Self, value: T): Unit #inline(always) {
+    var mut raw := cast<c.RawList<T>>(values);
+    c.listPushFront<T>(mut raw, value);
+};
 
 /** Removes and returns the first element of `values`, faulting when empty. */
-pub List<T>.popFront := fn(values: mut Self): T #intrinsic;
+pub List<T>.popFront := fn(values: mut Self): T #inline(always) {
+    var mut raw := cast<c.RawList<T>>(values);
+    c.listPopFront<T>(mut raw)
+};
 
 /** Returns the number of elements in `values`. */
-pub List<T>.length := fn(values: Self): Int #intrinsic;
+pub List<T>.length := fn(values: Self): Int #inline(always) {
+    cast<Int>(c.listLength<T>(cast<c.RawList<T>>(values)))
+};
 
 /** Replaces the element at zero-based `index` in `values`, faulting when out of bounds. */
-pub List<T>.setAt := fn(values: mut Self, index: Int, value: T): Unit #intrinsic;
+pub List<T>.setAt := fn(values: mut Self, index: Int, value: T): Unit #inline(always) {
+    var mut raw := cast<c.RawList<T>>(values);
+    c.listSetAt<T>(mut raw, cast<c.RawInt>(index), value);
+};
 
 /** Returns a new list containing the half-open slice `values[start..end)`. */
-pub List<T>.slice := fn(values: Self, start: Int, end: Int): Self #intrinsic;
+pub List<T>.slice := fn(values: Self, start: Int, end: Int): Self #inline(always) {
+    cast<Self>(c.listSlice<T>(cast<c.RawList<T>>(values), cast<c.RawInt>(start), cast<c.RawInt>(end)))
+};
 
 /** Returns a new list with the elements of `values` in reverse order. */
-pub List<T>.reverse := fn(values: Self): Self #intrinsic;
+pub List<T>.reverse := fn(values: Self): Self #inline(always) {
+    cast<Self>(c.listReverse<T>(cast<c.RawList<T>>(values)))
+};
 
 /** Removes all elements from `values`. */
-pub List<T>.clear := fn(values: mut Self): Unit #intrinsic;
+pub List<T>.clear := fn(values: mut Self): Unit #inline(always) {
+    var mut raw := cast<c.RawList<T>>(values);
+    c.listClear<T>(mut raw);
+};
 
 /** Returns the element at zero-based `index`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub List<T>.uncheckedGet := fn(values: Self, index: Int): T #intrinsic;
+pub List<T>.uncheckedGet := fn(values: Self, index: Int): T #inline(always) {
+    c.listUncheckedGet<T>(cast<c.RawList<T>>(values), cast<c.RawInt>(index))
+};
 
 /** Replaces the element at zero-based `index`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub List<T>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit #intrinsic;
+pub List<T>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit #inline(always) {
+    var mut raw := cast<c.RawList<T>>(values);
+    c.listUncheckedSet<T>(mut raw, cast<c.RawInt>(index), value);
+};
 
 /** True when `values` has zero elements. */
 pub List<T>.isEmpty := fn(values: Self): Bool {
@@ -323,17 +353,31 @@ pub impl<T: Type> List<T> as Plus<List<T>, List<T>> {
     };
 };
 
-/** Built-in indexed read conformance for `List<T>` (`fn<C: Type<Index<Int, T>>>`). */
-pub impl<T: Type> List<T> as Index<Int, T> #intrinsic;
+/** Indexed read conformance for `List<T>` (`fn<C: Type<Index<Int, T>>>`). */
+pub impl<T: Type> List<T> as Index<Int, T> {
+    getIndex := fn(self: Self, key: Int): T #inline(always) { self[key] };
+};
 
-/** Built-in indexed write conformance for `List<T>` (`fn<C: Type<IndexMut<Int, T>>>`). */
-pub impl<T: Type> List<T> as IndexMut<Int, T> #intrinsic;
+/** Indexed write conformance for `List<T>` (`fn<C: Type<IndexMut<Int, T>>>`). */
+pub impl<T: Type> List<T> as IndexMut<Int, T> {
+    setIndex := fn(self: mut Self, key: Int, value: T): Unit #inline(always) { self[key] = value; };
+};
 
 /** Value-duplication conformance for `List<T>`. */
-pub impl<T: Type> List<T> as Cloneable #intrinsic;
+pub impl<T: Type> List<T> as Cloneable {
+    clone := fn(self: Self): Self #inline(always) {
+        mut out: Self = [];
+        loop self as item {
+            mut out.pushBack(item);
+        }
+        out
+    };
+};
 
 /** Default empty-list conformance for `List<T>`. */
-pub impl<T: Type> List<T> as Defaultable #intrinsic;
+pub impl<T: Type> List<T> as Defaultable {
+    default := fn(): Self #inline(always) { [] };
+};
 
 /** Joins string list elements in order with `separator` between adjacent items (soft builtin). */
 pub List<String>.join := fn(values: Self, separator: String): String {

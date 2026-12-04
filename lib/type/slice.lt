@@ -1,16 +1,19 @@
 /* Core zero-copy borrowed contiguous slice type (`Slice<T>`) and operations. */
 
+c := import "internal/containers";
 { Unit } := import "./unit";
 { Bool } := import "./bool";
 { Int } := import "./int";
 { List } := import "./list";
 { Index, IndexMut } := import "./ops";
 
-/** Host-provided zero-copy borrowed contiguous slice view `Slice<T>`. */
-pub Slice := distinct<T: Type> #intrinsic;
+/** Zero-copy borrowed contiguous slice view `Slice<T>` backed by `RawSlice<T>`. */
+pub Slice := distinct<T: Type> c.RawSlice<T>;
 
 /** Returns the number of elements in borrowed slice `values`. */
-pub Slice<T>.length := fn(values: Self): Int #intrinsic;
+pub Slice<T>.length := fn(values: Self): Int #inline(always) {
+    cast<Int>(c.sliceLength<T>(cast<c.RawSlice<T>>(values)))
+};
 
 /** True when borrowed slice `values` has zero elements. */
 pub Slice<T>.isEmpty := fn(values: Self): Bool {
@@ -18,16 +21,31 @@ pub Slice<T>.isEmpty := fn(values: Self): Bool {
 };
 
 /** Returns the element at zero-based `index` in `values`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub Slice<T>.uncheckedGet := fn(values: Self, index: Int): T #intrinsic;
+pub Slice<T>.uncheckedGet := fn(values: Self, index: Int): T #inline(always) {
+    c.sliceUncheckedGet<T>(cast<c.RawSlice<T>>(values), cast<c.RawInt>(index))
+};
 
 /** Replaces the element at zero-based `index` in mutable `values`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub Slice<T>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit #intrinsic;
+pub Slice<T>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit #inline(always) {
+    var mut raw := cast<c.RawSlice<T>>(values);
+    c.sliceUncheckedSet<T>(mut raw, cast<c.RawInt>(index), value);
+};
 
 /** Splits borrowed slice `values` into two contiguous halves `(values[0..mid), values[mid..len))`. */
-pub Slice<T>.splitAt := fn(values: Self, mid: Int): (left: Self, right: Self) #intrinsic;
+pub Slice<T>.splitAt := fn(values: Self, mid: Int): (left: Self, right: Self) #inline(always) {
+    r := c.sliceSplitAt<T>(cast<c.RawSlice<T>>(values), cast<c.RawInt>(mid));
+    (left = cast<Self>(r.left), right = cast<Self>(r.right))
+};
 
 /** Materializes an independent owning `List<T>` copy of the elements viewed by `values`. */
-pub Slice<T>.toList := fn(values: Self): List<T> #intrinsic;
+pub Slice<T>.toList := fn(values: Self): List<T> #inline(always) {
+    cast<List<T>>(c.sliceToList<T>(cast<c.RawSlice<T>>(values)))
+};
 
-pub impl<T: Type> Slice<T> as Index<Int, T> #intrinsic;
-pub impl<T: Type> Slice<T> as IndexMut<Int, T> #intrinsic;
+pub impl<T: Type> Slice<T> as Index<Int, T> {
+    getIndex := fn(self: Self, key: Int): T #inline(always) { self[key] };
+};
+
+pub impl<T: Type> Slice<T> as IndexMut<Int, T> {
+    setIndex := fn(self: mut Self, key: Int, value: T): Unit #inline(always) { self[key] = value; };
+};

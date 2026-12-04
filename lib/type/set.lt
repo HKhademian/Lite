@@ -1,36 +1,63 @@
 /* Core hash set type (`Set<T>`) and operations. */
 
+c := import "internal/containers";
 { Unit } := import "./unit";
 { Bool } := import "./bool";
 { Int } := import "./int";
 { List } := import "./list";
 { Cloneable, Defaultable } := import "./ops";
 
-/** Host-provided hash set container `Set<T>` preserving insertion order. */
-pub Set := distinct<T: Type> #intrinsic;
+/** Hash set container `Set<T>` preserving insertion order, backed by `RawSet<T>`. */
+pub Set := distinct<T: Type> c.RawSet<T>;
 
 /** Inserts `value` into `s` in O(1). */
-pub Set<T>.add := fn(s: mut Self, value: T): Unit #intrinsic;
+pub Set<T>.add := fn(s: mut Self, value: T): Unit #inline(always) {
+    var mut raw := cast<c.RawSet<T>>(s);
+    c.setAdd<T>(mut raw, value);
+};
 
 /** True when `s` contains `value` in O(1). */
-pub Set<T>.has := fn(s: Self, value: T): Bool #intrinsic;
+pub Set<T>.has := fn(s: Self, value: T): Bool #inline(always) {
+    cast<Bool>(c.setHas<T>(cast<c.RawSet<T>>(s), value))
+};
 
 /** Removes `value` and returns true when it was present in O(1). */
-pub Set<T>.remove := fn(s: mut Self, value: T): Bool #intrinsic;
+pub Set<T>.remove := fn(s: mut Self, value: T): Bool #inline(always) {
+    var mut raw := cast<c.RawSet<T>>(s);
+    cast<Bool>(c.setRemove<T>(mut raw, value))
+};
 
 /** Returns the number of elements in `s` in O(1). */
-pub Set<T>.size := fn(s: Self): Int #intrinsic;
+pub Set<T>.size := fn(s: Self): Int #inline(always) {
+    cast<Int>(c.setSize<T>(cast<c.RawSet<T>>(s)))
+};
 
 /** Removes all elements from `s` in O(1). */
-pub Set<T>.clear := fn(s: mut Self): Unit #intrinsic;
+pub Set<T>.clear := fn(s: mut Self): Unit #inline(always) {
+    var mut raw := cast<c.RawSet<T>>(s);
+    c.setClear<T>(mut raw);
+};
 
 /** Returns all elements in insertion order in O(n). */
-pub Set<T>.values := fn(s: Self): List<T> #intrinsic;
+pub Set<T>.values := fn(s: Self): List<T> #inline(always) {
+    cast<List<T>>(c.setValues<T>(cast<c.RawSet<T>>(s)))
+};
 
 /** True when `s` contains zero elements. */
 pub Set<T>.isEmpty := fn(s: Self): Bool {
     s.size() == 0
 };
 
-pub impl<T: Type> Set<T> as Cloneable #intrinsic;
-pub impl<T: Type> Set<T> as Defaultable #intrinsic;
+pub impl<T: Type> Set<T> as Cloneable {
+    clone := fn(self: Self): Self #inline(always) {
+        mut out: Self = [];
+        loop self.values() as v {
+            mut out.add(v);
+        }
+        out
+    };
+};
+
+pub impl<T: Type> Set<T> as Defaultable {
+    default := fn(): Self #inline(always) { out: Self = []; out };
+};

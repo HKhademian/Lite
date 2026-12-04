@@ -554,7 +554,7 @@ pub resolveNamedLmirType := fn(m: lmir.LmirModule, name: String): Int {
     if name == "Bool" { return 1; }
     if name == "Int" or name == "Int64" or name == "SignedInt64" { return 2; }
     if name == "Float" or name == "Float64" { return 3; }
-    if name == "String" { return 4; }
+    if name == "String" or name == "RawString" { return 4; }
     if name == "Never" { return 5; }
     if name == "Any" or name == "Type" { return 6; }
     if m.typeIdxByKey.has(name) { return m.typeIdxByKey[name]; }
@@ -603,7 +603,7 @@ pub resolveTypeInMod := fn(ctx: LowerCtx, m: lmir.LmirModule, modPath: String, n
     if nm == "Bool" { return 1; }
     if nm == "Int" or nm == "Int64" or nm == "SignedInt64" { return 2; }
     if nm == "Float" or nm == "Float64" { return 3; }
-    if nm == "String" { return 4; }
+    if nm == "String" or nm == "RawString" { return 4; }
     if nm == "Never" { return 5; }
     if nm == "Any" or nm == "Type" { return 6; }
     var walkM := modPath;
@@ -1388,7 +1388,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                 elem := if tn.childCount >= 1 { self(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]) } else { 6 };
                 return ensureOptionTypeId(mut mod, elem);
             }
-            if baseNm == "SoA" {
+            if baseNm == "SoA" or baseNm == "RawSoA" {
                 rowTy := if tn.childCount >= 1 { self(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]) } else { 6 };
                 sKey := "SoA#" + rowTy.toText();
                 if mod.typeIdxByKey.has(sKey) { return mod.typeIdxByKey[sKey]; }
@@ -1430,15 +1430,53 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                     arrayLen = lanes, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
                 }, "Simd#" + elem.toText() + "#" + lanes.toText());
             }
-            if baseNm == "Slice" {
+            if baseNm == "Array" or baseNm == "RawArray" {
+                elem := if tn.childCount >= 1 { self(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]) } else { 2 };
+                var n := 0;
+                if tn.childCount >= 2 {
+                    a1 := m.types[m.childIds[tn.childStart + 1]];
+                    if a1.kind == .LiteralInt {
+                        n = if a1.targetId >= 0 { evalStaticSizeExpr(m, a1.targetId, mod, ctx) } else { parsePositiveInt(a1.name, 0) };
+                        if n < 0 { n = 0; }
+                    } else if a1.kind == .Name and ctx.curConstParamMap.has(a1.name) {
+                        n = ctx.curConstParamMap[a1.name];
+                        if n < 0 { n = 0; }
+                    }
+                }
+                eTd := mod.types[elem];
+                mut fldsA: List<lmir.LmirField> = [];
+                var byteOffA := 0;
+                var maxAlignA := if eTd.byteAlign > 0 { eTd.byteAlign } else { 1 };
+                if n > 0 and n <= 64 {
+                    var fiA := 0;
+                    loop fiA < n {
+                        byteOffA = alignUp(byteOffA, maxAlignA);
+                        mut fldsA.pushBack(lmir.LmirField { name = "_" + fiA.toText(), typeId = elem, byteOffset = byteOffA, bitOffset = byteOffA * 8 });
+                        byteOffA += eTd.byteSize;
+                        fiA += 1;
+                    }
+                } else {
+                    byteOffA = eTd.byteSize * n;
+                }
+                totalBytesA := alignUp(byteOffA, maxAlignA);
+                fSpanA := lmir.pushFields(mut mod, fldsA);
+                return lmir.pushType(mut mod, lmir.LmirType {
+                    kind = .Array, name = "[" + eTd.name + "; " + n.toText() + "]",
+                    bitSize = totalBytesA * 8, byteSize = totalBytesA, byteAlign = maxAlignA,
+                    isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
+                    hasDrop = eTd.hasDrop, hasCopy = eTd.hasCopy, elemTypeId = elem, keyTypeId = -1, retTypeId = -1,
+                    arrayLen = n, fieldStart = fSpanA.start, fieldCount = fSpanA.count, paramStart = 0, paramCount = 0
+                }, "Array#" + elem.toText() + "#" + n.toText());
+            }
+            if baseNm == "Slice" or baseNm == "RawSlice" {
                 elem := if tn.childCount >= 1 { self(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]) } else { 2 };
                 return ensureSliceTypeId(mut mod, elem);
             }
-            if baseNm == "Rc" {
+            if baseNm == "Rc" or baseNm == "RawRc" {
                 elem := if tn.childCount >= 1 { self(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]) } else { 2 };
                 return ensureRcTypeId(mut mod, elem);
             }
-            if baseNm == "List" {
+            if baseNm == "List" or baseNm == "RawList" {
                 elem := if tn.childCount >= 1 { self(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]) } else { 2 };
                 return lmir.pushType(mut mod, lmir.LmirType {
                     kind = .UnsignedBits, name = "List<" + mod.types[elem].name + ">",
@@ -1448,7 +1486,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                     arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
                 }, "List#" + elem.toText());
             }
-            if baseNm == "Map" {
+            if baseNm == "Map" or baseNm == "RawMap" {
                 keyTy := if tn.childCount >= 1 { self(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]) } else { 4 };
                 valTy := if tn.childCount >= 2 { self(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart + 1]) } else { 2 };
                 return lmir.pushType(mut mod, lmir.LmirType {
@@ -1459,7 +1497,7 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
                     arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
                 }, "Map#" + keyTy.toText() + "#" + valTy.toText());
             }
-            if baseNm == "Set" {
+            if baseNm == "Set" or baseNm == "RawSet" {
                 elem := if tn.childCount >= 1 { self(mut mod, mut ctx, sess, m, modPath, m.childIds[tn.childStart]) } else { 2 };
                 return lmir.pushType(mut mod, lmir.LmirType {
                     kind = .UnsignedBits, name = "Set<" + mod.types[elem].name + ">",

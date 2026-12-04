@@ -1,0 +1,108 @@
+/* Compiler-trusted core container `#intrinsic` types (`RawString`, `RawArray`, `RawSlice`, `RawList`,
+   `RawMap`, `RawSet`, `RawRc`, `RawSoA`) and their irreducible runtime operations.
+   Strictly acyclic: imports ONLY `./primitives` (zero imports from `lib/type/`).
+   Restricted to `lib/internal/`; public `lib/type/{string,array,slice,list,map,set,rc,soa}.lt` wrap
+   these via `distinct` and `#inline(always)` pure-Lite methods & interface `impl`s. */
+
+prim := import "./primitives";
+
+pub RawUnit := alias prim.IntegerBits<0>;
+pub RawBool := alias prim.IntegerBits<1>;
+pub RawByte := alias prim.IntegerBits<8>;
+pub RawInt := alias prim.IntegerBits<64>;
+
+/* --- RawString --- */
+
+pub RawString := distinct #intrinsic;
+pub strLength := fn(text: RawString): RawInt #intrinsic;
+pub strAt := fn(text: RawString, position: RawInt): RawString #intrinsic;
+pub strSlice := fn(text: RawString, start: RawInt, end: RawInt): RawString #intrinsic;
+pub strToCodePoints := fn(text: RawString): RawList<RawInt> #intrinsic;
+pub strFromCodePoints := fn(points: RawList<RawInt>): (ok: RawBool, text: RawString, error: RawString) #intrinsic;
+pub strBytes := fn(text: RawString): RawSlice<RawByte> #intrinsic;
+pub strConcat := fn(a: RawString, b: RawString): RawString #intrinsic;
+pub strEq := fn(a: RawString, b: RawString): RawBool #intrinsic;
+
+/* --- RawArray<T, N> --- */
+
+pub RawArray := distinct<T: Type, N: RawInt> #intrinsic;
+pub arrayLength := fn<T: Type, N: RawInt>(values: RawArray<T, N>): RawInt #intrinsic;
+pub arrayUncheckedGet := fn<T: Type, N: RawInt>(values: RawArray<T, N>, index: RawInt): T #intrinsic;
+pub arrayUncheckedSet := fn<T: Type, N: RawInt>(values: mut RawArray<T, N>, index: RawInt, value: T): RawUnit #intrinsic;
+
+/* --- RawSlice<T> --- */
+
+pub RawSlice := distinct<T: Type> #intrinsic;
+pub sliceLength := fn<T: Type>(values: RawSlice<T>): RawInt #intrinsic;
+pub sliceUncheckedGet := fn<T: Type>(values: RawSlice<T>, index: RawInt): T #intrinsic;
+pub sliceUncheckedSet := fn<T: Type>(values: mut RawSlice<T>, index: RawInt, value: T): RawUnit #intrinsic;
+pub sliceSplitAt := fn<T: Type>(values: RawSlice<T>, mid: RawInt): (left: RawSlice<T>, right: RawSlice<T>) #intrinsic;
+pub sliceToList := fn<T: Type>(values: RawSlice<T>): RawList<T> #intrinsic;
+
+/* --- RawList<T> --- */
+
+pub RawList := distinct<T: Type> #intrinsic;
+pub listPushBack := fn<T: Type>(values: mut RawList<T>, value: T): RawUnit #intrinsic;
+pub listPopBack := fn<T: Type>(values: mut RawList<T>): T #intrinsic;
+pub listPushFront := fn<T: Type>(values: mut RawList<T>, value: T): RawUnit #intrinsic;
+pub listPopFront := fn<T: Type>(values: mut RawList<T>): T #intrinsic;
+pub listLength := fn<T: Type>(values: RawList<T>): RawInt #intrinsic;
+pub listSetAt := fn<T: Type>(values: mut RawList<T>, index: RawInt, value: T): RawUnit #intrinsic;
+pub listSlice := fn<T: Type>(values: RawList<T>, start: RawInt, end: RawInt): RawList<T> #intrinsic;
+pub listReverse := fn<T: Type>(values: RawList<T>): RawList<T> #intrinsic;
+pub listClear := fn<T: Type>(values: mut RawList<T>): RawUnit #intrinsic;
+pub listUncheckedGet := fn<T: Type>(values: RawList<T>, index: RawInt): T #intrinsic;
+pub listUncheckedSet := fn<T: Type>(values: mut RawList<T>, index: RawInt, value: T): RawUnit #intrinsic;
+
+/* --- RawMap<K, V> --- */
+
+pub RawMap := distinct<K: Type, V: Type> #intrinsic;
+pub mapSet := fn<K: Type, V: Type>(entries: mut RawMap<K, V>, key: K, value: V): RawUnit #intrinsic;
+pub mapGet := fn<K: Type, V: Type>(entries: RawMap<K, V>, key: K): (found: RawBool, value: V) #intrinsic;
+pub mapGetOr := fn<K: Type, V: Type>(entries: RawMap<K, V>, key: K, fallback: V): V #intrinsic;
+pub mapHas := fn<K: Type, V: Type>(entries: RawMap<K, V>, key: K): RawBool #intrinsic;
+pub mapRemove := fn<K: Type, V: Type>(entries: mut RawMap<K, V>, key: K): RawBool #intrinsic;
+pub mapSize := fn<K: Type, V: Type>(entries: RawMap<K, V>): RawInt #intrinsic;
+pub mapClear := fn<K: Type, V: Type>(entries: mut RawMap<K, V>): RawUnit #intrinsic;
+pub mapKeys := fn<K: Type, V: Type>(entries: RawMap<K, V>): RawList<K> #intrinsic;
+pub mapValues := fn<K: Type, V: Type>(entries: RawMap<K, V>): RawList<V> #intrinsic;
+
+/* --- RawSet<T> --- */
+
+pub RawSet := distinct<T: Type> #intrinsic;
+pub setAdd := fn<T: Type>(s: mut RawSet<T>, value: T): RawUnit #intrinsic;
+pub setHas := fn<T: Type>(s: RawSet<T>, value: T): RawBool #intrinsic;
+pub setRemove := fn<T: Type>(s: mut RawSet<T>, value: T): RawBool #intrinsic;
+pub setSize := fn<T: Type>(s: RawSet<T>): RawInt #intrinsic;
+pub setClear := fn<T: Type>(s: mut RawSet<T>): RawUnit #intrinsic;
+pub setValues := fn<T: Type>(s: RawSet<T>): RawList<T> #intrinsic;
+
+/* --- RawRc<T> --- */
+
+pub RawRc := distinct<T: Type> #intrinsic;
+pub rcCreate := fn<T: Type>(value: T): RawRc<T> #intrinsic;
+pub rcGet := fn<T: Type>(r: RawRc<T>): T #intrinsic;
+pub rcShare := fn<T: Type>(r: RawRc<T>): RawRc<T> #intrinsic;
+pub rcIsEmpty := fn<T: Type>(r: RawRc<T>): RawBool #intrinsic;
+pub rcStrongCount := fn<T: Type>(r: RawRc<T>): RawInt #intrinsic;
+pub rcPtrEqual := fn<T: Type>(a: RawRc<T>, b: RawRc<T>): RawBool #intrinsic;
+pub rcMakeUnique := fn<T: Type>(r: mut RawRc<T>): RawUnit #intrinsic;
+pub rcReplace := fn<T: Type>(r: mut RawRc<T>, value: T): RawUnit #intrinsic;
+pub rcReset := fn<T: Type>(r: mut RawRc<T>): RawUnit #intrinsic;
+
+/* --- RawSoA<R> --- */
+
+pub RawSoA := distinct<R: Type> #intrinsic;
+pub soaCreate := fn<R: Type>(): RawSoA<R> #intrinsic;
+pub soaWithCapacity := fn<R: Type>(cap: RawInt): RawSoA<R> #intrinsic;
+pub soaLength := fn<R: Type>(values: RawSoA<R>): RawInt #intrinsic;
+pub soaIsEmpty := fn<R: Type>(values: RawSoA<R>): RawBool #intrinsic;
+pub soaReserve := fn<R: Type>(values: mut RawSoA<R>, minCap: RawInt): RawUnit #intrinsic;
+pub soaClear := fn<R: Type>(values: mut RawSoA<R>): RawUnit #intrinsic;
+pub soaPushBack := fn<R: Type>(values: mut RawSoA<R>, row: R): RawUnit #intrinsic;
+pub soaPopBack := fn<R: Type>(values: mut RawSoA<R>): R #intrinsic;
+pub soaSwapRemove := fn<R: Type>(values: mut RawSoA<R>, index: RawInt): R #intrinsic;
+pub soaGet := fn<R: Type>(values: RawSoA<R>, index: RawInt): R #intrinsic;
+pub soaSet := fn<R: Type>(values: mut RawSoA<R>, index: RawInt, row: R): RawUnit #intrinsic;
+pub soaUncheckedGet := fn<R: Type>(values: RawSoA<R>, index: RawInt): R #intrinsic;
+pub soaUncheckedSet := fn<R: Type>(values: mut RawSoA<R>, index: RawInt, row: R): RawUnit #intrinsic;

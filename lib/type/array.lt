@@ -1,5 +1,6 @@
 /* Core fixed-length array type (`Array<T, N>`) and operations. */
 
+c := import "internal/containers";
 { Unit } := import "./unit";
 { Bool } := import "./bool";
 { Int } := import "./int";
@@ -7,17 +8,24 @@
 { Index, IndexMut, Equatable, Comparable, Cloneable, Defaultable } := import "./ops";
 { List } := import "./list";
 
-/** Host-provided inline fixed-length value array `[T; N]` / `Array<T, N>`. */
-pub Array := distinct<T: Type, N: Int> #intrinsic;
+/** Inline fixed-length value array `[T; N]` / `Array<T, N>` backed by `RawArray<T, N>`. */
+pub Array := distinct<T: Type, N: Int> c.RawArray<T, N>;
 
 /** Returns the compile-time element count of fixed-length array `values`. */
-pub Array<T, N>.length := fn(values: Self): Int #intrinsic;
+pub Array<T, N>.length := fn(values: Self): Int #inline(always) {
+    cast<Int>(c.arrayLength<T, N>(cast<c.RawArray<T, N>>(values)))
+};
 
 /** Returns the element at zero-based `index` in fixed-length array `values`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub Array<T, N>.uncheckedGet := fn(values: Self, index: Int): T #intrinsic;
+pub Array<T, N>.uncheckedGet := fn(values: Self, index: Int): T #inline(always) {
+    c.arrayUncheckedGet<T, N>(cast<c.RawArray<T, N>>(values), cast<c.RawInt>(index))
+};
 
 /** Replaces the element at zero-based `index` in fixed-length array `values`, skipping bounds checks when `-fno-check-unchecked` is active. */
-pub Array<T, N>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit #intrinsic;
+pub Array<T, N>.uncheckedSet := fn(values: mut Self, index: Int, value: T): Unit #inline(always) {
+    var mut raw := cast<c.RawArray<T, N>>(values);
+    c.arrayUncheckedSet<T, N>(mut raw, cast<c.RawInt>(index), value);
+};
 
 /** True when fixed-length array `values` has zero elements. */
 pub Array<T, N>.isEmpty := fn(values: Self): Bool {
@@ -145,14 +153,22 @@ pub Array<T: Type<Comparable>, N>.sort := fn(values: Self): List<T> {
     values.toList().sort()
 };
 
-/** Built-in indexed read conformance for fixed arrays `[T; N]` (`fn<C: Type<Index<Int, T>>>`). */
-pub impl<T: Type, N: Int> [T; N] as Index<Int, T> #intrinsic;
+/** Indexed read conformance for fixed arrays `[T; N]` (`fn<C: Type<Index<Int, T>>>`). */
+pub impl<T: Type, N: Int> [T; N] as Index<Int, T> {
+    getIndex := fn(self: Self, key: Int): T #inline(always) { self[key] };
+};
 
-/** Built-in indexed write conformance for fixed arrays `[T; N]` (`fn<C: Type<IndexMut<Int, T>>>`). */
-pub impl<T: Type, N: Int> [T; N] as IndexMut<Int, T> #intrinsic;
+/** Indexed write conformance for fixed arrays `[T; N]` (`fn<C: Type<IndexMut<Int, T>>>`). */
+pub impl<T: Type, N: Int> [T; N] as IndexMut<Int, T> {
+    setIndex := fn(self: mut Self, key: Int, value: T): Unit #inline(always) { self[key] = value; };
+};
 
 /** Value-duplication conformance for fixed-length arrays `[T; N]`. */
-pub impl<T: Type, N: Int> [T; N] as Cloneable #intrinsic;
+pub impl<T: Type, N: Int> [T; N] as Cloneable {
+    clone := fn(self: Self): Self #inline(always) { self };
+};
 
 /** Zero-initialized default conformance for fixed-length arrays `[T; N]`. */
-pub impl<T: Type, N: Int> [T; N] as Defaultable #intrinsic;
+pub impl<T: Type, N: Int> [T; N] as Defaultable {
+    default := fn(): Self #inline(always) { z: Self; z };
+};
