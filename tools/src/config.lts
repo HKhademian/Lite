@@ -1,0 +1,135 @@
+/** Inspect, validate, and convert Lite project/workspace manifests across `lt`, `json`, `toml`, `yaml`, and `xml` (`lite-config`). */
+
+io := import "core/io";
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+toolchain := import "lite/toolchain";
+liteProject := import "lite/project";
+project := import "./internal/project";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+usageText := fn(): String {
+    "Usage: lite config [--validate] [--export lt|json|toml|yaml|xml] [--file MANIFEST_OR_DIR] [-o OUTPUT]"
+};
+
+run := fn(rawArgs: List<String>): Unit {
+    project.handleNamedVersionFlag(rawArgs, "cli", "lite-config");
+
+    mut args: List<String> = rawArgs;
+    var validateOnly := false;
+    var exportFmt := "";
+    var targetPath := "";
+    var outPath := "";
+
+    loop args.length() > 0 {
+        arg := mut args.popFront();
+        if arg == "-h" or arg == "--help" {
+            io.outputLine(usageText());
+            io.exit(0);
+        } else if arg == "--validate" {
+            validateOnly = true;
+        } else if arg == "--export" {
+            if args.length() == 0 { io.errorLine(usageText()); io.exit(2); }
+            exportFmt = mut args.popFront();
+        } else if arg.startsWith("--export=") {
+            exportFmt = arg.slice(9, arg.length());
+        } else if arg == "--file" or arg == "-f" {
+            if args.length() == 0 { io.errorLine(usageText()); io.exit(2); }
+            targetPath = mut args.popFront();
+        } else if arg.startsWith("--file=") {
+            targetPath = arg.slice(7, arg.length());
+        } else if arg == "-o" or arg == "--out" {
+            if args.length() == 0 { io.errorLine(usageText()); io.exit(2); }
+            outPath = mut args.popFront();
+        } else if arg.startsWith("--out=") {
+            outPath = arg.slice(6, arg.length());
+        } else if arg.startsWith("-") {
+            io.errorLine("lite config: unknown option " + arg);
+            io.exit(2);
+        } else if targetPath == "" {
+            targetPath = arg;
+        } else {
+            io.errorLine(usageText());
+            io.exit(2);
+        }
+    }
+
+    cwd := proc.cwd();
+    tc := toolchain.discoverToolchain(cwd, "");
+    resolvedTarget := if targetPath == "" {
+        cwd
+    } else if path.isAbsolute(targetPath) {
+        path.normalize(targetPath)
+    } else {
+        path.resolve(cwd, targetPath)
+    };
+
+    var hasWs := false;
+    var ws := liteProject.defaultWorkspaceConfig();
+    var hasProj := false;
+    var proj := liteProject.defaultProjectConfig();
+    var manifestSource := "";
+
+    if fs.kind(resolvedTarget) == fs.FILE_KIND_FILE {
+        loaded := liteProject.loadManifestFile(tc, resolvedTarget);
+        if not loaded.ok {
+            io.errorLine("lite config: " + loaded.error);
+            io.exit(2);
+        }
+        hasWs = loaded.hasWorkspace;
+        ws = loaded.workspace;
+        hasProj = loaded.hasProject;
+        proj = loaded.project;
+        manifestSource = resolvedTarget;
+    } else {
+        ctx := liteProject.discoverContext(resolvedTarget, tc);
+        if not ctx.ok {
+            io.errorLine("lite config: " + ctx.error);
+            io.exit(2);
+        }
+        if ctx.isEphemeral {
+            io.errorLine("lite config: no Lite manifest found from " + resolvedTarget);
+            io.exit(2);
+        }
+        if ctx.project.manifestPath =!= "" {
+            hasProj = true;
+            proj = ctx.project;
+            manifestSource = ctx.project.manifestPath;
+            if ctx.hasWorkspace and ctx.workspace.manifestPath == ctx.project.manifestPath {
+                hasWs = true;
+                ws = ctx.workspace;
+            }
+        } else if ctx.hasWorkspace {
+            hasWs = true;
+            ws = ctx.workspace;
+            manifestSource = ctx.workspace.manifestPath;
+        }
+    }
+
+    if validateOnly and exportFmt == "" {
+        io.outputLine("Valid manifest: " + manifestSource);
+        io.exit(0);
+    }
+
+    fmt := if exportFmt =!= "" { exportFmt } else { "json" };
+    exp := liteProject.exportManifest(hasWs, ws, hasProj, proj, fmt);
+    if not exp.ok {
+        io.errorLine("lite config: " + exp.error);
+        io.exit(2);
+    }
+    if outPath =!= "" {
+        wr := fs.writeText(outPath, exp.text);
+        if not wr.ok {
+            io.errorLine("lite config: " + wr.error);
+            io.exit(1);
+        }
+    } else {
+        io.output(exp.text);
+    }
+};
+
+run(io.inputArgs());
