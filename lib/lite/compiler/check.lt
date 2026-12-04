@@ -510,6 +510,10 @@ pub CheckSession.setVirtualFile := fn(sess: mut Self, filePath: String, content:
     setVirtualFile(mut sess, filePath, content);
 };
 
+pub CheckSession.removeVirtualFile := fn(sess: mut Self, filePath: String): Bool {
+    removeVirtualFile(mut sess, filePath)
+};
+
 pub CheckSession.hasModule := fn(sess: Self, modPath: String): Bool {
     hasModule(sess, modPath)
 };
@@ -570,6 +574,12 @@ pub CheckSession.checkProject := fn(sess: mut Self, entryPath: String, mode: Che
 pub setVirtualFile := fn(sess: mut CheckSession, filePath: String, content: String): Unit {
     norm := normalizeVirtualPath(filePath);
     mut sess.virtualFiles.set(norm, content);
+};
+
+/** Removes an in-memory virtual buffer from `sess` (e.g. on LSP `textDocument/didClose`). */
+pub removeVirtualFile := fn(sess: mut CheckSession, filePath: String): Bool {
+    norm := normalizeVirtualPath(filePath);
+    mut sess.virtualFiles.remove(norm)
 };
 
 pub normalizeVirtualPath := fn(p: String): String {

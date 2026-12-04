@@ -15,6 +15,7 @@ lexer := import "./lexer";
 ast := import "./ast";
 parser := import "./parser";
 checker := import "./check";
+format := import "./format";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -130,6 +131,68 @@ pub LspRenameResult := record {
     newName: String;
     edits: List<LspTextEdit>;
     error: String;
+};
+
+/** Typed LSP `SymbolKind` enum for `textDocument/documentSymbol`. */
+pub LspSymbolKind := enum {
+    Module;
+    Property;
+    Field;
+    Method;
+    Enum;
+    Interface;
+    Function;
+    Variable;
+    Constant;
+    EnumMember;
+    Struct;
+    TypeParameter;
+};
+
+/** Wire-compatible string label for `k`. */
+pub LspSymbolKind.label := fn(k: Self): String {
+    match k {
+        .Module { "module" }
+        .Property { "property" }
+        .Field { "field" }
+        .Method { "method" }
+        .Enum { "enum" }
+        .Interface { "interface" }
+        .Function { "function" }
+        .Variable { "variable" }
+        .Constant { "constant" }
+        .EnumMember { "enumMember" }
+        .Struct { "struct" }
+        .TypeParameter { "typeParameter" }
+    }
+};
+
+/** Standard LSP `SymbolKind` numeric code for `k`. */
+pub LspSymbolKind.lspNum := fn(k: Self): Int {
+    match k {
+        .Module { 2 }
+        .Method { 6 }
+        .Property { 7 }
+        .Field { 8 }
+        .Enum { 10 }
+        .Interface { 11 }
+        .Function { 12 }
+        .Variable { 13 }
+        .Constant { 14 }
+        .EnumMember { 22 }
+        .Struct { 23 }
+        .TypeParameter { 26 }
+    }
+};
+
+/** One outline symbol reported by `documentSymbolsForFile`. */
+pub LspSymbol := record {
+    name: String;
+    detail: String;
+    kind: LspSymbolKind;
+    containerName: String;
+    range: lexer.SourceSpan;
+    selectionRange: lexer.SourceSpan;
 };
 
 emptyLoc := fn(): LspLocation {
@@ -1114,6 +1177,249 @@ pub renameAt := fn(sess: mut checker.CheckSession, filePath: String, sourceText:
     LspRenameResult { ok = true, oldName = oldName, newName = newName, edits = edits, error = "" }
 };
 
+/** Maps a top-level declaration kind to a typed `LspSymbolKind`. */
+symbolKindForDecl := fn(d: ast.DeclNode): LspSymbolKind {
+    match d.kind {
+        .Fn { LspSymbolKind.Function }
+        .TypeMember { LspSymbolKind.Method }
+        .Property { LspSymbolKind.Property }
+        .Record { LspSymbolKind.Struct }
+        .Enum { LspSymbolKind.Enum }
+        .Interface { LspSymbolKind.Interface }
+        .Alias { LspSymbolKind.TypeParameter }
+        .Distinct { LspSymbolKind.TypeParameter }
+        .Import { LspSymbolKind.Module }
+        _ { if d.isVar { LspSymbolKind.Variable } else { LspSymbolKind.Constant } }
+    }
+};
+
+spanForTokenRange := fn(m: ast.ModuleAst, startTokId: Int, endTokId: Int): lexer.SourceSpan {
+    n := m.tokens.length();
+    if n == 0 {
+        z := lexer.zeroSourcePos();
+        return lexer.makeSourceSpan(z, z);
+    }
+    sIdx := if startTokId >= 0 and startTokId < n { startTokId } else { 0 };
+    eIdx := if endTokId >= sIdx and endTokId < n { endTokId } else { sIdx };
+    st := m.tokens[sIdx];
+    et := m.tokens[eIdx];
+    lexer.makeSourceSpan(
+        lexer.makeSourcePos(st.offset, st.line, st.column),
+        lexer.makeSourcePos(et.endOffset, et.line, et.column + et.rawText.length())
+    )
+};
+
+/** Collects document outline symbols (top-level decls + record fields / enum variants / interface members) for `filePath`. */
+pub documentSymbolsForFile := fn(sess: mut checker.CheckSession, filePath: String, sourceText: String): List<LspSymbol> {
+    norm := checker.normalizeVirtualPath(filePath);
+    checker.setVirtualFile(mut sess, norm, sourceText);
+    var m := parser.parseSource(norm, sourceText);
+    if sess.moduleIdxByPath.has(norm) {
+        loaded := checker.getModule(sess, norm);
+        if loaded.sourceHash == m.sourceHash {
+            m = loaded;
+        }
+    }
+    mut out: List<LspSymbol> = [];
+    loop m.topDecls as dId {
+        if dId < 0 or dId >= m.decls.length() { continue; }
+        d := m.decls[dId];
+        if d.kind == ast.DeclKind.TopStmt or d.kind == ast.DeclKind.DestructureImport or d.kind == ast.DeclKind.PubImport {
+            continue;
+        }
+        if d.name == "" { continue; }
+        selSpan := spanForTokenRange(m, d.tokenId, d.tokenId);
+        fullSpan := spanForTokenRange(m, d.tokenId, d.endTokenId);
+        symName := if d.ownerType =!= "" { d.ownerType + "." + d.name } else { d.name };
+        var detail := "";
+        if sess.moduleIdxByPath.has(norm) {
+            tyId := checker.getDeclTypeId(sess, norm, dId);
+            if tyId > 0 {
+                detail = checker.formatType(sess, tyId);
+            }
+        }
+        mut out.pushBack(LspSymbol {
+            name = symName,
+            detail = detail,
+            kind = symbolKindForDecl(d),
+            containerName = d.ownerType,
+            range = fullSpan,
+            selectionRange = selSpan
+        });
+        if d.kind == ast.DeclKind.Record or d.kind == ast.DeclKind.Enum or d.kind == ast.DeclKind.Interface {
+            var fi := 0;
+            loop fi < d.fieldCount {
+                fld := m.fields[d.fieldStart + fi];
+                if fld.name =!= "" {
+                    fSpan := spanForTokenRange(m, fld.tokenId, fld.tokenId);
+                    fKind := if d.kind == ast.DeclKind.Enum {
+                        LspSymbolKind.EnumMember
+                    } else if fld.isProperty {
+                        LspSymbolKind.Property
+                    } else {
+                        LspSymbolKind.Field
+                    };
+                    mut out.pushBack(LspSymbol {
+                        name = fld.name,
+                        detail = d.name + "." + fld.name,
+                        kind = fKind,
+                        containerName = d.name,
+                        range = fSpan,
+                        selectionRange = fSpan
+                    });
+                }
+                fi = fi + 1;
+            }
+        }
+    }
+    out
+};
+
+/** Formats Lite source text using the canonical lexer-guided formatter (`lib/lite/compiler/format.lt`). */
+pub formatSource := fn(sourceText: String): String {
+    format.formatLite(sourceText)
+};
+
+resolveExistingWorkspaceFile := fn(rootDir: String, relCandidates: List<String>): String {
+    if rootDir == "" { return ""; }
+    loop relCandidates as rel {
+        cand := path.resolve(rootDir, rel);
+        if path.isFile(cand) {
+            return cand;
+        }
+    }
+    ""
+};
+
+/** Resolves a canonical `lite://...` (or `lite:/...`) URI to a real workspace `file://...` URI, or returns `""` if unresolved. */
+pub resolveLiteUriToFileUri := fn(rawUri: String, rootDir: String): String {
+    if rootDir == "" { return ""; }
+    var rest := "";
+    if rawUri.startsWith("lite://") {
+        rest = rawUri.slice(7, rawUri.length());
+    } else if rawUri.startsWith("lite:/") {
+        rest = rawUri.slice(6, rawUri.length());
+    } else {
+        return "";
+    }
+
+    hashPos := rest.indexOf("#", 0);
+    bodyRaw := if hashPos >= 0 { rest.slice(0, hashPos) } else { rest };
+    frag := if hashPos >= 0 { rest.slice(hashPos, rest.length()) } else { "" };
+
+    var body := bodyRaw;
+    loop body.startsWith("/") { body = body.slice(1, body.length()); }
+    loop body.endsWith("/") { body = body.slice(0, body.length() - 1); }
+    if body == "" { return ""; }
+
+    slashPos := body.indexOf("/", 0);
+    ns := (if slashPos >= 0 { body.slice(0, slashPos) } else { body }).toLowerAscii();
+    var target := if slashPos >= 0 { body.slice(slashPos + 1, body.length()) } else { "" };
+    loop target.startsWith("/") { target = target.slice(1, target.length()); }
+    loop target.endsWith("/") { target = target.slice(0, target.length() - 1); }
+
+    mut cands: List<String> = [];
+    if ns == "repo" {
+        if target =!= "" {
+            mut cands.pushBack(target);
+            mut cands.pushBack(target + "/README.md");
+        }
+    } else if ns == "doc" or ns == "docs" {
+        if target == "" or target == "index" {
+            mut cands.pushBack("docs/README.md");
+        } else if target == "handbook" {
+            mut cands.pushBack("docs/handbook/README.md");
+            mut cands.pushBack("docs/README.md");
+        } else {
+            mut cands.pushBack("docs/" + target);
+            mut cands.pushBack("docs/" + target + ".md");
+            mut cands.pushBack("docs/" + target + "/README.md");
+            mut cands.pushBack("docs/handbook/" + target + ".md");
+            mut cands.pushBack("docs/compiler/" + target + ".md");
+            mut cands.pushBack("docs/plans/" + target + ".md");
+        }
+    } else if ns == "handbook" {
+        if target == "" {
+            mut cands.pushBack("docs/handbook/README.md");
+            mut cands.pushBack("docs/README.md");
+        } else {
+            mut cands.pushBack("docs/handbook/" + target);
+            mut cands.pushBack("docs/handbook/" + target + ".md");
+            mut cands.pushBack("docs/" + target + ".md");
+        }
+    } else if ns == "module" {
+        if target == "" {
+            mut cands.pushBack("lib/README.md");
+        } else {
+            mut cands.pushBack("lib/" + target + ".lt");
+            mut cands.pushBack("lib/" + target + "/index.lt");
+            mut cands.pushBack("lib/" + target + ".lts");
+            mut cands.pushBack("lib/" + target);
+        }
+    } else {
+        return "";
+    }
+
+    hit := resolveExistingWorkspaceFile(rootDir, cands);
+    if hit == "" { return ""; }
+    filePathToUri(hit) + frag
+};
+
+/** Rewrites canonical `lite://...` Markdown link targets inside hover text to clickable workspace `file://...` URIs. */
+pub rewriteLiteUrisInMarkdown := fn(md: String, rootDir: String): String {
+    if rootDir == "" or not md.contains("lite:/") { return md; }
+    n := md.length();
+    mut out: tb.TextBuilder;
+    var i := 0;
+    var inFence := false;
+    var inInlineCode := false;
+    var atLineStart := true;
+
+    loop i < n {
+        if atLineStart and i + 2 < n and md.slice(i, i + 3) == "```" {
+            inFence = not inFence;
+            mut out.append("```");
+            i = i + 3;
+            atLineStart = false;
+            continue;
+        }
+        ch := md.at(i);
+        if ch == "\n" {
+            inInlineCode = false;
+            atLineStart = true;
+            mut out.append("\n");
+            i = i + 1;
+            continue;
+        }
+        atLineStart = false;
+        if not inFence and ch == "`" {
+            inInlineCode = not inInlineCode;
+            mut out.append("`");
+            i = i + 1;
+            continue;
+        }
+        if not inFence and not inInlineCode and ch == "(" and i + 6 < n and md.slice(i + 1, i + 7) == "lite:/" {
+            closePos := md.indexOf(")", i + 1);
+            if closePos > i + 1 {
+                rawUri := md.slice(i + 1, closePos).trim();
+                if not rawUri.contains("\n") and not rawUri.contains(" ") {
+                    resolved := resolveLiteUriToFileUri(rawUri, rootDir);
+                    if resolved =!= "" {
+                        mut out.append("(");
+                        mut out.append(resolved);
+                        mut out.append(")");
+                        i = closePos + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        mut out.append(ch);
+        i = i + 1;
+    }
+    out.build()
+};
+
 /* =========================================================================
    JSON Serializers & JSON-RPC 2.0 Stdio Server (`lite lsp`)
    ========================================================================= */
@@ -1196,6 +1502,23 @@ pub diagnosticsJson := fn(diags: List<LspDiagnostic>): String {
     json.encodeArray(encoded)
 };
 
+pub symbolsJson := fn(syms: List<LspSymbol>): String {
+    mut encoded: List<String> = [];
+    loop syms as s {
+        mut encoded.pushBack(json.encodeObject([
+            json.encodeField("name", json.quoteString(s.name)),
+            json.encodeField("detail", json.quoteString(s.detail)),
+            json.encodeField("kind", json.quoteString(s.kind.label())),
+            json.encodeField("containerName", json.quoteString(s.containerName)),
+            json.encodeField("line", json.encodeInt(s.selectionRange.start.line)),
+            json.encodeField("column", json.encodeInt(s.selectionRange.start.column)),
+            json.encodeField("endLine", json.encodeInt(s.range.end.line)),
+            json.encodeField("endColumn", json.encodeInt(s.range.end.column))
+        ]));
+    }
+    json.encodeArray(encoded)
+};
+
 uriToFilePath := fn(uri: String): String {
     if uri.startsWith("file://") {
         return uri.slice(7, uri.length());
@@ -1265,9 +1588,42 @@ loadDocTextForSession := fn(sess: checker.CheckSession, fsPath: String): String 
     ""
 };
 
+/** Serializes `LspSymbol` items into LSP `DocumentSymbol[]` JSON with nested children for records/enums/interfaces. */
+makeDocumentSymbolsJson := fn(syms: List<LspSymbol>): String {
+    /* Collect indices of top-level vs child symbols */
+    mut childByParent: Map<String, List<String>> = [];
+    mut topSyms: List<LspSymbol> = [];
+    loop syms as s {
+        isChild := s.containerName =!= "" and (s.kind == .Field or s.kind == .EnumMember or s.kind == .Property);
+        if isChild {
+            rng := makeLspRangeJson(s.range.start.line, s.range.start.column, s.range.end.line, s.range.end.column);
+            sel := makeLspRangeJson(s.selectionRange.start.line, s.selectionRange.start.column, s.selectionRange.end.line, s.selectionRange.end.column);
+            entry := "{\"name\":" + json.quoteString(s.name) + ",\"detail\":" + json.quoteString(s.detail) + ",\"kind\":" + s.kind.lspNum().toText() + ",\"range\":" + rng + ",\"selectionRange\":" + sel + ",\"children\":[]}";
+            if childByParent.has(s.containerName) {
+                var mut prev := childByParent[s.containerName];
+                mut prev.pushBack(entry);
+                mut childByParent.set(s.containerName, prev);
+            } else {
+                mut lst: List<String> = [entry];
+                mut childByParent.set(s.containerName, lst);
+            }
+        } else {
+            mut topSyms.pushBack(s);
+        }
+    }
+    mut out: List<String> = [];
+    loop topSyms as s {
+        rng := makeLspRangeJson(s.range.start.line, s.range.start.column, s.range.end.line, s.range.end.column);
+        sel := makeLspRangeJson(s.selectionRange.start.line, s.selectionRange.start.column, s.selectionRange.end.line, s.selectionRange.end.column);
+        kids := if childByParent.has(s.name) { childByParent[s.name].join(",") } else { "" };
+        mut out.pushBack("{\"name\":" + json.quoteString(s.name) + ",\"detail\":" + json.quoteString(s.detail) + ",\"kind\":" + s.kind.lspNum().toText() + ",\"range\":" + rng + ",\"selectionRange\":" + sel + ",\"children\":[" + kids + "]}");
+    }
+    "[" + out.join(",") + "]"
+};
+
 /** Handles a single LSP JSON-RPC 2.0 request/notification frame. */
 pub handleLspMessage := fn(sess: mut checker.CheckSession, rawJson: String, rootDir: String): (hasReply: Bool, replyJson: String, shouldExit: Bool) {
-    _r := rootDir;
+    effRoot := if rootDir =!= "" { rootDir } else { sess.rootDir };
     methRes := json.readFieldString(rawJson, 0, "method");
     if not methRes.found {
         return (hasReply = false, replyJson = "", shouldExit = false);
@@ -1276,7 +1632,7 @@ pub handleLspMessage := fn(sess: mut checker.CheckSession, rawJson: String, root
     idJson := readRawIdJson(rawJson);
 
     if method == "initialize" {
-        caps := "{\"capabilities\":{\"textDocumentSync\":1,\"definitionProvider\":true,\"hoverProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\"]},\"renameProvider\":true},\"serverInfo\":{\"name\":\"lite-lsp\",\"version\":\"2.0.0\"}}";
+        caps := "{\"capabilities\":{\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":{\"includeText\":true}},\"definitionProvider\":true,\"hoverProvider\":true,\"documentSymbolProvider\":true,\"documentFormattingProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\"]},\"renameProvider\":true},\"serverInfo\":{\"name\":\"lite-lsp\",\"version\":\"2.0.0\"}}";
         return (hasReply = true, replyJson = makeRpcResponse(idJson, caps), shouldExit = false);
     }
     if method == "initialized" or method == "$/cancelRequest" {
@@ -1323,6 +1679,80 @@ pub handleLspMessage := fn(sess: mut checker.CheckSession, rawJson: String, root
         return (hasReply = false, replyJson = "", shouldExit = false);
     }
 
+    if method == "textDocument/didSave" {
+        pf := json.findField(rawJson, 0, "params");
+        if pf.found {
+            tdf := json.findField(rawJson, pf.valuePos, "textDocument");
+            if tdf.found {
+                u := json.readFieldString(rawJson, tdf.valuePos, "uri").value;
+                fp := uriToFilePath(u);
+                txRes := json.readFieldString(rawJson, pf.valuePos, "text");
+                tx := if txRes.found {
+                    txRes.value
+                } else {
+                    rr := fs.readText(fp);
+                    if rr.ok { rr.text } else { loadDocTextForSession(sess, fp) }
+                };
+                diags := diagnosticsForFile(mut sess, fp, tx);
+                return (hasReply = true, replyJson = makePublishDiagnosticsNotification(u, diags), shouldExit = false);
+            }
+        }
+        return (hasReply = false, replyJson = "", shouldExit = false);
+    }
+
+    if method == "textDocument/didClose" {
+        pf := json.findField(rawJson, 0, "params");
+        if pf.found {
+            tdf := json.findField(rawJson, pf.valuePos, "textDocument");
+            if tdf.found {
+                u := json.readFieldString(rawJson, tdf.valuePos, "uri").value;
+                fp := uriToFilePath(u);
+                _rm := checker.removeVirtualFile(mut sess, fp);
+                emptyDiags: List<LspDiagnostic> = [];
+                return (hasReply = true, replyJson = makePublishDiagnosticsNotification(u, emptyDiags), shouldExit = false);
+            }
+        }
+        return (hasReply = false, replyJson = "", shouldExit = false);
+    }
+
+    if method == "textDocument/documentSymbol" {
+        pf := json.findField(rawJson, 0, "params");
+        if not pf.found {
+            return (hasReply = true, replyJson = makeRpcResponse(idJson, "[]"), shouldExit = false);
+        }
+        tdf := json.findField(rawJson, pf.valuePos, "textDocument");
+        if not tdf.found {
+            return (hasReply = true, replyJson = makeRpcResponse(idJson, "[]"), shouldExit = false);
+        }
+        u := json.readFieldString(rawJson, tdf.valuePos, "uri").value;
+        fp := uriToFilePath(u);
+        srcText := loadDocTextForSession(sess, fp);
+        syms := documentSymbolsForFile(mut sess, fp, srcText);
+        return (hasReply = true, replyJson = makeRpcResponse(idJson, makeDocumentSymbolsJson(syms)), shouldExit = false);
+    }
+
+    if method == "textDocument/formatting" {
+        pf := json.findField(rawJson, 0, "params");
+        if not pf.found {
+            return (hasReply = true, replyJson = makeRpcResponse(idJson, "[]"), shouldExit = false);
+        }
+        tdf := json.findField(rawJson, pf.valuePos, "textDocument");
+        if not tdf.found {
+            return (hasReply = true, replyJson = makeRpcResponse(idJson, "[]"), shouldExit = false);
+        }
+        u := json.readFieldString(rawJson, tdf.valuePos, "uri").value;
+        fp := uriToFilePath(u);
+        srcText := loadDocTextForSession(sess, fp);
+        formatted := formatSource(srcText);
+        if formatted == srcText {
+            return (hasReply = true, replyJson = makeRpcResponse(idJson, "[]"), shouldExit = false);
+        }
+        endPos := offsetToLineCol(srcText, srcText.length());
+        rng := makeLspRangeJson(1, 1, endPos.line, endPos.column);
+        editJson := "[{\"range\":" + rng + ",\"newText\":" + json.quoteString(formatted) + "}]";
+        return (hasReply = true, replyJson = makeRpcResponse(idJson, editJson), shouldExit = false);
+    }
+
     if method == "textDocument/definition" {
         pos := readTextDocPos(rawJson);
         if not pos.ok {
@@ -1348,7 +1778,8 @@ pub handleLspMessage := fn(sess: mut checker.CheckSession, rawJson: String, root
         if not h.found {
             return (hasReply = true, replyJson = makeRpcResponse(idJson, "null"), shouldExit = false);
         }
-        md := "```lite\n" + h.typeText + "\n```" + (if h.doc =!= "" { "\n\n" + h.doc } else { "" });
+        rawMd := "```lite\n" + h.typeText + "\n```" + (if h.doc =!= "" { "\n\n" + h.doc } else { "" });
+        md := rewriteLiteUrisInMarkdown(rawMd, effRoot);
         resJson := "{\"contents\":{\"kind\":\"markdown\",\"value\":" + json.quoteString(md) + "}}";
         return (hasReply = true, replyJson = makeRpcResponse(idJson, resJson), shouldExit = false);
     }

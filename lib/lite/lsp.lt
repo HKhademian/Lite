@@ -12,7 +12,9 @@ pub {
     LspCompletionKind,
     LspCompletion,
     LspTextEdit,
-    LspRenameResult
+    LspRenameResult,
+    LspSymbolKind,
+    LspSymbol
 } := import "./compiler/lsp";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
@@ -60,11 +62,24 @@ pub renameInContext := fn(ctx: project.ResolvedContext, filePath: String, source
     impl.renameAt(mut sess, normalizeInCtx(ctx, filePath), sourceText, line, column, newName)
 };
 
+/** Computes outline symbols for `filePath` inside `ctx`. */
+pub documentSymbolsInContext := fn(ctx: project.ResolvedContext, filePath: String, sourceText: String): List<LspSymbol> {
+    var mut sess := newWorkspaceSession(ctx);
+    impl.documentSymbolsForFile(mut sess, normalizeInCtx(ctx, filePath), sourceText)
+};
+
+/** Formats Lite source text cleanly using the canonical formatter. */
+pub formatSource := fn(sourceText: String): String { impl.formatSource(sourceText) };
+
+/** Rewrites canonical `lite://` Markdown links to workspace `file://` URIs. */
+pub rewriteLiteUrisInMarkdown := fn(md: String, rootDir: String): String { impl.rewriteLiteUrisInMarkdown(md, rootDir) };
+
 pub definitionJson := fn(loc: LspLocation): String { impl.definitionJson(loc) };
 pub hoverJson := fn(h: LspHover): String { impl.hoverJson(h) };
 pub completionsJson := fn(items: List<LspCompletion>): String { impl.completionsJson(items) };
 pub renameJson := fn(res: LspRenameResult): String { impl.renameJson(res) };
 pub diagnosticsJson := fn(diags: List<LspDiagnostic>): String { impl.diagnosticsJson(diags) };
+pub symbolsJson := fn(syms: List<LspSymbol>): String { impl.symbolsJson(syms) };
 
 /** Runs the JSON-RPC 2.0 LSP stdio server wired to the discovered `lite/project` workspace/project context. */
 pub runWorkspaceStdioServer := fn(startDir: String, tcOverride: toolchain.ToolchainInfo): Unit {

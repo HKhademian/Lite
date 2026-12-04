@@ -4,6 +4,7 @@ fs := import "core/file";
 json := import "data/json";
 path := import "core/path";
 proc := import "core/process";
+time := import "core/time";
 test := import "core/test";
 project := import "lite/test-host";
 check := import "lite/compiler/check";
@@ -63,7 +64,7 @@ mathSrc := [
     "pub Circle.area := fn(self: Self): Int {",
     "    self.radius * self.radius",
     "};",
-    "/** Adds two integers cleanly. */",
+    "/** Adds two integers cleanly. See [core/io](lite://module/core/io) and [README](lite://repo/README.md#lite). */",
     "pub add := fn(a: Int, b: Int): Int {",
     "    a + b",
     "};",
@@ -180,6 +181,46 @@ test.checkInt("rename edits count == 2", 2, ren.edits.length());
 test.checkInt("rename edit[0] line", 5, ren.edits[0].span.start.line);
 test.checkInt("rename edit[1] line", 15, ren.edits[1].span.start.line);
 
+/* 5b. Document symbols: top-level decls + record fields + enum variants */
+mathSyms := lsp.documentSymbolsForFile(mut sess, mathPath, mathSrc);
+hasSym := fn(list: List<lsp.LspSymbol>, name: String, kind: lsp.LspSymbolKind): Bool {
+    loop list as s {
+        if s.name == name and s.kind == kind { return true; }
+    }
+    false
+};
+test.check("docSym includes Circle struct", hasSym(mathSyms, "Circle", lsp.LspSymbolKind.Struct));
+test.check("docSym includes radius field", hasSym(mathSyms, "radius", lsp.LspSymbolKind.Field));
+test.check("docSym includes Circle.area method", hasSym(mathSyms, "Circle.area", lsp.LspSymbolKind.Method));
+test.check("docSym includes add fn", hasSym(mathSyms, "add", lsp.LspSymbolKind.Function));
+test.check("docSym includes Direction enum", hasSym(mathSyms, "Direction", lsp.LspSymbolKind.Enum));
+test.check("docSym includes North enumMember", hasSym(mathSyms, "North", lsp.LspSymbolKind.EnumMember));
+
+/* 5c. Formatting & lite:// -> file:// hover Markdown rewriting */
+messySrc := "f := fn(x: Int): Int {\nx + 1\n};\n";
+cleanFmt := lsp.formatSource(messySrc);
+test.check("formatSource indents body", cleanFmt.contains("    x + 1\n"));
+test.checkText("formatSource is idempotent", cleanFmt, lsp.formatSource(cleanFmt));
+
+rawMd := "Read [io](lite://module/core/io), [ref](lite://doc/declarations-and-assignment), [readme](lite://repo/README.md#top), skip `inline (lite://repo/README.md)` and unknown [x](lite://module/does/not/exist).";
+rewrittenMd := lsp.rewriteLiteUrisInMarkdown(rawMd, root);
+test.check("rewrites lite://module/core/io -> file://.../lib/core/io.lt", rewrittenMd.contains("(file://") and rewrittenMd.contains("/lib/core/io.lt)"));
+test.check("rewrites lite://doc/declarations-and-assignment -> file://.../docs/declarations-and-assignment.md", rewrittenMd.contains("/docs/declarations-and-assignment.md)"));
+test.check("rewrites lite://repo/README.md#top preserving fragment", rewrittenMd.contains("/README.md#top)"));
+test.check("keeps inline code span untouched", rewrittenMd.contains("`inline (lite://repo/README.md)`"));
+test.check("keeps unresolved URI untouched", rewrittenMd.contains("(lite://module/does/not/exist)"));
+
+/* 5d. Warm incremental didChange caching & sub-20ms diagnostic latency */
+hitsBefore := sess.cacheSess.astHits;
+editedSrc := mainSrc.replaceAll("scale, 2", "scale, 3");
+t0 := time.monotonicNs();
+diagsWarm := lsp.diagnosticsForFile(mut sess, mainPath, editedSrc);
+elapsedMs := (time.monotonicNs() - t0) / 1000000;
+test.checkInt("warm incremental diagnostics == 0", 0, diagsWarm.length());
+test.check("warm incremental reused Layer-1 AST cache for unchanged imports", sess.cacheSess.astHits > hitsBefore);
+test.check("warm incremental diagnostics < 20ms (got " + elapsedMs.toText() + "ms)", elapsedMs < 20);
+_restoreMain := lsp.diagnosticsForFile(mut sess, mainPath, mainSrc);
+
 /* 6. CLI `--frontend=v2` query flags (`--definition`, `--hover`, `--complete`, `--rename`) */
 cliDef := runCmdWithStdin(["check", "--frontend=v2", "--definition", "5:18", mainPath], "");
 test.checkInt("cli v2 --definition exit", 0, cliDef.status);
@@ -196,25 +237,42 @@ test.check("cli v2 --rename ok", json.readFieldBool(cliRen.stdout, 0, "ok").valu
 
 /* 7. End-to-end stdio JSON-RPC 2.0 LSP session via `./bin/lite lsp` */
 mainUri := "file://" + mainPath;
+mathUri := "file://" + mathPath;
+messyPath := path.join(wsDir, "messy.lts");
+messyUri := "file://" + messyPath;
+test.check("write messy.lts", fs.writeText(messyPath, messySrc).ok);
 rpcTranscript :=
-    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"processId\":null,\"rootUri\":\"file://" + wsDir + "\",\"capabilities\":{}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"processId\":null,\"rootUri\":\"file://" + root + "\",\"capabilities\":{}}}") +
     lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}") +
     lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + ",\"languageId\":\"lite\",\"version\":1,\"text\":" + json.quoteString(mainSrc) + "}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mathUri) + ",\"languageId\":\"lite\",\"version\":1,\"text\":" + json.quoteString(mathSrc) + "}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(messyUri) + ",\"languageId\":\"lite\",\"version\":1,\"text\":" + json.quoteString(messySrc) + "}}}") +
     lspFrame("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":17}}}") +
     lspFrame("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":17}}}") +
     lspFrame("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":16}}}") +
     lspFrame("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/rename\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":5},\"newName\":\"sumVal\"}}") +
-    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"shutdown\"}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"textDocument/documentSymbol\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mathUri) + "}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/formatting\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(messyUri) + "},\"options\":{\"tabSize\":4,\"insertSpaces\":true}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + ",\"version\":2},\"contentChanges\":[{\"text\":" + json.quoteString(brokenSrc) + "}]}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didSave\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"text\":" + json.quoteString(mainSrc) + "}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didClose\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(messyUri) + "}}}") +
+    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"shutdown\"}") +
     lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
 
 lspRes := runCmdWithStdin(["lsp"], rpcTranscript);
 test.checkInt("./bin/lite lsp exit: " + lspRes.stderr, 0, lspRes.status);
 test.check("lsp stdout has initialize response", lspRes.stdout.contains("\"definitionProvider\":true"));
+test.check("lsp stdout advertises documentSymbolProvider", lspRes.stdout.contains("\"documentSymbolProvider\":true"));
+test.check("lsp stdout advertises documentFormattingProvider", lspRes.stdout.contains("\"documentFormattingProvider\":true"));
 test.check("lsp stdout has publishDiagnostics", lspRes.stdout.contains("\"method\":\"textDocument/publishDiagnostics\""));
 test.check("lsp stdout has definition uri math_mod.lt", lspRes.stdout.contains("math_mod.lt"));
 test.check("lsp stdout has hover doc", lspRes.stdout.contains("Adds two integers cleanly."));
+test.check("lsp stdout rewrote hover lite://module/core/io -> file://.../lib/core/io.lt", lspRes.stdout.contains("/lib/core/io.lt"));
+test.check("lsp stdout rewrote hover lite://repo/README.md#lite -> file://.../README.md#lite", lspRes.stdout.contains("/README.md#lite"));
 test.check("lsp stdout has completion label", lspRes.stdout.contains("\"label\":\"Circle\""));
 test.check("lsp stdout has rename changes", lspRes.stdout.contains("\"newText\":\"sumVal\""));
+test.check("lsp stdout has documentSymbol children (radius)", lspRes.stdout.contains("\"name\":\"radius\""));
+test.check("lsp stdout has formatting edit", lspRes.stdout.contains("    x + 1\\n"));
 test.check("lsp stdout has Content-Length header", lspRes.stdout.contains("Content-Length: "));
 
 _rmWs := fs.remove(wsDir);
