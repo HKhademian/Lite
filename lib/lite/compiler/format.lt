@@ -44,13 +44,13 @@ buildCommentSpans := fn(comments: List<lexer.Comment>): List<CommentSpan> {
 
 /** Applies lexer-guided brace indentation and spacing on one trimmed source line `body`. */
 formatLineWithTokens := fn(
-    body: String,
-    bodyStartOff: Int,
-    lineNum: Int,
-    tokens: List<lexer.Token>,
-    tStart: Int,
-    comments: List<CommentSpan>,
-    cStart: Int
+body: String,
+bodyStartOff: Int,
+lineNum: Int,
+tokens: List<lexer.Token>,
+tStart: Int,
+comments: List<CommentSpan>,
+cStart: Int
 ): (leadingCloses: Int, netChange: Int, normalized: String, nextT: Int, nextC: Int) {
     bodyLen := body.length();
     tLen := tokens.length();

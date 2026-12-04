@@ -759,17 +759,17 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
 
 /** Unified `0..N`-comptime-param `impl` lowering for one concrete `targetTy` (`0` params = empty `tpMap`/`cpMap`). */
 lowerImplForConcreteTarget := fn(
-    mod: mut lmir.LmirModule,
-    ctx: mut lowerTypes.LowerCtx,
-    sess: check.CheckSession,
-    m: ast.ModuleAst,
-    modPath: String,
-    declId: Int,
-    targetTy: Int,
-    targetName: String,
-    tpMap: Map<String, Int>,
-    cpMap: Map<String, Int>,
-    registerOnly: Bool,
+mod: mut lmir.LmirModule,
+ctx: mut lowerTypes.LowerCtx,
+sess: check.CheckSession,
+m: ast.ModuleAst,
+modPath: String,
+declId: Int,
+targetTy: Int,
+targetName: String,
+tpMap: Map<String, Int>,
+cpMap: Map<String, Int>,
+registerOnly: Bool,
 ): Unit {
     d := m.decls[declId];
     if d.kind =!= .Impl or d.typeId < 0 or d.initExprId < 0 or targetTy < 0 { return; }
@@ -1558,7 +1558,6 @@ pub instantiateGenericTypeMember := fn(mod: mut lmir.LmirModule, ctx: mut lowerT
     specFnName
 };
 
-
 isConstGlobalInitExpr := fn(m: lmir.LmirModule, exprId: Int): Bool {
     if exprId < 0 or exprId >= m.exprs.length() { return false; }
     k := m.exprs[exprId].kind;
@@ -1569,8 +1568,8 @@ ensureProcEnvResTypeId := fn(mod: mut lmir.LmirModule): Int {
     peKey := "$Tup#found:1;value:4;";
     if mod.typeIdxByKey.has(peKey) { return mod.typeIdxByKey[peKey]; }
     mut flds: List<lmir.LmirField> = [
-        lmir.LmirField { name = "found", typeId = 1, byteOffset = 0, bitOffset = 0 },
-        lmir.LmirField { name = "value", typeId = 4, byteOffset = 8, bitOffset = 64 }
+    lmir.LmirField { name = "found", typeId = 1, byteOffset = 0, bitOffset = 0 },
+    lmir.LmirField { name = "value", typeId = 4, byteOffset = 8, bitOffset = 64 }
     ];
     fSpan := lmir.pushFields(mut mod, flds);
     lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$ProcEnvRes", bitSize = 192, byteSize = 24, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0 }, peKey)
@@ -1580,9 +1579,9 @@ ensureFsPathResTypeId := fn(mod: mut lmir.LmirModule): Int {
     rtKey := "$Tup#ok:1;path:4;error:4;";
     if mod.typeIdxByKey.has(rtKey) { return mod.typeIdxByKey[rtKey]; }
     mut flds: List<lmir.LmirField> = [
-        lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
-        lmir.LmirField { name = "path", typeId = 4, byteOffset = 8, bitOffset = 64 },
-        lmir.LmirField { name = "error", typeId = 4, byteOffset = 24, bitOffset = 192 }
+    lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
+    lmir.LmirField { name = "path", typeId = 4, byteOffset = 8, bitOffset = 64 },
+    lmir.LmirField { name = "error", typeId = 4, byteOffset = 24, bitOffset = 192 }
     ];
     fSpan := lmir.pushFields(mut mod, flds);
     lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$FsPathRes", bitSize = 320, byteSize = 40, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0 }, rtKey)
@@ -1592,9 +1591,9 @@ ensureFsReadTextResTypeId := fn(mod: mut lmir.LmirModule): Int {
     rtKey := "$Tup#ok:1;text:4;error:4;";
     if mod.typeIdxByKey.has(rtKey) { return mod.typeIdxByKey[rtKey]; }
     mut flds: List<lmir.LmirField> = [
-        lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
-        lmir.LmirField { name = "text", typeId = 4, byteOffset = 8, bitOffset = 64 },
-        lmir.LmirField { name = "error", typeId = 4, byteOffset = 24, bitOffset = 192 }
+    lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
+    lmir.LmirField { name = "text", typeId = 4, byteOffset = 8, bitOffset = 64 },
+    lmir.LmirField { name = "error", typeId = 4, byteOffset = 24, bitOffset = 192 }
     ];
     fSpan := lmir.pushFields(mut mod, flds);
     lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$FsReadTextRes", bitSize = 320, byteSize = 40, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0 }, rtKey)
@@ -2548,8 +2547,8 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         isEntry := mp == normEntryPass1;
         includeModAll := sess.virtualParentModPath.has(mp) or mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("core/diag.lt") or mp.endsWith("core/time.lt") or mp.endsWith("core/path.lt") or mp.endsWith("core/text-builder.lt") or mp.endsWith("core/coro.lt") or mp.endsWith("core/cancel.lt") or mp.endsWith("core/machine.lt") or mp.endsWith("core/executor.lt") or mp.endsWith("core/state.lt") or mp.endsWith("core/channel.lt") or mp.endsWith("core/sync.lt") or mp.endsWith("core/task.lt") or mp.endsWith("core/flow.lt") or mp.endsWith("core/host-io.lt") or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.endsWith("math/geom.lt") or mp.endsWith("math/matrix.lt") or mp.endsWith("math/transform.lt") or mp.endsWith("math/vector.lt") or mp.endsWith("math/scalar.lt");
         isDemandedCodecMod := (mp.endsWith("data/toml.lt") and ((m.pubIndex.has("TomlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["TomlEncoder"].toText())) or (m.pubIndex.has("TomlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["TomlDecoder"].toText()))))
-            or (mp.endsWith("data/yaml.lt") and ((m.pubIndex.has("YamlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlEncoder"].toText())) or (m.pubIndex.has("YamlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlDecoder"].toText()))))
-            or (mp.endsWith("data/xml.lt") and ((m.pubIndex.has("XmlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlEncoder"].toText())) or (m.pubIndex.has("XmlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlDecoder"].toText()))));
+        or (mp.endsWith("data/yaml.lt") and ((m.pubIndex.has("YamlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlEncoder"].toText())) or (m.pubIndex.has("YamlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlDecoder"].toText()))))
+        or (mp.endsWith("data/xml.lt") and ((m.pubIndex.has("XmlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlEncoder"].toText())) or (m.pubIndex.has("XmlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlDecoder"].toText()))));
         mut modFnCounts: Map<String, Int> = [];
         loop m.topDecls as dIdC {
             dc := m.decls[dIdC];
@@ -2571,13 +2570,14 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             d := m.decls[dId];
             if mp.endsWith("core/crypto.lt") and not isCryptoAllowedDecl(d.name) { continue; }
             isErrorCoreFn := mp.endsWith("type/error.lt") and ((d.kind == .TypeMember and d.ownerType == "Error") or d.kind == .Impl);
+            isIntCoreFn := mp.endsWith("type/int.lt") and d.kind == .TypeMember and d.ownerType == "SignedInt64";
             isCryptoPureFn := mp.endsWith("core/crypto.lt") and isCryptoAllowedDecl(d.name) and d.kind == .Fn;
             isImportedImpl := (d.kind == .Impl and not mp.contains("/type/") and d.typeId >= 0 and m.pubIndex.has(m.types[d.typeId].name) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[m.types[d.typeId].name].toText())) or (mp.endsWith("data/serializable.lt") and d.name == "docEncAttach" and m.pubIndex.has("DataDocEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["DataDocEncoder"].toText())) or (isDemandedCodecMod and d.kind == .Fn and d.name =!= "toToml" and d.name =!= "toYaml" and d.name =!= "toXml");
             extDAttr := lowerTypes.hasAttrName(m, d, ast.ATTR_EXTERN);
             isLiteHostDecl := extDAttr.found and extDAttr.argStr1 == "lite_host" and extDAttr.argStr2 =!= "";
             if isIoLiteHostOnly and not isLiteHostDecl { continue; }
             isExternOrIntrDecl := (extDAttr.found and not isLiteHostDecl) or lowerTypes.hasAttrName(m, d, ast.ATTR_INTRINSIC).found;
-            if not isEntry and (isExternOrIntrDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isCryptoPureFn and not isImportedImpl and not isLiteHostDecl)) { continue; }
+            if not isEntry and (isExternOrIntrDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isIntCoreFn and not isCryptoPureFn and not isImportedImpl and not isLiteHostDecl)) { continue; }
             if d.kind == .Fn or d.kind == .TypeMember {
                 if d.initExprId >= 0 and m.exprs[d.initExprId].kind =!= .FnLit and m.exprs[d.initExprId].kind =!= .Lambda { continue; }
                 if d.kind == .Fn and d.ownerType == "" and lowerTypes.declHasTypeParams(m, d) and d.name =!= "" {
@@ -2709,19 +2709,20 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         isEntry := mp == normEntryPass1;
         includeModAll := sess.virtualParentModPath.has(mp) or mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("core/diag.lt") or mp.endsWith("core/time.lt") or mp.endsWith("core/path.lt") or mp.endsWith("core/text-builder.lt") or mp.endsWith("core/coro.lt") or mp.endsWith("core/cancel.lt") or mp.endsWith("core/machine.lt") or mp.endsWith("core/executor.lt") or mp.endsWith("core/state.lt") or mp.endsWith("core/channel.lt") or mp.endsWith("core/sync.lt") or mp.endsWith("core/task.lt") or mp.endsWith("core/flow.lt") or mp.endsWith("core/host-io.lt") or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.endsWith("math/geom.lt") or mp.endsWith("math/matrix.lt") or mp.endsWith("math/transform.lt") or mp.endsWith("math/vector.lt") or mp.endsWith("math/scalar.lt");
         isDemandedCodecMod := (mp.endsWith("data/toml.lt") and ((m.pubIndex.has("TomlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["TomlEncoder"].toText())) or (m.pubIndex.has("TomlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["TomlDecoder"].toText()))))
-            or (mp.endsWith("data/yaml.lt") and ((m.pubIndex.has("YamlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlEncoder"].toText())) or (m.pubIndex.has("YamlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlDecoder"].toText()))))
-            or (mp.endsWith("data/xml.lt") and ((m.pubIndex.has("XmlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlEncoder"].toText())) or (m.pubIndex.has("XmlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlDecoder"].toText()))));
+        or (mp.endsWith("data/yaml.lt") and ((m.pubIndex.has("YamlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlEncoder"].toText())) or (m.pubIndex.has("YamlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlDecoder"].toText()))))
+        or (mp.endsWith("data/xml.lt") and ((m.pubIndex.has("XmlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlEncoder"].toText())) or (m.pubIndex.has("XmlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlDecoder"].toText()))));
         loop m.topDecls as dId {
             d := m.decls[dId];
             if mp.endsWith("core/crypto.lt") and not isCryptoAllowedDecl(d.name) { continue; }
             isErrorCoreFn := mp.endsWith("type/error.lt") and ((d.kind == .TypeMember and d.ownerType == "Error") or d.kind == .Impl);
+            isIntCoreFn := mp.endsWith("type/int.lt") and d.kind == .TypeMember and d.ownerType == "SignedInt64";
             isCryptoPureFn := mp.endsWith("core/crypto.lt") and isCryptoAllowedDecl(d.name) and d.kind == .Fn;
             isImportedImpl := (d.kind == .Impl and not mp.contains("/type/") and d.typeId >= 0 and m.pubIndex.has(m.types[d.typeId].name) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[m.types[d.typeId].name].toText())) or (mp.endsWith("data/serializable.lt") and d.name == "docEncAttach" and m.pubIndex.has("DataDocEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["DataDocEncoder"].toText())) or (isDemandedCodecMod and d.kind == .Fn and d.name =!= "toToml" and d.name =!= "toYaml" and d.name =!= "toXml");
             extD2Attr := lowerTypes.hasAttrName(m, d, ast.ATTR_EXTERN);
             isLiteHostDecl2 := extD2Attr.found and extD2Attr.argStr1 == "lite_host" and extD2Attr.argStr2 =!= "";
             if isIoLiteHostOnly and not isLiteHostDecl2 { continue; }
             isExternOrIntrDecl := (extD2Attr.found and not isLiteHostDecl2) or lowerTypes.hasAttrName(m, d, ast.ATTR_INTRINSIC).found;
-            if not isEntry and (isExternOrIntrDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isCryptoPureFn and not isImportedImpl and not isLiteHostDecl2)) {
+            if not isEntry and (isExternOrIntrDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isIntCoreFn and not isCryptoPureFn and not isImportedImpl and not isLiteHostDecl2)) {
                 continue;
             }
             if d.kind == .Property {

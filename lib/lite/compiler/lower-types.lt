@@ -336,11 +336,11 @@ pub lookupModParamConstWithParents := fn(ctx: LowerCtx, modPath: String, nm: Str
         k := cur + "#" + nm;
         if ctx.modParamConstKind.has(k) {
             return (
-                found = true,
-                kind = ctx.modParamConstKind[k],
-                intVal = ctx.modParamConstInt.getOr(k, 0),
-                strVal = ctx.modParamConstStr.getOr(k, ""),
-                typeId = ctx.modParamConstTyId.getOr(k, 2)
+            found = true,
+            kind = ctx.modParamConstKind[k],
+            intVal = ctx.modParamConstInt.getOr(k, 0),
+            strVal = ctx.modParamConstStr.getOr(k, ""),
+            typeId = ctx.modParamConstTyId.getOr(k, 2)
             );
         }
         if not ctx.virtualParentModPath.has(cur) { break; }
@@ -960,13 +960,13 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
 
 /** Matches a generic `impl<T...> Target<...>` target type node against concrete specialization args `(argVals, argIsConst)`. */
 pub matchGenericImplTargetArgs := fn(
-    mod: lmir.LmirModule,
-    ctx: LowerCtx,
-    implMod: ast.ModuleAst,
-    implModPath: String,
-    implDecl: ast.DeclNode,
-    argVals: List<Int>,
-    argIsConst: List<Int>,
+mod: lmir.LmirModule,
+ctx: LowerCtx,
+implMod: ast.ModuleAst,
+implModPath: String,
+implDecl: ast.DeclNode,
+argVals: List<Int>,
+argIsConst: List<Int>,
 ): (ok: Bool, tpMap: Map<String, Int>, cpMap: Map<String, Int>) {
     mut tryTP: Map<String, Int> = [];
     mut tryCP: Map<String, Int> = [];
@@ -1854,13 +1854,13 @@ pub emitPrimitiveCompare := fn(mod: mut lmir.LmirModule, lhs: Int, rawOp: String
 };
 
 pub emitPrimitiveCompareOrdered := fn(
-    mod: mut lmir.LmirModule,
-    ctx: mut LowerCtx,
-    depth: Int,
-    lhs: Int,
-    rawOp: String,
-    rhs: Int,
-    outStmts: mut List<lmir.LmirStmt>,
+mod: mut lmir.LmirModule,
+ctx: mut LowerCtx,
+depth: Int,
+lhs: Int,
+rawOp: String,
+rhs: Int,
+outStmts: mut List<lmir.LmirStmt>,
 ): Int {
     op := normalizeLowerCmpOp(rawOp);
     lTy := mod.exprs[lhs].typeId;
@@ -2009,7 +2009,7 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
     fnName := "__lt_drop_ty_" + tyId.toText();
     if mod.fnIdxByName.has(fnName) { return fnName; }
     mut fnLocs: List<lmir.LmirLocal> = [
-        lmir.LmirLocal { name = "self", typeId = tyId, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+    lmir.LmirLocal { name = "self", typeId = tyId, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
     ];
     mut dStmts: List<lmir.LmirStmt> = [];
     if hasSelfDrop {
@@ -2456,10 +2456,10 @@ pub lowerEnumToName := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumExpr:
         bodyBlk := buildEnumNameTreeBlock(mut mod, names, 0, names.length() - 1);
         pSpan := lmir.pushChildren(mut mod, [2]);
         lSpan := lmir.pushLocals(mut mod, [
-            lmir.LmirLocal {
-                name = "tag", typeId = 2, isMut = false,
-                hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true
-            }
+        lmir.LmirLocal {
+            name = "tag", typeId = 2, isMut = false,
+            hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true
+        }
         ]);
         _fid := lmir.pushFn(mut mod, lmir.LmirFn {
             name = fnName, fnTypeId = -1, retTypeId = 4,
@@ -3687,9 +3687,9 @@ pub mkHostOkTextErrTuple := fn(mod: mut lmir.LmirModule, okExpr: Int, txtFnNm: S
     var rtTy := if mod.typeIdxByKey.has(rtKey) { mod.typeIdxByKey[rtKey] } else { -1 };
     if rtTy < 0 {
         mut flds: List<lmir.LmirField> = [
-            lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
-            lmir.LmirField { name = "text", typeId = 4, byteOffset = 8, bitOffset = 64 },
-            lmir.LmirField { name = "error", typeId = 4, byteOffset = 24, bitOffset = 192 }
+        lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
+        lmir.LmirField { name = "text", typeId = 4, byteOffset = 8, bitOffset = 64 },
+        lmir.LmirField { name = "error", typeId = 4, byteOffset = 24, bitOffset = 192 }
         ];
         fSpan := lmir.pushFields(mut mod, flds);
         rtTy = lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$FsReadTextRes", bitSize = 320, byteSize = 40, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0 }, rtKey);
@@ -3705,8 +3705,8 @@ pub mkHostOkErrTuple := fn(mod: mut lmir.LmirModule, okExpr: Int, errExpr: Int):
     var okTy := if mod.typeIdxByKey.has(okKey) { mod.typeIdxByKey[okKey] } else { -1 };
     if okTy < 0 {
         mut flds: List<lmir.LmirField> = [
-            lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
-            lmir.LmirField { name = "error", typeId = 4, byteOffset = 8, bitOffset = 64 }
+        lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
+        lmir.LmirField { name = "error", typeId = 4, byteOffset = 8, bitOffset = 64 }
         ];
         fSpan := lmir.pushFields(mut mod, flds);
         okTy = lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$OkErrRes", bitSize = 192, byteSize = 24, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0 }, okKey);
@@ -3722,9 +3722,9 @@ pub mkHostOkPathErrTuple := fn(mod: mut lmir.LmirModule, okExpr: Int, txtExpr: I
     var rtTy := if mod.typeIdxByKey.has(rtKey) { mod.typeIdxByKey[rtKey] } else { -1 };
     if rtTy < 0 {
         mut flds: List<lmir.LmirField> = [
-            lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
-            lmir.LmirField { name = "path", typeId = 4, byteOffset = 8, bitOffset = 64 },
-            lmir.LmirField { name = "error", typeId = 4, byteOffset = 24, bitOffset = 192 }
+        lmir.LmirField { name = "ok", typeId = 1, byteOffset = 0, bitOffset = 0 },
+        lmir.LmirField { name = "path", typeId = 4, byteOffset = 8, bitOffset = 64 },
+        lmir.LmirField { name = "error", typeId = 4, byteOffset = 24, bitOffset = 192 }
         ];
         fSpan := lmir.pushFields(mut mod, flds);
         rtTy = lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$FsPathRes", bitSize = 320, byteSize = 40, byteAlign = 8, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0 }, rtKey);
@@ -3872,11 +3872,11 @@ pub ensureStrDebugFn := fn(mod: mut lmir.LmirModule): String {
 
     bodyBlk := lmir.pushBlock(mut mod, [dsOut, dsN, dsI, dsCh, lpS, retS], -1);
     mut fLocs: List<lmir.LmirLocal> = [
-        lmir.LmirLocal { name = "s", typeId = 4, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
-        lmir.LmirLocal { name = "out", typeId = 4, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
-        lmir.LmirLocal { name = "n", typeId = 2, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
-        lmir.LmirLocal { name = "i", typeId = 2, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
-        lmir.LmirLocal { name = "ch", typeId = 4, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+    lmir.LmirLocal { name = "s", typeId = 4, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
+    lmir.LmirLocal { name = "out", typeId = 4, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
+    lmir.LmirLocal { name = "n", typeId = 2, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
+    lmir.LmirLocal { name = "i", typeId = 2, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
+    lmir.LmirLocal { name = "ch", typeId = 4, isMut = true, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
     ];
     lSpan := lmir.pushLocals(mut mod, fLocs);
     pSpan := lmir.pushChildren(mut mod, [4]);
@@ -4140,14 +4140,13 @@ pub stmtsEndWithTerm := fn(mod: lmir.LmirModule, stmts: List<lmir.LmirStmt>): Bo
     stmtEndsWithTerm(mod, stmts[stmts.length() - 1], 0)
 };
 
-
 pub lowerTypeNodeFromBits := fn(mod: mut lmir.LmirModule, kind: lmir.LmirTypeKind, nm: String, bits: Int): Int {
     bytes := (bits + 7) / 8;
     aln := if bytes > 8 { 8 } else { nextPow2(bytes) };
     kKey := if kind == .UnsignedBits { "UnsignedBits<" + bits.toText() + ">" }
-        else if kind == .SignedBits { "SignedBits<" + bits.toText() + ">" }
-        else if kind == .FloatBits { "FloatBits<" + bits.toText() + ">" }
-        else { nm };
+    else if kind == .SignedBits { "SignedBits<" + bits.toText() + ">" }
+    else if kind == .FloatBits { "FloatBits<" + bits.toText() + ">" }
+    else { nm };
     lmir.pushType(mut mod, lmir.LmirType {
         kind = kind, name = nm, bitSize = bits, byteSize = bytes, byteAlign = aln,
         isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0,
@@ -4155,7 +4154,6 @@ pub lowerTypeNodeFromBits := fn(mod: mut lmir.LmirModule, kind: lmir.LmirTypeKin
         arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0
     }, kKey)
 };
-
 
 pub parseCommaInts := fn(s: String): List<Int> {
     mut out: List<Int> = [];
@@ -4217,7 +4215,7 @@ mayHaveSideEffectOrPanicRec := fn(mod: lmir.LmirModule, exprId: Int, depth: Int)
         .IntrinsicCall {
             op := e.intrinsicOp;
             if op == .SignedIntDiv or op == .UnsignedIntDiv or op == .SignedIntRem or op == .UnsignedIntRem or
-               op == .Trap or op == .PtrLoad or op == .PtrStore or op == .MemCopy or op == .MemMove or op == .MemZero {
+            op == .Trap or op == .PtrLoad or op == .PtrStore or op == .MemCopy or op == .MemMove or op == .MemZero {
                 return true;
             }
             var i := 0;
@@ -4268,6 +4266,7 @@ pub hoistAnfTemp := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, exprId: Int,
     if exprId < 0 or exprId >= mod.exprs.length() { return exprId; }
     if isConstantLmirExpr(mod, exprId) { return exprId; }
     e := mod.exprs[exprId];
+    if e.kind == .ArrayInit and e.argCount == 0 { return exprId; }
     eTy := e.typeId;
     if eTy <= 0 or eTy >= mod.types.length() { return exprId; }
     if e.kind == .LocalGet {
@@ -4303,5 +4302,3 @@ pub hoistAnfExprList := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, exprs: m
         i += 1;
     }
 };
-
-

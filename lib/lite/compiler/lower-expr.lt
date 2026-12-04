@@ -1792,8 +1792,8 @@ lowerLoopExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                         recAln := if kAln > vAln { kAln } else { vAln };
                         totB := lowerTypes.alignUp(vOff + vSz, if recAln > 1 { recAln } else { 1 });
                         mut meFlds: List<lmir.LmirField> = [
-                            lmir.LmirField { name = "key", typeId = mapKTy, byteOffset = 0, bitOffset = 0 },
-                            lmir.LmirField { name = "value", typeId = mapValTy, byteOffset = vOff, bitOffset = vOff * 8 }
+                        lmir.LmirField { name = "key", typeId = mapKTy, byteOffset = 0, bitOffset = 0 },
+                        lmir.LmirField { name = "value", typeId = mapValTy, byteOffset = vOff, bitOffset = vOff * 8 }
                         ];
                         meSp := lmir.pushFields(mut mod, meFlds);
                         meTy = lmir.pushType(mut mod, lmir.LmirType { kind = .Tuple, name = "$MapEntry_" + mapKTy.toText() + "_" + mapValTy.toText(), bitSize = totB * 8, byteSize = totB, byteAlign = recAln, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = meSp.start, fieldCount = meSp.count, paramStart = 0, paramCount = 0 }, meKey);
@@ -1917,7 +1917,9 @@ lowerLoopExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         if hasLoopVal {
             var resE := -1;
             if thenBlkId >= 0 {
+                ctx.curLoopTag = myLoopTag;
                 resE = lowerExpr(mut mod, mut ctx, sess, m, modPath, thenBlkId, mut outStmts, depth);
+                ctx.curLoopTag = "";
             } else {
                 mut lgV := lmir.makeExpr(.LocalGet, ctx.curLoopValTy); lgV.strVal = lValNm;
                 resE = lmir.pushExpr(mut mod, lgV);
@@ -2014,7 +2016,9 @@ lowerLoopExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
     if hasLoopVal {
         var resE := -1;
         if thenBlkId >= 0 {
+            ctx.curLoopTag = myLoopTag;
             resE = lowerExpr(mut mod, mut ctx, sess, m, modPath, thenBlkId, mut outStmts, depth);
+            ctx.curLoopTag = "";
         } else {
             mut lgV := lmir.makeExpr(.LocalGet, ctx.curLoopValTy); lgV.strVal = lValNm;
             resE = lmir.pushExpr(mut mod, lgV);
@@ -4151,4 +4155,3 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
     };
     lmir.pushExpr(mut mod, lmir.makeExpr(.UnitConst, 0))
 };
-

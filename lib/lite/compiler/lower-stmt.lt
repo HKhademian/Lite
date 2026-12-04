@@ -273,9 +273,9 @@ pub emitSurfacePollFrameInput := fn(mod: mut lmir.LmirModule, ctx: lowerTypes.Lo
 pub ensureSurfaceStepFn := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, cbTy: Int): Unit {
     if mod.fnIdxByName.has("$__lite_surf_step") { return; }
     mut stepLocs: List<lmir.LmirLocal> = [
-        lmir.LmirLocal { name = "$ss_h", typeId = 2, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
-        lmir.LmirLocal { name = "$ss_cb", typeId = cbTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
-        lmir.LmirLocal { name = "$ss_cont", typeId = 1, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+    lmir.LmirLocal { name = "$ss_h", typeId = 2, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
+    lmir.LmirLocal { name = "$ss_cb", typeId = cbTy, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true },
+    lmir.LmirLocal { name = "$ss_cont", typeId = 1, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
     ];
     mut stmts: List<lmir.LmirStmt> = [];
     mut lgH := lmir.makeExpr(.LocalGet, 2); lgH.strVal = "$ss_h"; hRef := lmir.pushExpr(mut mod, lgH);
@@ -919,7 +919,24 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                         mut fgB := lmir.makeExpr(.FieldGet, bufTy); fgB.lhsId = sRef; fgB.strVal = "buf";
                         mut fgSt := lmir.makeExpr(.FieldGet, 2); fgSt.lhsId = sRef; fgSt.strVal = "start";
                         addIcId := lmir.makeIntrinsicCall(mut mod, .IntAddWrap, 2, [lmir.pushExpr(mut mod, fgSt), iRef]);
-                        sCall := lowerTypes.mkHostCall(mut mod, "$host_" + pfx + "_set_inplace", pfx + "_set_inplace", [bufTy, 2, elTy], 0, [lmir.pushExpr(mut mod, fgB), addIcId, rhsE]);
+                        var vSlExpr := rhsE;
+                        if s.kind == .CompoundAssign and s.op.length() >= 2 {
+                            opName := s.op.slice(0, s.op.length() - 1);
+                            mut lgS2 := lmir.makeExpr(.LocalGet, rTy); lgS2.strVal = slNm;
+                            mut fgB2 := lmir.makeExpr(.FieldGet, bufTy); fgB2.lhsId = lmir.pushExpr(mut mod, lgS2); fgB2.strVal = "buf";
+                            oldSlV := lowerTypes.mkHostCall(mut mod, "$host_" + pfx + "_get", pfx + "_get", [bufTy, 2], elTy, [lmir.pushExpr(mut mod, fgB2), addIcId]);
+                            if opName == "+" and (elTy == 4 or (elTy >= 0 and elTy < mod.types.length() and mod.types[elTy].kind == .String)) {
+                                vSlExpr = lowerTypes.mkHostCall(mut mod, "$host_str_concat", "str_concat", [4, 4], 4, [oldSlV, rhsE]);
+                            } else {
+                                isFltS := elTy >= 0 and elTy < mod.types.length() and mod.types[elTy].kind == .FloatBits;
+                                isUnsS := elTy >= 0 and elTy < mod.types.length() and mod.types[elTy].kind == .UnsignedBits;
+                                intrOp := lowerTypes.primitiveIntrinsicForBinary(opName, isFltS, isUnsS);
+                                if intrOp =!= lmir.LmirIntrinsicOp.None {
+                                    vSlExpr = lmir.makeIntrinsicCall(mut mod, intrOp, elTy, [oldSlV, rhsE]);
+                                }
+                            }
+                        }
+                        sCall := lowerTypes.mkHostCall(mut mod, "$host_" + pfx + "_set_inplace", pfx + "_set_inplace", [bufTy, 2, elTy], 0, [lmir.pushExpr(mut mod, fgB), addIcId, vSlExpr]);
                         mut es := lmir.makeStmt(.ExprEval); es.exprId = sCall; mut outStmts.pushBack(es);
                     } else if rKind == .Array and mod.types[rTy].fieldCount > 0 {
                         aTd := mod.types[rTy];

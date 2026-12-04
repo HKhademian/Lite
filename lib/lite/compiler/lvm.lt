@@ -872,7 +872,6 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
     }
 };
 
-
 /** Convenience 1-call `LMIR -> LVM` evaluator (for `comptime` and REPL evaluation). */
 pub evalLmir := fn(m: lmir.LmirModule, entryFn: String, args: List<LvmVal>): LvmRunResult {
     prog := compileLmirToLvm(m);

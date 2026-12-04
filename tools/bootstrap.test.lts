@@ -82,16 +82,11 @@ missingCc := runBin("lite", ["bootstrap", "verify", "--cc"]);
 test.checkInt("missing --cc value status", 2, missingCc.status);
 test.check("missing --cc value stderr", missingCc.stderr.contains("missing compiler path after --cc"));
 
-/* 4. tools/src/bootstrap.lts compiles cleanly on both TS and C11 compilers */
+/* 4. tools/src/bootstrap.lts compiles cleanly on v2 C11 compiler */
 srcFile := path.join(root, "tools/src/bootstrap.lts");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
-test.check("select ts compiler: " + selTs.error, selTs.ok);
-tsRes := compilerTest.compileFile(selTs.path, root, [srcFile]);
-test.checkInt("compile bootstrap.lts to ts: " + tsRes.stderr, 0, tsRes.status);
-
 selC := compilerBuild.selectCompilerPath(root, "c");
 test.check("select c compiler: " + selC.error, selC.ok);
-cRes := compilerTest.compileFile(selC.path, root, [srcFile]);
+cRes := compilerTest.compileFile(selC.path, root, ["--emit=c", "--project", root, "--stdlib", path.join(root, "lib"), srcFile]);
 test.checkInt("compile bootstrap.lts to c: " + cRes.stderr, 0, cRes.status);
 
 test.done("bootstrap");

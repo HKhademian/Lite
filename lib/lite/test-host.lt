@@ -1,6 +1,8 @@
 /* Public v2 test-host helpers (`lite/test-host`) so test suites compile and run across C11, Direct `.wasm`, and LiteVM without relative `../../tools/` imports. */
 
+crypto := import "core/crypto";
 fs := import "core/file";
+json := import "data/json";
 path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
@@ -257,19 +259,19 @@ pub compileCheckRunWasm := fn(rootDir: String, source: String, logicalName: Stri
     runnerPath := path.join(workDir, "run.mjs");
     _w1 := fs.writeBytes(wasmPath, wRes.bytes);
     _w2 := fs.writeText(runnerPath, [
-        "import fs from 'node:fs';",
-        "import path from 'node:path';",
-        "import { pathToFileURL } from 'node:url';",
-        "const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
-        "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
-        "fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
-        "const rt = await import(pathToFileURL(rtOutPath).href);",
-        "const bytes = fs.readFileSync(wasmPath);",
-        "if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
-        "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
-        "if (!res.ok) { console.error(res.error); process.exit(1); }",
-        "process.stdout.write(res.stdout);",
-        ""
+    "import fs from 'node:fs';",
+    "import path from 'node:path';",
+    "import { pathToFileURL } from 'node:url';",
+    "const [rootDir, wasmPath, rtOutPath] = process.argv.slice(2);",
+    "const { wasmRuntimeJs } = await import(pathToFileURL(path.join(rootDir, 'site/wasm-runtime.ts')).href);",
+    "fs.writeFileSync(rtOutPath, wasmRuntimeJs, 'utf8');",
+    "const rt = await import(pathToFileURL(rtOutPath).href);",
+    "const bytes = fs.readFileSync(wasmPath);",
+    "if (!rt.validateWasm(bytes)) { console.error('invalid wasm'); process.exit(1); }",
+    "const res = await rt.runDirectWasm(bytes, { entry: '_start', stdin: '' });",
+    "if (!res.ok) { console.error(res.error); process.exit(1); }",
+    "process.stdout.write(res.stdout);",
+    ""
     ].join("\n"));
     outPath := path.join(workDir, "out");
     errPath := path.join(workDir, "err");
@@ -407,4 +409,178 @@ pub assertCompileErrorNamed := fn(rootDir: String, compilerPath: String, label: 
 /** Compiles `source` with v2 `compilerPath` expecting exit status 2, empty stdout, and exact stderr. */
 pub assertCompileError := fn(rootDir: String, compilerPath: String, label: String, source: String, expectedErr: String): Unit {
     assertCompileErrorNamed(rootDir, compilerPath, label, source, "", expectedErr);
+};
+
+/** Prepared C11-compiled phase driver executable inside `workDir`. */
+pub TestDriver := record {
+    workDir: String;
+    exePath: String;
+};
+
+/** Compiles `relSourcePath` once with v2 `compilerPath` to a strict C11 binary inside a temporary directory. */
+pub prepareDriver := fn(rootDir: String, compilerPath: String, relSourcePath: String): TestDriver {
+    tmpRes := fs.makeTempDir("lite-driver-");
+    test.check("prepareDriver makeTempDir: " + tmpRes.error, tmpRes.ok);
+    workDir := tmpRes.path;
+
+    cPath := path.join(workDir, "driver.c");
+    compErr := path.join(workDir, "compile.stderr");
+    comp := proc.runBytes(
+    compilerPath,
+    ["--emit=c", "--project", rootDir, "--stdlib", path.join(rootDir, "lib"), path.join(rootDir, relSourcePath)],
+    rootDir,
+    emptyEnv(),
+    60000,
+    emptyBytes(),
+    cPath,
+    compErr
+    );
+    test.check("prepareDriver compiler error: " + comp.error, comp.error == "");
+    test.checkInt("prepareDriver compile " + relSourcePath + ": " + fs.readText(compErr).text, 0, comp.status);
+    test.checkText("prepareDriver stderr " + relSourcePath, "", fs.readText(compErr).text);
+
+    exePath := path.join(workDir, "driver");
+    ccOut := path.join(workDir, "cc.stdout");
+    ccErr := path.join(workDir, "cc.stderr");
+    ccRes := proc.runBytes(defaultCc(), ["-std=c11", "-Wall", "-Wextra", "-Werror", cPath, "-o", exePath], workDir, emptyEnv(), 30000, emptyBytes(), ccOut, ccErr);
+    test.check("prepareDriver cc error: " + ccRes.error, ccRes.error == "");
+    test.checkInt("prepareDriver cc " + relSourcePath + ": " + fs.readText(ccErr).text, 0, ccRes.status);
+
+    TestDriver { workDir = workDir, exePath = exePath }
+};
+
+/** Removes temporary files allocated for `driver`. */
+pub disposeDriver := fn(driver: TestDriver): Unit {
+    _rm := fs.remove(driver.workDir);
+};
+
+/** Runs `driver` with `stdinText`. */
+pub runDriver := fn(driver: TestDriver, stdinText: String): RunOutput {
+    outPath := path.join(driver.workDir, "run.stdout");
+    errPath := path.join(driver.workDir, "run.stderr");
+    ran := proc.runBytes(driver.exePath, emptyEnv(), driver.workDir, emptyEnv(), 30000, stdinText.utf8Encode(), outPath, errPath);
+    test.check("runDriver process error: " + ran.error, ran.error == "");
+    outRes := fs.readText(outPath);
+    errRes := fs.readText(errPath);
+    test.check("runDriver stdout decode: " + outRes.error, outRes.ok);
+    test.check("runDriver stderr decode: " + errRes.error, errRes.ok);
+    RunOutput { status = ran.status, stdout = outRes.text, stderr = errRes.text }
+};
+
+/** Runs `driver` on `stdinText` and asserts exact exit status, stdout, and stderr. */
+pub assertDriver := fn(driver: TestDriver, label: String, stdinText: String, expectedStatus: Int, expectedStdout: String, expectedStderr: String): Unit {
+    res := runDriver(driver, stdinText);
+    test.checkInt(label + " status", expectedStatus, res.status);
+    test.checkText(label + " stdout", expectedStdout, res.stdout);
+    test.checkText(label + " stderr", expectedStderr, res.stderr);
+};
+
+/** Reads `lib/tests/compiler/contracts/process.json` for recorded phase-driver expectations. */
+pub readProcessContracts := fn(rootDir: String): String {
+    readRes := fs.readText(path.join(rootDir, "lib/tests/compiler/contracts/process.json"));
+    test.check("read process.json: " + readRes.error, readRes.ok);
+    readRes.text
+};
+
+/** Looks up a recorded `(status, stdout, stderr)` case in `process.json`. */
+pub lookupProcessContract := fn(contractsJson: String, sourceText: String, logicalName: String, stdinText: String): (found: Bool, status: Int, stdout: String, stderr: String) {
+    srcHash := crypto.sha256Text(sourceText);
+    quotedHash := json.quoteString(srcHash);
+    needleLen := quotedHash.length();
+    stdinB64 := crypto.base64Encode(stdinText.utf8Encode());
+
+    casesField := json.findField(contractsJson, 0, "cases");
+    test.check("process.json cases field", casesField.found);
+    var searchPos := casesField.valuePos;
+    loop true {
+        hitPos := contractsJson.indexOf(quotedHash, searchPos);
+        if hitPos < 0 { break; }
+        searchPos = hitPos + needleLen;
+        var back := hitPos - 1;
+        loop back >= casesField.valuePos {
+            if contractsJson.at(back) == "{" {
+                sVal := json.readFieldString(contractsJson, back, "source");
+                if sVal.found {
+                    if sVal.ok and sVal.value == srcHash {
+                        inVal := json.readFieldString(contractsJson, back, "stdin");
+                        argsField := json.findField(contractsJson, back, "args");
+                        isEmptyArgs := argsField.found and json.arrayOffsets(contractsJson, argsField.valuePos).length() == 0;
+                        var nameMatched := false;
+                        if logicalName == "" {
+                            nameField := json.findField(contractsJson, back, "name");
+                            nameMatched = nameField.found and contractsJson.at(nameField.valuePos) == "n";
+                        } else {
+                            nameVal := json.readFieldString(contractsJson, back, "name");
+                            nameMatched = nameVal.found and nameVal.ok and nameVal.value == logicalName;
+                        }
+                        if inVal.found and inVal.ok and inVal.value == stdinB64 and nameMatched and isEmptyArgs {
+                            stVal := json.readFieldInt(contractsJson, back, "status");
+                            outVal := json.readFieldString(contractsJson, back, "stdout");
+                            errVal := json.readFieldString(contractsJson, back, "stderr");
+                            return (found = true, status = stVal.value, stdout = outVal.value, stderr = errVal.value);
+                        }
+                    }
+                    break;
+                }
+            }
+            back = back - 1;
+        }
+    }
+    (found = false, status = -1, stdout = "", stderr = "")
+};
+
+/** Looks up a recorded `(status, stdout, stderr)` case in `process.json` with empty logicalName. */
+pub findProcessContract := fn(contractsJson: String, sourceText: String, stdinText: String): (found: Bool, status: Int, stdout: String, stderr: String) {
+    lookupProcessContract(contractsJson, sourceText, "", stdinText)
+};
+
+/** Checks that `process.json` records exact `(status, stdout, stderr)` for `driverRelPath` + `stdinText`. */
+pub assertRecordedContract := fn(
+rootDir: String,
+contractsJson: String,
+driverRelPath: String,
+label: String,
+stdinText: String,
+expectedStatus: Int,
+expectedStdout: String,
+expectedStderr: String,
+checkStreams: Bool
+): (status: Int, stdout: String, stderr: String) {
+    srcRes := fs.readText(path.join(rootDir, driverRelPath));
+    test.check("read driver source " + driverRelPath, srcRes.ok);
+    rec := findProcessContract(contractsJson, srcRes.text, stdinText);
+    test.check("recorded contract found for " + label, rec.found);
+    test.checkInt(label + " contract status", expectedStatus, rec.status);
+    if checkStreams {
+        test.checkText(label + " contract stdout", expectedStdout, rec.stdout);
+        test.checkText(label + " contract stderr", expectedStderr, rec.stderr);
+    }
+    (status = rec.status, stdout = rec.stdout, stderr = rec.stderr)
+};
+
+/** Looks up the recorded contract in `process.json` asserting `expectedStatus`. */
+pub assertContractStatus := fn(contractsJson: String, label: String, sourceText: String, logicalName: String, stdinText: String, expectedStatus: Int): (status: Int, stdout: String, stderr: String) {
+    rec := lookupProcessContract(contractsJson, sourceText, logicalName, stdinText);
+    test.check("recorded contract found for " + label, rec.found);
+    test.checkInt(label + " contract status", expectedStatus, rec.status);
+    (status = rec.status, stdout = rec.stdout, stderr = rec.stderr)
+};
+
+/** Checks that `actual` matches the recorded contract in `process.json`. */
+pub assertRunMatchesNamedContract := fn(contractsJson: String, label: String, sourceText: String, logicalName: String, stdinText: String, expectedStatus: Int, actual: RunOutput): Unit {
+    rec := assertContractStatus(contractsJson, label, sourceText, logicalName, stdinText, expectedStatus);
+    test.checkInt(label + " run status", rec.status, actual.status);
+    test.checkText(label + " run stdout", rec.stdout, actual.stdout);
+    test.checkText(label + " run stderr", rec.stderr, actual.stderr);
+};
+
+/** Checks that `actual` matches the recorded contract in `process.json`. */
+pub assertRunMatchesContract := fn(contractsJson: String, label: String, sourceText: String, stdinText: String, expectedStatus: Int, actual: RunOutput): Unit {
+    assertRunMatchesNamedContract(contractsJson, label, sourceText, "", stdinText, expectedStatus, actual);
+};
+
+/** Asserts `driver` matches the recorded contract in `process.json`. */
+pub assertDriverMatchesContract := fn(rootDir: String, contractsJson: String, driverRelPath: String, driver: TestDriver, label: String, stdinText: String, expectedStatus: Int): Unit {
+    rec := assertRecordedContract(rootDir, contractsJson, driverRelPath, label, stdinText, expectedStatus, "", "", false);
+    assertDriver(driver, label, stdinText, rec.status, rec.stdout, rec.stderr);
 };

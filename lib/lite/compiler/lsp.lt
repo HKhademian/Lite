@@ -1057,8 +1057,8 @@ enrichProtectedHoverDoc := fn(tm: ast.ModuleAst, d: ast.DeclNode, baseDoc: Strin
 isHiddenInternalCompletionSym := fn(modPath: String, symName: String): Bool {
     if modPath.contains("/internal/") or modPath.startsWith("lib/internal/") { return true; }
     symName == "RawString" or symName == "RawArray" or symName == "RawSlice" or symName == "RawList"
-        or symName == "RawMap" or symName == "RawSet" or symName == "RawRc" or symName == "RawSoA"
-        or symName == "RawPtr" or symName == "RawUnit" or symName == "RawBool" or symName == "RawByte" or symName == "RawInt"
+    or symName == "RawMap" or symName == "RawSet" or symName == "RawRc" or symName == "RawSoA"
+    or symName == "RawPtr" or symName == "RawUnit" or symName == "RawBool" or symName == "RawByte" or symName == "RawInt"
 };
 
 /** Returns hover type signature and doc comment for symbol at `(line, column)`. */
@@ -1538,8 +1538,8 @@ pub renameAt := fn(sess: mut checker.CheckSession, filePath: String, sourceText:
             mut edits.pushBack(LspTextEdit {
                 file = dispFile,
                 span = lexer.makeSourceSpan(
-                    lexer.makeSourcePos(tk.offset, tk.line, tk.column),
-                    lexer.makeSourcePos(tk.endOffset, tk.line, tk.column + tk.rawText.length())
+                lexer.makeSourcePos(tk.offset, tk.line, tk.column),
+                lexer.makeSourcePos(tk.endOffset, tk.line, tk.column + tk.rawText.length())
                 ),
                 newText = newName
             });
@@ -1578,8 +1578,8 @@ spanForTokenRange := fn(m: ast.ModuleAst, startTokId: Int, endTokId: Int): lexer
     st := m.tokens[sIdx];
     et := m.tokens[eIdx];
     lexer.makeSourceSpan(
-        lexer.makeSourcePos(st.offset, st.line, st.column),
-        lexer.makeSourcePos(et.endOffset, et.line, et.column + et.rawText.length())
+    lexer.makeSourcePos(st.offset, st.line, st.column),
+    lexer.makeSourcePos(et.endOffset, et.line, et.column + et.rawText.length())
     )
 };
 
@@ -1800,25 +1800,25 @@ pub rewriteLiteUrisInMarkdown := fn(md: String, rootDir: String): String {
 
 pub definitionJson := fn(loc: LspLocation): String {
     json.encodeObject([
-        json.encodeField("found", json.encodeBool(loc.found)),
-        json.encodeField("name", json.quoteString(loc.name)),
-        json.encodeField("kind", json.quoteString(loc.kind)),
-        json.encodeField("detail", json.quoteString(loc.detail)),
-        json.encodeField("file", json.quoteString(loc.file)),
-        json.encodeField("line", json.encodeInt(loc.pos.line)),
-        json.encodeField("column", json.encodeInt(loc.pos.column))
+    json.encodeField("found", json.encodeBool(loc.found)),
+    json.encodeField("name", json.quoteString(loc.name)),
+    json.encodeField("kind", json.quoteString(loc.kind)),
+    json.encodeField("detail", json.quoteString(loc.detail)),
+    json.encodeField("file", json.quoteString(loc.file)),
+    json.encodeField("line", json.encodeInt(loc.pos.line)),
+    json.encodeField("column", json.encodeInt(loc.pos.column))
     ])
 };
 
 pub hoverJson := fn(h: LspHover): String {
     json.encodeObject([
-        json.encodeField("found", json.encodeBool(h.found)),
-        json.encodeField("symbol", json.quoteString(h.symbol)),
-        json.encodeField("typeText", json.quoteString(h.typeText)),
-        json.encodeField("doc", json.quoteString(h.doc)),
-        json.encodeField("file", json.quoteString(h.file)),
-        json.encodeField("line", json.encodeInt(h.pos.line)),
-        json.encodeField("column", json.encodeInt(h.pos.column))
+    json.encodeField("found", json.encodeBool(h.found)),
+    json.encodeField("symbol", json.quoteString(h.symbol)),
+    json.encodeField("typeText", json.quoteString(h.typeText)),
+    json.encodeField("doc", json.quoteString(h.doc)),
+    json.encodeField("file", json.quoteString(h.file)),
+    json.encodeField("line", json.encodeInt(h.pos.line)),
+    json.encodeField("column", json.encodeInt(h.pos.column))
     ])
 };
 
@@ -1826,12 +1826,12 @@ pub completionsJson := fn(items: List<LspCompletion>): String {
     mut encoded: List<String> = [];
     loop items as it {
         mut encoded.pushBack(json.encodeObject([
-            json.encodeField("label", json.quoteString(it.label)),
-            json.encodeField("kind", json.quoteString(it.kind.label())),
-            json.encodeField("detail", json.quoteString(it.detail)),
-            json.encodeField("file", json.quoteString(it.file)),
-            json.encodeField("line", json.encodeInt(it.pos.line)),
-            json.encodeField("column", json.encodeInt(it.pos.column))
+        json.encodeField("label", json.quoteString(it.label)),
+        json.encodeField("kind", json.quoteString(it.kind.label())),
+        json.encodeField("detail", json.quoteString(it.detail)),
+        json.encodeField("file", json.quoteString(it.file)),
+        json.encodeField("line", json.encodeInt(it.pos.line)),
+        json.encodeField("column", json.encodeInt(it.pos.column))
         ]));
     }
     json.encodeArray(encoded)
@@ -1841,22 +1841,22 @@ pub renameJson := fn(res: LspRenameResult): String {
     mut encoded: List<String> = [];
     loop res.edits as ed {
         mut encoded.pushBack(json.encodeObject([
-            json.encodeField("file", json.quoteString(ed.file)),
-            json.encodeField("startOffset", json.encodeInt(ed.span.start.offset)),
-            json.encodeField("endOffset", json.encodeInt(ed.span.end.offset)),
-            json.encodeField("line", json.encodeInt(ed.span.start.line)),
-            json.encodeField("column", json.encodeInt(ed.span.start.column)),
-            json.encodeField("endLine", json.encodeInt(ed.span.end.line)),
-            json.encodeField("endColumn", json.encodeInt(ed.span.end.column)),
-            json.encodeField("newText", json.quoteString(ed.newText))
+        json.encodeField("file", json.quoteString(ed.file)),
+        json.encodeField("startOffset", json.encodeInt(ed.span.start.offset)),
+        json.encodeField("endOffset", json.encodeInt(ed.span.end.offset)),
+        json.encodeField("line", json.encodeInt(ed.span.start.line)),
+        json.encodeField("column", json.encodeInt(ed.span.start.column)),
+        json.encodeField("endLine", json.encodeInt(ed.span.end.line)),
+        json.encodeField("endColumn", json.encodeInt(ed.span.end.column)),
+        json.encodeField("newText", json.quoteString(ed.newText))
         ]));
     }
     json.encodeObject([
-        json.encodeField("ok", json.encodeBool(res.ok)),
-        json.encodeField("oldName", json.quoteString(res.oldName)),
-        json.encodeField("newName", json.quoteString(res.newName)),
-        json.encodeField("edits", json.encodeArray(encoded)),
-        json.encodeField("error", json.quoteString(res.error))
+    json.encodeField("ok", json.encodeBool(res.ok)),
+    json.encodeField("oldName", json.quoteString(res.oldName)),
+    json.encodeField("newName", json.quoteString(res.newName)),
+    json.encodeField("edits", json.encodeArray(encoded)),
+    json.encodeField("error", json.quoteString(res.error))
     ])
 };
 
@@ -1864,13 +1864,13 @@ pub diagnosticsJson := fn(diags: List<LspDiagnostic>): String {
     mut encoded: List<String> = [];
     loop diags as d {
         mut encoded.pushBack(json.encodeObject([
-            json.encodeField("file", json.quoteString(d.file)),
-            json.encodeField("line", json.encodeInt(d.span.start.line)),
-            json.encodeField("column", json.encodeInt(d.span.start.column)),
-            json.encodeField("endLine", json.encodeInt(d.span.end.line)),
-            json.encodeField("endColumn", json.encodeInt(d.span.end.column)),
-            json.encodeField("severity", json.encodeInt(d.severity)),
-            json.encodeField("message", json.quoteString(d.message))
+        json.encodeField("file", json.quoteString(d.file)),
+        json.encodeField("line", json.encodeInt(d.span.start.line)),
+        json.encodeField("column", json.encodeInt(d.span.start.column)),
+        json.encodeField("endLine", json.encodeInt(d.span.end.line)),
+        json.encodeField("endColumn", json.encodeInt(d.span.end.column)),
+        json.encodeField("severity", json.encodeInt(d.severity)),
+        json.encodeField("message", json.quoteString(d.message))
         ]));
     }
     json.encodeArray(encoded)
@@ -1880,14 +1880,14 @@ pub symbolsJson := fn(syms: List<LspSymbol>): String {
     mut encoded: List<String> = [];
     loop syms as s {
         mut encoded.pushBack(json.encodeObject([
-            json.encodeField("name", json.quoteString(s.name)),
-            json.encodeField("detail", json.quoteString(s.detail)),
-            json.encodeField("kind", json.quoteString(s.kind.label())),
-            json.encodeField("containerName", json.quoteString(s.containerName)),
-            json.encodeField("line", json.encodeInt(s.selectionRange.start.line)),
-            json.encodeField("column", json.encodeInt(s.selectionRange.start.column)),
-            json.encodeField("endLine", json.encodeInt(s.range.end.line)),
-            json.encodeField("endColumn", json.encodeInt(s.range.end.column))
+        json.encodeField("name", json.quoteString(s.name)),
+        json.encodeField("detail", json.quoteString(s.detail)),
+        json.encodeField("kind", json.quoteString(s.kind.label())),
+        json.encodeField("containerName", json.quoteString(s.containerName)),
+        json.encodeField("line", json.encodeInt(s.selectionRange.start.line)),
+        json.encodeField("column", json.encodeInt(s.selectionRange.start.column)),
+        json.encodeField("endLine", json.encodeInt(s.range.end.line)),
+        json.encodeField("endColumn", json.encodeInt(s.range.end.column))
         ]));
     }
     json.encodeArray(encoded)

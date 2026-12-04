@@ -418,10 +418,10 @@ stripTrailingSlash := fn(p: String): String {
 
 /** Creates a fresh multi-root `CheckSession` with explicit `projectRoot`, `stdlibRoot`, `packageRoots`, and `preloadPath`. */
 pub newMultiRootCheckSession := fn(
-    projectRoot: String,
-    stdlibRoot: String,
-    packageRoots: Map<String, String>,
-    preloadPath: String,
+projectRoot: String,
+stdlibRoot: String,
+packageRoots: Map<String, String>,
+preloadPath: String,
 ): CheckSession {
     normProj := if projectRoot =!= "" { stripTrailingSlash(path.normalize(projectRoot)) } else { "" };
     normStd := if stdlibRoot =!= "" { stripTrailingSlash(path.normalize(stdlibRoot)) } else { "" };
@@ -434,25 +434,25 @@ pub newMultiRootCheckSession := fn(
     emptyPrevFlat: Map<String, String> = [];
     emptyPrevRoots: Set<String> = [];
     mut initTypes: List<TyDesc> = [
-        baseTy(.Unknown, "Unknown"),
-        baseTy(.Unit, "Unit"),
-        baseTy(.Bool, "Bool"),
-        baseTy(.Int, "Int"),
-        baseTy(.Float, "Float"),
-        baseTy(.String, "String"),
-        baseTy(.Any, "Any"),
-        baseTy(.Error, "Error"),
-        baseTy(.Int, "SignedInt8"),
-        baseTy(.Int, "SignedInt16"),
-        baseTy(.Int, "SignedInt32"),
-        baseTy(.Int, "SignedInt64"),
-        baseTy(.UInt, "UnsignedInt8"),
-        baseTy(.UInt, "UnsignedInt16"),
-        baseTy(.UInt, "UnsignedInt32"),
-        baseTy(.UInt, "UnsignedInt64"),
-        baseTy(.Float, "Float32"),
-        baseTy(.Float, "Float64"),
-        baseTy(.Never, "Never")
+    baseTy(.Unknown, "Unknown"),
+    baseTy(.Unit, "Unit"),
+    baseTy(.Bool, "Bool"),
+    baseTy(.Int, "Int"),
+    baseTy(.Float, "Float"),
+    baseTy(.String, "String"),
+    baseTy(.Any, "Any"),
+    baseTy(.Error, "Error"),
+    baseTy(.Int, "SignedInt8"),
+    baseTy(.Int, "SignedInt16"),
+    baseTy(.Int, "SignedInt32"),
+    baseTy(.Int, "SignedInt64"),
+    baseTy(.UInt, "UnsignedInt8"),
+    baseTy(.UInt, "UnsignedInt16"),
+    baseTy(.UInt, "UnsignedInt32"),
+    baseTy(.UInt, "UnsignedInt64"),
+    baseTy(.Float, "Float32"),
+    baseTy(.Float, "Float64"),
+    baseTy(.Never, "Never")
     ];
     emptyInts: List<Int> = [];
     emptyStrs: List<String> = [];
@@ -1771,10 +1771,10 @@ pub resolveImportTarget := fn(sess: CheckSession, fromModPath: String, spec: Str
     if not sess.hasVirtualOnly {
         if sess.stdlibRoot =!= "" {
             stdRelCands: List<String> = [
-                spec + ".lt",
-                spec + ".lts",
-                spec + "/$preload.lt",
-                spec
+            spec + ".lt",
+            spec + ".lts",
+            spec + "/$preload.lt",
+            spec
             ];
             loop stdRelCands as relC {
                 absS := path.resolve(sess.stdlibRoot, relC);
@@ -1854,40 +1854,40 @@ isStdTypeOrInternalPath := fn(sess: CheckSession, modPath: String): Bool {
 isKnownIntrinsicDecl := fn(modPath: String, declKind: ast.DeclKind, declName: String, ownerType: String, isProtected: Bool): Bool {
     if modPath.endsWith("/internal/primitives.lt") or modPath == "lib/internal/primitives.lt" {
         return declName == "Never" or declName == "CompilerInt" or declName == "IntegerBits" or declName == "FloatBits"
-            or declName == "SimdBus" or declName == "RawPtr" or declName == "TARGET_WORD_BITS" or declName == "TARGET_SIMD_BITS"
-            or declName == "intAddWrap" or declName == "intSubWrap" or declName == "intMulWrap"
-            or declName == "intBitAnd" or declName == "intBitOr" or declName == "intBitXor" or declName == "intBitNot"
-            or declName == "intShiftLeft" or declName == "intTruncate" or declName == "intEq"
-            or declName == "signedIntAddOverflow" or declName == "unsignedIntAddOverflow"
-            or declName == "signedIntSubOverflow" or declName == "unsignedIntSubOverflow"
-            or declName == "signedIntMulOverflow" or declName == "unsignedIntMulOverflow"
-            or declName == "signedIntDiv" or declName == "unsignedIntDiv"
-            or declName == "signedIntRem" or declName == "unsignedIntRem"
-            or declName == "signedIntShiftRight" or declName == "unsignedIntShiftRight"
-            or declName == "signedIntExtend" or declName == "unsignedIntExtend"
-            or declName == "signedIntLt" or declName == "unsignedIntLt"
-            or declName == "floatAdd" or declName == "floatSub" or declName == "floatMul" or declName == "floatDiv"
-            or declName == "floatEq" or declName == "floatLt" or declName == "floatLe"
-            or declName == "signedIntToFloat" or declName == "unsignedIntToFloat"
-            or declName == "floatToSignedInt" or declName == "floatToUnsignedInt" or declName == "bitCast"
-            or declName == "simdBitAnd" or declName == "simdBitOr" or declName == "simdBitXor" or declName == "simdBitNot" or declName == "simdBitSelect"
-            or declName == "simdSplat" or declName == "simdExtractLane" or declName == "simdReplaceLane" or declName == "simdShuffle"
-            or declName == "simdLaneAdd" or declName == "simdLaneSub" or declName == "simdLaneMul" or declName == "simdLaneDiv"
-            or declName == "simdLaneMin" or declName == "simdLaneMax" or declName == "simdLaneCmp" or declName == "simdLaneSqrt" or declName == "simdLaneFma"
-            or declName == "trap";
+        or declName == "SimdBus" or declName == "RawPtr" or declName == "TARGET_WORD_BITS" or declName == "TARGET_SIMD_BITS"
+        or declName == "intAddWrap" or declName == "intSubWrap" or declName == "intMulWrap"
+        or declName == "intBitAnd" or declName == "intBitOr" or declName == "intBitXor" or declName == "intBitNot"
+        or declName == "intShiftLeft" or declName == "intTruncate" or declName == "intEq"
+        or declName == "signedIntAddOverflow" or declName == "unsignedIntAddOverflow"
+        or declName == "signedIntSubOverflow" or declName == "unsignedIntSubOverflow"
+        or declName == "signedIntMulOverflow" or declName == "unsignedIntMulOverflow"
+        or declName == "signedIntDiv" or declName == "unsignedIntDiv"
+        or declName == "signedIntRem" or declName == "unsignedIntRem"
+        or declName == "signedIntShiftRight" or declName == "unsignedIntShiftRight"
+        or declName == "signedIntExtend" or declName == "unsignedIntExtend"
+        or declName == "signedIntLt" or declName == "unsignedIntLt"
+        or declName == "floatAdd" or declName == "floatSub" or declName == "floatMul" or declName == "floatDiv"
+        or declName == "floatEq" or declName == "floatLt" or declName == "floatLe"
+        or declName == "signedIntToFloat" or declName == "unsignedIntToFloat"
+        or declName == "floatToSignedInt" or declName == "floatToUnsignedInt" or declName == "bitCast"
+        or declName == "simdBitAnd" or declName == "simdBitOr" or declName == "simdBitXor" or declName == "simdBitNot" or declName == "simdBitSelect"
+        or declName == "simdSplat" or declName == "simdExtractLane" or declName == "simdReplaceLane" or declName == "simdShuffle"
+        or declName == "simdLaneAdd" or declName == "simdLaneSub" or declName == "simdLaneMul" or declName == "simdLaneDiv"
+        or declName == "simdLaneMin" or declName == "simdLaneMax" or declName == "simdLaneCmp" or declName == "simdLaneSqrt" or declName == "simdLaneFma"
+        or declName == "trap";
     }
     if modPath.endsWith("/internal/target.lt") or modPath == "lib/internal/target.lt" {
         return declName == "TARGET_OS" or declName == "TARGET_ARCH";
     }
     if modPath.endsWith("/internal/mem.lt") or modPath == "lib/internal/mem.lt" {
         return declName == "ptrNull" or declName == "ptrAdd" or declName == "ptrDiff" or declName == "ptrCast"
-            or declName == "addrOf" or declName == "ptrLoad" or declName == "ptrStore"
-            or declName == "memCopy" or declName == "memMove" or declName == "memZero" or declName == "memCmp";
+        or declName == "addrOf" or declName == "ptrLoad" or declName == "ptrStore"
+        or declName == "memCopy" or declName == "memMove" or declName == "memZero" or declName == "memCmp";
     }
     if modPath.endsWith("/internal/lifecycle.lt") or modPath == "lib/internal/lifecycle.lt" {
         return declName == "Init" or declName == "Move"
-            or (ownerType == "Copy" and declName == "copy")
-            or (ownerType == "Drop" and declName == "drop");
+        or (ownerType == "Copy" and declName == "copy")
+        or (ownerType == "Drop" and declName == "drop");
     }
     if modPath.endsWith("/internal/format.lt") or modPath == "lib/internal/format.lt" {
         return declName == "float64ToText" or declName == "float32ToText";
@@ -1897,27 +1897,27 @@ isKnownIntrinsicDecl := fn(modPath: String, declKind: ast.DeclKind, declName: St
     }
     if modPath.endsWith("/internal/meta.lt") or modPath == "lib/internal/meta.lt" {
         return declName == "Type" or declName == "Enum"
-            or (ownerType == "Type" and (declName == "bitSize" or declName == "byteSize" or declName == "byteAlign"))
-            or (ownerType == "Enum" and (declName == "name" or declName == "value"));
+        or (ownerType == "Type" and (declName == "bitSize" or declName == "byteSize" or declName == "byteAlign"))
+        or (ownerType == "Enum" and (declName == "name" or declName == "value"));
     }
     if modPath.endsWith("/internal/containers.lt") or modPath == "lib/internal/containers.lt" {
         return declName == "RawString" or declName == "strLength" or declName == "strAt" or declName == "strSlice"
-            or declName == "strToCodePoints" or declName == "strFromCodePoints" or declName == "strBytes" or declName == "strConcat" or declName == "strEq"
-            or declName == "RawArray" or declName == "arrayLength" or declName == "arrayUncheckedGet" or declName == "arrayUncheckedSet"
-            or declName == "RawSlice" or declName == "sliceLength" or declName == "sliceUncheckedGet" or declName == "sliceUncheckedSet"
-            or declName == "sliceSplitAt" or declName == "sliceToList"
-            or declName == "RawList" or declName == "listPushBack" or declName == "listPopBack" or declName == "listPushFront" or declName == "listPopFront"
-            or declName == "listLength" or declName == "listSetAt" or declName == "listSlice" or declName == "listReverse" or declName == "listClear"
-            or declName == "listUncheckedGet" or declName == "listUncheckedSet"
-            or declName == "RawMap" or declName == "mapSet" or declName == "mapGet" or declName == "mapGetOr" or declName == "mapHas"
-            or declName == "mapRemove" or declName == "mapSize" or declName == "mapClear" or declName == "mapKeys" or declName == "mapValues"
-            or declName == "RawSet" or declName == "setAdd" or declName == "setHas" or declName == "setRemove"
-            or declName == "setSize" or declName == "setClear" or declName == "setValues"
-            or declName == "RawRc" or declName == "rcCreate" or declName == "rcGet" or declName == "rcShare" or declName == "rcIsEmpty"
-            or declName == "rcStrongCount" or declName == "rcPtrEqual" or declName == "rcMakeUnique" or declName == "rcReplace" or declName == "rcReset"
-            or declName == "RawSoA" or declName == "soaCreate" or declName == "soaWithCapacity" or declName == "soaLength" or declName == "soaIsEmpty"
-            or declName == "soaReserve" or declName == "soaClear" or declName == "soaPushBack" or declName == "soaPopBack"
-            or declName == "soaSwapRemove" or declName == "soaGet" or declName == "soaSet" or declName == "soaUncheckedGet" or declName == "soaUncheckedSet";
+        or declName == "strToCodePoints" or declName == "strFromCodePoints" or declName == "strBytes" or declName == "strConcat" or declName == "strEq"
+        or declName == "RawArray" or declName == "arrayLength" or declName == "arrayUncheckedGet" or declName == "arrayUncheckedSet"
+        or declName == "RawSlice" or declName == "sliceLength" or declName == "sliceUncheckedGet" or declName == "sliceUncheckedSet"
+        or declName == "sliceSplitAt" or declName == "sliceToList"
+        or declName == "RawList" or declName == "listPushBack" or declName == "listPopBack" or declName == "listPushFront" or declName == "listPopFront"
+        or declName == "listLength" or declName == "listSetAt" or declName == "listSlice" or declName == "listReverse" or declName == "listClear"
+        or declName == "listUncheckedGet" or declName == "listUncheckedSet"
+        or declName == "RawMap" or declName == "mapSet" or declName == "mapGet" or declName == "mapGetOr" or declName == "mapHas"
+        or declName == "mapRemove" or declName == "mapSize" or declName == "mapClear" or declName == "mapKeys" or declName == "mapValues"
+        or declName == "RawSet" or declName == "setAdd" or declName == "setHas" or declName == "setRemove"
+        or declName == "setSize" or declName == "setClear" or declName == "setValues"
+        or declName == "RawRc" or declName == "rcCreate" or declName == "rcGet" or declName == "rcShare" or declName == "rcIsEmpty"
+        or declName == "rcStrongCount" or declName == "rcPtrEqual" or declName == "rcMakeUnique" or declName == "rcReplace" or declName == "rcReset"
+        or declName == "RawSoA" or declName == "soaCreate" or declName == "soaWithCapacity" or declName == "soaLength" or declName == "soaIsEmpty"
+        or declName == "soaReserve" or declName == "soaClear" or declName == "soaPushBack" or declName == "soaPopBack"
+        or declName == "soaSwapRemove" or declName == "soaGet" or declName == "soaSet" or declName == "soaUncheckedGet" or declName == "soaUncheckedSet";
     }
     /* Allow general `#intrinsic #protected` seal test fixtures under `lib/internal/custom_*` */
     isProtected and (modPath.contains("/internal/custom_") or modPath.startsWith("lib/internal/custom_"))
@@ -1928,7 +1928,7 @@ isTrustedStdlibCaller := fn(sess: CheckSession, modPath: String): Bool {
     if modPath.startsWith("lib/type/") or modPath.startsWith("lib/core/") { return true; }
     if sess.stdlibRoot =!= "" {
         if isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "type")) or
-           isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "core")) {
+        isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "core")) {
             return true;
         }
     }
@@ -3848,12 +3848,12 @@ validateTypeParamDefaults := fn(sess: mut CheckSession, m: ast.ModuleAst, modPat
 /** Unified `0..N` parameterized type instantiation (`Alias`, `Record`, `Enum`, `Distinct`, `Interface`),
     filling omitted trailing default type/comptime parameters and memoizing in `sess.aliasInstCache`. */
 instantiateDeclWithTypeArgs := fn(
-    sess: mut CheckSession,
-    declMod: String,
-    declId: Int,
-    givenArgs: List<Int>,
-    callMod: String,
-    loc: (line: Int, column: Int)
+sess: mut CheckSession,
+declMod: String,
+declId: Int,
+givenArgs: List<Int>,
+callMod: String,
+loc: (line: Int, column: Int)
 ): Int {
     if sess.hasError or not sess.moduleIdxByPath.has(declMod) { return TY_ERROR; }
     dm := getModule(sess, declMod);
@@ -4009,9 +4009,9 @@ pub resolveAstType := fn(sess: mut CheckSession, modPath: String, typeId: Int, s
 
 /** Resolves the `(Y, In, R)` contract of `recvTy` via `Coro`, `Awaitable`, `Yieldable`, or `Resumable`. */
 pub resolveResumableContract := fn(
-    sess: mut CheckSession,
-    recvTy: Int,
-    opKind: String,
+sess: mut CheckSession,
+recvTy: Int,
+opKind: String,
 ): (ok: Bool, yTy: Int, inTy: Int, rTy: Int, isFlow: Bool, viaIface: String) {
     if recvTy < 0 or recvTy >= sess.types.length() {
         return (ok = false, yTy = TY_UNKNOWN, inTy = TY_UNKNOWN, rTy = TY_UNKNOWN, isFlow = false, viaIface = "");
@@ -4874,8 +4874,8 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
         if d.initExprId >= 0 and not d.isUninit {
             initNode := m.exprs[d.initExprId];
             isRecZeroOrEmpty := annTy >= 0 and annTy < sess.types.length() and sess.types[annTy].kind == .Record and (
-                (initNode.kind == ast.ExprKind.IntLit and initNode.text == "0") or
-                (initNode.kind == ast.ExprKind.Block and initNode.childCount == 0)
+            (initNode.kind == ast.ExprKind.IntLit and initNode.text == "0") or
+            (initNode.kind == ast.ExprKind.Block and initNode.childCount == 0)
             );
             mut emptyLocals: List<LocalBinding> = [];
             initTy := checkExpr(mut sess, m, modPath, d.initExprId, annTy, -1, [], mut emptyLocals, 0);
@@ -5523,8 +5523,8 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
             if d.initExprId >= 0 and not d.isUninit {
                 initNode := m.exprs[d.initExprId];
                 isRecZeroOrEmpty := annTy >= 0 and annTy < sess.types.length() and sess.types[annTy].kind == .Record and (
-                    (initNode.kind == ast.ExprKind.IntLit and initNode.text == "0") or
-                    (initNode.kind == ast.ExprKind.Block and initNode.childCount == 0)
+                (initNode.kind == ast.ExprKind.IntLit and initNode.text == "0") or
+                (initNode.kind == ast.ExprKind.Block and initNode.childCount == 0)
                 );
                 initTy := checkExpr(mut sess, m, modPath, d.initExprId, annTy, selfTyId, tParams, mut locals, depth);
                 if sess.hasError { return TY_ERROR; }

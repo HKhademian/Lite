@@ -1047,11 +1047,11 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
                         a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
                         a1 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
                         fnTag := if e.intrinsicOp == .SignedIntAddOverflow { "sadd" }
-                            else if e.intrinsicOp == .UnsignedIntAddOverflow { "uadd" }
-                            else if e.intrinsicOp == .SignedIntSubOverflow { "ssub" }
-                            else if e.intrinsicOp == .UnsignedIntSubOverflow { "usub" }
-                            else if e.intrinsicOp == .SignedIntMulOverflow { "smul" }
-                            else { "umul" };
+                        else if e.intrinsicOp == .UnsignedIntAddOverflow { "uadd" }
+                        else if e.intrinsicOp == .SignedIntSubOverflow { "ssub" }
+                        else if e.intrinsicOp == .UnsignedIntSubOverflow { "usub" }
+                        else if e.intrinsicOp == .SignedIntMulOverflow { "smul" }
+                        else { "umul" };
                         res = "lt_ovf_" + fnTag + "_" + e.typeId.toText() + "(" + a0 + ", " + a1 + ")";
                     }
                 }
@@ -1128,12 +1128,12 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
                         a0 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
                         a1 := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart + 1], true, false, canHoist, mut stCtx);
                         opC := if e.intrinsicOp == .FloatAdd { " + " }
-                            else if e.intrinsicOp == .FloatSub { " - " }
-                            else if e.intrinsicOp == .FloatMul { " * " }
-                            else if e.intrinsicOp == .FloatDiv { " / " }
-                            else if e.intrinsicOp == .FloatEq { " == " }
-                            else if e.intrinsicOp == .FloatLt { " < " }
-                            else { " <= " };
+                        else if e.intrinsicOp == .FloatSub { " - " }
+                        else if e.intrinsicOp == .FloatMul { " * " }
+                        else if e.intrinsicOp == .FloatDiv { " / " }
+                        else if e.intrinsicOp == .FloatEq { " == " }
+                        else if e.intrinsicOp == .FloatLt { " < " }
+                        else { " <= " };
                         raw := a0 + opC + a1;
                         res = if wrapBinParens { "(" + raw + ")" } else { raw };
                     }

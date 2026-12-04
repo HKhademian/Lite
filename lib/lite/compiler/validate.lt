@@ -33,12 +33,12 @@ spanValid := fn(start: Int, count: Int, limit: Int): Bool {
 };
 
 validateBlock := fn(
-    m: lmir.LmirModule,
-    blkId: Int,
-    ctxLabel: String,
-    loopDepth: Int,
-    visitedBlocks: mut Set<Int>,
-    errors: mut List<String>,
+m: lmir.LmirModule,
+blkId: Int,
+ctxLabel: String,
+loopDepth: Int,
+visitedBlocks: mut Set<Int>,
+errors: mut List<String>,
 ): Unit {
     if errors.length() >= MAX_VALIDATION_ERRORS { return; }
     if blkId < 0 or blkId >= m.blocks.length() {

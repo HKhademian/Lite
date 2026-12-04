@@ -51,7 +51,7 @@ runIgniteCheck := fn(rootDir: String): Unit {
 checkTestImportHygiene := fn(rootDir: String): Unit {
     ignored: List<String> = ["node_modules", "dist", "tmp", "build"];
     mut roots: List<String> = [];
-    lTests := path.join(rootDir, "lib/tests/compiler");
+    lTests := path.join(rootDir, "lib/tests");
     if fs.kind(lTests) == fs.FILE_KIND_DIR { mut roots.pushBack(lTests); }
     if roots.length() == 0 { return; }
     files := path.collectFiles(rootDir, roots, ".test.lts", ignored, true);
@@ -60,9 +60,8 @@ checkTestImportHygiene := fn(rootDir: String): Unit {
         rd := fs.readText(f);
         if not rd.ok { continue; }
         src := rd.text;
-        /* Skip historical v1 TS-target fixtures; enforce strictly on all active v2 tests. */
         if src.contains("selectCompilerPath(root, \"ts\")") or src.contains("selectCompilerPath(rootDir, \"ts\")") or src.contains("buildCompiler(root, \"ts\")") or src.contains("lite-compile-ts") {
-            continue;
+            mut bad.pushBack(path.relative(rootDir, f) + ": invokes retired v1 \"ts\" compiler target (migrate to v2 C11/WASM/LiteVM via \"lite/test-host\")");
         }
         if src.contains("import \"../../tools/") or src.contains("import \"../../../tools/") or src.contains("import \"../../lib/") or src.contains("import \"../../../lib/") {
             mut bad.pushBack(path.relative(rootDir, f) + ": uses relative tooling/lib import instead of package import (use \"lite/test-host\" or \"lite/...\")");

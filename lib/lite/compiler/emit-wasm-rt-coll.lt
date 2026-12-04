@@ -107,9 +107,9 @@ pub encodeRtListGrow := fn(ids: rt.WasmRtIds): List<Int> {
     rt.wLGet(mut b, 6); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32Ne);
     rt.wOp(mut b, rt.WasmOpcode.I32And);
     rt.wIf(mut b, rt.WasmValType.Void);
-        rt.wLGet(mut b, 6); rt.wI32(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLoad32(mut b, 0);
-        rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32GtS);
-        rt.wLSet(mut b, 9);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLoad32(mut b, 0);
+    rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32GtS);
+    rt.wLSet(mut b, 9);
     rt.wOp(mut b, rt.WasmOpcode.End);
     /* Fast path: !shared && cap >= minCap -> return */
     rt.wLGet(mut b, 9); rt.wOp(mut b, rt.WasmOpcode.I32Eqz);
@@ -120,19 +120,19 @@ pub encodeRtListGrow := fn(ids: rt.WasmRtIds): List<Int> {
     /* Compute newCap: keep cap when unsharing without growth, else double from 1 */
     rt.wLGet(mut b, 3); rt.wLGet(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32GeS);
     rt.wIf(mut b, rt.WasmValType.I32);
-        rt.wLGet(mut b, 3);
+    rt.wLGet(mut b, 3);
     rt.wOp(mut b, rt.WasmOpcode.Else);
-        rt.wLGet(mut b, 3); rt.wIf(mut b, rt.WasmValType.I32);
-            rt.wLGet(mut b, 3); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Shl);
-        rt.wOp(mut b, rt.WasmOpcode.Else);
-            rt.wI32(mut b, 1);
-        rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wLGet(mut b, 3); rt.wIf(mut b, rt.WasmValType.I32);
+    rt.wLGet(mut b, 3); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Shl);
+    rt.wOp(mut b, rt.WasmOpcode.Else);
+    rt.wI32(mut b, 1);
+    rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wOp(mut b, rt.WasmOpcode.End); rt.wLSet(mut b, 4);
     rt.wBlock(mut b, rt.WasmValType.Void);
     rt.wLoop(mut b, rt.WasmValType.Void);
-        rt.wLGet(mut b, 4); rt.wLGet(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
-        rt.wLGet(mut b, 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wLSet(mut b, 4);
-        rt.wBr(mut b, 0);
+    rt.wLGet(mut b, 4); rt.wLGet(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
+    rt.wLGet(mut b, 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wLSet(mut b, 4);
+    rt.wBr(mut b, 0);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wOp(mut b, rt.WasmOpcode.End);
 
@@ -145,26 +145,26 @@ pub encodeRtListGrow := fn(ids: rt.WasmRtIds): List<Int> {
 
     rt.wLGet(mut b, 0); rt.wLoad32(mut b, 4); rt.wLSet(mut b, 7);
     rt.wLGet(mut b, 6); rt.wIf(mut b, rt.WasmValType.Void);
-        rt.wLGet(mut b, 7); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GtS);
-        rt.wIf(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 5); rt.wLGet(mut b, 6);
-            rt.wLGet(mut b, 7); rt.wLGet(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Mul);
-            rt.wMemCopy(mut b);
-        rt.wOp(mut b, rt.WasmOpcode.End);
-        /* Release oldData: decrement RC if CoW-prefixed, else free directly */
-        rt.wLGet(mut b, 8); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
-        rt.wIf(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 6); rt.wI32(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLoad32(mut b, 0);
-            rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLTee(mut b, 10);
-            rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32LeS);
-            rt.wIf(mut b, rt.WasmValType.Void);
-                rt.wLGet(mut b, 6); rt.wI32(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wCall(mut b, ids.freeFn);
-            rt.wOp(mut b, rt.WasmOpcode.Else);
-                rt.wLGet(mut b, 6); rt.wI32(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLGet(mut b, 10); rt.wStore32(mut b, 0);
-            rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wOp(mut b, rt.WasmOpcode.Else);
-            rt.wLGet(mut b, 6); rt.wCall(mut b, ids.freeFn);
-        rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wLGet(mut b, 7); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GtS);
+    rt.wIf(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 5); rt.wLGet(mut b, 6);
+    rt.wLGet(mut b, 7); rt.wLGet(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Mul);
+    rt.wMemCopy(mut b);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    /* Release oldData: decrement RC if CoW-prefixed, else free directly */
+    rt.wLGet(mut b, 8); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
+    rt.wIf(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLoad32(mut b, 0);
+    rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLTee(mut b, 10);
+    rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32LeS);
+    rt.wIf(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wCall(mut b, ids.freeFn);
+    rt.wOp(mut b, rt.WasmOpcode.Else);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLGet(mut b, 10); rt.wStore32(mut b, 0);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wOp(mut b, rt.WasmOpcode.Else);
+    rt.wLGet(mut b, 6); rt.wCall(mut b, ids.freeFn);
+    rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wLGet(mut b, 0); rt.wLGet(mut b, 5); rt.wStore32(mut b, 0);
     rt.wLGet(mut b, 0); rt.wLGet(mut b, 4); rt.wStore32(mut b, 8);
@@ -179,27 +179,27 @@ pub encodeRtHashStr := fn(ids: rt.WasmRtIds): List<Int> {
     /* Fast SSO mix when w1 >= 0 */
     rt.wLGet(mut b, 1); rt.wI64(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I64GeS);
     rt.wIf(mut b, rt.WasmValType.Void);
-        rt.wLGet(mut b, 0); rt.wLGet(mut b, 1); rt.wI64(mut b, 1099511628211); rt.wOp(mut b, rt.WasmOpcode.I64Mul);
-        rt.wOp(mut b, rt.WasmOpcode.I64Xor);
-        rt.wI64(mut b, -4658895280553007687); rt.wOp(mut b, rt.WasmOpcode.I64Mul); /* 0xbf58476d1ce4e5b9 */
-        rt.wLSet(mut b, 0);
-        rt.wLGet(mut b, 0); rt.wLGet(mut b, 0); rt.wI64(mut b, 32); rt.wOp(mut b, rt.WasmOpcode.I64ShrU);
-        rt.wOp(mut b, rt.WasmOpcode.I64Xor); rt.wOp(mut b, rt.WasmOpcode.I32WrapI64);
-        rt.wOp(mut b, rt.WasmOpcode.Return);
+    rt.wLGet(mut b, 0); rt.wLGet(mut b, 1); rt.wI64(mut b, 1099511628211); rt.wOp(mut b, rt.WasmOpcode.I64Mul);
+    rt.wOp(mut b, rt.WasmOpcode.I64Xor);
+    rt.wI64(mut b, -4658895280553007687); rt.wOp(mut b, rt.WasmOpcode.I64Mul); /* 0xbf58476d1ce4e5b9 */
+    rt.wLSet(mut b, 0);
+    rt.wLGet(mut b, 0); rt.wLGet(mut b, 0); rt.wI64(mut b, 32); rt.wOp(mut b, rt.WasmOpcode.I64ShrU);
+    rt.wOp(mut b, rt.WasmOpcode.I64Xor); rt.wOp(mut b, rt.WasmOpcode.I32WrapI64);
+    rt.wOp(mut b, rt.WasmOpcode.Return);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.emitUnpackStr(mut b, ids, 0, 1, rt.RT_SCRATCH_0, 2, 3);
     rt.wI32(mut b, -2128831035); rt.wLSet(mut b, 5); /* 2166136261u */
     rt.wI32(mut b, 0); rt.wLSet(mut b, 4);
     rt.wBlock(mut b, rt.WasmValType.Void);
     rt.wLoop(mut b, rt.WasmValType.Void);
-        rt.wLGet(mut b, 4); rt.wLGet(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
-        rt.wLGet(mut b, 5);
-        rt.wLGet(mut b, 2); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 0);
-        rt.wOp(mut b, rt.WasmOpcode.I32Xor);
-        rt.wI32(mut b, 16777619); rt.wOp(mut b, rt.WasmOpcode.I32Mul);
-        rt.wLSet(mut b, 5);
-        rt.wLGet(mut b, 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 4);
-        rt.wBr(mut b, 0);
+    rt.wLGet(mut b, 4); rt.wLGet(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
+    rt.wLGet(mut b, 5);
+    rt.wLGet(mut b, 2); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 0);
+    rt.wOp(mut b, rt.WasmOpcode.I32Xor);
+    rt.wI32(mut b, 16777619); rt.wOp(mut b, rt.WasmOpcode.I32Mul);
+    rt.wLSet(mut b, 5);
+    rt.wLGet(mut b, 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 4);
+    rt.wBr(mut b, 0);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wLGet(mut b, 5);
@@ -242,21 +242,21 @@ encodeListOp := fn(fam: ListFamily, op: String, ids: rt.WasmRtIds): List<Int> {
     if op == "clear" {
         /* Locals (i32): 1=data, 2=rc */
         rt.wLGet(mut b, 0); rt.wIf(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 0); rt.wLoad32(mut b, 12); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
-            rt.wLGet(mut b, 0); rt.wLoad32(mut b, 0); rt.wLTee(mut b, 1); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32Ne);
-            rt.wOp(mut b, rt.WasmOpcode.I32And);
-            rt.wIf(mut b, rt.WasmValType.Void);
-                rt.wLGet(mut b, 1); rt.wI32(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLoad32(mut b, 0); rt.wLTee(mut b, 2);
-                rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32GtS);
-                rt.wIf(mut b, rt.WasmValType.Void);
-                    rt.wLGet(mut b, 1); rt.wI32(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Sub);
-                    rt.wLGet(mut b, 2); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wStore32(mut b, 0);
-                    rt.wLGet(mut b, 0); rt.wI32(mut b, 0); rt.wStore32(mut b, 0);
-                    rt.wLGet(mut b, 0); rt.wI32(mut b, 0); rt.wStore32(mut b, 8);
-                    rt.wLGet(mut b, 0); rt.wI32(mut b, 0); rt.wStore32(mut b, 12);
-                rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wLGet(mut b, 0); rt.wI32(mut b, 0); rt.wStore32(mut b, 4);
+        rt.wLGet(mut b, 0); rt.wLoad32(mut b, 12); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
+        rt.wLGet(mut b, 0); rt.wLoad32(mut b, 0); rt.wLTee(mut b, 1); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32Ne);
+        rt.wOp(mut b, rt.WasmOpcode.I32And);
+        rt.wIf(mut b, rt.WasmValType.Void);
+        rt.wLGet(mut b, 1); rt.wI32(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLoad32(mut b, 0); rt.wLTee(mut b, 2);
+        rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32GtS);
+        rt.wIf(mut b, rt.WasmValType.Void);
+        rt.wLGet(mut b, 1); rt.wI32(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Sub);
+        rt.wLGet(mut b, 2); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wStore32(mut b, 0);
+        rt.wLGet(mut b, 0); rt.wI32(mut b, 0); rt.wStore32(mut b, 0);
+        rt.wLGet(mut b, 0); rt.wI32(mut b, 0); rt.wStore32(mut b, 8);
+        rt.wLGet(mut b, 0); rt.wI32(mut b, 0); rt.wStore32(mut b, 12);
+        rt.wOp(mut b, rt.WasmOpcode.End);
+        rt.wOp(mut b, rt.WasmOpcode.End);
+        rt.wLGet(mut b, 0); rt.wI32(mut b, 0); rt.wStore32(mut b, 4);
         rt.wOp(mut b, rt.WasmOpcode.End);
         return rt.finishBody(2, 0, b);
     }
@@ -313,10 +313,10 @@ encodeListOp := fn(fam: ListFamily, op: String, ids: rt.WasmRtIds): List<Int> {
         rt.wLGet(mut b, 0); rt.wLoad32(mut b, 0); rt.wLSet(mut b, loc0 + 1);
         rt.wLGet(mut b, loc0); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GtS);
         rt.wIf(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, loc0 + 1); rt.wI32(mut b, eSz); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-            rt.wLGet(mut b, loc0 + 1);
-            rt.wLGet(mut b, loc0); rt.wI32(mut b, eSz); rt.wOp(mut b, rt.WasmOpcode.I32Mul);
-            rt.wMemCopy(mut b);
+        rt.wLGet(mut b, loc0 + 1); rt.wI32(mut b, eSz); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+        rt.wLGet(mut b, loc0 + 1);
+        rt.wLGet(mut b, loc0); rt.wI32(mut b, eSz); rt.wOp(mut b, rt.WasmOpcode.I32Mul);
+        rt.wMemCopy(mut b);
         rt.wOp(mut b, rt.WasmOpcode.End);
         emitListStoreAt(mut b, loc0 + 1, 1, fam);
         rt.wLGet(mut b, 0); rt.wLGet(mut b, loc0); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wStore32(mut b, 4);
@@ -353,13 +353,13 @@ encodeListOp := fn(fam: ListFamily, op: String, ids: rt.WasmRtIds): List<Int> {
         else { rt.wLSet(mut b, 3); }
         rt.wLGet(mut b, 1); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLTee(mut b, 1);
         rt.wIf(mut b, rt.WasmValType.Void);
-            /* CoW unshare before shifting elements in-place */
-            rt.wLGet(mut b, 0); rt.wLGet(mut b, 1); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wI32(mut b, eSz); rt.wCall(mut b, ids.listGrowFn);
-            rt.wLGet(mut b, 0); rt.wLoad32(mut b, 0); rt.wLSet(mut b, 2);
-            rt.wLGet(mut b, 2);
-            rt.wLGet(mut b, 2); rt.wI32(mut b, eSz); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-            rt.wLGet(mut b, 1); rt.wI32(mut b, eSz); rt.wOp(mut b, rt.WasmOpcode.I32Mul);
-            rt.wMemCopy(mut b);
+        /* CoW unshare before shifting elements in-place */
+        rt.wLGet(mut b, 0); rt.wLGet(mut b, 1); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wI32(mut b, eSz); rt.wCall(mut b, ids.listGrowFn);
+        rt.wLGet(mut b, 0); rt.wLoad32(mut b, 0); rt.wLSet(mut b, 2);
+        rt.wLGet(mut b, 2);
+        rt.wLGet(mut b, 2); rt.wI32(mut b, eSz); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+        rt.wLGet(mut b, 1); rt.wI32(mut b, eSz); rt.wOp(mut b, rt.WasmOpcode.I32Mul);
+        rt.wMemCopy(mut b);
         rt.wOp(mut b, rt.WasmOpcode.End);
         rt.wLGet(mut b, 0); rt.wLGet(mut b, 1); rt.wStore32(mut b, 4);
         if fam == ListFamily.FamStr { rt.wLGet(mut b, 5); rt.wLGet(mut b, 6); }
@@ -374,31 +374,31 @@ encodeListOp := fn(fam: ListFamily, op: String, ids: rt.WasmRtIds): List<Int> {
         /* Params: 0=h(i32). Locals (i32): 1=nh, 2=len, 3=data */
         rt.wI32(mut b, 16); rt.wCall(mut b, ids.allocFn); rt.wLSet(mut b, 1);
         rt.wLGet(mut b, 0); rt.wIf(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 0); rt.wLoad32(mut b, 4); rt.wLTee(mut b, 2);
-            rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GtS);
-            rt.wIf(mut b, rt.WasmValType.Void);
-                rt.wLGet(mut b, 0); rt.wLoad32(mut b, 0); rt.wLSet(mut b, 3);
-                rt.wLGet(mut b, 0); rt.wLoad32(mut b, 12); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
-                rt.wLGet(mut b, 3); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32Ne);
-                rt.wOp(mut b, rt.WasmOpcode.I32And);
-                rt.wIf(mut b, rt.WasmValType.Void);
-                    /* O(1) Copy-on-Write share: rc += 1 */
-                    rt.wLGet(mut b, 3); rt.wI32(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Sub);
-                    rt.wLGet(mut b, 3); rt.wI32(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLoad32(mut b, 0);
-                    rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wStore32(mut b, 0);
-                    rt.wLGet(mut b, 1); rt.wLGet(mut b, 3); rt.wStore32(mut b, 0);
-                    rt.wLGet(mut b, 1); rt.wLGet(mut b, 2); rt.wStore32(mut b, 4);
-                    rt.wLGet(mut b, 1); rt.wLGet(mut b, 0); rt.wLoad32(mut b, 8); rt.wStore32(mut b, 8);
-                    rt.wLGet(mut b, 1); rt.wI32(mut b, 1); rt.wStore32(mut b, 12);
-                rt.wOp(mut b, rt.WasmOpcode.Else);
-                    rt.wLGet(mut b, 1); rt.wLGet(mut b, 2); rt.wI32(mut b, eSz); rt.wCall(mut b, ids.listGrowFn);
-                    rt.wLGet(mut b, 1); rt.wLoad32(mut b, 0);
-                    rt.wLGet(mut b, 3);
-                    rt.wLGet(mut b, 2); rt.wI32(mut b, eSz); rt.wOp(mut b, rt.WasmOpcode.I32Mul);
-                    rt.wMemCopy(mut b);
-                    rt.wLGet(mut b, 1); rt.wLGet(mut b, 2); rt.wStore32(mut b, 4);
-                rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wOp(mut b, rt.WasmOpcode.End);
+        rt.wLGet(mut b, 0); rt.wLoad32(mut b, 4); rt.wLTee(mut b, 2);
+        rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GtS);
+        rt.wIf(mut b, rt.WasmValType.Void);
+        rt.wLGet(mut b, 0); rt.wLoad32(mut b, 0); rt.wLSet(mut b, 3);
+        rt.wLGet(mut b, 0); rt.wLoad32(mut b, 12); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
+        rt.wLGet(mut b, 3); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32Ne);
+        rt.wOp(mut b, rt.WasmOpcode.I32And);
+        rt.wIf(mut b, rt.WasmValType.Void);
+        /* O(1) Copy-on-Write share: rc += 1 */
+        rt.wLGet(mut b, 3); rt.wI32(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Sub);
+        rt.wLGet(mut b, 3); rt.wI32(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLoad32(mut b, 0);
+        rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wStore32(mut b, 0);
+        rt.wLGet(mut b, 1); rt.wLGet(mut b, 3); rt.wStore32(mut b, 0);
+        rt.wLGet(mut b, 1); rt.wLGet(mut b, 2); rt.wStore32(mut b, 4);
+        rt.wLGet(mut b, 1); rt.wLGet(mut b, 0); rt.wLoad32(mut b, 8); rt.wStore32(mut b, 8);
+        rt.wLGet(mut b, 1); rt.wI32(mut b, 1); rt.wStore32(mut b, 12);
+        rt.wOp(mut b, rt.WasmOpcode.Else);
+        rt.wLGet(mut b, 1); rt.wLGet(mut b, 2); rt.wI32(mut b, eSz); rt.wCall(mut b, ids.listGrowFn);
+        rt.wLGet(mut b, 1); rt.wLoad32(mut b, 0);
+        rt.wLGet(mut b, 3);
+        rt.wLGet(mut b, 2); rt.wI32(mut b, eSz); rt.wOp(mut b, rt.WasmOpcode.I32Mul);
+        rt.wMemCopy(mut b);
+        rt.wLGet(mut b, 1); rt.wLGet(mut b, 2); rt.wStore32(mut b, 4);
+        rt.wOp(mut b, rt.WasmOpcode.End);
+        rt.wOp(mut b, rt.WasmOpcode.End);
         rt.wOp(mut b, rt.WasmOpcode.End);
         rt.wLGet(mut b, 1);
         return rt.finishBody(3, 0, b);
@@ -420,13 +420,13 @@ encodeListOp := fn(fam: ListFamily, op: String, ids: rt.WasmRtIds): List<Int> {
         rt.wLGet(mut b, 6); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLTee(mut b, 7);
         rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GtS);
         rt.wIf(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 3); rt.wLGet(mut b, 7); rt.wI32(mut b, eSz); rt.wCall(mut b, ids.listGrowFn);
-            rt.wLGet(mut b, 3); rt.wLoad32(mut b, 0);
-            rt.wLGet(mut b, 0); rt.wLoad32(mut b, 0);
-            rt.wLGet(mut b, 5); rt.wI32(mut b, eSz); rt.wOp(mut b, rt.WasmOpcode.I32Mul); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-            rt.wLGet(mut b, 7); rt.wI32(mut b, eSz); rt.wOp(mut b, rt.WasmOpcode.I32Mul);
-            rt.wMemCopy(mut b);
-            rt.wLGet(mut b, 3); rt.wLGet(mut b, 7); rt.wStore32(mut b, 4);
+        rt.wLGet(mut b, 3); rt.wLGet(mut b, 7); rt.wI32(mut b, eSz); rt.wCall(mut b, ids.listGrowFn);
+        rt.wLGet(mut b, 3); rt.wLoad32(mut b, 0);
+        rt.wLGet(mut b, 0); rt.wLoad32(mut b, 0);
+        rt.wLGet(mut b, 5); rt.wI32(mut b, eSz); rt.wOp(mut b, rt.WasmOpcode.I32Mul); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+        rt.wLGet(mut b, 7); rt.wI32(mut b, eSz); rt.wOp(mut b, rt.WasmOpcode.I32Mul);
+        rt.wMemCopy(mut b);
+        rt.wLGet(mut b, 3); rt.wLGet(mut b, 7); rt.wStore32(mut b, 4);
         rt.wOp(mut b, rt.WasmOpcode.End);
         rt.wLGet(mut b, 3);
         return rt.finishBody(5, 0, b);
@@ -437,40 +437,40 @@ encodeListOp := fn(fam: ListFamily, op: String, ids: rt.WasmRtIds): List<Int> {
         /* Locals (i32): loc0=len, loc0+1=data, loc0+2=i, loc0+3=addr */
         rt.wLGet(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32Eqz);
         rt.wIf(mut b, rt.WasmValType.Void);
-            if isCnt { rt.wI32(mut b, 0); } else { rt.wI64(mut b, -1); }
-            rt.wOp(mut b, rt.WasmOpcode.Return);
+        if isCnt { rt.wI32(mut b, 0); } else { rt.wI64(mut b, -1); }
+        rt.wOp(mut b, rt.WasmOpcode.Return);
         rt.wOp(mut b, rt.WasmOpcode.End);
         rt.wLGet(mut b, 0); rt.wLoad32(mut b, 4); rt.wLSet(mut b, loc0);
         rt.wLGet(mut b, 0); rt.wLoad32(mut b, 0); rt.wLSet(mut b, loc0 + 1);
         rt.wI32(mut b, 0); rt.wLSet(mut b, loc0 + 2);
         rt.wBlock(mut b, rt.WasmValType.Void);
         rt.wLoop(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, loc0 + 2); rt.wLGet(mut b, loc0); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
-            emitListElemAddr(mut b, loc0 + 1, loc0 + 2, fam); rt.wLSet(mut b, loc0 + 3);
-            if fam == ListFamily.FamPair32 {
-                rt.wLGet(mut b, loc0 + 3); rt.wLoad32(mut b, 0); rt.wLGet(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
-                rt.wLGet(mut b, loc0 + 3); rt.wLoad32(mut b, 4); rt.wLGet(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
-                rt.wOp(mut b, rt.WasmOpcode.I32And);
+        rt.wLGet(mut b, loc0 + 2); rt.wLGet(mut b, loc0); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
+        emitListElemAddr(mut b, loc0 + 1, loc0 + 2, fam); rt.wLSet(mut b, loc0 + 3);
+        if fam == ListFamily.FamPair32 {
+            rt.wLGet(mut b, loc0 + 3); rt.wLoad32(mut b, 0); rt.wLGet(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
+            rt.wLGet(mut b, loc0 + 3); rt.wLoad32(mut b, 4); rt.wLGet(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
+            rt.wOp(mut b, rt.WasmOpcode.I32And);
+        } else {
+            emitListLoadAt(mut b, loc0 + 3, fam);
+            if fam == ListFamily.FamStr {
+                rt.wLGet(mut b, 1); rt.wLGet(mut b, 2); rt.wCall(mut b, ids.strEqFn);
+            } else if fam == ListFamily.FamI64 {
+                rt.wLGet(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I64Eq);
+            } else if fam == ListFamily.FamF32 or fam == ListFamily.FamF64AsF32 {
+                rt.wLGet(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.F32Eq);
+            } else if fam == ListFamily.FamF64 {
+                rt.wLGet(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.F64Eq);
             } else {
-                emitListLoadAt(mut b, loc0 + 3, fam);
-                if fam == ListFamily.FamStr {
-                    rt.wLGet(mut b, 1); rt.wLGet(mut b, 2); rt.wCall(mut b, ids.strEqFn);
-                } else if fam == ListFamily.FamI64 {
-                    rt.wLGet(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I64Eq);
-                } else if fam == ListFamily.FamF32 or fam == ListFamily.FamF64AsF32 {
-                    rt.wLGet(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.F32Eq);
-                } else if fam == ListFamily.FamF64 {
-                    rt.wLGet(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.F64Eq);
-                } else {
-                    rt.wLGet(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
-                }
+                rt.wLGet(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
             }
-            rt.wIf(mut b, rt.WasmValType.Void);
-                if isCnt { rt.wI32(mut b, 1); } else { rt.wLGet(mut b, loc0 + 2); rt.wOp(mut b, rt.WasmOpcode.I64ExtendI32U); }
-                rt.wOp(mut b, rt.WasmOpcode.Return);
-            rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wLGet(mut b, loc0 + 2); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, loc0 + 2);
-            rt.wBr(mut b, 0);
+        }
+        rt.wIf(mut b, rt.WasmValType.Void);
+        if isCnt { rt.wI32(mut b, 1); } else { rt.wLGet(mut b, loc0 + 2); rt.wOp(mut b, rt.WasmOpcode.I64ExtendI32U); }
+        rt.wOp(mut b, rt.WasmOpcode.Return);
+        rt.wOp(mut b, rt.WasmOpcode.End);
+        rt.wLGet(mut b, loc0 + 2); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, loc0 + 2);
+        rt.wBr(mut b, 0);
         rt.wOp(mut b, rt.WasmOpcode.End);
         rt.wOp(mut b, rt.WasmOpcode.End);
         if isCnt { rt.wI32(mut b, 0); } else { rt.wI64(mut b, -1); }
@@ -496,9 +496,9 @@ encodeListStrJoin := fn(ids: rt.WasmRtIds): List<Int> {
     rt.wLGet(mut b, 0); rt.wLoad32(mut b, 0); rt.wLSet(mut b, 4);
     rt.wLGet(mut b, 3); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
     rt.wIf(mut b, rt.WasmValType.Void);
-        rt.wLGet(mut b, 4); rt.wLoad64(mut b, 0);
-        rt.wLGet(mut b, 4); rt.wLoad64(mut b, 8);
-        rt.wOp(mut b, rt.WasmOpcode.Return);
+    rt.wLGet(mut b, 4); rt.wLoad64(mut b, 0);
+    rt.wLGet(mut b, 4); rt.wLoad64(mut b, 8);
+    rt.wOp(mut b, rt.WasmOpcode.Return);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.emitUnpackStr(mut b, ids, 1, 2, rt.RT_SCRATCH_1, 5, 6);
     /* Pass 1: total byte len */
@@ -507,18 +507,18 @@ encodeListStrJoin := fn(ids: rt.WasmRtIds): List<Int> {
     rt.wI32(mut b, 0); rt.wLSet(mut b, 7);
     rt.wBlock(mut b, rt.WasmValType.Void);
     rt.wLoop(mut b, rt.WasmValType.Void);
-        rt.wLGet(mut b, 7); rt.wLGet(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
-        rt.wLGet(mut b, 4); rt.wLGet(mut b, 7); rt.wI32(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-        rt.wLTee(mut b, 11); rt.wLoad64(mut b, 8); rt.wLTee(mut b, 14);
-        rt.wI64(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I64LtS);
-        rt.wIf(mut b, rt.WasmValType.I32);
-            rt.wLGet(mut b, 11); rt.wLoad64(mut b, 0); rt.wI64(mut b, 32); rt.wOp(mut b, rt.WasmOpcode.I64ShrU); rt.wOp(mut b, rt.WasmOpcode.I32WrapI64);
-        rt.wOp(mut b, rt.WasmOpcode.Else);
-            rt.wLGet(mut b, 14); rt.wI64(mut b, 56); rt.wOp(mut b, rt.WasmOpcode.I64ShrU); rt.wOp(mut b, rt.WasmOpcode.I32WrapI64); rt.wI32(mut b, 15); rt.wOp(mut b, rt.WasmOpcode.I32And);
-        rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wLGet(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 8);
-        rt.wLGet(mut b, 7); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 7);
-        rt.wBr(mut b, 0);
+    rt.wLGet(mut b, 7); rt.wLGet(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
+    rt.wLGet(mut b, 4); rt.wLGet(mut b, 7); rt.wI32(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLTee(mut b, 11); rt.wLoad64(mut b, 8); rt.wLTee(mut b, 14);
+    rt.wI64(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I64LtS);
+    rt.wIf(mut b, rt.WasmValType.I32);
+    rt.wLGet(mut b, 11); rt.wLoad64(mut b, 0); rt.wI64(mut b, 32); rt.wOp(mut b, rt.WasmOpcode.I64ShrU); rt.wOp(mut b, rt.WasmOpcode.I32WrapI64);
+    rt.wOp(mut b, rt.WasmOpcode.Else);
+    rt.wLGet(mut b, 14); rt.wI64(mut b, 56); rt.wOp(mut b, rt.WasmOpcode.I64ShrU); rt.wOp(mut b, rt.WasmOpcode.I32WrapI64); rt.wI32(mut b, 15); rt.wOp(mut b, rt.WasmOpcode.I32And);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wLGet(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 8);
+    rt.wLGet(mut b, 7); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 7);
+    rt.wBr(mut b, 0);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wLGet(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Eqz);
@@ -532,26 +532,26 @@ encodeListStrJoin := fn(ids: rt.WasmRtIds): List<Int> {
     rt.wI32(mut b, 0); rt.wLSet(mut b, 10);
     rt.wBlock(mut b, rt.WasmValType.Void);
     rt.wLoop(mut b, rt.WasmValType.Void);
-        rt.wLGet(mut b, 7); rt.wLGet(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
-        rt.wLGet(mut b, 7); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GtS);
-        rt.wLGet(mut b, 6); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GtS); rt.wOp(mut b, rt.WasmOpcode.I32And);
-        rt.wIf(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 9); rt.wLGet(mut b, 10); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-            rt.wLGet(mut b, 5); rt.wLGet(mut b, 6); rt.wMemCopy(mut b);
-            rt.wLGet(mut b, 10); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 10);
-        rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wLGet(mut b, 4); rt.wLGet(mut b, 7); rt.wI32(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, 11);
-        rt.wLoad64(mut b, 0); rt.wLSet(mut b, 13);
-        rt.wLGet(mut b, 11); rt.wLoad64(mut b, 8); rt.wLSet(mut b, 14);
-        rt.emitUnpackStr(mut b, ids, 13, 14, rt.RT_SCRATCH_0, 11, 12);
-        rt.wLGet(mut b, 12); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GtS);
-        rt.wIf(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 9); rt.wLGet(mut b, 10); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-            rt.wLGet(mut b, 11); rt.wLGet(mut b, 12); rt.wMemCopy(mut b);
-            rt.wLGet(mut b, 10); rt.wLGet(mut b, 12); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 10);
-        rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wLGet(mut b, 7); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 7);
-        rt.wBr(mut b, 0);
+    rt.wLGet(mut b, 7); rt.wLGet(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
+    rt.wLGet(mut b, 7); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GtS);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GtS); rt.wOp(mut b, rt.WasmOpcode.I32And);
+    rt.wIf(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 9); rt.wLGet(mut b, 10); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLGet(mut b, 5); rt.wLGet(mut b, 6); rt.wMemCopy(mut b);
+    rt.wLGet(mut b, 10); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 10);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wLGet(mut b, 4); rt.wLGet(mut b, 7); rt.wI32(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, 11);
+    rt.wLoad64(mut b, 0); rt.wLSet(mut b, 13);
+    rt.wLGet(mut b, 11); rt.wLoad64(mut b, 8); rt.wLSet(mut b, 14);
+    rt.emitUnpackStr(mut b, ids, 13, 14, rt.RT_SCRATCH_0, 11, 12);
+    rt.wLGet(mut b, 12); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GtS);
+    rt.wIf(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 9); rt.wLGet(mut b, 10); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLGet(mut b, 11); rt.wLGet(mut b, 12); rt.wMemCopy(mut b);
+    rt.wLGet(mut b, 10); rt.wLGet(mut b, 12); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 10);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wLGet(mut b, 7); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 7);
+    rt.wBr(mut b, 0);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wLGet(mut b, 9); rt.wLGet(mut b, 8); rt.wCall(mut b, ids.strFromSliceFn);
@@ -565,26 +565,26 @@ encodeListI64ToText := fn(ids: rt.WasmRtIds): List<Int> {
     rt.wI64(mut b, 91); rt.wLSet(mut b, 4); /* "[" */
     rt.wI64(mut b, 72057594037927936); rt.wLSet(mut b, 5);
     rt.wLGet(mut b, 0); rt.wIf(mut b, rt.WasmValType.Void);
-        rt.wLGet(mut b, 0); rt.wLoad32(mut b, 4); rt.wLSet(mut b, 1);
-        rt.wLGet(mut b, 0); rt.wLoad32(mut b, 0); rt.wLSet(mut b, 2);
-        rt.wI32(mut b, 0); rt.wLSet(mut b, 3);
-        rt.wBlock(mut b, rt.WasmValType.Void);
-        rt.wLoop(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 3); rt.wLGet(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
-            rt.wLGet(mut b, 3); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GtS);
-            rt.wIf(mut b, rt.WasmValType.Void);
-                rt.wLGet(mut b, 4); rt.wLGet(mut b, 5);
-                rt.wI64(mut b, 44 + 32 * 256); rt.wI64(mut b, 2 * 72057594037927936); /* ", " */
-                rt.wCall(mut b, ids.strConcatFn); rt.wLSet(mut b, 5); rt.wLSet(mut b, 4);
-            rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wLGet(mut b, 4); rt.wLGet(mut b, 5);
-            rt.wLGet(mut b, 2); rt.wLGet(mut b, 3); rt.wI32(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad64(mut b, 0);
-            rt.wCall(mut b, ids.intToTextFn);
-            rt.wCall(mut b, ids.strConcatFn); rt.wLSet(mut b, 5); rt.wLSet(mut b, 4);
-            rt.wLGet(mut b, 3); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 3);
-            rt.wBr(mut b, 0);
-        rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wLGet(mut b, 0); rt.wLoad32(mut b, 4); rt.wLSet(mut b, 1);
+    rt.wLGet(mut b, 0); rt.wLoad32(mut b, 0); rt.wLSet(mut b, 2);
+    rt.wI32(mut b, 0); rt.wLSet(mut b, 3);
+    rt.wBlock(mut b, rt.WasmValType.Void);
+    rt.wLoop(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
+    rt.wLGet(mut b, 3); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GtS);
+    rt.wIf(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 4); rt.wLGet(mut b, 5);
+    rt.wI64(mut b, 44 + 32 * 256); rt.wI64(mut b, 2 * 72057594037927936); /* ", " */
+    rt.wCall(mut b, ids.strConcatFn); rt.wLSet(mut b, 5); rt.wLSet(mut b, 4);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wLGet(mut b, 4); rt.wLGet(mut b, 5);
+    rt.wLGet(mut b, 2); rt.wLGet(mut b, 3); rt.wI32(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad64(mut b, 0);
+    rt.wCall(mut b, ids.intToTextFn);
+    rt.wCall(mut b, ids.strConcatFn); rt.wLSet(mut b, 5); rt.wLSet(mut b, 4);
+    rt.wLGet(mut b, 3); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 3);
+    rt.wBr(mut b, 0);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wLGet(mut b, 4); rt.wLGet(mut b, 5);
     rt.wI64(mut b, 93); rt.wI64(mut b, 72057594037927936); /* "]" */
@@ -615,50 +615,50 @@ encodeListSort := fn(isStr: Bool, ids: rt.WasmRtIds): List<Int> {
     rt.wLGet(mut b, 2); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32ShrU); rt.wLSet(mut b, 4);
     rt.wBlock(mut b, rt.WasmValType.Void);
     rt.wLoop(mut b, rt.WasmValType.Void);
-        rt.wLGet(mut b, 4); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32LeS); rt.wBrIf(mut b, 1);
-        rt.wLGet(mut b, 4); rt.wLSet(mut b, 5);
-        rt.wBlock(mut b, rt.WasmValType.Void);
-        rt.wLoop(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 5); rt.wLGet(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
-            rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wI32(mut b, sh); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, 7);
-            rt.wLoad64(mut b, 0); rt.wLSet(mut b, 8);
-            if isStr { rt.wLGet(mut b, 7); rt.wLoad64(mut b, 8); rt.wLSet(mut b, 9); }
-            rt.wLGet(mut b, 5); rt.wLSet(mut b, 6);
-            rt.wBlock(mut b, rt.WasmValType.Void);
-            rt.wLoop(mut b, rt.WasmValType.Void);
-                rt.wLGet(mut b, 6); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32LtS); rt.wBrIf(mut b, 1);
-                rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32Sub);
-                rt.wI32(mut b, sh); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 7);
-                if isStr {
-                    rt.wLGet(mut b, 7); rt.wLoad64(mut b, 0);
-                    rt.wLGet(mut b, 7); rt.wLoad64(mut b, 8);
-                    rt.wLGet(mut b, 8); rt.wLGet(mut b, 9);
-                    rt.wCall(mut b, ids.strCmpFn);
-                    rt.wI64(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I64LeS); rt.wBrIf(mut b, 1);
-                } else {
-                    rt.wLGet(mut b, 7); rt.wLoad64(mut b, 0);
-                    rt.wLGet(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I64LeS); rt.wBrIf(mut b, 1);
-                }
-                /* data[j] = data[j - gap] */
-                rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wI32(mut b, sh); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-                rt.wLGet(mut b, 7); rt.wLoad64(mut b, 0); rt.wStore64(mut b, 0);
-                if isStr {
-                    rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wI32(mut b, sh); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-                    rt.wLGet(mut b, 7); rt.wLoad64(mut b, 8); rt.wStore64(mut b, 8);
-                }
-                rt.wLGet(mut b, 6); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLSet(mut b, 6);
-                rt.wBr(mut b, 0);
-            rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wI32(mut b, sh); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, 7);
-            rt.wLGet(mut b, 8); rt.wStore64(mut b, 0);
-            if isStr { rt.wLGet(mut b, 7); rt.wLGet(mut b, 9); rt.wStore64(mut b, 8); }
-            rt.wLGet(mut b, 5); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 5);
-            rt.wBr(mut b, 0);
-        rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wLGet(mut b, 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32ShrU); rt.wLSet(mut b, 4);
-        rt.wBr(mut b, 0);
+    rt.wLGet(mut b, 4); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32LeS); rt.wBrIf(mut b, 1);
+    rt.wLGet(mut b, 4); rt.wLSet(mut b, 5);
+    rt.wBlock(mut b, rt.WasmValType.Void);
+    rt.wLoop(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 5); rt.wLGet(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wI32(mut b, sh); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, 7);
+    rt.wLoad64(mut b, 0); rt.wLSet(mut b, 8);
+    if isStr { rt.wLGet(mut b, 7); rt.wLoad64(mut b, 8); rt.wLSet(mut b, 9); }
+    rt.wLGet(mut b, 5); rt.wLSet(mut b, 6);
+    rt.wBlock(mut b, rt.WasmValType.Void);
+    rt.wLoop(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 6); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32LtS); rt.wBrIf(mut b, 1);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32Sub);
+    rt.wI32(mut b, sh); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 7);
+    if isStr {
+        rt.wLGet(mut b, 7); rt.wLoad64(mut b, 0);
+        rt.wLGet(mut b, 7); rt.wLoad64(mut b, 8);
+        rt.wLGet(mut b, 8); rt.wLGet(mut b, 9);
+        rt.wCall(mut b, ids.strCmpFn);
+        rt.wI64(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I64LeS); rt.wBrIf(mut b, 1);
+    } else {
+        rt.wLGet(mut b, 7); rt.wLoad64(mut b, 0);
+        rt.wLGet(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I64LeS); rt.wBrIf(mut b, 1);
+    }
+    /* data[j] = data[j - gap] */
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wI32(mut b, sh); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLGet(mut b, 7); rt.wLoad64(mut b, 0); rt.wStore64(mut b, 0);
+    if isStr {
+        rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wI32(mut b, sh); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+        rt.wLGet(mut b, 7); rt.wLoad64(mut b, 8); rt.wStore64(mut b, 8);
+    }
+    rt.wLGet(mut b, 6); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLSet(mut b, 6);
+    rt.wBr(mut b, 0);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wI32(mut b, sh); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, 7);
+    rt.wLGet(mut b, 8); rt.wStore64(mut b, 0);
+    if isStr { rt.wLGet(mut b, 7); rt.wLGet(mut b, 9); rt.wStore64(mut b, 8); }
+    rt.wLGet(mut b, 5); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 5);
+    rt.wBr(mut b, 0);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wLGet(mut b, 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32ShrU); rt.wLSet(mut b, 4);
+    rt.wBr(mut b, 0);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wLGet(mut b, 1);
@@ -688,29 +688,29 @@ encodeStrSplit := fn(ids: rt.WasmRtIds): List<Int> {
     /* If lp == 0: split into individual UTF-8 scalars */
     rt.wLGet(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Eqz);
     rt.wIf(mut b, rt.WasmValType.Void);
-        rt.wI32(mut b, 0); rt.wLSet(mut b, 9);
-        rt.wBlock(mut b, rt.WasmValType.Void);
-        rt.wLoop(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 9); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
-            rt.wLGet(mut b, 9); rt.wLSet(mut b, 10);
-            rt.wLGet(mut b, 9); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 9);
-            rt.wBlock(mut b, rt.WasmValType.Void);
-            rt.wLoop(mut b, rt.WasmValType.Void);
-                rt.wLGet(mut b, 9); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
-                rt.wLGet(mut b, 5); rt.wLGet(mut b, 9); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 0);
-                rt.wI32(mut b, 192); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 128); rt.wOp(mut b, rt.WasmOpcode.I32Ne); rt.wBrIf(mut b, 1);
-                rt.wLGet(mut b, 9); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 9);
-                rt.wBr(mut b, 0);
-            rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wLGet(mut b, 5); rt.wLGet(mut b, 10); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-            rt.wLGet(mut b, 9); rt.wLGet(mut b, 10); rt.wOp(mut b, rt.WasmOpcode.I32Sub);
-            rt.wCall(mut b, ids.strFromSliceFn); rt.wLSet(mut b, 14); rt.wLSet(mut b, 13);
-            emitPushStrInline(mut b, ids, 4, 13, 14, 11, 12);
-            rt.wBr(mut b, 0);
-        rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.Return);
+    rt.wI32(mut b, 0); rt.wLSet(mut b, 9);
+    rt.wBlock(mut b, rt.WasmValType.Void);
+    rt.wLoop(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 9); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
+    rt.wLGet(mut b, 9); rt.wLSet(mut b, 10);
+    rt.wLGet(mut b, 9); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 9);
+    rt.wBlock(mut b, rt.WasmValType.Void);
+    rt.wLoop(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 9); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
+    rt.wLGet(mut b, 5); rt.wLGet(mut b, 9); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 0);
+    rt.wI32(mut b, 192); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 128); rt.wOp(mut b, rt.WasmOpcode.I32Ne); rt.wBrIf(mut b, 1);
+    rt.wLGet(mut b, 9); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 9);
+    rt.wBr(mut b, 0);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wLGet(mut b, 5); rt.wLGet(mut b, 10); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLGet(mut b, 9); rt.wLGet(mut b, 10); rt.wOp(mut b, rt.WasmOpcode.I32Sub);
+    rt.wCall(mut b, ids.strFromSliceFn); rt.wLSet(mut b, 14); rt.wLSet(mut b, 13);
+    emitPushStrInline(mut b, ids, 4, 13, 14, 11, 12);
+    rt.wBr(mut b, 0);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.Return);
     rt.wOp(mut b, rt.WasmOpcode.End);
 
     /* Normal non-empty sep scan */
@@ -718,19 +718,19 @@ encodeStrSplit := fn(ids: rt.WasmRtIds): List<Int> {
     rt.wI32(mut b, 0); rt.wLSet(mut b, 10);
     rt.wBlock(mut b, rt.WasmValType.Void);
     rt.wLoop(mut b, rt.WasmValType.Void);
-        rt.wLGet(mut b, 9); rt.wLGet(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32GtS); rt.wBrIf(mut b, 1);
-        rt.wLGet(mut b, 5); rt.wLGet(mut b, 9); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-        rt.wLGet(mut b, 7); rt.wLGet(mut b, 8); rt.wCall(mut b, ids.memEqFn);
-        rt.wIf(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 5); rt.wLGet(mut b, 10); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-            rt.wLGet(mut b, 9); rt.wLGet(mut b, 10); rt.wOp(mut b, rt.WasmOpcode.I32Sub);
-            rt.wCall(mut b, ids.strFromSliceFn); rt.wLSet(mut b, 14); rt.wLSet(mut b, 13);
-            emitPushStrInline(mut b, ids, 4, 13, 14, 11, 12);
-            rt.wLGet(mut b, 9); rt.wLGet(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, 9); rt.wLSet(mut b, 10);
-        rt.wOp(mut b, rt.WasmOpcode.Else);
-            rt.wLGet(mut b, 9); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 9);
-        rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wBr(mut b, 0);
+    rt.wLGet(mut b, 9); rt.wLGet(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32GtS); rt.wBrIf(mut b, 1);
+    rt.wLGet(mut b, 5); rt.wLGet(mut b, 9); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLGet(mut b, 7); rt.wLGet(mut b, 8); rt.wCall(mut b, ids.memEqFn);
+    rt.wIf(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 5); rt.wLGet(mut b, 10); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLGet(mut b, 9); rt.wLGet(mut b, 10); rt.wOp(mut b, rt.WasmOpcode.I32Sub);
+    rt.wCall(mut b, ids.strFromSliceFn); rt.wLSet(mut b, 14); rt.wLSet(mut b, 13);
+    emitPushStrInline(mut b, ids, 4, 13, 14, 11, 12);
+    rt.wLGet(mut b, 9); rt.wLGet(mut b, 8); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, 9); rt.wLSet(mut b, 10);
+    rt.wOp(mut b, rt.WasmOpcode.Else);
+    rt.wLGet(mut b, 9); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 9);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wBr(mut b, 0);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wOp(mut b, rt.WasmOpcode.End);
     /* Push trailing tail [st..ls] */
@@ -750,20 +750,20 @@ encodeStrUtf8Encode := fn(ids: rt.WasmRtIds): List<Int> {
     rt.emitUnpackStr(mut b, ids, 0, 1, rt.RT_SCRATCH_0, 3, 4);
     rt.wLGet(mut b, 4); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GtS);
     rt.wIf(mut b, rt.WasmValType.Void);
-        rt.wLGet(mut b, 2); rt.wLGet(mut b, 4); rt.wI32(mut b, 8); rt.wCall(mut b, ids.listGrowFn);
-        rt.wLGet(mut b, 2); rt.wLoad32(mut b, 0); rt.wLSet(mut b, 5);
-        rt.wI32(mut b, 0); rt.wLSet(mut b, 6);
-        rt.wBlock(mut b, rt.WasmValType.Void);
-        rt.wLoop(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 6); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
-            rt.wLGet(mut b, 5); rt.wLGet(mut b, 6); rt.wI32(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-            rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 0);
-            rt.wOp(mut b, rt.WasmOpcode.I64ExtendI32U); rt.wStore64(mut b, 0);
-            rt.wLGet(mut b, 6); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 6);
-            rt.wBr(mut b, 0);
-        rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wLGet(mut b, 2); rt.wLGet(mut b, 4); rt.wStore32(mut b, 4);
+    rt.wLGet(mut b, 2); rt.wLGet(mut b, 4); rt.wI32(mut b, 8); rt.wCall(mut b, ids.listGrowFn);
+    rt.wLGet(mut b, 2); rt.wLoad32(mut b, 0); rt.wLSet(mut b, 5);
+    rt.wI32(mut b, 0); rt.wLSet(mut b, 6);
+    rt.wBlock(mut b, rt.WasmValType.Void);
+    rt.wLoop(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 6); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
+    rt.wLGet(mut b, 5); rt.wLGet(mut b, 6); rt.wI32(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 0);
+    rt.wOp(mut b, rt.WasmOpcode.I64ExtendI32U); rt.wStore64(mut b, 0);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 6);
+    rt.wBr(mut b, 0);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wLGet(mut b, 2); rt.wLGet(mut b, 4); rt.wStore32(mut b, 4);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wLGet(mut b, 2);
     rt.finishBody(5, 0, b)
@@ -783,50 +783,50 @@ encodeStrToCodepoints := fn(ids: rt.WasmRtIds): List<Int> {
     rt.wI32(mut b, 0); rt.wLSet(mut b, 7);
     rt.wBlock(mut b, rt.WasmValType.Void);
     rt.wLoop(mut b, rt.WasmValType.Void);
-        rt.wLGet(mut b, 6); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
-        rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 0); rt.wLTee(mut b, 8);
-        rt.wI32(mut b, 128); rt.wOp(mut b, rt.WasmOpcode.I32LtU);
-        rt.wIf(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 8); rt.wLSet(mut b, 9);
-            rt.wLGet(mut b, 6); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 6);
-        rt.wOp(mut b, rt.WasmOpcode.Else);
-            rt.wLGet(mut b, 8); rt.wI32(mut b, 224); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 192); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
-            rt.wLGet(mut b, 6); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32LtS); rt.wOp(mut b, rt.WasmOpcode.I32And);
-            rt.wIf(mut b, rt.WasmValType.Void);
-                rt.wLGet(mut b, 8); rt.wI32(mut b, 31); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Shl);
-                rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 1); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And);
-                rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wLSet(mut b, 9);
-                rt.wLGet(mut b, 6); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 6);
-            rt.wOp(mut b, rt.WasmOpcode.Else);
-                rt.wLGet(mut b, 8); rt.wI32(mut b, 240); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 224); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
-                rt.wLGet(mut b, 6); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32LtS); rt.wOp(mut b, rt.WasmOpcode.I32And);
-                rt.wIf(mut b, rt.WasmValType.Void);
-                    rt.wLGet(mut b, 8); rt.wI32(mut b, 15); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 12); rt.wOp(mut b, rt.WasmOpcode.I32Shl);
-                    rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 1); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Or);
-                    rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 2); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wOp(mut b, rt.WasmOpcode.I32Or);
-                    rt.wLSet(mut b, 9);
-                    rt.wLGet(mut b, 6); rt.wI32(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 6);
-                rt.wOp(mut b, rt.WasmOpcode.Else);
-                    rt.wLGet(mut b, 8); rt.wI32(mut b, 248); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 240); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
-                    rt.wLGet(mut b, 6); rt.wI32(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32LtS); rt.wOp(mut b, rt.WasmOpcode.I32And);
-                    rt.wIf(mut b, rt.WasmValType.Void);
-                        rt.wLGet(mut b, 8); rt.wI32(mut b, 7); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 18); rt.wOp(mut b, rt.WasmOpcode.I32Shl);
-                        rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 1); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 12); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Or);
-                        rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 2); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Or);
-                        rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 3); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wOp(mut b, rt.WasmOpcode.I32Or);
-                        rt.wLSet(mut b, 9);
-                        rt.wLGet(mut b, 6); rt.wI32(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 6);
-                    rt.wOp(mut b, rt.WasmOpcode.Else);
-                        rt.wLGet(mut b, 8); rt.wLSet(mut b, 9);
-                        rt.wLGet(mut b, 6); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 6);
-                    rt.wOp(mut b, rt.WasmOpcode.End);
-                rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wLGet(mut b, 5); rt.wLGet(mut b, 7); rt.wI32(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-        rt.wLGet(mut b, 9); rt.wOp(mut b, rt.WasmOpcode.I64ExtendI32U); rt.wStore64(mut b, 0);
-        rt.wLGet(mut b, 7); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 7);
-        rt.wBr(mut b, 0);
+    rt.wLGet(mut b, 6); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 0); rt.wLTee(mut b, 8);
+    rt.wI32(mut b, 128); rt.wOp(mut b, rt.WasmOpcode.I32LtU);
+    rt.wIf(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 8); rt.wLSet(mut b, 9);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 6);
+    rt.wOp(mut b, rt.WasmOpcode.Else);
+    rt.wLGet(mut b, 8); rt.wI32(mut b, 224); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 192); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32LtS); rt.wOp(mut b, rt.WasmOpcode.I32And);
+    rt.wIf(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 8); rt.wI32(mut b, 31); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Shl);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 1); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And);
+    rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wLSet(mut b, 9);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 6);
+    rt.wOp(mut b, rt.WasmOpcode.Else);
+    rt.wLGet(mut b, 8); rt.wI32(mut b, 240); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 224); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32LtS); rt.wOp(mut b, rt.WasmOpcode.I32And);
+    rt.wIf(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 8); rt.wI32(mut b, 15); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 12); rt.wOp(mut b, rt.WasmOpcode.I32Shl);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 1); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Or);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 2); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wOp(mut b, rt.WasmOpcode.I32Or);
+    rt.wLSet(mut b, 9);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 6);
+    rt.wOp(mut b, rt.WasmOpcode.Else);
+    rt.wLGet(mut b, 8); rt.wI32(mut b, 248); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 240); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32LtS); rt.wOp(mut b, rt.WasmOpcode.I32And);
+    rt.wIf(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 8); rt.wI32(mut b, 7); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 18); rt.wOp(mut b, rt.WasmOpcode.I32Shl);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 1); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 12); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Or);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 2); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Or);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad8U(mut b, 3); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wOp(mut b, rt.WasmOpcode.I32Or);
+    rt.wLSet(mut b, 9);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 6);
+    rt.wOp(mut b, rt.WasmOpcode.Else);
+    rt.wLGet(mut b, 8); rt.wLSet(mut b, 9);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 6);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wLGet(mut b, 5); rt.wLGet(mut b, 7); rt.wI32(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLGet(mut b, 9); rt.wOp(mut b, rt.WasmOpcode.I64ExtendI32U); rt.wStore64(mut b, 0);
+    rt.wLGet(mut b, 7); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 7);
+    rt.wBr(mut b, 0);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wLGet(mut b, 2); rt.wLGet(mut b, 7); rt.wStore32(mut b, 4);
@@ -850,50 +850,50 @@ encodeStrFromCodepoints := fn(ids: rt.WasmRtIds): List<Int> {
     rt.wI32(mut b, 0); rt.wLSet(mut b, 5);
     rt.wBlock(mut b, rt.WasmValType.Void);
     rt.wLoop(mut b, rt.WasmValType.Void);
-        rt.wLGet(mut b, 4); rt.wLGet(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
-        rt.wLGet(mut b, 2); rt.wLGet(mut b, 4); rt.wI32(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-        rt.wLoad64(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32WrapI64); rt.wLSet(mut b, 6);
-        rt.wLGet(mut b, 6); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GeS);
-        rt.wLGet(mut b, 6); rt.wI32(mut b, 1114111); rt.wOp(mut b, rt.WasmOpcode.I32LeS); rt.wOp(mut b, rt.WasmOpcode.I32And);
-        rt.wIf(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 6); rt.wI32(mut b, 128); rt.wOp(mut b, rt.WasmOpcode.I32LtS);
-            rt.wIf(mut b, rt.WasmValType.Void);
-                rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLGet(mut b, 6); rt.wStore8(mut b, 0);
-                rt.wLGet(mut b, 5); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 5);
-            rt.wOp(mut b, rt.WasmOpcode.Else);
-                rt.wLGet(mut b, 6); rt.wI32(mut b, 2048); rt.wOp(mut b, rt.WasmOpcode.I32LtS);
-                rt.wIf(mut b, rt.WasmValType.Void);
-                    rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-                    rt.wLGet(mut b, 6); rt.wI32(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32ShrU); rt.wI32(mut b, 192); rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wStore8(mut b, 0);
-                    rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-                    rt.wLGet(mut b, 6); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 128); rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wStore8(mut b, 1);
-                    rt.wLGet(mut b, 5); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 5);
-                rt.wOp(mut b, rt.WasmOpcode.Else);
-                    rt.wLGet(mut b, 6); rt.wI32(mut b, 65536); rt.wOp(mut b, rt.WasmOpcode.I32LtS);
-                    rt.wIf(mut b, rt.WasmValType.Void);
-                        rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-                        rt.wLGet(mut b, 6); rt.wI32(mut b, 12); rt.wOp(mut b, rt.WasmOpcode.I32ShrU); rt.wI32(mut b, 224); rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wStore8(mut b, 0);
-                        rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-                        rt.wLGet(mut b, 6); rt.wI32(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32ShrU); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 128); rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wStore8(mut b, 1);
-                        rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-                        rt.wLGet(mut b, 6); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 128); rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wStore8(mut b, 2);
-                        rt.wLGet(mut b, 5); rt.wI32(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 5);
-                    rt.wOp(mut b, rt.WasmOpcode.Else);
-                        rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-                        rt.wLGet(mut b, 6); rt.wI32(mut b, 18); rt.wOp(mut b, rt.WasmOpcode.I32ShrU); rt.wI32(mut b, 240); rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wStore8(mut b, 0);
-                        rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-                        rt.wLGet(mut b, 6); rt.wI32(mut b, 12); rt.wOp(mut b, rt.WasmOpcode.I32ShrU); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 128); rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wStore8(mut b, 1);
-                        rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-                        rt.wLGet(mut b, 6); rt.wI32(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32ShrU); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 128); rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wStore8(mut b, 2);
-                        rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-                        rt.wLGet(mut b, 6); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 128); rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wStore8(mut b, 3);
-                        rt.wLGet(mut b, 5); rt.wI32(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 5);
-                    rt.wOp(mut b, rt.WasmOpcode.End);
-                rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wLGet(mut b, 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 4);
-        rt.wBr(mut b, 0);
+    rt.wLGet(mut b, 4); rt.wLGet(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
+    rt.wLGet(mut b, 2); rt.wLGet(mut b, 4); rt.wI32(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLoad64(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32WrapI64); rt.wLSet(mut b, 6);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GeS);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 1114111); rt.wOp(mut b, rt.WasmOpcode.I32LeS); rt.wOp(mut b, rt.WasmOpcode.I32And);
+    rt.wIf(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 128); rt.wOp(mut b, rt.WasmOpcode.I32LtS);
+    rt.wIf(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLGet(mut b, 6); rt.wStore8(mut b, 0);
+    rt.wLGet(mut b, 5); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 5);
+    rt.wOp(mut b, rt.WasmOpcode.Else);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 2048); rt.wOp(mut b, rt.WasmOpcode.I32LtS);
+    rt.wIf(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32ShrU); rt.wI32(mut b, 192); rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wStore8(mut b, 0);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 128); rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wStore8(mut b, 1);
+    rt.wLGet(mut b, 5); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 5);
+    rt.wOp(mut b, rt.WasmOpcode.Else);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 65536); rt.wOp(mut b, rt.WasmOpcode.I32LtS);
+    rt.wIf(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 12); rt.wOp(mut b, rt.WasmOpcode.I32ShrU); rt.wI32(mut b, 224); rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wStore8(mut b, 0);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32ShrU); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 128); rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wStore8(mut b, 1);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 128); rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wStore8(mut b, 2);
+    rt.wLGet(mut b, 5); rt.wI32(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 5);
+    rt.wOp(mut b, rt.WasmOpcode.Else);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 18); rt.wOp(mut b, rt.WasmOpcode.I32ShrU); rt.wI32(mut b, 240); rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wStore8(mut b, 0);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 12); rt.wOp(mut b, rt.WasmOpcode.I32ShrU); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 128); rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wStore8(mut b, 1);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 6); rt.wOp(mut b, rt.WasmOpcode.I32ShrU); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 128); rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wStore8(mut b, 2);
+    rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLGet(mut b, 6); rt.wI32(mut b, 63); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wI32(mut b, 128); rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wStore8(mut b, 3);
+    rt.wLGet(mut b, 5); rt.wI32(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 5);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wLGet(mut b, 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 4);
+    rt.wBr(mut b, 0);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wLGet(mut b, 3); rt.wLGet(mut b, 5); rt.wCall(mut b, ids.strFromSliceFn);
@@ -956,19 +956,19 @@ pub encodeRtMapRehash := fn(mf: MapFamily, ids: rt.WasmRtIds): List<Int> {
     rt.wI32(mut b, 0); rt.wLSet(mut b, 5);
     rt.wBlock(mut b, rt.WasmValType.Void);
     rt.wLoop(mut b, rt.WasmValType.Void);
-        rt.wLGet(mut b, 4); rt.wLGet(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
-        rt.wLGet(mut b, 2); rt.wLGet(mut b, 4); rt.wI32(mut b, stride); rt.wOp(mut b, rt.WasmOpcode.I32Mul); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, 9);
-        rt.wLoad32(mut b, aOff);
-        rt.wIf(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 5); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32Ne);
-            rt.wIf(mut b, rt.WasmValType.Void);
-                rt.wLGet(mut b, 2); rt.wLGet(mut b, 5); rt.wI32(mut b, stride); rt.wOp(mut b, rt.WasmOpcode.I32Mul); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-                rt.wLGet(mut b, 9); rt.wI32(mut b, stride); rt.wMemCopy(mut b);
-            rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wLGet(mut b, 5); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 5);
-        rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wLGet(mut b, 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 4);
-        rt.wBr(mut b, 0);
+    rt.wLGet(mut b, 4); rt.wLGet(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
+    rt.wLGet(mut b, 2); rt.wLGet(mut b, 4); rt.wI32(mut b, stride); rt.wOp(mut b, rt.WasmOpcode.I32Mul); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, 9);
+    rt.wLoad32(mut b, aOff);
+    rt.wIf(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 5); rt.wLGet(mut b, 4); rt.wOp(mut b, rt.WasmOpcode.I32Ne);
+    rt.wIf(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 2); rt.wLGet(mut b, 5); rt.wI32(mut b, stride); rt.wOp(mut b, rt.WasmOpcode.I32Mul); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLGet(mut b, 9); rt.wI32(mut b, stride); rt.wMemCopy(mut b);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wLGet(mut b, 5); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 5);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wLGet(mut b, 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 4);
+    rt.wBr(mut b, 0);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wLGet(mut b, 0); rt.wLGet(mut b, 5); rt.wStore32(mut b, 8);
@@ -984,27 +984,27 @@ pub encodeRtMapRehash := fn(mf: MapFamily, ids: rt.WasmRtIds): List<Int> {
     rt.wI32(mut b, 0); rt.wLSet(mut b, 4);
     rt.wBlock(mut b, rt.WasmValType.Void);
     rt.wLoop(mut b, rt.WasmValType.Void);
-        rt.wLGet(mut b, 4); rt.wLGet(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
-        rt.wLGet(mut b, 2); rt.wLGet(mut b, 4); rt.wI32(mut b, stride); rt.wOp(mut b, rt.WasmOpcode.I32Mul); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, 9);
-        if kStr {
-            rt.wLoad64(mut b, 0); rt.wLGet(mut b, 9); rt.wLoad64(mut b, 8);
-            rt.wCall(mut b, ids.hashStrFn);
-        } else {
-            rt.wLoad64(mut b, 0); rt.wCall(mut b, ids.hashI64Fn);
-        }
-        rt.wLGet(mut b, 7); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wLSet(mut b, 8);
-        rt.wBlock(mut b, rt.WasmValType.Void);
-        rt.wLoop(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 6); rt.wLGet(mut b, 8); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad32(mut b, 0);
-            rt.wOp(mut b, rt.WasmOpcode.I32Eqz); rt.wBrIf(mut b, 1);
-            rt.wLGet(mut b, 8); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLGet(mut b, 7); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wLSet(mut b, 8);
-            rt.wBr(mut b, 0);
-        rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wLGet(mut b, 6); rt.wLGet(mut b, 8); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-        rt.wLGet(mut b, 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wStore32(mut b, 0);
-        rt.wLGet(mut b, 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 4);
-        rt.wBr(mut b, 0);
+    rt.wLGet(mut b, 4); rt.wLGet(mut b, 3); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
+    rt.wLGet(mut b, 2); rt.wLGet(mut b, 4); rt.wI32(mut b, stride); rt.wOp(mut b, rt.WasmOpcode.I32Mul); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, 9);
+    if kStr {
+        rt.wLoad64(mut b, 0); rt.wLGet(mut b, 9); rt.wLoad64(mut b, 8);
+        rt.wCall(mut b, ids.hashStrFn);
+    } else {
+        rt.wLoad64(mut b, 0); rt.wCall(mut b, ids.hashI64Fn);
+    }
+    rt.wLGet(mut b, 7); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wLSet(mut b, 8);
+    rt.wBlock(mut b, rt.WasmValType.Void);
+    rt.wLoop(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, 6); rt.wLGet(mut b, 8); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad32(mut b, 0);
+    rt.wOp(mut b, rt.WasmOpcode.I32Eqz); rt.wBrIf(mut b, 1);
+    rt.wLGet(mut b, 8); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLGet(mut b, 7); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wLSet(mut b, 8);
+    rt.wBr(mut b, 0);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wLGet(mut b, 6); rt.wLGet(mut b, 8); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+    rt.wLGet(mut b, 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wStore32(mut b, 0);
+    rt.wLGet(mut b, 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 4);
+    rt.wBr(mut b, 0);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.finishBody(8, 0, b)
@@ -1036,29 +1036,29 @@ pub encodeRtMapFind := fn(mf: MapFamily, ids: rt.WasmRtIds): List<Int> {
     rt.wLGet(mut b, loc0 + 2); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wLSet(mut b, loc0 + 3);
     rt.wBlock(mut b, rt.WasmValType.Void);
     rt.wLoop(mut b, rt.WasmValType.Void);
-        rt.wLGet(mut b, loc0); rt.wLGet(mut b, loc0 + 3); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad32(mut b, 0); rt.wLTee(mut b, loc0 + 4);
-        rt.wOp(mut b, rt.WasmOpcode.I32Eqz);
-        rt.wIf(mut b, rt.WasmValType.Void); rt.wI32(mut b, -1); rt.wOp(mut b, rt.WasmOpcode.Return); rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wLGet(mut b, loc0 + 4); rt.wI32(mut b, -1); rt.wOp(mut b, rt.WasmOpcode.I32Ne);
-        rt.wIf(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, loc0 + 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLSet(mut b, loc0 + 5);
-            rt.wLGet(mut b, loc0 + 6); rt.wLGet(mut b, loc0 + 5); rt.wI32(mut b, stride); rt.wOp(mut b, rt.WasmOpcode.I32Mul); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, loc0 + 7);
-            rt.wLoad32(mut b, aOff);
-            rt.wIf(mut b, rt.WasmValType.Void);
-                if kStr {
-                    rt.wLGet(mut b, loc0 + 7); rt.wLoad64(mut b, 0);
-                    rt.wLGet(mut b, loc0 + 7); rt.wLoad64(mut b, 8);
-                    rt.wLGet(mut b, 1); rt.wLGet(mut b, 2);
-                    rt.wCall(mut b, ids.strEqFn);
-                } else {
-                    rt.wLGet(mut b, loc0 + 7); rt.wLoad64(mut b, 0);
-                    rt.wLGet(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I64Eq);
-                }
-                rt.wIf(mut b, rt.WasmValType.Void); rt.wLGet(mut b, loc0 + 5); rt.wOp(mut b, rt.WasmOpcode.Return); rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wOp(mut b, rt.WasmOpcode.End);
-        rt.wLGet(mut b, loc0 + 3); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLGet(mut b, loc0 + 2); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wLSet(mut b, loc0 + 3);
-        rt.wBr(mut b, 0);
+    rt.wLGet(mut b, loc0); rt.wLGet(mut b, loc0 + 3); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad32(mut b, 0); rt.wLTee(mut b, loc0 + 4);
+    rt.wOp(mut b, rt.WasmOpcode.I32Eqz);
+    rt.wIf(mut b, rt.WasmValType.Void); rt.wI32(mut b, -1); rt.wOp(mut b, rt.WasmOpcode.Return); rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wLGet(mut b, loc0 + 4); rt.wI32(mut b, -1); rt.wOp(mut b, rt.WasmOpcode.I32Ne);
+    rt.wIf(mut b, rt.WasmValType.Void);
+    rt.wLGet(mut b, loc0 + 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLSet(mut b, loc0 + 5);
+    rt.wLGet(mut b, loc0 + 6); rt.wLGet(mut b, loc0 + 5); rt.wI32(mut b, stride); rt.wOp(mut b, rt.WasmOpcode.I32Mul); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, loc0 + 7);
+    rt.wLoad32(mut b, aOff);
+    rt.wIf(mut b, rt.WasmValType.Void);
+    if kStr {
+        rt.wLGet(mut b, loc0 + 7); rt.wLoad64(mut b, 0);
+        rt.wLGet(mut b, loc0 + 7); rt.wLoad64(mut b, 8);
+        rt.wLGet(mut b, 1); rt.wLGet(mut b, 2);
+        rt.wCall(mut b, ids.strEqFn);
+    } else {
+        rt.wLGet(mut b, loc0 + 7); rt.wLoad64(mut b, 0);
+        rt.wLGet(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I64Eq);
+    }
+    rt.wIf(mut b, rt.WasmValType.Void); rt.wLGet(mut b, loc0 + 5); rt.wOp(mut b, rt.WasmOpcode.Return); rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wOp(mut b, rt.WasmOpcode.End);
+    rt.wLGet(mut b, loc0 + 3); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLGet(mut b, loc0 + 2); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wLSet(mut b, loc0 + 3);
+    rt.wBr(mut b, 0);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wOp(mut b, rt.WasmOpcode.End);
     rt.wI32(mut b, -1);
@@ -1090,15 +1090,15 @@ encodeMapOp := fn(mf: MapFamily, op: String, valKind: Int, keyIsI32: Bool, isSet
     if op == "clear" {
         /* Locals (i32): 1=bkts, 2=bcap */
         rt.wLGet(mut b, 0); rt.wIf(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 0); rt.wI32(mut b, 0); rt.wStore32(mut b, 8);
-            rt.wLGet(mut b, 0); rt.wI32(mut b, 0); rt.wStore32(mut b, 20);
-            rt.wLGet(mut b, 0); rt.wLoad32(mut b, 4); rt.wLTee(mut b, 1);
-            rt.wIf(mut b, rt.WasmValType.Void);
-                rt.wLGet(mut b, 0); rt.wLoad32(mut b, 16); rt.wLTee(mut b, 2);
-                rt.wIf(mut b, rt.WasmValType.Void);
-                    rt.wLGet(mut b, 1); rt.wI32(mut b, 0); rt.wLGet(mut b, 2); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wMemFill(mut b);
-                rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wOp(mut b, rt.WasmOpcode.End);
+        rt.wLGet(mut b, 0); rt.wI32(mut b, 0); rt.wStore32(mut b, 8);
+        rt.wLGet(mut b, 0); rt.wI32(mut b, 0); rt.wStore32(mut b, 20);
+        rt.wLGet(mut b, 0); rt.wLoad32(mut b, 4); rt.wLTee(mut b, 1);
+        rt.wIf(mut b, rt.WasmValType.Void);
+        rt.wLGet(mut b, 0); rt.wLoad32(mut b, 16); rt.wLTee(mut b, 2);
+        rt.wIf(mut b, rt.WasmValType.Void);
+        rt.wLGet(mut b, 1); rt.wI32(mut b, 0); rt.wLGet(mut b, 2); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wMemFill(mut b);
+        rt.wOp(mut b, rt.WasmOpcode.End);
+        rt.wOp(mut b, rt.WasmOpcode.End);
         rt.wOp(mut b, rt.WasmOpcode.End);
         return rt.finishBody(2, 0, b);
     }
@@ -1121,21 +1121,21 @@ encodeMapOp := fn(mf: MapFamily, op: String, valKind: Int, keyIsI32: Bool, isSet
         rt.wCall(mut b, findFn); rt.wLTee(mut b, loc0);
         rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32LtS);
         rt.wIf(mut b, rt.WasmValType.Void);
-            if isOr {
-                rt.wLGet(mut b, defLoc);
-                if vStr { rt.wLGet(mut b, defLoc + 1); }
-            } else if vStr {
-                rt.wI64(mut b, 0); rt.wI64(mut b, 0);
-            } else if valKind == 1 {
-                rt.wI32(mut b, 0);
-            } else if valKind == 2 {
-                rt.wF64Zero(mut b);
-            } else if valKind == 3 {
-                rt.wF32Zero(mut b);
-            } else {
-                rt.wI64(mut b, 0);
-            }
-            rt.wOp(mut b, rt.WasmOpcode.Return);
+        if isOr {
+            rt.wLGet(mut b, defLoc);
+            if vStr { rt.wLGet(mut b, defLoc + 1); }
+        } else if vStr {
+            rt.wI64(mut b, 0); rt.wI64(mut b, 0);
+        } else if valKind == 1 {
+            rt.wI32(mut b, 0);
+        } else if valKind == 2 {
+            rt.wF64Zero(mut b);
+        } else if valKind == 3 {
+            rt.wF32Zero(mut b);
+        } else {
+            rt.wI64(mut b, 0);
+        }
+        rt.wOp(mut b, rt.WasmOpcode.Return);
         rt.wOp(mut b, rt.WasmOpcode.End);
         rt.wLGet(mut b, 0); rt.wLoad32(mut b, 0);
         rt.wLGet(mut b, loc0); rt.wI32(mut b, stride); rt.wOp(mut b, rt.WasmOpcode.I32Mul); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, loc0 + 1);
@@ -1165,23 +1165,23 @@ encodeMapOp := fn(mf: MapFamily, op: String, valKind: Int, keyIsI32: Bool, isSet
         rt.wCall(mut b, findFn); rt.wLTee(mut b, loc0);
         rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GeS);
         rt.wIf(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 0); rt.wLoad32(mut b, 0);
-            rt.wLGet(mut b, loc0); rt.wI32(mut b, stride); rt.wOp(mut b, rt.WasmOpcode.I32Mul); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, loc0 + 1);
-            if vStr {
-                rt.wLGet(mut b, loc0 + 1); rt.wLGet(mut b, valLoc); rt.wStore64(mut b, vOff);
-                rt.wLGet(mut b, loc0 + 1); rt.wLGet(mut b, valLoc + 1); rt.wStore64(mut b, vOff + 8);
-            } else if isSetAdd {
-                rt.wLGet(mut b, loc0 + 1); rt.wI64(mut b, 1); rt.wStore64(mut b, vOff);
-            } else if valKind == 1 {
-                rt.wLGet(mut b, loc0 + 1); rt.wLGet(mut b, valLoc); rt.wOp(mut b, rt.WasmOpcode.I64ExtendI32U); rt.wStore64(mut b, vOff);
-            } else if valKind == 2 {
-                rt.wLGet(mut b, loc0 + 1); rt.wLGet(mut b, valLoc); rt.wStoreF64(mut b, vOff);
-            } else if valKind == 3 {
-                rt.wLGet(mut b, loc0 + 1); rt.wLGet(mut b, valLoc); rt.wStoreF32(mut b, vOff);
-            } else {
-                rt.wLGet(mut b, loc0 + 1); rt.wLGet(mut b, valLoc); rt.wStore64(mut b, vOff);
-            }
-            rt.wOp(mut b, rt.WasmOpcode.Return);
+        rt.wLGet(mut b, 0); rt.wLoad32(mut b, 0);
+        rt.wLGet(mut b, loc0); rt.wI32(mut b, stride); rt.wOp(mut b, rt.WasmOpcode.I32Mul); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, loc0 + 1);
+        if vStr {
+            rt.wLGet(mut b, loc0 + 1); rt.wLGet(mut b, valLoc); rt.wStore64(mut b, vOff);
+            rt.wLGet(mut b, loc0 + 1); rt.wLGet(mut b, valLoc + 1); rt.wStore64(mut b, vOff + 8);
+        } else if isSetAdd {
+            rt.wLGet(mut b, loc0 + 1); rt.wI64(mut b, 1); rt.wStore64(mut b, vOff);
+        } else if valKind == 1 {
+            rt.wLGet(mut b, loc0 + 1); rt.wLGet(mut b, valLoc); rt.wOp(mut b, rt.WasmOpcode.I64ExtendI32U); rt.wStore64(mut b, vOff);
+        } else if valKind == 2 {
+            rt.wLGet(mut b, loc0 + 1); rt.wLGet(mut b, valLoc); rt.wStoreF64(mut b, vOff);
+        } else if valKind == 3 {
+            rt.wLGet(mut b, loc0 + 1); rt.wLGet(mut b, valLoc); rt.wStoreF32(mut b, vOff);
+        } else {
+            rt.wLGet(mut b, loc0 + 1); rt.wLGet(mut b, valLoc); rt.wStore64(mut b, vOff);
+        }
+        rt.wOp(mut b, rt.WasmOpcode.Return);
         rt.wOp(mut b, rt.WasmOpcode.End);
 
         /* Rehash if bcap == 0 or (len + 1) * 2 >= bcap */
@@ -1192,39 +1192,39 @@ encodeMapOp := fn(mf: MapFamily, op: String, valKind: Int, keyIsI32: Bool, isSet
         rt.wLGet(mut b, loc0 + 4); rt.wOp(mut b, rt.WasmOpcode.I32GeS);
         rt.wOp(mut b, rt.WasmOpcode.I32Or);
         rt.wIf(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 0);
-            rt.wLGet(mut b, loc0 + 4); rt.wIf(mut b, rt.WasmValType.I32);
-                rt.wLGet(mut b, loc0 + 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Shl);
-            rt.wOp(mut b, rt.WasmOpcode.Else);
-                rt.wI32(mut b, 4);
-            rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wCall(mut b, rehashFn);
-            rt.wLGet(mut b, 0); rt.wLoad32(mut b, 8); rt.wLSet(mut b, loc0 + 2);
-            rt.wLGet(mut b, 0); rt.wLoad32(mut b, 16); rt.wLSet(mut b, loc0 + 4);
+        rt.wLGet(mut b, 0);
+        rt.wLGet(mut b, loc0 + 4); rt.wIf(mut b, rt.WasmValType.I32);
+        rt.wLGet(mut b, loc0 + 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Shl);
+        rt.wOp(mut b, rt.WasmOpcode.Else);
+        rt.wI32(mut b, 4);
+        rt.wOp(mut b, rt.WasmOpcode.End);
+        rt.wCall(mut b, rehashFn);
+        rt.wLGet(mut b, 0); rt.wLoad32(mut b, 8); rt.wLSet(mut b, loc0 + 2);
+        rt.wLGet(mut b, 0); rt.wLoad32(mut b, 16); rt.wLSet(mut b, loc0 + 4);
         rt.wOp(mut b, rt.WasmOpcode.End);
 
         /* Grow items array if len >= cap */
         rt.wLGet(mut b, 0); rt.wLoad32(mut b, 12); rt.wLSet(mut b, loc0 + 3);
         rt.wLGet(mut b, loc0 + 2); rt.wLGet(mut b, loc0 + 3); rt.wOp(mut b, rt.WasmOpcode.I32GeS);
         rt.wIf(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, loc0 + 3); rt.wIf(mut b, rt.WasmValType.I32);
-                rt.wLGet(mut b, loc0 + 3); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Shl);
-            rt.wOp(mut b, rt.WasmOpcode.Else);
-                rt.wI32(mut b, 2);
-            rt.wOp(mut b, rt.WasmOpcode.End); rt.wLTee(mut b, loc0 + 5);
-            rt.wI32(mut b, stride); rt.wOp(mut b, rt.WasmOpcode.I32Mul); rt.wCall(mut b, ids.allocFn); rt.wLSet(mut b, loc0 + 7);
-            rt.wLGet(mut b, 0); rt.wLoad32(mut b, 0); rt.wLTee(mut b, loc0 + 6);
-            rt.wIf(mut b, rt.WasmValType.Void);
-                rt.wLGet(mut b, loc0 + 2); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GtS);
-                rt.wIf(mut b, rt.WasmValType.Void);
-                    rt.wLGet(mut b, loc0 + 7); rt.wLGet(mut b, loc0 + 6);
-                    rt.wLGet(mut b, loc0 + 2); rt.wI32(mut b, stride); rt.wOp(mut b, rt.WasmOpcode.I32Mul);
-                    rt.wMemCopy(mut b);
-                rt.wOp(mut b, rt.WasmOpcode.End);
-                rt.wLGet(mut b, loc0 + 6); rt.wCall(mut b, ids.freeFn);
-            rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wLGet(mut b, 0); rt.wLGet(mut b, loc0 + 7); rt.wStore32(mut b, 0);
-            rt.wLGet(mut b, 0); rt.wLGet(mut b, loc0 + 5); rt.wStore32(mut b, 12);
+        rt.wLGet(mut b, loc0 + 3); rt.wIf(mut b, rt.WasmValType.I32);
+        rt.wLGet(mut b, loc0 + 3); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Shl);
+        rt.wOp(mut b, rt.WasmOpcode.Else);
+        rt.wI32(mut b, 2);
+        rt.wOp(mut b, rt.WasmOpcode.End); rt.wLTee(mut b, loc0 + 5);
+        rt.wI32(mut b, stride); rt.wOp(mut b, rt.WasmOpcode.I32Mul); rt.wCall(mut b, ids.allocFn); rt.wLSet(mut b, loc0 + 7);
+        rt.wLGet(mut b, 0); rt.wLoad32(mut b, 0); rt.wLTee(mut b, loc0 + 6);
+        rt.wIf(mut b, rt.WasmValType.Void);
+        rt.wLGet(mut b, loc0 + 2); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.I32GtS);
+        rt.wIf(mut b, rt.WasmValType.Void);
+        rt.wLGet(mut b, loc0 + 7); rt.wLGet(mut b, loc0 + 6);
+        rt.wLGet(mut b, loc0 + 2); rt.wI32(mut b, stride); rt.wOp(mut b, rt.WasmOpcode.I32Mul);
+        rt.wMemCopy(mut b);
+        rt.wOp(mut b, rt.WasmOpcode.End);
+        rt.wLGet(mut b, loc0 + 6); rt.wCall(mut b, ids.freeFn);
+        rt.wOp(mut b, rt.WasmOpcode.End);
+        rt.wLGet(mut b, 0); rt.wLGet(mut b, loc0 + 7); rt.wStore32(mut b, 0);
+        rt.wLGet(mut b, 0); rt.wLGet(mut b, loc0 + 5); rt.wStore32(mut b, 12);
         rt.wOp(mut b, rt.WasmOpcode.End);
 
         /* Write new entry at items[len] */
@@ -1261,12 +1261,12 @@ encodeMapOp := fn(mf: MapFamily, op: String, valKind: Int, keyIsI32: Bool, isSet
         rt.wLGet(mut b, loc0 + 9); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wLSet(mut b, loc0 + 10);
         rt.wBlock(mut b, rt.WasmValType.Void);
         rt.wLoop(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, loc0 + 8); rt.wLGet(mut b, loc0 + 10); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad32(mut b, 0); rt.wLTee(mut b, loc0 + 11);
-            rt.wOp(mut b, rt.WasmOpcode.I32Eqz);
-            rt.wLGet(mut b, loc0 + 11); rt.wI32(mut b, -1); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
-            rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wBrIf(mut b, 1);
-            rt.wLGet(mut b, loc0 + 10); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLGet(mut b, loc0 + 9); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wLSet(mut b, loc0 + 10);
-            rt.wBr(mut b, 0);
+        rt.wLGet(mut b, loc0 + 8); rt.wLGet(mut b, loc0 + 10); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad32(mut b, 0); rt.wLTee(mut b, loc0 + 11);
+        rt.wOp(mut b, rt.WasmOpcode.I32Eqz);
+        rt.wLGet(mut b, loc0 + 11); rt.wI32(mut b, -1); rt.wOp(mut b, rt.WasmOpcode.I32Eq);
+        rt.wOp(mut b, rt.WasmOpcode.I32Or); rt.wBrIf(mut b, 1);
+        rt.wLGet(mut b, loc0 + 10); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLGet(mut b, loc0 + 9); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wLSet(mut b, loc0 + 10);
+        rt.wBr(mut b, 0);
         rt.wOp(mut b, rt.WasmOpcode.End);
         rt.wOp(mut b, rt.WasmOpcode.End);
         rt.wLGet(mut b, loc0 + 8); rt.wLGet(mut b, loc0 + 10); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add);
@@ -1291,35 +1291,35 @@ encodeMapOp := fn(mf: MapFamily, op: String, valKind: Int, keyIsI32: Bool, isSet
         rt.wLGet(mut b, loc0 + 2); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wLSet(mut b, loc0 + 3);
         rt.wBlock(mut b, rt.WasmValType.Void);
         rt.wLoop(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, loc0); rt.wLGet(mut b, loc0 + 3); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad32(mut b, 0); rt.wLTee(mut b, loc0 + 4);
-            rt.wOp(mut b, rt.WasmOpcode.I32Eqz);
-            rt.wIf(mut b, rt.WasmValType.Void); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.Return); rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wLGet(mut b, loc0 + 4); rt.wI32(mut b, -1); rt.wOp(mut b, rt.WasmOpcode.I32Ne);
-            rt.wIf(mut b, rt.WasmValType.Void);
-                rt.wLGet(mut b, loc0 + 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLSet(mut b, loc0 + 5);
-                rt.wLGet(mut b, loc0 + 6); rt.wLGet(mut b, loc0 + 5); rt.wI32(mut b, stride); rt.wOp(mut b, rt.WasmOpcode.I32Mul); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, loc0 + 7);
-                rt.wLoad32(mut b, aOff);
-                rt.wIf(mut b, rt.WasmValType.Void);
-                    if kStr {
-                        rt.wLGet(mut b, loc0 + 7); rt.wLoad64(mut b, 0);
-                        rt.wLGet(mut b, loc0 + 7); rt.wLoad64(mut b, 8);
-                        rt.wLGet(mut b, 1); rt.wLGet(mut b, 2);
-                        rt.wCall(mut b, ids.strEqFn);
-                    } else {
-                        rt.wLGet(mut b, loc0 + 7); rt.wLoad64(mut b, 0);
-                        rt.wLGet(mut b, 1); if keyIsI32 { rt.wOp(mut b, rt.WasmOpcode.I64ExtendI32S); } rt.wOp(mut b, rt.WasmOpcode.I64Eq);
-                    }
-                    rt.wIf(mut b, rt.WasmValType.Void);
-                        rt.wLGet(mut b, loc0 + 7); rt.wI32(mut b, 0); rt.wStore32(mut b, aOff);
-                        rt.wLGet(mut b, 0); rt.wLGet(mut b, 0); rt.wLoad32(mut b, 20); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wStore32(mut b, 20);
-                        rt.wLGet(mut b, loc0); rt.wLGet(mut b, loc0 + 3); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add);
-                        rt.wI32(mut b, -1); rt.wStore32(mut b, 0);
-                        rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.Return);
-                    rt.wOp(mut b, rt.WasmOpcode.End);
-                rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wLGet(mut b, loc0 + 3); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLGet(mut b, loc0 + 2); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wLSet(mut b, loc0 + 3);
-            rt.wBr(mut b, 0);
+        rt.wLGet(mut b, loc0); rt.wLGet(mut b, loc0 + 3); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLoad32(mut b, 0); rt.wLTee(mut b, loc0 + 4);
+        rt.wOp(mut b, rt.WasmOpcode.I32Eqz);
+        rt.wIf(mut b, rt.WasmValType.Void); rt.wI32(mut b, 0); rt.wOp(mut b, rt.WasmOpcode.Return); rt.wOp(mut b, rt.WasmOpcode.End);
+        rt.wLGet(mut b, loc0 + 4); rt.wI32(mut b, -1); rt.wOp(mut b, rt.WasmOpcode.I32Ne);
+        rt.wIf(mut b, rt.WasmValType.Void);
+        rt.wLGet(mut b, loc0 + 4); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wLSet(mut b, loc0 + 5);
+        rt.wLGet(mut b, loc0 + 6); rt.wLGet(mut b, loc0 + 5); rt.wI32(mut b, stride); rt.wOp(mut b, rt.WasmOpcode.I32Mul); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, loc0 + 7);
+        rt.wLoad32(mut b, aOff);
+        rt.wIf(mut b, rt.WasmValType.Void);
+        if kStr {
+            rt.wLGet(mut b, loc0 + 7); rt.wLoad64(mut b, 0);
+            rt.wLGet(mut b, loc0 + 7); rt.wLoad64(mut b, 8);
+            rt.wLGet(mut b, 1); rt.wLGet(mut b, 2);
+            rt.wCall(mut b, ids.strEqFn);
+        } else {
+            rt.wLGet(mut b, loc0 + 7); rt.wLoad64(mut b, 0);
+            rt.wLGet(mut b, 1); if keyIsI32 { rt.wOp(mut b, rt.WasmOpcode.I64ExtendI32S); } rt.wOp(mut b, rt.WasmOpcode.I64Eq);
+        }
+        rt.wIf(mut b, rt.WasmValType.Void);
+        rt.wLGet(mut b, loc0 + 7); rt.wI32(mut b, 0); rt.wStore32(mut b, aOff);
+        rt.wLGet(mut b, 0); rt.wLGet(mut b, 0); rt.wLoad32(mut b, 20); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Sub); rt.wStore32(mut b, 20);
+        rt.wLGet(mut b, loc0); rt.wLGet(mut b, loc0 + 3); rt.wI32(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add);
+        rt.wI32(mut b, -1); rt.wStore32(mut b, 0);
+        rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.Return);
+        rt.wOp(mut b, rt.WasmOpcode.End);
+        rt.wOp(mut b, rt.WasmOpcode.End);
+        rt.wOp(mut b, rt.WasmOpcode.End);
+        rt.wLGet(mut b, loc0 + 3); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLGet(mut b, loc0 + 2); rt.wOp(mut b, rt.WasmOpcode.I32And); rt.wLSet(mut b, loc0 + 3);
+        rt.wBr(mut b, 0);
         rt.wOp(mut b, rt.WasmOpcode.End);
         rt.wOp(mut b, rt.WasmOpcode.End);
         rt.wI32(mut b, 0);
@@ -1343,19 +1343,19 @@ encodeMapOp := fn(mf: MapFamily, op: String, valKind: Int, keyIsI32: Bool, isSet
         rt.wI32(mut b, 0); rt.wLSet(mut b, 7);
         rt.wBlock(mut b, rt.WasmValType.Void);
         rt.wLoop(mut b, rt.WasmValType.Void);
-            rt.wLGet(mut b, 6); rt.wLGet(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
-            rt.wLGet(mut b, 4); rt.wLGet(mut b, 6); rt.wI32(mut b, stride); rt.wOp(mut b, rt.WasmOpcode.I32Mul); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, 8);
-            rt.wLoad32(mut b, aOff);
-            rt.wIf(mut b, rt.WasmValType.Void);
-                rt.wLGet(mut b, 5); rt.wLGet(mut b, 7); rt.wI32(mut b, kSh); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, 9);
-                rt.wLGet(mut b, 8); rt.wLoad64(mut b, 0); rt.wStore64(mut b, 0);
-                if kStr {
-                    rt.wLGet(mut b, 9); rt.wLGet(mut b, 8); rt.wLoad64(mut b, 8); rt.wStore64(mut b, 8);
-                }
-                rt.wLGet(mut b, 7); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 7);
-            rt.wOp(mut b, rt.WasmOpcode.End);
-            rt.wLGet(mut b, 6); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 6);
-            rt.wBr(mut b, 0);
+        rt.wLGet(mut b, 6); rt.wLGet(mut b, 2); rt.wOp(mut b, rt.WasmOpcode.I32GeS); rt.wBrIf(mut b, 1);
+        rt.wLGet(mut b, 4); rt.wLGet(mut b, 6); rt.wI32(mut b, stride); rt.wOp(mut b, rt.WasmOpcode.I32Mul); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, 8);
+        rt.wLoad32(mut b, aOff);
+        rt.wIf(mut b, rt.WasmValType.Void);
+        rt.wLGet(mut b, 5); rt.wLGet(mut b, 7); rt.wI32(mut b, kSh); rt.wOp(mut b, rt.WasmOpcode.I32Shl); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLTee(mut b, 9);
+        rt.wLGet(mut b, 8); rt.wLoad64(mut b, 0); rt.wStore64(mut b, 0);
+        if kStr {
+            rt.wLGet(mut b, 9); rt.wLGet(mut b, 8); rt.wLoad64(mut b, 8); rt.wStore64(mut b, 8);
+        }
+        rt.wLGet(mut b, 7); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 7);
+        rt.wOp(mut b, rt.WasmOpcode.End);
+        rt.wLGet(mut b, 6); rt.wI32(mut b, 1); rt.wOp(mut b, rt.WasmOpcode.I32Add); rt.wLSet(mut b, 6);
+        rt.wBr(mut b, 0);
         rt.wOp(mut b, rt.WasmOpcode.End);
         rt.wOp(mut b, rt.WasmOpcode.End);
         rt.wLGet(mut b, 1); rt.wLGet(mut b, 7); rt.wStore32(mut b, 4);
@@ -1387,7 +1387,7 @@ isSetOpSuffix := fn(s: String): Bool {
 /** Returns true if `lite_host.<fldNm>` is implemented natively in-WASM by Step R3.2 collections. */
 pub isNativeCollHostFn := fn(fldNm: String): Bool {
     if fldNm == "list_str_join" or fldNm == "list_i64_to_text" or fldNm == "list_i64_sort" or fldNm == "list_str_sort" or
-       fldNm == "str_split" or fldNm == "str_utf8_encode" or fldNm == "str_to_codepoints" or fldNm == "str_from_codepoints" {
+    fldNm == "str_split" or fldNm == "str_utf8_encode" or fldNm == "str_to_codepoints" or fldNm == "str_from_codepoints" {
         return true;
     }
     if fldNm.startsWith("list_i64_") { return isListOpSuffix(fldNm.slice(9, fldNm.length())); }
@@ -1403,7 +1403,7 @@ pub isNativeCollHostFn := fn(fldNm: String): Bool {
         return isMapOpSuffix(fldNm.slice(7, fldNm.length()));
     }
     if fldNm.startsWith("map_si32_") or fldNm.startsWith("map_sf64_") or fldNm.startsWith("map_sf32_") or
-       fldNm.startsWith("map_ii32_") or fldNm.startsWith("map_if64_") or fldNm.startsWith("map_if32_") {
+    fldNm.startsWith("map_ii32_") or fldNm.startsWith("map_if64_") or fldNm.startsWith("map_if32_") {
         return isMapOpSuffix(fldNm.slice(9, fldNm.length()));
     }
     if fldNm.startsWith("set_str_") or fldNm.startsWith("set_i64_") or fldNm.startsWith("set_i32_") {
