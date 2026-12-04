@@ -8,6 +8,10 @@ Status: **Planned (`Plan 8`, `Stages Z0–Z8`, `Steps Z0.1–Z8.3`, `Gates Z0–
 > 6. **Completed:** [`inline-and-parameterized-modules-plan.md`](lite://repo/docs/plans/inline-and-parameterized-modules-plan.md) — `Stages M0–M5`.
 > 7. **Completed (`C0–C5`; `C6–C7` deferred):** [`state-machines-and-resumables-plan.md`](lite://repo/docs/plans/state-machines-and-resumables-plan.md) — `Stages C0–C5`.
 > 8. **Planned Next — Zero-Magic Stdlib & Unified Interfaces Track (this plan):** [`zero-magic-stdlib-and-interfaces-plan.md`](lite://repo/docs/plans/zero-magic-stdlib-and-interfaces-plan.md) — **`Stages Z0–Z8`**, **`Steps Z0.1–Z8.3`**, **`Gates Z0–Z8`** (`Z` = *Zero-Magic*).
+> 9. **Planned Companion — Zero-Exception `lib/internal/`-Only `#intrinsic` Track:** [`internal-only-intrinsics-plan.md`](lite://repo/docs/plans/internal-only-intrinsics-plan.md) — **`Stages I0–I7`**, **`Steps I0.1–I7.3`**, **`Gates I0–I7`** (`I` = *Intrinsics*).
+>
+> **Canonical Interleaved Execution Order (`Waves 1–7`):** Execute Plans 8 and 9 together via the master interleaved schedule in [`zero-magic-and-internal-intrinsics-roadmap.md`](lite://repo/docs/plans/zero-magic-and-internal-intrinsics-roadmap.md) (`Z0 -> I0 -> Z1 -> Z2 -> I1 -> I2.1+Z3 -> I2.2–I2.3 -> Z4+I6.1 -> Z5.1 -> I3+Z5.2–Z5.4 -> I4 -> Z6+I6.2 -> Z7 -> I5 -> Z8+I7`) so zero files are double-touched and zero temporary shims are needed.
+> 9. **Planned Companion — Zero-Exception `lib/internal/`-Only `#intrinsic` Track:** [`internal-only-intrinsics-plan.md`](lite://repo/docs/plans/internal-only-intrinsics-plan.md) — **`Stages I0–I7`**, **`Steps I0.1–I7.3`**, **`Gates I0–I7`** (`I` = *Intrinsics*; confines every `#intrinsic` / `#intrinsic #protected` declaration strictly to `lib/internal/*` with public re-exports / `distinct` wrappers in `lib/type/*`).
 
 Follow Lite's [compiler development guidelines](lite://repo/.agents/rules/compiler-development.md) and [atomic commits](lite://repo/.agents/rules/atomic-commits.md). Execute **one small stage at a time**, verifying all 3 v2 backends (**C11** `-std=c11 -O3 -Wall -Wextra -Werror`, **Direct `.wasm`**, **LiteVM**), docs checks, and clean atomic commits at each gate—**never in a single sweep**.
 
@@ -33,7 +37,7 @@ flowchart LR
 2. **Zero Bypass of `$preload.lt`:** An empty `$preload.lt` removes *every* bare stdlib type (`Int`, `List`, `Option`, `Coro`, `Gen`, `Task`, `Flow`, `Step`, `TaskWait`, `HostIn`, `Resumable`, `Awaitable`, `Yieldable`) until explicitly imported.
 3. **Real Pure-Lite Aliases & Types (Single Source of Truth):** `Gen`, `Task`, `Flow`, `FlowStep`, `Step`, `TaskWait`, `HostIn`, `Int32`, `Option`, etc. expand through their real AST declarations in [`lib/type/`](lite://repo/lib/type)—never parallel synthetic compiler types (`TY_TASK_WAIT`, `ensureTaskWaitType`, `ensureCoroStepType`).
 4. **Transitive Nominal Interfaces & Memoized Compiler Speed:** Sub-interface relationships (`SignedInt64 -> SignedInteger -> Integer -> Number -> Scalar`) resolve by walking declared `impl` edges transitively, memoized in `CheckSession` (`O(1)` after first query).
-5. **Declared Reflection Metadata:** Compiler-evaluated type and enum metadata (`Type.bitSize`, `Type.byteSize`, `Type.byteAlign`, `Enum.name`, `Enum.value`) has explicit `#intrinsic` declarations in `lib/type/meta.lt` and computes from resolved layouts.
+5. **Declared Reflection Metadata:** Compiler-evaluated type and enum metadata (`Type.bitSize`, `Type.byteSize`, `Type.byteAlign`, `Enum.name`, `Enum.value`) has explicit `#intrinsic` declarations in `lib/internal/meta.lt` (re-exported by `lib/type/meta.lt`, aligning with [Plan 9](lite://repo/docs/plans/internal-only-intrinsics-plan.md)) and computes from resolved layouts.
 6. **Pure-Lite Generic Stdlib Bodies + Post-Inlining Function DCE:** Operations like `Array.filled`, `List.zeroed`, `List.filled`, and `List.map` compile directly from their pure-Lite `#inline` bodies in [`lib/type/array.lt`](lite://repo/lib/type/array.lt) and [`lib/type/list.lt`](lite://repo/lib/type/list.lt), while unreachable LMIR function DCE in [`opt.lt`](lite://repo/lib/lite/compiler/opt.lt) strips fully-inlined helpers for zero binary bloat.
 7. **Declarative `#extern("lite_host", "...")` for OS/Host Bridges:** Host/OS functions in `lib/core/{io,file,process,time,crypto,math,random,sys}.lt` declare their host ABI explicitly via `#extern`, eliminating hardcoded per-function name switches in `lower-call.lt`.
 
@@ -83,8 +87,8 @@ flowchart LR
 - **`Gate Z3`:** All 8 Plan 7 suites + 3 resumable verification contracts pass across C11 (`-O3 -Werror`), Direct `.wasm`, and LiteVM; zero `TY_TASK_WAIT` / `ensureTaskWaitType` / `ensureCoroStepType` symbols remain.
 
 ### Stage Z4 — Declared `Type` & `Enum` Reflection Metadata (`Steps Z4.1–Z4.2`, `Gate Z4`)
-- **`Z4.1` — Pure-Lite Metadata Declarations (`lib/type/meta.lt`):**
-  - Add `lib/type/meta.lt` (exported by `lib/$preload.lt`) declaring `Type.bitSize: Int`, `Type.byteSize: Int`, `Type.byteAlign: Int` (`#intrinsic` comptime properties) and `Enum.name: String` / `Enum.value` (`#intrinsic` properties).
+- **`Z4.1` — Pure-Lite Metadata Declarations (`lib/internal/meta.lt` → `lib/type/meta.lt`):**
+  - Add `lib/internal/meta.lt` declaring `Type.bitSize: Int`, `Type.byteSize: Int`, `Type.byteAlign: Int` (`#intrinsic` comptime properties) and `Enum.name: String` / `Enum.value` (`#intrinsic` properties), re-exported via `lib/type/meta.lt` and `lib/$preload.lt` (preserving Plan 9's zero-exception `lib/internal/`-only `#intrinsic` boundary).
 - **`Z4.2` — Layout-Driven Evaluation in `check.lt`:**
   - Replace the hardcoded scalar-name size ladder (`check.lt:2298-2321`) and ad-hoc `e.text == "name"` checks (`check.lt:4630, 5200`) with resolution against `lib/type/meta.lt` and computed layouts over `TyDesc` (`IntegerBits<BITS>`, `FloatBits<BITS>`, `RawPtr`, records, enums, `#packed`, `#align(N)`).
 - **`Gate Z4`:** Add layout reflection tests covering custom `distinct`, `#packed`, `#align(N)`, scalars, and enums across C11, Direct `.wasm`, and LiteVM.

@@ -16,7 +16,10 @@ Completed plans (`wasm-mir-plan`, `lmir-hardening-and-quality-plan`, `freestandi
 | 5 | [Portable Binary VM, Live Pipeline Inspector, LSP & DX Plan](lite://repo/docs/plans/portable-vm-inspector-and-dx-plan.md) | `Stages V0–V5` (`V0.1–V5.2`) | Completed |
 | 6 | [Inline Modules, Parameterized Modules & Block-Scoped Imports Plan](lite://repo/docs/plans/inline-and-parameterized-modules-plan.md) | `Stages M0–M5` (`M0.1–M5.2`) | Completed |
 | 7 | [State Machines, Stackless Resumables, Streams & Cooperative Concurrency Plan](lite://repo/docs/plans/state-machines-and-resumables-plan.md) | `Stages C0–C7` (`C0.1–C7.3`) | Completed (`C0–C5`; `C6–C7` deferred) |
-| 8 | [Zero-Magic Stdlib, Unified Generics, Transitive Interfaces & Declarative `#extern` Plan](lite://repo/docs/plans/zero-magic-stdlib-and-interfaces-plan.md) | `Stages Z0–Z8` (`Z0.1–Z8.3`) | Planned Next |
+| 8 | [Zero-Magic Stdlib, Unified Generics, Transitive Interfaces & Declarative `#extern` Plan](lite://repo/docs/plans/zero-magic-stdlib-and-interfaces-plan.md) | `Stages Z0–Z8` (`Z0.1–Z8.3`) | Planned (interleaved in [Waves 1–7](lite://repo/docs/plans/zero-magic-and-internal-intrinsics-roadmap.md)) |
+| 9 | [Zero-Exception `lib/internal/`-Only `#intrinsic` Architecture Plan](lite://repo/docs/plans/internal-only-intrinsics-plan.md) | `Stages I0–I7` (`I0.1–I7.3`) | Planned (interleaved in [Waves 1–7](lite://repo/docs/plans/zero-magic-and-internal-intrinsics-roadmap.md)) |
+| 8+9 | [Combined Delivery Roadmap: Zero-Magic Stdlib & `lib/internal/`-Only `#intrinsic`s](lite://repo/docs/plans/zero-magic-and-internal-intrinsics-roadmap.md) | `Waves 1–7` (`Z0–Z8` ↔ `I0–I7`) | Active Master Schedule |
+| 9 | [Zero-Exception `lib/internal/`-Only `#intrinsic` Architecture Plan](lite://repo/docs/plans/internal-only-intrinsics-plan.md) | `Stages I0–I7` (`I0.1–I7.3`) | Planned |
 
 This directory contains the self-hosted Lite-written compiler (`compiler/src/`) and its TypeScript and native C11 bootstrap hosts. Both the TypeScript (`ts`) and standalone C11 (`c`, compiled with `-std=c11 -Wall -Wextra -Werror`) emitters are first-class, self-hosting targets backed by tracked generated bootstrap sources in [`bootstrap/`](lite://doc/compiler/bootstrap-readme) (`source=9f3dd522`, `ts=c040ebca`, `igniter=079c75ff`, `c=0acd8d04` at Phase 18).
 
