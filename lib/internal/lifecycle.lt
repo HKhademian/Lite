@@ -1,0 +1,20 @@
+/* Compiler-trusted value lifecycle `#intrinsic #protected` contracts (`Init`, `Move`, `Copy`, `Drop`).
+   Restricted to `lib/internal/`; publicly re-exported by `lib/type/lifecycle.lt` and `lib/type/ops.lt`. */
+
+{ Unit } := import "type/unit";
+
+/** Compiler-owned initialization contract (zero-init and field defaults; not user-implementable). */
+pub Init := interface #intrinsic #protected {};
+
+/** Compiler-owned bitwise relocation contract (not user-implementable). */
+pub Move := interface #intrinsic #protected {};
+
+/** Compiler-invoked value-copy hook (user-implementable, not directly callable). */
+pub Copy := interface {
+    copy: fn(self: Self): Self #intrinsic #protected;
+};
+
+/** Compiler-invoked scope-exit destruction hook (user-implementable, not directly callable). */
+pub Drop := interface {
+    drop: fn(self: mut Self): Unit #intrinsic #protected;
+};
