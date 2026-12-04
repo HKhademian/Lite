@@ -84,8 +84,8 @@ test.check("emits lt_i64_to_str", cOut.contains("lt_i64_to_str("));
 test.check("emits lt_str_to_i64", cOut.contains("lt_str_to_i64("));
 test.check("emits lt_str_to_f64", cOut.contains("lt_str_to_f64("));
 test.check("emits lt_f64_to_str", cOut.contains("lt_f64_to_str("));
-test.check("emits lt_pow", cOut.contains("lt_pow("));
-test.check("emits lt_isfinite_f64", cOut.contains("lt_isfinite_f64("));
+test.check("emits lt_math_pow", cOut.contains("lt_math_pow("));
+test.check("emits lt_math_isfinite", cOut.contains("lt_math_isfinite("));
 
 if ccInfo.available {
     /* Compile strictly WITHOUT -lm to prove zero libm dependency. */
