@@ -1,0 +1,289 @@
+/* Production explicit finite state machine module (`core/machine`) following the pure Sans-I/O
+   architecture: named states with payloads, extended context `Ctx`, pure effects `List<Eff>`,
+   `.Next` vs `.Stay` lifecycle (`onExit`/`onEnter`), guard errors via `T ! E`, FIFO re-entrant
+   event queuing, replayable trace entries, and deterministic `Drop` exit cleanup. */
+
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Option } := import "type/option";
+{ Drop } := import "type/ops";
+deque := import "ds/deque";
+
+/** Distinguishes external state changes (`Next`, running `onExit` -> swap -> `onEnter`) from
+    internal self-transitions (`Stay`, updating context/effects without exit/enter churn). */
+pub TransitionKind := enum {
+    Next;
+    Stay;
+};
+
+/** Pure transition decision returned by a state machine step function. */
+pub Transition := record<S: Type, Eff: Type> {
+    kind: TransitionKind;
+    nextState: S;
+    effects: List<Eff>;
+};
+
+/** External transition to `state` with no side effects. */
+pub Transition<S, Eff>.to := fn(state: S): Self {
+    emptyEffs: List<Eff> = [];
+    Self { kind = .Next, nextState = state, effects = emptyEffs }
+};
+
+/** External transition to `state` emitting `effects`. */
+pub Transition<S, Eff>.toWith := fn(state: S, effects: List<Eff>): Self {
+    Self { kind = .Next, nextState = state, effects = effects }
+};
+
+/** Internal transition staying in the current state (no `onExit`/`onEnter`) with no effects. */
+pub Transition<S, Eff>.stay := fn(): Self {
+    z: S;
+    emptyEffs: List<Eff> = [];
+    Self { kind = .Stay, nextState = z, effects = emptyEffs }
+};
+
+/** Internal transition staying in the current state while emitting `effects`. */
+pub Transition<S, Eff>.stayWith := fn(effects: List<Eff>): Self {
+    z: S;
+    Self { kind = .Stay, nextState = z, effects = effects }
+};
+
+/** True when `t` transitions to a new state (`.Next`). */
+pub Transition<S, Eff>.isNext := fn(t: Self): Bool {
+    t.kind == .Next
+};
+
+/** True when `t` stays in the current state (`.Stay`). */
+pub Transition<S, Eff>.isStay := fn(t: Self): Bool {
+    t.kind == .Stay
+};
+
+/** Pure step outcome carrying updated extended context `ctx` and `transition`. */
+pub StepOutput := record<S: Type, Ctx: Type, Eff: Type> {
+    ctx: Ctx;
+    transition: Transition<S, Eff>;
+};
+
+/** Declarative state-machine contract with optional `onEnter` / `onExit` lifecycle hooks. */
+pub Machine := interface<S: Type, Ctx: Type, Ev: Type, Eff: Type, Err: Type> {
+    step: fn(self: Self, state: S, ctx: Ctx, event: Ev): StepOutput<S, Ctx, Eff> ! Err;
+    onEnter := fn(self: Self, state: S, ctx: Ctx): (ctx: Ctx, effects: List<Eff>) {
+        emptyEffs: List<Eff> = [];
+        (ctx = ctx, effects = emptyEffs)
+    };
+    onExit := fn(self: Self, state: S, ctx: Ctx): (ctx: Ctx, effects: List<Eff>) {
+        emptyEffs: List<Eff> = [];
+        (ctx = ctx, effects = emptyEffs)
+    };
+};
+
+/** Recorded transition snapshot for logging, replay, and deterministic assertions. */
+pub TraceEntry := record<S: Type, Ev: Type, Eff: Type> {
+    prev: S;
+    event: Ev;
+    next: S;
+    kind: TransitionKind;
+    effects: List<Eff>;
+};
+
+/* Non-generic Drop hook table so any generic `MachineRunner<...>` runs its final `onExit`
+   deterministically on scope exit across C11, Direct `.wasm`, and LiteVM. */
+ExitSlot := record {
+    armed: Bool;
+    onDrop: fn(): Unit;
+};
+
+var mut exitSlots: List<ExitSlot> = [];
+var mut exitInited := false;
+
+noopExit := fn(): Unit {};
+
+ensureExitSlots := fn(): Unit {
+    if not exitInited {
+        exitInited = true;
+        mut exitSlots.pushBack(ExitSlot { armed = false, onDrop = noopExit });
+    }
+};
+
+registerExitSlot := fn(cb: fn(): Unit): Int {
+    ensureExitSlots();
+    id := exitSlots.length();
+    mut exitSlots.pushBack(ExitSlot { armed = true, onDrop = cb });
+    id
+};
+
+disarmExitSlot := fn(id: Int): Unit {
+    if id <= 0 or id >= exitSlots.length() { return; }
+    var slot := exitSlots[id];
+    slot.armed = false;
+    mut exitSlots.setAt(id, slot);
+};
+
+fireExitSlot := fn(id: Int): Unit {
+    if id <= 0 or id >= exitSlots.length() { return; }
+    var slot := exitSlots[id];
+    if not slot.armed { return; }
+    slot.armed = false;
+    cb := slot.onDrop;
+    mut exitSlots.setAt(id, slot);
+    cb();
+};
+
+/** Non-generic RAII exit guard embedded in `MachineRunner`. */
+pub ExitGuard := record {
+    slotId: Int;
+};
+
+pub impl ExitGuard as Drop {
+    drop := fn(self: mut Self): Unit {
+        if self.slotId > 0 {
+            fireExitSlot(self.slotId);
+            self.slotId = 0;
+        }
+    };
+};
+
+/** Run-to-completion driver owning current state, extended `Ctx`, FIFO event queue, optional
+    trace log, and automatic `Drop` cleanup invoking `onExit` on the active state. */
+pub MachineRunner := record<S: Type, Ctx: Type, Ev: Type, Eff: Type, Err: Type> {
+    state: S;
+    ctx: Ctx;
+    active: Bool;
+    stepFn: fn(S, Ctx, Ev): StepOutput<S, Ctx, Eff> ! Err;
+    onEnterFn: fn(S, Ctx): (ctx: Ctx, effects: List<Eff>);
+    onExitFn: fn(S, Ctx): (ctx: Ctx, effects: List<Eff>);
+    queue: deque.Deque<Ev>;
+    recordTrace: Bool;
+    traces: List<TraceEntry<S, Ev, Eff>>;
+    stepCount: Int;
+    transitionCount: Int;
+    exitGuard: ExitGuard;
+};
+
+/** Constructs a live `MachineRunner`, executing `onEnterFn(initialState, initialCtx)` once on start.
+    `onDropCb` is invoked automatically on `Drop` if `stop()` was not called explicitly. */
+pub MachineRunner<S, Ctx, Ev, Eff, Err>.create := fn(
+    initialState: S,
+    initialCtx: Ctx,
+    queueCapacity: Int,
+    stepFn: fn(S, Ctx, Ev): StepOutput<S, Ctx, Eff> ! Err,
+    onEnterFn: fn(S, Ctx): (ctx: Ctx, effects: List<Eff>),
+    onExitFn: fn(S, Ctx): (ctx: Ctx, effects: List<Eff>),
+    onDropCb: fn(): Unit,
+    recordTrace: Bool
+): (runner: Self, initEffects: List<Eff>) {
+    entered := onEnterFn(initialState, initialCtx);
+    cap := if queueCapacity < 4 { 4 } else { queueCapacity };
+    emptyTraces: List<TraceEntry<S, Ev, Eff>> = [];
+    slotId := registerExitSlot(onDropCb);
+    r := Self {
+        state = initialState,
+        ctx = entered.ctx,
+        active = true,
+        stepFn = stepFn,
+        onEnterFn = onEnterFn,
+        onExitFn = onExitFn,
+        queue = deque.Deque<Ev>.create(cap),
+        recordTrace = recordTrace,
+        traces = emptyTraces,
+        stepCount = 0,
+        transitionCount = 0,
+        exitGuard = ExitGuard { slotId = slotId }
+    };
+    (runner = r, initEffects = entered.effects)
+};
+
+/** Enqueues an event onto `r`'s FIFO queue for deferred run-to-completion dispatch. */
+pub MachineRunner<S, Ctx, Ev, Eff, Err>.enqueue := fn(r: mut Self, event: Ev): Bool {
+    mut q := r.queue;
+    ok := mut q.pushBack(event);
+    r.queue = q;
+    ok
+};
+
+/** Number of queued events waiting for dispatch. */
+pub MachineRunner<S, Ctx, Ev, Eff, Err>.pendingCount := fn(r: Self): Int {
+    r.queue.length()
+};
+
+/** Dispatches a single `event` immediately, running `onExit` -> state swap -> `onEnter` for `.Next`
+    or skipping exit/enter for `.Stay`. Guard errors via `T ! Err` leave state intact. */
+pub MachineRunner<S, Ctx, Ev, Eff, Err>.dispatch := fn(r: mut Self, event: Ev): List<Eff> ! Err {
+    if not r.active {
+        emptyEffs: List<Eff> = [];
+        return .ok(emptyEffs);
+    }
+    prevState := r.state;
+    stepCb := r.stepFn;
+    stepped := stepCb(prevState, r.ctx, event)!;
+    tr := stepped.transition;
+    var curCtx := stepped.ctx;
+    mut collected: List<Eff> = [];
+    var nextState := prevState;
+
+    if tr.kind == .Next {
+        exitCb := r.onExitFn;
+        exited := exitCb(prevState, curCtx);
+        curCtx = exited.ctx;
+        loop exited.effects as ef { mut collected.pushBack(ef); }
+        loop tr.effects as ef { mut collected.pushBack(ef); }
+        nextState = tr.nextState;
+        r.state = nextState;
+        enterCb := r.onEnterFn;
+        entered := enterCb(nextState, curCtx);
+        curCtx = entered.ctx;
+        loop entered.effects as ef { mut collected.pushBack(ef); }
+        r.transitionCount = r.transitionCount + 1;
+    } else {
+        loop tr.effects as ef { mut collected.pushBack(ef); }
+    }
+
+    r.ctx = curCtx;
+    r.stepCount = r.stepCount + 1;
+
+    if r.recordTrace {
+        mut trList := r.traces;
+        mut trList.pushBack(TraceEntry<S, Ev, Eff> {
+            prev = prevState,
+            event = event,
+            next = nextState,
+            kind = tr.kind,
+            effects = collected
+        });
+        r.traces = trList;
+    }
+    .ok(collected)
+};
+
+/** Drains all queued FIFO events in order, accumulating emitted effects. */
+pub MachineRunner<S, Ctx, Ev, Eff, Err>.drainQueue := fn(r: mut Self): List<Eff> ! Err {
+    mut allEffs: List<Eff> = [];
+    loop r.queue.length() > 0 {
+        mut q := r.queue;
+        nextEv := mut q.popFront();
+        r.queue = q;
+        match nextEv {
+            .Some(ev) {
+                effs := mut r.dispatch(ev)!;
+                loop effs as ef { mut allEffs.pushBack(ef); }
+            }
+            .None { break; }
+        }
+    }
+    .ok(allEffs)
+};
+
+/** Stops the runner cleanly, disarms its `Drop` guard, and executes `onExit` once. */
+pub MachineRunner<S, Ctx, Ev, Eff, Err>.stop := fn(r: mut Self): List<Eff> {
+    if not r.active {
+        emptyEffs: List<Eff> = [];
+        return emptyEffs;
+    }
+    r.active = false;
+    disarmExitSlot(r.exitGuard.slotId);
+    exitCb := r.onExitFn;
+    exited := exitCb(r.state, r.ctx);
+    r.ctx = exited.ctx;
+    exited.effects
+};

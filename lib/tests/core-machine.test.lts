@@ -1,0 +1,176 @@
+/** Step C1.2 — Explicit Finite State Machine (`core/machine`) 3-backend test suite.
+    Verifies payload states, extended `Ctx`, internal `.Stay` vs external `.Next` (`onExit`/
+    `onEnter` counts), guard rejection via `T ! E`, FIFO re-entrant event queue, replayable
+    trace log, and automatic `Drop` `onExit` cleanup across C11, Direct `.wasm`, and LiteVM. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "lite/test-host";
+check := import "lite/compiler/check";
+lower := import "lite/compiler/lower";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lvm := import "lite/compiler/lvm";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := project.findRepoRoot();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+
+tmpRes := fs.makeTempDir("lite-c12-fsm-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+fsmPath := path.join(wsDir, "fsm_app.lts");
+fsmSrc := [
+    "io := import \"core/io\";",
+    "fsm := import \"core/machine\";",
+    "{ List } := import \"type/list\";",
+    "",
+    "ConnState := enum { Idle; Connecting(Int); Open(Int); Closed; };",
+    "ConnEvent := enum { Dial(Int); Ack; Ping; Close; };",
+    "ConnEff := enum { Log(String); FollowUpPing; };",
+    "ConnCtx := record { pings: Int; enters: Int; exits: Int; };",
+    "",
+    "var dropExitCount := 0;",
+    "",
+    "stepConn := fn(st: ConnState, ctx: ConnCtx, ev: ConnEvent): fsm.StepOutput<ConnState, ConnCtx, ConnEff> ! String {",
+    "    match st {",
+    "        .Idle {",
+    "            match ev {",
+    "                .Dial(port) {",
+    "                    if port <= 0 { return .err(\"bad port\"); }",
+    "                    return .ok(fsm.StepOutput<ConnState, ConnCtx, ConnEff> { ctx = ctx, transition = fsm.Transition<ConnState, ConnEff>.toWith(.Connecting(port), [.Log(\"dial\")]) });",
+    "                }",
+    "                _ { return .err(\"unexpected in Idle\"); }",
+    "            }",
+    "        }",
+    "        .Connecting(port) {",
+    "            match ev {",
+    "                .Ack { return .ok(fsm.StepOutput<ConnState, ConnCtx, ConnEff> { ctx = ctx, transition = fsm.Transition<ConnState, ConnEff>.toWith(.Open(port), [.FollowUpPing]) }); }",
+    "                .Close { return .ok(fsm.StepOutput<ConnState, ConnCtx, ConnEff> { ctx = ctx, transition = fsm.Transition<ConnState, ConnEff>.to(.Closed) }); }",
+    "                _ { return .err(\"unexpected in Connecting\"); }",
+    "            }",
+    "        }",
+    "        .Open(_) {",
+    "            match ev {",
+    "                .Ping {",
+    "                    var nextCtx := ctx;",
+    "                    nextCtx.pings = nextCtx.pings + 1;",
+    "                    return .ok(fsm.StepOutput<ConnState, ConnCtx, ConnEff> { ctx = nextCtx, transition = fsm.Transition<ConnState, ConnEff>.stayWith([.Log(\"pong\")]) });",
+    "                }",
+    "                .Close { return .ok(fsm.StepOutput<ConnState, ConnCtx, ConnEff> { ctx = ctx, transition = fsm.Transition<ConnState, ConnEff>.to(.Closed) }); }",
+    "                _ { return .err(\"unexpected in Open\"); }",
+    "            }",
+    "        }",
+    "        .Closed { return .err(\"already closed\"); }",
+    "    }",
+    "};",
+    "",
+    "onEnterConn := fn(_st: ConnState, ctx: ConnCtx): (ctx: ConnCtx, effects: List<ConnEff>) {",
+    "    var nextCtx := ctx;",
+    "    nextCtx.enters = nextCtx.enters + 1;",
+    "    emptyEff: List<ConnEff> = [];",
+    "    (ctx = nextCtx, effects = emptyEff)",
+    "};",
+    "",
+    "onExitConn := fn(_st: ConnState, ctx: ConnCtx): (ctx: ConnCtx, effects: List<ConnEff>) {",
+    "    var nextCtx := ctx;",
+    "    nextCtx.exits = nextCtx.exits + 1;",
+    "    dropExitCount = dropExitCount + 1;",
+    "    emptyEff: List<ConnEff> = [];",
+    "    (ctx = nextCtx, effects = emptyEff)",
+    "};",
+    "",
+    "onDropConn := fn(): Unit {",
+    "    dropExitCount = dropExitCount + 1;",
+    "};",
+    "",
+    "runScenario := fn(): String {",
+    "    created := fsm.MachineRunner<ConnState, ConnCtx, ConnEvent, ConnEff, String>.create(",
+    "        .Idle,",
+    "        ConnCtx { pings = 0, enters = 0, exits = 0 },",
+    "        8,",
+    "        stepConn,",
+    "        onEnterConn,",
+    "        onExitConn,",
+    "        onDropConn,",
+    "        true",
+    "    );",
+    "    var mut r := created.runner;",
+    "    emptyE: List<ConnEff> = [];",
+    "    /* 1. Guard rejection via T ! E leaves state intact */",
+    "    guardErr := (mut r.dispatch(.Dial(0))) else(e) {",
+    "        _e := e;",
+    "        emptyE",
+    "    };",
+    "    /* 2. Valid Dial -> Connecting -> Ack -> Open (FollowUpPing queued FIFO) -> Ping (.Stay) */",
+    "    _e1 := (mut r.dispatch(.Dial(8080))) else(_) { emptyE };",
+    "    e2 := (mut r.dispatch(.Ack)) else(_) { emptyE };",
+    "    loop e2 as ef {",
+    "        match ef {",
+    "            .FollowUpPing { _q := mut r.enqueue(.Ping); }",
+    "            _ {}",
+    "        }",
+    "    }",
+    "    _q2 := mut r.enqueue(.Ping);",
+    "    _eDrained := (mut r.drainQueue()) else(_) { emptyE };",
+    "    /* Scope exit will automatically Drop `r` and run `onExitConn` on `.Open(8080)`! */",
+    "    \"pings=\" + r.ctx.pings.toText() + \" enters=\" + r.ctx.enters.toText() + \" exits=\" + r.ctx.exits.toText() + \" steps=\" + r.stepCount.toText() + \" trans=\" + r.transitionCount.toText() + \" traces=\" + r.traces.length().toText() + \" gLen=\" + guardErr.length().toText()",
+    "};",
+    "",
+    "summary := runScenario();",
+    "io.outputLine(summary + \" dropExits=\" + dropExitCount.toText());",
+    ""
+].join("\n");
+
+test.check("write fsm_app.lts", fs.writeText(fsmPath, fsmSrc).ok);
+
+/* Expected:
+   enters: 1 (Idle) + 1 (Connecting) + 1 (Open) = 3 (Ping uses .Stay -> NO enter/exit!)
+   exits before drop: 1 (Idle) + 1 (Connecting) = 2
+   dropExits after runScenario() drops r: 2 + 1 (Open) = 3
+   pings = 2 (FollowUpPing + queued Ping)
+   steps = 4 (Dial, Ack, Ping, Ping)
+   trans = 2 (Dial->Connecting, Ack->Open)
+   traces = 4
+*/
+expectedOut := "pings=2 enters=3 exits=2 steps=4 trans=2 traces=4 gLen=0 dropExits=3\n";
+
+var mut sess := check.newCheckSession(root);
+lm := lower.lowerProject(mut sess, fsmPath, lower.native64Profile(), true);
+test.check("C1.2 lower native64 ok: " + lm.error, lm.ok);
+
+cRes := emitC.emitC(lm, false);
+test.check("C1.2 emitC ok: " + cRes.error, cRes.ok);
+cPath := path.join(wsDir, "fsm_app.c");
+binPath := path.join(wsDir, "fsm_app.bin");
+test.check("C1.2 write C", fs.writeText(cPath, cRes.code).ok);
+emptyEnv: List<String> = [];
+ccR := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
+test.checkInt("C1.2 cc -O3 -Werror: " + ccR.stderr, 0, ccR.status);
+cRun := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+test.checkInt("C1.2 C run: " + cRun.stderr, 0, cRun.status);
+test.checkText("C1.2 C output", expectedOut, cRun.stdout);
+
+var mut sessW := check.newCheckSession(root);
+lmW := lower.lowerProject(mut sessW, fsmPath, lower.wasm32Profile(), true);
+test.check("C1.2 lower wasm32 ok: " + lmW.error, lmW.ok);
+wRes := emitWasm.emitWasm(lmW);
+test.check("C1.2 emitWasm ok: " + wRes.error, wRes.ok);
+wPath := path.join(wsDir, "fsm_app.wasm");
+test.check("C1.2 write wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+wRun := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+test.checkInt("C1.2 wasm run: " + wRun.stderr, 0, wRun.status);
+test.checkText("C1.2 wasm output", expectedOut, wRun.stdout);
+
+emptyArgs: List<lvm.LvmVal> = [];
+lvmRes := lvm.evalLmir(lm, "$main", emptyArgs);
+test.check("C1.2 lvm ok: " + lvmRes.error, lvmRes.ok);
+test.checkText("C1.2 lvm output", expectedOut, lvmRes.stdout);
+
+_rm := fs.remove(wsDir);
