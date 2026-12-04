@@ -12,7 +12,7 @@ export function escapeHtml(text: string): string {
 const liteKeywords = new Set([
   'alias', 'as', 'and', 'break', 'cast', 'comptime', 'context', 'continue', 'distinct', 'do', 'dyn', 'else', 'enum', 'false', 'finally', 'fn', 'if',
   'impl', 'import', 'interface', 'loop', 'match', 'mut', 'not', 'or', 'pub', 'raise', 'record', 'return',
-  'self', 'then', 'true', 'type', 'using', 'var', 'while',
+  'self', 'then', 'true', 'type', 'using', 'var', 'while', 'yield',
 ]);
 
 const liteTypes = new Set([
@@ -25,11 +25,15 @@ const liteTypes = new Set([
   'SignedInteger', 'UnsignedInteger', 'Integer', 'Floating', 'Number', 'Scalar',
   'String', 'Unit', 'Void', 'Never',
   'List', 'Map', 'Set', 'Array', 'Slice', 'Option', 'Result', 'Error',
-  'Simd', 'SimdNative', 'SoA', 'Rc', 'VmArena', 'SlotPool', 'Self',
+  'Simd', 'SimdNative', 'SoA', 'Rc', 'VmArena', 'SlotPool',
+  'Coro', 'Gen', 'Task', 'Flow', 'Step', 'Resumable',
+  'CancelScope', 'CancelToken', 'Semaphore', 'Permit', 'Mutex', 'MutexLock', 'MutexGuard',
+  'AtomicInt', 'Atomic', 'State', 'Channel', 'Broadcast', 'MachineRunner', 'HostDriver', 'ColdFlow',
+  'Self',
 ]);
 
 const liteMetaProps = new Set([
-  'item', 'index', 'count', 'value', 'collected',
+  'item', 'index', 'count', 'value', 'collected', 'result', 'await', 'yieldAll',
 ]);
 
 const tsKeywords = new Set([
@@ -187,15 +191,17 @@ function highlightCode(source: string, keywords: ReadonlySet<string>, types: Rea
     if (idStartStep > 0) {
       const j = consumeIdent(source, i + idStartStep, true);
       const word = source.slice(i, j);
-      let isContextualModule = false;
-      if (highlightTags && word === 'module') {
+      let isContextualKeyword = false;
+      if (highlightTags && (word === 'module' || word === 'gen' || word === 'task')) {
         let k = j;
         while (k < n && (source[k] === ' ' || source[k] === '\t')) k += 1;
-        if (k < n && (source[k] === '{' || source[k] === '<')) {
-          isContextualModule = true;
+        if (word === 'module' && k < n && (source[k] === '{' || source[k] === '<')) {
+          isContextualKeyword = true;
+        } else if ((word === 'gen' || word === 'task') && k < n && source[k] === '{') {
+          isContextualKeyword = true;
         }
       }
-      if (keywords.has(word) || isContextualModule) {
+      if (keywords.has(word) || isContextualKeyword) {
         out.push(`<span class="tok-keyword">${escapeHtml(word)}</span>`);
       } else if (types.has(word)) {
         out.push(`<span class="tok-type">${escapeHtml(word)}</span>`);

@@ -1201,6 +1201,42 @@ collectModuleExportCompletions := fn(sess: mut checker.CheckSession, modPath: St
 collectTypeMemberCompletions := fn(sess: mut checker.CheckSession, currentModulePath: checker.ModulePath, typeId: checker.CheckTypeId, prefix: String, out: mut List<LspCompletion>, seen: mut Set<String>): Unit {
     if typeId <= 0 or typeId >= sess.types.length() { return; }
     td := sess.types[typeId];
+    /* 0. Stackless resumable / coroutine control operators & methods (`Coro`/`Gen`/`Task`/`Flow`) */
+    if td.kind == .Coro {
+        retStr := checker.formatType(sess, td.retTy);
+        yieldStr := checker.formatType(sess, td.elemTy);
+        inStr := checker.formatType(sess, td.keyTy);
+        if (prefix == "" or "await".startsWith(prefix)) and not seen.has("await") {
+            mut seen.add("await");
+            mut out.pushBack(LspCompletion {
+                label = "await",
+                kind = LspCompletionKind.Property,
+                detail = ".await: " + retStr,
+                file = displayModulePath(sess, td.modulePath),
+                pos = lexer.makeSourcePos(0, 1, 1)
+            });
+        }
+        if (prefix == "" or "yieldAll".startsWith(prefix)) and not seen.has("yieldAll") {
+            mut seen.add("yieldAll");
+            mut out.pushBack(LspCompletion {
+                label = "yieldAll",
+                kind = LspCompletionKind.Property,
+                detail = ".yieldAll: " + retStr,
+                file = displayModulePath(sess, td.modulePath),
+                pos = lexer.makeSourcePos(0, 1, 1)
+            });
+        }
+        if (prefix == "" or "resume".startsWith(prefix)) and not seen.has("resume") {
+            mut seen.add("resume");
+            mut out.pushBack(LspCompletion {
+                label = "resume",
+                kind = LspCompletionKind.Method,
+                detail = "resume(" + inStr + "): Step<" + yieldStr + ", " + retStr + ">",
+                file = displayModulePath(sess, td.modulePath),
+                pos = lexer.makeSourcePos(0, 1, 1)
+            });
+        }
+    }
     /* 1. Record fields or Enum variants */
     var fi := 0;
     loop fi < td.fieldCount {

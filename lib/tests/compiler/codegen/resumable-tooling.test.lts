@@ -1,0 +1,118 @@
+/** Stage C5.1 tooling verification: formatter idempotency, LSP hover & `.await`/`.yieldAll`/`.resume` completions, and docgen across `lib/core/` resumable modules. */
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+project := import "lite/test-host";
+check := import "lite/compiler/check";
+lsp := import "lite/compiler/lsp";
+format := import "lite/compiler/format";
+docgen := import "lite/docgen";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+
+hasCompletionLabel := fn(items: List<lsp.LspCompletion>, label: String): Bool {
+    loop items as it {
+        if it.label == label { return true; }
+    }
+    false
+};
+
+/* 1. Formatter idempotency on resumables, gen/task blocks, yield, .await, .yieldAll, scoped do, and loop .result */
+sampleSrc := [
+    "nums := fn(): Gen<Int, String> {",
+    "    yield 1;",
+    "    yield 2;",
+    "    \"ok\"",
+    "};",
+    "worker := fn(): Task<Int> {",
+    "    t := task {",
+    "        42",
+    "    };",
+    "    v := t.await;",
+    "    v",
+    "};",
+    "flowFn := fn(): Flow<Int> {",
+    "    g := gen {",
+    "        yield 7;",
+    "    };",
+    "    g.yieldAll;",
+    "    do _ := g {",
+    "        yield 8;",
+    "    }",
+    "};",
+    "res := loop nums() {",
+    "    _x := .item;",
+    "} then {",
+    "    .result",
+    "};",
+    ""
+].join("\n");
+
+fmt1 := format.formatLite(sampleSrc);
+fmt2 := format.formatLite(fmt1);
+test.check("formatter idempotent on resumable syntax", fmt1 == fmt2);
+test.check("formatter preserves Gen<Int, String>", fmt1.indexOf("Gen<Int, String>", 0) >= 0);
+test.check("formatter preserves .await", fmt1.indexOf("t.await;", 0) >= 0);
+test.check("formatter preserves .yieldAll", fmt1.indexOf("g.yieldAll;", 0) >= 0);
+test.check("formatter preserves .result", fmt1.indexOf(".result", 0) >= 0);
+
+/* 2. LSP hover and dot-completion on Gen / Task / Flow / Coro receivers */
+tmpRes := fs.makeTempDir("lite-resumable-lsp-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+filePath := path.join(wsDir, "resumable.lts");
+
+lspSrc := [
+    "countUp := fn(): Gen<Int, String> {",
+    "    yield 10;",
+    "    \"done\"",
+    "};",
+    "compute := fn(): Task<Int> {",
+    "    99",
+    "};",
+    "driver := fn(): Task<Int> {",
+    "    g := countUp();",
+    "    t := compute();",
+    "    t.",
+    "    0",
+    "};",
+    ""
+].join("\n");
+test.check("write resumable.lts", fs.writeText(filePath, lspSrc).ok);
+
+var mut sess := check.newCheckSession(root);
+/* Hover on `countUp` declaration (line 1, col 1) */
+hovGen := lsp.hoverAt(mut sess, filePath, lspSrc, 1, 1);
+test.check("hover on countUp found", hovGen.found);
+test.check("hover shows Gen<Int, String>: " + hovGen.typeText, hovGen.typeText.indexOf("Gen<Int, String>", 0) >= 0);
+
+/* Hover on `compute` declaration (line 5, col 1) */
+hovTask := lsp.hoverAt(mut sess, filePath, lspSrc, 5, 1);
+test.check("hover on compute found", hovTask.found);
+test.check("hover shows Task<Int>: " + hovTask.typeText, hovTask.typeText.indexOf("Task<Int>", 0) >= 0);
+
+/* Dot-completion on `t.` (line 11, col 7 after `    t.`) */
+compTask := lsp.completeAt(mut sess, filePath, lspSrc, 11, 7);
+test.check("completion on Task offers await", hasCompletionLabel(compTask, "await"));
+test.check("completion on Task offers yieldAll", hasCompletionLabel(compTask, "yieldAll"));
+test.check("completion on Task offers resume", hasCompletionLabel(compTask, "resume"));
+
+/* 3. Docgen extracts all Stage C1/C4 core modules cleanly */
+coreMods: List<String> = [
+    "coro", "cancel", "machine", "executor", "state",
+    "channel", "sync", "task", "flow", "host-io"
+];
+loop coreMods as modName {
+    modFile := path.join(root, "lib/core/" + modName + ".lt");
+    docJson := docgen.extractModuleFileJson(modFile, "core", modName, "lib/core/" + modName + ".lt");
+    test.check("docgen extracted core/" + modName, docJson.indexOf("\"name\":\"" + modName + "\"", 0) >= 0);
+    test.check("docgen has symbols for core/" + modName, docJson.indexOf("\"symbols\":[", 0) >= 0);
+}
+
+_rm := fs.remove(wsDir);

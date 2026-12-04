@@ -223,3 +223,26 @@ test('contextual inline and parameterized module declarations preserve module as
   has(rows, 2, 'module', 'variable.other.lite');
   lacks(rows, 2, 'module', 'storage.type.lite');
 });
+test('resumable keywords, contextual gen/task blocks, postfix .await/.yieldAll/.result, and concurrency types highlight cleanly', async () => {
+  const rows = await tokenize(
+    'pub nums := fn(): Gen<Int, String> { yield 1; "done" };\n' +
+    'pub run := fn(t: Task<Int>, f: Flow<Int>): Task<Int> { do _ := CancelScope.root() { x := t.await; f.yieldAll; } x }\n' +
+    'g := gen { yield 42; };\n' +
+    'tk := task { 7 };\n' +
+    'gen := 1; task := 2; r := loop nums() { } then { .result };\n',
+  );
+  has(rows, 0, 'Gen', 'support.type.lite');
+  has(rows, 0, 'yield', 'keyword.control.lite');
+  has(rows, 1, 'Task', 'support.type.lite');
+  has(rows, 1, 'Flow', 'support.type.lite');
+  has(rows, 1, 'CancelScope', 'support.type.lite');
+  has(rows, 1, 'await', 'support.variable.property.lite');
+  has(rows, 1, 'yieldAll', 'support.variable.property.lite');
+  has(rows, 2, 'gen', 'keyword.control.lite');
+  has(rows, 3, 'task', 'keyword.control.lite');
+  has(rows, 4, 'gen', 'variable.other.lite');
+  lacks(rows, 4, 'gen', 'keyword.control.lite');
+  has(rows, 4, 'task', 'variable.other.lite');
+  lacks(rows, 4, 'task', 'keyword.control.lite');
+  has(rows, 4, 'result', 'support.variable.property.lite');
+});
