@@ -1,0 +1,157 @@
+/** Step C1.0 — Prerequisite 3-Backend `Drop` Audit.
+    Verifies user-defined `impl MyRecord as Drop` parity across C11 (`-O3 -Werror`),
+    Direct `.wasm`, and `LiteVM` for:
+    1. Normal scope exit (LIFO ordering)
+    2. Early `return`
+    3. Loop `break` and `continue`
+    4. `!` fallible propagation
+    5. Nested `Drop` record fields & definite-init `?` guards */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "lite/test-host";
+check := import "lite/compiler/check";
+lower := import "lite/compiler/lower";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lvm := import "lite/compiler/lvm";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := project.findRepoRoot();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+
+tmpRes := fs.makeTempDir("lite-c10-drop-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+auditPath := path.join(wsDir, "drop_audit.lts");
+auditSrc := [
+    "io := import \"core/io\";",
+    "{ Drop } := import \"type/ops\";",
+    "",
+    "var trace := \"\";",
+    "",
+    "Guard := record { tag: String; };",
+    "impl Guard as Drop {",
+    "    drop := fn(self: mut Self): Unit {",
+    "        if self.tag =!= \"\" { trace = trace + self.tag + \",\"; }",
+    "    };",
+    "};",
+    "",
+    "Outer := record { tag: String; inner: Guard; };",
+    "impl Outer as Drop {",
+    "    drop := fn(self: mut Self): Unit {",
+    "        if self.tag =!= \"\" { trace = trace + self.tag + \",\"; }",
+    "    };",
+    "};",
+    "",
+    "testNormal := fn(): Unit {",
+    "    a := Guard { tag = \"A\" };",
+    "    b := Guard { tag = \"B\" };",
+    "    _u := a.tag.length() + b.tag.length();",
+    "};",
+    "",
+    "testEarlyReturn := fn(early: Bool): Int {",
+    "    g1 := Guard { tag = \"R1\" };",
+    "    if early {",
+    "        g2 := Guard { tag = \"R2\" };",
+    "        return g1.tag.length() + g2.tag.length();",
+    "    }",
+    "    0",
+    "};",
+    "",
+    "testLoops := fn(): Unit {",
+    "    var i := 0;",
+    "    loop i < 3 {",
+    "        lg := Guard { tag = \"L\" + i.toText() };",
+    "        _l := lg.tag.length();",
+    "        i = i + 1;",
+    "        if i == 1 { continue; }",
+    "        if i == 2 { break; }",
+    "    }",
+    "};",
+    "",
+    "mightFail := fn(fail: Bool): Int ! String {",
+    "    if fail { return .err(\"boom\"); }",
+    "    7",
+    "};",
+    "",
+    "testFallible := fn(fail: Bool): Int ! String {",
+    "    fg := Guard { tag = \"F1\" };",
+    "    v := mightFail(fail)!;",
+    "    v + fg.tag.length()",
+    "};",
+    "",
+    "testNested := fn(): Unit {",
+    "    o := Outer { tag = \"O\", inner = Guard { tag = \"I\" } };",
+    "    _x := o.tag.length();",
+    "};",
+    "",
+    "testDefInit := fn(initIt: Bool): Unit {",
+    "    var dg: Guard = ?;",
+    "    if initIt { dg = Guard { tag = \"D1\" }; }",
+    "};",
+    "",
+    "Holder := enum { Empty; Held(Guard); };",
+    "testEnumPayload := fn(): Unit {",
+    "    h := Holder.Held(Guard { tag = \"E1\" });",
+    "    _u := match h { .Empty { 0 } .Held(g) { g.tag.length() } };",
+    "};",
+    "",
+    "testNormal();",
+    "_r := testEarlyReturn(true);",
+    "testLoops();",
+    "_f := testFallible(true) else(_) { 0 };",
+    "testNested();",
+    "testDefInit(false);",
+    "testDefInit(true);",
+    "testEnumPayload();",
+    "io.outputLine(trace);",
+    ""
+].join("\n");
+
+test.check("write drop_audit.lts", fs.writeText(auditPath, auditSrc).ok);
+
+var mut sess := check.newCheckSession(root);
+lm := lower.lowerProject(mut sess, auditPath, lower.native64Profile(), true);
+test.check("C1.0 lower native64 ok: " + lm.error, lm.ok);
+
+/* 1. C11 */
+cRes := emitC.emitC(lm, false);
+test.check("C1.0 emitC ok: " + cRes.error, cRes.ok);
+cPath := path.join(wsDir, "drop_audit.c");
+binPath := path.join(wsDir, "drop_audit.bin");
+test.check("C1.0 write C", fs.writeText(cPath, cRes.code).ok);
+emptyEnv: List<String> = [];
+ccR := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
+test.checkInt("C1.0 cc -O3 -Werror: " + ccR.stderr, 0, ccR.status);
+cRun := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+test.checkInt("C1.0 C run: " + cRun.stderr, 0, cRun.status);
+
+/* 2. Direct .wasm */
+var mut sessW := check.newCheckSession(root);
+lmW := lower.lowerProject(mut sessW, auditPath, lower.wasm32Profile(), true);
+test.check("C1.0 lower wasm32 ok: " + lmW.error, lmW.ok);
+wRes := emitWasm.emitWasm(lmW);
+test.check("C1.0 emitWasm ok: " + wRes.error, wRes.ok);
+wPath := path.join(wsDir, "drop_audit.wasm");
+test.check("C1.0 write wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+wRun := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+test.checkInt("C1.0 wasm run: " + wRun.stderr, 0, wRun.status);
+
+/* 3. LiteVM */
+emptyArgs: List<lvm.LvmVal> = [];
+lvmRes := lvm.evalLmir(lm, "$main", emptyArgs);
+test.check("C1.0 lvm ok: " + lvmRes.error, lvmRes.ok);
+
+expectedTrace := "B,A,R2,R1,L0,L1,F1,O,I,D1,E1,\n";
+test.checkText("C1.0 C trace", expectedTrace, cRun.stdout);
+test.checkText("C1.0 WASM trace", expectedTrace, wRun.stdout);
+test.checkText("C1.0 LiteVM trace", expectedTrace, lvmRes.stdout);
+
+_rm := fs.remove(wsDir);
