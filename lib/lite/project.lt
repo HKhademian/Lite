@@ -6,6 +6,7 @@ proc := import "core/process";
 json := import "data/json";
 ser := import "data/serializable";
 toolchain := import "./toolchain";
+manifestMod := import "./manifest";
 pub {
     ProjectKind,
     PreloadMode,
@@ -19,25 +20,7 @@ pub {
     FormatConfig,
     TaskConfig,
     ProjectConfig,
-    WorkspaceConfig,
-    preloadDefault,
-    preloadNone,
-    preloadPath,
-    stdlibDefault,
-    stdlibPath,
-    defaultTargetConfig,
-    defaultTestConfig,
-    defaultFormatConfig,
-    taskCommand,
-    taskEntry,
-    defaultProjectConfig,
-    defineProject,
-    defaultWorkspaceConfig,
-    defineWorkspace,
-    encodeProjectToDoc,
-    encodeWorkspaceToDoc,
-    encodeProjectJson,
-    encodeWorkspaceJson
+    WorkspaceConfig
 } := import "./manifest";
 parser := import "./compiler/parser";
 check := import "./compiler/check";
@@ -76,6 +59,25 @@ pub ManifestLoadResult := record {
     hasProject: Bool;
     project: ProjectConfig;
 };
+
+pub preloadDefault := fn(): PreloadConfig { manifestMod.preloadDefault() };
+pub preloadNone := fn(): PreloadConfig { manifestMod.preloadNone() };
+pub preloadPath := fn(p: String): PreloadConfig { manifestMod.preloadPath(p) };
+pub stdlibDefault := fn(): StdlibConfig { manifestMod.stdlibDefault() };
+pub stdlibPath := fn(p: String): StdlibConfig { manifestMod.stdlibPath(p) };
+pub defaultTargetConfig := fn(): TargetConfig { manifestMod.defaultTargetConfig() };
+pub defaultTestConfig := fn(): TestConfig { manifestMod.defaultTestConfig() };
+pub defaultFormatConfig := fn(): FormatConfig { manifestMod.defaultFormatConfig() };
+pub taskCommand := fn(name: String, command: String, description: String): TaskConfig { manifestMod.taskCommand(name, command, description) };
+pub taskEntry := fn(name: String, entry: String, description: String): TaskConfig { manifestMod.taskEntry(name, entry, description) };
+pub defaultProjectConfig := fn(): ProjectConfig { manifestMod.defaultProjectConfig() };
+pub defineProject := fn(name: String, version: String, kind: ProjectKind, entry: String): ProjectConfig { manifestMod.defineProject(name, version, kind, entry) };
+pub defaultWorkspaceConfig := fn(): WorkspaceConfig { manifestMod.defaultWorkspaceConfig() };
+pub defineWorkspace := fn(name: String, members: List<String>): WorkspaceConfig { manifestMod.defineWorkspace(name, members) };
+pub encodeProjectToDoc := fn(doc: mut ser.DataDoc, cfg: ProjectConfig): Int { manifestMod.encodeProjectToDoc(mut doc, cfg) };
+pub encodeWorkspaceToDoc := fn(doc: mut ser.DataDoc, cfg: WorkspaceConfig): Int { manifestMod.encodeWorkspaceToDoc(mut doc, cfg) };
+pub encodeProjectJson := fn(cfg: ProjectConfig): String { manifestMod.encodeProjectJson(cfg) };
+pub encodeWorkspaceJson := fn(cfg: WorkspaceConfig): String { manifestMod.encodeWorkspaceJson(cfg) };
 
 parseProjectKind := fn(raw: String): ProjectKind {
     low := raw.trim().toLowerAscii();
