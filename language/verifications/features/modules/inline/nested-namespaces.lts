@@ -1,0 +1,30 @@
+/* Official verification: inline & nested `module { ... }` blocks, parent -> child comptime
+   scoping, block-local inline modules, and contextual `module` variable compatibility. */
+io := import "core/io";
+
+OUTER_BIAS := 5;
+
+math := module {
+    secret := fn(x: Int): Int { (x + OUTER_BIAS) * 2 };
+    pub Vec1 := record { v: Int; };
+    pub Vec1.scaled := fn(self: Self, k: Int): Int { self.v * k };
+    pub eval := fn(p: Vec1): Int { secret(p.v) };
+    pub inner := module {
+        pub FACTOR := 3;
+        pub triple := fn(x: Int): Int { x * FACTOR + OUTER_BIAS };
+    };
+};
+
+inSub := alias math.inner;
+
+runLocal := fn(n: Int): Int {
+    blkNs := module {
+        pub bump := fn(v: Int): Int { v + inSub.FACTOR };
+    };
+    blkNs.bump(n)
+};
+
+module := 2;
+p := math.Vec1 { v = 11 };
+ans := math.eval(p) + p.scaled(2) + math.inner.triple(3) + inSub.triple(1) + runLocal(10) + module;
+io.outputLine(ans.toText());

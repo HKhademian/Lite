@@ -247,8 +247,9 @@ runtime value, to refer to `pub` symbols from sibling top-level file blocks
 through a namespace alias (`math.sin(...)`). Because an import is a compile-time
 reference token, any compile-time initializations (or potential script-import
 side effects, still open to further discussion) in the imported file are
-independent of where in a file the `import` appears; deeper block-local `import`s
-are prevented by the compiler for now. Import paths
+independent of where in a file or block the `import` appears; both top-of-block
+and bottom-of-block `import`s are resolved in parallel at block entry (never
+leaking to enclosing scopes). Import paths
 use `/` separators and have three forms: `./name` and `../name` resolve from
 the importing file, `/path/name` is an absolute filesystem path, and a bare
 library path such as `type/string` resolves under the distribution's `lib/`
@@ -407,7 +408,7 @@ See [separate compilation and runtime agreement](lite://doc/packages-and-preload
 
 ## Inline modules, parameterized modules, and block-local imports
 
-Selected **2026-12-04** (compiler implementation planned in [`inline-and-parameterized-modules-plan.md`](lite://repo/docs/plans/inline-and-parameterized-modules-plan.md), `Stages M1–M4`):
+Selected and **implemented** across the `C11`, Direct `.wasm`, and `LiteVM` backends, LSP, formatter, docgen, and syntax highlighters (see [`inline-and-parameterized-modules-plan.md`](lite://repo/docs/plans/inline-and-parameterized-modules-plan.md)):
 
 - **Unified pure compile-time `module` symbol kind:** File imports (`m := import "./foo"`), re-exported/destructured module imports (`{ solver } := import "./file1"`), explicit module aliases/specializations (`solver := alias file1.solver`, `solver4f := alias solverT<4, Float>`, `solverFloat := alias<W: Int> solverT<W, Float>`), inline `module { ... }` blocks, and parameterized `module<...> { ... }` templates all share one compile-time module identity with **zero runtime representation** (0 bytes, 0 pointers, 0 vtables).
 - **Explicit `alias` / `alias<...>` for re-binding and specialization:** Fresh modules use `:= import "..."`, `:= module { ... }`, or `:= module<...> { ... }`. Re-naming an existing module or specializing a parameterized module requires explicit `:= alias` / `:= alias<...>`; bare value-style `solver := file1.solver` or `solver4f := solverT<4, Float>` without `alias` is rejected with a diagnostic pointing to `:= alias`. Module bindings are always immutable (`var`/`mut` and reassignment are rejected) and may never appear in runtime value positions.

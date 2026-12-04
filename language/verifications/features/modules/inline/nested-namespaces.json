@@ -1,0 +1,22 @@
+{
+  "id": "feature.modules.inline.nested-namespaces",
+  "kind": "feature",
+  "source": {
+    "file": "nested-namespaces.lts",
+    "hash": "sha256:af1215c45d6482c837838692bb545f566e47ee8f1ae3fa87836fa3434999976d"
+  },
+  "features": [
+    "feature.modules.inline.nested-namespaces"
+  ],
+  "guideline": "Checks inline and nested module { ... } blocks, parent-to-child comptime scoping, block-local inline modules, and contextual module variable compatibility.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "91\n",
+        "hash": "sha256:0433e993a3dbc505d6e5cad972a1df0ab189cfe7ceece5e94fd47ca9a074370f"
+      },
+      "exitCode": 0
+    }
+  ]
+}

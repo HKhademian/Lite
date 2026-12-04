@@ -114,6 +114,12 @@ See [Unions, Fallibles & Errors](lite://handbook/unions-fallibles-and-errors), [
 - [Numeric widths](lite://play/example/numeric-widths): explicit
   `Int8`/`Int16`/`Int32` and `Float32` widths, promotion, lossless widening, and
   binary32 rounding; continue with [numbers and ranges](lite://doc/numbers).
+- Inline & parameterized modules: organize in-file namespaces with zero-cost
+  `name := module { ... };`, specialize reusable templates with
+  `solverT := module<W: Int, T: Type<Number>> { ... };` and `alias` /
+  `alias<...>`, and keep imports local to any `{ ... }` block (including
+  bottom-of-block style); continue with
+  [modules and packages](lite://doc/modules-and-packages#inline-modules-parameterized-modules-and-block-local-imports).
 
 Each example has a corresponding manifest under
 [artifact verifications](lite://repo/language/verifications/artifacts/examples). Cases preserve

@@ -622,6 +622,35 @@
         "docs/callable-default-contracts.md",
         "docs/callable-value-variance.md"
       ]
+    },
+    {
+      "id": "feature.modules.inline.propagation-and-block-imports",
+      "summary": "Uniform module alias propagation and parallel bottom-of-block imports.",
+      "case": "features/modules/inline/propagation-and-block-imports.json",
+      "status": "verified",
+      "docs": [
+        "docs/modules-and-packages.md",
+        "docs/blocks-and-results.md"
+      ]
+    },
+    {
+      "id": "feature.modules.inline.nested-namespaces",
+      "summary": "Inline and nested module { ... } blocks, parent-to-child comptime scoping, and contextual module variables.",
+      "case": "features/modules/inline/nested-namespaces.json",
+      "status": "verified",
+      "docs": [
+        "docs/modules-and-packages.md"
+      ]
+    },
+    {
+      "id": "feature.modules.inline.parameterized-modules",
+      "summary": "Parameterized module<...> templates, Type<Bound>, comptime args, applicative identity, partial specialization, and two-level generics.",
+      "case": "features/modules/inline/parameterized-modules.json",
+      "status": "verified",
+      "docs": [
+        "docs/modules-and-packages.md",
+        "docs/type-aliases.md"
+      ]
     }
   ]
 }

@@ -1,0 +1,16 @@
+/* Official verification: uniform module propagation and parallel block-local imports. */
+helper := fn(x: Int): Int {
+    sum := x + bias;
+    sum * 2
+};
+
+bias := 7;
+
+run := fn(): Unit {
+    res := helper(5);
+    out := alias localIo;
+    out.outputLine(res.toText());
+    localIo := import "core/io";
+};
+
+run();

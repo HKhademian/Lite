@@ -1,0 +1,35 @@
+/* Official verification: parameterized `module<...> { ... }`, `Type<Bound>`, comptime value
+   params, applicative identity, partial specialization collapsing, two-level generics,
+   and per-instantiation `var` globals. */
+io := import "core/io";
+
+Mode := enum { Fast; Exact; };
+
+solverT := module<W: Int, T: Type<Number>, M: Mode> {
+    pub BITS := 2 ** W;
+    pub Vec := alias [T; W];
+    pub Box := record<U: Type> { val: T; tag: U; width: Int; };
+    pub wrap := fn<U: Type>(v: T, tag: U): Box<U> { Box<U> { val = v, tag = tag, width = W } };
+    pub first := fn(v: Vec): T { v[0] };
+    pub bonus := fn(): Int { match M { .Fast { 10 } .Exact { 20 } } };
+    pub var hits := 0;
+    pub bump := fn(): Int { hits = hits + BITS; hits };
+};
+
+s4a := alias solverT<4, Int, Mode.Fast>;
+s4b := alias solverT<2 + 2, Int, Mode.Fast>;
+sPart := alias<W: Int> solverT<W, Int, Mode.Fast>;
+s4c := alias sPart<4>;
+s3 := alias solverT<3, Int, Mode.Exact>;
+
+v: s4a.Vec = [7, 8, 9, 10];
+vb: s4b.Vec = v;
+vc: s4c.Vec = vb;
+bx: s4a.Box<String> = s4a.wrap<String>(11, "ok");
+h1 := s4a.bump();
+h2 := s4b.bump();
+h3 := s4c.bump();
+h4 := s3.bump();
+{ first, BITS } := solverT<4, Int, Mode.Fast>;
+ans := first(vc) + solverT<4, Int, Mode.Fast>.first(v) + bx.val + bx.width + s4a.bonus() + s3.bonus() + h1 + h2 + h3 + h4 + BITS;
+io.outputLine(ans.toText());
