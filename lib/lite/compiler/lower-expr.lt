@@ -228,7 +228,18 @@ lowerBlockExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
         imSt := m.stmts[m.childIds[e.childStart + imi]];
         if imSt.kind == .Decl and imSt.declId >= 0 {
             imd := m.decls[imSt.declId];
-            if imd.kind == .Import and imd.name =!= "" {
+            if imd.kind == .Module and imd.paramCount == 0 and imd.name =!= "" {
+                vPath := modPath + "::block_" + imd.tokenId.toText() + "::" + imd.name;
+                if sess.moduleIdxByPath.has(vPath) {
+                    mKey := modPath + "#" + imd.name;
+                    if not savedModAlKeys.contains(mKey) {
+                        mut savedModAlKeys.pushBack(mKey);
+                        mut savedModAlHad.pushBack(ctx.modImportAlias.has(mKey));
+                        mut savedModAlVal.pushBack(ctx.modImportAlias.getOr(mKey, ""));
+                    }
+                    mut ctx.modImportAlias.set(mKey, vPath);
+                }
+            } else if imd.kind == .Import and imd.name =!= "" {
                 impRes := check.resolveImportTarget(sess, modPath, imd.specifier);
                 if impRes.ok {
                     mKey := modPath + "#" + imd.name;
@@ -2311,14 +2322,9 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 return fgId;
             }
             var gName := e.text;
-            mConstKey := modPath + "#" + e.text;
-            if ctx.modConstGlobalName.has(mConstKey) {
-                gName = ctx.modConstGlobalName[mConstKey];
-            } else if ctx.modImportSymMod.has(mConstKey) {
-                symK := ctx.modImportSymMod[mConstKey] + "#" + ctx.modImportSymOrig.getOr(mConstKey, e.text);
-                if ctx.modConstGlobalName.has(symK) {
-                    gName = ctx.modConstGlobalName[symK];
-                }
+            foundGlb := lowerTypes.lookupModGlobalWithParents(ctx, modPath, e.text);
+            if foundGlb =!= "" {
+                gName = foundGlb;
             }
             var gTy := 6;
             var hasGlbG := false;
@@ -2334,12 +2340,7 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 hasGlbG = true;
             }
             if not hasGlbG {
-                var refFnNm := ctx.modFnNameMap.getOr(mConstKey, "");
-                if refFnNm == "" and ctx.modImportSymMod.has(mConstKey) {
-                    sM := ctx.modImportSymMod[mConstKey];
-                    sO := ctx.modImportSymOrig.getOr(mConstKey, e.text);
-                    refFnNm = ctx.modFnNameMap.getOr(sM + "#" + sO, "");
-                }
+                refFnNm := lowerTypes.lookupModFnWithParents(ctx, modPath, e.text);
                 if refFnNm =!= "" and (mod.fnIdxByName.has(refFnNm) or ctx.fnRetTypes.has(refFnNm)) {
                     return emitFnValueRef(mut mod, mut ctx, sess, refFnNm);
                 }

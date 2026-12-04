@@ -137,6 +137,7 @@ pub LowerCtx := record {
     modImportAlias: Map<String, String>;
     modImportSymMod: Map<String, String>;
     modImportSymOrig: Map<String, String>;
+    virtualParentModPath: Map<String, String>;
     modConstGlobalName: Map<String, String>;
     modFnNameMap: Map<String, String>;
     modTypeIdMap: Map<String, Int>;
@@ -348,6 +349,43 @@ pub resolveNamedLmirType := fn(m: lmir.LmirModule, name: String): Int {
     -1
 };
 
+/** Looks up a module constant/global name walking `virtualParentModPath` (parent -> child comptime visibility). */
+pub lookupModGlobalWithParents := fn(ctx: LowerCtx, modPath: String, nm: String): String {
+    var cur := modPath;
+    var guard := 0;
+    loop guard < 16 and cur =!= "" {
+        k := cur + "#" + nm;
+        if ctx.modConstGlobalName.has(k) { return ctx.modConstGlobalName[k]; }
+        if ctx.modImportSymMod.has(k) {
+            symK := ctx.modImportSymMod[k] + "#" + ctx.modImportSymOrig.getOr(k, nm);
+            if ctx.modConstGlobalName.has(symK) { return ctx.modConstGlobalName[symK]; }
+        }
+        if not ctx.virtualParentModPath.has(cur) { break; }
+        cur = ctx.virtualParentModPath[cur];
+        guard += 1;
+    }
+    ""
+};
+
+/** Looks up a module function name walking `virtualParentModPath` (parent -> child comptime visibility). */
+pub lookupModFnWithParents := fn(ctx: LowerCtx, modPath: String, nm: String): String {
+    var cur := modPath;
+    var guard := 0;
+    loop guard < 16 and cur =!= "" {
+        k := cur + "#" + nm;
+        if ctx.modFnNameMap.has(k) { return ctx.modFnNameMap[k]; }
+        if ctx.modImportSymMod.has(k) {
+            sM := ctx.modImportSymMod[k];
+            sO := ctx.modImportSymOrig.getOr(k, nm);
+            if ctx.modFnNameMap.has(sM + "#" + sO) { return ctx.modFnNameMap[sM + "#" + sO]; }
+        }
+        if not ctx.virtualParentModPath.has(cur) { break; }
+        cur = ctx.virtualParentModPath[cur];
+        guard += 1;
+    }
+    ""
+};
+
 pub resolveTypeInMod := fn(ctx: LowerCtx, m: lmir.LmirModule, modPath: String, nm: String): Int {
     if nm == "Unit" { return 0; }
     if nm == "Bool" { return 1; }
@@ -356,29 +394,36 @@ pub resolveTypeInMod := fn(ctx: LowerCtx, m: lmir.LmirModule, modPath: String, n
     if nm == "String" { return 4; }
     if nm == "Never" { return 5; }
     if nm == "Any" or nm == "Type" { return 6; }
-    modKey := modPath + "#" + nm;
-    if ctx.typeAliases.has(modKey) {
-        a := ctx.typeAliases[modKey];
-        if a >= 0 { return a; }
-    }
-    if ctx.modTypeIdMap.has(modKey) { return ctx.modTypeIdMap[modKey]; }
-    var curM := modPath;
-    var curN := nm;
-    var hop := 0;
-    loop hop < 4 {
-        hopKey := curM + "#" + curN;
-        if not ctx.modImportSymMod.has(hopKey) { break; }
-        tgtMod := ctx.modImportSymMod[hopKey];
-        orig := ctx.modImportSymOrig.getOr(hopKey, curN);
-        tKey := tgtMod + "#" + orig;
-        if ctx.modTypeIdMap.has(tKey) { return ctx.modTypeIdMap[tKey]; }
-        if ctx.typeAliases.has(tKey) {
-            ta := ctx.typeAliases[tKey];
-            if ta >= 0 { return ta; }
+    var walkM := modPath;
+    var walkG := 0;
+    loop walkG < 16 and walkM =!= "" {
+        modKey := walkM + "#" + nm;
+        if ctx.typeAliases.has(modKey) {
+            a := ctx.typeAliases[modKey];
+            if a >= 0 { return a; }
         }
-        curM = tgtMod;
-        curN = orig;
-        hop += 1;
+        if ctx.modTypeIdMap.has(modKey) { return ctx.modTypeIdMap[modKey]; }
+        var curM := walkM;
+        var curN := nm;
+        var hop := 0;
+        loop hop < 4 {
+            hopKey := curM + "#" + curN;
+            if not ctx.modImportSymMod.has(hopKey) { break; }
+            tgtMod := ctx.modImportSymMod[hopKey];
+            orig := ctx.modImportSymOrig.getOr(hopKey, curN);
+            tKey := tgtMod + "#" + orig;
+            if ctx.modTypeIdMap.has(tKey) { return ctx.modTypeIdMap[tKey]; }
+            if ctx.typeAliases.has(tKey) {
+                ta := ctx.typeAliases[tKey];
+                if ta >= 0 { return ta; }
+            }
+            curM = tgtMod;
+            curN = orig;
+            hop += 1;
+        }
+        if not ctx.virtualParentModPath.has(walkM) { break; }
+        walkM = ctx.virtualParentModPath[walkM];
+        walkG += 1;
     }
     if ctx.typeAliases.has(nm) {
         ba := ctx.typeAliases[nm];

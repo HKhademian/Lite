@@ -305,16 +305,8 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         if calleeNode.text == "self" and ctx.curFnName =!= "" {
             calleeName = ctx.curFnName;
         } else {
-            fnK := modPath + "#" + calleeNode.text;
-            if ctx.modFnNameMap.has(fnK) {
-                calleeName = ctx.modFnNameMap[fnK];
-            } else if ctx.modImportSymMod.has(fnK) {
-                tMod := ctx.modImportSymMod[fnK];
-                origFn := ctx.modImportSymOrig.getOr(fnK, calleeNode.text);
-                calleeName = ctx.modFnNameMap.getOr(tMod + "#" + origFn, origFn);
-            } else {
-                calleeName = calleeNode.text;
-            }
+            resFn := lowerTypes.lookupModFnWithParents(ctx, modPath, calleeNode.text);
+            calleeName = if resFn =!= "" { resFn } else { calleeNode.text };
         }
     } else if calleeNode.kind == .DotName {
         if calleeNode.text == "Some" {

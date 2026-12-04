@@ -1822,6 +1822,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         modImportAlias = emptyModImportAlias,
         modImportSymMod = emptyModImportSymMod,
         modImportSymOrig = emptyModImportSymOrig,
+        virtualParentModPath = sess.virtualParentModPath,
         modConstGlobalName = emptyModConstGlobalName,
         modFnNameMap = emptyModFnNameMap,
         modTypeIdMap = emptyModTypeIdMap,
@@ -1871,7 +1872,12 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         m := check.getModule(sess, mp);
         loop m.topDecls as dId {
             d := m.decls[dId];
-            if d.kind == .Import and d.name =!= "" {
+            if d.kind == .Module and d.paramCount == 0 and d.name =!= "" {
+                vPath := mp + "::" + d.name;
+                if sess.moduleIdxByPath.has(vPath) {
+                    mut ctx.modImportAlias.set(mp + "#" + d.name, vPath);
+                }
+            } else if d.kind == .Import and d.name =!= "" {
                 impRes := check.resolveImportTarget(sess, mp, d.specifier);
                 if impRes.ok {
                     mut ctx.modImportAlias.set(mp + "#" + d.name, impRes.modPath);
@@ -1922,6 +1928,40 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     loop modAliasRound < 16 {
         var modAliasChanged := false;
         loop sess.modulePaths as mp {
+            if sess.virtualParentModPath.has(mp) {
+                pMod := sess.virtualParentModPath[mp];
+                pPrefix := pMod + "#";
+                /* Inherit parent module aliases & destructured symbols into virtual child (without overriding child declarations) */
+                mChild := check.getModule(sess, mp);
+                mut childOwnNames: Set<String> = [];
+                loop mChild.topDecls as cdId {
+                    cd := mChild.decls[cdId];
+                    if cd.name =!= "" and cd.ownerType == "" { mut childOwnNames.add(cd.name); }
+                }
+                loop ctx.modImportAlias.keys() as k {
+                    if k.startsWith(pPrefix) {
+                        nm := k.slice(pPrefix.length(), k.length());
+                        cKey := mp + "#" + nm;
+                        if not childOwnNames.has(nm) and not ctx.modImportAlias.has(cKey) {
+                            tgtV := ctx.modImportAlias[k];
+                            mut ctx.modImportAlias.set(cKey, tgtV);
+                            if ctx.ioAliases.has(k) or tgtV.endsWith("core/io.lt") { mut ctx.ioAliases.add(cKey); }
+                            modAliasChanged = true;
+                        }
+                    }
+                }
+                loop ctx.modImportSymMod.keys() as k {
+                    if k.startsWith(pPrefix) {
+                        nm := k.slice(pPrefix.length(), k.length());
+                        cKey := mp + "#" + nm;
+                        if not childOwnNames.has(nm) and not ctx.modImportSymMod.has(cKey) {
+                            mut ctx.modImportSymMod.set(cKey, ctx.modImportSymMod[k]);
+                            mut ctx.modImportSymOrig.set(cKey, ctx.modImportSymOrig.getOr(k, nm));
+                            modAliasChanged = true;
+                        }
+                    }
+                }
+            }
             m := check.getModule(sess, mp);
             loop m.topDecls as dId {
                 d := m.decls[dId];
@@ -2266,7 +2306,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         if mp.endsWith("core/io.lt") or mp.endsWith("core/file.lt") or mp.endsWith("core/process.lt") or mp.endsWith("external/pool.lt") or mp.endsWith("type/string.lt") { continue; }
         m := check.getModule(sess, mp);
         isEntry := mp == normEntryPass1;
-        includeModAll := mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("core/diag.lt") or mp.endsWith("core/time.lt") or mp.endsWith("core/path.lt") or mp.endsWith("core/text-builder.lt") or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.endsWith("math/geom.lt") or mp.endsWith("math/matrix.lt") or mp.endsWith("math/transform.lt") or mp.endsWith("math/vector.lt") or mp.endsWith("math/scalar.lt");
+        includeModAll := sess.virtualParentModPath.has(mp) or mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("core/diag.lt") or mp.endsWith("core/time.lt") or mp.endsWith("core/path.lt") or mp.endsWith("core/text-builder.lt") or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.endsWith("math/geom.lt") or mp.endsWith("math/matrix.lt") or mp.endsWith("math/transform.lt") or mp.endsWith("math/vector.lt") or mp.endsWith("math/scalar.lt");
         isDemandedCodecMod := (mp.endsWith("data/toml.lt") and ((m.pubIndex.has("TomlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["TomlEncoder"].toText())) or (m.pubIndex.has("TomlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["TomlDecoder"].toText()))))
             or (mp.endsWith("data/yaml.lt") and ((m.pubIndex.has("YamlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlEncoder"].toText())) or (m.pubIndex.has("YamlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlDecoder"].toText()))))
             or (mp.endsWith("data/xml.lt") and ((m.pubIndex.has("XmlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlEncoder"].toText())) or (m.pubIndex.has("XmlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlDecoder"].toText()))));
@@ -2413,7 +2453,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         if mp.endsWith("core/io.lt") or mp.endsWith("core/file.lt") or mp.endsWith("core/process.lt") or mp.endsWith("external/pool.lt") or mp.endsWith("type/string.lt") { continue; }
         m := check.getModule(sess, mp);
         isEntry := mp == normEntryPass1;
-        includeModAll := mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("core/diag.lt") or mp.endsWith("core/time.lt") or mp.endsWith("core/path.lt") or mp.endsWith("core/text-builder.lt") or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.endsWith("math/geom.lt") or mp.endsWith("math/matrix.lt") or mp.endsWith("math/transform.lt") or mp.endsWith("math/vector.lt") or mp.endsWith("math/scalar.lt");
+        includeModAll := sess.virtualParentModPath.has(mp) or mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("core/diag.lt") or mp.endsWith("core/time.lt") or mp.endsWith("core/path.lt") or mp.endsWith("core/text-builder.lt") or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.endsWith("math/geom.lt") or mp.endsWith("math/matrix.lt") or mp.endsWith("math/transform.lt") or mp.endsWith("math/vector.lt") or mp.endsWith("math/scalar.lt");
         isDemandedCodecMod := (mp.endsWith("data/toml.lt") and ((m.pubIndex.has("TomlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["TomlEncoder"].toText())) or (m.pubIndex.has("TomlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["TomlDecoder"].toText()))))
             or (mp.endsWith("data/yaml.lt") and ((m.pubIndex.has("YamlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlEncoder"].toText())) or (m.pubIndex.has("YamlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["YamlDecoder"].toText()))))
             or (mp.endsWith("data/xml.lt") and ((m.pubIndex.has("XmlEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlEncoder"].toText())) or (m.pubIndex.has("XmlDecoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["XmlDecoder"].toText()))));

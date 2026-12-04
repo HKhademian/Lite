@@ -530,7 +530,7 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         }
         .Decl {
             d := m.decls[s.declId];
-            if d.kind == .Alias or d.kind == .Import or d.kind == .DestructureImport { return 0; }
+            if d.kind == .Alias or d.kind == .Import or d.kind == .DestructureImport or d.kind == .Module { return 0; }
             if d.kind == .Destructure {
                 lowerDestructureDecl(mut mod, mut ctx, sess, m, modPath, d, mut outStmts, depth);
                 return 0;
