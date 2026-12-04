@@ -1,0 +1,333 @@
+/** Multi-version Lite toolchain manager (`lite-toolchain`): list, install, use, remove, env, and `litew` wrapper generator. */
+
+io := import "core/io";
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+json := import "data/json";
+toolchain := import "lite/toolchain";
+liteProject := import "lite/project";
+project := import "./internal/project";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+usageText := fn(): String {
+    "Usage: lite toolchain <subcommand> [options]\n\n" +
+    "Subcommands:\n" +
+    "  list [--json]                             List installed toolchains and active default\n" +
+    "  install <name> [src-dir] [--copy|--link]  Install a toolchain into $LITE_HOME/toolchains/<name>\n" +
+    "  use <name>                                Set the default active toolchain\n" +
+    "  remove <name>                             Remove an installed toolchain\n" +
+    "  env [--shell]                             Print active LITE_* environment bindings\n" +
+    "  wrapper [dir] [--toolchain NAME]          Generate a portable `litew` project wrapper script"
+};
+
+isValidName := fn(name: String): Bool {
+    if name == "" or name == "." or name == ".." { return false; }
+    var i := 0;
+    loop i < name.length() {
+        ch := name.at(i);
+        ok := (ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z")
+            or (ch >= "0" and ch <= "9") or ch == "." or ch == "-" or ch == "_";
+        if not ok { return false; }
+        i += 1;
+    }
+    true
+};
+
+cmdList := fn(args: List<String>): Unit {
+    var asJson := false;
+    loop args as a {
+        if a == "--json" { asJson = true; }
+    }
+    installed := toolchain.listInstalledToolchains();
+    defName := toolchain.readDefaultToolchainName();
+    active := toolchain.discoverToolchain(proc.cwd(), "");
+    store := toolchain.resolveStoreRoot();
+
+    if asJson {
+        mut items: List<String> = [];
+        loop installed as tc {
+            isDef := tc.version == defName;
+            mut items.pushBack("{\"name\":" + json.quoteString(tc.version)
+                + ",\"homeDir\":" + json.quoteString(tc.homeDir)
+                + ",\"stdlibDir\":" + json.quoteString(tc.stdlibDir)
+                + ",\"default\":" + (if isDef { "true" } else { "false" }) + "}");
+        }
+        io.outputLine("{\"store\":" + json.quoteString(store)
+            + ",\"default\":" + json.quoteString(defName)
+            + ",\"activeHome\":" + json.quoteString(active.homeDir)
+            + ",\"toolchains\":[" + items.join(",") + "]}");
+        return;
+    }
+
+    io.outputLine("Toolchain store: " + store);
+    if installed.length() == 0 {
+        io.outputLine("Installed toolchains: (none)");
+    } else {
+        io.outputLine("Installed toolchains:");
+        loop installed as tc {
+            mark := if tc.version == defName { "* " } else { "  " };
+            io.outputLine(mark + tc.version + "  (" + tc.homeDir + ")");
+        }
+    }
+    if active.ok {
+        io.outputLine("Active: " + active.version + " [" + active.channel + "] (" + active.homeDir + ")");
+    }
+};
+
+cmdInstall := fn(rawArgs: List<String>): Unit {
+    mut args: List<String> = rawArgs;
+    var name := "";
+    var srcDir := "";
+    var copyMode := false;
+    loop args.length() > 0 {
+        a := mut args.popFront();
+        if a == "--copy" {
+            copyMode = true;
+        } else if a == "--link" {
+            copyMode = false;
+        } else if a.startsWith("-") {
+            io.errorLine("lite toolchain install: unknown option " + a);
+            io.exit(2);
+        } else if name == "" {
+            name = a;
+        } else if srcDir == "" {
+            srcDir = a;
+        } else {
+            io.errorLine("Usage: lite toolchain install <name> [src-dir] [--copy|--link]");
+            io.exit(2);
+        }
+    }
+    if not isValidName(name) {
+        io.errorLine("lite toolchain install: invalid toolchain name '" + name + "'");
+        io.exit(2);
+    }
+
+    var resolvedSrc := "";
+    if srcDir == "" {
+        cur := toolchain.discoverToolchain(proc.cwd(), "");
+        if not cur.ok {
+            io.errorLine("lite toolchain install: no source directory provided and no active toolchain found");
+            io.exit(1);
+        }
+        resolvedSrc = cur.homeDir;
+    } else {
+        resolvedSrc = if path.isAbsolute(srcDir) { path.normalize(srcDir) } else { path.resolve(proc.cwd(), srcDir) };
+    }
+
+    srcTc := toolchain.toolchainFromRoot(resolvedSrc, name, "installed");
+    if not srcTc.ok {
+        io.errorLine("lite toolchain install: " + srcTc.error);
+        io.exit(1);
+    }
+
+    tDir := toolchain.toolchainsDir();
+    mk := fs.makeDir(tDir);
+    if not mk.ok { io.errorLine("lite toolchain install: " + mk.error); io.exit(1); }
+    dest := path.join(tDir, name);
+    if fs.kind(dest) =!= fs.FILE_KIND_MISSING {
+        _rm := fs.remove(dest);
+    }
+
+    if copyMode {
+        mkDest := fs.makeDir(dest);
+        if not mkDest.ok { io.errorLine("lite toolchain install: " + mkDest.error); io.exit(1); }
+        cpLib := fs.copy(path.join(resolvedSrc, "lib"), path.join(dest, "lib"));
+        if not cpLib.ok { io.errorLine("lite toolchain install: failed copying lib: " + cpLib.error); io.exit(1); }
+        if fs.kind(path.join(resolvedSrc, "bin")) == fs.FILE_KIND_DIR {
+            _cpBin := fs.copy(path.join(resolvedSrc, "bin"), path.join(dest, "bin"));
+        }
+        if fs.kind(path.join(resolvedSrc, "config/versions.json")) == fs.FILE_KIND_FILE {
+            _mkCfg := fs.makeDir(path.join(dest, "config"));
+            _cpVer := fs.copy(path.join(resolvedSrc, "config/versions.json"), path.join(dest, "config/versions.json"));
+        }
+        _wrV := fs.writeText(path.join(dest, "VERSION"), srcTc.version + "\n");
+    } else {
+        lnRes := fs.symlink(resolvedSrc, dest);
+        if not lnRes.ok {
+            io.errorLine("lite toolchain install: failed linking " + resolvedSrc + " -> " + dest + ": " + lnRes.error);
+            io.exit(1);
+        }
+    }
+
+    if toolchain.readDefaultToolchainName() == "" {
+        _w := toolchain.writeDefaultToolchainName(name);
+    }
+    io.outputLine("Installed toolchain '" + name + "' -> " + dest);
+};
+
+cmdUse := fn(args: List<String>): Unit {
+    if args.length() =!= 1 {
+        io.errorLine("Usage: lite toolchain use <name>");
+        io.exit(2);
+    }
+    name := args[0];
+    if not isValidName(name) {
+        io.errorLine("lite toolchain use: invalid toolchain name '" + name + "'");
+        io.exit(2);
+    }
+    tc := toolchain.resolveNamedToolchain(name);
+    if not tc.ok {
+        io.errorLine("lite toolchain use: " + tc.error);
+        io.exit(1);
+    }
+    wr := toolchain.writeDefaultToolchainName(name);
+    if not wr.ok {
+        io.errorLine("lite toolchain use: " + wr.error);
+        io.exit(1);
+    }
+    io.outputLine("Default toolchain set to '" + name + "' (" + tc.homeDir + ")");
+};
+
+cmdRemove := fn(args: List<String>): Unit {
+    if args.length() =!= 1 {
+        io.errorLine("Usage: lite toolchain remove <name>");
+        io.exit(2);
+    }
+    name := args[0];
+    if not isValidName(name) {
+        io.errorLine("lite toolchain remove: invalid toolchain name '" + name + "'");
+        io.exit(2);
+    }
+    dest := path.join(toolchain.toolchainsDir(), name);
+    if fs.kind(dest) == fs.FILE_KIND_MISSING {
+        io.errorLine("lite toolchain remove: toolchain '" + name + "' is not installed");
+        io.exit(1);
+    }
+    rm := fs.remove(dest);
+    if not rm.ok {
+        io.errorLine("lite toolchain remove: " + rm.error);
+        io.exit(1);
+    }
+    if toolchain.readDefaultToolchainName() == name {
+        _clr := fs.remove(path.join(toolchain.resolveStoreRoot(), "default"));
+    }
+    io.outputLine("Removed toolchain '" + name + "'");
+};
+
+cmdEnv := fn(args: List<String>): Unit {
+    var shellFmt := false;
+    loop args as a {
+        if a == "--shell" { shellFmt = true; }
+    }
+    cwd := proc.cwd();
+    tc := toolchain.discoverToolchain(cwd, "");
+    if not tc.ok {
+        io.errorLine("lite toolchain env: " + tc.error);
+        io.exit(1);
+    }
+    ctx := liteProject.discoverContext(cwd, tc);
+    wsRoot := if ctx.ok and ctx.hasWorkspace { ctx.workspace.rootDir } else { "" };
+    projRoot := if ctx.ok and not ctx.isEphemeral { ctx.project.rootDir } else { "" };
+    pairs := toolchain.toEnvPairs(tc, wsRoot, projRoot);
+    loop pairs as pair {
+        if shellFmt {
+            eq := pair.indexOf("=", 0);
+            if eq > 0 {
+                k := pair.slice(0, eq);
+                v := pair.slice(eq + 1, pair.length());
+                io.outputLine("export " + k + "=" + json.quoteString(v));
+            }
+        } else {
+            io.outputLine(pair);
+        }
+    }
+};
+
+cmdWrapper := fn(rawArgs: List<String>): Unit {
+    mut args: List<String> = rawArgs;
+    var destDir := "";
+    var pinnedName := "";
+    loop args.length() > 0 {
+        a := mut args.popFront();
+        if a == "--toolchain" {
+            if args.length() == 0 { io.errorLine("Usage: lite toolchain wrapper [dir] [--toolchain NAME]"); io.exit(2); }
+            pinnedName = mut args.popFront();
+        } else if a.startsWith("--toolchain=") {
+            pinnedName = a.slice(12, a.length());
+        } else if a.startsWith("-") {
+            io.errorLine("lite toolchain wrapper: unknown option " + a);
+            io.exit(2);
+        } else if destDir == "" {
+            destDir = a;
+        } else {
+            io.errorLine("Usage: lite toolchain wrapper [dir] [--toolchain NAME]");
+            io.exit(2);
+        }
+    }
+    cwd := proc.cwd();
+    targetDir := if destDir == "" { cwd } else if path.isAbsolute(destDir) { path.normalize(destDir) } else { path.resolve(cwd, destDir) };
+    tc := toolchain.discoverToolchain(targetDir, "");
+    ctx := liteProject.discoverContext(targetDir, tc);
+    if pinnedName == "" {
+        if ctx.ok and ctx.project.toolchain =!= "" {
+            pinnedName = ctx.project.toolchain;
+        } else if ctx.ok and ctx.hasWorkspace and ctx.workspace.toolchain =!= "" {
+            pinnedName = ctx.workspace.toolchain;
+        } else if toolchain.readDefaultToolchainName() =!= "" {
+            pinnedName = toolchain.readDefaultToolchainName();
+        } else if tc.ok {
+            pinnedName = tc.version;
+        }
+    }
+    fallbackBin := if tc.ok and tc.binDir =!= "" { path.join(tc.binDir, "lite") } else { "lite" };
+    script := "#!/usr/bin/env sh\n"
+        + "# Portable Lite project wrapper generated by `lite toolchain wrapper`.\n"
+        + "set -eu\n"
+        + "LITE_PIN=" + json.quoteString(pinnedName) + "\n"
+        + "LITE_STORE=\"${LITE_HOME:-$HOME/.lite}\"\n"
+        + "if [ -n \"$LITE_PIN\" ] && [ -x \"$LITE_STORE/toolchains/$LITE_PIN/bin/lite\" ]; then\n"
+        + "  export LITE_TOOLCHAIN=\"$LITE_PIN\"\n"
+        + "  exec \"$LITE_STORE/toolchains/$LITE_PIN/bin/lite\" \"$@\"\n"
+        + "fi\n"
+        + "if [ -n \"$LITE_PIN\" ]; then export LITE_TOOLCHAIN=\"$LITE_PIN\"; fi\n"
+        + "if [ -x " + json.quoteString(fallbackBin) + " ]; then\n"
+        + "  exec " + json.quoteString(fallbackBin) + " \"$@\"\n"
+        + "fi\n"
+        + "exec lite \"$@\"\n";
+
+    mk := fs.makeDir(targetDir);
+    if not mk.ok { io.errorLine("lite toolchain wrapper: " + mk.error); io.exit(1); }
+    outPath := path.join(targetDir, "litew");
+    wr := fs.writeText(outPath, script);
+    if not wr.ok { io.errorLine("lite toolchain wrapper: " + wr.error); io.exit(1); }
+    emptyEnv: List<String> = [];
+    _chmod := proc.run("chmod", ["+x", outPath], "", emptyEnv, true, "");
+    io.outputLine("Generated wrapper " + outPath + (if pinnedName =!= "" { " (toolchain: " + pinnedName + ")" } else { "" }));
+};
+
+run := fn(rawArgs: List<String>): Unit {
+    project.handleNamedVersionFlag(rawArgs, "cli", "lite-toolchain");
+    mut args: List<String> = rawArgs;
+    if args.length() == 0 {
+        io.errorLine(usageText());
+        io.exit(2);
+    }
+    sub := mut args.popFront();
+    if sub == "-h" or sub == "--help" or sub == "help" {
+        io.outputLine(usageText());
+        io.exit(0);
+    } else if sub == "list" {
+        cmdList(args);
+    } else if sub == "install" {
+        cmdInstall(args);
+    } else if sub == "use" {
+        cmdUse(args);
+    } else if sub == "remove" or sub == "rm" or sub == "uninstall" {
+        cmdRemove(args);
+    } else if sub == "env" {
+        cmdEnv(args);
+    } else if sub == "wrapper" {
+        cmdWrapper(args);
+    } else {
+        io.errorLine("lite toolchain: unknown subcommand '" + sub + "'");
+        io.errorLine(usageText());
+        io.exit(2);
+    }
+};
+
+run(io.inputArgs());

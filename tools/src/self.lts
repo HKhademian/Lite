@@ -1,0 +1,154 @@
+/** Active Lite toolchain inspection and self-update command (`lite-self`). */
+
+io := import "core/io";
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+json := import "data/json";
+toolchain := import "lite/toolchain";
+project := import "./internal/project";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+usageText := fn(): String {
+    "Usage: lite self <status|update> [options]\n\n" +
+    "Subcommands:\n" +
+    "  status [--json]                           Show active Lite toolchain and store status\n" +
+    "  update [--channel NAME] [--from DIR]      Update or refresh an installed toolchain in $LITE_HOME"
+};
+
+cmdStatus := fn(args: List<String>): Unit {
+    var asJson := false;
+    loop args as a {
+        if a == "--json" { asJson = true; }
+    }
+    tc := toolchain.discoverToolchain(proc.cwd(), "");
+    store := toolchain.resolveStoreRoot();
+    defName := toolchain.readDefaultToolchainName();
+    installed := toolchain.listInstalledToolchains();
+
+    if asJson {
+        io.outputLine("{\n"
+            + "  \"ok\": " + (if tc.ok { "true" } else { "false" }) + ",\n"
+            + "  \"version\": " + json.quoteString(tc.version) + ",\n"
+            + "  \"channel\": " + json.quoteString(tc.channel) + ",\n"
+            + "  \"homeDir\": " + json.quoteString(tc.homeDir) + ",\n"
+            + "  \"binDir\": " + json.quoteString(tc.binDir) + ",\n"
+            + "  \"stdlibDir\": " + json.quoteString(tc.stdlibDir) + ",\n"
+            + "  \"defaultPreloadPath\": " + json.quoteString(tc.defaultPreloadPath) + ",\n"
+            + "  \"compilerCPath\": " + json.quoteString(tc.compilerCPath) + ",\n"
+            + "  \"compilerWasmPath\": " + json.quoteString(tc.compilerWasmPath) + ",\n"
+            + "  \"store\": " + json.quoteString(store) + ",\n"
+            + "  \"defaultToolchain\": " + json.quoteString(defName) + ",\n"
+            + "  \"installedCount\": " + installed.length().toText() + "\n"
+            + "}");
+        return;
+    }
+
+    if not tc.ok {
+        io.errorLine("lite self status: " + tc.error);
+        io.exit(1);
+    }
+    io.outputLine("Lite toolchain " + tc.version + " (" + tc.channel + ")");
+    io.outputLine("  home:      " + tc.homeDir);
+    io.outputLine("  bin:       " + tc.binDir);
+    io.outputLine("  stdlib:    " + tc.stdlibDir);
+    if tc.defaultPreloadPath =!= "" {
+        io.outputLine("  preload:   " + tc.defaultPreloadPath);
+    }
+    io.outputLine("  store:     " + store + " (" + installed.length().toText() + " installed" + (if defName =!= "" { ", default: " + defName } else { "" }) + ")");
+};
+
+cmdUpdate := fn(rawArgs: List<String>): Unit {
+    mut args: List<String> = rawArgs;
+    var channel := "";
+    var fromDir := "";
+    loop args.length() > 0 {
+        a := mut args.popFront();
+        if a == "--channel" {
+            if args.length() == 0 { io.errorLine(usageText()); io.exit(2); }
+            channel = mut args.popFront();
+        } else if a.startsWith("--channel=") {
+            channel = a.slice(10, a.length());
+        } else if a == "--from" {
+            if args.length() == 0 { io.errorLine(usageText()); io.exit(2); }
+            fromDir = mut args.popFront();
+        } else if a.startsWith("--from=") {
+            fromDir = a.slice(7, a.length());
+        } else {
+            io.errorLine("lite self update: unknown option " + a);
+            io.exit(2);
+        }
+    }
+
+    tc := toolchain.discoverToolchain(proc.cwd(), "");
+    srcDir := if fromDir =!= "" {
+        if path.isAbsolute(fromDir) { path.normalize(fromDir) } else { path.resolve(proc.cwd(), fromDir) }
+    } else if tc.ok {
+        tc.homeDir
+    } else {
+        ""
+    };
+    if srcDir == "" {
+        io.errorLine("lite self update: no source toolchain found (pass --from DIR)");
+        io.exit(1);
+    }
+    srcTc := toolchain.toolchainFromRoot(srcDir, "", "installed");
+    if not srcTc.ok {
+        io.errorLine("lite self update: " + srcTc.error);
+        io.exit(1);
+    }
+
+    targetChannel := if channel =!= "" {
+        channel
+    } else if toolchain.readDefaultToolchainName() =!= "" {
+        toolchain.readDefaultToolchainName()
+    } else {
+        "stable"
+    };
+
+    tDir := toolchain.toolchainsDir();
+    mk := fs.makeDir(tDir);
+    if not mk.ok { io.errorLine("lite self update: " + mk.error); io.exit(1); }
+    dest := path.join(tDir, targetChannel);
+    if fs.kind(dest) =!= fs.FILE_KIND_MISSING {
+        _rm := fs.remove(dest);
+    }
+    lnRes := fs.symlink(srcDir, dest);
+    if not lnRes.ok {
+        io.errorLine("lite self update: " + lnRes.error);
+        io.exit(1);
+    }
+    wr := toolchain.writeDefaultToolchainName(targetChannel);
+    if not wr.ok {
+        io.errorLine("lite self update: " + wr.error);
+        io.exit(1);
+    }
+    io.outputLine("Updated toolchain '" + targetChannel + "' (" + srcTc.version + ") -> " + srcDir);
+};
+
+run := fn(rawArgs: List<String>): Unit {
+    project.handleNamedVersionFlag(rawArgs, "cli", "lite-self");
+    mut args: List<String> = rawArgs;
+    if args.length() == 0 {
+        io.errorLine(usageText());
+        io.exit(2);
+    }
+    sub := mut args.popFront();
+    if sub == "-h" or sub == "--help" or sub == "help" {
+        io.outputLine(usageText());
+        io.exit(0);
+    } else if sub == "status" {
+        cmdStatus(args);
+    } else if sub == "update" {
+        cmdUpdate(args);
+    } else {
+        io.errorLine("lite self: unknown subcommand '" + sub + "'");
+        io.errorLine(usageText());
+        io.exit(2);
+    }
+};
+
+run(io.inputArgs());

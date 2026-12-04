@@ -11,6 +11,7 @@ json := import "data/json";
 
 /** Standardized environment variable names exported by `lite` to leaf binaries and plugins. */
 pub ENV_HOME: String = "LITE_HOME";
+pub ENV_TOOLCHAIN_DIR: String = "LITE_TOOLCHAIN_DIR";
 pub ENV_BIN_DIR: String = "LITE_BIN_DIR";
 pub ENV_STDLIB_DIR: String = "LITE_STDLIB_DIR";
 pub ENV_WORKSPACE_ROOT: String = "LITE_WORKSPACE_ROOT";
@@ -176,6 +177,7 @@ pub listInstalledToolchains := fn(): List<ToolchainInfo> {
 /** Resolves a toolchain purely from explicit `LITE_STDLIB_DIR` / `LITE_HOME` / `LITE_BIN_DIR` env vars. */
 pub discoverFromEnv := fn(): ToolchainInfo {
     envStd := proc.envGet(ENV_STDLIB_DIR);
+    envTcDir := proc.envGet(ENV_TOOLCHAIN_DIR);
     envHome := proc.envGet(ENV_HOME);
     envBin := proc.envGet(ENV_BIN_DIR);
     envPre := proc.envGet(ENV_PRELOAD_PATH);
@@ -185,7 +187,9 @@ pub discoverFromEnv := fn(): ToolchainInfo {
         if not isValidStdlibDir(stdDir) {
             return emptyToolchain("LITE_STDLIB_DIR does not contain type/int.lt: " + stdDir);
         }
-        homeDir := if envHome.found and envHome.value =!= "" {
+        homeDir := if envTcDir.found and envTcDir.value =!= "" {
+            path.normalize(envTcDir.value)
+        } else if envHome.found and envHome.value =!= "" and isValidStdlibDir(path.join(path.normalize(envHome.value), "lib")) {
             path.normalize(envHome.value)
         } else {
             path.parentDir(stdDir)
@@ -217,6 +221,11 @@ pub discoverFromEnv := fn(): ToolchainInfo {
             version = readToolchainVersion(homeDir),
             channel = "env"
         };
+    }
+
+    if envTcDir.found and envTcDir.value =!= "" {
+        tc := toolchainFromRoot(envTcDir.value, "", "env");
+        if tc.ok { return tc; }
     }
 
     if envHome.found and envHome.value =!= "" {
@@ -296,7 +305,7 @@ pub discoverToolchain := fn(startDir: String, pinnedName: String): ToolchainInfo
 /** Builds explicit `KEY=VALUE` environment bindings exported by `lite` to leaf binaries and plugins. */
 pub toEnvPairs := fn(tc: ToolchainInfo, workspaceRoot: String, projectRoot: String): List<String> {
     mut pairs: List<String> = [];
-    if tc.homeDir =!= "" { mut pairs.pushBack(ENV_HOME + "=" + tc.homeDir); }
+    if tc.homeDir =!= "" { mut pairs.pushBack(ENV_TOOLCHAIN_DIR + "=" + tc.homeDir); }
     if tc.binDir =!= "" { mut pairs.pushBack(ENV_BIN_DIR + "=" + tc.binDir); }
     if tc.stdlibDir =!= "" { mut pairs.pushBack(ENV_STDLIB_DIR + "=" + tc.stdlibDir); }
     if tc.defaultPreloadPath =!= "" { mut pairs.pushBack(ENV_PRELOAD_PATH + "=" + tc.defaultPreloadPath); }
