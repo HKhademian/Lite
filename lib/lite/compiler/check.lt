@@ -3485,7 +3485,14 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
         }
         .Decl {
             d := m.decls[st.declId];
-            if d.kind == ast.DeclKind.Alias { return TY_UNIT; }
+            if d.kind == ast.DeclKind.Alias or d.kind == ast.DeclKind.Import or d.kind == ast.DeclKind.DestructureImport {
+                return TY_UNIT;
+            }
+            if d.kind == ast.DeclKind.Destructure and d.specifier == "{" and d.initExprId >= 0 {
+                mut dmVis: Set<String> = [];
+                dmRes := resolveModuleExprChain(mut sess, m, modPath, d.initExprId, mut dmVis);
+                if dmRes.found { return TY_UNIT; }
+            }
             dLoc := tokLoc(m, d.tokenId);
             var preSlotIdx := -1;
             if d.name =!= "" and d.name =!= "_" {
@@ -4119,6 +4126,183 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             mut savedAlNames: List<String> = [];
             mut savedAlHad: List<Bool> = [];
             mut savedAlVals: List<Int> = [];
+            mut savedModNames: List<String> = [];
+            mut savedModHad: List<Bool> = [];
+            mut savedModVals: List<String> = [];
+
+            restoreBlockComptime := fn(sessR: mut CheckSession, alNames: List<String>, alHad: List<Bool>, alVals: List<Int>, modNames: List<String>, modHad: List<Bool>, modVals: List<String>): Unit {
+                var rai := alNames.length() - 1;
+                loop rai >= 0 {
+                    mut sessR.localAliasTypes.set(alNames[rai], if alHad[rai] { alVals[rai] } else { -1 });
+                    rai = rai - 1;
+                }
+                var rmi := modNames.length() - 1;
+                loop rmi >= 0 {
+                    mut sessR.localModAliases.set(modNames[rmi], if modHad[rmi] { modVals[rmi] } else { "" });
+                    rmi = rmi - 1;
+                }
+            };
+
+            /* Pass 1: Parallel block-local `import` and `{ ... } := import` declarations (visible top-to-bottom & bottom-to-top) */
+            var isi := 0;
+            loop isi < e.childCount {
+                iStmt := m.stmts[m.childIds[e.childStart + isi]];
+                if iStmt.kind == .Decl and iStmt.declId >= 0 {
+                    idDecl := m.decls[iStmt.declId];
+                    idLoc := tokLoc(m, idDecl.tokenId);
+                    if idDecl.kind == ast.DeclKind.Import {
+                        if idDecl.isVar or idDecl.isMut {
+                            setError(mut sess, modPath, idLoc.line, idLoc.column, "module binding \"" + idDecl.name + "\" must be immutable");
+                            restoreLocals(mut locals, savedLen);
+                            restoreBlockComptime(mut sess, savedAlNames, savedAlHad, savedAlVals, savedModNames, savedModHad, savedModVals);
+                            return TY_ERROR;
+                        }
+                        impRes := resolveImportTargetCached(mut sess, modPath, idDecl.specifier);
+                        if not impRes.ok {
+                            setError(mut sess, modPath, idLoc.line, idLoc.column, "cannot find imported module \"" + idDecl.specifier + "\"");
+                            restoreLocals(mut locals, savedLen);
+                            restoreBlockComptime(mut sess, savedAlNames, savedAlHad, savedAlVals, savedModNames, savedModHad, savedModVals);
+                            return TY_ERROR;
+                        }
+                        if isInternalModulePath(sess, impRes.modPath) and not isTrustedStdlibCaller(sess, modPath) {
+                            setError(mut sess, modPath, idLoc.line, idLoc.column, "internal/* #intrinsic modules may only be imported by lib/type/* or lib/core/*");
+                            restoreLocals(mut locals, savedLen);
+                            restoreBlockComptime(mut sess, savedAlNames, savedAlHad, savedAlVals, savedModNames, savedModHad, savedModVals);
+                            return TY_ERROR;
+                        }
+                        _ld := ensureModuleLoaded(mut sess, impRes.modPath);
+                        if idDecl.name =!= "" {
+                            var dupImp := false;
+                            var lci := savedLen;
+                            loop lci < locals.length() {
+                                if locals[lci].depth == depth + 1 and locals[lci].name == idDecl.name { dupImp = true; break; }
+                                lci += 1;
+                            }
+                            if dupImp {
+                                setError(mut sess, modPath, idLoc.line, idLoc.column, "duplicate local " + idDecl.name);
+                                restoreLocals(mut locals, savedLen);
+                                restoreBlockComptime(mut sess, savedAlNames, savedAlHad, savedAlVals, savedModNames, savedModHad, savedModVals);
+                                return TY_ERROR;
+                            }
+                            if not savedModNames.contains(idDecl.name) {
+                                mut savedModNames.pushBack(idDecl.name);
+                                mut savedModHad.pushBack(sess.localModAliases.has(idDecl.name));
+                                mut savedModVals.pushBack(sess.localModAliases.getOr(idDecl.name, ""));
+                            }
+                            mut sess.localModAliases.set(idDecl.name, impRes.modPath);
+                            mTy := pushTy(mut sess, TyDesc {
+                                kind = .Module, name = idDecl.name, modulePath = impRes.modPath, declId = -1,
+                                elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
+                                childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+                            });
+                            mut locals.pushBack(LocalBinding {
+                                name = idDecl.name, typeId = mTy, isMut = false, isVar = false,
+                                isUninit = false, isMoved = false, declFnDepth = sess.curFnDepth, fnBodyExprId = -1,
+                                isModule = true, modulePath = impRes.modPath, isType = false, representedTyId = TY_UNKNOWN,
+                                depth = depth + 1, line = idLoc.line, column = idLoc.column
+                            });
+                        }
+                    } else if idDecl.kind == ast.DeclKind.DestructureImport {
+                        if idDecl.isVar or idDecl.isMut {
+                            setError(mut sess, modPath, idLoc.line, idLoc.column, "destructure import bindings must be immutable");
+                            restoreLocals(mut locals, savedLen);
+                            restoreBlockComptime(mut sess, savedAlNames, savedAlHad, savedAlVals, savedModNames, savedModHad, savedModVals);
+                            return TY_ERROR;
+                        }
+                        impRes := resolveImportTargetCached(mut sess, modPath, idDecl.specifier);
+                        if not impRes.ok {
+                            setError(mut sess, modPath, idLoc.line, idLoc.column, "cannot find imported module \"" + idDecl.specifier + "\"");
+                            restoreLocals(mut locals, savedLen);
+                            restoreBlockComptime(mut sess, savedAlNames, savedAlHad, savedAlVals, savedModNames, savedModHad, savedModVals);
+                            return TY_ERROR;
+                        }
+                        if isInternalModulePath(sess, impRes.modPath) and not isTrustedStdlibCaller(sess, modPath) {
+                            setError(mut sess, modPath, idLoc.line, idLoc.column, "internal/* #intrinsic modules may only be imported by lib/type/* or lib/core/*");
+                            restoreLocals(mut locals, savedLen);
+                            restoreBlockComptime(mut sess, savedAlNames, savedAlHad, savedAlVals, savedModNames, savedModHad, savedModVals);
+                            return TY_ERROR;
+                        }
+                        _ld := ensureModuleLoaded(mut sess, impRes.modPath);
+                        var dni := 0;
+                        loop dni < idDecl.nameCount {
+                            rawNm := m.namePool[idDecl.nameStart + dni];
+                            asPos := rawNm.indexOf(" as ", 0);
+                            origNm := if asPos >= 0 { rawNm.slice(0, asPos) } else { rawNm };
+                            localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length()) } else { rawNm };
+                            if localNm =!= "" and localNm =!= "_" {
+                                var dupDi := false;
+                                var lci := savedLen;
+                                loop lci < locals.length() {
+                                    if locals[lci].depth == depth + 1 and locals[lci].name == localNm { dupDi = true; break; }
+                                    lci += 1;
+                                }
+                                if dupDi {
+                                    setError(mut sess, modPath, idLoc.line, idLoc.column, "duplicate local " + localNm);
+                                    restoreLocals(mut locals, savedLen);
+                                    restoreBlockComptime(mut sess, savedAlNames, savedAlHad, savedAlVals, savedModNames, savedModHad, savedModVals);
+                                    return TY_ERROR;
+                                }
+                                mut evis: Set<String> = [];
+                                exp := lookupExportedDecl(mut sess, impRes.modPath, origNm, mut evis);
+                                if not exp.found {
+                                    setError(mut sess, modPath, idLoc.line, idLoc.column, "module \"" + idDecl.specifier + "\" has no exported member " + origNm);
+                                    restoreLocals(mut locals, savedLen);
+                                    restoreBlockComptime(mut sess, savedAlNames, savedAlHad, savedAlVals, savedModNames, savedModHad, savedModVals);
+                                    return TY_ERROR;
+                                }
+                                mut mVis: Set<String> = [];
+                                mExp := resolveDeclAsModule(mut sess, exp.ownerMod, exp.declId, mut mVis);
+                                if mExp.found {
+                                    if not savedModNames.contains(localNm) {
+                                        mut savedModNames.pushBack(localNm);
+                                        mut savedModHad.pushBack(sess.localModAliases.has(localNm));
+                                        mut savedModVals.pushBack(sess.localModAliases.getOr(localNm, ""));
+                                    }
+                                    mut sess.localModAliases.set(localNm, mExp.targetMod);
+                                    mTy := pushTy(mut sess, TyDesc {
+                                        kind = .Module, name = localNm, modulePath = mExp.targetMod, declId = -1,
+                                        elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
+                                        childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+                                    });
+                                    mut locals.pushBack(LocalBinding {
+                                        name = localNm, typeId = mTy, isMut = false, isVar = false,
+                                        isUninit = false, isMoved = false, declFnDepth = sess.curFnDepth, fnBodyExprId = -1,
+                                        isModule = true, modulePath = mExp.targetMod, isType = false, representedTyId = TY_UNKNOWN,
+                                        depth = depth + 1, line = idLoc.line, column = idLoc.column
+                                    });
+                                } else {
+                                    eTy := ensureDeclResolved(mut sess, exp.ownerMod, exp.declId, true);
+                                    if sess.hasError {
+                                        restoreLocals(mut locals, savedLen);
+                                        restoreBlockComptime(mut sess, savedAlNames, savedAlHad, savedAlVals, savedModNames, savedModHad, savedModVals);
+                                        return TY_ERROR;
+                                    }
+                                    eTag := sess.declKindByKey.getOr(exp.ownerMod + "#" + exp.declId.toText(), DECL_TAG_OTHER);
+                                    isTyDecl := eTag == DECL_TAG_RECORD or eTag == DECL_TAG_ENUM or eTag == DECL_TAG_DISTINCT or eTag == DECL_TAG_INTERFACE or eTag == DECL_TAG_ALIAS;
+                                    if isTyDecl {
+                                        if not savedAlNames.contains(localNm) {
+                                            mut savedAlNames.pushBack(localNm);
+                                            mut savedAlHad.pushBack(sess.localAliasTypes.has(localNm));
+                                            mut savedAlVals.pushBack(sess.localAliasTypes.getOr(localNm, -1));
+                                        }
+                                        mut sess.localAliasTypes.set(localNm, eTy);
+                                    }
+                                    mut locals.pushBack(LocalBinding {
+                                        name = localNm, typeId = eTy, isMut = false, isVar = false,
+                                        isUninit = false, isMoved = false, declFnDepth = sess.curFnDepth, fnBodyExprId = -1,
+                                        isModule = false, modulePath = "", isType = isTyDecl, representedTyId = if isTyDecl { eTy } else { TY_UNKNOWN },
+                                        depth = depth + 1, line = idLoc.line, column = idLoc.column
+                                    });
+                                }
+                            }
+                            dni += 1;
+                        }
+                    }
+                }
+                isi += 1;
+            }
+
+            /* Pass 2: 2-pass parallel block-local `alias` (both module aliases and type aliases) */
             var alPass := 0;
             loop alPass < 2 {
                 var asi := 0;
@@ -4127,24 +4311,142 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     if aStmt.kind == .Decl and aStmt.declId >= 0 {
                         ad := m.decls[aStmt.declId];
                         if ad.kind == ast.DeclKind.Alias and ad.name =!= "" and ad.typeId >= 0 {
-                            if not savedAlNames.contains(ad.name) {
-                                mut savedAlNames.pushBack(ad.name);
-                                mut savedAlHad.pushBack(sess.localAliasTypes.has(ad.name));
-                                mut savedAlVals.pushBack(sess.localAliasTypes.getOr(ad.name, -1));
+                            adLoc := tokLoc(m, ad.tokenId);
+                            mut mVis: Set<String> = [];
+                            mut mVis.add(modPath + "#al#" + ad.name);
+                            mRes := resolveModuleTargetInType(mut sess, m, modPath, ad.typeId, mut mVis);
+                            if mRes.cycle {
+                                setError(mut sess, modPath, adLoc.line, adLoc.column, "cyclic module alias " + ad.name);
+                                restoreLocals(mut locals, savedLen);
+                                restoreBlockComptime(mut sess, savedAlNames, savedAlHad, savedAlVals, savedModNames, savedModHad, savedModVals);
+                                return TY_ERROR;
                             }
-                            mut alTParams: List<String> = [];
-                            var api := 0;
-                            loop api < ad.paramCount {
-                                mut alTParams.pushBack(m.params[ad.paramStart + api].name);
-                                api = api + 1;
+                            if mRes.found {
+                                if ad.isVar or ad.isMut {
+                                    setError(mut sess, modPath, adLoc.line, adLoc.column, "module binding \"" + ad.name + "\" must be immutable");
+                                    restoreLocals(mut locals, savedLen);
+                                    restoreBlockComptime(mut sess, savedAlNames, savedAlHad, savedAlVals, savedModNames, savedModHad, savedModVals);
+                                    return TY_ERROR;
+                                }
+                                if not savedModNames.contains(ad.name) {
+                                    mut savedModNames.pushBack(ad.name);
+                                    mut savedModHad.pushBack(sess.localModAliases.has(ad.name));
+                                    mut savedModVals.pushBack(sess.localModAliases.getOr(ad.name, ""));
+                                }
+                                mut sess.localModAliases.set(ad.name, mRes.targetMod);
+                                var hasModLoc := false;
+                                var lci := savedLen;
+                                loop lci < locals.length() {
+                                    if locals[lci].depth == depth + 1 and locals[lci].name == ad.name { hasModLoc = true; break; }
+                                    lci += 1;
+                                }
+                                if not hasModLoc {
+                                    mTy := pushTy(mut sess, TyDesc {
+                                        kind = .Module, name = ad.name, modulePath = mRes.targetMod, declId = -1,
+                                        elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
+                                        childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+                                    });
+                                    mut locals.pushBack(LocalBinding {
+                                        name = ad.name, typeId = mTy, isMut = false, isVar = false,
+                                        isUninit = false, isMoved = false, declFnDepth = sess.curFnDepth, fnBodyExprId = -1,
+                                        isModule = true, modulePath = mRes.targetMod, isType = false, representedTyId = TY_UNKNOWN,
+                                        depth = depth + 1, line = adLoc.line, column = adLoc.column
+                                    });
+                                }
+                            } else {
+                                if not savedAlNames.contains(ad.name) {
+                                    mut savedAlNames.pushBack(ad.name);
+                                    mut savedAlHad.pushBack(sess.localAliasTypes.has(ad.name));
+                                    mut savedAlVals.pushBack(sess.localAliasTypes.getOr(ad.name, -1));
+                                }
+                                mut alTParams: List<String> = [];
+                                var api := 0;
+                                loop api < ad.paramCount {
+                                    mut alTParams.pushBack(m.params[ad.paramStart + api].name);
+                                    api = api + 1;
+                                }
+                                alTy := resolveAstTypeIn(mut sess, m, modPath, ad.typeId, selfTyId, alTParams);
+                                mut sess.localAliasTypes.set(ad.name, alTy);
                             }
-                            alTy := resolveAstTypeIn(mut sess, m, modPath, ad.typeId, selfTyId, alTParams);
-                            mut sess.localAliasTypes.set(ad.name, alTy);
                         }
                     }
                     asi += 1;
                 }
                 alPass += 1;
+            }
+
+            /* Pass 3: Parallel block-local module destructuring `{ solve, State } := solver;` */
+            var dsi := 0;
+            loop dsi < e.childCount {
+                dStmt := m.stmts[m.childIds[e.childStart + dsi]];
+                if dStmt.kind == .Decl and dStmt.declId >= 0 {
+                    dd := m.decls[dStmt.declId];
+                    if dd.kind == ast.DeclKind.Destructure and dd.specifier == "{" and dd.initExprId >= 0 {
+                        mut dmVis: Set<String> = [];
+                        dmRes := resolveModuleExprChain(mut sess, m, modPath, dd.initExprId, mut dmVis);
+                        if dmRes.found {
+                            ddLoc := tokLoc(m, dd.tokenId);
+                            var dni := 0;
+                            loop dni < dd.nameCount {
+                                rawNm := m.namePool[dd.nameStart + dni];
+                                asPos := rawNm.indexOf(" as ", 0);
+                                origNm := if asPos >= 0 { rawNm.slice(0, asPos) } else { rawNm };
+                                localNm := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length()) } else { rawNm };
+                                if localNm =!= "" and localNm =!= "_" {
+                                    mut evis: Set<String> = [];
+                                    exp := lookupExportedDecl(mut sess, dmRes.targetMod, origNm, mut evis);
+                                    if not exp.found {
+                                        setError(mut sess, modPath, ddLoc.line, ddLoc.column, "module has no exported member " + origNm);
+                                        restoreLocals(mut locals, savedLen);
+                                        restoreBlockComptime(mut sess, savedAlNames, savedAlHad, savedAlVals, savedModNames, savedModHad, savedModVals);
+                                        return TY_ERROR;
+                                    }
+                                    mut mVis2: Set<String> = [];
+                                    mExp := resolveDeclAsModule(mut sess, exp.ownerMod, exp.declId, mut mVis2);
+                                    if mExp.found {
+                                        if not savedModNames.contains(localNm) {
+                                            mut savedModNames.pushBack(localNm);
+                                            mut savedModHad.pushBack(sess.localModAliases.has(localNm));
+                                            mut savedModVals.pushBack(sess.localModAliases.getOr(localNm, ""));
+                                        }
+                                        mut sess.localModAliases.set(localNm, mExp.targetMod);
+                                        mTy := pushTy(mut sess, TyDesc {
+                                            kind = .Module, name = localNm, modulePath = mExp.targetMod, declId = -1,
+                                            elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
+                                            childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+                                        });
+                                        mut locals.pushBack(LocalBinding {
+                                            name = localNm, typeId = mTy, isMut = false, isVar = false,
+                                            isUninit = false, isMoved = false, declFnDepth = sess.curFnDepth, fnBodyExprId = -1,
+                                            isModule = true, modulePath = mExp.targetMod, isType = false, representedTyId = TY_UNKNOWN,
+                                            depth = depth + 1, line = ddLoc.line, column = ddLoc.column
+                                        });
+                                    } else {
+                                        eTy := ensureDeclResolved(mut sess, exp.ownerMod, exp.declId, true);
+                                        eTag := sess.declKindByKey.getOr(exp.ownerMod + "#" + exp.declId.toText(), DECL_TAG_OTHER);
+                                        isTyDecl := eTag == DECL_TAG_RECORD or eTag == DECL_TAG_ENUM or eTag == DECL_TAG_DISTINCT or eTag == DECL_TAG_INTERFACE or eTag == DECL_TAG_ALIAS;
+                                        if isTyDecl {
+                                            if not savedAlNames.contains(localNm) {
+                                                mut savedAlNames.pushBack(localNm);
+                                                mut savedAlHad.pushBack(sess.localAliasTypes.has(localNm));
+                                                mut savedAlVals.pushBack(sess.localAliasTypes.getOr(localNm, -1));
+                                            }
+                                            mut sess.localAliasTypes.set(localNm, eTy);
+                                        }
+                                        mut locals.pushBack(LocalBinding {
+                                            name = localNm, typeId = eTy, isMut = false, isVar = false,
+                                            isUninit = false, isMoved = false, declFnDepth = sess.curFnDepth, fnBodyExprId = -1,
+                                            isModule = false, modulePath = "", isType = isTyDecl, representedTyId = if isTyDecl { eTy } else { TY_UNKNOWN },
+                                            depth = depth + 1, line = ddLoc.line, column = ddLoc.column
+                                        });
+                                    }
+                                }
+                                dni += 1;
+                            }
+                        }
+                    }
+                }
+                dsi += 1;
             }
             /* Pre-declare sibling Fn / Value / Var declarations for mutual recursion & forward block wiring */
             var psi := 0;
@@ -4198,21 +4500,13 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 if lastTy == TY_NEVER { hitNever = true; }
                 if sess.hasError {
                     restoreLocals(mut locals, savedLen);
-                    var rai := savedAlNames.length() - 1;
-                    loop rai >= 0 {
-                        mut sess.localAliasTypes.set(savedAlNames[rai], if savedAlHad[rai] { savedAlVals[rai] } else { -1 });
-                        rai = rai - 1;
-                    }
+                    restoreBlockComptime(mut sess, savedAlNames, savedAlHad, savedAlVals, savedModNames, savedModHad, savedModVals);
                     return TY_ERROR;
                 }
                 i = i + 1;
             }
             restoreLocals(mut locals, savedLen);
-            var rai := savedAlNames.length() - 1;
-            loop rai >= 0 {
-                mut sess.localAliasTypes.set(savedAlNames[rai], if savedAlHad[rai] { savedAlVals[rai] } else { -1 });
-                rai = rai - 1;
-            }
+            restoreBlockComptime(mut sess, savedAlNames, savedAlHad, savedAlVals, savedModNames, savedModHad, savedModVals);
             if hitNever { return TY_NEVER; }
             return lastTy;
         }
