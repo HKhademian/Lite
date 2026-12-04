@@ -1,0 +1,22 @@
+{
+  "id": "feature.control.resumables.tasks-await-and-drop",
+  "kind": "feature",
+  "source": {
+    "file": "tasks-await-and-drop.lts",
+    "hash": "sha256:ee36f209b1d512d79e9f50762cc6363e617a212c5b3afb36b35b57a13acf80a4"
+  },
+  "features": [
+    "feature.control.resumables.tasks-await-and-drop"
+  ],
+  "guideline": "Checks Task<T ! E> with .await!, nested .yieldAll with inner-to-outer Drop unrolling on early scope exit, transparent #inline(always) HOF yielding, and scoped do guard cleanup.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "yieldAll_seen=10 drops=inner,outer,\nhof_sum=30\ntask_ok=21 task_err=-99\nscoped=body,scoped,\n",
+        "hash": "sha256:ec8f1dc1ae98432b67870d163c80f809968d386c5df7514742b748ad1386bf3e"
+      },
+      "exitCode": 0
+    }
+  ]
+}

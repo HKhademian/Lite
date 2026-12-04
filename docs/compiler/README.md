@@ -15,7 +15,7 @@ Completed plans (`wasm-mir-plan`, `lmir-hardening-and-quality-plan`, `freestandi
 |---|---|---|---|
 | 5 | [Portable Binary VM, Live Pipeline Inspector, LSP & DX Plan](lite://repo/docs/plans/portable-vm-inspector-and-dx-plan.md) | `Stages V0–V5` (`V0.1–V5.2`) | Completed |
 | 6 | [Inline Modules, Parameterized Modules & Block-Scoped Imports Plan](lite://repo/docs/plans/inline-and-parameterized-modules-plan.md) | `Stages M0–M5` (`M0.1–M5.2`) | Completed |
-| 7 | [State Machines, Stackless Resumables, Streams & Cooperative Concurrency Plan](lite://repo/docs/plans/state-machines-and-resumables-plan.md) | `Stages C0–C7` (`C0.1–C7.3`) | Active Next (`C0–C5`; `C6–C7` deferred) |
+| 7 | [State Machines, Stackless Resumables, Streams & Cooperative Concurrency Plan](lite://repo/docs/plans/state-machines-and-resumables-plan.md) | `Stages C0–C7` (`C0.1–C7.3`) | Completed (`C0–C5`; `C6–C7` deferred) |
 
 This directory contains the self-hosted Lite-written compiler (`compiler/src/`) and its TypeScript and native C11 bootstrap hosts. Both the TypeScript (`ts`) and standalone C11 (`c`, compiled with `-std=c11 -Wall -Wextra -Werror`) emitters are first-class, self-hosting targets backed by tracked generated bootstrap sources in [`bootstrap/`](lite://doc/compiler/bootstrap-readme) (`source=9f3dd522`, `ts=c040ebca`, `igniter=079c75ff`, `c=0acd8d04` at Phase 18).
 

@@ -1,0 +1,65 @@
+{ outputLine } := import "core/io";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+
+countUp := fn(n: Int): Gen<Int> {
+    var i := 1;
+    loop i <= n {
+        yield i * 10;
+        i += 1;
+    }
+};
+
+taggedGen := fn(): Gen<Int, String> {
+    yield 1;
+    yield 2;
+    "finished"
+};
+
+twoWayAdder := fn(): Coro<Int, Int, Int> {
+    a := yield 100;
+    b := yield 200;
+    a + b
+};
+
+run := fn(): Unit {
+    /* 1. Gen<Int> via loop */
+    var sum1 := 0;
+    g1 := countUp(3);
+    loop g1 as x {
+        sum1 += x;
+    }
+    outputLine("gen_sum=" + sum1.toText());
+
+    /* 2. Gen<Int, String> via loop ... then { .result } */
+    var sum2 := 0;
+    var finalTag := "";
+    g2 := taggedGen();
+    loop g2 as x {
+        sum2 += x;
+    } then {
+        finalTag = .result;
+    }
+    outputLine("tagged=" + sum2.toText() + ":" + finalTag);
+
+    /* 3. Two-way Coro<Int, Int, Int> */
+    mut tw := twoWayAdder();
+    s1 := mut tw.resume(0);
+    s2 := mut tw.resume(7);
+    s3 := mut tw.resume(35);
+    outputLine("twoway=" + s1.yielded.toText() + "," + s2.yielded.toText() + "," + s3.done.toText());
+
+    /* 4. Captured gen { ... } expression */
+    base := 5;
+    var gSum := 0;
+    g3 := gen {
+        yield base + 1;
+        yield base + 2;
+    };
+    loop g3 as v {
+        gSum += v;
+    }
+    outputLine("gen_block=" + gSum.toText());
+};
+
+run();

@@ -37,6 +37,8 @@ The source determines the item type. One optional header name denotes that eleme
 
 An iterable-producing source expression is evaluated once. Advancing the resulting iterator supplies successive items. A Boolean loop guard is a different static source mode and is reevaluated before each attempt.
 
+Stackless generators (`Gen<Y>` and `Gen<Y, R>`) and cold streams ([`core/flow`](lite://module/core/flow) `ColdFlow<T>`) plug directly into `loop` consumption (`loop gen as x { ... } then { .result }`) without heap-allocating iterator frames; dropping an unfinished generator or cancelling a `.take(n)` stream deterministically runs inner-to-outer `Drop` cleanup. See [`core/coro`](lite://module/core/coro) for `Step<Y, R>` and `ResumableIter`.
+
 ## Capability and cost rules
 
 - Reverse traversal requires a source that can provide it, or explicit buffering.

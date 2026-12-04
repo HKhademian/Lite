@@ -651,6 +651,36 @@
         "docs/modules-and-packages.md",
         "docs/type-aliases.md"
       ]
+    },
+    {
+      "id": "feature.control.resumables.generators-and-two-way",
+      "summary": "Stackless Gen<Y>, Gen<Y, R> with loop ... then { .result }, two-way Coro<Y, In, R>, and captured gen { ... } blocks.",
+      "case": "features/control/resumables/generators-and-two-way.json",
+      "status": "verified",
+      "docs": [
+        "docs/tour.md",
+        "docs/collections-and-iterators.md"
+      ]
+    },
+    {
+      "id": "feature.control.resumables.tasks-await-and-drop",
+      "summary": "Stackless Task<T ! E> with .await!, nested .yieldAll inner-to-outer Drop unrolling, #inline(always) transparent HOF yielding, and scoped do guard cleanup.",
+      "case": "features/control/resumables/tasks-await-and-drop.json",
+      "status": "verified",
+      "docs": [
+        "docs/tour.md",
+        "docs/implementation-status.md"
+      ]
+    },
+    {
+      "id": "feature.control.resumables.fsm-and-concurrency",
+      "summary": "Explicit core/machine FSMs, Semaphore Permit Drop, CancelScope cascade, ColdFlow.take early cancellation, and HostDriver FetchGuard Drop cancellation.",
+      "case": "features/control/resumables/fsm-and-concurrency.json",
+      "status": "verified",
+      "docs": [
+        "docs/tour.md",
+        "docs/implementation-status.md"
+      ]
     }
   ]
 }

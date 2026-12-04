@@ -1,0 +1,86 @@
+{ outputLine } := import "core/io";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+fsm := import "core/machine";
+cancel := import "core/cancel";
+sync := import "core/sync";
+flowMod := import "core/flow";
+hostIo := import "core/host-io";
+
+/* 1. Explicit Sans-I/O FSM via core/machine */
+DoorState := enum { Closed; Open; };
+DoorEvent := enum { Toggle; };
+DoorEff := enum { Bell; };
+DoorCtx := record { count: Int; };
+
+doorStep := fn(s: DoorState, ctx: DoorCtx, ev: DoorEvent): fsm.StepOutput<DoorState, DoorCtx, DoorEff> ! String {
+    _ := ev;
+    nextS: DoorState = match s { .Closed { .Open } .Open { .Closed } };
+    nextCtx := DoorCtx { count = ctx.count + 1 };
+    .ok(fsm.StepOutput<DoorState, DoorCtx, DoorEff> {
+        ctx = nextCtx,
+        transition = fsm.Transition<DoorState, DoorEff>.toWith(nextS, [.Bell])
+    })
+};
+
+onEnterDoor := fn(_st: DoorState, ctx: DoorCtx): (ctx: DoorCtx, effects: List<DoorEff>) {
+    emptyE: List<DoorEff> = [];
+    (ctx = ctx, effects = emptyE)
+};
+
+onExitDoor := fn(_st: DoorState, ctx: DoorCtx): (ctx: DoorCtx, effects: List<DoorEff>) {
+    emptyE: List<DoorEff> = [];
+    (ctx = ctx, effects = emptyE)
+};
+
+onDropDoor := fn(): Unit {};
+
+run := fn(): Unit {
+    created := fsm.MachineRunner<DoorState, DoorCtx, DoorEvent, DoorEff, String>.create(
+        .Closed,
+        DoorCtx { count = 0 },
+        4,
+        doorStep,
+        onEnterDoor,
+        onExitDoor,
+        onDropDoor,
+        false
+    );
+    var mut runner := created.runner;
+    emptyE: List<DoorEff> = [];
+    effs := (mut runner.dispatch(DoorEvent.Toggle)) else(_) { emptyE };
+    stStr := match runner.state { .Closed { "Closed" } .Open { "Open" } };
+    outputLine("fsm=" + stStr + ":" + runner.ctx.count.toText() + ":" + effs.length().toText());
+
+    /* 2. Semaphore Permit RAII Drop + CancelScope cascade */
+    sem := sync.Semaphore.create(1);
+    do _ := sem.tryAcquire() {
+        outputLine("sem_during=" + sem.available().toText());
+    }
+    outputLine("sem_after=" + sem.available().toText());
+
+    parent := cancel.CancelScope.create();
+    child := parent.child();
+    tok := child.token();
+    parent.cancel();
+    outputLine("cancel_child=" + (if tok.isCancelled() { "true" } else { "false" }));
+
+    /* 3. ColdFlow.take(3) + HostDriver virtual-clock multiplexing */
+    mut src := flowMod.rangeFlow(1, 100);
+    mut f := src.take(3);
+    items := mut f.toList();
+    var fSum := 0;
+    loop items as v { fSum += v; }
+
+    drv := hostIo.HostDriver.create(8);
+    do {
+        subDrop := drv.submitFetch("https://lite.local/a");
+        _rid := subDrop.reqId;
+    }
+    outputLine("flow=" + items.length().toText() + ":" + fSum.toText() + " cancelled=" + drv.cancelledCount().toText());
+};
+
+run();

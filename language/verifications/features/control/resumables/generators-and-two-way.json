@@ -1,0 +1,22 @@
+{
+  "id": "feature.control.resumables.generators-and-two-way",
+  "kind": "feature",
+  "source": {
+    "file": "generators-and-two-way.lts",
+    "hash": "sha256:f035ea99f1adc9183228b7d53c7d00be1113233aaadb80f8be562fafe05615a1"
+  },
+  "features": [
+    "feature.control.resumables.generators-and-two-way"
+  ],
+  "guideline": "Checks stackless Gen<Y>, Gen<Y, R> with loop ... then { .result }, two-way Coro<Y, In, R> .resume(input), and captured gen { ... } blocks.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "gen_sum=60\ntagged=3:finished\ntwoway=100,200,42\ngen_block=13\n",
+        "hash": "sha256:126c2ca09a9add5dd7f8b1bbcf12ef7cc8ac6226694a8d764e6838f1cdce0a5f"
+      },
+      "exitCode": 0
+    }
+  ]
+}

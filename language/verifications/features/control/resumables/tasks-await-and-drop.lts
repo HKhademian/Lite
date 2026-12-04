@@ -1,0 +1,98 @@
+{ outputLine } := import "core/io";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Drop } := import "type/ops";
+
+var mut dropLog := "";
+
+Guard := record {
+    name: String;
+};
+makeGuard := fn(t: String): Guard { Guard { name = t } };
+impl Guard as Drop {
+    drop := fn(self: mut Self): Unit {
+        if self.name =!= "" {
+            dropLog = dropLog + self.name + ",";
+            self.name = "";
+        }
+    };
+};
+
+innerGen := fn(): Gen<Int> {
+    _g := makeGuard("inner");
+    yield 10;
+    yield 20;
+};
+
+outerGen := fn(): Gen<Int> {
+    _g := makeGuard("outer");
+    innerGen().yieldAll;
+    yield 99;
+};
+
+forEachThree := fn(body: fn(Int): Unit): Unit #inline(always) {
+    body(1);
+    body(2);
+    body(3);
+};
+
+hofGen := fn(): Gen<Int> {
+    forEachThree(fn(k: Int): Unit {
+        yield k * 5;
+    });
+};
+
+childTask := fn(v: Int): Task<Int ! String> {
+    yield .YieldNow;
+    if v < 0 { return .err("neg"); }
+    .ok(v * 2)
+};
+
+parentTask := fn(v: Int): Task<Int ! String> {
+    a := childTask(v).await!;
+    .ok(a + 1)
+};
+
+run := fn(): Unit {
+    /* 1. Nested .yieldAll + inner-to-outer Drop unrolling on early scope exit */
+    var seen := 0;
+    do {
+        mut og := outerGen();
+        st1 := mut og.resume();
+        seen = st1.yielded;
+    }
+    nestedDrops := dropLog;
+    dropLog = "";
+    outputLine("yieldAll_seen=" + seen.toText() + " drops=" + nestedDrops);
+
+    /* 2. #inline(always) HOF yielding transparently */
+    var hSum := 0;
+    hg := hofGen();
+    loop hg as x {
+        hSum += x;
+    }
+    outputLine("hof_sum=" + hSum.toText());
+
+    /* 3. Fallible Task<Int ! String> + .await! + else(err) */
+    mut okT := parentTask(10);
+    _o1 := mut okT.resume(0);
+    o2 := mut okT.resume(0);
+    okVal := o2.done else(_) { -1 };
+
+    mut errT := parentTask(-1);
+    _e1 := mut errT.resume(0);
+    e2 := mut errT.resume(0);
+    errVal := e2.done else(_) { -99 };
+    outputLine("task_ok=" + okVal.toText() + " task_err=" + errVal.toText());
+
+    /* 4. Scoped do guard drop ordering */
+    do _ := makeGuard("scoped") {
+        dropLog = dropLog + "body,";
+    }
+    outputLine("scoped=" + dropLog);
+};
+
+run();

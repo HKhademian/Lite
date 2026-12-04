@@ -1,6 +1,6 @@
 # Lite State Machines, Stackless Resumables, Streams & Cooperative Concurrency Plan
 
-Status: **Active Now (`Gate C0` locked, 2026-12-04; executing `Stages C0–C5`, `C6–C7` explicitly deferred)**. This document specifies the complete staged plan (**`Stages C0–C7`**, **`Steps C0.1–C7.3`**, **`Gates C0–C7`**) for delivering explicit finite state machines (FSMs), stackless resumable coroutines (unifying generators, two-way coroutines, cold `Flow`s, and cooperative `Task`s), bidirectional Host ↔ Lite suspension, structured `Drop`-based cancellation, and a future-proof path to multi-core parallelism—with **zero backend emitter complexity** and **zero JS-style function-coloring cancer**.
+Status: **Completed (`Stages C0–C5` shipped & verified across C11, Direct `.wasm`, and LiteVM; `Stages C6–C7` explicitly deferred future horizons)**. This document specifies the complete staged plan (**`Stages C0–C7`**, **`Steps C0.1–C7.3`**, **`Gates C0–C7`**) for delivering explicit finite state machines (FSMs), stackless resumable coroutines (unifying generators, two-way coroutines, cold `Flow`s, and cooperative `Task`s), bidirectional Host ↔ Lite suspension, structured `Drop`-based cancellation, and a future-proof path to multi-core parallelism—with **zero backend emitter complexity** and **zero JS-style function-coloring cancer**.
 
 > [!NOTE]
 > **Plan Chain & Recognizable Stage/Step IDs:**
@@ -10,7 +10,7 @@ Status: **Active Now (`Gate C0` locked, 2026-12-04; executing `Stages C0–C5`, 
 > 4. **Completed & Retired:** `workspace-and-tooling-plan` — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5`.
 > 5. **Completed:** [`portable-vm-inspector-and-dx-plan.md`](lite://repo/docs/plans/portable-vm-inspector-and-dx-plan.md) — `Stages V0–V5`, `Steps V0.1–V5.2`, `Gates V0–V5` (`V` = *Legacy Cleanup, VM, Visual Inspector & DX*).
 > 6. **Completed:** [`inline-and-parameterized-modules-plan.md`](lite://repo/docs/plans/inline-and-parameterized-modules-plan.md) — `Stages M0–M5`, `Steps M0.1–M5.2`, `Gates M0–M5` (`M` = *Modules*).
-> 7. **Active Now — Control, Resumables & Concurrency Track (this plan):** [`state-machines-and-resumables-plan.md`](lite://repo/docs/plans/state-machines-and-resumables-plan.md) — **`Stages C0–C5`** active (**`Stages C6–C7`** deferred future horizons).
+> 7. **Completed (`Stages C0–C5`; `Stages C6–C7` deferred) — Control, Resumables & Concurrency Track (this plan):** [`state-machines-and-resumables-plan.md`](lite://repo/docs/plans/state-machines-and-resumables-plan.md) — **`Stages C0–C5`** shipped & verified (**`Stages C6–C7`** deferred future horizons).
 >
 > **Independent Fast-Start (`Stage C1`) & Cross-Track Synergy (`V0–V5` -> `M0–M5` -> `C0–C5`):**
 > - `Stage C1` (Layer 0 pure-Lite FSM, `Step<Y, R>`, `CancelScope`/`CancelToken`, `State<T>`, `Channel<T>`, `Semaphore`, `Mutex<T>`, `Atomic<T>`) requires **zero compiler syntax or IR changes** and can be developed and verified immediately on today's shipped compiler.

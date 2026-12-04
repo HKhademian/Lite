@@ -1,0 +1,22 @@
+{
+  "id": "feature.control.resumables.fsm-and-concurrency",
+  "kind": "feature",
+  "source": {
+    "file": "fsm-and-concurrency.lts",
+    "hash": "sha256:10a9ae4d1389880c9b34897d1a2864037bf883cc59ec58c25cd1efa150d20d75"
+  },
+  "features": [
+    "feature.control.resumables.fsm-and-concurrency"
+  ],
+  "guideline": "Checks explicit core/machine Sans-I/O FSM transitions, core/sync Semaphore Permit RAII Drop, core/cancel parent-to-child CancelScope cascade, core/flow ColdFlow.take(3), and core/host-io FetchGuard Drop auto-cancellation.",
+  "cases": [
+    {
+      "name": "default",
+      "stdout": {
+        "text": "fsm=Open:1:1\nsem_during=0\nsem_after=1\ncancel_child=true\nflow=3:6 cancelled=1\n",
+        "hash": "sha256:05b6d8f0eb10dac0d15c0a139abc781d9d1a2dddadd2eca1451be982f6b8bd51"
+      },
+      "exitCode": 0
+    }
+  ]
+}
