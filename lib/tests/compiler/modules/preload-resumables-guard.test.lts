@@ -1,0 +1,82 @@
+/** Stage Z0.1 — Preload & explicit `type/resumable` import guard harness.
+    Verifies:
+    1. Under default `lib/$preload.lt` (user package without empty `$preload.lt`), bare `Gen`, `Task`,
+       `Flow`, `Coro`, `Step`, `TaskWait`, `HostIn`, `Resumable`, `Awaitable`, `Yieldable` resolve cleanly.
+    2. Under an empty `$preload.lt`, explicit `{ ... } := import "type/resumable";` resolves cleanly.
+    3. `lib/$preload.lt` re-exports `"type/resumable"`. */
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+project := import "lite/test-host";
+check := import "lite/compiler/check";
+{ String } := import "type/string";
+{ Map } := import "type/map";
+
+root := project.findRepoRoot();
+stdlibDir := path.join(root, "lib");
+defaultPreload := path.join(stdlibDir, "$preload.lt");
+
+preloadSrc := fs.readText(defaultPreload);
+test.check("read lib/$preload.lt", preloadSrc.ok);
+test.check("lib/$preload.lt exports type/resumable", preloadSrc.text.contains("pub import \"type/resumable\";"));
+
+tmpRes := fs.makeTempDir("lite-z0-preload-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+/* 1. Default preload project (uses lib/$preload.lt) resolves bare resumable types & interfaces */
+defPkg := path.join(wsDir, "default_pkg");
+test.check("mkdir default_pkg", fs.makeDir(defPkg).ok);
+defFile := path.join(defPkg, "main.lts");
+defSrc := [
+    "g := fn(): Gen<Int, String> { yield 1; \"ok\" };",
+    "t := fn(): Task<Int> { yield .YieldNow; 42 };",
+    "f := fn(): Flow<Int> { yield 7; };",
+    "c := fn(): Coro<Int, HostIn, Int> { x := yield 1; x };",
+    "MyR := record { v: Int; };",
+    "impl MyR as Resumable<TaskWait, HostIn, Int> {",
+    "    resume := fn(self: mut Self, _i: HostIn): Step<TaskWait, Int> { Step<TaskWait, Int>.done(self.v) };",
+    "};",
+    "MyA := record { v: Int; };",
+    "impl MyA as Awaitable<TaskWait, HostIn, Int, MyR> {",
+    "    await := fn(self: Self): MyR { MyR { v = self.v } };",
+    "};",
+    "MyY := record { v: Int; };",
+    "impl MyY as Yieldable<TaskWait, HostIn, Int, MyR> {",
+    "    yieldAll := fn(self: Self): MyR { MyR { v = self.v } };",
+    "};",
+    ""
+].join("\n");
+test.check("write default_pkg/main.lts", fs.writeText(defFile, defSrc).ok);
+emptyPkgs: Map<String, String> = [];
+var mut sessDef := check.newMultiRootCheckSession(defPkg, stdlibDir, emptyPkgs, defaultPreload);
+resDef := check.checkProject(mut sessDef, defFile, .ActiveAll);
+test.check("default lib/$preload.lt resolves all resumable types/interfaces: " + resDef.error, resDef.ok);
+
+/* 2. Empty preload project with explicit `type/resumable` import resolves cleanly */
+emptyPkg := path.join(wsDir, "empty_pkg");
+test.check("mkdir empty_pkg", fs.makeDir(emptyPkg).ok);
+emptyPre := path.join(emptyPkg, "$preload.lt");
+test.check("write empty $preload.lt", fs.writeText(emptyPre, "").ok);
+expFile := path.join(emptyPkg, "main.lts");
+expSrc := [
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ Coro, Gen, Task, Flow, Step, TaskWait, HostIn, Resumable, Awaitable, Yieldable } := import \"type/resumable\";",
+    "g := fn(): Gen<Int, String> { yield 1; \"ok\" };",
+    "t := fn(): Task<Int> { yield .YieldNow; 42 };",
+    "f := fn(): Flow<Int> { yield 7; };",
+    "c := fn(): Coro<Int, HostIn, Int> { x := yield 1; x };",
+    "MyR := record { v: Int; };",
+    "impl MyR as Resumable<TaskWait, HostIn, Int> {",
+    "    resume := fn(self: mut Self, _i: HostIn): Step<TaskWait, Int> { Step<TaskWait, Int>.done(self.v) };",
+    "};",
+    ""
+].join("\n");
+test.check("write empty_pkg/main.lts", fs.writeText(expFile, expSrc).ok);
+var mut sessExp := check.newMultiRootCheckSession(emptyPkg, stdlibDir, emptyPkgs, emptyPre);
+resExp := check.checkProject(mut sessExp, expFile, .ActiveAll);
+test.check("empty $preload.lt + explicit type/resumable import passes: " + resExp.error, resExp.ok);
+
+_rm := fs.remove(wsDir);

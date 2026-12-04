@@ -69,6 +69,9 @@ wsDir := tmpRes.path;
 filePath := path.join(wsDir, "resumable.lts");
 
 lspSrc := [
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ Gen, Task } := import \"type/resumable\";",
     "countUp := fn(): Gen<Int, String> {",
     "    yield 10;",
     "    \"done\"",
@@ -87,18 +90,18 @@ lspSrc := [
 test.check("write resumable.lts", fs.writeText(filePath, lspSrc).ok);
 
 var mut sess := check.newCheckSession(root);
-/* Hover on `countUp` declaration (line 1, col 1) */
-hovGen := lsp.hoverAt(mut sess, filePath, lspSrc, 1, 1);
+/* Hover on `countUp` declaration (line 4, col 1) */
+hovGen := lsp.hoverAt(mut sess, filePath, lspSrc, 4, 1);
 test.check("hover on countUp found", hovGen.found);
 test.check("hover shows Gen<Int, String>: " + hovGen.typeText, hovGen.typeText.indexOf("Gen<Int, String>", 0) >= 0);
 
-/* Hover on `compute` declaration (line 5, col 1) */
-hovTask := lsp.hoverAt(mut sess, filePath, lspSrc, 5, 1);
+/* Hover on `compute` declaration (line 8, col 1) */
+hovTask := lsp.hoverAt(mut sess, filePath, lspSrc, 8, 1);
 test.check("hover on compute found", hovTask.found);
 test.check("hover shows Task<Int>: " + hovTask.typeText, hovTask.typeText.indexOf("Task<Int>", 0) >= 0);
 
-/* Dot-completion on `t.` (line 11, col 7 after `    t.`) */
-compTask := lsp.completeAt(mut sess, filePath, lspSrc, 11, 7);
+/* Dot-completion on `t.` (line 14, col 7 after `    t.`) */
+compTask := lsp.completeAt(mut sess, filePath, lspSrc, 14, 7);
 test.check("completion on Task offers await", hasCompletionLabel(compTask, "await"));
 test.check("completion on Task offers yieldAll", hasCompletionLabel(compTask, "yieldAll"));
 test.check("completion on Task offers resume", hasCompletionLabel(compTask, "resume"));

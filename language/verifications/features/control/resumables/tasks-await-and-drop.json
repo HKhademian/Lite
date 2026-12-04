@@ -3,7 +3,7 @@
   "kind": "feature",
   "source": {
     "file": "tasks-await-and-drop.lts",
-    "hash": "sha256:ee36f209b1d512d79e9f50762cc6363e617a212c5b3afb36b35b57a13acf80a4"
+    "hash": "sha256:bab7aac9c8fe19537db46dfaec1244b5040abd8a0f61de77dee1c1c7bd83a295"
   },
   "features": [
     "feature.control.resumables.tasks-await-and-drop"

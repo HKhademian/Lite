@@ -39,7 +39,7 @@ appSrc := [
     "{ Int } := import \"type/int\";",
     "{ String } := import \"type/string\";",
     "{ Drop } := import \"type/ops\";",
-    "{ Step, TaskWait, HostIn, Resumable, Awaitable, Yieldable } := import \"type/resumable\";",
+    "{ Step, TaskWait, HostIn, Resumable, Awaitable, Yieldable, Gen, Task } := import \"type/resumable\";",
     "io := import \"core/io\";",
     "",
     "var mut dropLog := \"\";",
@@ -201,7 +201,7 @@ test.checkText("LiteVM stdout matches C11", expectedOut, vmRes.stdout);
 
 /* 5. Negative frontend checks: non-Awaitable rejected, mismatched Y rejected */
 badPath1 := path.join(wsDir, "bad_non_awaitable.lts");
-badSrc1 := "f := fn(): Task<Int> { (42).await };\n";
+badSrc1 := "{ Int } := import \"type/int\";\n{ Task } := import \"type/resumable\";\nf := fn(): Task<Int> { (42).await };\n";
 test.check("write bad1", fs.writeText(badPath1, badSrc1).ok);
 var mut bSess1 := check.newCheckSession(root);
 bChk1 := check.checkProject(mut bSess1, badPath1, .ActiveAll);
@@ -212,7 +212,7 @@ badSrc2 := [
     "{ Unit } := import \"type/unit\";",
     "{ Int } := import \"type/int\";",
     "{ String } := import \"type/string\";",
-    "{ Step, Resumable } := import \"type/resumable\";",
+    "{ Step, Resumable, Gen } := import \"type/resumable\";",
     "StrGen := record { done: Bool; };",
     "impl StrGen as Resumable<String, Unit, Unit> {",
     "    resume := fn(self: mut Self, _i: Unit): Step<String, Unit> { Step<String, Unit>.done(Unit) };",
@@ -230,7 +230,7 @@ lspPath := path.join(wsDir, "lsp_custom_await.lts");
 lspSrc := [
     "{ Unit } := import \"type/unit\";",
     "{ Int } := import \"type/int\";",
-    "{ Step, TaskWait, HostIn, Resumable, Awaitable } := import \"type/resumable\";",
+    "{ Step, TaskWait, HostIn, Resumable, Awaitable, Task } := import \"type/resumable\";",
     "MyState := record { v: Int; };",
     "impl MyState as Resumable<TaskWait, HostIn, Int> {",
     "    resume := fn(self: mut Self, _i: HostIn): Step<TaskWait, Int> { Step<TaskWait, Int>.done(self.v) };",

@@ -5,6 +5,7 @@
 { String } := import "type/string";
 { List } := import "type/list";
 { Drop } := import "type/ops";
+{ Gen, Task } := import "type/resumable";
 
 var mut dropLog := "";
 

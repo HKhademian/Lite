@@ -1,6 +1,7 @@
 { outputLine } := import "core/io";
 { Int } := import "type/int";
 { String } := import "type/string";
+{ Coro, Gen } := import "type/resumable";
 
 countUp := fn(n: Int): Gen<Int> {
     var i := 1;

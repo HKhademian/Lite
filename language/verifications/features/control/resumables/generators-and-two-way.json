@@ -3,7 +3,7 @@
   "kind": "feature",
   "source": {
     "file": "generators-and-two-way.lts",
-    "hash": "sha256:f035ea99f1adc9183228b7d53c7d00be1113233aaadb80f8be562fafe05615a1"
+    "hash": "sha256:140083fe71938045299d711dcd8fbaf7b89a0d5be889c67dd0f84194ae53a0f3"
   },
   "features": [
     "feature.control.resumables.generators-and-two-way"

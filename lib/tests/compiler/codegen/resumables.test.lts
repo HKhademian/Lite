@@ -40,6 +40,7 @@ appSrc := [
     "{ String } := import \"type/string\";",
     "{ List } := import \"type/list\";",
     "{ Drop } := import \"type/ops\";",
+    "{ Coro, Gen, Task } := import \"type/resumable\";",
     "io := import \"core/io\";",
     "",
     "var mut dropLog := \"\";",

@@ -37,6 +37,7 @@ appSrc := [
     "{ Float } := import \"type/float\";",
     "{ String } := import \"type/string\";",
     "{ List } := import \"type/list\";",
+    "{ Coro } := import \"type/resumable\";",
     "io := import \"core/io\";",
     "coro := import \"core/coro\";",
     "cancel := import \"core/cancel\";",
