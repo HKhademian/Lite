@@ -5,12 +5,12 @@ path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
 time := import "core/time";
-project := import "../../../tools/src/internal/project";
-check := import "../../../lib/lite/compiler/check";
-lower := import "../../../lib/lite/compiler/lower";
-emitWasm := import "../../../lib/lite/compiler/emit-wasm";
-emitC := import "../../../lib/lite/compiler/emit-c";
-litevm := import "../../../lib/lite/compiler/lvm";
+project := import "lite/test-host";
+check := import "lite/compiler/check";
+lower := import "lite/compiler/lower";
+emitWasm := import "lite/compiler/emit-wasm";
+emitC := import "lite/compiler/emit-c";
+litevm := import "lite/compiler/lvm";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
@@ -93,7 +93,7 @@ appSrc := [
     "io.outputLine(uBig.indexOf(\"世界🚀\", 0), uBig.indexOf(\"世界🚀\", 15), uBig.indexOf(\"nope\", 0));",
     "/* Compare ordering & helpers */",
     "io.outputLine(\"abc\".compare(\"abd\"), \"abd\".compare(\"abc\"), \"abc\".compare(\"abc\"), \"12345678901234\".compare(\"123456789012345\"));",
-    "io.outputLine(\"  hi  \".trim(), \"AbC12345678901234\".toLower(), \"AbC12345678901234\".toUpper(), \"7\".padLeftWith(4, \"0\"), [\"a\", \"bb\", \"ccc\"].join(\"-\"));",
+    "io.outputLine(\"  hi  \".trim(), \"AbC12345678901234\".toLowerAscii(), \"AbC12345678901234\".toUpperAscii(), \"7\".padLeftWith(4, \"0\"), [\"a\", \"bb\", \"ccc\"].join(\"-\"));",
     ""
 ].join("\n");
 test.check("write sso_app.lts", fs.writeText(appPath, appSrc).ok);

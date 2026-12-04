@@ -1,11 +1,10 @@
 /* Step 3A verification: Standalone v2 compiler.wasm (root.lts) emits valid .wasm, .wat, and C11 under both Node FS and browser Virtual FS. */
 
-compilerBuild := import "../../../tools/src/internal/compiler-build";
 fs := import "core/file";
 io := import "core/io";
 path := import "core/path";
 proc := import "core/process";
-project := import "../../../tools/src/internal/project";
+project := import "lite/test-host";
 test := import "core/test";
 { String } := import "type/string";
 { List } := import "type/list";
@@ -18,7 +17,7 @@ emptyEnv := fn(): List<String> {
 root := project.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-builtC := compilerBuild.buildCompiler(root, "c");
+builtC := project.selectCompilerPath(root, "c");
 test.check("build live C compiler: " + builtC.error, builtC.ok);
 cComp := builtC.path;
 

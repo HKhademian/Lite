@@ -1,0 +1,20 @@
+/* Public test-host helpers (`lite/test-host`) so test suites import repo/runtime paths via package imports instead of relative `../../tools/` climbs. */
+
+toolHost := import "./internal/tool-host";
+{ Bool } := import "type/bool";
+{ String } := import "type/string";
+
+/** Locates the active Lite workspace/repository root via `lite/toolchain`. */
+pub findRepoRoot := fn(): String {
+    toolHost.resolveToolchainHome()
+};
+
+/** Resolves the Node executable path from `LITE_NODE`, `proc.execPath()`, or `"node"`. */
+pub nodeExecPath := fn(): String {
+    toolHost.nodeExecPath()
+};
+
+/** Resolves the selected v2 compiler artifact (`c` or `wasm`) for `root`. */
+pub selectCompilerPath := fn(root: String, target: String): (ok: Bool, path: String, error: String) {
+    toolHost.selectCompilerPath(root, target)
+};
