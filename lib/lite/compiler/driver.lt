@@ -2,6 +2,7 @@
 
 lexer := import "./lexer";
 parser := import "./parser";
+format := import "./format";
 check := import "./check";
 lmir := import "./lmir";
 lower := import "./lower";
@@ -61,6 +62,40 @@ parsePkgMapping := fn(spec: String): (ok: Bool, name: String, dir: String) {
     (ok = true, name = spec.slice(0, eq).trim(), dir = spec.slice(eq + 1, spec.length()).trim())
 };
 
+writeBytesOutput := fn(outFile: String, bytes: List<Int>, flagDesc: String): Unit {
+    if outFile == "" {
+        io.errorLine("lite: " + flagDesc + " requires -o / --out <path>");
+        io.exit(2);
+    }
+    wr := fs.writeBytes(outFile, bytes);
+    if not wr.ok {
+        io.errorLine("lite: cannot write " + outFile + ": " + wr.error);
+        io.exit(1);
+    }
+};
+
+runLvmProgramAndPrint := fn(prog: litevm.LvmProgram, lvmFn: String, lvmGas: litevm.GasBudget): Unit {
+    if not prog.ok {
+        io.errorLine(prog.error);
+        io.exit(2);
+    }
+    var effFn := if lvmFn == "_start" { lmir.ENTRY_MAIN } else { lvmFn };
+    if effFn == lmir.ENTRY_MAIN and not prog.fnIdxByName.has(lmir.ENTRY_MAIN) and prog.fnIdxByName.has("main") {
+        effFn = "main";
+    }
+    res := litevm.runLvm(prog, effFn, [], lvmGas, []);
+    if not res.ok {
+        io.errorLine("lvm: " + (if res.outOfGas { "out of gas" } else { res.error }));
+        io.exit(1);
+    }
+    if res.stdout =!= "" {
+        io.output(res.stdout);
+    }
+    if res.value.kind =!= .Unit {
+        io.outputLine(litevm.formatLvmVal(res.value));
+    }
+};
+
 /** Supported `--emit` output formats for the standalone compiler driver. */
 pub EmitFormat := enum {
     Wasm;
@@ -71,6 +106,8 @@ pub EmitFormat := enum {
     Wit;
     Pkg;
     Lvm;
+    Ltbc;
+    LmirBin;
     Unknown;
 };
 
@@ -84,15 +121,18 @@ parseEmitFormat := fn(raw: String): EmitFormat {
         "wit" { .Wit }
         "pkg" { .Pkg }
         "lvm" or "litevm" { .Lvm }
+        "ltbc" { .Ltbc }
+        "lmir-bin" or "lmir" { .LmirBin }
         _ { .Unknown }
     }
 };
 
-/** Parses explicit CLI flags (or `LITE_*` env vars) and compiles/emits `entryPath` via LMIR (`wasm`, `wat`, `c`, `h`, `lti`, `wit`, `pkg`, `lvm`) or executes in LVM. */
+/** Parses explicit CLI flags (or `LITE_*` env vars) and compiles/emits `entryPath` via LMIR or executes `.ltbc`/`.lmir` in LVM. */
 pub run := fn(rawArgs: List<String>): Unit {
     mut args := rawArgs;
     var emitMode := "wasm";
     var explicitEmit := false;
+    var binaryFlag := false;
     var rootDir := "";
     var projectDir := "";
     var stdlibDir := "";
@@ -105,34 +145,58 @@ pub run := fn(rawArgs: List<String>): Unit {
     var entryArg := "";
     var targetProfile := "";
     var runLvm := false;
+    var runLtbcPath := "";
+    var runLmirPath := "";
     var lvmFn := lmir.ENTRY_MAIN;
     var lvmGas: litevm.GasBudget = 0;
     var evalExpr := "";
     var validateLmirFlag := false;
     var dumpLmirFlag := false;
+    var dumpLmirPreFlag := false;
+    var dumpLvmFlag := false;
     var dumpTokensFlag := false;
     var dumpAstFlag := false;
+    var formatFlag := false;
 
     loop args.length() > 0 {
         arg := mut args.popFront();
         if arg == "--stdin" {
             readStdin = true;
+        } else if arg == "--binary" {
+            binaryFlag = true;
+        } else if arg == "--format" {
+            formatFlag = true;
         } else if arg == "--dump-tokens" {
             dumpTokensFlag = true;
         } else if arg == "--dump-ast" {
             dumpAstFlag = true;
+        } else if arg == "--dump-lvm" {
+            dumpLvmFlag = true;
         } else if arg == "--validate-lmir" or arg == "--validate-litemir" {
+            validateLmirFlag = true;
+        } else if arg == "--dump-lmir-pre" or arg == "--dump-litemir-pre" {
+            dumpLmirPreFlag = true;
             validateLmirFlag = true;
         } else if arg == "--dump-lmir" or arg == "--dump-litemir" {
             dumpLmirFlag = true;
             validateLmirFlag = true;
         } else if arg == "--run-lvm" or arg == "--run-litevm" {
             runLvm = true;
-        } else if arg == "--lvm-fn" and args.length() > 0 {
+        } else if arg == "--run-ltbc" and args.length() > 0 {
+            runLtbcPath = mut args.popFront();
+        } else if arg.startsWith("--run-ltbc=") {
+            runLtbcPath = arg.slice(11, arg.length());
+        } else if arg == "--run-lmir" and args.length() > 0 {
+            runLmirPath = mut args.popFront();
+        } else if arg.startsWith("--run-lmir=") {
+            runLmirPath = arg.slice(11, arg.length());
+        } else if (arg == "--lvm-fn" or arg == "--entry") and args.length() > 0 {
             lvmFn = mut args.popFront();
         } else if arg.startsWith("--lvm-fn=") {
             lvmFn = arg.slice(9, arg.length());
-        } else if arg == "--lvm-gas" and args.length() > 0 {
+        } else if arg.startsWith("--entry=") {
+            lvmFn = arg.slice(8, arg.length());
+        } else if (arg == "--lvm-gas" or arg == "--gas") and args.length() > 0 {
             lvmGas = parseDecInt(mut args.popFront());
         } else if arg.startsWith("--lvm-gas=") {
             lvmGas = parseDecInt(arg.slice(10, arg.length()));
@@ -237,8 +301,81 @@ pub run := fn(rawArgs: List<String>): Unit {
         }
     }
 
+    /* Fast path 1: execute precompiled binary .ltbc directly with zero parsing/checking/stdlib */
+    if runLtbcPath =!= "" {
+        cwd0 := proc.cwd();
+        ltbcAbs := if runLtbcPath.startsWith("/") or cwd0 == "" or cwd0 == "." { runLtbcPath } else { path.join(cwd0, runLtbcPath) };
+        rawBytes := fs.readBytes(ltbcAbs);
+        if rawBytes.length() == 0 {
+            io.errorLine("lite: cannot read or empty .ltbc file: " + ltbcAbs);
+            io.exit(1);
+        }
+        prog := litevm.decodeLvmBinary(rawBytes);
+        if dumpLvmFlag {
+            if not prog.ok {
+                io.errorLine(prog.error);
+                io.exit(2);
+            }
+            writeTextOutput(outFile, litevm.dumpLvm(prog));
+            return;
+        }
+        runLvmProgramAndPrint(prog, lvmFn, lvmGas);
+        return;
+    }
+
+    /* Fast path 2: reload precompiled binary .lmir directly and execute or emit C11/WASM/WAT/LTBC */
+    if runLmirPath =!= "" {
+        cwd0 := proc.cwd();
+        lmirAbs := if runLmirPath.startsWith("/") or cwd0 == "" or cwd0 == "." { runLmirPath } else { path.join(cwd0, runLmirPath) };
+        rawBytes := fs.readBytes(lmirAbs);
+        if rawBytes.length() == 0 {
+            io.errorLine("lite: cannot read or empty .lmir file: " + lmirAbs);
+            io.exit(1);
+        }
+        lmLoaded := lmir.decodeLmirBinary(rawBytes);
+        if not lmLoaded.ok {
+            io.errorLine(lmLoaded.error);
+            io.exit(2);
+        }
+        vr := validate.validateLmir(lmLoaded);
+        if not vr.ok {
+            loop vr.errors as ve {
+                io.errorLine("lmir-validate: " + ve);
+            }
+            io.exit(2);
+        }
+        if dumpLmirFlag {
+            writeTextOutput(outFile, lmir.dumpLmir(lmLoaded));
+            return;
+        }
+        if targetProfile == "c" {
+            cRes := emitC.emitC(lmLoaded, false);
+            if not cRes.ok { io.errorLine(cRes.error); io.exit(2); }
+            writeTextOutput(outFile, cRes.code);
+            return;
+        }
+        if targetProfile == "wasm" {
+            wRes := emitWasm.emitWasm(lmLoaded);
+            if not wRes.ok { io.errorLine(wRes.error); io.exit(2); }
+            writeBytesOutput(outFile, wRes.bytes, "--run-lmir --target wasm");
+            return;
+        }
+        if targetProfile == "wat" {
+            writeTextOutput(outFile, emitWasm.emitWat(lmLoaded));
+            return;
+        }
+        prog := litevm.compileLmirToLvm(lmLoaded);
+        if dumpLvmFlag {
+            if not prog.ok { io.errorLine(prog.error); io.exit(2); }
+            writeTextOutput(outFile, litevm.dumpLvm(prog));
+            return;
+        }
+        runLvmProgramAndPrint(prog, lvmFn, lvmGas);
+        return;
+    }
+
     if entryArg == "" and not readStdin and evalExpr == "" {
-        io.errorLine("Usage: compiler.wasm [--emit wasm|wat|c|h|lti|wit|pkg|lvm] [--stdlib DIR] [--project DIR] [--pkg NAME=DIR]... [--preload FILE] [--dump-tokens|--dump-ast|--dump-lmir|--validate-lmir] [--run-lvm [--lvm-fn FN] [--lvm-gas N]] [--eval EXPR] [--deps-out FILE] [--name NAME] [-o FILE] file.lts");
+        io.errorLine("Usage: compiler.wasm [--emit wasm|wat|c|h|lti|wit|pkg|lvm|ltbc|lmir-bin] [--binary] [--stdlib DIR] [--project DIR] [--pkg NAME=DIR]... [--preload FILE] [--format|--dump-tokens|--dump-ast|--dump-lmir-pre|--dump-lmir|--dump-lvm|--validate-lmir] [--run-lvm|--run-ltbc FILE|--run-lmir FILE [--target c|wasm|wat|lvm] [--entry FN] [--gas N]] [--eval EXPR] [--deps-out FILE] [--name NAME] [-o FILE] file.lts");
         io.exit(2);
     }
 
@@ -248,7 +385,8 @@ pub run := fn(rawArgs: List<String>): Unit {
         else if outFile.endsWith(".h") { emitMode = "h"; }
         else if outFile.endsWith(".lti") { emitMode = "lti"; }
         else if outFile.endsWith(".wit") { emitMode = "wit"; }
-        else if outFile.endsWith(".ltbc") { emitMode = "lvm"; }
+        else if outFile.endsWith(".ltbc") { emitMode = "ltbc"; }
+        else if outFile.endsWith(".lmir") { emitMode = "lmir-bin"; }
     }
 
     cwd := proc.cwd();
@@ -293,7 +431,7 @@ pub run := fn(rawArgs: List<String>): Unit {
         envPre.value
     } else { "" };
 
-    if dumpTokensFlag or dumpAstFlag {
+    if formatFlag or dumpTokensFlag or dumpAstFlag {
         var rawSrc := "";
         if evalExpr =!= "" {
             rawSrc = wrapEvalSource(evalExpr);
@@ -306,6 +444,10 @@ pub run := fn(rawArgs: List<String>): Unit {
                 io.exit(1);
             }
             rawSrc = srcRead.text;
+        }
+        if formatFlag {
+            writeTextOutput(outFile, format.formatLite(rawSrc));
+            return;
         }
         if dumpTokensFlag {
             lr := lexer.tokenize(rawSrc);
@@ -333,18 +475,22 @@ pub run := fn(rawArgs: List<String>): Unit {
         check.setVirtualFile(mut sess, target, srcText);
     }
 
-    emitFmt := parseEmitFormat(emitMode);
+    var emitFmt := parseEmitFormat(emitMode);
+    if emitFmt == .Lvm and binaryFlag {
+        emitFmt = .Ltbc;
+    }
     useWasmProf := if targetProfile == "native64" {
         false
     } else if targetProfile == "wasm32" {
         true
-    } else if runLvm {
+    } else if runLvm or dumpLvmFlag {
         false
     } else {
         emitFmt == .Wasm or emitFmt == .Wat or emitFmt == .Wit or emitFmt == .Pkg
     };
     prof := if useWasmProf { lower.wasm32Profile() } else { lower.native64Profile() };
-    lm := lower.lowerProject(mut sess, target, prof, true);
+    runOpt := not dumpLmirPreFlag;
+    lm := lower.lowerProject(mut sess, target, prof, runOpt);
     if not lm.ok {
         io.errorLine(lm.error);
         io.exit(2);
@@ -359,7 +505,7 @@ pub run := fn(rawArgs: List<String>): Unit {
             io.exit(2);
         }
     }
-    if dumpLmirFlag {
+    if dumpLmirFlag or dumpLmirPreFlag {
         writeTextOutput(outFile, lmir.dumpLmir(lm));
         return;
     }
@@ -371,27 +517,19 @@ pub run := fn(rawArgs: List<String>): Unit {
         }
     }
 
-    if runLvm {
+    if dumpLvmFlag {
         prog := litevm.compileLmirToLvm(lm);
         if not prog.ok {
             io.errorLine(prog.error);
             io.exit(2);
         }
-        var effFn := if lvmFn == "_start" { lmir.ENTRY_MAIN } else { lvmFn };
-        if effFn == lmir.ENTRY_MAIN and not prog.fnIdxByName.has(lmir.ENTRY_MAIN) and prog.fnIdxByName.has("main") {
-            effFn = "main";
-        }
-        res := litevm.runLvm(prog, effFn, [], lvmGas, []);
-        if not res.ok {
-            io.errorLine("lvm: " + (if res.outOfGas { "out of gas" } else { res.error }));
-            io.exit(1);
-        }
-        if res.stdout =!= "" {
-            io.output(res.stdout);
-        }
-        if res.value.kind =!= .Unit {
-            io.outputLine(litevm.formatLvmVal(res.value));
-        }
+        writeTextOutput(outFile, litevm.dumpLvm(prog));
+        return;
+    }
+
+    if runLvm {
+        prog := litevm.compileLmirToLvm(lm);
+        runLvmProgramAndPrint(prog, lvmFn, lvmGas);
         return;
     }
 
@@ -402,15 +540,7 @@ pub run := fn(rawArgs: List<String>): Unit {
                 io.errorLine(wRes.error);
                 io.exit(2);
             }
-            if outFile == "" {
-                io.errorLine("lite: --emit=wasm requires -o / --out <path>");
-                io.exit(2);
-            }
-            wr := fs.writeBytes(outFile, wRes.bytes);
-            if not wr.ok {
-                io.errorLine("lite: cannot write " + outFile + ": " + wr.error);
-                io.exit(1);
-            }
+            writeBytesOutput(outFile, wRes.bytes, "--emit=wasm");
             return;
         }
         .Wat {
@@ -460,6 +590,19 @@ pub run := fn(rawArgs: List<String>): Unit {
                 io.exit(2);
             }
             writeTextOutput(outFile, litevm.serializeLvm(prog));
+            return;
+        }
+        .Ltbc {
+            prog := litevm.compileLmirToLvm(lm);
+            if not prog.ok {
+                io.errorLine(prog.error);
+                io.exit(2);
+            }
+            writeBytesOutput(outFile, litevm.encodeLvmBinary(prog), "--emit=ltbc");
+            return;
+        }
+        .LmirBin {
+            writeBytesOutput(outFile, lmir.encodeLmirBinary(lm), "--emit=lmir-bin");
             return;
         }
         .Unknown {

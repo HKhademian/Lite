@@ -1,9 +1,8 @@
-/* Reusable Lite source formatter library powered by `v2/lexer` (4-space indentation, brace spacing, idempotency). */
+/* Reusable Lite source formatter library powered by `lite/compiler/format` (4-space indentation, brace spacing, idempotency). */
 
 fs := import "core/file";
 path := import "core/path";
-{ TextBuilder } := import "core/text-builder";
-lexer := import "./compiler/lexer";
+fmtCore := import "./compiler/format";
 project := import "./project";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -19,204 +18,14 @@ pub FormatFileResult := record {
     error: String;
 };
 
-CommentSpan := record {
-    startOff: Int;
-    endOff: Int;
-    startLine: Int;
-    endLine: Int;
-};
-
-countNewlines := fn(text: String): Int {
-    var count := 0;
-    var pos := 0;
-    n := text.length();
-    loop pos < n {
-        nl := text.indexOf("\n", pos);
-        if nl < 0 { break; }
-        count += 1;
-        pos = nl + 1;
-    }
-    count
-};
-
-buildCommentSpans := fn(comments: List<lexer.Comment>): List<CommentSpan> {
-    mut spans: List<CommentSpan> = [];
-    loop comments as c {
-        lnCount := countNewlines(c.text);
-        mut spans.pushBack(CommentSpan {
-            startOff = c.offset,
-            endOff = c.endOffset,
-            startLine = c.line,
-            endLine = c.line + lnCount
-        });
-    }
-    spans
-};
-
-/** Applies v2-lexer-guided brace indentation and spacing on one trimmed source line `body`. */
-formatLineWithTokens := fn(
-    body: String,
-    bodyStartOff: Int,
-    lineNum: Int,
-    tokens: List<lexer.Token>,
-    tStart: Int,
-    comments: List<CommentSpan>,
-    cStart: Int
-): (leadingCloses: Int, netChange: Int, normalized: String, nextT: Int, nextC: Int) {
-    bodyLen := body.length();
-    tLen := tokens.length();
-    cLen := comments.length();
-    var tCursor := tStart;
-    var cCursor := cStart;
-
-    /* Check if a comment precedes any brace on this line */
-    loop cCursor < cLen and comments[cCursor].endLine < lineNum {
-        cCursor = cCursor + 1;
-    }
-    var firstCommentOff := -1;
-    if cCursor < cLen and comments[cCursor].startLine == lineNum {
-        firstCommentOff = comments[cCursor].startOff;
-    }
-
-    loop tCursor < tLen and tokens[tCursor].kind =!= lexer.TokenKind.EOF and tokens[tCursor].line < lineNum {
-        tCursor = tCursor + 1;
-    }
-
-    var leadingCloses := 0;
-    var netChange := 0;
-    var sawCode := false;
-    var runStart := 0;
-    mut out: TextBuilder;
-
-    loop tCursor < tLen {
-        tok := tokens[tCursor];
-        if tok.kind == lexer.TokenKind.EOF or tok.line > lineNum { break; }
-        if firstCommentOff >= 0 and firstCommentOff < tok.offset {
-            sawCode = true;
-        }
-        relStart := tok.offset - bodyStartOff;
-        relEnd := tok.endOffset - bodyStartOff;
-        if tok.kind == lexer.TokenKind.Symbol and tok.text == "}" and relStart >= 0 and relEnd <= bodyLen {
-            if not sawCode {
-                leadingCloses += 1;
-            } else {
-                netChange -= 1;
-            }
-            sawCode = true;
-            if relEnd < bodyLen and body.at(relEnd).isAsciiLetter() {
-                mut out.append(body.slice(runStart, relEnd));
-                mut out.append(" ");
-                runStart = relEnd;
-            }
-        } else if tok.kind == lexer.TokenKind.Symbol and tok.text == "{" and relStart >= 0 and relEnd <= bodyLen {
-            if relStart > 0 {
-                prevCh := body.at(relStart - 1);
-                if not prevCh.isWhitespace() and prevCh =!= "(" and prevCh =!= "[" {
-                    if relStart > runStart { mut out.append(body.slice(runStart, relStart)); }
-                    mut out.append(" ");
-                    runStart = relStart;
-                }
-            }
-            netChange += 1;
-            sawCode = true;
-        } else {
-            sawCode = true;
-        }
-        tCursor = tCursor + 1;
-    }
-
-    normalized := if runStart == 0 {
-        body
-    } else {
-        if runStart < bodyLen { mut out.append(body.slice(runStart, bodyLen)); }
-        out.build().trimEnd()
-    };
-    (leadingCloses = leadingCloses, netChange = netChange, normalized = normalized, nextT = tCursor, nextC = cCursor)
-};
-
 /** Formats Lite source text cleanly and idempotently (4-space indentation, LF, single trailing newline). */
 pub formatLite := fn(source: String): String {
-    lexRes := lexer.tokenize(source);
-    commentSpans := buildCommentSpans(lexRes.comments);
-    tokens := lexRes.tokens;
-    cLen := commentSpans.length();
-
-    mut formatted: List<String> = [];
-    var formattedCount := 0;
-    var depth := 0;
-    var blankRun := 0;
-    var tCursor := 0;
-    var cCursor := 0;
-    var lineNum := 1;
-    size := source.length();
-    var pos := 0;
-    var done := false;
-
-    loop not done {
-        lineStart := pos;
-        var lineEnd := pos;
-        loop lineEnd < size {
-            ch := source.at(lineEnd);
-            if ch == "\n" or ch == "\r" { break; }
-            lineEnd = lineEnd + 1;
-        }
-        rawLine := source.slice(pos, lineEnd);
-        if lineEnd >= size {
-            done = true;
-        } else if source.at(lineEnd) == "\r" and lineEnd + 1 < size and source.at(lineEnd + 1) == "\n" {
-            pos = lineEnd + 2;
-        } else {
-            pos = lineEnd + 1;
-        }
-
-        trimmed := rawLine.trimEnd();
-        body := trimmed.trimStart();
-        if body == "" {
-            if formattedCount > 0 and blankRun == 0 {
-                mut formatted.pushBack("");
-                formattedCount += 1;
-                blankRun = 1;
-            }
-        } else {
-            leadWs := trimmed.length() - body.length();
-            bodyStartOff := lineStart + leadWs;
-            /* Check whether the start of this line sits inside a multi-line comment started on an earlier line */
-            loop cCursor < cLen and commentSpans[cCursor].endOff <= bodyStartOff {
-                cCursor = cCursor + 1;
-            }
-            inMultiLineComment := cCursor < cLen and commentSpans[cCursor].startOff < bodyStartOff and bodyStartOff < commentSpans[cCursor].endOff and commentSpans[cCursor].startLine < lineNum;
-
-            if inMultiLineComment {
-                mut formatted.pushBack(trimmed);
-                formattedCount += 1;
-                blankRun = 0;
-            } else {
-                info := formatLineWithTokens(body, bodyStartOff, lineNum, tokens, tCursor, commentSpans, cCursor);
-                tCursor = info.nextT;
-                cCursor = info.nextC;
-                var lineDepth := depth - info.leadingCloses;
-                if lineDepth < 0 { lineDepth = 0; }
-                (mut formatted).pushBack("    ".repeat(lineDepth) + info.normalized);
-                formattedCount += 1;
-                depth = depth + info.netChange - info.leadingCloses;
-                if depth < 0 { depth = 0; }
-                blankRun = 0;
-            }
-        }
-        lineNum += 1;
-    }
-
-    loop formattedCount > 0 and formatted[formattedCount - 1] == "" {
-        mut formatted.popBack();
-        formattedCount -= 1;
-    }
-    if formattedCount == 0 { return ""; }
-    formatted.join("\n") + "\n"
+    fmtCore.formatLite(source)
 };
 
 /** Returns true when `source` already matches `formatLite(source)`. */
 pub isFormatted := fn(source: String): Bool {
-    formatLite(source) == source
+    fmtCore.formatLite(source) == source
 };
 
 /** Formats `filePath` on disk, writing back when `write` is true and content changed. */
@@ -225,7 +34,7 @@ pub formatFile := fn(filePath: String, write: Bool): FormatFileResult {
     if not readRes.ok {
         return FormatFileResult { ok = false, path = filePath, changed = false, formatted = "", error = readRes.error };
     }
-    after := formatLite(readRes.text);
+    after := fmtCore.formatLite(readRes.text);
     changed := readRes.text =!= after;
     if changed and write {
         writeRes := fs.writeText(filePath, after);

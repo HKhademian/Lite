@@ -1,0 +1,348 @@
+/** End-to-end Stage V1 verification: LTBC v1 & LMIR v2 binary round-trip determinism, 3-backend parity, corruption rejection, and driver CLI flags. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "lite/test-host";
+bin := import "lite/compiler/bin-codec";
+check := import "lite/compiler/check";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+validate := import "lite/compiler/validate";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lvm := import "lite/compiler/lvm";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+
+root := project.findRepoRoot();
+test.check("repo root found", root =!= "");
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+
+bytesEqual := fn(a: List<Int>, b: List<Int>): Bool {
+    if a.length() =!= b.length() { return false; }
+    var i := 0;
+    loop i < a.length() {
+        if a[i] =!= b[i] { return false; }
+        i += 1;
+    }
+    true
+};
+
+runCmd := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
+    tmpRes := fs.makeTempDir("lite-v1-cmd-");
+    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+    outP := path.join(tmpRes.path, "out");
+    errP := path.join(tmpRes.path, "err");
+    emptyEnv: List<String> = [];
+    emptyBytes: List<Int> = [];
+    r := proc.runBytes(exe, args, cwd, emptyEnv, 120000, emptyBytes, outP, errP);
+    o := fs.readText(outP).text;
+    e := fs.readText(errP).text;
+    _rm := fs.remove(tmpRes.path);
+    (status = r.status, stdout = o, stderr = e)
+};
+
+/* =========================================================================
+   1. Low-level bin-codec primitives: varints, zigzag, IEEE-754 f64, FNV-1a
+   ========================================================================= */
+{
+    var mut w := bin.newWriter();
+    sVals: List<Int> = [0, 1, -1, 2, -2, 42, -42, 127, -128, 65535, -65536, 123456789012345, -123456789012345, 9223372036854775807, (-9223372036854775807) - 1];
+    loop sVals as v { bin.writeSvarint(mut w, v); }
+    fVals: List<Float> = [0.0, -0.0, 1.0, -1.0, 3.141592653589793, -273.15, 1.0e-300, 1.0e+200, 2.2250738585072014e-308, 5.0e-324, 1.0 / 0.0, -(1.0 / 0.0)];
+    loop fVals as fv { bin.writeF64Le(mut w, fv); }
+    bin.writeF64Le(mut w, 0.0 / 0.0);
+
+    var mut r := bin.newReader(w.bytes, 0);
+    var si := 0;
+    loop si < sVals.length() {
+        got := bin.readSvarint(mut r);
+        test.checkInt("svarint round-trip #" + si.toText(), sVals[si], got);
+        si += 1;
+    }
+    var fi := 0;
+    loop fi < fVals.length() {
+        gotF := bin.readF64Le(mut r);
+        test.checkInt("f64 bits round-trip #" + fi.toText(), bin.f64ToBits(fVals[fi]), bin.f64ToBits(gotF));
+        fi += 1;
+    }
+    gotNan := bin.readF64Le(mut r);
+    test.check("f64 NaN round-trip", gotNan =!= gotNan);
+    test.check("bin reader ok and at end", bin.readerOk(r) and bin.readerAtEnd(r));
+}
+
+/* =========================================================================
+   2. LTBC v1 & LMIR v2 round-trip determinism + 3-backend parity
+   ========================================================================= */
+sampleSrc := "io := import \"core/io\";\n"
+    + "{ Int } := import \"type/int\";\n"
+    + "{ Float } := import \"type/float\";\n"
+    + "{ String } := import \"type/string\";\n"
+    + "{ List } := import \"type/list\";\n"
+    + "Vec2 := record { x: Float; y: Float; };\n"
+    + "stepPos := fn(p: Vec2, dt: Float): Vec2 {\n"
+    + "    Vec2 { x = p.x + 1.5 * dt, y = p.y - 0.25 * dt }\n"
+    + "};\n"
+    + "makeAdder := fn(base: Int): fn(Int): Int {\n"
+    + "    fn(x: Int): Int { base + x }\n"
+    + "};\n"
+    + "runDemo := fn(): Int {\n"
+    + "    var p := Vec2 { x = 1.0, y = 2.0 };\n"
+    + "    var i := 0;\n"
+    + "    loop i < 4 {\n"
+    + "        p = stepPos(p, 0.5);\n"
+    + "        i += 1;\n"
+    + "    }\n"
+    + "    add10 := makeAdder(10);\n"
+    + "    mut xs: List<Int> = [1, 2, 3];\n"
+    + "    mut xs.pushBack(add10(5));\n"
+    + "    var total := 0;\n"
+    + "    loop xs as v { total += v; }\n"
+    + "    io.outputLine(\"سلام🙂:\" + total.toText() + \":\" + p.x.toText() + \":\" + p.y.toText());\n"
+    + "    total\n"
+    + "};\n"
+    + "ans := runDemo();\n"
+    + "io.outputLine(\"done=\" + ans.toText());\n";
+
+var mut sess := check.newCheckSession(root);
+check.setVirtualFile(mut sess, "v1_roundtrip_demo.lts", sampleSrc);
+lm1 := lower.lowerProject(mut sess, "v1_roundtrip_demo.lts", lower.native64Profile(), true);
+test.check("lowerProject ok: " + lm1.error, lm1.ok);
+v1 := validate.validateLmir(lm1);
+test.check("original LMIR valid", v1.ok);
+
+/* 2a. LMIR v2 binary round-trip */
+lmirBytes1 := lmir.encodeLmirBinary(lm1);
+test.check("LMIR magic header", lmirBytes1.length() >= 12 and lmirBytes1[0] == 76 and lmirBytes1[1] == 77 and lmirBytes1[2] == 73 and lmirBytes1[3] == 82);
+lm2 := lmir.decodeLmirBinary(lmirBytes1);
+test.check("decodeLmirBinary ok: " + lm2.error, lm2.ok);
+v2 := validate.validateLmir(lm2);
+test.check("decoded LMIR valid", v2.ok);
+lmirBytes2 := lmir.encodeLmirBinary(lm2);
+test.check("LMIR binary deterministic re-encode", bytesEqual(lmirBytes1, lmirBytes2));
+test.checkText("LMIR dumpLmir parity", lmir.dumpLmir(lm1), lmir.dumpLmir(lm2));
+
+/* 2b. 3-backend byte-identical parity from original vs decoded LMIR */
+c1 := emitC.emitC(lm1, false);
+c2 := emitC.emitC(lm2, false);
+test.check("emitC both ok", c1.ok and c2.ok);
+test.checkText("C11 output byte-identical from decoded LMIR", c1.code, c2.code);
+
+w1 := emitWasm.emitWasm(lm1);
+w2 := emitWasm.emitWasm(lm2);
+test.check("emitWasm both ok", w1.ok and w2.ok);
+test.check("WASM bytes byte-identical from decoded LMIR", bytesEqual(w1.bytes, w2.bytes));
+
+/* 2c. LTBC v1 binary round-trip & execution parity */
+prog1 := lvm.compileLmirToLvm(lm1);
+test.check("compileLmirToLvm ok: " + prog1.error, prog1.ok);
+ltbcBytes1 := lvm.encodeLvmBinary(prog1);
+test.check("LTBC magic header", ltbcBytes1.length() >= 12 and ltbcBytes1[0] == 76 and ltbcBytes1[1] == 84 and ltbcBytes1[2] == 66 and ltbcBytes1[3] == 67);
+prog2 := lvm.decodeLvmBinary(ltbcBytes1);
+test.check("decodeLvmBinary ok: " + prog2.error, prog2.ok);
+ltbcBytes2 := lvm.encodeLvmBinary(prog2);
+test.check("LTBC binary deterministic re-encode", bytesEqual(ltbcBytes1, ltbcBytes2));
+test.checkText("LTBC dumpLvm parity", lvm.dumpLvm(prog1), lvm.dumpLvm(prog2));
+test.checkText("LTBC required externs parity", lvm.lvmRequiredExterns(prog1).join(","), lvm.lvmRequiredExterns(prog2).join(","));
+
+progFromLm2 := lvm.compileLmirToLvm(lm2);
+test.check("LTBC bytes identical from decoded LMIR", bytesEqual(ltbcBytes1, lvm.encodeLvmBinary(progFromLm2)));
+
+emptyBps: Set<Int> = [];
+run1 := lvm.runLvm(prog1, lmir.ENTRY_MAIN, [], 0, emptyBps);
+run2 := lvm.runLvm(prog2, lmir.ENTRY_MAIN, [], 0, emptyBps);
+test.check("run1 ok: " + run1.error, run1.ok);
+test.check("run2 ok: " + run2.error, run2.ok);
+test.checkText("LTBC execution stdout parity", run1.stdout, run2.stdout);
+test.check("LTBC expected UTF-8 & float output", run2.stdout.contains("سلام🙂:21:4:1.5") and run2.stdout.contains("done=21"));
+test.checkInt("LTBC execution steps parity", run1.stepsExecuted, run2.stepsExecuted);
+
+/* =========================================================================
+   3. Fuzz / Corruption Rejection for LTBC v1 & LMIR v2
+   ========================================================================= */
+{
+    emptyBytes: List<Int> = [];
+    test.check("LTBC rejects empty", not lvm.decodeLvmBinary(emptyBytes).ok);
+    test.check("LMIR rejects empty", not lmir.decodeLmirBinary(emptyBytes).ok);
+
+    shortBytes: List<Int> = [76, 84, 66, 67, 1];
+    test.check("LTBC rejects truncated header", not lvm.decodeLvmBinary(shortBytes).ok);
+    test.check("LMIR rejects truncated header", not lmir.decodeLmirBinary(shortBytes).ok);
+
+    /* Bad magic */
+    mut badMagicLtbc: List<Int> = [];
+    loop ltbcBytes1 as b { mut badMagicLtbc.pushBack(b); }
+    badMagicLtbc[0] = 88;
+    test.check("LTBC rejects bad magic", not lvm.decodeLvmBinary(badMagicLtbc).ok);
+
+    mut badMagicLmir: List<Int> = [];
+    loop lmirBytes1 as b { mut badMagicLmir.pushBack(b); }
+    badMagicLmir[0] = 88;
+    test.check("LMIR rejects bad magic", not lmir.decodeLmirBinary(badMagicLmir).ok);
+
+    /* Bad version */
+    mut badVerLtbc: List<Int> = [];
+    loop ltbcBytes1 as b { mut badVerLtbc.pushBack(b); }
+    badVerLtbc[4] = 99;
+    test.check("LTBC rejects bad version", not lvm.decodeLvmBinary(badVerLtbc).ok);
+
+    mut badVerLmir: List<Int> = [];
+    loop lmirBytes1 as b { mut badVerLmir.pushBack(b); }
+    badVerLmir[4] = 99;
+    test.check("LMIR rejects bad version", not lmir.decodeLmirBinary(badVerLmir).ok);
+
+    /* Mutated payload byte (checksum mismatch) */
+    mut badSumLtbc: List<Int> = [];
+    loop ltbcBytes1 as b { mut badSumLtbc.pushBack(b); }
+    badSumLtbc[12] = badSumLtbc[12].bitXor(1);
+    rBadSumLtbc := lvm.decodeLvmBinary(badSumLtbc);
+    test.check("LTBC rejects checksum mismatch", not rBadSumLtbc.ok and rBadSumLtbc.error.contains("checksum"));
+
+    mut badSumLmir: List<Int> = [];
+    loop lmirBytes1 as b { mut badSumLmir.pushBack(b); }
+    badSumLmir[12] = badSumLmir[12].bitXor(1);
+    rBadSumLmir := lmir.decodeLmirBinary(badSumLmir);
+    test.check("LMIR rejects checksum mismatch", not rBadSumLmir.ok and rBadSumLmir.error.contains("checksum"));
+
+    /* Truncated payload */
+    mut truncLtbc: List<Int> = [];
+    var ti := 0;
+    loop ti < ltbcBytes1.length() - 5 { mut truncLtbc.pushBack(ltbcBytes1[ti]); ti += 1; }
+    test.check("LTBC rejects truncated payload", not lvm.decodeLvmBinary(truncLtbc).ok);
+
+    /* Trailing garbage with valid recomputed checksum */
+    mut trailPayload: List<Int> = [];
+    var pi := 12;
+    loop pi < ltbcBytes1.length() { mut trailPayload.pushBack(ltbcBytes1[pi]); pi += 1; }
+    mut trailPayload.pushBack(0);
+    trailFramed := bin.wrapFrame(lvm.LTBC_MAGIC_0, lvm.LTBC_MAGIC_1, lvm.LTBC_MAGIC_2, lvm.LTBC_MAGIC_3, lvm.LTBC_VERSION, 0, trailPayload);
+    rTrail := lvm.decodeLvmBinary(trailFramed);
+    test.check("LTBC rejects trailing bytes", not rTrail.ok and rTrail.error.contains("trailing"));
+
+    /* Unknown opcode tag with valid recomputed checksum */
+    var mut badOpW := bin.newWriter();
+    var mut sp0 := bin.newStringPool();
+    bin.writeStringPool(mut badOpW, sp0);
+    bin.writeFloatPool(mut badOpW, bin.newFloatPool());
+    bin.writeUvarint(mut badOpW, 0); /* recFieldCounts */
+    bin.writeUvarint(mut badOpW, 0); /* fieldIdxByKey */
+    bin.writeUvarint(mut badOpW, 0); /* globals */
+    bin.writeUvarint(mut badOpW, 0); /* fns */
+    bin.writeUvarint(mut badOpW, 0); /* externs */
+    bin.writeUvarint(mut badOpW, 1); /* 1 op */
+    bin.writeByte(mut badOpW, 250);  /* unknown opcode tag */
+    bin.writeByte(mut badOpW, 0);    /* mask */
+    badOpFramed := bin.wrapFrame(lvm.LTBC_MAGIC_0, lvm.LTBC_MAGIC_1, lvm.LTBC_MAGIC_2, lvm.LTBC_MAGIC_3, lvm.LTBC_VERSION, 0, badOpW.bytes);
+    rBadOp := lvm.decodeLvmBinary(badOpFramed);
+    test.check("LTBC rejects unknown opcode tag", not rBadOp.ok and rBadOp.error.contains("unknown opcode"));
+
+    /* Out-of-range function entryPc with valid checksum */
+    var mut badPcW := bin.newWriter();
+    var mut sp1 := bin.newStringPool();
+    fnIdx := bin.internString(mut sp1, "main");
+    bin.writeStringPool(mut badPcW, sp1);
+    bin.writeFloatPool(mut badPcW, bin.newFloatPool());
+    bin.writeUvarint(mut badPcW, 0); /* recFieldCounts */
+    bin.writeUvarint(mut badPcW, 0); /* fieldIdxByKey */
+    bin.writeUvarint(mut badPcW, 0); /* globals */
+    bin.writeUvarint(mut badPcW, 1); /* 1 fn */
+    bin.writeUvarint(mut badPcW, fnIdx);
+    bin.writeUvarint(mut badPcW, 999); /* out-of-range entryPc */
+    bin.writeUvarint(mut badPcW, 0);
+    bin.writeUvarint(mut badPcW, 0);
+    bin.writeByte(mut badPcW, 0);
+    bin.writeUvarint(mut badPcW, 0); /* externs */
+    bin.writeUvarint(mut badPcW, 0); /* 0 ops */
+    badPcFramed := bin.wrapFrame(lvm.LTBC_MAGIC_0, lvm.LTBC_MAGIC_1, lvm.LTBC_MAGIC_2, lvm.LTBC_MAGIC_3, lvm.LTBC_VERSION, 0, badPcW.bytes);
+    rBadPc := lvm.decodeLvmBinary(badPcFramed);
+    test.check("LTBC rejects out-of-range entryPc", not rBadPc.ok and rBadPc.error.contains("entryPc"));
+
+    /* Out-of-range Jump target PC with valid checksum */
+    var mut badJmpW := bin.newWriter();
+    bin.writeStringPool(mut badJmpW, bin.newStringPool());
+    bin.writeFloatPool(mut badJmpW, bin.newFloatPool());
+    bin.writeUvarint(mut badJmpW, 0);
+    bin.writeUvarint(mut badJmpW, 0);
+    bin.writeUvarint(mut badJmpW, 0);
+    bin.writeUvarint(mut badJmpW, 0);
+    bin.writeUvarint(mut badJmpW, 0);
+    bin.writeUvarint(mut badJmpW, 1); /* 1 op */
+    bin.writeByte(mut badJmpW, 25);  /* Jump */
+    bin.writeByte(mut badJmpW, 1);   /* OP_MASK_INT1 */
+    bin.writeSvarint(mut badJmpW, 42); /* out-of-range jump target */
+    badJmpFramed := bin.wrapFrame(lvm.LTBC_MAGIC_0, lvm.LTBC_MAGIC_1, lvm.LTBC_MAGIC_2, lvm.LTBC_MAGIC_3, lvm.LTBC_VERSION, 0, badJmpW.bytes);
+    rBadJmp := lvm.decodeLvmBinary(badJmpFramed);
+    test.check("LTBC rejects out-of-range jump target", not rBadJmp.ok and rBadJmp.error.contains("jump target"));
+}
+
+/* =========================================================================
+   4. Driver CLI integration (--emit ltbc|lmir-bin, --run-ltbc, --run-lmir,
+      --dump-lvm, --dump-lmir-pre, --format)
+   ========================================================================= */
+{
+    tmpDir := fs.makeTempDir("lite-v1-driver-");
+    test.check("driver tmpDir ok", tmpDir.ok);
+    drvC := path.join(tmpDir.path, "litec_v1.c");
+    drvBin := path.join(tmpDir.path, "litec_v1");
+    seedLitec := path.join(root, "dist/bootstrap/litec");
+
+    compDrv := runCmd(seedLitec, ["--emit=c", "--root", root, path.join(root, "lib/lite/compiler/root.lts"), "-o", drvC], root);
+    test.checkInt("compile fresh driver C: " + compDrv.stderr, 0, compDrv.status);
+    ccDrv := runCmd(ccBin, ["-std=c11", "-O1", drvC, "-o", drvBin], root);
+    test.checkInt("link fresh driver binary: " + ccDrv.stderr, 0, ccDrv.status);
+
+    srcFile := path.join(tmpDir.path, "demo.lts");
+    unfmtSrc := "io := import \"core/io\";\nfn_calc := fn(): Int{\nx := 2 + 3 * 4;\nx\n};\nio.outputLine(\"calc=\" + fn_calc().toText());\n";
+    test.check("write demo.lts", fs.writeText(srcFile, unfmtSrc).ok);
+
+    /* --format */
+    fmtRes := runCmd(drvBin, ["--format", srcFile], tmpDir.path);
+    test.checkInt("--format exit 0: " + fmtRes.stderr, 0, fmtRes.status);
+    test.check("--format adds brace space and indent", fmtRes.stdout.contains("fn(): Int {") and fmtRes.stdout.contains("    x := 2 + 3 * 4;"));
+
+    /* --dump-lmir-pre vs --dump-lmir */
+    preRes := runCmd(drvBin, ["--dump-lmir-pre", "--root", root, srcFile], root);
+    postRes := runCmd(drvBin, ["--dump-lmir", "--root", root, srcFile], root);
+    test.checkInt("--dump-lmir-pre exit 0: " + preRes.stderr, 0, preRes.status);
+    test.checkInt("--dump-lmir exit 0: " + postRes.stderr, 0, postRes.status);
+    test.check("--dump-lmir-pre keeps un-folded binary ops", preRes.stdout.contains("*") and preRes.stdout.contains("+"));
+    test.check("--dump-lmir folds constant 14", postRes.stdout.contains("14"));
+
+    /* --dump-lvm */
+    lvmDumpRes := runCmd(drvBin, ["--dump-lvm", "--root", root, srcFile], root);
+    test.checkInt("--dump-lvm exit 0: " + lvmDumpRes.stderr, 0, lvmDumpRes.status);
+    test.check("--dump-lvm prints functions and ops", lvmDumpRes.stdout.contains("fn $main") and lvmDumpRes.stdout.contains("Return"));
+
+    /* --emit ltbc -> --run-ltbc (zero stdlib/root needed!) */
+    ltbcFile := path.join(tmpDir.path, "demo.ltbc");
+    emitLtbc := runCmd(drvBin, ["--emit=ltbc", "--root", root, srcFile, "-o", ltbcFile], root);
+    test.checkInt("--emit=ltbc exit 0: " + emitLtbc.stderr, 0, emitLtbc.status);
+    runLtbc := runCmd(drvBin, ["--run-ltbc", ltbcFile], tmpDir.path);
+    test.checkInt("--run-ltbc exit 0: " + runLtbc.stderr, 0, runLtbc.status);
+    test.checkText("--run-ltbc output parity", "calc=14\n", runLtbc.stdout);
+
+    /* --emit lmir-bin -> --run-lmir (LiteVM, C11, WAT) */
+    lmirFile := path.join(tmpDir.path, "demo.lmir");
+    emitLmir := runCmd(drvBin, ["--emit=lmir-bin", "--root", root, srcFile, "-o", lmirFile], root);
+    test.checkInt("--emit=lmir-bin exit 0: " + emitLmir.stderr, 0, emitLmir.status);
+    runLmirVm := runCmd(drvBin, ["--run-lmir", lmirFile], tmpDir.path);
+    test.checkInt("--run-lmir (LVM) exit 0: " + runLmirVm.stderr, 0, runLmirVm.status);
+    test.checkText("--run-lmir (LVM) output parity", "calc=14\n", runLmirVm.stdout);
+
+    runLmirC := runCmd(drvBin, ["--run-lmir", lmirFile, "--target=c"], tmpDir.path);
+    test.checkInt("--run-lmir --target=c exit 0: " + runLmirC.stderr, 0, runLmirC.status);
+    test.check("--run-lmir --target=c emits C11 main", runLmirC.stdout.contains("int main("));
+
+    runLmirWat := runCmd(drvBin, ["--run-lmir", lmirFile, "--target=wat"], tmpDir.path);
+    test.checkInt("--run-lmir --target=wat exit 0: " + runLmirWat.stderr, 0, runLmirWat.status);
+    test.check("--run-lmir --target=wat emits module", runLmirWat.stdout.contains("(module"));
+
+    _rmTmp := fs.remove(tmpDir.path);
+}
