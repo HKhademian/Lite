@@ -4,17 +4,17 @@ Status: **Agreed staged execution plan, 2026-12-04 (Active Next)**. This documen
 
 > [!NOTE]
 > **Plan Chain & Recognizable Stage/Step IDs:**
-> 1. **Completed:** [`wasm-mir-plan.md`](lite://repo/docs/plans/wasm-mir-plan.md) — `Steps 0–5` (v2 self-hosting + v1 retirement complete).
-> 2. **Completed:** [`lmir-hardening-and-quality-plan.md`](lite://repo/docs/plans/lmir-hardening-and-quality-plan.md) — `Stages 0–4`, `Steps 0.1–4.2`, `Gates 0–4` (completed at `45662a11`, including standalone `--dump-tokens`/`--dump-ast`/`--dump-lmir` and the online Compiler Internals section).
-> 3. **Completed:** [`freestanding-runtime-plan.md`](lite://repo/docs/plans/freestanding-runtime-plan.md) — `Stages R0–R4`, `Steps R0.1–R4.2`, `Gates R0–R4` (`R` prefix = *Runtime*, plus `lt_math_*` freestanding math naming).
-> 4. **Completed:** [`workspace-and-tooling-plan.md`](lite://repo/docs/plans/workspace-and-tooling-plan.md) — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5` (`W` prefix = *Workspace & Tooling*, completed at `ffeed5ac`).
+> 1. **Completed & Retired:** `wasm-mir-plan` — `Steps 0–5` (v2 self-hosting + v1 retirement complete; living docs in [`litemir-and-litecode.md`](lite://doc/litemir-and-litecode)).
+> 2. **Completed & Retired:** `lmir-hardening-and-quality-plan` — `Stages 0–4`, `Steps 0.1–4.2`, `Gates 0–4` (completed at `45662a11`, including standalone `--dump-tokens`/`--dump-ast`/`--dump-lmir` and the online Compiler Internals section).
+> 3. **Completed & Retired:** `freestanding-runtime-plan` — `Stages R0–R4`, `Steps R0.1–R4.2`, `Gates R0–R4` (`R` prefix = *Runtime*, plus `lt_math_*` freestanding math naming; living docs in [`portable-vm-and-embedding.md`](lite://doc/portable-vm-and-embedding)).
+> 4. **Completed & Retired:** `workspace-and-tooling-plan` — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5` (`W` prefix = *Workspace & Tooling*, completed at `ffeed5ac`).
 > 5. **Active Next — Legacy Cleanup, Portable VM, Inspector & DX Track (this plan):** [`portable-vm-inspector-and-dx-plan.md`](lite://repo/docs/plans/portable-vm-inspector-and-dx-plan.md) — **`Stages V0–V5`**, **`Steps V0.1–V5.2`**, **`Gates V0–V5`** (`V` prefix = *VM, Visual Inspector & DX*, preventing ID collisions across cross-links, commits, and progress reports).
 > 6. **Queued Next — Language Module Feature Track:** [`inline-and-parameterized-modules-plan.md`](lite://repo/docs/plans/inline-and-parameterized-modules-plan.md) — **`Stages M0–M5`**, **`Steps M0.1–M5.2`**, **`Gates M0–M5`** (`M` prefix = *Modules*).
 > 7. **Queued Next — Control, Resumables & Concurrency Track:** [`state-machines-and-resumables-plan.md`](lite://repo/docs/plans/state-machines-and-resumables-plan.md) — **`Stages C0–C7`**, **`Steps C0.1–C7.3`** (`C1.0–C1.4`), **`Gates C0–C7`** (`C` prefix = *Control State Machines, Coroutines & Concurrency*; Submit/Park multiplexing, move-only frames, union yield lifting, flat `br_table` lowering; `Stage C1` is pure-Lite and independent).
 >
 > **Cross-Track Sequencing (`V0–V5` -> `M0–M5` -> `C0–C5`):** Starting with **`Stage V0`** removes all remaining v1 legacy bindings (`builtin/`, `lib/lite/host.lt`, `#host`, `$getIndex`/`$setIndex`/`$drop`, dead v1 emitters/`"ts"` branches), standardizes idiomatic Lite style (`const`, value-enums, `distinct`/`alias` scalar types), and eliminates relative `../../tools/` test imports before any new compiler or VM subsystems are written. `V1–V5` then delivers binary `.ltbc`/`.lmir`, standalone `litevm`/`liblitevm`, the Playground Pipeline Inspector, upgraded persistent `lite-lsp` + VS Code client, `-O3`, and heavy-job test pooling before `M0–M5` (inline & parameterized modules) and `C0–C5` (state machines, resumables, streams & host bridges). Because both `M0–M5` and `C2–C3` lower completely inside `LiteCheck` + `LiteMIR` with zero backend/VM changes, both tracks immediately inherit `V0`'s clean codebase, `V2`'s `.ltbc`/`liblitevm` runner, `V3`'s Pipeline Inspector, and `V4`'s persistent LSP and test-runner pool. (`Stage C1` is pure-Lite and can start at any time.)
 
-Follow the **Execution Reporting & Plan-Deviation Protocol** in [`lmir-hardening-and-quality-plan.md`](lite://repo/docs/plans/lmir-hardening-and-quality-plan.md#execution-reporting--plan-deviation-protocol) and land each step in atomic commit order:
+Follow Lite's [compiler development guidelines](lite://repo/.agents/rules/compiler-development.md) and land each step in atomic commit order:
 `V0.1 -> V0.2 -> V0.3 -> V0.4 -> V0.5 -> V0.6 -> [Gate V0 + 3-gen seed promote] -> V1.1 -> V1.2 -> V1.3 -> [Gate V1] -> V2.1 -> V2.2 -> V2.3 -> [Gate V2 + compiler.wasm rebuild] -> V3.1 -> V3.2 -> V3.3 -> [Gate V3] -> V4.1 -> V4.2 -> V4.3 -> [Gate V4 + 3-gen seed promote] -> V5.1 -> V5.2 -> [Gate V5]`.
 
 ---
@@ -227,7 +227,7 @@ Split the LiteVM runtime cleanly from the compiler so Lite ships tiny, freestand
 
 ## 6. Stage V3 — Live Playground Compiler Pipeline Inspector, In-Browser LiteVM & Compressed Sharing
 
-Bring Mini's full live Output Inspector, in-browser Formatter, and compressed `#share=` links into LiteScript's web Playground (`V3.1 -> V3.2 -> V3.3`), building directly on the standalone `--dump-tokens`/`--dump-ast`/`--dump-lmir` CLI dumps and online Compiler Internals section shipped in Stage 3 of [`lmir-hardening-and-quality-plan.md`](lite://repo/docs/plans/lmir-hardening-and-quality-plan.md#stage-3--complete-compiler-internals--pipeline-documentation-repo--online-site).
+Bring Mini's full live Output Inspector, in-browser Formatter, and compressed `#share=` links into LiteScript's web Playground (`V3.1 -> V3.2 -> V3.3`), building directly on the standalone `--dump-tokens`/`--dump-ast`/`--dump-lmir` CLI dumps and online [Compiler Internals](lite://doc/compiler/internals) section.
 
 ### Step V3.1 — Expose Full Pipeline Inspection & LiteVM Execution in Browser WASM Worker
 - Extend [`site/compile.ts`](lite://repo/site/compile.ts) and [`site/playground-worker.ts`](lite://repo/site/playground-worker.ts) (via `compiler.wasm`) to return on demand:
@@ -264,7 +264,7 @@ Bring Mini's full live Output Inspector, in-browser Formatter, and compressed `#
 Turn LiteScript's existing [`lsp.lt`](lite://repo/lib/lite/compiler/lsp.lt) into a live persistent IDE server and apply Mini's `-O3` & test-pool throughput wins (`V4.1 -> V4.2 -> V4.3`).
 
 ### Step V4.1 — Upgrade Persistent Stdio JSON-RPC `lite-lsp` (`lib/lite/compiler/lsp.lt`, `lib/lite/lsp.lt`, `tools/src/lsp.lts`)
-- Upgrade the existing workspace-aware JSON-RPC 2.0 `Content-Length` stdio server ([`tools/src/lsp.lts`](lite://repo/tools/src/lsp.lts) / `bin/lite-lsp` -> [`lib/lite/lsp.lt`](lite://repo/lib/lite/lsp.lt) -> [`lib/lite/compiler/lsp.lt`](lite://repo/lib/lite/compiler/lsp.lt), shipped in `Stage W2–W3` of [`workspace-and-tooling-plan.md`](lite://repo/docs/plans/workspace-and-tooling-plan.md)) with:
+- Upgrade the existing workspace-aware JSON-RPC 2.0 `Content-Length` stdio server ([`tools/src/lsp.lts`](lite://repo/tools/src/lsp.lts) / `bin/lite-lsp` -> [`lib/lite/lsp.lt`](lite://repo/lib/lite/lsp.lt) -> [`lib/lite/compiler/lsp.lt`](lite://repo/lib/lite/compiler/lsp.lt)) with:
   - **Persistent incremental caching via [`lib/lite/compiler/cache.lt`](lite://repo/lib/lite/compiler/cache.lt):** Keep open document buffers in-memory and perform Layer-1/Layer-2 incremental invalidation on `textDocument/didChange` and `textDocument/didSave` instead of re-parsing unchanged imports.
   - **Missing LSP capabilities:** Add `textDocument/documentSymbol` (`documentSymbolProvider: true`) and `textDocument/formatting` (`documentFormattingProvider: true`, backed by [`lib/lite/formatter.lt`](lite://repo/lib/lite/formatter.lt)) alongside the existing `initialize`, `shutdown`, `exit`, `didOpen`, `didChange`, `didClose`, `hover`, `definition`, `completion`, and `rename` handlers.
   - **Automatic `lite://` hover URI rewriting** (modeled on Mini's [`tools/lsp.mini`](https://github.com/HKhademian/Mini/blob/main/tools/lsp.mini)): rewrite canonical `lite://doc/...`, `lite://module/...`, and `lite://repo/...` links inside Markdown hover responses to real workspace `file://...` URIs so Cmd+Click opens documentation and stdlib source directly in the editor!
@@ -288,7 +288,7 @@ Turn LiteScript's existing [`lsp.lt`](lite://repo/lib/lite/compiler/lsp.lt) into
 
 ## 8. Stage V5 — Living Internals Documentation & Repository Doc Hygiene
 
-Coordinate with **Stage 3** of [`lmir-hardening-and-quality-plan.md`](lite://repo/docs/plans/lmir-hardening-and-quality-plan.md#stage-3--complete-compiler-internals--pipeline-documentation-repo--online-site) to replace sprawling completed plans and superseded proposals with crisp, link-verified living documentation (`V5.1 -> V5.2`).
+Coordinate with the online [Compiler Internals](lite://doc/compiler/internals) section to replace sprawling completed plans and superseded proposals with crisp, link-verified living documentation (`V5.1 -> V5.2`).
 
 ### Step V5.1 — Publish Consolidated Living Architecture & Benchmark Docs
 Author/consolidate four permanent, site-indexed technical guides (mirroring Mini's clean living doc set):

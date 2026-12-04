@@ -4,10 +4,10 @@ Status: **Agreed architectural design & staged execution plan, 2026-12-04 (Queue
 
 > [!NOTE]
 > **Plan Chain & Recognizable Stage/Step IDs:**
-> 1. **Completed:** [`wasm-mir-plan.md`](lite://repo/docs/plans/wasm-mir-plan.md) — `Steps 0–5` (v2 self-hosting + v1 retirement complete).
-> 2. **Completed:** [`lmir-hardening-and-quality-plan.md`](lite://repo/docs/plans/lmir-hardening-and-quality-plan.md) — `Stages 0–4`, `Steps 0.1–4.2`, `Gates 0–4`.
-> 3. **Completed:** [`freestanding-runtime-plan.md`](lite://repo/docs/plans/freestanding-runtime-plan.md) — `Stages R0–R4`, `Steps R0.1–R4.2`, `Gates R0–R4` (`R` = *Runtime*).
-> 4. **Completed:** [`workspace-and-tooling-plan.md`](lite://repo/docs/plans/workspace-and-tooling-plan.md) — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5` (`W` = *Workspace & Tooling*).
+> 1. **Completed & Retired:** `wasm-mir-plan` — `Steps 0–5` (living docs in [`litemir-and-litecode.md`](lite://doc/litemir-and-litecode)).
+> 2. **Completed & Retired:** `lmir-hardening-and-quality-plan` — `Stages 0–4`, `Steps 0.1–4.2`, `Gates 0–4`.
+> 3. **Completed & Retired:** `freestanding-runtime-plan` — `Stages R0–R4`, `Steps R0.1–R4.2`, `Gates R0–R4` (living docs in [`portable-vm-and-embedding.md`](lite://doc/portable-vm-and-embedding)).
+> 4. **Completed & Retired:** `workspace-and-tooling-plan` — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5`.
 > 5. **Active Next:** [`portable-vm-inspector-and-dx-plan.md`](lite://repo/docs/plans/portable-vm-inspector-and-dx-plan.md) — `Stages V0–V5`, `Steps V0.1–V5.2`, `Gates V0–V5` (`V` = *Legacy Cleanup, VM, Visual Inspector & DX*).
 > 6. **Queued Next:** [`inline-and-parameterized-modules-plan.md`](lite://repo/docs/plans/inline-and-parameterized-modules-plan.md) — `Stages M0–M5`, `Steps M0.1–M5.2`, `Gates M0–M5` (`M` = *Modules*).
 > 7. **Queued Next — Control, Resumables & Concurrency Track (this plan):** [`state-machines-and-resumables-plan.md`](lite://repo/docs/plans/state-machines-and-resumables-plan.md) — **`Stages C0–C7`**, **`Steps C0.1–C7.3`**, **`Gates C0–C7`** (`C` = *Control State Machines, Coroutines & Concurrency*).
@@ -18,7 +18,7 @@ Status: **Agreed architectural design & staged execution plan, 2026-12-04 (Queue
 > - Running [`inline-and-parameterized-modules-plan.md`](lite://repo/docs/plans/inline-and-parameterized-modules-plan.md) (`M0–M5`) before `C2–C5` ensures inline/parameterized modules erase to flat LiteMIR cleanly ahead of `lower-coro.lt` (`Stage C3.2`).
 > - `Stages C2–C5` lower resumables purely in `LiteCheck` + `LiteMIR` with **zero changes to `emit-c.lt`, `emit-wasm.lt`, or `lvm.lt`**. `Stages C6` (declarative `machine` syntax sugar) and `C7` (multi-core parallelism & memory ordering) are explicitly deferred future horizons designed to plug in without breaking V1 contracts.
 
-Follow the **Execution Reporting & Plan-Deviation Protocol** in [`lmir-hardening-and-quality-plan.md`](lite://repo/docs/plans/lmir-hardening-and-quality-plan.md#execution-reporting--plan-deviation-protocol), Lite's [compiler development guidelines](lite://repo/.agents/rules/compiler-development.md), and the [explicit-consent rule](lite://repo/research/investigations/README.md#explicit-consent-for-language-changes). Every syntax addition in `Stages C2+` requires explicit owner approval before compiler implementation.
+Follow Lite's [compiler development guidelines](lite://repo/.agents/rules/compiler-development.md) and the [explicit-consent rule](lite://repo/research/investigations/README.md#explicit-consent-for-language-changes). Every syntax addition in `Stages C2+` requires explicit owner approval before compiler implementation.
 
 ---
 

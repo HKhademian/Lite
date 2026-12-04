@@ -15,7 +15,11 @@ Start with the first program or use this index to find language design rules.
 Use the [development workflow](lite://doc/development-workflow),
 [documentation maintenance guide](lite://doc/documentation), and
 [self-hosting development guide](lite://doc/evolving-language) to work on Lite.
-The [compiler guide](lite://doc/compiler/overview) and
+The [compiler guide](lite://doc/compiler/overview),
+[LiteMIR & LiteCode](lite://doc/litemir-and-litecode),
+[Portable LiteVM & Freestanding Embedding](lite://doc/portable-vm-and-embedding),
+[Site, Academy & Playground](lite://doc/site-and-playground),
+[Benchmarks](lite://doc/benchmarks), and
 [verification cases](lite://repo/language/verifications/README.md) describe
 the implementation and its tests.
 

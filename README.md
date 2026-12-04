@@ -8,7 +8,7 @@
 
 - **Low ceremony:** Clean, readable syntax that stays out of your way.
 - **Explicit behavior:** No hidden globals, implicit echoes, or surprise runtime magic.
-- **Lightweight execution:** Compiles cleanly to strict TypeScript **and** standalone native C11 (`-std=c11 -Wall -Wextra -Werror`) with `-O0`..`-O3`/`-Os` optimization levels and 3-generation self-hosting on both backends.
+- **Lightweight execution:** Compiles cleanly to standalone freestanding native **C11** (`-std=c11 -O3 -Wall -Wextra -Werror`), **Direct `.wasm`**, and portable **LiteVM (`.ltbc`)** bytecode with 3-generation self-hosting on C11 and Direct `.wasm`.
 - **Self-hosted foundation:** The compiler and library modules are written in LiteLang. The library covers collections, math, text processing, and graphics.
 
 ## Quickstart
@@ -42,6 +42,7 @@ Enter `7` and `5` on separate lines to get `24`. The [first-program guide](https
 Lite is alpha software; the compiler currently supports a growing subset of the language design.
 
 - [Compiler reference](docs/compiler/README.md) — compiler architecture, targets, and current coverage.
+- [LiteMIR & LiteCode](docs/litemir-and-litecode.md) · [Portable LiteVM & Embedding](docs/portable-vm-and-embedding.md) · [Site, Playground & LSP](docs/site-and-playground.md) · [Benchmarks](docs/benchmarks.md) — living technical guides.
 - [Bootstrap guide](bootstrap/README.md) — self-rebuilding seed and verification.
 - [Build and preview the docs site](docs/site-architecture.md#build-and-preview-locally) — local workflow for documentation contributors.
 - [Releases](docs/release-automation.md) & [Changelog](CHANGELOG.md) — versioning, gates, and milestones.

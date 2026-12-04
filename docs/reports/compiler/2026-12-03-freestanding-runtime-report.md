@@ -2,7 +2,7 @@
 
 Date: **2026-12-03** · Baselines: **Lite v1 (`1341d4a1`)**, **Pre-Fix Lite v2 (`1e940f73`, seed `5cf182fa`)**, and **Promoted Freestanding Gate R4 (`f7fdda82`, seed `source=2731a2fb`, `c=b17f5c63`, `wasm=9532032e`)**
 
-This report records empirical verification and benchmark measurements completing **Stages R0–R4** of [`freestanding-runtime-plan.md`](lite://repo/docs/plans/freestanding-runtime-plan.md) against the baseline recorded in [`2026-12-03-v1-vs-v2-tooling-report.md`](lite://repo/docs/reports/compiler/2026-12-03-v1-vs-v2-tooling-report.md).
+This report records empirical verification and benchmark measurements completing **Stages R0–R4** of the retired `freestanding-runtime-plan` (now consolidated in [Benchmarks](lite://doc/benchmarks) and [Portable LiteVM & Freestanding Embedding](lite://doc/portable-vm-and-embedding)) against the baseline recorded in [`2026-12-03-v1-vs-v2-tooling-report.md`](lite://repo/docs/reports/compiler/2026-12-03-v1-vs-v2-tooling-report.md).
 
 ---
 

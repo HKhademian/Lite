@@ -4,10 +4,10 @@ Status: **Agreed architectural design & staged execution plan, 2026-12-04 (Queue
 
 > [!NOTE]
 > **Plan Chain & Recognizable Stage/Step IDs:**
-> 1. **Completed:** [`wasm-mir-plan.md`](lite://repo/docs/plans/wasm-mir-plan.md) — `Steps 0–5` (v2 self-hosting + v1 retirement complete).
-> 2. **Completed:** [`lmir-hardening-and-quality-plan.md`](lite://repo/docs/plans/lmir-hardening-and-quality-plan.md) — `Stages 0–4`, `Steps 0.1–4.2`, `Gates 0–4` (completed at `45662a11`).
-> 3. **Completed:** [`freestanding-runtime-plan.md`](lite://repo/docs/plans/freestanding-runtime-plan.md) — `Stages R0–R4`, `Steps R0.1–R4.2`, `Gates R0–R4` (`R` prefix = *Runtime*, plus `lt_math_*` freestanding math naming).
-> 4. **Completed:** [`workspace-and-tooling-plan.md`](lite://repo/docs/plans/workspace-and-tooling-plan.md) — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5` (`W` prefix = *Workspace & Tooling*, completed at `ffeed5ac`).
+> 1. **Completed & Retired:** `wasm-mir-plan` — `Steps 0–5` (living docs in [`litemir-and-litecode.md`](lite://doc/litemir-and-litecode)).
+> 2. **Completed & Retired:** `lmir-hardening-and-quality-plan` — `Stages 0–4`, `Steps 0.1–4.2`, `Gates 0–4` (completed at `45662a11`).
+> 3. **Completed & Retired:** `freestanding-runtime-plan` — `Stages R0–R4`, `Steps R0.1–R4.2`, `Gates R0–R4` (living docs in [`portable-vm-and-embedding.md`](lite://doc/portable-vm-and-embedding)).
+> 4. **Completed & Retired:** `workspace-and-tooling-plan` — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5` (completed at `ffeed5ac`).
 > 5. **Active Next — Legacy Cleanup, Portable VM, Inspector & DX Track:** [`portable-vm-inspector-and-dx-plan.md`](lite://repo/docs/plans/portable-vm-inspector-and-dx-plan.md) — **`Stages V0–V5`**, **`Steps V0.1–V5.2`**, **`Gates V0–V5`** (`V` prefix = *VM, Visual Inspector & DX*; opens with `Stage V0` legacy retirement, idiomatic `const`/value-enum/`distinct`-`alias` cleanup, 3-mode `#inline` / `#inline(always)` / `#inline(never)`, test-import hygiene, and retiring the legacy `compiler/` folder into `bootstrap/`, `lib/tests/compiler/`, and `docs/`).
 > 6. **Queued Next — Language Module Feature Track (this plan):** [`inline-and-parameterized-modules-plan.md`](lite://repo/docs/plans/inline-and-parameterized-modules-plan.md) — **`Stages M0–M5`**, **`Steps M0.1–M5.2`**, **`Gates M0–M5`** (`M` prefix = *Modules*, preventing ID collisions across cross-links, commits, and progress reports).
 > 7. **Queued Next — Control, Resumables & Concurrency Track:** [`state-machines-and-resumables-plan.md`](lite://repo/docs/plans/state-machines-and-resumables-plan.md) — **`Stages C0–C7`**, **`Steps C0.1–C7.3`** (`C1.0–C1.4`), **`Gates C0–C7`** (`C` prefix = *Control State Machines, Coroutines & Concurrency*; Submit/Park multiplexing, move-only frames, union yield lifting, flat `br_table` lowering; `Stage C1` is pure-Lite and independent).

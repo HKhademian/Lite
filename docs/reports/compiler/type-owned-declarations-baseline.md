@@ -1,6 +1,6 @@
 # Type-owned declarations implementation baseline
 
-Stage 1.1 of the [implementation plan](lite://repo/docs/plans/type-owned-declarations-plan.md)
+Stage 1.1 of the retired `type-owned-declarations-plan` (type-owned declarations are shipped; see [Compiler Overview](lite://doc/compiler/overview))
 was measured against compiler and bootstrap revision `c787fb5e`. This
 revision includes the explicit imports and empty root preload work that
 landed on main after the plan branched.
