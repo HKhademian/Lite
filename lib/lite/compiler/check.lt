@@ -1751,12 +1751,11 @@ isInternalModulePath := fn(sess: CheckSession, modPath: String): Bool {
 /** True when `modPath` is permitted to declare compiler-owned `#intrinsic` types/operations. */
 isTrustedIntrinsicDeclPath := fn(sess: CheckSession, modPath: String): Bool {
     if isInternalModulePath(sess, modPath) { return true; }
-    if modPath.startsWith("lib/type/") or modPath == "lib/ds/arena.lt" or modPath.endsWith("/lib/ds/arena.lt") {
+    if modPath.startsWith("lib/type/") {
         return true;
     }
     if sess.stdlibRoot =!= "" {
-        if isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "type")) or
-           modPath == path.join(sess.stdlibRoot, "ds/arena.lt") {
+        if isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "type")) {
             return true;
         }
     }
