@@ -70,12 +70,19 @@ test('resolveLiteExecutable prefers explicit config, then workspace ./bin/lite, 
 
 test('built dist/vscode/extension.js exists and has valid JavaScript syntax', () => {
   const builtPath = join(repoRoot, 'dist', 'vscode', 'extension.js');
+  const lspClientPath = join(repoRoot, 'dist', 'vscode', 'lsp-client.js');
   assert.equal(existsSync(builtPath), true, 'dist/vscode/extension.js must be built');
   assert.equal(existsSync(join(repoRoot, 'dist', 'vscode', 'helpers.js')), true, 'dist/vscode/helpers.js must be built');
+  assert.equal(existsSync(lspClientPath), true, 'dist/vscode/lsp-client.js must be built');
   execFileSync(process.execPath, ['--check', builtPath]);
+  execFileSync(process.execPath, ['--check', lspClientPath]);
   const src = readFileSync(builtPath, 'utf8');
   assert(src.includes('registerDocumentFormattingEditProvider'));
   assert(src.includes('registerCompletionItemProvider'));
   assert(src.includes('registerDefinitionProvider'));
+  assert(src.includes('registerHoverProvider'));
+  assert(src.includes('registerDocumentSymbolProvider'));
+  assert(src.includes('registerRenameProvider'));
+  assert(src.includes('LiteLspClient'));
   assert(src.includes('createDiagnosticCollection'));
 });

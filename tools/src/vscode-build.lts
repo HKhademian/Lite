@@ -18,7 +18,9 @@ buildExtensionFile := fn(extRoot: String, distDir: String, name: String): (ok: B
     stripped := extTs.stripTypes(srcRead.text);
     if not stripped.ok { return (ok = false, error = stripped.error); }
     jsText := if name == "extension" {
-        stripped.code.replaceAll("from './helpers.ts'", "from './helpers.js'")
+        stripped.code
+            .replaceAll("from './helpers.ts'", "from './helpers.js'")
+            .replaceAll("from './lsp-client.ts'", "from './lsp-client.js'")
     } else {
         stripped.code
     };
@@ -40,7 +42,7 @@ run := fn(): Int {
         io.errorLine(mkRes.error);
         return 1;
     }
-    names: List<String> = ["helpers", "extension"];
+    names: List<String> = ["helpers", "lsp-client", "extension"];
     loop names as name {
         built := buildExtensionFile(extRoot, distDir, name);
         if not built.ok {

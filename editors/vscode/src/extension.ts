@@ -1,4 +1,4 @@
-/** VS Code extension entry point for Lite diagnostics, formatting, and running files. */
+/** VS Code extension entry point for Lite: persistent `lite lsp` client + subprocess fallback. */
 import { execFile, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
@@ -8,15 +8,26 @@ import {
   parseLiteDiagnostics,
   resolveLiteExecutable,
 } from './helpers.ts';
+import {
+  LiteLspClient,
+  type LspDocumentSymbol,
+  type LspRange,
+} from './lsp-client.ts';
 
 type VscodeTextDocument = Readonly<{
   languageId: string;
   isDirty: boolean;
+  version: number;
   uri: Readonly<{ scheme: string; fsPath: string; toString(): string }>;
   lineCount: number;
   lineAt(line: number): Readonly<{ text: string }>;
   getText(): string;
   save(): Promise<boolean>;
+}>;
+
+type VscodePosition = Readonly<{
+  line: number;
+  character: number;
 }>;
 
 type VscodeContext = Readonly<{
@@ -26,6 +37,13 @@ type VscodeContext = Readonly<{
 const require = createRequire(import.meta.url);
 // Loaded at runtime inside the VS Code extension host.
 const vscode = require('vscode') as any;
+
+let activeLspClient: LiteLspClient | undefined = undefined;
+let activeLspKey = '';
+
+function useLspEnabled(): boolean {
+  return Boolean(vscode.workspace.getConfiguration('lite').get('useLsp', true));
+}
 
 function getLiteCommand(document?: VscodeTextDocument): { command: string; cwd: string | undefined } {
   const config = vscode.workspace.getConfiguration('lite');
@@ -37,7 +55,88 @@ function getLiteCommand(document?: VscodeTextDocument): { command: string; cwd: 
   return { command: resolveLiteExecutable(folder, configured), cwd };
 }
 
-function checkDocument(
+function lspRangeToVscode(range: LspRange): unknown {
+  return new vscode.Range(
+    new vscode.Position(Math.max(0, range.start.line), Math.max(0, range.start.character)),
+    new vscode.Position(Math.max(0, range.end.line), Math.max(0, range.end.character)),
+  );
+}
+
+function lspSeverityToVscode(severity?: number): number {
+  if (severity === 2) return vscode.DiagnosticSeverity.Warning;
+  if (severity === 3) return vscode.DiagnosticSeverity.Information;
+  if (severity === 4) return vscode.DiagnosticSeverity.Hint;
+  return vscode.DiagnosticSeverity.Error;
+}
+
+function lspCompletionKindToVscode(kind?: number): number {
+  switch (kind) {
+    case 2: return vscode.CompletionItemKind.Method;
+    case 3: return vscode.CompletionItemKind.Function;
+    case 5: return vscode.CompletionItemKind.Field;
+    case 6: return vscode.CompletionItemKind.Variable;
+    case 8: return vscode.CompletionItemKind.Interface;
+    case 9: return vscode.CompletionItemKind.Module;
+    case 10: return vscode.CompletionItemKind.Property;
+    case 13: return vscode.CompletionItemKind.Enum;
+    case 20: return vscode.CompletionItemKind.EnumMember;
+    case 22: return vscode.CompletionItemKind.Struct;
+    case 25: return vscode.CompletionItemKind.TypeParameter;
+    default: return vscode.CompletionItemKind.Text;
+  }
+}
+
+function lspSymbolToVscode(sym: LspDocumentSymbol): unknown {
+  const kind = Math.max(0, (sym.kind ?? 12) - 1);
+  const item = new vscode.DocumentSymbol(
+    sym.name,
+    sym.detail ?? '',
+    kind,
+    lspRangeToVscode(sym.range),
+    lspRangeToVscode(sym.selectionRange),
+  );
+  if (Array.isArray(sym.children) && sym.children.length > 0) {
+    item.children = sym.children.map((child) => lspSymbolToVscode(child));
+  }
+  return item;
+}
+
+async function ensureLspClient(
+  diagnostics: { set(uri: unknown, items: unknown[]): void; delete(uri: unknown): void },
+  document?: VscodeTextDocument,
+): Promise<LiteLspClient | undefined> {
+  if (!useLspEnabled()) return undefined;
+  const { command, cwd } = getLiteCommand(document);
+  const key = `${command}::${cwd ?? ''}`;
+  if (activeLspClient !== undefined && activeLspClient.isRunning() && activeLspKey === key) {
+    return activeLspClient;
+  }
+  if (activeLspClient !== undefined) {
+    await activeLspClient.stop().catch(() => undefined);
+    activeLspClient = undefined;
+  }
+  const client = new LiteLspClient(command, cwd);
+  client.onDiagnostics((uri, diags) => {
+    const parsedUri = vscode.Uri.parse(uri);
+    const items = diags.map((d) => {
+      const diag = new vscode.Diagnostic(lspRangeToVscode(d.range), d.message, lspSeverityToVscode(d.severity));
+      diag.source = d.source ?? 'lite';
+      return diag;
+    });
+    diagnostics.set(parsedUri, items);
+  });
+  try {
+    await client.start(cwd !== undefined ? vscode.Uri.file(cwd).toString() : undefined);
+    activeLspClient = client;
+    activeLspKey = key;
+    return client;
+  } catch {
+    await client.stop().catch(() => undefined);
+    return undefined;
+  }
+}
+
+function checkDocumentSubprocess(
   document: VscodeTextDocument,
   collection: { set(uri: unknown, diagnostics: unknown[]): void; delete(uri: unknown): void },
 ): void {
@@ -59,7 +158,7 @@ function checkDocument(
   });
 }
 
-function formatDocument(document: VscodeTextDocument): Promise<unknown[]> {
+function formatDocumentSubprocess(document: VscodeTextDocument): Promise<unknown[]> {
   return new Promise((resolve) => {
     const { command, cwd } = getLiteCommand(document);
     const child = spawn(command, ['fmt', '-'], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -85,11 +184,6 @@ function formatDocument(document: VscodeTextDocument): Promise<unknown[]> {
     child.stdin.end(document.getText());
   });
 }
-
-type VscodePosition = Readonly<{
-  line: number;
-  character: number;
-}>;
 
 function runQueryCommand(document: VscodeTextDocument, args: readonly string[]): Promise<string> {
   return new Promise((resolve) => {
@@ -124,7 +218,21 @@ function completionKindToVscode(kind: string): number {
   }
 }
 
-async function provideCompletions(document: VscodeTextDocument, position: VscodePosition): Promise<unknown[]> {
+async function provideCompletions(
+  diagnostics: { set(uri: unknown, items: unknown[]): void; delete(uri: unknown): void },
+  document: VscodeTextDocument,
+  position: VscodePosition,
+): Promise<unknown[]> {
+  if (document.languageId !== 'lite' || document.uri.scheme !== 'file') return [];
+  const client = await ensureLspClient(diagnostics, document);
+  if (client !== undefined) {
+    const items = await client.completion(document.uri.toString(), position.line, position.character).catch(() => []);
+    return items.map((item) => {
+      const entry = new vscode.CompletionItem(item.label, lspCompletionKindToVscode(item.kind));
+      if (item.detail !== undefined && item.detail !== '') entry.detail = item.detail;
+      return entry;
+    });
+  }
   const raw = await runQueryCommand(document, [
     'check',
     '--complete',
@@ -139,7 +247,18 @@ async function provideCompletions(document: VscodeTextDocument, position: Vscode
   });
 }
 
-async function provideDefinition(document: VscodeTextDocument, position: VscodePosition): Promise<unknown | undefined> {
+async function provideDefinition(
+  diagnostics: { set(uri: unknown, items: unknown[]): void; delete(uri: unknown): void },
+  document: VscodeTextDocument,
+  position: VscodePosition,
+): Promise<unknown | undefined> {
+  if (document.languageId !== 'lite' || document.uri.scheme !== 'file') return undefined;
+  const client = await ensureLspClient(diagnostics, document);
+  if (client !== undefined) {
+    const loc = await client.definition(document.uri.toString(), position.line, position.character).catch(() => null);
+    if (loc === null || loc === undefined) return undefined;
+    return new vscode.Location(vscode.Uri.parse(loc.uri), lspRangeToVscode(loc.range));
+  }
   const raw = await runQueryCommand(document, [
     'check',
     '--definition',
@@ -154,43 +273,164 @@ async function provideDefinition(document: VscodeTextDocument, position: VscodeP
   return new vscode.Location(vscode.Uri.file(def.file), new vscode.Position(line, col));
 }
 
+async function provideHover(
+  diagnostics: { set(uri: unknown, items: unknown[]): void; delete(uri: unknown): void },
+  document: VscodeTextDocument,
+  position: VscodePosition,
+): Promise<unknown | undefined> {
+  if (document.languageId !== 'lite' || document.uri.scheme !== 'file') return undefined;
+  const client = await ensureLspClient(diagnostics, document);
+  if (client === undefined) return undefined;
+  const res = await client.hover(document.uri.toString(), position.line, position.character).catch(() => null);
+  if (res === null || res === undefined || typeof res.contents?.value !== 'string') return undefined;
+  const md = new vscode.MarkdownString(res.contents.value);
+  md.isTrusted = true;
+  return new vscode.Hover(md);
+}
+
+async function provideDocumentSymbols(
+  diagnostics: { set(uri: unknown, items: unknown[]): void; delete(uri: unknown): void },
+  document: VscodeTextDocument,
+): Promise<unknown[]> {
+  if (document.languageId !== 'lite' || document.uri.scheme !== 'file') return [];
+  const client = await ensureLspClient(diagnostics, document);
+  if (client === undefined) return [];
+  const syms = await client.documentSymbol(document.uri.toString()).catch(() => []);
+  return Array.isArray(syms) ? syms.map((s) => lspSymbolToVscode(s)) : [];
+}
+
+async function provideFormatting(
+  diagnostics: { set(uri: unknown, items: unknown[]): void; delete(uri: unknown): void },
+  document: VscodeTextDocument,
+): Promise<unknown[]> {
+  if (document.languageId !== 'lite' || document.uri.scheme !== 'file') return [];
+  const client = await ensureLspClient(diagnostics, document);
+  if (client !== undefined) {
+    const edits = await client.formatting(document.uri.toString()).catch(() => null);
+    if (Array.isArray(edits)) {
+      return edits.map((ed) => vscode.TextEdit.replace(lspRangeToVscode(ed.range), ed.newText));
+    }
+  }
+  return formatDocumentSubprocess(document);
+}
+
+async function provideRename(
+  diagnostics: { set(uri: unknown, items: unknown[]): void; delete(uri: unknown): void },
+  document: VscodeTextDocument,
+  position: VscodePosition,
+  newName: string,
+): Promise<unknown | undefined> {
+  if (document.languageId !== 'lite' || document.uri.scheme !== 'file') return undefined;
+  const client = await ensureLspClient(diagnostics, document);
+  if (client === undefined) return undefined;
+  const edit = await client.rename(document.uri.toString(), position.line, position.character, newName).catch(() => null);
+  if (edit === null || edit === undefined || edit.changes === undefined) return undefined;
+  const wsEdit = new vscode.WorkspaceEdit();
+  for (const [uri, edits] of Object.entries(edit.changes)) {
+    const targetUri = vscode.Uri.parse(uri);
+    for (const ed of edits) {
+      wsEdit.replace(targetUri, lspRangeToVscode(ed.range), ed.newText);
+    }
+  }
+  return wsEdit;
+}
+
 export function activate(context: VscodeContext): void {
   const diagnostics = vscode.languages.createDiagnosticCollection('lite');
   context.subscriptions.push(diagnostics);
 
+  const syncOpen = (doc: VscodeTextDocument): void => {
+    if (doc.languageId !== 'lite' || doc.uri.scheme !== 'file') return;
+    void ensureLspClient(diagnostics, doc).then((client) => {
+      if (client !== undefined) {
+        client.didOpen(doc.uri.toString(), doc.getText(), doc.version);
+      } else {
+        checkDocumentSubprocess(doc, diagnostics);
+      }
+    });
+  };
+
   for (const doc of vscode.workspace.textDocuments as VscodeTextDocument[]) {
-    checkDocument(doc, diagnostics);
+    syncOpen(doc);
   }
 
   context.subscriptions.push(
+    {
+      dispose() {
+        void activeLspClient?.stop();
+        activeLspClient = undefined;
+      },
+    },
     vscode.workspace.onDidOpenTextDocument((doc: VscodeTextDocument) => {
-      checkDocument(doc, diagnostics);
+      syncOpen(doc);
+    }),
+    vscode.workspace.onDidChangeTextDocument((event: Readonly<{ document: VscodeTextDocument }>) => {
+      const doc = event.document;
+      if (doc.languageId !== 'lite' || doc.uri.scheme !== 'file') return;
+      void ensureLspClient(diagnostics, doc).then((client) => {
+        if (client !== undefined) {
+          client.didChange(doc.uri.toString(), doc.getText(), doc.version);
+        }
+      });
     }),
     vscode.workspace.onDidSaveTextDocument((doc: VscodeTextDocument) => {
+      if (doc.languageId !== 'lite' || doc.uri.scheme !== 'file') return;
       const checkOnSave = Boolean(vscode.workspace.getConfiguration('lite').get('checkOnSave', true));
-      if (checkOnSave) checkDocument(doc, diagnostics);
+      if (!checkOnSave) return;
+      void ensureLspClient(diagnostics, doc).then((client) => {
+        if (client !== undefined) {
+          client.didSave(doc.uri.toString(), doc.getText());
+        } else {
+          checkDocumentSubprocess(doc, diagnostics);
+        }
+      });
     }),
     vscode.workspace.onDidCloseTextDocument((doc: VscodeTextDocument) => {
+      if (doc.languageId === 'lite' && doc.uri.scheme === 'file' && activeLspClient?.isRunning()) {
+        activeLspClient.didClose(doc.uri.toString());
+      }
       diagnostics.delete(doc.uri);
     }),
     vscode.languages.registerDocumentFormattingEditProvider('lite', {
       provideDocumentFormattingEdits(doc: VscodeTextDocument) {
-        return formatDocument(doc);
+        return provideFormatting(diagnostics, doc);
       },
     }),
     vscode.languages.registerCompletionItemProvider('lite', {
       provideCompletionItems(doc: VscodeTextDocument, pos: VscodePosition) {
-        return provideCompletions(doc, pos);
+        return provideCompletions(diagnostics, doc, pos);
       },
     }, '.'),
     vscode.languages.registerDefinitionProvider('lite', {
       provideDefinition(doc: VscodeTextDocument, pos: VscodePosition) {
-        return provideDefinition(doc, pos);
+        return provideDefinition(diagnostics, doc, pos);
+      },
+    }),
+    vscode.languages.registerHoverProvider('lite', {
+      provideHover(doc: VscodeTextDocument, pos: VscodePosition) {
+        return provideHover(diagnostics, doc, pos);
+      },
+    }),
+    vscode.languages.registerDocumentSymbolProvider('lite', {
+      provideDocumentSymbols(doc: VscodeTextDocument) {
+        return provideDocumentSymbols(diagnostics, doc);
+      },
+    }),
+    vscode.languages.registerRenameProvider('lite', {
+      provideRenameEdits(doc: VscodeTextDocument, pos: VscodePosition, newName: string) {
+        return provideRename(diagnostics, doc, pos, newName);
       },
     }),
     vscode.commands.registerCommand('lite.checkFile', () => {
       const doc = vscode.window.activeTextEditor?.document as VscodeTextDocument | undefined;
-      if (doc !== undefined) checkDocument(doc, diagnostics);
+      if (doc === undefined || doc.languageId !== 'lite' || doc.uri.scheme !== 'file') return;
+      void ensureLspClient(diagnostics, doc).then((client) => {
+        if (client !== undefined) {
+          client.didChange(doc.uri.toString(), doc.getText(), doc.version);
+        } else {
+          checkDocumentSubprocess(doc, diagnostics);
+        }
+      });
     }),
     vscode.commands.registerCommand('lite.runFile', async () => {
       const doc = vscode.window.activeTextEditor?.document as VscodeTextDocument | undefined;
@@ -206,4 +446,9 @@ export function activate(context: VscodeContext): void {
   );
 }
 
-export function deactivate(): void {}
+export async function deactivate(): Promise<void> {
+  if (activeLspClient !== undefined) {
+    await activeLspClient.stop().catch(() => undefined);
+    activeLspClient = undefined;
+  }
+}

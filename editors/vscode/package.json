@@ -71,13 +71,18 @@
           "type": "boolean",
           "default": true,
           "description": "Run lite check automatically when saving Lite source files."
+        },
+        "lite.useLsp": {
+          "type": "boolean",
+          "default": true,
+          "description": "Use the persistent `lite lsp` JSON-RPC language server for live diagnostics, hover, outline, formatting, completion, definition, and rename."
         }
       }
     }
   },
   "scripts": {
     "build": "node scripts/build.ts",
-    "test": "npm run build && node --test test/grammar.test.ts test/extension.test.ts",
+    "test": "npm run build && node --test test/grammar.test.ts test/extension.test.ts test/lsp-session.test.ts",
     "vscode:prepublish": "npm run build",
     "package": "npm run build && vsce package --no-dependencies --allow-missing-repository --out ../../dist/vscode/lite-0.2.0.vsix"
   },
