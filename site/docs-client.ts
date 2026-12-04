@@ -19,8 +19,10 @@ export type RenderedDocument = Readonly<{
 }>;
 
 export type ModuleSymbolDoc = Readonly<{
-  kind: 'type' | 'fn' | 'const';
+  kind: 'type' | 'fn' | 'const' | 'property';
   functionKind?: 'module' | 'static' | 'instance';
+  inlinePolicy?: 'hint' | 'always' | 'never';
+  accessors?: string;
   aliasTarget?: string;
   name: string;
   signature: string;

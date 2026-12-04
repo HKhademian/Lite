@@ -232,8 +232,10 @@ extractDeclListFromAst := fn(source: String, m: ast.ModuleAst, declIds: List<Int
         d.kind == ast.DeclKind.Interface or d.kind == ast.DeclKind.Alias or
         d.kind == ast.DeclKind.Distinct {
             kind = "type";
-        } else if d.kind == ast.DeclKind.Fn or d.kind == ast.DeclKind.Property {
+        } else if d.kind == ast.DeclKind.Fn {
             kind = "fn";
+        } else if d.kind == ast.DeclKind.Property {
+            kind = "property";
         } else if d.kind == ast.DeclKind.TypeMember and d.initExprId >= 0 and d.initExprId < m.exprs.length() {
             ek := m.exprs[d.initExprId].kind;
             if ek == ast.ExprKind.FnLit or ek == ast.ExprKind.Lambda {

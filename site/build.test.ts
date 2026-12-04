@@ -178,7 +178,7 @@ test('buildSite generates static pages and metadata in dist/site', async () => {
   for (const [symbol, label] of [
     ['Vec2.of', 'Static type function'],
     ['Vec.from', 'Static type function'],
-    ['Vec.dim', 'Instance type function'],
+    ['Vec.dim', 'Property'],
     ['Vec.set', 'Instance type function'],
   ]) {
     const card = vectorHtml.split(`id="${symbol}"`)[1]?.split('</article>')[0];

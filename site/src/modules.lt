@@ -468,7 +468,7 @@ pub buildModulesPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: Strin
         mut constCards: List<String> = [];
         mut fnCards: List<String> = [];
         mut fnGroups: List<Int> = [];
-        fnLabels: List<String> = ["Module function", "Static type function", "Instance type function"];
+        fnLabels: List<String> = ["Module function", "Static type function", "Instance type function", "Property"];
         mut typeToc: List<String> = [];
         mut constToc: List<String> = [];
         mut fnToc: List<String> = [];
@@ -482,8 +482,8 @@ pub buildModulesPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: Strin
         loop json.arrayOffsets(inputJson, symsF.valuePos) as sPos {
             sKind := json.readFieldString(inputJson, sPos, "kind").value;
             sFnKind := json.readFieldString(inputJson, sPos, "functionKind").value;
-            fnGroup := if sFnKind == "static" { 1 } else if sFnKind == "instance" { 2 } else { 0 };
-            label := if sKind == "fn" { fnLabels[fnGroup] } else { sKind };
+            fnGroup := if sKind == "property" { 3 } else if sFnKind == "static" { 1 } else if sFnKind == "instance" { 2 } else { 0 };
+            label := if sKind == "fn" { fnLabels[fnGroup] } else if sKind == "property" { "Property" } else { sKind };
             sName := json.readFieldString(inputJson, sPos, "name").value;
             sSig := json.readFieldString(inputJson, sPos, "signature").value;
             sSigHtmlR := json.readFieldString(inputJson, sPos, "signatureHtml");
@@ -559,7 +559,7 @@ pub buildModulesPayloadJson := fn(inputJson: String): (ok: Bool, jsonText: Strin
         if fnCards.length() > 0 {
             mut tocItems.pushBack("<li><a href=\"#functions\">Functions</a></li>");
             mut sections: List<String> = [];
-            groupTitles: List<String> = ["Module functions", "Static type functions", "Instance type functions"];
+            groupTitles: List<String> = ["Module functions", "Static type functions", "Instance type functions", "Properties"];
             loop 0..groupTitles.length() as gi {
                 mut cards: List<String> = [];
                 loop 0..fnCards.length() as fi {
