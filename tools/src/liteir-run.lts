@@ -1,0 +1,117 @@
+/** Tier 2 Portable IR Runner (`liteir-run`): loads binary `.lmir`, optionally optimizes, compiles to LiteVM, and executes (zero frontend/emitter imports). */
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+lmir := import "lite/compiler/lmir";
+validate := import "lite/compiler/validate";
+opt := import "lite/compiler/opt";
+lvmComp := import "lite/compiler/lvm";
+lvmTypes := import "lite/vm/lvm-types";
+lvmRt := import "lite/vm/lvm-rt";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+
+parseDec := fn(raw: String): Int {
+    var acc := 0;
+    var i := 0;
+    loop i < raw.length() {
+        ch := raw.at(i);
+        if ch >= "0" and ch <= "9" { acc = acc * 10 + ch.digitValue(); }
+        i += 1;
+    }
+    acc
+};
+
+mainRun := fn(): Int {
+    mut args := io.inputArgs();
+    var filePath := "";
+    var entryFn := lmir.ENTRY_MAIN;
+    var gasLimit: lvmTypes.GasBudget = 0;
+    var runOpt := false;
+    var dumpLmir := false;
+
+    loop args.length() > 0 {
+        a := mut args.popFront();
+        if a == "--opt" {
+            runOpt = true;
+        } else if a == "--dump-lmir" {
+            dumpLmir = true;
+        } else if (a == "--entry" or a == "--lvm-fn") and args.length() > 0 {
+            entryFn = mut args.popFront();
+        } else if a.startsWith("--entry=") {
+            entryFn = a.slice(8, a.length());
+        } else if (a == "--gas" or a == "--lvm-gas") and args.length() > 0 {
+            gasLimit = parseDec(mut args.popFront());
+        } else if a.startsWith("--gas=") {
+            gasLimit = parseDec(a.slice(6, a.length()));
+        } else if a == "-h" or a == "--help" {
+            io.outputLine("Usage: liteir-run [--opt] [--dump-lmir] [--entry FN] [--gas N] FILE.lmir");
+            return 0;
+        } else if not a.startsWith("-") and filePath == "" {
+            filePath = a;
+        }
+    }
+
+    if filePath == "" {
+        io.errorLine("Usage: liteir-run [--opt] [--dump-lmir] [--entry FN] [--gas N] FILE.lmir");
+        return 2;
+    }
+
+    cwd := proc.cwd();
+    absPath := if filePath.startsWith("/") or cwd == "" or cwd == "." { filePath } else { path.join(cwd, filePath) };
+    rawBytes := fs.readBytes(absPath);
+    if rawBytes.length() == 0 {
+        io.errorLine("liteir-run: cannot read or empty .lmir file: " + absPath);
+        return 1;
+    }
+
+    var mut lm := lmir.decodeLmirBinary(rawBytes);
+    if not lm.ok {
+        io.errorLine(lm.error);
+        return 2;
+    }
+    vr := validate.validateLmir(lm);
+    if not vr.ok {
+        loop vr.errors as ve { io.errorLine("lmir-validate: " + ve); }
+        return 2;
+    }
+    if runOpt {
+        opt.optimizeLmir(mut lm);
+    }
+    if dumpLmir {
+        io.output(lmir.dumpLmir(lm));
+        return 0;
+    }
+
+    prog := lvmComp.compileLmirToLvm(lm);
+    if not prog.ok {
+        io.errorLine(prog.error);
+        return 2;
+    }
+    var effFn := entryFn;
+    if effFn == lmir.ENTRY_MAIN and not prog.fnIdxByName.has(lmir.ENTRY_MAIN) and prog.fnIdxByName.has("main") {
+        effFn = "main";
+    }
+    emptyArgs: List<lvmTypes.LvmVal> = [];
+    emptyBps: Set<Int> = [];
+    res := lvmRt.runLvm(prog, effFn, emptyArgs, gasLimit, emptyBps);
+    if not res.ok {
+        io.errorLine("liteir-run: " + (if res.outOfGas { "out of gas" } else { res.error }));
+        return 1;
+    }
+    if res.stdout =!= "" {
+        io.output(res.stdout);
+    }
+    if res.value.kind =!= .Unit {
+        io.outputLine(lvmRt.formatLvmVal(res.value));
+    }
+    0
+};
+
+code := mainRun();
+if code =!= 0 { io.exit(code); }

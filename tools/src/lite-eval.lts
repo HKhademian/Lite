@@ -1,0 +1,141 @@
+/** Tier 1 Full Source Runner (`lite-eval`): compiles and evaluates Lite source files or `--eval` expressions directly in LiteVM with zero C toolchain. */
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+check := import "lite/compiler/check";
+lmir := import "lite/compiler/lmir";
+lower := import "lite/compiler/lower";
+lvmComp := import "lite/compiler/lvm";
+lvmTypes := import "lite/vm/lvm-types";
+lvmRt := import "lite/vm/lvm-rt";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Set } := import "type/set";
+
+parseDec := fn(raw: String): Int {
+    var acc := 0;
+    var i := 0;
+    loop i < raw.length() {
+        ch := raw.at(i);
+        if ch >= "0" and ch <= "9" { acc = acc * 10 + ch.digitValue(); }
+        i += 1;
+    }
+    acc
+};
+
+wrapEval := fn(exprOrStmts: String): String {
+    trimmed := exprOrStmts.trim();
+    if trimmed.endsWith(";") {
+        "io := import \"core/io\";\n" + trimmed + "\n"
+    } else {
+        "io := import \"core/io\";\nio.outputLine(" + trimmed + ");\n"
+    }
+};
+
+mainRun := fn(): Int {
+    mut args := io.inputArgs();
+    var filePath := "";
+    var evalExpr := "";
+    var rootDir := "";
+    var stdlibDir := "";
+    var entryFn := lmir.ENTRY_MAIN;
+    var gasLimit: lvmTypes.GasBudget = 0;
+
+    loop args.length() > 0 {
+        a := mut args.popFront();
+        if a == "--eval" and args.length() > 0 {
+            evalExpr = mut args.popFront();
+        } else if a.startsWith("--eval=") {
+            evalExpr = a.slice(7, a.length());
+        } else if a == "--root" and args.length() > 0 {
+            rootDir = mut args.popFront();
+        } else if a.startsWith("--root=") {
+            rootDir = a.slice(7, a.length());
+        } else if a == "--stdlib" and args.length() > 0 {
+            stdlibDir = mut args.popFront();
+        } else if a.startsWith("--stdlib=") {
+            stdlibDir = a.slice(9, a.length());
+        } else if (a == "--entry" or a == "--lvm-fn") and args.length() > 0 {
+            entryFn = mut args.popFront();
+        } else if a.startsWith("--entry=") {
+            entryFn = a.slice(8, a.length());
+        } else if (a == "--gas" or a == "--lvm-gas") and args.length() > 0 {
+            gasLimit = parseDec(mut args.popFront());
+        } else if a.startsWith("--gas=") {
+            gasLimit = parseDec(a.slice(6, a.length()));
+        } else if a == "-h" or a == "--help" {
+            io.outputLine("Usage: lite-eval [--root DIR] [--stdlib DIR] [--entry FN] [--gas N] [--eval EXPR | FILE.lts]");
+            return 0;
+        } else if not a.startsWith("-") and filePath == "" {
+            filePath = a;
+        }
+    }
+
+    if filePath == "" and evalExpr == "" {
+        io.errorLine("Usage: lite-eval [--root DIR] [--stdlib DIR] [--entry FN] [--gas N] [--eval EXPR | FILE.lts]");
+        return 2;
+    }
+
+    cwd := proc.cwd();
+    effRoot := if rootDir =!= "" { rootDir } else if cwd =!= "" { cwd } else { "." };
+    effStd := if stdlibDir =!= "" {
+        stdlibDir
+    } else if fs.kind(path.join(effRoot, "lib/type/int.lt")) == fs.FILE_KIND_FILE {
+        path.join(effRoot, "lib")
+    } else {
+        ""
+    };
+    if effStd == "" {
+        io.errorLine("lite-eval: cannot locate stdlib (pass --root DIR or --stdlib DIR)");
+        return 2;
+    }
+
+    emptyPkgs: Map<String, String> = [];
+    var mut sess := check.newMultiRootCheckSession(effRoot, effStd, emptyPkgs, "");
+    target := if evalExpr =!= "" {
+        p := path.join(effRoot, "__lite_eval.lts");
+        check.setVirtualFile(mut sess, p, wrapEval(evalExpr));
+        p
+    } else if filePath.startsWith("/") {
+        filePath
+    } else {
+        path.join(cwd, filePath)
+    };
+
+    lm := lower.lowerProject(mut sess, target, lower.native64Profile(), true);
+    if not lm.ok {
+        io.errorLine(lm.error);
+        return 2;
+    }
+    prog := lvmComp.compileLmirToLvm(lm);
+    if not prog.ok {
+        io.errorLine(prog.error);
+        return 2;
+    }
+    var effFn := entryFn;
+    if effFn == lmir.ENTRY_MAIN and not prog.fnIdxByName.has(lmir.ENTRY_MAIN) and prog.fnIdxByName.has("main") {
+        effFn = "main";
+    }
+    emptyArgs: List<lvmTypes.LvmVal> = [];
+    emptyBps: Set<Int> = [];
+    res := lvmRt.runLvm(prog, effFn, emptyArgs, gasLimit, emptyBps);
+    if not res.ok {
+        io.errorLine("lite-eval: " + (if res.outOfGas { "out of gas" } else { res.error }));
+        return 1;
+    }
+    if res.stdout =!= "" {
+        io.output(res.stdout);
+    }
+    if res.value.kind =!= .Unit {
+        io.outputLine(lvmRt.formatLvmVal(res.value));
+    }
+    0
+};
+
+code := mainRun();
+if code =!= 0 { io.exit(code); }

@@ -127,6 +127,7 @@ loop files as name {
     if inList(sourceExts, ext) or inList(dataExts, ext) { continue; }
     if ext == ".html" and name.startsWithAt(0, "brand/investigation/") { continue; }
     if (ext == ".c" or ext == ".wasm") and (name.startsWithAt(0, "lib/tests/compiler/references/generated/") or name.startsWithAt(0, "bootstrap/")) { continue; }
+    if (ext == ".c" or ext == ".h") and (name == "lib/lite/vm/liblitevm.h" or name.startsWithAt(0, "samples/embedding/")) { continue; }
     if ext == ".sh" and (name == "bootstrap/self-host-c.sh" or name == "bootstrap/build-native-cli.sh") { continue; }
     if ext == ".code-snippets" and name.startsWithAt(0, "editors/vscode/snippets/") { continue; }
     content := fs.readBytes(absPath);

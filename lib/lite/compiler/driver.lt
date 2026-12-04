@@ -133,6 +133,7 @@ pub run := fn(rawArgs: List<String>): Unit {
     var emitMode := "wasm";
     var explicitEmit := false;
     var binaryFlag := false;
+    var libraryFlag := false;
     var rootDir := "";
     var projectDir := "";
     var stdlibDir := "";
@@ -164,6 +165,8 @@ pub run := fn(rawArgs: List<String>): Unit {
             readStdin = true;
         } else if arg == "--binary" {
             binaryFlag = true;
+        } else if arg == "--library" {
+            libraryFlag = true;
         } else if arg == "--format" {
             formatFlag = true;
         } else if arg == "--dump-tokens" {
@@ -548,7 +551,7 @@ pub run := fn(rawArgs: List<String>): Unit {
             return;
         }
         .C {
-            cRes := emitC.emitC(lm, false);
+            cRes := emitC.emitC(lm, libraryFlag);
             if not cRes.ok {
                 io.errorLine(cRes.error);
                 io.exit(2);

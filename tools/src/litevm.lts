@@ -1,0 +1,106 @@
+/** Tier 3 Bytecode-Only Runner (`litevm`): executes precompiled binary `.ltbc` files with zero compiler dependencies. */
+
+fs := import "core/file";
+io := import "core/io";
+path := import "core/path";
+proc := import "core/process";
+lvmTypes := import "lite/vm/lvm-types";
+lvmCodec := import "lite/vm/lvm-codec";
+lvmRt := import "lite/vm/lvm-rt";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+
+parseDec := fn(raw: String): Int {
+    var acc := 0;
+    var i := 0;
+    loop i < raw.length() {
+        ch := raw.at(i);
+        if ch >= "0" and ch <= "9" { acc = acc * 10 + ch.digitValue(); }
+        i += 1;
+    }
+    acc
+};
+
+mainRun := fn(): Int {
+    mut args := io.inputArgs();
+    var filePath := "";
+    var entryFn := "$main";
+    var gasLimit: lvmTypes.GasBudget = 0;
+    var dumpOnly := false;
+    var externsOnly := false;
+
+    loop args.length() > 0 {
+        a := mut args.popFront();
+        if a == "--dump" {
+            dumpOnly = true;
+        } else if a == "--externs" {
+            externsOnly = true;
+        } else if (a == "--entry" or a == "--lvm-fn") and args.length() > 0 {
+            entryFn = mut args.popFront();
+        } else if a.startsWith("--entry=") {
+            entryFn = a.slice(8, a.length());
+        } else if (a == "--gas" or a == "--lvm-gas") and args.length() > 0 {
+            gasLimit = parseDec(mut args.popFront());
+        } else if a.startsWith("--gas=") {
+            gasLimit = parseDec(a.slice(6, a.length()));
+        } else if a == "-h" or a == "--help" {
+            io.outputLine("Usage: litevm [--entry FN] [--gas N] [--dump] [--externs] FILE.ltbc");
+            return 0;
+        } else if not a.startsWith("-") and filePath == "" {
+            filePath = a;
+        }
+    }
+
+    if filePath == "" {
+        io.errorLine("Usage: litevm [--entry FN] [--gas N] [--dump] [--externs] FILE.ltbc");
+        return 2;
+    }
+
+    cwd := proc.cwd();
+    absPath := if filePath.startsWith("/") or cwd == "" or cwd == "." { filePath } else { path.join(cwd, filePath) };
+    rawBytes := fs.readBytes(absPath);
+    if rawBytes.length() == 0 {
+        io.errorLine("litevm: cannot read or empty .ltbc file: " + absPath);
+        return 1;
+    }
+
+    prog := lvmCodec.decodeLvmBinary(rawBytes);
+    if not prog.ok {
+        io.errorLine(prog.error);
+        return 2;
+    }
+    if dumpOnly {
+        io.output(lvmCodec.dumpLvm(prog));
+        return 0;
+    }
+    if externsOnly {
+        exts := lvmCodec.lvmRequiredExterns(prog);
+        loop exts as e { io.outputLine(e); }
+        return 0;
+    }
+
+    var effFn := entryFn;
+    if effFn == "$main" and not prog.fnIdxByName.has("$main") and prog.fnIdxByName.has("main") {
+        effFn = "main";
+    }
+    emptyArgs: List<lvmTypes.LvmVal> = [];
+    emptyBps: Set<Int> = [];
+    res := lvmRt.runLvm(prog, effFn, emptyArgs, gasLimit, emptyBps);
+    if not res.ok {
+        io.errorLine("litevm: " + (if res.outOfGas { "out of gas" } else { res.error }));
+        return 1;
+    }
+    if res.stdout =!= "" {
+        io.output(res.stdout);
+    }
+    if res.value.kind =!= .Unit {
+        io.outputLine(lvmRt.formatLvmVal(res.value));
+    }
+    0
+};
+
+code := mainRun();
+if code =!= 0 { io.exit(code); }

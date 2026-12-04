@@ -1,0 +1,418 @@
+/* Embeddable C11 LiteVM Library (`lib/lite/vm/embed.lt` -> compiled with `--emit=c --library` into freestanding `liblitevm.c`).
+   - Zero compiler, filesystem, or POSIX dependencies: imports ONLY `lite/vm/{lvm-types,lvm-codec,lvm-rt}`.
+   - Exposes a pure scalar C11 ABI (`#export`) consumed by `lib/lite/vm/liblitevm.h` for C/C++/Rust/Zig game engines. */
+
+lvmTypes := import "./lvm-types";
+lvmCodec := import "./lvm-codec";
+lvmRt := import "./lvm-rt";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ Float } := import "type/float";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+
+/* Return status codes for `lite_vm_run_budget` / `lite_vm_step` */
+STATUS_ERR := -1;
+STATUS_OK := 0;
+STATUS_HOST_CALL := 1;
+STATUS_OUT_OF_GAS := 2;
+STATUS_BREAKPOINT := 3;
+STATUS_RUNNING := 4;
+
+var mut gFeedBytes: List<Int> = [];
+var mut gStrBytes: List<Int> = [];
+var mut gLastError: List<Int> = [];
+var mut gProgs: List<lvmTypes.LvmProgram> = [];
+var mut gStates: List<lvmTypes.LvmState> = [];
+var mut gHosts: List<lvmTypes.LvmHostTable> = [];
+var mut gArgs: List<List<lvmTypes.LvmVal>> = [];
+var mut gBreakpoints: List<Set<Int>> = [];
+var mut gAlive: List<Bool> = [];
+var mut gOutStrBytes: List<Int> = [];
+var mut gStdoutBytes: List<Int> = [];
+
+setError := fn(msg: String): Unit {
+    gLastError = msg.utf8Encode();
+};
+
+popStrFromBuf := fn(): String {
+    dec := String.fromUtf8Strict(gStrBytes);
+    loop gStrBytes.length() > 0 { _p := mut gStrBytes.popBack(); }
+    if dec.ok { dec.text } else { "" }
+};
+
+validVm := fn(vmId: Int): Bool {
+    vmId >= 0 and vmId < gAlive.length() and gAlive[vmId]
+};
+
+valKindCode := fn(k: lvmTypes.LvmValKind): Int {
+    match k {
+        .Unit { 0 }
+        .Bool { 1 }
+        .Int { 2 }
+        .Float { 3 }
+        .String { 4 }
+        .Record { 5 }
+        .Enum { 6 }
+    }
+};
+
+/* ---- Byte / UTF-8 staging buffers (pure scalar C ABI) ---- */
+
+pub vmBufReset := fn(): Unit #export("lite_vm_buf_reset") {
+    loop gFeedBytes.length() > 0 { _p := mut gFeedBytes.popBack(); }
+};
+
+pub vmBufPush := fn(byteVal: Int): Unit #export("lite_vm_buf_push") {
+    mut gFeedBytes.pushBack(byteVal.bitAnd(255));
+};
+
+pub vmStrReset := fn(): Unit #export("lite_vm_str_reset") {
+    loop gStrBytes.length() > 0 { _p := mut gStrBytes.popBack(); }
+};
+
+pub vmStrPush := fn(byteVal: Int): Unit #export("lite_vm_str_push") {
+    mut gStrBytes.pushBack(byteVal.bitAnd(255));
+};
+
+pub vmLastErrLen := fn(): Int #export("lite_vm_err_len") {
+    gLastError.length()
+};
+
+pub vmLastErrByte := fn(idx: Int): Int #export("lite_vm_err_byte") {
+    if idx < 0 or idx >= gLastError.length() { return 0; }
+    gLastError[idx]
+};
+
+/* ---- VM Lifecycle ---- */
+
+/** Decodes staged `.ltbc` bytes, initializes persistent globals, snapshots persistent heap watermark, and returns VM handle (`>= 0`, or `-1` on error). */
+pub vmLoadFromBuf := fn(): Int #export("lite_vm_load_from_buf") {
+    prog := lvmCodec.decodeLvmBinary(gFeedBytes);
+    loop gFeedBytes.length() > 0 { _p := mut gFeedBytes.popBack(); }
+    if not prog.ok {
+        setError(prog.error);
+        return -1;
+    }
+
+    emptyArgs: List<lvmTypes.LvmVal> = [];
+    var entry := "$main";
+    if not prog.fnIdxByName.has("$main") and prog.fns.length() > 0 {
+        entry = prog.fns[0].name;
+    }
+    var mut st := lvmRt.initLvmState(prog, entry, emptyArgs);
+    if prog.fnIdxByName.has("$main") {
+        /* Execute module top-level initializers once so globals are live across ticks */
+        var steps := 0;
+        loop not st.halted and steps < 1000000 {
+            _c := lvmRt.stepLvm(mut st, prog);
+            steps += 1;
+        }
+        if st.error =!= "" {
+            setError(st.error);
+            return -1;
+        }
+    }
+    lvmRt.snapshotPersistentHeap(mut st);
+    lvmRt.resetLvmFrame(mut st);
+
+    vmId := gProgs.length();
+    mut gProgs.pushBack(prog);
+    mut gStates.pushBack(st);
+    mut gHosts.pushBack(lvmTypes.newHostTable());
+    emptyCallArgs: List<lvmTypes.LvmVal> = [];
+    mut gArgs.pushBack(emptyCallArgs);
+    emptyBps: Set<Int> = [];
+    mut gBreakpoints.pushBack(emptyBps);
+    mut gAlive.pushBack(true);
+    setError("");
+    vmId
+};
+
+pub vmDestroy := fn(vmId: Int): Int #export("lite_vm_destroy") {
+    if not validVm(vmId) { return STATUS_ERR; }
+    gAlive[vmId] = false;
+    STATUS_OK
+};
+
+/* ---- Host Callback Registration ---- */
+
+pub vmRegisterHostFromStr := fn(vmId: Int): Int #export("lite_vm_register_host_from_str") {
+    name := popStrFromBuf();
+    if not validVm(vmId) { setError("invalid vm handle"); return -1; }
+    var mut tbl := gHosts[vmId];
+    id := lvmTypes.registerHostName(mut tbl, name);
+    gHosts[vmId] = tbl;
+    id
+};
+
+/* ---- Argument Staging ---- */
+
+pub vmArgClear := fn(vmId: Int): Int #export("lite_vm_arg_clear") {
+    if not validVm(vmId) { return STATUS_ERR; }
+    empty: List<lvmTypes.LvmVal> = [];
+    gArgs[vmId] = empty;
+    STATUS_OK
+};
+
+pub vmArgPushInt := fn(vmId: Int, v: Int): Int #export("lite_vm_arg_push_int") {
+    if not validVm(vmId) { return STATUS_ERR; }
+    mut list := gArgs[vmId];
+    mut list.pushBack(lvmTypes.valInt(v));
+    gArgs[vmId] = list;
+    STATUS_OK
+};
+
+pub vmArgPushFloat := fn(vmId: Int, v: Float): Int #export("lite_vm_arg_push_float") {
+    if not validVm(vmId) { return STATUS_ERR; }
+    mut list := gArgs[vmId];
+    mut list.pushBack(lvmTypes.valFloat(v));
+    gArgs[vmId] = list;
+    STATUS_OK
+};
+
+pub vmArgPushBool := fn(vmId: Int, v: Int): Int #export("lite_vm_arg_push_bool") {
+    if not validVm(vmId) { return STATUS_ERR; }
+    mut list := gArgs[vmId];
+    mut list.pushBack(lvmTypes.valBool(v =!= 0));
+    gArgs[vmId] = list;
+    STATUS_OK
+};
+
+pub vmArgPushStrFromBuf := fn(vmId: Int): Int #export("lite_vm_arg_push_str_from_buf") {
+    s := popStrFromBuf();
+    if not validVm(vmId) { return STATUS_ERR; }
+    mut list := gArgs[vmId];
+    mut list.pushBack(lvmTypes.valString(s));
+    gArgs[vmId] = list;
+    STATUS_OK
+};
+
+/* ---- Bounded Call, Stepping, Breakpoints, Frame Reset ---- */
+
+pub vmCallBeginFromStr := fn(vmId: Int): Int #export("lite_vm_call_begin_from_str") {
+    fnName := popStrFromBuf();
+    if not validVm(vmId) { setError("invalid vm handle"); return STATUS_ERR; }
+    var mut st := gStates[vmId];
+    ok := lvmRt.prepareLvmCall(mut st, gProgs[vmId], fnName, gArgs[vmId]);
+    gStates[vmId] = st;
+    if not ok {
+        setError(st.error);
+        return STATUS_ERR;
+    }
+    STATUS_OK
+};
+
+pub vmRunBudget := fn(vmId: Int, gasLimit: Int): Int #export("lite_vm_run_budget") {
+    if not validVm(vmId) { setError("invalid vm handle"); return STATUS_ERR; }
+    var mut st := gStates[vmId];
+    prog := gProgs[vmId];
+    hosts := gHosts[vmId];
+    bps := gBreakpoints[vmId];
+
+    loop not st.halted {
+        if st.awaitingHost {
+            gStates[vmId] = st;
+            return STATUS_HOST_CALL;
+        }
+        if bps.has(st.pc) {
+            gStates[vmId] = st;
+            return STATUS_BREAKPOINT;
+        }
+        if gasLimit > 0 and st.steps >= gasLimit {
+            gStates[vmId] = st;
+            return STATUS_OUT_OF_GAS;
+        }
+        _cont := lvmRt.stepLvmWithHosts(mut st, prog, hosts);
+        if st.awaitingHost {
+            gStates[vmId] = st;
+            return STATUS_HOST_CALL;
+        }
+    }
+
+    gStates[vmId] = st;
+    if st.error =!= "" {
+        setError(st.error);
+        return STATUS_ERR;
+    }
+    STATUS_OK
+};
+
+pub vmStep := fn(vmId: Int): Int #export("lite_vm_step") {
+    if not validVm(vmId) { setError("invalid vm handle"); return STATUS_ERR; }
+    var mut st := gStates[vmId];
+    if st.halted { return if st.error =!= "" { STATUS_ERR } else { STATUS_OK }; }
+    if st.awaitingHost { return STATUS_HOST_CALL; }
+    _c := lvmRt.stepLvmWithHosts(mut st, gProgs[vmId], gHosts[vmId]);
+    gStates[vmId] = st;
+    if st.awaitingHost { return STATUS_HOST_CALL; }
+    if st.halted {
+        if st.error =!= "" { setError(st.error); return STATUS_ERR; }
+        return STATUS_OK;
+    }
+    STATUS_RUNNING
+};
+
+pub vmSetBreakpoint := fn(vmId: Int, pc: Int): Int #export("lite_vm_set_breakpoint") {
+    if not validVm(vmId) { return STATUS_ERR; }
+    mut bps := gBreakpoints[vmId];
+    mut bps.add(pc);
+    gBreakpoints[vmId] = bps;
+    STATUS_OK
+};
+
+pub vmClearBreakpoints := fn(vmId: Int): Int #export("lite_vm_clear_breakpoints") {
+    if not validVm(vmId) { return STATUS_ERR; }
+    emptyBps: Set<Int> = [];
+    gBreakpoints[vmId] = emptyBps;
+    STATUS_OK
+};
+
+pub vmResetFrame := fn(vmId: Int): Int #export("lite_vm_reset_frame") {
+    if not validVm(vmId) { return STATUS_ERR; }
+    var mut st := gStates[vmId];
+    lvmRt.resetLvmFrame(mut st);
+    gStates[vmId] = st;
+    STATUS_OK
+};
+
+pub vmPc := fn(vmId: Int): Int #export("lite_vm_pc") {
+    if not validVm(vmId) { return -1; }
+    gStates[vmId].pc
+};
+
+pub vmSteps := fn(vmId: Int): Int #export("lite_vm_steps") {
+    if not validVm(vmId) { return 0; }
+    gStates[vmId].steps
+};
+
+/* ---- Pending Host Call Inspection & Resume ---- */
+
+pub vmPendingHostId := fn(vmId: Int): Int #export("lite_vm_pending_host_id") {
+    if not validVm(vmId) { return -1; }
+    st := gStates[vmId];
+    if not st.awaitingHost { return -1; }
+    lvmTypes.lookupHostId(gHosts[vmId], st.pendingHostName)
+};
+
+pub vmPendingHostArgc := fn(vmId: Int): Int #export("lite_vm_pending_host_argc") {
+    if not validVm(vmId) { return 0; }
+    gStates[vmId].pendingHostArgs.length()
+};
+
+pub vmPendingHostArgKind := fn(vmId: Int, idx: Int): Int #export("lite_vm_pending_host_arg_kind") {
+    if not validVm(vmId) { return 0; }
+    args := gStates[vmId].pendingHostArgs;
+    if idx < 0 or idx >= args.length() { return 0; }
+    valKindCode(args[idx].kind)
+};
+
+pub vmPendingHostArgInt := fn(vmId: Int, idx: Int): Int #export("lite_vm_pending_host_arg_int") {
+    if not validVm(vmId) { return 0; }
+    args := gStates[vmId].pendingHostArgs;
+    if idx < 0 or idx >= args.length() { return 0; }
+    args[idx].intVal
+};
+
+pub vmPendingHostArgFloat := fn(vmId: Int, idx: Int): Float #export("lite_vm_pending_host_arg_float") {
+    if not validVm(vmId) { return 0.0; }
+    args := gStates[vmId].pendingHostArgs;
+    if idx < 0 or idx >= args.length() { return 0.0; }
+    args[idx].floatVal
+};
+
+pub vmPendingHostArgBool := fn(vmId: Int, idx: Int): Int #export("lite_vm_pending_host_arg_bool") {
+    if not validVm(vmId) { return 0; }
+    args := gStates[vmId].pendingHostArgs;
+    if idx < 0 or idx >= args.length() { return 0; }
+    if args[idx].boolVal { 1 } else { 0 }
+};
+
+pub vmResumeHostUnit := fn(vmId: Int): Int #export("lite_vm_resume_host_unit") {
+    if not validVm(vmId) { return STATUS_ERR; }
+    var mut st := gStates[vmId];
+    lvmRt.resumeLvmHost(mut st, lvmTypes.valUnit());
+    gStates[vmId] = st;
+    STATUS_OK
+};
+
+pub vmResumeHostInt := fn(vmId: Int, v: Int): Int #export("lite_vm_resume_host_int") {
+    if not validVm(vmId) { return STATUS_ERR; }
+    var mut st := gStates[vmId];
+    lvmRt.resumeLvmHost(mut st, lvmTypes.valInt(v));
+    gStates[vmId] = st;
+    STATUS_OK
+};
+
+pub vmResumeHostFloat := fn(vmId: Int, v: Float): Int #export("lite_vm_resume_host_float") {
+    if not validVm(vmId) { return STATUS_ERR; }
+    var mut st := gStates[vmId];
+    lvmRt.resumeLvmHost(mut st, lvmTypes.valFloat(v));
+    gStates[vmId] = st;
+    STATUS_OK
+};
+
+pub vmResumeHostBool := fn(vmId: Int, v: Int): Int #export("lite_vm_resume_host_bool") {
+    if not validVm(vmId) { return STATUS_ERR; }
+    var mut st := gStates[vmId];
+    lvmRt.resumeLvmHost(mut st, lvmTypes.valBool(v =!= 0));
+    gStates[vmId] = st;
+    STATUS_OK
+};
+
+pub vmResumeHostStrFromBuf := fn(vmId: Int): Int #export("lite_vm_resume_host_str_from_buf") {
+    s := popStrFromBuf();
+    if not validVm(vmId) { return STATUS_ERR; }
+    var mut st := gStates[vmId];
+    lvmRt.resumeLvmHost(mut st, lvmTypes.valString(s));
+    gStates[vmId] = st;
+    STATUS_OK
+};
+
+/* ---- Return Value & Stdout Inspection ---- */
+
+topVal := fn(vmId: Int): lvmTypes.LvmVal {
+    if not validVm(vmId) { return lvmTypes.valUnit(); }
+    st := gStates[vmId];
+    if st.stack.length() == 0 { return lvmTypes.valUnit(); }
+    st.stack[st.stack.length() - 1]
+};
+
+pub vmResKind := fn(vmId: Int): Int #export("lite_vm_res_kind") {
+    valKindCode(topVal(vmId).kind)
+};
+
+pub vmResInt := fn(vmId: Int): Int #export("lite_vm_res_int") {
+    topVal(vmId).intVal
+};
+
+pub vmResFloat := fn(vmId: Int): Float #export("lite_vm_res_float") {
+    topVal(vmId).floatVal
+};
+
+pub vmResBool := fn(vmId: Int): Int #export("lite_vm_res_bool") {
+    if topVal(vmId).boolVal { 1 } else { 0 }
+};
+
+pub vmResStrPrepare := fn(vmId: Int): Int #export("lite_vm_res_str_len") {
+    gOutStrBytes = topVal(vmId).strVal.utf8Encode();
+    gOutStrBytes.length()
+};
+
+pub vmResStrByte := fn(idx: Int): Int #export("lite_vm_res_str_byte") {
+    if idx < 0 or idx >= gOutStrBytes.length() { return 0; }
+    gOutStrBytes[idx]
+};
+
+pub vmStdoutPrepare := fn(vmId: Int): Int #export("lite_vm_stdout_len") {
+    if not validVm(vmId) { return 0; }
+    gStdoutBytes = gStates[vmId].stdoutChunks.join("").utf8Encode();
+    gStdoutBytes.length()
+};
+
+pub vmStdoutByte := fn(idx: Int): Int #export("lite_vm_stdout_byte") {
+    if idx < 0 or idx >= gStdoutBytes.length() { return 0; }
+    gStdoutBytes[idx]
+};
