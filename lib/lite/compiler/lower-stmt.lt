@@ -314,7 +314,7 @@ pub ensureSurfaceStepFn := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Lowe
         name = "$__lite_surf_step", fnTypeId = -1, retTypeId = 1,
         paramStart = pSp.start, paramCount = pSp.count,
         localStart = lSp.start, localCount = lSp.count,
-        bodyBlockId = bodyBlk, cleanupBlockId = -1, noPanic = false,
+        bodyBlockId = bodyBlk, cleanupBlockId = -1, noPanic = false, noSuspend = false,
         inlinePolicy = .Default, isExport = true, exportName = "__lite_surf_step",
         isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });

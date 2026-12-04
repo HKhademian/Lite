@@ -9,6 +9,7 @@ validate := import "./validate";
 lowerExpr := import "./lower-expr";
 lowerCall := import "./lower-call";
 lowerStmt := import "./lower-stmt";
+lowerCoro := import "./lower-coro";
 pub { TargetProfile, LmirBuilder } := import "./lower-types";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
@@ -489,7 +490,7 @@ lowerPropertyDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             name = fullBase + ".get", fnTypeId = -1, retTypeId = pTy,
             paramStart = pSpan.start, paramCount = pSpan.count,
             localStart = lSpan.start, localCount = lSpan.count,
-            bodyBlockId = bId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic,
+            bodyBlockId = bId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
             inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
         });
     }
@@ -531,7 +532,7 @@ lowerPropertyDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             name = fullBase + ".set", fnTypeId = -1, retTypeId = 0,
             paramStart = pSpan.start, paramCount = pSpan.count,
             localStart = lSpan.start, localCount = lSpan.count,
-            bodyBlockId = bId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic,
+            bodyBlockId = bId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
             inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
         });
     }
@@ -569,6 +570,11 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
     extAttr := lowerTypes.hasAttrName(m, d, ast.ATTR_EXTERN);
     keepRaw := expAttr.found or extAttr.found or (modPath.endsWith("type/error.lt") and d.ownerType == "Error");
     fnName := lowerTypes.mangleSymbolForMod(ctx, modPath, rawOverFn, keepRaw);
+    coroRetAst := if d.typeId >= 0 { d.typeId } else if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit { m.exprs[d.initExprId].typeId } else { -1 };
+    if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit and lowerCoro.isResumableAstType(m, coroRetAst) {
+        lowerCoro.lowerResumableFnDecl(mut mod, mut ctx, sess, m, modPath, d, fnName);
+        return;
+    }
     ctx.curSelfTypeName = d.ownerType;
     ctx.curSelfLmirTy = if d.ownerType =!= "" { lowerTypes.resolveTypeInMod(ctx, mod, modPath, d.ownerType) } else { -1 };
     retTy := if d.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, d.typeId) } else { 0 };
@@ -721,6 +727,7 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
         bodyBlockId = bodyBlkId,
         cleanupBlockId = -1,
         noPanic = not ctx.fnMayPanic and not isIntr,
+        noSuspend = false,
         inlinePolicy = lowerTypes.inlinePolicyOfDecl(m, d),
         isExport = isPlayExport,
         exportName = playExportNm,
@@ -875,7 +882,7 @@ lowerImplDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             name = implFnName, fnTypeId = -1, retTypeId = mRetTy,
             paramStart = pSpan.start, paramCount = pSpan.count,
             localStart = lSpan.start, localCount = lSpan.count,
-            bodyBlockId = bodyBlkId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic,
+            bodyBlockId = bodyBlkId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
             inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
         });
 
@@ -922,7 +929,7 @@ lowerImplDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             name = wName, fnTypeId = -1, retTypeId = mRetTy,
             paramStart = wpSpan.start, paramCount = wpSpan.count,
             localStart = wlSpan.start, localCount = wlSpan.count,
-            bodyBlockId = wBlk, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic,
+            bodyBlockId = wBlk, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
             inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
         });
         _unN := paramNms.length();
@@ -1135,7 +1142,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
         name = specFnName, fnTypeId = -1, retTypeId = gRetTy,
         paramStart = pSpan.start, paramCount = pSpan.count,
         localStart = lSpan.start, localCount = lSpan.count,
-        bodyBlockId = gBodyBlkId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic,
+        bodyBlockId = gBodyBlkId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
         inlinePolicy = lowerTypes.inlinePolicyOfDecl(gm, gd), isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     mut ctx.fnRetTypes.set(specFnName, gRetTy);
@@ -1399,7 +1406,7 @@ pub instantiateGenericTypeMember := fn(mod: mut lmir.LmirModule, ctx: mut lowerT
         name = specFnName, fnTypeId = -1, retTypeId = retTy,
         paramStart = pSpan.start, paramCount = pSpan.count,
         localStart = lSpan.start, localCount = lSpan.count,
-        bodyBlockId = bodyBlkId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic,
+        bodyBlockId = bodyBlkId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic, noSuspend = false,
         inlinePolicy = lowerTypes.inlinePolicyOfDecl(om, gd), isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
 
@@ -1747,6 +1754,10 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
     emptyRecDeclMods: Map<String, String> = [];
     emptyRecDeclIds: Map<String, Int> = [];
     emptyBoxedLocalValTy: Map<String, Int> = [];
+    emptyCoroMetaList: List<lowerTypes.CoroFrameMeta> = [];
+    emptyCoroMetaMap: Map<String, Int> = [];
+    emptyCoroRetFrameMap: Map<String, Int> = [];
+    emptyCoroLoweringStack: Set<String> = [];
     emptyFnLocals: List<lowerTypes.LowerLocal> = [];
     emptyCleanups: List<lowerTypes.CleanupEntry> = [];
     normEntryPass1 := check.normalizeVirtualPath(entryPath);
@@ -1865,6 +1876,13 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         recDeclModByTyKey = emptyRecDeclMods,
         recDeclIdByTyKey = emptyRecDeclIds,
         boxedLocalValTy = emptyBoxedLocalValTy,
+        coroFrameMetaList = emptyCoroMetaList,
+        coroFrameMetaByTypeId = emptyCoroMetaMap,
+        coroRetFrameByFnName = emptyCoroRetFrameMap,
+        coroLoweringStack = emptyCoroLoweringStack,
+        curLoopResultLocal = "",
+        curLoopResultTy = 0,
+        coroBlockCounter = 0,
         tmpCounter = 0
     };
 
@@ -2410,7 +2428,14 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                         mut ctx.implMethodByTargetMethod.set(canonOwner + "." + d.name, fnName);
                     }
                 }
-                rt := if d.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, d.typeId) } else { 0 };
+                coroRetAst15 := if d.typeId >= 0 { d.typeId } else if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit { m.exprs[d.initExprId].typeId } else { -1 };
+                rt := if d.initExprId >= 0 and m.exprs[d.initExprId].kind == .FnLit and lowerCoro.isResumableAstType(m, coroRetAst15) {
+                    lowerCoro.preRegisterResumableFn(mut mod, mut ctx, sess, m, mp, fnName, coroRetAst15)
+                } else if d.typeId >= 0 {
+                    lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, mp, d.typeId)
+                } else {
+                    0
+                };
                 mut ctx.fnRetTypes.set(fnName, rt);
                 pStart := ctx.fnParamNamesPool.length();
                 ptStart := ctx.fnParamTypesPool.length();
@@ -2736,6 +2761,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             bodyBlockId = entryBlk,
             cleanupBlockId = -1,
             noPanic = not ctx.fnMayPanic,
+            noSuspend = false,
             inlinePolicy = .Default,
             isExport = false,
             exportName = "",

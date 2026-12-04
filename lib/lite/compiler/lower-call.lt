@@ -168,7 +168,7 @@ pub emitFnSubtypingAdapter := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.L
         paramStart = wpSpan.start, paramCount = wpSpan.count,
         localStart = wlSpan.start, localCount = wlSpan.count,
         bodyBlockId = blkId, cleanupBlockId = -1,
-        noPanic = false, inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+        noPanic = false, noSuspend = false, inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     mut ctx.fnRetTypes.set(wName, annTd.retTypeId);
     mut ao := lmir.makeExpr(.AddrOf, annFnTy);
@@ -548,6 +548,25 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                 cai += 1;
             }
             return emitIndirectCallExpr(mut mod, mut ctx, calleeFnExpr, cfTy, cfArgs, mut outStmts, depth);
+        }
+    }
+    /* Inline CoroFrame.resume(...) direct dispatch */
+    if calleeNode.kind == .Field and calleeNode.text == "resume" and recvArg >= 0 {
+        rTyRes := mod.exprs[recvArg].typeId;
+        if ctx.coroFrameMetaByTypeId.has(rTyRes.toText()) {
+            cMeta := ctx.coroFrameMetaList[ctx.coroFrameMetaByTypeId[rTyRes.toText()]];
+            inStoreTy := if cMeta.inTyId <= 0 { 2 } else { cMeta.inTyId };
+            inArgExpr := if e.childCount >= 1 {
+                lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, m.childIds[e.childStart], mut outStmts, depth)
+            } else {
+                lowerTypes.zeroExprForLmirType(mut mod, inStoreTy)
+            };
+            rSp := lmir.pushChildren(mut mod, [recvArg, inArgExpr]);
+            mut dcR := lmir.makeExpr(.DirectCall, cMeta.stepTyId);
+            dcR.strVal = cMeta.resumeFnName;
+            dcR.argStart = rSp.start;
+            dcR.argCount = rSp.count;
+            return lmir.pushExpr(mut mod, dcR);
         }
     }
     /* Inline List.map(fn(x: T): R { ... }) lowering */
