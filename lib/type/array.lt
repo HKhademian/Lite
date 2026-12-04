@@ -33,12 +33,12 @@ pub Array<T, N>.isEmpty := fn(values: Self): Bool {
 };
 
 /** Constructs a fixed-length array `Array<T, N>` with every element initialized to `val`. */
-pub Array<T, N>.filled := fn(val: T): Self {
+pub Array<T, N>.filled := fn(val: T): Self #inline(always) {
     [val; N]
 };
 
 /** Constructs a zero-initialized fixed-length array `Array<T, N>`. */
-pub Array<T, N>.zeroed := fn(): Self {
+pub Array<T, N>.zeroed := fn(): Self #inline(always) {
     res: Self;
     res
 };

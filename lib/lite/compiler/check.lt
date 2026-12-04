@@ -5593,9 +5593,30 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 setError(mut sess, modPath, loc.line, loc.column, "enum " + expTd.name + " has no case ." + e.text);
                 return TY_ERROR;
             }
+            if expectedTy > 0 and expectedTy < sess.types.length() and sess.types[expectedTy].kind == .Option {
+                if e.text == "Some" or e.text == "None" {
+                    return expectedTy;
+                }
+                memOpt := lookupTypeOwnedMember(mut sess, modPath, expectedTy, e.text);
+                if memOpt.found and memOpt.kind == .Member {
+                    return ensureDeclResolved(mut sess, memOpt.declMod, memOpt.declId, true);
+                }
+                setError(mut sess, modPath, loc.line, loc.column, "Option has no case ." + e.text);
+                return TY_ERROR;
+            }
+            if expectedTy > 0 and expectedTy < sess.types.length() and sess.types[expectedTy].kind == .Fallible {
+                if e.text == "ok" or e.text == "err" {
+                    return expectedTy;
+                }
+                setError(mut sess, modPath, loc.line, loc.column, "fallible type has no case ." + e.text);
+                return TY_ERROR;
+            }
             if e.text == "Some" or e.text == "None" {
-                if expectedTy > 0 and sess.types[expectedTy].kind == .Option { return expectedTy; }
-                return pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = "", declId = -1, elemTy = TY_ANY, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                optSym := lookupLocalModuleSymbol(mut sess, modPath, "Option");
+                if optSym.found {
+                    return pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = optSym.targetMod, declId = optSym.targetDeclId, elemTy = TY_ANY, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
+                }
+                return expectedTy;
             }
             if e.text == "ok" or e.text == "err" {
                 return if expectedTy > 0 { expectedTy } else { pushTy(mut sess, TyDesc { kind = .Enum, name = "$DotResult", modulePath = "", declId = -1, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 }) };

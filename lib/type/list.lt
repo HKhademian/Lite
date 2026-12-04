@@ -79,13 +79,22 @@ pub List<T>.isEmpty := fn(values: Self): Bool {
 };
 
 /** Creates a `List<T>` of length `count` filled with `value` (empty when `count <= 0`). */
-pub List<T>.filled := fn(count: Int, value: T): Self {
-    [value; count]
+pub List<T>.filled := fn(count: Int, value: T): Self #inline(always) {
+    mut out: Self = [];
+    loop 0..count as _i {
+        mut out.pushBack(value);
+    }
+    out
 };
 
 /** Creates a zero-initialized `List<T>` of length `count` (empty when `count <= 0`). */
-pub List<T>.zeroed := fn(count: Int): Self {
-    z: T; [z; count]
+pub List<T>.zeroed := fn(count: Int): Self #inline(always) {
+    z: T;
+    mut out: Self = [];
+    loop 0..count as _i {
+        mut out.pushBack(z);
+    }
+    out
 };
 
 /** Returns a new list obtained by applying `transform` to every element of `values`. */
