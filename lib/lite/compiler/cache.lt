@@ -80,13 +80,29 @@ appendCanonicalType := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, typeId: Int):
     mut b.append(tn.kind.name);
     mut b.append("(");
     if tn.name =!= "" { mut b.append(tn.name); }
+    if tn.kind == .LiteralInt {
+        if tn.targetId >= 0 and tn.targetId < m.exprs.length() {
+            mut b.append(":");
+            le := m.exprs[tn.targetId];
+            appendCanonicalExprTokens(mut b, m, le.tokenId, le.endTokenId);
+        }
+        mut b.append(")");
+        return;
+    }
     if tn.targetId >= 0 {
         mut b.append(":");
         appendCanonicalType(mut b, m, tn.targetId);
     }
     if tn.secondaryId >= 0 {
         mut b.append(",");
-        appendCanonicalType(mut b, m, tn.secondaryId);
+        if tn.kind == .Array {
+            if tn.secondaryId < m.exprs.length() {
+                se := m.exprs[tn.secondaryId];
+                appendCanonicalExprTokens(mut b, m, se.tokenId, se.endTokenId);
+            }
+        } else {
+            appendCanonicalType(mut b, m, tn.secondaryId);
+        }
     }
     var i := 0;
     loop i < tn.childCount {

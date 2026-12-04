@@ -430,6 +430,12 @@ Parser.parseTypeArgItem := fn(p: mut Self): Int {
         tn.name = tok.text;
         return ast.pushType(mut p.m, tn);
     }
+    if tok.kind == lexer.TokenKind.Bool {
+        _t := mut p.advance();
+        mut tn := makeType(.Name, tokenId);
+        tn.name = tok.text;
+        return ast.pushType(mut p.m, tn);
+    }
     if tok.isSym(".") and p.peekAt(1).isNameOrKw() {
         eId := mut p.parseExpr(8, false);
         mut tn := makeType(.LiteralInt, tokenId);
