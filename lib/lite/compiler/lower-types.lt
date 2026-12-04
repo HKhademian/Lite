@@ -181,6 +181,12 @@ pub LowerCtx := record {
     genInstBaseByTyKey: Map<String, String>;
     genInstSigByTyKey: Map<String, String>;
     genInstIsConstByTyKey: Map<String, String>;
+    genImplBasePool: List<String>;
+    genImplModPool: List<String>;
+    genImplDeclPool: List<Int>;
+    pendingGenImplTypes: List<Int>;
+    genImplLoweredTypes: Set<Int>;
+    genImplRegisteredTypes: Set<Int>;
     enumIsFloatBacked: Set<String>;
     enumCaseFloatStrValsPool: List<String>;
     curExprTag: String;
@@ -934,11 +940,199 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         });
         ctx.curTypeParamMap = prevTP;
         ctx.curConstParamMap = prevCP;
+        preRegisterGenericImplsForType(mut mod, mut ctx, sess, rId);
         return rId;
     }
     ctx.curTypeParamMap = prevTP;
     ctx.curConstParamMap = prevCP;
     -1
+};
+
+/** Matches a generic `impl<T...> Target<...>` target type node against concrete specialization args `(argVals, argIsConst)`. */
+pub matchGenericImplTargetArgs := fn(
+    mod: lmir.LmirModule,
+    ctx: LowerCtx,
+    implMod: ast.ModuleAst,
+    implModPath: String,
+    implDecl: ast.DeclNode,
+    argVals: List<Int>,
+    argIsConst: List<Int>,
+): (ok: Bool, tpMap: Map<String, Int>, cpMap: Map<String, Int>) {
+    mut tryTP: Map<String, Int> = [];
+    mut tryCP: Map<String, Int> = [];
+    if implDecl.typeId < 0 or implDecl.typeId >= implMod.types.length() {
+        return (ok = false, tpMap = tryTP, cpMap = tryCP);
+    }
+    tNode := implMod.types[implDecl.typeId];
+    if tNode.kind =!= .Generic {
+        if argVals.length() == 0 {
+            return (ok = true, tpMap = tryTP, cpMap = tryCP);
+        }
+        return (ok = false, tpMap = tryTP, cpMap = tryCP);
+    }
+    if tNode.childCount > argVals.length() {
+        return (ok = false, tpMap = tryTP, cpMap = tryCP);
+    }
+    var k := 0;
+    loop k < tNode.childCount and k < argVals.length() {
+        argAst := implMod.types[implMod.childIds[tNode.childStart + k]];
+        isC := if k < argIsConst.length() { argIsConst[k] == 1 } else { false };
+        if isC {
+            if argAst.kind == .LiteralInt {
+                if parsePositiveInt(argAst.name, -1) =!= argVals[k] {
+                    return (ok = false, tpMap = tryTP, cpMap = tryCP);
+                }
+            } else if argAst.kind == .Name and argAst.name =!= "" {
+                mut tryCP.set(argAst.name, argVals[k]);
+            } else {
+                return (ok = false, tpMap = tryTP, cpMap = tryCP);
+            }
+        } else {
+            if argAst.kind == .Name and argAst.name =!= "" {
+                var isParamNm := false;
+                var pi := 0;
+                loop pi < implDecl.paramCount {
+                    if implMod.params[implDecl.paramStart + pi].name == argAst.name {
+                        isParamNm = true;
+                        break;
+                    }
+                    pi += 1;
+                }
+                if isParamNm {
+                    if tryTP.has(argAst.name) and tryTP[argAst.name] =!= argVals[k] {
+                        return (ok = false, tpMap = tryTP, cpMap = tryCP);
+                    }
+                    mut tryTP.set(argAst.name, argVals[k]);
+                } else {
+                    cTy := resolveTypeInMod(ctx, mod, implModPath, argAst.name);
+                    if cTy >= 0 {
+                        if cTy =!= argVals[k] {
+                            return (ok = false, tpMap = tryTP, cpMap = tryCP);
+                        }
+                    } else {
+                        mut tryTP.set(argAst.name, argVals[k]);
+                    }
+                }
+            } else {
+                return (ok = false, tpMap = tryTP, cpMap = tryCP);
+            }
+        }
+        k += 1;
+    }
+    (ok = true, tpMap = tryTP, cpMap = tryCP)
+};
+
+/** Pre-registers matching generic `impl` signatures (`implMethodByTargetMethod`, `fnRetTypes`, `dropTypes`)
+    and queues `rId` for on-demand method body lowering in `lower.lt`. */
+pub preRegisterGenericImplsForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, rId: Int): Unit {
+    if rId < 0 or rId >= mod.types.length() { return; }
+    if ctx.genImplRegisteredTypes.has(rId) { return; }
+    tyKey := rId.toText();
+    if not ctx.genInstBaseByTyKey.has(tyKey) { return; }
+    mut ctx.genImplRegisteredTypes.add(rId);
+
+    baseKey := ctx.genInstBaseByTyKey[tyKey];
+    hashPos := baseKey.indexOf("#", 0);
+    baseRecName := if hashPos >= 0 { baseKey.slice(hashPos + 1, baseKey.length()) } else { baseKey };
+    specName := mod.types[rId].name;
+    argVals := parseCommaInts(ctx.genInstSigByTyKey.getOr(tyKey, ""));
+    argIsConst := parseCommaInts(ctx.genInstIsConstByTyKey.getOr(tyKey, ""));
+
+    var anyMatched := false;
+    var gi := 0;
+    loop gi < ctx.genImplBasePool.length() {
+        if ctx.genImplBasePool[gi] =!= baseRecName {
+            gi += 1;
+            continue;
+        }
+        impModPath := ctx.genImplModPool[gi];
+        impDeclId := ctx.genImplDeclPool[gi];
+        if not sess.moduleIdxByPath.has(impModPath) {
+            gi += 1;
+            continue;
+        }
+        im := check.getModule(sess, impModPath);
+        if impDeclId < 0 or impDeclId >= im.decls.length() {
+            gi += 1;
+            continue;
+        }
+        idcl := im.decls[impDeclId];
+        mRes := matchGenericImplTargetArgs(mod, ctx, im, impModPath, idcl, argVals, argIsConst);
+        if not mRes.ok {
+            gi += 1;
+            continue;
+        }
+        anyMatched = true;
+        ifaceTn := im.types[idcl.initExprId];
+        rawIface := if ifaceTn.kind == .Generic and ifaceTn.targetId >= 0 { im.types[ifaceTn.targetId].name } else { ifaceTn.name };
+        ifaceName := lastDotTail(rawIface);
+        mut ctx.implNamesByTarget.set(specName, ifaceName);
+        if ifaceName == "Drop" {
+            mut ctx.dropTypes.add(specName);
+            var tdD := mod.types[rId];
+            tdD.hasDrop = true;
+            mut mod.types.setAt(rId, tdD);
+        } else if ifaceName == "Copy" {
+            mut ctx.copyTypes.add(specName);
+            var tdC := mod.types[rId];
+            tdC.hasCopy = true;
+            mut mod.types.setAt(rId, tdC);
+        }
+
+        prevSelfNm := ctx.curSelfTypeName;
+        prevSelfTy := ctx.curSelfLmirTy;
+        prevTP := ctx.curTypeParamMap;
+        prevCP := ctx.curConstParamMap;
+        ctx.curSelfTypeName = specName;
+        ctx.curSelfLmirTy = rId;
+        ctx.curTypeParamMap = mRes.tpMap;
+        ctx.curConstParamMap = mRes.cpMap;
+
+        hasIfaceDecl := ctx.ifaceDeclIdByName.has(ifaceName);
+        iModPath := if hasIfaceDecl { ctx.ifaceDeclModByName[ifaceName] } else { impModPath };
+        iMod := if not hasIfaceDecl or iModPath == impModPath { im } else { check.getModule(sess, iModPath) };
+        iDecl := if hasIfaceDecl { iMod.decls[ctx.ifaceDeclIdByName[ifaceName]] } else { idcl };
+
+        var ifi := 0;
+        loop ifi < iDecl.fieldCount {
+            iFld := iMod.fields[iDecl.fieldStart + ifi];
+            var srcModPath := iModPath;
+            var srcExprId := iFld.defaultExprId;
+            var implIdx := 0;
+            loop implIdx < idcl.fieldCount {
+                candFld := im.fields[idcl.fieldStart + implIdx];
+                if candFld.name == iFld.name and candFld.defaultExprId >= 0 {
+                    srcModPath = impModPath;
+                    srcExprId = candFld.defaultExprId;
+                    break;
+                }
+                implIdx += 1;
+            }
+            implFnName := specName + "$" + ifaceName + "." + iFld.name;
+            mut ctx.implMethodByTargetMethod.set(specName + "." + iFld.name, implFnName);
+            var mRetTy := ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, 0);
+            if srcExprId >= 0 {
+                srcMod := if srcModPath == impModPath { im } else if srcModPath == iModPath { iMod } else { check.getModule(sess, srcModPath) };
+                fnE := srcMod.exprs[srcExprId];
+                if (fnE.kind == .FnLit or fnE.kind == .Lambda) and fnE.typeId >= 0 {
+                    mRetTy = lowerTypeNode(mut mod, mut ctx, sess, srcMod, srcModPath, fnE.typeId);
+                }
+            }
+            if not ctx.fnRetTypes.has(implFnName) {
+                mut ctx.fnRetTypes.set(implFnName, mRetTy);
+            }
+            ifi += 1;
+        }
+
+        ctx.curSelfTypeName = prevSelfNm;
+        ctx.curSelfLmirTy = prevSelfTy;
+        ctx.curTypeParamMap = prevTP;
+        ctx.curConstParamMap = prevCP;
+        gi += 1;
+    }
+    if anyMatched and not ctx.genImplLoweredTypes.has(rId) {
+        mut ctx.pendingGenImplTypes.pushBack(rId);
+    }
 };
 
 /** Instantiates a generic record/alias specialization identified by `gKey` with `argStart..argStart + argCount` AST TypeIds. */

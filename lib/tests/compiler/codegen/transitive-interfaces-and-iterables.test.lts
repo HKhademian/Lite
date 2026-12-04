@@ -1,0 +1,271 @@
+/** Transitive `impl` graph, unified `0..N` generic `impl` monomorphization,
+    `Comparable.cmp` / `Neg.neg` operator dispatch, and user `Iterable`/`Iterator` loops (`Z2.1–Z2.4`):
+    - Multi-hop user `impl` graph (`Foo -> IfaceA -> IfaceB -> IfaceC`) + negative rejection
+    - Generic `impl<T> Box<T> as Drop / Equatable / Comparable / Plus / Neg`
+    - Concrete & generic `Comparable.cmp` (`<`, `<=`, `>`, `>=` against `Ordering.Equal == 1`) and unary `-x` (`Neg.neg`)
+    - Built-in `ListIter<Int>` (`impl<T> ListIter<T> as Iterator<T>`) in `loop it as x`
+    - Custom user `Iterable<Int, StepIter>` & `Iterator<Int>` with `Drop` on normal exit, early `break`, `.collected`, and inside a `Gen<Int>` coroutine
+    - Byte-identical execution across C11 (`-std=c11 -O3 -Wall -Wextra -Werror`), Direct `.wasm`, and LiteVM. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "lite/test-host";
+check := import "lite/compiler/check";
+lower := import "lite/compiler/lower";
+validate := import "lite/compiler/validate";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lvm := import "lite/compiler/lvm";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := project.findRepoRoot();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+
+tmpRes := fs.makeTempDir("lite-z2-ifaces-iter-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+appPath := path.join(wsDir, "z2_app.lts");
+appSrc := [
+    "{ Unit } := import \"type/unit\";",
+    "{ Bool } := import \"type/bool\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ List } := import \"type/list\";",
+    "{ Option } := import \"type/option\";",
+    "{ Ordering, Equatable, Comparable, Plus, Neg, Drop, Scalar, Number } := import \"type/ops\";",
+    "{ Iterator, Iterable, ListIter } := import \"type/iterable\";",
+    "{ Gen } := import \"type/resumable\";",
+    "io := import \"core/io\";",
+    "",
+    "var mut dropLog := \"\";",
+    "",
+    "/* Z2.1: Multi-hop user interface hierarchy */",
+    "IfaceA := interface {};",
+    "IfaceB := interface {};",
+    "IfaceC := interface {};",
+    "impl IfaceA as IfaceB {};",
+    "impl IfaceB as IfaceC {};",
+    "MyTag := record { n: Int; };",
+    "impl MyTag as IfaceA {};",
+    "acceptC := fn<T: Type<IfaceC>>(x: T): Int { 1 };",
+    "acceptScalar := fn<T: Type<Scalar>>(x: T): Int { 1 };",
+    "",
+    "/* Z2.2 + Z2.3: Generic record with Drop, Equatable, Comparable, Plus, Neg */",
+    "Box := record<T> { val: T; tag: String; };",
+    "impl<T> Box<T> as Drop {",
+    "    drop := fn(self: mut Self): Unit {",
+    "        if self.tag =!= \"\" {",
+    "            dropLog = dropLog + self.tag + \",\";",
+    "            self.tag = \"\";",
+    "        }",
+    "    };",
+    "};",
+    "impl<T> Box<T> as Equatable {",
+    "    eq := fn(self: Self, other: Self): Bool { self.val == other.val };",
+    "};",
+    "impl<T> Box<T> as Comparable {",
+    "    cmp := fn(self: Self, other: Self): Ordering {",
+    "        if self.val < other.val { return Ordering.Less; }",
+    "        if self.val > other.val { return Ordering.Greater; }",
+    "        Ordering.Equal",
+    "    };",
+    "};",
+    "impl<T> Box<T> as Plus<Box<T>, Box<T>> {",
+    "    add := fn(self: Self, rhs: Self): Self {",
+    "        Box<T> { val = self.val + rhs.val, tag = \"\" }",
+    "    };",
+    "};",
+    "impl<T> Box<T> as Neg<Box<T>> {",
+    "    neg := fn(self: Self): Self {",
+    "        Box<T> { val = 0 - self.val, tag = \"\" }",
+    "    };",
+    "};",
+    "",
+    "/* Z2.3: Concrete record with Comparable & Neg */",
+    "Score := record { pts: Int; };",
+    "impl Score as Comparable {",
+    "    cmp := fn(self: Self, other: Self): Ordering {",
+    "        if self.pts < other.pts { return Ordering.Less; }",
+    "        if self.pts > other.pts { return Ordering.Greater; }",
+    "        Ordering.Equal",
+    "    };",
+    "};",
+    "impl Score as Neg<Score> {",
+    "    neg := fn(self: Self): Score { Score { pts = 0 - self.pts } };",
+    "};",
+    "",
+    "/* Z2.4: Custom user Iterable<Int, StepIter> + Iterator<Int> + Drop */",
+    "StepIter := record { cur: Int; end: Int; step: Int; tag: String; };",
+    "impl StepIter as Drop {",
+    "    drop := fn(self: mut Self): Unit {",
+    "        if self.tag =!= \"\" {",
+    "            dropLog = dropLog + self.tag + \",\";",
+    "            self.tag = \"\";",
+    "        }",
+    "    };",
+    "};",
+    "impl StepIter as Iterator<Int> {",
+    "    next := fn(self: mut Self): Option<Int> {",
+    "        if self.cur >= self.end { return .None; }",
+    "        v := self.cur;",
+    "        self.cur = self.cur + self.step;",
+    "        .Some(v)",
+    "    };",
+    "};",
+    "StepRange := record { start: Int; end: Int; step: Int; tag: String; };",
+    "impl StepRange as Iterable<Int, StepIter> {",
+    "    iter := fn(self: Self): StepIter {",
+    "        StepIter { cur = self.start, end = self.end, step = self.step, tag = self.tag }",
+    "    };",
+    "};",
+    "",
+    "/* Z2.4: Custom Iterable inside a Gen<Int> coroutine */",
+    "yieldStepped := fn(sr: StepRange): Gen<Int> {",
+    "    loop sr as x {",
+    "        yield x * 10;",
+    "    }",
+    "};",
+    "",
+    "run := fn(): Unit {",
+    "    /* 1. Transitive impl check */",
+    "    tOk := acceptC(MyTag { n = 1 }) + acceptScalar(42);",
+    "",
+    "    /* 2. Concrete Score Comparable (<, <=, >, >=) + Neg */",
+    "    s1 := Score { pts = 10 };",
+    "    s2 := Score { pts = 10 };",
+    "    s3 := Score { pts = 20 };",
+    "    cmpFlags := (if s1 < s3 { 1 } else { 0 })",
+    "        + (if s1 <= s2 { 2 } else { 0 })",
+    "        + (if s1 < s2 { 4 } else { 0 })",
+    "        + (if s3 > s1 { 8 } else { 0 })",
+    "        + (if s1 >= s2 { 16 } else { 0 })",
+    "        + (if s1 > s2 { 32 } else { 0 });",
+    "    negS := -s1;",
+    "",
+    "    /* 3. Generic Box<Int> Plus, Neg, Equatable, Comparable, Drop */",
+    "    dropLog = \"\";",
+    "    var bRes := 0;",
+    "    var bEq := false;",
+    "    var bLt := false;",
+    "    var bNeg := 0;",
+    "    do {",
+    "        b1 := Box<Int> { val = 7, tag = \"B1\" };",
+    "        b2 := Box<Int> { val = 15, tag = \"B2\" };",
+    "        bSum := b1 + b2;",
+    "        bNegV := -b1;",
+    "        bRes = bSum.val;",
+    "        bNeg = bNegV.val;",
+    "        bEq = (b1 == Box<Int> { val = 7, tag = \"\" });",
+    "        bLt = (b1 < b2) and not (b1 < b1);",
+    "    }",
+    "    boxDrops := dropLog;",
+    "",
+    "    /* 4. Custom Iterable full loop + early break with Drop + .collected */",
+    "    dropLog = \"\";",
+    "    var sumFull := 0;",
+    "    loop (StepRange { start = 1, end = 10, step = 3, tag = \"FULL\" }) as x {",
+    "        sumFull += x;",
+    "    }",
+    "    var sumBrk := 0;",
+    "    loop (StepRange { start = 2, end = 20, step = 2, tag = \"BRK\" }) as x {",
+    "        sumBrk += x;",
+    "        if x == 6 { break; }",
+    "    }",
+    "    col := (loop (StepRange { start = 0, end = 6, step = 2, tag = \"COL\" }) as x { x + 1 }).collected;",
+    "    iterDrops := dropLog;",
+    "",
+    "    /* 5. Built-in generic ListIter<Int> as Iterator<Int> */",
+    "    var sumLi := 0;",
+    "    li := ListIter<Int> { items = [10, 20, 30], index = 0 };",
+    "    loop li as v { sumLi += v; }",
+    "",
+    "    /* 6. Custom Iterable inside Gen<Int> (full + early drop) */",
+    "    dropLog = \"\";",
+    "    var sumCoro := 0;",
+    "    gFull := yieldStepped(StepRange { start = 1, end = 6, step = 2, tag = \"CFULL\" });",
+    "    loop gFull as v { sumCoro += v; }",
+    "    var firstCoro := 0;",
+    "    do {",
+    "        mut gEarly := yieldStepped(StepRange { start = 3, end = 20, step = 3, tag = \"CEARLY\" });",
+    "        st := mut gEarly.resume();",
+    "        firstCoro = st.yielded;",
+    "    }",
+    "    coroDrops := dropLog;",
+    "",
+    "    io.outputLine(\"t=\" + tOk.toText()",
+    "        + \" cmp=\" + cmpFlags.toText() + \":\" + negS.pts.toText()",
+    "        + \" box=\" + bRes.toText() + \":\" + bNeg.toText() + \":\" + (if bEq { \"1\" } else { \"0\" }) + \":\" + (if bLt { \"1\" } else { \"0\" }) + \":\" + boxDrops",
+    "        + \" iter=\" + sumFull.toText() + \":\" + sumBrk.toText() + \":\" + col.length().toText() + \":\" + iterDrops",
+    "        + \" li=\" + sumLi.toText()",
+    "        + \" coro=\" + sumCoro.toText() + \":\" + firstCoro.toText() + \":\" + coroDrops);",
+    "};",
+    "",
+    "run();",
+    ""
+].join("\n");
+test.check("write z2_app.lts", fs.writeText(appPath, appSrc).ok);
+
+expectedOut := "t=2 cmp=27:-10 box=22:-7:1:1:B2,B1, iter=12:12:3:FULL,BRK,COL, li=60 coro=90:30:CFULL,CEARLY,\n";
+
+/* 1. Check + Lower + Validate */
+var mut sess := check.newCheckSession(root);
+lmod := lower.lowerProject(mut sess, appPath, lower.native64Profile(), true);
+test.check("lower z2_app: " + lmod.error, lmod.ok);
+vres := validate.validateLmir(lmod);
+test.check("validateLmir z2_app: " + vres.errors.join("; "), vres.ok);
+
+/* 2. Backend 1: C11 (-std=c11 -O3 -Wall -Wextra -Werror) */
+cRes := emitC.emitC(lmod, false);
+test.check("emitC ok: " + cRes.error, cRes.ok);
+cPath := path.join(wsDir, "app.c");
+binPath := path.join(wsDir, "app");
+test.check("write app.c", fs.writeText(cPath, cRes.code).ok);
+emptyEnv: List<String> = [];
+ccRes := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
+test.checkInt("cc -std=c11 -O3 -Werror: " + ccRes.stderr, 0, ccRes.status);
+cRun := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+test.checkInt("C11 exit 0: " + cRun.stderr, 0, cRun.status);
+test.checkText("C11 stdout matches", expectedOut, cRun.stdout);
+
+/* 3. Backend 2: Direct .wasm */
+var mut sessW := check.newCheckSession(root);
+lmodW := lower.lowerProject(mut sessW, appPath, lower.wasm32Profile(), true);
+test.check("lower wasm32: " + lmodW.error, lmodW.ok);
+wRes := emitWasm.emitWasm(lmodW);
+test.check("emitWasm: " + wRes.error, wRes.ok);
+wasmPath := path.join(wsDir, "app.wasm");
+test.check("write app.wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+wRun := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+test.checkInt("Direct WASM exit 0: " + wRun.stderr, 0, wRun.status);
+test.checkText("Direct WASM stdout matches C11", expectedOut, wRun.stdout);
+
+/* 4. Backend 3: LiteVM */
+emptyVmArgs: List<lvm.LvmVal> = [];
+vmRes := lvm.evalLmir(lmod, "$main", emptyVmArgs);
+test.check("LiteVM ok: " + vmRes.error, vmRes.ok);
+test.checkText("LiteVM stdout matches C11", expectedOut, vmRes.stdout);
+
+/* 5. Negative check: non-conforming type rejected by transitive interface constraint */
+badPath := path.join(wsDir, "bad_iface.lts");
+badSrc := [
+    "{ Int } := import \"type/int\";",
+    "IfaceA := interface {};",
+    "IfaceB := interface {};",
+    "impl IfaceA as IfaceB {};",
+    "Other := record { x: Int; };",
+    "needB := fn<T: Type<IfaceB>>(x: T): Int { 1 };",
+    "v := needB(Other { x = 1 });",
+    ""
+].join("\n");
+test.check("write bad_iface.lts", fs.writeText(badPath, badSrc).ok);
+var mut bSess := check.newCheckSession(root);
+bChk := check.checkProject(mut bSess, badPath, .ActiveAll);
+test.check("non-conforming type rejected by transitive constraint: " + bChk.error, not bChk.ok);
+
+_rm := fs.remove(wsDir);

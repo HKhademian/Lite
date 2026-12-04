@@ -1031,9 +1031,12 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         }
         .Return {
             savedEnRet := ctx.curExpectedEnumTy;
+            savedOptRet := ctx.curExpectedOptionTy;
             ctx.curExpectedEnumTy = lowerTypes.asEnumTypeId(mod, ctx.curFnRetTy);
+            ctx.curExpectedOptionTy = if ctx.curFnRetTy >= 0 and ctx.curFnRetTy < mod.types.length() and mod.types[ctx.curFnRetTy].kind == .Option { ctx.curFnRetTy } else { -1 };
             var valE := if s.rhsId >= 0 { lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, s.rhsId, mut outStmts, depth) } else { -1 };
             ctx.curExpectedEnumTy = savedEnRet;
+            ctx.curExpectedOptionTy = savedOptRet;
             if valE >= 0 and (lowerTypes.isListType(mod, ctx.curFnRetTy) or lowerTypes.isMapType(mod, ctx.curFnRetTy) or lowerTypes.isSetType(mod, ctx.curFnRetTy)) {
                 curRetTyC := ctx.curFnRetTy;
                 valE = lowerTypes.coerceArrayExprToList(mut mod, mut ctx, curRetTyC, valE, mut outStmts, depth);

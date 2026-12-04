@@ -101,6 +101,9 @@ modBPath := path.join(wsDir, "mod_b.lt");
 appPath := path.join(wsDir, "app.lts");
 
 solverSrc := [
+    "{ Int } := import \"type/int\";",
+    "{ Float } := import \"type/float\";",
+    "{ Number } := import \"type/ops\";",
     "pub Mode := enum { Fast; Exact; };",
     "/** Parameterized fixed-width numeric solver. */",
     "pub solverT := module<W: Int, T: Type<Number>, M: Mode> {",
