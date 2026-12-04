@@ -452,6 +452,178 @@ lvmExecSimdOp := fn(vm: mut LvmState, nm: String, laneTag: Int, args: List<LvmVa
    VM State Initialization & Single-Step Execution
    ========================================================================= */
 
+/* =========================================================================
+   Deterministic Linear Byte Memory (`vm.mem`) for `RawPtr<T>`, `mem*`, & `record #overlap`
+   ========================================================================= */
+
+lvmInitLinearMem := fn(): List<Int> {
+    mut mem: List<Int> = [];
+    var i := 0;
+    loop i < 64 { mut mem.pushBack(0); i += 1; }
+    mem
+};
+
+lvmMemFail := fn(vm: mut LvmState, msg: String): Unit {
+    vm.panicking = true;
+    vm.error = msg;
+    vm.halted = true;
+};
+
+lvmMemEnsureCap := fn(vm: mut LvmState, needEnd: Int): Bool {
+    if needEnd < 0 or needEnd > vm.memMaxBytes {
+        lvmMemFail(mut vm, "lvm: linear memory limit exceeded (" + needEnd.toText() + " > " + vm.memMaxBytes.toText() + ")");
+        return false;
+    }
+    loop vm.mem.length() < needEnd {
+        mut vm.mem.pushBack(0);
+    }
+    true
+};
+
+lvmMemCheckRange := fn(vm: mut LvmState, addr: Int, len: Int): Bool {
+    if len < 0 {
+        lvmMemFail(mut vm, "lvm: negative memory access length " + len.toText());
+        return false;
+    }
+    if len == 0 { return true; }
+    if addr <= 0 {
+        lvmMemFail(mut vm, "lvm: null pointer dereference (addr=" + addr.toText() + ")");
+        return false;
+    }
+    if addr + len > vm.mem.length() {
+        lvmMemFail(mut vm, "lvm: out-of-bounds linear memory access [" + addr.toText() + ".." + (addr + len).toText() + ") >= " + vm.mem.length().toText());
+        return false;
+    }
+    true
+};
+
+lvmMemAlloc := fn(vm: mut LvmState, byteSize: Int): Int {
+    sz := if byteSize > 0 { byteSize } else { 8 };
+    rem := vm.memTop % 8;
+    alignedBase := if rem == 0 { vm.memTop } else { vm.memTop + (8 - rem) };
+    endOff := alignedBase + sz;
+    if not lvmMemEnsureCap(mut vm, endOff) { return 0; }
+    var i := alignedBase;
+    loop i < endOff {
+        mut vm.mem.setAt(i, 0);
+        i += 1;
+    }
+    vm.memTop = endOff;
+    alignedBase
+};
+
+lvmMemLoad := fn(vm: mut LvmState, addr: Int, width: Int, kindTag: Int): LvmVal {
+    w := if width == 1 or width == 2 or width == 4 or width == 8 { width } else { 8 };
+    if not lvmMemCheckRange(mut vm, addr, w) { return valInt(0); }
+    if kindTag == 4 {
+        return valBool(vm.mem[addr].bitAnd(255) =!= 0);
+    }
+    if kindTag == 2 {
+        return valFloat(lvmBytesToF32(vm.mem[addr], vm.mem[addr + 1], vm.mem[addr + 2], vm.mem[addr + 3]));
+    }
+    if kindTag == 3 {
+        return valFloat(lvmBytesToF64(vm.mem, addr));
+    }
+    if w == 1 {
+        b0 := vm.mem[addr].bitAnd(255);
+        return valInt(if kindTag == 1 and b0 >= 128 { b0 - 256 } else { b0 });
+    }
+    if w == 2 {
+        v16 := vm.mem[addr].bitAnd(255).bitOr(vm.mem[addr + 1].bitAnd(255).shiftLeft(8));
+        return valInt(if kindTag == 1 and v16 >= 32768 { v16 - 65536 } else { v16 });
+    }
+    if w == 4 {
+        v32 := vm.mem[addr].bitAnd(255)
+            .bitOr(vm.mem[addr + 1].bitAnd(255).shiftLeft(8))
+            .bitOr(vm.mem[addr + 2].bitAnd(255).shiftLeft(16))
+            .bitOr(vm.mem[addr + 3].bitAnd(255).shiftLeft(24));
+        return valInt(if kindTag == 1 and v32 >= 2147483648 { v32 - 4294967296 } else { v32 });
+    }
+    v64 := vm.mem[addr].bitAnd(255)
+        .bitOr(vm.mem[addr + 1].bitAnd(255).shiftLeft(8))
+        .bitOr(vm.mem[addr + 2].bitAnd(255).shiftLeft(16))
+        .bitOr(vm.mem[addr + 3].bitAnd(255).shiftLeft(24))
+        .bitOr(vm.mem[addr + 4].bitAnd(255).shiftLeft(32))
+        .bitOr(vm.mem[addr + 5].bitAnd(255).shiftLeft(40))
+        .bitOr(vm.mem[addr + 6].bitAnd(255).shiftLeft(48))
+        .bitOr(vm.mem[addr + 7].bitAnd(255).shiftLeft(56));
+    valInt(v64)
+};
+
+lvmMemStore := fn(vm: mut LvmState, addr: Int, width: Int, kindTag: Int, v: LvmVal): Unit {
+    w := if width == 1 or width == 2 or width == 4 or width == 8 { width } else { 8 };
+    if not lvmMemCheckRange(mut vm, addr, w) { return; }
+    if kindTag == 4 {
+        mut vm.mem.setAt(addr, if v.boolVal or v.intVal =!= 0 { 1 } else { 0 });
+        return;
+    }
+    if kindTag == 2 {
+        bs := lvmF32ToBytes(if v.kind == .Float { v.floatVal } else { cast<Float>(v.intVal) });
+        mut vm.mem.setAt(addr, bs[0]);
+        mut vm.mem.setAt(addr + 1, bs[1]);
+        mut vm.mem.setAt(addr + 2, bs[2]);
+        mut vm.mem.setAt(addr + 3, bs[3]);
+        return;
+    }
+    if kindTag == 3 {
+        bs := lvmF64ToBytes(if v.kind == .Float { v.floatVal } else { cast<Float>(v.intVal) });
+        var i := 0;
+        loop i < 8 { mut vm.mem.setAt(addr + i, bs[i]); i += 1; }
+        return;
+    }
+    iv := if v.kind == .Bool { if v.boolVal { 1 } else { 0 } } else { v.intVal };
+    var bi := 0;
+    loop bi < w {
+        mut vm.mem.setAt(addr + bi, iv.shiftRight(bi * 8).bitAnd(255));
+        bi += 1;
+    }
+};
+
+lvmMemCopyBytes := fn(vm: mut LvmState, dst: Int, src: Int, len: Int): Unit {
+    if len <= 0 { return; }
+    if not lvmMemCheckRange(mut vm, dst, len) { return; }
+    if not lvmMemCheckRange(mut vm, src, len) { return; }
+    if dst == src { return; }
+    if dst < src or dst >= src + len {
+        var i := 0;
+        loop i < len {
+            mut vm.mem.setAt(dst + i, vm.mem[src + i]);
+            i += 1;
+        }
+    } else {
+        var i := len - 1;
+        loop i >= 0 {
+            mut vm.mem.setAt(dst + i, vm.mem[src + i]);
+            i -= 1;
+        }
+    }
+};
+
+lvmMemZeroBytes := fn(vm: mut LvmState, dst: Int, len: Int): Unit {
+    if len <= 0 { return; }
+    if not lvmMemCheckRange(mut vm, dst, len) { return; }
+    var i := 0;
+    loop i < len {
+        mut vm.mem.setAt(dst + i, 0);
+        i += 1;
+    }
+};
+
+lvmMemCmpBytes := fn(vm: mut LvmState, a: Int, b: Int, len: Int): Int {
+    if len <= 0 { return 0; }
+    if not lvmMemCheckRange(mut vm, a, len) { return 0; }
+    if not lvmMemCheckRange(mut vm, b, len) { return 0; }
+    var i := 0;
+    loop i < len {
+        ba := vm.mem[a + i].bitAnd(255);
+        bb := vm.mem[b + i].bitAnd(255);
+        if ba < bb { return -1; }
+        if ba > bb { return 1; }
+        i += 1;
+    }
+    0
+};
+
 /** Creates an initial debugger/execution `LvmState` positioned at `entryFn`'s `entryPc`. */
 pub initLvmState := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>): LvmState {
     emptyStack: List<LvmVal> = [];
@@ -509,7 +681,16 @@ pub initLvmState := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>): L
         panicking = false,
         halted = false,
         steps = 0,
-        error = ""
+        error = "",
+        awaitingHost = false,
+        pendingHostName = "",
+        pendingHostArgs = [],
+        persistentHeapMark = 0,
+        persistentObjMark = 0,
+        mem = lvmInitLinearMem(),
+        memTop = 64,
+        memMaxBytes = 16777216,
+        persistentMemMark = 64
     }
 };
 
@@ -1784,6 +1965,59 @@ pub stepLvm := fn(vm: mut LvmState, prog: LvmProgram): Bool {
             mut vm.stack.pushBack(lvmExecSimdOp(mut vm, op.strArg, op.intArg2, args));
             vm.pc += 1;
         }
+        .MemAlloc {
+            addr := lvmMemAlloc(mut vm, op.intArg);
+            mut vm.stack.pushBack(valInt(addr));
+            vm.pc += 1;
+        }
+        .MemLoad {
+            addrV := popStack(mut vm);
+            loaded := lvmMemLoad(mut vm, addrV.intVal, op.intArg, op.intArg2);
+            mut vm.stack.pushBack(loaded);
+            vm.pc += 1;
+        }
+        .MemStore {
+            valV := popStack(mut vm);
+            addrV := popStack(mut vm);
+            lvmMemStore(mut vm, addrV.intVal, op.intArg, op.intArg2, valV);
+            vm.pc += 1;
+        }
+        .MemCopy or .MemMove {
+            lenV := popStack(mut vm);
+            srcV := popStack(mut vm);
+            dstV := popStack(mut vm);
+            lvmMemCopyBytes(mut vm, dstV.intVal, srcV.intVal, lenV.intVal);
+            vm.pc += 1;
+        }
+        .MemZero {
+            lenV := popStack(mut vm);
+            dstV := popStack(mut vm);
+            lvmMemZeroBytes(mut vm, dstV.intVal, lenV.intVal);
+            vm.pc += 1;
+        }
+        .MemCmp {
+            lenV := popStack(mut vm);
+            bV := popStack(mut vm);
+            aV := popStack(mut vm);
+            mut vm.stack.pushBack(valInt(lvmMemCmpBytes(mut vm, aV.intVal, bV.intVal, lenV.intVal)));
+            vm.pc += 1;
+        }
+        .MemGrow {
+            deltaV := popStack(mut vm);
+            oldTop := lvmMemAlloc(mut vm, deltaV.intVal);
+            mut vm.stack.pushBack(valInt(oldTop));
+            vm.pc += 1;
+        }
+        .MemClone {
+            srcV := popStack(mut vm);
+            sz := if op.intArg > 0 { op.intArg } else { 8 };
+            dstAddr := lvmMemAlloc(mut vm, sz);
+            if not vm.halted and srcV.intVal > 0 {
+                lvmMemCopyBytes(mut vm, dstAddr, srcV.intVal, sz);
+            }
+            mut vm.stack.pushBack(valInt(dstAddr));
+            vm.pc += 1;
+        }
         .Return {
             retVal := if op.intArg == 1 { popStack(mut vm) } else { valUnit() };
             if vm.frames.length() == 0 {
@@ -1849,6 +2083,7 @@ pub runLvm := fn(prog: LvmProgram, entryFn: String, args: List<LvmVal>, gasLimit
 pub snapshotPersistentHeap := fn(vm: mut LvmState): Unit {
     vm.persistentHeapMark = vm.heapFields.length();
     vm.persistentObjMark = vm.heapStarts.length();
+    vm.persistentMemMark = vm.memTop;
 };
 
 /** Reclaims per-frame transient stack/locals/frames/stdout/scratch-heap while preserving persistent `vm.globals`. */
@@ -1862,6 +2097,7 @@ pub resetLvmFrame := fn(vm: mut LvmState): Unit {
     loop vm.heapStarts.length() > vm.persistentObjMark { _p := mut vm.heapStarts.popBack(); }
     loop vm.heapCounts.length() > vm.persistentObjMark { _p := mut vm.heapCounts.popBack(); }
     loop vm.heapCaps.length() > vm.persistentObjMark { _p := mut vm.heapCaps.popBack(); }
+    vm.memTop = if vm.persistentMemMark >= 64 { vm.persistentMemMark } else { 64 };
     vm.panicking = false;
     vm.halted = false;
     vm.awaitingHost = false;

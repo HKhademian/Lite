@@ -439,6 +439,7 @@ Selected and implemented **2026-12-03** across `LiteCheck`, `LiteMIR`, C11, Dire
 - **Compiler-only hooks:** `Init` and `Move` are `interface #intrinsic #protected` (no user `impl`), while `Copy.copy` and `Drop.drop` are `#intrinsic #protected` methods (no direct user calls). See [Composition and interfaces](lite://doc/composition-and-interfaces).
 - **Aggregate synthesis:** Records, tuples, enums, and fixed arrays automatically synthesize structural `Copy` (unless any field is move-only) and reverse-field-order `Drop` when any field needs cleanup.
 - **Unified LIFO scope cleanup:** `Drop.drop`, first-class `defer { ... }` / `defer expr;`, and `finally` share one lexical LIFO cleanup stack, compiled inline with zero heap closure allocation on normal exit, early `return`, `break`, `continue`, `!` error propagation, and cooperative panic unwinding.
+- **Overlapping POD storage and linear memory:** `record #overlap` (see [Records](lite://doc/records#overlapping-layout-records-record-overlap)) pairs with `RawPtr<T>` and `memCopy`/`memMove`/`memZero`/`memCmp` over real little-endian linear byte memory in C11, Direct `.wasm`, and `LiteVM` (with bounds-checked, null-guarded `LvmState.mem` and full `LTBC` bytecode serialization).
 
 ## Related concepts and references
 

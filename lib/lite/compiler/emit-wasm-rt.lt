@@ -385,6 +385,7 @@ pub WasmRtIds := record {
     pub strConcatFn: Int;
     pub intToTextFn: Int;
     pub memEqFn: Int;
+    pub memCmpFn: Int = -1;
     pub listGrowFn: Int;
     pub hashStrFn: Int;
     pub hashI64Fn: Int;
@@ -745,6 +746,30 @@ pub encodeRtMemEq := fn(): List<Int> {
     wOp(mut b, WasmOpcode.End);
     wI32(mut b, 1);
     finishBody(1, 0, b)
+};
+
+/** `__rt_mem_cmp(p1: i32, p2: i32, len: i32) -> i64`: unsigned byte-lexicographical compare returning `-1`, `0`, or `1`. */
+pub encodeRtMemCmp := fn(): List<Int> {
+    mut b: List<Int> = [];
+    /* Params: 0=p1, 1=p2, 2=len. Locals (i32): 3=i, 4=b1, 5=b2 */
+    wI32(mut b, 0); wLSet(mut b, 3);
+    wBlock(mut b, WasmValType.Void);
+    wLoop(mut b, WasmValType.Void);
+    wLGet(mut b, 3); wLGet(mut b, 2); wOp(mut b, WasmOpcode.I32GeU); wBrIf(mut b, 1);
+    wLGet(mut b, 0); wLGet(mut b, 3); wOp(mut b, WasmOpcode.I32Add); wLoad8U(mut b, 0); wLSet(mut b, 4);
+    wLGet(mut b, 1); wLGet(mut b, 3); wOp(mut b, WasmOpcode.I32Add); wLoad8U(mut b, 0); wLSet(mut b, 5);
+    wLGet(mut b, 4); wLGet(mut b, 5); wOp(mut b, WasmOpcode.I32Ne);
+    wIf(mut b, WasmValType.Void);
+    wLGet(mut b, 4); wLGet(mut b, 5); wOp(mut b, WasmOpcode.I32LtU);
+    wIf(mut b, WasmValType.Void); wI64(mut b, -1); wOp(mut b, WasmOpcode.Return); wOp(mut b, WasmOpcode.End);
+    wI64(mut b, 1); wOp(mut b, WasmOpcode.Return);
+    wOp(mut b, WasmOpcode.End);
+    wLGet(mut b, 3); wI32(mut b, 1); wOp(mut b, WasmOpcode.I32Add); wLSet(mut b, 3);
+    wBr(mut b, 0);
+    wOp(mut b, WasmOpcode.End);
+    wOp(mut b, WasmOpcode.End);
+    wI64(mut b, 0);
+    finishBody(3, 0, b)
 };
 
 /** `__rt_str_cp_to_byte(ptr: i32, byteLen: i32, cpIdx: i32) -> i32`: 64-slot cursor cache + i64 SWAR ASCII fast-path. */

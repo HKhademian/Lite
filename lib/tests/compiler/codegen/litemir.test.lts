@@ -169,7 +169,7 @@ test.check("repo root found", root =!= "");
     "};\n";
     var mut s := check.newCheckSession(root);
     check.setVirtualFile(mut s, "ops/main.lt", opsSrc);
-    m := lower.lowerProject(mut s, "ops/main.lt", lower.wasm32Profile(), true);
+    m := lower.lowerProject(mut s, "ops/main.lt", lower.wasm32Profile(), false);
     test.check("ops+property lower ok: " + m.error, m.ok);
     dump := litemir.dumpLmir(m);
     test.check("Plus.add lowered", dump.contains("call Plus.add"));
@@ -177,6 +177,13 @@ test.check("repo root found", root =!= "");
     test.check("IndexMut.set lowered", dump.contains("call IndexMut.set"));
     test.check("Temp.c.get lowered", dump.contains("call Temp.c.get"));
     test.check("Temp.c.set lowered", dump.contains("call Temp.c.set"));
+    var mut sOpt := check.newCheckSession(root);
+    check.setVirtualFile(mut sOpt, "ops/main.lt", opsSrc);
+    mOpt := lower.lowerProject(mut sOpt, "ops/main.lt", lower.wasm32Profile(), true);
+    test.check("ops+property opt ok: " + mOpt.error, mOpt.ok);
+    dumpOpt := litemir.dumpLmir(mOpt);
+    test.check("Temp.c.get inlined by opt", not dumpOpt.contains("call Temp.c.get"));
+    test.check("Temp.c.set inlined by opt", not dumpOpt.contains("call Temp.c.set"));
 }
 
 /* 4. LIFO defer / Drop cleanup, zero-init elision, copy+drop move elision, const folding, DCE, cooperative unwinding. */

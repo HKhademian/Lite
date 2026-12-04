@@ -158,11 +158,13 @@ lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
 
     if d.kind == .Record {
         packed := lowerTypes.hasAttrName(m, d, "packed").found;
+        overlap := lowerTypes.hasAttrName(m, d, "overlap").found;
         alnAttr := lowerTypes.hasAttrName(m, d, "align");
         expAln := if alnAttr.found and alnAttr.argInt > 0 { alnAttr.argInt } else { 0 };
 
         mut flds: List<lmir.LmirField> = [];
         var byteOff := 0;
+        var maxSize := 0;
         var maxAln := if expAln > 0 { expAln } else { 1 };
         var fi := 0;
         loop fi < d.fieldCount {
@@ -179,19 +181,25 @@ lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 fTd := mod.types[fTy];
                 fAln := if packed { 1 } else if fTd.byteAlign > 0 { fTd.byteAlign } else { 1 };
                 if not packed and fAln > maxAln { maxAln = fAln; }
-                byteOff = lowerTypes.alignUp(byteOff, fAln);
-                mut flds.pushBack(lmir.LmirField { name = fld.name, typeId = fTy, byteOffset = byteOff, bitOffset = byteOff * 8 });
-                byteOff += fTd.byteSize;
+                if overlap {
+                    mut flds.pushBack(lmir.LmirField { name = fld.name, typeId = fTy, byteOffset = 0, bitOffset = 0 });
+                    if fTd.byteSize > maxSize { maxSize = fTd.byteSize; }
+                } else {
+                    byteOff = lowerTypes.alignUp(byteOff, fAln);
+                    mut flds.pushBack(lmir.LmirField { name = fld.name, typeId = fTy, byteOffset = byteOff, bitOffset = byteOff * 8 });
+                    byteOff += fTd.byteSize;
+                }
             }
             fi = fi + 1;
         }
-        totalBytes := if packed { byteOff } else { lowerTypes.alignUp(byteOff, maxAln) };
+        rawBytes := if overlap { maxSize } else { byteOff };
+        totalBytes := if packed { rawBytes } else { lowerTypes.alignUp(rawBytes, maxAln) };
         fSpan := lmir.pushFields(mut mod, flds);
         hasDrp := ctx.dropTypes.has(fullName);
         hasCp := ctx.copyTypes.has(fullName);
         recTd := lmir.LmirType {
             kind = .Record, name = fullName, bitSize = totalBytes * 8, byteSize = totalBytes, byteAlign = maxAln,
-            isPacked = packed, explicitAlign = expAln, noNiche = false, hasNiche = false, nicheTagBits = 0,
+            isPacked = packed, isOverlap = overlap, explicitAlign = expAln, noNiche = false, hasNiche = false, nicheTagBits = 0,
             hasDrop = hasDrp, hasCopy = hasCp, elemTypeId = -1, keyTypeId = -1, retTypeId = -1,
             arrayLen = 0, fieldStart = fSpan.start, fieldCount = fSpan.count, paramStart = 0, paramCount = 0
         };

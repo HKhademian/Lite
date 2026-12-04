@@ -165,6 +165,15 @@ opKindToTag := fn(k: LvmOpKind): Int {
         .SimdOp { 52 }
         .Nop { 53 }
         .Halt { 54 }
+        .MemAlloc { 55 }
+        .MemLoad { 56 }
+        .MemStore { 57 }
+        .MemCopy { 58 }
+        .MemMove { 59 }
+        .MemZero { 60 }
+        .MemCmp { 61 }
+        .MemGrow { 62 }
+        .MemClone { 63 }
     }
 };
 
@@ -224,6 +233,15 @@ tagToOpKind := fn(tag: Int): TagOpKind {
     if tag == 52 { return TagOpKind { ok = true, kind = .SimdOp }; }
     if tag == 53 { return TagOpKind { ok = true, kind = .Nop }; }
     if tag == 54 { return TagOpKind { ok = true, kind = .Halt }; }
+    if tag == 55 { return TagOpKind { ok = true, kind = .MemAlloc }; }
+    if tag == 56 { return TagOpKind { ok = true, kind = .MemLoad }; }
+    if tag == 57 { return TagOpKind { ok = true, kind = .MemStore }; }
+    if tag == 58 { return TagOpKind { ok = true, kind = .MemCopy }; }
+    if tag == 59 { return TagOpKind { ok = true, kind = .MemMove }; }
+    if tag == 60 { return TagOpKind { ok = true, kind = .MemZero }; }
+    if tag == 61 { return TagOpKind { ok = true, kind = .MemCmp }; }
+    if tag == 62 { return TagOpKind { ok = true, kind = .MemGrow }; }
+    if tag == 63 { return TagOpKind { ok = true, kind = .MemClone }; }
     TagOpKind { ok = false, kind = .Nop }
 };
 

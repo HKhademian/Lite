@@ -173,6 +173,27 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
         }
         if not spanValid(td.fieldStart, td.fieldCount, fieldCount) {
             addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": invalid field span");
+        } else if td.isOverlap {
+            if td.kind =!= .Record {
+                addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": isOverlap requires LmirTypeKind.Record");
+            }
+            var ofi := 0;
+            loop ofi < td.fieldCount {
+                ofld := m.fields[td.fieldStart + ofi];
+                if ofld.byteOffset =!= 0 or ofld.bitOffset =!= 0 {
+                    addError(mut errors, "type[" + ti.toText() + "] " + td.name + "." + ofld.name + ": #overlap field must have offset 0");
+                }
+                if ofld.typeId >= 0 and ofld.typeId < typeCount {
+                    ofTd := m.types[ofld.typeId];
+                    if td.byteSize < ofTd.byteSize {
+                        addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": byteSize " + td.byteSize.toText() + " < arm '" + ofld.name + "' byteSize " + ofTd.byteSize.toText());
+                    }
+                    if not td.isPacked and td.byteAlign < ofTd.byteAlign {
+                        addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": byteAlign " + td.byteAlign.toText() + " < arm '" + ofld.name + "' byteAlign " + ofTd.byteAlign.toText());
+                    }
+                }
+                ofi += 1;
+            }
         }
         if not spanValid(td.paramStart, td.paramCount, childCount) {
             addError(mut errors, "type[" + ti.toText() + "] " + td.name + ": invalid param span");
@@ -219,7 +240,7 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
                 addError(mut errors, "expr[" + ei.toText() + "]: IntrinsicCall with LmirIntrinsicOp.None (\"" + e.strVal + "\")");
             } else {
                 minArgs := match e.intrinsicOp {
-                    .Trap { 0 }
+                    .Trap or .PtrNull { 0 }
                     .IntNegWrap or .IntBitNot or .IntClz or .IntCtz or .IntPopcnt or .IntTruncate or .SignedIntExtend or .UnsignedIntExtend or .FloatNeg or .FloatSqrt or .FloatAbs or .FloatFloor or .FloatCeil or .FloatTrunc or .FloatNearest or .FloatIsFinite or .FloatToIntTrunc or .IntToFloat or .BitCast or .PtrCast or .AddrOf or .PtrLoad or .SimdBitNot or .SimdLaneSqrt or .SimdSplat { 1 }
                     .PtrStore or .MemZero or .SimdExtractLane { 2 }
                     .MemCopy or .MemMove or .MemCmp or .SimdBitSelect or .SimdReplaceLane or .SimdShuffle { 3 }

@@ -746,13 +746,15 @@ Parser.parsePrimaryType := fn(p: mut Self): Int {
     if tok.isKw("record") {
         _rk := mut p.advance();
         tpSpan := mut p.parseTypeParamList();
-        _attrs := mut p.parseAttrs();
+        aSpan := mut p.parseAttrs();
         fSpan := mut p.parseRecordBody();
         mut tn := makeType(.RecordInline, tokenId);
         tn.paramStart = tpSpan.start;
         tn.paramCount = tpSpan.count;
         tn.fieldStart = fSpan.start;
         tn.fieldCount = fSpan.count;
+        tn.attrStart = aSpan.start;
+        tn.attrCount = aSpan.count;
         return ast.pushType(mut p.m, tn);
     }
     if tok.isKw("enum") {

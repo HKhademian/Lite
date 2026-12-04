@@ -112,6 +112,9 @@ CompileFnCtx := record {
     fnIdxByName: Map<String, Int>;
     globalIdxByName: Map<String, Int>;
     fieldIdxByKey: Map<String, Int>;
+    inlineBytesTypes: List<Bool>;
+    memTmpSlot1: Int;
+    memTmpSlot2: Int;
     retIsVoid: Bool;
     loopHeadPcs: List<Int>;
     loopLabels: List<String>;
@@ -120,6 +123,35 @@ CompileFnCtx := record {
     unwindPatchOpIdxs: List<Int>;
     recoverPatchOpIdxs: List<Int>;
     recoverPatchBaseStack: List<Int>;
+};
+
+lvmMemLayoutForType := fn(m: lmir.LmirModule, tyId: Int): (width: Int, kindTag: Int, isComposite: Bool, byteSize: Int) {
+    if tyId < 0 or tyId >= m.types.length() { return (width = 8, kindTag = 0, isComposite = false, byteSize = 8); }
+    td := m.types[tyId];
+    match td.kind {
+        .Bool { return (width = 1, kindTag = 4, isComposite = false, byteSize = 1); }
+        .FloatBits {
+            if td.bitSize <= 32 { return (width = 4, kindTag = 2, isComposite = false, byteSize = 4); }
+            return (width = 8, kindTag = 3, isComposite = false, byteSize = 8);
+        }
+        .SignedBits {
+            w := if td.byteSize == 1 or td.byteSize == 2 or td.byteSize == 4 or td.byteSize == 8 { td.byteSize } else { 8 };
+            return (width = w, kindTag = 1, isComposite = false, byteSize = w);
+        }
+        .UnsignedBits or .Enum or .RawPtr {
+            w := if td.byteSize == 1 or td.byteSize == 2 or td.byteSize == 4 or td.byteSize == 8 { td.byteSize } else { 8 };
+            return (width = w, kindTag = 0, isComposite = false, byteSize = w);
+        }
+        .Record or .Array or .Tuple {
+            sz := if td.byteSize > 0 { td.byteSize } else { 8 };
+            return (width = sz, kindTag = 0, isComposite = true, byteSize = sz);
+        }
+        _ { return (width = 8, kindTag = 0, isComposite = false, byteSize = 8); }
+    }
+};
+
+lvmIsInlineBytesType := fn(fCtx: CompileFnCtx, tyId: Int): Bool {
+    tyId >= 0 and tyId < fCtx.inlineBytesTypes.length() and fCtx.inlineBytesTypes[tyId]
 };
 
 emitBinaryOpCode := fn(ops: mut List<LvmOp>, op: lmir.LmirBinaryOp): Unit {
@@ -236,7 +268,8 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
                     mut ops.pushBack(makeOp(.PushUnit));
                 }
                 .PtrNull {
-                    mut ops.pushBack(makeOp(.PushInt));
+                    mut op := makeOp(.PushInt); op.intArg = 0;
+                    mut ops.pushBack(op);
                 }
                 .PtrAdd or .PtrDiff {
                     if e.argCount >= 2 {
@@ -245,42 +278,61 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
                         mut ops.pushBack(makeOp(if e.intrinsicOp == .PtrAdd { .Add } else { .Sub }));
                     } else { mut ops.pushBack(makeOp(.PushInt)); }
                 }
-                .PtrCast or .AddrOf or .PtrLoad or .IntTruncate or .SignedIntExtend or .UnsignedIntExtend or .BitCast {
+                .PtrCast or .AddrOf or .IntTruncate or .SignedIntExtend or .UnsignedIntExtend or .BitCast {
                     if e.argCount >= 1 {
                         self(m, fCtx, mut ops, m.childIds[e.argStart]);
                     } else { mut ops.pushBack(makeOp(.PushInt)); }
                 }
+                .PtrLoad {
+                    if e.argCount >= 1 {
+                        self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                        ml := lvmMemLayoutForType(m, e.typeId);
+                        mut op := makeOp(.MemLoad);
+                        op.intArg = ml.width;
+                        op.intArg2 = ml.kindTag;
+                        mut ops.pushBack(op);
+                    } else { mut ops.pushBack(makeOp(.PushInt)); }
+                }
                 .PtrStore {
                     if e.argCount >= 2 {
-                        self(m, fCtx, mut ops, m.childIds[e.argStart]);
-                        mut ops.pushBack(makeOp(.Pop));
-                        self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
-                        mut ops.pushBack(makeOp(.Pop));
+                        a0 := m.childIds[e.argStart];
+                        a1 := m.childIds[e.argStart + 1];
+                        self(m, fCtx, mut ops, a0);
+                        self(m, fCtx, mut ops, a1);
+                        ml := lvmMemLayoutForType(m, m.exprs[a1].typeId);
+                        mut op := makeOp(.MemStore);
+                        op.intArg = ml.width;
+                        op.intArg2 = ml.kindTag;
+                        mut ops.pushBack(op);
                     }
                     mut ops.pushBack(makeOp(.PushUnit));
                 }
                 .MemCopy or .MemMove {
                     if e.argCount >= 3 {
-                        self(m, fCtx, mut ops, m.childIds[e.argStart]); mut ops.pushBack(makeOp(.Pop));
-                        self(m, fCtx, mut ops, m.childIds[e.argStart + 1]); mut ops.pushBack(makeOp(.Pop));
-                        self(m, fCtx, mut ops, m.childIds[e.argStart + 2]); mut ops.pushBack(makeOp(.Pop));
+                        self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                        self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                        self(m, fCtx, mut ops, m.childIds[e.argStart + 2]);
+                        mut ops.pushBack(makeOp(if e.intrinsicOp == .MemCopy { .MemCopy } else { .MemMove }));
                     }
                     mut ops.pushBack(makeOp(.PushUnit));
                 }
                 .MemZero {
                     if e.argCount >= 2 {
-                        self(m, fCtx, mut ops, m.childIds[e.argStart]); mut ops.pushBack(makeOp(.Pop));
-                        self(m, fCtx, mut ops, m.childIds[e.argStart + 1]); mut ops.pushBack(makeOp(.Pop));
+                        self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                        self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                        mut ops.pushBack(makeOp(.MemZero));
                     }
                     mut ops.pushBack(makeOp(.PushUnit));
                 }
                 .MemCmp {
                     if e.argCount >= 3 {
-                        self(m, fCtx, mut ops, m.childIds[e.argStart]); mut ops.pushBack(makeOp(.Pop));
-                        self(m, fCtx, mut ops, m.childIds[e.argStart + 1]); mut ops.pushBack(makeOp(.Pop));
-                        self(m, fCtx, mut ops, m.childIds[e.argStart + 2]); mut ops.pushBack(makeOp(.Pop));
+                        self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                        self(m, fCtx, mut ops, m.childIds[e.argStart + 1]);
+                        self(m, fCtx, mut ops, m.childIds[e.argStart + 2]);
+                        mut ops.pushBack(makeOp(.MemCmp));
+                    } else {
+                        mut ops.pushBack(makeOp(.PushInt));
                     }
-                    mut ops.pushBack(makeOp(.PushInt));
                 }
                 .SignedIntToFloat or .UnsignedIntToFloat {
                     if e.argCount >= 1 {
@@ -441,31 +493,110 @@ compileExprToLvm := fn(m: lmir.LmirModule, fCtx: CompileFnCtx, ops: mut List<Lvm
             mut ops.pushBack(op);
         }
         .RecordInit {
-            fCount := if e.typeId >= 0 and e.typeId < m.types.length() { m.types[e.typeId].fieldCount } else { e.argCount };
-            var fi := 0;
-            loop fi < fCount {
-                if fi < e.argCount {
-                    self(m, fCtx, mut ops, m.childIds[e.argStart + fi]);
+            if lvmIsInlineBytesType(fCtx, e.typeId) {
+                tdI := m.types[e.typeId];
+                allocSz := if tdI.byteSize > 0 { tdI.byteSize } else { 8 };
+                if tdI.isOverlap {
+                    if e.argCount >= 1 and e.intVal >= 0 and e.intVal < tdI.fieldCount {
+                        armFld := m.fields[tdI.fieldStart + e.intVal];
+                        self(m, fCtx, mut ops, m.childIds[e.argStart]);
+                        mut st2 := makeOp(.StoreLocal); st2.intArg = fCtx.memTmpSlot2; mut ops.pushBack(st2);
+                        mut ma := makeOp(.MemAlloc); ma.intArg = allocSz; mut ops.pushBack(ma);
+                        mut st1 := makeOp(.StoreLocal); st1.intArg = fCtx.memTmpSlot1; mut ops.pushBack(st1);
+                        mut ld1 := makeOp(.LoadLocal); ld1.intArg = fCtx.memTmpSlot1; mut ops.pushBack(ld1);
+                        mut ld2 := makeOp(.LoadLocal); ld2.intArg = fCtx.memTmpSlot2; mut ops.pushBack(ld2);
+                        armMl := lvmMemLayoutForType(m, armFld.typeId);
+                        if armMl.isComposite {
+                            mut szOp := makeOp(.PushInt); szOp.intArg = armMl.byteSize; mut ops.pushBack(szOp);
+                            mut ops.pushBack(makeOp(.MemCopy));
+                        } else {
+                            mut ms := makeOp(.MemStore); ms.intArg = armMl.width; ms.intArg2 = armMl.kindTag; mut ops.pushBack(ms);
+                        }
+                        mut ldRet := makeOp(.LoadLocal); ldRet.intArg = fCtx.memTmpSlot1; mut ops.pushBack(ldRet);
+                    } else {
+                        mut maZ := makeOp(.MemAlloc); maZ.intArg = allocSz; mut ops.pushBack(maZ);
+                    }
                 } else {
-                    mut ops.pushBack(makeOp(.PushInt));
+                    nArgsI := if e.argCount < tdI.fieldCount { e.argCount } else { tdI.fieldCount };
+                    var fiI := 0;
+                    loop fiI < nArgsI {
+                        self(m, fCtx, mut ops, m.childIds[e.argStart + fiI]);
+                        fiI += 1;
+                    }
+                    mut maI := makeOp(.MemAlloc); maI.intArg = allocSz; mut ops.pushBack(maI);
+                    mut st1I := makeOp(.StoreLocal); st1I.intArg = fCtx.memTmpSlot1; mut ops.pushBack(st1I);
+                    var rfiI := nArgsI - 1;
+                    loop rfiI >= 0 {
+                        fldI := m.fields[tdI.fieldStart + rfiI];
+                        fMl := lvmMemLayoutForType(m, fldI.typeId);
+                        mut st2I := makeOp(.StoreLocal); st2I.intArg = fCtx.memTmpSlot2; mut ops.pushBack(st2I);
+                        mut ld1I := makeOp(.LoadLocal); ld1I.intArg = fCtx.memTmpSlot1; mut ops.pushBack(ld1I);
+                        if fldI.byteOffset > 0 {
+                            mut offOp := makeOp(.PushInt); offOp.intArg = fldI.byteOffset; mut ops.pushBack(offOp);
+                            mut ops.pushBack(makeOp(.Add));
+                        }
+                        mut ld2I := makeOp(.LoadLocal); ld2I.intArg = fCtx.memTmpSlot2; mut ops.pushBack(ld2I);
+                        if fMl.isComposite {
+                            mut szOpI := makeOp(.PushInt); szOpI.intArg = fMl.byteSize; mut ops.pushBack(szOpI);
+                            mut ops.pushBack(makeOp(.MemCopy));
+                        } else {
+                            mut msI := makeOp(.MemStore); msI.intArg = fMl.width; msI.intArg2 = fMl.kindTag; mut ops.pushBack(msI);
+                        }
+                        rfiI -= 1;
+                    }
+                    mut ldRetI := makeOp(.LoadLocal); ldRetI.intArg = fCtx.memTmpSlot1; mut ops.pushBack(ldRetI);
                 }
-                fi += 1;
+            } else {
+                fCount := if e.typeId >= 0 and e.typeId < m.types.length() { m.types[e.typeId].fieldCount } else { e.argCount };
+                var fi := 0;
+                loop fi < fCount {
+                    if fi < e.argCount {
+                        self(m, fCtx, mut ops, m.childIds[e.argStart + fi]);
+                    } else {
+                        mut ops.pushBack(makeOp(.PushInt));
+                    }
+                    fi += 1;
+                }
+                mut op := makeOp(.AllocRecord);
+                op.intArg = fCount;
+                op.intArg2 = e.typeId;
+                op.strArg = e.strVal;
+                mut ops.pushBack(op);
             }
-            mut op := makeOp(.AllocRecord);
-            op.intArg = fCount;
-            op.intArg2 = e.typeId;
-            op.strArg = e.strVal;
-            mut ops.pushBack(op);
         }
         .FieldGet {
             self(m, fCtx, mut ops, e.lhsId);
             recvTy := m.exprs[e.lhsId].typeId;
-            key := recvTy.toText() + "." + e.strVal;
-            fIdx := if fCtx.fieldIdxByKey.has(key) { fCtx.fieldIdxByKey[key] } else { 0 };
-            mut op := makeOp(.GetField);
-            op.intArg = fIdx;
-            op.strArg = e.strVal;
-            mut ops.pushBack(op);
+            if lvmIsInlineBytesType(fCtx, recvTy) {
+                rTdI := m.types[recvTy];
+                var offI := 0;
+                var fldTyI := e.typeId;
+                var fiG := 0;
+                loop fiG < rTdI.fieldCount {
+                    fG := m.fields[rTdI.fieldStart + fiG];
+                    if fG.name == e.strVal {
+                        offI = fG.byteOffset;
+                        fldTyI = fG.typeId;
+                        break;
+                    }
+                    fiG += 1;
+                }
+                if offI > 0 {
+                    mut offOpG := makeOp(.PushInt); offOpG.intArg = offI; mut ops.pushBack(offOpG);
+                    mut ops.pushBack(makeOp(.Add));
+                }
+                fMlG := lvmMemLayoutForType(m, fldTyI);
+                if not fMlG.isComposite {
+                    mut mlOp := makeOp(.MemLoad); mlOp.intArg = fMlG.width; mlOp.intArg2 = fMlG.kindTag; mut ops.pushBack(mlOp);
+                }
+            } else {
+                key := recvTy.toText() + "." + e.strVal;
+                fIdx := if fCtx.fieldIdxByKey.has(key) { fCtx.fieldIdxByKey[key] } else { 0 };
+                mut op := makeOp(.GetField);
+                op.intArg = fIdx;
+                op.strArg = e.strVal;
+                mut ops.pushBack(op);
+            }
         }
         .Cast or .BitCast {
             self(m, fCtx, mut ops, e.lhsId);
@@ -502,6 +633,12 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
             .LocalDecl or .LocalSet {
                 if s.exprId >= 0 {
                     compileExprToLvm(m, fCtx, mut ops, s.exprId);
+                    srcEL := m.exprs[s.exprId];
+                    if srcEL.typeId >= 0 and srcEL.typeId < m.types.length() and m.types[srcEL.typeId].isOverlap and (srcEL.kind == .LocalGet or srcEL.kind == .GlobalGet or srcEL.kind == .FieldGet) {
+                        mut mcOp := makeOp(.MemClone);
+                        mcOp.intArg = if m.types[srcEL.typeId].byteSize > 0 { m.types[srcEL.typeId].byteSize } else { 8 };
+                        mut ops.pushBack(mcOp);
+                    }
                     if s.kind == .LocalSet and not fCtx.localSlotByName.has(s.strVal) and fCtx.globalIdxByName.has(s.strVal) {
                         mut op := makeOp(.StoreGlobal);
                         op.intArg = fCtx.globalIdxByName[s.strVal];
@@ -517,15 +654,55 @@ compileBlockToLvm := fn(m: lmir.LmirModule, fCtx: mut CompileFnCtx, ops: mut Lis
             }
             .FieldSet {
                 if s.targetId >= 0 and s.exprId >= 0 {
+                    recvTy := m.exprs[s.targetId].typeId;
+                    if lvmIsInlineBytesType(fCtx, recvTy) {
+                        rTdS := m.types[recvTy];
+                        var offS := 0;
+                        var fldTyS := m.exprs[s.exprId].typeId;
+                        var fiS := 0;
+                        loop fiS < rTdS.fieldCount {
+                            fS := m.fields[rTdS.fieldStart + fiS];
+                            if fS.name == s.strVal {
+                                offS = fS.byteOffset;
+                                fldTyS = fS.typeId;
+                                break;
+                            }
+                            fiS += 1;
+                        }
+                        compileExprToLvm(m, fCtx, mut ops, s.targetId);
+                        if offS > 0 {
+                            mut offOpS := makeOp(.PushInt); offOpS.intArg = offS; mut ops.pushBack(offOpS);
+                            mut ops.pushBack(makeOp(.Add));
+                        }
+                        compileExprToLvm(m, fCtx, mut ops, s.exprId);
+                        fMlS := lvmMemLayoutForType(m, fldTyS);
+                        if fMlS.isComposite {
+                            mut szOpS := makeOp(.PushInt); szOpS.intArg = fMlS.byteSize; mut ops.pushBack(szOpS);
+                            mut ops.pushBack(makeOp(.MemCopy));
+                        } else {
+                            mut msOpS := makeOp(.MemStore); msOpS.intArg = fMlS.width; msOpS.intArg2 = fMlS.kindTag; mut ops.pushBack(msOpS);
+                        }
+                    } else {
+                        compileExprToLvm(m, fCtx, mut ops, s.targetId);
+                        compileExprToLvm(m, fCtx, mut ops, s.exprId);
+                        key := recvTy.toText() + "." + s.strVal;
+                        fIdx := if fCtx.fieldIdxByKey.has(key) { fCtx.fieldIdxByKey[key] } else { 0 };
+                        mut op := makeOp(.SetField);
+                        op.intArg = fIdx;
+                        op.strArg = s.strVal;
+                        mut ops.pushBack(op);
+                    }
+                }
+            }
+            .PtrStore {
+                if s.targetId >= 0 and s.exprId >= 0 {
                     compileExprToLvm(m, fCtx, mut ops, s.targetId);
                     compileExprToLvm(m, fCtx, mut ops, s.exprId);
-                    recvTy := m.exprs[s.targetId].typeId;
-                    key := recvTy.toText() + "." + s.strVal;
-                    fIdx := if fCtx.fieldIdxByKey.has(key) { fCtx.fieldIdxByKey[key] } else { 0 };
-                    mut op := makeOp(.SetField);
-                    op.intArg = fIdx;
-                    op.strArg = s.strVal;
-                    mut ops.pushBack(op);
+                    mlP := lvmMemLayoutForType(m, m.exprs[s.exprId].typeId);
+                    mut opP := makeOp(.MemStore);
+                    opP.intArg = mlP.width;
+                    opP.intArg2 = mlP.kindTag;
+                    mut ops.pushBack(opP);
                 }
             }
             .ExprEval or .DeferCleanup or .DropCall {
@@ -815,10 +992,12 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
 
     mut recCounts := emptyRecCounts;
     mut fieldMap := emptyFieldMap;
+    mut inlineBytesTypes: List<Bool> = [];
     var ti := 0;
     loop ti < m.types.length() {
         td := m.types[ti];
         mut recCounts.pushBack(td.fieldCount);
+        mut inlineBytesTypes.pushBack(td.isOverlap);
         var fi := 0;
         loop fi < td.fieldCount {
             fld := m.fields[td.fieldStart + fi];
@@ -826,6 +1005,29 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
             fi += 1;
         }
         ti += 1;
+    }
+    var changedInl := true;
+    loop changedInl {
+        changedInl = false;
+        var tiI := 0;
+        loop tiI < m.types.length() {
+            if inlineBytesTypes[tiI] {
+                tdI := m.types[tiI];
+                var fiI := 0;
+                loop fiI < tdI.fieldCount {
+                    fTyI := m.fields[tdI.fieldStart + fiI].typeId;
+                    if fTyI >= 0 and fTyI < m.types.length() and not inlineBytesTypes[fTyI] {
+                        fkI := m.types[fTyI].kind;
+                        if fkI == .Record or fkI == .Array or fkI == .Tuple {
+                            mut inlineBytesTypes.setAt(fTyI, true);
+                            changedInl = true;
+                        }
+                    }
+                    fiI += 1;
+                }
+            }
+            tiI += 1;
+        }
     }
 
     mut gNames := emptyGNames;
@@ -862,7 +1064,7 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
             mut fnIdxByName.set(f.name, compiledIdx);
             mut fnMetaList.pushBack(LvmFnMeta {
                 name = f.name, entryPc = 0, paramCount = f.paramCount,
-                localCount = f.localCount, retIsVoid = f.retTypeId == 0
+                localCount = f.localCount + 2, retIsVoid = f.retTypeId == 0
             });
             compiledIdx += 1;
         }
@@ -896,6 +1098,9 @@ pub compileLmirToLvm := fn(m: lmir.LmirModule): LvmProgram {
             fnIdxByName = fnIdxByName,
             globalIdxByName = gMap,
             fieldIdxByKey = fieldMap,
+            inlineBytesTypes = inlineBytesTypes,
+            memTmpSlot1 = f.localCount,
+            memTmpSlot2 = f.localCount + 1,
             retIsVoid = f.retTypeId == 0,
             loopHeadPcs = emptyL1,
             loopLabels = emptyLbls,

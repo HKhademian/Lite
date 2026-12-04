@@ -689,6 +689,7 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             var preIdxRecv := -1;
             var preIdxKey := -1;
             var expAssignEnum := -1;
+            var expAssignRec := -1;
             if lhsNode.kind == .Index {
                 preIdxRecv = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, lhsNode.lhsId, mut outStmts, depth);
                 mut idxSubStmts: List<lmir.LmirStmt> = [];
@@ -707,22 +708,29 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     aLoc := lowerTypes.findLowerLocal(ctx, aTgt);
                     if aLoc.found {
                         expAssignEnum = lowerTypes.asEnumTypeId(mod, aLoc.local.typeId);
+                        if aLoc.local.typeId >= 0 and aLoc.local.typeId < mod.types.length() and mod.types[aLoc.local.typeId].kind == .Record { expAssignRec = aLoc.local.typeId; }
                     } else if ctx.globalVarTypes.has(aTgt) {
-                        expAssignEnum = lowerTypes.asEnumTypeId(mod, ctx.globalVarTypes[aTgt]);
+                        gTyA := ctx.globalVarTypes[aTgt];
+                        expAssignEnum = lowerTypes.asEnumTypeId(mod, gTyA);
+                        if gTyA >= 0 and gTyA < mod.types.length() and mod.types[gTyA].kind == .Record { expAssignRec = gTyA; }
                     }
                 } else if lhsNode.kind == .Field {
                     preFieldRecv = lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, lhsNode.lhsId, mut outStmts, depth);
                     fldA := lowerTypes.findFieldTypeAndIdx(mod, mod.exprs[preFieldRecv].typeId, lhsNode.text);
                     if fldA.found {
                         expAssignEnum = lowerTypes.asEnumTypeId(mod, fldA.typeId);
+                        if fldA.typeId >= 0 and fldA.typeId < mod.types.length() and mod.types[fldA.typeId].kind == .Record { expAssignRec = fldA.typeId; }
                     }
                 }
             }
             savedEnA := ctx.curExpectedEnumTy;
+            savedRecA := ctx.curExpectedRecordTy;
             ctx.curExpectedEnumTy = expAssignEnum;
+            ctx.curExpectedRecordTy = expAssignRec;
             mut rhsSubStmts: List<lmir.LmirStmt> = [];
             rhsE := lowerExpr.lowerExpr(mut mod, mut ctx, sess, m, modPath, s.rhsId, mut rhsSubStmts, depth);
             ctx.curExpectedEnumTy = savedEnA;
+            ctx.curExpectedRecordTy = savedRecA;
             if lhsNode.kind == .Index and (rhsSubStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, rhsE)) {
                 preIdxKey = lowerTypes.hoistAnfTemp(mut mod, mut ctx, preIdxKey, mut outStmts, depth);
             }

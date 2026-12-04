@@ -150,6 +150,26 @@ An ordinary record-valued field contributes its value storage to the containing 
 
 Reference-valued fields instead copy their reference representation, retaining targets and existing permissions without cloning separately stored data. The selected mutable-copy declaration mut copy := original follows this shallow value-copy rule. ABI details, padding bytes, copy eligibility for resources, and general transfer/cleanup contracts remain open; see [local shadowing and copies](lite://doc/local-shadowing-and-copies).
 
+## Overlapping layout records (`record #overlap`)
+
+Status: **implemented across C11, Direct `.wasm`, and LiteVM**.
+
+A `record #overlap` places every top-level field (arm) at `byteOffset = 0`, sizing the record to `alignUp(max(arm.byteSize), byteAlign)` where `byteAlign = max(arm.byteAlign)` (composable with `#packed` and `#align(N)`). Arms may use named anonymous inline sub-records (`sso: record { ... }`) for compact bit-punning and systems/ABI layouts:
+
+```lite
+SsoLayout := record #overlap {
+    sso: record { buf: [Byte; 15]; tag: Byte; };
+    raw: record { w0: UnsignedInt64; w1: UnsignedInt64; };
+};
+
+var u := SsoLayout { raw = { w0 = 1, w1 = 0 } };
+firstByte := u.sso.buf[0]; /* 1 (little-endian) */
+```
+
+- **POD safety (V1):** Every arm must be a plain-old-data type (scalars, fixed arrays `[T; N]`, nested POD `record`/`record #overlap`/tuples, `Simd`, or `RawPtr<T>` inside `lib/internal/`). Heap-owning types (`String`, `List`, `Map`, `Set`, `Slice`, `Rc`, `SoA`) and `Drop` types are rejected at compile time.
+- **Initialization:** Record literals of a `record #overlap` initialize **zero** arms (`Layout {}`, zero-filling all bytes) or **exactly one** named arm (`Layout { raw = { w0 = 1, w1 = 0 } }`). Multi-arm initializers and unknown arm names are rejected at compile time.
+- **Backend parity:** Lowers to ISO C11 `typedef union` (with `_Static_assert(sizeof(...) == expected)`), inline-byte linear memory in Direct `.wasm`, and linear byte memory in LiteVM with identical little-endian byte order and value-copy isolation.
+
 ## Open decisions
 
 - [Record type identity](lite://doc/record-type-identity) records selected nominal identity for all record type declarations; alias scope/generics, inferred standalone literals, and additional conversion facilities remain open.

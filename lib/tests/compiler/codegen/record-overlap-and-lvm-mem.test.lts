@@ -1,0 +1,280 @@
+/* Stage O4 verification: `record #overlap`, inline sub-records, `#packed`/`#align`,
+   IEEE-754 & little-endian bit-punning, `RawPtr<T>`/`mem*` linear memory, and LTBC round-trip
+   across C11 (`-std=c11 -O3 -Wall -Wextra -Werror`), Direct `.wasm`, and LiteVM. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "lite/test-host";
+check := import "lite/compiler/check";
+lower := import "lite/compiler/lower";
+validate := import "lite/compiler/validate";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lvm := import "lite/compiler/lvm";
+lvmCodec := import "lite/vm/lvm-codec";
+lvmRt := import "lite/vm/lvm-rt";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Set } := import "type/set";
+
+root := project.findRepoRoot();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+tmpRes := fs.makeTempDir("lite-stage-o4-overlap-");
+test.check("makeTempDir ok", tmpRes.ok);
+wsDir := tmpRes.path;
+
+/* 1. Positive 3-backend bit-punning + inline sub-records + #align + generic #overlap test */
+posPath := path.join(wsDir, "overlap_pos.lts");
+posSrc := [
+    "{ outputLine } := import \"core/io\";",
+    "{ Int, Int32 } := import \"type/int\";",
+    "{ UnsignedInt8, UnsignedInt16, UnsignedInt32, UnsignedInt64, Byte } := import \"type/uint\";",
+    "{ Float, Float32, Float64 } := import \"type/float\";",
+    "{ String } := import \"type/string\";",
+    "",
+    "SsoLayout := record #overlap {",
+    "    sso: record { buf: [Byte; 15]; tag: Byte; };",
+    "    raw: record { w0: UnsignedInt64; w1: UnsignedInt64; };",
+    "    words: record { d0: UnsignedInt32; d1: UnsignedInt32; d2: UnsignedInt32; d3: UnsignedInt32; };",
+    "};",
+    "",
+    "FloatBits32 := record #overlap {",
+    "    f: Float32;",
+    "    u: UnsignedInt32;",
+    "};",
+    "",
+    "FloatBits64 := record #overlap {",
+    "    f: Float64;",
+    "    u: UnsignedInt64;",
+    "};",
+    "",
+    "Aligned32 := record #overlap #align(32) {",
+    "    a: UnsignedInt64;",
+    "    b: [Byte; 12];",
+    "};",
+    "",
+    "PackedOv := record #overlap #packed {",
+    "    a: [Byte; 5];",
+    "    b: UnsignedInt32;",
+    "};",
+    "",
+    "Overlay := record<T: Type> #overlap {",
+    "    val: T;",
+    "    bytes: [Byte; 8];",
+    "};",
+    "",
+    "/* 1. Layout metadata */",
+    "outputLine(\"sz=\" + SsoLayout.byteSize.toText() + \":\" + SsoLayout.bitSize.toText() + \":\" + SsoLayout.byteAlign.toText() + \" al32=\" + Aligned32.byteSize.toText() + \":\" + Aligned32.byteAlign.toText() + \" pk=\" + PackedOv.byteSize.toText() + \":\" + PackedOv.byteAlign.toText());",
+    "",
+    "/* 2. Byte writes -> 64-bit / 32-bit little-endian word reads */",
+    "var u := SsoLayout {};",
+    "u.sso.buf[0] = 1;",
+    "u.sso.buf[1] = 2;",
+    "u.sso.buf[2] = 3;",
+    "u.sso.buf[3] = 4;",
+    "u.sso.buf[4] = 5;",
+    "u.sso.buf[5] = 6;",
+    "u.sso.buf[6] = 7;",
+    "u.sso.buf[7] = 8;",
+    "u.sso.tag = 14;",
+    "outputLine(\"le=\" + u.words.d0.toText() + \":\" + u.words.d1.toText() + \":\" + u.raw.w0.toText() + \":\" + u.sso.tag.toText());",
+    "",
+    "/* 3. Designated single-arm inline-record init + reverse byte readback */",
+    "var v := SsoLayout { raw = { w0 = 578437695752307201, w1 = 0 } };",
+    "v.sso.tag = 9;",
+    "outputLine(\"rev=\" + v.sso.buf[0].toText() + \":\" + v.sso.buf[1].toText() + \":\" + v.sso.buf[7].toText() + \":\" + v.words.d3.toText());",
+    "",
+    "/* 4. Value-copy isolation */",
+    "var copyV := v;",
+    "copyV.raw.w0 = 0;",
+    "copyV.sso.tag = 0;",
+    "outputLine(\"copy=\" + v.sso.buf[0].toText() + \":\" + v.sso.tag.toText() + \":\" + copyV.sso.buf[0].toText() + \":\" + copyV.sso.tag.toText());",
+    "",
+    "/* 5. IEEE-754 Float32 & Float64 bit-punning */",
+    "fb32 := FloatBits32 { f = 1.0 };",
+    "fb32b := FloatBits32 { u = 3223322624 }; /* -2.5f = 0xC0200000 */",
+    "fb64 := FloatBits64 { f = 1.0 };",
+    "outputLine(\"f32=\" + fb32.u.toText() + \" f32b=\" + fb32b.f.toText() + \" f64=\" + fb64.u.toText());",
+    "",
+    "/* 6. Generic record #overlap */",
+    "var go := Overlay<UnsignedInt32> { val = 305419896 }; /* 0x12345678 */",
+    "outputLine(\"gen=\" + go.bytes[0].toText() + \":\" + go.bytes[1].toText() + \":\" + go.bytes[2].toText() + \":\" + go.bytes[3].toText());",
+    ""
+].join("\n");
+
+test.check("write overlap_pos.lts", fs.writeText(posPath, posSrc).ok);
+
+expectedPos := [
+    "sz=16:128:8 al32=32:32 pk=5:1",
+    "le=67305985:134678021:578437695752307201:14",
+    "rev=1:2:8:150994944",
+    "copy=1:9:0:0",
+    "f32=1065353216 f32b=-2.5 f64=4607182418800017408",
+    "gen=120:86:52:18",
+    ""
+].join("\n");
+
+/* Native C11 (-O3 -Wall -Wextra -Werror) */
+var mut sessC := check.newCheckSession(root);
+lmC := lower.lowerProject(mut sessC, posPath, lower.native64Profile(), true);
+test.check("O4 pos lower native64 ok: " + lmC.error, lmC.ok);
+valC := validate.validateLmir(lmC);
+test.check("O4 pos validate native64 ok: " + valC.errors.join("; "), valC.ok);
+
+cRes := emitC.emitC(lmC, false);
+test.check("O4 pos emitC ok: " + cRes.error, cRes.ok);
+test.check("O4 pos C emits typedef union", cRes.code.contains("typedef union lt_t_"));
+test.check("O4 pos C emits _Static_assert", cRes.code.contains("_Static_assert(sizeof(lt_t_"));
+cPath := path.join(wsDir, "overlap_pos.c");
+binPath := path.join(wsDir, "overlap_pos.bin");
+test.check("write overlap_pos.c", fs.writeText(cPath, cRes.code).ok);
+emptyEnv: List<String> = [];
+ccR := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
+test.checkInt("O4 pos cc -O3 -Werror: " + ccR.stderr, 0, ccR.status);
+cRun := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+test.checkInt("O4 pos C run: " + cRun.stderr, 0, cRun.status);
+test.checkText("O4 pos C output", expectedPos, cRun.stdout);
+
+/* Direct .wasm */
+var mut sessW := check.newCheckSession(root);
+lmW := lower.lowerProject(mut sessW, posPath, lower.wasm32Profile(), true);
+test.check("O4 pos lower wasm32 ok: " + lmW.error, lmW.ok);
+valW := validate.validateLmir(lmW);
+test.check("O4 pos validate wasm32 ok: " + valW.errors.join("; "), valW.ok);
+wRes := emitWasm.emitWasm(lmW);
+test.check("O4 pos emitWasm ok: " + wRes.error, wRes.ok);
+wPath := path.join(wsDir, "overlap_pos.wasm");
+test.check("write overlap_pos.wasm", fs.writeBytes(wPath, wRes.bytes).ok);
+runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+wRun := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+test.checkInt("O4 pos wasm run: " + wRun.stderr, 0, wRun.status);
+test.checkText("O4 pos wasm output", expectedPos, wRun.stdout);
+
+/* LiteVM + LTBC binary round-trip */
+emptyArgs: List<lvm.LvmVal> = [];
+lvmRes := lvm.evalLmir(lmC, "$main", emptyArgs);
+test.check("O4 pos lvm ok: " + lvmRes.error, lvmRes.ok);
+test.checkText("O4 pos lvm output", expectedPos, lvmRes.stdout);
+
+prog := lvm.compileLmirToLvm(lmC);
+test.check("O4 pos compileLmirToLvm ok: " + prog.error, prog.ok);
+encBytes := lvmCodec.encodeLvmBinary(prog);
+test.check("O4 pos encodeLvmBinary non-empty", encBytes.length() > 8);
+dec := lvmCodec.decodeLvmBinary(encBytes);
+test.check("O4 pos decodeLvmBinary ok: " + dec.error, dec.ok);
+emptyBps: Set<Int> = [];
+rtRes := lvmRt.runLvm(dec, "$main", emptyArgs, 0, emptyBps);
+test.check("O4 pos LTBC round-trip ok: " + rtRes.error, rtRes.ok);
+test.checkText("O4 pos LTBC output", expectedPos, rtRes.stdout);
+
+/* 2. RawPtr<T> + memCopy/memMove/memZero/memCmp 3-backend parity via lib/internal virtual module */
+memVirtPath := "lib/internal/test_o4_rawmem.lt";
+memSrc := [
+    "{ outputLine } := import \"core/io\";",
+    "{ Int } := import \"type/int\";",
+    "{ UnsignedInt64, Byte } := import \"type/uint\";",
+    "{ RawPtr } := import \"./primitives\";",
+    "{ ptrNull, ptrAdd, ptrDiff, ptrCast, addrOf, ptrLoad, ptrStore, memCopy, memMove, memZero, memCmp } := import \"./mem\";",
+    "",
+    "Buf16 := record #overlap {",
+    "    bytes: [Byte; 16];",
+    "    words: record { w0: UnsignedInt64; w1: UnsignedInt64; };",
+    "};",
+    "",
+    "var mut a := Buf16 {};",
+    "var mut b := Buf16 {};",
+    "pa := ptrCast<Buf16, Byte>(addrOf<Buf16>(mut a));",
+    "pb := ptrCast<Buf16, Byte>(addrOf<Buf16>(mut b));",
+    "ptrStore<Byte>(pa, 10);",
+    "ptrStore<Byte>(ptrAdd<Byte>(pa, 1), 20);",
+    "ptrStore<Byte>(ptrAdd<Byte>(pa, 2), 30);",
+    "ptrStore<Byte>(ptrAdd<Byte>(pa, 3), 40);",
+    "memCopy<Byte>(pb, pa, 4);",
+    "cEq := memCmp<Byte>(pa, pb, 4);",
+    "/* Overlapping memMove: shift [10,20,30,40] -> [10,10,20,30,40] */",
+    "memMove<Byte>(ptrAdd<Byte>(pb, 1), pb, 4);",
+    "cLt := memCmp<Byte>(pb, pa, 4); /* [10,10,...] < [10,20,...] => -1 */",
+    "cGt := memCmp<Byte>(pa, pb, 4); /* => 1 */",
+    "diff := ptrDiff<Byte>(ptrAdd<Byte>(pa, 7), pa);",
+    "memZero<Byte>(ptrAdd<Byte>(pb, 2), 2);",
+    "b0 := ptrLoad<Byte>(pb);",
+    "b1 := ptrLoad<Byte>(ptrAdd<Byte>(pb, 1));",
+    "b2 := ptrLoad<Byte>(ptrAdd<Byte>(pb, 2));",
+    "b3 := ptrLoad<Byte>(ptrAdd<Byte>(pb, 3));",
+    "b4 := ptrLoad<Byte>(ptrAdd<Byte>(pb, 4));",
+    "outputLine(\"mem=\" + cEq.toText() + \":\" + cLt.toText() + \":\" + cGt.toText() + \":\" + diff.toText() + \" b=\" + b0.toText() + \",\" + b1.toText() + \",\" + b2.toText() + \",\" + b3.toText() + \",\" + b4.toText());",
+    ""
+].join("\n");
+
+expectedMem := "mem=0:-1:1:7 b=10,10,0,0,40\n";
+
+var mut sessMC := check.newCheckSession(root);
+check.setVirtualFile(mut sessMC, memVirtPath, memSrc);
+lmMC := lower.lowerProject(mut sessMC, memVirtPath, lower.native64Profile(), true);
+test.check("O4 rawmem lower native64 ok: " + lmMC.error, lmMC.ok);
+cResM := emitC.emitC(lmMC, false);
+test.check("O4 rawmem emitC ok: " + cResM.error, cResM.ok);
+cPathM := path.join(wsDir, "rawmem.c");
+binPathM := path.join(wsDir, "rawmem.bin");
+test.check("write rawmem.c", fs.writeText(cPathM, cResM.code).ok);
+ccRM := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPathM, "-o", binPathM], wsDir, emptyEnv, true, "");
+test.checkInt("O4 rawmem cc -O3 -Werror: " + ccRM.stderr, 0, ccRM.status);
+cRunM := proc.run(binPathM, [], wsDir, emptyEnv, true, "");
+test.checkInt("O4 rawmem C run: " + cRunM.stderr, 0, cRunM.status);
+test.checkText("O4 rawmem C output", expectedMem, cRunM.stdout);
+
+var mut sessMW := check.newCheckSession(root);
+check.setVirtualFile(mut sessMW, memVirtPath, memSrc);
+lmMW := lower.lowerProject(mut sessMW, memVirtPath, lower.wasm32Profile(), true);
+test.check("O4 rawmem lower wasm32 ok: " + lmMW.error, lmMW.ok);
+wResM := emitWasm.emitWasm(lmMW);
+test.check("O4 rawmem emitWasm ok: " + wResM.error, wResM.ok);
+wPathM := path.join(wsDir, "rawmem.wasm");
+test.check("write rawmem.wasm", fs.writeBytes(wPathM, wResM.bytes).ok);
+runJsM := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wPathM + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+wRunM := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJsM], root, emptyEnv, true, "");
+test.checkInt("O4 rawmem wasm run: " + wRunM.stderr, 0, wRunM.status);
+test.checkText("O4 rawmem wasm output", expectedMem, wRunM.stdout);
+
+lvmResM := lvm.evalLmir(lmMC, "$main", emptyArgs);
+test.check("O4 rawmem lvm ok: " + lvmResM.error, lvmResM.ok);
+test.checkText("O4 rawmem lvm output", expectedMem, lvmResM.stdout);
+
+/* 3. Negative compile-time rejections */
+checkReject := fn(label: String, src: String, expectedSub: String): Unit {
+    p := path.join(wsDir, label + ".lts");
+    res := check.checkSingleSource(root, p, src);
+    test.check("reject " + label + " (got ok)", not res.ok);
+    test.check("reject " + label + " diag (" + res.error + ")", res.error.contains(expectedSub));
+};
+
+checkReject("neg_string_field",
+    "{ String } := import \"type/string\";\n{ Int } := import \"type/int\";\nBad := record #overlap { s: String; i: Int; };\n",
+    "must be a POD type");
+
+checkReject("neg_list_field",
+    "{ List } := import \"type/list\";\n{ Int } := import \"type/int\";\nBad := record #overlap { xs: List<Int>; i: Int; };\n",
+    "must be a POD type");
+
+checkReject("neg_drop_field",
+    "{ Unit } := import \"type/unit\";\n{ Int } := import \"type/int\";\n{ Drop } := import \"type/ops\";\nGuard := record { id: Int; };\nimpl Guard as Drop { drop := fn(self: mut Self): Unit {}; };\nBad := record #overlap { g: Guard; i: Int; };\n",
+    "must be a POD type");
+
+checkReject("neg_multi_arm_lit",
+    "{ Int } := import \"type/int\";\nU := record #overlap { a: Int; b: Int; };\nx := U { a = 1, b = 2 };\n",
+    "at most one arm");
+
+checkReject("neg_unknown_arm",
+    "{ Int } := import \"type/int\";\nU := record #overlap { a: Int; b: Int; };\nx := U { bogus = 1 };\n",
+    "has no arm named 'bogus'");
+
+checkReject("neg_generic_non_pod",
+    "{ String } := import \"type/string\";\n{ UnsignedInt64 } := import \"type/uint\";\nOv := record<T: Type> #overlap { v: T; w: UnsignedInt64; };\nx := Ov<String> { w = 0 };\n",
+    "must be a POD type");
+
+_rm := fs.remove(wsDir);
+test.done("record-overlap-and-lvm-mem");

@@ -121,6 +121,15 @@ pub LvmOpKind := enum {
     LtU;
     OverflowOp;
     SimdOp;
+    MemAlloc;
+    MemLoad;
+    MemStore;
+    MemCopy;
+    MemMove;
+    MemZero;
+    MemCmp;
+    MemGrow;
+    MemClone;
     Nop;
     Halt;
 };
@@ -190,6 +199,10 @@ pub LvmState := record {
     pub pendingHostArgs: List<LvmVal>;
     pub persistentHeapMark: Int;
     pub persistentObjMark: Int;
+    pub mem: List<Int> = [];
+    pub memTop: Int = 64;
+    pub memMaxBytes: Int = 16777216;
+    pub persistentMemMark: Int = 64;
 };
 
 /** Named host-callback registry for embedded LiteVM execution (C11, WASM, or Lite hosts). */

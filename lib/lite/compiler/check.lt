@@ -335,6 +335,9 @@ pub CheckSession := record {
     pub tyFieldTypes: List<Int>;
     pub tyFieldIsPub: List<Bool>;
     pub tyFieldIsProp: List<Bool>;
+    pub overlapTyIds: Set<Int>;
+    pub packedTyIds: Set<Int>;
+    pub alignByTyId: Map<Int, Int>;
     pub declEntryList: List<DeclEntry>;
     pub declEntryIdxByKey: Map<String, Int>;
     pub declKeys: List<String>;
@@ -584,6 +587,9 @@ preloadPath: String,
         declEntryList = emptyDeclList,
         declEntryIdxByKey = emptyDeclIdx,
         declKeys = emptyStrs,
+        overlapTyIds = [],
+        packedTyIds = [],
+        alignByTyId = [],
         propertyList = emptyPropList,
         propertyIdxByKey = emptyPropIdx,
         resolvingLayouts = emptySet1,
@@ -2507,6 +2513,81 @@ alignUpCheck := fn(off: Int, aln: Int): Int {
     if rem == 0 { off } else { off + (aln - rem) }
 };
 
+/** Returns `true` if the attribute span contains `#name`. */
+attrSpanHasName := fn(m: ast.ModuleAst, attrStart: Int, attrCount: Int, name: String): Bool {
+    var ai := 0;
+    loop ai < attrCount {
+        if m.attrs[attrStart + ai].name == name { return true; }
+        ai += 1;
+    }
+    false
+};
+
+/** Returns explicit integer argument of `#align(N)` in an attribute span (`0` if absent). */
+attrSpanAlignVal := fn(m: ast.ModuleAst, attrStart: Int, attrCount: Int): Int {
+    var ai := 0;
+    loop ai < attrCount {
+        a := m.attrs[attrStart + ai];
+        if a.name == ast.ATTR_ALIGN and a.argCount >= 1 {
+            ae := m.exprs[m.childIds[a.argStart]];
+            if ae.kind == ast.ExprKind.IntLit {
+                p := ae.text.toInt();
+                if p.ok and p.value > 0 { return p.value; }
+            }
+        }
+        ai += 1;
+    }
+    0
+};
+
+/** Returns `true` if `tyId` is a valid V1 POD type allowed inside `record #overlap`. */
+isPodTypeForOverlap := fn(sess: CheckSession, tyId: Int, allowTypeParam: Bool, depth: Int): Bool {
+    if depth > 16 { return false; }
+    if tyId < 0 or tyId >= sess.types.length() { return false; }
+    td := sess.types[tyId];
+    if td.name == "RawPtr" or td.name == "Simd" or td.name == "SimdBus" { return true; }
+    if td.name == "Rc" or td.name == "SoA" { return false; }
+    match td.kind {
+        .Unit or .Bool or .Int or .UInt or .Float { return true; }
+        .TypeParam { return allowTypeParam; }
+        .Distinct {
+            if typeDescHasDrop(sess, td, 0) { return false; }
+            if td.elemTy >= 0 and td.elemTy =!= tyId {
+                return self(sess, td.elemTy, allowTypeParam, depth + 1);
+            }
+            return true;
+        }
+        .Array {
+            return self(sess, td.elemTy, allowTypeParam, depth + 1);
+        }
+        .Enum {
+            if typeDescHasDrop(sess, td, 0) { return false; }
+            var ei := 0;
+            loop ei < td.fieldCount {
+                pTy := sess.tyFieldTypes[td.fieldTypesStart + ei];
+                if pTy =!= TY_UNIT and pTy =!= TY_UNKNOWN and not self(sess, pTy, allowTypeParam, depth + 1) { return false; }
+                ei += 1;
+            }
+            return true;
+        }
+        .Record or .Tuple {
+            if typeDescHasDrop(sess, td, 0) { return false; }
+            var fi := 0;
+            loop fi < td.fieldCount {
+                if td.kind == .Record and td.fieldNamesStart + fi < sess.tyFieldIsProp.length() and sess.tyFieldIsProp[td.fieldNamesStart + fi] {
+                    fi += 1;
+                    continue;
+                }
+                fTy := sess.tyFieldTypes[td.fieldTypesStart + fi];
+                if not self(sess, fTy, allowTypeParam, depth + 1) { return false; }
+                fi += 1;
+            }
+            return true;
+        }
+        _ { return false; }
+    }
+};
+
 /** Computes exact `(bitSize, byteSize, byteAlign)` from a resolved semantic `TyDesc` (scalars, records, tuples, arrays, enums, distincts, options, containers). */
 computeTypeLayout := fn(sess: CheckSession, tyId: Int, depth: Int): (ok: Bool, bitSize: Int, byteSize: Int, byteAlign: Int) {
     if depth > 16 or tyId < 0 or tyId >= sess.types.length() {
@@ -2550,20 +2631,35 @@ computeTypeLayout := fn(sess: CheckSession, tyId: Int, depth: Int): (ok: Bool, b
             return (ok = true, bitSize = tot * 8, byteSize = tot, byteAlign = el.byteAlign);
         }
         .Record or .Tuple {
+            if td.name == "RawPtr" { return (ok = true, bitSize = 64, byteSize = 8, byteAlign = 8); }
+            if td.name == "Simd" or td.name == "SimdBus" { return (ok = true, bitSize = 128, byteSize = 16, byteAlign = 16); }
+            isOv := sess.overlapTyIds.has(tyId);
+            isPk := sess.packedTyIds.has(tyId);
+            expA := sess.alignByTyId.getOr(tyId, 0);
             var off := 0;
-            var maxAln := 1;
+            var maxSz := 0;
+            var maxAln := if expA > 0 { expA } else { 1 };
             var fi := 0;
             loop fi < td.fieldCount {
+                if td.kind == .Record and td.fieldNamesStart + fi < sess.tyFieldIsProp.length() and sess.tyFieldIsProp[td.fieldNamesStart + fi] {
+                    fi += 1;
+                    continue;
+                }
                 fTy := sess.tyFieldTypes[td.fieldTypesStart + fi];
                 fl := self(sess, fTy, depth + 1);
-                fAln := if fl.ok and fl.byteAlign > 0 { fl.byteAlign } else { 8 };
+                fAln := if isPk { 1 } else if fl.ok and fl.byteAlign > 0 { fl.byteAlign } else { 8 };
                 fSz := if fl.ok { fl.byteSize } else { 8 };
-                if fAln > maxAln { maxAln = fAln; }
-                off = alignUpCheck(off, fAln);
-                off += fSz;
+                if not isPk and fAln > maxAln { maxAln = fAln; }
+                if isOv {
+                    if fSz > maxSz { maxSz = fSz; }
+                } else {
+                    off = alignUpCheck(off, fAln);
+                    off += fSz;
+                }
                 fi += 1;
             }
-            tot := alignUpCheck(off, maxAln);
+            rawSz := if isOv { maxSz } else { off };
+            tot := if isPk { rawSz } else { alignUpCheck(rawSz, maxAln) };
             return (ok = true, bitSize = tot * 8, byteSize = tot, byteAlign = maxAln);
         }
         .Enum {
@@ -4753,6 +4849,49 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
             }
             return self(mut sess, m, modPath, baseId, selfTyId, typeParams);
         }
+        .RecordInline {
+            inlKey := modPath + "#$inline_rec_" + typeId.toText();
+            if sess.aliasInstCache.has(inlKey) { return sess.aliasInstCache[inlKey]; }
+            inlRecTy := pushTy(mut sess, TyDesc {
+                kind = .Record, name = "$inline_rec_" + typeId.toText(), modulePath = modPath, declId = -1,
+                elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
+                childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+            });
+            mut sess.aliasInstCache.set(inlKey, inlRecTy);
+            inlOv := attrSpanHasName(m, tn.attrStart, tn.attrCount, ast.ATTR_OVERLAP);
+            inlPk := attrSpanHasName(m, tn.attrStart, tn.attrCount, ast.ATTR_PACKED);
+            inlAl := attrSpanAlignVal(m, tn.attrStart, tn.attrCount);
+            if inlOv { mut sess.overlapTyIds.add(inlRecTy); }
+            if inlPk { mut sess.packedTyIds.add(inlRecTy); }
+            if inlAl > 0 { mut sess.alignByTyId.set(inlRecTy, inlAl); }
+            mut fNmsI: List<String> = [];
+            mut fTysI: List<Int> = [];
+            mut fPubsI: List<Bool> = [];
+            mut fPropsI: List<Bool> = [];
+            var fiI := 0;
+            loop fiI < tn.fieldCount {
+                fldI := m.fields[tn.fieldStart + fiI];
+                mut fNmsI.pushBack(fldI.name);
+                ftI := if fldI.typeId >= 0 { self(mut sess, m, modPath, fldI.typeId, selfTyId, typeParams) } else { TY_UNKNOWN };
+                if sess.hasError { return TY_ERROR; }
+                if inlOv and not fldI.isProperty and not isPodTypeForOverlap(sess, ftI, typeParams.length() > 0, 0) {
+                    fLocOv := tokLoc(m, fldI.tokenId);
+                    setError(mut sess, modPath, fLocOv.line, fLocOv.column, "record #overlap field '" + fldI.name + "' must be a POD type (found non-POD or Drop type " + formatType(sess, ftI) + ")");
+                    return TY_ERROR;
+                }
+                mut fTysI.pushBack(ftI);
+                mut fPubsI.pushBack(fldI.isPub);
+                mut fPropsI.pushBack(fldI.isProperty);
+                fiI += 1;
+            }
+            fSpanI := pushTyFieldsWithVis(mut sess, fNmsI, fTysI, fPubsI, fPropsI);
+            var updI := sess.types[inlRecTy];
+            updI.fieldNamesStart = fSpanI.namesStart;
+            updI.fieldTypesStart = fSpanI.typesStart;
+            updI.fieldCount = fSpanI.count;
+            mut sess.types.setAt(inlRecTy, updI);
+            return inlRecTy;
+        }
         .LiteralInt {
             cKey := "$const#" + tn.name;
             if sess.aliasInstCache.has(cKey) { return sess.aliasInstCache[cKey]; }
@@ -4877,6 +5016,12 @@ loc: (line: Int, column: Int)
             fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
         });
         mut sess.aliasInstCache.set(cacheKey, recTyId);
+        gRecOv := attrSpanHasName(dm, d.attrStart, d.attrCount, ast.ATTR_OVERLAP);
+        gRecPk := attrSpanHasName(dm, d.attrStart, d.attrCount, ast.ATTR_PACKED);
+        gRecAl := attrSpanAlignVal(dm, d.attrStart, d.attrCount);
+        if gRecOv { mut sess.overlapTyIds.add(recTyId); }
+        if gRecPk { mut sess.packedTyIds.add(recTyId); }
+        if gRecAl > 0 { mut sess.alignByTyId.set(recTyId, gRecAl); }
         mut fNms: List<String> = [];
         mut fTys: List<Int> = [];
         mut fPubs: List<Bool> = [];
@@ -4886,6 +5031,11 @@ loc: (line: Int, column: Int)
             fld := dm.fields[d.fieldStart + fi];
             mut fNms.pushBack(fld.name);
             ftRes := resolveAstTypeIn(mut sess, dm, declMod, fld.typeId, recTyId, []);
+            if sess.hasError { break; }
+            if gRecOv and not fld.isProperty and not isPodTypeForOverlap(sess, ftRes, false, 0) {
+                setError(mut sess, callMod, loc.line, loc.column, "record #overlap field '" + fld.name + "' must be a POD type (found non-POD or Drop type " + formatType(sess, ftRes) + ")");
+                break;
+            }
             mut fTys.pushBack(ftRes);
             mut fPubs.pushBack(fld.isPub);
             mut fProps.pushBack(fld.isProperty);
@@ -5365,6 +5515,12 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
         });
         storeDeclEntry(mut sess, key, DeclEntry { state = .SigReady, typeId = recTyId, constInt = 0, hasConstInt = false });
+        recIsOv := attrSpanHasName(m, d.attrStart, d.attrCount, ast.ATTR_OVERLAP);
+        recIsPk := attrSpanHasName(m, d.attrStart, d.attrCount, ast.ATTR_PACKED);
+        recExpAl := attrSpanAlignVal(m, d.attrStart, d.attrCount);
+        if recIsOv { mut sess.overlapTyIds.add(recTyId); }
+        if recIsPk { mut sess.packedTyIds.add(recTyId); }
+        if recExpAl > 0 { mut sess.alignByTyId.set(recTyId, recExpAl); }
         bodySelfTy := if d.ownerType =!= "" { resolveOwnerTypeByName(mut sess, modPath, d.ownerType) } else { recTyId };
 
         mut fNames: List<String> = [];
@@ -5393,12 +5549,17 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
                         exprId = fld.setExprId, selfTyId = recTyId, isPropSet = true, propTyId = propTy
                     });
                 }
-            } else if typeBreaksValueCycle(m, fld.typeId) {
+            } else if not recIsOv and typeBreaksValueCycle(m, fld.typeId) {
                 /* Container indirection breaks inline value-record layout cycles */
                 mut fTys.pushBack(TY_ANY);
             } else {
                 fTy := resolveAstTypeIn(mut sess, m, modPath, fld.typeId, bodySelfTy, tParams);
                 if sess.hasError { return TY_ERROR; }
+                if recIsOv and not isPodTypeForOverlap(sess, fTy, tParams.length() > 0, 0) {
+                    fLocOv2 := tokLoc(m, fld.tokenId);
+                    setError(mut sess, modPath, fLocOv2.line, fLocOv2.column, "record #overlap field '" + fld.name + "' must be a POD type (found non-POD or Drop type " + formatType(sess, fTy) + ")");
+                    return TY_ERROR;
+                }
                 /* Check direct or indirect value-record cycle across fields, and reject bare interface fields */
                 if fTy >= 0 and fTy < sess.types.length() {
                     fTd := sess.types[fTy];
@@ -8997,6 +9158,10 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                         pCheckIdx += 1;
                     }
                 }
+                if sess.overlapTyIds.has(recTy) and e.childCount > 1 {
+                    setError(mut sess, modPath, loc.line, loc.column, "record #overlap '" + rLitTd.name + "' literal may initialize at most one arm (found " + e.childCount.toText() + ")");
+                    return TY_ERROR;
+                }
             }
             var i := 0;
             loop i < e.childCount {
@@ -9004,15 +9169,22 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 fe := m.exprs[fId];
                 if fe.kind == ast.ExprKind.Assign {
                     var fldExpTy := TY_UNKNOWN;
+                    var fldFound := false;
                     if recTy >= 0 and recTy < sess.types.length() and sess.types[recTy].kind == .Record {
                         rRecTd := sess.types[recTy];
                         var rfi := 0;
                         loop rfi < rRecTd.fieldCount {
                             if sess.tyFieldNames[rRecTd.fieldNamesStart + rfi] == fe.text {
                                 fldExpTy = sess.tyFieldTypes[rRecTd.fieldTypesStart + rfi];
+                                fldFound = true;
                                 break;
                             }
                             rfi += 1;
+                        }
+                        if sess.overlapTyIds.has(recTy) and not fldFound {
+                            fLocU := tokLoc(m, fe.tokenId);
+                            setError(mut sess, modPath, fLocU.line, fLocU.column, "record #overlap '" + rRecTd.name + "' has no arm named '" + fe.text + "'");
+                            return TY_ERROR;
                         }
                     }
                     if fldExpTy >= 0 and fldExpTy < sess.types.length() and sess.types[fldExpTy].kind == .Union and sess.types[fldExpTy].childCount >= 2 and fe.rhsId >= 0 and m.exprs[fe.rhsId].kind == ast.ExprKind.IntLit and m.exprs[fe.rhsId].text == "0" {

@@ -3342,10 +3342,26 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             pai += 1;
         }
     }
-    aSpan := lmir.pushChildren(mut mod, argIds);
     tailIntr := lowerTypes.lastDotTail(calleeName);
     intrOp := lmir.intrinsicOpFromName(tailIntr);
     isIntr := not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) and intrOp =!= lmir.LmirIntrinsicOp.None;
+    if isIntr and intrOp == .PtrStore and argIds.length() >= 2 {
+        var storeElemTy := -1;
+        if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 1 {
+            storeElemTy = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart]);
+        } else {
+            p0Ty := mod.exprs[argIds[0]].typeId;
+            if p0Ty >= 0 and p0Ty < mod.types.length() and mod.types[p0Ty].kind == .RawPtr {
+                storeElemTy = mod.types[p0Ty].elemTypeId;
+            }
+        }
+        if storeElemTy >= 0 and storeElemTy < mod.types.length() and mod.exprs[argIds[1]].typeId =!= storeElemTy {
+            mut cSt := lmir.makeExpr(.Cast, storeElemTy);
+            cSt.lhsId = argIds[1];
+            mut argIds.setAt(1, lmir.pushExpr(mut mod, cSt));
+        }
+    }
+    aSpan := lmir.pushChildren(mut mod, argIds);
     if intrOp == .Trap or calleeName == "diag.fail" { ctx.fnMayPanic = true; }
     var retTy := 6;
     var intrSimdLaneTag := 0;
@@ -3383,6 +3399,45 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
         }
         match intrOp {
             .Trap { retTy = 5; }
+            .PtrNull {
+                elP := if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 1 {
+                    lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart])
+                } else { 6 };
+                retTy = lowerTypes.ensureRawPtrTypeId(mut mod, ctx, elP);
+            }
+            .AddrOf {
+                elA := if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 1 {
+                    lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart])
+                } else { arg0Ty };
+                retTy = lowerTypes.ensureRawPtrTypeId(mut mod, ctx, elA);
+            }
+            .PtrCast {
+                elC := if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 2 {
+                    lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart + 1])
+                } else if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount == 1 {
+                    lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart])
+                } else { 6 };
+                retTy = lowerTypes.ensureRawPtrTypeId(mut mod, ctx, elC);
+            }
+            .PtrAdd {
+                retTy = if arg0Ty >= 0 and arg0Ty < mod.types.length() and mod.types[arg0Ty].kind == .RawPtr {
+                    arg0Ty
+                } else {
+                    elAdd := if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 1 {
+                        lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart])
+                    } else { 6 };
+                    lowerTypes.ensureRawPtrTypeId(mut mod, ctx, elAdd)
+                };
+            }
+            .PtrLoad {
+                if calleeNode.kind == .Cast and calleeNode.op == "generic" and calleeNode.childCount >= 1 {
+                    retTy = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, m.childIds[calleeNode.childStart]);
+                } else if arg0Ty >= 0 and arg0Ty < mod.types.length() and mod.types[arg0Ty].kind == .RawPtr and mod.types[arg0Ty].elemTypeId >= 0 {
+                    retTy = mod.types[arg0Ty].elemTypeId;
+                } else {
+                    retTy = 2;
+                }
+            }
             .IntEq or .SignedIntLt or .UnsignedIntLt or .FloatEq or .FloatLt or .FloatLe { retTy = 1; }
             .SignedIntAddOverflow or .UnsignedIntAddOverflow or .SignedIntSubOverflow or .UnsignedIntSubOverflow or .SignedIntMulOverflow or .UnsignedIntMulOverflow {
                 retTy = lowerTypes.ensureOverflowTupleType(mut mod, arg0Ty);

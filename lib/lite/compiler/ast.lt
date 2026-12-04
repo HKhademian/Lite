@@ -25,6 +25,7 @@ pub ATTR_INTRINSIC := "intrinsic";
 pub ATTR_EXTERN := "extern";
 pub ATTR_EXPORT := "export";
 pub ATTR_PACKED := "packed";
+pub ATTR_OVERLAP := "overlap";
 pub ATTR_ALIGN := "align";
 pub ATTR_PROTECTED := "protected";
 pub ATTR_NO_NICHE := "no_niche";
@@ -66,6 +67,8 @@ pub TypeNode := record {
     pub paramCount: Int;
     pub fieldStart: Int;
     pub fieldCount: Int;
+    pub attrStart: Int = 0;
+    pub attrCount: Int = 0;
     pub tokenId: lexer.TokenId;
 };
 

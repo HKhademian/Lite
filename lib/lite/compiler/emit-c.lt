@@ -339,11 +339,19 @@ emitCompositeTypeDefRec := fn(m: lmir.LmirModule, ti: Int, vis: mut List<Int>, b
             fi0 += 1;
         }
         if td.kind == .Record or td.kind == .Tuple or td.kind == .Array or td.fieldCount > 0 {
-            mut b.append("struct ");
-            if td.isPacked { mut b.append("LT_PACKED "); }
-            mut b.append("lt_t_");
-            mut b.append(ti.toText());
-            mut b.append("_s {\n");
+            if td.isOverlap {
+                mut b.append("union ");
+                if td.isPacked { mut b.append("LT_PACKED "); }
+                mut b.append("lt_t_");
+                mut b.append(ti.toText());
+                mut b.append("_u {\n");
+            } else {
+                mut b.append("struct ");
+                if td.isPacked { mut b.append("LT_PACKED "); }
+                mut b.append("lt_t_");
+                mut b.append(ti.toText());
+                mut b.append("_s {\n");
+            }
             if td.fieldCount == 0 {
                 mut b.append("    uint8_t _empty;\n");
             } else {
@@ -351,6 +359,11 @@ emitCompositeTypeDefRec := fn(m: lmir.LmirModule, ti: Int, vis: mut List<Int>, b
                 loop fi < td.fieldCount {
                     fld := m.fields[td.fieldStart + fi];
                     mut b.append("    ");
+                    if fi == 0 and td.explicitAlign > 0 {
+                        mut b.append("_Alignas(");
+                        mut b.append(td.explicitAlign.toText());
+                        mut b.append(") ");
+                    }
                     mut b.append(cTypeName(m, fld.typeId));
                     mut b.append(" ");
                     mut b.append(sanitizeIdent(fld.name));
@@ -361,6 +374,13 @@ emitCompositeTypeDefRec := fn(m: lmir.LmirModule, ti: Int, vis: mut List<Int>, b
             mut b.append("}; /* ");
             mut b.append(td.name);
             mut b.append(" */\n");
+            if td.isOverlap and td.fieldCount > 0 and td.byteSize > 0 {
+                mut b.append("_Static_assert(sizeof(lt_t_");
+                mut b.append(ti.toText());
+                mut b.append(") == ");
+                mut b.append(td.byteSize.toText());
+                mut b.append(", \"Lite record #overlap size mismatch\");\n");
+            }
         } else {
             mut b.append("struct lt_t_");
             mut b.append(ti.toText());
@@ -496,6 +516,12 @@ emitCTypeDefs := fn(m: lmir.LmirModule, b: mut tb.TextBuilder): Unit {
             mut b.append("typedef struct lt_t_");
             mut b.append(ti0.toText());
             mut b.append("_s *lt_t_");
+            mut b.append(ti0.toText());
+            mut b.append(";\n");
+        } else if td.kind == .Record and td.isOverlap {
+            mut b.append("typedef union lt_t_");
+            mut b.append(ti0.toText());
+            mut b.append("_u lt_t_");
             mut b.append(ti0.toText());
             mut b.append(";\n");
         } else if td.kind == .Record or td.kind == .Tuple or td.kind == .Array or td.kind == .Union or td.kind == .Option or td.kind == .Fallible {
@@ -1444,6 +1470,15 @@ C11Emitter.emitExprWithCtx := fn(em: Self, fnIdx: Int, exprId: Int, wrapBinParen
                     ei += 1;
                 }
                 res = "lt_new_env_" + e.typeId.toText() + "(" + eArgs.join(", ") + ")";
+            } else if e.typeId >= 0 and e.typeId < m.types.length() and m.types[e.typeId].isOverlap {
+                tdOv := m.types[e.typeId];
+                if e.argCount >= 1 and e.intVal >= 0 and e.intVal < tdOv.fieldCount {
+                    armFld := m.fields[tdOv.fieldStart + e.intVal];
+                    armValS := em.emitExprWithCtx(fnIdx, m.childIds[e.argStart], true, false, canHoist, mut stCtx);
+                    res = "((" + tyStr + "){ ." + sanitizeIdent(armFld.name) + " = " + armValS + " })";
+                } else {
+                    res = "((" + tyStr + "){0})";
+                }
             } else if e.typeId >= 0 and e.typeId < m.types.length() and m.types[e.typeId].fieldCount > 0 and e.argCount > 0 {
                 td := m.types[e.typeId];
                 mut inits: List<String> = [];

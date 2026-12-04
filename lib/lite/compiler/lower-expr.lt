@@ -2470,7 +2470,9 @@ lowerRecordLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
             if fnm =!= "" {
                 fInfoR := lowerTypes.findFieldTypeAndIdx(mod, resolvedTy, fnm);
                 savedEnR := ctx.curExpectedEnumTy;
+                savedFldRecR := ctx.curExpectedRecordTy;
                 ctx.curExpectedEnumTy = if fInfoR.found { lowerTypes.asEnumTypeId(mod, fInfoR.typeId) } else { -1 };
+                ctx.curExpectedRecordTy = if fInfoR.found and fInfoR.typeId >= 0 and fInfoR.typeId < mod.types.length() and mod.types[fInfoR.typeId].kind == .Record { fInfoR.typeId } else { -1 };
                 mut subStmts: List<lmir.LmirStmt> = [];
                 var vExpr := -1;
                 if fInfoR.found and cAst.rhsId >= 0 and m.exprs[cAst.rhsId].kind == .ListLit and m.exprs[cAst.rhsId].childCount == 0 and (lowerTypes.isListType(mod, fInfoR.typeId) or lowerTypes.isMapType(mod, fInfoR.typeId) or lowerTypes.isSetType(mod, fInfoR.typeId)) {
@@ -2479,6 +2481,7 @@ lowerRecordLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
                     vExpr = lowerExpr(mut mod, mut ctx, sess, m, modPath, cAst.rhsId, mut subStmts, depth);
                 }
                 ctx.curExpectedEnumTy = savedEnR;
+                ctx.curExpectedRecordTy = savedFldRecR;
                 if subStmts.length() > 0 or lowerTypes.mayHaveSideEffectOrPanic(mod, vExpr) {
                     lowerTypes.hoistAnfExprList(mut mod, mut ctx, mut fOrderVals, emptyMutsR, mut outStmts, depth);
                     var ui := 0;
@@ -2511,6 +2514,21 @@ lowerRecordLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
         ci += 1;
     }
     ctx.curExpectedRecordTy = savedRecInLit;
+    if resolvedTy >= 0 and resolvedTy < mod.types.length() and mod.types[resolvedTy].isOverlap {
+        mut ovRi := lmir.makeExpr(.RecordInit, resolvedTy);
+        ovRi.strVal = recName;
+        ovRi.intVal = -1;
+        if fOrderNames.length() >= 1 {
+            armInfo := lowerTypes.findFieldTypeAndIdx(mod, resolvedTy, fOrderNames[0]);
+            if armInfo.found {
+                armSpan := lmir.pushChildren(mut mod, [fOrderVals[0]]);
+                ovRi.argStart = armSpan.start;
+                ovRi.argCount = armSpan.count;
+                ovRi.intVal = armInfo.idx;
+            }
+        }
+        return lmir.pushExpr(mut mod, ovRi);
+    }
     orderedArgs := lowerStmt.fillRecordInitFields(mut mod, mut ctx, sess, resolvedTy, fValByName, mut outStmts, depth);
     aSpan := lmir.pushChildren(mut mod, orderedArgs);
     mut ri := lmir.makeExpr(.RecordInit, resolvedTy);
