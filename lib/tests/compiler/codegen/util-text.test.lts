@@ -1,20 +1,18 @@
 /* Dual-target (TS + C11) tests for `type/string` (`startsWith`, `split`, `splitLines`, `replaceAll`, `padLeft`, `padRight`, `<=`) and `List.join`. */
 
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 
 src :=
 "io := import \"core/io\";\n" +
@@ -47,13 +45,13 @@ expected :=
 "-1 -1 5 5 3 3 0\n" +
 "5 11 -1 -1\n";
 
-tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, "");
+tsRes := host.compileCheckRun(root, tsComp, src, "");
 test.checkInt("ts status: " + tsRes.stderr, 0, tsRes.status);
 test.checkText("ts stderr", "", tsRes.stderr);
 test.checkText("ts stdout", expected, tsRes.stdout);
 
 if ccInfo.available {
-    cRes := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
+    cRes := host.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
     test.checkInt("c status: " + cRes.stderr, 0, cRes.status);
     test.checkText("c stderr", "", cRes.stderr);
     test.checkText("c stdout parity", tsRes.stdout, cRes.stdout);

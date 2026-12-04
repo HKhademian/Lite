@@ -4,20 +4,16 @@ fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
-compilerBuild := import "../../tools/src/internal/compiler-build";
-compilerTest := import "../../tools/src/internal/compiler-test";
-project := import "../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
-test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 
 tmpRes := fs.makeTempDir("lite-extra-canvas-test-");
 test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
@@ -109,37 +105,24 @@ expected :=
 "64 48 true 96 72 true false\n" +
 "true \n";
 
-/* 1. TS target headless verification */
-tsSrc := makeSrc(tsPng);
-tsComp := compilerTest.compileStdin(root, selTs.path, tsSrc, "");
-test.checkInt("ts compile status: " + tsComp.stderr, 0, tsComp.status);
-tsOutFile := path.join(tmpDir, "ts.ts");
-test.check("write ts.ts", fs.writeText(tsOutFile, tsComp.stdout).ok);
-tsRun := proc.run(project.nodeExecPath(), [tsOutFile], root, ["LITE_CANVAS_HEADLESS=1"], true, "");
-test.checkInt("ts run status: " + tsRun.stderr, 0, tsRun.status);
-test.checkText("ts stdout", expected, tsRun.stdout);
-tsPngBytes := fs.readBytes(tsPng);
-test.check("ts png exists and has PNG signature", tsPngBytes.length() > 32 and
-tsPngBytes[0] == 137 and tsPngBytes[1] == 80 and tsPngBytes[2] == 78 and tsPngBytes[3] == 71);
-
 /* 2. C11 target headless verification */
 if ccInfo.available {
     cSrc := makeSrc(cPng);
-    cComp := compilerTest.compileStdin(root, selC.path, cSrc, "");
+    cComp := host.compileStdin(root, selC.path, cSrc, "");
     test.checkInt("c compile status: " + cComp.stderr, 0, cComp.status);
     cFile := path.join(tmpDir, "c_app.c");
     cBin := path.join(tmpDir, "c_app");
     test.check("write c_app.c", fs.writeText(cFile, cComp.stdout).ok);
     ccArgs: List<String> = if proc.platform() == "darwin" {
-        ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cFile, "-o", cBin, "-lm", "-framework", "Cocoa", "-framework", "CoreGraphics"]
+        ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cFile, "-o", cBin, "-framework", "Cocoa", "-framework", "CoreGraphics"]
     } else {
-        ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cFile, "-o", cBin, "-lm"]
+        ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cFile, "-o", cBin]
     };
     ccRes := proc.run(ccInfo.cc, ccArgs, tmpDir, [], true, "");
     test.checkInt("c cc status: " + ccRes.stderr, 0, ccRes.status);
     cRun := proc.run(cBin, [], root, ["LITE_CANVAS_HEADLESS=1"], true, "");
     test.checkInt("c run status: " + cRun.stderr, 0, cRun.status);
-    test.checkText("c stdout parity", tsRun.stdout, cRun.stdout);
+    test.checkText("c stdout", expected, cRun.stdout);
     cPngBytes := fs.readBytes(cPng);
     test.check("c png exists and has PNG signature", cPngBytes.length() > 32 and
     cPngBytes[0] == 137 and cPngBytes[1] == 80 and cPngBytes[2] == 78 and cPngBytes[3] == 71);
@@ -177,15 +160,15 @@ if ccInfo.available {
     "growth := rssEnd - rssStart;\n" +
     "io.outputLine(growth <= 1048576);\n" +
     "surf.close();\n";
-    leakComp := compilerTest.compileStdin(root, selC.path, leakSrc, "");
+    leakComp := host.compileStdin(root, selC.path, leakSrc, "");
     test.checkInt("leak c compile: " + leakComp.stderr, 0, leakComp.status);
     leakCFile := path.join(tmpDir, "leak.c");
     leakBin := path.join(tmpDir, "leak");
     test.check("write leak.c", fs.writeText(leakCFile, leakComp.stdout).ok);
     asanArgs: List<String> = if proc.platform() == "darwin" {
-        ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-fsanitize=address,undefined", leakCFile, "-o", leakBin, "-lm", "-framework", "Cocoa", "-framework", "CoreGraphics"]
+        ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-fsanitize=address,undefined", leakCFile, "-o", leakBin, "-framework", "Cocoa", "-framework", "CoreGraphics"]
     } else {
-        ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-fsanitize=address,undefined", leakCFile, "-o", leakBin, "-lm"]
+        ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-fsanitize=address,undefined", leakCFile, "-o", leakBin]
     };
     asanCc := proc.run(ccInfo.cc, asanArgs, tmpDir, [], true, "");
     test.checkInt("asan cc status: " + asanCc.stderr, 0, asanCc.status);
@@ -214,30 +197,22 @@ runSrc :=
 "win.close();\n";
 
 runExpected := "5 4\n";
-tsRunLoopComp := compilerTest.compileStdin(root, selTs.path, runSrc, "");
-test.checkInt("run loop ts compile: " + tsRunLoopComp.stderr, 0, tsRunLoopComp.status);
-tsRunLoopFile := path.join(tmpDir, "run_loop.ts");
-test.check("write run_loop.ts", fs.writeText(tsRunLoopFile, tsRunLoopComp.stdout).ok);
-tsRunLoopExec := proc.run(project.nodeExecPath(), [tsRunLoopFile], root, ["LITE_CANVAS_HEADLESS=1"], true, "");
-test.checkInt("run loop ts exec: " + tsRunLoopExec.stderr, 0, tsRunLoopExec.status);
-test.checkText("run loop ts stdout", runExpected, tsRunLoopExec.stdout);
-
 if ccInfo.available {
-    cRunLoopComp := compilerTest.compileStdin(root, selC.path, runSrc, "");
+    cRunLoopComp := host.compileStdin(root, selC.path, runSrc, "");
     test.checkInt("run loop c compile: " + cRunLoopComp.stderr, 0, cRunLoopComp.status);
     cRunLoopFile := path.join(tmpDir, "run_loop.c");
     cRunLoopBin := path.join(tmpDir, "run_loop");
     test.check("write run_loop.c", fs.writeText(cRunLoopFile, cRunLoopComp.stdout).ok);
     runCcArgs: List<String> = if proc.platform() == "darwin" {
-        ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cRunLoopFile, "-o", cRunLoopBin, "-lm", "-framework", "Cocoa", "-framework", "CoreGraphics"]
+        ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cRunLoopFile, "-o", cRunLoopBin, "-framework", "Cocoa", "-framework", "CoreGraphics"]
     } else {
-        ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cRunLoopFile, "-o", cRunLoopBin, "-lm"]
+        ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cRunLoopFile, "-o", cRunLoopBin]
     };
     runCcRes := proc.run(ccInfo.cc, runCcArgs, tmpDir, [], true, "");
     test.checkInt("run loop c cc: " + runCcRes.stderr, 0, runCcRes.status);
     cRunLoopExec := proc.run(cRunLoopBin, [], root, ["LITE_CANVAS_HEADLESS=1"], true, "");
     test.checkInt("run loop c exec: " + cRunLoopExec.stderr, 0, cRunLoopExec.status);
-    test.checkText("run loop c stdout parity", tsRunLoopExec.stdout, cRunLoopExec.stdout);
+    test.checkText("run loop c stdout parity", runExpected, cRunLoopExec.stdout);
 }
 
 /* 5. Rebased `gfx/canvas` (`unsetPixel`, `show`, `start`) dual-target parity (TS + C11) */
@@ -261,30 +236,22 @@ rebasedSrc :=
 "io.outputLine(ticks, cv.getOps().length());\n";
 
 rebasedExp := "3 0\n";
-tsRebComp := compilerTest.compileStdin(root, selTs.path, rebasedSrc, "");
-test.checkInt("rebased canvas ts compile: " + tsRebComp.stderr, 0, tsRebComp.status);
-tsRebFile := path.join(tmpDir, "rebased.ts");
-test.check("write rebased.ts", fs.writeText(tsRebFile, tsRebComp.stdout).ok);
-tsRebExec := proc.run(project.nodeExecPath(), [tsRebFile], root, ["LITE_CANVAS_HEADLESS=1"], true, "");
-test.checkInt("rebased canvas ts exec: " + tsRebExec.stderr, 0, tsRebExec.status);
-test.checkText("rebased canvas ts stdout", rebasedExp, tsRebExec.stdout);
-
 if ccInfo.available {
-    cRebComp := compilerTest.compileStdin(root, selC.path, rebasedSrc, "");
+    cRebComp := host.compileStdin(root, selC.path, rebasedSrc, "");
     test.checkInt("rebased canvas c compile: " + cRebComp.stderr, 0, cRebComp.status);
     cRebFile := path.join(tmpDir, "rebased.c");
     cRebBin := path.join(tmpDir, "rebased");
     test.check("write rebased.c", fs.writeText(cRebFile, cRebComp.stdout).ok);
-    rebCcArgs: List<String> = if proc.platform() == "darwin" {
-        ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cRebFile, "-o", cRebBin, "-lm", "-framework", "Cocoa", "-framework", "CoreGraphics"]
-    } else {
-        ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cRebFile, "-o", cRebBin, "-lm"]
-    };
+    mut rebCcArgs: List<String> = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cRebFile, "-o", cRebBin];
+    if proc.platform() == "darwin" {
+        mut rebCcArgs.pushBack("-framework"); mut rebCcArgs.pushBack("Cocoa");
+        mut rebCcArgs.pushBack("-framework"); mut rebCcArgs.pushBack("CoreGraphics");
+    }
     rebCcRes := proc.run(ccInfo.cc, rebCcArgs, tmpDir, [], true, "");
     test.checkInt("rebased canvas c cc: " + rebCcRes.stderr, 0, rebCcRes.status);
     cRebExec := proc.run(cRebBin, [], root, ["LITE_CANVAS_HEADLESS=1"], true, "");
     test.checkInt("rebased canvas c exec: " + cRebExec.stderr, 0, cRebExec.status);
-    test.checkText("rebased canvas c stdout parity", tsRebExec.stdout, cRebExec.stdout);
+    test.checkText("rebased canvas c stdout parity", rebasedExp, cRebExec.stdout);
 }
 
 _rm := fs.remove(tmpDir);

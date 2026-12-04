@@ -3,31 +3,29 @@
 fs := import "core/file";
 path := import "core/path";
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-sel := compilerBuild.selectCompilerPath(root, "ts");
+sel := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + sel.error, sel.ok);
 
-contracts := compilerTest.readProcessContracts(root);
+contracts := host.readProcessContracts(root);
 parserProgRel := "compiler/tests/parser/parser-program-dump.lts";
 checkerRel := "compiler/tests/checker/checker-dump.lts";
 
-progDriver := compilerTest.prepareDriver(root, sel.path, parserProgRel);
-checkerDriver := compilerTest.prepareDriver(root, sel.path, checkerRel);
+progDriver := host.prepareDriver(root, sel.path, parserProgRel);
+checkerDriver := host.prepareDriver(root, sel.path, checkerRel);
 
 /* Lite checker collects value bindings and rejects unsupported duplicate symbols */
 symSrc := fs.readText(path.join(root, "compiler/tests/checker/symbols.lts"));
 symExp := fs.readText(path.join(root, "compiler/tests/checker/symbols.symbols"));
 test.check("read symbols fixture", symSrc.ok and symExp.ok);
-compilerTest.assertDriver(checkerDriver, "symbols exact", symSrc.text, 0, symExp.text, "");
+host.assertDriver(checkerDriver, "symbols exact", symSrc.text, 0, symExp.text, "");
 
 badCheckCases: List<String> = [
 "f := fn(a: Int): Int { a }\nf := fn(): Int { 1 }\n",
@@ -77,10 +75,10 @@ badCheckErrs: List<String> = [
 ];
 var bi := 0;
 loop bi < 21 {
-    _recBad := compilerTest.assertRecordedContract(root, contracts, checkerRel, "checker bad: " + badCheckCases[bi], badCheckCases[bi], 2, "", badCheckErrs[bi], true);
+    _recBad := host.assertRecordedContract(root, contracts, checkerRel, "checker bad: " + badCheckCases[bi], badCheckCases[bi], 2, "", badCheckErrs[bi], true);
     bi = bi + 1;
 }
-mutDeclRes := compilerTest.runDriver(checkerDriver, "mut values: List<Int> = [];\n");
+mutDeclRes := host.runDriver(checkerDriver, "mut values: List<Int> = [];\n");
 test.checkInt("checker prefix mut status: " + mutDeclRes.stderr, 0, mutDeclRes.status);
 test.checkText("checker prefix mut stdout", "value|values|mut List<Int> = []|1:5|4\n", mutDeclRes.stdout);
 test.checkText("checker prefix mut stderr", "", mutDeclRes.stderr);
@@ -108,7 +106,7 @@ goodCheckCases: List<String> = [
 "values: List<Int> = [1]; loop values as item { item: Int = 2; }\n",
 ];
 loop goodCheckCases as good {
-    recGood := compilerTest.assertRecordedContract(root, contracts, checkerRel, "checker good: " + good, good, 0, "", "", false);
+    recGood := host.assertRecordedContract(root, contracts, checkerRel, "checker good: " + good, good, 0, "", "", false);
     test.check("checker good non-empty: " + good, recGood.stdout =!= "");
     test.checkText("checker good stderr: " + good, "", recGood.stderr);
 }
@@ -121,16 +119,16 @@ roundtripGood: List<String> = [
 "x := 1; x + 2;;",
 ];
 loop roundtripGood as src {
-    compilerTest.assertDriverMatchesContract(root, contracts, checkerRel, checkerDriver, "checker roundtrip good: " + src, src, 0);
+    host.assertDriverMatchesContract(root, contracts, checkerRel, checkerDriver, "checker roundtrip good: " + src, src, 0);
 }
-compilerTest.assertDriverMatchesContract(root, contracts, checkerRel, checkerDriver, "checker roundtrip bad", "var x := 1; x := 2; x = 3;", 2);
+host.assertDriverMatchesContract(root, contracts, checkerRel, checkerDriver, "checker roundtrip bad", "var x := 1; x := 2; x = 3;", 2);
 
 /* Lite parser and checker support subjectless Boolean match */
-pv := compilerTest.runDriver(progDriver, "x := match { a == 1 { 10 } _ { 20 } };\n");
+pv := host.runDriver(progDriver, "x := match { a == 1 { 10 } _ { 20 } };\n");
 test.checkInt("match value parse status", 0, pv.status);
 test.check("match value parse output", pv.stdout.contains("Program||x := match { (a == 1) { 10 } _ { 20 } }|"));
 
-pa := compilerTest.runDriver(progDriver, "match { true { outputLine(1); } _ { outputLine(2); } }\n");
+pa := host.runDriver(progDriver, "match { true { outputLine(1); } _ { outputLine(2); } }\n");
 test.checkInt("match action parse status", 0, pa.status);
 test.check("match action parse output", pa.stdout.contains("Program||match { true { outputLine(1) } _ { outputLine(2) } }|"));
 
@@ -148,7 +146,7 @@ matchParseBadPat: List<String> = [
 ];
 var mi := 0;
 loop mi < 4 {
-    mr := compilerTest.runDriver(progDriver, matchParseBadSrc[mi]);
+    mr := host.runDriver(progDriver, matchParseBadSrc[mi]);
     test.checkInt("match parse bad status", 2, mr.status);
     test.check("match parse bad msg: " + mr.stderr, mr.stderr.contains(matchParseBadPat[mi]));
     mi = mi + 1;
@@ -163,7 +161,7 @@ mcSrc :=
 "    }\n" +
 "}\n" +
 "match { (if true { false } else { true }) { b := 1; } _ { b := 2; } }";
-mc := compilerTest.runDriver(checkerDriver, mcSrc);
+mc := host.runDriver(checkerDriver, mcSrc);
 test.checkInt("match check status", 0, mc.status);
 test.check("match check value", mc.stdout.contains("value|label|:= match { true { \"yes\" } _ { \"no\" } }|"));
 test.check("match check classify", mc.stdout.contains("function|classify|(n: Int): Int|"));
@@ -190,7 +188,7 @@ matchCheckBadPat: List<String> = [
 ];
 var mci := 0;
 loop mci < 8 {
-    mcr := compilerTest.runDriver(checkerDriver, matchCheckBadSrc[mci]);
+    mcr := host.runDriver(checkerDriver, matchCheckBadSrc[mci]);
     test.checkInt("match check bad status", 2, mcr.status);
     test.check("match check bad msg: " + mcr.stderr, mcr.stderr.contains(matchCheckBadPat[mci]));
     mci = mci + 1;
@@ -205,7 +203,7 @@ npSrc :=
 "f: Float32 = 0.5;\n" +
 "widen := fn(x: Byte): Float32 { x }\n" +
 "xs: List<Int8> = [1, 2];";
-np := compilerTest.runDriver(progDriver, npSrc);
+np := host.runDriver(progDriver, npSrc);
 test.checkInt("narrow parse status", 0, np.status);
 test.check("narrow Byte", np.stdout.contains("Byte := alias Int8"));
 test.check("narrow a", np.stdout.contains("a Int8 = (-128)"));
@@ -227,7 +225,7 @@ ncSrc :=
 "m: Float32 = a + f;\n" +
 "p: Float = a ** 2;\n" +
 "xs: List<Int8> = [1, -2];";
-nc := compilerTest.runDriver(checkerDriver, ncSrc);
+nc := host.runDriver(checkerDriver, ncSrc);
 test.checkInt("narrow check status", 0, nc.status);
 test.check("narrow check a", nc.stdout.contains("value|a|Int8 = (-128)|"));
 test.check("narrow check m", nc.stdout.contains("value|m|Float32 = (a + f)|"));
@@ -257,7 +255,7 @@ narrowBadPat: List<String> = [
 ];
 var ni := 0;
 loop ni < 9 {
-    nr := compilerTest.runDriver(checkerDriver, narrowBadSrc[ni]);
+    nr := host.runDriver(checkerDriver, narrowBadSrc[ni]);
     test.checkInt("narrow bad status", 2, nr.status);
     test.check("narrow bad msg: " + nr.stderr, nr.stderr.contains(narrowBadPat[ni]));
     ni = ni + 1;
@@ -271,14 +269,14 @@ aliasGood: List<String> = [
 "p: (i: SignedInt64, f: Float64) = (i = 2, f = 0.5); xs: List<SignedInt64> = [1, 2];",
 ];
 loop aliasGood as src {
-    pRes := compilerTest.runDriver(progDriver, src);
+    pRes := host.runDriver(progDriver, src);
     test.checkInt("alias parser: " + src, 0, pRes.status);
-    cRes := compilerTest.runDriver(checkerDriver, src);
+    cRes := host.runDriver(checkerDriver, src);
     test.checkInt("alias checker: " + src, 0, cRes.status);
 }
 aliasBad: List<String> = ["x: SignedInt64 = \"x\";", "x: Float64 = false;", "x: Double = 1.5;", "f := fn(): SignedInt64 { return 0.5; }"];
 loop aliasBad as src {
-    bRes := compilerTest.runDriver(checkerDriver, src);
+    bRes := host.runDriver(checkerDriver, src);
     test.checkInt("alias checker bad: " + src, 2, bRes.status);
 }
 
@@ -298,16 +296,16 @@ floatLitBad: List<String> = [
 "f: Float = -(2);",
 "f := fn(): Float { return 9007199254740993; }",
 ];
-test.checkInt("float lit good 0", 0, compilerTest.runDriver(checkerDriver, floatLitGood[0]).status);
+test.checkInt("float lit good 0", 0, host.runDriver(checkerDriver, floatLitGood[0]).status);
 var fi := 1;
 loop fi < floatLitGood.length() {
     src := floatLitGood[fi];
-    compilerTest.assertDriverMatchesContract(root, contracts, checkerRel, checkerDriver, "float lit good: " + src, src, 0);
+    host.assertDriverMatchesContract(root, contracts, checkerRel, checkerDriver, "float lit good: " + src, src, 0);
     fi = fi + 1;
 }
 loop floatLitBad as src {
-    compilerTest.assertDriverMatchesContract(root, contracts, checkerRel, checkerDriver, "float lit bad: " + src, src, 2);
+    host.assertDriverMatchesContract(root, contracts, checkerRel, checkerDriver, "float lit bad: " + src, src, 2);
 }
 
-compilerTest.disposeDriver(progDriver);
-compilerTest.disposeDriver(checkerDriver);
+host.disposeDriver(progDriver);
+host.disposeDriver(checkerDriver);

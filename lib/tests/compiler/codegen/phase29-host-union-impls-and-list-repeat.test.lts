@@ -1,33 +1,31 @@
 /* Phase 29: Runtime [v; cap] list repeat, union-target impls (bodyless & inline), and #host impl diagnostics + dispatch parity (TS + C11 + ASan/UBSan). */
 
 test := import "core/test";
-project := import "../../../tools/src/internal/project";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.buildCompiler(root, "ts");
+selTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.buildCompiler(root, "c");
+selC := host.buildCompiler(root, "c");
 test.check("build C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 
 runBoth := fn(label: String, src: String, expectedStdout: String): Unit {
-    tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, label + "-ts.lts");
+    tsRes := host.compileCheckRun(root, tsComp, src, label + "-ts.lts");
     test.checkInt(label + " ts status: " + tsRes.stderr, 0, tsRes.status);
     test.checkText(label + " ts stderr", "", tsRes.stderr);
     test.checkText(label + " ts stdout", expectedStdout, tsRes.stdout);
     if ccProbe.available {
-        cEmit := compilerTest.compileStdin(root, cComp, src, label + "-c.lts");
+        cEmit := host.compileStdin(root, cComp, src, label + "-c.lts");
         test.checkInt(label + " c emit: " + cEmit.stderr, 0, cEmit.status);
-        cRun := compilerTest.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
+        cRun := host.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
         test.checkInt(label + " c run: " + cRun.stderr, 0, cRun.status);
         test.checkText(label + " c stderr", "", cRun.stderr);
         test.checkText(label + " c stdout parity", expectedStdout, cRun.stdout);
@@ -35,9 +33,9 @@ runBoth := fn(label: String, src: String, expectedStdout: String): Unit {
 };
 
 rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
-    compilerTest.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
+    host.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
     if ccProbe.available {
-        compilerTest.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
+        host.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
     }
 };
 
@@ -72,9 +70,9 @@ runBoth("phase29-runtime-repeat", repeatSrc,
 "empty 0 0 4 7\n");
 
 if ccProbe.available {
-    cEmitRep := compilerTest.compileStdin(root, cComp, repeatSrc, "phase29-repeat-asan.lts");
+    cEmitRep := host.compileStdin(root, cComp, repeatSrc, "phase29-repeat-asan.lts");
     test.checkInt("phase29-repeat asan emit: " + cEmitRep.stderr, 0, cEmitRep.status);
-    cSanRep := compilerTest.compileAndRunC(cEmitRep.stdout, ccProbe.cc, "-fsanitize=address,undefined");
+    cSanRep := host.compileAndRunC(cEmitRep.stdout, ccProbe.cc, "-fsanitize=address,undefined");
     test.checkInt("phase29-repeat ASan/UBSan: " + cSanRep.stderr, 0, cSanRep.status);
 }
 
@@ -127,9 +125,9 @@ expectedFilledZeroed :=
 runBoth("phase29-filled-zeroed-comptime-parity", filledZeroedParitySrc, expectedFilledZeroed);
 
 if ccProbe.available {
-    cEmitFz := compilerTest.compileStdin(root, cComp, filledZeroedParitySrc, "phase29-fz-asan.lts");
+    cEmitFz := host.compileStdin(root, cComp, filledZeroedParitySrc, "phase29-fz-asan.lts");
     test.checkInt("phase29-fz asan emit: " + cEmitFz.stderr, 0, cEmitFz.status);
-    cSanFz := compilerTest.compileAndRunC(cEmitFz.stdout, ccProbe.cc, "-fsanitize=address,undefined");
+    cSanFz := host.compileAndRunC(cEmitFz.stdout, ccProbe.cc, "-fsanitize=address,undefined");
     test.checkInt("phase29-fz ASan/UBSan: " + cSanFz.stderr, 0, cSanFz.status);
 }
 
@@ -220,9 +218,9 @@ runBoth("phase29-contract-dispatch", contractDispatchSrc,
 "dyn true 1 7 88 77 B!\n");
 
 if ccProbe.available {
-    cEmitC := compilerTest.compileStdin(root, cComp, contractDispatchSrc, "phase29-contracts-asan.lts");
+    cEmitC := host.compileStdin(root, cComp, contractDispatchSrc, "phase29-contracts-asan.lts");
     test.checkInt("phase29-contracts asan emit: " + cEmitC.stderr, 0, cEmitC.status);
-    cSanC := compilerTest.compileAndRunC(cEmitC.stdout, ccProbe.cc, "-fsanitize=address,undefined");
+    cSanC := host.compileAndRunC(cEmitC.stdout, ccProbe.cc, "-fsanitize=address,undefined");
     test.checkInt("phase29-contracts ASan/UBSan: " + cSanC.stderr, 0, cSanC.status);
 }
 

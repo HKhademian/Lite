@@ -4,17 +4,15 @@ test := import "core/test";
 list := import "type/list";
 math := import "math/scalar";
 rand := import "math/random";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int, Int8 } := import "type/int";
 { Byte } := import "type/uint";
 { Float } := import "type/float";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
 tsComp := selTs.path;
 
@@ -38,21 +36,21 @@ prog :=
 "mut nums.clear();\n" +
 "io.outputLine(nums.length());\n";
 
-c1 := compilerTest.compileStdin(root, tsComp, prog, "");
+c1 := host.compileStdin(root, tsComp, prog, "");
 test.checkInt("list ops compile: " + c1.stderr, 0, c1.status);
-r1 := compilerTest.checkAndRunTs(root, c1.stdout);
+r1 := host.checkAndRunC(root, c1.stdout);
 test.checkInt("list ops run: " + r1.stderr, 0, r1.status);
 test.checkText("list ops stdout", "4 25 45 9\n2 30 25\n-3 7 7 19 42\napple fig pear\n0\n", r1.stdout);
 
 /* 2. Immutable list index assignment is rejected at compile time */
 immProg := "xs: List<Int> = [1, 2];\nxs[0] = 5;\n";
-compilerTest.assertCompileError(root, tsComp, "immutable list index assign", immProg, "2:1: cannot mutate read-only value xs via index assignment\n");
+host.assertCompileError(root, tsComp, "immutable list index assign", immProg, "2:1: cannot mutate read-only value xs via index assignment\n");
 
 /* 3. Out-of-bounds xs[i] = v raises BoundPanic */
 oobProg := "mut xs: List<Int> = [1, 2];\nxs[5] = 9;\n";
-cOob := compilerTest.compileStdin(root, tsComp, oobProg, "");
+cOob := host.compileStdin(root, tsComp, oobProg, "");
 test.checkInt("oob compile", 0, cOob.status);
-rOob := compilerTest.checkAndRunTs(root, cOob.stdout);
+rOob := host.checkAndRunC(root, cOob.stdout);
 test.check("oob exits non-zero", rOob.status =!= 0);
 test.check("oob BoundPanic", rOob.stderr.contains("BoundPanic"));
 

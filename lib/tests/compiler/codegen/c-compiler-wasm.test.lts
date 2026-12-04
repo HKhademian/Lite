@@ -34,9 +34,9 @@ workDir := tmpRes.path;
 compC1 := path.join(workDir, "compiler1.c");
 compWasm := path.join(workDir, "compiler.wasm");
 compC2 := path.join(workDir, "compiler2.c");
-cRootRel := "lib/lite/compiler/c-root.lts";
+cRootRel := "lib/lite/compiler/root.lts";
 
-gen1 := proc.run("node", [cComp, cRootRel, "--out", compC1], root, emptyEnv(), true, "");
+gen1 := proc.run(cComp, ["--emit=c", "--project", root, "--stdlib", path.join(root, "lib"), cRootRel, "--out", compC1], root, emptyEnv(), true, "");
 test.checkInt("live compiler emits compiler1.c: " + gen1.stderr, 0, gen1.status);
 test.check("compiler1.c exists", fs.kind(compC1) == fs.FILE_KIND_FILE);
 
@@ -45,18 +45,18 @@ test.check("read compiler1.c", c1Read.ok);
 c1Hash := crypto.sha256Text(c1Read.text);
 
 wasmLinkArgs: List<String> = [
-    "--target=wasm32-unknown-unknown",
-    "-std=c11",
-    "-ffreestanding",
-    "-O2",
-    "-nostdlib",
-    "-B", tc.ldDir,
-    "-Wl,--no-entry",
-    "-Wl,--gc-sections",
-    "-Wl,--export-memory",
-    "-Wl,-z,stack-size=4194304",
-    compC1,
-    "-o", compWasm
+"--target=wasm32-unknown-unknown",
+"-std=c11",
+"-ffreestanding",
+"-O2",
+"-nostdlib",
+"-B", tc.ldDir,
+"-Wl,--no-entry",
+"-Wl,--gc-sections",
+"-Wl,--export-memory",
+"-Wl,-z,stack-size=4194304",
+compC1,
+"-o", compWasm
 ];
 linkRes := proc.run(tc.cc, wasmLinkArgs, root, emptyEnv(), true, "");
 test.check("compile compiler.c -> compiler.wasm: " + linkRes.error + linkRes.stderr, linkRes.error == "" and linkRes.status == 0);

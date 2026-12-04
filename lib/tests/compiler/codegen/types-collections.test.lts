@@ -1,29 +1,27 @@
 /* Types, aliases, tuples, and collections codegen/diagnostic tests migrated from igniter/test.ts. */
 
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 
 /* restricted compiler accepts typed scalar locals without changing existing cases */
 typedScalarSrc := "io := import \"core/io\"; x: Int = 1;\ns: String = \"a\";\nb: Bool = true;\ny: Int;\nio.outputLine(x, s, b, y);\nvar z: Int = 2;\nz = 3;\nio.outputLine(z);\n";
-compilerTest.assertCompileRunTs(root, tsComp, "typed scalar locals TS", typedScalarSrc, "1 a true 0\n3\n");
+host.assertCompileRun(root, tsComp, "typed scalar locals TS", typedScalarSrc, "1 a true 0\n3\n");
 if ccInfo.available {
-    cRes := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, typedScalarSrc, "", "");
+    cRes := host.compileCheckRunC(root, cComp, ccInfo.cc, typedScalarSrc, "", "");
     test.checkInt("typed scalar locals C status", 0, cRes.status);
     test.checkText("typed scalar locals C stdout", "1 a true 0\n3\n", cRes.stdout);
     test.checkText("typed scalar locals C stderr", "", cRes.stderr);
@@ -42,7 +40,7 @@ badScalarErr: List<String> = [
 ];
 var si := 0;
 loop si < 4 {
-    compilerTest.assertCompileError(root, tsComp, "bad scalar " + badScalarSrc[si], badScalarSrc[si], badScalarErr[si]);
+    host.assertCompileError(root, tsComp, "bad scalar " + badScalarSrc[si], badScalarSrc[si], badScalarErr[si]);
     si = si + 1;
 }
 
@@ -66,7 +64,7 @@ aliasSrc :=
 "z: Forward = 3;\n" +
 "io := import \"core/io\"; io.outputLine(x, y, s, b, add(x, y), echo(s), z);\n" +
 "noop();\n";
-compilerTest.assertCompileRunTs(root, tsComp, "scalar aliases TS", aliasSrc, "2 41 ok true 43 ok 3\n");
+host.assertCompileRun(root, tsComp, "scalar aliases TS", aliasSrc, "2 41 ok true 43 ok 3\n");
 
 aliasCSrc :=
 "Count := alias Int;\n" +
@@ -83,7 +81,7 @@ aliasCSrc :=
 "z: Forward = 3;\n" +
 "io := import \"core/io\"; io.outputLine(x, y, s, b, z);\n";
 if ccInfo.available {
-    cAlias := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, aliasCSrc, "", "");
+    cAlias := host.compileCheckRunC(root, cComp, ccInfo.cc, aliasCSrc, "", "");
     test.checkInt("scalar aliases C status", 0, cAlias.status);
     test.checkText("scalar aliases C stdout", "2 41 ok true 3\n", cAlias.stdout);
     test.checkText("scalar aliases C stderr", "", cAlias.stderr);
@@ -108,8 +106,8 @@ badAliasErr: List<String> = [
 ];
 var ai := 0;
 loop ai < 7 {
-    compilerTest.assertCompileError(root, tsComp, "bad alias TS " + badAliasSrc[ai], badAliasSrc[ai], badAliasErr[ai]);
-    compilerTest.assertCompileError(root, cComp, "bad alias C " + badAliasSrc[ai], badAliasSrc[ai], badAliasErr[ai]);
+    host.assertCompileError(root, tsComp, "bad alias TS " + badAliasSrc[ai], badAliasSrc[ai], badAliasErr[ai]);
+    host.assertCompileError(root, cComp, "bad alias C " + badAliasSrc[ai], badAliasSrc[ai], badAliasErr[ai]);
     ai = ai + 1;
 }
 
@@ -129,7 +127,7 @@ tupleSrc :=
 "io.outputLine(blank.kind);\n" +
 "io.outputLine(blank.code);\n" +
 "io.outputLine(rewrap(p).kind, rewrap(p).code, label((kind = \"call\", code = \"1\")));\n";
-compilerTest.assertCompileRunTs(root, tsComp, "flat named tuples", tupleSrc, "number 12 number symbol +\n\n\nnumber 12 call\n");
+host.assertCompileRun(root, tsComp, "flat named tuples", tupleSrc, "number 12 number symbol +\n\n\nnumber 12 call\n");
 
 /* restricted compiler diagnoses invalid flat named tuples clearly */
 badTupleSrc: List<String> = [
@@ -152,10 +150,10 @@ badTupleErr: List<String> = [
 ];
 var ti := 0;
 loop ti < 7 {
-    compilerTest.assertCompileError(root, tsComp, "bad tuple " + badTupleSrc[ti], badTupleSrc[ti], badTupleErr[ti]);
+    host.assertCompileError(root, tsComp, "bad tuple " + badTupleSrc[ti], badTupleSrc[ti], badTupleErr[ti]);
     ti = ti + 1;
 }
-cTupleRes := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; p: (kind: String) = (kind = \"a\");\nio.outputLine(p.kind);\n", "");
+cTupleRes := host.compileStdin(root, cComp, "io := import \"core/io\"; p: (kind: String) = (kind = \"a\");\nio.outputLine(p.kind);\n", "");
 test.checkInt("tuple compiles in C: " + cTupleRes.stderr, 0, cTupleRes.status);
 
 /* restricted compiler compiles growable lists, literals and indexing to runnable TS */
@@ -183,9 +181,9 @@ listSrc :=
 "editable = [];\n" +
 "io.outputLine(values[1], names[0], first(more), pairs[1].kind, pairs[0].code, make()[1], copy(names)[1], count([]));\n" +
 "io.outputLine([4, 5][1], count(empty), count(none()), counts[1]);\n";
-compilerTest.assertCompileRunTs(root, tsComp, "growable lists", listSrc, "20 alpha 7 symbol 12 7 beta 0\n5 0 0 9\n");
+host.assertCompileRun(root, tsComp, "growable lists", listSrc, "20 alpha 7 symbol 12 7 beta 0\n5 0 0 9\n");
 
-boundsRes := compilerTest.compileCheckRunTs(root, tsComp, "io := import \"core/io\"; values: List<Int> = [1];\nio.outputLine(values[1]);\n", "");
+boundsRes := host.compileCheckRun(root, tsComp, "io := import \"core/io\"; values: List<Int> = [1];\nio.outputLine(values[1]);\n", "");
 test.check("list bounds nonzero", boundsRes.status =!= 0);
 test.check("list bounds panic", boundsRes.stderr.contains("BoundPanic: list index outside its extent"));
 
@@ -208,12 +206,12 @@ badListErr: List<String> = [
 ];
 var li := 0;
 loop li < 6 {
-    compilerTest.assertCompileError(root, tsComp, "bad list " + badListSrc[li], badListSrc[li], badListErr[li]);
+    host.assertCompileError(root, tsComp, "bad list " + badListSrc[li], badListSrc[li], badListErr[li]);
     li = li + 1;
 }
-cList1 := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; values: List<Int> = [1];\nio.outputLine(1);\n", "");
+cList1 := host.compileStdin(root, cComp, "io := import \"core/io\"; values: List<Int> = [1];\nio.outputLine(1);\n", "");
 test.checkInt("list C compiles 1: " + cList1.stderr, 0, cList1.status);
-cList2 := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; io.outputLine([1][0]);\n", "");
+cList2 := host.compileStdin(root, cComp, "io := import \"core/io\"; io.outputLine([1][0]);\n", "");
 test.checkInt("list C compiles 2: " + cList2.stderr, 0, cList2.status);
 
 /* restricted compiler compiles list traversal to runnable TS */
@@ -239,7 +237,7 @@ travSrc :=
 "}\n" +
 "io.outputLine(item);\n" +
 "loop values as ignored {\n    io.outputLine(\"tick\");\n}\n";
-compilerTest.assertCompileRunTs(root, tsComp, "list traversal", travSrc, "10\n20\nalpha\nbeta\nnumber 12\nsymbol 3\n6\n7\n10\ninner\n10\n20\n20\nouter\ntick\ntick\n");
+host.assertCompileRun(root, tsComp, "list traversal", travSrc, "10\n20\nalpha\nbeta\nnumber 12\nsymbol 3\n6\n7\n10\ninner\n10\n20\n20\nouter\ntick\ntick\n");
 
 /* restricted compiler diagnoses invalid list traversal clearly */
 badTravSrc: List<String> = [
@@ -258,10 +256,10 @@ badTravErr: List<String> = [
 ];
 var lti := 0;
 loop lti < 5 {
-    compilerTest.assertCompileError(root, tsComp, "bad traversal " + badTravSrc[lti], badTravSrc[lti], badTravErr[lti]);
+    host.assertCompileError(root, tsComp, "bad traversal " + badTravSrc[lti], badTravSrc[lti], badTravErr[lti]);
     lti = lti + 1;
 }
-cTravRes := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; loop [1, 2] as item { io.outputLine(item); }\n", "");
+cTravRes := host.compileStdin(root, cComp, "io := import \"core/io\"; loop [1, 2] as item { io.outputLine(item); }\n", "");
 test.checkInt("list traversal C compiles: " + cTravRes.stderr, 0, cTravRes.status);
 
 /* restricted compiler compiles list mutation grants, push and pop to runnable TS */
@@ -312,9 +310,9 @@ mutSrc :=
 "mut blank.popBack();\n" +
 "mut blank.pushBack(\"again\");\n" +
 "io.outputLine(blank[0]);\n";
-compilerTest.assertCompileRunTs(root, tsComp, "list mutation grants", mutSrc, "1 3\n3\n2\n10 20 9\n7 8\n5 6\n4 3\n3 2 1\n1\n2\nb 2 a\nlater\nagain\n");
+host.assertCompileRun(root, tsComp, "list mutation grants", mutSrc, "1 3\n3\n2\n10 20 9\n7 8\n5 6\n4 3\n3 2 1\n1\n2\nb 2 a\nlater\nagain\n");
 
-emptyPopRes := compilerTest.compileCheckRunTs(root, tsComp, "io := import \"core/io\"; mut empty: List<Int> = [];\nio.outputLine(mut empty.popBack());\n", "");
+emptyPopRes := host.compileCheckRun(root, tsComp, "io := import \"core/io\"; mut empty: List<Int> = [];\nio.outputLine(mut empty.popBack());\n", "");
 test.check("empty pop nonzero", emptyPopRes.status =!= 0);
 test.check("empty pop panic", emptyPopRes.stderr.contains("BoundPanic: pop_back on an empty list"));
 
@@ -344,7 +342,7 @@ badMutErr: List<String> = [
 ];
 var mi := 0;
 loop mi < 10 {
-    compilerTest.assertCompileError(root, tsComp, "bad mut " + badMutSrc[mi], badMutSrc[mi], badMutErr[mi]);
+    host.assertCompileError(root, tsComp, "bad mut " + badMutSrc[mi], badMutSrc[mi], badMutErr[mi]);
     mi = mi + 1;
 }
 mutCOk: List<String> = [
@@ -353,6 +351,6 @@ mutCOk: List<String> = [
 "mut values: List<Int>;\nmut values.pushBack(2);\n",
 ];
 loop mutCOk as src {
-    cMutRes := compilerTest.compileStdin(root, cComp, src, "");
+    cMutRes := host.compileStdin(root, cComp, src, "");
     test.checkInt("mut C compiles: " + cMutRes.stderr, 0, cMutRes.status);
 }

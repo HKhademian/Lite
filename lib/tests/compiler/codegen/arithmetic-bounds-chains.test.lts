@@ -3,30 +3,28 @@
 proc := import "core/process";
 test := import "core/test";
 text := import "type/string";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int, Int64 } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
 
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 heavyEnv := proc.envGet("LITE_SKIP_HEAVY");
 skipHeavy := heavyEnv.found and heavyEnv.value == "1";
 
-contractsJson := compilerTest.readProcessContracts(root);
+contractsJson := host.readProcessContracts(root);
 
 emptyArgs := fn(): List<String> {
     res: List<String> = [];
@@ -131,38 +129,38 @@ divisionFaultSource := fn(expr: String): String {
 };
 
 assertBothTargetsMatch := fn(label: String, source: String, logicalName: String, stdinText: String, expectedStatus: Int): Unit {
-    actualTs := compilerTest.compileCheckRunTsWithInput(root, tsComp, source, logicalName, stdinText, emptyArgs());
-    compilerTest.assertRunMatchesNamedContract(contractsJson, label + " ts", source, logicalName, stdinText, expectedStatus, actualTs);
+    actualTs := host.compileCheckRunWithInput(root, tsComp, source, logicalName, stdinText, emptyArgs());
+    host.assertRunMatchesNamedContract(contractsJson, label + " ts", source, logicalName, stdinText, expectedStatus, actualTs);
     if ccProbe.available {
-        actualC := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, source, logicalName, stdinText);
-        compilerTest.assertRunMatchesNamedContract(contractsJson, label + " c", source, logicalName, stdinText, expectedStatus, actualC);
+        actualC := host.compileCheckRunC(root, cComp, ccProbe.cc, source, logicalName, stdinText);
+        host.assertRunMatchesNamedContract(contractsJson, label + " c", source, logicalName, stdinText, expectedStatus, actualC);
     }
 };
 
 /* generated TS checks Int64 boundaries, exact faults and operand evaluation order */
 if not skipHeavy {
     boundSrc := int64BoundaryProgram(false);
-    boundTs := compilerTest.compileCheckRunTs(root, tsComp, boundSrc, "");
-    compilerTest.assertRunMatchesContract(contractsJson, "ts-int64-boundary", boundSrc, "", 0, boundTs);
+    boundTs := host.compileCheckRun(root, tsComp, boundSrc, "");
+    host.assertRunMatchesContract(contractsJson, "ts-int64-boundary", boundSrc, "", 0, boundTs);
 
     arithName := "arithmetic سلام🙂.lts";
     faultSrc := "io := import \"core/io\"; /* 🙂 */ io.outputLine(\"before\");\r\nselector := io.inputInt();\r\nvar hi := 9223372036854775807; var lo := -9223372036854775808;\r\n" + buildSelectorBranches("selector", overflowingInt64Expressions, true, "\n");
-    compFaults := compilerTest.compileStdin(root, tsComp, faultSrc, arithName);
+    compFaults := host.compileStdin(root, tsComp, faultSrc, arithName);
     test.checkInt("ts-int64-faults compile", 0, compFaults.status);
     test.checkText("ts-int64-faults stderr", "", compFaults.stderr);
-    prepFaults := compilerTest.prepareTs(root, compFaults.stdout);
+    prepFaults := host.prepareBin(root, compFaults.stdout);
     var fIdx := 0;
     loop overflowingInt64Expressions as expr {
         inStr := fIdx.toText();
-        runRes := compilerTest.runPreparedTsWithInput(prepFaults, inStr, emptyArgs());
-        compilerTest.assertRunMatchesNamedContract(contractsJson, "ts-int64-fault " + expr, faultSrc, arithName, inStr, 1, runRes);
+        runRes := host.runPreparedBinWithInput(prepFaults, inStr, emptyArgs());
+        host.assertRunMatchesNamedContract(contractsJson, "ts-int64-fault " + expr, faultSrc, arithName, inStr, 1, runRes);
         fIdx = fIdx + 1;
     }
-    compilerTest.cleanupPreparedTs(prepFaults);
+    host.cleanupPreparedBin(prepFaults);
 
     effectsSrc := "io := import \"core/io\"; touch := fn(n: Int): Int { io.outputLine(\"arg\", n); n } io.outputLine(touch(3) + touch(4), touch(9) - touch(2), touch(2) * touch(5), -touch(6));";
-    effRun := compilerTest.compileCheckRunTs(root, tsComp, effectsSrc, "");
-    compilerTest.assertRunMatchesContract(contractsJson, "ts-int64-effects", effectsSrc, "", 0, effRun);
+    effRun := host.compileCheckRun(root, tsComp, effectsSrc, "");
+    host.assertRunMatchesContract(contractsJson, "ts-int64-effects", effectsSrc, "", 0, effRun);
 }
 
 /* generated text/list bounds faults preserve exact positions, output and operand effects */
@@ -189,14 +187,14 @@ loop boundCases as bc {
 boundCheckSrc := "io := import \"core/io\"; /* 🙂 */ io.outputLine(\"before\");\r\npick := io.inputInt();\r\n" + buildSelectorBranches("pick", boundBodies, false, "\r\n");
 boundNames: List<String> = ["", "bounds سلام🙂.lts"];
 loop boundNames as bName {
-    compB := compilerTest.compileStdin(root, tsComp, boundCheckSrc, bName);
+    compB := host.compileStdin(root, tsComp, boundCheckSrc, bName);
     test.checkInt("bounds compile " + bName, 0, compB.status);
     test.checkText("bounds compile stderr " + bName, "", compB.stderr);
-    prepB := compilerTest.prepareTs(root, compB.stdout);
+    prepB := host.prepareBin(root, compB.stdout);
     var bi := 0;
     loop boundCases as bc {
         inStr := bi.toText();
-        actualB := compilerTest.runPreparedTsWithInput(prepB, inStr, emptyArgs());
+        actualB := host.runPreparedBinWithInput(prepB, inStr, emptyArgs());
         test.checkInt("bounds status " + bc.body, 1, actualB.status);
         test.checkText("bounds stdout " + bc.body, bc.stdout, actualB.stdout);
         if bName =!= "" {
@@ -205,14 +203,14 @@ loop boundNames as bName {
         test.check("bounds panic (" + bc.body + "): " + actualB.stderr, actualB.stderr.contains(bc.panic));
         bi = bi + 1;
     }
-    compilerTest.cleanupPreparedTs(prepB);
+    host.cleanupPreparedBin(prepB);
 }
 
 boundsEffects := "io := import \"core/io\"; items := fn(): List<Int> { io.outputLine(\"items\"); values: List<Int> = [1]; values } index := fn(): Int { io.outputLine(\"index\"); 2 } io.outputLine(\"before\"); io.outputLine(items()[index()]);";
 boundsValid := "io := import \"core/io\"; mut values: List<Int> = [3, 4]; io.outputLine(\"🙂x\".at(0), \"🙂ab\".slice(0, 3), \"\".slice(0, 0), values[0], values[1], mut values.popBack());";
-beRun := compilerTest.compileCheckRunTs(root, tsComp, boundsEffects, "");
-compilerTest.assertRunMatchesContract(contractsJson, "bounds-effects", boundsEffects, "", 1, beRun);
-compilerTest.assertCompileRunTs(root, tsComp, "bounds-valid", boundsValid, "🙂 🙂ab  3 4 4\n");
+beRun := host.compileCheckRun(root, tsComp, boundsEffects, "");
+host.assertRunMatchesContract(contractsJson, "bounds-effects", boundsEffects, "", 1, beRun);
+host.assertCompileRun(root, tsComp, "bounds-valid", boundsValid, "🙂 🙂ab  3 4 4\n");
 
 /* inequality stays distinct from assignment and tuple fields in grouping and function tails */
 ineqCommon: List<String> = [
@@ -235,8 +233,8 @@ loop ineqCommon as src {
     assertBothTargetsMatch("ineq-common", src, "", "", 0);
 }
 loop ineqTsOnly as src {
-    actualTs := compilerTest.compileCheckRunTs(root, tsComp, src, "");
-    compilerTest.assertRunMatchesContract(contractsJson, "ineq-ts", src, "", 0, actualTs);
+    actualTs := host.compileCheckRun(root, tsComp, src, "");
+    host.assertRunMatchesContract(contractsJson, "ineq-ts", src, "", 0, actualTs);
 }
 ineqBad: List<String> = [
 "value := \"x\"; io.outputLine((value =!=));",
@@ -247,11 +245,11 @@ ineqBad: List<String> = [
 ];
 loop ineqBad as badTail {
     badSrc := "io := import \"core/io\"; io.outputLine(\"before\"); " + badTail;
-    _rb := compilerTest.assertContractStatus(contractsJson, "ineq-bad", badSrc, "", "", 1);
-    cBadTs := compilerTest.compileStdin(root, tsComp, badSrc, "");
+    _rb := host.assertContractStatus(contractsJson, "ineq-bad", badSrc, "", "", 1);
+    cBadTs := host.compileStdin(root, tsComp, badSrc, "");
     test.checkInt("ineq-bad ts status", 2, cBadTs.status);
     test.checkText("ineq-bad ts stdout", "", cBadTs.stdout);
-    cBadC := compilerTest.compileStdin(root, cComp, badSrc, "");
+    cBadC := host.compileStdin(root, cComp, badSrc, "");
     test.checkInt("ineq-bad c status", 2, cBadC.status);
     test.checkText("ineq-bad c stdout", "", cBadC.stdout);
 }
@@ -284,23 +282,23 @@ assertBothTargetsMatch("const-fault-skipped", constValidSrc, "", "", 0);
 
 constName := "constant faults سلام.lts";
 constFaultSrc := "io := import \"core/io\"; io.outputLine(\"before\"); pick := io.inputInt();\r\n" + buildSelectorBranches("pick", constFaultExprs, true, "\r\n");
-compConstFaults := compilerTest.compileStdin(root, tsComp, constFaultSrc, constName);
+compConstFaults := host.compileStdin(root, tsComp, constFaultSrc, constName);
 test.checkInt("const-faults compile ts", 0, compConstFaults.status);
 test.checkText("const-faults compile ts stderr", "", compConstFaults.stderr);
-prepConstFaults := compilerTest.prepareTs(root, compConstFaults.stdout);
+prepConstFaults := host.prepareBin(root, compConstFaults.stdout);
 var cfi := 0;
 loop constFaultExprs as expr {
     inStr := cfi.toText();
-    runTs := compilerTest.runPreparedTsWithInput(prepConstFaults, inStr, emptyArgs());
-    compilerTest.assertRunMatchesNamedContract(contractsJson, "const-fault ts " + expr, constFaultSrc, constName, inStr, 1, runTs);
+    runTs := host.runPreparedBinWithInput(prepConstFaults, inStr, emptyArgs());
+    host.assertRunMatchesNamedContract(contractsJson, "const-fault ts " + expr, constFaultSrc, constName, inStr, 1, runTs);
     if ccProbe.available {
         cSrc := "io := import \"core/io\"; io.outputLine(\"before\");\r\nio.outputLine(" + expr + ");";
-        runC := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, cSrc, constName, "");
-        compilerTest.assertRunMatchesNamedContract(contractsJson, "const-fault c " + expr, cSrc, constName, "", 1, runC);
+        runC := host.compileCheckRunC(root, cComp, ccProbe.cc, cSrc, constName, "");
+        host.assertRunMatchesNamedContract(contractsJson, "const-fault c " + expr, cSrc, constName, "", 1, runC);
     }
     cfi = cfi + 1;
 }
-compilerTest.cleanupPreparedTs(prepConstFaults);
+host.cleanupPreparedBin(prepConstFaults);
 
 constMiscValid: List<String> = [
 "io := import \"core/io\"; unused := fn(): Int { 1 / 0 } io.outputLine(7);",
@@ -308,8 +306,8 @@ constMiscValid: List<String> = [
 "io := import \"core/io\"; value := if false { 1 / 0 } else { 5 }; io.outputLine(value);"
 ];
 loop constMiscValid as src {
-    runM := compilerTest.compileCheckRunTs(root, tsComp, src, "");
-    compilerTest.assertRunMatchesContract(contractsJson, "const-misc-valid", src, "", 0, runM);
+    runM := host.compileCheckRun(root, tsComp, src, "");
+    host.assertRunMatchesContract(contractsJson, "const-misc-valid", src, "", 0, runM);
 }
 constMiscBad: List<String> = [
 "io := import \"core/io\"; if false { io.outputLine(missing); }",
@@ -317,11 +315,11 @@ constMiscBad: List<String> = [
 "io := import \"core/io\"; if false { io.outputLine(9223372036854775808); }"
 ];
 loop constMiscBad as badSrc {
-    _rmb := compilerTest.assertContractStatus(contractsJson, "const-misc-bad", badSrc, "", "", 1);
-    cTs := compilerTest.compileStdin(root, tsComp, badSrc, "");
+    _rmb := host.assertContractStatus(contractsJson, "const-misc-bad", badSrc, "", "", 1);
+    cTs := host.compileStdin(root, tsComp, badSrc, "");
     test.checkInt("const-misc-bad ts", 2, cTs.status);
     test.checkText("const-misc-bad ts stdout", "", cTs.stdout);
-    cC := compilerTest.compileStdin(root, cComp, badSrc, "");
+    cC := host.compileStdin(root, cComp, badSrc, "");
     test.checkInt("const-misc-bad c", 2, cC.status);
     test.checkText("const-misc-bad c stdout", "", cC.stdout);
 }
@@ -375,8 +373,8 @@ chainEffectCases: List<(src: String, stdin: String, status: Int)> = [
 (src = "io := import \"core/io\"; values: List<Int> = [1]; io.outputLine(\"before\"); io.outputLine(0 < 1 < values[9]);", stdin = "", status = 1)
 ];
 loop chainEffectCases as cec {
-    runCe := compilerTest.compileCheckRunTsWithInput(root, tsComp, cec.src, "", cec.stdin, emptyArgs());
-    compilerTest.assertRunMatchesContract(contractsJson, "cmp-chain-effect", cec.src, cec.stdin, cec.status, runCe);
+    runCe := host.compileCheckRunWithInput(root, tsComp, cec.src, "", cec.stdin, emptyArgs());
+    host.assertRunMatchesContract(contractsJson, "cmp-chain-effect", cec.src, cec.stdin, cec.status, runCe);
 }
 
 chainFaultExprs: List<String> = ["0 < 1 < (1 / 0)", "0 < 1 < (9223372036854775807 + 1)", "(1 / 0) < 2 < 3"];
@@ -393,22 +391,22 @@ chainBadCases: List<String> = [
 "io := import \"core/io\"; io.outputLine(1 < 2 <);"
 ];
 loop chainBadCases as badSrc {
-    _rcb := compilerTest.assertContractStatus(contractsJson, "cmp-chain-bad", badSrc, "", "", 1);
-    cTs := compilerTest.compileStdin(root, tsComp, badSrc, "");
+    _rcb := host.assertContractStatus(contractsJson, "cmp-chain-bad", badSrc, "", "", 1);
+    cTs := host.compileStdin(root, tsComp, badSrc, "");
     test.checkInt("cmp-chain-bad ts", 2, cTs.status);
     test.checkText("cmp-chain-bad ts stdout", "", cTs.stdout);
-    cC := compilerTest.compileStdin(root, cComp, badSrc, "");
+    cC := host.compileStdin(root, cComp, badSrc, "");
     test.checkInt("cmp-chain-bad c", 2, cC.status);
     test.checkText("cmp-chain-bad c stdout", "", cC.stdout);
 }
 unitChainBadSrc := "io := import \"core/io\"; io.outputLine(Unit < Unit < Unit);";
-unitChainBadTs := compilerTest.compileStdin(root, tsComp, unitChainBadSrc, "");
+unitChainBadTs := host.compileStdin(root, tsComp, unitChainBadSrc, "");
 test.checkInt("cmp-chain-unit-bad ts", 2, unitChainBadTs.status);
 test.checkText("cmp-chain-unit-bad ts stdout", "", unitChainBadTs.stdout);
-unitChainBadC := compilerTest.compileStdin(root, cComp, unitChainBadSrc, "");
+unitChainBadC := host.compileStdin(root, cComp, unitChainBadSrc, "");
 test.checkInt("cmp-chain-unit-bad c", 2, unitChainBadC.status);
 test.checkText("cmp-chain-unit-bad c stdout", "", unitChainBadC.stdout);
-cUnitExitCmp := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; io.outputLine(Unit =!= Unit == io.exit(3));", "");
+cUnitExitCmp := host.compileStdin(root, cComp, "io := import \"core/io\"; io.outputLine(Unit =!= Unit == io.exit(3));", "");
 test.checkInt("cmp-chain c rejects Never inside Unit comparison", 2, cUnitExitCmp.status);
 
 /* C output evaluates all arguments before writing, including mixed scalar and Unit values */
@@ -433,8 +431,8 @@ if ccProbe.available {
     cOutName := "output سلام🙂.lts";
     loop cOutCases as oc {
         cOutSrc := cOutPrefix + oc.body;
-        runC := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, cOutSrc, cOutName, "");
-        compilerTest.assertRunMatchesNamedContract(contractsJson, "c-output-order " + oc.body, cOutSrc, cOutName, "", oc.status, runC);
+        runC := host.compileCheckRunC(root, cComp, ccProbe.cc, cOutSrc, cOutName, "");
+        host.assertRunMatchesNamedContract(contractsJson, "c-output-order " + oc.body, cOutSrc, cOutName, "", oc.status, runC);
     }
 }
 
@@ -446,52 +444,52 @@ int64BoundaryProgram(true),
 "io := import \"core/io\"; var x := 1; var z := 0; var flag := false; io.outputLine(flag and (x / z > 0)); if flag { io.outputLine(x % z); }"
 ];
 loop divValidCases as dSrc {
-    runD := compilerTest.compileCheckRunTs(root, tsComp, dSrc, "");
-    compilerTest.assertRunMatchesContract(contractsJson, "ts-div-valid", dSrc, "", 0, runD);
+    runD := host.compileCheckRun(root, tsComp, dSrc, "");
+    host.assertRunMatchesContract(contractsJson, "ts-div-valid", dSrc, "", 0, runD);
 }
 
 divFaultSrc := "io := import \"core/io\"; /* 🙂 */ io.outputLine(\"before\");\r\npick := io.inputInt();\r\nvar hi := 9223372036854775807; var lo := -9223372036854775808; var zero := 0;\r\n" + buildSelectorBranches("pick", divisionFaultExpressions, true, "\n");
 divName := "division سلام🙂.lts";
-compDivF := compilerTest.compileStdin(root, tsComp, divFaultSrc, divName);
+compDivF := host.compileStdin(root, tsComp, divFaultSrc, divName);
 test.checkInt("ts-div-faults compile", 0, compDivF.status);
 test.checkText("ts-div-faults compile stderr", "", compDivF.stderr);
-prepDivF := compilerTest.prepareTs(root, compDivF.stdout);
+prepDivF := host.prepareBin(root, compDivF.stdout);
 var dfi := 0;
 loop divisionFaultExpressions as expr {
     inStr := dfi.toText();
-    runDf := compilerTest.runPreparedTsWithInput(prepDivF, inStr, emptyArgs());
-    compilerTest.assertRunMatchesNamedContract(contractsJson, "ts-div-fault " + expr, divFaultSrc, divName, inStr, 1, runDf);
+    runDf := host.runPreparedBinWithInput(prepDivF, inStr, emptyArgs());
+    host.assertRunMatchesNamedContract(contractsJson, "ts-div-fault " + expr, divFaultSrc, divName, inStr, 1, runDf);
     dfi = dfi + 1;
 }
-compilerTest.cleanupPreparedTs(prepDivF);
+host.cleanupPreparedBin(prepDivF);
 
 /* portable C11 division & Int64 boundaries + no unused line table on string literals */
 if ccProbe.available {
     divBoundSrc := int64BoundaryProgram(true);
-    runCDivBound := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, divBoundSrc, "", "");
-    compilerTest.assertRunMatchesContract(contractsJson, "c-div-boundary", divBoundSrc, "", 0, runCDivBound);
+    runCDivBound := host.compileCheckRunC(root, cComp, ccProbe.cc, divBoundSrc, "", "");
+    host.assertRunMatchesContract(contractsJson, "c-div-boundary", divBoundSrc, "", 0, runCDivBound);
     loop divisionFaultExpressions as expr {
         cDfSrc := divisionFaultSource(expr);
-        runCDf := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, cDfSrc, divName, "");
-        compilerTest.assertRunMatchesNamedContract(contractsJson, "c-div-fault " + expr, cDfSrc, divName, "", 1, runCDf);
+        runCDf := host.compileCheckRunC(root, cComp, ccProbe.cc, cDfSrc, divName, "");
+        host.assertRunMatchesNamedContract(contractsJson, "c-div-fault " + expr, cDfSrc, divName, "", 1, runCDf);
     }
 
     arithBoundSrc := int64BoundaryProgram(false);
-    runCArithBound := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, arithBoundSrc, "", "");
-    compilerTest.assertRunMatchesContract(contractsJson, "c-int64-boundary", arithBoundSrc, "", 0, runCArithBound);
+    runCArithBound := host.compileCheckRunC(root, cComp, ccProbe.cc, arithBoundSrc, "", "");
+    host.assertRunMatchesContract(contractsJson, "c-int64-boundary", arithBoundSrc, "", 0, runCArithBound);
     arithName := "arithmetic سلام🙂.lts";
     loop overflowingInt64Expressions as expr {
         cAfSrc := int64FaultProgram(expr);
-        runCAf := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, cAfSrc, arithName, "");
-        compilerTest.assertRunMatchesNamedContract(contractsJson, "c-int64-fault " + expr, cAfSrc, arithName, "", 1, runCAf);
+        runCAf := host.compileCheckRunC(root, cComp, ccProbe.cc, cAfSrc, arithName, "");
+        host.assertRunMatchesNamedContract(contractsJson, "c-int64-fault " + expr, cAfSrc, arithName, "", 1, runCAf);
     }
 }
 
 literalSrc := "io := import \"core/io\"; io.outputLine(\"lt_arg_left_1 = lt_checked_add( lite$addInt(\");";
-litTs := compilerTest.compileStdin(root, tsComp, literalSrc, "");
+litTs := host.compileStdin(root, tsComp, literalSrc, "");
 test.checkInt("literal-no-table ts", 0, litTs.status);
 test.check("literal-no-table ts omits lite$intLines", not litTs.stdout.contains("const lite$intLines"));
-litC := compilerTest.compileStdin(root, cComp, literalSrc, "");
+litC := host.compileStdin(root, cComp, literalSrc, "");
 test.checkInt("literal-no-table c", 0, litC.status);
 test.check("literal-no-table c omits lt_int_lines", not litC.stdout.contains("static const size_t lt_int_lines"));
 

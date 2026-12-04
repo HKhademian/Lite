@@ -1,16 +1,14 @@
 /* Focused tests for mutable record/tuple field assignment and compound index assignment. */
 
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
@@ -33,9 +31,9 @@ recProg :=
 "io.outputLine(st.dir, st.pos.x, st.pos.y, st.acc);\n" +
 "io.outputLine(snap.dir, snap.pos.x, snap.pos.y, pt.a, pt.b);\n";
 
-cRec := compilerTest.compileStdin(root, tsComp, recProg, "");
+cRec := host.compileStdin(root, tsComp, recProg, "");
 test.checkInt("record field assign compile: " + cRec.stderr, 0, cRec.status);
-rRec := compilerTest.checkAndRunTs(root, cRec.stdout);
+rRec := host.checkAndRunC(root, cRec.stdout);
 test.checkInt("record field assign run: " + rRec.stderr, 0, rRec.status);
 test.checkText("record field assign stdout", "Dir.Left 15 17 1.5\nDir.Right 999 20 6 4\n", rRec.stdout);
 
@@ -51,9 +49,9 @@ idxProg :=
 "arr[0] *= 3;\n" +
 "io.outputLine(counts[\"a\"], counts[\"b\"], xs[1], arr[0]);\n";
 
-cIdx := compilerTest.compileStdin(root, tsComp, idxProg, "");
+cIdx := host.compileStdin(root, tsComp, idxProg, "");
 test.checkInt("compound index assign compile: " + cIdx.stderr, 0, cIdx.status);
-rIdx := compilerTest.checkAndRunTs(root, cIdx.stdout);
+rIdx := host.checkAndRunC(root, cIdx.stdout);
 test.checkInt("compound index assign run: " + rIdx.stderr, 0, rIdx.status);
 test.checkText("compound index assign stdout", "15 16 12 12\n", rIdx.stdout);
 
@@ -79,17 +77,17 @@ blockAssignProg :=
 "};\n" +
 "io.outputLine(snap.hp, snap.pos.x, snap.pos.y, \"|\", h.hp, h.pos.x, h.pos.y, res, m[\"hits\"], xs[0], xs[1]);\n";
 
-cBlk := compilerTest.compileStdin(root, tsComp, blockAssignProg, "");
+cBlk := host.compileStdin(root, tsComp, blockAssignProg, "");
 test.checkInt("block field/index assign compile: " + cBlk.stderr, 0, cBlk.status);
-rBlk := compilerTest.checkAndRunTs(root, cBlk.stdout);
+rBlk := host.checkAndRunC(root, cBlk.stdout);
 test.checkInt("block field/index assign run: " + rBlk.stderr, 0, rBlk.status);
 test.checkText("block field/index assign stdout", "10 1 2 | 18 4 99 18 2 13 25\n", rBlk.stdout);
 
 /* 5. Compile-time rejections */
-compilerTest.assertCompileError(root, tsComp, "immutable record field assign", "Pos := record { x: Int; };\np := Pos { x = 1 };\np.x = 2;\n", "3:1: cannot mutate field of immutable local p\n");
-compilerTest.assertCompileError(root, tsComp, "immutable map compound assign", "m: Map<String, Int> = [\"a\" = 1];\nm[\"a\"] += 1;\n", "2:1: cannot mutate read-only value m via index assignment\n");
-compilerTest.assertCompileError(root, tsComp, "immutable list compound assign", "xs: List<Int> = [1, 2];\nxs[0] += 1;\n", "2:1: cannot mutate read-only value xs via index assignment\n");
-cRecField := compilerTest.compileStdin(root, cComp, "Pos := record { x: Int; };\nvar p := Pos { x = 1 };\np.x = 2;\n", "");
+host.assertCompileError(root, tsComp, "immutable record field assign", "Pos := record { x: Int; };\np := Pos { x = 1 };\np.x = 2;\n", "3:1: cannot mutate field of immutable local p\n");
+host.assertCompileError(root, tsComp, "immutable map compound assign", "m: Map<String, Int> = [\"a\" = 1];\nm[\"a\"] += 1;\n", "2:1: cannot mutate read-only value m via index assignment\n");
+host.assertCompileError(root, tsComp, "immutable list compound assign", "xs: List<Int> = [1, 2];\nxs[0] += 1;\n", "2:1: cannot mutate read-only value xs via index assignment\n");
+cRecField := host.compileStdin(root, cComp, "Pos := record { x: Int; };\nvar p := Pos { x = 1 };\np.x = 2;\n", "");
 test.checkInt("C compiles record field assign: " + cRecField.stderr, 0, cRecField.status);
 
 test.done("field-and-index-assign");

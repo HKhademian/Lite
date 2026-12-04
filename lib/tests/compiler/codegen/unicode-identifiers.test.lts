@@ -2,38 +2,36 @@
 
 test := import "core/test";
 text := import "type/string";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
 
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 test.check("cc available", ccInfo.cc =!= "");
 
 checkParity := fn(name: String, src: String, expectedStdout: String): Unit {
-    cRes := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
+    cRes := host.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
     test.checkInt(name + " C run: " + cRes.stderr, 0, cRes.status);
     test.checkText(name + " C stdout", expectedStdout, cRes.stdout);
-    tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, "");
+    tsRes := host.compileCheckRun(root, tsComp, src, "");
     test.checkInt(name + " TS run: " + tsRes.stderr, 0, tsRes.status);
     test.checkText(name + " TS stdout", expectedStdout, tsRes.stdout);
 };
 
 checkRejectBoth := fn(name: String, src: String): Unit {
-    tsCompRes := compilerTest.compileStdin(root, tsComp, src, "unicode-reject.lts");
+    tsCompRes := host.compileStdin(root, tsComp, src, "unicode-reject.lts");
     test.check(name + " TS reject status != 0", tsCompRes.status =!= 0);
-    cCompRes := compilerTest.compileStdin(root, cComp, src, "unicode-reject.lts");
+    cCompRes := host.compileStdin(root, cComp, src, "unicode-reject.lts");
     test.check(name + " C reject status != 0", cCompRes.status =!= 0);
 };
 
@@ -119,7 +117,7 @@ asciiProgram := [
 "b := Box { count_val = 4 };",
 "io.outputLine(add_one(b.count_val));"
 ].join("\n");
-asciiC := compilerTest.compileStdin(root, cComp, asciiProgram, "ascii-fastpath.lts");
+asciiC := host.compileStdin(root, cComp, asciiProgram, "ascii-fastpath.lts");
 test.checkInt("ascii C compile status", 0, asciiC.status);
 test.check("ascii C unmangled var/fn/field", asciiC.stdout.contains("lite_b") and asciiC.stdout.contains("lt_fn__add_one") and asciiC.stdout.contains("f_count_val"));
 test.check("ascii C omits u__ mangling", not asciiC.stdout.contains("u__"));
@@ -139,25 +137,25 @@ softCheckSrc := [
 ].join("\n");
 expectedSoftOut := "true true false true false false\ntrue true true true true true true\ntrue true false false\n5 2 true false\n";
 
-softTsDef := compilerTest.compileCheckRunTs(root, tsComp, softCheckSrc, "soft-xid-def.lts");
+softTsDef := host.compileCheckRun(root, tsComp, softCheckSrc, "soft-xid-def.lts");
 test.checkInt("soft-xid TS default status: " + softTsDef.stderr, 0, softTsDef.status);
 test.checkText("soft-xid TS default stdout", expectedSoftOut, softTsDef.stdout);
 
-softTsPureComp := compilerTest.compileStdinWithOpts(root, tsComp, root, softCheckSrc, "soft-xid-pure.lts", "", ["--builtin-mode", "pure"]);
+softTsPureComp := host.compileStdinWithOpts(root, tsComp, root, softCheckSrc, "soft-xid-pure.lts", "", ["--builtin-mode", "pure"]);
 test.checkInt("soft-xid TS pure compile", 0, softTsPureComp.status);
 test.check("soft-xid TS pure omits lite$isNameStart", not softTsPureComp.stdout.contains("function lite$isNameStart("));
-softTsPureRun := compilerTest.checkAndRunTs(root, softTsPureComp.stdout);
+softTsPureRun := host.checkAndRunC(root, softTsPureComp.stdout);
 test.checkInt("soft-xid TS pure status: " + softTsPureRun.stderr, 0, softTsPureRun.status);
 test.checkText("soft-xid TS pure stdout", expectedSoftOut, softTsPureRun.stdout);
 
-softCDef := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, softCheckSrc, "soft-xid-c-def.lts", "");
+softCDef := host.compileCheckRunC(root, cComp, ccInfo.cc, softCheckSrc, "soft-xid-c-def.lts", "");
 test.checkInt("soft-xid C default status: " + softCDef.stderr, 0, softCDef.status);
 test.checkText("soft-xid C default stdout", expectedSoftOut, softCDef.stdout);
 
-softCPureComp := compilerTest.compileStdinWithOpts(root, cComp, root, softCheckSrc, "soft-xid-c-pure.lts", "", ["--builtin-mode", "pure"]);
+softCPureComp := host.compileStdinWithOpts(root, cComp, root, softCheckSrc, "soft-xid-c-pure.lts", "", ["--builtin-mode", "pure"]);
 test.checkInt("soft-xid C pure compile", 0, softCPureComp.status);
 test.check("soft-xid C pure omits lt_c_text_is_name_start", not softCPureComp.stdout.contains("lt_c_text_is_name_start("));
-softCPureRun := compilerTest.compileAndRunC(softCPureComp.stdout, ccInfo.cc, "");
+softCPureRun := host.compileAndRunC(softCPureComp.stdout, ccInfo.cc, "");
 test.checkInt("soft-xid C pure status: " + softCPureRun.stderr, 0, softCPureRun.status);
 test.checkText("soft-xid C pure stdout", expectedSoftOut, softCPureRun.stdout);
 

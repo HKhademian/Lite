@@ -2,26 +2,24 @@
 
 test := import "core/test";
 text := import "type/string";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
 
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 
 hasAnySub := fn(hay: String, subs: List<String>): Bool {
     loop subs as s {
@@ -32,12 +30,12 @@ hasAnySub := fn(hay: String, subs: List<String>): Bool {
 
 assertRejectsBothWithAny := fn(label: String, sources: List<String>, checkC: Bool, subs: List<String>): Unit {
     loop sources as src {
-        rTs := compilerTest.compileStdin(root, tsComp, src, "");
+        rTs := host.compileStdin(root, tsComp, src, "");
         test.checkInt(label + " ts status: " + src, 2, rTs.status);
         test.checkText(label + " ts stdout empty: " + src, "", rTs.stdout);
         test.check(label + " ts stderr (" + src + "): " + rTs.stderr, hasAnySub(rTs.stderr, subs));
         if checkC {
-            rC := compilerTest.compileStdin(root, cComp, src, "");
+            rC := host.compileStdin(root, cComp, src, "");
             test.checkInt(label + " c status: " + src, 2, rC.status);
             test.checkText(label + " c stdout empty: " + src, "", rC.stdout);
             test.check(label + " c stderr (" + src + "): " + rC.stderr, hasAnySub(rC.stderr, subs));
@@ -156,11 +154,11 @@ slice1CombinedShared := [
 "if true { io := 99; sum += io; }",
 "io.outputLine(x, sum);"
 ].join("\n");
-compilerTest.assertCompileRunTs(root, tsComp, "slice1-shared ts", slice1CombinedShared, "10 362\n");
-cS1Comp := compilerTest.compileStdin(root, cComp, slice1CombinedShared, "");
+host.assertCompileRun(root, tsComp, "slice1-shared ts", slice1CombinedShared, "10 362\n");
+cS1Comp := host.compileStdin(root, cComp, slice1CombinedShared, "");
 test.checkInt("slice1-shared c compile: " + cS1Comp.stderr, 0, cS1Comp.status);
 if ccProbe.available {
-    cS1Run := compilerTest.compileAndRunC(cS1Comp.stdout, ccProbe.cc, "");
+    cS1Run := host.compileAndRunC(cS1Comp.stdout, ccProbe.cc, "");
     test.checkInt("slice1-shared c status", 0, cS1Run.status);
     test.checkText("slice1-shared c stdout", "10 362\n", cS1Run.stdout);
 }
@@ -185,7 +183,7 @@ slice1TsCombined := [
 "};",
 "io.outputLine(outerVal, v + acc, tagVal, helper(1));"
 ].join("\n");
-compilerTest.assertCompileRunTs(root, tsComp, "slice1-ts-combined", slice1TsCombined, "15 225 7 11\n");
+host.assertCompileRun(root, tsComp, "slice1-ts-combined", slice1TsCombined, "15 225 7 11\n");
 
 /* Slice 2a: inner-block type aliases, parallel root wiring, and execution-trace safety on TS and C */
 slice2aSharedPos := [
@@ -233,11 +231,11 @@ slice2aSharedPos := [
 "vOuter: Item = pureVal;",
 "io.outputLine(acc, vOuter);"
 ].join("\n");
-compilerTest.assertCompileRunTs(root, tsComp, "slice2a-shared ts", slice2aSharedPos, "ok\n66 5\n");
-cS2aComp := compilerTest.compileStdin(root, cComp, slice2aSharedPos, "");
+host.assertCompileRun(root, tsComp, "slice2a-shared ts", slice2aSharedPos, "ok\n66 5\n");
+cS2aComp := host.compileStdin(root, cComp, slice2aSharedPos, "");
 test.checkInt("slice2a-shared c compile: " + cS2aComp.stderr, 0, cS2aComp.status);
 if ccProbe.available {
-    cS2aRun := compilerTest.compileAndRunC(cS2aComp.stdout, ccProbe.cc, "");
+    cS2aRun := host.compileAndRunC(cS2aComp.stdout, ccProbe.cc, "");
     test.checkInt("slice2a-shared c status", 0, cS2aRun.status);
     test.checkText("slice2a-shared c stdout", "ok\n66 5\n", cS2aRun.stdout);
 }
@@ -251,10 +249,10 @@ slice2aSharedRej: List<(src: String, m1: String, m2: String)> = [
 (src = "x := g(); g := fn(): Int { 7 };", m1 = "cannot access g before initialization", m2 = "cannot call before g is initialized")
 ];
 loop slice2aSharedRej as r {
-    rTs := compilerTest.compileStdin(root, tsComp, r.src, "");
+    rTs := host.compileStdin(root, tsComp, r.src, "");
     test.checkInt("slice2a-rej ts status: " + r.src, 2, rTs.status);
     test.check("slice2a-rej ts msg: " + rTs.stderr, rTs.stderr.contains(r.m1) or (r.m2 =!= "" and rTs.stderr.contains(r.m2)));
-    rC := compilerTest.compileStdin(root, cComp, r.src, "");
+    rC := host.compileStdin(root, cComp, r.src, "");
     test.checkInt("slice2a-rej c status: " + r.src, 2, rC.status);
     test.check("slice2a-rej c msg: " + rC.stderr, rC.stderr.contains(r.m1) or (r.m2 =!= "" and rC.stderr.contains(r.m2)));
 }
@@ -298,7 +296,7 @@ slice2aTsPos := [
 "io.outputLine(f(), if even(4) { 1 } else { 0 }, apply(g), useForward(), count);",
 "io.outputLine(read(), before(), saved(), blkFn(), blk, valBlk, fnWithAlias(), thenResult, finAcc, finVal);"
 ].join("\n");
-compilerTest.assertCompileRunTs(root, tsComp, "slice2a-ts-pos", slice2aTsPos, "7 1 7 47 1\n5 9 11 11 5 4 8 5 4 1\n");
+host.assertCompileRun(root, tsComp, "slice2a-ts-pos", slice2aTsPos, "7 1 7 47 1\n5 9 11 11 5 4 8 5 4 1\n");
 
 slice2aTsRej: List<(src: String, msg: String)> = [
 (src = "fp := g; g := fn(): Int { 7 };", msg = "cannot access g before initialization"),
@@ -318,17 +316,17 @@ slice2aTsRej: List<(src: String, msg: String)> = [
 (src = "early := (do { fn(): Int { tmp2 } })(); tmp2 := 1;", msg = "cannot call before tmp2 is initialized")
 ];
 loop slice2aTsRej as r {
-    compilerTest.assertCompileErrorContains(root, tsComp, "slice2a-ts-rej", r.src, r.msg);
+    host.assertCompileErrorContains(root, tsComp, "slice2a-ts-rej", r.src, r.msg);
 }
 
 /* Slice 2b: side-effect-free dead code elimination in blocks while preserving effects, faults, and diagnostics */
 checkTsDceCase := fn(label: String, src: String, expectedOut: String, mustContain: List<String>, mustOmit: List<String>): Unit {
-    comp := compilerTest.compileStdin(root, tsComp, src, "");
+    comp := host.compileStdin(root, tsComp, src, "");
     test.checkInt(label + " compile: " + comp.stderr, 0, comp.status);
-    test.check(label + " tsc", compilerTest.checkTsCode(root, comp.stdout).ok);
+    test.check(label + " tsc", host.checkCCode(root, comp.stdout).ok);
     loop mustContain as s { test.check(label + " contains " + s, comp.stdout.contains(s)); }
     loop mustOmit as s { test.check(label + " omits " + s, not comp.stdout.contains(s)); }
-    run := compilerTest.checkAndRunTs(root, comp.stdout);
+    run := host.checkAndRunC(root, comp.stdout);
     test.checkInt(label + " run status: " + run.stderr, 0, run.status);
     test.checkText(label + " run stdout", expectedOut, run.stdout);
 };
@@ -378,12 +376,12 @@ emptySubs,
 );
 
 cDceSrc := "io := import \"core/io\"; deadRoot := 4242; { deadInner := 3131; 99; \"quiet_c\"; } io.outputLine(5);";
-cDceComp := compilerTest.compileStdin(root, cComp, cDceSrc, "");
+cDceComp := host.compileStdin(root, cComp, cDceSrc, "");
 test.checkInt("slice2b c-dce compile", 0, cDceComp.status);
 cDceOmit: List<String> = ["lite_deadRoot", "lite_deadInner", "quiet_c", "4242", "3131"];
 loop cDceOmit as tok { test.check("slice2b c-dce omits " + tok, not cDceComp.stdout.contains(tok)); }
 if ccProbe.available {
-    cDceRun := compilerTest.compileAndRunC(cDceComp.stdout, ccProbe.cc, "");
+    cDceRun := host.compileAndRunC(cDceComp.stdout, ccProbe.cc, "");
     test.checkInt("slice2b c-dce status", 0, cDceRun.status);
     test.checkText("slice2b c-dce stdout", "5\n", cDceRun.stdout);
 }
@@ -396,20 +394,20 @@ slice2bOkC: List<String> = [
 "x := do { y := 1; 5 };"
 ];
 loop slice2bOkC as okSrc {
-    rC := compilerTest.compileStdin(root, cComp, okSrc, "");
+    rC := host.compileStdin(root, cComp, okSrc, "");
     test.checkInt("slice2b ok-c status: " + okSrc + " -> " + rC.stderr, 0, rC.status);
 }
 
-compilerTest.assertCompileRunTs(root, tsComp, "slice2b eff1", "io := import \"core/io\"; var out := 1; dead := do { out = 9; 5 }; io.outputLine(out);", "9\n");
-compilerTest.assertCompileRunTs(root, tsComp, "slice2b eff2", "io := import \"core/io\"; mut xs: List<Int> = [1]; dead := do { mut xs.pushBack(2); 5 }; io.outputLine(xs);", "[1, 2]\n");
-compilerTest.assertCompileRunTs(root, tsComp, "slice2b eff3", "io := import \"core/io\"; bump := fn(): Int { io.outputLine(\"ran\"); 1 }; x := do { y := bump(); f := bump; z := f(); w := (fn(): Int { io.outputLine(\"iife\"); 2 })(); 5 }; io.outputLine(x);", "ran\nran\niife\n5\n");
+host.assertCompileRun(root, tsComp, "slice2b eff1", "io := import \"core/io\"; var out := 1; dead := do { out = 9; 5 }; io.outputLine(out);", "9\n");
+host.assertCompileRun(root, tsComp, "slice2b eff2", "io := import \"core/io\"; mut xs: List<Int> = [1]; dead := do { mut xs.pushBack(2); 5 }; io.outputLine(xs);", "[1, 2]\n");
+host.assertCompileRun(root, tsComp, "slice2b eff3", "io := import \"core/io\"; bump := fn(): Int { io.outputLine(\"ran\"); 1 }; x := do { y := bump(); f := bump; z := f(); w := (fn(): Int { io.outputLine(\"iife\"); 2 })(); 5 }; io.outputLine(x);", "ran\nran\niife\n5\n");
 
 slice2bPanics: List<String> = [
 "x := do { var z := 0; y := 1 / z; 5 };",
 "x := do { var big := 9223372036854775807; y := big + 1; 5 };"
 ];
 loop slice2bPanics as pSrc {
-    pRun := compilerTest.compileCheckRunTs(root, tsComp, pSrc, "");
+    pRun := host.compileCheckRun(root, tsComp, pSrc, "");
     test.checkInt("slice2b panic status: " + pSrc, 1, pRun.status);
     test.check("slice2b panic stderr: " + pRun.stderr, pRun.stderr.contains("ArithmeticPanic"));
 }
@@ -422,7 +420,7 @@ slice2bBadRej: List<(src: String, msg: String)> = [
 (src = "x := do { outerX := 1; z := fn(): Unit { outerX = 2; }; 5 };", msg = "cannot assign to immutable local outerX")
 ];
 loop slice2bBadRej as r {
-    compilerTest.assertCompileErrorContains(root, tsComp, "slice2b bad", r.src, r.msg);
+    host.assertCompileErrorContains(root, tsComp, "slice2b bad", r.src, r.msg);
 }
 
 /* Slice 3: lexical captures, inner-block symbol wiring, trace safety, and escaping checks on TS */
@@ -468,7 +466,7 @@ slice3Escape := [
 "c2 := makeCounter(10);",
 "io.outputLine(r1(), r2(), c1(), c1(), c2(), c1());"
 ].join("\n");
-compilerTest.assertCompileRunTs(root, tsComp, "slice3 escape", slice3Escape, "41 99 1 2 11 3\n");
+host.assertCompileRun(root, tsComp, "slice3 escape", slice3Escape, "41 99 1 2 11 3\n");
 
 slice3Wiring := [
 "io := import \"core/io\";",
@@ -544,7 +542,7 @@ slice3Wiring := [
 "};",
 "io.outputLine(valRes, ifRes, matchRes, loopRes, thenRes, finallyRes, finAcc, topFnRes, topNamedFn(2), dupBindRes);"
 ].join("\n");
-compilerTest.assertCompileRunTs(root, tsComp, "slice3 wiring", slice3Wiring, "31 7 9 5 8 15 3 103 103 5\n");
+host.assertCompileRun(root, tsComp, "slice3 wiring", slice3Wiring, "31 7 9 5 8 15 3 103 103 5\n");
 
 slice3Precedence := [
 "io := import \"core/io\";",
@@ -609,9 +607,9 @@ slice3Precedence := [
 ].join("\n");
 checkTsDceCase("slice3 precedence", slice3Precedence, "9234 15 2 4 4 21 9 77\n", emptySubs, ["999n"]);
 
-cSlice3a := compilerTest.compileStdin(root, cComp, "{ x := 1; f := fn(): Int { x }; _ := f(); }", "");
+cSlice3a := host.compileStdin(root, cComp, "{ x := 1; f := fn(): Int { x }; _ := f(); }", "");
 test.checkInt("slice3 c ok 1: " + cSlice3a.stderr, 0, cSlice3a.status);
-cSlice3b := compilerTest.compileStdin(root, cComp, "make := fn(x: Int): fn(): Int { fn(): Int { x } };", "");
+cSlice3b := host.compileStdin(root, cComp, "make := fn(x: Int): fn(): Int { fn(): Int { x } };", "");
 test.checkInt("slice3 c ok 2: " + cSlice3b.stderr, 0, cSlice3b.status);
 
 slice3BadRej: List<(src: String, msg: String)> = [
@@ -630,7 +628,7 @@ slice3BadRej: List<(src: String, msg: String)> = [
 (src = "f := do { var y: Int = ?; fn(): Int { y } };", msg = "cannot read uninitialized local y")
 ];
 loop slice3BadRej as r {
-    compilerTest.assertCompileErrorContains(root, tsComp, "slice3 bad", r.src, r.msg);
+    host.assertCompileErrorContains(root, tsComp, "slice3 bad", r.src, r.msg);
 }
 
 test.done("unified-blocks");

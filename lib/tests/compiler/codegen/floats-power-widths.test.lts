@@ -3,30 +3,28 @@
 proc := import "core/process";
 test := import "core/test";
 text := import "type/string";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
 
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 heavyEnv := proc.envGet("LITE_SKIP_HEAVY");
 skipHeavy := heavyEnv.found and heavyEnv.value == "1";
 
-contractsJson := compilerTest.readProcessContracts(root);
+contractsJson := host.readProcessContracts(root);
 
 emptyArgs := fn(): List<String> {
     res: List<String> = [];
@@ -34,33 +32,33 @@ emptyArgs := fn(): List<String> {
 };
 
 checkTsAndCContract := fn(label: String, source: String, logicalName: String, stdinText: String, expectedStatus: Int): Unit {
-    resTs := compilerTest.compileCheckRunTsWithInput(root, tsComp, source, logicalName, stdinText, emptyArgs());
-    compilerTest.assertRunMatchesNamedContract(contractsJson, label + " ts", source, logicalName, stdinText, expectedStatus, resTs);
-    compiledC := compilerTest.compileStdin(root, cComp, source, logicalName);
+    resTs := host.compileCheckRunWithInput(root, tsComp, source, logicalName, stdinText, emptyArgs());
+    host.assertRunMatchesNamedContract(contractsJson, label + " ts", source, logicalName, stdinText, expectedStatus, resTs);
+    compiledC := host.compileStdin(root, cComp, source, logicalName);
     test.checkInt(label + " c compile: " + compiledC.stderr, 0, compiledC.status);
     if ccProbe.available {
-        resC := compilerTest.compileAndRunC(compiledC.stdout, ccProbe.cc, "");
-        compilerTest.assertRunMatchesNamedContract(contractsJson, label + " c", source, logicalName, stdinText, expectedStatus, resC);
+        resC := host.compileAndRunC(compiledC.stdout, ccProbe.cc, "");
+        host.assertRunMatchesNamedContract(contractsJson, label + " c", source, logicalName, stdinText, expectedStatus, resC);
     }
 };
 
 checkTsOnlyContract := fn(label: String, source: String, logicalName: String, stdinText: String, expectedStatus: Int, requireCReject: Bool): Unit {
-    resTs := compilerTest.compileCheckRunTsWithInput(root, tsComp, source, logicalName, stdinText, emptyArgs());
-    compilerTest.assertRunMatchesNamedContract(contractsJson, label + " ts", source, logicalName, stdinText, expectedStatus, resTs);
+    resTs := host.compileCheckRunWithInput(root, tsComp, source, logicalName, stdinText, emptyArgs());
+    host.assertRunMatchesNamedContract(contractsJson, label + " ts", source, logicalName, stdinText, expectedStatus, resTs);
     if requireCReject {
-        cRej := compilerTest.compileStdin(root, cComp, source, logicalName);
+        cRej := host.compileStdin(root, cComp, source, logicalName);
         test.checkInt(label + " c reject", 2, cRej.status);
         test.checkText(label + " c reject stdout", "", cRej.stdout);
     }
 };
 
 checkInvalidBoth := fn(label: String, source: String, logicalName: String, requiredLinePrefix: String): Unit {
-    rec := compilerTest.assertContractStatus(contractsJson, label, source, "", "", 1);
+    rec := host.assertContractStatus(contractsJson, label, source, "", "", 1);
     test.checkText(label + " contract stdout empty", "", rec.stdout);
-    cTs := compilerTest.compileStdin(root, tsComp, source, logicalName);
+    cTs := host.compileStdin(root, tsComp, source, logicalName);
     test.checkInt(label + " ts reject", 2, cTs.status);
     test.checkText(label + " ts reject stdout", "", cTs.stdout);
-    cC := compilerTest.compileStdin(root, cComp, source, logicalName);
+    cC := host.compileStdin(root, cComp, source, logicalName);
     test.checkInt(label + " c reject", 2, cC.status);
     test.checkText(label + " c reject stdout", "", cC.stdout);
     if requiredLinePrefix =!= "" {
@@ -116,11 +114,11 @@ parityLines: List<String> = [
 ];
 paritySource := parityLines.join("\n");
 parityExpectedOut := "-128 127 -32768 32767 -2147483648 2147483647\n0.10000000149011612 0 0 127 32767 2147483647 -128 32767 -2147483648\n137 32777 127.0999984741211 2147516416 16129 2 2 false true\n";
-compilerTest.assertCompileRunTs(root, tsComp, "narrow-parity-ts", paritySource, parityExpectedOut);
-cParityCompiled := compilerTest.compileStdin(root, cComp, paritySource, "");
+host.assertCompileRun(root, tsComp, "narrow-parity-ts", paritySource, parityExpectedOut);
+cParityCompiled := host.compileStdin(root, cComp, paritySource, "");
 test.checkInt("narrow-parity-c compile", 0, cParityCompiled.status);
 if ccProbe.available {
-    cParityRun := compilerTest.compileAndRunC(cParityCompiled.stdout, ccProbe.cc, "");
+    cParityRun := host.compileAndRunC(cParityCompiled.stdout, ccProbe.cc, "");
     test.checkInt("narrow-parity-c status", 0, cParityRun.status);
     test.checkText("narrow-parity-c stdout", parityExpectedOut, cParityRun.stdout);
 }
@@ -136,14 +134,14 @@ narrowPanics: List<(body: String, msg: String)> = [
 ];
 loop narrowPanics as pc {
     pSrc := "io := import \"core/io\";\nio.outputLine(\"before\");\n" + pc.body + "\n";
-    tsRun := compilerTest.compileCheckRunTs(root, tsComp, pSrc, "");
+    tsRun := host.compileCheckRun(root, tsComp, pSrc, "");
     test.checkInt("narrow-panic ts status: " + pc.body, 1, tsRun.status);
     test.checkText("narrow-panic ts stdout: " + pc.body, "before\n", tsRun.stdout);
     test.check("narrow-panic ts stderr (" + pc.body + "): " + tsRun.stderr, tsRun.stderr.contains(pc.msg));
-    cCompP := compilerTest.compileStdin(root, cComp, pSrc, "");
+    cCompP := host.compileStdin(root, cComp, pSrc, "");
     test.checkInt("narrow-panic c compile: " + pc.body, 0, cCompP.status);
     if ccProbe.available {
-        cRun := compilerTest.compileAndRunC(cCompP.stdout, ccProbe.cc, "");
+        cRun := host.compileAndRunC(cCompP.stdout, ccProbe.cc, "");
         test.checkInt("narrow-panic c status: " + pc.body, 1, cRun.status);
         test.checkText("narrow-panic c stdout: " + pc.body, "before\n", cRun.stdout);
         test.check("narrow-panic c stderr (" + pc.body + "): " + cRun.stderr, cRun.stderr.contains(pc.msg));
@@ -151,14 +149,14 @@ loop narrowPanics as pc {
 }
 
 narrowTsOnly := "io := import \"core/io\";\nByte := alias Int8;\nHalf := alias Float32;\nwiden := fn(x: Int16): Int32 { one: Int16 = 1; x + one }\ntoHalf := fn(x: Byte): Half { x }\na8: Byte = 5;\nb16: Int16 = 300;\nf32: Half = 0.25;\nifJoined := if true { a8 } else { b16 };\nmatchJoined := match { false { a8 } _ { f32 } };\nbytes: List<Int8> = [1, -128, 127];\nblankPair: (a: Int8, b: Float32);\nio.outputLine(widen(a8), toHalf(a8), ifJoined, matchJoined, bytes, blankPair);\n";
-compilerTest.assertCompileRunTs(root, tsComp, "narrow-ts-only", narrowTsOnly, "6 5 5 0.25 [1, -128, 127] (a=0, b=0)\n");
+host.assertCompileRun(root, tsComp, "narrow-ts-only", narrowTsOnly, "6 5 5 0.25 [1, -128, 127] (a=0, b=0)\n");
 
 narrowIndexWidenSrc := "io := import \"core/io\";\nxs := [10, 20];\ni: Int8 = 1;\nio.outputLine(xs[i]);\n";
-compilerTest.assertCompileRunTs(root, tsComp, "narrow-index-widen-ts", narrowIndexWidenSrc, "20\n");
-cNarrowIdx := compilerTest.compileStdin(root, cComp, narrowIndexWidenSrc, "");
+host.assertCompileRun(root, tsComp, "narrow-index-widen-ts", narrowIndexWidenSrc, "20\n");
+cNarrowIdx := host.compileStdin(root, cComp, narrowIndexWidenSrc, "");
 test.checkInt("narrow-index-widen-c compile", 0, cNarrowIdx.status);
 if ccProbe.available {
-    cNarrowIdxRun := compilerTest.compileAndRunC(cNarrowIdx.stdout, ccProbe.cc, "");
+    cNarrowIdxRun := host.compileAndRunC(cNarrowIdx.stdout, ccProbe.cc, "");
     test.checkInt("narrow-index-widen-c status", 0, cNarrowIdxRun.status);
     test.checkText("narrow-index-widen-c stdout", "20\n", cNarrowIdxRun.stdout);
 }
@@ -183,11 +181,11 @@ narrowRejects: List<(bad: String, m1: String, m2: String, checkC: Bool)> = [
 (bad = "xs := [10, 20]; f: Float32 = 0.0; y := xs[f];", m1 = "index must be Int, got Float32", m2 = "index must be Int", checkC = true)
 ];
 loop narrowRejects as nr {
-    rTs := compilerTest.compileStdin(root, tsComp, nr.bad, "");
+    rTs := host.compileStdin(root, tsComp, nr.bad, "");
     test.checkInt("narrow-reject ts status: " + nr.bad, 2, rTs.status);
     test.check("narrow-reject ts msg: " + nr.bad + " -> " + rTs.stderr, rTs.stderr.contains(nr.m1) or rTs.stderr.contains(nr.m2));
     if nr.checkC {
-        rC := compilerTest.compileStdin(root, cComp, nr.bad, "");
+        rC := host.compileStdin(root, cComp, nr.bad, "");
         test.checkInt("narrow-reject c status: " + nr.bad, 2, rC.status);
         test.check("narrow-reject c msg: " + nr.bad + " -> " + rC.stderr, rC.stderr.contains(nr.m1) or rC.stderr.contains(nr.m2));
     }
@@ -269,7 +267,7 @@ if not skipHeavy {
         mut vecOutLines.pushBack(outTok);
     }
     vecProgram := vecProgLines.join("\n");
-    vecRec := compilerTest.assertContractStatus(contractsJson, "binary64-vectors", vecProgram, "", "", 0);
+    vecRec := host.assertContractStatus(contractsJson, "binary64-vectors", vecProgram, "", "", 0);
     test.checkText("binary64-vectors contract stdout", vecOutLines.join("\n") + "\n", vecRec.stdout);
     checkTsAndCContract("binary64-vectors", vecProgram, "", "", 0);
 
@@ -340,7 +338,7 @@ if not skipHeavy {
     ];
     loop mixedFaultTails as tail {
         fSrc := "io := import \"core/io\"; io.outputLine(\"before\");\r\n" + tail;
-        fRec := compilerTest.assertContractStatus(contractsJson, "mixed-fault", fSrc, "mixed-float سلام.lts", "", 1);
+        fRec := host.assertContractStatus(contractsJson, "mixed-fault", fSrc, "mixed-float سلام.lts", "", 1);
         test.checkText("mixed-fault stdout", "before\n", fRec.stdout);
         test.check("mixed-fault msg", fRec.stderr.contains("ArithmeticPanic: division by zero") or fRec.stderr.contains("ArithmeticPanic: non-finite floating value"));
         checkTsAndCContract("mixed-fault", fSrc, "mixed-float سلام.lts", "", 1);
@@ -407,18 +405,18 @@ if not skipHeavy {
     powPlusMinus: List<String> = ["+-2 ** 2", "+ - /* c */ 2 ** 3", "+-+2 ** 2"];
     loop powPlusMinus as expr {
         pmSrc := "io := import \"core/io\"; io.outputLine(\"before\"); io.outputLine(" + expr + ");";
-        compilerTest.assertCompileErrorContains(root, tsComp, "pow-pm-ts", pmSrc, "group a negative power base");
-        compilerTest.assertCompileErrorContains(root, cComp, "pow-pm-c", pmSrc, "group a negative power base");
+        host.assertCompileErrorContains(root, tsComp, "pow-pm-ts", pmSrc, "group a negative power base");
+        host.assertCompileErrorContains(root, cComp, "pow-pm-c", pmSrc, "group a negative power base");
     }
     checkTsOnlyContract("pow-stdin", "io := import \"core/io\"; io.outputLine(io.inputInt(\"base? \") ** io.inputFloat(\"exponent? \"));", "", "4 0.5", 0, false);
 
     /* power accepts zero and negative exponents and panics on zero to a negative power */
     powNegOk := "io := import \"core/io\"; var e := -1; io.outputLine(2 ** 0, 0 ** 0, 2 ** -0.0, 2 ** -3, (-2) ** -3, (-2) ** -4, 4 ** e, 2 ** (2 ** 0)); if false { io.outputLine(0 ** -1); }";
-    compilerTest.assertCompileRunTsNamed(root, tsComp, "pow-neg-ok ts", powNegOk, "power-case.lts", "1 1 1 0.125 -0.125 0.0625 0.25 2\n");
-    cPowNegOk := compilerTest.compileStdin(root, cComp, powNegOk, "power-case.lts");
+    host.assertCompileRunNamed(root, tsComp, "pow-neg-ok ts", powNegOk, "power-case.lts", "1 1 1 0.125 -0.125 0.0625 0.25 2\n");
+    cPowNegOk := host.compileStdin(root, cComp, powNegOk, "power-case.lts");
     test.checkInt("pow-neg-ok c compile", 0, cPowNegOk.status);
     if ccProbe.available {
-        rCPowOk := compilerTest.compileAndRunC(cPowNegOk.stdout, ccProbe.cc, "");
+        rCPowOk := host.compileAndRunC(cPowNegOk.stdout, ccProbe.cc, "");
         test.checkInt("pow-neg-ok c status", 0, rCPowOk.status);
         test.checkText("pow-neg-ok c stdout", "1 1 1 0.125 -0.125 0.0625 0.25 2\n", rCPowOk.stdout);
     }
@@ -428,34 +426,34 @@ if not skipHeavy {
     ];
     loop powNegFaults as tail {
         pfSrc := "io := import \"core/io\"; io.outputLine(\"before\");\n" + tail;
-        rTs := compilerTest.compileCheckRunTs(root, tsComp, pfSrc, "power-case.lts");
+        rTs := host.compileCheckRun(root, tsComp, pfSrc, "power-case.lts");
         test.checkInt("pow-neg-fault ts status", 1, rTs.status);
         test.checkText("pow-neg-fault ts stdout", "before\n", rTs.stdout);
         test.check("pow-neg-fault ts msg", rTs.stderr.startsWithAt(0, "power-case.lts:2:") and rTs.stderr.contains("ArithmeticPanic: zero cannot be raised to a negative power\n"));
-        cPf := compilerTest.compileStdin(root, cComp, pfSrc, "power-case.lts");
+        cPf := host.compileStdin(root, cComp, pfSrc, "power-case.lts");
         test.checkInt("pow-neg-fault c compile", 0, cPf.status);
         if ccProbe.available {
-            rC := compilerTest.compileAndRunC(cPf.stdout, ccProbe.cc, "");
+            rC := host.compileAndRunC(cPf.stdout, ccProbe.cc, "");
             test.checkInt("pow-neg-fault c status", 1, rC.status);
             test.checkText("pow-neg-fault c stdout", "before\n", rC.stdout);
             test.check("pow-neg-fault c msg", rC.stderr.startsWithAt(0, "power-case.lts:2:") and rC.stderr.contains("ArithmeticPanic: zero cannot be raised to a negative power\n"));
         }
     }
     powEffSrc := "io := import \"core/io\"; f := fn(n: Int): Int { io.outputLine(n); n } io.outputLine(f(0) ** f(-1), f(9));";
-    rPowEff := compilerTest.compileCheckRunTs(root, tsComp, powEffSrc, "power-effects.lts");
+    rPowEff := host.compileCheckRun(root, tsComp, powEffSrc, "power-effects.lts");
     test.checkInt("pow-effects status", 1, rPowEff.status);
     test.checkText("pow-effects stdout", "0\n-1\n", rPowEff.stdout);
     test.check("pow-effects msg", rPowEff.stderr.endsWith("ArithmeticPanic: zero cannot be raised to a negative power\n"));
     powFnSrc := "io := import \"core/io\"; power := fn(base: Float, exponent: Int): Float { base ** exponent } value: Float = power(2, -3); io.outputLine(value, power(9, 0), power(4, -1));";
-    compilerTest.assertCompileRunTs(root, tsComp, "pow-fn", powFnSrc, "0.125 1 0.25\n");
+    host.assertCompileRun(root, tsComp, "pow-fn", powFnSrc, "0.125 1 0.25\n");
 
     /* Int64, SignedInt64, and Float64 normalize across admitted numeric annotations and contracts */
     checkParityAlias := fn(label: String, src: String, expectedOut: String): Unit {
-        rTs := compilerTest.compileCheckRunTs(root, tsComp, src, "alias.lts");
+        rTs := host.compileCheckRun(root, tsComp, src, "alias.lts");
         test.checkInt(label + " ts status: " + rTs.stderr, 0, rTs.status);
         test.checkText(label + " ts stdout", expectedOut, rTs.stdout);
         if ccProbe.available {
-            rC := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, src, "alias.lts", "");
+            rC := host.compileCheckRunC(root, cComp, ccProbe.cc, src, "alias.lts", "");
             test.checkInt(label + " c status: " + rC.stderr, 0, rC.status);
             test.checkText(label + " c stdout", expectedOut, rC.stdout);
         }
@@ -473,11 +471,11 @@ if not skipHeavy {
     "io := import \"core/io\"; var total: Float64 = 0.0; var n: Int64 = 0; loop n < 3 { total = total + 0.5; n = n + 1; } io.outputLine(total);"
     ];
     loop aliasBoth as src { checkTsAndCContract("alias-both", src, "", "", 0); }
-    compilerTest.assertCompileRunTs(root, tsComp, "alias-ts pair", "io := import \"core/io\"; p: (i: Int64, f: Float64) = (i = 2, f = 0.5); io.outputLine(p, p.i, p.f);", "(i=2, f=0.5) 2 0.5\n");
-    pairAliasTs := compilerTest.compileCheckRunTs(root, tsComp, "io := import \"core/io\"; Pair := alias (i: Int64, f: Float64); f := fn(p: Pair): Float { p.i * p.f } p: Pair = (i = 3, f = 0.5); io.outputLine(f(p));", "alias-pair.lts");
+    host.assertCompileRun(root, tsComp, "alias-ts pair", "io := import \"core/io\"; p: (i: Int64, f: Float64) = (i = 2, f = 0.5); io.outputLine(p, p.i, p.f);", "(i=2, f=0.5) 2 0.5\n");
+    pairAliasTs := host.compileCheckRun(root, tsComp, "io := import \"core/io\"; Pair := alias (i: Int64, f: Float64); f := fn(p: Pair): Float { p.i * p.f } p: Pair = (i = 3, f = 0.5); io.outputLine(f(p));", "alias-pair.lts");
     test.checkInt("alias-ts pair fn status: " + pairAliasTs.stderr, 0, pairAliasTs.status);
     test.checkText("alias-ts pair fn stdout", "1.5\n", pairAliasTs.stdout);
-    compilerTest.assertCompileRunTs(root, tsComp, "alias-ts list pushBack", "io := import \"core/io\"; mut xs: List<Int64> = [1, 2]; ys: List<Float64> = [0.5, 1.5]; mut xs.pushBack(3); io.outputLine(xs, ys, xs[1]);", "[1, 2, 3] [0.5, 1.5] 2\n");
+    host.assertCompileRun(root, tsComp, "alias-ts list pushBack", "io := import \"core/io\"; mut xs: List<Int64> = [1, 2]; ys: List<Float64> = [0.5, 1.5]; mut xs.pushBack(3); io.outputLine(xs, ys, xs[1]);", "[1, 2, 3] [0.5, 1.5] 2\n");
     aliasInvalid: List<String> = [
     "var x: Int64 = \"x\";",
     "var x: Float64 = false;",
@@ -498,28 +496,28 @@ if not skipHeavy {
     ];
     loop aliasDirectInvalid as tail {
         invSrc := "io := import \"core/io\"; io.outputLine(\"before\"); " + tail;
-        test.checkInt("alias-direct-bad ts reject", 2, compilerTest.compileStdin(root, tsComp, invSrc, "").status);
-        test.checkInt("alias-direct-bad c reject", 2, compilerTest.compileStdin(root, cComp, invSrc, "").status);
+        test.checkInt("alias-direct-bad ts reject", 2, host.compileStdin(root, tsComp, invSrc, "").status);
+        test.checkInt("alias-direct-bad c reject", 2, host.compileStdin(root, cComp, invSrc, "").status);
     }
     checkTsAndCContract("alias-fault", "io := import \"core/io\"; io.outputLine(\"before\");\r\nvar x: Int64 = 9223372036854775807; io.outputLine(x + 1);", "numeric-alias سلام.lts", "", 1);
     floatFaultSrc := "io := import \"core/io\"; io.outputLine(\"before\");\r\nvar x: Float64 = 1e308; io.outputLine(x * 2);";
-    ffTs := compilerTest.compileCheckRunTs(root, tsComp, floatFaultSrc, "ff.lts");
+    ffTs := host.compileCheckRun(root, tsComp, floatFaultSrc, "ff.lts");
     test.checkInt("alias float fault ts", 1, ffTs.status);
     if ccProbe.available {
-        ffC := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, floatFaultSrc, "ff.lts", "");
+        ffC := host.compileCheckRunC(root, cComp, ccProbe.cc, floatFaultSrc, "ff.lts", "");
         test.checkInt("alias float fault c", 1, ffC.status);
     }
     synAlias := "io := import \"core/io\"; i: Int64 = 2; f: Float64 = 0.5; d: Float64 = 1.5; io.outputLine(i, f, d);";
     synCanon := "io := import \"core/io\"; i: Int = 2; f: Float = 0.5; d: Float = 1.5; io.outputLine(i, f, d);";
-    aTs := compilerTest.compileStdin(root, tsComp, synAlias, "");
-    cTs2 := compilerTest.compileStdin(root, tsComp, synCanon, "");
+    aTs := host.compileStdin(root, tsComp, synAlias, "");
+    cTs2 := host.compileStdin(root, tsComp, synCanon, "");
     test.checkInt("alias-eq ts a", 0, aTs.status);
     test.checkText("alias-eq ts output", cTs2.stdout, aTs.stdout);
-    aC := compilerTest.compileStdin(root, cComp, synAlias, "");
-    cC2 := compilerTest.compileStdin(root, cComp, synCanon, "");
+    aC := host.compileStdin(root, cComp, synAlias, "");
+    cC2 := host.compileStdin(root, cComp, synCanon, "");
     test.checkInt("alias-eq c a", 0, aC.status);
     test.checkText("alias-eq c output", cC2.stdout, aC.stdout);
-    inRun := compilerTest.compileCheckRunTsWithInput(root, tsComp, "io := import \"core/io\"; i: Int64 = io.inputInt(\"int? \"); f: Float64 = io.inputFloat(\"float? \"); io.outputLine(i * f);", "", "3 0.5", emptyArgs());
+    inRun := host.compileCheckRunWithInput(root, tsComp, "io := import \"core/io\"; i: Int64 = io.inputInt(\"int? \"); f: Float64 = io.inputFloat(\"float? \"); io.outputLine(i * f);", "", "3 0.5", emptyArgs());
     test.checkInt("alias-stdin ts", 0, inRun.status);
     test.checkText("alias-stdin ts out", "int? float? 1.5\n", inRun.stdout);
 
@@ -546,7 +544,7 @@ if not skipHeavy {
     "io := import \"core/io\"; f: Float = if true{2}else{3} + 0.5; io.outputLine(f);",
     "io := import \"core/io\"; io.outputLine(if true{12}else{34}); x := if true {1}else {2} +3; io.outputLine(x);"
     ];
-    ctxTsPair := compilerTest.compileCheckRunTs(root, tsComp, "io := import \"core/io\"; p: (n: Float, m: Float64) = (n = 2, m = -3); io.outputLine(p);", "ctx-pair.lts");
+    ctxTsPair := host.compileCheckRun(root, tsComp, "io := import \"core/io\"; p: (n: Float, m: Float64) = (n = 2, m = -3); io.outputLine(p);", "ctx-pair.lts");
     test.checkInt("float-ctx-ts pair status: " + ctxTsPair.stderr, 0, ctxTsPair.status);
     test.checkText("float-ctx-ts pair out", "(n=2, m=-3)\n", ctxTsPair.stdout);
     ctxTsOnly: List<String> = [
@@ -590,7 +588,7 @@ if not skipHeavy {
         checkTsAndCContract("float-ctx-fault", "io := import \"core/io\"; io.outputLine(\"before\");\r\n" + tail, "float-context سلام.lts", "", 1);
     }
     deadTail := "io := import \"core/io\"; f := fn(): Float { return 2; 9007199254740993; } io.outputLine(f());";
-    compilerTest.assertCompileRunTs(root, tsComp, "float-ctx-dead-tail", deadTail, "2\n");
+    host.assertCompileRun(root, tsComp, "float-ctx-dead-tail", deadTail, "2\n");
 }
 
 test.done("floats-power-widths");

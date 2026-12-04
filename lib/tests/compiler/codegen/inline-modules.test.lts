@@ -97,54 +97,54 @@ libPath := path.join(wsDir, "lib_mod.lt");
 appPath := path.join(wsDir, "app.lts");
 
 libSrc := [
-    "OUTER_BIAS := 5;",
-    "outerHelper := fn(v: Int): Int { v + OUTER_BIAS };",
-    "/** Inline math namespace. */",
-    "pub math := module {",
-    "    secret := fn(x: Int): Int { outerHelper(x) * 2 };",
-    "    pub Vec1 := record { v: Int; };",
-    "    pub Vec1.scaled := fn(self: Self, k: Int): Int { self.v * k };",
-    "    pub Kind := enum { Small; Large; };",
-    "    /** Computes transformed value. */",
-    "    pub eval := fn(p: Vec1): Int { secret(p.v) };",
-    "    pub inner := module {",
-    "        pub FACTOR := 3;",
-    "        /** Nested triple helper. */",
-    "        pub triple := fn(x: Int): Int { x * FACTOR + OUTER_BIAS };",
-    "    };",
-    "};",
-    ""
+"OUTER_BIAS := 5;",
+"outerHelper := fn(v: Int): Int { v + OUTER_BIAS };",
+"/** Inline math namespace. */",
+"pub math := module {",
+"    secret := fn(x: Int): Int { outerHelper(x) * 2 };",
+"    pub Vec1 := record { v: Int; };",
+"    pub Vec1.scaled := fn(self: Self, k: Int): Int { self.v * k };",
+"    pub Kind := enum { Small; Large; };",
+"    /** Computes transformed value. */",
+"    pub eval := fn(p: Vec1): Int { secret(p.v) };",
+"    pub inner := module {",
+"        pub FACTOR := 3;",
+"        /** Nested triple helper. */",
+"        pub triple := fn(x: Int): Int { x * FACTOR + OUTER_BIAS };",
+"    };",
+"};",
+""
 ].join("\n");
 
 appSrc := [
-    "io := import \"core/io\";",
-    "lib := import \"./lib_mod\";",
-    "{ math } := import \"./lib_mod\";",
-    "inSub := alias lib.math.inner;",
-    "/* Forward reference to inline module declared below */",
-    "fVal := localNs.compute(4);",
-    "/** Local inline namespace. */",
-    "localNs := module {",
-    "    privOffset := 7;",
-    "    pub compute := fn(x: Int): Int {",
-    "        p: math.Vec1 = math.Vec1 { v = x + privOffset };",
-    "        math.eval(p) + p.scaled(2)",
-    "    };",
-    "};",
-    "/* Block-local inline module inside a function (reads top-level comptime, never runtime locals) */",
-    "runLocal := fn(n: Int): Int {",
-    "    blkNs := module {",
-    "        pub bump := fn(v: Int): Int { v + inSub.FACTOR };",
-    "    };",
-    "    blkNs.bump(n)",
-    "};",
-    "/* Contextual keyword compatibility: user variable named `module` stays valid! */",
-    "module := 2;",
-    "k := lib.math.Kind.Large;",
-    "kVal := match k { .Small { 1 } .Large { 9 } };",
-    "ans := fVal + lib.math.inner.triple(3) + inSub.triple(1) + runLocal(10) + kVal + module;",
-    "io.outputLine(ans.toText());",
-    ""
+"io := import \"core/io\";",
+"lib := import \"./lib_mod\";",
+"{ math } := import \"./lib_mod\";",
+"inSub := alias lib.math.inner;",
+"/* Forward reference to inline module declared below */",
+"fVal := localNs.compute(4);",
+"/** Local inline namespace. */",
+"localNs := module {",
+"    privOffset := 7;",
+"    pub compute := fn(x: Int): Int {",
+"        p: math.Vec1 = math.Vec1 { v = x + privOffset };",
+"        math.eval(p) + p.scaled(2)",
+"    };",
+"};",
+"/* Block-local inline module inside a function (reads top-level comptime, never runtime locals) */",
+"runLocal := fn(n: Int): Int {",
+"    blkNs := module {",
+"        pub bump := fn(v: Int): Int { v + inSub.FACTOR };",
+"    };",
+"    blkNs.bump(n)",
+"};",
+"/* Contextual keyword compatibility: user variable named `module` stays valid! */",
+"module := 2;",
+"k := lib.math.Kind.Large;",
+"kVal := match k { .Small { 1 } .Large { 9 } };",
+"ans := fVal + lib.math.inner.triple(3) + inSub.triple(1) + runLocal(10) + kVal + module;",
+"io.outputLine(ans.toText());",
+""
 ].join("\n");
 
 test.check("write lib_mod.lt", fs.writeText(libPath, libSrc).ok);
@@ -182,17 +182,17 @@ test.check("Layer-2 invalidation: pub edit inside nested inline module changes i
 /* Compile-time rejections */
 rejPath := path.join(wsDir, "reject_m2.lts");
 expectReject("private member of inline module is inaccessible", rejPath,
-    "ns := module { secret := 42; pub ok := 1; };\nx := ns.secret;\n", "no exported member secret");
+"ns := module { secret := 42; pub ok := 1; };\nx := ns.secret;\n", "no exported member secret");
 expectReject("executable statement inside inline module rejected", rejPath,
-    "var g := 0;\nns := module { g = 5; };\n", "only allows declarations");
+"var g := 0;\nns := module { g = 5; };\n", "only allows declarations");
 expectReject("var inline module rejected", rejPath,
-    "var ns := module { pub x := 1; };\n", "must be immutable");
+"var ns := module { pub x := 1; };\n", "must be immutable");
 expectReject("mut inline module rejected", rejPath,
-    "mut ns := module { pub x := 1; };\n", "must be immutable");
+"mut ns := module { pub x := 1; };\n", "must be immutable");
 expectReject("runtime param capture inside block-local inline module rejected", rejPath,
-    "f := fn(paramX: Int): Int {\n    ns := module { pub bad := fn(): Int { paramX + 1 }; };\n    ns.bad()\n};\n", "cannot capture runtime local");
+"f := fn(paramX: Int): Int {\n    ns := module { pub bad := fn(): Int { paramX + 1 }; };\n    ns.bad()\n};\n", "cannot capture runtime local");
 expectReject("sibling runtime local capture inside block-local inline module rejected", rejPath,
-    "f := fn(): Int {\n    localY := 10;\n    ns := module { pub bad := fn(): Int { localY + 1 }; };\n    ns.bad()\n};\n", "cannot capture runtime local");
+"f := fn(): Int {\n    localY := 10;\n    ns := module { pub bad := fn(): Int { localY + 1 }; };\n    ns.bad()\n};\n", "cannot capture runtime local");
 
 /* LSP tests: hover on inline module, go-to-def on nested member, completions on `lib.math.` and `lib.math.inner.` */
 var mut lspSess := check.newCheckSession(root);

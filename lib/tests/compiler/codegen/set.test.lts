@@ -1,19 +1,17 @@
 /* Set<T>: typed value sets, type/set intrinsics, iteration, value semantics, enum elements, and diagnostics. */
 
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
@@ -46,7 +44,7 @@ basicSetSrc :=
 
 basicExpected :=
 "2\ntrue\nfalse\n{lite, fast}\nlite\nfast\n[lite, fast]\ntrue\nfalse\n1\n0\ntrue false {Flag.Read, Flag.Exec}\n";
-compilerTest.assertCompileRunTs(root, tsComp, "basic set operations TS", basicSetSrc, basicExpected);
+host.assertCompileRun(root, tsComp, "basic set operations TS", basicSetSrc, basicExpected);
 
 /* 2. Value-copy semantics, functions, block expressions, mut inference, and Set inside Map */
 valueSemSrc :=
@@ -76,7 +74,7 @@ valueSemSrc :=
 "groups[\"evens\"] = copy;\n" +
 "io.outputLine(groups[\"evens\"].has(20));\n";
 
-compilerTest.assertCompileRunTs(root, tsComp, "value semantics and nested set TS", valueSemSrc, "30 50\n3\ntrue\n");
+host.assertCompileRun(root, tsComp, "value semantics and nested set TS", valueSemSrc, "30 50\n3\ntrue\n");
 
 /* 3. Compile-time rejections */
 badSrc: List<String> = [
@@ -99,12 +97,12 @@ badErr: List<String> = [
 ];
 var bi := 0;
 loop bi < 7 {
-    compilerTest.assertCompileErrorContains(root, tsComp, "bad set " + badSrc[bi], badSrc[bi], badErr[bi]);
+    host.assertCompileErrorContains(root, tsComp, "bad set " + badSrc[bi], badSrc[bi], badErr[bi]);
     bi = bi + 1;
 }
 
 /* 4. C backend compiles Set values cleanly */
-cSetRes := compilerTest.compileStdin(root, cComp,
+cSetRes := host.compileStdin(root, cComp,
 "mut s: Set<String>;\nmut s.add(\"a\");\n", "");
 test.checkInt("set C compiles: " + cSetRes.stderr, 0, cSetRes.status);
 

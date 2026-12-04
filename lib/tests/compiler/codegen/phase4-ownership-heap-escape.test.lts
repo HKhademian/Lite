@@ -2,28 +2,26 @@
    Tier 2 VM slab heap (lt_heap), const * + restrict borrowing, Move-on-Last-Use,
    Scope Data Stack escape promotion, stack closures, and ASan+UBSan+LITE_CHECK_LEAKS=1 parity. */
 
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
+host := import "lite/test-host";
 fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
-project := import "../../../tools/src/internal/project";
 test := import "core/test";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-builtTs := compilerBuild.buildCompiler(root, "ts");
+builtTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + builtTs.error, builtTs.ok);
-builtC := compilerBuild.buildCompiler(root, "c");
+builtC := host.buildCompiler(root, "c");
 test.check("build C compiler: " + builtC.error, builtC.ok);
 tsComp := builtTs.path;
 cComp := builtC.path;
 
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 
 /* 1. Compile-time exclusivity checks (TS + C11 reject aliasing with mut). */
 mutMutSrc := [
@@ -32,9 +30,9 @@ mutMutSrc := [
 "mut xs: List<Int> = [10];",
 "io.outputLine(bump(mut xs, mut xs));"
 ].join("\n");
-tsMutMut := compilerTest.compileStdin(root, tsComp, mutMutSrc, "--target=ts");
+tsMutMut := host.compileStdin(root, tsComp, mutMutSrc, "--target=ts");
 test.check("TS rejects mut+mut aliasing", tsMutMut.status =!= 0);
-cMutMut := compilerTest.compileStdin(root, cComp, mutMutSrc, "");
+cMutMut := host.compileStdin(root, cComp, mutMutSrc, "");
 test.check("C rejects mut+mut aliasing", cMutMut.status =!= 0);
 
 roMutSrc := [
@@ -43,9 +41,9 @@ roMutSrc := [
 "mut xs: List<Int> = [10, 20];",
 "io.outputLine(bump2(xs, mut xs));"
 ].join("\n");
-tsRoMut := compilerTest.compileStdin(root, tsComp, roMutSrc, "--target=ts");
+tsRoMut := host.compileStdin(root, tsComp, roMutSrc, "--target=ts");
 test.check("TS rejects ro+mut aliasing", tsRoMut.status =!= 0);
-cRoMut := compilerTest.compileStdin(root, cComp, roMutSrc, "");
+cRoMut := host.compileStdin(root, cComp, roMutSrc, "");
 test.check("C rejects ro+mut aliasing", cRoMut.status =!= 0);
 
 /* 2. Feature + leak + stress program compiled cleanly under TS, VM lt_heap, and ASan+UBSan+LITE_CHECK_LEAKS=1. */
@@ -205,10 +203,10 @@ featureSrc := [
 ");"
 ].join("\n");
 
-tsFeat := compilerTest.compileCheckRunTs(root, tsComp, featureSrc, "");
+tsFeat := host.compileCheckRun(root, tsComp, featureSrc, "");
 test.checkInt("ts feature run status: " + tsFeat.stderr, 0, tsFeat.status);
 
-cFeatComp := compilerTest.compileStdin(root, cComp, featureSrc, "");
+cFeatComp := host.compileStdin(root, cComp, featureSrc, "");
 test.checkInt("c feature compile status: " + cFeatComp.stderr, 0, cFeatComp.status);
 cOut := cFeatComp.stdout;
 
@@ -277,7 +275,7 @@ if ccInfo.available {
     "};",
     "runSurf(\"P4_\");"
     ].join("\n");
-    surfC := compilerTest.compileStdin(root, cComp, surfSrc, "");
+    surfC := host.compileStdin(root, cComp, surfSrc, "");
     test.checkInt("surf c compile: " + surfC.stderr, 0, surfC.status);
     test.check("surf stack closure emitted", surfC.stdout.contains("&((lt_env_") and surfC.stdout.contains(".hdr = { NULL,"));
 
@@ -308,7 +306,7 @@ if ccInfo.available {
 
     /* 4. Batch site-docs C11 compile & --discover run under VM lt_heap + ASan+UBSan + LITE_CHECK_LEAKS=1 */
     docsEntry := path.join(root, "tools/src/site-docs.lts");
-    docsC := compilerTest.compileFile(cComp, root, [docsEntry]);
+    docsC := host.compileFile(cComp, root, [docsEntry]);
     test.checkInt("site-docs c compile: " + docsC.stderr, 0, docsC.status);
     docsCFile := path.join(tmpDir, "site_docs.c");
     docsBinVm := path.join(tmpDir, "site_docs_vm");

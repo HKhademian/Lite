@@ -1,19 +1,17 @@
 /* Value enums: plain and backing-typed nominal enums, contextual .Case, .value, and exhaustive match. */
 
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
@@ -49,7 +47,7 @@ basicEnumsSrc :=
 "f: Flag = .On;\n" +
 "inf: Inferred = .B;\n" +
 "io.outputLine(p, s, s.value, e1.value, e2.value, o.value, o2.value, f.value, inf.value);\n";
-compilerTest.assertCompileRunTs(root, tsComp, "basic value enums TS", basicEnumsSrc,
+host.assertCompileRun(root, tsComp, "basic value enums TS", basicEnumsSrc,
 "Plain.Green Status.Busy 2.2 -1 11 > (a)[0] true 11\n");
 
 /* 2. Contextual .Case in bindings, reassignments, calls, returns, ==/=!==, if/match, and exhaustive match */
@@ -79,7 +77,7 @@ contextMatchSrc :=
 "io.outputLine(cur, label(cur), cur.value);\n" +
 "cur = nextStatus(.Busy);\n" +
 "io.outputLine(cur, label(cur), cur.value);\n";
-compilerTest.assertCompileRunTs(root, tsComp, "contextual .Case and exhaustive match TS", contextMatchSrc,
+host.assertCompileRun(root, tsComp, "contextual .Case and exhaustive match TS", contextMatchSrc,
 "true true active 1.1\nStatus.Busy active 2.2\nStatus.Stopped done 3.3\n");
 
 /* 3. Constant enum match folding, zero-initialization, inner-block enum, and composite containers */
@@ -100,10 +98,10 @@ combinedSrc :=
 "    match v { .Alpha { 1 } .Beta { 2 } }\n" +
 "};\n" +
 "io.outputLine(folded, defDir, defDir.value, steps[1].dir, innerRes);\n";
-combinedTs := compilerTest.compileStdin(root, tsComp, combinedSrc, "");
+combinedTs := host.compileStdin(root, tsComp, combinedSrc, "");
 test.checkInt("combined enum TS compile", 0, combinedTs.status);
 test.check("constant enum match folds dead arms", not combinedTs.stdout.contains("\"ew\""));
-compilerTest.assertCompileRunTs(root, tsComp, "combined enum TS run", combinedSrc,
+host.assertCompileRun(root, tsComp, "combined enum TS run", combinedSrc,
 "s Dir.North 0 Dir.West 2\n");
 
 /* 4. Rejections: malformed declarations, nominal distinctness, missing cases, C backend */
@@ -145,11 +143,11 @@ badErr: List<String> = [
 ];
 var bi := 0;
 loop bi < 16 {
-    compilerTest.assertCompileErrorContains(root, tsComp, "bad enum " + badSrc[bi], badSrc[bi], badErr[bi]);
+    host.assertCompileErrorContains(root, tsComp, "bad enum " + badSrc[bi], badSrc[bi], badErr[bi]);
     bi = bi + 1;
 }
 
-cEnumRes := compilerTest.compileStdin(root, cComp, "E := enum { A; B; }; x := E.A;\n", "");
+cEnumRes := host.compileStdin(root, cComp, "E := enum { A; B; }; x := E.A;\n", "");
 test.checkInt("enum C backend compile: " + cEnumRes.stderr, 0, cEnumRes.status);
 
 /* 5. Enum.from(value: T): Option<Self> (all backing types, first-declared duplicate match, comptime, constant folding, & rejections) */
@@ -174,19 +172,19 @@ enumFromSrc :=
 "foldedHit := Code.from(-5);\n" +
 "foldedMiss := Code.from(99);\n" +
 "io.outputLine(foldedHit, foldedMiss, dynCode(20), dynCode(1), dynScale(0.5), dynScale(2.0), dynFlag(false), dynOp(\"(a)[0]\"), dynOp(\"+\"), dynOp(\"none\"), dynInf(11), dynInf(99), ctResult);\n";
-compilerTest.assertCompileRunTs(root, tsComp, "Enum.from TS", enumFromSrc,
+host.assertCompileRun(root, tsComp, "Enum.from TS", enumFromSrc,
 "Option<Code>.Some(Code.Neg) Option<Code>.None Option<Code>.Some(Code.Ok) Option<Code>.None Option<Scale>.Some(Scale.Half) Option<Scale>.None Option<Flag>.Some(Flag.Off) Option<Op>.Some(Op.Pair) Option<Op>.Some(Op.Add) Option<Op>.None Option<Inferred>.Some(Inferred.B) Option<Inferred>.None 20:(a)[0]:none\n");
-cFromUnit := compilerTest.compileCheckRunC(root, cComp, compilerTest.probeCc().cc, enumFromSrc, "", "");
+cFromUnit := host.compileCheckRunC(root, cComp, host.probeCc().cc, enumFromSrc, "", "");
 test.checkInt("Enum.from C compile/run: " + cFromUnit.stderr, 0, cFromUnit.status);
 test.checkText("Enum.from C stdout",
 "Option<Code>.Some(Code.Neg) Option<Code>.None Option<Code>.Some(Code.Ok) Option<Code>.None Option<Scale>.Some(Scale.Half) Option<Scale>.None Option<Flag>.Some(Flag.Off) Option<Op>.Some(Op.Pair) Option<Op>.Some(Op.Add) Option<Op>.None Option<Inferred>.Some(Inferred.B) Option<Inferred>.None 20:(a)[0]:none\n",
 cFromUnit.stdout);
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject Enum.from redeclaration on value enum",
+host.assertCompileErrorContains(root, tsComp, "reject Enum.from redeclaration on value enum",
 "E := enum : Int { A = 1; }; E.from := fn(v: Int): Int { v };", "collides with enum backing built-in from");
-compilerTest.assertCompileErrorContains(root, tsComp, "reject Enum.from on plain enum",
+host.assertCompileErrorContains(root, tsComp, "reject Enum.from on plain enum",
 "E := enum { A; B; }; x := E.from(0);", "enum E has no case from");
-compilerTest.assertCompileErrorContains(root, tsComp, "reject Enum.from wrong arg type",
+host.assertCompileErrorContains(root, tsComp, "reject Enum.from wrong arg type",
 "E := enum : String { A = \"a\"; }; x := E.from(1);", "expected String, got Int");
 
 test.done("value-enums");

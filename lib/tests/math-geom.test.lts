@@ -4,22 +4,17 @@ fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
-compilerBuild := import "../../tools/src/internal/compiler-build";
-compilerTest := import "../../tools/src/internal/compiler-test";
-project := import "../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
-test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
-tsComp := selTs.path;
 cComp := selC.path;
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 
 tmpRes := fs.makeTempDir("lite-math-geom-test-");
 test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
@@ -203,28 +198,14 @@ expectedOut :=
 "geom true\n";
 
 emptyEnv: List<String> = [];
-tsCompRes := compilerTest.compileStdin(root, tsComp, functionalSrc, "");
-test.checkInt("TS compile status: " + tsCompRes.stderr, 0, tsCompRes.status);
-tsOutFile := path.join(tmpDir, "functional.ts");
-test.check("write functional.ts", fs.writeText(tsOutFile, tsCompRes.stdout).ok);
-tsRunner := path.join(tmpDir, "runner.ts");
-tsRunnerCode :=
-"import { writeSync } from 'node:fs';\n" +
-"import { main } from './functional.ts';\n" +
-"const out = main((t: string): void => { writeSync(1, t); });\n" +
-"if (typeof out === 'string' && out.length > 0) writeSync(1, out);\n";
-test.check("write runner.ts", fs.writeText(tsRunner, tsRunnerCode).ok);
-tsRun := proc.run(project.nodeExecPath(), [tsRunner], root, emptyEnv, true, "");
-test.checkInt("TS run status: " + tsRun.stderr, 0, tsRun.status);
-test.checkText("TS functional output", expectedOut, tsRun.stdout);
 
 if ccInfo.available {
-    cCompRes := compilerTest.compileStdin(root, cComp, functionalSrc, "");
+    cCompRes := host.compileStdin(root, cComp, functionalSrc, "");
     test.checkInt("C11 compile status: " + cCompRes.stderr, 0, cCompRes.status);
     cFile := path.join(tmpDir, "functional.c");
     cBin := path.join(tmpDir, "functional");
     test.check("write functional.c", fs.writeText(cFile, cCompRes.stdout).ok);
-    ccRes := proc.run(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cFile, "-o", cBin, "-lm"], tmpDir, emptyEnv, true, "");
+    ccRes := proc.run(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", cFile, "-o", cBin], tmpDir, emptyEnv, true, "");
     test.checkInt("C11 cc status: " + ccRes.stderr, 0, ccRes.status);
     cRun := proc.run(cBin, [], root, emptyEnv, true, "");
     test.checkInt("C11 run status: " + cRun.stderr, 0, cRun.status);
@@ -244,26 +225,23 @@ if ccInfo.available {
 rejectVecString :=
 "vec := import \"math/vector\";\n" +
 "v: vec.Vec<String, 2>;\n";
-compilerTest.assertCompileErrorContains(root, tsComp, "reject Vec<String, 2> ts", rejectVecString, "does not satisfy constraint");
 if ccInfo.available {
-    compilerTest.assertCompileErrorContains(root, cComp, "reject Vec<String, 2> c", rejectVecString, "does not satisfy constraint");
+    host.assertCompileErrorContains(root, cComp, "reject Vec<String, 2> c", rejectVecString, "does not satisfy constraint");
 }
 
 rejectAbsString :=
 "math := import \"math/scalar\";\n" +
 "_ := math.abs(\"a\");\n";
-compilerTest.assertCompileErrorContains(root, tsComp, "reject abs<String> ts", rejectAbsString, "does not satisfy constraint");
 if ccInfo.available {
-    compilerTest.assertCompileErrorContains(root, cComp, "reject abs<String> c", rejectAbsString, "does not satisfy constraint");
+    host.assertCompileErrorContains(root, cComp, "reject abs<String> c", rejectAbsString, "does not satisfy constraint");
 }
 
 rejectVec2Z :=
 "vec := import \"math/vector\";\n" +
 "v := vec.Vec2.of(1.0, 2.0);\n" +
 "_ := v.z();\n";
-compilerTest.assertCompileErrorContains(root, tsComp, "reject Vec2.z ts", rejectVec2Z, "has no field or operation z");
 if ccInfo.available {
-    compilerTest.assertCompileErrorContains(root, cComp, "reject Vec2.z c", rejectVec2Z, "has no field or operation z");
+    host.assertCompileErrorContains(root, cComp, "reject Vec2.z c", rejectVec2Z, "has no field or operation z");
 }
 
 rejectSphereArea :=
@@ -271,7 +249,6 @@ rejectSphereArea :=
 "geom := import \"math/geom\";\n" +
 "s := geom.Sphere.create(vec.FVec3.ZERO, 1.0);\n" +
 "_ := s.area();\n";
-compilerTest.assertCompileErrorContains(root, tsComp, "reject Sphere.area ts", rejectSphereArea, "has no field or operation area");
 if ccInfo.available {
-    compilerTest.assertCompileErrorContains(root, cComp, "reject Sphere.area c", rejectSphereArea, "has no field or operation area");
+    host.assertCompileErrorContains(root, cComp, "reject Sphere.area c", rejectSphereArea, "has no field or operation area");
 }

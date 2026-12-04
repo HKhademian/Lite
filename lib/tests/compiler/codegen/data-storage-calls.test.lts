@@ -4,29 +4,27 @@ fs := import "core/file";
 path := import "core/path";
 test := import "core/test";
 text := import "type/string";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
 
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 
 assertRejectsAny := fn(label: String, cases: List<(bad: String, m1: String, m2: String)>): Unit {
     loop cases as item {
-        res := compilerTest.compileStdin(root, tsComp, item.bad, "");
+        res := host.compileStdin(root, tsComp, item.bad, "");
         test.checkInt(label + " status (" + item.bad + ")", 2, res.status);
         ok := res.stderr.contains(item.m1) and (item.m2 == "" or res.stderr.contains(item.m2));
         test.check(label + " msg (" + item.bad + ") got: " + res.stderr, ok);
@@ -54,7 +52,7 @@ tupleSrc := [
 "p := (__proto__ = 7);",
 "io.outputLine(p.__proto__, p);"
 ].join("\n");
-compilerTest.assertCompileRunTs(
+host.assertCompileRun(
 root,
 tsComp,
 "tuple-shapes",
@@ -86,7 +84,7 @@ arraySrc := [
 "loop inferred as item { total = total + item; }",
 "io.outputLine(inferred[0], inferred.2, sum(explicit), aliased, zeroed, emptyArr, emptyZero, total);"
 ].join("\n");
-compilerTest.assertCompileRunTs(root, tsComp, "fixed-arrays", arraySrc, "10 30 9 [1, 2] [0, 0, 0] [] [] 60\n");
+host.assertCompileRun(root, tsComp, "fixed-arrays", arraySrc, "10 30 9 [1, 2] [0, 0, 0] [] [] 60\n");
 arrayRej: List<(bad: String, m1: String, m2: String)> = [
 (bad = "f := fn(): List<Int> { [1, 2] }", m1 = "cannot return [Int; 2] from function f returning List<Int>", m2 = ""),
 (bad = "x: [Int; 3] = [1, 2];", m1 = "cannot initialize [Int; 3] with [Int; 2]", m2 = ""),
@@ -119,14 +117,14 @@ mutListSrc := [
 "item := mut tuples.popBack();",
 "io.outputLine(item.name, item.n, tuples);"
 ].join("\n");
-compilerTest.assertCompileRunTs(root, tsComp, "mut-lists", mutListSrc, "0 3 9 [1, 2]\n[z] [a]\nUnit Unit []\na 1 []\n");
+host.assertCompileRun(root, tsComp, "mut-lists", mutListSrc, "0 3 9 [1, 2]\n[z] [a]\nUnit Unit []\na 1 []\n");
 emptyOps: List<(call: String, msg: String)> = [
 (call = "popFront", msg = "pop_front"),
 (call = "popBack", msg = "pop_back")
 ];
 loop emptyOps as op {
     pSrc := "io := import \"core/io\";\nmut empty: List<Unit> = [];\nio.outputLine(mut empty." + op.call + "());";
-    pRun := compilerTest.compileCheckRunTs(root, tsComp, pSrc, "");
+    pRun := host.compileCheckRun(root, tsComp, pSrc, "");
     test.checkInt("mut-lists empty " + op.call + " status", 1, pRun.status);
     test.check("mut-lists empty " + op.call + " panic: " + pRun.stderr, pRun.stderr.contains("BoundPanic") and pRun.stderr.contains(op.msg + " on an empty list"));
 }
@@ -157,7 +155,7 @@ storageSrc := [
 "if n == 0 { c = 10; } else { c = 20; }",
 "io.outputLine(n, f, s, fl, z0.0, z0.1, z1, r, c);"
 ].join("\n");
-compilerTest.assertCompileRunTs(root, tsComp, "storage-updates", storageSrc, "0 2 ab 3.5 0  [0, 0] 42 10\n");
+host.assertCompileRun(root, tsComp, "storage-updates", storageSrc, "0 2 ab 3.5 0  [0, 0] 42 10\n");
 storageRej: List<(bad: String, m1: String, m2: String)> = [
 (bad = "io := import \"core/io\"; a: Int = ?; io.outputLine(a);", m1 = "cannot read uninitialized local a", m2 = ""),
 (bad = "a: Int = ?; a = 1; a = 2;", m1 = "cannot assign to immutable local a", m2 = ""),
@@ -188,7 +186,7 @@ callRoutingSrc := [
 "length := fn(text: String): Int { 4 };",
 "io.outputLine(r1, r2, r3, r4, sumDown(4, 0), length(text = \"abcd\"));"
 ].join("\n");
-compilerTest.assertCompileRunTs(root, tsComp, "call-routing", callRoutingSrc, "skip\nkeep 1\ntail 3\nover\n7 done\n123 123 123 526 10 4\n");
+host.assertCompileRun(root, tsComp, "call-routing", callRoutingSrc, "skip\nkeep 1\ntail 3\nover\n7 done\n123 123 123 526 10 4\n");
 
 tmpCallDir := fs.makeTempDir("lite-call-routing-");
 test.check("call-routing makeTempDir", tmpCallDir.ok);
@@ -199,7 +197,7 @@ appCallSrc := "io := import \"core/io\"; m := import \"./mod.lts\"; b := 2; io.o
 _wCallApp := fs.writeText(appCallPath, appCallSrc);
 realCallApp := fs.realPath(appCallPath);
 test.check("call-routing realPath", realCallApp.ok);
-compilerTest.assertCompileRunTsNamed(root, tsComp, "call-routing mod", appCallSrc, realCallApp.path, "123\n");
+host.assertCompileRunNamed(root, tsComp, "call-routing mod", appCallSrc, realCallApp.path, "123\n");
 _rmCall := fs.remove(callDir);
 
 callRej: List<(bad: String, m1: String, m2: String)> = [
@@ -232,17 +230,17 @@ outSrc := [
 "out2 := 9;",
 "io.outputLine(laterOut(), f());"
 ].join("\n");
-outComp := compilerTest.compileStdin(root, tsComp, outSrc, "");
+outComp := host.compileStdin(root, tsComp, outSrc, "");
 test.checkInt("out-hygiene compile", 0, outComp.status);
 test.check("out-hygiene const lite_out", outComp.stdout.contains("const lite_out = \"ok\";"));
 test.check("out-hygiene let lite_out$2", outComp.stdout.contains("let lite_out$2 = "));
 test.check("out-hygiene return lite$out", outComp.stdout.contains("return lite$out.join(\"\");"));
-outRun := compilerTest.checkAndRunTs(root, outComp.stdout);
+outRun := host.checkAndRunC(root, outComp.stdout);
 test.checkInt("out-hygiene run status", 0, outRun.status);
 test.checkText("out-hygiene run stdout", "ok\nab\n7 9\n", outRun.stdout);
 
 deferredOutSrc := "io := import \"core/io\";\nreadOut := fn(): Int { out };\nout := 17;\nio.outputLine(readOut());";
-compilerTest.assertCompileRunTs(root, tsComp, "out-hygiene deferred", deferredOutSrc, "17\n");
+host.assertCompileRun(root, tsComp, "out-hygiene deferred", deferredOutSrc, "17\n");
 
 tmpOutDir := fs.makeTempDir("lite-out-hygiene-");
 test.check("out-hygiene makeTempDir", tmpOutDir.ok);
@@ -253,7 +251,7 @@ appOutSrc := "io := import \"core/io\"; m := import \"./mod.lts\"; out := \"root
 _wOutApp := fs.writeText(appOutPath, appOutSrc);
 realOutApp := fs.realPath(appOutPath);
 test.check("out-hygiene realPath", realOutApp.ok);
-compilerTest.assertCompileRunTsNamed(root, tsComp, "out-hygiene mod", appOutSrc, realOutApp.path, "9 mod-out root-out\n");
+host.assertCompileRunNamed(root, tsComp, "out-hygiene mod", appOutSrc, realOutApp.path, "9 mod-out root-out\n");
 _rmOut := fs.remove(outDir);
 
 /* tuple destructuring supports empty (), grouped (x), var (x), singleton (x,), nested shadowing, value blocks, and rejections */
@@ -272,7 +270,7 @@ destrSrc := [
 "v := do { () := bump(); (p) := 3; var (q) := 4; q += 1; (r, s) := (q, p * 2); r + s };",
 "io.outputLine(ticks, x, y, z, v);"
 ].join("\n");
-compilerTest.assertCompileRunTs(root, tsComp, "tuple-destructuring", destrSrc, "2\n2 42 15 99 11\n");
+host.assertCompileRun(root, tsComp, "tuple-destructuring", destrSrc, "2\n2 42 15 99 11\n");
 destrRej: List<(bad: String, m1: String, m2: String)> = [
 (bad = "() := 42;", m1 = "tuple destructuring requires Unit for (), got Int", m2 = ""),
 (bad = "() := (1, 2);", m1 = "tuple destructuring expected 0 fields, got 2", m2 = ""),
@@ -308,7 +306,7 @@ namedArrDestrSrc := [
 "};",
 "io.outputLine(left, right, l, r, fruit, head, m, last, a0, a1, readForward(), innerArr);"
 ].join("\n");
-compilerTest.assertCompileRunTs(root, tsComp, "named-tuple-and-array-destructuring", namedArrDestrSrc, "10 20 10 20 30 1 m true 100 200 10 31\n");
+host.assertCompileRun(root, tsComp, "named-tuple-and-array-destructuring", namedArrDestrSrc, "10 20 10 20 30 1 m true 100 200 10 31\n");
 namedArrDestrRej: List<(bad: String, m1: String, m2: String)> = [
 (bad = "(= a) := (b = 1);", m1 = "tuple has no field a", m2 = ""),
 (bad = "(x = a, = a) := (a = 1, b = 2);", m1 = "duplicate selection of tuple field a", m2 = ""),
@@ -323,7 +321,7 @@ namedArrDestrRej: List<(bad: String, m1: String, m2: String)> = [
 (bad = "[= a] := [1];", m1 = "array destructuring does not support = selector", m2 = "")
 ];
 assertRejectsAny("named-tuple-and-array-destructuring", namedArrDestrRej);
-arrDestrCRes := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; [a, b] := [1, 2]; io.outputLine(a, b);\n", "c_arr_destr.lts");
+arrDestrCRes := host.compileStdin(root, cComp, "io := import \"core/io\"; [a, b] := [1, 2]; io.outputLine(a, b);\n", "c_arr_destr.lts");
 test.checkInt("C arr destructuring compiles: " + arrDestrCRes.stderr, 0, arrDestrCRes.status);
 
 /* scope-local counters avoid source-offset churn in functions, destructuring, loops, and C shadows */
@@ -344,8 +342,8 @@ workBody := [
 "io.outputLine(work(\"0\"));"
 ].join("\n");
 shiftedHeader := "/* extra top comment line 1\n   extra top comment line 2\n   extra top comment line 3 */\nunusedBanner := \"header\";\n\n";
-baseComp := compilerTest.compileStdin(root, tsComp, workBody, "");
-shiftedComp := compilerTest.compileStdin(root, tsComp, shiftedHeader + workBody, "");
+baseComp := host.compileStdin(root, tsComp, workBody, "");
+shiftedComp := host.compileStdin(root, tsComp, shiftedHeader + workBody, "");
 test.checkInt("counters base compile", 0, baseComp.status);
 test.checkInt("counters shifted compile", 0, shiftedComp.status);
 extractWork := fn(srcText: String): String {
@@ -365,20 +363,20 @@ legacyTokens: List<String> = ["lt_local_", "lite$tuple_", "lite$item_", "lite$ar
 loop legacyTokens as tok {
     test.check("counters omits legacy " + tok, not baseComp.stdout.contains(tok));
 }
-workRun := compilerTest.checkAndRunTs(root, baseComp.stdout);
+workRun := host.checkAndRunC(root, baseComp.stdout);
 test.checkInt("counters work run status", 0, workRun.status);
 test.checkText("counters work run stdout", "0:3:1-2..:ab\n", workRun.stdout);
 
 cShadowBase := "io := import \"core/io\";\n{ x := \"one\"; { x := \"two\"; io.outputLine(x); } io.outputLine(x); }\n";
-cBase := compilerTest.compileStdin(root, cComp, cShadowBase, "");
-cShifted := compilerTest.compileStdin(root, cComp, "/* shift */\n/* shift */\n" + cShadowBase, "");
+cBase := host.compileStdin(root, cComp, cShadowBase, "");
+cShifted := host.compileStdin(root, cComp, "/* shift */\n/* shift */\n" + cShadowBase, "");
 test.checkInt("counters c base compile", 0, cBase.status);
 test.checkInt("counters c shifted compile", 0, cShifted.status);
 test.checkText("counters c offset-invariant", cBase.stdout, cShifted.stdout);
 test.check("counters c lite_x", cBase.stdout.contains("lt_str lite_x ="));
 test.check("counters c lt_s2_x", cBase.stdout.contains("lt_str lt_s2_x ="));
 if ccProbe.available {
-    cShadowRun := compilerTest.compileAndRunC(cBase.stdout, ccProbe.cc, "");
+    cShadowRun := host.compileAndRunC(cBase.stdout, ccProbe.cc, "");
     test.checkInt("counters c shadow status", 0, cShadowRun.status);
     test.checkText("counters c shadow stdout", "two\none\n", cShadowRun.stdout);
 }

@@ -4,27 +4,25 @@ fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
-project := import "../../../tools/src/internal/project";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { Float } := import "type/float";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.buildCompiler(root, "ts");
+selTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.buildCompiler(root, "c");
+selC := host.buildCompiler(root, "c");
 test.check("build C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 
-compileAndRunCAsan := fn(cCode: String, cc: String): compilerTest.RunOutput {
+compileAndRunCAsan := fn(cCode: String, cc: String): host.RunOutput {
     tmpRes := fs.makeTempDir("lite-ops-casan-");
     test.check("makeTempDir asan", tmpRes.ok);
     workDir := tmpRes.path;
@@ -48,18 +46,18 @@ compileAndRunCAsan := fn(cCode: String, cc: String): compilerTest.RunOutput {
     outText := fs.readText(runOut).text;
     errText := fs.readText(runErr).text;
     _rm := fs.remove(workDir);
-    compilerTest.RunOutput { status = ran.status, stdout = outText, stderr = errText }
+    host.RunOutput { status = ran.status, stdout = outText, stderr = errText }
 };
 
 runBothAsan := fn(label: String, src: String, expectedStdout: String): Unit {
-    tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, label + "-ts.lts");
+    tsRes := host.compileCheckRun(root, tsComp, src, label + "-ts.lts");
     test.checkInt(label + " ts status: " + tsRes.stderr, 0, tsRes.status);
     test.checkText(label + " ts stderr", "", tsRes.stderr);
     test.checkText(label + " ts stdout", expectedStdout, tsRes.stdout);
     if ccProbe.available {
-        cEmit := compilerTest.compileStdin(root, cComp, src, label + "-c.lts");
+        cEmit := host.compileStdin(root, cComp, src, label + "-c.lts");
         test.checkInt(label + " c emit: " + cEmit.stderr, 0, cEmit.status);
-        cRun := compilerTest.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
+        cRun := host.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
         test.checkInt(label + " c run: " + cRun.stderr, 0, cRun.status);
         test.checkText(label + " c stderr", "", cRun.stderr);
         test.checkText(label + " c stdout parity", expectedStdout, cRun.stdout);
@@ -71,18 +69,18 @@ runBothAsan := fn(label: String, src: String, expectedStdout: String): Unit {
 };
 
 rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
-    compilerTest.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
+    host.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
     if ccProbe.available {
-        compilerTest.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
+        host.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
     }
 };
 
 /* 0. lib/type/ops.lt compiles standalone on TS & C11 */
 opsSrc := fs.readText(path.join(root, "lib/type/ops.lt")).text;
-tsOpsChk := compilerTest.compileStdin(root, tsComp, opsSrc, "lib/type/ops.lt");
+tsOpsChk := host.compileStdin(root, tsComp, opsSrc, "lib/type/ops.lt");
 test.checkInt("ops.lt standalone ts: " + tsOpsChk.stderr, 0, tsOpsChk.status);
 if ccProbe.available {
-    cOpsChk := compilerTest.compileStdin(root, cComp, opsSrc, "lib/type/ops.lt");
+    cOpsChk := host.compileStdin(root, cComp, opsSrc, "lib/type/ops.lt");
     test.checkInt("ops.lt standalone c: " + cOpsChk.stderr, 0, cOpsChk.status);
 }
 
@@ -256,13 +254,13 @@ _wrHostOpsPass := fs.writeText(hostOpsPassMain, [
 ].join("\n") + "\n");
 test.check("write hostOpsPassMain", _wrHostOpsPass.ok);
 
-tsHostEmit := compilerTest.compileFile(hostTsComp, hostRoot, [hostOpsPassMain]);
+tsHostEmit := host.compileFile(hostTsComp, hostRoot, [hostOpsPassMain]);
 test.checkInt("host-ops ts emit: " + tsHostEmit.stderr, 0, tsHostEmit.status);
-tsHostRun := compilerTest.checkAndRunTs(root, tsHostEmit.stdout);
+tsHostRun := host.checkAndRunC(root, tsHostEmit.stdout);
 test.checkInt("host-ops ts run: " + tsHostRun.stderr, 0, tsHostRun.status);
 test.checkText("host-ops ts stdout", "hostops 12 -7 13 -4\n", tsHostRun.stdout);
 if ccProbe.available {
-    cHostEmit := compilerTest.compileFile(hostCComp, hostRoot, [hostOpsPassMain]);
+    cHostEmit := host.compileFile(hostCComp, hostRoot, [hostOpsPassMain]);
     test.checkInt("host-ops c emit: " + cHostEmit.stderr, 0, cHostEmit.status);
     cHostRun := compileAndRunCAsan(cHostEmit.stdout, ccProbe.cc);
     test.checkInt("host-ops c run: " + cHostRun.stderr, 0, cHostRun.status);
@@ -277,11 +275,11 @@ _wrRejU := fs.writeText(hostOpsRejectUnsigned, [
 "u: UnsignedInt32 = 3;",
 "_ := genNeg(u);"
 ].join("\n") + "\n");
-tsRejU := compilerTest.compileFile(hostTsComp, hostRoot, [hostOpsRejectUnsigned]);
+tsRejU := host.compileFile(hostTsComp, hostRoot, [hostOpsRejectUnsigned]);
 test.check("host-ops reject unsigned Neg ts status", tsRejU.status =!= 0);
 test.check("host-ops reject unsigned Neg ts msg: " + tsRejU.stderr, tsRejU.stderr.contains("unsupported #host Neg"));
 if ccProbe.available {
-    cRejU := compilerTest.compileFile(hostCComp, hostRoot, [hostOpsRejectUnsigned]);
+    cRejU := host.compileFile(hostCComp, hostRoot, [hostOpsRejectUnsigned]);
     test.check("host-ops reject unsigned Neg c status", cRejU.status =!= 0);
     test.check("host-ops reject unsigned Neg c msg: " + cRejU.stderr, cRejU.stderr.contains("unsupported #host Neg"));
 }

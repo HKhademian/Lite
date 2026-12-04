@@ -1,27 +1,25 @@
 /* Phase 3 verification: 16B SSO lt_str, lt_vm_arena, generation-safe UTF-8 cache, auto frame temp rewind, and surface.vitals() telemetry. */
 
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
+host := import "lite/test-host";
 fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
-project := import "../../../tools/src/internal/project";
 test := import "core/test";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-builtTs := compilerBuild.buildCompiler(root, "ts");
+builtTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + builtTs.error, builtTs.ok);
-builtC := compilerBuild.buildCompiler(root, "c");
+builtC := host.buildCompiler(root, "c");
 test.check("build C compiler: " + builtC.error, builtC.ok);
 tsComp := builtTs.path;
 cComp := builtC.path;
 
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 
 /* 1. 16B SSO lt_str boundary transitions (0..14 bytes vs >= 15 bytes), UTF-8 SSO, equality, Map/Set, slice/at under strict TS + C11. */
 ssoSrc := [
@@ -44,17 +42,17 @@ ssoSrc := [
 "io.outputLine((42).toText(), (-99).toText());"
 ].join("\n");
 
-tsSso := compilerTest.compileCheckRunTs(root, tsComp, ssoSrc, "");
+tsSso := host.compileCheckRun(root, tsComp, ssoSrc, "");
 test.checkInt("ts sso run status: " + tsSso.stderr, 0, tsSso.status);
 
-cSsoComp := compilerTest.compileStdin(root, cComp, ssoSrc, "");
+cSsoComp := host.compileStdin(root, cComp, ssoSrc, "");
 test.checkInt("c sso compile status: " + cSsoComp.stderr, 0, cSsoComp.status);
 test.check("c sso checks sizeof(lt_str) == 16", cSsoComp.stdout.contains("_Static_assert(sizeof(lt_str) == 16"));
 test.check("c sso emits LT_STR_SSO", cSsoComp.stdout.contains("LT_STR_SSO("));
 test.check("c sso emits lt_vm_arena_alloc", cSsoComp.stdout.contains("lt_vm_arena_alloc("));
 
 if ccInfo.available {
-    cSsoRun := compilerTest.compileAndRunC(cSsoComp.stdout, ccInfo.cc, "");
+    cSsoRun := host.compileAndRunC(cSsoComp.stdout, ccInfo.cc, "");
     test.checkInt("c sso run status: " + cSsoRun.stderr, 0, cSsoRun.status);
     test.checkText("c sso parity", tsSso.stdout, cSsoRun.stdout);
 
@@ -78,16 +76,16 @@ if ccInfo.available {
     "ch2b := p2.at(12);",
     "io.outputLine(len1, ch1a, ch1b, len2, ch2a, ch2b);"
     ].join("\n");
-    genTsComp := compilerTest.compileStdin(root, tsComp, genSrc, "");
+    genTsComp := host.compileStdin(root, tsComp, genSrc, "");
     test.checkInt("ts gen compile: " + genTsComp.stderr, 0, genTsComp.status);
     genTsFile := path.join(tmpDir, "gen.ts");
     _wg := fs.writeText(genTsFile, genTsComp.stdout);
-    genTsRun := proc.run(project.nodeExecPath(), [genTsFile], root, ["LITE_CANVAS_HEADLESS=1"], true, "");
+    genTsRun := proc.run(host.nodeExecPath(), [genTsFile], root, ["LITE_CANVAS_HEADLESS=1"], true, "");
     test.checkInt("ts gen run: " + genTsRun.stderr, 0, genTsRun.status);
-    genCComp := compilerTest.compileStdin(root, cComp, genSrc, "");
+    genCComp := host.compileStdin(root, cComp, genSrc, "");
     test.checkInt("c gen compile: " + genCComp.stderr, 0, genCComp.status);
     test.check("c gen emits lt_vm_arena_rewind", genCComp.stdout.contains("lt_vm_arena_rewind("));
-    genCRun := compilerTest.compileAndRunC(genCComp.stdout, ccInfo.cc, "");
+    genCRun := host.compileAndRunC(genCComp.stdout, ccInfo.cc, "");
     test.checkInt("c gen run: " + genCRun.stderr, 0, genCRun.status);
     test.checkText("c gen cache parity", genTsRun.stdout, genCRun.stdout);
 
@@ -134,7 +132,7 @@ if ccInfo.available {
     "win.close();"
     ].join("\n");
 
-    loopComp := compilerTest.compileStdin(root, cComp, loopSrc, "");
+    loopComp := host.compileStdin(root, cComp, loopSrc, "");
     test.checkInt("loop c compile: " + loopComp.stderr, 0, loopComp.status);
     loopCFile := path.join(tmpDir, "loop.c");
     loopBinVm := path.join(tmpDir, "loop_vm");

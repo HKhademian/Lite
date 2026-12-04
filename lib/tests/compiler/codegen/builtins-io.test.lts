@@ -4,19 +4,17 @@ fs := import "core/file";
 path := import "core/path";
 test := import "core/test";
 text := import "type/string";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
@@ -34,7 +32,7 @@ rtOkSrc :=
 "mut copy: List<Int> = src;\n" +
 "mut copy.pushBack(3);\n" +
 "io.outputLine(src.length(), copy.length());\n";
-compilerTest.assertCompileRunTs(root, tsComp, "runtime helpers ok", rtOkSrc, "5 -1 -42 -3 -1 -42 -9223372036854775808\n2 🙂 🙂\n2 3\n");
+host.assertCompileRun(root, tsComp, "runtime helpers ok", rtOkSrc, "5 -1 -42 -3 -1 -42 -9223372036854775808\n2 🙂 🙂\n2 3\n");
 
 rtFaultSrc: List<String> = [
 "integer := import \"type/int\"; io := import \"core/io\"; x := Int64.MAX; io.outputLine(x + 1);",
@@ -45,7 +43,7 @@ rtFaultSrc: List<String> = [
 rtFaultPat: List<String> = ["ArithmeticPanic:", "ArithmeticPanic:", "ArithmeticPanic:", "BoundPanic:"];
 var rfi := 0;
 loop rfi < 4 {
-    rRes := compilerTest.compileCheckRunTs(root, tsComp, rtFaultSrc[rfi], "runtime-contract.lts");
+    rRes := host.compileCheckRun(root, tsComp, rtFaultSrc[rfi], "runtime-contract.lts");
     test.checkInt("runtime fault status", 1, rRes.status);
     test.check("runtime fault msg", rRes.stderr.contains(rtFaultPat[rfi]));
     rfi = rfi + 1;
@@ -53,7 +51,7 @@ loop rfi < 4 {
 
 /* restricted compiler compiles text builtins with code-point semantics and bounds faults */
 tbSrc := "io := import \"core/io\"; io.outputLine(\"a🙂é\".length(), \"a🙂é\".at(1), \"a🙂é\".slice(1, 3));\n";
-compilerTest.assertCompileRunTs(root, tsComp, "text builtins", tbSrc, "3 🙂 🙂é\n");
+host.assertCompileRun(root, tsComp, "text builtins", tbSrc, "3 🙂 🙂é\n");
 
 tbBadSrc: List<String> = [
 "io := import \"core/io\"; io.outputLine(\"a\".at(9));\n",
@@ -69,7 +67,7 @@ tbBadPat: List<String> = [
 ];
 var tbi := 0;
 loop tbi < 4 {
-    tRes := compilerTest.compileCheckRunTs(root, tsComp, tbBadSrc[tbi], "");
+    tRes := host.compileCheckRun(root, tsComp, tbBadSrc[tbi], "");
     test.check("text fault nonzero", tRes.status =!= 0);
     test.check("text fault msg", tRes.stderr.contains(tbBadPat[tbi]));
     tbi = tbi + 1;
@@ -90,7 +88,7 @@ loop ui < 32 {
 mut expLines.pushBack("8 🙂 é");
 uSrc := probeLines.join("\n");
 uExp := expLines.join("\n") + "\n";
-compilerTest.assertCompileRunTs(root, tsComp, "unicode cache pressure", uSrc, uExp);
+host.assertCompileRun(root, tsComp, "unicode cache pressure", uSrc, uExp);
 
 /* restricted compiler compiles input, diagnostic and exit builtins in value and statement positions */
 argsSource :=
@@ -101,29 +99,29 @@ argsSource :=
 "io.outputLine(if \"xy\".length() == 2 { \"two\" } else { \"other\" });\n" +
 "io.outputLine(label(1), label(0), names[1]);";
 argList: List<String> = ["ab", "c"];
-argsRes := compilerTest.compileCheckRunTsWithInput(root, tsComp, argsSource, "", "", argList);
+argsRes := host.compileCheckRunWithInput(root, tsComp, argsSource, "", "", argList);
 test.checkInt("args status", 0, argsRes.status);
 test.checkText("args stdout", "2\n1\ntwo\nb zero c\n", argsRes.stdout);
 test.checkText("args stderr", "", argsRes.stderr);
 
 wholeSrc := "io := import \"core/io\"; io.outputLine(io.inputAll());\n";
 emptyArgs: List<String> = [];
-w1 := compilerTest.compileCheckRunTsWithInput(root, tsComp, wholeSrc, "", "one\ntwo\n", emptyArgs);
+w1 := host.compileCheckRunWithInput(root, tsComp, wholeSrc, "", "one\ntwo\n", emptyArgs);
 test.checkInt("whole 1 status", 0, w1.status);
 test.checkText("whole 1 stdout", "one\ntwo\n\n", w1.stdout);
 test.checkText("whole 1 stderr", "", w1.stderr);
 
-w2 := compilerTest.compileCheckRunTsWithInput(root, tsComp, wholeSrc, "", "", emptyArgs);
+w2 := host.compileCheckRunWithInput(root, tsComp, wholeSrc, "", "", emptyArgs);
 test.checkInt("whole 2 status", 0, w2.status);
 test.checkText("whole 2 stdout", "\n", w2.stdout);
 test.checkText("whole 2 stderr", "", w2.stderr);
 
-diagRes := compilerTest.compileCheckRunTs(root, tsComp, "io := import \"core/io\"; io.outputLine(\"before\");\nio.errorLine(\"warn\");\nio.exit(3);\n", "");
+diagRes := host.compileCheckRun(root, tsComp, "io := import \"core/io\"; io.outputLine(\"before\");\nio.errorLine(\"warn\");\nio.exit(3);\n", "");
 test.checkInt("diag exit status", 3, diagRes.status);
 test.checkText("diag stdout", "before\n", diagRes.stdout);
 test.checkText("diag stderr", "warn\n", diagRes.stderr);
 
-compilerTest.assertCompileRunTs(root, tsComp, "exit 0", "io := import \"core/io\"; io.outputLine(\"ok\");\nio.exit(0);\n", "ok\n");
+host.assertCompileRun(root, tsComp, "exit 0", "io := import \"core/io\"; io.outputLine(\"ok\");\nio.exit(0);\n", "ok\n");
 
 /* restricted compiler diagnoses I/O and text builtin arity and argument mismatches */
 ioBadSrc: List<String> = [
@@ -158,44 +156,44 @@ ioBadErr: List<String> = [
 ];
 var ibi := 0;
 loop ibi < 13 {
-    compilerTest.assertCompileError(root, tsComp, "io/text bad " + ioBadSrc[ibi], ioBadSrc[ibi], ioBadErr[ibi]);
+    host.assertCompileError(root, tsComp, "io/text bad " + ioBadSrc[ibi], ioBadSrc[ibi], ioBadErr[ibi]);
     ibi = ibi + 1;
 }
 
 /* (superseded: restricted C compiler rejects input builtins clearly — C11 now supports all input builtins natively) */
 /* C compiler supports List<String>-returning inputArgs */
-cArgsCompile := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; io.outputLine(io.inputArgs());\n", "");
+cArgsCompile := host.compileStdin(root, cComp, "io := import \"core/io\"; io.outputLine(io.inputArgs());\n", "");
 test.checkInt("C compiles inputArgs: " + cArgsCompile.stderr, 0, cArgsCompile.status);
 
 /* C compiler executes type/string UTF-8 primitives and String padding natively */
-ccTextInfo := compilerTest.probeCc();
+ccTextInfo := host.probeCc();
 cTextParitySrc := "io := import \"core/io\"; s := \"سلام🙂ab\"; io.outputLine(s.length(), s.at(0), s.at(4), s.slice(1, 5), s.indexOf(\"🙂\", 0), 42.toText().padLeft(4));\n";
-tsTextRes := compilerTest.compileCheckRunTs(root, tsComp, cTextParitySrc, "");
+tsTextRes := host.compileCheckRun(root, tsComp, cTextParitySrc, "");
 test.checkInt("ts-text status", 0, tsTextRes.status);
 test.checkText("ts-text stdout", "7 س 🙂 لام🙂 4   42\n", tsTextRes.stdout);
 if ccTextInfo.available {
-    cTextRes := compilerTest.compileCheckRunC(root, cComp, ccTextInfo.cc, cTextParitySrc, "", "");
+    cTextRes := host.compileCheckRunC(root, cComp, ccTextInfo.cc, cTextParitySrc, "", "");
     test.checkInt("c-text status", 0, cTextRes.status);
     test.checkText("c-text stdout", tsTextRes.stdout, cTextRes.stdout);
     test.checkText("c-text stderr", "", cTextRes.stderr);
 
     atPanicSrc := "io := import \"core/io\"; io.outputLine(\"ab\".at(2));\n";
-    tsTextAtPanic := compilerTest.compileCheckRunTs(root, tsComp, atPanicSrc, "");
-    cTextAtPanic := compilerTest.compileCheckRunC(root, cComp, ccTextInfo.cc, atPanicSrc, "", "");
+    tsTextAtPanic := host.compileCheckRun(root, tsComp, atPanicSrc, "");
+    cTextAtPanic := host.compileCheckRunC(root, cComp, ccTextInfo.cc, atPanicSrc, "", "");
     test.checkInt("c-text-at panic status", 1, cTextAtPanic.status);
     test.checkText("c-text-at panic stderr parity", tsTextAtPanic.stderr, cTextAtPanic.stderr);
     test.check("c-text-at panic msg: " + cTextAtPanic.stderr, cTextAtPanic.stderr.contains("BoundPanic: textAt index outside text"));
 
     slicePanicSrc := "io := import \"core/io\"; io.outputLine(\"ab\".slice(1, 0));\n";
-    tsTextSlicePanic := compilerTest.compileCheckRunTs(root, tsComp, slicePanicSrc, "");
-    cTextSlicePanic := compilerTest.compileCheckRunC(root, cComp, ccTextInfo.cc, slicePanicSrc, "", "");
+    tsTextSlicePanic := host.compileCheckRun(root, tsComp, slicePanicSrc, "");
+    cTextSlicePanic := host.compileCheckRunC(root, cComp, ccTextInfo.cc, slicePanicSrc, "", "");
     test.checkInt("c-text-slice panic status", 1, cTextSlicePanic.status);
     test.checkText("c-text-slice panic stderr parity", tsTextSlicePanic.stderr, cTextSlicePanic.stderr);
     test.check("c-text-slice panic msg: " + cTextSlicePanic.stderr, cTextSlicePanic.stderr.contains("BoundPanic: textSlice requires 0 <= start <= end <= textLength(text)"));
 }
 
 /* C compiler executes io.errorLine, io.exit (flushing stdout), and core/diag.fail natively */
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 diagExitCases: List<(label: String, src: String, expectedStatus: Int, expectedOut: String, expectedErr: String)> = [
 (
 label = "C io.errorLine",
@@ -227,11 +225,11 @@ expectedErr = "p:boom\n"
 )
 ];
 loop diagExitCases as dc {
-    cCompiled := compilerTest.compileStdin(root, cComp, dc.src, "");
+    cCompiled := host.compileStdin(root, cComp, dc.src, "");
     test.checkInt(dc.label + " compile status", 0, cCompiled.status);
     test.checkText(dc.label + " compile stderr", "", cCompiled.stderr);
     if ccInfo.available {
-        cRan := compilerTest.compileAndRunC(cCompiled.stdout, ccInfo.cc, "");
+        cRan := host.compileAndRunC(cCompiled.stdout, ccInfo.cc, "");
         test.checkInt(dc.label + " run status", dc.expectedStatus, cRan.status);
         test.checkText(dc.label + " run stdout", dc.expectedOut, cRan.stdout);
         test.checkText(dc.label + " run stderr", dc.expectedErr, cRan.stderr);
@@ -241,22 +239,22 @@ loop diagExitCases as dc {
 /* C compiler preserves report-42 baseline output and executes scalar functions */
 ref42C := fs.readText(path.join(root, "compiler/tests/references/generated/report-42.c"));
 test.check("read report-42.c", ref42C.ok);
-c42 := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; io.outputLine(42);", "");
+c42 := host.compileStdin(root, cComp, "io := import \"core/io\"; io.outputLine(42);", "");
 test.checkInt("c 42 status", 0, c42.status);
 test.checkText("c 42 output", ref42C.text, c42.stdout);
 test.checkText("c 42 stderr", "", c42.stderr);
 cIdSrc := "io := import \"core/io\"; f := fn (x: Int): Int { return x; }\nio.outputLine(f(42));\n";
 if ccInfo.available {
-    cIdRun := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, cIdSrc, "", "");
+    cIdRun := host.compileCheckRunC(root, cComp, ccInfo.cc, cIdSrc, "", "");
     test.checkInt("C top-level fn run status", 0, cIdRun.status);
     test.checkText("C top-level fn run stdout", "42\n", cIdRun.stdout);
 } else {
-    cIdOnly := compilerTest.compileStdin(root, cComp, cIdSrc, "");
+    cIdOnly := host.compileStdin(root, cComp, cIdSrc, "");
     test.checkInt("C top-level fn status", 0, cIdOnly.status);
 }
-cFnList := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; f := fn (): List<Int> { return [1]; }\nio.outputLine(f());\n", "");
+cFnList := host.compileStdin(root, cComp, "io := import \"core/io\"; f := fn (): List<Int> { return [1]; }\nio.outputLine(f());\n", "");
 test.checkInt("C fn List<Int> compiles: " + cFnList.stderr, 0, cFnList.status);
-cFnMap := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; f := fn (): Map<String, Int> { return [\"a\" = 1]; }\nio.outputLine(f());\n", "");
+cFnMap := host.compileStdin(root, cComp, "io := import \"core/io\"; f := fn (): Map<String, Int> { return [\"a\" = 1]; }\nio.outputLine(f());\n", "");
 test.checkInt("C fn Map compiles: " + cFnMap.stderr, 0, cFnMap.status);
-cFnVal := compilerTest.compileStdin(root, cComp, "f := fn(): fn(): Int { fn(): Int { 1 } };\n", "");
+cFnVal := host.compileStdin(root, cComp, "f := fn(): fn(): Int { fn(): Int { 1 } };\n", "");
 test.checkInt("C fn value compiles: " + cFnVal.stderr, 0, cFnVal.status);

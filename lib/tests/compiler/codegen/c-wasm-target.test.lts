@@ -1,13 +1,11 @@
 /* Step 1.1 verification: --platform wasm (freestanding wasm32) and --platform wasi (zero-SDK WASI preview 1) build and execute identically to TS in Node. */
 
 builder := import "lite/builder";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
+host := import "lite/test-host";
 fs := import "core/file";
 io := import "core/io";
 path := import "core/path";
 proc := import "core/process";
-project := import "../../../tools/src/internal/project";
 test := import "core/test";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -23,10 +21,10 @@ emptyBytes := fn(): List<Int> {
     res
 };
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-builtTs := compilerBuild.buildCompiler(root, "ts");
+builtTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + builtTs.error, builtTs.ok);
 tsComp := builtTs.path;
 
@@ -66,7 +64,7 @@ richProg := [
 ].join("\n");
 
 stdinTxt := "done\n";
-tsRun := compilerTest.compileCheckRunTsWithInput(root, tsComp, richProg, "", stdinTxt, emptyEnv());
+tsRun := host.compileCheckRunWithInput(root, tsComp, richProg, "", stdinTxt, emptyEnv());
 test.checkInt("ts richProg status: " + tsRun.stderr, 0, tsRun.status);
 
 tmpRes := fs.makeTempDir("lite-wasm-target-");
@@ -179,7 +177,7 @@ wasiRunnerCode := [
 ].join("\n");
 test.check("write run_wasi.mjs", fs.writeText(wasiRunnerJs, wasiRunnerCode).ok);
 
-nodeBin := project.nodeExecPath();
+nodeBin := host.nodeExecPath();
 runOut := path.join(workDir, "out.log");
 runErr := path.join(workDir, "err.log");
 

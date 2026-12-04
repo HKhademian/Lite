@@ -4,9 +4,7 @@ test := import "core/test";
 fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
@@ -21,15 +19,15 @@ emptyBytes := fn(): List<Int> {
     xs
 };
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.buildCompiler(root, "ts");
+selTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.buildCompiler(root, "c");
+selC := host.buildCompiler(root, "c");
 test.check("build C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 
 /* 1. Core feature matrix: core/allocator, core/logger, type/indexable, bodyless & inline impl, generic impl<T>, static bounds & multi-bounds, dyn & mut dyn, rvalue post-drop, NLL scoping */
 fullSrc := [
@@ -188,10 +186,10 @@ fullSrc := [
 "main();"
 ].join("\n");
 
-tsFull := compilerTest.compileCheckRunTs(root, tsComp, fullSrc, "phase9-full-ts.lts");
+tsFull := host.compileCheckRun(root, tsComp, fullSrc, "phase9-full-ts.lts");
 test.checkInt("phase9 full TS exit 0: " + tsFull.stderr, 0, tsFull.status);
 if ccProbe.available {
-    cEmitFull := compilerTest.compileStdinWithOpts(root, cComp, root, fullSrc, "phase9-full-c.lts", "", []);
+    cEmitFull := host.compileStdinWithOpts(root, cComp, root, fullSrc, "phase9-full-c.lts", "", []);
     test.checkInt("phase9 full C emit: " + cEmitFull.stderr, 0, cEmitFull.status);
     cFullCode := cEmitFull.stdout;
     test.check("C emits lt_dyn_ and lt_vt_ structs", cFullCode.contains("lt_dyn_") and cFullCode.contains("lt_vt_"));
@@ -211,7 +209,7 @@ if ccProbe.available {
     injectedC := if firstDynTag =!= "" and mainBrace > 0 {
         cFullCode.slice(0, mainBrace + 1) + "\n    _Static_assert(sizeof(" + firstDynTag + ") == 16, \"dyn fat pointer must be 16 bytes\");\n" + cFullCode.slice(mainBrace + 1, cFullCode.length())
     } else { cFullCode };
-    cRunFull := compilerTest.compileAndRunC(injectedC, ccProbe.cc, "");
+    cRunFull := host.compileAndRunC(injectedC, ccProbe.cc, "");
     test.checkInt("phase9 full C11 -Werror + sizeof==16 exit 0: " + cRunFull.stderr, 0, cRunFull.status);
     test.checkText("phase9 C11 stdout == TS stdout", tsFull.stdout, cRunFull.stdout);
 
@@ -243,14 +241,14 @@ staticOnlySrc := [
 "it := Item { id = 5 };",
 "io.outputLine(compute(it));"
 ].join("\n");
-staticTs := compilerTest.compileCheckRunTs(root, tsComp, staticOnlySrc, "phase9-static-ts.lts");
+staticTs := host.compileCheckRun(root, tsComp, staticOnlySrc, "phase9-static-ts.lts");
 test.checkText("static generic TS output", "156\n", staticTs.stdout);
 if ccProbe.available {
-    staticCEmit := compilerTest.compileStdin(root, cComp, staticOnlySrc, "phase9-static-c.lts");
+    staticCEmit := host.compileStdin(root, cComp, staticOnlySrc, "phase9-static-c.lts");
     test.checkInt("static generic C emit", 0, staticCEmit.status);
     test.check("zero-overhead static generic C has no lt_vt_", not staticCEmit.stdout.contains("lt_vt_"));
     test.check("zero-overhead static generic C has no lt_dyn_", not staticCEmit.stdout.contains("lt_dyn_"));
-    staticCRun := compilerTest.compileAndRunC(staticCEmit.stdout, ccProbe.cc, "");
+    staticCRun := host.compileAndRunC(staticCEmit.stdout, ccProbe.cc, "");
     test.checkText("static generic C output", "156\n", staticCRun.stdout);
 }
 
@@ -284,14 +282,14 @@ mainModSrc := [
 ].join("\n");
 modMainPath := path.join(modTmp.path, "main.lts");
 _wMain := fs.writeText(modMainPath, mainModSrc);
-modTsCompile := compilerTest.compileFile(tsComp, modTmp.path, [modMainPath]);
+modTsCompile := host.compileFile(tsComp, modTmp.path, [modMainPath]);
 test.checkInt("multi-module TS compile: " + modTsCompile.stderr, 0, modTsCompile.status);
-modTsRun := compilerTest.checkAndRunTs(root, modTsCompile.stdout);
+modTsRun := host.checkAndRunC(root, modTsCompile.stdout);
 test.checkText("multi-module TS stdout", "(3,4) (3,4) draw:(3,4) st:(3,4)\n", modTsRun.stdout);
 if ccProbe.available {
-    modCCompile := compilerTest.compileFile(cComp, modTmp.path, [modMainPath]);
+    modCCompile := host.compileFile(cComp, modTmp.path, [modMainPath]);
     test.checkInt("multi-module C compile: " + modCCompile.stderr, 0, modCCompile.status);
-    modCRun := compilerTest.compileAndRunC(modCCompile.stdout, ccProbe.cc, "");
+    modCRun := host.compileAndRunC(modCCompile.stdout, ccProbe.cc, "");
     test.checkText("multi-module C stdout", "(3,4) (3,4) draw:(3,4) st:(3,4)\n", modCRun.stdout);
 }
 
@@ -304,72 +302,72 @@ _wOrphan := fs.writeText(orphanPath, [
 "    log := fn(self: mut Self, level: String, msg: String): Unit { };",
 "};"
 ].join("\n"));
-orphanRes := compilerTest.compileFile(tsComp, modTmp.path, ["--root", root, orphanPath]);
+orphanRes := host.compileFile(tsComp, modTmp.path, ["--root", root, orphanPath]);
 test.check("reject orphan impl", orphanRes.status =!= 0 and orphanRes.stderr.contains("orphan impl"));
 _rmMods := fs.remove(modTmp.path);
 
 /* 5. Compile-time rejection matrix */
-compilerTest.assertCompileErrorContains(root, tsComp, "reject missing method in inline impl",
+host.assertCompileErrorContains(root, tsComp, "reject missing method in inline impl",
 "I := interface { a: fn(self: Self): Int; b: fn(self: Self): Int; };\nR := record { x: Int; };\nimpl R as I { a := fn(self: Self): Int { self.x }; };",
 "missing required method b");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject missing op in bodyless impl",
+host.assertCompileErrorContains(root, tsComp, "reject missing op in bodyless impl",
 "I := interface { a: fn(self: Self): Int; };\nR := record { x: Int; };\nimpl R as I;",
 "missing required operation a");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject mutability mismatch in impl",
+host.assertCompileErrorContains(root, tsComp, "reject mutability mismatch in impl",
 "I := interface { bump: fn(self: mut Self): Unit; };\nR := record { x: Int; };\nimpl R as I { bump := fn(self: Self): Unit { }; };",
 "receiver mutability mismatch");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject return type mismatch in impl",
+host.assertCompileErrorContains(root, tsComp, "reject return type mismatch in impl",
 "I := interface { f: fn(self: Self): Int; };\nR := record { x: Int; };\nimpl R as I { f := fn(self: Self): String { \"x\" }; };",
 "return type mismatch");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject duplicate impl",
+host.assertCompileErrorContains(root, tsComp, "reject duplicate impl",
 "I := interface { f: fn(self: Self): Int; };\nR := record { x: Int; };\nimpl R as I { f := fn(self: Self): Int { 1 }; };\nimpl R as I { f := fn(self: Self): Int { 2 }; };",
 "duplicate impl");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject non-object-safe open runtime interface (Self return)",
+host.assertCompileErrorContains(root, tsComp, "reject non-object-safe open runtime interface (Self return)",
 "Clone := interface { copy: fn(self: Self): Self; };\nf := fn(g: fn(Clone): Unit): Unit { };",
 "cannot be used for runtime dispatch");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject non-object-safe open runtime interface (Self non-recv param)",
+host.assertCompileErrorContains(root, tsComp, "reject non-object-safe open runtime interface (Self non-recv param)",
 "Eq := interface { eq: fn(self: Self, other: Self): Bool; };\nf := fn(g: fn(Eq): Unit): Unit { };",
 "cannot be used for runtime dispatch");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject escaping bare interface return type",
+host.assertCompileErrorContains(root, tsComp, "reject escaping bare interface return type",
 "Show := interface { show: fn(self: Self): String; };\nf := fn(): Show { };",
 "cannot be used in function");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject bare interface stored in record field",
+host.assertCompileErrorContains(root, tsComp, "reject bare interface stored in record field",
 "Show := interface { show: fn(self: Self): String; };\nBad := record { s: Show; };",
 "cannot be used in record field");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject bare interface stored in List",
+host.assertCompileErrorContains(root, tsComp, "reject bare interface stored in List",
 "Show := interface { show: fn(self: Self): String; };\nf := fn(xs: List<Show>): Unit { };",
 "cannot be used in");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject bare interface captured by escaping closure",
+host.assertCompileErrorContains(root, tsComp, "reject bare interface captured by escaping closure",
 "Show := interface { show: fn(self: Self): String; };\nR := record { x: Int; };\nimpl R as Show { show := fn(self: Self): String { \"r\" }; };\nf := fn(s: Show): fn(): String { fn(): String { s.show() } };\nmain := fn(): Unit { g: fn(Show): fn(): String = f; _ := g(R { x = 1 }); };",
 "cannot be captured by closure");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject mut method on read-only bare interface",
+host.assertCompileErrorContains(root, tsComp, "reject mut method on read-only bare interface",
 "Tick := interface { inc: fn(self: mut Self): Unit; };\nR := record { x: Int; };\nimpl R as Tick { inc := fn(self: mut Self): Unit { self.x += 1; }; };\nf := fn(d: Tick): Unit { mut d.inc(); };\nmain := fn(): Unit { r := R { x = 1 }; f(r); };",
 "read-only");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject mut method on mut bare interface without call-site mut",
+host.assertCompileErrorContains(root, tsComp, "reject mut method on mut bare interface without call-site mut",
 "Tick := interface { inc: fn(self: mut Self): Unit; };\nR := record { x: Int; };\nimpl R as Tick { inc := fn(self: mut Self): Unit { self.x += 1; }; };\nf := fn(d: mut Tick): Unit { d.inc(); };\nmain := fn(): Unit { mut r := R { x = 1 }; f(mut r); };",
 "requires mut");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject ambiguous impl dot call",
+host.assertCompileErrorContains(root, tsComp, "reject ambiguous impl dot call",
 "A := interface { ping: fn(self: Self): Int; };\nB := interface { ping: fn(self: Self): Int; };\nR := record { x: Int; };\nimpl R as A { ping := fn(self: Self): Int { 1 }; };\nimpl R as B { ping := fn(self: Self): Int { 2 }; };\nf := fn(r: R): Int { r.ping() };",
 "ambiguous method ping");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject == on open bare interface values",
+host.assertCompileErrorContains(root, tsComp, "reject == on open bare interface values",
 "Show := interface { show: fn(self: Self): String; };\nR := record { x: Int; };\nimpl R as Show { show := fn(self: Self): String { \"r\" }; };\nf := fn(a: Show, b: Show): Bool { a == b };\nmain := fn(): Unit { g: fn(Show, Show): Bool = f; _ := g(R { x = 1 }, R { x = 2 }); };",
 "cannot compare");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject unsatisfied generic interface bound",
+host.assertCompileErrorContains(root, tsComp, "reject unsatisfied generic interface bound",
 "Show := interface { show: fn(self: Self): String; };\nR := record { x: Int; };\nf := fn<T: Type<Show>>(x: T): String { x.show() };\ng := fn(): String { r := R { x = 1 }; f(r) };",
 "does not satisfy constraint");
 

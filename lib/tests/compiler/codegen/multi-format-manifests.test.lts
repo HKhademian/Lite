@@ -45,19 +45,19 @@ runGateW5 := fn(): Unit {
     refProj.stdlib = proj.stdlibPath("./vendor/lib");
     refProj.target = proj.TargetConfig { platform = "wasm", optLevel = "O2", outDir = "build" };
     refProfs: List<proj.BuildProfile> = [
-        proj.BuildProfile { name = "debug", optLevel = "O0", sanitize = true, emitFormat = "readable" },
-        proj.BuildProfile { name = "release", optLevel = "O3", sanitize = false, emitFormat = "compact" }
+    proj.BuildProfile { name = "debug", optLevel = "O0", sanitize = true, emitFormat = "readable" },
+    proj.BuildProfile { name = "release", optLevel = "O3", sanitize = false, emitFormat = "compact" }
     ];
     refProj.profiles = refProfs;
     refDeps: List<proj.DependencySpec> = [
-        proj.DependencySpec { name = "mathx", path = "../mathx", version = "0.3.0" }
+    proj.DependencySpec { name = "mathx", path = "../mathx", version = "0.3.0" }
     ];
     refProj.dependencies = refDeps;
     refProj.test = proj.TestConfig { dir = "spec", pattern = "*.test.lts", timeoutMs = 45000 };
     refProj.format = proj.FormatConfig { indentWidth = 2, lineWidth = 88 };
     refProjTasks: List<proj.TaskConfig> = [
-        proj.taskCommand("lint", "echo \"ok\" & check", "Run linter"),
-        proj.taskEntry("gen", "scripts/gen.lts", "Generate tables")
+    proj.taskCommand("lint", "echo \"ok\" & check", "Run linter"),
+    proj.taskEntry("gen", "scripts/gen.lts", "Generate tables")
     ];
     refProj.tasks = refProjTasks;
 
@@ -92,8 +92,8 @@ runGateW5 := fn(): Unit {
     refWs.preload = proj.preloadNone();
     refWs.stdlib = proj.stdlibPath("./lib");
     refWsTasks: List<proj.TaskConfig> = [
-        proj.taskCommand("ci", "lite test && lite docs --check", "Full CI"),
-        proj.taskEntry("bench", "tools/bench.lts", "Run benchmarks")
+    proj.taskCommand("ci", "lite test && lite docs --check", "Full CI"),
+    proj.taskEntry("bench", "tools/bench.lts", "Run benchmarks")
     ];
     refWs.tasks = refWsTasks;
     expectedWsJson := proj.encodeWorkspaceJson(refWs);

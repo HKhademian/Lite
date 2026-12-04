@@ -2,33 +2,31 @@
 
 io := import "core/io";
 test := import "core/test";
-project := import "../../../tools/src/internal/project";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.buildCompiler(root, "ts");
+selTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.buildCompiler(root, "c");
+selC := host.buildCompiler(root, "c");
 test.check("build C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 
 runBoth := fn(label: String, src: String, expectedStdout: String): Unit {
-    tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, label + "-ts.lts");
+    tsRes := host.compileCheckRun(root, tsComp, src, label + "-ts.lts");
     test.checkInt(label + " ts status: " + tsRes.stderr, 0, tsRes.status);
     test.checkText(label + " ts stderr", "", tsRes.stderr);
     test.checkText(label + " ts stdout", expectedStdout, tsRes.stdout);
     if ccProbe.available {
-        cEmit := compilerTest.compileStdin(root, cComp, src, label + "-c.lts");
+        cEmit := host.compileStdin(root, cComp, src, label + "-c.lts");
         test.checkInt(label + " c emit: " + cEmit.stderr, 0, cEmit.status);
-        cRun := compilerTest.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
+        cRun := host.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
         test.checkInt(label + " c run: " + cRun.stderr, 0, cRun.status);
         test.checkText(label + " c stderr", "", cRun.stderr);
         test.checkText(label + " c stdout parity", expectedStdout, cRun.stdout);
@@ -36,9 +34,9 @@ runBoth := fn(label: String, src: String, expectedStdout: String): Unit {
 };
 
 rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
-    compilerTest.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
+    host.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
     if ccProbe.available {
-        compilerTest.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
+        host.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
     }
 };
 
@@ -89,12 +87,12 @@ runBoth("fact-01-per-impl-facts-and-dim", fact01Src,
 "fast std 20 40\n");
 
 /* Verify zero runtime metadata emitted for static-only ALIGNMENT fact on both TS and C11. */
-tsFactEmit := compilerTest.compileStdin(root, tsComp, fact01Src, "fact-01-zero-meta-ts.lts");
+tsFactEmit := host.compileStdin(root, tsComp, fact01Src, "fact-01-zero-meta-ts.lts");
 test.checkInt("fact-01 zero-meta ts emit: " + tsFactEmit.stderr, 0, tsFactEmit.status);
 test.check("fact-01 ts emits no runtime ALIGNMENT symbol", tsFactEmit.stdout.indexOf("ALIGNMENT", 0) < 0);
 test.check("fact-01 ts emits no vtable for static-only use", tsFactEmit.stdout.indexOf(".vt", 0) < 0);
 if ccProbe.available {
-    cFactEmit := compilerTest.compileStdin(root, cComp, fact01Src, "fact-01-zero-meta-c.lts");
+    cFactEmit := host.compileStdin(root, cComp, fact01Src, "fact-01-zero-meta-c.lts");
     test.checkInt("fact-01 zero-meta c emit: " + cFactEmit.stderr, 0, cFactEmit.status);
     test.check("fact-01 c emits no runtime ALIGNMENT symbol", cFactEmit.stdout.indexOf("ALIGNMENT", 0) < 0);
     test.check("fact-01 c emits no lt_vt_ for static-only use", cFactEmit.stdout.indexOf("lt_vt_", 0) < 0);

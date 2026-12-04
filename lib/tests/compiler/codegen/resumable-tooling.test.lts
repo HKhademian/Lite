@@ -25,33 +25,33 @@ hasCompletionLabel := fn(items: List<lsp.LspCompletion>, label: String): Bool {
 
 /* 1. Formatter idempotency on resumables, gen/task blocks, yield, .await, .yieldAll, scoped do, and loop .result */
 sampleSrc := [
-    "nums := fn(): Gen<Int, String> {",
-    "    yield 1;",
-    "    yield 2;",
-    "    \"ok\"",
-    "};",
-    "worker := fn(): Task<Int> {",
-    "    t := task {",
-    "        42",
-    "    };",
-    "    v := t.await;",
-    "    v",
-    "};",
-    "flowFn := fn(): Flow<Int> {",
-    "    g := gen {",
-    "        yield 7;",
-    "    };",
-    "    g.yieldAll;",
-    "    do _ := g {",
-    "        yield 8;",
-    "    }",
-    "};",
-    "res := loop nums() {",
-    "    _x := .item;",
-    "} then {",
-    "    .result",
-    "};",
-    ""
+"nums := fn(): Gen<Int, String> {",
+"    yield 1;",
+"    yield 2;",
+"    \"ok\"",
+"};",
+"worker := fn(): Task<Int> {",
+"    t := task {",
+"        42",
+"    };",
+"    v := t.await;",
+"    v",
+"};",
+"flowFn := fn(): Flow<Int> {",
+"    g := gen {",
+"        yield 7;",
+"    };",
+"    g.yieldAll;",
+"    do _ := g {",
+"        yield 8;",
+"    }",
+"};",
+"res := loop nums() {",
+"    _x := .item;",
+"} then {",
+"    .result",
+"};",
+""
 ].join("\n");
 
 fmt1 := format.formatLite(sampleSrc);
@@ -69,23 +69,23 @@ wsDir := tmpRes.path;
 filePath := path.join(wsDir, "resumable.lts");
 
 lspSrc := [
-    "{ Int } := import \"type/int\";",
-    "{ String } := import \"type/string\";",
-    "{ Gen, Task } := import \"type/resumable\";",
-    "countUp := fn(): Gen<Int, String> {",
-    "    yield 10;",
-    "    \"done\"",
-    "};",
-    "compute := fn(): Task<Int> {",
-    "    99",
-    "};",
-    "driver := fn(): Task<Int> {",
-    "    g := countUp();",
-    "    t := compute();",
-    "    t.",
-    "    0",
-    "};",
-    ""
+"{ Int } := import \"type/int\";",
+"{ String } := import \"type/string\";",
+"{ Gen, Task } := import \"type/resumable\";",
+"countUp := fn(): Gen<Int, String> {",
+"    yield 10;",
+"    \"done\"",
+"};",
+"compute := fn(): Task<Int> {",
+"    99",
+"};",
+"driver := fn(): Task<Int> {",
+"    g := countUp();",
+"    t := compute();",
+"    t.",
+"    0",
+"};",
+""
 ].join("\n");
 test.check("write resumable.lts", fs.writeText(filePath, lspSrc).ok);
 
@@ -108,8 +108,8 @@ test.check("completion on Task offers resume", hasCompletionLabel(compTask, "res
 
 /* 3. Docgen extracts all Stage C1/C4 core modules cleanly */
 coreMods: List<String> = [
-    "coro", "cancel", "machine", "executor", "state",
-    "channel", "sync", "task", "flow", "host-io"
+"coro", "cancel", "machine", "executor", "state",
+"channel", "sync", "task", "flow", "host-io"
 ];
 loop coreMods as modName {
     modFile := path.join(root, "lib/core/" + modName + ".lt");

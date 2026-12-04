@@ -171,12 +171,12 @@ runCodecTests := fn(): Unit {
 
     /* 3. Hand-authored TOML with comments, literal strings, dotted keys, inline tables, underscore ints */
     handToml :=
-        "# top comment\n" +
-        "title = 'hello # not comment'\n" +
-        "count = 1_000\n" +
-        "inline = { a = 1, b = true }\n" +
-        "nested.deep = \"ok\"\n" +
-        "nums = [\n  10, # inline comment\n  20,\n]\n";
+    "# top comment\n" +
+    "title = 'hello # not comment'\n" +
+    "count = 1_000\n" +
+    "inline = { a = 1, b = true }\n" +
+    "nested.deep = \"ok\"\n" +
+    "nums = [\n  10, # inline comment\n  20,\n]\n";
     htDoc := toml.parseTomlDoc(handToml);
     assertTrue("hand TOML parses: " + htDoc.error, htDoc.ok, htDoc.error);
     assertEq("hand TOML title", "hello # not comment", ser.docFieldStringOr(htDoc, htDoc.rootId, "title", ""));
@@ -188,12 +188,12 @@ runCodecTests := fn(): Unit {
 
     /* 4. Hand-authored YAML with comments, document markers, flow collections, single quotes */
     handYaml :=
-        "---\n" +
-        "# comment\n" +
-        "title: 'it''s yaml'\n" +
-        "items: [a, b, c]\n" +
-        "meta: { ok: true, count: 7 }\n" +
-        "...\n";
+    "---\n" +
+    "# comment\n" +
+    "title: 'it''s yaml'\n" +
+    "items: [a, b, c]\n" +
+    "meta: { ok: true, count: 7 }\n" +
+    "...\n";
     hyDoc := yaml.parseYamlDoc(handYaml);
     assertTrue("hand YAML parses: " + hyDoc.error, hyDoc.ok, hyDoc.error);
     assertEq("hand YAML single-quote", "it's yaml", ser.docFieldStringOr(hyDoc, hyDoc.rootId, "title", ""));
@@ -202,13 +202,13 @@ runCodecTests := fn(): Unit {
 
     /* 5. Hand-authored XML with declaration, comments, attributes, entities */
     handXml :=
-        "<?xml version=\"1.0\"?>\n" +
-        "<!-- config -->\n" +
-        "<lite>\n" +
-        "  <name>a &amp; b</name>\n" +
-        "  <count type=\"int\">99</count>\n" +
-        "  <flag type=\"bool\">false</flag>\n" +
-        "</lite>\n";
+    "<?xml version=\"1.0\"?>\n" +
+    "<!-- config -->\n" +
+    "<lite>\n" +
+    "  <name>a &amp; b</name>\n" +
+    "  <count type=\"int\">99</count>\n" +
+    "  <flag type=\"bool\">false</flag>\n" +
+    "</lite>\n";
     hxDoc := xml.parseXmlDoc(handXml);
     assertTrue("hand XML parses: " + hxDoc.error, hxDoc.ok, hxDoc.error);
     assertEq("hand XML entity", "a & b", ser.docFieldStringOr(hxDoc, hxDoc.rootId, "name", ""));

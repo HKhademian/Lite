@@ -2,22 +2,20 @@
 
 proc := import "core/process";
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-builtTs := compilerBuild.buildCompiler(root, "ts");
+builtTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + builtTs.error, builtTs.ok);
-builtC := compilerBuild.buildCompiler(root, "c");
+builtC := host.buildCompiler(root, "c");
 test.check("build C compiler: " + builtC.error, builtC.ok);
 tsComp := builtTs.path;
 cComp := builtC.path;
 
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 heavyEnv := proc.envGet("LITE_SKIP_HEAVY");
 skipHeavy := heavyEnv.found and heavyEnv.value == "1";
 
@@ -43,7 +41,7 @@ vecMatSrc := [
 "io.outputLine(vecMat());"
 ].join("\n");
 
-cVecMat := compilerTest.compileStdin(root, cComp, vecMatSrc, "");
+cVecMat := host.compileStdin(root, cComp, vecMatSrc, "");
 test.checkInt("c vecMat compile status: " + cVecMat.stderr, 0, cVecMat.status);
 test.checkText("c vecMat compile stderr", "", cVecMat.stderr);
 test.check("c vecMat emits inline lt_arr_f64_4", cVecMat.stdout.contains("typedef struct { double data[4]; } lt_arr_f64_4;"));
@@ -118,27 +116,27 @@ paritySrc := [
 "mainWork();"
 ].join("\n");
 
-runTs := compilerTest.compileCheckRunTs(root, tsComp, paritySrc, "inline-array-parity.lts");
+runTs := host.compileCheckRun(root, tsComp, paritySrc, "inline-array-parity.lts");
 test.checkInt("ts parity compile+run status: " + runTs.stderr, 0, runTs.status);
 test.checkText("ts parity stderr", "", runTs.stderr);
 
 if ccProbe.available and not skipHeavy {
-    runC := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, paritySrc, "inline-array-parity.lts", "");
+    runC := host.compileCheckRunC(root, cComp, ccProbe.cc, paritySrc, "inline-array-parity.lts", "");
     test.checkInt("c parity compile+run status: " + runC.stderr, 0, runC.status);
     test.checkText("c parity stderr", "", runC.stderr);
     test.checkText("ts vs c parity stdout", runTs.stdout, runC.stdout);
 
     /* Bounds & slice fault parity */
     oobSrc := "io := import \"core/io\";\na := [1, 2, 3];\nio.outputLine(a[3]);\n";
-    oobTs := compilerTest.compileCheckRunTs(root, tsComp, oobSrc, "oob.lts");
-    oobC := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, oobSrc, "oob.lts", "");
+    oobTs := host.compileCheckRun(root, tsComp, oobSrc, "oob.lts");
+    oobC := host.compileCheckRunC(root, cComp, ccProbe.cc, oobSrc, "oob.lts", "");
     test.checkInt("oob ts status", 1, oobTs.status);
     test.checkInt("oob c status", 1, oobC.status);
     test.checkText("oob parity stderr", oobTs.stderr, oobC.stderr);
 
     zeroOobSrc := "io := import \"core/io\";\na: [Int; 0] = [];\nio.outputLine(a[0]);\n";
-    zTs := compilerTest.compileCheckRunTs(root, tsComp, zeroOobSrc, "zoob.lts");
-    zC := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, zeroOobSrc, "zoob.lts", "");
+    zTs := host.compileCheckRun(root, tsComp, zeroOobSrc, "zoob.lts");
+    zC := host.compileCheckRunC(root, cComp, ccProbe.cc, zeroOobSrc, "zoob.lts", "");
     test.checkInt("zero oob ts status", 1, zTs.status);
     test.checkInt("zero oob c status", 1, zC.status);
     test.checkText("zero oob parity stderr", zTs.stderr, zC.stderr);

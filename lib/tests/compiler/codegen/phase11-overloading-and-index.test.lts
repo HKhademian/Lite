@@ -4,9 +4,7 @@ test := import "core/test";
 fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
@@ -21,15 +19,15 @@ emptyBytes := fn(): List<Int> {
     xs
 };
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.buildCompiler(root, "ts");
+selTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.buildCompiler(root, "c");
+selC := host.buildCompiler(root, "c");
 test.check("build C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 
 /* 1. Multi-module + comprehensive Phase 11 feature matrix */
 p11Tmp := fs.makeTempDir("lite-p11-");
@@ -232,9 +230,9 @@ mainSrc := [
 mainPath := path.join(p11Tmp.path, "main.lts");
 _wMain := fs.writeText(mainPath, mainSrc);
 
-tsCompile := compilerTest.compileFile(tsComp, p11Tmp.path, [mainPath]);
+tsCompile := host.compileFile(tsComp, p11Tmp.path, [mainPath]);
 test.checkInt("phase11 full TS compile: " + tsCompile.stderr, 0, tsCompile.status);
-tsRun := compilerTest.checkAndRunTs(root, tsCompile.stdout);
+tsRun := host.checkAndRunC(root, tsCompile.stdout);
 test.checkInt("phase11 full TS check+run: " + tsRun.stderr, 0, tsRun.status);
 
 expectedOut := [
@@ -258,9 +256,9 @@ expectedOut := [
 test.checkText("phase11 full TS stdout", expectedOut, tsRun.stdout);
 
 if ccProbe.available {
-    cCompile := compilerTest.compileFile(cComp, p11Tmp.path, [mainPath]);
+    cCompile := host.compileFile(cComp, p11Tmp.path, [mainPath]);
     test.checkInt("phase11 full C compile: " + cCompile.stderr, 0, cCompile.status);
-    cRun := compilerTest.compileAndRunC(cCompile.stdout, ccProbe.cc, "");
+    cRun := host.compileAndRunC(cCompile.stdout, ccProbe.cc, "");
     test.checkInt("phase11 full C11 -Werror exit 0: " + cRun.stderr, 0, cRun.status);
     test.checkText("phase11 full C11 stdout == TS stdout", tsRun.stdout, cRun.stdout);
 
@@ -287,37 +285,37 @@ _wPriv := fs.writeText(privOvPath, [
 "ov := import \"./mod_ov\";",
 "main := fn(): String { ov.extOver(\"nope\") };"
 ].join("\n"));
-privOvRes := compilerTest.compileFile(tsComp, p11Tmp.path, [privOvPath]);
+privOvRes := host.compileFile(tsComp, p11Tmp.path, [privOvPath]);
 test.check("reject calling non-pub module overload: " + privOvRes.stderr,
 privOvRes.status =!= 0);
 _rmP11 := fs.remove(p11Tmp.path);
 
 /* 2. Compile-time rejection matrix */
-compilerTest.assertCompileErrorContains(root, tsComp, "reject duplicate identical function",
+host.assertCompileErrorContains(root, tsComp, "reject duplicate identical function",
 "f := fn(x: Int): Int { x };\nf := fn(x: Int): Int { x + 1 };",
 "duplicate function");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject return-type-only overload",
+host.assertCompileErrorContains(root, tsComp, "reject return-type-only overload",
 "f := fn(x: Int): Int { x };\nf := fn(x: Int): String { x.toText() };",
 "duplicate function");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject context-only overload",
+host.assertCompileErrorContains(root, tsComp, "reject context-only overload",
 "f := fn(x: Int) context(a: Int): Int { x + a };\nf := fn(x: Int) context(b: String): Int { x };",
 "duplicate function");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject alpha-equivalent generic duplicate",
+host.assertCompileErrorContains(root, tsComp, "reject alpha-equivalent generic duplicate",
 "f := fn<T>(x: T): Int { 1 };\nf := fn<U>(x: U): Int { 2 };",
 "duplicate function");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject duplicate type op",
+host.assertCompileErrorContains(root, tsComp, "reject duplicate type op",
 "P := record { v: Int; };\nP.get := fn(self: Self, i: Int): Int { self.v + i };\nP.get := fn(self: Self, i: Int): Int { self.v + i + 1 };",
 "duplicate type operation P.get");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject ambiguous positional label-only call",
+host.assertCompileErrorContains(root, tsComp, "reject ambiguous positional label-only call",
 "f := fn(a: Int): Int { a };\nf := fn(b: Int): Int { b + 1 };\nmain := fn(): Int { f(1) };",
 "ambiguous call to overloaded f");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject ambiguous generic interface bounds",
+host.assertCompileErrorContains(root, tsComp, "reject ambiguous generic interface bounds",
 [
 "IA := interface { a: fn(self: Self): Int; };",
 "IB := interface { b: fn(self: Self): Int; };",
@@ -330,31 +328,31 @@ compilerTest.assertCompileErrorContains(root, tsComp, "reject ambiguous generic 
 ].join("\n"),
 "ambiguous call to overloaded pick");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject no matching overload",
+host.assertCompileErrorContains(root, tsComp, "reject no matching overload",
 "f := fn(x: Int): Int { x };\nf := fn(s: String): Int { s.length() };\nmain := fn(): Int { f(true) };",
 "no matching overload for f");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject unannotated bare overloaded fn reference",
+host.assertCompileErrorContains(root, tsComp, "reject unannotated bare overloaded fn reference",
 "f := fn(x: Int): Int { x };\nf := fn(s: String): Int { s.length() };\nmain := fn(): Int { g := f; 1 };",
 "ambiguous reference to overloaded function f");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject mismatched expected type for overloaded fn value",
+host.assertCompileErrorContains(root, tsComp, "reject mismatched expected type for overloaded fn value",
 "f := fn(x: Int): Int { x };\nf := fn(s: String): Int { s.length() };\nmain := fn(): Int { g: fn(b: Bool): Int = f; g(true) };",
 "no overload of f matches expected type");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject selection-before-context missing context without fallback",
+host.assertCompileErrorContains(root, tsComp, "reject selection-before-context missing context without fallback",
 "g := fn(x: Int) context(c: Int): Int { x + c };\ng := fn<T>(x: T): Int { 0 };\nmain := fn(): Int { g(5) };",
 "missing context c");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject retired $getSlice compiler hook",
+host.assertCompileErrorContains(root, tsComp, "reject retired $getSlice compiler hook",
 "S := record { v: Int; };\nS.$getSlice := fn(self: Self, s: Int, e: Int): Int { s + e };",
 "unknown compiler hook");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject retired $getMutSlice compiler hook",
+host.assertCompileErrorContains(root, tsComp, "reject retired $getMutSlice compiler hook",
 "S := record { v: Int; };\nS.$getMutSlice := fn(self: mut Self, s: Int, e: Int): Int { s + e };",
 "unknown compiler hook");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject write to type with only read-only Index",
+host.assertCompileErrorContains(root, tsComp, "reject write to type with only read-only Index",
 [
 "iface := import \"type/indexable\";",
 "Ro := record { items: List<Int>; };",
@@ -363,7 +361,7 @@ compilerTest.assertCompileErrorContains(root, tsComp, "reject write to type with
 ].join("\n"),
 "IndexMut");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject unsupported Index key type",
+host.assertCompileErrorContains(root, tsComp, "reject unsupported Index key type",
 [
 "iface := import \"type/indexable\";",
 "Ro := record { items: List<Int>; };",

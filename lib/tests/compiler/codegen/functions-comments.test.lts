@@ -3,23 +3,21 @@
 fs := import "core/file";
 path := import "core/path";
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 
 /* restricted compiler treats nested, doc and raw comments as separating trivia */
 commentSrc :=
@@ -41,11 +39,11 @@ commentSrc :=
 "/*## longer fence: the text may contain #*/ without ending the comment. ##*/\n" +
 "io.outputLine(x, y, z);";
 withoutComments := "io := import \"core/io\"; x := 10 + 2;\ny := x * 3;\nz := y + 1;\nio.outputLine(x, y, z);\n";
-commentTs := compilerTest.compileStdin(root, tsComp, commentSrc, "");
-commentTsBase := compilerTest.compileStdin(root, tsComp, withoutComments, "");
+commentTs := host.compileStdin(root, tsComp, commentSrc, "");
+commentTsBase := host.compileStdin(root, tsComp, withoutComments, "");
 test.checkInt("comments TS compile", 0, commentTs.status);
 test.checkText("comments TS identical", commentTsBase.stdout, commentTs.stdout);
-compilerTest.assertCompileRunTs(root, tsComp, "comments TS run", commentSrc, "12 36 37\n");
+host.assertCompileRun(root, tsComp, "comments TS run", commentSrc, "12 36 37\n");
 
 commentBadSrc: List<String> = [
 "io := import \"core/io\"; io.outputLine(1/*x*/2);",
@@ -53,8 +51,8 @@ commentBadSrc: List<String> = [
 "io := import \"core/io\"; io.outputLine(1);\n/*# raw */\n",
 "/*## raw #*/",
 ];
-compilerTest.assertCompileError(root, tsComp, "comments bad TS", commentBadSrc[0], "1:45: expected )\n");
-compilerTest.assertCompileError(root, cComp, "comments bad C", commentBadSrc[0], "1:45: expected )\n");
+host.assertCompileError(root, tsComp, "comments bad TS", commentBadSrc[0], "1:45: expected )\n");
+host.assertCompileError(root, cComp, "comments bad C", commentBadSrc[0], "1:45: expected )\n");
 commentBadSuffix: List<String> = [
 "",
 "/__lite_stdin__.lts:2:1: unterminated comment\n",
@@ -63,22 +61,22 @@ commentBadSuffix: List<String> = [
 ];
 var cbi := 1;
 loop cbi < 4 {
-    cBadTs := compilerTest.compileStdin(root, tsComp, commentBadSrc[cbi], "");
+    cBadTs := host.compileStdin(root, tsComp, commentBadSrc[cbi], "");
     test.checkInt("comments bad TS status " + cbi.toText(), 2, cBadTs.status);
     test.checkText("comments bad TS stdout " + cbi.toText(), "", cBadTs.stdout);
     test.check("comments bad TS stderr " + cbi.toText() + ": " + cBadTs.stderr, cBadTs.stderr.endsWith(commentBadSuffix[cbi]));
-    cBadC := compilerTest.compileStdin(root, cComp, commentBadSrc[cbi], "");
+    cBadC := host.compileStdin(root, cComp, commentBadSrc[cbi], "");
     test.checkInt("comments bad C status " + cbi.toText(), 2, cBadC.status);
     test.checkText("comments bad C stdout " + cbi.toText(), "", cBadC.stdout);
     test.check("comments bad C stderr " + cbi.toText() + ": " + cBadC.stderr, cBadC.stderr.endsWith(commentBadSuffix[cbi]));
     cbi = cbi + 1;
 }
 if ccInfo.available {
-    commentC := compilerTest.compileStdin(root, cComp, commentSrc, "");
-    commentCBase := compilerTest.compileStdin(root, cComp, withoutComments, "");
+    commentC := host.compileStdin(root, cComp, commentSrc, "");
+    commentCBase := host.compileStdin(root, cComp, withoutComments, "");
     test.checkInt("comments C compile", 0, commentC.status);
     test.checkText("comments C identical", commentCBase.stdout, commentC.stdout);
-    cRun := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, commentSrc, "", "");
+    cRun := host.compileCheckRunC(root, cComp, ccInfo.cc, commentSrc, "", "");
     test.checkInt("comments C run", 0, cRun.status);
     test.checkText("comments C stdout", "12 36 37\n", cRun.stdout);
 }
@@ -93,16 +91,16 @@ fnSrc :=
 "value := fn (u: Unit): Int { return 7; }\n" +
 "io := import \"core/io\"; io.outputLine(double(21), add(2, 3), echo(\"ok\"), positive(1), positive(-1), value(noop()));\n" +
 "noop();";
-compilerTest.assertCompileRunTs(root, tsComp, "scalar functions", fnSrc, "42 5 ok true false 7\n");
+host.assertCompileRun(root, tsComp, "scalar functions", fnSrc, "42 5 ok true false 7\n");
 
 recSrc :=
 "factorial := fn (n: Int): Int { if n <= 1 { return 1; } return n * self(n - 1); }\n" +
 "countdown := fn (n: Int): Int { if n == 0 { return 0; } return 1 + countdown(n - 1); }\n" +
 "io := import \"core/io\"; io.outputLine(factorial(5), countdown(3));";
-recCompiled := compilerTest.compileStdin(root, tsComp, recSrc, "");
-recCompiled2 := compilerTest.compileStdin(root, tsComp, recSrc, "");
+recCompiled := host.compileStdin(root, tsComp, recSrc, "");
+recCompiled2 := host.compileStdin(root, tsComp, recSrc, "");
 test.checkText("recursive deterministic", recCompiled2.stdout, recCompiled.stdout);
-compilerTest.assertCompileRunTs(root, tsComp, "recursive functions", recSrc, "120 3\n");
+host.assertCompileRun(root, tsComp, "recursive functions", recSrc, "120 3\n");
 
 /* restricted compiler completes scalar functions from tail expressions */
 tailSrc :=
@@ -110,15 +108,15 @@ tailSrc :=
 "greeting := fn (): String { \"hi\" }\n" +
 "pick := fn (flag: Bool): Int { if flag { return 1; } 2 }\n" +
 "io := import \"core/io\"; io.outputLine(double(21), greeting(), pick(true), pick(false));";
-compilerTest.assertCompileRunTs(root, tsComp, "function tails", tailSrc, "42 hi 1 2\n");
+host.assertCompileRun(root, tsComp, "function tails", tailSrc, "42 hi 1 2\n");
 
 /* restricted compiler completes function tails from Bool literals and calls */
 boolTailSrc :=
 "isZero := fn (x: Int): Bool { if x == 0 { return true; } false }\n" +
 "flag := fn (x: Int): Bool { isZero(x) }\n" +
 "io := import \"core/io\"; io.outputLine(flag(0), flag(1));";
-compilerTest.assertCompileRunTs(root, tsComp, "bool tail", boolTailSrc, "true false\n");
-compilerTest.assertCompileError(root, tsComp, "bool tail bad", "bad := fn (): Bool { \"text\" }\n", "1:22: cannot return String from function bad returning Bool\n");
+host.assertCompileRun(root, tsComp, "bool tail", boolTailSrc, "true false\n");
+host.assertCompileError(root, tsComp, "bool tail bad", "bad := fn (): Bool { \"text\" }\n", "1:22: cannot return String from function bad returning Bool\n");
 
 /* restricted compiler allows top-level declarations between functions */
 betweenSrc :=
@@ -126,7 +124,7 @@ betweenSrc :=
 "label := \"n\";\n" +
 "two := fn (): String { label + label }\n" +
 "io := import \"core/io\"; io.outputLine(one(), two());";
-compilerTest.assertCompileRunTs(root, tsComp, "between decls", betweenSrc, "1 nn\n");
+host.assertCompileRun(root, tsComp, "between decls", betweenSrc, "1 nn\n");
 
 /* restricted compiler diagnoses scalar function arity, argument and return mismatches */
 prefix := "f := fn (x: Int): Int { return x; }\n";
@@ -144,7 +142,7 @@ fnBadErr: List<String> = [
 ];
 var fbi := 0;
 loop fbi < 4 {
-    compilerTest.assertCompileError(root, tsComp, "fn bad " + fnBadSrc[fbi], fnBadSrc[fbi], fnBadErr[fbi]);
+    host.assertCompileError(root, tsComp, "fn bad " + fnBadSrc[fbi], fnBadSrc[fbi], fnBadErr[fbi]);
     fbi = fbi + 1;
 }
 
@@ -166,16 +164,16 @@ valIfSrc :=
 "io.outputLine(classify(-1), classify(0), classify(5));\n" +
 "io.outputLine(nested(true, true), nested(true, false), nested(false, false));\n" +
 "io.outputLine(early(true), early(false), pickBool(if true { true } else { false }));";
-valIf1 := compilerTest.compileStdin(root, tsComp, valIfSrc, "");
-valIf2 := compilerTest.compileStdin(root, tsComp, valIfSrc, "");
+valIf1 := host.compileStdin(root, tsComp, valIfSrc, "");
+valIf2 := host.compileStdin(root, tsComp, valIfSrc, "");
 test.checkText("value if deterministic", valIf2.stdout, valIf1.stdout);
-compilerTest.assertCompileRunTs(root, tsComp, "value if", valIfSrc, "41 2 7 10 20\nyes no true false\nnegative zero positive\n1 2 3\n1 2 true\n");
-valIfC := compilerTest.compileStdin(root, cComp, valIfSrc, "");
+host.assertCompileRun(root, tsComp, "value if", valIfSrc, "41 2 7 10 20\nyes no true false\nnegative zero positive\n1 2 3\n1 2 true\n");
+valIfC := host.compileStdin(root, cComp, valIfSrc, "");
 test.checkInt("value if C status", 0, valIfC.status);
 test.checkText("value if C stderr", "", valIfC.stderr);
-ccIfProbe := compilerTest.probeCc();
+ccIfProbe := host.probeCc();
 if ccIfProbe.available {
-    valIfCRun := compilerTest.compileAndRunC(valIfC.stdout, ccIfProbe.cc, "");
+    valIfCRun := host.compileAndRunC(valIfC.stdout, ccIfProbe.cc, "");
     test.checkInt("value if C run status", 0, valIfCRun.status);
     test.checkText("value if C run stdout", "41 2 7 10 20\nyes no true false\nnegative zero positive\n1 2 3\n1 2 true\n", valIfCRun.stdout);
 }
@@ -200,13 +198,13 @@ stmtIfSrc :=
 "guard := fn (a: Bool, b: Bool): Bool { if a { not b } else { false } }\n" +
 "io.outputLine(pick(-2).text, pick(0).next, pick(5).next, bump(-3), bump(4), grade(95), grade(85), grade(10));\n" +
 "io.outputLine(negate(true), negate(false), guard(true, false), guard(false, false));";
-compilerTest.assertCompileRunTs(root, tsComp, "stmt if branches", stmtIfSrc, "neg 0 10 0 5 a b c\nfalse true true false\n");
+host.assertCompileRun(root, tsComp, "stmt if branches", stmtIfSrc, "neg 0 10 0 5 a b c\nfalse true true false\n");
 
 incSrc :=
 "io := import \"core/io\";\n" +
 "g := fn (x: Bool): Int { if x { io.errorLine(\"a\"); } else { 2 } }\n" +
 "io.outputLine(g(true));\n";
-compilerTest.assertCompileError(root, tsComp, "incomplete if branch", incSrc, "2:33: cannot return Unit from function g returning Int\n");
+host.assertCompileError(root, tsComp, "incomplete if branch", incSrc, "2:33: cannot return Unit from function g returning Int\n");
 
 /* restricted compiler diagnoses invalid value if expressions and rejects them in C */
 valIfBadSrc: List<String> = [
@@ -223,18 +221,18 @@ valIfBadErr: List<String> = [
 ];
 var vi := 0;
 loop vi < 4 {
-    compilerTest.assertCompileError(root, tsComp, "value if bad " + valIfBadSrc[vi], valIfBadSrc[vi], valIfBadErr[vi]);
-    compilerTest.assertCompileError(root, cComp, "value if bad C " + valIfBadSrc[vi], valIfBadSrc[vi], valIfBadErr[vi]);
+    host.assertCompileError(root, tsComp, "value if bad " + valIfBadSrc[vi], valIfBadSrc[vi], valIfBadErr[vi]);
+    host.assertCompileError(root, cComp, "value if bad C " + valIfBadSrc[vi], valIfBadSrc[vi], valIfBadErr[vi]);
     vi = vi + 1;
 }
-shortCircuitIfC := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; var z := 0; x := if true { 42 } else { 1 / z }; io.outputLine(x);\n", "");
+shortCircuitIfC := host.compileStdin(root, cComp, "io := import \"core/io\"; var z := 0; x := if true { 42 } else { 1 / z }; io.outputLine(x);\n", "");
 test.checkInt("value if short-circuit C status", 0, shortCircuitIfC.status);
 if ccIfProbe.available {
-    shortRun := compilerTest.compileAndRunC(shortCircuitIfC.stdout, ccIfProbe.cc, "");
+    shortRun := host.compileAndRunC(shortCircuitIfC.stdout, ccIfProbe.cc, "");
     test.checkInt("value if short-circuit C run status", 0, shortRun.status);
     test.checkText("value if short-circuit C run stdout", "42\n", shortRun.stdout);
 }
-actionIfC := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; if true { io.outputLine(1); } else { io.outputLine(2); }\n", "");
+actionIfC := host.compileStdin(root, cComp, "io := import \"core/io\"; if true { io.outputLine(1); } else { io.outputLine(2); }\n", "");
 test.checkInt("action if C status", 0, actionIfC.status);
 refAct42C := fs.readText(path.join(root, "compiler/tests/references/generated/report-42.c")).text;
 actMainIdx := refAct42C.indexOf("int main(void) {\n", 0);

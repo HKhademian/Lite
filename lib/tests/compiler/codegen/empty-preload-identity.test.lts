@@ -70,53 +70,53 @@ runAll3 := fn(name: String, src: String, preloadPath: String, wantOut: String): 
 /* 1. Under empty `$preload`, user-declared generic types named `Coro`, `RawPtr`, `RawList`, `List`, `Option`
       resolve to the USER's records without colliding with compiler intrinsics! */
 shadowSrc :=
-    "io := import \"core/io\";\n" +
-    "{ Unit } := import \"type/unit\";\n" +
-    "{ Int } := import \"type/int\";\n" +
-    "Coro := record<T: Type> { state: T; };\n" +
-    "RawPtr := record<T: Type> { addr: T; };\n" +
-    "RawList := record<T: Type> { head: T; };\n" +
-    "List := record<T: Type> { first: T; count: Int; };\n" +
-    "Option := record<T: Type> { present: Int; val: T; };\n" +
-    "c: Coro<Int> = Coro<Int> { state = 10 };\n" +
-    "p: RawPtr<Int> = RawPtr<Int> { addr = 20 };\n" +
-    "rl: RawList<Int> = RawList<Int> { head = 30 };\n" +
-    "ls: List<Int> = List<Int> { first = 40, count = 2 };\n" +
-    "op: Option<Int> = Option<Int> { present = 1, val = 50 };\n" +
-    "total := c.state + p.addr + rl.head + ls.first + ls.count + op.val + op.present;\n" +
-    "io.outputLine(\"shadow\", total.toText());\n";
+"io := import \"core/io\";\n" +
+"{ Unit } := import \"type/unit\";\n" +
+"{ Int } := import \"type/int\";\n" +
+"Coro := record<T: Type> { state: T; };\n" +
+"RawPtr := record<T: Type> { addr: T; };\n" +
+"RawList := record<T: Type> { head: T; };\n" +
+"List := record<T: Type> { first: T; count: Int; };\n" +
+"Option := record<T: Type> { present: Int; val: T; };\n" +
+"c: Coro<Int> = Coro<Int> { state = 10 };\n" +
+"p: RawPtr<Int> = RawPtr<Int> { addr = 20 };\n" +
+"rl: RawList<Int> = RawList<Int> { head = 30 };\n" +
+"ls: List<Int> = List<Int> { first = 40, count = 2 };\n" +
+"op: Option<Int> = Option<Int> { present = 1, val = 50 };\n" +
+"total := c.state + p.addr + rl.head + ls.first + ls.count + op.val + op.present;\n" +
+"io.outputLine(\"shadow\", total.toText());\n";
 runAll3("user_shadow_empty_preload", shadowSrc, "", "shadow 153\n");
 
 /* 2. Under empty `$preload`, user-declared `distinct RawString := Int` stays a distinct Int (NOT TY_STRING!) */
 {
     var mut s := check.newCheckSession(root);
     check.setVirtualFile(mut s, "user/shadow_distinct.lts",
-        "{ Int } := import \"type/int\";\n" +
-        "{ String } := import \"type/string\";\n" +
-        "RawString := distinct Int;\n" +
-        "x: RawString = cast<RawString>(42);\n" +
-        "bad: String = x;\n");
+    "{ Int } := import \"type/int\";\n" +
+    "{ String } := import \"type/string\";\n" +
+    "RawString := distinct Int;\n" +
+    "x: RawString = cast<RawString>(42);\n" +
+    "bad: String = x;\n");
     r := check.checkProject(mut s, "user/shadow_distinct.lts", .ActiveAll);
     test.check("user distinct RawString does not collapse to TY_STRING", not r.ok);
 }
 
 /* 3. Under empty `$preload`, explicitly importing canonical `type/` modules works cleanly across all 3 backends */
 canonicalSrc :=
-    "io := import \"core/io\";\n" +
-    "{ Int } := import \"type/int\";\n" +
-    "{ String } := import \"type/string\";\n" +
-    "{ List } := import \"type/list\";\n" +
-    "{ Option } := import \"type/option\";\n" +
-    "{ Gen } := import \"type/resumable\";\n" +
-    "counter := fn(n: Int): Gen<Int> {\n" +
-    "    var i := 1;\n" +
-    "    loop i <= n { yield i; i += 1; }\n" +
-    "};\n" +
-    "mut xs: List<Int> = [];\n" +
-    "loop counter(3) as v { mut xs.pushBack(v); }\n" +
-    "o: Option<Int> = .Some(xs[0] + xs[1] + xs[2] + Int.byteSize);\n" +
-    "ans := match o { .Some(v) { v } .None { 0 } };\n" +
-    "io.outputLine(\"canon\", ans.toText());\n";
+"io := import \"core/io\";\n" +
+"{ Int } := import \"type/int\";\n" +
+"{ String } := import \"type/string\";\n" +
+"{ List } := import \"type/list\";\n" +
+"{ Option } := import \"type/option\";\n" +
+"{ Gen } := import \"type/resumable\";\n" +
+"counter := fn(n: Int): Gen<Int> {\n" +
+"    var i := 1;\n" +
+"    loop i <= n { yield i; i += 1; }\n" +
+"};\n" +
+"mut xs: List<Int> = [];\n" +
+"loop counter(3) as v { mut xs.pushBack(v); }\n" +
+"o: Option<Int> = .Some(xs[0] + xs[1] + xs[2] + Int.byteSize);\n" +
+"ans := match o { .Some(v) { v } .None { 0 } };\n" +
+"io.outputLine(\"canon\", ans.toText());\n";
 runAll3("canonical_empty_preload", canonicalSrc, "", "canon 14\n");
 
 _rmEnd := fs.remove(wsDir);

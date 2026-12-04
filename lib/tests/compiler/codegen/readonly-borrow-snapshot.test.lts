@@ -5,20 +5,18 @@ fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 
 tmpRes := fs.makeTempDir("lite-readonly-borrow-test-");
 test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
@@ -163,7 +161,7 @@ expectedOut :=
 "localAndReturn 60 3 4\n";
 
 /* 1. TS target: compile, verify zero-copy codegen for unaliased local/param calls, and run */
-tsComp := compilerTest.compileStdin(root, selTs.path, src, "");
+tsComp := host.compileStdin(root, selTs.path, src, "");
 test.checkInt("TS compile status: " + tsComp.stderr, 0, tsComp.status);
 test.check("TS zero-copy forwardSum(localC): no array clone", tsComp.stdout.contains("liteFn_forwardSum(lite_localC)"));
 test.check("TS zero-copy sumList(xs): no array clone", tsComp.stdout.contains("liteFn_sumList(lite_xs)"));
@@ -172,18 +170,18 @@ test.check("TS global Z still snapshotted", tsComp.stdout.contains("liteFn_check
 /* Negative exclusivity checks on both TS and C11 */
 exclusivityAliasSrc := "f := fn(src: List<Int>, dst: mut List<Int>): Unit { mut dst.pushBack(src[0]); }; mut xs: List<Int> = [1]; f(xs, mut xs);\n";
 exclusivityDupMutSrc := "swap := fn(a: mut List<Int>, b: mut List<Int>): Unit { mut a.pushBack(b[0]); }; mut xs: List<Int> = [1]; swap(mut xs, mut xs);\n";
-compilerTest.assertCompileErrorContains(root, selTs.path, "exclusivity read-only + mut rejected (TS)", exclusivityAliasSrc, "cannot pass xs as both read-only and mut in the same call");
-compilerTest.assertCompileErrorContains(root, selC.path, "exclusivity read-only + mut rejected (C11)", exclusivityAliasSrc, "cannot pass xs as both read-only and mut in the same call");
-compilerTest.assertCompileErrorContains(root, selTs.path, "exclusivity double mut rejected (TS)", exclusivityDupMutSrc, "cannot pass xs multiple times as mut in the same call");
-compilerTest.assertCompileErrorContains(root, selC.path, "exclusivity double mut rejected (C11)", exclusivityDupMutSrc, "cannot pass xs multiple times as mut in the same call");
+host.assertCompileErrorContains(root, selTs.path, "exclusivity read-only + mut rejected (TS)", exclusivityAliasSrc, "cannot pass xs as both read-only and mut in the same call");
+host.assertCompileErrorContains(root, selC.path, "exclusivity read-only + mut rejected (C11)", exclusivityAliasSrc, "cannot pass xs as both read-only and mut in the same call");
+host.assertCompileErrorContains(root, selTs.path, "exclusivity double mut rejected (TS)", exclusivityDupMutSrc, "cannot pass xs multiple times as mut in the same call");
+host.assertCompileErrorContains(root, selC.path, "exclusivity double mut rejected (C11)", exclusivityDupMutSrc, "cannot pass xs multiple times as mut in the same call");
 
-tsRun := compilerTest.checkAndRunTs(root, tsComp.stdout);
+tsRun := host.checkAndRunC(root, tsComp.stdout);
 test.checkInt("TS run status: " + tsRun.stderr, 0, tsRun.status);
 test.checkText("TS stdout", expectedOut, tsRun.stdout);
 
 /* 2. C11 target + ASan/UBSan */
 if ccInfo.available {
-    cComp := compilerTest.compileStdin(root, selC.path, src, "");
+    cComp := host.compileStdin(root, selC.path, src, "");
     test.checkInt("C11 compile status: " + cComp.stderr, 0, cComp.status);
     emptyEnv: List<String> = [];
     cFile := path.join(tmpDir, "borrow.c");

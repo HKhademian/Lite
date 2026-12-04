@@ -405,18 +405,18 @@ test.check("repo root found", root =!= "");
 {
     var mut selfSess := check.newCheckSession(root);
     compilerMods: List<String> = [
-        "lib/lite/compiler/lexer.lt",
-        "lib/lite/compiler/ast.lt",
-        "lib/lite/compiler/cache.lt",
-        "lib/lite/compiler/parser.lt",
-        "lib/lite/compiler/check.lt",
-        "lib/lite/compiler/lmir.lt",
-        "lib/lite/compiler/lower.lt",
-        "lib/lite/compiler/emit-c.lt",
-        "lib/lite/compiler/emit-wasm.lt",
-        "lib/lite/compiler/pkg.lt",
-        "lib/lite/compiler/lsp.lt",
-        "lib/lite/compiler/lvm.lt"
+    "lib/lite/compiler/lexer.lt",
+    "lib/lite/compiler/ast.lt",
+    "lib/lite/compiler/cache.lt",
+    "lib/lite/compiler/parser.lt",
+    "lib/lite/compiler/check.lt",
+    "lib/lite/compiler/lmir.lt",
+    "lib/lite/compiler/lower.lt",
+    "lib/lite/compiler/emit-c.lt",
+    "lib/lite/compiler/emit-wasm.lt",
+    "lib/lite/compiler/pkg.lt",
+    "lib/lite/compiler/lsp.lt",
+    "lib/lite/compiler/lvm.lt"
     ];
     loop compilerMods as modFile {
         selfRes := check.checkProject(mut selfSess, modFile, check.CheckMode.ActiveAll);

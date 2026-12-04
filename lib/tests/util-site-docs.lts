@@ -18,11 +18,11 @@ test.checkBool("has handbook outPath", true, disc.jsonText.contains("docs/handbo
 test.checkBool("has spec overview", true, disc.jsonText.contains("docs/design/overview.html"));
 
 sampleInput := "{"
-    + "\"repoUrl\":\"https://github.com/example/lite\""
-    + ",\"entries\":["
-    + "{\"meta\":{\"sourcePath\":\"language/learn/handbook/getting-started/overview-and-setup.md\",\"outPath\":\"docs/handbook/overview-and-setup.html\",\"layer\":\"handbook\",\"group\":\"handbook\",\"navLabel\":\"1. Overview\",\"summary\":\"Intro\",\"chapterSlug\":\"overview-and-setup\",\"verifiedInTs\":true},\"title\":\"Overview\",\"status\":\"shipped\",\"toc\":[{\"level\":2,\"id\":\"sec\",\"text\":\"Sec\"}],\"processedHtml\":\"<h2 id=\\\"sec\\\">Sec</h2><a href=\\\"#sec\\\">link</a>\"}"
-    + ",{\"meta\":{\"sourcePath\":\"docs/README.md\",\"outPath\":\"docs/design/overview.html\",\"layer\":\"spec\",\"group\":\"start\",\"navLabel\":\"README\",\"verifiedInTs\":true},\"title\":\"Design Docs\",\"status\":\"selected\",\"toc\":[],\"processedHtml\":\"<p>Spec</p>\"}"
-    + "]}";
++ "\"repoUrl\":\"https://github.com/example/lite\""
++ ",\"entries\":["
++ "{\"meta\":{\"sourcePath\":\"language/learn/handbook/getting-started/overview-and-setup.md\",\"outPath\":\"docs/handbook/overview-and-setup.html\",\"layer\":\"handbook\",\"group\":\"handbook\",\"navLabel\":\"1. Overview\",\"summary\":\"Intro\",\"chapterSlug\":\"overview-and-setup\",\"verifiedInTs\":true},\"title\":\"Overview\",\"status\":\"shipped\",\"toc\":[{\"level\":2,\"id\":\"sec\",\"text\":\"Sec\"}],\"processedHtml\":\"<h2 id=\\\"sec\\\">Sec</h2><a href=\\\"#sec\\\">link</a>\"}"
++ ",{\"meta\":{\"sourcePath\":\"docs/README.md\",\"outPath\":\"docs/design/overview.html\",\"layer\":\"spec\",\"group\":\"start\",\"navLabel\":\"README\",\"verifiedInTs\":true},\"title\":\"Design Docs\",\"status\":\"selected\",\"toc\":[],\"processedHtml\":\"<p>Spec</p>\"}"
++ "]}";
 built := siteDocs.buildDocsPayloadJson(sampleInput);
 test.checkText("build err", "", built.error);
 test.checkBool("build ok", true, built.ok);

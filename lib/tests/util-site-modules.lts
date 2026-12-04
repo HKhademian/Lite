@@ -12,19 +12,19 @@ _d1 := fs.makeDir(path.join(syn, "samples"));
 _w1 := fs.writeText(path.join(syn, "samples/demo.lts"), "io := import \"core/io\";\nio.outputLine(1);\n");
 
 inputJson := "{"
-    + "\"rootDir\":" + json.quoteString(syn)
-    + ",\"repoUrl\":\"https://github.com/example/lite\""
-    + ",\"samples\":[{\"id\":\"demo\",\"title\":\"Demo\",\"file\":\"samples/demo.lts\",\"badge\":\"showcase\"}]"
-    + ",\"modules\":[{"
-    + "\"id\":\"core/io\",\"namespace\":\"core\",\"name\":\"io\",\"file\":\"lib/core/io.lt\",\"environment\":\"universal\",\"summary\":\"Input `and` output.\","
-    + "\"importHtml\":\"<span>import</span>\","
-    + "\"symbols\":["
-    + "{\"kind\":\"fn\",\"name\":\"outputLine\",\"signature\":\"pub outputLine := fn(x: String): Unit\",\"signatureHtml\":\"<code>outputLine</code>\",\"isHostDeclaration\":true,\"doc\":\"Print `line`.\",\"line\":42},"
-    + "{\"kind\":\"type\",\"name\":\"Box.Entry\",\"signature\":\"pub Box<T>.Entry := record { v: T; }\",\"signatureHtml\":\"<code>Box.Entry</code>\",\"isHostDeclaration\":false,\"doc\":\"Box entry.\",\"line\":50},"
-    + "{\"kind\":\"type\",\"name\":\"Box.Stats\",\"aliasTarget\":\"Box.Entry\",\"signature\":\"pub Box<T>.Stats := alias Box<T>.Entry\",\"signatureHtml\":\"<code>Box.Stats</code>\",\"isHostDeclaration\":false,\"doc\":\"Entry alias.\",\"line\":55}"
-    + "]"
-    + "}]"
-    + "}";
++ "\"rootDir\":" + json.quoteString(syn)
++ ",\"repoUrl\":\"https://github.com/example/lite\""
++ ",\"samples\":[{\"id\":\"demo\",\"title\":\"Demo\",\"file\":\"samples/demo.lts\",\"badge\":\"showcase\"}]"
++ ",\"modules\":[{"
++ "\"id\":\"core/io\",\"namespace\":\"core\",\"name\":\"io\",\"file\":\"lib/core/io.lt\",\"environment\":\"universal\",\"summary\":\"Input `and` output.\","
++ "\"importHtml\":\"<span>import</span>\","
++ "\"symbols\":["
++ "{\"kind\":\"fn\",\"name\":\"outputLine\",\"signature\":\"pub outputLine := fn(x: String): Unit\",\"signatureHtml\":\"<code>outputLine</code>\",\"isHostDeclaration\":true,\"doc\":\"Print `line`.\",\"line\":42},"
++ "{\"kind\":\"type\",\"name\":\"Box.Entry\",\"signature\":\"pub Box<T>.Entry := record { v: T; }\",\"signatureHtml\":\"<code>Box.Entry</code>\",\"isHostDeclaration\":false,\"doc\":\"Box entry.\",\"line\":50},"
++ "{\"kind\":\"type\",\"name\":\"Box.Stats\",\"aliasTarget\":\"Box.Entry\",\"signature\":\"pub Box<T>.Stats := alias Box<T>.Entry\",\"signatureHtml\":\"<code>Box.Stats</code>\",\"isHostDeclaration\":false,\"doc\":\"Entry alias.\",\"line\":55}"
++ "]"
++ "}]"
++ "}";
 
 res := siteMods.buildModulesPayloadJson(inputJson);
 test.checkText("modules build err", "", res.error);

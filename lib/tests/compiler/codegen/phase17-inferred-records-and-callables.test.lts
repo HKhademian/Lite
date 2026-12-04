@@ -6,9 +6,7 @@ test := import "core/test";
 fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -19,20 +17,20 @@ emptyBytes := fn(): List<Int> {
     xs
 };
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.buildCompiler(root, "ts");
+selTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.buildCompiler(root, "c");
+selC := host.buildCompiler(root, "c");
 test.check("build C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 
 runTargetArtifact := fn(label: String, tsCode: String, cCode: String, expectedOut: String): Unit {
-    tsChk := compilerTest.checkTsCode(root, tsCode);
+    tsChk := host.checkCCode(root, tsCode);
     test.check(label + " tsc --strict: " + tsChk.error, tsChk.ok);
-    tsRun := compilerTest.checkAndRunTs(root, tsCode);
+    tsRun := host.checkAndRunC(root, tsCode);
     test.checkInt(label + " ts run status: " + tsRun.stderr, 0, tsRun.status);
     test.checkText(label + " ts stdout", expectedOut, tsRun.stdout);
 
@@ -71,30 +69,30 @@ runTargetArtifact := fn(label: String, tsCode: String, cCode: String, expectedOu
 };
 
 runAll := fn(label: String, src: String, expectedOut: String): Unit {
-    tsCompRes := compilerTest.compileStdin(root, tsComp, src, "");
+    tsCompRes := host.compileStdin(root, tsComp, src, "");
     test.checkInt(label + " ts compile: " + tsCompRes.stderr, 0, tsCompRes.status);
     var cCode := "";
     if ccProbe.available {
-        cCompRes := compilerTest.compileStdin(root, cComp, src, "");
+        cCompRes := host.compileStdin(root, cComp, src, "");
         test.checkInt(label + " c compile: " + cCompRes.stderr, 0, cCompRes.status);
         cCode = cCompRes.stdout;
     }
     runTargetArtifact(label, tsCompRes.stdout, cCode, expectedOut);
 };
 
-compileProjFile := fn(compPath: String, workDir: String, entryRel: String, outFile: String): compilerTest.RunOutput {
+compileProjFile := fn(compPath: String, workDir: String, entryRel: String, outFile: String): host.RunOutput {
     compOut := path.join(workDir, "comp.stdout");
     compErr := path.join(workDir, "comp.stderr");
     args: List<String> = [compPath, entryRel, "--out", outFile];
-    res := proc.runBytes(project.nodeExecPath(), args, workDir, [], 60000, emptyBytes(), compOut, compErr);
+    res := proc.runBytes(host.nodeExecPath(), args, workDir, [], 60000, emptyBytes(), compOut, compErr);
     test.check("compileProjFile error: " + res.error, res.error == "");
-    compilerTest.RunOutput { status = res.status, stdout = fs.readText(compOut).text, stderr = fs.readText(compErr).text }
+    host.RunOutput { status = res.status, stdout = fs.readText(compOut).text, stderr = fs.readText(compErr).text }
 };
 
 expectRejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
-    compilerTest.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
+    host.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
     if ccProbe.available {
-        compilerTest.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
+        host.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
     }
 };
 

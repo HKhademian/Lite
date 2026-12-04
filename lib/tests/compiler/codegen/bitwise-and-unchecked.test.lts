@@ -2,24 +2,22 @@
 
 proc := import "core/process";
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-builtTs := compilerBuild.buildCompiler(root, "ts");
+builtTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + builtTs.error, builtTs.ok);
-builtC := compilerBuild.buildCompiler(root, "c");
+builtC := host.buildCompiler(root, "c");
 test.check("build C compiler: " + builtC.error, builtC.ok);
 tsComp := builtTs.path;
 cComp := builtC.path;
 
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 heavyEnv := proc.envGet("LITE_SKIP_HEAVY");
 skipHeavy := heavyEnv.found and heavyEnv.value == "1";
 
@@ -30,7 +28,7 @@ rotSrc := [
 "b: UnsignedInt64 = 81985529216486895;",
 "io.outputLine(a.rotateRight(7), UnsignedInt64.rotateLeft(b, 13));"
 ].join("\n");
-cRot := compilerTest.compileStdin(root, cComp, rotSrc, "");
+cRot := host.compileStdin(root, cComp, rotSrc, "");
 test.checkInt("cRot compile status: " + cRot.stderr, 0, cRot.status);
 test.check("cRot emits lt_rotr_u32", cRot.stdout.contains("lt_rotr_u32("));
 test.check("cRot emits lt_rotl_u64", cRot.stdout.contains("lt_rotl_u64("));
@@ -73,12 +71,12 @@ paritySrc := [
 "io.outputLine(\"fma:\", f64a.fma(4.0, 1.5), Float.uncheckedFma(2.0, 3.0, 4.0), f32a.fma(2.0, 0.5), Float32.uncheckedAdd(1.0, 2.0), f16a.fma(3.0, 1.5), Float16.uncheckedMul(2.0, 3.0), f8a.fma(2.0, 1.0), Float8.uncheckedSub(5.0, 2.0));"
 ].join("\n");
 
-runTs := compilerTest.compileCheckRunTs(root, tsComp, paritySrc, "bitwise-parity.lts");
+runTs := host.compileCheckRun(root, tsComp, paritySrc, "bitwise-parity.lts");
 test.checkInt("ts parity compile+run status: " + runTs.stderr, 0, runTs.status);
 test.checkText("ts parity stderr", "", runTs.stderr);
 
 if ccProbe.available and not skipHeavy {
-    runC := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, paritySrc, "bitwise-parity.lts", "");
+    runC := host.compileCheckRunC(root, cComp, ccProbe.cc, paritySrc, "bitwise-parity.lts", "");
     test.checkInt("c parity compile+run status: " + runC.stderr, 0, runC.status);
     test.checkText("c parity stderr", "", runC.stderr);
     test.checkText("ts vs c parity stdout", runTs.stdout, runC.stdout);
@@ -95,8 +93,8 @@ if ccProbe.available and not skipHeavy {
     var pi := 0;
     loop pi < panicCases.length() {
         pSrc := panicCases[pi];
-        pTs := compilerTest.compileCheckRunTs(root, tsComp, pSrc, "bw-panic-" + pi.toText() + ".lts");
-        pC := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, pSrc, "bw-panic-" + pi.toText() + ".lts", "");
+        pTs := host.compileCheckRun(root, tsComp, pSrc, "bw-panic-" + pi.toText() + ".lts");
+        pC := host.compileCheckRunC(root, cComp, ccProbe.cc, pSrc, "bw-panic-" + pi.toText() + ".lts", "");
         test.checkInt("panic case " + pi.toText() + " ts status", 1, pTs.status);
         test.checkInt("panic case " + pi.toText() + " c status", 1, pC.status);
         test.check("panic case " + pi.toText() + " ts stderr", pTs.stderr.contains("ArithmeticPanic:"));
@@ -114,8 +112,8 @@ invalidCases: List<(src: String, msg: String)> = [
 var ii := 0;
 loop ii < invalidCases.length() {
     ic := invalidCases[ii];
-    rTs := compilerTest.compileStdin(root, tsComp, ic.src, "bw-invalid-" + ii.toText() + ".lts");
-    rC := compilerTest.compileStdin(root, cComp, ic.src, "bw-invalid-" + ii.toText() + ".lts");
+    rTs := host.compileStdin(root, tsComp, ic.src, "bw-invalid-" + ii.toText() + ".lts");
+    rC := host.compileStdin(root, cComp, ic.src, "bw-invalid-" + ii.toText() + ".lts");
     test.checkInt("invalid " + ii.toText() + " ts reject", 2, rTs.status);
     test.checkInt("invalid " + ii.toText() + " c reject", 2, rC.status);
     test.check("invalid " + ii.toText() + " ts msg: " + rTs.stderr, rTs.stderr.contains(ic.msg));

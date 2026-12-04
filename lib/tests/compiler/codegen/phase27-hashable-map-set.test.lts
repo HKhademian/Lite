@@ -1,33 +1,31 @@
 /* Phase 27 (Plan Phase 13.4): Custom Equatable + Hashable record keys (including heap-owning fields) in Map<K, V> and Set<K> across TS, C11, and ASan/UBSan. */
 
 test := import "core/test";
-project := import "../../../tools/src/internal/project";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.buildCompiler(root, "ts");
+selTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.buildCompiler(root, "c");
+selC := host.buildCompiler(root, "c");
 test.check("build C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 
 runBoth := fn(label: String, src: String, expectedStdout: String): Unit {
-    tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, label + "-ts.lts");
+    tsRes := host.compileCheckRun(root, tsComp, src, label + "-ts.lts");
     test.checkInt(label + " ts status: " + tsRes.stderr, 0, tsRes.status);
     test.checkText(label + " ts stderr", "", tsRes.stderr);
     test.checkText(label + " ts stdout", expectedStdout, tsRes.stdout);
     if ccProbe.available {
-        cEmit := compilerTest.compileStdin(root, cComp, src, label + "-c.lts");
+        cEmit := host.compileStdin(root, cComp, src, label + "-c.lts");
         test.checkInt(label + " c emit: " + cEmit.stderr, 0, cEmit.status);
-        cRun := compilerTest.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
+        cRun := host.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
         test.checkInt(label + " c run: " + cRun.stderr, 0, cRun.status);
         test.checkText(label + " c stderr", "", cRun.stderr);
         test.checkText(label + " c stdout parity", expectedStdout, cRun.stdout);
@@ -35,9 +33,9 @@ runBoth := fn(label: String, src: String, expectedStdout: String): Unit {
 };
 
 rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
-    compilerTest.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
+    host.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
     if ccProbe.available {
-        compilerTest.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
+        host.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
     }
 };
 
@@ -89,9 +87,9 @@ runBoth("phase13-custom-hashable-map-set", customMapSetSrc,
 
 /* 2. C11 ASan/UBSan verification for heap-owning List<Int> key copies/drops/clear/remove */
 if ccProbe.available {
-    cEmit := compilerTest.compileStdin(root, cComp, customMapSetSrc, "phase13-hash-asan.lts");
+    cEmit := host.compileStdin(root, cComp, customMapSetSrc, "phase13-hash-asan.lts");
     test.checkInt("phase13-hash asan c emit: " + cEmit.stderr, 0, cEmit.status);
-    cSan := compilerTest.compileAndRunC(cEmit.stdout, ccProbe.cc, "-fsanitize=address,undefined");
+    cSan := host.compileAndRunC(cEmit.stdout, ccProbe.cc, "-fsanitize=address,undefined");
     test.checkInt("phase13-hash ASan/UBSan: " + cSan.stderr, 0, cSan.status);
     test.checkText("phase13-hash ASan/UBSan stdout",
     "map 2 3 true alpha2 gamma true false 2\n" +

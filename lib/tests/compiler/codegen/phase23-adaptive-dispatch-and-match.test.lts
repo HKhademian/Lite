@@ -2,33 +2,31 @@
 
 io := import "core/io";
 test := import "core/test";
-project := import "../../../tools/src/internal/project";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.buildCompiler(root, "ts");
+selTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.buildCompiler(root, "c");
+selC := host.buildCompiler(root, "c");
 test.check("build C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 
 runBoth := fn(label: String, src: String, expectedStdout: String): Unit {
-    tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, label + "-ts.lts");
+    tsRes := host.compileCheckRun(root, tsComp, src, label + "-ts.lts");
     test.checkInt(label + " ts status: " + tsRes.stderr, 0, tsRes.status);
     test.checkText(label + " ts stderr", "", tsRes.stderr);
     test.checkText(label + " ts stdout", expectedStdout, tsRes.stdout);
     if ccProbe.available {
-        cEmit := compilerTest.compileStdin(root, cComp, src, label + "-c.lts");
+        cEmit := host.compileStdin(root, cComp, src, label + "-c.lts");
         test.checkInt(label + " c emit: " + cEmit.stderr, 0, cEmit.status);
-        cRun := compilerTest.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
+        cRun := host.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
         test.checkInt(label + " c run: " + cRun.stderr, 0, cRun.status);
         test.checkText(label + " c stderr", "", cRun.stderr);
         test.checkText(label + " c stdout parity", expectedStdout, cRun.stdout);
@@ -36,9 +34,9 @@ runBoth := fn(label: String, src: String, expectedStdout: String): Unit {
 };
 
 rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
-    compilerTest.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
+    host.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
     if ccProbe.available {
-        compilerTest.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
+        host.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
     }
 };
 
@@ -117,19 +115,19 @@ dispatch03ConcreteOnlySrc := [
 "io.outputLine(runStage(FilterStage { tag = \"zero\" }));"
 ].join("\n");
 
-tsZeroEmit := compilerTest.compileStdin(root, tsComp, dispatch03ConcreteOnlySrc, "dispatch03-zero-ts.lts");
+tsZeroEmit := host.compileStdin(root, tsComp, dispatch03ConcreteOnlySrc, "dispatch03-zero-ts.lts");
 test.checkInt("dispatch-03 concrete-only ts emit: " + tsZeroEmit.stderr, 0, tsZeroEmit.status);
 test.check("dispatch-03 concrete-only ts has no vtable", tsZeroEmit.stdout.indexOf(".vt.", 0) < 0);
 test.check("dispatch-03 concrete-only ts has no union switch", tsZeroEmit.stdout.indexOf("switch (", 0) < 0);
 test.check("dispatch-03 concrete-only ts has no _tk tag", tsZeroEmit.stdout.indexOf("_tk", 0) < 0);
 
 if ccProbe.available {
-    cZeroEmit := compilerTest.compileStdin(root, cComp, dispatch03ConcreteOnlySrc, "dispatch03-zero-c.lts");
+    cZeroEmit := host.compileStdin(root, cComp, dispatch03ConcreteOnlySrc, "dispatch03-zero-c.lts");
     test.checkInt("dispatch-03 concrete-only c emit: " + cZeroEmit.stderr, 0, cZeroEmit.status);
     test.check("dispatch-03 concrete-only c has no lt_dyn_", cZeroEmit.stdout.indexOf("lt_dyn_", 0) < 0);
     test.check("dispatch-03 concrete-only c has no lt_vt_", cZeroEmit.stdout.indexOf("lt_vt_", 0) < 0);
     test.check("dispatch-03 concrete-only c has no union switch", cZeroEmit.stdout.indexOf("switch (", 0) < 0);
-    cZeroRun := compilerTest.compileAndRunC(cZeroEmit.stdout, ccProbe.cc, "");
+    cZeroRun := host.compileAndRunC(cZeroEmit.stdout, ccProbe.cc, "");
     test.checkInt("dispatch-03 concrete-only c run: " + cZeroRun.stderr, 0, cZeroRun.status);
     test.checkText("dispatch-03 concrete-only c stdout", "filter:zero\n", cZeroRun.stdout);
 }
@@ -329,9 +327,9 @@ if ccProbe.available {
     "}",
     "io.outputLine(cur.speak(), openInspect(cur));"
     ].join("\n");
-    cAsanEmit := compilerTest.compileStdin(root, cComp, asanSrc, "phase23-asan.lts");
+    cAsanEmit := host.compileStdin(root, cComp, asanSrc, "phase23-asan.lts");
     test.checkInt("phase23 asan c emit: " + cAsanEmit.stderr, 0, cAsanEmit.status);
-    cAsanRun := compilerTest.compileAndRunC(cAsanEmit.stdout, ccProbe.cc, "-fsanitize=address,undefined");
+    cAsanRun := host.compileAndRunC(cAsanEmit.stdout, ccProbe.cc, "-fsanitize=address,undefined");
     test.checkInt("phase23 asan c run: " + cAsanRun.stderr, 0, cAsanRun.status);
     test.checkText("phase23 asan c stdout", "cat:cat-3 cat-3!\n", cAsanRun.stdout);
 }

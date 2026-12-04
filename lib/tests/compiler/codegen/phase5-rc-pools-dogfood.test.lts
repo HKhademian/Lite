@@ -3,35 +3,33 @@
    2,000 headless frames), backward-compatibility of ds tests, particle-pool C11 build,
    and ASan+UBSan+LITE_CHECK_LEAKS=1 parity. */
 
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
+host := import "lite/test-host";
 fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
-project := import "../../../tools/src/internal/project";
 test := import "core/test";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-builtTs := compilerBuild.buildCompiler(root, "ts");
+builtTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + builtTs.error, builtTs.ok);
-builtC := compilerBuild.buildCompiler(root, "c");
+builtC := host.buildCompiler(root, "c");
 test.check("build C compiler: " + builtC.error, builtC.ok);
 tsComp := builtTs.path;
 cComp := builtC.path;
 
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 
 /* 1. Compile-time Rc diagnostics: no `?` reserved storage, no `==` comparison, `mut` required for makeUnique/replace/reset. */
-compilerTest.assertCompileErrorContains(root, cComp, "Rc rejects reserved storage", "rc := import \"type/rc\"; r: rc.Rc<Int> = ?;", "reserved storage is not supported for Rc");
-compilerTest.assertCompileErrorContains(root, tsComp, "Rc TS rejects ==", "rc := import \"type/rc\"; a := rc.Rc.create(1); b := rc.Rc.create(1); _ := a == b;", "cannot compare Rc values");
-compilerTest.assertCompileErrorContains(root, cComp, "Rc C rejects ==", "rc := import \"type/rc\"; a := rc.Rc.create(1); b := rc.Rc.create(1); _ := a == b;", "cannot compare Rc values");
-compilerTest.assertCompileErrorContains(root, cComp, "Rc replace requires mut", "rc := import \"type/rc\"; mut r := rc.Rc.create(1); r.replace(2);", "requires mut at call site");
-compilerTest.assertCompileErrorContains(root, cComp, "Rc makeUnique requires mut", "rc := import \"type/rc\"; r := rc.Rc.create(1); r.makeUnique();", "cannot call mutating operation makeUnique on read-only value");
+host.assertCompileErrorContains(root, cComp, "Rc rejects reserved storage", "rc := import \"type/rc\"; r: rc.Rc<Int> = ?;", "reserved storage is not supported for Rc");
+host.assertCompileErrorContains(root, tsComp, "Rc TS rejects ==", "rc := import \"type/rc\"; a := rc.Rc.create(1); b := rc.Rc.create(1); _ := a == b;", "cannot compare Rc values");
+host.assertCompileErrorContains(root, cComp, "Rc C rejects ==", "rc := import \"type/rc\"; a := rc.Rc.create(1); b := rc.Rc.create(1); _ := a == b;", "cannot compare Rc values");
+host.assertCompileErrorContains(root, cComp, "Rc replace requires mut", "rc := import \"type/rc\"; mut r := rc.Rc.create(1); r.replace(2);", "requires mut at call site");
+host.assertCompileErrorContains(root, cComp, "Rc makeUnique requires mut", "rc := import \"type/rc\"; r := rc.Rc.create(1); r.makeUnique();", "cannot call mutating operation makeUnique on read-only value");
 
 /* 2. Comprehensive Rc<T> + packed Arena/VmArena/SlotPool/Pool<T> behavioral & churn parity. */
 rcMemSrc := [
@@ -159,7 +157,7 @@ rcMemSrc := [
 "io.outputLine(\"pool\", poolSum, tp.count(), tp.freeCount());"
 ].join("\n");
 
-tsRc := compilerTest.compileCheckRunTs(root, tsComp, rcMemSrc, "phase5-rc-mem.lts");
+tsRc := host.compileCheckRun(root, tsComp, rcMemSrc, "phase5-rc-mem.lts");
 test.checkInt("ts rc+ds run status: " + tsRc.stderr, 0, tsRc.status);
 test.checkText("ts rc+ds stderr", "", tsRc.stderr);
 test.check("ts rc_init output", tsRc.stdout.contains("rc_init 42 100 7 2 false true false\n"));
@@ -167,7 +165,7 @@ test.check("ts rc_detach output", tsRc.stdout.contains("rc_detach 42 1 99 1 fals
 test.check("ts rc_reset output", tsRc.stdout.contains("rc_reset true 0 false 42 1\n"));
 test.check("ts arena output", tsRc.stdout.contains("arena true 0 16 24 true true 250 -123456 987654 28 48\n"));
 
-cRc := compilerTest.compileStdin(root, cComp, rcMemSrc, "");
+cRc := host.compileStdin(root, cComp, rcMemSrc, "");
 test.checkInt("c rc+ds compile status: " + cRc.stderr, 0, cRc.status);
 cRcOut := cRc.stdout;
 test.check("c emits 8-byte Rc assert", cRcOut.contains("_Static_assert(sizeof(lt_rc_") and cRcOut.contains("== 8, \"lt_rc must be 8 bytes\")"));
@@ -184,12 +182,12 @@ emptyGetSrc := [
 "mut r.reset();",
 "io.outputLine(r.get());"
 ].join("\n");
-tsEmptyGet := compilerTest.compileCheckRunTs(root, tsComp, emptyGetSrc, "phase5-empty-get.lts");
+tsEmptyGet := host.compileCheckRun(root, tsComp, emptyGetSrc, "phase5-empty-get.lts");
 test.checkInt("ts empty Rc.get exits 1", 1, tsEmptyGet.status);
 test.check("ts empty Rc.get NullPointerPanic", tsEmptyGet.stderr.contains("NullPointerPanic:"));
 
 if ccInfo.available {
-    cEmptyGet := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, emptyGetSrc, "phase5-empty-get.lts", "");
+    cEmptyGet := host.compileCheckRunC(root, cComp, ccInfo.cc, emptyGetSrc, "phase5-empty-get.lts", "");
     test.checkInt("c empty Rc.get exits 1", 1, cEmptyGet.status);
     test.check("c empty Rc.get NullPointerPanic", cEmptyGet.stderr.contains("NullPointerPanic:"));
 
@@ -248,9 +246,9 @@ if ccInfo.available {
     "_p2 := (mut lru).put(\"b\", 2);",
     "io.outputLine(\"lru\", lru.peek(\"a\").unwrapOr(-1), lru.count());"
     ].join("\n");
-    dsExtTs := compilerTest.compileCheckRunTs(root, tsComp, dsExtraSrc, "phase5-ds-extra.lts");
+    dsExtTs := host.compileCheckRun(root, tsComp, dsExtraSrc, "phase5-ds-extra.lts");
     test.checkInt("ds-extra fresh TS run: " + dsExtTs.stderr, 0, dsExtTs.status);
-    dsExtC := compilerTest.compileStdin(root, cComp, dsExtraSrc, "");
+    dsExtC := host.compileStdin(root, cComp, dsExtraSrc, "");
     test.checkInt("ds-extra fresh C compile: " + dsExtC.stderr, 0, dsExtC.status);
     extCFile := path.join(tmpDir, "ds_extra.c");
     extBin := path.join(tmpDir, "ds_extra_san");
@@ -385,15 +383,15 @@ if ccInfo.available {
     _wm := fs.writeText(dogMain, gameMainSrc);
 
     /* TS dogfood check */
-    dogTs := compilerTest.compileFile(tsComp, dogDir, [dogMain]);
+    dogTs := host.compileFile(tsComp, dogDir, [dogMain]);
     test.checkInt("dogfood ts compile: " + dogTs.stderr, 0, dogTs.status);
     dogTsFile := path.join(tmpDir, "dogfood.ts");
     _wdt := fs.writeText(dogTsFile, dogTs.stdout);
-    runDogTs := proc.run(project.nodeExecPath(), [dogTsFile], root, ["LITE_CANVAS_HEADLESS=1"], true, "");
+    runDogTs := proc.run(host.nodeExecPath(), [dogTsFile], root, ["LITE_CANVAS_HEADLESS=1"], true, "");
     test.checkInt("dogfood ts run: " + runDogTs.stderr, 0, runDogTs.status);
 
     /* C11 VM lt_heap + ASan/UBSan + LITE_CHECK_LEAKS=1 dogfood check */
-    dogC := compilerTest.compileFile(cComp, dogDir, [dogMain]);
+    dogC := host.compileFile(cComp, dogDir, [dogMain]);
     test.checkInt("dogfood c compile: " + dogC.stderr, 0, dogC.status);
     dogCFile := path.join(tmpDir, "dogfood.c");
     dogBinVm := path.join(tmpDir, "dogfood_vm");
@@ -423,7 +421,7 @@ if ccInfo.available {
 
     /* 5. Existing particle-pool sample compiles cleanly under C11 -std=c11 -Wall -Wextra -Werror */
     samplePath := path.join(root, "samples/graphics/interactive/particle-pool.lts");
-    sampleC := compilerTest.compileFile(cComp, root, [samplePath]);
+    sampleC := host.compileFile(cComp, root, [samplePath]);
     test.checkInt("particle-pool C compile: " + sampleC.stderr, 0, sampleC.status);
     sampleCFile := path.join(tmpDir, "particle_pool.c");
     sampleObj := path.join(tmpDir, "particle_pool.o");

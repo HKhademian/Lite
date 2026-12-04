@@ -2,24 +2,22 @@
 
 proc := import "core/process";
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-builtTs := compilerBuild.buildCompiler(root, "ts");
+builtTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + builtTs.error, builtTs.ok);
-builtC := compilerBuild.buildCompiler(root, "c");
+builtC := host.buildCompiler(root, "c");
 test.check("build C compiler: " + builtC.error, builtC.ok);
 tsComp := builtTs.path;
 cComp := builtC.path;
 
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 heavyEnv := proc.envGet("LITE_SKIP_HEAVY");
 skipHeavy := heavyEnv.found and heavyEnv.value == "1";
 
@@ -38,7 +36,7 @@ layoutSrc := [
 "io.outputLine(a1[0], a2[1], a4[2], u1[63], u2[31], u4[15], f8s[3], f16s[3], f32s[2]);"
 ].join("\n");
 
-cLayout := compilerTest.compileStdin(root, cComp, layoutSrc, "");
+cLayout := host.compileStdin(root, cComp, layoutSrc, "");
 test.checkInt("c layout compile status: " + cLayout.stderr, 0, cLayout.status);
 test.checkText("c layout compile stderr", "", cLayout.stderr);
 test.check("c layout packs [Int1; 64] to 8 bytes", cLayout.stdout.contains("typedef struct { uint8_t data[8]; } lt_arr_i1_64;"));
@@ -112,12 +110,12 @@ paritySrc := [
 "io.outputLine(\"subbyte:\", nibbles, nibbles.0, d0, d1, d2, d3, sumN, mVal, sliced, bits);"
 ].join("\n");
 
-runTs := compilerTest.compileCheckRunTs(root, tsComp, paritySrc, "numeric-ladder-parity.lts");
+runTs := host.compileCheckRun(root, tsComp, paritySrc, "numeric-ladder-parity.lts");
 test.checkInt("ts parity compile+run status: " + runTs.stderr, 0, runTs.status);
 test.checkText("ts parity stderr", "", runTs.stderr);
 
 if ccProbe.available and not skipHeavy {
-    runC := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, paritySrc, "numeric-ladder-parity.lts", "");
+    runC := host.compileCheckRunC(root, cComp, ccProbe.cc, paritySrc, "numeric-ladder-parity.lts", "");
     test.checkInt("c parity compile+run status: " + runC.stderr, 0, runC.status);
     test.checkText("c parity stderr", "", runC.stderr);
     test.checkText("ts vs c parity stdout", runTs.stdout, runC.stdout);
@@ -138,8 +136,8 @@ if ccProbe.available and not skipHeavy {
     var pi := 0;
     loop pi < panicCases.length() {
         pSrc := panicCases[pi];
-        pTs := compilerTest.compileCheckRunTs(root, tsComp, pSrc, "panic-" + pi.toText() + ".lts");
-        pC := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, pSrc, "panic-" + pi.toText() + ".lts", "");
+        pTs := host.compileCheckRun(root, tsComp, pSrc, "panic-" + pi.toText() + ".lts");
+        pC := host.compileCheckRunC(root, cComp, ccProbe.cc, pSrc, "panic-" + pi.toText() + ".lts", "");
         test.checkInt("panic case " + pi.toText() + " ts status", 1, pTs.status);
         test.checkInt("panic case " + pi.toText() + " c status", 1, pC.status);
         test.check("panic case " + pi.toText() + " ts stderr", pTs.stderr.contains("ArithmeticPanic:"));
@@ -158,8 +156,8 @@ invalidCases: List<(src: String, msg: String)> = [
 var ii := 0;
 loop ii < invalidCases.length() {
     ic := invalidCases[ii];
-    rTs := compilerTest.compileStdin(root, tsComp, ic.src, "invalid-" + ii.toText() + ".lts");
-    rC := compilerTest.compileStdin(root, cComp, ic.src, "invalid-" + ii.toText() + ".lts");
+    rTs := host.compileStdin(root, tsComp, ic.src, "invalid-" + ii.toText() + ".lts");
+    rC := host.compileStdin(root, cComp, ic.src, "invalid-" + ii.toText() + ".lts");
     test.checkInt("invalid " + ii.toText() + " ts reject", 2, rTs.status);
     test.checkInt("invalid " + ii.toText() + " c reject", 2, rC.status);
     test.check("invalid " + ii.toText() + " ts msg: " + rTs.stderr, rTs.stderr.contains(ic.msg));

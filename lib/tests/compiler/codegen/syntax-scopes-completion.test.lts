@@ -3,30 +3,28 @@
 proc := import "core/process";
 test := import "core/test";
 text := import "type/string";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
 
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 heavyEnv := proc.envGet("LITE_SKIP_HEAVY");
 skipHeavy := heavyEnv.found and heavyEnv.value == "1";
 
-contractsJson := compilerTest.readProcessContracts(root);
+contractsJson := host.readProcessContracts(root);
 
 emptyArgs := fn(): List<String> {
     res: List<String> = [];
@@ -34,54 +32,54 @@ emptyArgs := fn(): List<String> {
 };
 
 checkTsAndC := fn(label: String, source: String, logicalName: String, stdinText: String, expectedStatus: Int): Unit {
-    resTs := compilerTest.compileCheckRunTsWithInput(root, tsComp, source, logicalName, stdinText, emptyArgs());
-    compilerTest.assertRunMatchesNamedContract(contractsJson, label + " ts", source, logicalName, stdinText, expectedStatus, resTs);
+    resTs := host.compileCheckRunWithInput(root, tsComp, source, logicalName, stdinText, emptyArgs());
+    host.assertRunMatchesNamedContract(contractsJson, label + " ts", source, logicalName, stdinText, expectedStatus, resTs);
 
-    compiledC := compilerTest.compileStdin(root, cComp, source, logicalName);
+    compiledC := host.compileStdin(root, cComp, source, logicalName);
     test.checkInt(label + " c compile: " + compiledC.stderr, 0, compiledC.status);
     if ccProbe.available {
-        resC := compilerTest.compileAndRunC(compiledC.stdout, ccProbe.cc, "");
-        compilerTest.assertRunMatchesNamedContract(contractsJson, label + " c", source, logicalName, stdinText, expectedStatus, resC);
+        resC := host.compileAndRunC(compiledC.stdout, ccProbe.cc, "");
+        host.assertRunMatchesNamedContract(contractsJson, label + " c", source, logicalName, stdinText, expectedStatus, resC);
     }
 };
 
 checkTsOnly := fn(label: String, source: String, logicalName: String, stdinText: String, expectedStatus: Int, requireCReject: Bool): Unit {
-    resTs := compilerTest.compileCheckRunTsWithInput(root, tsComp, source, logicalName, stdinText, emptyArgs());
-    compilerTest.assertRunMatchesNamedContract(contractsJson, label + " ts", source, logicalName, stdinText, expectedStatus, resTs);
+    resTs := host.compileCheckRunWithInput(root, tsComp, source, logicalName, stdinText, emptyArgs());
+    host.assertRunMatchesNamedContract(contractsJson, label + " ts", source, logicalName, stdinText, expectedStatus, resTs);
     if requireCReject {
-        cRej := compilerTest.compileStdin(root, cComp, source, logicalName);
+        cRej := host.compileStdin(root, cComp, source, logicalName);
         test.checkInt(label + " c reject status", 2, cRej.status);
         test.checkText(label + " c reject stdout", "", cRej.stdout);
     }
 };
 
 checkInvalidBoth := fn(label: String, source: String, logicalName: String, requireContractZeroOut: Bool): Unit {
-    rec := compilerTest.assertContractStatus(contractsJson, label, source, logicalName, "", 1);
+    rec := host.assertContractStatus(contractsJson, label, source, logicalName, "", 1);
     if requireContractZeroOut {
         test.checkText(label + " contract stdout empty", "", rec.stdout);
     }
-    cTs := compilerTest.compileStdin(root, tsComp, source, logicalName);
+    cTs := host.compileStdin(root, tsComp, source, logicalName);
     test.checkInt(label + " ts reject", 2, cTs.status);
     test.checkText(label + " ts reject stdout", "", cTs.stdout);
-    cC := compilerTest.compileStdin(root, cComp, source, logicalName);
+    cC := host.compileStdin(root, cComp, source, logicalName);
     test.checkInt(label + " c reject", 2, cC.status);
     test.checkText(label + " c reject stdout", "", cC.stdout);
 };
 
 /* nested value declarations shadow while root declarations remain unique (always runs) */
 nestedShadowSrc := "io := import \"core/io\"; x := 1; if true { x := 2; io.outputLine(x); } io.outputLine(x);";
-compilerTest.assertCompileRunTs(root, tsComp, "nested-shadow-ts", nestedShadowSrc, "2\n1\n");
-cNested := compilerTest.compileStdin(root, cComp, nestedShadowSrc, "");
+host.assertCompileRun(root, tsComp, "nested-shadow-ts", nestedShadowSrc, "2\n1\n");
+cNested := host.compileStdin(root, cComp, nestedShadowSrc, "");
 test.checkInt("nested-shadow-c compile", 0, cNested.status);
 if ccProbe.available {
-    cNestedRun := compilerTest.compileAndRunC(cNested.stdout, ccProbe.cc, "");
+    cNestedRun := host.compileAndRunC(cNested.stdout, ccProbe.cc, "");
     test.checkInt("nested-shadow-c run status", 0, cNestedRun.status);
     test.checkText("nested-shadow-c run stdout", "2\n1\n", cNestedRun.stdout);
 }
 dupRootErrs: List<String> = ["x := 1; x := 2;", "var x := 1; x: Int = 2;"];
 loop dupRootErrs as badSrc {
-    compilerTest.assertCompileErrorContains(root, tsComp, "dup-root-ts", badSrc, "duplicate top-level value x");
-    compilerTest.assertCompileErrorContains(root, cComp, "dup-root-c", badSrc, "duplicate top-level value x");
+    host.assertCompileErrorContains(root, tsComp, "dup-root-ts", badSrc, "duplicate top-level value x");
+    host.assertCompileErrorContains(root, cComp, "dup-root-c", badSrc, "duplicate top-level value x");
 }
 
 if not skipHeavy {
@@ -101,7 +99,7 @@ if not skipHeavy {
     "/* outer /*# raw */ body #*/ end */"
     ];
     loop emptySources as src {
-        rec := compilerTest.assertContractStatus(contractsJson, "empty-comment", src, "", "", 0);
+        rec := host.assertContractStatus(contractsJson, "empty-comment", src, "", "", 0);
         test.checkText("empty-comment stdout", "", rec.stdout);
         test.checkText("empty-comment stderr", "", rec.stderr);
         checkTsAndC("empty-comment", src, "", "", 0);
@@ -151,7 +149,7 @@ if not skipHeavy {
     ];
     loop sepBoth as src { checkTsAndC("sep-both", src, "", "line\n", 0); }
     loop sepTsOnly as src { checkTsOnly("sep-ts", src, "", "line\n", 0, false); }
-    compilerTest.assertCompileRunTs(root, tsComp, "sep-ts list popBack", "mut values: List<Int> = [1]; mut values.popBack()", "");
+    host.assertCompileRun(root, tsComp, "sep-ts list popBack", "mut values: List<Int> = [1]; mut values.popBack()", "");
     sepInvalid: List<String> = [
     "io := import \"core/io\"; io.outputLine(1) io.outputLine(2);",
     "io := import \"core/io\"; io.outputLine(1)\nio.outputLine(2)",
@@ -201,7 +199,7 @@ if not skipHeavy {
     ];
     loop adjBoth as src { checkTsAndC("adj-str-both", src, "", "line\n", 0); }
     loop adjTsOnly as src { checkTsOnly("adj-str-ts", src, "", "line\n", 0, false); }
-    compilerTest.assertCompileRunTs(root, tsComp, "adj-str-ts String dot ops", "io := import \"core/io\"; io.outputLine((\"ab\" \"cd\").length(), (\"ab\" \"cd\").at(2), (\"ab\" \"cd\").slice(1, 3));", "4 c bc\n");
+    host.assertCompileRun(root, tsComp, "adj-str-ts String dot ops", "io := import \"core/io\"; io.outputLine((\"ab\" \"cd\").length(), (\"ab\" \"cd\").at(2), (\"ab\" \"cd\").slice(1, 3));", "4 c bc\n");
     adjInvalid: List<String> = [
     "io := import \"core/io\"; io.outputLine(\"ok\");\nio.outputLine(\"a\" \"\\q\");",
     "io := import \"core/io\"; io.outputLine(\"a\" \"unterminated",
@@ -214,8 +212,8 @@ if not skipHeavy {
     ];
     loop adjInvalid as src { checkInvalidBoth("adj-str-bad", src, "", false); }
     adjUnterm := "io := import \"core/io\"; io.outputLine(\"ok\");\nio.outputLine(\"a\" \"unterminated";
-    compilerTest.assertCompileErrorNamed(root, tsComp, "adj-str-unterm ts", adjUnterm, "later.lts", "later.lts:2:19: unterminated string literal\n");
-    compilerTest.assertCompileErrorNamed(root, cComp, "adj-str-unterm c", adjUnterm, "later.lts", "later.lts:2:19: unterminated string literal\n");
+    host.assertCompileErrorNamed(root, tsComp, "adj-str-unterm ts", adjUnterm, "later.lts", "later.lts:2:19: unterminated string literal\n");
+    host.assertCompileErrorNamed(root, cComp, "adj-str-unterm c", adjUnterm, "later.lts", "later.lts:2:19: unterminated string literal\n");
     adjFaultSrc := "io := import \"core/io\"; value := \"a\" \"b\"; io.outputLine(value);\nvar zero := 0; io.outputLine(1 / zero);";
     checkTsAndC("adj-str-fault", adjFaultSrc, "joined سلام.lts", "", 1);
 
@@ -249,8 +247,8 @@ if not skipHeavy {
         st := if src.contains("io.exit(3,") { 3 } else { 0 };
         checkTsOnly("comma-ts", src, "", inStr, st, false);
     }
-    compilerTest.assertCompileRunTs(root, tsComp, "comma-ts String dot ops", "io := import \"core/io\"; io.outputLine(String.length(\"ab\",), \"ab\".at(1,), \"abcd\".slice(1, 3,),);", "2 b bc\n");
-    compilerTest.assertCompileRunTs(root, tsComp, "comma-ts List dot ops", "io := import \"core/io\"; mut values: List<Int> = [1]; mut values.pushBack(2,); io.outputLine(List.popBack(mut values,), List.popBack(mut values,),);", "2 1\n");
+    host.assertCompileRun(root, tsComp, "comma-ts String dot ops", "io := import \"core/io\"; io.outputLine(String.length(\"ab\",), \"ab\".at(1,), \"abcd\".slice(1, 3,),);", "2 b bc\n");
+    host.assertCompileRun(root, tsComp, "comma-ts List dot ops", "io := import \"core/io\"; mut values: List<Int> = [1]; mut values.pushBack(2,); io.outputLine(List.popBack(mut values,), List.popBack(mut values,),);", "2 1\n");
     commaInvalid: List<String> = [
     "io := import \"core/io\"; io.outputLine(,);",
     "io := import \"core/io\"; io.outputLine(1,,);",
@@ -270,10 +268,10 @@ if not skipHeavy {
     "mut values: List<Int> = [1]; List.popBack(mut values,,);"
     ];
     loop commaDotInvalid as badSrc {
-        tsBad := compilerTest.compileStdin(root, tsComp, badSrc, "");
+        tsBad := host.compileStdin(root, tsComp, badSrc, "");
         test.checkInt("comma-dot-bad ts reject", 2, tsBad.status);
         test.checkText("comma-dot-bad ts reject stdout", "", tsBad.stdout);
-        cBad := compilerTest.compileStdin(root, cComp, badSrc, "");
+        cBad := host.compileStdin(root, cComp, badSrc, "");
         test.checkInt("comma-dot-bad c reject", 2, cBad.status);
         test.checkText("comma-dot-bad c reject stdout", "", cBad.stdout);
     }
@@ -288,7 +286,7 @@ if not skipHeavy {
             checkTsOnly("comma-fault", src, "comma سلام.lts", "bad", 1, false);
         }
     }
-    commaDotPop := compilerTest.compileCheckRunTsWithInput(root, tsComp, "io := import \"core/io\"; mut values: List<Int> = []; io.outputLine(List.popBack(mut values,),);", "comma سلام.lts", "bad", emptyArgs());
+    commaDotPop := host.compileCheckRunWithInput(root, tsComp, "io := import \"core/io\"; mut values: List<Int> = []; io.outputLine(List.popBack(mut values,),);", "comma سلام.lts", "bad", emptyArgs());
     test.checkInt("comma-fault dot pop status", 1, commaDotPop.status);
     test.checkText("comma-fault dot pop stdout", "", commaDotPop.stdout);
     test.check("comma-fault dot pop stderr: " + commaDotPop.stderr, commaDotPop.stderr.contains("comma سلام.lts:1:") and commaDotPop.stderr.contains("BoundPanic: pop_back on an empty list"));
@@ -325,7 +323,7 @@ if not skipHeavy {
     ];
     loop scopeBoth as src { checkTsAndC("scope-both", src, "", "", 0); }
     loop scopeTsOnly as src { checkTsOnly("scope-ts", src, "", "", 0, false); }
-    compilerTest.assertCompileRunTs(root, tsComp, "scope-ts list popBack shadow", "io := import \"core/io\"; mut values: List<Int> = [1, 2]; { values := mut values.popBack(); io.outputLine(values); } io.outputLine(values);", "2\n[1]\n");
+    host.assertCompileRun(root, tsComp, "scope-ts list popBack shadow", "io := import \"core/io\"; mut values: List<Int> = [1, 2]; { values := mut values.popBack(); io.outputLine(values); } io.outputLine(values);", "2\n[1]\n");
     scopeInvalid: List<String> = [
     "io := import \"core/io\"; io.outputLine(\"before\"); { x := 1; } io.outputLine(x);",
     "io := import \"core/io\"; var x := 1; { y := x; { io.outputLine(y); } } io.outputLine(y);",
@@ -394,7 +392,7 @@ if not skipHeavy {
     (src = "f := fn(): Unit { mut values: List<Int> = [1]; mut values.pushBack(2);; } f();", out = "")
     ];
     loop exprDotTsOnly as ed {
-        compilerTest.assertCompileRunTs(root, tsComp, "expr-ts dot: " + ed.src, ed.src, ed.out);
+        host.assertCompileRun(root, tsComp, "expr-ts dot: " + ed.src, ed.src, ed.out);
     }
     checkTsOnly("expr-in-int", "io := import \"core/io\"; io.inputInt(\"n? \") + io.inputInt(\"m? \"); io.outputLine(io.inputInt());", "", "1 2 3", 0, false);
     checkTsOnly("expr-in-line", "io := import \"core/io\"; io.inputLine(\"line? \"); io.outputLine(io.inputLine());", "", "first\nlast\n", 0, false);
@@ -480,13 +478,13 @@ if not skipHeavy {
     ];
     loop fnCompInvalidTails as tail {
         badSrc := "io := import \"core/io\"; io.outputLine(\"before\");\r\n" + tail;
-        _rec := compilerTest.assertContractStatus(contractsJson, "fn-comp-bad", badSrc, "", "", 1);
+        _rec := host.assertContractStatus(contractsJson, "fn-comp-bad", badSrc, "", "", 1);
         test.checkText("fn-comp-bad contract stdout empty", "", _rec.stdout);
-        cTs := compilerTest.compileStdin(root, tsComp, badSrc, "branch سلام.lts");
+        cTs := host.compileStdin(root, tsComp, badSrc, "branch سلام.lts");
         test.checkInt("fn-comp-bad ts", 2, cTs.status);
         test.checkText("fn-comp-bad ts stdout", "", cTs.stdout);
         test.check("fn-comp-bad ts loc: " + cTs.stderr, cTs.stderr.startsWithAt(0, "branch سلام.lts:2:"));
-        cC := compilerTest.compileStdin(root, cComp, badSrc, "branch سلام.lts");
+        cC := host.compileStdin(root, cComp, badSrc, "branch سلام.lts");
         test.checkInt("fn-comp-bad c", 2, cC.status);
         test.checkText("fn-comp-bad c stdout", "", cC.stdout);
         test.check("fn-comp-bad c loc: " + cC.stderr, cC.stderr.startsWithAt(0, "branch سلام.lts:2:"));

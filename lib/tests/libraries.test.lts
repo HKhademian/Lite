@@ -1,26 +1,24 @@
-/* Bootstrap L0 core and lib/util test runner migrated from igniter/test.ts. */
+/* L0 core and shared library test runner on v2 C11. */
 
 fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
 pool := import "external/pool";
-cases := import "../../tools/src/internal/cases";
-compilerBuild := import "../../tools/src/internal/compiler-build";
 json := import "data/json";
-project := import "../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-sel := compilerBuild.selectCompilerPath(root, "ts");
-test.check("select TS compiler: " + sel.error, sel.ok);
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+ccInfo := host.probeCc();
+test.check("C compiler available", ccInfo.available);
 
-/* L0 shared libraries have direct bootstrap tests */
-/* shared utility libraries under lib/util pass direct Lite tests */
 libNames: List<String> = [
 "int", "text", "source", "diag", "list",
 "diag-fail", "test-fail",
@@ -35,17 +33,13 @@ libNames: List<String> = [
 tmpRes := fs.makeTempDir("lite-libs-");
 test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
 workDir := tmpRes.path;
-_wPkg := fs.writeText(path.join(workDir, "package.json"), "{\"type\":\"module\"}\n");
-
-runnerPath := path.join(workDir, "runner.ts");
-wr := cases.writeTsRunner(runnerPath);
-test.check("write runner: " + wr.error, wr.ok);
 
 mut compCmds: List<String> = [];
 mut compArgs: List<String> = [];
 loop libNames as name {
-    mut compCmds.pushBack(proc.execPath());
-    argJson := "[" + json.quoteString(sel.path) + "," + json.quoteString("lib/tests/" + name + ".lts") + "]";
+    cOut := path.join(workDir, name + ".c");
+    mut compCmds.pushBack(selC.path);
+    argJson := "[" + json.quoteString("--emit=c") + "," + json.quoteString("--root") + "," + json.quoteString(root) + "," + json.quoteString("lib/tests/" + name + ".lts") + "," + json.quoteString("-o") + "," + json.quoteString(cOut) + "]";
     mut compArgs.pushBack(argJson);
 }
 
@@ -55,31 +49,41 @@ compOffsets := json.arrayOffsets(compRaw, 0);
 count := libNames.length();
 test.checkInt("compile pool result count", count, compOffsets.length());
 
-mut tsFiles: List<String> = [];
-mut runCmds: List<String> = [];
-mut runArgs: List<String> = [];
+mut ccCmds: List<String> = [];
+mut ccArgs: List<String> = [];
 var ci := 0;
 loop ci < count {
     name := libNames[ci];
     elemPos := compOffsets[ci];
     status := json.readFieldInt(compRaw, elemPos, "status").value;
-    stdout := json.readFieldString(compRaw, elemPos, "stdout").value;
     stderr := json.readFieldString(compRaw, elemPos, "stderr").value;
     err := json.readFieldString(compRaw, elemPos, "error").value;
     test.check(name + " compile failed: " + err + stderr, status == 0 and err == "" and stderr == "");
-
-    tsPath := path.join(workDir, name + ".ts");
-    wTs := fs.writeText(tsPath, stdout);
-    test.check("write " + name + ".ts", wTs.ok);
-    mut tsFiles.pushBack(tsPath);
-
-    mut runCmds.pushBack(proc.execPath());
-    mut runArgs.pushBack("[" + json.quoteString(runnerPath) + "," + json.quoteString(tsPath) + "]");
+    cPath := path.join(workDir, name + ".c");
+    binPath := path.join(workDir, name);
+    mut ccCmds.pushBack(ccInfo.cc);
+    mut ccArgs.pushBack("[\"-std=c11\",\"-O1\"," + json.quoteString(cPath) + ",\"-o\"," + json.quoteString(binPath) + "]");
     ci = ci + 1;
 }
 
-chk := cases.checkTsArtifactFilesWithStatus(root, tsFiles, path.join(workDir, "tsc"), 60000);
-test.check("strict check lib/tests TS: " + chk.error, chk.ok);
+ccRaw := pool.runPoolJson(ccCmds, ccArgs, workDir, jobs);
+ccOffsets := json.arrayOffsets(ccRaw, 0);
+test.checkInt("cc pool result count", count, ccOffsets.length());
+
+mut runCmds: List<String> = [];
+mut runArgs: List<String> = [];
+var bi := 0;
+loop bi < count {
+    name := libNames[bi];
+    elemPos := ccOffsets[bi];
+    status := json.readFieldInt(ccRaw, elemPos, "status").value;
+    stderr := json.readFieldString(ccRaw, elemPos, "stderr").value;
+    err := json.readFieldString(ccRaw, elemPos, "error").value;
+    test.check(name + " cc failed: " + err + stderr, status == 0 and err == "" and stderr == "");
+    mut runCmds.pushBack(path.join(workDir, name));
+    mut runArgs.pushBack("[]");
+    bi = bi + 1;
+}
 
 runRaw := pool.runPoolJson(runCmds, runArgs, root, jobs);
 runOffsets := json.arrayOffsets(runRaw, 0);

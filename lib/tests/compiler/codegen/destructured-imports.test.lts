@@ -4,9 +4,7 @@ test := import "core/test";
 fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -17,15 +15,15 @@ emptyBytes := fn(): List<Int> {
     xs
 };
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 test.check("cc available", ccInfo.cc =!= "");
 
 /* 1. Multi-module destructuring: bare, =shorthand, Local = Exported, overloads, constants, records, enums, aliases, interfaces, pub re-export chain, comptime, TS + C11 + ASan/UBSan + leak check */
@@ -68,13 +66,13 @@ _wMain := fs.writeText(mainPath,
 
 expectedOut := "50 40 10 7 (2,3) 9 2 1 10 7 91\n";
 
-tsCompRes := compilerTest.compileFile(tsComp, tmpDir.path, [mainPath]);
+tsCompRes := host.compileFile(tsComp, tmpDir.path, [mainPath]);
 test.checkInt("destr import TS compile: " + tsCompRes.stderr, 0, tsCompRes.status);
-tsRunRes := compilerTest.checkAndRunTs(root, tsCompRes.stdout);
+tsRunRes := host.checkAndRunC(root, tsCompRes.stdout);
 test.checkInt("destr import TS run: " + tsRunRes.stderr, 0, tsRunRes.status);
 test.checkText("destr import TS stdout", expectedOut, tsRunRes.stdout);
 
-cCompRes := compilerTest.compileFile(cComp, tmpDir.path, [mainPath]);
+cCompRes := host.compileFile(cComp, tmpDir.path, [mainPath]);
 test.checkInt("destr import C compile: " + cCompRes.stderr, 0, cCompRes.status);
 cPath := path.join(tmpDir.path, "prog.c");
 _wC := fs.writeText(cPath, cCompRes.stdout);
@@ -94,10 +92,10 @@ test.checkText("destr import C stdout parity", expectedOut, fs.readText(runOut).
 assertMultiFileErr := fn(label: String, mainSrc: String, errSub: String, errAlso: String = ""): Unit {
     badMain := path.join(tmpDir.path, "bad.lts");
     _wb := fs.writeText(badMain, mainSrc);
-    tsBad := compilerTest.compileFile(tsComp, tmpDir.path, [badMain]);
+    tsBad := host.compileFile(tsComp, tmpDir.path, [badMain]);
     test.checkInt(label + " TS status", 2, tsBad.status);
     test.check(label + " TS stderr: " + tsBad.stderr, tsBad.stderr.contains(errSub));
-    cBad := compilerTest.compileFile(cComp, tmpDir.path, [badMain]);
+    cBad := host.compileFile(cComp, tmpDir.path, [badMain]);
     test.checkInt(label + " C status", 2, cBad.status);
     test.check(label + " C stderr: " + cBad.stderr, cBad.stderr.contains(errSub));
     if errAlso =!= "" {
@@ -120,13 +118,13 @@ test.check("write selective fixture " + "builtin.lt", fs.writeText(path.join(tmp
 test.check("write selective fixture " + "list-ext.lt", fs.writeText(path.join(tmpDir.path, "list-ext.lt"), "{ Items = List } := import \"type/list\";\n{ Int } := import \"type/int\";\npub Items<T>.extensionCount := fn(value: Self): Int { value.length() };\n").ok);
 test.check("write selective fixture " + "direct.lts", fs.writeText(path.join(tmpDir.path, "direct.lts"), "{ Int } := import \"type/int\";\n{ List } := import \"type/list\";\nio := import \"core/io\";\n{ Counter, Box } := import \"./owner\";\nextra := import \"./private\";\n{ Renamed } := import \"./renamed\";\nnumber := import \"./builtin\";\nlists := import \"./list-ext\";\nvalue := Counter { count = 35 };\nbox := Box<Int> { item = 7 };\nio.outputLine(Counter.BONUS, value.addBonus(), box.readItem(), box.increment());\nio.outputLine(Renamed.EXTRA, value.addExtra(), 21.double());\nitems: List<Int> = [1, 2, 3];\nio.outputLine(items.extensionCount());\n").ok);
 selectedPath := path.join(tmpDir.path, "direct.lts");
-selectedTs := compilerTest.compileFile(tsComp, tmpDir.path, [selectedPath]);
+selectedTs := host.compileFile(tsComp, tmpDir.path, [selectedPath]);
 test.checkInt("selective extensions TS: " + selectedTs.stderr, 0, selectedTs.status);
-selectedC := compilerTest.compileFile(cComp, tmpDir.path, [selectedPath]);
+selectedC := host.compileFile(cComp, tmpDir.path, [selectedPath]);
 test.checkInt("selective extensions C11: " + selectedC.stderr, 0, selectedC.status);
 selectedExpected := "7 42 7 8\n5 40 42\n3\n";
-test.checkText("selective extensions TS output", selectedExpected, compilerTest.checkAndRunTs(root, selectedTs.stdout).stdout);
-test.checkText("selective extensions C11 output", selectedExpected, compilerTest.compileAndRunC(selectedC.stdout, ccInfo.cc, "").stdout);
+test.checkText("selective extensions TS output", selectedExpected, host.checkAndRunC(root, selectedTs.stdout).stdout);
+test.checkText("selective extensions C11 output", selectedExpected, host.compileAndRunC(selectedC.stdout, ccInfo.cc, "").stdout);
 
 assertMultiFileErr("owner import alone has no extension", "io := import \"core/io\";\n{ Counter } := import \"./owner\";\nio.outputLine(Counter.BONUS);\n", "type Counter has no operation BONUS");
 
@@ -148,12 +146,12 @@ test.check("write public extension namespace fixture", fs.writeText(path.join(tm
 checkCanonicalReexport := fn(label: String, src: String, expected: String): Unit {
     app := path.join(tmpDir.path, "canonical.lts");
     test.check("write " + label, fs.writeText(app, src).ok);
-    ts := compilerTest.compileFile(tsComp, tmpDir.path, [app]);
+    ts := host.compileFile(tsComp, tmpDir.path, [app]);
     test.checkInt(label + " TS compile: " + ts.stderr, 0, ts.status);
-    test.checkText(label + " TS output", expected, compilerTest.checkAndRunTs(root, ts.stdout).stdout);
-    c := compilerTest.compileFile(cComp, tmpDir.path, [app]);
+    test.checkText(label + " TS output", expected, host.checkAndRunC(root, ts.stdout).stdout);
+    c := host.compileFile(cComp, tmpDir.path, [app]);
     test.checkInt(label + " C11 compile: " + c.stderr, 0, c.status);
-    test.checkText(label + " C11 output", expected, compilerTest.compileAndRunC(c.stdout, ccInfo.cc, "").stdout);
+    test.checkText(label + " C11 output", expected, host.compileAndRunC(c.stdout, ccInfo.cc, "").stdout);
 };
 
 checkCanonicalReexport("renamed canonical owner", "{ Int } := import \"type/int\";\n" +
@@ -277,21 +275,21 @@ assertMultiFileErr("colliding module namespace re-export",
 
 probeselected := path.join(tmpDir.path, "simd-selected.lts");
 test.check("write selected SimdNative attachment", fs.writeText(probeselected, "{ Int, Int32 } := import \"type/int\";\n{ Native = SimdNative } := import \"type/simd\";\npub Native<T>.tag := fn(value: Self): Int { 42 };\n{ outputLine } := import \"core/io\";\nv := Native<Int32>.splat(cast<Int32>(3));\noutputLine(v.tag(), Native<Int32>.tag(v));\n").ok);
-simdTsselected := compilerTest.compileFile(tsComp, tmpDir.path, [probeselected]);
+simdTsselected := host.compileFile(tsComp, tmpDir.path, [probeselected]);
 test.checkInt("selected SimdNative TS: " + simdTsselected.stderr, 0, simdTsselected.status);
-test.checkText("selected SimdNative TS output", "42 42\n", compilerTest.checkAndRunTs(root, simdTsselected.stdout).stdout);
-simdCselected := compilerTest.compileFile(cComp, tmpDir.path, [probeselected]);
+test.checkText("selected SimdNative TS output", "42 42\n", host.checkAndRunC(root, simdTsselected.stdout).stdout);
+simdCselected := host.compileFile(cComp, tmpDir.path, [probeselected]);
 test.checkInt("selected SimdNative C11: " + simdCselected.stderr, 0, simdCselected.status);
-test.checkText("selected SimdNative C11 output", "42 42\n", compilerTest.compileAndRunC(simdCselected.stdout, ccInfo.cc, "").stdout);
+test.checkText("selected SimdNative C11 output", "42 42\n", host.compileAndRunC(simdCselected.stdout, ccInfo.cc, "").stdout);
 
 probeexplicit := path.join(tmpDir.path, "simd-explicit.lts");
 test.check("write explicit SimdNative attachment", fs.writeText(probeexplicit, "{ Int, Int32 } := import \"type/int\";\nvectors := import \"type/simd\";\nNative := alias<T: Type> vectors.SimdNative<T>;\npub Native<T>.tag := fn(value: Self): Int { 42 };\n{ outputLine } := import \"core/io\";\nv := Native<Int32>.splat(cast<Int32>(3));\noutputLine(v.tag(), Native<Int32>.tag(v));\n").ok);
-simdTsexplicit := compilerTest.compileFile(tsComp, tmpDir.path, [probeexplicit]);
+simdTsexplicit := host.compileFile(tsComp, tmpDir.path, [probeexplicit]);
 test.checkInt("explicit SimdNative TS: " + simdTsexplicit.stderr, 0, simdTsexplicit.status);
-test.checkText("explicit SimdNative TS output", "42 42\n", compilerTest.checkAndRunTs(root, simdTsexplicit.stdout).stdout);
-simdCexplicit := compilerTest.compileFile(cComp, tmpDir.path, [probeexplicit]);
+test.checkText("explicit SimdNative TS output", "42 42\n", host.checkAndRunC(root, simdTsexplicit.stdout).stdout);
+simdCexplicit := host.compileFile(cComp, tmpDir.path, [probeexplicit]);
 test.checkInt("explicit SimdNative C11: " + simdCexplicit.stderr, 0, simdCexplicit.status);
-test.checkText("explicit SimdNative C11 output", "42 42\n", compilerTest.compileAndRunC(simdCexplicit.stdout, ccInfo.cc, "").stdout);
+test.checkText("explicit SimdNative C11 output", "42 42\n", host.compileAndRunC(simdCexplicit.stdout, ccInfo.cc, "").stdout);
 
 preloadOnly := path.join(tmpDir.path, "preload-only");
 test.check("make preload-only package", fs.makeDir(preloadOnly).ok);
@@ -301,7 +299,7 @@ preloadApp := path.join(preloadOnly, "app.lts");
 test.check("write preload-only attachment", fs.writeText(preloadApp,
 "{ Int } := import \"type/int\";\npub Counter.BONUS: Int := 7;").ok);
 loop [tsComp, cComp] as driver {
-    result := compilerTest.compileFile(driver, tmpDir.path, [preloadApp]);
+    result := host.compileFile(driver, tmpDir.path, [preloadApp]);
     test.checkInt("preload-only attachment rejects", 2, result.status);
     test.check("preload-only diagnostic: " + result.stderr, result.stderr.contains("cannot attach operation to unknown or foreign type Counter"));
 }
@@ -326,7 +324,7 @@ badSingleErr: List<String> = [
 ];
 var bi := 0;
 loop bi < 6 {
-    compilerTest.assertCompileErrorContains(root, tsComp, "bad destr import: " + badSingleSrc[bi], badSingleSrc[bi], badSingleErr[bi]);
+    host.assertCompileErrorContains(root, tsComp, "bad destr import: " + badSingleSrc[bi], badSingleSrc[bi], badSingleErr[bi]);
     bi = bi + 1;
 }
 

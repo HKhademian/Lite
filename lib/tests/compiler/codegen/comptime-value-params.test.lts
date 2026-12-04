@@ -2,30 +2,28 @@
 
 test := import "core/test";
 file := import "core/file";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 
 runBoth := fn(label: String, src: String, expected: String): Unit {
-    tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, "");
+    tsRes := host.compileCheckRun(root, tsComp, src, "");
     test.checkInt(label + " ts status: " + tsRes.stderr, 0, tsRes.status);
     test.checkText(label + " ts stderr", "", tsRes.stderr);
     test.checkText(label + " ts stdout", expected, tsRes.stdout);
     if ccInfo.available {
-        cRes := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
+        cRes := host.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
         test.checkInt(label + " c status: " + cRes.stderr, 0, cRes.status);
         test.checkText(label + " c stderr", "", cRes.stderr);
         test.checkText(label + " c stdout parity", tsRes.stdout, cRes.stdout);
@@ -33,9 +31,9 @@ runBoth := fn(label: String, src: String, expected: String): Unit {
 };
 
 expectRejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
-    compilerTest.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
+    host.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
     if ccInfo.available {
-        compilerTest.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
+        host.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
     }
 };
 
@@ -223,15 +221,15 @@ appSrc :=
 _w1 := file.writeText(libPath, libSrc);
 _w2 := file.writeText(appPath, appSrc);
 
-tsModComp := compilerTest.compileFile(tsComp, tmpDir.path, [appPath]);
+tsModComp := host.compileFile(tsComp, tmpDir.path, [appPath]);
 test.checkInt("cross-mod comptime val ts compile: " + tsModComp.stderr, 0, tsModComp.status);
-tsModRes := compilerTest.checkAndRunTs(root, tsModComp.stdout);
+tsModRes := host.checkAndRunC(root, tsModComp.stdout);
 test.checkInt("cross-mod comptime val ts status: " + tsModRes.stderr, 0, tsModRes.status);
 test.checkText("cross-mod comptime val ts stdout", "6 2 20 9\n", tsModRes.stdout);
 if ccInfo.available {
-    cModComp := compilerTest.compileFile(cComp, tmpDir.path, [appPath]);
+    cModComp := host.compileFile(cComp, tmpDir.path, [appPath]);
     test.checkInt("cross-mod comptime val c compile: " + cModComp.stderr, 0, cModComp.status);
-    cModRes := compilerTest.compileAndRunC(cModComp.stdout, ccInfo.cc, "");
+    cModRes := host.compileAndRunC(cModComp.stdout, ccInfo.cc, "");
     test.checkInt("cross-mod comptime val c status: " + cModRes.stderr, 0, cModRes.status);
     test.checkText("cross-mod comptime val c stdout parity", tsModRes.stdout, cModRes.stdout);
 }

@@ -31,11 +31,11 @@ higher-order modules (`type/ops`, `type/formattable`, and `type/collection`).
 ## Verification
 
 - [Host relocation and DAG tests](lite://repo/lib/tests/compiler/codegen/host-relocation.test.lts) verify zero cycles across all `.lt` files under `lib/type/` on both TS and C11, and verify relocating a `#host` type and its mirrored `builtin/` provider into a nested module behind a public facade.
-- Historical `builtin-providers.test.lts` (retired in Stage V0.1) and [builtin selection tests](lite://repo/lib/tests/compiler/codegen/builtin-selection.test.lts) verified mode selection, `--builtin-replace`, comptime evaluation, and trace provenance across the refactored modules.
+- Historical `builtin-providers.test.lts` (retired in Stage V0.1) and `builtin-selection.test.lts` (retired in Stage O0.2 with `--builtin-mode`/`--builtin-replace`) verified mode selection, `--builtin-replace`, comptime evaluation, and trace provenance across the refactored modules.
 
 ## Stage 5.5 Loading & Cache Verification
 
-- [Loading and cache regression suite](lite://repo/lib/tests/compiler/codegen/builtin-loading-cache.test.lts) verifies empty-preload zero provider opens, Lite-only `#host` zero provider opens, dual default vs `--builtin-mode pure` (including when the mirrored provider file is deleted), single-open sharing across multiple bindings in a module, cross-package isolation through barrel aliases/renames, provider edit SHA-256 invalidation, and selection flag transitions on TS and C11.
+- Historical `builtin-loading-cache.test.lts` (retired in Stage O0.2 with `--builtin-mode`) verified empty-preload zero provider opens, Lite-only `#host` zero provider opens, dual default vs `--builtin-mode pure`, single-open sharing, and provider edit invalidation on v1 TS and C11.
 - [Ignite provenance](lite://repo/tools/src/ignite.lts) now includes `ITEM_KIND_PROVIDER_LOADED` (`builtin/*.lt`) hashes alongside ordinary module sources so tool rebuilds invalidate whenever a mirrored provider changes.
 - Measured on TS trace:
   - Empty `$preload.lt` pure program: `1` module loaded, `0` provider files loaded, `341 ms` check+compile.

@@ -3,9 +3,7 @@
 test := import "core/test";
 fs := import "core/file";
 path := import "core/path";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
@@ -16,23 +14,23 @@ emptyStrs := fn(): List<String> {
     xs
 };
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 
 runBoth := fn(label: String, src: String, expected: String): Unit {
-    tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, "");
+    tsRes := host.compileCheckRun(root, tsComp, src, "");
     test.checkInt(label + " ts status: " + tsRes.stderr, 0, tsRes.status);
     test.checkText(label + " ts stderr", "", tsRes.stderr);
     test.checkText(label + " ts stdout", expected, tsRes.stdout);
     if ccInfo.available {
-        cRes := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
+        cRes := host.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
         test.checkInt(label + " c status: " + cRes.stderr, 0, cRes.status);
         test.checkText(label + " c stderr", "", cRes.stderr);
         test.checkText(label + " c stdout parity", tsRes.stdout, cRes.stdout);
@@ -40,23 +38,23 @@ runBoth := fn(label: String, src: String, expected: String): Unit {
 };
 
 expectRejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
-    compilerTest.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
+    host.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
     if ccInfo.available {
-        compilerTest.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
+        host.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
     }
 };
 
 runMultiBoth := fn(label: String, workDir: String, entryPath: String, mainSrc: String, expected: String): Unit {
-    tsCompiled := compilerTest.compileStdinWithOpts(root, tsComp, workDir, mainSrc, entryPath, entryPath, emptyStrs());
+    tsCompiled := host.compileStdinWithOpts(root, tsComp, workDir, mainSrc, entryPath, entryPath, emptyStrs());
     test.check(label + " ts compile: " + tsCompiled.stderr, tsCompiled.status == 0 and tsCompiled.stderr == "");
-    tsRun := compilerTest.checkAndRunTs(root, tsCompiled.stdout);
+    tsRun := host.checkAndRunC(root, tsCompiled.stdout);
     test.checkInt(label + " ts run status: " + tsRun.stderr, 0, tsRun.status);
     test.checkText(label + " ts run stderr", "", tsRun.stderr);
     test.checkText(label + " ts stdout", expected, tsRun.stdout);
     if ccInfo.available {
-        cCompiled := compilerTest.compileStdinWithOpts(root, cComp, workDir, mainSrc, entryPath, entryPath, emptyStrs());
+        cCompiled := host.compileStdinWithOpts(root, cComp, workDir, mainSrc, entryPath, entryPath, emptyStrs());
         test.check(label + " c compile: " + cCompiled.stderr, cCompiled.status == 0 and cCompiled.stderr == "");
-        cRun := compilerTest.compileAndRunC(cCompiled.stdout, ccInfo.cc, "");
+        cRun := host.compileAndRunC(cCompiled.stdout, ccInfo.cc, "");
         test.checkInt(label + " c run status: " + cRun.stderr, 0, cRun.status);
         test.checkText(label + " c run stderr", "", cRun.stderr);
         test.checkText(label + " c stdout parity", tsRun.stdout, cRun.stdout);
@@ -64,11 +62,11 @@ runMultiBoth := fn(label: String, workDir: String, entryPath: String, mainSrc: S
 };
 
 expectRejectMultiBoth := fn(label: String, workDir: String, entryPath: String, mainSrc: String, expectedMsg: String): Unit {
-    tsRes := compilerTest.compileStdinWithOpts(root, tsComp, workDir, mainSrc, entryPath, entryPath, emptyStrs());
+    tsRes := host.compileStdinWithOpts(root, tsComp, workDir, mainSrc, entryPath, entryPath, emptyStrs());
     test.checkInt(label + " ts expected reject", 2, tsRes.status);
     test.check(label + " ts stderr contains [" + expectedMsg + "] got: " + tsRes.stderr, tsRes.stderr.contains(expectedMsg));
     if ccInfo.available {
-        cRes := compilerTest.compileStdinWithOpts(root, cComp, workDir, mainSrc, entryPath, entryPath, emptyStrs());
+        cRes := host.compileStdinWithOpts(root, cComp, workDir, mainSrc, entryPath, entryPath, emptyStrs());
         test.checkInt(label + " c expected reject", 2, cRes.status);
         test.check(label + " c stderr contains [" + expectedMsg + "] got: " + cRes.stderr, cRes.stderr.contains(expectedMsg));
     }

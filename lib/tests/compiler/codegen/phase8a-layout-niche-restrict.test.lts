@@ -2,21 +2,19 @@
 
 test := import "core/test";
 tb := import "core/text-builder";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.buildCompiler(root, "ts");
+selTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.buildCompiler(root, "c");
+selC := host.buildCompiler(root, "c");
 test.check("build C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 
 /* Generate a 256-case Enum: Int8 (0 spare bit patterns -> automatic tagged fallback). */
 mut e256Cases: tb.TextBuilder;
@@ -151,7 +149,7 @@ layoutSrc := [
 ].join("\n");
 
 /* 1. Dual-target parity (TS, C11, C11 --sanitize ASan/UBSan). */
-tsRun := compilerTest.compileCheckRunTs(root, tsComp, layoutSrc, "phase8a-parity.lts");
+tsRun := host.compileCheckRun(root, tsComp, layoutSrc, "phase8a-parity.lts");
 test.checkInt("phase8a TS compile+run: " + tsRun.stderr, 0, tsRun.status);
 test.checkText("phase8a TS stderr", "", tsRun.stderr);
 
@@ -169,16 +167,16 @@ expectedOut := [
 test.checkText("phase8a TS stdout", expectedOut, tsRun.stdout);
 
 if ccProbe.available {
-    cRun := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, layoutSrc, "phase8a-c.lts", "");
+    cRun := host.compileCheckRunC(root, cComp, ccProbe.cc, layoutSrc, "phase8a-c.lts", "");
     test.checkInt("phase8a C compile+run: " + cRun.stderr, 0, cRun.status);
     test.checkText("phase8a C stdout parity", tsRun.stdout, cRun.stdout);
 
-    cSan := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, layoutSrc, "phase8a-san.lts", "--sanitize");
+    cSan := host.compileCheckRunC(root, cComp, ccProbe.cc, layoutSrc, "phase8a-san.lts", "--sanitize");
     test.checkInt("phase8a C --sanitize compile+run: " + cSan.stderr, 0, cSan.status);
     test.checkText("phase8a C --sanitize stdout parity", tsRun.stdout, cSan.stdout);
 
     /* 2. Inspect emitted C11 for sound restrict emission. */
-    cEmit := compilerTest.compileStdinWithOpts(root, cComp, root, layoutSrc, "phase8a-c.lts", "", ["-O1"]);
+    cEmit := host.compileStdinWithOpts(root, cComp, root, layoutSrc, "phase8a-c.lts", "", ["-O1"]);
     test.checkInt("phase8a C -O1 emit: " + cEmit.stderr, 0, cEmit.status);
     cCode := cEmit.stdout;
 
@@ -269,7 +267,7 @@ if ccProbe.available {
 
     patchedO1 := injectStaticAsserts(cCode, nicheAsserts);
     test.check("injected -O1 _Static_assert checks", patchedO1 =!= "");
-    o1StaticRun := compilerTest.compileAndRunC(patchedO1, ccProbe.cc, "");
+    o1StaticRun := host.compileAndRunC(patchedO1, ccProbe.cc, "");
     test.checkInt("-O1 _Static_assert compile+run: " + o1StaticRun.stderr, 0, o1StaticRun.status);
     test.checkText("-O1 _Static_assert stdout parity", tsRun.stdout, o1StaticRun.stdout);
 
@@ -281,19 +279,19 @@ if ccProbe.available {
     "    _Static_assert(_Alignof(" + align64Tag + ") == 64, \"#align(64) still 64 on tagged fallback\");"
     ].join("\n");
 
-    cNoNiche := compilerTest.compileStdinWithOpts(root, cComp, root, layoutSrc, "phase8a-nn.lts", "", ["-O1", "-fno-niche-opt"]);
+    cNoNiche := host.compileStdinWithOpts(root, cComp, root, layoutSrc, "phase8a-nn.lts", "", ["-O1", "-fno-niche-opt"]);
     test.checkInt("phase8a C -fno-niche-opt emit: " + cNoNiche.stderr, 0, cNoNiche.status);
     patchedNoNiche := injectStaticAsserts(cNoNiche.stdout, noNicheAsserts);
     test.check("injected -fno-niche-opt _Static_assert checks", patchedNoNiche =!= "");
-    nnStaticRun := compilerTest.compileAndRunC(patchedNoNiche, ccProbe.cc, "");
+    nnStaticRun := host.compileAndRunC(patchedNoNiche, ccProbe.cc, "");
     test.checkInt("-fno-niche-opt _Static_assert compile+run: " + nnStaticRun.stderr, 0, nnStaticRun.status);
     test.checkText("-fno-niche-opt _Static_assert stdout parity", tsRun.stdout, nnStaticRun.stdout);
 
-    cO0 := compilerTest.compileStdinWithOpts(root, cComp, root, layoutSrc, "phase8a-o0.lts", "", ["-O0"]);
+    cO0 := host.compileStdinWithOpts(root, cComp, root, layoutSrc, "phase8a-o0.lts", "", ["-O0"]);
     test.checkInt("phase8a C -O0 emit: " + cO0.stderr, 0, cO0.status);
     patchedO0 := injectStaticAsserts(cO0.stdout, noNicheAsserts);
     test.check("injected -O0 _Static_assert checks", patchedO0 =!= "");
-    o0StaticRun := compilerTest.compileAndRunC(patchedO0, ccProbe.cc, "");
+    o0StaticRun := host.compileAndRunC(patchedO0, ccProbe.cc, "");
     test.checkInt("-O0 _Static_assert compile+run: " + o0StaticRun.stderr, 0, o0StaticRun.status);
     test.checkText("-O0 _Static_assert stdout parity", tsRun.stdout, o0StaticRun.stdout);
 }
@@ -305,60 +303,60 @@ expectFailSrc := [
 "x: opt.Option<Int> = .None;",
 "io.outputLine(x.expect(\"missing value\"));"
 ].join("\n");
-tsExpectFail := compilerTest.compileCheckRunTs(root, tsComp, expectFailSrc, "phase8a-exp-ts.lts");
+tsExpectFail := host.compileCheckRun(root, tsComp, expectFailSrc, "phase8a-exp-ts.lts");
 test.check("TS Option.expect on None fails cleanly", tsExpectFail.status =!= 0 and tsExpectFail.stderr.contains("missing value"));
 if ccProbe.available {
-    cExpectFail := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, expectFailSrc, "phase8a-exp-c.lts", "");
+    cExpectFail := host.compileCheckRunC(root, cComp, ccProbe.cc, expectFailSrc, "phase8a-exp-c.lts", "");
     test.check("C Option.expect on None fails cleanly", cExpectFail.status =!= 0 and cExpectFail.stderr.contains("missing value"));
 }
 
 /* 5. Compile-time layout attribute rejections. */
-compilerTest.assertCompileErrorContains(root, tsComp, "reject #packed on enum",
+host.assertCompileErrorContains(root, tsComp, "reject #packed on enum",
 "E := enum #packed { A; B; };\n", "#packed is only allowed on record declarations");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject #packed on record with String",
+host.assertCompileErrorContains(root, tsComp, "reject #packed on record with String",
 "R := record #packed { s: String; };\n", "#packed record cannot contain heap-owned or drop-requiring fields");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject #packed on record with List",
+host.assertCompileErrorContains(root, tsComp, "reject #packed on record with List",
 "R := record #packed { xs: List<Int>; };\n", "#packed record cannot contain heap-owned or drop-requiring fields");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject #packed + #align combined",
+host.assertCompileErrorContains(root, tsComp, "reject #packed + #align combined",
 "R := record #packed #align(16) { a: UnsignedInt8; };\n", "#align cannot be combined with #packed");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject #align(0)",
+host.assertCompileErrorContains(root, tsComp, "reject #align(0)",
 "R := record #align(0) { a: UnsignedInt8; };\n", "#align(0) must be a power of two in 1..4096");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject #align(3)",
+host.assertCompileErrorContains(root, tsComp, "reject #align(3)",
 "R := record #align(3) { a: UnsignedInt8; };\n", "#align(3) must be a power of two in 1..4096");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject #align(8192)",
+host.assertCompileErrorContains(root, tsComp, "reject #align(8192)",
 "R := record #align(8192) { a: UnsignedInt8; };\n", "#align(8192) must be a power of two in 1..4096");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject duplicate #no_niche",
+host.assertCompileErrorContains(root, tsComp, "reject duplicate #no_niche",
 "E := enum #no_niche #no_niche { A; B; };\n", "duplicate #no_niche attribute");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject unknown #bogus on decl",
+host.assertCompileErrorContains(root, tsComp, "reject unknown #bogus on decl",
 "R := record #bogus { a: UnsignedInt8; };\n", "unknown type layout attribute #bogus");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject leading @packed",
+host.assertCompileErrorContains(root, tsComp, "reject leading @packed",
 "@packed\nR := record { a: UnsignedInt8; };\n", "leading @packed is no longer supported");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject leading @align",
+host.assertCompileErrorContains(root, tsComp, "reject leading @align",
 "@align(16)\nR := record { a: UnsignedInt8; };\n", "leading @align is no longer supported");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject leading @no_niche",
+host.assertCompileErrorContains(root, tsComp, "reject leading @no_niche",
 "@no_niche\nE := enum { A; B; };\n", "leading @no_niche is no longer supported");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject leading #packed before decl",
+host.assertCompileErrorContains(root, tsComp, "reject leading #packed before decl",
 "#packed\nR := record { a: UnsignedInt8; };\n", "layout attributes go after record/enum");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject #packed before generic params",
+host.assertCompileErrorContains(root, tsComp, "reject #packed before generic params",
 "R := record #packed <T> { a: T; };\n", "layout attributes must follow type parameters");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject layout attr on alias",
+host.assertCompileErrorContains(root, tsComp, "reject layout attr on alias",
 "A := alias #no_niche Int;\n", "layout attributes are only allowed on record and enum declarations");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject layout attr on distinct",
+host.assertCompileErrorContains(root, tsComp, "reject layout attr on distinct",
 "D := distinct #no_niche Int;\n", "layout attributes are only allowed on record and enum declarations");
 
 test.done("phase8a-layout-niche-restrict");

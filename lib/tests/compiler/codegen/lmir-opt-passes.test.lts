@@ -182,12 +182,12 @@ extractFnDump := fn(dump: String, fnHeaderPrefix: String): String {
     test.check("2.4 foldBranch eliminates dead panic_trap else branch", not foldDump.contains("panic_trap") and foldDump.contains("30"));
 
     expectedOut :=
-        "ops=37,42\n" +
-        "init=107,207\n" +
-        "chain=14,7\n" +
-        "known=Rex:3/35\n" +
-        "poly=Max:1|Mimi~2\n" +
-        "fold=42\n";
+    "ops=37,42\n" +
+    "init=107,207\n" +
+    "chain=14,7\n" +
+    "known=Rex:3/35\n" +
+    "poly=Max:1|Mimi~2\n" +
+    "fold=42\n";
 
     /* A. LiteVM execution */
     prog := litevm.compileLmirToLvm(lm);
@@ -256,8 +256,8 @@ extractFnDump := fn(dump: String, fnHeaderPrefix: String): String {
     var mut wrapBlk := lmir.makeStmt(.Block); wrapBlk.bodyBlockId = innerBlk;
     bodyBlk := lmir.pushBlock(mut m, [cp, other, wrapBlk], -1);
     locSpan := lmir.pushLocals(mut m, [
-        lmir.LmirLocal { name = "buf", typeId = 4, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = true, defInitProven = true },
-        lmir.LmirLocal { name = "k", typeId = 2, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
+    lmir.LmirLocal { name = "buf", typeId = 4, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = true, defInitProven = true },
+    lmir.LmirLocal { name = "k", typeId = 2, isMut = false, hasInitGuard = false, needsZeroInit = false, needsDrop = false, defInitProven = true }
     ]);
     _fid := lmir.pushFn(mut m, lmir.LmirFn {
         name = "testMove", fnTypeId = -1, retTypeId = 0,

@@ -5,30 +5,28 @@ io := import "core/io";
 path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 test.check("cc available", ccInfo.available);
 
 emptyEnv: List<String> = [];
 emptyBytes: List<Int> = [];
 
-compileAndRunCSanitized := fn(cCode: String, cc: String): compilerTest.RunOutput {
+compileAndRunCSanitized := fn(cCode: String, cc: String): host.RunOutput {
     tmpRes := fs.makeTempDir("lite-run-csan-");
     test.check("compileAndRunCSanitized makeTempDir: " + tmpRes.error, tmpRes.ok);
     workDir := tmpRes.path;
@@ -57,32 +55,32 @@ compileAndRunCSanitized := fn(cCode: String, cc: String): compilerTest.RunOutput
     outText := fs.readText(runOut).text;
     errText := fs.readText(runErr).text;
     _rm := fs.remove(workDir);
-    compilerTest.RunOutput { status = ran.status, stdout = outText, stderr = errText }
+    host.RunOutput { status = ran.status, stdout = outText, stderr = errText }
 };
 
 checkParity := fn(label: String, src: String, opts: List<String>, expOut: String): Unit {
-    cTs := compilerTest.compileStdinWithOpts(root, tsComp, root, src, "p6.lts", "", opts);
+    cTs := host.compileStdinWithOpts(root, tsComp, root, src, "p6.lts", "", opts);
     test.check(label + " TS compile: " + cTs.stderr, cTs.status == 0 and cTs.stderr == "");
-    rTs := compilerTest.checkAndRunTs(root, cTs.stdout);
+    rTs := host.checkAndRunC(root, cTs.stdout);
     test.check(label + " TS run (" + rTs.stderr + ")", rTs.status == 0);
     test.checkText(label + " TS stdout", expOut, rTs.stdout);
 
-    cC := compilerTest.compileStdinWithOpts(root, cComp, root, src, "p6.lts", "", opts);
+    cC := host.compileStdinWithOpts(root, cComp, root, src, "p6.lts", "", opts);
     test.check(label + " C compile: " + cC.stderr, cC.status == 0 and cC.stderr == "");
-    rC := compilerTest.compileAndRunC(cC.stdout, ccInfo.cc, "");
+    rC := host.compileAndRunC(cC.stdout, ccInfo.cc, "");
     test.check(label + " C run (" + rC.stderr + ")", rC.status == 0);
     test.checkText(label + " C stdout", expOut, rC.stdout);
 };
 
 checkFault := fn(label: String, src: String, opts: List<String>, needle: String): Unit {
-    cTs := compilerTest.compileStdinWithOpts(root, tsComp, root, src, "p6.lts", "", opts);
+    cTs := host.compileStdinWithOpts(root, tsComp, root, src, "p6.lts", "", opts);
     test.check(label + " TS compile: " + cTs.stderr, cTs.status == 0 and cTs.stderr == "");
-    rTs := compilerTest.checkAndRunTs(root, cTs.stdout);
+    rTs := host.checkAndRunC(root, cTs.stdout);
     test.check(label + " TS faults", rTs.status =!= 0 and rTs.stderr.contains(needle));
 
-    cC := compilerTest.compileStdinWithOpts(root, cComp, root, src, "p6.lts", "", opts);
+    cC := host.compileStdinWithOpts(root, cComp, root, src, "p6.lts", "", opts);
     test.check(label + " C compile: " + cC.stderr, cC.status == 0 and cC.stderr == "");
-    rC := compilerTest.compileAndRunC(cC.stdout, ccInfo.cc, "");
+    rC := host.compileAndRunC(cC.stdout, ccInfo.cc, "");
     test.check(label + " C faults", rC.status =!= 0 and rC.stderr.contains(needle));
 };
 
@@ -109,7 +107,7 @@ checkParity("repeated -fcheck-unchecked -fno-check-unchecked last-wins", nanUnch
 checkFault("repeated -fno-check-unchecked -fcheck-unchecked last-wins", nanUncheckedSrc, ["-fno-check-unchecked", "-fcheck-unchecked"], "ArithmeticPanic");
 
 /* Verify --sanitize -fno-check-unchecked compiles & runs cleanly under ASan/UBSan. */
-sanNoUnchC := compilerTest.compileStdinWithOpts(root, cComp, root, nanUncheckedSrc, "p6.lts", "", ["--sanitize", "-fno-check-unchecked"]);
+sanNoUnchC := host.compileStdinWithOpts(root, cComp, root, nanUncheckedSrc, "p6.lts", "", ["--sanitize", "-fno-check-unchecked"]);
 test.check("--sanitize -fno-check-unchecked C compiles", sanNoUnchC.status == 0 and sanNoUnchC.stderr == "");
 sanNoUnchRun := compileAndRunCSanitized(sanNoUnchC.stdout, ccInfo.cc);
 test.check("--sanitize -fno-check-unchecked ASan/UBSan ok: " + sanNoUnchRun.stderr, sanNoUnchRun.status == 0);
@@ -134,7 +132,7 @@ boundsValidSrc :=
 "arr[2] = 9;\n" +
 "io.outputLine(xs[1].toText() + \":\" + arr[2].toText());\n";
 
-noBoundsTs := compilerTest.compileStdinWithOpts(root, tsComp, root, boundsValidSrc, "p6.lts", "", ["-O1", "-fno-check-bounds"]);
+noBoundsTs := host.compileStdinWithOpts(root, tsComp, root, boundsValidSrc, "p6.lts", "", ["-O1", "-fno-check-bounds"]);
 test.check("-fno-check-bounds TS omits BoundPanic", noBoundsTs.status == 0 and not noBoundsTs.stdout.contains("BoundPanic"));
 checkParity("-fno-check-bounds runs valid indexing on TS & C11", boundsValidSrc, ["-O1", "-fno-check-bounds"], "25:9\n");
 
@@ -148,11 +146,11 @@ floatNonFiniteSrc :=
 checkFault("default checks non-finite float", floatNonFiniteSrc, ["-O1"], "ArithmeticPanic");
 checkParity("-fno-check-float-finite skips finite check", floatNonFiniteSrc, ["-fno-check-float-finite"], "true\n");
 
-debugTsO0 := compilerTest.compileStdinWithOpts(root, tsComp, root, "io := import \"core/io\"; io.outputLine(\"dbg\");\n", "dbg.lts", "", ["-O0"]);
-debugTsO2Sm := compilerTest.compileStdinWithOpts(root, tsComp, root, "io := import \"core/io\"; io.outputLine(\"dbg\");\n", "dbg.lts", "", ["-O2", "--source-map=comments"]);
-debugTsO0NoSm := compilerTest.compileStdinWithOpts(root, tsComp, root, "io := import \"core/io\"; io.outputLine(\"dbg\");\n", "dbg.lts", "", ["-O0", "--source-map=none"]);
-debugCO2Sm := compilerTest.compileStdinWithOpts(root, cComp, root, "io := import \"core/io\"; io.outputLine(\"dbg\");\n", "dbg.lts", "", ["-O2", "--source-map=lines"]);
-debugCO2Dbg := compilerTest.compileStdinWithOpts(root, cComp, root, "io := import \"core/io\"; io.outputLine(\"dbg\");\n", "dbg.lts", "", ["-O2", "-fdebug-info"]);
+debugTsO0 := host.compileStdinWithOpts(root, tsComp, root, "io := import \"core/io\"; io.outputLine(\"dbg\");\n", "dbg.lts", "", ["-O0"]);
+debugTsO2Sm := host.compileStdinWithOpts(root, tsComp, root, "io := import \"core/io\"; io.outputLine(\"dbg\");\n", "dbg.lts", "", ["-O2", "--source-map=comments"]);
+debugTsO0NoSm := host.compileStdinWithOpts(root, tsComp, root, "io := import \"core/io\"; io.outputLine(\"dbg\");\n", "dbg.lts", "", ["-O0", "--source-map=none"]);
+debugCO2Sm := host.compileStdinWithOpts(root, cComp, root, "io := import \"core/io\"; io.outputLine(\"dbg\");\n", "dbg.lts", "", ["-O2", "--source-map=lines"]);
+debugCO2Dbg := host.compileStdinWithOpts(root, cComp, root, "io := import \"core/io\"; io.outputLine(\"dbg\");\n", "dbg.lts", "", ["-O2", "-fdebug-info"]);
 test.check("-O0 emits source map", debugTsO0.stdout.contains("// dbg.lts:"));
 test.check("-O2 --source-map=comments emits source map", debugTsO2Sm.stdout.contains("// dbg.lts:"));
 test.check("-O0 --source-map=none suppresses source map", not debugTsO0NoSm.stdout.contains("// dbg.lts:"));
@@ -181,15 +179,15 @@ uncheckedValidSrc :=
 checkParity("uncheckedGet/Set -O1", uncheckedValidSrc, ["-O1"], "77:88:true:false:-7:-6\n");
 checkParity("uncheckedGet/Set -O0", uncheckedValidSrc, ["-O0"], "77:88:true:false:-7:-6\n");
 
-sanUnchC := compilerTest.compileStdinWithOpts(root, cComp, root, uncheckedValidSrc, "p6.lts", "", ["--sanitize"]);
+sanUnchC := host.compileStdinWithOpts(root, cComp, root, uncheckedValidSrc, "p6.lts", "", ["--sanitize"]);
 test.check("uncheckedGet/Set --sanitize C compiles", sanUnchC.status == 0 and sanUnchC.stderr == "");
 sanUnchRun := compileAndRunCSanitized(sanUnchC.stdout, ccInfo.cc);
 test.check("uncheckedGet/Set --sanitize ASan/UBSan ok: " + sanUnchRun.stderr, sanUnchRun.status == 0);
 test.checkText("uncheckedGet/Set --sanitize stdout", "77:88:true:false:-7:-6\n", sanUnchRun.stdout);
 
-noUnchIdxC := compilerTest.compileStdinWithOpts(root, cComp, root, uncheckedValidSrc, "p6.lts", "", ["-O2"]);
+noUnchIdxC := host.compileStdinWithOpts(root, cComp, root, uncheckedValidSrc, "p6.lts", "", ["-O2"]);
 test.check("-O2 C uncheckedGet/Set omits lt_bound_fault", not noUnchIdxC.stdout.contains("lt_bound_fault"));
-noUnchIdxTs := compilerTest.compileStdinWithOpts(root, tsComp, root, uncheckedValidSrc, "p6.lts", "", ["-O2"]);
+noUnchIdxTs := host.compileStdinWithOpts(root, tsComp, root, uncheckedValidSrc, "p6.lts", "", ["-O2"]);
 test.check("-O2 TS uncheckedGet/Set omits BoundPanic", not noUnchIdxTs.stdout.contains("BoundPanic"));
 
 listOobUnchSrc :=
@@ -306,7 +304,7 @@ pureModes: List<String> = ["--builtin-mode=type/int=pure", "--builtin-mode=type/
 checkParity("soft builtins builtin mode", softAllSrc, builtinModes, expectedSoftAll);
 checkParity("soft builtins pure mode", softAllSrc, pureModes, expectedSoftAll);
 
-sanSoftC := compilerTest.compileStdinWithOpts(root, cComp, root, softAllSrc, "p6.lts", "", ["--sanitize"]);
+sanSoftC := host.compileStdinWithOpts(root, cComp, root, softAllSrc, "p6.lts", "", ["--sanitize"]);
 test.check("soft builtins --sanitize C compiles", sanSoftC.status == 0 and sanSoftC.stderr == "");
 sanSoftRun := compileAndRunCSanitized(sanSoftC.stdout, ccInfo.cc);
 test.check("soft builtins --sanitize ASan/UBSan ok: " + sanSoftRun.stderr, sanSoftRun.status == 0);

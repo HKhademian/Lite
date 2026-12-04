@@ -1,20 +1,18 @@
 /* Dual-target (TS + C11) tests for nested `mut` field receiver dot calls and COW isolation. */
 
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 
 src :=
 "io := import \"core/io\";\n" +
@@ -74,13 +72,13 @@ expected :=
 "a,B c 1 false 20 true false true true 3 7 init,4\n" +
 "0 2\n";
 
-tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, "");
+tsRes := host.compileCheckRun(root, tsComp, src, "");
 test.checkInt("ts status: " + tsRes.stderr, 0, tsRes.status);
 test.checkText("ts stderr", "", tsRes.stderr);
 test.checkText("ts stdout", expected, tsRes.stdout);
 
 if ccInfo.available {
-    cRes := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
+    cRes := host.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
     test.checkInt("c status: " + cRes.stderr, 0, cRes.status);
     test.checkText("c stderr", "", cRes.stderr);
     test.checkText("c stdout parity", tsRes.stdout, cRes.stdout);
@@ -91,36 +89,36 @@ roSrc :=
 "Box := record { chunks: List<String>; };\n" +
 "b := Box { chunks = [\"a\"] };\n" +
 "mut b.chunks.pushBack(\"x\");\n";
-compilerTest.assertCompileErrorContains(root, tsComp, "read-only root record rejected (ts)", roSrc, "cannot call mutating operation pushBack on read-only value");
-compilerTest.assertCompileErrorContains(root, cComp, "read-only root record rejected (c)", roSrc, "cannot call mutating operation pushBack on read-only value");
+host.assertCompileErrorContains(root, tsComp, "read-only root record rejected (ts)", roSrc, "cannot call mutating operation pushBack on read-only value");
+host.assertCompileErrorContains(root, cComp, "read-only root record rejected (c)", roSrc, "cannot call mutating operation pushBack on read-only value");
 
 varSrc :=
 "Box := record { chunks: List<String>; };\n" +
 "var b := Box { chunks = [\"a\"] };\n" +
 "mut b.chunks.pushBack(\"x\");\n";
-compilerTest.assertCompileErrorContains(root, tsComp, "var non-mut root record rejected (ts)", varSrc, "cannot call mutating operation pushBack on read-only value");
-compilerTest.assertCompileErrorContains(root, cComp, "var non-mut root record rejected (c)", varSrc, "cannot call mutating operation pushBack on read-only value");
+host.assertCompileErrorContains(root, tsComp, "var non-mut root record rejected (ts)", varSrc, "cannot call mutating operation pushBack on read-only value");
+host.assertCompileErrorContains(root, cComp, "var non-mut root record rejected (c)", varSrc, "cannot call mutating operation pushBack on read-only value");
 
 missingMutSrc :=
 "Box := record { chunks: List<String>; };\n" +
 "mut b: Box;\n" +
 "b.chunks.pushBack(\"x\");\n";
-compilerTest.assertCompileErrorContains(root, tsComp, "missing mut on field dot call (ts)", missingMutSrc, "cannot call mutating operation pushBack on read-only value");
-compilerTest.assertCompileErrorContains(root, cComp, "missing mut on field dot call (c)", missingMutSrc, "cannot call mutating operation pushBack on read-only value");
+host.assertCompileErrorContains(root, tsComp, "missing mut on field dot call (ts)", missingMutSrc, "cannot call mutating operation pushBack on read-only value");
+host.assertCompileErrorContains(root, cComp, "missing mut on field dot call (c)", missingMutSrc, "cannot call mutating operation pushBack on read-only value");
 
 nonMutOpSrc :=
 "Box := record { chunks: List<String>; };\n" +
 "mut b: Box;\n" +
 "_n := mut b.chunks.length();\n";
-compilerTest.assertCompileErrorContains(root, tsComp, "mut on non-mutating field op (ts)", nonMutOpSrc, "does not mutate its receiver; remove mut");
-compilerTest.assertCompileErrorContains(root, cComp, "mut on non-mutating field op (c)", nonMutOpSrc, "does not mutate its receiver; remove mut");
+host.assertCompileErrorContains(root, tsComp, "mut on non-mutating field op (ts)", nonMutOpSrc, "does not mutate its receiver; remove mut");
+host.assertCompileErrorContains(root, cComp, "mut on non-mutating field op (c)", nonMutOpSrc, "does not mutate its receiver; remove mut");
 
 badFieldSrc :=
 "Box := record { chunks: List<String>; };\n" +
 "mut b: Box;\n" +
 "mut b.nope.pushBack(\"x\");\n";
-compilerTest.assertCompileErrorContains(root, tsComp, "missing field on mut path (ts)", badFieldSrc, "type Box has no field nope");
-compilerTest.assertCompileErrorContains(root, cComp, "missing field on mut path (c)", badFieldSrc, "type Box has no field nope");
+host.assertCompileErrorContains(root, tsComp, "missing field on mut path (ts)", badFieldSrc, "type Box has no field nope");
+host.assertCompileErrorContains(root, cComp, "missing field on mut path (c)", badFieldSrc, "type Box has no field nope");
 
 /* Completed writes through `mut` record grants remain visible during panic unwinds, callbacks, and Never calls */
 cellDecl :=
@@ -155,7 +153,7 @@ reproSrc := cellDecl +
 "} finally {\n" +
 "    io.outputLine(\"finally\", board.cell.step, snap.cell.step);\n" +
 "}\n";
-reproRun := compilerTest.compileCheckRunTs(root, tsComp, reproSrc, "");
+reproRun := host.compileCheckRun(root, tsComp, reproSrc, "");
 test.checkInt("mut-field panic repro status", 1, reproRun.status);
 test.checkText("mut-field panic repro stdout", "finally 5 4\n", reproRun.stdout);
 test.check("mut-field panic repro stderr", reproRun.stderr.contains("ArithmeticPanic: division by zero"));
@@ -167,7 +165,7 @@ fwdSrc := cellDecl +
 "} finally {\n" +
 "    io.outputLine(\"fwd-finally\", board.cell.step);\n" +
 "}\n";
-fwdRun := compilerTest.compileCheckRunTs(root, tsComp, fwdSrc, "");
+fwdRun := host.compileCheckRun(root, tsComp, fwdSrc, "");
 test.checkInt("mut-field forwarded panic status", 1, fwdRun.status);
 test.checkText("mut-field forwarded panic stdout", "fwd-finally 5\n", fwdRun.stdout);
 test.check("mut-field forwarded panic stderr", fwdRun.stderr.contains("ArithmeticPanic: division by zero"));
@@ -179,7 +177,7 @@ directRecvSrc := cellDecl +
 "} finally {\n" +
 "    io.outputLine(\"direct-finally\", c.step);\n" +
 "}\n";
-directRun := compilerTest.compileCheckRunTs(root, tsComp, directRecvSrc, "");
+directRun := host.compileCheckRun(root, tsComp, directRecvSrc, "");
 test.checkInt("mut-local receiver panic status", 1, directRun.status);
 test.checkText("mut-local receiver panic stdout", "direct-finally 5\n", directRun.stdout);
 test.check("mut-local receiver panic stderr", directRun.stderr.contains("ArithmeticPanic: division by zero"));
@@ -191,7 +189,7 @@ posArgSrc := cellDecl +
 "} finally {\n" +
 "    io.outputLine(\"pos-finally\", c.step);\n" +
 "}\n";
-posRun := compilerTest.compileCheckRunTs(root, tsComp, posArgSrc, "");
+posRun := host.compileCheckRun(root, tsComp, posArgSrc, "");
 test.checkInt("mut-pos arg panic status", 1, posRun.status);
 test.checkText("mut-pos arg panic stdout", "pos-finally 5\n", posRun.stdout);
 test.check("mut-pos arg panic stderr", posRun.stderr.contains("ArithmeticPanic: division by zero"));
@@ -203,7 +201,7 @@ namedArgSrc := cellDecl +
 "} finally {\n" +
 "    io.outputLine(\"named-finally\", c.step);\n" +
 "}\n";
-namedRun := compilerTest.compileCheckRunTs(root, tsComp, namedArgSrc, "");
+namedRun := host.compileCheckRun(root, tsComp, namedArgSrc, "");
 test.checkInt("mut-named arg panic status", 1, namedRun.status);
 test.checkText("mut-named arg panic stdout", "named-finally 5\n", namedRun.stdout);
 test.check("mut-named arg panic stderr", namedRun.stderr.contains("ArithmeticPanic: division by zero"));
@@ -211,7 +209,7 @@ test.check("mut-named arg panic stderr", namedRun.stderr.contains("ArithmeticPan
 hookSrc := cellDecl +
 "mut board := Board { cell = Cell { step = 4 } };\n" +
 "mut board.cell.advanceWithHook(fn(): Unit { io.outputLine(\"hook\", board.cell.step); });\n";
-compilerTest.assertCompileRunTs(root, tsComp, "mut-field live callback", hookSrc, "hook 5\n");
+host.assertCompileRun(root, tsComp, "mut-field live callback", hookSrc, "hook 5\n");
 
 neverSrc := cellDecl +
 "mut board := Board { cell = Cell { step = 4 } };\n" +
@@ -220,7 +218,7 @@ neverSrc := cellDecl +
 "} finally {\n" +
 "    io.outputLine(\"never-finally\", board.cell.step);\n" +
 "}\n";
-neverRun := compilerTest.compileCheckRunTs(root, tsComp, neverSrc, "");
+neverRun := host.compileCheckRun(root, tsComp, neverSrc, "");
 test.checkInt("mut-field exit callee status", 7, neverRun.status);
 test.checkText("mut-field exit callee stdout", "never-finally 5\n", neverRun.stdout);
 test.checkText("mut-field exit callee stderr", "", neverRun.stderr);
@@ -232,7 +230,7 @@ divArgSrc := cellDecl +
 "} finally {\n" +
 "    io.outputLine(\"divarg-finally\", c.step);\n" +
 "}\n";
-divArgRun := compilerTest.compileCheckRunTs(root, tsComp, divArgSrc, "");
+divArgRun := host.compileCheckRun(root, tsComp, divArgSrc, "");
 test.checkInt("mut-arg divergent arg status", 9, divArgRun.status);
 test.checkText("mut-arg divergent arg stdout", "divarg-finally 4\n", divArgRun.stdout);
 test.checkText("mut-arg divergent arg stderr", "", divArgRun.stderr);

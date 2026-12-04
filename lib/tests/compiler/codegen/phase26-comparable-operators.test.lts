@@ -1,33 +1,31 @@
 /* Phase 26 (Plan Phase 13.2): Language-wired Equatable (`==`, `=!=`) and Comparable (`<`, `<!`, `<=`, `<!=`, `>`, `>!`, `>=`, `>!=` and chains) operator hooks across TS, C11, and ASan/UBSan. */
 
 test := import "core/test";
-project := import "../../../tools/src/internal/project";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.buildCompiler(root, "ts");
+selTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.buildCompiler(root, "c");
+selC := host.buildCompiler(root, "c");
 test.check("build C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 
 runBoth := fn(label: String, src: String, expectedStdout: String): Unit {
-    tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, label + "-ts.lts");
+    tsRes := host.compileCheckRun(root, tsComp, src, label + "-ts.lts");
     test.checkInt(label + " ts status: " + tsRes.stderr, 0, tsRes.status);
     test.checkText(label + " ts stderr", "", tsRes.stderr);
     test.checkText(label + " ts stdout", expectedStdout, tsRes.stdout);
     if ccProbe.available {
-        cEmit := compilerTest.compileStdin(root, cComp, src, label + "-c.lts");
+        cEmit := host.compileStdin(root, cComp, src, label + "-c.lts");
         test.checkInt(label + " c emit: " + cEmit.stderr, 0, cEmit.status);
-        cRun := compilerTest.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
+        cRun := host.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
         test.checkInt(label + " c run: " + cRun.stderr, 0, cRun.status);
         test.checkText(label + " c stderr", "", cRun.stderr);
         test.checkText(label + " c stdout parity", expectedStdout, cRun.stdout);
@@ -35,9 +33,9 @@ runBoth := fn(label: String, src: String, expectedStdout: String): Unit {
 };
 
 rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
-    compilerTest.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
+    host.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
     if ccProbe.available {
-        compilerTest.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
+        host.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
     }
 };
 
@@ -98,9 +96,9 @@ runBoth("phase13-comparable-operators", opsSrc,
 
 /* 2. C11 ASan/UBSan check on heap-owning Version temporaries in single comparisons and short-circuited chains */
 if ccProbe.available {
-    cEmitOps := compilerTest.compileStdin(root, cComp, opsSrc, "phase13-ops-asan.lts");
+    cEmitOps := host.compileStdin(root, cComp, opsSrc, "phase13-ops-asan.lts");
     test.checkInt("phase13-ops asan c emit: " + cEmitOps.stderr, 0, cEmitOps.status);
-    cSan := compilerTest.compileAndRunC(cEmitOps.stdout, ccProbe.cc, "-fsanitize=address,undefined");
+    cSan := host.compileAndRunC(cEmitOps.stdout, ccProbe.cc, "-fsanitize=address,undefined");
     test.checkInt("phase13-ops ASan/UBSan: " + cSan.stderr, 0, cSan.status);
     test.checkText("phase13-ops ASan/UBSan stdout",
     "eq true false true false\n" +
@@ -119,7 +117,7 @@ nativeIntSrc := [
 "check := fn(a: Int, b: Int): Bool { a < b and a =!= b };",
 "io.outputLine(check(1, 2));"
 ].join("\n");
-tsNative := compilerTest.compileStdin(root, tsComp, nativeIntSrc, "phase13-native-ts.lts");
+tsNative := host.compileStdin(root, tsComp, nativeIntSrc, "phase13-native-ts.lts");
 test.checkInt("phase13 native ts emit: " + tsNative.stderr, 0, tsNative.status);
 test.check("native Int comparison does not call comparable.cmp", tsNative.stdout.indexOf("lib$type$comparable", 0) < 0);
 

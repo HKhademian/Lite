@@ -3,9 +3,7 @@
 fs := import "core/file";
 path := import "core/path";
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
@@ -13,17 +11,17 @@ project := import "../../../tools/src/internal/project";
 { List } := import "type/list";
 { Map } := import "type/map";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
 
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 test.check("cc available", ccProbe.available);
 cc := ccProbe.cc;
 
@@ -122,15 +120,15 @@ test.check("write all_types.lts", fs.writeText(allApp, allLines.join("\n")).ok);
 
 allTraceTs := path.join(tmpRoot, "all_ts.trace.json");
 allTraceC := path.join(tmpRoot, "all_c.trace.json");
-allCompTs := compilerTest.compileFile(tsComp, root, ["--trace-json", allTraceTs, allApp]);
+allCompTs := host.compileFile(tsComp, root, ["--trace-json", allTraceTs, allApp]);
 test.checkInt("all_types TS compile: " + allCompTs.stderr, 0, allCompTs.status);
-allRunTs := compilerTest.checkAndRunTs(root, allCompTs.stdout);
+allRunTs := host.checkAndRunC(root, allCompTs.stdout);
 test.checkInt("all_types TS run: " + allRunTs.stderr, 0, allRunTs.status);
 test.checkText("all_types TS stdout", "true 42 a,b 2\n", allRunTs.stdout);
 
-allCompC := compilerTest.compileFile(cComp, root, ["--trace-json", allTraceC, allApp]);
+allCompC := host.compileFile(cComp, root, ["--trace-json", allTraceC, allApp]);
 test.checkInt("all_types C compile: " + allCompC.stderr, 0, allCompC.status);
-allRunC := compilerTest.compileAndRunC(allCompC.stdout, cc, "");
+allRunC := host.compileAndRunC(allCompC.stdout, cc, "");
 test.checkInt("all_types C run: " + allRunC.stderr, 0, allRunC.status);
 test.checkText("all_types C stdout", "true 42 a,b 2\n", allRunC.stdout);
 test.check("all_types TS trace includes formattable", fs.readText(allTraceTs).text.contains("lib/type/formattable.lt"));
@@ -197,15 +195,15 @@ test.check("write reloc main.lts", fs.writeText(relocApp, [
 "io.outputLine(a.label(), b.label(), a == b, c == b, showTog(a), showTog(c));",
 ].join("\n")).ok);
 
-relocCompTs := compilerTest.compileFile(tsComp, root, [relocApp]);
+relocCompTs := host.compileFile(tsComp, root, [relocApp]);
 test.checkInt("reloc TS compile: " + relocCompTs.stderr, 0, relocCompTs.status);
-relocRunTs := compilerTest.checkAndRunTs(root, relocCompTs.stdout);
+relocRunTs := host.checkAndRunC(root, relocCompTs.stdout);
 test.checkInt("reloc TS run: " + relocRunTs.stderr, 0, relocRunTs.status);
 test.checkText("reloc TS stdout", "FLAG:on FLAG:off false true FLAG:on FLAG:off\n", relocRunTs.stdout);
 
-relocCompC := compilerTest.compileFile(cComp, root, [relocApp]);
+relocCompC := host.compileFile(cComp, root, [relocApp]);
 test.checkInt("reloc C compile: " + relocCompC.stderr, 0, relocCompC.status);
-relocRunC := compilerTest.compileAndRunC(relocCompC.stdout, cc, "");
+relocRunC := host.compileAndRunC(relocCompC.stdout, cc, "");
 test.checkInt("reloc C run: " + relocRunC.stderr, 0, relocRunC.status);
 test.checkText("reloc C stdout", "FLAG:on FLAG:off false true FLAG:on FLAG:off\n", relocRunC.stdout);
 

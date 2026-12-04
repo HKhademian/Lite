@@ -83,8 +83,8 @@ test.check("size(Tier 2) < size(Tier 1) (" + sz2.toText() + " < " + sz1.toText()
 
 /* 3. Verify all 3 tiers execute the same program with identical output */
 progSrc := "io := import \"core/io\";\n"
-    + "fib := fn(n: Int): Int { if n <= 1 { return n; } fib(n - 1) + fib(n - 2) };\n"
-    + "io.outputLine(\"tier-fib=\" + fib(10).toText());\n";
++ "fib := fn(n: Int): Int { if n <= 1 { return n; } fib(n - 1) + fib(n - 2) };\n"
++ "io.outputLine(\"tier-fib=\" + fib(10).toText());\n";
 progLts := path.join(work, "prog.lts");
 progLtbc := path.join(work, "prog.ltbc");
 progLmir := path.join(work, "prog.lmir");
@@ -116,11 +116,11 @@ test.checkInt("emit ai.ltbc: " + rAi.stderr, 0, rAi.status);
 
 hostBin := path.join(work, "game-companion");
 rHost := runCmd(ccBin, [
-    "-std=c11", "-O3", "-Wall", "-Wextra", "-Werror",
-    "-I" + path.join(root, "lib/lite/vm"),
-    path.join(root, "samples/embedding/game-companion/host.c"),
-    libC,
-    "-o", hostBin
+"-std=c11", "-O3", "-Wall", "-Wextra", "-Werror",
+"-I" + path.join(root, "lib/lite/vm"),
+path.join(root, "samples/embedding/game-companion/host.c"),
+libC,
+"-o", hostBin
 ], root);
 test.checkInt("compile game-companion host: " + rHost.stderr, 0, rHost.status);
 

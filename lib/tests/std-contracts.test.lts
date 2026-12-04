@@ -1,24 +1,20 @@
-/* Dual-target (TS + strict tsc + C11 + ASan/UBSan) test runner for all Track B standard contracts. */
+/* v2 C11 + ASan/UBSan test runner for all Track B standard contracts. */
 
 fs := import "core/file";
 path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
-cases := import "../../tools/src/internal/cases";
-compilerBuild := import "../../tools/src/internal/compiler-build";
-compilerTest := import "../../tools/src/internal/compiler-test";
-project := import "../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
-test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
+test.check("C compiler available", ccInfo.available);
 
 suiteNames: List<String> = [
 "type-comparable",
@@ -32,43 +28,19 @@ suiteNames: List<String> = [
 tmpRes := fs.makeTempDir("lite-std-contracts-");
 test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
 workDir := tmpRes.path;
-_wPkg := fs.writeText(path.join(workDir, "package.json"), "{\"type\":\"module\"}\n");
-runnerPath := path.join(workDir, "runner.ts");
-test.check("write runner", cases.writeTsRunner(runnerPath).ok);
-
 emptyEnv: List<String> = [];
-mut tsFiles: List<String> = [];
 
 loop suiteNames as name {
     srcRel := "lib/tests/" + name + ".lts";
-    tsComp := proc.run(project.nodeExecPath(), [selTs.path, srcRel], root, emptyEnv, true, "");
-    test.check(name + " TS compile failed: " + tsComp.error + tsComp.stderr, tsComp.status == 0 and tsComp.error == "" and tsComp.stderr == "");
-    tsPath := path.join(workDir, name + ".ts");
-    test.check("write " + name + ".ts", fs.writeText(tsPath, tsComp.stdout).ok);
-    mut tsFiles.pushBack(tsPath);
-
-    tsRun := proc.run(project.nodeExecPath(), [runnerPath, tsPath], root, emptyEnv, true, "");
-    test.checkInt(name + " TS status: " + tsRun.stderr, 0, tsRun.status);
-    test.checkText(name + " TS output", name + ": ok\n", tsRun.stdout);
-}
-
-chk := cases.checkTsArtifactFilesWithStatus(root, tsFiles, path.join(workDir, "tsc"), 60000);
-test.check("strict tsc check std-contracts TS: " + chk.error, chk.ok);
-
-if ccInfo.available {
-    loop suiteNames as name {
-        srcRel := "lib/tests/" + name + ".lts";
-        cComp := proc.run(project.nodeExecPath(), [selC.path, srcRel], root, emptyEnv, true, "");
-        test.check(name + " C compile failed: " + cComp.error + cComp.stderr, cComp.status == 0 and cComp.error == "" and cComp.stderr == "");
-        cFile := path.join(workDir, name + ".c");
-        cBin := path.join(workDir, name + "-c");
-        test.check("write " + name + ".c", fs.writeText(cFile, cComp.stdout).ok);
-        ccRes := proc.run(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-fsanitize=address,undefined", cFile, "-o", cBin, "-lm"], workDir, emptyEnv, true, "");
-        test.checkInt(name + " C11 ASan/UBSan cc status: " + ccRes.stderr, 0, ccRes.status);
-        cRun := proc.run(cBin, [], root, emptyEnv, true, "");
-        test.checkInt(name + " C11 ASan/UBSan run status: " + cRun.stderr, 0, cRun.status);
-        test.checkText(name + " C11 output", name + ": ok\n", cRun.stdout);
-    }
+    cFile := path.join(workDir, name + ".c");
+    cBin := path.join(workDir, name + "-c");
+    cComp := proc.run(selC.path, ["--emit=c", "--root", root, srcRel, "-o", cFile], root, emptyEnv, true, "");
+    test.check(name + " C compile failed: " + cComp.error + cComp.stderr, cComp.status == 0 and cComp.error == "" and cComp.stderr == "");
+    ccRes := proc.run(ccInfo.cc, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-fsanitize=address,undefined", cFile, "-o", cBin], workDir, emptyEnv, true, "");
+    test.checkInt(name + " C11 ASan/UBSan cc status: " + ccRes.stderr, 0, ccRes.status);
+    cRun := proc.run(cBin, [], root, emptyEnv, true, "");
+    test.checkInt(name + " C11 ASan/UBSan run status: " + cRun.stderr, 0, cRun.status);
+    test.checkText(name + " C11 output", name + ": ok\n", cRun.stdout);
 }
 
 _rm := fs.remove(workDir);

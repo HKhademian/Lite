@@ -3,17 +3,15 @@
 fs := import "core/file";
 path := import "core/path";
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
@@ -27,7 +25,7 @@ coreIntSrc :=
 "io := import \"core/io\"; integer := import \"type/int\";\n" +
 "sum := 40.checkedAdd(2);\n" +
 "io.outputLine(sum.value.toText(), sum.ok);";
-compilerTest.assertCompileRunTsNamed(root, tsComp, "type/int alias", coreIntSrc, coreIntName, "42 true\n");
+host.assertCompileRunNamed(root, tsComp, "type/int alias", coreIntSrc, coreIntName, "42 true\n");
 
 /* imported output aliases preserve the heterogeneous host-output contract */
 fixtureName := path.join(userFixtureDir, "core-host-io.lts");
@@ -47,7 +45,7 @@ hostIoSrc :=
 "};\n" +
 "io.outputLine(local);\n" +
 "io.outputLine(invoke());";
-hostIoRun := compilerTest.compileCheckRunTs(root, tsComp, hostIoSrc, fixtureName);
+hostIoRun := host.compileCheckRun(root, tsComp, hostIoSrc, fixtureName);
 test.checkInt("host io alias status", 0, hostIoRun.status);
 test.checkText("host io alias stdout", "99\n\nlegacy 1 truearg a\nqualified a 7 truearg b\nb false\n[1, 2] (left=tuple, right=3)\n42\n", hostIoRun.stdout);
 test.checkText("host io alias stderr", "host error\n", hostIoRun.stderr);
@@ -60,20 +58,20 @@ unboundSource := path.join(forgeDir, "io.lts");
 unboundApp := path.join(forgeDir, "app.lts");
 _wf1 := fs.writeText(unboundSource, "pub output := fn(...values): Unit;\n");
 _wf2 := fs.writeText(unboundApp, "io := import \"./io.lts\"; io.output(1, \"x\");\n");
-compilerTest.assertCompileErrorContainsNamed(root, tsComp, "unbound host decl", fs.readText(unboundApp).text, unboundApp, "require #host;");
+host.assertCompileErrorContainsNamed(root, tsComp, "unbound host decl", fs.readText(unboundApp).text, unboundApp, "require #host;");
 _rmForge := fs.remove(forgeDir);
 
-compilerTest.assertCompileErrorContainsNamed(root, tsComp, "mismatched host abi", "{ String } := import \"type/string\";\npub output := fn(...values): String #host;", "lib/core/io.lt", "#host declarations are only allowed");
-compilerTest.assertCompileErrorContainsNamed(root, tsComp, "ordinary variadic rejected", "values := fn(...values): Unit { };", fixtureName, "variadic parameters are reserved for registered core host declarations");
-compilerTest.assertCompileErrorContainsNamed(root, tsComp, "output as value rejected", "io := import \"core/io\"; value := io.output(1);", fixtureName, "host output functions are standalone statements");
-compilerTest.assertCompileErrorContainsNamed(root, tsComp, "errorLine type rejected", "io := import \"core/io\"; io.errorLine(1);", fixtureName, "argument 1 of io.errorLine must be String, got Int");
-errLineC := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; io.errorLine(\"x\");", fixtureName);
+host.assertCompileErrorContainsNamed(root, tsComp, "mismatched host abi", "{ String } := import \"type/string\";\npub output := fn(...values): String #host;", "lib/core/io.lt", "#host declarations are only allowed");
+host.assertCompileErrorContainsNamed(root, tsComp, "ordinary variadic rejected", "values := fn(...values): Unit { };", fixtureName, "variadic parameters are reserved for registered core host declarations");
+host.assertCompileErrorContainsNamed(root, tsComp, "output as value rejected", "io := import \"core/io\"; value := io.output(1);", fixtureName, "host output functions are standalone statements");
+host.assertCompileErrorContainsNamed(root, tsComp, "errorLine type rejected", "io := import \"core/io\"; io.errorLine(1);", fixtureName, "argument 1 of io.errorLine must be String, got Int");
+errLineC := host.compileStdin(root, cComp, "io := import \"core/io\"; io.errorLine(\"x\");", fixtureName);
 test.checkInt("errorLine C status", 0, errLineC.status);
 test.checkText("errorLine C stderr", "", errLineC.stderr);
-listOutC := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; io.outputLine([1, 2]);", fixtureName);
+listOutC := host.compileStdin(root, cComp, "io := import \"core/io\"; io.outputLine([1, 2]);", fixtureName);
 test.checkInt("list output C compiles: " + listOutC.stderr, 0, listOutC.status);
 
-supportedC := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; io.outputLine(1, \"x\", true);", fixtureName);
+supportedC := host.compileStdin(root, cComp, "io := import \"core/io\"; io.outputLine(1, \"x\", true);", fixtureName);
 test.checkInt("supported C io.outputLine status", 0, supportedC.status);
 test.check("supported C io.outputLine stdout", supportedC.stdout.contains("1"));
 
@@ -83,7 +81,7 @@ evalOrderSrc :=
 "effect := fn(): String { io.outputLine(\"argument evaluated\"); \"value\" };\n" +
 "fail := fn(value: Int): Int { value / (value - value) };\n" +
 "io.outputLine(effect(), 9, fail(5));";
-evalOrderRun := compilerTest.compileCheckRunTs(root, tsComp, evalOrderSrc, fixtureName);
+evalOrderRun := host.compileCheckRun(root, tsComp, evalOrderSrc, fixtureName);
 test.checkInt("qualified output order status", 1, evalOrderRun.status);
 test.checkText("qualified output order stdout", "argument evaluated\n", evalOrderRun.stdout);
 test.check("qualified output order stderr", evalOrderRun.stderr.contains("ArithmeticPanic: division by zero"));
@@ -97,9 +95,9 @@ valRoot := path.join(valDir, "app.lts");
 valMath := path.join(valDir, "math.lts");
 _wv1 := fs.writeText(valRoot, "io := import \"core/io\"; math := import \"./math.lts\"; io.outputLine(math.answer);\n");
 _wv2 := fs.writeText(valMath, "privateBase := 21; pub answer := privateBase * 2;\n");
-compilerTest.assertCompileRunTsNamed(root, tsComp, "import public value", fs.readText(valRoot).text, valRoot, "42\n");
-compilerTest.assertCompileErrorContainsNamed(root, tsComp, "import private value rejected", "io := import \"core/io\"; math := import \"./math.lts\"; io.outputLine(math.privateBase);", valRoot, "unknown module member math.privateBase");
-compilerTest.assertCompileErrorContainsNamed(root, tsComp, "import value reassignment rejected", "math := import \"./math.lts\"; math.answer = 43;", valRoot, "module members are immutable");
+host.assertCompileRunNamed(root, tsComp, "import public value", fs.readText(valRoot).text, valRoot, "42\n");
+host.assertCompileErrorContainsNamed(root, tsComp, "import private value rejected", "io := import \"core/io\"; math := import \"./math.lts\"; io.outputLine(math.privateBase);", valRoot, "unknown module member math.privateBase");
+host.assertCompileErrorContainsNamed(root, tsComp, "import value reassignment rejected", "math := import \"./math.lts\"; math.answer = 43;", valRoot, "module members are immutable");
 _rmVal := fs.remove(valDir);
 _rmUserFix := fs.remove(userFixtureDir);
 

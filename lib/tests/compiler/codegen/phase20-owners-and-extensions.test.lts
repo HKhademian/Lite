@@ -2,34 +2,32 @@
 
 io := import "core/io";
 test := import "core/test";
-project := import "../../../tools/src/internal/project";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.buildCompiler(root, "ts");
+selTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.buildCompiler(root, "c");
+selC := host.buildCompiler(root, "c");
 test.check("build C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 
 runBoth := fn(label: String, src: String, expectedStdout: String): Unit {
-    tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, label + "-ts.lts");
+    tsRes := host.compileCheckRun(root, tsComp, src, label + "-ts.lts");
     test.checkInt(label + " ts status: " + tsRes.stderr, 0, tsRes.status);
     test.checkText(label + " ts stderr", "", tsRes.stderr);
     test.checkText(label + " ts stdout", expectedStdout, tsRes.stdout);
     if ccProbe.available {
-        cEmit := compilerTest.compileStdin(root, cComp, src, label + "-c.lts");
+        cEmit := host.compileStdin(root, cComp, src, label + "-c.lts");
         test.checkInt(label + " c emit: " + cEmit.stderr, 0, cEmit.status);
-        cRun := compilerTest.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
+        cRun := host.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
         test.checkInt(label + " c run: " + cRun.stderr, 0, cRun.status);
         test.checkText(label + " c stderr", "", cRun.stderr);
         test.checkText(label + " c stdout parity", expectedStdout, cRun.stdout);
@@ -37,9 +35,9 @@ runBoth := fn(label: String, src: String, expectedStdout: String): Unit {
 };
 
 rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
-    compilerTest.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
+    host.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
     if ccProbe.available {
-        compilerTest.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
+        host.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
     }
 };
 
@@ -133,7 +131,7 @@ set01Src := set50Lines.join("\n");
 runBoth("set-01-50-member-union-reachable-only", set01Src, "0 0 4 19 40 190\n");
 
 /* Verify SET-01 emits ONLY 2 specialized `BigSet.zeroed` bodies (for T4 and T19), NOT 50! */
-set01TsEmit := compilerTest.compileStdin(root, tsComp, set01Src, "set01-ts-check.lts");
+set01TsEmit := host.compileStdin(root, tsComp, set01Src, "set01-ts-check.lts");
 test.checkInt("set-01 ts emit ok", 0, set01TsEmit.status);
 var tsZeroedCount := 0;
 var tsScan := 0;
@@ -145,7 +143,7 @@ loop true {
 }
 test.checkInt("set-01 ts emits exactly 2 reachable BigSet.zeroed bodies", 2, tsZeroedCount);
 if ccProbe.available {
-    set01CEmit := compilerTest.compileStdin(root, cComp, set01Src, "set01-c-check.lts");
+    set01CEmit := host.compileStdin(root, cComp, set01Src, "set01-c-check.lts");
     test.checkInt("set-01 c emit ok", 0, set01CEmit.status);
     var cZeroedCount := 0;
     var cScan := 0;

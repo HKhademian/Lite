@@ -5,20 +5,18 @@ path := import "core/path";
 proc := import "core/process";
 test := import "core/test";
 text := import "type/string";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
+host := import "lite/test-host";
 json := import "data/json";
-project := import "../../../tools/src/internal/project";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
@@ -140,10 +138,10 @@ coreHostExpected := [
 "true true",
 "true missing"
 ].join("\n") + "\n";
-compilerTest.assertCompileRunTsNamed(root, tsComp, "core-host-os", coreHostSrc, fixtureName, coreHostExpected);
+host.assertCompileRunNamed(root, tsComp, "core-host-os", coreHostSrc, fixtureName, coreHostExpected);
 
 /* type/string unicode scalar length/at */
-compilerTest.assertCompileRunTsNamed(
+host.assertCompileRunNamed(
 root,
 tsComp,
 "core-text-scalar",
@@ -214,7 +212,7 @@ extCoreSrc := [
 "io.outputLine(cps, cpOk.ok, cpOk.text == \"A€🙂\", not cpBadSur.ok, not cpBadHi.ok);",
 "io.outputLine(oneCp.ok, oneCp.text == \"🙂\", \"A€🙂\".codePointAt(2), text.isValidScalar(65), not text.isValidScalar(55296), not text.isValidScalar(1114112));"
 ].join("\n");
-extRun := compilerTest.compileCheckRunTs(root, tsComp, extCoreSrc, fixtureName);
+extRun := host.compileCheckRun(root, tsComp, extCoreSrc, fixtureName);
 test.checkInt("ext-core status", 0, extRun.status);
 mut extLines: List<String> = [];
 var lineStart := 0;
@@ -244,30 +242,30 @@ test.checkText("ext-core line 9", "true true 128578 true true true", extLines[9]
 
 /* unicode-only builtin vs pure emitter */
 uniOnlySrc := "io := import \"core/io\"; io.outputLine(String.fromUtf8Strict(\"hi\".utf8Encode()).text, \"🙂\".toCodePoints());";
-uniDefaultComp := compilerTest.compileStdin(root, tsComp, uniOnlySrc, fixtureName);
+uniDefaultComp := host.compileStdin(root, tsComp, uniOnlySrc, fixtureName);
 test.checkInt("uni-only default compile", 0, uniDefaultComp.status);
-test.check("uni-only default check", compilerTest.checkTsCode(root, uniDefaultComp.stdout).ok);
+test.check("uni-only default check", host.checkCCode(root, uniDefaultComp.stdout).ok);
 test.check("uni-only default utf8Encode", uniDefaultComp.stdout.contains("lite$unicodeUtf8Encode("));
 test.check("uni-only default utf8DecodeStrict", uniDefaultComp.stdout.contains("lite$unicodeUtf8DecodeStrict("));
 test.check("uni-only default no node", not uniDefaultComp.stdout.contains("node:buffer") and not uniDefaultComp.stdout.contains("node:crypto"));
-uniDefaultRun := compilerTest.checkAndRunTs(root, uniDefaultComp.stdout);
+uniDefaultRun := host.checkAndRunC(root, uniDefaultComp.stdout);
 test.checkInt("uni-only default run", 0, uniDefaultRun.status);
 test.checkText("uni-only default out", "hi [128578]\n", uniDefaultRun.stdout);
 
 pureOpts: List<String> = ["--builtin-mode", "pure"];
-uniPureComp := compilerTest.compileStdinWithOpts(root, tsComp, root, uniOnlySrc, fixtureName, "", pureOpts);
+uniPureComp := host.compileStdinWithOpts(root, tsComp, root, uniOnlySrc, fixtureName, "", pureOpts);
 test.checkInt("uni-only pure compile", 0, uniPureComp.status);
-test.check("uni-only pure check", compilerTest.checkTsCode(root, uniPureComp.stdout).ok);
+test.check("uni-only pure check", host.checkCCode(root, uniPureComp.stdout).ok);
 test.check("uni-only pure no host decoder", not uniPureComp.stdout.contains("TextEncoder") and not uniPureComp.stdout.contains("TextDecoder") and not uniPureComp.stdout.contains("node:buffer") and not uniPureComp.stdout.contains("node:crypto"));
-uniPureRun := compilerTest.checkAndRunTs(root, uniPureComp.stdout);
+uniPureRun := host.checkAndRunC(root, uniPureComp.stdout);
 test.checkInt("uni-only pure run", 0, uniPureRun.status);
 test.checkText("uni-only pure out", "hi [128578]\n", uniPureRun.stdout);
 
 /* crypto invalid decode runtime exit status 2 */
-badDecode1 := compilerTest.compileCheckRunTs(root, tsComp, "c := import \"core/crypto\"; _ := c.base64Decode(\"abc\");", fixtureName);
+badDecode1 := host.compileCheckRun(root, tsComp, "c := import \"core/crypto\"; _ := c.base64Decode(\"abc\");", fixtureName);
 test.checkInt("bad base64 status", 2, badDecode1.status);
 test.check("bad base64 stderr", badDecode1.stderr.contains("invalid base64 input"));
-badDecode2 := compilerTest.compileCheckRunTs(root, tsComp, "c := import \"core/crypto\"; _ := c.hexDecode(\"abc\");", fixtureName);
+badDecode2 := host.compileCheckRun(root, tsComp, "c := import \"core/crypto\"; _ := c.hexDecode(\"abc\");", fixtureName);
 test.checkInt("bad hex status", 2, badDecode2.status);
 test.check("bad hex stderr", badDecode2.stderr.contains("invalid hex input"));
 
@@ -279,9 +277,9 @@ standaloneSrc := [
 "if proc.entryPath() == \"\" { _in := io.inputAll(\"\"); _txt := fs.readText(\".\"); }",
 "io.outputLine(proc.entryPath() =!= \"\", io.inputArgs());"
 ].join("\n");
-standaloneComp := compilerTest.compileStdin(root, tsComp, standaloneSrc, fixtureName);
+standaloneComp := host.compileStdin(root, tsComp, standaloneSrc, fixtureName);
 test.checkInt("standalone compile", 0, standaloneComp.status);
-test.check("standalone tsc", compilerTest.checkTsCode(root, standaloneComp.stdout).ok);
+test.check("standalone tsc", host.checkCCode(root, standaloneComp.stdout).ok);
 tmpStandalone := fs.makeTempDir("lite-standalone-cli-");
 test.check("standalone makeTempDir", tmpStandalone.ok);
 toolScript := path.join(tmpStandalone.path, "tool.ts");
@@ -303,9 +301,9 @@ streamChildSrc := [
 "_w3 := err.writeLine(\"warn\");",
 "_f2 := err.flush();"
 ].join("\n");
-streamChildComp := compilerTest.compileStdin(root, tsComp, streamChildSrc, fixtureName);
+streamChildComp := host.compileStdin(root, tsComp, streamChildSrc, fixtureName);
 test.checkInt("stream-child compile", 0, streamChildComp.status);
-test.check("stream-child tsc", compilerTest.checkTsCode(root, streamChildComp.stdout).ok);
+test.check("stream-child tsc", host.checkCCode(root, streamChildComp.stdout).ok);
 tmpStream := fs.makeTempDir("lite-proc-streams-test-");
 test.check("stream makeTempDir", tmpStream.ok);
 childScript := path.join(tmpStream.path, "echo-stream.ts");
@@ -340,7 +338,7 @@ parentSrc := [
 "wcClosed := wcWriter.ok();",
 "io.outputLine(res.status, res.error == \"\", outBytes, errTxt.ok, errTxt.text == \"warn\\n\", hStreamFile.ok, hStreamFile.hex == hFastFile.hex, hStream.ok, hStream.hex == crypto.sha256Text(\"hello\"), h512 == crypto.sha512Text(\"abc\"), ioCopied.ok, ioCopied.copied, ioWTxt.ok, ioWTxt.text, wcRes.ok, wcBytes, wcClosed);"
 ].join("\n");
-compilerTest.assertCompileRunTsNamed(
+host.assertCompileRunNamed(
 root,
 tsComp,
 "proc-streams-parent",
@@ -350,7 +348,7 @@ fixtureName,
 );
 _rmStream := fs.remove(tmpStream.path);
 
-compilerTest.assertCompileErrorContainsNamed(
+host.assertCompileErrorContainsNamed(
 root,
 tsComp,
 "removed file.copyStream",
@@ -368,15 +366,15 @@ appUnbSrc := "file := import \"./file.lts\"; x := file.kind(\".\");\n";
 _wu2 := fs.writeText(appUnbPath, appUnbSrc);
 realUnbApp := fs.realPath(appUnbPath);
 test.check("unbound realPath", realUnbApp.ok);
-compilerTest.assertCompileErrorContainsNamed(root, tsComp, "unbound relative", appUnbSrc, realUnbApp.path, "require #host;");
+host.assertCompileErrorContainsNamed(root, tsComp, "unbound relative", appUnbSrc, realUnbApp.path, "require #host;");
 _rmUnbound := fs.remove(tmpUnbound.path);
 
-compilerTest.assertCompileErrorContainsNamed(root, tsComp, "forged file host binding", "{ String } := import \"type/string\";\n{ Int } := import \"type/int\";\npub kind := fn(path: String): Int #host;", "lib/core/file.lt", "#host declarations are only allowed");
-compilerTest.assertCompileErrorContainsNamed(root, tsComp, "bad ext-ts abi", "{ String } := import \"type/string\";\npub stripTypes := fn(source: String): String #host;", "lib/external/ts.lt", "#host declarations are only allowed");
-compilerTest.assertCompileErrorContainsNamed(root, tsComp, "bad ext-pool abi", "{ String } := import \"type/string\";\npub cpuCount := fn(): String #host;", "lib/external/pool.lt", "#host declarations are only allowed");
+host.assertCompileErrorContainsNamed(root, tsComp, "forged file host binding", "{ String } := import \"type/string\";\n{ Int } := import \"type/int\";\npub kind := fn(path: String): Int #host;", "lib/core/file.lt", "#host declarations are only allowed");
+host.assertCompileErrorContainsNamed(root, tsComp, "bad ext-ts abi", "{ String } := import \"type/string\";\npub stripTypes := fn(source: String): String #host;", "lib/external/ts.lt", "#host declarations are only allowed");
+host.assertCompileErrorContainsNamed(root, tsComp, "bad ext-pool abi", "{ String } := import \"type/string\";\npub cpuCount := fn(): String #host;", "lib/external/pool.lt", "#host declarations are only allowed");
 
 /* external/ts, external/pool, external/http, external/bench */
-extTsRun := compilerTest.compileCheckRunTs(
+extTsRun := host.compileCheckRun(
 root,
 tsComp,
 "io := import \"core/io\"; extTs := import \"external/ts\"; good := extTs.stripTypes(\"const x: number = 42;\"); io.outputLine(good.ok, good.code);",
@@ -386,7 +384,7 @@ test.checkInt("external-ts status", 0, extTsRun.status);
 test.checkText("external-ts stdout", "true const x         = 42;\n", extTsRun.stdout);
 
 extPoolSrc := "io := import \"core/io\"; pool := import \"external/pool\"; procs := pool.cpuCount(); empty := pool.runPoolJson([], [], \"\", 2); out := pool.runPoolJson([\"node\", \"node\"], [\"[\\\"-e\\\",\\\"process.stdout.write('one')\\\"]\", \"[\\\"-e\\\",\\\"process.stdout.write('two');process.exit(3)\\\"]\"], \"\", 2); io.outputLine(procs >= 1, empty, out);";
-extPoolRun := compilerTest.compileCheckRunTs(root, tsComp, extPoolSrc, fixtureName);
+extPoolRun := host.compileCheckRun(root, tsComp, extPoolSrc, fixtureName);
 test.checkInt("ext-pool status", 0, extPoolRun.status);
 test.check("ext-pool prefix", extPoolRun.stdout.startsWithAt(0, "true [] ["));
 poolJsonText := extPoolRun.stdout.slice("true [] ".length(), extPoolRun.stdout.length() - 1);
@@ -409,17 +407,17 @@ extProbes: List<String> = [
 "pool := import \"external/pool\"; if false { _a := pool.cpuCount(); _b := pool.runPoolJson([], [], \"\", 0); }"
 ];
 loop extProbes as probe {
-    pComp := compilerTest.compileStdin(root, tsComp, probe, fixtureName);
+    pComp := host.compileStdin(root, tsComp, probe, fixtureName);
     test.checkInt("ext-probe compile", 0, pComp.status);
-    test.check("ext-probe tsc", compilerTest.checkTsCode(root, pComp.stdout).ok);
+    test.check("ext-probe tsc", host.checkCCode(root, pComp.stdout).ok);
 }
 
 /* C backend top-level/module functions parity and dead-fn DCE */
-reachableCComp := compilerTest.compileStdin(root, cComp, "unused := fn(): List<Int> { xs: List<Int> = [1, 2]; xs }; io := import \"core/io\"; io.outputLine(42);", fixtureName);
+reachableCComp := host.compileStdin(root, cComp, "unused := fn(): List<Int> { xs: List<Int> = [1, 2]; xs }; io := import \"core/io\"; io.outputLine(42);", fixtureName);
 test.checkInt("reachable-c status", 0, reachableCComp.status);
 test.check("reachable-c emits 42", reachableCComp.stdout.contains("42"));
 
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 cFnParityCases: List<(label: String, src: String, expectedOut: String)> = [
 (
 label = "basic scalar fn",
@@ -443,16 +441,16 @@ expectedOut = "17 5 5\n"
 )
 ];
 loop cFnParityCases as cfn {
-    tsFnRun := compilerTest.compileCheckRunTs(root, tsComp, cfn.src, fixtureName);
+    tsFnRun := host.compileCheckRun(root, tsComp, cfn.src, fixtureName);
     test.checkInt("ts-fn status " + cfn.label, 0, tsFnRun.status);
     test.checkText("ts-fn stdout " + cfn.label, cfn.expectedOut, tsFnRun.stdout);
     if ccInfo.available {
-        cFnRun := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, cfn.src, fixtureName, "");
+        cFnRun := host.compileCheckRunC(root, cComp, ccInfo.cc, cfn.src, fixtureName, "");
         test.checkInt("c-fn status " + cfn.label, 0, cFnRun.status);
         test.checkText("c-fn stdout " + cfn.label, cfn.expectedOut, cFnRun.stdout);
         test.checkText("c-fn stderr " + cfn.label, "", cFnRun.stderr);
     } else {
-        cFnOnly := compilerTest.compileStdin(root, cComp, cfn.src, fixtureName);
+        cFnOnly := host.compileStdin(root, cComp, cfn.src, fixtureName);
         test.checkInt("c-fn compile " + cfn.label, 0, cFnOnly.status);
     }
 }
@@ -461,18 +459,18 @@ test.check("makeTempDir c-mod-fn", modTmp.ok);
 _wm1 := fs.writeText(path.join(modTmp.path, "helper.lts"), "pub factor := 3;\npub triplePlus := fn(x: Int): Int { x * factor + 1 };\n");
 modMain := path.join(modTmp.path, "main.lts");
 _wm2 := fs.writeText(modMain, "h := import \"./helper.lts\"; io := import \"core/io\"; io.outputLine(h.triplePlus(4), h.factor);\n");
-cModCompile := compilerTest.compileFile(cComp, modTmp.path, ["--root", modTmp.path, modMain]);
+cModCompile := host.compileFile(cComp, modTmp.path, ["--root", modTmp.path, modMain]);
 test.checkInt("c-mod-fn status", 0, cModCompile.status);
 test.checkText("c-mod-fn stderr", "", cModCompile.stderr);
 if ccInfo.available {
-    cModRun := compilerTest.compileAndRunC(cModCompile.stdout, ccInfo.cc, "");
+    cModRun := host.compileAndRunC(cModCompile.stdout, ccInfo.cc, "");
     test.checkInt("c-mod-fn run status", 0, cModRun.status);
     test.checkText("c-mod-fn run stdout", "13 3\n", cModRun.stdout);
 }
 _rmMod := fs.remove(modTmp.path);
 
 /* C backend trace safety and signature rejections */
-compilerTest.assertCompileErrorContainsNamed(root, cComp, "c trace pre-init", "f := fn(): Int { late }; early := f(); late := 1;", fixtureName, "cannot call before late is initialized");
+host.assertCompileErrorContainsNamed(root, cComp, "c trace pre-init", "f := fn(): Int { late }; early := f(); late := 1;", fixtureName, "cannot call before late is initialized");
 
 cRejCases: List<(src: String, sub: String)> = [
 (src = "extTs := import \"external/ts\"; x := extTs.stripTypes(\"const a: number = 1;\");", sub = "external host builtins"),
@@ -480,7 +478,7 @@ cRejCases: List<(src: String, sub: String)> = [
 (src = "extBench := import \"external/bench\"; x := extBench.measureCompilerArtifact(\"T11\", \"a\", \"b\", \"c\", \"d\");", sub = "external host builtins")
 ];
 loop cRejCases as cr {
-    cR := compilerTest.compileStdin(root, cComp, cr.src, fixtureName);
+    cR := host.compileStdin(root, cComp, cr.src, fixtureName);
     test.checkInt("c-reject status: " + cr.src, 2, cR.status);
     test.check("c-reject msg: " + cr.src + " -> " + cR.stderr, cR.stderr.contains(cr.sub) or cR.stderr.contains("list values") or cR.stderr.contains("tuple values") or cR.stderr.contains("text builtins"));
 }
@@ -488,7 +486,7 @@ loop cRejCases as cr {
 /* C11 external/pool (cpuCount & runPoolJson) and symlink-preserving proc.entryPath() */
 cPoolSrc := "io := import \"core/io\"; pool := import \"external/pool\"; procs := pool.cpuCount(); empty := pool.runPoolJson([], [], \"\", 2); out := pool.runPoolJson([\"sh\", \"sh\"], [\"[\\\"-c\\\",\\\"printf one\\\"]\", \"[\\\"-c\\\",\\\"printf two; printf err2 >&2; exit 3\\\"]\"], \"\", 2); io.outputLine(procs >= 1, empty, out);";
 if ccInfo.available {
-    cPoolRun := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, cPoolSrc, fixtureName, "");
+    cPoolRun := host.compileCheckRunC(root, cComp, ccInfo.cc, cPoolSrc, fixtureName, "");
     test.checkInt("c-ext-pool status: " + cPoolRun.stderr, 0, cPoolRun.status);
     test.checkText("c-ext-pool stderr", "", cPoolRun.stderr);
     test.check("c-ext-pool prefix", cPoolRun.stdout.startsWithAt(0, "true [] ["));
@@ -505,14 +503,14 @@ if ccInfo.available {
     test.checkText("c-ext-pool 1 stderr", "err2", json.readFieldString(cPoolJsonText, cPoolElems[1], "stderr").value);
     test.checkText("c-ext-pool 1 error", "", json.readFieldString(cPoolJsonText, cPoolElems[1], "error").value);
 
-    cCpuOnly := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; pool := import \"external/pool\"; io.outputLine(pool.cpuCount() >= 1);", fixtureName);
+    cCpuOnly := host.compileStdin(root, cComp, "io := import \"core/io\"; pool := import \"external/pool\"; io.outputLine(pool.cpuCount() >= 1);", fixtureName);
     test.checkInt("c-ext-pool cpuOnly status", 0, cCpuOnly.status);
-    cCpuRun := compilerTest.compileAndRunC(cCpuOnly.stdout, ccInfo.cc, "");
+    cCpuRun := host.compileAndRunC(cCpuOnly.stdout, ccInfo.cc, "");
     test.checkInt("c-ext-pool cpuOnly run", 0, cCpuRun.status);
     test.checkText("c-ext-pool cpuOnly stdout", "true\n", cCpuRun.stdout);
 
     entrySrc := "io := import \"core/io\"; p := import \"core/process\"; io.outputLine(p.entryPath()); io.outputLine(p.execPath());";
-    cEntry := compilerTest.compileStdin(root, cComp, entrySrc, fixtureName);
+    cEntry := host.compileStdin(root, cComp, entrySrc, fixtureName);
     test.checkInt("c-entry compile status", 0, cEntry.status);
     entryTmp := fs.makeTempDir("lite-c-entry-symlink-");
     test.check("makeTempDir c-entry", entryTmp.ok);
@@ -534,7 +532,7 @@ if ccInfo.available {
     test.checkText("c-entry execPath resolves real target", "real-bin", path.baseName(execOut));
 
     copySrc := "fs := import \"core/file\"; io := import \"core/io\"; args := io.inputArgs(); r := fs.copy(args[0], args[1]); if not r.ok { io.errorLine(r.error); io.exit(1); }";
-    cCopyComp := compilerTest.compileStdin(root, cComp, copySrc, fixtureName);
+    cCopyComp := host.compileStdin(root, cComp, copySrc, fixtureName);
     test.checkInt("c-copy compile status", 0, cCopyComp.status);
     copyC := path.join(entryTmp.path, "copier.c");
     copyTool := path.join(entryTmp.path, "copier");
@@ -571,11 +569,11 @@ markerApp := [
 ].join("\n");
 test.check("write marked declarations", fs.writeText(path.join(userFixtureDir, "marker-defs.lt"), markerDefs).ok);
 test.check("write marked facade", fs.writeText(path.join(userFixtureDir, "marker-facade.lt"), markerFacade).ok);
-markerTs := compilerTest.compileCheckRunTs(root, tsComp, markerApp, fixtureName);
+markerTs := host.compileCheckRun(root, tsComp, markerApp, fixtureName);
 test.checkInt("TS marked body status: " + markerTs.stderr, 0, markerTs.status);
 test.checkText("TS marked body and imports", "42 41 41 2 5\n", markerTs.stdout);
 if ccInfo.available {
-    markerC := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, markerApp, fixtureName, "");
+    markerC := host.compileCheckRunC(root, cComp, ccInfo.cc, markerApp, fixtureName, "");
     test.checkInt("C11 marked body status: " + markerC.stderr, 0, markerC.status);
     test.checkText("C11 marked body and imports", "42 41 41 2 5\n", markerC.stdout);
 }
@@ -605,11 +603,11 @@ markerTypeApp := [
 ].join("\n");
 test.check("write marked types and impl", fs.writeText(path.join(userFixtureDir, "marker-types.lt"), markerTypes).ok);
 test.check("write marked type facade", fs.writeText(path.join(userFixtureDir, "marker-type-facade.lt"), markerTypeFacade).ok);
-markerTypeTs := compilerTest.compileCheckRunTs(root, tsComp, markerTypeApp, fixtureName);
+markerTypeTs := host.compileCheckRun(root, tsComp, markerTypeApp, fixtureName);
 test.checkInt("TS marked types status: " + markerTypeTs.stderr, 0, markerTypeTs.status);
 test.checkText("TS marked types and conformance", "42 42 43 3\n", markerTypeTs.stdout);
 if ccInfo.available {
-    markerTypeC := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, markerTypeApp, fixtureName, "");
+    markerTypeC := host.compileCheckRunC(root, cComp, ccInfo.cc, markerTypeApp, fixtureName, "");
     test.checkInt("C11 marked types status: " + markerTypeC.stderr, 0, markerTypeC.status);
     test.checkText("C11 marked types and conformance", "42 42 43 3\n", markerTypeC.stdout);
 }
@@ -637,11 +635,11 @@ hostRejectCases: List<(label: String, src: String, expectedErr: String)> = [
 (label = "bare bodyless type op", src = "Box := record { x: Int; };\npub Box.get := fn(b: Self): Int;\n", expectedErr = "require #host;")
 ];
 loop hostRejectCases as hrc {
-    tsRej := compilerTest.compileStdin(root, tsComp, hrc.src, fixtureName);
+    tsRej := host.compileStdin(root, tsComp, hrc.src, fixtureName);
     test.check("ts reject " + hrc.label, tsRej.status =!= 0);
     tsMsg := tsRej.stderr + tsRej.stdout;
     test.check("ts reject msg " + hrc.label + " got: " + tsMsg, tsMsg.contains(hrc.expectedErr));
-    cRej := compilerTest.compileStdin(root, cComp, hrc.src, fixtureName);
+    cRej := host.compileStdin(root, cComp, hrc.src, fixtureName);
     test.check("c reject " + hrc.label, cRej.status =!= 0);
     cMsg := cRej.stderr + cRej.stdout;
     test.check("c reject msg " + hrc.label + " got: " + cMsg, cMsg.contains(hrc.expectedErr));
@@ -649,8 +647,8 @@ loop hostRejectCases as hrc {
 
 /* Bodyless fn signatures inside interface remain valid */
 ifaceBodylessSrc := "Showable := interface {\n    show: fn(self: Self): String;\n};\n";
-test.checkInt("ts iface bodyless ok", 0, compilerTest.compileStdin(root, tsComp, ifaceBodylessSrc, fixtureName).status);
-test.checkInt("c iface bodyless ok", 0, compilerTest.compileStdin(root, cComp, ifaceBodylessSrc, fixtureName).status);
+test.checkInt("ts iface bodyless ok", 0, host.compileStdin(root, tsComp, ifaceBodylessSrc, fixtureName).status);
+test.checkInt("c iface bodyless ok", 0, host.compileStdin(root, cComp, ifaceBodylessSrc, fixtureName).status);
 _rmUserFix := fs.remove(userFixtureDir);
 
 test.done("core-host-bindings");

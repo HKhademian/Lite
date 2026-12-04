@@ -2,31 +2,29 @@
 
 test := import "core/test";
 file := import "core/file";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 
 runBoth := fn(label: String, src: String, expected: String): Unit {
-    tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, "");
+    tsRes := host.compileCheckRun(root, tsComp, src, "");
     test.checkInt(label + " ts status: " + tsRes.stderr, 0, tsRes.status);
     test.checkText(label + " ts stderr", "", tsRes.stderr);
     test.checkText(label + " ts stdout", expected, tsRes.stdout);
     if ccInfo.available {
-        cRes := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
+        cRes := host.compileCheckRunC(root, cComp, ccInfo.cc, src, "", "");
         test.checkInt(label + " c status: " + cRes.stderr, 0, cRes.status);
         test.checkText(label + " c stderr", "", cRes.stderr);
         test.checkText(label + " c stdout parity", tsRes.stdout, cRes.stdout);
@@ -34,9 +32,9 @@ runBoth := fn(label: String, src: String, expected: String): Unit {
 };
 
 expectRejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
-    compilerTest.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
+    host.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
     if ccInfo.available {
-        compilerTest.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
+        host.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
     }
 };
 
@@ -195,16 +193,16 @@ modMainSrc :=
 test.check("write ids.lt", file.writeText(modHelperPath, modHelperSrc).ok);
 test.check("write main.lts", file.writeText(modMainPath, modMainSrc).ok);
 
-tsModComp := compilerTest.compileFile(tsComp, tmpModDir, [modMainPath]);
+tsModComp := host.compileFile(tsComp, tmpModDir, [modMainPath]);
 test.checkInt("module ts compile status: " + tsModComp.stderr, 0, tsModComp.status);
-tsModRes := compilerTest.checkAndRunTs(root, tsModComp.stdout);
+tsModRes := host.checkAndRunC(root, tsModComp.stdout);
 test.checkInt("module ts status: " + tsModRes.stderr, 0, tsModRes.status);
 test.checkText("module ts stderr", "", tsModRes.stderr);
 test.checkText("module ts stdout", "B#9 9\n", tsModRes.stdout);
 if ccInfo.available {
-    cModComp := compilerTest.compileFile(cComp, tmpModDir, [modMainPath]);
+    cModComp := host.compileFile(cComp, tmpModDir, [modMainPath]);
     test.checkInt("module c compile status: " + cModComp.stderr, 0, cModComp.status);
-    cModRes := compilerTest.compileAndRunC(cModComp.stdout, ccInfo.cc, "");
+    cModRes := host.compileAndRunC(cModComp.stdout, ccInfo.cc, "");
     test.checkInt("module c status: " + cModRes.stderr, 0, cModRes.status);
     test.checkText("module c stderr", "", cModRes.stderr);
     test.checkText("module c stdout parity", tsModRes.stdout, cModRes.stdout);
@@ -302,14 +300,14 @@ _wOkMain := file.writeText(modOkMain,
 "io.outputLine(raw2.x(), raw2.dim(), ext.FVec2.ZERO.x(), V2.ZERO.x(), ct);\n"
 );
 
-okTsComp := compilerTest.compileFile(tsComp, modDir.path, [modOkMain]);
+okTsComp := host.compileFile(tsComp, modDir.path, [modOkMain]);
 test.checkInt("alias scope multi-module TS compile: " + okTsComp.stderr, 0, okTsComp.status);
-okTsRun := compilerTest.checkAndRunTs(root, okTsComp.stdout);
+okTsRun := host.checkAndRunC(root, okTsComp.stdout);
 test.checkInt("alias scope multi-module TS run: " + okTsRun.stderr, 0, okTsRun.status);
 test.checkText("alias scope multi-module TS stdout", "7 2 0 0 2:0\n", okTsRun.stdout);
 
 if ccInfo.available {
-    okCComp := compilerTest.compileFile(cComp, modDir.path, [modOkMain]);
+    okCComp := host.compileFile(cComp, modDir.path, [modOkMain]);
     test.checkInt("alias scope multi-module C compile: " + okCComp.stderr, 0, okCComp.status);
     cPath := pathMod.join(modDir.path, "prog.c");
     _wC := file.writeText(cPath, okCComp.stdout);
@@ -329,11 +327,11 @@ if ccInfo.available {
 assertModErrBoth := fn(label: String, mainSrc: String, expectedErr: String): Unit {
     badP := pathMod.join(modDir.path, "bad.lts");
     _wb := file.writeText(badP, mainSrc);
-    tR := compilerTest.compileFile(tsComp, modDir.path, [badP]);
+    tR := host.compileFile(tsComp, modDir.path, [badP]);
     test.checkInt(label + " ts status", 2, tR.status);
     test.check(label + " ts stderr: " + tR.stderr, tR.stderr.contains(expectedErr));
     if ccInfo.available {
-        cR := compilerTest.compileFile(cComp, modDir.path, [badP]);
+        cR := host.compileFile(cComp, modDir.path, [badP]);
         test.checkInt(label + " c status", 2, cR.status);
         test.check(label + " c stderr: " + cR.stderr, cR.stderr.contains(expectedErr));
     }

@@ -1,20 +1,18 @@
 /* Phase 8B verification: Simd<T, N>, SimdNative<T>, SoA<R>, TS vs C11 vector_size vs -DLITE_SIMD_SCALAR 3-way parity, ASan/LSan/UBSan, restrict columns, and compile/runtime rejections. */
 
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.buildCompiler(root, "ts");
+selTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.buildCompiler(root, "c");
+selC := host.buildCompiler(root, "c");
 test.check("build C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 
 simdSoaSrc := [
 "io := import \"core/io\";",
@@ -132,7 +130,7 @@ simdSoaSrc := [
 ].join("\n");
 
 /* 1. TS vs C11 (-Werror) vs C11 (-DLITE_SIMD_SCALAR) vs C11 (--sanitize ASan/LSan/UBSan) parity */
-tsRun := compilerTest.compileCheckRunTs(root, tsComp, simdSoaSrc, "phase8b-parity.lts");
+tsRun := host.compileCheckRun(root, tsComp, simdSoaSrc, "phase8b-parity.lts");
 test.checkInt("phase8b TS compile+run: " + tsRun.stderr, 0, tsRun.status);
 test.checkText("phase8b TS stderr", "", tsRun.stderr);
 
@@ -148,20 +146,20 @@ expectedOut := [
 test.checkText("phase8b TS stdout", expectedOut, tsRun.stdout);
 
 if ccProbe.available {
-    cRun := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, simdSoaSrc, "phase8b-c.lts", "");
+    cRun := host.compileCheckRunC(root, cComp, ccProbe.cc, simdSoaSrc, "phase8b-c.lts", "");
     test.checkInt("phase8b C compile+run: " + cRun.stderr, 0, cRun.status);
     test.checkText("phase8b C stdout parity", tsRun.stdout, cRun.stdout);
 
-    cSan := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, simdSoaSrc, "phase8b-san.lts", "--sanitize");
+    cSan := host.compileCheckRunC(root, cComp, ccProbe.cc, simdSoaSrc, "phase8b-san.lts", "--sanitize");
     test.checkInt("phase8b C --sanitize compile+run: " + cSan.stderr, 0, cSan.status);
     test.checkText("phase8b C --sanitize stdout parity", tsRun.stdout, cSan.stdout);
 
     /* Emit C and verify 3rd path (-DLITE_SIMD_SCALAR), restrict codegen, SoA parallel columns, and SIMD _Static_asserts. */
-    cEmit := compilerTest.compileStdinWithOpts(root, cComp, root, simdSoaSrc, "phase8b-inspect.lts", "", ["-O2"]);
+    cEmit := host.compileStdinWithOpts(root, cComp, root, simdSoaSrc, "phase8b-inspect.lts", "", ["-O2"]);
     test.checkInt("phase8b C -O2 emit: " + cEmit.stderr, 0, cEmit.status);
     cCode := cEmit.stdout;
 
-    scalarRun := compilerTest.compileAndRunC("#define LITE_SIMD_SCALAR 1\n" + cCode, ccProbe.cc, "");
+    scalarRun := host.compileAndRunC("#define LITE_SIMD_SCALAR 1\n" + cCode, ccProbe.cc, "");
     test.checkInt("phase8b C -DLITE_SIMD_SCALAR compile+run: " + scalarRun.stderr, 0, scalarRun.status);
     test.checkText("phase8b C -DLITE_SIMD_SCALAR stdout parity", tsRun.stdout, scalarRun.stdout);
 
@@ -190,7 +188,7 @@ if ccProbe.available {
     "    _Static_assert(sizeof(*lite_p) > sizeof(float *), \"SoA header holds parallel columns + len/cap\");"
     ].join("\n");
     patched := cCode.slice(0, probeBody + 3) + "\n" + simdAsserts + "\n" + cCode.slice(probeBody + 3, cCode.length());
-    saRun := compilerTest.compileAndRunC(patched, ccProbe.cc, "");
+    saRun := host.compileAndRunC(patched, ccProbe.cc, "");
     test.checkInt("phase8b C _Static_assert compile+run: " + saRun.stderr, 0, saRun.status);
     test.checkText("phase8b C _Static_assert stdout parity", tsRun.stdout, saRun.stdout);
 
@@ -217,7 +215,7 @@ if ccProbe.available {
     "};",
     "f();"
     ].join("\n");
-    cRaRun := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, cRaSrc, "phase8b-raii.lts", "--sanitize");
+    cRaRun := host.compileCheckRunC(root, cComp, ccProbe.cc, cRaSrc, "phase8b-raii.lts", "--sanitize");
     test.checkInt("phase8b C RAII strongCount compile+run: " + cRaRun.stderr, 0, cRaRun.status);
     test.checkText("phase8b C RAII strongCount stdout", "mid: 11\ncleared: 2\nafter: 1 true\n", cRaRun.stdout);
 }
@@ -230,10 +228,10 @@ overflowSrc := [
 "b := simd.Int32x4.splat(cast<Int32>(1));",
 "io.outputLine(a.add(b)[0]);"
 ].join("\n");
-tsOv := compilerTest.compileCheckRunTs(root, tsComp, overflowSrc, "phase8b-ov-ts.lts");
+tsOv := host.compileCheckRun(root, tsComp, overflowSrc, "phase8b-ov-ts.lts");
 test.check("TS SIMD checked add overflow faults ArithmeticPanic", tsOv.status =!= 0 and tsOv.stderr.contains("ArithmeticPanic"));
 if ccProbe.available {
-    cOv := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, overflowSrc, "phase8b-ov-c.lts", "");
+    cOv := host.compileCheckRunC(root, cComp, ccProbe.cc, overflowSrc, "phase8b-ov-c.lts", "");
     test.check("C SIMD checked add overflow faults ArithmeticPanic", cOv.status =!= 0 and cOv.stderr.contains("ArithmeticPanic"));
 }
 
@@ -243,10 +241,10 @@ sqrtNegSrc := [
 "a := simd.Float32x4.splat(cast<Float32>(-1.0));",
 "io.outputLine(a.sqrt()[0]);"
 ].join("\n");
-tsSq := compilerTest.compileCheckRunTs(root, tsComp, sqrtNegSrc, "phase8b-sq-ts.lts");
+tsSq := host.compileCheckRun(root, tsComp, sqrtNegSrc, "phase8b-sq-ts.lts");
 test.check("TS SIMD sqrt(-1) faults ArithmeticPanic", tsSq.status =!= 0 and tsSq.stderr.contains("ArithmeticPanic"));
 if ccProbe.available {
-    cSq := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, sqrtNegSrc, "phase8b-sq-c.lts", "");
+    cSq := host.compileCheckRunC(root, cComp, ccProbe.cc, sqrtNegSrc, "phase8b-sq-c.lts", "");
     test.check("C SIMD sqrt(-1) faults ArithmeticPanic", cSq.status =!= 0 and cSq.stderr.contains("ArithmeticPanic"));
 }
 
@@ -257,79 +255,79 @@ oobLoadSrc := [
 "v := simd.Float32x4.load(xs[0..2], 0);",
 "io.outputLine(v[0]);"
 ].join("\n");
-tsLd := compilerTest.compileCheckRunTs(root, tsComp, oobLoadSrc, "phase8b-ld-ts.lts");
+tsLd := host.compileCheckRun(root, tsComp, oobLoadSrc, "phase8b-ld-ts.lts");
 test.check("TS SIMD load OOB faults BoundPanic", tsLd.status =!= 0 and tsLd.stderr.contains("BoundPanic"));
 if ccProbe.available {
-    cLd := compilerTest.compileCheckRunC(root, cComp, ccProbe.cc, oobLoadSrc, "phase8b-ld-c.lts", "");
+    cLd := host.compileCheckRunC(root, cComp, ccProbe.cc, oobLoadSrc, "phase8b-ld-c.lts", "");
     test.check("C SIMD load OOB faults BoundPanic", cLd.status =!= 0 and cLd.stderr.contains("BoundPanic"));
 }
 
 /* 3. SIMD & #packed compile-time rejections */
-compilerTest.assertCompileErrorContains(root, tsComp, "reject sizeless Simd<Float32, *>",
+host.assertCompileErrorContains(root, tsComp, "reject sizeless Simd<Float32, *>",
 "simd := import \"type/simd\";\nv: simd.Simd<Float32, *> = simd.Simd.splat(cast<Float32>(1.0));", "runtime-scalable or sizeless SIMD vectors are not supported");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject 1-arg Simd<Float32>",
+host.assertCompileErrorContains(root, tsComp, "reject 1-arg Simd<Float32>",
 "simd := import \"type/simd\";\nv: simd.Simd<Float32> = simd.Simd.splat(cast<Float32>(1.0));", "Simd requires two arguments: Simd<T, N>");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject non-power-of-2 Simd<Float32, 3>",
+host.assertCompileErrorContains(root, tsComp, "reject non-power-of-2 Simd<Float32, 3>",
 "simd := import \"type/simd\";\nv: simd.Simd<Float32, 3> = simd.Simd.splat(cast<Float32>(1.0));", "Simd lane count must be a power of two");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject 1-lane Simd<Int32, 1>",
+host.assertCompileErrorContains(root, tsComp, "reject 1-lane Simd<Int32, 1>",
 "simd := import \"type/simd\";\nv: simd.Simd<Int32, 1> = simd.Simd.splat(cast<Int32>(1));", "Simd lane count must be a power of two");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject >64B Simd<Float, 16>",
+host.assertCompileErrorContains(root, tsComp, "reject >64B Simd<Float, 16>",
 "simd := import \"type/simd\";\nv: simd.Simd<Float, 16> = simd.Simd.splat(1.0);", "total width must be <= 64 bytes");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject Simd<Bool, 4>",
+host.assertCompileErrorContains(root, tsComp, "reject Simd<Bool, 4>",
 "simd := import \"type/simd\";\nv: simd.Simd<Bool, 4>;", "unsupported Simd lane type Bool");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject Simd<String, 4>",
+host.assertCompileErrorContains(root, tsComp, "reject Simd<String, 4>",
 "simd := import \"type/simd\";\nv: simd.Simd<String, 4>;", "unsupported Simd lane type String");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject Simd<Int4, 4>",
+host.assertCompileErrorContains(root, tsComp, "reject Simd<Int4, 4>",
 "simd := import \"type/simd\";\nv: simd.Simd<Int4, 4>;", "unsupported Simd lane type Int4");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject sqrt on Int32x4",
+host.assertCompileErrorContains(root, tsComp, "reject sqrt on Int32x4",
 "simd := import \"type/simd\";\nv := simd.Int32x4.splat(cast<Int32>(4)).sqrt();", "requires a floating-point Simd type");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject wrappingAdd on Float32x4",
+host.assertCompileErrorContains(root, tsComp, "reject wrappingAdd on Float32x4",
 "simd := import \"type/simd\";\nv := simd.Float32x4.splat(cast<Float32>(1.0)).wrappingAdd(simd.Float32x4.splat(cast<Float32>(1.0)));", "requires an integer Simd type");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject neg on UnsignedInt32x4",
+host.assertCompileErrorContains(root, tsComp, "reject neg on UnsignedInt32x4",
 "simd := import \"type/simd\";\nv := simd.UnsignedInt32x4.splat(cast<UnsignedInt32>(1)).neg();", "is not supported on unsigned Simd type");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject #packed with Simd field",
+host.assertCompileErrorContains(root, tsComp, "reject #packed with Simd field",
 "simd := import \"type/simd\";\nP := record #packed { v: simd.Float32x4; };", "#packed record cannot contain heap-owned or drop-requiring fields");
 
 /* 4. SoA<R> & disjoint column slice compile-time rejections */
-compilerTest.assertCompileErrorContains(root, tsComp, "reject SoA<Int>",
+host.assertCompileErrorContains(root, tsComp, "reject SoA<Int>",
 "soa := import \"type/soa\";\ns: soa.SoA<Int>;", "SoA<R> requires a non-empty record type");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject SoA with Slice field",
+host.assertCompileErrorContains(root, tsComp, "reject SoA with Slice field",
 "soa := import \"type/soa\";\nBad := record { s: Slice<Int>; };\nx: soa.SoA<Bad>;", "borrowed Slice<T> cannot be stored in owning container or type definition");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject pushBack while column slice active",
+host.assertCompileErrorContains(root, tsComp, "reject pushBack while column slice active",
 "soa := import \"type/soa\";\nP := record { x: Float32; y: Float32; };\nf := fn(): Unit {\n    mut p: soa.SoA<P> = soa.SoA.create();\n    mut p.pushBack(P { x = cast<Float32>(1.0), y = cast<Float32>(2.0) });\n    xs := p.x;\n    mut p.pushBack(P { x = cast<Float32>(3.0), y = cast<Float32>(4.0) });\n    _u := xs.length();\n};", "cannot mutate p while borrowed by slice xs");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject reserve while column slice active",
+host.assertCompileErrorContains(root, tsComp, "reject reserve while column slice active",
 "soa := import \"type/soa\";\nP := record { x: Float32; y: Float32; };\nf := fn(): Unit {\n    mut p: soa.SoA<P> = soa.SoA.create();\n    xs := p.x;\n    mut p.reserve(32);\n    _u := xs.length();\n};", "cannot mutate p while borrowed by slice xs");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject swapRemove while column slice active",
+host.assertCompileErrorContains(root, tsComp, "reject swapRemove while column slice active",
 "soa := import \"type/soa\";\nP := record { x: Float32; y: Float32; };\nf := fn(): Unit {\n    mut p: soa.SoA<P> = soa.SoA.create();\n    mut p.pushBack(P { x = cast<Float32>(1.0), y = cast<Float32>(2.0) });\n    xs := p.x;\n    _r := mut p.swapRemove(0);\n    _u := xs.length();\n};", "cannot mutate p while borrowed by slice xs");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject same-column mut+mut aliasing in call",
+host.assertCompileErrorContains(root, tsComp, "reject same-column mut+mut aliasing in call",
 "soa := import \"type/soa\";\nP := record { x: Float32; y: Float32; };\ng := fn(a: mut Slice<Float32>, b: mut Slice<Float32>): Unit { a[0] = b[0]; };\nf := fn(): Unit {\n    mut p: soa.SoA<P> = soa.SoA.create();\n    mut p.pushBack(P { x = cast<Float32>(1.0), y = cast<Float32>(2.0) });\n    g(mut p.x, mut p.x);\n};", "cannot pass p multiple times as mut in the same call");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject same-column mut+ro aliasing in call",
+host.assertCompileErrorContains(root, tsComp, "reject same-column mut+ro aliasing in call",
 "soa := import \"type/soa\";\nP := record { x: Float32; y: Float32; };\ng := fn(a: mut Slice<Float32>, b: Slice<Float32>): Unit { a[0] = b[0]; };\nf := fn(): Unit {\n    mut p: soa.SoA<P> = soa.SoA.create();\n    mut p.pushBack(P { x = cast<Float32>(1.0), y = cast<Float32>(2.0) });\n    g(mut p.x, p.x);\n};", "cannot pass p as both read-only and mut in the same call");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject whole-row read while column mutably borrowed",
+host.assertCompileErrorContains(root, tsComp, "reject whole-row read while column mutably borrowed",
 "soa := import \"type/soa\";\nP := record { x: Float32; y: Float32; };\nf := fn(): Unit {\n    mut p: soa.SoA<P> = soa.SoA.create();\n    mut p.pushBack(P { x = cast<Float32>(1.0), y = cast<Float32>(2.0) });\n    xs := mut p.x;\n    _r := p[0];\n    xs[0] = cast<Float32>(3.0);\n};", "cannot read p while mutably borrowed by slice xs");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject mut column on read-only SoA",
+host.assertCompileErrorContains(root, tsComp, "reject mut column on read-only SoA",
 "soa := import \"type/soa\";\nP := record { x: Float32; y: Float32; };\nf := fn(p: soa.SoA<P>): Unit {\n    _xs := mut p.x;\n};", "cannot take mutable column slice of read-only binding p");
 
-compilerTest.assertCompileErrorContains(root, tsComp, "reject returning escaping column slice",
+host.assertCompileErrorContains(root, tsComp, "reject returning escaping column slice",
 "soa := import \"type/soa\";\nP := record { x: Float32; y: Float32; };\nf := fn(p: soa.SoA<P>): Slice<Float32> { p.x };", "borrowed Slice<T> cannot escape via function return type");
 
 test.done("phase8b-simd-and-soa");

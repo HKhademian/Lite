@@ -75,10 +75,10 @@ runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdou
     test.check("used enums lazily emit $__enum_name_ helpers", dump.contains("Fn $__enum_name_"));
 
     expectedOut :=
-        "lit=Red,Amber\n" +
-        "dyn=Red,Green,Blue\n" +
-        "pay=Empty,Circle,Square\n" +
-        "unused=2\n";
+    "lit=Red,Amber\n" +
+    "dyn=Red,Green,Blue\n" +
+    "pay=Empty,Circle,Square\n" +
+    "unused=2\n";
 
     /* A. LiteVM */
     prog := litevm.compileLmirToLvm(lm);

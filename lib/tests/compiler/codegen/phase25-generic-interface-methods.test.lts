@@ -2,33 +2,31 @@
 
 io := import "core/io";
 test := import "core/test";
-project := import "../../../tools/src/internal/project";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
 
-selTs := compilerBuild.buildCompiler(root, "ts");
+selTs := host.buildCompiler(root, "c");
 test.check("build TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.buildCompiler(root, "c");
+selC := host.buildCompiler(root, "c");
 test.check("build C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccProbe := compilerTest.probeCc();
+ccProbe := host.probeCc();
 
 runBoth := fn(label: String, src: String, expectedStdout: String): Unit {
-    tsRes := compilerTest.compileCheckRunTs(root, tsComp, src, label + "-ts.lts");
+    tsRes := host.compileCheckRun(root, tsComp, src, label + "-ts.lts");
     test.checkInt(label + " ts status: " + tsRes.stderr, 0, tsRes.status);
     test.checkText(label + " ts stderr", "", tsRes.stderr);
     test.checkText(label + " ts stdout", expectedStdout, tsRes.stdout);
     if ccProbe.available {
-        cEmit := compilerTest.compileStdin(root, cComp, src, label + "-c.lts");
+        cEmit := host.compileStdin(root, cComp, src, label + "-c.lts");
         test.checkInt(label + " c emit: " + cEmit.stderr, 0, cEmit.status);
-        cRun := compilerTest.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
+        cRun := host.compileAndRunC(cEmit.stdout, ccProbe.cc, "");
         test.checkInt(label + " c run: " + cRun.stderr, 0, cRun.status);
         test.checkText(label + " c stderr", "", cRun.stderr);
         test.checkText(label + " c stdout parity", expectedStdout, cRun.stdout);
@@ -36,9 +34,9 @@ runBoth := fn(label: String, src: String, expectedStdout: String): Unit {
 };
 
 rejectBoth := fn(label: String, src: String, expectedMsg: String): Unit {
-    compilerTest.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
+    host.assertCompileErrorContains(root, tsComp, label + " ts", src, expectedMsg);
     if ccProbe.available {
-        compilerTest.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
+        host.assertCompileErrorContains(root, cComp, label + " c", src, expectedMsg);
     }
 };
 
@@ -107,10 +105,10 @@ runBoth("phase12-stage-convert-3way", stageConvertSrc,
 
 /* Verify C11 ASan/UBSan and that generic methods do NOT bloat lt_vt_* (16-byte dyn handle) */
 if ccProbe.available {
-    cEmitStage := compilerTest.compileStdin(root, cComp, stageConvertSrc, "phase12-stage-san.lts");
+    cEmitStage := host.compileStdin(root, cComp, stageConvertSrc, "phase12-stage-san.lts");
     test.checkInt("phase12-stage c emit: " + cEmitStage.stderr, 0, cEmitStage.status);
     test.check("C11 emits closed-build lt_gdyn_ helper", cEmitStage.stdout.indexOf("lt_gdyn_", 0) >= 0);
-    cSan := compilerTest.compileAndRunC(cEmitStage.stdout, ccProbe.cc, "-fsanitize=address,undefined");
+    cSan := host.compileAndRunC(cEmitStage.stdout, ccProbe.cc, "-fsanitize=address,undefined");
     test.checkInt("phase12-stage ASan/UBSan: " + cSan.stderr, 0, cSan.status);
     test.checkText("phase12-stage ASan/UBSan stdout",
     "concrete 30 9 filter:30 csv:9\n" +
@@ -133,12 +131,12 @@ concreteOnlyGenericSrc := [
 "runConvertInt := fn(s: Stage): Int { s.convert<Int>() };",
 "io.outputLine(runConvertInt(FilterStage { factor = 6 }));"
 ].join("\n");
-tsZeroGen := compilerTest.compileStdin(root, tsComp, concreteOnlyGenericSrc, "phase12-zero-ts.lts");
+tsZeroGen := host.compileStdin(root, tsComp, concreteOnlyGenericSrc, "phase12-zero-ts.lts");
 test.checkInt("phase12 zero-overhead ts emit: " + tsZeroGen.stderr, 0, tsZeroGen.status);
 test.check("phase12 zero-overhead ts has no vtable", tsZeroGen.stdout.indexOf(".vt.", 0) < 0);
 test.check("phase12 zero-overhead ts has no _tk check", tsZeroGen.stdout.indexOf("._tk", 0) < 0);
 if ccProbe.available {
-    cZeroGen := compilerTest.compileStdin(root, cComp, concreteOnlyGenericSrc, "phase12-zero-c.lts");
+    cZeroGen := host.compileStdin(root, cComp, concreteOnlyGenericSrc, "phase12-zero-c.lts");
     test.checkInt("phase12 zero-overhead c emit: " + cZeroGen.stderr, 0, cZeroGen.status);
     test.check("phase12 zero-overhead c has no lt_gdyn_", cZeroGen.stdout.indexOf("lt_gdyn_", 0) < 0);
     test.check("phase12 zero-overhead c has no lt_vt_", cZeroGen.stdout.indexOf("lt_vt_", 0) < 0);

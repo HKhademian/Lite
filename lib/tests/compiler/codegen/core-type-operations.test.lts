@@ -1,34 +1,32 @@
 /* Dual-target (TS + C11) parity tests for Phase 5 core built-in type operations under `--builtin-mode=builtin` and `--builtin-mode=pure`. */
 
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Unit } := import "type/unit";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 
 runWithModes := fn(label: String, src: String, expected: String, extraArgs: List<String>): Unit {
-    tsCompRes := compilerTest.compileStdinWithOpts(root, tsComp, root, src, "", "", extraArgs);
+    tsCompRes := host.compileStdinWithOpts(root, tsComp, root, src, "", "", extraArgs);
     test.checkInt(label + " ts compile: " + tsCompRes.stderr, 0, tsCompRes.status);
-    tsRun := compilerTest.checkAndRunTs(root, tsCompRes.stdout);
+    tsRun := host.checkAndRunC(root, tsCompRes.stdout);
     test.checkInt(label + " ts status: " + tsRun.stderr, 0, tsRun.status);
     test.checkText(label + " ts stdout", expected, tsRun.stdout);
     if ccInfo.available {
-        cCompRes := compilerTest.compileStdinWithOpts(root, cComp, root, src, "", "", extraArgs);
+        cCompRes := host.compileStdinWithOpts(root, cComp, root, src, "", "", extraArgs);
         test.checkInt(label + " c compile: " + cCompRes.stderr, 0, cCompRes.status);
-        cRun := compilerTest.compileAndRunC(cCompRes.stdout, ccInfo.cc, "");
+        cRun := host.compileAndRunC(cCompRes.stdout, ccInfo.cc, "");
         test.checkInt(label + " c status: " + cRun.stderr, 0, cRun.status);
         test.checkText(label + " c stdout parity", tsRun.stdout, cRun.stdout);
     }
@@ -100,7 +98,7 @@ runWithModes("core-type-ops-targeted", coreOpsSrc, expectedOut, targetedArgs);
 /* 2. Zero DCE overhead check: minimal program emits no unused core type ops. */
 minSrc := "io := import \"core/io\";\nio.outputLine(42);\n";
 emptyArgs: List<String> = [];
-minTs := compilerTest.compileStdinWithOpts(root, tsComp, root, minSrc, "", "", emptyArgs);
+minTs := host.compileStdinWithOpts(root, tsComp, root, minSrc, "", "", emptyArgs);
 test.checkInt("min ts compile", 0, minTs.status);
 test.check("min ts omits unused String.trim", not minTs.stdout.contains("tp_String_op_trim"));
 test.check("min ts omits unused Int.toText", not minTs.stdout.contains("tp_Int_op_toText"));
@@ -113,10 +111,10 @@ rejectSources: List<String> = [
 "mut xs: List<Int> = [1]; _ := pop_back(mut xs);\n"
 ];
 loop rejectSources as rejSrc {
-    tsRej := compilerTest.compileStdin(root, tsComp, rejSrc, "");
+    tsRej := host.compileStdin(root, tsComp, rejSrc, "");
     test.checkInt("removed shim ts reject: " + rejSrc, 2, tsRej.status);
     test.checkText("removed shim ts stdout", "", tsRej.stdout);
-    cRej := compilerTest.compileStdin(root, cComp, rejSrc, "");
+    cRej := host.compileStdin(root, cComp, rejSrc, "");
     test.checkInt("removed shim c reject: " + rejSrc, 2, cRej.status);
     test.checkText("removed shim c stdout", "", cRej.stdout);
 }

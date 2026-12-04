@@ -1,16 +1,14 @@
 /* Focused tests for loop `.collected` metadata and `.collected`/`.count`/`.value` loop suffixes. */
 
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
@@ -41,9 +39,9 @@ basicProg :=
 "io.outputLine(emptyOut.length(), allSkip.length(), zeros.length(), zeros[0], zeros[1]);\n" +
 "io.outputLine(cnt, lastVal, dirs.length(), dirs[0], dirs[1]);\n";
 
-cBasic := compilerTest.compileStdin(root, tsComp, basicProg, "");
+cBasic := host.compileStdin(root, tsComp, basicProg, "");
 test.checkInt("loop .collected basic compile: " + cBasic.stderr, 0, cBasic.status);
-rBasic := compilerTest.checkAndRunTs(root, cBasic.stdout);
+rBasic := host.checkAndRunC(root, cBasic.stdout);
 test.checkInt("loop .collected basic run: " + rBasic.stderr, 0, rBasic.status);
 test.checkText("loop .collected basic stdout",
 "4 2 8\n3 1 3 5\n3 10 30 40\n2 1 2\n3 1 2 99\n0 0 2 0 0\n3 31 2 Direction.Up Direction.Down\n",
@@ -71,9 +69,9 @@ thenProg :=
 "}.collected;\n" +
 "io.outputLine(matrix.length(), matrix[0][1], matrix[1][0]);\n";
 
-cThen := compilerTest.compileStdin(root, tsComp, thenProg, "");
+cThen := host.compileStdin(root, tsComp, thenProg, "");
 test.checkInt("loop .collected then/nested compile: " + cThen.stderr, 0, cThen.status);
-rThen := compilerTest.checkAndRunTs(root, cThen.stdout);
+rThen := host.checkAndRunC(root, cThen.stdout);
 test.checkInt("loop .collected then/nested run: " + rThen.stderr, 0, rThen.status);
 test.checkText("loop .collected then/nested stdout", "60 3 3 40\n2 11 13\n2 20 30\n", rThen.stdout);
 
@@ -82,16 +80,16 @@ noColProg :=
 "io := import \"core/io\";\n" +
 "last := loop [1, 2, 3] { .item * 2 };\n" +
 "io.outputLine(last);\n";
-cNoCol := compilerTest.compileStdin(root, tsComp, noColProg, "");
+cNoCol := host.compileStdin(root, tsComp, noColProg, "");
 test.checkInt("no-collected compile: " + cNoCol.stderr, 0, cNoCol.status);
 test.check("no lite$col emitted when unused", cNoCol.stdout.indexOf("lite$col", 0) < 0);
 
 /* 4. Verify -O0..-O3 produce identical runtime output */
 optFlags := ["-O0", "-O1", "-O2", "-O3"];
 loop optFlags as flag {
-    cOpt := compilerTest.compileStdin(root, tsComp, basicProg, flag);
+    cOpt := host.compileStdin(root, tsComp, basicProg, flag);
     test.checkInt("loop .collected compile " + flag + ": " + cOpt.stderr, 0, cOpt.status);
-    rOpt := compilerTest.checkAndRunTs(root, cOpt.stdout);
+    rOpt := host.checkAndRunC(root, cOpt.stdout);
     test.checkInt("loop .collected run " + flag + ": " + rOpt.stderr, 0, rOpt.status);
     test.checkText("loop .collected stdout " + flag,
     "4 2 8\n3 1 3 5\n3 10 30 40\n2 1 2\n3 1 2 99\n0 0 2 0 0\n3 31 2 Direction.Up Direction.Down\n",
@@ -117,9 +115,9 @@ partialProg :=
 "io.outputLine(lastPos, nonePos);\n";
 
 loop optFlags as flag {
-    cPart := compilerTest.compileStdin(root, tsComp, partialProg, flag);
+    cPart := host.compileStdin(root, tsComp, partialProg, flag);
     test.checkInt("loop partial filter compile " + flag + ": " + cPart.stderr, 0, cPart.status);
-    rPart := compilerTest.checkAndRunTs(root, cPart.stdout);
+    rPart := host.checkAndRunC(root, cPart.stdout);
     test.checkInt("loop partial filter run " + flag + ": " + rPart.stderr, 0, rPart.status);
     test.checkText("loop partial filter stdout " + flag,
     "3 4 8 30\n3 4 8 45\n2 21 43\n3 10 20 20\n3 4 8 45\n8 0\n",
@@ -127,25 +125,25 @@ loop optFlags as flag {
 }
 
 /* 6. Compile-time rejections */
-compilerTest.assertCompileError(root, tsComp, ".value still rejected inside conditional",
+host.assertCompileError(root, tsComp, ".value still rejected inside conditional",
 "x := loop [1, 2] { if .value > 0 { 1 } };\n",
 "1:23: leading-dot .value is not available inside a conditional; use an explicit loop @tag\n");
-compilerTest.assertCompileError(root, tsComp, ".collected in loop body",
+host.assertCompileError(root, tsComp, ".collected in loop body",
 "x := loop [1, 2] { .collected };\n",
 "1:21: .collected is only available in a loop's then block or as a loop suffix\n");
-compilerTest.assertCompileError(root, tsComp, ".collected on Unit loop suffix",
+host.assertCompileError(root, tsComp, ".collected on Unit loop suffix",
 "io := import \"core/io\";\nx := loop [1, 2] { io.outputLine(.item); }.collected;\n",
 "2:44: loop producing Unit does not expose .collected\n");
-compilerTest.assertCompileError(root, tsComp, ".collected on Unit loop then",
+host.assertCompileError(root, tsComp, ".collected on Unit loop then",
 "io := import \"core/io\";\nx := loop [1, 2] { io.outputLine(.item); } then { .collected };\n",
 "2:52: loop producing Unit does not expose .collected\n");
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 if ccInfo.available {
-    cBasicRun := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, basicProg, "", "");
+    cBasicRun := host.compileCheckRunC(root, cComp, ccInfo.cc, basicProg, "", "");
     test.checkInt("C loop .collected basic status: " + cBasicRun.stderr, 0, cBasicRun.status);
     test.checkText("C loop .collected basic stdout", rBasic.stdout, cBasicRun.stdout);
 }
-compilerTest.assertCompileError(root, cComp, "C rejects .collected on Unit loop suffix",
+host.assertCompileError(root, cComp, "C rejects .collected on Unit loop suffix",
 "io := import \"core/io\";\nx := loop [1, 2] { io.outputLine(.item); }.collected;\n",
 "2:44: loop producing Unit does not expose .collected\n");
 

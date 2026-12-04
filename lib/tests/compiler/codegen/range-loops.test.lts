@@ -1,16 +1,14 @@
 /* Focused tests for range loops (`loop a..b`, `loop a..=b`, `as i`, `.item`/`.index`/`.count`/`.collected`). */
 
 test := import "core/test";
-compilerBuild := import "../../../tools/src/internal/compiler-build";
-compilerTest := import "../../../tools/src/internal/compiler-test";
-project := import "../../../tools/src/internal/project";
+host := import "lite/test-host";
 { Int } := import "type/int";
 
-root := project.findRepoRoot();
+root := host.findRepoRoot();
 test.check("repo root found", root =!= "");
-selTs := compilerBuild.selectCompilerPath(root, "ts");
+selTs := host.selectCompilerPath(root, "c");
 test.check("select TS compiler: " + selTs.error, selTs.ok);
-selC := compilerBuild.selectCompilerPath(root, "c");
+selC := host.selectCompilerPath(root, "c");
 test.check("select C compiler: " + selC.error, selC.ok);
 tsComp := selTs.path;
 cComp := selC.path;
@@ -42,9 +40,9 @@ rangeProg :=
 
 optFlags := ["-O0", "-O1", "-O2", "-O3"];
 loop optFlags as flag {
-    cRng := compilerTest.compileStdin(root, tsComp, rangeProg, flag);
+    cRng := host.compileStdin(root, tsComp, rangeProg, flag);
     test.checkInt("range loops compile " + flag + ": " + cRng.stderr, 0, cRng.status);
-    rRng := compilerTest.checkAndRunTs(root, cRng.stdout);
+    rRng := host.checkAndRunC(root, cRng.stdout);
     test.checkInt("range loops run " + flag + ": " + rRng.stderr, 0, rRng.status);
     test.checkText("range loops stdout " + flag,
     "10\n5 [1, 4, 9, 16, 25]\n5 [0, 2, 4, 6, 8]\n0 0 1 5\n5 [-2, -1, 0, 1, 2]\n[100, 111, 122]\n1 4 3\n",
@@ -52,16 +50,16 @@ loop optFlags as flag {
 }
 
 /* 2. Compile-time rejections */
-compilerTest.assertCompileError(root, tsComp, "non-Int range start",
+host.assertCompileError(root, tsComp, "non-Int range start",
 "loop \"a\"..5 { }\n",
 "1:6: range loop start must be Int, got String\n");
-compilerTest.assertCompileError(root, tsComp, "non-Int range end",
+host.assertCompileError(root, tsComp, "non-Int range end",
 "loop 0..\"b\" { }\n",
 "1:9: range loop end must be Int, got String\n");
-cRangeRes := compilerTest.compileStdin(root, cComp, "io := import \"core/io\"; loop 0..5 as i { io.outputLine(i); }\n", "");
+cRangeRes := host.compileStdin(root, cComp, "io := import \"core/io\"; loop 0..5 as i { io.outputLine(i); }\n", "");
 test.checkInt("C compiles range loop: " + cRangeRes.stderr, 0, cRangeRes.status);
 
-ccInfo := compilerTest.probeCc();
+ccInfo := host.probeCc();
 if ccInfo.available {
     tailIfLoopSrc :=
     "io := import \"core/io\";\n" +
@@ -79,10 +77,10 @@ if ccInfo.available {
     "    acc\n" +
     "};\n" +
     "io.outputLine(f());\n";
-    tsTail := compilerTest.compileCheckRunTs(root, tsComp, tailIfLoopSrc, "");
+    tsTail := host.compileCheckRun(root, tsComp, tailIfLoopSrc, "");
     test.checkInt("tail-if range loop ts: " + tsTail.stderr, 0, tsTail.status);
     test.checkText("tail-if range loop ts out", "28\n", tsTail.stdout);
-    cTail := compilerTest.compileCheckRunC(root, cComp, ccInfo.cc, tailIfLoopSrc, "", "");
+    cTail := host.compileCheckRunC(root, cComp, ccInfo.cc, tailIfLoopSrc, "", "");
     test.checkInt("tail-if range loop c: " + cTail.stderr, 0, cTail.status);
     test.checkText("tail-if range loop c out", "28\n", cTail.stdout);
 }

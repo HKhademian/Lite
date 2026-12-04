@@ -58,43 +58,43 @@ mathPath := path.join(wsDir, "math_mod.lt");
 mainPath := path.join(wsDir, "main.lts");
 
 mathSrc := [
-    "pub Circle := record {",
-    "    radius: Int;",
-    "};",
-    "pub Circle.area := fn(self: Self): Int {",
-    "    self.radius * self.radius",
-    "};",
-    "/** Adds two integers cleanly. See [core/io](lite://module/core/io) and [README](lite://repo/README.md#lite). */",
-    "pub add := fn(a: Int, b: Int): Int {",
-    "    a + b",
-    "};",
-    "pub Direction := enum {",
-    "    North;",
-    "    South;",
-    "    East;",
-    "    West;",
-    "};",
-    ""
+"pub Circle := record {",
+"    radius: Int;",
+"};",
+"pub Circle.area := fn(self: Self): Int {",
+"    self.radius * self.radius",
+"};",
+"/** Adds two integers cleanly. See [core/io](lite://module/core/io) and [README](lite://repo/README.md#lite). */",
+"pub add := fn(a: Int, b: Int): Int {",
+"    a + b",
+"};",
+"pub Direction := enum {",
+"    North;",
+"    South;",
+"    East;",
+"    West;",
+"};",
+""
 ].join("\n");
 
 mainSrc := [
-    "{ Circle, Direction } := import \"./math_mod\";",
-    "mm := import \"./math_mod\";",
-    "helper := fn(scale: Int): Int {",
-    "    // total comment should not be renamed",
-    "    total := mm.add(scale, 2);",
-    "    c := Circle { radius = 5 };",
-    "    msg := \"total string stays untouched\";",
-    "    _m := msg;",
-    "    dir: Direction = .North;",
-    "    step := match dir {",
-    "        .North { 1 }",
-    "        .South { 2 }",
-    "        _ { 0 }",
-    "    };",
-    "    total + c.radius + c.area() + step",
-    "};",
-    ""
+"{ Circle, Direction } := import \"./math_mod\";",
+"mm := import \"./math_mod\";",
+"helper := fn(scale: Int): Int {",
+"    // total comment should not be renamed",
+"    total := mm.add(scale, 2);",
+"    c := Circle { radius = 5 };",
+"    msg := \"total string stays untouched\";",
+"    _m := msg;",
+"    dir: Direction = .North;",
+"    step := match dir {",
+"        .North { 1 }",
+"        .South { 2 }",
+"        _ { 0 }",
+"    };",
+"    total + c.radius + c.area() + step",
+"};",
+""
 ].join("\n");
 
 test.check("write math_mod.lt", fs.writeText(mathPath, mathSrc).ok);
@@ -242,22 +242,22 @@ messyPath := path.join(wsDir, "messy.lts");
 messyUri := "file://" + messyPath;
 test.check("write messy.lts", fs.writeText(messyPath, messySrc).ok);
 rpcTranscript :=
-    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"processId\":null,\"rootUri\":\"file://" + root + "\",\"capabilities\":{}}}") +
-    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}") +
-    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + ",\"languageId\":\"lite\",\"version\":1,\"text\":" + json.quoteString(mainSrc) + "}}}") +
-    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mathUri) + ",\"languageId\":\"lite\",\"version\":1,\"text\":" + json.quoteString(mathSrc) + "}}}") +
-    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(messyUri) + ",\"languageId\":\"lite\",\"version\":1,\"text\":" + json.quoteString(messySrc) + "}}}") +
-    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":17}}}") +
-    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":17}}}") +
-    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":16}}}") +
-    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/rename\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":5},\"newName\":\"sumVal\"}}") +
-    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"textDocument/documentSymbol\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mathUri) + "}}}") +
-    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/formatting\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(messyUri) + "},\"options\":{\"tabSize\":4,\"insertSpaces\":true}}}") +
-    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + ",\"version\":2},\"contentChanges\":[{\"text\":" + json.quoteString(brokenSrc) + "}]}}") +
-    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didSave\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"text\":" + json.quoteString(mainSrc) + "}}") +
-    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didClose\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(messyUri) + "}}}") +
-    lspFrame("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"shutdown\"}") +
-    lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+lspFrame("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"processId\":null,\"rootUri\":\"file://" + root + "\",\"capabilities\":{}}}") +
+lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}") +
+lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + ",\"languageId\":\"lite\",\"version\":1,\"text\":" + json.quoteString(mainSrc) + "}}}") +
+lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mathUri) + ",\"languageId\":\"lite\",\"version\":1,\"text\":" + json.quoteString(mathSrc) + "}}}") +
+lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(messyUri) + ",\"languageId\":\"lite\",\"version\":1,\"text\":" + json.quoteString(messySrc) + "}}}") +
+lspFrame("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":17}}}") +
+lspFrame("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":17}}}") +
+lspFrame("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":16}}}") +
+lspFrame("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/rename\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"position\":{\"line\":4,\"character\":5},\"newName\":\"sumVal\"}}") +
+lspFrame("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"textDocument/documentSymbol\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mathUri) + "}}}") +
+lspFrame("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/formatting\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(messyUri) + "},\"options\":{\"tabSize\":4,\"insertSpaces\":true}}}") +
+lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + ",\"version\":2},\"contentChanges\":[{\"text\":" + json.quoteString(brokenSrc) + "}]}}") +
+lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didSave\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(mainUri) + "},\"text\":" + json.quoteString(mainSrc) + "}}") +
+lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didClose\",\"params\":{\"textDocument\":{\"uri\":" + json.quoteString(messyUri) + "}}}") +
+lspFrame("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"shutdown\"}") +
+lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
 
 lspRes := runCmdWithStdin(["lsp"], rpcTranscript);
 test.checkInt("./bin/lite lsp exit: " + lspRes.stderr, 0, lspRes.status);
