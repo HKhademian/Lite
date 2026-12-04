@@ -1,0 +1,168 @@
+/** Gate W3 verification suite: pure `lite` router, `lite new` -> `check`/`test`/`build`/`run`/`fmt`, explicit leaf compilers (`lite-compile-wasm`/`lite-compile-lvm`), `lite toolchain` / `lite self` / `litew`, and `lite lsp` in external and repo workspaces. */
+
+io := import "core/io";
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+toolchain := import "lite/toolchain";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+var passed := 0;
+var failed := 0;
+
+assertTrue := fn(name: String, cond: Bool, detail: String): Unit {
+    if cond {
+        passed += 1;
+    } else {
+        failed += 1;
+        io.errorLine("FAIL [" + name + "]: " + detail);
+    }
+};
+
+lspFrame := fn(body: String): String {
+    "Content-Length: " + body.length().toText() + "\r\n\r\n" + body
+};
+
+runTests := fn(): Unit {
+    tc := toolchain.discoverToolchain(proc.cwd(), "");
+    assertTrue("discover toolchain", tc.ok, tc.error);
+    if not tc.ok { io.exit(1); }
+
+    liteBin := path.join(tc.binDir, "lite");
+    litecBin := path.join(tc.binDir, "litec");
+    wasmLeaf := path.join(tc.binDir, "lite-compile-wasm");
+    lvmLeaf := path.join(tc.binDir, "lite-compile-lvm");
+
+    tmp := fs.makeTempDir("lite-gate-w3-");
+    assertTrue("makeTempDir", tmp.ok, tmp.error);
+    if not tmp.ok { io.exit(1); }
+    workDir := tmp.path;
+    isoStore := path.join(workDir, "lite-home");
+    isoEnv: List<String> = ["LITE_HOME=" + isoStore, "LITE_STDLIB_DIR=", "LITE_TOOLCHAIN_DIR=", "LITE_BIN_DIR=", "LITE_PROJECT_ROOT=", "LITE_WORKSPACE_ROOT=", "LITE_PRELOAD_PATH="];
+
+    /* 1. End-to-end external user workflow: lite new -> check -> test -> build -> run -> fmt */
+    newRes := proc.run(liteBin, ["new", "demo"], workDir, isoEnv, true, "");
+    assertTrue("lite new demo", newRes.status == 0, newRes.stderr + " | " + newRes.stdout);
+    demoDir := path.join(workDir, "demo");
+
+    chkRes := proc.run(liteBin, ["check"], demoDir, isoEnv, true, "");
+    assertTrue("lite check (zero-arg)", chkRes.status == 0, chkRes.stderr + " | " + chkRes.stdout);
+
+    tstRes := proc.run(liteBin, ["test"], demoDir, isoEnv, true, "");
+    assertTrue("lite test (zero-arg C11)", tstRes.status == 0 and tstRes.stdout.contains("1 passed, 0 failed"), tstRes.stdout + " | " + tstRes.stderr);
+
+    tstLvm := proc.run(liteBin, ["test", "--lvm"], demoDir, isoEnv, true, "");
+    assertTrue("lite test --lvm", tstLvm.status == 0 and tstLvm.stdout.contains("1 passed, 0 failed"), tstLvm.stdout + " | " + tstLvm.stderr);
+
+    bldRes := proc.run(liteBin, ["build"], demoDir, isoEnv, true, "");
+    assertTrue("lite build (zero-arg)", bldRes.status == 0, bldRes.stderr + " | " + bldRes.stdout);
+    builtBin := bldRes.stdout.trim();
+    assertTrue("built binary exists", builtBin =!= "" and fs.kind(builtBin) == fs.FILE_KIND_FILE, "builtBin=" + builtBin);
+    if builtBin =!= "" {
+        execBuilt := proc.run(builtBin, [], demoDir, isoEnv, true, "");
+        assertTrue("built binary runs", execBuilt.status == 0 and execBuilt.stdout.trim() == "hello from demo", execBuilt.stdout + " | " + execBuilt.stderr);
+    }
+
+    runRes := proc.run(liteBin, ["run"], demoDir, isoEnv, true, "");
+    assertTrue("lite run (zero-arg C11)", runRes.status == 0 and runRes.stdout.trim() == "hello from demo", runRes.stdout + " | " + runRes.stderr);
+
+    runLvm := proc.run(liteBin, ["run", "--target", "lvm"], demoDir, isoEnv, true, "");
+    assertTrue("lite run --target lvm", runLvm.status == 0, runLvm.stdout + " | " + runLvm.stderr);
+
+    fmtRes := proc.run(liteBin, ["fmt"], demoDir, isoEnv, true, "");
+    assertTrue("lite fmt (zero-arg)", fmtRes.status == 0, fmtRes.stderr);
+
+    /* 2. Pure explicit leaf compilers: fail cleanly without --stdlib, succeed with explicit --stdlib */
+    demoMain := path.join(demoDir, "src/main.lts");
+    wasmNoStd := proc.run(wasmLeaf, [demoMain], workDir, isoEnv, true, "");
+    assertTrue("lite-compile-wasm rejects missing stdlib", wasmNoStd.status =!= 0 and wasmNoStd.stderr.contains("missing stdlib root"), wasmNoStd.stderr);
+
+    lvmNoStd := proc.run(lvmLeaf, [demoMain], workDir, isoEnv, true, "");
+    assertTrue("lite-compile-lvm rejects missing stdlib", lvmNoStd.status =!= 0 and lvmNoStd.stderr.contains("missing stdlib root"), lvmNoStd.stderr);
+
+    wasmOut := path.join(workDir, "demo.wasm");
+    wasmOk := proc.run(wasmLeaf, ["--stdlib", tc.stdlibDir, "-o", wasmOut, demoMain], workDir, isoEnv, true, "");
+    assertTrue("lite-compile-wasm --stdlib succeeds", wasmOk.status == 0 and fs.kind(wasmOut) == fs.FILE_KIND_FILE, wasmOk.stderr);
+    if fs.kind(wasmOut) == fs.FILE_KIND_FILE {
+        wb := fs.readBytes(wasmOut);
+        assertTrue("wasm magic header", wb.length() >= 8 and wb[0] == 0 and wb[1] == 97 and wb[2] == 115 and wb[3] == 109, "len=" + wb.length().toText());
+    }
+
+    lvmOk := proc.run(lvmLeaf, ["--stdlib", tc.stdlibDir, "--run", demoMain], workDir, isoEnv, true, "");
+    assertTrue("lite-compile-lvm --stdlib --run succeeds", lvmOk.status == 0 and lvmOk.stdout.trim() == "hello from demo", lvmOk.stdout + " | " + lvmOk.stderr);
+
+    litecWat := proc.run(litecBin, ["wasm", "--wat", demoMain], demoDir, isoEnv, true, "");
+    assertTrue("litec wasm --wat succeeds", litecWat.status == 0 and litecWat.stdout.contains("(module"), litecWat.stderr);
+
+    /* 3. Toolchain store management, self status/update, and litew wrapper */
+    instRes := proc.run(liteBin, ["toolchain", "install", "v0.2.0", tc.homeDir], workDir, isoEnv, true, "");
+    assertTrue("lite toolchain install", instRes.status == 0, instRes.stdout + " | " + instRes.stderr);
+
+    listRes := proc.run(liteBin, ["toolchain", "list", "--json"], workDir, isoEnv, true, "");
+    assertTrue("lite toolchain list --json", listRes.status == 0 and listRes.stdout.contains("\"v0.2.0\""), listRes.stdout + " | " + listRes.stderr);
+
+    useRes := proc.run(liteBin, ["toolchain", "use", "v0.2.0"], workDir, isoEnv, true, "");
+    assertTrue("lite toolchain use", useRes.status == 0, useRes.stdout + " | " + useRes.stderr);
+
+    wrapRes := proc.run(liteBin, ["toolchain", "wrapper", demoDir, "--toolchain", "v0.2.0"], workDir, isoEnv, true, "");
+    assertTrue("lite toolchain wrapper", wrapRes.status == 0, wrapRes.stdout + " | " + wrapRes.stderr);
+    litewPath := path.join(demoDir, "litew");
+    assertTrue("litew exists", fs.kind(litewPath) == fs.FILE_KIND_FILE, litewPath);
+    litewRun := proc.run(litewPath, ["run"], demoDir, isoEnv, true, "");
+    assertTrue("litew run works", litewRun.status == 0 and litewRun.stdout.trim() == "hello from demo", litewRun.stdout + " | " + litewRun.stderr);
+
+    selfStat := proc.run(liteBin, ["self", "status", "--json"], demoDir, isoEnv, true, "");
+    assertTrue("lite self status --json", selfStat.status == 0 and selfStat.stdout.contains("\"ok\": true"), selfStat.stdout + " | " + selfStat.stderr);
+
+    selfUpd := proc.run(liteBin, ["self", "update", "--channel", "canary", "--from", tc.homeDir], demoDir, isoEnv, true, "");
+    assertTrue("lite self update", selfUpd.status == 0 and selfUpd.stdout.contains("canary"), selfUpd.stdout + " | " + selfUpd.stderr);
+
+    rmRes := proc.run(liteBin, ["toolchain", "remove", "v0.2.0"], workDir, isoEnv, true, "");
+    assertTrue("lite toolchain remove", rmRes.status == 0, rmRes.stdout + " | " + rmRes.stderr);
+
+    /* 4. lite lsp in external user project (initialize -> didOpen -> hover -> completion -> shutdown -> exit) */
+    helperPath := path.join(demoDir, "src/math.lt");
+    _wH := fs.writeText(helperPath, "{ Int } := import \"type/int\";\npub doubleVal := fn(x: Int): Int { x * 2 };\n");
+    lspFile := path.join(demoDir, "src/lsp_probe.lts");
+    lspSrc := "m := import \"./math\";\nans := m.doubleVal(21);\n";
+    _wP := fs.writeText(lspFile, lspSrc);
+    uri := "file://" + lspFile;
+    rpcPayload :=
+        lspFrame("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\"file://" + demoDir + "\"}}")
+        + lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\",\"languageId\":\"lite\",\"version\":1,\"text\":\"m := import \\\"./math\\\";\\nans := m.doubleVal(21);\\n\"}}}")
+        + lspFrame("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":1,\"character\":12}}}")
+        + lspFrame("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":1,\"character\":10}}}")
+        + lspFrame("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"shutdown\",\"params\":null}")
+        + lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"exit\",\"params\":null}");
+
+    lspRes := proc.run(liteBin, ["lsp"], demoDir, isoEnv, true, rpcPayload);
+    assertTrue("lite lsp external exit 0", lspRes.status == 0, lspRes.stderr);
+    assertTrue("lite lsp external initialize", lspRes.stdout.contains("\"hoverProvider\":true"), lspRes.stdout);
+    assertTrue("lite lsp external hover resolves doubleVal", lspRes.stdout.contains("doubleVal") and lspRes.stdout.contains("Int"), lspRes.stdout);
+    assertTrue("lite lsp external completion resolves doubleVal", lspRes.stdout.contains("\"label\":\"doubleVal\""), lspRes.stdout);
+
+    /* 5. lite lsp inside LiteScript repo itself */
+    repoProbe := path.join(tc.homeDir, "tools/src/_lsp_repo_probe.lts");
+    repoUri := "file://" + repoProbe;
+    repoRpc :=
+        lspFrame("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\"file://" + tc.homeDir + "\"}}")
+        + lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + repoUri + "\",\"languageId\":\"lite\",\"version\":1,\"text\":\"tc := import \\\"lite/toolchain\\\";\\nok := tc.isValidStdlibDir(\\\"\\\");\\n\"}}}")
+        + lspFrame("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + repoUri + "\"},\"position\":{\"line\":1,\"character\":14}}}")
+        + lspFrame("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" + repoUri + "\"},\"position\":{\"line\":1,\"character\":10}}}")
+        + lspFrame("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"shutdown\",\"params\":null}")
+        + lspFrame("{\"jsonrpc\":\"2.0\",\"method\":\"exit\",\"params\":null}");
+    repoLsp := proc.run(liteBin, ["lsp"], tc.homeDir, isoEnv, true, repoRpc);
+    assertTrue("lite lsp repo exit 0", repoLsp.status == 0, repoLsp.stderr);
+    assertTrue("lite lsp repo hover resolves isValidStdlibDir", repoLsp.stdout.contains("isValidStdlibDir"), repoLsp.stdout);
+    assertTrue("lite lsp repo completion resolves isValidStdlibDir", repoLsp.stdout.contains("\"label\":\"isValidStdlibDir\""), repoLsp.stdout);
+
+    _rm := proc.run("rm", ["-rf", workDir], "", isoEnv, true, "");
+
+    io.outputLine("cli-router-and-toolchain: " + passed.toText() + " passed, " + failed.toText() + " failed");
+    if failed > 0 { io.exit(1); }
+};
+
+runTests();

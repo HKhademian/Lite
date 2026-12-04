@@ -113,9 +113,8 @@ cmdUpdate := fn(rawArgs: List<String>): Unit {
     mk := fs.makeDir(tDir);
     if not mk.ok { io.errorLine("lite self update: " + mk.error); io.exit(1); }
     dest := path.join(tDir, targetChannel);
-    if fs.kind(dest) =!= fs.FILE_KIND_MISSING {
-        _rm := fs.remove(dest);
-    }
+    emptyEnv: List<String> = [];
+    _rmOld := proc.run("rm", ["-rf", dest], "", emptyEnv, true, "");
     lnRes := fs.symlink(srcDir, dest);
     if not lnRes.ok {
         io.errorLine("lite self update: " + lnRes.error);

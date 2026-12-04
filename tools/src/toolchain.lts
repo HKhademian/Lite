@@ -79,6 +79,14 @@ cmdList := fn(args: List<String>): Unit {
     }
 };
 
+safeRemoveEntry := fn(targetPath: String): (ok: Bool, error: String) {
+    emptyEnv: List<String> = [];
+    r := proc.run("rm", ["-rf", targetPath], "", emptyEnv, true, "");
+    if r.error =!= "" { return (ok = false, error = r.error); }
+    if r.status =!= 0 { return (ok = false, error = if r.stderr =!= "" { r.stderr.trim() } else { "rm exited with status " + r.status.toText() }); }
+    (ok = true, error = "")
+};
+
 cmdInstall := fn(rawArgs: List<String>): Unit {
     mut args: List<String> = rawArgs;
     var name := "";
@@ -129,9 +137,7 @@ cmdInstall := fn(rawArgs: List<String>): Unit {
     mk := fs.makeDir(tDir);
     if not mk.ok { io.errorLine("lite toolchain install: " + mk.error); io.exit(1); }
     dest := path.join(tDir, name);
-    if fs.kind(dest) =!= fs.FILE_KIND_MISSING {
-        _rm := fs.remove(dest);
-    }
+    _rmOld := safeRemoveEntry(dest);
 
     if copyMode {
         mkDest := fs.makeDir(dest);
@@ -198,13 +204,13 @@ cmdRemove := fn(args: List<String>): Unit {
         io.errorLine("lite toolchain remove: toolchain '" + name + "' is not installed");
         io.exit(1);
     }
-    rm := fs.remove(dest);
+    rm := safeRemoveEntry(dest);
     if not rm.ok {
         io.errorLine("lite toolchain remove: " + rm.error);
         io.exit(1);
     }
     if toolchain.readDefaultToolchainName() == name {
-        _clr := fs.remove(path.join(toolchain.resolveStoreRoot(), "default"));
+        _clr := safeRemoveEntry(path.join(toolchain.resolveStoreRoot(), "default"));
     }
     io.outputLine("Removed toolchain '" + name + "'");
 };
