@@ -1,0 +1,267 @@
+/** Stage C2 (Steps C2.1–C2.4) frontend test suite for stackless resumables:
+    - Parser: `yield`, bare `yield;`, `.await`, `.yieldAll`, `gen { ... }`, `task { ... }`, scoped `do binding := expr { ... }`
+    - Checker: `Coro<Y, In, R>`, `Gen<Y[, R]>`, `Task<R>`, `Flow<T[, R]>`, contextual `.Case` yield,
+      union widening (`Task.await` inside `Flow`), `.await!`, `loop gen/flow` + `then { .result }`
+    - Safety (`C2.3`): move-only frames, no `Slice`/local `mut` borrow/mut `context` across suspension,
+      no suspension inside `Drop.drop` or `finally`, safe `gen`/`task` capture rules
+    - Anti-coloring (`C2.4`): color-polymorphic `#inline(always)` HOFs vs non-inline HOFs. */
+
+fs := import "core/file";
+path := import "core/path";
+test := import "core/test";
+project := import "lite/test-host";
+check := import "lite/compiler/check";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := project.findRepoRoot();
+tmpRes := fs.makeTempDir("lite-c2-frontend-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+var mut caseIdx := 0;
+
+expectAccept := fn(label: String, lines: List<String>): Unit {
+    caseIdx += 1;
+    p := path.join(wsDir, "ok_" + caseIdx.toText() + ".lts");
+    test.check("write " + label, fs.writeText(p, lines.join("\n")).ok);
+    var mut sess := check.newCheckSession(root);
+    res := check.checkProject(mut sess, p, .ActiveAll);
+    test.check("C2 accept [" + label + "]: " + res.error, res.ok);
+};
+
+expectReject := fn(label: String, expectedSubstr: String, lines: List<String>): Unit {
+    caseIdx += 1;
+    p := path.join(wsDir, "err_" + caseIdx.toText() + ".lts");
+    test.check("write " + label, fs.writeText(p, lines.join("\n")).ok);
+    var mut sess := check.newCheckSession(root);
+    res := check.checkProject(mut sess, p, .ActiveAll);
+    test.check("C2 reject [" + label + "] expected failure", not res.ok);
+    test.check("C2 reject [" + label + "] expected [" + expectedSubstr + "] in [" + res.error + "]", res.error.contains(expectedSubstr));
+};
+
+/* --- Positive cases --- */
+
+expectAccept("Gen<Int>, Gen<Int, String>, bare yield, and loop then .result", [
+    "countUp := fn(n: Int): Gen<Int> {",
+    "    var i := 0;",
+    "    loop i < n {",
+    "        yield i;",
+    "        i += 1;",
+    "    }",
+    "};",
+    "countedSum := fn(n: Int): Gen<Int, String> {",
+    "    yield 1;",
+    "    yield 2;",
+    "    \"done\"",
+    "};",
+    "bareYielder := fn(): Gen<Unit> {",
+    "    yield;",
+    "};",
+    "useGens := fn(): Int {",
+    "    var total := 0;",
+    "    g := countUp(3);",
+    "    loop g as x { total += x; }",
+    "    g2 := countedSum(2);",
+    "    loop g2 as y { total += y; } then { _tag: String = .result; }",
+    "    total",
+    "};"
+]);
+
+expectAccept("two-way Coro<Y, In, R> with contextual .Case enum yield", [
+    "GameWait := enum { NextFrame; Pause; };",
+    "patrol := fn(): Coro<GameWait, Float, Int> {",
+    "    dt1: Float = yield .NextFrame;",
+    "    dt2: Float = yield .Pause;",
+    "    if dt1 + dt2 > 0.0 { 1 } else { 0 }",
+    "};"
+]);
+
+expectAccept("Task<T ! E> .await! chaining and Flow<T> union widening with Task.await", [
+    "fetchNum := fn(): Task<Int ! String> {",
+    "    .ok(42)",
+    "};",
+    "doubleFetch := fn(): Task<Int ! String> {",
+    "    v := fetchNum().await!;",
+    "    .ok(v * 2)",
+    "};",
+    "numberFlow := fn(): Flow<Int> {",
+    "    v := fetchNum().await else(_) { 0 };",
+    "    yield v;",
+    "    yield v + 1;",
+    "};",
+    "consumeFlow := fn(): Task<Int> {",
+    "    var acc := 0;",
+    "    fl := numberFlow();",
+    "    loop fl as item { acc += item; }",
+    "    acc",
+    "};"
+]);
+
+expectAccept("inline gen { ... } and task { ... } blocks with .yieldAll / .await and value/handle capture", [
+    "sync := import \"core/sync\";",
+    "subTask := fn(x: Int): Task<Int> { x + 1 };",
+    "useBlocks := fn(): Task<Int> {",
+    "    base := 10;",
+    "    sem := sync.Semaphore.create(2);",
+    "    t := task {",
+    "        _avail := sem.available();",
+    "        v := subTask(base).await;",
+    "        v * 2",
+    "    };",
+    "    t.await",
+    "};",
+    "useGenBlock := fn(): Gen<Int> {",
+    "    g := gen {",
+    "        yield 1;",
+    "        yield 2;",
+    "    };",
+    "    g.yieldAll;",
+    "    yield 3;",
+    "};"
+]);
+
+expectAccept("scoped do guard header (named & anonymous _) and Slice strictly between yields", [
+    "sync := import \"core/sync\";",
+    "scopedWork := fn(xs: List<Int>): Gen<Int> {",
+    "    sem := sync.Semaphore.create(1);",
+    "    do _ := sem.tryAcquire() {",
+    "        s: Slice<Int> = xs;",
+    "        _n := s.length();",
+    "    }",
+    "    yield 1;",
+    "    do g := sem.tryAcquire() {",
+    "        _ok := g.isSome();",
+    "    }",
+    "    yield 2;",
+    "};"
+]);
+
+expectAccept("color-polymorphic #inline(always) HOF works for both sync and yielding callbacks", [
+    "eachInt := fn(xs: List<Int>, f: fn(Int): Unit): Unit #inline(always) {",
+    "    loop xs as x { f(x); }",
+    "};",
+    "syncCaller := fn(xs: List<Int>): Int {",
+    "    eachInt(xs, fn(x: Int): Unit { _u := x + 1; });",
+    "    0",
+    "};",
+    "genCaller := fn(xs: List<Int>): Gen<Int> {",
+    "    eachInt(xs, fn(x: Int): Unit { yield x * 2; });",
+    "};"
+]);
+
+/* --- Negative rejection cases --- */
+
+expectReject("yield inside plain sync fn", "yield can only be used inside a resumable", [
+    "bad := fn(): Int { yield 1; 0 };"
+]);
+
+expectReject(".await inside plain sync fn", ".await can only be used inside a resumable", [
+    "tFn := fn(): Task<Int> { 1 };",
+    "bad := fn(): Int { tFn().await };"
+]);
+
+expectReject(".yieldAll inside plain sync fn", ".yieldAll can only be used inside a resumable", [
+    "gFn := fn(): Gen<Int> { yield 1; };",
+    "bad := fn(): Unit { gFn().yieldAll; };"
+]);
+
+expectReject("yield type mismatch", "cannot yield String from resumable yielding Int", [
+    "bad := fn(): Gen<Int> { yield \"oops\"; };"
+]);
+
+expectReject("loop over async Flow in sync fn", "iterating an async Flow requires an enclosing resumable", [
+    "flFn := fn(): Flow<Int> { yield 1; };",
+    "bad := fn(): Unit {",
+    "    fl := flFn();",
+    "    loop fl as x { _u := x; }",
+    "};"
+]);
+
+expectReject("move-only Gen frame cannot be copied twice", "use of moved value", [
+    "gFn := fn(): Gen<Int> { yield 1; };",
+    "bad := fn(): Gen<Int> {",
+    "    g := gFn();",
+    "    g.yieldAll;",
+    "    g.yieldAll;",
+    "};"
+]);
+
+expectReject("Slice live across yield rejected (no Pin)", "cannot remain live across a suspension point", [
+    "bad := fn(xs: List<Int>): Gen<Int> {",
+    "    s: Slice<Int> = xs;",
+    "    yield 1;",
+    "    _n := s.length();",
+    "};"
+]);
+
+expectReject("local mut borrow live across yield rejected", "cannot remain live across a suspension point", [
+    "bad := fn(): Gen<Int> {",
+    "    var mut x := 10;",
+    "    r := mut x;",
+    "    yield 1;",
+    "    _v := r;",
+    "};"
+]);
+
+expectReject("mut context live across yield rejected", "mutable context", [
+    "context mut appCounter: Int = 0;",
+    "bad := fn(): Gen<Int> {",
+    "    yield 1;",
+    "    _v := appCounter;",
+    "};"
+]);
+
+expectReject("yield inside Drop.drop rejected", "cannot suspend with yield inside Drop.drop or finally block", [
+    "{ Drop } := import \"type/ops\";",
+    "Guard := record { id: Int; };",
+    "impl Guard as Drop {",
+    "    drop := fn(self: mut Self): Unit { yield 1; };",
+    "};"
+]);
+
+expectReject(".await inside finally block rejected", "cannot suspend with .await inside Drop.drop or finally block", [
+    "subT := fn(): Task<Int> { 1 };",
+    "bad := fn(): Task<Int> {",
+    "    do { 1 } finally { _v := subT().await; }",
+    "};"
+]);
+
+expectReject("task block mutating outer stack local rejected", "resumable block cannot mutate captured outer stack local", [
+    "bad := fn(): Task<Int> {",
+    "    var x := 1;",
+    "    t := task {",
+    "        x = 2;",
+    "        x",
+    "    };",
+    "    t.await",
+    "};"
+]);
+
+expectReject("task block capturing outer Slice rejected", "resumable block cannot capture non-escaping borrow/slice", [
+    "bad := fn(xs: List<Int>): Task<Int> {",
+    "    s: Slice<Int> = xs;",
+    "    t := task { s.length() };",
+    "    t.await",
+    "};"
+]);
+
+expectReject("non-inline HOF cannot accept yielding callback", "yield can only be used inside a resumable", [
+    "plainEach := fn(xs: List<Int>, f: fn(Int): Unit): Unit {",
+    "    loop xs as x { f(x); }",
+    "};",
+    "bad := fn(xs: List<Int>): Gen<Int> {",
+    "    plainEach(xs, fn(x: Int): Unit { yield x; });",
+    "};"
+]);
+
+expectReject("#inline(always) HOF rejects yielding callback in sync caller", "yield can only be used inside a resumable", [
+    "eachInt := fn(xs: List<Int>, f: fn(Int): Unit): Unit #inline(always) {",
+    "    loop xs as x { f(x); }",
+    "};",
+    "bad := fn(xs: List<Int>): Unit {",
+    "    eachInt(xs, fn(x: Int): Unit { yield x; });",
+    "};"
+]);
+
+_rm := fs.remove(wsDir);
