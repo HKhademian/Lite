@@ -271,7 +271,13 @@ run := fn(rawArgs: List<String>): Unit {
     }
 
     root := project.findRepoRoot();
-    target := if positional.length() == 1 { positional[0] } else if root =!= "" { path.join(root, "eval.lts") } else { path.join(cwd, "eval.lts") };
+    target := if positional.length() == 1 {
+        if path.isAbsolute(positional[0]) { path.normalize(positional[0]) } else { path.resolve(cwd, positional[0]) }
+    } else if root =!= "" {
+        path.join(root, "eval.lts")
+    } else {
+        path.join(cwd, "eval.lts")
+    };
     targetCtx := liteProject.discoverContext(target, tc);
     if root == "" and (not targetCtx.ok or targetCtx.resolvedStdlibDir == "") {
         io.errorLine("lite check: could not locate a Lite toolchain or stdlib root");

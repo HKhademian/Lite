@@ -748,6 +748,10 @@ lowerImplDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
     targetTy := lowerTypes.resolveTypeInMod(ctx, mod, modPath, targetName);
     if targetTy < 0 { return; }
     mut ctx.implNamesByTarget.set(targetName, ifaceName);
+    canonTarget := if targetTy >= 0 and targetTy < mod.types.length() { mod.types[targetTy].name } else { "" };
+    if canonTarget =!= "" and canonTarget =!= targetName {
+        mut ctx.implNamesByTarget.set(canonTarget, ifaceName);
+    }
     ctx.curSelfTypeName = targetName;
     ctx.curSelfLmirTy = targetTy;
     iModPath := if hasIfaceDecl { ctx.ifaceDeclModByName[ifaceName] } else { modPath };
@@ -771,6 +775,9 @@ lowerImplDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         }
         implFnName := targetName + "$" + ifaceName + "." + iFld.name;
         mut ctx.implMethodByTargetMethod.set(targetName + "." + iFld.name, implFnName);
+        if canonTarget =!= "" and canonTarget =!= targetName {
+            mut ctx.implMethodByTargetMethod.set(canonTarget + "." + iFld.name, implFnName);
+        }
         srcMod := if srcExprId < 0 { m } else if srcModPath == modPath { m } else if srcModPath == iModPath { iMod } else { check.getModule(sess, srcModPath) };
         var mRetTy := ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, 0);
         if (mRetTy == 0 or mRetTy == 6) and srcExprId >= 0 and (srcMod.exprs[srcExprId].kind == .FnLit or srcMod.exprs[srcExprId].kind == .Lambda) {
@@ -786,6 +793,13 @@ lowerImplDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         if srcExprId < 0 { ifi += 1; continue; }
         fnE := srcMod.exprs[srcExprId];
         if fnE.kind =!= .FnLit and fnE.kind =!= .Lambda { ifi += 1; continue; }
+        var hasTp := fnE.childCount > 0;
+        var tpj := 0;
+        loop not hasTp and tpj < fnE.paramCount {
+            if srcMod.params[fnE.paramStart + tpj].isTypeParam { hasTp = true; }
+            tpj += 1;
+        }
+        if hasTp { ifi += 1; continue; }
 
         ctx.curSelfTypeName = targetName;
         ctx.curSelfLmirTy = targetTy;
@@ -827,6 +841,20 @@ lowerImplDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 var finImpl := resE;
                 if finImpl < 0 or mod.exprs[finImpl].typeId == 0 or mod.exprs[finImpl].kind == .UnitConst {
                     finImpl = lowerTypes.zeroExprForLmirType(mut mod, mRetTy);
+                }
+                if finImpl >= 0 and (lowerTypes.isListType(mod, mRetTy) or lowerTypes.isMapType(mod, mRetTy) or lowerTypes.isSetType(mod, mRetTy)) {
+                    finImpl = lowerTypes.coerceArrayExprToList(mut mod, mut ctx, mRetTy, finImpl, mut bodyStmts, 1);
+                }
+                if finImpl >= 0 and lowerTypes.isFallibleType(mod, mRetTy) and mod.exprs[finImpl].typeId =!= mRetTy {
+                    fTd := mod.types[mRetTy];
+                    finImpl = lowerTypes.coerceTupleExpr(mut mod, mut ctx, fTd.elemTypeId, finImpl, mut bodyStmts, 1);
+                    mut bOk := lmir.makeExpr(.BoolConst, 1); bOk.boolVal = true;
+                    fArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, bOk), finImpl, lowerTypes.zeroExprForLmirType(mut mod, fTd.keyTypeId)]);
+                    mut fRi := lmir.makeExpr(.RecordInit, mRetTy);
+                    fRi.strVal = fTd.name; fRi.argStart = fArgs.start; fRi.argCount = fArgs.count;
+                    finImpl = lmir.pushExpr(mut mod, fRi);
+                } else if finImpl >= 0 and mod.exprs[finImpl].typeId =!= mRetTy {
+                    finImpl = lowerTypes.coerceTupleExpr(mut mod, mut ctx, mRetTy, finImpl, mut bodyStmts, 1);
                 }
                 mut retS := lmir.makeStmt(.Return); retS.exprId = finImpl;
                 mut bodyStmts.pushBack(retS);
@@ -2137,7 +2165,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         if mp.endsWith("core/io.lt") or mp.endsWith("core/file.lt") or mp.endsWith("core/process.lt") or mp.endsWith("external/pool.lt") or mp.endsWith("type/string.lt") { continue; }
         m := check.getModule(sess, mp);
         isEntry := mp == normEntryPass1;
-        includeModAll := mp.contains("lite/compiler/") or mp.endsWith("core/diag.lt") or mp.endsWith("core/time.lt") or mp.endsWith("core/path.lt") or mp.endsWith("core/text-builder.lt") or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.endsWith("math/geom.lt") or mp.endsWith("math/matrix.lt") or mp.endsWith("math/transform.lt") or mp.endsWith("math/vector.lt") or mp.endsWith("math/scalar.lt");
+        includeModAll := mp.contains("lite/compiler/") or mp.endsWith("core/diag.lt") or mp.endsWith("core/time.lt") or mp.endsWith("core/path.lt") or mp.endsWith("core/text-builder.lt") or mp.endsWith("data/json.lt") or mp.endsWith("data/toml.lt") or mp.endsWith("data/yaml.lt") or mp.endsWith("data/xml.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.endsWith("math/geom.lt") or mp.endsWith("math/matrix.lt") or mp.endsWith("math/transform.lt") or mp.endsWith("math/vector.lt") or mp.endsWith("math/scalar.lt");
         mut modFnCounts: Map<String, Int> = [];
         loop m.topDecls as dIdC {
             dc := m.decls[dIdC];
@@ -2158,8 +2186,9 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             if mp.endsWith("core/crypto.lt") and not isCryptoAllowedDecl(d.name) { continue; }
             isErrorCoreFn := mp.endsWith("type/error.lt") and ((d.kind == .TypeMember and d.ownerType == "Error") or d.kind == .Impl);
             isCryptoPureFn := mp.endsWith("core/crypto.lt") and isCryptoAllowedDecl(d.name) and d.kind == .Fn;
+            isImportedImpl := (d.kind == .Impl and not mp.contains("/type/") and d.typeId >= 0 and m.pubIndex.has(m.types[d.typeId].name) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[m.types[d.typeId].name].toText())) or (mp.endsWith("data/serializable.lt") and d.name == "docEncAttach");
             isHostDecl := (lowerTypes.hasAttrName(m, d, "host").found and not isCryptoPureFn) or lowerTypes.hasAttrName(m, d, "intrinsic").found;
-            if not isEntry and (isHostDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isCryptoPureFn)) { continue; }
+            if not isEntry and (isHostDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isCryptoPureFn and not isImportedImpl)) { continue; }
             if d.kind == .Fn or d.kind == .TypeMember {
                 if d.initExprId >= 0 and m.exprs[d.initExprId].kind =!= .FnLit and m.exprs[d.initExprId].kind =!= .Lambda { continue; }
                 if d.kind == .Fn and d.ownerType == "" and lowerTypes.declHasTypeParams(m, d) and d.name =!= "" {
@@ -2280,14 +2309,15 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         if mp.endsWith("core/io.lt") or mp.endsWith("core/file.lt") or mp.endsWith("core/process.lt") or mp.endsWith("external/pool.lt") or mp.endsWith("type/string.lt") { continue; }
         m := check.getModule(sess, mp);
         isEntry := mp == normEntryPass1;
-        includeModAll := mp.contains("lite/compiler/") or mp.endsWith("core/diag.lt") or mp.endsWith("core/time.lt") or mp.endsWith("core/path.lt") or mp.endsWith("core/text-builder.lt") or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.endsWith("math/geom.lt") or mp.endsWith("math/matrix.lt") or mp.endsWith("math/transform.lt") or mp.endsWith("math/vector.lt") or mp.endsWith("math/scalar.lt");
+        includeModAll := mp.contains("lite/compiler/") or mp.endsWith("core/diag.lt") or mp.endsWith("core/time.lt") or mp.endsWith("core/path.lt") or mp.endsWith("core/text-builder.lt") or mp.endsWith("data/json.lt") or mp.endsWith("data/toml.lt") or mp.endsWith("data/yaml.lt") or mp.endsWith("data/xml.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.endsWith("math/geom.lt") or mp.endsWith("math/matrix.lt") or mp.endsWith("math/transform.lt") or mp.endsWith("math/vector.lt") or mp.endsWith("math/scalar.lt");
         loop m.topDecls as dId {
             d := m.decls[dId];
             if mp.endsWith("core/crypto.lt") and not isCryptoAllowedDecl(d.name) { continue; }
             isErrorCoreFn := mp.endsWith("type/error.lt") and ((d.kind == .TypeMember and d.ownerType == "Error") or d.kind == .Impl);
             isCryptoPureFn := mp.endsWith("core/crypto.lt") and isCryptoAllowedDecl(d.name) and d.kind == .Fn;
+            isImportedImpl := (d.kind == .Impl and not mp.contains("/type/") and d.typeId >= 0 and m.pubIndex.has(m.types[d.typeId].name) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[m.types[d.typeId].name].toText())) or (mp.endsWith("data/serializable.lt") and d.name == "docEncAttach");
             isHostDecl := (lowerTypes.hasAttrName(m, d, "host").found and not isCryptoPureFn) or lowerTypes.hasAttrName(m, d, "intrinsic").found;
-            if not isEntry and (isHostDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isCryptoPureFn)) {
+            if not isEntry and (isHostDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isCryptoPureFn and not isImportedImpl)) {
                 continue;
             }
             if d.kind == .Property {
