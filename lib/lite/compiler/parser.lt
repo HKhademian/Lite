@@ -1180,6 +1180,70 @@ Parser.parseBlockExpr := fn(p: mut Self): Int {
     ast.pushExpr(mut p.m, node)
 };
 
+/** Parses scoped guard header `do [mut] binding [: Type] := initExpr { ... } [finally { ... }]`
+    as a block whose first statement is the scoped guard declaration (anonymous `_` gets a
+    synthetic live local so `Drop` still runs at the `do` block exit). */
+Parser.parseDoGuardBlockExpr := fn(p: mut Self, doTokId: Int): Int {
+    guardTokId := p.tokenId;
+    var isMut := false;
+    if p.peek().isKw("mut") {
+        isMut = true;
+        _m := mut p.advance();
+    }
+    bindTok := p.peek();
+    if not bindTok.isAnyName() {
+        mut p.failTok(bindTok, "expected guard binding name or '{' after 'do'");
+        return ast.pushExpr(mut p.m, makeExpr(.Error, doTokId));
+    }
+    _bn := mut p.advance();
+    var tyId := -1;
+    if p.peek().isSym(":") {
+        _col := mut p.advance();
+        tyId = mut p.parseTypeExpr();
+    }
+    if p.peek().isSym(":=") or p.peek().isSym("=") {
+        _op := mut p.advance();
+    } else {
+        mut p.failTok(p.peek(), "expected ':=' in scoped 'do' guard header");
+        return ast.pushExpr(mut p.m, makeExpr(.Error, doTokId));
+    }
+    initId := mut p.parseExpr(0, false);
+    if not mut p.expectSym("{") { return ast.pushExpr(mut p.m, makeExpr(.Error, doTokId)); }
+    mut d := makeDecl(.Value, guardTokId);
+    d.name = if bindTok.text == "_" { "$do_guard_" + guardTokId.toText() } else { bindTok.text };
+    d.isMut = isMut;
+    d.typeId = tyId;
+    d.initExprId = initId;
+    d.endTokenId = p.tokenId - 1;
+    dId := ast.pushDecl(mut p.m, d);
+    mut ds := makeStmt(.Decl, guardTokId);
+    ds.declId = dId;
+    mut stmtIds: List<Int> = [ast.pushStmt(mut p.m, ds)];
+    loop not p.atEnd() and not p.peek().isSym("}") {
+        if p.peek().isSym(";") {
+            _sc := mut p.advance();
+            continue;
+        }
+        sId := mut p.parseStmt();
+        mut stmtIds.pushBack(sId);
+        if p.hasError { break; }
+    }
+    _rb := mut p.expectSym("}");
+    var finId := -1;
+    if p.peek().isKw("finally") {
+        _fk := mut p.advance();
+        finId = mut p.parseBlockExpr();
+    }
+    span := ast.pushChildren(mut p.m, stmtIds);
+    mut node := makeExpr(.Block, doTokId);
+    node.op = "do_guard";
+    node.childStart = span.start;
+    node.childCount = span.count;
+    node.extraId = finId;
+    node.endTokenId = p.tokenId - 1;
+    ast.pushExpr(mut p.m, node)
+};
+
 /** Parses `if cond { ... } [else if ...] [else { ... }] [then { ... }]`. */
 Parser.parseIfExpr := fn(p: mut Self): Int {
     tokenId := p.tokenId;
@@ -1317,7 +1381,8 @@ Parser.isBraceEndedExpr := fn(p: Self, exprId: Int): Bool {
     }
     if e.kind == ast.ExprKind.Block or e.kind == ast.ExprKind.If or e.kind == ast.ExprKind.Match or
     e.kind == ast.ExprKind.Loop or e.kind == ast.ExprKind.RecordLit or e.kind == ast.ExprKind.Comptime or
-    e.kind == ast.ExprKind.PropertyExpr or e.kind == ast.ExprKind.MacroTag {
+    e.kind == ast.ExprKind.PropertyExpr or e.kind == ast.ExprKind.MacroTag or
+    e.kind == ast.ExprKind.ResumableBlock {
         if e.kind == ast.ExprKind.MacroTag and e.rhsId < 0 { return false; }
         return true;
     }
@@ -1660,12 +1725,31 @@ Parser.parseExpr := fn(p: mut Self, minPrec: Int, allowBraceLit: Bool): Int {
             grouped = false;
             continue;
         }
-        allowLoopDot := braceClosed and p.m.exprs[leftId].kind == ast.ExprKind.Loop and tok.isSym(".") and (p.peekAt(1).isName("collected") or p.peekAt(1).isName("count") or p.peekAt(1).isName("value"));
-        if (not braceClosed and tok.isSym(".")) or allowLoopDot {
+        allowLoopDot := braceClosed and p.m.exprs[leftId].kind == ast.ExprKind.Loop and tok.isSym(".") and (p.peekAt(1).isName("collected") or p.peekAt(1).isName("count") or p.peekAt(1).isName("value") or p.peekAt(1).isName("result"));
+        allowResumableDot := braceClosed and tok.isSym(".") and (p.peekAt(1).isName("await") or p.peekAt(1).isName("yieldAll"));
+        if (not braceClosed and tok.isSym(".")) or allowLoopDot or allowResumableDot {
             _dot := mut p.advance();
             fTok := p.peek();
             if fTok.isNameOrKw() or fTok.kind == lexer.TokenKind.Int or fTok.kind == lexer.TokenKind.String {
                 _ft := mut p.advance();
+                if fTok.isName("await") and not p.peek().isSym("(") {
+                    mut awE := makeExpr(.Await, tokenId);
+                    awE.lhsId = leftId;
+                    awE.text = fTok.text;
+                    awE.endTokenId = p.tokenId - 1;
+                    leftId = ast.pushExpr(mut p.m, awE);
+                    grouped = false;
+                    continue;
+                }
+                if fTok.isName("yieldAll") and not p.peek().isSym("(") {
+                    mut yaE := makeExpr(.YieldAll, tokenId);
+                    yaE.lhsId = leftId;
+                    yaE.text = fTok.text;
+                    yaE.endTokenId = p.tokenId - 1;
+                    leftId = ast.pushExpr(mut p.m, yaE);
+                    grouped = false;
+                    continue;
+                }
                 mut fldE := makeExpr(.Field, tokenId);
                 fldE.lhsId = leftId;
                 fldE.text = fTok.text;
@@ -1958,7 +2042,31 @@ Parser.parsePrefixOrAtom := fn(p: mut Self, allowBraceLit: Bool): Int {
     if tok.isKw("fn") { return mut p.parseFnExpr(); }
     if tok.isKw("do") {
         _doKw := mut p.advance();
-        return mut p.parseBlockExpr();
+        if p.peek().isSym("{") {
+            return mut p.parseBlockExpr();
+        }
+        return mut p.parseDoGuardBlockExpr(tokenId);
+    }
+    if tok.isName("yield") and not p.peekAt(1).isSym(":=") and not p.peekAt(1).isSym("=") and not p.peekAt(1).isSym(":") and not p.peekAt(1).isSym("(") {
+        _yKw := mut p.advance();
+        mut yE := makeExpr(.Yield, tokenId);
+        nxtY := p.peek();
+        if nxtY.isSym(";") or nxtY.isSym("}") or nxtY.isSym(")") or nxtY.isSym(",") or nxtY.isSym("]") or nxtY.isEof() {
+            yE.lhsId = -1;
+        } else {
+            yE.lhsId = mut p.parseExpr(0, allowBraceLit);
+        }
+        yE.endTokenId = p.tokenId - 1;
+        return ast.pushExpr(mut p.m, yE);
+    }
+    if (tok.isName("gen") or tok.isName("task")) and p.peekAt(1).isSym("{") {
+        _rkKw := mut p.advance();
+        rbId := mut p.parseBlockExpr();
+        mut rbE := makeExpr(.ResumableBlock, tokenId);
+        rbE.op = tok.text;
+        rbE.rhsId = rbId;
+        rbE.endTokenId = p.tokenId - 1;
+        return ast.pushExpr(mut p.m, rbE);
     }
     if tok.isKw("comptime") {
         _ctKw := mut p.advance();

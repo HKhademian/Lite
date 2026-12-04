@@ -105,6 +105,10 @@ pub ExprKind := enum {
     Cast;
     PropertyExpr;
     MacroTag;
+    Yield;
+    Await;
+    YieldAll;
+    ResumableBlock;
     Error;
 };
 
