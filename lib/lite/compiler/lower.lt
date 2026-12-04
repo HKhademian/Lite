@@ -3136,7 +3136,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                     }
                 }
                 if gTy >= 0 and gTy < mod.types.length() and lowerTypes.isUnionType(mod, gTy) and gInit >= 0 and gInit < mod.exprs.length() and mod.exprs[gInit].typeId =!= gTy {
-                    gInit = lowerTypes.wrapInUnionExpr(mut mod, gTy, gInit);
+                    gInit = lowerTypes.coerceUnionExpr(mut mod, mut ctx, gTy, gInit, mut topStmts, 0);
                 }
                 needDrop := gTy >= 0 and gTy < mod.types.length() and ctx.dropTypes.has(mod.types[gTy].name);
                 isScalarGlobal := (d.isVar and (gTy == 1 or gTy == 2 or gTy == 3)) or (d.kind == .Context and (gTy == 1 or gTy == 2 or gTy == 3 or gTy == 4));

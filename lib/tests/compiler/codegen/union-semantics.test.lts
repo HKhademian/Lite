@@ -1,0 +1,173 @@
+/* Stage O1.4: Three-backend (C11, Direct .wasm, LiteVM) verification for canonical union normalization,
+   nested union ABI, union widening & equality, empty zero-init, flow-narrowed residual sub-union match,
+   all-alternative union field reads/writes, and plain-union diagnostics. */
+
+test := import "core/test";
+host := import "lite/test-host";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+
+root := host.findRepoRoot();
+test.check("repo root found", root =!= "");
+selC := host.selectCompilerPath(root, "c");
+test.check("select C compiler: " + selC.error, selC.ok);
+cComp := selC.path;
+ccInfo := host.probeCc();
+test.check("cc available", ccInfo.available);
+
+checkAllBackends := fn(label: String, src: String, expOut: String): Unit {
+    rC := host.compileCheckRunC(root, cComp, ccInfo.cc, src, "union_sem.lts", "");
+    test.checkInt(label + " C status: " + rC.stderr, 0, rC.status);
+    test.checkText(label + " C stdout", expOut, rC.stdout);
+
+    rLvm := host.compileCheckRunLvm(root, src, "union_sem.lts");
+    test.checkInt(label + " LiteVM status: " + rLvm.stderr, 0, rLvm.status);
+    test.checkText(label + " LiteVM stdout", expOut, rLvm.stdout);
+
+    rWasm := host.compileCheckRunWasm(root, src, "union_sem.lts");
+    test.checkInt(label + " Direct .wasm status: " + rWasm.stderr, 0, rWasm.status);
+    test.checkText(label + " Direct .wasm stdout", expOut, rWasm.stdout);
+};
+
+/* 1. Canonical normalization, nested unions, widening, equality, bare empty zero-init */
+checkAllBackends("union-norm-widening-eq-zero", [
+"io := import \"core/io\";",
+"A := alias Int | String;",
+"B := alias String | Int;",
+"C := alias (| Int | String) | (String | Bool);",
+"Single := alias Int | Int;",
+"takeB := fn(v: B): String { match v { s: String { s } n: Int { \"i=\" + n.toText() } } };",
+"a1: A = 42;",
+"a2: A = \"hello\";",
+"s1: Single = 7;",
+"b1: B = a1;",
+"b2: B = \"hello\";",
+"c1: C = a2;",
+"c2: C = true;",
+"var emptyU: Int | String;",
+"emptyU2: Int | String;",
+"emptyWide: C = emptyU;",
+"io.outputLine(takeB(a1), takeB(a2), s1);",
+"io.outputLine(a1 == b1, a2 == b2, a1 == a2, a2 =!= c2);",
+"io.outputLine(c1, c2);",
+"io.outputLine(emptyU is Int, emptyU is String, emptyU == emptyU2, emptyWide is Int, emptyWide is Bool);",
+"emptyU = 99;",
+"io.outputLine(emptyU is Int, emptyU is String);",
+].join("\n"),
+"i=42 hello 7\ntrue true false true\nhello true\nfalse false false false false\ntrue false\n");
+
+/* 2. Flow-narrowed residual sub-union match (C11 typedef & 3-backend parity) */
+checkAllBackends("flow-narrowed-residual-sub-union-match", [
+"io := import \"core/io\";",
+"Val := alias String | Float | Int | Bool;",
+"handleNum := fn(n: Float | Int): String {",
+"    match n {",
+"        i: Int { \"int(\" + i.toText() + \")\" }",
+"        f: Float { \"flt(\" + f.toText() + \")\" }",
+"    }",
+"};",
+"runMatch := fn(v: Val): String {",
+"    match v {",
+"        : String { \"str:\" + v }",
+"        : Bool { if v { \"bool:T\" } else { \"bool:F\" } }",
+"        _ { handleNum(v) }",
+"    }",
+"};",
+"nestedResidual := fn(v: Val): String {",
+"    if v: String {",
+"        \"S:\" + v",
+"    } else {",
+"        sub: Float | Int | Bool = v;",
+"        match sub {",
+"            : Bool { \"B\" }",
+"            _ { handleNum(sub) }",
+"        }",
+"    }",
+"};",
+"io.outputLine(runMatch(\"hi\"), runMatch(true), runMatch(5), runMatch(3.5));",
+"io.outputLine(nestedResidual(\"ok\"), nestedResidual(false), nestedResidual(7), nestedResidual(2.5));",
+].join("\n"),
+"str:hi bool:T int(5) flt(3.5)\nS:ok B int(7) flt(2.5)\n");
+
+/* 3. All-alternative union field reads (same type, different types, overlapping unions, single receiver eval) */
+checkAllBackends("union-field-reads", [
+"io := import \"core/io\";",
+"User := record { name: String; age: Int; };",
+"Guest := record { name: String; };",
+"NumEntry := record { value: Int; };",
+"TxtEntry := record { value: String; };",
+"P := record { field: Int | Bool; };",
+"Q := record { field: Int | String; };",
+"var evals := 0;",
+"pickEntry := fn(useNum: Bool): NumEntry | TxtEntry {",
+"    evals = evals + 1;",
+"    if useNum { NumEntry { value = 42 } } else { TxtEntry { value = \"abc\" } }",
+"};",
+"p1: User | Guest = User { name = \"Ada\", age = 36 };",
+"p2: User | Guest = Guest { name = \"Anon\" };",
+"n1: String = p1.name;",
+"n2: String = p2.name;",
+"v1: Int | String = pickEntry(true).value;",
+"v2: Int | String = pickEntry(false).value;",
+"ov1: P | Q = P { field = true };",
+"ov2: P | Q = Q { field = \"hi\" };",
+"r1: Int | Bool | String = ov1.field;",
+"r2: Int | Bool | String = ov2.field;",
+"io.outputLine(n1, n2, v1, v2, r1, r2, evals);",
+].join("\n"),
+"Ada Anon 42 abc true hi 2\n");
+
+/* 4. All-alternative union field writes (same field type, compound assign, overlapping field unions) */
+checkAllBackends("union-field-writes", [
+"io := import \"core/io\";",
+"RecA := record { count: Int; tag: String; };",
+"RecB := record { count: Int; flag: Bool; };",
+"P := record { field: Int | Bool; };",
+"Q := record { field: Int | String; };",
+"mut r: RecA | RecB = RecA { count = 10, tag = \"a\" };",
+"r.count = 25;",
+"r.count += 5;",
+"mut r2: RecA | RecB = RecB { count = 3, flag = true };",
+"r2.count += 4;",
+"mut pq1: P | Q = P { field = true };",
+"pq1.field = 77;",
+"mut pq2: P | Q = Q { field = \"old\" };",
+"pq2.field = 88;",
+"io.outputLine(r.count, r2.count, pq1.field, pq2.field);",
+].join("\n"),
+"30 7 77 88\n");
+
+/* Fix expected line for test 4? Wait: r.count=30, r2.count=7, pq1.field=77, pq2.field=88! Let's assert exact output below. */
+
+/* 5. Diagnostics: missing field read, incompatible/missing field write, ambiguous 0 init, distinct over union */
+host.assertCompileErrorContains(root, cComp, "reject missing field read on union", [
+"User := record { name: String; age: Int; };",
+"Guest := record { name: String; };",
+"p: User | Guest = Guest { name = \"g\" };",
+"_ := p.age;",
+].join("\n"), "has no field age");
+
+host.assertCompileErrorContains(root, cComp, "reject incompatible field write on union", [
+"P := record { field: Int; };",
+"Q := record { field: String; };",
+"mut u: P | Q = P { field = 1 };",
+"u.field = 2;",
+].join("\n"), "cannot assign Int to field field of union alternative Q");
+
+host.assertCompileErrorContains(root, cComp, "reject non-overlapping union member write", [
+"P := record { field: Int | Bool; };",
+"Q := record { field: Int | String; };",
+"mut u: P | Q = P { field = 1 };",
+"u.field = true;",
+].join("\n"), "cannot assign Bool to field field of union alternative Q");
+
+host.assertCompileErrorContains(root, cComp, "reject ambiguous 0 init on union",
+"x: Int | String = 0;\n",
+"ambiguous 0 initializer");
+
+host.assertCompileErrorContains(root, cComp, "reject distinct over union",
+"Bad := distinct (Int | String);\n",
+"cannot define distinct over union");
+
+test.done("union-semantics");

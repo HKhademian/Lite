@@ -1707,7 +1707,20 @@ depth: Int
                     mut lgS2 := lmir.makeExpr(.LocalGet, fMeta.stepTyId); lgS2.strVal = stNm;
                     mut fgY := lmir.makeExpr(.FieldGet, storageTyId(fMeta.yTyId)); fgY.lhsId = lmir.pushExpr(mut mod, lgS2); fgY.strVal = "yielded";
                     if fMeta.isFlow and lowerTypes.isUnionType(mod, fMeta.yTyId) {
-                        /* If Flow yielded Wait (__tag == 1), forward Wait outward; else extract item (__v0)! */
+                        /* Look up Wait vs item slot dynamically (canonical union order + 1-based __tag) */
+                        waitTyF := resolveTaskWaitType(mod, ctx);
+                        yTdF := mod.types[fMeta.yTyId];
+                        var waitIdxF := 1;
+                        var itemIdxF := 0;
+                        var fUi := 0;
+                        loop fUi < yTdF.paramCount {
+                            if mod.childIds[yTdF.paramStart + fUi] == waitTyF {
+                                waitIdxF = fUi;
+                            } else {
+                                itemIdxF = fUi;
+                            }
+                            fUi += 1;
+                        }
                         yTmpNm := "$cfl_y_" + ctx.tmpCounter.toText();
                         ctx.tmpCounter += 1;
                         mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
@@ -1719,11 +1732,11 @@ depth: Int
 
                         mut lgY1 := lmir.makeExpr(.LocalGet, fMeta.yTyId); lgY1.strVal = yTmpNm;
                         mut fgTag := lmir.makeExpr(.FieldGet, 2); fgTag.lhsId = lmir.pushExpr(mut mod, lgY1); fgTag.strVal = "__tag";
-                        mut oneT := lmir.makeExpr(.IntConst, 2); oneT.intVal = 1;
+                        mut oneT := lmir.makeExpr(.IntConst, 2); oneT.intVal = waitIdxF + 1;
                         isWait := lowerTypes.emitPrimitiveCompare(mut mod, lmir.pushExpr(mut mod, fgTag), "==", lmir.pushExpr(mut mod, oneT));
 
                         mut lgY2 := lmir.makeExpr(.LocalGet, fMeta.yTyId); lgY2.strVal = yTmpNm;
-                        mut fgW := lmir.makeExpr(.FieldGet, resolveTaskWaitType(mod, ctx)); fgW.lhsId = lmir.pushExpr(mut mod, lgY2); fgW.strVal = "__v1";
+                        mut fgW := lmir.makeExpr(.FieldGet, waitTyF); fgW.lhsId = lmir.pushExpr(mut mod, lgY2); fgW.strVal = "__v" + waitIdxF.toText();
                         fwdW := makeStepYieldedExpr(mut mod, cb.stepTyId, cb.yTy, cb.rTy, lmir.pushExpr(mut mod, fgW));
                         mut retW := lmir.makeStmt(.Return); retW.exprId = fwdW;
                         mut ifW := lmir.makeStmt(.If);
@@ -1733,7 +1746,7 @@ depth: Int
                         cbAppendStmt(mut cb, ifW);
 
                         mut lgY3 := lmir.makeExpr(.LocalGet, fMeta.yTyId); lgY3.strVal = yTmpNm;
-                        mut fgV0 := lmir.makeExpr(.FieldGet, storageTyId(itemTy)); fgV0.lhsId = lmir.pushExpr(mut mod, lgY3); fgV0.strVal = "__v0";
+                        mut fgV0 := lmir.makeExpr(.FieldGet, storageTyId(itemTy)); fgV0.lhsId = lmir.pushExpr(mut mod, lgY3); fgV0.strVal = "__v" + itemIdxF.toText();
                         mut setIt := lmir.makeStmt(.LocalSet); setIt.strVal = itemNm; setIt.exprId = lmir.pushExpr(mut mod, fgV0);
                         cbAppendStmt(mut cb, setIt);
                     } else {

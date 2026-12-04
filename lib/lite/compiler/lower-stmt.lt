@@ -389,6 +389,8 @@ pub fillRecordInitFields := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.Low
         }
         if fv < 0 {
             fv = lowerTypes.zeroExprForLmirType(mut mod, fld.typeId);
+        } else if lowerTypes.isUnionType(mod, fld.typeId) and fv < mod.exprs.length() and mod.exprs[fv].typeId =!= fld.typeId {
+            fv = lowerTypes.coerceUnionExpr(mut mod, mut ctx, fld.typeId, fv, mut outStmts, depth);
         }
         if hasAnyAstDefault {
             actFldNm := lowerTypes.declareScopedLocal(mut ctx, fld.name, fld.typeId, false, false, false, true, depth + 1);
@@ -593,7 +595,7 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                         initE = lowerTypes.emitRecordCopyOpt(mut mod, mut ctx, lTy, initE, mut outStmts, depth, d.isMut);
                     }
                     if lTy >= 0 and lTy < mod.types.length() and lowerTypes.isUnionType(mod, lTy) and initE >= 0 and initE < mod.exprs.length() and mod.exprs[initE].typeId =!= lTy {
-                        initE = lowerTypes.wrapInUnionExpr(mut mod, lTy, initE);
+                        initE = lowerTypes.coerceUnionExpr(mut mod, mut ctx, lTy, initE, mut outStmts, depth);
                     }
                     if initNode.kind == .Name and lowerTypes.typeHasCustomCopy(mod, ctx, lTy, 0) {
                         mut cp := lmir.makeStmt(.CopyCall);
@@ -838,6 +840,8 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     }
                     if lTy >= 0 and lTy < mod.types.length() and ctx.ifaceDeclIdByName.has(mod.types[lTy].name) and valExpr >= 0 and valExpr < mod.exprs.length() and mod.exprs[valExpr].typeId =!= lTy {
                         valExpr = lowerTypes.boxValueToInterface(mut mod, mut ctx, lTy, valExpr, mut outStmts, depth);
+                    } else if lTy >= 0 and lTy < mod.types.length() and lowerTypes.isUnionType(mod, lTy) and valExpr >= 0 and valExpr < mod.exprs.length() and mod.exprs[valExpr].typeId =!= lTy {
+                        valExpr = lowerTypes.coerceUnionExpr(mut mod, mut ctx, lTy, valExpr, mut outStmts, depth);
                     }
                     if lowerTypes.isLmirTypeMoveOnly(mod, ctx, lTy, 0) {
                         lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, valExpr, mut outStmts);
@@ -1032,6 +1036,65 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                     mut es := lmir.makeStmt(.ExprEval);
                     es.exprId = scId;
                     mut outStmts.pushBack(es);
+                } else if lowerTypes.isUnionType(mod, rTy) {
+                    /* All-alternative union field write (`docs/union-field-writes.md`) */
+                    uTdW := mod.types[rTy];
+                    uRhsTy := mod.exprs[rhsE].typeId;
+                    uRhsNm := "$ufw_r_" + ctx.tmpCounter.toText();
+                    ctx.tmpCounter += 1;
+                    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = uRhsNm, typeId = uRhsTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+                    mut dsUR := lmir.makeStmt(.LocalDecl); dsUR.strVal = uRhsNm; dsUR.exprId = rhsE;
+                    mut outStmts.pushBack(dsUR);
+                    mut lgUR := lmir.makeExpr(.LocalGet, uRhsTy); lgUR.strVal = uRhsNm;
+                    uRhsRef := lmir.pushExpr(mut mod, lgUR);
+                    mut fgTagW := lmir.makeExpr(.FieldGet, 2); fgTagW.lhsId = recv; fgTagW.strVal = "__tag";
+                    tagRefW := lmir.pushExpr(mut mod, fgTagW);
+                    var curElseW := -1;
+                    var uwi := uTdW.paramCount - 1;
+                    loop uwi >= 0 {
+                        altTyW := mod.childIds[uTdW.paramStart + uwi];
+                        altFldW := lowerTypes.findFieldTypeAndIdx(mod, altTyW, lhsNode.text);
+                        if altFldW.found {
+                            mut armStsW: List<lmir.LmirStmt> = [];
+                            mut fgAltW := lmir.makeExpr(.FieldGet, altTyW);
+                            fgAltW.lhsId = recv;
+                            fgAltW.strVal = "__v" + uwi.toText();
+                            altRecvId := lmir.pushExpr(mut mod, fgAltW);
+                            var valAltW := uRhsRef;
+                            if s.kind == .CompoundAssign and s.op.length() >= 2 {
+                                opNameW := s.op.slice(0, s.op.length() - 1);
+                                mut fgCurW := lmir.makeExpr(.FieldGet, altFldW.typeId);
+                                fgCurW.lhsId = altRecvId;
+                                fgCurW.strVal = lhsNode.text;
+                                fgCurIdW := lmir.pushExpr(mut mod, fgCurW);
+                                isFltW := altFldW.typeId >= 0 and altFldW.typeId < mod.types.length() and mod.types[altFldW.typeId].kind == .FloatBits;
+                                isUnsW := altFldW.typeId >= 0 and altFldW.typeId < mod.types.length() and mod.types[altFldW.typeId].kind == .UnsignedBits;
+                                intrOpW := lowerTypes.primitiveIntrinsicForBinary(opNameW, isFltW, isUnsW);
+                                if intrOpW =!= lmir.LmirIntrinsicOp.None {
+                                    valAltW = lmir.makeIntrinsicCall(mut mod, intrOpW, altFldW.typeId, [fgCurIdW, uRhsRef]);
+                                } else {
+                                    valAltW = lmir.makeBinaryExpr(mut mod, lmir.binaryOpFromSyntax(opNameW), altFldW.typeId, fgCurIdW, uRhsRef);
+                                }
+                            } else if lowerTypes.isUnionType(mod, altFldW.typeId) and uRhsTy =!= altFldW.typeId {
+                                valAltW = lowerTypes.coerceUnionExpr(mut mod, mut ctx, altFldW.typeId, uRhsRef, mut armStsW, depth + 1);
+                            }
+                            mut fsW := lmir.makeStmt(.FieldSet);
+                            fsW.strVal = lhsNode.text;
+                            fsW.targetId = altRecvId;
+                            fsW.exprId = valAltW;
+                            mut armStsW.pushBack(fsW);
+                            armBlkW := lmir.pushBlock(mut mod, armStsW, -1);
+                            mut icW := lmir.makeExpr(.IntConst, 2); icW.intVal = uwi + 1;
+                            cndW := lowerTypes.emitPrimitiveCompare(mut mod, tagRefW, "==", lmir.pushExpr(mut mod, icW));
+                            mut ifW := lmir.makeStmt(.If); ifW.condId = cndW; ifW.thenBlockId = armBlkW; ifW.elseBlockId = curElseW;
+                            curElseW = lmir.pushBlock(mut mod, [ifW], -1);
+                        }
+                        uwi -= 1;
+                    }
+                    if curElseW >= 0 {
+                        mut blkW := lmir.makeStmt(.Block); blkW.bodyBlockId = curElseW;
+                        mut outStmts.pushBack(blkW);
+                    }
                 } else {
                     var valExpr := rhsE;
                     if s.kind == .CompoundAssign and s.op.length() >= 2 {
@@ -1088,6 +1151,8 @@ pub lowerStmt := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 curRetT := ctx.curFnRetTy;
                 if curRetT < mod.types.length() and ctx.ifaceDeclIdByName.has(mod.types[curRetT].name) {
                     valE = lowerTypes.boxValueToInterface(mut mod, mut ctx, curRetT, valE, mut outStmts, depth);
+                } else if lowerTypes.isUnionType(mod, curRetT) {
+                    valE = lowerTypes.coerceUnionExpr(mut mod, mut ctx, curRetT, valE, mut outStmts, depth);
                 } else {
                     valE = lowerTypes.coerceTupleExpr(mut mod, mut ctx, curRetT, valE, mut outStmts, depth);
                 }

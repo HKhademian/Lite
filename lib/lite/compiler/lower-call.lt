@@ -114,7 +114,7 @@ pub emitFnSubtypingAdapter := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.L
         if pi < ptCnt {
             dstPTy := ctx.fnParamTypesPool[ptStart + pi];
             if pTy =!= dstPTy and lowerTypes.isUnionType(mod, dstPTy) {
-                aExpr = lowerTypes.wrapInUnionExpr(mut mod, dstPTy, aExpr);
+                aExpr = lowerTypes.coerceUnionExpr(mut mod, mut ctx, dstPTy, aExpr, mut bodyStmts, 1);
             } else if pTy =!= dstPTy and pTy >= 0 and pTy < mod.types.length() and mod.types[pTy].kind == .Option and dstPTy >= 0 and dstPTy < mod.types.length() and mod.types[dstPTy].kind =!= .Option {
                 var defValExpr := -1;
                 if hasTgtAst and sess.moduleIdxByPath.has(tgtModPath) {
@@ -149,7 +149,7 @@ pub emitFnSubtypingAdapter := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.L
     dc.strVal = fnNm; dc.argStart = cSp.start; dc.argCount = cSp.count;
     var resExpr := lmir.pushExpr(mut mod, dc);
     if dstRetTy =!= annTd.retTypeId and lowerTypes.isUnionType(mod, annTd.retTypeId) {
-        resExpr = lowerTypes.wrapInUnionExpr(mut mod, annTd.retTypeId, resExpr);
+        resExpr = lowerTypes.coerceUnionExpr(mut mod, mut ctx, annTd.retTypeId, resExpr, mut bodyStmts, 1);
     }
     if annTd.retTypeId == 0 {
         mut evS := lmir.makeStmt(.ExprEval); evS.exprId = resExpr;
@@ -3325,7 +3325,7 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                     boxed := lowerTypes.boxValueToInterface(mut mod, mut ctx, expPTy, argIds[pai], mut outStmts, depth);
                     mut argIds.setAt(pai, boxed);
                 } else if lowerTypes.isUnionType(mod, expPTy) {
-                    wrapped := lowerTypes.wrapInUnionExpr(mut mod, expPTy, argIds[pai]);
+                    wrapped := lowerTypes.coerceUnionExpr(mut mod, mut ctx, expPTy, argIds[pai], mut outStmts, depth);
                     mut argIds.setAt(pai, wrapped);
                 } else if lowerTypes.isSliceType(mod, expPTy) and lowerTypes.isListType(mod, gotATy) {
                     pfxSl := lowerTypes.listHostPfx(mod, gotATy);

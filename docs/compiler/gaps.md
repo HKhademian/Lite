@@ -4,7 +4,7 @@ The self-hosted Lite v2 compiler (`lib/lite/compiler/`) reaches a 3-generation s
 
 ## Open tracked items
 
-- **Active recovery work (`Plan 10 Stages O0–O7`):** C11 `match` on flow-narrowed residual sub-unions (`Stage O1.4`), type-owned member & `T.Item` resolution (`Stage O1.1–O1.2`), default-private record fields (`Stage O2`), complete computed `property` & zero-overhead inliner (`Stage O3`), `record #overlap` & LiteVM linear memory (`Stage O4`), dual-mode hosted/freestanding runtime & pure-Lite containers (`Stage O5`), REPL / `eval` / debugger (`Stage O6`), and public WASM ABI / WASI / incremental disk cache / Plan 7 gaps (`Stage O7`).
+- **Active recovery work (`Plan 10 Stages O2–O7`):** Default-private record fields (`Stage O2`), complete computed `property` & zero-overhead inliner (`Stage O3`), `record #overlap` & LiteVM linear memory (`Stage O4`), dual-mode hosted/freestanding runtime & pure-Lite containers (`Stage O5`), REPL / `eval` / debugger (`Stage O6`), and public WASM ABI / WASI / incremental disk cache / Plan 7 gaps (`Stage O7`). (`Stage O0` and `Stage O1` — type-owned declarations, multi-segment owners, `T.Item` associated-type projections, general non-type `alias`, borrowed `Slice<T>` escape enforcement, canonical union ABI, flow-narrowed residual sub-union `match`, and union field reads/writes — are shipped across C11, Direct `.wasm`, and LiteVM.)
 - **Deferred language & tooling backlog (`Plan 10 Stage O8.3`):**
   - Transitive `context(...)` overrides across third-party wrappers ([deferred contexts](lite://doc/deferred-contexts)).
   - Flat panic capture `({ ... })?` (`LP-0009`, `docs/fallible-types-and-error-composition.md`), while ordinary `T ! E` / `T!` / `!` / `else(err)` is shipped.

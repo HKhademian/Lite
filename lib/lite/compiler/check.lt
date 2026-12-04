@@ -4242,6 +4242,57 @@ errLoc: (line: Int, column: Int)
     resolveOwnedTypeMemberFromOwner(mut sess, m, modPath, ownerMod, ownerPath, ownerTyId, ownerArgs, oNode.kind == .SelfType, memName, memArgStart, memArgCount, selfTyId, typeParams, errLoc, false)
 };
 
+/** Flattens nested unions, drops Never, deduplicates equivalent alternatives, and collapses 1-member unions. */
+makeNormalizedUnionTy := fn(sess: mut CheckSession, rawMembers: List<Int>): Int {
+    mut flat: List<Int> = [];
+    var ri := 0;
+    loop ri < rawMembers.length() {
+        mt := rawMembers[ri];
+        if mt == TY_NEVER {
+            ri += 1;
+            continue;
+        }
+        if mt >= 0 and mt < sess.types.length() and sess.types[mt].kind == .Union {
+            uTd := sess.types[mt];
+            var ui := 0;
+            loop ui < uTd.childCount {
+                subT := sess.tyChildren[uTd.childStart + ui];
+                if subT =!= TY_NEVER { mut flat.pushBack(subT); }
+                ui += 1;
+            }
+        } else {
+            mut flat.pushBack(mt);
+        }
+        ri += 1;
+    }
+    mut uniq: List<Int> = [];
+    var fi := 0;
+    loop fi < flat.length() {
+        cand := flat[fi];
+        var dup := false;
+        var uj := 0;
+        loop uj < uniq.length() {
+            ex := uniq[uj];
+            if cand == ex or (cand =!= TY_UNKNOWN and ex =!= TY_UNKNOWN and cand =!= TY_ANY and ex =!= TY_ANY and typesCompatible(sess, cand, ex) and typesCompatible(sess, ex, cand)) {
+                dup = true;
+                break;
+            }
+            uj += 1;
+        }
+        if not dup { mut uniq.pushBack(cand); }
+        fi += 1;
+    }
+    if uniq.length() == 0 { return TY_NEVER; }
+    if uniq.length() == 1 { return uniq[0]; }
+    cSpan := pushTyChildren(mut sess, uniq);
+    pushTy(mut sess, TyDesc {
+        kind = .Union, name = "Union", modulePath = "", declId = -1,
+        elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
+        childStart = cSpan.start, childCount = cSpan.count,
+        fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+    })
+};
+
 resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, typeId: Int, selfTyId: Int, typeParams: List<String>): Int {
     if sess.hasError or typeId < 0 { return TY_UNKNOWN; }
     if typeId >= m.types.length() { return TY_UNKNOWN; }
@@ -4299,13 +4350,7 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
                 mut members.pushBack(self(mut sess, m, modPath, m.childIds[tn.childStart + i], selfTyId, typeParams));
                 i = i + 1;
             }
-            cSpan := pushTyChildren(mut sess, members);
-            return pushTy(mut sess, TyDesc {
-                kind = .Union, name = "Union", modulePath = "", declId = -1,
-                elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
-                childStart = cSpan.start, childCount = cSpan.count,
-                fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
-            });
+            return makeNormalizedUnionTy(mut sess, members);
         }
         .Tuple {
             if tn.fieldCount == 1 and m.fields[tn.fieldStart].name == "" {
@@ -5486,6 +5531,10 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             }
             dtSelfTy := if d.ownerType =!= "" { resolveOwnerTypeByName(mut sess, modPath, d.ownerType) } else { -1 };
             baseTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, dtSelfTy, dTParams) } else { TY_ANY };
+            if baseTy >= 0 and baseTy < sess.types.length() and sess.types[baseTy].kind == .Union {
+                setError(mut sess, modPath, loc.line, loc.column, "cannot define distinct over union " + formatType(sess, baseTy));
+                return TY_ERROR;
+            }
             resultTy = pushTy(mut sess, TyDesc {
                 kind = .Distinct, name = fullDeclName, modulePath = modPath, declId = declId,
                 elemTy = baseTy, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
@@ -5866,6 +5915,11 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             if d.kind =!= ast.DeclKind.Destructure and initTy >= 0 and initTy < sess.types.length() and (sess.types[initTy].kind == .Module or sess.types[initTy].kind == .ModuleTemplate) {
                 _remMod := mut sess.resolvingConsts.remove(key);
                 setError(mut sess, modPath, loc.line, loc.column, "module binding requires 'alias'; write '" + d.name + " := alias ...'");
+                return TY_ERROR;
+            }
+            if annTy >= 0 and annTy < sess.types.length() and sess.types[annTy].kind == .Union and sess.types[annTy].childCount >= 2 and initNode.kind == ast.ExprKind.IntLit and initNode.text == "0" {
+                _remZ := mut sess.resolvingConsts.remove(key);
+                setError(mut sess, modPath, loc.line, loc.column, "ambiguous 0 initializer for union type " + formatType(sess, annTy));
                 return TY_ERROR;
             }
             if annTy =!= TY_UNKNOWN and not isRecZeroOrEmpty and not typesCompatible(sess, annTy, initTy) {
@@ -6403,8 +6457,40 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
             });
             return (ok = true, expectedTy = pInfo.propTypeId);
         }
-        /* Real record/tuple field assignment */
+        /* Real record/tuple/union field assignment */
         rTd := sess.types[recvTy];
+        if rTd.kind == .Union {
+            var ui := 0;
+            loop ui < rTd.childCount {
+                altTy := sess.tyChildren[rTd.childStart + ui];
+                if altTy < 0 or altTy >= sess.types.length() {
+                    setError(mut sess, modPath, loc.line, loc.column, "union alternative has no field " + e.text);
+                    return (ok = false, expectedTy = TY_ERROR);
+                }
+                altTd := sess.types[altTy];
+                var foundAlt := false;
+                var altFTy := TY_UNKNOWN;
+                var afi := 0;
+                loop afi < altTd.fieldCount {
+                    if sess.tyFieldNames[altTd.fieldNamesStart + afi] == e.text {
+                        foundAlt = true;
+                        altFTy = sess.tyFieldTypes[altTd.fieldTypesStart + afi];
+                        break;
+                    }
+                    afi += 1;
+                }
+                if not foundAlt {
+                    setError(mut sess, modPath, loc.line, loc.column, "union alternative " + formatType(sess, altTy) + " has no field " + e.text);
+                    return (ok = false, expectedTy = TY_ERROR);
+                }
+                if not typesCompatible(sess, altFTy, rhsTy) {
+                    setError(mut sess, modPath, loc.line, loc.column, "cannot assign " + formatType(sess, rhsTy) + " to field " + e.text + " of union alternative " + formatType(sess, altTy) + " (expected " + formatType(sess, altFTy) + ")");
+                    return (ok = false, expectedTy = TY_ERROR);
+                }
+                ui += 1;
+            }
+            return (ok = true, expectedTy = rhsTy);
+        }
         var fi := 0;
         loop fi < rTd.fieldCount {
             if sess.tyFieldNames[rTd.fieldNamesStart + fi] == e.text {
@@ -6578,6 +6664,10 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
                 if sess.hasError { return TY_ERROR; }
                 if d.kind =!= ast.DeclKind.Destructure and initTy >= 0 and initTy < sess.types.length() and (sess.types[initTy].kind == .Module or sess.types[initTy].kind == .ModuleTemplate) {
                     setError(mut sess, modPath, dLoc.line, dLoc.column, "module binding requires 'alias'; write '" + d.name + " := alias ...'");
+                    return TY_ERROR;
+                }
+                if annTy >= 0 and annTy < sess.types.length() and sess.types[annTy].kind == .Union and sess.types[annTy].childCount >= 2 and initNode.kind == ast.ExprKind.IntLit and initNode.text == "0" {
+                    setError(mut sess, modPath, dLoc.line, dLoc.column, "ambiguous 0 initializer for union type " + formatType(sess, annTy));
                     return TY_ERROR;
                 }
                 if annTy =!= TY_UNKNOWN and d.kind =!= ast.DeclKind.Fn and not isRecZeroOrEmpty and not typesCompatible(sess, annTy, initTy) {
@@ -6890,7 +6980,8 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             if e.op == "==" or e.op == "=!=" or e.op == "<" or e.op == "<!" or e.op == "<=" or
             e.op == "<!=" or e.op == ">" or e.op == ">!" or e.op == ">=" or e.op == ">!=" {
                 bothNum := (isNumericInt(sess, lTy) or isNumericFloat(sess, lTy)) and (isNumericInt(sess, rTy) or isNumericFloat(sess, rTy));
-                if not bothNum and lTy =!= TY_UNKNOWN and rTy =!= TY_UNKNOWN and lTy =!= TY_ANY and rTy =!= TY_ANY and not typesCompatible(sess, lTy, rTy) {
+                eqSymOk := (e.op == "==" or e.op == "=!=") and typesCompatible(sess, rTy, lTy);
+                if not bothNum and not eqSymOk and lTy =!= TY_UNKNOWN and rTy =!= TY_UNKNOWN and lTy =!= TY_ANY and rTy =!= TY_ANY and not typesCompatible(sess, lTy, rTy) {
                     setError(mut sess, modPath, loc.line, loc.column, "cannot mix " + formatType(sess, lTy) + " and " + formatType(sess, rTy) + " operands");
                     return TY_ERROR;
                 }
@@ -7040,8 +7131,39 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             if rTd.kind == .Enum and e.text == "name" {
                 return TY_STRING;
             }
-            /* Check record/tuple real storage fields FIRST on value receivers (not `Type<...>.member` static refs!) */
+            /* All-alternative union field reads (`docs/union-field-reads.md`) */
             isGenericTypeRecv := lhsE.kind == .Cast and lhsE.op == "generic";
+            if not isGenericTypeRecv and rTd.kind == .Union {
+                mut altFTys: List<Int> = [];
+                var ui := 0;
+                loop ui < rTd.childCount {
+                    altTy := sess.tyChildren[rTd.childStart + ui];
+                    if altTy < 0 or altTy >= sess.types.length() {
+                        setError(mut sess, modPath, loc.line, loc.column, "union alternative has no field " + e.text);
+                        return TY_ERROR;
+                    }
+                    altTd := sess.types[altTy];
+                    var foundAlt := false;
+                    var altFTy := TY_UNKNOWN;
+                    var afi := 0;
+                    loop afi < altTd.fieldCount {
+                        if sess.tyFieldNames[altTd.fieldNamesStart + afi] == e.text {
+                            foundAlt = true;
+                            altFTy = sess.tyFieldTypes[altTd.fieldTypesStart + afi];
+                            break;
+                        }
+                        afi += 1;
+                    }
+                    if not foundAlt {
+                        setError(mut sess, modPath, loc.line, loc.column, "union alternative " + formatType(sess, altTy) + " has no field " + e.text);
+                        return TY_ERROR;
+                    }
+                    mut altFTys.pushBack(altFTy);
+                    ui += 1;
+                }
+                return makeNormalizedUnionTy(mut sess, altFTys);
+            }
+            /* Check record/tuple real storage fields FIRST on value receivers (not `Type<...>.member` static refs!) */
             if not isGenericTypeRecv and (rTd.kind == .Record or rTd.kind == .Tuple) {
                 var fiRec := 0;
                 loop fiRec < rTd.fieldCount {
@@ -8203,6 +8325,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
         }
         .Match {
             var subjTy := TY_UNKNOWN;
+            subjVarName := if e.lhsId >= 0 and m.exprs[e.lhsId].kind == ast.ExprKind.Name { m.exprs[e.lhsId].text } else { "" };
             if e.lhsId >= 0 {
                 subjTy = self(mut sess, m, modPath, e.lhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
                 if sess.hasError { return TY_ERROR; }
@@ -8211,11 +8334,24 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             var resTy := expectedTy;
             var hasWildcard := e.extraId >= 0;
             mut coveredCases: Set<String> = [];
+            var mut remUnionAlts: List<Int> = [];
+            isUnionSubj := e.lhsId >= 0 and subjTy > 0 and subjTy < sess.types.length() and sess.types[subjTy].kind == .Union;
+            if isUnionSubj {
+                uSubjTd := sess.types[subjTy];
+                var rui := 0;
+                loop rui < uSubjTd.childCount {
+                    mut remUnionAlts.pushBack(sess.tyChildren[uSubjTd.childStart + rui]);
+                    rui += 1;
+                }
+            }
             var ai := 0;
             loop ai < e.armCount {
                 arm := m.arms[e.armStart + ai];
                 armSavedLen := locals.length();
                 armNoGuard := arm.guardExprId < 0;
+                mut armBareIsTys: List<Int> = [];
+                mut armCoveredIsTys: List<Int> = [];
+                var armHasWildOrCatchAll := false;
                 var pi := 0;
                 mut patWorkIds: List<Int> = [];
                 mut patWorkTys: List<Int> = [];
@@ -8231,6 +8367,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     if armNoGuard {
                         if patE.kind == .Name and patE.text == "_" {
                             hasWildcard = true;
+                            if pSubjTy == subjTy { armHasWildOrCatchAll = true; }
                         } else if pSubjTy == subjTy and e.lhsId >= 0 and subjTy > 0 and subjTy < sess.types.length() and sess.types[subjTy].kind == .Enum {
                             if patE.kind == .DotName or patE.kind == .Field {
                                 mut coveredCases.add(patE.text);
@@ -8239,6 +8376,9 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                             } else if patE.kind == .Name and patE.text =!= "_" {
                                 hasWildcard = true;
                             }
+                        } else if pSubjTy == subjTy and isUnionSubj and patE.kind == .Name and patE.text =!= "_" {
+                            hasWildcard = true;
+                            armHasWildOrCatchAll = true;
                         }
                     }
                     if patE.kind == .Binary and patE.op == "or" {
@@ -8353,17 +8493,36 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                             mut patWorkTys.pushBack(argExpTy);
                             k = k - 1;
                         }
-                    } else if patE.kind == .IsCheck and patE.lhsId >= 0 and m.exprs[patE.lhsId].kind == ast.ExprKind.Name {
-                        bNm := m.exprs[patE.lhsId].text;
-                        if bNm =!= "_" {
-                            bTy := resolveAstTypeIn(mut sess, m, modPath, patE.typeId, selfTyId, tParams);
-                            mut locals.pushBack(makeLocalBinding(bNm, bTy, false, false, depth + 1, loc.line, loc.column));
+                    } else if patE.kind == .IsCheck {
+                        bTy := resolveAstTypeIn(mut sess, m, modPath, patE.typeId, selfTyId, tParams);
+                        if pSubjTy == subjTy {
+                            mut armCoveredIsTys.pushBack(bTy);
+                        }
+                        if patE.lhsId >= 0 and m.exprs[patE.lhsId].kind == ast.ExprKind.Name {
+                            bNm := m.exprs[patE.lhsId].text;
+                            if bNm =!= "_" {
+                                mut locals.pushBack(makeLocalBinding(bNm, bTy, false, false, depth + 1, loc.line, loc.column));
+                            } else if pSubjTy == subjTy {
+                                mut armBareIsTys.pushBack(bTy);
+                            }
+                        } else if patE.lhsId < 0 and pSubjTy == subjTy {
+                            mut armBareIsTys.pushBack(bTy);
+                        }
+                    } else if patE.kind == .Name and patE.text == "_" {
+                        if pSubjTy == subjTy and isUnionSubj and subjVarName =!= "" and remUnionAlts.length() > 0 {
+                            resSubTy := makeNormalizedUnionTy(mut sess, remUnionAlts);
+                            mut locals.pushBack(makeLocalBinding(subjVarName, resSubTy, false, false, depth + 1, loc.line, loc.column));
                         }
                     } else if patE.kind == .Name and patE.text =!= "_" {
                         if pSubjTy >= 0 and pSubjTy < sess.types.length() and sess.types[pSubjTy].kind == .Enum {
                             _u := self(mut sess, m, modPath, patId, pSubjTy, selfTyId, tParams, mut locals, depth + 1);
                         } else {
-                            mut locals.pushBack(makeLocalBinding(patE.text, pSubjTy, false, false, depth + 1, loc.line, loc.column));
+                            bindSubjTy := if pSubjTy == subjTy and isUnionSubj and remUnionAlts.length() > 0 {
+                                makeNormalizedUnionTy(mut sess, remUnionAlts)
+                            } else {
+                                pSubjTy
+                            };
+                            mut locals.pushBack(makeLocalBinding(patE.text, bindSubjTy, false, false, depth + 1, loc.line, loc.column));
                         }
                     }
                     if sess.hasError {
@@ -8371,12 +8530,39 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                         return TY_ERROR;
                     }
                 }
+                if armBareIsTys.length() > 0 and subjVarName =!= "" {
+                    narrowBareTy := makeNormalizedUnionTy(mut sess, armBareIsTys);
+                    mut locals.pushBack(makeLocalBinding(subjVarName, narrowBareTy, false, false, depth + 1, loc.line, loc.column));
+                }
                 if arm.guardExprId >= 0 {
                     _g := self(mut sess, m, modPath, arm.guardExprId, TY_BOOL, selfTyId, tParams, mut locals, depth + 1);
                 }
                 armTy := self(mut sess, m, modPath, arm.bodyExprId, expectedTy, selfTyId, tParams, mut locals, depth + 1);
                 restoreLocals(mut locals, armSavedLen);
                 if sess.hasError { return TY_ERROR; }
+                if armNoGuard and isUnionSubj {
+                    if armHasWildOrCatchAll {
+                        remUnionAlts = [];
+                    } else if armCoveredIsTys.length() > 0 and remUnionAlts.length() > 0 {
+                        mut nextRem: List<Int> = [];
+                        var rki := 0;
+                        loop rki < remUnionAlts.length() {
+                            candAlt := remUnionAlts[rki];
+                            var matchedCov := false;
+                            var cki := 0;
+                            loop cki < armCoveredIsTys.length() {
+                                if typesCompatible(sess, armCoveredIsTys[cki], candAlt) {
+                                    matchedCov = true;
+                                    break;
+                                }
+                                cki += 1;
+                            }
+                            if not matchedCov { mut nextRem.pushBack(candAlt); }
+                            rki += 1;
+                        }
+                        remUnionAlts = nextRem;
+                    }
+                }
                 if resTy == TY_UNKNOWN { resTy = armTy; }
                 ai = ai + 1;
             }
@@ -8524,7 +8710,24 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 fId := m.childIds[e.childStart + i];
                 fe := m.exprs[fId];
                 if fe.kind == ast.ExprKind.Assign {
-                    fvTy := self(mut sess, m, modPath, fe.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
+                    var fldExpTy := TY_UNKNOWN;
+                    if recTy >= 0 and recTy < sess.types.length() and sess.types[recTy].kind == .Record {
+                        rRecTd := sess.types[recTy];
+                        var rfi := 0;
+                        loop rfi < rRecTd.fieldCount {
+                            if sess.tyFieldNames[rRecTd.fieldNamesStart + rfi] == fe.text {
+                                fldExpTy = sess.tyFieldTypes[rRecTd.fieldTypesStart + rfi];
+                                break;
+                            }
+                            rfi += 1;
+                        }
+                    }
+                    if fldExpTy >= 0 and fldExpTy < sess.types.length() and sess.types[fldExpTy].kind == .Union and sess.types[fldExpTy].childCount >= 2 and fe.rhsId >= 0 and m.exprs[fe.rhsId].kind == ast.ExprKind.IntLit and m.exprs[fe.rhsId].text == "0" {
+                        fLocZ := tokLoc(m, fe.tokenId);
+                        setError(mut sess, modPath, fLocZ.line, fLocZ.column, "ambiguous 0 initializer for union field " + fe.text + " of type " + formatType(sess, fldExpTy));
+                        return TY_ERROR;
+                    }
+                    fvTy := self(mut sess, m, modPath, fe.rhsId, fldExpTy, selfTyId, tParams, mut locals, depth);
                     if sess.hasError { return TY_ERROR; }
                     if not rejectModuleValueUse(mut sess, modPath, tokLoc(m, fe.tokenId), fvTy, "as a record field value") { return TY_ERROR; }
                     if not consumeMoveOnlyValue(mut sess, m, modPath, fe.rhsId, fvTy, mut locals) { return TY_ERROR; }

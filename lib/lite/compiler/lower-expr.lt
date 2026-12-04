@@ -838,12 +838,40 @@ lowerIfExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
         }
         elseIdx := if sTd.paramCount == 2 { 1 - mIdx } else { -1 };
         mut fgTg := lmir.makeExpr(.FieldGet, 2); fgTg.lhsId = isRef; fgTg.strVal = "__tag";
-        mut icM := lmir.makeExpr(.IntConst, 2); icM.intVal = mIdx;
-        cond = lowerTypes.emitPrimitiveCompare(mut mod, lmir.pushExpr(mut mod, fgTg), "==", lmir.pushExpr(mut mod, icM));
+        tagIsRef := lmir.pushExpr(mut mod, fgTg);
+        if lowerTypes.isUnionType(mod, patTy) {
+            pTd := mod.types[patTy];
+            var uCond := -1;
+            var pUi := 0;
+            loop pUi < pTd.paramCount {
+                pmT := mod.childIds[pTd.paramStart + pUi];
+                var sUi := 0;
+                loop sUi < sTd.paramCount {
+                    smT := mod.childIds[sTd.paramStart + sUi];
+                    if smT == pmT or mod.types[smT].name == mod.types[pmT].name {
+                        mut icU := lmir.makeExpr(.IntConst, 2); icU.intVal = sUi + 1;
+                        eqU := lowerTypes.emitPrimitiveCompare(mut mod, tagIsRef, "==", lmir.pushExpr(mut mod, icU));
+                        uCond = if uCond < 0 { eqU } else { lmir.makeBinaryExpr(mut mod, .Or, 1, uCond, eqU) };
+                        break;
+                    }
+                    sUi += 1;
+                }
+                pUi += 1;
+            }
+            if uCond >= 0 {
+                cond = uCond;
+            } else {
+                mut bfU := lmir.makeExpr(.BoolConst, 1); bfU.boolVal = false;
+                cond = lmir.pushExpr(mut mod, bfU);
+            }
+        } else {
+            mut icM := lmir.makeExpr(.IntConst, 2); icM.intVal = mIdx + 1;
+            cond = lowerTypes.emitPrimitiveCompare(mut mod, tagIsRef, "==", lmir.pushExpr(mut mod, icM));
+        }
         vName := if condAst.lhsId >= 0 and m.exprs[condAst.lhsId].kind == .Name { m.exprs[condAst.lhsId].text } else { "" };
         hadPrev := vName =!= "" and ctx.localRename.has(vName);
         prevNm := if hadPrev { ctx.localRename[vName] } else { "" };
-        if vName =!= "" {
+        if vName =!= "" and not lowerTypes.isUnionType(mod, patTy) {
             narT := "$nar_t_" + ctx.tmpCounter.toText();
             ctx.tmpCounter += 1;
             mut fgV := lmir.makeExpr(.FieldGet, patTy); fgV.lhsId = isRef; fgV.strVal = "__v" + mIdx.toText();
@@ -944,13 +972,13 @@ lowerIfExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
         if not thenEndsTerm and thenRes >= 0 and thenValTy =!= 0 {
             mut ts := lmir.makeStmt(.LocalSet);
             ts.strVal = tmpName;
-            ts.exprId = if needIfUnionWrap { lowerTypes.wrapInUnionExpr(mut mod, resValTy, thenRes) } else { thenRes };
+            ts.exprId = if needIfUnionWrap { lowerTypes.coerceUnionExpr(mut mod, mut ctx, resValTy, thenRes, mut thenStmts, depth + 1) } else { thenRes };
             mut thenStmts.pushBack(ts);
         }
         if not elseEndsTerm and elseRes >= 0 and elseValTy =!= 0 {
             mut es := lmir.makeStmt(.LocalSet);
             es.strVal = tmpName;
-            es.exprId = if needIfUnionWrap { lowerTypes.wrapInUnionExpr(mut mod, resValTy, elseRes) } else { elseRes };
+            es.exprId = if needIfUnionWrap { lowerTypes.coerceUnionExpr(mut mod, mut ctx, resValTy, elseRes, mut elseStmts, depth + 1) } else { elseRes };
             mut elseStmts.pushBack(es);
         }
         thenBlk := lmir.pushBlock(mut mod, thenStmts, thenRes);
@@ -1134,6 +1162,27 @@ lowerMatchExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
                             if opAst.kind == .Unary and lowerTypes.isLowerCmpOp(opAst.op) {
                                 rpO := lowerExpr(mut mod, mut ctx, sess, m, modPath, opAst.rhsId, mut preStmts, depth);
                                 oc = lowerTypes.emitPrimitiveCompare(mut mod, curSubj, opAst.op, rpO);
+                            } else if opAst.kind == .IsCheck and lowerTypes.isUnionType(mod, curSubjTy) {
+                                patTyO := if opAst.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, opAst.typeId) } else { 6 };
+                                sTdO := mod.types[curSubjTy];
+                                var mIdxO := -1;
+                                var uMiO := 0;
+                                loop uMiO < sTdO.paramCount {
+                                    candTO := mod.childIds[sTdO.paramStart + uMiO];
+                                    if candTO == patTyO or mod.types[candTO].name == mod.types[patTyO].name {
+                                        mIdxO = uMiO;
+                                        break;
+                                    }
+                                    uMiO += 1;
+                                }
+                                if mIdxO >= 0 {
+                                    mut tgFO := lmir.makeExpr(.FieldGet, 2); tgFO.lhsId = curSubj; tgFO.strVal = "__tag";
+                                    mut icMO := lmir.makeExpr(.IntConst, 2); icMO.intVal = mIdxO + 1;
+                                    oc = lowerTypes.emitPrimitiveCompare(mut mod, lmir.pushExpr(mut mod, tgFO), "==", lmir.pushExpr(mut mod, icMO));
+                                } else {
+                                    mut bfO := lmir.makeExpr(.BoolConst, 1); bfO.boolVal = false;
+                                    oc = lmir.pushExpr(mut mod, bfO);
+                                }
                             } else {
                                 vpO := lowerExpr(mut mod, mut ctx, sess, m, modPath, orItems[owi], mut preStmts, depth);
                                 oc = lowerTypes.emitPrimitiveCompare(mut mod, curSubj, "==", vpO);
@@ -1178,29 +1227,83 @@ lowerMatchExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
                     } else if hasSubj and pAst.kind == .IsCheck and lowerTypes.isUnionType(mod, curSubjTy) {
                         patTy := if pAst.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, pAst.typeId) } else { 6 };
                         sTd := mod.types[curSubjTy];
-                        var mIdx := 0;
-                        var foundM := false;
-                        var uMi := 0;
-                        loop uMi < sTd.paramCount {
-                            candT := mod.childIds[sTd.paramStart + uMi];
-                            if candT == patTy or mod.types[candT].name == mod.types[patTy].name {
-                                mIdx = uMi;
-                                foundM = true;
-                                break;
+                        if lowerTypes.isUnionType(mod, patTy) {
+                            pTdU := mod.types[patTy];
+                            mut tgFU := lmir.makeExpr(.FieldGet, 2); tgFU.lhsId = curSubj; tgFU.strVal = "__tag";
+                            tgRefU := lmir.pushExpr(mut mod, tgFU);
+                            var subCond := -1;
+                            var uMiU := 0;
+                            loop uMiU < sTd.paramCount {
+                                candTU := mod.childIds[sTd.paramStart + uMiU];
+                                var inPatU := false;
+                                var pMiU := 0;
+                                loop pMiU < pTdU.paramCount {
+                                    pmTU := mod.childIds[pTdU.paramStart + pMiU];
+                                    if candTU == pmTU or mod.types[candTU].name == mod.types[pmTU].name {
+                                        inPatU = true;
+                                        break;
+                                    }
+                                    pMiU += 1;
+                                }
+                                if inPatU {
+                                    mut icMU := lmir.makeExpr(.IntConst, 2); icMU.intVal = uMiU + 1;
+                                    cPart := lowerTypes.emitPrimitiveCompare(mut mod, tgRefU, "==", lmir.pushExpr(mut mod, icMU));
+                                    if subCond < 0 { subCond = cPart; }
+                                    else {
+                                        mut orB := lmir.makeExpr(.Binary, 1); orB.op = "or"; orB.lhsId = subCond; orB.rhsId = cPart;
+                                        subCond = lmir.pushExpr(mut mod, orB);
+                                    }
+                                }
+                                uMiU += 1;
                             }
-                            uMi += 1;
-                        }
-                        if not foundM { mIdx = 0; }
-                        mut tgF := lmir.makeExpr(.FieldGet, 2); tgF.lhsId = curSubj; tgF.strVal = "__tag";
-                        mut icM := lmir.makeExpr(.IntConst, 2); icM.intVal = mIdx;
-                        oneCond = lowerTypes.emitPrimitiveCompare(mut mod, lmir.pushExpr(mut mod, tgF), "==", lmir.pushExpr(mut mod, icM));
-                        if pAst.lhsId >= 0 and m.exprs[pAst.lhsId].kind == .Name {
-                            bNm := m.exprs[pAst.lhsId].text;
-                            if bNm =!= "_" {
+                            if subCond < 0 {
+                                mut fcU := lmir.makeExpr(.BoolConst, 1); fcU.boolVal = false;
+                                subCond = lmir.pushExpr(mut mod, fcU);
+                            }
+                            oneCond = subCond;
+                            if pAst.lhsId >= 0 and m.exprs[pAst.lhsId].kind == .Name and m.exprs[pAst.lhsId].text =!= "_" {
+                                bNmU := m.exprs[pAst.lhsId].text;
+                                coercedU := lowerTypes.coerceUnionExpr(mut mod, mut ctx, patTy, curSubj, mut preStmts, depth + 1);
+                                actBNmU := lowerTypes.declareScopedLocal(mut ctx, bNmU, patTy, false, false, false, true, depth + 1);
+                                mut bDeclU := lmir.makeStmt(.LocalDecl); bDeclU.strVal = actBNmU; bDeclU.exprId = coercedU;
+                                mut preStmts.pushBack(bDeclU);
+                            } else if (pAst.lhsId < 0 or (m.exprs[pAst.lhsId].kind == .Name and m.exprs[pAst.lhsId].text == "_")) and e.lhsId >= 0 and m.exprs[e.lhsId].kind == .Name {
+                                subjVarNmU := m.exprs[e.lhsId].text;
+                                coercedSU := lowerTypes.coerceUnionExpr(mut mod, mut ctx, patTy, curSubj, mut preStmts, depth + 1);
+                                actSNmU := lowerTypes.declareScopedLocal(mut ctx, subjVarNmU, patTy, false, false, false, true, depth + 1);
+                                mut bDeclSU := lmir.makeStmt(.LocalDecl); bDeclSU.strVal = actSNmU; bDeclSU.exprId = coercedSU;
+                                mut preStmts.pushBack(bDeclSU);
+                            }
+                        } else {
+                            var mIdx := 0;
+                            var foundM := false;
+                            var uMi := 0;
+                            loop uMi < sTd.paramCount {
+                                candT := mod.childIds[sTd.paramStart + uMi];
+                                if candT == patTy or mod.types[candT].name == mod.types[patTy].name {
+                                    mIdx = uMi;
+                                    foundM = true;
+                                    break;
+                                }
+                                uMi += 1;
+                            }
+                            if not foundM { mIdx = 0; }
+                            mut tgF := lmir.makeExpr(.FieldGet, 2); tgF.lhsId = curSubj; tgF.strVal = "__tag";
+                            mut icM := lmir.makeExpr(.IntConst, 2); icM.intVal = mIdx + 1;
+                            oneCond = lowerTypes.emitPrimitiveCompare(mut mod, lmir.pushExpr(mut mod, tgF), "==", lmir.pushExpr(mut mod, icM));
+                            if pAst.lhsId >= 0 and m.exprs[pAst.lhsId].kind == .Name and m.exprs[pAst.lhsId].text =!= "_" {
+                                bNm := m.exprs[pAst.lhsId].text;
                                 mut vf := lmir.makeExpr(.FieldGet, patTy); vf.lhsId = curSubj; vf.strVal = "__v" + mIdx.toText();
                                 actBNm := lowerTypes.declareScopedLocal(mut ctx, bNm, patTy, false, false, false, true, depth + 1);
                                 mut bDecl := lmir.makeStmt(.LocalDecl); bDecl.strVal = actBNm; bDecl.exprId = lmir.pushExpr(mut mod, vf);
                                 mut preStmts.pushBack(bDecl);
+                            } else if (pAst.lhsId < 0 or (m.exprs[pAst.lhsId].kind == .Name and m.exprs[pAst.lhsId].text == "_")) and e.lhsId >= 0 and m.exprs[e.lhsId].kind == .Name {
+                                /* Narrow bare `: Type` match arm subject variable inside arm body */
+                                subjVarNm := m.exprs[e.lhsId].text;
+                                mut vfS := lmir.makeExpr(.FieldGet, patTy); vfS.lhsId = curSubj; vfS.strVal = "__v" + mIdx.toText();
+                                actSNm := lowerTypes.declareScopedLocal(mut ctx, subjVarNm, patTy, false, false, false, true, depth + 1);
+                                mut bDeclS := lmir.makeStmt(.LocalDecl); bDeclS.strVal = actSNm; bDeclS.exprId = lmir.pushExpr(mut mod, vfS);
+                                mut preStmts.pushBack(bDeclS);
                             }
                         }
                     } else if hasSubj and pAst.kind == .Call and pAst.lhsId >= 0 and m.exprs[pAst.lhsId].kind == .DotName and lowerTypes.isFallibleType(mod, curSubjTy) {
@@ -3046,6 +3149,67 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 ce.argCount = args.count;
                 return lmir.pushExpr(mut mod, ce);
             }
+            if (e.op == "==" or e.op == "=!=") and (lowerTypes.isUnionType(mod, lTy) or lowerTypes.isUnionType(mod, rTy)) {
+                commonUTy := lowerTypes.ensureUnionTypeId(mut mod, [lTy, rTy]);
+                cLhs := lowerTypes.coerceUnionExpr(mut mod, mut ctx, commonUTy, lhs, mut outStmts, depth);
+                cRhs := lowerTypes.coerceUnionExpr(mut mod, mut ctx, commonUTy, rhs, mut outStmts, depth);
+                luNm := "$ueq_l_" + ctx.tmpCounter.toText();
+                ruNm := "$ueq_r_" + ctx.tmpCounter.toText();
+                eqNm := "$ueq_b_" + ctx.tmpCounter.toText();
+                ctx.tmpCounter += 1;
+                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = luNm, typeId = commonUTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = ruNm, typeId = commonUTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = eqNm, typeId = 1, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+                mut dsLu := lmir.makeStmt(.LocalDecl); dsLu.strVal = luNm; dsLu.exprId = cLhs; mut outStmts.pushBack(dsLu);
+                mut dsRu := lmir.makeStmt(.LocalDecl); dsRu.strVal = ruNm; dsRu.exprId = cRhs; mut outStmts.pushBack(dsRu);
+                mut bFalseEq := lmir.makeExpr(.BoolConst, 1); bFalseEq.boolVal = false;
+                mut dsEq := lmir.makeStmt(.LocalDecl); dsEq.strVal = eqNm; dsEq.exprId = lmir.pushExpr(mut mod, bFalseEq); mut outStmts.pushBack(dsEq);
+                mut lgLu := lmir.makeExpr(.LocalGet, commonUTy); lgLu.strVal = luNm; luRef := lmir.pushExpr(mut mod, lgLu);
+                mut lgRu := lmir.makeExpr(.LocalGet, commonUTy); lgRu.strVal = ruNm; ruRef := lmir.pushExpr(mut mod, lgRu);
+                mut fgLt := lmir.makeExpr(.FieldGet, 2); fgLt.lhsId = luRef; fgLt.strVal = "__tag"; ltRef := lmir.pushExpr(mut mod, fgLt);
+                mut fgRt := lmir.makeExpr(.FieldGet, 2); fgRt.lhsId = ruRef; fgRt.strVal = "__tag"; rtRef := lmir.pushExpr(mut mod, fgRt);
+                mut z0Eq := lmir.makeExpr(.IntConst, 2); z0Eq.intVal = 0;
+                nonEmpty := lowerTypes.emitPrimitiveCompare(mut mod, ltRef, "=!=", lmir.pushExpr(mut mod, z0Eq));
+                sameTag := lowerTypes.emitPrimitiveCompare(mut mod, ltRef, "==", rtRef);
+                outerCond := lmir.makeBinaryExpr(mut mod, .And, 1, nonEmpty, sameTag);
+                uTdEq := mod.types[commonUTy];
+                var eqElse := -1;
+                var eiU := uTdEq.paramCount - 1;
+                loop eiU >= 0 {
+                    mTyEq := mod.childIds[uTdEq.paramStart + eiU];
+                    mut fgLv := lmir.makeExpr(.FieldGet, mTyEq); fgLv.lhsId = luRef; fgLv.strVal = "__v" + eiU.toText();
+                    mut fgRv := lmir.makeExpr(.FieldGet, mTyEq); fgRv.lhsId = ruRef; fgRv.strVal = "__v" + eiU.toText();
+                    lvId := lmir.pushExpr(mut mod, fgLv);
+                    rvId := lmir.pushExpr(mut mod, fgRv);
+                    mKindEq := if mTyEq >= 0 and mTyEq < mod.types.length() { mod.types[mTyEq].kind } else { lmir.LmirTypeKind.Any };
+                    var cmpId := -1;
+                    if mTyEq == 4 or mKindEq == .String {
+                        cmpId = lowerTypes.mkHostCall(mut mod, "$host_str_eq", "str_eq", [4, 4], 1, [lvId, rvId]);
+                    } else {
+                        cmpId = lowerTypes.emitPrimitiveCompare(mut mod, lvId, "==", rvId);
+                    }
+                    mut setEq := lmir.makeStmt(.LocalSet); setEq.strVal = eqNm; setEq.exprId = cmpId;
+                    thBlkEq := lmir.pushBlock(mut mod, [setEq], -1);
+                    mut icEq := lmir.makeExpr(.IntConst, 2); icEq.intVal = eiU + 1;
+                    cndEq := lowerTypes.emitPrimitiveCompare(mut mod, ltRef, "==", lmir.pushExpr(mut mod, icEq));
+                    mut ifEq := lmir.makeStmt(.If); ifEq.condId = cndEq; ifEq.thenBlockId = thBlkEq; ifEq.elseBlockId = eqElse;
+                    eqElse = lmir.pushBlock(mut mod, [ifEq], -1);
+                    eiU -= 1;
+                }
+                if eqElse >= 0 {
+                    mut outerIf := lmir.makeStmt(.If);
+                    outerIf.condId = outerCond;
+                    outerIf.thenBlockId = eqElse;
+                    outerIf.elseBlockId = -1;
+                    mut outStmts.pushBack(outerIf);
+                }
+                mut lgEq := lmir.makeExpr(.LocalGet, 1); lgEq.strVal = eqNm;
+                eqResId := lmir.pushExpr(mut mod, lgEq);
+                if e.op == "=!=" {
+                    return lmir.makeUnaryExpr(mut mod, .Not, 1, eqResId);
+                }
+                return eqResId;
+            }
             if (e.op == "==" or e.op == "=!=") and (lKind == .String or rKind == .String or lTy == 4 or rTy == 4) {
                 lowerTypes.ensureLiteHostImport(mut mod, "$host_str_eq", "str_eq", [4, 4], 1);
                 args := lmir.pushChildren(mut mod, [lhs, rhs]);
@@ -3547,6 +3711,59 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             }
             recv := self(mut mod, mut ctx, sess, m, modPath, e.lhsId, mut outStmts, depth);
             rTy := mod.exprs[recv].typeId;
+            if lowerTypes.isUnionType(mod, rTy) {
+                /* All-alternative union field read (`docs/union-field-reads.md`): evaluate receiver once, dispatch on __tag, construct normalized result */
+                uTdR := mod.types[rTy];
+                mut altFTysR: List<Int> = [];
+                var uri := 0;
+                loop uri < uTdR.paramCount {
+                    altTyR := mod.childIds[uTdR.paramStart + uri];
+                    fInfoR := lowerTypes.findFieldTypeAndIdx(mod, altTyR, e.text);
+                    if fInfoR.found {
+                        mut altFTysR.pushBack(fInfoR.typeId);
+                    }
+                    uri += 1;
+                }
+                if altFTysR.length() == uTdR.paramCount and altFTysR.length() > 0 {
+                    resFieldTyR := lowerTypes.ensureUnionTypeId(mut mod, altFTysR);
+                    uRecNm := "$ufr_s_" + ctx.tmpCounter.toText();
+                    uResNm := "$ufr_v_" + ctx.tmpCounter.toText();
+                    ctx.tmpCounter += 1;
+                    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = uRecNm, typeId = rTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+                    mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = uResNm, typeId = resFieldTyR, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+                    mut dsUr := lmir.makeStmt(.LocalDecl); dsUr.strVal = uRecNm; dsUr.exprId = recv; mut outStmts.pushBack(dsUr);
+                    mut dsUv := lmir.makeStmt(.LocalDecl); dsUv.strVal = uResNm; dsUv.exprId = lowerTypes.zeroExprForLmirType(mut mod, resFieldTyR); mut outStmts.pushBack(dsUv);
+                    mut lgUr := lmir.makeExpr(.LocalGet, rTy); lgUr.strVal = uRecNm; urRef := lmir.pushExpr(mut mod, lgUr);
+                    mut fgTagR := lmir.makeExpr(.FieldGet, 2); fgTagR.lhsId = urRef; fgTagR.strVal = "__tag"; tagRefR := lmir.pushExpr(mut mod, fgTagR);
+                    var curElseR := -1;
+                    var urj := uTdR.paramCount - 1;
+                    loop urj >= 0 {
+                        altTyR := mod.childIds[uTdR.paramStart + urj];
+                        fInfoR := lowerTypes.findFieldTypeAndIdx(mod, altTyR, e.text);
+                        mut armStsR: List<lmir.LmirStmt> = [];
+                        mut fgAltR := lmir.makeExpr(.FieldGet, altTyR); fgAltR.lhsId = urRef; fgAltR.strVal = "__v" + urj.toText();
+                        mut fgFldR := lmir.makeExpr(.FieldGet, fInfoR.typeId); fgFldR.lhsId = lmir.pushExpr(mut mod, fgAltR); fgFldR.strVal = e.text;
+                        var fldValR := lmir.pushExpr(mut mod, fgFldR);
+                        if resFieldTyR =!= fInfoR.typeId and lowerTypes.isUnionType(mod, resFieldTyR) {
+                            fldValR = lowerTypes.coerceUnionExpr(mut mod, mut ctx, resFieldTyR, fldValR, mut armStsR, depth + 1);
+                        }
+                        mut setResR := lmir.makeStmt(.LocalSet); setResR.strVal = uResNm; setResR.exprId = fldValR;
+                        mut armStsR.pushBack(setResR);
+                        armBlkR := lmir.pushBlock(mut mod, armStsR, -1);
+                        mut icR := lmir.makeExpr(.IntConst, 2); icR.intVal = urj + 1;
+                        cndR := lowerTypes.emitPrimitiveCompare(mut mod, tagRefR, "==", lmir.pushExpr(mut mod, icR));
+                        mut ifR := lmir.makeStmt(.If); ifR.condId = cndR; ifR.thenBlockId = armBlkR; ifR.elseBlockId = curElseR;
+                        curElseR = lmir.pushBlock(mut mod, [ifR], -1);
+                        urj -= 1;
+                    }
+                    if curElseR >= 0 {
+                        mut blkR := lmir.makeStmt(.Block); blkR.bodyBlockId = curElseR;
+                        mut outStmts.pushBack(blkR);
+                    }
+                    mut lgResR := lmir.makeExpr(.LocalGet, resFieldTyR); lgResR.strVal = uResNm;
+                    return lmir.pushExpr(mut mod, lgResR);
+                }
+            }
             if rTy >= 0 and rTy < mod.types.length() and mod.types[rTy].kind == .Enum and e.text == "value" {
                 return lowerTypes.lowerEnumToValue(mut mod, mut ctx, recv, rTy, mut outStmts, depth);
             }
@@ -4474,6 +4691,71 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 return lmir.pushExpr(mut mod, fgOk);
             }
             return lhsVal;
+        }
+        .IsCheck {
+            subjE := self(mut mod, mut ctx, sess, m, modPath, e.lhsId, mut outStmts, depth);
+            subjTy := mod.exprs[subjE].typeId;
+            patTy := if e.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, e.typeId) } else { 6 };
+            if not lowerTypes.isUnionType(mod, subjTy) {
+                var statHit := subjTy == patTy or (subjTy >= 0 and patTy >= 0 and subjTy < mod.types.length() and patTy < mod.types.length() and mod.types[subjTy].name == mod.types[patTy].name);
+                if not statHit and lowerTypes.isUnionType(mod, patTy) {
+                    pTdS := mod.types[patTy];
+                    var psi := 0;
+                    loop psi < pTdS.paramCount {
+                        pmT := mod.childIds[pTdS.paramStart + psi];
+                        if pmT == subjTy or mod.types[pmT].name == mod.types[subjTy].name { statHit = true; break; }
+                        psi += 1;
+                    }
+                }
+                mut bcStat := lmir.makeExpr(.BoolConst, 1); bcStat.boolVal = statHit;
+                return lmir.pushExpr(mut mod, bcStat);
+            }
+            isNmS := "$ischk_" + ctx.tmpCounter.toText();
+            ctx.tmpCounter += 1;
+            mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = isNmS, typeId = subjTy, isMut = false, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+            mut dsIsS := lmir.makeStmt(.LocalDecl); dsIsS.strVal = isNmS; dsIsS.exprId = subjE; mut outStmts.pushBack(dsIsS);
+            mut lgIsS := lmir.makeExpr(.LocalGet, subjTy); lgIsS.strVal = isNmS; isRefS := lmir.pushExpr(mut mod, lgIsS);
+            mut fgTgS := lmir.makeExpr(.FieldGet, 2); fgTgS.lhsId = isRefS; fgTgS.strVal = "__tag"; tagRefS := lmir.pushExpr(mut mod, fgTgS);
+            sTdS := mod.types[subjTy];
+            if lowerTypes.isUnionType(mod, patTy) {
+                pTdU := mod.types[patTy];
+                var uCondS := -1;
+                var pUi := 0;
+                loop pUi < pTdU.paramCount {
+                    pmT := mod.childIds[pTdU.paramStart + pUi];
+                    var sUi := 0;
+                    loop sUi < sTdS.paramCount {
+                        smT := mod.childIds[sTdS.paramStart + sUi];
+                        if smT == pmT or mod.types[smT].name == mod.types[pmT].name {
+                            mut icU := lmir.makeExpr(.IntConst, 2); icU.intVal = sUi + 1;
+                            eqU := lowerTypes.emitPrimitiveCompare(mut mod, tagRefS, "==", lmir.pushExpr(mut mod, icU));
+                            uCondS = if uCondS < 0 { eqU } else { lmir.makeBinaryExpr(mut mod, .Or, 1, uCondS, eqU) };
+                            break;
+                        }
+                        sUi += 1;
+                    }
+                    pUi += 1;
+                }
+                if uCondS >= 0 { return uCondS; }
+                mut bfU := lmir.makeExpr(.BoolConst, 1); bfU.boolVal = false;
+                return lmir.pushExpr(mut mod, bfU);
+            }
+            var mIdxS := -1;
+            var uiS := 0;
+            loop uiS < sTdS.paramCount {
+                candTS := mod.childIds[sTdS.paramStart + uiS];
+                if candTS == patTy or mod.types[candTS].name == mod.types[patTy].name {
+                    mIdxS = uiS;
+                    break;
+                }
+                uiS += 1;
+            }
+            if mIdxS < 0 {
+                mut bfS := lmir.makeExpr(.BoolConst, 1); bfS.boolVal = false;
+                return lmir.pushExpr(mut mod, bfS);
+            }
+            mut icMS := lmir.makeExpr(.IntConst, 2); icMS.intVal = mIdxS + 1;
+            return lowerTypes.emitPrimitiveCompare(mut mod, tagRefS, "==", lmir.pushExpr(mut mod, icMS));
         }
         _ { }
     };
