@@ -1,0 +1,175 @@
+/* Reusable project test discovery and execution SDK (`lite/tester`) consuming `lite/project`, `lite/compiler`, and `lite/eval`. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+time := import "core/time";
+project := import "./project";
+compiler := import "./compiler";
+eval := import "./eval";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+/** Result of executing one test file. */
+pub TestCaseResult := record {
+    ok: Bool;
+    path: String;
+    stdout: String;
+    stderr: String;
+    error: String;
+    durationMs: Int;
+};
+
+/** Aggregate result of executing a project test suite. */
+pub TestSuiteResult := record {
+    ok: Bool;
+    total: Int;
+    passed: Int;
+    failed: Int;
+    results: List<TestCaseResult>;
+    error: String;
+};
+
+resolveCcBin := fn(): String {
+    envCc := proc.envGet("CC");
+    if envCc.found and envCc.value =!= "" { return envCc.value; }
+    "cc"
+};
+
+/** Discovers `*.test.lts` files inside `ctx` (honoring `extraPaths` if provided, otherwise `ctx.project.test.dir` or `ctx.project.rootDir`). */
+pub discoverProjectTests := fn(ctx: project.ResolvedContext, extraPaths: List<String>): List<String> {
+    mut targets: List<String> = [];
+    if extraPaths.length() > 0 {
+        loop extraPaths as ep { mut targets.pushBack(ep); }
+    } else if ctx.project.rootDir =!= "" {
+        testDir := if ctx.project.test.dir =!= "" {
+            path.resolve(ctx.project.rootDir, ctx.project.test.dir)
+        } else {
+            ctx.project.rootDir
+        };
+        if fs.kind(testDir) == fs.FILE_KIND_DIR {
+            mut targets.pushBack(testDir);
+        } else {
+            mut targets.pushBack(ctx.project.rootDir);
+        }
+    }
+    if targets.length() == 0 {
+        empty: List<String> = [];
+        return empty;
+    }
+    baseDir := if ctx.project.rootDir =!= "" { ctx.project.rootDir } else { proc.cwd() };
+    suffix := if ctx.project.test.pattern.startsWith("*") {
+        ctx.project.test.pattern.slice(1, ctx.project.test.pattern.length())
+    } else if ctx.project.test.pattern =!= "" {
+        ctx.project.test.pattern
+    } else {
+        ".test.lts"
+    };
+    ignored := path.defaultIgnoredDirs();
+    path.collectFiles(baseDir, targets, suffix, ignored, true)
+};
+
+/** Runs one test file inside `ctx` using either in-process LiteVM (`useLvm = true`) or native C11 (`useLvm = false`). */
+pub runTestFile := fn(ctx: project.ResolvedContext, testPath: String, useLvm: Bool): TestCaseResult {
+    t0 := time.monotonicNs() / 1000000;
+    absTest := if path.isAbsolute(testPath) {
+        path.normalize(testPath)
+    } else if ctx.project.rootDir =!= "" {
+        path.resolve(ctx.project.rootDir, testPath)
+    } else {
+        testPath
+    };
+    if not ctx.ok {
+        return TestCaseResult { ok = false, path = absTest, stdout = "", stderr = "", error = ctx.error, durationMs = time.monotonicNs() / 1000000 - t0 };
+    }
+    if useLvm {
+        ev := eval.evalFileInContext(ctx, absTest, 5000000);
+        return TestCaseResult {
+            ok = ev.ok,
+            path = absTest,
+            stdout = ev.stdout,
+            stderr = "",
+            error = ev.error,
+            durationMs = time.monotonicNs() / 1000000 - t0
+        };
+    }
+
+    comp := compiler.compileInContext(ctx, absTest, .C);
+    if not comp.ok {
+        return TestCaseResult {
+            ok = false, path = absTest, stdout = "", stderr = "",
+            error = comp.error, durationMs = time.monotonicNs() / 1000000 - t0
+        };
+    }
+    tmpRes := fs.makeTempDir("lite-tester-");
+    if not tmpRes.ok {
+        return TestCaseResult {
+            ok = false, path = absTest, stdout = "", stderr = "",
+            error = "makeTempDir failed: " + tmpRes.error, durationMs = time.monotonicNs() / 1000000 - t0
+        };
+    }
+    cPath := path.join(tmpRes.path, "test.c");
+    binPath := path.join(tmpRes.path, "test.bin");
+    wr := fs.writeText(cPath, comp.output);
+    if not wr.ok {
+        _rm := fs.remove(tmpRes.path);
+        return TestCaseResult {
+            ok = false, path = absTest, stdout = "", stderr = "",
+            error = "write C failed: " + wr.error, durationMs = time.monotonicNs() / 1000000 - t0
+        };
+    }
+    ccBin := resolveCcBin();
+    emptyEnv: List<String> = [];
+    ccRes := proc.run(ccBin, ["-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], tmpRes.path, emptyEnv, true, "");
+    if ccRes.error =!= "" or ccRes.status =!= 0 {
+        _rm := fs.remove(tmpRes.path);
+        errMsg := if ccRes.error =!= "" { ccRes.error } else { ccRes.stderr };
+        return TestCaseResult {
+            ok = false, path = absTest, stdout = ccRes.stdout, stderr = ccRes.stderr,
+            error = "cc failed: " + errMsg, durationMs = time.monotonicNs() / 1000000 - t0
+        };
+    }
+    runDir := if ctx.project.rootDir =!= "" { ctx.project.rootDir } else { path.parentDir(absTest) };
+    runRes := proc.run(binPath, [], runDir, emptyEnv, true, "");
+    _rm := fs.remove(tmpRes.path);
+    ok := runRes.error == "" and runRes.status == 0;
+    errText := if runRes.error =!= "" {
+        runRes.error
+    } else if runRes.status =!= 0 {
+        if runRes.stderr =!= "" { runRes.stderr } else if runRes.stdout =!= "" { runRes.stdout } else { "test exited with status " + runRes.status.toText() }
+    } else { "" };
+    TestCaseResult {
+        ok = ok,
+        path = absTest,
+        stdout = runRes.stdout,
+        stderr = runRes.stderr,
+        error = errText,
+        durationMs = time.monotonicNs() / 1000000 - t0
+    }
+};
+
+/** Discovers and executes all tests in `ctx` (or `extraPaths`), returning a structured `TestSuiteResult`. */
+pub runProjectTests := fn(ctx: project.ResolvedContext, extraPaths: List<String>, useLvm: Bool): TestSuiteResult {
+    mut results: List<TestCaseResult> = [];
+    if not ctx.ok {
+        return TestSuiteResult { ok = false, total = 0, passed = 0, failed = 0, results = results, error = ctx.error };
+    }
+    files := discoverProjectTests(ctx, extraPaths);
+    var passed := 0;
+    var failed := 0;
+    loop files as f {
+        r := runTestFile(ctx, f, useLvm);
+        if r.ok { passed += 1; } else { failed += 1; }
+        mut results.pushBack(r);
+    }
+    TestSuiteResult {
+        ok = failed == 0,
+        total = files.length(),
+        passed = passed,
+        failed = failed,
+        results = results,
+        error = ""
+    }
+};

@@ -1418,11 +1418,10 @@ writeLspFrame := fn(w: io.Writer, payload: String): Unit {
     _fl := w.flush();
 };
 
-/** Runs the JSON-RPC 2.0 LSP server loop over stdin/stdout until `exit` or EOF. */
-pub runStdioServer := fn(rootDir: String): Unit {
+/** Runs the JSON-RPC 2.0 LSP server loop over stdin/stdout with an explicit pre-configured `CheckSession`. */
+pub runStdioServerWithSession := fn(sess: mut checker.CheckSession, rootDir: String): Unit {
     reader := io.Reader.stdin();
     writer := io.Writer.stdout();
-    var mut sess := checker.newCheckSession(rootDir);
 
     loop reader.ok() and not reader.atEof() {
         /* 1. Read HTTP-style header lines until empty line */
@@ -1468,4 +1467,10 @@ pub runStdioServer := fn(rootDir: String): Unit {
         }
         if handled.shouldExit { break; }
     }
+};
+
+/** Runs the JSON-RPC 2.0 LSP server loop over stdin/stdout until `exit` or EOF. */
+pub runStdioServer := fn(rootDir: String): Unit {
+    var mut sess := checker.newCheckSession(rootDir);
+    runStdioServerWithSession(mut sess, rootDir);
 };

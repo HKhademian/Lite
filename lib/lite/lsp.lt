@@ -1,0 +1,75 @@
+/* Public workspace-aware LSP SDK (`lite/lsp`) wrapping `lib/lite/compiler/lsp.lt` with `lite/project` multi-root resolution. */
+
+impl := import "./compiler/lsp";
+check := import "./compiler/check";
+toolchain := import "./toolchain";
+project := import "./project";
+path := import "core/path";
+pub {
+    LspDiagnostic,
+    LspLocation,
+    LspHover,
+    LspCompletionKind,
+    LspCompletion,
+    LspTextEdit,
+    LspRenameResult
+} := import "./compiler/lsp";
+{ Unit } := import "type/unit";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+/** Creates a multi-root `CheckSession` ready for LSP queries inside `ctx`. */
+pub newWorkspaceSession := fn(ctx: project.ResolvedContext): check.CheckSession {
+    check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath)
+};
+
+normalizeInCtx := fn(ctx: project.ResolvedContext, filePath: String): String {
+    if path.isAbsolute(filePath) { path.normalize(filePath) }
+    else if ctx.project.rootDir =!= "" { path.resolve(ctx.project.rootDir, filePath) }
+    else { filePath }
+};
+
+/** Computes diagnostics for `filePath` / `sourceText` inside `ctx`. */
+pub diagnosticsInContext := fn(ctx: project.ResolvedContext, filePath: String, sourceText: String): List<LspDiagnostic> {
+    var mut sess := newWorkspaceSession(ctx);
+    impl.diagnosticsForFile(mut sess, normalizeInCtx(ctx, filePath), sourceText)
+};
+
+/** Computes hover info at 1-based `(line, column)` inside `ctx`. */
+pub hoverInContext := fn(ctx: project.ResolvedContext, filePath: String, sourceText: String, line: Int, column: Int): LspHover {
+    var mut sess := newWorkspaceSession(ctx);
+    impl.hoverAt(mut sess, normalizeInCtx(ctx, filePath), sourceText, line, column)
+};
+
+/** Computes go-to-definition location at 1-based `(line, column)` inside `ctx`. */
+pub definitionInContext := fn(ctx: project.ResolvedContext, filePath: String, sourceText: String, line: Int, column: Int): LspLocation {
+    var mut sess := newWorkspaceSession(ctx);
+    impl.definitionAt(mut sess, normalizeInCtx(ctx, filePath), sourceText, line, column)
+};
+
+/** Computes completions at 1-based `(line, column)` inside `ctx`. */
+pub completeInContext := fn(ctx: project.ResolvedContext, filePath: String, sourceText: String, line: Int, column: Int): List<LspCompletion> {
+    var mut sess := newWorkspaceSession(ctx);
+    impl.completeAt(mut sess, normalizeInCtx(ctx, filePath), sourceText, line, column)
+};
+
+/** Computes project-wide rename edits at 1-based `(line, column)` inside `ctx`. */
+pub renameInContext := fn(ctx: project.ResolvedContext, filePath: String, sourceText: String, line: Int, column: Int, newName: String): LspRenameResult {
+    var mut sess := newWorkspaceSession(ctx);
+    impl.renameAt(mut sess, normalizeInCtx(ctx, filePath), sourceText, line, column, newName)
+};
+
+pub definitionJson := fn(loc: LspLocation): String { impl.definitionJson(loc) };
+pub hoverJson := fn(h: LspHover): String { impl.hoverJson(h) };
+pub completionsJson := fn(items: List<LspCompletion>): String { impl.completionsJson(items) };
+pub renameJson := fn(res: LspRenameResult): String { impl.renameJson(res) };
+pub diagnosticsJson := fn(diags: List<LspDiagnostic>): String { impl.diagnosticsJson(diags) };
+
+/** Runs the JSON-RPC 2.0 LSP stdio server wired to the discovered `lite/project` workspace/project context. */
+pub runWorkspaceStdioServer := fn(startDir: String, tcOverride: toolchain.ToolchainInfo): Unit {
+    ctx := project.discoverContext(startDir, tcOverride);
+    var mut sess := newWorkspaceSession(ctx);
+    rootDir := if ctx.project.rootDir =!= "" { ctx.project.rootDir } else { startDir };
+    impl.runStdioServerWithSession(mut sess, rootDir);
+};
