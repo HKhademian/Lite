@@ -1593,7 +1593,132 @@ foldConstBranchesAndDeadTemps := fn(m: mut lmir.LmirModule): Unit {
     }
 };
 
-/** Runs target-agnostic optimization passes over `m`: devirtualization, wrapper inlining, constant folding, definite-init, branch/temp DCE, fixed-point no-panic propagation, and generalized copy+drop elision. */
+/** Post-inlining unreachable LMIR function DCE (`Z5.1`): iterative worklist reachability
+    pruning unreferenced stdlib wrappers, trampolines (`$_ifw_*`), unused `$host_*` imports,
+    and dead monomorphized `$` impl helpers (zero recursion depth limit). */
+eliminateDeadLmirFns := fn(m: mut lmir.LmirModule): Unit {
+    mut live: Set<String> = [];
+    mut fnWork: List<String> = [];
+    mut blkWork: List<Int> = [];
+    mut visitedBlks: Set<Int> = [];
+    mut exprWork: List<Int> = [];
+
+    var fi := 0;
+    loop fi < m.fns.length() {
+        f := m.fns[fi];
+        isRoot := f.name == lmir.ENTRY_MAIN or f.name == "main" or f.isExport or (f.isExtern and not f.name.startsWith("$host_")) or not f.name.contains("$");
+        if isRoot and not live.has(f.name) {
+            mut live.add(f.name);
+            mut fnWork.pushBack(f.name);
+        }
+        fi += 1;
+    }
+    var gi := 0;
+    loop gi < m.globals.length() {
+        g := m.globals[gi];
+        if g.initExprId >= 0 { mut exprWork.pushBack(g.initExprId); }
+        gi += 1;
+    }
+
+    var fwi := 0;
+    var bwi := 0;
+    var ewi := 0;
+    loop fwi < fnWork.length() or bwi < blkWork.length() or ewi < exprWork.length() {
+        loop fwi < fnWork.length() {
+            fnNm := fnWork[fwi];
+            fwi += 1;
+            if not m.fnIdxByName.has(fnNm) { continue; }
+            f := m.fns[m.fnIdxByName[fnNm]];
+            if f.bodyBlockId >= 0 and not visitedBlks.has(f.bodyBlockId) {
+                mut visitedBlks.add(f.bodyBlockId);
+                mut blkWork.pushBack(f.bodyBlockId);
+            }
+            if f.cleanupBlockId >= 0 and not visitedBlks.has(f.cleanupBlockId) {
+                mut visitedBlks.add(f.cleanupBlockId);
+                mut blkWork.pushBack(f.cleanupBlockId);
+            }
+        }
+        loop bwi < blkWork.length() {
+            blkId := blkWork[bwi];
+            bwi += 1;
+            if blkId < 0 or blkId >= m.blocks.length() { continue; }
+            blk := m.blocks[blkId];
+            var si := 0;
+            loop si < blk.stmtCount {
+                s := m.stmts[blk.stmtStart + si];
+                if s.kind == .Nop { si += 1; continue; }
+                if s.strVal =!= "" and m.fnIdxByName.has(s.strVal) and not live.has(s.strVal) {
+                    mut live.add(s.strVal);
+                    mut fnWork.pushBack(s.strVal);
+                }
+                if s.exprId >= 0 { mut exprWork.pushBack(s.exprId); }
+                if s.condId >= 0 { mut exprWork.pushBack(s.condId); }
+                if s.thenBlockId >= 0 and not visitedBlks.has(s.thenBlockId) { mut visitedBlks.add(s.thenBlockId); mut blkWork.pushBack(s.thenBlockId); }
+                if s.elseBlockId >= 0 and not visitedBlks.has(s.elseBlockId) { mut visitedBlks.add(s.elseBlockId); mut blkWork.pushBack(s.elseBlockId); }
+                if s.bodyBlockId >= 0 and not visitedBlks.has(s.bodyBlockId) { mut visitedBlks.add(s.bodyBlockId); mut blkWork.pushBack(s.bodyBlockId); }
+                if s.cleanupBlockId >= 0 and not visitedBlks.has(s.cleanupBlockId) { mut visitedBlks.add(s.cleanupBlockId); mut blkWork.pushBack(s.cleanupBlockId); }
+                si += 1;
+            }
+            if blk.resultExprId >= 0 { mut exprWork.pushBack(blk.resultExprId); }
+        }
+        loop ewi < exprWork.length() {
+            eId := exprWork[ewi];
+            ewi += 1;
+            if eId < 0 or eId >= m.exprs.length() { continue; }
+            e := m.exprs[eId];
+            if e.strVal =!= "" and m.fnIdxByName.has(e.strVal) and not live.has(e.strVal) {
+                mut live.add(e.strVal);
+                mut fnWork.pushBack(e.strVal);
+            }
+            if e.lhsId >= 0 { mut exprWork.pushBack(e.lhsId); }
+            if e.rhsId >= 0 { mut exprWork.pushBack(e.rhsId); }
+            if e.extraId >= 0 { mut exprWork.pushBack(e.extraId); }
+            var ai := 0;
+            loop ai < e.argCount {
+                mut exprWork.pushBack(m.childIds[e.argStart + ai]);
+                ai += 1;
+            }
+        }
+    }
+    if live.size() == m.fns.length() { return; }
+    mut keptFns: List<lmir.LmirFn> = [];
+    mut newIdx: Map<String, Int> = [];
+    mut prunedFns: Set<String> = [];
+    var ki := 0;
+    loop ki < m.fns.length() {
+        f := m.fns[ki];
+        if live.has(f.name) {
+            mut newIdx.set(f.name, keptFns.length());
+            mut keptFns.pushBack(f);
+        } else {
+            mut prunedFns.add(f.name);
+            m.optStats.dceRemoved += 1;
+        }
+        ki += 1;
+    }
+    m.fns = keptFns;
+    m.fnIdxByName = newIdx;
+    /* Scrub orphaned arena DirectCall/AddrOf exprs & Drop/Copy/Unwind stmts that target pruned functions */
+    var ei := 0;
+    loop ei < m.exprs.length() {
+        e := m.exprs[ei];
+        if (e.kind == .DirectCall or e.kind == .AddrOf) and e.strVal =!= "" and prunedFns.has(e.strVal) {
+            mut deadE := lmir.makeExpr(.UnitConst, 0);
+            mut m.exprs.setAt(ei, deadE);
+        }
+        ei += 1;
+    }
+    var si2 := 0;
+    loop si2 < m.stmts.length() {
+        s := m.stmts[si2];
+        if (s.kind == .DropCall or s.kind == .CopyCall or s.kind == .UnwindCheck) and s.strVal =!= "" and prunedFns.has(s.strVal) {
+            mut m.stmts.setAt(si2, lmir.makeStmt(.Nop));
+        }
+        si2 += 1;
+    }
+};
+
+/** Runs target-agnostic optimization passes over `m`: devirtualization, wrapper inlining, constant folding, definite-init, branch/temp DCE, fixed-point no-panic propagation, generalized copy+drop elision, and post-inline unreachable function DCE. */
 pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
     /* 0a. Known-concrete `dyn Interface` and closure devirtualization (Step 2.4.1) */
     devirtualizeDynCalls(mut m);
@@ -1678,4 +1803,7 @@ pub optimizeLmir := fn(m: mut lmir.LmirModule): Unit {
         }
         bi += 1;
     }
+
+    /* 4. Post-inlining unreachable LMIR function DCE (`Z5.1`) */
+    eliminateDeadLmirFns(mut m);
 };
