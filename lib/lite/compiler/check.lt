@@ -301,6 +301,7 @@ pub CheckSession := record {
     checkedModulesSet: Set<String>;
     currentFnRetTy: Int;
     localAliasTypes: Map<String, Int>;
+    localModAliases: Map<String, String>;
     hasError: Bool;
     errorMsg: String;
     errorFile: ModulePath;
@@ -422,6 +423,7 @@ pub newMultiRootCheckSession := fn(
     emptySyms: List<SymbolInfo> = [];
     emptyModSet: Set<String> = [];
     emptyLocalAliases: Map<String, Int> = [];
+    emptyLocalModAliases: Map<String, String> = [];
 
     CheckSession {
         cacheSess = cache.newCacheSession(),
@@ -485,6 +487,7 @@ pub newMultiRootCheckSession := fn(
         checkedModulesSet = emptyModSet,
         currentFnRetTy = -1,
         localAliasTypes = emptyLocalAliases,
+        localModAliases = emptyLocalModAliases,
         hasError = false,
         errorMsg = "",
         errorFile = "",
@@ -634,6 +637,7 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     emptySyms: List<SymbolInfo> = [];
     emptyModSet: Set<String> = [];
     emptyLocalAliases: Map<String, Int> = [];
+    emptyLocalModAliases: Map<String, String> = [];
 
     sess.loadedAsts = emptyAsts;
     sess.moduleIdxByPath = emptyModIdx;
@@ -688,6 +692,7 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     sess.checkedModulesSet = emptyModSet;
     sess.currentFnRetTy = -1;
     sess.localAliasTypes = emptyLocalAliases;
+    sess.localModAliases = emptyLocalModAliases;
     sess.hasError = false;
     sess.errorMsg = "";
     sess.errorFile = "";
@@ -1808,28 +1813,187 @@ storeLocalSymCache := fn(sess: mut CheckSession, symKey: String, found: Bool, ki
     (found = found, kind = kind, targetMod = targetMod, targetDeclId = targetDeclId)
 };
 
-/** Resolves a named top-level or imported symbol inside `modPath` strictly from lexical bindings (NO implicit `pub import` injection!). */
-pub lookupLocalModuleSymbol := fn(sess: mut CheckSession, modPath: String, symName: String): (found: Bool, kind: SymbolKind, targetMod: String, targetDeclId: Int) {
+/** Resolves a `TypeNode` chain (`Name` or nested `Qualified` e.g. `file1.solver`, `file1.a.b`) to its target module path, detecting alias cycles. */
+resolveModuleTargetInType := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, typeId: Int, vis: mut Set<String>): (found: Bool, targetMod: String, cycle: Bool) {
+    if typeId < 0 or typeId >= m.types.length() {
+        return (found = false, targetMod = "", cycle = false);
+    }
+    tn := m.types[typeId];
+    if tn.kind == .Name {
+        if sess.localModAliases.has(tn.name) {
+            lm := sess.localModAliases[tn.name];
+            if lm =!= "" { return (found = true, targetMod = lm, cycle = false); }
+        }
+        r := lookupLocalModuleSymbolInner(mut sess, modPath, tn.name, mut vis);
+        if r.cycle { return (found = false, targetMod = "", cycle = true); }
+        if r.found and r.kind == .Module {
+            return (found = true, targetMod = r.targetMod, cycle = false);
+        }
+        return (found = false, targetMod = "", cycle = false);
+    }
+    if tn.kind == .Qualified {
+        base := self(mut sess, m, modPath, tn.targetId, mut vis);
+        if base.cycle { return (found = false, targetMod = "", cycle = true); }
+        if not base.found { return (found = false, targetMod = "", cycle = false); }
+        mut evis: Set<String> = [];
+        exp := lookupExportedDecl(mut sess, base.targetMod, tn.name, mut evis);
+        if not exp.found { return (found = false, targetMod = "", cycle = false); }
+        return resolveDeclAsModule(mut sess, exp.ownerMod, exp.declId, mut vis);
+    }
+    (found = false, targetMod = "", cycle = false)
+};
+
+/** Resolves an AST expression chain (`Name` or nested `Field`, e.g. `solver` or `file1.solver`) to a target module path. */
+resolveModuleExprChain := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprId: Int, vis: mut Set<String>): (found: Bool, targetMod: String, cycle: Bool) {
+    if exprId < 0 or exprId >= m.exprs.length() {
+        return (found = false, targetMod = "", cycle = false);
+    }
+    e := m.exprs[exprId];
+    if e.kind == .Name {
+        if sess.localModAliases.has(e.text) {
+            lm := sess.localModAliases[e.text];
+            if lm =!= "" { return (found = true, targetMod = lm, cycle = false); }
+        }
+        r := lookupLocalModuleSymbolInner(mut sess, modPath, e.text, mut vis);
+        if r.cycle { return (found = false, targetMod = "", cycle = true); }
+        if r.found and r.kind == .Module {
+            return (found = true, targetMod = r.targetMod, cycle = false);
+        }
+        return (found = false, targetMod = "", cycle = false);
+    }
+    if e.kind == .Field {
+        base := self(mut sess, m, modPath, e.lhsId, mut vis);
+        if base.cycle { return (found = false, targetMod = "", cycle = true); }
+        if not base.found { return (found = false, targetMod = "", cycle = false); }
+        mut evis: Set<String> = [];
+        exp := lookupExportedDecl(mut sess, base.targetMod, e.text, mut evis);
+        if not exp.found { return (found = false, targetMod = "", cycle = false); }
+        return resolveDeclAsModule(mut sess, exp.ownerMod, exp.declId, mut vis);
+    }
+    (found = false, targetMod = "", cycle = false)
+};
+
+/** Checks if declaration `(modPath, declId)` denotes a compile-time module (direct `import`, module `alias`, or destructured module). */
+resolveDeclAsModule := fn(sess: mut CheckSession, modPath: String, declId: Int, vis: mut Set<String>): (found: Bool, targetMod: String, cycle: Bool) {
     if not hasModule(sess, modPath) {
-        return (found = false, kind = SymbolKind.None, targetMod = "", targetDeclId = -1);
+        return (found = false, targetMod = "", cycle = false);
+    }
+    m := getModule(sess, modPath);
+    if declId < 0 or declId >= m.decls.length() {
+        return (found = false, targetMod = "", cycle = false);
+    }
+    d := m.decls[declId];
+    if d.kind == ast.DeclKind.Import {
+        impRes := resolveImportTargetCached(mut sess, modPath, d.specifier);
+        if impRes.ok {
+            _ld := ensureModuleLoaded(mut sess, impRes.modPath);
+            return (found = true, targetMod = impRes.modPath, cycle = false);
+        }
+        return (found = false, targetMod = "", cycle = false);
+    }
+    if d.kind == ast.DeclKind.Alias and d.typeId >= 0 {
+        ck := modPath + "#al#" + d.name;
+        if vis.has(ck) {
+            return (found = false, targetMod = "", cycle = true);
+        }
+        mut vis.add(ck);
+        res := resolveModuleTargetInType(mut sess, m, modPath, d.typeId, mut vis);
+        _rm := mut vis.remove(ck);
+        return res;
+    }
+    (found = false, targetMod = "", cycle = false)
+};
+
+lookupLocalModuleSymbolInner := fn(sess: mut CheckSession, modPath: String, symName: String, vis: mut Set<String>): (found: Bool, kind: SymbolKind, targetMod: String, targetDeclId: Int, cycle: Bool) {
+    if not hasModule(sess, modPath) {
+        return (found = false, kind = SymbolKind.None, targetMod = "", targetDeclId = -1, cycle = false);
     }
     symKey := modPath + "\n" + symName;
-    if sess.localSymIdx.has(symKey) {
+    if sess.localSymIdx.has(symKey) and vis.size() == 0 {
         c := sess.localSymList[sess.localSymIdx[symKey]];
-        return (found = c.found, kind = c.kind, targetMod = c.targetMod, targetDeclId = c.targetDeclId);
+        return (found = c.found, kind = c.kind, targetMod = c.targetMod, targetDeclId = c.targetDeclId, cycle = false);
     }
     if sess.topDeclByModName.has(symKey) {
         dId := sess.topDeclByModName[symKey];
         dkKey := modPath + "#" + dId.toText();
-        if sess.declKindByKey.getOr(dkKey, 0) == DECL_TAG_IMPORT {
+        dTag := sess.declKindByKey.getOr(dkKey, 0);
+        if dTag == DECL_TAG_IMPORT {
             m := getModule(sess, modPath);
             spec := m.decls[dId].specifier;
             impRes := resolveImportTargetCached(mut sess, modPath, spec);
             if impRes.ok {
-                return storeLocalSymCache(mut sess, symKey, true, SymbolKind.Module, impRes.modPath, -1);
+                _ld := ensureModuleLoaded(mut sess, impRes.modPath);
+                if vis.size() == 0 {
+                    _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Module, impRes.modPath, -1);
+                }
+                return (found = true, kind = SymbolKind.Module, targetMod = impRes.modPath, targetDeclId = -1, cycle = false);
             }
         }
-        return storeLocalSymCache(mut sess, symKey, true, SymbolKind.Decl, modPath, dId);
+        if dTag == DECL_TAG_ALIAS {
+            m := getModule(sess, modPath);
+            d := m.decls[dId];
+            if d.typeId >= 0 {
+                ck := modPath + "#sym#" + symName;
+                if vis.has(ck) {
+                    return (found = false, kind = SymbolKind.None, targetMod = "", targetDeclId = -1, cycle = true);
+                }
+                mut vis.add(ck);
+                mRes := resolveModuleTargetInType(mut sess, m, modPath, d.typeId, mut vis);
+                _rm := mut vis.remove(ck);
+                if mRes.cycle {
+                    return (found = false, kind = SymbolKind.None, targetMod = "", targetDeclId = -1, cycle = true);
+                }
+                if mRes.found {
+                    if vis.size() == 0 {
+                        _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Module, mRes.targetMod, -1);
+                    }
+                    return (found = true, kind = SymbolKind.Module, targetMod = mRes.targetMod, targetDeclId = -1, cycle = false);
+                }
+            }
+        }
+        if dTag == DECL_TAG_DESTR {
+            m := getModule(sess, modPath);
+            dd := m.decls[dId];
+            if dd.specifier == "{" and dd.initExprId >= 0 {
+                ck := modPath + "#destr#" + symName;
+                if not vis.has(ck) {
+                    mut vis.add(ck);
+                    mBase := resolveModuleExprChain(mut sess, m, modPath, dd.initExprId, mut vis);
+                    _rm := mut vis.remove(ck);
+                    if mBase.found {
+                        var origNm := symName;
+                        var dni := 0;
+                        loop dni < dd.nameCount {
+                            rawNm := m.namePool[dd.nameStart + dni];
+                            asPos := rawNm.indexOf(" as ", 0);
+                            candOrig := if asPos >= 0 { rawNm.slice(0, asPos) } else { rawNm };
+                            candLoc := if asPos >= 0 { rawNm.slice(asPos + 4, rawNm.length()) } else { rawNm };
+                            if candLoc == symName { origNm = candOrig; break; }
+                            dni += 1;
+                        }
+                        mut evis: Set<String> = [];
+                        exp := lookupExportedDecl(mut sess, mBase.targetMod, origNm, mut evis);
+                        if exp.found {
+                            mExp := resolveDeclAsModule(mut sess, exp.ownerMod, exp.declId, mut vis);
+                            if mExp.found {
+                                if vis.size() == 0 {
+                                    _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Module, mExp.targetMod, -1);
+                                }
+                                return (found = true, kind = SymbolKind.Module, targetMod = mExp.targetMod, targetDeclId = -1, cycle = false);
+                            }
+                            if vis.size() == 0 {
+                                _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Decl, exp.ownerMod, exp.declId);
+                            }
+                            return (found = true, kind = SymbolKind.Decl, targetMod = exp.ownerMod, targetDeclId = exp.declId, cycle = false);
+                        }
+                    }
+                }
+            }
+        }
+        if vis.size() == 0 {
+            _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Decl, modPath, dId);
+        }
+        return (found = true, kind = SymbolKind.Decl, targetMod = modPath, targetDeclId = dId, cycle = false);
     }
     dStart := sess.destrStartByMod.getOr(modPath, 0);
     dCnt := sess.destrCountByMod.getOr(modPath, 0);
@@ -1839,16 +2003,64 @@ pub lookupLocalModuleSymbol := fn(sess: mut CheckSession, modPath: String, symNa
         if entry.localName == symName {
             impRes := resolveImportTargetCached(mut sess, modPath, entry.specifier);
             if impRes.ok {
-                mut vis: Set<String> = [];
-                exp := lookupExportedDecl(mut sess, impRes.modPath, entry.origName, mut vis);
+                mut evis: Set<String> = [];
+                exp := lookupExportedDecl(mut sess, impRes.modPath, entry.origName, mut evis);
                 if exp.found {
-                    return storeLocalSymCache(mut sess, symKey, true, SymbolKind.Decl, exp.ownerMod, exp.declId);
+                    mExp := resolveDeclAsModule(mut sess, exp.ownerMod, exp.declId, mut vis);
+                    if mExp.cycle {
+                        return (found = false, kind = SymbolKind.None, targetMod = "", targetDeclId = -1, cycle = true);
+                    }
+                    if mExp.found {
+                        if vis.size() == 0 {
+                            _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Module, mExp.targetMod, -1);
+                        }
+                        return (found = true, kind = SymbolKind.Module, targetMod = mExp.targetMod, targetDeclId = -1, cycle = false);
+                    }
+                    if vis.size() == 0 {
+                        _s := storeLocalSymCache(mut sess, symKey, true, SymbolKind.Decl, exp.ownerMod, exp.declId);
+                    }
+                    return (found = true, kind = SymbolKind.Decl, targetMod = exp.ownerMod, targetDeclId = exp.declId, cycle = false);
                 }
             }
         }
         di = di + 1;
     }
-    storeLocalSymCache(mut sess, symKey, false, SymbolKind.None, "", -1)
+    if vis.size() == 0 {
+        _s := storeLocalSymCache(mut sess, symKey, false, SymbolKind.None, "", -1);
+    }
+    (found = false, kind = SymbolKind.None, targetMod = "", targetDeclId = -1, cycle = false)
+};
+
+/** Resolves a named top-level or imported symbol inside `modPath` strictly from lexical bindings (NO implicit `pub import` injection!). */
+pub lookupLocalModuleSymbol := fn(sess: mut CheckSession, modPath: String, symName: String): (found: Bool, kind: SymbolKind, targetMod: String, targetDeclId: Int) {
+    mut vis: Set<String> = [];
+    r := lookupLocalModuleSymbolInner(mut sess, modPath, symName, mut vis);
+    (found = r.found, kind = r.kind, targetMod = r.targetMod, targetDeclId = r.targetDeclId)
+};
+
+/** Resolves any lexical module symbol (`import`, `alias`, destructured module, or block-local module binding) to its target module path. */
+pub resolveModuleSymbol := fn(sess: mut CheckSession, modPath: String, locals: List<LocalBinding>, symName: String): (found: Bool, targetMod: String) {
+    locRes := lookupLocal(locals, symName);
+    if locRes.found {
+        if locRes.binding.isModule and locRes.binding.modulePath =!= "" {
+            return (found = true, targetMod = locRes.binding.modulePath);
+        }
+        return (found = false, targetMod = "");
+    }
+    sym := lookupLocalModuleSymbol(mut sess, modPath, symName);
+    if sym.found and sym.kind == .Module {
+        return (found = true, targetMod = sym.targetMod);
+    }
+    (found = false, targetMod = "")
+};
+
+/** Rejects using a compile-time `TyKind.Module` in a runtime value position. */
+rejectModuleValueUse := fn(sess: mut CheckSession, modPath: String, loc: (line: Int, column: Int), tyId: Int, contextMsg: String): Bool {
+    if tyId >= 0 and tyId < sess.types.length() and sess.types[tyId].kind == .Module {
+        setError(mut sess, modPath, loc.line, loc.column, "cannot use module \"" + sess.types[tyId].name + "\" " + contextMsg);
+        return false;
+    }
+    true
 };
 
 /** Checks if type `typeId` has an explicit type-owned member or property named `memName` inside its defining module or importing module. */
@@ -2015,13 +2227,13 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
             return TY_UNKNOWN;
         }
         .Qualified {
-            /* e.g. `mod.Type` or `Self.Entry` */
-            if tn.targetId >= 0 and m.types[tn.targetId].kind == .Name {
-                modAlias := m.types[tn.targetId].name;
-                sym := lookupLocalModuleSymbol(mut sess, modPath, modAlias);
-                if sym.found and sym.kind == .Module {
+            /* e.g. `mod.Type`, `file1.solver.State`, or `Self.Entry` (supports arbitrary module chains + block-local modules) */
+            if tn.targetId >= 0 {
+                mut mVis: Set<String> = [];
+                mBase := resolveModuleTargetInType(mut sess, m, modPath, tn.targetId, mut mVis);
+                if mBase.found {
                     mut vis: Set<String> = [];
-                    exp := lookupExportedDecl(mut sess, sym.targetMod, tn.name, mut vis);
+                    exp := lookupExportedDecl(mut sess, mBase.targetMod, tn.name, mut vis);
                     if exp.found {
                         return ensureDeclResolved(mut sess, exp.ownerMod, exp.declId, true);
                     }
@@ -2391,18 +2603,40 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
     } else if d.kind == ast.DeclKind.Alias {
         aliasKey := modPath + "#" + d.name;
         if sess.resolvingAliases.has(aliasKey) {
-            setError(mut sess, modPath, loc.line, loc.column, "cyclic type alias " + d.name);
+            setError(mut sess, modPath, loc.line, loc.column, "cyclic alias " + d.name);
             return TY_ERROR;
         }
         mut sess.resolvingAliases.add(aliasKey);
-        mut tParams: List<String> = [];
-        var pi := 0;
-        loop pi < d.paramCount {
-            mut tParams.pushBack(m.params[d.paramStart + pi].name);
-            pi = pi + 1;
+        mut mVis: Set<String> = [];
+        mut mVis.add(modPath + "#al#" + d.name);
+        mut mVis.add(modPath + "#sym#" + d.name);
+        mRes := resolveModuleTargetInType(mut sess, m, modPath, d.typeId, mut mVis);
+        if mRes.cycle {
+            _remC := mut sess.resolvingAliases.remove(aliasKey);
+            setError(mut sess, modPath, loc.line, loc.column, "cyclic module alias " + d.name);
+            return TY_ERROR;
         }
-        resultTy = resolveAstTypeIn(mut sess, m, modPath, d.typeId, -1, tParams);
-        _rem := mut sess.resolvingAliases.remove(aliasKey);
+        if mRes.found {
+            _remM := mut sess.resolvingAliases.remove(aliasKey);
+            if d.isVar or d.isMut {
+                setError(mut sess, modPath, loc.line, loc.column, "module binding \"" + d.name + "\" must be immutable");
+                return TY_ERROR;
+            }
+            resultTy = pushTy(mut sess, TyDesc {
+                kind = .Module, name = d.name, modulePath = mRes.targetMod, declId = declId,
+                elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN,
+                childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
+            });
+        } else {
+            mut tParams: List<String> = [];
+            var pi := 0;
+            loop pi < d.paramCount {
+                mut tParams.pushBack(m.params[d.paramStart + pi].name);
+                pi = pi + 1;
+            }
+            resultTy = resolveAstTypeIn(mut sess, m, modPath, d.typeId, -1, tParams);
+            _rem := mut sess.resolvingAliases.remove(aliasKey);
+        }
     } else if d.kind == ast.DeclKind.Distinct {
         if d.name == "Unit" {
             resultTy = TY_UNIT;
@@ -2563,6 +2797,10 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             }
         }
     } else if d.kind == ast.DeclKind.Import {
+        if d.isVar or d.isMut {
+            setError(mut sess, modPath, loc.line, loc.column, "module binding \"" + d.name + "\" must be immutable");
+            return TY_ERROR;
+        }
         impRes := resolveImportTargetCached(mut sess, modPath, d.specifier);
         if not impRes.ok {
             setError(mut sess, modPath, loc.line, loc.column, "cannot find imported module \"" + d.specifier + "\"");
@@ -2579,6 +2817,10 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0
         });
     } else if d.kind == ast.DeclKind.PubImport or d.kind == ast.DeclKind.DestructureImport {
+        if d.kind == ast.DeclKind.DestructureImport and (d.isVar or d.isMut) {
+            setError(mut sess, modPath, loc.line, loc.column, "destructure import bindings must be immutable");
+            return TY_ERROR;
+        }
         impRes := resolveImportTargetCached(mut sess, modPath, d.specifier);
         if not impRes.ok {
             setError(mut sess, modPath, loc.line, loc.column, "cannot find imported module \"" + d.specifier + "\"");
@@ -2670,6 +2912,11 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             mut emptyLocals: List<LocalBinding> = [];
             initTy := checkExpr(mut sess, m, modPath, d.initExprId, annTy, -1, [], mut emptyLocals, 0);
             if sess.hasError { return TY_ERROR; }
+            if d.kind =!= ast.DeclKind.Destructure and initTy >= 0 and initTy < sess.types.length() and sess.types[initTy].kind == .Module {
+                _remMod := mut sess.resolvingConsts.remove(key);
+                setError(mut sess, modPath, loc.line, loc.column, "module binding requires 'alias'; write '" + d.name + " := alias ...'");
+                return TY_ERROR;
+            }
             if annTy =!= TY_UNKNOWN and not isRecZeroOrEmpty and not typesCompatible(sess, annTy, initTy) {
                 setError(mut sess, modPath, loc.line, loc.column, "cannot initialize " + d.name + " of type " + formatType(sess, annTy) + " with " + formatType(sess, initTy));
                 return TY_ERROR;
@@ -3064,6 +3311,10 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
         if not locRes.found {
             /* Check top-level module var */
             sym := lookupLocalModuleSymbol(mut sess, modPath, e.text);
+            if sym.found and sym.kind == .Module {
+                setError(mut sess, modPath, loc.line, loc.column, "cannot assign to immutable module " + e.text);
+                return (ok = false, expectedTy = TY_ERROR);
+            }
             if sym.found and sym.kind == .Decl {
                 isVarTop := sess.declIsVarKeys.has(sym.targetMod + "#" + sym.targetDeclId.toText());
                 if not isVarTop {
@@ -3096,6 +3347,10 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
                 return (ok = true, expectedTy = dTy);
             }
             setError(mut sess, modPath, loc.line, loc.column, "unknown local " + e.text);
+            return (ok = false, expectedTy = TY_ERROR);
+        }
+        if locRes.binding.isModule {
+            setError(mut sess, modPath, loc.line, loc.column, "cannot assign to immutable module " + e.text);
             return (ok = false, expectedTy = TY_ERROR);
         }
         if not locRes.binding.isVar {
@@ -3202,6 +3457,7 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
             if st.rhsId >= 0 {
                 rTy := checkExpr(mut sess, m, modPath, st.rhsId, effRet, selfTyId, tParams, mut locals, depth);
                 if sess.hasError { return TY_ERROR; }
+                if not rejectModuleValueUse(mut sess, modPath, loc, rTy, "as a runtime return value") { return TY_ERROR; }
                 if effRet >= 0 and effRet =!= TY_UNKNOWN and effRet =!= TY_UNIT and not typesCompatible(sess, effRet, rTy) {
                     setError(mut sess, modPath, loc.line, loc.column, "cannot return " + formatType(sess, rTy) + " from function returning " + formatType(sess, effRet));
                     return TY_ERROR;
@@ -3284,6 +3540,10 @@ checkStmt := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, stmtI
                 );
                 initTy := checkExpr(mut sess, m, modPath, d.initExprId, annTy, selfTyId, tParams, mut locals, depth);
                 if sess.hasError { return TY_ERROR; }
+                if d.kind =!= ast.DeclKind.Destructure and initTy >= 0 and initTy < sess.types.length() and sess.types[initTy].kind == .Module {
+                    setError(mut sess, modPath, dLoc.line, dLoc.column, "module binding requires 'alias'; write '" + d.name + " := alias ...'");
+                    return TY_ERROR;
+                }
                 if annTy =!= TY_UNKNOWN and d.kind =!= ast.DeclKind.Fn and not isRecZeroOrEmpty and not typesCompatible(sess, annTy, initTy) {
                     setError(mut sess, modPath, dLoc.line, dLoc.column, "cannot initialize " + d.name + " of type " + formatType(sess, annTy) + " with " + formatType(sess, initTy));
                     return TY_ERROR;
@@ -3473,6 +3733,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 }
                 rTy := self(mut sess, m, modPath, e.rhsId, expectedTy, selfTyId, tParams, mut locals, depth);
                 if sess.hasError { return TY_ERROR; }
+                if not rejectModuleValueUse(mut sess, modPath, loc, rTy, "with unary operator '" + e.op + "'") { return TY_ERROR; }
                 if rTy == TY_STRING {
                     setError(mut sess, modPath, loc.line, loc.column, "cannot apply unary '-' to String");
                     return TY_ERROR;
@@ -3514,8 +3775,10 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
         .Binary {
             lTy := self(mut sess, m, modPath, e.lhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
             if sess.hasError { return TY_ERROR; }
+            if not rejectModuleValueUse(mut sess, modPath, loc, lTy, "with binary operator '" + e.op + "'") { return TY_ERROR; }
             rTy := self(mut sess, m, modPath, e.rhsId, lTy, selfTyId, tParams, mut locals, depth);
             if sess.hasError { return TY_ERROR; }
+            if not rejectModuleValueUse(mut sess, modPath, loc, rTy, "with binary operator '" + e.op + "'") { return TY_ERROR; }
 
             if e.op == "and" or e.op == "or" or e.op == "&&" or e.op == "||" {
                 return TY_BOOL;
@@ -3793,6 +4056,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 }
                 aTy := self(mut sess, m, modPath, valId, paramExp, selfTyId, tParams, mut locals, depth);
                 if sess.hasError { return TY_ERROR; }
+                if not rejectModuleValueUse(mut sess, modPath, tokLoc(m, m.exprs[valId].tokenId), aTy, "as a runtime call argument") { return TY_ERROR; }
                 mut callArgTys.pushBack(aTy);
                 if paramExp =!= TY_UNKNOWN and not typesCompatible(sess, paramExp, aTy) {
                     aLoc := tokLoc(m, m.exprs[valId].tokenId);
@@ -4171,6 +4435,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             if e.lhsId >= 0 {
                 subjTy = self(mut sess, m, modPath, e.lhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
                 if sess.hasError { return TY_ERROR; }
+                if not rejectModuleValueUse(mut sess, modPath, loc, subjTy, "as a match subject") { return TY_ERROR; }
             }
             var resTy := expectedTy;
             var hasWildcard := e.extraId >= 0;
@@ -4418,6 +4683,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 sess.currentFnRetTy = prevRetTy;
                 restoreLocals(mut locals, savedLen);
                 if sess.hasError { return TY_ERROR; }
+                if not rejectModuleValueUse(mut sess, modPath, loc, bodyTy, "as a runtime return value") { return TY_ERROR; }
                 if retTy =!= TY_UNKNOWN and retTy =!= TY_UNIT and bodyTy =!= TY_UNIT and not typesCompatible(sess, retTy, bodyTy) {
                     setError(mut sess, modPath, loc.line, loc.column, "cannot return " + formatType(sess, bodyTy) + " from function returning " + formatType(sess, retTy));
                     return TY_ERROR;
@@ -4440,10 +4706,12 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 if fe.kind == ast.ExprKind.Assign {
                     fvTy := self(mut sess, m, modPath, fe.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
                     if sess.hasError { return TY_ERROR; }
+                    if not rejectModuleValueUse(mut sess, modPath, tokLoc(m, fe.tokenId), fvTy, "as a record field value") { return TY_ERROR; }
                     if not consumeMoveOnlyValue(mut sess, m, modPath, fe.rhsId, fvTy, mut locals) { return TY_ERROR; }
                 } else if fe.kind == ast.ExprKind.Spread or (fe.kind == ast.ExprKind.Name and fe.op.startsWith("=")) {
                     fvTy := self(mut sess, m, modPath, fId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
                     if sess.hasError { return TY_ERROR; }
+                    if not rejectModuleValueUse(mut sess, modPath, tokLoc(m, fe.tokenId), fvTy, "as a record field value") { return TY_ERROR; }
                     if fe.kind == ast.ExprKind.Name {
                         if not consumeMoveOnlyValue(mut sess, m, modPath, fId, fvTy, mut locals) { return TY_ERROR; }
                     }
@@ -4468,12 +4736,14 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     mut fNames.pushBack(ee.text);
                     et := self(mut sess, m, modPath, ee.rhsId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
                     if sess.hasError { return TY_ERROR; }
+                    if not rejectModuleValueUse(mut sess, modPath, tokLoc(m, ee.tokenId), et, "as a tuple element") { return TY_ERROR; }
                     if not consumeMoveOnlyValue(mut sess, m, modPath, ee.rhsId, et, mut locals) { return TY_ERROR; }
                     mut fTys.pushBack(et);
                 } else {
                     mut fNames.pushBack("");
                     et := self(mut sess, m, modPath, elemId, TY_UNKNOWN, selfTyId, tParams, mut locals, depth);
                     if sess.hasError { return TY_ERROR; }
+                    if not rejectModuleValueUse(mut sess, modPath, tokLoc(m, ee.tokenId), et, "as a tuple element") { return TY_ERROR; }
                     if not consumeMoveOnlyValue(mut sess, m, modPath, elemId, et, mut locals) { return TY_ERROR; }
                     mut fTys.pushBack(et);
                 }
@@ -4505,6 +4775,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 elExprId := m.childIds[e.childStart + i];
                 et := self(mut sess, m, modPath, elExprId, elemTy, selfTyId, tParams, mut locals, depth);
                 if sess.hasError { return TY_ERROR; }
+                if not rejectModuleValueUse(mut sess, modPath, tokLoc(m, m.exprs[elExprId].tokenId), et, "as a collection element") { return TY_ERROR; }
                 if not consumeMoveOnlyValue(mut sess, m, modPath, elExprId, et, mut locals) { return TY_ERROR; }
                 if elemTy == TY_UNKNOWN { elemTy = et; }
                 i = i + 1;

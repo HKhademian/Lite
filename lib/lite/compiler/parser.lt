@@ -2269,6 +2269,8 @@ Parser.parseDeclAfterColonEq := fn(p: mut Self, dIdx: Int, declName: String, own
         d.name = declName;
         d.ownerType = ownerType;
         d.isPub = isPub;
+        d.isVar = isVar;
+        d.isMut = isMut;
         d.typeId = targetId;
         d.initExprId = initExprId;
         d.paramStart = tpSpan.start;
@@ -2323,6 +2325,8 @@ Parser.parseDeclAfterColonEq := fn(p: mut Self, dIdx: Int, declName: String, own
         mut d := makeDecl(.Import, dIdx);
         d.name = declName;
         d.isPub = isPub;
+        d.isVar = isVar;
+        d.isMut = isMut;
         d.specifier = spTok.text;
         d.endTokenId = p.tokenId - 1;
         dId := ast.pushDecl(mut p.m, d);
@@ -2438,7 +2442,11 @@ Parser.looksLikeTypeMemberDecl := fn(p: Self, idx: Int): Bool {
 Parser.tryParseDecl := fn(p: mut Self, isTopLevel: Bool): Int {
     startIdx := p.tokenId;
     var isPub := false;
-    if isTopLevel and p.peek().isKw("pub") {
+    if p.peek().isKw("pub") {
+        if not isTopLevel {
+            mut p.failTok(p.peek(), "pub is only allowed on top-level or module declarations");
+            return ast.pushDecl(mut p.m, makeDecl(.Error, startIdx));
+        }
         isPub = true;
         _p := mut p.advance();
     }
@@ -2569,6 +2577,8 @@ Parser.tryParseDecl := fn(p: mut Self, isTopLevel: Bool): Int {
                 _sp := mut p.advance();
                 mut d := makeDecl(.DestructureImport, startIdx);
                 d.isPub = isPub;
+                d.isVar = isVar;
+                d.isMut = isMut;
                 d.specifier = spTok.text;
                 d.nameStart = nSpan.start;
                 d.nameCount = nSpan.count;
