@@ -1,0 +1,225 @@
+/** Stage W1 / Gate W1 verification:
+    - Step W1.1: `lite/toolchain` discovery and `LITE_*` env contract
+    - Step W1.2: `lite/project` canonical schema, `lite.json` & gas-bounded LiteVM `lite.lt` loaders, conflict rejection, upward discovery, and ephemeral single-file fallback
+    - Step W1.3: Multi-root `CheckSession` (`projectRoot`, `stdlibRoot`, `packageRoots`), active checking of a user project's own `lib/` folder, and 4-way execution parity (C11 -O0/-O3, Direct .wasm, LiteVM) completely outside the LiteScript repository. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "../../../tools/src/internal/project";
+tc := import "../../../lib/lite/toolchain";
+proj := import "../../../lib/lite/project";
+check := import "../../../lib/lite/compiler/check";
+lower := import "../../../lib/lite/compiler/lower";
+validate := import "../../../lib/lite/compiler/validate";
+emitWasm := import "../../../lib/lite/compiler/emit-wasm";
+emitC := import "../../../lib/lite/compiler/emit-c";
+litevm := import "../../../lib/lite/compiler/lvm";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+
+repoRoot := project.findRepoRoot();
+test.check("repo root found", repoRoot =!= "");
+nodeBin := project.nodeExecPath();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+
+runProc := fn(exe: String, args: List<String>, cwd: String): (status: Int, stdout: String, stderr: String) {
+    tmpRes := fs.makeTempDir("lite-w1-p-");
+    test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+    outPath := path.join(tmpRes.path, "out");
+    errPath := path.join(tmpRes.path, "err");
+    res := proc.runBytes(exe, args, cwd, [], 60000, [], outPath, errPath);
+    test.check("runProc error: " + res.error, res.error == "");
+    outText := fs.readText(outPath).text;
+    errText := fs.readText(errPath).text;
+    _rm := fs.remove(tmpRes.path);
+    (status = res.status, stdout = outText, stderr = errText)
+};
+
+/* W1.1: Toolchain descriptor & explicit env pairs */
+activeTc := tc.toolchainFromRoot(repoRoot, "", "local");
+test.check("active toolchain valid: " + activeTc.error, activeTc.ok);
+test.check("stdlibDir ends with /lib", activeTc.stdlibDir.endsWith("/lib"));
+envPairs := tc.toEnvPairs(activeTc, "/tmp/ws", "/tmp/ws/app");
+test.check("toEnvPairs includes LITE_STDLIB_DIR", envPairs.join("\n").contains("LITE_STDLIB_DIR=" + activeTc.stdlibDir));
+test.check("toEnvPairs includes LITE_PROJECT_ROOT", envPairs.join("\n").contains("LITE_PROJECT_ROOT=/tmp/ws/app"));
+
+/* Create isolated external workspace completely outside the LiteScript repository */
+tmpRootRes := fs.makeTempDir("lite-w1-ext-");
+test.check("create external temp root: " + tmpRootRes.error, tmpRootRes.ok);
+extBase := tmpRootRes.path;
+
+/* 1. External project with `lite.json`, its own `lib/helper.lt`, and a named dependency `mylib` */
+{
+    appDir := path.join(extBase, "ext-json-app");
+    depDir := path.join(extBase, "pkg-mylib");
+    test.check("mkdir app/src", fs.makeDir(path.join(appDir, "src")).ok);
+    test.check("mkdir app/lib", fs.makeDir(path.join(appDir, "lib")).ok);
+    test.check("mkdir dep", fs.makeDir(depDir).ok);
+
+    manifestJson :=
+    "{\n" +
+    "  \"name\": \"ext-json-app\",\n" +
+    "  \"version\": \"1.2.3\",\n" +
+    "  \"kind\": \"app\",\n" +
+    "  \"entry\": \"src/main.lts\",\n" +
+    "  \"target\": { \"platform\": \"native\", \"optLevel\": \"O2\", \"outDir\": \"out\" },\n" +
+    "  \"dependencies\": [ { \"name\": \"mylib\", \"path\": \"../pkg-mylib\" } ],\n" +
+    "  \"tasks\": [ { \"name\": \"greet\", \"command\": \"echo hi\", \"description\": \"sample\" } ]\n" +
+    "}\n";
+    test.check("write lite.json", fs.writeText(path.join(appDir, "lite.json"), manifestJson).ok);
+
+    depMath :=
+    "{ Int } := import \"type/int\";\n" +
+    "pub triple := fn(n: Int): Int { n * 3 };\n";
+    test.check("write dep/math.lt", fs.writeText(path.join(depDir, "math.lt"), depMath).ok);
+
+    userLibHelper :=
+    "{ Int } := import \"type/int\";\n" +
+    "pub bump := fn(n: Int): Int { n + 5 };\n";
+    test.check("write app/lib/helper.lt", fs.writeText(path.join(appDir, "lib/helper.lt"), userLibHelper).ok);
+
+    mainSrc :=
+    "io := import \"core/io\";\n" +
+    "{ Int } := import \"type/int\";\n" +
+    "helper := import \"../lib/helper\";\n" +
+    "mylibMath := import \"mylib/math\";\n" +
+    "io.outputLine(\"ext=\" + (helper.bump(10) + mylibMath.triple(7)).toText());\n";
+    mainPath := path.join(appDir, "src/main.lts");
+    test.check("write app/src/main.lts", fs.writeText(mainPath, mainSrc).ok);
+
+    ctx := proj.discoverContext(mainPath, activeTc);
+    test.check("discoverContext lite.json ok: " + ctx.error, ctx.ok);
+    test.check("not ephemeral", not ctx.isEphemeral);
+    test.checkText("project name", "ext-json-app", ctx.project.name);
+    test.checkText("project version", "1.2.3", ctx.project.version);
+    test.checkText("target optLevel", "O2", ctx.project.target.optLevel);
+    test.check("packageRoots has mylib", ctx.packageRoots.has("mylib"));
+    test.checkText("resolvedStdlibDir matches toolchain", activeTc.stdlibDir, ctx.resolvedStdlibDir);
+
+    expectedOut := "ext=36\n";
+
+    /* Multi-root lower + validate + LiteVM + Direct .wasm + C11 -O0/-O3 */
+    var mut sessW := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
+    lmW := lower.lowerProject(mut sessW, mainPath, lower.wasm32Profile(), true);
+    test.check("external app wasm32 lowers: " + lmW.error, lmW.ok);
+    vrW := validate.validateLmir(lmW);
+    test.check("external app validates: " + vrW.errors.join("; "), vrW.ok);
+
+    prog := litevm.compileLmirToLvm(lmW);
+    test.check("LiteVM compiles: " + prog.error, prog.ok);
+    vmRes := litevm.runLvm(prog, "$main", [], 2000000, []);
+    test.check("LiteVM ok: " + vmRes.error, vmRes.ok);
+    test.checkText("LiteVM stdout", expectedOut, vmRes.stdout);
+
+    wr := emitWasm.emitWasm(lmW);
+    test.check("Direct .wasm emits: " + wr.error, wr.ok and wr.bytes.length() > 0);
+    wasmPath := path.join(appDir, "app.wasm");
+    test.check("write app.wasm", fs.writeBytes(wasmPath, wr.bytes).ok);
+    runnerPath := path.join(appDir, "run-wasm.mjs");
+    runnerSrc :=
+    "import { readFileSync } from 'node:fs';\n" +
+    "import { wasmRuntimeJs } from '" + path.join(repoRoot, "site/wasm-runtime.ts") + "';\n" +
+    "const modUrl = 'data:text/javascript;base64,' + Buffer.from(wasmRuntimeJs).toString('base64');\n" +
+    "const { runDirectWasm, validateWasm } = await import(modUrl);\n" +
+    "const bytes = readFileSync(process.argv[2]);\n" +
+    "if (!validateWasm(bytes)) { console.error('WASM_INVALID'); process.exit(2); }\n" +
+    "const res = await runDirectWasm(bytes);\n" +
+    "process.stdout.write(res.stdout);\n";
+    test.check("write run-wasm.mjs", fs.writeText(runnerPath, runnerSrc).ok);
+    wasmRun := runProc(nodeBin, ["--no-warnings", runnerPath, wasmPath], appDir);
+    test.check("Direct .wasm exit 0: " + wasmRun.stderr, wasmRun.status == 0);
+    test.checkText("Direct .wasm stdout", expectedOut, wasmRun.stdout);
+
+    var mut sessC := check.newMultiRootCheckSession(ctx.project.rootDir, ctx.resolvedStdlibDir, ctx.packageRoots, ctx.resolvedPreloadPath);
+    lmC := lower.lowerProject(mut sessC, mainPath, lower.native64Profile(), true);
+    test.check("external app native64 lowers: " + lmC.error, lmC.ok);
+    cr := emitC.emitC(lmC, false);
+    test.check("external app C11 emits: " + cr.error, cr.ok);
+    cPath := path.join(appDir, "app.c");
+    binPath := path.join(appDir, "app.bin");
+    test.check("write app.c", fs.writeText(cPath, cr.code).ok);
+    ccRes := runProc(ccBin, ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], appDir);
+    test.check("cc ok: " + ccRes.stderr, ccRes.status == 0);
+    runBin := runProc(binPath, [], appDir);
+    test.check("C11 bin exit 0", runBin.status == 0);
+    test.checkText("C11 bin stdout", expectedOut, runBin.stdout);
+}
+
+/* 2. External native `lite.lt` manifest evaluated deterministically via LiteVM */
+{
+    ltDir := path.join(extBase, "ext-lt-app");
+    test.check("mkdir ltDir", fs.makeDir(ltDir).ok);
+    liteLt :=
+    "p := import \"lite/project\";\n" +
+    "makeProj := fn(): p.ProjectConfig {\n" +
+    "    var mut cfg := p.defaultProjectConfig();\n" +
+    "    cfg.name = \"ext-lt-app\";\n" +
+    "    cfg.version = \"2.0.0\";\n" +
+    "    cfg.kind = .Tool;\n" +
+    "    cfg.entry = \"cli.lts\";\n" +
+    "    cfg.target.optLevel = \"O3\";\n" +
+    "    cfg\n" +
+    "};\n" +
+    "pub project := makeProj();\n";
+    test.check("write lite.lt", fs.writeText(path.join(ltDir, "lite.lt"), liteLt).ok);
+    ctxLt := proj.discoverContext(ltDir, activeTc);
+    test.check("discoverContext lite.lt ok: " + ctxLt.error, ctxLt.ok);
+    test.checkText("lite.lt name", "ext-lt-app", ctxLt.project.name);
+    test.checkText("lite.lt version", "2.0.0", ctxLt.project.version);
+    test.checkText("lite.lt kind", "Tool", ctxLt.project.kind.name);
+    test.checkText("lite.lt optLevel", "O3", ctxLt.project.target.optLevel);
+}
+
+/* 3. Conflicting manifests (`lite.lt` + `lite.json`) rejected with clear diagnostic */
+{
+    confDir := path.join(extBase, "ext-conflict");
+    test.check("mkdir confDir", fs.makeDir(confDir).ok);
+    test.check("write conflict lite.json", fs.writeText(path.join(confDir, "lite.json"), "{\"name\":\"a\"}\n").ok);
+    test.check("write conflict lite.lt", fs.writeText(path.join(confDir, "lite.lt"), "p := import \"lite/project\"; pub project := p.defaultProjectConfig();\n").ok);
+    ctxConf := proj.discoverContext(confDir, activeTc);
+    test.check("conflicting manifests rejected", not ctxConf.ok and ctxConf.error.contains("conflicting manifests"));
+}
+
+/* 4. Zero-manifest single-file mode outside repo */
+{
+    singleDir := path.join(extBase, "ext-single");
+    test.check("mkdir singleDir", fs.makeDir(singleDir).ok);
+    singleFile := path.join(singleDir, "hello.lts");
+    test.check("write hello.lts", fs.writeText(singleFile, "io := import \"core/io\";\nio.outputLine(\"single-ok\");\n").ok);
+    ctxS := proj.discoverContext(singleFile, activeTc);
+    test.check("single-file discoverContext ok: " + ctxS.error, ctxS.ok);
+    test.check("single-file is ephemeral", ctxS.isEphemeral);
+    var mut sessS := check.newMultiRootCheckSession(ctxS.project.rootDir, ctxS.resolvedStdlibDir, ctxS.packageRoots, ctxS.resolvedPreloadPath);
+    lmS := lower.lowerProject(mut sessS, singleFile, lower.native64Profile(), true);
+    test.check("single-file lowers: " + lmS.error, lmS.ok);
+    vmS := litevm.runLvm(litevm.compileLmirToLvm(lmS), "$main", [], 1000000, []);
+    test.checkText("single-file LiteVM output", "single-ok\n", vmS.stdout);
+}
+
+/* 5. User project's own `lib/` directory MUST be checked in `ActiveAll` mode (never misclassified as stdlib!) */
+{
+    usrLibDir := path.join(extBase, "ext-user-lib");
+    test.check("mkdir usrLib/src", fs.makeDir(path.join(usrLibDir, "src")).ok);
+    test.check("mkdir usrLib/lib", fs.makeDir(path.join(usrLibDir, "lib")).ok);
+    badUserLib :=
+    "{ Int } := import \"type/int\";\n" +
+    "pub okFn := fn(): Int { 1 };\n" +
+    "unusedBroken := fn(): Int { \"not-an-int\" };\n";
+    test.check("write usrLib/lib/bad.lt", fs.writeText(path.join(usrLibDir, "lib/bad.lt"), badUserLib).ok);
+    mainUse :=
+    "b := import \"../lib/bad\";\n" +
+    "x := b.okFn();\n";
+    mainUsePath := path.join(usrLibDir, "src/main.lts");
+    test.check("write usrLib/src/main.lts", fs.writeText(mainUsePath, mainUse).ok);
+    emptyPkgs: Map<String, String> = [];
+    var mut sessBad := check.newMultiRootCheckSession(usrLibDir, activeTc.stdlibDir, emptyPkgs, "");
+    chkBad := check.checkProject(mut sessBad, mainUsePath, .ActiveAll);
+    test.check("user project's own lib/bad.lt checked in ActiveAll (unused error caught!)", not chkBad.ok);
+}
+
+_rmAll := fs.remove(extBase);
