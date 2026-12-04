@@ -6,7 +6,7 @@ prim := import "internal/primitives";
 /** Zero-sized unit type backed by 0-bit hardware integer storage (`bitSize == 0`). */
 pub Unit := distinct prim.IntegerBits<0>;
 
-/** Host-provided uninhabited bottom type produced by diverging expressions (`return`, `break`, `continue`, `trap`). */
-pub Never := distinct #intrinsic;
+/** Re-exported uninhabited bottom type produced by diverging expressions (`return`, `break`, `continue`, `trap`). */
+pub { Never } := import "internal/primitives";
 
 pub impl Unit as Scalar {};

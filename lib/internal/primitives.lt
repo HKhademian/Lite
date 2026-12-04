@@ -1,7 +1,8 @@
 /* Compiler-trusted hardware `#intrinsic` primitive type families and minimal CPU/SIMD intrinsics.
-   Restricted to `lib/internal/`; only `lib/type/` and `lib/core/` may import this module. */
+   Zero-import Layer 0 root restricted to `lib/internal/`; only `lib/type/` and `lib/core/` may import this module. */
 
-{ Never } := import "type/unit";
+/** Uninhabited bottom type produced by diverging expressions (`return`, `break`, `continue`, `trap`). */
+pub Never := distinct #intrinsic;
 
 /** Internal 64-bit integer alias for compiler const-generics (`BITS: CompilerInt`) and literals. */
 CompilerInt := alias IntegerBits<64> #intrinsic;

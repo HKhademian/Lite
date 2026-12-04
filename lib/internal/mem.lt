@@ -1,10 +1,9 @@
-/* Compiler-trusted raw pointer, memory, and target constants (`TARGET_*`).
+/* Compiler-trusted raw pointer and memory intrinsics.
    Restricted to `lib/internal/`; only `lib/type/` and `lib/core/` may import this module. */
 
 prim := import "./primitives";
 { IntegerBits, RawPtr } := import "./primitives";
 { Unit } := import "type/unit";
-{ String } := import "type/string";
 
 /** Target pointer bit-width (`32` on wasm32, `64` on 64-bit native). */
 pub TARGET_PTR_BITS := prim.TARGET_PTR_BITS;
@@ -14,12 +13,6 @@ pub TARGET_WORD_BITS := prim.TARGET_WORD_BITS;
 
 /** Target baseline SIMD width in bits (`0`, `128`, `256`, or `512`). */
 pub TARGET_SIMD_BITS := prim.TARGET_SIMD_BITS;
-
-/** Target operating system identifier (`"wasm"`, `"wasi"`, `"macos"`, `"linux"`, `"windows"`). */
-pub TARGET_OS: String #intrinsic;
-
-/** Target CPU architecture identifier (`"wasm32"`, `"arm64"`, `"x86_64"`). */
-pub TARGET_ARCH: String #intrinsic;
 
 /** Returns a typed null raw pointer. */
 pub ptrNull := fn<T: Type>(): RawPtr<T> #intrinsic;
