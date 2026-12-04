@@ -1594,7 +1594,7 @@ pub typeHasDrop := fn(mod: lmir.LmirModule, ctx: LowerCtx, tyId: Int, depth: Int
             if self(mod, ctx, fTy, depth + 1) { return true; }
             fi += 1;
         }
-    } else if td.kind == .Array {
+    } else if td.kind == .Array or td.kind == .Option {
         if self(mod, ctx, td.elemTypeId, depth + 1) { return true; }
     }
     false
@@ -1612,7 +1612,7 @@ pub typeHasCustomCopy := fn(mod: lmir.LmirModule, ctx: LowerCtx, tyId: Int, dept
             if self(mod, ctx, fTy, depth + 1) { return true; }
             fi += 1;
         }
-    } else if td.kind == .Array {
+    } else if td.kind == .Array or td.kind == .Option {
         if self(mod, ctx, td.elemTypeId, depth + 1) { return true; }
     }
     false
@@ -1631,7 +1631,7 @@ pub isLmirTypeMoveOnly := fn(mod: lmir.LmirModule, ctx: LowerCtx, tyId: Int, dep
             if self(mod, ctx, fTy, depth + 1) { return true; }
             fi += 1;
         }
-    } else if td.kind == .Array {
+    } else if td.kind == .Array or td.kind == .Option {
         if self(mod, ctx, td.elemTypeId, depth + 1) { return true; }
     }
     false
@@ -1652,7 +1652,7 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
             }
             cfi += 1;
         }
-    } else if td.kind == .Array and td.arrayLen > 0 {
+    } else if (td.kind == .Array and td.arrayLen > 0) or td.kind == .Option {
         if typeHasDrop(mod, ctx, td.elemTypeId, 0) { hasChildDrop = true; }
     }
     if hasSelfDrop and not hasChildDrop {
@@ -1713,6 +1713,34 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
                 mut dStmts.pushBack(dsE);
                 ei -= 1;
             }
+        }
+    } else if td.kind == .Option and typeHasDrop(mod, ctx, td.elemTypeId, 0) {
+        eDropFn := self(mut mod, mut ctx, td.elemTypeId);
+        if eDropFn =!= "" {
+            mut fnLocs.pushBack(lmir.LmirLocal {
+                name = "__opt_val", typeId = td.elemTypeId, isMut = true,
+                hasInitGuard = false, needsZeroInit = true, needsDrop = false, defInitProven = false
+            });
+            mut lgS1 := lmir.makeExpr(.LocalGet, tyId); lgS1.strVal = "self";
+            mut fgSome := lmir.makeExpr(.FieldGet, 1); fgSome.lhsId = lmir.pushExpr(mut mod, lgS1); fgSome.strVal = "__some";
+            mut lgS2 := lmir.makeExpr(.LocalGet, tyId); lgS2.strVal = "self";
+            mut fgVal := lmir.makeExpr(.FieldGet, td.elemTypeId); fgVal.lhsId = lmir.pushExpr(mut mod, lgS2); fgVal.strVal = "__val";
+            mut setOptVal := lmir.makeStmt(.LocalSet);
+            setOptVal.strVal = "__opt_val";
+            setOptVal.exprId = lmir.pushExpr(mut mod, fgVal);
+            mut lgOptVal := lmir.makeExpr(.LocalGet, td.elemTypeId); lgOptVal.strVal = "__opt_val";
+            eArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgOptVal)]);
+            mut dcE := lmir.makeExpr(.DirectCall, 0);
+            dcE.strVal = eDropFn; dcE.argStart = eArgs.start; dcE.argCount = eArgs.count;
+            mut dsE := lmir.makeStmt(.DropCall);
+            dsE.strVal = "__opt_val";
+            dsE.exprId = lmir.pushExpr(mut mod, dcE);
+            thenBlk := lmir.pushBlock(mut mod, [setOptVal, dsE], -1);
+            mut ifS := lmir.makeStmt(.If);
+            ifS.condId = lmir.pushExpr(mut mod, fgSome);
+            ifS.thenBlockId = thenBlk;
+            ifS.elseBlockId = -1;
+            mut dStmts.pushBack(ifS);
         }
     }
     blkId := lmir.pushBlock(mut mod, dStmts, -1);

@@ -3260,6 +3260,10 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             if calleeFnIdxM >= 0 and calleeFnIdxM < mod.fns.length() and mai < mod.fns[calleeFnIdxM].paramCount {
                 pLocM := mod.locals[mod.fns[calleeFnIdxM].localStart + mai];
                 if pLocM.isMut or pLocM.name == "self" { paramIsMutOrSelf = true; }
+            } else if ctx.fnParamStartByName.has(calleeName) and ctx.fnParamCountByName.has(calleeName) {
+                pStM := ctx.fnParamStartByName[calleeName];
+                pCnM := ctx.fnParamCountByName[calleeName];
+                if mai < pCnM and ctx.fnParamNamesPool[pStM + mai] == "self" { paramIsMutOrSelf = true; }
             }
             if not paramIsMutOrSelf and lowerTypes.isLmirTypeMoveOnly(mod, ctx, aTyM, 0) {
                 lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, aIdM, mut outStmts);
