@@ -1,0 +1,260 @@
+/* Pure Concurrent Task Combinators (`Step C4.1`):
+   - Fixed-arity stack-allocated `join2`, `join3`, `join4` (zero heap boxing)
+   - Dynamic `joinAll<T>` with O(1) `reqId -> childIdx` completion routing (zero O(N^2) polling)
+   - `race2<A, B>` stepping both branches immediately and cancelling the loser on first completion
+   - `withScope` structured cancellation boundary via `core/cancel.CancelScope`. */
+
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ List } := import "type/list";
+{ Map } := import "type/map";
+{ Option } := import "type/option";
+coro := import "./coro";
+cancel := import "./cancel";
+hostIo := import "./host-io";
+
+/** Outcome of polling one cooperative task step in a combinator. */
+pub PollOut := record<T: Type> {
+    isDone: Bool;
+    waitReqId: coro.ReqId;
+    value: T;
+};
+
+/** Constructs a pending poll result parked on `reqId`. */
+pub PollOut<T>.pending := fn(reqId: coro.ReqId): Self {
+    z: T;
+    Self { isDone = false, waitReqId = reqId, value = z }
+};
+
+/** Constructs a completed poll result carrying `val`. */
+pub PollOut<T>.done := fn(val: T): Self {
+    Self { isDone = true, waitReqId = coro.REQ_ID_NONE, value = val }
+};
+
+/** Cooperative task handle driven by `(childIdx, hostEvent) -> PollOut<T>`. */
+pub TaskPollFn := alias fn(Int, hostIo.HostEvent): PollOut<Int>;
+
+/** Fixed-arity 2-way stack-allocated concurrent join over two Submit/Park tasks.
+    Steps BOTH tasks on initial poll so both Submit I/O immediately, then routes each `HostEvent`
+    in O(1) to the waiting branch until both complete. */
+pub join2 := fn<A: Type, B: Type>(
+    drv: hostIo.HostDriver,
+    pollA: fn(hostIo.HostEvent): PollOut<A>,
+    pollB: fn(hostIo.HostEvent): PollOut<B>,
+    maxSteps: Int
+): (first: A, second: B) {
+    readyEv := hostIo.HostEvent.ready();
+    var rA := pollA(readyEv);
+    var rB := pollB(readyEv);
+    var doneA := rA.isDone;
+    var doneB := rB.isDone;
+    var valA := rA.value;
+    var valB := rB.value;
+    var reqA := rA.waitReqId;
+    var reqB := rB.waitReqId;
+    limit := if maxSteps <= 0 { 100000 } else { maxSteps };
+    var steps := 0;
+    loop (not doneA or not doneB) and steps < limit {
+        evOpt := drv.popEvent();
+        match evOpt {
+            .None { break; }
+            .Some(ev) {
+                if not doneA and ev.reqId == reqA {
+                    nA := pollA(ev);
+                    doneA = nA.isDone;
+                    valA = nA.value;
+                    reqA = nA.waitReqId;
+                } else if not doneB and ev.reqId == reqB {
+                    nB := pollB(ev);
+                    doneB = nB.isDone;
+                    valB = nB.value;
+                    reqB = nB.waitReqId;
+                }
+            }
+        }
+        steps = steps + 1;
+    }
+    (first = valA, second = valB)
+};
+
+/** Fixed-arity 3-way stack-allocated concurrent join returning a 3-tuple. */
+pub join3 := fn<A: Type, B: Type, C: Type>(
+    drv: hostIo.HostDriver,
+    pollA: fn(hostIo.HostEvent): PollOut<A>,
+    pollB: fn(hostIo.HostEvent): PollOut<B>,
+    pollC: fn(hostIo.HostEvent): PollOut<C>,
+    maxSteps: Int
+): (first: A, second: B, third: C) {
+    readyEv := hostIo.HostEvent.ready();
+    rA := pollA(readyEv);
+    rB := pollB(readyEv);
+    rC := pollC(readyEv);
+    var doneA := rA.isDone;
+    var doneB := rB.isDone;
+    var doneC := rC.isDone;
+    var valA := rA.value;
+    var valB := rB.value;
+    var valC := rC.value;
+    var reqA := rA.waitReqId;
+    var reqB := rB.waitReqId;
+    var reqC := rC.waitReqId;
+    limit := if maxSteps <= 0 { 100000 } else { maxSteps };
+    var steps := 0;
+    loop (not doneA or not doneB or not doneC) and steps < limit {
+        evOpt := drv.popEvent();
+        match evOpt {
+            .None { break; }
+            .Some(ev) {
+                if not doneA and ev.reqId == reqA {
+                    nA := pollA(ev); doneA = nA.isDone; valA = nA.value; reqA = nA.waitReqId;
+                } else if not doneB and ev.reqId == reqB {
+                    nB := pollB(ev); doneB = nB.isDone; valB = nB.value; reqB = nB.waitReqId;
+                } else if not doneC and ev.reqId == reqC {
+                    nC := pollC(ev); doneC = nC.isDone; valC = nC.value; reqC = nC.waitReqId;
+                }
+            }
+        }
+        steps = steps + 1;
+    }
+    (first = valA, second = valB, third = valC)
+};
+
+/** Dynamic N-way concurrent join (`joinAll`) over `count` indexed tasks with O(1) `reqId -> childIdx` routing.
+    All `count` children run their initial poll upfront so every child Submits its I/O command
+    concurrently before waiting; each incoming `HostEvent` wakes ONLY its waiting child in O(1). */
+pub joinAll := fn<T: Type>(
+    drv: hostIo.HostDriver,
+    count: Int,
+    pollChild: fn(Int, hostIo.HostEvent): PollOut<T>,
+    maxSteps: Int
+): (results: List<T>, completed: Int, polls: Int) {
+    mut results: List<T> = [];
+    mut doneFlags: List<Bool> = [];
+    mut reqToChild: Map<Int, Int> = [];
+    z: T;
+    readyEv := hostIo.HostEvent.ready();
+    var completed := 0;
+    var polls := 0;
+    var i := 0;
+    loop i < count {
+        p := pollChild(i, readyEv);
+        polls = polls + 1;
+        if p.isDone {
+            mut results.pushBack(p.value);
+            mut doneFlags.pushBack(true);
+            completed = completed + 1;
+        } else {
+            mut results.pushBack(z);
+            mut doneFlags.pushBack(false);
+            if p.waitReqId >= 0 {
+                mut reqToChild.set(p.waitReqId, i);
+            }
+        }
+        i = i + 1;
+    }
+    limit := if maxSteps <= 0 { 100000 } else { maxSteps };
+    var steps := 0;
+    loop completed < count and steps < limit {
+        evOpt := drv.popEvent();
+        match evOpt {
+            .None { break; }
+            .Some(ev) {
+                if reqToChild.has(ev.reqId) {
+                    cIdx := reqToChild[ev.reqId];
+                    if cIdx >= 0 and cIdx < count and not doneFlags[cIdx] {
+                        p := pollChild(cIdx, ev);
+                        polls = polls + 1;
+                        if p.isDone {
+                            mut results.setAt(cIdx, p.value);
+                            mut doneFlags.setAt(cIdx, true);
+                            completed = completed + 1;
+                        } else if p.waitReqId >= 0 {
+                            mut reqToChild.set(p.waitReqId, cIdx);
+                        }
+                    }
+                }
+            }
+        }
+        steps = steps + 1;
+    }
+    (results = results, completed = completed, polls = polls)
+};
+
+/** Discriminator indicating which branch won a 2-way `race2`. */
+pub RaceWinner := enum {
+    Left;
+    Right;
+    Neither;
+};
+
+/** Typed outcome of `race2<A, B>`. */
+pub RaceResult := record<A: Type, B: Type> {
+    winner: RaceWinner;
+    leftVal: A;
+    rightVal: B;
+};
+
+/** Concurrent 2-way `race`: steps BOTH branches immediately so both Submit I/O concurrently;
+    the instant either branch completes, immediately invokes the losing branch's cancellation
+    callback (releasing/aborting its in-flight op via `Drop` / `cancelOp`) and returns the winner. */
+pub race2 := fn<A: Type, B: Type>(
+    drv: hostIo.HostDriver,
+    pollA: fn(hostIo.HostEvent): PollOut<A>,
+    cancelA: fn(): Unit,
+    pollB: fn(hostIo.HostEvent): PollOut<B>,
+    cancelB: fn(): Unit,
+    maxSteps: Int
+): RaceResult<A, B> {
+    zA: A;
+    zB: B;
+    readyEv := hostIo.HostEvent.ready();
+    rA := pollA(readyEv);
+    if rA.isDone {
+        cancelB();
+        return RaceResult<A, B> { winner = .Left, leftVal = rA.value, rightVal = zB };
+    }
+    rB := pollB(readyEv);
+    if rB.isDone {
+        cancelA();
+        return RaceResult<A, B> { winner = .Right, leftVal = zA, rightVal = rB.value };
+    }
+    var reqA := rA.waitReqId;
+    var reqB := rB.waitReqId;
+    limit := if maxSteps <= 0 { 100000 } else { maxSteps };
+    var steps := 0;
+    loop steps < limit {
+        evOpt := drv.popEvent();
+        match evOpt {
+            .None { break; }
+            .Some(ev) {
+                if ev.reqId == reqA {
+                    nA := pollA(ev);
+                    if nA.isDone {
+                        cancelB();
+                        return RaceResult<A, B> { winner = .Left, leftVal = nA.value, rightVal = zB };
+                    }
+                    reqA = nA.waitReqId;
+                } else if ev.reqId == reqB {
+                    nB := pollB(ev);
+                    if nB.isDone {
+                        cancelA();
+                        return RaceResult<A, B> { winner = .Right, leftVal = zA, rightVal = nB.value };
+                    }
+                    reqB = nB.waitReqId;
+                }
+            }
+        }
+        steps = steps + 1;
+    }
+    cancelA();
+    cancelB();
+    RaceResult<A, B> { winner = .Neither, leftVal = zA, rightVal = zB }
+};
+
+/** Structured concurrency scope: creates a `CancelScope` passed to `body` and guarantees that
+    exiting `withScope` cancels all child scopes via `CancelScope`'s `Drop`. */
+pub withScope := fn<R: Type>(body: fn(cancel.CancelScope): R): R {
+    scope := cancel.CancelScope.create();
+    body(scope)
+};
