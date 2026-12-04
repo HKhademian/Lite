@@ -350,19 +350,19 @@ Parser.parseTypeParamList := fn(p: mut Self): (start: Int, count: Int) {
             _n := mut p.advance();
             mut ps.pushBack(ast.ParamNode {
                 name = pTok.text, isRest = false, isOptional = false, isMut = false, isVar = false,
-                isTypeParam = true, typeId = -1, defaultExprId = -1, tokenId = tokenId
+                isTypeParam = true, typeId = -1, defaultTypeId = -1, defaultExprId = -1, tokenId = tokenId
             });
         } else if pTok.isNameOrKw() {
             _nm := mut p.advance();
             var tyId := -1;
-            var defId := -1;
+            var defTyId := -1;
             if p.peek().isSym(":") {
                 _c := mut p.advance();
                 tyId = mut p.parseTypeExpr();
             }
             if p.peek().isSym("=") {
                 _eq := mut p.advance();
-                defId = mut p.parseExpr(8, false);
+                defTyId = mut p.parseTypeArgItem();
             }
             mut ps.pushBack(ast.ParamNode {
                 name = pTok.text,
@@ -372,7 +372,8 @@ Parser.parseTypeParamList := fn(p: mut Self): (start: Int, count: Int) {
                 isVar = false,
                 isTypeParam = true,
                 typeId = tyId,
-                defaultExprId = defId,
+                defaultTypeId = defTyId,
+                defaultExprId = -1,
                 tokenId = tokenId
             });
         } else {
@@ -508,7 +509,7 @@ Parser.parseParamList := fn(p: mut Self, inTypeSig: Bool): (start: Int, count: I
             _q := mut p.advance();
             _c := mut p.advance();
             tyId := mut p.parseTypeExpr();
-            mut ps.pushBack(ast.ParamNode { name = "", isRest = isRest, isOptional = true, isMut = isMut, isVar = isVar, isTypeParam = false, typeId = tyId, defaultExprId = -1, tokenId = tokenId });
+            mut ps.pushBack(ast.ParamNode { name = "", isRest = isRest, isOptional = true, isMut = isMut, isVar = isVar, isTypeParam = false, typeId = tyId, defaultTypeId = -1, defaultExprId = -1, tokenId = tokenId });
         } else if hasNamedSlot {
             nmTok := mut p.advance();
             if p.peek().isSym("?") {
@@ -528,10 +529,10 @@ Parser.parseParamList := fn(p: mut Self, inTypeSig: Bool): (start: Int, count: I
                 _eq := mut p.advance();
                 defId = mut p.parseExpr(0, true);
             }
-            mut ps.pushBack(ast.ParamNode { name = nmTok.text, isRest = isRest, isOptional = isOptional, isMut = isMut, isVar = isVar, isTypeParam = false, typeId = tyId, defaultExprId = defId, tokenId = tokenId });
+            mut ps.pushBack(ast.ParamNode { name = nmTok.text, isRest = isRest, isOptional = isOptional, isMut = isMut, isVar = isVar, isTypeParam = false, typeId = tyId, defaultTypeId = -1, defaultExprId = defId, tokenId = tokenId });
         } else {
             tyId := mut p.parseTypeExpr();
-            mut ps.pushBack(ast.ParamNode { name = "", isRest = isRest, isOptional = isOptional, isMut = isMut, isVar = isVar, isTypeParam = false, typeId = tyId, defaultExprId = -1, tokenId = tokenId });
+            mut ps.pushBack(ast.ParamNode { name = "", isRest = isRest, isOptional = isOptional, isMut = isMut, isVar = isVar, isTypeParam = false, typeId = tyId, defaultTypeId = -1, defaultExprId = -1, tokenId = tokenId });
         }
         if p.peek().isSym(",") {
             _cm := mut p.advance();
@@ -1584,7 +1585,7 @@ Parser.parseFnExpr := fn(p: mut Self): Int {
         pkTok := mut p.advance();
         mut packList: List<ast.ParamNode> = [ast.ParamNode {
             name = pkTok.text, isRest = false, isOptional = false, isMut = false, isVar = false, isTypeParam = false,
-            typeId = -1, defaultExprId = -1, tokenId = pkTok.offset
+            typeId = -1, defaultTypeId = -1, defaultExprId = -1, tokenId = pkTok.offset
         }];
         pSpan = ast.pushParams(mut p.m, packList);
     }

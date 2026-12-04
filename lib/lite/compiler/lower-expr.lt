@@ -1894,12 +1894,36 @@ lowerRecordLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx,
         if lhsRec.kind == .Name {
             recName = lhsRec.text;
             rTy = if recName == "Self" and ctx.curSelfLmirTy >= 0 { ctx.curSelfLmirTy } else { lowerTypes.resolveTypeInMod(ctx, mod, modPath, recName) };
+            if rTy < 0 {
+                var defGKey := "";
+                if ctx.genRecDeclByKey.has(modPath + "#" + recName) {
+                    defGKey = modPath + "#" + recName;
+                } else if ctx.modImportSymMod.has(modPath + "#" + recName) {
+                    origDG := ctx.modImportSymOrig.getOr(modPath + "#" + recName, recName);
+                    symDG := ctx.modImportSymMod[modPath + "#" + recName] + "#" + origDG;
+                    if ctx.genRecDeclByKey.has(symDG) { defGKey = symDG; }
+                } else if ctx.genRecDeclByKey.has(recName) {
+                    defGKey = recName;
+                }
+                if defGKey =!= "" {
+                    emptyDefConst: List<Bool> = [];
+                    emptyDefArgs: List<Int> = [];
+                    rTy = lowerTypes.instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, defGKey, emptyDefConst, emptyDefArgs);
+                    if rTy >= 0 and rTy < mod.types.length() { recName = mod.types[rTy].name; }
+                }
+            }
         } else if lhsRec.kind == .Field and lhsRec.lhsId >= 0 {
             recName = lhsRec.text;
             tgtMod := lowerTypes.resolveLowerModExpr(ctx, m, modPath, lhsRec.lhsId);
             if tgtMod =!= "" {
                 rTy = ctx.modTypeIdMap.getOr(tgtMod + "#" + recName, -1);
                 if rTy < 0 { rTy = lowerTypes.resolveTypeInMod(ctx, mod, tgtMod, recName); }
+                if rTy < 0 and ctx.genRecDeclByKey.has(tgtMod + "#" + recName) {
+                    emptyDefConstQ: List<Bool> = [];
+                    emptyDefArgsQ: List<Int> = [];
+                    rTy = lowerTypes.instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, tgtMod + "#" + recName, emptyDefConstQ, emptyDefArgsQ);
+                    if rTy >= 0 and rTy < mod.types.length() { recName = mod.types[rTy].name; }
+                }
             }
             if rTy < 0 { rTy = lowerTypes.resolveTypeInMod(ctx, mod, modPath, recName); }
         } else if lhsRec.kind == .Cast and lhsRec.op == "generic" and lhsRec.lhsId >= 0 {

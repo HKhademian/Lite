@@ -812,42 +812,75 @@ pub declHasTypeParams := fn(m: ast.ModuleAst, d: ast.DeclNode): Bool {
     false
 };
 
-/** Instantiates a generic record/alias specialization from pre-resolved const/type arg arrays. */
+/** Instantiates a generic record/alias/distinct specialization from pre-resolved const/type arg arrays (filling omitted default type/comptime parameters). */
 pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check.CheckSession, gKey: String, argIsConst: List<Bool>, argVals: List<Int>): Int {
     gModPath := ctx.genRecModByKey[gKey];
     gDeclId := ctx.genRecDeclByKey[gKey];
     gm := check.getModule(sess, gModPath);
     gd := gm.decls[gDeclId];
-    var sigParts := "";
-    var constFlags := "";
-    var sai := 0;
-    loop sai < argVals.length() {
-        if sai > 0 { sigParts += ","; constFlags += ","; }
-        sigParts += argVals[sai].toText();
-        constFlags += if argIsConst[sai] { "1" } else { "0" };
-        sai += 1;
-    }
-    specKey := gModPath + "#" + gd.name + "<" + sigParts + ">";
-    if mod.typeIdxByKey.has(specKey) { return mod.typeIdxByKey[specKey]; }
     prevTP := ctx.curTypeParamMap;
     prevCP := ctx.curConstParamMap;
     mut nextTP: Map<String, Int> = [];
     mut nextCP: Map<String, Int> = [];
+    mut fullIsConst: List<Bool> = [];
+    mut fullVals: List<Int> = [];
     var gpi := 0;
-    loop gpi < gd.paramCount and gpi < argVals.length() {
+    loop gpi < gd.paramCount {
         gp := gm.params[gd.paramStart + gpi];
-        if gp.name =!= "" {
-            if argIsConst[gpi] {
-                mut nextCP.set(gp.name, argVals[gpi]);
+        var isC := false;
+        var val := 2;
+        if gpi < argVals.length() {
+            isC = argIsConst[gpi];
+            val = argVals[gpi];
+        } else if gp.defaultTypeId >= 0 and gp.defaultTypeId < gm.types.length() {
+            ctx.curTypeParamMap = nextTP;
+            ctx.curConstParamMap = nextCP;
+            defT := gm.types[gp.defaultTypeId];
+            if defT.kind == .LiteralInt {
+                isC = true;
+                val = if defT.targetId >= 0 {
+                    evD := evalStaticSizeExpr(gm, defT.targetId, mod, ctx);
+                    if evD >= 0 { evD } else { 0 }
+                } else {
+                    parsePositiveInt(defT.name, 0)
+                };
+            } else if defT.kind == .Name and nextCP.has(defT.name) {
+                isC = true;
+                val = nextCP[defT.name];
             } else {
-                mut nextTP.set(gp.name, argVals[gpi]);
+                isC = false;
+                val = lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, gp.defaultTypeId);
+            }
+        }
+        mut fullIsConst.pushBack(isC);
+        mut fullVals.pushBack(val);
+        if gp.name =!= "" {
+            if isC {
+                mut nextCP.set(gp.name, val);
+            } else {
+                mut nextTP.set(gp.name, val);
             }
         }
         gpi += 1;
     }
+    var sigParts := "";
+    var constFlags := "";
+    var sai := 0;
+    loop sai < fullVals.length() {
+        if sai > 0 { sigParts += ","; constFlags += ","; }
+        sigParts += fullVals[sai].toText();
+        constFlags += if fullIsConst[sai] { "1" } else { "0" };
+        sai += 1;
+    }
+    specKey := gModPath + "#" + gd.name + "<" + sigParts + ">";
+    if mod.typeIdxByKey.has(specKey) {
+        ctx.curTypeParamMap = prevTP;
+        ctx.curConstParamMap = prevCP;
+        return mod.typeIdxByKey[specKey];
+    }
     ctx.curTypeParamMap = nextTP;
     ctx.curConstParamMap = nextCP;
-    if gd.kind == .Alias {
+    if gd.kind == .Alias or gd.kind == .Distinct {
         var aRes := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, gd.typeId);
         if hasAttrName(gm, gd, "packed").found {
             aRes = ensurePackedListTypeId(mut mod, aRes);
@@ -1065,6 +1098,31 @@ pub lowerTypeNode := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, sess: check
             if resolved >= 0 { return resolved; }
             modKey := modPath + "#" + nm;
             if mod.typeIdxByKey.has(modKey) { return mod.typeIdxByKey[modKey]; }
+            /* All-defaulted generic record/alias/distinct referenced without `<...>` */
+            var defGKey := "";
+            if ctx.genRecDeclByKey.has(modKey) { defGKey = modKey; }
+            else if ctx.modImportSymMod.has(modKey) {
+                origDG := ctx.modImportSymOrig.getOr(modKey, nm);
+                symDG := ctx.modImportSymMod[modKey] + "#" + origDG;
+                if ctx.genRecDeclByKey.has(symDG) { defGKey = symDG; }
+            }
+            else if ctx.genRecDeclByKey.has(nm) { defGKey = nm; }
+            if defGKey =!= "" and ctx.genRecDeclByKey.has(defGKey) {
+                dGm := check.getModule(sess, ctx.genRecModByKey[defGKey]);
+                dGd := dGm.decls[ctx.genRecDeclByKey[defGKey]];
+                var allDef := dGd.paramCount > 0;
+                var dpi := 0;
+                loop dpi < dGd.paramCount {
+                    if dGm.params[dGd.paramStart + dpi].defaultTypeId < 0 { allDef = false; break; }
+                    dpi += 1;
+                }
+                if allDef {
+                    emptyC: List<Bool> = [];
+                    emptyV: List<Int> = [];
+                    dRes := instantiateGenericTypeByConcreteArgs(mut mod, mut ctx, sess, defGKey, emptyC, emptyV);
+                    if dRes >= 0 { return dRes; }
+                }
+            }
             return 6;
         }
         .Qualified {

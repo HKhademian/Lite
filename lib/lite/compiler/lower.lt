@@ -121,7 +121,7 @@ lowerTypeDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         return;
     }
     if d.paramCount > 0 {
-        if (d.kind == .Record or d.kind == .Alias) and d.name =!= "" {
+        if (d.kind == .Record or d.kind == .Alias or (d.kind == .Distinct and d.typeId >= 0)) and d.name =!= "" {
             mut ctx.genRecModByKey.set(modKey, modPath);
             mut ctx.genRecDeclByKey.set(modKey, declId);
             if d.isPub and not ctx.genRecDeclByKey.has(d.name) {
@@ -2110,7 +2110,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         m := check.getModule(sess, mp);
         loop m.topDecls as dId {
             d := m.decls[dId];
-            if d.paramCount > 0 and d.name =!= "" and (d.kind == .Record or d.kind == .Alias) {
+            if d.paramCount > 0 and d.name =!= "" and (d.kind == .Record or d.kind == .Alias or (d.kind == .Distinct and d.typeId >= 0)) {
                 gKey := mp + "#" + d.name;
                 mut ctx.genRecModByKey.set(gKey, mp);
                 mut ctx.genRecDeclByKey.set(gKey, dId);

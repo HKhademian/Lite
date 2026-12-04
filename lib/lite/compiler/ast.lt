@@ -229,6 +229,7 @@ pub ParamNode := record {
     isVar: Bool;
     isTypeParam: Bool;
     typeId: AstTypeId;
+    defaultTypeId: AstTypeId;
     defaultExprId: AstExprId;
     tokenId: lexer.TokenId;
 };
