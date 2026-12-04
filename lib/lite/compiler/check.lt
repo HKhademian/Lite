@@ -242,6 +242,10 @@ CachedExpDecl := record {
 pub CheckSession := record {
     cacheSess: cache.CacheSession;
     rootDir: String;
+    projectRoot: String;
+    stdlibRoot: String;
+    packageRoots: Map<String, String>;
+    preloadPath: String;
     virtualFiles: Map<String, String>;
     hasVirtualOnly: Bool;
     loadedAsts: List<ast.ModuleAst>;
@@ -333,8 +337,23 @@ baseTy := fn(k: TyKind, nm: String): TyDesc {
     }
 };
 
-/** Creates a fresh `CheckSession`. Set `rootDir` to repo root (containing `lib/`). */
-pub newCheckSession := fn(rootDir: String): CheckSession {
+stripTrailingSlash := fn(p: String): String {
+    if p.length() > 1 and p.endsWith("/") {
+        return p.slice(0, p.length() - 1);
+    }
+    p
+};
+
+/** Creates a fresh multi-root `CheckSession` with explicit `projectRoot`, `stdlibRoot`, `packageRoots`, and `preloadPath`. */
+pub newMultiRootCheckSession := fn(
+    projectRoot: String,
+    stdlibRoot: String,
+    packageRoots: Map<String, String>,
+    preloadPath: String,
+): CheckSession {
+    normProj := if projectRoot =!= "" { stripTrailingSlash(path.normalize(projectRoot)) } else { "" };
+    normStd := if stdlibRoot =!= "" { stripTrailingSlash(path.normalize(stdlibRoot)) } else { "" };
+    normPre := if preloadPath =!= "" { path.normalize(preloadPath) } else { "" };
     emptyVfs: Map<String, String> = [];
     emptyAsts: List<ast.ModuleAst> = [];
     emptyModIdx: Map<String, Int> = [];
@@ -406,7 +425,11 @@ pub newCheckSession := fn(rootDir: String): CheckSession {
 
     CheckSession {
         cacheSess = cache.newCacheSession(),
-        rootDir = rootDir,
+        rootDir = normProj,
+        projectRoot = normProj,
+        stdlibRoot = normStd,
+        packageRoots = packageRoots,
+        preloadPath = normPre,
         virtualFiles = emptyVfs,
         hasVirtualOnly = false,
         loadedAsts = emptyAsts,
@@ -467,6 +490,13 @@ pub newCheckSession := fn(rootDir: String): CheckSession {
         errorFile = "",
         errorPos = lexer.zeroSourcePos()
     }
+};
+
+/** Creates a fresh `CheckSession` rooted at `rootDir` (`stdlibRoot = rootDir + "/lib"`). */
+pub newCheckSession := fn(rootDir: String): CheckSession {
+    emptyPkgs: Map<String, String> = [];
+    stdDir := if rootDir =!= "" { path.join(rootDir, "lib") } else { "" };
+    newMultiRootCheckSession(rootDir, stdDir, emptyPkgs, "")
 };
 
 /** Idiomatic pass-owned alias and constructor for `CheckSession`. */
@@ -1207,7 +1237,14 @@ fitsUint64Decimal := fn(rawDigits: String): Bool {
     clean <= limit
 };
 
-/** Reads source text for `normPath` from virtual FS first, then real host FS. */
+isPathUnderRoot := fn(target: String, root: String): Bool {
+    if target == "" or root == "" { return false; }
+    normT := stripTrailingSlash(path.normalize(target));
+    normR := stripTrailingSlash(path.normalize(root));
+    normT == normR or normT.startsWith(normR + "/")
+};
+
+/** Reads source text for `normPath` from virtual FS first, then explicit `stdlibRoot` / `projectRoot` host FS. */
 readModuleSource := fn(sess: CheckSession, normPath: String): (ok: Bool, text: String) {
     if sess.virtualFiles.has(normPath) {
         return (ok = true, text = sess.virtualFiles[normPath]);
@@ -1215,11 +1252,12 @@ readModuleSource := fn(sess: CheckSession, normPath: String): (ok: Bool, text: S
     if sess.hasVirtualOnly {
         return (ok = false, text = "");
     }
-    absPath := if path.isAbsolute(normPath) or sess.rootDir == "" {
-        normPath
-    } else {
-        path.resolve(sess.rootDir, normPath)
-    };
+    var absPath := normPath;
+    if normPath.startsWith("lib/") and sess.stdlibRoot =!= "" {
+        absPath = path.resolve(sess.stdlibRoot, normPath.slice(4, normPath.length()));
+    } else if not path.isAbsolute(normPath) and sess.projectRoot =!= "" {
+        absPath = path.resolve(sess.projectRoot, normPath);
+    }
     r := fs.readText(absPath);
     if r.ok { return (ok = true, text = r.text); }
     (ok = false, text = "")
@@ -1246,47 +1284,98 @@ joinCleanRel := fn(dir: String, rel: String): String {
     prefix + stack.join("/")
 };
 
-/** Resolves an import specifier relative to `fromModPath` (supports virtual + host files and `lib/` stdlib). */
+/** Resolves an import specifier relative to `fromModPath` across virtual FS, explicit `projectRoot`, `packageRoots`, and `stdlibRoot`. */
 pub resolveImportTarget := fn(sess: CheckSession, fromModPath: String, spec: String): (ok: Bool, modPath: String, isStdlib: Bool) {
     if spec.startsWith("./") or spec.startsWith("../") {
         dir := path.parentDir(fromModPath);
         base := joinCleanRel(dir, spec);
         cands: List<String> = [base, base + ".lt", base + ".lts", base + "/$preload.lt"];
+        fromIsVirtualStdlib := fromModPath.startsWith("lib/");
         loop cands as cand {
             norm := normalizeVirtualPath(cand);
             if sess.virtualFiles.has(norm) {
-                return (ok = true, modPath = norm, isStdlib = norm.startsWith("lib/"));
+                isS := isPathUnderRoot(norm, sess.stdlibRoot) or norm.startsWith("lib/");
+                return (ok = true, modPath = norm, isStdlib = isS);
             }
             if not sess.hasVirtualOnly {
-                abs := if path.isAbsolute(norm) or sess.rootDir == "" { norm } else { path.resolve(sess.rootDir, norm) };
-                if path.isFile(abs) {
-                    return (ok = true, modPath = norm, isStdlib = norm.startsWith("lib/") or abs.contains("/lib/"));
+                if fromIsVirtualStdlib and norm.startsWith("lib/") and sess.stdlibRoot =!= "" {
+                    absStd := path.resolve(sess.stdlibRoot, norm.slice(4, norm.length()));
+                    if path.isFile(absStd) {
+                        return (ok = true, modPath = norm, isStdlib = true);
+                    }
+                } else {
+                    abs := if path.isAbsolute(norm) or sess.projectRoot == "" {
+                        path.normalize(norm)
+                    } else {
+                        path.resolve(sess.projectRoot, norm)
+                    };
+                    if path.isFile(abs) {
+                        isS := isPathUnderRoot(abs, sess.stdlibRoot);
+                        /* Keep absolute path when a project's own relative path starts with `lib/` to prevent collision with stdlib. */
+                        outMod := if not isS and norm.startsWith("lib/") { abs } else { norm };
+                        return (ok = true, modPath = outMod, isStdlib = isS);
+                    }
                 }
             }
         }
         return (ok = false, modPath = normalizeVirtualPath(base + ".lt"), isStdlib = false);
     }
 
-    /* Library / package import (e.g. `core/io`, `type/int`, `lite/compiler/lexer`) */
+    /* Explicit named package root import (`pkgName/subpath` or `pkgName`) */
+    slashIdx := spec.indexOf("/", 0);
+    pkgName := if slashIdx >= 0 { spec.slice(0, slashIdx) } else { spec };
+    pkgRest := if slashIdx >= 0 { spec.slice(slashIdx + 1, spec.length()) } else { "" };
+    if sess.packageRoots.has(pkgName) {
+        pkgDir := sess.packageRoots[pkgName];
+        if not sess.hasVirtualOnly and pkgDir =!= "" {
+            mut pCands: List<String> = [];
+            if pkgRest =!= "" {
+                mut pCands.pushBack(path.resolve(pkgDir, pkgRest + ".lt"));
+                mut pCands.pushBack(path.resolve(pkgDir, pkgRest + ".lts"));
+                mut pCands.pushBack(path.resolve(pkgDir, pkgRest + "/$preload.lt"));
+                mut pCands.pushBack(path.resolve(pkgDir, pkgRest));
+            } else {
+                mut pCands.pushBack(path.resolve(pkgDir, "$preload.lt"));
+                mut pCands.pushBack(path.resolve(pkgDir, "index.lt"));
+            }
+            loop pCands as absP {
+                if path.isFile(absP) {
+                    return (ok = true, modPath = normalizeVirtualPath(absP), isStdlib = false);
+                }
+            }
+        }
+    }
+
+    /* Standard library import (`core/io`, `type/int`, `lite/project`, ...) */
     libCand := "lib/" + spec + ".lt";
     if sess.virtualFiles.has(libCand) {
         return (ok = true, modPath = libCand, isStdlib = true);
     }
     if sess.virtualFiles.has(spec) {
-        return (ok = true, modPath = spec, isStdlib = spec.startsWith("lib/"));
+        return (ok = true, modPath = spec, isStdlib = isPathUnderRoot(spec, sess.stdlibRoot) or spec.startsWith("lib/"));
     }
-    if not sess.hasVirtualOnly and sess.rootDir =!= "" {
-        cands: List<String> = [
-            "lib/" + spec + ".lt",
-            "lib/" + spec + ".lts",
-            "lib/" + spec + "/$preload.lt",
-            spec + ".lt",
-            spec
-        ];
-        loop cands as cand {
-            abs := path.resolve(sess.rootDir, cand);
-            if path.isFile(abs) {
-                return (ok = true, modPath = cand, isStdlib = cand.startsWith("lib/"));
+    if not sess.hasVirtualOnly {
+        if sess.stdlibRoot =!= "" {
+            stdRelCands: List<String> = [
+                spec + ".lt",
+                spec + ".lts",
+                spec + "/$preload.lt",
+                spec
+            ];
+            loop stdRelCands as relC {
+                absS := path.resolve(sess.stdlibRoot, relC);
+                if path.isFile(absS) {
+                    return (ok = true, modPath = "lib/" + relC, isStdlib = true);
+                }
+            }
+        }
+        if sess.projectRoot =!= "" {
+            projCands: List<String> = [spec + ".lt", spec];
+            loop projCands as pc {
+                absP := path.resolve(sess.projectRoot, pc);
+                if path.isFile(absP) {
+                    return (ok = true, modPath = pc, isStdlib = isPathUnderRoot(absP, sess.stdlibRoot));
+                }
             }
         }
     }
@@ -1328,22 +1417,29 @@ pub ensureModuleLoaded := fn(sess: mut CheckSession, rawPath: String): (ok: Bool
     (ok = true, modPath = norm)
 };
 
-/** Checks whether `modPath` is a library/external module checked strictly on demand. */
+/** Checks whether `modPath` belongs to `stdlibRoot` (never misclassifying a user project's own `/lib/` folder). */
 isExternalStdlibPath := fn(sess: CheckSession, modPath: String): Bool {
     if sess.activeModules.has(modPath) { return false; }
-    modPath.startsWith("lib/") or modPath.contains("/lib/")
+    if modPath.startsWith("lib/") { return true; }
+    isPathUnderRoot(modPath, sess.stdlibRoot)
 };
 
-/** True when `modPath` lives inside the compiler-trusted `lib/internal/` directory. */
-isInternalModulePath := fn(modPath: String): Bool {
-    modPath.startsWith("lib/internal/") or modPath.contains("/lib/internal/")
+/** True when `modPath` lives inside the compiler-trusted stdlib `internal/` directory. */
+isInternalModulePath := fn(sess: CheckSession, modPath: String): Bool {
+    if modPath.startsWith("lib/internal/") { return true; }
+    sess.stdlibRoot =!= "" and isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "internal"))
 };
 
-/** True when `modPath` is permitted to import `lib/internal/` `#intrinsic` modules. */
-isTrustedStdlibCaller := fn(modPath: String): Bool {
-    modPath.startsWith("lib/type/") or modPath.contains("/lib/type/") or
-    modPath.startsWith("lib/core/") or modPath.contains("/lib/core/") or
-    isInternalModulePath(modPath)
+/** True when `modPath` is permitted to import stdlib `internal/` `#intrinsic` modules. */
+isTrustedStdlibCaller := fn(sess: CheckSession, modPath: String): Bool {
+    if modPath.startsWith("lib/type/") or modPath.startsWith("lib/core/") { return true; }
+    if sess.stdlibRoot =!= "" {
+        if isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "type")) or
+           isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "core")) {
+            return true;
+        }
+    }
+    isInternalModulePath(sess, modPath)
 };
 
 /** True when declaration `d` carries attribute `#attrName` (checks decl attrs and FnLit attrs only, never inside `{ ... }` bodies). */
@@ -2050,11 +2146,11 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
 
     if declHasAttr(m, d, "intrinsic") {
         if declHasAttr(m, d, "protected") {
-            if not isTrustedStdlibCaller(modPath) {
+            if not isTrustedStdlibCaller(sess, modPath) {
                 setError(mut sess, modPath, loc.line, loc.column, "#intrinsic #protected is restricted to trusted stdlib modules");
                 return TY_ERROR;
             }
-        } else if not isInternalModulePath(modPath) {
+        } else if not isInternalModulePath(sess, modPath) {
             setError(mut sess, modPath, loc.line, loc.column, "#intrinsic is restricted to lib/internal/* modules");
             return TY_ERROR;
         }
@@ -2172,11 +2268,11 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             if fieldHasAttr(m, fld, "intrinsic") {
                 fLoc := tokLoc(m, fld.tokenId);
                 if fieldHasAttr(m, fld, "protected") {
-                    if not isTrustedStdlibCaller(modPath) {
+                    if not isTrustedStdlibCaller(sess, modPath) {
                         setError(mut sess, modPath, fLoc.line, fLoc.column, "#intrinsic #protected is restricted to trusted stdlib modules");
                         return TY_ERROR;
                     }
-                } else if not isInternalModulePath(modPath) {
+                } else if not isInternalModulePath(sess, modPath) {
                     setError(mut sess, modPath, fLoc.line, fLoc.column, "#intrinsic is restricted to lib/internal/* modules");
                     return TY_ERROR;
                 }
@@ -2376,7 +2472,7 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             setError(mut sess, modPath, loc.line, loc.column, "cannot find imported module \"" + d.specifier + "\"");
             return TY_ERROR;
         }
-        if isInternalModulePath(impRes.modPath) and not isTrustedStdlibCaller(modPath) {
+        if isInternalModulePath(sess, impRes.modPath) and not isTrustedStdlibCaller(sess, modPath) {
             setError(mut sess, modPath, loc.line, loc.column, "internal/* #intrinsic modules may only be imported by lib/type/* or lib/core/*");
             return TY_ERROR;
         }
@@ -2392,7 +2488,7 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             setError(mut sess, modPath, loc.line, loc.column, "cannot find imported module \"" + d.specifier + "\"");
             return TY_ERROR;
         }
-        if isInternalModulePath(impRes.modPath) and not isTrustedStdlibCaller(modPath) {
+        if isInternalModulePath(sess, impRes.modPath) and not isTrustedStdlibCaller(sess, modPath) {
             setError(mut sess, modPath, loc.line, loc.column, "internal/* #intrinsic modules may only be imported by lib/type/* or lib/core/*");
             return TY_ERROR;
         }
@@ -4438,6 +4534,20 @@ pub checkProject := fn(sess: mut CheckSession, entryPath: String, mode: CheckMod
         loop entryAst.topDecls as dId {
             _ty := ensureDeclResolved(mut sess, normEntry, dId, true);
             if sess.hasError { break; }
+        }
+        if not sess.hasError and sess.projectRoot =!= "" {
+            loop depRes.depHashes.keys() as depMod {
+                if depMod == normEntry or not hasModule(sess, depMod) { continue; }
+                if not isExternalStdlibPath(sess, depMod) and isPathUnderRoot(depMod, sess.projectRoot) {
+                    mut sess.activeModules.add(depMod);
+                    depAst := getModule(sess, depMod);
+                    loop depAst.topDecls as ddId {
+                        _dty := ensureDeclResolved(mut sess, depMod, ddId, true);
+                        if sess.hasError { break; }
+                    }
+                    if sess.hasError { break; }
+                }
+            }
         }
     } else {
         /* DemandOnly: evaluate executable top-level statements + `main` / `#export` entrypoints only */

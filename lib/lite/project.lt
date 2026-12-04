@@ -1,4 +1,4 @@
-/* Canonical Lite Workspace & Project schema, config loaders (`lite.lt` via sandboxed LiteVM and `lite.json` via `data/serializable`), upward discovery, and single-file fallback. */
+/* Canonical Lite Workspace & Project schema, config loaders (`lite.lt` via sandboxed LiteVM and `lite.json` via `data/serializable.DataDoc`), upward discovery, and single-file fallback. */
 
 fs := import "core/file";
 path := import "core/path";
@@ -10,13 +10,11 @@ parser := import "./compiler/parser";
 check := import "./compiler/check";
 lower := import "./compiler/lower";
 litevm := import "./compiler/lvm";
-{ Unit } := import "type/unit";
 { Bool } := import "type/bool";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
 { Map } := import "type/map";
-{ Error } := import "type/error";
 
 /** Gas cap for deterministic `lite.lt` manifest evaluation in LiteVM. */
 pub MANIFEST_EVAL_GAS: Int = 500000;
@@ -241,405 +239,361 @@ parseStdlibMode := fn(raw: String): StdlibMode {
     .Default
 };
 
-/* --- Format-agnostic Encoder / Decoder serialization --- */
+/* --- Format-agnostic DataDoc encoding & decoding (shared by JSON, lite.lt, and Stage W5 TOML/YAML/XML) --- */
 
-encodePreloadWith := fn<E: Type<ser.Encoder>>(p: PreloadConfig, out: mut E): Unit {
-    mut out.beginObject();
-    mut out.writeFieldName("mode");
-    mut out.writeString(p.mode.name.toLowerAscii());
+encodePreloadToDoc := fn(doc: mut ser.DataDoc, p: PreloadConfig): Int {
+    mut ks: List<String> = ["mode"];
+    mut vs: List<Int> = [ser.docPushString(mut doc, p.mode.name.toLowerAscii())];
     if p.path =!= "" {
-        mut out.writeFieldName("path");
-        mut out.writeString(p.path);
+        mut ks.pushBack("path");
+        mut vs.pushBack(ser.docPushString(mut doc, p.path));
     }
-    mut out.endObject();
+    ser.docPushObject(mut doc, ks, vs)
 };
 
-encodeStdlibWith := fn<E: Type<ser.Encoder>>(s: StdlibConfig, out: mut E): Unit {
-    mut out.beginObject();
-    mut out.writeFieldName("mode");
-    mut out.writeString(s.mode.name.toLowerAscii());
+encodeStdlibToDoc := fn(doc: mut ser.DataDoc, s: StdlibConfig): Int {
+    mut ks: List<String> = ["mode"];
+    mut vs: List<Int> = [ser.docPushString(mut doc, s.mode.name.toLowerAscii())];
     if s.path =!= "" {
-        mut out.writeFieldName("path");
-        mut out.writeString(s.path);
+        mut ks.pushBack("path");
+        mut vs.pushBack(ser.docPushString(mut doc, s.path));
     }
-    mut out.endObject();
+    ser.docPushObject(mut doc, ks, vs)
 };
 
-encodeTasksWith := fn<E: Type<ser.Encoder>>(tasks: List<TaskConfig>, out: mut E): Unit {
-    mut out.beginArray();
+encodeTasksToDoc := fn(doc: mut ser.DataDoc, tasks: List<TaskConfig>): Int {
+    mut items: List<Int> = [];
     loop tasks as t {
-        mut out.beginObject();
-        mut out.writeFieldName("name");
-        mut out.writeString(t.name);
-        if t.command =!= "" {
-            mut out.writeFieldName("command");
-            mut out.writeString(t.command);
-        }
-        if t.entry =!= "" {
-            mut out.writeFieldName("entry");
-            mut out.writeString(t.entry);
-        }
-        if t.description =!= "" {
-            mut out.writeFieldName("description");
-            mut out.writeString(t.description);
-        }
-        mut out.endObject();
+        mut ks: List<String> = ["name"];
+        mut vs: List<Int> = [ser.docPushString(mut doc, t.name)];
+        if t.command =!= "" { mut ks.pushBack("command"); mut vs.pushBack(ser.docPushString(mut doc, t.command)); }
+        if t.entry =!= "" { mut ks.pushBack("entry"); mut vs.pushBack(ser.docPushString(mut doc, t.entry)); }
+        if t.description =!= "" { mut ks.pushBack("description"); mut vs.pushBack(ser.docPushString(mut doc, t.description)); }
+        mut items.pushBack(ser.docPushObject(mut doc, ks, vs));
     }
-    mut out.endArray();
+    ser.docPushArray(mut doc, items)
 };
 
-decodePreloadFrom := fn<D: Type<ser.Decoder>>(inp: mut D, fieldName: String): PreloadConfig ! Error {
-    var p := preloadDefault();
-    if not inp.hasField(fieldName) { return p; }
-    /* Support shorthand string (`"none"` / `"default"` / `"./$preload.lt"`) or nested object `{ mode, path }`. */
-    strTry := mut inp.readFieldString(fieldName);
-    if strTry.isOk() {
-        raw := strTry.unwrapOr("");
-        low := raw.trim().toLowerAscii();
+/** Encodes `cfg` into a format-agnostic `DataDoc` object node and returns its node ID. */
+pub encodeProjectToDoc := fn(doc: mut ser.DataDoc, cfg: ProjectConfig): Int {
+    mut ks: List<String> = ["name", "version", "kind", "entry", "srcDir"];
+    mut vs: List<Int> = [
+        ser.docPushString(mut doc, cfg.name),
+        ser.docPushString(mut doc, cfg.version),
+        ser.docPushString(mut doc, cfg.kind.name.toLowerAscii()),
+        ser.docPushString(mut doc, cfg.entry),
+        ser.docPushString(mut doc, cfg.srcDir)
+    ];
+    if cfg.toolchain =!= "" {
+        mut ks.pushBack("toolchain");
+        mut vs.pushBack(ser.docPushString(mut doc, cfg.toolchain));
+    }
+    mut ks.pushBack("preload");
+    mut vs.pushBack(encodePreloadToDoc(mut doc, cfg.preload));
+    mut ks.pushBack("stdlib");
+    mut vs.pushBack(encodeStdlibToDoc(mut doc, cfg.stdlib));
+
+    tObj := ser.docPushObject(mut doc, ["platform", "optLevel", "outDir"], [
+        ser.docPushString(mut doc, cfg.target.platform),
+        ser.docPushString(mut doc, cfg.target.optLevel),
+        ser.docPushString(mut doc, cfg.target.outDir)
+    ]);
+    mut ks.pushBack("target");
+    mut vs.pushBack(tObj);
+
+    mut profItems: List<Int> = [];
+    loop cfg.profiles as pr {
+        mut profItems.pushBack(ser.docPushObject(mut doc, ["name", "optLevel", "sanitize", "emitFormat"], [
+            ser.docPushString(mut doc, pr.name),
+            ser.docPushString(mut doc, pr.optLevel),
+            ser.docPushBool(mut doc, pr.sanitize),
+            ser.docPushString(mut doc, pr.emitFormat)
+        ]));
+    }
+    mut ks.pushBack("profiles");
+    mut vs.pushBack(ser.docPushArray(mut doc, profItems));
+
+    mut depItems: List<Int> = [];
+    loop cfg.dependencies as dep {
+        mut dks: List<String> = ["name"];
+        mut dvs: List<Int> = [ser.docPushString(mut doc, dep.name)];
+        if dep.path =!= "" { mut dks.pushBack("path"); mut dvs.pushBack(ser.docPushString(mut doc, dep.path)); }
+        if dep.version =!= "" { mut dks.pushBack("version"); mut dvs.pushBack(ser.docPushString(mut doc, dep.version)); }
+        mut depItems.pushBack(ser.docPushObject(mut doc, dks, dvs));
+    }
+    mut ks.pushBack("dependencies");
+    mut vs.pushBack(ser.docPushArray(mut doc, depItems));
+
+    testObj := ser.docPushObject(mut doc, ["dir", "pattern", "timeoutMs"], [
+        ser.docPushString(mut doc, cfg.test.dir),
+        ser.docPushString(mut doc, cfg.test.pattern),
+        ser.docPushInt(mut doc, cfg.test.timeoutMs)
+    ]);
+    mut ks.pushBack("test");
+    mut vs.pushBack(testObj);
+
+    fmtObj := ser.docPushObject(mut doc, ["indentWidth", "lineWidth"], [
+        ser.docPushInt(mut doc, cfg.format.indentWidth),
+        ser.docPushInt(mut doc, cfg.format.lineWidth)
+    ]);
+    mut ks.pushBack("format");
+    mut vs.pushBack(fmtObj);
+
+    mut ks.pushBack("tasks");
+    mut vs.pushBack(encodeTasksToDoc(mut doc, cfg.tasks));
+    ser.docPushObject(mut doc, ks, vs)
+};
+
+/** Encodes `cfg` into a format-agnostic `DataDoc` object node and returns its node ID. */
+pub encodeWorkspaceToDoc := fn(doc: mut ser.DataDoc, cfg: WorkspaceConfig): Int {
+    mut ks: List<String> = ["name"];
+    mut vs: List<Int> = [ser.docPushString(mut doc, cfg.name)];
+    if cfg.toolchain =!= "" {
+        mut ks.pushBack("toolchain");
+        mut vs.pushBack(ser.docPushString(mut doc, cfg.toolchain));
+    }
+    mut ks.pushBack("preload");
+    mut vs.pushBack(encodePreloadToDoc(mut doc, cfg.preload));
+    mut ks.pushBack("stdlib");
+    mut vs.pushBack(encodeStdlibToDoc(mut doc, cfg.stdlib));
+    mut memItems: List<Int> = [];
+    loop cfg.members as mem { mut memItems.pushBack(ser.docPushString(mut doc, mem)); }
+    mut ks.pushBack("members");
+    mut vs.pushBack(ser.docPushArray(mut doc, memItems));
+    mut ks.pushBack("tasks");
+    mut vs.pushBack(encodeTasksToDoc(mut doc, cfg.tasks));
+    ser.docPushObject(mut doc, ks, vs)
+};
+
+/** Encodes a `ProjectConfig` into compact JSON text. */
+pub encodeProjectJson := fn(cfg: ProjectConfig): String {
+    var mut doc := ser.newDataDoc();
+    doc.rootId = encodeProjectToDoc(mut doc, cfg);
+    ser.formatJsonDoc(doc)
+};
+
+/** Encodes a `WorkspaceConfig` into compact JSON text. */
+pub encodeWorkspaceJson := fn(cfg: WorkspaceConfig): String {
+    var mut doc := ser.newDataDoc();
+    doc.rootId = encodeWorkspaceToDoc(mut doc, cfg);
+    ser.formatJsonDoc(doc)
+};
+
+decodePreloadFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String): PreloadConfig {
+    fid := ser.docField(doc, objId, fieldName);
+    if fid < 0 or fid >= doc.nodes.length() { return preloadDefault(); }
+    nd := doc.nodes[fid];
+    if nd.kind == .String {
+        low := nd.strVal.trim().toLowerAscii();
         if low == "" or low == "default" { return preloadDefault(); }
         if low == "none" { return preloadNone(); }
-        return preloadPath(raw);
+        return preloadPath(nd.strVal);
     }
-    _e := mut inp.enterObjectField(fieldName)!;
-    if inp.hasField("mode") {
-        p.mode = parsePreloadMode(mut inp.readFieldString("mode")!);
-    }
-    if inp.hasField("path") {
-        p.path = mut inp.readFieldString("path")!;
+    if nd.kind == .Object {
+        var p := preloadDefault();
+        mRaw := ser.docFieldStringOr(doc, fid, "mode", "");
+        if mRaw =!= "" { p.mode = parsePreloadMode(mRaw); }
+        p.path = ser.docFieldStringOr(doc, fid, "path", "");
         if p.path =!= "" and p.mode == .Default { p.mode = .Path; }
+        return p;
     }
-    mut inp.leaveScope();
-    p
+    preloadDefault()
 };
 
-decodeStdlibFrom := fn<D: Type<ser.Decoder>>(inp: mut D, fieldName: String): StdlibConfig ! Error {
-    var s := stdlibDefault();
-    if not inp.hasField(fieldName) { return s; }
-    strTry := mut inp.readFieldString(fieldName);
-    if strTry.isOk() {
-        raw := strTry.unwrapOr("");
-        low := raw.trim().toLowerAscii();
+decodeStdlibFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String): StdlibConfig {
+    fid := ser.docField(doc, objId, fieldName);
+    if fid < 0 or fid >= doc.nodes.length() { return stdlibDefault(); }
+    nd := doc.nodes[fid];
+    if nd.kind == .String {
+        low := nd.strVal.trim().toLowerAscii();
         if low == "" or low == "default" { return stdlibDefault(); }
-        return stdlibPath(raw);
+        return stdlibPath(nd.strVal);
     }
-    _e := mut inp.enterObjectField(fieldName)!;
-    if inp.hasField("mode") {
-        s.mode = parseStdlibMode(mut inp.readFieldString("mode")!);
-    }
-    if inp.hasField("path") {
-        s.path = mut inp.readFieldString("path")!;
+    if nd.kind == .Object {
+        var s := stdlibDefault();
+        mRaw := ser.docFieldStringOr(doc, fid, "mode", "");
+        if mRaw =!= "" { s.mode = parseStdlibMode(mRaw); }
+        s.path = ser.docFieldStringOr(doc, fid, "path", "");
         if s.path =!= "" and s.mode == .Default { s.mode = .Path; }
+        return s;
     }
-    mut inp.leaveScope();
-    s
+    stdlibDefault()
 };
 
-decodeTasksFrom := fn<D: Type<ser.Decoder>>(inp: mut D, fieldName: String): List<TaskConfig> ! Error {
+decodeTasksFromDoc := fn(doc: ser.DataDoc, objId: Int, fieldName: String): List<TaskConfig> {
     mut out: List<TaskConfig> = [];
-    if not inp.hasField(fieldName) { return out; }
-    n := inp.readFieldArrayLen(fieldName)!;
+    fid := ser.docField(doc, objId, fieldName);
+    if fid < 0 or fid >= doc.nodes.length() or doc.nodes[fid].kind =!= .Array { return out; }
+    arr := doc.nodes[fid];
     var i := 0;
-    loop i < n {
-        _ok := mut inp.enterFieldArrayItem(fieldName, i)!;
-        var nm := "";
-        var cmd := "";
-        var ent := "";
-        var desc := "";
-        if inp.hasField("name") { nm = mut inp.readFieldString("name")!; }
-        if inp.hasField("command") { cmd = mut inp.readFieldString("command")!; }
-        if inp.hasField("entry") { ent = mut inp.readFieldString("entry")!; }
-        if inp.hasField("description") { desc = mut inp.readFieldString("description")!; }
-        mut inp.leaveScope();
-        mut out.pushBack(TaskConfig { name = nm, command = cmd, entry = ent, description = desc });
+    loop i < arr.childCount {
+        cid := doc.childIds[arr.childStart + i];
+        if cid >= 0 and cid < doc.nodes.length() and doc.nodes[cid].kind == .Object {
+            mut out.pushBack(TaskConfig {
+                name = ser.docFieldStringOr(doc, cid, "name", ""),
+                command = ser.docFieldStringOr(doc, cid, "command", ""),
+                entry = ser.docFieldStringOr(doc, cid, "entry", ""),
+                description = ser.docFieldStringOr(doc, cid, "description", "")
+            });
+        }
         i += 1;
     }
     out
 };
 
-pub impl ProjectConfig as ser.Serializable {
-    encode := fn<E: Type<ser.Encoder>>(self: Self, out: mut E): Unit {
-        mut out.beginObject();
-        mut out.writeFieldName("name");
-        mut out.writeString(self.name);
-        mut out.writeFieldName("version");
-        mut out.writeString(self.version);
-        mut out.writeFieldName("kind");
-        mut out.writeString(self.kind.name.toLowerAscii());
-        mut out.writeFieldName("entry");
-        mut out.writeString(self.entry);
-        mut out.writeFieldName("srcDir");
-        mut out.writeString(self.srcDir);
-        if self.toolchain =!= "" {
-            mut out.writeFieldName("toolchain");
-            mut out.writeString(self.toolchain);
-        }
-        mut out.writeFieldName("preload");
-        encodePreloadWith(self.preload, mut out);
-        mut out.writeFieldName("stdlib");
-        encodeStdlibWith(self.stdlib, mut out);
-        mut out.writeFieldName("target");
-        mut out.beginObject();
-        mut out.writeFieldName("platform");
-        mut out.writeString(self.target.platform);
-        mut out.writeFieldName("optLevel");
-        mut out.writeString(self.target.optLevel);
-        mut out.writeFieldName("outDir");
-        mut out.writeString(self.target.outDir);
-        mut out.endObject();
-        mut out.writeFieldName("profiles");
-        mut out.beginArray();
-        loop self.profiles as pr {
-            mut out.beginObject();
-            mut out.writeFieldName("name");
-            mut out.writeString(pr.name);
-            mut out.writeFieldName("optLevel");
-            mut out.writeString(pr.optLevel);
-            mut out.writeFieldName("sanitize");
-            mut out.writeBool(pr.sanitize);
-            mut out.writeFieldName("emitFormat");
-            mut out.writeString(pr.emitFormat);
-            mut out.endObject();
-        }
-        mut out.endArray();
-        mut out.writeFieldName("dependencies");
-        mut out.beginArray();
-        loop self.dependencies as dep {
-            mut out.beginObject();
-            mut out.writeFieldName("name");
-            mut out.writeString(dep.name);
-            if dep.path =!= "" {
-                mut out.writeFieldName("path");
-                mut out.writeString(dep.path);
-            }
-            if dep.version =!= "" {
-                mut out.writeFieldName("version");
-                mut out.writeString(dep.version);
-            }
-            mut out.endObject();
-        }
-        mut out.endArray();
-        mut out.writeFieldName("test");
-        mut out.beginObject();
-        mut out.writeFieldName("dir");
-        mut out.writeString(self.test.dir);
-        mut out.writeFieldName("pattern");
-        mut out.writeString(self.test.pattern);
-        mut out.writeFieldName("timeoutMs");
-        mut out.writeInt(self.test.timeoutMs);
-        mut out.endObject();
-        mut out.writeFieldName("format");
-        mut out.beginObject();
-        mut out.writeFieldName("indentWidth");
-        mut out.writeInt(self.format.indentWidth);
-        mut out.writeFieldName("lineWidth");
-        mut out.writeInt(self.format.lineWidth);
-        mut out.endObject();
-        mut out.writeFieldName("tasks");
-        encodeTasksWith(self.tasks, mut out);
-        mut out.endObject();
-    };
-};
+/** Decodes a `ProjectConfig` from object node `objId` inside `doc`. */
+pub decodeProjectFromDoc := fn(doc: ser.DataDoc, objId: Int): ProjectConfig {
+    var mut cfg := defaultProjectConfig();
+    cfg.name = ser.docFieldStringOr(doc, objId, "name", cfg.name);
+    cfg.version = ser.docFieldStringOr(doc, objId, "version", cfg.version);
+    kRaw := ser.docFieldStringOr(doc, objId, "kind", "");
+    if kRaw =!= "" { cfg.kind = parseProjectKind(kRaw); }
+    cfg.entry = ser.docFieldStringOr(doc, objId, "entry", cfg.entry);
+    cfg.srcDir = ser.docFieldStringOr(doc, objId, "srcDir", cfg.srcDir);
+    cfg.toolchain = ser.docFieldStringOr(doc, objId, "toolchain", cfg.toolchain);
+    cfg.preload = decodePreloadFromDoc(doc, objId, "preload");
+    cfg.stdlib = decodeStdlibFromDoc(doc, objId, "stdlib");
 
-pub impl ProjectConfig as ser.Deserializable {
-    decode := fn<D: Type<ser.Decoder>>(inp: mut D): Self ! Error {
-        var mut cfg := defaultProjectConfig();
-        if inp.hasField("name") { cfg.name = mut inp.readFieldString("name")!; }
-        if inp.hasField("version") { cfg.version = mut inp.readFieldString("version")!; }
-        if inp.hasField("kind") { cfg.kind = parseProjectKind(mut inp.readFieldString("kind")!); }
-        if inp.hasField("entry") { cfg.entry = mut inp.readFieldString("entry")!; }
-        if inp.hasField("srcDir") { cfg.srcDir = mut inp.readFieldString("srcDir")!; }
-        if inp.hasField("toolchain") { cfg.toolchain = mut inp.readFieldString("toolchain")!; }
-        cfg.preload = decodePreloadFrom(mut inp, "preload")!;
-        cfg.stdlib = decodeStdlibFrom(mut inp, "stdlib")!;
-        if inp.hasField("target") {
-            _t := mut inp.enterObjectField("target")!;
-            if inp.hasField("platform") { cfg.target.platform = mut inp.readFieldString("platform")!; }
-            if inp.hasField("optLevel") { cfg.target.optLevel = mut inp.readFieldString("optLevel")!; }
-            if inp.hasField("outDir") { cfg.target.outDir = mut inp.readFieldString("outDir")!; }
-            mut inp.leaveScope();
-        }
-        if inp.hasField("profiles") {
-            pn := inp.readFieldArrayLen("profiles")!;
-            var pi := 0;
-            loop pi < pn {
-                _ok := mut inp.enterFieldArrayItem("profiles", pi)!;
-                var pNm := "";
-                var pOpt := "O1";
-                var pSan := false;
-                var pFmt := "auto";
-                if inp.hasField("name") { pNm = mut inp.readFieldString("name")!; }
-                if inp.hasField("optLevel") { pOpt = mut inp.readFieldString("optLevel")!; }
-                if inp.hasField("sanitize") { pSan = mut inp.readFieldBool("sanitize")!; }
-                if inp.hasField("emitFormat") { pFmt = mut inp.readFieldString("emitFormat")!; }
-                mut inp.leaveScope();
-                mut cfg.profiles.pushBack(BuildProfile { name = pNm, optLevel = pOpt, sanitize = pSan, emitFormat = pFmt });
-                pi += 1;
+    tId := ser.docField(doc, objId, "target");
+    if tId >= 0 and tId < doc.nodes.length() and doc.nodes[tId].kind == .Object {
+        cfg.target.platform = ser.docFieldStringOr(doc, tId, "platform", cfg.target.platform);
+        cfg.target.optLevel = ser.docFieldStringOr(doc, tId, "optLevel", cfg.target.optLevel);
+        cfg.target.outDir = ser.docFieldStringOr(doc, tId, "outDir", cfg.target.outDir);
+    }
+
+    pId := ser.docField(doc, objId, "profiles");
+    if pId >= 0 and pId < doc.nodes.length() and doc.nodes[pId].kind == .Array {
+        pArr := doc.nodes[pId];
+        var pi := 0;
+        loop pi < pArr.childCount {
+            cid := doc.childIds[pArr.childStart + pi];
+            if cid >= 0 and cid < doc.nodes.length() and doc.nodes[cid].kind == .Object {
+                mut cfg.profiles.pushBack(BuildProfile {
+                    name = ser.docFieldStringOr(doc, cid, "name", ""),
+                    optLevel = ser.docFieldStringOr(doc, cid, "optLevel", "O1"),
+                    sanitize = ser.docFieldBoolOr(doc, cid, "sanitize", false),
+                    emitFormat = ser.docFieldStringOr(doc, cid, "emitFormat", "auto")
+                });
             }
+            pi += 1;
         }
-        if inp.hasField("dependencies") {
-            arrTry := inp.readFieldArrayLen("dependencies");
-            if arrTry.isOk() {
-                dn := arrTry.unwrapOr(0);
-                var di := 0;
-                loop di < dn {
-                    _ok := mut inp.enterFieldArrayItem("dependencies", di)!;
-                    var dNm := "";
-                    var dPath := "";
-                    var dVer := "";
-                    if inp.hasField("name") { dNm = mut inp.readFieldString("name")!; }
-                    if inp.hasField("path") { dPath = mut inp.readFieldString("path")!; }
-                    if inp.hasField("version") { dVer = mut inp.readFieldString("version")!; }
-                    mut inp.leaveScope();
-                    mut cfg.dependencies.pushBack(DependencySpec { name = dNm, path = dPath, version = dVer });
-                    di += 1;
+    }
+
+    dId := ser.docField(doc, objId, "dependencies");
+    if dId >= 0 and dId < doc.nodes.length() {
+        dNd := doc.nodes[dId];
+        if dNd.kind == .Array {
+            var di := 0;
+            loop di < dNd.childCount {
+                cid := doc.childIds[dNd.childStart + di];
+                if cid >= 0 and cid < doc.nodes.length() and doc.nodes[cid].kind == .Object {
+                    mut cfg.dependencies.pushBack(DependencySpec {
+                        name = ser.docFieldStringOr(doc, cid, "name", ""),
+                        path = ser.docFieldStringOr(doc, cid, "path", ""),
+                        version = ser.docFieldStringOr(doc, cid, "version", "")
+                    });
                 }
-            } else {
-                keys := inp.readFieldKeys("dependencies")!;
-                _e := mut inp.enterObjectField("dependencies")!;
-                loop keys as dk {
-                    sTry := mut inp.readFieldString(dk);
-                    if sTry.isOk() {
-                        mut cfg.dependencies.pushBack(DependencySpec { name = dk, path = sTry.unwrapOr(""), version = "" });
-                    } else {
-                        _ed := mut inp.enterObjectField(dk)!;
-                        var dPath := "";
-                        var dVer := "";
-                        if inp.hasField("path") { dPath = mut inp.readFieldString("path")!; }
-                        if inp.hasField("version") { dVer = mut inp.readFieldString("version")!; }
-                        mut inp.leaveScope();
-                        mut cfg.dependencies.pushBack(DependencySpec { name = dk, path = dPath, version = dVer });
+                di += 1;
+            }
+        } else if dNd.kind == .Object {
+            var di := 0;
+            loop di < dNd.childCount {
+                dk := doc.keyPool[dNd.keyStart + di];
+                cid := doc.childIds[dNd.childStart + di];
+                if cid >= 0 and cid < doc.nodes.length() {
+                    if doc.nodes[cid].kind == .String {
+                        mut cfg.dependencies.pushBack(DependencySpec { name = dk, path = doc.nodes[cid].strVal, version = "" });
+                    } else if doc.nodes[cid].kind == .Object {
+                        mut cfg.dependencies.pushBack(DependencySpec {
+                            name = dk,
+                            path = ser.docFieldStringOr(doc, cid, "path", ""),
+                            version = ser.docFieldStringOr(doc, cid, "version", "")
+                        });
                     }
                 }
-                mut inp.leaveScope();
+                di += 1;
             }
         }
-        if inp.hasField("test") {
-            _te := mut inp.enterObjectField("test")!;
-            if inp.hasField("dir") { cfg.test.dir = mut inp.readFieldString("dir")!; }
-            if inp.hasField("pattern") { cfg.test.pattern = mut inp.readFieldString("pattern")!; }
-            if inp.hasField("timeoutMs") { cfg.test.timeoutMs = mut inp.readFieldInt("timeoutMs")!; }
-            mut inp.leaveScope();
-        }
-        if inp.hasField("format") {
-            _fe := mut inp.enterObjectField("format")!;
-            if inp.hasField("indentWidth") { cfg.format.indentWidth = mut inp.readFieldInt("indentWidth")!; }
-            if inp.hasField("lineWidth") { cfg.format.lineWidth = mut inp.readFieldInt("lineWidth")!; }
-            mut inp.leaveScope();
-        }
-        cfg.tasks = decodeTasksFrom(mut inp, "tasks")!;
-        cfg
-    };
+    }
+
+    teId := ser.docField(doc, objId, "test");
+    if teId >= 0 and teId < doc.nodes.length() and doc.nodes[teId].kind == .Object {
+        cfg.test.dir = ser.docFieldStringOr(doc, teId, "dir", cfg.test.dir);
+        cfg.test.pattern = ser.docFieldStringOr(doc, teId, "pattern", cfg.test.pattern);
+        cfg.test.timeoutMs = ser.docFieldIntOr(doc, teId, "timeoutMs", cfg.test.timeoutMs);
+    }
+
+    feId := ser.docField(doc, objId, "format");
+    if feId >= 0 and feId < doc.nodes.length() and doc.nodes[feId].kind == .Object {
+        cfg.format.indentWidth = ser.docFieldIntOr(doc, feId, "indentWidth", cfg.format.indentWidth);
+        cfg.format.lineWidth = ser.docFieldIntOr(doc, feId, "lineWidth", cfg.format.lineWidth);
+    }
+
+    cfg.tasks = decodeTasksFromDoc(doc, objId, "tasks");
+    cfg
 };
 
-pub impl WorkspaceConfig as ser.Serializable {
-    encode := fn<E: Type<ser.Encoder>>(self: Self, out: mut E): Unit {
-        mut out.beginObject();
-        mut out.writeFieldName("name");
-        mut out.writeString(self.name);
-        if self.toolchain =!= "" {
-            mut out.writeFieldName("toolchain");
-            mut out.writeString(self.toolchain);
-        }
-        mut out.writeFieldName("preload");
-        encodePreloadWith(self.preload, mut out);
-        mut out.writeFieldName("stdlib");
-        encodeStdlibWith(self.stdlib, mut out);
-        mut out.writeFieldName("members");
-        mut out.beginArray();
-        loop self.members as mem {
-            mut out.writeString(mem);
-        }
-        mut out.endArray();
-        mut out.writeFieldName("tasks");
-        encodeTasksWith(self.tasks, mut out);
-        mut out.endObject();
-    };
+/** Decodes a `WorkspaceConfig` from object node `objId` inside `doc`. */
+pub decodeWorkspaceFromDoc := fn(doc: ser.DataDoc, objId: Int): WorkspaceConfig {
+    var mut cfg := defaultWorkspaceConfig();
+    cfg.name = ser.docFieldStringOr(doc, objId, "name", cfg.name);
+    cfg.toolchain = ser.docFieldStringOr(doc, objId, "toolchain", cfg.toolchain);
+    cfg.preload = decodePreloadFromDoc(doc, objId, "preload");
+    cfg.stdlib = decodeStdlibFromDoc(doc, objId, "stdlib");
+    cfg.members = ser.docFieldStringList(doc, objId, "members");
+    cfg.tasks = decodeTasksFromDoc(doc, objId, "tasks");
+    cfg
 };
 
-pub impl WorkspaceConfig as ser.Deserializable {
-    decode := fn<D: Type<ser.Decoder>>(inp: mut D): Self ! Error {
-        var mut cfg := defaultWorkspaceConfig();
-        if inp.hasField("name") { cfg.name = mut inp.readFieldString("name")!; }
-        if inp.hasField("toolchain") { cfg.toolchain = mut inp.readFieldString("toolchain")!; }
-        cfg.preload = decodePreloadFrom(mut inp, "preload")!;
-        cfg.stdlib = decodeStdlibFrom(mut inp, "stdlib")!;
-        if inp.hasField("members") {
-            cfg.members = mut inp.readFieldStringList("members")!;
-        }
-        cfg.tasks = decodeTasksFrom(mut inp, "tasks")!;
-        cfg
-    };
-};
-
-/** Encodes a `ProjectConfig` into JSON text via `JsonEncoder`. */
-pub encodeProjectJson := fn(cfg: ProjectConfig): String {
-    mut enc := ser.JsonEncoder.create();
-    cfg.encode(mut enc);
-    enc.finish()
-};
-
-/** Encodes a `WorkspaceConfig` into JSON text via `JsonEncoder`. */
-pub encodeWorkspaceJson := fn(cfg: WorkspaceConfig): String {
-    mut enc := ser.JsonEncoder.create();
-    cfg.encode(mut enc);
-    enc.finish()
-};
-
-/** Decodes a `ManifestLoadResult` from any `Decoder` positioned at the root object. */
-pub decodeManifestFrom := fn<D: Type<ser.Decoder>>(inp: mut D, rootDir: String, manifestPath: String): ManifestLoadResult {
-    var hasWs := false;
+/** Decodes a `ManifestLoadResult` from any format-agnostic `DataDoc` root object. */
+pub decodeManifestFromDoc := fn(doc: ser.DataDoc, rootDir: String, manifestPath: String): ManifestLoadResult {
     var mut ws := defaultWorkspaceConfig();
-    var hasProj := false;
     var mut proj := defaultProjectConfig();
+    if not doc.ok or doc.rootId < 0 or doc.rootId >= doc.nodes.length() or doc.nodes[doc.rootId].kind =!= .Object {
+        return ManifestLoadResult {
+            ok = false, error = manifestPath + ": manifest root must be an object (" + doc.error + ")", manifestPath = manifestPath,
+            hasWorkspace = false, workspace = ws, hasProject = false, project = proj
+        };
+    }
 
-    if inp.hasField("workspace") {
-        ent := mut inp.enterObjectField("workspace");
-        if ent.isErr() {
-            return ManifestLoadResult { ok = false, error = manifestPath + ": invalid workspace object", manifestPath = manifestPath, hasWorkspace = false, workspace = ws, hasProject = false, project = proj };
+    var hasWs := false;
+    var hasProj := false;
+    wsId := ser.docField(doc, doc.rootId, "workspace");
+    if wsId >= 0 {
+        if doc.nodes[wsId].kind =!= .Object {
+            return ManifestLoadResult {
+                ok = false, error = manifestPath + ": workspace section must be an object", manifestPath = manifestPath,
+                hasWorkspace = false, workspace = ws, hasProject = false, project = proj
+            };
         }
-        wsRes := WorkspaceConfig.decode(mut inp);
-        mut inp.leaveScope();
-        if wsRes.isErr() {
-            return ManifestLoadResult { ok = false, error = manifestPath + ": failed to decode workspace section", manifestPath = manifestPath, hasWorkspace = false, workspace = ws, hasProject = false, project = proj };
-        }
-        ws = wsRes.unwrapOr(defaultWorkspaceConfig());
+        ws = decodeWorkspaceFromDoc(doc, wsId);
         ws.rootDir = rootDir;
         ws.manifestPath = manifestPath;
         hasWs = true;
     }
 
-    if inp.hasField("project") {
-        entP := mut inp.enterObjectField("project");
-        if entP.isErr() {
-            return ManifestLoadResult { ok = false, error = manifestPath + ": invalid project object", manifestPath = manifestPath, hasWorkspace = hasWs, workspace = ws, hasProject = false, project = proj };
+    pId := ser.docField(doc, doc.rootId, "project");
+    if pId >= 0 {
+        if doc.nodes[pId].kind =!= .Object {
+            return ManifestLoadResult {
+                ok = false, error = manifestPath + ": project section must be an object", manifestPath = manifestPath,
+                hasWorkspace = hasWs, workspace = ws, hasProject = false, project = proj
+            };
         }
-        pRes := ProjectConfig.decode(mut inp);
-        mut inp.leaveScope();
-        if pRes.isErr() {
-            return ManifestLoadResult { ok = false, error = manifestPath + ": failed to decode project section", manifestPath = manifestPath, hasWorkspace = hasWs, workspace = ws, hasProject = false, project = proj };
-        }
-        proj = pRes.unwrapOr(defaultProjectConfig());
+        proj = decodeProjectFromDoc(doc, pId);
         proj.rootDir = rootDir;
         proj.manifestPath = manifestPath;
         hasProj = true;
     }
 
     if not hasWs and not hasProj {
-        if inp.hasField("members") {
-            wsRes2 := WorkspaceConfig.decode(mut inp);
-            if wsRes2.isErr() {
-                return ManifestLoadResult { ok = false, error = manifestPath + ": failed to decode workspace manifest", manifestPath = manifestPath, hasWorkspace = false, workspace = ws, hasProject = false, project = proj };
-            }
-            ws = wsRes2.unwrapOr(defaultWorkspaceConfig());
+        if ser.docField(doc, doc.rootId, "members") >= 0 {
+            ws = decodeWorkspaceFromDoc(doc, doc.rootId);
             ws.rootDir = rootDir;
             ws.manifestPath = manifestPath;
             hasWs = true;
         } else {
-            pRes2 := ProjectConfig.decode(mut inp);
-            if pRes2.isErr() {
-                return ManifestLoadResult { ok = false, error = manifestPath + ": failed to decode project manifest", manifestPath = manifestPath, hasWorkspace = false, workspace = ws, hasProject = false, project = proj };
-            }
-            proj = pRes2.unwrapOr(defaultProjectConfig());
+            proj = decodeProjectFromDoc(doc, doc.rootId);
             proj.rootDir = rootDir;
             proj.manifestPath = manifestPath;
             hasProj = true;
@@ -659,16 +613,15 @@ pub decodeManifestFrom := fn<D: Type<ser.Decoder>>(inp: mut D, rootDir: String, 
 
 /** Loads a `lite.json` manifest from `source` text. */
 pub loadJsonManifestSource := fn(rootDir: String, manifestPath: String, source: String): ManifestLoadResult {
-    v := json.validate(source);
-    if not v.ok {
+    doc := ser.parseJsonDoc(source);
+    if not doc.ok {
         return ManifestLoadResult {
-            ok = false, error = manifestPath + ": invalid JSON: " + v.error, manifestPath = manifestPath,
+            ok = false, error = manifestPath + ": invalid JSON: " + doc.error, manifestPath = manifestPath,
             hasWorkspace = false, workspace = defaultWorkspaceConfig(),
             hasProject = false, project = defaultProjectConfig()
         };
     }
-    mut dec := ser.JsonDecoder.create(source);
-    decodeManifestFrom(mut dec, rootDir, manifestPath)
+    decodeManifestFromDoc(doc, rootDir, manifestPath)
 };
 
 /** Loads a native `lite.lt` manifest deterministically via gas-bounded LiteVM evaluation. */
@@ -698,27 +651,37 @@ pub loadLiteManifestFile := fn(tc: toolchain.ToolchainInfo, rootDir: String, man
             hasProject = false, project = defaultProjectConfig()
         };
     }
+    wsIsFn := if hasWsSym {
+        wd := mAst.decls[mAst.pubIndex["workspace"]];
+        wd.kind == .Fn or (wd.initExprId >= 0 and mAst.exprs[wd.initExprId].kind == .FnLit)
+    } else { false };
+    projIsFn := if hasProjSym {
+        pd := mAst.decls[mAst.pubIndex["project"]];
+        pd.kind == .Fn or (pd.initExprId >= 0 and mAst.exprs[pd.initExprId].kind == .FnLit)
+    } else { false };
 
-    var body :=
-        "io := import \"core/io\";\n" +
-        "proj := import \"lite/project\";\n" +
-        "cfg := import " + json.quoteString("./" + path.baseName(manifestPath)) + ";\n" +
-        "io.output(\"{\");\n";
+    var body := rd.text + "\n" +
+        "$__lm_io := import \"core/io\";\n" +
+        "$__lm_proj := import \"lite/project\";\n" +
+        "$__lm_io.output(\"{\");\n";
     if hasWsSym {
-        body = body + "io.output(\"\\\"workspace\\\":\");\nio.output(proj.encodeWorkspaceJson(cfg.workspace));\n";
+        wsExpr := if wsIsFn { "workspace()" } else { "workspace" };
+        body = body + "$__lm_io.output(\"\\\"workspace\\\":\");\n$__lm_io.output($__lm_proj.encodeWorkspaceJson(" + wsExpr + "));\n";
     }
     if hasWsSym and hasProjSym {
-        body = body + "io.output(\",\");\n";
+        body = body + "$__lm_io.output(\",\");\n";
     }
     if hasProjSym {
-        body = body + "io.output(\"\\\"project\\\":\");\nio.output(proj.encodeProjectJson(cfg.project));\n";
+        projExpr := if projIsFn { "project()" } else { "project" };
+        body = body + "$__lm_io.output(\"\\\"project\\\":\");\n$__lm_io.output($__lm_proj.encodeProjectJson(" + projExpr + "));\n";
     }
-    body = body + "io.output(\"}\");\n";
+    body = body + "$__lm_io.output(\"}\");\n";
 
-    var mut sess := check.newCheckSession(if tc.homeDir =!= "" { tc.homeDir } else { rootDir });
+    emptyManifestPkgs: Map<String, String> = [];
+    effStd := if tc.stdlibDir =!= "" { tc.stdlibDir } else { path.join(rootDir, "lib") };
+    var mut sess := check.newMultiRootCheckSession(rootDir, effStd, emptyManifestPkgs, tc.defaultPreloadPath);
     harnessPath := path.join(rootDir, "$__lite_manifest_eval.lts");
     check.setVirtualFile(mut sess, harnessPath, body);
-    check.setVirtualFile(mut sess, manifestPath, rd.text);
     lm := lower.lowerProject(mut sess, harnessPath, lower.native64Profile(), true);
     if not lm.ok {
         return ManifestLoadResult {

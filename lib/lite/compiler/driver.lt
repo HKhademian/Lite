@@ -19,6 +19,7 @@ proc := import "core/process";
 { Int } := import "type/int";
 { String } := import "type/string";
 { List } := import "type/list";
+{ Map } := import "type/map";
 
 writeTextOutput := fn(outFile: String, content: String): Unit {
     if outFile =!= "" {
@@ -52,40 +53,24 @@ wrapEvalSource := fn(exprOrStmts: String): String {
     }
 };
 
-hasRepoMarkers := fn(dir: String): Bool {
-    if dir == "" { return false; }
-    fs.kind(path.join(dir, "lib/type/int.lt")) == fs.FILE_KIND_FILE or
-    fs.kind(path.join(dir, "config/versions.json")) == fs.FILE_KIND_FILE
-};
-
-findProjectRootFromPath := fn(start: String): String {
-    if start == "" { return ""; }
-    var dir := if fs.kind(start) == fs.FILE_KIND_DIR { start } else { path.parentDir(start) };
-    var step := 0;
-    loop step < 12 and dir =!= "" {
-        if hasRepoMarkers(dir) { return dir; }
-        next := path.parentDir(dir);
-        if next == "" or next == dir { break; }
-        dir = next;
-        step += 1;
+parsePkgMapping := fn(spec: String): (ok: Bool, name: String, dir: String) {
+    eq := spec.indexOf("=", 0);
+    if eq <= 0 or eq + 1 >= spec.length() {
+        return (ok = false, name = "", dir = "");
     }
-    ""
+    (ok = true, name = spec.slice(0, eq).trim(), dir = spec.slice(eq + 1, spec.length()).trim())
 };
 
-findProjectRootFor := fn(startPath: String, fallbackDir: String): String {
-    r1 := findProjectRootFromPath(startPath);
-    if r1 =!= "" { return r1; }
-    r2 := findProjectRootFromPath(fallbackDir);
-    if r2 =!= "" { return r2; }
-    if fallbackDir =!= "" { fallbackDir } else { "." }
-};
-
-/** Parses CLI flags and compiles/emits `entryPath` via LMIR (`wasm`, `wat`, `c`, `h`, `lti`, `wit`, `pkg`, `lvm`) or executes in LVM. */
+/** Parses explicit CLI flags (or `LITE_*` env vars) and compiles/emits `entryPath` via LMIR (`wasm`, `wat`, `c`, `h`, `lti`, `wit`, `pkg`, `lvm`) or executes in LVM. */
 pub run := fn(rawArgs: List<String>): Unit {
     mut args := rawArgs;
     var emitMode := "wasm";
     var explicitEmit := false;
     var rootDir := "";
+    var projectDir := "";
+    var stdlibDir := "";
+    var preloadFile := "";
+    mut pkgRoots: Map<String, String> = [];
     var outFile := "";
     var depsOutFile := "";
     var nameOverride := "";
@@ -164,6 +149,48 @@ pub run := fn(rawArgs: List<String>): Unit {
             rootDir = mut args.popFront();
         } else if arg.startsWith("--root=") {
             rootDir = arg.slice(7, arg.length());
+        } else if arg == "--project" {
+            if args.length() == 0 {
+                io.errorLine("lite: missing path after --project");
+                io.exit(2);
+            }
+            projectDir = mut args.popFront();
+        } else if arg.startsWith("--project=") {
+            projectDir = arg.slice(10, arg.length());
+        } else if arg == "--stdlib" {
+            if args.length() == 0 {
+                io.errorLine("lite: missing path after --stdlib");
+                io.exit(2);
+            }
+            stdlibDir = mut args.popFront();
+        } else if arg.startsWith("--stdlib=") {
+            stdlibDir = arg.slice(9, arg.length());
+        } else if arg == "--preload" {
+            if args.length() == 0 {
+                io.errorLine("lite: missing path after --preload");
+                io.exit(2);
+            }
+            preloadFile = mut args.popFront();
+        } else if arg.startsWith("--preload=") {
+            preloadFile = arg.slice(10, arg.length());
+        } else if arg == "--pkg" {
+            if args.length() == 0 {
+                io.errorLine("lite: missing name=dir after --pkg");
+                io.exit(2);
+            }
+            pm := parsePkgMapping(mut args.popFront());
+            if not pm.ok {
+                io.errorLine("lite: invalid --pkg spec (expected name=dir)");
+                io.exit(2);
+            }
+            mut pkgRoots.set(pm.name, pm.dir);
+        } else if arg.startsWith("--pkg=") {
+            pm := parsePkgMapping(arg.slice(6, arg.length()));
+            if not pm.ok {
+                io.errorLine("lite: invalid --pkg spec (expected name=dir)");
+                io.exit(2);
+            }
+            mut pkgRoots.set(pm.name, pm.dir);
         } else if arg == "-o" or arg == "--out" {
             if args.length() == 0 {
                 io.errorLine("lite: missing path after " + arg);
@@ -184,7 +211,7 @@ pub run := fn(rawArgs: List<String>): Unit {
     }
 
     if entryArg == "" and not readStdin and evalExpr == "" {
-        io.errorLine("Usage: compiler.wasm [--emit wasm|wat|c|h|lti|wit|pkg|lvm] [--dump-tokens|--dump-ast|--dump-lmir|--validate-lmir] [--run-lvm [--lvm-fn FN] [--lvm-gas N]] [--eval EXPR] [--root DIR] [--deps-out FILE] [--name NAME] [-o FILE] file.lts");
+        io.errorLine("Usage: compiler.wasm [--emit wasm|wat|c|h|lti|wit|pkg|lvm] [--stdlib DIR] [--project DIR] [--pkg NAME=DIR]... [--preload FILE] [--dump-tokens|--dump-ast|--dump-lmir|--validate-lmir] [--run-lvm [--lvm-fn FN] [--lvm-gas N]] [--eval EXPR] [--deps-out FILE] [--name NAME] [-o FILE] file.lts");
         io.exit(2);
     }
 
@@ -204,11 +231,40 @@ pub run := fn(rawArgs: List<String>): Unit {
     } else {
         path.join(cwd, rawEntry)
     };
-    effRoot := if rootDir =!= "" {
+    envProj := proc.envGet("LITE_PROJECT_ROOT");
+    envStd := proc.envGet("LITE_STDLIB_DIR");
+    envHome := proc.envGet("LITE_HOME");
+    envPre := proc.envGet("LITE_PRELOAD_PATH");
+
+    effProject := if projectDir =!= "" {
+        projectDir
+    } else if rootDir =!= "" {
         rootDir
-    } else {
-        findProjectRootFor(target, cwd)
-    };
+    } else if envProj.found and envProj.value =!= "" {
+        envProj.value
+    } else if entryArg =!= "" {
+        path.parentDir(target)
+    } else if cwd =!= "" {
+        cwd
+    } else { "." };
+
+    effStdlib := if stdlibDir =!= "" {
+        stdlibDir
+    } else if rootDir =!= "" {
+        path.join(rootDir, "lib")
+    } else if envStd.found and envStd.value =!= "" {
+        envStd.value
+    } else if envHome.found and envHome.value =!= "" {
+        path.join(envHome.value, "lib")
+    } else if fs.kind(path.join(effProject, "lib/type/int.lt")) == fs.FILE_KIND_FILE {
+        path.join(effProject, "lib")
+    } else { "" };
+
+    effPreload := if preloadFile =!= "" {
+        preloadFile
+    } else if envPre.found and envPre.value =!= "" {
+        envPre.value
+    } else { "" };
 
     if dumpTokensFlag or dumpAstFlag {
         var rawSrc := "";
@@ -236,7 +292,12 @@ pub run := fn(rawArgs: List<String>): Unit {
         return;
     }
 
-    var mut sess := check.newCheckSession(effRoot);
+    if effStdlib == "" {
+        io.errorLine("lite: missing stdlib root (pass --stdlib DIR or --root DIR, or set LITE_STDLIB_DIR)");
+        io.exit(2);
+    }
+
+    var mut sess := check.newMultiRootCheckSession(effProject, effStdlib, pkgRoots, effPreload);
     if evalExpr =!= "" {
         check.setVirtualFile(mut sess, target, wrapEvalSource(evalExpr));
         runLvm = true;
