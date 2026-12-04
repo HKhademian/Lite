@@ -968,6 +968,8 @@ initialization policies; its proposals are unselected. Implementation not claime
 
 **Starter subtopics:** [4 bounded questions](SUBTOPICS.md#inv-069).
 
+**Investigation:** deferred Stage C7 horizon recorded (non-normative; Stage 1 single-threaded `Atomic<T>`/`Mutex<T>`/`State<T>` preserve source compatibility); contributor: project contributor (agent-assisted); note: [State Machines, Stackless Resumables, Streams & Cooperative Concurrency Plan](../../docs/plans/state-machines-and-resumables-plan.md#stage-c7--deferred-future-horizon-b-multi-core-parallelism--memory-safety-inv-068--inv-069) (`Stage C7`: `Sendable`, `Arc`/`RwLock`, C11 `<stdatomic.h>` upgrades, and ThreadSanitizer gate).
+
 **Investigation:** Stage 2 parallelism & memory-safety boundary recorded (deferred behind single-threaded Stage 1); contributor: project contributor (agent-assisted); note: [State Machines, Stackless Resumables, Streams & Cooperative Concurrency Plan — Stage C7](../../docs/plans/state-machines-and-resumables-plan.md#stage-c7--deferred-future-horizon-b-multi-core-parallelism--memory-safety-inv-068--inv-069) (`Sendable`, exclusive `mut` across tasks, single-threaded `Rc` vs `Arc`, C11 CoW refcount safety, scoped `splitAt` data parallelism, and C11 `<stdatomic.h>` upgrades).
 
 <a id="inv-070"></a>

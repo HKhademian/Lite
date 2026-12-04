@@ -1,6 +1,6 @@
 # Lite State Machines, Stackless Resumables, Streams & Cooperative Concurrency Plan
 
-Status: **Agreed architectural design & staged execution plan, 2026-12-04 (Queued Next after `Gate M5`; Layer 0 `Stage C1` is pure-Lite and can start independently at any time)**. This document specifies the complete staged plan (**`Stages C0–C7`**, **`Steps C0.1–C7.3`**, **`Gates C0–C7`**) for delivering explicit finite state machines (FSMs), stackless resumable coroutines (unifying generators, two-way coroutines, cold `Flow`s, and cooperative `Task`s), bidirectional Host ↔ Lite suspension, structured `Drop`-based cancellation, and a future-proof path to multi-core parallelism—with **zero backend emitter complexity** and **zero JS-style function-coloring cancer**.
+Status: **Active Now (`Gate C0` locked, 2026-12-04; executing `Stages C0–C5`, `C6–C7` explicitly deferred)**. This document specifies the complete staged plan (**`Stages C0–C7`**, **`Steps C0.1–C7.3`**, **`Gates C0–C7`**) for delivering explicit finite state machines (FSMs), stackless resumable coroutines (unifying generators, two-way coroutines, cold `Flow`s, and cooperative `Task`s), bidirectional Host ↔ Lite suspension, structured `Drop`-based cancellation, and a future-proof path to multi-core parallelism—with **zero backend emitter complexity** and **zero JS-style function-coloring cancer**.
 
 > [!NOTE]
 > **Plan Chain & Recognizable Stage/Step IDs:**
@@ -8,9 +8,9 @@ Status: **Agreed architectural design & staged execution plan, 2026-12-04 (Queue
 > 2. **Completed & Retired:** `lmir-hardening-and-quality-plan` — `Stages 0–4`, `Steps 0.1–4.2`, `Gates 0–4`.
 > 3. **Completed & Retired:** `freestanding-runtime-plan` — `Stages R0–R4`, `Steps R0.1–R4.2`, `Gates R0–R4` (living docs in [`portable-vm-and-embedding.md`](lite://doc/portable-vm-and-embedding)).
 > 4. **Completed & Retired:** `workspace-and-tooling-plan` — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5`.
-> 5. **Active Next:** [`portable-vm-inspector-and-dx-plan.md`](lite://repo/docs/plans/portable-vm-inspector-and-dx-plan.md) — `Stages V0–V5`, `Steps V0.1–V5.2`, `Gates V0–V5` (`V` = *Legacy Cleanup, VM, Visual Inspector & DX*).
-> 6. **Queued Next:** [`inline-and-parameterized-modules-plan.md`](lite://repo/docs/plans/inline-and-parameterized-modules-plan.md) — `Stages M0–M5`, `Steps M0.1–M5.2`, `Gates M0–M5` (`M` = *Modules*).
-> 7. **Queued Next — Control, Resumables & Concurrency Track (this plan):** [`state-machines-and-resumables-plan.md`](lite://repo/docs/plans/state-machines-and-resumables-plan.md) — **`Stages C0–C7`**, **`Steps C0.1–C7.3`**, **`Gates C0–C7`** (`C` = *Control State Machines, Coroutines & Concurrency*).
+> 5. **Completed:** [`portable-vm-inspector-and-dx-plan.md`](lite://repo/docs/plans/portable-vm-inspector-and-dx-plan.md) — `Stages V0–V5`, `Steps V0.1–V5.2`, `Gates V0–V5` (`V` = *Legacy Cleanup, VM, Visual Inspector & DX*).
+> 6. **Completed:** [`inline-and-parameterized-modules-plan.md`](lite://repo/docs/plans/inline-and-parameterized-modules-plan.md) — `Stages M0–M5`, `Steps M0.1–M5.2`, `Gates M0–M5` (`M` = *Modules*).
+> 7. **Active Now — Control, Resumables & Concurrency Track (this plan):** [`state-machines-and-resumables-plan.md`](lite://repo/docs/plans/state-machines-and-resumables-plan.md) — **`Stages C0–C5`** active (**`Stages C6–C7`** deferred future horizons).
 >
 > **Independent Fast-Start (`Stage C1`) & Cross-Track Synergy (`V0–V5` -> `M0–M5` -> `C0–C5`):**
 > - `Stage C1` (Layer 0 pure-Lite FSM, `Step<Y, R>`, `CancelScope`/`CancelToken`, `State<T>`, `Channel<T>`, `Semaphore`, `Mutex<T>`, `Atomic<T>`) requires **zero compiler syntax or IR changes** and can be developed and verified immediately on today's shipped compiler.
@@ -85,6 +85,18 @@ flowchart TB
 9. **Single-Thread First (All 3 Backends), Multi-Core Ready (Stage 2):**
    - Stage 1 runs cooperatively on 1 thread across **C11, Direct `.wasm`, and LiteVM**—zero hardware data races, zero atomic tax.
    - `Semaphore`, `Mutex<T>`, `Atomic<T>`, and `State<T>.transact` are **genuinely useful today** on a single-threaded event loop (rate-limiting N fetches, guarding critical sections across `.await`, atomic state batches) and keep the exact API needed to upgrade seamlessly to OS threads + `<stdatomic.h>` in `Stage C7`.
+
+### Locked V1 Verification Matrix (`Gate C0`)
+
+| Area | Stage | Concrete Verification Suites | Required Backends |
+|---|---|---|---|
+| **3-Backend `Drop` Audit** | `C1.0` | `lib/tests/core-drop-audit.test.lts` (scope exit, early `return`, `break`/`continue`, `!`, nested fields & enum payloads) | `C11`, Direct `.wasm`, `LiteVM` |
+| **Layer 0 FSM & Waker** | `C1.1–C1.2` | `lib/tests/core-machine.test.lts` (`Next`/`Stay`, `onExit`/`onEnter`, guard `!`, FIFO re-entrancy, `Drop` exit, traces) | `C11`, Direct `.wasm`, `LiteVM` |
+| **Layer 0 Streams, Cancel & Sync** | `C1.3–C1.4` | `lib/tests/core-streams-sync.test.lts` (`CancelScope` cascade + `Drop`, `State<T>`, `Channel<T>` policies, `Semaphore`, `Mutex`, `Atomic`, `SingleThreadExecutor`) | `C11`, Direct `.wasm`, `LiteVM` |
+| **Frontend Syntax & Safety** | `C2.1–C2.4` | `lib/tests/compiler/codegen/resumable-frontend.test.lts` (`yield`, `.await`, `.yieldAll`, `gen`/`task` blocks, `do` guard, borrow-across-yield & `Drop`/`finally` rejections, `#inline(always)` HOFs) | `LiteCheck` + `LiteParser` |
+| **LiteMIR Coro Lowering & `[no-suspend]`** | `C3.1–C3.5` | `lib/tests/compiler/codegen/resumables.test.lts` (0/1/loop/branch yields, `R == Unit` & `R != Unit`, two-way `In`, zero-init, inline nested frames, ANF order + cancel `Drop`, `RecoverBlock`, `[no-suspend]` elision, 0 emitter edits) | `C11`, Direct `.wasm`, `LiteVM` |
+| **Combinators, `Flow` & Host Bridges** | `C4.1–C4.4` | `lib/tests/core-concurrency.test.lts` (10 overlapping fetches via `join`, `race` union + loser `Drop`, `Semaphore(4)` throttling, `Flow.take(n)` cancellation, virtual-clock LiteVM + C11 + JS/WASM bridges) | `C11`, Direct `.wasm`, `LiteVM` |
+| **Tooling, Contracts & 3-Gen Seeds** | `C5.1–C5.3` | Formatter idempotency, `docgen`, `lsp`, VS Code grammar, `site/highlight.ts`, `language/verifications/features/control/resumables/`, `./bin/lite bootstrap promote` | All + 3-gen fixed point |
 
 ---
 
