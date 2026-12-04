@@ -8,7 +8,7 @@ Status: **Completed (`Gates R0–R4` passed, 2026-12-03 — see [`2026-12-03-fre
 > 2. **Completed:** [`lmir-hardening-and-quality-plan.md`](lite://repo/compiler/lmir-hardening-and-quality-plan.md) — `Stage 0` (`0.1–0.6`, `Gate 0`), then `Stages 1–4` (`1.1–4.2`, `Gates 1–4`).
 > 3. **Completed (inserted after `Gate 0`, this plan):** [`freestanding-runtime-plan.md`](lite://repo/compiler/freestanding-runtime-plan.md) — **`Stages R0–R4`**, **`Steps R0.1–R4.2`**, **`Gates R0–R4`** (`R` prefix = *Runtime*, preventing ID collisions with `Stages 0–4` and `W1–W5`).
 > 4. **Completed:** [`workspace-and-tooling-plan.md`](lite://repo/compiler/workspace-and-tooling-plan.md) — `Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W1–W5`.
-> 5. **Active Next:** [`portable-vm-inspector-and-dx-plan.md`](lite://repo/compiler/portable-vm-inspector-and-dx-plan.md) — `Stages V1–V5`, `Steps V1.1–V5.2`, `Gates V1–V5`.
+> 5. **Active Next:** [`portable-vm-inspector-and-dx-plan.md`](lite://repo/compiler/portable-vm-inspector-and-dx-plan.md) — `Stages V0–V5`, `Steps V0.1–V5.2`, `Gates V0–V5`.
 > 6. **Queued Next:** [`inline-and-parameterized-modules-plan.md`](lite://repo/compiler/inline-and-parameterized-modules-plan.md) — `Stages M0–M5`, `Steps M0.1–M5.2`, `Gates M0–M5`.
 > 7. **Queued Next:** [`state-machines-and-resumables-plan.md`](lite://repo/compiler/state-machines-and-resumables-plan.md) — `Stages C0–C7`, `Steps C0.1–C7.3`, `Gates C0–C7` (`Stage C1` is independent).
 

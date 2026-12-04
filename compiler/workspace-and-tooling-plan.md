@@ -8,7 +8,7 @@ Status: **Completed, 2026-12-04 (`Stages W1–W5`, `Steps W1.1–W5.2`, `Gates W
 > 2. **Completed:** [`lmir-hardening-and-quality-plan.md`](lite://repo/compiler/lmir-hardening-and-quality-plan.md) — `Stages 0–4`, `Steps 0.1–4.2`, `Gates 0–4`.
 > 3. **Completed:** [`freestanding-runtime-plan.md`](lite://repo/compiler/freestanding-runtime-plan.md) — `Stages R0–R4`, `Steps R0.1–R4.2`, `Gates R0–R4` (`R` prefix = *Runtime*).
 > 4. **Completed (this plan):** [`workspace-and-tooling-plan.md`](lite://repo/compiler/workspace-and-tooling-plan.md) — **`Stages W1–W5`**, **`Steps W1.1–W5.2`**, **`Gates W1–W5`** (`W` prefix = *Workspace & Tooling*).
-> 5. **Active Next — Portable VM, Inspector & DX Track:** [`portable-vm-inspector-and-dx-plan.md`](lite://repo/compiler/portable-vm-inspector-and-dx-plan.md) — `Stages V1–V5`, `Steps V1.1–V5.2`, `Gates V1–V5` (`V` prefix = *VM, Visual Inspector & DX*).
+> 5. **Active Next — Legacy Cleanup, Portable VM, Inspector & DX Track:** [`portable-vm-inspector-and-dx-plan.md`](lite://repo/compiler/portable-vm-inspector-and-dx-plan.md) — `Stages V0–V5`, `Steps V0.1–V5.2`, `Gates V0–V5` (`V` prefix = *VM, Visual Inspector & DX*).
 > 6. **Queued Next — Language Module Feature Track:** [`inline-and-parameterized-modules-plan.md`](lite://repo/compiler/inline-and-parameterized-modules-plan.md) — `Stages M0–M5`, `Steps M0.1–M5.2`, `Gates M0–M5` (`M` prefix = *Modules*).
 > 7. **Queued Next — Control, Resumables & Concurrency Track:** [`state-machines-and-resumables-plan.md`](lite://repo/compiler/state-machines-and-resumables-plan.md) — `Stages C0–C7`, `Steps C0.1–C7.3`, `Gates C0–C7` (`C` prefix = *Control State Machines, Coroutines & Concurrency*; `Stage C1` is independent).
 

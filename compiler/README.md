@@ -10,7 +10,7 @@
 | 2 | [LiteMIR Hardening, Code Quality & Internals Docs Plan](lite://repo/compiler/lmir-hardening-and-quality-plan.md) | `Stages 0–4` (`0.1–4.2`) | Completed |
 | 3 | [Freestanding Runtime, SSO String & Native Container Plan](lite://repo/compiler/freestanding-runtime-plan.md) | `Stages R0–R4` (`R0.1–R4.2`) | Completed |
 | 4 | [Workspace, Project Config, Toolchain & Lib-First Tooling Plan](lite://repo/compiler/workspace-and-tooling-plan.md) | `Stages W1–W5` (`W1.1–W5.2`) | Completed |
-| 5 | [Portable Binary VM, Live Pipeline Inspector, LSP & DX Plan](lite://repo/compiler/portable-vm-inspector-and-dx-plan.md) | `Stages V1–V5` (`V1.1–V5.2`) | Active Next |
+| 5 | [Portable Binary VM, Live Pipeline Inspector, LSP & DX Plan](lite://repo/compiler/portable-vm-inspector-and-dx-plan.md) | `Stages V0–V5` (`V0.1–V5.2`) | Active Next |
 | 6 | [Inline Modules, Parameterized Modules & Block-Scoped Imports Plan](lite://repo/compiler/inline-and-parameterized-modules-plan.md) | `Stages M0–M5` (`M0.1–M5.2`) | Queued Next |
 | 7 | [State Machines, Stackless Resumables, Streams & Cooperative Concurrency Plan](lite://repo/compiler/state-machines-and-resumables-plan.md) | `Stages C0–C7` (`C0.1–C7.3`) | Queued Next (`C1` independent) |
 
