@@ -26,7 +26,7 @@ import {
 import { heroSample, sampleGroups, showcaseSamples } from './groups.ts';
 import { escapeHtml, highlightC, highlightLite, highlightTs, highlightWat } from './highlight.ts';
 import { extractLiteUrisFromMarkdown, LiteAcademyGraph, parseLiteUri, relativeWebHref, rewriteLiteUriHtml, validateBuiltSiteReferences } from './lite-uri.ts';
-import { createCanvasSurfaceHost, createPlayStage, createWorkerClient, mapPointerToCell, renderFrameToImageData } from './play-stage.ts';
+import { createPlayStage, createWorkerClient, mapPointerToCell, renderFrameToImageData } from './play-stage.ts';
 import { playGroups, playSamples } from './play-samples.ts';
 import { renderPlaygroundClientScript } from './playground-client.ts';
 import { renderCodeEditorBlock, renderCodeModeBar, renderGeneratedToolbar, renderSplitHandle } from './ui-blocks.ts';
@@ -128,7 +128,8 @@ test('buildSite generates static pages and metadata in dist/site', async () => {
   assert(searchIndex.some((entry) => entry.kind === 'symbol' && entry.title === 'gfx/canvas.fillRect'));
   assert(searchIndex.some((entry) => entry.kind === 'tool' && entry.title === 'lite fmt'));
   const quickstartEntry = searchIndex.find(entry => entry.href === 'docs/design/start-here.html');
-  assert(quickstartEntry?.subtitle.includes('Quickstart, local setup'));
+  assert(quickstartEntry !== undefined);
+  assert(quickstartEntry.subtitle.includes('Quickstart, local setup'));
   assert.equal(quickstartEntry.badge, 'Guide');
   for (const sid of ['persian-bookshelf', 'unicode-scripts', 'utf8-char-inspector']) {
     const entry = searchIndex.find((e) => e.kind === 'gallery' && e.href === `playground/?sample=${sid}`);
@@ -471,7 +472,7 @@ test('buildSite generates static pages and metadata in dist/site', async () => {
   assert.equal(buildMeta.tutorials, 3);
   assert.equal(buildMeta.gymExercises, 64);
   const modulePages = readdirSync(join(out, 'modules'), { recursive: true })
-    .filter(file => file !== 'index.html' && file.endsWith('.html'));
+    .filter((file): file is string => typeof file === 'string' && file !== 'index.html' && file.endsWith('.html'));
   assert.equal(buildMeta.modules, modulePages.length);
   assert(buildMeta.docsPages >= 200);
   assert(existsSync(join(out, 'docs/design/site-architecture.html')));
@@ -2013,6 +2014,7 @@ test('Direct WASM and formatCodeView handle construct-level finally and abrupt u
   assert(cleanupWat.text.length > 0);
   const cleanupWasm = await compileLiteWithWasm({ source: cleanupSource, file: 'finally-cleanup.lts', emit: 'wasm' });
   assert.equal(cleanupWasm.ok, true, cleanupWasm.stderr);
+  assert(cleanupWasm.bytes !== null);
   const cleanupRes = await runLiteWasm(cleanupWasm.bytes);
   assert.equal(cleanupRes.exitCode, 0);
   assert.equal(cleanupRes.stdout, '1\n2\nthen\nfinally\ncond\n1\nreturn-cleanup\n5\n');
@@ -2035,6 +2037,7 @@ test('Direct WASM and formatCodeView handle construct-level finally and abrupt u
 
   const faultWasm = await compileLiteWithWasm({ source: faultSource, file: 'fault.lts', emit: 'wasm' });
   assert.equal(faultWasm.ok, true, faultWasm.stderr);
+  assert(faultWasm.bytes !== null);
   const faultRes = await runLiteWasm(faultWasm.bytes);
   assert.notEqual(faultRes.exitCode, 0);
   assert((faultRes.error || faultRes.stderr).length > 0, 'expected division by zero error');
@@ -2565,6 +2568,7 @@ test('play contract compiles Play callbacks to WASM and exposes canvas and audio
 
   const wasmRes = await compileLiteWithWasm({ source: src, file: snake.file, emit: 'wasm' });
   assert.equal(wasmRes.ok, true, wasmRes.stderr);
+  assert(wasmRes.bytes !== null);
   const runRes = await runLiteWasm(wasmRes.bytes, { interactiveSurface: true });
   assert.equal(runRes.exitCode, 0, runRes.stderr);
   assert(runRes.play !== null, 'expected interactive Play session');
@@ -2586,6 +2590,7 @@ test('play audio contract drains the same tones across import styles and leaves 
     const source = `${importLine}\nnote := ${noteType}.of(392, 160, 28);\nnote.play();`;
     const compiled = await compileLiteWithWasm({ source, file: 'audio-chime.lts', emit: 'wasm' });
     assert.equal(compiled.ok, true, `${importLine}: ${compiled.stderr}`);
+    assert(compiled.bytes !== null);
     const runRes = await runLiteWasm(compiled.bytes, { interactiveSurface: true });
     assert.equal(runRes.exitCode, 0, `${importLine}: ${runRes.stderr}`);
     assert.equal(runRes.play, null, importLine);
@@ -2598,6 +2603,7 @@ test('play audio contract drains the same tones across import styles and leaves 
     emit: 'wasm',
   });
   assert.equal(plainCompiled.ok, true, plainCompiled.stderr);
+  assert(plainCompiled.bytes !== null);
   const plainRes = await runLiteWasm(plainCompiled.bytes, { interactiveSurface: true });
   assert.equal(plainRes.exitCode, 0, plainRes.stderr);
   assert.equal(plainRes.stdout, '42\n');
@@ -2657,6 +2663,7 @@ test('renderFrameToImageData copies direct rgba buffers and Direct WASM mounts s
   ].join('\n');
   const compiled = await compileLiteWithWasm({ source: src, file: 'mount-test.lts', emit: 'wasm' });
   assert.equal(compiled.ok, true, compiled.stderr);
+  assert(compiled.bytes !== null);
   const res = await runLiteWasm(compiled.bytes, { interactiveSurface: true });
   assert.equal(res.exitCode, 0, res.stderr);
   assert(res.play !== null, 'expected interactive surface session');
@@ -2702,6 +2709,7 @@ test('surface host exposes keysDown, edge transitions, wheelDelta, and playgroun
   ].join('\n');
   const compiled = await compileLiteWithWasm({ source: src, file: 'input-parity.lts', emit: 'wasm' });
   assert.equal(compiled.ok, true, compiled.stderr);
+  assert(compiled.bytes !== null);
   const res = await runLiteWasm(compiled.bytes, { interactiveSurface: true });
   assert.equal(res.exitCode, 0, res.stderr);
   assert(res.play !== null, 'expected interactive surface session');
@@ -2803,12 +2811,20 @@ test('STARTER_TEMPLATES and runnable library.json items compile cleanly', async 
   let checkedLibraryCount = 0;
   for (const item of library) {
     if (item.badge === 'Reject Case' || item.badge === 'Drill') continue;
-    const res = await compileLiteWithWasm({
-      source: item.source,
-      file: item.file || 'playground.lts',
-      emit: 'wasm',
-      extraModules: item.extraModules,
-    });
+    const res = await compileLiteWithWasm(
+      item.extraModules !== undefined
+        ? {
+            source: item.source,
+            file: item.file || 'playground.lts',
+            emit: 'wasm',
+            extraModules: item.extraModules,
+          }
+        : {
+            source: item.source,
+            file: item.file || 'playground.lts',
+            emit: 'wasm',
+          },
+    );
     assert.equal(res.ok, true, `library item ${item.id} (${item.file}) failed: ${res.stderr}`);
     checkedLibraryCount += 1;
   }

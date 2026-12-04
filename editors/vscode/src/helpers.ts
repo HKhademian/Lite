@@ -69,14 +69,14 @@ export function parseLiteCompletions(stdout: string): ParsedCompletionItem[] {
     for (const raw of parsed.items) {
       if (raw === null || typeof raw !== 'object') continue;
       const obj = raw as Record<string, unknown>;
-      if (typeof obj.label !== 'string') continue;
+      if (typeof obj['label'] !== 'string') continue;
       items.push({
-        label: obj.label,
-        kind: typeof obj.kind === 'string' ? obj.kind : 'text',
-        detail: typeof obj.detail === 'string' ? obj.detail : '',
-        file: typeof obj.file === 'string' ? obj.file : '',
-        line: typeof obj.line === 'number' ? obj.line : 0,
-        column: typeof obj.column === 'number' ? obj.column : 0,
+        label: obj['label'],
+        kind: typeof obj['kind'] === 'string' ? obj['kind'] : 'text',
+        detail: typeof obj['detail'] === 'string' ? obj['detail'] : '',
+        file: typeof obj['file'] === 'string' ? obj['file'] : '',
+        line: typeof obj['line'] === 'number' ? obj['line'] : 0,
+        column: typeof obj['column'] === 'number' ? obj['column'] : 0,
       });
     }
     return items;
@@ -91,15 +91,15 @@ export function parseLiteDefinition(stdout: string): ParsedDefinition | undefine
   if (trimmed === '') return undefined;
   try {
     const obj = JSON.parse(trimmed) as Record<string, unknown>;
-    if (obj?.ok !== true || obj.found !== true || typeof obj.file !== 'string' || obj.file === '') return undefined;
+    if (obj?.['ok'] !== true || obj['found'] !== true || typeof obj['file'] !== 'string' || obj['file'] === '') return undefined;
     return {
       found: true,
-      name: typeof obj.name === 'string' ? obj.name : '',
-      kind: typeof obj.kind === 'string' ? obj.kind : '',
-      detail: typeof obj.detail === 'string' ? obj.detail : '',
-      file: obj.file,
-      line: typeof obj.line === 'number' ? obj.line : 1,
-      column: typeof obj.column === 'number' ? obj.column : 1,
+      name: typeof obj['name'] === 'string' ? obj['name'] : '',
+      kind: typeof obj['kind'] === 'string' ? obj['kind'] : '',
+      detail: typeof obj['detail'] === 'string' ? obj['detail'] : '',
+      file: obj['file'],
+      line: typeof obj['line'] === 'number' ? obj['line'] : 1,
+      column: typeof obj['column'] === 'number' ? obj['column'] : 1,
     };
   } catch {
     return undefined;

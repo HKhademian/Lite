@@ -206,20 +206,20 @@ export class LiteLspClient {
   private handleIncoming(raw: unknown): void {
     if (raw === null || typeof raw !== 'object') return;
     const msg = raw as Record<string, unknown>;
-    if (typeof msg.id === 'number' && this.pending.has(msg.id)) {
-      const entry = this.pending.get(msg.id)!;
-      this.pending.delete(msg.id);
+    if (typeof msg['id'] === 'number' && this.pending.has(msg['id'])) {
+      const entry = this.pending.get(msg['id'])!;
+      this.pending.delete(msg['id']);
       clearTimeout(entry.timer);
-      if (msg.error !== undefined && msg.error !== null) {
-        const errObj = msg.error as Record<string, unknown>;
-        entry.reject(new Error(typeof errObj.message === 'string' ? errObj.message : 'LSP request failed'));
+      if (msg['error'] !== undefined && msg['error'] !== null) {
+        const errObj = msg['error'] as Record<string, unknown>;
+        entry.reject(new Error(typeof errObj['message'] === 'string' ? errObj['message'] : 'LSP request failed'));
       } else {
-        entry.resolve(msg.result);
+        entry.resolve(msg['result']);
       }
       return;
     }
-    if (msg.method === 'textDocument/publishDiagnostics' && msg.params !== null && typeof msg.params === 'object') {
-      const params = msg.params as { uri?: unknown; diagnostics?: unknown };
+    if (msg['method'] === 'textDocument/publishDiagnostics' && msg['params'] !== null && typeof msg['params'] === 'object') {
+      const params = msg['params'] as { uri?: unknown; diagnostics?: unknown };
       if (typeof params.uri === 'string' && Array.isArray(params.diagnostics)) {
         const diags = params.diagnostics as LspDiagnostic[];
         for (const listener of this.diagListeners) {
@@ -243,7 +243,7 @@ export class LiteLspClient {
     }
     const id = this.nextId++;
     const payload: Record<string, unknown> = { jsonrpc: '2.0', id, method };
-    if (params !== undefined) payload.params = params;
+    if (params !== undefined) payload['params'] = params;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
@@ -261,7 +261,7 @@ export class LiteLspClient {
   notify(method: string, params?: unknown): void {
     if (!this.isRunning() || this.child === undefined) return;
     const payload: Record<string, unknown> = { jsonrpc: '2.0', method };
-    if (params !== undefined) payload.params = params;
+    if (params !== undefined) payload['params'] = params;
     this.child.stdin.write(encodeLspMessage(payload));
   }
 
@@ -280,7 +280,7 @@ export class LiteLspClient {
 
   didSave(uri: string, text?: string): void {
     const params: Record<string, unknown> = { textDocument: { uri } };
-    if (text !== undefined) params.text = text;
+    if (text !== undefined) params['text'] = text;
     this.notify('textDocument/didSave', params);
   }
 

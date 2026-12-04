@@ -140,7 +140,7 @@ export async function captureCanvasPreviewFromWasm(wasmBytes: Uint8Array, title:
 
   if (session.staticFrame?.rgba && session.staticFrame.width > 0 && session.staticFrame.height > 0) {
     const sf = session.staticFrame;
-    const b64 = encodeRgbaPngBase64(sf.width, sf.height, sf.rgba);
+    const b64 = encodeRgbaPngBase64(sf.width, sf.height, sf.rgba!);
     return `<div class="play-preview"><svg class="play-preview-svg" viewBox="0 0 ${String(sf.width)} ${String(sf.height)}" role="img" aria-label="Initial frame preview for ${escapeHtml(title)}"><image href="data:image/png;base64,${b64}" width="${String(sf.width)}" height="${String(sf.height)}"/></svg></div>`;
   }
   return undefined;

@@ -125,7 +125,7 @@ export function getCompilerWasmSha256(): string {
 
 async function getCompilerWasmModule(): Promise<WebAssembly.Module> {
   if (!cachedCompilerModPromise) {
-    cachedCompilerModPromise = WebAssembly.compile(getCompilerWasmBytes());
+    cachedCompilerModPromise = WebAssembly.compile(getCompilerWasmBytes() as BufferSource);
   }
   return cachedCompilerModPromise;
 }

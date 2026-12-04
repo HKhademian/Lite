@@ -84,11 +84,11 @@ test('LiteLspClient persistent session supports live unsaved diagnostics, hover 
   const client = new LiteLspClient(liteBin, repoRoot);
   try {
     const init = await client.start(`file://${repoRoot}`);
-    assert.equal(init.capabilities.hoverProvider, true);
-    assert.equal(init.capabilities.definitionProvider, true);
-    assert.equal(init.capabilities.documentSymbolProvider, true);
-    assert.equal(init.capabilities.documentFormattingProvider, true);
-    assert.equal(init.capabilities.renameProvider, true);
+    assert.equal(init.capabilities['hoverProvider'], true);
+    assert.equal(init.capabilities['definitionProvider'], true);
+    assert.equal(init.capabilities['documentSymbolProvider'], true);
+    assert.equal(init.capabilities['documentFormattingProvider'], true);
+    assert.equal(init.capabilities['renameProvider'], true);
 
     // 1. didOpen clean file -> 0 diagnostics
     const openCleanP = waitForDiagnostics(client, mainUri, (d) => d.length === 0);
