@@ -17,6 +17,8 @@ lmir := import "./lmir";
 { Set } := import "type/set";
 
 MAX_INLINE_NODES := 12;
+MAX_INLINE_HINT_NODES := 48;
+MAX_INLINE_ALWAYS_NODES := 256;
 
 isPureLeafArg := fn(m: lmir.LmirModule, exprId: Int): Bool {
     if exprId < 0 or exprId >= m.exprs.length() { return false; }
@@ -201,6 +203,84 @@ cloneSubstExpr := fn(
     }
 };
 
+collectDirectCallsExpr := fn(m: lmir.LmirModule, eId: Int, out: mut Set<String>, depth: Int): Unit {
+    if eId < 0 or eId >= m.exprs.length() or depth > 64 { return; }
+    e := m.exprs[eId];
+    if e.kind == .DirectCall and e.strVal =!= "" {
+        mut out.add(e.strVal);
+    }
+    if e.lhsId >= 0 { self(m, e.lhsId, mut out, depth + 1); }
+    if e.rhsId >= 0 { self(m, e.rhsId, mut out, depth + 1); }
+    var ai := 0;
+    loop ai < e.argCount {
+        self(m, m.childIds[e.argStart + ai], mut out, depth + 1);
+        ai += 1;
+    }
+};
+
+collectDirectCallsBlock := fn(m: lmir.LmirModule, bId: Int, out: mut Set<String>, depth: Int): Unit {
+    if bId < 0 or bId >= m.blocks.length() or depth > 64 { return; }
+    blk := m.blocks[bId];
+    var si := 0;
+    loop si < blk.stmtCount {
+        st := m.stmts[blk.stmtStart + si];
+        if st.exprId >= 0 { collectDirectCallsExpr(m, st.exprId, mut out, 0); }
+        if st.targetId >= 0 { collectDirectCallsExpr(m, st.targetId, mut out, 0); }
+        if st.condId >= 0 { collectDirectCallsExpr(m, st.condId, mut out, 0); }
+        if st.bodyBlockId >= 0 { self(m, st.bodyBlockId, mut out, depth + 1); }
+        if st.elseBlockId >= 0 { self(m, st.elseBlockId, mut out, depth + 1); }
+        si += 1;
+    }
+};
+
+dfsAlwaysCycle := fn(m: lmir.LmirModule, fnIdxByName: Map<String, Int>, fnName: String, visiting: mut Set<String>, visited: mut Set<String>): String {
+    if visiting.has(fnName) {
+        return "cyclic #inline(always) recursion involving " + fnName;
+    }
+    if visited.has(fnName) or not fnIdxByName.has(fnName) { return ""; }
+    fi := fnIdxByName[fnName];
+    f := m.fns[fi];
+    if f.inlinePolicy =!= .Always { return ""; }
+    mut visiting.add(fnName);
+    mut callees: Set<String> = [];
+    collectDirectCallsBlock(m, f.bodyBlockId, mut callees, 0);
+    loop callees as callee {
+        if fnIdxByName.has(callee) and m.fns[fnIdxByName[callee]].inlinePolicy == .Always {
+            err := self(m, fnIdxByName, callee, mut visiting, mut visited);
+            if err =!= "" { return err; }
+        }
+    }
+    _rm := mut visiting.remove(fnName);
+    mut visited.add(fnName);
+    ""
+};
+
+/** Rejects direct or mutual recursion cycles among `#inline(always)` functions. */
+pub checkAlwaysInlineCycles := fn(m: lmir.LmirModule): String {
+    mut fnIdxByName: Map<String, Int> = [];
+    var hasAlways := false;
+    var fi := 0;
+    loop fi < m.fns.length() {
+        f := m.fns[fi];
+        mut fnIdxByName.set(f.name, fi);
+        if f.inlinePolicy == .Always { hasAlways = true; }
+        fi += 1;
+    }
+    if not hasAlways { return ""; }
+    mut visited: Set<String> = [];
+    var fj := 0;
+    loop fj < m.fns.length() {
+        f := m.fns[fj];
+        if f.inlinePolicy == .Always and not visited.has(f.name) {
+            mut visiting: Set<String> = [];
+            err := dfsAlwaysCycle(m, fnIdxByName, f.name, mut visiting, mut visited);
+            if err =!= "" { return err; }
+        }
+        fj += 1;
+    }
+    ""
+};
+
 /** Step 2.1: Inline small single-return `#intrinsic` and operator/interface wrapper functions directly in LiteMIR. */
 inlineSmallWrappers := fn(m: mut lmir.LmirModule): Unit {
     mut wrapperRetExpr: Map<String, Int> = [];
@@ -209,42 +289,54 @@ inlineSmallWrappers := fn(m: mut lmir.LmirModule): Unit {
     var fi := 0;
     loop fi < m.fns.length() {
         f := m.fns[fi];
-        if not f.isExtern and f.bodyBlockId >= 0 and f.cleanupBlockId < 0 and f.paramCount <= 4 and f.name =!= "$main" {
-            var hasMutParam := false;
-            mut pNames: List<String> = [];
-            mut useCounts: List<Int> = [];
-            var pi := 0;
-            loop pi < f.paramCount {
-                loc := m.locals[f.localStart + pi];
-                if loc.isMut { hasMutParam = true; break; }
-                mut pNames.pushBack(loc.name);
-                mut useCounts.pushBack(0);
-                pi += 1;
-            }
-            if not hasMutParam {
-                blk := m.blocks[f.bodyBlockId];
-                var retStmtIdx := -1;
-                var nonNopCount := 0;
-                var si := 0;
-                loop si < blk.stmtCount {
-                    st := m.stmts[blk.stmtStart + si];
-                    if st.kind == .Nop {
-                        /* skip */
-                    } else if st.kind == .Block and st.bodyBlockId >= 0 and m.blocks[st.bodyBlockId].stmtCount == 0 {
-                        /* empty lexical wrapper block has no side effects */
-                    } else {
-                        nonNopCount += 1;
-                        if st.kind == .Return and st.exprId >= 0 { retStmtIdx = blk.stmtStart + si; }
-                    }
-                    si += 1;
+        if not f.isExtern and f.inlinePolicy =!= .Never and f.bodyBlockId >= 0 and f.cleanupBlockId < 0 and f.name =!= lmir.ENTRY_MAIN {
+            maxParams := match f.inlinePolicy {
+                .Always { 16 }
+                .Hint { 8 }
+                _ { 4 }
+            };
+            maxNodes := match f.inlinePolicy {
+                .Always { MAX_INLINE_ALWAYS_NODES }
+                .Hint { MAX_INLINE_HINT_NODES }
+                _ { MAX_INLINE_NODES }
+            };
+            if f.paramCount <= maxParams {
+                var hasMutParam := false;
+                mut pNames: List<String> = [];
+                mut useCounts: List<Int> = [];
+                var pi := 0;
+                loop pi < f.paramCount {
+                    loc := m.locals[f.localStart + pi];
+                    if loc.isMut { hasMutParam = true; break; }
+                    mut pNames.pushBack(loc.name);
+                    mut useCounts.pushBack(0);
+                    pi += 1;
                 }
-                if nonNopCount == 1 and retStmtIdx >= 0 {
-                    retE := m.stmts[retStmtIdx].exprId;
-                    nodes := analyzeInlineExpr(m, f.name, pNames, retE, 0, mut useCounts);
-                    if nodes <= MAX_INLINE_NODES {
-                        mut wrapperRetExpr.set(f.name, retE);
-                        mut wrapperFnIdx.set(f.name, fi);
-                        mut wrapperRetExprSet.add(retE);
+                if not hasMutParam {
+                    blk := m.blocks[f.bodyBlockId];
+                    var retStmtIdx := -1;
+                    var nonNopCount := 0;
+                    var si := 0;
+                    loop si < blk.stmtCount {
+                        st := m.stmts[blk.stmtStart + si];
+                        if st.kind == .Nop {
+                            /* skip */
+                        } else if st.kind == .Block and st.bodyBlockId >= 0 and m.blocks[st.bodyBlockId].stmtCount == 0 {
+                            /* empty lexical wrapper block has no side effects */
+                        } else {
+                            nonNopCount += 1;
+                            if st.kind == .Return and st.exprId >= 0 { retStmtIdx = blk.stmtStart + si; }
+                        }
+                        si += 1;
+                    }
+                    if nonNopCount == 1 and retStmtIdx >= 0 {
+                        retE := m.stmts[retStmtIdx].exprId;
+                        nodes := analyzeInlineExpr(m, f.name, pNames, retE, 0, mut useCounts);
+                        if nodes <= maxNodes {
+                            mut wrapperRetExpr.set(f.name, retE);
+                            mut wrapperFnIdx.set(f.name, fi);
+                            mut wrapperRetExprSet.add(retE);
+                        }
                     }
                 }
             }
@@ -254,7 +346,7 @@ inlineSmallWrappers := fn(m: mut lmir.LmirModule): Unit {
     if wrapperFnIdx.size() == 0 { return; }
 
     var round := 0;
-    loop round < 2 {
+    loop round < 4 {
         var inlinedThisRound := 0;
         origExprLen := m.exprs.length();
         var ei := 0;

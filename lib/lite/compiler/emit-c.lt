@@ -398,8 +398,16 @@ emitCTypeDefs := fn(m: lmir.LmirModule, b: mut tb.TextBuilder): Unit {
     mut b.append("#if defined(__GNUC__) || defined(__clang__)\n");
     mut b.append("#define LT_UNUSED __attribute__((unused))\n");
     mut b.append("#define LT_INLINE static inline __attribute__((unused))\n");
+    mut b.append("#define LT_ALWAYS_INLINE static inline __attribute__((always_inline, unused))\n");
+    mut b.append("#define LT_NOINLINE __attribute__((noinline, unused))\n");
     mut b.append("#define LT_PACKED __attribute__((packed))\n");
-    mut b.append("#else\n#define LT_UNUSED\n#define LT_INLINE static inline\n#define LT_PACKED\n#endif\n");
+    mut b.append("#elif defined(_MSC_VER)\n");
+    mut b.append("#define LT_UNUSED\n");
+    mut b.append("#define LT_INLINE static __inline\n");
+    mut b.append("#define LT_ALWAYS_INLINE static __forceinline\n");
+    mut b.append("#define LT_NOINLINE __declspec(noinline)\n");
+    mut b.append("#define LT_PACKED\n");
+    mut b.append("#else\n#define LT_UNUSED\n#define LT_INLINE static inline\n#define LT_ALWAYS_INLINE static inline\n#define LT_NOINLINE\n#define LT_PACKED\n#endif\n");
     mut b.append("#if defined(__STDC_NO_THREADS__) || defined(__wasm__)\n");
     mut b.append("#define LT_THREAD_LOCAL static\n");
     mut b.append("#else\n#define LT_THREAD_LOCAL static _Thread_local\n#endif\n");
@@ -629,7 +637,12 @@ emitFnSignature := fn(m: lmir.LmirModule, f: lmir.LmirFn, b: mut tb.TextBuilder,
     if f.isExtern and f.externMod == "lite_host" and not isPublicDecl {
         mut b.append("static LT_UNUSED ");
     } else if not isPublicDecl and not f.isExport and not f.isExtern {
-        mut b.append("static LT_UNUSED ");
+        match f.inlinePolicy {
+            .Always { mut b.append("LT_ALWAYS_INLINE "); }
+            .Hint { mut b.append("LT_INLINE "); }
+            .Never { mut b.append("static LT_NOINLINE "); }
+            .Default { mut b.append("static LT_UNUSED "); }
+        }
     } else if f.isExtern {
         mut b.append("extern ");
     }

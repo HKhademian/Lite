@@ -169,7 +169,7 @@ pub emitFnSubtypingAdapter := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.L
         paramStart = wpSpan.start, paramCount = wpSpan.count,
         localStart = wlSpan.start, localCount = wlSpan.count,
         bodyBlockId = blkId, cleanupBlockId = -1,
-        noPanic = false, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+        noPanic = false, inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     mut ctx.fnRetTypes.set(wName, annTd.retTypeId);
     mut ao := lmir.makeExpr(.AddrOf, annFnTy);

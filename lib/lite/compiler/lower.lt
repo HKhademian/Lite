@@ -490,7 +490,7 @@ lowerPropertyDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             paramStart = pSpan.start, paramCount = pSpan.count,
             localStart = lSpan.start, localCount = lSpan.count,
             bodyBlockId = bId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic,
-            isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+            inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
         });
     }
 
@@ -532,7 +532,7 @@ lowerPropertyDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
             paramStart = pSpan.start, paramCount = pSpan.count,
             localStart = lSpan.start, localCount = lSpan.count,
             bodyBlockId = bId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic,
-            isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+            inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
         });
     }
     ctx.curSelfTypeName = "";
@@ -721,6 +721,7 @@ lowerFnDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess: 
         bodyBlockId = bodyBlkId,
         cleanupBlockId = -1,
         noPanic = not ctx.fnMayPanic and not isIntr,
+        inlinePolicy = lowerTypes.inlinePolicyOfDecl(m, d),
         isExport = isPlayExport,
         exportName = playExportNm,
         isExtern = extAttr.found,
@@ -875,7 +876,7 @@ lowerImplDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             paramStart = pSpan.start, paramCount = pSpan.count,
             localStart = lSpan.start, localCount = lSpan.count,
             bodyBlockId = bodyBlkId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic,
-            isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+            inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
         });
 
         /* Emit trampoline `$_ifw_<Target>_<Iface>_<method>(__env: $Env_Box, ...rest) -> DirectCall(implFnName, [__env->self, ...])` */
@@ -922,7 +923,7 @@ lowerImplDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             paramStart = wpSpan.start, paramCount = wpSpan.count,
             localStart = wlSpan.start, localCount = wlSpan.count,
             bodyBlockId = wBlk, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic,
-            isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+            inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
         });
         _unN := paramNms.length();
         ifi += 1;
@@ -1135,7 +1136,7 @@ pub instantiateGenericFnCall := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes
         paramStart = pSpan.start, paramCount = pSpan.count,
         localStart = lSpan.start, localCount = lSpan.count,
         bodyBlockId = gBodyBlkId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic,
-        isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+        inlinePolicy = lowerTypes.inlinePolicyOfDecl(gm, gd), isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     mut ctx.fnRetTypes.set(specFnName, gRetTy);
 
@@ -1399,7 +1400,7 @@ pub instantiateGenericTypeMember := fn(mod: mut lmir.LmirModule, ctx: mut lowerT
         paramStart = pSpan.start, paramCount = pSpan.count,
         localStart = lSpan.start, localCount = lSpan.count,
         bodyBlockId = bodyBlkId, cleanupBlockId = -1, noPanic = not ctx.fnMayPanic,
-        isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+        inlinePolicy = lowerTypes.inlinePolicyOfDecl(om, gd), isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
 
     ctx.curSelfTypeName = prevSelfNm;
@@ -2545,7 +2546,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
         }
         topLocSpan := lmir.pushLocals(mut mod, topLmirLocals);
         _mainId := lmir.pushFn(mut mod, lmir.LmirFn {
-            name = "$main",
+            name = lmir.ENTRY_MAIN,
             fnTypeId = -1,
             retTypeId = 0,
             paramStart = 0,
@@ -2555,6 +2556,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             bodyBlockId = entryBlk,
             cleanupBlockId = -1,
             noPanic = not ctx.fnMayPanic,
+            inlinePolicy = .Default,
             isExport = false,
             exportName = "",
             isExtern = false,
@@ -2563,6 +2565,13 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             isIntrinsic = false,
             intrinsicName = ""
         });
+    }
+
+    cycErr := opt.checkAlwaysInlineCycles(mod);
+    if cycErr =!= "" {
+        mod.ok = false;
+        mod.error = cycErr;
+        return mod;
     }
 
     if runOpts {

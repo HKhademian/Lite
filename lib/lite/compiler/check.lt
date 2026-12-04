@@ -2169,6 +2169,67 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
         return TY_ERROR;
     }
 
+    /* Validate #inline / #inline(hint|always|never) attribute rules */
+    {
+        var inlineCount := 0;
+        var hasInlineAlways := false;
+        var ia := 0;
+        loop ia < d.attrCount {
+            attr := m.attrs[d.attrStart + ia];
+            if attr.name == ast.ATTR_INLINE {
+                inlineCount = inlineCount + 1;
+                if attr.argCount > 1 {
+                    setError(mut sess, modPath, loc.line, loc.column, "#inline expects no argument or one of: hint, always, never");
+                    return TY_ERROR;
+                }
+                if attr.argCount == 1 {
+                    ae := m.exprs[m.childIds[attr.argStart]];
+                    aNm := if ae.kind == .Name or ae.kind == .StringLit { ae.text } else { "" };
+                    if aNm =!= "hint" and aNm =!= "always" and aNm =!= "never" {
+                        setError(mut sess, modPath, loc.line, loc.column, "#inline expects no argument or one of: hint, always, never");
+                        return TY_ERROR;
+                    }
+                    if aNm == "always" { hasInlineAlways = true; }
+                }
+            }
+            ia = ia + 1;
+        }
+        if d.initExprId >= 0 and d.initExprId < m.exprs.length() and m.exprs[d.initExprId].kind == .FnLit {
+            fnIe := m.exprs[d.initExprId];
+            if fnIe.armStart =!= d.attrStart or fnIe.armCount =!= d.attrCount {
+                var fia := 0;
+                loop fia < fnIe.armCount {
+                    attr := m.attrs[fnIe.armStart + fia];
+                    if attr.name == ast.ATTR_INLINE {
+                        inlineCount = inlineCount + 1;
+                        if attr.argCount > 1 {
+                            setError(mut sess, modPath, loc.line, loc.column, "#inline expects no argument or one of: hint, always, never");
+                            return TY_ERROR;
+                        }
+                        if attr.argCount == 1 {
+                            ae := m.exprs[m.childIds[attr.argStart]];
+                            aNm := if ae.kind == .Name or ae.kind == .StringLit { ae.text } else { "" };
+                            if aNm =!= "hint" and aNm =!= "always" and aNm =!= "never" {
+                                setError(mut sess, modPath, loc.line, loc.column, "#inline expects no argument or one of: hint, always, never");
+                                return TY_ERROR;
+                            }
+                            if aNm == "always" { hasInlineAlways = true; }
+                        }
+                    }
+                    fia = fia + 1;
+                }
+            }
+        }
+        if inlineCount > 1 {
+            setError(mut sess, modPath, loc.line, loc.column, "duplicate #inline attribute on " + d.name);
+            return TY_ERROR;
+        }
+        if hasInlineAlways and declHasAttr(m, d, ast.ATTR_EXTERN) and (d.initExprId < 0 or (m.exprs[d.initExprId].kind == .FnLit and m.exprs[d.initExprId].rhsId < 0)) {
+            setError(mut sess, modPath, loc.line, loc.column, "#inline(always) cannot be applied to bodyless #extern declaration " + d.name);
+            return TY_ERROR;
+        }
+    }
+
     if declHasAttr(m, d, ast.ATTR_INTRINSIC) {
         if declHasAttr(m, d, ast.ATTR_PROTECTED) {
             if not isTrustedStdlibCaller(sess, modPath) {

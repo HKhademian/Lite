@@ -1920,7 +1920,7 @@ lowerFnLitExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, ses
         paramStart = cpSpan.start, paramCount = cpSpan.count,
         localStart = clSpan.start, localCount = clSpan.count,
         bodyBlockId = bodyBlkId, cleanupBlockId = -1, noPanic = not clsMayPanic,
-        isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+        inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
 
     /* Restore enclosing fn state */
@@ -3382,7 +3382,7 @@ pub lowerExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                         paramStart = 0, paramCount = 0,
                         localStart = ctLocSpan.start, localCount = ctLocSpan.count,
                         bodyBlockId = ctBlk, cleanupBlockId = -1, noPanic = false,
-                        isExport = false, exportName = "", isExtern = false,
+                        inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false,
                         externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
                     });
                     prog := litevm.compileLmirToLvm(mod);

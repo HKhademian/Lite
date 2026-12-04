@@ -399,17 +399,51 @@ pub hasAttrName := fn(m: ast.ModuleAst, d: ast.DeclNode, attrName: String): (fou
             if attr.argCount >= 1 {
                 e0 := m.exprs[m.childIds[attr.argStart]];
                 if e0.kind == .IntLit { aInt = parsePositiveInt(e0.text, 0); }
-                if e0.kind == .StringLit { s1 = e0.text; }
+                if e0.kind == .StringLit or e0.kind == .Name { s1 = e0.text; }
             }
             if attr.argCount >= 2 {
                 e1 := m.exprs[m.childIds[attr.argStart + 1]];
-                if e1.kind == .StringLit { s2 = e1.text; }
+                if e1.kind == .StringLit or e1.kind == .Name { s2 = e1.text; }
             }
             return (found = true, argInt = aInt, argStr1 = s1, argStr2 = s2);
         }
         ai = ai + 1;
     }
+    if d.initExprId >= 0 and d.initExprId < m.exprs.length() {
+        ie := m.exprs[d.initExprId];
+        if ie.kind == .FnLit {
+            var fai := 0;
+            loop fai < ie.armCount {
+                attr := m.attrs[ie.armStart + fai];
+                if attr.name == attrName {
+                    var aInt := 0;
+                    var s1 := "";
+                    var s2 := "";
+                    if attr.argCount >= 1 {
+                        e0 := m.exprs[m.childIds[attr.argStart]];
+                        if e0.kind == .IntLit { aInt = parsePositiveInt(e0.text, 0); }
+                        if e0.kind == .StringLit or e0.kind == .Name { s1 = e0.text; }
+                    }
+                    if attr.argCount >= 2 {
+                        e1 := m.exprs[m.childIds[attr.argStart + 1]];
+                        if e1.kind == .StringLit or e1.kind == .Name { s2 = e1.text; }
+                    }
+                    return (found = true, argInt = aInt, argStr1 = s1, argStr2 = s2);
+                }
+                fai = fai + 1;
+            }
+        }
+    }
     (found = false, argInt = 0, argStr1 = "", argStr2 = "")
+};
+
+/** Resolves `#inline` / `#inline(hint|always|never)` on declaration `d` to a typed `InlinePolicy`. */
+pub inlinePolicyOfDecl := fn(m: ast.ModuleAst, d: ast.DeclNode): lmir.InlinePolicy {
+    a := hasAttrName(m, d, ast.ATTR_INLINE);
+    if not a.found { return .Default; }
+    if a.argStr1 == "always" { return .Always; }
+    if a.argStr1 == "never" { return .Never; }
+    .Hint
 };
 
 /** Resolves an instance method call name using concrete type name, module owner, and concrete alias name. */
@@ -1412,7 +1446,7 @@ pub ensureDropFnForType := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, tyId:
         paramStart = lSpan.start, paramCount = 1,
         localStart = lSpan.start, localCount = lSpan.count,
         bodyBlockId = blkId, cleanupBlockId = -1,
-        noPanic = false, isExport = false, exportName = "",
+        noPanic = false, inlinePolicy = .Default, isExport = false, exportName = "",
         isExtern = false, externMod = "", externName = "",
         isIntrinsic = false, intrinsicName = ""
     });
@@ -1779,7 +1813,7 @@ pub lowerEnumToName := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, enumExpr:
             paramStart = pSpan.start, paramCount = pSpan.count,
             localStart = lSpan.start, localCount = lSpan.count,
             bodyBlockId = bodyBlk, cleanupBlockId = -1, noPanic = true,
-            isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+            inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
         });
         mut ctx.fnRetTypes.set(fnName, 4);
     }
@@ -3162,7 +3196,7 @@ pub ensureStrDebugFn := fn(mod: mut lmir.LmirModule): String {
         paramStart = pSpan.start, paramCount = pSpan.count,
         localStart = lSpan.start, localCount = lSpan.count,
         bodyBlockId = bodyBlk, cleanupBlockId = -1, noPanic = true,
-        isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+        inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     fnName
 };
@@ -3209,7 +3243,7 @@ ensureBuiltinFmtWrapperFn := fn(mod: mut lmir.LmirModule, ctx: mut LowerCtx, wNa
         paramStart = wpSpan.start, paramCount = wpSpan.count,
         localStart = wlSpan.start, localCount = wlSpan.count,
         bodyBlockId = wBlk, cleanupBlockId = -1, noPanic = true,
-        isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
+        inlinePolicy = .Default, isExport = false, exportName = "", isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
 };
 
