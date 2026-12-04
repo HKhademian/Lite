@@ -1,0 +1,244 @@
+/** Step W5.1 codec conformance tests: pure-Lite TOML, YAML, and XML codecs (`DataDoc`, `Encoder`, `Decoder`, escaping, comments, nested records/arrays, cross-format round-trips, and malformed-input diagnostics). */
+
+io := import "core/io";
+ser := import "data/serializable";
+toml := import "data/toml";
+yaml := import "data/yaml";
+xml := import "data/xml";
+{ Error } := import "type/error";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+var passed := 0;
+var failed := 0;
+
+assertTrue := fn(name: String, cond: Bool, detail: String): Unit {
+    if cond {
+        passed += 1;
+    } else {
+        failed += 1;
+        io.errorLine("FAIL [" + name + "]: " + detail);
+    }
+};
+
+assertEq := fn(name: String, expected: String, actual: String): Unit {
+    assertTrue(name, expected == actual, "expected=" + expected + " actual=" + actual);
+};
+
+/* Populate any concrete DataDoc-backed encoder via `Encoder` methods. */
+encodeSampleDoc := fn(): ser.DataDoc {
+    var mut enc := ser.DataDocEncoder.create();
+    mut enc.beginObject();
+    mut enc.writeFieldName("name");
+    mut enc.writeString("demo-app");
+    mut enc.writeFieldName("port");
+    mut enc.writeInt(8080);
+    mut enc.writeFieldName("offset");
+    mut enc.writeInt(-42);
+    mut enc.writeFieldName("enabled");
+    mut enc.writeBool(true);
+    mut enc.writeFieldName("note");
+    mut enc.writeString("line1\n<tag & \"quote\">");
+    mut enc.writeFieldName("tags");
+    mut enc.beginArray();
+    mut enc.writeString("alpha");
+    mut enc.writeString("beta");
+    mut enc.endArray();
+    mut enc.writeFieldName("empty");
+    mut enc.beginArray();
+    mut enc.endArray();
+    mut enc.writeFieldName("target");
+    mut enc.beginObject();
+    mut enc.writeFieldName("platform");
+    mut enc.writeString("wasm");
+    mut enc.writeFieldName("retries");
+    mut enc.writeInt(3);
+    mut enc.endObject();
+    mut enc.writeFieldName("tasks");
+    mut enc.beginArray();
+    mut enc.beginObject();
+    mut enc.writeFieldName("name");
+    mut enc.writeString("build");
+    mut enc.writeFieldName("cmd");
+    mut enc.writeString("lite build");
+    mut enc.endObject();
+    mut enc.beginObject();
+    mut enc.writeFieldName("name");
+    mut enc.writeString("test");
+    mut enc.writeFieldName("cmd");
+    mut enc.writeString("lite test");
+    mut enc.endObject();
+    mut enc.endArray();
+    mut enc.endObject();
+    enc.doc
+};
+
+verifyDataDocDecoder := fn(label: String, doc: ser.DataDoc): Unit {
+    assertTrue(label + " parsed ok", doc.ok, doc.error);
+    var mut dec := ser.DataDocDecoder.create(doc);
+    assertEq(label + " name", "demo-app", mut dec.readFieldString("name") else(_e) { "" });
+    assertTrue(label + " port == 8080", (mut dec.readFieldInt("port") else(_e) { 0 }) == 8080, "");
+    assertTrue(label + " offset == -42", (mut dec.readFieldInt("offset") else(_e) { 0 }) == -42, "");
+    assertTrue(label + " enabled == true", (mut dec.readFieldBool("enabled") else(_e) { false }) == true, "");
+    assertEq(label + " note escape", "line1\n<tag & \"quote\">", mut dec.readFieldString("note") else(_e) { "" });
+    emptyStrs: List<String> = [];
+    tags := mut dec.readFieldStringList("tags") else(_e) { emptyStrs };
+    assertTrue(label + " tags", tags.length() == 2 and tags[0] == "alpha" and tags[1] == "beta", "");
+    assertTrue(label + " empty len == 0", (dec.readFieldArrayLen("empty") else(_e) { -1 }) == 0, "");
+    entT := mut dec.enterObjectField("target") else(_e) { false };
+    assertTrue(label + " enter target", entT, "");
+    if entT {
+        assertEq(label + " target.platform", "wasm", mut dec.readFieldString("platform") else(_e) { "" });
+        assertTrue(label + " target.retries == 3", (mut dec.readFieldInt("retries") else(_e) { 0 }) == 3, "");
+        mut dec.leaveScope();
+    }
+    assertTrue(label + " tasks len == 2", (dec.readFieldArrayLen("tasks") else(_e) { -1 }) == 2, "");
+    ent1 := mut dec.enterFieldArrayItem("tasks", 1) else(_e) { false };
+    assertTrue(label + " enter tasks[1]", ent1, "");
+    if ent1 {
+        assertEq(label + " tasks[1].name", "test", mut dec.readFieldString("name") else(_e) { "" });
+        assertEq(label + " tasks[1].cmd", "lite test", mut dec.readFieldString("cmd") else(_e) { "" });
+        mut dec.leaveScope();
+    }
+};
+
+runCodecTests := fn(): Unit {
+    /* 0. Direct Encoder / Decoder methods on TomlEncoder, YamlEncoder, XmlEncoder */
+    var mut te := toml.TomlEncoder.create();
+    mut te.beginObject();
+    mut te.writeFieldName("k");
+    mut te.writeString("v");
+    mut te.writeFieldName("n");
+    mut te.writeInt(7);
+    mut te.endObject();
+    teStr := te.finish();
+    var mut td := toml.TomlDecoder.create(teStr);
+    assertEq("TomlEncoder/Decoder k", "v", mut td.readFieldString("k") else(_e) { "" });
+    assertTrue("TomlEncoder/Decoder n", (mut td.readFieldInt("n") else(_e) { 0 }) == 7, "");
+
+    var mut ye := yaml.YamlEncoder.create();
+    mut ye.beginObject();
+    mut ye.writeFieldName("k");
+    mut ye.writeString("v");
+    mut ye.writeFieldName("n");
+    mut ye.writeInt(7);
+    mut ye.endObject();
+    yeStr := ye.finish();
+    var mut yd := yaml.YamlDecoder.create(yeStr);
+    assertEq("YamlEncoder/Decoder k", "v", mut yd.readFieldString("k") else(_e) { "" });
+    assertTrue("YamlEncoder/Decoder n", (mut yd.readFieldInt("n") else(_e) { 0 }) == 7, "");
+
+    var mut xe := xml.XmlEncoder.create();
+    mut xe.beginObject();
+    mut xe.writeFieldName("k");
+    mut xe.writeString("v");
+    mut xe.writeFieldName("n");
+    mut xe.writeInt(7);
+    mut xe.endObject();
+    xeStr := xe.finish();
+    var mut xd := xml.XmlDecoder.create(xeStr);
+    assertEq("XmlEncoder/Decoder k", "v", mut xd.readFieldString("k") else(_e) { "" });
+    assertTrue("XmlEncoder/Decoder n", (mut xd.readFieldInt("n") else(_e) { 0 }) == 7, "");
+
+    /* 1. Rich structured DataDoc across JSON, TOML, YAML, XML */
+    sampleDoc := encodeSampleDoc();
+    jsonText := ser.formatJsonDoc(sampleDoc);
+    tomlText := toml.formatTomlDoc(sampleDoc);
+    yamlText := yaml.formatYamlDoc(sampleDoc);
+    xmlText := xml.formatXmlDoc(sampleDoc);
+
+    assertTrue("TOML contains [target]", tomlText.contains("[target]"), tomlText);
+    assertTrue("TOML contains [[tasks]]", tomlText.contains("[[tasks]]"), tomlText);
+    assertTrue("YAML contains target:", yamlText.contains("target:"), yamlText);
+    assertTrue("XML contains <lite", xmlText.contains("<lite"), xmlText);
+
+    tDoc := toml.parseTomlDoc(tomlText);
+    yDoc := yaml.parseYamlDoc(yamlText);
+    xDoc := xml.parseXmlDoc(xmlText);
+    verifyDataDocDecoder("TOML", tDoc);
+    verifyDataDocDecoder("YAML", yDoc);
+    verifyDataDocDecoder("XML", xDoc);
+
+    /* 2. Cross-format DataDoc canonical JSON equivalence: JSON == TOML == YAML == XML */
+    tJson := ser.formatJsonDoc(tDoc);
+    yJson := ser.formatJsonDoc(yDoc);
+    xJson := ser.formatJsonDoc(xDoc);
+    assertEq("JSON == TOML canonical JSON", jsonText, tJson);
+    assertEq("TOML == YAML canonical JSON", tJson, yJson);
+    assertEq("YAML == XML canonical JSON", yJson, xJson);
+
+    /* 3. Hand-authored TOML with comments, literal strings, dotted keys, inline tables, underscore ints */
+    handToml :=
+        "# top comment\n" +
+        "title = 'hello # not comment'\n" +
+        "count = 1_000\n" +
+        "inline = { a = 1, b = true }\n" +
+        "nested.deep = \"ok\"\n" +
+        "nums = [\n  10, # inline comment\n  20,\n]\n";
+    htDoc := toml.parseTomlDoc(handToml);
+    assertTrue("hand TOML parses: " + htDoc.error, htDoc.ok, htDoc.error);
+    assertEq("hand TOML title", "hello # not comment", ser.docFieldStringOr(htDoc, htDoc.rootId, "title", ""));
+    assertTrue("hand TOML count == 1000", ser.docFieldIntOr(htDoc, htDoc.rootId, "count", 0) == 1000, "");
+    inId := ser.docField(htDoc, htDoc.rootId, "inline");
+    assertTrue("hand TOML inline.b == true", ser.docFieldBoolOr(htDoc, inId, "b", false) == true, "");
+    nId := ser.docField(htDoc, htDoc.rootId, "nested");
+    assertEq("hand TOML nested.deep", "ok", ser.docFieldStringOr(htDoc, nId, "deep", ""));
+
+    /* 4. Hand-authored YAML with comments, document markers, flow collections, single quotes */
+    handYaml :=
+        "---\n" +
+        "# comment\n" +
+        "title: 'it''s yaml'\n" +
+        "items: [a, b, c]\n" +
+        "meta: { ok: true, count: 7 }\n" +
+        "...\n";
+    hyDoc := yaml.parseYamlDoc(handYaml);
+    assertTrue("hand YAML parses: " + hyDoc.error, hyDoc.ok, hyDoc.error);
+    assertEq("hand YAML single-quote", "it's yaml", ser.docFieldStringOr(hyDoc, hyDoc.rootId, "title", ""));
+    mId := ser.docField(hyDoc, hyDoc.rootId, "meta");
+    assertTrue("hand YAML meta.count == 7", ser.docFieldIntOr(hyDoc, mId, "count", 0) == 7, "");
+
+    /* 5. Hand-authored XML with declaration, comments, attributes, entities */
+    handXml :=
+        "<?xml version=\"1.0\"?>\n" +
+        "<!-- config -->\n" +
+        "<lite>\n" +
+        "  <name>a &amp; b</name>\n" +
+        "  <count type=\"int\">99</count>\n" +
+        "  <flag type=\"bool\">false</flag>\n" +
+        "</lite>\n";
+    hxDoc := xml.parseXmlDoc(handXml);
+    assertTrue("hand XML parses: " + hxDoc.error, hxDoc.ok, hxDoc.error);
+    assertEq("hand XML entity", "a & b", ser.docFieldStringOr(hxDoc, hxDoc.rootId, "name", ""));
+    assertTrue("hand XML count == 99", ser.docFieldIntOr(hxDoc, hxDoc.rootId, "count", 0) == 99, "");
+    assertTrue("hand XML flag == false", ser.docFieldBoolOr(hxDoc, hxDoc.rootId, "flag", true) == false, "");
+
+    /* 6. Malformed-input diagnostics across all 3 codecs */
+    badToml1 := toml.parseTomlDoc("key = \"unterminated\n");
+    assertTrue("TOML rejects unterminated string", not badToml1.ok and badToml1.error.contains("TOML"), badToml1.error);
+    badToml2 := toml.parseTomlDoc("a = 1\na = 2\n");
+    assertTrue("TOML rejects duplicate key", not badToml2.ok and badToml2.error.contains("duplicate"), badToml2.error);
+    badToml3 := toml.parseTomlDoc("[unclosed\n");
+    assertTrue("TOML rejects unclosed table", not badToml3.ok, badToml3.error);
+
+    badYaml1 := yaml.parseYamlDoc("a:\n\tb: 1\n");
+    assertTrue("YAML rejects tab indentation", not badYaml1.ok and badYaml1.error.contains("tabs"), badYaml1.error);
+    badYaml2 := yaml.parseYamlDoc("a: [1, 2\n");
+    assertTrue("YAML rejects unclosed flow array", not badYaml2.ok, badYaml2.error);
+    badYaml3 := yaml.parseYamlDoc("a: \"unterminated\n");
+    assertTrue("YAML rejects unclosed quote", not badYaml3.ok, badYaml3.error);
+
+    badXml1 := xml.parseXmlDoc("<lite><open></wrong></lite>");
+    assertTrue("XML rejects mismatched closing tag", not badXml1.ok and badXml1.error.contains("mismatched"), badXml1.error);
+    badXml2 := xml.parseXmlDoc("<lite><!-- unclosed");
+    assertTrue("XML rejects unclosed comment", not badXml2.ok, badXml2.error);
+    badXml3 := xml.parseXmlDoc("<lite><num type=\"int\">abc</num></lite>");
+    assertTrue("XML rejects invalid int", not badXml3.ok, badXml3.error);
+
+    io.outputLine("data-codecs: " + passed.toText() + " passed, " + failed.toText() + " failed");
+    if failed > 0 { io.exit(1); }
+};
+
+runCodecTests();

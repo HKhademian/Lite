@@ -1,0 +1,727 @@
+/* Pure self-hosted TOML 1.0 core codec implementing `data/serializable` (`Encoder`, `Decoder`, and `DataDoc` round-trips). */
+
+ser := import "data/serializable";
+{ TextBuilder } := import "core/text-builder";
+{ Error } := import "type/error";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+/* --- Mutable builder tree frozen into `ser.DataDoc` --- */
+
+TomlNodeKind := enum {
+    Null;
+    Bool;
+    Int;
+    String;
+    Array;
+    Table;
+};
+
+TomlNode := record {
+    kind: TomlNodeKind;
+    boolVal: Bool;
+    intVal: Int;
+    strVal: String;
+    keys: List<String>;
+    children: List<Int>;
+};
+
+TomlBuilder := record {
+    ok: Bool;
+    error: String;
+    nodes: List<TomlNode>;
+};
+
+newTomlBuilder := fn(): TomlBuilder {
+    emptyK: List<String> = [];
+    emptyC: List<Int> = [];
+    root := TomlNode { kind = .Table, boolVal = false, intVal = 0, strVal = "", keys = emptyK, children = emptyC };
+    TomlBuilder { ok = true, error = "", nodes = [root] }
+};
+
+tbPush := fn(tb: mut TomlBuilder, nd: TomlNode): Int {
+    id := tb.nodes.length();
+    mut tb.nodes.pushBack(nd);
+    id
+};
+
+tbNewTable := fn(tb: mut TomlBuilder): Int {
+    emptyK: List<String> = [];
+    emptyC: List<Int> = [];
+    tbPush(mut tb, TomlNode { kind = .Table, boolVal = false, intVal = 0, strVal = "", keys = emptyK, children = emptyC })
+};
+
+tbNewArray := fn(tb: mut TomlBuilder): Int {
+    emptyK: List<String> = [];
+    emptyC: List<Int> = [];
+    tbPush(mut tb, TomlNode { kind = .Array, boolVal = false, intVal = 0, strVal = "", keys = emptyK, children = emptyC })
+};
+
+tbTableFind := fn(tb: TomlBuilder, tblId: Int, key: String): Int {
+    nd := tb.nodes[tblId];
+    var i := 0;
+    loop i < nd.keys.length() {
+        if nd.keys[i] == key { return nd.children[i]; }
+        i += 1;
+    }
+    -1
+};
+
+tbTableSet := fn(tb: mut TomlBuilder, tblId: Int, key: String, valId: Int): Bool {
+    var mut nd := tb.nodes[tblId];
+    var i := 0;
+    loop i < nd.keys.length() {
+        if nd.keys[i] == key { return false; }
+        i += 1;
+    }
+    mut nd.keys.pushBack(key);
+    mut nd.children.pushBack(valId);
+    mut tb.nodes.setAt(tblId, nd);
+    true
+};
+
+tbArrayPush := fn(tb: mut TomlBuilder, arrId: Int, valId: Int): Unit {
+    var mut nd := tb.nodes[arrId];
+    mut nd.children.pushBack(valId);
+    mut tb.nodes.setAt(arrId, nd);
+};
+
+/* --- Cursor & lexer helpers --- */
+
+TomlParser := record {
+    src: String;
+    pos: Int;
+    line: Int;
+    ok: Bool;
+    error: String;
+    tb: TomlBuilder;
+};
+
+tpFail := fn(p: mut TomlParser, msg: String): Unit {
+    if p.ok {
+        p.ok = false;
+        p.error = "TOML line " + p.line.toText() + ": " + msg;
+    }
+};
+
+tpAtEnd := fn(p: TomlParser): Bool { p.pos >= p.src.length() };
+
+tpPeek := fn(p: TomlParser): String {
+    if p.pos >= p.src.length() { "" } else { p.src.at(p.pos) }
+};
+
+tpAdvance := fn(p: mut TomlParser): String {
+    if p.pos >= p.src.length() { return ""; }
+    ch := p.src.at(p.pos);
+    p.pos += 1;
+    if ch == "\n" { p.line += 1; }
+    ch
+};
+
+tpSkipWs := fn(p: mut TomlParser): Unit {
+    loop p.pos < p.src.length() {
+        ch := p.src.at(p.pos);
+        if ch == " " or ch == "\t" { p.pos += 1; } else { break; }
+    }
+};
+
+tpSkipWsAndComments := fn(p: mut TomlParser): Unit {
+    loop p.pos < p.src.length() {
+        ch := p.src.at(p.pos);
+        if ch == " " or ch == "\t" or ch == "\r" {
+            p.pos += 1;
+        } else if ch == "\n" {
+            p.pos += 1;
+            p.line += 1;
+        } else if ch == "#" {
+            loop p.pos < p.src.length() and p.src.at(p.pos) =!= "\n" {
+                p.pos += 1;
+            }
+        } else {
+            break;
+        }
+    }
+};
+
+tpSkipLineRest := fn(p: mut TomlParser): Unit {
+    tpSkipWs(mut p);
+    if p.pos < p.src.length() and p.src.at(p.pos) == "#" {
+        loop p.pos < p.src.length() and p.src.at(p.pos) =!= "\n" {
+            p.pos += 1;
+        }
+    }
+    if p.pos < p.src.length() and p.src.at(p.pos) == "\r" { p.pos += 1; }
+    if p.pos < p.src.length() and p.src.at(p.pos) == "\n" {
+        p.pos += 1;
+        p.line += 1;
+    } else if p.pos < p.src.length() {
+        tpFail(mut p, "unexpected trailing character '" + p.src.at(p.pos) + "'");
+    }
+};
+
+isBareKeyChar := fn(ch: String): Bool {
+    (ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z")
+    or (ch >= "0" and ch <= "9") or ch == "_" or ch == "-"
+};
+
+tpReadBasicString := fn(p: mut TomlParser): String {
+    _q := tpAdvance(mut p);
+    mut out: TextBuilder;
+    loop p.pos < p.src.length() {
+        ch := tpAdvance(mut p);
+        if ch == "\"" {
+            return out.build();
+        }
+        if ch == "\n" {
+            tpFail(mut p, "unterminated basic string");
+            return "";
+        }
+        if ch == "\\" {
+            if tpAtEnd(p) { tpFail(mut p, "unterminated string escape"); return ""; }
+            esc := tpAdvance(mut p);
+            if esc == "\"" { mut out.append("\""); }
+            else if esc == "\\" { mut out.append("\\"); }
+            else if esc == "n" { mut out.append("\n"); }
+            else if esc == "r" { mut out.append("\r"); }
+            else if esc == "t" { mut out.append("\t"); }
+            else if esc == "b" { mut out.append(String.fromCodePoint(8).text); }
+            else if esc == "f" { mut out.append(String.fromCodePoint(12).text); }
+            else { tpFail(mut p, "invalid escape '\\" + esc + "'"); return ""; }
+        } else {
+            mut out.append(ch);
+        }
+    }
+    tpFail(mut p, "unterminated basic string");
+    ""
+};
+
+tpReadLiteralString := fn(p: mut TomlParser): String {
+    _q := tpAdvance(mut p);
+    mut out: TextBuilder;
+    loop p.pos < p.src.length() {
+        ch := tpAdvance(mut p);
+        if ch == "'" { return out.build(); }
+        if ch == "\n" { tpFail(mut p, "unterminated literal string"); return ""; }
+        mut out.append(ch);
+    }
+    tpFail(mut p, "unterminated literal string");
+    ""
+};
+
+tpReadKeyPart := fn(p: mut TomlParser): String {
+    tpSkipWs(mut p);
+    ch := tpPeek(p);
+    if ch == "\"" { return tpReadBasicString(mut p); }
+    if ch == "'" { return tpReadLiteralString(mut p); }
+    start := p.pos;
+    loop p.pos < p.src.length() and isBareKeyChar(p.src.at(p.pos)) {
+        p.pos += 1;
+    }
+    if p.pos == start {
+        tpFail(mut p, "expected key");
+        return "";
+    }
+    p.src.slice(start, p.pos)
+};
+
+tpReadDottedKey := fn(p: mut TomlParser): List<String> {
+    mut parts: List<String> = [];
+    first := tpReadKeyPart(mut p);
+    if not p.ok { return parts; }
+    mut parts.pushBack(first);
+    loop p.ok {
+        tpSkipWs(mut p);
+        if tpPeek(p) == "." {
+            _dot := tpAdvance(mut p);
+            part := tpReadKeyPart(mut p);
+            if not p.ok { return parts; }
+            mut parts.pushBack(part);
+        } else {
+            break;
+        }
+    }
+    parts
+};
+
+tpEnsureTablePath := fn(p: mut TomlParser, startTbl: Int, parts: List<String>, count: Int): Int {
+    var cur := startTbl;
+    var i := 0;
+    loop i < count {
+        seg := parts[i];
+        existing := tbTableFind(p.tb, cur, seg);
+        if existing >= 0 {
+            exNd := p.tb.nodes[existing];
+            if exNd.kind == .Table {
+                cur = existing;
+            } else if exNd.kind == .Array and exNd.children.length() > 0 {
+                lastId := exNd.children[exNd.children.length() - 1];
+                if p.tb.nodes[lastId].kind == .Table {
+                    cur = lastId;
+                } else {
+                    tpFail(mut p, "key '" + seg + "' is not a table");
+                    return -1;
+                }
+            } else {
+                tpFail(mut p, "key '" + seg + "' conflicts with non-table value");
+                return -1;
+            }
+        } else {
+            sub := tbNewTable(mut p.tb);
+            _ok := tbTableSet(mut p.tb, cur, seg, sub);
+            cur = sub;
+        }
+        i += 1;
+    }
+    cur
+};
+
+tpParseValue := fn(p: mut TomlParser, depth: Int): Int {
+    if depth > 48 { tpFail(mut p, "nesting depth exceeded"); return -1; }
+    tpSkipWs(mut p);
+    if tpAtEnd(p) { tpFail(mut p, "expected value"); return -1; }
+    ch := tpPeek(p);
+    if ch == "\"" {
+        s := tpReadBasicString(mut p);
+        if not p.ok { return -1; }
+        emptyK: List<String> = [];
+        emptyC: List<Int> = [];
+        return tbPush(mut p.tb, TomlNode { kind = .String, boolVal = false, intVal = 0, strVal = s, keys = emptyK, children = emptyC });
+    }
+    if ch == "'" {
+        s := tpReadLiteralString(mut p);
+        if not p.ok { return -1; }
+        emptyK: List<String> = [];
+        emptyC: List<Int> = [];
+        return tbPush(mut p.tb, TomlNode { kind = .String, boolVal = false, intVal = 0, strVal = s, keys = emptyK, children = emptyC });
+    }
+    if ch == "[" {
+        _open := tpAdvance(mut p);
+        arrId := tbNewArray(mut p.tb);
+        loop p.ok {
+            tpSkipWsAndComments(mut p);
+            if tpAtEnd(p) { tpFail(mut p, "unterminated array"); return -1; }
+            if tpPeek(p) == "]" { _close := tpAdvance(mut p); return arrId; }
+            itemId := self(mut p, depth + 1);
+            if not p.ok { return -1; }
+            tbArrayPush(mut p.tb, arrId, itemId);
+            tpSkipWsAndComments(mut p);
+            if tpPeek(p) == "," {
+                _c := tpAdvance(mut p);
+            } else if tpPeek(p) == "]" {
+                _close := tpAdvance(mut p);
+                return arrId;
+            } else {
+                tpFail(mut p, "expected ',' or ']' in array");
+                return -1;
+            }
+        }
+        return -1;
+    }
+    if ch == "{" {
+        _open := tpAdvance(mut p);
+        tblId := tbNewTable(mut p.tb);
+        loop p.ok {
+            tpSkipWs(mut p);
+            if tpAtEnd(p) { tpFail(mut p, "unterminated inline table"); return -1; }
+            if tpPeek(p) == "}" { _close := tpAdvance(mut p); return tblId; }
+            kParts := tpReadDottedKey(mut p);
+            if not p.ok { return -1; }
+            tpSkipWs(mut p);
+            if tpPeek(p) =!= "=" { tpFail(mut p, "expected '=' in inline table"); return -1; }
+            _eq := tpAdvance(mut p);
+            vId := self(mut p, depth + 1);
+            if not p.ok { return -1; }
+            targetTbl := tpEnsureTablePath(mut p, tblId, kParts, kParts.length() - 1);
+            if not p.ok { return -1; }
+            lastKey := kParts[kParts.length() - 1];
+            if not tbTableSet(mut p.tb, targetTbl, lastKey, vId) {
+                tpFail(mut p, "duplicate key '" + lastKey + "'");
+                return -1;
+            }
+            tpSkipWs(mut p);
+            if tpPeek(p) == "," {
+                _c := tpAdvance(mut p);
+            } else if tpPeek(p) == "}" {
+                _close := tpAdvance(mut p);
+                return tblId;
+            } else {
+                tpFail(mut p, "expected ',' or '}' in inline table");
+                return -1;
+            }
+        }
+        return -1;
+    }
+    /* Bare scalar: true, false, null, or integer */
+    start := p.pos;
+    loop p.pos < p.src.length() {
+        c := p.src.at(p.pos);
+        if c == " " or c == "\t" or c == "\r" or c == "\n" or c == "," or c == "]" or c == "}" or c == "#" {
+            break;
+        }
+        p.pos += 1;
+    }
+    tok := p.src.slice(start, p.pos);
+    emptyK: List<String> = [];
+    emptyC: List<Int> = [];
+    if tok == "true" {
+        return tbPush(mut p.tb, TomlNode { kind = .Bool, boolVal = true, intVal = 0, strVal = "", keys = emptyK, children = emptyC });
+    }
+    if tok == "false" {
+        return tbPush(mut p.tb, TomlNode { kind = .Bool, boolVal = false, intVal = 0, strVal = "", keys = emptyK, children = emptyC });
+    }
+    if tok == "" {
+        tpFail(mut p, "expected value");
+        return -1;
+    }
+    /* Parse optional signed integer with '_' digit separators */
+    mut digits: TextBuilder;
+    var i := 0;
+    if tok.at(0) == "+" or tok.at(0) == "-" {
+        if tok.at(0) == "-" { mut digits.append("-"); }
+        i = 1;
+    }
+    var hasDigit := false;
+    loop i < tok.length() {
+        c := tok.at(i);
+        if c == "_" { i += 1; continue; }
+        if c >= "0" and c <= "9" {
+            hasDigit = true;
+            mut digits.append(c);
+            i += 1;
+        } else {
+            tpFail(mut p, "invalid TOML value '" + tok + "'");
+            return -1;
+        }
+    }
+    if not hasDigit {
+        tpFail(mut p, "invalid TOML integer '" + tok + "'");
+        return -1;
+    }
+    parsed := digits.build().toInt();
+    if not parsed.ok {
+        tpFail(mut p, "invalid TOML integer '" + tok + "'");
+        return -1;
+    }
+    tbPush(mut p.tb, TomlNode { kind = .Int, boolVal = false, intVal = parsed.value, strVal = "", keys = emptyK, children = emptyC })
+};
+
+freezeTomlNode := fn(tb: TomlBuilder, nid: Int, doc: mut ser.DataDoc, depth: Int): Int {
+    if nid < 0 or nid >= tb.nodes.length() or depth > 48 {
+        return ser.docPushNull(mut doc);
+    }
+    nd := tb.nodes[nid];
+    match nd.kind {
+        .Null { ser.docPushNull(mut doc) }
+        .Bool { ser.docPushBool(mut doc, nd.boolVal) }
+        .Int { ser.docPushInt(mut doc, nd.intVal) }
+        .String { ser.docPushString(mut doc, nd.strVal) }
+        .Array {
+            mut cids: List<Int> = [];
+            loop nd.children as ch {
+                mut cids.pushBack(self(tb, ch, mut doc, depth + 1));
+            }
+            ser.docPushArray(mut doc, cids)
+        }
+        .Table {
+            mut vals: List<Int> = [];
+            loop nd.children as ch {
+                mut vals.pushBack(self(tb, ch, mut doc, depth + 1));
+            }
+            ser.docPushObject(mut doc, nd.keys, vals)
+        }
+    }
+};
+
+/** Parses TOML `source` into a format-agnostic `ser.DataDoc`. */
+pub parseTomlDoc := fn(source: String): ser.DataDoc {
+    var mut p := TomlParser { src = source, pos = 0, line = 1, ok = true, error = "", tb = newTomlBuilder() };
+    var curTbl := 0;
+
+    loop p.ok {
+        tpSkipWsAndComments(mut p);
+        if tpAtEnd(p) { break; }
+        ch := tpPeek(p);
+        if ch == "[" {
+            _b1 := tpAdvance(mut p);
+            isArrayTbl := tpPeek(p) == "[";
+            if isArrayTbl { _b2 := tpAdvance(mut p); }
+            parts := tpReadDottedKey(mut p);
+            if not p.ok { break; }
+            tpSkipWs(mut p);
+            if isArrayTbl {
+                if tpPeek(p) =!= "]" { tpFail(mut p, "expected ']]' closing array-of-tables header"); break; }
+                _c1 := tpAdvance(mut p);
+                if tpPeek(p) =!= "]" { tpFail(mut p, "expected ']]' closing array-of-tables header"); break; }
+                _c2 := tpAdvance(mut p);
+            } else {
+                if tpPeek(p) =!= "]" { tpFail(mut p, "expected ']' closing table header"); break; }
+                _c1 := tpAdvance(mut p);
+            }
+            tpSkipLineRest(mut p);
+            if not p.ok { break; }
+
+            parentTbl := tpEnsureTablePath(mut p, 0, parts, parts.length() - 1);
+            if not p.ok { break; }
+            lastKey := parts[parts.length() - 1];
+            if isArrayTbl {
+                ex := tbTableFind(p.tb, parentTbl, lastKey);
+                var arrId := -1;
+                if ex >= 0 {
+                    if p.tb.nodes[ex].kind =!= .Array {
+                        tpFail(mut p, "cannot redefine non-array key '" + lastKey + "' as [[array]]");
+                        break;
+                    }
+                    arrId = ex;
+                } else {
+                    arrId = tbNewArray(mut p.tb);
+                    _ok := tbTableSet(mut p.tb, parentTbl, lastKey, arrId);
+                }
+                elemTbl := tbNewTable(mut p.tb);
+                tbArrayPush(mut p.tb, arrId, elemTbl);
+                curTbl = elemTbl;
+            } else {
+                curTbl = tpEnsureTablePath(mut p, parentTbl, [lastKey], 1);
+            }
+        } else {
+            parts := tpReadDottedKey(mut p);
+            if not p.ok { break; }
+            tpSkipWs(mut p);
+            if tpPeek(p) =!= "=" {
+                tpFail(mut p, "expected '=' after key");
+                break;
+            }
+            _eq := tpAdvance(mut p);
+            valId := tpParseValue(mut p, 0);
+            if not p.ok { break; }
+            tpSkipLineRest(mut p);
+            if not p.ok { break; }
+            targetTbl := tpEnsureTablePath(mut p, curTbl, parts, parts.length() - 1);
+            if not p.ok { break; }
+            lastKey := parts[parts.length() - 1];
+            if not tbTableSet(mut p.tb, targetTbl, lastKey, valId) {
+                tpFail(mut p, "duplicate key '" + lastKey + "'");
+                break;
+            }
+        }
+    }
+
+    var mut doc := ser.newDataDoc();
+    if not p.ok {
+        doc.ok = false;
+        doc.error = p.error;
+        return doc;
+    }
+    doc.rootId = freezeTomlNode(p.tb, 0, mut doc, 0);
+    doc
+};
+
+/* --- TOML Formatter --- */
+
+quoteTomlString := fn(s: String): String {
+    mut b: TextBuilder;
+    mut b.append("\"");
+    var i := 0;
+    loop i < s.length() {
+        ch := s.at(i);
+        if ch == "\\" { mut b.append("\\\\"); }
+        else if ch == "\"" { mut b.append("\\\""); }
+        else if ch == "\n" { mut b.append("\\n"); }
+        else if ch == "\r" { mut b.append("\\r"); }
+        else if ch == "\t" { mut b.append("\\t"); }
+        else { mut b.append(ch); }
+        i += 1;
+    }
+    mut b.append("\"");
+    b.build()
+};
+
+formatTomlKey := fn(k: String): String {
+    if k == "" { return "\"\""; }
+    var i := 0;
+    loop i < k.length() {
+        if not isBareKeyChar(k.at(i)) { return quoteTomlString(k); }
+        i += 1;
+    }
+    k
+};
+
+isArrayOfObjects := fn(doc: ser.DataDoc, nodeId: Int): Bool {
+    if nodeId < 0 or nodeId >= doc.nodes.length() { return false; }
+    nd := doc.nodes[nodeId];
+    if nd.kind =!= .Array or nd.childCount == 0 { return false; }
+    var i := 0;
+    loop i < nd.childCount {
+        cid := doc.childIds[nd.childStart + i];
+        if doc.nodes[cid].kind =!= .Object { return false; }
+        i += 1;
+    }
+    true
+};
+
+formatTomlInline := fn(doc: ser.DataDoc, nodeId: Int, b: mut TextBuilder, depth: Int): Unit {
+    if nodeId < 0 or nodeId >= doc.nodes.length() or depth > 48 {
+        mut b.append("\"\"");
+        return;
+    }
+    nd := doc.nodes[nodeId];
+    match nd.kind {
+        .Null { mut b.append("\"\""); }
+        .Bool { mut b.append(if nd.boolVal { "true" } else { "false" }); }
+        .Int { mut b.append(nd.intVal.toText()); }
+        .String { mut b.append(quoteTomlString(nd.strVal)); }
+        .Array {
+            mut b.append("[");
+            var i := 0;
+            loop i < nd.childCount {
+                if i > 0 { mut b.append(", "); }
+                self(doc, doc.childIds[nd.childStart + i], mut b, depth + 1);
+                i += 1;
+            }
+            mut b.append("]");
+        }
+        .Object {
+            mut b.append("{ ");
+            var i := 0;
+            loop i < nd.childCount {
+                if i > 0 { mut b.append(", "); }
+                mut b.append(formatTomlKey(doc.keyPool[nd.keyStart + i]));
+                mut b.append(" = ");
+                self(doc, doc.childIds[nd.childStart + i], mut b, depth + 1);
+                i += 1;
+            }
+            mut b.append(" }");
+        }
+    };
+};
+
+formatTomlTable := fn(doc: ser.DataDoc, nodeId: Int, prefix: String, b: mut TextBuilder, depth: Int): Unit {
+    if nodeId < 0 or nodeId >= doc.nodes.length() or depth > 32 { return; }
+    nd := doc.nodes[nodeId];
+    if nd.kind =!= .Object { return; }
+
+    /* Pass 1: scalar and scalar-array keys */
+    var i := 0;
+    loop i < nd.childCount {
+        k := doc.keyPool[nd.keyStart + i];
+        cid := doc.childIds[nd.childStart + i];
+        cnd := doc.nodes[cid];
+        if cnd.kind =!= .Object and not isArrayOfObjects(doc, cid) {
+            mut b.append(formatTomlKey(k));
+            mut b.append(" = ");
+            formatTomlInline(doc, cid, mut b, depth + 1);
+            mut b.append("\n");
+        }
+        i += 1;
+    }
+
+    /* Pass 2: nested tables */
+    i = 0;
+    loop i < nd.childCount {
+        k := doc.keyPool[nd.keyStart + i];
+        cid := doc.childIds[nd.childStart + i];
+        cnd := doc.nodes[cid];
+        if cnd.kind == .Object {
+            fullKey := if prefix == "" { formatTomlKey(k) } else { prefix + "." + formatTomlKey(k) };
+            mut b.append("\n[");
+            mut b.append(fullKey);
+            mut b.append("]\n");
+            self(doc, cid, fullKey, mut b, depth + 1);
+        }
+        i += 1;
+    }
+
+    /* Pass 3: arrays of tables */
+    i = 0;
+    loop i < nd.childCount {
+        k := doc.keyPool[nd.keyStart + i];
+        cid := doc.childIds[nd.childStart + i];
+        if isArrayOfObjects(doc, cid) {
+            arrNd := doc.nodes[cid];
+            fullKey := if prefix == "" { formatTomlKey(k) } else { prefix + "." + formatTomlKey(k) };
+            var ai := 0;
+            loop ai < arrNd.childCount {
+                elemId := doc.childIds[arrNd.childStart + ai];
+                mut b.append("\n[[");
+                mut b.append(fullKey);
+                mut b.append("]]\n");
+                self(doc, elemId, fullKey, mut b, depth + 1);
+                ai += 1;
+            }
+        }
+        i += 1;
+    }
+};
+
+/** Formats `doc` into canonical TOML text. */
+pub formatTomlDoc := fn(doc: ser.DataDoc): String {
+    mut b: TextBuilder;
+    if doc.rootId >= 0 and doc.rootId < doc.nodes.length() {
+        formatTomlTable(doc, doc.rootId, "", mut b, 0);
+    }
+    b.build()
+};
+
+/* --- `Encoder` and `Decoder` conformances --- */
+
+/** TOML encoder implementing `ser.Encoder`. */
+pub TomlEncoder := record {
+    inner: ser.DataDocEncoder;
+};
+
+pub TomlEncoder.create := fn(): TomlEncoder {
+    TomlEncoder { inner = ser.DataDocEncoder.create() }
+};
+
+pub impl TomlEncoder as ser.Encoder {
+    beginObject := fn(self: mut Self): Unit { mut self.inner.beginObject(); };
+    endObject := fn(self: mut Self): Unit { mut self.inner.endObject(); };
+    beginArray := fn(self: mut Self): Unit { mut self.inner.beginArray(); };
+    endArray := fn(self: mut Self): Unit { mut self.inner.endArray(); };
+    writeFieldName := fn(self: mut Self, name: String): Unit { mut self.inner.writeFieldName(name); };
+    writeNull := fn(self: mut Self): Unit { mut self.inner.writeNull(); };
+    writeBool := fn(self: mut Self, value: Bool): Unit { mut self.inner.writeBool(value); };
+    writeInt := fn(self: mut Self, value: Int): Unit { mut self.inner.writeInt(value); };
+    writeString := fn(self: mut Self, value: String): Unit { mut self.inner.writeString(value); };
+    finish := fn(self: Self): String { formatTomlDoc(self.inner.doc) };
+};
+
+/** TOML decoder implementing `ser.Decoder`. */
+pub TomlDecoder := record {
+    inner: ser.DataDocDecoder;
+};
+
+pub TomlDecoder.create := fn(source: String): TomlDecoder {
+    TomlDecoder { inner = ser.DataDocDecoder.create(parseTomlDoc(source)) }
+};
+
+pub impl TomlDecoder as ser.Decoder {
+    readBool := fn(self: mut Self): Bool ! Error { mut self.inner.readBool() };
+    readInt := fn(self: mut Self): Int ! Error { mut self.inner.readInt() };
+    readString := fn(self: mut Self): String ! Error { mut self.inner.readString() };
+    readFieldBool := fn(self: mut Self, name: String): Bool ! Error { mut self.inner.readFieldBool(name) };
+    readFieldInt := fn(self: mut Self, name: String): Int ! Error { mut self.inner.readFieldInt(name) };
+    readFieldString := fn(self: mut Self, name: String): String ! Error { mut self.inner.readFieldString(name) };
+    hasField := fn(self: Self, name: String): Bool { self.inner.hasField(name) };
+    enterObjectField := fn(self: mut Self, name: String): Bool ! Error { mut self.inner.enterObjectField(name) };
+    leaveScope := fn(self: mut Self): Unit { mut self.inner.leaveScope(); };
+    readFieldArrayLen := fn(self: Self, name: String): Int ! Error { self.inner.readFieldArrayLen(name) };
+    enterFieldArrayItem := fn(self: mut Self, name: String, index: Int): Bool ! Error { mut self.inner.enterFieldArrayItem(name, index) };
+    readFieldStringList := fn(self: mut Self, name: String): List<String> ! Error { mut self.inner.readFieldStringList(name) };
+    readFieldKeys := fn(self: Self, name: String): List<String> ! Error { self.inner.readFieldKeys(name) };
+};
+
+/** Encodes any `Serializable` value into canonical TOML text. */
+pub toToml := fn(value: ser.Serializable): String {
+    mut enc := TomlEncoder.create();
+    value.encode(mut enc);
+    enc.finish()
+};
+
+/** Decodes any `Deserializable` type `T` from TOML `source`. */
+pub fromToml := fn<T: Type<ser.Deserializable>>(source: String): T ! Error {
+    mut dec := TomlDecoder.create(source);
+    T.decode(mut dec)
+};

@@ -716,3 +716,290 @@ pub formatJsonDoc := fn(doc: DataDoc): String {
     formatJsonNodeInto(doc, doc.rootId, mut b, 0);
     b.build()
 };
+
+formatPrettyJsonNodeInto := fn(doc: DataDoc, nodeId: Int, b: mut TextBuilder, indent: Int, depth: Int): Unit {
+    if nodeId < 0 or nodeId >= doc.nodes.length() or depth > 48 {
+        mut b.append("null");
+        return;
+    }
+    nd := doc.nodes[nodeId];
+    match nd.kind {
+        .Null { mut b.append("null"); }
+        .Bool { mut b.append(json.encodeBool(nd.boolVal)); }
+        .Int { mut b.append(json.encodeInt(nd.intVal)); }
+        .String { mut b.append(json.quoteString(nd.strVal)); }
+        .Array {
+            if nd.childCount == 0 {
+                mut b.append("[]");
+                return;
+            }
+            mut b.append("[\n");
+            var i := 0;
+            loop i < nd.childCount {
+                var sp := 0;
+                loop sp < indent + 2 { mut b.append(" "); sp += 1; }
+                self(doc, doc.childIds[nd.childStart + i], mut b, indent + 2, depth + 1);
+                if i + 1 < nd.childCount { mut b.append(","); }
+                mut b.append("\n");
+                i += 1;
+            }
+            var sp2 := 0;
+            loop sp2 < indent { mut b.append(" "); sp2 += 1; }
+            mut b.append("]");
+        }
+        .Object {
+            if nd.childCount == 0 {
+                mut b.append("{}");
+                return;
+            }
+            mut b.append("{\n");
+            var i := 0;
+            loop i < nd.childCount {
+                var sp := 0;
+                loop sp < indent + 2 { mut b.append(" "); sp += 1; }
+                mut b.append(json.quoteString(doc.keyPool[nd.keyStart + i]));
+                mut b.append(": ");
+                self(doc, doc.childIds[nd.childStart + i], mut b, indent + 2, depth + 1);
+                if i + 1 < nd.childCount { mut b.append(","); }
+                mut b.append("\n");
+                i += 1;
+            }
+            var sp2 := 0;
+            loop sp2 < indent { mut b.append(" "); sp2 += 1; }
+            mut b.append("}");
+        }
+    };
+};
+
+/** Formats `doc` into pretty 2-space indented RFC-8259 JSON text. */
+pub formatPrettyJsonDoc := fn(doc: DataDoc): String {
+    mut b: TextBuilder;
+    formatPrettyJsonNodeInto(doc, doc.rootId, mut b, 0, 0);
+    mut b.append("\n");
+    b.build()
+};
+
+/* --- Reusable `DataDocEncoder` & `DataDocDecoder` (backing TOML, YAML, XML `Encoder`/`Decoder` conformances) --- */
+
+DocEncFrame := record {
+    isObject: Bool;
+    keys: List<String>;
+    vals: List<Int>;
+    pendingKey: String;
+};
+
+/** Format-agnostic `Encoder` that builds a flat-arena `DataDoc`. */
+pub DataDocEncoder := record {
+    doc: DataDoc;
+    frames: List<DocEncFrame>;
+};
+
+/** Creates a fresh `DataDocEncoder`. */
+pub DataDocEncoder.create := fn(): DataDocEncoder {
+    emptyFrames: List<DocEncFrame> = [];
+    DataDocEncoder { doc = newDataDoc(), frames = emptyFrames }
+};
+
+docEncAttach := fn(enc: mut DataDocEncoder, nid: Int): Unit {
+    n := enc.frames.length();
+    if n == 0 {
+        enc.doc.rootId = nid;
+        return;
+    }
+    var mut top := enc.frames[n - 1];
+    if top.isObject {
+        mut top.keys.pushBack(top.pendingKey);
+        mut top.vals.pushBack(nid);
+        top.pendingKey = "";
+    } else {
+        mut top.vals.pushBack(nid);
+    }
+    mut enc.frames.setAt(n - 1, top);
+};
+
+pub impl DataDocEncoder as Encoder {
+    beginObject := fn(self: mut Self): Unit {
+        emptyK: List<String> = [];
+        emptyV: List<Int> = [];
+        mut self.frames.pushBack(DocEncFrame { isObject = true, keys = emptyK, vals = emptyV, pendingKey = "" });
+    };
+    endObject := fn(self: mut Self): Unit {
+        if self.frames.length() == 0 { return; }
+        f := mut self.frames.popBack();
+        nid := docPushObject(mut self.doc, f.keys, f.vals);
+        docEncAttach(mut self, nid);
+    };
+    beginArray := fn(self: mut Self): Unit {
+        emptyK: List<String> = [];
+        emptyV: List<Int> = [];
+        mut self.frames.pushBack(DocEncFrame { isObject = false, keys = emptyK, vals = emptyV, pendingKey = "" });
+    };
+    endArray := fn(self: mut Self): Unit {
+        if self.frames.length() == 0 { return; }
+        f := mut self.frames.popBack();
+        nid := docPushArray(mut self.doc, f.vals);
+        docEncAttach(mut self, nid);
+    };
+    writeFieldName := fn(self: mut Self, name: String): Unit {
+        n := self.frames.length();
+        if n == 0 { return; }
+        var mut top := self.frames[n - 1];
+        top.pendingKey = name;
+        mut self.frames.setAt(n - 1, top);
+    };
+    writeNull := fn(self: mut Self): Unit {
+        nid := docPushNull(mut self.doc);
+        docEncAttach(mut self, nid);
+    };
+    writeBool := fn(self: mut Self, value: Bool): Unit {
+        nid := docPushBool(mut self.doc, value);
+        docEncAttach(mut self, nid);
+    };
+    writeInt := fn(self: mut Self, value: Int): Unit {
+        nid := docPushInt(mut self.doc, value);
+        docEncAttach(mut self, nid);
+    };
+    writeString := fn(self: mut Self, value: String): Unit {
+        nid := docPushString(mut self.doc, value);
+        docEncAttach(mut self, nid);
+    };
+    finish := fn(self: Self): String {
+        formatJsonDoc(self.doc)
+    };
+};
+
+/** Format-agnostic `Decoder` operating over a parsed `DataDoc` with nested scope stack. */
+pub DataDocDecoder := record {
+    doc: DataDoc;
+    curId: Int;
+    idStack: List<Int>;
+};
+
+/** Creates a `DataDocDecoder` positioned at `doc.rootId`. */
+pub DataDocDecoder.create := fn(doc: DataDoc): DataDocDecoder {
+    emptyStack: List<Int> = [];
+    DataDocDecoder { =doc, curId = doc.rootId, idStack = emptyStack }
+};
+
+pub impl DataDocDecoder as Decoder {
+    readBool := fn(self: mut Self): Bool ! Error {
+        if not self.doc.ok { return .err(Error.new("DecodeError", self.doc.error)); }
+        if self.curId < 0 or self.curId >= self.doc.nodes.length() {
+            return .err(Error.new("DecodeError", "invalid node id"));
+        }
+        nd := self.doc.nodes[self.curId];
+        if nd.kind =!= .Bool { return .err(Error.new("DecodeError", "expected bool node")); }
+        nd.boolVal
+    };
+    readInt := fn(self: mut Self): Int ! Error {
+        if not self.doc.ok { return .err(Error.new("DecodeError", self.doc.error)); }
+        if self.curId < 0 or self.curId >= self.doc.nodes.length() {
+            return .err(Error.new("DecodeError", "invalid node id"));
+        }
+        nd := self.doc.nodes[self.curId];
+        if nd.kind =!= .Int { return .err(Error.new("DecodeError", "expected int node")); }
+        nd.intVal
+    };
+    readString := fn(self: mut Self): String ! Error {
+        if not self.doc.ok { return .err(Error.new("DecodeError", self.doc.error)); }
+        if self.curId < 0 or self.curId >= self.doc.nodes.length() {
+            return .err(Error.new("DecodeError", "invalid node id"));
+        }
+        nd := self.doc.nodes[self.curId];
+        if nd.kind =!= .String { return .err(Error.new("DecodeError", "expected string node")); }
+        nd.strVal
+    };
+    readFieldBool := fn(self: mut Self, name: String): Bool ! Error {
+        if not self.doc.ok { return .err(Error.new("DecodeError", self.doc.error)); }
+        fid := docField(self.doc, self.curId, name);
+        if fid < 0 { return .err(Error.new("DecodeError", "missing bool field: " + name)); }
+        nd := self.doc.nodes[fid];
+        if nd.kind =!= .Bool { return .err(Error.new("DecodeError", "invalid bool field: " + name)); }
+        nd.boolVal
+    };
+    readFieldInt := fn(self: mut Self, name: String): Int ! Error {
+        if not self.doc.ok { return .err(Error.new("DecodeError", self.doc.error)); }
+        fid := docField(self.doc, self.curId, name);
+        if fid < 0 { return .err(Error.new("DecodeError", "missing int field: " + name)); }
+        nd := self.doc.nodes[fid];
+        if nd.kind =!= .Int { return .err(Error.new("DecodeError", "invalid int field: " + name)); }
+        nd.intVal
+    };
+    readFieldString := fn(self: mut Self, name: String): String ! Error {
+        if not self.doc.ok { return .err(Error.new("DecodeError", self.doc.error)); }
+        fid := docField(self.doc, self.curId, name);
+        if fid < 0 { return .err(Error.new("DecodeError", "missing string field: " + name)); }
+        nd := self.doc.nodes[fid];
+        if nd.kind =!= .String { return .err(Error.new("DecodeError", "invalid string field: " + name)); }
+        nd.strVal
+    };
+    hasField := fn(self: Self, name: String): Bool {
+        self.doc.ok and docField(self.doc, self.curId, name) >= 0
+    };
+    enterObjectField := fn(self: mut Self, name: String): Bool ! Error {
+        if not self.doc.ok { return .err(Error.new("DecodeError", self.doc.error)); }
+        fid := docField(self.doc, self.curId, name);
+        if fid < 0 { return .err(Error.new("DecodeError", "missing object field: " + name)); }
+        if self.doc.nodes[fid].kind =!= .Object { return .err(Error.new("DecodeError", "expected object field: " + name)); }
+        mut self.idStack.pushBack(self.curId);
+        self.curId = fid;
+        true
+    };
+    leaveScope := fn(self: mut Self): Unit {
+        if self.idStack.length() > 0 {
+            self.curId = mut self.idStack.popBack();
+        }
+    };
+    readFieldArrayLen := fn(self: Self, name: String): Int ! Error {
+        if not self.doc.ok { return .err(Error.new("DecodeError", self.doc.error)); }
+        fid := docField(self.doc, self.curId, name);
+        if fid < 0 { return .err(Error.new("DecodeError", "missing array field: " + name)); }
+        nd := self.doc.nodes[fid];
+        if nd.kind =!= .Array { return .err(Error.new("DecodeError", "expected array field: " + name)); }
+        nd.childCount
+    };
+    enterFieldArrayItem := fn(self: mut Self, name: String, index: Int): Bool ! Error {
+        if not self.doc.ok { return .err(Error.new("DecodeError", self.doc.error)); }
+        fid := docField(self.doc, self.curId, name);
+        if fid < 0 { return .err(Error.new("DecodeError", "missing array field: " + name)); }
+        nd := self.doc.nodes[fid];
+        if nd.kind =!= .Array { return .err(Error.new("DecodeError", "expected array field: " + name)); }
+        if index < 0 or index >= nd.childCount {
+            return .err(Error.new("DecodeError", "array index out of bounds for field: " + name));
+        }
+        mut self.idStack.pushBack(self.curId);
+        self.curId = self.doc.childIds[nd.childStart + index];
+        true
+    };
+    readFieldStringList := fn(self: mut Self, name: String): List<String> ! Error {
+        if not self.doc.ok { return .err(Error.new("DecodeError", self.doc.error)); }
+        fid := docField(self.doc, self.curId, name);
+        if fid < 0 { return .err(Error.new("DecodeError", "missing string list field: " + name)); }
+        nd := self.doc.nodes[fid];
+        if nd.kind =!= .Array { return .err(Error.new("DecodeError", "expected array field: " + name)); }
+        mut out: List<String> = [];
+        var i := 0;
+        loop i < nd.childCount {
+            cid := self.doc.childIds[nd.childStart + i];
+            cnd := self.doc.nodes[cid];
+            if cnd.kind =!= .String { return .err(Error.new("DecodeError", "expected string element in field: " + name)); }
+            mut out.pushBack(cnd.strVal);
+            i += 1;
+        }
+        out
+    };
+    readFieldKeys := fn(self: Self, name: String): List<String> ! Error {
+        if not self.doc.ok { return .err(Error.new("DecodeError", self.doc.error)); }
+        fid := docField(self.doc, self.curId, name);
+        if fid < 0 { return .err(Error.new("DecodeError", "missing object field: " + name)); }
+        nd := self.doc.nodes[fid];
+        if nd.kind =!= .Object { return .err(Error.new("DecodeError", "expected object field: " + name)); }
+        mut out: List<String> = [];
+        var i := 0;
+        loop i < nd.childCount {
+            mut out.pushBack(self.doc.keyPool[nd.keyStart + i]);
+            i += 1;
+        }
+        out
+    };
+};

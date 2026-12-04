@@ -1,0 +1,451 @@
+/* Pure self-hosted structured XML codec implementing `data/serializable` (`Encoder`, `Decoder`, and `DataDoc` round-trips). */
+
+ser := import "data/serializable";
+{ TextBuilder } := import "core/text-builder";
+{ Error } := import "type/error";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+XmlParser := record {
+    src: String;
+    pos: Int;
+    doc: ser.DataDoc;
+};
+
+xpFail := fn(p: mut XmlParser, msg: String): Unit {
+    if p.doc.ok {
+        p.doc.ok = false;
+        p.doc.error = "XML offset " + p.pos.toText() + ": " + msg;
+    }
+};
+
+xpSkipWs := fn(p: mut XmlParser): Unit {
+    loop p.pos < p.src.length() {
+        ch := p.src.at(p.pos);
+        if ch == " " or ch == "\t" or ch == "\r" or ch == "\n" { p.pos += 1; } else { break; }
+    }
+};
+
+xpSkipTrivia := fn(p: mut XmlParser): Unit {
+    loop p.pos < p.src.length() and p.doc.ok {
+        xpSkipWs(mut p);
+        if p.src.startsWithAt(p.pos, "<!--") {
+            endIdx := p.src.indexOf("-->", p.pos + 4);
+            if endIdx < 0 { xpFail(mut p, "unterminated XML comment"); return; }
+            p.pos = endIdx + 3;
+        } else if p.src.startsWithAt(p.pos, "<?") {
+            endIdx := p.src.indexOf("?>", p.pos + 2);
+            if endIdx < 0 { xpFail(mut p, "unterminated XML processing instruction"); return; }
+            p.pos = endIdx + 2;
+        } else {
+            break;
+        }
+    }
+};
+
+isXmlNameChar := fn(ch: String): Bool {
+    (ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z")
+    or (ch >= "0" and ch <= "9") or ch == "_" or ch == "-" or ch == ":" or ch == "."
+};
+
+xpReadName := fn(p: mut XmlParser): String {
+    start := p.pos;
+    loop p.pos < p.src.length() and isXmlNameChar(p.src.at(p.pos)) {
+        p.pos += 1;
+    }
+    if p.pos == start {
+        xpFail(mut p, "expected XML tag or attribute name");
+        return "";
+    }
+    p.src.slice(start, p.pos)
+};
+
+unescapeXmlText := fn(raw: String): String {
+    if not raw.contains("&") { return raw; }
+    mut out: TextBuilder;
+    var i := 0;
+    n := raw.length();
+    loop i < n {
+        ch := raw.at(i);
+        if ch == "&" {
+            semi := raw.indexOf(";", i + 1);
+            if semi > i {
+                ent := raw.slice(i + 1, semi);
+                if ent == "amp" { mut out.append("&"); i = semi + 1; continue; }
+                if ent == "lt" { mut out.append("<"); i = semi + 1; continue; }
+                if ent == "gt" { mut out.append(">"); i = semi + 1; continue; }
+                if ent == "quot" { mut out.append("\""); i = semi + 1; continue; }
+                if ent == "apos" { mut out.append("'"); i = semi + 1; continue; }
+                if ent == "#10" or ent == "#xA" or ent == "#xa" { mut out.append("\n"); i = semi + 1; continue; }
+                if ent == "#13" or ent == "#xD" or ent == "#xd" { mut out.append("\r"); i = semi + 1; continue; }
+                if ent == "#9" or ent == "#x9" { mut out.append("\t"); i = semi + 1; continue; }
+            }
+        }
+        mut out.append(ch);
+        i += 1;
+    }
+    out.build()
+};
+
+escapeXmlText := fn(raw: String): String {
+    mut out: TextBuilder;
+    var i := 0;
+    loop i < raw.length() {
+        ch := raw.at(i);
+        if ch == "&" { mut out.append("&amp;"); }
+        else if ch == "<" { mut out.append("&lt;"); }
+        else if ch == ">" { mut out.append("&gt;"); }
+        else if ch == "\"" { mut out.append("&quot;"); }
+        else if ch == "'" { mut out.append("&apos;"); }
+        else if ch == "\r" { mut out.append("&#13;"); }
+        else { mut out.append(ch); }
+        i += 1;
+    }
+    out.build()
+};
+
+xpReadAttrValue := fn(p: mut XmlParser): String {
+    xpSkipWs(mut p);
+    if p.pos >= p.src.length() { xpFail(mut p, "expected attribute value"); return ""; }
+    q := p.src.at(p.pos);
+    if q =!= "\"" and q =!= "'" { xpFail(mut p, "expected quoted attribute value"); return ""; }
+    p.pos += 1;
+    start := p.pos;
+    closeIdx := p.src.indexOf(q, start);
+    if closeIdx < 0 { xpFail(mut p, "unterminated XML attribute value"); return ""; }
+    raw := p.src.slice(start, closeIdx);
+    p.pos = closeIdx + 1;
+    unescapeXmlText(raw)
+};
+
+XmlElemParsed := record {
+    tag: String;
+    nodeId: Int;
+};
+
+xpParseElement := fn(p: mut XmlParser, depth: Int): XmlElemParsed {
+    if depth > 48 { xpFail(mut p, "XML nesting depth exceeded"); return XmlElemParsed { tag = "", nodeId = -1 }; }
+    xpSkipTrivia(mut p);
+    if not p.doc.ok { return XmlElemParsed { tag = "", nodeId = -1 }; }
+    if p.pos >= p.src.length() or p.src.at(p.pos) =!= "<" {
+        xpFail(mut p, "expected '<'");
+        return XmlElemParsed { tag = "", nodeId = -1 };
+    }
+    p.pos += 1;
+    tag := xpReadName(mut p);
+    if not p.doc.ok { return XmlElemParsed { tag = "", nodeId = -1 }; }
+
+    var typeHint := "";
+    var keyOverride := "";
+    mut attrKeys: List<String> = [];
+    mut attrVals: List<String> = [];
+    var selfClosing := false;
+
+    loop p.pos < p.src.length() and p.doc.ok {
+        xpSkipWs(mut p);
+        if p.src.startsWithAt(p.pos, "/>") {
+            p.pos += 2;
+            selfClosing = true;
+            break;
+        }
+        if p.pos < p.src.length() and p.src.at(p.pos) == ">" {
+            p.pos += 1;
+            break;
+        }
+        ak := xpReadName(mut p);
+        if not p.doc.ok { return XmlElemParsed { tag = "", nodeId = -1 }; }
+        xpSkipWs(mut p);
+        if p.pos >= p.src.length() or p.src.at(p.pos) =!= "=" {
+            xpFail(mut p, "expected '=' after XML attribute '" + ak + "'");
+            return XmlElemParsed { tag = "", nodeId = -1 };
+        }
+        p.pos += 1;
+        av := xpReadAttrValue(mut p);
+        if not p.doc.ok { return XmlElemParsed { tag = "", nodeId = -1 }; }
+        if ak == "type" {
+            typeHint = av;
+        } else if ak == "key" {
+            keyOverride = av;
+        } else {
+            mut attrKeys.pushBack(ak);
+            mut attrVals.pushBack(av);
+        }
+    }
+    if not p.doc.ok { return XmlElemParsed { tag = "", nodeId = -1 }; }
+
+    effTag := if keyOverride =!= "" { keyOverride } else { tag };
+
+    if selfClosing {
+        if typeHint == "null" {
+            return XmlElemParsed { tag = effTag, nodeId = ser.docPushNull(mut p.doc) };
+        }
+        if typeHint == "array" {
+            emptyC: List<Int> = [];
+            return XmlElemParsed { tag = effTag, nodeId = ser.docPushArray(mut p.doc, emptyC) };
+        }
+        if typeHint == "object" or attrKeys.length() > 0 {
+            mut vs: List<Int> = [];
+            loop attrVals as av { mut vs.pushBack(ser.docPushString(mut p.doc, av)); }
+            return XmlElemParsed { tag = effTag, nodeId = ser.docPushObject(mut p.doc, attrKeys, vs) };
+        }
+        return XmlElemParsed { tag = effTag, nodeId = ser.docPushString(mut p.doc, "") };
+    }
+
+    /* Read children or text until matching </tag> */
+    mut childTags: List<String> = [];
+    mut childIds: List<Int> = [];
+    mut textParts: TextBuilder;
+    var hasChildElems := false;
+
+    loop p.pos < p.src.length() and p.doc.ok {
+        if p.src.startsWithAt(p.pos, "<!--") {
+            endC := p.src.indexOf("-->", p.pos + 4);
+            if endC < 0 { xpFail(mut p, "unterminated XML comment"); return XmlElemParsed { tag = "", nodeId = -1 }; }
+            p.pos = endC + 3;
+            continue;
+        }
+        if p.src.startsWithAt(p.pos, "</") {
+            p.pos += 2;
+            closeTag := xpReadName(mut p);
+            if not p.doc.ok { return XmlElemParsed { tag = "", nodeId = -1 }; }
+            xpSkipWs(mut p);
+            if p.pos >= p.src.length() or p.src.at(p.pos) =!= ">" {
+                xpFail(mut p, "expected '>' closing </" + closeTag + ">");
+                return XmlElemParsed { tag = "", nodeId = -1 };
+            }
+            p.pos += 1;
+            if closeTag =!= tag {
+                xpFail(mut p, "mismatched closing tag </" + closeTag + "> for <" + tag + ">");
+                return XmlElemParsed { tag = "", nodeId = -1 };
+            }
+            break;
+        }
+        if p.src.at(p.pos) == "<" {
+            hasChildElems = true;
+            sub := self(mut p, depth + 1);
+            if not p.doc.ok { return XmlElemParsed { tag = "", nodeId = -1 }; }
+            mut childTags.pushBack(sub.tag);
+            mut childIds.pushBack(sub.nodeId);
+            continue;
+        }
+        nextLt := p.src.indexOf("<", p.pos);
+        if nextLt < 0 {
+            xpFail(mut p, "unclosed XML element <" + tag + ">");
+            return XmlElemParsed { tag = "", nodeId = -1 };
+        }
+        chunk := p.src.slice(p.pos, nextLt);
+        if not hasChildElems {
+            mut textParts.append(unescapeXmlText(chunk));
+        }
+        p.pos = nextLt;
+    }
+    if not p.doc.ok { return XmlElemParsed { tag = "", nodeId = -1 }; }
+
+    if typeHint == "null" {
+        return XmlElemParsed { tag = effTag, nodeId = ser.docPushNull(mut p.doc) };
+    }
+    if typeHint == "array" {
+        return XmlElemParsed { tag = effTag, nodeId = ser.docPushArray(mut p.doc, childIds) };
+    }
+    if hasChildElems or typeHint == "object" or attrKeys.length() > 0 {
+        mut ks: List<String> = [];
+        mut vs: List<Int> = [];
+        var ai := 0;
+        loop ai < attrKeys.length() {
+            mut ks.pushBack(attrKeys[ai]);
+            mut vs.pushBack(ser.docPushString(mut p.doc, attrVals[ai]));
+            ai += 1;
+        }
+        var ci := 0;
+        loop ci < childTags.length() {
+            mut ks.pushBack(childTags[ci]);
+            mut vs.pushBack(childIds[ci]);
+            ci += 1;
+        }
+        return XmlElemParsed { tag = effTag, nodeId = ser.docPushObject(mut p.doc, ks, vs) };
+    }
+
+    rawText := textParts.build();
+    if typeHint == "bool" {
+        t := rawText.trim();
+        if t == "true" { return XmlElemParsed { tag = effTag, nodeId = ser.docPushBool(mut p.doc, true) }; }
+        if t == "false" { return XmlElemParsed { tag = effTag, nodeId = ser.docPushBool(mut p.doc, false) }; }
+        xpFail(mut p, "invalid XML bool value: " + t);
+        return XmlElemParsed { tag = "", nodeId = -1 };
+    }
+    if typeHint == "int" {
+        ir := rawText.trim().toInt();
+        if not ir.ok {
+            xpFail(mut p, "invalid XML int value: " + rawText.trim());
+            return XmlElemParsed { tag = "", nodeId = -1 };
+        }
+        return XmlElemParsed { tag = effTag, nodeId = ser.docPushInt(mut p.doc, ir.value) };
+    }
+    XmlElemParsed { tag = effTag, nodeId = ser.docPushString(mut p.doc, rawText) }
+};
+
+/** Parses structured XML `source` into a format-agnostic `ser.DataDoc`. */
+pub parseXmlDoc := fn(source: String): ser.DataDoc {
+    var mut p := XmlParser { src = source, pos = 0, doc = ser.newDataDoc() };
+    rootElem := xpParseElement(mut p, 0);
+    if not p.doc.ok { return p.doc; }
+    xpSkipTrivia(mut p);
+    if p.doc.ok and p.pos < p.src.length() {
+        xpFail(mut p, "unexpected trailing content after root element");
+        return p.doc;
+    }
+    p.doc.rootId = rootElem.nodeId;
+    p.doc
+};
+
+/* --- XML Formatter --- */
+
+isSafeXmlTag := fn(name: String): Bool {
+    if name == "" { return false; }
+    c0 := name.at(0);
+    if not ((c0 >= "a" and c0 <= "z") or (c0 >= "A" and c0 <= "Z") or c0 == "_") { return false; }
+    var i := 1;
+    loop i < name.length() {
+        if not isXmlNameChar(name.at(i)) { return false; }
+        i += 1;
+    }
+    true
+};
+
+xmlIndent := fn(b: mut TextBuilder, spaces: Int): Unit {
+    var i := 0;
+    loop i < spaces { mut b.append(" "); i += 1; }
+};
+
+formatXmlNode := fn(doc: ser.DataDoc, nid: Int, rawKey: String, indent: Int, b: mut TextBuilder, depth: Int): Unit {
+    if nid < 0 or nid >= doc.nodes.length() or depth > 48 { return; }
+    nd := doc.nodes[nid];
+    safe := isSafeXmlTag(rawKey);
+    tag := if safe { rawKey } else { "entry" };
+    keyAttr := if safe { "" } else { " key=\"" + escapeXmlText(rawKey) + "\"" };
+    xmlIndent(mut b, indent);
+    match nd.kind {
+        .Null {
+            mut b.append("<" + tag + keyAttr + " type=\"null\"/>\n");
+        }
+        .Bool {
+            mut b.append("<" + tag + keyAttr + " type=\"bool\">" + (if nd.boolVal { "true" } else { "false" }) + "</" + tag + ">\n");
+        }
+        .Int {
+            mut b.append("<" + tag + keyAttr + " type=\"int\">" + nd.intVal.toText() + "</" + tag + ">\n");
+        }
+        .String {
+            if nd.strVal == "" {
+                mut b.append("<" + tag + keyAttr + "/>\n");
+            } else {
+                mut b.append("<" + tag + keyAttr + ">" + escapeXmlText(nd.strVal) + "</" + tag + ">\n");
+            }
+        }
+        .Array {
+            if nd.childCount == 0 {
+                mut b.append("<" + tag + keyAttr + " type=\"array\"/>\n");
+                return;
+            }
+            mut b.append("<" + tag + keyAttr + " type=\"array\">\n");
+            var i := 0;
+            loop i < nd.childCount {
+                cid := doc.childIds[nd.childStart + i];
+                self(doc, cid, "item", indent + 2, mut b, depth + 1);
+                i += 1;
+            }
+            xmlIndent(mut b, indent);
+            mut b.append("</" + tag + ">\n");
+        }
+        .Object {
+            if nd.childCount == 0 {
+                mut b.append("<" + tag + keyAttr + " type=\"object\"/>\n");
+                return;
+            }
+            mut b.append("<" + tag + keyAttr + " type=\"object\">\n");
+            var i := 0;
+            loop i < nd.childCount {
+                k := doc.keyPool[nd.keyStart + i];
+                cid := doc.childIds[nd.childStart + i];
+                self(doc, cid, k, indent + 2, mut b, depth + 1);
+                i += 1;
+            }
+            xmlIndent(mut b, indent);
+            mut b.append("</" + tag + ">\n");
+        }
+    };
+};
+
+/** Formats `doc` into canonical UTF-8 XML text with root `<lite>`. */
+pub formatXmlDoc := fn(doc: ser.DataDoc): String {
+    mut b: TextBuilder;
+    mut b.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    if doc.rootId >= 0 and doc.rootId < doc.nodes.length() {
+        formatXmlNode(doc, doc.rootId, "lite", 0, mut b, 0);
+    }
+    b.build()
+};
+
+/* --- `Encoder` and `Decoder` conformances --- */
+
+/** XML encoder implementing `ser.Encoder`. */
+pub XmlEncoder := record {
+    inner: ser.DataDocEncoder;
+};
+
+pub XmlEncoder.create := fn(): XmlEncoder {
+    XmlEncoder { inner = ser.DataDocEncoder.create() }
+};
+
+pub impl XmlEncoder as ser.Encoder {
+    beginObject := fn(self: mut Self): Unit { mut self.inner.beginObject(); };
+    endObject := fn(self: mut Self): Unit { mut self.inner.endObject(); };
+    beginArray := fn(self: mut Self): Unit { mut self.inner.beginArray(); };
+    endArray := fn(self: mut Self): Unit { mut self.inner.endArray(); };
+    writeFieldName := fn(self: mut Self, name: String): Unit { mut self.inner.writeFieldName(name); };
+    writeNull := fn(self: mut Self): Unit { mut self.inner.writeNull(); };
+    writeBool := fn(self: mut Self, value: Bool): Unit { mut self.inner.writeBool(value); };
+    writeInt := fn(self: mut Self, value: Int): Unit { mut self.inner.writeInt(value); };
+    writeString := fn(self: mut Self, value: String): Unit { mut self.inner.writeString(value); };
+    finish := fn(self: Self): String { formatXmlDoc(self.inner.doc) };
+};
+
+/** XML decoder implementing `ser.Decoder`. */
+pub XmlDecoder := record {
+    inner: ser.DataDocDecoder;
+};
+
+pub XmlDecoder.create := fn(source: String): XmlDecoder {
+    XmlDecoder { inner = ser.DataDocDecoder.create(parseXmlDoc(source)) }
+};
+
+pub impl XmlDecoder as ser.Decoder {
+    readBool := fn(self: mut Self): Bool ! Error { mut self.inner.readBool() };
+    readInt := fn(self: mut Self): Int ! Error { mut self.inner.readInt() };
+    readString := fn(self: mut Self): String ! Error { mut self.inner.readString() };
+    readFieldBool := fn(self: mut Self, name: String): Bool ! Error { mut self.inner.readFieldBool(name) };
+    readFieldInt := fn(self: mut Self, name: String): Int ! Error { mut self.inner.readFieldInt(name) };
+    readFieldString := fn(self: mut Self, name: String): String ! Error { mut self.inner.readFieldString(name) };
+    hasField := fn(self: Self, name: String): Bool { self.inner.hasField(name) };
+    enterObjectField := fn(self: mut Self, name: String): Bool ! Error { mut self.inner.enterObjectField(name) };
+    leaveScope := fn(self: mut Self): Unit { mut self.inner.leaveScope(); };
+    readFieldArrayLen := fn(self: Self, name: String): Int ! Error { self.inner.readFieldArrayLen(name) };
+    enterFieldArrayItem := fn(self: mut Self, name: String, index: Int): Bool ! Error { mut self.inner.enterFieldArrayItem(name, index) };
+    readFieldStringList := fn(self: mut Self, name: String): List<String> ! Error { mut self.inner.readFieldStringList(name) };
+    readFieldKeys := fn(self: Self, name: String): List<String> ! Error { self.inner.readFieldKeys(name) };
+};
+
+/** Encodes any `Serializable` value into canonical UTF-8 XML text. */
+pub toXml := fn(value: ser.Serializable): String {
+    mut enc := XmlEncoder.create();
+    value.encode(mut enc);
+    enc.finish()
+};
+
+/** Decodes any `Deserializable` type `T` from XML `source`. */
+pub fromXml := fn<T: Type<ser.Deserializable>>(source: String): T ! Error {
+    mut dec := XmlDecoder.create(source);
+    T.decode(mut dec)
+};

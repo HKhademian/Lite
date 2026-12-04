@@ -1,0 +1,641 @@
+/* Pure self-hosted YAML 1.2 core/safe subset codec implementing `data/serializable` (`Encoder`, `Decoder`, and `DataDoc` round-trips). */
+
+ser := import "data/serializable";
+{ TextBuilder } := import "core/text-builder";
+{ Error } := import "type/error";
+{ Unit } := import "type/unit";
+{ Bool } := import "type/bool";
+{ Int } := import "type/int";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+YamlLine := record {
+    lineNum: Int;
+    indent: Int;
+    text: String;
+};
+
+YamlParser := record {
+    lines: List<YamlLine>;
+    idx: Int;
+    doc: ser.DataDoc;
+};
+
+ypFail := fn(p: mut YamlParser, lineNum: Int, msg: String): Unit {
+    if p.doc.ok {
+        p.doc.ok = false;
+        p.doc.error = "YAML line " + lineNum.toText() + ": " + msg;
+    }
+};
+
+stripYamlComment := fn(raw: String): String {
+    var inDouble := false;
+    var inSingle := false;
+    var i := 0;
+    n := raw.length();
+    loop i < n {
+        ch := raw.at(i);
+        if inDouble {
+            if ch == "\\" and i + 1 < n { i += 2; continue; }
+            if ch == "\"" { inDouble = false; }
+        } else if inSingle {
+            if ch == "'" {
+                if i + 1 < n and raw.at(i + 1) == "'" { i += 2; continue; }
+                inSingle = false;
+            }
+        } else {
+            if ch == "\"" { inDouble = true; }
+            else if ch == "'" { inSingle = true; }
+            else if ch == "#" and (i == 0 or raw.at(i - 1) == " " or raw.at(i - 1) == "\t") {
+                return raw.slice(0, i).trim();
+            }
+        }
+        i += 1;
+    }
+    raw.trim()
+};
+
+preprocessYamlLines := fn(source: String): (ok: Bool, error: String, lines: List<YamlLine>) {
+    mut out: List<YamlLine> = [];
+    rawLines := source.split("\n");
+    var ln := 0;
+    loop rawLines as raw0 {
+        ln += 1;
+        raw := if raw0.endsWith("\r") { raw0.slice(0, raw0.length() - 1) } else { raw0 };
+        var ind := 0;
+        loop ind < raw.length() {
+            ch := raw.at(ind);
+            if ch == " " { ind += 1; }
+            else if ch == "\t" {
+                return (ok = false, error = "YAML line " + ln.toText() + ": tabs are not allowed for indentation", lines = out);
+            } else { break; }
+        }
+        rest := raw.slice(ind, raw.length());
+        cleaned := stripYamlComment(rest);
+        if cleaned == "" or cleaned == "---" or cleaned == "..." { continue; }
+        mut out.pushBack(YamlLine { lineNum = ln, indent = ind, text = cleaned });
+    }
+    (ok = true, error = "", lines = out)
+};
+
+findYamlColon := fn(s: String): Int {
+    var inDouble := false;
+    var inSingle := false;
+    var braceDepth := 0;
+    var bracketDepth := 0;
+    var i := 0;
+    n := s.length();
+    loop i < n {
+        ch := s.at(i);
+        if inDouble {
+            if ch == "\\" and i + 1 < n { i += 2; continue; }
+            if ch == "\"" { inDouble = false; }
+        } else if inSingle {
+            if ch == "'" {
+                if i + 1 < n and s.at(i + 1) == "'" { i += 2; continue; }
+                inSingle = false;
+            }
+        } else {
+            if ch == "\"" { inDouble = true; }
+            else if ch == "'" { inSingle = true; }
+            else if ch == "{" { braceDepth += 1; }
+            else if ch == "}" { braceDepth -= 1; }
+            else if ch == "[" { bracketDepth += 1; }
+            else if ch == "]" { bracketDepth -= 1; }
+            else if ch == ":" and braceDepth == 0 and bracketDepth == 0 {
+                if i + 1 == n or s.at(i + 1) == " " or s.at(i + 1) == "\t" {
+                    return i;
+                }
+            }
+        }
+        i += 1;
+    }
+    -1
+};
+
+parseYamlQuotedDouble := fn(raw: String): (ok: Bool, value: String, error: String) {
+    n := raw.length();
+    if n < 2 or not raw.startsWith("\"") or not raw.endsWith("\"") {
+        return (ok = false, value = "", error = "unterminated double-quoted string");
+    }
+    mut out: TextBuilder;
+    var i := 1;
+    loop i < n - 1 {
+        ch := raw.at(i);
+        if ch == "\\" {
+            if i + 1 >= n - 1 { return (ok = false, value = "", error = "unterminated escape in double-quoted string"); }
+            esc := raw.at(i + 1);
+            if esc == "\"" { mut out.append("\""); }
+            else if esc == "\\" { mut out.append("\\"); }
+            else if esc == "n" { mut out.append("\n"); }
+            else if esc == "r" { mut out.append("\r"); }
+            else if esc == "t" { mut out.append("\t"); }
+            else { return (ok = false, value = "", error = "unsupported escape '\\" + esc + "'"); }
+            i += 2;
+        } else {
+            mut out.append(ch);
+            i += 1;
+        }
+    }
+    (ok = true, value = out.build(), error = "")
+};
+
+parseYamlQuotedSingle := fn(raw: String): (ok: Bool, value: String, error: String) {
+    n := raw.length();
+    if n < 2 or not raw.startsWith("'") or not raw.endsWith("'") {
+        return (ok = false, value = "", error = "unterminated single-quoted string");
+    }
+    mut out: TextBuilder;
+    var i := 1;
+    loop i < n - 1 {
+        ch := raw.at(i);
+        if ch == "'" {
+            if i + 1 < n - 1 and raw.at(i + 1) == "'" {
+                mut out.append("'");
+                i += 2;
+            } else {
+                return (ok = false, value = "", error = "unescaped single quote");
+            }
+        } else {
+            mut out.append(ch);
+            i += 1;
+        }
+    }
+    (ok = true, value = out.build(), error = "")
+};
+
+unquoteYamlKey := fn(raw: String, lineNum: Int, p: mut YamlParser): String {
+    t := raw.trim();
+    if t.startsWith("\"") {
+        r := parseYamlQuotedDouble(t);
+        if not r.ok { ypFail(mut p, lineNum, r.error); return ""; }
+        return r.value;
+    }
+    if t.startsWith("'") {
+        r := parseYamlQuotedSingle(t);
+        if not r.ok { ypFail(mut p, lineNum, r.error); return ""; }
+        return r.value;
+    }
+    t
+};
+
+splitFlowItems := fn(inner: String): (ok: Bool, items: List<String>, error: String) {
+    mut out: List<String> = [];
+    trimmed := inner.trim();
+    if trimmed == "" { return (ok = true, items = out, error = ""); }
+    var inDouble := false;
+    var inSingle := false;
+    var depth := 0;
+    var start := 0;
+    var i := 0;
+    n := inner.length();
+    loop i < n {
+        ch := inner.at(i);
+        if inDouble {
+            if ch == "\\" and i + 1 < n { i += 2; continue; }
+            if ch == "\"" { inDouble = false; }
+        } else if inSingle {
+            if ch == "'" {
+                if i + 1 < n and inner.at(i + 1) == "'" { i += 2; continue; }
+                inSingle = false;
+            }
+        } else {
+            if ch == "\"" { inDouble = true; }
+            else if ch == "'" { inSingle = true; }
+            else if ch == "[" or ch == "{" { depth += 1; }
+            else if ch == "]" or ch == "}" {
+                depth -= 1;
+                if depth < 0 { return (ok = false, items = out, error = "unbalanced closing bracket"); }
+            } else if ch == "," and depth == 0 {
+                part := inner.slice(start, i).trim();
+                if part =!= "" { mut out.pushBack(part); }
+                start = i + 1;
+            }
+        }
+        i += 1;
+    }
+    if inDouble or inSingle or depth =!= 0 {
+        return (ok = false, items = out, error = "unterminated flow collection or string");
+    }
+    tail := inner.slice(start, n).trim();
+    if tail =!= "" { mut out.pushBack(tail); }
+    (ok = true, items = out, error = "")
+};
+
+parseYamlScalarOrFlow := fn(p: mut YamlParser, raw: String, lineNum: Int, depth: Int): Int {
+    if depth > 48 { ypFail(mut p, lineNum, "nesting depth exceeded"); return -1; }
+    t := raw.trim();
+    if t == "" or t == "null" or t == "~" { return ser.docPushNull(mut p.doc); }
+    if t == "true" { return ser.docPushBool(mut p.doc, true); }
+    if t == "false" { return ser.docPushBool(mut p.doc, false); }
+    if t.startsWith("\"") {
+        r := parseYamlQuotedDouble(t);
+        if not r.ok { ypFail(mut p, lineNum, r.error); return -1; }
+        return ser.docPushString(mut p.doc, r.value);
+    }
+    if t.startsWith("'") {
+        r := parseYamlQuotedSingle(t);
+        if not r.ok { ypFail(mut p, lineNum, r.error); return -1; }
+        return ser.docPushString(mut p.doc, r.value);
+    }
+    if t.startsWith("[") {
+        if not t.endsWith("]") { ypFail(mut p, lineNum, "unterminated flow sequence"); return -1; }
+        sp := splitFlowItems(t.slice(1, t.length() - 1));
+        if not sp.ok { ypFail(mut p, lineNum, sp.error); return -1; }
+        mut cids: List<Int> = [];
+        loop sp.items as it {
+            cid := self(mut p, it, lineNum, depth + 1);
+            if not p.doc.ok { return -1; }
+            mut cids.pushBack(cid);
+        }
+        return ser.docPushArray(mut p.doc, cids);
+    }
+    if t.startsWith("{") {
+        if not t.endsWith("}") { ypFail(mut p, lineNum, "unterminated flow mapping"); return -1; }
+        sp := splitFlowItems(t.slice(1, t.length() - 1));
+        if not sp.ok { ypFail(mut p, lineNum, sp.error); return -1; }
+        mut ks: List<String> = [];
+        mut vs: List<Int> = [];
+        loop sp.items as pair {
+            col := findYamlColon(pair);
+            if col < 0 { ypFail(mut p, lineNum, "expected ':' in flow mapping entry"); return -1; }
+            k := unquoteYamlKey(pair.slice(0, col), lineNum, mut p);
+            if not p.doc.ok { return -1; }
+            vStr := pair.slice(col + 1, pair.length()).trim();
+            vid := self(mut p, vStr, lineNum, depth + 1);
+            if not p.doc.ok { return -1; }
+            mut ks.pushBack(k);
+            mut vs.pushBack(vid);
+        }
+        return ser.docPushObject(mut p.doc, ks, vs);
+    }
+    /* Strict decimal integer check */
+    var allDigits := true;
+    var di := 0;
+    if t.startsWith("-") or t.startsWith("+") { di = 1; }
+    if di >= t.length() { allDigits = false; }
+    loop di < t.length() {
+        c := t.at(di);
+        if c < "0" or c > "9" { allDigits = false; break; }
+        di += 1;
+    }
+    if allDigits {
+        ir := t.toInt();
+        if ir.ok { return ser.docPushInt(mut p.doc, ir.value); }
+    }
+    ser.docPushString(mut p.doc, t)
+};
+
+parseYamlBlock := fn(p: mut YamlParser, baseIndent: Int, depth: Int): Int {
+    if depth > 48 { ypFail(mut p, 0, "nesting depth exceeded"); return -1; }
+    if p.idx >= p.lines.length() { return ser.docPushNull(mut p.doc); }
+    first := p.lines[p.idx];
+    if first.text == "-" or first.text.startsWith("- ") {
+        /* Block sequence */
+        mut items: List<Int> = [];
+        loop p.idx < p.lines.length() and p.doc.ok {
+            cur := p.lines[p.idx];
+            if cur.indent < baseIndent { break; }
+            if cur.indent > baseIndent {
+                ypFail(mut p, cur.lineNum, "unexpected indentation in sequence");
+                return -1;
+            }
+            if cur.text =!= "-" and not cur.text.startsWith("- ") { break; }
+            rest := if cur.text.length() > 2 { cur.text.slice(2, cur.text.length()).trim() } else { "" };
+            p.idx += 1;
+            if rest == "" {
+                if p.idx < p.lines.length() and p.lines[p.idx].indent > baseIndent {
+                    cid := self(mut p, p.lines[p.idx].indent, depth + 1);
+                    if not p.doc.ok { return -1; }
+                    mut items.pushBack(cid);
+                } else {
+                    mut items.pushBack(ser.docPushNull(mut p.doc));
+                }
+            } else {
+                col := findYamlColon(rest);
+                if col >= 0 and not rest.startsWith("{") and not rest.startsWith("[") and not rest.startsWith("\"") and not rest.startsWith("'") {
+                    /* Inline-start block mapping inside sequence item: `- key: val` */
+                    mut ks: List<String> = [];
+                    mut vs: List<Int> = [];
+                    k0 := unquoteYamlKey(rest.slice(0, col), cur.lineNum, mut p);
+                    if not p.doc.ok { return -1; }
+                    v0Raw := rest.slice(col + 1, rest.length()).trim();
+                    var v0Id := -1;
+                    if v0Raw =!= "" {
+                        v0Id = parseYamlScalarOrFlow(mut p, v0Raw, cur.lineNum, depth + 1);
+                    } else if p.idx < p.lines.length() and p.lines[p.idx].indent > baseIndent + 2 {
+                        v0Id = self(mut p, p.lines[p.idx].indent, depth + 1);
+                    } else {
+                        v0Id = ser.docPushNull(mut p.doc);
+                    }
+                    if not p.doc.ok { return -1; }
+                    mut ks.pushBack(k0);
+                    mut vs.pushBack(v0Id);
+
+                    /* Continuation keys aligned deeper than `baseIndent` */
+                    if p.idx < p.lines.length() and p.lines[p.idx].indent > baseIndent {
+                        subInd := p.lines[p.idx].indent;
+                        loop p.idx < p.lines.length() and p.doc.ok {
+                            sl := p.lines[p.idx];
+                            if sl.indent < subInd { break; }
+                            if sl.indent > subInd {
+                                ypFail(mut p, sl.lineNum, "unexpected indentation in sequence mapping");
+                                return -1;
+                            }
+                            sc := findYamlColon(sl.text);
+                            if sc < 0 { ypFail(mut p, sl.lineNum, "expected ':' in mapping entry"); return -1; }
+                            sk := unquoteYamlKey(sl.text.slice(0, sc), sl.lineNum, mut p);
+                            if not p.doc.ok { return -1; }
+                            svRaw := sl.text.slice(sc + 1, sl.text.length()).trim();
+                            p.idx += 1;
+                            var svId := -1;
+                            if svRaw =!= "" {
+                                svId = parseYamlScalarOrFlow(mut p, svRaw, sl.lineNum, depth + 1);
+                            } else if p.idx < p.lines.length() and p.lines[p.idx].indent > subInd {
+                                svId = self(mut p, p.lines[p.idx].indent, depth + 1);
+                            } else {
+                                svId = ser.docPushNull(mut p.doc);
+                            }
+                            if not p.doc.ok { return -1; }
+                            mut ks.pushBack(sk);
+                            mut vs.pushBack(svId);
+                        }
+                    }
+                    mut items.pushBack(ser.docPushObject(mut p.doc, ks, vs));
+                } else {
+                    cid := parseYamlScalarOrFlow(mut p, rest, cur.lineNum, depth + 1);
+                    if not p.doc.ok { return -1; }
+                    mut items.pushBack(cid);
+                }
+            }
+        }
+        return ser.docPushArray(mut p.doc, items);
+    }
+
+    /* Block mapping */
+    mut ks: List<String> = [];
+    mut vs: List<Int> = [];
+    loop p.idx < p.lines.length() and p.doc.ok {
+        cur := p.lines[p.idx];
+        if cur.indent < baseIndent { break; }
+        if cur.indent > baseIndent {
+            ypFail(mut p, cur.lineNum, "unexpected indentation in mapping");
+            return -1;
+        }
+        col := findYamlColon(cur.text);
+        if col < 0 {
+            if ks.length() == 0 {
+                p.idx += 1;
+                return parseYamlScalarOrFlow(mut p, cur.text, cur.lineNum, depth + 1);
+            }
+            ypFail(mut p, cur.lineNum, "expected ':' in mapping entry");
+            return -1;
+        }
+        k := unquoteYamlKey(cur.text.slice(0, col), cur.lineNum, mut p);
+        if not p.doc.ok { return -1; }
+        vRaw := cur.text.slice(col + 1, cur.text.length()).trim();
+        p.idx += 1;
+        var vid := -1;
+        if vRaw =!= "" {
+            vid = parseYamlScalarOrFlow(mut p, vRaw, cur.lineNum, depth + 1);
+        } else if p.idx < p.lines.length() and p.lines[p.idx].indent > baseIndent {
+            vid = self(mut p, p.lines[p.idx].indent, depth + 1);
+        } else if p.idx < p.lines.length() and p.lines[p.idx].indent == baseIndent and (p.lines[p.idx].text == "-" or p.lines[p.idx].text.startsWith("- ")) {
+            /* YAML allows sequence items flush with parent mapping key */
+            vid = self(mut p, baseIndent, depth + 1);
+        } else {
+            vid = ser.docPushNull(mut p.doc);
+        }
+        if not p.doc.ok { return -1; }
+        mut ks.pushBack(k);
+        mut vs.pushBack(vid);
+    }
+    ser.docPushObject(mut p.doc, ks, vs)
+};
+
+/** Parses YAML core/safe subset `source` into a format-agnostic `ser.DataDoc`. */
+pub parseYamlDoc := fn(source: String): ser.DataDoc {
+    prep := preprocessYamlLines(source);
+    if not prep.ok {
+        var mut bad := ser.newDataDoc();
+        bad.ok = false;
+        bad.error = prep.error;
+        return bad;
+    }
+    if prep.lines.length() == 0 {
+        var mut emptyDoc := ser.newDataDoc();
+        emptyK: List<String> = [];
+        emptyV: List<Int> = [];
+        emptyDoc.rootId = ser.docPushObject(mut emptyDoc, emptyK, emptyV);
+        return emptyDoc;
+    }
+    var mut p := YamlParser { lines = prep.lines, idx = 0, doc = ser.newDataDoc() };
+    p.doc.rootId = parseYamlBlock(mut p, prep.lines[0].indent, 0);
+    if p.doc.ok and p.idx < p.lines.length() {
+        ypFail(mut p, p.lines[p.idx].lineNum, "unexpected trailing content");
+    }
+    p.doc
+};
+
+/* --- YAML Formatter --- */
+
+yamlNeedsQuote := fn(s: String): Bool {
+    if s == "" or s == "true" or s == "false" or s == "null" or s == "~" or s == "yes" or s == "no" {
+        return true;
+    }
+    if s.startsWith(" ") or s.endsWith(" ") or s.startsWith("-") or s.startsWith("?") or s.startsWith(":") {
+        return true;
+    }
+    if s.toInt().ok { return true; }
+    var i := 0;
+    loop i < s.length() {
+        ch := s.at(i);
+        if ch == ":" or ch == "#" or ch == "[" or ch == "]" or ch == "{" or ch == "}" or ch == ","
+           or ch == "\"" or ch == "'" or ch == "\\" or ch == "\n" or ch == "\r" or ch == "\t"
+           or ch == "&" or ch == "*" or ch == "!" or ch == "|" or ch == ">" or ch == "%" or ch == "@" {
+            return true;
+        }
+        i += 1;
+    }
+    false
+};
+
+formatYamlString := fn(s: String): String {
+    if not yamlNeedsQuote(s) { return s; }
+    mut b: TextBuilder;
+    mut b.append("\"");
+    var i := 0;
+    loop i < s.length() {
+        ch := s.at(i);
+        if ch == "\\" { mut b.append("\\\\"); }
+        else if ch == "\"" { mut b.append("\\\""); }
+        else if ch == "\n" { mut b.append("\\n"); }
+        else if ch == "\r" { mut b.append("\\r"); }
+        else if ch == "\t" { mut b.append("\\t"); }
+        else { mut b.append(ch); }
+        i += 1;
+    }
+    mut b.append("\"");
+    b.build()
+};
+
+appendIndent := fn(b: mut TextBuilder, spaces: Int): Unit {
+    var i := 0;
+    loop i < spaces { mut b.append(" "); i += 1; }
+};
+
+formatYamlNode := fn(doc: ser.DataDoc, nid: Int, indent: Int, b: mut TextBuilder, depth: Int): Unit {
+    if nid < 0 or nid >= doc.nodes.length() or depth > 48 {
+        mut b.append("null\n");
+        return;
+    }
+    nd := doc.nodes[nid];
+    match nd.kind {
+        .Null { mut b.append("null\n"); }
+        .Bool { mut b.append(if nd.boolVal { "true\n" } else { "false\n" }); }
+        .Int { mut b.append(nd.intVal.toText() + "\n"); }
+        .String { mut b.append(formatYamlString(nd.strVal) + "\n"); }
+        .Array {
+            if nd.childCount == 0 {
+                mut b.append("[]\n");
+                return;
+            }
+            var i := 0;
+            loop i < nd.childCount {
+                cid := doc.childIds[nd.childStart + i];
+                cnd := doc.nodes[cid];
+                appendIndent(mut b, indent);
+                if cnd.kind == .Object and cnd.childCount > 0 {
+                    mut b.append("- ");
+                    k0 := doc.keyPool[cnd.keyStart];
+                    v0Id := doc.childIds[cnd.childStart];
+                    v0 := doc.nodes[v0Id];
+                    mut b.append(formatYamlString(k0) + ":");
+                    if (v0.kind == .Object and v0.childCount > 0) or (v0.kind == .Array and v0.childCount > 0) {
+                        mut b.append("\n");
+                        self(doc, v0Id, indent + 4, mut b, depth + 1);
+                    } else {
+                        mut b.append(" ");
+                        self(doc, v0Id, indent + 4, mut b, depth + 1);
+                    }
+                    var oi := 1;
+                    loop oi < cnd.childCount {
+                        ok := doc.keyPool[cnd.keyStart + oi];
+                        ovId := doc.childIds[cnd.childStart + oi];
+                        ov := doc.nodes[ovId];
+                        appendIndent(mut b, indent + 2);
+                        mut b.append(formatYamlString(ok) + ":");
+                        if (ov.kind == .Object and ov.childCount > 0) or (ov.kind == .Array and ov.childCount > 0) {
+                            mut b.append("\n");
+                            self(doc, ovId, indent + 4, mut b, depth + 1);
+                        } else {
+                            mut b.append(" ");
+                            self(doc, ovId, indent + 4, mut b, depth + 1);
+                        }
+                        oi += 1;
+                    }
+                } else if cnd.kind == .Array and cnd.childCount > 0 {
+                    mut b.append("-\n");
+                    self(doc, cid, indent + 2, mut b, depth + 1);
+                } else {
+                    mut b.append("- ");
+                    self(doc, cid, indent + 2, mut b, depth + 1);
+                }
+                i += 1;
+            }
+        }
+        .Object {
+            if nd.childCount == 0 {
+                mut b.append("{}\n");
+                return;
+            }
+            var i := 0;
+            loop i < nd.childCount {
+                k := doc.keyPool[nd.keyStart + i];
+                cid := doc.childIds[nd.childStart + i];
+                cnd := doc.nodes[cid];
+                appendIndent(mut b, indent);
+                mut b.append(formatYamlString(k) + ":");
+                if (cnd.kind == .Object and cnd.childCount > 0) or (cnd.kind == .Array and cnd.childCount > 0) {
+                    mut b.append("\n");
+                    self(doc, cid, indent + 2, mut b, depth + 1);
+                } else {
+                    mut b.append(" ");
+                    self(doc, cid, indent + 2, mut b, depth + 1);
+                }
+                i += 1;
+            }
+        }
+    };
+};
+
+/** Formats `doc` into canonical 2-space indented YAML text. */
+pub formatYamlDoc := fn(doc: ser.DataDoc): String {
+    mut b: TextBuilder;
+    if doc.rootId >= 0 and doc.rootId < doc.nodes.length() {
+        formatYamlNode(doc, doc.rootId, 0, mut b, 0);
+    }
+    b.build()
+};
+
+/* --- `Encoder` and `Decoder` conformances --- */
+
+/** YAML encoder implementing `ser.Encoder`. */
+pub YamlEncoder := record {
+    inner: ser.DataDocEncoder;
+};
+
+pub YamlEncoder.create := fn(): YamlEncoder {
+    YamlEncoder { inner = ser.DataDocEncoder.create() }
+};
+
+pub impl YamlEncoder as ser.Encoder {
+    beginObject := fn(self: mut Self): Unit { mut self.inner.beginObject(); };
+    endObject := fn(self: mut Self): Unit { mut self.inner.endObject(); };
+    beginArray := fn(self: mut Self): Unit { mut self.inner.beginArray(); };
+    endArray := fn(self: mut Self): Unit { mut self.inner.endArray(); };
+    writeFieldName := fn(self: mut Self, name: String): Unit { mut self.inner.writeFieldName(name); };
+    writeNull := fn(self: mut Self): Unit { mut self.inner.writeNull(); };
+    writeBool := fn(self: mut Self, value: Bool): Unit { mut self.inner.writeBool(value); };
+    writeInt := fn(self: mut Self, value: Int): Unit { mut self.inner.writeInt(value); };
+    writeString := fn(self: mut Self, value: String): Unit { mut self.inner.writeString(value); };
+    finish := fn(self: Self): String { formatYamlDoc(self.inner.doc) };
+};
+
+/** YAML decoder implementing `ser.Decoder`. */
+pub YamlDecoder := record {
+    inner: ser.DataDocDecoder;
+};
+
+pub YamlDecoder.create := fn(source: String): YamlDecoder {
+    YamlDecoder { inner = ser.DataDocDecoder.create(parseYamlDoc(source)) }
+};
+
+pub impl YamlDecoder as ser.Decoder {
+    readBool := fn(self: mut Self): Bool ! Error { mut self.inner.readBool() };
+    readInt := fn(self: mut Self): Int ! Error { mut self.inner.readInt() };
+    readString := fn(self: mut Self): String ! Error { mut self.inner.readString() };
+    readFieldBool := fn(self: mut Self, name: String): Bool ! Error { mut self.inner.readFieldBool(name) };
+    readFieldInt := fn(self: mut Self, name: String): Int ! Error { mut self.inner.readFieldInt(name) };
+    readFieldString := fn(self: mut Self, name: String): String ! Error { mut self.inner.readFieldString(name) };
+    hasField := fn(self: Self, name: String): Bool { self.inner.hasField(name) };
+    enterObjectField := fn(self: mut Self, name: String): Bool ! Error { mut self.inner.enterObjectField(name) };
+    leaveScope := fn(self: mut Self): Unit { mut self.inner.leaveScope(); };
+    readFieldArrayLen := fn(self: Self, name: String): Int ! Error { self.inner.readFieldArrayLen(name) };
+    enterFieldArrayItem := fn(self: mut Self, name: String, index: Int): Bool ! Error { mut self.inner.enterFieldArrayItem(name, index) };
+    readFieldStringList := fn(self: mut Self, name: String): List<String> ! Error { mut self.inner.readFieldStringList(name) };
+    readFieldKeys := fn(self: Self, name: String): List<String> ! Error { self.inner.readFieldKeys(name) };
+};
+
+/** Encodes any `Serializable` value into canonical YAML text. */
+pub toYaml := fn(value: ser.Serializable): String {
+    mut enc := YamlEncoder.create();
+    value.encode(mut enc);
+    enc.finish()
+};
+
+/** Decodes any `Deserializable` type `T` from YAML `source`. */
+pub fromYaml := fn<T: Type<ser.Deserializable>>(source: String): T ! Error {
+    mut dec := YamlDecoder.create(source);
+    T.decode(mut dec)
+};
