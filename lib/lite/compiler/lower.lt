@@ -88,6 +88,14 @@ registerFnValueAliases := fn(ctx: mut lowerTypes.LowerCtx, sess: check.CheckSess
     }
 };
 
+/** True when `ownerType` refers to a generic declaration in `m` (avoiding hardcoded container-name lists). */
+ownerDeclHasTypeParams := fn(m: ast.ModuleAst, ownerType: String): Bool {
+    if ownerType == "" or not m.pubIndex.has(ownerType) { return false; }
+    oId := m.pubIndex[ownerType];
+    if oId < 0 or oId >= m.decls.length() { return false; }
+    lowerTypes.declHasTypeParams(m, m.decls[oId])
+};
+
 isCryptoAllowedDecl := fn(name: String): Bool {
     name == "BYTE_MAX" or name == "b64Alphabet" or name == "hexAlphabet" or
     name == "checkByteRange" or name == "isBase64DataChar" or name == "isHexChar" or
@@ -2524,7 +2532,8 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
 
     /* Pass 1.5: Pre-register return types of all functions & properties (supports recursion, overloads, and forward calls!) */
     loop sess.modulePaths as mp {
-        if mp.endsWith("core/io.lt") or mp.endsWith("type/string.lt") { continue; }
+        if mp.endsWith("type/string.lt") { continue; }
+        isIoLiteHostOnly := mp.endsWith("core/io.lt");
         m := check.getModule(sess, mp);
         isEntry := mp == normEntryPass1;
         includeModAll := sess.virtualParentModPath.has(mp) or mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("core/diag.lt") or mp.endsWith("core/time.lt") or mp.endsWith("core/path.lt") or mp.endsWith("core/text-builder.lt") or mp.endsWith("core/coro.lt") or mp.endsWith("core/cancel.lt") or mp.endsWith("core/machine.lt") or mp.endsWith("core/executor.lt") or mp.endsWith("core/state.lt") or mp.endsWith("core/channel.lt") or mp.endsWith("core/sync.lt") or mp.endsWith("core/task.lt") or mp.endsWith("core/flow.lt") or mp.endsWith("core/host-io.lt") or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.endsWith("math/geom.lt") or mp.endsWith("math/matrix.lt") or mp.endsWith("math/transform.lt") or mp.endsWith("math/vector.lt") or mp.endsWith("math/scalar.lt");
@@ -2556,6 +2565,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             isImportedImpl := (d.kind == .Impl and not mp.contains("/type/") and d.typeId >= 0 and m.pubIndex.has(m.types[d.typeId].name) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[m.types[d.typeId].name].toText())) or (mp.endsWith("data/serializable.lt") and d.name == "docEncAttach" and m.pubIndex.has("DataDocEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["DataDocEncoder"].toText())) or (isDemandedCodecMod and d.kind == .Fn and d.name =!= "toToml" and d.name =!= "toYaml" and d.name =!= "toXml");
             extDAttr := lowerTypes.hasAttrName(m, d, ast.ATTR_EXTERN);
             isLiteHostDecl := extDAttr.found and extDAttr.argStr1 == "lite_host" and extDAttr.argStr2 =!= "";
+            if isIoLiteHostOnly and not isLiteHostDecl { continue; }
             isExternOrIntrDecl := (extDAttr.found and not isLiteHostDecl) or lowerTypes.hasAttrName(m, d, ast.ATTR_INTRINSIC).found;
             if not isEntry and (isExternOrIntrDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isCryptoPureFn and not isImportedImpl and not isLiteHostDecl)) { continue; }
             if d.kind == .Fn or d.kind == .TypeMember {
@@ -2564,7 +2574,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
                     mut ctx.genFnModByKey.set(mp + "#" + d.name, mp);
                     mut ctx.genFnDeclByKey.set(mp + "#" + d.name, dId);
                 }
-                isGenericContainerTm := d.kind == .TypeMember and (d.ownerType == "Simd" or d.ownerType == "Array" or d.ownerType == "Slice" or d.ownerType == "Map" or d.ownerType == "Set" or d.ownerType == "Rc" or d.ownerType == "SoA");
+                isGenericContainerTm := d.kind == .TypeMember and ownerDeclHasTypeParams(m, d.ownerType);
                 if lowerTypes.declHasTypeParams(m, d) or isGenericContainerTm or (d.kind == .TypeMember and d.ownerType =!= "" and ctx.genRecDeclByKey.has(mp + "#" + d.ownerType)) { continue; }
                 ctx.curSelfTypeName = d.ownerType;
                 ctx.curSelfLmirTy = if d.ownerType =!= "" { lowerTypes.resolveTypeInMod(ctx, mod, mp, d.ownerType) } else { -1 };
@@ -2683,7 +2693,8 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
 
     /* Pass 2a: Lower checked/demanded functions, properties, and type members */
     loop sess.modulePaths as mp {
-        if mp.endsWith("core/io.lt") or mp.endsWith("type/string.lt") { continue; }
+        if mp.endsWith("type/string.lt") { continue; }
+        isIoLiteHostOnly := mp.endsWith("core/io.lt");
         m := check.getModule(sess, mp);
         isEntry := mp == normEntryPass1;
         includeModAll := sess.virtualParentModPath.has(mp) or mp.contains("lite/compiler/") or mp.contains("lite/vm/") or mp.endsWith("core/diag.lt") or mp.endsWith("core/time.lt") or mp.endsWith("core/path.lt") or mp.endsWith("core/text-builder.lt") or mp.endsWith("core/coro.lt") or mp.endsWith("core/cancel.lt") or mp.endsWith("core/machine.lt") or mp.endsWith("core/executor.lt") or mp.endsWith("core/state.lt") or mp.endsWith("core/channel.lt") or mp.endsWith("core/sync.lt") or mp.endsWith("core/task.lt") or mp.endsWith("core/flow.lt") or mp.endsWith("core/host-io.lt") or mp.endsWith("data/json.lt") or mp.contains("/gfx/") or mp.contains("/media/") or mp.contains("/memory/") or mp.contains("/ui/") or mp.contains("/ds/") or mp.endsWith("math/geom.lt") or mp.endsWith("math/matrix.lt") or mp.endsWith("math/transform.lt") or mp.endsWith("math/vector.lt") or mp.endsWith("math/scalar.lt");
@@ -2698,6 +2709,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             isImportedImpl := (d.kind == .Impl and not mp.contains("/type/") and d.typeId >= 0 and m.pubIndex.has(m.types[d.typeId].name) and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex[m.types[d.typeId].name].toText())) or (mp.endsWith("data/serializable.lt") and d.name == "docEncAttach" and m.pubIndex.has("DataDocEncoder") and sess.declEntryIdxByKey.has(mp + "#" + m.pubIndex["DataDocEncoder"].toText())) or (isDemandedCodecMod and d.kind == .Fn and d.name =!= "toToml" and d.name =!= "toYaml" and d.name =!= "toXml");
             extD2Attr := lowerTypes.hasAttrName(m, d, ast.ATTR_EXTERN);
             isLiteHostDecl2 := extD2Attr.found and extD2Attr.argStr1 == "lite_host" and extD2Attr.argStr2 =!= "";
+            if isIoLiteHostOnly and not isLiteHostDecl2 { continue; }
             isExternOrIntrDecl := (extD2Attr.found and not isLiteHostDecl2) or lowerTypes.hasAttrName(m, d, ast.ATTR_INTRINSIC).found;
             if not isEntry and (isExternOrIntrDecl or (not sess.declEntryIdxByKey.has(mp + "#" + dId.toText()) and not includeModAll and not isErrorCoreFn and not isCryptoPureFn and not isImportedImpl and not isLiteHostDecl2)) {
                 continue;
@@ -2705,7 +2717,7 @@ pub lowerProject := fn(sess: mut check.CheckSession, entryPath: String, target: 
             if d.kind == .Property {
                 lowerPropertyDecl(mut mod, mut ctx, sess, m, mp, dId);
             } else if d.kind == .Fn or d.kind == .TypeMember {
-                isGenericContainerTm2 := d.kind == .TypeMember and (d.ownerType == "Simd" or d.ownerType == "Array" or d.ownerType == "Slice" or d.ownerType == "Map" or d.ownerType == "Set" or d.ownerType == "Rc" or d.ownerType == "SoA");
+                isGenericContainerTm2 := d.kind == .TypeMember and ownerDeclHasTypeParams(m, d.ownerType);
                 if lowerTypes.declHasTypeParams(m, d) or isGenericContainerTm2 or (d.kind == .TypeMember and d.ownerType =!= "" and ctx.genRecDeclByKey.has(mp + "#" + d.ownerType)) { continue; }
                 lowerFnDecl(mut mod, mut ctx, sess, m, mp, dId);
             } else if d.kind == .Impl {

@@ -214,8 +214,21 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
                 addError(mut errors, "expr[" + ei.toText() + "]: DirectCall unknown target \"" + e.strVal + "\"");
             }
         }
-        if e.kind == .IntrinsicCall and e.intrinsicOp == lmir.LmirIntrinsicOp.None {
-            addError(mut errors, "expr[" + ei.toText() + "]: IntrinsicCall with LmirIntrinsicOp.None (\"" + e.strVal + "\")");
+        if e.kind == .IntrinsicCall {
+            if e.intrinsicOp == lmir.LmirIntrinsicOp.None {
+                addError(mut errors, "expr[" + ei.toText() + "]: IntrinsicCall with LmirIntrinsicOp.None (\"" + e.strVal + "\")");
+            } else {
+                minArgs := match e.intrinsicOp {
+                    .Trap { 0 }
+                    .IntNegWrap or .IntBitNot or .IntClz or .IntCtz or .IntPopcnt or .IntTruncate or .SignedIntExtend or .UnsignedIntExtend or .FloatNeg or .FloatSqrt or .FloatAbs or .FloatFloor or .FloatCeil or .FloatTrunc or .FloatNearest or .FloatIsFinite or .FloatToIntTrunc or .IntToFloat or .BitCast or .PtrCast or .AddrOf or .PtrLoad or .SimdBitNot or .SimdLaneSqrt or .SimdSplat { 1 }
+                    .PtrStore or .MemZero or .SimdExtractLane { 2 }
+                    .MemCopy or .MemMove or .MemCmp or .SimdBitSelect or .SimdReplaceLane or .SimdShuffle { 3 }
+                    _ { 2 }
+                };
+                if e.argCount < minArgs {
+                    addError(mut errors, "expr[" + ei.toText() + "]: IntrinsicCall " + e.intrinsicOp.name + " requires >= " + minArgs.toText() + " args, got " + e.argCount.toText());
+                }
+            }
         }
         if e.kind == .Binary and e.binaryOp == lmir.LmirBinaryOp.None {
             addError(mut errors, "expr[" + ei.toText() + "]: Binary with LmirBinaryOp.None (\"" + e.op + "\")");
@@ -253,6 +266,9 @@ pub validateLmir := fn(m: lmir.LmirModule): LmirValidationResult {
         }
         if not spanValid(f.localStart, f.localCount, localCount) {
             addError(mut errors, "fn " + f.name + ": invalid local span");
+        }
+        if f.isExtern and f.externName == "" {
+            addError(mut errors, "fn " + f.name + ": extern function missing externName");
         }
         if not inOptRange(f.bodyBlockId, blockCount) {
             addError(mut errors, "fn " + f.name + ": invalid bodyBlockId " + f.bodyBlockId.toText());

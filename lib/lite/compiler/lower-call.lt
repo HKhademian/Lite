@@ -920,16 +920,6 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
     }
     if isCoreHostModCall {
         if baseModNm == "io" or ctx.ioAliases.has(modPath + "#" + baseModNm) or tgtCoreMod.endsWith("core/io.lt") {
-            if ioMember == "inputArgs" {
-                lsTy := lowerTypes.ensureListTypeId(mut mod, 4);
-                return lowerTypes.mkHostCall(mut mod, "$host_io_args", "io_args", [], lsTy, []);
-            }
-            if ioMember == "errorLine" and argIds.length() >= 1 {
-                return lowerTypes.mkHostCall(mut mod, "$host_error_line_str", "error_line_str", [4], 0, [argIds[0]]);
-            }
-            if ioMember == "exit" and argIds.length() >= 1 {
-                return lowerTypes.mkHostCall(mut mod, "$host_io_exit", "io_exit", [2], 0, [argIds[0]]);
-            }
             if ioMember == "inputInt" {
                 lowerTypes.ensureLiteHostImport(mut mod, "$host_read_int", "read_int", [], 2);
                 aSp := lmir.pushChildren(mut mod, []);
@@ -2783,33 +2773,6 @@ pub lowerCallExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, 
                     if specMC =!= "" { calleeName = specMC; }
                 }
             }
-        }
-    }
-    if calleeNode.kind == .Name {
-        nmV := calleeNode.text;
-        if nmV == "vmArenaCreate" and argIds.length() >= 1 {
-            return lowerTypes.mkHostCall(mut mod, "$host_vm_arena_create", "vm_arena_create", [2], 2, [argIds[0]]);
-        }
-        if nmV == "vmArenaWriteByte" and argIds.length() >= 3 {
-            return lowerTypes.mkHostCall(mut mod, "$host_vm_arena_write_byte", "vm_arena_write_byte", [2, 2, 2], 1, [argIds[0], argIds[1], argIds[2]]);
-        }
-        if nmV == "vmArenaReadByte" and argIds.length() >= 2 {
-            return lowerTypes.mkHostCall(mut mod, "$host_vm_arena_read_byte", "vm_arena_read_byte", [2, 2], 2, [argIds[0], argIds[1]]);
-        }
-        if nmV == "vmArenaWriteInt32" and argIds.length() >= 3 {
-            return lowerTypes.mkHostCall(mut mod, "$host_vm_arena_write_i32", "vm_arena_write_i32", [2, 2, 2], 1, [argIds[0], argIds[1], argIds[2]]);
-        }
-        if nmV == "vmArenaReadInt32" and argIds.length() >= 2 {
-            return lowerTypes.mkHostCall(mut mod, "$host_vm_arena_read_i32", "vm_arena_read_i32", [2, 2], 2, [argIds[0], argIds[1]]);
-        }
-        if nmV == "vmArenaReset" and argIds.length() >= 1 {
-            return lowerTypes.mkHostCall(mut mod, "$host_vm_arena_reset", "vm_arena_reset", [2], 0, [argIds[0]]);
-        }
-        if nmV == "vmArenaDestroy" and argIds.length() >= 1 {
-            return lowerTypes.mkHostCall(mut mod, "$host_vm_arena_destroy", "vm_arena_destroy", [2], 0, [argIds[0]]);
-        }
-        if modPath.endsWith("core/time.lt") and nmV == "epochNs" {
-            return lowerTypes.mkHostCall(mut mod, "$host_time_epoch_ns", "time_epoch_ns", [], 2, []);
         }
     }
     if not mod.fnIdxByName.has(calleeName) and not ctx.fnRetTypes.has(calleeName) {

@@ -355,17 +355,14 @@ extractModuleSymbolsFromAst := fn(source: String, m: ast.ModuleAst, namesOut: mu
     moduleSummary
 };
 
-/** Collects relative `pub { ... } := import "./..."` and `pub import "./..."` re-export edges from `m.imports`. */
+/** Collects relative (`./...`, `../...`) and package-rooted `internal/...` public re-export edges from `m.imports`. */
 collectRelativePubReexports := fn(m: ast.ModuleAst, specsOut: mut List<String>, origCsvOut: mut List<String>): Unit {
     loop m.imports as imp {
-        if not (imp.specifier.startsWith("./") or imp.specifier.startsWith("../")) { continue; }
+        if not (imp.specifier.startsWith("./") or imp.specifier.startsWith("../") or imp.specifier.startsWith("internal/")) { continue; }
         if imp.declId < 0 or imp.declId >= m.decls.length() { continue; }
         d := m.decls[imp.declId];
         if not d.isPub { continue; }
-        if imp.isPubBarrel {
-            mut specsOut.pushBack(imp.specifier);
-            mut origCsvOut.pushBack("*");
-        } else if d.kind == ast.DeclKind.DestructureImport {
+        if d.kind == ast.DeclKind.DestructureImport {
             mut origNames: List<String> = [];
             var ni := 0;
             loop ni < d.nameCount {
@@ -379,6 +376,9 @@ collectRelativePubReexports := fn(m: ast.ModuleAst, specsOut: mut List<String>, 
                 mut specsOut.pushBack(imp.specifier);
                 mut origCsvOut.pushBack("," + origNames.join(",") + ",");
             }
+        } else if imp.isPubBarrel {
+            mut specsOut.pushBack(imp.specifier);
+            mut origCsvOut.pushBack("*");
         }
     }
 };
@@ -448,7 +448,11 @@ collectModuleExportedSymbols := fn(modFile: String, ancestors: Set<String>, name
         spec := reSpecs[ri];
         origCsv := reOrigCsvs[ri];
         subRel := if spec.endsWith(".lt") or spec.endsWith(".lts") { spec } else { spec + ".lt" };
-        subPath := path.resolve(modDir, subRel);
+        subPath := if spec.startsWith("internal/") {
+            path.resolve(path.parentDir(modDir), subRel)
+        } else {
+            path.resolve(modDir, subRel)
+        };
         if fs.kind(subPath) == fs.FILE_KIND_FILE and not nextAncestors.has(subPath) {
             mut subNames: List<String> = [];
             mut subJsons: List<String> = [];

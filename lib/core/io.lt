@@ -32,10 +32,10 @@ pub output := fn(...values): Unit #extern;
 pub outputLine := fn(...values): Unit #extern;
 
 /** Writes one message to the host error stream followed by one newline. */
-pub errorLine := fn(text: String): Unit #extern;
+pub errorLine := fn(text: String): Unit #extern("lite_host", "error_line_str");
 
 /** Returns the command-line arguments following the generated program entry. */
-pub inputArgs := fn(): List<String> #extern;
+pub inputArgs := fn(): List<String> #extern("lite_host", "io_args");
 
 /** Reads all remaining standard input; `prompt` is optional at call sites, but this provisional declaration cannot express that yet. */
 pub inputAll := fn(prompt: String): String #extern;
@@ -50,7 +50,7 @@ pub inputInt := fn(prompt: String): Int #extern;
 pub inputFloat := fn(prompt: String): Float #extern;
 
 /** Terminates the generated program with `status`. */
-pub exit := fn(status: Int): Unit #extern;
+pub exit := fn(status: Int): Unit #extern("lite_host", "io_exit");
 
 /** Returns the shared synchronous standard-input `Reader`. */
 pub Reader.stdin := fn(): Self #extern;

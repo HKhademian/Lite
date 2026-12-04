@@ -35,6 +35,16 @@ test.check("lower-call.lt has no ds/arena.lt host table", not callRd.text.contai
 test.check("lower-call.lt has no gfx/surface.lt host table", not callRd.text.contains("tgtCoreMod.endsWith(\"gfx/surface.lt\")"));
 test.check("lower-call.lt has no Array.filled synthesis shortcut", not callRd.text.contains("cGenNm == \"Array\" and calleeNode.text == \"filled\""));
 test.check("lower-call.lt has no List.zeroed/filled synthesis shortcut", not callRd.text.contains("cGenNm == \"List\" and (calleeNode.text == \"zeroed\""));
+test.check("lower-call.lt has no hardcoded vmArenaCreate dispatch", not callRd.text.contains("nmV == \"vmArenaCreate\""));
+test.check("lower-call.lt has no hardcoded core/time epochNs dispatch", not callRd.text.contains("modPath.endsWith(\"core/time.lt\") and nmV == \"epochNs\""));
+
+/* 3b. `lower.lt`, `validate.lt`, and `docgen.lt`: zero hardcoded container lists, intrinsic arity checks, internal re-export badges */
+lowRd := fs.readText(path.join(libRoot, "lite/compiler/lower.lt"));
+valRd := fs.readText(path.join(libRoot, "lite/compiler/validate.lt"));
+docRd := fs.readText(path.join(libRoot, "lite/docgen.lt"));
+test.check("lower.lt uses ownerDeclHasTypeParams", lowRd.ok and lowRd.text.contains("ownerDeclHasTypeParams"));
+test.check("validate.lt checks IntrinsicCall arity", valRd.ok and valRd.text.contains("IntrinsicCall \" + e.intrinsicOp.name + \" requires"));
+test.check("docgen.lt follows internal/ public re-exports", docRd.ok and docRd.text.contains("imp.specifier.startsWith(\"internal/\")"));
 
 /* 4. `opt.lt`: post-inlining dead LMIR function elimination present */
 optRd := fs.readText(path.join(libRoot, "lite/compiler/opt.lt"));
