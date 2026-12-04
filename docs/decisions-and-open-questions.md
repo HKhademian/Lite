@@ -5,6 +5,15 @@ for current rules and the [verification cases](lite://repo/language/verification
 for evidence of compiler behavior. Entries below retain the decisions and
 expectations at their recorded checkpoints.
 
+## Zero-magic stdlib, unified `0..N` generics, declarative `#extern`, and `lib/internal/`-only `#intrinsic` boundary, 2026-12-04
+
+Selected and completed across `LiteCheck`, `LiteMIR`, `opt.lt`, `docgen`, `site`, `lite-lsp`, C11, Direct `.wasm`, and `LiteVM` ([`zero-magic-and-internal-intrinsics-roadmap.md`](lite://repo/docs/plans/zero-magic-and-internal-intrinsics-roadmap.md), `Waves 1–7`):
+
+- Confined every `#intrinsic` and `#intrinsic #protected` declaration in the entire repository strictly to [`lib/internal/`](lite://repo/lib/internal) (`primitives`, `target`, `mem`, `lifecycle`, `format`, `coro`, `meta`, `containers` — `0` `#intrinsic` outside `lib/internal/`), deleting `isTrustedIntrinsicDeclPath` and validating every `#intrinsic` symbol against `LiteCheck`'s explicit `isKnownIntrinsicDecl` registry.
+- Unified `0..N` comptime & default type parameters across all type declarations and parameterized modules, replaced hardcoded super-interface chains with a bounded transitive `impl` graph (`implGraphReaches`) and unified generic `impl` monomorphization, wired user `Iterable`/`Iterator` `loop expr as x` dispatch, and removed synthetic compiler resumable types (`TY_TASK_WAIT`, `TY_HOST_IN`, `ensureTaskWaitType`, `ensureCoroStepType`).
+- Declared `Type.bitSize` / `byteSize` / `byteAlign` and `Enum.name` / `value` in [`lib/internal/meta.lt`](lite://repo/lib/internal/meta.lt) (re-exported by [`lib/type/meta.lt`](lite://repo/lib/type/meta.lt) and [`lib/$preload.lt`](lite://repo/lib/$preload.lt)) computed from resolved `TyDesc` layouts; keyed built-in layout identity on canonical `lib/internal/` & `lib/type/` declarations so user types under empty `$preload` never collide.
+- Added post-inlining iterative worklist LMIR dead-function elimination in [`lib/lite/compiler/opt.lt`](lite://repo/lib/lite/compiler/opt.lt), migrated host bridges in `lib/core/{time,process,file}`, `lib/external/pool`, `lib/ds/arena`, and `lib/gfx/surface` to declarative `#extern("lite_host", "...")`, and surfaced the 3-way `DeclOriginKind` taxonomy (`PureLite` / `Intrinsic` / `IntrinsicProtected` / `Extern`) in `docgen`, Site badges, and `lite-lsp`.
+
 ## Inline modules, parameterized modules, and parallel block-local imports, 2026-12-04
 
 Selected design (compiler implementation staged in `M1–M4` of [`inline-and-parameterized-modules-plan.md`](lite://repo/docs/plans/inline-and-parameterized-modules-plan.md)):

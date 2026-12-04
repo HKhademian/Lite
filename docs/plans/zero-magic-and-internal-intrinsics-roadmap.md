@@ -1,6 +1,6 @@
 # Combined Delivery Roadmap: Zero-Magic Stdlib & `lib/internal/`-Only `#intrinsic` Architecture (`Plans 8 & 9`)
 
-Status: **Planned Master Sequence (`Waves 1–7`, interleaving Plan 8 `Stages Z0–Z8` and Plan 9 `Stages I0–I7`)**. This roadmap defines the canonical, dependency-optimal interleaved execution sequence uniting:
+Status: **Completed (`Waves 1–7`, interleaving Plan 8 `Stages Z0–Z8` and Plan 9 `Stages I0–I7`)**. This roadmap defines the canonical, dependency-optimal interleaved execution sequence uniting:
 
 - **Plan 8 (`Stages Z0–Z8`):** [`zero-magic-stdlib-and-interfaces-plan.md`](lite://repo/docs/plans/zero-magic-stdlib-and-interfaces-plan.md) — unified `0..N` comptime parameters, default type/comptime arguments everywhere, transitive `impl` graphs, generic `impl` monomorphization, user `Iterable`/`Iterator` loops, zero-magic resumables, declared `Type`/`Enum` reflection, post-inline LMIR function DCE, pure-Lite collections, declaration-keyed `#intrinsic` identity, and declarative `#extern("lite_host", "...")` host bridges.
 - **Plan 9 (`Stages I0–I7`):** [`internal-only-intrinsics-plan.md`](lite://repo/docs/plans/internal-only-intrinsics-plan.md) — zero-exception `lib/internal/`-only `#intrinsic` boundary (reducing `#intrinsic` outside `lib/internal/` from `156 -> 0`), acyclic `lib/internal/` DAG (`primitives.lt` with 0 imports), `distinct`-wrapped containers, explicit `#intrinsic` registry validation, and 3-way `PureLite` / `IntrinsicProtected` / `Extern` docgen & LSP clarity.

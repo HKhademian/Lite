@@ -43,10 +43,11 @@ Compound types store their member/field spans in flat parallel lists on `CheckSe
 
 ## Key Semantic Resolutions
 
-- **Contextual dot resolution:** `.Variant` enum literals, `.Some(v)` / `.None` options, and `.staticMethod(...)` calls resolve against the expected `CheckTypeId` flowing from annotations, return types, record fields, call parameters, and `match` subjects.
-- **Type-owned operations & computed properties:** Methods attached via `T.method := fn(...)` and computed `property` declarations (`get` / `set`) resolve through the canonical owner type without global namespace pollution.
-- **Interface conformance & operator desugaring:** `impl T as Plus<R, O>`, `Index<K, V>`, `IndexMut<K, V>`, `Equatable`, `Comparable`, `Copy`, `Drop`, and user-defined interfaces are checked structurally against interface method signatures and recorded for lowering into [LiteMIR](lite://doc/compiler/internals/lite-mir).
-- **Visibility & `#intrinsic` boundary:** `#intrinsic` declarations are enforced strictly inside `lib/internal/` (`lib/type/*` and `lib/core/*` consumers only) and rejected in user modules.
+- **Contextual dot resolution:** `.Variant` enum literals, `.Some(v)` / `.None` options, `.ok`/`.err` fallibles, and `.staticMethod(...)` calls resolve against the expected `CheckTypeId` flowing from annotations, return types, record fields, call parameters, and `match` subjects.
+- **Unified `0..N` comptime & default type parameters:** Records, aliases, distinct types, enums, interfaces, and parameterized modules share one `0..N` comptime parameter model with trailing/dependent default type arguments (`Gen<Y, R = Unit>`, `Pair<T, U = T>`) and memoized specialization caching.
+- **Type-owned operations & computed properties:** Methods attached via `T.method := fn(...)` and computed `property` declarations (`get` / `set`) resolve through the canonical owner type without global namespace pollution; `Type.bitSize` / `byteSize` / `byteAlign` and `Enum.name` / `value` are declared in [`lib/internal/meta.lt`](lite://repo/lib/internal/meta.lt) (re-exported by [`lib/type/meta.lt`](lite://repo/lib/type/meta.lt)) and computed from resolved `TyDesc` layouts.
+- **Transitive interface graph & unified `impl` monomorphization:** Directed `impl` edges (`source -> target`) are traversed via bounded BFS (`implGraphReaches`) for all `Type<Iface>` generic bounds, operator desugaring, and user `Iterable`/`Iterator` `loop expr as x` iteration.
+- **Zero-exception `lib/internal/` `#intrinsic` boundary & canonical identity:** All `#intrinsic` and `#intrinsic #protected` declarations are strictly confined to `lib/internal/` (verified against `isKnownIntrinsicDecl`), `import "internal/..."` is restricted to `lib/internal/`, `lib/type/`, and `lib/core/`, and intrinsic layout resolution keys on canonical stdlib/internal declaration identity so shadowed user names under empty `$preload` never collide.
 
 ## Direct LSP Integration
 
