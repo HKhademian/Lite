@@ -1,0 +1,122 @@
+/* Declaration-keyed `#intrinsic` layout identity & strict empty-`$preload` isolation tests (Z6.1-Z6.2, I6.2). */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "lite/test-host";
+check := import "lite/compiler/check";
+lower := import "lite/compiler/lower";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lvm := import "lite/compiler/lvm";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := project.findRepoRoot();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+emptyEnv: List<String> = [];
+
+tmpRes := fs.makeTempDir("lite-empty-preload-id-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+runAll3 := fn(name: String, src: String, preloadPath: String, wantOut: String): Unit {
+    srcPath := path.join(wsDir, name + ".lts");
+    test.check("write " + name, fs.writeText(srcPath, src).ok);
+    emptyPkgs: Map<String, String> = [];
+    var mut sess := check.newMultiRootCheckSession(root, path.join(root, "lib"), emptyPkgs, preloadPath);
+    res := check.checkProject(mut sess, srcPath, .ActiveAll);
+    test.check(name + " checks ok: " + res.error, res.ok);
+    if not res.ok { return; }
+
+    /* 1. C11 (-std=c11 -O3 -Wall -Wextra -Werror) */
+    mC := lower.lowerProject(mut sess, srcPath, lower.native64Profile(), true);
+    test.check(name + " lower native64 ok: " + mC.error, mC.ok);
+    cRes := emitC.emitC(mC, false);
+    test.check(name + " C11 emit ok: " + cRes.error, cRes.ok);
+    cPath := path.join(wsDir, name + ".c");
+    binPath := path.join(wsDir, name + ".bin");
+    test.check("write " + name + ".c", fs.writeText(cPath, cRes.code).ok);
+    cc := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
+    test.checkInt(name + " C11 compile ok: " + cc.stderr, 0, cc.status);
+    if cc.status == 0 {
+        rC := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+        test.checkInt(name + " C11 exit 0: " + rC.stderr, 0, rC.status);
+        test.checkText(name + " C11 output", wantOut, rC.stdout);
+    }
+
+    /* 2. Direct .wasm */
+    var mut sessW := check.newMultiRootCheckSession(root, path.join(root, "lib"), emptyPkgs, preloadPath);
+    mW := lower.lowerProject(mut sessW, srcPath, lower.wasm32Profile(), true);
+    test.check(name + " lower wasm32 ok: " + mW.error, mW.ok);
+    wRes := emitWasm.emitWasm(mW);
+    test.check(name + " Wasm emit ok: " + wRes.error, wRes.ok);
+    wasmPath := path.join(wsDir, name + ".wasm");
+    test.check("write " + name + ".wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+    runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+    rW := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+    test.checkInt(name + " Wasm exit 0: " + rW.stderr, 0, rW.status);
+    test.checkText(name + " Wasm output", wantOut, rW.stdout);
+
+    /* 3. LiteVM */
+    emptyVmArgs: List<lvm.LvmVal> = [];
+    vmRes := lvm.evalLmir(mC, "$main", emptyVmArgs);
+    test.check(name + " LiteVM ok: " + vmRes.error, vmRes.ok);
+    test.checkText(name + " LiteVM output", wantOut, vmRes.stdout);
+};
+
+/* 1. Under empty `$preload`, user-declared generic types named `Coro`, `RawPtr`, `RawList`, `List`, `Option`
+      resolve to the USER's records without colliding with compiler intrinsics! */
+shadowSrc :=
+    "io := import \"core/io\";\n" +
+    "{ Unit } := import \"type/unit\";\n" +
+    "{ Int } := import \"type/int\";\n" +
+    "Coro := record<T: Type> { state: T; };\n" +
+    "RawPtr := record<T: Type> { addr: T; };\n" +
+    "RawList := record<T: Type> { head: T; };\n" +
+    "List := record<T: Type> { first: T; count: Int; };\n" +
+    "Option := record<T: Type> { present: Int; val: T; };\n" +
+    "c: Coro<Int> = Coro<Int> { state = 10 };\n" +
+    "p: RawPtr<Int> = RawPtr<Int> { addr = 20 };\n" +
+    "rl: RawList<Int> = RawList<Int> { head = 30 };\n" +
+    "ls: List<Int> = List<Int> { first = 40, count = 2 };\n" +
+    "op: Option<Int> = Option<Int> { present = 1, val = 50 };\n" +
+    "total := c.state + p.addr + rl.head + ls.first + ls.count + op.val + op.present;\n" +
+    "io.outputLine(\"shadow\", total.toText());\n";
+runAll3("user_shadow_empty_preload", shadowSrc, "", "shadow 153\n");
+
+/* 2. Under empty `$preload`, user-declared `distinct RawString := Int` stays a distinct Int (NOT TY_STRING!) */
+{
+    var mut s := check.newCheckSession(root);
+    check.setVirtualFile(mut s, "user/shadow_distinct.lts",
+        "{ Int } := import \"type/int\";\n" +
+        "{ String } := import \"type/string\";\n" +
+        "RawString := distinct Int;\n" +
+        "x: RawString = cast<RawString>(42);\n" +
+        "bad: String = x;\n");
+    r := check.checkProject(mut s, "user/shadow_distinct.lts", .ActiveAll);
+    test.check("user distinct RawString does not collapse to TY_STRING", not r.ok);
+}
+
+/* 3. Under empty `$preload`, explicitly importing canonical `type/` modules works cleanly across all 3 backends */
+canonicalSrc :=
+    "io := import \"core/io\";\n" +
+    "{ Int } := import \"type/int\";\n" +
+    "{ String } := import \"type/string\";\n" +
+    "{ List } := import \"type/list\";\n" +
+    "{ Option } := import \"type/option\";\n" +
+    "{ Gen } := import \"type/resumable\";\n" +
+    "counter := fn(n: Int): Gen<Int> {\n" +
+    "    var i := 1;\n" +
+    "    loop i <= n { yield i; i += 1; }\n" +
+    "};\n" +
+    "mut xs: List<Int> = [];\n" +
+    "loop counter(3) as v { mut xs.pushBack(v); }\n" +
+    "o: Option<Int> = .Some(xs[0] + xs[1] + xs[2] + Int.byteSize);\n" +
+    "ans := match o { .Some(v) { v } .None { 0 } };\n" +
+    "io.outputLine(\"canon\", ans.toText());\n";
+runAll3("canonical_empty_preload", canonicalSrc, "", "canon 14\n");
+
+_rmEnd := fs.remove(wsDir);

@@ -1815,6 +1815,12 @@ isInternalModulePath := fn(sess: CheckSession, modPath: String): Bool {
     sess.stdlibRoot =!= "" and isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "internal"))
 };
 
+/** True when `modPath` is a canonical stdlib `lib/internal/` or `lib/type/` module. */
+isStdTypeOrInternalPath := fn(sess: CheckSession, modPath: String): Bool {
+    if isInternalModulePath(sess, modPath) or modPath.startsWith("lib/type/") { return true; }
+    sess.stdlibRoot =!= "" and isPathUnderRoot(modPath, path.join(sess.stdlibRoot, "type"))
+};
+
 /** Explicit compiler-known `#intrinsic` declaration registry keyed by `lib/internal/<module>.lt` filename and symbol name. */
 isKnownIntrinsicDecl := fn(modPath: String, declKind: ast.DeclKind, declName: String, ownerType: String, isProtected: Bool): Bool {
     if modPath.endsWith("/internal/primitives.lt") or modPath == "lib/internal/primitives.lt" {
@@ -3573,7 +3579,22 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
             }
             if nm == "Float" or nm == "Float64" { return TY_FLOAT; }
             if nm == "Float16" or nm == "Float32" { return TY_FLOAT32; }
-            if nm == "String" or nm == "RawString" { return TY_STRING; }
+            if nm == "String" or nm == "RawString" {
+                if not isStdTypeOrInternalPath(sess, modPath) {
+                    var locOwnId := -1;
+                    loop m.topDecls as ldId {
+                        ld := m.decls[ldId];
+                        if ld.name == nm and (ld.kind == ast.DeclKind.Distinct or ld.kind == ast.DeclKind.Record or ld.kind == ast.DeclKind.Enum or ld.kind == ast.DeclKind.Alias) {
+                            locOwnId = ldId;
+                            break;
+                        }
+                    }
+                    if locOwnId >= 0 {
+                        return ensureDeclResolved(mut sess, modPath, locOwnId, true);
+                    }
+                }
+                return TY_STRING;
+            }
             if sess.localAliasTypes.has(nm) {
                 laTy := sess.localAliasTypes[nm];
                 if laTy >= 0 { return laTy; }
@@ -3659,6 +3680,42 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
                 if baseNode.kind == .SelfType and selfTyId >= 0 and selfTyId < sess.types.length() {
                     baseName = sess.types[selfTyId].name;
                 }
+                /* Resolve parameterized decl target first so user-declared generics never collide with canonical `lib/internal/` / `lib/type/` built-ins. */
+                var genDeclMod := "";
+                var genDeclId := -1;
+                if baseNode.kind == .Name {
+                    gSym := lookupLocalModuleSymbol(mut sess, modPath, baseNode.name);
+                    if gSym.found and gSym.kind == .Decl {
+                        genDeclMod = gSym.targetMod;
+                        genDeclId = gSym.targetDeclId;
+                    }
+                } else if baseNode.kind == .Qualified and baseNode.targetId >= 0 {
+                    mut gmVis: Set<String> = [];
+                    gmBase := resolveModuleTargetInType(mut sess, m, modPath, baseNode.targetId, mut gmVis);
+                    if gmBase.found {
+                        mut gExpVis: Set<String> = [];
+                        gExp := lookupExportedDecl(mut sess, gmBase.targetMod, baseNode.name, mut gExpVis);
+                        if gExp.found {
+                            genDeclMod = gExp.ownerMod;
+                            genDeclId = gExp.declId;
+                        }
+                    }
+                }
+                if genDeclMod =!= "" and genDeclId >= 0 and not isStdTypeOrInternalPath(sess, genDeclMod) and sess.moduleIdxByPath.has(genDeclMod) {
+                    ugm := getModule(sess, genDeclMod);
+                    if genDeclId < ugm.decls.length() {
+                        ugd := ugm.decls[genDeclId];
+                        if ugd.paramCount > 0 and (ugd.kind == ast.DeclKind.Alias or ugd.kind == ast.DeclKind.Record or ugd.kind == ast.DeclKind.Enum or ugd.kind == ast.DeclKind.Distinct or ugd.kind == ast.DeclKind.Interface) {
+                            mut ugArgs: List<Int> = [];
+                            var ugi := 0;
+                            loop ugi < tn.childCount {
+                                mut ugArgs.pushBack(self(mut sess, m, modPath, m.childIds[tn.childStart + ugi], selfTyId, typeParams));
+                                ugi += 1;
+                            }
+                            return instantiateDeclWithTypeArgs(mut sess, genDeclMod, genDeclId, ugArgs, modPath, tokLoc(m, tn.tokenId));
+                        }
+                    }
+                }
                 a0 := if tn.childCount >= 1 { self(mut sess, m, modPath, m.childIds[tn.childStart], selfTyId, typeParams) } else { TY_UNKNOWN };
                 a1 := if tn.childCount >= 2 { self(mut sess, m, modPath, m.childIds[tn.childStart + 1], selfTyId, typeParams) } else { TY_UNKNOWN };
                 if baseName == "List" or baseName == "RawList" {
@@ -3687,27 +3744,6 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
                 if baseName == "SignedBits" { return TY_INT; }
                 if baseName == "UnsignedBits" { return TY_UINT64; }
                 if baseName == "FloatBits" { return TY_FLOAT; }
-                /* Resolve parameterized decls directly for Name / Qualified targets before falling back to `self(baseId)` */
-                var genDeclMod := "";
-                var genDeclId := -1;
-                if baseNode.kind == .Name {
-                    gSym := lookupLocalModuleSymbol(mut sess, modPath, baseNode.name);
-                    if gSym.found and gSym.kind == .Decl {
-                        genDeclMod = gSym.targetMod;
-                        genDeclId = gSym.targetDeclId;
-                    }
-                } else if baseNode.kind == .Qualified and baseNode.targetId >= 0 {
-                    mut gmVis: Set<String> = [];
-                    gmBase := resolveModuleTargetInType(mut sess, m, modPath, baseNode.targetId, mut gmVis);
-                    if gmBase.found {
-                        mut gExpVis: Set<String> = [];
-                        gExp := lookupExportedDecl(mut sess, gmBase.targetMod, baseNode.name, mut gExpVis);
-                        if gExp.found {
-                            genDeclMod = gExp.ownerMod;
-                            genDeclId = gExp.declId;
-                        }
-                    }
-                }
                 if genDeclMod =!= "" and genDeclId >= 0 and sess.moduleIdxByPath.has(genDeclMod) {
                     gm := getModule(sess, genDeclMod);
                     if genDeclId < gm.decls.length() {
@@ -4505,45 +4541,46 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
             }
         }
     } else if d.kind == ast.DeclKind.Distinct {
-        if d.name == "Unit" {
+        isStdDistinct := isStdTypeOrInternalPath(sess, modPath);
+        if isStdDistinct and d.name == "Unit" {
             resultTy = TY_UNIT;
-        } else if d.name == "Bool" {
+        } else if isStdDistinct and d.name == "Bool" {
             resultTy = TY_BOOL;
-        } else if d.name == "Never" {
+        } else if isStdDistinct and d.name == "Never" {
             resultTy = TY_NEVER;
-        } else if d.name == "SignedInt1" or d.name == "SignedInt2" or d.name == "SignedInt4" or d.name == "SignedInt8" {
+        } else if isStdDistinct and (d.name == "SignedInt1" or d.name == "SignedInt2" or d.name == "SignedInt4" or d.name == "SignedInt8") {
             resultTy = TY_INT8;
-        } else if d.name == "SignedInt16" {
+        } else if isStdDistinct and d.name == "SignedInt16" {
             resultTy = TY_INT16;
-        } else if d.name == "SignedInt32" {
+        } else if isStdDistinct and d.name == "SignedInt32" {
             resultTy = TY_INT32;
-        } else if d.name == "SignedInt64" or d.name == "SignedIntPtrSize" {
+        } else if isStdDistinct and (d.name == "SignedInt64" or d.name == "SignedIntPtrSize") {
             resultTy = TY_INT;
-        } else if d.name == "UnsignedInt1" or d.name == "UnsignedInt2" or d.name == "UnsignedInt4" or d.name == "UnsignedInt8" {
+        } else if isStdDistinct and (d.name == "UnsignedInt1" or d.name == "UnsignedInt2" or d.name == "UnsignedInt4" or d.name == "UnsignedInt8") {
             resultTy = TY_UINT8;
-        } else if d.name == "UnsignedInt16" {
+        } else if isStdDistinct and d.name == "UnsignedInt16" {
             resultTy = TY_UINT16;
-        } else if d.name == "UnsignedInt32" {
+        } else if isStdDistinct and d.name == "UnsignedInt32" {
             resultTy = TY_UINT32;
-        } else if d.name == "UnsignedInt64" or d.name == "UnsignedIntPtrSize" {
+        } else if isStdDistinct and (d.name == "UnsignedInt64" or d.name == "UnsignedIntPtrSize") {
             resultTy = TY_UINT64;
-        } else if d.name == "Float8" or d.name == "Float16" or d.name == "Float32" {
+        } else if isStdDistinct and (d.name == "Float8" or d.name == "Float16" or d.name == "Float32") {
             resultTy = TY_FLOAT32;
-        } else if d.name == "Float64" {
+        } else if isStdDistinct and d.name == "Float64" {
             resultTy = TY_FLOAT;
-        } else if d.name == "String" or d.name == "RawString" {
+        } else if isStdDistinct and (d.name == "String" or d.name == "RawString") {
             resultTy = TY_STRING;
-        } else if d.name == "List" or d.name == "RawList" {
+        } else if isStdDistinct and (d.name == "List" or d.name == "RawList") {
             resultTy = pushTy(mut sess, TyDesc { kind = .List, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-        } else if d.name == "Slice" or d.name == "RawSlice" {
+        } else if isStdDistinct and (d.name == "Slice" or d.name == "RawSlice") {
             resultTy = pushTy(mut sess, TyDesc { kind = .Slice, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-        } else if d.name == "Map" or d.name == "RawMap" {
+        } else if isStdDistinct and (d.name == "Map" or d.name == "RawMap") {
             resultTy = pushTy(mut sess, TyDesc { kind = .Map, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-        } else if d.name == "Set" or d.name == "RawSet" {
+        } else if isStdDistinct and (d.name == "Set" or d.name == "RawSet") {
             resultTy = pushTy(mut sess, TyDesc { kind = .Set, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-        } else if d.name == "Option" {
+        } else if isStdDistinct and d.name == "Option" {
             resultTy = pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
-        } else if d.name == "Array" or d.name == "RawArray" {
+        } else if isStdDistinct and (d.name == "Array" or d.name == "RawArray") {
             resultTy = pushTy(mut sess, TyDesc { kind = .Array, name = d.name, modulePath = modPath, declId = declId, elemTy = TY_UNKNOWN, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
         } else {
             baseTy := if d.typeId >= 0 { resolveAstTypeIn(mut sess, m, modPath, d.typeId, -1, []) } else { TY_ANY };
