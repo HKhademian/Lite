@@ -863,32 +863,52 @@ pub getModule := fn(sess: CheckSession, modPath: String): ast.ModuleAst {
     sess.loadedAsts[sess.moduleIdxByPath[modPath]]
 };
 
-DECL_TAG_OTHER := 0;
-DECL_TAG_RECORD := 1;
-DECL_TAG_ENUM := 2;
-DECL_TAG_DISTINCT := 3;
-DECL_TAG_INTERFACE := 4;
-DECL_TAG_ALIAS := 5;
-DECL_TAG_IMPORT := 6;
-DECL_TAG_DESTR_IMPORT := 7;
-DECL_TAG_PROPERTY := 8;
-DECL_TAG_DESTR := 9;
-DECL_TAG_MODULE := 10;
+/** Typed compact declaration tag stored in `CheckSession.declKindByKey`. */
+DeclTag := enum {
+    TagOther;
+    TagRecord;
+    TagEnum;
+    TagDistinct;
+    TagInterface;
+    TagAlias;
+    TagImport;
+    TagDestrImport;
+    TagProperty;
+    TagDestr;
+    TagModule;
+};
+
+DeclTag.code := fn(t: Self): Int {
+    match t {
+        .TagOther { 0 }
+        .TagRecord { 1 }
+        .TagEnum { 2 }
+        .TagDistinct { 3 }
+        .TagInterface { 4 }
+        .TagAlias { 5 }
+        .TagImport { 6 }
+        .TagDestrImport { 7 }
+        .TagProperty { 8 }
+        .TagDestr { 9 }
+        .TagModule { 10 }
+    }
+};
 
 declKindTagOf := fn(k: ast.DeclKind): Int {
-    match k {
-        .Record { DECL_TAG_RECORD }
-        .Enum { DECL_TAG_ENUM }
-        .Distinct { DECL_TAG_DISTINCT }
-        .Interface { DECL_TAG_INTERFACE }
-        .Module { DECL_TAG_MODULE }
-        .Alias { DECL_TAG_ALIAS }
-        .Import { DECL_TAG_IMPORT }
-        .DestructureImport { DECL_TAG_DESTR_IMPORT }
-        .Property { DECL_TAG_PROPERTY }
-        .Destructure { DECL_TAG_DESTR }
-        _ { DECL_TAG_OTHER }
-    }
+    tag: DeclTag = match k {
+        .Record { .TagRecord }
+        .Enum { .TagEnum }
+        .Distinct { .TagDistinct }
+        .Interface { .TagInterface }
+        .Module { .TagModule }
+        .Alias { .TagAlias }
+        .Import { .TagImport }
+        .DestructureImport { .TagDestrImport }
+        .Property { .TagProperty }
+        .Destructure { .TagDestr }
+        _ { .TagOther }
+    };
+    tag.code()
 };
 
 resolveDestrEntryType := fn(sess: CheckSession, initTy: Int, spec: String, origNm: String, idx: Int): Int {
@@ -3217,7 +3237,7 @@ lookupLocalModuleSymbolInner := fn(sess: mut CheckSession, modPath: String, symN
         dId := sess.topDeclByModName[symKey];
         dkKey := modPath + "#" + dId.toText();
         dTag := sess.declKindByKey.getOr(dkKey, 0);
-        if dTag == DECL_TAG_MODULE {
+        if dTag == DeclTag.TagModule.code() {
             m := getModule(sess, modPath);
             d := m.decls[dId];
             if d.paramCount == 0 and d.name =!= "" {
@@ -3230,7 +3250,7 @@ lookupLocalModuleSymbolInner := fn(sess: mut CheckSession, modPath: String, symN
                 }
             }
         }
-        if dTag == DECL_TAG_IMPORT {
+        if dTag == DeclTag.TagImport.code() {
             m := getModule(sess, modPath);
             spec := m.decls[dId].specifier;
             impRes := resolveImportTargetCached(mut sess, modPath, spec);
@@ -3242,7 +3262,7 @@ lookupLocalModuleSymbolInner := fn(sess: mut CheckSession, modPath: String, symN
                 return (found = true, kind = SymbolKind.Module, targetMod = impRes.modPath, targetDeclId = -1, cycle = false);
             }
         }
-        if dTag == DECL_TAG_ALIAS {
+        if dTag == DeclTag.TagAlias.code() {
             m := getModule(sess, modPath);
             d := m.decls[dId];
             if d.paramCount == 0 and d.typeId >= 0 {
@@ -3264,7 +3284,7 @@ lookupLocalModuleSymbolInner := fn(sess: mut CheckSession, modPath: String, symN
                 }
             }
         }
-        if dTag == DECL_TAG_DESTR {
+        if dTag == DeclTag.TagDestr.code() {
             m := getModule(sess, modPath);
             dd := m.decls[dId];
             if dd.specifier == "{" and dd.initExprId >= 0 {
@@ -4197,8 +4217,8 @@ pub ensureDeclResolved := fn(sess: mut CheckSession, modPath: String, declId: In
     if hasDeclEntry(sess, key) {
         entry := getDeclEntry(sess, key);
         if sess.resolvingLayouts.size() > 0 or sess.resolvingAliases.size() > 0 or sess.resolvingConsts.size() > 0 {
-            dKindTag := sess.declKindByKey.getOr(key, DECL_TAG_OTHER);
-            if (dKindTag == DECL_TAG_RECORD and sess.resolvingLayouts.size() > 0) or (dKindTag == DECL_TAG_ALIAS and sess.resolvingAliases.size() > 0) or sess.resolvingConsts.has(key) {
+            dKindTag := sess.declKindByKey.getOr(key, DeclTag.TagOther.code());
+            if (dKindTag == DeclTag.TagRecord.code() and sess.resolvingLayouts.size() > 0) or (dKindTag == DeclTag.TagAlias.code() and sess.resolvingAliases.size() > 0) or sess.resolvingConsts.has(key) {
                 mChk := getModule(sess, modPath);
                 dChk := mChk.decls[declId];
                 locChk := tokLoc(mChk, dChk.tokenId);
@@ -5273,7 +5293,7 @@ checkAssignTargetIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: Str
                     return (ok = false, expectedTy = TY_ERROR);
                 }
                 var dTy := ensureDeclResolved(mut sess, sym.targetMod, sym.targetDeclId, true);
-                if sess.declKindByKey.getOr(sym.targetMod + "#" + sym.targetDeclId.toText(), DECL_TAG_OTHER) == DECL_TAG_DESTR and sym.targetMod == modPath {
+                if sess.declKindByKey.getOr(sym.targetMod + "#" + sym.targetDeclId.toText(), DeclTag.TagOther.code()) == DeclTag.TagDestr.code() and sym.targetMod == modPath {
                     dd := m.decls[sym.targetDeclId];
                     var dni := 0;
                     loop dni < dd.nameCount {
@@ -5639,7 +5659,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 }
                 resolvedTy := ensureDeclResolved(mut sess, sym.targetMod, sym.targetDeclId, true);
                 if sess.hasError { return TY_ERROR; }
-                if sess.declKindByKey.getOr(sym.targetMod + "#" + sym.targetDeclId.toText(), DECL_TAG_OTHER) == DECL_TAG_DESTR and sym.targetMod == modPath {
+                if sess.declKindByKey.getOr(sym.targetMod + "#" + sym.targetDeclId.toText(), DeclTag.TagOther.code()) == DeclTag.TagDestr.code() and sym.targetMod == modPath {
                     dd := m.decls[sym.targetDeclId];
                     var ni := 0;
                     loop ni < dd.nameCount {
@@ -5910,8 +5930,8 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             if lhsE.kind == .Name {
                 sym := lookupLocalModuleSymbol(mut sess, modPath, lhsE.text);
                 if sym.found and sym.kind == .Decl {
-                    dKindTag := sess.declKindByKey.getOr(sym.targetMod + "#" + sym.targetDeclId.toText(), DECL_TAG_OTHER);
-                    if dKindTag == DECL_TAG_RECORD or dKindTag == DECL_TAG_ENUM or dKindTag == DECL_TAG_DISTINCT or dKindTag == DECL_TAG_INTERFACE or dKindTag == DECL_TAG_ALIAS {
+                    dKindTag := sess.declKindByKey.getOr(sym.targetMod + "#" + sym.targetDeclId.toText(), DeclTag.TagOther.code());
+                    if dKindTag == DeclTag.TagRecord.code() or dKindTag == DeclTag.TagEnum.code() or dKindTag == DeclTag.TagDistinct.code() or dKindTag == DeclTag.TagInterface.code() or dKindTag == DeclTag.TagAlias.code() {
                         /* Base is a nominal Type (`Temperature.celsius`, `Temperature.fromC`) */
                         mem := lookupTypeOwnedMember(mut sess, modPath, recvTy, e.text);
                         if mem.found {
@@ -6440,8 +6460,8 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                                         restoreBlockComptime(mut sess, savedAlNames, savedAlHad, savedAlVals, savedModNames, savedModHad, savedModVals);
                                         return TY_ERROR;
                                     }
-                                    eTag := sess.declKindByKey.getOr(exp.ownerMod + "#" + exp.declId.toText(), DECL_TAG_OTHER);
-                                    isTyDecl := eTag == DECL_TAG_RECORD or eTag == DECL_TAG_ENUM or eTag == DECL_TAG_DISTINCT or eTag == DECL_TAG_INTERFACE or eTag == DECL_TAG_ALIAS;
+                                    eTag := sess.declKindByKey.getOr(exp.ownerMod + "#" + exp.declId.toText(), DeclTag.TagOther.code());
+                                    isTyDecl := eTag == DeclTag.TagRecord.code() or eTag == DeclTag.TagEnum.code() or eTag == DeclTag.TagDistinct.code() or eTag == DeclTag.TagInterface.code() or eTag == DeclTag.TagAlias.code();
                                     if isTyDecl {
                                         if not savedAlNames.contains(localNm) {
                                             mut savedAlNames.pushBack(localNm);
@@ -6589,8 +6609,8 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                                         });
                                     } else {
                                         eTy := ensureDeclResolved(mut sess, exp.ownerMod, exp.declId, true);
-                                        eTag := sess.declKindByKey.getOr(exp.ownerMod + "#" + exp.declId.toText(), DECL_TAG_OTHER);
-                                        isTyDecl := eTag == DECL_TAG_RECORD or eTag == DECL_TAG_ENUM or eTag == DECL_TAG_DISTINCT or eTag == DECL_TAG_INTERFACE or eTag == DECL_TAG_ALIAS;
+                                        eTag := sess.declKindByKey.getOr(exp.ownerMod + "#" + exp.declId.toText(), DeclTag.TagOther.code());
+                                        isTyDecl := eTag == DeclTag.TagRecord.code() or eTag == DeclTag.TagEnum.code() or eTag == DeclTag.TagDistinct.code() or eTag == DeclTag.TagInterface.code() or eTag == DeclTag.TagAlias.code();
                                         if isTyDecl {
                                             if not savedAlNames.contains(localNm) {
                                                 mut savedAlNames.pushBack(localNm);

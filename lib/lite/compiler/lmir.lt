@@ -39,6 +39,7 @@ pub NO_LMIR_LOCAL_ID: LmirLocalId = -1;
 pub NO_LMIR_FN_ID: LmirFnId = -1;
 
 pub isValidLmirId := fn(id: Int): Bool { id >= 0 };
+pub isNoneLmirId := fn(id: Int): Bool { id < 0 };
 
 /** LMIR structural type classification. */
 pub LmirTypeKind := enum {
@@ -854,6 +855,34 @@ pub newLmirModule := fn(entryPath: String, os: String, arch: String, ptrBits: In
     _t5 := pushType(mut m, LmirType { kind = .Never, name = "Never", bitSize = 0, byteSize = 0, byteAlign = 1, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0 }, "Never");
     _t6 := pushType(mut m, LmirType { kind = .Any, name = "Any", bitSize = ptrBits, byteSize = ptrBytes, byteAlign = ptrBytes, isPacked = false, explicitAlign = 0, noNiche = false, hasNiche = false, nicheTagBits = 0, hasDrop = false, hasCopy = false, elemTypeId = -1, keyTypeId = -1, retTypeId = -1, arrayLen = 0, fieldStart = 0, fieldCount = 0, paramStart = 0, paramCount = 0 }, "Any");
     m
+};
+
+/** Typed arena child accessors avoiding raw `m.childIds[start + i]` index math. */
+pub exprArgId := fn(m: LmirModule, e: LmirExpr, idx: Int): LmirExprId {
+    if idx < 0 or idx >= e.argCount { return NO_LMIR_EXPR_ID; }
+    m.childIds[e.argStart + idx]
+};
+
+pub blockStmt := fn(m: LmirModule, b: LmirBlock, idx: Int): LmirStmt {
+    m.stmts[b.stmtStart + idx]
+};
+
+pub fnLocal := fn(m: LmirModule, f: LmirFn, idx: Int): LmirLocal {
+    m.locals[f.localStart + idx]
+};
+
+pub fnParamTypeId := fn(m: LmirModule, f: LmirFn, idx: Int): LmirTypeId {
+    if idx < 0 or idx >= f.paramCount { return NO_LMIR_TYPE_ID; }
+    m.childIds[f.paramStart + idx]
+};
+
+pub typeField := fn(m: LmirModule, t: LmirType, idx: Int): LmirField {
+    m.fields[t.fieldStart + idx]
+};
+
+pub typeParamTypeId := fn(m: LmirModule, t: LmirType, idx: Int): LmirTypeId {
+    if idx < 0 or idx >= t.paramCount { return NO_LMIR_TYPE_ID; }
+    m.childIds[t.paramStart + idx]
 };
 
 /** Appends `t` keyed by `key` (or updates `m.typeIdxByKey[key]`) and returns its `LmirTypeId`. */

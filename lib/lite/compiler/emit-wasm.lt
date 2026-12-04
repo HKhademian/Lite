@@ -35,325 +35,14 @@ pub NO_WASM_TYPE_ID: WasmTypeId = -1;
 pub NO_WASM_FN_ID: WasmFnId = -1;
 pub NO_WASM_LOCAL_ID: WasmLocalId = -1;
 
-/** WebAssembly core value and block-void type tags replacing raw `0x7F`/`0x7E` opcode ints. */
-pub WasmValType := enum {
-    I32;
-    I64;
-    F32;
-    F64;
-    V128;
-    Void;
-};
-
-/** Encoded WebAssembly binary byte (`0x7F`..`0x7B`, `0x40`) for `vt`. */
-pub WasmValType.byte := fn(vt: Self): Int {
-    match vt {
-        .I32 { 127 }  /* 0x7F */
-        .I64 { 126 }  /* 0x7E */
-        .F32 { 125 }  /* 0x7D */
-        .F64 { 124 }  /* 0x7C */
-        .V128 { 123 } /* 0x7B */
-        .Void { 64 }  /* 0x40 */
-    }
-};
-
-/** WebAssembly Text (`.wat`) mnemonic for `vt`. */
-pub WasmValType.watName := fn(vt: Self): String {
-    match vt {
-        .I32 { "i32" }
-        .I64 { "i64" }
-        .F32 { "f32" }
-        .F64 { "f64" }
-        .V128 { "v128" }
-        .Void { "" }
-    }
-};
-
-/** WebAssembly core & prefix instruction opcodes replacing raw decimal magic bytes. */
-pub WasmOpcode := enum {
-    Unreachable;
-    Block;
-    Loop;
-    If;
-    Else;
-    End;
-    Br;
-    BrIf;
-    Return;
-    Call;
-    CallIndirect;
-    Drop;
-    Select;
-    LocalGet;
-    LocalSet;
-    LocalTee;
-    GlobalGet;
-    GlobalSet;
-    I32Load;
-    I64Load;
-    F32Load;
-    F64Load;
-    I32Load8S;
-    I32Load8U;
-    I32Load16S;
-    I32Load16U;
-    I32Store;
-    I64Store;
-    F32Store;
-    F64Store;
-    I32Store8;
-    I32Store16;
-    MemorySize;
-    MemoryGrow;
-    I32Const;
-    I64Const;
-    F32Const;
-    F64Const;
-    I32Eqz;
-    I32Eq;
-    I32Ne;
-    I32LtS;
-    I32LtU;
-    I32GtS;
-    I32GtU;
-    I32LeS;
-    I32GeS;
-    I64Eq;
-    I64Ne;
-    I64LtS;
-    I64LtU;
-    I64GtS;
-    I64GtU;
-    I64LeS;
-    I64GeS;
-    F32Eq;
-    F32Ne;
-    F32Lt;
-    F32Gt;
-    F32Le;
-    F32Ge;
-    F64Eq;
-    F64Ne;
-    F64Lt;
-    F64Gt;
-    F64Le;
-    F64Ge;
-    I32Add;
-    I32Sub;
-    I32Mul;
-    I32DivS;
-    I32DivU;
-    I32RemS;
-    I32RemU;
-    I32And;
-    I32Or;
-    I32Xor;
-    I32Shl;
-    I32ShrS;
-    I32ShrU;
-    I64Add;
-    I64Sub;
-    I64Mul;
-    I64DivS;
-    I64DivU;
-    I64RemS;
-    I64RemU;
-    I64And;
-    I64Or;
-    I64Xor;
-    I64Shl;
-    I64ShrS;
-    I64ShrU;
-    F32Neg;
-    F32Add;
-    F32Sub;
-    F32Mul;
-    F32Div;
-    F64Neg;
-    F64Add;
-    F64Sub;
-    F64Mul;
-    F64Div;
-    I32WrapI64;
-    I32TruncF32S;
-    I32TruncF32U;
-    I32TruncF64S;
-    I32TruncF64U;
-    I64ExtendI32S;
-    I64ExtendI32U;
-    I64TruncF32S;
-    I64TruncF32U;
-    I64TruncF64S;
-    I64TruncF64U;
-    F32ConvertI32S;
-    F32ConvertI32U;
-    F32ConvertI64S;
-    F32ConvertI64U;
-    F32DemoteF64;
-    F64ConvertI32S;
-    F64ConvertI32U;
-    F64ConvertI64S;
-    F64ConvertI64U;
-    F64PromoteF32;
-    I32ReinterpretF32;
-    I64ReinterpretF64;
-    F32ReinterpretI32;
-    F64ReinterpretI64;
-    PrefixMisc;
-    PrefixSimd;
-};
-
-/** Encoded single-byte WASM opcode value for `op`. */
-pub WasmOpcode.byte := fn(op: Self): Int {
-    match op {
-        .Unreachable { 0 }     /* 0x00 */
-        .Block { 2 }           /* 0x02 */
-        .Loop { 3 }            /* 0x03 */
-        .If { 4 }              /* 0x04 */
-        .Else { 5 }            /* 0x05 */
-        .End { 11 }            /* 0x0B */
-        .Br { 12 }             /* 0x0C */
-        .BrIf { 13 }           /* 0x0D */
-        .Return { 15 }         /* 0x0F */
-        .Call { 16 }           /* 0x10 */
-        .CallIndirect { 17 }   /* 0x11 */
-        .Drop { 26 }           /* 0x1A */
-        .Select { 27 }         /* 0x1B */
-        .LocalGet { 32 }       /* 0x20 */
-        .LocalSet { 33 }       /* 0x21 */
-        .LocalTee { 34 }       /* 0x22 */
-        .GlobalGet { 35 }      /* 0x23 */
-        .GlobalSet { 36 }      /* 0x24 */
-        .I32Load { 40 }        /* 0x28 */
-        .I64Load { 41 }        /* 0x29 */
-        .F32Load { 42 }        /* 0x2A */
-        .F64Load { 43 }        /* 0x2B */
-        .I32Load8S { 44 }      /* 0x2C */
-        .I32Load8U { 45 }      /* 0x2D */
-        .I32Load16S { 46 }     /* 0x2E */
-        .I32Load16U { 47 }     /* 0x2F */
-        .I32Store { 54 }       /* 0x36 */
-        .I64Store { 55 }       /* 0x37 */
-        .F32Store { 56 }       /* 0x38 */
-        .F64Store { 57 }       /* 0x39 */
-        .I32Store8 { 58 }      /* 0x3A */
-        .I32Store16 { 59 }     /* 0x3B */
-        .MemorySize { 63 }     /* 0x3F */
-        .MemoryGrow { 64 }     /* 0x40 */
-        .I32Const { 65 }       /* 0x41 */
-        .I64Const { 66 }       /* 0x42 */
-        .F32Const { 67 }       /* 0x43 */
-        .F64Const { 68 }       /* 0x44 */
-        .I32Eqz { 69 }         /* 0x45 */
-        .I32Eq { 70 }          /* 0x46 */
-        .I32Ne { 71 }          /* 0x47 */
-        .I32LtS { 72 }         /* 0x48 */
-        .I32LtU { 73 }         /* 0x49 */
-        .I32GtS { 74 }         /* 0x4A */
-        .I32GtU { 75 }         /* 0x4B */
-        .I32LeS { 76 }         /* 0x4C */
-        .I32GeS { 78 }         /* 0x4E */
-        .I64Eq { 81 }          /* 0x51 */
-        .I64Ne { 82 }          /* 0x52 */
-        .I64LtS { 83 }         /* 0x53 */
-        .I64LtU { 84 }         /* 0x54 */
-        .I64GtS { 85 }         /* 0x55 */
-        .I64GtU { 86 }         /* 0x56 */
-        .I64LeS { 87 }         /* 0x57 */
-        .I64GeS { 89 }         /* 0x59 */
-        .F32Eq { 91 }          /* 0x5B */
-        .F32Ne { 92 }          /* 0x5C */
-        .F32Lt { 93 }          /* 0x5D */
-        .F32Gt { 94 }          /* 0x5E */
-        .F32Le { 95 }          /* 0x5F */
-        .F32Ge { 96 }          /* 0x60 */
-        .F64Eq { 97 }          /* 0x61 */
-        .F64Ne { 98 }          /* 0x62 */
-        .F64Lt { 99 }          /* 0x63 */
-        .F64Gt { 100 }         /* 0x64 */
-        .F64Le { 101 }         /* 0x65 */
-        .F64Ge { 102 }         /* 0x66 */
-        .I32Add { 106 }        /* 0x6A */
-        .I32Sub { 107 }        /* 0x6B */
-        .I32Mul { 108 }        /* 0x6C */
-        .I32DivS { 109 }       /* 0x6D */
-        .I32DivU { 110 }       /* 0x6E */
-        .I32RemS { 111 }       /* 0x6F */
-        .I32RemU { 112 }       /* 0x70 */
-        .I32And { 113 }        /* 0x71 */
-        .I32Or { 114 }         /* 0x72 */
-        .I32Xor { 115 }        /* 0x73 */
-        .I32Shl { 116 }        /* 0x74 */
-        .I32ShrS { 117 }       /* 0x75 */
-        .I32ShrU { 118 }       /* 0x76 */
-        .I64Add { 124 }        /* 0x7C */
-        .I64Sub { 125 }        /* 0x7D */
-        .I64Mul { 126 }        /* 0x7E */
-        .I64DivS { 127 }       /* 0x7F */
-        .I64DivU { 128 }       /* 0x80 */
-        .I64RemS { 129 }       /* 0x81 */
-        .I64RemU { 130 }       /* 0x82 */
-        .I64And { 131 }        /* 0x83 */
-        .I64Or { 132 }         /* 0x84 */
-        .I64Xor { 133 }        /* 0x85 */
-        .I64Shl { 134 }        /* 0x86 */
-        .I64ShrS { 135 }       /* 0x87 */
-        .I64ShrU { 136 }       /* 0x88 */
-        .F32Neg { 140 }        /* 0x8C */
-        .F32Add { 146 }        /* 0x92 */
-        .F32Sub { 147 }        /* 0x93 */
-        .F32Mul { 148 }        /* 0x94 */
-        .F32Div { 149 }        /* 0x95 */
-        .F64Neg { 154 }        /* 0x9A */
-        .F64Add { 160 }        /* 0xA0 */
-        .F64Sub { 161 }        /* 0xA1 */
-        .F64Mul { 162 }        /* 0xA2 */
-        .F64Div { 163 }        /* 0xA3 */
-        .I32WrapI64 { 167 }    /* 0xA7 */
-        .I32TruncF32S { 168 }  /* 0xA8 */
-        .I32TruncF32U { 169 }  /* 0xA9 */
-        .I32TruncF64S { 170 }  /* 0xAA */
-        .I32TruncF64U { 171 }  /* 0xAB */
-        .I64ExtendI32S { 172 } /* 0xAC */
-        .I64ExtendI32U { 173 } /* 0xAD */
-        .I64TruncF32S { 174 }  /* 0xAE */
-        .I64TruncF32U { 175 }  /* 0xAF */
-        .I64TruncF64S { 176 }  /* 0xB0 */
-        .I64TruncF64U { 177 }  /* 0xB1 */
-        .F32ConvertI32S { 178 } /* 0xB2 */
-        .F32ConvertI32U { 179 } /* 0xB3 */
-        .F32ConvertI64S { 180 } /* 0xB4 */
-        .F32ConvertI64U { 181 } /* 0xB5 */
-        .F32DemoteF64 { 182 }   /* 0xB6 */
-        .F64ConvertI32S { 183 } /* 0xB7 */
-        .F64ConvertI32U { 184 } /* 0xB8 */
-        .F64ConvertI64S { 185 } /* 0xB9 */
-        .F64ConvertI64U { 186 } /* 0xBA */
-        .F64PromoteF32 { 187 }  /* 0xBB */
-        .I32ReinterpretF32 { 188 } /* 0xBC */
-        .I64ReinterpretF64 { 189 } /* 0xBD */
-        .F32ReinterpretI32 { 190 } /* 0xBE */
-        .F64ReinterpretI64 { 191 } /* 0xBF */
-        .PrefixMisc { 252 }    /* 0xFC */
-        .PrefixSimd { 253 }    /* 0xFD */
-    }
-};
+/** Re-exported typed WebAssembly value, opcode, global, and bulk-memory enums from `emit-wasm-rt`. */
+pub WasmValType := alias wasmRt.WasmValType;
+pub WasmOpcode := alias wasmRt.WasmOpcode;
+pub WasmGlobalId := alias wasmRt.WasmGlobalId;
+WasmMiscOp := alias wasmRt.WasmMiscOp;
 
 emitOp := fn(out: mut List<Int>, op: WasmOpcode): Unit {
     mut out.pushBack(op.byte());
-};
-
-/** Typed 0xFC bulk-memory sub-opcodes. */
-WasmMiscOp := enum {
-    MemoryCopy;
-    MemoryFill;
-};
-
-WasmMiscOp.code := fn(op: Self): Int {
-    match op {
-        .MemoryCopy { 10 }
-        .MemoryFill { 11 }
-    }
 };
 
 /** Typed 0xFD SIMD128 sub-opcodes (WebAssembly SIMD128 specification). */
@@ -694,11 +383,6 @@ WasmEmitFnState := record {
     hasPanic: Bool;
     errorMsg: String;
 };
-
-/* Reserved fixed WASM globals */
-GLB_STACK_PTR := 0;
-GLB_HEAP_PTR := 1;
-GLB_PANICKING := 2;
 
 /* Reserved helper internal names */
 FN_ALLOC := "__lite_alloc";
@@ -3465,18 +3149,18 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
             }
             .UnwindCheck {
                 emitOp(mut code, .GlobalGet); /* global.get $lt_panicking */
-                pushU32Leb(mut code, GLB_PANICKING);
+                pushU32Leb(mut code, WasmGlobalId.Panicking.index());
                 emitOp(mut code, .If); /* if */
                 mut code.pushBack(WasmValType.Void.byte());
                 st.ctrlDepth += 1;
                 if s.bodyBlockId >= 0 {
                     emitI32Const(mut code, 0);
                     emitOp(mut code, .GlobalSet);
-                    pushU32Leb(mut code, GLB_PANICKING);
+                    pushU32Leb(mut code, WasmGlobalId.Panicking.index());
                     self(ctx, m, mut st, mut code, s.bodyBlockId);
                     emitI32Const(mut code, 1);
                     emitOp(mut code, .GlobalSet);
-                    pushU32Leb(mut code, GLB_PANICKING);
+                    pushU32Leb(mut code, WasmGlobalId.Panicking.index());
                 }
                 if st.recoverCtrlDepths.length() > 0 {
                     recD := st.recoverCtrlDepths[st.recoverCtrlDepths.length() - 1];
@@ -3501,7 +3185,7 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                 }
                 emitI32Const(mut code, 1);
                 emitOp(mut code, .GlobalSet); /* global.set $lt_panicking */
-                pushU32Leb(mut code, GLB_PANICKING);
+                pushU32Leb(mut code, WasmGlobalId.Panicking.index());
                 if st.recoverCtrlDepths.length() > 0 {
                     recD := st.recoverCtrlDepths[st.recoverCtrlDepths.length() - 1];
                     rel := st.ctrlDepth - recD - 1;
@@ -3520,7 +3204,7 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
             .RecoverBlock {
                 emitI32Const(mut code, 0);
                 emitOp(mut code, .GlobalSet);
-                pushU32Leb(mut code, GLB_PANICKING);
+                pushU32Leb(mut code, WasmGlobalId.Panicking.index());
                 emitOp(mut code, .Block);
                 mut code.pushBack(WasmValType.Void.byte());
                 recD := st.ctrlDepth;
@@ -3534,13 +3218,13 @@ emitBlockStmts := fn(ctx: WasmEmitter, m: lmir.LmirModule, st: mut WasmEmitFnSta
                 emitOp(mut code, .End);
                 if s.elseBlockId >= 0 {
                     emitOp(mut code, .GlobalGet);
-                    pushU32Leb(mut code, GLB_PANICKING);
+                    pushU32Leb(mut code, WasmGlobalId.Panicking.index());
                     emitOp(mut code, .If);
                     mut code.pushBack(WasmValType.Void.byte());
                     st.ctrlDepth += 1;
                     emitI32Const(mut code, 0);
                     emitOp(mut code, .GlobalSet);
-                    pushU32Leb(mut code, GLB_PANICKING);
+                    pushU32Leb(mut code, WasmGlobalId.Panicking.index());
                     self(ctx, m, mut st, mut code, s.elseBlockId);
                     st.ctrlDepth -= 1;
                     emitOp(mut code, .End);
@@ -3703,7 +3387,7 @@ WasmEmitter.encodeFnBody := fn(ctx: Self, m: lmir.LmirModule, def: WasmDefFnEntr
     }
     /* If top-level entrypoint ($main / _start) exited with an uncaught panic, trap so WASM exits non-zero. */
     if f.name == "$main" {
-        emitOp(mut insns, .GlobalGet); pushU32Leb(mut insns, GLB_PANICKING);
+        emitOp(mut insns, .GlobalGet); pushU32Leb(mut insns, WasmGlobalId.Panicking.index());
         emitOp(mut insns, .If); mut insns.pushBack(WasmValType.Void.byte());
         emitOp(mut insns, .Unreachable);
         emitOp(mut insns, .End);
@@ -3900,7 +3584,7 @@ pub WasmEmitter.emit := fn(ctx: mut Self, m: lmir.LmirModule): WasmEmitResult {
     var gi := 0;
     loop gi < ctx.globalTypes.length() {
         wt := ctx.globalTypes[gi];
-        initV := if gi == GLB_STACK_PTR or gi == GLB_HEAP_PTR { ctx.stackTop } else { ctx.globalInitConsts[gi] };
+        initV := if gi == WasmGlobalId.StackPtr.index() or gi == WasmGlobalId.HeapPtr.index() { ctx.stackTop } else { ctx.globalInitConsts[gi] };
         mut secGlb.pushBack(wt.byte());
         mut secGlb.pushBack(1); /* mutable */
         if wt == .I64 {
