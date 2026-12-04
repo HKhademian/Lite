@@ -788,7 +788,10 @@ lowerImplDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         }
         srcMod := if srcExprId < 0 { m } else if srcModPath == modPath { m } else if srcModPath == iModPath { iMod } else { check.getModule(sess, srcModPath) };
         var mRetTy := ctx.fnRetTypes.getOr(ifaceName + "." + iFld.name, 0);
-        if (mRetTy == 0 or mRetTy == 6) and srcExprId >= 0 and (srcMod.exprs[srcExprId].kind == .FnLit or srcMod.exprs[srcExprId].kind == .Lambda) {
+        isCoroImpl := srcExprId >= 0 and (srcMod.exprs[srcExprId].kind == .FnLit or srcMod.exprs[srcExprId].kind == .Lambda) and srcMod.exprs[srcExprId].typeId >= 0 and lowerCoro.isResumableAstType(srcMod, srcMod.exprs[srcExprId].typeId);
+        if isCoroImpl {
+            mRetTy = lowerCoro.preRegisterResumableFn(mut mod, mut ctx, sess, srcMod, srcModPath, implFnName, srcMod.exprs[srcExprId].typeId);
+        } else if (mRetTy == 0 or mRetTy == 6) and srcExprId >= 0 and (srcMod.exprs[srcExprId].kind == .FnLit or srcMod.exprs[srcExprId].kind == .Lambda) {
             if srcMod.exprs[srcExprId].typeId >= 0 {
                 mRetTy = lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, srcMod, srcModPath, srcMod.exprs[srcExprId].typeId);
             }
@@ -808,6 +811,11 @@ lowerImplDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
             tpj += 1;
         }
         if hasTp { ifi += 1; continue; }
+        if isCoroImpl {
+            lowerCoro.lowerResumableImplMethod(mut mod, mut ctx, sess, srcMod, srcModPath, srcExprId, implFnName, targetTy);
+            ifi += 1;
+            continue;
+        }
 
         ctx.curSelfTypeName = targetName;
         ctx.curSelfLmirTy = targetTy;
@@ -825,7 +833,8 @@ lowerImplDecl := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         loop pi < fnE.paramCount {
             prm := srcMod.params[fnE.paramStart + pi];
             if not prm.isTypeParam {
-                pTy := if pi == 0 and prm.name == "self" { targetTy } else if prm.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, srcMod, srcModPath, prm.typeId) } else { 2 };
+                rawPTy := if pi == 0 and prm.name == "self" { targetTy } else if prm.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, srcMod, srcModPath, prm.typeId) } else { 2 };
+                pTy := if rawPTy == 0 { 2 } else { rawPTy };
                 mut paramIds.pushBack(pTy);
                 mut paramNms.pushBack(prm.name);
                 mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {

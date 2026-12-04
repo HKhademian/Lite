@@ -1,0 +1,258 @@
+/** Pure-Lite interface-driven resumable protocol verification (`lib/type/resumable.lt`):
+    - Pure-Lite `Step<Y, R>`, `TaskWait`, `HostIn`, `Resumable<Y, In, R>`, `Awaitable<Y, In, R, C>`, `Yieldable<Y, In, R, C>`
+    - Custom `impl Countdown as Resumable<Int, Unit, String>` with `loop ... then { .result }`, `.yieldAll`, `.await`, and `Drop` unrolling
+    - Custom `impl DelayedVal as Awaitable<TaskWait, HostIn, Int, DelayedState>` (custom `Resumable` state machine)
+    - Custom `impl CoroBackedDelay as Awaitable<TaskWait, HostIn, Int, Task<Int>>` (resumable `await` method returning `Task<Int>`)
+    - Custom `impl RangeProducer as Yieldable<Int, Unit, String, Countdown>`
+    - Negative typecheck errors for non-Awaitable / mismatched yield types
+    - LSP `.await` / `.yieldAll` completions on custom `Awaitable` / `Yieldable` types
+    - Byte-identical execution across C11 (`-std=c11 -O3 -Wall -Wextra -Werror`), Direct `.wasm`, and LiteVM. */
+
+fs := import "core/file";
+path := import "core/path";
+proc := import "core/process";
+test := import "core/test";
+project := import "lite/test-host";
+check := import "lite/compiler/check";
+lsp := import "lite/compiler/lsp";
+lower := import "lite/compiler/lower";
+validate := import "lite/compiler/validate";
+emitC := import "lite/compiler/emit-c";
+emitWasm := import "lite/compiler/emit-wasm";
+lvm := import "lite/compiler/lvm";
+{ Bool } := import "type/bool";
+{ String } := import "type/string";
+{ List } := import "type/list";
+
+root := project.findRepoRoot();
+ccEnv := proc.envGet("CC");
+ccBin := if ccEnv.found and ccEnv.value =!= "" { ccEnv.value } else { "cc" };
+
+tmpRes := fs.makeTempDir("lite-resumable-ifaces-");
+test.check("makeTempDir: " + tmpRes.error, tmpRes.ok);
+wsDir := tmpRes.path;
+
+appPath := path.join(wsDir, "iface_resumables_app.lts");
+appSrc := [
+    "{ Unit } := import \"type/unit\";",
+    "{ Bool } := import \"type/bool\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ Drop } := import \"type/ops\";",
+    "{ Step, TaskWait, HostIn, Resumable, Awaitable, Yieldable } := import \"type/resumable\";",
+    "io := import \"core/io\";",
+    "",
+    "var mut dropLog := \"\";",
+    "",
+    "/* 1. Custom pure-Lite Resumable<Int, Unit, String> + Drop (zero Coro syntax!) */",
+    "Countdown := record { n: Int; tag: String; };",
+    "impl Countdown as Drop {",
+    "    drop := fn(self: mut Self): Unit {",
+    "        if self.tag =!= \"\" {",
+    "            dropLog = dropLog + self.tag + \",\";",
+    "            self.tag = \"\";",
+    "        }",
+    "    };",
+    "};",
+    "impl Countdown as Resumable<Int, Unit, String> {",
+    "    resume := fn(self: mut Self, _input: Unit): Step<Int, String> {",
+    "        if self.n > 0 {",
+    "            v := self.n;",
+    "            self.n = self.n - 1;",
+    "            return Step<Int, String>.yielded(v);",
+    "        }",
+    "        Step<Int, String>.done(\"blastoff\")",
+    "    };",
+    "};",
+    "",
+    "/* 2. Custom Awaitable returning a custom Resumable state machine */",
+    "DelayedState := record { remaining: Int; val: Int; };",
+    "impl DelayedState as Resumable<TaskWait, HostIn, Int> {",
+    "    resume := fn(self: mut Self, _input: HostIn): Step<TaskWait, Int> {",
+    "        if self.remaining > 0 {",
+    "            self.remaining = self.remaining - 1;",
+    "            return Step<TaskWait, Int>.yielded(.YieldNow);",
+    "        }",
+    "        Step<TaskWait, Int>.done(self.val)",
+    "    };",
+    "};",
+    "DelayedVal := record { ticks: Int; val: Int; };",
+    "impl DelayedVal as Awaitable<TaskWait, HostIn, Int, DelayedState> {",
+    "    await := fn(self: Self): DelayedState {",
+    "        DelayedState { remaining = self.ticks, val = self.val }",
+    "    };",
+    "};",
+    "",
+    "/* 3. Custom Awaitable whose `await` method returns a compiler-lowered Task<Int> */",
+    "CoroDelay := record { val: Int; };",
+    "impl CoroDelay as Awaitable<TaskWait, HostIn, Int, Task<Int>> {",
+    "    await := fn(self: Self): Task<Int> {",
+    "        yield .YieldNow;",
+    "        self.val + 1",
+    "    };",
+    "};",
+    "",
+    "/* 4. Custom Yieldable converting into Countdown */",
+    "RangeProducer := record { count: Int; };",
+    "impl RangeProducer as Yieldable<Int, Unit, String, Countdown> {",
+    "    yieldAll := fn(self: Self): Countdown {",
+    "        Countdown { n = self.count, tag = \"RP\" }",
+    "    };",
+    "};",
+    "",
+    "/* Generators & Tasks delegating through Resumable / Awaitable / Yieldable */",
+    "wrapCountdown := fn(k: Int, tag: String): Gen<Int, String> {",
+    "    Countdown { n = k, tag = tag }.yieldAll",
+    "};",
+    "wrapProducer := fn(k: Int): Gen<Int, String> {",
+    "    RangeProducer { count = k }.yieldAll",
+    "};",
+    "awaitBoth := fn(): Task<Int> {",
+    "    a := (DelayedVal { ticks = 2, val = 40 }).await;",
+    "    b := (CoroDelay { val = 58 }).await;",
+    "    a + b",
+    "};",
+    "",
+    "run := fn(): Unit {",
+    "    /* A. Direct loop over custom Resumable + .result */",
+    "    var s1 := 0;",
+    "    var r1 := \"\";",
+    "    loop (Countdown { n = 3, tag = \"L\" }) as x { s1 += x; } then { r1 = .result; }",
+    "",
+    "    /* B. Gen delegating to custom Resumable via .yieldAll */",
+    "    var s2 := 0;",
+    "    var r2 := \"\";",
+    "    g2 := wrapCountdown(4, \"Y\");",
+    "    loop g2 as x { s2 += x; } then { r2 = .result; }",
+    "",
+    "    /* C. Early drop of Gen holding custom Resumable triggers Drop */",
+    "    dropLog = \"\";",
+    "    var firstC := 0;",
+    "    do {",
+    "        mut g3 := wrapCountdown(5, \"EARLY\");",
+    "        st := mut g3.resume();",
+    "        firstC = st.yielded;",
+    "    }",
+    "    earlyDrops := dropLog;",
+    "",
+    "    /* D. Gen delegating to custom Yieldable via .yieldAll */",
+    "    var s4 := 0;",
+    "    var r4 := \"\";",
+    "    g4 := wrapProducer(3);",
+    "    loop g4 as x { s4 += x; } then { r4 = .result; }",
+    "",
+    "    /* E. Task awaiting both custom Awaitable (Resumable state + Coro Task) */",
+    "    mut tk := awaitBoth();",
+    "    var yields := 0;",
+    "    var tkVal := 0;",
+    "    loop true {",
+    "        st := mut tk.resume(0);",
+    "        if st.isDone { tkVal = st.done; break; }",
+    "        yields += 1;",
+    "    }",
+    "    io.outputLine(\"loop=\" + s1.toText() + \":\" + r1 + \" yall=\" + s2.toText() + \":\" + r2 + \" early=\" + firstC.toText() + \":\" + earlyDrops + \" prod=\" + s4.toText() + \":\" + r4 + \" await=\" + yields.toText() + \":\" + tkVal.toText());",
+    "};",
+    "",
+    "run();",
+    ""
+].join("\n");
+test.check("write iface_resumables_app.lts", fs.writeText(appPath, appSrc).ok);
+
+expectedOut := "loop=6:blastoff yall=10:blastoff early=5:EARLY, prod=6:blastoff await=3:99\n";
+
+/* 1. Check + Lower + Validate */
+var mut sess := check.newCheckSession(root);
+lmod := lower.lowerProject(mut sess, appPath, lower.native64Profile(), true);
+test.check("lower iface_resumables_app: " + lmod.error, lmod.ok);
+vres := validate.validateLmir(lmod);
+test.check("validateLmir iface_resumables_app: " + vres.errors.join("; "), vres.ok);
+
+/* 2. Backend 1: C11 (-std=c11 -O3 -Wall -Wextra -Werror) */
+cRes := emitC.emitC(lmod, false);
+test.check("emitC ok: " + cRes.error, cRes.ok);
+cPath := path.join(wsDir, "app.c");
+binPath := path.join(wsDir, "app");
+test.check("write app.c", fs.writeText(cPath, cRes.code).ok);
+emptyEnv: List<String> = [];
+ccRes := proc.run(ccBin, ["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", cPath, "-o", binPath], wsDir, emptyEnv, true, "");
+test.checkInt("cc -std=c11 -O3 -Werror: " + ccRes.stderr, 0, ccRes.status);
+cRun := proc.run(binPath, [], wsDir, emptyEnv, true, "");
+test.checkInt("C11 exit 0: " + cRun.stderr, 0, cRun.status);
+test.checkText("C11 stdout matches", expectedOut, cRun.stdout);
+
+/* 3. Backend 2: Direct .wasm */
+var mut sessW := check.newCheckSession(root);
+lmodW := lower.lowerProject(mut sessW, appPath, lower.wasm32Profile(), true);
+test.check("lower wasm32: " + lmodW.error, lmodW.ok);
+wRes := emitWasm.emitWasm(lmodW);
+test.check("emitWasm: " + wRes.error, wRes.ok);
+wasmPath := path.join(wsDir, "app.wasm");
+test.check("write app.wasm", fs.writeBytes(wasmPath, wRes.bytes).ok);
+runJs := "import { readFileSync } from 'node:fs'; import { runLiteWasm } from './site/compile.ts'; const r = await runLiteWasm(new Uint8Array(readFileSync(" + "\"" + wasmPath + "\"))); if (!r.ok) { console.error(r.error); process.exit(1); } process.stdout.write(r.stdout);";
+wRun := proc.run(project.nodeExecPath(), ["--input-type=module", "-e", runJs], root, emptyEnv, true, "");
+test.checkInt("Direct WASM exit 0: " + wRun.stderr, 0, wRun.status);
+test.checkText("Direct WASM stdout matches C11", expectedOut, wRun.stdout);
+
+/* 4. Backend 3: LiteVM */
+emptyVmArgs: List<lvm.LvmVal> = [];
+vmRes := lvm.evalLmir(lmod, "$main", emptyVmArgs);
+test.check("LiteVM ok: " + vmRes.error, vmRes.ok);
+test.checkText("LiteVM stdout matches C11", expectedOut, vmRes.stdout);
+
+/* 5. Negative frontend checks: non-Awaitable rejected, mismatched Y rejected */
+badPath1 := path.join(wsDir, "bad_non_awaitable.lts");
+badSrc1 := "f := fn(): Task<Int> { (42).await };\n";
+test.check("write bad1", fs.writeText(badPath1, badSrc1).ok);
+var mut bSess1 := check.newCheckSession(root);
+bChk1 := check.checkProject(mut bSess1, badPath1, .ActiveAll);
+test.check("non-Awaitable rejected: " + bChk1.error, not bChk1.ok and bChk1.error.indexOf("Awaitable", 0) >= 0);
+
+badPath2 := path.join(wsDir, "bad_mismatch_y.lts");
+badSrc2 := [
+    "{ Unit } := import \"type/unit\";",
+    "{ Int } := import \"type/int\";",
+    "{ String } := import \"type/string\";",
+    "{ Step, Resumable } := import \"type/resumable\";",
+    "StrGen := record { done: Bool; };",
+    "impl StrGen as Resumable<String, Unit, Unit> {",
+    "    resume := fn(self: mut Self, _i: Unit): Step<String, Unit> { Step<String, Unit>.done(Unit) };",
+    "};",
+    "bad := fn(): Gen<Int> { (StrGen { done = false }).yieldAll; };",
+    ""
+].join("\n");
+test.check("write bad2", fs.writeText(badPath2, badSrc2).ok);
+var mut bSess2 := check.newCheckSession(root);
+bChk2 := check.checkProject(mut bSess2, badPath2, .ActiveAll);
+test.check("mismatched Resumable Y rejected: " + bChk2.error, not bChk2.ok and bChk2.error.indexOf("incompatible", 0) >= 0);
+
+/* 6. LSP completions on custom Awaitable and Yieldable receivers */
+lspPath := path.join(wsDir, "lsp_custom_await.lts");
+lspSrc := [
+    "{ Unit } := import \"type/unit\";",
+    "{ Int } := import \"type/int\";",
+    "{ Step, TaskWait, HostIn, Resumable, Awaitable } := import \"type/resumable\";",
+    "MyState := record { v: Int; };",
+    "impl MyState as Resumable<TaskWait, HostIn, Int> {",
+    "    resume := fn(self: mut Self, _i: HostIn): Step<TaskWait, Int> { Step<TaskWait, Int>.done(self.v) };",
+    "};",
+    "MyAwait := record { v: Int; };",
+    "impl MyAwait as Awaitable<TaskWait, HostIn, Int, MyState> {",
+    "    await := fn(self: Self): MyState { MyState { v = self.v } };",
+    "};",
+    "f := fn(): Task<Int> {",
+    "    a := MyAwait { v = 7 };",
+    "    a.",
+    "    0",
+    "};",
+    ""
+].join("\n");
+test.check("write lsp_custom_await.lts", fs.writeText(lspPath, lspSrc).ok);
+var mut lSess := check.newCheckSession(root);
+comps := lsp.completeAt(mut lSess, lspPath, lspSrc, 14, 7);
+var hasAwait := false;
+loop comps as c {
+    if c.label == "await" { hasAwait = true; }
+}
+test.check("LSP offers .await on custom Awaitable", hasAwait);
+
+_rm := fs.remove(wsDir);

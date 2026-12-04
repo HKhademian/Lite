@@ -6,3 +6,4 @@ pub import "type/option";
 pub import "type/error";
 pub import "type/formattable";
 pub import "type/lifecycle";
+pub import "type/resumable";

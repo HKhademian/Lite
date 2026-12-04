@@ -9,6 +9,8 @@
 { Set } := import "type/set";
 { Option } := import "type/option";
 { Iterator } := import "type/iterable";
+{ Step } := import "type/resumable";
+pub import "type/resumable";
 deque := import "ds/deque";
 pool := import "ds/pool";
 
@@ -28,47 +30,6 @@ pub REQ_ID_NONE: ReqId = -1;
 pub Signal := record {};
 
 pub SIGNAL := Signal {};
-
-/** Discriminator for a single resumable step outcome. */
-pub StepKind := enum {
-    Yielded;
-    Done;
-};
-
-/** Single step result produced by resuming a coroutine or state machine.
-    Failure is intentionally orthogonal: compose with `T ! E` directly. */
-pub Step := record<Y: Type, R: Type> {
-    kind: StepKind;
-    yielded: Y;
-    done: R;
-};
-
-/** Constructs a yielded step carrying `val`. */
-pub Step<Y, R>.yielded := fn(val: Y): Self {
-    zDone: R;
-    Self { kind = .Yielded, yielded = val, done = zDone }
-};
-
-/** Constructs a completed step carrying final return `val`. */
-pub Step<Y, R>.done := fn(val: R): Self {
-    zYield: Y;
-    Self { kind = .Done, yielded = zYield, done = val }
-};
-
-/** True when `s` yielded an intermediate value. */
-pub Step<Y, R>.isYielded := fn(s: Self): Bool {
-    s.kind == .Yielded
-};
-
-/** True when `s` finished with a final return value. */
-pub Step<Y, R>.isDone := fn(s: Self): Bool {
-    s.kind == .Done
-};
-
-/** Universal resumable contract driven by an explicit caller or scheduler. */
-pub Resumable := interface<Y: Type, In: Type, R: Type> {
-    resume: fn(self: mut Self, input: In): Step<Y, R>;
-};
 
 /** Lightweight copyable handle that marks `taskId` ready in `hubId` in O(1). */
 pub Waker := record {
@@ -275,13 +236,11 @@ pub ResumableIter<Y, C>.next := fn(self: mut Self): Option<Y> {
     cb := self.stepFn;
     out := cb(self.inner);
     self.inner = out.next;
-    match out.step.kind {
-        .Yielded { .Some(out.step.yielded) }
-        .Done {
-            self.done = true;
-            .None
-        }
+    if out.step.isDone {
+        self.done = true;
+        return .None;
     }
+    .Some(out.step.yielded)
 };
 
 pub impl<Y: Type, C: Type> ResumableIter<Y, C> as Iterator<Y> {

@@ -265,6 +265,13 @@ CachedExpDecl := record {
     declId: Int;
 };
 
+ImplDeclEntry := record {
+    modPath: String;
+    declId: Int;
+    targetName: String;
+    ifaceName: String;
+};
+
 /** Persistent incremental TypeChecker session supporting real FS and in-memory virtual FS (C11-compatible flat arenas). */
 pub CheckSession := record {
     cacheSess: cache.CacheSession;
@@ -294,6 +301,8 @@ pub CheckSession := record {
     declIsVarKeys: Set<String>;
     declIsMutKeys: Set<String>;
     implPairs: Set<String>;
+    implDeclList: List<ImplDeclEntry>;
+    implDeclIdx: Map<String, Int>;
     intrinsicProtectedIfaces: Set<String>;
     protectedIfacesOwnerMod: Map<String, String>;
     ifaceIntrinsicProtectedMethods: List<String>;
@@ -459,6 +468,8 @@ pub newMultiRootCheckSession := fn(
     emptyVarKeys: Set<String> = [];
     emptyMutKeys: Set<String> = [];
     emptyImplPairs: Set<String> = [];
+    emptyImplDeclList: List<ImplDeclEntry> = [];
+    emptyImplDeclIdx: Map<String, Int> = [];
     mut emptyIntProtIfaces: Set<String> = [];
     mut emptyIntProtIfaces.add("Init");
     mut emptyIntProtIfaces.add("Move");
@@ -519,6 +530,8 @@ pub newMultiRootCheckSession := fn(
         declIsVarKeys = emptyVarKeys,
         declIsMutKeys = emptyMutKeys,
         implPairs = emptyImplPairs,
+        implDeclList = emptyImplDeclList,
+        implDeclIdx = emptyImplDeclIdx,
         intrinsicProtectedIfaces = emptyIntProtIfaces,
         protectedIfacesOwnerMod = emptyProtIfaceOwners,
         ifaceIntrinsicProtectedMethods = emptyIfaceIntProtM,
@@ -701,6 +714,8 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     emptyVarKeys: Set<String> = [];
     emptyMutKeys: Set<String> = [];
     emptyImplPairs: Set<String> = [];
+    emptyImplDeclList: List<ImplDeclEntry> = [];
+    emptyImplDeclIdx: Map<String, Int> = [];
     mut emptyIntProtIfaces: Set<String> = [];
     mut emptyIntProtIfaces.add("Init");
     mut emptyIntProtIfaces.add("Move");
@@ -753,7 +768,11 @@ resetTransientState := fn(sess: mut CheckSession): Unit {
     sess.declKindByKey = emptyDeclKinds;
     sess.declIsVarKeys = emptyVarKeys;
     sess.declIsMutKeys = emptyMutKeys;
+    emptyImplDeclListR: List<ImplDeclEntry> = [];
+    emptyImplDeclIdxR: Map<String, Int> = [];
     sess.implPairs = emptyImplPairs;
+    sess.implDeclList = emptyImplDeclListR;
+    sess.implDeclIdx = emptyImplDeclIdxR;
     mut emptyIntProtIfacesR: Set<String> = [];
     mut emptyIntProtIfacesR.add("Init");
     mut emptyIntProtIfacesR.add("Move");
@@ -990,7 +1009,12 @@ storeModule := fn(sess: mut CheckSession, modPath: String, m: ast.ModuleAst): Un
             tNm := astTypeBaseName(m, d.typeId);
             iNm := astTypeBaseName(m, d.initExprId);
             if tNm =!= "" and iNm =!= "" {
-                mut sess.implPairs.add(tNm + "::" + iNm);
+                pairKey := tNm + "::" + iNm;
+                mut sess.implPairs.add(pairKey);
+                if not sess.implDeclIdx.has(pairKey) {
+                    mut sess.implDeclIdx.set(pairKey, sess.implDeclList.length());
+                    mut sess.implDeclList.pushBack(ImplDeclEntry { modPath = modPath, declId = dId, targetName = tNm, ifaceName = iNm });
+                }
             }
         }
         if d.kind == ast.DeclKind.PubImport { continue; }
@@ -1376,7 +1400,7 @@ typeImplementsInterface := fn(sess: CheckSession, aTd: TyDesc, ifaceName: String
         .Array { return sess.implPairs.has("Array::" + ifaceName); }
         .Option { return sess.implPairs.has("Option::" + ifaceName); }
         .Coro {
-            if ifaceName == "Resumable" { return true; }
+            if ifaceName == "Resumable" or ifaceName == "Awaitable" or ifaceName == "Yieldable" or ifaceName == "Drop" { return true; }
             if ifaceName == "Iterator" { return aTd.keyTy == TY_UNIT and aTd.retTy == TY_UNIT; }
             return false;
         }
@@ -1464,7 +1488,13 @@ typesCompatible := fn(sess: CheckSession, expected: Int, actual: Int): Bool {
     if eTd.kind == .Record and eTd.name == "Map" and aTd.kind == .Map { return true; }
     if eTd.kind == .Record and eTd.name == "Option" and aTd.kind == .Option { return true; }
     if eTd.kind == .Record and eTd.name == "Slice" and aTd.kind == .Slice { return true; }
+    if eTd.kind == .Record and aTd.kind == .Record and eTd.name == "Step" and aTd.name == "Step" {
+        return true;
+    }
     if eTd.kind == .Record and aTd.kind == .Record and eTd.modulePath == aTd.modulePath and eTd.name == aTd.name {
+        return true;
+    }
+    if eTd.kind == .Enum and aTd.kind == .Enum and eTd.name == "TaskWait" and aTd.name == "TaskWait" {
         return true;
     }
     if eTd.kind == .Enum and aTd.kind == .Enum and eTd.modulePath == aTd.modulePath and eTd.name == aTd.name {
@@ -1900,7 +1930,7 @@ checkGenericCallConstraints := fn(sess: mut CheckSession, callMod: String, calle
                 loop ci < tn.childCount {
                     ct := cm.types[cm.childIds[tn.childStart + ci]];
                     cNm := if ct.kind == .Name { ct.name } else if ct.kind == .Generic and ct.targetId >= 0 { cm.types[ct.targetId].name } else { "" };
-                    if cNm == "Init" or cNm == "Move" or cNm == "Copy" or cNm == "Drop" {
+                    if cNm == "Init" or cNm == "Move" or cNm == "Copy" or cNm == "Drop" or cNm == "Resumable" or cNm == "Awaitable" or cNm == "Yieldable" {
                         mut boundTps.pushBack(tp.name);
                         mut boundIfaces.pushBack(cNm);
                     }
@@ -3244,6 +3274,8 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
             if nm == "Float" or nm == "Float64" { return TY_FLOAT; }
             if nm == "Float16" or nm == "Float32" { return TY_FLOAT32; }
             if nm == "String" { return TY_STRING; }
+            if nm == "TaskWait" { return TY_TASK_WAIT; }
+            if nm == "HostIn" { return TY_HOST_IN; }
             if sess.localAliasTypes.has(nm) {
                 laTy := sess.localAliasTypes[nm];
                 if laTy >= 0 { return laTy; }
@@ -3310,6 +3342,13 @@ resolveAstTypeIn := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String
                 if baseName == "Option" {
                     return pushTy(mut sess, TyDesc { kind = .Option, name = "Option", modulePath = "", declId = -1, elemTy = a0, keyTy = TY_UNKNOWN, retTy = TY_UNKNOWN, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
                 }
+                if baseName == "Step" {
+                    stepSym := lookupLocalModuleSymbol(mut sess, modPath, "Step");
+                    stepMod := if stepSym.found { stepSym.targetMod } else { "" };
+                    stepDeclId := if stepSym.found { stepSym.targetDeclId } else { -1 };
+                    fSpan := pushTyFields(mut sess, ["isDone", "yielded", "done"], [TY_BOOL, a0, a1]);
+                    return pushTy(mut sess, TyDesc { kind = .Record, name = "Step", modulePath = stepMod, declId = stepDeclId, elemTy = a0, keyTy = TY_UNKNOWN, retTy = a1, childStart = 0, childCount = 0, fieldNamesStart = fSpan.namesStart, fieldTypesStart = fSpan.typesStart, fieldCount = fSpan.count });
+                }
                 if baseName == "Coro" {
                     a2 := if tn.childCount >= 3 { self(mut sess, m, modPath, m.childIds[tn.childStart + 2], selfTyId, typeParams) } else { TY_UNIT };
                     return pushTy(mut sess, TyDesc { kind = .Coro, name = "Coro", modulePath = "", declId = 0, elemTy = a0, keyTy = a1, retTy = a2, childStart = 0, childCount = 0, fieldNamesStart = 0, fieldTypesStart = 0, fieldCount = 0 });
@@ -3360,6 +3399,65 @@ pub resolveAstType := fn(sess: mut CheckSession, modPath: String, typeId: Int, s
     if sess.hasError or typeId < 0 { return TY_UNKNOWN; }
     m := getModule(sess, modPath);
     resolveAstTypeIn(mut sess, m, modPath, typeId, selfTyId, typeParams)
+};
+
+/** Resolves the `(Y, In, R)` contract of `recvTy` via `Coro`, `Awaitable`, `Yieldable`, or `Resumable`. */
+pub resolveResumableContract := fn(
+    sess: mut CheckSession,
+    recvTy: Int,
+    opKind: String,
+): (ok: Bool, yTy: Int, inTy: Int, rTy: Int, isFlow: Bool, viaIface: String) {
+    if recvTy < 0 or recvTy >= sess.types.length() {
+        return (ok = false, yTy = TY_UNKNOWN, inTy = TY_UNKNOWN, rTy = TY_UNKNOWN, isFlow = false, viaIface = "");
+    }
+    rTd := sess.types[recvTy];
+    if rTd.kind == .Coro {
+        return (ok = true, yTy = rTd.elemTy, inTy = rTd.keyTy, rTy = rTd.retTy, isFlow = (rTd.name == "Flow"), viaIface = "Coro");
+    }
+    if rTd.name == "" {
+        return (ok = false, yTy = TY_UNKNOWN, inTy = TY_UNKNOWN, rTy = TY_UNKNOWN, isFlow = false, viaIface = "");
+    }
+    mut candIfaces: List<String> = [];
+    if opKind == "await" {
+        mut candIfaces.pushBack("Awaitable");
+        mut candIfaces.pushBack("Resumable");
+    } else if opKind == "yieldAll" {
+        mut candIfaces.pushBack("Yieldable");
+        mut candIfaces.pushBack("Resumable");
+    } else {
+        mut candIfaces.pushBack("Resumable");
+        mut candIfaces.pushBack("Yieldable");
+    }
+    loop candIfaces as ifaceNm {
+        pKey := rTd.name + "::" + ifaceNm;
+        if sess.implDeclIdx.has(pKey) {
+            entry := sess.implDeclList[sess.implDeclIdx[pKey]];
+            if sess.moduleIdxByPath.has(entry.modPath) {
+                im := getModule(sess, entry.modPath);
+                if entry.declId >= 0 and entry.declId < im.decls.length() {
+                    idcl := im.decls[entry.declId];
+                    mut implTps: List<String> = [];
+                    var tpi := 0;
+                    loop tpi < idcl.paramCount {
+                        tp := im.params[idcl.paramStart + tpi];
+                        if tp.isTypeParam and tp.name =!= "" { mut implTps.pushBack(tp.name); }
+                        tpi += 1;
+                    }
+                    if idcl.initExprId >= 0 and idcl.initExprId < im.types.length() {
+                        itn := im.types[idcl.initExprId];
+                        if itn.kind == .Generic and itn.childCount >= 3 {
+                            yId := resolveAstTypeIn(mut sess, im, entry.modPath, im.childIds[itn.childStart], recvTy, implTps);
+                            inId := resolveAstTypeIn(mut sess, im, entry.modPath, im.childIds[itn.childStart + 1], recvTy, implTps);
+                            rId := resolveAstTypeIn(mut sess, im, entry.modPath, im.childIds[itn.childStart + 2], recvTy, implTps);
+                            return (ok = true, yTy = yId, inTy = inId, rTy = rId, isFlow = false, viaIface = ifaceNm);
+                        }
+                    }
+                    return (ok = true, yTy = TY_UNKNOWN, inTy = TY_UNKNOWN, rTy = TY_UNKNOWN, isFlow = false, viaIface = ifaceNm);
+                }
+            }
+        }
+    }
+    (ok = false, yTy = TY_UNKNOWN, inTy = TY_UNKNOWN, rTy = TY_UNKNOWN, isFlow = false, viaIface = "")
 };
 
 /** Checks whether container type `tyId` breaks value-record inline layout cycles (`List`, `Slice`, `Map`, `Set`, `Option`, `Fn`). */
@@ -5011,7 +5109,7 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
             if rTd.kind == .Coro and e.text == "resume" {
                 fSpan := pushTyFields(mut sess, ["isDone", "yielded", "done"], [TY_BOOL, rTd.elemTy, rTd.retTy]);
                 stepTy := pushTy(mut sess, TyDesc {
-                    kind = .Record, name = "CoroStep", modulePath = "", declId = -1,
+                    kind = .Record, name = "Step", modulePath = "", declId = -1,
                     elemTy = rTd.elemTy, keyTy = TY_UNKNOWN, retTy = rTd.retTy,
                     childStart = 0, childCount = 0,
                     fieldNamesStart = fSpan.namesStart, fieldTypesStart = fSpan.typesStart, fieldCount = fSpan.count
@@ -6027,27 +6125,30 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                     if seqTy >= 0 and seqTy < sess.types.length() {
                         sTd := sess.types[seqTy];
                         if sTd.kind == .List or sTd.kind == .Slice or sTd.kind == .Array { itemTy = sTd.elemTy; }
-                        else if sTd.kind == .Coro {
-                            loopCoroRet = sTd.retTy;
-                            if sTd.name == "Flow" {
-                                if not sess.coroActive {
-                                    setError(mut sess, modPath, loc.line, loc.column, "iterating an async Flow requires an enclosing resumable (Task/Flow/Coro) or a local driver");
-                                    return TY_ERROR;
+                        else {
+                            rc := resolveResumableContract(mut sess, seqTy, "loop");
+                            if rc.ok {
+                                loopCoroRet = rc.rTy;
+                                if rc.isFlow {
+                                    if not sess.coroActive {
+                                        setError(mut sess, modPath, loc.line, loc.column, "iterating an async Flow requires an enclosing resumable (Task/Flow/Coro) or a local driver");
+                                        return TY_ERROR;
+                                    }
+                                    if sess.coroInDropOrFinally {
+                                        setError(mut sess, modPath, loc.line, loc.column, "cannot iterate async Flow inside Drop.drop or finally block");
+                                        return TY_ERROR;
+                                    }
+                                    sess.coroSuspendEpoch += 1;
+                                    itemTy = rc.yTy;
+                                    if rc.yTy >= 0 and rc.yTy < sess.types.length() and sess.types[rc.yTy].kind == .Union and sess.types[rc.yTy].childCount == 2 {
+                                        c0 := sess.tyChildren[sess.types[rc.yTy].childStart];
+                                        c1 := sess.tyChildren[sess.types[rc.yTy].childStart + 1];
+                                        if c1 == TY_TASK_WAIT { itemTy = c0; }
+                                        else if c0 == TY_TASK_WAIT { itemTy = c1; }
+                                    }
+                                } else {
+                                    itemTy = rc.yTy;
                                 }
-                                if sess.coroInDropOrFinally {
-                                    setError(mut sess, modPath, loc.line, loc.column, "cannot iterate async Flow inside Drop.drop or finally block");
-                                    return TY_ERROR;
-                                }
-                                sess.coroSuspendEpoch += 1;
-                                itemTy = sTd.elemTy;
-                                if sTd.elemTy >= 0 and sTd.elemTy < sess.types.length() and sess.types[sTd.elemTy].kind == .Union and sess.types[sTd.elemTy].childCount == 2 {
-                                    c0 := sess.tyChildren[sess.types[sTd.elemTy].childStart];
-                                    c1 := sess.tyChildren[sess.types[sTd.elemTy].childStart + 1];
-                                    if c1 == TY_TASK_WAIT { itemTy = c0; }
-                                    else if c0 == TY_TASK_WAIT { itemTy = c1; }
-                                }
-                            } else {
-                                itemTy = sTd.elemTy;
                             }
                         }
                     }
@@ -6549,24 +6650,26 @@ checkExpr := fn(sess: mut CheckSession, m: ast.ModuleAst, modPath: String, exprI
                 sess.coroSuspendEpoch += 1;
                 return TY_UNKNOWN;
             }
-            if rTd.kind =!= .Coro {
-                setError(mut sess, modPath, loc.line, loc.column, opNm + " requires a resumable (Coro/Gen/Task/Flow), got " + formatType(sess, recvTy));
+            rc := resolveResumableContract(mut sess, recvTy, if e.kind == .Await { "await" } else { "yieldAll" });
+            if not rc.ok {
+                reqIface := if e.kind == .Await { "Awaitable or Resumable" } else { "Yieldable or Resumable" };
+                setError(mut sess, modPath, loc.line, loc.column, opNm + " requires a " + reqIface + " type (or Coro/Gen/Task/Flow), got " + formatType(sess, recvTy));
                 return TY_ERROR;
             }
-            if sess.coroYieldTy =!= TY_UNKNOWN and not typesCompatible(sess, sess.coroYieldTy, rTd.elemTy) {
-                setError(mut sess, modPath, loc.line, loc.column, opNm + " child yields " + formatType(sess, rTd.elemTy) + " which is incompatible with enclosing yield type " + formatType(sess, sess.coroYieldTy));
+            if sess.coroYieldTy =!= TY_UNKNOWN and rc.yTy =!= TY_UNKNOWN and not typesCompatible(sess, sess.coroYieldTy, rc.yTy) {
+                setError(mut sess, modPath, loc.line, loc.column, opNm + " child yields " + formatType(sess, rc.yTy) + " which is incompatible with enclosing yield type " + formatType(sess, sess.coroYieldTy));
                 return TY_ERROR;
             }
-            if sess.coroYieldTy == TY_UNKNOWN and sess.coroInferredYieldTy == TY_UNKNOWN and rTd.elemTy =!= TY_UNKNOWN {
-                sess.coroInferredYieldTy = rTd.elemTy;
+            if sess.coroYieldTy == TY_UNKNOWN and sess.coroInferredYieldTy == TY_UNKNOWN and rc.yTy =!= TY_UNKNOWN {
+                sess.coroInferredYieldTy = rc.yTy;
             }
-            if rTd.keyTy =!= TY_UNIT and sess.coroInTy =!= TY_UNKNOWN and not typesCompatible(sess, rTd.keyTy, sess.coroInTy) {
-                setError(mut sess, modPath, loc.line, loc.column, opNm + " child expects resume input " + formatType(sess, rTd.keyTy) + ", but enclosing resumable receives " + formatType(sess, sess.coroInTy));
+            if rc.inTy =!= TY_UNIT and rc.inTy =!= TY_UNKNOWN and sess.coroInTy =!= TY_UNKNOWN and not typesCompatible(sess, rc.inTy, sess.coroInTy) {
+                setError(mut sess, modPath, loc.line, loc.column, opNm + " child expects resume input " + formatType(sess, rc.inTy) + ", but enclosing resumable receives " + formatType(sess, sess.coroInTy));
                 return TY_ERROR;
             }
             if not consumeMoveOnlyValue(mut sess, m, modPath, e.lhsId, recvTy, mut locals) { return TY_ERROR; }
             sess.coroSuspendEpoch += 1;
-            return rTd.retTy;
+            return rc.rTy;
         }
         .ResumableBlock {
             isTaskBlk := e.op == "task";

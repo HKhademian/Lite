@@ -1,6 +1,6 @@
 # Packages and preload
 
-Status: **package-local `$preload.lt` isolation and explicit-only owner loading implemented (checkout-root empty [$preload.lt](lite://repo/$preload.lt) governs Lite's own sources with explicit imports, while [lib/$preload.lt](lite://repo/lib/$preload.lt) remains the user/playground default fallback exporting `type/scalar`, `type/collection`, `type/option`, and `type/error`)**. See [modules and imports](lite://doc/modules-and-packages) for source syntax and visibility.
+Status: **package-local `$preload.lt` isolation and explicit-only owner loading implemented (checkout-root empty [$preload.lt](lite://repo/$preload.lt) governs Lite's own sources with explicit imports, while [lib/$preload.lt](lite://repo/lib/$preload.lt) remains the user/playground default fallback exporting `type/scalar`, `type/collection`, `type/option`, `type/error`, `type/formattable`, `type/lifecycle`, and `type/resumable`)**. See [modules and imports](lite://doc/modules-and-packages) for source syntax and visibility.
 
 ## Package contents
 

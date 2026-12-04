@@ -54,6 +54,103 @@ storageTyId := fn(tyId: Int): Int {
     if tyId <= 0 { 2 } else { tyId }
 };
 
+/** Resolves a `Coro` frame OR any user type implementing `Awaitable` / `Yieldable` / `Resumable`
+    into a concrete pollable resumable value + `CoroFrameMeta` for `.await`, `.yieldAll`, or `loop`. */
+pub resolveResumableValueForPoll := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    modPath: String,
+    valExpr: Int,
+    opKind: String,
+): (found: Bool, childVal: Int, childTy: Int, meta: lowerTypes.CoroFrameMeta, resumeHasInputParam: Bool) {
+    emptyMeta := lowerTypes.CoroFrameMeta {
+        frameName = "", frameTyId = -1, stepTyId = -1, yTyId = 0, inTyId = 0, rTyId = 0,
+        resumeFnName = "", dropFnName = "", isFlow = false, flowItemTyId = 0, hasSuspend = true
+    };
+    var curVal := valExpr;
+    if curVal < 0 or curVal >= mod.exprs.length() {
+        return (found = false, childVal = curVal, childTy = 0, meta = emptyMeta, resumeHasInputParam = false);
+    }
+    var curTy := mod.exprs[curVal].typeId;
+    if ctx.coroFrameMetaByTypeId.has(curTy.toText()) {
+        m0 := ctx.coroFrameMetaList[ctx.coroFrameMetaByTypeId[curTy.toText()]];
+        return (found = true, childVal = curVal, childTy = curTy, meta = m0, resumeHasInputParam = true);
+    }
+
+    /* 1. Try `Awaitable.await` (for `.await`) or `Yieldable.yieldAll` (for `.yieldAll` / `loop`) */
+    convNm := if opKind == "await" { "await" } else { "yieldAll" };
+    convFn := lowerTypes.resolveMethodFnName(ctx, mod, modPath, curTy, convNm);
+    if convFn =!= convNm and (ctx.fnRetTypes.has(convFn) or mod.fnIdxByName.has(convFn)) {
+        convRetTy := if mod.fnIdxByName.has(convFn) { mod.fns[mod.fnIdxByName[convFn]].retTypeId } else { ctx.fnRetTypes.getOr(convFn, 0) };
+        cArgs := lmir.pushChildren(mut mod, [curVal]);
+        mut dcConv := lmir.makeExpr(.DirectCall, convRetTy);
+        dcConv.strVal = convFn;
+        dcConv.argStart = cArgs.start;
+        dcConv.argCount = cArgs.count;
+        curVal = lmir.pushExpr(mut mod, dcConv);
+        curTy = convRetTy;
+        if ctx.coroFrameMetaByTypeId.has(curTy.toText()) {
+            m1 := ctx.coroFrameMetaList[ctx.coroFrameMetaByTypeId[curTy.toText()]];
+            return (found = true, childVal = curVal, childTy = curTy, meta = m1, resumeHasInputParam = true);
+        }
+    }
+
+    /* 2. Try `Resumable.resume` (`T$Resumable.resume` or type-owned `T.resume`) returning `Step<Y, R>` */
+    resFn := lowerTypes.resolveMethodFnName(ctx, mod, modPath, curTy, "resume");
+    if resFn =!= "resume" and (ctx.fnRetTypes.has(resFn) or mod.fnIdxByName.has(resFn)) {
+        stepTyId := if mod.fnIdxByName.has(resFn) { mod.fns[mod.fnIdxByName[resFn]].retTypeId } else { ctx.fnRetTypes.getOr(resFn, 0) };
+        var yTyId := 2;
+        var rTyId := 0;
+        if stepTyId >= 0 and stepTyId < mod.types.length() {
+            stTd := mod.types[stepTyId];
+            var sfi := 0;
+            loop sfi < stTd.fieldCount {
+                sf := mod.fields[stTd.fieldStart + sfi];
+                if sf.name == "yielded" { yTyId = sf.typeId; }
+                else if sf.name == "done" { rTyId = sf.typeId; }
+                sfi += 1;
+            }
+        }
+        var hasInParam := true;
+        var inTyId := 2;
+        if mod.fnIdxByName.has(resFn) {
+            rf := mod.fns[mod.fnIdxByName[resFn]];
+            hasInParam = rf.paramCount >= 2;
+            if rf.paramCount >= 2 {
+                inTyId = mod.childIds[rf.paramStart + 1];
+            } else {
+                inTyId = 0;
+            }
+        } else if ctx.fnParamTypeCountByName.has(resFn) {
+            pc := ctx.fnParamTypeCountByName[resFn];
+            hasInParam = pc >= 2;
+            if pc >= 2 {
+                inTyId = ctx.fnParamTypesPool[ctx.fnParamTypeStartByName[resFn] + 1];
+            } else {
+                inTyId = 0;
+            }
+        }
+        dropFn := lowerTypes.ensureDropFnForType(mut mod, mut ctx, curTy);
+        frameNm := if curTy >= 0 and curTy < mod.types.length() { mod.types[curTy].name } else { "" };
+        cMeta := lowerTypes.CoroFrameMeta {
+            frameName = frameNm,
+            frameTyId = curTy,
+            stepTyId = stepTyId,
+            yTyId = yTyId,
+            inTyId = inTyId,
+            rTyId = rTyId,
+            resumeFnName = resFn,
+            dropFnName = dropFn,
+            isFlow = false,
+            flowItemTyId = 0,
+            hasSuspend = true
+        };
+        return (found = true, childVal = curVal, childTy = curTy, meta = cMeta, resumeHasInputParam = hasInParam);
+    }
+
+    (found = false, childVal = curVal, childTy = curTy, meta = emptyMeta, resumeHasInputParam = false)
+};
+
 /** Ensures the canonical `CoroStep$<yTy>_<rTy>` record type (`isDone`, `yielded`, `done`) exists in `mod`. */
 pub ensureCoroStepType := fn(mod: mut lmir.LmirModule, yTy: Int, rTy: Int): Int {
     yS := storageTyId(yTy);
@@ -921,12 +1018,15 @@ lowerCoroExpr := fn(
             return lmir.pushExpr(mut mod, lgIn);
         }
         .Await or .YieldAll {
-            childVal := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
-            childTy := mod.exprs[childVal].typeId;
-            if not ctx.coroFrameMetaByTypeId.has(childTy.toText()) {
+            rawChildVal := self(mut mod, mut ctx, sess, m, modPath, mut cb, e.lhsId, depth);
+            opKind := if e.kind == .Await { "await" } else { "yieldAll" };
+            polled := resolveResumableValueForPoll(mut mod, mut ctx, modPath, rawChildVal, opKind);
+            if not polled.found {
                 return lowerTypes.zeroExprForLmirType(mut mod, 0);
             }
-            cMeta := ctx.coroFrameMetaList[ctx.coroFrameMetaByTypeId[childTy.toText()]];
+            childVal := polled.childVal;
+            childTy := polled.childTy;
+            cMeta := polled.meta;
             cSlots := cbAddChildField(mut cb, childTy, cMeta.dropFnName, depth);
             resStoreTy := storageTyId(cMeta.rTyId);
             resFldNm := "$await_res_" + cb.tmpIdx.toText();
@@ -983,8 +1083,12 @@ lowerCoroExpr := fn(
             cbAppendStmt(mut cb, emitSelfFieldSet(mut mod, cb.frameTyId, cSlots.startedField, lmir.pushExpr(mut mod, bT2)));
 
             mut lgCh := lmir.makeExpr(.LocalGet, childTy); lgCh.strVal = chTmpNm;
-            mut lgCIn := lmir.makeExpr(.LocalGet, cInStore); lgCIn.strVal = cInNm;
-            rArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgCh), lmir.pushExpr(mut mod, lgCIn)]);
+            rArgs := if polled.resumeHasInputParam {
+                mut lgCIn := lmir.makeExpr(.LocalGet, cInStore); lgCIn.strVal = cInNm;
+                lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgCh), lmir.pushExpr(mut mod, lgCIn)])
+            } else {
+                lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgCh)])
+            };
             mut dcRes := lmir.makeExpr(.DirectCall, cMeta.stepTyId);
             dcRes.strVal = cMeta.resumeFnName;
             dcRes.argStart = rArgs.start;
@@ -1398,10 +1502,13 @@ lowerCoroExpr := fn(
                     return lowerTypes.zeroExprForLmirType(mut mod, 0);
                 }
 
-                /* Coroutine / Flow iteration `loop flow as item { ... }` */
-                if ctx.coroFrameMetaByTypeId.has(seqTy.toText()) {
-                    fMeta := ctx.coroFrameMetaList[ctx.coroFrameMetaByTypeId[seqTy.toText()]];
-                    cSlots := cbAddChildField(mut cb, seqTy, fMeta.dropFnName, depth);
+                /* Coroutine / Flow / Resumable / Yieldable iteration `loop source as item { ... }` */
+                polledSeq := resolveResumableValueForPoll(mut mod, mut ctx, modPath, seqVal, "loop");
+                if polledSeq.found {
+                    pSeqVal := polledSeq.childVal;
+                    pSeqTy := polledSeq.childTy;
+                    fMeta := polledSeq.meta;
+                    cSlots := cbAddChildField(mut cb, pSeqTy, fMeta.dropFnName, depth);
                     itemTy := if fMeta.isFlow and fMeta.flowItemTyId > 0 { fMeta.flowItemTyId } else { fMeta.yTyId };
                     itemNm := if e.text == "_" { "$cfl_el_" + cb.tmpIdx.toText() } else { e.text };
                     if e.text == "_" { cb.tmpIdx += 1; }
@@ -1412,7 +1519,7 @@ lowerCoroExpr := fn(
                             hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth + 1
                         });
                     }
-                    cbAppendStmt(mut cb, emitSelfFieldSet(mut mod, cb.frameTyId, cSlots.childField, seqVal));
+                    cbAppendStmt(mut cb, emitSelfFieldSet(mut mod, cb.frameTyId, cSlots.childField, pSeqVal));
                     mut bT := lmir.makeExpr(.BoolConst, 1); bT.boolVal = true;
                     cbAppendStmt(mut cb, emitSelfFieldSet(mut mod, cb.frameTyId, cSlots.aliveField, lmir.pushExpr(mut mod, bT)));
                     emitStateJump(mut mod, ctx, mut cb, hdrSt);
@@ -1422,15 +1529,19 @@ lowerCoroExpr := fn(
                     chTmpNm := "$cfl_tmp_" + ctx.tmpCounter.toText();
                     ctx.tmpCounter += 1;
                     mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal {
-                        name = chTmpNm, typeId = seqTy, isMut = true,
+                        name = chTmpNm, typeId = pSeqTy, isMut = true,
                         hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth
                     });
-                    mut setCh := lmir.makeStmt(.LocalSet); setCh.strVal = chTmpNm; setCh.exprId = emitSelfFieldGet(mut mod, cb.frameTyId, cSlots.childField, seqTy);
+                    mut setCh := lmir.makeStmt(.LocalSet); setCh.strVal = chTmpNm; setCh.exprId = emitSelfFieldGet(mut mod, cb.frameTyId, cSlots.childField, pSeqTy);
                     cbAppendStmt(mut cb, setCh);
 
-                    mut lgCh := lmir.makeExpr(.LocalGet, seqTy); lgCh.strVal = chTmpNm;
-                    inZero := lowerTypes.zeroExprForLmirType(mut mod, storageTyId(fMeta.inTyId));
-                    rArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgCh), inZero]);
+                    mut lgCh := lmir.makeExpr(.LocalGet, pSeqTy); lgCh.strVal = chTmpNm;
+                    rArgs := if polledSeq.resumeHasInputParam {
+                        inZero := lowerTypes.zeroExprForLmirType(mut mod, storageTyId(fMeta.inTyId));
+                        lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgCh), inZero])
+                    } else {
+                        lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgCh)])
+                    };
                     mut dcRes := lmir.makeExpr(.DirectCall, fMeta.stepTyId);
                     dcRes.strVal = fMeta.resumeFnName; dcRes.argStart = rArgs.start; dcRes.argCount = rArgs.count;
 
@@ -1442,7 +1553,7 @@ lowerCoroExpr := fn(
                     });
                     mut setSt := lmir.makeStmt(.LocalSet); setSt.strVal = stNm; setSt.exprId = lmir.pushExpr(mut mod, dcRes);
                     cbAppendStmt(mut cb, setSt);
-                    mut lgChB := lmir.makeExpr(.LocalGet, seqTy); lgChB.strVal = chTmpNm;
+                    mut lgChB := lmir.makeExpr(.LocalGet, pSeqTy); lgChB.strVal = chTmpNm;
                     cbAppendStmt(mut cb, emitSelfFieldSet(mut mod, cb.frameTyId, cSlots.childField, lmir.pushExpr(mut mod, lgChB)));
 
                     mut lgS1 := lmir.makeExpr(.LocalGet, fMeta.stepTyId); lgS1.strVal = stNm;
@@ -1451,7 +1562,7 @@ lowerCoroExpr := fn(
                     mut bF2 := lmir.makeExpr(.BoolConst, 1); bF2.boolVal = false;
                     mut doneSts: List<lmir.LmirStmt> = [emitSelfFieldSet(mut mod, cb.frameTyId, cSlots.aliveField, lmir.pushExpr(mut mod, bF2))];
                     if fMeta.dropFnName =!= "" {
-                        mut lgChD := lmir.makeExpr(.LocalGet, seqTy); lgChD.strVal = chTmpNm;
+                        mut lgChD := lmir.makeExpr(.LocalGet, pSeqTy); lgChD.strVal = chTmpNm;
                         dA := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgChD)]);
                         mut dcD := lmir.makeExpr(.DirectCall, 0); dcD.strVal = fMeta.dropFnName; dcD.argStart = dA.start; dcD.argCount = dA.count;
                         mut dsD := lmir.makeStmt(.DropCall); dsD.strVal = chTmpNm; dsD.exprId = lmir.pushExpr(mut mod, dcD);
@@ -2148,9 +2259,16 @@ pub lowerResumableFnDecl := fn(
     loop pi < fnExpr.paramCount {
         prm := m.params[fnExpr.paramStart + pi];
         if not prm.isTypeParam {
-            pTy := if prm.typeId >= 0 { lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, prm.typeId) } else { 2 };
+            pTy := if pi == 0 and prm.name == "self" and ctx.curSelfLmirTy >= 0 {
+                ctx.curSelfLmirTy
+            } else if prm.typeId >= 0 {
+                lowerTypes.lowerTypeNode(mut mod, mut ctx, sess, m, modPath, prm.typeId)
+            } else { 2 };
             pStore := storageTyId(pTy);
-            pNm := if prm.name =!= "" { prm.name } else { "$p" + pi.toText() };
+            pNm := if prm.name == "self" { "$self" } else if prm.name =!= "" { prm.name } else { "$p" + pi.toText() };
+            if prm.name == "self" {
+                mut ctx.localRename.set("self", "$self");
+            }
             mut ctorParamNames.pushBack(pNm);
             mut ctorParamTys.pushBack(pStore);
             _pf := cbAddField(mut cb, mod, ctx, pNm, pStore, true, 0);
@@ -2233,6 +2351,29 @@ pub lowerResumableFnDecl := fn(
         isExtern = false, externMod = "", externName = "", isIntrinsic = false, intrinsicName = ""
     });
     mut ctx.fnRetTypes.set(fnName, frameTyId);
+};
+
+/** Lowers an `impl` method whose return type is a resumable (`Coro`/`Gen`/`Task`/`Flow`), such as `Awaitable.await` or `Yieldable.yieldAll`. */
+pub lowerResumableImplMethod := fn(
+    mod: mut lmir.LmirModule,
+    ctx: mut lowerTypes.LowerCtx,
+    sess: check.CheckSession,
+    m: ast.ModuleAst,
+    modPath: String,
+    fnExprId: Int,
+    fnName: String,
+    selfTyId: Int
+): Unit {
+    prevSelfTy := ctx.curSelfLmirTy;
+    ctx.curSelfLmirTy = selfTyId;
+    synDecl := ast.DeclNode {
+        kind = .Fn, name = fnName, ownerType = "", isPub = false, isVar = false, isMut = false,
+        typeId = m.exprs[fnExprId].typeId, initExprId = fnExprId, specifier = "",
+        paramStart = 0, paramCount = 0, fieldStart = 0, fieldCount = 0,
+        nameStart = 0, nameCount = 0, attrStart = 0, attrCount = 0, tokenId = 0, endTokenId = 0
+    };
+    lowerResumableFnDecl(mut mod, mut ctx, sess, m, modPath, synDecl, fnName);
+    ctx.curSelfLmirTy = prevSelfTy;
 };
 
 /** Infers yielded type `Y` from the first `yield expr` inside a `gen { ... }` block if unknown. */

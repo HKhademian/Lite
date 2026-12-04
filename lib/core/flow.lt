@@ -10,6 +10,8 @@
 { List } := import "type/list";
 { Option } := import "type/option";
 { Drop } := import "type/ops";
+{ Iterator } := import "type/iterable";
+{ Step, Resumable, Yieldable } := import "type/resumable";
 chanMod := import "./channel";
 stateMod := import "./state";
 
@@ -315,4 +317,29 @@ pub mergeFlows := fn<T: Type>(a: mut ColdFlow<T>, b: mut ColdFlow<T>): List<T> {
         }
     }
     out
+};
+
+/** Advances this cold flow by one step via the canonical `Resumable<T, Unit, Unit>` contract. */
+pub ColdFlow<T>.resume := fn(self: mut Self, _input: Unit): Step<T, Unit> {
+    match mut self.next() {
+        .Some(v) { Step<T, Unit>.yielded(v) }
+        .None { Step<T, Unit>.done(Unit) }
+    }
+};
+
+/** Returns `self` as a `Yieldable` stream for `.yieldAll` delegation. */
+pub ColdFlow<T>.yieldAll := fn(self: Self): Self {
+    self
+};
+
+pub impl<T: Type> ColdFlow<T> as Iterator<T> {
+    next := fn(self: mut Self): Option<T> { mut self.next() };
+};
+
+pub impl<T: Type> ColdFlow<T> as Resumable<T, Unit, Unit> {
+    resume := fn(self: mut Self, input: Unit): Step<T, Unit> { mut self.resume(input) };
+};
+
+pub impl<T: Type> ColdFlow<T> as Yieldable<T, Unit, Unit, ColdFlow<T>> {
+    yieldAll := fn(self: Self): ColdFlow<T> { self };
 };

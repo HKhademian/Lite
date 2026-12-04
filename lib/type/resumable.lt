@@ -1,0 +1,94 @@
+/* Core stackless resumable protocol (`Step<Y, R>`, `TaskWait`, `HostIn`, `Resumable<Y, In, R>`,
+   `Awaitable<Y, In, R, C>`, `Yieldable<Y, In, R, C>`) and pure-Lite aliases (`Gen`, `Task`, `Flow`)
+   built on top of the minimal `#intrinsic` `Coro<Y, In, R>` state-machine family. */
+
+{ Unit } := import "./unit";
+{ Bool } := import "./bool";
+{ Int } := import "./int";
+{ Drop } := import "./ops";
+
+/** Single step outcome produced by resuming a coroutine or state machine.
+    Failure is intentionally orthogonal: compose with `T ! E` directly. */
+pub Step := record<Y: Type, R: Type> {
+    isDone: Bool;
+    yielded: Y;
+    done: R;
+};
+
+/** Constructs a yielded step carrying `val`. */
+pub Step<Y, R>.yielded := fn(val: Y): Self {
+    zDone: R;
+    Self { isDone = false, yielded = val, done = zDone }
+};
+
+/** Constructs a completed step carrying final return `val`. */
+pub Step<Y, R>.done := fn(val: R): Self {
+    zYield: Y;
+    Self { isDone = true, yielded = zYield, done = val }
+};
+
+/** True when `s` yielded an intermediate value rather than completing. */
+pub Step<Y, R>.isYielded := fn(s: Self): Bool {
+    not s.isDone
+};
+
+/** Standard cooperative wait tag yielded by `Task<R>` and `Flow<T, R>` resumables. */
+pub TaskWait := enum {
+    YieldNow;
+    Pending;
+    NextFrame;
+};
+
+/** Standard host wakeup input delivered to resumed `Task<R>` and `Flow<T, R>` frames. */
+pub HostIn := alias Int;
+
+/** Universal stackless resumable contract driven by an explicit caller, `loop`, or scheduler.
+    Every compiler-lowered `Coro<Y, In, R>` frame implements `Resumable<Y, In, R>` and `Drop`. */
+pub Resumable := interface<Y: Type, In: Type, R: Type> {
+    resume: fn(self: mut Self, input: In): Step<Y, R>;
+};
+
+/** Interface backing postfix `expr.await` delegation inside a resumable function or block.
+    Implement `await(self: Self): C` on any custom type (e.g., `Timer`, `FetchOp`, `ChannelRecv`,
+    `StateMachine`) to convert it into a `Resumable<Y, In, R>` driven inline by `.await`. */
+pub Awaitable := interface<Y: Type, In: Type, R: Type, C: Type<Resumable<Y, In, R>>> {
+    await: fn(self: Self): C;
+};
+
+/** Interface backing postfix `expr.yieldAll` stream/generator delegation inside a resumable.
+    Implement `yieldAll(self: Self): C` on any custom producer (e.g., `ColdFlow<T>`, custom
+    generators) to convert it into a `Resumable<Y, In, R>` forwarded inline by `.yieldAll`. */
+pub Yieldable := interface<Y: Type, In: Type, R: Type, C: Type<Resumable<Y, In, R>>> {
+    yieldAll: fn(self: Self): C;
+};
+
+/** Minimal compiler-intrinsic stackless resumable state-machine family (`Coro<Y, In, R>`).
+    Lowered entirely to a stack-stored value `Record` implementing `Resumable<Y, In, R>` and `Drop`. */
+pub Coro := distinct<Y: Type, In: Type, R: Type> #intrinsic;
+
+/** Advances the compiler-lowered resumable state machine by one step with `input`. */
+pub Coro<Y, In, R>.resume := fn(self: mut Self, input: In): Step<Y, R> #intrinsic;
+
+/** Built-in `Resumable<Y, In, R>` conformance for compiler-lowered `Coro<Y, In, R>` frames. */
+pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Resumable<Y, In, R> #intrinsic;
+
+/** Built-in `Awaitable` conformance enabling `coro.await` delegation. */
+pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Awaitable<Y, In, R, Coro<Y, In, R>> #intrinsic;
+
+/** Built-in `Yieldable` conformance enabling `coro.yieldAll` delegation. */
+pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Yieldable<Y, In, R, Coro<Y, In, R>> #intrinsic;
+
+/** Built-in `Drop` conformance running inner-to-outer cleanup on abandoned frames. */
+pub impl<Y: Type, In: Type, R: Type> Coro<Y, In, R> as Drop #intrinsic;
+
+/** Pure-Lite generator alias (`Coro<Y, Unit, R>`; 1-arg `Gen<Y>` defaults `R` to `Unit`). */
+pub Gen := alias<Y: Type, R: Type> Coro<Y, Unit, R>;
+
+/** Pure-Lite cooperative task alias (`Coro<TaskWait, HostIn, R>`). */
+pub Task := alias<R: Type> Coro<TaskWait, HostIn, R>;
+
+/** Yield union for cold async streams (`T | TaskWait`). */
+pub FlowStep := alias<T: Type> T | TaskWait;
+
+/** Pure-Lite cold async stream alias (`Coro<FlowStep<T>, HostIn, R>`; 1-arg `Flow<T>` defaults `R` to `Unit`). */
+pub Flow := alias<T: Type, R: Type> Coro<FlowStep<T>, HostIn, R>;

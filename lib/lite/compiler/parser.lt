@@ -362,7 +362,7 @@ Parser.parseTypeParamList := fn(p: mut Self): (start: Int, count: Int) {
             }
             if p.peek().isSym("=") {
                 _eq := mut p.advance();
-                defId = mut p.parseExpr(0, false);
+                defId = mut p.parseExpr(8, false);
             }
             mut ps.pushBack(ast.ParamNode {
                 name = pTok.text,
@@ -452,7 +452,7 @@ Parser.parseTypeArgItem := fn(p: mut Self): Int {
         opTok := p.peekAt(lk);
         if opTok.isSym("*") or opTok.isSym("/") or opTok.isSym("+") or opTok.isSym("-") or
         opTok.isSym("%") or opTok.isSym("**") or opTok.isSym("<<") or opTok.isSym(">>") or
-        opTok.isSym("&") or opTok.isSym("|") or opTok.isSym("^") {
+        opTok.isSym("&") or opTok.isSym("^") {
             eId := mut p.parseExpr(8, false);
             mut tn := makeType(.LiteralInt, tokenId);
             tn.name = "<expr>";

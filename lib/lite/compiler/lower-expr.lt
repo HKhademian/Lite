@@ -1357,11 +1357,14 @@ lowerLoopExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
         } else {
             colExpr = lowerExpr(mut mod, mut ctx, sess, m, modPath, e.lhsId, mut outStmts, depth);
             colTy = mod.exprs[colExpr].typeId;
-            if ctx.coroFrameMetaByTypeId.has(colTy.toText()) {
-                cMeta := ctx.coroFrameMetaList[ctx.coroFrameMetaByTypeId[colTy.toText()]];
+            polledCol := lowerCoro.resolveResumableValueForPoll(mut mod, mut ctx, modPath, colExpr, "loop");
+            if polledCol.found {
+                pColExpr := polledCol.childVal;
+                pColTy := polledCol.childTy;
+                cMeta := polledCol.meta;
                 lowerTypes.markLocalMovedIfGuarded(mut mod, ctx, colExpr, mut outStmts);
-                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = colNm, typeId = colTy, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
-                mut dsC := lmir.makeStmt(.LocalDecl); dsC.strVal = colNm; dsC.exprId = colExpr; mut outStmts.pushBack(dsC);
+                mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = colNm, typeId = pColTy, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
+                mut dsC := lmir.makeStmt(.LocalDecl); dsC.strVal = colNm; dsC.exprId = pColExpr; mut outStmts.pushBack(dsC);
 
                 resNm := "$clres_" + ctx.tmpCounter.toText();
                 ctx.tmpCounter += 1;
@@ -1374,9 +1377,13 @@ lowerLoopExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 mut ctx.curFnLocals.pushBack(lowerTypes.LowerLocal { name = stNm, typeId = cMeta.stepTyId, isMut = true, hasInitGuard = false, needsDrop = false, defInit = true, scopeDepth = depth });
 
                 mut bodyStmtsC: List<lmir.LmirStmt> = [];
-                mut lgColC := lmir.makeExpr(.LocalGet, colTy); lgColC.strVal = colNm;
-                inZero := lowerTypes.zeroExprForLmirType(mut mod, if cMeta.inTyId <= 0 { 2 } else { cMeta.inTyId });
-                rArgs := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgColC), inZero]);
+                mut lgColC := lmir.makeExpr(.LocalGet, pColTy); lgColC.strVal = colNm;
+                rArgs := if polledCol.resumeHasInputParam {
+                    inZero := lowerTypes.zeroExprForLmirType(mut mod, if cMeta.inTyId <= 0 { 2 } else { cMeta.inTyId });
+                    lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgColC), inZero])
+                } else {
+                    lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgColC)])
+                };
                 mut dcR := lmir.makeExpr(.DirectCall, cMeta.stepTyId);
                 dcR.strVal = cMeta.resumeFnName; dcR.argStart = rArgs.start; dcR.argCount = rArgs.count;
                 mut setSt := lmir.makeStmt(.LocalSet); setSt.strVal = stNm; setSt.exprId = lmir.pushExpr(mut mod, dcR);
@@ -1412,9 +1419,9 @@ lowerLoopExpr := fn(mod: mut lmir.LmirModule, ctx: mut lowerTypes.LowerCtx, sess
                 lsC.bodyBlockId = lmir.pushBlock(mut mod, bodyStmtsC, -1);
                 mut outStmts.pushBack(lsC);
 
-                /* Deterministically drop the generator/coro frame on loop exit or early break! */
+                /* Deterministically drop the generator/coro/resumable frame on loop exit or early break! */
                 if cMeta.dropFnName =!= "" {
-                    mut lgColD := lmir.makeExpr(.LocalGet, colTy); lgColD.strVal = colNm;
+                    mut lgColD := lmir.makeExpr(.LocalGet, pColTy); lgColD.strVal = colNm;
                     dA := lmir.pushChildren(mut mod, [lmir.pushExpr(mut mod, lgColD)]);
                     mut dcD := lmir.makeExpr(.DirectCall, 0); dcD.strVal = cMeta.dropFnName; dcD.argStart = dA.start; dcD.argCount = dA.count;
                     mut dsD := lmir.makeStmt(.DropCall); dsD.strVal = colNm; dsD.exprId = lmir.pushExpr(mut mod, dcD);

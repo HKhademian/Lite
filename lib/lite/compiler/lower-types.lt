@@ -880,7 +880,8 @@ pub instantiateGenericTypeByConcreteArgs := fn(mod: mut lmir.LmirModule, ctx: mu
         loop gfi < gd.fieldCount {
             fldG := gm.fields[gd.fieldStart + gfi];
             if not fldG.isProperty {
-                fTyG := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, fldG.typeId);
+                rawFTyG := lowerTypeNode(mut mod, mut ctx, sess, gm, gModPath, fldG.typeId);
+                fTyG := if rawFTyG == 0 { 2 } else { rawFTyG };
                 fTdG := mod.types[fTyG];
                 fAlnG := if packedG { 1 } else if fTdG.byteAlign > 0 { fTdG.byteAlign } else { 1 };
                 if not packedG and fAlnG > maxAlnG { maxAlnG = fAlnG; }

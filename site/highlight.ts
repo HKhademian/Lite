@@ -26,7 +26,7 @@ const liteTypes = new Set([
   'String', 'Unit', 'Void', 'Never',
   'List', 'Map', 'Set', 'Array', 'Slice', 'Option', 'Result', 'Error',
   'Simd', 'SimdNative', 'SoA', 'Rc', 'VmArena', 'SlotPool',
-  'Coro', 'Gen', 'Task', 'Flow', 'Step', 'Resumable',
+  'Coro', 'Gen', 'Task', 'Flow', 'FlowStep', 'Step', 'TaskWait', 'HostIn', 'Resumable', 'Awaitable', 'Yieldable',
   'CancelScope', 'CancelToken', 'Semaphore', 'Permit', 'Mutex', 'MutexLock', 'MutexGuard',
   'AtomicInt', 'Atomic', 'State', 'Channel', 'Broadcast', 'MachineRunner', 'HostDriver', 'ColdFlow',
   'Self',

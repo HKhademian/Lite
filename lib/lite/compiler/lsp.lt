@@ -1201,7 +1201,7 @@ collectModuleExportCompletions := fn(sess: mut checker.CheckSession, modPath: St
 collectTypeMemberCompletions := fn(sess: mut checker.CheckSession, currentModulePath: checker.ModulePath, typeId: checker.CheckTypeId, prefix: String, out: mut List<LspCompletion>, seen: mut Set<String>): Unit {
     if typeId <= 0 or typeId >= sess.types.length() { return; }
     td := sess.types[typeId];
-    /* 0. Stackless resumable / coroutine control operators & methods (`Coro`/`Gen`/`Task`/`Flow`) */
+    /* 0. Stackless resumable / Awaitable / Yieldable / Resumable interface completions */
     if td.kind == .Coro {
         retStr := checker.formatType(sess, td.retTy);
         yieldStr := checker.formatType(sess, td.elemTy);
@@ -1235,6 +1235,33 @@ collectTypeMemberCompletions := fn(sess: mut checker.CheckSession, currentModule
                 file = displayModulePath(sess, td.modulePath),
                 pos = lexer.makeSourcePos(0, 1, 1)
             });
+        }
+    } else if td.name =!= "" {
+        if sess.implPairs.has(td.name + "::Awaitable") or sess.implPairs.has(td.name + "::Resumable") {
+            rcA := checker.resolveResumableContract(mut sess, typeId, "await");
+            if rcA.ok and (prefix == "" or "await".startsWith(prefix)) and not seen.has("await") {
+                mut seen.add("await");
+                mut out.pushBack(LspCompletion {
+                    label = "await",
+                    kind = LspCompletionKind.Property,
+                    detail = ".await: " + checker.formatType(sess, rcA.rTy),
+                    file = displayModulePath(sess, td.modulePath),
+                    pos = lexer.makeSourcePos(0, 1, 1)
+                });
+            }
+        }
+        if sess.implPairs.has(td.name + "::Yieldable") or sess.implPairs.has(td.name + "::Resumable") {
+            rcY := checker.resolveResumableContract(mut sess, typeId, "yieldAll");
+            if rcY.ok and (prefix == "" or "yieldAll".startsWith(prefix)) and not seen.has("yieldAll") {
+                mut seen.add("yieldAll");
+                mut out.pushBack(LspCompletion {
+                    label = "yieldAll",
+                    kind = LspCompletionKind.Property,
+                    detail = ".yieldAll: " + checker.formatType(sess, rcY.rTy),
+                    file = displayModulePath(sess, td.modulePath),
+                    pos = lexer.makeSourcePos(0, 1, 1)
+                });
+            }
         }
     }
     /* 1. Record fields or Enum variants */

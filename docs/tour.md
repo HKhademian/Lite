@@ -122,12 +122,13 @@ See [Unions, Fallibles & Errors](lite://handbook/unions-fallibles-and-errors), [
   [modules and packages](lite://doc/modules-and-packages#inline-modules-parameterized-modules-and-block-local-imports).
 - State machines, stackless resumables & cooperative concurrency: model
   explicit Sans-I/O state machines via [`core/machine`](lite://module/core/machine),
-  write stack-allocated `Gen<Y, R>`, `Task<R>`, `Flow<T>`, and two-way
-  `Coro<Y, In, R>` state machines using `yield`, `.await`, `.yieldAll`,
-  `gen { ... }`, `task { ... }`, `loop ... then { .result }`, and scoped
-  `do _ := guard { ... }` with deterministic inner-to-outer `Drop`
-  cancellation and Submit/Park multiplexing via
-  [`core/task`](lite://module/core/task), [`core/flow`](lite://module/core/flow),
+  define custom `Resumable`, `Awaitable`, and `Yieldable` types or write
+  stack-allocated `Gen<Y, R>`, `Task<R>`, `Flow<T>`, and two-way
+  `Coro<Y, In, R>` state machines from [`type/resumable`](lite://module/type/resumable)
+  using `yield`, `.await`, `.yieldAll`, `gen { ... }`, `task { ... }`,
+  `loop ... then { .result }`, and scoped `do _ := guard { ... }` with
+  deterministic inner-to-outer `Drop` cancellation and Submit/Park multiplexing
+  via [`core/task`](lite://module/core/task), [`core/flow`](lite://module/core/flow),
   [`core/sync`](lite://module/core/sync), [`core/cancel`](lite://module/core/cancel),
   and [`core/host-io`](lite://module/core/host-io).
 
