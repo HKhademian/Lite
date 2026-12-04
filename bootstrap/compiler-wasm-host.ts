@@ -539,6 +539,8 @@ export async function runCompilerWasm(wasmSource, host) {
 
   let lastFsBytes = null;
   let lastFsErr = "";
+  let lastStrTxt = "";
+  let lastStrErr = "";
   const outChunks = [];
   const errChunks = [];
   let panicMsg = "";
@@ -653,6 +655,11 @@ export async function runCompilerWasm(wasmSource, host) {
       lastFsBytes = bytes;
       lastFsErr = "";
       return 1;
+    },
+    fs_read_bytes(p, l) {
+      const bytes = host.fsReadBytes ? host.fsReadBytes(readStr(p, l)) : null;
+      const arr = bytes ? Array.from(bytes) : [];
+      return usesNativeLists ? allocLinearListI64(arr) : allocHandle(arr);
     },
     fs_last_text() {
       if (!lastFsBytes || lastFsBytes.length === 0) return [0, 0];
@@ -995,6 +1002,22 @@ export async function runCompilerWasm(wasmSource, host) {
     set_str_add(h, p, l) { getHandle(h, new Set()).add(readStr(p, l)); },
     set_str_has(h, p, l) { const s = getHandle(h, null); return s && s.has(readStr(p, l)) ? 1 : 0; },
     set_str_remove(h, p, l) { const s = getHandle(h, null); return s && s.delete(readStr(p, l)) ? 1 : 0; },
+    str_last_text() { return allocString(lastStrTxt); },
+    str_last_err() { return allocString(lastStrErr); },
+    str_from_utf8_ok(lh) {
+      const a = usesNativeLists ? readLinearListI64(lh) : getHandle(lh, []);
+      const u = new Uint8Array(a.length);
+      for (let i = 0; i < a.length; i++) u[i] = Number(a[i]) & 0xff;
+      try {
+        lastStrTxt = new TextDecoder("utf-8", { fatal: true }).decode(u);
+        lastStrErr = "";
+        return 1;
+      } catch {
+        lastStrTxt = "";
+        lastStrErr = "invalid utf-8";
+        return 0;
+      }
+    },
     str_from_utf8_lossy(lh) {
       const a = usesNativeLists ? readLinearListI64(lh) : getHandle(lh, []);
       const u = new Uint8Array(a.length);
