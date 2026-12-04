@@ -167,7 +167,11 @@ appendPubDeclToIface := fn(b: mut tb.TextBuilder, m: ast.ModuleAst, dId: Int): U
         mut b.append(prm.name);
         mut b.append(":");
         appendCanonicalType(mut b, m, prm.typeId);
-        if prm.defaultExprId >= 0 { mut b.append("=?"); }
+        if prm.defaultExprId >= 0 and prm.defaultExprId < m.exprs.length() {
+            mut b.append("=");
+            defE := m.exprs[prm.defaultExprId];
+            appendCanonicalExprTokens(mut b, m, defE.tokenId, defE.endTokenId);
+        }
         mut b.append(")");
         pi = pi + 1;
     }

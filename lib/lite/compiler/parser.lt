@@ -406,7 +406,7 @@ Parser.parseGenericTypeArgList := fn(p: mut Self): (start: Int, count: Int) {
     ast.pushChildren(mut p.m, ids)
 };
 
-/** Parses one generic type argument (`Type`, numeric literal, or arithmetic size expression). */
+/** Parses one generic type argument (`Type`, numeric literal, string literal, enum variant, or comptime expression). */
 Parser.parseTypeArgItem := fn(p: mut Self): Int {
     tok := p.peek();
     tokenId := p.tokenId;
@@ -418,6 +418,11 @@ Parser.parseTypeArgItem := fn(p: mut Self): Int {
             tn.name = tok.text;
             return ast.pushType(mut p.m, tn);
         }
+        eId := mut p.parseExpr(8, false);
+        mut tn := makeType(.LiteralInt, tokenId);
+        tn.name = "<expr>";
+        tn.targetId = eId;
+        return ast.pushType(mut p.m, tn);
     }
     if tok.kind == lexer.TokenKind.String {
         _t := mut p.advance();
@@ -425,14 +430,24 @@ Parser.parseTypeArgItem := fn(p: mut Self): Int {
         tn.name = tok.text;
         return ast.pushType(mut p.m, tn);
     }
-    /* Support simple arithmetic expressions in dependent sizes like `N * T.bitSize` or `prim.TARGET_SIMD_BITS / T.bitSize` */
+    if tok.isSym(".") and p.peekAt(1).isNameOrKw() {
+        eId := mut p.parseExpr(8, false);
+        mut tn := makeType(.LiteralInt, tokenId);
+        tn.name = "<expr>";
+        tn.targetId = eId;
+        return ast.pushType(mut p.m, tn);
+    }
+    /* Support comptime arithmetic/bitwise expressions in dependent sizes & module args like `N * T.bitSize`, `2 ** W`, `W + 1` */
     if tok.kind == lexer.TokenKind.Name {
         var lk := 1;
         loop p.peekAt(lk).isSym(".") and p.peekAt(lk + 1).kind == lexer.TokenKind.Name {
             lk += 2;
         }
-        if p.peekAt(lk).isSym("*") or p.peekAt(lk).isSym("/") or p.peekAt(lk).isSym("+") or p.peekAt(lk).isSym("-") {
-            eId := mut p.parseExpr(9, false);
+        opTok := p.peekAt(lk);
+        if opTok.isSym("*") or opTok.isSym("/") or opTok.isSym("+") or opTok.isSym("-") or
+        opTok.isSym("%") or opTok.isSym("**") or opTok.isSym("<<") or opTok.isSym(">>") or
+        opTok.isSym("&") or opTok.isSym("|") or opTok.isSym("^") {
+            eId := mut p.parseExpr(8, false);
             mut tn := makeType(.LiteralInt, tokenId);
             tn.name = "<expr>";
             tn.targetId = eId;
@@ -440,10 +455,18 @@ Parser.parseTypeArgItem := fn(p: mut Self): Int {
         }
     }
     if tok.isSym("-") and p.peekAt(1).kind == lexer.TokenKind.Int {
-        _m := mut p.advance();
-        numTok := mut p.advance();
+        nxt2 := p.peekAt(2);
+        if nxt2.isSym(",") or nxt2.isSym(">") {
+            _m := mut p.advance();
+            numTok := mut p.advance();
+            mut tn := makeType(.LiteralInt, tokenId);
+            tn.name = "-" + numTok.text;
+            return ast.pushType(mut p.m, tn);
+        }
+        eId := mut p.parseExpr(8, false);
         mut tn := makeType(.LiteralInt, tokenId);
-        tn.name = "-" + numTok.text;
+        tn.name = "<expr>";
+        tn.targetId = eId;
         return ast.pushType(mut p.m, tn);
     }
     mut p.parseTypeExpr()
